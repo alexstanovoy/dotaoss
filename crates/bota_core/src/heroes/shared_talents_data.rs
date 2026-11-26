@@ -334,6 +334,14 @@ pub const SPECIAL_BONUS_AGILITY_80: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+pub const SPECIAL_BONUS_SPELL_AOE_75: AbilityData = AbilityData {
+    key: "special_bonus_spell_aoe_75",
+    behavior: B::PASSIVE,
+    max_level: 1,
+    values: &[V::plain("value", &[D::of("75")])],
+    ..AbilityData::DEFAULT
+};
+
 /// Every shared generic talent row above.
 pub(crate) const SHARED_TALENT_ROWS: &[&AbilityData] = &[
     &SPECIAL_BONUS_ARMOR_5,
@@ -377,4 +385,5 @@ pub(crate) const SHARED_TALENT_ROWS: &[&AbilityData] = &[
     &SPECIAL_BONUS_INTELLIGENCE_15,
     &SPECIAL_BONUS_ALL_STATS_4,
     &SPECIAL_BONUS_AGILITY_80,
+    &SPECIAL_BONUS_SPELL_AOE_75,
 ];

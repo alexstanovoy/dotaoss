@@ -1290,6 +1290,7 @@ pub(crate) fn manual_projectile_damage(
                 no_lifesteal: false,
                 chaos_strike: false,
                 vendetta: None,
+                tidebringer: None,
             },
         );
     }

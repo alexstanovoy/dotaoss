@@ -175,7 +175,7 @@ impl World {
         at: usize,
         ability: AbilityId,
         cost: i32,
-        cooldown: u32,
+        cooldown: Option<u32>,
         target: Target,
     ) {
         self.expose_caster(entity, target);
@@ -200,7 +200,8 @@ impl World {
             self.on_ability_mana_spent_glacial_guard(entity, cost);
         }
         self.on_spell_cast_neutral(entity, cost);
-        if let Some(book) = self.abilities.get_mut(entity)
+        if let Some(cooldown) = cooldown
+            && let Some(book) = self.abilities.get_mut(entity)
             && let Some(ability) = book.slots.get_mut(at)
         {
             ability.cooldown = cooldown;

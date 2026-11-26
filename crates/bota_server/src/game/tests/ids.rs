@@ -810,6 +810,21 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::HOODWINK_SHARPSHOOTER_WINDUP,
             EffectId::HOODWINK_SHARPSHOOTER_DEBUFF,
             EffectId::HOODWINK_SHARPSHOOTER_RECOIL,
+            EffectId::TORRENT_STUN,
+            EffectId::TORRENT_SLOW,
+            EffectId::TIDEBRINGER_SLOW,
+            EffectId::TIDEBRINGER_ARMOR_PIERCE,
+            EffectId::X_MARKS_THE_SPOT,
+            EffectId::GHOSTSHIP_RUM_ABSORB,
+            EffectId::GHOSTSHIP_RUM_DELAY,
+            EffectId::TIDAL_WAVE_KNOCKBACK,
+            EffectId::BURROWSTRIKE_STUN,
+            EffectId::SAND_STORM,
+            EffectId::SAND_STORM_SLOW,
+            EffectId::SCORPION_STRIKE_SLOW,
+            EffectId::CAUSTIC_FINALE_ORB,
+            EffectId::EPICENTER,
+            EffectId::EPICENTER_SLOW,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

@@ -266,11 +266,7 @@ impl AbilityData {
 
 /// The imported row of the ability `key`: an imported hero's ability, or a generic talent.
 pub fn ability_data(key: &str) -> Option<&'static AbilityData> {
-    REGISTERED_HEROES
-        .iter()
-        .flat_map(|hero| hero.ability_data.iter().copied())
-        .chain(SHARED_TALENT_ROWS.iter().copied())
-        .find(|row| row.key == key)
+    IMPORTED_ROWS[row_slot(&IMPORTED_ROWS, key)]
 }
 
 impl AbilityData {
@@ -755,84 +751,74 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
     }
 }
 
-/// Whether the imported hero/talent tables hold a row of the ability `key`.
-const fn has_row(key: &str) -> bool {
+const fn imported_row_capacity() -> usize {
+    let mut count = SHARED_TALENT_ROWS.len();
     let mut hero = 0;
     while hero < REGISTERED_HEROES.len() {
-        let rows = REGISTERED_HEROES[hero].ability_data;
+        count += REGISTERED_HEROES[hero].ability_data.len();
+        hero += 1;
+    }
+    (count * 2).next_power_of_two()
+}
+
+type ImportedRows = [Option<&'static AbilityData>; imported_row_capacity()];
+
+const fn row_slot(rows: &ImportedRows, key: &str) -> usize {
+    let bytes = key.as_bytes();
+    let mut hash = 2_166_136_261u32;
+    let mut byte = 0;
+    while byte < bytes.len() {
+        hash = (hash ^ bytes[byte] as u32).wrapping_mul(16_777_619);
+        byte += 1;
+    }
+    let mask = rows.len() - 1;
+    let start = hash as usize & mask;
+    let mut offset = 0;
+    while offset < rows.len() {
+        let slot = (start + offset) & mask;
+        match rows[slot] {
+            None => return slot,
+            Some(row) if str_eq(row.key, key) => return slot,
+            Some(_) => offset += 1,
+        }
+    }
+    panic!("the imported ability table is full");
+}
+
+const fn insert_rows(table: &mut ImportedRows, rows: &[&'static AbilityData]) {
+    let mut at = 0;
+    while at < rows.len() {
+        let row = rows[at];
+        let slot = row_slot(table, row.key);
+        assert!(table[slot].is_none(), "duplicate imported ability key");
+        table[slot] = Some(row);
+        at += 1;
+    }
+}
+
+/// Each slotted ability has a row and each imported key occurs once.
+static IMPORTED_ROWS: ImportedRows = {
+    let mut rows = [None; imported_row_capacity()];
+    insert_rows(&mut rows, SHARED_TALENT_ROWS);
+    let mut hero = 0;
+    while hero < REGISTERED_HEROES.len() {
+        insert_rows(&mut rows, REGISTERED_HEROES[hero].ability_data);
+        hero += 1;
+    }
+    hero = 0;
+    while hero < REGISTERED_HEROES.len() {
+        let slots = REGISTERED_HEROES[hero].data.abilities;
         let mut at = 0;
-        while at < rows.len() {
-            if str_eq(rows[at].key, key) {
-                return true;
-            }
+        while at < slots.len() {
+            assert!(
+                rows[row_slot(&rows, slots[at])].is_some(),
+                "a slotted ability has no row"
+            );
             at += 1;
         }
         hero += 1;
     }
-    let mut at = 0;
-    while at < SHARED_TALENT_ROWS.len() {
-        if str_eq(SHARED_TALENT_ROWS[at].key, key) {
-            return true;
-        }
-        at += 1;
-    }
-    false
-}
-
-/// The imported tables are whole: every ability a hero's slots name has its row, and no two rows
-/// share a key.
-const _: () = {
-    let mut hero = 0;
-    while hero < REGISTERED_HEROES.len() {
-        let data = REGISTERED_HEROES[hero].data;
-        let mut slot = 0;
-        while slot < data.abilities.len() {
-            assert!(
-                has_row(data.abilities[slot]),
-                "a slotted ability has no row"
-            );
-            slot += 1;
-        }
-        let rows = REGISTERED_HEROES[hero].ability_data;
-        let mut i = 0;
-        while i < rows.len() {
-            let key = rows[i].key;
-            let mut j = i + 1;
-            while j < rows.len() {
-                assert!(!str_eq(key, rows[j].key));
-                j += 1;
-            }
-            let mut other_hero = hero + 1;
-            while other_hero < REGISTERED_HEROES.len() {
-                let other_rows = REGISTERED_HEROES[other_hero].ability_data;
-                let mut k = 0;
-                while k < other_rows.len() {
-                    assert!(!str_eq(key, other_rows[k].key));
-                    k += 1;
-                }
-                other_hero += 1;
-            }
-            let mut s = 0;
-            while s < SHARED_TALENT_ROWS.len() {
-                assert!(!str_eq(key, SHARED_TALENT_ROWS[s].key));
-                s += 1;
-            }
-            i += 1;
-        }
-        hero += 1;
-    }
-    let mut one = 0;
-    while one < SHARED_TALENT_ROWS.len() {
-        let mut other = one + 1;
-        while other < SHARED_TALENT_ROWS.len() {
-            assert!(!str_eq(
-                SHARED_TALENT_ROWS[one].key,
-                SHARED_TALENT_ROWS[other].key
-            ));
-            other += 1;
-        }
-        one += 1;
-    }
+    rows
 };
 
 #[cfg(test)]

@@ -368,6 +368,14 @@ impl World {
                 } else {
                     (boost.crit_pct, boost.critical)
                 };
+            let tidebringer = self
+                .prepare_tidebringer(spec.attacker, spec.target, false)
+                .map(|mut tide| {
+                    tide.bonus_damage =
+                        (i64::from(tide.bonus_damage) * i64::from(spec.damage_scale_bp)
+                            / i64::from(rules::NOMINAL_BP)) as i32;
+                    tide.scaled(base_damage, crit_pct, class_pct)
+                });
             Swing {
                 proc: boost.proc.map(|proc| crate::game::AttackProc {
                     bonus_damage: proc.bonus_damage * class_pct / 100,
@@ -393,6 +401,7 @@ impl World {
                 no_lifesteal: false,
                 chaos_strike: boost.chaos_strike,
                 vendetta: None,
+                tidebringer,
             }
         } else {
             Swing {
@@ -410,6 +419,7 @@ impl World {
                 no_lifesteal: true,
                 chaos_strike: false,
                 vendetta: None,
+                tidebringer: None,
             }
         };
 
@@ -1166,6 +1176,7 @@ impl World {
                 self.on_attack_landed_bloodseeker(by, on);
                 self.on_attack_landed_slardar(by, on);
                 self.on_attack_landed_tiny(by, on, blow.dealt);
+                self.on_attack_landed_sand_king(by, on);
                 self.on_attack_landed_neutral(by, on, blow.dealt, blow.item_potency);
             }
             if self.wears_fountain_passive(by) {

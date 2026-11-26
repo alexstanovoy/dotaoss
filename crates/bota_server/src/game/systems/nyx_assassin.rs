@@ -365,6 +365,7 @@ impl World {
                 no_lifesteal: true,
                 chaos_strike: false,
                 vendetta: None,
+                tidebringer: None,
             });
         }
         if !self.is_debuff_immune(trig.attacker)
@@ -597,6 +598,7 @@ impl World {
                 no_lifesteal: false,
                 chaos_strike: false,
                 vendetta: None,
+                tidebringer: None,
             });
         }
         if break_ticks > 0

@@ -85,6 +85,7 @@ impl World {
                 no_lifesteal: false,
                 chaos_strike: false,
                 vendetta: None,
+                tidebringer: None,
             },
         );
         true

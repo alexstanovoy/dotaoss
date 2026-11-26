@@ -69,6 +69,7 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::ICE_BLAST_RELEASE
             | AbilityId::TINY_TOSS_TREE
             | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
+            | AbilityId::KUNKKA_RETURN
     )
 }
 
@@ -149,6 +150,7 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::ICE_BLAST => &[AbilityId::ICE_BLAST_RELEASE],
         AbilityId::TINY_TREE_GRAB => &[AbilityId::TINY_TOSS_TREE],
         AbilityId::HOODWINK_SHARPSHOOTER => &[AbilityId::HOODWINK_SHARPSHOOTER_RELEASE],
+        AbilityId::X_MARKS_THE_SPOT => &[AbilityId::KUNKKA_RETURN],
         _ => &[],
     }
 }
@@ -214,6 +216,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::FOCUSFIRE | AbilityId::WINDRUN => Some(AbilityId::GALE_FORCE),
         AbilityId::KINETIC_FIELD | AbilityId::STATIC_STORM => Some(AbilityId::KINETIC_FENCE),
         AbilityId::HOODWINK_SHARPSHOOTER => Some(AbilityId::HOODWINK_HUNTERS_BOOMERANG),
+        AbilityId::GHOSTSHIP => Some(AbilityId::TIDAL_WAVE),
         _ => None,
     }
 }
@@ -834,5 +837,36 @@ mod tests {
             shard_granted_ability(AbilityId::HOODWINK_SHARPSHOOTER),
             Some(AbilityId::HOODWINK_HUNTERS_BOOMERANG)
         );
+    }
+    #[test]
+    fn kunkka_and_sand_king_keep_their_linked_and_upgrade_abilities() {
+        let kunkka = draftable_kit(HeroId::KUNKKA).expect("kunkka pool");
+        assert_eq!(
+            kunkka.basics,
+            [
+                AbilityId::TORRENT,
+                AbilityId::TIDEBRINGER,
+                AbilityId::X_MARKS_THE_SPOT,
+            ]
+        );
+        assert_eq!(kunkka.ultimate, AbilityId::GHOSTSHIP);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::X_MARKS_THE_SPOT),
+            &[AbilityId::KUNKKA_RETURN]
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::GHOSTSHIP),
+            Some(AbilityId::TIDAL_WAVE)
+        );
+        let sk = draftable_kit(HeroId::SAND_KING).expect("sand king pool");
+        assert_eq!(
+            sk.basics,
+            [
+                AbilityId::BURROWSTRIKE,
+                AbilityId::SAND_STORM,
+                AbilityId::SCORPION_STRIKE,
+            ]
+        );
+        assert_eq!(sk.ultimate, AbilityId::EPICENTER);
     }
 }

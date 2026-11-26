@@ -14,7 +14,7 @@ use bota_core::{
 };
 use bota_proto::UnitKind;
 use bota_proto::{
-    Aim, DamageKind, Fixed, Inflictor, ItemId, ItemSlot, ProjectileModel, Team, Vec2,
+    AbilityId, Aim, DamageKind, Fixed, Inflictor, ItemId, ItemSlot, ProjectileModel, Team, Vec2,
 };
 
 use crate::game::{
@@ -52,6 +52,7 @@ pub(super) struct Swing {
     /// Suppresses attack lifesteal on this swing (e.g. Flak Cannon secondary projectiles).
     pub(super) no_lifesteal: bool,
     pub(super) chaos_strike: bool,
+    pub(super) tidebringer: Option<crate::game::TidebringerStrike>,
 }
 
 /// How long an ability or an item holds the body: `point` and `backswing` in
@@ -448,6 +449,25 @@ impl World {
             let ranges = bota_core::heroes::hoodwink::data::HOODWINK_ACORN_SHOT.cast_range;
             return ranges[idx.min(ranges.len() - 1)];
         }
+        if id == bota_proto::AbilityId::X_MARKS_THE_SPOT {
+            let ranges = bota_core::heroes::kunkka::data::KUNKKA_X_MARKS_THE_SPOT.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
+        }
+        if id == bota_proto::AbilityId::TIDEBRINGER {
+            let atk = self
+                .stats
+                .get(entity)
+                .map_or(150, |s| s.attack_range.to_int());
+            return atk + rules::SALTWATER_SHIV_MELEE_BUFFER;
+        }
+        if id == bota_proto::AbilityId::BURROWSTRIKE {
+            return self.ab_int(
+                entity,
+                &bota_core::heroes::sand_king::data::SANDKING_BURROWSTRIKE,
+                "AbilityCastRange",
+                idx,
+            );
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 
@@ -699,6 +719,11 @@ impl World {
             }
             ActionState::CastAbility { phase, slot, .. } => {
                 let ab_id = self.ability_in(entity, slot);
+                let cast_gain = if !took && ab_id == AbilityId::TIDEBRINGER {
+                    gain
+                } else {
+                    cast_gain
+                };
                 let oo_in_duel = self.can_cast_overwhelming_odds_in_duel(entity, ab_id);
                 let silenced = self.silenced(entity)
                     && ability_def(ab_id).is_none_or(|d| !d.cast_while_silenced)
@@ -882,6 +907,9 @@ impl World {
                         .map(|t| t.0)
                         .or_else(|| self.static_link_target(entity));
                     if action.attack_cooldown == 0
+                        && !self
+                            .pending_cast(entity)
+                            .is_some_and(|pending| self.is_tidebringer_cast(entity, pending))
                         && !held
                         && !self.disarmed(entity)
                         && stats.damage > 0
@@ -976,10 +1004,10 @@ impl World {
                         return false;
                     }
                     super::cast::CastOutcome::Applied => {
-                        if self.is_chilling_touch_cast(entity, what)
+                        if (self.is_chilling_touch_cast(entity, what)
+                            || self.is_tidebringer_cast(entity, what))
                             && let Some(launched) = self.action.get(entity)
                         {
-                            // The cast hook starts the attack cycle in the world row.
                             action.attack_cooldown = launched.attack_cooldown;
                         }
                         cast_state(what, ActionPhase::During { progress: over })
@@ -1065,6 +1093,7 @@ impl World {
             .is_some_and(|a| a.attack_cooldown > 0);
         if self.cast_out_of_reach(entity)
             || burning_spear_wait
+            || (self.is_tidebringer_cast(entity, pending) && !self.attack_ready(entity))
             || (self.is_chilling_touch_cast(entity, pending) && !self.attack_ready(entity))
             || self.held(entity)
             || self.feared(entity)
@@ -1232,6 +1261,11 @@ impl World {
         went
     }
 
+    fn is_tidebringer_cast(&self, entity: Entity, pending: PendingCast) -> bool {
+        matches!(pending, PendingCast::Ability { slot, .. }
+            if self.ability_in(entity, slot) == AbilityId::TIDEBRINGER)
+    }
+
     /// How long a cast holds the body. Absent when the slot holds nothing.
     fn timing_of(&self, entity: Entity, what: PendingCast) -> Option<Timing> {
         if self.is_chilling_touch_cast(entity, what) {
@@ -1243,6 +1277,13 @@ impl World {
                     stats.attack_point,
                     stats.attack_speed + Fixed::from_int(bonus),
                 ),
+                backswing: 0,
+                duration: 0,
+            });
+        }
+        if self.is_tidebringer_cast(entity, what) {
+            return Some(Timing {
+                point: self.stats.get(entity)?.attack_point,
                 backswing: 0,
                 duration: 0,
             });
@@ -1476,20 +1517,21 @@ impl World {
         {
             t.facing = facing_towards(t.pos, at);
         }
-        self.strike_with_effect(attacker, on, &stats, Some(effect));
+        self.strike_with_effect(attacker, on, &stats, Some(effect), None);
     }
 
     /// Leaves what a swing that came due turns into.
     pub(super) fn strike(&mut self, attacker: Entity, on: Entity, stats: &Stats) {
-        self.strike_with_effect(attacker, on, stats, None);
+        self.strike_with_effect(attacker, on, stats, None, None);
     }
 
-    fn strike_with_effect(
+    pub(super) fn strike_with_effect(
         &mut self,
         attacker: Entity,
         on: Entity,
         stats: &Stats,
         forced_effect: Option<HitEffect>,
+        forced_tidebringer: Option<crate::game::TidebringerStrike>,
     ) {
         // A swing that began is never struck from where it may not be: [`World::worth_swinging_at`]
         // breaks it off first, so this is a guard and not the rule.
@@ -1604,6 +1646,9 @@ impl World {
                 other => other,
             };
         }
+        let tidebringer = forced_tidebringer
+            .or_else(|| self.prepare_tidebringer(attacker, on, false))
+            .map(|tide| tide.scaled(damage + split_base, boost.crit_pct, class_pct));
         let swing = Swing {
             proc: boost.proc.map(|proc| crate::game::AttackProc {
                 bonus_damage: proc.bonus_damage * class_pct / 100,
@@ -1652,6 +1697,7 @@ impl World {
             no_lifesteal: false,
             chaos_strike: boost.chaos_strike,
             vendetta: vendetta_strike,
+            tidebringer,
         };
         match stats.projectile_speed {
             None => {
@@ -1687,6 +1733,7 @@ impl World {
                         category: Category::Plain,
                         riders: Riders::NONE,
                         vendetta: None,
+                        tidebringer: None,
                         ..swing.clone()
                     };
                     self.throw_at(attacker, extra, shot, speed);
@@ -1711,6 +1758,7 @@ impl World {
                             no_lifesteal: false,
                             chaos_strike: false,
                             vendetta: None,
+                            tidebringer: None,
                         };
                         self.throw_at(attacker, extra, shot, speed);
                     }
@@ -1883,6 +1931,7 @@ impl World {
             no_lifesteal: swing.no_lifesteal,
             chaos_strike: swing.chaos_strike,
             vendetta: swing.vendetta,
+            tidebringer: swing.tidebringer,
         });
         for (bonus, item) in swing.pierced {
             self.hits.push_back(Hit {
@@ -1910,6 +1959,7 @@ impl World {
                 no_lifesteal: false,
                 chaos_strike: false,
                 vendetta: None,
+                tidebringer: None,
             });
         }
     }
@@ -1972,6 +2022,7 @@ impl World {
                 no_lifesteal: swing.no_lifesteal,
                 chaos_strike: swing.chaos_strike,
                 vendetta: swing.vendetta,
+                tidebringer: swing.tidebringer,
             },
         );
     }

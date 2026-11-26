@@ -318,6 +318,7 @@ impl World {
         }
         self.on_unit_death_windrunner(entity);
         self.on_unit_death_life_stealer(entity, killer);
+        self.on_death_sand_king(entity);
         self.teardown_unit_combat_state(entity, crate::game::TeardownReason::Death);
         self.drop_rapiers_on_death(entity);
         self.on_death_maledict_spread(entity);

@@ -170,6 +170,10 @@ impl HeroId {
     pub const TINY: HeroId = HeroId(66);
     /// Hoodwink (`npc_dota_hero_hoodwink`).
     pub const HOODWINK: HeroId = HeroId(67);
+    /// Kunkka, the Admiral.
+    pub const KUNKKA: HeroId = HeroId(68);
+    /// Sand King, Crixalis.
+    pub const SAND_KING: HeroId = HeroId(69);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -895,6 +899,30 @@ impl AbilityId {
     pub const HOODWINK_SHARPSHOOTER_RELEASE: AbilityId = AbilityId(485);
     /// Hoodwink's Mistwoods Wayfarer (`hoodwink_mistwoods_wayfarer`, innate).
     pub const HOODWINK_MISTWOODS_WAYFARER: AbilityId = AbilityId(486);
+    /// Kunkka's Torrent (`kunkka_torrent`).
+    pub const TORRENT: AbilityId = AbilityId(487);
+    /// Kunkka's Tidebringer (`kunkka_tidebringer`).
+    pub const TIDEBRINGER: AbilityId = AbilityId(488);
+    /// Kunkka's X Marks the Spot (`kunkka_x_marks_the_spot`).
+    pub const X_MARKS_THE_SPOT: AbilityId = AbilityId(489);
+    /// Kunkka's Admiral's Rum innate (`kunkka_admirals_rum`).
+    pub const ADMIRALS_RUM: AbilityId = AbilityId(490);
+    /// Kunkka's Tidal Wave (`kunkka_tidal_wave`).
+    pub const TIDAL_WAVE: AbilityId = AbilityId(491);
+    /// Kunkka's Ghostship (`kunkka_ghostship`).
+    pub const GHOSTSHIP: AbilityId = AbilityId(492);
+    /// Kunkka's Return (`kunkka_return`).
+    pub const KUNKKA_RETURN: AbilityId = AbilityId(493);
+    /// Sand King's Burrowstrike (`sandking_burrowstrike`).
+    pub const BURROWSTRIKE: AbilityId = AbilityId(494);
+    /// Sand King's Sand Storm (`sandking_sand_storm`).
+    pub const SAND_STORM: AbilityId = AbilityId(495);
+    /// Sand King's Stinger (`sandking_scorpion_strike`).
+    pub const SCORPION_STRIKE: AbilityId = AbilityId(496);
+    /// Sand King's Epicenter (`sandking_epicenter`).
+    pub const EPICENTER: AbilityId = AbilityId(497);
+    /// Sand King's Caustic Finale innate (`sandking_caustic_finale`).
+    pub const CAUSTIC_FINALE: AbilityId = AbilityId(498);
 }
 
 /// Selects one purchasable item.
@@ -2141,6 +2169,36 @@ impl EffectId {
     pub const HOODWINK_SHARPSHOOTER_DEBUFF: EffectId = EffectId(612);
     /// Hoodwink's Sharpshooter recoil (`modifier_hoodwink_sharpshooter_recoil`).
     pub const HOODWINK_SHARPSHOOTER_RECOIL: EffectId = EffectId(613);
+    /// Kunkka's Torrent airborne stun (`modifier_kunkka_torrent`).
+    pub const TORRENT_STUN: EffectId = EffectId(614);
+    /// Kunkka's Torrent movement speed slow (`modifier_kunkka_torrent_slow`).
+    pub const TORRENT_SLOW: EffectId = EffectId(615);
+    /// Kunkka's Tidebringer L10 movement speed slow (`modifier_kunkka_tidebringer_slow`).
+    pub const TIDEBRINGER_SLOW: EffectId = EffectId(616);
+    /// Kunkka's Tidebringer L25 armor pierce debuff (`modifier_kunkka_tidebringer_armor_pierce`).
+    pub const TIDEBRINGER_ARMOR_PIERCE: EffectId = EffectId(617);
+    /// Kunkka's X Marks the Spot tether mark (`modifier_kunkka_x_marks_the_spot`).
+    pub const X_MARKS_THE_SPOT: EffectId = EffectId(618);
+    /// Kunkka's Admiral's Rum / Ghostship damage absorption and MS buff (`modifier_kunkka_ghost_ship_damage_absorb`).
+    pub const GHOSTSHIP_RUM_ABSORB: EffectId = EffectId(619);
+    /// Kunkka's Admiral's Rum / Ghostship delayed non-lethal damage pool (`modifier_kunkka_ghost_ship_damage_delay`).
+    pub const GHOSTSHIP_RUM_DELAY: EffectId = EffectId(620);
+    /// Kunkka's Tidal Wave knockback (`modifier_kunkka_tidal_wave_knockback`).
+    pub const TIDAL_WAVE_KNOCKBACK: EffectId = EffectId(621);
+    /// Sand King's Burrowstrike impale stun (`modifier_sandking_impale`).
+    pub const BURROWSTRIKE_STUN: EffectId = EffectId(622);
+    /// Sand King's Sand Storm self buff (`modifier_sandking_sand_storm`).
+    pub const SAND_STORM: EffectId = EffectId(623);
+    /// Sand King's Sand Storm L25 slow and blind debuff (`modifier_sandking_sand_storm_slow`).
+    pub const SAND_STORM_SLOW: EffectId = EffectId(624);
+    /// Sand King's Stinger movement slow (`modifier_sand_king_scorpion_strike_slow`).
+    pub const SCORPION_STRIKE_SLOW: EffectId = EffectId(625);
+    /// Sand King's Caustic Finale venom debuff (`modifier_sand_king_caustic_finale_orb`).
+    pub const CAUSTIC_FINALE_ORB: EffectId = EffectId(626);
+    /// Sand King's Epicenter active pulse aura (`modifier_sand_king_epicenter`).
+    pub const EPICENTER: EffectId = EffectId(627);
+    /// Sand King's Epicenter movement and attack slow (`modifier_sand_king_epicenter_slow`).
+    pub const EPICENTER_SLOW: EffectId = EffectId(628);
 }
 
 /// An index into a unit's ability slots, as listed in

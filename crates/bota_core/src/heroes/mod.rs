@@ -54,6 +54,7 @@ pub mod hoodwink;
 pub mod huskar;
 pub mod jakiro;
 pub mod juggernaut;
+pub mod kunkka;
 pub mod legion_commander;
 pub mod leshrac;
 pub mod lich;
@@ -76,6 +77,7 @@ pub mod pudge;
 pub mod queen_of_pain;
 pub mod razor;
 pub mod riki;
+pub mod sand_king;
 pub mod shadow_fiend;
 pub mod shadow_shaman;
 pub(crate) mod shared_talents_data;
@@ -183,6 +185,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     disruptor::HERO,
     tiny::HERO,
     hoodwink::HERO,
+    kunkka::HERO,
+    sand_king::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

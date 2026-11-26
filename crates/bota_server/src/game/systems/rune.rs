@@ -720,6 +720,7 @@ impl World {
             held.kind == ModifierKind::RuneInvisibility
         });
         self.reveal_item_invis(unit);
+        self.reset_sand_storm_fade(unit);
     }
 }
 

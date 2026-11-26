@@ -285,6 +285,18 @@ impl World {
             } if reason == RemovalReason::Expired => {
                 self.on_shallow_grave_expired(unit, removed);
             }
+            ModifierKind::StatMod {
+                effect: bota_proto::EffectId::GHOSTSHIP_RUM_ABSORB,
+                ..
+            } if reason == RemovalReason::Expired => {
+                self.on_kunkka_rum_absorb_expired(unit, removed);
+            }
+            ModifierKind::StatMod {
+                effect: bota_proto::EffectId::X_MARKS_THE_SPOT,
+                ..
+            } if reason == RemovalReason::Expired => {
+                self.on_kunkka_x_mark_expired(unit, removed);
+            }
             ModifierKind::WraithDelay { killer, .. } if reason == RemovalReason::Expired => {
                 self.bury_wraith_expired(unit, killer.and_then(|id| self.of_wire(id)));
             }

@@ -316,6 +316,12 @@ world_tables! {
         pub tiny: crate::game::TinyState = crate::game::TinyState::default();
         /// Active Hoodwink runtime state (Acorns, Bushwhack nets/traps, Decoys, Boomerangs, Sharpshooter).
         pub hoodwink: crate::game::HoodwinkState = crate::game::HoodwinkState::default();
+        /// Active Kunkka runtime state (torrents, X marks, tidal waves, ghostships, rum pools).
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub kunkka: crate::game::KunkkaState = crate::game::KunkkaState::default();
+        /// Active Sand King runtime state (sand storms, epicenters, shard timers).
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub sand_king: crate::game::SandKingState = crate::game::SandKingState::default();
     }
 
     body {
@@ -663,6 +669,7 @@ impl World {
             no_lifesteal: false,
             chaos_strike: false,
             vendetta: None,
+            tidebringer: None,
         });
     }
 
@@ -702,6 +709,7 @@ impl World {
             no_lifesteal: false,
             chaos_strike: false,
             vendetta: None,
+            tidebringer: None,
         });
     }
 
@@ -750,6 +758,7 @@ impl World {
             no_lifesteal: false,
             chaos_strike: false,
             vendetta: None,
+            tidebringer: None,
         });
     }
 
@@ -789,6 +798,7 @@ impl World {
             no_lifesteal: false,
             chaos_strike: false,
             vendetta: None,
+            tidebringer: None,
         });
     }
 
@@ -829,6 +839,7 @@ impl World {
             no_lifesteal: false,
             chaos_strike: false,
             vendetta: None,
+            tidebringer: None,
         });
     }
 
@@ -961,6 +972,8 @@ impl World {
         self.teardown_disruptor(entity, full);
         self.teardown_tiny(entity, full);
         self.teardown_hoodwink(entity, full);
+        self.teardown_kunkka(entity, full);
+        self.teardown_sand_king(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1567,6 +1580,8 @@ impl World {
         self.tick_disruptor();
         self.tick_tiny();
         self.tick_hoodwink();
+        self.tick_kunkka();
+        self.tick_sand_king();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1994,6 +2009,7 @@ impl World {
         self.on_damage_primal_beast(&felt);
         self.on_damage_nyx_assassin(&felt);
         self.on_damage_hoodwink(&felt);
+        self.on_damage_kunkka(&felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();
@@ -2085,7 +2101,11 @@ impl World {
             self.trigger_spiked_carapace(trig);
         }
         self.let_loose_orphans(orphans);
-        self.landed.drain(..).collect()
+        let felt: Vec<_> = self.landed.drain(..).collect();
+        for blow in felt.iter().filter(|blow| blow.tidebringer) {
+            self.on_attack_landed_kunkka(blow);
+        }
+        felt
     }
 }
 

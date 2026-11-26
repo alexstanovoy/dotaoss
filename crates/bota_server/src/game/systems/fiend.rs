@@ -92,6 +92,7 @@ impl World {
                 no_lifesteal: false,
                 chaos_strike: false,
                 vendetta: None,
+                tidebringer: None,
             });
             if swings {
                 self.raze_strikes((caster, which), mark);
@@ -400,6 +401,7 @@ impl World {
             no_lifesteal: false,
             chaos_strike: false,
             vendetta: None,
+            tidebringer: None,
         });
     }
 

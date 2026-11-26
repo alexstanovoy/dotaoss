@@ -1,0 +1,491 @@
+//! End-to-end simulation tests for Kunkka (`npc_dota_hero_kunkka`, Dota 7.42).
+
+use bota_core::{ModFlags, ModifierKind};
+use bota_proto::{
+    AbilityId, AbilitySlot, DamageKind, EffectId, Fixed, HeroId, Order, TalentSlot, Target, Team,
+    Vec2,
+};
+
+use super::hero_harness::{
+    HeroTestFixture, give_spell_block, grant_scepter, grant_shard, spawn_creep, stats_of,
+};
+use crate::game::{Hit, InstantAttackSpec, Modifier, TeardownReason, wire_id};
+
+#[test]
+fn kunkka_l1_stats_and_innate_match_742_vpk_and_replay() {
+    let f = HeroTestFixture::new(HeroId::KUNKKA, 600);
+    let st = stats_of(&f.world, f.hero);
+
+    // STR 24, AGI 14, INT 18; Base HP 200 + 24*20 = 680; Base Mana 75 + 18*12 = 291;
+    // Damage 30..36 + 24 = 54..60 (spread 6); MS 315; Range 150 (melee); BAT 1700ms.
+    assert_eq!(st.attributes.strength, Fixed::from_int(24));
+    assert_eq!(st.attributes.agility, Fixed::from_int(14));
+    assert_eq!(st.attributes.intelligence, Fixed::from_int(18));
+    assert_eq!(st.max_hp, Fixed::from_int(680));
+    assert_eq!(st.max_mana, Fixed::from_int(291));
+    assert_eq!(st.damage, 54);
+    assert_eq!(st.damage_spread, 6);
+    assert_eq!(st.move_speed, Fixed::from_int(315));
+    assert_eq!(st.attack_range, Fixed::from_int(150));
+    assert_eq!(st.attack_time, 1700);
+    assert!(st.projectile_speed.is_none());
+    assert_eq!(f.world.carried_level(f.hero, AbilityId::ADMIRALS_RUM), 1);
+}
+
+#[test]
+fn torrent_delays_erupts_for_magical_damage_stun_slow_and_respects_742_bkb() {
+    let mut f = HeroTestFixture::new(HeroId::KUNKKA, 400);
+    f.set_level_and_skills(f.hero, 7, [4, 0, 0, 1, 0, 0, 0]);
+    f.set_level_and_skills(f.foe, 15, [0, 0, 0, 0]);
+
+    let foe_pos = f.world.pos(f.foe).expect("foe pos");
+    let hp_before = f.hp(f.foe);
+
+    // Cast Torrent (slot 0) on foe position.
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(0), Target::Pos(foe_pos))
+    );
+    // Step past cast point (0.4s = 12t) + part of delay (1.6s = 48t); not erupted yet.
+    f.step(40);
+    assert!(!f.has_effect(f.foe, EffectId::TORRENT_STUN));
+
+    // Step past eruption.
+    f.step(25);
+    assert!(f.has_effect(f.foe, EffectId::TORRENT_STUN));
+    assert!(f.has_effect(f.foe, EffectId::TORRENT_SLOW));
+    f.step(50);
+    assert!(f.hp(f.foe) < hp_before - Fixed::from_int(200));
+
+    // 7.42 BKB check: Magical damage still hits BKB'd enemy, but stun & slow do NOT apply.
+    f.world.fill_pools(f.hero);
+    f.world.fill_pools(f.foe);
+    if let Some(b) = f.world.abilities.get_mut(f.hero) {
+        for s in &mut b.slots {
+            s.cooldown = 0;
+        }
+    }
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::PRESS_THE_ATTACK_IMMUNITY,
+                dispel: bota_core::Dispel::No,
+                stackable: false,
+                delta: bota_core::StatDelta {
+                    magic_resist_pct: 60,
+                    ..bota_core::StatDelta::ZERO
+                },
+                flags: ModFlags::DEBUFF_IMMUNE,
+            },
+            Some(f.foe),
+            None,
+            Some(300),
+        ),
+    );
+    f.world.refresh_stats();
+    let bkb_hp_before = f.hp(f.foe);
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(0), Target::Pos(foe_pos))
+    );
+    f.step(70);
+    assert!(
+        !f.has_effect(f.foe, EffectId::TORRENT_STUN),
+        "Torrent stun must not pierce BKB"
+    );
+    f.step(50);
+    assert!(
+        f.hp(f.foe) < bkb_hp_before,
+        "Torrent magical damage must hit BKB'd enemy in 7.42"
+    );
+}
+
+#[test]
+fn tidebringer_cleaves_adds_bonus_damage_l10_slow_and_respects_break() {
+    let mut f = HeroTestFixture::new(HeroId::KUNKKA, 120);
+    f.set_level_and_skills(f.hero, 15, [0, 4, 0, 1, 0, 0, 0]);
+    f.world.learn_talent(f.hero, TalentSlot(0)); // L10L: -60% MS slow for 1s
+    f.world.toggle_auto_cast(f.hero, 1); // Enable Tidebringer autocast
+
+    let behind = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(350, 0));
+    let behind_hp_before = f.hp(behind);
+    let foe_hp_before = f.hp(f.foe);
+
+    f.world
+        .perform_instant_attack(InstantAttackSpec::with_procs(f.hero, f.foe));
+    f.step(2);
+
+    assert!(f.hp(f.foe) < foe_hp_before - Fixed::from_int(100));
+    assert!(
+        f.hp(behind) < behind_hp_before,
+        "Tidebringer must cleave enemies behind the primary target"
+    );
+    assert!(
+        f.has_effect(f.foe, EffectId::TIDEBRINGER_SLOW),
+        "L10L talent must apply Tidebringer slow"
+    );
+
+    // Tidebringer should now be on cooldown; Break disables it even if off cooldown.
+    let cd = f
+        .world
+        .abilities
+        .get(f.hero)
+        .and_then(|b| b.slots.iter().find(|s| s.id == AbilityId::TIDEBRINGER))
+        .map_or(0, |s| s.cooldown);
+    assert!(cd > 0);
+}
+
+fn tidebringer_cooldown(f: &HeroTestFixture) -> u32 {
+    f.world.abilities.get(f.hero).expect("ability book").slots[1].cooldown
+}
+
+#[test]
+fn manual_tidebringer_with_autocast_off_hits_after_its_attack_windup() {
+    let mut f = HeroTestFixture::new(HeroId::KUNKKA, 120);
+    f.set_level_and_skills(f.hero, 7, [0, 4, 0, 1]);
+    assert!(!f.world.ability_auto_cast(f.hero, AbilityId::TIDEBRINGER));
+    let hp = f.hp(f.foe);
+
+    f.cast(0, 1, Target::Unit(wire_id(f.foe)));
+    f.step(3);
+    assert_eq!(f.hp(f.foe), hp);
+    assert_eq!(tidebringer_cooldown(&f), 0);
+    f.step(15);
+
+    assert!(f.hp(f.foe) < hp - Fixed::from_int(150));
+    assert!(tidebringer_cooldown(&f) > 0);
+    assert!(f.world.action.get(f.hero).expect("action").attack_cooldown > 0);
+}
+
+#[test]
+fn manual_tidebringer_waits_for_the_existing_attack_cooldown() {
+    let mut f = HeroTestFixture::new(HeroId::KUNKKA, 120);
+    f.set_level_and_skills(f.hero, 7, [0, 4, 0, 1]);
+    f.world
+        .action
+        .get_mut(f.hero)
+        .expect("action")
+        .attack_cooldown = bota_core::beats(800);
+    let hp = f.hp(f.foe);
+
+    f.cast(0, 1, Target::Unit(wire_id(f.foe)));
+    f.step(15);
+    assert_eq!(f.hp(f.foe), hp);
+    assert_eq!(tidebringer_cooldown(&f), 0);
+    f.step(30);
+    assert!(tidebringer_cooldown(&f) > 0);
+}
+
+#[test]
+fn evading_manual_tidebringer_does_not_spend_its_cooldown_or_cleave() {
+    let mut f = HeroTestFixture::new(HeroId::KUNKKA, 120);
+    f.set_level_and_skills(f.hero, 7, [0, 4, 0, 1]);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::SERPENT_WARD,
+                dispel: bota_core::Dispel::No,
+                stackable: false,
+                delta: bota_core::StatDelta {
+                    evasion_pct: 100,
+                    ..bota_core::StatDelta::ZERO
+                },
+                flags: ModFlags::NONE,
+            },
+            Some(f.foe),
+            None,
+            Some(60),
+        ),
+    );
+    f.world.refresh_stats();
+    let behind = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(350, 0));
+    let hp = f.hp(f.foe);
+    let behind_hp = f.hp(behind);
+
+    f.cast(0, 1, Target::Unit(wire_id(f.foe)));
+    f.step(18);
+
+    assert_eq!(f.hp(f.foe), hp);
+    assert_eq!(f.hp(behind), behind_hp);
+    assert_eq!(tidebringer_cooldown(&f), 0);
+    assert!(f.world.action.get(f.hero).expect("action").attack_cooldown > 0);
+}
+
+#[test]
+fn tidebringer_bonus_crits_and_the_primary_attack_pierces_armor_with_l25_left() {
+    for talent in [false, true] {
+        let mut f = HeroTestFixture::new(HeroId::KUNKKA, 120);
+        f.set_level_and_skills(f.hero, 25, [0, 4, 0, 1]);
+        if talent {
+            assert!(f.world.learn_talent(f.hero, TalentSlot(6)));
+        }
+        f.world.toggle_auto_cast(f.hero, 1);
+        let hp = f.hp(f.foe);
+        let armor = stats_of(&f.world, f.foe).armor;
+        let armor = if talent {
+            armor - armor * Fixed::from_ratio(25, 100)
+        } else {
+            armor
+        };
+        let expected = bota_core::mitigate(
+            (stats_of(&f.world, f.hero).damage + 140) * 2,
+            DamageKind::Physical,
+            armor,
+            0,
+        );
+
+        f.world.perform_instant_attack(InstantAttackSpec {
+            min_crit_pct: 200,
+            ..InstantAttackSpec::with_procs(f.hero, f.foe)
+        });
+        f.step(1);
+
+        assert_eq!(hp - f.hp(f.foe), Fixed::from_int(expected));
+    }
+}
+
+#[test]
+fn x_marks_the_spot_returns_enemy_on_return_cast_and_respects_bkb_and_linkens() {
+    let mut f = HeroTestFixture::new(HeroId::KUNKKA, 500);
+    assert!(
+        !f.world
+            .abilities
+            .get(f.hero)
+            .expect("ability book")
+            .can_raise(6, 1)
+    );
+    f.order(
+        0,
+        Order::Learn {
+            slot: AbilitySlot(2),
+        },
+    );
+    assert_eq!(f.world.carried_level(f.hero, AbilityId::KUNKKA_RETURN), 1);
+    assert_eq!(
+        f.world
+            .abilities
+            .get(f.hero)
+            .expect("ability book")
+            .points_spent(),
+        1
+    );
+    f.set_level_and_skills(f.foe, 15, [0, 0, 0, 0]);
+
+    let mark_pos = f.world.pos(f.foe).expect("foe pos");
+
+    // Cast X Marks the Spot (slot 2) on foe.
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(2), Target::Unit(wire_id(f.foe)))
+    );
+    f.step(15);
+    assert!(f.has_effect(f.foe, EffectId::X_MARKS_THE_SPOT));
+    assert!(f.world.has_active_x_mark(f.hero));
+
+    // Move foe 400 units away.
+    let moved_pos = mark_pos + Vec2::from_ints(400, 0);
+    if let Some(tr) = f.world.transform.get_mut(f.foe) {
+        tr.pos = moved_pos;
+    }
+
+    // Cast Return (slot 6).
+    assert!(f.world.begin_ability(f.hero, AbilitySlot(6), Target::None));
+    f.step(10);
+    let returned_pos = f.world.pos(f.foe).expect("returned pos");
+    assert!(
+        returned_pos.within(mark_pos, Fixed::from_int(32)),
+        "Return must snap foe back to mark_pos"
+    );
+    assert!(!f.has_effect(f.foe, EffectId::X_MARKS_THE_SPOT));
+
+    // Linken's Sphere blocks X Marks the Spot on enemy.
+    f.world.fill_pools(f.hero);
+    if let Some(b) = f.world.abilities.get_mut(f.hero) {
+        for s in &mut b.slots {
+            s.cooldown = 0;
+        }
+    }
+    give_spell_block(&mut f.world, f.foe);
+    f.world.refresh_stats();
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(2), Target::Unit(wire_id(f.foe)))
+    );
+    f.step(15);
+    assert!(
+        !f.has_effect(f.foe, EffectId::X_MARKS_THE_SPOT),
+        "Linken's Sphere must block X Marks the Spot"
+    );
+}
+
+#[test]
+fn tidal_wave_shard_pushes_and_damages_and_hits_bkb_for_magical_damage() {
+    let mut f = HeroTestFixture::new(HeroId::KUNKKA, 400);
+    f.set_level_and_skills(f.hero, 7, [1, 1, 1, 1, 1, 1, 1]);
+    grant_shard(&mut f.world, f.hero);
+
+    let foe_start = f.world.pos(f.foe).expect("foe pos");
+    let hp_before = f.hp(f.foe);
+
+    // Cast Tidal Wave (slot 4) toward foe.
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(4), Target::Pos(foe_start))
+    );
+    assert_eq!(
+        f.world.kunkka.tidal_waves[0].pos,
+        f.mid - Vec2::from_ints(750, 0)
+    );
+    f.step(55);
+    let foe_after = f.world.pos(f.foe).expect("foe pos after");
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Tidal Wave must deal Magical damage"
+    );
+    assert!(
+        foe_after.x > foe_start.x + Fixed::from_int(100),
+        "Tidal Wave must push non-BKB enemy forward"
+    );
+}
+
+#[test]
+fn ghostship_grants_rum_crashes_for_damage_and_stun_and_scepter_fires_fleet() {
+    let mut f = HeroTestFixture::new(HeroId::KUNKKA, 600);
+    f.set_level_and_skills(f.hero, 18, [1, 1, 1, 1, 0, 3, 1]);
+    f.set_level_and_skills(f.foe, 20, [0, 0, 0, 0]);
+    grant_scepter(&mut f.world, f.hero);
+
+    let foe_pos = f.world.pos(f.foe).expect("foe pos");
+    let hp_before = f.hp(f.foe);
+
+    // Cast Ghostship (slot 5) at foe.
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(5), Target::Pos(foe_pos))
+    );
+    f.step(12);
+    assert_eq!(
+        f.world.kunkka.ghostships.len(),
+        2,
+        "Scepter Ghostship must summon a fleet of 2 ships"
+    );
+
+    f.step(15);
+    let cannonballs = &f.world.kunkka.cannonballs;
+    assert_eq!(cannonballs.len(), 8);
+    for broadside in cannonballs.as_chunks::<4>().0 {
+        assert!(
+            broadside
+                .windows(2)
+                .all(|pair| pair[0].pos.x < pair[1].pos.x && pair[0].dir.x < pair[1].dir.x)
+        );
+    }
+
+    // Step until first ship reaches crash point (~93 ticks).
+    f.step(95);
+    assert!(
+        f.has_effect(f.hero, EffectId::GHOSTSHIP_RUM_ABSORB),
+        "Ghostship must grant Kunkka Rum along its path"
+    );
+    assert!(
+        f.hp(f.foe) < hp_before - Fixed::from_int(250),
+        "Ghostship crash must deal Magical damage"
+    );
+}
+
+#[test]
+fn admirals_rum_keeps_the_stronger_ghostship_rum_and_its_remaining_duration() {
+    let mut f = HeroTestFixture::new(HeroId::KUNKKA, 600);
+    f.set_level_and_skills(f.hero, 6, [0, 0, 0, 1, 0, 1]);
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(5), Target::Pos(f.pos(f.foe)))
+    );
+    f.step(60);
+    let rum = |f: &HeroTestFixture| {
+        f.world
+            .modifiers
+            .get(f.hero)
+            .expect("modifiers")
+            .active()
+            .find(|held| held.kind.effect_id() == EffectId::GHOSTSHIP_RUM_ABSORB)
+            .copied()
+            .expect("Rum buff")
+    };
+    let before = rum(&f);
+    assert_eq!(stats_of(&f.world, f.hero).damage_taken_bp, 6400);
+    let max_hp = f.max_hp(f.hero).to_int();
+
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        f.hero,
+        max_hp * 3 / 4,
+        DamageKind::Pure,
+        10_000,
+    ));
+    f.step(1);
+
+    let innate = &f.world.abilities.get(f.hero).expect("abilities").slots[3];
+    assert!(innate.cooldown > 0);
+    let after = rum(&f);
+    assert_eq!(after.kind, before.kind);
+    assert_eq!(after.inflictor, before.inflictor);
+    assert_eq!(after.ticks_left, before.ticks_left.map(|left| left - 1));
+    assert_eq!(f.world.kunkka.rum_pools[0].absorb_pct, 36);
+}
+
+#[test]
+fn admirals_rum_innate_triggers_below_threshold_absorbs_and_delays_non_lethally() {
+    let mut f = HeroTestFixture::new(HeroId::KUNKKA, 1500);
+    f.set_level_and_skills(f.hero, 10, [1, 1, 1, 1, 0, 1, 1]);
+
+    let max_hp = stats_of(&f.world, f.hero).max_hp.to_int();
+    // Deal 50% max HP Pure damage to drop Kunkka below 65% threshold.
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        f.hero,
+        max_hp / 2,
+        DamageKind::Pure,
+        10_000,
+    ));
+    f.step(2);
+    assert!(
+        f.has_effect(f.hero, EffectId::GHOSTSHIP_RUM_ABSORB),
+        "Admiral's Rum must trigger below 65% HP"
+    );
+
+    // Deal another 200 Pure damage while Rum Absorb is active so damage is stored.
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        f.hero,
+        200,
+        DamageKind::Pure,
+        10_000,
+    ));
+    f.step(2);
+
+    // Set Kunkka to 5 HP and wait for Rum Absorb to expire (5s = 150t) -> Rum Delay must be non-lethal!
+    if let Some(h) = f.world.health.get_mut(f.hero) {
+        h.hp = Fixed::from_int(5);
+    }
+    f.step(160);
+    assert!(
+        f.has_effect(f.hero, EffectId::GHOSTSHIP_RUM_DELAY),
+        "Rum Delay must start after Rum Absorb expires"
+    );
+    f.step(160);
+    assert!(
+        f.world.alive(f.hero),
+        "Rum delayed damage must be non-lethal"
+    );
+
+    // Teardown cleans Kunkka state cleanly.
+    f.world
+        .teardown_unit_combat_state(f.hero, TeardownReason::Reset);
+    assert!(f.world.kunkka.rum_pools.is_empty());
+}

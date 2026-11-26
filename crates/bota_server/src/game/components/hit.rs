@@ -68,6 +68,7 @@ pub struct Hit {
     pub no_lifesteal: bool,
     /// True only when Chaos Knight's Chaos Strike was the winning critical strike on this blow.
     pub chaos_strike: bool,
+    pub tidebringer: Option<TidebringerStrike>,
 }
 
 impl Hit {
@@ -105,6 +106,7 @@ impl Hit {
             no_lifesteal: false,
             chaos_strike: false,
             vendetta: None,
+            tidebringer: None,
         }
     }
 
@@ -422,7 +424,7 @@ state_hash!(Hit {
     proc,
     riders,
     category
-}; 0xB9 => { no_lifesteal: false }; 0xBC => { chaos_strike: false }; 0x88 => { vendetta: None });
+}; 0xB9 => { no_lifesteal: false }; 0xBC => { chaos_strike: false }; 0x88 => { vendetta: None }; 0x90 => { tidebringer: None });
 state_hash!(Fear {
     first,
     line,
@@ -596,4 +598,26 @@ state_hash!(AttackProc {
     modifier,
     ticks,
     pierces
+});
+
+/// Tidebringer's attack bonus, applied only to a connected swing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TidebringerStrike {
+    pub bonus_damage: i32,
+    pub armor_pierce_pct: i32,
+}
+
+impl TidebringerStrike {
+    pub fn scaled(self, base: i32, crit_pct: i32, class_pct: i32) -> Self {
+        let scale = |damage| damage * crit_pct / 100 * class_pct / 100;
+        Self {
+            bonus_damage: scale(base + self.bonus_damage) - scale(base),
+            ..self
+        }
+    }
+}
+
+state_hash!(TidebringerStrike {
+    bonus_damage,
+    armor_pierce_pct
 });

@@ -1022,6 +1022,7 @@ pub(crate) const fn is_conditional_linked_slot(id: AbilityId) -> bool {
         AbilityId::FREEZING_FIELD_STOP
             | AbilityId::NOTHL_PROJECTION_END
             | AbilityId::ICE_BLAST_RELEASE
+            | AbilityId::KUNKKA_RETURN
             | AbilityId::TINY_TOSS_TREE
             | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
     )

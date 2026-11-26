@@ -84,6 +84,7 @@ pub struct Landed {
     /// Attack-carried hit effect (e.g. Poison Attack orb).
     pub effect: HitEffect,
     pub vendetta: Option<crate::game::VendettaStrike>,
+    pub tidebringer: bool,
 }
 
 /// What resolving blows reads and writes.
@@ -317,6 +318,27 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 current.armor = stat.armor;
             }
         }
+        let tidebringer = if let Some(tide) = blow.tidebringer
+            && let Some(source) = blow.source
+            && abilities.get(source).is_some_and(|book| {
+                book.slots.iter().any(|slot| {
+                    slot.id == bota_proto::AbilityId::TIDEBRINGER
+                        && slot.level > 0
+                        && slot.cooldown == 0
+                })
+            })
+            && (wtf
+                || !landed
+                    .iter()
+                    .any(|hit| hit.source == Some(source) && hit.tidebringer))
+        {
+            blow.amount = blow.amount.saturating_add(tide.bonus_damage);
+            stat.armor -=
+                stat.armor.max(Fixed::ZERO) * Fixed::from_ratio(tide.armor_pierce_pct, 100);
+            true
+        } else {
+            false
+        };
         if let Some(proc) = blow.proc {
             apply_attack_proc(blow, proc, &stat, kind, stats, modifiers);
         }
@@ -812,6 +834,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             dealt,
             effect: blow.effect,
             vendetta: blow.vendetta,
+            tidebringer,
         });
     }
 }
@@ -1341,6 +1364,7 @@ fn riding_magic(attack: &Hit, damage: i32, item: bota_proto::ItemId, amp_bp: i32
         no_lifesteal: false,
         chaos_strike: false,
         vendetta: None,
+        tidebringer: None,
     }
 }
 

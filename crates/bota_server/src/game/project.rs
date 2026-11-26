@@ -1246,6 +1246,7 @@ impl World {
         if held.id == AbilityId::UNBURROW
             || (held.id == AbilityId::FREEZING_FIELD_STOP && !self.has_freezing_field(entity))
             || (held.id == AbilityId::NOTHL_PROJECTION_END && !self.is_in_nothl_projection(entity))
+            || (held.id == AbilityId::KUNKKA_RETURN && !self.has_active_x_mark(entity))
         {
             return false;
         }
@@ -1324,7 +1325,9 @@ impl World {
             return Some(order);
         };
         if !book.slots.iter().any(|held| {
-            (self.drafted_kits.enabled && held.id == AbilityId::UNBURROW && held.level > 0)
+            (self.drafted_kits.enabled
+                && (held.id == AbilityId::KUNKKA_RETURN
+                    || (held.id == AbilityId::UNBURROW && held.level > 0)))
                 || matches!(
                     held.id,
                     AbilityId::TINY_TOSS_TREE | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE

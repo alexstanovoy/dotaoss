@@ -53,6 +53,7 @@ pub struct Projectile {
     pub no_lifesteal: bool,
     /// True only when Chaos Knight's Chaos Strike was the winning critical strike on this shot.
     pub chaos_strike: bool,
+    pub tidebringer: Option<crate::game::TidebringerStrike>,
 }
 
 state_hash!(Projectile {
@@ -75,4 +76,4 @@ state_hash!(Projectile {
     proc,
     riders,
     category
-}; 0xBA => { no_lifesteal: false }; 0xBD => { chaos_strike: false }; 0x89 => { vendetta: None });
+}; 0xBA => { no_lifesteal: false }; 0xBD => { chaos_strike: false }; 0x89 => { vendetta: None }; 0x91 => { tidebringer: None });

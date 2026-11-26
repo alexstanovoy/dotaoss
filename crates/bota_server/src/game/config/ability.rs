@@ -15,15 +15,17 @@ pub enum CooldownAdjust {
     Reduce(u32),
     Halve,
     Set(u32),
+    Skip,
 }
 
 impl CooldownAdjust {
-    pub const fn apply(self, cooldown: u32) -> u32 {
+    pub const fn apply(self, cooldown: u32) -> Option<u32> {
         match self {
-            Self::None => cooldown,
-            Self::Reduce(ticks) => cooldown.saturating_sub(ticks),
-            Self::Halve => cooldown / 2,
-            Self::Set(ticks) => ticks,
+            Self::None => Some(cooldown),
+            Self::Reduce(ticks) => Some(cooldown.saturating_sub(ticks)),
+            Self::Halve => Some(cooldown / 2),
+            Self::Set(ticks) => Some(ticks),
+            Self::Skip => None,
         }
     }
 }
@@ -1293,6 +1295,16 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(no_level: AbilityId::HOODWINK_HUNTERS_BOOMERANG, cast_hunters_boomerang),
     cast_targeted!(AbilityId::HOODWINK_SHARPSHOOTER, cast_sharpshooter),
     cast_self!(no_level: AbilityId::HOODWINK_SHARPSHOOTER_RELEASE, cast_sharpshooter_release),
+    cast_targeted!(AbilityId::TORRENT, cast_torrent),
+    cast_adjust!(AbilityId::TIDEBRINGER, cast_tidebringer),
+    cast_targeted!(AbilityId::X_MARKS_THE_SPOT, cast_x_marks_the_spot),
+    cast_targeted!(no_level: AbilityId::TIDAL_WAVE, cast_tidal_wave),
+    cast_targeted!(AbilityId::GHOSTSHIP, cast_ghostship),
+    cast_self!(no_level: AbilityId::KUNKKA_RETURN, cast_kunkka_return),
+    cast_targeted!(AbilityId::BURROWSTRIKE, cast_burrowstrike),
+    cast_self!(AbilityId::SAND_STORM, cast_sand_storm),
+    cast_targeted!(AbilityId::SCORPION_STRIKE, cast_scorpion_strike),
+    cast_self!(AbilityId::EPICENTER, cast_epicenter),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that
@@ -1330,7 +1342,7 @@ pub(crate) const fn build_ability_hooks(
 /// Every ability's hooks, indexed by [`AbilityId`] like
 /// [`bota_core::ABILITIES`]: a hero's or courier's from [`HOOKS`] (with
 /// passives and innates defaulting to [`INERT`]), a neutral's inert.
-const ABILITY_HOOKS: [AbilityHooks; ABILITY_COUNT] = build_ability_hooks(HOOKS);
+static ABILITY_HOOKS: [AbilityHooks; ABILITY_COUNT] = build_ability_hooks(HOOKS);
 
 /// What one ability does, or nothing if no such ability exists. A neutral's
 /// goes off through its mechanics, before any hook: what is left to a hook

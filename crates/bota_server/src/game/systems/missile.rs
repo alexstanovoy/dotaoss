@@ -132,6 +132,7 @@ fn land(shot: &Projectile, uphill: bool, side: Option<Team>, hits: &mut VecDeque
         no_lifesteal: shot.no_lifesteal,
         chaos_strike: shot.chaos_strike,
         vendetta: shot.vendetta,
+        tidebringer: shot.tidebringer,
     });
     for &(damage, item) in &shot.pierced {
         hits.push_back(Hit {
@@ -159,6 +160,7 @@ fn land(shot: &Projectile, uphill: bool, side: Option<Team>, hits: &mut VecDeque
             no_lifesteal: false,
             chaos_strike: false,
             vendetta: None,
+            tidebringer: None,
         });
     }
 }
