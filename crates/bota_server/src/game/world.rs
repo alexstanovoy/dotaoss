@@ -230,6 +230,12 @@ world_tables! {
         /// Active Snapfire Firesnap Cookie hops, Lil' Shredder counters, Gobble Up bellies, and magma globs.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub snapfire: crate::game::SnapfireState = crate::game::SnapfireState::default();
+        /// Active Dawnbreaker Starbreaker combos, Celestial Hammers, and Solar Guardian flights.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub dawnbreaker: crate::game::DawnbreakerState = crate::game::DawnbreakerState::default();
+        /// Active Primal Beast Onslaughts, Tramples, Uproar waves, Rock Throws, and Pulverizes.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub primal_beast: crate::game::PrimalBeastState = crate::game::PrimalBeastState::default();
         /// Per-seat drafted ability kits for Ability Draft matches.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub drafted_kits: crate::game::DraftedKits = crate::game::DraftedKits::default();
@@ -882,6 +888,8 @@ impl World {
         self.teardown_jakiro(entity, full);
         self.teardown_tusk(entity, full);
         self.teardown_snapfire(entity, full);
+        self.teardown_dawnbreaker(entity, full);
+        self.teardown_primal_beast(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1468,6 +1476,8 @@ impl World {
         self.tick_jakiro();
         self.tick_tusk();
         self.tick_snapfire();
+        self.tick_dawnbreaker();
+        self.tick_primal_beast();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1593,6 +1603,9 @@ impl World {
                 .any(|e| self.alive(e) && self.has_effect(e, bota_proto::EffectId::DARK_ASCENSION))
         {
             tod.night = true;
+        }
+        if self.dawnbreaker.solar_day_until > self.tick {
+            tod.night = false;
         }
         tod
     }
@@ -1877,6 +1890,7 @@ impl World {
         self.on_damage_abaddon(&felt);
         self.on_damage_lina(&felt);
         self.on_damage_jakiro(&felt);
+        self.on_damage_primal_beast(&felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();

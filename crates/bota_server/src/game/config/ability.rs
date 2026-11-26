@@ -1164,6 +1164,28 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         World::mortimer_kisses_during,
         World::mortimer_kisses_ends
     ),
+    cast_targeted!(AbilityId::STARBREAKER, cast_starbreaker),
+    cast_targeted!(AbilityId::CELESTIAL_HAMMER, cast_celestial_hammer),
+    cast_self!(no_level: AbilityId::CONVERGE, cast_converge),
+    cast_channeled!(
+        AbilityId::SOLAR_GUARDIAN,
+        World::solar_guardian_start,
+        World::solar_guardian_during,
+        World::solar_guardian_cancel,
+        World::solar_guardian_complete
+    ),
+    cast_self!(no_level: AbilityId::DAWNBREAKER_LAND, cast_dawnbreaker_land),
+    cast_targeted!(AbilityId::ONSLAUGHT, cast_onslaught),
+    cast_self!(AbilityId::TRAMPLE, cast_trample),
+    cast_adjust!(self: AbilityId::UPROAR, cast_uproar),
+    cast_targeted!(no_level: AbilityId::ROCK_THROW, cast_rock_throw),
+    cast_self!(no_level: AbilityId::ONSLAUGHT_RELEASE, cast_onslaught_release),
+    cast_channeled!(
+        AbilityId::PULVERIZE,
+        World::pulverize_start,
+        World::pulverize_during,
+        World::pulverize_end
+    ),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

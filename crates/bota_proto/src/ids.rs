@@ -140,6 +140,8 @@ impl HeroId {
     pub const JAKIRO: HeroId = HeroId(45);
     pub const TUSK: HeroId = HeroId(46);
     pub const SNAPFIRE: HeroId = HeroId(47);
+    pub const DAWNBREAKER: HeroId = HeroId(48);
+    pub const PRIMAL_BEAST: HeroId = HeroId(49);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -673,6 +675,20 @@ impl AbilityId {
     pub const SPIT_CREEP: AbilityId = AbilityId(358);
     pub const MORTIMER_KISSES: AbilityId = AbilityId(359);
     pub const BOOMSTICK: AbilityId = AbilityId(360);
+    pub const STARBREAKER: AbilityId = AbilityId(361);
+    pub const CELESTIAL_HAMMER: AbilityId = AbilityId(362);
+    pub const LUMINOSITY: AbilityId = AbilityId(363);
+    pub const CONVERGE: AbilityId = AbilityId(364);
+    pub const BREAK_OF_DAWN: AbilityId = AbilityId(365);
+    pub const SOLAR_GUARDIAN: AbilityId = AbilityId(366);
+    pub const DAWNBREAKER_LAND: AbilityId = AbilityId(367);
+    pub const ONSLAUGHT: AbilityId = AbilityId(368);
+    pub const TRAMPLE: AbilityId = AbilityId(369);
+    pub const UPROAR: AbilityId = AbilityId(370);
+    pub const ROCK_THROW: AbilityId = AbilityId(371);
+    pub const ONSLAUGHT_RELEASE: AbilityId = AbilityId(372);
+    pub const PULVERIZE: AbilityId = AbilityId(373);
+    pub const COLOSSAL: AbilityId = AbilityId(374);
 }
 
 /// Selects one purchasable item.
@@ -1733,6 +1749,24 @@ impl EffectId {
     pub const SNAPFIRE_GOBBLE_UP_BELLY: EffectId = EffectId(488);
     pub const SNAPFIRE_MORTIMER_KISSES: EffectId = EffectId(489);
     pub const SNAPFIRE_MAGMA_BURN_SLOW: EffectId = EffectId(490);
+    pub const STARBREAKER_CASTER: EffectId = EffectId(491);
+    pub const STARBREAKER_SLOW: EffectId = EffectId(492);
+    pub const STARBREAKER_SMASH_STUN: EffectId = EffectId(493);
+    pub const CELESTIAL_HAMMER_BURN: EffectId = EffectId(494);
+    pub const LUMINOSITY_BUFF: EffectId = EffectId(495);
+    pub const BREAK_OF_DAWN: EffectId = EffectId(496);
+    pub const SOLAR_GUARDIAN_AIR: EffectId = EffectId(497);
+    pub const SOLAR_GUARDIAN_STUN: EffectId = EffectId(498);
+    pub const ONSLAUGHT_WINDUP: EffectId = EffectId(499);
+    pub const ONSLAUGHT_RUSH: EffectId = EffectId(500);
+    pub const TRAMPLE: EffectId = EffectId(501);
+    pub const UPROAR_STACKS: EffectId = EffectId(502);
+    pub const UPROAR_ROAR: EffectId = EffectId(503);
+    pub const UPROAR_SLOW: EffectId = EffectId(504);
+    pub const UPROAR_BREAK: EffectId = EffectId(505);
+    pub const PULVERIZE_SELF: EffectId = EffectId(506);
+    pub const PULVERIZE_TARGET: EffectId = EffectId(507);
+    pub const COLOSSAL: EffectId = EffectId(508);
 }
 
 /// An index into a unit's ability slots, as listed in

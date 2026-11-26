@@ -239,8 +239,9 @@ impl World {
                 if wave.hit.len() >= MAX_LINEAR_WAVE_HITS {
                     break;
                 }
-                if wave.hit.contains(&other)
-                    || !self.valid_area_enemy(wave.team, other, wave.pierces_bkb)
+                let allow_bkb =
+                    wave.pierces_bkb || wave.damage_kind == bota_proto::DamageKind::Magical;
+                if wave.hit.contains(&other) || !self.valid_area_enemy(wave.team, other, allow_bkb)
                 {
                     continue;
                 }
@@ -270,7 +271,7 @@ impl World {
                     }
                     self.hits.push_back(hit);
                 }
-                if wave.stun_ticks > 0 {
+                if wave.stun_ticks > 0 && (wave.pierces_bkb || !self.is_debuff_immune(other)) {
                     self.apply_ability_mod(
                         other,
                         ModifierKind::Stunned,

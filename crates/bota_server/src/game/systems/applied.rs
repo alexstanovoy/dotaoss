@@ -156,6 +156,15 @@ impl World {
             let at = usize::from(level.max(1) - 1).min(ch.len() - 1);
             return ch[at].ticks();
         }
+        if id == AbilityId::PULVERIZE {
+            let at = usize::from(level.max(1) - 1);
+            return self.ab_ticks(
+                entity,
+                bota_core::heroes::primal_beast::PULVERIZE_DATA,
+                "channel_time",
+                at,
+            );
+        }
         if let Some(value) = imported(id, "AbilityChannelTime") {
             let at = usize::from(level.max(1) - 1);
             return self.talented(entity, value, at).secs().ticks();

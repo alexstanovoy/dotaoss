@@ -58,6 +58,9 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::LIQUID_ICE
             | AbilityId::LAUNCH_SNOWBALL
             | AbilityId::SPIT_CREEP
+            | AbilityId::CONVERGE
+            | AbilityId::DAWNBREAKER_LAND
+            | AbilityId::ONSLAUGHT_RELEASE
     )
 }
 
@@ -127,6 +130,9 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::LIQUID_FIRE => &[AbilityId::LIQUID_ICE],
         AbilityId::SNOWBALL => &[AbilityId::LAUNCH_SNOWBALL],
         AbilityId::GOBBLE_UP => &[AbilityId::SPIT_CREEP],
+        AbilityId::CELESTIAL_HAMMER => &[AbilityId::CONVERGE],
+        AbilityId::SOLAR_GUARDIAN => &[AbilityId::DAWNBREAKER_LAND],
+        AbilityId::ONSLAUGHT => &[AbilityId::ONSLAUGHT_RELEASE],
         _ => &[],
     }
 }
@@ -171,6 +177,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::SHADOW_WALK => Some(AbilityId::FRIENDLY_SHADOW),
         AbilityId::MARKSMANSHIP => Some(AbilityId::GLACIER),
         AbilityId::TAG_TEAM => Some(AbilityId::DRINKING_BUDDIES),
+        AbilityId::PULVERIZE => Some(AbilityId::ROCK_THROW),
         _ => None,
     }
 }
@@ -478,6 +485,38 @@ mod tests {
         assert_eq!(
             shard_granted_ability(AbilityId::TOMBSTONE),
             Some(AbilityId::UNDYING_BITE)
+        );
+        let db = draftable_kit(HeroId::DAWNBREAKER).expect("dawnbreaker pool");
+        assert_eq!(
+            db.basics,
+            [
+                AbilityId::STARBREAKER,
+                AbilityId::CELESTIAL_HAMMER,
+                AbilityId::LUMINOSITY,
+            ]
+        );
+        assert_eq!(db.ultimate, AbilityId::SOLAR_GUARDIAN);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::CELESTIAL_HAMMER),
+            &[AbilityId::CONVERGE]
+        );
+        assert_eq!(
+            linked_sub_abilities(AbilityId::SOLAR_GUARDIAN),
+            &[AbilityId::DAWNBREAKER_LAND]
+        );
+        let pb = draftable_kit(HeroId::PRIMAL_BEAST).expect("primal beast pool");
+        assert_eq!(
+            pb.basics,
+            [AbilityId::ONSLAUGHT, AbilityId::TRAMPLE, AbilityId::UPROAR]
+        );
+        assert_eq!(pb.ultimate, AbilityId::PULVERIZE);
+        assert_eq!(
+            linked_sub_abilities(AbilityId::ONSLAUGHT),
+            &[AbilityId::ONSLAUGHT_RELEASE]
+        );
+        assert_eq!(
+            shard_granted_ability(AbilityId::PULVERIZE),
+            Some(AbilityId::ROCK_THROW)
         );
     }
 

@@ -144,16 +144,23 @@ impl World {
                         }
                     }
                 }
-                let ff_lvl = book
-                    .slots
-                    .iter()
-                    .find(|s| s.id == AbilityId::FREEZING_FIELD)
-                    .map(|s| s.level);
                 let np_lvl = book
                     .slots
                     .iter()
                     .find(|s| s.id == AbilityId::NOTHL_PROJECTION)
                     .map(|s| s.level);
+                let linked_levels: Vec<(AbilityId, u8)> = book
+                    .slots
+                    .iter()
+                    .flat_map(|s| {
+                        bota_core::linked_sub_abilities(s.id)
+                            .iter()
+                            .filter(|&&sub| {
+                                !matches!(sub, AbilityId::RAZE_MID | AbilityId::RAZE_FAR)
+                            })
+                            .map(move |&sub| (sub, s.level))
+                    })
+                    .collect();
                 for slot in &mut book.slots {
                     if let Some(def) = ability_def(slot.id) {
                         if def.granted_by_shard && def.granted_by_scepter && ad {
@@ -180,14 +187,10 @@ impl World {
                             || (ad && slot.id == AbilityId::SIDE_GUNNER)
                         {
                             slot.level = u8::from(has_scepter);
-                        } else if slot.id == AbilityId::FREEZING_FIELD_STOP
-                            && let Some(lvl) = ff_lvl
+                        } else if let Some(&(_, parent_lvl)) =
+                            linked_levels.iter().find(|&&(sub, _)| sub == slot.id)
                         {
-                            slot.level = lvl;
-                        } else if slot.id == AbilityId::NOTHL_PROJECTION_END
-                            && let Some(lvl) = np_lvl
-                        {
-                            slot.level = lvl;
+                            slot.level = parent_lvl.min(def.max_level);
                         }
                     }
                 }

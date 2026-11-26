@@ -341,7 +341,18 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                     now.attributes.strength +=
                         super::item_wave_e::unholy_strength_bonus_str(item, ramp_ticks);
                 }
-                ModifierKind::StatMod { delta, .. } | ModifierKind::Periodic { delta, .. } => {
+                ModifierKind::StatMod { effect, delta, .. } => {
+                    add_attr(&mut now.attributes.strength, delta.str_delta);
+                    add_attr(&mut now.attributes.agility, delta.agi_delta);
+                    add_attr(&mut now.attributes.intelligence, delta.int_delta);
+                    if effect == bota_proto::EffectId::BREAK_OF_DAWN && !night {
+                        let pct = bota_core::heroes::dawnbreaker::BREAK_OF_DAWN_DATA
+                            .find("max_vision_pct")
+                            .map_or(15, |v| v.at(0).int());
+                        now.vision += Fixed::from_int((now.vision.to_int() * pct) / 100);
+                    }
+                }
+                ModifierKind::Periodic { delta, .. } => {
                     add_attr(&mut now.attributes.strength, delta.str_delta);
                     add_attr(&mut now.attributes.agility, delta.agi_delta);
                     add_attr(&mut now.attributes.intelligence, delta.int_delta);
@@ -352,6 +363,17 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                     per_stack,
                     ..
                 } => {
+                    if effect == bota_proto::EffectId::COLOSSAL {
+                        let row = bota_core::heroes::primal_beast::COLOSSAL_DATA;
+                        let base = row.value("base_slow_resist").at(0).0;
+                        let per_stack = row.value("slow_resistance_per_threshold").at(0).0;
+                        let sr_bp = ((base + i32::from(stacks) * per_stack) / 10).clamp(0, 9900);
+                        sums.pace.slow_keep_bp = sums.pace.slow_keep_bp
+                            * (rules::NOMINAL_BP - sr_bp)
+                            / rules::NOMINAL_BP;
+                        now.slow_resist_bp = rules::NOMINAL_BP - sums.pace.slow_keep_bp;
+                        now.aoe_bonus += i32::from(stacks) / 2;
+                    }
                     let delta = per_stack.scaled(stacks);
                     add_attr(&mut now.attributes.strength, delta.str_delta);
                     add_attr(&mut now.attributes.agility, delta.agi_delta);

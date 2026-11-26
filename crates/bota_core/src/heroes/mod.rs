@@ -36,6 +36,7 @@ pub mod axe;
 pub mod bounty_hunter;
 pub mod chaos_knight;
 pub mod crystal_maiden;
+pub mod dawnbreaker;
 pub mod dazzle;
 pub mod death_prophet;
 pub mod dragon_knight;
@@ -55,6 +56,7 @@ pub mod night_stalker;
 pub mod ogre_magi;
 pub mod omniknight;
 pub mod phantom_assassin;
+pub mod primal_beast;
 pub mod pudge;
 pub mod queen_of_pain;
 pub mod razor;
@@ -143,6 +145,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     jakiro::HERO,
     tusk::HERO,
     snapfire::HERO,
+    dawnbreaker::HERO,
+    primal_beast::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

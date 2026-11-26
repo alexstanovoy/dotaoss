@@ -118,7 +118,12 @@ impl World {
     /// walks at it. Only with nothing to fight does it walk where it was
     /// told.
     fn walk_goal(&self, entity: Entity) -> Goal {
-        if self.held(entity) || self.is_swallowed(entity) || self.is_charging_of_darkness(entity) {
+        if self.held(entity)
+            || self.is_swallowed(entity)
+            || self.is_charging_of_darkness(entity)
+            || self.blocks_normal_walk_dawnbreaker(entity)
+            || self.is_onslaught_active(entity)
+        {
             return Goal::Stand;
         }
         if self.feared(entity) {
@@ -1056,7 +1061,7 @@ impl World {
         self.moved(entity, from, to);
     }
 
-    fn moved(&mut self, entity: Entity, from: Vec2, to: Vec2) {
+    pub(crate) fn moved(&mut self, entity: Entity, from: Vec2, to: Vec2) {
         if let Some(transform) = self.transform.get_mut(entity) {
             transform.pos = to;
         }

@@ -100,6 +100,8 @@ impl AbilityBook {
                 .enumerate()
                 .filter(|(_, held)| {
                     !crate::game::is_non_learnable_extra_ability(held.id)
+                        && !(bota_core::is_linked_sub_ability(held.id)
+                            && !matches!(held.id, AbilityId::RAZE_MID | AbilityId::RAZE_FAR))
                         && ability_def(held.id).is_none_or(|def| {
                             def.granted_at.is_none()
                                 && !def.granted_by_shard
@@ -124,7 +126,8 @@ impl AbilityBook {
         let Some(ability) = self.slot(slot) else {
             return false;
         };
-        if ability.id == AbilityId::FREEZING_FIELD_STOP
+        if (bota_core::is_linked_sub_ability(ability.id)
+            && !matches!(ability.id, AbilityId::RAZE_MID | AbilityId::RAZE_FAR))
             || ability.id == AbilityId::SIDE_GUNNER
             || bota_core::is_hero_innate(ability.id)
         {

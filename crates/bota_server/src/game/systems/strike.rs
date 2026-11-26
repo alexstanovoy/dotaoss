@@ -857,6 +857,7 @@ impl World {
         self.apply_coup_de_grace(attacker, on, is_dagger, &mut boost);
         self.apply_chaos_strike(attacker, on, &mut boost);
         self.apply_marksmanship(attacker, on, &mut boost);
+        self.apply_luminosity_crit(attacker, on, &mut boost);
         boost.proc = self.conditional_proc(attacker, on, &sources);
         boost.chain = self.roll_chain(attacker, on, &sources);
         boost.split = self.roll_split(attacker, on, &sources);
@@ -1139,6 +1140,7 @@ impl World {
                 self.on_attack_landed_ogre_magi(by, on);
                 self.on_attack_landed_abaddon(by, on);
                 self.on_attack_landed_omniknight(by, on, blow.effect);
+                self.on_attack_landed_dawnbreaker(by, on, blow.dealt);
                 self.on_attack_landed_neutral(by, on, blow.dealt, blow.item_potency);
             }
             if self.wears_fountain_passive(by) {
