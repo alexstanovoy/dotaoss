@@ -72,6 +72,8 @@ pub struct StatDelta {
     /// Incoming damage amplification delta in percentage points (positive increases damage taken,
     /// negative reduces damage taken).
     pub incoming_damage_pct: i16,
+    /// Fractional incoming damage amplification in basis points.
+    pub incoming_damage_bp: i32,
     /// Outgoing attack damage delta in percentage points (e.g., `-30` reduces attack damage dealt by 30%).
     pub outgoing_damage_pct: i16,
     /// Health restoration / healing amplification delta in percentage points (negative reduces healing).
@@ -100,6 +102,7 @@ impl StatDelta {
         agi_delta: 0,
         int_delta: 0,
         incoming_damage_pct: 0,
+        incoming_damage_bp: 0,
         outgoing_damage_pct: 0,
         heal_amp_pct: 0,
     };
@@ -137,6 +140,7 @@ impl StatDelta {
             agi_delta: scale_i16(self.agi_delta, stacks),
             int_delta: scale_i16(self.int_delta, stacks),
             incoming_damage_pct: scale_i16(self.incoming_damage_pct, stacks),
+            incoming_damage_bp: self.incoming_damage_bp.saturating_mul(stacks as i32),
             outgoing_damage_pct: scale_i16(self.outgoing_damage_pct, stacks),
             heal_amp_pct: scale_i16(self.heal_amp_pct, stacks),
         }
@@ -171,8 +175,8 @@ impl ModFlags {
     pub const REVEALED: Self = Self(1 << 19);
     pub const UNBOUNDED_SPEED: Self = Self(1 << 20);
     pub const PHYSICAL_IMMUNE: Self = Self(1 << 21);
-    pub const OUT_OF_WORLD: Self = Self(1 << 21);
     pub const VISIBLE_OUT_OF_WORLD: Self = Self(1 << 22);
+    pub const OUT_OF_WORLD: Self = Self(1 << 21);
 
     #[must_use]
     pub const fn and(self, other: Self) -> Self {

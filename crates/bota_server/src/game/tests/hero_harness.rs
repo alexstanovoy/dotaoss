@@ -2,12 +2,12 @@
 
 use bota_core::{ModifierKind, NeutralAbility, Talent, rules};
 use bota_proto::{
-    AbilitySlot, DamageKind, EffectId, Fixed, HeroId, ItemId, ItemSlot, Order, SlotId, TalentSlot,
-    Target, Team, Vec2,
+    AbilitySlot, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, ItemSlot,
+    Order, SlotId, TalentSlot, Target, Team, Vec2,
 };
 
 use crate::game::{
-    AbilityState, Command, Entity, Hit, ItemStack, Level, Modifier, Seat, World, wire_id,
+    AbilityState, Command, Entity, Event, Hit, ItemStack, Level, Modifier, Seat, World, wire_id,
 };
 
 /// Standard arena fixture with a Radiant hero at `(9000, 9000)` and a Dire foe at `+enemy_offset`.
@@ -273,6 +273,30 @@ pub(crate) fn push_attack_hit(world: &mut World, attacker: Entity, target: Entit
     hit.spell = false;
     world.hits.push_back(hit);
     world.step();
+}
+
+pub(crate) fn damage_from(
+    events: &[Event],
+    source: Entity,
+    target: Entity,
+    inflictor: Option<Inflictor>,
+) -> Option<i32> {
+    events.iter().find_map(|event| match event {
+        Event::Fact {
+            kind:
+                EventKind::Damaged {
+                    source: from,
+                    target: on,
+                    inflictor: with,
+                    amount,
+                    ..
+                },
+            ..
+        } if *from == Some(wire_id(source)) && *on == wire_id(target) && *with == inflictor => {
+            Some(*amount)
+        }
+        _ => None,
+    })
 }
 
 pub(crate) fn has_effect(world: &World, entity: Entity, effect: EffectId) -> bool {

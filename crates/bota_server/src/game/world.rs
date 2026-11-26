@@ -351,6 +351,12 @@ world_tables! {
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub winter_wyvern: crate::game::WinterWyvernState =
             crate::game::WinterWyvernState::default();
+        /// Active Weaver Time Lapse history, Swarm beetles, Shukuchi casts, Geminate queue, and Threads of Fate.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub weaver: crate::game::WeaverState = crate::game::WeaverState::default();
+        /// Active Shadow Demon Disruptions, Disseminates, Shadow Poison waves/tracks, and Demonic Purges/Cleanses.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub shadow_demon: crate::game::ShadowDemonState = crate::game::ShadowDemonState::default();
     }
 
     body {
@@ -998,6 +1004,8 @@ impl World {
         self.teardown_silencer(entity, full);
         self.teardown_obsidian_destroyer(entity, full);
         self.teardown_winter_wyvern(entity, full);
+        self.teardown_weaver(entity, full);
+        self.teardown_shadow_demon(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1616,6 +1624,8 @@ impl World {
         self.tick_shredder();
         self.tick_obsidian_destroyer();
         self.tick_winter_wyvern();
+        self.tick_weaver();
+        self.tick_shadow_demon();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1719,6 +1729,7 @@ impl World {
             illusion: &self.illusion,
             viper: &self.viper,
             od_mana_steals: &self.obsidian_destroyer.mana_steals,
+            weaver: &self.weaver,
             stats: &mut self.stats,
             health: &mut self.health,
             mana: &mut self.mana,
@@ -1846,6 +1857,7 @@ impl World {
                 scroll_sights.push((zone.team, zone.center, zone.radius, true));
             }
         }
+        scroll_sights.extend(self.linear_wave_sights());
         for zone in &self.ground_zones.0 {
             if zone.vision_radius > 0 && zone.remaining_ticks > 0 {
                 scroll_sights.push((zone.team, zone.center, zone.vision_radius, false));
@@ -2063,6 +2075,11 @@ impl World {
             felt.extend(self.feel_hits());
         }
         self.finish_depleted_reactive_bombs();
+        self.on_damage_shadow_demon(&felt);
+        if !self.hits.is_empty() {
+            felt.extend(self.feel_hits());
+        }
+        self.on_damage_weaver(&felt);
         self.on_damage_corrosive_skin(&felt);
         self.steal_spell_life(&felt);
         self.burst_bubbles();

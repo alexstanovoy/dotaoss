@@ -3,8 +3,8 @@
 use bota_core::{
     AllyUse, Berth, Carried, CarriedItem, Catalogue, DisassembleRule, ITEMS, ItemDef,
     MAX_COMPONENTS, Mend, ModifierKind, Pool, PurchaseCarrier, PurchaseContext, Spends,
-    clamp_to_map, effect_def, hero_def, item_def, learn_group, move_towards, place_shop_purchase,
-    purchase_pool, rules, shop_access,
+    clamp_to_map, effect_def, hero_def, item_def, move_towards, place_shop_purchase, purchase_pool,
+    rules, shop_access,
 };
 use bota_proto::{
     AbilityId, Aim, Attribute, EventKind, Fixed, HeroId, Inflictor, ItemId, RejectReason, SlotId,
@@ -2142,12 +2142,7 @@ impl World {
         if !book.can_raise(slot, hero_level) {
             return false;
         }
-        let group = learn_group(book.slots[slot].id);
-        for held in &mut book.slots {
-            if learn_group(held.id) == group {
-                held.level += 1;
-            }
-        }
+        book.raise_slot(slot);
         self.sync_shard_abilities();
         true
     }

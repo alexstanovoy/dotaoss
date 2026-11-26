@@ -1127,53 +1127,32 @@ fn dota_742_ad_scepter_and_shard_sub_abilities_follow_drafted_parent() {
     world.transform.get_mut(lion).unwrap().pos = mid + Vec2::from_ints(400, 0);
     world.settle();
 
-    let nose_dive_slot = world
-        .abilities
-        .get(axe)
-        .unwrap()
-        .slots
-        .iter()
-        .position(|s| s.id == AbilityId::NOSE_DIVE)
-        .unwrap();
+    let nose_dive_slot = wire_ability_slot(&world, Team::Radiant, axe, AbilityId::NOSE_DIVE);
     order_for(
         &mut world,
         0,
         Order::Cast {
-            slot: AbilitySlot(nose_dive_slot as u8),
+            slot: nose_dive_slot,
             target: Target::Pos(mid + Vec2::from_ints(150, 0)),
         },
     );
 
-    let depth_shroud_slot = world
-        .abilities
-        .get(sven)
-        .unwrap()
-        .slots
-        .iter()
-        .position(|s| s.id == AbilityId::DEPTH_SHROUD)
-        .unwrap();
+    let depth_shroud_slot = wire_ability_slot(&world, Team::Radiant, sven, AbilityId::DEPTH_SHROUD);
     order_for(
         &mut world,
         1,
         Order::Cast {
-            slot: AbilitySlot(depth_shroud_slot as u8),
+            slot: depth_shroud_slot,
             target: Target::Pos(mid + Vec2::from_ints(200, 0)),
         },
     );
 
-    let crystal_clone_slot = world
-        .abilities
-        .get(lion)
-        .unwrap()
-        .slots
-        .iter()
-        .position(|s| s.id == AbilityId::CRYSTAL_CLONE)
-        .unwrap();
+    let crystal_clone_slot = wire_ability_slot(&world, Team::Dire, lion, AbilityId::CRYSTAL_CLONE);
     order_for(
         &mut world,
         2,
         Order::Cast {
-            slot: AbilitySlot(crystal_clone_slot as u8),
+            slot: crystal_clone_slot,
             target: Target::Pos(mid + Vec2::from_ints(500, 0)),
         },
     );
@@ -2122,4 +2101,222 @@ fn edda_casts_a_drafted_basic_with_a_fractional_special() {
         world.stats.get(wyvern).expect("buffed stats").armor - armor,
         bota_proto::Fixed::from_int(15)
     );
+}
+
+fn wire_ability_slot(
+    world: &World,
+    team: Team,
+    unit: crate::game::Entity,
+    ability: AbilityId,
+) -> AbilitySlot {
+    let snapshot = bota_proto::ServerMsg::Snapshot {
+        view: world.view(team),
+    };
+    let frame = bota_proto::encode_frame_to_vec(&snapshot).unwrap();
+    let bota_proto::ServerMsg::Snapshot { view } =
+        bota_proto::decode_payload(&frame[bota_proto::LEN_PREFIX..]).unwrap()
+    else {
+        panic!("snapshot");
+    };
+    let hero = view
+        .units
+        .iter()
+        .find(|entry| entry.id == wire_id(unit))
+        .unwrap();
+    assert!(hero.abilities.len() <= bota_proto::game_limits::MAX_ABILITY_SLOTS);
+    AbilitySlot(
+        hero.abilities
+            .iter()
+            .position(|held| held.id == ability)
+            .unwrap() as u8,
+    )
+}
+
+#[test]
+fn mixed_weaver_shadow_demon_draft_routes_compacted_wire_slots_to_the_book() {
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::WEAVER,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::SHADOW_DEMON,
+        },
+    ];
+    let kits = [
+        DraftedKit::from_picks(
+            SlotId(0),
+            [
+                AbilityId::SHADOW_POISON,
+                AbilityId::LIGHTNING_BOLT,
+                AbilityId::FROSTBITE,
+            ],
+            AbilityId::TIME_LAPSE,
+        ),
+        DraftedKit::from_picks(
+            SlotId(1),
+            [
+                AbilityId::THE_SWARM,
+                AbilityId::SHUKUCHI,
+                AbilityId::GEMINATE_ATTACK,
+            ],
+            AbilityId::DEMONIC_PURGE,
+        ),
+    ];
+    let mut world = World::new_ability_draft(&ad_match_config(picks, true), &kits).unwrap();
+    let weaver = world.seats[0].unit.unwrap();
+    let demon = world.seats[1].unit.unwrap();
+    world.level.insert(weaver, Level(18));
+    world.seats[0].upgrades.shard = true;
+    world.settle();
+    assert!(
+        world
+            .abilities
+            .get(weaver)
+            .unwrap()
+            .slots
+            .iter()
+            .all(|held| held.id != AbilityId::SHADOW_POISON_RELEASE)
+    );
+    for _ in 0..4 {
+        order_for(
+            &mut world,
+            0,
+            Order::Learn {
+                slot: AbilitySlot(0),
+            },
+        );
+    }
+    assert_eq!(world.carried_level(weaver, AbilityId::SHADOW_POISON), 4);
+    assert_eq!(world.points_spent(weaver), 4);
+
+    let clone = wire_ability_slot(&world, Team::Radiant, weaver, AbilityId::CRYSTAL_CLONE);
+    assert_ne!(world.ability_in(weaver, clone), AbilityId::CRYSTAL_CLONE);
+    let at = world.pos(weaver).unwrap() + Vec2::from_ints(150, 0);
+    let cast = Order::Cast {
+        slot: clone,
+        target: Target::Pos(at),
+    };
+    assert_eq!(world.validate_order(SlotId(0), None, &cast), Ok(()));
+    order_for(&mut world, 0, cast);
+    world.seats[0].upgrades.scepter_blessing = true;
+    world.settle();
+    step_ticks(&mut world, 35);
+    assert!(
+        world
+            .entities
+            .iter()
+            .any(|unit| world.is_crystal_clone_entity(unit))
+    );
+
+    for _ in 0..3 {
+        order_for(
+            &mut world,
+            0,
+            Order::Learn {
+                slot: AbilitySlot(3),
+            },
+        );
+    }
+    assert_eq!(world.carried_level(weaver, AbilityId::TIME_LAPSE_ALLY), 3);
+    assert_eq!(world.points_spent(weaver), 7);
+    let ally = wire_ability_slot(&world, Team::Radiant, weaver, AbilityId::TIME_LAPSE_ALLY);
+    let cast = Order::Cast {
+        slot: ally,
+        target: Target::Unit(wire_id(weaver)),
+    };
+    assert_eq!(world.validate_order(SlotId(0), None, &cast), Ok(()));
+    order_for(&mut world, 0, cast);
+    step_ticks(&mut world, 15);
+    let book = world.abilities.get(weaver).unwrap();
+    let cooldown = |id| {
+        book.slots
+            .iter()
+            .find(|held| held.id == id)
+            .unwrap()
+            .cooldown
+    };
+    assert!(cooldown(AbilityId::TIME_LAPSE) > 0);
+    assert_eq!(
+        cooldown(AbilityId::TIME_LAPSE_ALLY),
+        cooldown(AbilityId::TIME_LAPSE)
+    );
+
+    let geminate = wire_ability_slot(&world, Team::Dire, demon, AbilityId::GEMINATE_ATTACK);
+    order_for(&mut world, 1, Order::Learn { slot: geminate });
+    order_for(&mut world, 1, Order::ToggleAuto { slot: geminate });
+    assert!(world.ability_auto_cast(demon, AbilityId::GEMINATE_ATTACK));
+}
+
+#[test]
+fn drafted_shadow_poison_releases_into_disruption_when_autocast_turns_off() {
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::WEAVER,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::SVEN,
+        },
+    ];
+    let kit = DraftedKit::from_picks(
+        SlotId(0),
+        [
+            AbilityId::SHADOW_POISON,
+            AbilityId::DISRUPTION,
+            AbilityId::FROSTBITE,
+        ],
+        AbilityId::TIME_LAPSE,
+    );
+    let foe_kit = DraftedKit::from_picks(
+        SlotId(1),
+        [
+            AbilityId::STORM_BOLT,
+            AbilityId::GREAT_CLEAVE,
+            AbilityId::WARCRY,
+        ],
+        AbilityId::GODS_STRENGTH,
+    );
+    let mut world =
+        World::new_ability_draft(&ad_match_config(picks, true), &[kit, foe_kit]).unwrap();
+    let caster = world.seats[0].unit.unwrap();
+    let target = world.seats[1].unit.unwrap();
+    world.level.insert(caster, Level(18));
+    for slot in [AbilitySlot(0), AbilitySlot(1)] {
+        order_for(&mut world, 0, Order::Learn { slot });
+    }
+    let at = world.pos(caster).unwrap() + Vec2::from_ints(200, 0);
+    world.transform.get_mut(target).unwrap().pos = at;
+    world.settle();
+    assert!(world.begin_ability(caster, AbilitySlot(1), Target::Unit(wire_id(target))));
+    assert!(world.begin_ability(caster, AbilitySlot(0), Target::Pos(at)));
+    step_ticks(&mut world, 12);
+    assert!(world.is_out_of_world(target));
+    assert!(has_effect(
+        &world,
+        target,
+        EffectId::SHADOW_DEMON_SHADOW_POISON
+    ));
+    assert!(world.ability_auto_cast(caster, AbilityId::SHADOW_POISON));
+    let hp = world.health.get(target).unwrap().hp;
+    let toggle = Order::ToggleAuto {
+        slot: AbilitySlot(0),
+    };
+    assert_eq!(world.validate_order(SlotId(0), None, &toggle), Ok(()));
+    order_for(&mut world, 0, toggle);
+    world.step();
+    assert!(!world.ability_auto_cast(caster, AbilityId::SHADOW_POISON));
+    assert!(!has_effect(
+        &world,
+        target,
+        EffectId::SHADOW_DEMON_SHADOW_POISON
+    ));
+    assert!(world.is_out_of_world(target));
+    assert!(world.health.get(target).unwrap().hp < hp);
 }

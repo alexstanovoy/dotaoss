@@ -123,13 +123,17 @@ impl World {
         let rift_blocked_by_bkb = ability == AbilityId::REALITY_RIFT
             && !rift_pierces
             && (self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune));
-        if own
-            || self.is_untargetable(on)
+        if (def.at_an_enemy && own)
+            || (own && on != caster && self.blocks_ally_targeting(on))
+            || !self.valid_disruption_target(caster, ability, on)
+            || (self.is_untargetable(on) && !self.can_target_disrupted(ability, on))
             || !self.can_see_of(caster, on)
             || !def.targets.takes(kind, own)
             || (!rift_pierces && !self.spell_reaches(ability, on))
             || rift_blocked_by_bkb
-            || self.stats.get(on).is_none_or(|s| s.invulnerable)
+            || self.stats.get(on).is_none_or(|s| {
+                !self.can_target_disrupted(ability, on) && (s.invulnerable || s.out_of_world)
+            })
             || !self.within_reach(
                 caster,
                 on,
@@ -138,19 +142,7 @@ impl World {
         {
             return None;
         }
-        let Some(activation) = absorb(
-            on,
-            side,
-            &mut self.abilities,
-            &self.stats,
-            &self.modifiers,
-            &self.team,
-            self.wtf,
-        ) else {
-            return Some(self.absorb_linkens(on, side));
-        };
-        self.tell_ability_triggered(activation.unit, activation.ability);
-        Some(true)
+        Some(!own && self.try_spell_block(on, side))
     }
 
     pub(crate) fn tell_ability_triggered(&mut self, caster: Entity, ability: AbilityId) {

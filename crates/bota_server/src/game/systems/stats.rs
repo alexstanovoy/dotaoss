@@ -49,6 +49,8 @@ pub struct StatsCx<'a> {
     pub viper: &'a crate::game::ViperState,
     /// Active Outworld Destroyer Astral Imprisonment max-mana steals.
     pub od_mana_steals: &'a [crate::game::AstralManaSteal],
+    /// Active Weaver Threads of Fate state for established thread bonus damage.
+    pub weaver: &'a crate::game::WeaverState,
     /// Whether it is night, which every unit sees by.
     pub night: bool,
     /// Heroes whose Divine Regalia broke on death (M4).
@@ -89,6 +91,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         illusion: illusions,
         viper,
         od_mana_steals,
+        weaver,
         night,
         broken_regalia,
         out_of_lane_creeps,
@@ -1197,6 +1200,26 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .map_or(550, |d| d.int());
             now.move_speed = now.move_speed.max(Fixed::from_int(surge_speed));
         }
+        let has_talent_key = |key: &str| {
+            book.is_some_and(|book| {
+                book.has_talent_key(key)
+                    || seats
+                        .iter()
+                        .find(|seat| seat.unit == Some(entity))
+                        .is_some_and(|seat| {
+                            bota_core::has_talent_key_of(seat.hero, book.talents, key)
+                        })
+            })
+        };
+        // Weaver's Shukuchi enforces a minimum move speed floor (550, +50 with L10R talent).
+        if working().any(|held| held.kind.effect_id() == bota_proto::EffectId::WEAVER_SHUKUCHI) {
+            let val =
+                bota_core::heroes::weaver::data::WEAVER_SHUKUCHI.value("min_movespeed_override");
+            let floor = val.talented(0, has_talent_key).int();
+            now.move_speed = now
+                .move_speed
+                .max(scaled_bp(Fixed::from_int(floor), pace_scale_bp));
+        }
         // Dead in the Water clamps movement speed when dragging the anchor past chain length.
         for held in working() {
             if let ModifierKind::DeadInTheWater {
@@ -1224,6 +1247,27 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             let base_pct = emp.value("bonus_damage_pct").at(lvl).int();
             let self_mult = emp.value("self_multiplier").at(lvl).int();
             sums.damage_pct += base_pct * (100 + self_mult) / 100;
+        }
+        if !broken
+            && !illusion
+            && !weaver.threads.is_empty()
+            && let Some(book) = book
+            && book
+                .slots
+                .iter()
+                .any(|s| s.id == bota_proto::AbilityId::THREADS_OF_FATE && s.level > 0)
+        {
+            let count = weaver
+                .threads
+                .iter()
+                .filter(|t| t.caster == entity && t.setup_left == 0)
+                .count() as i32;
+            if count > 0 {
+                let val = bota_core::heroes::weaver::data::WEAVER_THREADS_OF_FATE
+                    .value("damage_per_thread_hero");
+                let per_thread = val.talented(0, has_talent_key).int();
+                sums.damage_pct += count.saturating_mul(per_thread);
+            }
         }
         attack_damage(&mut now, &sums);
         // Ursa's Maul innate: bonus attack damage equal to a percentage of current HP.
@@ -1569,6 +1613,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 Fixed::from_int(chilling_touch_bonus_range(Some(book), level));
             now.attack_range += now.chilling_touch_range;
         }
+        now.disrupted &= !now.invulnerable && !now.out_of_world;
+        now.out_of_world |= now.disrupted;
+        now.invulnerable |= now.disrupted;
         stats.insert(entity, now);
     }
 }
@@ -2592,6 +2639,14 @@ fn add_modifiers<'a>(
                 flags,
                 ..
             } => {
+                if effect == EffectId::SHADOW_DEMON_DISRUPTION {
+                    if flags.has(bota_core::ModFlags::STUNNED) {
+                        now.disrupted = true;
+                    } else if wearer.illusion {
+                        // Disruption adds to the copy's base damage.
+                        now.damage += i32::from(std::mem::take(&mut delta.damage));
+                    }
+                }
                 if effect == EffectId::PUGNA_DECREPIFY {
                     let amp = -i32::from(delta.magic_resist_pct);
                     sums.ethereal_pct = Some(sums.ethereal_pct.map_or(amp, |had| had.max(amp)));
@@ -2997,11 +3052,12 @@ fn add_stat_delta(
             .cast_range_bonus
             .saturating_add(i32::from(delta.cast_range));
     }
-    if delta.incoming_damage_pct != 0 {
+    let incoming_bp = i32::from(delta.incoming_damage_pct) * 100 + delta.incoming_damage_bp;
+    if incoming_bp != 0 {
         now.damage_taken_bp = (i64::from(now.damage_taken_bp)
-            * i64::from(100 + i32::from(delta.incoming_damage_pct))
-            / 100)
-            .clamp(0, i32::MAX.into()) as i32;
+            * i64::from(rules::NOMINAL_BP + incoming_bp)
+            / i64::from(rules::NOMINAL_BP))
+        .clamp(0, i32::MAX.into()) as i32;
     }
     if delta.outgoing_damage_pct != 0 {
         let bonus = i32::from(delta.outgoing_damage_pct) * rules::NOMINAL_BP / 100;
@@ -3247,6 +3303,7 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         forced_move_immune: kind.forced_move_immune,
         phased: false,
         out_of_world: false,
+        disrupted: false,
         cyclone: false,
         invulnerable: kind.invulnerable,
         spell_immune: kind.spell_immune,

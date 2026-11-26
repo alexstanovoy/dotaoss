@@ -1188,6 +1188,7 @@ impl World {
                 self.on_attack_landed_antimage(by, on);
                 self.on_attack_landed_greater_bash(by, on);
                 self.on_attack_landed_poison_touch(by, on);
+                self.on_attack_landed_shadow_demon_menace(by, on);
                 self.on_attack_landed_winter_wyvern(by, on);
                 self.on_quiver_landed(by, on, blow.effect);
                 self.on_attack_landed_enigma(by, on);

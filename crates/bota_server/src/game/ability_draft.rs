@@ -808,17 +808,9 @@ pub fn validate_drafted_kits(picks: &[Pick], kits: &[DraftedKit]) -> Result<(), 
 
 /// Builds an Ability Draft [`AbilityBook`] for a `hero` body carrying `kit`.
 ///
-/// The book's slots are ordered so active castable/learnable abilities occupy the leading
-/// indices (matching projected [`bota_proto::UnitView::abilities`] 1-for-1 within the
-/// 8-slot wire limit):
-/// 1. The drafted abilities in `kit.abilities` (starting at `level: 0`).
-/// 2. Multi-slot active linked sub-abilities (`RAZE_NEAR -> RAZE_MID, RAZE_FAR`).
-/// 3. Active hero body innate (`AbilityId::BLUR`), if any (`level: 1`).
-/// 4. Channel-cancel sub-ability (`FREEZING_FIELD -> FREEZING_FIELD_STOP`), if any.
-/// 5. Passive hero body innate (`hero_def(hero).innate`), if not already in the kit (`level: 1`).
-///
-/// Scepter- and Shard-granted sub-abilities are dynamically inserted by
-/// [`World::sync_shard_abilities`] when Scepter or Shard is acquired.
+/// Draft picks, linked casts and upgrades all receive stable ability-book
+/// indices. Projection omits unavailable casts and resolves its compact slots
+/// back to this order when a player sends a command.
 #[must_use]
 pub fn drafted_hero_kit(hero: HeroId, kit: &DraftedKit) -> AbilityBook {
     let tree = hero_def(hero).and_then(|def| def.talents);
@@ -835,7 +827,7 @@ pub fn drafted_hero_kit(hero: HeroId, kit: &DraftedKit) -> AbilityBook {
                 id,
                 level,
                 cooldown: 0,
-                auto_cast: false,
+                auto_cast: id == AbilityId::SHADOW_POISON,
             });
         }
     };
@@ -857,12 +849,31 @@ pub fn drafted_hero_kit(hero: HeroId, kit: &DraftedKit) -> AbilityBook {
     {
         push_unique(&mut slots, innate, 1);
     }
+    let mut upgrades = kit
+        .abilities
+        .iter()
+        .copied()
+        .chain(body_innate)
+        .flat_map(|id| {
+            [
+                bota_core::scepter_granted_ability(id),
+                bota_core::shard_granted_ability(id),
+            ]
+            .into_iter()
+            .flatten()
+        });
+    for id in upgrades.clone().filter(|&id| id != AbilityId::SIDE_GUNNER) {
+        push_unique(&mut slots, id, 0);
+    }
     for &id in &kit.abilities {
         for &sub in linked_sub_abilities(id) {
             if is_conditional_linked_slot(sub) {
                 push_unique(&mut slots, sub, 0);
             }
         }
+    }
+    if upgrades.any(|id| id == AbilityId::SIDE_GUNNER) {
+        push_unique(&mut slots, AbilityId::SIDE_GUNNER, 0);
     }
     if let Some(innate) = body_innate {
         push_unique(&mut slots, innate, 1);

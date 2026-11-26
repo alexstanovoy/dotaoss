@@ -368,10 +368,13 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 mods.active()
                     .any(|h| h.kind.effect_id() == EffectId::ASTRAL_IMPRISONMENT_PRISON)
             });
+        let poison_in_disruption = stat.disrupted
+            && blow.inflictor == Some(Inflictor::Ability(bota_proto::AbilityId::SHADOW_POISON));
         if !standing
-            || ((stat.out_of_world || stat.invulnerable) && !hits_astral)
+            || ((stat.out_of_world || stat.invulnerable) && !hits_astral && !poison_in_disruption)
             || shielded
             || passes_by
+            || (blow.reflected && !blow.pierces_immunity && stat.spell_immune)
         {
             continue;
         }

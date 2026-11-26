@@ -126,6 +126,8 @@ pub struct LinearWave {
     pub modifier_ticks: u32,
     pub stun_ticks: u16,
     pub hit: Vec<Entity>,
+    pub shadow_poison_level: Option<u8>,
+    pub vision_radius: i32,
 }
 
 state_hash!(LinearWave {
@@ -148,7 +150,7 @@ state_hash!(LinearWave {
     modifier_ticks,
     stun_ticks,
     hit
-});
+}; 0x6d => { shadow_poison_level: None, vision_radius: 0 });
 
 /// Match-wide pool of active [`LinearWave`]s. Emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

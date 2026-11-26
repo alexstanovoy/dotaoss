@@ -104,6 +104,11 @@ impl World {
                 if ad {
                     sync_drafted_extras(book, has_shard, has_scepter);
                 }
+                let time_lapse = book
+                    .slots
+                    .iter()
+                    .find(|held| held.id == AbilityId::TIME_LAPSE)
+                    .copied();
                 let np_lvl = book
                     .slots
                     .iter()
@@ -145,6 +150,10 @@ impl World {
                             };
                         } else if slot.id == AbilityId::UNBURROW {
                             slot.level = u8::from(can_unburrow);
+                        } else if slot.id == AbilityId::TIME_LAPSE_ALLY {
+                            let parent = time_lapse.filter(|_| has_scepter);
+                            slot.level = parent.map_or(0, |held| held.level.min(def.max_level));
+                            slot.cooldown = parent.map_or(0, |held| held.cooldown);
                         } else if def.granted_by_scepter
                             || (ad && slot.id == AbilityId::SIDE_GUNNER)
                         {

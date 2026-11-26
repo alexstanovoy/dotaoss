@@ -65,6 +65,14 @@ impl World {
 
     /// Mana one cast of an ability costs an entity, after its mana cost rate.
     pub fn ability_mana_cost(&self, entity: Entity, id: AbilityId, level: u8) -> i32 {
+        let (id, level) = if id == AbilityId::TIME_LAPSE_ALLY {
+            (
+                AbilityId::TIME_LAPSE,
+                self.carried_level(entity, AbilityId::TIME_LAPSE).max(level),
+            )
+        } else {
+            (id, level)
+        };
         if id == AbilityId::VOODOO_RESTORATION && self.is_voodoo_restoration_on(entity) {
             return 0;
         }
@@ -132,6 +140,14 @@ impl World {
     /// rate. An imported ability whose cooldown a talent changes reads it
     /// with the entity's talents.
     pub fn ability_cooldown(&self, entity: Entity, id: AbilityId, level: u8) -> u32 {
+        let (id, level) = if id == AbilityId::TIME_LAPSE_ALLY {
+            (
+                AbilityId::TIME_LAPSE,
+                self.carried_level(entity, AbilityId::TIME_LAPSE).max(level),
+            )
+        } else {
+            (id, level)
+        };
         if id == AbilityId::GUSH && self.has_scepter(entity) {
             return self.cooldown_after_rate(entity, rules::GUSH_SCEPTER_COOLDOWN_TICKS);
         }

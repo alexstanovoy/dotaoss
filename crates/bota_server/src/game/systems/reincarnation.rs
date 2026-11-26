@@ -69,6 +69,7 @@ impl World {
             }
         }
         self.death_prophet.refresh_charges(unit);
+        self.refresh_shadow_demon_charges(unit);
         self.refresh_earthshock_charges(unit);
         self.refresh_muerta_charges(unit);
         self.refresh_tiny_charges(unit);

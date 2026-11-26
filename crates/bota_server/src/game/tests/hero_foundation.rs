@@ -161,6 +161,7 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
             agi_delta: 5,
             int_delta: 8,
             incoming_damage_pct: -15,
+            incoming_damage_bp: 0,
             outgoing_damage_pct: 10,
             heal_amp_pct: 20,
         },

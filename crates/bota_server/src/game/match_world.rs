@@ -215,26 +215,10 @@ impl World {
         }
         // An order to the body given unqueued replaces the queue; what goes
         // off beside the body, and what needs no body, leaves it be.
-        if bota_core::order_queues(cmd.order)
-            && self
-                .project_ability_order(unit, cmd.order)
-                .and_then(|order| self.immediate_cast(unit, order))
-                .is_none()
-        {
+        if bota_core::order_queues(cmd.order) && self.immediate_cast(unit, cmd.order).is_none() {
             self.queue.remove(unit);
         }
         self.carry_out(cmd.slot, giver, unit, cmd.order, cmd.seq, events);
-    }
-
-    /// Resolves wire indices before handing orders to the action system.
-    fn project_ability_order(&self, unit: Entity, mut order: Order) -> Option<Order> {
-        match &mut order {
-            Order::Cast { slot, .. } | Order::Learn { slot } | Order::ToggleAuto { slot } => {
-                *slot = self.projected_ability_slot(unit, *slot)?;
-            }
-            _ => {}
-        }
-        Some(order)
     }
 
     /// Carries one order out on a unit of the seat that acts for it, with
@@ -248,10 +232,6 @@ impl World {
         seq: u32,
         events: &mut Vec<Event>,
     ) {
-        let wire_order = order;
-        let Some(order) = self.project_ability_order(unit, wire_order) else {
-            return;
-        };
         let active_command = matches!(
             order,
             Order::Move { .. }
@@ -343,7 +323,7 @@ impl World {
             // again while the warp runs.
             order if self.is_channelling(unit) && self.keeps_channel(unit, &order) => {}
             order if bota_core::order_queues(order) && !is_halt(order) && self.is_casting(unit) => {
-                self.wait_for_cast(seat, giver, unit, wire_order, seq);
+                self.wait_for_cast(seat, giver, unit, order, seq);
             }
             order => {
                 self.interrupt(unit, order);
@@ -436,6 +416,23 @@ impl World {
             });
         }
         self.waiting.insert(unit, waiting);
+    }
+
+    pub(crate) fn clear_displaced_orders(&mut self, unit: Entity) {
+        self.interrupt(
+            unit,
+            Order::Move {
+                target: Target::None,
+            },
+        );
+        self.target.remove(unit);
+        self.queue.remove(unit);
+        if let Some(orders) = self.orders.get_mut(unit) {
+            orders.demoted = None;
+            orders.immediate = None;
+        }
+        self.set_order(unit, UnitOrder::Stand);
+        self.forget_walk(unit);
     }
 
     /// What an order to the body breaks off: the action under way, as an
@@ -748,10 +745,6 @@ impl World {
         } else {
             order
         };
-        let order = self
-            .project_ability_order(unit, *order)
-            .ok_or(RejectReason::EmptySlot)?;
-        let order = &order;
         let oo_in_duel = matches!(
             order,
             Order::Cast { slot, .. }
@@ -1048,6 +1041,9 @@ impl World {
             {
                 return Err(RejectReason::WrongTargetKind);
             }
+            if !self.valid_disruption_target(unit, ability.id, mark) {
+                return Err(RejectReason::WrongTargetKind);
+            }
             if (ability.id == bota_proto::AbilityId::MANA_DRAIN
                 || ability.id == bota_proto::AbilityId::BLINK_STRIKE
                 || ability.id == bota_proto::AbilityId::PHANTOM_STRIKE
@@ -1092,7 +1088,10 @@ impl World {
                 && !self.can_frostbite_own_clone(unit, ability.id, mark)
                 && !self.can_target_own_ice_spire(unit, ability.id, mark)
             {
-                if def.at_an_enemy && !self.hostile(unit, mark) {
+                if def.at_an_enemy
+                    && !self.hostile(unit, mark)
+                    && !(self.foes(unit, mark) && self.can_target_disrupted(ability.id, mark))
+                {
                     return Err(RejectReason::WrongTargetKind);
                 }
                 if bota_core::ability_data(def.key)
@@ -1137,7 +1136,10 @@ impl World {
     ) -> Result<(), RejectReason> {
         let ability = self.slot_ability(unit, slot)?;
         let def = bota_core::ability_def(ability.id).ok_or(RejectReason::EmptySlot)?;
-        if !def.alt_cast || ability.level == 0 {
+        if !def.alt_cast
+            || (ability.id == bota_proto::AbilityId::SHADOW_POISON && !self.drafted_kits.enabled)
+            || ability.level == 0
+        {
             return Err(RejectReason::NotCastable);
         }
         Ok(())

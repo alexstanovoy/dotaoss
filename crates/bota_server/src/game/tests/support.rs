@@ -62,6 +62,7 @@ pub(crate) fn stats() -> Stats {
         forced_move_immune: false,
         phased: false,
         out_of_world: false,
+        disrupted: false,
         cyclone: false,
         invulnerable: false,
         spell_immune: false,

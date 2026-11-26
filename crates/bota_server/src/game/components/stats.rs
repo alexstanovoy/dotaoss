@@ -177,6 +177,8 @@ pub struct Stats {
     /// DeathSeekerHide, MantaPhase, TricksOfTheTradePhase): implies invulnerable, hidden,
     /// true-sight-immune, untargetable, and phased.
     pub out_of_world: bool,
+    /// Whether Disruption is the only source of banishment or invulnerability.
+    pub disrupted: bool,
     /// Whether it is currently lifted in a Cyclone (Eul's Scepter or Wind Waker).
     pub cyclone: bool,
     /// Whether damage passes it by.

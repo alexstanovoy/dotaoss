@@ -79,14 +79,13 @@ impl World {
         {
             return None;
         }
-        if !own && self.is_untargetable(on) {
+        if !own && self.is_untargetable(on) && !self.can_target_disrupted(ability, on) {
             return None;
         }
-        if self
-            .stats
-            .get(on)
-            .is_none_or(|s| s.out_of_world || (!allow_invulnerable && s.invulnerable))
-        {
+        if self.stats.get(on).is_none_or(|s| {
+            !self.can_target_disrupted(ability, on)
+                && (s.out_of_world || (!allow_invulnerable && s.invulnerable))
+        }) {
             return None;
         }
         let pierces_talent = (ability == AbilityId::ARCANE_BOLT
@@ -103,7 +102,9 @@ impl World {
                     "pierces_immunity",
                     0,
                 ) > 0);
-        if !own && !pierces_talent && !self.spell_reaches(ability, on) {
+        if !self.valid_disruption_target(caster, ability, on)
+            || (!own && !pierces_talent && !self.spell_reaches(ability, on))
+        {
             return None;
         }
         let range = range_override.unwrap_or_else(|| {
@@ -208,10 +209,9 @@ impl World {
         reflected: bool,
     ) -> bool {
         if !self.alive(target)
-            || self
-                .stats
-                .get(target)
-                .is_none_or(|s| s.out_of_world || s.invulnerable)
+            || self.stats.get(target).is_none_or(|s| {
+                !self.can_target_disrupted(ability, target) && (s.out_of_world || s.invulnerable)
+            })
         {
             return false;
         }

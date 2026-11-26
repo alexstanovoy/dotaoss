@@ -636,6 +636,7 @@ impl World {
         let tick = self.tick;
         let landing = self
             .temporary_sights()
+            .chain(self.linear_wave_sights())
             .chain(
                 self.fow_viewers
                     .iter()

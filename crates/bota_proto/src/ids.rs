@@ -194,6 +194,10 @@ impl HeroId {
     pub const OBSIDIAN_DESTROYER: HeroId = HeroId(78);
     /// Winter Wyvern, Auroth.
     pub const WINTER_WYVERN: HeroId = HeroId(79);
+    /// Weaver, Skitskurr.
+    pub const WEAVER: HeroId = HeroId(80);
+    /// Shadow Demon, Eredar.
+    pub const SHADOW_DEMON: HeroId = HeroId(81);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1049,6 +1053,32 @@ impl AbilityId {
     pub const ELDWURMS_EDDA: AbilityId = AbilityId(550);
     /// Winter Wyvern's Winter's Curse (`winter_wyvern_winters_curse`).
     pub const WINTERS_CURSE: AbilityId = AbilityId(551);
+    /// Weaver's The Swarm (`weaver_the_swarm`).
+    pub const THE_SWARM: AbilityId = AbilityId(552);
+    /// Weaver's Shukuchi (`weaver_shukuchi`).
+    pub const SHUKUCHI: AbilityId = AbilityId(553);
+    /// Weaver's Geminate Attack (`weaver_geminate_attack`).
+    pub const GEMINATE_ATTACK: AbilityId = AbilityId(554);
+    /// Weaver's Scepter Time Lapse Ally (`weaver_time_lapse_ally`).
+    pub const TIME_LAPSE_ALLY: AbilityId = AbilityId(555);
+    /// Weaver's Time Lapse (`weaver_time_lapse`).
+    pub const TIME_LAPSE: AbilityId = AbilityId(556);
+    /// Weaver's Threads of Fate innate (`weaver_threads_of_fate`).
+    pub const THREADS_OF_FATE: AbilityId = AbilityId(557);
+    /// Shadow Demon's Disruption (`shadow_demon_disruption`).
+    pub const DISRUPTION: AbilityId = AbilityId(558);
+    /// Shadow Demon's Disseminate (`shadow_demon_disseminate`).
+    pub const DISSEMINATE: AbilityId = AbilityId(559);
+    /// Shadow Demon's Shadow Poison (`shadow_demon_shadow_poison`).
+    pub const SHADOW_POISON: AbilityId = AbilityId(560);
+    /// Shadow Demon's Shadow Poison Release (`shadow_demon_shadow_poison_release`).
+    pub const SHADOW_POISON_RELEASE: AbilityId = AbilityId(561);
+    /// Shadow Demon's Shard Demonic Cleanse (`shadow_demon_demonic_cleanse`).
+    pub const DEMONIC_CLEANSE: AbilityId = AbilityId(562);
+    /// Shadow Demon's Demonic Purge (`shadow_demon_demonic_purge`).
+    pub const DEMONIC_PURGE: AbilityId = AbilityId(563);
+    /// Shadow Demon's Menace innate (`shadow_demon_menace`).
+    pub const SHADOW_DEMON_MENACE: AbilityId = AbilityId(564);
 }
 
 /// Selects one purchasable item.
@@ -2447,6 +2477,28 @@ impl EffectId {
     pub const WINTERS_CURSE_TAUNT: EffectId = EffectId(687);
     /// Winter Wyvern's Eldwurm's Edda innate intelligence bonus (`modifier_winter_wyvern_eldwurms_edda`).
     pub const ELDWURMS_EDDA: EffectId = EffectId(688);
+    /// Weaver's The Swarm armor-reduction debuff (`modifier_weaver_swarm_debuff`).
+    pub const WEAVER_SWARM_DEBUFF: EffectId = EffectId(689);
+    /// Weaver's Shukuchi stealth and speed buff (`modifier_weaver_shukuchi`).
+    pub const WEAVER_SHUKUCHI: EffectId = EffectId(690);
+    /// Weaver's Shard Shukuchi Geminate Attack mark (`modifier_shukuchi_geminate_attack_mark`).
+    pub const SHUKUCHI_GEMINATE_MARK: EffectId = EffectId(691);
+    /// Weaver's Threads of Fate established thread (`modifier_weaver_threads_of_fate_established`).
+    pub const THREADS_OF_FATE_ESTABLISHED: EffectId = EffectId(692);
+    /// Weaver's Shukuchi brief slow (`modifier_shukuchi_slow`).
+    pub const SHUKUCHI_SLOW: EffectId = EffectId(693);
+    /// Shadow Demon's Disruption banishment (`modifier_shadow_demon_disruption`).
+    pub const SHADOW_DEMON_DISRUPTION: EffectId = EffectId(694);
+    /// Shadow Demon's Disseminate damage-sharing link (`modifier_shadow_demon_disseminate`).
+    pub const SHADOW_DEMON_DISSEMINATE: EffectId = EffectId(695);
+    /// Shadow Demon's Shadow Poison stacking debuff (`modifier_shadow_demon_shadow_poison`).
+    pub const SHADOW_DEMON_SHADOW_POISON: EffectId = EffectId(696);
+    /// Shadow Demon's Shard Demonic Cleanse buff (`modifier_shadow_demon_demonic_cleanse`).
+    pub const SHADOW_DEMON_DEMONIC_CLEANSE: EffectId = EffectId(697);
+    /// Shadow Demon's Demonic Purge decaying slow and dispel (`modifier_shadow_demon_purge_slow`).
+    pub const SHADOW_DEMON_PURGE_SLOW: EffectId = EffectId(698);
+    /// Shadow Demon's Menace incoming damage amplification (`modifier_shadow_demon_menace_crushed`).
+    pub const SHADOW_DEMON_MENACE: EffectId = EffectId(699);
 }
 
 /// An index into a unit's ability slots, as listed in

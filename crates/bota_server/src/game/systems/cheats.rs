@@ -502,13 +502,10 @@ impl World {
                 let unit = unit.ok_or(RejectReason::HeroDead)?;
                 hero_unit(Some(unit))?;
                 living(Some(unit))?;
-                let raisable = self.abilities.get(unit).is_some_and(|book| {
-                    book.slot(usize::from(*slot)).is_some_and(|held| {
-                        bota_core::ability_def(held.id).is_some_and(|def| {
-                            def.granted_at.is_none() && held.level < book.max_level(held.id)
-                        })
-                    })
-                });
+                let raisable = self
+                    .abilities
+                    .get(unit)
+                    .is_some_and(|book| book.can_raise_slot(usize::from(*slot)));
                 if !raisable {
                     return Err(RejectReason::BadCheat);
                 }
@@ -576,6 +573,7 @@ impl World {
     /// / `RefreshHero`.
     fn refresh_unit_internal_cooldowns(&mut self, unit: Entity) {
         self.death_prophet.refresh_charges(unit);
+        self.refresh_shadow_demon_charges(unit);
         self.item_wave_c.echo_cooldowns.retain(|&(e, _)| e != unit);
         self.item_wave_c
             .spell_proc_cooldowns
@@ -1004,23 +1002,10 @@ impl World {
         let Some(book) = self.abilities.get_mut(hero) else {
             return;
         };
-        let Some(held) = book.slot(slot) else {
-            return;
-        };
-        if held.id == bota_proto::AbilityId::ICE_BLAST_RELEASE {
+        if !book.can_raise_slot(slot) {
             return;
         }
-        let group = bota_core::learn_group(held.id);
-        let raisable = bota_core::ability_def(held.id)
-            .is_some_and(|def| def.granted_at.is_none() && held.level < book.max_level(held.id));
-        if !raisable {
-            return;
-        }
-        for other in &mut book.slots {
-            if bota_core::learn_group(other.id) == group {
-                other.level += 1;
-            }
-        }
+        book.raise_slot(slot);
         book.free_levels += 1;
         self.sync_shard_abilities();
         self.settle();

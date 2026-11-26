@@ -733,6 +733,8 @@ fn linear_wave_expanding_cone_single_hit_dedup_stun_modifier_and_reset_hero_clea
         modifier_ticks: 60,
         stun_ticks: 30,
         hit: Vec::new(),
+        shadow_poison_level: None,
+        vision_radius: 0,
     });
 
     // Wave travels 600u at 60u/tick = 10 ticks, overlapping each enemy across multiple ticks.
@@ -779,6 +781,8 @@ fn linear_wave_expanding_cone_single_hit_dedup_stun_modifier_and_reset_hero_clea
             modifier_ticks: 0,
             stun_ticks: 0,
             hit: Vec::new(),
+            shadow_poison_level: None,
+            vision_radius: 0,
         });
     }
     assert_eq!(f.world.linear_waves.len(), MAX_LINEAR_WAVES);

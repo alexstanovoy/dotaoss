@@ -449,6 +449,17 @@ impl World {
             id,
             bota_proto::AbilityId::NYX_IMPALE | bota_proto::AbilityId::MIND_FLARE
         ) {
+            if id == bota_proto::AbilityId::GEMINATE_ATTACK {
+                return self
+                    .stats
+                    .get(entity)
+                    .map_or(0, |stats| stats.attack_range.to_int());
+            }
+            if id == bota_proto::AbilityId::DISSEMINATE {
+                let ranges =
+                    bota_core::heroes::shadow_demon::data::SHADOW_DEMON_DISSEMINATE.cast_range;
+                return ranges[idx.min(ranges.len() - 1)];
+            }
             let base = bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied);
             return base + self.burrow_cast_range_bonus(entity, id);
         }
@@ -536,6 +547,16 @@ impl World {
                 .stats
                 .get(entity)
                 .map_or(600, |s| s.attack_range.to_int());
+        }
+        if id == bota_proto::AbilityId::GEMINATE_ATTACK {
+            return self
+                .stats
+                .get(entity)
+                .map_or(0, |stats| stats.attack_range.to_int());
+        }
+        if id == bota_proto::AbilityId::DISSEMINATE {
+            let ranges = bota_core::heroes::shadow_demon::data::SHADOW_DEMON_DISSEMINATE.cast_range;
+            return ranges[idx.min(ranges.len() - 1)];
         }
         let base = bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied);
         if idx == 4
@@ -1768,6 +1789,7 @@ impl World {
         let vendetta_strike = self.consume_vendetta_on_attack(attacker);
         let shadow_realm = self.take_shadow_realm_damage(attacker);
         self.reveal_from_attack(attacker);
+        self.on_attack_launched_weaver(attacker, on);
         self.consume_pike_attack(attacker, on);
         self.events.push(Event::AttackLaunched {
             attacker: wire_id(attacker),

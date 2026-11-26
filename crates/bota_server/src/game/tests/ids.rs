@@ -885,6 +885,17 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::WINTERS_CURSE_AURA,
             EffectId::WINTERS_CURSE_TAUNT,
             EffectId::ELDWURMS_EDDA,
+            EffectId::WEAVER_SWARM_DEBUFF,
+            EffectId::WEAVER_SHUKUCHI,
+            EffectId::SHUKUCHI_GEMINATE_MARK,
+            EffectId::THREADS_OF_FATE_ESTABLISHED,
+            EffectId::SHUKUCHI_SLOW,
+            EffectId::SHADOW_DEMON_DISRUPTION,
+            EffectId::SHADOW_DEMON_DISSEMINATE,
+            EffectId::SHADOW_DEMON_SHADOW_POISON,
+            EffectId::SHADOW_DEMON_DEMONIC_CLEANSE,
+            EffectId::SHADOW_DEMON_PURGE_SLOW,
+            EffectId::SHADOW_DEMON_MENACE,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

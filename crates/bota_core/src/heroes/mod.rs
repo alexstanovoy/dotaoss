@@ -84,6 +84,7 @@ pub mod queen_of_pain;
 pub mod razor;
 pub mod riki;
 pub mod sand_king;
+pub mod shadow_demon;
 pub mod shadow_fiend;
 pub mod shadow_shaman;
 pub(crate) mod shared_talents_data;
@@ -106,6 +107,7 @@ pub mod vengefulspirit;
 pub mod venomancer;
 pub mod viper;
 pub mod warlock;
+pub mod weaver;
 pub mod windrunner;
 pub mod winter_wyvern;
 pub mod witch_doctor;
@@ -207,6 +209,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     silencer::HERO,
     obsidian_destroyer::HERO,
     winter_wyvern::HERO,
+    weaver::HERO,
+    shadow_demon::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

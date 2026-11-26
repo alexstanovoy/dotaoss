@@ -72,6 +72,7 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::KUNKKA_RETURN
             | AbilityId::BEDLAM
             | AbilityId::RETURN_CHAKRAM
+            | AbilityId::SHADOW_POISON_RELEASE
     )
 }
 
@@ -181,6 +182,7 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::VENDETTA => Some(AbilityId::BURROW),
         AbilityId::TINY_TREE_GRAB => Some(AbilityId::TINY_TREE_CHANNEL),
         AbilityId::HOODWINK_SHARPSHOOTER => Some(AbilityId::HOODWINK_DECOY),
+        AbilityId::TIME_LAPSE => Some(AbilityId::TIME_LAPSE_ALLY),
         _ => None,
     }
 }
@@ -222,6 +224,7 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::HOODWINK_SHARPSHOOTER => Some(AbilityId::HOODWINK_HUNTERS_BOOMERANG),
         AbilityId::GHOSTSHIP => Some(AbilityId::TIDAL_WAVE),
         AbilityId::CHAKRAM => Some(AbilityId::FLAMETHROWER),
+        AbilityId::DEMONIC_PURGE => Some(AbilityId::DEMONIC_CLEANSE),
         _ => None,
     }
 }
@@ -766,6 +769,35 @@ mod tests {
             ]
         );
         assert_eq!(ww.ultimate, AbilityId::WINTERS_CURSE);
+        let weaver = draftable_kit(HeroId::WEAVER).expect("weaver pool");
+        assert_eq!(
+            weaver.basics,
+            [
+                AbilityId::THE_SWARM,
+                AbilityId::SHUKUCHI,
+                AbilityId::GEMINATE_ATTACK,
+            ]
+        );
+        assert_eq!(weaver.ultimate, AbilityId::TIME_LAPSE);
+        assert_eq!(
+            scepter_granted_ability(AbilityId::TIME_LAPSE),
+            Some(AbilityId::TIME_LAPSE_ALLY)
+        );
+        let sd = draftable_kit(HeroId::SHADOW_DEMON).expect("shadow demon pool");
+        assert_eq!(
+            sd.basics,
+            [
+                AbilityId::DISRUPTION,
+                AbilityId::DISSEMINATE,
+                AbilityId::SHADOW_POISON,
+            ]
+        );
+        assert_eq!(sd.ultimate, AbilityId::DEMONIC_PURGE);
+        assert_eq!(linked_sub_abilities(AbilityId::SHADOW_POISON), &[]);
+        assert_eq!(
+            shard_granted_ability(AbilityId::DEMONIC_PURGE),
+            Some(AbilityId::DEMONIC_CLEANSE)
+        );
     }
 
     #[test]

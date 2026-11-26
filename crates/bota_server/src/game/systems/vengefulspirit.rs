@@ -209,6 +209,8 @@ impl World {
             modifier_ticks: dur_ticks,
             stun_ticks: 0,
             hit: Vec::new(),
+            shadow_poison_level: None,
+            vision_radius: 0,
         });
         true
     }

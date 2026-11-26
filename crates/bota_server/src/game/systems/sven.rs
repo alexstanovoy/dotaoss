@@ -22,12 +22,17 @@ impl World {
 
     /// Toggles alt-cast / autocast on `slot` of `unit`.
     pub(crate) fn toggle_auto_cast(&mut self, unit: Entity, slot: usize) {
+        let draft = self.drafted_kits.enabled;
         if let Some(book) = self.abilities.get_mut(unit)
             && let Some(held) = book.slots.get_mut(slot)
             && ability_def(held.id).is_some_and(|def| def.alt_cast)
+            && (draft || held.id != AbilityId::SHADOW_POISON)
             && held.level > 0
         {
             held.auto_cast = !held.auto_cast;
+            if held.id == AbilityId::SHADOW_POISON && !held.auto_cast {
+                self.cast_shadow_poison_release(unit);
+            }
         }
     }
 

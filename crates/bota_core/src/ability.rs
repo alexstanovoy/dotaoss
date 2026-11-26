@@ -495,6 +495,8 @@ pub fn learn_group(id: AbilityId) -> AbilityId {
         AbilityId::HOODWINK_SHARPSHOOTER_RELEASE => AbilityId::HOODWINK_SHARPSHOOTER,
         AbilityId::BEDLAM => AbilityId::TERRORIZE,
         AbilityId::RETURN_CHAKRAM => AbilityId::CHAKRAM,
+        AbilityId::TIME_LAPSE_ALLY => AbilityId::TIME_LAPSE,
+        AbilityId::SHADOW_POISON_RELEASE => AbilityId::SHADOW_POISON,
         _ => id,
     }
 }

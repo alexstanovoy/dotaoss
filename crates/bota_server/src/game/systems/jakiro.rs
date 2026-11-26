@@ -100,6 +100,8 @@ impl World {
             modifier_ticks: fire.duration_ticks,
             stun_ticks: 0,
             hit: Vec::new(),
+            shadow_poison_level: None,
+            vision_radius: 0,
         });
     }
 
@@ -628,6 +630,8 @@ impl World {
                     modifier_ticks: f.duration_ticks,
                     stun_ticks: 0,
                     hit: Vec::new(),
+                    shadow_poison_level: None,
+                    vision_radius: 0,
                 });
             } else {
                 f.ticks_left -= 1;

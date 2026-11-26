@@ -1359,15 +1359,16 @@ impl World {
         let Some(book) = self.abilities.get(entity) else {
             return Some(order);
         };
-        if !book.slots.iter().any(|held| {
-            (self.drafted_kits.enabled
-                && (held.id == AbilityId::KUNKKA_RETURN
-                    || (held.id == AbilityId::UNBURROW && held.level > 0)))
-                || matches!(
+        if !self.drafted_kits.enabled
+            && !book.slots.iter().any(|held| {
+                matches!(
                     held.id,
-                    AbilityId::TINY_TOSS_TREE | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
+                    AbilityId::CHAKRAM
+                        | AbilityId::TINY_TOSS_TREE
+                        | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
                 )
-        }) {
+            })
+        {
             return Some(order);
         }
         let shown = self.visible_ability_slots(entity, book);
@@ -1379,25 +1380,6 @@ impl World {
         };
         *slot = AbilitySlot(u8::try_from(mapped).ok()?);
         Some(order)
-    }
-
-    /// Resolves the index in the projected ability bar to the held ability.
-    pub(crate) fn projected_ability_slot(
-        &self,
-        entity: Entity,
-        slot: bota_proto::AbilitySlot,
-    ) -> Option<bota_proto::AbilitySlot> {
-        let book = self.abilities.get(entity);
-        if !self.drafted_kits.enabled
-            && book.is_none_or(|book| !book.slots.iter().any(|held| held.id == AbilityId::CHAKRAM))
-        {
-            return Some(slot);
-        }
-        let book = book?;
-        let (index, _) = *self
-            .visible_ability_slots(entity, book)
-            .get(usize::from(slot.0))?;
-        u8::try_from(index).ok().map(bota_proto::AbilitySlot)
     }
 
     /// Everything showing on one entity: its active modifiers but those Dota

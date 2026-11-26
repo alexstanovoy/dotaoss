@@ -1,10 +1,11 @@
 //! Execution systems for generic [`GroundZone`] and [`LinearWave`] spell primitives.
 
 use bota_core::{ModifierKind, isqrt64, kind_def, segment_distance_squared};
-use bota_proto::{Fixed, Inflictor, UnitKind, Vec2};
+use bota_proto::{Fixed, Inflictor, Team, UnitKind, Vec2};
 
 use crate::game::{
-    GroundZone, Hit, LinearWave, MAX_GROUND_ZONES, MAX_LINEAR_WAVE_HITS, MAX_LINEAR_WAVES, World,
+    Entity, GroundZone, Hit, LinearWave, MAX_GROUND_ZONES, MAX_LINEAR_WAVE_HITS, MAX_LINEAR_WAVES,
+    World,
 };
 
 impl World {
@@ -236,6 +237,13 @@ impl World {
         self.recycle_entity_snapshot(candidates);
     }
 
+    pub(crate) fn linear_wave_sights(&self) -> impl Iterator<Item = (Team, Vec2, i32, bool)> + '_ {
+        self.linear_waves
+            .iter()
+            .filter(|wave| wave.vision_radius > 0)
+            .map(|wave| (wave.team, wave.pos, wave.vision_radius, false))
+    }
+
     /// Spawns a bounded [`LinearWave`], evicting the oldest active wave (FIFO) when at
     /// [`MAX_LINEAR_WAVES`].
     pub fn spawn_linear_wave(&mut self, wave: LinearWave) {
@@ -291,10 +299,7 @@ impl World {
                 if wave.hit.len() >= MAX_LINEAR_WAVE_HITS {
                     break;
                 }
-                let allow_bkb =
-                    wave.pierces_bkb || wave.damage_kind == bota_proto::DamageKind::Magical;
-                if wave.hit.contains(&other) || !self.valid_area_enemy(wave.team, other, allow_bkb)
-                {
+                if wave.hit.contains(&other) || !self.valid_linear_wave_enemy(&wave, other) {
                     continue;
                 }
                 let Some(vpos) = self.pos(other) else {
@@ -322,6 +327,9 @@ impl World {
                         hit = hit.with_pierces_immunity(true);
                     }
                     self.hits.push_back(hit);
+                }
+                if let Some(level) = wave.shadow_poison_level {
+                    self.apply_shadow_poison_stack(wave.owner, other, usize::from(level));
                 }
                 if wave.stun_ticks > 0 && (wave.pierces_bkb || !self.is_debuff_immune(other)) {
                     self.apply_ability_mod(
@@ -353,6 +361,17 @@ impl World {
             }
         }
         self.linear_waves.0 = kept;
+    }
+
+    fn valid_linear_wave_enemy(&self, wave: &LinearWave, other: Entity) -> bool {
+        if wave.shadow_poison_level.is_some() {
+            return self.valid_area_enemy(wave.team, other, true)
+                || (self.alive(other)
+                    && self.team.get(other).is_some_and(|&team| team != wave.team)
+                    && self.stats.get(other).is_some_and(|stats| stats.disrupted));
+        }
+        let allow_bkb = wave.pierces_bkb || wave.damage_kind == bota_proto::DamageKind::Magical;
+        self.valid_area_enemy(wave.team, other, allow_bkb)
     }
 }
 

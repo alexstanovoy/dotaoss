@@ -79,6 +79,8 @@ impl World {
             // Dota 7.42: Magical spell damage hits BKB'd enemies (mitigated by BKB +60% MR).
             pierces_bkb: true,
             hit: Vec::new(),
+            shadow_poison_level: None,
+            vision_radius: 0,
         });
         true
     }

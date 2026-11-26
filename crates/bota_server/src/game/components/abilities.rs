@@ -152,6 +152,39 @@ impl AbilityBook {
                 )
     }
 
+    pub(crate) fn can_raise_slot(&self, slot: usize) -> bool {
+        self.slot(slot).is_some_and(|held| {
+            !is_automatic_slot(held.id)
+                && ability_def(held.id).is_some_and(|def| {
+                    def.granted_at.is_none() && held.level < self.max_level(held.id)
+                })
+        })
+    }
+
+    pub(crate) fn raise_slot(&mut self, slot: usize) {
+        let group = learn_group(self.slots[slot].id);
+        for held in &mut self.slots {
+            if learn_group(held.id) == group {
+                held.level += 1;
+            }
+        }
+        self.sync_linked_levels();
+    }
+
+    pub(crate) fn sync_linked_levels(&mut self) {
+        for index in 0..self.slots.len() {
+            let parent = self.slots[index];
+            for &child in bota_core::linked_sub_abilities(parent.id) {
+                if !matches!(child, AbilityId::RAZE_MID | AbilityId::RAZE_FAR)
+                    && let Some(held) = self.slots.iter_mut().find(|held| held.id == child)
+                    && let Some(def) = ability_def(child)
+                {
+                    held.level = parent.level.min(def.max_level);
+                }
+            }
+        }
+    }
+
     /// Gives every ability its bearer's level opens ([`AbilityDef::granted_at`])
     /// its one level.
     ///

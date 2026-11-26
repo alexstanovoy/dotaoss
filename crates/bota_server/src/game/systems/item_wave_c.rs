@@ -62,6 +62,8 @@ pub struct ItemWaveCState {
     pub spell_proc_cooldowns: Vec<(Entity, u32, u32)>,
     /// Re-entrancy guard preventing Lotus Orb infinite reflection loops.
     pub reflecting: bool,
+    /// True only while an Echo Shell or Counterspell ability copy runs.
+    pub echo_cast: bool,
     /// Scoped reflected debuff duration amplification (%) active during `reflecting`.
     pub reflect_debuff_amp_pct: i16,
 }
@@ -71,7 +73,7 @@ impl StateHash for ItemWaveCState {
         // `reflecting` is a synchronous call-stack re-entrancy guard, always false at
         // tick/hash boundaries, so it is never serialized into persistent state hash.
         debug_assert!(
-            !self.reflecting && self.reflect_debuff_amp_pct == 0,
+            !self.reflecting && !self.echo_cast && self.reflect_debuff_amp_pct == 0,
             "reflecting re-entrancy guard must be false at state_hash boundary"
         );
         if self.dust_zones.is_empty()
@@ -154,6 +156,7 @@ impl crate::engine::Specimen for ItemWaveCState {
             echo_cooldowns: vec![(crate::engine::Specimen::high(), 150)],
             spell_proc_cooldowns: vec![(crate::engine::Specimen::high(), 240, 120)],
             reflecting: false,
+            echo_cast: false,
             reflect_debuff_amp_pct: 0,
         }
     }
@@ -1138,6 +1141,7 @@ impl World {
             0
         };
         self.item_wave_c.reflecting = true;
+        self.item_wave_c.echo_cast = true;
         self.item_wave_c.reflect_debuff_amp_pct = bonus_debuff_amp;
         if let Some(neutral) = bota_core::NeutralAbility::of(ability_id) {
             let _ = self.cast_spell(on, neutral, level, back);
@@ -1179,6 +1183,7 @@ impl World {
             }
         }
         self.item_wave_c.reflecting = false;
+        self.item_wave_c.echo_cast = false;
         self.item_wave_c.reflect_debuff_amp_pct = 0;
         if counterspell {
             self.on_counterspell_reflect(on, caster);

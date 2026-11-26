@@ -1373,6 +1373,23 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::SPLINTER_BLAST, cast_splinter_blast),
     cast_targeted!(AbilityId::COLD_EMBRACE, cast_cold_embrace),
     cast_targeted!(AbilityId::WINTERS_CURSE, cast_winters_curse),
+    cast_targeted!(AbilityId::THE_SWARM, cast_the_swarm),
+    cast_self!(AbilityId::SHUKUCHI, cast_shukuchi),
+    cast_targeted!(AbilityId::GEMINATE_ATTACK, cast_geminate_attack),
+    cast_adjust!(AbilityId::TIME_LAPSE_ALLY, cast_time_lapse_ally),
+    cast_adjust!(self: AbilityId::TIME_LAPSE, cast_time_lapse),
+    cast_adjust!(AbilityId::DISRUPTION, cast_disruption),
+    cast_targeted!(AbilityId::DISSEMINATE, cast_disseminate),
+    cast_targeted!(AbilityId::SHADOW_POISON, cast_shadow_poison),
+    cast_self!(no_level: AbilityId::SHADOW_POISON_RELEASE, cast_shadow_poison_release),
+    (
+        AbilityId::DEMONIC_CLEANSE,
+        AbilityHooks {
+            on_cast: |world, caster, target| world.cast_demonic_cleanse(caster, target),
+            ..INERT
+        },
+    ),
+    cast_adjust!(AbilityId::DEMONIC_PURGE, cast_demonic_purge),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

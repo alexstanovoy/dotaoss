@@ -150,6 +150,10 @@ impl World {
                 self.spend_blocked_phantom_strike(entity)
             } else if ability.id == AbilityId::RUPTURE {
                 self.spend_blocked_rupture(entity)
+            } else if ability.id == AbilityId::DISRUPTION {
+                self.spend_blocked_disruption(entity, usize::from(ability.level.saturating_sub(1)))
+            } else if ability.id == AbilityId::DEMONIC_PURGE {
+                self.spend_blocked_demonic_purge(entity)
             } else {
                 Some(crate::game::CooldownAdjust::None)
             }
@@ -183,6 +187,19 @@ impl World {
             self.record_oblivion_cast(entity, ability.id);
         }
         self.pay_for_ability(entity, at, ability.id, cost, cooldown, target);
+        if !blocked {
+            match ability.id {
+                AbilityId::TIME_LAPSE => self.apply_time_lapse_to(entity),
+                AbilityId::TIME_LAPSE_ALLY => {
+                    if let Target::Unit(id) = target
+                        && let Some(unit) = self.of_wire(id)
+                    {
+                        self.apply_time_lapse_to(unit);
+                    }
+                }
+                _ => {}
+            }
+        }
         if def.procs_magic_stick
             && !def.toggle
             && (blocked || self.ability_channel_duration(entity, ability, target) == 0)
@@ -223,6 +240,7 @@ impl World {
         if !matches!(ability, AbilityId::SPIKED_CARAPACE | AbilityId::VENDETTA) {
             self.break_vendetta(entity);
         }
+        self.on_ability_cast_weaver(entity, ability);
         // A toggle charges no Magic Stick (Liquipedia, *Magic Stick*).
         if ability_def(ability).is_some_and(|def| def.procs_magic_stick)
             && !self.ability_is_toggle(entity, ability)
