@@ -501,7 +501,9 @@ impl World {
     }
 
     fn start_fiends_grip(&mut self, caster: Entity, victim: Entity, level: usize, reflected: bool) {
-        self.teardown_grips(|grip| grip.caster == caster);
+        if !self.grimstroke.duplicating_soulbind || reflected {
+            self.teardown_grips(|grip| grip.caster == caster);
+        }
         if self.bane.grips.len() >= MAX_FIENDS_GRIPS {
             let oldest = self.bane.grips.remove(0);
             self.release_grip(&oldest);

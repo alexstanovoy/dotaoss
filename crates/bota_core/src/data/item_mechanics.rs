@@ -2521,7 +2521,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         cooldown_in_inventory: ITEM_REFRESHER.cooldown_in_inventory,
         aim: Some(Aim::Own),
         ignores_channel: true,
-        effect: UseSpec::Refresh { items: true },
+        effect: UseSpec::Refresh { items: false },
         ..from(&ITEM_REFRESHER)
     },
     from(&ITEM_RECIPE_BLACK_KING_BAR),

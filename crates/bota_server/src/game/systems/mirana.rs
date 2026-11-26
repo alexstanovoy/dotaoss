@@ -953,6 +953,22 @@ impl World {
         self.mirana.moonlight = kept;
     }
 
+    pub(super) fn refresh_mirana_charges(&mut self, unit: Entity) {
+        self.mirana
+            .leap_charges
+            .retain(|charge| charge.unit != unit);
+        let capacity = self.quiver_capacity(unit);
+        if let Some(charge) = self
+            .mirana
+            .quiver_charges
+            .iter_mut()
+            .find(|charge| charge.unit == unit)
+        {
+            charge.charges = capacity;
+            charge.restore_ticks = 0;
+        }
+    }
+
     fn tick_mirana_charges(&mut self) {
         let mut leap = std::mem::take(&mut self.mirana.leap_charges);
         self.recharge_mirana_slots(&mut leap, Ab::LEAP, &MIRANA_LEAP);

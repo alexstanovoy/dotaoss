@@ -198,6 +198,7 @@ impl World {
                     speed: rules::units(250),
                     clear: at,
                     effect: Some(contact.effect),
+                    stuns: true,
                     phase: PushPhase::Arc {
                         from: at,
                         started: self.tick,

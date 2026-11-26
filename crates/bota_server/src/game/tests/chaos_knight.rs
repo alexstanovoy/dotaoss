@@ -61,7 +61,7 @@ fn ck_illusions(fx: &HeroTestFixture, owner: Entity) -> Vec<Entity> {
     fx.world
         .entities
         .iter()
-        .filter(|&e| fx.world.illusion.get(e).is_some_and(|i| i.of == owner))
+        .filter(|&e| fx.world.illusion.get(e).is_some_and(|i| i.owner() == owner))
         .collect()
 }
 
@@ -335,8 +335,12 @@ fn chaos_knight_phantasm_cap_scepter_and_reset_teardown() {
         "Scepter Phantasm must spawn CK + ally illusions"
     );
     assert!(
-        ills.iter()
-            .any(|&e| fx.world.hero.get(e) == Some(&HeroId::SVEN) && e != ally),
+        ills.iter().any(|&e| fx
+            .world
+            .illusion
+            .get(e)
+            .is_some_and(|image| image.of == ally)
+            && fx.world.hero.get(e) == Some(&HeroId::SVEN)),
         "Scepter Phantasm must spawn an illusion of allied hero"
     );
 

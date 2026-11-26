@@ -273,7 +273,8 @@ impl World {
                 if done {
                     self.clear_cog_push(on);
                 }
-            } else {
+            } else if push.stuns && !self.is_spell_blocked(on, false) && !self.is_debuff_immune(on)
+            {
                 self.put_modifier(
                     on,
                     crate::game::Modifier::new(

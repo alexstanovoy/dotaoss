@@ -353,6 +353,7 @@ impl World {
                 speed: Fixed::ZERO,
                 clear: from,
                 effect: None,
+                stuns: true,
                 phase: PushPhase::Arc {
                     from,
                     started: self.tick,

@@ -595,6 +595,7 @@ impl World {
                 speed: Fixed::ZERO,
                 clear: from.pos,
                 effect: None,
+                stuns: true,
                 phase: PushPhase::Arc {
                     from: from.pos,
                     started: self.tick,

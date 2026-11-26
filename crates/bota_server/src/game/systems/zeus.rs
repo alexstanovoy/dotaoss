@@ -442,7 +442,7 @@ impl World {
         if !self.alive(attacker) || self.broken(attacker) || !self.alive(target) {
             return;
         }
-        let real = self.illusion.get(attacker).map_or(attacker, |i| i.of);
+        let real = self.illusion.get(attacker).map_or(attacker, |i| i.owner());
         if !self.wears_effect(real, EffectId::ZEUS_LIGHTNING_HANDS)
             || !self.kind.get(target).is_some_and(|&k| {
                 !kind_def(k).structure && k != UnitKind::Ward && k != UnitKind::Courier

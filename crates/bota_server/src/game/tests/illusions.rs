@@ -46,6 +46,7 @@ pub(super) fn stand_in_illusion(world: &mut World, hero: Entity, at: Vec2) -> En
         illusion,
         Illusion {
             of: hero,
+            controller: None,
             made: world.tick,
             dealt_bp: rules::NOMINAL_BP,
             taken_bp: rules::NOMINAL_BP,

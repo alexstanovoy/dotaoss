@@ -711,3 +711,40 @@ fn time_lock_excludes_item_bash_in_normal_mode_and_allows_it_in_ability_draft() 
     f.world.drafted_kits.enabled = true;
     assert!(bash_procs(&mut f.world) > 0);
 }
+
+#[test]
+fn chronosphere_preserves_target_evasion() {
+    use bota_core::{Dispel, ModFlags, StatDelta};
+    let mut f = HeroTestFixture::new(HeroId::FACELESS_VOID, 250);
+    set_fv_skills(&mut f, 6, 0, 0, 0, 1);
+    let lina = f.spawn_seated(2, Team::Radiant, HeroId::LINA, (-600, 0));
+    f.world.put_modifier(
+        f.foe,
+        crate::game::Modifier::new(
+            Mk::StatMod {
+                effect: Ef::SHIELDED,
+                dispel: Dispel::No,
+                stackable: false,
+                delta: StatDelta {
+                    evasion_pct: 100,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::NONE,
+            },
+            None,
+            None,
+            None,
+        ),
+    );
+    super::hero_harness::push_attack_hit(&mut f.world, f.hero, f.foe, 100);
+    f.step(1);
+    assert_eq!(f.hp(f.foe), f.max_hp(f.foe));
+    let center = f.pos(f.foe);
+    assert!(f.world.cast_chronosphere(f.hero, 0, Target::Pos(center)));
+    assert!(f.has_effect(f.foe, Ef::CHRONOSPHERE_FREEZE));
+    assert!(!f.has_effect(lina, Ef::CHRONOSPHERE_FREEZE));
+    super::hero_harness::push_attack_hit(&mut f.world, f.hero, f.foe, 100);
+    super::hero_harness::push_attack_hit(&mut f.world, lina, f.foe, 100);
+    f.step(1);
+    assert_eq!(f.hp(f.foe), f.max_hp(f.foe));
+}

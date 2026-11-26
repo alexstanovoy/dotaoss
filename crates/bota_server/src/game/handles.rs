@@ -346,6 +346,9 @@ fn disguises(world: &World) -> Vec<Disguise> {
         let Some(&team) = world.team.get(illusion.of) else {
             continue;
         };
+        if world.team.get(entity) != Some(&team) {
+            continue;
+        }
         let hero = crate::game::wire_id(illusion.of);
         match disguised.iter_mut().find(|disguise| disguise.hero == hero) {
             Some(disguise) => {

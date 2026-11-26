@@ -384,3 +384,14 @@ fn tiny_grow_stats_and_break_interaction() {
         "Break must suppress Grow bonus armor"
     );
 }
+
+#[test]
+fn avalanche_resists_status_once() {
+    let mut f = HeroTestFixture::new(HeroId::TINY, 350);
+    let aim = f.pos(f.foe);
+    super::modifier_funnel::half_status_resistance(&mut f.world, f.foe);
+    assert!(f.world.cast_tiny_avalanche(f.hero, 0, Target::Pos(aim)));
+    let base = u32::from(f.world.tiny.avalanches[0].stun_ticks);
+    assert!(base > 4);
+    super::modifier_funnel::assert_half_duration(&mut f, EffectId::TINY_AVALANCHE_STUN, base);
+}

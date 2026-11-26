@@ -39,7 +39,7 @@ fn owned_illusions(fx: &HeroTestFixture) -> Vec<crate::engine::Entity> {
                     .world
                     .illusion
                     .get(e)
-                    .is_some_and(|ill| ill.of == fx.hero)
+                    .is_some_and(|ill| ill.owner() == fx.hero)
         })
         .collect()
 }
@@ -701,4 +701,65 @@ fn reflection_keeps_other_casters_link_when_one_slow_is_removed() {
     assert!(owned_illusions(&f).is_empty());
     assert_eq!(f.world.terrorblade.reflections.len(), 1);
     assert_eq!(f.world.terrorblade.reflections[0].owner, other);
+}
+
+#[test]
+fn sunder_refuses_debuff_immune_enemies_before_payment() {
+    let mut f = tb_fixture(300);
+    f.set_level_and_skills(f.hero, 6, [0, 0, 0, 0, 0, 1, 1]);
+    f.world.put_modifier(
+        f.foe,
+        crate::game::Modifier::new(ModifierKind::SpellImmunity, None, None, Some(120)),
+    );
+    let mana = f.world.mana.get(f.hero).unwrap().mana;
+    let slot = bota_proto::AbilitySlot(SUNDER);
+    assert!(
+        f.world
+            .validate_order(
+                SlotId(0),
+                None,
+                &Order::Cast {
+                    slot,
+                    target: Target::Unit(wire_id(f.foe)),
+                },
+            )
+            .is_err()
+    );
+    assert!(
+        !f.world
+            .begin_ability(f.hero, slot, Target::Unit(wire_id(f.foe)))
+    );
+    assert_eq!(f.world.mana.get(f.hero).unwrap().mana, mana);
+    assert_eq!(f.world.ability_state(f.hero, slot).unwrap().cooldown, 0);
+}
+
+#[test]
+fn sunder_refuses_debuff_immune_ally_before_windup() {
+    let mut f = tb_fixture(300);
+    f.set_level_and_skills(f.hero, 6, [0, 0, 0, 0, 0, 1, 1]);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::SVEN, (200, 0));
+    f.world.put_modifier(
+        ally,
+        crate::game::Modifier::new(ModifierKind::SpellImmunity, None, None, Some(120)),
+    );
+    let mana = f.world.mana.get(f.hero).unwrap().mana;
+    let slot = bota_proto::AbilitySlot(SUNDER);
+    assert!(
+        f.world
+            .validate_order(
+                SlotId(0),
+                None,
+                &Order::Cast {
+                    slot,
+                    target: Target::Unit(wire_id(ally)),
+                },
+            )
+            .is_err()
+    );
+    assert!(
+        !f.world
+            .begin_ability(f.hero, slot, Target::Unit(wire_id(ally)))
+    );
+    assert_eq!(f.world.mana.get(f.hero).unwrap().mana, mana);
+    assert_eq!(f.world.ability_state(f.hero, slot).unwrap().cooldown, 0);
 }

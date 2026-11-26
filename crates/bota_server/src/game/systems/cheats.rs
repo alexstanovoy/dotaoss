@@ -572,16 +572,13 @@ impl World {
     /// Resets per-unit internal passive cooldowns, charge timers, and charge pools on `-refresh`
     /// / `RefreshHero`.
     fn refresh_unit_internal_cooldowns(&mut self, unit: Entity) {
-        self.death_prophet.refresh_charges(unit);
-        self.refresh_shadow_demon_charges(unit);
+        self.refresh_ability_charges(unit);
         self.item_wave_c.echo_cooldowns.retain(|&(e, _)| e != unit);
         self.item_wave_c
             .spell_proc_cooldowns
             .retain(|&(e, _, _)| e != unit);
-        self.slark.pounce_charges.retain(|c| c.unit != unit);
         self.razor.storm_surge_cds.retain(|c| c.owner != unit);
         self.gyrocopter.side_gunners.retain(|c| c.owner != unit);
-        self.sniper.shrapnel_charges.retain(|c| c.owner != unit);
         if let Some(on_it) = self.modifiers.get_mut(unit) {
             for held in &mut on_it.0 {
                 if let bota_core::ModifierKind::CounterHelix { ready_tick, .. } = &mut held.kind {

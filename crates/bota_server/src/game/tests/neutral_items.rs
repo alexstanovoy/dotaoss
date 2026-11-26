@@ -3119,3 +3119,68 @@ fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
         "Crella's Crozier movement-steal debuff must stack independently of Crippling Crossbow"
     );
 }
+
+#[test]
+fn refresher_orb_and_shard_reset_abilities_but_keep_item_and_neutral_cooldowns() {
+    for refresher_key in ["item_refresher", "item_refresher_shard"] {
+        let mut world = duel_world(true, 101);
+        let hero = hero_of(&world, RADIANT);
+        equip_neutral_pair(
+            &mut world,
+            hero,
+            RADIANT,
+            "item_fallen_sky",
+            "item_enhancement_greedy",
+            1,
+        );
+        let refresher = if refresher_key == "item_refresher_shard" {
+            let item = bota_core::item_by_key(refresher_key).unwrap();
+            super::hero_harness::give_item_charges(&mut world, hero, 0, item, 1);
+            item
+        } else {
+            super::hero_harness::give_item_key(&mut world, hero, 0, refresher_key)
+        };
+        super::hero_harness::give_item_key(&mut world, hero, 1, "item_blink");
+        super::hero_harness::give_item_key(&mut world, hero, 2, "item_black_king_bar");
+        super::hero_harness::give_item_key(&mut world, hero, 3, "item_dagon");
+        if let Some(book) = world.abilities.get_mut(hero) {
+            book.slots[0].level = 1;
+            book.slots[0].cooldown = 600;
+        }
+        let bag = world.inventory.get_mut(hero).unwrap();
+        bag.neutral.as_mut().unwrap().artifact.cooldown = 300;
+        for slot in 1..=3 {
+            bag.slots[slot].as_mut().unwrap().cooldown = 300;
+        }
+        world.mana.get_mut(hero).unwrap().mana = bota_proto::Fixed::from_int(1000);
+
+        assert!(
+            world.begin_item(hero, 0, Target::None),
+            "{refresher_key} must cast"
+        );
+        assert_eq!(
+            world.abilities.get(hero).unwrap().slots[0].cooldown,
+            0,
+            "{refresher_key} must reset hero ability cooldown"
+        );
+        let bag = world.inventory.get(hero).unwrap();
+        assert_eq!(
+            bag.neutral.unwrap().artifact.cooldown,
+            300,
+            "{refresher_key} must keep neutral artifact cooldown"
+        );
+        for slot in 1..=3 {
+            assert_eq!(
+                bag.slots[slot].unwrap().cooldown,
+                300,
+                "{refresher_key} must keep inventory item slot {slot} cooldown"
+            );
+        }
+        if refresher_key == "item_refresher" {
+            assert_eq!(bag.slots[0].unwrap().id, refresher);
+            assert!(bag.slots[0].unwrap().cooldown > 0);
+        } else {
+            assert!(bag.slots[0].is_none(), "Refresher Shard is consumed");
+        }
+    }
+}

@@ -53,10 +53,11 @@ impl World {
             && self.team.get(target).copied() == Some(side)
             && self.alive(target)
             && self.reach_takes(reaches, target)
-            && self
-                .stats
-                .get(target)
-                .is_some_and(|stats| !stats.invulnerable)
+            && (reaches == bota_core::Reach::Bearer
+                || self
+                    .stats
+                    .get(target)
+                    .is_some_and(|stats| !stats.invulnerable))
             && self.pos(target).is_some_and(|pos| pos.within(at, radius))
     }
 

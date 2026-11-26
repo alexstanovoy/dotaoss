@@ -309,3 +309,52 @@ fn atrophy_counts_each_effective_source_and_ignores_missing_or_dormant_debuffs()
         .collect::<Vec<_>>();
     assert_eq!(stacks, [(f.hero, 8), (ally, 2)]);
 }
+
+#[test]
+fn pit_of_malice_dormant_root_resumes_after_avatar() {
+    let mut f = HeroTestFixture::new(HeroId::ABYSSAL_UNDERLORD, 400);
+    set_ul_skills(&mut f, 15, 0, 4, 0, 0);
+    super::hero_harness::give_item_key(&mut f.world, f.foe, 0, "item_black_king_bar");
+    f.world.fill_pools(f.foe);
+    assert!(f.world.begin_item(f.foe, 0, Target::None));
+    f.step(1);
+    let aim = f.pos(f.foe);
+    let resist = f.world.stats.get(f.foe).unwrap().magic_resist_bp;
+    assert!(resist >= 6000);
+    let ms_before = f.world.stats.get(f.foe).unwrap().move_speed;
+    assert!(f.world.cast_pit_of_malice(f.hero, 3, Target::Pos(aim)));
+    let events = f.world.step();
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            f.hero,
+            f.foe,
+            Some(Inflictor::Ability(Ab::PIT_OF_MALICE)),
+        ),
+        Some(bota_core::amplify(50, r::NOMINAL_BP - resist))
+    );
+    assert!(f.has_effect(f.foe, Ef::PIT_OF_MALICE_ROOT));
+    assert!(!f.world.rooted(f.foe));
+    assert_eq!(f.world.stats.get(f.foe).unwrap().move_speed, ms_before);
+
+    // When debuff immunity expires before the 1.8s (54-tick) root ends, the dormant root activates.
+    let mut expiry = HeroTestFixture::new(HeroId::ABYSSAL_UNDERLORD, 400);
+    set_ul_skills(&mut expiry, 15, 0, 4, 0, 0);
+    expiry.world.put_modifier(
+        expiry.foe,
+        crate::game::Modifier::new(Mk::SpellImmunity, None, None, Some(25)),
+    );
+    let aim2 = expiry.pos(expiry.foe);
+    assert!(
+        expiry
+            .world
+            .cast_pit_of_malice(expiry.hero, 3, Target::Pos(aim2))
+    );
+    expiry.step(2);
+    assert!(expiry.has_effect(expiry.foe, Ef::PIT_OF_MALICE_ROOT));
+    assert!(!expiry.world.rooted(expiry.foe));
+    expiry.step(26);
+    assert!(expiry.world.rooted(expiry.foe));
+    expiry.step(30);
+    assert!(!expiry.world.rooted(expiry.foe));
+}

@@ -479,3 +479,26 @@ fn concussive_grenade_travels_at_2500_speed_with_375_fow_vision() {
         "Concussive Grenade must land within 11 ticks at 2500 u/s over 500u"
     );
 }
+
+#[test]
+fn refresher_restores_ability_charges_and_keeps_shared_item_cooldowns() {
+    use super::hero_harness::give_item_key;
+    use bota_proto::ItemId;
+    let mut f = HeroTestFixture::new(HeroId::SNIPER, 400);
+    let at = f.pos(f.foe);
+    for _ in 0..bota_core::rules::SHRAPNEL_CHARGES {
+        assert!(f.world.cast_shrapnel(f.hero, 0, Target::Pos(at)).is_some());
+    }
+    assert!(f.world.cast_shrapnel(f.hero, 0, Target::Pos(at)).is_none());
+    give_item_key(&mut f.world, f.hero, 0, "item_refresher");
+    f.world.mana.get_mut(f.hero).unwrap().mana = Fixed::from_int(1000);
+    f.world.seats[0]
+        .item_clocks
+        .push((ItemId::TOWN_PORTAL_SCROLL, 100));
+
+    assert!(f.world.begin_item(f.hero, 0, Target::None));
+    for _ in 0..bota_core::rules::SHRAPNEL_CHARGES {
+        assert!(f.world.cast_shrapnel(f.hero, 0, Target::Pos(at)).is_some());
+    }
+    assert!(f.world.owes_wait(f.hero, ItemId::TOWN_PORTAL_SCROLL));
+}

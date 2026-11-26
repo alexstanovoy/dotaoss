@@ -582,3 +582,14 @@ fn mars_ability_draft_on_non_mars_body() {
         "Drafted God's Rebuke must work on a non-Mars hero body"
     );
 }
+
+#[test]
+fn gods_rebuke_pushes_without_stunning() {
+    let mut f = HeroTestFixture::new(HeroId::MARS, 300);
+    let at = f.pos(f.foe);
+    assert!(f.world.cast_gods_rebuke(f.hero, 0, Target::Pos(at)));
+    assert!(f.world.push.contains(f.foe));
+    f.step(2);
+    assert_ne!(f.pos(f.foe), at);
+    assert!(!f.world.held(f.foe));
+}

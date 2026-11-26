@@ -574,3 +574,48 @@ fn shadow_shaman_ability_draft_on_non_shaman_body() {
         "Drafted Fowl Play must work on a non-Shadow Shaman hero body"
     );
 }
+
+#[test]
+fn level_fifteen_hex_talent_breaks_until_strong_dispel() {
+    let mut f = HeroTestFixture::new(HeroId::SHADOW_SHAMAN, 400);
+    set_ss_skills(&mut f, 15, 0, 4, 0, 0);
+    let target = Target::Unit(wire_id(f.foe));
+    assert!(f.world.cast_shadow_shaman_voodoo(f.hero, 3, target));
+    assert!(f.world.hexed(f.foe));
+    assert!(!f.world.broken(f.foe));
+    f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Strong);
+
+    assert!(f.world.learn_talent(f.hero, TalentSlot(2)));
+    assert!(f.world.cast_shadow_shaman_voodoo(f.hero, 3, target));
+    assert!(f.world.broken(f.foe));
+    f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Basic);
+    assert!(f.world.broken(f.foe));
+    f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Strong);
+    assert!(!f.world.broken(f.foe));
+}
+
+#[test]
+fn flagged_break_prevents_fowl_play() {
+    use bota_core::{ModFlags, StatDelta};
+    let mut f = HeroTestFixture::new(HeroId::SHADOW_SHAMAN, 400);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::BROKEN,
+                dispel: bota_core::Dispel::Basic,
+                stackable: false,
+                delta: StatDelta::ZERO,
+                flags: ModFlags::BROKEN,
+            },
+            Some(f.foe),
+            None,
+            Some(90),
+        ),
+    );
+    assert!(f.world.broken(f.hero));
+    f.world
+        .push_hit(Some(f.foe), f.hero, 3000, DamageKind::Pure, None);
+    f.step(1);
+    assert!(!f.world.alive(f.hero));
+}

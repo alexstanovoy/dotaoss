@@ -142,12 +142,19 @@ impl World {
         };
         let ms = self.ab_int(caster, VOODOO_DATA, "movespeed", level);
         let dur = self.ab_ticks(caster, VOODOO_DATA, "duration", level);
-        self.apply_hex(
+        let breaks = self
+            .abilities
+            .get(caster)
+            .is_some_and(|book| book.has_talent_key("special_bonus_unique_shadow_shaman_7"));
+        self.apply_hex_kind(
             caster,
             uc.target,
             Inflictor::Ability(Ab::SHADOW_SHAMAN_VOODOO),
-            Ef::SHADOW_SHAMAN_VOODOO,
-            ms,
+            Mk::Hexed {
+                movespeed: ms,
+                effect: Ef::SHADOW_SHAMAN_VOODOO,
+                breaks,
+            },
             dur,
         );
         true

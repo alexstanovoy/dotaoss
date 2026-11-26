@@ -511,6 +511,7 @@ macro_rules! with_modifier_kinds {
             Hexed {
                 movespeed: i32,
                 effect: EffectId,
+                breaks: bool,
             },
             75 =>
             /// Lion's Earth Spike stun (`modifier_lion_impale`).
@@ -1547,7 +1548,8 @@ impl ModifierKind {
         match self {
             ModifierKind::Broken
             | ModifierKind::SilverEdgeBreak
-            | ModifierKind::ViperStrike { .. } => true,
+            | ModifierKind::ViperStrike { .. }
+            | ModifierKind::Hexed { breaks: true, .. } => true,
             ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. } => {
                 flags.has(ModFlags::BROKEN)
             }

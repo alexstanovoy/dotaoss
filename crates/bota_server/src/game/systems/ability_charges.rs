@@ -155,6 +155,66 @@ impl World {
         }
     }
 
+    pub(super) fn refresh_ability_charges(&mut self, unit: Entity) {
+        self.refresh_matching_ability_charges(unit, |_| true);
+    }
+
+    pub(super) fn refresh_matching_ability_charges(
+        &mut self,
+        unit: Entity,
+        allowed: impl Fn(AbilityId) -> bool,
+    ) {
+        self.clear_matching_ability_charges(unit, &allowed);
+        self.death_prophet.refresh_matching_charges(unit, &allowed);
+        if allowed(AbilityId::DISRUPTION) || allowed(AbilityId::DEMONIC_PURGE) {
+            self.refresh_shadow_demon_charges(unit);
+        }
+        if allowed(AbilityId::EARTHSHOCK) {
+            self.refresh_earthshock_charges(unit);
+        }
+        if allowed(AbilityId::THE_CALLING) || allowed(AbilityId::DEAD_SHOT) {
+            self.refresh_muerta_charges(unit);
+        }
+        if allowed(AbilityId::TINY_TOSS) {
+            self.refresh_tiny_charges(unit);
+        }
+        if allowed(AbilityId::HOODWINK_SCURRY) {
+            self.refresh_hoodwink_charges(unit);
+        }
+        if allowed(AbilityId::LEAP) {
+            self.refresh_mirana_charges(unit);
+        }
+        if allowed(AbilityId::SPIN_WEB) || allowed(AbilityId::STICKY_SNARE) {
+            self.refresh_broodmother_charges(unit);
+        }
+        if allowed(AbilityId::PROXIMITY_MINES) {
+            self.refresh_proximity_mine_charges(unit);
+        }
+        if allowed(AbilityId::SHRAPNEL) {
+            self.sniper
+                .shrapnel_charges
+                .retain(|charge| charge.owner != unit);
+        }
+        if allowed(AbilityId::POUNCE) {
+            self.slark
+                .pounce_charges
+                .retain(|charge| charge.unit != unit);
+        }
+        if allowed(AbilityId::DEVOUR) {
+            self.doom_bringer
+                .devour_charges
+                .retain(|charge| charge.unit != unit);
+        }
+        if allowed(AbilityId::GLIMPSE) {
+            self.disruptor
+                .glimpse_charges
+                .retain(|charge| charge.unit != unit);
+        }
+        if allowed(AbilityId::EYES_IN_THE_FOREST) {
+            self.treant.eye_charges.retain(|charge| charge.unit != unit);
+        }
+    }
+
     pub(crate) fn clear_ability_charges(&mut self, unit: Entity) {
         self.clear_matching_ability_charges(unit, |_| true);
     }

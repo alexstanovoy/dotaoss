@@ -617,3 +617,42 @@ fn solar_crest_and_glimmer_keep_buffs_after_barrier_breaks() {
         "Glimmer Cape invisibility must persist after magic barrier breaks"
     );
 }
+
+#[test]
+fn lifesteal_uses_only_damage_that_reaches_health() {
+    use super::hero_harness::{HeroTestFixture, give_item, push_attack_hit};
+    use crate::game::Modifier;
+    use bota_core::{BarrierKind, Dispel, ModifierKind};
+    use bota_proto::{EffectId, Fixed, HeroId, ItemId, SlotId};
+
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 400);
+    give_item(&mut f.world, f.hero, SlotId(0), ItemId::MORBID_MASK);
+    f.world.refresh_stats();
+    f.world.health.get_mut(f.hero).unwrap().hp = Fixed::from_int(100);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::Barrier {
+                effect: EffectId::SHIELDED,
+                dispel: Dispel::No,
+                kind: BarrierKind::All,
+                remaining: 120,
+            },
+            None,
+            None,
+            Some(90),
+        ),
+    );
+    for damage in [50, 200] {
+        let source_hp = f.hp(f.hero);
+        let victim_hp = f.hp(f.foe);
+        push_attack_hit(&mut f.world, f.hero, f.foe, damage);
+        let dealt = (victim_hp - f.hp(f.foe)).to_int();
+        let stolen = (f.hp(f.hero) - source_hp).to_int();
+        let pct = f.world.stats.get(f.hero).unwrap().lifesteal_pct;
+        assert!(
+            (stolen - dealt * pct / 100).abs() <= 1,
+            "{stolen} stolen from {dealt} damage"
+        );
+    }
+}

@@ -138,6 +138,7 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::WrathOfGod,
         ModifierKind::StormboltHide,
         ModifierKind::Hexed {
+            breaks: false,
             movespeed: 120,
             effect: bota_proto::EffectId::LION_VOODOO,
         },

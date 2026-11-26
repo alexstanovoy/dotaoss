@@ -423,7 +423,7 @@ fn normal_punch_scepter_distance_charge_damage_stun_knockback_and_illusion() {
         .iter()
         .filter(|&e| {
             f.world.alive(e)
-                && f.world.illusion.get(e).is_some_and(|i| i.of == f.hero)
+                && f.world.illusion.get(e).is_some_and(|i| i.owner() == f.hero)
                 && f.world.team.get(e) == Some(&Team::Radiant)
         })
         .count();
@@ -493,7 +493,7 @@ fn wall_of_replica_spawns_enemy_illusions_slows_damages_talents_and_teardown() {
         .iter()
         .filter(|&e| {
             f.world.alive(e)
-                && f.world.illusion.get(e).is_some_and(|i| i.of == f.hero)
+                && f.world.illusion.get(e).is_some_and(|i| i.owner() == f.hero)
                 && f.world.team.get(e) == Some(&Team::Radiant)
         })
         .collect();
@@ -510,5 +510,123 @@ fn wall_of_replica_spawns_enemy_illusions_slows_damages_talents_and_teardown() {
     assert!(
         f.world.dark_seer.owned_illusions.is_empty(),
         "Reset must clear tracked illusions"
+    );
+}
+
+#[test]
+fn wall_replica_projects_the_enemy_template_sheet() {
+    let mut f = ds_arena(300);
+    set_ds_skills(&mut f, 18, 0, 0, 0, 3);
+    let sven = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (650, 0));
+    f.set_level_and_skills(sven, 7, [4, 0, 0, 0]);
+    let at = f.pos(sven);
+    assert!(f.world.cast_wall_of_replica(f.hero, 2, Target::Pos(at)));
+    f.step(12);
+
+    let replica = f
+        .world
+        .entities
+        .iter()
+        .find(|&e| {
+            f.world.illusion_from(e, AbilityId::WALL_OF_REPLICA)
+                && f.world.hero.get(e) == Some(&HeroId::SVEN)
+        })
+        .expect("Sven crossed the wall");
+    let original = super::support::shown(&f.world, Some(Team::Dire), sven);
+    let copied = super::support::shown(&f.world, Some(Team::Dire), replica);
+    assert_eq!(copied.hero, original.hero);
+    assert_eq!(copied.attributes, original.attributes);
+    let skills = |unit: &bota_proto::UnitView| {
+        unit.abilities
+            .iter()
+            .map(|skill| (skill.id, skill.level))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(skills(&copied), skills(&original));
+}
+
+#[test]
+fn enemy_illusion_rune_pickup_preserves_wall_replica_and_no_cross_team_leak() {
+    let mut f = ds_arena(300);
+    f.world.all_vision = false;
+    set_ds_skills(&mut f, 18, 0, 0, 0, 3);
+    let sven = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (650, 0));
+    f.set_level_and_skills(sven, 7, [4, 0, 0, 0]);
+    let at = f.pos(sven);
+    assert!(f.world.cast_wall_of_replica(f.hero, 2, Target::Pos(at)));
+    f.step(12);
+
+    let replica = f
+        .world
+        .entities
+        .iter()
+        .find(|&e| {
+            f.world.illusion_from(e, AbilityId::WALL_OF_REPLICA)
+                && f.world.hero.get(e) == Some(&HeroId::SVEN)
+        })
+        .expect("Sven crossed the wall");
+
+    // Move Sven far into fog, raise his level/talents, and have him pick up an Illusion Rune.
+    f.world.transform.get_mut(sven).unwrap().pos = Vec2::from_ints(5000, 5000);
+    f.world.set_order(sven, crate::game::UnitOrder::Stand);
+    f.step(2);
+    f.set_level_and_skills(sven, 15, [4, 0, 0, 0]);
+    assert!(f.world.learn_talent(sven, bota_proto::TalentSlot(0)));
+    f.world.make_rune_illusions(sven);
+    f.step(1);
+
+    assert!(
+        f.world.alive(replica),
+        "enemy Illusion Rune pickup must never despawn Radiant's Wall replica of that enemy"
+    );
+    assert_eq!(
+        f.world.illusion.get(replica).unwrap().owner(),
+        f.hero,
+        "Wall replica remains owned by Dark Seer"
+    );
+
+    // Controlling Radiant's own Wall replica while Dire Sven is in fog must not expose Sven's
+    // live level or talents to Radiant.
+    let radiant_view = f.world.view(Team::Radiant);
+    let sven_player = radiant_view
+        .players
+        .iter()
+        .find(|p| p.hero == HeroId::SVEN)
+        .expect("Sven seat");
+    assert!(
+        sven_player.level < 15,
+        "cross-team replica must not leak unseen enemy hero's new level"
+    );
+    assert!(
+        !radiant_view
+            .talents
+            .iter()
+            .any(|t| t.slot == sven_player.slot),
+        "cross-team replica must not leak unseen enemy hero's talents"
+    );
+
+    // When Dire Sven walks back into Radiant vision (with no Dire-owned illusions of his own),
+    // Radiant must see Sven's real unit ID (not hidden by Radiant's own Wall replica).
+    let sven_rune_illusions: Vec<_> = f
+        .world
+        .entities
+        .iter()
+        .filter(|&e| f.world.illusion.get(e).is_some_and(|il| il.owner() == sven))
+        .collect();
+    for e in sven_rune_illusions {
+        f.world.despawn(e);
+    }
+    f.world.transform.get_mut(sven).unwrap().pos = f.pos(f.hero) + Vec2::from_ints(200, 0);
+    f.step(2);
+    let radiant_view = f.world.view(Team::Radiant);
+    let sven_player = radiant_view
+        .players
+        .iter()
+        .find(|p| p.hero == HeroId::SVEN)
+        .expect("Sven seat");
+    assert_eq!(
+        sven_player.unit,
+        Some(wire_id(sven)),
+        "enemy-controlled replica must not hide the real hero's unit ID from that enemy team"
     );
 }

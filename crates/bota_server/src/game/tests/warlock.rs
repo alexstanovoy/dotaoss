@@ -504,3 +504,26 @@ fn eldritch_summoning_innate_spawns_bounded_exploding_imps_and_respects_break() 
         "Break must suppress Eldritch Summoning"
     );
 }
+
+#[test]
+fn shadow_word_dispels_by_heal_or_damage_polarity() {
+    let mut f = warlock_fixture(400);
+    f.set_level_and_skills(f.hero, 7, [0, 4, 0, 1, 0]);
+    assert!(
+        f.world
+            .cast_shadow_word(f.hero, 3, Target::Unit(wire_id(f.hero)))
+    );
+    f.world.dispel(f.hero, Dispel::Debuffs, DispelPower::Basic);
+    assert!(f.has_effect(f.hero, EffectId::SHADOW_WORD));
+    f.world.dispel(f.hero, Dispel::Buffs, DispelPower::Basic);
+    assert!(!f.has_effect(f.hero, EffectId::SHADOW_WORD));
+
+    assert!(
+        f.world
+            .cast_shadow_word(f.hero, 3, Target::Unit(wire_id(f.foe)))
+    );
+    f.world.dispel(f.foe, Dispel::Buffs, DispelPower::Basic);
+    assert!(f.has_effect(f.foe, EffectId::SHADOW_WORD));
+    f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Basic);
+    assert!(!f.has_effect(f.foe, EffectId::SHADOW_WORD));
+}

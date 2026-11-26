@@ -143,6 +143,15 @@ impl World {
     }
 
     fn ordinary_walk_goal(&self, entity: Entity) -> Goal {
+        if self.is_sleight_of_fisting(entity) {
+            let aim = self
+                .pending_cast(entity)
+                .filter(|&cast| {
+                    self.acting_on(entity).is_none() && !self.ignores_cast_angle(entity, cast)
+                })
+                .and_then(|pending| self.cast_spot(pending));
+            return aim.map_or(Goal::Stand, Goal::Face);
+        }
         if self.held(entity)
             || self.is_swallowed(entity)
             || self.is_charging_of_darkness(entity)

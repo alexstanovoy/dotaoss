@@ -385,3 +385,26 @@ fn hoodwink_sharpshooter_charges_releases_breaks_and_recoils() {
     assert!(f.world.hoodwink.bolts.is_empty());
     assert!(f.world.hoodwink.sharpshooters.is_empty());
 }
+
+#[test]
+fn bushwhack_resists_status_once() {
+    let mut f = HeroTestFixture::new(HeroId::HOODWINK, 350);
+    f.set_level_and_skills(f.hero, 7, [0, 4, 0, 0, 0, 0, 0, 1]);
+    let aim = f.pos(f.foe);
+    f.world
+        .trees
+        .plant(aim + Vec2::from_ints(120, 0), f.world.tick + 500);
+    super::modifier_funnel::half_status_resistance(&mut f.world, f.foe);
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(1), Target::Pos(aim))
+    );
+    let base = f.world.ab_ticks(
+        f.hero,
+        &bota_core::heroes::hoodwink::data::HOODWINK_BUSHWHACK,
+        "debuff_duration",
+        3,
+    );
+    assert!(base > 4);
+    super::modifier_funnel::assert_half_duration(&mut f, EffectId::HOODWINK_BUSHWHACK_TRAP, base);
+}

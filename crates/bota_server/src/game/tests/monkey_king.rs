@@ -464,6 +464,7 @@ fn tree_dance_respects_known_forest_and_shared_motion_interrupts() {
     for disable in [
         ModifierKind::Stunned,
         ModifierKind::Hexed {
+            breaks: false,
             movespeed: 120,
             effect: EffectId::LION_VOODOO,
         },
@@ -588,4 +589,44 @@ fn wukong_soldiers_keep_owner_jingu_and_transfiguration_uses_ultimate_button() {
     assert!(fx.pos(fx.hero).within(soldier, rules::units(80)));
     assert!(fx.has_effect(fx.hero, EffectId::WUKONGS_COMMAND_SOLDIER));
     assert!(stats_of(&fx.world, fx.hero).invulnerable);
+}
+
+#[test]
+fn mischief_grants_damage_only_immunity_while_hex_and_ravage_stun_apply() {
+    let mut f = mk_fixture(200);
+    let lion = f.spawn_seated(2, Team::Dire, HeroId::LION, (200, 0));
+    f.set_level_and_skills(lion, 6, [0, 1, 0, 0]);
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(MISCHIEF), Target::None)
+    );
+    assert!(!stats_of(&f.world, f.hero).invulnerable);
+    let hp_before = f.hp(f.hero);
+    f.world
+        .push_hit(Some(f.foe), f.hero, 100, bota_proto::DamageKind::Pure, None);
+    f.step(1);
+    assert_eq!(f.hp(f.hero), hp_before);
+    assert!(f.world.cast_hex(lion, 0, Target::Unit(wire_id(f.hero))));
+    assert!(f.world.hexed(f.hero));
+    f.step(3);
+    f.world
+        .push_hit(Some(f.foe), f.hero, 100, bota_proto::DamageKind::Pure, None);
+    f.step(1);
+    assert!(f.hp(f.hero) < hp_before);
+
+    let mut ravage_fx = mk_fixture(20);
+    let tide = ravage_fx.spawn_seated(2, Team::Dire, HeroId::TIDEHUNTER, (20, 0));
+    ravage_fx.set_level_and_skills(tide, 6, [0, 0, 0, 1]);
+    assert!(
+        ravage_fx
+            .world
+            .begin_ability(ravage_fx.hero, AbilitySlot(MISCHIEF), Target::None)
+    );
+    assert!(ravage_fx.world.cast_ravage(tide, 0));
+    ravage_fx.step(1);
+    assert!(
+        ravage_fx
+            .world
+            .controlled(ravage_fx.hero, bota_core::Control::Stun)
+    );
 }

@@ -580,3 +580,25 @@ fn side_gunner_scepter_targets_furthest_works_while_stunned_and_breakable() {
         "Break must suspend Side Gunner"
     );
 }
+
+#[test]
+fn afterburner_talent_doubles_rocket_barrage_speed_per_hit() {
+    for talented in [false, true] {
+        let mut f = gyro_fixture(250);
+        f.set_level_and_skills(f.hero, 25, [4, 0, 0, 0]);
+        if talented {
+            grant_talent(&mut f.world, f.hero, Talent::AfterburnerSpeed);
+        }
+        let base = stats_of(&f.world, f.hero).move_speed;
+        f.cast(0, ROCKET_BARRAGE, Target::None);
+        for _ in 0..20 {
+            f.step(1);
+            f.world.refresh_stats_of(f.hero);
+            if stats_of(&f.world, f.hero).move_speed > base {
+                break;
+            }
+        }
+        let bonus = Fixed::from_int(if talented { 2 } else { 1 });
+        assert_eq!(stats_of(&f.world, f.hero).move_speed, base + bonus);
+    }
+}

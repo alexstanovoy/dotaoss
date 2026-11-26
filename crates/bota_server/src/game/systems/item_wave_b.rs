@@ -403,7 +403,7 @@ impl World {
                     return None;
                 }
                 let debuff_owner =
-                    debuff_source.map(|src| self.illusion.get(src).map_or(src, |i| i.of));
+                    debuff_source.map(|src| self.illusion.get(src).map_or(src, |i| i.owner()));
                 let is_killer = credited_hero == Some(hero) || killer == Some(hero);
                 let assisted = (seat.slot.0 < 16
                     && (assists_mask & (1u16 << u32::from(seat.slot.0))) != 0)

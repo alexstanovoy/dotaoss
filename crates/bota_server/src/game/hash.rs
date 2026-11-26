@@ -273,6 +273,19 @@ macro_rules! impl_modifier_state_hash {
                         fnv.u32(u32::from(lock_ticks));
                         return;
                     }
+                    ModifierKind::Hexed {
+                        movespeed,
+                        effect,
+                        breaks,
+                    } => {
+                        movespeed.state_hash(fnv);
+                        effect.state_hash(fnv);
+                        if breaks {
+                            fnv.u8(0xDC);
+                            breaks.state_hash(fnv);
+                        }
+                        return;
+                    }
                     _ => {}
                 }
                 match *self {

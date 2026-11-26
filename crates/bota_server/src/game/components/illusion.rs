@@ -11,6 +11,8 @@ use crate::game::Entity;
 pub struct Illusion {
     /// The hero it shows as.
     pub of: Entity,
+    /// Caster controlling a replica of another hero.
+    pub controller: Option<Entity>,
     /// The tick it was made on.
     pub made: u32,
     /// The share of its hero's damage it deals, in basis points where
@@ -25,9 +27,15 @@ pub struct Illusion {
     pub strong: bool,
 }
 
+impl Illusion {
+    pub fn owner(&self) -> Entity {
+        self.controller.unwrap_or(self.of)
+    }
+}
+
 state_hash!(Illusion {
     of,
     made,
     dealt_bp,
     taken_bp
-}; 0xDA => { item_potency: ItemPotency::ILLUSION_RUNE }; 0xDB => { strong: false });
+}; 0xDA => { item_potency: ItemPotency::ILLUSION_RUNE }; 0xDB => { strong: false }; 0xDC => { controller: None });

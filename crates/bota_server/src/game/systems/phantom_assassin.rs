@@ -311,7 +311,7 @@ impl World {
             return;
         }
         let idx = usize::from(lvl - 1);
-        let src = self.illusion.get(atk).map_or(atk, |i| i.of);
+        let src = self.illusion.get(atk).map_or(atk, |i| i.owner());
         if self.has_effect(atk, Ef::MARK_OF_DEATH) {
             let crit_bonus = self.ab_int(src, D_COUP, "crit_bonus", idx);
             if crit_bonus >= boost.crit_pct {

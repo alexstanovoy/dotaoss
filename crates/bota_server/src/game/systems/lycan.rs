@@ -152,7 +152,7 @@ impl World {
         let controller = self
             .illusion
             .get(unit)
-            .map(|illusion| illusion.of)
+            .map(|illusion| illusion.owner())
             .or_else(|| {
                 self.timed_summons
                     .0

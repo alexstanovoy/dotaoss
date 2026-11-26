@@ -2448,6 +2448,7 @@ fn migration_disables_on_the_tick_before_release_cancel_instead_of_launching() {
         ModifierKind::Stunned,
         ModifierKind::Feared,
         ModifierKind::Hexed {
+            breaks: false,
             effect: EffectId::LION_VOODOO,
             movespeed: 140,
         },
@@ -2510,6 +2511,7 @@ fn migration_simultaneous_landings_keep_every_victim_still_in_both_tick_orders()
                     speed: Fixed::ZERO,
                     clear: at,
                     effect: None,
+                    stuns: true,
                     phase: PushPhase::Arc {
                         from: at,
                         started: world.tick,

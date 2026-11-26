@@ -24,7 +24,7 @@ pub(crate) enum IllusionLifetime {
 /// Parameters for spawning a single hero illusion via [`World::spawn_illusion`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct IllusionSpec {
-    /// Hero credited with the summon, recorded as `Illusion::of` and modifier source.
+    /// Hero credited with the summon and recorded as the modifier source.
     pub owner: Entity,
     /// Hero entity whose kind, level, abilities, inventory, and kept modifiers are snapshotted.
     pub template_unit: Entity,
@@ -135,7 +135,8 @@ impl World {
         self.illusion.insert(
             illusion,
             Illusion {
-                of: spec.owner,
+                of: spec.template_unit,
+                controller: (spec.owner != spec.template_unit).then_some(spec.owner),
                 made: self.tick,
                 dealt_bp: spec.dealt_bp,
                 taken_bp: spec.taken_bp,
@@ -220,7 +221,7 @@ impl World {
 
     pub(super) fn owned_illusions(&self, owner: Entity) -> impl Iterator<Item = Entity> + '_ {
         self.illusion.iter().filter_map(move |(unit, illusion)| {
-            (illusion.of == owner && self.entities.contains(unit)).then_some(unit)
+            (illusion.owner() == owner && self.entities.contains(unit)).then_some(unit)
         })
     }
 
@@ -292,7 +293,11 @@ impl World {
         let old: Vec<Entity> = self
             .entities
             .iter()
-            .filter(|&other| self.illusion.get(other).is_some_and(|made| made.of == hero))
+            .filter(|&other| {
+                self.illusion
+                    .get(other)
+                    .is_some_and(|made| made.owner() == hero)
+            })
             .collect();
         for other in old {
             self.despawn(other);

@@ -249,6 +249,7 @@ impl World {
                 speed: r::units(self.ab_int(marci, &MARCI_COMPANION_RUN, "move_speed", lvl)),
                 clear: uc.from,
                 effect: None,
+                stuns: true,
                 phase: PushPhase::ReboundDash {
                     anchor: uc.target,
                     origin: uc.to,
@@ -278,6 +279,7 @@ impl World {
             speed: Fixed::ZERO,
             clear: from,
             effect: None,
+            stuns: true,
             phase: PushPhase::Arc {
                 from,
                 started: self.tick,

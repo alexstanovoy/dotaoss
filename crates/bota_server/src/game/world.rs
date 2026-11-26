@@ -1324,7 +1324,7 @@ impl World {
                     .iter()
                     .filter(|&e| {
                         e != entity
-                            && self.illusion.get(e).is_some_and(|i| i.of == entity)
+                            && self.illusion.get(e).is_some_and(|i| i.owner() == entity)
                             && !self.enchantress.enchanted.iter().any(|c| c.creep == e)
                     })
                     .collect();
@@ -2179,13 +2179,14 @@ impl World {
         self.note_pool_sightings();
     }
 
-    /// Whether `team` sees `hero` or any standing illusion of `hero`.
+    /// Whether `team` sees `hero` or any same-team standing illusion of `hero`.
     pub(crate) fn shows_hero_or_illusion(&self, team: Team, hero: Entity) -> bool {
         self.shows(team, hero)
-            || self
-                .entities
-                .iter()
-                .any(|entity| self.shows_as(entity) == hero && self.shows(team, entity))
+            || self.entities.iter().any(|entity| {
+                self.shows_as(entity) == hero
+                    && self.team.get(entity) == self.team.get(hero)
+                    && self.shows(team, entity)
+            })
     }
 
     /// Notes on each seat what every side shown its hero (or an illusion of it)

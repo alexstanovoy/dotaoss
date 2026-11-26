@@ -286,7 +286,7 @@ impl World {
         let origin = carrier
             .and_then(|pudge| self.pos(pudge))
             .or_else(|| self.pos(unit));
-        self.remove_modifiers_where(unit, crate::game::RemovalReason::Replaced, |held| {
+        self.remove_modifiers_where(unit, crate::game::RemovalReason::Removed, |held| {
             matches!(held.kind, ModifierKind::Swallowed { .. })
         });
         if let Some(from) = origin {

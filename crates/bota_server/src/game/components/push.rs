@@ -13,6 +13,7 @@ pub struct Push {
     pub clear: Vec2,
     pub effect: Option<EffectId>,
     pub phase: PushPhase,
+    pub stuns: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,7 +109,7 @@ state_hash!(Push {
     clear,
     effect,
     phase
-});
+}; 1 => { stuns: true });
 // A landing that is not a leap's hashes as one before the field was.
 state_hash!(Landing {
     damage,

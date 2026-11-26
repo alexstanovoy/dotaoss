@@ -842,6 +842,7 @@ fn begin_motion(world: &mut World, on: Entity, aim: Vec2, arc: bool) {
             clear: from,
             effect: None,
             phase,
+            stuns: true,
         },
     );
     world.forget_walk(on);

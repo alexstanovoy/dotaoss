@@ -661,3 +661,23 @@ fn patch_742a_withering_mist_and_curse_talent_scale_from_the_updated_values() {
         32
     );
 }
+
+#[test]
+fn borrowed_time_heals_without_spending_aeon_disk() {
+    let mut f = HeroTestFixture::new(HeroId::ABADDON, 400);
+    super::hero_harness::give_item(
+        &mut f.world,
+        f.hero,
+        bota_proto::SlotId(0),
+        bota_proto::ItemId::AEON_DISK,
+    );
+    f.world.health.get_mut(f.hero).unwrap().hp = Fixed::from_int(100);
+    assert!(f.world.cast_borrowed_time(f.hero, 0));
+    let hp = f.hp(f.hero);
+    f.world
+        .push_hit(Some(f.foe), f.hero, 300, bota_proto::DamageKind::Pure, None);
+    f.step(1);
+    assert!(!f.wears(f.hero, ModifierKind::ComboBreaker));
+    assert!(!f.world.owes_wait(f.hero, bota_proto::ItemId::AEON_DISK));
+    assert!(f.hp(f.hero) > hp);
+}

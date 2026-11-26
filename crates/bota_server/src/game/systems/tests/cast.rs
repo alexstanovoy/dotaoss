@@ -199,3 +199,38 @@ fn a_stun_on_the_one_holding_or_a_mark_out_of_reach_breaks_a_dismember_off() {
         );
     }
 }
+
+#[test]
+fn soulbind_skips_invulnerable_partner() {
+    use crate::game::{Modifier, tests::hero_harness::HeroTestFixture};
+    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_proto::EffectId;
+
+    let mut f = HeroTestFixture::new(HeroId::GRIMSTROKE, 300);
+    let partner = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (460, 0));
+    let target = Target::Unit(crate::game::wire_id(f.foe));
+    assert!(f.world.cast_soulbind(f.hero, 0, target));
+    let mut copied = None;
+    f.world
+        .with_soulbind_copy(f.hero, target, |_, unit| copied = Some(unit));
+    assert_eq!(copied, Some(Target::Unit(crate::game::wire_id(partner))));
+
+    f.world.put_modifier(
+        partner,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::SHIELDED,
+                dispel: Dispel::No,
+                stackable: false,
+                delta: StatDelta::ZERO,
+                flags: ModFlags::INVULNERABLE,
+            },
+            None,
+            None,
+            Some(30),
+        ),
+    );
+    f.world.refresh_stats_of(partner);
+    f.world
+        .with_soulbind_copy(f.hero, target, |_, _| panic!("invulnerable partner"));
+}

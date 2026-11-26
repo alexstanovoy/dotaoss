@@ -72,12 +72,7 @@ pub struct Landed {
     pub item_potency: ItemPotency,
     /// What the attack's item procs let loose where it landed: its own blow only.
     pub riders: Riders,
-    /// What lifesteal heals a share of: the blow after armor and resistance,
-    /// before what the target alone takes off or adds (a block, a barrier,
-    /// the more an illusion takes) and not cut to the health it had left
-    /// (Liquipedia, *Lifesteal*: the heal is "based on the attack damage
-    /// value the dying target would have received"; Dota 7.41: increased
-    /// damage against illusions is not counted).
+    /// Whole points of health lost after mitigation and absorption, for lifesteal.
     pub stolen: i32,
     /// The blow as it was dealt, before amplification, armor and
     /// resistance: what a splash takes its share of.
@@ -834,15 +829,9 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                     }),
                     wtf,
                 };
-                let target_broken = modifiers.get(blow.target).is_some_and(|m| {
-                    m.active().any(|h| {
-                        !crate::game::modifier_suppressed_by_immunity(h, stat.spell_immune)
-                            && matches!(
-                                h.kind,
-                                ModifierKind::Broken | ModifierKind::SilverEdgeBreak
-                            )
-                    })
-                });
+                let target_broken = modifiers
+                    .get(blow.target)
+                    .is_some_and(crate::game::has_break);
                 let bulwark_red_pct = if blow.attack
                     && blow.kind == DamageKind::Physical
                     && !blow.removal
@@ -935,7 +924,8 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 });
                 let wild_axes_amp_tenths =
                     super::beastmaster::wild_axes_amp(blow, owner, modifiers.get(blow.target));
-                let (taken, stolen) = damage_taken::<AMPLIFIED>(
+                let (taken, pre_barrier_taken, non_illusion_pre_barrier) =
+                    damage_taken::<AMPLIFIED>(
                     (blow, shred_source),
                     &stat,
                     modifiers.get_mut(blow.target),
@@ -951,6 +941,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                     ink_cut,
                     wild_axes_amp_tenths,
                     bodyguard_barriers,
+                    illusion.get(blow.target).map(|il| il.taken_bp),
                 );
                 // Carapace negates the mitigated hit before barriers or magic block spend charges.
                 if let Some(attacker) = carapace_source.filter(|_| taken > 0) {
@@ -989,7 +980,17 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                         after_neutral
                     };
                 let taken = subtract_whole_damage(taken, rounded - after_armor, precision);
-                landed_health_loss(blow, hp, taken, stolen, spared)
+                let stolen_raw = if taken <= 0 || pre_barrier_taken <= 0 {
+                    0
+                } else if taken == pre_barrier_taken {
+                    non_illusion_pre_barrier
+                } else if non_illusion_pre_barrier == pre_barrier_taken {
+                    taken
+                } else {
+                    (i64::from(non_illusion_pre_barrier) * i64::from(taken)
+                        / i64::from(pre_barrier_taken)) as i32
+                };
+                landed_health_loss(blow, hp, taken, stolen_raw, spared)
             }
         };
         // Oracle False Promise: delay all non-removal incoming damage until expiry (unclamped
@@ -1002,7 +1003,9 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         // Aeon Disk Combo Breaker: triggers ONLY on non-removal enemy player-controlled damage
         // (not neutrals, lane creeps, towers, or self/allied damage) that would drop a real hero
         // below 70% max HP while carrying an off-cooldown Aeon Disk.
+        let mut negated = false;
         let (lost, applied) = if !blow.removal
+            && !borrowed_pre
             && applied > 0
             && enemy_player_source.is_some()
             && kind.get(blow.target) == Some(&UnitKind::Hero)
@@ -1037,22 +1040,20 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             if !aeon_triggers.contains(&blow.target) {
                 aeon_triggers.push(blow.target);
             }
+            negated = true;
             (Fixed::ZERO, 0)
         } else {
             (lost, applied)
         };
         // Shadow Shaman Fowl Play innate: prevents lethal non-removal damage when off cooldown
         // and not broken, leaving the carrier at 1 HP and briefly invulnerable.
-        let fowl_broken = modifiers.get(blow.target).is_some_and(|m| {
-            m.active().any(|h| {
-                !crate::game::modifier_suppressed_by_immunity(h, stat.spell_immune)
-                    && matches!(h.kind, ModifierKind::Broken | ModifierKind::SilverEdgeBreak)
-            })
-        });
+        let passives_broken = modifiers
+            .get(blow.target)
+            .is_some_and(crate::game::has_break);
         let (lost, applied) = if !blow.removal
             && !spared
             && hp - lost <= Fixed::ZERO
-            && !fowl_broken
+            && !passives_broken
             && illusion.get(blow.target).is_none()
             && let Some(book) = abilities.get_mut(blow.target)
             && let Some(slot) = book.slots.iter_mut().find(|s| {
@@ -1102,7 +1103,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         if !borrowed_active
             && !blow.removal
             && applied > 0
-            && !fowl_broken
+            && !passives_broken
             && illusion.get(blow.target).is_none()
             && let Some(book) = abilities.get_mut(blow.target)
             && let Some(slot_idx) = book.slots.iter().position(|s| {
@@ -1155,13 +1156,14 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         }
         let (lost, applied) = if borrowed_active && !blow.removal && raw_taken > 0 {
             borrowed_time_heals.push((blow.target, raw_taken));
+            negated = true;
             (Fixed::ZERO, 0)
         } else {
             (lost, applied)
         };
         let (lost, applied) = if !blow.removal
             && applied > 0
-            && !fowl_broken
+            && !passives_broken
             && kind.get(blow.target) == Some(&UnitKind::Hero)
             && illusion.get(blow.target).is_none()
             && World::trigger_objurgation_scepter_on_hit(
@@ -1181,6 +1183,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 },
             ) {
             objurgation_scepter_triggers.push(blow.target);
+            negated = true;
             (Fixed::ZERO, 0)
         } else {
             (lost, applied)
@@ -1275,7 +1278,11 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             chaos_strike: blow.chaos_strike,
             item_potency: blow.laid.potency,
             riders: blow.riders,
-            stolen: if blow.no_lifesteal { 0 } else { stolen },
+            stolen: if blow.no_lifesteal || stat.hit_count.is_some() || negated {
+                0
+            } else {
+                stolen.max(0)
+            },
             dealt: stacked / precision,
             dispersed,
             effect: blow.effect,
@@ -1639,7 +1646,8 @@ fn damage_taken<const AMPLIFIED: bool>(
     ink_cut: i32,
     wild_axes_amp_tenths: i32,
     bodyguard_barriers: &mut [super::marci::BodyguardBarrier],
-) -> (i32, i32) {
+    illusion_taken_bp: Option<i32>,
+) -> (i32, i32, i32) {
     let precision = damage_precision(blow);
     let (amount, mut taken, protected) = mitigated_damage::<AMPLIFIED>(
         (blow, shred_source),
@@ -1661,7 +1669,6 @@ fn damage_taken<const AMPLIFIED: bool>(
     if blow.spell && stat.spell_amp_taken_pct != 0 {
         taken = more_magic(taken, stat.spell_amp_taken_pct);
     }
-    let stolen = taken;
     let mut taken = blocked(taken, on_it.as_deref(), precision);
     if blow.attack && blow.striker == Some(bota_core::Striker::Illusion) {
         taken = (i64::from(taken) * i64::from(stat.illusion_attack_taken_bp)
@@ -1678,15 +1685,28 @@ fn damage_taken<const AMPLIFIED: bool>(
     if stone_phys_amp_pct > 0 {
         taken = (i64::from(taken) * i64::from(100 + stone_phys_amp_pct) / 100) as i32;
     }
-    let taken = apply_attack_shield_reductions(taken, blow, on_it.as_deref());
-    let mut taken = (i64::from(taken) * i64::from(stat.damage_taken_bp)
-        / i64::from(rules::NOMINAL_BP))
-    .clamp(0, i64::from(i32::MAX)) as i32;
+    let mut taken = apply_attack_shield_reductions(taken, blow, on_it.as_deref());
     if wild_axes_amp_tenths > 0 {
         taken = (i64::from(taken) * i64::from(1000 + wild_axes_amp_tenths) / 1000)
             .clamp(0, i64::from(i32::MAX)) as i32;
     }
-    let taken = match on_it {
+    // What the target takes more or less of than lands on others, as an
+    // illusion takes more.
+    let non_illusion_taken = if let Some(il_bp) = illusion_taken_bp.filter(|&bp| bp > 0) {
+        let non_ill_bp =
+            i64::from(stat.damage_taken_bp) * i64::from(rules::NOMINAL_BP) / i64::from(il_bp);
+        (i64::from(taken) * non_ill_bp / i64::from(rules::NOMINAL_BP)).clamp(0, i64::from(i32::MAX))
+            as i32
+    } else {
+        (i64::from(taken) * i64::from(stat.damage_taken_bp) / i64::from(rules::NOMINAL_BP))
+            .clamp(0, i64::from(i32::MAX)) as i32
+    };
+    let taken = (i64::from(taken) * i64::from(stat.damage_taken_bp) / i64::from(rules::NOMINAL_BP))
+        .clamp(0, i64::from(i32::MAX)) as i32;
+    // Dota 7.42: single-stage post-mitigation, post-`damage_taken_bp` barrier absorption
+    // in deterministic FIFO application order across all active barrier types.
+    // HP-removal hits and active Borrowed Time bypass all barriers.
+    let after_barriers = match on_it {
         Some(on_it) if !blow.removal && !skip_barriers => {
             let rounded = (taken.max(0) as u32).div_ceil(precision as u32) as i32;
             let left = absorb_barriers(on_it, rounded, blow, bodyguard_barriers);
@@ -1694,7 +1714,7 @@ fn damage_taken<const AMPLIFIED: bool>(
         }
         _ => taken,
     };
-    (taken, stolen)
+    (after_barriers, taken, non_illusion_taken)
 }
 
 fn damage_precision(blow: Hit) -> i32 {

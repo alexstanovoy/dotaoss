@@ -2287,3 +2287,48 @@ fn unseen_lotus_pluck_does_not_stop_public_growth_estimate() {
     assert_eq!(world.pool.get(pool).expect("pool").lotuses, 2);
     assert_eq!(estimate(&world), 3);
 }
+
+#[test]
+fn outside_true_sight_reveals_inside_pit_with_ordinary_vision() {
+    let map = map_of(MapId(0));
+    for zone in map.boss_zones {
+        let mut world = World::on_map(map);
+        let others: Vec<_> = world.entities.iter().collect();
+        for unit in others {
+            world.despawn(unit);
+        }
+        let (outside, inside, _) = pit_boundary_pair(&world, zone, true);
+        let inside_observer = seated_hero(&mut world, inside, HeroId::SHADOW_FIEND);
+        let hidden = world.spawn_ward(
+            &bota_core::SENTRY_WARD,
+            (Team::Dire, inside),
+            1000,
+            (None, None),
+        );
+        let outside_sentry = world.spawn_ward(
+            &bota_core::SENTRY_WARD,
+            (Team::Radiant, outside),
+            1000,
+            (None, None),
+        );
+        world.settle();
+        assert!(world.can_see_point(Team::Radiant, inside));
+        assert!(world.shows(Team::Radiant, hidden));
+
+        world.despawn(outside_sentry);
+        let gem_carrier = seated_hero(&mut world, outside, HeroId::AXE);
+        super::hero_harness::give_item(
+            &mut world,
+            gem_carrier,
+            bota_proto::SlotId(0),
+            ItemId::GEM_OF_TRUE_SIGHT,
+        );
+        world.settle();
+        assert!(world.shows(Team::Radiant, hidden));
+
+        world.despawn(inside_observer);
+        world.settle();
+        assert!(!world.can_see_point(Team::Radiant, inside));
+        assert!(!world.shows(Team::Radiant, hidden));
+    }
+}

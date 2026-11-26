@@ -28,8 +28,10 @@ pub enum RemovalReason {
     Dispelled,
     /// Consumed by a gameplay trigger (e.g., Linken's block, invis attack, bubble burst).
     Consumed,
-    /// Replaced or explicitly stripped by a system/ability/toggle (`take_modifier`, toggle-off).
+    /// Replaced while an effect is reapplied.
     Replaced,
+    /// Explicitly taken off by a system or ability.
+    Removed,
     /// Entity death or full teardown (`leave_the_map`). Skips expiry bursts and combat triggers.
     Teardown,
 }
@@ -177,6 +179,22 @@ pub(crate) fn has_break(on_it: &Modifiers) -> bool {
         .any(|held| !modifier_suppressed_by_immunity(held, immune) && held.kind.is_break())
 }
 
+pub(crate) fn modifier_is_harmful(kind: ModifierKind) -> bool {
+    match kind {
+        ModifierKind::Periodic {
+            effect: bota_proto::EffectId::SHADOW_WORD,
+            is_heal,
+            ..
+        } => !is_heal,
+        ModifierKind::Stacks {
+            effect: bota_proto::EffectId::INNATE_WEAVE_ARMOR,
+            per_stack,
+            ..
+        } => per_stack.armor_tenths < 0,
+        _ => bota_core::effect_def(kind.effect_id()).is_some_and(|def| def.harmful),
+    }
+}
+
 /// Whether `held` is a non-piercing harmful debuff currently suppressed (dormant) by
 /// Dota 7.33+ Debuff Immunity. Its timer and Magical DoT ticks still run, and any
 /// remaining duration takes effect immediately when Debuff Immunity expires.
@@ -184,7 +202,7 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
     if !spell_immune {
         return false;
     }
-    if !bota_core::effect_def(held.kind.effect_id()).is_some_and(|d| d.harmful) {
+    if !modifier_is_harmful(held.kind) {
         return false;
     }
     if held.kind.effect_id() == bota_proto::EffectId::PRIMAL_ROAR_SLOW

@@ -547,3 +547,70 @@ fn ink_trail_tracks_a_hidden_hero_only_for_the_source_team() {
     assert!(f.world.can_see(Team::Radiant, f.foe));
     assert!(!f.world.can_see(Team::Neutral, f.foe));
 }
+
+fn cast_test_soulbind(f: &mut HeroTestFixture) {
+    set_grim_skills(f, 18, 0, 0, 0, 3);
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(4), Target::Unit(wire_id(f.foe)))
+    );
+}
+
+#[test]
+fn soulbind_grips_both_victims_for_one_channel() {
+    let mut f = HeroTestFixture::new(HeroId::GRIMSTROKE, 300);
+    let partner = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (460, 0));
+    let bane = f.spawn_seated(3, Team::Radiant, HeroId::BANE, (100, 0));
+    f.set_level_and_skills(bane, 6, [0, 0, 0, 0, 1, 0]);
+    cast_test_soulbind(&mut f);
+    let health = [f.hp(f.foe), f.hp(partner)];
+    f.cast(3, 4, Target::Unit(wire_id(f.foe)));
+    f.step(35);
+    assert!(f.world.is_channelling(bane));
+    for (unit, hp) in [f.foe, partner].into_iter().zip(health) {
+        assert!(f.has_effect(unit, Ef::BANE_FIENDS_GRIP));
+        assert!(f.hp(unit) < hp);
+    }
+}
+
+#[test]
+fn soulbind_lassoes_and_drags_both_victims() {
+    let mut f = HeroTestFixture::new(HeroId::GRIMSTROKE, 300);
+    let partner = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (460, 0));
+    let batrider = f.spawn_seated(3, Team::Radiant, HeroId::BATRIDER, (100, 0));
+    f.set_level_and_skills(batrider, 6, [0, 0, 0, 0, 1]);
+    cast_test_soulbind(&mut f);
+    let positions = [f.pos(f.foe), f.pos(partner)];
+    assert!(
+        f.world
+            .begin_ability(batrider, AbilitySlot(4), Target::Unit(wire_id(f.foe)))
+    );
+    f.world.transform.get_mut(batrider).unwrap().pos -= Vec2::from_ints(180, 0);
+    f.step(2);
+    for (unit, at) in [f.foe, partner].into_iter().zip(positions) {
+        assert!(f.has_effect(unit, Ef::FLAMING_LASSO));
+        assert_ne!(f.pos(unit), at);
+    }
+}
+
+#[test]
+fn soulbind_ignores_nearby_illusions() {
+    let mut f = HeroTestFixture::new(HeroId::GRIMSTROKE, 300);
+    let partner = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (600, 0));
+    give_item(&mut f.world, f.foe, SlotId(1), ItemId::MANTA);
+    f.use_item(1, 0, Target::None);
+    f.step(25);
+    let illusion = f
+        .world
+        .entities
+        .iter()
+        .find(|&e| f.world.wears_illusion(e))
+        .unwrap();
+    let close = f.pos(f.foe) + Vec2::from_ints(50, 0);
+    f.world.transform.get_mut(illusion).unwrap().pos = close;
+    assert!(f.world.is_hero(illusion) && f.world.foes(f.hero, illusion));
+    assert!(f.world.entities.contains(illusion));
+    cast_test_soulbind(&mut f);
+    assert!(f.has_effect(partner, Ef::SOULBIND));
+    assert!(!f.has_effect(illusion, Ef::SOULBIND));
+}

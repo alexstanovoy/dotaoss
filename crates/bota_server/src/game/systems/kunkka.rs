@@ -1145,6 +1145,7 @@ impl World {
                     clear: epos,
                     effect: Some(EffectId::TIDAL_WAVE_KNOCKBACK),
                     phase: PushPhase::Ground,
+                    stuns: true,
                 },
             );
             self.forget_walk(e);

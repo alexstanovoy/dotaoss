@@ -387,11 +387,7 @@ impl World {
     /// matching `project_talents` so illusions never leak real hero identity.
     fn hero_sight_visibility(&self, hero: Entity, seat_team: Team) -> EventVisibility {
         let enemy = super::fight::other_side(seat_team);
-        let enemy_sees = self
-            .entities
-            .iter()
-            .any(|entity| self.shows_as(entity) == hero && self.shows(enemy, entity));
-        if enemy_sees {
+        if self.shows_hero_or_illusion(enemy, hero) {
             EventVisibility::Everyone
         } else {
             EventVisibility::OneTeam(seat_team)

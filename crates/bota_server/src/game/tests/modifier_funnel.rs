@@ -299,3 +299,172 @@ fn shadow_strike_and_bloodslinger_exact_total_beat_count() {
         "BloodslingerDebuff must expire cleanly after its 150-tick duration"
     );
 }
+
+pub(super) fn half_status_resistance(world: &mut crate::game::World, unit: crate::game::Entity) {
+    world.put_modifier(
+        unit,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::SHIELDED,
+                dispel: bota_core::Dispel::No,
+                stackable: false,
+                delta: bota_core::StatDelta {
+                    status_resist_pct: 50,
+                    ..bota_core::StatDelta::ZERO
+                },
+                flags: bota_core::ModFlags::NONE,
+            },
+            None,
+            None,
+            None,
+        ),
+    );
+    world.refresh_stats_of(unit);
+    assert_eq!(world.stats.get(unit).unwrap().status_resist_bp, 5000);
+}
+
+pub(super) fn assert_half_duration(f: &mut HeroTestFixture, effect: EffectId, base: u32) {
+    for _ in 0..30 {
+        f.step(1);
+        if let Some(left) = f
+            .world
+            .modifiers
+            .get(f.foe)
+            .unwrap()
+            .active()
+            .find(|m| m.kind.effect_id() == effect)
+            .and_then(|m| m.ticks_left)
+        {
+            let expected = base.div_ceil(2);
+            assert!(
+                (expected - 1..=expected).contains(&left),
+                "{left} vs {expected}"
+            );
+            return;
+        }
+    }
+    panic!("modifier {effect:?} never landed");
+}
+
+#[test]
+fn refreshed_modifier_has_resisted_total_duration() {
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 400);
+    half_status_resistance(&mut f.world, f.foe);
+    for base in [40, 80] {
+        f.world.put_modifier(
+            f.foe,
+            Modifier::new(ModifierKind::Stunned, Some(f.hero), None, Some(base)),
+        );
+        let stun = f
+            .world
+            .modifiers
+            .get(f.foe)
+            .unwrap()
+            .active()
+            .find(|m| m.kind == ModifierKind::Stunned)
+            .unwrap();
+        assert_eq!(
+            (stun.ticks_left, stun.ticks_total),
+            (Some(base / 2), Some(base / 2))
+        );
+    }
+}
+
+#[test]
+fn dispelled_spike_and_ravage_damage_debuff_immune_heroes() {
+    for (ability, kind) in [
+        (
+            AbilityId::EARTH_SPIKE,
+            ModifierKind::EarthSpikeStun {
+                damage: 100,
+                damage_amp_bp: 10_000,
+                land_at: 15,
+            },
+        ),
+        (
+            AbilityId::RAVAGE,
+            ModifierKind::RavageStun {
+                damage: 100,
+                damage_amp_bp: 10_000,
+                land_at: 15,
+            },
+        ),
+    ] {
+        let mut f = HeroTestFixture::new(HeroId::LION, 500);
+        f.world.put_modifier(
+            f.foe,
+            Modifier::new(
+                kind,
+                Some(f.hero),
+                Some(Inflictor::Ability(ability)),
+                Some(45),
+            ),
+        );
+        f.world.put_modifier(
+            f.foe,
+            Modifier::new(ModifierKind::SpellImmunity, None, None, Some(90)),
+        );
+        f.world.refresh_stats_of(f.foe);
+        let hp = f.hp(f.foe);
+        let resist = f.world.stats.get(f.foe).unwrap().magic_resist_bp;
+        f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Strong);
+        f.step(1);
+        let lost = (hp - f.hp(f.foe)).to_int();
+        assert_eq!(
+            lost,
+            bota_core::amplify(100, rules::NOMINAL_BP - resist),
+            "{ability:?}"
+        );
+    }
+}
+
+#[test]
+fn starforge_waits_until_the_last_stun_ends() {
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 400);
+    give_item(&mut f.world, f.hero, SlotId(0), ItemId::STARFORGE);
+    for ticks in [10, 20] {
+        f.world.put_modifier(
+            f.foe,
+            Modifier::new(ModifierKind::Stunned, Some(f.hero), None, Some(ticks)),
+        );
+    }
+    let burn = |f: &HeroTestFixture| {
+        f.has_modifier(f.foe, |m| {
+            matches!(m.kind, ModifierKind::StarforgeFrostfireBurn { .. })
+        })
+    };
+    assert!(!burn(&f), "refreshing a stun left the target stunned");
+
+    f.world
+        .remove_modifiers_where(f.foe, RemovalReason::Replaced, |m| {
+            m.kind == ModifierKind::Stunned
+        });
+    assert!(
+        !burn(&f),
+        "explicit replacement must not trigger Frostfire Burn"
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Stunned, Some(f.hero), None, Some(20)),
+    );
+
+    let other_stun = ModifierKind::EarthSpikeStun {
+        damage: 0,
+        damage_amp_bp: 10_000,
+        land_at: 15,
+    };
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            other_stun,
+            Some(f.hero),
+            Some(Inflictor::Ability(AbilityId::EARTH_SPIKE)),
+            Some(30),
+        ),
+    );
+    f.world
+        .take_modifier(f.foe, ModifierKind::Stunned, Some(f.hero));
+    assert!(!burn(&f), "Earth Spike still holds the target");
+    f.world.take_modifier(f.foe, other_stun, Some(f.hero));
+    assert!(burn(&f), "the last stun ended");
+}

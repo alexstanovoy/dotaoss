@@ -103,7 +103,7 @@ impl World {
             .entities
             .iter()
             .filter(|&e| {
-                self.illusion.get(e).is_some_and(|i| i.of == am)
+                self.illusion.get(e).is_some_and(|i| i.owner() == am)
                     && self
                         .modifiers
                         .get(e)
@@ -210,7 +210,7 @@ impl World {
         else {
             return;
         };
-        let src = self.illusion.get(by).map_or(by, |i| i.of);
+        let src = self.illusion.get(by).map_or(by, |i| i.owner());
         let mb_lvl = self.carried_level(by, Ab::MANA_BREAK);
         if mb_lvl > 0 {
             let idx = usize::from(mb_lvl - 1);

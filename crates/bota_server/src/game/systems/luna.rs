@@ -183,7 +183,7 @@ impl World {
             return;
         };
         let idx = usize::from(lvl - 1);
-        let owner = self.illusion.get(attacker).map_or(attacker, |i| i.of);
+        let owner = self.illusion.get(attacker).map_or(attacker, |i| i.owner());
         let bounces = self
             .ab_int(owner, &LUNA_MOON_GLAIVE, "bounces", idx)
             .clamp(0, 32) as u8;

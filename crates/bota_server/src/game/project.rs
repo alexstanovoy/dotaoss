@@ -169,12 +169,15 @@ impl World {
         view
     }
 
-    /// Every hero with illusions of it standing.
+    /// Every hero with same-team illusions of it standing.
     fn disguised(&self) -> Vec<Entity> {
         let mut heroes: Vec<Entity> = self
             .entities
             .iter()
-            .filter_map(|entity| self.illusion.get(entity).map(|illusion| illusion.of))
+            .filter_map(|entity| {
+                let illusion = self.illusion.get(entity)?;
+                (self.team.get(entity) == self.team.get(illusion.of)).then_some(illusion.of)
+            })
             .collect();
         heroes.sort_unstable();
         heroes.dedup();
@@ -364,8 +367,10 @@ impl World {
                 let own = viewer.is_none_or(|team| team == seat.team);
                 let carried = seat.unit.is_some_and(|unit| {
                     units.iter().any(|shown| {
-                        self.of_wire(shown.id)
-                            .is_some_and(|entity| self.shows_as(entity) == unit)
+                        self.of_wire(shown.id).is_some_and(|entity| {
+                            self.shows_as(entity) == unit
+                                && self.team.get(entity) == Some(&seat.team)
+                        })
                     })
                 });
                 if !own && !carried {

@@ -559,3 +559,28 @@ fn resisted_aether_pull_ends_at_clear_ground_when_its_modifier_expires() {
     assert!(f.world.void_spirit.pulls.is_empty());
     assert!(f.world.landing_clear(f.foe, f.pos(f.foe)));
 }
+
+#[test]
+fn dissimilate_disjoints_storm_hammer() {
+    let mut f = HeroTestFixture::new(HeroId::VOID_SPIRIT, 520);
+    set_void_skills(&mut f, 1, 0, 1, 0, 0);
+    let sven = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (440, 0));
+    let target = Target::Unit(crate::game::wire_id(f.hero));
+    assert!(f.world.cast_storm_bolt(sven, 0, target));
+    assert!(
+        f.world
+            .entities
+            .iter()
+            .any(|unit| f.world.tracking.contains(unit))
+    );
+    assert!(
+        f.world
+            .begin_ability(f.hero, bota_proto::AbilitySlot(1), Target::None)
+    );
+    assert!(
+        !f.world
+            .entities
+            .iter()
+            .any(|unit| f.world.tracking.contains(unit))
+    );
+}

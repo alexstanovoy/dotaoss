@@ -759,3 +759,59 @@ fn last_word_consumed_by_a_spell_cast_deals_magical_damage_through_bkb() {
     let events = f.world.step();
     assert_last_word_damage_through_bkb(&f, foe, &events);
 }
+
+#[test]
+fn global_silence_silences_cyclone_bkb_and_fog_while_skipping_out_of_world() {
+    let mut f = HeroTestFixture::new(HeroId::SILENCER, 400);
+    f.world.all_vision = false;
+    f.set_level_and_skills(f.hero, 18, [4, 1, 1, 1, 3]);
+    grant_scepter(&mut f.world, f.hero);
+    f.world.fill_pools(f.hero);
+
+    give_item_key(&mut f.world, f.hero, 0, "item_cyclone");
+    assert!(f.world.begin_item(f.hero, 0, Target::Unit(wire_id(f.foe))));
+    assert!(f.world.is_cycloned(f.foe));
+    assert!(stats_of(&f.world, f.foe).invulnerable);
+    assert!(!f.world.is_out_of_world(f.foe));
+
+    let bkb_foe = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (450, 0));
+    activate_black_king_bar(&mut f, bkb_foe);
+
+    let fog_foe = f.spawn_seated(3, Team::Dire, HeroId::AXE, (3000, 0));
+    f.world.refresh_sight();
+    assert!(!f.world.shows(Team::Radiant, fog_foe));
+
+    let void = f.spawn_seated(4, Team::Dire, HeroId::VOID_SPIRIT, (480, 0));
+    assert!(f.world.cast_dissimilate(void, 0));
+    assert!(f.world.is_out_of_world(void));
+
+    let puck = f.spawn_seated(5, Team::Dire, HeroId::PUCK, (500, 0));
+    f.set_level_and_skills(puck, 6, [1, 1, 4, 1]);
+    assert!(f.world.begin_ability(puck, AbilitySlot(2), Target::None));
+    assert!(f.world.is_out_of_world(puck));
+
+    let od = f.spawn_seated(6, Team::Radiant, HeroId::OBSIDIAN_DESTROYER, (200, 0));
+    f.set_level_and_skills(od, 6, [1, 4, 1, 1]);
+    let astral_foe = f.spawn_seated(7, Team::Dire, HeroId::LINA, (520, 0));
+    f.world.refresh_sight();
+    assert!(
+        f.world
+            .cast_astral_imprisonment(od, 0, Target::Unit(wire_id(astral_foe)))
+    );
+    assert!(f.world.is_out_of_world(astral_foe));
+
+    assert!(f.world.begin_ability(f.hero, AbilitySlot(4), Target::None));
+    for silenced in [f.foe, bkb_foe, fog_foe] {
+        assert!(f.has_effect(silenced, EffectId::GLOBAL_SILENCE));
+    }
+    for banished in [void, puck, astral_foe] {
+        assert!(!f.has_effect(banished, EffectId::GLOBAL_SILENCE));
+        assert!(!f.has_effect(banished, EffectId::ARCANE_CURSE));
+    }
+
+    f.step(130);
+    assert!(f.has_effect(f.foe, EffectId::GLOBAL_SILENCE));
+    for banished in [void, puck, astral_foe] {
+        assert!(!f.has_effect(banished, EffectId::GLOBAL_SILENCE));
+    }
+}

@@ -2067,6 +2067,8 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         now.disrupted &= !now.invulnerable && !now.out_of_world;
         now.out_of_world |= now.disrupted;
         now.invulnerable |= now.disrupted;
+        now.hides |= now.disrupted;
+        now.true_sight_immune |= now.disrupted;
         stats.insert(entity, now);
     }
 }
@@ -3285,6 +3287,10 @@ fn add_modifiers<'a>(
                     now.hides = true;
                     now.true_sight_immune = true;
                     now.phased |= effect == EffectId::TOMBSTONE_BUNKER;
+                } else if effect == EffectId::SLEIGHT_OF_FIST_CASTER {
+                    now.invulnerable = true;
+                    now.hides = true;
+                    now.true_sight_immune = true;
                 }
                 if matches!(
                     effect,

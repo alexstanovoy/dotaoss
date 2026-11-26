@@ -367,6 +367,7 @@ impl World {
                 speed: Fixed::ZERO,
                 clear: from,
                 effect: None,
+                stuns: true,
                 phase: crate::game::PushPhase::Arc {
                     from,
                     started: self.tick,
@@ -520,7 +521,11 @@ impl World {
         if !self.batrider_can_drag(uc.target) || self.is_out_of_world(caster) {
             return false;
         }
-        self.end_lassos_where(|lasso| lasso.caster == caster);
+        if !self.grimstroke.duplicating_soulbind || self.item_wave_c.reflecting {
+            self.end_lassos_where(|lasso| lasso.caster == caster);
+        } else if self.lasso_already_holds(caster, uc.target) {
+            return true;
+        }
         if self.batrider.lassos.len() >= MAX_LASSOS {
             let oldest = self.batrider.lassos.remove(0);
             self.release_lasso(oldest);
@@ -535,7 +540,9 @@ impl World {
                 uc.to,
                 self.ab_int(caster, data, "grab_radius_scepter", lvl),
             )
-            .filter(|&unit| self.batrider_can_drag(unit));
+            .filter(|&unit| {
+                self.batrider_can_drag(unit) && !self.lasso_already_holds(caster, unit)
+            });
         self.wear_lasso(
             caster,
             caster,
@@ -618,8 +625,20 @@ impl World {
         self.forget_walk(unit);
     }
 
+    fn lasso_already_holds(&self, caster: Entity, victim: Entity) -> bool {
+        self.batrider.lassos.iter().any(|lasso| {
+            lasso.caster == caster && (lasso.primary == victim || lasso.secondary == Some(victim))
+        })
+    }
+
     fn release_lasso(&mut self, lasso: FlamingLasso) {
-        if self.entities.contains(lasso.caster) {
+        if self.entities.contains(lasso.caster)
+            && !self
+                .batrider
+                .lassos
+                .iter()
+                .any(|other| other.caster == lasso.caster)
+        {
             self.remove_modifiers_where(lasso.caster, RemovalReason::Replaced, |h| {
                 h.kind.effect_id() == Ef::FLAMING_LASSO_SELF
             });
@@ -631,7 +650,7 @@ impl World {
     }
 
     fn release_lasso_victim(&mut self, caster: Entity, victim: Entity) {
-        self.remove_modifiers_where(victim, RemovalReason::Replaced, |h| {
+        self.remove_modifiers_where(victim, RemovalReason::Removed, |h| {
             h.kind.effect_id() == Ef::FLAMING_LASSO && h.source == Some(caster)
         });
         self.refresh_stats_of(victim);

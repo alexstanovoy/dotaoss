@@ -602,6 +602,7 @@ impl World {
                 speed: Fixed::ZERO,
                 clear: from,
                 effect: Some(Ef::BUNNY_HOP),
+                stuns: true,
                 phase: PushPhase::Arc {
                     from,
                     started: self.tick,

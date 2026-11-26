@@ -704,7 +704,7 @@ impl World {
             .into_iter()
             .filter(|&e| {
                 e != primary
-                    && self.is_hero(e)
+                    && self.is_real_hero(e)
                     && self.team.get(e) == self.team.get(primary)
                     && !self
                         .grimstroke
@@ -739,8 +739,13 @@ impl World {
             } else {
                 return None;
             };
-            (self.alive(partner) && !self.is_out_of_world(partner))
-                .then(|| (Target::Unit(wire_id(partner)), pair.bonus_reflect_pct * 100))
+            (self.alive(partner)
+                && !self.is_out_of_world(partner)
+                && self
+                    .stats
+                    .get(partner)
+                    .is_some_and(|stats| !stats.invulnerable))
+            .then(|| (Target::Unit(wire_id(partner)), pair.bonus_reflect_pct * 100))
         })
     }
 

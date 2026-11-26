@@ -655,7 +655,7 @@ fn an_illusion_ordered_to_a_gate_is_refused_and_never_warps() {
     let illusion = world
         .entities
         .iter()
-        .find(|e| world.illusion.get(*e).is_some_and(|i| i.of == caster))
+        .find(|e| world.illusion.get(*e).is_some_and(|i| i.owner() == caster))
         .expect("an illusion");
     let at = gate(&world, 1);
     assert_eq!(
@@ -975,4 +975,52 @@ fn an_illusion_in_sight_tells_the_other_side_nothing_of_its_heros_warp() {
         radiant_heroes[0].channel, None,
         "nor is it told the hero's warp"
     );
+}
+
+#[test]
+fn manta_and_mirror_image_illusions_cannot_channel_twin_gate() {
+    let mut world = gates_match(&[Team::Radiant]);
+    let caster = hero(&world, 0);
+    before_gate(&mut world, caster, 1);
+    super::hero_harness::give_item(&mut world, caster, SlotId(0), bota_proto::ItemId::MANTA);
+    world.fill_pools(caster);
+    assert!(world.begin_item(caster, 0, Target::None));
+    run(&mut world, 5);
+    let manta_illusion = world
+        .entities
+        .iter()
+        .find(|&unit| world.wears_illusion(unit))
+        .expect("Manta illusion");
+    before_gate(&mut world, manta_illusion, 1);
+    world.fill_pools(manta_illusion);
+    let at = gate(&world, 1);
+    assert_eq!(
+        intake(&world, 0, Some(manta_illusion), &click(at)),
+        Err(RejectReason::NotCastable)
+    );
+    assert!(!world.is_channelling(manta_illusion));
+
+    let naga = super::hero_harness::spawn_seated(
+        &mut world,
+        1,
+        Team::Radiant,
+        HeroId::NAGA_SIREN,
+        DOTA_TWIN_GATES[1].at + Vec2::from_ints(0, -170),
+    );
+    super::hero_harness::set_level_and_skills(&mut world, naga, 6, [4, 0, 0, 0]);
+    world.fill_pools(naga);
+    assert!(world.cast_mirror_image(naga, 3));
+    run(&mut world, 20);
+    let mirror_illusion = world
+        .entities
+        .iter()
+        .find(|&unit| world.illusion.get(unit).is_some_and(|i| i.owner() == naga))
+        .expect("Mirror Image illusion");
+    before_gate(&mut world, mirror_illusion, 1);
+    world.fill_pools(mirror_illusion);
+    assert_eq!(
+        intake(&world, 1, Some(mirror_illusion), &click(at)),
+        Err(RejectReason::NotCastable)
+    );
+    assert!(!world.is_channelling(mirror_illusion));
 }

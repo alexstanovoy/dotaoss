@@ -732,3 +732,45 @@ fn outposts_cap_scroll_reach_at_250_and_wisdom_shrines_do_not_accept_scrolls() {
             .is_none()
     );
 }
+
+#[test]
+fn queued_blink_executes_after_town_portal_lands() {
+    let (mut world, hero) = a_hero_with_a_scroll();
+    super::hero_harness::give_item(&mut world, hero, SlotId(0), ItemId::BLINK_DAGGER);
+    let landing = beside_own_tower(&world);
+    read_at(&mut world, Target::Pos(landing));
+    let blink = landing + Vec2::from_ints(250, 0);
+    world.advance_trusted(&[crate::game::Command {
+        slot: SlotId(0),
+        unit: None,
+        order: Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Pos(blink),
+        },
+        queue: true,
+        seq: 2,
+    }]);
+    assert!(world.queue.get(hero).is_some_and(|queue| !queue.is_empty()));
+    let mut used_after_landing = false;
+    for _ in 0..CHANNEL + 30 {
+        let events = world.step();
+        if events.iter().any(|event| {
+            matches!(
+                event.kind(),
+                EventKind::ItemUsed {
+                    item: ItemId::BLINK_DAGGER,
+                    ..
+                }
+            )
+        }) {
+            assert!(scrolls(&world, hero).is_none(), "the scroll has landed");
+            used_after_landing = true;
+            break;
+        }
+    }
+    assert!(
+        used_after_landing,
+        "the queued Blink executes after landing"
+    );
+    assert!(!world.has_queued(hero));
+}

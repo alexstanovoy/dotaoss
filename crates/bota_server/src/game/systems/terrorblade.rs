@@ -608,6 +608,10 @@ impl World {
             .clamp(0, 100)
     }
 
+    pub(crate) fn sunder_target_immune(&self, unit: Entity) -> bool {
+        self.is_debuff_immune(unit) || self.stats.get(unit).is_some_and(|s| s.spell_immune)
+    }
+
     pub(super) fn cast_sunder_with_minimum(
         &mut self,
         caster: Entity,
@@ -628,6 +632,9 @@ impl World {
             && !self.resolve_unit_spell_target(caster, uc.target, Ab::SUNDER, true)
         {
             return true;
+        }
+        if self.sunder_target_immune(uc.target) {
+            return false;
         }
         let (Some(c_hp), Some(c_st), Some(t_hp), Some(t_st)) = (
             self.health.get(caster).copied(),

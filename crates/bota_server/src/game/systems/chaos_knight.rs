@@ -46,7 +46,7 @@ impl World {
             .iter()
             .filter_map(|e| {
                 let ill = self.illusion.get(e)?;
-                if ill.of != owner {
+                if ill.owner() != owner {
                     return None;
                 }
                 let is_ck = self.modifiers.get(e).is_some_and(|m| {
@@ -243,7 +243,7 @@ impl World {
             .iter()
             .filter(|&e| {
                 self.alive(e)
-                    && self.illusion.get(e).is_some_and(|i| i.of == caster)
+                    && self.illusion.get(e).is_some_and(|i| i.owner() == caster)
                     && self.pos(e).is_some_and(|p| p.within(uc.from, rift_radius))
             })
             .collect();
@@ -308,7 +308,7 @@ impl World {
             return;
         }
         let idx = usize::from(lvl - 1);
-        let src = self.illusion.get(atk).map_or(atk, |i| i.of);
+        let src = self.illusion.get(atk).map_or(atk, |i| i.owner());
         let chance_parts = ((self.ab_val(src, D_STRIKE, "chance", idx).0.max(0) as u64) * 1000)
             .min(u64::from(Odds::WHOLE)) as u32;
         let rng = &self.rng;
@@ -353,7 +353,7 @@ impl World {
         if lvl == 0 {
             return;
         }
-        let src = self.illusion.get(by).map_or(by, |i| i.of);
+        let src = self.illusion.get(by).map_or(by, |i| i.owner());
         let ls_pct = self.ab_int(src, D_STRIKE, "lifesteal", usize::from(lvl - 1));
         if ls_pct <= 0 {
             return;
@@ -375,7 +375,9 @@ impl World {
     pub(crate) fn armageddon_available(&self, caster: Entity) -> bool {
         self.wave5a.armageddon_ready.contains(&caster)
             && self.entities.iter().any(|illusion| {
-                self.illusion.get(illusion).is_some_and(|i| i.of == caster)
+                self.illusion
+                    .get(illusion)
+                    .is_some_and(|i| i.owner() == caster)
                     && self.alive(illusion)
                     && self.modifiers.get(illusion).is_some_and(|mods| {
                         mods.active().any(|m| {
@@ -415,7 +417,7 @@ impl World {
             .iter()
             .filter(|&e| {
                 self.alive(e)
-                    && self.illusion.get(e).is_some_and(|i| i.of == caster)
+                    && self.illusion.get(e).is_some_and(|i| i.owner() == caster)
                     && self.pos(e).is_some_and(|p| p.within(from, ill_r))
             })
             .collect();

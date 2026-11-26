@@ -1248,7 +1248,11 @@ impl World {
                     Ok(())
                 };
             }
-            let mark = self.seen_by(seat, *target)?;
+            let mark = self.seen_by(seat, *target).or_else(|reason| {
+                self.of_wire(*target)
+                    .filter(|&mark| self.knows_disrupted_target(unit, ability.id, mark))
+                    .ok_or(reason)
+            })?;
             if self.refuses_immune_target(def, Target::Unit(*target)) {
                 return Err(RejectReason::WrongTargetKind);
             }
@@ -1265,6 +1269,9 @@ impl World {
                 && self.team.get(unit) == self.team.get(mark)
                 && self.is_debuff_immune(mark)
             {
+                return Err(RejectReason::WrongTargetKind);
+            }
+            if ability.id == bota_proto::AbilityId::SUNDER && self.sunder_target_immune(mark) {
                 return Err(RejectReason::WrongTargetKind);
             }
             if !self.valid_disruption_target(unit, ability.id, mark) {

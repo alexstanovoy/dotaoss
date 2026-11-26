@@ -31,7 +31,7 @@ use crate::engine::Entity;
 ///   nothing of damage over time (Dota 7.07 once kept the damage of slowing
 ///   damage-over-time debuffs whole); validate it before adding such effects.
 fn shortened_by_resistance(kind: ModifierKind) -> bool {
-    if !bota_core::effect_def(kind.effect_id()).is_some_and(|d| d.harmful) {
+    if !crate::game::modifier_is_harmful(kind) {
         return false;
     }
     if matches!(
@@ -218,7 +218,10 @@ impl World {
         {
             pool.mana = (pool.mana - Fixed::from_int(amount)).max(Fixed::ZERO);
         }
-        if removed.kind.controls(bota_core::Control::Stun) {
+        if reason != RemovalReason::Replaced
+            && removed.kind.controls(bota_core::Control::Stun)
+            && !self.controlled(unit, bota_core::Control::Stun)
+        {
             self.on_stun_ended_starforge(unit, removed.source);
         }
         if reason == RemovalReason::Expired
@@ -598,15 +601,8 @@ impl World {
             m.ticks_left != Some(0)
                 && !m.kind.undispellable()
                 && bota_core::effect_def(m.kind.effect_id()).is_some_and(|d| {
-                    let harmful = match m.kind {
-                        ModifierKind::Stacks {
-                            effect: bota_proto::EffectId::INNATE_WEAVE_ARMOR,
-                            per_stack,
-                            ..
-                        } => per_stack.armor_tenths < 0,
-                        _ => d.harmful,
-                    };
-                    harmful == matches!(polarity, crate::game::Dispel::Debuffs)
+                    crate::game::modifier_is_harmful(m.kind)
+                        == matches!(polarity, crate::game::Dispel::Debuffs)
                         && match m.kind.dispel() {
                             Some(bota_core::Dispel::No) => false,
                             Some(bota_core::Dispel::Basic) => true,
@@ -957,7 +953,7 @@ impl World {
     pub fn take_modifier(&mut self, on: Entity, like: ModifierKind, source: Option<Entity>) {
         let same = std::mem::discriminant(&like);
         let effect = like.effect_id();
-        self.remove_modifiers_where(on, RemovalReason::Replaced, |held| {
+        self.remove_modifiers_where(on, RemovalReason::Removed, |held| {
             std::mem::discriminant(&held.kind) == same
                 && held.kind.effect_id() == effect
                 && held.source == source
@@ -1215,6 +1211,27 @@ impl World {
         movespeed: i32,
         duration_ticks: u32,
     ) {
+        self.apply_hex_kind(
+            caster,
+            victim,
+            inflictor,
+            ModifierKind::Hexed {
+                movespeed,
+                effect,
+                breaks: false,
+            },
+            duration_ticks,
+        );
+    }
+
+    pub(super) fn apply_hex_kind(
+        &mut self,
+        caster: Entity,
+        victim: Entity,
+        inflictor: Inflictor,
+        kind: ModifierKind,
+        duration_ticks: u32,
+    ) {
         if self.is_spell_blocked(victim, false) {
             return;
         }
@@ -1226,7 +1243,6 @@ impl World {
             self.cancel_action(victim);
             self.order_cast_off(victim);
         }
-        let kind = ModifierKind::Hexed { movespeed, effect };
         self.put_modifier(
             victim,
             Modifier::new(kind, Some(caster), Some(inflictor), Some(duration_ticks)),
@@ -2163,7 +2179,7 @@ impl World {
 /// should the bearer fall soon after (Dota's wiki, *Gold*: "dealt damage or applied a debuff"):
 /// the effect it shows is a harmful one.
 fn hostile(kind: ModifierKind) -> bool {
-    bota_core::effect_def(kind.effect_id()).is_some_and(|def| def.harmful)
+    crate::game::modifier_is_harmful(kind)
 }
 
 /// Whether removing `kind` changes its wearer's maximum health pool or temporary mana cap

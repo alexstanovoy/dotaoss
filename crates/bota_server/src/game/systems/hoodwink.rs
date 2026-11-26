@@ -17,7 +17,6 @@ use bota_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use super::illusion::{IllusionLifetime, IllusionSpec};
-use super::modifiers::resisted_ticks;
 use crate::engine::{Entity, Fnv, StateHash, state_hash};
 use crate::game::{
     CooldownAdjust, Hit, InstantAttackSpec, Landed, Missed, Purpose, RemovalReason, World, wire_id,
@@ -558,13 +557,12 @@ impl World {
                 },
                 flags: ModFlags::NONE,
             };
-            let res_dur = resisted_ticks(&self.stats, victim, slow_mod, dur);
             self.apply_ability_mod(
                 victim,
                 slow_mod,
                 Some(caster),
                 Ab::HOODWINK_ACORN_SHOT,
-                Some(res_dur.max(1)),
+                Some(dur),
             );
         }
     }
@@ -688,13 +686,12 @@ impl World {
             tr.pos = landed;
         }
         self.forget_walk(enemy);
-        let dur = resisted_ticks(&self.stats, enemy, trap_mod, base_dur).max(1);
         self.apply_ability_mod(
             enemy,
             trap_mod,
             Some(caster),
             Ab::HOODWINK_BUSHWHACK,
-            Some(dur),
+            Some(base_dur),
         );
         self.hoodwink.traps.retain(|t| t.victim != enemy);
         if self.hoodwink.traps.len() >= MAX_TRAPS {
@@ -722,7 +719,7 @@ impl World {
                 .nearest(trap.tree_pos, rules::units(rules::TREE_RADIUS))
                 .is_some();
             if !still_stands {
-                self.remove_modifiers_where(trap.victim, RemovalReason::Replaced, |h| {
+                self.remove_modifiers_where(trap.victim, RemovalReason::Removed, |h| {
                     h.kind.effect_id() == Ef::HOODWINK_BUSHWHACK_TRAP
                 });
                 self.hoodwink.traps.remove(idx);
@@ -1074,14 +1071,12 @@ impl World {
                 spell_amp_bp,
             ));
             if !self.is_debuff_immune(enemy) {
-                let dur =
-                    resisted_ticks(&self.stats, enemy, mark_mod, u32::from(mark_ticks)).max(1);
                 self.apply_ability_mod(
                     enemy,
                     mark_mod,
                     Some(caster),
                     Ab::HOODWINK_HUNTERS_BOOMERANG,
-                    Some(dur),
+                    Some(u32::from(mark_ticks)),
                 );
             }
         }
@@ -1407,13 +1402,12 @@ impl World {
             },
             flags: ModFlags::BROKEN,
         };
-        let duration = resisted_ticks(&self.stats, victim, debuff, u32::from(bolt.debuff_ticks));
         self.apply_ability_mod(
             victim,
             debuff,
             Some(bolt.caster),
             Ab::HOODWINK_SHARPSHOOTER,
-            Some(duration.max(1)),
+            Some(u32::from(bolt.debuff_ticks)),
         );
     }
 

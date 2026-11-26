@@ -14,7 +14,6 @@ use bota_proto::{
 };
 
 use super::ground_wave::unit_dir_milli;
-use super::modifiers::resisted_ticks;
 use crate::engine::{Entity, Fnv, StateHash, state_hash};
 use crate::game::{CooldownAdjust, Hit, Modifier, RemovalReason, World};
 
@@ -292,14 +291,12 @@ impl World {
                     amp,
                 ));
                 if !self.is_debuff_immune(enemy) {
-                    let dur =
-                        resisted_ticks(&self.stats, enemy, stun_mod, u32::from(wave.stun_ticks));
                     self.apply_ability_mod(
                         enemy,
                         stun_mod,
                         Some(wave.caster),
                         Ab::TINY_AVALANCHE,
-                        Some(dur.max(1)),
+                        Some(u32::from(wave.stun_ticks)),
                     );
                 }
             }
@@ -560,7 +557,7 @@ impl World {
     }
 
     fn finish_toss_motion(&mut self, grabbed: Entity, at: Vec2) -> Vec2 {
-        self.remove_modifiers_where(grabbed, RemovalReason::Replaced, |held| {
+        self.remove_modifiers_where(grabbed, RemovalReason::Removed, |held| {
             held.kind.effect_id() == Ef::TINY_TOSS
         });
         self.refresh_stats_of(grabbed);
@@ -615,13 +612,12 @@ impl World {
                 amp,
             ));
             if slow_ticks > 0 && !self.is_debuff_immune(enemy) {
-                let dur = resisted_ticks(&self.stats, enemy, slow_mod, slow_ticks);
                 self.apply_ability_mod(
                     enemy,
                     slow_mod,
                     Some(caster),
                     Ab::TINY_TOSS,
-                    Some(dur.max(1)),
+                    Some(slow_ticks),
                 );
             }
         }
@@ -948,13 +944,12 @@ impl World {
                 rules::NOMINAL_BP,
             ));
             if proj.apply_shard_slow && slow_ticks > 0 && !self.is_debuff_immune(enemy) {
-                let dur = resisted_ticks(&self.stats, enemy, slow_mod, slow_ticks);
                 self.apply_ability_mod(
                     enemy,
                     slow_mod,
                     Some(proj.caster),
                     proj.ability,
-                    Some(dur.max(1)),
+                    Some(slow_ticks),
                 );
             }
         }

@@ -1038,7 +1038,7 @@ pub(super) fn desolate_hit(
     let attacker = blow.source?;
     let owner = illusion
         .get(attacker)
-        .map_or(attacker, |illusion| illusion.of);
+        .map_or(attacker, |illusion| illusion.owner());
     let book = abilities.get(owner)?;
     if !book
         .slots

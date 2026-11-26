@@ -44,6 +44,7 @@ pub fn sniper_push(
         clear: pos,
         effect: None,
         phase,
+        stuns: true,
     }
 }
 

@@ -298,6 +298,20 @@ impl World {
             && self.stats.get(target).is_some_and(|stats| stats.disrupted)
     }
 
+    pub(crate) fn knows_disrupted_target(
+        &self,
+        caster: Entity,
+        ability: Ab,
+        target: Entity,
+    ) -> bool {
+        self.can_target_disrupted(ability, target)
+            && self
+                .shadow_demon
+                .disruptions
+                .iter()
+                .any(|entry| entry.active && entry.caster == caster && entry.target == target)
+    }
+
     pub(crate) fn valid_disruption_target(
         &self,
         caster: Entity,

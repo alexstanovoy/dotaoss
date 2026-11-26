@@ -76,6 +76,7 @@ impl World {
                 speed: Fixed::ZERO,
                 clear: at,
                 effect: Some(spec.grabbed_effect),
+                stuns: true,
                 phase: PushPhase::Grip {
                     started: self.tick,
                     level: cast.level,
@@ -370,6 +371,7 @@ impl World {
                 speed: Fixed::ZERO,
                 clear: from.pos,
                 effect: None,
+                stuns: true,
                 phase: PushPhase::Arc {
                     from: from.pos,
                     started: self.tick,

@@ -344,6 +344,7 @@ impl World {
             .map_or(Angle { brads: 0 }, |tr| tr.facing);
         let portals = dissimilate_portals(origin, facing, ring_offset, has_outer);
 
+        self.disjoint(caster);
         self.put_modifier(
             caster,
             Modifier::new(

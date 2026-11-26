@@ -447,7 +447,7 @@ impl World {
                 Some(root_dur),
             );
             if dmg > 0 {
-                self.push_piercing_spell_hit(
+                self.push_spell_hit(
                     Some(pit.owner),
                     Ab::PIT_OF_MALICE,
                     enemy,

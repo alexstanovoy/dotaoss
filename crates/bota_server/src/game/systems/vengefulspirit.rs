@@ -525,7 +525,7 @@ impl World {
         let ill = self.entities.iter().find(|&e| {
             self.alive(e)
                 && self.is_vengeance_illusion(e)
-                && self.illusion.get(e).is_some_and(|i| i.of == hero)
+                && self.illusion.get(e).is_some_and(|i| i.owner() == hero)
         })?;
         let pos = self.pos(ill)?;
         self.despawn(ill);
@@ -538,7 +538,7 @@ impl World {
         let ill = self.entities.iter().find(|&e| {
             self.alive(e)
                 && self.is_vengeance_illusion(e)
-                && self.illusion.get(e).is_some_and(|i| i.of == hero)
+                && self.illusion.get(e).is_some_and(|i| i.owner() == hero)
         })?;
         self.pos(ill)
     }
@@ -552,7 +552,7 @@ impl World {
         let Some(src) = source else {
             return 0;
         };
-        let real_src = illusions.get(src).map_or(src, |i| i.of);
+        let real_src = illusions.get(src).map_or(src, |i| i.owner());
         let marked = target_mods.is_some_and(|m| {
             m.active().any(|h| {
                 h.kind.effect_id() == Ef::RETRIBUTION_TRACKER && h.source == Some(real_src)
@@ -570,7 +570,8 @@ impl World {
             .entities
             .iter()
             .filter(|&e| {
-                self.is_vengeance_illusion(e) && self.illusion.get(e).is_some_and(|i| i.of == owner)
+                self.is_vengeance_illusion(e)
+                    && self.illusion.get(e).is_some_and(|i| i.owner() == owner)
             })
             .collect();
         for ill in olds {

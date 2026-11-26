@@ -108,7 +108,7 @@ fn check_disruption_illusions(level: u8, bonus: i16, outgoing_pct: i32) {
         .entities
         .iter()
         .filter(|&e| {
-            f.world.illusion.get(e).is_some_and(|i| i.of == f.hero)
+            f.world.illusion.get(e).is_some_and(|i| i.owner() == f.hero)
                 && f.world.team.get(e) == Some(&Team::Radiant)
         })
         .collect();
@@ -459,7 +459,11 @@ fn disruption_waits_for_debuff_immunity_and_uses_one_resisted_expiry() {
         f.world
             .entities
             .iter()
-            .filter(|&unit| f.world.illusion.get(unit).is_some_and(|i| i.of == f.hero))
+            .filter(|&unit| f
+                .world
+                .illusion
+                .get(unit)
+                .is_some_and(|i| i.owner() == f.hero))
             .count(),
         2
     );
@@ -491,6 +495,7 @@ fn disrupted_enemy_takes_poison_and_can_be_purged_in_fog_mode() {
     assert!(!f.has_effect(f.foe, EffectId::SHADOW_DEMON_SHADOW_POISON));
     assert!(f.hp(f.foe) < hp - Fixed::from_int(65));
 
+    assert!(!f.world.shows(Team::Radiant, f.foe));
     let purge = Order::Cast {
         slot: AbilitySlot(5),
         target: foe,
@@ -810,4 +815,20 @@ fn charged_shadow_demon() -> HeroTestFixture {
     f.world.set_order(f.hero, UnitOrder::Stand);
     f.world.set_order(f.foe, UnitOrder::Stand);
     f
+}
+
+#[test]
+fn disruption_hides_the_banished_hero() {
+    let mut f = HeroTestFixture::new(HeroId::SHADOW_DEMON, 400);
+    f.world.all_vision = false;
+    f.world.refresh_sight();
+    f.set_level_and_skills(f.hero, 1, [1, 0, 0, 0, 0, 0, 0]);
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(0), Target::Unit(wire_id(f.foe)))
+    );
+    let stats = f.world.stats.get(f.foe).unwrap();
+    assert!(stats.hides && stats.true_sight_immune);
+    f.step(1);
+    assert!(!f.world.shows(Team::Radiant, f.foe));
 }

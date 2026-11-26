@@ -1415,6 +1415,7 @@ impl World {
                         && !self.unleash_recovering(entity)
                         && !held
                         && !self.disarmed(entity)
+                        && !self.is_sleight_of_fisting(entity)
                         && stats.damage > 0
                         && let Some(on) = attack_target
                         && self.may_swing(entity, on, stats)

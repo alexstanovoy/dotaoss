@@ -212,6 +212,7 @@ fn an_illusion_feeds_no_feast() {
         hero,
         crate::game::Illusion {
             of: real,
+            controller: None,
             made: world.tick,
             dealt_bp: bota_core::rules::NOMINAL_BP,
             taken_bp: bota_core::rules::NOMINAL_BP,

@@ -53,7 +53,10 @@ impl World {
         if !self.alive(caster) || self.is_escape_boxed(on) {
             return None;
         }
-        if !self.item_wave_c.reflecting && !self.can_see_of(caster, on) {
+        if !self.unrestricted_cast_target()
+            && !self.can_see_of(caster, on)
+            && !self.knows_disrupted_target(caster, ability, on)
+        {
             return None;
         }
         let (from, to, side, target_side, target_kind, def) = (
@@ -124,7 +127,7 @@ impl World {
         let range = range_override.unwrap_or_else(|| {
             self.ability_cast_range(caster, ability, self.carried_level(caster, ability), own)
         });
-        if !self.item_wave_c.reflecting
+        if !self.unrestricted_cast_target()
             && !self.within_reach(
                 caster,
                 on,

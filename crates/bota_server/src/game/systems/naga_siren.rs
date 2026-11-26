@@ -493,7 +493,7 @@ impl World {
         if self.structure(on) || self.kind.get(on) == Some(&UnitKind::Ward) {
             return;
         }
-        let owner = self.illusion.get(by).map_or(by, |ill| ill.of);
+        let owner = self.illusion.get(by).map_or(by, |ill| ill.owner());
         let lvl = self.carried_level(owner, AbilityId::RIP_TIDE);
         if lvl == 0 || self.broken(owner) || self.broken(by) || !self.alive(by) {
             return;
@@ -743,7 +743,7 @@ impl World {
                 && self
                     .illusion
                     .get(unit)
-                    .is_some_and(|illusion| illusion.of == owner)
+                    .is_some_and(|illusion| illusion.owner() == owner)
         }));
         family
     }

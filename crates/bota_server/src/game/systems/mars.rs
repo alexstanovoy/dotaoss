@@ -1105,6 +1105,7 @@ impl World {
                 clear: vpos,
                 effect: None,
                 phase: PushPhase::Ground,
+                stuns: ability != Ab::GODS_REBUKE,
             },
         );
         self.forget_walk(victim);

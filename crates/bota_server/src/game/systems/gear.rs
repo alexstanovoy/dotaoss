@@ -927,7 +927,7 @@ impl World {
             return seat.upgrades;
         }
         if self.is_vengeance_illusion(hero)
-            && let Some(owner) = self.illusion.get(hero).map(|ill| ill.of)
+            && let Some(owner) = self.illusion.get(hero).map(|ill| ill.owner())
             && let Some(seat) = self.seats.iter().find(|seat| seat.unit == Some(owner))
         {
             return seat.upgrades;

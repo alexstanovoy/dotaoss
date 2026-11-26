@@ -531,6 +531,7 @@ impl World {
                 speed: Fixed::ZERO,
                 clear: tf.pos,
                 effect: None,
+                stuns: true,
                 phase: PushPhase::Arc {
                     from: tf.pos,
                     started: self.tick,

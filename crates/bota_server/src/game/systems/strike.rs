@@ -1791,10 +1791,7 @@ impl World {
     /// ([`Landed::spell`]) and the magic riding with an attack, never pure
     /// damage, an attack's own blow or what splashes off one, and nothing off
     /// an ally, an illusion, a building or a ward (nor a courier, whose
-    /// health counted in hits no spell takes). Unlike an
-    /// attack's lifesteal it heals off the health the blow took, the overkill
-    /// left out (Liquipedia, *Spell Lifesteal*: "it does not heal for
-    /// overkill damage dealt to a unit").
+    /// health counted in hits no spell takes). Lifesteal uses the health the blow took.
     pub fn steal_spell_life(&mut self, felt: &[Landed]) {
         self.on_damage_landed_open_wounds(felt);
         for blow in felt {
@@ -1836,7 +1833,8 @@ impl World {
             } else {
                 rules::SPELL_LIFESTEAL_CREEP_PCT
             };
-            self.mend_part(by, by, share_of_bp(blow.amount, total_bp, creep_pct));
+            let lost = blow.amount.min(blow.target_hp_before.to_int());
+            self.mend_part(by, by, share_of_bp(lost, total_bp, creep_pct));
         }
     }
 
@@ -1927,7 +1925,7 @@ impl World {
 
     /// Takes a spell's modifier from one source off a unit.
     fn take_spell(&mut self, on: Entity, ability: NeutralAbility, source: Entity) {
-        self.remove_modifiers_where(on, crate::game::RemovalReason::Replaced, |held| {
+        self.remove_modifiers_where(on, crate::game::RemovalReason::Removed, |held| {
             matches!(held.kind, ModifierKind::Spell { ability: it, .. } if it == ability)
                 && held.source == Some(source)
         });

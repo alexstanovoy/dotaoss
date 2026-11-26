@@ -123,7 +123,7 @@ impl crate::engine::Specimen for PhantomLancerState {
 
 impl World {
     fn pl_owner(&self, unit: Entity) -> Entity {
-        self.illusion.get(unit).map_or(unit, |ill| ill.of)
+        self.illusion.get(unit).map_or(unit, |ill| ill.owner())
     }
 
     pub(super) fn snapshot_illusory_armaments(

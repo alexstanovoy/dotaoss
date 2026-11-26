@@ -223,6 +223,13 @@ impl World {
 
     /// W — Sleight of Fist: slashes every enemy in AoE once every `attack_interval` while
     /// invulnerable, then returns to the starting position.
+    pub(crate) fn is_sleight_of_fisting(&self, caster: Entity) -> bool {
+        self.ember_spirit
+            .sleights
+            .iter()
+            .any(|s| s.caster == caster)
+    }
+
     pub(crate) fn cast_sleight_of_fist(
         &mut self,
         caster: Entity,
@@ -232,13 +239,11 @@ impl World {
         if !self.alive(caster) || self.rooted(caster) || self.leashed(caster) {
             return None;
         }
-        let aim = match target {
-            Target::Pos(p) => clamp_to_map(p),
-            Target::Unit(id) => self.of_wire(id).and_then(|u| self.pos(u))?,
-            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return None,
-        };
-        let start_pos = self.pos(caster)?;
         let idx = level.min(3);
+        let range =
+            self.ability_cast_range(caster, AbilityId::SLEIGHT_OF_FIST, idx as u8 + 1, false);
+        let (start_pos, aim, _) =
+            self.validate_point_cast(caster, AbilityId::SLEIGHT_OF_FIST, target, Some(range))?;
         let data = &EMBER_SPIRIT_SLEIGHT_OF_FIST;
         let max_charges = self.ab_int(caster, data, "AbilityCharges", idx);
         let adjust = if max_charges > 0 {

@@ -100,7 +100,10 @@ impl World {
                     .map(|_| false);
             }
         }
-        if !self.alive(on) || self.is_escape_boxed(on) {
+        if !self.alive(on)
+            || self.is_escape_boxed(on)
+            || (ability == AbilityId::SUNDER && self.sunder_target_immune(on))
+        {
             return None;
         }
         if matches!(
@@ -169,7 +172,9 @@ impl World {
             || (own && on != caster && self.blocks_ally_targeting(on))
             || !self.valid_disruption_target(caster, ability, on)
             || (self.is_untargetable(on) && !self.can_target_disrupted(ability, on))
-            || !self.can_see_of(caster, on)
+            || (!self.grimstroke.duplicating_soulbind
+                && !self.can_see_of(caster, on)
+                && !self.knows_disrupted_target(caster, ability, on))
             || !def.targets.takes(kind, own)
             || (!rift_pierces && !self.spell_reaches(ability, on))
             || rift_blocked_by_bkb
@@ -177,11 +182,12 @@ impl World {
                 !self.can_target_disrupted(ability, on)
                     && (s.out_of_world || (s.invulnerable && ability != AbilityId::FORTUNES_END))
             })
-            || !self.within_reach(
-                caster,
-                on,
-                rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
-            )
+            || (!self.grimstroke.duplicating_soulbind
+                && !self.within_reach(
+                    caster,
+                    on,
+                    rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
+                ))
         {
             return None;
         }

@@ -525,3 +525,111 @@ fn sleight_attacks_with_eighty_percent_item_potency_and_cleave() {
     f.step(1);
     assert!(f.hp(secondary) < hp);
 }
+
+#[test]
+fn sleight_obeys_cast_range() {
+    let mut f = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 5000);
+    set_ember_skills(&mut f, 7, 0, 4, 0, 0);
+    let slot = bota_proto::AbilitySlot(1);
+    for target in [
+        Target::Pos(f.pos(f.foe)),
+        Target::Unit(crate::game::wire_id(f.foe)),
+    ] {
+        assert!(!f.world.begin_ability(f.hero, slot, target));
+    }
+
+    super::hero_harness::give_item(
+        &mut f.world,
+        f.hero,
+        bota_proto::SlotId(0),
+        bota_proto::ItemId::AETHER_LENS,
+    );
+    f.world.refresh_stats_of(f.hero);
+    let at = f.pos(f.hero) + Vec2::from_ints(800, 0);
+    assert!(f.world.begin_ability(f.hero, slot, Target::Pos(at)));
+}
+
+#[test]
+fn sleight_hides_and_protects_ember_without_leaving_world() {
+    let mut f = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 400);
+    set_ember_skills(&mut f, 7, 0, 4, 0, 0);
+    let aim = f.pos(f.foe);
+    assert!(
+        f.world
+            .begin_ability(f.hero, bota_proto::AbilitySlot(1), Target::Pos(aim))
+    );
+    let stats = f.world.stats.get(f.hero).unwrap();
+    assert!(!stats.out_of_world && stats.invulnerable && stats.hides && stats.true_sight_immune);
+    f.step(20);
+    let stats = f.world.stats.get(f.hero).unwrap();
+    assert!(!stats.out_of_world && !stats.invulnerable && !stats.hides);
+}
+
+#[test]
+fn sleight_allows_mid_sleight_searing_chains_items_and_flame_guard() {
+    let mut f = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 400);
+    f.world.all_vision = false;
+    set_ember_skills(&mut f, 7, 4, 4, 4, 0);
+    let foe2 = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (450, 80));
+    super::hero_harness::give_item_key(&mut f.world, f.hero, 0, "item_black_king_bar");
+    f.world.fill_pools(f.hero);
+
+    // Activate Flame Guard, then enter Sleight of Fist via real order path.
+    f.cast(0, 2, Target::None);
+    f.step(2);
+    assert!(f.has_effect(f.hero, Ef::FLAME_GUARD));
+    f.cast(0, 1, Target::Pos(f.pos(f.foe)));
+    f.step(2);
+    assert!(f.has_effect(f.hero, Ef::SLEIGHT_OF_FIST_CASTER));
+    let stats = f.world.stats.get(f.hero).unwrap();
+    assert!(
+        !stats.out_of_world && stats.invulnerable && stats.hides && stats.true_sight_immune,
+        "Ember must be invulnerable, hidden, and untargetable without being out_of_world"
+    );
+    assert!(
+        !f.world.shows(Team::Dire, f.hero),
+        "Ember must be hidden from enemies during Sleight of Fist"
+    );
+
+    // Enemy targeted cast cannot target hidden/invulnerable Ember, and spells deal 0 damage.
+    assert!(
+        f.world
+            .validate_unit_cast(
+                f.foe,
+                Ab::STORM_BOLT,
+                Target::Unit(crate::game::wire_id(f.hero)),
+                None,
+                false,
+            )
+            .is_none()
+    );
+    let ember_hp = f.hp(f.hero);
+    f.world
+        .push_hit(Some(f.foe), f.hero, 300, bota_proto::DamageKind::Pure, None);
+
+    // Cast Searing Chains and activate BKB mid-Sleight through the real order path.
+    f.cast(0, 0, Target::None);
+    f.use_item(0, 0, Target::None);
+    f.step(1);
+    assert_eq!(
+        f.hp(f.hero),
+        ember_hp,
+        "Ember remains invulnerable mid-Sleight"
+    );
+    assert!(
+        f.has_effect(f.foe, Ef::SEARING_CHAINS) || f.has_effect(foe2, Ef::SEARING_CHAINS),
+        "Searing Chains must cast and root during Sleight of Fist"
+    );
+    assert!(
+        f.world.is_debuff_immune(f.hero),
+        "Items (BKB) must activate during Sleight of Fist"
+    );
+
+    // Step across Flame Guard's 0.2s burn interval while still in Sleight (4 targets or 2 targets).
+    let hp_before_burn = f.hp(f.foe);
+    f.step(10);
+    assert!(
+        f.hp(f.foe) < hp_before_burn,
+        "Flame Guard burn must stay active during Sleight of Fist"
+    );
+}
