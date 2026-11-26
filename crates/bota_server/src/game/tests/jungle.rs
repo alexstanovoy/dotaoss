@@ -203,12 +203,26 @@ fn inside() -> Vec2 {
 #[test]
 fn an_empty_box_fills_and_what_stands_in_it_keeps_it_empty() {
     assert!(first_fill_with(|_| {}) > 0, "an empty box fills");
-    let blockers: [(&str, Blocker); 6] = [
+    let blockers: [(&str, Blocker); 8] = [
         ("an observer ward", |w, at| {
             w.spawn_unit(&OBSERVER_WARD, Team::Radiant, at);
         }),
         ("a sentry ward", |w, at| {
             w.spawn_unit(&SENTRY_WARD, Team::Dire, at);
+        }),
+        ("plague ward", |world, at| {
+            world.spawn_unit(
+                &bota_core::heroes::venomancer::PLAGUE_WARD_UNIT,
+                Team::Dire,
+                at,
+            );
+        }),
+        ("healing ward", |world, at| {
+            world.spawn_unit(
+                &bota_core::heroes::juggernaut::HEALING_WARD_UNIT,
+                Team::Radiant,
+                at,
+            );
         }),
         ("a hero", |w, at| {
             hero_at(w, at);
@@ -1030,11 +1044,11 @@ fn a_neutral_upgrade_raises_the_greatest_and_the_least_bounty_in_turn() {
 }
 
 #[test]
-fn camps_spawn_with_banished_invulnerable_airborne_or_spell_ward_occupants() {
+fn camps_spawn_with_banished_invulnerable_cycloned_or_airborne_occupants() {
     use crate::game::{Push, PushPhase};
     use bota_core::ModifierKind;
 
-    let cases: [(&str, Blocker); 5] = [
+    let cases: [(&str, Blocker); 4] = [
         ("banished", |world, at| {
             let unit = hero_at(world, at);
             put_on(world, unit, ModifierKind::MantaPhase, 60);
@@ -1042,6 +1056,20 @@ fn camps_spawn_with_banished_invulnerable_airborne_or_spell_ward_occupants() {
         ("invulnerable", |world, at| {
             let unit = hero_at(world, at);
             put_on(world, unit, ModifierKind::Shielded, 60);
+        }),
+        ("cycloned", |world, at| {
+            let unit = hero_at(world, at);
+            put_on(
+                world,
+                unit,
+                ModifierKind::Cyclone {
+                    effect: bota_proto::EffectId::CYCLONE,
+                    drop_damage: 0,
+                    movable_speed: 0,
+                    damage_amp_bp: 10_000,
+                },
+                60,
+            );
         }),
         ("airborne", |world, at| {
             let unit = hero_at(world, at);
@@ -1064,20 +1092,6 @@ fn camps_spawn_with_banished_invulnerable_airborne_or_spell_ward_occupants() {
                         landing: None,
                     },
                 },
-            );
-        }),
-        ("plague ward", |world, at| {
-            world.spawn_unit(
-                &bota_core::heroes::venomancer::PLAGUE_WARD_UNIT,
-                Team::Dire,
-                at,
-            );
-        }),
-        ("healing ward", |world, at| {
-            world.spawn_unit(
-                &bota_core::heroes::juggernaut::HEALING_WARD_UNIT,
-                Team::Radiant,
-                at,
             );
         }),
     ];

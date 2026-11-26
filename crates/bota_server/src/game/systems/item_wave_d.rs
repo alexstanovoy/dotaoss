@@ -276,10 +276,6 @@ impl World {
             || !self.alive(mark)
             || self.team.get(mark) != self.team.get(user)
             || !self.is_real_hero(mark)
-            || self
-                .stats
-                .get(mark)
-                .is_some_and(|s| s.invulnerable || s.out_of_world)
         {
             return false;
         }

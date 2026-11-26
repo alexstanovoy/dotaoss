@@ -175,20 +175,12 @@ impl World {
             .any(|entity| self.blocks_camp(entity, spawn_box))
     }
 
-    /// A grounded unit or a placed vision ward can keep the camp's spawn box occupied.
+    /// A grounded unit or a ward can keep the camp's spawn box occupied.
     fn blocks_camp(&self, entity: Entity, spawn_box: SpawnBox) -> bool {
         self.alive(entity)
             && self.loot.get(entity).is_none()
             && self.pos(entity).is_some_and(|pos| spawn_box.contains(pos))
-            && match self.kind.get(entity) {
-                Some(UnitKind::Courier) => false,
-                // Observer and Sentry wards are also the wards neutral creeps try to clear.
-                Some(UnitKind::Ward) => self
-                    .def
-                    .get(entity)
-                    .is_some_and(|def| def.0.neutral_ward_target),
-                _ => true,
-            }
+            && self.kind.get(entity) != Some(&UnitKind::Courier)
             && self
                 .stats
                 .get(entity)

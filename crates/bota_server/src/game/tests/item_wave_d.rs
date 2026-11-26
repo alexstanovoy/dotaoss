@@ -666,7 +666,7 @@ fn urn_soul_damage_pure_dot_not_shortened_by_status_resistance() {
 }
 
 #[test]
-fn holy_locket_preserves_charges_on_illusions_and_banished_or_invulnerable_allies() {
+fn holy_locket_rejects_illusions_and_preserves_charges() {
     let (mut world, user, ally, _) = three_heroes(200, 1800);
     world.make_rune_illusions(ally);
     let illusion = world
@@ -678,11 +678,52 @@ fn holy_locket_preserves_charges_on_illusions_and_banished_or_invulnerable_allie
     give_item(&mut world, user, 0, ItemId::HOLY_LOCKET, 20);
     assert!(!world.use_item(user, 0, target, &mut Vec::new()));
     assert_eq!(charges_at(&world, user, 0), 20);
+}
 
-    for modifier in [ModifierKind::Shielded, ModifierKind::MantaPhase] {
+#[test]
+fn holy_locket_restores_cycloned_and_astraled_allies() {
+    use bota_core::{Dispel, ModFlags, StatDelta};
+
+    let modifiers = [
+        ModifierKind::Cyclone {
+            effect: EffectId::CYCLONE,
+            drop_damage: 0,
+            movable_speed: 0,
+            damage_amp_bp: 10_000,
+        },
+        ModifierKind::StatMod {
+            effect: EffectId::ASTRAL_IMPRISONMENT_PRISON,
+            dispel: Dispel::No,
+            stackable: false,
+            delta: StatDelta::ZERO,
+            flags: ModFlags::OUT_OF_WORLD.and(ModFlags::STUNNED),
+        },
+    ];
+    for modifier in modifiers {
+        let (mut world, user, ally, _) = three_heroes(200, 1800);
+        let effect = modifier.effect_id();
         put_on(&mut world, ally, modifier, 60);
         world.refresh_stats_of(ally);
-        assert!(!world.use_item(user, 0, Target::Unit(wire_id(ally)), &mut Vec::new()));
-        assert_eq!(charges_at(&world, user, 0), 20);
+        let stats = world.stats.get(ally).expect("ally stats");
+        assert!(stats.invulnerable);
+        assert_eq!(stats.cyclone, effect == EffectId::CYCLONE);
+        assert_eq!(
+            stats.out_of_world,
+            effect == EffectId::ASTRAL_IMPRISONMENT_PRISON
+        );
+
+        let hp = Fixed::from_int(200);
+        let mana = Fixed::from_int(50);
+        world.health.get_mut(ally).expect("ally health").hp = hp;
+        world.mana.get_mut(ally).expect("ally mana").mana = mana;
+        give_item(&mut world, user, 0, ItemId::HOLY_LOCKET, 2);
+
+        assert!(world.use_item(user, 0, Target::Unit(wire_id(ally)), &mut Vec::new()));
+        assert_eq!(charges_at(&world, user, 0), 0);
+        assert!(world.health.get(ally).expect("ally health").hp > hp);
+        assert_eq!(
+            world.mana.get(ally).expect("ally mana").mana,
+            mana + Fixed::from_int(30)
+        );
     }
 }
