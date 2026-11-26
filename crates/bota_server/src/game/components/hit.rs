@@ -39,6 +39,8 @@ pub struct Hit {
     pub uphill: bool,
     /// What else the blow does.
     pub effect: HitEffect,
+    /// Vendetta travels with the breaking attack independently of its attack modifier.
+    pub vendetta: Option<VendettaStrike>,
     /// The items whose passive the blow lays on the struck before its damage
     /// lands: an attack's, its own blow only.
     pub laid: Laid,
@@ -102,6 +104,7 @@ impl Hit {
             pierces_immunity: false,
             no_lifesteal: false,
             chaos_strike: false,
+            vendetta: None,
         }
     }
 
@@ -361,6 +364,17 @@ pub enum HitEffect {
     BurningSpear { level: u8 },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VendettaStrike {
+    pub bonus_damage: i32,
+    pub break_ticks: u32,
+}
+
+state_hash!(VendettaStrike {
+    bonus_damage,
+    break_ticks
+});
+
 impl HitEffect {
     /// Whether it lands on a target that survives a blow taking nothing off
     /// it.
@@ -406,7 +420,7 @@ state_hash!(Hit {
     proc,
     riders,
     category
-}; 0xB9 => { no_lifesteal: false }; 0xBC => { chaos_strike: false });
+}; 0xB9 => { no_lifesteal: false }; 0xBC => { chaos_strike: false }; 0x88 => { vendetta: None });
 state_hash!(Fear {
     first,
     line,

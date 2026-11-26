@@ -301,6 +301,10 @@ world_tables! {
         pub windrunner: crate::game::WindrunnerState = crate::game::WindrunnerState::default();
         /// Active Lifestealer Infest host links. Empty by default (zero bytes in StateHash).
         pub life_stealer: crate::game::LifeStealerState = crate::game::LifeStealerState::default();
+        /// Runtime state for Magnus (Shockwave, Skewer, Horn Toss). Empty by default (zero bytes in StateHash).
+        pub magnataur: crate::game::MagnataurState = crate::game::MagnataurState::default();
+        /// Runtime state for Nyx Assassin (Impale, Spiked Carapace, Scarab Metabolism). Empty by default (zero bytes in StateHash).
+        pub nyx: crate::game::NyxAssassinState = crate::game::NyxAssassinState::default();
     }
 
     body {
@@ -647,6 +651,7 @@ impl World {
             category: crate::game::Category::Plain,
             no_lifesteal: false,
             chaos_strike: false,
+            vendetta: None,
         });
     }
 
@@ -685,6 +690,7 @@ impl World {
             category: crate::game::Category::Plain,
             no_lifesteal: false,
             chaos_strike: false,
+            vendetta: None,
         });
     }
 
@@ -732,6 +738,7 @@ impl World {
             category: crate::game::Category::Plain,
             no_lifesteal: false,
             chaos_strike: false,
+            vendetta: None,
         });
     }
 
@@ -770,6 +777,7 @@ impl World {
             category,
             no_lifesteal: false,
             chaos_strike: false,
+            vendetta: None,
         });
     }
 
@@ -809,6 +817,7 @@ impl World {
             category: crate::game::Category::Plain,
             no_lifesteal: false,
             chaos_strike: false,
+            vendetta: None,
         });
     }
 
@@ -935,6 +944,8 @@ impl World {
         self.teardown_alchemist(entity, full, reset);
         self.teardown_windrunner(entity, full);
         self.teardown_life_stealer(entity, reset);
+        self.teardown_magnataur(entity, full);
+        self.teardown_nyx_assassin(entity, full);
 
         // 2. Neutral artifact runtime state (preserves persistent per-match fields on Death/Reincarnation).
         let keep_persistent = matches!(
@@ -1535,6 +1546,8 @@ impl World {
         self.tick_alchemist();
         self.tick_windrunner();
         self.tick_life_stealer();
+        self.tick_magnataur();
+        self.tick_nyx_assassin();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();
@@ -1951,6 +1964,7 @@ impl World {
         self.on_damage_lina(&felt);
         self.on_damage_jakiro(&felt);
         self.on_damage_primal_beast(&felt);
+        self.on_damage_nyx_assassin(&felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         let missed: Vec<Missed> = self.missed.drain(..).collect();
@@ -1981,6 +1995,7 @@ impl World {
         let mut fowl_play_triggers = Vec::new();
         let mut borrowed_time_triggers = Vec::new();
         let mut borrowed_time_heals = Vec::new();
+        let mut carapace_triggers = Vec::new();
         let cx = HitCx {
             abilities: &mut self.abilities,
             blocks: &mut blocks,
@@ -1988,6 +2003,8 @@ impl World {
             fowl_play_triggers: &mut fowl_play_triggers,
             borrowed_time_triggers: &mut borrowed_time_triggers,
             borrowed_time_heals: &mut borrowed_time_heals,
+            carapace_triggers: &mut carapace_triggers,
+            nyx: &mut self.nyx,
             free_spells: self.wtf,
             hits: &mut self.hits,
             landed: &mut self.landed,
@@ -2034,6 +2051,9 @@ impl World {
             self.apply_borrowed_time_heal(hero, amount);
         }
         self.sync_aphotic_shields_after_hits();
+        for trig in carapace_triggers {
+            self.trigger_spiked_carapace(trig);
+        }
         self.let_loose_orphans(orphans);
         self.landed.drain(..).collect()
     }

@@ -67,6 +67,7 @@ fn swing_laying(by: Entity, on: Entity, item: ItemId) -> Hit {
         category: crate::game::Category::Plain,
         no_lifesteal: false,
         chaos_strike: false,
+        vendetta: None,
     }
 }
 

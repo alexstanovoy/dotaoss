@@ -84,6 +84,7 @@ impl World {
                 category: crate::game::Category::Plain,
                 no_lifesteal: false,
                 chaos_strike: false,
+                vendetta: None,
             },
         );
         true

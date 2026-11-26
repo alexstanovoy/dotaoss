@@ -389,3 +389,36 @@ impl World {
             .collect()
     }
 }
+
+/// Unit vector from `from` to `to`, or the caster’s facing when they coincide.
+pub(super) fn unit_direction(from: Vec2, to: Vec2, fallback: Angle) -> Vec2 {
+    if to == from {
+        return bota_core::point_ahead(Vec2::ZERO, fallback, Fixed::ONE);
+    }
+    let delta = to - from;
+    let len = isqrt64(delta.length_squared()).max(1);
+    Vec2 {
+        x: Fixed {
+            raw: (i64::from(delta.x.raw) * i64::from(Fixed::ONE.raw) / len) as i32,
+        },
+        y: Fixed {
+            raw: (i64::from(delta.y.raw) * i64::from(Fixed::ONE.raw) / len) as i32,
+        },
+    }
+}
+
+/// Advance along an already normalized direction, rounding the offsets toward zero.
+pub(super) fn step_in_direction(pos: Vec2, dir: Vec2, step: Fixed) -> Vec2 {
+    Vec2 {
+        x: Fixed {
+            raw: pos.x.raw.saturating_add(
+                (i64::from(dir.x.raw) * i64::from(step.raw) / i64::from(Fixed::ONE.raw)) as i32,
+            ),
+        },
+        y: Fixed {
+            raw: pos.y.raw.saturating_add(
+                (i64::from(dir.y.raw) * i64::from(step.raw) / i64::from(Fixed::ONE.raw)) as i32,
+            ),
+        },
+    }
+}

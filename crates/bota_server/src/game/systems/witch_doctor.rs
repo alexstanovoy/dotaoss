@@ -98,6 +98,7 @@ impl World {
             .filter_map(|s| s.unit.map(|u| (u, s.upgrades.shard, self.has_scepter(u))))
             .collect();
         for (hero, has_shard, has_scepter) in seats {
+            let can_unburrow = has_scepter || self.is_burrowed(hero);
             let mut enable_lh = false;
             if let Some(book) = self.abilities.get_mut(hero) {
                 if ad {
@@ -142,6 +143,8 @@ impl World {
                             } else {
                                 u8::from(has_shard)
                             };
+                        } else if slot.id == AbilityId::UNBURROW {
+                            slot.level = u8::from(can_unburrow);
                         } else if def.granted_by_scepter
                             || (ad && slot.id == AbilityId::SIDE_GUNNER)
                         {

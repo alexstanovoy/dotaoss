@@ -91,6 +91,7 @@ impl World {
                 category: crate::game::Category::Plain,
                 no_lifesteal: false,
                 chaos_strike: false,
+                vendetta: None,
             });
             if swings {
                 self.raze_strikes((caster, which), mark);
@@ -398,6 +399,7 @@ impl World {
             category: crate::game::Category::Plain,
             no_lifesteal: false,
             chaos_strike: false,
+            vendetta: None,
         });
     }
 

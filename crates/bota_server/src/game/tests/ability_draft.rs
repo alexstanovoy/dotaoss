@@ -20,7 +20,7 @@ use bota_proto::{
     Order, OutgoingOrder, Pick, SlotId, TalentSlot, Target, Team, TickMode, Vec2,
 };
 
-use crate::game::tests::hero_harness::{order_for, set_level_and_skills, step_ticks};
+use crate::game::tests::hero_harness::{has_effect, order_for, set_level_and_skills, step_ticks};
 use crate::game::{
     AbilityDraftConfig, AbilityDraftError, AbilityDraftSession, Command, DraftError, DraftKitError,
     ItemStack, Level, MatchConfig, MatchConfigError, MatchRng, OrderDelay, World, wire_id,
@@ -1561,6 +1561,158 @@ fn maximal_expanded_ad_kit_projection_stays_within_max_ability_slots_and_decodes
                 bota_proto::decode_payload(&bytes[bota_proto::LEN_PREFIX..])
                     .expect("decode local msg");
         }
+    }
+}
+
+#[test]
+fn scepter_vendetta_swaps_burrow_in_the_full_drafted_ability_bar() {
+    let slot = SlotId(0);
+    let cfg = ad_match_config(
+        vec![Pick {
+            slot,
+            team: Team::Radiant,
+            hero: HeroId::PUDGE,
+        }],
+        false,
+    );
+    let kit = DraftedKit::from_picks(
+        slot,
+        [
+            AbilityId::RAZE_NEAR,
+            AbilityId::LIGHTNING_BOLT,
+            AbilityId::HEX,
+        ],
+        AbilityId::VENDETTA,
+    );
+    let mut world = World::new_ability_draft(&cfg, &[kit]).expect("AD world");
+    let hero = world.seats[0].unit.unwrap();
+    world.seats[0].upgrades.scepter_blessing = true;
+    world.sync_shard_abilities();
+    assert_eq!(world.carried_level(hero, AbilityId::UNBURROW), 1);
+
+    let shown = |world: &World| {
+        world
+            .view(Team::Radiant)
+            .units
+            .into_iter()
+            .find(|unit| unit.id == wire_id(hero))
+            .unwrap()
+            .abilities
+            .into_iter()
+            .map(|ability| ability.id)
+            .collect::<Vec<_>>()
+    };
+    let before = shown(&world);
+    assert_eq!(before.len(), bota_proto::game_limits::MAX_ABILITY_SLOTS);
+    assert!(before.contains(&AbilityId::NIMBUS));
+    assert!(before.contains(&AbilityId::RAZE_MID));
+    assert!(before.contains(&AbilityId::RAZE_FAR));
+    assert!(!before.contains(&AbilityId::UNBURROW));
+    let burrow = before
+        .iter()
+        .position(|&id| id == AbilityId::BURROW)
+        .unwrap();
+    let command = Command {
+        slot,
+        unit: None,
+        order: Order::Cast {
+            slot: AbilitySlot(burrow as u8),
+            target: Target::None,
+        },
+        queue: false,
+        seq: 0,
+    };
+
+    world.advance_checked(&[command]);
+    step_ticks(&mut world, 50);
+    assert!(world.is_burrowed(hero));
+    let mut burrowed = before.clone();
+    burrowed[burrow] = AbilityId::UNBURROW;
+    assert_eq!(shown(&world), burrowed);
+
+    world.advance_checked(&[Command { seq: 1, ..command }]);
+    step_ticks(&mut world, 40);
+    assert!(!world.is_burrowed(hero));
+    assert_eq!(shown(&world), before);
+}
+
+#[test]
+fn drafted_vendetta_lands_with_manual_and_autocast_poison_attack() {
+    let cfg = ad_match_config(
+        vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::SNIPER,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Dire,
+                hero: HeroId::PUDGE,
+            },
+        ],
+        false,
+    );
+    let kits = [
+        DraftedKit::from_picks(
+            SlotId(0),
+            [
+                AbilityId::POISON_ATTACK,
+                AbilityId::LIGHTNING_BOLT,
+                AbilityId::HEX,
+            ],
+            AbilityId::VENDETTA,
+        ),
+        DraftedKit::from_picks(
+            SlotId(1),
+            [
+                AbilityId::MEAT_HOOK,
+                AbilityId::ROT,
+                AbilityId::COUNTER_HELIX,
+            ],
+            AbilityId::DISMEMBER,
+        ),
+    ];
+    let mut world = World::new_ability_draft(&cfg, &kits).expect("AD world");
+    world.all_vision = true;
+    let hero = world.seats[0].unit.unwrap();
+    let foe = world.seats[1].unit.unwrap();
+    world.set_order(hero, crate::game::UnitOrder::Stand);
+    world.set_order(foe, crate::game::UnitOrder::Stand);
+    world.transform.get_mut(hero).unwrap().pos = Vec2::from_ints(9000, 9000);
+    world.transform.get_mut(hero).unwrap().facing = bota_proto::Angle::default();
+    world.transform.get_mut(foe).unwrap().pos = Vec2::from_ints(9500, 9000);
+    set_level_and_skills(&mut world, hero, 18, [1, 0, 0, 3]);
+    world.settle();
+    order_for(
+        &mut world,
+        0,
+        Order::Cast {
+            slot: AbilitySlot(3),
+            target: Target::None,
+        },
+    );
+    assert!(has_effect(&world, hero, EffectId::NYX_VENDETTA));
+
+    for autocast in [false, true] {
+        let mut world = world.clone();
+        let target = Target::Unit(wire_id(foe));
+        let orb = AbilitySlot(0);
+        let order = if autocast {
+            order_for(&mut world, 0, Order::ToggleAuto { slot: orb });
+            Order::Attack { target }
+        } else {
+            Order::Cast { slot: orb, target }
+        };
+        order_for(&mut world, 0, order);
+        for _ in 0..25 {
+            world.step();
+            if has_effect(&world, foe, EffectId::NYX_VENDETTA_BREAK) {
+                break;
+            }
+        }
+        assert!(has_effect(&world, foe, EffectId::NYX_VENDETTA_BREAK));
+        assert!(has_effect(&world, foe, EffectId::VIPER_POISON_ATTACK_SLOW));
     }
 }
 

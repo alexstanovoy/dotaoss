@@ -65,6 +65,7 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
             | AbilityId::UNSTABLE_CONCOCTION_THROW
             | AbilityId::FOCUSFIRE_CANCEL
             | AbilityId::CONSUME
+            | AbilityId::UNBURROW
     )
 }
 
@@ -141,6 +142,7 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::UNSTABLE_CONCOCTION => &[AbilityId::UNSTABLE_CONCOCTION_THROW],
         AbilityId::FOCUSFIRE => &[AbilityId::FOCUSFIRE_CANCEL],
         AbilityId::INFEST => &[AbilityId::CONSUME],
+        AbilityId::BURROW => &[AbilityId::UNBURROW],
         _ => &[],
     }
 }
@@ -163,6 +165,8 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::PULSE_NOVA | AbilityId::LIGHTNING_STORM => {
             Some(AbilityId::GREATER_LIGHTNING_STORM)
         }
+        AbilityId::REVERSE_POLARITY => Some(AbilityId::HORN_TOSS),
+        AbilityId::VENDETTA => Some(AbilityId::BURROW),
         _ => None,
     }
 }
@@ -715,5 +719,36 @@ mod tests {
                 );
             }
         }
+    }
+    #[test]
+    fn magnus_and_nyx_keep_their_linked_and_upgrade_abilities() {
+        let mag = draftable_kit(HeroId::MAGNATAUR).expect("magnataur pool");
+        assert_eq!(
+            mag.basics,
+            [AbilityId::SHOCKWAVE, AbilityId::EMPOWER, AbilityId::SKEWER]
+        );
+        assert_eq!(mag.ultimate, AbilityId::REVERSE_POLARITY);
+        assert_eq!(
+            scepter_granted_ability(AbilityId::REVERSE_POLARITY),
+            Some(AbilityId::HORN_TOSS)
+        );
+        let nyx = draftable_kit(HeroId::NYX_ASSASSIN).expect("nyx pool");
+        assert_eq!(
+            nyx.basics,
+            [
+                AbilityId::NYX_IMPALE,
+                AbilityId::MIND_FLARE,
+                AbilityId::SPIKED_CARAPACE,
+            ]
+        );
+        assert_eq!(nyx.ultimate, AbilityId::VENDETTA);
+        assert_eq!(
+            scepter_granted_ability(AbilityId::VENDETTA),
+            Some(AbilityId::BURROW)
+        );
+        assert_eq!(
+            linked_sub_abilities(AbilityId::BURROW),
+            &[AbilityId::UNBURROW]
+        );
     }
 }

@@ -117,7 +117,7 @@ impl World {
                     .and_then(|queue| queue.pop())
                     .expect("the queue was just seen to hold an order");
                 let giver = next.giver.unwrap_or(slot);
-                match self.validate_order(giver, Some(wire_id(unit)), &next.order) {
+                match self.validate_resolved_order(giver, Some(wire_id(unit)), &next.order) {
                     Ok(()) => self.carry_out(slot, giver, unit, next.order, next.seq, events),
                     Err(reason) => self.refused.push(RefusedOrder {
                         slot: giver,

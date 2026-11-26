@@ -179,6 +179,9 @@ impl World {
         target: Target,
     ) {
         self.expose_caster(entity, target);
+        if !matches!(ability, AbilityId::SPIKED_CARAPACE | AbilityId::VENDETTA) {
+            self.break_vendetta(entity);
+        }
         // A toggle charges no Magic Stick (Liquipedia, *Magic Stick*).
         if ability_def(ability).is_some_and(|def| def.procs_magic_stick && !def.toggle) {
             self.charge_nearby_items(entity);

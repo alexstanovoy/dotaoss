@@ -83,6 +83,7 @@ pub struct Landed {
     pub dealt: i32,
     /// Attack-carried hit effect (e.g. Poison Attack orb).
     pub effect: HitEffect,
+    pub vendetta: Option<crate::game::VendettaStrike>,
 }
 
 /// What resolving blows reads and writes.
@@ -125,6 +126,8 @@ pub struct HitCx<'a> {
     pub fowl_play_triggers: &'a mut Vec<Entity>,
     pub borrowed_time_triggers: &'a mut Vec<Entity>,
     pub borrowed_time_heals: &'a mut Vec<(Entity, i32)>,
+    pub carapace_triggers: &'a mut Vec<crate::game::CarapaceTrigger>,
+    pub nyx: &'a mut crate::game::NyxAssassinState,
     pub free_spells: bool,
     /// What is carried: a magic block's charges and cooldown are spent by the blows it blocks.
     pub inventory: &'a mut Table<Inventory>,
@@ -171,6 +174,8 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         fowl_play_triggers,
         borrowed_time_triggers,
         borrowed_time_heals,
+        carapace_triggers,
+        nyx,
         free_spells,
         inventory,
         illusion,
@@ -416,6 +421,11 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             m.active()
                 .any(|h| h.kind.effect_id() == bota_proto::EffectId::BORROWED_TIME)
         });
+        let enemy_player_source = blow.source.filter(|&src| {
+            src != blow.target
+                && team.get(src).is_some_and(|&theirs| theirs != side)
+                && owner.contains(src)
+        });
         // Health counted in hits loses its striker's share, a fraction of a
         // hit as readily as a whole one; the blow tells the health it took,
         // a part of one as one.
@@ -428,14 +438,25 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             }
             (Some(_), None) => unreachable!("non-attack hits were skipped"),
             (None, _) => {
+                let on_it = modifiers.get(blow.target);
+                let carapace_source = enemy_player_source.filter(|&attacker| {
+                    !blow.removal
+                        && !blow.reflected
+                        && on_it.is_some_and(|mods| {
+                            mods.active().any(|held| {
+                                held.kind.effect_id() == bota_proto::EffectId::NYX_SPIKED_CARAPACE
+                            })
+                        })
+                        && nyx.can_reflect(blow.target, attacker)
+                });
                 // A magic block answers to an enemy's blow alone, carried by no illusion.
                 let enemy = blow.source.is_some_and(|by| {
                     by != blow.target && team.get(by).is_some_and(|&theirs| theirs != side)
                 });
                 let guard = MagicGuard {
-                    bag: inventory
-                        .get_mut(blow.target)
-                        .filter(|_| enemy && illusion.get(blow.target).is_none()),
+                    bag: inventory.get_mut(blow.target).filter(|_| {
+                        enemy && carapace_source.is_none() && illusion.get(blow.target).is_none()
+                    }),
                     wtf,
                 };
                 let target_broken = modifiers.get(blow.target).is_some_and(|m| {
@@ -526,11 +547,22 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                     guard,
                     blocked_off.saturating_add(mana_shield_absorbed),
                     bulwark_red_pct,
-                    borrowed_pre,
+                    borrowed_pre || carapace_source.is_some(),
                     retribution_pct,
                     stone_phys_amp_pct,
                     bristleback_red_pct,
                 );
+                // Carapace negates the mitigated hit before barriers or magic block spend charges.
+                if let Some(attacker) = carapace_source.filter(|_| taken > 0) {
+                    nyx.record_reflection(blow.target, attacker);
+                    carapace_triggers.push(crate::game::CarapaceTrigger {
+                        wearer: blow.target,
+                        attacker,
+                        amount: taken,
+                        kind: blow.kind,
+                    });
+                    continue;
+                }
                 let taken = if borrowed_pre {
                     taken
                 } else {
@@ -551,14 +583,9 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
         // Aeon Disk Combo Breaker: triggers ONLY on non-removal enemy player-controlled damage
         // (not neutrals, lane creeps, towers, or self/allied damage) that would drop a real hero
         // below 70% max HP while carrying an off-cooldown Aeon Disk.
-        let enemy_player_source = blow.source.is_some_and(|src| {
-            src != blow.target
-                && team.get(src).is_some_and(|&theirs| theirs != side)
-                && owner.contains(src)
-        });
         let (lost, applied) = if !blow.removal
             && applied > 0
-            && enemy_player_source
+            && enemy_player_source.is_some()
             && kind.get(blow.target) == Some(&UnitKind::Hero)
             && illusion.get(blow.target).is_none()
             && {
@@ -784,6 +811,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             stolen: if blow.no_lifesteal { 0 } else { stolen },
             dealt,
             effect: blow.effect,
+            vendetta: blow.vendetta,
         });
     }
 }
@@ -1312,6 +1340,7 @@ fn riding_magic(attack: &Hit, damage: i32, item: bota_proto::ItemId, amp_bp: i32
         category: crate::game::Category::Critical,
         no_lifesteal: false,
         chaos_strike: false,
+        vendetta: None,
     }
 }
 

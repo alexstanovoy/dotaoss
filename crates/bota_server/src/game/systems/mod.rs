@@ -64,6 +64,7 @@ mod lina;
 mod lion;
 mod lotus;
 mod luna;
+mod magnataur;
 mod mars;
 mod medusa;
 mod migration;
@@ -75,6 +76,7 @@ mod neutral_cast;
 mod neutral_crafting;
 pub(crate) mod neutral_items_rt;
 mod night_stalker;
+mod nyx_assassin;
 mod objective;
 mod ogre_magi;
 mod omniknight;
@@ -148,12 +150,14 @@ pub(crate) use illusion::{IllusionLifetime, IllusionSpec};
 pub use item_wave_c::*;
 pub use item_wave_d::*;
 pub use life_stealer::LifeStealerState;
+pub use magnataur::MagnataurState;
 pub use missile::*;
 pub use muerta::MuertaState;
 pub use neutral_items_rt::{
     MAX_FALLEN_SKIES, MAX_NEUTRAL_DOTS, MAX_PENDULUMS, MAX_SEEDS_ZONES, MAX_SPELLSLINGERS,
     MAX_VILE_COUNTERS, NeutralItemsState,
 };
+pub use nyx_assassin::{CarapaceTrigger, NyxAssassinState};
 pub use regen::*;
 pub use spawn::*;
 pub use spell_block::BlockActivation;

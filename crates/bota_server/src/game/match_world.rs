@@ -189,6 +189,11 @@ impl World {
         let Some(unit) = self.driven_by(cmd.slot, cmd.unit) else {
             return;
         };
+        let resolved = Command {
+            order: self.resolve_view_order(unit, cmd.order),
+            ..*cmd
+        };
+        let cmd = &resolved;
         // Any command to a hero risen at its fountain ends its fountain
         // invulnerability, a queued one too: moving, attacking, casting,
         // and shop dealings alike ("until the respawning hero is issued a
@@ -651,6 +656,25 @@ impl World {
         named: Option<bota_proto::EntityId>,
         order: &Order,
     ) -> Result<(), RejectReason> {
+        self.validate_order_inner(slot, named, order, true)
+    }
+
+    pub(super) fn validate_resolved_order(
+        &self,
+        slot: SlotId,
+        named: Option<bota_proto::EntityId>,
+        order: &Order,
+    ) -> Result<(), RejectReason> {
+        self.validate_order_inner(slot, named, order, false)
+    }
+
+    fn validate_order_inner(
+        &self,
+        slot: SlotId,
+        named: Option<bota_proto::EntityId>,
+        order: &Order,
+        from_view: bool,
+    ) -> Result<(), RejectReason> {
         let slot = self.acting_seat(slot, named, order);
         if *order == Order::Glyph {
             return self.check_glyph(slot);
@@ -683,6 +707,13 @@ impl World {
         if !self.alive(unit) {
             return Err(RejectReason::HeroDead);
         }
+        let resolved;
+        let order = if from_view {
+            resolved = self.resolve_view_order(unit, *order);
+            &resolved
+        } else {
+            order
+        };
         let oo_in_duel = matches!(
             order,
             Order::Cast { slot, .. }

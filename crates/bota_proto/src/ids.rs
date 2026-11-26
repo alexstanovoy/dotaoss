@@ -158,6 +158,10 @@ impl HeroId {
     pub const WINDRUNNER: HeroId = HeroId(60);
     /// Lifestealer, N'aix.
     pub const LIFE_STEALER: HeroId = HeroId(61);
+    /// Magnus, the Magnoceros.
+    pub const MAGNATAUR: HeroId = HeroId(62);
+    /// Nyx Assassin, the Zealot Scarab.
+    pub const NYX_ASSASSIN: HeroId = HeroId(63);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -803,6 +807,32 @@ impl AbilityId {
     pub const INFEST: AbilityId = AbilityId(445);
     /// Lifestealer's Consume (`life_stealer_consume`): emerges from Infest host with AoE Magical damage.
     pub const CONSUME: AbilityId = AbilityId(446);
+    /// Magnus's Shockwave (`magnataur_shockwave`): linear wave dealing Magical damage, pull, and slow.
+    pub const SHOCKWAVE: AbilityId = AbilityId(447);
+    /// Magnus's Empower (`magnataur_empower`): allied bonus base attack damage and melee cleave.
+    pub const EMPOWER: AbilityId = AbilityId(448);
+    /// Magnus's Skewer (`magnataur_skewer`): linear dash dragging enemy heroes, felling trees, and slowing.
+    pub const SKEWER: AbilityId = AbilityId(449);
+    /// Magnus's Horn Toss (`magnataur_horn_toss`): Scepter-granted toss behind Magnus with stun and slow.
+    pub const HORN_TOSS: AbilityId = AbilityId(450);
+    /// Magnus's Reverse Polarity (`magnataur_reverse_polarity`): BKB-piercing AoE pull, stun, and Magical damage.
+    pub const REVERSE_POLARITY: AbilityId = AbilityId(451);
+    /// Magnus's Solid Core (`magnataur_solid_core`): innate knockback reduction and slow resistance.
+    pub const SOLID_CORE: AbilityId = AbilityId(452);
+    /// Nyx Assassin's Impale (`nyx_assassin_impale`): linear ground spikes stunning and dealing Magical damage.
+    pub const NYX_IMPALE: AbilityId = AbilityId(453);
+    /// Nyx Assassin's Mind Flare (`nyx_assassin_jolt`): unit-target Magical damage and mana burn from max mana.
+    pub const MIND_FLARE: AbilityId = AbilityId(454);
+    /// Nyx Assassin's Spiked Carapace (`nyx_assassin_spiked_carapace`): negates and reflects first damage per enemy hero with stun.
+    pub const SPIKED_CARAPACE: AbilityId = AbilityId(455);
+    /// Nyx Assassin's Burrow (`nyx_assassin_burrow`): Scepter-granted immobile invisible state enhancing abilities.
+    pub const BURROW: AbilityId = AbilityId(456);
+    /// Nyx Assassin's Unburrow (`nyx_assassin_unburrow`): exits Burrow.
+    pub const UNBURROW: AbilityId = AbilityId(457);
+    /// Nyx Assassin's Vendetta (`nyx_assassin_vendetta`): phased invisibility with bonus Pure damage and Break on attack.
+    pub const VENDETTA: AbilityId = AbilityId(458);
+    /// Nyx Assassin's Scarab Metabolism (`nyx_assassin_scarab_metabolism`): innate out-of-combat regen and movement speed.
+    pub const SCARAB_METABOLISM: AbilityId = AbilityId(459);
 }
 
 /// Selects one purchasable item.
@@ -1973,6 +2003,38 @@ impl EffectId {
     pub const INFEST_EFFECT: EffectId = EffectId(574);
     /// Lifestealer's Infest Aghanim's Shard periodic burn (`modifier_life_stealer_infest_dot`).
     pub const INFEST_DOT: EffectId = EffectId(575);
+    /// Magnus's Shockwave movement slow (`modifier_magnataur_shockwave`).
+    pub const MAGNATAUR_SHOCKWAVE: EffectId = EffectId(576);
+    /// Magnus's Shockwave pull (`modifier_magnataur_shockwave_pull`).
+    pub const MAGNATAUR_SHOCKWAVE_PULL: EffectId = EffectId(577);
+    /// Magnus's Empower bonus damage and cleave buff (`modifier_magnataur_empower`).
+    pub const MAGNATAUR_EMPOWER: EffectId = EffectId(578);
+    /// Magnus's Skewer drag stun (`modifier_magnataur_skewer_impact`).
+    pub const MAGNATAUR_SKEWER_IMPACT: EffectId = EffectId(579);
+    /// Magnus's Skewer movement slow (`modifier_magnataur_skewer_slow`).
+    pub const MAGNATAUR_SKEWER_SLOW: EffectId = EffectId(580);
+    /// Magnus's Horn Toss airborne stun (`modifier_magnataur_horn_toss`).
+    pub const MAGNATAUR_HORN_TOSS: EffectId = EffectId(581);
+    /// Magnus's Horn Toss landing slow (`modifier_magnataur_horn_toss_slow`).
+    pub const MAGNATAUR_HORN_TOSS_SLOW: EffectId = EffectId(582);
+    /// Magnus's Reverse Polarity stun (`modifier_magnataur_reverse_polarity_stun`).
+    pub const MAGNATAUR_RP_STUN: EffectId = EffectId(583);
+    /// Magnus's Reverse Polarity L15R all-stats buff (`modifier_magnataur_reverse_polarity_stats`).
+    pub const MAGNATAUR_RP_STATS: EffectId = EffectId(584);
+    /// Nyx Assassin's Impale stun (`modifier_nyx_assassin_impale`).
+    pub const NYX_IMPALE: EffectId = EffectId(585);
+    /// Nyx Assassin's Spiked Carapace reflect shell (`modifier_nyx_assassin_spiked_carapace`).
+    pub const NYX_SPIKED_CARAPACE: EffectId = EffectId(586);
+    /// Nyx Assassin's Burrow Scepter state (`modifier_nyx_assassin_burrow`).
+    pub const NYX_BURROW: EffectId = EffectId(587);
+    /// Nyx Assassin's Vendetta invisibility buff (`modifier_nyx_assassin_vendetta`).
+    pub const NYX_VENDETTA: EffectId = EffectId(588);
+    /// Nyx Assassin's Shard Vendetta free pathing and speed burst (`modifier_nyx_assassin_vendetta_fast`).
+    pub const NYX_VENDETTA_FAST: EffectId = EffectId(589);
+    /// Nyx Assassin's Vendetta attack Break debuff (`modifier_nyx_assassin_vendetta_break`).
+    pub const NYX_VENDETTA_BREAK: EffectId = EffectId(590);
+    /// Nyx Assassin's Scarab Metabolism innate buff (`modifier_nyx_assassin_scarab_metabolism`).
+    pub const NYX_SCARAB_METABOLISM: EffectId = EffectId(591);
 }
 
 /// An index into a unit's ability slots, as listed in

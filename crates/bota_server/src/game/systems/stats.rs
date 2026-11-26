@@ -1,5 +1,6 @@
 //! Working out what each entity fights by, from scratch, every tick.
 
+use bota_core::heroes::nyx_assassin::data::NYX_ASSASSIN_SCARAB_METABOLISM;
 use bota_core::{
     AMPLIFY_DAMAGE_PCT, AMPLIFY_SPELL_AMP_BP, ARCANE_COOLDOWN_CUT_BP, ARCANE_MANA_CUT_BP, Buff,
     Carried, Growth, HASTE_RUNE_SPEED, INVISIBILITY_FADE_TICKS, ModifierKind, NeutralAbility, Odds,
@@ -199,10 +200,31 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             .fold(rules::NOMINAL_BP, |acc, keep| {
                 acc * keep / rules::NOMINAL_BP
             });
-        let slow_keep = resistance_keep(working(), Stat::SlowResistPct) * carried_slow_keep
+        let mut slow_keep = resistance_keep(working(), Stat::SlowResistPct) * carried_slow_keep
             / rules::NOMINAL_BP
             * unholy_slow_keep
             / rules::NOMINAL_BP;
+        // Magnus's Solid Core innate: 24% + 1% per hero level slow resistance and 50% knockback
+        // resistance (respects Break).
+        if !broken
+            && !illusion
+            && abilities.get(entity).is_some_and(|b| {
+                b.slots
+                    .iter()
+                    .any(|s| s.id == bota_proto::AbilityId::SOLID_CORE && s.level > 0)
+            })
+        {
+            let sc = &bota_core::heroes::magnataur::data::MAGNATAUR_SOLID_CORE;
+            let base = sc.value("slow_resistance").first().int();
+            let pct = (base + levels + 1).clamp(0, 99);
+            let keep = rules::NOMINAL_BP - pct * rules::NOMINAL_BP / 100;
+            slow_keep = slow_keep * keep / rules::NOMINAL_BP;
+            let kb_bp = (sc.value("knockback_reduction").first().int().clamp(0, 100)
+                * rules::NOMINAL_BP
+                / 100)
+                .clamp(0, rules::NOMINAL_BP);
+            now.knockback_resist_bp = bota_core::resist_both(now.knockback_resist_bp, kb_bp);
+        }
         now.slow_resist_bp = rules::NOMINAL_BP - slow_keep;
         let carried_status_keep = rules::NOMINAL_BP
             - carried
@@ -963,6 +985,18 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             }
             horsepower_cap = true;
         }
+        // Nyx Assassin's Scarab Metabolism innate: dynamic `(5 + hero_level) * multiplier` flat MS
+        // computed live so hero level-ups and L25R immediately update movement speed.
+        let scarab = &NYX_ASSASSIN_SCARAB_METABOLISM;
+        let scarab_multiplier = (!broken
+            && !illusion
+            && working().any(|held| held.kind.effect_id() == EffectId::NYX_SCARAB_METABOLISM))
+        .then(|| scarab_metabolism_multiplier(book));
+        if let Some(mult) = scarab_multiplier {
+            let base_ms = scarab.value("bonus_movement_speed").first().int();
+            let bonus_ms = (base_ms + i32::from(wearer.hero_level)) * mult;
+            now.move_speed += Fixed::from_int(bonus_ms);
+        }
         if let Some(hex_ms) = sums.hex_base_speed {
             now.move_speed = Fixed::from_int(hex_ms);
         }
@@ -1067,6 +1101,23 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             {
                 now.move_speed = now.move_speed.min(Fixed::from_int(max_speed));
             }
+        }
+        // Magnus's Empower innate passive self-bonus (`always_on = 1`, +30% self multiplier)
+        // when not already wearing the active Empower buff (avoids double-stacking).
+        if !broken
+            && !illusion
+            && !working().any(|h| h.kind.effect_id() == EffectId::MAGNATAUR_EMPOWER)
+            && let Some(book) = abilities.get(entity)
+            && let Some(slot) = book
+                .slots
+                .iter()
+                .find(|s| s.id == bota_proto::AbilityId::EMPOWER && s.level > 0)
+        {
+            let lvl = usize::from(slot.level - 1);
+            let emp = &bota_core::heroes::magnataur::data::MAGNATAUR_EMPOWER;
+            let base_pct = emp.value("bonus_damage_pct").at(lvl).int();
+            let self_mult = emp.value("self_multiplier").at(lvl).int();
+            sums.damage_pct += base_pct * (100 + self_mult) / 100;
         }
         attack_damage(&mut now, &sums);
         // Ursa's Maul innate: bonus attack damage equal to a percentage of current HP.
@@ -1202,6 +1253,29 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 1000 * rules::TICKS_PER_SECOND as i32,
             );
         }
+        // Nyx Assassin's Scarab Metabolism innate: 0.35% max HP & MP regen/sec while active,
+        // doubled by L25R talent and tripled while Burrowed.
+        if let Some(mult) = scarab_multiplier {
+            let burrow_mult = if working().any(|h| h.kind.effect_id() == EffectId::NYX_BURROW) {
+                bota_core::heroes::nyx_assassin::data::NYX_ASSASSIN_BURROW
+                    .value("scarab_metabolism_multiplier")
+                    .first()
+                    .int()
+                    .max(1)
+            } else {
+                1
+            };
+            let total_mult = mult * burrow_mult;
+            let hp_pct_milli = scarab.value("health_regen_pct").first().0 * total_mult;
+            let mp_pct_milli = scarab.value("mana_regen_pct").first().0 * total_mult;
+            let denom = 100_000_i64 * i64::from(rules::TICKS_PER_SECOND);
+            regen.hp += Fixed {
+                raw: (i64::from(now.max_hp.raw) * i64::from(hp_pct_milli) / denom) as i32,
+            };
+            regen.mana += Fixed {
+                raw: (i64::from(now.max_mana.raw) * i64::from(mp_pct_milli) / denom) as i32,
+            };
+        }
         for held in working() {
             let delta = match held.kind {
                 ModifierKind::StatMod { delta, .. } | ModifierKind::Periodic { delta, .. } => delta,
@@ -1323,6 +1397,16 @@ impl Pace {
             };
         }
     }
+}
+
+fn scarab_metabolism_multiplier(book: Option<&AbilityBook>) -> i32 {
+    book.map_or(1, |book| {
+        NYX_ASSASSIN_SCARAB_METABOLISM
+            .value("multiplier")
+            .talented(0, |key| book.has_talent_key(key))
+            .int()
+    })
+    .max(1)
 }
 
 /// Health and mana mended each tick by a unit's kind, what it carries, its

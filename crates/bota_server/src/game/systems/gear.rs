@@ -1189,6 +1189,9 @@ impl World {
         }
         self.pay_for_use(entity, slot, &stack, def, cost);
         self.on_item_cast_ogre_magi(entity, stack.id, target);
+        if stack.rune.is_none() && !def.behavior.has(bota_core::Behavior::IGNORE_INVISIBLE) {
+            self.break_vendetta(entity);
+        }
         true
     }
 

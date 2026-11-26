@@ -153,7 +153,7 @@ impl World {
                 idx,
             ));
         }
-        let base = if id == AbilityId::WALL_OF_REPLICA {
+        let mut base = if id == AbilityId::WALL_OF_REPLICA {
             let at = usize::from(level.max(1) - 1);
             let cut = self.ab_ticks(
                 entity,
@@ -165,6 +165,10 @@ impl World {
         } else {
             base
         };
+        let burrow_cut = self.burrow_cooldown_reduction_pct(entity, id);
+        if burrow_cut > 0 {
+            base = (u64::from(base) * u64::from((100 - burrow_cut) as u32) / 100) as u32;
+        }
         self.cooldown_after_rate(entity, base)
     }
 

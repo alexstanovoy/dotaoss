@@ -392,6 +392,7 @@ impl World {
                 riders,
                 no_lifesteal: false,
                 chaos_strike: boost.chaos_strike,
+                vendetta: None,
             }
         } else {
             Swing {
@@ -408,6 +409,7 @@ impl World {
                 riders: Riders::NONE,
                 no_lifesteal: true,
                 chaos_strike: false,
+                vendetta: None,
             }
         };
 
@@ -1129,6 +1131,10 @@ impl World {
             self.on_chaos_strike_landed(by, on, blow);
             self.on_attack_landed_alchemist(by, on);
             self.on_attack_landed_windrunner(by);
+            self.empower_cleave_on_attack(by, on, blow);
+            if let Some(vendetta) = blow.vendetta {
+                self.on_vendetta_attack_landed(by, on, vendetta);
+            }
             if blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT)) {
                 self.return_attack(by, on, blow.dealt);
                 self.on_attack_landed_counter_helix(by, on);
@@ -1299,7 +1305,7 @@ impl World {
     /// damage, laid to `item`, a cleave a damage block answers to. The trapezoid opens at the
     /// attacker towards where the blow landed, `start_radius` to either side there and
     /// `end_radius` at `distance`, both widened by its AoE bonus.
-    fn cleave(
+    pub(crate) fn cleave(
         &mut self,
         by: Entity,
         inflictor: Inflictor,

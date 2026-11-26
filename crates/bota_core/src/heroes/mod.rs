@@ -58,11 +58,13 @@ pub mod life_stealer;
 pub mod lina;
 pub mod lion;
 pub mod luna;
+pub mod magnataur;
 pub mod mars;
 pub mod medusa;
 pub mod muerta;
 pub mod necrophos;
 pub mod night_stalker;
+pub mod nyx_assassin;
 pub mod ogre_magi;
 pub mod omniknight;
 pub mod phantom_assassin;
@@ -171,6 +173,8 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     alchemist::HERO,
     windrunner::HERO,
     life_stealer::HERO,
+    magnataur::HERO,
+    nyx_assassin::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

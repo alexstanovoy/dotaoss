@@ -1,7 +1,7 @@
 use bota_proto::{DamageKind, Inflictor, ItemId, ProjectileModel};
 
 use crate::engine::state_hash;
-use crate::game::{Entity, HitEffect};
+use crate::game::{Entity, HitEffect, VendettaStrike};
 
 /// A missile on its way to somebody.
 ///
@@ -38,6 +38,7 @@ pub struct Projectile {
     pub pierce_amp_bp: i32,
     /// What its blow does besides its damage.
     pub effect: HitEffect,
+    pub vendetta: Option<VendettaStrike>,
     /// Who threw it, for health counted in hits: set on an attack's missile,
     /// absent for a spell's.
     pub striker: Option<bota_core::Striker>,
@@ -74,4 +75,4 @@ state_hash!(Projectile {
     proc,
     riders,
     category
-}; 0xBA => { no_lifesteal: false }; 0xBD => { chaos_strike: false });
+}; 0xBA => { no_lifesteal: false }; 0xBD => { chaos_strike: false }; 0x89 => { vendetta: None });

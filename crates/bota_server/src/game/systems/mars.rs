@@ -1083,6 +1083,10 @@ impl World {
         } else {
             facing_towards(from, vpos)
         };
+        let distance = distance * self.solid_core_knockback_scale_pct(victim) / 100;
+        if distance <= 0 {
+            return;
+        }
         let aim = bota_core::clamp_to_map(point_ahead(vpos, facing, rules::units(distance)));
         let speed = rules::units(
             (i64::from(distance) * i64::from(rules::TICKS_PER_SECOND) / i64::from(duration_ticks))

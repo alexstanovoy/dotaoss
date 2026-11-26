@@ -50,6 +50,7 @@ fn pure_blow(world: &mut World, from: Entity, on: Entity) -> i32 {
         category: crate::game::Category::Plain,
         no_lifesteal: false,
         chaos_strike: false,
+        vendetta: None,
     });
     let before = world.health.get(on).expect("standing").hp;
     world.step();

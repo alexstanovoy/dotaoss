@@ -19,8 +19,8 @@ use bota_proto::{
 
 use crate::game::{
     Action, ActionPhase, ActionState, Category, Entity, Event, Hit, HitEffect, Laid, PendingCast,
-    Projectile, PseudoRandom, Purpose, RefusedOrder, Rider, RiderKind, Riders, Stats, World,
-    ability_hooks, wire_id,
+    Projectile, PseudoRandom, Purpose, RefusedOrder, Rider, RiderKind, Riders, Stats,
+    VendettaStrike, World, ability_hooks, wire_id,
 };
 
 /// What one swing deals, rolled when it lands.
@@ -43,6 +43,7 @@ pub(super) struct Swing {
     pub(super) magical_amp_bp: i32,
     /// What its blow does besides its damage.
     pub(super) effect: HitEffect,
+    pub(super) vendetta: Option<VendettaStrike>,
     /// The items whose passive its blow lays on the struck.
     pub(super) laid: Laid,
     pub(super) proc: Option<crate::game::AttackProc>,
@@ -404,6 +405,13 @@ impl World {
                 idx,
             );
         }
+        if matches!(
+            id,
+            bota_proto::AbilityId::NYX_IMPALE | bota_proto::AbilityId::MIND_FLARE
+        ) {
+            let base = bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied);
+            return base + self.burrow_cast_range_bonus(entity, id);
+        }
         bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
     }
 
@@ -621,6 +629,7 @@ impl World {
         if (self.is_out_of_world(entity)
             && !self.wears(entity, ModifierKind::TricksOfTheTradePhase))
             || self.is_cycloned(entity)
+            || self.is_skewering(entity)
         {
             return;
         }
@@ -709,7 +718,7 @@ impl World {
             return;
         };
         let giver = next.giver.unwrap_or(slot);
-        match self.validate_order(giver, Some(wire_id(entity)), &next.order) {
+        match self.validate_resolved_order(giver, Some(wire_id(entity)), &next.order) {
             Ok(()) => self.carry_out(slot, giver, entity, next.order, next.seq, &mut Vec::new()),
             Err(reason) => self.refused.push(RefusedOrder {
                 slot: giver,
@@ -878,7 +887,8 @@ impl World {
     ) -> bool {
         match phase {
             ActionPhase::Before { progress } => {
-                let Some(over) = cross(progress, beats(stats.attack_point)) else {
+                let point = self.vendetta_attack_point(entity, stats.attack_point);
+                let Some(over) = cross(progress, beats(point)) else {
                     return false;
                 };
                 self.strike(entity, target, stats);
@@ -1418,6 +1428,7 @@ impl World {
         self.expose(attacker, on);
         let invis_strike = self.consume_invis_on_attack(attacker, on);
         let wind_walk_stun_ticks = self.consume_wind_walk_on_attack(attacker);
+        let vendetta_strike = self.consume_vendetta_on_attack(attacker);
         self.reveal_from_attack(attacker);
         self.consume_pike_attack(attacker, on);
         self.events.push(Event::AttackLaunched {
@@ -1536,7 +1547,8 @@ impl World {
             accurate: boost.accurate
                 || boost.chain.is_some()
                 || laid_true_strike
-                || self.normal_punch_ready(attacker, on),
+                || self.normal_punch_ready(attacker, on)
+                || vendetta_strike.is_some(),
             pierced: self.roll_pierces(attacker, on, stats, class_pct, potency),
             physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
             // The magic riding with a swing (a pierce's) takes spell amplification as a spell's.
@@ -1563,6 +1575,7 @@ impl World {
             riders,
             no_lifesteal: false,
             chaos_strike: boost.chaos_strike,
+            vendetta: vendetta_strike,
         };
         match stats.projectile_speed {
             None => {
@@ -1597,6 +1610,7 @@ impl World {
                         damage: damage * share / 100,
                         category: Category::Plain,
                         riders: Riders::NONE,
+                        vendetta: None,
                         ..swing.clone()
                     };
                     self.throw_at(attacker, extra, shot, speed);
@@ -1620,6 +1634,7 @@ impl World {
                             riders: Riders::NONE,
                             no_lifesteal: false,
                             chaos_strike: false,
+                            vendetta: None,
                         };
                         self.throw_at(attacker, extra, shot, speed);
                     }
@@ -1790,6 +1805,7 @@ impl World {
             category: swing.category,
             no_lifesteal: swing.no_lifesteal,
             chaos_strike: swing.chaos_strike,
+            vendetta: swing.vendetta,
         });
         for (bonus, item) in swing.pierced {
             self.hits.push_back(Hit {
@@ -1816,6 +1832,7 @@ impl World {
                 category: Category::Plain,
                 no_lifesteal: false,
                 chaos_strike: false,
+                vendetta: None,
             });
         }
     }
@@ -1877,6 +1894,7 @@ impl World {
                 category: swing.category,
                 no_lifesteal: swing.no_lifesteal,
                 chaos_strike: swing.chaos_strike,
+                vendetta: swing.vendetta,
             },
         );
     }

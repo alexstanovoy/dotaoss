@@ -143,6 +143,7 @@ fn kraken_shell_passive_blocks_hero_and_half_vs_creep_and_breaks() {
         category: crate::game::Category::Plain,
         no_lifesteal: false,
         chaos_strike: false,
+        vendetta: None,
     });
     f.step(1);
     let taken_with_shell = (hp_before - f.hp(f.hero)).to_int();
@@ -184,6 +185,7 @@ fn kraken_shell_passive_blocks_hero_and_half_vs_creep_and_breaks() {
         category: crate::game::Category::Plain,
         no_lifesteal: false,
         chaos_strike: false,
+        vendetta: None,
     });
     f.step(1);
     let taken_broken = (hp_before_broken - f.hp(f.hero)).to_int();
@@ -230,6 +232,7 @@ fn kraken_shell_passive_blocks_hero_and_half_vs_creep_and_breaks() {
         category: crate::game::Category::Plain,
         no_lifesteal: false,
         chaos_strike: false,
+        vendetta: None,
     });
     f.step(1);
     let taken_vanguard = (hp_vanguard - f.hp(f.hero)).to_int();
@@ -280,6 +283,7 @@ fn kraken_shell_active_doubles_block_and_slows_self() {
         category: crate::game::Category::Plain,
         no_lifesteal: false,
         chaos_strike: false,
+        vendetta: None,
     });
     f.step(1);
     assert!(
@@ -548,6 +552,7 @@ fn dead_in_the_water_shard_leashes_clamps_speed_and_anchor_is_destructible() {
             category: crate::game::Category::Plain,
             no_lifesteal: false,
             chaos_strike: false,
+            vendetta: None,
         });
         f.step(1);
     }

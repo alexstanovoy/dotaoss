@@ -742,6 +742,22 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::GOBLINS_GREED,
             EffectId::CHEMICAL_RAGE,
             EffectId::ALCHEMIST_SCEPTER_SYNTH,
+            EffectId::MAGNATAUR_SHOCKWAVE,
+            EffectId::MAGNATAUR_SHOCKWAVE_PULL,
+            EffectId::MAGNATAUR_EMPOWER,
+            EffectId::MAGNATAUR_SKEWER_IMPACT,
+            EffectId::MAGNATAUR_SKEWER_SLOW,
+            EffectId::MAGNATAUR_HORN_TOSS,
+            EffectId::MAGNATAUR_HORN_TOSS_SLOW,
+            EffectId::MAGNATAUR_RP_STUN,
+            EffectId::MAGNATAUR_RP_STATS,
+            EffectId::NYX_IMPALE,
+            EffectId::NYX_SPIKED_CARAPACE,
+            EffectId::NYX_BURROW,
+            EffectId::NYX_VENDETTA,
+            EffectId::NYX_VENDETTA_FAST,
+            EffectId::NYX_VENDETTA_BREAK,
+            EffectId::NYX_SCARAB_METABOLISM,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

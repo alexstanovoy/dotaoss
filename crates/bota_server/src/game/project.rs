@@ -479,7 +479,11 @@ impl World {
         let stats = self.stats.get(entity)?;
         Some((
             target,
-            phase_ticks_left(stats.attack_point, progress, stats.attack_speed),
+            phase_ticks_left(
+                self.vendetta_attack_point(entity, stats.attack_point),
+                progress,
+                stats.attack_speed,
+            ),
         ))
     }
 
@@ -831,7 +835,10 @@ impl World {
             mana_regen: per_second_view(stats.mana_regen),
             attack_range: stats.attack_range,
             attack_time: bota_core::attack_duration(stats.attack_time, stats.attack_speed),
-            attack_point: bota_core::attack_duration(stats.attack_point, stats.attack_speed),
+            attack_point: bota_core::attack_duration(
+                self.vendetta_attack_point(entity, stats.attack_point),
+                stats.attack_speed,
+            ),
             // Shown in whole points, as Dota's panel shows it; the exact one below times.
             attack_speed: stats.attack_speed.to_int(),
             attack_speed_fraction: (stats.attack_speed.raw & 0xFFFF) as u16,
@@ -1224,12 +1231,14 @@ impl World {
         if !self.drafted_kits.enabled {
             return true;
         }
-        if (held.id == AbilityId::FREEZING_FIELD_STOP && !self.has_freezing_field(entity))
+        if held.id == AbilityId::UNBURROW
+            || (held.id == AbilityId::FREEZING_FIELD_STOP && !self.has_freezing_field(entity))
             || (held.id == AbilityId::NOTHL_PROJECTION_END && !self.is_in_nothl_projection(entity))
         {
             return false;
         }
         if held.level == 0
+            && !(held.id == AbilityId::BURROW && self.is_burrowed(entity))
             && (held.id == AbilityId::SIDE_GUNNER
                 || bota_core::ability_def(held.id)
                     .is_some_and(|def| def.granted_by_shard || def.granted_by_scepter))
@@ -1250,23 +1259,65 @@ impl World {
             .enumerate()
             .filter(|(_, ability)| self.ad_slot_shown(entity, ability))
             .collect();
-        if shown.len() > bota_proto::game_limits::MAX_ABILITY_SLOTS {
-            while shown.len() > bota_proto::game_limits::MAX_ABILITY_SLOTS {
-                if let Some(pos) = shown.iter().rposition(|(_, a)| {
-                    a.id == AbilityId::SIDE_GUNNER
-                        || a.id == AbilityId::NOTHL_PROJECTION_END
-                        || a.id == AbilityId::FREEZING_FIELD_STOP
-                        || (bota_core::is_hero_innate(a.id)
-                            && bota_core::ability_def(a.id).is_none_or(|d| d.passive))
-                }) {
-                    shown.remove(pos);
-                } else {
-                    break;
-                }
+        if self.drafted_kits.enabled
+            && self.is_burrowed(entity)
+            && let Some(button) = shown.iter_mut().find(|(_, a)| a.id == AbilityId::BURROW)
+            && let Some(exit) = book
+                .slots
+                .iter()
+                .enumerate()
+                .find(|(_, a)| a.id == AbilityId::UNBURROW && a.level > 0)
+        {
+            *button = exit;
+        }
+        let cap = bota_proto::game_limits::MAX_ABILITY_SLOTS;
+        for _ in 0..shown.len().saturating_sub(cap) {
+            if let Some(pos) = shown.iter().rposition(|(_, a)| {
+                a.id == AbilityId::SIDE_GUNNER
+                    || a.id == AbilityId::NOTHL_PROJECTION_END
+                    || a.id == AbilityId::FREEZING_FIELD_STOP
+                    || (bota_core::is_hero_innate(a.id)
+                        && bota_core::ability_def(a.id).is_none_or(|d| d.passive))
+            }) {
+                shown.remove(pos);
+            } else if self.drafted_kits.enabled
+                && matches!(
+                    shown.last().map(|(_, a)| a.id),
+                    Some(AbilityId::BURROW | AbilityId::UNBURROW)
+                )
+            {
+                shown.remove(shown.len() - 2);
+            } else {
+                shown.pop();
             }
-            shown.truncate(bota_proto::game_limits::MAX_ABILITY_SLOTS);
         }
         shown
+    }
+
+    /// A drafted Burrow button shows one of two book slots. Resolve the visible index
+    /// at order intake so an already queued cast keeps the ability it was issued for.
+    pub(super) fn resolve_view_order(
+        &self,
+        unit: Entity,
+        order: bota_proto::Order,
+    ) -> bota_proto::Order {
+        if self.drafted_kits.enabled
+            && let bota_proto::Order::Cast { slot, target } = order
+            && let Some(book) = self.abilities.get(unit)
+            && book
+                .slots
+                .iter()
+                .any(|a| a.id == AbilityId::UNBURROW && a.level > 0)
+            && let Some(&(index, _)) = self
+                .visible_ability_slots(unit, book)
+                .get(usize::from(slot.0))
+        {
+            return bota_proto::Order::Cast {
+                slot: bota_proto::AbilitySlot(index as u8),
+                target,
+            };
+        }
+        order
     }
     /// Everything showing on one entity: its active modifiers but those Dota
     /// hides, each with who put it on, while the viewer's units carry that
