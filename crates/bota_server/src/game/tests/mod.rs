@@ -26,6 +26,7 @@ mod bloodseeker;
 mod bottle;
 mod bounty;
 mod bounty_hunter;
+mod brewmaster;
 mod bristleback;
 mod broodmother;
 mod buildings;

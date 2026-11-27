@@ -56,6 +56,8 @@ fn ability_order_controls(effect: EffectId) -> ModFlags {
         // Tornado's lift is a cyclone, as Eul's is.
         Ef::HOOK_FOLLOWTHROUGH | Ef::INVOKER_TORNADO => ModFlags::STUNNED.and(ModFlags::MUTED),
         Ef::HOOKSHOT => ModFlags::STUNNED,
+        // The Storm Brewling's Cyclone lifts its target as the item's does.
+        Ef::STORM_CYCLONE => ModFlags::MUTED.and(ModFlags::STUNNED),
         _ => ModFlags::NONE,
     }
 }

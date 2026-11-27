@@ -244,6 +244,9 @@ impl World {
             }
             return;
         }
+        if self.cheat_for_substituted_hero(cmd, events) {
+            return;
+        }
         let Some(unit) = self.driven_by(cmd.slot, cmd.unit) else {
             return;
         };
@@ -726,6 +729,22 @@ impl World {
             && (self.owner_seat_of(unit) == Some(slot)
                 || self.controlled_seat(slot, named).is_some()))
         .then_some(unit)
+    }
+
+    /// A cheat naming nobody reaches a seat's hero hidden by a substitution, as it reaches a
+    /// dead one: no other order does.
+    fn cheat_for_substituted_hero(&mut self, cmd: &Command, events: &mut Vec<Event>) -> bool {
+        let Order::Cheat { cheat } = cmd.order else {
+            return false;
+        };
+        let hero = self.seat(cmd.slot).and_then(|seat| seat.unit);
+        let Some(hero) =
+            hero.filter(|&hero| cmd.unit.is_none() && self.specialist_substituted(hero))
+        else {
+            return false;
+        };
+        self.cheat(cmd.slot, Some(hero), cheat, events);
+        true
     }
 
     /// Whether an order is for a seat's hero while it lies dead: naming

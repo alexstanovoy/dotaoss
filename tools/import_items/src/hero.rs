@@ -233,6 +233,18 @@ fn unslotted_abilities(hero: &str) -> &'static [&'static str] {
         ],
         "npc_dota_hero_invoker" => &["forged_spirit_melting_strike"],
         "npc_dota_hero_chen" => &["chen_anoint"],
+        "npc_dota_hero_brewmaster" => &[
+            "brewmaster_earth_hurl_boulder",
+            "brewmaster_earth_pulverize",
+            "brewmaster_earth_spell_immunity",
+            "brewmaster_storm_dispel_magic",
+            "brewmaster_storm_cyclone",
+            "brewmaster_storm_wind_walk",
+            "brewmaster_fire_pull",
+            "brewmaster_fire_permanent_immolation",
+            "brewmaster_fire_phase",
+            "brewmaster_primal_split_cancel",
+        ],
         _ => &[],
     }
 }

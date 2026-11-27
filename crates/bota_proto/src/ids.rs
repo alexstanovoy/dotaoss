@@ -282,6 +282,8 @@ impl HeroId {
     pub const LONE_DRUID: HeroId = HeroId(123);
     /// Chen, the Holy Knight.
     pub const CHEN: HeroId = HeroId(124);
+    /// Brewmaster, Mangix.
+    pub const BREWMASTER: HeroId = HeroId(125);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1783,6 +1785,36 @@ impl AbilityId {
     pub const HAND_OF_GOD: AbilityId = AbilityId(880);
     /// A persuaded creep's Anoint (`chen_anoint`): makes it Chen's one Anointed Zealot.
     pub const ANOINT: AbilityId = AbilityId(881);
+    /// Brewmaster's Thunder Clap (`brewmaster_thunder_clap`): magical damage and a slow around him.
+    pub const THUNDER_CLAP: AbilityId = AbilityId(882);
+    /// Brewmaster's Cinder Brew (`brewmaster_cinder_brew`): douses an area, slowing; spell damage ignites the doused.
+    pub const CINDER_BREW: AbilityId = AbilityId(883);
+    /// Brewmaster's Drunken Brawler (`brewmaster_drunken_brawler`): cycles the Earth, Storm, Fire and Void stances.
+    pub const DRUNKEN_BRAWLER: AbilityId = AbilityId(884);
+    /// Brewmaster's innate Liquid Courage (`brewmaster_liquid_courage`): status resistance and speed after heavy damage.
+    pub const LIQUID_COURAGE: AbilityId = AbilityId(885);
+    /// Brewmaster's Primal Split (`brewmaster_primal_split`): splits into the Earth, Storm and Fire Brewlings.
+    pub const PRIMAL_SPLIT: AbilityId = AbilityId(886);
+    /// The Earth Brewling's Hurl Boulder (`brewmaster_earth_hurl_boulder`): a stunning magical projectile.
+    pub const HURL_BOULDER: AbilityId = AbilityId(887);
+    /// The Earth Brewling's Demolish (`brewmaster_earth_pulverize`): bonus damage to buildings.
+    pub const DEMOLISH: AbilityId = AbilityId(888);
+    /// The Earth Brewling's Earth Element (`brewmaster_earth_spell_immunity`): magic and status resistance.
+    pub const EARTH_ELEMENT: AbilityId = AbilityId(889);
+    /// The Storm Brewling's Dispel Magic (`brewmaster_storm_dispel_magic`): an area dispel that destroys summons.
+    pub const DISPEL_MAGIC: AbilityId = AbilityId(890);
+    /// The Storm Brewling's Cyclone (`brewmaster_storm_cyclone`): lifts an enemy out of the fight.
+    pub const STORM_CYCLONE: AbilityId = AbilityId(891);
+    /// The Storm Brewling's Wind Walk (`brewmaster_storm_wind_walk`): invisibility, speed and a bonus strike.
+    pub const WIND_WALK: AbilityId = AbilityId(892);
+    /// The Fire Brewling's Cinder Dash (`brewmaster_fire_pull`): drags a unit along a line, damaging enemies.
+    pub const CINDER_DASH: AbilityId = AbilityId(893);
+    /// The Fire Brewling's Permanent Immolation (`brewmaster_fire_permanent_immolation`): burns nearby enemies.
+    pub const PERMANENT_IMMOLATION: AbilityId = AbilityId(894);
+    /// The Fire Brewling's Permanent Phase (`brewmaster_fire_phase`): unobstructed movement and status resistance.
+    pub const PERMANENT_PHASE: AbilityId = AbilityId(895);
+    /// A Brewling's Scepter Cancel (`brewmaster_primal_split_cancel`): ends Primal Split early.
+    pub const PRIMAL_SPLIT_CANCEL: AbilityId = AbilityId(896);
 }
 
 /// Selects one purchasable item.
@@ -3837,6 +3869,26 @@ impl EffectId {
     pub const HOLY_PERSUASION_TELEPORT: EffectId = EffectId(1023);
     /// Chen's Anointed Zealot (`modifier_chen_anoint`).
     pub const ANOINT: EffectId = EffectId(1024);
+    /// Brewmaster's Thunder Clap slow (`modifier_brewmaster_thunder_clap`).
+    pub const THUNDER_CLAP: EffectId = EffectId(1025);
+    /// Brewmaster's Cinder Brew douse (`modifier_brewmaster_cinder_brew`).
+    pub const CINDER_BREW: EffectId = EffectId(1026);
+    /// Brewmaster's ignited Cinder Brew burn (`modifier_brewmaster_cinder_brew_ignite`).
+    pub const CINDER_BREW_IGNITE: EffectId = EffectId(1027);
+    /// Brewmaster's Drunken Brawler stance (`modifier_brewmaster_drunken_brawler`).
+    pub const DRUNKEN_BRAWLER: EffectId = EffectId(1028);
+    /// Brewmaster's Brewed Up stance amplification (`modifier_brewmaster_drunken_brawler_brewed_up`).
+    pub const BREWED_UP: EffectId = EffectId(1029);
+    /// Brewmaster's Liquid Courage (`modifier_brewmaster_liquid_courage`).
+    pub const LIQUID_COURAGE: EffectId = EffectId(1030);
+    /// The Earth Brewling's Earth Element (`modifier_brewmaster_earth_spell_immunity`).
+    pub const EARTH_ELEMENT: EffectId = EffectId(1031);
+    /// The Storm Brewling's Cyclone (`modifier_brewmaster_storm_cyclone`).
+    pub const STORM_CYCLONE: EffectId = EffectId(1032);
+    /// The Storm Brewling's Wind Walk (`modifier_brewmaster_storm_wind_walk`).
+    pub const WIND_WALK: EffectId = EffectId(1033);
+    /// The Fire Brewling's Permanent Phase (`modifier_brewmaster_fire_phase`).
+    pub const PERMANENT_PHASE: EffectId = EffectId(1034);
 }
 
 /// An index into a unit's ability slots, as listed in

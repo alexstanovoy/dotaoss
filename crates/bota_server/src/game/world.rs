@@ -283,6 +283,9 @@ world_tables! {
         /// Chen's delayed recalls, Anointed Zealots, and Scepter Hand of God channels.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub chen: crate::game::ChenState = crate::game::ChenState::default();
+        /// Brewmaster's stances, Liquid Courage windows, barrels in flight, and pending splits.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub brewmaster: crate::game::BrewmasterState = crate::game::BrewmasterState::default();
         /// Active Beastmaster Wild Axes flights, Raptor clocks, and Thunderhide clocks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub beastmaster: crate::game::BeastmasterState = crate::game::BeastmasterState::default();
@@ -2127,6 +2130,7 @@ impl World {
         self.on_damage_pugna(felt);
         self.on_damage_faceless_void(felt);
         self.on_damage_bane(felt);
+        self.on_damage_specialists(felt);
     }
 
     /// Answers the attacks that missed this tick.

@@ -1678,6 +1678,16 @@ fn every_specialist_modifier() -> Vec<ModifierKind> {
             EffectId::HOLY_PERSUASION,
             EffectId::HOLY_PERSUASION_TELEPORT,
             EffectId::ANOINT,
+            EffectId::THUNDER_CLAP,
+            EffectId::CINDER_BREW,
+            EffectId::CINDER_BREW_IGNITE,
+            EffectId::DRUNKEN_BRAWLER,
+            EffectId::BREWED_UP,
+            EffectId::LIQUID_COURAGE,
+            EffectId::EARTH_ELEMENT,
+            EffectId::STORM_CYCLONE,
+            EffectId::WIND_WALK,
+            EffectId::PERMANENT_PHASE,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

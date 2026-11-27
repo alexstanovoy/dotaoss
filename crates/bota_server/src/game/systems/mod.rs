@@ -21,6 +21,8 @@ mod batrider;
 mod beastmaster;
 mod bloodseeker;
 mod bounty_hunter;
+mod brewlings;
+mod brewmaster;
 mod bristleback;
 mod broodmother;
 mod bubble;

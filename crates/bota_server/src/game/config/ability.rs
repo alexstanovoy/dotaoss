@@ -1848,6 +1848,16 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         World::hand_of_god_ends
     ),
     cast_self!(AbilityId::ANOINT, cast_anoint),
+    cast_self!(AbilityId::THUNDER_CLAP, cast_thunder_clap),
+    cast_targeted!(AbilityId::CINDER_BREW, cast_cinder_brew),
+    cast_self!(AbilityId::DRUNKEN_BRAWLER, cast_drunken_brawler),
+    cast_self!(AbilityId::PRIMAL_SPLIT, cast_primal_split),
+    cast_targeted!(AbilityId::HURL_BOULDER, cast_hurl_boulder),
+    cast_targeted!(AbilityId::DISPEL_MAGIC, cast_dispel_magic),
+    cast_targeted!(AbilityId::STORM_CYCLONE, cast_storm_cyclone),
+    cast_self!(AbilityId::WIND_WALK, cast_wind_walk),
+    cast_targeted!(AbilityId::CINDER_DASH, cast_cinder_dash),
+    cast_self!(AbilityId::PRIMAL_SPLIT_CANCEL, cast_primal_split_cancel),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

@@ -1,0 +1,72 @@
+//! World-level deterministic state for Brewmaster: Drunken Brawler stances, Liquid Courage
+//! damage windows, Cinder Brew barrels in flight, and Primal Splits about to happen.
+//! Contributes zero bytes to `World`'s state hash when empty.
+
+use bota_proto::Vec2;
+
+use crate::engine::{Specimen, StateHash};
+use crate::game::Entity;
+
+/// Hard match-wide cap on each kind of Brewmaster entry.
+pub const MAX_BREWMASTER_ENTRIES: usize = 64;
+
+/// The four Drunken Brawler stances, in the order the active cycles them.
+pub const BRAWLER_STANCES: u8 = 4;
+
+/// One Drunken Brawler's stance and its Brewed Up timers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct BrawlerStance {
+    pub hero: Entity,
+    /// Earth, Storm, Fire, Void: zero to three.
+    pub stance: u8,
+    pub brewed_until: u32,
+    pub hangover_until: u32,
+}
+
+/// Damage counted toward Liquid Courage since its window opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct CourageWindow {
+    pub hero: Entity,
+    pub damage: i32,
+    pub window_until: u32,
+    pub ready_at: u32,
+}
+
+/// A Cinder Brew barrel on its way to where it was thrown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct CinderBarrel {
+    pub caster: Entity,
+    pub at: Vec2,
+    pub lands_at: u32,
+    pub level: u8,
+}
+
+/// A Primal Split between its cast and the Brewlings stepping out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct PendingSplit {
+    pub hero: Entity,
+    pub at_tick: u32,
+    pub level: u8,
+}
+
+/// Match-scoped Brewmaster runtime state. Emits zero bytes to `StateHash` when empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x97)]
+pub struct BrewmasterState {
+    pub stances: Vec<BrawlerStance>,
+    pub courage: Vec<CourageWindow>,
+    pub barrels: Vec<CinderBarrel>,
+    pub splits: Vec<PendingSplit>,
+}
+
+impl BrewmasterState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            stances,
+            courage,
+            barrels,
+            splits,
+        } = self;
+        stances.is_empty() && courage.is_empty() && barrels.is_empty() && splits.is_empty()
+    }
+}

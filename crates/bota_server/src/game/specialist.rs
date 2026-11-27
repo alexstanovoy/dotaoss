@@ -1131,6 +1131,32 @@ impl World {
         self.teardown_kez(unit);
         self.teardown_morphling(unit);
         self.teardown_chen(unit);
+        self.teardown_brewmaster(unit);
+    }
+
+    /// Ends `original`'s substitution at this tick: it returns as it would at its expiry.
+    pub(crate) fn expire_substitution(&mut self, original: Entity) -> bool {
+        let tick = self.tick;
+        let Some(active) = self
+            .specialist
+            .substitutions
+            .iter_mut()
+            .find(|active| active.group.original == original)
+        else {
+            return false;
+        };
+        active.group.expires_at = active.group.expires_at.min(tick);
+        true
+    }
+
+    /// The specialist kits' reactions to the blows of one damage step.
+    pub(crate) fn on_damage_specialists(&mut self, felt: &[crate::game::Landed]) {
+        self.on_damage_brewmaster(felt);
+    }
+
+    /// The specialist kits' reactions to an attack that landed.
+    pub(crate) fn on_attack_landed_specialists(&mut self, by: Entity, on: Entity) {
+        self.on_attack_landed_brewling(by, on);
     }
 
     fn detach_specialist_groups(&mut self, unit: Entity, retire: &mut Vec<Entity>) -> bool {

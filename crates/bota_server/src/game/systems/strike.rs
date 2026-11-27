@@ -979,6 +979,10 @@ impl World {
                 boost.critical = true;
             }
             self.roll_blade_dance(attacker, on, boost);
+            if let Some(mult) = self.drunken_brawler_crit(attacker, on) {
+                boost.crit_pct = boost.crit_pct.max(mult);
+                boost.critical = true;
+            }
             if !self.wears_illusion(attacker)
                 && self.modifiers.get(attacker).is_some_and(|m| {
                     m.active().any(|h| {
@@ -1396,6 +1400,7 @@ impl World {
                 self.on_attack_landed_lycan(by, on, blow);
                 self.on_attack_landed_beastmaster(by, on);
                 self.on_attack_landed_broodmother(by, on);
+                self.on_attack_landed_specialists(by, on);
             }
             self.on_attack_landed_techies(by, on);
             if self.wears_fountain_passive(by) {

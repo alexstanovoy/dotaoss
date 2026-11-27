@@ -42,6 +42,7 @@ pub mod batrider;
 pub mod beastmaster;
 pub mod bloodseeker;
 pub mod bounty_hunter;
+pub mod brewmaster;
 pub mod bristleback;
 pub mod broodmother;
 pub mod centaur;
@@ -297,6 +298,7 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     arc_warden::HERO,
     lone_druid::HERO,
     chen::HERO,
+    brewmaster::HERO,
 ];
 
 pub use antimage::ANTIMAGE;
@@ -336,6 +338,7 @@ pub use riki::{
     tricks_of_the_trade_damage,
 };
 
+pub use brewmaster::{BREWLING_KITS, BREWLING_UNITS, BREWMASTER};
 pub use chen::CHEN;
 pub use crystal_maiden::{
     CRYSTAL_CLONE_UNIT, CRYSTAL_MAIDEN, CRYSTAL_MAIDEN_TALENTS, brilliance_aura_regen_hundredths,
