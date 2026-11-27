@@ -72,6 +72,7 @@ mod tournament;
 mod vec_env;
 pub mod workers;
 
+pub use bota_server::local::LocalMessage;
 pub use error::GymError;
 #[cfg(feature = "simulation")]
 pub use game::{

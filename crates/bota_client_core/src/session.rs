@@ -148,6 +148,46 @@ pub enum SessionEnd {
     Aborted,
 }
 
+/// A team projection checked once against the match terms before fanout to its seats.
+#[derive(Clone, Debug)]
+pub struct SharedTeamView {
+    statics: Arc<MatchStatic>,
+    view: Arc<WorldView>,
+}
+
+impl SharedTeamView {
+    /// Validates an authoritative team projection for sessions that share this match descriptor.
+    pub fn new(statics: &Arc<MatchStatic>, view: Arc<WorldView>) -> Result<Self, SessionError> {
+        if !matches!(view.viewer, Some(Team::Radiant | Team::Dire)) {
+            return Err(SessionError::Stream(
+                "a shared view requires a playable team",
+            ));
+        }
+        let expect = validate::Expect {
+            statics,
+            owner: None,
+            hero: None,
+            current_tick: None,
+            last_event_tick: None,
+        };
+        validate::snapshot(&expect, &view)?;
+        Ok(Self {
+            statics: Arc::clone(statics),
+            view,
+        })
+    }
+
+    /// The team entitled to this projection.
+    pub fn team(&self) -> Team {
+        self.view.viewer.expect("a validated team view")
+    }
+
+    /// The tick of the projection.
+    pub fn tick(&self) -> u32 {
+        self.view.tick
+    }
+}
+
 /// The state of one client's match.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClientSession {
@@ -156,8 +196,8 @@ pub struct ClientSession {
     owner: Option<Owner>,
     /// The hero the seat must play, when it must play one.
     hero: Option<HeroId>,
-    current: Option<WorldView>,
-    previous: Option<WorldView>,
+    current: Option<Arc<WorldView>>,
+    previous: Option<Arc<WorldView>>,
     tracks: Tracks,
     memory: BodyMemory,
     missiles: Missiles,
@@ -419,12 +459,7 @@ impl ClientSession {
         mut view: WorldView,
         obs: &mut O,
     ) -> Result<Ingested, IngestError<O::Error>> {
-        if self.strict() && self.stream.pending_tick.is_some() {
-            return Err(SessionError::Stream(
-                "server sent Snapshot before completing the previous tick",
-            )
-            .into());
-        }
+        self.check_snapshot_pending()?;
         validate::snapshot(&self.expectations(), &view)?;
         let tick = view.tick;
         obs.prepare(&mut view).map_err(IngestError::Observer)?;
@@ -432,6 +467,41 @@ impl ClientSession {
             return Err(SessionError::Stream("an observer changed the snapshot's tick").into());
         }
         validate::reshaped(&self.expectations(), &view)?;
+        self.fold_validated_snapshot(Arc::new(view), obs)
+    }
+
+    /// Folds an immutable in-process team projection. The seat's stream and own-state checks
+    /// still run, and private messages go through [`Self::ingest`] on that seat alone.
+    ///
+    /// This path runs no observer hooks. Use [`Self::ingest_snapshot`] for observer hooks.
+    pub fn ingest_shared_team_view(
+        &mut self,
+        shared: &SharedTeamView,
+    ) -> Result<Ingested, SessionError> {
+        if !Arc::ptr_eq(&self.statics, &shared.statics) {
+            return Err(SessionError::Stream("shared view belongs to another match"));
+        }
+        self.stream.without_snapshot = 0;
+        self.check_snapshot_pending()?;
+        validate::shared_seat(&self.expectations(), &shared.view)?;
+        self.fold_validated_snapshot(Arc::clone(&shared.view), &mut ())
+            .map_err(Into::into)
+    }
+
+    fn check_snapshot_pending(&self) -> Result<(), SessionError> {
+        if self.strict() && self.stream.pending_tick.is_some() {
+            return Err(SessionError::Stream(
+                "server sent Snapshot before completing the previous tick",
+            ));
+        }
+        Ok(())
+    }
+
+    fn fold_validated_snapshot<O: Observer>(
+        &mut self,
+        view: Arc<WorldView>,
+        obs: &mut O,
+    ) -> Result<Ingested, IngestError<O::Error>> {
         let viewer_changed = self
             .current
             .as_ref()
@@ -663,7 +733,7 @@ impl ClientSession {
         );
         self.scan.take(events, game_tick);
         self.neutral
-            .take(events, self.current.as_ref(), self.viewer());
+            .take(events, self.current.as_deref(), self.viewer());
         for event in events {
             // What is restated every batch would crowd out what happened.
             if matches!(
@@ -765,13 +835,13 @@ impl ClientSession {
     /// The latest folded snapshot.
     #[inline]
     pub fn current(&self) -> Option<&WorldView> {
-        self.current.as_ref()
+        self.current.as_deref()
     }
 
     /// The snapshot before the latest.
     #[inline]
     pub fn previous(&self) -> Option<&WorldView> {
-        self.previous.as_ref()
+        self.previous.as_deref()
     }
 
     /// Own scoreboard row from the current snapshot.

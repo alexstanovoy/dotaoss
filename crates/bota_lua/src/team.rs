@@ -13,6 +13,8 @@ use crate::{
 };
 
 mod chat;
+mod local;
+pub use local::LocalSeatTick;
 
 const MAX_SCRIPTS: usize = 128;
 const MAX_DIAGNOSTICS: usize = 64;

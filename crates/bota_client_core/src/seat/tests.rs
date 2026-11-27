@@ -183,3 +183,174 @@ fn scenery_after_the_match_start_is_a_stream_error() {
         "server sent Scenery after MatchStart"
     );
 }
+
+fn team_pick(index: u8) -> Pick {
+    Pick {
+        slot: SlotId(index),
+        team: if index < 5 { Team::Radiant } else { Team::Dire },
+        hero: HeroId::PUDGE,
+    }
+}
+
+fn team_view(statics: &crate::MatchStatic, team: Team, tick: u32) -> bota_proto::WorldView {
+    let players = statics
+        .roster()
+        .iter()
+        .map(|pick| {
+            let friendly = pick.team == team;
+            bota_proto::PlayerView {
+                slot: pick.slot,
+                team: pick.team,
+                hero: pick.hero,
+                unit: None,
+                level: 1,
+                xp: 0,
+                gold: friendly.then_some(600),
+                stash: friendly.then(Vec::new),
+                kit: None,
+                kills: 0,
+                deaths: 0,
+                assists: 0,
+                last_hits: 0,
+                denies: 0,
+                respawn_left: 1,
+                creep_score: None,
+                seen_at: friendly.then_some(tick),
+                backpack: None,
+                bought_back_at: None,
+                buyback: None,
+                upgrades: None,
+                scepter_active: None,
+                current_net_worth: None,
+                courier_bag: None,
+            }
+        })
+        .collect();
+    bota_proto::WorldView {
+        tick,
+        viewer: Some(team),
+        players,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn ten_sessions_share_team_views_with_wire_parity_and_two_frame_retention() {
+    use crate::{ClientSession, MatchStatic, SharedTeamView};
+    use bota_proto::{LEN_PREFIX, decode_payload, encode_frame_to_vec};
+    use std::sync::Arc;
+
+    let mut match_info = info(Vec::new());
+    match_info.picks = (0..10).map(team_pick).collect();
+    let statics = MatchStatic::new(&match_info).unwrap();
+    let mut local: Vec<_> = statics
+        .roster()
+        .iter()
+        .map(|pick| {
+            ClientSession::seat(statics.clone(), pick.slot, None, SessionOptions::default())
+                .unwrap()
+        })
+        .collect();
+    let mut wire = local.clone();
+    let mut history = Vec::new();
+    for tick in 1..=8 {
+        for team in [Team::Radiant, Team::Dire] {
+            let view = Arc::new(team_view(&statics, team, tick));
+            let shared = SharedTeamView::new(&statics, view.clone()).unwrap();
+            let bytes = encode_frame_to_vec(&ServerMsg::Snapshot {
+                view: (*view).clone(),
+            })
+            .unwrap();
+            for (local, wire) in local
+                .iter_mut()
+                .zip(&mut wire)
+                .filter(|(seat, _)| seat.team() == team)
+            {
+                assert_eq!(
+                    local.ingest_shared_team_view(&shared).unwrap(),
+                    wire.ingest(decode_payload(&bytes[LEN_PREFIX..]).unwrap(), &mut ())
+                        .unwrap(),
+                );
+                let end = ServerMsg::Events {
+                    tick,
+                    events: vec![],
+                };
+                assert_eq!(
+                    local.ingest(end.clone(), &mut ()),
+                    wire.ingest(end, &mut ())
+                );
+                assert_eq!(local, wire);
+                assert!(core::ptr::eq(local.current().unwrap(), view.as_ref()));
+            }
+            let other = local.iter_mut().find(|seat| seat.team() != team).unwrap();
+            assert_eq!(
+                other.ingest_shared_team_view(&shared),
+                Err(SessionError::WrongViewer(Some(team), other.team())),
+            );
+            drop(shared);
+            assert_eq!(Arc::strong_count(&view), 6);
+            history.push((tick, Arc::downgrade(&view)));
+        }
+        assert!(
+            history
+                .iter()
+                .all(|(at, view)| view.strong_count() == if *at + 1 < tick { 0 } else { 5 })
+        );
+    }
+}
+
+#[test]
+fn a_shared_team_view_rejects_enemy_private_fields_before_fanout() {
+    let mut match_info = info(Vec::new());
+    match_info.picks = (0..10).map(team_pick).collect();
+    let statics = crate::MatchStatic::new(&match_info).unwrap();
+    let mut view = team_view(&statics, Team::Radiant, 1);
+    view.players[5].gold = Some(700);
+    assert_eq!(
+        crate::SharedTeamView::new(&statics, view.into()).unwrap_err(),
+        SessionError::Stream("a side's view tells what the other side keeps to itself"),
+    );
+}
+
+#[test]
+fn a_shared_team_view_is_bound_to_the_match_descriptor_instance() {
+    use crate::{ClientSession, MatchStatic, SharedTeamView};
+
+    let match_info = info(Vec::new());
+    let statics = MatchStatic::new(&match_info).unwrap();
+    let other = MatchStatic::new(&match_info).unwrap();
+    let shared = SharedTeamView::new(&other, team_view(&other, Team::Radiant, 1).into()).unwrap();
+    let mut seat =
+        ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+    assert_eq!(
+        seat.ingest_shared_team_view(&shared).unwrap_err(),
+        SessionError::Stream("shared view belongs to another match"),
+    );
+}
+
+#[test]
+fn a_snapshot_without_a_viewer_cannot_be_shared_as_a_team_view() {
+    use crate::{MatchStatic, SharedTeamView};
+
+    let statics = MatchStatic::new(&info(Vec::new())).unwrap();
+    let mut view = team_view(&statics, Team::Radiant, 1);
+    view.viewer = None;
+    assert_eq!(
+        SharedTeamView::new(&statics, view.into()).unwrap_err(),
+        SessionError::Stream("a shared view requires a playable team"),
+    );
+}
+
+#[test]
+fn a_spectator_cannot_ingest_a_shared_team_view() {
+    use crate::{ClientSession, MatchStatic, SharedTeamView};
+
+    let statics = MatchStatic::new(&info(Vec::new())).unwrap();
+    let shared =
+        SharedTeamView::new(&statics, team_view(&statics, Team::Radiant, 1).into()).unwrap();
+    let mut spectator = ClientSession::spectator(statics, SessionOptions::default());
+    assert_eq!(
+        spectator.ingest_shared_team_view(&shared).unwrap_err(),
+        SessionError::Stream("a shared team view requires a seat"),
+    );
+}

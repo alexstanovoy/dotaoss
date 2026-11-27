@@ -42,19 +42,7 @@ pub(crate) fn reshaped(expect: &Expect<'_>, view: &WorldView) -> Result<(), Sess
 }
 
 pub(crate) fn snapshot(expect: &Expect<'_>, view: &WorldView) -> Result<(), SessionError> {
-    if let Some(owner) = expect.owner
-        && view.viewer != Some(owner.team)
-    {
-        return Err(SessionError::WrongViewer(view.viewer, owner.team));
-    }
-    if let Some(current) = expect.current_tick
-        && view.tick <= current
-    {
-        return Err(SessionError::SnapshotTick {
-            incoming: view.tick,
-            current,
-        });
-    }
+    snapshot_header(expect, view)?;
     snapshot_limits(view)?;
     lairs(expect, view)?;
     seen_by(view)?;
@@ -73,6 +61,32 @@ pub(crate) fn snapshot(expect: &Expect<'_>, view: &WorldView) -> Result<(), Sess
         Some(owner) => own_state(owner, expect.hero, view),
         None => Ok(()),
     }
+}
+
+pub(super) fn shared_seat(expect: &Expect<'_>, view: &WorldView) -> Result<(), SessionError> {
+    let Some(owner) = expect.owner else {
+        return Err(SessionError::Stream("a shared team view requires a seat"));
+    };
+    snapshot_header(expect, view)?;
+    skipped_after(expect, view)?;
+    own_state(owner, expect.hero, view)
+}
+
+fn snapshot_header(expect: &Expect<'_>, view: &WorldView) -> Result<(), SessionError> {
+    if let Some(owner) = expect.owner
+        && view.viewer != Some(owner.team)
+    {
+        return Err(SessionError::WrongViewer(view.viewer, owner.team));
+    }
+    if let Some(current) = expect.current_tick
+        && view.tick <= current
+    {
+        return Err(SessionError::SnapshotTick {
+            incoming: view.tick,
+            current,
+        });
+    }
+    Ok(())
 }
 
 /// Which sides see what is told in a view of the whole map alone: a side's
@@ -192,17 +206,14 @@ pub(crate) fn events(
 /// the snapshot; their events bounded. A gap need not be told.
 fn skipped_ticks(expect: &Expect<'_>, view: &WorldView) -> Result<(), SessionError> {
     let skipped = &view.skipped_ticks;
-    let after = expect.current_tick.max(expect.last_event_tick);
     if !skipped.windows(2).all(|pair| pair[0].tick < pair[1].tick)
         || skipped.last().is_some_and(|last| last.tick >= view.tick)
-        || skipped
-            .first()
-            .is_some_and(|first| after.is_some_and(|after| first.tick <= after))
     {
         return Err(SessionError::SkippedTicks {
             incoming: view.tick,
         });
     }
+    skipped_after(expect, view)?;
     for skipped in skipped {
         check_limit(
             "skipped tick events",
@@ -210,6 +221,20 @@ fn skipped_ticks(expect: &Expect<'_>, view: &WorldView) -> Result<(), SessionErr
             MAX_EVENTS_PER_BATCH,
         )?;
         restoration_reports(&skipped.events)?;
+    }
+    Ok(())
+}
+
+fn skipped_after(expect: &Expect<'_>, view: &WorldView) -> Result<(), SessionError> {
+    if let Some(after) = expect.current_tick.max(expect.last_event_tick)
+        && view
+            .skipped_ticks
+            .first()
+            .is_some_and(|first| first.tick <= after)
+    {
+        return Err(SessionError::SkippedTicks {
+            incoming: view.tick,
+        });
     }
     Ok(())
 }

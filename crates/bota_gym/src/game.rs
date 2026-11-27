@@ -51,7 +51,7 @@ use bota_proto::{
 };
 use bota_replay::meta::{Meta, Recorder};
 use bota_server::game::{Command, Entity, Event, MatchConfig, World};
-use bota_server::local::{LocalError, LocalMatch, LocalStep};
+use bota_server::local::{LocalError, LocalMatch, LocalMessage, LocalSharedStep, wire_streams};
 
 use crate::GymError;
 use crate::spec::{MAX_DEATH_LIMIT_OVERRIDE, MAX_SETUP_CHEATS, MAX_TICK_LIMIT, MatchSpec};
@@ -133,7 +133,7 @@ impl Advance {
 }
 
 struct CompletedTick {
-    step: LocalStep,
+    step: LocalSharedStep,
     winner: Option<Team>,
 }
 
@@ -171,6 +171,11 @@ impl<A: Access> Game<A> {
     /// cheats; returns each seat's stream so far: `MatchStart`, the first `Snapshot` and
     /// `Events`, then every setup tick's stream as the seat's connection would carry it.
     pub fn new(spec: &MatchSpec) -> Result<(Self, Vec<Vec<ServerMsg>>), GymError> {
+        Self::new_shared(spec).map(|(game, opening)| (game, wire_streams(opening)))
+    }
+
+    /// Opens a game with one immutable snapshot per team on each opening and setup tick.
+    pub fn new_shared(spec: &MatchSpec) -> Result<(Self, Vec<Vec<LocalMessage>>), GymError> {
         validate(spec)?;
         if spec.record_meta && !A::PRIVILEGED {
             return Err(GymError::Config(
@@ -178,15 +183,14 @@ impl<A: Access> Game<A> {
             ));
         }
         let config = match_config(spec);
-        let (local, mut opening) = if spec.record_meta {
-            LocalMatch::new_recorded(&config, &spec.order_delays)
-        } else {
-            LocalMatch::new(&config, &spec.order_delays)
-        }
-        .map_err(local_error)?;
+        let (local, mut opening) =
+            LocalMatch::new_shared(&config, &spec.order_delays, spec.record_meta)
+                .map_err(local_error)?;
         let mut recorder = spec.record_meta.then(Recorder::new);
-        if let Some(recorder) = &mut recorder {
-            recorder.push(&ReplayRecord::Msg(opening[0][0].clone()));
+        if let Some(recorder) = &mut recorder
+            && let LocalMessage::Wire(start) = &opening[0][0]
+        {
+            recorder.push(&ReplayRecord::Msg((**start).clone()));
         }
         // The opening and the setup ticks must leave the policy at least one tick.
         let setup_ticks = if spec.setup.is_empty() {
@@ -212,14 +216,17 @@ impl<A: Access> Game<A> {
         };
         game.record();
         for (seat, stream) in opening.iter().enumerate() {
-            if !matches!(stream.first(), Some(ServerMsg::MatchStart { .. })) {
+            if !matches!(
+                stream.first().and_then(LocalMessage::as_wire),
+                Some(ServerMsg::MatchStart { .. })
+            ) {
                 return Err(GymError::Stream {
                     seat,
                     problem: "the opening does not begin with MatchStart",
                 });
             }
         }
-        let tail: Vec<&[ServerMsg]> = opening.iter().map(|stream| &stream[1..]).collect();
+        let tail: Vec<&[LocalMessage]> = opening.iter().map(|stream| &stream[1..]).collect();
         if validate_tick(&tail)?.is_some() {
             return Err(GymError::SetupEnded);
         }
@@ -231,7 +238,11 @@ impl<A: Access> Game<A> {
 
     /// Gives every setup cheat at once, steps until each is due and appends those ticks to
     /// the seats' streams.
-    fn set_up(&mut self, spec: &MatchSpec, opening: &mut [Vec<ServerMsg>]) -> Result<(), GymError> {
+    fn set_up(
+        &mut self,
+        spec: &MatchSpec,
+        opening: &mut [Vec<LocalMessage>],
+    ) -> Result<(), GymError> {
         let seen = self.local.tick();
         let mut given: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); self.seats];
         for (index, setup) in spec.setup.iter().enumerate() {
@@ -247,21 +258,25 @@ impl<A: Access> Game<A> {
         for tick in 0..=spec.longest_delay() {
             let orders = if tick == 0 { &given } else { &empty };
             let slices: Vec<&[OutgoingOrder]> = orders.iter().map(Vec::as_slice).collect();
-            let streams = self.local.step(&slices).map_err(local_error)?;
+            let streams = self
+                .local
+                .step_shared(&slices, &[])
+                .map_err(local_error)?
+                .streams;
             self.record();
-            let views: Vec<&[ServerMsg]> = streams.iter().map(Vec::as_slice).collect();
+            let views: Vec<&[LocalMessage]> = streams.iter().map(Vec::as_slice).collect();
             if validate_tick(&views)?.is_some() {
                 return Err(GymError::SetupEnded);
             }
             for (seat, (stream, told)) in opening.iter_mut().zip(streams).enumerate() {
                 for message in told {
-                    if let ServerMsg::OrderRejected { seq, reason } = message
-                        && seq >= SETUP_SEQ
+                    if let Some(ServerMsg::OrderRejected { seq, reason }) = message.as_wire()
+                        && *seq >= SETUP_SEQ
                     {
                         return Err(GymError::SetupRejected {
                             seat,
-                            index: (seq - SETUP_SEQ) as usize,
-                            reason,
+                            index: (*seq - SETUP_SEQ) as usize,
+                            reason: *reason,
                         });
                     }
                     stream.push(message);
@@ -303,6 +318,15 @@ impl<A: Access> Game<A> {
         orders: &[&[OutgoingOrder]],
         lines: &[&[Line]],
     ) -> Result<Vec<Vec<ServerMsg>>, GymError> {
+        self.step_shared(orders, lines).map(wire_streams)
+    }
+
+    /// Like [`Self::step_with_lines`], with shared team snapshots and slot-ordered messages.
+    pub fn step_shared(
+        &mut self,
+        orders: &[&[OutgoingOrder]],
+        lines: &[&[Line]],
+    ) -> Result<Vec<Vec<LocalMessage>>, GymError> {
         self.step_told(orders, lines).map(|tick| tick.step.streams)
     }
 
@@ -325,20 +349,19 @@ impl<A: Access> Game<A> {
                 len: batch.len(),
             });
         }
-        let step = self
-            .local
-            .step_with_lines(orders, lines)
-            .map_err(local_error)?;
+        let step = self.local.step_shared(orders, lines).map_err(local_error)?;
         let streams = &step.streams;
         self.record();
-        let views: [&[ServerMsg]; MAX_SEATS] =
+        let views: [&[LocalMessage]; MAX_SEATS] =
             core::array::from_fn(|seat| streams.get(seat).map_or(&[][..], Vec::as_slice));
         let winner = validate_tick(&views[..self.seats])?;
         if let Some(winner) = winner {
-            let stats = streams[0].iter().find_map(|message| match message {
-                ServerMsg::MatchOver { stats, .. } => Some(stats.clone()),
-                _ => None,
-            });
+            let stats = streams[0]
+                .iter()
+                .find_map(|message| match message.as_wire() {
+                    Some(ServerMsg::MatchOver { stats, .. }) => Some(stats.clone()),
+                    _ => None,
+                });
             self.result = Some((winner, stats.expect("a validated ending tells MatchOver")));
         }
         Ok(CompletedTick { step, winner })
@@ -376,6 +399,19 @@ impl<A: Access> Game<A> {
         ticks: u32,
         mut each_tick: impl FnMut(Vec<Vec<ServerMsg>>) -> Result<(), E>,
     ) -> Result<Advance, E> {
+        self.advance_shared(orders, lines, ticks, |streams| {
+            each_tick(wire_streams(streams))
+        })
+    }
+
+    /// Like [`Self::advance_with_lines`], passing immutable team snapshots through to the caller.
+    pub fn advance_shared<E: From<GymError>>(
+        &mut self,
+        orders: &[&[OutgoingOrder]],
+        lines: &[&[Line]],
+        ticks: u32,
+        mut each_tick: impl FnMut(Vec<Vec<LocalMessage>>) -> Result<(), E>,
+    ) -> Result<Advance, E> {
         self.advance_ticks(orders, lines, ticks, |step, _| each_tick(step.streams))
     }
 
@@ -384,7 +420,7 @@ impl<A: Access> Game<A> {
         orders: &[&[OutgoingOrder]],
         lines: &[&[Line]],
         ticks: u32,
-        mut each_tick: impl FnMut(LocalStep, &LocalMatch) -> Result<(), E>,
+        mut each_tick: impl FnMut(LocalSharedStep, &LocalMatch) -> Result<(), E>,
     ) -> Result<Advance, E> {
         if !(1..=MAX_ADVANCE_TICKS).contains(&ticks) {
             return Err(GymError::Config("advance ticks must be 1..=MAX_ADVANCE_TICKS").into());
@@ -486,7 +522,12 @@ impl Game<Privileged> {
         mut each_tick: impl FnMut(Vec<Vec<ServerMsg>>, Truth<'_>, &[Event], &[Command]) -> Result<(), E>,
     ) -> Result<Advance, E> {
         self.advance_ticks(orders, &[], ticks, |step, local| {
-            each_tick(step.streams, Truth { local }, &step.events, &step.orders)
+            each_tick(
+                wire_streams(step.streams),
+                Truth { local },
+                &step.events,
+                &step.orders,
+            )
         })
     }
 
@@ -649,7 +690,7 @@ fn local_error(error: LocalError) -> GymError {
 /// match ended: per seat, its rejections, then `Snapshot` and `Events` of one tick (absent only
 /// on the tick that ends the match without advancing it), then `MatchOver` or nothing; every
 /// seat told the same ending.
-fn validate_tick(streams: &[&[ServerMsg]]) -> Result<Option<Team>, GymError> {
+fn validate_tick(streams: &[&[LocalMessage]]) -> Result<Option<Team>, GymError> {
     let mut ending: Option<Option<Team>> = None;
     for (seat, messages) in streams.iter().enumerate() {
         let problem = |problem| GymError::Stream { seat, problem };
@@ -657,28 +698,27 @@ fn validate_tick(streams: &[&[ServerMsg]]) -> Result<Option<Team>, GymError> {
             .iter()
             .take_while(|message| {
                 matches!(
-                    message,
-                    ServerMsg::OrderRejected { .. }
-                        | ServerMsg::Heard(_)
-                        | ServerMsg::SayRefused { .. }
+                    message.as_wire(),
+                    Some(
+                        ServerMsg::OrderRejected { .. }
+                            | ServerMsg::Heard(_)
+                            | ServerMsg::SayRefused { .. }
+                    )
                 )
             })
             .count();
-        let (snapshot, rest) = match &messages[answered..] {
+        let (tick, rest) = match &messages[answered..] {
             [
-                ServerMsg::Snapshot { view },
-                ServerMsg::Events { tick, .. },
+                LocalMessage::Snapshot(view),
+                LocalMessage::Events { tick, .. },
                 rest @ ..,
-            ] if view.tick == *tick => (true, rest),
-            rest => (false, rest),
+            ] if view.tick == *tick => (Some(*tick), rest),
+            rest => (None, rest),
         };
-        let winner = match rest {
-            [] if snapshot => None,
-            [ServerMsg::MatchOver { winner, stats }] => {
-                if let [ServerMsg::Snapshot { view }, ..] = &messages[answered..]
-                    && snapshot
-                    && stats.duration != view.tick
-                {
+        let winner = match (rest, rest.first().and_then(LocalMessage::as_wire)) {
+            ([], _) if tick.is_some() => None,
+            ([_], Some(ServerMsg::MatchOver { winner, stats })) => {
+                if tick.is_some_and(|tick| stats.duration != tick) {
                     return Err(problem("MatchOver's duration is not the tick's"));
                 }
                 Some(*winner)
@@ -703,6 +743,26 @@ fn validate_tick(streams: &[&[ServerMsg]]) -> Result<Option<Team>, GymError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn validate_wire_tick(streams: &[&[ServerMsg]]) -> Result<Option<Team>, GymError> {
+        let local: Vec<Vec<_>> = streams
+            .iter()
+            .map(|stream| {
+                stream
+                    .iter()
+                    .cloned()
+                    .map(|message| match message {
+                        ServerMsg::Snapshot { view } => {
+                            LocalMessage::Snapshot(std::sync::Arc::new(view))
+                        }
+                        ServerMsg::Events { tick, events } => LocalMessage::Events { tick, events },
+                        other => LocalMessage::wire(other),
+                    })
+                    .collect()
+            })
+            .collect();
+        validate_tick(&local.iter().map(Vec::as_slice).collect::<Vec<_>>())
+    }
 
     fn tick_of(game: &mut Game<Privileged>) -> Vec<ServerMsg> {
         game.step(&[None, None]).expect("a tick").remove(0)
@@ -770,25 +830,25 @@ mod tests {
         let spec = MatchSpec::new(bota_core::MAP2_ID, picks, 5, 1_000);
         let (mut game, _) = Game::<Privileged>::new(&spec).expect("a game");
         let good = tick_of(&mut game);
-        assert_eq!(validate_tick(&[&good, &good]), Ok(None));
+        assert_eq!(validate_wire_tick(&[&good, &good]), Ok(None));
         let over = ServerMsg::MatchOver {
             winner: Team::Dire,
             stats: game.truth().stats(),
         };
         let mut ended = good.clone();
         ended.push(over.clone());
-        assert_eq!(validate_tick(&[&ended, &ended]), Ok(Some(Team::Dire)));
+        assert_eq!(validate_wire_tick(&[&ended, &ended]), Ok(Some(Team::Dire)));
         let refused = |problem| Err(GymError::Stream { seat: 1, problem });
         assert_eq!(
-            validate_tick(&[&ended, &good]),
+            validate_wire_tick(&[&ended, &good]),
             refused("seats were told different endings")
         );
         let contract = "not rejections, Snapshot, Events of one tick, MatchOver";
         let mut reordered = ended.clone();
         reordered.swap(1, 2);
-        assert_eq!(validate_tick(&[&ended, &reordered]), refused(contract));
-        assert_eq!(validate_tick(&[&good, &good[..1]]), refused(contract));
-        assert_eq!(validate_tick(&[&good, &[]]), refused(contract));
+        assert_eq!(validate_wire_tick(&[&ended, &reordered]), refused(contract));
+        assert_eq!(validate_wire_tick(&[&good, &good[..1]]), refused(contract));
+        assert_eq!(validate_wire_tick(&[&good, &[]]), refused(contract));
         let mut late = good.clone();
         late.push(ServerMsg::MatchOver {
             winner: Team::Dire,
@@ -798,12 +858,12 @@ mod tests {
             },
         });
         assert_eq!(
-            validate_tick(&[&ended, &late]),
+            validate_wire_tick(&[&ended, &late]),
             refused("MatchOver's duration is not the tick's")
         );
         // The tick that ends a match without advancing it tells only the ending.
         assert_eq!(
-            validate_tick(&[std::slice::from_ref(&over); 2]),
+            validate_wire_tick(&[std::slice::from_ref(&over); 2]),
             Ok(Some(Team::Dire))
         );
     }

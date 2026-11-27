@@ -6,6 +6,7 @@
 //! a seat learns nothing here it would not learn from a server.
 
 use core::fmt;
+use std::sync::Arc;
 
 use bota_proto::{
     EventKind, Heard, Line, OutgoingOrder, ReplayRecord, ServerMsg, SlotId, Speaker, Team,
@@ -87,6 +88,75 @@ pub struct LocalStep {
     pub orders: Vec<Command>,
 }
 
+/// A message for a local seat. Teammates receive the same immutable snapshot allocation.
+pub enum LocalMessage {
+    /// The immutable snapshot shared by the seats of one team.
+    Snapshot(Arc<WorldView>),
+    /// The events this team was told for the snapshot's tick.
+    Events { tick: u32, events: Vec<EventKind> },
+    /// A message other than a snapshot or an event batch, as told to this seat.
+    Wire(Box<ServerMsg>),
+}
+
+impl LocalMessage {
+    /// Wraps a message other than a snapshot or an event batch.
+    pub fn wire(message: ServerMsg) -> Self {
+        debug_assert!(!matches!(
+            &message,
+            ServerMsg::Snapshot { .. } | ServerMsg::Events { .. }
+        ));
+        Self::Wire(Box::new(message))
+    }
+
+    /// Borrows the message in the [`Self::Wire`] variant, if present.
+    pub fn as_wire(&self) -> Option<&ServerMsg> {
+        match self {
+            Self::Wire(message) => Some(message),
+            _ => None,
+        }
+    }
+
+    /// Converts this to a wire message, cloning a snapshot if it has another owner.
+    pub fn into_wire(self) -> ServerMsg {
+        match self {
+            Self::Snapshot(view) => ServerMsg::Snapshot {
+                view: Arc::unwrap_or_clone(view),
+            },
+            Self::Events { tick, events } => ServerMsg::Events { tick, events },
+            Self::Wire(message) => *message,
+        }
+    }
+}
+
+/// A tick's slot-ordered local streams and authoritative facts.
+pub struct LocalSharedStep {
+    /// Each seat's filtered stream in slot order, including any private messages.
+    pub streams: Vec<Vec<LocalMessage>>,
+    /// All authoritative world events for the tick.
+    pub events: Vec<Event>,
+    /// Orders released for application, including those refused on application.
+    pub orders: Vec<Command>,
+}
+
+impl LocalSharedStep {
+    /// Converts the seat streams to wire messages and carries the world facts through.
+    pub fn into_wire(self) -> LocalStep {
+        LocalStep {
+            streams: wire_streams(self.streams),
+            events: self.events,
+            orders: self.orders,
+        }
+    }
+}
+
+/// Converts local seat streams to wire messages in the same order.
+pub fn wire_streams(streams: Vec<Vec<LocalMessage>>) -> Vec<Vec<ServerMsg>> {
+    streams
+        .into_iter()
+        .map(|stream| stream.into_iter().map(LocalMessage::into_wire).collect())
+        .collect()
+}
+
 impl LocalMatch {
     /// Creates a match and advances it to its first visible tick (tick one),
     /// returning each seat's opening stream: `MatchStart`, `Snapshot`,
@@ -95,7 +165,7 @@ impl LocalMatch {
         cfg: &MatchConfig,
         delays: &[OrderDelay],
     ) -> Result<(Self, Vec<Vec<ServerMsg>>), LocalError> {
-        Self::start(cfg, None, delays, false)
+        Self::start(cfg, None, delays, false).map(|(local, opening)| (local, wire_streams(opening)))
     }
 
     /// Like [`Self::new`], and keeps what a server's replay of the match would
@@ -106,7 +176,7 @@ impl LocalMatch {
         cfg: &MatchConfig,
         delays: &[OrderDelay],
     ) -> Result<(Self, Vec<Vec<ServerMsg>>), LocalError> {
-        Self::start(cfg, None, delays, true)
+        Self::start(cfg, None, delays, true).map(|(local, opening)| (local, wire_streams(opening)))
     }
 
     /// Creates a local lockstep match in Dota 7.42 Ability Draft mode with explicit per-seat
@@ -117,6 +187,7 @@ impl LocalMatch {
         delays: &[OrderDelay],
     ) -> Result<(Self, Vec<Vec<ServerMsg>>), LocalError> {
         Self::start(cfg, Some(kits), delays, false)
+            .map(|(local, opening)| (local, wire_streams(opening)))
     }
 
     /// Like [`Self::new_ability_draft`], and records replay records for [`Self::take_records`].
@@ -126,6 +197,16 @@ impl LocalMatch {
         delays: &[OrderDelay],
     ) -> Result<(Self, Vec<Vec<ServerMsg>>), LocalError> {
         Self::start(cfg, Some(kits), delays, true)
+            .map(|(local, opening)| (local, wire_streams(opening)))
+    }
+
+    /// Opens an in-process match and shares the first snapshot among each team's seats.
+    pub fn new_shared(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+        recorded: bool,
+    ) -> Result<(Self, Vec<Vec<LocalMessage>>), LocalError> {
+        Self::start(cfg, None, delays, recorded)
     }
 
     fn start(
@@ -133,7 +214,7 @@ impl LocalMatch {
         kits: Option<&[bota_proto::DraftedKit]>,
         delays: &[OrderDelay],
         recorded: bool,
-    ) -> Result<(Self, Vec<Vec<ServerMsg>>), LocalError> {
+    ) -> Result<(Self, Vec<Vec<LocalMessage>>), LocalError> {
         let refused = |error: &dyn fmt::Display| LocalError::Config {
             message: error.to_string(),
         };
@@ -159,7 +240,11 @@ impl LocalMatch {
         };
         local.record_tick(before, &[], &events);
         let start = ServerMsg::MatchStart { info: cfg.info() };
-        let mut streams = vec![vec![start]; local.seats.len()];
+        let mut streams = local
+            .seats
+            .iter()
+            .map(|_| vec![LocalMessage::wire(start.clone())])
+            .collect::<Vec<_>>();
         local.publish(&mut streams, &events);
         Ok((local, streams))
     }
@@ -206,6 +291,16 @@ impl LocalMatch {
         orders: &[&[OutgoingOrder]],
         lines: &[&[Line]],
     ) -> Result<LocalStep, LocalError> {
+        self.step_shared(orders, lines)
+            .map(LocalSharedStep::into_wire)
+    }
+
+    /// Steps in process with one shared snapshot allocation per team.
+    pub fn step_shared(
+        &mut self,
+        orders: &[&[OutgoingOrder]],
+        lines: &[&[Line]],
+    ) -> Result<LocalSharedStep, LocalError> {
         if self.world.victor().is_some() {
             return Err(LocalError::MatchOver);
         }
@@ -229,7 +324,7 @@ impl LocalMatch {
                 got: lines.len(),
             });
         }
-        let mut streams: Vec<Vec<ServerMsg>> =
+        let mut streams: Vec<Vec<LocalMessage>> =
             orders.iter().map(|_| Vec::with_capacity(4)).collect();
         self.publish_lines(&mut streams, lines);
         self.give_orders(&mut streams, orders);
@@ -242,24 +337,24 @@ impl LocalMatch {
                 .iter()
                 .position(|&slot| slot == refusal.slot)
                 .expect("the line holds only seats of the match");
-            streams[seat].push(ServerMsg::OrderRejected {
+            streams[seat].push(LocalMessage::wire(ServerMsg::OrderRejected {
                 seq: refusal.seq,
                 reason: refusal.reason,
-            });
+            }));
         }
         if self.world.tick != before {
             self.publish(&mut streams, &events);
         } else {
             self.publish_over(&mut streams);
         }
-        Ok(LocalStep {
+        Ok(LocalSharedStep {
             streams,
             events,
             orders: commands,
         })
     }
 
-    fn give_orders(&mut self, streams: &mut [Vec<ServerMsg>], orders: &[&[OutgoingOrder]]) {
+    fn give_orders(&mut self, streams: &mut [Vec<LocalMessage>], orders: &[&[OutgoingOrder]]) {
         let seats = streams.iter_mut().zip(self.seats.iter().zip(&self.teams));
         for ((stream, (&slot, &team)), given) in seats.zip(orders) {
             for order in given.iter() {
@@ -276,16 +371,16 @@ impl LocalMatch {
                     seq: order.seq,
                 };
                 if let Err(reason) = self.line.give(&self.world, cmd, Some(order.seen)) {
-                    stream.push(ServerMsg::OrderRejected {
+                    stream.push(LocalMessage::wire(ServerMsg::OrderRejected {
                         seq: order.seq,
                         reason,
-                    });
+                    }));
                 }
             }
         }
     }
 
-    fn publish_lines(&mut self, streams: &mut [Vec<ServerMsg>], lines: &[&[Line]]) {
+    fn publish_lines(&mut self, streams: &mut [Vec<LocalMessage>], lines: &[&[Line]]) {
         let tick = Some(self.world.tick);
         for (seat, batch) in lines.iter().enumerate() {
             let (slot, team) = (self.seats[seat], self.teams[seat]);
@@ -307,7 +402,7 @@ impl LocalMatch {
                         });
                         for (stream, &side) in streams.iter_mut().zip(&self.teams) {
                             if side == team {
-                                stream.push(message.clone());
+                                stream.push(LocalMessage::wire(message.clone()));
                             }
                         }
                         if let Some(tape) = &mut self.tape {
@@ -318,7 +413,9 @@ impl LocalMatch {
                             }));
                         }
                     }
-                    Err(reason) => streams[seat].push(ServerMsg::SayRefused { reason }),
+                    Err(reason) => {
+                        streams[seat].push(LocalMessage::wire(ServerMsg::SayRefused { reason }))
+                    }
                 }
             }
         }
@@ -382,21 +479,13 @@ impl LocalMatch {
     /// Each seat's snapshot of the current tick with no events, as after a
     /// scenario rearranged the world.
     pub fn restate(&mut self) -> Vec<Vec<ServerMsg>> {
-        let mut streams: Vec<Vec<ServerMsg>> =
-            self.seats.iter().map(|_| Vec::with_capacity(3)).collect();
+        let mut streams = self
+            .seats
+            .iter()
+            .map(|_| Vec::with_capacity(3))
+            .collect::<Vec<_>>();
         self.publish(&mut streams, &[]);
-        streams
-    }
-
-    /// What a side would be told were it told again now, on a copy of the
-    /// names: the check that a repeat tells the same.
-    fn told_again(&self, team: Team, events: &[Event]) -> (WorldView, Vec<EventKind>) {
-        let mut handles = self.handles.clone();
-        let view = side_view(&self.world, &self.line, &mut handles, team);
-        (
-            view,
-            side_events(events, &mut handles, team, self.world.tick),
-        )
+        wire_streams(streams)
     }
 
     /// Keeps the finished tick for the replay, as the server's loop records it.
@@ -430,51 +519,39 @@ impl LocalMatch {
         }
     }
 
-    /// Appends the finished tick as each seat sees it.
-    ///
-    /// Every seat of a side is told the same: the side's view and events are
-    /// worked out for its first seat and handed to the others as they are.
-    /// Telling a side again on the same tick names nothing anew, so it
-    /// would give the same.
-    fn publish(&mut self, streams: &mut [Vec<ServerMsg>], events: &[Event]) {
+    /// Appends the finished tick. Every seat of a side is told the same view and events,
+    /// projected once in that side's names.
+    fn publish(&mut self, streams: &mut [Vec<LocalMessage>], events: &[Event]) {
         let tick = self.world.tick;
-        let mut told: Vec<(Team, WorldView, Vec<EventKind>)> = Vec::new();
-        for (seat, stream) in streams.iter_mut().enumerate() {
-            let team = self.teams[seat];
-            let (view, side_told) = match told.iter().find(|(side, ..)| *side == team) {
-                Some((_, view, side_told)) => {
-                    debug_assert!(
-                        self.told_again(team, events) == (view.clone(), side_told.clone()),
-                        "a side told again on a tick is told the same"
-                    );
-                    (view.clone(), side_told.clone())
-                }
-                None => {
+        let mut told: Vec<(Team, Arc<WorldView>, Vec<EventKind>)> = Vec::new();
+        for (stream, &team) in streams.iter_mut().zip(&self.teams) {
+            let index = told
+                .iter()
+                .position(|(side, ..)| *side == team)
+                .unwrap_or_else(|| {
                     let view = side_view(&self.world, &self.line, &mut self.handles, team);
-                    let side_told = side_events(events, &mut self.handles, team, tick);
-                    if self.teams[seat + 1..].contains(&team) {
-                        told.push((team, view.clone(), side_told.clone()));
-                    }
-                    (view, side_told)
-                }
-            };
-            stream.push(ServerMsg::Snapshot { view });
-            stream.push(ServerMsg::Events {
+                    let events = side_events(events, &mut self.handles, team, tick);
+                    told.push((team, Arc::new(view), events));
+                    told.len() - 1
+                });
+            let (_, view, events) = &told[index];
+            stream.push(LocalMessage::Snapshot(Arc::clone(view)));
+            stream.push(LocalMessage::Events {
                 tick,
-                events: side_told,
+                events: events.clone(),
             });
         }
         self.publish_over(streams);
     }
 
-    fn publish_over(&self, streams: &mut [Vec<ServerMsg>]) {
+    fn publish_over(&self, streams: &mut [Vec<LocalMessage>]) {
         if let Some(winner) = self.world.victor() {
             let over = ServerMsg::MatchOver {
                 winner,
                 stats: self.world.match_stats(),
             };
             for stream in streams {
-                stream.push(over.clone());
+                stream.push(LocalMessage::wire(over.clone()));
             }
         }
     }

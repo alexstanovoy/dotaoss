@@ -356,3 +356,108 @@ fn a_player_env_gives_a_seats_orders_in_the_order_pushed() {
         "the second order sold what the first bought"
     );
 }
+
+fn five_v_five() -> bota_gym::MatchSpec {
+    use bota_proto::{HeroId, Pick, Team};
+    let picks = [
+        HeroId::PUDGE,
+        HeroId::AXE,
+        HeroId::LINA,
+        HeroId::SVEN,
+        HeroId::MIRANA,
+        HeroId::SHADOW_FIEND,
+        HeroId::URSA,
+        HeroId::JUGGERNAUT,
+        HeroId::ANTIMAGE,
+        HeroId::DROW_RANGER,
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(seat, hero)| Pick {
+        slot: SlotId(seat as u8),
+        team: if seat < 5 { Team::Radiant } else { Team::Dire },
+        hero,
+    })
+    .collect();
+    bota_gym::MatchSpec::new(bota_proto::MapId(0), picks, 83, 120)
+}
+
+fn assert_shared_seats(env: &PlayerEnv<()>, wire: &[ClientSession]) {
+    use std::collections::BTreeSet;
+    let local_allocations: BTreeSet<_> = (0..10)
+        .map(|seat| std::ptr::from_ref(env.seat(seat).current().unwrap()))
+        .collect();
+    let wire_allocations: BTreeSet<_> = wire
+        .iter()
+        .map(|seat| std::ptr::from_ref(seat.current().unwrap()))
+        .collect();
+    assert_eq!((local_allocations.len(), wire_allocations.len()), (2, 10));
+    for (seat, independent) in wire.iter().enumerate() {
+        let local = env.seat(seat);
+        assert_eq!(local, independent);
+        let view = local.current().unwrap();
+        assert!(std::ptr::eq(
+            view,
+            env.seat(seat / 5 * 5).current().unwrap()
+        ));
+        assert!(
+            view.players
+                .iter()
+                .filter(|player| player.team != local.team())
+                .all(|player| player.gold.is_none() && player.stash.is_none())
+        );
+    }
+}
+
+#[test]
+fn the_ten_seat_player_env_matches_wire_and_uses_two_view_allocations() {
+    use bota_proto::{ItemSlot, LEN_PREFIX, decode_payload, encode_frame_to_vec};
+
+    let shared = PlayerEnvConfig {
+        decision_ticks: 1,
+        spec: Box::new(|_, _: &()| five_v_five()),
+    };
+    let mut env = PlayerEnv::<()>::start(&shared, GameId { slot: 0, game: 0 }, ()).unwrap();
+    let (mut game, opening) = Game::<bota_gym::Player>::new(&five_v_five()).unwrap();
+    let mut wire: Vec<_> = opening
+        .iter()
+        .enumerate()
+        .map(|(seat, stream)| session(seat, stream))
+        .collect();
+    assert_shared_seats(&env, &wire);
+    for tick in 0..8 {
+        let mut action = [None; MAX_SEATS];
+        let mut outgoing = [None; 10];
+        if tick == 0 {
+            let order = IssuedOrder::hero(Order::Use {
+                slot: ItemSlot(0),
+                target: Target::None,
+            });
+            action[1] = Some(order);
+            outgoing[1] = Some(wire[1].issue(order).unwrap());
+        }
+        let streams = game.step(&outgoing).unwrap();
+        if tick == 0 {
+            for (seat, stream) in streams.iter().enumerate() {
+                assert_eq!(
+                    stream
+                        .iter()
+                        .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. })),
+                    seat == 1
+                );
+            }
+        }
+        for (client, stream) in wire.iter_mut().zip(streams) {
+            for message in stream {
+                let bytes = encode_frame_to_vec(&message).unwrap();
+                client
+                    .ingest(decode_payload(&bytes[LEN_PREFIX..]).unwrap(), &mut ())
+                    .unwrap();
+            }
+        }
+        assert!(env.step(&shared, action).unwrap().is_none());
+        assert_shared_seats(&env, &wire);
+        assert_eq!(env.seat(0).item_use_refusals(), [None; 2]);
+        assert!(env.seat(1).item_use_refusals()[0].is_some());
+    }
+}

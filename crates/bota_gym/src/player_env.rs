@@ -1,8 +1,13 @@
 //! A ready-made [`Episode`]: every seat's client session folded on the workers.
 
-use bota_client_core::{AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions};
+use std::sync::Arc;
+
+use bota_client_core::{
+    AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions, SharedTeamView,
+};
 use bota_proto::{Line, MatchStats, OutgoingOrder, ServerMsg};
 use bota_replay::meta::Meta;
+use bota_server::local::LocalMessage;
 
 use crate::game::{Access, Advance, MAX_ORDERS_PER_TICK, MAX_SEATS, Player, Privileged, Truth};
 use crate::{Episode, Game, GameId, GymError, MatchSpec};
@@ -168,39 +173,39 @@ impl<P: Clone + Send, A: Access, Act: SeatActions> Episode for PlayerEnv<P, A, A
 
     fn start(shared: &Self::Shared, id: GameId, plan: P) -> Result<Self, GymError> {
         let spec = (shared.spec)(id, &plan);
-        let (game, opening) = Game::<A>::new(&spec)?;
-        let mut sessions = Vec::with_capacity(opening.len());
-        for (seat, stream) in opening.into_iter().enumerate() {
-            let mut stream = stream.into_iter();
-            let Some(ServerMsg::MatchStart { info }) = stream.next() else {
+        let (game, mut opening) = Game::<A>::new_shared(&spec)?;
+        let info = match opening
+            .first()
+            .and_then(|stream| stream.first())
+            .and_then(LocalMessage::as_wire)
+        {
+            Some(ServerMsg::MatchStart { info }) => info,
+            _ => {
                 return Err(GymError::Stream {
-                    seat,
+                    seat: 0,
                     problem: "the opening does not begin with MatchStart",
                 });
-            };
-            let refused = |error: &dyn core::fmt::Display| GymError::Session {
-                seat,
-                error: error.to_string(),
-            };
-            let statics = MatchStatic::new(&info).map_err(|error| refused(&error))?;
-            // The gym steps the match itself: nothing is acknowledged.
-            let options = SessionOptions {
-                ack: AckPolicy::Never,
-                ..SessionOptions::default()
-            };
-            // The seat's own slot, whatever ids the roster uses.
-            let slot = info
-                .picks
-                .get(seat)
-                .map(|pick| pick.slot)
-                .ok_or_else(|| refused(&"the roster has no pick for this seat"))?;
-            let mut session = ClientSession::seat(statics, slot, None, options)
-                .map_err(|error| refused(&error))?;
-            for message in stream {
-                ingest(&mut session, seat, message)?;
             }
-            sessions.push(session);
+        };
+        let statics = MatchStatic::new(info).map_err(|error| session_error(0, error))?;
+        let options = SessionOptions {
+            ack: AckPolicy::Never,
+            ..SessionOptions::default()
+        };
+        let mut sessions = info
+            .picks
+            .iter()
+            .enumerate()
+            .map(|(seat, pick)| {
+                ClientSession::seat(Arc::clone(&statics), pick.slot, None, options)
+                    .map_err(|error| session_error(seat, error))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(sessions.len(), opening.len());
+        for stream in &mut opening {
+            stream.remove(0);
         }
+        fold_local(&mut sessions, opening)?;
         let outgoing = Vec::with_capacity(sessions.len() * Act::PER_SEAT);
         Ok(Self {
             id,
@@ -245,18 +250,11 @@ impl<P: Clone + Send, A: Access, Act: SeatActions> Episode for PlayerEnv<P, A, A
                 &[]
             }
         });
-        let end = self.game.advance_with_lines(
+        let end = self.game.advance_shared(
             &batches[..seats],
             &lines[..seats],
             shared.decision_ticks,
-            |streams| {
-                for (seat, (session, stream)) in sessions.iter_mut().zip(streams).enumerate() {
-                    for message in stream {
-                        ingest(session, seat, message)?;
-                    }
-                }
-                Ok::<(), GymError>(())
-            },
+            |streams| fold_local(sessions, streams),
         )?;
         if !end.done() {
             return Ok(None);
@@ -276,12 +274,97 @@ impl<P: Clone + Send, A: Access, Act: SeatActions> Episode for PlayerEnv<P, A, A
     }
 }
 
-fn ingest(session: &mut ClientSession, seat: usize, message: ServerMsg) -> Result<(), GymError> {
-    session
-        .ingest(message, &mut ())
-        .map(drop)
-        .map_err(|error| GymError::Session {
-            seat,
-            error: format!("{error:?}"),
-        })
+fn fold_local(
+    sessions: &mut [ClientSession],
+    streams: Vec<Vec<LocalMessage>>,
+) -> Result<(), GymError> {
+    let mut frames = Vec::new();
+    for (seat, (session, stream)) in sessions.iter_mut().zip(streams).enumerate() {
+        for message in stream {
+            match message {
+                LocalMessage::Snapshot(view) => {
+                    let identity = Arc::as_ptr(&view);
+                    let shared = if let Some((_, shared)) =
+                        frames.iter().find(|(held, _)| *held == identity)
+                    {
+                        shared
+                    } else {
+                        let shared = SharedTeamView::new(session.statics(), view)
+                            .map_err(|error| session_error(seat, error))?;
+                        frames.push((identity, shared));
+                        &frames.last().expect("just inserted the frame").1
+                    };
+                    session
+                        .ingest_shared_team_view(shared)
+                        .map_err(|error| session_error(seat, error))?;
+                }
+                other => {
+                    session
+                        .ingest(other.into_wire(), &mut ())
+                        .map_err(|error| session_error(seat, error))?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn session_error(seat: usize, error: impl core::fmt::Display) -> GymError {
+    GymError::Session {
+        seat,
+        error: error.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bota_proto::{HeroId, Pick, SlotId, Team};
+
+    #[test]
+    fn local_view_fanout_keeps_only_the_current_and_previous_team_frames() {
+        let picks = (0..10)
+            .map(|slot| Pick {
+                slot: SlotId(slot),
+                team: if slot < 5 { Team::Radiant } else { Team::Dire },
+                hero: HeroId::PUDGE,
+            })
+            .collect();
+        let spec = MatchSpec::new(bota_core::MAP2_ID, picks, 13, 60);
+        let (mut game, opening) = Game::<Player>::new_shared(&spec).unwrap();
+        let Some(ServerMsg::MatchStart { info }) = opening[0][0].as_wire() else {
+            panic!("expected opening match terms");
+        };
+        let statics = MatchStatic::new(info).unwrap();
+        let mut sessions: Vec<_> = info
+            .picks
+            .iter()
+            .map(|pick| {
+                ClientSession::seat(statics.clone(), pick.slot, None, SessionOptions::default())
+                    .unwrap()
+            })
+            .collect();
+        let mut history = Vec::new();
+        for step in 0..8 {
+            let streams = game.step_shared(&[&[][..]; 10], &[]).unwrap();
+            let views = [0, 5].map(|seat| {
+                let LocalMessage::Snapshot(view) = &streams[seat][0] else {
+                    panic!("idle seat received a snapshot");
+                };
+                Arc::downgrade(view)
+            });
+            fold_local(&mut sessions, streams).unwrap();
+            for view in views {
+                assert_eq!(view.strong_count(), 5);
+                history.push((step, view));
+            }
+            assert!(
+                history.iter().all(|(at, view)| {
+                    view.strong_count() == if *at + 1 < step { 0 } else { 5 }
+                })
+            );
+        }
+        drop(sessions);
+        assert!(history.iter().all(|(_, view)| view.upgrade().is_none()));
+    }
 }
