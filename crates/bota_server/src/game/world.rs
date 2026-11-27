@@ -1730,6 +1730,7 @@ impl World {
         self.scan_facts(&mut events);
         self.neutral_crafting_facts(&mut events);
         self.tick_applied();
+        self.note_ability_bars();
         #[cfg(test)]
         self.assert_carrier_index();
         self.building_tick_view = false;

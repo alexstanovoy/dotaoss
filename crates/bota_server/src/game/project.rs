@@ -1928,7 +1928,41 @@ impl World {
         }
     }
 
-    fn visible_ability_slots(&self, entity: Entity, book: &crate::game::AbilityBook) -> Vec<usize> {
+    /// Notes the bar this tick's views show of every book laid out on the fly
+    /// (a drafted kit's, or one whose buttons come and go: Return beside X
+    /// Marks the Spot, Release beside Ice Blast, Toss Tree beside Tree Grab).
+    /// Its buttons are numbered as they stand, so a bar that moved since a
+    /// view answers a press given on that view with another spell; the tick
+    /// it moved lets the admission refuse such a press instead.
+    pub(crate) fn note_ability_bars(&mut self) {
+        let mut moved = Vec::new();
+        for (unit, book) in self.abilities.iter() {
+            if !self.entities.contains(unit)
+                || book.explicit_hud().is_some()
+                || !(self.drafted_kits.enabled || has_contextual_hud(book))
+            {
+                continue;
+            }
+            let mut bar: crate::game::HudSlots = [None; bota_proto::game_limits::MAX_ABILITY_SLOTS];
+            for (button, index) in bar.iter_mut().zip(self.visible_ability_slots(unit, book)) {
+                *button = u8::try_from(index).ok();
+            }
+            if book.shown_bar() != Some(&bar) {
+                moved.push((unit, bar));
+            }
+        }
+        for (unit, bar) in moved {
+            if let Some(book) = self.abilities.get_mut_untracked(unit) {
+                book.note_shown_bar(bar, self.tick);
+            }
+        }
+    }
+
+    pub(crate) fn visible_ability_slots(
+        &self,
+        entity: Entity,
+        book: &crate::game::AbilityBook,
+    ) -> Vec<usize> {
         if let Some(entries) = book.hud_entries() {
             return entries.flatten().map(|(index, _)| index).collect();
         }

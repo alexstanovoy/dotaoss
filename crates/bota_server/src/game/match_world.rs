@@ -754,13 +754,15 @@ impl World {
             return Ok(None);
         };
         let epoch = self.ability_order_epoch(unit, cmd.order);
-        if epoch != 0
-            && self.abilities.get(unit).is_some_and(|book| {
-                seen.is_some_and(|tick| tick < book.changed_layout_at() || tick > self.tick)
-            })
-        {
-            // The existing wire reason covers a slot whose old binding is gone.
-            return Err(RejectReason::EmptySlot);
+        if let (Some(book), Some(seen)) = (self.abilities.get(unit), seen) {
+            let rebound = epoch != 0 && (seen < book.changed_layout_at() || seen > self.tick);
+            // A bar laid out on the fly moves without an edit of the book: a
+            // press from a view before it moved would land on another spell.
+            let moved = seen < book.shown_bar_at();
+            if rebound || moved {
+                // The existing wire reason covers a slot whose old binding is gone.
+                return Err(RejectReason::EmptySlot);
+            }
         }
         Ok(Some(AbilityOrderStamp { unit, epoch }))
     }

@@ -4640,3 +4640,111 @@ fn carrier_index_follows_book_replacement_expiry_and_slot_reuse() {
     assert!(!cloned.has_carriers(&[Carrier::Ability(id)]));
     assert!(world.has_carriers(&[Carrier::Effect(EffectId::STUNNED)]));
 }
+
+/// A drafted bar with X Marks the Spot and Ice Blast, the tick Return came
+/// onto it as the mark was put down on the foe while the Ice Blast flies (its
+/// Release on the bar too): the world, its configuration, the hero, and the
+/// tick and the bar of the last view before.
+fn x_marks_put_down_while_ice_blast_flies() -> (World, MatchConfig, Entity, u32, Vec<AbilityId>) {
+    let (mut world, cfg) = spectre_bane_draft(
+        [
+            AbilityId::X_MARKS_THE_SPOT,
+            AbilityId::TORRENT,
+            AbilityId::TIDEBRINGER,
+        ],
+        AbilityId::ICE_BLAST,
+    );
+    let hero = world.seats[0].unit.unwrap();
+    let foe = world.seats[1].unit.unwrap();
+    let ice = projected_address(&world, hero, AbilityId::ICE_BLAST);
+    let far = world.pos(foe).unwrap() + Vec2::from_ints(1500, 0);
+    order_for(
+        &mut world,
+        0,
+        Order::Cast {
+            slot: ice,
+            target: Target::Pos(far),
+        },
+    );
+    for _ in 0..60 {
+        if world.has_ice_blast_tracer(hero) {
+            break;
+        }
+        step_ticks(&mut world, 1);
+    }
+    assert!(projected_abilities(&world, hero).contains(&AbilityId::ICE_BLAST_RELEASE));
+    let marks = projected_address(&world, hero, AbilityId::X_MARKS_THE_SPOT);
+    let at_foe = Target::Unit(wire_id(foe));
+    order_for(
+        &mut world,
+        0,
+        Order::Cast {
+            slot: marks,
+            target: at_foe,
+        },
+    );
+    let (mut seen, mut before) = (world.tick, projected_abilities(&world, hero));
+    for _ in 0..60 {
+        if projected_abilities(&world, hero).contains(&AbilityId::KUNKKA_RETURN) {
+            break;
+        }
+        (seen, before) = (world.tick, projected_abilities(&world, hero));
+        step_ticks(&mut world, 1);
+    }
+    (world, cfg, hero, seen, before)
+}
+
+/// A drafted bar numbers its buttons as they stand, and Return comes onto it
+/// beside X Marks the Spot as the mark is put down, pushing the buttons after
+/// it along: a press given on a view from before is refused, never cast as
+/// whatever stands on that button now.
+#[test]
+fn a_press_from_before_x_marks_return_appeared_is_refused_and_never_returns() {
+    let (mut world, cfg, hero, seen, before) = x_marks_put_down_while_ice_blast_flies();
+    let after = projected_abilities(&world, hero);
+    assert_eq!(
+        world.tick,
+        seen + 1,
+        "Return came onto the bar a tick after the view"
+    );
+    assert!(world.has_active_x_mark(hero) && world.has_ice_blast_tracer(hero));
+    let button = after
+        .iter()
+        .position(|&id| id == AbilityId::KUNKKA_RETURN)
+        .expect("Return on the bar");
+    assert!(
+        before
+            .get(button)
+            .is_some_and(|&id| id != AbilityId::KUNKKA_RETURN),
+        "the button held another spell in the view the press was given on: {before:?} then {after:?}"
+    );
+    let press = Command {
+        slot: SlotId(0),
+        unit: None,
+        seq: 7,
+        queue: false,
+        order: Order::Cast {
+            slot: AbilitySlot(button as u8),
+            target: Target::None,
+        },
+    };
+    let mut line = DelayLine::new(&cfg, &[]).unwrap();
+    assert_eq!(
+        line.give(&world, press, Some(seen)),
+        Err(bota_proto::RejectReason::EmptySlot)
+    );
+    let mut refused = Vec::new();
+    let (applied, _) = line.advance(&mut world, &mut refused);
+    assert!(applied.is_empty() && refused.is_empty());
+    step_ticks(&mut world, 5);
+    assert!(
+        world.has_active_x_mark(hero),
+        "the stale press did not return"
+    );
+    // A press given on a view that shows Return is Return's.
+    line.give(&world, press, Some(world.tick)).unwrap();
+    let (applied, _) = line.advance(&mut world, &mut refused);
+    assert_eq!(applied.len(), 1, "{refused:?}");
+    step_ticks(&mut world, 5);
+    assert!(!world.has_active_x_mark(hero), "a fresh press returns");
+}

@@ -61,12 +61,23 @@ impl SlotProvenance {
 pub type HudSlots = [Option<u8>; MAX_ABILITY_SLOTS];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
-#[state_hash(ext = 0x9b)]
 pub(crate) struct AbilityLayout {
+    #[state_hash(ext = 0x9b)]
     provenance: Vec<(u8, SlotProvenance)>,
+    #[state_hash(ext = 0x9b)]
     hud: Option<HudSlots>,
+    #[state_hash(ext = 0x9b)]
     epoch: u32,
+    #[state_hash(ext = 0x9b)]
     changed_at: u32,
+    /// The bar the views showed last, by book entry, for a bar laid out on
+    /// the fly (a drafted kit's, or one whose buttons come and go): it moves
+    /// with what the body does, without an edit of the book.
+    #[state_hash(ext = 0x9c)]
+    shown: Option<HudSlots>,
+    /// The tick of the first view that showed [`Self::shown`].
+    #[state_hash(ext = 0x9c)]
+    shown_at: u32,
 }
 
 pub(crate) fn order_ability_slot(order: &mut Order) -> Option<&mut bota_proto::AbilitySlot> {
@@ -211,6 +222,25 @@ impl AbilityBook {
 
     pub(crate) fn note_layout_tick(&mut self, tick: u32) {
         self.layout.changed_at = tick;
+    }
+
+    pub(crate) fn shown_bar(&self) -> Option<&HudSlots> {
+        self.layout.shown.as_ref()
+    }
+
+    /// The tick of the first view that showed the bar as it stands now: a
+    /// press given on an older view meant another bar.
+    pub(crate) fn shown_bar_at(&self) -> u32 {
+        self.layout.shown_at
+    }
+
+    /// Notes the bar the views of `tick` show. The first bar noted is where
+    /// the bar starts; any other than the last one noted moved on `tick`.
+    pub(crate) fn note_shown_bar(&mut self, bar: HudSlots, tick: u32) {
+        if self.layout.shown.is_some_and(|shown| shown != bar) {
+            self.layout.shown_at = tick;
+        }
+        self.layout.shown = Some(bar);
     }
 
     pub(crate) fn inherit_layout_epoch(&mut self, epoch: u32, tick: u32) {
