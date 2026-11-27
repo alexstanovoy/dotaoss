@@ -270,7 +270,10 @@ impl Roster {
         if !same_heroes && self.taken_by_other(player, hero) {
             return false;
         }
-        let Some(seat) = self.seat_of_mut(player).filter(|seat| !seat.pick_locked) else {
+        let Some(seat) = self
+            .seat_of_mut(player)
+            .filter(|seat| !seat.pick_locked && seat.hero != Some(hero))
+        else {
             return false;
         };
         if seat.hero.is_none() {
@@ -282,7 +285,7 @@ impl Roster {
     }
 
     pub(crate) fn set_ready(&mut self, player: PlayerId, ready: bool) -> bool {
-        let Some(seat) = self.seat_of_mut(player) else {
+        let Some(seat) = self.seat_of_mut(player).filter(|seat| seat.ready != ready) else {
             return false;
         };
         seat.ready = ready;

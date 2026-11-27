@@ -199,3 +199,87 @@ fn a_hero_pool_naming_a_hero_twice_is_refused_with_the_options() {
         ))
     );
 }
+
+#[test]
+fn duplicate_lobby_messages_emit_zero_extra_lobby_state_broadcasts() {
+    let addr = start_server(realtime(39));
+    let mut client = TestClient::connect(addr);
+    client.hello(Role::Bot, None);
+    assert_eq!(client.welcome(), Some(SlotId(0)));
+    let initial = first_seat_until(&mut client, |slot| !slot.name.is_empty());
+    assert_eq!(initial.len(), 1);
+
+    let full_cat = bota_core::Catalogue::FULL.prefix();
+    for msg in [
+        ClientMsg::hello(Role::Bot, "dup", None, bota_core::WIRE_FINGERPRINT),
+        ClientMsg::SetReady(false),
+        ClientMsg::SetReady(false),
+        ClientMsg::Catalogue(full_cat),
+        ClientMsg::Catalogue(full_cat),
+        ClientMsg::PickHero {
+            hero: HeroId::PUDGE,
+        },
+        ClientMsg::PickHero {
+            hero: HeroId::PUDGE,
+        },
+        ClientMsg::Catalogue(full_cat),
+        ClientMsg::SetReady(false),
+        ClientMsg::PickHero {
+            hero: HeroId::SHADOW_FIEND,
+        },
+    ] {
+        client.send(&msg);
+    }
+    let after = first_seat_until(&mut client, |slot| slot.hero == Some(HeroId::SHADOW_FIEND));
+    let heroes: Vec<Option<HeroId>> = after.iter().map(|slot| slot.hero).collect();
+    assert_eq!(
+        heroes,
+        vec![Some(HeroId::PUDGE), Some(HeroId::SHADOW_FIEND)],
+        "no-op Hello, SetReady(false), Catalogue(same), and PickHero(same) must emit zero extra LobbyState broadcasts"
+    );
+}
+
+#[test]
+fn pre_hello_non_greeting_frames_close_unauthenticated_connections_immediately() {
+    let addr = start_server(realtime(40));
+    let bad_cat = ClientMsg::Catalogue(bota_proto::CataloguePrefix {
+        items: 0,
+        digest: 0,
+    });
+    let order = ClientMsg::Order {
+        seq: 1,
+        unit: None,
+        order: Order::Glyph,
+        seen: None,
+        queue: false,
+    };
+    for msg in [
+        bad_cat.clone(),
+        ClientMsg::SetReady(true),
+        order.clone(),
+        ClientMsg::PickHero {
+            hero: HeroId::PUDGE,
+        },
+    ] {
+        let mut stranger = TestClient::connect(addr);
+        stranger.send(&msg);
+        assert_eq!(
+            stranger.recv_or_hangup(),
+            None,
+            "pre-Hello {msg:?} must drop connection cleanly without CatalogueMismatch or other reply"
+        );
+    }
+
+    let (_c1, _) = join_as_bot(addr, "a");
+    let (mut c2, _) = join_as_bot(addr, "b");
+    let _ = c2.recv_until(snapshot);
+    for msg in [bad_cat, order, ClientMsg::SetReady(true)] {
+        let mut stranger = TestClient::connect(addr);
+        stranger.send(&msg);
+        assert_eq!(
+            stranger.recv_or_hangup(),
+            None,
+            "in-match pre-Hello {msg:?} must drop connection cleanly"
+        );
+    }
+}

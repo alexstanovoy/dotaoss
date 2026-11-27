@@ -77,6 +77,12 @@ impl TestClient {
     pub(super) fn welcome(&mut self) -> Option<SlotId> {
         self.recv_until(|msg| match msg {
             ServerMsg::Welcome { slot, .. } => Some(slot),
+            ServerMsg::Refused { reason } => {
+                panic!("unexpected Refused({reason:?}) while awaiting Welcome")
+            }
+            ServerMsg::WireMismatch { server_fingerprint } => {
+                panic!("unexpected WireMismatch({server_fingerprint:016x}) while awaiting Welcome")
+            }
             _ => None,
         })
     }

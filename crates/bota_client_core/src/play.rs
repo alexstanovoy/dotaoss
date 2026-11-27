@@ -132,6 +132,17 @@ where
             Ingested::Passed(msg) if matches!(*msg, ServerMsg::Ping) => {
                 transport.send(&ClientMsg::Pong)?;
             }
+            Ingested::Passed(msg)
+                if matches!(
+                    *msg,
+                    ServerMsg::PauseChanged { pause, .. }
+                        if pause.paused_by.is_some()
+                            && pause.unpause_locked_ticks == 0
+                            && pause.resume_countdown_ticks == 0
+                ) =>
+            {
+                transport.send(&ClientMsg::Unpause)?;
+            }
             Ingested::Aborted { reason, .. } => return Err(PlayError::Aborted(reason)),
             Ingested::Over { winner, .. } => {
                 let session = seat.session().expect("the end comes after the start");
@@ -204,5 +215,119 @@ impl crate::socket::Link {
             crate::redial::Redial::DEFAULT,
         )?;
         play(&mut link, seated, &mut (), decide)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+
+    use bota_proto::{
+        ClientMsg, HeroId, MapId, MatchInfo, MatchStats, ObjectiveSet, PauseView, Pick, PlayerId,
+        RuneSet, ServerMsg, SlotId, Team, TickMode, Vec2,
+    };
+
+    use super::*;
+
+    struct ScriptedTransport {
+        inbound: VecDeque<ServerMsg>,
+        outbound: Vec<ClientMsg>,
+    }
+
+    impl Transport for ScriptedTransport {
+        fn recv(&mut self) -> std::io::Result<Option<ServerMsg>> {
+            Ok(self.inbound.pop_front())
+        }
+
+        fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
+            self.outbound.push(msg.clone());
+            Ok(())
+        }
+    }
+
+    fn match_info() -> MatchInfo {
+        MatchInfo {
+            match_id: 1,
+            map: MapId(2),
+            tick_rate: 30,
+            pregame_ticks: 0,
+            trees: Vec::new(),
+            terrain_cells: 128,
+            terrain_rle: vec![(16384, 0x80)],
+            opaque_cells: Vec::new(),
+            mode: TickMode::Lockstep,
+            picks: vec![Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::SHADOW_FIEND,
+            }],
+            shop: Vec::new(),
+            fountains: [Vec2::ZERO; 2],
+            shop_range: 0,
+            secret_shops: Vec::new(),
+            universal_shop: false,
+            neutral_items: false,
+            cheats: false,
+            objectives: ObjectiveSet::NONE,
+            runes: RuneSet::NONE,
+            catalogue: bota_core::Catalogue::FULL.prefix(),
+        }
+    }
+
+    #[test]
+    fn play_automatically_sends_unpause_when_paused_without_lock_or_countdown() {
+        let mut transport = ScriptedTransport {
+            inbound: VecDeque::from([
+                ServerMsg::MatchStart { info: match_info() },
+                ServerMsg::PauseChanged {
+                    tick: 0,
+                    pause: PauseView {
+                        paused_by: Some(SlotId(0)),
+                        resume_countdown_ticks: 0,
+                        unpause_locked_ticks: 900,
+                    },
+                },
+                ServerMsg::PauseChanged {
+                    tick: 0,
+                    pause: PauseView {
+                        paused_by: Some(SlotId(0)),
+                        resume_countdown_ticks: 0,
+                        unpause_locked_ticks: 0,
+                    },
+                },
+                ServerMsg::PauseChanged {
+                    tick: 0,
+                    pause: PauseView {
+                        paused_by: Some(SlotId(0)),
+                        resume_countdown_ticks: 90,
+                        unpause_locked_ticks: 0,
+                    },
+                },
+                ServerMsg::MatchOver {
+                    winner: Team::Radiant,
+                    stats: MatchStats {
+                        duration: 0,
+                        leaves: Vec::new(),
+                        slots: Vec::new(),
+                    },
+                },
+            ]),
+            outbound: Vec::new(),
+        };
+        let seated = Seated {
+            player: PlayerId(1),
+            slot: SlotId(0),
+            tick_rate: 30,
+            mode: TickMode::Lockstep,
+            hero: Some(HeroId::SHADOW_FIEND),
+        };
+        let outcome =
+            play(&mut transport, seated, &mut (), |_| std::iter::empty()).expect("played");
+        assert_eq!(outcome.winner, Team::Radiant);
+        assert_eq!(
+            transport.outbound,
+            vec![ClientMsg::Unpause],
+            "play must send Unpause once when unlocked and no countdown is active"
+        );
     }
 }

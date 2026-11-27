@@ -178,3 +178,56 @@ fn pause_freezes_snapshot_ticks_until_the_resume_countdown_ends() {
     assert_eq!(view.pause, None);
     assert!(requested.elapsed() >= Duration::from_secs(3));
 }
+
+#[test]
+fn orders_during_active_pause_are_rejected_and_reconnect_broadcasts_unlocked_pause_state() {
+    let (server, mut clients, keys) = running_three(true, Spectators::Off);
+    let mut c2 = clients.pop().expect("seat 2");
+    let mut c1 = clients.pop().expect("seat 1");
+    let c0 = clients.pop().expect("seat 0");
+
+    // Seat 0 disconnects cleanly, then teammate seat 2 pauses: enemy seat 1 sees unpause_locked_ticks > 0.
+    c0.leave();
+    c2.send(&ClientMsg::Pause);
+    let paused_view = c1.recv_until(|msg| match msg {
+        ServerMsg::PauseChanged { pause, .. } => Some(pause),
+        _ => None,
+    });
+    assert_eq!(paused_view.paused_by, Some(SlotId(2)));
+    assert!(paused_view.unpause_locked_ticks > 0);
+
+    // F-4: an order sent while paused is rejected with RejectReason::NotReady.
+    c1.send(&ClientMsg::Order {
+        seq: 77,
+        unit: None,
+        order: Order::Move {
+            target: Target::Pos(Vec2::from_ints(500, 500)),
+        },
+        seen: Some(1),
+        queue: false,
+    });
+    let rejected = c1.recv_until(|msg| match msg {
+        ServerMsg::OrderRejected { seq, reason } => Some((seq, reason)),
+        _ => None,
+    });
+    assert_eq!(rejected, (77, RejectReason::NotReady));
+
+    // F-5a: when seat 0 reconnects during the pause, ALL connected watchers (including enemy seat 1)
+    // receive a broadcast PauseChanged with unpause_locked_ticks == 0.
+    let mut rejoined = TestClient::connect(server.addr);
+    rejoined.hello(Role::Bot, Some(keys[0]));
+    assert_eq!(rejoined.welcome(), Some(SlotId(0)));
+    rejoined.match_start();
+    let rejoined_pause = rejoined.recv_until(|msg| match msg {
+        ServerMsg::PauseChanged { pause, .. } => Some(pause),
+        _ => None,
+    });
+    assert_eq!(rejoined_pause.unpause_locked_ticks, 0);
+
+    let unlocked_on_enemy = c1.recv_until(|msg| match msg {
+        ServerMsg::PauseChanged { pause, .. } if pause.unpause_locked_ticks == 0 => Some(pause),
+        _ => None,
+    });
+    assert_eq!(unlocked_on_enemy.paused_by, Some(SlotId(2)));
+    assert_eq!(unlocked_on_enemy.unpause_locked_ticks, 0);
+}

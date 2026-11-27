@@ -538,7 +538,7 @@ fn reconnecting_seat_receives_own_neutral_catchup_once_without_cross_team_leak()
     let key = SeatKey([91; 32]);
     let (addr, c1, mut c2) = setup_crafted_lockstep_match(key);
 
-    drop(c1);
+    c1.leave();
     let mut rejoined = TestClient::connect(addr);
     rejoined.hello(Role::Bot, Some(key));
     assert_eq!(rejoined.welcome(), Some(SlotId(0)));

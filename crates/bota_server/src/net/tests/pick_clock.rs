@@ -134,7 +134,7 @@ fn the_countdown_reaches_clients_and_a_reconnect_sees_the_time_left() {
         told >= 60_000,
         "a minute went by before the first word: {told}"
     );
-    drop(first);
+    first.leave();
     let span = Duration::from_millis(1_200);
     while let Some(rest) = span.checked_sub(heard.elapsed()) {
         thread::sleep(rest);

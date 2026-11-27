@@ -1168,10 +1168,12 @@ impl Server {
         let Some(seat) = self.roster.seat_of_mut(id) else {
             return;
         };
-        seat.catalogue = held;
-        // The lobby tells every seat what a match started now plays with.
-        if playing.is_none() {
-            self.broadcast_lobby();
+        if seat.catalogue != held {
+            seat.catalogue = held;
+            // The lobby tells every seat what a match started now plays with.
+            if playing.is_none() {
+                self.broadcast_lobby();
+            }
         }
     }
 
@@ -1610,12 +1612,18 @@ impl Server {
     fn lobby_message(&mut self, id: PlayerId, msg: ClientMsg) {
         let msg = match Greeting::from_message(msg) {
             Ok(hello) => {
-                if self.greet(id, hello, None) {
+                if !self.greeted(id) && self.greet(id, hello, None) {
                     self.lobby_after_hello(id);
                 }
                 return;
             }
-            Err(other) => other,
+            Err(other) => {
+                if !self.greeted(id) {
+                    self.drop_conn(id);
+                    return;
+                }
+                other
+            }
         };
         match msg {
             ClientMsg::Hello { .. } | ClientMsg::HelloVersion { .. } => unreachable!(),
@@ -2401,6 +2409,20 @@ impl Server {
                 .any(|watcher| watcher.id == id && !watcher.late)
     }
 
+    fn send_pause_state(
+        &self,
+        tick: u32,
+        pause: &pause::MatchPause,
+    ) -> Option<bota_proto::PauseView> {
+        let active = pause.active.as_ref()?;
+        let view = active.view(self.has_disconnected(active.team), Instant::now());
+        let msg = ServerMsg::PauseChanged { tick, pause: view };
+        for conn in self.conns.iter().filter(|conn| self.watches_pause(conn.id)) {
+            conn.send(&msg);
+        }
+        Some(view)
+    }
+
     /// An active pause can wait indefinitely for an unpause request. The wall clock still
     /// drives the resume countdown, disconnect lock, match time limit and empty-seat expiry.
     /// `gather_input` checks `outside_ends` and the outer loop still checks `deserted`.
@@ -2411,21 +2433,28 @@ impl Server {
         pace: &mut Pace,
         replay: &mut ReplayWriter,
     ) -> bool {
-        let Some(active) = &mut pause.active else {
-            return false;
-        };
         let now = Instant::now();
-        if active.resume_at.is_some_and(|when| now >= when) {
+        if let Some(active) = &pause.active
+            && active.resume_at.is_some_and(|when| now >= when)
+        {
             pace.started += now - active.started;
             world.pause = None;
             pause.active = None;
             return false;
         }
-        let disconnected = self.has_disconnected(active.team);
-        if disconnected {
-            active.observe_disconnect(now);
+        if pause.active.is_none() {
+            return false;
         }
-        let view = active.view(disconnected, now);
+        let team = pause.active.as_ref().expect("active").team;
+        let disconnected = self.has_disconnected(team);
+        if disconnected {
+            pause.observe_disconnect(world.tick, now);
+        }
+        let view = pause
+            .active
+            .as_ref()
+            .expect("active")
+            .view(disconnected, now);
         let notice = |pause: bota_proto::PauseView| {
             (
                 pause.resume_countdown_ticks.div_ceil(30),
@@ -2487,11 +2516,23 @@ impl Server {
             let wake = deadline.min(self.outside_looks_again().unwrap_or(deadline));
             match self.rx.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(event) => {
+                    let drop_team = match &event {
+                        NetEvent::Disconnected(id) | NetEvent::Breached(id, _) => {
+                            self.roster.seat_of(*id).map(|seat| seat.team)
+                        }
+                        _ => None,
+                    };
                     if let Some((id, msg)) = self.hear(event, true) {
                         if self.pause_message(id, &msg, world.tick, &mut inbox.pause) {
                             return None;
                         }
                         self.receive_in_match(id, msg, world, cfg, inbox, replay);
+                    } else if let Some(team) = drop_team
+                        && self.has_disconnected(team)
+                    {
+                        inbox
+                            .pause
+                            .note_disconnect(team, world.tick, Instant::now());
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -2521,9 +2562,10 @@ impl Server {
         if matches!(msg, ClientMsg::Pause) {
             return pause.start(seat.slot, seat.team, tick, now);
         }
-        pause.active.as_mut().is_some_and(|active| {
-            active.request_resume(seat.team, self.has_disconnected(active.team), now)
-        })
+        let Some(team) = pause.active.as_ref().map(|active| active.team) else {
+            return false;
+        };
+        pause.request_resume(seat.team, self.has_disconnected(team), tick, now)
     }
 
     fn has_left(&self, slot: SlotId) -> bool {
@@ -2561,7 +2603,13 @@ impl Server {
     ) {
         let msg = match Greeting::from_message(msg) {
             Ok(hello) => return self.greet_in_match(id, hello, world, cfg, inbox, replay),
-            Err(other) => other,
+            Err(other) => {
+                if !self.greeted(id) {
+                    self.drop_conn(id);
+                    return;
+                }
+                other
+            }
         };
         match msg {
             ClientMsg::Hello { .. } | ClientMsg::HelloVersion { .. } => unreachable!(),
@@ -2622,6 +2670,15 @@ impl Server {
         let Some((slot, team)) = self.roster.seat_of(id).map(|s| (s.slot, s.team)) else {
             return;
         };
+        if inbox.pause.active.is_some() {
+            if let Some(conn) = self.conn(id) {
+                conn.send(&ServerMsg::OrderRejected {
+                    seq,
+                    reason: RejectReason::NotReady,
+                });
+            }
+            return;
+        }
         let Some(connection) = self.told.get(id) else {
             return;
         };
@@ -2660,14 +2717,13 @@ impl Server {
             inbox.acks.reset_on_reconnect(slot, world.tick);
             replay.record(&ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)));
         }
-        if let Some(active) = &inbox.pause.active
-            && self.watches_pause(id)
-            && let Some(conn) = self.conn(id)
+        if self.watches_pause(id)
+            && let Some(view) = self.send_pause_state(world.tick, &inbox.pause)
         {
-            conn.send(&ServerMsg::PauseChanged {
+            replay.record(&ReplayRecord::Msg(ServerMsg::PauseChanged {
                 tick: world.tick,
-                pause: active.view(self.has_disconnected(active.team), Instant::now()),
-            });
+                pause: view,
+            }));
         }
     }
 

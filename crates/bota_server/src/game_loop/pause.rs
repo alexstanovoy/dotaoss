@@ -11,6 +11,7 @@ const PAUSE_TICKS_PER_SECOND: u128 = 30;
 pub(super) struct MatchPause {
     pub(super) active: Option<ActivePause>,
     next_pause: [u32; MAX_SEATS],
+    team_locks: [Option<(u32, Instant)>; 2],
 }
 
 pub(super) struct ActivePause {
@@ -21,6 +22,10 @@ pub(super) struct ActivePause {
     pub(super) resume_at: Option<Instant>,
 }
 
+fn team_slot(team: Team) -> usize {
+    usize::from(team == Team::Dire)
+}
+
 impl MatchPause {
     pub(super) fn start(&mut self, slot: SlotId, team: Team, tick: u32, now: Instant) -> bool {
         let ready_at = &mut self.next_pause[usize::from(slot.0)];
@@ -28,14 +33,51 @@ impl MatchPause {
             return false;
         }
         *ready_at = tick.saturating_add(PAUSE_COOLDOWN_TICKS);
+        let lock_until = self.team_locks[team_slot(team)]
+            .filter(|(locked_tick, _)| *locked_tick == tick)
+            .map(|(_, until)| until);
         self.active = Some(ActivePause {
             started: now,
             team,
             slot,
-            lock_until: None,
+            lock_until,
             resume_at: None,
         });
         true
+    }
+
+    pub(super) fn note_disconnect(&mut self, team: Team, tick: u32, now: Instant) {
+        let until = now + pause_duration(PAUSE_UNPAUSE_LOCK_TICKS);
+        self.team_locks[team_slot(team)] = Some((tick, until));
+        if let Some(active) = self.active.as_mut().filter(|active| active.team == team) {
+            active.lock_until = Some(until);
+        }
+    }
+
+    pub(super) fn observe_disconnect(&mut self, tick: u32, now: Instant) {
+        let Some(active) = &mut self.active else {
+            return;
+        };
+        let team = active.team;
+        let until = *active
+            .lock_until
+            .get_or_insert(now + pause_duration(PAUSE_UNPAUSE_LOCK_TICKS));
+        self.team_locks[team_slot(team)].get_or_insert((tick, until));
+    }
+
+    pub(super) fn request_resume(
+        &mut self,
+        team: Team,
+        disconnected: bool,
+        tick: u32,
+        now: Instant,
+    ) -> bool {
+        if disconnected {
+            self.observe_disconnect(tick, now);
+        }
+        self.active
+            .as_mut()
+            .is_some_and(|active| active.request_resume(team, disconnected, now))
     }
 }
 
@@ -105,14 +147,16 @@ mod tests {
         let mut pause = MatchPause::default();
         let now = Instant::now();
         assert!(pause.start(SlotId(0), Team::Radiant, 1, now));
+        assert!(!pause.request_resume(Team::Dire, true, 1, now));
         let active = pause.active.as_mut().unwrap();
-        assert!(!active.request_resume(Team::Dire, true, now));
         assert_eq!(active.view(true, now).unpause_locked_ticks, 900);
         assert_eq!(active.view(false, now).unpause_locked_ticks, 0);
-        assert!(active.request_resume(Team::Radiant, true, now));
+        assert!(pause.request_resume(Team::Radiant, true, 1, now));
+        let active = pause.active.as_mut().unwrap();
         assert_eq!(active.view(true, now).resume_countdown_ticks, 90);
         assert_eq!(active.view(true, now).unpause_locked_ticks, 0);
-        assert!(!active.request_resume(Team::Dire, true, now));
+        assert!(!pause.request_resume(Team::Dire, true, 1, now));
+        let active = pause.active.as_ref().unwrap();
         assert_eq!(active.resume_at, Some(now + Duration::from_secs(3)));
     }
 
@@ -121,9 +165,49 @@ mod tests {
         let mut pause = MatchPause::default();
         let now = Instant::now();
         assert!(pause.start(SlotId(0), Team::Radiant, 1, now));
-        let active = pause.active.as_mut().unwrap();
-        active.observe_disconnect(now);
-        assert!(!active.request_resume(Team::Dire, true, now + Duration::from_millis(29_999)));
-        assert!(active.request_resume(Team::Dire, true, now + Duration::from_secs(30)));
+        pause.observe_disconnect(1, now);
+        assert!(!pause.request_resume(Team::Dire, true, 1, now + Duration::from_millis(29_999)));
+        assert!(pause.request_resume(Team::Dire, true, 1, now + Duration::from_secs(30)));
+    }
+
+    #[test]
+    fn same_tick_teammate_pauses_share_disconnect_lock_until_new_disconnect() {
+        let mut pause = MatchPause::default();
+        let now = Instant::now();
+        assert!(pause.start(SlotId(0), Team::Radiant, 5, now));
+        pause.observe_disconnect(5, now);
+        let at_30s = now + Duration::from_secs(30);
+        assert!(pause.request_resume(Team::Dire, true, 5, at_30s));
+        pause.active = None;
+
+        // Teammate pauses on the same tick 5 without a new disconnect: lock is already expired!
+        let at_33s = at_30s + Duration::from_secs(3);
+        assert!(pause.start(SlotId(2), Team::Radiant, 5, at_33s));
+        pause.observe_disconnect(5, at_33s);
+        assert_eq!(
+            pause
+                .active
+                .as_ref()
+                .unwrap()
+                .view(true, at_33s)
+                .unpause_locked_ticks,
+            0
+        );
+        assert!(pause.request_resume(Team::Dire, true, 5, at_33s));
+
+        // A new disconnect on that tick refreshes the team lock.
+        pause.active = None;
+        pause.note_disconnect(Team::Radiant, 5, at_33s);
+        assert!(pause.start(SlotId(4), Team::Radiant, 5, at_33s));
+        assert_eq!(
+            pause
+                .active
+                .as_ref()
+                .unwrap()
+                .view(true, at_33s)
+                .unpause_locked_ticks,
+            900
+        );
+        assert!(!pause.request_resume(Team::Dire, true, 5, at_33s));
     }
 }
