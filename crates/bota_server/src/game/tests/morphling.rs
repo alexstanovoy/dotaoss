@@ -641,3 +641,47 @@ fn a_morph_past_the_form_cap_changes_nothing() {
     assert_eq!(fx.world.abilities.get(fx.hero), Some(&book));
     assert!(!fx.has_effect(fx.hero, Ef::MORPH));
 }
+
+#[test]
+fn morph_into_a_sai_kez_stands_in_the_sai_until_it_reverts() {
+    let mut fx = morphling(3000);
+    let kez = fx.spawn_seated(2, Team::Dire, HeroId::KEZ, (500, 200));
+    fx.set_level_and_skills(kez, 18, []);
+    let book = fx.world.abilities.get_mut(kez).unwrap();
+    for held in &mut book.slots {
+        if bota_core::heroes::kez::KATANA.contains(&held.id)
+            || bota_core::heroes::kez::SAI.contains(&held.id)
+        {
+            held.level = bota_core::ability_def(held.id).unwrap().max_level;
+        }
+    }
+    fx.world.refresh_stats();
+    assert!(fx.world.cast_switch_discipline(kez, 0).is_some());
+    fx.step(1);
+    assert!(fx.world.kez_in_sai(kez));
+    morph_into(&mut fx, kez);
+    assert!(hud(&fx.world, fx.hero).contains(&Ab::FALCON_RUSH));
+    assert!(
+        fx.world.kez_in_sai(fx.hero),
+        "a Sai Kez's form is a Sai body"
+    );
+    fx.world.revert_morph(fx.hero);
+    assert!(!fx.world.kez_in_sai(fx.hero));
+}
+
+#[test]
+fn morph_into_a_katana_kez_stands_in_the_katana() {
+    let mut fx = morphling(3000);
+    let kez = fx.spawn_seated(2, Team::Dire, HeroId::KEZ, (500, 200));
+    fx.set_level_and_skills(kez, 18, []);
+    let book = fx.world.abilities.get_mut(kez).unwrap();
+    for held in &mut book.slots {
+        if bota_core::heroes::kez::KATANA.contains(&held.id) {
+            held.level = bota_core::ability_def(held.id).unwrap().max_level;
+        }
+    }
+    fx.world.refresh_stats();
+    morph_into(&mut fx, kez);
+    assert!(hud(&fx.world, fx.hero).contains(&Ab::ECHO_SLASH));
+    assert!(!fx.world.kez_in_sai(fx.hero));
+}

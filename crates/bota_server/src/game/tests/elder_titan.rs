@@ -442,3 +442,42 @@ fn undeployed_learned_spirit_supplies_native_magical_stomp() {
     assert!(damage_after_return.contains(&bota_proto::DamageKind::Physical));
     assert!(damage_after_return.contains(&bota_proto::DamageKind::Magical));
 }
+
+#[test]
+fn a_drafted_meepo_clone_carries_its_own_natural_order() {
+    let mut f = HeroTestFixture::draft(
+        HeroId::AXE,
+        [
+            AbilityId::ECHO_STOMP,
+            AbilityId::ANCESTRAL_SPIRIT,
+            AbilityId::NATURAL_ORDER,
+        ],
+        AbilityId::DIVIDED_WE_STAND,
+    );
+    let book = f.world.abilities.get_mut(f.hero).unwrap();
+    for held in &mut book.slots {
+        if matches!(
+            held.id,
+            AbilityId::NATURAL_ORDER | AbilityId::DIVIDED_WE_STAND
+        ) {
+            held.level = 1;
+        }
+    }
+    f.step(2);
+    let clone = f
+        .world
+        .linked_members(f.hero)
+        .next()
+        .expect("a drafted clone");
+    assert_eq!(f.world.carried_level(clone, AbilityId::NATURAL_ORDER), 1);
+    let foe = f.foe;
+    let beside = f.world.pos(foe).unwrap() + Vec2::from_ints(100, 0);
+    f.world.transform.get_mut(clone).unwrap().pos = beside;
+    f.world.transform.get_mut(f.hero).unwrap().pos = f.mid + Vec2::from_ints(-4000, 0);
+    f.world.settle();
+    f.step(2);
+    assert!(
+        f.has_effect(foe, EffectId::NATURAL_ORDER_ARMOR),
+        "the clone's own aura strips the foe beside it"
+    );
+}

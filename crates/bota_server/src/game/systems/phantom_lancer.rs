@@ -809,9 +809,8 @@ impl World {
 
     fn try_trigger_phantom_rush(&mut self) {
         let units: Vec<_> = self
-            .seats
-            .iter()
-            .filter_map(|seat| seat.unit)
+            .kit_carrying_heroes()
+            .into_iter()
             .filter(|&unit| self.carried_level(unit, Ab::PHANTOM_RUSH) > 0)
             .flat_map(|unit| std::iter::once(unit).chain(self.owned_illusions(unit)))
             .collect();

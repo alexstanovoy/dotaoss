@@ -941,9 +941,7 @@ impl World {
     fn catch_snare_victims(&mut self, snare: &mut StickySnareWire) {
         let radius = i64::from(rules::units(SNARE_TRIGGER_RADIUS).raw).pow(2);
         let victims: Vec<_> = self
-            .seats
-            .iter()
-            .filter_map(|seat| seat.unit)
+            .snare_bodies()
             .filter(|&unit| {
                 self.team.get(unit) != Some(&snare.team)
                     && !self.is_spell_blocked(unit, true)
@@ -983,23 +981,28 @@ impl World {
         );
     }
 
+    /// The hero bodies a web line catches: every seat's main hero, Tempest Doubles, Meepo clones
+    /// and hero illusions, seat by seat (6997 tooltip: "Enemy Heroes that cross the web line").
+    fn snare_bodies(&self) -> impl Iterator<Item = Entity> + '_ {
+        self.seats
+            .iter()
+            .flat_map(|seat| self.seat_bodies(seat.slot, crate::game::BodyFilter::HEROES))
+    }
+
     pub(crate) fn sticky_snare_sights(
         &self,
     ) -> impl Iterator<Item = (Team, Vec2, i32, i32, bool)> + '_ {
-        self.seats
-            .iter()
-            .filter_map(|seat| seat.unit)
-            .filter_map(|unit| {
-                let mods = self.modifiers.get(unit)?;
-                let held = mods.active().find(|held| {
-                    held.kind.effect_id() == EffectId::STICKY_SNARE_ROOT
-                        && !crate::game::modifier_suppressed_by_immunity(
-                            held,
-                            crate::game::has_debuff_immunity(mods),
-                        )
-                })?;
-                Some((*self.team.get(held.source?)?, self.pos(unit)?, 80, 80, true))
-            })
+        self.snare_bodies().filter_map(|unit| {
+            let mods = self.modifiers.get(unit)?;
+            let held = mods.active().find(|held| {
+                held.kind.effect_id() == EffectId::STICKY_SNARE_ROOT
+                    && !crate::game::modifier_suppressed_by_immunity(
+                        held,
+                        crate::game::has_debuff_immunity(mods),
+                    )
+            })?;
+            Some((*self.team.get(held.source?)?, self.pos(unit)?, 80, 80, true))
+        })
     }
 
     /// Cleans Broodmother runtime state on `ResetHero` / despawn.

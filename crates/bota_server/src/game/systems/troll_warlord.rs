@@ -89,8 +89,7 @@ impl World {
 
     pub(crate) fn cleanup_troll_warlord(&mut self, entity: Entity, full: bool) {
         if full && self.has_ability_slot(entity, AbilityId::BATTLE_TRANCE) {
-            let allies: Vec<_> = self.seats.iter().filter_map(|seat| seat.unit).collect();
-            for ally in allies {
+            for ally in self.kit_carrying_heroes() {
                 self.remove_modifiers_where(ally, RemovalReason::Teardown, |held| {
                     held.source == Some(entity)
                         && held.kind.effect_id() == EffectId::BATTLE_TRANCE_ALLY
@@ -529,9 +528,8 @@ impl World {
             return;
         };
         let allies: Vec<Entity> = self
-            .seats
-            .iter()
-            .filter_map(|s| s.unit)
+            .kit_carrying_heroes()
+            .into_iter()
             .filter(|&e| e != caster && self.alive(e) && self.team.get(e) == Some(&side))
             .collect();
         for ally in allies {

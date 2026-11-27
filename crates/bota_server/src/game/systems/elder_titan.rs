@@ -712,9 +712,8 @@ impl World {
 
     fn tick_elder_titan_natural_order(&mut self) {
         let carriers: Vec<_> = self
-            .seats
-            .iter()
-            .filter_map(|seat| seat.unit)
+            .kit_carrying_heroes()
+            .into_iter()
             .filter(|&unit| {
                 self.alive(unit) && self.carried_level(unit, AbilityId::NATURAL_ORDER) > 0
             })

@@ -278,6 +278,7 @@ impl World {
         if !laid {
             return false;
         }
+        self.adopt_kez_stance(caster, uc.target);
         let duration = self.lv_ticks(caster, &d::MORPHLING_REPLICATE_V.duration, level);
         let worn = own_mod(Ef::MORPH, StatDelta::ZERO, ModFlags::NONE);
         self.apply_ability_mod(caster, worn, Some(caster), Ab::MORPH, Some(duration));
@@ -435,6 +436,7 @@ impl World {
         self.remove_modifiers_where(unit, crate::game::RemovalReason::Expired, |m| {
             m.kind.effect_id() == Ef::MORPH
         });
+        self.drop_kez_stance(unit);
     }
 }
 

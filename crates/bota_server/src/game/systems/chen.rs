@@ -245,6 +245,17 @@ impl World {
         true
     }
 
+    /// Zealot on a creep Chen dominates (Helm of the Dominator, Overlord): its speed and
+    /// amplification and the Anoint button, as a persuaded creep's (7.42 patch notes: creeps
+    /// "persuaded and dominated by Chen").
+    pub(crate) fn on_creep_dominated_chen(&mut self, controller: Entity, creep: Entity) {
+        if self.carried_level(controller, AbilityId::ZEALOT) == 0 {
+            return;
+        }
+        self.anoint_convert(creep, 0);
+        self.bless_convert(controller, creep);
+    }
+
     /// The health every convert of Chen's is brought to, rising with his level.
     fn zealot_health(&self, caster: Entity) -> i32 {
         let health = self.lv_int(caster, &CHEN_ZEALOT_V.health_min, 0).max(1);
@@ -352,7 +363,7 @@ impl World {
         let Some(seat) = self.owner_seat_of(caster) else {
             return false;
         };
-        let converts: Vec<Entity> = self.persuaded_by(seat).collect();
+        let converts = self.controlled_units(seat);
         if converts.is_empty() || self.chen.recalls.len() >= MAX_CHEN_PENDING {
             return false;
         }
@@ -396,8 +407,7 @@ impl World {
             if !self.alive(hero) {
                 continue;
             }
-            let converts: Vec<Entity> = self.persuaded_by(seat).collect();
-            for unit in converts {
+            for unit in self.controlled_units(seat) {
                 let at = self
                     .open_landing_for(unit, aim)
                     .unwrap_or_else(|| self.resolve_landing_for(unit, aim).at);
@@ -419,7 +429,8 @@ impl World {
         let Some(template) = self.zealot_template(unit) else {
             return false;
         };
-        if !self.is_persuaded(unit)
+        let seat = self.owner_seat_of(unit);
+        if !seat.is_some_and(|seat| self.controlled_units(seat).contains(&unit))
             || self.carried_level(caster, AbilityId::ZEALOT) == 0
             || self.is_anointed_zealot(unit)
         {
@@ -557,13 +568,20 @@ impl World {
             stackable: false,
         };
         let duration = self.lv_ticks(caster, &CHEN_DIVINE_FAVOR_V.duration, level);
-        self.apply_ability_stat_mod(
-            cast.target,
-            kind,
-            Some(caster),
-            AbilityId::DIVINE_FAVOR,
-            Some(duration),
-        );
+        // Cast on Chen, every unit he controls receives it too (6997 `creep_bonus` 1).
+        let mut favored = vec![cast.target];
+        if let Some(seat) = self.owner_seat_of(caster).filter(|_| cast.target == caster) {
+            favored.extend(self.controlled_units(seat));
+        }
+        for unit in favored {
+            self.apply_ability_stat_mod(
+                unit,
+                kind,
+                Some(caster),
+                AbilityId::DIVINE_FAVOR,
+                Some(duration),
+            );
+        }
         true
     }
 
@@ -678,8 +696,8 @@ impl World {
             .collect();
         if let Some(seat) = seat {
             targets.extend(
-                self.persuaded_by(seat)
-                    .filter(|&unit| self.alive(unit))
+                self.controlled_units(seat)
+                    .into_iter()
                     .map(|unit| (unit, true)),
             );
         }

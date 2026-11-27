@@ -43,7 +43,7 @@ pub use delay::*;
 pub use forest::*;
 pub use ground::*;
 pub use handles::*;
-pub(crate) use hero_bodies::body_upgrade_seat;
+pub(crate) use hero_bodies::{BodyFilter, body_upgrade_seat};
 pub use owned_effect::*;
 pub use path::*;
 pub use project::*;

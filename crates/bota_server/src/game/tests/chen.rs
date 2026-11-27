@@ -583,3 +583,47 @@ fn every_lane_zealot_is_named_by_its_own_kind_and_tier() {
         }
     }
 }
+
+#[test]
+fn chen_dominated_creep_gets_zealot_anoint_recall_and_hand_of_god() {
+    let mut f = chen(3000, 12, [0, 4, 1, 1, 3]);
+    give_item_key(&mut f.world, f.hero, 0, "item_helm_of_the_dominator");
+    let creep = neutral(&mut f, NeutralKind::Kobold, 200);
+    f.use_item_on(0, 0, creep);
+    f.step(2);
+    assert_eq!(f.world.team.get(creep), Some(&Team::Radiant), "dominated");
+    assert!(!f.world.is_persuaded(creep));
+    assert!(zealot_bonus(&f.world, creep).damage_pct > 0, "Zealot");
+
+    let anoint = super::hero_harness::projected_slot(&f.world, creep, AbilityId::ANOINT);
+    command_unit(&mut f.world, creep, anoint);
+    f.step(1);
+    assert!(f.world.is_anointed_zealot(creep), "Anoint");
+
+    f.world.mana.get_mut(f.hero).unwrap().mana = Fixed::from_int(1000);
+    let on_chen = Target::Unit(wire_id(f.hero));
+    assert!(cast(&mut f, DIVINE_FAVOR, on_chen));
+    assert!(
+        f.has_effect(creep, EffectId::DIVINE_FAVOR),
+        "Divine Favor on Chen"
+    );
+
+    f.world.health.get_mut(creep).unwrap().hp = Fixed::from_int(10);
+    f.world.mana.get_mut(f.hero).unwrap().mana = Fixed::from_int(1000);
+    assert!(cast(&mut f, HAND_OF_GOD, Target::None));
+    assert!(f.hp(creep) > Fixed::from_int(10), "Hand of God");
+
+    f.world.transform.get_mut(creep).unwrap().pos = f.mid + Vec2::from_ints(2500, 0);
+    f.world.mana.get_mut(f.hero).unwrap().mana = Fixed::from_int(1000);
+    f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(HOLY_PERSUASION)].cooldown = 0;
+    let me = Target::Unit(wire_id(f.hero));
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(HOLY_PERSUASION), me)
+    );
+    f.step(3 * 30 + 1);
+    assert!(
+        f.pos(creep).within(f.pos(f.hero), Fixed::from_int(300)),
+        "the recall"
+    );
+}

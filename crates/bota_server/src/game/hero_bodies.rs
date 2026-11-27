@@ -1,5 +1,6 @@
 //! Whose hero each body is: the one place that tells a seat's primary hero from the other bodies
-//! it fields (Tempest Double, Meepo clones, the Spirit Bear, Brewlings, illusions).
+//! it fields (Tempest Double, Meepo clones, the Spirit Bear, Brewlings, illusions) and from the
+//! creeps its player controls.
 //!
 //! Three questions stay apart here because Dota answers them apart:
 //! - [`World::is_primary_hero`]: the seat's own hero, the one body that dies for the scoreboard,
@@ -8,9 +9,50 @@
 //!   (Decay, Duel, Track, Magic Stick, ...) treat as a hero;
 //! - [`World::upgrade_holder`]: the seat whose consumed Aghanim's and Moon Shard a body carries.
 
-use bota_proto::SlotId;
+use bota_proto::{SlotId, UnitKind};
 
 use crate::game::{Entity, HeroBodyRole, Seat, World};
+
+/// Which of a seat's bodies [`World::seat_bodies`] yields.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct BodyFilter {
+    pub main: bool,
+    pub doubles: bool,
+    pub clones: bool,
+    pub bear: bool,
+    pub brewlings: bool,
+    pub illusions: bool,
+}
+
+impl BodyFilter {
+    /// Every hero-kind body: the main hero, Tempest Doubles, Meepo clones and illusions.
+    pub(crate) const HEROES: BodyFilter = BodyFilter {
+        main: true,
+        doubles: true,
+        clones: true,
+        bear: false,
+        brewlings: false,
+        illusions: true,
+    };
+
+    /// The hero bodies that carry a kit of their own: the main hero, Tempest Doubles and Meepo
+    /// clones, no illusion.
+    pub(crate) const KIT_CARRIERS: BodyFilter = BodyFilter {
+        illusions: false,
+        ..BodyFilter::HEROES
+    };
+
+    fn admits(self, role: Option<HeroBodyRole>) -> bool {
+        match role {
+            None | Some(HeroBodyRole::MainHero) => self.main,
+            Some(HeroBodyRole::TempestDouble { .. }) => self.doubles,
+            Some(HeroBodyRole::MeepoClone { .. }) => self.clones,
+            Some(HeroBodyRole::SpiritBear { .. }) => self.bear,
+            Some(HeroBodyRole::PrimalSplitSpirit { .. }) => self.brewlings,
+            Some(HeroBodyRole::Illusion { .. }) => self.illusions,
+        }
+    }
+}
 
 impl World {
     /// Whether `entity` is a seat's own hero: never a Tempest Double, a Meepo clone or an
@@ -38,6 +80,58 @@ impl World {
         body_upgrade_seat(&self.seats, None, owner).map(|seat| seat.slot)
     }
 
+    /// The bodies `seat` fields that `filter` admits, in entity order: its main hero, Tempest
+    /// Doubles, Meepo clones, Spirit Bear, Brewlings and the illusions of any of its heroes.
+    pub(crate) fn seat_bodies(&self, seat: SlotId, filter: BodyFilter) -> Vec<Entity> {
+        let main = self.seat(seat).and_then(|held| held.unit);
+        let mut bodies: Vec<Entity> = main.filter(|_| filter.main).into_iter().collect();
+        let second = self.hero_body_role.iter().filter(|&(body, role)| {
+            Some(body) != main
+                && !matches!(role, HeroBodyRole::MainHero | HeroBodyRole::Illusion { .. })
+                && filter.admits(Some(*role))
+                && self.owner_seat_of(body) == Some(seat)
+        });
+        bodies.extend(second.map(|(body, _)| body));
+        if filter.illusions {
+            let illusions = self.illusion.iter().filter(|(_, illusion)| {
+                self.owner_seat_of(illusion.of) == Some(seat)
+                    && self.owner_seat_of(illusion.owner()) == Some(seat)
+            });
+            bodies.extend(illusions.map(|(body, _)| body));
+        }
+        bodies.sort_unstable_by_key(|body| body.index().0);
+        bodies.dedup();
+        bodies
+    }
+
+    /// Every seat's kit-carrying hero bodies ([`BodyFilter::KIT_CARRIERS`]), seat by seat: what
+    /// a passive any hero body may carry (a drafted one too) is looked for on.
+    pub(crate) fn kit_carrying_heroes(&self) -> Vec<Entity> {
+        self.seats
+            .iter()
+            .flat_map(|seat| self.seat_bodies(seat.slot, BodyFilter::KIT_CARRIERS))
+            .collect()
+    }
+
+    /// The living creeps `seat`'s player controls: persuaded ones oldest first, then the
+    /// dominated creeps and the creep summons it owns, in entity order. No hero body, courier,
+    /// ward or building is among them.
+    pub(crate) fn controlled_units(&self, seat: SlotId) -> Vec<Entity> {
+        let mut units: Vec<Entity> = self.persuaded_by(seat).collect();
+        let owned = self.entities.iter().filter(|&unit| {
+            self.owner.get(unit) == Some(&seat)
+                && !self.hero_body_role.contains(unit)
+                && self.kind.get(unit).is_some_and(|&kind| is_creep_kind(kind))
+        });
+        for unit in owned {
+            if !units.contains(&unit) {
+                units.push(unit);
+            }
+        }
+        units.retain(|&unit| self.alive(unit));
+        units
+    }
+
     /// Checks that the bodies which inherit a seat's upgrades see exactly its main hero's.
     pub(crate) fn debug_assert_inherited_upgrades(&self) {
         if !cfg!(debug_assertions) {
@@ -60,6 +154,17 @@ impl World {
             );
         }
     }
+}
+
+fn is_creep_kind(kind: UnitKind) -> bool {
+    matches!(
+        kind,
+        UnitKind::CreepMelee
+            | UnitKind::CreepFlagbearer
+            | UnitKind::CreepRanged
+            | UnitKind::CreepSiege
+            | UnitKind::CreepNeutral
+    )
 }
 
 /// The seat whose consumed upgrades a hero body carries by its role alone: its own seat for a

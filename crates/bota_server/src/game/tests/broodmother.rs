@@ -531,3 +531,51 @@ fn milk_tests_the_controlled_killer_distance_before_the_corpse_heal_radius() {
     assert!(fx.has_effect(fx.hero, EffectId::SPIDERS_MILK_HEAL));
     assert!(fx.has_effect(spider_near, EffectId::SPIDERS_MILK_HEAL));
 }
+
+#[test]
+fn spinners_snare_catches_meepo_clones_and_tempest_double() {
+    let mut fx = brood_fixture(4000);
+    fx.set_level_and_skills(fx.hero, 10, [0, 1, 0, 0, 0, 1]);
+    grant_scepter(&mut fx.world, fx.hero);
+    fx.step(2);
+    fx.cast(0, SPIN_WEB, Target::Pos(fx.mid));
+    fx.step(15);
+    let meepo = fx.spawn_seated(3, Team::Dire, HeroId::MEEPO, (-2500, 2500));
+    fx.set_level_and_skills(meepo, 20, [0, 0, 0, 0, 1, 3, 1]);
+    let arc = fx.spawn_seated(5, Team::Dire, HeroId::ARC_WARDEN, (2500, 2500));
+    fx.set_level_and_skills(arc, 25, [1, 1, 1, 1, 3]);
+    fx.step(1);
+    let at = fx.pos(arc) + Vec2::from_ints(200, 0);
+    assert!(fx.world.begin_ability(arc, AbilitySlot(4), Target::Pos(at)));
+    for _ in 0..60 {
+        if !fx.world.arc_warden.doubles.is_empty() {
+            break;
+        }
+        fx.step(1);
+    }
+    let double = fx.world.arc_warden.doubles.first().expect("a double").body;
+    let clone = fx
+        .world
+        .linked_members(meepo)
+        .next()
+        .expect("a Meepo clone");
+    let line = fx.mid + Vec2::from_ints(300, 0);
+    fx.cast(0, STICKY_SNARE, snare_at(line));
+    fx.step(75);
+    for (body, offset) in [(clone, -60), (double, 60)] {
+        assert!(!fx.world.rooted(body));
+        fx.world.transform.get_mut(body).unwrap().pos = line + Vec2::from_ints(0, offset);
+    }
+    fx.step(2);
+    assert!(fx.world.rooted(clone), "a Meepo clone springs the web line");
+    assert!(fx.world.rooted(double), "a Tempest Double springs it too");
+    assert!(!fx.world.rooted(meepo), "the main Meepo stands far off");
+    let sighted: Vec<Vec2> = fx
+        .world
+        .sticky_snare_sights()
+        .filter(|&(team, ..)| team == Team::Radiant)
+        .map(|(_, at, ..)| at)
+        .collect();
+    assert!(sighted.contains(&fx.pos(clone)));
+    assert!(sighted.contains(&fx.pos(double)));
+}

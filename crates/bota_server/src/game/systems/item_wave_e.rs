@@ -446,6 +446,7 @@ impl World {
             let gold = bounty.gold.max.max(min_bounty);
             bounty.gold = GoldRange::exactly(gold);
         }
+        self.on_creep_dominated_chen(user, on);
         self.ensure_stats(on);
         if let (Some(pool), Some(stats)) = (self.health.get_mut(on), self.stats.get(on)) {
             pool.hp = stats.max_hp;

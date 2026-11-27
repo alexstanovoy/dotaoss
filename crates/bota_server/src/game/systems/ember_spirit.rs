@@ -775,9 +775,8 @@ impl World {
             return;
         }
         let mut bearers: Vec<Entity> = self
-            .seats
-            .iter()
-            .filter_map(|seat| seat.unit)
+            .kit_carrying_heroes()
+            .into_iter()
             .filter(|&unit| {
                 self.alive(unit)
                     && !self.is_out_of_world(unit)

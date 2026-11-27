@@ -573,3 +573,31 @@ fn meepo_clone_has_shard_fling_and_double_inherits_scepter_and_moon_shard() {
     );
     assert!(f.has_effect(carried, EffectId::FLING_CARRIED));
 }
+
+#[test]
+fn meepo_poof_targets_own_illusion() {
+    let mut f = meepo(5000, 10, [0, 1, 0], 0);
+    let hero = f.hero;
+    f.world.make_rune_illusions(hero);
+    let illusion = f
+        .world
+        .illusion
+        .iter()
+        .find(|(_, illusion)| illusion.of == hero)
+        .map(|(unit, _)| unit)
+        .expect("a rune illusion of Meepo");
+    let far = f.mid + Vec2::from_ints(-3000, 0);
+    f.world.transform.get_mut(illusion).unwrap().pos = far;
+    f.world.settle();
+    f.world.mana.get_mut(hero).unwrap().mana = Fixed::from_int(500);
+    assert!(f.world.begin_ability(
+        hero,
+        bota_proto::AbilitySlot(POOF),
+        Target::Unit(wire_id(illusion))
+    ));
+    f.step(3 * 30);
+    assert!(
+        f.pos(hero).within(far, Fixed::from_int(300)),
+        "Meepo lands beside his own illusion"
+    );
+}

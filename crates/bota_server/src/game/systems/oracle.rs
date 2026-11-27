@@ -906,8 +906,7 @@ impl World {
     }
 
     fn tick_oracle_hero_passives(&mut self) {
-        let heroes: Vec<Entity> = self.seats.iter().filter_map(|s| s.unit).collect();
-        for hero in heroes {
+        for hero in self.kit_carrying_heroes() {
             if !self.alive(hero) {
                 continue;
             }

@@ -104,8 +104,25 @@ impl World {
 
     /// W: after its long cast point, the caster lands at the aimed Meepo, or the Meepo nearest
     /// the aimed point, burning enemies where it leaves and where it lands.
+    /// Where Poof may land: any living Meepo of the caster's seat, its illusions too (6997
+    /// tooltip: "Can teleport to Meepo illusions").
+    fn poof_destinations(&self, caster: Entity) -> Vec<Entity> {
+        let Some(seat) = self.owner_seat_of(caster) else {
+            return self.meepo_bodies(caster);
+        };
+        let filter = crate::game::BodyFilter {
+            main: true,
+            clones: true,
+            illusions: true,
+            ..crate::game::BodyFilter::default()
+        };
+        let mut bodies = self.seat_bodies(seat, filter);
+        bodies.retain(|&body| self.alive(body));
+        bodies
+    }
+
     pub(crate) fn cast_poof(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let bodies = self.meepo_bodies(caster);
+        let bodies = self.poof_destinations(caster);
         let destination = match target {
             Target::Unit(id) => self.of_wire(id).filter(|unit| bodies.contains(unit)),
             Target::Pos(at) => bodies

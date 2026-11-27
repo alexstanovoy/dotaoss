@@ -832,9 +832,8 @@ impl World {
 
     fn tick_inner_beast(&mut self) {
         let bearers: Vec<Entity> = self
-            .seats
-            .iter()
-            .filter_map(|seat| seat.unit)
+            .kit_carrying_heroes()
+            .into_iter()
             .filter(|&unit| {
                 self.alive(unit)
                     && !self.broken(unit)

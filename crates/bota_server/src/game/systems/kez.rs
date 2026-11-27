@@ -162,6 +162,24 @@ impl World {
         }
     }
 
+    /// Gives `body` the discipline `source` stands in, for a body that wears `source`'s
+    /// abilities (Morph): a body with no stance-bound HUD of its own holds its stance in the Sai
+    /// modifier, so Morph into a Sai Kez is a Sai body.
+    pub(crate) fn adopt_kez_stance(&mut self, body: Entity, source: Entity) {
+        if self.carried_level(source, Ab::SWITCH_DISCIPLINE) == 0 || !self.kez_in_sai(source) {
+            return;
+        }
+        let stance = kez_mod(Ef::KEZ_SAI_STANCE, StatDelta::ZERO, ModFlags::NONE);
+        self.apply_ability_mod(body, stance, Some(body), Ab::SWITCH_DISCIPLINE, None);
+    }
+
+    /// Takes off the stance a body adopted with another's abilities.
+    pub(crate) fn drop_kez_stance(&mut self, body: Entity) {
+        self.remove_modifiers_where(body, crate::game::RemovalReason::Replaced, |m| {
+            m.kind.effect_id() == Ef::KEZ_SAI_STANCE
+        });
+    }
+
     /// Whether `ability` is usable now: shown in its discipline's HUD, or held outside any.
     pub(crate) fn discipline_holds(&self, unit: Entity, ability: Ab) -> bool {
         let Some(book) = self.abilities.get(unit) else {

@@ -723,8 +723,7 @@ impl World {
         if !self.tick.is_multiple_of(interval) {
             return;
         }
-        let bearers: Vec<_> = self.seats.iter().filter_map(|seat| seat.unit).collect();
-        for caster in bearers {
+        for caster in self.kit_carrying_heroes() {
             if !self.alive(caster) {
                 continue;
             }
