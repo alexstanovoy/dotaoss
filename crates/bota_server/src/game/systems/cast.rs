@@ -447,7 +447,7 @@ impl World {
                 self.on_mana_spent_largo(entity, cost);
             }
         }
-        self.on_spell_cast_neutral(entity, cost);
+        self.on_spell_cast_neutral(entity, cost, target);
         if let Some(cooldown) = cooldown
             && let Some(book) = self.abilities.get_mut(entity)
         {

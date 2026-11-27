@@ -2293,6 +2293,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ItemDef {
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_MINOTAUR_HORN, "duration"),
+            potent_ticks: true,
             debuff_immune: true,
             ..ItemModifier::buff(
                 crate::ITEM_DEBUFF_IMMUNITY_EFFECT,
@@ -2356,8 +2357,13 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
     ),
-    // Demonicon requires Necronomicon Warrior & Archer UnitDefs (deferred until summon unit IDs).
-    neutral_from(&ITEM_DEMONICON),
+    // Book of the Dead: Greater Demonic Summoning, two Warriors and two Archers.
+    ItemDef {
+        aim: Some(Aim::Own),
+        immediate: true,
+        effect: UseSpec::NeutralActive,
+        ..neutral_from(&ITEM_DEMONICON)
+    },
     ItemDef {
         aim: Some(Aim::Own),
         immediate: true,

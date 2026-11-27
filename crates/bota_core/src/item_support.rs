@@ -107,6 +107,9 @@ pub struct ItemModifier {
     pub ticks: u32,
     /// Optional escalating duration tiers indexed by hero uses (e.g. BKB 9/8/7s).
     pub duration_tiers: &'static [u32],
+    /// A neutral artifact's duration its `apply_curio_bonus` mark lets Dormant Curio and the
+    /// carrier's artifact potency lengthen (Minotaur Horn's Lesser Avatar: 3 s, 3.9 s).
+    pub potent_ticks: bool,
     pub priority: i32,
     pub pierces_immunity: bool,
     /// Grants Debuff Immunity while active (e.g. Black King Bar).
@@ -152,6 +155,7 @@ impl ItemModifier {
             ranged_buff: None,
             ticks: rules::AURA_LINGER_TICKS,
             duration_tiers: &[],
+            potent_ticks: false,
             priority: 0,
             pierces_immunity: false,
             debuff_immune: false,

@@ -103,6 +103,51 @@ impl World {
         self.ensure_stats(target);
     }
 
+    /// How long a granted template lasts: by its user's count of uses for tiered durations
+    /// (which this use raises), lengthened by artifact potency where its mark says so.
+    fn granted_ticks(&mut self, user: Entity, template: bota_core::ItemModifier) -> u32 {
+        if !template.duration_tiers.is_empty() {
+            let tier = if let Some(seat_idx) = self.seat_of(user) {
+                let uses = self.seats[seat_idx].bkb_uses;
+                self.seats[seat_idx].bkb_uses = uses.saturating_add(1);
+                usize::from(uses).min(template.duration_tiers.len() - 1)
+            } else {
+                0
+            };
+            template.duration_tiers[tier]
+        } else if template.potent_ticks {
+            template.ticks * self.neutral_potency_mult(user).max(0) as u32 / 100
+        } else {
+            template.ticks
+        }
+    }
+
+    /// An active damage block's size on `target`: flat plus a share of `user`'s maximum health,
+    /// less the ranged penalty for a ranged target.
+    fn active_block_amount(
+        &self,
+        user: Entity,
+        target: Entity,
+        block: bota_core::ActiveBlock,
+    ) -> i32 {
+        let caster_max_hp = self
+            .stats
+            .get(user)
+            .map_or(0, |st| st.max_hp.to_int().max(0));
+        let bonus = (i64::from(caster_max_hp) * i64::from(block.caster_max_hp_bp)
+            / i64::from(rules::NOMINAL_BP)) as i32;
+        let ranged = self
+            .stats
+            .get(target)
+            .is_some_and(|st| st.projectile_speed.is_some());
+        let total = block.flat.saturating_add(bonus);
+        if ranged {
+            total.saturating_sub(block.ranged_penalty).max(0)
+        } else {
+            total.max(0)
+        }
+    }
+
     /// Lays one of an item's modifier templates on `target`, as a use by `user`; one that steals
     /// movement starts stealing when it is new.
     pub(crate) fn grant_modifier(
@@ -114,18 +159,7 @@ impl World {
     ) {
         let with = Inflictor::Item(item);
         let template = def.modifiers[usize::from(index)];
-        let ticks = if !template.duration_tiers.is_empty() {
-            let tier = if let Some(seat_idx) = self.seat_of(user) {
-                let uses = self.seats[seat_idx].bkb_uses;
-                self.seats[seat_idx].bkb_uses = uses.saturating_add(1);
-                usize::from(uses).min(template.duration_tiers.len() - 1)
-            } else {
-                0
-            };
-            template.duration_tiers[tier]
-        } else {
-            template.ticks
-        };
+        let ticks = self.granted_ticks(user, template);
         if let Some(movespeed) = template.hex_movespeed {
             self.apply_hex(user, target, with, template.effect, movespeed, ticks);
             return;
@@ -149,22 +183,7 @@ impl World {
         if let Some(block) = template.active_damage_block
             && let ModifierKind::ItemBuff { ref mut amount, .. } = kind
         {
-            let caster_max_hp = self
-                .stats
-                .get(user)
-                .map_or(0, |st| st.max_hp.to_int().max(0));
-            let bonus = (i64::from(caster_max_hp) * i64::from(block.caster_max_hp_bp)
-                / i64::from(rules::NOMINAL_BP)) as i32;
-            let ranged = self
-                .stats
-                .get(target)
-                .is_some_and(|st| st.projectile_speed.is_some());
-            let total = block.flat.saturating_add(bonus);
-            *amount = if ranged {
-                total.saturating_sub(block.ranged_penalty).max(0)
-            } else {
-                total.max(0)
-            };
+            *amount = self.active_block_amount(user, target, block);
         }
         if template.continuous_dispel {
             self.dispel(target, Dispel::Buffs, DispelPower::Basic);
@@ -389,6 +408,9 @@ impl World {
                     self.grant_modifier(proj.owner, target, (item, def), index);
                 }
                 self.ensure_stats(target);
+            }
+            bota_core::UseSpec::NeutralActive if !ally => {
+                self.land_neutral_missile(proj.owner, target, item);
             }
             _ => {}
         }

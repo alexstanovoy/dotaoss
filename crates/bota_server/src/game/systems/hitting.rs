@@ -1282,6 +1282,9 @@ impl HitCx<'_> {
     }
 
     fn soak_special_defenses(&mut self, blow: Hit, taken: Damage, borrowed_pre: bool) -> Damage {
+        let enemy = blow
+            .source
+            .is_none_or(|source| self.team.get(source) != self.team.get(blow.target));
         let Self {
             neutral_items_rt,
             inventory,
@@ -1303,6 +1306,7 @@ impl HitCx<'_> {
                 blow.target,
                 rounded,
                 blow.removal,
+                enemy,
                 tick,
             )
         };

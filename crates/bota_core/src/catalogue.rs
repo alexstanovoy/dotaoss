@@ -442,6 +442,7 @@ impl Fnv {
             buff => |h| h.buff_stats(&buff.stats),
             some 0xE4 => ranged_buff |h, rb| h.buff_stats(&rb.stats),
             slice 0xE5 => duration_tiers |h, t| h.u64(*t as u64),
+            when 0xB9 => potent_ticks,
             when 0xE6 => debuff_immune,
             some 0xE7 => control |h, ctrl| h.u64(ctrl as u64),
             some 0xE8 => hex_movespeed |h, ms| h.int(ms as i64),
@@ -688,12 +689,12 @@ mod digest_pin_tests {
         );
         assert_eq!(
             Catalogue::first(361).expect("361 items").prefix().digest,
-            0x0f89_f704_aa93_b3f9,
+            0xc148_cc09_c7fc_aeab,
         );
         assert_eq!(
             Catalogue::first(362).expect("362 items").prefix().digest,
-            0x6751_da0b_7476_80ef,
+            0xc54e_19cf_c2e4_04ad,
         );
-        assert_eq!(Catalogue::FULL.prefix().digest, 0xa820_ac86_adc9_3a82);
+        assert_eq!(Catalogue::FULL.prefix().digest, 0x463d_cf3a_25fa_b178);
     }
 }

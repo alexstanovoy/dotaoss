@@ -1310,7 +1310,8 @@ fn safety_bubble_absorbs_amplified_damage_on_an_illusion() {
         .left;
     assert_eq!(
         left,
-        value(bubble, "shield") - damage * incoming / rules::NOMINAL_BP
+        (value(bubble, "shield") - damage * incoming / rules::NOMINAL_BP)
+            * crate::game::systems::neutral_items_rt::BUBBLE_SCALE
     );
 }
 
@@ -1376,5 +1377,334 @@ fn curio_and_explicit_attack_potency_multiply_mind_breaker_silence() {
             Some(bota_core::ItemPotency::from_percent(50)),
         ),
         Some(39),
+    );
+}
+
+/// Radiant at the river with `artifact` in its neutral slot (Quickened beside it), Dire 150 away,
+/// and Dormant Curio's boost on Radiant when `curio`.
+fn armed_duel(artifact: &str, curio: bool) -> (World, Entity, Entity, ItemId) {
+    let mut world = duel_world(true, 19);
+    start_game(&mut world);
+    duel_at_river(&mut world);
+    let hero = hero_of(&world, RADIANT);
+    let foe = hero_of(&world, DIRE);
+    let item = item_by_key(artifact).expect("registered artifact");
+    let enchantment = item_by_key("item_enhancement_quickened").expect("registered enchantment");
+    world.inventory.get_mut(hero).expect("bag").neutral = Some(crate::game::NeutralSlot {
+        artifact: ItemStack::granted(item, RADIANT, 0, 1),
+        enchantment: ItemStack::granted(enchantment, RADIANT, 0, 1),
+        tier: 4,
+    });
+    if curio {
+        world.neutral_items_rt.curio_boost.push((RADIANT, 30));
+    }
+    world.ensure_stats(hero);
+    run_ticks(&mut world, 2);
+    (world, hero, foe, item)
+}
+
+/// A lasting basic-dispellable stat change on a unit, its polarity that of `effect`.
+fn put_dispellable(world: &mut World, on: Entity, effect: EffectId) {
+    let delta = bota_core::StatDelta {
+        move_speed_pct: if effect == EffectId::SLOWED { -20 } else { 20 },
+        ..bota_core::StatDelta::ZERO
+    };
+    let kind = bota_core::ModifierKind::StatMod {
+        effect,
+        dispel: bota_core::Dispel::Basic,
+        stackable: false,
+        delta,
+        flags: bota_core::ModFlags::NONE,
+    };
+    world.put_modifier(on, crate::game::Modifier::new(kind, None, None, Some(600)));
+    world.ensure_stats(on);
+}
+
+/// The packets an item dealt over `ticks`, each with the tick it landed on.
+fn item_packets(world: &mut World, item: ItemId, ticks: u32) -> Vec<(u32, i32, DamageKind)> {
+    let mut packets = Vec::new();
+    for _ in 0..ticks {
+        for event in world.step() {
+            if let EventKind::Damaged {
+                amount,
+                kind,
+                inflictor: Some(Inflictor::Item(by)),
+                ..
+            } = event.kind()
+                && by == item
+            {
+                packets.push((world.tick, amount, kind));
+            }
+        }
+    }
+    packets
+}
+
+#[test]
+fn witchbane_cleanse_dispels_ally_debuffs_and_enemy_buffs() {
+    let (mut world, hero, foe, item) = armed_duel("item_heavy_blade", false);
+    put_dispellable(&mut world, hero, EffectId::SLOWED);
+    put_dispellable(&mut world, foe, EffectId::RUNE_HASTE);
+    let at = world.pos(foe).expect("standing");
+    give(&mut world, RADIANT, neutral_use(Target::Pos(at)));
+    run_ticks(&mut world, 2);
+    assert!(!wears(&world, hero, EffectId::SLOWED));
+    assert!(!wears(&world, foe, EffectId::RUNE_HASTE));
+    assert_eq!(neutral_stack(&world, hero).id, item);
+}
+
+#[test]
+fn witchbane_cleanse_deals_no_damage() {
+    let (mut world, _, foe, item) = armed_duel("item_heavy_blade", false);
+    let at = world.pos(foe).expect("standing");
+    give(&mut world, RADIANT, neutral_use(Target::Pos(at)));
+    assert_eq!(item_packets(&mut world, item, 10), Vec::new());
+}
+
+#[test]
+fn brick_flies_and_lands_a_physical_packet_ticks_after_the_cast() {
+    let (mut world, _, foe, item) = armed_duel("item_brick", false);
+    let cast_tick = world.tick;
+    give(&mut world, RADIANT, neutral_use(Target::Unit(wire_id(foe))));
+    let packets = item_packets(&mut world, item, 30);
+    assert_eq!(packets.len(), 1, "one packet: {packets:?}");
+    let (landed, amount, kind) = packets[0];
+    assert_eq!(kind, DamageKind::Physical);
+    assert!(
+        landed > cast_tick + 1,
+        "the Brick travels: cast {cast_tick}, landed {landed}"
+    );
+    let armor = world.stats.get(foe).expect("stats").armor;
+    assert_eq!(
+        amount,
+        mitigate(value(item, "damage"), DamageKind::Physical, armor, 0)
+    );
+}
+
+#[test]
+fn brick_and_headband_are_not_stopped_by_linkens_sphere() {
+    for artifact in ["item_brick", "item_psychic_headband"] {
+        let (mut world, _, foe, _) = armed_duel(artifact, false);
+        let sphere = item_by_key("item_sphere").expect("Linken's Sphere");
+        world.inventory.get_mut(foe).expect("bag").slots[0] =
+            Some(ItemStack::granted(sphere, DIRE, 0, 0));
+        world.ensure_stats(foe);
+        run_ticks(&mut world, 1);
+        give(&mut world, RADIANT, neutral_use(Target::Unit(wire_id(foe))));
+        run_ticks(&mut world, 20);
+        let sphere_wait = world.inventory.get(foe).expect("bag").slots[0]
+            .expect("the sphere")
+            .cooldown;
+        assert_eq!(sphere_wait, 0, "{artifact} leaves Linken's Sphere ready");
+    }
+}
+
+#[test]
+fn brick_drains_magical_then_physical_then_all_damage_barriers() {
+    use bota_core::BarrierKind;
+    let (mut world, _, foe, item) = armed_duel("item_brick", false);
+    let classes = [
+        (EffectId::WARCRY_BARRIER, BarrierKind::All),
+        (EffectId::BULLDOZE_BARRIER, BarrierKind::Physical),
+        (EffectId::RESONANT_PULSE_BARRIER, BarrierKind::Magical),
+    ];
+    // Magical and physical barriers that the drain empties between them, and an all-damage
+    // one laid first that only the physical packet reaches.
+    let each = value(item, "barrier_damage") / 2;
+    let whole = 1000;
+    for (effect, kind) in classes {
+        let barrier = bota_core::ModifierKind::Barrier {
+            effect,
+            dispel: bota_core::Dispel::No,
+            kind,
+            remaining: if kind == BarrierKind::All {
+                whole
+            } else {
+                each
+            },
+        };
+        world.put_modifier(
+            foe,
+            crate::game::Modifier::new(barrier, None, None, Some(900)),
+        );
+    }
+    give(&mut world, RADIANT, neutral_use(Target::Unit(wire_id(foe))));
+    run_ticks(&mut world, 30);
+    let left: Vec<_> = world
+        .modifiers
+        .get(foe)
+        .expect("modifiers")
+        .active()
+        .filter_map(|held| match held.kind {
+            bota_core::ModifierKind::Barrier {
+                kind, remaining, ..
+            } => Some((kind, remaining)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        left.len(),
+        1,
+        "the drain empties the magical and physical barriers: {left:?}"
+    );
+    let (kind, remaining) = left[0];
+    assert_eq!(kind, BarrierKind::All);
+    assert!(
+        remaining > whole - value(item, "barrier_damage"),
+        "the drain does not reach the all-damage barrier: {remaining} left"
+    );
+}
+
+#[test]
+fn jidi_pollen_bag_leaves_its_victim_one_hit_point() {
+    let (mut world, hero, foe, item) = armed_duel("item_jidi_pollen_bag", false);
+    let disarmed = bota_core::ModifierKind::Control {
+        control: bota_core::Control::Disarm,
+        effect: EffectId::DISARMED,
+    };
+    for unit in [hero, foe] {
+        world.put_modifier(
+            unit,
+            crate::game::Modifier::new(disarmed, None, None, Some(900)),
+        );
+        world.set_order(unit, crate::game::UnitOrder::Stand);
+    }
+    let apart = world.pos(hero).expect("standing") + Vec2::from_ints(600, 0);
+    world.transform.get_mut(foe).expect("standing").pos = apart;
+    run_ticks(&mut world, 1);
+    give(&mut world, RADIANT, neutral_use(Target::None));
+    let mut packets = Vec::new();
+    for _ in 0..90 {
+        // Below one pulse, so that only the floor can keep it standing.
+        world.health.get_mut(foe).expect("hp").hp = Fixed::from_int(2);
+        packets.extend(item_packets(&mut world, item, 1));
+        assert!(world.alive(foe), "Pollinate is non-lethal: {packets:?}");
+    }
+    assert!(packets.len() >= 2, "Pollinate beats: {packets:?}");
+    assert!(world.health.get(foe).expect("hp").hp >= Fixed::ONE);
+}
+
+#[test]
+fn safety_bubble_lets_its_wearers_own_damage_through_and_keeps_its_rearm_clock() {
+    let (mut world, hero, _, _) = armed_duel("item_safety_bubble", false);
+    let bubble = |world: &World| {
+        world
+            .neutral_items_rt
+            .safety_bubbles
+            .iter()
+            .find(|entry| entry.entity == hero)
+            .copied()
+            .expect("an armed bubble")
+    };
+    let before = bubble(&world);
+    let hp = world.health.get(hero).expect("hp").hp;
+    world.push_hit(Some(hero), hero, 40, DamageKind::Pure, None);
+    world.step();
+    assert_eq!(bubble(&world), before);
+    assert!(world.health.get(hero).expect("hp").hp <= hp - Fixed::from_int(39));
+}
+
+#[test]
+fn safety_bubble_with_dormant_curio_holds_one_hundred_sixty_two_and_a_half() {
+    let (world, hero, _, item) = armed_duel("item_safety_bubble", true);
+    let left = world
+        .neutral_items_rt
+        .safety_bubbles
+        .iter()
+        .find(|entry| entry.entity == hero)
+        .expect("an armed bubble")
+        .left;
+    assert_eq!(value(item, "shield"), 125);
+    assert_eq!(left, 16_250, "hundredths of a hit point");
+}
+
+#[test]
+fn balmhook_mends_the_friendly_unit_a_spell_targets_at_its_curio_rate() {
+    let (mut world, hero, _, item) = armed_duel("item_balmhook", true);
+    let at = world.pos(hero).expect("standing");
+    let friend = world.spawn_unit(&MELEE_CREEP, Team::Radiant, at + Vec2::from_ints(100, 0));
+    world.ensure_stats(friend);
+    world.fill_pools(friend);
+    world.on_spell_cast_neutral(hero, 0, Target::Unit(wire_id(friend)));
+    let mending = |unit| {
+        world.modifiers.get(unit).and_then(|on_it| {
+            on_it.active().find_map(|held| match held.kind {
+                bota_core::ModifierKind::Mending { per_tick, .. }
+                    if held.inflictor == Some(Inflictor::Item(item)) =>
+                {
+                    Some(per_tick)
+                }
+                _ => None,
+            })
+        })
+    };
+    let per_second = value(item, "bonus_health_regen") * 130;
+    assert_eq!(
+        mending(friend),
+        Some(Fixed::from_ratio(
+            per_second,
+            100 * rules::TICKS_PER_SECOND as i32
+        ))
+    );
+    assert_eq!(mending(hero), None, "the caster is not the recipient");
+}
+
+#[test]
+fn minotaur_horn_lesser_avatar_lasts_longer_with_dormant_curio() {
+    let lasting = |curio| {
+        let (mut world, hero, _, item) = armed_duel("item_minotaur_horn", curio);
+        give(&mut world, RADIANT, neutral_use(Target::None));
+        run_ticks(&mut world, 1);
+        world
+            .modifiers
+            .get(hero)
+            .and_then(|on_it| {
+                on_it
+                    .active()
+                    .find(|held| held.inflictor == Some(Inflictor::Item(item)))
+                    .and_then(|held| held.ticks_total)
+            })
+            .expect("Lesser Avatar")
+    };
+    assert_eq!(lasting(false), 90);
+    assert_eq!(lasting(true), 117);
+}
+
+/// How long a unit was given to live, if it lives on a clock.
+fn timed_life_of(world: &World, unit: Entity) -> Option<u32> {
+    world.modifiers.get(unit)?.active().find_map(|held| {
+        (held.kind == bota_core::ModifierKind::TimedLife)
+            .then_some(held.ticks_total)
+            .flatten()
+    })
+}
+
+#[test]
+fn book_of_the_dead_summons_two_warriors_and_two_archers_for_sixty_five_seconds() {
+    let (mut world, hero, _, item) = armed_duel("item_demonicon", false);
+    let before: Vec<Entity> = world.entities.iter().collect();
+    give(&mut world, RADIANT, neutral_use(Target::None));
+    let summons: Vec<Entity> = world
+        .entities
+        .iter()
+        .filter(|unit| !before.contains(unit) && timed_life_of(&world, *unit).is_some())
+        .collect();
+    let mut bodies: Vec<i32> = summons
+        .iter()
+        .map(|&unit| world.stats.get(unit).expect("stats").max_hp.to_int())
+        .collect();
+    bodies.sort_unstable();
+    assert_eq!(bodies, vec![1300, 1300, 1600, 1600]);
+    for &unit in &summons {
+        assert_eq!(world.owner.get(unit), Some(&RADIANT));
+        assert_eq!(world.team.get(unit), Some(&Team::Radiant));
+        assert_eq!(
+            timed_life_of(&world, unit),
+            Some(65 * rules::TICKS_PER_SECOND)
+        );
+    }
+    assert_eq!(
+        neutral_stack(&world, hero).cooldown,
+        item_def(item).expect("book").cooldown
     );
 }

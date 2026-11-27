@@ -871,6 +871,30 @@ impl World {
         entity
     }
 
+    /// Spawns a unit `owner` controls for `ticks`, brought by an item rather than an ability
+    /// (Book of the Dead): no per-ability cap, as the item's cooldown outlasts its summons.
+    pub(crate) fn spawn_item_summon(
+        &mut self,
+        owner: Entity,
+        item: bota_proto::ItemId,
+        def: &'static UnitDef,
+        pos: Vec2,
+        ticks: u32,
+    ) -> Entity {
+        let team = self.team.get(owner).copied().unwrap_or(Team::Neutral);
+        let entity = self.spawn_body(def, team, pos);
+        self.give_hull(entity, def);
+        self.give_action(entity);
+        self.give_orders(entity);
+        if let Some(slot) = self.owner.get(owner).copied() {
+            self.owner.insert(entity, slot);
+        }
+        self.give_timed_life(entity, ticks, (Some(owner), Some(Inflictor::Item(item))));
+        self.ensure_stats(entity);
+        self.fill_pools(entity);
+        entity
+    }
+
     /// Puts one unit of any kind on the map with what its numbers call for:
     /// a hull for a collision size, an action for damage, orders for a speed,
     /// a march for a lane creep kind.

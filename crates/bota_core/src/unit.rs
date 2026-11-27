@@ -936,3 +936,62 @@ pub const UNBREAKABLE_ITEM: UnitDef = UnitDef {
     invulnerable: true,
     ..GROUND_ITEM
 };
+
+// Book of the Dead's summons (`item_demonicon`): the level 3 Necronomicon bodies of the game's
+// `npc_units.txt` (client 6997), at the health and mean attack damage its shipped tooltip gives
+// them (`DOTA_Tooltip_Ability_item_demonicon_Note0`/`Note1`: 1600 and 134 for the Warrior, 1300
+// and 131 for the Archer). Their abilities (mana burn, Last Will, purge and speed aura) are not
+// modelled.
+
+/// A Demonic Warrior (`npc_dota_necronomicon_warrior_3`).
+pub const NECRONOMICON_WARRIOR: UnitDef = UnitDef {
+    kind: UnitKind::CreepNeutral,
+    max_hp: 1600,
+    hp_regen: crate::hero_data::per_tick_of(crate::Dec::of("5")),
+    damage: 127,
+    damage_spread: 15,
+    attack_range: 100,
+    acquisition: 500,
+    attack_time: 750,
+    attack_speed: 109,
+    attack_point: 560,
+    attack_backswing: 300,
+    armor: 4,
+    magic_resist_pct: 40,
+    move_speed: 380,
+    turn_rate: rules::TURN_RATE_BRADS,
+    day_vision: 1500,
+    night_vision: 800,
+    collision: rules::MELEE_CREEP_COLLISION,
+    bound: rules::MELEE_CREEP_BOUND,
+    bounty_gold: GoldRange::exactly(150),
+    bounty_xp: 150,
+    ..BARE_UNIT
+};
+
+/// A Demonic Archer (`npc_dota_necronomicon_archer_3`).
+pub const NECRONOMICON_ARCHER: UnitDef = UnitDef {
+    kind: UnitKind::CreepNeutral,
+    max_hp: 1300,
+    hp_regen: crate::hero_data::per_tick_of(crate::Dec::of("5")),
+    damage: 126,
+    damage_spread: 10,
+    attack_range: 550,
+    acquisition: 600,
+    attack_time: 1000,
+    attack_speed: 109,
+    attack_point: 700,
+    attack_backswing: 300,
+    projectile_speed: Some(900),
+    armor: 4,
+    magic_resist_pct: 40,
+    move_speed: 425,
+    turn_rate: rules::TURN_RATE_BRADS,
+    day_vision: 1500,
+    night_vision: 800,
+    collision: rules::RANGED_CREEP_COLLISION,
+    bound: rules::RANGED_CREEP_BOUND,
+    bounty_gold: GoldRange::exactly(150),
+    bounty_xp: 150,
+    ..BARE_UNIT
+};

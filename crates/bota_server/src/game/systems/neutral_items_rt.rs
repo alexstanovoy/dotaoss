@@ -13,8 +13,8 @@ use bota_proto::{
 
 use crate::engine::{Fnv, Specimen, StateHash, state_hash};
 use crate::game::{
-    Dispel, DispelPower, Entity, GoldPool, Illusion, ItemStack, Landed, Modifier, PseudoRandom,
-    Purpose, Push, PushPhase, World, wire_id,
+    Dispel, DispelPower, Entity, GoldPool, Hit, Illusion, ItemStack, Landed, Modifier,
+    PseudoRandom, Purpose, Push, PushPhase, World, wire_id,
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
@@ -50,6 +50,22 @@ pub(crate) const CONJURERS_CATALYST: ItemId = ItemId(218);
 pub(crate) const GIANTS_RING: ItemId = ItemId(219);
 pub(crate) const RIFTSHADOW_PRISM: ItemId = ItemId(221);
 pub(crate) const ENHANCEMENT_AUDACIOUS: ItemId = ItemId(227);
+pub(crate) const BOOK_OF_THE_DEAD: ItemId = ItemId(220);
+
+/// A quarter turn, in brads.
+const QUARTER_TURN: u16 = 1 << 14;
+
+/// Book of the Dead's summons: two Demonic Warriors and two Demonic Archers (its tooltip).
+const DEMONIC_SUMMONS: [&bota_core::UnitDef; 4] = [
+    &bota_core::NECRONOMICON_WARRIOR,
+    &bota_core::NECRONOMICON_WARRIOR,
+    &bota_core::NECRONOMICON_ARCHER,
+    &bota_core::NECRONOMICON_ARCHER,
+];
+
+/// Safety Bubble's barrier is kept in hundredths of a hit point, so that Dormant Curio's 162.5
+/// is whole.
+pub(crate) const BUBBLE_SCALE: i32 = 100;
 
 /// Maximum concurrent Seeds of Serenity zones across a match (bounded DoS cap).
 pub const MAX_SEEDS_ZONES: usize = 64;
@@ -90,7 +106,8 @@ neutral_row! {
         pub ticks_left: u32,
     }
 
-    /// Passive recharging barrier for Safety Bubble.
+    /// Passive recharging barrier for Safety Bubble, `left` in hundredths of a hit point
+    /// ([`BUBBLE_SCALE`]).
     pub struct SafetyBubbleState {
         pub entity: Entity,
         pub left: i32,
@@ -151,6 +168,41 @@ neutral_row! {
         pub at: Vec2,
         pub land_tick: u32,
         pub amp_bp: i32,
+    }
+}
+
+/// The capacity left of a barrier of `class`; none for a modifier that is no such barrier. An
+/// item's pure-damage barrier counts among those against all damage.
+fn barrier_of_class(kind: &mut ModifierKind, class: bota_core::BarrierKind) -> Option<&mut i32> {
+    use bota_core::BarrierKind;
+    match kind {
+        ModifierKind::Barrier {
+            kind, remaining, ..
+        } if *kind == class => Some(remaining),
+        ModifierKind::ItemInvis {
+            magic_barrier_left, ..
+        } if class == BarrierKind::Magical => Some(magic_barrier_left),
+        ModifierKind::RuneShield { left } | ModifierKind::ConsecratedBarrier { left, .. }
+            if class == BarrierKind::All =>
+        {
+            Some(left)
+        }
+        ModifierKind::ItemBuff {
+            item,
+            index,
+            amount,
+            ..
+        } => {
+            let barrier =
+                bota_core::ITEMS[usize::from(item.0)].modifiers[usize::from(*index)].barrier?;
+            let of = match barrier.kind {
+                DamageKind::Magical => BarrierKind::Magical,
+                DamageKind::Physical => BarrierKind::Physical,
+                DamageKind::Pure => BarrierKind::All,
+            };
+            (of == class).then_some(amount)
+        }
+        _ => None,
     }
 }
 
@@ -460,7 +512,7 @@ impl World {
 
     /// Neutral artifact potency multiplier in percent (`100` = nominal, `120` with Evolved,
     /// `130` with Dormant Curio next-craft boost, additive).
-    fn neutral_potency_mult(&self, entity: Entity) -> i32 {
+    pub(crate) fn neutral_potency_mult(&self, entity: Entity) -> i32 {
         100 + self.curio_artifact_bonus_pct(entity)
             + self
                 .stats
@@ -505,12 +557,13 @@ impl World {
             PSYCHIC_HEADBAND => {
                 self.cast_on_neutral_enemy(user, def, target, reach, Self::push_headband_target)
             }
-            BRICK => self.cast_on_neutral_enemy(user, def, target, reach, Self::hit_brick_target),
+            BRICK => self.cast_on_neutral_enemy(user, def, target, reach, Self::toss_brick),
             JIDI_POLLEN_BAG => self.use_jidi_pollen_bag(user, def).is_some(),
             FLICKER => self.use_flicker(user, def).is_some(),
             FALLEN_SKY => self.use_fallen_sky(user, def, target, reach).is_some(),
             HEAVY_BLADE => self.use_heavy_blade(user, item, target, reach),
             RIFTSHADOW_PRISM => self.use_riftshadow_prism(user, def).is_some(),
+            BOOK_OF_THE_DEAD => self.use_book_of_the_dead(user, def).is_some(),
             _ => false,
         }
     }
@@ -758,6 +811,8 @@ impl World {
         .then_some(on)
     }
 
+    /// Casts an enemy-targeted artifact. Neither Psychic Headband nor Brick is stopped by a
+    /// spell shield (build 6997: Linken's Sphere stays ready and Lotus Orb reflects neither).
     fn cast_on_neutral_enemy(
         &mut self,
         user: Entity,
@@ -769,7 +824,7 @@ impl World {
         let Some(on) = self.neutral_enemy_target(user, target, reach) else {
             return false;
         };
-        self.check_item_spell_shield(user, on, def.id) || apply(self, user, on, def)
+        apply(self, user, on, def)
     }
 
     fn push_headband_target(&mut self, user: Entity, on: Entity, def: &ItemDef) -> bool {
@@ -814,54 +869,80 @@ impl World {
         Some(())
     }
 
-    fn hit_brick_target(&mut self, user: Entity, on: Entity, def: &ItemDef) -> bool {
-        // Drain up to `barrier_damage` from active barriers first, then deal `damage` Magical.
+    /// Throws the Brick: a disjointable missile at its `projectile_speed`, landing in
+    /// [`Self::land_brick`].
+    fn toss_brick(&mut self, user: Entity, on: Entity, def: &ItemDef) -> bool {
+        let (Some(from), Some(to), Some(&side)) =
+            (self.pos(user), self.pos(on), self.team.get(user))
+        else {
+            return false;
+        };
+        self.spawn_tracking_projectile(
+            from,
+            side,
+            crate::game::TrackingProjectile {
+                owner: user,
+                target: on,
+                last_pos: to,
+                speed: def.value_int("projectile_speed").max(1),
+                disjointable: true,
+                payload: crate::game::TrackingPayload::ItemEffect {
+                    item: def.id,
+                    source_team: side,
+                    blockable: false,
+                    reflected: false,
+                },
+            },
+        );
+        true
+    }
+
+    /// Lands an artifact's missile. The Brick takes `barrier_damage` off the target's barriers,
+    /// magical first, then physical, then those against all damage, and deals `damage` as a
+    /// physical packet apart (build 6997: 150 at 0 armor, 94 at 10, whatever the magic
+    /// resistance).
+    pub(crate) fn land_neutral_missile(&mut self, user: Entity, on: Entity, item: ItemId) {
+        let Some(def) = item_def(item).filter(|def| def.id == BRICK) else {
+            return;
+        };
+        if self.is_spell_blocked(on, false) {
+            return;
+        }
         let mult = self.neutral_potency_mult(user);
         let barrier_dmg = def.value_int("barrier_damage").max(0) * mult / 100;
         self.drain_neutral_barriers(on, barrier_dmg);
         let dmg = def.value_int("damage").max(0) * mult / 100;
-        let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
-        self.neutral_magic_hit(user, def.id, on, dmg, amp_bp);
-        true
+        let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Physical);
+        self.push_item_spell_hit(user, def.id, on, dmg, DamageKind::Physical, amp_bp);
     }
 
+    /// Takes up to `remaining` off a unit's barriers class by class: magical, physical, then
+    /// those against all damage, Safety Bubble's last. What no barrier holds is lost.
     fn drain_neutral_barriers(&mut self, target: Entity, mut remaining: i32) {
-        if let Some(mods) = self.modifiers.get_mut(target) {
-            for held in mods.0.iter_mut() {
-                if remaining <= 0 {
-                    break;
-                }
-                if held.ticks_left == Some(0) {
-                    continue;
-                }
-                let left = match &mut held.kind {
-                    ModifierKind::RuneShield { left }
-                    | ModifierKind::ConsecratedBarrier { left, .. }
-                    | ModifierKind::Barrier {
-                        remaining: left, ..
-                    } => left,
-                    ModifierKind::ItemBuff {
-                        item,
-                        index,
-                        amount,
-                        ..
-                    } if bota_core::ITEMS[item.0 as usize].modifiers[usize::from(*index)]
-                        .barrier
-                        .is_some() =>
-                    {
-                        amount
+        use bota_core::BarrierKind;
+        for class in [
+            BarrierKind::Magical,
+            BarrierKind::Physical,
+            BarrierKind::All,
+        ] {
+            if let Some(mods) = self.modifiers.get_mut(target) {
+                for held in mods.0.iter_mut().filter(|held| held.ticks_left != Some(0)) {
+                    if remaining <= 0 {
+                        break;
                     }
-                    _ => continue,
-                };
-                let take = remaining.min((*left).max(0));
-                *left -= take;
-                remaining -= take;
+                    if let Some(left) = barrier_of_class(&mut held.kind, class) {
+                        let take = remaining.min((*left).max(0));
+                        *left -= take;
+                        remaining -= take;
+                    }
+                }
+                mods.remove_depleted_barriers();
             }
         }
         if remaining > 0
             && let Some(bubble) = self.neutral_items_rt.safety_bubble_mut(target)
         {
-            bubble.left -= remaining.min(bubble.left.max(0));
+            bubble.left -= (remaining * BUBBLE_SCALE).min(bubble.left.max(0));
         }
     }
 
@@ -929,6 +1010,9 @@ impl World {
         Some(())
     }
 
+    /// Witchbane's Cleanse: a basic dispel of allies' debuffs and enemies' buffs around the
+    /// point, with no damage (build 6997: allies lose a Diffusal slow, enemies Windrun, and no
+    /// unit's health moves).
     fn use_heavy_blade(&mut self, user: Entity, item: ItemId, target: Target, reach: i32) -> bool {
         let Some(def) = item_def(item) else {
             return false;
@@ -936,14 +1020,12 @@ impl World {
         let Some((at, side)) = self.neutral_point(user, target, reach) else {
             return false;
         };
-        let radius = self.widened_of(user, def.value_int("radius"));
-        let mult = def.value_int("damage").max(1);
-        let base_atk = self.stats.get(user).map_or(0, |s| s.damage.max(0));
-        let dmg = base_atk.saturating_mul(mult).max(mult);
-        let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
-        let enemies = self.area_enemies(at, side, radius, false);
-        for enemy in enemies {
-            self.neutral_magic_hit(user, def.id, enemy, dmg, amp_bp);
+        let radius = def.value_int("radius");
+        for ally in self.allies_in_radius(user, at, radius, true) {
+            self.dispel(ally, Dispel::Debuffs, DispelPower::Basic);
+        }
+        for enemy in self.area_enemies(at, side, self.widened_of(user, radius), false) {
+            self.dispel(enemy, Dispel::Buffs, DispelPower::Basic);
         }
         true
     }
@@ -984,6 +1066,26 @@ impl World {
             copy_hp_mana: true,
         })
         .map(drop)
+    }
+
+    /// Greater Demonic Summoning: the carrier's Warriors and Archers in a row before it, each
+    /// for `summon_duration`, which Dormant Curio and artifact potency lengthen.
+    fn use_book_of_the_dead(&mut self, user: Entity, def: &ItemDef) -> Option<()> {
+        let from = *self.transform.get(user)?;
+        self.owner.get(user)?;
+        let ticks = def.value_ticks("summon_duration").max(1);
+        let ticks = ticks * self.neutral_potency_mult(user).max(0) as u32 / 100;
+        let ahead = point_ahead(from.pos, from.facing, rules::units(150));
+        for (index, body) in DEMONIC_SUMMONS.into_iter().enumerate() {
+            let across = rules::units(index as i32 * 80 - 120);
+            let side = Angle {
+                brads: from.facing.brads.wrapping_add(QUARTER_TURN),
+            };
+            let raw = point_ahead(ahead, side, across);
+            let at = self.resolve_landing_for(user, clamp_to_map(raw)).at;
+            self.spawn_item_summon(user, def.id, body, at, ticks);
+        }
+        Some(())
     }
 
     pub(crate) fn tick_neutral_items_rt(&mut self) {
@@ -1050,14 +1152,16 @@ impl World {
         );
     }
 
+    /// What a carrier's Safety Bubble holds when full, in hundredths of a hit point: its
+    /// `shield`, raised by Dormant Curio (125 to 162.5) and the carrier's artifact potency.
+    fn safety_bubble_capacity(&self, carrier: Entity, def: &ItemDef) -> i32 {
+        def.value_int("shield").max(0) * self.neutral_potency_mult(carrier) * BUBBLE_SCALE / 100
+    }
+
     fn tick_safety_bubbles(&mut self) {
         let Some(def) = item_def(SAFETY_BUBBLE) else {
             return;
         };
-        let shield_max = def.value_int("shield").max(0);
-        if shield_max == 0 {
-            return;
-        }
         let now = self.tick;
         let carriers: Vec<_> = self
             .entities
@@ -1070,11 +1174,12 @@ impl World {
             })
             .collect();
         for &carrier in &carriers {
+            let capacity = self.safety_bubble_capacity(carrier, def);
             let entry = self
                 .neutral_items_rt
-                .ensure_safety_bubble(carrier, shield_max, now);
-            if entry.left < shield_max && now >= entry.restore_at {
-                entry.left = shield_max;
+                .ensure_safety_bubble(carrier, capacity, now);
+            if entry.left < capacity && now >= entry.restore_at {
+                entry.left = capacity;
             }
         }
         self.neutral_items_rt
@@ -1147,11 +1252,34 @@ impl World {
                     return false;
                 }
                 if d.clock.advance(world.tick) {
-                    world.neutral_magic_hit(d.source, d.item, d.target, d.damage, d.damage_amp_bp);
+                    world.pulse_neutral_dot(d);
                 }
                 d.clock.running()
             },
         );
+    }
+
+    /// One pulse of a neutral damage over time. Jidi Pollen Bag's leaves its victim at least
+    /// one hit point after magic resistance (build 6997: 23, 13, 3, then 1 at 50%).
+    fn pulse_neutral_dot(&mut self, dot: &NeutralDot) {
+        if dot.item != JIDI_POLLEN_BAG {
+            self.neutral_magic_hit(
+                dot.source,
+                dot.item,
+                dot.target,
+                dot.damage,
+                dot.damage_amp_bp,
+            );
+            return;
+        }
+        self.push_sparing_hit(Hit::spell(
+            Some(dot.source),
+            Some(Inflictor::Item(dot.item)),
+            dot.target,
+            dot.damage,
+            DamageKind::Magical,
+            dot.damage_amp_bp,
+        ));
     }
 
     fn tick_stormcrafter(&mut self) {
@@ -1521,8 +1649,9 @@ impl World {
             if blow.removal || blow.amount <= 0 {
                 continue;
             }
-            // Safety Bubble: reset restore timer on any non-removal damage.
-            if let Some(b) = self.neutral_items_rt.safety_bubble_mut(blow.target)
+            // Safety Bubble: damage from enemies, and only theirs, holds off its restoration.
+            if self.enemy_damage(blow.source, blow.target)
+                && let Some(b) = self.neutral_items_rt.safety_bubble_mut(blow.target)
                 && let Some(def) = item_def(SAFETY_BUBBLE)
             {
                 b.restore_at = self.tick + def.value_ticks("restore_time").max(1);
@@ -1586,8 +1715,14 @@ impl World {
         }
     }
 
-    /// Runs cast-triggered artifacts when the ability fires, using its computed mana cost.
-    pub(crate) fn on_spell_cast_neutral(&mut self, caster: Entity, mana_spent: i32) {
+    /// Runs cast-triggered artifacts when the ability fires, using its computed mana cost and
+    /// what it was aimed at.
+    pub(crate) fn on_spell_cast_neutral(
+        &mut self,
+        caster: Entity,
+        mana_spent: i32,
+        target: Target,
+    ) {
         let Some(def) = self.equipped_neutral_artifact(caster).and_then(item_def) else {
             return;
         };
@@ -1619,35 +1754,41 @@ impl World {
                     pool.hp = (pool.hp - Fixed::from_int(hp_cost)).max(Fixed::ONE);
                 }
             }
-            BALMHOOK => self.grant_balmhook_buff(caster),
+            BALMHOOK => self.grant_balmhook_buff(caster, target),
             _ => {}
         }
     }
 
-    fn grant_balmhook_buff(&mut self, carrier: Entity) {
+    /// Balmhook's Shepherd's Protection: a spell aimed at a friendly unit mends that unit by
+    /// `bonus_health_regen` a second, 15.6 rather than 12 with Dormant Curio.
+    fn grant_balmhook_buff(&mut self, carrier: Entity, target: Target) {
+        let Target::Unit(wire) = target else {
+            return;
+        };
+        let Some(friend) = self.of_wire(wire).filter(|&unit| {
+            self.living_unit(unit) && self.team.get(unit) == self.team.get(carrier)
+        }) else {
+            return;
+        };
         let Some(def) = item_def(BALMHOOK) else {
             return;
         };
         let mult = self.neutral_potency_mult(carrier);
-        let regen = def.value_int("bonus_health_regen").max(0) * mult / 100;
-        let dur = def.value_ticks("buff_duration").max(1);
-        if regen > 0 {
-            let per_tick = Fixed::from_ratio(regen, rules::TICKS_PER_SECOND as i32);
-            self.neutral_modifier(
-                carrier,
-                carrier,
-                BALMHOOK,
-                ModifierKind::Mending {
-                    per_tick,
-                    breaks: false,
-                },
-                dur,
-            );
+        let regen_pct = def.value_int("bonus_health_regen").max(0) * mult;
+        if regen_pct == 0 {
+            return;
         }
+        let per_tick = Fixed::from_ratio(regen_pct, 100 * rules::TICKS_PER_SECOND as i32);
+        let kind = ModifierKind::Mending {
+            per_tick,
+            breaks: false,
+        };
+        let dur = def.value_ticks("buff_duration").max(1);
+        self.neutral_modifier(carrier, friend, BALMHOOK, kind, dur);
     }
 
     /// Clears combat transients so buyback starts clean. Preserves persistent artifact state
-    /// while settling Divine Regalia's break and the Red Ledger and Balmhook rewards.
+    /// while settling Divine Regalia's break and the Red Ledger reward.
     pub(crate) fn on_hero_death_neutral(
         &mut self,
         fallen: Entity,
@@ -1667,16 +1808,11 @@ impl World {
         let Some(def) = item_def(RED_LEDGER) else {
             return;
         };
-        if let Some(killer) = credited_hero {
-            match self.equipped_neutral_artifact(killer) {
-                Some(BALMHOOK) => self.grant_balmhook_buff(killer),
-                Some(RED_LEDGER) => {
-                    if let Some(seat) = self.seat_of(killer) {
-                        self.pay_red_ledger(seat, killer, fallen, def, None);
-                    }
-                }
-                _ => {}
-            }
+        if let Some(killer) = credited_hero
+            && self.equipped_neutral_artifact(killer) == Some(RED_LEDGER)
+            && let Some(seat) = self.seat_of(killer)
+        {
+            self.pay_red_ledger(seat, killer, fallen, def, None);
         }
         for seat in 0..self.seats.len() {
             let slot = self.seats[seat].slot;
@@ -1720,8 +1856,17 @@ impl World {
             .retain(|&held| held != mark);
     }
 
-    /// Soak damage through Safety Bubble and delay 30% via Prophet's Pendulum.
-    /// Called inline from `hitting.rs` via `HitCx`.
+    /// Whether damage from `source` on `target` is an enemy's: Safety Bubble lets the wearer's
+    /// own and its allies' damage through (build 6997: the wearer's Death Coil and Rot cost
+    /// health and leave the whole barrier). Damage of no source counts as an enemy's; the
+    /// hit pipeline (`HitCx::soak_special_defenses`) asks the same.
+    fn enemy_damage(&self, source: Option<Entity>, target: Entity) -> bool {
+        source.is_none_or(|source| self.team.get(source) != self.team.get(target))
+    }
+
+    /// Soak damage through Safety Bubble (`enemy` damage only) and delay 30% via Prophet's
+    /// Pendulum. Called inline from `hitting.rs` via `HitCx`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn soak_neutral_defenses(
         rt: &mut NeutralItemsState,
         inventory: &crate::game::Table<crate::game::Inventory>,
@@ -1729,6 +1874,7 @@ impl World {
         target: Entity,
         mut taken: i32,
         removal: bool,
+        enemy: bool,
         tick: u32,
     ) -> i32 {
         if taken <= 0 || removal {
@@ -1741,12 +1887,14 @@ impl World {
             return taken;
         };
         match def.id {
-            SAFETY_BUBBLE => {
-                let entry = rt.ensure_safety_bubble(target, def.value_int("shield").max(0), tick);
-                let soak = taken.min(entry.left.max(0));
+            SAFETY_BUBBLE if enemy => {
+                // Armed before the first item tick of its carrier: at its uncharmed size.
+                let unarmed = def.value_int("shield").max(0) * BUBBLE_SCALE;
+                let entry = rt.ensure_safety_bubble(target, unarmed, tick);
+                let soak = (taken * BUBBLE_SCALE).min(entry.left.max(0));
                 entry.left -= soak;
                 entry.restore_at = tick + def.value_ticks("restore_time").max(1);
-                taken -= soak;
+                taken -= soak / BUBBLE_SCALE;
             }
             PROPHETS_PENDULUM if illusion.get(target).is_none() => {
                 let delayed = taken * def.value_int("delay_pct").clamp(0, 99) / 100;
