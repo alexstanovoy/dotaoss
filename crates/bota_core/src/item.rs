@@ -1054,6 +1054,8 @@ pub struct OnAttack {
     /// Whether periodic damage from this debuff is lethal normal magical damage (true for Mage
     /// Slayer, Witch Blade, Parasma) rather than non-lethal HP removal (Orb of Venom, Hydra's Breath).
     pub lethal_dps: bool,
+    /// Whether that lethal periodic damage is physical rather than magical (Mage Slayer).
+    pub physical_dps: bool,
     /// Whether an attack that triggers this cooldown-gated proc gains True Strike (Witch Blade, Parasma).
     pub true_strike_on_proc: bool,
     /// Separate non-cooldown-gated magic resistance reduction percent applied on attack (Parasma).
@@ -1101,6 +1103,7 @@ impl OnAttack {
         int_dps_milli: 0,
         max_hp_dps_milli: 0,
         lethal_dps: false,
+        physical_dps: false,
         true_strike_on_proc: false,
         magic_resist_cut_pct: 0,
         magic_resist_cut_ticks: 0,

@@ -361,6 +361,43 @@ fn aeon_disk_cooldown_escalates_on_a_second_proc() {
 }
 
 #[test]
+fn hand_of_midas_keeps_its_charge_against_an_enemys_dominated_creep() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 800);
+    let hero = fx.hero;
+    let slot = give_item(&mut fx.world, hero, ItemId::HAND_OF_MIDAS);
+    let held = fx
+        .world
+        .spawn_neutral(NeutralKind::Kobold, fx.mid + Vec2::from_ints(250, 0), 0, 0);
+    fx.world.set_team(held, Team::Dire);
+    fx.world.put_modifier(
+        held,
+        crate::game::Modifier::new(
+            bota_core::ModifierKind::Dominated { overlord: false },
+            None,
+            None,
+            None,
+        ),
+    );
+    fx.world.settle();
+    let charges_before = super::support::slot_of(&fx.world, hero, slot)
+        .expect("Midas")
+        .charges;
+    let mut events = Vec::new();
+    assert!(
+        !fx.world
+            .use_item(hero, slot, Target::Unit(wire_id(held)), &mut events),
+        "Transmute refuses an enemy's dominated creep"
+    );
+    assert!(fx.world.alive(held));
+    assert_eq!(
+        super::support::slot_of(&fx.world, hero, slot)
+            .expect("Midas")
+            .charges,
+        charges_before
+    );
+}
+
+#[test]
 fn hand_of_midas_pays_unreliable_gold_and_native_xp_and_rejects_ancients() {
     let mut fx = HeroTestFixture::new(HeroId::SVEN, 800);
     let hero = fx.hero;

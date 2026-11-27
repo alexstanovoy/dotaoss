@@ -58,8 +58,9 @@ pub enum ItemTargetTeam {
 pub struct EffectDamage {
     pub base: i32,
     pub kind: DamageKind,
-    /// Hundredths of the target's primary attribute added to `base` (e.g. 100 = 1.0x).
-    pub target_primary_pct: i32,
+    /// Hundredths of the caster's Strength, Agility and Intelligence together added to `base`
+    /// (Ether Blast's `blast_stat_multiplier`, 100 = 1.0x).
+    pub caster_attributes_pct: i32,
 }
 
 /// A unit-targeted item active (instant or homing tracking projectile).

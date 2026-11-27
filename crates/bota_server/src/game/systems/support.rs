@@ -420,20 +420,13 @@ impl World {
             && let Some(dmg) = spec.enemy_damage
             && self.alive(target)
         {
-            let stat_bonus = if dmg.target_primary_pct != 0 {
-                let primary_val = self.stats.get(target).map_or(0, |st| {
-                    let a = st.attributes;
-                    match st.primary {
-                        Some(bota_proto::Attribute::Strength) => a.strength.to_int(),
-                        Some(bota_proto::Attribute::Agility) => a.agility.to_int(),
-                        Some(bota_proto::Attribute::Intelligence) => a.intelligence.to_int(),
-                        None => (a.strength + a.agility + a.intelligence).to_int() * 45 / 100,
-                    }
-                });
-                (i64::from(primary_val) * i64::from(dmg.target_primary_pct) / 100) as i32
-            } else {
-                0
-            };
+            // Build 6997: the caster's attributes scale the blast; the target's do not.
+            let caster_attributes = self.stats.get(user).map_or(0, |st| {
+                let a = st.attributes;
+                (a.strength + a.agility + a.intelligence).to_int()
+            });
+            let stat_bonus =
+                (i64::from(caster_attributes) * i64::from(dmg.caster_attributes_pct) / 100) as i32;
             let total = dmg.base.saturating_add(stat_bonus).max(0);
             if total > 0 {
                 let amp_bp = self.stats.get(user).map_or(rules::NOMINAL_BP, |st| {

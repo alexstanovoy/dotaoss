@@ -491,7 +491,7 @@ impl Fnv {
         digest_if_any!(h, 0xD2, [
             int laid.attack_slow, int laid.ranged_attack_slow, flag laid.attack_slow_uses_potency,
             int laid.spell_amp_debuff_pct, flag laid.spell_amp_debuff_uses_potency,
-            int laid.int_dps_milli, int laid.max_hp_dps_milli, flag laid.lethal_dps,
+            int laid.int_dps_milli, int laid.max_hp_dps_milli, flag laid.lethal_dps, flag laid.physical_dps,
             flag laid.true_strike_on_proc, int laid.magic_resist_cut_pct,
             u64 laid.magic_resist_cut_ticks, opt_id laid.magic_resist_cut_effect,
             flag laid.magic_resist_cut_uses_potency, int laid.mana_burn,
@@ -597,8 +597,8 @@ impl Fnv {
                 enemy_grants => |h| fnv_slice!(h, enemy_grants, |h, g| h.u64(*g as u64)),
                 ally_grants => |h| fnv_slice!(h, ally_grants, |h, g| h.u64(*g as u64)),
                 self_grants => |h| fnv_slice!(h, self_grants, |h, g| h.u64(*g as u64)),
-                opt enemy_damage |h, crate::EffectDamage { base, kind, target_primary_pct }|
-                    digest_fields!(h, int base, u64 kind, int target_primary_pct),
+                opt enemy_damage |h, crate::EffectDamage { base, kind, caster_attributes_pct }|
+                    digest_fields!(h, int base, u64 kind, int caster_attributes_pct),
             }),
             custom UseSpec::AreaEffect(spec) => digest_struct!(self.u64(68), spec, crate::AreaEffectSpec {
                 radius: int, flag [pierces_immunity, disjointable],
@@ -688,12 +688,12 @@ mod digest_pin_tests {
         );
         assert_eq!(
             Catalogue::first(361).expect("361 items").prefix().digest,
-            0x4d9b_7dc1_cf69_e7a4,
+            0x0f89_f704_aa93_b3f9,
         );
         assert_eq!(
             Catalogue::first(362).expect("362 items").prefix().digest,
-            0x7e6c_2938_b8b0_a9d2,
+            0x6751_da0b_7476_80ef,
         );
-        assert_eq!(Catalogue::FULL.prefix().digest, 0x890a_6c15_4974_7047);
+        assert_eq!(Catalogue::FULL.prefix().digest, 0xa820_ac86_adc9_3a82);
     }
 }

@@ -1517,8 +1517,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     from(&ITEM_RECIPE_PIPE),
     ItemDef {
-        // The script retains bonus_mana, but the live item no longer grants it (7.41).
         carried: Carried {
+            mana: int(&ITEM_GUARDIAN_GREAVES, "bonus_mana"),
             move_speed: int(&ITEM_GUARDIAN_GREAVES, "bonus_movement"),
             armor: armor(&ITEM_GUARDIAN_GREAVES, "bonus_armor"),
             mana_regen: regen(&ITEM_GUARDIAN_GREAVES, "mana_regen"),
@@ -2139,7 +2139,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             enemy_damage: Some(EffectDamage {
                 base: int(&ITEM_CRIPPLING_CROSSBOW, "damage"),
                 kind: DamageKind::Magical,
-                target_primary_pct: 0,
+                caster_attributes_pct: 0,
             }),
         }),
         ..neutral_from(&ITEM_CRIPPLING_CROSSBOW)
@@ -2808,7 +2808,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 None
             },
             lockout_margin: rules::TICKS_PER_SECOND,
-            reaches: Reach::CombatantsAndBuildings,
+            // Build 6997: the Guard skips creeps and summons standing in its radius.
+            reaches: Reach::HeroesAndBuildings,
             ..AreaSupport::recovery(int(&ITEM_CRIMSON_GUARD, "bonus_aoe_radius"), 0, 0)
         }),
         ..from(&ITEM_CRIMSON_GUARD)
@@ -3101,7 +3102,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             enemy_damage: Some(EffectDamage {
                 base: int(&ITEM_ABYSSAL_BLADE, "bonus_chance_damage"),
                 kind: DamageKind::Physical,
-                target_primary_pct: 0,
+                caster_attributes_pct: 0,
             }),
         }),
         ..from(&ITEM_ABYSSAL_BLADE)
@@ -3234,7 +3235,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             enemy_damage: Some(EffectDamage {
                 base: int(&ITEM_ETHEREAL_BLADE, "blast_damage_base"),
                 kind: DamageKind::Magical,
-                target_primary_pct: ITEM_ETHEREAL_BLADE
+                caster_attributes_pct: ITEM_ETHEREAL_BLADE
                     .first("blast_stat_multiplier")
                     .hundredths(),
             }),
@@ -3374,6 +3375,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             dps: int(&ITEM_MAGE_SLAYER, "dps"),
             beat_ticks: rules::TICKS_PER_SECOND / 2,
             lethal_dps: true,
+            // Build 6997: 18 a beat at 0 armor and 50% magic resistance, 7 at 25 armor.
+            physical_dps: true,
             spell_amp_debuff_pct: int(&ITEM_MAGE_SLAYER, "spell_amp_debuff"),
             spell_amp_debuff_uses_potency: ITEM_MAGE_SLAYER.potent("spell_amp_debuff"),
             affects: Affects::EnemyUnits,

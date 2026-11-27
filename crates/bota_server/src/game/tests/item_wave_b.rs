@@ -854,3 +854,190 @@ fn skadi_grants_32_of_each_attribute() {
         Fixed::from_int(32)
     );
 }
+
+/// A lasting stat change on a unit: attributes for Ether Blast, a basic-dispellable slow.
+fn put_delta(world: &mut World, on: Entity, effect: EffectId, delta: bota_core::StatDelta) {
+    world.put_modifier(
+        on,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect,
+                dispel: bota_core::Dispel::Basic,
+                stackable: false,
+                delta,
+                flags: bota_core::ModFlags::NONE,
+            },
+            None,
+            None,
+            Some(600),
+        ),
+    );
+}
+
+/// The hero with a fresh Disperser in slot 0 at mid, a basic-dispellable debuff on it, and a
+/// Dire hero 200 away wearing a basic-dispellable buff.
+fn disperser_against_a_buffed_foe() -> (World, Entity, Entity) {
+    let (mut world, hero) = out_of_fountain_after_buying(&[ItemId::DISPERSER]);
+    let mid = Vec2::from_ints(5000, 5000);
+    world.transform.get_mut(hero).expect("pos").pos = mid;
+    let foe = foe_hero(&mut world, mid + Vec2::from_ints(200, 0));
+    world.put_modifier(
+        hero,
+        Modifier::new(
+            ModifierKind::Laid {
+                item: ItemId::BLIGHT_STONE,
+                since: world.tick,
+                potency: bota_core::ItemPotency::FULL,
+            },
+            None,
+            None,
+            Some(200),
+        ),
+    );
+    let haste = bota_core::StatDelta {
+        move_speed_pct: 20,
+        ..bota_core::StatDelta::ZERO
+    };
+    put_delta(&mut world, foe, EffectId::RUNE_HASTE, haste);
+    world.settle();
+    assert!(has_effect(&world, hero, EffectId::CORRUPTION));
+    assert!(has_effect(&world, foe, EffectId::RUNE_HASTE));
+    (world, hero, foe)
+}
+
+#[test]
+fn disperser_enemy_cast_dispels_the_foes_buffs_and_slows_it() {
+    let (mut world, _, foe) = disperser_against_a_buffed_foe();
+    use_item_slot_on(&mut world, 0, Target::Unit(wire_id(foe)));
+    run(&mut world, 2);
+    assert!(!has_effect(&world, foe, EffectId::RUNE_HASTE));
+    assert!(has_effect(&world, foe, EffectId::DIFFUSAL_BLADE_SLOW));
+}
+
+#[test]
+fn disperser_enemy_cast_dispels_the_wearers_debuffs_and_gives_it_the_speed_package() {
+    let (mut world, hero, foe) = disperser_against_a_buffed_foe();
+    use_item_slot_on(&mut world, 0, Target::Unit(wire_id(foe)));
+    run(&mut world, 2);
+    assert!(!has_effect(&world, hero, EffectId::CORRUPTION));
+    let buff = world
+        .modifiers
+        .get(hero)
+        .and_then(|on_it| {
+            on_it
+                .active()
+                .find(|held| held.kind.effect_id() == EffectId::DISPERSER_MOVESPEED_BUFF)
+                .copied()
+        })
+        .expect("the wearer's Suppress buff");
+    let duration = item_def(ItemId::DISPERSER)
+        .expect("disperser")
+        .value_ticks("ally_effect_duration");
+    assert_eq!(buff.ticks_total, Some(duration));
+}
+
+#[test]
+fn disperser_buff_leaves_its_wearer_slowable_through_its_slow_resistance() {
+    let (mut world, hero) = out_of_fountain_after_buying(&[ItemId::DISPERSER]);
+    use_item_slot_on(&mut world, 0, Target::Unit(wire_id(hero)));
+    world.settle();
+    let slow_resist = item_def(ItemId::DISPERSER)
+        .expect("disperser")
+        .value_int("slow_resist");
+    let stats = world.stats.get(hero).expect("stats");
+    assert_eq!(stats.slow_resist_bp, slow_resist * 100);
+    let hasted = stats.move_speed;
+    let slow = bota_core::StatDelta {
+        move_speed_pct: -50,
+        ..bota_core::StatDelta::ZERO
+    };
+    put_delta(&mut world, hero, EffectId::SLOWED, slow);
+    world.settle();
+    assert!(
+        world.stats.get(hero).expect("stats").move_speed < hasted,
+        "a slow lands through Suppress's buff, resisted rather than ignored"
+    );
+}
+
+#[test]
+fn mage_slayer_periodic_damage_is_physical() {
+    let (mut world, hero) = out_of_fountain_after_buying(&[ItemId::MAGE_SLAYER]);
+    let at = world.transform.get(hero).expect("standing").pos;
+    let victim = foe_hero(&mut world, at + Vec2::from_ints(120, 0));
+    world.step();
+    step_until_attack_lands(&mut world, hero, victim);
+    world.set_order(hero, crate::game::UnitOrder::Stand);
+    let mut kinds = Vec::new();
+    for _ in 0..45 {
+        for event in world.step() {
+            if let EventKind::Damaged {
+                kind,
+                inflictor: Some(bota_proto::Inflictor::Item(ItemId::MAGE_SLAYER)),
+                ..
+            } = event.kind()
+            {
+                kinds.push(kind);
+            }
+        }
+    }
+    assert!(!kinds.is_empty(), "Mage Slayer's debuff beats");
+    assert!(kinds.iter().all(|&kind| kind == DamageKind::Physical));
+}
+
+fn ethereal_blade() -> ItemId {
+    bota_core::item_by_key("item_ethereal_blade").expect("registered")
+}
+
+/// Ether Blast's packet on a Dire melee creep (no magic resistance) after the caster gains
+/// `caster_agility` and the creep `target_strength`.
+fn ether_blast_on_a_creep(caster_agility: i16, target_strength: i16) -> i32 {
+    let (mut world, hero) = out_of_fountain_after_buying(&[ethereal_blade()]);
+    let at = Vec2::from_ints(5000, 5000);
+    world.transform.get_mut(hero).expect("standing").pos = at;
+    let creep = thinking_creep_of(&mut world, Team::Dire, at + Vec2::from_ints(300, 0));
+    world
+        .visibility
+        .insert(creep, crate::game::Visibility::NONE);
+    let caster = bota_core::StatDelta {
+        agi_delta: caster_agility,
+        ..bota_core::StatDelta::ZERO
+    };
+    put_delta(&mut world, hero, EffectId::RUNE_HASTE, caster);
+    let target = bota_core::StatDelta {
+        str_delta: target_strength,
+        ..bota_core::StatDelta::ZERO
+    };
+    put_delta(&mut world, creep, EffectId::SLOWED, target);
+    world.health.get_mut(creep).expect("hp").hp = Fixed::from_int(5000);
+    world.step();
+    use_item_slot_on(&mut world, 0, Target::Unit(wire_id(creep)));
+    for _ in 0..60 {
+        for event in world.step() {
+            if let EventKind::Damaged {
+                amount,
+                inflictor: Some(bota_proto::Inflictor::Item(blade)),
+                ..
+            } = event.kind()
+                && blade == ethereal_blade()
+            {
+                return amount;
+            }
+        }
+    }
+    panic!("Ether Blast never landed");
+}
+
+#[test]
+fn ether_blast_ignores_the_targets_attributes() {
+    assert_eq!(ether_blast_on_a_creep(0, 100), ether_blast_on_a_creep(0, 0));
+}
+
+#[test]
+fn ether_blast_adds_the_casters_attributes_amplified_by_its_ethereal_vulnerability() {
+    let def = item_def(ethereal_blade()).expect("blade");
+    let vulnerability = 100 - def.value_int("ethereal_damage_bonus");
+    assert_eq!(
+        ether_blast_on_a_creep(100, 0) - ether_blast_on_a_creep(0, 0),
+        100 * vulnerability / 100
+    );
+}

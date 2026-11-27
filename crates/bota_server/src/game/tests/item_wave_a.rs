@@ -353,6 +353,35 @@ fn crimson_guard_grants_max_hp_scaled_damage_block_and_lockout() {
 }
 
 #[test]
+fn crimson_guard_guards_heroes_but_no_creep_or_summon_in_its_radius() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 500);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::PUDGE, (200, 0));
+    let near = fx.world.pos(fx.hero).expect("standing") + Vec2::from_ints(0, 150);
+    let creep = fx
+        .world
+        .spawn_unit(&bota_core::MELEE_CREEP, Team::Radiant, near);
+    let summon = fx.world.spawn_unit(
+        &bota_core::MELEE_CREEP,
+        Team::Radiant,
+        near + Vec2::from_ints(0, 100),
+    );
+    let owner = *fx.world.owner.get(fx.hero).expect("a seat");
+    fx.world.owner.insert(summon, owner);
+    fx.world.settle();
+    for unit in [creep, summon] {
+        fx.world.fill_pools(unit);
+        assert!(fx.world.alive(unit));
+    }
+    give_item(&mut fx.world, fx.hero, 0, "item_crimson_guard");
+    full_mana(&mut fx.world, fx.hero);
+
+    use_item(&mut fx, 0, 0, Target::None);
+    assert!(has_effect(&fx.world, ally, EffectId(180)));
+    assert!(!has_effect(&fx.world, creep, EffectId(180)), "a creep");
+    assert!(!has_effect(&fx.world, summon, EffectId(180)), "a summon");
+}
+
+#[test]
 fn pavise_grants_physical_barrier_to_ally() {
     let mut fx = HeroTestFixture::new(HeroId::LION, 500);
     let ally = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (200, 0));

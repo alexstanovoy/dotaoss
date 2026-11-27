@@ -219,42 +219,12 @@ impl World {
         {
             return false;
         }
-        let inflictor = Inflictor::Item(item);
-        let center = self.pos(on);
-        let aoe = (params.radius > 0).then(|| self.widened_of(user, params.radius));
         if target_side == side {
             if !params.allow_ally || unit_kind != UnitKind::Hero {
                 return false;
             }
-            let mut allies = vec![on];
-            if let (Some(center), Some(radius)) = (center, aoe) {
-                for other in self.entities.iter() {
-                    if other != on
-                        && self.alive(other)
-                        && self.team.get(other).copied() == Some(side)
-                        && self.kind.get(other).is_some_and(|&k| {
-                            k != UnitKind::Courier && kind_def(k).struck_by_area_spells
-                        })
-                        && self.pos(other).is_some_and(|p| p.within(center, radius))
-                    {
-                        allies.push(other);
-                    }
-                }
-            }
-            for ally in allies {
-                self.dispel(ally, Dispel::Debuffs, DispelPower::Basic);
-                self.put_stat_modifier(
-                    ally,
-                    Modifier::new(
-                        ModifierKind::SuppressBuff {
-                            speed_pct: params.ally_speed_pct,
-                            rate: params.ally_rate,
-                        },
-                        Some(user),
-                        Some(inflictor),
-                        Some(params.ally_ticks),
-                    ),
-                );
+            for ally in self.purge_area(user, on, params, |t| t == side, false) {
+                self.suppress_ally(user, ally, item, params);
             }
             return true;
         }
@@ -267,23 +237,73 @@ impl World {
         if self.check_item_spell_shield(user, on, item) {
             return true;
         }
-        let mut enemies = vec![on];
-        if let (Some(center), Some(radius)) = (center, aoe) {
-            for other in self.entities.iter() {
-                if other != on
-                    && self.alive(other)
-                    && self.team.get(other).is_some_and(|&t| t != side)
-                    && self.kind.get(other).is_some_and(|&k| {
-                        k != UnitKind::Courier && kind_def(k).struck_by_area_spells
-                    })
-                    && !self.is_spell_blocked(other, false)
-                    && self.pos(other).is_some_and(|p| p.within(center, radius))
-                {
-                    enemies.push(other);
-                }
+        self.purge_enemies(user, on, item, params, side);
+        true
+    }
+
+    /// The units a purge cast on `on` reaches: `on`, and within the item's radius around it
+    /// every other living unit of a team `sided` takes that area spells strike.
+    fn purge_area(
+        &self,
+        user: Entity,
+        on: Entity,
+        params: PurgeParams,
+        sided: impl Fn(bota_proto::Team) -> bool,
+        enemies: bool,
+    ) -> Vec<Entity> {
+        let mut reached = vec![on];
+        let center = self.pos(on);
+        let aoe = (params.radius > 0).then(|| self.widened_of(user, params.radius));
+        let (Some(center), Some(radius)) = (center, aoe) else {
+            return reached;
+        };
+        reached.extend(self.entities.iter().filter(|&other| {
+            other != on
+                && self.alive(other)
+                && self.team.get(other).is_some_and(|&t| sided(t))
+                && self
+                    .kind
+                    .get(other)
+                    .is_some_and(|&k| k != UnitKind::Courier && kind_def(k).struck_by_area_spells)
+                && (!enemies || !self.is_spell_blocked(other, false))
+                && self.pos(other).is_some_and(|p| p.within(center, radius))
+        }));
+        reached
+    }
+
+    /// An allied Suppress: a basic dispel of the ally's debuffs and the decaying speed burst.
+    fn suppress_ally(&mut self, user: Entity, ally: Entity, item: ItemId, params: PurgeParams) {
+        self.dispel(ally, Dispel::Debuffs, DispelPower::Basic);
+        self.put_stat_modifier(
+            ally,
+            Modifier::new(
+                ModifierKind::SuppressBuff {
+                    speed_pct: params.ally_speed_pct,
+                    rate: params.ally_rate,
+                },
+                Some(user),
+                Some(Inflictor::Item(item)),
+                Some(params.ally_ticks),
+            ),
+        );
+    }
+
+    /// An unblocked enemy cast: the decaying slow on every foe reached. Disperser also takes
+    /// their buffs off and gives its wearer the allied package (build 6997: the target's Ghost
+    /// Scepter and the wearer's Diffusal slow clear on the same tick, the wearer at 550).
+    fn purge_enemies(
+        &mut self,
+        user: Entity,
+        on: Entity,
+        item: ItemId,
+        params: PurgeParams,
+        side: bota_proto::Team,
+    ) {
+        let suppress = params.allow_ally;
+        for foe in self.purge_area(user, on, params, |t| t != side, true) {
+            if suppress {
+                self.dispel(foe, Dispel::Buffs, DispelPower::Basic);
             }
-        }
-        for foe in enemies {
             self.put_stat_modifier(
                 foe,
                 Modifier::new(
@@ -291,12 +311,14 @@ impl World {
                         rate: params.enemy_rate,
                     },
                     Some(user),
-                    Some(inflictor),
+                    Some(Inflictor::Item(item)),
                     Some(params.enemy_ticks),
                 ),
             );
         }
-        true
+        if suppress {
+            self.suppress_ally(user, user, item, params);
+        }
     }
 
     /// Periodic damage beat for an `OnAttack` debuff (`dps`, `max_hp_dps_milli`, or
@@ -333,14 +355,13 @@ impl World {
             return;
         }
         if laid.lethal_dps {
+            let kind = if laid.physical_dps {
+                DamageKind::Physical
+            } else {
+                DamageKind::Magical
+            };
             if self.alive(on) {
-                self.push_hit(
-                    modifier.source,
-                    on,
-                    amount,
-                    DamageKind::Magical,
-                    modifier.inflictor,
-                );
+                self.push_hit(modifier.source, on, amount, kind, modifier.inflictor);
             }
         } else if self.above_last_point(on) {
             self.push_sparing(

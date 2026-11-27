@@ -353,10 +353,14 @@ impl World {
         self.ensure_stats(hero);
     }
 
+    /// Transmute: an enemy creep that is no ancient and no other player's dominated unit
+    /// (build 6997: Midas keeps its charge against an enemy's dominated Kobold).
     pub(crate) fn cast_transmute(&mut self, user: Entity, target: Target, reach: i32) -> bool {
         let Some(on) = self.item_enemy_creep(user, target, reach, |_, on| {
             // Oracle B17: Midas takes no creep a player controls, a dominated or persuaded one.
-            !self.is_ancient_neutral(on) && self.owner_seat_of(on).is_none()
+            !self.is_ancient_neutral(on)
+                && self.owner_seat_of(on).is_none()
+                && !self.is_dominated(on)
         }) else {
             return false;
         };
@@ -447,6 +451,15 @@ impl World {
             pool.hp = stats.max_hp;
         }
         true
+    }
+
+    /// Whether a unit is held by a dominating modifier (Helm of the Dominator, Enchant).
+    fn is_dominated(&self, unit: Entity) -> bool {
+        self.modifiers.get(unit).is_some_and(|on_it| {
+            on_it
+                .active()
+                .any(|held| matches!(held.kind, ModifierKind::Dominated { .. }))
+        })
     }
 
     fn item_enemy_creep(

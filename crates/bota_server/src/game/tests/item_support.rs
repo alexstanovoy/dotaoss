@@ -461,6 +461,17 @@ fn mekansm_arcane_boots_and_greaves_restoration_rules() {
 }
 
 #[test]
+fn guardian_greaves_carry_their_bonus_mana() {
+    let mut a = Arena::new();
+    a.give(0, "item_guardian_greaves");
+    a.step(1);
+    assert_eq!(
+        (a.stats(0).max_mana - a.stats(1).max_mana).to_int(),
+        src_i("item_guardian_greaves", "bonus_mana")
+    );
+}
+
+#[test]
 fn greaves_restore_mana_during_mekansm_health_lockout_and_self_dispel_shiva() {
     let mut a = Arena::new();
     a.give(0, "item_mekansm");

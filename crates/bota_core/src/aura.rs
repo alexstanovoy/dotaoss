@@ -36,6 +36,8 @@ pub enum Reach {
     Bearer,
     /// Combatants under a player's control.
     PlayerCombatants,
+    /// Heroes and buildings, no creep or summon.
+    HeroesAndBuildings,
 }
 
 /// What an aura puts on whoever it reaches, as its carrier holds it.

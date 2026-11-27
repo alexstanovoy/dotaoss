@@ -500,21 +500,27 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let carried = self.carried;
         let carried_slow_keep =
             rules::NOMINAL_BP - carried.as_ref().map_or(0, |carried| carried.slow_resist_bp);
-        let unholy_slow_keep = working()
-            .filter_map(|held| match held.kind {
-                ModifierKind::UnholyStrength { item, .. } => {
-                    let pct = item_def(item)
-                        .map_or(0, |d| d.value_int("unholy_bonus_slow_resistance"))
-                        .clamp(0, 99);
-                    Some(rules::NOMINAL_BP - pct * rules::NOMINAL_BP / 100)
-                }
-                _ => None,
+        let item_slow_keep = working()
+            .filter_map(|held| {
+                let (item, key) = match (held.kind, held.inflictor) {
+                    (ModifierKind::UnholyStrength { item, .. }, _) => {
+                        (item, "unholy_bonus_slow_resistance")
+                    }
+                    // Build 6997: a fresh Diffusal slow takes the buffed wearer to 399, not 550.
+                    (
+                        ModifierKind::SuppressBuff { .. },
+                        Some(bota_proto::Inflictor::Item(item)),
+                    ) => (item, "slow_resist"),
+                    _ => return None,
+                };
+                let pct = item_def(item).map_or(0, |d| d.value_int(key)).clamp(0, 99);
+                Some(rules::NOMINAL_BP - pct * rules::NOMINAL_BP / 100)
             })
             .fold(rules::NOMINAL_BP, |acc, keep| {
                 acc * keep / rules::NOMINAL_BP
             });
         let slow_keep = self.working.slow_keep * carried_slow_keep / rules::NOMINAL_BP
-            * unholy_slow_keep
+            * item_slow_keep
             / rules::NOMINAL_BP;
         self.intermediate.slow_keep = slow_keep;
     }
@@ -2981,7 +2987,6 @@ impl Pace {
                     matches!(
                         held.kind,
                         ModifierKind::Haste { .. }
-                            | ModifierKind::SuppressBuff { .. }
                             | ModifierKind::Exorcism {
                                 unslowable: true,
                                 ..
