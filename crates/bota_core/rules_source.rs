@@ -877,6 +877,14 @@ impl VisitMut for Normalize<'_> {
 
     fn visit_item_mod_mut(&mut self, item: &mut syn::ItemMod) {
         self.visit_attributes_mut(&mut item.attrs);
+        // The public Roshan tables are the same rule input as the private module.
+        if self.name == "crates/bota_core/src/lib.rs"
+            && self.directory == module_directory(Path::new(self.name))
+            && item.ident == "roshan_data"
+            && item.content.is_none()
+        {
+            item.vis = syn::Visibility::Inherited;
+        }
         if item.attrs.iter().any(path_attribute) {
             self.error = Some("production #[path] modules are not supported".into());
             return;

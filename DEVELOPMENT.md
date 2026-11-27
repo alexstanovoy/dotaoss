@@ -145,6 +145,8 @@ The graph includes order validation, per-side visibility/event mapping, map/conf
 bring newly declared files into the graph; unreferenced files and `cfg(test)` modules are ignored. Production
 `#[path]` modules are refused explicitly, including conditional path attributes that could be active in production.
 Rust includes may contain inline declarations, but external modules belong in the normal module tree.
+The Roshan data module's visibility is normalized so exporting its tables leaves the identity unchanged. Its
+declaration and table contents still enter the hash.
 
 Canonicalization uses exact `syn`, `proc-macro2` and `prettyplease` versions. It removes comments, documentation,
 test-only declarations and layout; normalizes optional trailing commas and single-expression match-arm braces;

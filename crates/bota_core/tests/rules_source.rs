@@ -11,6 +11,20 @@ fn normalized(source: &str) -> String {
 }
 
 #[test]
+fn exporting_roshan_data_preserves_identity_but_edits_to_its_tables_change_it() {
+    let sources = Sources::new();
+    let root = "crates/bota_core/src/lib.rs";
+    let data = "crates/bota_core/src/roshan_data.rs";
+    sources.write(root, "mod rules; mod data; mod roshan_data;");
+    sources.write(data, "pub const ROSHAN_TEAM_GOLD: i32 = 125;");
+    let before = sources.identity();
+    sources.write(root, "mod rules; mod data; pub mod roshan_data;");
+    assert_eq!(before, sources.identity());
+    sources.write(data, "pub const ROSHAN_TEAM_GOLD: i32 = 126;");
+    assert_ne!(before, sources.identity());
+}
+
+#[test]
 fn formatting_docs_and_test_only_declarations_leave_the_identity_unchanged() {
     let plain = "use a::{x, y}; fn f(x: u8) -> [u8; 2] { match x { 0 => [1, 2], _ => [x, 2] } }";
     let editorial = "//! docs\nuse a::{ y,x, }; /// function\nfn f(x:u8,)->[u8;2]{ match x{0=>{[1,2,]},_=>[x,2,],} }\n\

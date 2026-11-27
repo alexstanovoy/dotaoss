@@ -38,7 +38,7 @@ mod growth_clock;
 mod lifesteal;
 mod map_data;
 mod potency_data;
-mod roshan_data;
+pub mod roshan_data;
 pub mod unit_data;
 pub use growth_clock::*;
 pub use lifesteal::*;

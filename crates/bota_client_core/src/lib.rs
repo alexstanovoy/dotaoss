@@ -36,14 +36,7 @@
 
 #![forbid(unsafe_code)]
 
-// The read view shares the simulation's generated numbers without copying or re-exporting them.
-use bota_core::{Dec, ScriptData};
-#[allow(
-    dead_code,
-    reason = "the shared numeric source also defines simulation-only unit rows"
-)]
-#[path = "../../bota_core/src/roshan_data.rs"]
-mod roshan_data;
+use bota_core::roshan_data;
 
 mod direction_stability;
 pub use direction_stability::{DIRECTION_HISTORY_CAPACITY, DirectionHistory};
