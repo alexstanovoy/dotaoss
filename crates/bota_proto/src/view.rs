@@ -35,6 +35,10 @@ pub struct AbilityView {
     /// Whether a skill point could be spent on it right now. Absent on a
     /// unit of another side: its unspent points are its own.
     pub learnable: Option<bool>,
+    /// Current charges, zero for an uncharged ability or a foreign unit.
+    pub charges: u8,
+    /// Ticks until the next charge, zero when there is no refill or it is private.
+    pub charge_restore_left: u32,
 }
 
 /// An effect currently on a visible unit.
@@ -385,6 +389,10 @@ pub struct UnitView {
     /// counted, in [`Fixed`]'s 65536ths. `bota_core::exact_attack_speed` puts the two together.
     /// Appended on the wire: none for a unit at a whole speed, a byte.
     pub attack_speed_fraction: u16,
+    /// Revision of the ability layout, disclosed to the unit's side and full viewers.
+    pub ability_layout_epoch: u32,
+    /// Item slot in its cast point or channel, to its own side and full viewers.
+    pub active_item: Option<crate::ItemSlot>,
 }
 
 /// A body's current action stage, with no information about whom it acts on.
@@ -532,6 +540,8 @@ pub struct ProjectileView {
     /// lets fly ([`inflictor`](Self::inflictor) tells its look). Last on the
     /// wire.
     pub model: Option<ProjectileModel>,
+    /// Whether a disjoint by the target can remove this projectile.
+    pub disjointable: bool,
 }
 
 /// A visible part of the line between the source and head of a tethered projectile.
@@ -942,6 +952,33 @@ pub struct WorldView {
         deserialize_with = "crate::bounded::seq::<_, _, { crate::game_limits::MAX_RELOCATE_WARNINGS }>"
     )]
     pub relocate_warnings: Vec<RelocateWarning>,
+    /// The viewing side's zones and enemy zones whose centers it can see.
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::MAX_GROUND_ZONES_VIEW }>")]
+    pub ground_zones: Vec<GroundZoneView>,
+    /// The match pause, including a resume countdown while one is running.
+    pub pause: Option<PauseView>,
+}
+
+/// An active circular ground effect currently disclosed to this perspective.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GroundZoneView {
+    /// Index within the authorized zones of this snapshot.
+    pub id: u32,
+    pub ability: AbilityId,
+    pub team: Team,
+    pub center: Vec2,
+    pub radius: i32,
+    pub remaining_ticks: u32,
+}
+
+/// Pause timers are measured in 30 Hz ticks while the simulation is stopped.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PauseView {
+    pub paused_by: Option<SlotId>,
+    /// Zero while waiting for a player to request resumption.
+    pub resume_countdown_ticks: u16,
+    /// How long the opposing side must wait before it can request resumption.
+    pub unpause_locked_ticks: u16,
 }
 
 /// The cheat switches of a match, as the Hero Demo's panel turns them.

@@ -162,6 +162,8 @@ impl Rejoin {
             | ClientMsg::Pong
             | ClientMsg::Probe { .. }
             | ClientMsg::LeaveGame
+            | ClientMsg::Pause
+            | ClientMsg::Unpause
             | ClientMsg::Say(_) => {
                 return msg;
             }

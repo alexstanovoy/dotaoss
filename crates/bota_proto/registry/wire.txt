@@ -1016,3 +1016,24 @@ field RelocateWarning 0 destination: Vec2
 field RelocateWarning 1 ticks_left: u32
 field LairView 4 predicted_respawn_at: Option<u32>
 variant UnitKind 20 Tormentor
+field AbilityView 11 charges: u8
+field AbilityView 12 charge_restore_left: u32
+field ProjectileView 10 disjointable: bool
+field UnitView 51 ability_layout_epoch: u32
+field WorldView 23 ground_zones: Vec<GroundZoneView>
+field WorldView 24 pause: Option<PauseView>
+field GroundZoneView 0 id: u32
+field GroundZoneView 1 ability: AbilityId
+field GroundZoneView 2 team: Team
+field GroundZoneView 3 center: Vec2
+field GroundZoneView 4 radius: i32
+field GroundZoneView 5 remaining_ticks: u32
+field PauseView 0 paused_by: Option<SlotId>
+field PauseView 1 resume_countdown_ticks: u16
+field PauseView 2 unpause_locked_ticks: u16
+variant ClientMsg 13 Pause
+variant ClientMsg 14 Unpause
+variant ServerMsg 21 PauseChanged {}
+field ServerMsg::PauseChanged 0 tick: u32
+field ServerMsg::PauseChanged 1 pause: PauseView
+field UnitView 52 active_item: Option<ItemSlot>

@@ -554,6 +554,10 @@ pub enum ClientMsg {
         )]
         version: Option<String>,
     },
+    /// Request a match pause from a seated participant.
+    Pause,
+    /// Request the resume countdown from a seated participant.
+    Unpause,
 }
 
 /// The first `items` item ids of a build's catalogue and a digest of what
@@ -761,6 +765,8 @@ pub enum ServerMsg {
     },
     /// The public identity of one seat, also sent to late spectators.
     SeatIdentity(crate::SeatIdentity),
+    /// A pause transition or timer update while simulation snapshots are stopped.
+    PauseChanged { tick: u32, pause: crate::PauseView },
 }
 
 /// Who ended a match that was not played to its end ([`ServerMsg::MatchAborted`]).

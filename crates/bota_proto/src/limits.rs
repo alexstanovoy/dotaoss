@@ -137,6 +137,10 @@ limits! {
     MAX_NEUTRAL_ARTIFACTS: usize = crate::game_limits::MAX_NEUTRAL_ARTIFACTS;
     /// Most neutral enchantment options in one offer.
     MAX_NEUTRAL_ENCHANTMENTS: usize = crate::game_limits::MAX_NEUTRAL_ENCHANTMENTS;
+    /// Most ground zones one view lists.
+    MAX_GROUND_ZONES_VIEW: usize = crate::MAX_GROUND_ZONES_VIEW;
+    PAUSE_RESUME_TICKS: u16 = crate::PAUSE_RESUME_TICKS;
+    PAUSE_UNPAUSE_LOCK_TICKS: u16 = crate::PAUSE_UNPAUSE_LOCK_TICKS;
 }
 
 pub use crate::game_limits::{COURIER_ITEM_SLOTS, HERO_ITEM_SLOTS};

@@ -76,6 +76,7 @@ fn run(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
             inflictor: None,
             seen_by: None,
             model: Some(bota_proto::ProjectileModel::Hero(HeroId::SHADOW_FIEND)),
+            disjointable: false,
         }];
     }
 

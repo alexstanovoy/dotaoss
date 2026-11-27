@@ -38,20 +38,21 @@ const TICK_RATE: usize = 30;
 /// and ability-channel option tags add two bytes; the absent creep tier adds one more.
 /// The absent action-phase observation adds one byte. Transport burst limits are unchanged.
 /// The attack speed's fraction adds up to three bytes to a hero (one at a whole speed).
+/// The layout revision and active item slot add a byte each here. Each of the three abilities adds two.
 #[test]
-fn a_hero_with_an_active_item_lifetime_stays_under_299_bytes() {
+fn a_hero_with_an_active_item_lifetime_stays_under_307_bytes() {
     let mut hero = hero_unit();
     hero.items[0].as_mut().expect("fixture item").expires_in = Some(300 * TICK_RATE as u32);
     let len = encoded_len(&hero);
-    assert!(len <= 299, "hero unit grew to {len} bytes");
+    assert!(len <= 307, "hero unit grew to {len} bytes");
 }
 
 /// Absent cast rates, gathering, lit-side, forced-motion and channel tags bring this budget
-/// to 88 bytes; a present creep tier adds two.
+/// to 88 bytes; a present creep tier adds two and the empty layout revision and active item slot add one each.
 #[test]
-fn a_creep_stays_under_90_bytes() {
+fn a_creep_stays_under_92_bytes() {
     let len = encoded_len(&creep_unit(1));
-    assert!(len <= 90, "creep unit grew to {len} bytes");
+    assert!(len <= 92, "creep unit grew to {len} bytes");
 }
 
 #[test]
@@ -170,12 +171,13 @@ fn an_empty_view_costs_almost_nothing() {
     // The clock shift's and the cheat switches' absence are one byte each, and the runes' list its
     // length's, as are the pools', lairs', tethers' and Relocate warnings' lists.
     // The missing power rune prediction also takes one byte.
-    assert!(len <= 28, "an empty snapshot cost {len} bytes");
+    // The empty zone list and the absent pause take one byte each.
+    assert!(len <= 30, "an empty snapshot cost {len} bytes");
 }
 
 /// The prior active-field budget gains the absent action-phase tag.
 #[test]
-fn a_hero_with_active_motion_channel_and_item_lifetime_stays_under_307_bytes() {
+fn a_hero_with_active_motion_channel_and_item_lifetime_stays_under_315_bytes() {
     let mut hero = hero_unit();
     hero.items[0].as_mut().expect("item").expires_in = Some(300 * TICK_RATE as u32);
     hero.forced = Some(crate::ForcedView {
@@ -188,7 +190,7 @@ fn a_hero_with_active_motion_channel_and_item_lifetime_stays_under_307_bytes() {
         elapsed: 80,
     });
     let len = encoded_len(&hero);
-    assert!(len <= 307, "active hero unit grew to {len} bytes");
+    assert!(len <= 315, "active hero unit grew to {len} bytes");
 }
 
 #[test]

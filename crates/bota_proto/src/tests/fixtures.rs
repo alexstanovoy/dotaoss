@@ -26,6 +26,8 @@ pub fn ability_view(slot: u16) -> AbilityView {
         on: false,
         can_level: false,
         learnable: Some(true),
+        charges: 0,
+        charge_restore_left: 0,
     }
 }
 
@@ -133,6 +135,8 @@ pub fn hero_unit() -> UnitView {
         attack_point: 500,
         attack_speed: 100,
         attack_speed_fraction: 0,
+        ability_layout_epoch: 0,
+        active_item: None,
         attributes: Attributes::ZERO,
         primary: None,
         armor: fixed(3),
@@ -210,6 +214,8 @@ pub fn creep_unit(idx: u32) -> UnitView {
         attack_point: 466,
         attack_speed: 100,
         attack_speed_fraction: 0,
+        ability_layout_epoch: 0,
+        active_item: None,
         attributes: Attributes::ZERO,
         primary: None,
         armor: fixed(2),
@@ -240,6 +246,7 @@ pub fn projectile() -> ProjectileView {
         inflictor: Some(Inflictor::Ability(AbilityId(2))),
         seen_by: Some(SeenBy::default()),
         model: Some(ProjectileModel::Hero(HeroId(1))),
+        disjointable: false,
     }
 }
 
@@ -358,6 +365,19 @@ pub fn world_view(creeps: u32) -> WorldView {
             next_in: Some(1200),
         }],
         tethers: Vec::new(),
+        ground_zones: vec![GroundZoneView {
+            id: 1,
+            ability: AbilityId::MEAT_HOOK,
+            team: Team::Radiant,
+            center: Vec2::from_ints(5, 10),
+            radius: 50,
+            remaining_ticks: 60,
+        }],
+        pause: Some(PauseView {
+            paused_by: Some(SlotId(0)),
+            resume_countdown_ticks: PAUSE_RESUME_TICKS,
+            unpause_locked_ticks: 0,
+        }),
         predicted_power_rune: Some(Vec2::from_ints(9000, 9000)),
         relocate_warnings: vec![RelocateWarning {
             destination: Vec2::from_ints(9000, 9000),
@@ -879,6 +899,8 @@ pub fn all_client_msgs() -> Vec<ClientMsg> {
         }),
         ClientMsg::Compress(Codec::Deflate),
         ClientMsg::LeaveGame,
+        ClientMsg::Pause,
+        ClientMsg::Unpause,
         ClientMsg::Probe { id: 4_000_000_007 },
         ClientMsg::Catalogue(CataloguePrefix {
             items: 55,
@@ -909,6 +931,10 @@ pub fn slot_order(slot: u8) -> SlotOrder {
 /// Every [`ServerMsg`] variant.
 pub fn all_server_msgs() -> Vec<ServerMsg> {
     vec![
+        ServerMsg::PauseChanged {
+            tick: 5400,
+            pause: world_view(0).pause.unwrap(),
+        },
         ServerMsg::SeatIdentity(SeatIdentity {
             slot: SlotId(0),
             name: "engine".into(),
@@ -1094,6 +1120,8 @@ pub fn client_msg_name(msg: &ClientMsg) -> &'static str {
         ClientMsg::LeaveGame => "LeaveGame",
         ClientMsg::Probe { .. } => "Probe",
         ClientMsg::Catalogue(_) => "Catalogue",
+        ClientMsg::Pause => "Pause",
+        ClientMsg::Unpause => "Unpause",
     }
 }
 
@@ -1122,5 +1150,6 @@ pub fn server_msg_name(msg: &ServerMsg) -> &'static str {
         ServerMsg::MatchAborted { .. } => "MatchAborted",
         ServerMsg::TimeLimitNear { .. } => "TimeLimitNear",
         ServerMsg::SeatIdentity(_) => "SeatIdentity",
+        ServerMsg::PauseChanged { .. } => "PauseChanged",
     }
 }

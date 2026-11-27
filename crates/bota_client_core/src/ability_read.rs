@@ -1192,6 +1192,8 @@ mod courier_handoff_tests {
             attack_point: 400,
             attack_speed: 100,
             attack_speed_fraction: 0,
+            ability_layout_epoch: 0,
+            active_item: None,
             armor: Fixed::from_int(3),
             magic_resist: Fixed::from_ratio(25, 100),
             collision: Fixed::from_int(24),

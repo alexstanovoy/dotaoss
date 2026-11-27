@@ -1584,7 +1584,9 @@ impl Server {
             | ClientMsg::Ack { .. }
             | ClientMsg::ViewAs { .. }
             | ClientMsg::Pong
-            | ClientMsg::Probe { .. } => {}
+            | ClientMsg::Probe { .. }
+            | ClientMsg::Pause
+            | ClientMsg::Unpause => {}
         }
     }
 
@@ -2422,7 +2424,9 @@ impl Server {
             ClientMsg::PickHero { .. }
             | ClientMsg::SetReady(_)
             | ClientMsg::Pong
-            | ClientMsg::Probe { .. } => {}
+            | ClientMsg::Probe { .. }
+            | ClientMsg::Pause
+            | ClientMsg::Unpause => {}
         }
     }
 

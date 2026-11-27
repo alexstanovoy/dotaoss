@@ -139,6 +139,7 @@ struct StreamState {
     without_snapshot: usize,
     /// The snapshot tick not yet handed out for acknowledgement.
     unacked: Option<u32>,
+    pause_update: Option<(u32, bota_proto::PauseView)>,
 }
 
 /// The terminal fact received for this local session; no simulation state is inferred.
@@ -319,6 +320,18 @@ impl ClientSession {
             )
             .into()),
             ServerMsg::Snapshot { view } => self.ingest_snapshot(view, obs),
+            ServerMsg::PauseChanged { tick, pause } => {
+                validate::validate_pause(&self.statics, pause)?;
+                if self.current().is_none_or(|view| tick >= view.tick)
+                    && self
+                        .stream
+                        .pause_update
+                        .is_none_or(|(latest, _)| tick >= latest)
+                {
+                    self.stream.pause_update = Some((tick, pause));
+                }
+                Ok(Ingested::Passed(Box::new(msg)))
+            }
             ServerMsg::Events { tick, events } => self.ingest_events(tick, &events, obs),
             ServerMsg::OrderRejected { seq, reason } => Ok(self.ingest_rejection(seq, reason)),
             ServerMsg::MatchOver { winner, stats } => {
@@ -668,7 +681,10 @@ impl ClientSession {
             || chat
             || matches!(
                 msg,
-                ServerMsg::Ping | ServerMsg::Echo { .. } | ServerMsg::OrderReceived { .. }
+                ServerMsg::Ping
+                    | ServerMsg::Echo { .. }
+                    | ServerMsg::OrderReceived { .. }
+                    | ServerMsg::PauseChanged { .. }
             )
         {
             return Ok(());
@@ -830,6 +846,16 @@ impl ClientSession {
         }
         let schedule = bota_core::rules::Schedule::of(self.statics.metadata().pregame_ticks);
         self.scan.of(team, schedule, self.current()?.game_tick())
+    }
+
+    /// The latest match pause, which can change between simulation snapshots.
+    pub fn pause(&self) -> Option<bota_proto::PauseView> {
+        match self.stream.pause_update {
+            Some((tick, pause)) if self.current().is_none_or(|view| tick >= view.tick) => {
+                Some(pause)
+            }
+            _ => self.current().and_then(|view| view.pause),
+        }
     }
 
     /// The latest folded snapshot.

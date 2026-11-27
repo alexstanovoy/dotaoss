@@ -111,6 +111,7 @@ impl Seat {
                 return Ok(Ingested::Aborted { reason, stats });
             }
             ServerMsg::Snapshot { .. } => "server sent Snapshot before MatchStart",
+            ServerMsg::PauseChanged { .. } => "server changed the pause before MatchStart",
             ServerMsg::Events { .. } => "server sent Events before MatchStart",
             ServerMsg::OrderRejected { .. } => "server rejected an order before MatchStart",
             ServerMsg::MatchOver { .. } => "server sent MatchOver before MatchStart",

@@ -97,6 +97,8 @@ fn workshop_slot_layout_never_exposes_four_ability_ultimate_in_bonus_slots() {
                 on: false,
                 can_level: false,
                 learnable: Some(false),
+                charges: 0,
+                charge_restore_left: 0,
             })
             .collect();
     });

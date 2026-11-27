@@ -546,6 +546,8 @@ mod tests {
             creep_tier: None,
             action_phase: None,
             attack_speed_fraction: 0,
+            ability_layout_epoch: 0,
+            active_item: None,
         };
         let mut dire_player = PlayerView {
             slot: SlotId(1),

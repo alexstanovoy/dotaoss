@@ -138,6 +138,8 @@ pub(crate) fn a_unit() -> UnitView {
         attack_point: 500,
         attack_speed: 100,
         attack_speed_fraction: 0,
+        ability_layout_epoch: 0,
+        active_item: None,
         armor: Fixed::from_int(3),
         magic_resist: Fixed::from_ratio(25, 100),
         collision: Fixed::from_int(27),
@@ -213,6 +215,8 @@ fn an_ability(level: u8, cooldown: u32, mana_cost: i32, passive: bool, on: bool)
         on,
         can_level: false,
         learnable: Some(false),
+        charges: 0,
+        charge_restore_left: 0,
     }
 }
 
@@ -2141,6 +2145,7 @@ fn a_missile_that_looks_as_something_other_than_what_let_it_go_is_refused() {
         inflictor,
         seen_by: None,
         model,
+        disjointable: false,
     };
     let creep = Some(ProjectileModel::RangedCreep);
     let spell = Some(Inflictor::Ability(AbilityId::REQUIEM));

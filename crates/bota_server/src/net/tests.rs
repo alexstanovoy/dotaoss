@@ -995,6 +995,7 @@ fn bulky_snapshot(tick: u32) -> Vec<u8> {
         inflictor: None,
         seen_by: None,
         model: None,
+        disjointable: false,
     };
     let dropped = |idx: u32| bota_proto::LootView {
         level: 1,

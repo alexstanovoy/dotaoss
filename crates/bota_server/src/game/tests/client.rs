@@ -548,6 +548,7 @@ fn missile(idx: u32) -> ProjectileView {
         inflictor: None,
         seen_by: None,
         model: None,
+        disjointable: false,
     }
 }
 

@@ -575,3 +575,28 @@ fn vector_targets_append_wire_tags_and_visit_spots_and_unit() {
         );
     }
 }
+
+#[test]
+fn a_snapshot_ground_zone_list_is_bounded_before_it_is_folded() {
+    let mut view = world_view(0);
+    let zone = view.ground_zones[0];
+    view.ground_zones.resize(MAX_GROUND_ZONES_VIEW, zone);
+    assert_eq!(roundtrip(&view), view);
+    view.ground_zones.push(zone);
+    let frame = encode_frame_to_vec(&view).expect("small encoded frame");
+    let mut reader = FrameReader::new();
+    reader.push(&frame);
+    assert_eq!(
+        reader.next_message::<WorldView>(),
+        Err(CodecError::Malformed)
+    );
+}
+
+#[test]
+fn pause_controls_keep_their_appended_wire_tags() {
+    for (tag, msg) in [(13, ClientMsg::Pause), (14, ClientMsg::Unpause)] {
+        assert_eq!(postcard::to_allocvec(&msg).unwrap(), [tag]);
+        assert_eq!(roundtrip(&msg), msg);
+    }
+    assert_eq!(MAX_ABILITY_SLOTS, 8);
+}

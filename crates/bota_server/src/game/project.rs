@@ -161,6 +161,8 @@ impl World {
                 .then(|| self.predicted_power_rune())
                 .flatten(),
             relocate_warnings: self.relocate_warnings(),
+            ground_zones: Vec::new(),
+            pause: None,
             cheats: self.cheats.then_some(bota_proto::CheatSwitches {
                 all_vision: self.all_vision,
                 creeps: !self.creeps_halted,
@@ -567,6 +569,7 @@ impl World {
             inflictor,
             seen_by: self.seen_by_sides(viewer, entity, true),
             model,
+            disjointable: false,
         })
     }
 
@@ -866,6 +869,8 @@ impl World {
             // Shown in whole points, as Dota's panel shows it; the exact one below times.
             attack_speed: stats.attack_speed.to_int(),
             attack_speed_fraction: (stats.attack_speed.raw & 0xFFFF) as u16,
+            ability_layout_epoch: 0,
+            active_item: None,
             armor: stats.armor,
             magic_resist: Fixed::from_ratio(stats.magic_resist_bp, rules::NOMINAL_BP),
             status_resist: Fixed::from_ratio(stats.status_resist_bp, rules::NOMINAL_BP),
@@ -1264,6 +1269,8 @@ fn ability_view(
         on,
         can_level: false,
         learnable: Some(can_level),
+        charges: 0,
+        charge_restore_left: 0,
     }
 }
 
@@ -1308,6 +1315,8 @@ fn empty_ability_view() -> AbilityView {
         on: false,
         can_level: false,
         learnable: None,
+        charges: 0,
+        charge_restore_left: 0,
     }
 }
 

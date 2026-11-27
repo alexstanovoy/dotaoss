@@ -35,6 +35,7 @@ pub(crate) struct Expect<'a> {
 /// observer did, it holds by construction.
 pub(crate) fn reshaped(expect: &Expect<'_>, view: &WorldView) -> Result<(), SessionError> {
     snapshot_limits(view)?;
+    ground_zones_and_pause(expect.statics, view)?;
     lairs(expect, view)?;
     skipped_ticks(expect, view)?;
     units(expect.statics, view)?;
@@ -44,6 +45,7 @@ pub(crate) fn reshaped(expect: &Expect<'_>, view: &WorldView) -> Result<(), Sess
 pub(crate) fn snapshot(expect: &Expect<'_>, view: &WorldView) -> Result<(), SessionError> {
     snapshot_header(expect, view)?;
     snapshot_limits(view)?;
+    ground_zones_and_pause(expect.statics, view)?;
     lairs(expect, view)?;
     seen_by(view)?;
     withheld(view)?;
@@ -143,9 +145,13 @@ fn withheld(view: &WorldView) -> Result<(), SessionError> {
             .iter()
             .filter(|unit| unit.team != team)
             .any(|unit| {
-                unit.abilities
-                    .iter()
-                    .any(|ability| ability.learnable.is_some())
+                unit.ability_layout_epoch != 0
+                    || unit.active_item.is_some()
+                    || unit.abilities.iter().any(|ability| {
+                        ability.learnable.is_some()
+                            || ability.charges != 0
+                            || ability.charge_restore_left != 0
+                    })
                     || unit
                         .items
                         .iter()
@@ -346,10 +352,44 @@ fn snapshot_limits(view: &WorldView) -> Result<(), SessionError> {
     Ok(())
 }
 
+fn ground_zones_and_pause(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
+    check_limit(
+        "WorldView.ground_zones",
+        view.ground_zones.len(),
+        bota_proto::MAX_GROUND_ZONES_VIEW,
+    )?;
+    if view.ground_zones.iter().any(|zone| zone.radius < 0) {
+        return Err(SessionError::Stream("a ground zone has a negative radius"));
+    }
+    if let Some(pause) = view.pause {
+        validate_pause(statics, pause)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_pause(
+    statics: &MatchStatic,
+    pause: bota_proto::PauseView,
+) -> Result<(), SessionError> {
+    if pause.resume_countdown_ticks > bota_proto::PAUSE_RESUME_TICKS
+        || pause.unpause_locked_ticks > bota_proto::PAUSE_UNPAUSE_LOCK_TICKS
+        || (pause.resume_countdown_ticks != 0 && pause.unpause_locked_ticks != 0)
+        || pause
+            .paused_by
+            .is_some_and(|slot| statics.pick(slot).is_none())
+    {
+        return Err(SessionError::Stream("the match pause has invalid bounds"));
+    }
+    Ok(())
+}
+
 /// Units sorted strictly by id, bounded, and owned by nobody or a seat of
 /// the roster: what a client remembers is kept per seat.
 fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
     for (index, unit) in view.units.iter().enumerate() {
+        if unit.active_item.is_some_and(|slot| !bota_core::valid_item_slot(usize::from(slot.0))) {
+            return Err(SessionError::Stream("an active item has an invalid slot"));
+        }
         if index > 0 {
             if view.units[index - 1].id == unit.id {
                 return Err(SessionError::DuplicateUnit(unit.id));
