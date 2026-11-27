@@ -43,7 +43,7 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
             + 64,
     )?;
     let player = state.player(id);
-    let known = snapshot.units.iter().find(|known| known.unit.id == id);
+    let known = state.known_unit(id);
     if known.is_none() && player.is_none() {
         return Err(vm.error("unit is no longer known"));
     }
@@ -91,11 +91,7 @@ fn attack_target(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
         state.decline("GetAttackTarget_target_not_seen");
     }
     // A body out of view has no current aggro; the server tells a seat only the target it carries.
-    let target = snapshot
-        .units
-        .iter()
-        .find(|known| known.unit.id == id && known.visible)
-        .and_then(|known| known.attack_target);
+    let target = state.visible_unit(id).and_then(|known| known.attack_target);
     drop(state);
     let value = context.unit_value(vm, target)?;
     vm.results(&[value])
@@ -109,13 +105,9 @@ fn extrapolated(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, 
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
     vm.charge_fuel(16 + snapshot.units.len() as u64)?;
-    let position = snapshot
-        .units
-        .iter()
-        .find(|known| known.unit.id == id && known.visible)
-        .and_then(|known| {
-            bota_client_core::project_observed_position(known.unit.pos, known.velocity, delay)
-        });
+    let position = state.visible_unit(id).and_then(|known| {
+        bota_client_core::project_observed_position(known.unit.pos, known.velocity, delay)
+    });
     let value = match position {
         Some(position) => context.vectors.location(vm, position)?,
         None => Value::Nil,
@@ -182,7 +174,7 @@ fn creeps(
     let bot = state.player(id).is_some_and(|player| {
         player.team == state.team && super::players::declared_bot(&state, player.slot)
     });
-    let actor = snapshot.units.iter().find(|known| known.unit.id == id);
+    let actor = state.known_unit(id);
     let refusal = match actor {
         Some(_) if !state.askable(id) => Some(declined[0]),
         None => Some(declined[0]),
@@ -231,11 +223,7 @@ fn secret_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
             .map(|shop| shop.corners.len() as u64)
             .sum(),
     )?;
-    let distance = if let Some(known) = snapshot
-        .units
-        .iter()
-        .find(|known| known.visible && known.unit.id == id)
-    {
+    let distance = if let Some(known) = state.visible_unit(id) {
         bota_core::distance_from_secret_shop(snapshot.map, known.unit.pos, known.unit.bound)
     } else if let Some(player) = state
         .player(id)
@@ -272,11 +260,7 @@ fn incoming_damage(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
     vm.charge_fuel(16 + snapshot.units.len() as u64 + snapshot.players.len() as u64)?;
-    let body = snapshot
-        .units
-        .iter()
-        .find(|known| known.unit.id == id)
-        .filter(|_| state.askable(id));
+    let body = state.known_unit(id).filter(|_| state.askable(id));
     let value = match body {
         Some(known) => bota_client_core::observed_incoming_damage(&known.unit, amount, kind)
             .ok_or_else(|| vm.error("received damage statistics exceed projection range"))?,
@@ -305,7 +289,7 @@ fn variance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
             + snapshot.talents.len() as u64
             + 64,
     )?;
-    if state.player(id).is_none() && !snapshot.units.iter().any(|known| known.unit.id == id) {
+    if !state.tracked(id) {
         return Err(vm.error("unit is no longer known"));
     }
     let value = if state.askable(id) {

@@ -22,7 +22,7 @@ fn find_item_slot(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
         .snapshot
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
-    let slots = u64::from(ItemSlot::TOWN_PORTAL.0) + 1;
+    let slots = u64::from(ItemSlot::NEUTRAL.0) + 1;
     vm.charge_fuel(16 + slots * (snapshot.units.len() as u64 + snapshot.players.len() as u64 + 8))?;
     let observed = state.unit(id).is_some()
         || state.player(id).is_some_and(|player| {
@@ -32,7 +32,7 @@ fn find_item_slot(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
         return Err(vm.error("unit inventory is not observed"));
     }
     let key = string(vm, args, 1)?;
-    let found = (0..=ItemSlot::TOWN_PORTAL.0).find(|&slot| {
+    let found = (0..=ItemSlot::NEUTRAL.0).find(|&slot| {
         state
             .item(id, ItemSlot(slot))
             .and_then(|item| bota_core::item_def(item.id))

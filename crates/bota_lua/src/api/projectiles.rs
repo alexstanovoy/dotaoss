@@ -24,11 +24,10 @@ fn incoming(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
             + 2 * snapshot.players.len() as u64
             + 2 * snapshot.projectiles.len() as u64,
     )?;
-    let known = snapshot.units.iter().find(|known| known.unit.id == id);
-    if known.is_none() && state.player(id).is_none() {
+    if !state.tracked(id) {
         return Err(vm.error("unit is no longer known"));
     }
-    if known.is_none_or(|known| !known.visible) {
+    if state.visible_unit(id).is_none() {
         return vm.results(&[Value::Nil]);
     }
     // Copy only filtered records after charging the bounded scan. No remembered missiles.
@@ -81,8 +80,12 @@ fn row(
     field(vm, table, b"ability", ability)?;
     let attack = missile.inflictor.is_none();
     field(vm, table, b"is_attack", Value::Boolean(attack))?;
-    // The simulation disjoints attack missiles; spell missiles keep homing.
-    field(vm, table, b"is_dodgeable", Value::Boolean(attack))?;
+    field(
+        vm,
+        table,
+        b"is_dodgeable",
+        Value::Boolean(missile.disjointable),
+    )?;
     Ok(table)
 }
 fn inflictor_identity(
@@ -94,7 +97,7 @@ fn inflictor_identity(
         Inflictor::Ability(id) => {
             abilities::lookup_ability(state, source, bota_core::ability_def(id)?.key.as_bytes())
         }
-        Inflictor::Item(id) => (0..=15).find_map(|slot| {
+        Inflictor::Item(id) => (0..=ItemSlot::NEUTRAL.0).find_map(|slot| {
             let slot = ItemSlot(slot);
             (state.item(source, slot)?.id == id).then_some(abilities::Identity::Item {
                 unit: source,

@@ -51,7 +51,7 @@ pub(crate) mod shop;
 #[cfg(test)]
 mod stage3_tests;
 mod structures;
-mod trees;
+pub(crate) mod trees;
 pub(crate) mod undefined_reads;
 mod unit_data;
 mod unit_lists;

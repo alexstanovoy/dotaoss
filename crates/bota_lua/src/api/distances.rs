@@ -45,11 +45,7 @@ fn facing_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
     vm.charge_fuel(32 + snapshot.units.len() as u64)?;
-    let Some(known) = snapshot
-        .units
-        .iter()
-        .find(|known| known.visible && known.unit.id == id && known.unit.hp > 0)
-    else {
+    let Some(known) = state.visible_unit(id).filter(|known| known.unit.hp > 0) else {
         return vm.results(&[Value::Boolean(false)]);
     };
     let unit = &known.unit;

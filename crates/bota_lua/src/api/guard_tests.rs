@@ -180,10 +180,11 @@ pub(super) fn add_body(
 }
 
 /// Every key `declined_api_calls` can hold, sorted; API.md lists the same ones.
-pub(super) const DECLINED_KEYS: [&str; 15] = [
+pub(super) const DECLINED_KEYS: [&str; 16] = [
     "ActionImmediate_Courier_action_unavailable",
     "GetActualIncomingDamage_target_not_seen",
     "GetAttackTarget_target_not_seen",
+    "GetEstimatedDamageToTarget_unit_not_seen",
     "GetNearbyLaneCreeps_not_a_bot",
     "GetNearbyLaneCreeps_not_seen",
     "GetNearbyNeutralCreeps_not_a_bot",
@@ -826,4 +827,78 @@ fn courier_burst_requires_a_learned_ready_ability() {
             (level > 0 && cooldown == 0).then_some(order)
         );
     }
+}
+
+#[test]
+fn askable_preserves_allied_observations_and_withholds_fogged_enemy_bodies() {
+    let enemy = EntityId {
+        idx: 700,
+        generation: 1,
+    };
+    let ally = EntityId {
+        idx: 701,
+        generation: 1,
+    };
+    let mut rig = Rig::new(|snapshot, own| {
+        add_body(
+            snapshot,
+            own,
+            enemy.idx,
+            UnitKind::CreepMelee,
+            Team::Dire,
+            128,
+        );
+        add_body(
+            snapshot,
+            own,
+            ally.idx,
+            UnitKind::CreepMelee,
+            Team::Radiant,
+            128,
+        );
+    });
+    rig.run("enemy = GetUnitList(UNIT_LIST_ENEMY_CREEPS)[1]; assert(enemy ~= nil)")
+        .unwrap();
+    {
+        let mut state = rig.state.borrow_mut();
+        assert!(state.askable(enemy));
+        let snapshot = state.snapshot.as_mut().unwrap();
+        for known in &mut snapshot.units {
+            if [ally, enemy].contains(&known.unit.id) {
+                known.visible = false;
+            }
+        }
+        assert!(state.askable(ally));
+        assert!(!state.askable(enemy));
+    }
+    rig.run("assert(enemy:GetCurrentActiveAbility() == nil and enemy:GetNearbyTrees(200) == nil)")
+        .unwrap();
+}
+
+#[test]
+fn damage_estimate_declines_a_fogged_target_and_errors_for_a_forgotten_target() {
+    let mut rig = Rig::new(|snapshot, own| {
+        add_body(snapshot, own, 70_001, LANE, Team::Dire, 100);
+    });
+    rig.run("foe = GetUnitList(UNIT_LIST_ENEMY_CREEPS)[1]")
+        .unwrap();
+    let estimate =
+        "return GetBot():GetEstimatedDamageToTarget(false, foe, 1, DAMAGE_TYPE_PHYSICAL)";
+    assert!(rig.number(estimate) > 0.0);
+
+    rig.hide(70_001);
+    assert_eq!(rig.number(estimate), 0.0);
+    assert_eq!(
+        rig.declined(),
+        [("GetEstimatedDamageToTarget_unit_not_seen".to_owned(), 1)]
+    );
+
+    rig.state
+        .borrow_mut()
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .units
+        .retain(|known| known.unit.id.idx != 70_001);
+    assert!(rig.error(estimate).contains("unit is no longer known"));
 }

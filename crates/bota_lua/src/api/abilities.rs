@@ -89,6 +89,7 @@ pub(super) struct View {
     pub mana_cost: i32,
     pub cooldown_left: Option<u32>,
     pub charges: u8,
+    pub charge_restore_left: u32,
     pub hidden: bool,
 }
 
@@ -138,6 +139,7 @@ pub(super) fn view(state: &State, identity: Identity) -> Option<View> {
             mana_cost: 0,
             cooldown_left: Some(0),
             charges: loot.charges.unwrap_or(0),
+            charge_restore_left: 0,
             hidden: false,
         });
     }
@@ -186,6 +188,7 @@ fn talent_view(state: &State, unit: EntityId, slot: TalentSlot, alive: bool) -> 
         mana_cost: 0,
         cooldown_left: Some(0),
         charges: 0,
+        charge_restore_left: 0,
         hidden: false,
     })
 }
@@ -206,6 +209,7 @@ fn innate_view(state: &State, owner: EntityId, id: AbilityId) -> Option<View> {
         // Passive innates have no running cooldown. Active ones need a received slot.
         cooldown_left: definition.passive.then_some(0),
         charges: 0,
+        charge_restore_left: 0,
         hidden: definition.hidden,
     })
 }
@@ -239,7 +243,8 @@ fn ability_view(
             learnable: alive && ability.learnable == Some(true),
             mana_cost: ability.mana_cost,
             cooldown_left: Some(ability.cooldown_left),
-            charges: 0,
+            charges: ability.charges,
+            charge_restore_left: ability.charge_restore_left,
             hidden: definition.hidden,
         });
     }
@@ -258,6 +263,7 @@ fn ability_view(
         mana_cost: bota_core::ability_mana_cost(id, level.max(1)),
         cooldown_left: Some(0),
         charges: 0,
+        charge_restore_left: 0,
         hidden: true,
     })
 }
@@ -292,6 +298,7 @@ fn item_view(
         mana_cost: item.mana_cost,
         cooldown_left: observed.then_some(item.cooldown_left),
         charges: item.charges.unwrap_or(0),
+        charge_restore_left: 0,
         hidden: false,
     })
 }
@@ -394,6 +401,7 @@ pub(super) fn install(lua: &mut Lua, units: TableId, state: Shared) -> Result<()
         "GetCooldownTimeRemaining",
         "IsCooldownReady",
         "GetCurrentCharges",
+        "GetChargeRestoreTimeRemaining",
         "IsTrained",
         "IsTalent",
         "IsUltimate",
@@ -427,9 +435,11 @@ fn read_ability(vm: &mut Vm, args: Args, state: &State, name: &str) -> Result<us
     let view = view(state, identity);
     let value = match name {
         "IsTrained" | "IsTalent" | "IsUltimate" => training(vm, identity, view, name)?,
-        "GetManaCost" | "GetCooldownTimeRemaining" | "IsCooldownReady" | "GetCurrentCharges" => {
-            read_timing(vm, view, name)?
-        }
+        "GetManaCost"
+        | "GetCooldownTimeRemaining"
+        | "IsCooldownReady"
+        | "GetCurrentCharges"
+        | "GetChargeRestoreTimeRemaining" => read_timing(vm, view, name)?,
         "GetSpecialValueInt" | "GetAbilityDamage" => {
             let key = if name == "GetSpecialValueInt" {
                 string(vm, args, 1)?
@@ -486,6 +496,7 @@ fn read_timing(vm: &mut Vm, view: Option<View>, name: &str) -> Result<Value, Lua
     Ok(match name {
         "GetManaCost" => Value::Number(f64::from(view.mana_cost)),
         "GetCurrentCharges" => Value::Number(f64::from(view.charges)),
+        "GetChargeRestoreTimeRemaining" => Value::Number(seconds(view.charge_restore_left)),
         _ => {
             let cooldown = view
                 .cooldown_left
@@ -614,20 +625,29 @@ fn current_active(vm: &mut Vm, state: &mut State, id: EntityId) -> Result<Value,
     if player.is_some_and(|player| player.respawn_left > 0) {
         return Ok(Value::Nil);
     }
-    let known = state
-        .snapshot
-        .as_ref()
-        .and_then(|snapshot| snapshot.units.iter().find(|known| known.unit.id == id));
-    let foreign = known
-        .map(|known| known.unit.team)
-        .or_else(|| player.map(|player| player.team))
-        .is_some_and(|team| team != state.team);
-    if foreign && known.is_none_or(|known| !known.visible) {
-        return Ok(Value::Nil);
+    if !state.askable(id) {
+        if state.tracked(id) {
+            return Ok(Value::Nil);
+        }
+        return Err(vm.error("unit is no longer known"));
     }
-    let unit = &known
-        .ok_or_else(|| vm.error("unit is no longer known"))?
-        .unit;
+    let Some(unit) = state.visible_unit(id).map(|known| &known.unit) else {
+        return Ok(Value::Nil);
+    };
+    if let Some(slot) = unit.active_item {
+        let item = state
+            .item(id, slot)
+            .ok_or_else(|| vm.error("active ability is not observed"))?;
+        return handle(
+            vm,
+            state,
+            Some(Identity::Item {
+                unit: id,
+                slot,
+                id: item.id,
+            }),
+        );
+    }
     let ability = if let Some(cast) = unit.cast {
         cast.ability
             .ok_or_else(|| vm.error("active ability is not observed"))?

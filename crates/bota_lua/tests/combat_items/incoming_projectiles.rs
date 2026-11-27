@@ -154,3 +154,60 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
         assert_eq!(turn.bots[0].orders.len(), 1, "missile remains observed");
     }
 }
+
+#[test]
+fn tracking_spell_disjointability_is_independent_of_attack_classification() {
+    use bota_proto::{AbilityId, Angle, EntityId, Inflictor, ProjectileView, ServerMsg};
+    let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let session = &mut sessions[0];
+    let mut view = session.current().unwrap().clone();
+    let target = session.own_hero().unwrap();
+    view.tick += 1;
+    view.projectiles = [true, false]
+        .into_iter()
+        .enumerate()
+        .map(|(index, disjointable)| ProjectileView {
+            id: EntityId {
+                idx: 2000 + index as u32,
+                generation: 1,
+            },
+            pos: target.pos,
+            facing: Angle::default(),
+            team: Team::Dire,
+            ability: None,
+            source: None,
+            target: Some(target.id),
+            inflictor: Some(Inflictor::Ability(AbilityId::STORM_BOLT)),
+            seen_by: None,
+            model: None,
+            disjointable,
+        })
+        .collect();
+    let tick = view.tick;
+    support::fold(
+        session,
+        vec![
+            ServerMsg::Snapshot { view },
+            ServerMsg::Events {
+                tick,
+                events: Vec::new(),
+            },
+        ],
+    );
+    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    lua.add_script(
+        SlotId(0),
+        ScriptKind::Takeover,
+        "spell_projectiles",
+        br#"
+        function Think()
+            local shots = GetBot():GetIncomingTrackingProjectiles()
+            assert(#shots == 2 and not shots[1].is_attack and not shots[2].is_attack)
+            assert(shots[1].is_dodgeable and not shots[2].is_dodgeable)
+        end
+        "#,
+    )
+    .unwrap();
+    let turn = lua.think(session).unwrap();
+    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+}

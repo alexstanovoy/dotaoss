@@ -477,8 +477,7 @@ mod pins {
         assert_exact(&mut rig, "IsLocationVisible (cached)", visible, &[pt], scan);
     }
 
-    #[test]
-    fn every_declined_branch_charges_the_price_of_the_answering_branch() {
+    fn declined_rig() -> Rig {
         use crate::api::guard_tests::{LANE, add_body, treads_item};
         let mut rig = Rig::new(|snapshot, own| {
             add_body(snapshot, own, 70_001, LANE, Team::Dire, 100);
@@ -526,6 +525,154 @@ mod pins {
         for index in [70_001, 70_002] {
             rig.hide(index);
         }
+        rig
+    }
+
+    type DeclineCase = (&'static str, Value, Vec<Value>, u64);
+
+    fn damage_and_item_declines(
+        rig: &mut Rig,
+        receiver: u64,
+        n: u64,
+        p: u64,
+        ability_work: u64,
+    ) -> [DeclineCase; 6] {
+        let me = global(rig, "me");
+        let foe = global(rig, "foe");
+        let own_treads = global(rig, "own_treads");
+        let their_treads = global(rig, "their_treads");
+        let courier = global(rig, "courier");
+        [
+            (
+                "ActionImmediate_Courier_action_unavailable",
+                method(rig, false, "ActionImmediate_Courier"),
+                vec![me, courier, Value::Number(8.0)],
+                2 * receiver + 32 + 5 * (n + p),
+            ),
+            (
+                "GetActualIncomingDamage_target_not_seen",
+                method(rig, false, "GetActualIncomingDamage"),
+                vec![foe, Value::Number(100.0), Value::Number(2.0)],
+                receiver + 16 + n + p,
+            ),
+            (
+                "GetAttackTarget_target_not_seen",
+                method(rig, false, "GetAttackTarget"),
+                vec![foe],
+                receiver + 8 + n + p,
+            ),
+            (
+                "GetPowerTreadsStat_item_not_seen",
+                method(rig, true, "GetPowerTreadsStat"),
+                vec![their_treads],
+                ability_work,
+            ),
+            (
+                "GetPowerTreadsStat_mode_not_received",
+                method(rig, true, "GetPowerTreadsStat"),
+                vec![own_treads],
+                ability_work,
+            ),
+            (
+                "GetEstimatedDamageToTarget_unit_not_seen",
+                method(rig, false, "GetEstimatedDamageToTarget"),
+                vec![
+                    me,
+                    Value::Boolean(false),
+                    foe,
+                    Value::Number(1.0),
+                    Value::Number(1.0),
+                ],
+                2 * receiver + 4 * (n + p),
+            ),
+        ]
+    }
+
+    fn history_and_stash_declines(
+        rig: &mut Rig,
+        receiver: u64,
+        scan: u64,
+        shared: u64,
+    ) -> [DeclineCase; 6] {
+        let me = global(rig, "me");
+        let foe = global(rig, "foe");
+        let enemy = global(rig, "enemy");
+        let five = Value::Number(5.0);
+        [
+            (
+                "WasRecentlyDamagedByCreep_not_a_bot_teammate",
+                method(rig, false, "WasRecentlyDamagedByCreep"),
+                vec![foe, five],
+                receiver + scan,
+            ),
+            (
+                "WasRecentlyDamagedByAnyHero_not_a_bot_teammate",
+                method(rig, false, "WasRecentlyDamagedByAnyHero"),
+                vec![foe, five],
+                receiver + scan,
+            ),
+            (
+                "WasRecentlyDamagedByTower_not_a_bot_teammate",
+                method(rig, false, "WasRecentlyDamagedByTower"),
+                vec![foe, five],
+                receiver + scan,
+            ),
+            (
+                "WasRecentlyDamagedByHero_not_a_bot_teammate",
+                method(rig, false, "WasRecentlyDamagedByHero"),
+                vec![foe, me, five],
+                2 * receiver + scan,
+            ),
+            (
+                "GetStashValue_not_a_bot_teammate",
+                method(rig, false, "GetStashValue"),
+                vec![enemy],
+                shared,
+            ),
+            (
+                "GetStashValue_stash_not_received",
+                method(rig, false, "GetStashValue"),
+                vec![me],
+                shared,
+            ),
+        ]
+    }
+
+    fn nearby_creep_declines(rig: &mut Rig, creeps: u64) -> [DeclineCase; 4] {
+        let foe = global(rig, "foe");
+        let ally = global(rig, "ally");
+        let radius = Value::Number(500.0);
+        [
+            (
+                "GetNearbyLaneCreeps_not_seen",
+                method(rig, false, "GetNearbyLaneCreeps"),
+                vec![foe, radius, Value::Boolean(true)],
+                creeps,
+            ),
+            (
+                "GetNearbyLaneCreeps_not_a_bot",
+                method(rig, false, "GetNearbyLaneCreeps"),
+                vec![ally, radius, Value::Boolean(true)],
+                creeps,
+            ),
+            (
+                "GetNearbyNeutralCreeps_not_seen",
+                method(rig, false, "GetNearbyNeutralCreeps"),
+                vec![foe, radius],
+                creeps,
+            ),
+            (
+                "GetNearbyNeutralCreeps_not_a_bot",
+                method(rig, false, "GetNearbyNeutralCreeps"),
+                vec![ally, radius],
+                creeps,
+            ),
+        ]
+    }
+
+    #[test]
+    fn every_declined_branch_charges_the_price_of_the_answering_branch() {
+        let mut rig = declined_rig();
         let (n, p, t, ability_count) = {
             let state = rig.state.borrow();
             let snapshot = state.snapshot.as_ref().unwrap();
@@ -551,116 +698,13 @@ mod pins {
                 .unwrap();
             spent(&mut rig, function, &[])
         };
-        let value = |rig: &mut Rig, name: &str| global(rig, name);
-        let (me, foe, ally, enemy) = (
-            value(&mut rig, "me"),
-            value(&mut rig, "foe"),
-            value(&mut rig, "ally"),
-            value(&mut rig, "enemy"),
-        );
-        let (own_treads, their_treads) = (
-            value(&mut rig, "own_treads"),
-            value(&mut rig, "their_treads"),
-        );
-        let courier = value(&mut rig, "courier");
-        let scan = 16 + n + p;
         let ability_work = 16 + bota_core::ABILITIES.len() as u64 + ability_count + n + p;
-        let shared = receiver + 16 + n + p + t + 64;
+        let scan = 16 + n + p;
+        let shared = receiver + scan + t + 64;
         let creeps = receiver + 16 + p + n * (8 + u64::from(n.max(1).ilog2())) + table;
-        let five = Value::Number(5.0);
-        let radius = Value::Number(500.0);
-        let cases: Vec<(&str, Value, Vec<Value>, u64)> = vec![
-            (
-                "ActionImmediate_Courier_action_unavailable",
-                method(&mut rig, false, "ActionImmediate_Courier"),
-                vec![me, courier, Value::Number(8.0)],
-                2 * receiver + 32 + 5 * (n + p),
-            ),
-            (
-                "GetActualIncomingDamage_target_not_seen",
-                method(&mut rig, false, "GetActualIncomingDamage"),
-                vec![foe, Value::Number(100.0), Value::Number(2.0)],
-                receiver + 16 + n + p,
-            ),
-            (
-                "GetAttackTarget_target_not_seen",
-                method(&mut rig, false, "GetAttackTarget"),
-                vec![foe],
-                receiver + 8 + n + p,
-            ),
-            (
-                "GetPowerTreadsStat_item_not_seen",
-                method(&mut rig, true, "GetPowerTreadsStat"),
-                vec![their_treads],
-                ability_work,
-            ),
-            (
-                "GetPowerTreadsStat_mode_not_received",
-                method(&mut rig, true, "GetPowerTreadsStat"),
-                vec![own_treads],
-                ability_work,
-            ),
-            (
-                "WasRecentlyDamagedByCreep_not_a_bot_teammate",
-                method(&mut rig, false, "WasRecentlyDamagedByCreep"),
-                vec![foe, five],
-                receiver + scan,
-            ),
-            (
-                "WasRecentlyDamagedByAnyHero_not_a_bot_teammate",
-                method(&mut rig, false, "WasRecentlyDamagedByAnyHero"),
-                vec![foe, five],
-                receiver + scan,
-            ),
-            (
-                "WasRecentlyDamagedByTower_not_a_bot_teammate",
-                method(&mut rig, false, "WasRecentlyDamagedByTower"),
-                vec![foe, five],
-                receiver + scan,
-            ),
-            (
-                "WasRecentlyDamagedByHero_not_a_bot_teammate",
-                method(&mut rig, false, "WasRecentlyDamagedByHero"),
-                vec![foe, me, five],
-                2 * receiver + scan,
-            ),
-            (
-                "GetStashValue_not_a_bot_teammate",
-                method(&mut rig, false, "GetStashValue"),
-                vec![enemy],
-                shared,
-            ),
-            (
-                "GetStashValue_stash_not_received",
-                method(&mut rig, false, "GetStashValue"),
-                vec![me],
-                shared,
-            ),
-            (
-                "GetNearbyLaneCreeps_not_seen",
-                method(&mut rig, false, "GetNearbyLaneCreeps"),
-                vec![foe, radius, Value::Boolean(true)],
-                creeps,
-            ),
-            (
-                "GetNearbyLaneCreeps_not_a_bot",
-                method(&mut rig, false, "GetNearbyLaneCreeps"),
-                vec![ally, radius, Value::Boolean(true)],
-                creeps,
-            ),
-            (
-                "GetNearbyNeutralCreeps_not_seen",
-                method(&mut rig, false, "GetNearbyNeutralCreeps"),
-                vec![foe, radius],
-                creeps,
-            ),
-            (
-                "GetNearbyNeutralCreeps_not_a_bot",
-                method(&mut rig, false, "GetNearbyNeutralCreeps"),
-                vec![ally, radius],
-                creeps,
-            ),
-        ];
+        let mut cases = damage_and_item_declines(&mut rig, receiver, n, p, ability_work).to_vec();
+        cases.extend(history_and_stash_declines(&mut rig, receiver, scan, shared));
+        cases.extend(nearby_creep_declines(&mut rig, creeps));
         // Every key the host can count appears here once; a new key must be pinned too.
         let mut keys: Vec<_> = cases.iter().map(|case| case.0).collect();
         keys.sort_unstable();

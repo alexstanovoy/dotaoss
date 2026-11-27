@@ -378,10 +378,7 @@ fn unit_read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Resul
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
     vm.charge_fuel(16 + (snapshot.units.len() + snapshot.players.len()) as u64)?;
-    let known = snapshot
-        .units
-        .iter()
-        .find(|known| known.unit.id == id && (known.visible || known.unit.team == state.team));
+    let known = state.known_unit(id).filter(|_| state.askable(id));
     let value = match name {
         "IsAttackImmune" => Value::Boolean(known.is_some_and(|k| attack_immune(&k.unit))),
         "IsBlind" => Value::Boolean(known.is_some_and(|k| {

@@ -93,3 +93,54 @@ fn nearby_trees_use_real_forest_ids_and_do_not_query_a_foreign_body_in_fog() {
         assert_eq!(turn.bots[0].orders.len(), 1);
     }
 }
+
+#[test]
+fn an_expired_planted_tree_id_stays_retired_when_its_location_is_replanted() {
+    let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let session = &mut sessions[0];
+    let slot = SlotId(0);
+    let at = session.own_hero().unwrap().pos;
+    let first_id = session.statics().trees().len();
+    let mut view = session.current().unwrap().clone();
+    let mut lua = support::default_team(Team::Radiant, slot, HeroId::SHADOW_FIEND);
+    let script = format!(
+        r#"
+        local phase = 0
+        function Think()
+            phase = phase + 1
+            local ids = GetBot():GetNearbyTrees(0)
+            local id = {first_id}
+            if phase == 1 then
+                assert(ids[#ids] == id)
+            else
+                local gone = GetTreeLocation(id)
+                assert(gone.x == 0 and gone.y == 0)
+                if phase == 3 then assert(ids[#ids] == id + 1) end
+            end
+        end
+    "#
+    );
+    lua.add_script(
+        slot,
+        ScriptKind::Takeover,
+        "tree_lifetime",
+        script.as_bytes(),
+    )
+    .unwrap();
+    for planted in [true, false, true] {
+        view.tick += 1;
+        view.planted_trees = if planted { vec![at] } else { Vec::new() };
+        support::fold(
+            session,
+            vec![
+                bota_proto::ServerMsg::Snapshot { view: view.clone() },
+                bota_proto::ServerMsg::Events {
+                    tick: view.tick,
+                    events: Vec::new(),
+                },
+            ],
+        );
+        let turn = lua.think(session).unwrap();
+        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    }
+}

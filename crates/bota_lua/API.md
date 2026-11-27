@@ -221,11 +221,10 @@ information withheld by the side's view.
 Ability and item mana cost, remaining cooldown and current charges come from
 the received ability book or inventory, including an owned dead hero's kit.
 Cooldowns are seconds; `IsCooldownReady` tests the cooldown alone, independently of mana
-or status effects. Items without charges return zero. `AbilityView` has no charge
-field: `GetCurrentCharges` currently returns zero for every ability, including
-charged abilities. That value does not establish that an ability is exhausted.
-The new
-state reads reject forgotten ability/item handles. An active innate without a
+or status effects. `GetCurrentCharges` reads the received count. Uncharged
+abilities and items return zero. `GetChargeRestoreTimeRemaining` reads the
+ability's next refill in seconds, or zero when no refill is observed.
+These state reads reject forgotten ability and item handles. An active innate without a
 received cooldown slot reports that the cooldown is unobserved; passive innates
 and talents have no running cooldown.
 Enemy item cooldowns are withheld by the producer, even when the item is visible.
@@ -244,7 +243,10 @@ data-defined casting exception. Ordinary attacks and passive projections, includ
 passive effects, do not require cast readiness. Enemy
 availability is assumed, as specified by the API; withheld cooldown placeholders
 are not used as evidence of readiness. Mitigation and spell piercing use core
-rules, without positional assumptions.
+rules, without positional assumptions. Magical estimates against Avatar use the
+received resistance, which already includes its 60% bonus. Projected Debuff
+Immunity on other bodies uses the same resistance even when the effect is hidden.
+A tracked body without a usable observation yields zero damage.
 
 Purchase results reserve gold, stock and placement for the team's current turn.
 They use core recipe and stacking rules. A failed bot turn releases its own
@@ -270,10 +272,8 @@ ordinary items go to the stash, and the current maps have no side shop.
 side is told of a teammate hero's buyback, as Dota's getters do. The cost is
 `200 + net worth / 13`. `GetBuybackCooldown()` is the game time (on `GameTime()`'s
 clock) buyback is available from, not the seconds left: 0 before any buyback, a past
-time once the cooldown is over. `HasBuyback()` is the engine's own test, a cooldown
-strictly past and gold strictly above the cost (the gold left after this turn's
-purchases); it asks neither whether the hero lies dead nor whether a buyback given
-exactly the cost would pass, which it would. For any unit that is no teammate hero
+time once the cooldown is over. `HasBuyback()` is true at or after that time when
+gold after this turn's purchases covers the cost. The query applies to living and dead heroes. For any unit that is no teammate hero
 (another side's buyback is never received) the three answer -1, -1 and false; what
 Dota returns besides its logged warning for the last two was not established.
 `ActionImmediate_Buyback()` is for the active bot alone: it orders a buyback when the
@@ -326,7 +326,7 @@ Items and talents are not ultimate abilities. These methods do not inspect
 cooldown readiness, and forgotten ability/item handles raise an ordinary error.
 
 `FindItemSlot` accepts an item internal-name string and returns the first matching
-observed slot in the supported bag, backpack, stash and dedicated scroll layout,
+observed slot in the bag, backpack, stash, scroll slot or neutral slot (16),
 or -1 when there is no observed match. It uses the same slot mapping as
 `GetItemInSlot` and public core item keys, with case-sensitive matching. It reads
 received storage, not pending purchase projections. Enemy stash is not searched,
@@ -355,10 +355,8 @@ cast is not evidence of current activity. This includes foreign heroes whose
 public roster identity remains known after their body track expires. Unknown
 unit identities still raise `unit is no longer known`. Own-unit observation
 behavior is unchanged.
-The cast record withholds
-the identity of an item use; that case, or an ability missing from the received
-book and public innate definition, raises `active ability is not observed` rather
-than fabricating a handle or claiming that no cast exists. The signature follows
+An item cast or channel returns the item in the received active slot.
+A cast whose ability or item cannot be resolved raises `active ability is not observed`. The signature follows
 the [generated bot API](https://docs.moddota.com/lua_bots/)'s
 `GetCurrentActiveAbility(): handle` declaration.
 
@@ -408,10 +406,8 @@ records participate. A concealed caster stays nil and has playerid -1; it is nev
 recovered from remembered launch events. Ability/item handles are supplied only
 when their current authenticated owner and slot are observed.
 
-Attack classification follows the projectile's received inflictor fact. In the
-current simulation, attacks are disjointable and spell missiles keep homing, so
-`is_dodgeable` follows that rule; this is a simulation contract rather than a
-claim that every reference spell shares the same disjoint behavior.
+Attack classification follows the projectile's received inflictor.
+`is_dodgeable` reads the projectile's disjointability directly.
 
 The query charges 16 host fuel plus two per body, roster row and projectile
 searched; each result row adds 24 plus body/roster search work (two per row for an attack,
@@ -447,7 +443,7 @@ Locations and the current roster use the configured map and the receiving side's
 
 `GetNearbyTrees(radius)` returns a one-based Lua array of opaque tree ids from the client's
 known forest, within the integer radius (0..32767). Static ids are match-tree indices; observed
-planted positions receive stable ids after that prefix (at most 8192 retained planted identities).
+planted positions receive stable ids after that prefix. An id retires when its tree disappears from the received forest.
 Ids never reveal whether a tree outside sight has secretly been cut or planted. A foreign receiver
 outside the current view returns nil; a forgotten owned receiver errors unless its body position
 is retained.
@@ -601,6 +597,7 @@ sentinel) or that the seat could not answer from what it was told. The keys the 
 | `ActionImmediate_Courier_action_unavailable` | `false` |
 | `GetActualIncomingDamage_target_not_seen` | `-1` |
 | `GetAttackTarget_target_not_seen` | `nil` |
+| `GetEstimatedDamageToTarget_unit_not_seen` | `0` |
 | `GetNearbyLaneCreeps_not_seen`, `GetNearbyNeutralCreeps_not_seen` | empty table |
 | `GetNearbyLaneCreeps_not_a_bot`, `GetNearbyNeutralCreeps_not_a_bot` | empty table |
 | `GetPowerTreadsStat_item_not_seen` | `-1` |

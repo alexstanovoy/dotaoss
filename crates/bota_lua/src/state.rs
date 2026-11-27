@@ -28,6 +28,7 @@ pub(crate) struct Player {
     pub net_worth: Option<i32>,
     pub kit: Option<Kit>,
     pub stash: Option<Vec<Option<ItemView>>>,
+    neutral_item: Option<ItemView>,
     pub respawn_left: u32,
     /// The seat's buyback, as its own side is told it.
     pub buyback: Option<bota_proto::BuybackView>,
@@ -264,6 +265,9 @@ fn capture_player(session: &ClientSession, tick: u32, player: &bota_proto::Playe
         net_worth: own.then_some(player.current_net_worth).flatten(),
         kit: own.then(|| player.kit.clone()).flatten(),
         stash: own.then(|| player.stash.clone()).flatten(),
+        neutral_item: own
+            .then(|| session.neutral_item_view(player.slot))
+            .flatten(),
         respawn_left: player.respawn_left,
         buyback: own.then_some(player.buyback).flatten(),
         scepter_active: own.then_some(player.scepter_active).flatten(),
@@ -462,7 +466,8 @@ pub(crate) struct TeamDesires {
 pub(crate) struct State {
     pub activity_profiles:
         std::sync::Arc<std::collections::BTreeMap<String, bota_client_core::ActivityProfile>>,
-    pub planted_tree_ids: Vec<bota_proto::Vec2>,
+    pub planted_tree_ids: std::collections::BTreeMap<u32, bota_proto::Vec2>,
+    pub next_planted_tree_id: u32,
     pub workshop_layout: bool,
     pub rune_seen: [Option<u32>; 6],
 
@@ -503,7 +508,8 @@ impl State {
             activity_profiles: std::sync::Arc::new(std::collections::BTreeMap::new()),
             team,
             statistics: None,
-            planted_tree_ids: Vec::new(),
+            planted_tree_ids: Default::default(),
+            next_planted_tree_id: 0,
             workshop_layout: false,
             rune_seen: [None; 6],
             seats: seats.to_vec(),
@@ -561,12 +567,19 @@ impl State {
     }
 
     pub fn unit(&self, id: EntityId) -> Option<&UnitView> {
+        self.known_unit(id).map(|known| &known.unit)
+    }
+
+    pub fn known_unit(&self, id: EntityId) -> Option<&KnownUnit> {
         self.snapshot
             .as_ref()?
             .units
             .iter()
             .find(|known| known.unit.id == id)
-            .map(|known| &known.unit)
+    }
+
+    pub fn visible_unit(&self, id: EntityId) -> Option<&KnownUnit> {
+        self.known_unit(id).filter(|known| known.visible)
     }
 
     pub fn player(&self, id: EntityId) -> Option<&Player> {
@@ -580,17 +593,11 @@ impl State {
     /// A receiver this seat may ask about: a body or player of its own team, or any body in view.
     /// The reference refuses the rest ("cannot be seen"). O(units + players): callers have paid.
     pub fn askable(&self, id: EntityId) -> bool {
-        let Some(snapshot) = &self.snapshot else {
-            return false;
-        };
-        snapshot
-            .units
-            .iter()
-            .any(|known| known.unit.id == id && (known.visible || known.unit.team == self.team))
-            || snapshot
-                .players
-                .iter()
-                .any(|player| player.unit == Some(id) && player.team == self.team)
+        self.known_unit(id)
+            .is_some_and(|known| known.visible || known.unit.team == self.team)
+            || self
+                .player(id)
+                .is_some_and(|player| player.team == self.team)
     }
 
     /// Counts a call the reference rejects with a logged error, or one the seat cannot answer.
@@ -637,10 +644,11 @@ impl State {
                 .get(index)?
                 .as_ref(),
             index @ 9..=14 => player?.stash.as_ref()?.get(index - 9)?.as_ref(),
-            15 => kit
+            index if index == usize::from(ItemSlot::TOWN_PORTAL.0) => kit
                 .map(|kit| &kit.town_portal)
                 .or_else(|| unit.map(|unit| &unit.town_portal))?
                 .as_ref(),
+            index if index == usize::from(ItemSlot::NEUTRAL.0) => player?.neutral_item.as_ref(),
             _ => None,
         }
     }
@@ -694,7 +702,7 @@ impl State {
         Ok(Value::Table(table))
     }
 
-    fn tracked(&self, id: EntityId) -> bool {
+    pub fn tracked(&self, id: EntityId) -> bool {
         self.snapshot.as_ref().is_some_and(|snapshot| {
             snapshot
                 .units

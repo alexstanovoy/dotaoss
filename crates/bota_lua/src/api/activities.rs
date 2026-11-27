@@ -55,11 +55,10 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, cycle: bool) -> Result<us
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
     vm.charge_fuel((2 * snapshot.units.len() + 2 * snapshot.players.len()) as u64)?;
-    let known = snapshot.units.iter().find(|known| known.unit.id == id);
-    if known.is_none() && state.player(id).is_none() {
+    if !state.tracked(id) {
         return Err(vm.error("unit is no longer known"));
     }
-    let Some(known) = known.filter(|known| known.visible) else {
+    let Some(known) = state.visible_unit(id) else {
         return vm.results(&[Value::Number(-1.0)]);
     };
     let Some(profile) =

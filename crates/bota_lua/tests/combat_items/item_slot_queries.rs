@@ -230,3 +230,104 @@ fn item_slot_queries_do_not_discover_a_hidden_enemy_purchase_or_use_an_expired_t
     assert!(sessions[0].entity(enemy).is_none());
     assert_slot_marker(&lua.think(&sessions[0]).expect("expired enemy"), 3);
 }
+
+#[test]
+fn equipped_neutral_is_found_in_slot_sixteen() {
+    let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let session = &mut sessions[0];
+    let slot = SlotId(0);
+    let artifact = bota_core::item_by_key("item_kobold_cup").unwrap();
+    let enchantment = bota_core::item_by_key("item_enhancement_quickened").unwrap();
+    let mut view = session.current().unwrap().clone();
+    view.tick += 1;
+    let tick = view.tick;
+    support::fold(
+        session,
+        vec![
+            ServerMsg::Snapshot { view },
+            ServerMsg::Events {
+                tick,
+                events: vec![bota_proto::EventKind::NeutralEquipped {
+                    slot,
+                    artifact,
+                    enchantment,
+                    enchantment_level: 1,
+                    tier: 1,
+                }],
+            },
+        ],
+    );
+    assert_eq!(session.neutral_item_view(slot).unwrap().id, artifact);
+    let mut lua = team(
+        Team::Radiant,
+        slot,
+        br#"
+        function Think()
+            local bot = GetBot()
+            assert(bot:FindItemSlot('item_kobold_cup') == 16)
+            assert(bot:GetItemInSlot(16):GetName() == 'item_kobold_cup')
+        end
+    "#,
+    );
+    let turn = lua.think(session).unwrap();
+    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+}
+
+#[test]
+fn neutral_slot_exposes_received_allied_equipment_and_withholds_the_enemy_item() {
+    let sides = [Team::Radiant, Team::Radiant, Team::Dire];
+    let (mut local, mut sessions) = support::local_with_cheats(&sides, bota_core::MAP2_ID);
+    local.world_mut().cheat(
+        SlotId(0),
+        None,
+        Cheat::AllVision { on: true },
+        &mut Vec::new(),
+    );
+    support::advance_sessions(&mut local, &mut sessions, 1);
+    let session = &mut sessions[0];
+    let ally = SlotId(1);
+    let enemy = SlotId(2);
+    let mut lua = team(
+        Team::Radiant,
+        SlotId(0),
+        br#"
+        local phase = 0
+        function Think()
+            phase = phase + 1
+            local bot, ally = GetBot(), nil
+            for _, unit in ipairs(GetUnitList(UNIT_LIST_ALLIED_HEROES)) do
+                if unit ~= bot then ally = unit end
+            end
+            local enemy = GetUnitList(UNIT_LIST_ENEMY_HEROES)[1]
+            assert(ally and enemy and enemy:CanBeSeen())
+            assert(enemy:FindItemSlot('item_kobold_cup') == -1)
+            assert(enemy:GetItemInSlot(16) == nil)
+            assert(ally:FindItemSlot('item_kobold_cup') == (phase == 1 and -1 or 16))
+        end
+    "#,
+    );
+    let artifact = bota_core::item_by_key("item_kobold_cup").unwrap();
+    let enchantment = bota_core::item_by_key("item_enhancement_quickened").unwrap();
+    for slot in [enemy, ally] {
+        let mut view = session.current().unwrap().clone();
+        view.tick += 1;
+        let tick = view.tick;
+        let events = vec![bota_proto::EventKind::NeutralEquipped {
+            slot,
+            artifact,
+            enchantment,
+            enchantment_level: 1,
+            tier: 1,
+        }];
+        support::fold(
+            session,
+            [
+                ServerMsg::Snapshot { view },
+                ServerMsg::Events { tick, events },
+            ],
+        );
+        assert_eq!(session.neutral_item_view(slot).unwrap().id, artifact);
+        let turn = lua.think(session).unwrap();
+        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    }
+}

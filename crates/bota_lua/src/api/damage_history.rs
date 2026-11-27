@@ -143,13 +143,9 @@ fn answer(
         state.decline(declined);
         return false;
     }
-    snapshot
-        .units
-        .iter()
-        .find(|known| known.unit.id == id)
-        .is_some_and(|known| {
-            known
-                .recent_damage
-                .within(snapshot.tick, window(seconds), source)
-        })
+    state.known_unit(id).is_some_and(|known| {
+        known
+            .recent_damage
+            .within(snapshot.tick, window(seconds), source)
+    })
 }

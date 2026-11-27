@@ -49,10 +49,7 @@ impl UnitQuery {
             .as_ref()
             .ok_or_else(|| vm.error("a current view is required"))?;
         vm.charge_fuel(super::CALL_FUEL + (snapshot.units.len() + snapshot.players.len()) as u64)?;
-        let known = snapshot
-            .units
-            .iter()
-            .find(|known| known.visible && known.unit.id == id);
+        let known = state.visible_unit(id);
         let player = state.player(id).filter(|player| player.team == state.team);
         let value = match self {
             Self::Difficulty => Value::Number(4.0),

@@ -38,7 +38,7 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
         .ok_or_else(|| vm.arg_error(args, 0, "ability or item handle expected"))?;
     let value = match name {
         "GetChannelTime" => channel(&state, identity),
-        "IsInAbilityPhase" => phase(&state, snapshot, identity),
+        "IsInAbilityPhase" => phase(&state, identity),
         "GetPowerTreadsStat" => treads(&state, identity),
         _ => unreachable!(),
     };
@@ -76,7 +76,7 @@ fn channel(state: &State, identity: Identity) -> Value {
     };
     time.map_or(Value::Nil, |time| Value::Number(f64::from(time.0) / 1000.0))
 }
-fn phase(state: &State, snapshot: &crate::state::Snapshot, identity: Identity) -> Value {
+fn phase(state: &State, identity: Identity) -> Value {
     if matches!(identity, Identity::GroundItem { .. }) {
         return Value::Boolean(false);
     }
@@ -86,10 +86,7 @@ fn phase(state: &State, snapshot: &crate::state::Snapshot, identity: Identity) -
     {
         return Value::Boolean(false);
     }
-    let known = snapshot
-        .units
-        .iter()
-        .find(|known| known.unit.id == identity.owner() && known.visible);
+    let known = state.visible_unit(identity.owner());
     let phase = known.and_then(|known| match identity {
         Identity::Ability { id, .. }
         | Identity::SubAbility { id, .. }

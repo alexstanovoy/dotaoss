@@ -672,6 +672,7 @@ impl LuaTeam {
         let retired = {
             let mut state = self.state.borrow_mut();
             api::runes::observe(&mut state, &snapshot);
+            api::trees::prune(&mut state, &snapshot);
             state.snapshot = Some(snapshot);
             state.purchases = None;
             state.retire_handles()

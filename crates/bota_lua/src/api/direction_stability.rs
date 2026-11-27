@@ -16,10 +16,8 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
     let window = bota_client_core::DirectionHistory::window_positions(rate)
         .unwrap_or(bota_client_core::DIRECTION_HISTORY_CAPACITY);
     vm.charge_fuel(8 + snapshot.units.len() as u64 + window as u64 * 32)?;
-    let value = snapshot
-        .units
-        .iter()
-        .find(|known| known.unit.id == id && known.visible)
+    let value = state
+        .visible_unit(id)
         .and_then(|known| known.direction_history.stability(rate));
     if value.is_none() {
         state.decline("GetMovementDirectionStability_unobserved_window");

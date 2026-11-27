@@ -609,3 +609,128 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
         );
     }
 }
+
+#[test]
+fn active_item_uses_the_received_physical_slot() {
+    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let slot = SlotId(0);
+    local.world_mut().cheats = true;
+    local.world_mut().cheat(
+        slot,
+        None,
+        Cheat::Item {
+            item: bota_proto::ItemId::TANGO,
+        },
+        &mut Vec::new(),
+    );
+    support::step_sessions(&mut local, &mut sessions, &[&[], &[]]);
+
+    let session = &mut sessions[0];
+    let own = session.own_hero().unwrap().id;
+    let mut view = session.current().unwrap().clone();
+    let mut lua = support::default_team(Team::Radiant, slot, HeroId::SHADOW_FIEND);
+    lua.add_script(
+        slot,
+        ScriptKind::Takeover,
+        "active_item",
+        br#"
+        local phase = 0
+        function Think()
+            phase = phase + 1
+            local bot = GetBot()
+            local active = bot:GetCurrentActiveAbility()
+            if phase < 3 then
+                assert(active and active == bot:GetItemInSlot(0))
+                assert(active:GetName() == 'item_tango')
+            else
+                assert(active == nil)
+            end
+        end
+    "#,
+    )
+    .unwrap();
+    for phase in 1..=3 {
+        view.tick += 1;
+        let hero = view.units.iter_mut().find(|unit| unit.id == own).unwrap();
+        hero.active_item = (phase < 3).then_some(bota_proto::ItemSlot(0));
+        hero.cast = (phase == 1).then_some(bota_proto::CastView {
+            ability: None,
+            goes_off_in: 1,
+        });
+        hero.statuses.bits &= !bota_proto::StatusFlags::CASTING;
+        if phase == 1 {
+            hero.statuses.bits |= bota_proto::StatusFlags::CASTING;
+        }
+        support::fold(
+            session,
+            vec![
+                ServerMsg::Snapshot { view: view.clone() },
+                ServerMsg::Events {
+                    tick: view.tick,
+                    events: Vec::new(),
+                },
+            ],
+        );
+        let turn = lua.think(session).unwrap();
+        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    }
+}
+
+#[test]
+fn a_visible_enemys_active_item_is_withheld_during_its_cast_point() {
+    use bota_proto::{ItemId, ItemSlot, StatusFlags};
+
+    let (mut local, mut sessions) =
+        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+    let seat = SlotId(0);
+    let world = local.world_mut();
+    for cheat in [
+        Cheat::AllVision { on: true },
+        Cheat::Item {
+            item: ItemId::BLOOD_GRENADE,
+        },
+    ] {
+        world.cheat(seat, None, cheat, &mut Vec::new());
+    }
+    support::advance_sessions(&mut local, &mut sessions, 1);
+    let hero = sessions[0].own_hero().unwrap();
+    let id = hero.id;
+    let aim = hero.pos + Vec2::from_ints(250, 0);
+    let use_item = Order::Use {
+        slot: ItemSlot(0),
+        target: Target::Pos(aim),
+    };
+    support::step_issued(&mut local, &mut sessions, 0, &[IssuedOrder::hero(use_item)]);
+    for _ in 0..10 {
+        if sessions[0].own_hero().unwrap().active_item.is_some() {
+            break;
+        }
+        support::advance_sessions(&mut local, &mut sessions, 1);
+    }
+    assert_eq!(
+        sessions[0].own_hero().unwrap().active_item,
+        Some(ItemSlot(0))
+    );
+    let enemy = sessions[1].current().unwrap().unit(id).unwrap();
+    assert_ne!(enemy.statuses.bits & StatusFlags::CASTING, 0);
+    assert_eq!(enemy.active_item, None);
+
+    let slot = SlotId(1);
+    let mut lua = support::default_team(Team::Dire, slot, HeroId::SHADOW_FIEND);
+    lua.add_script(
+        slot,
+        ScriptKind::Takeover,
+        "enemy_active_item",
+        br#"
+        function Think()
+            local enemy = GetUnitList(UNIT_LIST_ENEMY_HEROES)[1]
+            assert(enemy and enemy:CanBeSeen())
+            assert(enemy:GetItemInSlot(0):GetName() == 'item_blood_grenade')
+            assert(enemy:GetCurrentActiveAbility() == nil)
+        end
+    "#,
+    )
+    .unwrap();
+    let turn = lua.think(&sessions[1]).unwrap();
+    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+}

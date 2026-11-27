@@ -85,13 +85,13 @@ fn cost(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
     )])
 }
 
-/// The engine's own test: the cooldown is strictly past and the gold strictly above the cost.
+/// Whether the cooldown has ended and the seat can cover the cost.
 /// It asks neither whether the hero lies dead nor whether it is reincarnating.
 fn has(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let unit = context.receiver(vm, args)?;
     let told = told(&context.state.borrow(), vm, unit)?;
     vm.results(&[Value::Boolean(told.is_some_and(|told| {
-        told.buyback.ready_at < told.tick && told.gold > told.buyback.cost
+        told.buyback.ready_at <= told.tick && told.gold >= told.buyback.cost
     }))])
 }
 

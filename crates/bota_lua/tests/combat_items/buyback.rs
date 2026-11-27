@@ -153,7 +153,7 @@ fn a_bot_reads_its_buyback_cost_and_buys_its_dead_hero_back_through_the_server()
 }
 
 #[test]
-fn has_buyback_needs_gold_strictly_above_the_cost_while_the_action_takes_exactly_the_cost() {
+fn has_buyback_accepts_exactly_the_cost() {
     let mut duel = Duel::new();
     duel.cheat(Cheat::Suicide);
     // 200 + 216 / 13 = 216: the seat holds exactly the cost.
@@ -161,7 +161,7 @@ fn has_buyback_needs_gold_strictly_above_the_cost_while_the_action_takes_exactly
     duel.think(
         0,
         "function Think() local b=GetBot() assert(b:GetBuybackCost()==216) assert(b:GetGold()==216) \
-         assert(not b:HasBuyback(), 'the engine asks for more than the cost') end",
+         assert(b:HasBuyback(), 'exactly the cost is enough') end",
     );
     let orders = duel.act("function Think() GetBot():ActionImmediate_Buyback() end");
     assert_eq!(orders, [Order::Buyback]);
@@ -177,7 +177,7 @@ fn has_buyback_needs_gold_strictly_above_the_cost_while_the_action_takes_exactly
 }
 
 #[test]
-fn has_buyback_is_false_on_the_tick_the_cooldown_ends_and_true_after_it() {
+fn has_buyback_is_true_on_the_tick_the_cooldown_ends() {
     let mut duel = Duel::new();
     duel.set_gold(9_000);
     duel.cheat(Cheat::Suicide);
@@ -199,7 +199,7 @@ fn has_buyback_is_false_on_the_tick_the_cooldown_ends_and_true_after_it() {
     duel.think(
         0,
         "function Think() local b=GetBot() assert(b:GetBuybackCooldown()==GameTime()) \
-         assert(not b:HasBuyback(), 'strictly past, by the engine') end",
+         assert(b:HasBuyback(), 'ready on the end tick') end",
     );
     duel.step(&[]);
     duel.think(0, "function Think() assert(GetBot():HasBuyback()) end");

@@ -182,10 +182,7 @@ fn unit_check(
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
     vm.charge_fuel(super::CALL_FUEL + snapshot.units.len() as u64)?;
-    let known = snapshot
-        .units
-        .iter()
-        .find(|known| known.visible && known.unit.id == id);
+    let known = state.visible_unit(id);
     vm.charge_fuel(known.map_or(0, |known| known.unit.effects.len()) as u64)?;
     vm.results(&[Value::Boolean(
         known.is_some_and(|known| condition(&known.unit)),
@@ -204,12 +201,8 @@ fn power(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErro
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
     vm.charge_fuel(super::CALL_FUEL + snapshot.units.len() as u64)?;
-    let rate = snapshot
-        .units
-        .iter()
-        .find(|known| known.visible && known.unit.id == id)
-        .map_or(0.0, |known| {
-            1000.0 * f64::from(known.unit.attack_damage) / f64::from(known.unit.attack_time.max(1))
-        });
+    let rate = state.visible_unit(id).map_or(0.0, |known| {
+        1000.0 * f64::from(known.unit.attack_damage) / f64::from(known.unit.attack_time.max(1))
+    });
     vm.results(&[Value::Number(rate)])
 }

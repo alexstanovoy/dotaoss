@@ -6,8 +6,8 @@
 )]
 
 use bota_client_core::{AbilityObservation, DamageCadence};
-use bota_core::{UseSpec, rules};
-use bota_proto::{AbilityView, DamageKind, StatusFlags, UnitView};
+use bota_core::{ITEM_DEBUFF_IMMUNITY_EFFECT, UseSpec, rules};
+use bota_proto::{AbilityView, DamageKind, EntityId, StatusFlags, UnitKind, UnitView};
 
 use super::{
     context::{ApiContext, register_unit},
@@ -28,15 +28,21 @@ fn estimate(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
     let seconds = vector::number(vm, args, 3)?.max(0.0);
     let mask = super::globals::integer(vm, args, 4)?;
     let state = context.state.borrow();
-    let actor = state
-        .unit(actor_id)
-        .ok_or_else(|| vm.error("unit is no longer known"))?;
-    let target = state
-        .unit(target_id)
-        .ok_or_else(|| vm.error("unit is no longer known"))?;
+    let snapshot = state
+        .snapshot
+        .as_ref()
+        .ok_or_else(|| vm.error("a current view is required"))?;
+    vm.charge_fuel((4 * (snapshot.units.len() + snapshot.players.len())) as u64)?;
+    let actor = estimate_body(&state, vm, actor_id)?;
+    let target = estimate_body(&state, vm, target_id)?;
+    let Some((actor, target)) = actor.zip(target) else {
+        state.decline("GetEstimatedDamageToTarget_unit_not_seen");
+        return vm.results(&[Value::Number(0.0)]);
+    };
     vm.charge_fuel(
         32 + (actor.abilities.len() + actor.items.len() + actor.effects.len()) as u64 * 16
-            + actor.abilities.len() as u64 * actor.effects.len() as u64 * 2,
+            + actor.abilities.len() as u64 * actor.effects.len() as u64 * 2
+            + 2 * target.effects.len() as u64,
     )?;
     let damage = if seconds == 0.0 || target.statuses.bits & StatusFlags::INVULNERABLE != 0 {
         0.0
@@ -47,10 +53,6 @@ fn estimate(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
         } else {
             0.0
         };
-        let snapshot = state
-            .snapshot
-            .as_ref()
-            .ok_or_else(|| vm.error("a current view is required"))?;
         let (spells, mana) = spell_damage(
             AbilityObservation {
                 actor,
@@ -70,6 +72,20 @@ fn estimate(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
     vm.results(&[Value::Number(
         damage.clamp(0.0, f64::from(i32::MAX)).trunc(),
     )])
+}
+
+fn estimate_body<'a>(
+    state: &'a State,
+    vm: &mut Vm,
+    id: EntityId,
+) -> Result<Option<&'a UnitView>, LuaError> {
+    if state.askable(id) {
+        return Ok(state.unit(id));
+    }
+    if state.tracked(id) {
+        return Ok(None);
+    }
+    Err(vm.error("unit is no longer known"))
 }
 
 fn attack_damage(
@@ -96,15 +112,26 @@ fn accepts(mask: i64, kind: DamageKind) -> bool {
     mask & bit != 0
 }
 
-fn spell_reaches(definition: &bota_core::AbilityDef, target: &UnitView) -> bool {
-    if target.statuses.bits & StatusFlags::MAGIC_IMMUNE == 0 {
-        return true;
-    }
-    match definition.pierces {
-        bota_core::Pierces::No => false,
-        bota_core::Pierces::Yes => true,
-        bota_core::Pierces::NotCouriers => target.kind != bota_proto::UnitKind::Courier,
-    }
+fn magic_reaches(target: &UnitView) -> bool {
+    // The status also covers Debuff Immunity whose effect is hidden. The received
+    // resistance already includes the bonus. Couriers have innate spell immunity.
+    target.statuses.bits & StatusFlags::MAGIC_IMMUNE == 0
+        || target
+            .effects
+            .iter()
+            .any(|effect| effect.id == ITEM_DEBUFF_IMMUNITY_EFFECT)
+        || target.kind != UnitKind::Courier
+}
+
+fn spell_reaches(
+    definition: &bota_core::AbilityDef,
+    target: &UnitView,
+    kind: DamageKind,
+    magic_reaches: bool,
+) -> bool {
+    target.statuses.bits & StatusFlags::MAGIC_IMMUNE == 0
+        || (kind == DamageKind::Magical && magic_reaches)
+        || definition.pierces.reaches(Some(target.kind))
 }
 
 fn mitigated(amount: f64, kind: DamageKind, target: &UnitView) -> f64 {
@@ -126,6 +153,7 @@ fn spell_damage(
     let actor = observation.actor;
     let target = observation.target;
     let mut damage = 0.0;
+    let magic_reaches = magic_reaches(target);
     let mut mana = actor.mana.max(0);
     for ability in &actor.abilities {
         if ability.level == 0 {
@@ -150,7 +178,8 @@ fn spell_damage(
             continue;
         };
         if !accepts(mask, projection.kind)
-            || projection.cadence != DamageCadence::Attack && !spell_reaches(definition, target)
+            || projection.cadence != DamageCadence::Attack
+                && !spell_reaches(definition, target, projection.kind, magic_reaches)
         {
             continue;
         }
@@ -213,7 +242,7 @@ fn item_damage(
     mut mana: i32,
 ) -> f64 {
     if !accepts(mask, DamageKind::Magical)
-        || target.statuses.bits & StatusFlags::MAGIC_IMMUNE != 0
+        || !magic_reaches(target)
         || !bota_core::kind_def(target.kind).struck_by_area_spells
     {
         return 0.0;
@@ -288,6 +317,53 @@ mod tests {
             false,
         )
         .0
+    }
+
+    #[test]
+    fn nonpiercing_magic_estimates_use_avatar_resistance_without_applying_it_twice() {
+        let (_, sessions) = support::local(&[bota_proto::Team::Radiant, bota_proto::Team::Dire]);
+        let mut target = sessions[0].own_hero().unwrap().clone();
+        let definition = bota_core::ability_def(AbilityId::RAZE_NEAR).unwrap();
+        target.statuses.bits = StatusFlags::MAGIC_IMMUNE;
+        target.effects.push(bota_proto::EffectView {
+            id: ITEM_DEBUFF_IMMUNITY_EFFECT,
+            ticks_left: None,
+            stacks: None,
+            caster: None,
+            inflictor: None,
+            ticks_total: None,
+        });
+        assert!(spell_reaches(
+            definition,
+            &target,
+            DamageKind::Magical,
+            magic_reaches(&target)
+        ));
+        target.magic_resist = bota_proto::Fixed::from_ratio(6000, rules::NOMINAL_BP);
+        assert!((mitigated(100.0, DamageKind::Magical, &target) - 40.0).abs() < 0.02);
+    }
+
+    #[test]
+    fn observed_debuff_immunity_without_an_effect_still_allows_magic_damage() {
+        let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+        let mut target = sessions[0].own_hero().unwrap().clone();
+        let definition = bota_core::ability_def(AbilityId::RAZE_NEAR).unwrap();
+        target.statuses.bits = StatusFlags::MAGIC_IMMUNE;
+        target.effects.clear();
+        target.magic_resist = bota_proto::Fixed::from_ratio(6000, rules::NOMINAL_BP);
+        assert!(spell_reaches(
+            definition,
+            &target,
+            DamageKind::Magical,
+            magic_reaches(&target)
+        ));
+        assert!(!spell_reaches(
+            definition,
+            &target,
+            DamageKind::Pure,
+            magic_reaches(&target)
+        ));
+        assert!((mitigated(100.0, DamageKind::Magical, &target) - 40.0).abs() < 0.02);
     }
 
     #[test]

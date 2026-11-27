@@ -3,7 +3,6 @@ use super::context::{ApiContext, register_global, register_unit};
 use crate::BindingError;
 use bota_proto::Fixed;
 use luagee::{Args, Lua, LuaError, Value, Vm};
-const MAX_PLANTED_IDENTITIES: usize = 8192;
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_unit(lua, context, "GetNearbyTrees", nearby)?;
     register_global(lua, context, "GetTreeLocation", location)
@@ -18,15 +17,10 @@ fn nearby(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErr
         .ok_or_else(|| vm.error("a current view is required"))?;
     let originals = snapshot.statics.trees();
     vm.charge_fuel(8 + snapshot.units.len() as u64)?;
-    let owned = state
-        .player(id)
-        .is_some_and(|player| player.team == state.team);
-    let known = snapshot.units.iter().find(|known| known.unit.id == id);
-    if known.is_none() && state.player(id).is_none() {
+    if !state.tracked(id) {
         return Err(vm.error("unit is no longer known"));
     }
-    let observed = known.is_some_and(|known| known.visible);
-    if !owned && !observed {
+    if !state.askable(id) {
         return vm.results(&[Value::Nil]);
     }
     let position = state
@@ -48,7 +42,11 @@ fn nearby(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErr
         .filter(|&tree| position.within(tree, radius))
         .collect::<Vec<_>>();
     for tree in planted {
-        ids.push(base + planted_id(vm, &mut state, tree)?);
+        let id = planted_id(vm, &mut state, tree)?;
+        ids.push(
+            base.checked_add(id)
+                .ok_or_else(|| vm.error("tree identity limit exceeded"))?,
+        );
     }
     vm.charge_fuel(ids.len() as u64)?;
     let table = vm.new_table()?;
@@ -68,27 +66,47 @@ fn planted_id(
     tree: bota_proto::Vec2,
 ) -> Result<u32, LuaError> {
     vm.charge_fuel(1 + state.planted_tree_ids.len() as u64)?;
-    if let Some(index) = state
+    if let Some((&id, _)) = state
         .planted_tree_ids
         .iter()
-        .position(|&known| known == tree)
+        .find(|&(_, &known)| known == tree)
     {
-        return Ok(index as u32);
+        return Ok(id);
     }
-    if state.planted_tree_ids.len() >= MAX_PLANTED_IDENTITIES {
-        return Err(vm.error("planted tree identity limit exceeded"));
-    }
-    state.planted_tree_ids.push(tree);
-    Ok((state.planted_tree_ids.len() - 1) as u32)
+    let id = state.next_planted_tree_id;
+    state.next_planted_tree_id = id
+        .checked_add(1)
+        .ok_or_else(|| vm.error("planted tree identity limit exceeded"))?;
+    state.planted_tree_ids.insert(id, tree);
+    Ok(id)
 }
 
-/// O(1): ids are host-owned indices into public static trees or observed planted coordinates.
+/// Retires identities that the latest view no longer carries.
+pub(crate) fn prune(state: &mut crate::state::State, snapshot: &crate::state::Snapshot) {
+    if state.planted_tree_ids.is_empty()
+        || state
+            .snapshot
+            .as_ref()
+            .is_some_and(|previous| previous.planted_trees == snapshot.planted_trees)
+    {
+        return;
+    }
+    let mut standing = snapshot.planted_trees.clone();
+    standing.sort_unstable();
+    state
+        .planted_tree_ids
+        .retain(|_, position| standing.binary_search(position).is_ok());
+}
+
 pub(super) fn position(state: &crate::state::State, id: usize) -> Option<bota_proto::Vec2> {
     let originals = state.snapshot.as_ref()?.statics.trees();
     if id < originals.len() {
         originals.get(id).copied()
     } else {
-        state.planted_tree_ids.get(id - originals.len()).copied()
+        state
+            .planted_tree_ids
+            .get(&u32::try_from(id - originals.len()).ok()?)
+            .copied()
     }
 }
 fn location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {

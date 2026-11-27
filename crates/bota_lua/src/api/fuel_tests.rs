@@ -8,82 +8,14 @@ mod support {
 }
 
 fn run(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
-    let unrelated = name == "IncomingUnrelated";
-    let populated = name == "IncomingPopulated";
-    let name = if unrelated || populated {
-        "GetIncomingTrackingProjectiles"
-    } else {
-        name
+    let (name, active, unrelated, populated) = match name {
+        "IncomingUnrelated" => ("GetIncomingTrackingProjectiles", false, true, false),
+        "IncomingPopulated" => ("GetIncomingTrackingProjectiles", false, false, true),
+        "GetCurrentActiveAbilityCasting" => ("GetCurrentActiveAbility", true, false, false),
+        name => (name, false, false, false),
     };
-    let active = name == "GetCurrentActiveAbilityCasting";
-    let name = if active {
-        "GetCurrentActiveAbility"
-    } else {
-        name
-    };
-    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut snapshot = Snapshot::capture(&sessions[0]).expect("snapshot");
-    let own = sessions[0].own_hero().expect("hero").id;
-    snapshot.units.retain(|known| {
-        known.unit.id == own
-            || known.unit.kind == bota_proto::UnitKind::Ancient && known.unit.team == Team::Radiant
-    });
-    let body = &mut snapshot
-        .units
-        .iter_mut()
-        .find(|known| known.unit.id == own)
-        .expect("hero")
-        .unit;
-    body.effects = vec![
-        EffectView {
-            id: EffectId::STUNNED,
-            ticks_left: Some(75),
-            ticks_total: Some(75),
-            stacks: Some(7),
-            caster: None,
-            inflictor: None,
-        },
-        EffectView {
-            id: EffectId::ILLUSION,
-            ticks_left: None,
-            ticks_total: None,
-            stacks: None,
-            caster: None,
-            inflictor: None,
-        },
-    ];
-    if active {
-        assert_eq!(body.abilities.len(), 6, "six received Shadow Fiend slots");
-        body.cast = Some(bota_proto::CastView {
-            ability: Some(body.abilities[0].id),
-            goes_off_in: 1,
-        });
-        body.statuses.bits |= bota_proto::StatusFlags::CASTING;
-    }
-    let position = body.pos;
-    if unrelated || populated {
-        snapshot.projectiles = vec![bota_proto::ProjectileView {
-            id: bota_proto::EntityId {
-                idx: 99999,
-                generation: 1,
-            },
-            pos: position,
-            facing: bota_proto::Angle::default(),
-            team: Team::Dire,
-            ability: None,
-            source: None,
-            target: populated.then_some(own),
-            inflictor: None,
-            seen_by: None,
-            model: Some(bota_proto::ProjectileModel::Hero(HeroId::SHADOW_FIEND)),
-            disjointable: false,
-        }];
-    }
-
+    let (snapshot, own, position, skill) = query_snapshot(active, unrelated, populated);
     let metadata = matches!(name, "IsTrained" | "IsTalent" | "IsUltimate");
-    let skill = bota_core::ability_def(body.abilities[0].id)
-        .expect("skill")
-        .key;
     let limits = Limits::DEFAULT.with_fuel_per_tick(if metadata || active {
         Limits::DEFAULT.fuel_per_call
     } else {
@@ -115,6 +47,124 @@ fn run(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
     let vectors = vector::install(&mut lua).expect("vectors");
     install(&mut lua, state.clone(), vectors).expect("API");
     lua.collect().expect("setup collection");
+    let (function, args) = query_call(
+        &mut lua,
+        &state,
+        vectors,
+        name,
+        (own, position, skill),
+        metadata,
+        active,
+    )?;
+    lua.begin_tick();
+    if metadata || active {
+        // Handle creation is trusted setup. Drain the tick to the requested test budget
+        // without reading a callback's charges or changing interpreter limits in flight.
+        let spend = lua
+            .tick_fuel_left()
+            .checked_sub(fuel + support::bare_native_call_fuel())
+            .expect("setup budget");
+        let drain = lua.function(
+            "test_budget",
+            Rc::new(move |vm, _| {
+                vm.charge_fuel(spend)?;
+                Ok(0)
+            }),
+        )?;
+        lua.call(drain, &[])?;
+        assert_eq!(lua.tick_fuel_left(), fuel);
+    }
+    lua.call(function, &args)
+}
+
+fn query_snapshot(
+    active: bool,
+    unrelated: bool,
+    populated: bool,
+) -> (
+    Snapshot,
+    bota_proto::EntityId,
+    bota_proto::Vec2,
+    &'static str,
+) {
+    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let mut snapshot = Snapshot::capture(&sessions[0]).expect("snapshot");
+    let own = sessions[0].own_hero().expect("hero").id;
+    snapshot.units.retain(|known| {
+        known.unit.id == own
+            || known.unit.kind == bota_proto::UnitKind::Ancient && known.unit.team == Team::Radiant
+    });
+    let body = &mut snapshot
+        .units
+        .iter_mut()
+        .find(|known| known.unit.id == own)
+        .expect("hero")
+        .unit;
+    body.effects = query_effects();
+    if active {
+        assert_eq!(body.abilities.len(), 6, "six received Shadow Fiend slots");
+        body.cast = Some(bota_proto::CastView {
+            ability: Some(body.abilities[0].id),
+            goes_off_in: 1,
+        });
+        body.statuses.bits |= bota_proto::StatusFlags::CASTING;
+    }
+    let position = body.pos;
+    if unrelated || populated {
+        snapshot.projectiles = vec![bota_proto::ProjectileView {
+            id: bota_proto::EntityId {
+                idx: 99999,
+                generation: 1,
+            },
+            pos: position,
+            facing: bota_proto::Angle::default(),
+            team: Team::Dire,
+            ability: None,
+            source: None,
+            target: populated.then_some(own),
+            inflictor: None,
+            seen_by: None,
+            model: Some(bota_proto::ProjectileModel::Hero(HeroId::SHADOW_FIEND)),
+            disjointable: false,
+        }];
+    }
+
+    let skill = bota_core::ability_def(body.abilities[0].id)
+        .expect("skill")
+        .key;
+    (snapshot, own, position, skill)
+}
+
+fn query_effects() -> Vec<EffectView> {
+    vec![
+        EffectView {
+            id: EffectId::STUNNED,
+            ticks_left: Some(75),
+            ticks_total: Some(75),
+            stacks: Some(7),
+            caster: None,
+            inflictor: None,
+        },
+        EffectView {
+            id: EffectId::ILLUSION,
+            ticks_left: None,
+            ticks_total: None,
+            stacks: None,
+            caster: None,
+            inflictor: None,
+        },
+    ]
+}
+
+fn query_call(
+    lua: &mut Lua,
+    state: &Shared,
+    vectors: Vectors,
+    name: &str,
+    (own, position, skill): (bota_proto::EntityId, bota_proto::Vec2, &'static str),
+    metadata: bool,
+    active: bool,
+) -> Result<(Value, Vec<Value>), luagee::Error> {
     let mut args = Vec::new();
     let function = if matches!(
         name,
@@ -151,55 +201,49 @@ fn run(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
         }
         lua.global(name)?
     } else {
-        let receiver = state
-            .borrow_mut()
-            .handle(lua.vm(), Some(own))
-            .expect("receiver");
-        if metadata || active {
-            let methods = state.borrow().unit_methods.expect("unit methods");
-            let key = lua.string(b"GetAbilityByName")?;
-            let getter = lua.vm().raw_get(methods, key).expect("getter");
-            let key = lua.string(skill.as_bytes())?;
-            let values = lua.call(getter, &[receiver, key])?;
-            args.push(if metadata { values[0] } else { receiver });
-        } else {
-            args.push(receiver);
-        }
-        if name == "HasModifier" || name == "GetModifierByName" {
-            args.push(lua.string(b"modifier_stunned")?);
-        } else if name == "FindItemSlot" {
-            args.push(lua.string(b"item_branches")?);
-        } else if name.starts_with("GetModifier") {
-            args.push(Value::Number(0.0));
-        }
-        let methods = if metadata {
-            state.borrow().ability_methods
-        } else {
-            state.borrow().unit_methods
-        }
-        .expect("methods");
-        let key = lua.string(name.as_bytes())?;
-        lua.vm().raw_get(methods, key).expect("method")
+        query_method(lua, state, name, own, skill, (metadata, active), &mut args)?
     };
-    lua.begin_tick();
+    Ok((function, args))
+}
+
+fn query_method(
+    lua: &mut Lua,
+    state: &Shared,
+    name: &str,
+    own: bota_proto::EntityId,
+    skill: &str,
+    (metadata, active): (bool, bool),
+    args: &mut Vec<Value>,
+) -> Result<Value, luagee::Error> {
+    let receiver = state
+        .borrow_mut()
+        .handle(lua.vm(), Some(own))
+        .expect("receiver");
     if metadata || active {
-        // Handle creation is trusted setup. Drain the tick to the requested test budget
-        // without reading a callback's charges or changing interpreter limits in flight.
-        let spend = lua
-            .tick_fuel_left()
-            .checked_sub(fuel + support::bare_native_call_fuel())
-            .expect("setup budget");
-        let drain = lua.function(
-            "test_budget",
-            Rc::new(move |vm, _| {
-                vm.charge_fuel(spend)?;
-                Ok(0)
-            }),
-        )?;
-        lua.call(drain, &[])?;
-        assert_eq!(lua.tick_fuel_left(), fuel);
+        let methods = state.borrow().unit_methods.expect("unit methods");
+        let key = lua.string(b"GetAbilityByName")?;
+        let getter = lua.vm().raw_get(methods, key).expect("getter");
+        let key = lua.string(skill.as_bytes())?;
+        let values = lua.call(getter, &[receiver, key])?;
+        args.push(if metadata { values[0] } else { receiver });
+    } else {
+        args.push(receiver);
     }
-    lua.call(function, &args)
+    if name == "HasModifier" || name == "GetModifierByName" {
+        args.push(lua.string(b"modifier_stunned")?);
+    } else if name == "FindItemSlot" {
+        args.push(lua.string(b"item_branches")?);
+    } else if name.starts_with("GetModifier") {
+        args.push(Value::Number(0.0));
+    }
+    let methods = if metadata {
+        state.borrow().ability_methods
+    } else {
+        state.borrow().unit_methods
+    }
+    .expect("methods");
+    let key = lua.string(name.as_bytes())?;
+    Ok(lua.vm().raw_get(methods, key).expect("method"))
 }
 
 #[test]
@@ -275,7 +319,7 @@ fn ability_metadata_queries_charge_their_explicit_minimum() {
 
 #[test]
 fn named_item_slot_search_pays_for_its_bounded_storage_scan() {
-    assert_budget("FindItemSlot", 210);
+    assert_budget("FindItemSlot", 222);
 }
 
 #[test]
