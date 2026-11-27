@@ -7,12 +7,16 @@ use std::collections::BinaryHeap;
 use bota_core::{isqrt64, point_along, rules};
 use bota_proto::{Fixed, Team, Vec2};
 
-use crate::game::{Clearance, Obstacles};
+use crate::game::{Clearance, Obstacles, clearance::PaddedCircle};
 
 const NODES: usize = rules::WALK_CELLS;
 const NODE_SIZE: i32 = rules::WALK_CELL_SIZE;
 const STRAIGHT: u32 = 100;
 const DIAGONAL: u32 = 141;
+
+/// The common case fits on the stack. Larger crowds use the original circles
+/// for the remainder so route searches never have to grow a buffer.
+const PADDED_CIRCLES: usize = 64;
 
 /// How many nodes out a node with room is looked for: the Dire ancient's
 /// footprint, the steer margin and the widest marcher, in nodes, plus two.
@@ -245,6 +249,12 @@ impl Planner {
         }
         let mut expanded = 0;
         let mut shut = true;
+        let mut padded = [PaddedCircle::default(); PADDED_CIRCLES];
+        let padded_len = ob.extra.len().min(padded.len());
+        let padded = &mut padded[..padded_len];
+        for (circle, &(at, radius)) in padded.iter_mut().zip(ob.extra) {
+            *circle = PaddedCircle::new(at, radius + room);
+        }
         while let Some((f, at)) = self.open.pop() {
             let node = (at % NODES, at / NODES);
             let g = self.nodes[at].g;
@@ -260,7 +270,7 @@ impl Planner {
             if left < nearest.0 {
                 nearest = (left, at);
             }
-            self.expand(ob, node, goal, room);
+            self.expand(ob, node, goal, room, padded);
         }
         if self.nodes[idx(goal)].stamp == epoch && expanded < budget {
             (idx(goal), false)
@@ -271,24 +281,39 @@ impl Planner {
 
     /// Opens every neighbour of a node a body of a room fits in, never
     /// cutting a blocked corner, when it is got to cheaper than before.
-    fn expand(&mut self, ob: &Obstacles, node: (usize, usize), goal: (usize, usize), room: Fixed) {
-        let (at, g, epoch) = (idx(node), self.nodes[idx(node)].g, self.epoch);
+    fn expand(
+        &mut self,
+        ob: &Obstacles,
+        node: (usize, usize),
+        goal: (usize, usize),
+        room: Fixed,
+        padded: &[PaddedCircle],
+    ) {
+        let at = idx(node);
+        let (g, epoch) = (self.nodes[at].g, self.epoch);
         for (i, (dx, dy)) in NEIGHBOURS.iter().enumerate() {
-            let Some(next) = offset_node(node, *dx, *dy).filter(|next| ob.fits(*next, room)) else {
+            let Some(next) = offset_node(node, *dx, *dy) else {
                 continue;
             };
             let diagonal = i >= 4;
-            if diagonal && (!ob.fits((next.0, node.1), room) || !ob.fits((node.0, next.1), room)) {
-                continue;
-            }
             let cost = g + if diagonal { DIAGONAL } else { STRAIGHT };
             let ni = idx(next);
-            if self.nodes[ni].stamp != epoch || cost < self.nodes[ni].g {
-                self.nodes[ni].stamp = epoch;
-                self.nodes[ni].g = cost;
-                self.nodes[ni].parent = at as u32;
-                self.open.push(cost + heuristic(next, goal), ni);
+            if self.nodes[ni].stamp == epoch && self.nodes[ni].g <= cost {
+                continue;
             }
+            if !ob.fits_with_padded(next, room, padded)
+                || diagonal
+                    && (!ob.fits_with_padded((next.0, node.1), room, padded)
+                        || !ob.fits_with_padded((node.0, next.1), room, padded))
+            {
+                continue;
+            }
+            self.nodes[ni] = Node {
+                stamp: epoch,
+                g: cost,
+                parent: at as u32,
+            };
+            self.open.push(cost + heuristic(next, goal), ni);
         }
     }
 
@@ -645,7 +670,77 @@ mod tests {
     use std::cmp::Reverse;
     use std::collections::BinaryHeap;
 
-    use super::{DIAGONAL, OPEN_SPAN, OpenList};
+    use super::{
+        Clearance, DIAGONAL, Fixed, OPEN_SPAN, Obstacles, OpenList, PaddedCircle, Team, Vec2,
+    };
+
+    #[test]
+    fn padded_circles_keep_inclusive_edges_and_wide_distances() {
+        let field = Clearance::open();
+        let node = (2, 2);
+        let centre = Clearance::node_center(node);
+        let room = Fixed::ONE;
+        let radius = Fixed::from_int(2);
+        let padded = radius + room;
+        for (at, radius, fits) in [
+            (
+                Vec2 {
+                    x: centre.x + padded,
+                    ..centre
+                },
+                radius,
+                false,
+            ),
+            (
+                Vec2 {
+                    x: centre.x + padded + Fixed::EPSILON,
+                    ..centre
+                },
+                radius,
+                true,
+            ),
+            (
+                Vec2 {
+                    y: centre.y + padded,
+                    ..centre
+                },
+                radius,
+                false,
+            ),
+            (
+                Vec2 {
+                    x: centre.x + padded,
+                    y: centre.y + padded,
+                },
+                radius,
+                true,
+            ),
+            (centre, -room, false),
+            (
+                Vec2 {
+                    x: Fixed::MIN,
+                    y: Fixed::MIN,
+                },
+                Fixed::MAX - room,
+                true,
+            ),
+        ] {
+            let ob = Obstacles {
+                field: &field,
+                extra: &[(at, radius)],
+                base_blockers: &[],
+                team: Team::Neutral,
+                fissures: &[],
+                skip_fissure_of: None,
+            };
+            assert_eq!(ob.fits(node, room), fits, "{at:?}, {radius:?}");
+            assert_eq!(
+                ob.fits_with_padded(node, room, &[PaddedCircle::new(at, radius + room)]),
+                fits,
+                "{at:?}, {radius:?}",
+            );
+        }
+    }
 
     /// The open list hands its entries out in the order a binary heap of the
     /// pairs would, whatever the seeds' spread, as A* puts them on: steps

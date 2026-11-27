@@ -476,14 +476,49 @@ pub struct Obstacles<'a> {
     pub skip_fissure_of: Option<crate::game::Entity>,
 }
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct PaddedCircle {
+    at: Vec2,
+    axis_limit: i64,
+}
+
+impl PaddedCircle {
+    pub(super) fn new(at: Vec2, radius: Fixed) -> Self {
+        Self {
+            at,
+            // Touching the circle blocks, so reject from one raw unit beyond it.
+            axis_limit: i64::from(radius.raw).abs() + 1,
+        }
+    }
+
+    fn misses(self, centre: Vec2) -> bool {
+        let dx = i64::from(centre.x.raw) - i64::from(self.at.x.raw);
+        let dy = i64::from(centre.y.raw) - i64::from(self.at.y.raw);
+        dx.abs() >= self.axis_limit
+            || dy.abs() >= self.axis_limit
+            || centre.distance_squared(self.at) > (self.axis_limit - 1).pow(2)
+    }
+}
+
 impl Obstacles<'_> {
     /// Whether a body of a collision size may stand at a node's centre.
     pub fn fits(&self, node: (usize, usize), radius: Fixed) -> bool {
+        self.fits_with_padded(node, radius, &[])
+    }
+
+    /// The prepared circles cover the first entries of `extra`, in order.
+    pub(super) fn fits_with_padded(
+        &self,
+        node: (usize, usize),
+        radius: Fixed,
+        padded: &[PaddedCircle],
+    ) -> bool {
         self.field.fits(node, radius) && {
             let centre = Clearance::node_center(node);
-            self.extra
-                .iter()
-                .all(|&(at, theirs)| !centre.within(at, theirs + radius))
+            padded.iter().all(|circle| circle.misses(centre))
+                && self.extra[padded.len()..]
+                    .iter()
+                    .all(|&(at, theirs)| !centre.within(at, theirs + radius))
                 && self.map_fits(centre, radius)
                 && self.fissure_fits(centre, radius)
         }
