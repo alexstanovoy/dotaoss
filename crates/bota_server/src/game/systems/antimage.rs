@@ -60,13 +60,8 @@ impl World {
         } else {
             raw
         });
-        let dest = self.open_ground_back(caster, from, aim).unwrap_or(aim);
-        self.disjoint(caster);
-        if let Some(tf) = self.transform.get_mut(caster) {
-            if dest != from {
-                tf.facing = facing_towards(from, dest);
-            }
-            tf.pos = dest;
+        if self.blink_on_line(caster, from, aim).is_none() {
+            return false;
         }
         let emp_ticks = self.lv_ticks(caster, &BLINK_V.empowered_mana_break_duration, lvl);
         if emp_ticks > 0 {

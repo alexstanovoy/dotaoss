@@ -514,7 +514,7 @@ impl World {
                 speed: Fixed::ZERO,
                 clear: from.pos,
                 effect: None,
-                stuns: true,
+                kind: crate::game::PushKind::Carry,
                 phase: PushPhase::Arc {
                     from: from.pos,
                     started: self.tick,
@@ -847,14 +847,13 @@ impl World {
             brads: roll.below(65_536) as u16,
         };
         let aim = clamp_to_map(point_ahead(from, angle, rules::units(dist)));
-        if let Some(landing) = self.open_ground_back(user, from, aim)
-            && let Some(t) = self.transform.get_mut(user)
-        {
-            t.pos = landing;
-        }
-        self.disjoint_tracking_projectiles(user);
         self.refresh_stats_of(user);
-        true
+        self.open_ground_back(user, from, aim)
+            .is_some_and(|landing| {
+                self.relocate_unit(user, landing, crate::game::RelocateSpec::TELEPORT)
+                    .landing()
+                    .is_some()
+            })
     }
 
     fn use_fallen_sky(&mut self, user: Entity, target: Target, reach: i32) -> bool {

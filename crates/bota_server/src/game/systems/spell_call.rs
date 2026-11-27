@@ -141,7 +141,7 @@ impl World {
             on,
             Push {
                 effect: None,
-                stuns: true,
+                kind: crate::game::PushKind::Carry,
                 phase: crate::game::PushPhase::Ground,
                 team: self
                     .team

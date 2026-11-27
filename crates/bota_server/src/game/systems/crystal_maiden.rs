@@ -273,7 +273,9 @@ impl World {
         else {
             return;
         };
-        if !self.alive(cm) || (scepter && (self.held(cm) || self.silenced(cm) || self.feared(cm))) {
+        if !self.alive(cm)
+            || (scepter && (self.channel_held(cm) || self.silenced(cm) || self.feared(cm)))
+        {
             self.freezing_field_ends(cm, Target::None);
             return;
         }

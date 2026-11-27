@@ -44,7 +44,7 @@ pub fn sniper_push(
         clear: pos,
         effect: None,
         phase,
-        stuns: true,
+        kind: crate::game::PushKind::Carry,
     }
 }
 

@@ -175,40 +175,7 @@ impl World {
             let (Some(from), Some(at)) = (self.pos(source), self.pos(on)) else {
                 return;
             };
-            let aim = bota_core::clamp_to_map(bota_core::point_along(
-                at,
-                if from == at {
-                    at + bota_proto::Vec2::from_ints(1, 0)
-                } else {
-                    at + (at - from)
-                },
-                rules::units(contact.distance),
-            ));
-            self.push.insert(
-                on,
-                Push {
-                    source,
-                    inflictor: Inflictor::Ability(ability.id()),
-                    team: self
-                        .team
-                        .get(source)
-                        .copied()
-                        .unwrap_or(bota_proto::Team::Neutral),
-                    aim,
-                    speed: rules::units(250),
-                    clear: at,
-                    effect: Some(contact.effect),
-                    stuns: true,
-                    phase: PushPhase::Arc {
-                        from: at,
-                        started: self.tick,
-                        duration: contact.duration,
-                        height: contact.height,
-                        tree_radius: contact.tree_radius,
-                        landing: None,
-                    },
-                },
-            );
+            self.push_journey_contact(source, on, ability.id(), contact, (from, at));
         }
         self.push_hit(
             Some(source),
@@ -216,6 +183,49 @@ impl World {
             contact.damage,
             DamageKind::Magical,
             Some(Inflictor::Ability(ability.id())),
+        );
+    }
+    fn push_journey_contact(
+        &mut self,
+        source: Entity,
+        on: Entity,
+        ability: AbilityId,
+        contact: bota_core::Contact,
+        (from, at): (bota_proto::Vec2, bota_proto::Vec2),
+    ) {
+        let aim = bota_core::clamp_to_map(bota_core::point_along(
+            at,
+            if from == at {
+                at + bota_proto::Vec2::from_ints(1, 0)
+            } else {
+                at + (at - from)
+            },
+            rules::units(contact.distance),
+        ));
+        self.push.insert(
+            on,
+            Push {
+                source,
+                inflictor: Inflictor::Ability(ability),
+                team: self
+                    .team
+                    .get(source)
+                    .copied()
+                    .unwrap_or(bota_proto::Team::Neutral),
+                aim,
+                speed: rules::units(250),
+                clear: at,
+                effect: Some(contact.effect),
+                kind: crate::game::PushKind::Carry,
+                phase: PushPhase::Arc {
+                    from: at,
+                    started: self.tick,
+                    duration: contact.duration,
+                    height: contact.height,
+                    tree_radius: contact.tree_radius,
+                    landing: None,
+                },
+            },
         );
     }
 }

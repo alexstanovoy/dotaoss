@@ -1024,3 +1024,25 @@ fn manta_and_mirror_image_illusions_cannot_channel_twin_gate() {
     );
     assert!(!world.is_channelling(mirror_illusion));
 }
+
+#[test]
+fn twin_gate_requires_an_active_warp_and_preserves_incoming_projectiles() {
+    let mut world = gates_match(&[Team::Radiant, Team::Dire]);
+    let caster = hero(&world, 0);
+    let enemy = hero(&world, 1);
+    before_gate(&mut world, caster, 1);
+    let entry = gate(&world, 1);
+    let target = Target::Unit(wire_id(entry));
+    let start = pos(&world, caster);
+
+    world.warp_completes(caster, target);
+    assert_eq!(pos(&world, caster), start);
+    order(&mut world, 0, None, click(entry), false);
+    until_channelling(&mut world, caster);
+    let [attack, tracking] = super::movement_742::incoming_projectiles(&mut world, caster, enemy);
+
+    world.warp_completes(caster, target);
+    assert!(pos(&world, caster).within(pos(&world, gate(&world, 0)), Fixed::from_int(500)));
+    assert_eq!(world.projectile.get(attack).unwrap().target, caster);
+    assert_eq!(world.tracking.get(tracking).unwrap().target, caster);
+}

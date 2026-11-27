@@ -1188,7 +1188,7 @@ impl World {
             let charge = self.hoodwink.sharpshooters[idx];
             let age = self.tick.saturating_sub(charge.started_tick);
             let interrupted = !self.alive(charge.caster)
-                || self.held(charge.caster)
+                || self.channel_held(charge.caster)
                 || self.silenced(charge.caster)
                 || self.hexed(charge.caster)
                 || self.feared(charge.caster);

@@ -3,7 +3,7 @@
 //! back.
 
 use bota_core::{ModifierKind, TWIN_GATE, TwinGateDef, WARP_RANGE, facing_towards, rules};
-use bota_proto::{AbilityId, EventKind, Fixed, Target, Team};
+use bota_proto::{AbilityId, EventKind, Fixed, Target, Team, Vec2};
 
 use crate::game::{Entity, Event, EventVisibility, Modifier, TwinGate, Warp, World, wire_id};
 
@@ -98,6 +98,10 @@ impl World {
         let Some(warp) = self.warp.remove(caster) else {
             return;
         };
+        self.refund_warp(caster, warp);
+    }
+
+    fn refund_warp(&mut self, caster: Entity, warp: Warp) {
         if let (Some(mana), Some(stats)) = (self.mana.get_mut(caster), self.stats.get(caster)) {
             mana.restore(Fixed::from_int(warp.paid), stats.max_mana);
         }
@@ -113,34 +117,29 @@ impl World {
     /// match stood there), nothing carries it: the warp ends as one broken
     /// off, its mana given back, and nobody is told of a landing.
     pub(crate) fn warp_completes(&mut self, caster: Entity, target: Target) {
-        if let Some(warp) = self.warp.get(caster).copied()
-            && let Some(pair) = self.fiends_gate_at(warp.gate)
-        {
+        let Some(warp) = self.warp.remove(caster) else {
+            return;
+        };
+        if let Some(pair) = self.fiends_gate_at(warp.gate) {
             self.complete_fiends_gate(caster, warp.gate, pair);
             return;
         }
-        let landed = self.warp_gates(target).and_then(|(gate, partner)| {
+        let route = self.warp_gates(target).and_then(|(gate, partner)| {
             let exit = self.gate.get(partner)?.exit;
-            Some((
-                gate,
-                partner,
-                self.pos(partner)?,
-                self.open_landing_for(caster, exit)?,
-            ))
+            (warp.gate == gate).then_some((gate, partner, self.pos(partner)?, exit))
         });
-        let Some((gate, partner, beyond, landing)) = landed else {
-            self.warp_breaks_off(caster, target);
+        let Some((gate, partner, beyond, exit)) = route else {
+            self.refund_warp(caster, warp);
             return;
         };
-        let Some(warp) = self.warp.remove(caster) else {
+        let Some(landing) = self.land_gate(caster, exit) else {
+            self.refund_warp(caster, warp);
             return;
         };
         self.light_gates(warp.gate);
         if let Some(at) = self.transform.get_mut(caster) {
-            at.pos = landing;
             at.facing = facing_towards(beyond, landing);
         }
-        self.forget_walk(caster);
         self.tell_warp(caster, gate, partner);
         self.on_ally_teleport_raid_boss(caster, false);
     }
@@ -151,23 +150,32 @@ impl World {
         gate: Entity,
         pair: crate::game::DarkPortalPair,
     ) {
-        self.warp.remove(caster);
         if !self.fiends_gate_in_reach(caster, gate) {
             return;
         }
         let index = usize::from(gate == pair.endpoints[0]);
         let partner = pair.endpoints[index];
         let to = if index == 1 { pair.exit } else { pair.entry };
-        let Some(landing) = self.open_landing_for(caster, to) else {
+        let Some(landing) = self.land_gate(caster, to) else {
             return;
         };
         if let Some(at) = self.transform.get_mut(caster) {
-            at.pos = landing;
             at.facing = facing_towards(to, landing);
         }
-        self.forget_walk(caster);
         self.tell_warp(caster, gate, partner);
         self.on_ally_teleport_raid_boss(caster, true);
+    }
+
+    fn land_gate(&mut self, caster: Entity, at: Vec2) -> Option<Vec2> {
+        self.relocate_unit(
+            caster,
+            at,
+            crate::game::RelocateSpec {
+                blocked_by_root_or_leash: true,
+                ..Default::default()
+            },
+        )
+        .landing()
     }
 
     /// Tells the sides a warp landed: a side that sees either gate hears it,

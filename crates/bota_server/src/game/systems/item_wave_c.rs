@@ -548,7 +548,7 @@ impl World {
                 speed: Fixed::ZERO,
                 clear: tf.pos,
                 effect: None,
-                stuns: true,
+                kind: crate::game::PushKind::Displace,
                 phase: PushPhase::Arc {
                     from: tf.pos,
                     started: self.tick,

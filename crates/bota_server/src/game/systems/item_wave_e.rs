@@ -56,13 +56,26 @@ impl World {
             return false;
         };
         let invuln_ticks = def.value_ticks("invuln_duration").max(1);
-        // Basic dispel + disjoint incoming tracking projectiles.
+        // The split begins with a basic dispel and a full disjoint.
         self.dispel(
             hero,
             crate::game::Dispel::Debuffs,
             crate::game::DispelPower::Basic,
         );
-        self.disjoint_tracking_projectiles(hero);
+        let relocated = self.pos(hero).and_then(|at| {
+            self.relocate_unit(
+                hero,
+                at,
+                crate::game::RelocateSpec {
+                    disjoint: true,
+                    ..Default::default()
+                },
+            )
+            .landing()
+        });
+        if relocated.is_none() {
+            self.disjoint(hero);
+        }
         self.call_off_aims_at(hero);
         self.set_order(hero, UnitOrder::Stand);
         // Despawn previous Manta illusions owned by this hero.

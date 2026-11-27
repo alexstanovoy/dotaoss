@@ -1,6 +1,6 @@
 //! Queen of Pain's abilities: Shadow Strike, Blink, Scream of Pain, Sonic Wave, and Succubus.
 
-use bota_core::{Control, ModifierKind, Talent, clamp_to_map, facing_towards, move_towards, rules};
+use bota_core::{Control, ModifierKind, Talent, clamp_to_map, move_towards, rules};
 use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
 
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
@@ -250,7 +250,7 @@ impl World {
         } else {
             pos
         });
-        let Some(landing) = self.open_ground_back(caster, from, aim) else {
+        let Some(landing) = self.blink_on_line(caster, from, aim) else {
             return false;
         };
 
@@ -258,16 +258,8 @@ impl World {
         let dmg = t_val(rules::QOP_BLINK_SHARD_DAMAGE_VALUE).trunc();
         let sil = t_val(rules::QOP_BLINK_SHARD_DURATION_VALUE).secs().ticks();
         let aoe = t_val(rules::QOP_BLINK_SHARD_AOE_VALUE).trunc();
-        let boom = dmg > 0 && aoe > 0;
-        if boom {
+        if dmg > 0 && aoe > 0 {
             self.emit_blink_shard_boom(caster, from, aoe, dmg, sil);
-        }
-        if let Some(t) = self.transform.get_mut(caster) {
-            t.pos = landing;
-            t.facing = facing_towards(from, landing);
-        }
-        self.disjoint(caster);
-        if boom {
             self.emit_blink_shard_boom(caster, landing, aoe, dmg, sil);
         }
         true

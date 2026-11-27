@@ -564,3 +564,297 @@ fn teleport_recent_log_dedups_per_seat_caps_size_and_clears_on_reset_hero() {
         "oldest entries must be evicted once MAX_RECENT_TELEPORTS is exceeded"
     );
 }
+
+pub(super) fn incoming_projectiles(
+    world: &mut World,
+    target: crate::game::Entity,
+    source: crate::game::Entity,
+) -> [crate::game::Entity; 2] {
+    use crate::engine::Specimen;
+    use crate::game::Projectile;
+    let attack = world.spawn();
+    world.team.insert(attack, Team::Dire);
+    world.projectile.insert(
+        attack,
+        Projectile {
+            target,
+            source: Some(source),
+            striker: Some(bota_core::Striker::RangedHero),
+            ..Projectile::low()
+        },
+    );
+    let tracking = incoming_tracking(world, target, source, true);
+    [attack, tracking]
+}
+
+fn incoming_tracking(
+    world: &mut World,
+    target: crate::game::Entity,
+    source: crate::game::Entity,
+    disjointable: bool,
+) -> crate::game::Entity {
+    use crate::engine::Specimen;
+    use crate::game::TrackingProjectile;
+    let at = world.pos(target).unwrap();
+    let from = world.pos(source).unwrap();
+    world.spawn_tracking_projectile(
+        from,
+        Team::Dire,
+        TrackingProjectile {
+            owner: source,
+            target,
+            last_pos: at,
+            disjointable,
+            ..TrackingProjectile::low()
+        },
+    )
+}
+
+fn add_scroll_fountain(world: &mut World) {
+    let at = bota_core::fountain_pos(world.map, Team::Radiant);
+    world.spawn_unit(&bota_core::FOUNTAIN, Team::Radiant, at);
+    world.settle();
+}
+
+#[test]
+fn blink_manta_and_finished_scroll_disjoint_attack_and_tracking_projectiles() {
+    for arrival in ["blink", "manta", "scroll"] {
+        let mut fixture = HeroTestFixture::new(HeroId::SVEN, 300);
+        let hero = fixture.hero;
+        let aim = fixture.pos(hero) + Vec2::from_ints(300, 0);
+        let projectiles = incoming_projectiles(&mut fixture.world, fixture.hero, fixture.foe);
+        match arrival {
+            "blink" => assert!(fixture.world.blink_to(hero, Target::Pos(aim), 1200)),
+            "manta" => assert!(fixture.world.begin_manta(hero)),
+            _ => {
+                let item = item_def(ItemId::TOWN_PORTAL_SCROLL).unwrap();
+                let bota_core::UseSpec::Teleport(scroll) = item.effect else {
+                    panic!("scroll effect");
+                };
+                add_scroll_fountain(&mut fixture.world);
+                assert!(
+                    fixture
+                        .world
+                        .begin_teleport(hero, Target::None, scroll, item.duration)
+                );
+                fixture.world.teleport_to(hero, rules::TOWN_PORTAL_SLOT);
+                assert!(!fixture.world.seats[0].teleport.unwrap().live);
+            }
+        }
+        for missile in projectiles {
+            assert!(!fixture.world.entities.contains(missile), "{arrival}");
+        }
+    }
+}
+
+fn begin_scroll_channel(fixture: &mut HeroTestFixture) {
+    let hero = fixture.hero;
+    let scroll = rules::TOWN_PORTAL_SLOT;
+    add_scroll_fountain(&mut fixture.world);
+    let stack = crate::game::ItemStack::free_scroll(SlotId(0), fixture.world.tick);
+    fixture
+        .world
+        .inventory
+        .get_mut(hero)
+        .unwrap()
+        .receive(stack);
+    fixture.use_item(0, scroll as u8, Target::None);
+    for _ in 0..30 {
+        if fixture.world.is_channelling(hero) {
+            break;
+        }
+        fixture.step(1);
+    }
+    assert!(fixture.world.is_channelling(hero));
+}
+
+#[test]
+fn carry_cancels_an_active_scroll_channel() {
+    use crate::game::{Push, PushKind, PushPhase};
+    let mut fixture = HeroTestFixture::new(HeroId::SVEN, 1500);
+    let hero = fixture.hero;
+    begin_scroll_channel(&mut fixture);
+    let from = fixture.pos(hero);
+    fixture.world.push.insert(
+        hero,
+        Push {
+            source: fixture.foe,
+            inflictor: bota_proto::Inflictor::Ability(bota_proto::AbilityId::POWER_COGS),
+            team: Team::Dire,
+            aim: from + Vec2::from_ints(200, 0),
+            speed: Fixed::from_int(600),
+            clear: from,
+            effect: None,
+            phase: PushPhase::Ground,
+            kind: PushKind::Carry,
+        },
+    );
+    assert!(!fixture.world.held(hero));
+    assert!(!fixture.world.phased(hero));
+    fixture.step(1);
+    assert!(fixture.world.push.contains(hero));
+    assert!(!fixture.world.is_channelling(hero));
+    assert!(!fixture.world.seats[0].teleport.unwrap().live);
+}
+
+#[test]
+fn a_non_disjointable_tracking_projectile_survives_blink() {
+    let mut fixture = HeroTestFixture::new(HeroId::SVEN, 300);
+    let hero = fixture.hero;
+    let aim = fixture.pos(hero) + Vec2::from_ints(300, 0);
+    let missile = incoming_tracking(&mut fixture.world, hero, fixture.foe, false);
+    assert!(fixture.world.blink_to(hero, Target::Pos(aim), 1200));
+    assert_eq!(fixture.world.tracking.get(missile).unwrap().target, hero);
+}
+
+#[test]
+fn displacement_preserves_an_active_scroll_channel() {
+    let mut fixture = HeroTestFixture::new(HeroId::SVEN, 1500);
+    let hero = fixture.hero;
+    begin_scroll_channel(&mut fixture);
+    let teleport = fixture.world.seats[0].teleport.unwrap();
+    let before = fixture.pos(hero);
+    assert!(
+        fixture
+            .world
+            .start_linear_push(fixture.foe, ItemId::FORCE_STAFF, hero, None, 200, 5)
+    );
+    assert!(fixture.world.held(hero));
+    assert!(fixture.world.phased(hero));
+    let view = fixture.world.view(Team::Radiant);
+    assert_ne!(
+        view.unit(wire_id(hero)).unwrap().statuses.bits & bota_proto::StatusFlags::STUNNED,
+        0
+    );
+    fixture.step(5);
+    assert_ne!(fixture.pos(hero), before);
+    assert!(fixture.world.is_channelling(hero));
+    assert!(fixture.world.seats[0].teleport.unwrap().live);
+    fixture.step(teleport.lands.saturating_sub(fixture.world.tick) + 2);
+    assert!(!fixture.world.seats[0].teleport.unwrap().live);
+    assert!(
+        fixture
+            .pos(hero)
+            .within(teleport.landing, Fixed::from_int(50))
+    );
+}
+
+#[test]
+fn relocation_blocks_root_and_leash_when_requested() {
+    use crate::game::{Modifier, RelocateOutcome, RelocateSpec};
+    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_proto::EffectId;
+    for control in [
+        ModifierKind::Rooted,
+        ModifierKind::StatMod {
+            effect: EffectId::POUNCE_LEASH,
+            dispel: Dispel::No,
+            stackable: false,
+            delta: StatDelta::ZERO,
+            flags: ModFlags::LEASHED,
+        },
+    ] {
+        let mut fixture = HeroTestFixture::new(HeroId::SVEN, 400);
+        let hero = fixture.hero;
+        fixture.world.put_modifier(
+            hero,
+            Modifier::new(control, Some(fixture.foe), None, Some(30)),
+        );
+        let from = fixture.pos(hero);
+        let to = from + Vec2::from_ints(140, 0);
+        assert_eq!(
+            fixture
+                .world
+                .relocate_unit(hero, to, RelocateSpec::TELEPORT),
+            RelocateOutcome::Blocked
+        );
+        assert_eq!(fixture.pos(hero), from);
+        assert_eq!(
+            fixture
+                .world
+                .relocate_unit(hero, to, RelocateSpec::default())
+                .landing(),
+            Some(to)
+        );
+    }
+}
+
+#[test]
+fn relocation_rejects_exhausted_clear_space_without_moving_or_disjointing() {
+    use crate::game::{RelocateOutcome, RelocateSpec};
+    let mut fixture = HeroTestFixture::new(HeroId::SVEN, 400);
+    let hero = fixture.hero;
+    let from = fixture.pos(hero);
+    let aim = from + Vec2::from_ints(2000, 0);
+    fixture
+        .world
+        .clearance
+        .set_circles(vec![(aim, Fixed::from_int(1000))]);
+    let projectiles = incoming_projectiles(&mut fixture.world, fixture.hero, fixture.foe);
+    assert_eq!(
+        fixture
+            .world
+            .relocate_unit(hero, aim, RelocateSpec::TELEPORT),
+        RelocateOutcome::Blocked
+    );
+    assert_eq!(fixture.pos(hero), from);
+    assert!(
+        projectiles
+            .into_iter()
+            .all(|missile| fixture.world.entities.contains(missile))
+    );
+}
+
+#[test]
+fn relocation_fells_trees_around_the_validated_landing() {
+    use crate::game::RelocateSpec;
+    let mut fixture = HeroTestFixture::new(HeroId::SVEN, 400);
+    let hero = fixture.hero;
+    let aim = fixture.pos(hero) + Vec2::from_ints(300, 0);
+    let tree = aim + Vec2::from_ints(110, 0);
+    fixture.world.trees.plant(tree, fixture.world.tick + 100);
+    fixture.world.lay_passability();
+    let spec = RelocateSpec {
+        destroy_trees_radius: 120,
+        ..Default::default()
+    };
+    assert_eq!(
+        fixture.world.relocate_unit(hero, aim, spec).landing(),
+        Some(aim)
+    );
+    assert!(
+        !fixture
+            .world
+            .trees
+            .planted()
+            .iter()
+            .any(|planted| planted.at == tree)
+    );
+}
+
+#[test]
+fn flicker_clears_the_route_and_disjoints_attack_and_tracking_projectiles() {
+    let mut fixture = HeroTestFixture::new(HeroId::SVEN, 300);
+    let hero = fixture.hero;
+    let start = fixture.pos(hero);
+    let mut route = crate::game::Route::none();
+    route.goal = Some(start + Vec2::from_ints(400, 0));
+    fixture.world.route.insert(hero, route);
+    let projectiles = incoming_projectiles(&mut fixture.world, hero, fixture.foe);
+    let flicker = bota_core::item_by_key("item_flicker").unwrap();
+    assert!(
+        fixture
+            .world
+            .use_neutral_active(hero, flicker, Target::None, 0)
+    );
+    assert_ne!(fixture.pos(hero), start);
+    assert_eq!(
+        fixture.world.route.get(hero),
+        Some(&crate::game::Route::none())
+    );
+    assert!(
+        projectiles
+            .into_iter()
+            .all(|missile| !fixture.world.entities.contains(missile))
+    );
+}

@@ -552,7 +552,7 @@ impl World {
                 speed: Fixed::ZERO,
                 clear: from,
                 effect: Some(Ef::BUNNY_HOP),
-                stuns: true,
+                kind: crate::game::PushKind::Carry,
                 phase: PushPhase::Arc {
                     from,
                     started: self.tick,

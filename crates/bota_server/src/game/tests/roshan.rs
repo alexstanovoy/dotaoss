@@ -2511,7 +2511,7 @@ fn migration_simultaneous_landings_keep_every_victim_still_in_both_tick_orders()
                     speed: Fixed::ZERO,
                     clear: at,
                     effect: None,
-                    stuns: true,
+                    kind: crate::game::PushKind::Carry,
                     phase: PushPhase::Arc {
                         from: at,
                         started: world.tick,

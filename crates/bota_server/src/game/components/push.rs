@@ -13,8 +13,56 @@ pub struct Push {
     pub clear: Vec2,
     pub effect: Option<EffectId>,
     pub phase: PushPhase,
-    #[state_hash(ext = 1, default = true)]
-    pub stuns: bool,
+    #[state_hash(ext = 1, default = PushKind::Carry)]
+    pub kind: PushKind,
+}
+
+/// Whether forced movement interrupts an active channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+pub enum PushKind {
+    Carry,
+    Displace,
+}
+
+impl StateHash for PushKind {
+    fn state_hash(&self, h: &mut Fnv) {
+        (*self == Self::Carry).state_hash(h);
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RelocateSpec {
+    pub disjoint: bool,
+    pub blocked_by_root_or_leash: bool,
+    pub respect_forced_move_immune: bool,
+    pub destroy_trees_radius: i32,
+    pub clamp_to_walls: bool,
+}
+
+impl RelocateSpec {
+    /// A voluntary teleport or blink that dodges incoming missiles.
+    pub const TELEPORT: Self = Self {
+        disjoint: true,
+        blocked_by_root_or_leash: true,
+        respect_forced_move_immune: false,
+        destroy_trees_radius: 0,
+        clamp_to_walls: false,
+    };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelocateOutcome {
+    Landed(Vec2),
+    Blocked,
+}
+
+impl RelocateOutcome {
+    pub fn landing(self) -> Option<Vec2> {
+        match self {
+            Self::Landed(at) => Some(at),
+            Self::Blocked => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
@@ -74,6 +122,7 @@ impl Push {
         )
     }
 
+    /// Whether the phase uses the airborne hold and collision rules.
     pub fn carries(self) -> bool {
         !matches!(self.phase, PushPhase::Ground)
     }

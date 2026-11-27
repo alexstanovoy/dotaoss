@@ -1084,7 +1084,11 @@ impl World {
                 clear: vpos,
                 effect: None,
                 phase: PushPhase::Ground,
-                stuns: ability != Ab::GODS_REBUKE,
+                kind: if ability == Ab::GODS_REBUKE {
+                    crate::game::PushKind::Displace
+                } else {
+                    crate::game::PushKind::Carry
+                },
             },
         );
         self.forget_walk(victim);

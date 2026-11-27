@@ -1,12 +1,160 @@
 //! Grips and airborne movement share the ordinary push owner and the normal damage queue.
 use super::spell::Cast;
 use crate::game::{
-    ActionState, Entity, Hit, HitEffect, Landing, Leaping, Push, PushPhase, World, wire_id,
+    ActionState, Entity, Hit, HitEffect, Landing, Leaping, Obstacles, Push, PushKind, PushPhase,
+    RelocateOutcome, RelocateSpec, World, wire_id,
 };
 use bota_core::{Act, Grab, NeutralAbility, Spell, point_ahead, rules, ticks_of_ms};
 use bota_proto::{DamageKind, Fixed, Inflictor, Target, Team, Vec2};
 
 impl World {
+    /// Validates a landing before committing any movement, disjoint, or tree destruction.
+    pub fn relocate_unit(
+        &mut self,
+        unit: Entity,
+        dest: Vec2,
+        spec: RelocateSpec,
+    ) -> RelocateOutcome {
+        self.relocate_with_tree_source(unit, dest, spec, unit)
+    }
+
+    fn relocate_with_tree_source(
+        &mut self,
+        unit: Entity,
+        dest: Vec2,
+        spec: RelocateSpec,
+        tree_source: Entity,
+    ) -> RelocateOutcome {
+        let Some(from) = self.pos(unit).filter(|_| self.alive(unit)) else {
+            return RelocateOutcome::Blocked;
+        };
+        if (spec.blocked_by_root_or_leash && (self.rooted(unit) || self.leashed(unit)))
+            || (spec.respect_forced_move_immune && self.forced_move_immune(unit))
+        {
+            return RelocateOutcome::Blocked;
+        }
+        let aim = bota_core::clamp_to_map(dest);
+        let aim = if spec.clamp_to_walls {
+            self.clamp_forced_step(unit, from, aim)
+        } else {
+            aim
+        };
+        let landing = self.resolve_landing_for(unit, aim);
+        if !landing.cleared
+            || (spec.clamp_to_walls && !self.forced_path_clear(unit, from, landing.at))
+        {
+            return RelocateOutcome::Blocked;
+        }
+        if spec.disjoint {
+            self.disjoint(unit);
+        }
+        self.move_pushed_unit(unit, landing.at);
+        if spec.destroy_trees_radius > 0 {
+            self.fell_trees_along(
+                landing.at,
+                landing.at,
+                spec.destroy_trees_radius,
+                tree_source,
+            );
+        }
+        if from != landing.at {
+            if let Some(motion) = self.motion.get_mut(unit) {
+                motion.delta = Vec2::ZERO;
+            }
+            if !spec.clamp_to_walls {
+                for arena in &mut self.mars.arenas {
+                    arena.trapped.retain(|&held| held != unit);
+                }
+                for field in &mut self.disruptor.fields {
+                    field.trapped.retain(|&held| held != unit);
+                }
+            }
+            self.lay_bodies();
+            self.refresh_sight();
+        }
+        RelocateOutcome::Landed(landing.at)
+    }
+
+    pub(super) fn forced_move_immune(&self, unit: Entity) -> bool {
+        self.stats
+            .get(unit)
+            .is_some_and(|stats| stats.forced_move_immune)
+    }
+
+    pub(super) fn clamp_forced_step(&self, unit: Entity, from: Vec2, to: Vec2) -> Vec2 {
+        if self.forced_path_clear(unit, from, to) {
+            return to;
+        }
+        let (mut low, mut high) = (0, Fixed::ONE.raw);
+        let interpolate = |raw| Vec2 {
+            x: from.x + (to.x - from.x) * Fixed { raw },
+            y: from.y + (to.y - from.y) * Fixed { raw },
+        };
+        for _ in 0..Fixed::FRAC_BITS {
+            let middle = (low + high) / 2;
+            if self.forced_path_clear(unit, from, interpolate(middle)) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        interpolate(low)
+    }
+
+    fn forced_path_clear(&self, unit: Entity, from: Vec2, to: Vec2) -> bool {
+        let body = self.landing_body(unit);
+        if body.pathing_flight {
+            return true;
+        }
+        let walls = Obstacles {
+            field: &self.clearance,
+            extra: &[],
+            base_blockers: self.map.base_blockers,
+            team: body.team,
+            fissures: &self.fissures,
+            skip_fissure_of: None,
+        };
+        walls.map_clear(from, to, body.radius)
+            && walls.fissure_clear(from, to, body.radius)
+            && self.forced_barriers_clear(unit, body.team, from, to)
+    }
+
+    fn forced_barriers_clear(&self, unit: Entity, side: Team, from: Vec2, to: Vec2) -> bool {
+        if self.is_debuff_immune(unit)
+            || self.stats.get(unit).is_some_and(|stats| stats.spell_immune)
+        {
+            return true;
+        }
+        let stays_on_side = |center: Vec2, radius: Fixed| {
+            if from.within(center, radius) {
+                to.within(center, radius)
+            } else {
+                bota_core::segment_distance_squared(center, from, to) > radius.squared_raw()
+            }
+        };
+        let opposing = |team, formation| team != side && formation == 0;
+        self.mars
+            .arenas
+            .iter()
+            .filter(|wall| opposing(wall.team, wall.formation_left))
+            .all(|wall| stays_on_side(wall.center, wall.radius))
+            && self
+                .disruptor
+                .fields
+                .iter()
+                .filter(|wall| opposing(wall.team, wall.formation_left))
+                .all(|wall| stays_on_side(wall.center, wall.radius))
+            && self
+                .disruptor
+                .fences
+                .iter()
+                .filter(|wall| opposing(wall.team, wall.formation_left))
+                .all(|wall| {
+                    crate::game::segment_segment_distance_squared(from, to, wall.a, wall.b)
+                        >= wall.half_thickness.squared_raw()
+                })
+    }
+
     pub(super) fn start_ability_motion(
         &mut self,
         on: Entity,
@@ -43,7 +191,7 @@ impl World {
                     tree_radius: 0,
                     landing: None,
                 },
-                stuns: true,
+                kind: crate::game::PushKind::Carry,
             },
         );
         self.forget_walk(on);
@@ -77,7 +225,7 @@ impl World {
                 speed: Fixed::ZERO,
                 clear: at,
                 effect: Some(spec.grabbed_effect),
-                stuns: true,
+                kind: crate::game::PushKind::Carry,
                 phase: PushPhase::Grip {
                     started: self.tick,
                     level: cast.level,
@@ -162,7 +310,7 @@ impl World {
         });
         let interrupted = self.silenced(source)
             || !ability.entry().def.cast_while_stunned
-                && (self.held(source) || self.feared(source) || self.hexed(source));
+                && (self.channel_held(source) || self.feared(source) || self.hexed(source));
         if !self.alive(push.source) || !owns || interrupted {
             self.push.remove(on);
             self.forget_walk(on);
@@ -253,11 +401,16 @@ impl World {
                 + (i64::from(b.raw) - i64::from(a.raw)) * i64::from(age) / i64::from(duration))
                 as i32,
         };
-        let next = Vec2 {
+        let before = self.pos(on).unwrap_or(from);
+        let aim = Vec2 {
             x: coordinate(from.x, push.aim.x),
             y: coordinate(from.y, push.aim.y),
         };
-        let before = self.pos(on).unwrap_or(from);
+        let next = if push.kind == PushKind::Displace {
+            self.clamp_forced_step(on, before, aim)
+        } else {
+            aim
+        };
         if tree_radius > 0 {
             self.fell_trees_along(before, next, tree_radius, push.source);
         }
@@ -265,42 +418,55 @@ impl World {
             push.clear = next;
         }
         if age == duration {
-            if mk_leap {
-                self.push.remove(on);
-                self.finish_mk_leap(on, next, false);
-                self.forget_walk(on);
-                return;
-            }
-            let to = self.finish_push_position(on, push.aim);
-            if push.is_marci_motion() {
-                if let Some(landing) = landing {
-                    self.land_marci_motion(on, push, to, landing);
-                }
-                return;
-            }
-            self.forget_walk(on);
-            if push.effect == Some(bota_proto::EffectId::BUNNY_HOP)
-                && let Err(at) = self.landing_hold.binary_search(&on)
-            {
-                self.landing_hold.insert(at, on);
-            }
-            if let Some(Landing {
-                leap: Some(leap), ..
-            }) = landing
-            {
-                self.land_leap(on, leap);
-            } else if let Some(landing) = landing {
-                if let Err(at) = self.landing_hold.binary_search(&on) {
-                    self.landing_hold.insert(at, on);
-                }
-                debug_assert!(self.landing_hold.is_sorted());
-                self.land_forced(on, push, landing);
-            }
+            self.push.insert(on, push);
+            self.finish_arc(on, push, next, landing, mk_leap);
         } else {
             self.move_pushed_unit(on, next);
             self.push.insert(on, push);
         }
     }
+
+    fn finish_arc(
+        &mut self,
+        on: Entity,
+        push: Push,
+        next: Vec2,
+        landing: Option<Landing>,
+        mk_leap: bool,
+    ) {
+        if mk_leap {
+            self.push.remove(on);
+            self.finish_mk_leap(on, next, false);
+            self.forget_walk(on);
+            return;
+        }
+        let to = self.finish_push_position(on, next);
+        if push.is_marci_motion() {
+            if let Some(landing) = landing {
+                self.land_marci_motion(on, push, to, landing);
+            }
+            return;
+        }
+        self.forget_walk(on);
+        if push.effect == Some(bota_proto::EffectId::BUNNY_HOP)
+            && let Err(at) = self.landing_hold.binary_search(&on)
+        {
+            self.landing_hold.insert(at, on);
+        }
+        if let Some(Landing {
+            leap: Some(leap), ..
+        }) = landing
+        {
+            self.land_leap(on, leap);
+        } else if let Some(landing) = landing {
+            if let Err(at) = self.landing_hold.binary_search(&on) {
+                self.landing_hold.insert(at, on);
+            }
+            debug_assert!(self.landing_hold.is_sorted());
+            self.land_forced(on, push, landing);
+        }
+    }
+
     pub(super) fn move_pushed_unit(&mut self, on: Entity, next: Vec2) {
         if let Some(at) = self.transform.get_mut(on) {
             at.pos = next;
@@ -309,10 +475,27 @@ impl World {
     }
 
     pub(super) fn finish_push_position(&mut self, on: Entity, aim: Vec2) -> Vec2 {
-        self.push.remove(on);
-        let to = self.resolve_landing_for(on, aim).at;
-        self.move_pushed_unit(on, to);
-        to
+        let push = self.push.remove(on);
+        let displace = push.is_some_and(|push| push.kind == PushKind::Displace);
+        let destroy_trees_radius = match push.map(|push| push.phase) {
+            Some(PushPhase::Arc { tree_radius, .. }) => tree_radius,
+            _ => 0,
+        };
+        let spec = RelocateSpec {
+            respect_forced_move_immune: displace,
+            destroy_trees_radius,
+            clamp_to_walls: displace,
+            ..Default::default()
+        };
+        let source = push.map_or(on, |push| push.source);
+        self.relocate_with_tree_source(on, aim, spec, source)
+            .landing()
+            .or_else(|| {
+                self.relocate_with_tree_source(on, push?.clear, spec, source)
+                    .landing()
+            })
+            .or_else(|| self.pos(on))
+            .expect("pushed unit has a position")
     }
 
     /// Sends a caster leaping forward along its facing, as far as its spell reaches in the time the
@@ -372,7 +555,7 @@ impl World {
                 speed: Fixed::ZERO,
                 clear: from.pos,
                 effect: None,
-                stuns: true,
+                kind: crate::game::PushKind::Carry,
                 phase: PushPhase::Arc {
                     from: from.pos,
                     started: self.tick,

@@ -498,7 +498,7 @@ impl World {
                     tree_radius: 0,
                     landing: None,
                 },
-                stuns: true,
+                kind: crate::game::PushKind::Carry,
             },
         );
         self.forget_walk(enemy);

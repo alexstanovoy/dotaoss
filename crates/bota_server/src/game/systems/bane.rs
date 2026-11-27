@@ -638,7 +638,7 @@ impl World {
     fn grip_interrupted(&self, unit: Entity) -> bool {
         !self.alive(unit)
             || self.is_out_of_world(unit)
-            || self.held(unit)
+            || self.channel_held(unit)
             || self.feared(unit)
             || self.taunted(unit)
             || self.hexed(unit)

@@ -444,11 +444,12 @@ impl World {
         }
     }
 
-    pub(crate) fn land_teleport(&mut self, user: Entity, landing: Vec2) {
-        if let Some(at) = self.transform.get_mut(user) {
-            at.pos = landing;
-        }
-        self.forget_walk(user);
+    pub(crate) fn land_teleport(&mut self, user: Entity, aim: Vec2) -> bool {
+        !self.is_out_of_world(user)
+            && self
+                .relocate_unit(user, aim, crate::game::RelocateSpec::TELEPORT)
+                .landing()
+                .is_some()
     }
 
     /// Ends a channel without carrying: the sight where it would have landed
@@ -484,14 +485,12 @@ impl World {
     }
 
     pub(super) fn finish_teleport_at(&mut self, user: Entity, aim: Vec2) -> bool {
-        let landing = self.teleport_landing(user, aim);
-        self.end_teleport(user, landing.is_some());
-        let Some(landing) = landing else {
-            return false;
-        };
-        self.land_teleport(user, landing);
-        self.set_order(user, UnitOrder::Idle);
-        true
+        let landed = self.land_teleport(user, aim);
+        self.end_teleport(user, landed);
+        if landed {
+            self.set_order(user, UnitOrder::Idle);
+        }
+        landed
     }
 
     /// Ends a channel under way, telling both sides on this tick whether the

@@ -502,8 +502,8 @@ impl World {
     /// An ability or item that runs on is broken off and told so.
     /// Dodges every attack aimed at a unit, as Dota disjoints them: each
     /// attack's missile in the air at it is given up, and each swing at it
-    /// still in its windup is broken off before it lands. A spell's missile
-    /// flies on.
+    /// still in its windup is broken off before it lands. Disjointable
+    /// tracking spell missiles are dropped as well.
     pub(crate) fn disjoint(&mut self, unit: Entity) {
         self.disjoint_tracking_projectiles(unit);
         self.death_prophet
@@ -726,13 +726,13 @@ impl World {
             && self.supernova_allows_cast(entity, self.ability_in(entity, slot))
         {
             let gain = if took { 0 } else { BEATS_PER_TICK };
-            let interrupted = self.held(entity) || self.feared(entity) || self.hexed(entity);
+            let interrupted = self.feared(entity) || self.hexed(entity);
             let broken = self.carry_cast_on(
                 entity,
                 &mut action,
                 phase,
                 gain,
-                interrupted || self.silenced(entity),
+                interrupted || self.held(entity) || self.silenced(entity),
                 interrupted,
             );
             if !broken {
@@ -777,20 +777,28 @@ impl World {
                 let silenced = self.silenced(entity)
                     && ability_def(ab_id).is_none_or(|d| !d.cast_while_silenced)
                     && !oo_in_duel;
-                let interrupt_channel =
-                    held || (self.taunted(entity) && !oo_in_duel) || self.hexed(entity);
+                let interrupt_channel = self.feared(entity)
+                    || (self.taunted(entity) && !oo_in_duel)
+                    || self.hexed(entity);
                 self.carry_cast_on(
                     entity,
                     &mut action,
                     phase,
                     cast_gain,
-                    interrupt_channel || silenced,
+                    held || interrupt_channel || silenced,
                     interrupt_channel,
                 )
             }
             ActionState::UseItem { phase, .. } => {
-                let interrupt = held || self.taunted(entity) || self.hexed(entity);
-                self.carry_cast_on(entity, &mut action, phase, cast_gain, interrupt, interrupt)
+                let interrupt = self.feared(entity) || self.taunted(entity) || self.hexed(entity);
+                self.carry_cast_on(
+                    entity,
+                    &mut action,
+                    phase,
+                    cast_gain,
+                    held || interrupt,
+                    interrupt,
+                )
             }
         };
         if !broken {
@@ -958,6 +966,7 @@ impl World {
                 }
             }
             ActionPhase::During { progress } => {
+                let during_interrupt = during_interrupt || self.channel_held(entity);
                 if during_interrupt || !self.call_during(entity, what) {
                     self.call_cancel(entity, what);
                     // Some channels lose their target modifier in upkeep on the final tick.

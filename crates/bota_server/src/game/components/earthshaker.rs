@@ -89,7 +89,7 @@ impl Fissure {
             speed: bota_proto::Fixed::ZERO,
             clear: from,
             effect: Some(bota_proto::EffectId::ENCHANT_TOTEM_LEAP),
-            stuns: true,
+            kind: crate::game::PushKind::Carry,
             phase: crate::game::PushPhase::Arc {
                 from,
                 started: tick,

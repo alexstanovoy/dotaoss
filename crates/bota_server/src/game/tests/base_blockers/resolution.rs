@@ -69,7 +69,9 @@ fn exhausted_clear_space_reports_failure_and_removes_the_arc_controller() {
         result.at, centre,
         "the fallback is map-bounded, not certified field clearance"
     );
+    let mut before_release = at(&world, unit);
     for _ in 0..20 {
+        before_release = at(&world, unit);
         world.step();
         if !world.push.contains(unit) {
             break;
@@ -79,5 +81,5 @@ fn exhausted_clear_space_reports_failure_and_removes_the_arc_controller() {
         !world.push.contains(unit),
         "an exhausted clear-space search does not retain the controller"
     );
-    assert_eq!(at(&world, unit), centre);
+    assert_eq!(at(&world, unit), before_release);
 }

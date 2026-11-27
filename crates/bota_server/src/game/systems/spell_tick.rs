@@ -204,92 +204,105 @@ impl World {
     pub(super) fn tick_pushes(&mut self) {
         let entities = self.take_entity_snapshot();
         for on in entities.iter().copied() {
-            if self.is_supernova_passenger(on) || self.pangolier_has_hop(on) {
-                self.push.remove(on);
-                continue;
-            }
-            let current = self.push.get(on).copied();
-            let cog_push = current.is_some_and(|push| {
-                push.inflictor == bota_proto::Inflictor::Ability(bota_proto::AbilityId::POWER_COGS)
-            });
-            if self.wears_effect(on, bota_proto::EffectId::POWER_COG_PUSH)
-                && (!cog_push || self.is_debuff_immune(on))
-            {
-                self.clear_cog_push(on);
-                if cog_push {
-                    continue;
-                }
-            }
-            let Some(mut push) = current else { continue };
-            let Some(at) = self.pos(on).filter(|_| self.alive(on)) else {
-                self.push.remove(on);
-                continue;
-            };
-            if push.effect == Some(bota_proto::EffectId::BUNNY_HOP) && self.is_out_of_world(on) {
-                self.push.remove(on);
-                continue;
-            }
-            if push.is_marci_motion()
-                && (self.is_out_of_world(on)
-                    || !self.entities.contains(push.source)
-                    || (self.foes(push.source, on) && self.is_debuff_immune(on)))
-            {
-                self.interrupt_marci_motion(on);
-                continue;
-            }
-            match push.phase {
-                crate::game::PushPhase::ReboundDash { .. } => {
-                    self.tick_rebound_dash(on, at, push);
-                    continue;
-                }
-                crate::game::PushPhase::Grip { .. } => {
-                    self.tick_grip(on, push);
-                    continue;
-                }
-                crate::game::PushPhase::Arc { .. } => {
-                    self.tick_arc(on, push);
-                    continue;
-                }
-                crate::game::PushPhase::Ground => {}
-            }
-            let next = move_towards(at, push.aim, per_tick(push.speed));
-            let open = self.clearance.walkable(next);
-            let to = if open { next } else { at };
-            if self.landing_clear(on, to) {
-                push.clear = to;
-            }
-            let done = !open || to == push.aim;
-            let landing = if done {
-                self.push.remove(on);
-                self.resolve_landing_for(on, to).at
-            } else {
-                to
-            };
-            if let Some(transform) = self.transform.get_mut(on) {
-                transform.pos = landing;
-            }
-            self.forget_walk(on);
-            if cog_push {
-                if done {
-                    self.clear_cog_push(on);
-                }
-            } else if push.stuns && !self.is_spell_blocked(on, false) && !self.is_debuff_immune(on)
-            {
-                self.put_modifier(
-                    on,
-                    crate::game::Modifier::new(
-                        ModifierKind::Stunned,
-                        Some(push.source),
-                        Some(push.inflictor),
-                        Some(2),
-                    ),
-                );
-            }
-            if !done {
-                self.push.insert(on, push);
-            }
+            self.tick_push(on);
         }
         self.recycle_entity_snapshot(entities);
+    }
+
+    fn tick_push(&mut self, on: Entity) {
+        if self.is_supernova_passenger(on) || self.pangolier_has_hop(on) {
+            self.push.remove(on);
+            return;
+        }
+        let current = self.push.get(on).copied();
+        let cog_push = current.is_some_and(|push| {
+            push.inflictor == bota_proto::Inflictor::Ability(bota_proto::AbilityId::POWER_COGS)
+        });
+        if self.wears_effect(on, bota_proto::EffectId::POWER_COG_PUSH)
+            && (!cog_push || self.is_debuff_immune(on))
+        {
+            self.clear_cog_push(on);
+            if cog_push {
+                return;
+            }
+        }
+        let Some(push) = current else { return };
+        let Some(at) = self.pos(on).filter(|_| self.alive(on)) else {
+            self.push.remove(on);
+            return;
+        };
+        if push.effect == Some(bota_proto::EffectId::BUNNY_HOP) && self.is_out_of_world(on) {
+            self.push.remove(on);
+            return;
+        }
+        if push.is_marci_motion()
+            && (self.is_out_of_world(on)
+                || !self.entities.contains(push.source)
+                || (self.foes(push.source, on) && self.is_debuff_immune(on)))
+        {
+            self.interrupt_marci_motion(on);
+            return;
+        }
+        if push.kind == crate::game::PushKind::Carry {
+            if self.is_channelling(on) {
+                self.cancel_action(on);
+            }
+            self.break_teleport(on);
+        }
+        match push.phase {
+            crate::game::PushPhase::ReboundDash { .. } => self.tick_rebound_dash(on, at, push),
+            crate::game::PushPhase::Grip { .. } => self.tick_grip(on, push),
+            crate::game::PushPhase::Arc { .. } => self.tick_arc(on, push),
+            crate::game::PushPhase::Ground => self.tick_ground_push(on, at, push, cog_push),
+        }
+    }
+
+    fn tick_ground_push(
+        &mut self,
+        on: Entity,
+        at: bota_proto::Vec2,
+        mut push: crate::game::Push,
+        cog_push: bool,
+    ) {
+        let next = move_towards(at, push.aim, per_tick(push.speed));
+        let next = if push.kind == crate::game::PushKind::Displace {
+            self.clamp_forced_step(on, at, next)
+        } else {
+            next
+        };
+        let to = if self.clearance.walkable(next) {
+            next
+        } else {
+            at
+        };
+        if self.landing_clear(on, to) {
+            push.clear = to;
+        }
+        let done = to == at || to == push.aim;
+        self.push.insert(on, push);
+        if done {
+            self.finish_push_position(on, to);
+        } else {
+            self.move_pushed_unit(on, to);
+        }
+        if cog_push {
+            if done {
+                self.clear_cog_push(on);
+            }
+        } else if push.kind == crate::game::PushKind::Carry
+            && !self.is_spell_blocked(on, false)
+            && !self.is_debuff_immune(on)
+        {
+            self.put_modifier(
+                on,
+                crate::game::Modifier::new(
+                    ModifierKind::Stunned,
+                    Some(push.source),
+                    Some(push.inflictor),
+                    Some(2),
+                ),
+            );
+        }
     }
 
     /// Lets every purge's slow fall: from its start by a fifth of it for

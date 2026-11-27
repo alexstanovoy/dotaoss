@@ -189,10 +189,8 @@ impl World {
         else {
             return false;
         };
-        let dest = self.resolve_landing_for(np, to).at;
-        self.disjoint(np);
-        if let Some(tr) = self.transform.get_mut(np) {
-            tr.pos = dest;
+        if !self.land_teleport(np, to) {
+            return false;
         }
         self.set_order(np, crate::game::UnitOrder::Idle);
 

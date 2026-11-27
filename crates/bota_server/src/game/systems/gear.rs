@@ -2084,17 +2084,20 @@ impl World {
         } else {
             move_towards(from, pos, max_range)
         });
-        let Some(landing) = self.open_ground_back(user, from, aim) else {
-            return false;
-        };
-        if let Some(transform) = self.transform.get_mut(user) {
-            if landing != from {
-                transform.facing = bota_core::facing_towards(from, landing);
-            }
-            transform.pos = landing;
+        self.blink_on_line(user, from, aim).is_some()
+    }
+
+    pub(super) fn blink_on_line(&mut self, user: Entity, from: Vec2, aim: Vec2) -> Option<Vec2> {
+        let desired = self.open_ground_back(user, from, aim)?;
+        let landed = self
+            .relocate_unit(user, desired, crate::game::RelocateSpec::TELEPORT)
+            .landing()?;
+        if landed != from
+            && let Some(transform) = self.transform.get_mut(user)
+        {
+            transform.facing = bota_core::facing_towards(from, landed);
         }
-        self.disjoint_tracking_projectiles(user);
-        true
+        Some(landed)
     }
 
     /// The spot nearest `aim` on the line back to `from` that is open ground.

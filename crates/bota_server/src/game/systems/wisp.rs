@@ -1097,7 +1097,7 @@ impl World {
         if !self.alive(caster)
             || (relocate.phase == 0
                 && (!self.can_teleport(caster)
-                    || self.held(caster)
+                    || self.channel_held(caster)
                     || self.hexed(caster)
                     || self.silenced(caster)))
         {
@@ -1144,15 +1144,13 @@ impl World {
         if self.in_duel(caster) {
             return false;
         }
-        let Some(landing) = self.teleport_landing(caster, destination) else {
+        if !self.land_teleport(caster, destination) {
             return false;
-        };
-        self.land_teleport(caster, landing);
+        }
         if let Some(ally) = self.wisp_tether_ally(caster)
             && self.can_relocate_tethered_ally(caster, ally)
-            && let Some(landing) = self.teleport_landing(ally, destination)
         {
-            self.land_teleport(ally, landing);
+            self.land_teleport(ally, destination);
         }
         true
     }

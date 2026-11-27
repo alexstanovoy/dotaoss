@@ -240,12 +240,11 @@ impl World {
         let Some(idx) = self.puck.orbs.iter().rposition(|o| o.owner == caster) else {
             return false;
         };
-        let orb = self.puck.orbs.remove(idx);
-        let landing = self.resolve_landing_for(caster, orb.pos);
-        if let Some(t) = self.transform.get_mut(caster) {
-            t.pos = landing.at;
+        let aim = self.puck.orbs[idx].pos;
+        if !self.land_teleport(caster, aim) {
+            return false;
         }
-        self.disjoint(caster);
+        self.puck.orbs.remove(idx);
         true
     }
 

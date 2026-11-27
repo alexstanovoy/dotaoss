@@ -677,8 +677,19 @@ impl World {
     }
 
     pub fn held(&self, entity: Entity) -> bool {
+        self.held_without_push(entity) || self.push.get(entity).is_some_and(|push| push.carries())
+    }
+
+    pub(super) fn channel_held(&self, entity: Entity) -> bool {
+        self.held_without_push(entity)
+            || self
+                .push
+                .get(entity)
+                .is_some_and(|push| push.kind == crate::game::PushKind::Carry)
+    }
+
+    fn held_without_push(&self, entity: Entity) -> bool {
         self.controlled(entity, bota_core::Control::Stun)
-            || self.push.get(entity).is_some_and(|push| push.carries())
             || self.wears_effect(entity, bota_proto::EffectId::HOOKSHOT)
             || self.landing_hold.binary_search(&entity).is_ok()
     }
