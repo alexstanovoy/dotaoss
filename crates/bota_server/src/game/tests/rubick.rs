@@ -1154,3 +1154,65 @@ fn a_shared_companion_outlives_the_grant_that_held_it() {
     let cooldown = f.world.abilities.get(f.hero).unwrap().slots[reality].cooldown;
     assert!(cooldown > 800, "Reality keeps its cooldown: {cooldown}");
 }
+
+/// Rubick's permanent Curiosity from kills goes with a reset of him, and with a holder that
+/// left the match.
+#[test]
+fn reset_hero_clears_rubick_kill_stacks() {
+    let mut f = rubick(2500);
+    f.world.cheats = true;
+    let kills = |holder| crate::game::CuriosityKills { holder, stacks: 3 };
+    let gone = super::hero_harness::spawn_creep(&mut f.world, Team::Radiant, f.mid);
+    f.world.rubick.kills = vec![kills(f.hero), kills(gone)];
+    f.world.despawn(gone);
+    f.step(1);
+    assert_eq!(
+        f.world.rubick.kills,
+        [kills(f.hero)],
+        "a vanished holder's go"
+    );
+    let reset = bota_proto::Cheat::ResetHero;
+    f.world
+        .cheat(SlotId(0), Some(f.hero), reset, &mut Vec::new());
+    assert!(f.world.rubick.kills.is_empty());
+    assert!(
+        f.world
+            .rubick
+            .sources
+            .iter()
+            .all(|source| source.caster != f.hero)
+    );
+}
+
+/// A stolen spell replaced by another steal takes the timerless modifiers it laid on its
+/// thief with it; one with a timer runs out on its own.
+#[test]
+fn a_replaced_steal_takes_its_timerless_modifiers_with_it() {
+    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    let mut f = rubick(2500);
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::WARCRY, 1, [0; 3]));
+    let laid = |effect| ModifierKind::StatMod {
+        effect,
+        dispel: Dispel::No,
+        stackable: false,
+        delta: StatDelta::ZERO,
+        flags: ModFlags::NONE,
+    };
+    let (kit, timed) = (Ef::WARCRY, Ef::BATTLE_HUNGER);
+    f.world
+        .apply_ability_mod(f.hero, laid(kit), Some(f.hero), Ab::WARCRY, None);
+    f.world
+        .apply_ability_mod(f.hero, laid(timed), Some(f.hero), Ab::WARCRY, Some(300));
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::EARTH_SPIKE, 1, [0; 3])
+    );
+    assert!(
+        !f.has_effect(f.hero, kit),
+        "the kit modifier left with Warcry"
+    );
+    assert!(
+        f.has_effect(f.hero, timed),
+        "a timed one runs out on its own"
+    );
+}

@@ -1179,3 +1179,66 @@ fn summoning_a_bear_without_a_seated_druid_fails_and_leaves_no_bear_behind() {
     assert_eq!(fx.world.entities.len(), bodies);
     assert!(fx.world.lone_druid.bears.is_empty());
 }
+
+/// A druid reset after his bear died holding a Radiance summons a bear with an empty bag:
+/// the stashed bag goes with the reset.
+#[test]
+fn a_reset_druid_summons_a_bear_with_an_empty_bag() {
+    let mut fx = druid(2000);
+    fx.world.cheats = true;
+    let bear = cast_bear(&mut fx);
+    arm(&mut fx, bear, "item_radiance");
+    kill(&mut fx, bear);
+    fx.world
+        .cheat(SlotId(0), Some(fx.hero), Cheat::ResetHero, &mut Vec::new());
+    fx.step(2);
+    assert!(fx.world.lone_druid.bears.is_empty());
+    learn(&mut fx, 1, [0, 0, 0, 1, 0]);
+    let again = cast_bear(&mut fx);
+    let bag = fx.world.inventory.get(again).expect("bag");
+    assert!(
+        bag.slots.iter().all(Option::is_none),
+        "no Radiance comes back"
+    );
+}
+
+fn true_form(fx: &mut HeroTestFixture) -> i32 {
+    learn(fx, 6, [1, 1, 1, 1, 1]);
+    let max_hp = |fx: &HeroTestFixture| fx.world.stat_bonus.get(fx.hero).map_or(0, |b| b.max_hp);
+    let before = max_hp(fx);
+    full_mana(&mut fx.world, fx.hero);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(TRUE_FORM), Target::None)
+    );
+    fx.step(3 * 30);
+    let run = fx.world.lone_druid.forms[0];
+    assert!(run.changed);
+    assert_eq!(run.added_hp, 500, "rank one's bonus_hp");
+    assert_eq!(max_hp(fx) - before, 500);
+    before
+}
+
+/// True Form takes back exactly the health its change added, when it runs out.
+#[test]
+fn true_form_takes_back_exactly_the_health_it_added() {
+    let mut fx = druid(2000);
+    let before = true_form(&mut fx);
+    fx.step(30 * 30);
+    assert!(fx.world.lone_druid.forms.is_empty());
+    let max_hp = fx.world.stat_bonus.get(fx.hero).map_or(0, |b| b.max_hp);
+    assert_eq!(max_hp, before);
+}
+
+/// A reset mid-form ends True Form with the reset, its health given back.
+#[test]
+fn a_reset_mid_true_form_gives_its_health_back() {
+    let mut fx = druid(2000);
+    fx.world.cheats = true;
+    let before = true_form(&mut fx);
+    fx.world
+        .cheat(SlotId(0), Some(fx.hero), Cheat::ResetHero, &mut Vec::new());
+    assert!(fx.world.lone_druid.forms.is_empty());
+    let max_hp = fx.world.stat_bonus.get(fx.hero).map_or(0, |b| b.max_hp);
+    assert_eq!(max_hp, before);
+}

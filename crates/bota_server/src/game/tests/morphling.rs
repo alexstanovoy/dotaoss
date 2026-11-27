@@ -585,3 +585,59 @@ fn pinned_gap_scepter_does_not_echo_a_copied_spell() {
     assert!(plain > Fixed::ZERO);
     assert_eq!(slave_damage(true), plain, "Scepter echoes are not modelled");
 }
+
+fn invoker_to_copy(fx: &mut HeroTestFixture) -> Entity {
+    let invoker = fx.spawn_seated(2, Team::Dire, HeroId::INVOKER, (500, 200));
+    fx.set_level_and_skills(invoker, 12, [3, 3, 3]);
+    invoker
+}
+
+/// Morphling copies Invoker's orbs and presses Quas three times: reverting takes the orbs'
+/// instances, attributes and ring with them, for good.
+#[test]
+fn morphling_revert_clears_invoker_orbs() {
+    let mut fx = morphling(2000);
+    let before = stats_of(&fx.world, fx.hero).attributes;
+    let invoker = invoker_to_copy(&mut fx);
+    morph_into(&mut fx, invoker);
+    assert_eq!(hud(&fx.world, fx.hero)[..3], [Ab::QUAS, Ab::WEX, Ab::EXORT]);
+    for _ in 0..3 {
+        press(&mut fx, 0, Target::None);
+        fx.step(1);
+    }
+    assert!(fx.has_effect(fx.hero, Ef::INVOKER_QUAS_INSTANCE));
+    assert!(fx.world.invoker.ring(fx.hero).is_some());
+    fx.world.revert_morph(fx.hero);
+    fx.step(1);
+    for effect in [
+        Ef::INVOKER_QUAS_INSTANCE,
+        Ef::INVOKER_WEX_INSTANCE,
+        Ef::INVOKER_EXORT_INSTANCE,
+    ] {
+        assert!(!fx.has_effect(fx.hero, effect), "{effect:?}");
+    }
+    assert!(fx.world.invoker.ring(fx.hero).is_none());
+    assert_eq!(stats_of(&fx.world, fx.hero).attributes, before);
+}
+
+/// A Morph the match has no room to remember is refused before Morphling's book or HUD
+/// changes: a form with no record could never be reverted.
+#[test]
+fn a_morph_past_the_form_cap_changes_nothing() {
+    let mut fx = morphling(2000);
+    let target = sven(&mut fx);
+    fx.step(1);
+    let form = crate::game::MorphForm {
+        owner: fx.foe,
+        expires_at: u32::MAX,
+        worn: false,
+        own_hud: [None; MAX_ABILITY_SLOTS],
+        form_hud: [None; MAX_ABILITY_SLOTS],
+    };
+    fx.world.morphling.forms = vec![form; crate::game::MAX_MORPHLINGS];
+    let book = fx.world.abilities.get(fx.hero).unwrap().clone();
+    let aim = Target::Unit(wire_id(target));
+    assert!(!fx.world.cast_morph(fx.hero, 0, aim));
+    assert_eq!(fx.world.abilities.get(fx.hero), Some(&book));
+    assert!(!fx.has_effect(fx.hero, Ef::MORPH));
+}

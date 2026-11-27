@@ -660,7 +660,10 @@ impl World {
         let Some(team) = self.team.get(group.original).copied() else {
             return false;
         };
+        // A body that lives and dies with others (an Ability Draft Meepo's Primal Split) keeps
+        // its place: substituting it would break the group's shared death.
         if !self.alive(group.original)
+            || self.has_linked_death(group.original)
             || self.specialist_substituted(group.original)
             || self.is_out_of_world(group.original)
             || !(1..=MAX_SUBSTITUTION_TICKS).contains(&group.expires_at.saturating_sub(self.tick))
@@ -1154,6 +1157,8 @@ impl World {
         self.teardown_chen(unit);
         self.teardown_brewmaster(unit);
         self.teardown_meepo(unit);
+        self.teardown_rubick(unit);
+        self.teardown_lone_druid(unit);
     }
 
     /// The bodies that live and die with `main`, in the order they joined.

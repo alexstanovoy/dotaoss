@@ -673,6 +673,7 @@ impl World {
             changes_at,
             ends_at,
             changed: false,
+            added_hp: 0,
         });
         self.wear_true_form(caster, StatDelta::ZERO, ends_at - self.tick);
         true
@@ -700,7 +701,8 @@ impl World {
         );
     }
 
-    fn change_into_true_form(&mut self, run: TrueFormRun) {
+    /// Changes the druid, and gives the maximum health it added.
+    fn change_into_true_form(&mut self, run: TrueFormRun) -> i32 {
         let druid = run.druid;
         let level = usize::from(run.level);
         let data = &LONE_DRUID_TRUE_FORM_V;
@@ -718,6 +720,7 @@ impl World {
             .get_or_insert_with(druid, StatBonus::default);
         bonus.max_hp = bonus.max_hp.saturating_add(hp);
         self.ensure_stats(druid);
+        hp
     }
 
     fn end_true_form(&mut self, run: TrueFormRun) {
@@ -725,18 +728,39 @@ impl World {
         if !run.changed || !self.entities.contains(druid) {
             return;
         }
-        let hp = self.lv_int(
-            druid,
-            &LONE_DRUID_TRUE_FORM_V.bonus_hp,
-            usize::from(run.level),
-        );
         if let Some(bonus) = self.stat_bonus.get_mut(druid) {
-            bonus.max_hp = bonus.max_hp.saturating_sub(hp);
+            bonus.max_hp = bonus.max_hp.saturating_sub(run.added_hp);
         }
         self.remove_modifiers_where(druid, RemovalReason::Removed, |held| {
             held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM
         });
         self.ensure_stats(druid);
+    }
+
+    /// Drops the druid's kit when he is reset or leaves the match: True Form ends and gives its
+    /// health back, and his bear's slot goes with its bag, carried or stashed by a dead bear
+    /// (the bear's body is retired with the druid's), with every counter and mark on either.
+    pub(crate) fn teardown_lone_druid(&mut self, druid: Entity) {
+        let mut at = self.lone_druid.forms.len();
+        while at > 0 {
+            at -= 1;
+            if self.lone_druid.forms[at].druid == druid {
+                let run = self.lone_druid.forms.swap_remove(at);
+                self.end_true_form(run);
+            }
+        }
+        let state = &mut self.lone_druid;
+        let bears: Vec<Entity> = state
+            .bears
+            .iter()
+            .filter(|slot| slot.druid == druid)
+            .filter_map(|slot| slot.bear)
+            .collect();
+        state.bears.retain(|slot| slot.druid != druid);
+        state.counters.retain(|counter| counter.target != druid);
+        state
+            .hurt
+            .retain(|mark| mark.bear != druid && !bears.contains(&mark.bear));
     }
 
     /// Per-tick pass: expires stacks and marks, follows the druid's levels and Spirit Link,
@@ -842,8 +866,8 @@ impl World {
             let mut run = self.lone_druid.forms[at];
             if !run.changed && self.tick >= run.changes_at && self.alive(run.druid) {
                 run.changed = true;
+                run.added_hp = self.change_into_true_form(run);
                 self.lone_druid.forms[at] = run;
-                self.change_into_true_form(run);
             }
             let gone = !self.entities.contains(run.druid)
                 || !self.wears_effect(run.druid, EffectId::LONE_DRUID_TRUE_FORM);

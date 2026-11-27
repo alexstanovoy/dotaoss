@@ -367,6 +367,26 @@ impl World {
     }
 
     /// Per-tick pass for Rubick's lifts, bolts, Spell Steal flights, layouts and passives.
+    /// Drops everything Rubick's kit holds of a unit that is reset or leaves the match: its
+    /// permanent Curiosity from kills, its charges and the charges watching it, its last
+    /// stealable spell, its stolen cooldowns, its steals in flight, its lifts and its bolts.
+    pub(crate) fn teardown_rubick(&mut self, unit: Entity) {
+        let state = &mut self.rubick;
+        state.kills.retain(|kills| kills.holder != unit);
+        state
+            .curiosity
+            .retain(|charge| charge.holder != unit && charge.from != unit);
+        state.sources.retain(|source| source.caster != unit);
+        state.history.retain(|held| held.thief != unit);
+        state
+            .flights
+            .retain(|flight| flight.thief != unit && flight.donor != unit);
+        state
+            .lifts
+            .retain(|lift| lift.caster != unit && lift.target != unit);
+        state.fade_bolts.retain(|chain| chain.caster != unit);
+    }
+
     pub(crate) fn tick_rubick(&mut self) {
         self.forget_vanished_rubick_units();
         self.tick_telekinesis();
@@ -376,10 +396,11 @@ impl World {
         self.sync_curiosity();
     }
 
-    /// Lifts, bolts and Curiosity charges whose units left the world end with them.
+    /// Lifts, bolts, Curiosity charges and kill stacks whose units left the world end with them.
     fn forget_vanished_rubick_units(&mut self) {
         let world = &self.entities;
         let state = &mut self.rubick;
+        state.kills.retain(|kills| world.contains(kills.holder));
         state
             .lifts
             .retain(|lift| world.contains(lift.caster) && world.contains(lift.target));

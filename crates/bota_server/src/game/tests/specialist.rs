@@ -1509,3 +1509,41 @@ fn a_tempest_double_that_falls_mid_channel_leaves_no_teleport_behind() {
     assert!(fx.world.body_teleport.iter().next().is_none());
     assert!(fx.world.teleport_views(Some(Team::Radiant)).is_empty());
 }
+
+/// A body that lives and dies with others (an Ability Draft Meepo casting Primal Split) is
+/// never substituted: its group's shared death needs it where it stands.
+#[test]
+fn substitution_refuses_an_original_with_linked_death() {
+    let mut f = HeroTestFixture::new(HeroId::AXE, 300);
+    let clone = linked_clone(&mut f, 0);
+    assert!(f.world.register_linked_death(
+        1,
+        DeathGroup {
+            main: f.hero,
+            members: vec![clone]
+        }
+    ));
+    let spirit = f
+        .world
+        .spawn_creep(&bota_core::MELEE_CREEP, Team::Radiant, f.mid, 0, 0);
+    assert!(f.world.set_hero_body_role(
+        spirit,
+        HeroBodyRole::PrimalSplitSpirit {
+            main: f.hero,
+            priority: 0,
+            carries_auras: false,
+        }
+    ));
+    f.world.settle();
+    assert!(!f.world.substitute_entity(SubstitutionGroup {
+        original: f.hero,
+        alternatives: vec![spirit],
+        priority_order: vec![spirit],
+        expires_at: f.world.tick + 1,
+    }));
+    assert_eq!(
+        f.world.pos(f.hero),
+        Some(f.mid),
+        "the original stays in place"
+    );
+}

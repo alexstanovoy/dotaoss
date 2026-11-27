@@ -239,6 +239,11 @@ impl World {
             return false;
         }
         self.revert_morph(caster);
+        // A form the match has no room to remember could never be reverted: refuse it before
+        // the book or the HUD changes.
+        if self.morphling.forms.len() >= MAX_MORPHLINGS {
+            return false;
+        }
         let copied = self.morph_copies(uc.target);
         let Some(own_hud) = self.own_hud_with_toggle(caster) else {
             return false;
@@ -276,9 +281,6 @@ impl World {
         let duration = self.lv_ticks(caster, &d::MORPHLING_REPLICATE_V.duration, level);
         let worn = own_mod(Ef::MORPH, StatDelta::ZERO, ModFlags::NONE);
         self.apply_ability_mod(caster, worn, Some(caster), Ab::MORPH, Some(duration));
-        if self.morphling.forms.len() >= MAX_MORPHLINGS {
-            return true;
-        }
         let expires_at = self.tick + duration;
         self.morphling.forms.push(MorphForm {
             owner: caster,
@@ -400,7 +402,8 @@ impl World {
         self.edit_ability_book(caster, |book| book.set_hud_slots(hud))
     }
 
-    /// Ends a Morph: the copied abilities leave the book and Morph returns to its slot.
+    /// Ends a Morph: the copied abilities leave the book, taking what they left on Morphling with
+    /// them ([`World::on_ability_lost`]), and Morph returns to its slot.
     pub(crate) fn revert_morph(&mut self, unit: Entity) {
         let Some(at) = self
             .morphling
@@ -425,7 +428,7 @@ impl World {
         {
             own[slot] = Some(morph);
         }
-        self.edit_ability_book(unit, |book| {
+        self.edit_ability_book_losing(unit, |book| {
             book.remove_grants(|source| matches!(source, SlotProvenance::MorphedOverlay { .. }));
             book.set_hud_slots(own)
         });

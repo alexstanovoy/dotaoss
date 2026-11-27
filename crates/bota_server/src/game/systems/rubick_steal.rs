@@ -389,7 +389,7 @@ impl World {
     }
 
     /// Writes a stolen spell into `thief`'s book for Spell Steal's duration, its donor's orb
-    /// levels with it.
+    /// levels with it; whatever the steal replaces is lost ([`World::on_ability_lost`]).
     pub(crate) fn grant_stolen_spell(
         &mut self,
         thief: Entity,
@@ -416,8 +416,8 @@ impl World {
             .remembered_ready_at(thief, ability)
             .map_or(0, |ready_at| ready_at.saturating_sub(self.tick));
         let scepter = self.has_scepter(thief);
-        let granted =
-            self.edit_ability_book(thief, |book| restock_stolen(book, spell, cooldown, scepter));
+        let granted = self
+            .edit_ability_book_losing(thief, |book| restock_stolen(book, spell, cooldown, scepter));
         self.lay_out_spell_steal(thief);
         granted
     }
@@ -457,7 +457,7 @@ impl World {
         let stolen = (0..book.slots.len())
             .any(|at| matches!(book.provenance(at), SlotProvenance::Stolen { .. }));
         if stolen && !self.alive(unit) {
-            self.edit_ability_book(unit, |book| {
+            self.edit_ability_book_losing(unit, |book| {
                 book.remove_grants(|source| matches!(source, SlotProvenance::Stolen { .. }));
                 true
             });

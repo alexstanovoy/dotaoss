@@ -767,11 +767,68 @@ impl crate::game::World {
             .collect();
         let tick = self.tick;
         for unit in due {
-            self.edit_ability_book(unit, |book| {
+            self.edit_ability_book_losing(unit, |book| {
                 book.expire_grants(tick);
                 true
             });
         }
+    }
+
+    /// [`World::edit_ability_book`], then [`World::on_ability_lost`] for every ability the
+    /// edit took out of the book: what a grant that ends or is replaced must leave behind.
+    pub(crate) fn edit_ability_book_losing(
+        &mut self,
+        unit: crate::game::Entity,
+        edit: impl FnOnce(&mut AbilityBook) -> bool,
+    ) -> bool {
+        let held = |world: &Self| -> Vec<AbilityId> {
+            world.abilities.get(unit).map_or_else(Vec::new, |book| {
+                book.slots.iter().map(|held| held.id).collect()
+            })
+        };
+        let before = held(self);
+        if !self.edit_ability_book(unit, edit) {
+            return false;
+        }
+        let after = held(self);
+        for lost in before.into_iter().filter(|id| !after.contains(id)) {
+            self.on_ability_lost(unit, lost);
+        }
+        true
+    }
+
+    /// What leaves with an ability a body no longer holds (a Morph reverted, a stolen spell let
+    /// go or run out): the effects it owns that end with the spell, the timerless modifiers it
+    /// laid on its holder (an orb's instances, Kez's stance, a toggle's aura), and the kit
+    /// state they stood for, so no kit modifier outlives the ability that explains it.
+    pub(crate) fn on_ability_lost(&mut self, unit: crate::game::Entity, ability: AbilityId) {
+        use bota_core::heroes::invoker::ORBS;
+        use bota_proto::Inflictor;
+        self.teardown_unit_combat_state(unit, crate::game::TeardownReason::SpellLost(ability));
+        let removed =
+            self.remove_modifiers_where(unit, crate::game::RemovalReason::Removed, |held| {
+                held.source == Some(unit)
+                    && held.inflictor == Some(Inflictor::Ability(ability))
+                    && held.ticks_left.is_none()
+            });
+        if ORBS.contains(&ability) {
+            if ORBS.iter().all(|&orb| self.carried_level(unit, orb) == 0) {
+                self.invoker.rings.retain(|ring| ring.owner != unit);
+            }
+            self.refresh_orb_modifiers(unit);
+        } else if removed > 0 {
+            self.ensure_stats(unit);
+        }
+        debug_assert!(
+            self.modifiers
+                .get(unit)
+                .is_none_or(|on| on.active().all(|held| {
+                    held.source != Some(unit)
+                        || held.inflictor != Some(Inflictor::Ability(ability))
+                        || held.ticks_left.is_some()
+                })),
+            "a timerless modifier outlived the ability it came from"
+        );
     }
 
     pub(crate) fn ability_order_epoch(&self, unit: crate::game::Entity, mut order: Order) -> u32 {
