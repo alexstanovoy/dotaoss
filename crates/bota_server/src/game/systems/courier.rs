@@ -442,17 +442,15 @@ impl World {
         false
     }
 
-    /// Moves what a courier holds into whatever room its owner has.
+    /// Moves what a courier holds into whatever room its owner has. A stack with no room stays
+    /// aboard and the rest still go (build 6997: with a full bag and stash, a scroll behind a
+    /// Branch reaches the scroll slot).
     fn hand_over(&mut self, courier: Entity, owner: Entity) -> bool {
         let mut transferred = false;
         for at in 0..rules::INVENTORY_SLOTS {
-            if self.held_in_bag(courier, at).is_none() {
-                continue;
+            if self.held_in_bag(courier, at).is_some() && self.pass_on(courier, at, owner) {
+                transferred = true;
             }
-            if !self.pass_on(courier, at, owner) {
-                break;
-            }
-            transferred = true;
         }
         transferred
     }

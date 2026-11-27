@@ -637,6 +637,38 @@ fn what_an_owner_has_no_room_for_goes_back_to_the_stash() {
     assert_eq!(held(&world, courier), 0, "and the courier is empty again");
 }
 
+#[test]
+fn a_scroll_behind_a_stack_the_owner_has_no_room_for_still_reaches_the_scroll_slot() {
+    let (mut world, hero, courier) = a_match();
+    let branch = ItemStack {
+        charges: 1,
+        ..a_stack_of(ItemId::IRON_BRANCH, 0)
+    };
+    let scroll = ItemStack {
+        charges: 1,
+        ..a_stack_of(ItemId::TOWN_PORTAL_SCROLL, 0)
+    };
+    let bag = world.inventory.get_mut(hero).expect("has a bag");
+    bag.slots.fill(Some(branch));
+    bag.town_portal = Some(None);
+    let cargo = world.inventory.get_mut(courier).expect("carries");
+    cargo.slots[0] = Some(branch);
+    cargo.slots[1] = Some(scroll);
+    world.transform.get_mut(hero).expect("standing").pos = rules::DEMO_LANE_CORNERS[1];
+    assert!(world.courier_deliver(courier));
+    step_until(&mut world, 900, |world| {
+        world
+            .inventory
+            .get(hero)
+            .is_some_and(|bag| bag.town_portal.flatten().is_some())
+    });
+    let delivered = world.inventory.get(hero).expect("has a bag").town_portal;
+    assert_eq!(
+        delivered.flatten().map(|stack| stack.id),
+        Some(ItemId::TOWN_PORTAL_SCROLL)
+    );
+}
+
 /// A match world, its hero and its courier, before any tick has run.
 /// A Radiant courier on open ground and a Dire unit of a kind beside it,
 /// settled and one tick on.
