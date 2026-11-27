@@ -1327,59 +1327,91 @@ impl World {
         if let Some(reason) = self.cast_blocked(unit, ability, def) {
             return Err(reason);
         }
+        if let Some(res) = self.check_cast_shortcuts(unit, seat, ability, target) {
+            return res;
+        }
+        let (adjusted, flags) = self.check_cast_aim(unit, seat, ability, def, target)?;
+        if let Target::Unit(target_id)
+        | Target::VectorUnit {
+            unit: target_id, ..
+        } = adjusted
+        {
+            if flags.scepter_totem {
+                return self.check_cast_mana(unit, ability);
+            }
+            self.check_cast_unit_target(unit, seat, ability, def, target_id, flags)?;
+        }
+        self.check_cast_mana(unit, ability)
+    }
+
+    fn check_cast_mana(
+        &self,
+        unit: Entity,
+        ability: crate::game::AbilityState,
+    ) -> Result<(), RejectReason> {
+        if self.short_of_mana_for_cast(unit, ability) {
+            Err(RejectReason::NotEnoughMana)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn check_cast_shortcuts(
+        &self,
+        unit: Entity,
+        seat: &Seat,
+        ability: crate::game::AbilityState,
+        target: &Target,
+    ) -> Option<Result<(), RejectReason>> {
         if bota_core::relocate_fountain_target(ability.id, target, wire_id(unit)) {
-            return if self.short_of_mana_for_cast(unit, ability) {
-                Err(RejectReason::NotEnoughMana)
-            } else {
-                Ok(())
-            };
+            return Some(self.check_cast_mana(unit, ability));
         }
         if ability.id == bota_proto::AbilityId::REINCARNATION {
             if !matches!(target, Target::None)
                 && !matches!(target, Target::Unit(id) if *id == wire_id(unit))
             {
-                return Err(RejectReason::WrongTargetKind);
+                return Some(Err(RejectReason::WrongTargetKind));
             }
-            return if self.short_of_mana_for_cast(unit, ability) {
-                Err(RejectReason::NotEnoughMana)
-            } else {
-                Ok(())
-            };
+            return Some(self.check_cast_mana(unit, ability));
         }
         if ability.id == bota_proto::AbilityId::DARK_PORTAL
             && matches!(target, Target::Unit(id) if *id == wire_id(unit))
         {
-            return if self.short_of_mana_for_cast(unit, ability) {
-                Err(RejectReason::NotEnoughMana)
-            } else {
-                Ok(())
-            };
+            return Some(self.check_cast_mana(unit, ability));
         }
         if ability.id == bota_proto::AbilityId::KEEN_TELEPORT {
-            return self.check_keen_teleport_cast(unit, seat, ability, target);
+            return Some(self.check_keen_teleport_cast(unit, seat, ability, target));
         }
         if ability.id == bota_proto::AbilityId::SUPERNOVA
             && let Target::Unit(id) = target
         {
             if !self.has_scepter(unit) {
-                return Err(RejectReason::WrongTargetKind);
+                return Some(Err(RejectReason::WrongTargetKind));
             }
-            let ally = self.seen_by(seat, *id)?;
-            if !self.supernova_ally_target(unit, ally) {
-                return Err(RejectReason::WrongTargetKind);
-            }
-            return if self.short_of_mana_for_cast(unit, ability) {
-                Err(RejectReason::NotEnoughMana)
-            } else {
-                Ok(())
+            let ally = match self.seen_by(seat, *id) {
+                Ok(ally) => ally,
+                Err(reason) => return Some(Err(reason)),
             };
+            if !self.supernova_ally_target(unit, ally) {
+                return Some(Err(RejectReason::WrongTargetKind));
+            }
+            return Some(self.check_cast_mana(unit, ability));
         }
+        None
+    }
+
+    fn check_cast_aim(
+        &self,
+        unit: Entity,
+        seat: &Seat,
+        ability: crate::game::AbilityState,
+        def: &bota_core::AbilityDef,
+        target: &Target,
+    ) -> Result<(Target, CastAimFlags), RejectReason> {
         let scepter_totem = ability.id == bota_proto::AbilityId::ENCHANT_TOTEM
             && self.has_scepter(unit)
-            && matches!(target, Target::None | Target::Pos(_))
-            || (ability.id == bota_proto::AbilityId::ENCHANT_TOTEM
-                && self.has_scepter(unit)
-                && matches!(target, Target::Unit(id) if *id == wire_id(unit)));
+            && (matches!(target, Target::None | Target::Pos(_))
+                || matches!(target, Target::Unit(id) if *id == wire_id(unit)));
         let scepter_gush_point = ability.id == bota_proto::AbilityId::GUSH
             && self.has_scepter(unit)
             && matches!(target, Target::Pos(_));
@@ -1392,163 +1424,175 @@ impl World {
         let scepter_eclipse =
             ability.id == bota_proto::AbilityId::ECLIPSE && self.has_scepter(unit);
         let dead_shot_tree = ability.id == bota_proto::AbilityId::DEAD_SHOT
-            && matches!(target, Target::Pos(p) if self.trees.nearest(*p, bota_core::rules::units(150)).is_some());
-        let target = &self.ability_cast_target(unit, ability.id, *target);
+            && matches!(target, Target::Pos(p) if self
+                .known_world(seat.team)
+                .nearest_known_tree(*p, bota_core::rules::units(150))
+                .is_some());
+        let adjusted = self.ability_cast_target(unit, ability.id, *target);
         let scepter_vortex = ability.id == bota_proto::AbilityId::ELECTRIC_VORTEX
             && self.has_scepter(unit)
-            && matches!(target, Target::None);
+            && matches!(adjusted, Target::None);
         let remnant_in_place =
-            ability.id == bota_proto::AbilityId::STATIC_REMNANT && matches!(target, Target::None);
+            ability.id == bota_proto::AbilityId::STATIC_REMNANT && matches!(adjusted, Target::None);
         let shard_overload = ability.id == bota_proto::AbilityId::OVERLOAD
             && self.has_shard(unit)
-            && matches!(target, Target::None);
-        if !scepter_totem
-            && !scepter_gush_point
-            && !scepter_gaze_point
-            && !tricks_ally_cast
-            && !scepter_eclipse
-            && !dead_shot_tree
-            && !scepter_vortex
-            && !remnant_in_place
-            && !shard_overload
-            && !bota_core::trap_cursor_cast(ability.id, ability.auto_cast, target)
-            && !bota_core::ability_aimed_right(def, target)
-        {
+            && matches!(adjusted, Target::None);
+        let allowed = scepter_totem
+            || scepter_gush_point
+            || scepter_gaze_point
+            || tricks_ally_cast
+            || scepter_eclipse
+            || dead_shot_tree
+            || scepter_vortex
+            || remnant_in_place
+            || shard_overload
+            || bota_core::trap_cursor_cast(ability.id, ability.auto_cast, &adjusted)
+            || bota_core::ability_aimed_right(def, &adjusted);
+        if !allowed {
             return Err(RejectReason::WrongTargetKind);
         }
         if ability.id == bota_proto::AbilityId::TREE_DANCE
-            && self.tree_dance_target(unit, *target).is_none()
+            && self.tree_dance_target(unit, adjusted).is_none()
         {
             return Err(RejectReason::UnknownTarget);
         }
-        if let Target::Unit(target) | Target::VectorUnit { unit: target, .. } = target {
-            if scepter_totem {
-                return if self.short_of_mana_for_cast(unit, ability) {
-                    Err(RejectReason::NotEnoughMana)
-                } else {
-                    Ok(())
-                };
-            }
-            let mark = self.seen_by(seat, *target).or_else(|reason| {
-                self.of_wire(*target)
-                    .filter(|&mark| self.knows_disrupted_target(unit, ability.id, mark))
-                    .ok_or(reason)
-            })?;
-            if self.refuses_immune_target(def, Target::Unit(*target)) {
-                return Err(RejectReason::WrongTargetKind);
-            }
-            if !self.marci_unit_target_allowed(unit, ability.id, mark) {
-                return Err(RejectReason::WrongTargetKind);
-            }
-            if ability.id == bota_proto::AbilityId::DOOM
-                && ((mark == unit && !self.has_scepter(unit))
-                    || (mark != unit && self.team.get(mark) == self.team.get(unit)))
-            {
-                return Err(RejectReason::WrongTargetKind);
-            }
-            if ability.id == bota_proto::AbilityId::NIGHTMARE
-                && self.team.get(unit) == self.team.get(mark)
-                && self.is_debuff_immune(mark)
-            {
-                return Err(RejectReason::WrongTargetKind);
-            }
-            if ability.id == bota_proto::AbilityId::SUNDER && self.sunder_target_immune(mark) {
-                return Err(RejectReason::WrongTargetKind);
-            }
-            if !self.valid_disruption_target(unit, ability.id, mark) {
-                return Err(RejectReason::WrongTargetKind);
-            }
-            if ability.id == bota_proto::AbilityId::SPROUT
-                && self.def.get(mark).is_some_and(|def| def.0.ancient)
-            {
-                return Err(RejectReason::WrongTargetKind);
-            }
-            if (ability.id == bota_proto::AbilityId::MANA_DRAIN
+        Ok((
+            adjusted,
+            CastAimFlags {
+                scepter_totem,
+                tricks_ally_cast,
+                scepter_eclipse,
+            },
+        ))
+    }
+
+    fn check_cast_unit_target(
+        &self,
+        unit: Entity,
+        seat: &Seat,
+        ability: crate::game::AbilityState,
+        def: &bota_core::AbilityDef,
+        target: bota_proto::EntityId,
+        flags: CastAimFlags,
+    ) -> Result<(), RejectReason> {
+        let mark = self.seen_by(seat, target).or_else(|reason| {
+            self.of_wire(target)
+                .filter(|&mark| self.knows_disrupted_target(unit, ability.id, mark))
+                .ok_or(reason)
+        })?;
+        if self.refuses_immune_target(def, Target::Unit(target))
+            || !self.marci_unit_target_allowed(unit, ability.id, mark)
+            || !self.valid_disruption_target(unit, ability.id, mark)
+        {
+            return Err(RejectReason::WrongTargetKind);
+        }
+        if ability.id == bota_proto::AbilityId::DOOM
+            && ((mark == unit && !self.has_scepter(unit))
+                || (mark != unit && self.team.get(mark) == self.team.get(unit)))
+        {
+            return Err(RejectReason::WrongTargetKind);
+        }
+        if (ability.id == bota_proto::AbilityId::NIGHTMARE
+            && self.team.get(unit) == self.team.get(mark)
+            && self.is_debuff_immune(mark))
+            || (ability.id == bota_proto::AbilityId::SUNDER && self.sunder_target_immune(mark))
+            || (ability.id == bota_proto::AbilityId::SPROUT
+                && self.def.get(mark).is_some_and(|def| def.0.ancient))
+            || ((ability.id == bota_proto::AbilityId::MANA_DRAIN
                 || ability.id == bota_proto::AbilityId::BLINK_STRIKE
                 || ability.id == bota_proto::AbilityId::PHANTOM_STRIKE
-                || tricks_ally_cast)
-                && mark == unit
-            {
-                return Err(RejectReason::WrongTargetKind);
-            }
-            if mark != unit
+                || flags.tricks_ally_cast)
+                && mark == unit)
+            || (mark != unit
                 && self.team.get(mark) == Some(&seat.team)
-                && self.blocks_ally_targeting(mark)
-            {
-                return Err(RejectReason::WrongTargetKind);
-            }
-            if matches!(
-                ability.id,
-                bota_proto::AbilityId::FROST_SHIELD | bota_proto::AbilityId::DEATH_CHARGE
-            ) && !self.valid_lich_friendly_target(unit, ability.id, mark)
-            {
-                return Err(RejectReason::WrongTargetKind);
-            }
-            if matches!(
+                && self.blocks_ally_targeting(mark))
+        {
+            return Err(RejectReason::WrongTargetKind);
+        }
+        self.check_cast_unit_team_and_aim(unit, seat, ability, def, mark, flags)
+    }
+
+    fn check_cast_unit_team_and_aim(
+        &self,
+        unit: Entity,
+        seat: &Seat,
+        ability: crate::game::AbilityState,
+        def: &bota_core::AbilityDef,
+        mark: Entity,
+        flags: CastAimFlags,
+    ) -> Result<(), RejectReason> {
+        if (matches!(
+            ability.id,
+            bota_proto::AbilityId::FROST_SHIELD | bota_proto::AbilityId::DEATH_CHARGE
+        ) && !self.valid_lich_friendly_target(unit, ability.id, mark))
+            || (matches!(
                 ability.id,
                 bota_proto::AbilityId::BLOODLUST | bota_proto::AbilityId::FIRE_SHIELD
-            ) && !self.valid_ogre_friendly_target(unit, ability.id, mark)
-            {
-                return Err(RejectReason::WrongTargetKind);
-            }
-            if ability.id == bota_proto::AbilityId::DEATH_PACT
+            ) && !self.valid_ogre_friendly_target(unit, ability.id, mark))
+            || (ability.id == bota_proto::AbilityId::DEATH_PACT
                 && !self.valid_death_pact_target(
                     unit,
                     mark,
                     usize::from(ability.level.saturating_sub(1)),
-                )
-            {
-                return Err(RejectReason::WrongTargetKind);
-            }
-            if tricks_ally_cast || scepter_eclipse {
-                let is_ally = self.team.get(mark) == Some(&seat.team);
-                let ok_kind = self.kind.get(mark).is_some_and(|&k| {
-                    if scepter_eclipse {
-                        bota_core::TargetFilter::HEROES_AND_BASIC.takes(k, true)
-                    } else {
-                        def.targets.takes(k, true)
-                    }
-                });
-                if !is_ally || !ok_kind {
-                    return Err(RejectReason::WrongTargetKind);
-                }
-            } else if !self.can_swallow_ally(unit, ability.id, mark)
-                && !self.can_frostbite_own_clone(unit, ability.id, mark)
-                && !self.can_target_own_ice_spire(unit, ability.id, mark)
-                && !(ability.id == bota_proto::AbilityId::DEATH_PACT
-                    && self.is_skeleton_archer(mark))
-            {
-                if def.at_an_enemy
-                    && !self.hostile_spell_target(unit, ability.id, mark)
-                    && !(self.foes(unit, mark) && self.can_target_disrupted(ability.id, mark))
-                {
-                    return Err(RejectReason::WrongTargetKind);
-                }
-                if bota_core::ability_data(def.key)
-                    .is_some_and(|d| d.target_team == Some(bota_core::TargetTeam::Friendly))
-                    && self.team.get(mark) != Some(&seat.team)
-                {
-                    return Err(RejectReason::WrongTargetKind);
-                }
-                let scepter_storm_bolt = ability.id == bota_proto::AbilityId::STORM_BOLT
-                    && self.has_scepter(unit)
-                    && self
-                        .kind
-                        .get(mark)
-                        .is_some_and(|&k| def.targets.takes(k, false));
-                let talent_arcane_bolt = ability.id == bota_proto::AbilityId::ARCANE_BOLT
-                    && self.lv_int(unit, &SKYWRATH_MAGE_ARCANE_BOLT_V.pierce_spell_immunity, 0) > 0
-                    && self
-                        .kind
-                        .get(mark)
-                        .is_some_and(|&k| def.targets.takes(k, false));
-                if !scepter_storm_bolt && !talent_arcane_bolt && !self.aimable(unit, def, mark) {
-                    return Err(RejectReason::WrongTargetKind);
-                }
-            }
+                ))
+        {
+            return Err(RejectReason::WrongTargetKind);
         }
-        if self.short_of_mana_for_cast(unit, ability) {
-            return Err(RejectReason::NotEnoughMana);
+        if flags.tricks_ally_cast || flags.scepter_eclipse {
+            let is_ally = self.team.get(mark) == Some(&seat.team);
+            let ok_kind = self.kind.get(mark).is_some_and(|&k| {
+                if flags.scepter_eclipse {
+                    bota_core::TargetFilter::HEROES_AND_BASIC.takes(k, true)
+                } else {
+                    def.targets.takes(k, true)
+                }
+            });
+            return if is_ally && ok_kind {
+                Ok(())
+            } else {
+                Err(RejectReason::WrongTargetKind)
+            };
+        }
+        if self.can_swallow_ally(unit, ability.id, mark)
+            || self.can_frostbite_own_clone(unit, ability.id, mark)
+            || self.can_target_own_ice_spire(unit, ability.id, mark)
+            || (ability.id == bota_proto::AbilityId::DEATH_PACT && self.is_skeleton_archer(mark))
+        {
+            return Ok(());
+        }
+        if (def.at_an_enemy
+            && !self.hostile_spell_target(unit, ability.id, mark)
+            && !(self.foes(unit, mark) && self.can_target_disrupted(ability.id, mark)))
+            || (bota_core::ability_data(def.key)
+                .is_some_and(|d| d.target_team == Some(bota_core::TargetTeam::Friendly))
+                && self.team.get(mark) != Some(&seat.team))
+        {
+            return Err(RejectReason::WrongTargetKind);
+        }
+        self.check_cast_unit_aimable(unit, ability, def, mark)
+    }
+
+    fn check_cast_unit_aimable(
+        &self,
+        unit: Entity,
+        ability: crate::game::AbilityState,
+        def: &bota_core::AbilityDef,
+        mark: Entity,
+    ) -> Result<(), RejectReason> {
+        let scepter_storm_bolt = ability.id == bota_proto::AbilityId::STORM_BOLT
+            && self.has_scepter(unit)
+            && self
+                .kind
+                .get(mark)
+                .is_some_and(|&k| def.targets.takes(k, false));
+        let talent_arcane_bolt = ability.id == bota_proto::AbilityId::ARCANE_BOLT
+            && self.lv_int(unit, &SKYWRATH_MAGE_ARCANE_BOLT_V.pierce_spell_immunity, 0) > 0
+            && self
+                .kind
+                .get(mark)
+                .is_some_and(|&k| def.targets.takes(k, false));
+        if !scepter_storm_bolt && !talent_arcane_bolt && !self.aimable(unit, def, mark) {
+            return Err(RejectReason::WrongTargetKind);
         }
         Ok(())
     }
@@ -1707,8 +1751,8 @@ impl World {
             Target::None => Ok(()),
             Target::Vector { .. } | Target::VectorUnit { .. } => Err(RejectReason::WrongTargetKind),
             Target::Pos(pos) => self
-                .clearance
-                .stands_clear(*pos)
+                .known_world(seat.team)
+                .stands_clear_known(*pos)
                 .then_some(())
                 .ok_or(RejectReason::ClosedGround),
             Target::Unit(target) => {
@@ -1791,9 +1835,10 @@ impl World {
             return Err(RejectReason::NotReady);
         }
         if aim == bota_proto::Aim::Building
-            && def
-                .scroll()
-                .is_none_or(|scroll| self.scroll_destination(unit, *target, scroll).is_none())
+            && def.scroll().is_none_or(|scroll| {
+                self.scroll_destination_known(seat.team, unit, *target, scroll)
+                    .is_none()
+            })
         {
             return Err(RejectReason::WrongTargetKind);
         }
@@ -1953,6 +1998,63 @@ fn inventory_transaction(order: Order) -> bool {
 /// purchases given before it on the same tick leave. `CraftNeutral` depends
 /// only on the neutral knob, clock, Madstone, and offer (not the 6-slot bag
 /// or gold), so it validates at the door in [`World::check_incoming_order`].
+/// FoW-safe read facade over [`World`] for synchronous order admission.
+/// Exposes only team-known forest, terrain, and clearance queries so order
+/// rejection cannot act as an oracle for fogged tree cuts, plantings, or fissures.
+#[derive(Clone, Copy)]
+pub(crate) struct TeamKnownWorld<'a> {
+    world: &'a World,
+    team: Team,
+}
+
+impl<'a> TeamKnownWorld<'a> {
+    pub(crate) fn new(world: &'a World, team: Team) -> Self {
+        Self { world, team }
+    }
+
+    /// Nearest tree known to `self.team` within `radius` of `pos`.
+    pub(crate) fn nearest_known_tree(
+        &self,
+        pos: bota_proto::Vec2,
+        radius: bota_proto::Fixed,
+    ) -> Option<(bota_proto::Vec2, Option<u32>)> {
+        self.world.trees.nearest_known(self.team, pos, radius)
+    }
+
+    /// Whether `pos` is clear according to static terrain, standing structures,
+    /// and the forest as `self.team` last saw it (never live fogged trees).
+    pub(crate) fn stands_clear_known(&self, pos: bota_proto::Vec2) -> bool {
+        let tree_radius = bota_core::rules::units(bota_core::rules::TREE_RADIUS);
+        self.world.clearance.walkable(pos)
+            && self.world.tree_clearance.stands_clear(pos)
+            && self.nearest_known_tree(pos, tree_radius).is_none()
+    }
+
+    /// Whether `body` can land at `pos` according to static terrain, standing
+    /// structures, base blockers, and team-known trees (never fogged trees or
+    /// fogged Earthshaker fissures).
+    pub(crate) fn landing_clear_known(
+        &self,
+        body: crate::game::LandingBody,
+        pos: bota_proto::Vec2,
+    ) -> bool {
+        self.stands_clear_known(pos) && self.world.map_placement_clear(body, pos)
+    }
+}
+
+impl World {
+    pub(crate) fn known_world(&self, team: Team) -> TeamKnownWorld<'_> {
+        TeamKnownWorld::new(self, team)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CastAimFlags {
+    scepter_totem: bool,
+    tricks_ally_cast: bool,
+    scepter_eclipse: bool,
+}
+
 fn inventory_dependent(order: Order) -> bool {
     !matches!(order, Order::CraftNeutral { .. })
         && (inventory_transaction(order)

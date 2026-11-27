@@ -30,6 +30,36 @@ impl World {
         target: Target,
         scroll: Scroll,
     ) -> Option<(Entity, Vec2)> {
+        let (building, aim) = self.scroll_building_and_aim(user, target, scroll)?;
+        Some((building, self.open_landing_for(user, aim)?))
+    }
+
+    /// FoW-safe scroll destination check for synchronous order admission:
+    /// evaluates landing clearance against static terrain, standing structures,
+    /// base blockers, and team-known trees without reading fogged trees or fissures.
+    pub(crate) fn scroll_destination_known(
+        &self,
+        team: Team,
+        user: Entity,
+        target: Target,
+        scroll: Scroll,
+    ) -> Option<(Entity, Vec2)> {
+        let (building, aim) = self.scroll_building_and_aim(user, target, scroll)?;
+        Some((building, self.open_landing_known(team, user, aim)?))
+    }
+
+    pub(crate) fn open_landing_known(&self, team: Team, unit: Entity, aim: Vec2) -> Option<Vec2> {
+        let known = self.known_world(team);
+        let body = self.landing_body(unit);
+        self.search_landing(aim, |at| known.landing_clear_known(body, at))
+    }
+
+    fn scroll_building_and_aim(
+        &self,
+        user: Entity,
+        target: Target,
+        scroll: Scroll,
+    ) -> Option<(Entity, Vec2)> {
         let side = self.team.get(user).copied()?;
         let fountain = fountain_pos(self.map, side);
         let (building, clicked) = if target == Target::None {
@@ -46,7 +76,7 @@ impl World {
             self.teleport_anchor(target, |entity| self.takes_scroll_from(user, entity, side))?
         };
         let aim = self.scroll_aim(user, building, clicked, scroll)?;
-        Some((building, self.open_landing_for(user, aim)?))
+        Some((building, aim))
     }
 
     /// Whether an entity is a standing building of `side` a scroll carries to.
@@ -171,13 +201,18 @@ impl World {
 
     /// Whether the body's team and movement capability permit this field.
     pub(crate) fn field_placement_clear(&self, body: LandingBody, at: Vec2) -> bool {
+        self.map_placement_clear(body, at)
+    }
+
+    /// Static map base-blocker clearance check without reading live trees or fissures.
+    pub(crate) fn map_placement_clear(&self, body: LandingBody, at: Vec2) -> bool {
         body.pathing_flight
             || Obstacles {
-                field: &self.clearance,
+                field: &self.tree_clearance,
                 extra: &[],
                 base_blockers: self.map.base_blockers,
                 team: body.team,
-                fissures: &self.fissures,
+                fissures: &[],
                 skip_fissure_of: None,
             }
             .map_fits(at, body.radius + LANDING_MARGIN)

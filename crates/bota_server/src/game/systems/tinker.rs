@@ -529,8 +529,12 @@ impl World {
         level: u8,
         target: Target,
     ) -> bool {
-        self.keen_destination(caster, usize::from(level.saturating_sub(1)), target)
-            .is_some()
+        let Some((side, _, aim)) =
+            self.keen_anchor_and_aim(caster, usize::from(level.saturating_sub(1)), target)
+        else {
+            return false;
+        };
+        self.open_landing_known(side, caster, aim).is_some()
     }
 
     fn keen_destination(
@@ -539,6 +543,17 @@ impl World {
         level: usize,
         target: Target,
     ) -> Option<(Entity, Vec2)> {
+        let (_, anchor, aim) = self.keen_anchor_and_aim(caster, level, target)?;
+        self.open_landing_for(caster, aim)
+            .map(|landing| (anchor, landing))
+    }
+
+    fn keen_anchor_and_aim(
+        &self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+    ) -> Option<(Team, Entity, Vec2)> {
         let side = *self.team.get(caster)?;
         let eligible = |unit| self.eligible_keen_tp_target(caster, side, level, unit);
         let (anchor, clicked) = self.teleport_anchor(target, eligible)?;
@@ -550,8 +565,7 @@ impl World {
             scroll.min_distance,
             scroll.max_distance,
         )?;
-        self.open_landing_for(caster, aim)
-            .map(|landing| (anchor, landing))
+        Some((side, anchor, aim))
     }
 
     pub(crate) fn keen_teleport_begins(
