@@ -1,7 +1,7 @@
 //! Who a unit picks to attack when nobody told it.
 
 use bota_core::{
-    Pierces, PriorityOrder, ability_def, class_rank, deniable, isqrt64, kind_def, pick_target,
+    Pierces, PriorityOrder, ability_def, class_rank, deniable, isqrt64, kind_def, rules,
 };
 use bota_proto::{AbilityId, Fixed, Team, UnitKind, Vec2};
 
@@ -14,6 +14,39 @@ pub struct Candidates {
     spots: Spots<Entity>,
     /// The largest bound radius of any entity laid, in raw units.
     widest: i64,
+}
+
+/// Only the nearest candidate of each behaviour in the best class can win.
+fn nearest_by_behaviour<Key: Copy + Ord>(
+    found: impl Iterator<Item = (u8, i64, Key)>,
+    behaviour: impl Fn(Key) -> u8,
+) -> Option<Key> {
+    let mut best_class = u8::MAX;
+    let mut nearest = [None; 3];
+    for (class, distance, other) in found {
+        if class > best_class {
+            continue;
+        }
+        if class < best_class {
+            best_class = class;
+            nearest.fill(None);
+        }
+        let candidate = (distance, other);
+        let best = &mut nearest[usize::from(behaviour(other))];
+        if best.is_none_or(|held| candidate < held) {
+            *best = Some(candidate);
+        }
+    }
+    let closest = nearest
+        .iter()
+        .flatten()
+        .map(|&(distance, _)| distance)
+        .min()?;
+    let tied = closest + i64::from(rules::units(rules::AGGRO_TIE_RANGE).raw);
+    nearest
+        .into_iter()
+        .flatten()
+        .find_map(|(distance, other)| (distance <= tied).then_some(other))
 }
 
 impl World {
@@ -262,25 +295,23 @@ impl World {
     ) -> Option<Entity> {
         let side = self.team.get(seeker).copied()?;
         let at = self.pos(seeker)?;
-        let mut found: Vec<(u8, i64, Entity)> = Vec::new();
-        for other in self.near(seeker, at, range, candidates) {
-            if other == seeker || Some(other) == skip || !self.reachable(seeker, range, other) {
-                continue;
-            }
-            let (Some(their_at), Some(kind)) = (self.pos(other), self.kind.get(other).copied())
-            else {
-                continue;
-            };
-            let class = class_rank(kind_def(kind).target_class, order);
-            let mut distance = isqrt64(at.distance_squared(their_at));
-            if order == PriorityOrder::SiegeFirst {
-                distance -= i64::from(self.hull.get(other).map_or(0, |hull| hull.bound.raw));
-            }
-            found.push((class, distance, other));
-        }
+        let found = self
+            .near(seeker, at, range, candidates)
+            .filter_map(|other| {
+                if other == seeker || Some(other) == skip || !self.reachable(seeker, range, other) {
+                    return None;
+                }
+                let their_at = self.pos(other)?;
+                let kind = *self.kind.get(other)?;
+                let class = class_rank(kind_def(kind).target_class, order);
+                let mut distance = isqrt64(at.distance_squared(their_at));
+                if order == PriorityOrder::SiegeFirst {
+                    distance -= i64::from(self.hull.get(other).map_or(0, |hull| hull.bound.raw));
+                }
+                Some((class, distance, other))
+            });
         if order == PriorityOrder::SiegeFirst {
             return found
-                .into_iter()
                 .map(|(class, distance, other)| {
                     // An attack order sets the victim during the approach. Pending spells
                     // have a separate target and do not enter attack acquisition.
@@ -303,7 +334,7 @@ impl World {
                 })
                 .map(|(_, other)| other);
         }
-        pick_target(&found, |other| self.behaviour_rank(side, other))
+        nearest_by_behaviour(found, |other| self.behaviour_rank(side, other))
     }
 
     /// Whether one entity may be attacked by another on an order.
@@ -388,5 +419,38 @@ impl World {
             .get(attacker)
             .copied()
             .is_some_and(|side| self.can_see(side, on))
+    }
+}
+
+#[cfg(test)]
+mod ranking_tests {
+    use super::*;
+
+    #[test]
+    fn targeting_stream_agrees_with_the_ranked_slice() {
+        let close = i64::from(rules::units(rules::AGGRO_TIE_RANGE).raw);
+        let rows = [
+            (2, 1, 3),
+            (1, 2 * close + 2, 0),
+            (1, close + 2, 1),
+            (1, 2, 5),
+            (0, 3 * close, 6),
+            (0, 4 * close + 1, 9),
+            (0, 3 * close, 4),
+            (0, 3 * close, 7),
+        ];
+        let rank = |key: u8| key % 3;
+        for prefix in 0..=rows.len() {
+            let candidates = &rows[..prefix];
+            let expected = bota_core::pick_target(candidates, rank);
+            assert_eq!(
+                nearest_by_behaviour(candidates.iter().copied(), rank),
+                expected
+            );
+            assert_eq!(
+                nearest_by_behaviour(candidates.iter().rev().copied(), rank),
+                expected
+            );
+        }
     }
 }
