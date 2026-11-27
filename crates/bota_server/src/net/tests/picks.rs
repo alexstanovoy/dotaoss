@@ -35,6 +35,8 @@ fn a_hero_not_allowed_is_never_picked() {
     let addr = start_server(opts);
     let mut client = TestClient::connect(addr);
     client.hello(Role::Bot, None);
+    let initial = first_seat_until(&mut client, |slot| !slot.name.is_empty());
+    assert_eq!(initial.last().and_then(|s| s.hero), None);
     for msg in [
         ClientMsg::PickHero {
             hero: HeroId::PUDGE,
@@ -49,7 +51,7 @@ fn a_hero_not_allowed_is_never_picked() {
     let seen = first_seat_until(&mut client, |slot| slot.hero.is_some());
     let heroes: Vec<Option<HeroId>> = seen.iter().map(|slot| slot.hero).collect();
     assert!(
-        seen.len() >= 3,
+        heroes.iter().all(|h| *h != Some(HeroId::PUDGE)),
         "the refused pick changed nothing: {heroes:?}"
     );
     assert_eq!(heroes.last(), Some(&Some(HeroId::SHADOW_FIEND)));
@@ -63,27 +65,28 @@ fn a_pick_is_final_once_the_seat_was_ready_with_it() {
     let switch = ClientMsg::PickHero {
         hero: HeroId::SHADOW_FIEND,
     };
-    for msg in [
-        ClientMsg::PickHero {
-            hero: HeroId::PUDGE,
-        },
-        ClientMsg::SetReady(true),
-        switch.clone(),
-        ClientMsg::SetReady(false),
-        switch.clone(),
-        ClientMsg::SetReady(true),
-    ] {
-        client.send(&msg);
-    }
-    let mut readiness = 0;
-    let seen = first_seat_until(&mut client, |slot| {
-        readiness += usize::from(slot.hero.is_some() && slot.ready);
-        readiness == 2
+    client.send(&ClientMsg::PickHero {
+        hero: HeroId::PUDGE,
     });
+    client.send(&ClientMsg::SetReady(true));
+    let _ = first_seat_until(&mut client, |slot| slot.hero.is_some() && slot.ready);
+    client.send(&switch);
+    client.send(&ClientMsg::SetReady(false));
+    let seen_unready = first_seat_until(&mut client, |slot| !slot.ready);
     assert!(
-        seen.iter()
-            .all(|slot| slot.hero != Some(HeroId::SHADOW_FIEND)),
-        "{seen:?}"
+        seen_unready
+            .iter()
+            .all(|slot| slot.hero == Some(HeroId::PUDGE)),
+        "{seen_unready:?}"
+    );
+    client.send(&switch);
+    client.send(&ClientMsg::SetReady(true));
+    let seen_ready = first_seat_until(&mut client, |slot| slot.ready);
+    assert!(
+        seen_ready
+            .iter()
+            .all(|slot| slot.hero == Some(HeroId::PUDGE)),
+        "{seen_ready:?}"
     );
 }
 
@@ -216,25 +219,34 @@ fn duplicate_lobby_messages_emit_zero_extra_lobby_state_broadcasts() {
         ClientMsg::SetReady(false),
         ClientMsg::Catalogue(full_cat),
         ClientMsg::Catalogue(full_cat),
-        ClientMsg::PickHero {
-            hero: HeroId::PUDGE,
-        },
+    ] {
+        client.send(&msg);
+    }
+    client.send(&ClientMsg::PickHero {
+        hero: HeroId::PUDGE,
+    });
+    let pudge = first_seat_until(&mut client, |slot| slot.hero == Some(HeroId::PUDGE));
+    assert_eq!(
+        pudge.iter().map(|s| s.hero).collect::<Vec<_>>(),
+        vec![Some(HeroId::PUDGE)]
+    );
+
+    for msg in [
         ClientMsg::PickHero {
             hero: HeroId::PUDGE,
         },
         ClientMsg::Catalogue(full_cat),
         ClientMsg::SetReady(false),
-        ClientMsg::PickHero {
-            hero: HeroId::SHADOW_FIEND,
-        },
     ] {
         client.send(&msg);
     }
-    let after = first_seat_until(&mut client, |slot| slot.hero == Some(HeroId::SHADOW_FIEND));
-    let heroes: Vec<Option<HeroId>> = after.iter().map(|slot| slot.hero).collect();
+    client.send(&ClientMsg::PickHero {
+        hero: HeroId::SHADOW_FIEND,
+    });
+    let fiend = first_seat_until(&mut client, |slot| slot.hero == Some(HeroId::SHADOW_FIEND));
     assert_eq!(
-        heroes,
-        vec![Some(HeroId::PUDGE), Some(HeroId::SHADOW_FIEND)],
+        fiend.iter().map(|s| s.hero).collect::<Vec<_>>(),
+        vec![Some(HeroId::SHADOW_FIEND)],
         "no-op Hello, SetReady(false), Catalogue(same), and PickHero(same) must emit zero extra LobbyState broadcasts"
     );
 }
@@ -282,4 +294,61 @@ fn pre_hello_non_greeting_frames_close_unauthenticated_connections_immediately()
             "in-match pre-Hello {msg:?} must drop connection cleanly"
         );
     }
+}
+
+#[test]
+fn lobby_toggle_spam_burst_coalesces_without_overflowing_peer_outbox() {
+    let addr = start_server(realtime(41));
+    let mut attacker = TestClient::connect(addr);
+    attacker.hello(Role::Bot, None);
+    assert_eq!(attacker.welcome(), Some(SlotId(0)));
+
+    let mut bystander = TestClient::connect(addr);
+    bystander.hello(Role::Bot, None);
+    assert_eq!(bystander.welcome(), Some(SlotId(1)));
+    let _ = first_seat_until(&mut bystander, |slot| !slot.name.is_empty());
+
+    // Send 1,500 alternating SetReady(true)/SetReady(false) frames in bursts of 32 (respecting
+    // MAX_QUEUED_MESSAGES_PER_PEER = 64 via Probe/Echo synchronization) while bystander does
+    // not read from its socket at all (> Outbox::QUEUE_LIMIT = 1024 total state changes).
+    let mut sent = 0usize;
+    let mut probe_id = 1u32;
+    while sent < 1500 {
+        let batch = (1500 - sent).min(32);
+        let mut payload = Vec::new();
+        for i in 0..batch {
+            payload.extend(
+                encode_frame_to_vec(&ClientMsg::SetReady((sent + i).is_multiple_of(2)))
+                    .expect("encode SetReady"),
+            );
+        }
+        payload
+            .extend(encode_frame_to_vec(&ClientMsg::Probe { id: probe_id }).expect("encode Probe"));
+        attacker
+            .stream
+            .write_all(&payload)
+            .expect("send toggle batch");
+        let expected_id = probe_id;
+        attacker.recv_until(|msg| {
+            matches!(msg, ServerMsg::Echo { id } if id == expected_id).then_some(())
+        });
+        sent += batch;
+        probe_id += 1;
+    }
+    attacker.send(&ClientMsg::PickHero {
+        hero: HeroId::SHADOW_FIEND,
+    });
+
+    // Bystander must stay alive (not aborted by Outbox::QUEUE_LIMIT = 1024 overflow) and receive
+    // a coalesced stream of LobbyState frames ending with PickHero(SHADOW_FIEND).
+    let seen = first_seat_until(&mut bystander, |slot| {
+        slot.hero == Some(HeroId::SHADOW_FIEND)
+    });
+    assert!(
+        seen.len() < 1024,
+        "coalesced LobbyState broadcasts must stay below Outbox::QUEUE_LIMIT (1024), got {}",
+        seen.len()
+    );
+    assert_eq!(seen.last().and_then(|s| s.hero), Some(HeroId::SHADOW_FIEND));
+    assert!(!seen.last().expect("final slot").ready);
 }

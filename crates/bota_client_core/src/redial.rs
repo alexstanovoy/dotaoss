@@ -381,7 +381,7 @@ pub(crate) fn redial<S>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bota_proto::{FrameReader, Order, PlayerId, SlotId, TickMode, decode_payload};
+    use bota_proto::{FrameReader, Order, PlayerId, SlotId, TickMode};
 
     #[derive(Default)]
     struct VecSink {
@@ -455,6 +455,5 @@ mod tests {
             .greet(&mut third_attempt)
             .expect("greet after welcome");
         assert_eq!(third_attempt.frames, vec![hello]);
-        let _ = decode_payload::<ClientMsg>;
     }
 }

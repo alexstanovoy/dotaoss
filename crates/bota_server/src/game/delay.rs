@@ -190,14 +190,16 @@ impl DelayLine {
         let ability = world.stamp_ability_order(cmd, seen)?;
         cmd.order =
             world.resolve_order_slots(cmd.slot, cmd.unit, bota_core::order_on_map(cmd.order))?;
+        let has_pending_tx = self.seats.iter().any(|line| {
+            line.held
+                .iter()
+                .any(|held| !bota_core::order_queues(held.cmd.order))
+        });
+        world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue, has_pending_tx)?;
         let Some(line) = self.seats.iter_mut().find(|line| line.slot == cmd.slot) else {
             return Err(RejectReason::NotYourUnit);
         };
         let due = line.due_of(world.tick);
-        let has_pending_tx = line.held.iter().any(|held| {
-            held.due <= due && super::match_world::inventory_transaction(held.cmd.order)
-        });
-        world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue, has_pending_tx)?;
         line.burst = Some((world.tick, due));
         let key = world.order_key(cmd.slot, cmd.unit, &cmd.order);
         let deferred = has_pending_tx && super::match_world::inventory_dependent(cmd.order);

@@ -375,6 +375,7 @@ fn run_inner(
         scenery,
         rates: Rates::new(Instant::now()),
         heard: Vec::new(),
+        lobby_dirty: false,
         replay,
         opts,
         secrets,
@@ -720,6 +721,8 @@ struct Server {
     rates: Rates,
     /// The lines the replay is yet to be given, in the order taken in.
     heard: Vec<Heard>,
+    /// Whether the lobby state changed while draining the current batch of lobby events.
+    lobby_dirty: bool,
     /// Where the lobby's lines go; the match takes it over.
     replay: ReplayWriter,
 }
@@ -821,8 +824,18 @@ impl Server {
         }
     }
 
-    fn broadcast_lobby(&self) {
-        self.broadcast(&self.lobby_state());
+    fn broadcast_lobby(&mut self) {
+        self.lobby_dirty = true;
+    }
+
+    fn flush_lobby(&mut self) {
+        if !std::mem::take(&mut self.lobby_dirty) {
+            return;
+        }
+        let msg = self.lobby_state();
+        for conn in self.conns.iter().filter(|c| self.greeted(c.id)) {
+            conn.send_lobby(&msg);
+        }
     }
 
     fn lobby_state(&self) -> ServerMsg {
@@ -1504,6 +1517,7 @@ impl Server {
             if self.run_pick_clock(Instant::now()) {
                 return self.close_lobby();
             }
+            self.flush_lobby();
             let deadline = start_by
                 .into_iter()
                 .chain(abandon_by)
@@ -1539,6 +1553,19 @@ impl Server {
             if self.left_during_picks() {
                 return Lobby::Abandoned;
             }
+            for _ in 0..MAX_LOBBY_DRAIN {
+                if self.run_pick_clock(Instant::now()) {
+                    return self.close_lobby();
+                }
+                let Ok(next) = self.rx.try_recv() else {
+                    break;
+                };
+                self.hear_in_lobby(next);
+                if self.left_during_picks() {
+                    return Lobby::Abandoned;
+                }
+            }
+            self.flush_lobby();
         }
     }
 
@@ -1748,6 +1775,9 @@ impl Server {
         if self.pick_clock != before && !start {
             self.broadcast_lobby();
         }
+        if start {
+            self.flush_lobby_before_close(before);
+        }
         start
     }
 
@@ -1767,6 +1797,15 @@ impl Server {
         self.pick_clock = PickClock::Tactical {
             ends: now + self.opts.tactical_time,
         };
+    }
+
+    fn flush_lobby_before_close(&mut self, clock_before: PickClock) {
+        let saved = self.pick_clock;
+        if matches!(saved, PickClock::Tactical { .. }) && self.roster.only_bots() {
+            self.pick_clock = clock_before;
+        }
+        self.flush_lobby();
+        self.pick_clock = saved;
     }
 
     /// Gives every seat still without a pick the map's default hero
@@ -2409,20 +2448,6 @@ impl Server {
                 .any(|watcher| watcher.id == id && !watcher.late)
     }
 
-    fn send_pause_state(
-        &self,
-        tick: u32,
-        pause: &pause::MatchPause,
-    ) -> Option<bota_proto::PauseView> {
-        let active = pause.active.as_ref()?;
-        let view = active.view(self.has_disconnected(active.team), Instant::now());
-        let msg = ServerMsg::PauseChanged { tick, pause: view };
-        for conn in self.conns.iter().filter(|conn| self.watches_pause(conn.id)) {
-            conn.send(&msg);
-        }
-        Some(view)
-    }
-
     /// An active pause can wait indefinitely for an unpause request. The wall clock still
     /// drives the resume countdown, disconnect lock, match time limit and empty-seat expiry.
     /// `gather_input` checks `outside_ends` and the outer loop still checks `deserted`.
@@ -2433,6 +2458,9 @@ impl Server {
         pace: &mut Pace,
         replay: &mut ReplayWriter,
     ) -> bool {
+        for team in [Team::Radiant, Team::Dire] {
+            pause.sync_team_disconnect(team, self.has_disconnected(team));
+        }
         let now = Instant::now();
         if let Some(active) = &pause.active
             && active.resume_at.is_some_and(|when| now >= when)
@@ -2448,7 +2476,7 @@ impl Server {
         let team = pause.active.as_ref().expect("active").team;
         let disconnected = self.has_disconnected(team);
         if disconnected {
-            pause.observe_disconnect(world.tick, now);
+            pause.observe_disconnect(now);
         }
         let view = pause
             .active
@@ -2516,23 +2544,17 @@ impl Server {
             let wake = deadline.min(self.outside_looks_again().unwrap_or(deadline));
             match self.rx.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(event) => {
-                    let drop_team = match &event {
-                        NetEvent::Disconnected(id) | NetEvent::Breached(id, _) => {
-                            self.roster.seat_of(*id).map(|seat| seat.team)
-                        }
-                        _ => None,
-                    };
                     if let Some((id, msg)) = self.hear(event, true) {
                         if self.pause_message(id, &msg, world.tick, &mut inbox.pause) {
                             return None;
                         }
                         self.receive_in_match(id, msg, world, cfg, inbox, replay);
-                    } else if let Some(team) = drop_team
-                        && self.has_disconnected(team)
-                    {
-                        inbox
-                            .pause
-                            .note_disconnect(team, world.tick, Instant::now());
+                    } else {
+                        for team in [Team::Radiant, Team::Dire] {
+                            inbox
+                                .pause
+                                .sync_team_disconnect(team, self.has_disconnected(team));
+                        }
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -2565,7 +2587,7 @@ impl Server {
         let Some(team) = pause.active.as_ref().map(|active| active.team) else {
             return false;
         };
-        pause.request_resume(seat.team, self.has_disconnected(team), tick, now)
+        pause.request_resume(seat.team, self.has_disconnected(team), now)
     }
 
     fn has_left(&self, slot: SlotId) -> bool {
@@ -2712,18 +2734,23 @@ impl Server {
         if let Some(seat) = self.roster.seat_of_mut(id) {
             seat.needs_neutral_sync = true;
             let slot = seat.slot;
+            let team = seat.team;
             let identity = seat.identity();
             // The joining seat can acknowledge from the next simulation tick.
             inbox.acks.reset_on_reconnect(slot, world.tick);
+            inbox
+                .pause
+                .sync_team_disconnect(team, self.has_disconnected(team));
             replay.record(&ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)));
         }
-        if self.watches_pause(id)
-            && let Some(view) = self.send_pause_state(world.tick, &inbox.pause)
+        if let Some(active) = &inbox.pause.active
+            && self.watches_pause(id)
+            && let Some(conn) = self.conn(id)
         {
-            replay.record(&ReplayRecord::Msg(ServerMsg::PauseChanged {
+            conn.send(&ServerMsg::PauseChanged {
                 tick: world.tick,
-                pause: view,
-            }));
+                pause: active.view(self.has_disconnected(active.team), Instant::now()),
+            });
         }
     }
 

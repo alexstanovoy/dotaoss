@@ -123,6 +123,8 @@ enum Step {
 enum Queued {
     /// A frame that must arrive as it is.
     Frame(Vec<u8>),
+    /// A lobby state frame: latest wins when an older one is still waiting in the queue.
+    Lobby(Vec<u8>),
     /// A tick: its snapshot frame, its events and the ticks it replaced.
     Tick(Box<QueuedTick>),
     /// A chat frame, never compressed.
@@ -188,6 +190,11 @@ impl Outbox {
         self.enqueue(Queued::Frame(bytes));
     }
 
+    /// Queues a lobby state frame, replacing any older lobby state still waiting in the queue.
+    pub fn push_lobby(&self, bytes: Vec<u8>) {
+        self.enqueue(Queued::Lobby(bytes));
+    }
+
     /// Queues a frame to go out before everything queued, behind only the frame the writer is
     /// sending now, and wakes the writer: for what a peer times, which must not wait its turn.
     /// Dropped when the peer already lags that many.
@@ -227,6 +234,14 @@ impl Outbox {
         let mut state = self.lock();
         if state.closed.is_some() || state.aborted {
             return;
+        }
+        if matches!(entry, Queued::Lobby(_))
+            && let Some(at) = state
+                .queue
+                .iter()
+                .position(|queued| matches!(queued, Queued::Lobby(_)))
+        {
+            state.queue.remove(at);
         }
         if let Queued::Tick(newer) = &mut entry {
             newer.first = !state.ticked;
@@ -373,7 +388,7 @@ impl Outbox {
         let mut deflater = None;
         loop {
             let bytes = match self.next_step(ping_due) {
-                Step::Send(Queued::Frame(bytes)) => Some(bytes),
+                Step::Send(Queued::Frame(bytes) | Queued::Lobby(bytes)) => Some(bytes),
                 Step::Send(Queued::Tick(tick)) => tick_frames(*tick),
                 Step::Send(Queued::Chat(bytes)) => {
                     send_or_abort(self, &mut *sink, Some(bytes));

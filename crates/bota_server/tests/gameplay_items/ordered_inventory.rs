@@ -372,3 +372,42 @@ fn swapping_then_dropping_the_new_slot_in_the_same_tick_uses_the_updated_invento
         "the ordered drop really reaches the ground"
     );
 }
+
+#[test]
+fn learning_an_ability_then_casting_it_in_the_same_tick_succeeds() {
+    let mut game = game();
+    let messages = step(
+        &mut game,
+        &[
+            Order::Learn {
+                slot: bota_proto::AbilitySlot(0),
+            },
+            Order::Cast {
+                slot: bota_proto::AbilitySlot(0),
+                target: bota_proto::Target::None,
+            },
+        ],
+    );
+    let refusals: Vec<_> = messages
+        .iter()
+        .filter_map(|m| {
+            if let ServerMsg::OrderRejected { reason, .. } = m {
+                Some(*reason)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(
+        refusals.is_empty(),
+        "same-tick Learn + Cast must defer Cast check until after Learn applies: {refusals:?}"
+    );
+    let view = snapshot(&messages);
+    assert!(
+        view.unit(view.players[0].unit.expect("hero"))
+            .expect("hero")
+            .cast
+            .is_some(),
+        "the newly learned ability starts casting on the same tick"
+    );
+}

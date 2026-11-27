@@ -86,7 +86,7 @@ impl Server {
     /// held a seat, the spectators alone when it watched. In the lobby the
     /// seats are told the lobby as it now stands instead, when a seat
     /// emptied.
-    pub(super) fn tell_departure(&self, told: PlayerId, slot: Option<SlotId>, in_match: bool) {
+    pub(super) fn tell_departure(&mut self, told: PlayerId, slot: Option<SlotId>, in_match: bool) {
         match (in_match, slot) {
             (false, Some(_)) => self.broadcast_lobby(),
             (false, None) => {}
@@ -110,11 +110,11 @@ impl Server {
 
     /// The lobby after a hello in it: everyone is told it when a seat was
     /// taken, a watcher alone is told it otherwise.
-    pub(super) fn lobby_after_hello(&self, id: PlayerId) {
+    pub(super) fn lobby_after_hello(&mut self, id: PlayerId) {
         if self.roster.seat_of(id).is_some() {
             self.broadcast_lobby();
         } else if let Some(conn) = self.conn(id) {
-            conn.send(&self.lobby_state());
+            conn.send_lobby(&self.lobby_state());
         }
     }
 }

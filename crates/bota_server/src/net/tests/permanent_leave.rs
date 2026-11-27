@@ -230,4 +230,100 @@ fn orders_during_active_pause_are_rejected_and_reconnect_broadcasts_unlocked_pau
     });
     assert_eq!(unlocked_on_enemy.paused_by, Some(SlotId(2)));
     assert_eq!(unlocked_on_enemy.unpause_locked_ticks, 0);
+
+    // N4: verify c1 receives NO duplicate PauseChanged after the single update_pause broadcast
+    // before the resume countdown is triggered.
+    c1.send(&ClientMsg::Unpause);
+    let countdown_on_enemy = c1.recv_until(|msg| match msg {
+        ServerMsg::PauseChanged { pause, .. } => {
+            assert!(
+                pause.resume_countdown_ticks > 0,
+                "must not receive a duplicate unlocked PauseChanged with 0 countdown before Unpause takes effect"
+            );
+            Some(pause)
+        }
+        _ => None,
+    });
+    assert!(countdown_on_enemy.resume_countdown_ticks > 0);
+}
+
+#[test]
+fn update_pause_preserves_disconnect_episode_lock_across_tick_advance_and_second_disconnect() {
+    let keys = [
+        SeatKey([11; 32]),
+        SeatKey([12; 32]),
+        SeatKey([13; 32]),
+        SeatKey([14; 32]),
+    ];
+    let mut opts = realtime(59);
+    opts.players = 4;
+    opts.mode = bota_proto::TickMode::Lockstep;
+    opts.empty_after = Some(Duration::from_secs(1));
+    opts.reserved = keys
+        .iter()
+        .enumerate()
+        .map(|(i, key)| ReservedSeat {
+            version: crate::lobby::VersionSource::Client,
+            key: *key,
+            name: format!("p{i}"),
+            team: if i == 1 { Team::Dire } else { Team::Radiant },
+            kind: None,
+        })
+        .collect();
+    let server4 = start_ending_server(opts);
+    let mut c4 = Vec::new();
+    for (i, key) in keys.iter().enumerate() {
+        let mut client = TestClient::connect(server4.addr);
+        client.hello(Role::Bot, Some(*key));
+        assert_eq!(client.welcome(), Some(SlotId(i as u8)));
+        client.send(&ClientMsg::PickHero {
+            hero: HeroId::SHADOW_FIEND,
+        });
+        client.send(&ClientMsg::SetReady(true));
+        c4.push(client);
+    }
+    for client in &mut c4 {
+        client.match_start();
+        client.collect_through_tick(1);
+    }
+    let mut r3 = c4.pop().expect("seat 3 Radiant");
+    let mut r2 = c4.pop().expect("seat 2 Radiant");
+    let mut d1 = c4.pop().expect("seat 1 Dire");
+    let r0 = c4.pop().expect("seat 0 Radiant");
+
+    // 1. Radiant seat 0 disconnects; Radiant seat 2 pauses on tick 1.
+    r0.leave();
+    r2.send(&ClientMsg::Pause);
+    let lock1 = d1
+        .recv_until(|msg| match msg {
+            ServerMsg::PauseChanged { pause, .. } => Some(pause),
+            _ => None,
+        })
+        .unpause_locked_ticks;
+    assert!(lock1 > 870, "initial episode lock near 900: {lock1}");
+
+    // 2. Ally r2 immediately unpauses; 3s countdown elapses and simulation advances to tick 2.
+    for c in [&mut d1, &mut r2, &mut r3] {
+        c.send(&ClientMsg::Ack { tick: 1 });
+    }
+    r2.send(&ClientMsg::Unpause);
+    assert_eq!(d1.recv_until(snapshot).tick, 2);
+    assert_eq!(r2.recv_until(snapshot).tick, 2);
+    assert_eq!(r3.recv_until(snapshot).tick, 2);
+
+    // 3. On tick 2, second teammate r2 also disconnects, and third teammate r3 re-pauses!
+    // Because the Radiant disconnect episode started >3s ago on tick 1, the lock on tick 2 must
+    // reuse the existing episode deadline (<= 820 ticks, NEVER reset to 900)!
+    r2.leave();
+    r3.send(&ClientMsg::Pause);
+    let lock2 = d1
+        .recv_until(|msg| match msg {
+            ServerMsg::PauseChanged { tick: 2, pause } => Some(pause),
+            _ => None,
+        })
+        .unpause_locked_ticks;
+    assert!(
+        lock2 > 0 && lock2 <= 820,
+        "re-pause after tick advance + second teammate disconnect must reuse episode lock (<= 820), got {lock2}"
+    );
 }

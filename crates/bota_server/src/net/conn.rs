@@ -210,6 +210,13 @@ impl Connection {
         }
     }
 
+    /// Queues a lobby state frame, coalescing with any unsent lobby state in the outbox.
+    pub fn send_lobby(&self, msg: &ServerMsg) {
+        if let Ok(frame) = encode_frame_to_vec(msg) {
+            self.outbox.push_lobby(frame);
+        }
+    }
+
     /// Queues a line of chat, which never goes out compressed.
     pub fn send_chat(&self, msg: &ServerMsg) {
         if let Ok(frame) = encode_frame_to_vec(msg) {
