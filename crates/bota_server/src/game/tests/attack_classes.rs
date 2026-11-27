@@ -62,7 +62,8 @@ fn every_attack_class_lands_its_share_on_every_kind() {
     // Percent of a swing that lands on: hero, creep, siege creep, tower,
     // neutral. Liquipedia, Attack Damage: Runty 0.75 to heroes and 0.7 to
     // Reinforced; Piercing 0.5, 1.5 and 0.35; Reinforced 2.5 to Reinforced;
-    // a hero 0.5 to Reinforced; the jungle and the rest have no class.
+    // a hero 0.5 to Reinforced; a unit of no class (a Kobold outside a camp's books) full
+    // damage everywhere.
     let table: [(&'static UnitDef, [i32; 5]); 6] = [
         (&MELEE, [75, 100, 70, 70, 100]),
         (&RANGED, [50, 150, 35, 35, 150]),
@@ -210,4 +211,132 @@ fn the_view_tells_the_range_every_swing_really_draws_from() {
             "{label}: the middle"
         );
     }
+}
+
+/// A copy of `def` whose every swing is worth 100, as the summons of build 6997's probes.
+const fn worth_100(def: &UnitDef) -> UnitDef {
+    UnitDef {
+        damage: 100,
+        damage_spread: 0,
+        ..*def
+    }
+}
+
+const TREANT_100: UnitDef = worth_100(&bota_core::heroes::furion::TREANT_UNIT);
+const SKELETON_100: UnitDef = worth_100(&bota_core::heroes::wraith_king::SKELETON_WARRIOR_UNIT);
+const GOLEM_100: UnitDef = worth_100(&bota_core::WARLOCK_GOLEM_UNITS[0]);
+const KOBOLD_100: UnitDef = worth_100(NeutralKind::Kobold.def());
+const MELEE_100: UnitDef = worth_100(&MELEE_CREEP);
+
+/// A summoner standing in a corner of the map, sat in a seat or of no player.
+fn summoner(world: &mut World, seated: bool) -> crate::game::Entity {
+    let at = Vec2::from_ints(4800, 5000);
+    if seated {
+        seated_hero(world, at, bota_proto::HeroId::FURION)
+    } else {
+        world.spawn_unit(&HERO, Team::Radiant, at)
+    }
+}
+
+/// A timed summon of `ability` by a fresh summoner, beside a tower dummy of the other side.
+fn summon_beside_tower(
+    def: &'static UnitDef,
+    ability: bota_proto::AbilityId,
+    seated: bool,
+) -> (World, crate::game::Entity, crate::game::Entity) {
+    let mut world = World::new();
+    world.creeps_halted = true;
+    let by = summoner(&mut world, seated);
+    let unit =
+        world.spawn_timed_summon(by, ability, def, Vec2::from_ints(5000, 5000), 3000, None, 8);
+    if ability == bota_proto::AbilityId::BONE_GUARD {
+        world.put_modifier(
+            unit,
+            crate::game::Modifier::new(
+                bota_core::ModifierKind::BoneGuardSummon {
+                    can_respawn: false,
+                    respawn_ticks: 0,
+                    bonus_hero_dmg_pct: 0,
+                },
+                Some(by),
+                Some(bota_proto::Inflictor::Ability(ability)),
+                None,
+            ),
+        );
+    }
+    let tower = world.spawn_unit(&TOWER_DUMMY, Team::Dire, Vec2::from_ints(5110, 5000));
+    world.settle();
+    world.fill_pools(tower);
+    (world, unit, tower)
+}
+
+#[test]
+fn summons_strike_towers_with_the_shares_build_6997_gives_them() {
+    // Build 6997, attacks of 100 at a tower of no armor: 60 by a player's Treant, 70 by a
+    // Treant of no player and by a Warlock Golem, 39 (60% of the summon share, then the
+    // skeleton's 65%) by a player's Bone Guard skeleton.
+    use bota_proto::AbilityId;
+    let cases = [
+        (&TREANT_100, AbilityId::FORCE_OF_NATURE, true, 60),
+        (&TREANT_100, AbilityId::FORCE_OF_NATURE, false, 70),
+        (&SKELETON_100, AbilityId::BONE_GUARD, true, 39),
+        (&GOLEM_100, AbilityId::CHAOTIC_OFFERING, true, 70),
+    ];
+    for (def, ability, seated, expected) in cases {
+        let (mut world, unit, tower) = summon_beside_tower(def, ability, seated);
+        let taken = one_swing_takes(&mut world, unit, tower);
+        assert_eq!(
+            taken, expected,
+            "{ability:?} summoned by a seated hero: {seated}"
+        );
+    }
+}
+
+#[test]
+fn a_kobold_strikes_a_tower_with_the_jungles_share_wild_or_dominated() {
+    // Build 6997: an attack of 100 by a neutral Kobold or by one a player dominated takes 70
+    // off a tower of no armor.
+    for dominated in [false, true] {
+        let mut world = World::new();
+        world.creeps_halted = true;
+        let kobold = world.spawn_unit(&KOBOLD_100, Team::Radiant, Vec2::from_ints(5000, 5000));
+        world.neutral.insert(kobold, NeutralKind::Kobold);
+        if dominated {
+            world.owner.insert(kobold, bota_proto::SlotId(0));
+        }
+        let tower = world.spawn_unit(&TOWER_DUMMY, Team::Dire, Vec2::from_ints(5110, 5000));
+        world.settle();
+        world.fill_pools(tower);
+        assert_eq!(
+            one_swing_takes(&mut world, kobold, tower),
+            70,
+            "dominated: {dominated}"
+        );
+    }
+}
+
+#[test]
+fn a_warlock_golem_takes_a_lane_creeps_attack_as_a_hero_does() {
+    // Build 6997: an attack of 100 by a melee lane creep takes 75 off a Golem of no armor.
+    const GOLEM_DUMMY: UnitDef = UnitDef {
+        armor: 0,
+        damage: 0,
+        ..GOLEM_100
+    };
+    let mut world = World::new();
+    world.creeps_halted = true;
+    let warlock = summoner(&mut world, true);
+    let golem = world.spawn_timed_summon(
+        warlock,
+        bota_proto::AbilityId::CHAOTIC_OFFERING,
+        &GOLEM_DUMMY,
+        Vec2::from_ints(5110, 5000),
+        3000,
+        None,
+        8,
+    );
+    let creep = world.spawn_unit(&MELEE_100, Team::Dire, Vec2::from_ints(5000, 5000));
+    world.settle();
+    world.fill_pools(golem);
+    assert_eq!(one_swing_takes(&mut world, creep, golem), 75);
 }

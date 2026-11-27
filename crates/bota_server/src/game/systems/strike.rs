@@ -6,7 +6,7 @@ use bota_core::{
     Spell, Strike, ability_cooldown, at_level, carried_strikes, class_pct_between, item_def,
     kind_def, rules, ticks_of_ms,
 };
-use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, UnitKind, Vec2};
+use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, ItemId, UnitKind, Vec2};
 
 use crate::game::{
     Category, Entity, Hit, HitEffect, Laid, Landed, Modifier, Orphan, PseudoRandom, Purpose, Rider,
@@ -609,20 +609,50 @@ impl World {
         base_pct
     }
 
+    /// The class a unit's attack answers the table with: its kind's, but for a Thunderhide's,
+    /// a hero's; a neutral's of the jungle, wild or dominated, [`AttackClass::Basic`]; and a
+    /// summon's of the families build 6997 sets apart from their kind. A Treant or a Bone Guard
+    /// skeleton of a player's strikes as [`AttackClass::Summoned`], one of no player and a
+    /// Warlock Golem as the jungle.
     fn unit_attack_class(&self, unit: Entity, kind: UnitKind) -> AttackClass {
         if kind == UnitKind::CreepNeutral && self.is_thunderhide(unit) {
-            AttackClass::Hero
-        } else {
-            kind_def(kind).attack_class
+            return AttackClass::Hero;
+        }
+        if kind == UnitKind::CreepNeutral && self.neutral.get(unit).is_some() {
+            return AttackClass::Basic;
+        }
+        match self.summoned_by(unit) {
+            Some(AbilityId::FORCE_OF_NATURE | AbilityId::BONE_GUARD)
+                if self.owner.get(unit).is_some() =>
+            {
+                AttackClass::Summoned
+            }
+            Some(
+                AbilityId::FORCE_OF_NATURE | AbilityId::BONE_GUARD | AbilityId::CHAOTIC_OFFERING,
+            ) => AttackClass::Basic,
+            _ => kind_def(kind).attack_class,
         }
     }
 
+    /// The class a unit's body answers the table with: its kind's, but for a Thunderhide's and
+    /// a Warlock Golem's, a hero's (build 6997: an attack of 100 by a melee lane creep takes 75
+    /// off a Golem of no armor).
     fn unit_defense_class(&self, unit: Entity, kind: UnitKind) -> AttackClass {
         if kind == UnitKind::CreepNeutral && self.is_thunderhide(unit) {
-            AttackClass::Hero
-        } else {
-            kind_def(kind).defense_class
+            return AttackClass::Hero;
         }
+        match self.summoned_by(unit) {
+            Some(AbilityId::CHAOTIC_OFFERING) => AttackClass::Hero,
+            _ => kind_def(kind).defense_class,
+        }
+    }
+
+    /// The ability whose timed summon a unit is.
+    fn summoned_by(&self, unit: Entity) -> Option<AbilityId> {
+        self.timed_summons
+            .iter()
+            .find(|summon| summon.entity == unit)
+            .map(|summon| summon.ability)
     }
 
     /// The strikes a unit holds, by place: its own passives (a neutral's, unless broken), then

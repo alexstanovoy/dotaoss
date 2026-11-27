@@ -16,8 +16,15 @@ pub enum AttackClass {
     Piercing,
     /// Siege creeps and every building.
     Reinforced,
-    /// Everything else, the jungle included: full damage everywhere.
+    /// Everything else: full damage everywhere.
     Plain,
+    /// The jungle's attack, and the attack of a summon that strikes as the jungle does: full
+    /// damage but 70% to what is reinforced. Build 6997 takes 70 off a tower of no armor from
+    /// an attack of 100 by a Kobold, wild or dominated, a Warlock Golem or a Treant of no player.
+    Basic,
+    /// The attack of a player's Treant or Bone Guard skeleton: full damage but 60% to what is
+    /// reinforced (build 6997: 60 off a tower of no armor from an attack of 100).
+    Summoned,
 }
 
 /// Percent of an attack's damage that reaches a target, by the attacker's
@@ -45,6 +52,8 @@ pub fn class_pct_between(attacker: AttackClass, target: AttackClass) -> i32 {
         (AttackClass::Piercing, AttackClass::Reinforced) => 35,
         (AttackClass::Piercing, _) => 150,
         (AttackClass::Hero, AttackClass::Reinforced) => 50,
+        (AttackClass::Basic, AttackClass::Reinforced) => 70,
+        (AttackClass::Summoned, AttackClass::Reinforced) => 60,
         (AttackClass::Reinforced, AttackClass::Reinforced) => 250,
         _ => 100,
     }
