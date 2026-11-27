@@ -9,9 +9,9 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    DeadInTheWaterLink, Dispel, DispelPower, GroundWave, GushPayload, Hit, Landed, LeviathanFish,
-    Modifier, TrackingPayload, TrackingProjectile, WavePayload, WaveShape, World,
-    accumulate_kraken_damage, is_tide_debuff_inflictor, set_anchor_dragging,
+    DeadInTheWaterLink, Dispel, DispelPower, GroundWave, GushPayload, Hit, InstantAttackSpec,
+    Landed, LeviathanFish, Modifier, TrackingPayload, TrackingProjectile, WavePayload, WaveShape,
+    World, accumulate_kraken_damage, is_tide_debuff_inflictor, set_anchor_dragging,
 };
 
 use super::ground_wave::unit_dir_milli;
@@ -199,6 +199,19 @@ impl World {
         });
     }
 
+    /// Build 6997: a cast smash performs an attack on each victim, so it can
+    /// crit and lifesteal like one; it never misses.
+    fn anchor_smash_attack(&mut self, c: Entity, v: Entity, bonus: i32) {
+        self.perform_instant_attack(InstantAttackSpec {
+            true_strike: true,
+            can_miss: false,
+            roll_damage: true,
+            bonus_flat_damage: bonus,
+            attack_ability: Some(Ab::ANCHOR_SMASH),
+            ..InstantAttackSpec::with_procs(c, v)
+        });
+    }
+
     fn execute_anchor_smash(&mut self, c: Entity, lvl: usize, pct: i32, reactive: bool) -> bool {
         let (Some((at, _, side)), Some(st)) = (
             self.alive(c).then(|| self.tide_frame(c)).flatten(),
@@ -229,8 +242,12 @@ impl World {
                 );
                 self.tide_mod(v, k, c, Ab::ANCHOR_SMASH, dur);
             }
-            let roll = st.damage + self.roll_damage(st.damage_spread, st.roll_count) + bonus;
-            self.push_anchor_hit(c, v, roll * pct / 100, amp, reactive);
+            if reactive {
+                let roll = st.damage + self.roll_damage(st.damage_spread, st.roll_count) + bonus;
+                self.push_anchor_hit(c, v, roll * pct / 100, amp, reactive);
+            } else {
+                self.anchor_smash_attack(c, v, bonus);
+            }
         }
         let bp = self
             .talented(c, r::ANCHOR_SMASH_BUILDING_PCT_VALUE, lvl)

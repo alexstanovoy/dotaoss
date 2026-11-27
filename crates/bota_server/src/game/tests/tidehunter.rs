@@ -816,3 +816,64 @@ fn silver_edge_break_disables_kraken_shell_until_immunity_suppresses_it() {
         "immunity should restore Kraken Shell"
     );
 }
+
+/// The blows a rank-one Anchor Smash cast lays on the fixture's foe, one per cast.
+fn anchor_smash_blows_on_foe(f: &mut HeroTestFixture, casts: usize) -> Vec<crate::game::Hit> {
+    (0..casts)
+        .map(|_| {
+            f.world.hits.clear();
+            assert!(f.world.cast_anchor_smash(f.hero, 0));
+            let blows: Vec<_> = f
+                .world
+                .hits
+                .iter()
+                .filter(|hit| hit.target == f.foe)
+                .copied()
+                .collect();
+            assert_eq!(blows.len(), 1, "one Anchor Smash blow per victim");
+            blows[0]
+        })
+        .collect()
+}
+
+#[test]
+fn anchor_smash_rolls_attack_crits_on_enemy_heroes() {
+    let mut f = HeroTestFixture::new(HeroId::TIDEHUNTER, 150);
+    set_tide_skills(&mut f, 1, 0, 0, 1, 0);
+    give_item(&mut f.world, f.hero, SlotId(0), ItemId::DAEDALUS);
+    f.world.refresh_stats();
+    let blows = anchor_smash_blows_on_foe(&mut f, 30);
+    let critical = |hit: &crate::game::Hit| hit.category == crate::game::Category::Critical;
+    // Build 6997: with Daedalus, 13 of 45 smashes on a hero were critical.
+    assert!(blows.iter().any(critical), "Daedalus crits Anchor Smash");
+    assert!(
+        blows.iter().any(|hit| !critical(hit)),
+        "not every smash is critical"
+    );
+}
+
+#[test]
+fn anchor_smash_lifesteals_from_enemy_heroes() {
+    let mut f = HeroTestFixture::new(HeroId::TIDEHUNTER, 150);
+    set_tide_skills(&mut f, 1, 0, 0, 1, 0);
+    super::hero_harness::give_item_key(&mut f.world, f.hero, 0, "item_satanic");
+    for unit in [f.hero, f.foe] {
+        f.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
+        );
+    }
+    f.world.health.get_mut(f.hero).expect("health").hp = Fixed::from_int(300);
+    f.world.refresh_stats();
+    let (tide_before, foe_before) = (f.hp(f.hero), f.hp(f.foe));
+    assert!(f.world.cast_anchor_smash(f.hero, 0));
+    f.step(1);
+    let dealt = (foe_before - f.hp(f.foe)).to_int();
+    let healed = (f.hp(f.hero) - tide_before).to_int();
+    assert!(dealt > 0, "the smash lands");
+    // Build 6997: Satanic healed a quarter of every smash (121 of 485).
+    assert!(
+        healed >= dealt / 5,
+        "Satanic lifesteals off the smash: dealt {dealt}, healed {healed}"
+    );
+}
