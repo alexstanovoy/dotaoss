@@ -33,15 +33,20 @@ pub(crate) fn bounded_integer(
 }
 
 pub(super) fn string(vm: &mut Vm, args: Args, index: usize) -> Result<&[u8], LuaError> {
+    let string = string_id(vm, args, index)?;
+    Ok(string_bytes(vm, string))
+}
+
+pub(super) fn string_id(vm: &mut Vm, args: Args, index: usize) -> Result<luagee::StrId, LuaError> {
     let string = vm.check_string(args, index)?;
-    let length = vm
-        .bytes(Value::String(string))
-        .expect("checked string is live")
-        .len();
+    let length = string_bytes(vm, string).len();
     vm.charge_fuel(1 + length as u64 / 16)?;
-    Ok(vm
-        .bytes(Value::String(string))
-        .expect("checked string is live"))
+    Ok(string)
+}
+
+pub(super) fn string_bytes(vm: &Vm, string: luagee::StrId) -> &[u8] {
+    vm.bytes(Value::String(string))
+        .expect("checked string is live")
 }
 
 pub(super) fn distance(a: bota_proto::Vec2, b: bota_proto::Vec2) -> f64 {
@@ -63,97 +68,100 @@ pub(super) fn install(lua: &mut Lua, state: Shared, _vectors: Vectors) -> Result
         global(
             lua,
             name,
-            Rc::new(move |vm, args| {
-                let mut state = capture.borrow_mut();
-                let value = match name {
-                    "DotaTime" | "GameTime" | "RealTime" => {
-                        vm.charge_fuel(super::CALL_FUEL)?;
-                        let (tick, horn) = if let Some(snapshot) = &state.snapshot {
-                            (snapshot.tick, snapshot.horn)
-                        } else if state.selecting && state.selection_lobby.is_some() {
-                            (state.selection_tick, super::match_metadata::SELECTION_TICKS)
-                        } else {
-                            return Err(vm.error("a current view is required"));
-                        };
-                        let offset = if name == "DotaTime" { horn } else { 0 };
-                        Value::Number((f64::from(tick) - f64::from(offset)) / 30.0)
-                    }
-                    "GetSelectedHeroName" => {
-                        let player = bounded_integer(vm, args, 0, 0, 9)?;
-                        vm.charge_fuel(384)?;
-                        let hero = super::players::selected_hero(&state, player);
-                        vm.new_string(
-                            hero.and_then(bota_core::hero_def)
-                                .map_or("", |hero| hero.key)
-                                .as_bytes(),
-                        )?
-                    }
-                    "SelectHero" => {
-                        let player = bounded_integer(vm, args, 0, 0, 9)?;
-                        vm.charge_fuel(384 + 2 * bota_core::HERO_COUNT as u64)?;
-                        let name = string(vm, args, 1)?;
-                        let hero = std::str::from_utf8(name)
-                            .ok()
-                            .and_then(bota_core::hero_by_key);
-                        super::players::select_hero(&mut state, player, hero);
-                        return Ok(0);
-                    }
-                    "GetTeamMember" => {
-                        let index = integer(vm, args, 0)?;
-                        vm.charge_fuel(
-                            super::CALL_FUEL
-                                + state
-                                    .snapshot
-                                    .as_ref()
-                                    .map_or(0, |snapshot| snapshot.players.len())
-                                    as u64,
-                        )?;
-                        let id = index
-                            .checked_sub(1)
-                            .and_then(|index| usize::try_from(index).ok())
-                            .and_then(|index| {
-                                state
-                                    .snapshot
-                                    .as_ref()?
-                                    .players
-                                    .iter()
-                                    .filter(|player| player.team == state.team)
-                                    .nth(index)?
-                                    .unit
-                            });
-                        state.handle(vm, id)?
-                    }
-                    "GetUnitToUnitDistance" => {
-                        vm.charge_fuel(1 + 2 * crate::state::HANDLE_FUEL)?;
-                        let first = state
-                            .id(vm.arg(args, 0))
-                            .and_then(|id| state.unit(id))
-                            .map(|unit| unit.pos);
-                        let second = state
-                            .id(vm.arg(args, 1))
-                            .and_then(|id| state.unit(id))
-                            .map(|unit| unit.pos);
-                        Value::Number(match (first, second) {
-                            (Some(a), Some(b)) => distance(a, b),
-                            _ => return Err(vm.error("two unit handles expected")),
-                        })
-                    }
-                    "GetItemCost" => {
-                        let key = string(vm, args, 0)?;
-                        let cost = std::str::from_utf8(key)
-                            .ok()
-                            .and_then(bota_core::item_by_key)
-                            .and_then(bota_core::item_def)
-                            .map_or(0, |item| item.cost);
-                        Value::Number(f64::from(cost))
-                    }
-                    _ => unreachable!("registered global"),
-                };
-                vm.results(&[value])
-            }),
+            Rc::new(move |vm, args| read_global(vm, args, &mut capture.borrow_mut(), name)),
         )?;
     }
     install_utilities(lua)
+}
+
+fn read_global(vm: &mut Vm, args: Args, state: &mut State, name: &str) -> Result<usize, LuaError> {
+    let value = match name {
+        "DotaTime" | "GameTime" | "RealTime" => {
+            vm.charge_fuel(super::CALL_FUEL)?;
+            let (tick, horn) = if let Some(snapshot) = &state.snapshot {
+                (snapshot.tick, snapshot.horn)
+            } else if state.selecting && state.selection_lobby.is_some() {
+                (state.selection_tick, super::match_metadata::SELECTION_TICKS)
+            } else {
+                return Err(vm.error("a current view is required"));
+            };
+            let offset = if name == "DotaTime" { horn } else { 0 };
+            Value::Number((f64::from(tick) - f64::from(offset)) / 30.0)
+        }
+        "GetSelectedHeroName" => {
+            let player = bounded_integer(vm, args, 0, 0, 9)?;
+            vm.charge_fuel(384)?;
+            let hero = super::players::selected_hero(state, player);
+            vm.new_string(
+                hero.and_then(bota_core::hero_def)
+                    .map_or("", |hero| hero.key)
+                    .as_bytes(),
+            )?
+        }
+        "SelectHero" => {
+            let player = bounded_integer(vm, args, 0, 0, 9)?;
+            vm.charge_fuel(384 + 2 * bota_core::HERO_COUNT as u64)?;
+            let name = string(vm, args, 1)?;
+            let hero = std::str::from_utf8(name)
+                .ok()
+                .and_then(bota_core::hero_by_key);
+            super::players::select_hero(state, player, hero);
+            return Ok(0);
+        }
+        "GetTeamMember" => team_member(vm, args, state)?,
+        "GetUnitToUnitDistance" => {
+            vm.charge_fuel(1 + 2 * crate::state::HANDLE_FUEL)?;
+            let first = state
+                .id(vm.arg(args, 0))
+                .and_then(|id| state.unit(id))
+                .map(|unit| unit.pos);
+            let second = state
+                .id(vm.arg(args, 1))
+                .and_then(|id| state.unit(id))
+                .map(|unit| unit.pos);
+            Value::Number(match (first, second) {
+                (Some(a), Some(b)) => distance(a, b),
+                _ => return Err(vm.error("two unit handles expected")),
+            })
+        }
+        "GetItemCost" => return item_cost(vm, args),
+        _ => unreachable!("registered global"),
+    };
+    vm.results(&[value])
+}
+
+fn team_member(vm: &mut Vm, args: Args, state: &mut State) -> Result<Value, LuaError> {
+    let index = integer(vm, args, 0)?;
+    vm.charge_fuel(
+        super::CALL_FUEL
+            + state
+                .snapshot
+                .as_ref()
+                .map_or(0, |snapshot| snapshot.players.len()) as u64,
+    )?;
+    let id = index
+        .checked_sub(1)
+        .and_then(|index| usize::try_from(index).ok())
+        .and_then(|index| {
+            state
+                .snapshot
+                .as_ref()?
+                .players
+                .iter()
+                .filter(|player| player.team == state.team)
+                .nth(index)?
+                .unit
+        });
+    state.handle(vm, id)
+}
+
+fn item_cost(vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let key = string_id(vm, args, 0)?;
+    vm.charge_fuel(crate::catalogue_keys::ITEM_LOOKUP_FUEL)?;
+    let cost = crate::catalogue_keys::item_by_key(string_bytes(vm, key))
+        .and_then(bota_core::item_def)
+        .map_or(0, |item| item.cost);
+    vm.results(&[Value::Number(f64::from(cost))])
 }
 
 fn install_utilities(lua: &mut Lua) -> Result<(), BindingError> {

@@ -123,6 +123,143 @@ mod pins {
     }
 
     #[test]
+    fn item_cost_charges_bounded_lookup_fuel_for_hits_and_misses() {
+        let mut rig = Rig::new(|_, _| {});
+        let function = global(&mut rig, "GetItemCost");
+        for key in [b"item_branches".as_slice(), b"item_missing", b"\xff"] {
+            let arg = rig.lua.string(key).expect("item key");
+            let work = crate::catalogue_keys::ITEM_LOOKUP_FUEL + 1;
+            assert_exact(&mut rig, "GetItemCost", function, &[arg], work);
+        }
+    }
+
+    #[test]
+    fn ability_lookup_and_level_actions_pay_for_every_received_book_entry() {
+        for name in [
+            "GetAbilityByName",
+            "ActionImmediate_LevelAbility",
+            "Action_LevelAbility",
+        ] {
+            let measure = |extra: usize| {
+                let mut rig = Rig::new(|snapshot, own| {
+                    extend_ability_book(snapshot, own, extra);
+                });
+                rig.run("me = GetBot()").unwrap();
+                let me = global(&mut rig, "me");
+                let miss = rig.lua.string(b"no_such_ability").unwrap();
+                let function = method(&mut rig, false, name);
+                spent(&mut rig, function, &[me, miss])
+            };
+            assert_eq!(measure(8) - measure(0), 8, "{name}");
+        }
+    }
+
+    #[test]
+    fn linear_projectiles_pay_even_for_rows_the_filter_discards() {
+        let measure = |count| {
+            let mut rig = Rig::new(|snapshot, own| {
+                snapshot.projectiles = vec![projectile(own, None); count];
+            });
+            let function = global(&mut rig, "GetLinearProjectiles");
+            let work = spent(&mut rig, function, &[]);
+            assert_exact(&mut rig, "GetLinearProjectiles", function, &[], work);
+            work
+        };
+        assert_eq!(measure(13) - measure(0), 13);
+    }
+
+    #[test]
+    fn tracking_projectile_ability_rows_pay_for_the_source_book() {
+        let measure = |extra| {
+            let mut rig = Rig::new(|snapshot, own| {
+                let spell = extend_ability_book(snapshot, own, extra);
+                snapshot.projectiles =
+                    vec![projectile(own, Some(bota_proto::Inflictor::Ability(spell)))];
+            });
+            rig.run("me = GetBot()").unwrap();
+            let me = global(&mut rig, "me");
+            let function = method(&mut rig, false, "GetIncomingTrackingProjectiles");
+            spent(&mut rig, function, &[me])
+        };
+        assert_eq!(measure(8) - measure(0), 8);
+    }
+
+    fn extend_ability_book(
+        snapshot: &mut Snapshot,
+        own: bota_proto::EntityId,
+        extra: usize,
+    ) -> bota_proto::AbilityId {
+        let body = snapshot
+            .units
+            .iter_mut()
+            .find(|known| known.unit.id == own)
+            .unwrap();
+        let book = &mut body.unit.abilities;
+        let spell = book[0];
+        book.extend(std::iter::repeat_n(spell, extra));
+        spell.id
+    }
+
+    fn projectile(
+        own: bota_proto::EntityId,
+        inflictor: Option<bota_proto::Inflictor>,
+    ) -> bota_proto::ProjectileView {
+        bota_proto::ProjectileView {
+            id: bota_proto::EntityId {
+                idx: 99999,
+                generation: 1,
+            },
+            pos: bota_proto::Vec2::ZERO,
+            facing: bota_proto::Angle::default(),
+            team: Team::Radiant,
+            ability: None,
+            source: Some(own),
+            target: Some(own),
+            inflictor,
+            seen_by: None,
+            model: None,
+            disjointable: false,
+        }
+    }
+
+    #[test]
+    fn item_special_and_damage_reads_pay_for_each_value_entry() {
+        let mut rig = Rig::new(|_, _| {});
+        let mut measure = |name, item: &bota_core::ItemDef| {
+            let id = bota_proto::EntityId {
+                idx: 99999,
+                generation: 1,
+            };
+            let identity = abilities::Identity::GroundItem { id, item: item.id };
+            let handle =
+                abilities::handle(rig.lua.vm(), &mut rig.state.borrow_mut(), Some(identity))
+                    .expect("item handle");
+            let function = method(&mut rig, true, name);
+            let key = rig.lua.string(b"not_a_value").unwrap();
+            spent(&mut rig, function, &[handle, key])
+        };
+        let smallest = bota_core::ITEMS
+            .iter()
+            .filter(|item| !item.retired)
+            .min_by_key(|item| item.values.len())
+            .unwrap();
+        let largest = bota_core::ITEMS
+            .iter()
+            .filter(|item| !item.retired)
+            .max_by_key(|item| item.values.len())
+            .unwrap();
+        let difference = (largest.values.len() - smallest.values.len()) as u64;
+        assert!(difference > 0);
+        for name in ["GetSpecialValueInt", "GetAbilityDamage"] {
+            assert_eq!(
+                measure(name, largest) - measure(name, smallest),
+                difference,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
     fn a_controller_request_prices_one_roster_scan_and_two_bounded_queue_copies() {
         for (roster, expected_work) in [(1usize, 83u64), (60, 142)] {
             let mut rig = Rig::new(|snapshot, own| {

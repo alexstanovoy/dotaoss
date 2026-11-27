@@ -2,8 +2,9 @@ use bota_proto::{AbilityId, AbilitySlot, EntityId, ItemId, ItemSlot, TalentSlot}
 
 use bota_client_core::order_legality::{UnknownReason, Verdict};
 
-use super::globals::{integer, seconds, string};
+use super::globals::{integer, seconds, string_bytes, string_id};
 use super::*;
+use crate::catalogue_keys::{ABILITY_LOOKUP_FUEL, ability_by_key};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Identity {
@@ -95,31 +96,31 @@ pub(super) struct View {
 
 pub(super) fn hero_owns_ability(state: &State, unit: EntityId, target: AbilityId) -> bool {
     let hero = state.hero(unit).and_then(bota_core::hero_def);
-    let in_hero = hero.is_some_and(|hero| {
-        let prefix_sub = bota_core::is_linked_sub_ability(target)
-            && hero
-                .key
-                .strip_prefix("npc_dota_hero_")
-                .zip(bota_core::ability_def(target))
-                .is_some_and(|(short, def)| {
-                    def.key
-                        .strip_prefix(short)
-                        .is_some_and(|rest| rest.starts_with('_'))
-                });
-        prefix_sub
-            || hero.abilities.contains(&target)
-            || hero.abilities.iter().any(|&ab| {
-                bota_core::draft_bundle(ab).contains(&target)
-                    || bota_core::replacement_action(ab) == Some(target)
-            })
-    });
-    in_hero
-        || state.ability_book(unit).is_some_and(|book| {
-            book.iter().any(|entry| {
-                bota_core::draft_bundle(entry.id).contains(&target)
-                    || bota_core::replacement_action(entry.id) == Some(target)
-            })
-        })
+    hero.is_some_and(|hero| hero_has_ability(hero, target))
+        || state
+            .ability_book(unit)
+            .is_some_and(|book| book.iter().any(|entry| is_companion(entry.id, target)))
+}
+
+fn hero_has_ability(hero: &bota_core::HeroDef, target: AbilityId) -> bool {
+    let prefix_sub = bota_core::is_linked_sub_ability(target)
+        && hero
+            .key
+            .strip_prefix("npc_dota_hero_")
+            .zip(bota_core::ability_def(target))
+            .is_some_and(|(short, def)| {
+                def.key
+                    .strip_prefix(short)
+                    .is_some_and(|rest| rest.starts_with('_'))
+            });
+    prefix_sub
+        || hero.abilities.contains(&target)
+        || hero.abilities.iter().any(|&id| is_companion(id, target))
+}
+
+fn is_companion(id: AbilityId, target: AbilityId) -> bool {
+    bota_core::draft_bundle(id).contains(&target)
+        || bota_core::replacement_action(id) == Some(target)
 }
 
 pub(super) fn view(state: &State, identity: Identity) -> Option<View> {
@@ -423,6 +424,9 @@ fn read_ability(vm: &mut Vm, args: Args, state: &State, name: &str) -> Result<us
     vm.charge_fuel(crate::state::HANDLE_FUEL)?;
     let identity =
         identity(state, vm.arg(args, 0)).ok_or_else(|| vm.error("ability handle expected"))?;
+    if matches!(name, "GetSpecialValueInt" | "GetAbilityDamage") {
+        return read_statistic(vm, args, state, identity, name == "GetAbilityDamage");
+    }
     let view = view(state, identity);
     let value = match name {
         "IsTrained" | "IsTalent" | "IsUltimate" => training(vm, identity, view, name)?,
@@ -431,20 +435,6 @@ fn read_ability(vm: &mut Vm, args: Args, state: &State, name: &str) -> Result<us
         | "IsCooldownReady"
         | "GetCurrentCharges"
         | "GetChargeRestoreTimeRemaining" => read_timing(vm, view, name)?,
-        "GetSpecialValueInt" | "GetAbilityDamage" => {
-            let key = if name == "GetSpecialValueInt" {
-                string(vm, args, 1)?
-            } else {
-                b"damage"
-            };
-            let level = view.as_ref().map_or(0, |view| view.level);
-            let value = if name == "GetAbilityDamage" {
-                ability_damage(identity, level)
-            } else {
-                special(identity, level, key) / 1000
-            };
-            Value::Number(f64::from(value))
-        }
         "IsNull" => Value::Boolean(view.is_none()),
         "GetName" => vm.new_string(view.as_ref().map_or("", |view| view.key).as_bytes())?,
         "GetLevel" => Value::Number(view.as_ref().map_or(0.0, |view| f64::from(view.level))),
@@ -459,6 +449,84 @@ fn read_ability(vm: &mut Vm, args: Args, state: &State, name: &str) -> Result<us
         _ => unreachable!("registered ability read"),
     };
     vm.results(&[value])
+}
+
+fn read_statistic(
+    vm: &mut Vm,
+    args: Args,
+    state: &State,
+    identity: Identity,
+    damage: bool,
+) -> Result<usize, LuaError> {
+    let key = if damage {
+        None
+    } else {
+        Some(string_id(vm, args, 1)?)
+    };
+    vm.charge_fuel(super::CALL_FUEL)?;
+    if let Some(snapshot) = &state.snapshot {
+        let players = snapshot.players.len() as u64;
+        let unit_search = u64::from(snapshot.units.len().max(1).ilog2()) + 1;
+        vm.charge_fuel(match identity {
+            Identity::GroundItem { .. } => snapshot.loot.len() as u64,
+            Identity::Talent { .. } => 2 * players + unit_search + snapshot.talents.len() as u64,
+            _ => 6 * players + 6 * unit_search,
+        })?;
+    }
+    let metadata = match identity {
+        Identity::Ability { id, .. }
+        | Identity::SubAbility { id, .. }
+        | Identity::Innate { id, .. } => {
+            if matches!(
+                identity,
+                Identity::Ability { .. } | Identity::SubAbility { .. }
+            ) {
+                let owner = identity.owner();
+                let book = state.ability_book(owner).unwrap_or_default();
+                let hero = state.hero(owner).and_then(bota_core::hero_def);
+                vm.charge_fuel(
+                    3 * book.len() as u64 + hero.map_or(0, |hero| 2 * hero.abilities.len()) as u64,
+                )?;
+            }
+            bota_core::ability_def(id).and_then(|def| bota_core::ability_data(def.key))
+        }
+        Identity::Item { id, .. } | Identity::GroundItem { item: id, .. } => {
+            vm.charge_fuel(bota_core::item_def(id).map_or(0, |item| item.values.len()) as u64)?;
+            None
+        }
+        Identity::Talent { .. } => None,
+    };
+    if let Some(data) = metadata {
+        let scans = statistic_scan_passes(key.map(|key| string_bytes(vm, key)));
+        vm.charge_fuel(scans * data.values.len() as u64)?;
+        if !damage {
+            let bonuses = data
+                .values
+                .iter()
+                .map(|value| value.bonuses.len())
+                .max()
+                .unwrap_or(0);
+            vm.charge_fuel(bonuses as u64)?;
+        }
+    }
+    let level = view(state, identity).map_or(0, |view| view.level);
+    let value = key.map_or_else(
+        || ability_damage(identity, level),
+        |key| special(identity, level, string_bytes(vm, key)) / 1000,
+    );
+    vm.results(&[Value::Number(f64::from(value))])
+}
+
+fn statistic_scan_passes(key: Option<&[u8]>) -> u64 {
+    // The shared reader can try a series of fallback names after a miss.
+    match key {
+        None => 7,
+        Some(b"damage" | b"hook_damage" | b"requiem_damage") => 9,
+        Some(b"duration") => 7,
+        Some(b"radius") => 6,
+        Some(b"range" | b"damage_per_second") => 4,
+        Some(_) => 3,
+    }
 }
 
 fn training(
@@ -575,10 +643,7 @@ fn install_lookup(lua: &mut Lua, units: TableId, state: Shared) -> Result<(), Bi
                     return vm.results(&[value]);
                 }
                 let identity = match name {
-                    "GetAbilityByName" => {
-                        let key = string(vm, args, 1)?;
-                        lookup_ability(&state, id, key)
-                    }
+                    "GetAbilityByName" => lookup_ability_arg(vm, args, &state, id)?,
                     "GetAbilityInSlot" => {
                         let index =
                             super::globals::bounded_integer(vm, args, 1, i32::MIN, i32::MAX)?;
@@ -670,51 +735,90 @@ fn current_active(vm: &mut Vm, state: &mut State, id: EntityId) -> Result<Value,
     handle(vm, state, Some(identity))
 }
 
-pub(super) fn lookup_ability(state: &State, id: EntityId, key: &[u8]) -> Option<Identity> {
+fn lookup_ability_arg(
+    vm: &mut Vm,
+    args: Args,
+    state: &State,
+    id: EntityId,
+) -> Result<Option<Identity>, LuaError> {
+    let key = string_id(vm, args, 1)?;
+    lookup_ability(vm, state, id, |vm| string_bytes(vm, key))
+}
+
+pub(super) fn lookup_ability(
+    vm: &mut Vm,
+    state: &State,
+    id: EntityId,
+    key: impl for<'a> Fn(&'a Vm) -> &'a [u8],
+) -> Result<Option<Identity>, LuaError> {
+    let Some(snapshot) = &state.snapshot else {
+        return Ok(None);
+    };
+    let unit_search = u64::from(snapshot.units.len().max(1).ilog2()) + 1;
+    let owner_search = snapshot.players.len() as u64 + unit_search;
+    vm.charge_fuel(owner_search)?;
     let book = state.ability_book(id).unwrap_or_default();
-    let matches =
-        |id| bota_core::ability_def(id).is_some_and(|definition| definition.key.as_bytes() == key);
+    vm.charge_fuel(book.len() as u64)?;
+    let matches = |id, name: &[u8]| {
+        bota_core::ability_def(id).is_some_and(|definition| definition.key.as_bytes() == name)
+    };
+    let name = key(vm);
     if let Some((slot, ability)) = book
         .iter()
         .enumerate()
-        .find(|(_, ability)| matches(ability.id))
+        .find(|(_, ability)| matches(ability.id, name))
     {
-        return Some(Identity::Ability {
+        return Ok(u8::try_from(slot).ok().map(|slot| Identity::Ability {
             unit: id,
-            slot: AbilitySlot(u8::try_from(slot).ok()?),
+            slot: AbilitySlot(slot),
             id: ability.id,
-        });
+        }));
     }
-    let hero = state.hero(id).and_then(bota_core::hero_def)?;
-    if let Some(innate) = hero.innate.filter(|&innate| matches(innate)) {
-        return Some(Identity::Innate {
+    vm.charge_fuel(owner_search)?;
+    let Some(hero) = state.hero(id).and_then(bota_core::hero_def) else {
+        return Ok(None);
+    };
+    if let Some(innate) = hero.innate.filter(|&innate| matches(innate, key(vm))) {
+        return Ok(Some(Identity::Innate {
             unit: id,
             id: innate,
-        });
+        }));
     }
-    if let Some(sub) = bota_core::ABILITIES
-        .iter()
-        .find(|def| !def.key.is_empty() && def.key.as_bytes() == key)
-        .map(|def| def.id)
-        .filter(|&candidate| hero_owns_ability(state, id, candidate))
-    {
-        return Some(Identity::SubAbility { unit: id, id: sub });
+    vm.charge_fuel(ABILITY_LOOKUP_FUEL)?;
+    if let Some(sub) = ability_by_key(key(vm)) {
+        vm.charge_fuel((2 * hero.abilities.len() + book.len()) as u64)?;
+        if hero_has_ability(hero, sub) || book.iter().any(|entry| is_companion(entry.id, sub)) {
+            return Ok(Some(Identity::SubAbility { unit: id, id: sub }));
+        }
     }
-    let player = state.player(id)?;
-    if !state
-        .snapshot
-        .as_ref()?
+    vm.charge_fuel(snapshot.players.len() as u64)?;
+    let Some(player) = state.player(id) else {
+        return Ok(None);
+    };
+    vm.charge_fuel(snapshot.talents.len() as u64)?;
+    if !snapshot
         .talents
         .iter()
         .any(|talent| talent.slot == player.slot)
     {
-        return None;
+        return Ok(None);
     }
+    let keys = hero.talents.map_or(8, |tree| tree.len());
+    vm.charge_fuel(keys as u64)?;
+    Ok(lookup_talent(hero, player.hero, id, key(vm)))
+}
+
+fn lookup_talent(
+    hero: &bota_core::HeroDef,
+    hero_id: bota_proto::HeroId,
+    id: EntityId,
+    key: &[u8],
+) -> Option<Identity> {
     let slot = if let Some(tree) = hero.talents {
         tree.iter()
             .position(|talent| talent.key().as_bytes() == key)?
     } else {
-        bota_core::hero_talent_keys(player.hero)?
+        bota_core::hero_talent_keys(hero_id)?
             .iter()
             .position(|talent_key| talent_key.as_bytes() == key)?
     };
@@ -734,11 +838,11 @@ fn install_immediate(lua: &mut Lua, units: TableId, state: Shared) -> Result<(),
             Rc::new(move |vm, args| {
                 let mut state = capture.borrow_mut();
                 let id = super::identity(vm, &state, args)?;
+                vm.charge_fuel(state.snapshot.as_ref().map_or(0, |view| view.players.len()) as u64)?;
                 if Some(id) != state.own_id() {
                     return Err(vm.error("action requires the active bot"));
                 }
-                let key = string(vm, args, 1)?;
-                let order = match lookup_ability(&state, id, key) {
+                let order = match lookup_ability_arg(vm, args, &state, id)? {
                     Some(Identity::Ability { slot, .. }) => Some(Order::Learn { slot }),
                     Some(Identity::Talent { slot, .. }) => {
                         Some(Order::LearnTalent { talent: slot })

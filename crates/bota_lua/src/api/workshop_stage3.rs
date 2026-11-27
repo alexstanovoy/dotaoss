@@ -240,6 +240,7 @@ fn linear_projectiles(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usiz
         .snapshot
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
+    vm.charge_fuel(16 + snapshot.projectiles.len() as u64)?;
     let rows: Vec<_> = snapshot
         .projectiles
         .iter()
@@ -247,7 +248,7 @@ fn linear_projectiles(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usiz
         .copied()
         .collect();
     drop(state);
-    vm.charge_fuel(16 + 8 * rows.len() as u64)?;
+    vm.charge_fuel(8 * rows.len() as u64)?;
     let table = vm.new_table()?;
     let loc_key = vm.new_string(b"location")?;
     let vel_key = vm.new_string(b"velocity")?;

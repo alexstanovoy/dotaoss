@@ -72,10 +72,10 @@ fn row(
         .and_then(|slot| players::engine_id(state.snapshot.as_ref().expect("checked view"), slot))
         .unwrap_or(-1);
     field(vm, table, b"playerid", Value::Number(f64::from(player)))?;
-    let identity = missile
-        .source
-        .zip(missile.inflictor)
-        .and_then(|(source, inflictor)| inflictor_identity(state, source, inflictor));
+    let identity = match missile.source.zip(missile.inflictor) {
+        Some((source, inflictor)) => inflictor_identity(vm, state, source, inflictor)?,
+        None => None,
+    };
     let ability = abilities::handle(vm, state, identity)?;
     field(vm, table, b"ability", ability)?;
     let attack = missile.inflictor.is_none();
@@ -89,22 +89,26 @@ fn row(
     Ok(table)
 }
 fn inflictor_identity(
+    vm: &mut Vm,
     state: &State,
     source: EntityId,
     inflictor: Inflictor,
-) -> Option<abilities::Identity> {
+) -> Result<Option<abilities::Identity>, LuaError> {
     match inflictor {
         Inflictor::Ability(id) => {
-            abilities::lookup_ability(state, source, bota_core::ability_def(id)?.key.as_bytes())
+            let Some(definition) = bota_core::ability_def(id) else {
+                return Ok(None);
+            };
+            abilities::lookup_ability(vm, state, source, |_| definition.key.as_bytes())
         }
-        Inflictor::Item(id) => (0..=ItemSlot::NEUTRAL.0).find_map(|slot| {
+        Inflictor::Item(id) => Ok((0..=ItemSlot::NEUTRAL.0).find_map(|slot| {
             let slot = ItemSlot(slot);
             (state.item(source, slot)?.id == id).then_some(abilities::Identity::Item {
                 unit: source,
                 slot,
                 id,
             })
-        }),
+        })),
     }
 }
 fn field(vm: &mut Vm, table: TableId, key: &[u8], value: Value) -> Result<(), LuaError> {

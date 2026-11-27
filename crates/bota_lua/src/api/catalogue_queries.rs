@@ -25,10 +25,7 @@ fn components(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lu
         .snapshot
         .as_ref()
         .map_or(bota_core::Catalogue::FULL, |snapshot| snapshot.catalogue);
-    let item = std::str::from_utf8(key)
-        .ok()
-        .and_then(bota_core::item_by_key)
-        .and_then(|id| catalogue.item(id));
+    let item = crate::catalogue_keys::item_by_key(key).and_then(|id| catalogue.item(id));
     let result = vm.new_table()?;
     let mut index = 0;
     for recipe in item.into_iter().flat_map(bota_core::ItemDef::recipes) {
@@ -108,9 +105,7 @@ fn stock(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErro
     let length = vm.bytes(vm.arg(args, 0)).map_or(0, |key| key.len());
     vm.charge_fuel(8 + length as u64 + bota_core::ITEMS.len() as u64)?;
     let key = string(vm, args, 0)?;
-    let item = std::str::from_utf8(key)
-        .ok()
-        .and_then(bota_core::item_by_key);
+    let item = crate::catalogue_keys::item_by_key(key);
     let state = context.state.borrow();
     let snapshot = state
         .snapshot

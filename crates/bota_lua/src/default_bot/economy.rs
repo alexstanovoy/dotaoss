@@ -90,7 +90,7 @@ fn goal(
     }
     let mut work = RECIPE_WORK;
     for &(key, needed) in GOALS {
-        let Some(id) = bota_core::item_by_key(key) else {
+        let Some(id) = crate::catalogue_keys::item_by_key(key.as_bytes()) else {
             continue;
         };
         if snapshot.catalogue.sold(id).is_none() {

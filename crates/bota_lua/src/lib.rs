@@ -6,6 +6,7 @@
 extern crate self as bota_lua;
 
 mod api;
+mod catalogue_keys;
 mod default_bot;
 mod handles;
 mod modules;

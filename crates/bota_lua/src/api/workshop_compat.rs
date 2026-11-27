@@ -85,9 +85,7 @@ fn shrine(_: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
 fn secret_item(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let length = vm.bytes(vm.arg(args, 0)).map_or(0, <[u8]>::len);
     vm.charge_fuel(super::CALL_FUEL + length as u64 + bota_core::ITEMS.len() as u64)?;
-    let item = std::str::from_utf8(string(vm, args, 0)?)
-        .ok()
-        .and_then(bota_core::item_by_key);
+    let item = crate::catalogue_keys::item_by_key(string(vm, args, 0)?);
     let state = context.state.borrow();
     let snapshot = state
         .snapshot

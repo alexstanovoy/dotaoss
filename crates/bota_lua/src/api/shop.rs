@@ -57,9 +57,7 @@ fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
             + snapshot.players.len() as u64 * 256,
     )?;
     let key = string(vm, args, 1)?;
-    let item = std::str::from_utf8(key)
-        .ok()
-        .and_then(bota_core::item_by_key);
+    let item = crate::catalogue_keys::item_by_key(key);
     let Some(item) = item else {
         return vm.results(&[Value::Number(f64::from(Purchase::InvalidName as i16))]);
     };
