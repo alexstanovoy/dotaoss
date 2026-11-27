@@ -787,3 +787,24 @@ fn all_heroes_invariants() {
         );
     }
 }
+
+/// Gives the fixture's hero a Skull Basher in its first slot.
+pub(crate) fn give_item_bash(fx: &mut HeroTestFixture) {
+    give_item(
+        &mut fx.world,
+        fx.hero,
+        SlotId(0),
+        bota_proto::ItemId::SKULL_BASHER,
+    );
+}
+
+/// How many of 100 instant attacks by the fixture's hero on its foe carry a proc.
+pub(crate) fn item_bash_procs(fx: &mut HeroTestFixture) -> usize {
+    let attack = crate::game::InstantAttackSpec::with_procs(fx.hero, fx.foe);
+    (0..100)
+        .filter(|_| {
+            fx.world.perform_instant_attack(attack);
+            fx.world.hits.pop_back().expect("attack hit").proc.is_some()
+        })
+        .count()
+}

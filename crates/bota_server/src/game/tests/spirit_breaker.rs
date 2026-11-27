@@ -6,7 +6,8 @@ use bota_proto::{
 };
 
 use super::hero_harness::{
-    HeroTestFixture, grant_scepter, grant_shard, push_attack_hit, spawn_creep, stats_of,
+    HeroTestFixture, give_item_bash, grant_scepter, grant_shard, item_bash_procs, push_attack_hit,
+    spawn_creep, stats_of,
 };
 use crate::game::{Dispel, DispelPower, Entity, Modifier, RemovalReason, World, wire_id};
 
@@ -443,4 +444,14 @@ fn nether_strike_teleports_to_far_side_bashes_with_double_or_scepter_triple_knoc
         scepter_kb, 636,
         "Scepter Nether Strike must apply 3x Greater Bash knockback distance ((162 + 50) * 3 = 636)"
     );
+}
+
+#[test]
+fn spirit_breaker_standard_kit_never_bashes_with_skull_basher() {
+    let mut fx = HeroTestFixture::new(HeroId::SPIRIT_BREAKER, 150);
+    give_item_bash(&mut fx);
+    // Build 6997: Greater Bash excludes item Bash even while it is unlearned.
+    assert_eq!(item_bash_procs(&mut fx), 0);
+    fx.world.drafted_kits.enabled = true;
+    assert!(item_bash_procs(&mut fx) > 0, "drafted kits keep item Bash");
 }

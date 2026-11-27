@@ -6,7 +6,8 @@ use bota_proto::{Cheat, EffectId, Fixed, HeroId, ItemId, SlotId, TalentSlot, Tar
 use crate::game::{Dispel, DispelPower, Entity, wire_id};
 
 use super::hero_harness::{
-    HeroTestFixture, give_item, grant_scepter, grant_shard, push_attack_hit, stats_of,
+    HeroTestFixture, give_item, give_item_bash, grant_scepter, grant_shard, item_bash_procs,
+    push_attack_hit, stats_of,
 };
 
 const GUARDIAN_SPRINT: u8 = 0;
@@ -394,4 +395,14 @@ fn slardar_corrosive_haze_lotus_single_reflection_and_linkens() {
         !fx2.has_effect(fx2.hero, EffectId::SLARDAR_AMPLIFY_DAMAGE),
         "Slardar's Linken's Sphere must block reflected Corrosive Haze"
     );
+}
+
+#[test]
+fn slardar_standard_kit_never_bashes_with_skull_basher() {
+    let mut fx = slardar_fixture(150);
+    give_item_bash(&mut fx);
+    // Build 6997: Bash of the Deep excludes item Bash even while it is unlearned.
+    assert_eq!(item_bash_procs(&mut fx), 0);
+    fx.world.drafted_kits.enabled = true;
+    assert!(item_bash_procs(&mut fx) > 0, "drafted kits keep item Bash");
 }

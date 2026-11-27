@@ -679,8 +679,16 @@ impl World {
             .get(entity)
             .is_some_and(|stats| stats.projectile_speed.is_some());
         let illusion = self.wears_illusion(entity);
+        // Build 6997: the standard kits of Faceless Void, Slardar and Spirit
+        // Breaker never bash with an item, whatever their passive's rank.
         let excludes_item_bash = !self.drafted_kits.enabled
-            && self.has_ability_slot(entity, bota_proto::AbilityId::TIME_LOCK);
+            && [
+                bota_proto::AbilityId::TIME_LOCK,
+                bota_proto::AbilityId::BASH_OF_THE_DEEP,
+                bota_proto::AbilityId::GREATER_BASH,
+            ]
+            .into_iter()
+            .any(|bash| self.has_ability_slot(entity, bash));
         let mut index = (usize::MAX, 0);
         for (slot, item, strike) in carried_strikes(self.carried_slots(entity), ranged) {
             index = if index.0 == slot {
