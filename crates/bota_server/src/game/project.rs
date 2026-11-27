@@ -1896,18 +1896,24 @@ impl World {
         let Some(book) = self.abilities.get(entity) else {
             return;
         };
+        let points_spent = std::cell::OnceCell::new();
+        let project = |entry| {
+            self.project_book_entry(
+                entity,
+                book,
+                entry,
+                level,
+                (mana_rate, upgrades),
+                &points_spent,
+            )
+        };
         if let Some(entries) = book.hud_entries() {
-            views.extend(entries.map(|entry| match entry {
-                Some(entry) => {
-                    self.project_book_entry(entity, book, entry, level, mana_rate, upgrades)
-                }
-                None => empty_ability_view(),
-            }));
+            views.extend(entries.map(|entry| entry.map_or_else(empty_ability_view, project)));
         } else {
             self.native_visible_ability_slots(entity, book, slots);
             views.extend(slots.iter().map(|&index| {
                 let (_, ability) = self.contextual_ability(entity, book, index);
-                self.project_book_entry(entity, book, (index, ability), level, mana_rate, upgrades)
+                project((index, ability))
             }));
         }
     }
@@ -1918,8 +1924,8 @@ impl World {
         book: &crate::game::AbilityBook,
         (index, ability): (usize, &crate::game::AbilityState),
         level: Option<u8>,
-        mana_rate: i32,
-        upgrades: bota_proto::HeroUpgrades,
+        (mana_rate, upgrades): (i32, bota_proto::HeroUpgrades),
+        points_spent: &std::cell::OnceCell<u8>,
     ) -> AbilityView {
         let on = self.ability_on(entity, ability.id)
             || (level.is_some()
@@ -1930,7 +1936,11 @@ impl World {
                         .is_some_and(|held| held.auto_cast)));
         let learnable = self.may_learn_directly(entity)
             && ability.id != AbilityId::SONG_OF_THE_SIREN_CANCEL
-            && level.is_some_and(|level| book.can_raise(index, level));
+            && level.is_some_and(|level| {
+                book.can_raise_with_points(index, level, || {
+                    *points_spent.get_or_init(|| book.points_spent())
+                })
+            });
         let mut view = ability_view(ability, on, learnable, mana_rate, upgrades);
         view.max_level = book.max_level(ability.id);
         if !self.linked_command_active(entity, ability.id) {

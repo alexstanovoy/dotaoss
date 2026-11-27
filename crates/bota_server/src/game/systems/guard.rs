@@ -105,7 +105,7 @@ impl World {
                 && !stats.invulnerable
             {
                 stats.invulnerable = true;
-                self.dirty_stats.note_structure_guard(entity);
+                self.dirty_stats.note_invulnerability_overlay(entity);
             }
         }
     }
@@ -117,11 +117,12 @@ impl World {
             if !seat.invulnerable {
                 continue;
             }
-            if let Some(stats) = seat
-                .unit
-                .and_then(|unit| self.stats.get_mut_untracked(unit))
+            if let Some(unit) = seat.unit
+                && let Some(stats) = self.stats.get_mut_untracked(unit)
+                && !stats.invulnerable
             {
                 stats.invulnerable = true;
+                self.dirty_stats.note_invulnerability_overlay(unit);
             }
         }
     }

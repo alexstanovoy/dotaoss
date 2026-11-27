@@ -1299,6 +1299,65 @@ fn idle_lane_creep_skips_stat_flush_after_its_first_tick() {
 }
 
 #[test]
+fn settled_shadow_fiend_reuses_stats_with_an_unchanged_book() {
+    let mut fixture =
+        super::hero_harness::HeroTestFixture::new(bota_proto::HeroId::SHADOW_FIEND, 400);
+    fixture.world.flush_dirty_stats();
+    assert!(!fixture.world.needs_stat_settlement(fixture.hero, &mut None));
+    fixture.world.step();
+    assert!(!fixture.world.stats_were_flushed(fixture.hero));
+}
+
+#[test]
+fn bag_clock_invalidates_stats_when_boots_become_unmuted() {
+    let mut fixture =
+        super::hero_harness::HeroTestFixture::new(bota_proto::HeroId::SHADOW_FIEND, 400);
+    let world = &mut fixture.world;
+    let mut boots = fresh_stack(ItemId::BOOTS, 0);
+    boots.mute = 2;
+    world.inventory.get_mut(fixture.hero).unwrap().slots[0] = Some(boots);
+    world.flush_dirty_stats();
+    let muted = world.stats.get(fixture.hero).unwrap().move_speed;
+
+    world.tick_gear();
+    world.flush_dirty_stats();
+    assert!(!world.stats_were_flushed(fixture.hero));
+
+    world.tick_gear();
+    world.flush_dirty_stats();
+    assert!(world.stats.get(fixture.hero).unwrap().move_speed > muted);
+}
+
+#[test]
+fn a_consumed_moon_shard_invalidates_the_seats_cached_stats() {
+    let mut fixture =
+        super::hero_harness::HeroTestFixture::new(bota_proto::HeroId::SHADOW_FIEND, 400);
+    let world = &mut fixture.world;
+    let before = world.stats.get(fixture.hero).unwrap().attack_speed;
+    assert!(world.grant_upgrade_on(fixture.hero, bota_core::HeroUpgrade::MoonShard));
+    world.ensure_stats(fixture.hero);
+    assert_eq!(
+        world.stats.get(fixture.hero).unwrap().attack_speed - before,
+        Fixed::from_int(bota_core::MOON_SHARD_CONSUMED_AS)
+    );
+}
+
+#[test]
+fn oblivion_savant_reads_tower_losses_between_stat_flushes() {
+    let mut fixture = super::hero_harness::HeroTestFixture::new(bota_proto::HeroId::PUGNA, 400);
+    let world = &mut fixture.world;
+    world.flush_dirty_stats();
+    let before = world.stats.get(fixture.hero).unwrap().spell_amp_bonus_bp;
+    world.pugna.destroyed_towers += 1;
+    world.ensure_stats(fixture.hero);
+    assert!(world.stats.get(fixture.hero).unwrap().spell_amp_bonus_bp > before);
+    world.pugna.destroyed_towers += 1;
+    let before = world.stats.get(fixture.hero).unwrap().spell_amp_bonus_bp;
+    world.flush_dirty_stats();
+    assert!(world.stats.get(fixture.hero).unwrap().spell_amp_bonus_bp > before);
+}
+
+#[test]
 fn map2_stat_flush_skips_most_bodies_in_lane_play() {
     use bota_proto::{HeroId, Pick, SlotId};
 

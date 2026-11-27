@@ -3,7 +3,7 @@
 use bota_core::{ModifierKind, NeutralAbility, UseSpec, effect_def, item_def, rules};
 use bota_proto::{AbilityId, EffectId, Inflictor, ItemId, UnitKind};
 
-use crate::game::{Entity, ItemStack, Modifier, World, in_backpack, in_inventory};
+use crate::game::{Entity, Inventory, ItemStack, Modifier, World, in_backpack, in_inventory};
 
 /// Advances a slot's passive charge recharge by one tick. Returns `true` when a charge was gained.
 fn tick_slot_charge(stack: &mut ItemStack, max_charges: u8, period: u32) -> bool {
@@ -140,17 +140,17 @@ impl World {
             .map_or(rules::NOMINAL_BP, |s| s.cooldown_rate_bp);
         let entity_pos = self.pos(entity);
         let enemy_hero_close = self.near_cooldown_acceleration_enemy(entity, entities);
-        let Some(bag) = self.inventory.get_mut(entity) else {
+        let Some(bag) = self.inventory.get_mut_untracked(entity) else {
             return;
         };
+        // Cooldowns and recharge progress are visible directly from the bag.
+        let mut stats_changed = false;
         let tp_slot = bag.slots.len();
-        for (slot, held) in bag
-            .slots
-            .iter_mut()
-            .chain(bag.town_portal.iter_mut())
-            .enumerate()
-        {
+        let stacks = bag.slots.iter_mut().chain(&mut bag.town_portal);
+        for (slot, held) in stacks.enumerate() {
             let Some(stack) = held else { continue };
+            let charges = stack.charges;
+            let muted = stack.mute != 0;
             let def = item_def(stack.id);
             let active_slot = hero && (in_inventory(slot) || slot == tp_slot);
             let paused =
@@ -178,13 +178,15 @@ impl World {
             } else {
                 stack.mute.saturating_sub(1)
             };
+            stats_changed |=
+                charges != stack.charges || (muted && stack.mute == 0) || stack.passive_wait == 1;
         }
-        if let Some(neutral) = bag.neutral.as_mut() {
-            tick_neutral_cooldowns(neutral, self.tick, || {
-                entity_pos.is_some_and(|pos| self.ground.water(pos))
-            });
+        stats_changed |= finish_bag_clocks(bag, self.tick, entity, expired, || {
+            entity_pos.is_some_and(|pos| self.ground.water(pos))
+        });
+        if stats_changed {
+            self.inventory.mark_changed(entity);
         }
-        bag.lapse_with(|stack| expired.items.push((entity, stack)));
     }
 
     fn near_cooldown_acceleration_enemy(&self, entity: Entity, entities: &[Entity]) -> bool {
@@ -276,6 +278,21 @@ impl World {
             }
         }
     }
+}
+
+fn finish_bag_clocks(
+    bag: &mut Inventory,
+    tick: u32,
+    entity: Entity,
+    expired: &mut GearExpirations,
+    in_water: impl FnOnce() -> bool,
+) -> bool {
+    if let Some(neutral) = bag.neutral.as_mut() {
+        tick_neutral_cooldowns(neutral, tick, in_water);
+    }
+    let before = expired.items.len();
+    bag.lapse_with(|stack| expired.items.push((entity, stack)));
+    expired.items.len() != before
 }
 
 fn recharge_stack(

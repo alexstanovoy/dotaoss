@@ -192,7 +192,7 @@ fn heal_scaled_inner(
     health: &mut Table<Health>,
     modifiers: &mut Table<Modifiers>,
 ) -> Fixed {
-    let (Some(stat), Some(pool)) = (stats.get(target), health.get_mut(target)) else {
+    let (Some(stat), Some(pool)) = (stats.get(target), health.get_mut_untracked(target)) else {
         return Fixed::ZERO;
     };
     if pool.hp <= Fixed::ZERO {
@@ -230,6 +230,9 @@ fn heal_scaled_inner(
             .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
     };
     let gained = pool.hp - before;
+    if gained != Fixed::ZERO {
+        health.mark_changed(target);
+    }
     if gained > Fixed::ZERO && gain.amount > Fixed::ZERO && gain.redirected > Fixed::ZERO {
         let diverted =
             i64::from(gain.redirected.raw) * i64::from(gained.raw) / i64::from(gain.amount.raw);

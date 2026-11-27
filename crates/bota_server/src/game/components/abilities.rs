@@ -573,6 +573,15 @@ impl AbilityBook {
     /// learns at all, a point unspent, room left in the ability, and the
     /// hero level its next level waits for.
     pub fn can_raise(&self, slot: usize, hero_level: u8) -> bool {
+        self.can_raise_with_points(slot, hero_level, || self.points_spent())
+    }
+
+    pub(crate) fn can_raise_with_points(
+        &self,
+        slot: usize,
+        hero_level: u8,
+        points_spent: impl FnOnce() -> u8,
+    ) -> bool {
         let Some(ability) = self.slot(slot) else {
             return false;
         };
@@ -586,7 +595,7 @@ impl AbilityBook {
             && !def.granted_by_shard
             && !def.granted_by_scepter
             && ability.level < self.max_level(ability.id)
-            && self.points_spent() < hero_level
+            && points_spent() < hero_level
             && hero_level
                 >= level_floor(
                     def,

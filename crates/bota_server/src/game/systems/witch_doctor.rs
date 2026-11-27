@@ -58,7 +58,7 @@ fn sync_ability_levels(
     has_scepter: bool,
     can_unburrow: bool,
     linked_levels: &[(AbilityId, u8)],
-) -> bool {
+) -> (bool, bool) {
     let time_lapse = book
         .slots
         .iter()
@@ -77,10 +77,12 @@ fn sync_ability_levels(
             .map(|&(_, rank)| rank)
     };
     let mut enable_lh = false;
+    let mut changed = false;
     for slot in &mut book.slots {
         let Some(def) = ability_def(slot.id) else {
             continue;
         };
+        let before = *slot;
         if def.granted_by_shard && def.granted_by_scepter && ad {
             slot.level = u8::from(has_shard || has_scepter);
         } else if def.granted_by_shard {
@@ -111,8 +113,9 @@ fn sync_ability_levels(
             }
             slot.level = next;
         }
+        changed |= *slot != before;
     }
-    enable_lh
+    (changed, enable_lh)
 }
 
 fn through_the_realm_level(book: &AbilityBook, ad: bool, has_shard: bool) -> u8 {
@@ -211,14 +214,15 @@ impl World {
             if !has_scepter {
                 self.drop_reverse_time_walk(hero);
             }
-            let Some(book) = self.abilities.get_mut(hero) else {
+            let Some(book) = self.abilities.get_mut_untracked(hero) else {
                 continue;
             };
+            let slots = book.slots.len();
             if ad {
                 sync_drafted_extras(book, has_shard, has_scepter);
             }
             linked_levels.extend(linked_ability_levels(book));
-            let enable_lh = sync_ability_levels(
+            let (changed, enable_lh) = sync_ability_levels(
                 book,
                 ad,
                 has_shard,
@@ -226,6 +230,9 @@ impl World {
                 can_unburrow,
                 &linked_levels,
             );
+            if changed || book.slots.len() != slots {
+                self.abilities.mark_changed(hero);
+            }
             linked_levels.clear();
             if enable_lh {
                 self.enable_lightning_hands(hero);

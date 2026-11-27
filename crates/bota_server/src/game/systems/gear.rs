@@ -179,10 +179,11 @@ fn assemble_pool(
     pool: &mut [&mut Inventory],
     mut receiver: Option<&mut bota_proto::HeroUpgrades>,
     held: &mut Vec<(usize, ItemStack)>,
-) {
+) -> bool {
     assert!(pool.len() <= 2);
     assert!(pool.iter().all(|bag| bag.slots.len() <= POOL_STRIDE));
     // Each build leaves fewer stacks than it took, so the run ends.
+    let mut changed = false;
     for _ in 0..pool.iter().map(|bag| bag.slots.len()).sum::<usize>() {
         if !assemble_once(
             catalogue,
@@ -195,7 +196,9 @@ fn assemble_pool(
         ) {
             break;
         }
+        changed = true;
     }
+    changed
 }
 
 /// One build of [`assemble_pool`].
@@ -540,7 +543,8 @@ impl World {
             .iter()
             .find(|seat| seat.unit == Some(unit))
             .map(|seat| seat.slot);
-        let Some(bag) = self.inventory.get_mut(unit) else {
+        // Backpack grace is recorded on the stack for swaps and projection.
+        let Some(bag) = self.inventory.get_mut_untracked(unit) else {
             return;
         };
         for (slot, stack) in bag.slots.iter_mut().enumerate() {
@@ -566,63 +570,70 @@ impl World {
     pub fn assemble_bags(&mut self) {
         let mut held = std::mem::take(&mut self.recipe_scratch);
         for seat in 0..self.seats.len() {
-            for carrier in [self.seats[seat].unit, self.seats[seat].courier]
-                .into_iter()
-                .flatten()
-            {
-                self.track_backpack(carrier);
-                if let Some(bag) = self.inventory.get_mut(carrier) {
-                    bag.combine_wards();
-                }
-            }
-            let (catalogue, owner, tick) = (self.catalogue, self.seats[seat].slot, self.tick);
-            let dead = self.seats[seat].dead();
-            let fell = dead.then_some(self.seats[seat].fell);
-            if let Some(bag) = self.seats[seat]
-                .courier
-                .and_then(|courier| self.inventory.get_mut(courier))
-            {
-                assemble_pool(catalogue, owner, tick, fell, &mut [bag], None, &mut held);
-            }
-            let stash_in_reach = self.seats[seat].unit.is_some_and(|unit| self.at_shop(unit));
-            let seat_state = &mut self.seats[seat];
-            let stash = &mut seat_state.stash;
-            let hero = seat_state
-                .unit
-                .and_then(|unit| self.inventory.get_mut(unit));
-            match hero {
-                Some(hero) if stash_in_reach || dead => {
-                    assemble_pool(
-                        catalogue,
-                        owner,
-                        tick,
-                        fell,
-                        &mut [hero, stash],
-                        Some(&mut seat_state.upgrades),
-                        &mut held,
-                    );
-                }
-                Some(hero) => {
-                    assemble_pool(
-                        catalogue,
-                        owner,
-                        tick,
-                        fell,
-                        &mut [hero],
-                        Some(&mut seat_state.upgrades),
-                        &mut held,
-                    );
-                    assemble_pool(catalogue, owner, tick, fell, &mut [stash], None, &mut held);
-                }
-                None => {
-                    assemble_pool(catalogue, owner, tick, fell, &mut [stash], None, &mut held);
-                }
-            }
+            self.assemble_seat_bags(seat, &mut held);
         }
         self.assemble_specialist_bags(&mut held);
         held.clear();
         self.recipe_scratch = held;
         self.sync_mirrored_inventories();
+    }
+
+    fn assemble_seat_bags(&mut self, seat: usize, held: &mut Vec<(usize, ItemStack)>) {
+        let (unit, courier) = (self.seats[seat].unit, self.seats[seat].courier);
+        for carrier in [unit, courier].into_iter().flatten() {
+            self.track_backpack(carrier);
+            if self
+                .inventory
+                .get_mut_untracked(carrier)
+                .is_some_and(Inventory::combine_wards)
+            {
+                self.inventory.mark_changed(carrier);
+            }
+        }
+        let (catalogue, owner, tick) = (self.catalogue, self.seats[seat].slot, self.tick);
+        let dead = self.seats[seat].dead();
+        let fell = dead.then_some(self.seats[seat].fell);
+        if let Some(courier) = courier
+            && let Some(bag) = self.inventory.get_mut_untracked(courier)
+            && assemble_pool(catalogue, owner, tick, fell, &mut [bag], None, held)
+        {
+            self.inventory.mark_changed(courier);
+        }
+        let stash_in_reach = unit.is_some_and(|unit| self.at_shop(unit));
+        let seat = &mut self.seats[seat];
+        let stash = &mut seat.stash;
+        if let Some(unit) = unit
+            && let Some(hero) = self.inventory.get_mut_untracked(unit)
+        {
+            let changed = if stash_in_reach || dead {
+                assemble_pool(
+                    catalogue,
+                    owner,
+                    tick,
+                    fell,
+                    &mut [hero, stash],
+                    Some(&mut seat.upgrades),
+                    held,
+                )
+            } else {
+                let changed = assemble_pool(
+                    catalogue,
+                    owner,
+                    tick,
+                    fell,
+                    &mut [hero],
+                    Some(&mut seat.upgrades),
+                    held,
+                );
+                assemble_pool(catalogue, owner, tick, fell, &mut [stash], None, held);
+                changed
+            };
+            if changed {
+                self.inventory.mark_changed(unit);
+            }
+        } else {
+            assemble_pool(catalogue, owner, tick, fell, &mut [stash], None, held);
+        }
     }
 
     fn assemble_specialist_bags(&mut self, held: &mut Vec<(usize, ItemStack)>) {

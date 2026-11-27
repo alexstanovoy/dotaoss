@@ -1,19 +1,21 @@
 //! Incremental settlement of the derived stats and their resource caps.
 
 use bota_core::ModifierKind;
-use bota_proto::{AbilityId, EffectId, Fixed, SlotId, UnitKind};
+use bota_proto::{AbilityId, EffectId, Fixed, HeroId, HeroUpgrades, SlotId, UnitKind};
 
 use crate::engine::SlotBits;
 
 use super::world::settle_summon_stats;
-use super::{Entity, Health, Index, Mana, Stats, StatsCx, Table, World, derive_stats};
+use super::{
+    AbilityBook, Entity, Health, Index, Mana, Seat, Stats, StatsCx, Table, World, derive_stats,
+};
 
 #[derive(Clone, Default)]
 pub(super) struct DirtyStats {
     pending: SlotBits,
     changed_sources: SlotBits,
-    controllers: Vec<(SlotId, Entity)>,
-    structure_guards: Vec<Entity>,
+    controllers: Vec<Controller>,
+    invulnerability_overlays: Vec<Entity>,
     dynamic: SlotBits,
     next_dynamic: SlotBits,
     batch: Vec<Entity>,
@@ -24,12 +26,53 @@ pub(super) struct DirtyStats {
     out_of_lane: Vec<Entity>,
     night: Option<bool>,
     wtf: bool,
+    destroyed_towers: u16,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Controller {
+    slot: SlotId,
+    unit: Entity,
+    hero: HeroId,
+    upgrades: HeroUpgrades,
+}
+
+impl Controller {
+    fn of(seat: &Seat) -> Option<Self> {
+        Some(Self {
+            slot: seat.slot,
+            unit: seat.unit?,
+            hero: seat.hero,
+            upgrades: seat.upgrades,
+        })
+    }
+}
+
+fn has_oblivion_savant(book: &AbilityBook) -> bool {
+    book.slots
+        .iter()
+        .any(|slot| slot.id == AbilityId::OBLIVION_SAVANT && slot.level > 0)
+}
+
+fn health_passive(id: AbilityId) -> bool {
+    matches!(
+        id,
+        AbilityId::BERSERKERS_BLOOD | AbilityId::WISP_EQUILIBRIUM | AbilityId::MAUL
+    )
+}
+
+// These passives read the pool before derivation rebases it. A rebase can
+// change the next result even after the pool's tracked writes were consumed.
+fn has_pre_rebase_pool_passive(book: &AbilityBook) -> bool {
+    book.slots.iter().any(|slot| {
+        slot.level > 0 && (health_passive(slot.id) || slot.id == AbilityId::EQUILIBRIUM)
+    })
 }
 
 impl DirtyStats {
-    /// Remember the protection overlay so the next flush exposes the cached base value.
-    pub(super) fn note_structure_guard(&mut self, entity: Entity) {
-        self.structure_guards.push(entity);
+    /// Remember a protection overlay so the next settlement exposes the base value.
+    pub(super) fn note_invulnerability_overlay(&mut self, entity: Entity) {
+        self.invulnerability_overlays.push(entity);
     }
 }
 
@@ -73,19 +116,7 @@ impl World {
         if !self.def.contains(entity) {
             return;
         }
-        let slot = entity.index();
-        if !(self.local_stats_changed(slot)
-            || self.dirty_stats.dynamic.contains(slot)
-            || self.dirty_stats.structure_guards.contains(&entity)
-            || self.dirty_stats.night
-                != Some(*night.get_or_insert_with(|| self.time_of_day().night))
-            || self.dirty_stats.wtf != self.wtf
-            || self.abilities.contains(entity)
-            || self.modifiers.contains(entity) && self.is_lane_creep_out_of_lane(entity)
-            || self.pool_inputs_changed(entity)
-            || self.stats.get(entity).is_none()
-            || self.linked_stat_inputs_changed(entity, &self.dirty_stats))
-        {
+        if !self.needs_stat_settlement(entity, night) {
             #[cfg(test)]
             self.assert_ensured_stats(entity);
             return;
@@ -94,6 +125,27 @@ impl World {
         // Settlement can rebase the health of this unit and its Glaives partners.
         // A change in which Dark Ascension carriers are alive can change the night.
         *night = None;
+    }
+
+    pub(super) fn needs_stat_settlement(&self, entity: Entity, night: &mut Option<bool>) -> bool {
+        let slot = entity.index();
+        self.local_stats_changed(slot)
+            || self.dirty_stats.dynamic.contains(slot)
+            || self.dirty_stats.invulnerability_overlays.contains(&entity)
+            || self.dirty_stats.night
+                != Some(*night.get_or_insert_with(|| self.time_of_day().night))
+            || self.dirty_stats.wtf != self.wtf
+            || self.modifiers.contains(entity) && self.is_lane_creep_out_of_lane(entity)
+            || self.pool_inputs_changed(entity)
+            || self.stats.get(entity).is_none()
+            || self.linked_stat_inputs_changed(entity, &self.dirty_stats)
+            || self.dynamic_stat_carriers().any(|unit| unit == entity)
+            || self
+                .abilities
+                .get(entity)
+                .is_some_and(has_pre_rebase_pool_passive)
+            || (self.dirty_stats.destroyed_towers != self.pugna.destroyed_towers
+                && self.abilities.get(entity).is_some_and(has_oblivion_savant))
     }
 
     pub(super) fn settle_entity_stats(&mut self, entity: Entity) {
@@ -138,7 +190,7 @@ impl World {
 
     pub(crate) fn flush_dirty_stats(&mut self) {
         let mut dirty = std::mem::take(&mut self.dirty_stats);
-        for entity in dirty.structure_guards.drain(..) {
+        for entity in dirty.invulnerability_overlays.drain(..) {
             if let Some(stats) = self.stats.get_mut_untracked(entity) {
                 stats.invulnerable = false;
             }
@@ -169,11 +221,9 @@ impl World {
         dirty.changed_sources.clear();
         dirty.out_of_lane.clear();
         dirty.controllers.clear();
-        dirty.controllers.extend(
-            self.seats
-                .iter()
-                .filter_map(|seat| seat.unit.map(|unit| (seat.slot, unit))),
-        );
+        dirty
+            .controllers
+            .extend(self.seats.iter().filter_map(Controller::of));
         self.dirty_stats = dirty;
         self.clear_all_stat_inputs();
     }
@@ -187,7 +237,7 @@ impl World {
 
     fn clear_stat_inputs(&mut self, entity: Entity) {
         self.dirty_stats
-            .structure_guards
+            .invulnerability_overlays
             .retain(|&guarded| guarded != entity);
         let slot = entity.index();
         if self.local_stats_changed(slot) {
@@ -235,8 +285,21 @@ impl World {
                 mark(&mut dirty.pending, slot);
             }
         }
+        self.collect_global_stat_changes(dirty);
         self.collect_dynamic_stat_carriers(dirty);
         self.collect_linked_stat_changes(dirty);
+    }
+
+    fn collect_global_stat_changes(&self, dirty: &mut DirtyStats) {
+        // Tower losses change Oblivion Savant without writing the wearer's components.
+        if dirty.destroyed_towers != self.pugna.destroyed_towers {
+            dirty.destroyed_towers = self.pugna.destroyed_towers;
+            for (entity, book) in self.abilities.iter() {
+                if has_oblivion_savant(book) {
+                    mark(&mut dirty.pending, entity.index());
+                }
+            }
+        }
     }
 
     fn pool_inputs_changed(&self, entity: Entity) -> bool {
@@ -268,13 +331,7 @@ impl World {
         (health && self.inventory.contains(entity))
             || self.abilities.get(entity).is_some_and(|book| {
                 book.slots.iter().any(|slot| {
-                    (health
-                        && matches!(
-                            slot.id,
-                            AbilityId::BERSERKERS_BLOOD
-                                | AbilityId::WISP_EQUILIBRIUM
-                                | AbilityId::MAUL
-                        ))
+                    (health && health_passive(slot.id))
                         || (mana
                             && matches!(
                                 slot.id,
@@ -286,16 +343,6 @@ impl World {
 
     fn collect_dynamic_stat_carriers(&self, dirty: &mut DirtyStats) {
         let active = &mut dirty.next_dynamic;
-        for seat in &self.seats {
-            if let Some(unit) = seat.unit {
-                mark(active, unit.index());
-            }
-        }
-        for (entity, &kind) in self.kind.iter() {
-            if kind == UnitKind::Hero {
-                mark(active, entity.index());
-            }
-        }
         for (entity, _) in self.march.iter() {
             if self.is_lane_creep_out_of_lane(entity) {
                 mark(active, entity.index());
@@ -304,6 +351,11 @@ impl World {
         }
         for entity in self.dynamic_stat_carriers() {
             mark(active, entity.index());
+        }
+        for (entity, book) in self.abilities.iter() {
+            if has_pre_rebase_pool_passive(book) {
+                mark(active, entity.index());
+            }
         }
         // A departing carrier still needs one pass to remove its old contribution.
         for slot in dirty.dynamic.ones().chain(active.ones()) {
@@ -331,6 +383,7 @@ impl World {
             )
             .chain(self.death_prophet.charges.iter().map(|charge| charge.owner))
             .chain(self.neutral_items_rt.broken_regalia.iter().copied())
+            .chain(self.lone_druid.forms.iter().map(|form| form.druid))
             .chain(
                 self.lairs
                     .iter()
@@ -361,23 +414,28 @@ impl World {
         let Some(&slot) = self.owner.get(entity) else {
             return false;
         };
-        if !self
-            .def
-            .get(entity)
-            .is_some_and(|def| bota_core::kind_def(def.0.kind).creep)
-        {
+        if !self.def.get(entity).is_some_and(|def| {
+            def.0.kind == UnitKind::Hero || bota_core::kind_def(def.0.kind).creep
+        }) {
             return false;
         }
-        let current = self
-            .seats
-            .iter()
-            .find(|seat| seat.slot == slot)
-            .and_then(|seat| seat.unit);
+        let current = self.seat(slot).and_then(Controller::of);
         let previous = dirty
             .controllers
             .iter()
-            .find_map(|&(owner, unit)| (owner == slot).then_some(unit));
-        current != previous || current.is_some_and(|unit| self.source_stats_changed(unit, dirty))
+            .find(|controller| controller.slot == slot)
+            .copied();
+        if current != previous
+            && current
+                .into_iter()
+                .chain(previous)
+                .any(|held| held.unit == entity)
+        {
+            return true;
+        }
+        let current = current.map(|held| held.unit);
+        current != previous.map(|held| held.unit)
+            || current.is_some_and(|unit| unit != entity && self.source_stats_changed(unit, dirty))
     }
 
     fn source_stats_changed(&self, entity: Entity, dirty: &DirtyStats) -> bool {
