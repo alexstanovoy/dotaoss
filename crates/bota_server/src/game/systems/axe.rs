@@ -197,20 +197,27 @@ impl World {
     /// Hooks into `land_strikes`: increments Counter Helix on landed attacks ON Axe
     /// (and on Axe's own landed attacks with Aghanim's Scepter, excluding illusions).
     pub(crate) fn on_attack_landed_counter_helix(&mut self, attacker: Entity, defender: Entity) {
-        let attacker_ignored = self
-            .kind
-            .get(attacker)
-            .is_some_and(|&k| kind_def(k).structure || k == UnitKind::Ward);
-        let defender_ignored = self
-            .kind
-            .get(defender)
-            .is_some_and(|&k| kind_def(k).structure || k == UnitKind::Ward);
-        if !attacker_ignored {
-            self.increment_counter_helix(defender);
-        }
+        self.on_attacked_counter_helix(attacker, defender);
+        let defender_ignored = self.counter_helix_ignores(defender);
         if !self.wears_illusion(attacker) && self.has_scepter(attacker) && !defender_ignored {
             self.increment_counter_helix(attacker);
         }
+    }
+
+    /// Increments Counter Helix on an attack ON Axe, landed or missed: PN 7.42, "Attacks that
+    /// miss Axe (due to evasion, blindness, or uphill disadvantage) now count towards the
+    /// Counter Helix counter". Axe's own missed attacks count nothing, Scepter or not.
+    pub(crate) fn on_attacked_counter_helix(&mut self, attacker: Entity, defender: Entity) {
+        if !self.counter_helix_ignores(attacker) {
+            self.increment_counter_helix(defender);
+        }
+    }
+
+    /// Whether Counter Helix counts no attack between a unit and Axe: a building's or a ward's.
+    fn counter_helix_ignores(&self, unit: Entity) -> bool {
+        self.kind
+            .get(unit)
+            .is_some_and(|&k| kind_def(k).structure || k == UnitKind::Ward)
     }
 
     fn increment_counter_helix(&mut self, axe: Entity) {

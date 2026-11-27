@@ -359,6 +359,79 @@ fn battle_hunger_tick_timing_pure_dps_facing_slow_kill_removal_dispel_l10_and_sh
     )));
 }
 
+/// The count Axe's Counter Helix holds.
+fn helix_count(fx: &HeroTestFixture) -> u8 {
+    fx.world
+        .modifiers
+        .get(fx.hero)
+        .and_then(|on_it| {
+            on_it.active().find_map(|m| match m.kind {
+                ModifierKind::CounterHelix { count, .. } => Some(count),
+                _ => None,
+            })
+        })
+        .unwrap_or(0)
+}
+
+/// Blinds a unit fully: every attack it throws misses.
+fn blind(fx: &mut HeroTestFixture, unit: crate::game::Entity) {
+    let smoke = ModifierKind::SmokeScreen {
+        miss_pct: 100,
+        armor_reduction: 0,
+        block_targeting: false,
+    };
+    super::support::put_from(&mut fx.world, unit, smoke, unit, 600);
+    fx.world.refresh_stats();
+}
+
+#[test]
+fn counter_helix_counts_an_attack_that_misses_axe_and_spins_on_it() {
+    // PN 7.42: "Attacks that miss Axe (due to evasion, blindness, or uphill disadvantage) now
+    // count towards the Counter Helix counter". Rank four spins on every fourth for 160 pure.
+    let mut fx = axe_fixture(150);
+    fx.set_level_and_skills(fx.hero, 20, [0, 0, 4, 0]);
+    for unit in [fx.hero, fx.foe] {
+        super::support::put_on(&mut fx.world, unit, ModifierKind::Disarmed, 600);
+    }
+    for _ in 0..3 {
+        push_attack_hit(&mut fx.world, fx.foe, fx.hero, 10);
+    }
+    assert_eq!(helix_count(&fx), 3);
+    let foe = fx.foe;
+    blind(&mut fx, foe);
+    let axe_hp = fx.hp(fx.hero);
+    let foe_hp = fx.hp(fx.foe);
+    push_attack_hit(&mut fx.world, fx.foe, fx.hero, 10);
+    fx.step(1);
+    assert!(fx.hp(fx.hero) >= axe_hp, "the fourth attack missed Axe");
+    let lost = (foe_hp - fx.hp(fx.foe)).to_int();
+    assert!(
+        (155..=165).contains(&lost),
+        "the miss spun 160 pure, lost={lost}"
+    );
+    assert_eq!(helix_count(&fx), 0);
+}
+
+#[test]
+fn axes_own_missed_attacks_count_nothing_even_with_scepter() {
+    let mut fx = axe_fixture(150);
+    fx.set_level_and_skills(fx.hero, 20, [0, 0, 4, 0]);
+    grant_scepter(&mut fx.world, fx.hero);
+    for unit in [fx.hero, fx.foe] {
+        super::support::put_on(&mut fx.world, unit, ModifierKind::Disarmed, 600);
+    }
+    let axe = fx.hero;
+    blind(&mut fx, axe);
+    for _ in 0..3 {
+        push_attack_hit(&mut fx.world, fx.hero, fx.foe, 10);
+    }
+    assert_eq!(
+        helix_count(&fx),
+        0,
+        "a Scepter counts Axe's landed attacks only"
+    );
+}
+
 #[test]
 fn counter_helix_deterministic_counter_vanguard_block_cd_break_and_scepter() {
     let mut fx = axe_fixture(150);

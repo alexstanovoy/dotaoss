@@ -2012,6 +2012,8 @@ impl World {
         }
     }
 
+    /// What answers to the attacks that missed this tick: Overpower spends its charge on one,
+    /// Timbersaw's armor counts it resolved, and Counter Helix counts one that missed Axe.
     /// Blows felt, then what answers to them: drinks and item cooldowns
     /// broken, camps roused, damage credited, events and misses told, the
     /// dead buried, and what their fall told of (a channel it broke off) put
@@ -2143,6 +2145,7 @@ impl World {
         for miss in &missed {
             if let Some(attacker) = miss.source {
                 self.on_attack_resolved_shredder(attacker, miss.target);
+                self.on_attacked_counter_helix(attacker, miss.target);
             }
         }
         self.tell_of_misses(&missed, events);
