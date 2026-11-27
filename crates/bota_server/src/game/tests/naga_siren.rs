@@ -657,9 +657,9 @@ fn naga_siren_ensnare_checks_for_invulnerability_again_on_impact() {
     }
 }
 
-#[test]
-fn naga_siren_scepter_net_interrupts_a_bkb_channel_without_a_stun() {
-    let mut fx = naga_fixture(800);
+/// Spawns an enemy Crystal Maiden within Ensnare's cast range and starts her
+/// Freezing Field channel.
+fn channelling_maiden(fx: &mut HeroTestFixture, avatar: bool) -> crate::engine::Entity {
     let maiden = fx.spawn_seated(2, Team::Dire, HeroId::CRYSTAL_MAIDEN, (480, 0));
     let freezing = fx
         .world
@@ -673,22 +673,47 @@ fn naga_siren_scepter_net_interrupts_a_bkb_channel_without_a_stun() {
     fx.set_level_and_skills(fx.hero, 12, [0, 1, 0, 0, 1, 0, 0]);
     fx.set_level_and_skills(maiden, 12, [0, 0, 1, 0, 0, 0, 0, 0]);
     fx.world.abilities.get_mut(maiden).unwrap().slots[freezing].level = 1;
-    grant_scepter(&mut fx.world, fx.hero);
-    give_item(
-        &mut fx.world,
-        maiden,
-        SlotId(2),
-        item_by_key("item_black_king_bar"),
-    );
-    fx.use_item(2, 0, Target::None);
+    if avatar {
+        give_item(
+            &mut fx.world,
+            maiden,
+            SlotId(2),
+            item_by_key("item_black_king_bar"),
+        );
+        fx.use_item(2, 0, Target::None);
+    }
     fx.cast(2, freezing as u8, Target::None);
     fx.step(5);
     assert!(fx.world.is_channelling(maiden));
+    maiden
+}
+
+#[test]
+fn naga_siren_ensnare_roots_a_channeler_and_keeps_the_channel() {
+    let mut fx = naga_fixture(800);
+    let maiden = channelling_maiden(&mut fx, false);
+    fx.cast(0, ENSNARE, Target::Unit(wire_id(maiden)));
+    fx.step(26);
+    assert!(fx.world.rooted(maiden));
+    assert!(
+        fx.world.is_channelling(maiden),
+        "build 6997: Freezing Field keeps channelling under Ensnare"
+    );
+}
+
+#[test]
+fn naga_siren_scepter_net_roots_a_bkb_channeler_and_keeps_the_channel() {
+    let mut fx = naga_fixture(800);
+    let maiden = channelling_maiden(&mut fx, true);
+    grant_scepter(&mut fx.world, fx.hero);
     fx.cast(0, ENSNARE, Target::Unit(wire_id(maiden)));
     fx.step(26);
     assert!(fx.world.is_debuff_immune(maiden));
     assert!(fx.world.rooted(maiden) && fx.world.broken(maiden));
-    assert!(!fx.world.is_channelling(maiden));
+    assert!(
+        fx.world.is_channelling(maiden),
+        "build 6997: Freezing Field keeps channelling under Scepter Ensnare"
+    );
     assert!(!fx.world.held(maiden));
 }
 

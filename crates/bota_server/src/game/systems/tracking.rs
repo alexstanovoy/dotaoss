@@ -517,13 +517,7 @@ impl World {
 
         if ability == bota_proto::AbilityId::ENSNARE {
             if let Some(modifier) = modifier {
-                self.on_ensnare_impact(
-                    proj.owner,
-                    proj.target,
-                    modifier,
-                    modifier_ticks,
-                    pierces_bkb,
-                );
+                self.on_ensnare_impact(proj.owner, proj.target, modifier, modifier_ticks);
             }
             if reflect_amp_pct != 0 {
                 self.item_wave_c.reflecting = false;

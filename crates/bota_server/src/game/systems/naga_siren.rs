@@ -294,16 +294,11 @@ impl World {
         victim: Entity,
         ensnare_mod: ModifierKind,
         dur: u32,
-        pierces_bkb: bool,
     ) {
         if !self.alive(victim) || self.ensnare_excludes_target(victim) {
             return;
         }
-        let immune =
-            self.is_debuff_immune(victim) || self.stats.get(victim).is_some_and(|s| s.spell_immune);
-        if self.is_channelling(victim) && (pierces_bkb || !immune) {
-            self.cancel_action(victim);
-        }
+        // Build 6997: the net roots without interrupting the victim's channel.
         self.apply_ability_stat_mod(
             victim,
             ensnare_mod,
