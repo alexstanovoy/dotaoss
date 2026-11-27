@@ -217,9 +217,11 @@ fn a_taken_hero_is_refused_unless_the_same_hero_is_allowed() {
         first.send(&pick);
         first.recv_until(|msg| lobby(msg).filter(|(slots, _)| slots[0].hero.is_some()));
         second.send(&pick);
-        second.send(&ClientMsg::PickHero {
-            hero: HeroId::PUDGE,
-        });
+        if !same {
+            second.send(&ClientMsg::PickHero {
+                hero: HeroId::PUDGE,
+            });
+        }
         let heroes = second.recv_until(|msg| {
             lobby(msg)
                 .map(|(slots, _)| slots[1].hero)

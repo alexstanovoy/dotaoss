@@ -397,6 +397,7 @@ fn paced_toggle_spam_against_continuously_reading_client_seat_is_throttled() {
         (lobby_count, final_slot0)
     });
 
+    let started = std::time::Instant::now();
     // Attacker paces 400 alternating SetReady(true)/SetReady(false) toggles across ~400ms
     // (20 batches of 20 toggles, syncing via Probe/Echo per batch so MAX_QUEUED_MESSAGES_PER_PEER = 64
     // is never exceeded even under heavy CPU contention) while bystander continuously drains its socket.
@@ -424,10 +425,12 @@ fn paced_toggle_spam_against_continuously_reading_client_seat_is_throttled() {
     });
 
     let (lobby_count, final_slot0) = reader.join().expect("bystander reader thread");
+    let elapsed = started.elapsed();
+    let bound = ((elapsed.as_millis() / 50) as usize + 4).min(399);
     assert_eq!(final_slot0.hero, Some(HeroId::SHADOW_FIEND));
     assert!(!final_slot0.ready);
     assert!(
-        lobby_count <= 30,
-        "50ms broadcast throttle must bound LobbyState count for a continuously reading Seat (<= 30 for 400 toggles), got {lobby_count}"
+        lobby_count <= bound,
+        "50ms broadcast throttle must bound LobbyState count for a continuously reading Seat (<= {bound} in {elapsed:?} for 400 toggles), got {lobby_count}"
     );
 }
