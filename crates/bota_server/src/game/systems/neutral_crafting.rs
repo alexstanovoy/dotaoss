@@ -389,16 +389,46 @@ impl World {
         });
     }
 
-    /// Who may observe a seat's equipped neutral item: its own side always, and the enemy side
-    /// whenever any visible unit showing as this hero (real hero or illusion) is in sight,
-    /// matching `project_talents` so illusions never leak real hero identity.
-    fn hero_sight_visibility(&self, hero: Entity, seat_team: Team) -> EventVisibility {
-        let enemy = super::fight::other_side(seat_team);
-        if self.shows_hero_or_illusion(enemy, hero) {
-            EventVisibility::Everyone
+    /// Which body supplies neutral-slot facts for `viewer` observing `hero` (`seat_team`):
+    /// own side always reads `hero`; enemy side reads `hero` when visible, otherwise the
+    /// lowest-index visible same-team illusion's frozen bag so fogged crafts never leak and
+    /// re-emergence while an illusion stays visible emits no side-channel events.
+    fn neutral_sight_body(&self, hero: Entity, seat_team: Team, viewer: Team) -> Option<Entity> {
+        if viewer == seat_team || self.shows(viewer, hero) {
+            Some(hero)
         } else {
-            EventVisibility::OneTeam(seat_team)
+            self.visible_illusion_of(viewer, hero)
         }
+    }
+
+    fn equipped_key(&self, body: Entity) -> Option<NeutralEquippedKey> {
+        let equipped = self.inventory.get(body).and_then(|bag| bag.neutral)?;
+        Some(NeutralEquippedKey {
+            artifact: equipped.artifact.id,
+            enchantment: equipped.enchantment.id,
+            enchantment_level: equipped.enchantment.level,
+            tier: equipped.tier,
+        })
+    }
+
+    fn nominal_mana_cost(id: ItemId) -> i32 {
+        bota_core::item_def(id).map_or(0, |def| def.mana_cost)
+    }
+
+    fn slot_state_unchanged(
+        prev: Option<NeutralSlotStateKey>,
+        now: NeutralSlotStateKey,
+        tick: u32,
+    ) -> bool {
+        prev.is_some_and(|p| {
+            p.active == now.active
+                && p.mana_cost == now.mana_cost
+                && if now.ready_at > 0 {
+                    p.ready_at == now.ready_at
+                } else {
+                    p.ready_at <= tick
+                }
+        })
     }
 
     fn emit_seat_neutral_equipped(&mut self, index: usize, events: &mut Vec<Event>) {
@@ -407,81 +437,58 @@ impl World {
         let Some(hero) = self.seats[index].unit else {
             return;
         };
-        let vis = self.hero_sight_visibility(hero, seat_team);
-        let prev = self.neutral_crafting.seats[index].emitted.equipped;
-        let Some(equipped) = self.inventory.get(hero).and_then(|bag| bag.neutral) else {
-            // Hero lost its equipped neutral item (e.g. ResetHero): tell any team that had
-            // previously observed an equipped item once the hero is visible to them.
-            let clear_radiant = vis.tells(Team::Radiant) && prev[0].is_some();
-            let clear_dire = vis.tells(Team::Dire) && prev[1].is_some();
-            if !(clear_radiant || clear_dire) {
-                return;
-            }
-            let cache = &mut self.neutral_crafting.seats[index].emitted;
-            if clear_radiant {
-                cache.equipped[0] = None;
-                cache.slot_state[0] = None;
-            }
-            if clear_dire {
-                cache.equipped[1] = None;
-                cache.slot_state[1] = None;
-            }
-            let emit_vis = EventVisibility::of(clear_radiant, clear_dire);
-            events.push(Event::Fact {
-                kind: EventKind::NeutralEquipped {
-                    slot: seat_slot,
-                    artifact: ItemId(0),
-                    enchantment: ItemId(0),
-                    enchantment_level: 0,
-                    tier: 0,
-                },
-                visible_to: emit_vis,
-                gold_hidden_from: None,
-                source_told_to: emit_vis,
-            });
-            return;
-        };
-        let key = NeutralEquippedKey {
-            artifact: equipped.artifact.id,
-            enchantment: equipped.enchantment.id,
-            enchantment_level: equipped.enchantment.level,
-            tier: equipped.tier,
-        };
+        let enemy = super::fight::other_side(seat_team);
+        let own_key = self.equipped_key(hero);
+        let enemy_body = self.neutral_sight_body(hero, seat_team, enemy);
+        let enemy_key = enemy_body.and_then(|body| self.equipped_key(body));
         let cache = &mut self.neutral_crafting.seats[index].emitted;
-        if !vis.tells(Team::Radiant) {
-            cache.equipped[0] = None;
-            cache.slot_state[0] = None;
+        let mut tell = [false; 2];
+        for (side, team) in [(0, Team::Radiant), (1, Team::Dire)] {
+            let (visible, key) = if team == seat_team {
+                (true, own_key)
+            } else {
+                (enemy_body.is_some(), enemy_key)
+            };
+            if !visible {
+                cache.equipped[side] = None;
+                cache.slot_state[side] = None;
+                continue;
+            }
+            if cache.equipped[side] != key {
+                cache.equipped[side] = key;
+                cache.slot_state[side] = None;
+                tell[side] = true;
+            }
         }
-        if !vis.tells(Team::Dire) {
-            cache.equipped[1] = None;
-            cache.slot_state[1] = None;
-        }
-        let tell_radiant = vis.tells(Team::Radiant) && prev[0] != Some(key);
-        let tell_dire = vis.tells(Team::Dire) && prev[1] != Some(key);
-        if !(tell_radiant || tell_dire) {
+        if !(tell[0] || tell[1]) {
             return;
         }
-        if tell_radiant {
-            cache.equipped[0] = Some(key);
-            cache.slot_state[0] = None;
-        }
-        if tell_dire {
-            cache.equipped[1] = Some(key);
-            cache.slot_state[1] = None;
-        }
-        let emit_vis = EventVisibility::of(tell_radiant, tell_dire);
-        events.push(Event::Fact {
-            kind: EventKind::NeutralEquipped {
-                slot: seat_slot,
-                artifact: key.artifact,
-                enchantment: key.enchantment,
-                enchantment_level: key.enchantment_level,
-                tier: key.tier,
-            },
-            visible_to: emit_vis,
-            gold_hidden_from: None,
-            source_told_to: emit_vis,
+        events.push(Event::NeutralEquipped {
+            slot: seat_slot,
+            team: seat_team,
+            own: own_key,
+            enemy: enemy_key,
+            visible_to: EventVisibility::of(tell[0], tell[1]),
         });
+    }
+
+    fn slot_state_key(&self, body: Entity, own: bool) -> Option<NeutralSlotStateKey> {
+        let stack = self.inventory.get(body)?.neutral?.artifact;
+        let (ready_at, mana_cost) = if own {
+            let ready = if stack.cooldown > 0 {
+                self.tick.saturating_add(stack.cooldown)
+            } else {
+                0
+            };
+            (ready, self.item_mana_cost(body, stack.id))
+        } else {
+            (0, Self::nominal_mana_cost(stack.id))
+        };
+        Some(NeutralSlotStateKey {
+            ready_at,
+            active: stack.active,
+            mana_cost,
+        })
     }
 
     fn emit_seat_neutral_slot_state(&mut self, index: usize, events: &mut Vec<Event>) {
@@ -490,64 +497,48 @@ impl World {
         let Some(hero) = self.seats[index].unit else {
             return;
         };
-        let Some(equipped) = self.inventory.get(hero).and_then(|bag| bag.neutral) else {
-            return;
-        };
-        let stack = equipped.artifact;
-        let ready_at = if stack.cooldown > 0 {
-            self.tick.saturating_add(stack.cooldown)
-        } else {
-            0
-        };
-        let mana_cost = self.item_mana_cost(hero, stack.id);
-        let now_key = NeutralSlotStateKey {
-            ready_at,
-            active: stack.active,
-            mana_cost,
-        };
-        let vis = self.hero_sight_visibility(hero, seat_team);
+        let enemy = super::fight::other_side(seat_team);
+        let own_key = self.slot_state_key(hero, true);
+        let enemy_key = self
+            .neutral_sight_body(hero, seat_team, enemy)
+            .and_then(|body| self.slot_state_key(body, false));
         let tick = self.tick;
-        let unchanged = |prev: Option<NeutralSlotStateKey>| {
-            prev.is_some_and(|p| {
-                p.active == now_key.active
-                    && p.mana_cost == now_key.mana_cost
-                    && if now_key.ready_at > 0 {
-                        p.ready_at == now_key.ready_at
-                    } else {
-                        p.ready_at <= tick
-                    }
-            })
-        };
         let cache = &mut self.neutral_crafting.seats[index].emitted.slot_state;
-        if !vis.tells(Team::Radiant) {
-            cache[0] = None;
+        let mut tell = [false; 2];
+        for (side, team) in [(0, Team::Radiant), (1, Team::Dire)] {
+            let key = if team == seat_team {
+                own_key
+            } else {
+                enemy_key
+            };
+            let Some(key) = key else {
+                cache[side] = None;
+                continue;
+            };
+            if !Self::slot_state_unchanged(cache[side], key, tick) {
+                cache[side] = Some(key);
+                tell[side] = true;
+            }
         }
-        if !vis.tells(Team::Dire) {
-            cache[1] = None;
-        }
-        let prev = *cache;
-        let tell_radiant = vis.tells(Team::Radiant) && !unchanged(prev[0]);
-        let tell_dire = vis.tells(Team::Dire) && !unchanged(prev[1]);
-        if !(tell_radiant || tell_dire) {
+        if !(tell[0] || tell[1]) {
             return;
         }
-        if tell_radiant {
-            cache[0] = Some(now_key);
-        }
-        if tell_dire {
-            cache[1] = Some(now_key);
-        }
-        let emit_vis = EventVisibility::of(tell_radiant, tell_dire);
-        events.push(Event::Fact {
-            kind: EventKind::NeutralSlotState {
-                slot: seat_slot,
-                ready_at: now_key.ready_at,
-                active: now_key.active,
-                mana_cost: now_key.mana_cost,
-            },
-            visible_to: emit_vis,
-            gold_hidden_from: None,
-            source_told_to: emit_vis,
+        let empty = NeutralSlotStateKey {
+            ready_at: 0,
+            active: false,
+            mana_cost: 0,
+        };
+        let own_out = own_key.unwrap_or(empty);
+        let enemy_out = enemy_key.unwrap_or(empty);
+        events.push(Event::NeutralSlotState {
+            slot: seat_slot,
+            team: seat_team,
+            ready_at: own_out.ready_at,
+            active: own_out.active,
+            mana_cost: own_out.mana_cost,
+            enemy_active: enemy_out.active,
+            enemy_nominal_mana_cost: enemy_out.mana_cost,
+            visible_to: EventVisibility::of(tell[0], tell[1]),
         });
     }
 
@@ -563,7 +554,8 @@ impl World {
             let Some(nc) = self.neutral_crafting.seats.get(index).copied() else {
                 continue;
             };
-            if viewing.is_none_or(|team| team == seat.team) {
+            let own = viewing.is_none_or(|team| team == seat.team);
+            if own {
                 let offer_tier = nc.offer.map(|offer| offer.tier);
                 let craft_cost =
                     offer_tier.and_then(|_| neutral_craft_cost(nc.crafted_tier, nc.recrafts));
@@ -587,32 +579,28 @@ impl World {
             let Some(hero) = seat.unit else {
                 continue;
             };
-            let Some(equipped) = self.inventory.get(hero).and_then(|bag| bag.neutral) else {
+            let source = match viewing {
+                None => Some(hero),
+                Some(team) => self.neutral_sight_body(hero, seat.team, team),
+            };
+            let Some((eq, state)) = source
+                .and_then(|body| Some((self.equipped_key(body)?, self.slot_state_key(body, own)?)))
+            else {
                 continue;
             };
-            let vis = self.hero_sight_visibility(hero, seat.team);
-            if viewing.is_none_or(|team| vis.tells(team)) {
-                out.push(EventKind::NeutralEquipped {
-                    slot: seat.slot,
-                    artifact: equipped.artifact.id,
-                    enchantment: equipped.enchantment.id,
-                    enchantment_level: equipped.enchantment.level,
-                    tier: equipped.tier,
-                });
-                let stack = equipped.artifact;
-                let ready_at = if stack.cooldown > 0 {
-                    self.tick.saturating_add(stack.cooldown)
-                } else {
-                    0
-                };
-                let mana_cost = self.item_mana_cost(hero, stack.id);
-                out.push(EventKind::NeutralSlotState {
-                    slot: seat.slot,
-                    ready_at,
-                    active: stack.active,
-                    mana_cost,
-                });
-            }
+            out.push(EventKind::NeutralEquipped {
+                slot: seat.slot,
+                artifact: eq.artifact,
+                enchantment: eq.enchantment,
+                enchantment_level: eq.enchantment_level,
+                tier: eq.tier,
+            });
+            out.push(EventKind::NeutralSlotState {
+                slot: seat.slot,
+                ready_at: state.ready_at,
+                active: state.active,
+                mana_cost: state.mana_cost,
+            });
         }
         out
     }

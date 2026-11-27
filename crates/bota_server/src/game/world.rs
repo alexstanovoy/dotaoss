@@ -1912,34 +1912,47 @@ impl World {
         self.note_pool_sightings();
     }
 
-    /// Whether `team` sees `hero` or any same-team standing illusion of `hero`.
-    pub(crate) fn shows_hero_or_illusion(&self, team: Team, hero: Entity) -> bool {
-        self.shows(team, hero)
-            || self.illusion.iter().any(|(entity, illusion)| {
-                illusion.of == hero
+    /// Returns the deterministic visible same-team illusion of `hero` seen by `team`, if any.
+    pub(crate) fn visible_illusion_of(&self, team: Team, hero: Entity) -> Option<Entity> {
+        self.illusion
+            .iter()
+            .filter_map(|(entity, illusion)| {
+                (illusion.of == hero
                     && self.entities.contains(entity)
                     && self.team.get(entity) == self.team.get(hero)
                     && self.shows_as(entity) == hero
-                    && self.shows(team, entity)
+                    && self.shows(team, entity))
+                .then_some(entity)
             })
+            .min_by_key(|entity| entity.index().0)
     }
 
-    /// Notes on each seat what every side shown its hero (or an illusion of it)
-    /// now saw of it, for that side's scoreboard.
+    /// Notes on each seat what every side shown its hero now saw of it, for
+    /// that side's scoreboard. A visible illusion refreshes `at` and frozen
+    /// level without ever reading the fogged hero's live `seat.level` or `seat.xp`.
     fn note_sightings(&mut self) {
         for index in 0..self.seats.len() {
             let Some(unit) = self.seats[index].unit else {
                 continue;
             };
             for team in [Team::Radiant, Team::Dire] {
-                let shown = self.shows_hero_or_illusion(team, unit);
-                let seat = &mut self.seats[index];
-                if let (true, Some(side)) = (shown, bota_core::side_index(team)) {
+                let Some(side) = bota_core::side_index(team) else {
+                    continue;
+                };
+                if self.shows(team, unit) {
+                    let seat = &mut self.seats[index];
                     seat.sighted[side] = crate::game::Sighting {
                         level: seat.level,
                         xp: seat.xp,
                         at: Some(self.tick),
                     };
+                } else if let Some(illusion) = self.visible_illusion_of(team, unit) {
+                    let frozen_level = self.level.get(illusion).map(|level| level.0);
+                    let sighted = &mut self.seats[index].sighted[side];
+                    if let Some(level) = frozen_level {
+                        sighted.level = sighted.level.max(level);
+                    }
+                    sighted.at = Some(self.tick);
                 }
             }
         }

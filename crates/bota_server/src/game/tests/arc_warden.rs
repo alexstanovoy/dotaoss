@@ -1267,3 +1267,40 @@ fn the_double_cannot_read_its_copy_of_eldwurms_edda() {
     );
     assert_eq!(fx.world.check_consume_edda(hero, usize::from(FLUX)), Ok(()));
 }
+
+#[test]
+fn fogged_tempest_double_death_not_announced() {
+    let mut fx = fixture(0, 0, 0, 1);
+    fx.world.all_vision = false;
+    move_foe(&mut fx, (4000, 4000));
+    fx.step(1);
+    let body = summon_double(&mut fx);
+    let double_pos = fx.world.pos(body).expect("double pos");
+    assert!(!fx.world.shows(Team::Dire, body), "double is in Dire fog");
+
+    let neutral = fx
+        .world
+        .spawn_unit(&bota_core::MELEE_CREEP, Team::Neutral, double_pos);
+    fx.world.hits.push_back(Hit::spell(
+        Some(neutral),
+        None,
+        body,
+        100_000,
+        DamageKind::Pure,
+        10_000,
+    ));
+    let events = fx.world.step();
+    assert!(!fx.world.entities.contains(body), "double died to neutral");
+    let double_wire = wire_id(body);
+    let dire_died = crate::game_loop::visible_events(&events, Some(Team::Dire))
+        .into_iter()
+        .any(|e| matches!(e, bota_proto::EventKind::Died { unit, .. } if unit == double_wire));
+    assert!(
+        !dire_died,
+        "fogged Tempest Double death must never be announced to Dire"
+    );
+    let radiant_died = crate::game_loop::visible_events(&events, Some(Team::Radiant))
+        .into_iter()
+        .any(|e| matches!(e, bota_proto::EventKind::Died { unit, .. } if unit == double_wire));
+    assert!(radiant_died, "Radiant still sees its own Double fall");
+}

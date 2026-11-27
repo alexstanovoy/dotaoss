@@ -247,22 +247,69 @@ fn clamp_events_with_runs_to(
     });
 }
 
+fn redact_side_private(kind: &mut EventKind, event: &Event, mine: Team) {
+    match (event, kind) {
+        (
+            Event::AttackLaunched { target_told_to, .. },
+            EventKind::AttackLaunched { target, .. },
+        ) if !target_told_to.tells(mine) => {
+            *target = None;
+        }
+        (Event::ItemUsed { point_told_to, .. }, EventKind::ItemUsed { at, target, .. })
+            if !point_told_to.tells(mine) =>
+        {
+            *at = None;
+            *target = None;
+        }
+        (
+            Event::NeutralEquipped { team, enemy, .. },
+            EventKind::NeutralEquipped {
+                artifact,
+                enchantment,
+                enchantment_level,
+                tier,
+                ..
+            },
+        ) if *team != mine => match enemy {
+            Some(key) => {
+                *artifact = key.artifact;
+                *enchantment = key.enchantment;
+                *enchantment_level = key.enchantment_level;
+                *tier = key.tier;
+            }
+            None => {
+                *artifact = bota_proto::ItemId(0);
+                *enchantment = bota_proto::ItemId(0);
+                *enchantment_level = 0;
+                *tier = 0;
+            }
+        },
+        (
+            Event::NeutralSlotState {
+                team,
+                enemy_active,
+                enemy_nominal_mana_cost,
+                ..
+            },
+            EventKind::NeutralSlotState {
+                ready_at,
+                active,
+                mana_cost,
+                ..
+            },
+        ) if *team != mine => {
+            *ready_at = 0;
+            *active = *enemy_active;
+            *mana_cost = *enemy_nominal_mana_cost;
+        }
+        _ => {}
+    }
+}
+
 /// Blanks what an event tells that one side may not learn from it; returns `false` when the
 /// event itself must be dropped (an unseen enemy `AbilityCast`).
 fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
-    if let Event::AttackLaunched { target_told_to, .. } = event
-        && !target_told_to.tells(mine)
-        && let EventKind::AttackLaunched { target, .. } = kind
-    {
-        *target = None;
-    }
-    if let Event::ItemUsed { point_told_to, .. } = event
-        && !point_told_to.tells(mine)
-        && let EventKind::ItemUsed { at, target, .. } = kind
-    {
-        *at = None;
-        *target = None;
-    }
+    redact_side_private(kind, event, mine);
     let hide_dealer = !event.source_told_to().tells(mine);
     match kind {
         EventKind::AbilityCast { .. } if hide_dealer => return false,

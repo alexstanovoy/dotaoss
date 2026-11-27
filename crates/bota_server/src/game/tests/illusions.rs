@@ -621,3 +621,71 @@ fn an_illusion_beside_its_seen_hero_wears_the_live_sheet_and_its_side_sees_its_o
         "its own side sees the illusion as it was made"
     );
 }
+
+#[test]
+fn illusion_does_not_leak_fogged_level_or_talents() {
+    let mut cfg = mid_config();
+    cfg.cheats = true;
+    let (local, hero, at) = face_off(&cfg);
+    let mut world = local.world().clone();
+    let xp_to_9 = rules::XP_THRESHOLDS[8] - world.seats[0].xp;
+    world.grant_xp(0, xp_to_9, &mut Vec::new());
+    world.step();
+    assert_eq!(world.seats[0].level, 9);
+
+    let illusion = stand_in_illusion(&mut world, hero, at + Vec2::from_ints(150, 0));
+    let home = bota_core::fountain_pos(world.map, Team::Radiant);
+    world.cheat(
+        SlotId(0),
+        Some(hero),
+        Cheat::Teleport { at: home },
+        &mut Vec::new(),
+    );
+    world.step();
+    let last_seen_xp = world
+        .view(Team::Dire)
+        .player(SlotId(0))
+        .expect("radiant seat")
+        .xp;
+
+    let xp_to_10 = rules::XP_THRESHOLDS[9] - world.seats[0].xp;
+    world.grant_xp(0, xp_to_10, &mut Vec::new());
+    assert!(world.learn_talent(hero, bota_proto::TalentSlot(0)));
+    assert!(world.learn_attribute_bonus(hero));
+    for _ in 0..3 {
+        world.step();
+    }
+
+    assert!(!world.shows(Team::Dire, hero) && world.shows(Team::Dire, illusion));
+    let dire_view = world.view(Team::Dire);
+    let radiant_row = dire_view.player(SlotId(0)).expect("radiant seat");
+    assert_eq!(
+        radiant_row.level, 9,
+        "fogged level-up must not leak through a visible illusion"
+    );
+    assert_eq!(
+        radiant_row.xp, last_seen_xp,
+        "fogged xp gain must not leak through a visible illusion"
+    );
+    assert_eq!(
+        radiant_row.seen_at,
+        Some(world.tick),
+        "visible illusion keeps seen_at refreshed without leaking fogged level or xp"
+    );
+    let dire_talents = dire_view.talents.iter().find(|t| t.slot == SlotId(0));
+    assert!(
+        dire_talents
+            .is_none_or(|t| !t.learned.has(bota_proto::TalentSlot(0)) && t.attribute_bonus == 0),
+        "fogged talent and attribute bonus must not leak through a visible illusion: {dire_talents:?}"
+    );
+
+    let own_view = world.view(Team::Radiant);
+    assert_eq!(own_view.player(SlotId(0)).expect("own seat").level, 10);
+    let own_talents = own_view
+        .talents
+        .iter()
+        .find(|t| t.slot == SlotId(0))
+        .expect("own talents");
+    assert!(own_talents.learned.has(bota_proto::TalentSlot(0)));
+    assert_eq!(own_talents.attribute_bonus, 1);
+}

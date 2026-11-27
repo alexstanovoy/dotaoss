@@ -269,7 +269,7 @@ impl World {
             || seat
                 .unit
                 .zip(viewer)
-                .is_some_and(|(unit, team)| self.shows_hero_or_illusion(team, unit))
+                .is_some_and(|(unit, team)| self.shows(team, unit))
         {
             crate::game::Sighting {
                 level: seat.level,
@@ -277,9 +277,18 @@ impl World {
                 at: Some(self.tick),
             }
         } else {
-            viewer
+            let mut sighted = viewer
                 .and_then(bota_core::side_index)
-                .map_or(crate::game::Sighting::START, |side| seat.sighted[side])
+                .map_or(crate::game::Sighting::START, |side| seat.sighted[side]);
+            if let Some((unit, team)) = seat.unit.zip(viewer)
+                && let Some(illusion) = self.visible_illusion_of(team, unit)
+            {
+                if let Some(level) = self.level.get(illusion) {
+                    sighted.level = sighted.level.max(level.0);
+                }
+                sighted.at = Some(self.tick);
+            }
+            sighted
         }
     }
 
@@ -469,38 +478,34 @@ impl World {
 
     /// The talents of every seat whose hero has a tree that a viewer is told
     /// of: its own side's, standing or fallen, and another side's while the
-    /// hero is among the units it is told of. What a point could go into is
-    /// told to the seat's own side alone.
+    /// hero or an illusion of it is among the units it is told of. When only
+    /// an illusion is visible while the real hero is fogged, talents are read
+    /// from the visible illusion's frozen book rather than the fogged hero.
     fn project_talents<'a>(
         &'a self,
         viewer: Option<Team>,
         units: &'a [UnitView],
     ) -> impl Iterator<Item = TalentView> + 'a {
         self.seats.iter().filter_map(move |seat| {
-            let book = seat.unit.and_then(|unit| self.abilities.get(unit))?;
+            let own = viewer.is_none_or(|team| team == seat.team);
+            let source = if own {
+                seat.unit?
+            } else {
+                self.talent_source_body(seat.team, seat.unit?, units)?
+            };
+            let book = self.abilities.get(source)?;
             if !book.has_tree() {
                 return None;
             }
-            let own = viewer.is_none_or(|team| team == seat.team);
-            if !own
-                && !seat
-                    .unit
-                    .is_some_and(|unit| self.talent_body_carried(seat.team, unit, units))
-            {
-                return None;
-            }
-            let learnable = seat
-                .unit
-                .filter(|_| own)
-                .map_or(Talents::default(), |unit| {
-                    (0..TalentSlot::COUNT)
-                        .map(TalentSlot)
-                        .filter(|slot| self.can_learn_talent(unit, *slot))
-                        .fold(Talents::default(), Talents::with)
-                });
-            let attribute_bonus_learnable = seat
-                .unit
-                .is_some_and(|unit| own && self.can_learn_attribute_bonus(unit));
+            let learnable = if own {
+                (0..TalentSlot::COUNT)
+                    .map(TalentSlot)
+                    .filter(|slot| self.can_learn_talent(source, *slot))
+                    .fold(Talents::default(), Talents::with)
+            } else {
+                Talents::default()
+            };
+            let attribute_bonus_learnable = own && self.can_learn_attribute_bonus(source);
             Some(TalentView {
                 slot: seat.slot,
                 learned: book.talents,
@@ -513,7 +518,7 @@ impl World {
         })
     }
 
-    fn talent_body_carried(&self, team: Team, hero: Entity, units: &[UnitView]) -> bool {
+    fn talent_source_body(&self, team: Team, hero: Entity, units: &[UnitView]) -> Option<Entity> {
         let carried = |entity| {
             self.team.get(entity) == Some(&team)
                 && self.shows_as(entity) == hero
@@ -521,11 +526,15 @@ impl World {
                     .binary_search_by_key(&wire_id(entity), |shown| shown.id)
                     .is_ok()
         };
-        carried(hero)
-            || self
-                .illusion
-                .iter()
-                .any(|(entity, illusion)| illusion.of == hero && carried(entity))
+        if carried(hero) {
+            return Some(hero);
+        }
+        self.illusion
+            .iter()
+            .filter_map(|(entity, illusion)| {
+                (illusion.of == hero && carried(entity)).then_some(entity)
+            })
+            .min_by_key(|entity| entity.index().0)
     }
 
     /// Whether a viewer is shown an entity. `None` sees everything.

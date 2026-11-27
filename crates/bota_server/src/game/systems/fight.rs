@@ -343,7 +343,7 @@ impl World {
         let def = self
             .kind
             .get(fallen)
-            .filter(|_| !self.wears_illusion(fallen))
+            .filter(|&&kind| kind != UnitKind::Hero || self.seat_of(fallen).is_some())
             .map(|kind| kind_def(*kind));
         let killer_team = killer.and_then(|killer| killer.team);
         let killer = killer.map(|killer| killer.entity);
@@ -451,7 +451,7 @@ impl World {
                 credited_hero: credited_hero.map(|hero| Box::new(wire_id(hero))),
             },
             visible_to: told.fall,
-            gold_hidden_from: if kind == Some(UnitKind::Hero) {
+            gold_hidden_from: if self.seat_of(entity).is_some() {
                 None
             } else {
                 // NPC kills still award private team income. Without a playing-side

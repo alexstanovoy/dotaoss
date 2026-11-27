@@ -2261,8 +2261,8 @@ fn neutral_slot_state_emits_on_craft_use_and_first_sight() {
     );
     assert_eq!(
         neutral_slot_states(&ev_seen, Some(Team::Dire)),
-        vec![(RADIANT, used_ready_at, true, cup_cost)],
-        "Dire must receive NeutralSlotState on first sight"
+        vec![(RADIANT, 0, true, cup_cost)],
+        "Dire must receive redacted NeutralSlotState (ready_at: 0, nominal mana_cost) on first sight"
     );
     assert!(
         neutral_slot_states(&ev_seen, Some(Team::Radiant)).is_empty(),
@@ -2509,6 +2509,244 @@ fn enemy_neutral_equipped_and_cooldown_reappear_after_fog_reentry() {
             .iter()
             .any(|e| matches!(e, EventKind::NeutralSlotState { slot, .. } if *slot == RADIANT)),
         "Dire must receive Radiant NeutralSlotState again after seen -> fogged -> seen: {dire_again:?}"
+    );
+}
+
+#[test]
+fn enemy_neutral_slot_state_hides_cooldown_and_fog_craft() {
+    let (mut world, _, cup_idx, cup) = world_offering_tier1_artifact("item_kobold_cup");
+    let nominal_cost = item_def(cup).expect("cup").mana_cost;
+    grant_madstone(&mut world, RADIANT, 30);
+    give(
+        &mut world,
+        RADIANT,
+        Order::CraftNeutral {
+            artifact: cup_idx as u8,
+            enchantment: 0,
+        },
+    );
+    let hero = hero_of(&world, RADIANT);
+    let rad_home = world.pos(hero).expect("radiant home");
+    let dire_pos = world.pos(hero_of(&world, DIRE)).expect("dire pos");
+    // Apply Arcane Rune so the hero's effective mana cost is reduced below nominal.
+    world.put_modifier(
+        hero,
+        crate::game::Modifier::new(
+            bota_core::ModifierKind::RuneArcane,
+            Some(hero),
+            None,
+            Some(900),
+        ),
+    );
+    world.settle();
+    let effective_cost = world.item_mana_cost(hero, cup);
+    assert!(
+        nominal_cost == 0 || effective_cost < nominal_cost,
+        "Arcane Rune reduces mana cost when nominal > 0"
+    );
+
+    // Move Radiant into Dire vision and use Kobold Cup.
+    let _ = cheat(
+        &mut world,
+        RADIANT,
+        Cheat::Teleport {
+            at: dire_pos + Vec2::from_ints(150, 0),
+        },
+    );
+    assert!(world.shows(Team::Dire, hero));
+    let ev_use = give(
+        &mut world,
+        RADIANT,
+        Order::Use {
+            slot: ItemSlot::NEUTRAL,
+            target: Target::None,
+        },
+    );
+    let rad_use = neutral_slot_states(&ev_use, Some(Team::Radiant));
+    assert_eq!(rad_use.len(), 1);
+    assert!(rad_use[0].1 > world.tick);
+    assert_eq!(rad_use[0].3, effective_cost);
+    assert_eq!(
+        neutral_slot_states(&ev_use, None),
+        rad_use,
+        "full spectator must receive exact ready_at and mana_cost"
+    );
+    let dire_use = neutral_slot_states(&ev_use, Some(Team::Dire));
+    assert!(
+        dire_use
+            .iter()
+            .all(|&(_, ready_at, _, mana_cost)| ready_at == 0 && mana_cost == nominal_cost),
+        "Dire must never learn enemy neutral ready_at or reduced mana_cost live: {dire_use:?}"
+    );
+    let dire_catchup: Vec<_> = world
+        .neutral_crafting_catchup_events(Some(Team::Dire))
+        .into_iter()
+        .filter_map(|e| match e {
+            EventKind::NeutralSlotState {
+                slot,
+                ready_at,
+                active,
+                mana_cost,
+            } if slot == RADIANT => Some((ready_at, active, mana_cost)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        dire_catchup,
+        vec![(0, true, nominal_cost)],
+        "Dire reconnect catch-up must redact enemy ready_at and mana_cost"
+    );
+
+    // Leave a visible illusion in Dire vision while moving the real hero into fog.
+    let illusion =
+        super::illusions::stand_in_illusion(&mut world, hero, dire_pos + Vec2::from_ints(150, 0));
+    let _ = cheat(&mut world, RADIANT, Cheat::Teleport { at: rad_home });
+    set_time(&mut world, 900);
+    let _ = world.advance_trusted(&[]);
+    assert!(!world.shows(Team::Dire, hero) && world.shows(Team::Dire, illusion));
+
+    // Craft a new neutral item on the fogged hero -> Dire must receive nothing.
+    let ev_fog_craft = give(
+        &mut world,
+        RADIANT,
+        Order::CraftNeutral {
+            artifact: 0,
+            enchantment: 0,
+        },
+    );
+    let dire_fog = visible_events(&ev_fog_craft, Some(Team::Dire));
+    assert!(
+        !dire_fog.iter().any(|e| matches!(
+            e,
+            EventKind::NeutralEquipped { slot, .. } | EventKind::NeutralSlotState { slot, .. }
+                if *slot == RADIANT
+        )),
+        "fogged neutral craft must not leak through a visible illusion: {dire_fog:?}"
+    );
+    // Catch-up for Dire while only the illusion is visible must report only the illusion's frozen
+    // Tier-1 item (redacted), never the fogged real hero's newly crafted Tier-2 item.
+    let new_artifact = world
+        .inventory
+        .get(hero)
+        .and_then(|bag| bag.neutral)
+        .expect("new fogged artifact")
+        .artifact
+        .id;
+    assert_ne!(
+        new_artifact, cup,
+        "fogged hero crafted a different artifact"
+    );
+    let dire_fog_catchup = world.neutral_crafting_catchup_events(Some(Team::Dire));
+    assert!(
+        dire_fog_catchup.iter().any(|e| matches!(
+            e,
+            EventKind::NeutralEquipped { slot, artifact, tier, .. }
+                if *slot == RADIANT && *artifact == cup && *tier == 1
+        )),
+        "catch-up with a visible illusion must report the illusion's frozen artifact: {dire_fog_catchup:?}"
+    );
+    assert!(
+        !dire_fog_catchup.iter().any(|e| matches!(
+            e,
+            EventKind::NeutralEquipped { slot, artifact, .. }
+                if *slot == RADIANT && *artifact == new_artifact
+        )),
+        "catch-up must never expose the fogged hero's new neutral craft: {dire_fog_catchup:?}"
+    );
+    assert!(
+        dire_fog_catchup.iter().all(|e| match e {
+            EventKind::NeutralSlotState {
+                slot,
+                ready_at,
+                mana_cost,
+                ..
+            } if *slot == RADIANT => *ready_at == 0 && *mana_cost == nominal_cost,
+            _ => true,
+        }),
+        "catch-up NeutralSlotState for visible illusion must stay redacted: {dire_fog_catchup:?}"
+    );
+}
+
+#[test]
+fn real_hero_reemergence_with_visible_illusion_emits_no_neutral_events() {
+    let (mut world, _, cup_idx, cup) = world_offering_tier1_artifact("item_kobold_cup");
+    grant_madstone(&mut world, RADIANT, 30);
+    give(
+        &mut world,
+        RADIANT,
+        Order::CraftNeutral {
+            artifact: cup_idx as u8,
+            enchantment: 0,
+        },
+    );
+    let hero = hero_of(&world, RADIANT);
+    let rad_home = world.pos(hero).expect("radiant home");
+    let dire_pos = world.pos(hero_of(&world, DIRE)).expect("dire pos");
+    let lane_spot = dire_pos + Vec2::from_ints(150, 0);
+
+    // 1. Real hero enters Dire vision -> Dire learns Kobold Cup once.
+    let ev_first = cheat(&mut world, RADIANT, Cheat::Teleport { at: lane_spot });
+    assert!(
+        visible_events(&ev_first, Some(Team::Dire))
+            .iter()
+            .any(|e| matches!(
+                e,
+                EventKind::NeutralEquipped { slot, artifact, .. }
+                    if *slot == RADIANT && *artifact == cup
+            )),
+        "Dire learns Radiant's neutral item on first sight"
+    );
+
+    // 2. Spawn illusion in Dire vision, then teleport real hero into fog while illusion remains.
+    let illusion =
+        super::illusions::stand_in_illusion(&mut world, hero, lane_spot + Vec2::from_ints(60, 0));
+    let _ = cheat(&mut world, RADIANT, Cheat::Teleport { at: rad_home });
+    let _ = world.advance_trusted(&[]);
+    assert!(!world.shows(Team::Dire, hero) && world.shows(Team::Dire, illusion));
+
+    // 3. Real hero re-emerges into Dire vision with no neutral state change -> ZERO duplicate events!
+    let ev_return = cheat(&mut world, RADIANT, Cheat::Teleport { at: lane_spot });
+    let dire_return: Vec<_> = visible_events(&ev_return, Some(Team::Dire))
+        .into_iter()
+        .filter(|e| {
+            matches!(
+                e,
+                EventKind::NeutralEquipped { slot, .. } | EventKind::NeutralSlotState { slot, .. }
+                    if *slot == RADIANT
+            )
+        })
+        .collect();
+    assert!(
+        dire_return.is_empty(),
+        "re-emergence while illusion stayed visible must emit zero neutral events (no real-hero side channel): {dire_return:?}"
+    );
+
+    // 4. Fogged hero crafts a new item while illusion remains visible -> still ZERO events to Dire!
+    let _ = cheat(&mut world, RADIANT, Cheat::Teleport { at: rad_home });
+    set_time(&mut world, 900);
+    let _ = world.advance_trusted(&[]);
+    assert!(!world.shows(Team::Dire, hero) && world.shows(Team::Dire, illusion));
+    let ev_craft = give(
+        &mut world,
+        RADIANT,
+        Order::CraftNeutral {
+            artifact: 0,
+            enchantment: 0,
+        },
+    );
+    let dire_craft: Vec<_> = visible_events(&ev_craft, Some(Team::Dire))
+        .into_iter()
+        .filter(|e| {
+            matches!(
+                e,
+                EventKind::NeutralEquipped { slot, .. } | EventKind::NeutralSlotState { slot, .. }
+                    if *slot == RADIANT
+            )
+        })
+        .collect();
+    assert!(
+        dire_craft.is_empty(),
+        "fogged recraft while illusion is visible must emit zero neutral events to Dire: {dire_craft:?}"
     );
 }
 
