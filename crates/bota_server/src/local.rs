@@ -14,9 +14,10 @@ use bota_proto::{
 };
 
 use crate::chat::{SeatChat, SeatRates};
-use crate::game::perspective::{side_events, side_view};
+use crate::game::perspective::{side_events, write_side_view};
 use crate::game::{
-    Command, DelayLine, Entity, Event, Handles, MatchConfig, OrderDelay, RefusedOrder, World,
+    Command, DelayLine, Entity, Event, Handles, MatchConfig, OrderDelay, ProjectScratch,
+    RefusedOrder, World,
 };
 
 /// Invalid input or lifecycle use of a local match.
@@ -83,6 +84,9 @@ pub struct LocalMatch {
     refused: Vec<RefusedOrder>,
     /// What each side calls the entities it is told of.
     handles: Handles,
+    /// Snapshot storage returned by the consumer, indexed by viewer.
+    snapshots: [WorldView; 3],
+    projection: ProjectScratch,
     /// The records of every tick so far that a server's replay would hold, until
     /// [`Self::take_records`]; absent unless the match was made by
     /// [`Self::new_recorded`].
@@ -245,6 +249,8 @@ impl LocalMatch {
             line,
             refused: Vec::with_capacity(cfg.picks.len()),
             handles,
+            snapshots: Default::default(),
+            projection: ProjectScratch::default(),
             tape: recorded.then(Vec::new),
         };
         local.record_tick(before, &[], &events);
@@ -371,6 +377,19 @@ impl LocalMatch {
             events,
             orders: commands,
         })
+    }
+
+    /// Consumes finished seat streams and makes unshared snapshot storage available
+    /// for the next publication. Any snapshot still held by a consumer stays valid.
+    pub fn recycle_snapshots(&mut self, streams: Vec<Vec<LocalMessage>>) {
+        for message in streams.into_iter().flatten() {
+            if let LocalMessage::Snapshot(shared) = message
+                && let Some(view) = Arc::into_inner(shared)
+                && let Some(team) = view.viewer
+            {
+                self.snapshots[viewer_index(team)] = view;
+            }
+        }
     }
 
     fn give_orders(&mut self, streams: &mut [Vec<LocalMessage>], orders: &[&[OutgoingOrder]]) {
@@ -545,18 +564,24 @@ impl LocalMatch {
     /// projected once in that side's names.
     fn publish(&mut self, streams: &mut [Vec<LocalMessage>], events: &[Event]) {
         let tick = self.world.tick;
-        let mut told: Vec<(Team, Arc<WorldView>, Vec<EventKind>)> = Vec::new();
+        let mut told = [None, None, None];
         for (stream, &team) in streams.iter_mut().zip(&self.teams) {
-            let index = told
-                .iter()
-                .position(|(side, ..)| *side == team)
-                .unwrap_or_else(|| {
-                    let view = side_view(&self.world, &self.line, &mut self.handles, team);
-                    let events = side_events(events, &mut self.handles, team, tick);
-                    told.push((team, Arc::new(view), events));
-                    told.len() - 1
-                });
-            let (_, view, events) = &told[index];
+            let side = viewer_index(team);
+            let (view, events) = told[side].get_or_insert_with(|| {
+                let mut view = core::mem::take(&mut self.snapshots[side]);
+                write_side_view(
+                    &self.world,
+                    &self.line,
+                    &mut self.handles,
+                    team,
+                    &mut view,
+                    &mut self.projection,
+                );
+                (
+                    Arc::new(view),
+                    side_events(events, &mut self.handles, team, tick),
+                )
+            });
             stream.push(LocalMessage::Snapshot(Arc::clone(view)));
             stream.push(LocalMessage::Events {
                 tick,
@@ -579,10 +604,50 @@ impl LocalMatch {
     }
 }
 
+fn viewer_index(team: Team) -> usize {
+    bota_core::side_index(team).unwrap_or(2)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use bota_proto::{ItemId, Order};
+
+    fn first_snapshot(streams: &[Vec<LocalMessage>]) -> &Arc<WorldView> {
+        streams[0]
+            .iter()
+            .find_map(|message| match message {
+                LocalMessage::Snapshot(view) => Some(view),
+                _ => None,
+            })
+            .expect("seat has a snapshot")
+    }
+
+    #[test]
+    fn recycling_reuses_returned_storage_and_preserves_held_snapshots() {
+        let cfg = crate::game::tests::support::config();
+        let (mut game, _) = LocalMatch::new_shared(&cfg, &[], false).expect("shared match");
+        let orders = vec![&[][..]; cfg.picks.len()];
+
+        let step = game.step_shared(&orders, &[]).unwrap();
+        let held = Arc::clone(first_snapshot(&step.streams));
+        let original = held.as_ref().clone();
+        game.recycle_snapshots(step.streams);
+        assert_eq!(Arc::strong_count(&held), 1);
+        assert_eq!(*held, original);
+
+        let step = game.step_shared(&orders, &[]).unwrap();
+        let published = first_snapshot(&step.streams);
+        let units = published.units.as_ptr();
+        assert!(!published.units.is_empty());
+        let released = Arc::downgrade(published);
+        game.recycle_snapshots(step.streams);
+        assert!(released.upgrade().is_none());
+
+        let step = game.step_shared(&orders, &[]).unwrap();
+        assert_eq!(first_snapshot(&step.streams).units.as_ptr(), units);
+        assert_eq!(*held, original);
+    }
 
     #[test]
     fn an_applied_batch_is_recorded_even_without_another_tick_after_match_over() {

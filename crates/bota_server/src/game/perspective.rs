@@ -2,6 +2,7 @@
 
 use bota_proto::{EffectId, EventKind, SlotId, SlotOrder, StatusFlags, Team, WorldView};
 
+use crate::game::project::ProjectScratch;
 use crate::game::{DelayLine, Event, Handles, World};
 
 /// What one side sees of the world, in its own names, with the order delays
@@ -12,8 +13,28 @@ pub(crate) fn side_view(
     handles: &mut Handles,
     team: Team,
 ) -> WorldView {
-    let mut view = world.view(team);
-    view.order_delays = line.views(Some(team));
+    let mut view = WorldView::default();
+    write_side_view(
+        world,
+        line,
+        handles,
+        team,
+        &mut view,
+        &mut ProjectScratch::default(),
+    );
+    view
+}
+
+pub(crate) fn write_side_view(
+    world: &World,
+    line: &DelayLine,
+    handles: &mut Handles,
+    team: Team,
+    view: &mut WorldView,
+    scratch: &mut ProjectScratch,
+) {
+    world.project_into(Some(team), view, scratch);
+    view.order_delays.extend(line.delay_views(Some(team)));
     // Live seats need the self-stun for admission. The canonical replay projection
     // omits the hidden modifier.
     for unit in view.units.iter_mut().filter(|unit| unit.team == team) {
@@ -24,8 +45,7 @@ pub(crate) fn side_view(
             unit.statuses.bits |= StatusFlags::STUNNED;
         }
     }
-    handles.tell_view(world, &mut view);
-    view
+    handles.tell_view(world, view);
 }
 
 /// The orders of one seat taken on a tick, in the names of the side shown

@@ -398,10 +398,24 @@ pub fn item_views(
     clocks: &[(ItemId, u32)],
     now: u32,
 ) -> Vec<Option<ItemView>> {
-    bag.slots
-        .iter()
-        .map(|slot| slot.map(|stack| item_view(&stack, mana_rate_bp, clocks, now)))
-        .collect()
+    let mut views = Vec::new();
+    refill_items(&mut views, bag, mana_rate_bp, clocks, now);
+    views
+}
+
+pub(crate) fn refill_items(
+    views: &mut Vec<Option<ItemView>>,
+    bag: &Inventory,
+    mana_rate_bp: i32,
+    clocks: &[(ItemId, u32)],
+    now: u32,
+) {
+    views.clear();
+    views.extend(
+        bag.slots
+            .iter()
+            .map(|slot| slot.map(|stack| item_view(&stack, mana_rate_bp, clocks, now))),
+    );
 }
 
 /// What one stack looks like on the wire, on the terms of [`item_views`].

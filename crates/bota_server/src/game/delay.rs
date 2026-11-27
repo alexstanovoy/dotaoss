@@ -303,9 +303,13 @@ impl DelayLine {
     /// after its first applied order with a stamped view; its latest released
     /// command's settlement is carried alongside that measurement thereafter.
     pub fn views(&self, viewer: Option<Team>) -> Vec<OrderDelayView> {
+        self.delay_views(viewer).collect()
+    }
+
+    pub(crate) fn delay_views(&self, viewer: Option<Team>) -> impl Iterator<Item = OrderDelayView> {
         self.seats
             .iter()
-            .filter(|line| viewer.is_none_or(|team| team == line.team))
+            .filter(move |line| viewer.is_none_or(|team| team == line.team))
             .filter_map(|line| {
                 line.measured.map(|ticks| OrderDelayView {
                     slot: line.slot,
@@ -313,7 +317,6 @@ impl DelayLine {
                     settled: line.settled,
                 })
             })
-            .collect()
     }
 }
 

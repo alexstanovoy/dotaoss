@@ -7,7 +7,9 @@ use bota_proto::{
     Talents, Team, TetherHead, TetherSpan, TetherView, UnitKind, UnitView, WorldView,
 };
 
-use crate::game::{ActionPhase, ActionState, Entity, Seat, Stats, World, item_view, item_views};
+use crate::game::{
+    ActionPhase, ActionState, Entity, Seat, Stats, World, item_view, item_views, refill_items,
+};
 use crate::profile::Phase;
 use bota_core::heroes::bristleback::data::BRISTLEBACK_BRISTLEBACK_V as BRISTLEBACK_V;
 use bota_core::heroes::terrorblade::data::TERRORBLADE_CONJURE_IMAGE_V;
@@ -40,72 +42,71 @@ impl World {
 
     /// Everything a viewer is allowed to be told. `None` holds nothing back.
     fn project(&self, viewer: Option<Team>) -> WorldView {
-        let _profile = self.scope(Phase::Projection);
-        let ProjectedEntities {
-            units,
-            projectiles,
-            loot,
-            runes,
-            aggro,
-            tethers,
-        } = self.project_entities(viewer);
-        let talents = self.project_talents(viewer, &units);
-        let disguised = self.disguised();
-        let (felled_trees, planted_trees) = self.project_forest(viewer);
-        let view = WorldView {
-            tick: self.tick,
-            viewer,
-            units,
-            projectiles,
-            players: self
-                .seats
-                .iter()
-                .map(|seat| self.project_player(viewer, seat, &disguised))
-                .collect(),
-            felled_trees,
-            planted_trees,
-            loot,
-            aggro,
-            order_delays: Vec::new(),
-            skipped_ticks: Vec::new(),
-            stock: self.project_stock(viewer),
-            talents,
-            teleports: self.teleport_views(viewer),
-            glyphs: self.glyph_views(viewer),
-            clock: self.clock_shift(),
-            runes,
-            pools: self.project_pools(viewer),
-            lairs: self.project_lairs(viewer),
-            tethers,
-            predicted_power_rune: self
-                .knows_prognostications(viewer)
-                .then(|| self.predicted_power_rune())
-                .flatten(),
-            relocate_warnings: self.relocate_warnings(),
-            ground_zones: self.project_ground_zones(viewer),
-            pause: self.pause,
-            cheats: self.cheats.then_some(bota_proto::CheatSwitches {
-                all_vision: self.all_vision,
-                creeps: !self.creeps_halted,
-                free_spells: self.wtf,
-            }),
-        };
-        debug_assert!(within_limits(&view), "a view past the protocol's bounds");
+        let mut view = WorldView::default();
+        self.project_into(viewer, &mut view, &mut ProjectScratch::default());
         view
     }
 
-    fn project_entities(&self, viewer: Option<Team>) -> ProjectedEntities {
-        let mut units = Vec::with_capacity(self.entities.len());
-        let mut projectiles = Vec::new();
-        let mut loot = Vec::new();
-        let mut runes = Vec::new();
-        let mut aggro = Vec::new();
-        let mut tethers = Vec::new();
+    pub(crate) fn project_into(
+        &self,
+        viewer: Option<Team>,
+        view: &mut WorldView,
+        scratch: &mut ProjectScratch,
+    ) {
+        let _profile = self.scope(Phase::Projection);
+        self.project_entities(viewer, view, scratch);
+        view.tick = self.tick;
+        view.viewer = viewer;
+        view.talents.clear();
+        view.talents
+            .extend(self.project_talents(viewer, &view.units));
+        self.project_players(viewer, &mut view.players);
+        self.project_forest(viewer, &mut view.felled_trees, &mut view.planted_trees);
+        view.order_delays.clear();
+        view.skipped_ticks.clear();
+        view.stock.clear();
+        view.stock.extend(self.project_stock(viewer));
+        view.teleports = self.teleport_views(viewer);
+        view.glyphs = self.glyph_views(viewer);
+        view.clock = self.clock_shift();
+        view.pools = self.project_pools(viewer);
+        view.lairs = self.project_lairs(viewer);
+        view.predicted_power_rune = self
+            .knows_prognostications(viewer)
+            .then(|| self.predicted_power_rune())
+            .flatten();
+        view.relocate_warnings = self.relocate_warnings();
+        view.ground_zones = self.project_ground_zones(viewer);
+        view.pause = self.pause;
+        view.cheats = self.cheats.then_some(bota_proto::CheatSwitches {
+            all_vision: self.all_vision,
+            creeps: !self.creeps_halted,
+            free_spells: self.wtf,
+        });
+        debug_assert!(within_limits(view), "a view past the protocol's bounds");
+    }
+
+    fn project_entities(
+        &self,
+        viewer: Option<Team>,
+        view: &mut WorldView,
+        scratch: &mut ProjectScratch,
+    ) {
+        if view.units.capacity() == 0 {
+            view.units.reserve_exact(self.entities.len());
+        }
+        view.projectiles.clear();
+        view.loot.clear();
+        view.runes.clear();
+        view.aggro.clear();
+        view.tethers.clear();
+        let mut written = 0;
         for entity in self.entities.iter() {
             if let (Some(hook), Some(at)) = (self.hook.get(entity), self.pos(entity)) {
                 for side in [Team::Radiant, Team::Dire] {
                     if viewer.is_none_or(|viewer| viewer == side) {
-                        tethers.extend(self.project_tether(entity, hook, at, side));
+                        view.tethers
+                            .extend(self.project_tether(entity, hook, at, side));
                     }
                 }
             }
@@ -113,27 +114,40 @@ impl World {
             if !(seen || self.own_to(viewer, entity)) {
                 continue;
             }
-            if let Some(unit) = self.told_unit(viewer, entity) {
-                aggro.extend(self.project_aggro(viewer, entity, unit.kind));
-                units.push(unit);
+            if let Some(unit) = self.told_unit(viewer, entity, view.units.get_mut(written), scratch)
+            {
+                view.aggro
+                    .extend(self.project_aggro(viewer, entity, unit.kind));
+                if let Some(previous) = view.units.get_mut(written) {
+                    *previous = unit;
+                } else {
+                    view.units.push(unit);
+                }
+                written += 1;
             }
-            projectiles.extend(self.project_projectile(viewer, entity));
+            view.projectiles
+                .extend(self.project_projectile(viewer, entity));
             if seen {
-                loot.extend(self.project_loot(viewer, entity));
-                runes.extend(self.project_rune(viewer, entity));
+                view.loot.extend(self.project_loot(viewer, entity));
+                view.runes.extend(self.project_rune(viewer, entity));
             }
         }
+        for mut unused in view.units.drain(written..) {
+            scratch.save(&mut unused);
+        }
+        bound_entities(viewer, view);
+    }
 
-        let mut projection = ProjectedEntities {
-            units,
-            projectiles,
-            loot,
-            runes,
-            aggro,
-            tethers,
-        };
-        projection.bound(viewer);
-        projection
+    fn project_players(&self, viewer: Option<Team>, players: &mut Vec<PlayerView>) {
+        let disguised = self.disguised();
+        for (index, seat) in self.seats.iter().enumerate() {
+            if let Some(previous) = players.get_mut(index) {
+                *previous = self.project_player(viewer, seat, &disguised, previous.stash.take());
+            } else {
+                players.push(self.project_player(viewer, seat, &disguised, None));
+            }
+        }
+        players.truncate(self.seats.len());
     }
 
     /// Every hero with same-team illusions of it standing.
@@ -161,24 +175,22 @@ impl World {
         viewer: Option<Team>,
         seat: &Seat,
         disguised: &[Entity],
+        stash: Option<Vec<Option<bota_proto::ItemView>>>,
     ) -> PlayerView {
         let mana_rate = self.mana_cost_rate_of(seat.unit);
         let own = viewer.is_none_or(|team| team == seat.team);
-        let in_view = seat
-            .unit
-            .zip(viewer)
-            .is_some_and(|(unit, team)| self.shows_hero_or_illusion(team, unit));
-        let shown = if own || in_view {
-            crate::game::Sighting {
-                level: seat.level,
-                xp: seat.xp,
-                at: Some(self.tick),
-            }
-        } else {
-            viewer
-                .and_then(bota_core::side_index)
-                .map_or(crate::game::Sighting::START, |side| seat.sighted[side])
-        };
+        let shown = self.project_sighting(viewer, seat, own);
+        let stash = own.then(|| {
+            let mut items = stash.unwrap_or_default();
+            refill_items(
+                &mut items,
+                &seat.stash,
+                mana_rate,
+                &seat.item_clocks,
+                self.tick,
+            );
+            items
+        });
         PlayerView {
             slot: seat.slot,
             team: seat.team,
@@ -194,7 +206,7 @@ impl World {
             // A side is told its own gold, stash and what a fallen body
             // left, nobody else's.
             gold: own.then_some(seat.gold),
-            stash: own.then(|| item_views(&seat.stash, mana_rate, &seat.item_clocks, self.tick)),
+            stash,
             kit: seat
                 .unit
                 .filter(|_| own && seat.dead())
@@ -221,6 +233,30 @@ impl World {
                 .filter(|courier| own && !self.alive(*courier))
                 .and_then(|courier| self.inventory.get(courier))
                 .map(|bag| item_views(bag, mana_rate, &seat.item_clocks, self.tick)),
+        }
+    }
+
+    fn project_sighting(
+        &self,
+        viewer: Option<Team>,
+        seat: &Seat,
+        own: bool,
+    ) -> crate::game::Sighting {
+        if own
+            || seat
+                .unit
+                .zip(viewer)
+                .is_some_and(|(unit, team)| self.shows_hero_or_illusion(team, unit))
+        {
+            crate::game::Sighting {
+                level: seat.level,
+                xp: seat.xp,
+                at: Some(self.tick),
+            }
+        } else {
+            viewer
+                .and_then(bota_core::side_index)
+                .map_or(crate::game::Sighting::START, |side| seat.sighted[side])
         }
     }
 
@@ -293,18 +329,23 @@ impl World {
 
     /// The forest as the viewer last saw it, or as it stands: which of the
     /// map's trees are down, and where the planted ones stand.
-    fn project_forest(&self, viewer: Option<Team>) -> (Vec<u32>, Vec<bota_proto::Vec2>) {
-        let Some(team) = viewer else {
-            return (
-                self.trees.felled().collect(),
-                self.trees.planted().iter().map(|tree| tree.at).collect(),
-            );
-        };
-        self.trees
-            .known(team)
-            .map_or_else(Default::default, |known| {
-                (known.down.clone(), known.planted.clone())
-            })
+    fn project_forest(
+        &self,
+        viewer: Option<Team>,
+        down: &mut Vec<u32>,
+        planted: &mut Vec<bota_proto::Vec2>,
+    ) {
+        down.clear();
+        planted.clear();
+        if let Some(team) = viewer {
+            if let Some(known) = self.trees.known(team) {
+                down.extend_from_slice(&known.down);
+                planted.extend_from_slice(&known.planted);
+            }
+        } else {
+            down.extend(self.trees.felled());
+            planted.extend(self.trees.planted().iter().map(|tree| tree.at));
+        }
     }
 
     /// Authorized zones in priority order. Pool order breaks equal-duration ties newest first.
@@ -350,10 +391,10 @@ impl World {
     }
 
     /// What the shops of the viewer's side, or of every side, have left.
-    fn project_stock(&self, viewer: Option<Team>) -> Vec<bota_proto::StockView> {
+    fn project_stock(&self, viewer: Option<Team>) -> impl Iterator<Item = bota_proto::StockView> {
         self.shop_stock
             .iter()
-            .filter(|held| viewer.is_none_or(|team| team == held.team))
+            .filter(move |held| viewer.is_none_or(|team| team == held.team))
             .map(|held| bota_proto::StockView {
                 team: held.team,
                 item: held.item,
@@ -363,56 +404,55 @@ impl World {
                     .map_or(0, |rule| rule.max),
                 restock_left: held.restock_left,
             })
-            .collect()
     }
 
     /// The talents of every seat whose hero has a tree that a viewer is told
     /// of: its own side's, standing or fallen, and another side's while the
     /// hero is among the units it is told of. What a point could go into is
     /// told to the seat's own side alone.
-    fn project_talents(&self, viewer: Option<Team>, units: &[UnitView]) -> Vec<TalentView> {
-        self.seats
-            .iter()
-            .filter_map(|seat| {
-                let book = seat.unit.and_then(|unit| self.abilities.get(unit))?;
-                if !book.has_tree() {
-                    return None;
-                }
-                let own = viewer.is_none_or(|team| team == seat.team);
-                let carried = seat.unit.is_some_and(|unit| {
-                    units.iter().any(|shown| {
-                        self.of_wire(shown.id).is_some_and(|entity| {
-                            self.shows_as(entity) == unit
-                                && self.team.get(entity) == Some(&seat.team)
-                        })
+    fn project_talents<'a>(
+        &'a self,
+        viewer: Option<Team>,
+        units: &'a [UnitView],
+    ) -> impl Iterator<Item = TalentView> + 'a {
+        self.seats.iter().filter_map(move |seat| {
+            let book = seat.unit.and_then(|unit| self.abilities.get(unit))?;
+            if !book.has_tree() {
+                return None;
+            }
+            let own = viewer.is_none_or(|team| team == seat.team);
+            let carried = seat.unit.is_some_and(|unit| {
+                units.iter().any(|shown| {
+                    self.of_wire(shown.id).is_some_and(|entity| {
+                        self.shows_as(entity) == unit && self.team.get(entity) == Some(&seat.team)
                     })
-                });
-                if !own && !carried {
-                    return None;
-                }
-                let learnable = seat
-                    .unit
-                    .filter(|_| own)
-                    .map_or(Talents::default(), |unit| {
-                        (0..TalentSlot::COUNT)
-                            .map(TalentSlot)
-                            .filter(|slot| self.can_learn_talent(unit, *slot))
-                            .fold(Talents::default(), Talents::with)
-                    });
-                let attribute_bonus_learnable = seat
-                    .unit
-                    .is_some_and(|unit| own && self.can_learn_attribute_bonus(unit));
-                Some(TalentView {
-                    slot: seat.slot,
-                    learned: book.talents,
-                    learnable: Talents::default(),
-                    attribute_bonus: book.attribute_bonus,
-                    attribute_bonus_learnable: false,
-                    may_learn: own.then_some(learnable),
-                    may_learn_attribute_bonus: own.then_some(attribute_bonus_learnable),
                 })
+            });
+            if !own && !carried {
+                return None;
+            }
+            let learnable = seat
+                .unit
+                .filter(|_| own)
+                .map_or(Talents::default(), |unit| {
+                    (0..TalentSlot::COUNT)
+                        .map(TalentSlot)
+                        .filter(|slot| self.can_learn_talent(unit, *slot))
+                        .fold(Talents::default(), Talents::with)
+                });
+            let attribute_bonus_learnable = seat
+                .unit
+                .is_some_and(|unit| own && self.can_learn_attribute_bonus(unit));
+            Some(TalentView {
+                slot: seat.slot,
+                learned: book.talents,
+                learnable: Talents::default(),
+                attribute_bonus: book.attribute_bonus,
+                attribute_bonus_learnable: false,
+                may_learn: own.then_some(learnable),
+                may_learn_attribute_bonus: own.then_some(attribute_bonus_learnable),
             })
-            .collect()
+        })
     }
 
     /// Whether a viewer is shown an entity. `None` sees everything.
@@ -724,8 +764,14 @@ impl World {
 
     /// One unit as a viewer is told of it: its queue to its own side alone,
     /// and an illusion to the other side as its hero (see the contract).
-    fn told_unit(&self, viewer: Option<Team>, entity: Entity) -> Option<UnitView> {
-        let mut unit = self.project_unit(viewer, entity)?;
+    fn told_unit(
+        &self,
+        viewer: Option<Team>,
+        entity: Entity,
+        previous: Option<&mut UnitView>,
+        scratch: &mut ProjectScratch,
+    ) -> Option<UnitView> {
+        let mut unit = self.project_unit(viewer, entity, previous, scratch)?;
         if let Some(team) = viewer {
             unit.vision_grant = unit.vision_grant.filter(|(side, _)| *side == team);
         }
@@ -736,12 +782,16 @@ impl World {
         // what is kept from the other side below.
         let shown = self.shows_as(entity);
         if shown != entity
-            && let Some(hero) = self.project_unit(viewer, shown)
+            && let Some(hero) = self.project_unit(viewer, shown, None, scratch)
         {
             unit.action_phase = self.worn_attack_phase(entity, shown, unit.action_phase);
+            let mut hero = hero;
+            let abilities = core::mem::take(&mut hero.abilities);
+            core::mem::swap(&mut unit.abilities, &mut hero.abilities);
+            scratch.save(&mut hero);
+            hero.abilities = abilities;
             wear_sheet(&mut unit, hero);
         }
-        unit.queue.clear();
         unit.effects.retain(|effect| {
             effect_def(effect.id).is_none_or(|def| !def.own_side_only)
                 || (effect.id == bota_proto::EffectId::ILLUSION
@@ -854,14 +904,25 @@ impl World {
     }
 
     /// One unit, or nothing when the entity is not one.
-    fn project_unit(&self, viewer: Option<Team>, entity: Entity) -> Option<UnitView> {
+    fn project_unit(
+        &self,
+        viewer: Option<Team>,
+        entity: Entity,
+        previous: Option<&mut UnitView>,
+        scratch: &mut ProjectScratch,
+    ) -> Option<UnitView> {
         if self.loot.get(entity).is_some() {
             return None;
         }
         let stats = self.stats.get(entity)?;
         let transform = self.transform.get(entity)?;
         let kind = *self.kind.get(entity)?;
+        let buffers = previous.map_or_else(
+            || scratch.units.pop().unwrap_or_default(),
+            UnitBuffers::take,
+        );
         let mut view = self.project_body(entity, stats, transform, kind);
+        buffers.put_into(&mut view);
         view.vision_radius = bota_core::pit_vision(
             stats.vision,
             stats.pit_blind,
@@ -889,7 +950,15 @@ impl World {
         view.seen_by = self.seen_by_sides(viewer, entity, true);
         view.statuses.bits = self.statuses_of(entity, stats);
         view.cast_rates = self.cast_rates_shown(viewer, entity, stats);
-        view.effects = self.effects_on(viewer, entity);
+        self.effects_on(viewer, entity, &mut view.effects);
+        self.project_activity(entity, own_side, &mut view);
+        if self.mischief_disguises(viewer, entity) {
+            disguise_mischief_unit(&mut view);
+        }
+        Some(view)
+    }
+
+    fn project_activity(&self, entity: Entity, own_side: bool, view: &mut UnitView) {
         view.cast = self.cast_of(entity);
         view.forced = self.forced_view(entity);
         view.channel = self.channel_view(entity);
@@ -912,16 +981,14 @@ impl World {
                 ticks: zone.ticks,
             })
         });
-        view.queue = self.queue.get(entity).map_or_else(Vec::new, |queue| {
-            queue
-                .iter()
-                .filter_map(|queued| self.map_ability_order(entity, queued.order, false))
-                .collect()
-        });
-        if self.mischief_disguises(viewer, entity) {
-            disguise_mischief_unit(&mut view);
+        view.queue.clear();
+        if own_side && let Some(queue) = self.queue.get(entity) {
+            view.queue.extend(
+                queue
+                    .iter()
+                    .filter_map(|queued| self.map_ability_order(entity, queued.order, false)),
+            );
         }
-        Some(view)
     }
 
     fn project_body(
@@ -1009,16 +1076,22 @@ impl World {
         } else {
             bota_proto::HeroUpgrades::default()
         };
-        view.abilities =
-            self.ability_views(entity, own_side.then_some(view.level), mana_rate, upgrades);
+        self.ability_views(
+            entity,
+            own_side.then_some(view.level),
+            mana_rate,
+            upgrades,
+            &mut view.abilities,
+        );
         view.ability_layout_epoch = self
             .abilities
             .get(entity)
             .map_or(0, crate::game::AbilityBook::layout_epoch);
+        view.items.clear();
         let Some(bag) = self.inventory.get(entity) else {
             return;
         };
-        view.items = item_views(bag, mana_rate, clocks, self.tick);
+        refill_items(&mut view.items, bag, mana_rate, clocks, self.tick);
         if own_side && self.can_consume_chainmail(entity) {
             for item in view.items.iter_mut().flatten() {
                 if item.id == bota_proto::ItemId::CHAINMAIL {
@@ -1197,92 +1270,125 @@ type ProjectileFacts = (
     bool,
 );
 
-struct ProjectedEntities {
-    units: Vec<UnitView>,
-    projectiles: Vec<ProjectileView>,
-    loot: Vec<bota_proto::LootView>,
-    runes: Vec<bota_proto::RuneView>,
-    aggro: Vec<AggroView>,
-    tethers: Vec<TetherView>,
+#[derive(Clone, Default)]
+pub(crate) struct ProjectScratch {
+    units: Vec<UnitBuffers>,
 }
 
-impl ProjectedEntities {
-    fn bound(&mut self, viewer: Option<Team>) {
-        let Self {
-            units,
-            projectiles,
-            loot,
-            runes,
-            aggro,
-            tethers,
-        } = self;
-        let units_trimmed = keep_within_bounds(viewer, units);
-        let loot_trimmed = loot.len() > bota_proto::limits::MAX_SNAPSHOT_LOOT;
-        loot.truncate(bota_proto::limits::MAX_SNAPSHOT_LOOT);
-        runes.truncate(bota_proto::limits::MAX_SNAPSHOT_RUNES);
-        if units_trimmed || loot_trimmed {
-            let ids: Vec<bota_proto::EntityId> = units.iter().map(|unit| unit.id).collect();
-            let carried = |id| ids.binary_search(&id).is_ok();
-            let target_kept =
-                |id| carried(id) || loot.binary_search_by_key(&id, |item| item.id).is_ok();
-            // A unit kept tells whom it fights only if that one is kept too: what it does stays
-            // told, at whom does not, and no hold is told on nobody.
-            aggro.retain(|entry| carried(entry.unit));
-            for entry in aggro.iter_mut() {
-                if entry.target.is_some_and(|target| !target_kept(target)) {
-                    entry.target = None;
-                    entry.held_for = None;
-                }
-                entry.swing = entry.swing.filter(|swing| target_kept(swing.target));
-            }
-            projectiles.retain(|shot| {
-                shot.source.is_none_or(carried) && shot.target.is_none_or(target_kept)
-            });
-            for effect in units.iter_mut().flat_map(|unit| &mut unit.effects) {
-                effect.caster = effect.caster.filter(|caster| carried(*caster));
-            }
+impl ProjectScratch {
+    fn save(&mut self, unit: &mut UnitView) {
+        let buffers = UnitBuffers::take(unit);
+        if buffers.abilities.capacity() > 0
+            || buffers.items.capacity() > 0
+            || buffers.effects.capacity() > 0
+            || buffers.queue.capacity() > 0
+        {
+            self.units.push(buffers);
         }
-        projectiles.truncate(bota_proto::game_limits::MAX_PROJECTILES);
-        tethers.truncate(bota_proto::game_limits::MAX_TETHERS);
-        for tether in tethers.iter_mut() {
-            let carried = |id| units.binary_search_by_key(&id, |unit| unit.id).is_ok();
-            tether.source = tether.source.filter(|id| carried(*id));
-            if projectiles
-                .binary_search_by_key(&tether.id, |p| p.id)
-                .is_err()
-            {
-                tether.head = None;
-            }
-            if let Some(head) = &mut tether.head {
-                head.caught = head.caught.filter(|id| carried(*id));
-            }
+    }
+}
+
+/// Only the owned allocations; every value is written anew before publication.
+#[derive(Clone, Default)]
+struct UnitBuffers {
+    abilities: Vec<AbilityView>,
+    items: Vec<Option<bota_proto::ItemView>>,
+    effects: Vec<EffectView>,
+    queue: Vec<Order>,
+}
+
+impl UnitBuffers {
+    fn take(unit: &mut UnitView) -> Self {
+        Self {
+            abilities: core::mem::take(&mut unit.abilities),
+            items: core::mem::take(&mut unit.items),
+            effects: core::mem::take(&mut unit.effects),
+            queue: core::mem::take(&mut unit.queue),
         }
-        debug_assert!(self.references_are_carried());
     }
 
-    fn references_are_carried(&self) -> bool {
-        let Self {
-            units,
-            projectiles,
-            loot,
-            aggro,
-            ..
-        } = self;
-        let carried = |id| units.binary_search_by_key(&id, |unit| unit.id).is_ok();
+    fn put_into(self, unit: &mut UnitView) {
+        unit.abilities = self.abilities;
+        unit.items = self.items;
+        unit.effects = self.effects;
+        unit.queue = self.queue;
+    }
+}
+
+fn bound_entities(viewer: Option<Team>, view: &mut WorldView) {
+    let WorldView {
+        units,
+        projectiles,
+        loot,
+        runes,
+        aggro,
+        tethers,
+        ..
+    } = view;
+    let units_trimmed = keep_within_bounds(viewer, units);
+    let loot_trimmed = loot.len() > bota_proto::limits::MAX_SNAPSHOT_LOOT;
+    loot.truncate(bota_proto::limits::MAX_SNAPSHOT_LOOT);
+    runes.truncate(bota_proto::limits::MAX_SNAPSHOT_RUNES);
+    if units_trimmed || loot_trimmed {
+        let ids: Vec<bota_proto::EntityId> = units.iter().map(|unit| unit.id).collect();
+        let carried = |id| ids.binary_search(&id).is_ok();
         let target_kept =
             |id| carried(id) || loot.binary_search_by_key(&id, |item| item.id).is_ok();
-        aggro.iter().all(|entry| {
-            carried(entry.unit)
-                && entry.target.is_none_or(target_kept)
-                && entry.swing.is_none_or(|swing| target_kept(swing.target))
-        }) && projectiles
-            .iter()
-            .all(|shot| shot.source.is_none_or(carried) && shot.target.is_none_or(target_kept))
-            && units
-                .iter()
-                .flat_map(|unit| &unit.effects)
-                .all(|effect| effect.caster.is_none_or(carried))
+        // A unit kept tells whom it fights only if that one is kept too: what it does stays
+        // told, at whom does not, and no hold is told on nobody.
+        aggro.retain(|entry| carried(entry.unit));
+        for entry in aggro.iter_mut() {
+            if entry.target.is_some_and(|target| !target_kept(target)) {
+                entry.target = None;
+                entry.held_for = None;
+            }
+            entry.swing = entry.swing.filter(|swing| target_kept(swing.target));
+        }
+        projectiles
+            .retain(|shot| shot.source.is_none_or(carried) && shot.target.is_none_or(target_kept));
+        for effect in units.iter_mut().flat_map(|unit| &mut unit.effects) {
+            effect.caster = effect.caster.filter(|caster| carried(*caster));
+        }
     }
+    projectiles.truncate(bota_proto::game_limits::MAX_PROJECTILES);
+    tethers.truncate(bota_proto::game_limits::MAX_TETHERS);
+    for tether in tethers.iter_mut() {
+        let carried = |id| units.binary_search_by_key(&id, |unit| unit.id).is_ok();
+        tether.source = tether.source.filter(|id| carried(*id));
+        if projectiles
+            .binary_search_by_key(&tether.id, |p| p.id)
+            .is_err()
+        {
+            tether.head = None;
+        }
+        if let Some(head) = &mut tether.head {
+            head.caught = head.caught.filter(|id| carried(*id));
+        }
+    }
+    debug_assert!(references_are_carried(view));
+}
+
+fn references_are_carried(view: &WorldView) -> bool {
+    let WorldView {
+        units,
+        projectiles,
+        loot,
+        aggro,
+        ..
+    } = view;
+    let carried = |id| units.binary_search_by_key(&id, |unit| unit.id).is_ok();
+    let target_kept = |id| carried(id) || loot.binary_search_by_key(&id, |item| item.id).is_ok();
+    aggro.iter().all(|entry| {
+        carried(entry.unit)
+            && entry.target.is_none_or(target_kept)
+            && entry.swing.is_none_or(|swing| target_kept(swing.target))
+    }) && projectiles
+        .iter()
+        .all(|shot| shot.source.is_none_or(carried) && shot.target.is_none_or(target_kept))
+        && units
+            .iter()
+            .flat_map(|unit| &unit.effects)
+            .all(|effect| effect.caster.is_none_or(carried))
 }
 
 /// Whether every collection of the view is within the protocol's bounds
@@ -1606,27 +1712,36 @@ impl World {
         level: Option<u8>,
         mana_rate: i32,
         upgrades: bota_proto::HeroUpgrades,
-    ) -> Vec<AbilityView> {
+        views: &mut Vec<AbilityView>,
+    ) {
+        views.clear();
         let Some(book) = self.abilities.get(entity) else {
-            return Vec::new();
+            return;
         };
         if let Some(entries) = book.hud_entries() {
-            return entries
-                .map(|entry| match entry {
-                    Some(entry) => {
-                        self.project_book_entry(entity, book, entry, level, mana_rate, upgrades)
-                    }
-                    None => empty_ability_view(),
-                })
-                .collect();
+            views.extend(entries.map(|entry| match entry {
+                Some(entry) => {
+                    self.project_book_entry(entity, book, entry, level, mana_rate, upgrades)
+                }
+                None => empty_ability_view(),
+            }));
+        } else {
+            views.extend(
+                self.visible_ability_slots(entity, book)
+                    .into_iter()
+                    .map(|(index, _)| {
+                        let (_, ability) = self.contextual_ability(entity, book, index);
+                        self.project_book_entry(
+                            entity,
+                            book,
+                            (index, ability),
+                            level,
+                            mana_rate,
+                            upgrades,
+                        )
+                    }),
+            );
         }
-        self.visible_ability_slots(entity, book)
-            .into_iter()
-            .map(|(index, _)| {
-                let (_, ability) = self.contextual_ability(entity, book, index);
-                self.project_book_entry(entity, book, (index, ability), level, mana_rate, upgrades)
-            })
-            .collect()
     }
 
     fn project_book_entry(
@@ -2058,7 +2173,8 @@ impl World {
     /// hides, each with who put it on, while the viewer's units carry that
     /// one, and with what. One a Break disables shows a count of zero, as
     /// Dota's HUD shows a broken aura's icon.
-    fn effects_on(&self, viewer: Option<Team>, entity: Entity) -> Vec<EffectView> {
+    fn effects_on(&self, viewer: Option<Team>, entity: Entity, effects: &mut Vec<EffectView>) {
+        effects.clear();
         let spell_immune = self
             .stats
             .get(entity)
@@ -2070,20 +2186,20 @@ impl World {
             .find(|l| l.unit == Some(entity))
             .and_then(|l| l.journey)
             .map(|j| j.modifier(entity));
-        let mut effects: Vec<EffectView> = self
-            .modifiers
-            .get(entity)
-            .into_iter()
-            .flat_map(|on_it| on_it.active())
-            .chain(journey.iter())
-            .filter(|held| !held.kind.seal_slow_suppressed(spell_immune))
-            .filter(|held| effect_def(held.kind.effect_id()).is_none_or(|def| !def.hidden))
-            .filter(|held| {
-                !bota_core::control::is_taunt_effect(held.kind.effect_id())
-                    || self.taunt_source(held, debuff_immune).is_some()
-            })
-            .map(|held| self.project_effect(viewer, held))
-            .collect();
+        effects.extend(
+            self.modifiers
+                .get(entity)
+                .into_iter()
+                .flat_map(|on_it| on_it.active())
+                .chain(journey.iter())
+                .filter(|held| !held.kind.seal_slow_suppressed(spell_immune))
+                .filter(|held| effect_def(held.kind.effect_id()).is_none_or(|def| !def.hidden))
+                .filter(|held| {
+                    !bota_core::control::is_taunt_effect(held.kind.effect_id())
+                        || self.taunt_source(held, debuff_immune).is_some()
+                })
+                .map(|held| self.project_effect(viewer, held)),
+        );
         let absorb = bota_proto::EffectId::REFRACTION_ABSORB;
         if let Some(first) = effects.iter().position(|effect| effect.id == absorb) {
             let mut count = 0;
@@ -2111,7 +2227,6 @@ impl World {
             });
         }
         assert!(effects.len() <= bota_core::rules::MAX_EFFECTS_PER_UNIT);
-        effects
     }
 
     fn project_effect(&self, viewer: Option<Team>, held: &crate::game::Modifier) -> EffectView {
