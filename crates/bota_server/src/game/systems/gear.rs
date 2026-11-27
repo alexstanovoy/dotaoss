@@ -1639,9 +1639,9 @@ impl World {
         let Some(seat) = self.seats.iter().position(|s| s.slot == slot) else {
             return false;
         };
-        let held = self.stack_at(unit, &self.seats[seat], at);
+        let stack = self.stack_at(unit, &self.seats[seat], at);
         let Ok(held) =
-            bota_core::owned_item(at, self.copied_inventory(unit), held.map(Into::into), slot)
+            bota_core::owned_item(at, self.copied_inventory(unit), stack.map(Into::into), slot)
         else {
             return false;
         };
@@ -1654,6 +1654,9 @@ impl World {
                     stack.for_sale = !stack.for_sale;
                     true
                 });
+        }
+        if stack.is_some_and(|stack| self.seats[seat].unsellable_while_down(&stack)) {
+            return false;
         }
         let Some(stack) = self.take_slot(unit, seat, at) else {
             return false;
@@ -1791,9 +1794,8 @@ impl World {
                 continue;
             };
             let owner = self.seats.iter().position(|s| s.slot == stack.owner);
-            let bought_before_death = owner.is_some_and(|owner| {
-                self.seats[owner].dead() && stack.bought_tick < self.seats[owner].fell
-            });
+            let bought_before_death =
+                owner.is_some_and(|owner| self.seats[owner].unsellable_while_down(&stack));
             if bought_before_death || !self.sale_still_allowed(&stack) {
                 let held = match shelf {
                     SaleShelf::Stash(seat) => self.seats[seat].stash.slots[at].as_mut(),

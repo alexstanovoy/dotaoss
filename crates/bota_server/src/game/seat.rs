@@ -359,6 +359,14 @@ impl Seat {
     pub fn dead(&self) -> bool {
         self.respawn_left > 0
     }
+
+    /// Whether a stack of this seat's may not be sold now, by whichever unit
+    /// the order names: while its hero lies dead, what was bought before the
+    /// fall stays unsold ("Items cannot be sold while dead, unless they were
+    /// purchased during that death", against buyback abuse).
+    pub(crate) fn unsellable_while_down(&self, stack: &crate::game::ItemStack) -> bool {
+        self.dead() && stack.bought_tick < self.fell
+    }
 }
 /// Which part of a purse can be lost on death.
 #[derive(Clone, Copy, PartialEq, Eq)]

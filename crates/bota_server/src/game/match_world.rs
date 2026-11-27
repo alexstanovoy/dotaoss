@@ -1637,19 +1637,19 @@ impl World {
         if at == bota_proto::NEUTRAL_SLOT {
             return Err(RejectReason::ItemRestricted);
         }
-        let held = self
-            .stack_at(unit, seat, at)
-            .map(|stack| bota_core::OrderItemFacts {
-                fresh: self.sells_fresh(&stack),
-                ..stack.into()
-            });
-        bota_core::sale_refusal(
-            at,
-            self.copied_inventory(unit),
-            held,
-            seat.slot,
-            self.at_any_shop(unit),
-        )
+        let stack = self.stack_at(unit, seat, at);
+        let at_shop = self.at_any_shop(unit);
+        let held = stack.map(|stack| bota_core::OrderItemFacts {
+            fresh: self.sells_fresh(&stack),
+            ..stack.into()
+        });
+        bota_core::sale_refusal(at, self.copied_inventory(unit), held, seat.slot, at_shop)?;
+        if (in_stash(at) || at_shop)
+            && stack.is_some_and(|stack| seat.unsellable_while_down(&stack))
+        {
+            return Err(RejectReason::HeroDead);
+        }
+        Ok(())
     }
 
     /// What a seat whose hero lies dead may still do: buy into its inventory
@@ -1722,13 +1722,12 @@ impl World {
     /// a stack of its own bought since the hero fell (Dota: "Items cannot be
     /// sold while dead, unless they were purchased during that death").
     pub(crate) fn sale_while_down(&self, seat: &Seat, at: usize) -> Result<usize, RejectReason> {
-        let fell = seat.fell;
         let hero = seat.unit.ok_or(RejectReason::HeroDead)?;
         self.check_sale(hero, seat, at)?;
         let held = self
             .stack_at(hero, seat, at)
             .ok_or(RejectReason::EmptySlot)?;
-        if held.bought_tick < fell {
+        if seat.unsellable_while_down(&held) {
             return Err(RejectReason::HeroDead);
         }
         Ok(at)
