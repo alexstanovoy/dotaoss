@@ -96,7 +96,9 @@ fn a_dead_heros_purchases_enter_its_inventory_with_carried_parts_counting() {
 
 #[test]
 fn while_the_hero_lies_dead_only_what_was_bought_since_it_fell_sells_back() {
-    let (mut world, hero) = match_hero();
+    let cfg = config_on(bota_proto::MapId(0));
+    let mut world = World::for_match(&cfg, cfg.rng());
+    let hero = world.seats[0].unit.expect("hero");
     world.seats[0].gold = 1000;
     world.seats[0].earn_gold(200, crate::game::GoldPool::Reliable);
     world.seats[0].stash.slots[0] = Some(fresh_stack(ItemId::CIRCLET, 0));
@@ -431,8 +433,7 @@ fn a_courier_unmarks_pre_fall_cargo_on_arrival_and_a_second_death_protects_new_c
     assert!(world.move_item(SlotId(0), courier, BAG_SLOTS, 1));
     assert_courier_cannot_sell(&mut world, courier, 1, ItemId::CIRCLET);
 
-    world.transform.get_mut(courier).expect("courier").pos =
-        bota_proto::Vec2::from_ints(8700, 8800);
+    world.transform.get_mut(courier).expect("courier").pos = bota_proto::Vec2::from_ints(0, 0);
     let named = Some(crate::game::wire_id(courier));
     assert!(!world.at_any_shop(courier));
     for marked in [true, false, true] {
