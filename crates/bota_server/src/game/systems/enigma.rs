@@ -220,15 +220,15 @@ impl World {
         if damage > 0 {
             self.push_spell_hit(Some(caster), Ab::MALEFICE, target, damage, Dk::Magical, amp);
         }
-        if !self.is_debuff_immune(target) {
-            self.apply_ability_stat_mod(
-                target,
-                Mk::Stunned,
-                Some(caster),
-                Ab::MALEFICE,
-                Some(u32::from(stun_ticks)),
-            );
-        }
+        // Build 6997: under debuff immunity the stun still lands with its
+        // own timer and stays dormant; it takes hold if immunity ends first.
+        self.apply_ability_stat_mod(
+            target,
+            Mk::Stunned,
+            Some(caster),
+            Ab::MALEFICE,
+            Some(u32::from(stun_ticks)),
+        );
         if eidolon_spawns > 0
             && self.is_hero(target)
             && self.alive(caster)

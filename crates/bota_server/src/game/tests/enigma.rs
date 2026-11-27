@@ -122,10 +122,7 @@ fn enigma_malefice_procs_dispel_bkb_linkens_lotus_shard_and_l25() {
         f.hp(f.foe) < hp_bkb,
         "7.42 Malefice magical damage must hit BKB'd enemy"
     );
-    assert!(
-        !is_stunned(&f.world, f.foe),
-        "Malefice stun must NOT pierce BKB"
-    );
+    assert!(!f.world.held(f.foe), "Malefice stun must NOT pierce BKB");
     assert!(
         !f.world.enigma.eidolons.is_empty(),
         "Shard Malefice must spawn an Eidolon on proc"
@@ -580,4 +577,47 @@ fn eidolons_only_count_landed_attacks_on_eligible_enemies() {
     }
     push_attack_hit(&mut f.world, eidolon, f.foe, 15);
     assert_eq!(f.world.enigma.eidolons[0].attacks_done, 1);
+}
+
+#[test]
+fn malefice_stun_landing_under_avatar_takes_hold_when_avatar_ends() {
+    let mut f = enigma_arena(450);
+    set_enigma_skills(&mut f, 1, 1, 0, 0, 0);
+    for unit in [f.hero, f.foe] {
+        f.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(1200)),
+        );
+    }
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, None),
+    );
+    f.world.refresh_stats();
+    let hp_before = f.hp(f.foe);
+    let q_slot = enigma_slot_index(&f.world, f.hero, AbilityId::MALEFICE);
+    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
+    for _ in 0..30 {
+        if f.hp(f.foe) < hp_before {
+            break;
+        }
+        f.step(1);
+    }
+    let hp_after_pulse = f.hp(f.foe);
+    assert!(hp_after_pulse < hp_before, "the first pulse deals damage");
+    assert!(!f.world.held(f.foe), "Avatar keeps the pulse stun dormant");
+
+    // Build 6997: Avatar removed two ticks after the pulse; the stun takes
+    // hold on the next tick and still ends on its own 0.3 s timer.
+    f.step(2);
+    f.world
+        .take_modifier(f.foe, ModifierKind::SpellImmunity, Some(f.foe));
+    f.step(1);
+    assert!(f.world.held(f.foe), "the dormant stun resumes after Avatar");
+    f.step(7);
+    assert!(!f.world.held(f.foe), "the stun keeps its native expiry");
+    assert!(
+        f.hp(f.foe) >= hp_after_pulse,
+        "no repeat of the damage packet"
+    );
 }
