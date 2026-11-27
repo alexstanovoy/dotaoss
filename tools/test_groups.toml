@@ -279,6 +279,7 @@ about = "the world's frame: the entity tables, the fingerprint and its derives, 
 paths = [
     "crates/bota_server/src/game/owned_effect.rs",
     "crates/bota_server/src/game/tests/owned_effects.rs",
+    "crates/bota_server/src/game/tests/kit_leak_ratchet.rs",
     "crates/bota_server/src/game/tests/hash.rs",
     "crates/bota_server/src/game/tests/ids.rs",
     "crates/bota_server/src/game/tests/handles.rs",
@@ -288,10 +289,20 @@ paths = [
     "crates/bota_server/src/game/components/tests/validation.rs",
     "crates/bota_server/src/game/components/tests/protocol.rs",
 ]
+# Runtime source changes also run the source ratchet in this group.
+also_paths = [
+    "crates/bota_server/src/game/*.rs",
+    "crates/bota_server/src/game/systems/**",
+    "!crates/bota_server/src/game/systems/tests/**",
+    "crates/bota_server/src/game/components/**",
+    "!crates/bota_server/src/game/components/tests/**",
+    "crates/bota_server/src/game/config/**",
+]
 tests = [{ crate = "bota_server", target = "lib", filters = [
     "engine::tests::",
     "game::world::",
     "game::tests::owned_effects::",
+    "game::tests::kit_leak_ratchet::",
     "game::tests::hash::",
     "game::tests::ids::",
     "game::tests::handles::",
