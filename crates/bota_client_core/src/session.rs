@@ -1235,7 +1235,7 @@ impl ClientSession {
 }
 
 #[cfg(test)]
-mod shared_and_resume_tests {
+pub(crate) mod tests {
     use super::*;
     use crate::order_legality::pseudo_queue::PseudoQueue;
     use bota_proto::{
@@ -1245,7 +1245,11 @@ mod shared_and_resume_tests {
     };
 
     fn test_statics() -> Arc<MatchStatic> {
-        let info = MatchInfo {
+        MatchStatic::new(&test_match_info()).expect("statics")
+    }
+
+    pub(crate) fn test_match_info() -> MatchInfo {
+        MatchInfo {
             match_id: 1,
             map: MapId(2),
             tick_rate: 30,
@@ -1270,11 +1274,23 @@ mod shared_and_resume_tests {
             objectives: ObjectiveSet::NONE,
             runes: RuneSet::NONE,
             catalogue: bota_core::Catalogue::FULL.prefix(),
-        };
-        MatchStatic::new(&info).expect("statics")
+        }
     }
 
-    fn unit_row(idx: u32, kind: UnitKind, hp: i32) -> UnitView {
+    pub(crate) fn test_shop_zone(x: i32, y: i32) -> bota_proto::ShopZoneView {
+        bota_proto::ShopZoneView {
+            pos: Vec2::from_ints(x, y),
+            corners: [
+                Vec2::from_ints(x - 50, y - 50),
+                Vec2::from_ints(x + 50, y - 50),
+                Vec2::from_ints(x + 50, y + 50),
+                Vec2::from_ints(x - 50, y + 50),
+            ]
+            .into(),
+        }
+    }
+
+    pub(crate) fn unit_row(idx: u32, kind: UnitKind, hp: i32) -> UnitView {
         UnitView {
             id: EntityId { idx, generation: 1 },
             kind,
@@ -1332,7 +1348,7 @@ mod shared_and_resume_tests {
         }
     }
 
-    fn view_at(tick: u32, units: Vec<UnitView>) -> WorldView {
+    pub(crate) fn view_at(tick: u32, units: Vec<UnitView>) -> WorldView {
         let hero_id = EntityId {
             idx: 1,
             generation: 1,

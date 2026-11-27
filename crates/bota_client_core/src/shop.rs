@@ -2,13 +2,51 @@
 //! lacks to build one, and whether a purchase fits, all by bota_core's rules, the ones the
 //! server buys by.
 
+mod quickbuy;
+pub use quickbuy::{MAX_QUICK_BUY_TARGETS, QuickBuyQueue};
+#[cfg(test)]
+mod tests;
+
 use bota_core::{
-    Berth, PurchaseCarrier, PurchaseContext, Shelf, hero_def, place_shop_purchase, purchase_parts,
-    purchase_pool, shop_access, sold,
+    Berth, Catalogue, PurchaseCarrier, PurchaseContext, Shelf, hero_def, map_of,
+    place_shop_purchase, purchase_parts, purchase_pool, purchase_stock_available, shop_access,
+    sold,
 };
-use bota_proto::{Attribute, ItemId, PlayerView, RejectReason, UnitKind, UnitView, WorldView};
+use bota_proto::{
+    Attribute, ItemId, ItemView, PlayerView, RejectReason, Team, UnitKind, UnitView, WorldView,
+};
 
 use crate::MatchStatic;
+
+/// Whether this seat can buy an item now, including its remaining components.
+#[must_use]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PurchaseAvailability {
+    Available,
+    NoBuyer,
+    NotOffered,
+    InsufficientGold,
+    OutOfStock,
+    /// The required shops or storage berths cannot receive all missing parts.
+    NoPlacement,
+    NoShop,
+    NothingToBuy,
+}
+
+impl PurchaseAvailability {
+    pub fn rejection(self) -> Option<RejectReason> {
+        use RejectReason as Why;
+        Some(match self {
+            Self::Available | Self::NoBuyer => return None,
+            Self::NotOffered => Why::UnknownItem,
+            Self::InsufficientGold => Why::NotEnoughGold,
+            Self::OutOfStock => Why::OutOfStock,
+            Self::NoPlacement => Why::InventoryFull,
+            Self::NoShop => Why::NotAtShop,
+            Self::NothingToBuy => Why::NothingToBuy,
+        })
+    }
+}
 
 /// Every item the shop of a match on `catalogue` sells, in id order: neither retired nor
 /// unbuyable, and in the catalogue ([`MatchStatic::catalogue`](crate::MatchStatic::catalogue)).
@@ -56,10 +94,105 @@ pub fn missing_for(item: ItemId, held: &[ItemId], primary: Option<Attribute>) ->
 /// price however many are held; a built one costs the parts not found in `held`, each spent
 /// once, of its cheapest recipe.
 pub fn price_for(item: ItemId, held: &[ItemId], primary: Option<Attribute>) -> i32 {
-    missing_for(item, held, primary)
-        .into_iter()
-        .filter_map(whole_price)
-        .sum()
+    parts_price(&missing_for(item, held, primary))
+}
+
+fn parts_price(parts: &[ItemId]) -> i32 {
+    parts.iter().copied().filter_map(whole_price).sum()
+}
+
+/// The price after accounting for held components, followed by the whole item's price.
+pub fn price_of(item: ItemId, held: &[ItemId], primary: Option<Attribute>) -> (i32, i32) {
+    (
+        price_for(item, held, primary),
+        whole_price(item).unwrap_or(0),
+    )
+}
+
+/// Starting gold left after paying for each queued purchase in order.
+pub fn gold_after_queue(
+    queued: impl IntoIterator<Item = ItemId>,
+    primary: Option<Attribute>,
+) -> i32 {
+    let mut held = Vec::new();
+    let mut gold = bota_core::rules::STARTING_GOLD;
+    for item in queued {
+        gold = gold.saturating_sub(price_for(item, &held, primary));
+        held.push(item);
+    }
+    gold
+}
+
+/// Whether a purchase fits the tactical-phase budget and the lobby's catalogue.
+pub fn tactical_purchase_availability(
+    catalogue: Catalogue,
+    item: ItemId,
+    held: &[ItemId],
+    primary: Option<Attribute>,
+    gold: i32,
+) -> PurchaseAvailability {
+    use PurchaseAvailability::*;
+    if catalogue.sold(item).is_none() {
+        return NotOffered;
+    }
+    let parts = missing_for(item, held, primary);
+    if parts.is_empty() {
+        NothingToBuy
+    } else if parts_price(&parts) > gold {
+        InsufficientGold
+    } else {
+        Available
+    }
+}
+
+/// Predicts whether the buyer can receive and pay for a purchase on this snapshot.
+pub fn purchase_availability(
+    view: &WorldView,
+    player: &PlayerView,
+    statics: &MatchStatic,
+    item: ItemId,
+) -> PurchaseAvailability {
+    purchase_availability_for_team(view, player, statics, item, Some(player.team))
+}
+
+pub(crate) fn purchase_availability_for_team(
+    view: &WorldView,
+    player: &PlayerView,
+    statics: &MatchStatic,
+    item: ItemId,
+    stock_team: Option<Team>,
+) -> PurchaseAvailability {
+    use PurchaseAvailability::*;
+    let catalogue = statics.catalogue();
+    if catalogue.sold(item).is_none() {
+        return NotOffered;
+    }
+    let parts = missing_for(item, &held_items(view, player), primary_of(player));
+    if parts.is_empty() {
+        return NothingToBuy;
+    }
+    if !map_of(statics.metadata().map).free_purchases
+        && player.gold.is_some_and(|gold| parts_price(&parts) > gold)
+    {
+        return InsufficientGold;
+    }
+    if parts.iter().any(|part| catalogue.sold(*part).is_none()) {
+        return NotOffered;
+    }
+    if !purchase_stock_available(&parts, |part| {
+        view.stock
+            .iter()
+            .find(|stock| Some(stock.team) == stock_team && stock.item == part)
+            .map(|stock| stock.left)
+    }) {
+        return OutOfStock;
+    }
+    match place_purchase_parts(view, player, statics, &parts) {
+        Ok(_) => Available,
+        Err(RejectReason::NotAtShop) => NoShop,
+        Err(RejectReason::NothingToBuy) => NothingToBuy,
+        Err(_) => NoPlacement,
+    }
 }
 
 /// Whether the server finds room for what buying `item` still takes, whatever the seat can pay:
@@ -82,12 +215,66 @@ pub(crate) fn purchase_placement(
     statics: &MatchStatic,
     item: ItemId,
 ) -> Result<Vec<Berth>, RejectReason> {
+    let parts = missing_for(item, &held_items(view, p), primary_of(p));
+    place_purchase_parts(view, p, statics, &parts)
+}
+
+fn place_purchase_parts(
+    view: &WorldView,
+    p: &PlayerView,
+    statics: &MatchStatic,
+    parts: &[ItemId],
+) -> Result<Vec<Berth>, RejectReason> {
     if p.stash.is_none() {
         return Err(RejectReason::InventoryFull);
     }
-    let parts = missing_for(item, &held_items(view, p), primary_of(p));
     let context = purchase_context(view, p, statics);
-    place_shop_purchase(p.slot, &parts, &context)
+    place_shop_purchase(p.slot, parts, &context)
+}
+
+/// A living hero can reach the stash from either base. A hero in normal respawn
+/// can reach it through the kept kit.
+pub fn stash_accessible(view: &WorldView, player: &PlayerView, statics: &MatchStatic) -> bool {
+    if player.respawn_left > 0 {
+        return player.kit.as_ref().is_some_and(|kit| !kit.reincarnating);
+    }
+    player
+        .unit
+        .and_then(|id| view.unit(id))
+        .is_some_and(|hero| unit_at_home_shop(hero, statics))
+}
+
+/// Whether this living carrier physically reaches a home shop.
+pub fn unit_at_home_shop(unit: &UnitView, statics: &MatchStatic) -> bool {
+    purchase_carrier(unit, statics).is_some_and(|carrier| carrier.shops.base)
+}
+
+/// Whether this living carrier physically reaches a secret shop.
+pub fn unit_at_secret_shop(unit: &UnitView, statics: &MatchStatic) -> bool {
+    purchase_carrier(unit, statics).is_some_and(|carrier| carrier.shops.secret)
+}
+
+/// Whether a living buyer or courier physically reaches a home shop.
+pub fn at_home_shop(context: &PurchaseContext<'_, ItemView>) -> bool {
+    context
+        .hero
+        .iter()
+        .chain(&context.courier)
+        .any(|carrier| carrier.shops.base)
+}
+
+/// Whether a living buyer or courier physically reaches a secret shop.
+pub fn at_secret_shop(context: &PurchaseContext<'_, ItemView>) -> bool {
+    context
+        .hero
+        .iter()
+        .chain(&context.courier)
+        .any(|carrier| carrier.shops.secret)
+}
+
+/// Whether secret items are sold everywhere or a living carrier reaches a secret shop.
+pub fn secret_shop_accessible(context: &PurchaseContext<'_, ItemView>) -> bool {
+    context.universal_shop || at_secret_shop(context)
 }
 
 /// The buyer's receiving inventory, living courier and storage, with the announced shop access.

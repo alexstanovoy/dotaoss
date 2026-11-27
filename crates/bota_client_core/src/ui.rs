@@ -8,7 +8,6 @@ mod chat;
 mod derive;
 mod events;
 mod intent;
-mod quickbuy;
 mod shop;
 mod slots;
 mod smooth;
@@ -16,12 +15,11 @@ mod smooth;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub use crate::shop::{MAX_QUICK_BUY_TARGETS, PurchaseAvailability, QuickBuyQueue};
 pub use app::*;
 pub use channel_stop::*;
 pub use chat::*;
 pub use derive::*;
 pub use intent::*;
-pub use quickbuy::*;
-pub use shop::*;
 pub use slots::*;
 pub use smooth::*;

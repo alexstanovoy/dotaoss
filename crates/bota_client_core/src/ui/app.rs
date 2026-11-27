@@ -1376,13 +1376,9 @@ impl App {
 
     /// Whether our living hero or personal courier physically reaches the home shop.
     pub fn at_home_shop(&self) -> bool {
-        self.shop_context().is_some_and(|context| {
-            context
-                .hero
-                .iter()
-                .chain(&context.courier)
-                .any(|carrier| carrier.shops.base)
-        })
+        self.shop_context()
+            .as_ref()
+            .is_some_and(crate::shop::at_home_shop)
     }
 
     /// Whether the hero is beside either shop, for the backpack exemption.

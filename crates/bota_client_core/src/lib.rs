@@ -46,6 +46,7 @@ pub mod candidate_table;
 mod catalog;
 mod chat;
 mod commands;
+pub mod courier;
 mod handshake;
 #[cfg(feature = "transport")]
 mod inbox;
@@ -74,7 +75,7 @@ mod replay_file;
 mod replay_meta;
 mod seat;
 mod session;
-mod shop;
+pub mod shop;
 mod sight;
 mod tree_query;
 mod unit_definition;

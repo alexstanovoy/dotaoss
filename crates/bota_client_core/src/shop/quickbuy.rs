@@ -1,8 +1,7 @@
 //! A bounded queue of requested copies; owned components are allocated once in order.
 use bota_proto::{Attribute, ItemId};
 
-/// Internal bound on requested copies. Further requests are refused with feedback;
-/// components beyond the visible rows remain queued.
+/// Maximum number of copies requested in one queue.
 pub const MAX_QUICK_BUY_TARGETS: usize = 64;
 
 #[derive(Clone, Debug, Default)]
@@ -31,7 +30,8 @@ impl QuickBuyQueue {
         self.credited.clear();
     }
 
-    pub(crate) fn add(
+    /// Replace the queue or append one copy. Returns whether the request fits.
+    pub fn add(
         &mut self,
         item: u16,
         append: bool,
@@ -51,8 +51,9 @@ impl QuickBuyQueue {
         false
     }
 
-    /// Basic purchases may merge into a stack, producing no new inventory slot.
-    pub(crate) fn bought(&mut self, item: ItemId) {
+    /// Credit a confirmed basic purchase, including one that merged into an existing stack.
+    /// Call before synchronizing the inventory from the same purchase tick.
+    pub fn bought(&mut self, item: ItemId) {
         if bota_core::item_def(item).is_some_and(|def| def.recipes().next().is_none())
             && let Some(at) = self.targets.iter().position(|id| *id == item.0)
         {
@@ -62,7 +63,8 @@ impl QuickBuyQueue {
         }
     }
 
-    pub(crate) fn sync(&mut self, held: &[ItemId], primary: Option<Attribute>) {
+    /// Synchronize with ownership across the hero, stash, and courier and rebuild the parts.
+    pub fn sync(&mut self, held: &[ItemId], primary: Option<Attribute>) {
         if !self.dirty && self.held == held && self.primary == primary {
             return;
         }

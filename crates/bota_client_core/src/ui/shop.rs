@@ -4,38 +4,8 @@
 use bota_core::Catalogue;
 use bota_proto::ItemId;
 
-use crate::shop::{held_items, missing_for, price_for, primary_of, whole_price};
+use crate::shop::{self, PurchaseAvailability, held_items, primary_of};
 use crate::ui::app::{App, Phase};
-
-/// Whether this seat can buy an item now, including its remaining components.
-#[must_use]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PurchaseAvailability {
-    Available,
-    NoBuyer,
-    NotOffered,
-    InsufficientGold,
-    OutOfStock,
-    /// The required shops or storage berths cannot receive all missing parts.
-    NoPlacement,
-    NoShop,
-    NothingToBuy,
-}
-
-impl PurchaseAvailability {
-    pub(crate) fn rejection(self) -> Option<bota_proto::RejectReason> {
-        use bota_proto::RejectReason as Why;
-        Some(match self {
-            Self::Available | Self::NoBuyer => return None,
-            Self::NotOffered => Why::UnknownItem,
-            Self::InsufficientGold => Why::NotEnoughGold,
-            Self::OutOfStock => Why::OutOfStock,
-            Self::NoPlacement => Why::InventoryFull,
-            Self::NoShop => Why::NotAtShop,
-            Self::NothingToBuy => Why::NothingToBuy,
-        })
-    }
-}
 
 fn hero_primary(hero: bota_proto::HeroId) -> Option<bota_proto::Attribute> {
     bota_core::hero_def(hero).and_then(|def| def.unit.primary)
@@ -45,25 +15,21 @@ impl App {
     /// The hero may move items between its kit and stash at either base,
     /// or while awaiting normal respawn. A dead courier gains no access.
     pub fn stash_accessible(&self) -> bool {
-        self.my_standing_hero()
-            .is_some_and(|hero| self.unit_at_base_shop(hero))
-            || self
-                .my_slot
-                .and_then(|slot| self.player(slot))
-                .is_some_and(|player| {
-                    player.respawn_left > 0
-                        && player.kit.as_ref().is_some_and(|kit| !kit.reincarnating)
-                })
+        let (Some(view), Some(player), Some(statics)) = (
+            self.view(),
+            self.my_slot.and_then(|slot| self.player(slot)),
+            self.statics(),
+        ) else {
+            return false;
+        };
+        shop::stash_accessible(view, player, statics)
     }
+
     /// Physical access by one's hero or personal courier to either neutral secret shop.
     pub fn at_secret_shop(&self) -> bool {
-        self.shop_context().is_some_and(|context| {
-            context
-                .hero
-                .iter()
-                .chain(&context.courier)
-                .any(|carrier| carrier.shops.secret)
-        })
+        self.shop_context()
+            .as_ref()
+            .is_some_and(shop::at_secret_shop)
     }
 
     pub(crate) fn shop_context(
@@ -98,9 +64,13 @@ impl App {
     }
 
     pub fn secret_shop_accessible(&self) -> bool {
-        self.session()
-            .is_some_and(|session| session.statics().metadata().universal_shop)
-            || self.at_secret_shop()
+        self.shop_context().as_ref().map_or_else(
+            || {
+                self.statics()
+                    .is_some_and(|statics| statics.metadata().universal_shop)
+            },
+            shop::secret_shop_accessible,
+        )
     }
     /// What this seat holds towards a build, and its hero's primary
     /// attribute. In the tactical phase it holds what it has queued.
@@ -132,14 +102,10 @@ impl App {
 
     /// Gold left of the starting gold once the queued items are paid for.
     pub fn gold_after_queue(&self) -> i32 {
-        let mut held: Vec<ItemId> = Vec::new();
-        let primary = self.picked_hero().and_then(hero_primary);
-        let mut spent = 0;
-        for id in &self.queued_buys {
-            spent += price_for(ItemId(*id), &held, primary);
-            held.push(ItemId(*id));
-        }
-        bota_core::rules::STARTING_GOLD - spent
+        shop::gold_after_queue(
+            self.queued_buys.iter().copied().map(ItemId),
+            self.picked_hero().and_then(hero_primary),
+        )
     }
 
     /// The gold a purchase can use now: what the queued items leave in the tactical phase, the
@@ -206,72 +172,42 @@ impl App {
     /// What this seat pays for an item now, and what it costs whole.
     pub fn price_of(&self, id: u16) -> (i32, i32) {
         let (held, primary) = self.buyer();
-        (
-            price_for(ItemId(id), &held, primary),
-            whole_price(ItemId(id)).unwrap_or(0),
-        )
+        shop::price_of(ItemId(id), &held, primary)
     }
 
     /// The parts this seat still lacks for an item, in build order.
     pub fn missing_for(&self, id: u16) -> Vec<ItemId> {
         let (held, primary) = self.buyer();
-        missing_for(ItemId(id), &held, primary)
+        shop::missing_for(ItemId(id), &held, primary)
     }
 
     /// One prediction for purchase selection and presentation. Explicit Buy intents
     /// still reach the server, which authoritatively accepts or refuses them.
     pub fn purchase_availability(&self, item: u16) -> PurchaseAvailability {
-        if !self.offers(item) {
-            return PurchaseAvailability::NotOffered;
-        }
+        let item = ItemId(item);
         if self.in_tactical_phase() {
-            // Before the match there is no hero to place a part with and no stock to run out: what is
-            // chosen waits in the queue for the starting gold.
-            return if self.missing_for(item).is_empty() {
-                PurchaseAvailability::NothingToBuy
-            } else if self.price_of(item).0 > self.spendable_gold() {
-                PurchaseAvailability::InsufficientGold
+            let (held, primary) = self.buyer();
+            return shop::tactical_purchase_availability(
+                self.catalogue(),
+                item,
+                &held,
+                primary,
+                self.spendable_gold(),
+            );
+        }
+        let (Some(view), Some(statics), Some(player)) = (
+            self.view(),
+            self.statics(),
+            self.buyer_slot().and_then(|slot| self.player(slot)),
+        ) else {
+            return if self.offers(item.0) {
+                PurchaseAvailability::NoBuyer
             } else {
-                PurchaseAvailability::Available
+                PurchaseAvailability::NotOffered
             };
-        }
-        let (Some(view), Some(shops), Some(slot)) =
-            (self.view(), self.statics(), self.buyer_slot())
-        else {
-            return PurchaseAvailability::NoBuyer;
         };
-        let Some(player) = view.player(slot) else {
-            return PurchaseAvailability::NoBuyer;
-        };
-        let parts = self.missing_for(item);
-        if parts.is_empty() {
-            return PurchaseAvailability::NothingToBuy;
-        }
-        if !self
-            .session()
-            .is_some_and(|session| session.map().free_purchases)
-            && player.gold.is_some_and(|gold| self.price_of(item).0 > gold)
-        {
-            return PurchaseAvailability::InsufficientGold;
-        }
-        if parts.iter().any(|part| !self.offers(part.0)) {
-            return PurchaseAvailability::NotOffered;
-        }
-        if !bota_core::purchase_stock_available(&parts, |part| {
-            self.stock_of(part.0).map(|stock| stock.left)
-        }) {
-            return PurchaseAvailability::OutOfStock;
-        }
-        if let Err(reason) =
-            crate::shop::purchase_placement(view, player, shops.as_ref(), ItemId(item))
-        {
-            return match reason {
-                bota_proto::RejectReason::NotAtShop => PurchaseAvailability::NoShop,
-                bota_proto::RejectReason::NothingToBuy => PurchaseAvailability::NothingToBuy,
-                _ => PurchaseAvailability::NoPlacement,
-            };
-        }
-        PurchaseAvailability::Available
+        let stock_team = self.ordering_team().or_else(|| self.fog_team());
+        shop::purchase_availability_for_team(view, player, statics, item, stock_team)
     }
 
     pub(crate) fn refuse_purchase(&mut self, availability: PurchaseAvailability) {
