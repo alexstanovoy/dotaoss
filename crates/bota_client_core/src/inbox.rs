@@ -18,7 +18,7 @@
 //! and bounty), its recent-events history, a front end's own counts built from them (kill
 //! streaks) and the cues and feed lines of that time. A window away for longer than the bound has
 //! its match kept and these short; when the link does end after an absence the player is told how
-//! long it was and the bound ([`crate::ui::LinkEnd::WindowAway`]).
+//! long it was and the bound ([`crate::LinkEnd::WindowAway`]).
 //!
 //! What is held stays bounded by messages and by bytes, counted as it is held; the messages that
 //! cannot be folded have the caps.
@@ -43,7 +43,7 @@ const SKIPPED_TICK_COST: usize = 32;
 
 /// The inbox is past its caps with messages that cannot be folded.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Overflow;
+pub struct InboxOverflow;
 
 /// One message held, with its payload bytes and the bytes of the folded ticks' events it carries.
 struct Entry {
@@ -60,7 +60,7 @@ impl Entry {
 
 /// What the app has not taken yet, in the order it came.
 #[derive(Default)]
-pub(crate) struct Inbox {
+pub struct Inbox {
     entries: VecDeque<Entry>,
     held: usize,
     /// The first snapshot is the state the app starts from and is never folded away, as the server
@@ -71,12 +71,13 @@ pub(crate) struct Inbox {
 }
 
 impl Inbox {
-    pub(crate) fn received(&self) -> u64 {
+    /// Number of messages accepted so far, including messages since drained or folded.
+    pub fn received(&self) -> u64 {
         self.received
     }
 
     /// Holds `message`; a snapshot first takes in the one before it when the inbox has filled up.
-    pub(crate) fn push(&mut self, message: ServerMsg) -> Result<(), Overflow> {
+    pub fn push(&mut self, message: ServerMsg) -> Result<(), InboxOverflow> {
         let own = payload_len(&message).unwrap_or(bota_proto::MAX_PAYLOAD_LEN);
         let mut entry = Entry {
             message,
@@ -90,7 +91,7 @@ impl Inbox {
             }
         }
         if self.entries.len() >= MAX_INBOX || self.held + entry.size() > MAX_INBOX_BYTES {
-            return Err(Overflow);
+            return Err(InboxOverflow);
         }
         self.held += entry.size();
         self.received += 1;
@@ -99,7 +100,7 @@ impl Inbox {
     }
 
     /// Everything held, oldest first.
-    pub(crate) fn take_all(&mut self) -> Vec<ServerMsg> {
+    pub fn take_all(&mut self) -> Vec<ServerMsg> {
         self.held = 0;
         self.entries.drain(..).map(|entry| entry.message).collect()
     }
@@ -347,7 +348,7 @@ mod tests {
         }
         assert_eq!(
             result,
-            Err(Overflow),
+            Err(InboxOverflow),
             "a flood of anything but ticks closes"
         );
     }

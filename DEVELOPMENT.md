@@ -24,9 +24,10 @@ client library don't depend on each other (the server's tests and examples use t
   no I/O.
 - `bota_server`: the `World` and its systems, the random streams, the lobby, the network loop, the replay writer, and
   `LocalMatch`. The binary is `bota_server`.
-- `bota_client_core`: the bot loop (`Link::play`, `play`, `Seat`), connection and seating (`Link`, `Net`, `join`), and
-  `ClientSession`, the client's picture of the match. The `ui` feature adds the drawing-side parts and the replay
-  player; `web` adds `WebSocketLink` for browsers.
+- `bota_client_core`: the match reducer (`ClientSession`, `Seat`) and the native bot loop and TCP API
+  (`Link`, `Net`, `join`, `play`). `transport` adds polling through `MatchSource`, `websocket` adds native WS/WSS,
+  and `web` adds the browser's `WebSocketLink`. `replay` adds file and in-memory playback. `ui` adds the
+  drawing-side parts and enables both `transport` and `replay`.
 - `bota_radovid`: finds games through a radovid service (matchmaking, lobbies, tickets). Nothing else depends on it;
   it is outside the default members and behind its `radovid` feature. Its end-to-end tests
   (`cargo test -p bota_radovid --features e2e`) need a radovid checkout beside this one.
@@ -259,7 +260,7 @@ types in `bota_proto` cannot express it.
 A replay (`--replay FILE`) is one Zstandard stream of framed `ReplayRecord`s (some 4.5 MB for 20 minutes): a header
 with the wire fingerprint, then the fogless spectator messages, the accepted orders and the chat. It plays without a
 server and is not re-simulated; a player refuses a replay of another fingerprint, as Dota's replays go stale with a
-patch. The player (`bota_client_core`, feature `ui`) decodes in pure Rust, in the browser too, and bounds what a file
+patch. The player (`bota_client_core`, feature `replay`) decodes in pure Rust, in the browser too, and bounds what a file
 can make it hold.
 
 The metadata file (`--meta FILE`), like Dota's `.meta`, is a small log of the match (what each seat held and earned

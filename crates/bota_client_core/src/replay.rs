@@ -1,8 +1,15 @@
 //! Streaming a `.brp` file on its recorded clock.
+#![allow(
+    clippy::float_arithmetic,
+    reason = "playback time and the legacy speed setting use fractional ticks"
+)]
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::fs::File;
 use std::io::{self, BufReader, Cursor, Read};
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
+use std::time::Duration;
 
 use bota_core::WIRE_FINGERPRINT;
 use bota_proto::{
@@ -35,11 +42,13 @@ enum RecordPoll {
     Eof,
 }
 
+type ReplayReader = Box<dyn Read + Send>;
+
 enum SourceReader {
     /// Plain-frame replay, capped at `MAX_REPLAY_FILE_BYTES`.
-    Plain(BufReader<Capped<Box<dyn Read>>>),
+    Plain(BufReader<Capped<ReplayReader>>),
     /// Zstandard-packed replay, bounded by [`UnpackedReplay`].
-    Unpacked(BufReader<UnpackedReplay>),
+    Unpacked(BufReader<UnpackedReplay<ReplayReader>>),
 }
 
 impl Read for SourceReader {
@@ -100,6 +109,7 @@ pub struct ReplayPlayer {
 
 impl ReplayPlayer {
     /// Opens a replay without reading records. Read errors appear in [`Self::error`].
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load(path: &Path) -> io::Result<Self> {
         Ok(Self::from_reader(File::open(path)?))
     }
@@ -107,7 +117,7 @@ impl ReplayPlayer {
     /// Creates a player without consuming any bytes from the reader, which
     /// holds the frames packed as a server writes them
     /// ([`UnpackedReplay`]), or as they are.
-    pub fn from_reader(reader: impl Read + 'static) -> Self {
+    pub fn from_reader(reader: impl Read + Send + 'static) -> Self {
         Self {
             stream: ReplayStream {
                 reader: SourceReader::Plain(BufReader::with_capacity(
@@ -136,6 +146,11 @@ impl ReplayPlayer {
         }
     }
 
+    /// Plays packed or plain replay frames held in memory.
+    pub fn from_bytes(bytes: Vec<u8>) -> Self {
+        Self::from_reader(Cursor::new(bytes))
+    }
+
     /// Require this build's exact wire before any header has been consumed.
     pub fn require_current_wire(&mut self) -> io::Result<()> {
         if self.stream.records != 0 {
@@ -153,6 +168,15 @@ impl ReplayPlayer {
     /// and budget-limited catch-up do not add elapsed time to the clock.
     /// Already decoded messages are returned even if a later record fails.
     pub fn poll(&mut self, dt: f32) -> Vec<ServerMsg> {
+        self.poll_seconds(f64::from(dt))
+    }
+
+    /// Advances the caller's clock and reads at most one bounded batch of messages.
+    pub fn poll_elapsed(&mut self, elapsed: Duration) -> Vec<ServerMsg> {
+        self.poll_seconds(elapsed.as_secs_f64())
+    }
+
+    fn poll_seconds(&mut self, dt: f64) -> Vec<ServerMsg> {
         if self.eof || self.error.is_some() {
             return Vec::new();
         }
@@ -163,7 +187,7 @@ impl ReplayPlayer {
             } else {
                 1.0
             };
-            self.advance_ticks(f64::from(dt) * f64::from(speed) * self.tick_rate);
+            self.advance_ticks(dt * f64::from(speed) * self.tick_rate);
         }
         self.discard_dt = false;
         self.drain_due()
@@ -273,6 +297,39 @@ impl ReplayPlayer {
         }
         self.catching_up = true;
         due
+    }
+}
+
+#[cfg(feature = "transport")]
+impl crate::MatchSource for ReplayPlayer {
+    fn poll(&mut self, elapsed: Duration, out: &mut Vec<ServerMsg>) {
+        out.extend(self.poll_elapsed(elapsed));
+    }
+
+    fn send(&mut self, _: &bota_proto::ClientMsg) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "a replay is read-only",
+        ))
+    }
+
+    fn status(&self) -> crate::SourceStatus {
+        crate::SourceStatus::Replay(self.status())
+    }
+
+    fn playback(&mut self) -> Option<&mut dyn crate::Playback> {
+        Some(self)
+    }
+}
+
+#[cfg(feature = "transport")]
+impl crate::Playback for ReplayPlayer {
+    fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
+    }
+
+    fn advance_ticks(&mut self, ticks: u32) {
+        self.advance_ticks(f64::from(ticks));
     }
 }
 
@@ -407,7 +464,7 @@ impl ReplayStream {
     /// Reads the rest of the file, the magic just read and what was read
     /// ahead of it put back in front, as the stream it is.
     fn unpack(&mut self) {
-        let empty: Box<dyn Read> = Box::new(io::empty());
+        let empty: ReplayReader = Box::new(io::empty());
         let SourceReader::Plain(packed) = std::mem::replace(
             &mut self.reader,
             SourceReader::Plain(BufReader::new(Capped::new(empty))),
@@ -418,7 +475,7 @@ impl ReplayStream {
         let file = Cursor::new(ahead).chain(packed.into_inner().into_inner());
         self.reader = SourceReader::Unpacked(BufReader::with_capacity(
             REPLAY_BUFFER_CAPACITY,
-            UnpackedReplay::new(file),
+            UnpackedReplay::with_reader(Box::new(file) as ReplayReader),
         ));
         self.unpacked = true;
         self.prefix_read = 0;

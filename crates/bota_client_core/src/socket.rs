@@ -537,7 +537,7 @@ impl Net {
     }
 
     /// The status from the final WebSocket close frame, when it had one.
-    #[cfg(feature = "ui")]
+    #[cfg(feature = "transport")]
     pub(crate) fn websocket_close_status(&self) -> Option<u16> {
         let status = self.shared.close_status.load(Ordering::Relaxed);
         (status != 0).then_some(status)

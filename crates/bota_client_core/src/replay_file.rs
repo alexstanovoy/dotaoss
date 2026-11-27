@@ -35,21 +35,21 @@ pub const MAX_REPLAY_UNPACKED_BYTES: u64 = bota_replay::limits::DEFAULT_REPLAY_M
 pub const MAX_REPLAY_FILE_BYTES: u64 = bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES;
 
 /// The frames of a packed replay, unpacked as they are read.
-pub struct UnpackedReplay {
-    state: State,
+pub struct UnpackedReplay<R: Read = Box<dyn Read>> {
+    state: State<R>,
 }
 
-enum State {
+enum State<R: Read> {
     /// Nothing read yet: the stream's header is read with the first read.
-    Fresh(Box<dyn Read>),
-    Open(Box<StreamingDecoder<Counted, FrameDecoder>>),
+    Fresh(R),
+    Open(Box<StreamingDecoder<Counted<R>, FrameDecoder>>),
     /// The stream is spent, or broke: nothing more comes.
     Ended,
 }
 
 /// The file under the decoder, counting what the decoder took of it.
-struct Counted {
-    file: Box<dyn Read>,
+struct Counted<R> {
+    file: R,
     taken: u64,
     /// Bytes unpacked so far, against the bomb bound.
     unpacked: u64,
@@ -81,7 +81,7 @@ const _: () = {
     );
 };
 
-impl Counted {
+impl<R: Read> Counted<R> {
     fn check_file_size(&self) -> io::Result<()> {
         if self.taken > MAX_REPLAY_FILE_BYTES {
             return Err(invalid(format!(
@@ -145,7 +145,7 @@ fn read_up_to(reader: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
     Ok(got)
 }
 
-impl Read for Counted {
+impl<R: Read> Read for Counted<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let read = read_capped(&mut self.file, &mut self.taken, buf)?;
         self.ended |= read == 0 && !buf.is_empty();
@@ -165,7 +165,6 @@ impl<R> Capped<R> {
         Self { file, taken: 0 }
     }
 
-    #[cfg(feature = "ui")]
     pub(crate) fn into_inner(self) -> R {
         self.file
     }
@@ -202,12 +201,18 @@ impl UnpackedReplay {
     /// The frames of the stream `file` holds from its first byte on. Nothing
     /// is read until this is.
     pub fn new(file: impl Read + 'static) -> UnpackedReplay {
-        UnpackedReplay {
-            state: State::Fresh(Box::new(file)),
+        Self::with_reader(Box::new(file))
+    }
+}
+
+impl<R: Read> UnpackedReplay<R> {
+    pub(crate) fn with_reader(file: R) -> Self {
+        Self {
+            state: State::Fresh(file),
         }
     }
 
-    fn open(file: Box<dyn Read>) -> io::Result<State> {
+    fn open(file: R) -> io::Result<State<R>> {
         let counted = Counted {
             file,
             taken: 0,
@@ -221,7 +226,7 @@ impl UnpackedReplay {
 }
 
 /// Checks unpacked byte bounds after reading `read` bytes from the decoder.
-fn check_unpacked_bounds(counted: &mut Counted, read: usize) -> io::Result<()> {
+fn check_unpacked_bounds(counted: &mut Counted<impl Read>, read: usize) -> io::Result<()> {
     counted.unpacked += read as u64;
     let most = counted
         .taken
@@ -279,7 +284,7 @@ fn classify_decode_error(ended: bool, error: &io::Error) -> io::Error {
 /// Reads from an open stream, within the bomb bound; at its end, refuses
 /// bytes after it.
 fn read_open(
-    decoder: &mut StreamingDecoder<Counted, FrameDecoder>,
+    decoder: &mut StreamingDecoder<Counted<impl Read>, FrameDecoder>,
     buf: &mut [u8],
 ) -> io::Result<usize> {
     let read = match decoder.read(buf) {
@@ -303,7 +308,7 @@ fn read_open(
     Ok(read)
 }
 
-impl Read for UnpackedReplay {
+impl<R: Read> Read for UnpackedReplay<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if let State::Fresh(_) = self.state {
             let State::Fresh(file) = std::mem::replace(&mut self.state, State::Ended) else {

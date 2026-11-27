@@ -12,16 +12,16 @@ use std::task::Waker;
 use std::time::Duration;
 
 use bota_proto::{ClientMsg, ServerMsg, Unpacker, encode_frame_to_vec};
-use js_sys::Uint8Array;
+use js_sys::{Reflect, Uint8Array};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
-use web_sys::{BinaryType, CloseEvent, Event, MessageEvent, WebSocket};
+use web_sys::{BinaryType, CloseEvent, Event, MessageEvent, Performance, WebSocket};
 
 use crate::inbox::Inbox;
 use crate::ping::PingMeter;
 use crate::receipts::OrderReceipts;
-use crate::ui::{LinkEnd, LiveLink};
 use crate::ws_frame::decode;
+use crate::{LinkEnd, LiveLink};
 
 #[derive(Default)]
 struct Shared {
@@ -51,16 +51,17 @@ fn notify(shared: std::cell::RefMut<'_, Shared>) {
     }
 }
 
-/// The browser's monotonic clock, from the page's start.
+/// Monotonic time since the current window or worker's time origin.
 #[expect(
     clippy::float_arithmetic,
     reason = "the browser's clock is fractional milliseconds; this only turns them into a Duration"
 )]
 fn now() -> Duration {
-    let millis = web_sys::window()
-        .and_then(|window| window.performance())
-        .map_or(0.0, |performance| performance.now());
-    Duration::from_secs_f64(millis.max(0.0) / 1000.0)
+    Reflect::get(&js_sys::global(), &"performance".into())
+        .ok()
+        .and_then(|value| value.dyn_into::<Performance>().ok())
+        .and_then(|performance| Duration::try_from_secs_f64(performance.now() / 1000.0).ok())
+        .unwrap_or_default()
 }
 
 /// A live match over a browser WebSocket (`ws://` or `wss://`).
@@ -244,6 +245,11 @@ impl LiveLink for WebSocketLink {
 
     fn is_closed(&self) -> bool {
         self.shared.borrow().closed
+    }
+
+    fn is_connecting(&self) -> bool {
+        let shared = self.shared.borrow();
+        !shared.open && !shared.closed
     }
 
     fn ending(&self) -> Option<LinkEnd> {

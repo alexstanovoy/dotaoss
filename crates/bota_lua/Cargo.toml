@@ -28,7 +28,7 @@ bota_client_core = { workspace = true, features = ["websocket"] }
 
 [features]
 default = []
-native = ["dep:rustix", "dep:getrandom", "dep:heatel", "bota_client_core/ui"]
+native = ["dep:rustix", "dep:getrandom", "dep:heatel", "bota_client_core/replay"]
 
 local-arena = ["native", "dep:bota_server"]
 

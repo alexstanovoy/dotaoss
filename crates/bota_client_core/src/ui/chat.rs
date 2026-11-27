@@ -5,8 +5,9 @@ use std::collections::VecDeque;
 use bota_core::TextFault;
 use bota_proto::{Audience, Heard, Ping, SayRefusal, ServerMsg, SlotId, Speaker, Team};
 
+use crate::Source;
 use crate::chat::{ping, say};
-use crate::ui::app::{App, Source};
+use crate::ui::app::App;
 
 /// Lines the log keeps at most; the oldest give way.
 pub const MAX_CHAT_LINES: usize = 100;

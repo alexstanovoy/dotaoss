@@ -1,11 +1,11 @@
-use std::cell::Cell;
 use std::io::{self, Cursor, Read};
-use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bota_proto::{EntityId, EventKind, MAX_PAYLOAD_LEN, ReplayRecord, ServerMsg, SlotId};
 
 use super::fixtures::{CountedRead, counted, frames, header, message, snapshot, wire};
-use crate::ui::replay::{
+use crate::replay::{
     MAX_BYTES_PER_POLL, MAX_READS_PER_POLL, MAX_RECORDS_PER_POLL, REPLAY_BUFFER_CAPACITY,
     ReplayPlayer,
 };
@@ -13,22 +13,26 @@ use crate::ui::replay::{
 #[test]
 fn first_snapshot_is_available_without_reading_the_replay_tail() {
     let prefix = wire(&[snapshot(0)]);
-    let bytes = Rc::new(Cell::new(0));
+    let bytes = Arc::new(AtomicUsize::new(0));
     let reader = CountedRead {
         limit: prefix.len(),
         source: Cursor::new(prefix),
         bytes: bytes.clone(),
-        calls: Rc::new(Cell::new(0)),
+        calls: Arc::new(AtomicUsize::new(0)),
         fragment: usize::MAX,
     };
 
     let mut player = ReplayPlayer::from_reader(reader);
-    assert_eq!(bytes.get(), 0, "construction does not read the file");
+    assert_eq!(
+        bytes.load(Ordering::Relaxed),
+        0,
+        "construction does not read the file"
+    );
     let messages = player.poll(0.0);
 
     assert_eq!(messages.len(), 1);
     assert!(matches!(&messages[0], ServerMsg::Snapshot { view } if view.tick == 0));
-    assert_eq!(bytes.get(), wire(&[snapshot(0)]).len());
+    assert_eq!(bytes.load(Ordering::Relaxed), wire(&[snapshot(0)]).len());
 }
 
 #[test]
@@ -100,11 +104,11 @@ struct RepeatedRead {
     frame: Vec<u8>,
     remaining: u64,
     position: usize,
-    bytes: Rc<Cell<usize>>,
+    bytes: Arc<AtomicUsize>,
 }
 
 impl RepeatedRead {
-    fn new(frame: Vec<u8>, remaining: u64, bytes: Rc<Cell<usize>>) -> RepeatedRead {
+    fn new(frame: Vec<u8>, remaining: u64, bytes: Arc<AtomicUsize>) -> RepeatedRead {
         RepeatedRead {
             head: Cursor::new(header()),
             frame,
@@ -124,7 +128,7 @@ impl Read for RepeatedRead {
             self.position = (self.position + 1) % self.frame.len();
         }
         self.remaining -= length as u64;
-        self.bytes.set(self.bytes.get() + length);
+        self.bytes.fetch_add(length, Ordering::Relaxed);
         Ok(length)
     }
 }
@@ -134,13 +138,13 @@ fn virtual_gigabyte_replays_have_constant_startup_and_per_poll_cost() {
     let frame = frames(&[snapshot(0)]);
     let head = header().len() as u64;
     for length in [1024 * 1024, 1024 * 1024 * 1024] {
-        let bytes = Rc::new(Cell::new(0));
+        let bytes = Arc::new(AtomicUsize::new(0));
         let reader = RepeatedRead::new(frame.clone(), length, bytes.clone());
         let mut player = ReplayPlayer::from_reader(reader);
-        assert_eq!(bytes.get(), 0);
+        assert_eq!(bytes.load(Ordering::Relaxed), 0);
         assert_eq!(player.poll(60.0), vec![message(snapshot(0))]);
         assert_eq!(player.bytes_read(), head + frame.len() as u64);
-        assert_eq!(bytes.get(), REPLAY_BUFFER_CAPACITY);
+        assert_eq!(bytes.load(Ordering::Relaxed), REPLAY_BUFFER_CAPACITY);
         let mut received = 1;
         for _ in 0..20 {
             let before = player.bytes_read();
@@ -224,11 +228,17 @@ fn maximum_payload_spans_polls_without_exceeding_byte_or_read_budgets() {
     let mut player = ReplayPlayer::from_reader(reader);
     let mut received = Vec::new();
     for _ in 0..32 {
-        let before = (player.bytes_read(), bytes.get(), calls.get());
+        let before = (
+            player.bytes_read(),
+            bytes.load(Ordering::Relaxed),
+            calls.load(Ordering::Relaxed),
+        );
         received.extend(player.poll(60.0));
         assert!(player.bytes_read() - before.0 <= MAX_BYTES_PER_POLL as u64);
-        assert!(bytes.get() - before.1 <= MAX_BYTES_PER_POLL + REPLAY_BUFFER_CAPACITY);
-        assert!(calls.get() - before.2 <= MAX_READS_PER_POLL);
+        assert!(
+            bytes.load(Ordering::Relaxed) - before.1 <= MAX_BYTES_PER_POLL + REPLAY_BUFFER_CAPACITY
+        );
+        assert!(calls.load(Ordering::Relaxed) - before.2 <= MAX_READS_PER_POLL);
         assert!(player.error().is_none());
         if received.len() == 2 {
             break;
@@ -248,13 +258,13 @@ fn read_call_budget_yields_with_a_partial_payload_and_preserves_loading_clock() 
     let (reader, _, calls) = counted(wire(&[record.clone(), snapshot(1)]), 1);
     let mut player = ReplayPlayer::from_reader(reader);
     assert!(player.poll(60.0).is_empty());
-    assert_eq!(calls.get(), MAX_READS_PER_POLL);
+    assert_eq!(calls.load(Ordering::Relaxed), MAX_READS_PER_POLL);
     assert_eq!(player.status(), crate::ReplayStatus::Loading);
     let mut received = Vec::new();
     for _ in 0..8 {
-        let before = calls.get();
+        let before = calls.load(Ordering::Relaxed);
         received.extend(player.poll(60.0));
-        assert!(calls.get() - before <= MAX_READS_PER_POLL);
+        assert!(calls.load(Ordering::Relaxed) - before <= MAX_READS_PER_POLL);
         if !received.is_empty() {
             break;
         }
@@ -292,7 +302,11 @@ fn orders_before_any_snapshot_flow_out_in_bounded_batches() {
         tick: 0,
         orders: Vec::new(),
     };
-    let reader = RepeatedRead::new(frames(&[record]), 1024 * 1024 * 1024, Rc::new(Cell::new(0)));
+    let reader = RepeatedRead::new(
+        frames(&[record]),
+        1024 * 1024 * 1024,
+        Arc::new(AtomicUsize::new(0)),
+    );
     let mut player = ReplayPlayer::from_reader(reader);
     for _ in 0..100 {
         let batch = player.poll(0.0);

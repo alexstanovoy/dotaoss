@@ -11,9 +11,9 @@ categories.workspace = true
 [dependencies]
 bota_core = { workspace = true }
 bota_proto = { workspace = true }
-bota_replay = { workspace = true }
+bota_replay = { workspace = true, optional = true }
 # Replays are Zstandard streams; a pure-Rust decoder reads them in the browser too.
-ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"], optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 getrandom = "0.4"
@@ -24,15 +24,17 @@ webpki-roots = { version = "1.0.9", optional = true }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = { version = "0.3", optional = true }
 wasm-bindgen = { version = "0.2", optional = true }
-web-sys = { version = "0.3", optional = true, features = ["BinaryType", "CloseEvent", "Event", "MessageEvent", "Performance", "WebSocket", "Window"] }
+web-sys = { version = "0.3", optional = true, features = ["BinaryType", "CloseEvent", "Event", "MessageEvent", "Performance", "WebSocket"] }
 
 [features]
 default = []
-ui = []
+transport = []
+replay = ["dep:bota_replay", "dep:ruzstd"]
+ui = ["transport", "replay"]
 # WebSocket (ws:// and wss://) for the socket transports.
-websocket = ["dep:rustls", "dep:tungstenite", "dep:webpki-roots"]
+websocket = ["transport", "dep:rustls", "dep:tungstenite", "dep:webpki-roots"]
 # The browser's WebSocket as a `LiveLink`; wasm32 only.
-web = ["ui", "dep:js-sys", "dep:wasm-bindgen", "dep:web-sys"]
+web = ["transport", "dep:js-sys", "dep:wasm-bindgen", "dep:web-sys"]
 
 [lints]
 workspace = true

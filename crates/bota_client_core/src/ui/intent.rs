@@ -7,7 +7,8 @@ use bota_proto::{
     SlotId, Target, UnitKind, Vec2,
 };
 
-use crate::ui::app::{App, Source, Tap};
+use crate::Source;
+use crate::ui::app::{App, Tap};
 use crate::ui::slots::{BAG_SLOTS, Press, Slot, order_for, press};
 
 /// One thing a player means.

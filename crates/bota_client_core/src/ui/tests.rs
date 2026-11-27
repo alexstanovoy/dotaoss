@@ -1,8 +1,9 @@
 //! The client core, tested without a window or a socket.
 
 use crate::BAG_SLOTS;
+use crate::LinkEnd;
 use crate::ui::ChannelStops;
-use crate::ui::app::{App, CueKind, FeedKind, Killer, LinkEnd, Tap, Victim, tap_again};
+use crate::ui::app::{App, CueKind, FeedKind, Killer, Tap, Victim, tap_again};
 use crate::ui::slots::{Look, Press, Slot, ability_look, decide, item_look, order_for};
 use bota_proto::{
     AbilityId, AbilitySlot, AbilityView, AbortReason, Aim, Angle, Attributes, EntityId, EventKind,
@@ -1178,8 +1179,8 @@ fn a_cast_point_shortens_while_a_feast_runs_on_a_hero_with_the_talent() {
 
 /// An app that has heard nothing, over an empty recording.
 fn a_silent_app() -> crate::ui::app::App {
-    let player = crate::ui::replay::ReplayPlayer::from_reader(std::io::Cursor::new(Vec::new()));
-    crate::ui::app::App::new(crate::ui::app::Source::Replay(Box::new(player)))
+    let player = crate::ReplayPlayer::from_reader(std::io::Cursor::new(Vec::new()));
+    crate::ui::app::App::new(crate::Source::Replay(Box::new(player)))
 }
 
 #[test]
@@ -2452,7 +2453,7 @@ struct HangingUp {
     polls: u32,
 }
 
-impl crate::ui::app::LiveLink for HangingUp {
+impl crate::LiveLink for HangingUp {
     fn poll(&mut self) -> Vec<bota_proto::ServerMsg> {
         self.polls += 1;
         match self.polls {
@@ -2479,7 +2480,7 @@ impl crate::ui::app::LiveLink for HangingUp {
 
 #[test]
 fn a_match_whose_end_is_still_on_the_way_when_the_link_closes_is_not_lost() {
-    let mut app = App::new(crate::ui::app::Source::Live(Box::new(HangingUp::default())));
+    let mut app = App::new(crate::Source::Live(Box::new(HangingUp::default())));
     app.my_slot = Some(SlotId(0));
     app.handle(a_match_start());
 
@@ -2578,7 +2579,7 @@ struct Parting {
     polls: u32,
 }
 
-impl crate::ui::app::LiveLink for Parting {
+impl crate::LiveLink for Parting {
     fn poll(&mut self) -> Vec<bota_proto::ServerMsg> {
         self.polls += 1;
         std::mem::take(&mut self.last_words)
@@ -2594,7 +2595,7 @@ impl crate::ui::app::LiveLink for Parting {
 }
 
 fn a_match_whose_link_hangs_up_after(last_words: Vec<bota_proto::ServerMsg>) -> App {
-    let mut app = App::new(crate::ui::app::Source::Live(Box::new(Parting {
+    let mut app = App::new(crate::Source::Live(Box::new(Parting {
         last_words,
         polls: 0,
     })));
@@ -2876,7 +2877,8 @@ fn scenery_reconnect_keeps_the_original_scenery_for_players_and_spectators() {
         [None, None],
         [None, Some(SlotId(0))],
     ] {
-        let mut app = App::new(crate::ui::app::Source::Live(Box::<HangingUp>::default()));
+        let mut app = App::new(crate::Source::Live(Box::<HangingUp>::default()));
+        assert_eq!(app.scenery_map(), None);
         for (slot, trees) in slots
             .into_iter()
             .zip([vec![Vec2::from_ints(100, 100)], Vec::new()])
@@ -2891,6 +2893,7 @@ fn scenery_reconnect_keeps_the_original_scenery_for_players_and_spectators() {
                 map: bota_proto::MapId(0),
                 trees,
             });
+            assert_eq!(app.scenery_map(), Some(bota_proto::MapId(0)));
         }
         assert!(
             app.lost,
@@ -2900,6 +2903,14 @@ fn scenery_reconnect_keeps_the_original_scenery_for_players_and_spectators() {
             matches!(app.feed.last().map(|line| &line.kind), Some(FeedKind::ProtocolBroken { why }) if why == "server told another scenery")
         );
     }
+}
+
+#[test]
+fn scenery_map_comes_from_match_start_when_no_scenery_was_announced() {
+    let mut app = a_silent_app();
+    assert_eq!(app.scenery_map(), None);
+    app.handle(a_match_start());
+    assert_eq!(app.scenery_map(), Some(bota_proto::MapId(0)));
 }
 
 #[test]
@@ -4356,7 +4367,7 @@ struct LetGoAfter {
     ending: Option<LinkEnd>,
 }
 
-impl crate::ui::app::LiveLink for LetGoAfter {
+impl crate::LiveLink for LetGoAfter {
     fn poll(&mut self) -> Vec<bota_proto::ServerMsg> {
         Vec::new()
     }
@@ -4379,7 +4390,7 @@ impl crate::ui::app::LiveLink for LetGoAfter {
 }
 
 fn link_end_after(away_secs: u64, ending: Option<LinkEnd>) -> FeedKind {
-    let mut app = App::new(crate::ui::app::Source::Live(Box::new(LetGoAfter {
+    let mut app = App::new(crate::Source::Live(Box::new(LetGoAfter {
         away: std::time::Duration::from_secs(away_secs),
         ending,
     })));
@@ -4408,7 +4419,7 @@ fn a_link_let_go_after_the_window_stayed_away_says_how_long_and_the_bound() {
         link_end_after(40, Some(LinkEnd::WebSocketIdle)),
         FeedKind::LinkEnded(LinkEnd::WebSocketIdle)
     ));
-    assert_eq!(crate::ui::app::BACKGROUND_LIMIT_SECS, 30);
+    assert_eq!(crate::BACKGROUND_LIMIT_SECS, 30);
 }
 
 #[test]
@@ -4739,7 +4750,7 @@ fn clear_cursor_and_enemy_selection_blocks_aim_and_inventory_intents() {
     assert!(app.aiming.is_none());
 
     // Non-finite ReplayPlayer poll/advance_ticks must not panic.
-    let mut player = crate::ui::ReplayPlayer::from_reader(std::io::Cursor::new(Vec::new()));
+    let mut player = crate::ReplayPlayer::from_reader(std::io::Cursor::new(Vec::new()));
     player.advance_ticks(f64::NAN);
     player.advance_ticks(-5.0);
     let _ = player.poll(f32::NAN);
@@ -5185,7 +5196,7 @@ struct RecordingLink {
     sent: std::rc::Rc<std::cell::RefCell<Vec<bota_proto::OutgoingOrder>>>,
 }
 
-impl crate::ui::app::LiveLink for RecordingLink {
+impl crate::LiveLink for RecordingLink {
     fn poll(&mut self) -> Vec<bota_proto::ServerMsg> {
         Vec::new()
     }
@@ -5220,7 +5231,7 @@ fn recording_app() -> (
     std::rc::Rc<std::cell::RefCell<Vec<bota_proto::OutgoingOrder>>>,
 ) {
     let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let mut app = App::new(crate::ui::app::Source::Live(Box::new(RecordingLink {
+    let mut app = App::new(crate::Source::Live(Box::new(RecordingLink {
         sent: sent.clone(),
     })));
     app.my_slot = Some(SlotId(0));

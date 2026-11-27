@@ -173,7 +173,7 @@ fn the_unit_tables_hold_no_player_text() {
 
 #[test]
 fn replay_status_exposes_facts_without_player_text() {
-    let source = include_str!("../../../bota_client_core/src/ui/replay.rs");
+    let source = include_str!("../../../bota_client_core/src/replay.rs");
     let file = syn::parse_file(source).expect("valid replay module");
     let block = file
         .items

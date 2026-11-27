@@ -1,12 +1,12 @@
-use std::cell::Cell;
 use std::io::{self, Cursor, Read};
-use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use bota_core::WIRE_FINGERPRINT;
 use bota_proto::{MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, ServerMsg, fingerprint_to_hex};
 
 use super::fixtures::{counted, frames, snapshot, wire};
-use crate::ui::replay::{MAX_READS_PER_POLL, ReplayPlayer, ReplayRefusal};
+use crate::replay::{MAX_READS_PER_POLL, ReplayPlayer, ReplayRefusal};
 
 fn assert_rejected(bytes: Vec<u8>, kind: io::ErrorKind, detail: &str) {
     assert_refused_at(bytes, kind, &format!("replay record 1 at byte 0: {detail}"));
@@ -39,11 +39,11 @@ fn assert_failed(bytes: Vec<u8>, check: impl FnOnce(&io::Error)) {
     assert!(!player.finished());
     assert!(player.paused);
     assert_eq!(player.status(), crate::ReplayStatus::Error);
-    let before = (read.get(), calls.get());
+    let before = (read.load(Ordering::Relaxed), calls.load(Ordering::Relaxed));
     player.advance_ticks(1.0);
     assert!(player.poll(1.0).is_empty());
     assert_eq!(
-        (read.get(), calls.get()),
+        (read.load(Ordering::Relaxed), calls.load(Ordering::Relaxed)),
         before,
         "failed streams are terminal"
     );
@@ -174,20 +174,23 @@ fn clean_eof_is_terminal_and_is_not_an_error() {
     assert!(player.finished());
     assert!(player.error().is_none());
     assert_eq!(player.status(), crate::ReplayStatus::Finished);
-    let before = (bytes.get(), calls.get());
+    let before = (bytes.load(Ordering::Relaxed), calls.load(Ordering::Relaxed));
     assert!(player.poll(60.0).is_empty());
-    assert_eq!((bytes.get(), calls.get()), before);
+    assert_eq!(
+        (bytes.load(Ordering::Relaxed), calls.load(Ordering::Relaxed)),
+        before
+    );
 }
 
 struct InterruptedRead {
-    calls: Rc<Cell<usize>>,
+    calls: Arc<AtomicUsize>,
     remaining: usize,
     source: Cursor<Vec<u8>>,
 }
 
 impl Read for InterruptedRead {
     fn read(&mut self, target: &mut [u8]) -> io::Result<usize> {
-        self.calls.set(self.calls.get() + 1);
+        self.calls.fetch_add(1, Ordering::Relaxed);
         if self.remaining > 0 {
             self.remaining -= 1;
             return Err(io::Error::from(io::ErrorKind::Interrupted));
@@ -198,7 +201,7 @@ impl Read for InterruptedRead {
 
 #[test]
 fn repeated_interruptions_yield_at_the_read_budget_and_resume() {
-    let calls = Rc::new(Cell::new(0));
+    let calls = Arc::new(AtomicUsize::new(0));
     let reader = InterruptedRead {
         calls: calls.clone(),
         remaining: MAX_READS_PER_POLL,
@@ -208,7 +211,7 @@ fn repeated_interruptions_yield_at_the_read_budget_and_resume() {
 
     assert!(player.poll(60.0).is_empty());
 
-    assert_eq!(calls.get(), MAX_READS_PER_POLL);
+    assert_eq!(calls.load(Ordering::Relaxed), MAX_READS_PER_POLL);
     assert_eq!(player.bytes_read(), 0);
     assert!(player.error().is_none());
     assert_eq!(player.status(), crate::ReplayStatus::Loading);
@@ -285,7 +288,7 @@ struct PlainReplayStream {
     repeats: u64,
     phase: u8,
     pos: usize,
-    pulled: Rc<Cell<u64>>,
+    pulled: Arc<AtomicU64>,
 }
 
 impl Read for PlainReplayStream {
@@ -316,12 +319,12 @@ impl Read for PlainReplayStream {
                 }
             }
         }
-        self.pulled.set(self.pulled.get() + written as u64);
+        self.pulled.fetch_add(written as u64, Ordering::Relaxed);
         Ok(written)
     }
 }
 
-fn plain_replay_of_len(total: u64) -> (PlainReplayStream, Rc<Cell<u64>>) {
+fn plain_replay_of_len(total: u64) -> (PlainReplayStream, Arc<AtomicU64>) {
     let head = frames(&[ReplayRecord::Header(ReplayHeader::new(WIRE_FINGERPRINT))]);
     let body = frame_of_exact_len(1 << 20);
     let rem = total - head.len() as u64;
@@ -341,7 +344,7 @@ fn plain_replay_of_len(total: u64) -> (PlainReplayStream, Rc<Cell<u64>>) {
         head.len() as u64 + repeats * body_len + tail.len() as u64,
         total
     );
-    let pulled = Rc::new(Cell::new(0));
+    let pulled = Arc::new(AtomicU64::new(0));
     let stream = PlainReplayStream {
         head,
         body,
@@ -349,7 +352,7 @@ fn plain_replay_of_len(total: u64) -> (PlainReplayStream, Rc<Cell<u64>>) {
         repeats,
         phase: 0,
         pos: 0,
-        pulled: Rc::clone(&pulled),
+        pulled: Arc::clone(&pulled),
     };
     (stream, pulled)
 }
@@ -369,7 +372,7 @@ fn uncompressed_replays_are_capped_at_the_file_size_ceiling() {
         player.error()
     );
     assert!(player.finished());
-    assert_eq!(pulled.get(), ceiling);
+    assert_eq!(pulled.load(Ordering::Relaxed), ceiling);
 
     // Exact N + 1 and large overshoot past the ceiling are both refused without reading past N + 1.
     for over in [ceiling + 1, ceiling + (1 << 20)] {
@@ -389,9 +392,9 @@ fn uncompressed_replays_are_capped_at_the_file_size_ceiling() {
             "{error}"
         );
         assert!(
-            pulled.get() <= ceiling + 1,
+            pulled.load(Ordering::Relaxed) <= ceiling + 1,
             "plain replay reader pulled {} bytes past {ceiling}",
-            pulled.get()
+            pulled.load(Ordering::Relaxed)
         );
     }
 }

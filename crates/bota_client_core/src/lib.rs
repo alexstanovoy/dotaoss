@@ -28,11 +28,11 @@
 //! `websocket` feature, `ws://` and `wss://` (see [`Endpoint`]); one binary
 //! WebSocket message carries one frame. They are left out for `wasm32`, where
 //! the embedder supplies a [`Transport`] of its own, or with the `web` feature
-//! the browser's WebSocket as a `LiveLink` ([`WebSocketLink`]).
+//! the browser's WebSocket as a `LiveLink` (`WebSocketLink`).
 //!
-//! The `ui` feature adds the float-using, drawing-side parts of a front end:
-//! the app state, motion between snapshots, what a key or a click means as an
-//! order, the derived facts the aids show, and the replay player.
+//! The `transport` feature adds a polling match source, and `replay` adds
+//! streaming replay playback. The `ui` feature adds the app state, motion
+//! between snapshots, input handling, and derived facts for rendering.
 
 #![forbid(unsafe_code)]
 
@@ -47,7 +47,7 @@ mod catalog;
 mod chat;
 mod commands;
 mod handshake;
-#[cfg(any(test, all(target_arch = "wasm32", feature = "web")))]
+#[cfg(feature = "transport")]
 mod inbox;
 mod item_merge;
 mod lair;
@@ -58,13 +58,19 @@ mod match_static;
 mod observer;
 pub mod order_legality;
 mod orders;
+#[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
 mod ping;
 mod play;
 mod readiness;
+#[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
 mod receipts;
 #[cfg(not(target_arch = "wasm32"))]
 mod redial;
+#[cfg(feature = "replay")]
+mod replay;
+#[cfg(feature = "replay")]
 mod replay_file;
+#[cfg(feature = "replay")]
 mod replay_meta;
 mod seat;
 mod session;
@@ -79,13 +85,18 @@ pub use unit_definition::unit_definition;
 pub use unit_queries::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod socket;
+#[cfg(feature = "transport")]
+mod source;
 mod timer_journal;
 mod transport;
 #[cfg(feature = "ui")]
-mod ui;
+pub mod ui;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 mod web;
-#[cfg(any(feature = "websocket", all(target_arch = "wasm32", feature = "web")))]
+#[cfg(any(
+    all(not(target_arch = "wasm32"), feature = "websocket"),
+    all(target_arch = "wasm32", feature = "web")
+))]
 mod ws_frame;
 
 pub use ability_read::*;
@@ -93,6 +104,8 @@ pub use catalog::*;
 pub use chat::*;
 pub use commands::*;
 pub use handshake::*;
+#[cfg(feature = "transport")]
+pub use inbox::{Inbox, InboxOverflow};
 pub use lair::*;
 pub use lasthit::*;
 pub use latency::*;
@@ -100,13 +113,19 @@ pub use limits::*;
 pub use match_static::*;
 pub use observer::*;
 pub use orders::*;
+#[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
 pub use ping::*;
 pub use play::*;
 pub use readiness::*;
+#[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
 pub use receipts::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use redial::Redial;
+#[cfg(feature = "replay")]
+pub use replay::*;
+#[cfg(feature = "replay")]
 pub use replay_file::*;
+#[cfg(feature = "replay")]
 pub use replay_meta::*;
 pub use seat::*;
 pub use session::*;
@@ -114,6 +133,8 @@ pub use shop::*;
 pub use sight::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use socket::*;
+#[cfg(feature = "transport")]
+pub use source::*;
 pub use timer_journal::*;
 pub use transport::*;
 #[cfg(feature = "ui")]

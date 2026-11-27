@@ -1,6 +1,6 @@
-use std::cell::Cell;
 use std::io::{self, Cursor, Read};
-use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bota_proto::{
     HeroId, MapId, MatchInfo, Pick, PlayerView, ReplayHeader, ReplayRecord, ServerMsg, SlotId,
@@ -100,22 +100,24 @@ pub fn wire(records: &[ReplayRecord]) -> Vec<u8> {
 
 pub struct CountedRead {
     pub source: Cursor<Vec<u8>>,
-    pub bytes: Rc<Cell<usize>>,
-    pub calls: Rc<Cell<usize>>,
+    pub bytes: Arc<AtomicUsize>,
+    pub calls: Arc<AtomicUsize>,
     pub limit: usize,
     pub fragment: usize,
 }
 
 impl Read for CountedRead {
     fn read(&mut self, target: &mut [u8]) -> io::Result<usize> {
-        self.calls.set(self.calls.get() + 1);
-        let left = self.limit.saturating_sub(self.bytes.get());
+        self.calls.fetch_add(1, Ordering::Relaxed);
+        let left = self
+            .limit
+            .saturating_sub(self.bytes.load(Ordering::Relaxed));
         if left == 0 {
             return Err(io::Error::other("read crossed the permitted replay prefix"));
         }
         let count = target.len().min(left).min(self.fragment);
         let count = self.source.read(&mut target[..count])?;
-        self.bytes.set(self.bytes.get() + count);
+        self.bytes.fetch_add(count, Ordering::Relaxed);
         Ok(count)
     }
 }
@@ -123,9 +125,9 @@ impl Read for CountedRead {
 pub fn counted(
     source: Vec<u8>,
     fragment: usize,
-) -> (CountedRead, Rc<Cell<usize>>, Rc<Cell<usize>>) {
-    let bytes = Rc::new(Cell::new(0));
-    let calls = Rc::new(Cell::new(0));
+) -> (CountedRead, Arc<AtomicUsize>, Arc<AtomicUsize>) {
+    let bytes = Arc::new(AtomicUsize::new(0));
+    let calls = Arc::new(AtomicUsize::new(0));
     let reader = CountedRead {
         source: Cursor::new(source),
         bytes: bytes.clone(),
