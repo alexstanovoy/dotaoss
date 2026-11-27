@@ -828,3 +828,86 @@ fn global_silence_silences_cyclone_bkb_and_fog_while_skipping_out_of_world() {
         assert!(!f.has_effect(banished, EffectId::GLOBAL_SILENCE));
     }
 }
+
+/// A Silencer that has just put an Arcane Curse on a Pudge, on open ground of a two-seat match.
+fn a_cursed_pudge() -> (crate::game::World, crate::game::MatchConfig, Entity) {
+    let mut config = super::support::config_on(bota_proto::MapId(1));
+    config.picks = [
+        (0, Team::Radiant, HeroId::SILENCER),
+        (1, Team::Dire, HeroId::PUDGE),
+    ]
+    .map(|(slot, team, hero)| bota_proto::Pick {
+        slot: bota_proto::SlotId(slot),
+        team,
+        hero,
+    })
+    .to_vec();
+    let mut world = crate::game::World::for_match(&config, config.rng());
+    let silencer = world.seats[0].unit.expect("Silencer stood up");
+    let foe = world.seats[1].unit.expect("Pudge stood up");
+    let spot = super::support::an_empty_spot(&world);
+    let at = spot + Vec2::from_ints(400, 0);
+    world.transform.get_mut(silencer).expect("a body").pos = spot;
+    world.transform.get_mut(foe).expect("a body").pos = at;
+    super::hero_harness::set_level_and_skills(&mut world, silencer, 7, [4, 1, 1, 1, 1]);
+    world.settle();
+    assert!(world.begin_ability(silencer, AbilitySlot(0), Target::Pos(at)));
+    super::support::run(&mut world, 2);
+    (world, config, foe)
+}
+
+fn arcane_curse_on(world: &crate::game::World, foe: Entity) -> Modifier {
+    world
+        .modifiers
+        .get(foe)
+        .and_then(|m| {
+            m.active()
+                .find(|h| h.kind.effect_id() == EffectId::ARCANE_CURSE)
+                .copied()
+        })
+        .expect("Pudge is cursed")
+}
+
+/// An Arcane Curse its target lengthens by casting reports a full length that grew with it, so a
+/// client keeps accepting the views that show it (a curse with more time left than its full length
+/// once ended every client session watching it).
+#[test]
+fn an_arcane_curse_its_target_lengthens_stays_within_its_full_length_for_clients() {
+    let (mut world, config, foe) = a_cursed_pudge();
+    let applied = arcane_curse_on(&world, foe);
+    world.extend_arcane_curse_on_cast(foe);
+    world.extend_arcane_curse_on_cast(foe);
+    let lengthened = arcane_curse_on(&world, foe);
+    assert_eq!(
+        lengthened.ticks_left,
+        applied.ticks_left.map(|left| left + 120)
+    );
+    assert_eq!(
+        lengthened.ticks_total,
+        applied.ticks_total.map(|total| total + 120)
+    );
+    let statics = bota_client_core::MatchStatic::new(&config.info()).expect("match metadata");
+    let mut client = bota_client_core::ClientSession::spectator(
+        statics,
+        bota_client_core::SessionOptions {
+            ack: bota_client_core::AckPolicy::Never,
+            ..bota_client_core::SessionOptions::default()
+        },
+    );
+    for _ in 0..3 {
+        let view = world.view_full();
+        let shown = view
+            .unit(wire_id(foe))
+            .and_then(|unit| unit.effects.iter().find(|e| e.id == EffectId::ARCANE_CURSE))
+            .expect("the curse is shown");
+        assert!(
+            shown.ticks_left > Some(180),
+            "the curse outlasts its first length"
+        );
+        assert!(shown.ticks_left <= shown.ticks_total);
+        client
+            .ingest_snapshot(view, &mut ())
+            .expect("a client accepts the lengthened curse");
+        world.step();
+    }
+}

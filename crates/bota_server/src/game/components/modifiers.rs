@@ -131,6 +131,30 @@ impl Modifier {
         )
     }
 
+    /// Gives a timed modifier `ticks` more time, and its full length as many:
+    /// the time it has already run stays what it was, and its time left never
+    /// outgrows the length a view reports. A pause is one more tick each tick.
+    pub(crate) fn prolong(&mut self, ticks: u32) {
+        let Some(left) = self.ticks_left else {
+            return;
+        };
+        let left = left.saturating_add(ticks);
+        let total = self
+            .ticks_total
+            .map_or(left, |total| total.saturating_add(ticks));
+        self.ticks_left = Some(left);
+        self.ticks_total = Some(total.max(left));
+    }
+
+    /// Raises a timed modifier's time left to at least `ticks`, as [`prolong`](Self::prolong) does.
+    pub(crate) fn prolong_to(&mut self, ticks: u32) {
+        if let Some(left) = self.ticks_left
+            && left < ticks
+        {
+            self.prolong(ticks - left);
+        }
+    }
+
     pub fn new(
         kind: ModifierKind,
         source: Option<Entity>,

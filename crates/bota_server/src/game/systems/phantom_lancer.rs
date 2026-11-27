@@ -453,8 +453,7 @@ impl World {
             matches!(held.kind, Mk::Illusion | Mk::TimedLife)
                 && held.ticks_left.is_some_and(|left| left > 0)
         }) {
-            held.ticks_left = held.ticks_left.map(|left| left.saturating_add(ticks));
-            held.ticks_total = held.ticks_total.map(|total| total.saturating_add(ticks));
+            held.prolong(ticks);
         }
     }
 

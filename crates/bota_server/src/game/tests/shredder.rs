@@ -716,3 +716,39 @@ fn timber_chain_recast_that_misses_clears_the_old_pull_modifier() {
     assert!(!f.world.disarmed(f.hero));
     assert!(!stats_of(&f.world, f.hero).phased);
 }
+
+/// A Flamethrower burn refreshed on a status-resistant foe lasts what a fresh one would: the
+/// resisted linger time, which is its full length too, so every view a client is shown holds.
+#[test]
+fn flamethrower_refresh_on_a_resistant_foe_keeps_the_resisted_length_within_its_full_length() {
+    let mut f = HeroTestFixture::new(HeroId::SHREDDER, 175);
+    grant_shard(&mut f.world, f.hero);
+    f.world.settle();
+    f.world.transform.get_mut(f.hero).expect("a body").facing =
+        bota_core::facing_towards(f.mid, f.pos(f.foe));
+    assert!(f.world.begin_ability(f.hero, AbilitySlot(3), Target::None));
+    let mut lengths = Vec::new();
+    for tick in 0..30 {
+        f.world
+            .stats
+            .get_mut(f.foe)
+            .expect("stats")
+            .status_resist_bp = 5000;
+        f.world.tick_shredder();
+        let burn = f.world.modifiers.get(f.foe).and_then(|m| {
+            m.active()
+                .find(|h| h.kind.effect_id() == EffectId::FLAMETHROWER_DAMAGE)
+                .copied()
+        });
+        if let Some(burn) = burn {
+            assert!(burn.ticks_left <= burn.ticks_total, "tick {tick}: {burn:?}");
+            lengths.push(burn.ticks_total.expect("a timed burn"));
+        }
+        let _ = f.world.view_full();
+    }
+    assert!(lengths.len() > 1, "the burn was put on and refreshed");
+    assert!(
+        lengths.iter().all(|&length| length == lengths[0]),
+        "a refresh is resisted as the first burn was: {lengths:?}"
+    );
+}

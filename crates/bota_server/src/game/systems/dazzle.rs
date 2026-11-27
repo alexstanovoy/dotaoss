@@ -815,11 +815,8 @@ impl World {
         ] {
             if let Some(mods) = self.modifiers.get_mut(u) {
                 for h in &mut mods.0 {
-                    if h.kind.effect_id() == ef
-                        && let Some(ref mut left) = h.ticks_left
-                        && *left < min_ticks
-                    {
-                        *left = min_ticks;
+                    if h.kind.effect_id() == ef {
+                        h.prolong_to(min_ticks);
                     }
                 }
             }

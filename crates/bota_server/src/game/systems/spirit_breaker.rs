@@ -72,10 +72,9 @@ impl World {
         if let Some(mods) = self.modifiers.get_mut(caster) {
             for h in &mut mods.0 {
                 if h.kind.effect_id() == EffectId::BULL_RUSH
-                    && let Some(ref mut left) = h.ticks_left
-                    && *left > 0
+                    && h.ticks_left.is_some_and(|left| left > 0)
                 {
-                    *left = left.saturating_add(1);
+                    h.prolong(1);
                 }
             }
         }
@@ -790,10 +789,9 @@ impl World {
         if let Some(mods) = self.modifiers.get_mut(caster) {
             for h in &mut mods.0 {
                 if h.kind.effect_id() == EffectId::BULL_RUSH
-                    && let Some(ref mut left) = h.ticks_left
-                    && *left > 0
+                    && h.ticks_left.is_some_and(|left| left > 0)
                 {
-                    *left = left.saturating_add(1);
+                    h.prolong(1);
                 }
             }
         }

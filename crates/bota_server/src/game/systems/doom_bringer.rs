@@ -890,10 +890,8 @@ impl World {
                             .0
                             .iter_mut()
                             .find(|h| h.kind.effect_id() == EffectId::DOOM)
-                        && let Some(ref mut left) = h.ticks_left
-                        && *left < 3
                     {
-                        *left = 3;
+                        h.prolong_to(3);
                     }
                 }
                 a.ticks_left > 0

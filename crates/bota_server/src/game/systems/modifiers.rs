@@ -952,7 +952,7 @@ impl World {
         self.store_modifier(on, modifier);
     }
 
-    fn adjust_modifier_duration(&self, on: Entity, modifier: &mut Modifier) {
+    pub(super) fn adjust_modifier_duration(&self, on: Entity, modifier: &mut Modifier) {
         if let Some(ticks) = modifier.ticks_left {
             let mut ticks = ticks;
             if !hostile(modifier.kind)

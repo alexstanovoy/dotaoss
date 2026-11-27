@@ -2342,9 +2342,10 @@ impl World {
         held: &crate::game::Modifier,
         id: bota_proto::EffectId,
     ) -> EffectView {
+        let (ticks_left, ticks_total) = effect_clock(held);
         EffectView {
             id,
-            ticks_left: held.ticks_left,
+            ticks_left,
             stacks: if self.disabled(held) {
                 Some(0)
             } else {
@@ -2358,7 +2359,7 @@ impl World {
                 })
                 .map(wire_id),
             inflictor: held.inflictor,
-            ticks_total: held.ticks_total,
+            ticks_total,
         }
     }
 
@@ -2632,6 +2633,24 @@ impl World {
         }
         bits
     }
+}
+
+/// An effect's time left and full length as clients accept them: both or
+/// neither, and never more left than the full length. Whatever lengthens a held
+/// modifier raises its full length with it: an extension or a pause through
+/// [`Modifier::prolong`](crate::game::Modifier::prolong), a refresh by setting
+/// both. The widening below only keeps a view publishable should a new path
+/// forget that; tests assert it never has to.
+fn effect_clock(held: &crate::game::Modifier) -> (Option<u32>, Option<u32>) {
+    debug_assert!(
+        held.ticks_left.is_none() || held.ticks_left <= held.ticks_total,
+        "{:?} has more time left than its full length: {held:?}",
+        held.kind.effect_id(),
+    );
+    let Some(left) = held.ticks_left else {
+        return (None, None);
+    };
+    (Some(left), Some(held.ticks_total.unwrap_or(left).max(left)))
 }
 
 /// A per-tick regeneration as points per second.

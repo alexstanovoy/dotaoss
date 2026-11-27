@@ -908,12 +908,23 @@ impl World {
     }
 
     fn apply_flamethrower_burn(&mut self, cone: &FlamethrowerCone, enemy: Entity) {
-        if let Some(mods) = self.modifiers.get_mut(enemy)
-            && let Some(burn) = mods.0.iter_mut().find(|held| {
-                held.ticks_left != Some(0) && held.kind.effect_id() == EffectId::FLAMETHROWER_DAMAGE
-            })
-        {
+        let burning = self.modifiers.get(enemy).and_then(|mods| {
+            mods.0
+                .iter()
+                .position(|held| {
+                    held.ticks_left != Some(0)
+                        && held.kind.effect_id() == EffectId::FLAMETHROWER_DAMAGE
+                })
+                .map(|at| (at, mods.0[at]))
+        });
+        if let Some((at, mut burn)) = burning {
+            // A refresh lasts what a fresh burn would: the linger time, shortened by status
+            // resistance as when the burn was put on, and that is its full length from here.
             burn.ticks_left = Some(cone.linger_ticks);
+            self.adjust_modifier_duration(enemy, &mut burn);
+            let held = &mut self.modifiers.get_mut(enemy).expect("a burning unit").0[at];
+            held.ticks_left = burn.ticks_left;
+            held.ticks_total = burn.ticks_left;
             return;
         }
         self.apply_ability_stat_mod(

@@ -873,9 +873,8 @@ impl World {
                 if matches!(
                     h.kind.effect_id(),
                     Ef::MARCI_UNLEASH | Ef::MARCI_UNLEASH_FLURRY
-                ) && let Some(rem) = &mut h.ticks_left
-                {
-                    *rem = rem.saturating_add(extend);
+                ) {
+                    h.prolong(extend);
                 }
             }
         }

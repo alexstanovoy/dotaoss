@@ -736,8 +736,7 @@ impl World {
             )
         };
         let extra = resisted(duration.duration_ms).saturating_sub(resisted(before));
-        curse.ticks_left = curse.ticks_left.map(|left| left.saturating_add(extra));
-        curse.ticks_total = curse.ticks_total.map(|total| total.saturating_add(extra));
+        curse.prolong(extra);
     }
 
     /// If `fallen` dies while under `WINTERS_CURSE_AURA`, credits the kill to Winter Wyvern.

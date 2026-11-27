@@ -546,10 +546,8 @@ impl World {
             let penalty = self.lv_ticks(src, &SILENCER_CURSE_OF_THE_SILENT_V.penalty_duration, lvl);
             if let Some(mods) = self.modifiers.get_mut(caster) {
                 for h in &mut mods.0 {
-                    if is_direct_curse(h)
-                        && let Some(left) = &mut h.ticks_left
-                    {
-                        *left = left.saturating_add(penalty);
+                    if is_direct_curse(h) {
+                        h.prolong(penalty);
                     }
                 }
             }
@@ -597,10 +595,8 @@ impl World {
         for e in paused {
             if let Some(mods) = self.modifiers.get_mut(e) {
                 for h in &mut mods.0 {
-                    if is_direct_curse(h)
-                        && let Some(left) = &mut h.ticks_left
-                    {
-                        *left = left.saturating_add(1);
+                    if is_direct_curse(h) {
+                        h.prolong(1);
                     }
                 }
             }

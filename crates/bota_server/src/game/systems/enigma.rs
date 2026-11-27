@@ -421,10 +421,10 @@ impl World {
         if let Some(mods) = self.modifiers.get_mut(attacker) {
             for m in &mut mods.0 {
                 if m.kind == Mk::TimedLife
-                    && let Some(rem) = m.ticks_left.as_mut()
+                    && let Some(rem) = m.ticks_left
                 {
-                    *rem = rem.saturating_add(info.life_extension_ticks);
-                    new_remaining = *rem;
+                    m.prolong(info.life_extension_ticks);
+                    new_remaining = rem.saturating_add(info.life_extension_ticks);
                 }
             }
         }
