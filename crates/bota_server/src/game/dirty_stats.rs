@@ -430,17 +430,11 @@ impl World {
             .iter()
             .find(|controller| controller.slot == slot)
             .copied();
-        if current != previous
-            && current
-                .into_iter()
-                .chain(previous)
-                .any(|held| held.unit == entity)
-        {
+        if current != previous {
             return true;
         }
-        let current = current.map(|held| held.unit);
-        current != previous.map(|held| held.unit)
-            || current.is_some_and(|unit| unit != entity && self.source_stats_changed(unit, dirty))
+        current
+            .is_some_and(|held| held.unit != entity && self.source_stats_changed(held.unit, dirty))
     }
 
     fn source_stats_changed(&self, entity: Entity, dirty: &DirtyStats) -> bool {
