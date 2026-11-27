@@ -275,6 +275,50 @@ fn an_enemy_hero_in_the_pool_runs_the_countdown_back_until_it_leaves() {
     assert_eq!(held(&world, pool).1, 2, "it goes on once the enemy is gone");
 }
 
+/// Build 6997: an Astral-banished enemy 85 units from the pool's middle lets
+/// the hero beside it pluck as though it were not there.
+#[test]
+fn a_banished_enemy_in_the_pool_does_not_hold_it_against_a_plucker() {
+    let mut world = pool_match(&radiant_and_dire());
+    let pool = pool_at(&world, 0);
+    fill(&mut world, pool, LotusTier::Healing, 3);
+    let plucker = stand_in(&mut world, 0, 0);
+    let enemy = stand_in(&mut world, 1, 0);
+    banish(&mut world, enemy, 4 * PLUCK_TICKS[0]);
+    run(&mut world, PLUCK_TICKS[0] + 3);
+    assert_eq!(held(&world, pool).1, 2, "plucked in the first row's time");
+    assert_eq!(
+        lotuses_of(&world, plucker),
+        vec![(ItemId::HEALING_LOTUS, 1)]
+    );
+}
+
+#[test]
+fn a_banished_hero_alone_in_the_pool_plucks_nothing() {
+    let mut world = pool_match(&radiant_and_dire());
+    let pool = pool_at(&world, 0);
+    fill(&mut world, pool, LotusTier::Healing, 3);
+    let banished = stand_in(&mut world, 0, 0);
+    banish(&mut world, banished, 4 * PLUCK_TICKS[0]);
+    run(&mut world, 3 * PLUCK_TICKS[0]);
+    assert_eq!(held(&world, pool).1, 3);
+    assert!(lotuses_of(&world, banished).is_empty());
+}
+
+/// Build 6997: a Cycloned enemy is invulnerable yet in the world, and holds
+/// the pool for as long as it hangs there.
+#[test]
+fn a_cycloned_enemy_in_the_pool_still_holds_it_against_a_plucker() {
+    let mut world = pool_match(&radiant_and_dire());
+    let pool = pool_at(&world, 0);
+    fill(&mut world, pool, LotusTier::Healing, 3);
+    stand_in(&mut world, 0, 0);
+    let enemy = stand_in(&mut world, 1, 0);
+    cyclone(&mut world, enemy, 4 * PLUCK_TICKS[0]);
+    run(&mut world, 3 * PLUCK_TICKS[0]);
+    assert_eq!(held(&world, pool).1, 3, "nobody plucks under the Cyclone");
+}
+
 #[test]
 fn a_hero_with_no_room_for_a_lotus_does_not_pluck_and_does_not_hold_the_pool_against_an_ally() {
     let mut world = pool_match(&[Team::Radiant, Team::Radiant, Team::Dire]);

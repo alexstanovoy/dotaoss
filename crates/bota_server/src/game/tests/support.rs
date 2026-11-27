@@ -690,6 +690,38 @@ pub(crate) fn put_on(world: &mut World, entity: Entity, kind: ModifierKind, tick
     world.put_modifier(entity, Modifier::new(kind, None, None, Some(ticks)));
 }
 
+/// Banishes a unit out of the world for `ticks` ticks, as an enemy's Astral
+/// Imprisonment holds it.
+pub(crate) fn banish(world: &mut World, entity: Entity, ticks: u32) {
+    let prison = ModifierKind::StatMod {
+        effect: bota_proto::EffectId::ASTRAL_IMPRISONMENT_PRISON,
+        dispel: bota_core::Dispel::No,
+        stackable: false,
+        delta: bota_core::StatDelta::ZERO,
+        flags: bota_core::ModFlags::OUT_OF_WORLD.and(bota_core::ModFlags::STUNNED),
+    };
+    put_on(world, entity, prison, ticks);
+    world.ensure_stats(entity);
+    assert!(world.is_out_of_world(entity), "banished");
+}
+
+/// Lifts a unit into a Cyclone for `ticks` ticks: invulnerable, yet in the world.
+pub(crate) fn cyclone(world: &mut World, entity: Entity, ticks: u32) {
+    let lift = ModifierKind::Cyclone {
+        effect: bota_proto::EffectId::CYCLONE,
+        drop_damage: 0,
+        movable_speed: 0,
+        damage_amp_bp: 10_000,
+    };
+    put_on(world, entity, lift, ticks);
+    world.ensure_stats(entity);
+    assert!(world.is_cycloned(entity), "lifted");
+    assert!(
+        !world.is_out_of_world(entity),
+        "a Cyclone keeps it in the world"
+    );
+}
+
 /// Pudge with his hook learned and a Dire creep `apart` east of him, one
 /// tick on.
 pub(crate) fn pudge_and_a_mark(apart: i32) -> (World, Entity, Entity) {

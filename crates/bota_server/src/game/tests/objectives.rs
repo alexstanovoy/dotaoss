@@ -824,6 +824,82 @@ fn an_enemy_in_the_shrine_runs_its_countdown_back() {
     assert_eq!(world.seats[1].xp - world.seats[0].xp, 200);
 }
 
+/// Build 6997: a hero held by Astral Imprisonment at a Shrine's middle runs
+/// no countdown for its four seconds; once back it gathers as usual.
+#[test]
+fn a_banished_hero_alone_in_the_shrine_gathers_nothing_until_it_returns() {
+    let (mut world, shrine) = the_shrine_before(1, 0, &[Team::Radiant, Team::Dire]);
+    let at = world.transform.get(shrine).expect("standing").pos;
+    let banished = hero(&world, 0);
+    place(&mut world, banished, at + Vec2::from_ints(85, 0));
+    banish(&mut world, banished, 4 * rules::TICKS_PER_SECOND);
+    assert!(
+        until(&mut world, 4 * rules::TICKS_PER_SECOND - 1, is_gathered).is_none(),
+        "out of the world, it stands in no zone"
+    );
+    assert_eq!(world.zone.get(shrine).and_then(|zone| zone.side), None);
+    let (_, events) = until(&mut world, SHRINE_COUNTDOWN_TICKS + 2, is_gathered).expect("gathered");
+    assert_eq!(
+        gathered(&events),
+        Some((Team::Radiant, 200, Some(wire_id(banished))))
+    );
+}
+
+/// Build 6997: a hero lifted in a Cyclone is invulnerable yet in the world,
+/// and gathers the Shrine it hangs over.
+#[test]
+fn a_cycloned_hero_alone_in_the_shrine_still_gathers_it() {
+    let (mut world, shrine) = the_shrine_before(1, 0, &[Team::Radiant, Team::Dire]);
+    let at = world.transform.get(shrine).expect("standing").pos;
+    let lifted = hero(&world, 0);
+    place(&mut world, lifted, at + Vec2::from_ints(85, 0));
+    cyclone(&mut world, lifted, 2 * SHRINE_COUNTDOWN_TICKS);
+    let (ticks, events) =
+        until(&mut world, 2 * SHRINE_COUNTDOWN_TICKS, is_gathered).expect("gathered");
+    assert_eq!(ticks, SHRINE_COUNTDOWN_TICKS);
+    assert_eq!(
+        gathered(&events),
+        Some((Team::Radiant, 200, Some(wire_id(lifted))))
+    );
+}
+
+#[test]
+fn a_banished_enemy_in_the_shrine_does_not_run_its_countdown_back() {
+    let (mut world, shrine) = the_shrine_before(1, 0, &[Team::Radiant, Team::Dire]);
+    let at = world.transform.get(shrine).expect("standing").pos;
+    let (radiant, dire) = (hero(&world, 0), hero(&world, 1));
+    place(&mut world, radiant, at + Vec2::from_ints(85, 0));
+    place(&mut world, dire, at + Vec2::from_ints(0, 85));
+    banish(&mut world, dire, 2 * SHRINE_COUNTDOWN_TICKS);
+    let (ticks, events) =
+        until(&mut world, 2 * SHRINE_COUNTDOWN_TICKS, is_gathered).expect("gathered");
+    assert_eq!(ticks, SHRINE_COUNTDOWN_TICKS, "three seconds, uncontested");
+    assert_eq!(
+        gathered(&events),
+        Some((Team::Radiant, 200, Some(wire_id(radiant))))
+    );
+}
+
+#[test]
+fn a_banished_ally_in_the_shrine_is_never_drawn_as_its_gatherer() {
+    for seed in 0..8u8 {
+        let (mut world, shrine) = the_shrine_before(1, 0, &[Team::Radiant, Team::Radiant]);
+        world.rng = crate::game::MatchRng::new(&[seed; 32], 1);
+        let at = world.transform.get(shrine).expect("standing").pos;
+        let (standing, banished) = (hero(&world, 0), hero(&world, 1));
+        place(&mut world, standing, at + Vec2::from_ints(85, 0));
+        place(&mut world, banished, at + Vec2::from_ints(0, 85));
+        banish(&mut world, banished, 2 * SHRINE_COUNTDOWN_TICKS);
+        let (_, events) =
+            until(&mut world, 2 * SHRINE_COUNTDOWN_TICKS, is_gathered).expect("gathered");
+        assert_eq!(
+            gathered(&events).and_then(|(_, _, by)| by),
+            Some(wire_id(standing)),
+            "seed {seed}"
+        );
+    }
+}
+
 #[test]
 fn the_mid_only_map_stands_no_objective_and_its_heroes_hold_no_hidden_slot() {
     for (map, objectives) in [

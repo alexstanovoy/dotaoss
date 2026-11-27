@@ -43,7 +43,8 @@ impl World {
     }
 
     /// Runs the standing-zone countdown an entity keeps one tick: on while
-    /// the heroes of its side alone stand within its radius, back down
+    /// the heroes of its side alone stand within its radius (a hero banished
+    /// out of the world stands in none; a Cycloned one still does), back down
     /// otherwise (contested, empty, or the other side's alone), and taken up
     /// by a side standing there alone once it is back at zero. Answers the
     /// side it ran out for this tick, starting it afresh.
@@ -65,6 +66,7 @@ impl World {
             let standing = self.kind.get(unit) == Some(&UnitKind::Hero)
                 && self.illusion.get(unit).is_none()
                 && self.alive(unit)
+                && !self.is_out_of_world(unit)
                 && counts(self, unit)
                 && self
                     .pos(unit)
@@ -105,7 +107,7 @@ impl World {
     }
 
     /// A side gathered a Shrine: the experience of this activation goes to
-    /// one of its heroes standing in it, drawn at random, and to its hero
+    /// one of its heroes standing in it in the world, drawn at random, and to its hero
     /// with the least experience but that one [PN 7.38, 7.33c], and both
     /// sides are told.
     fn gather_shrine(&mut self, shrine: Entity, side: Team) {
@@ -124,6 +126,7 @@ impl World {
                 seat.team == side
                     && seat.unit.is_some_and(|hero| {
                         self.alive(hero)
+                            && !self.is_out_of_world(hero)
                             && self
                                 .pos(hero)
                                 .is_some_and(|pos| pos.within(at, zone.radius))
