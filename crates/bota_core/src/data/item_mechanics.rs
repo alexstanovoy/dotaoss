@@ -2064,6 +2064,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ItemDef {
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_METAMORPHIC_MANDIBLE, "duration"),
+            potent_ticks: int(&ITEM_METAMORPHIC_MANDIBLE, "apply_curio_bonus_duration") != 0,
             basic_dispel: true,
             ..ItemModifier::buff(
                 EffectId(126),
@@ -2201,6 +2202,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ItemDef {
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_IDOL_OF_SCREEAUK, "duration"),
+            potent_ticks: int(&ITEM_IDOL_OF_SCREEAUK, "apply_curio_bonus_duration") != 0,
             basic_dispel: true,
             ..ItemModifier::buff(
                 EffectId(182),
@@ -2297,7 +2299,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ItemDef {
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_MINOTAUR_HORN, "duration"),
-            potent_ticks: true,
+            potent_ticks: int(&ITEM_MINOTAUR_HORN, "apply_curio_bonus_duration") != 0,
             debuff_immune: true,
             ..ItemModifier::buff(
                 crate::ITEM_DEBUFF_IMMUNITY_EFFECT,

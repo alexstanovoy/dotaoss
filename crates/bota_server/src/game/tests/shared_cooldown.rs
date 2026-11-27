@@ -144,4 +144,10 @@ fn spirit_bear_active_inventory_ticks_and_recharges_at_the_full_rate() {
     assert_eq!(slot_of(&fixture.world, bear, 0).unwrap().cooldown, 88);
     assert_eq!(slot_of(&fixture.world, bear, 0).unwrap().charges, 1);
     assert_eq!(slot_of(&fixture.world, bear, 1).unwrap().cooldown, 88);
+
+    let fountain = fixture.world.map.fountains[0] + bota_proto::Vec2::from_ints(200, 0);
+    fixture.world.transform.get_mut(bear).unwrap().pos = fountain;
+    fixture.world.inventory.get_mut(bear).unwrap().slots[2] = Some(fresh_stack(ItemId::BOTTLE, 0));
+    fixture.step(rules::TICKS_PER_SECOND + 1);
+    assert_eq!(slot_of(&fixture.world, bear, 2).unwrap().charges, 3);
 }

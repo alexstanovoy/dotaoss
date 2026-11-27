@@ -262,6 +262,23 @@ pub struct NeutralItemsState {
     pub trample_next: Vec<(Entity, u32)>,
 }
 
+impl NeutralItemsState {
+    pub(super) fn curio_bonus(&self, slot: SlotId) -> i32 {
+        self.curio_boost
+            .iter()
+            .find_map(|&(owner, bonus)| (owner == slot).then_some(bonus))
+            .unwrap_or(0)
+    }
+
+    fn equipped_potency(&self, equipped: crate::game::NeutralSlot) -> i32 {
+        let evolved = item_def(equipped.enchantment.id).map_or(0, |def| {
+            def.carried_at(false, equipped.enchantment.level)
+                .bonus_potency_pct
+        });
+        100 + self.curio_bonus(equipped.artifact.owner) + evolved
+    }
+}
+
 // The neutral extension predates the general Vec hash and uses 32-bit counts.
 fn hash_entries<T: StateHash>(entries: &[T], fnv: &mut Fnv) {
     fnv.u32(entries.len() as u32);
@@ -521,13 +538,9 @@ impl World {
         if self.wears_illusion(entity) {
             return 0;
         }
-        self.owner.get(entity).map_or(0, |slot| {
-            self.neutral_items_rt
-                .curio_boost
-                .iter()
-                .find_map(|(owner, bonus)| (owner == slot).then_some(*bonus))
-                .unwrap_or(0)
-        })
+        self.owner
+            .get(entity)
+            .map_or(0, |&slot| self.neutral_items_rt.curio_bonus(slot))
     }
 
     /// Neutral artifact potency multiplier in percent (`100` = nominal, `120` with Evolved,
@@ -1937,16 +1950,20 @@ impl World {
         if taken <= 0 || removal {
             return taken;
         }
-        let Some(def) = inventory
-            .get(target)
-            .and_then(|b| item_def(b.neutral?.artifact.id))
-        else {
+        let Some(equipped) = inventory.get(target).and_then(|bag| bag.neutral) else {
+            return taken;
+        };
+        let Some(def) = item_def(equipped.artifact.id) else {
             return taken;
         };
         match def.id {
             SAFETY_BUBBLE if enemy => {
-                // Armed before the first item tick of its carrier: at its uncharmed size.
-                let unarmed = def.value_int("shield").max(0) * BUBBLE_SCALE;
+                let potency = rt.equipped_potency(equipped);
+                let unarmed = def.curio_value(
+                    "shield",
+                    def.value_int("shield").max(0) * BUBBLE_SCALE,
+                    potency,
+                );
                 let entry = rt.ensure_safety_bubble(target, unarmed, tick);
                 let soak = bubble_soak(taken, entry.left);
                 entry.left -= soak;
@@ -1954,7 +1971,11 @@ impl World {
                 taken -= soak / BUBBLE_SCALE;
             }
             PROPHETS_PENDULUM if illusion.get(target).is_none() => {
-                let delay_pct = i64::from(def.value_int("delay_pct").clamp(0, 99));
+                let potency = rt.equipped_potency(equipped);
+                let delay_pct = i64::from(
+                    def.curio_value("delay_pct", def.value_int("delay_pct"), potency)
+                        .clamp(0, 99),
+                );
                 // Under `taken`, an `i32` itself.
                 let delayed = (i64::from(taken) * delay_pct / 100) as i32;
                 if delayed > 0 {

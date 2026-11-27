@@ -431,6 +431,9 @@ impl World {
         self.neutral_ai.remove(on);
         self.lane_ai.remove(on);
         self.target.remove(on);
+        self.remove_modifiers_where(on, crate::game::RemovalReason::Replaced, |held| {
+            matches!(held.kind, ModifierKind::Dominated { .. })
+        });
         self.set_order(on, UnitOrder::Stand);
         self.call_off_aims(on, |team| team == side);
         self.put_item_modifier(user, item, on, ModifierKind::Dominated { overlord }, None);
