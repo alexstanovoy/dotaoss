@@ -213,7 +213,8 @@ pub enum RejectReason {
     /// The item has no charges left to spend.
     NoCharges,
     /// The item has come out of the backpack and is not working yet, or a
-    /// mana item has nothing to fill.
+    /// mana item has nothing to fill; or the order says it was given on the
+    /// view of a tick the match has not reached.
     NotReady,
     /// The order named a unit this seat does not drive.
     NotYourUnit,

@@ -201,3 +201,22 @@ fn purchases_given_on_one_tick_all_take_effect() {
         gold - 2 * cost(ItemId::MANGO) - cost(ItemId::CLARITY)
     );
 }
+
+#[test]
+fn an_order_given_on_a_view_of_a_tick_still_to_come_is_refused_as_not_ready() {
+    let cfg = config();
+    let world = World::for_match(&cfg, cfg.rng());
+    let mut line = DelayLine::new(&cfg, &[]).expect("no delay");
+    for seen in [world.tick + 1, world.tick + 50, u32::MAX] {
+        assert_eq!(
+            line.give(&world, hero_order(1, walk(1)), Some(seen)),
+            Err(RejectReason::NotReady),
+            "seen {seen} on tick {}",
+            world.tick
+        );
+    }
+    assert_eq!(
+        line.give(&world, hero_order(2, walk(2)), Some(world.tick)),
+        Ok(())
+    );
+}

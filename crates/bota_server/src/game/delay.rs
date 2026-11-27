@@ -182,7 +182,11 @@ impl DelayLine {
         seen: Option<u32>,
         connection: Option<bota_proto::PlayerId>,
     ) -> Result<(), RejectReason> {
-        // The one door of a seat's orders: no ground off the map goes further.
+        // The one door of a seat's orders: no ground off the map goes further,
+        // and no order given on a view of a tick the world has not reached.
+        if seen.is_some_and(|seen| seen > world.tick) {
+            return Err(RejectReason::NotReady);
+        }
         let ability = world.stamp_ability_order(cmd, seen)?;
         cmd.order =
             world.resolve_order_slots(cmd.slot, cmd.unit, bota_core::order_on_map(cmd.order))?;

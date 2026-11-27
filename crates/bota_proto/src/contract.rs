@@ -286,7 +286,9 @@
 //! [`WorldView::order_delays`](crate::WorldView::order_delays), how many ticks
 //! past `T + 1` the latest such order of each of its seats took effect: in
 //! lockstep the configured delay, in realtime whatever the line and the
-//! client's own thinking cost. An order without `seen` measures nothing.
+//! client's own thinking cost. An order without `seen` measures nothing, and
+//! one whose `seen` names a tick the match has not reached is refused as
+//! [`NotReady`](crate::RejectReason::NotReady).
 //!
 //! # What a side is told of the other's Glyph
 //!

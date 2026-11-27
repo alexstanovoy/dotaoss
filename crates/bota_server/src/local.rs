@@ -425,10 +425,6 @@ impl LocalMatch {
         for ((stream, (&slot, &team)), given) in seats.zip(orders) {
             for order in given.iter() {
                 let (unit, order_given) = self.handles.heard(team, order.unit, order.order);
-                debug_assert!(
-                    order.seen <= self.world.tick,
-                    "a seat cannot have seen the future"
-                );
                 let cmd = Command {
                     slot,
                     unit,

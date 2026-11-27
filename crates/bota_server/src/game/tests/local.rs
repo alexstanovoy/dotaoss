@@ -171,3 +171,58 @@ fn calls_use_team_handles_on_the_stream_and_world_handles_on_the_tape() {
         }),
     );
 }
+
+/// A caller's order that says it was given on a view of a tick still to come
+/// is answered as a network seat's would be, in any build: refused as
+/// `NotReady`, the match going on.
+#[test]
+fn a_local_order_from_a_view_still_to_come_is_refused_and_the_match_goes_on() {
+    use bota_proto::RejectReason;
+    let cfg = mid_config();
+    let (mut local, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a match");
+    let hero = local.hero_of(0).expect("standing");
+    let from = local.world().pos(hero).expect("standing");
+    let walk = Order::Move {
+        target: Target::Pos(from + Vec2::from_ints(300, 0)),
+    };
+    let refusals = |stream: &[ServerMsg]| -> Vec<(u32, RejectReason)> {
+        stream
+            .iter()
+            .filter_map(|msg| match msg {
+                ServerMsg::OrderRejected { seq, reason } => Some((*seq, *reason)),
+                _ => None,
+            })
+            .collect()
+    };
+    for (seq, seen) in [(1, local.tick() + 50), (2, u32::MAX)] {
+        let order = OutgoingOrder {
+            seq,
+            unit: None,
+            order: walk,
+            seen,
+            queue: false,
+        };
+        let tick = local.tick();
+        let streams = local.step(&[&[order], &[]]).expect("a step");
+        assert_eq!(refusals(&streams[0]), [(seq, RejectReason::NotReady)]);
+        assert_eq!(local.tick(), tick + 1, "the match went on");
+    }
+    assert_eq!(local.world().pos(hero), Some(from), "nothing walked it");
+    let order = OutgoingOrder {
+        seq: 3,
+        unit: None,
+        order: walk,
+        seen: local.tick(),
+        queue: false,
+    };
+    let streams = local.step(&[&[order], &[]]).expect("a step");
+    assert_eq!(refusals(&streams[0]), []);
+    for _ in 0..5 {
+        local.step(&[&[], &[]]).expect("a step");
+    }
+    assert_ne!(
+        local.world().pos(hero),
+        Some(from),
+        "an order of now walks it"
+    );
+}
