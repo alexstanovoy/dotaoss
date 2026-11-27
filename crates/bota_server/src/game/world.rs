@@ -1796,16 +1796,17 @@ impl World {
             self.clock().saturating_add(self.clock_shift.day),
             self.schedule(),
         );
-        if self.has_eclipse_night()
-            || self
-                .entities
-                .iter()
-                .any(|e| self.alive(e) && self.has_effect(e, bota_proto::EffectId::DARK_ASCENSION))
-        {
-            tod.night = true;
-        }
         if self.dawnbreaker.solar_day_until > self.tick {
             tod.night = false;
+        } else if !tod.night {
+            tod.night = self.has_eclipse_night()
+                || self.modifiers.iter().any(|(entity, modifiers)| {
+                    modifiers
+                        .active()
+                        .any(|held| held.kind.effect_id() == bota_proto::EffectId::DARK_ASCENSION)
+                        && self.entities.contains(entity)
+                        && self.alive(entity)
+                });
         }
         tod
     }
