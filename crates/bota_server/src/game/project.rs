@@ -1928,7 +1928,8 @@ impl World {
                         .ensnare_reel_in_slot(entity, index)
                         .and_then(|extra| book.slot(extra))
                         .is_some_and(|held| held.auto_cast)));
-        let learnable = ability.id != AbilityId::SONG_OF_THE_SIREN_CANCEL
+        let learnable = self.may_learn_directly(entity)
+            && ability.id != AbilityId::SONG_OF_THE_SIREN_CANCEL
             && level.is_some_and(|level| book.can_raise(index, level));
         let mut view = ability_view(ability, on, learnable, mana_rate, upgrades);
         view.max_level = book.max_level(ability.id);

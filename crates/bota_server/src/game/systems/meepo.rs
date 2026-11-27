@@ -475,10 +475,12 @@ impl World {
             .map(|held| (held.id, held.level))
             .collect();
         let talents = source.talents;
+        let attribute_bonus = source.attribute_bonus;
         let Some(book) = self.abilities.get(clone) else {
             return;
         };
         let stale = book.talents != talents
+            || book.attribute_bonus != attribute_bonus
             || ranks
                 .iter()
                 .zip(&book.slots)
@@ -488,6 +490,7 @@ impl World {
         }
         if let Some(book) = self.abilities.get_mut(clone) {
             book.talents = talents;
+            book.attribute_bonus = attribute_bonus;
             for (held, &(id, rank)) in book.slots.iter_mut().zip(&ranks) {
                 if held.id == id {
                     held.level = rank;

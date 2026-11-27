@@ -1,4 +1,4 @@
-use super::readiness::{copied_bag, illusion};
+use super::readiness::{copied_bag, has_bag, has_hero_bag, illusion};
 use super::{OrderContext, UnknownReason, Verdict, item_in};
 use bota_proto::{ItemId, ItemSlot, ItemView, RejectReason, Target, UnitKind, UnitView};
 
@@ -89,8 +89,8 @@ impl OrderContext<'_> {
 
     fn receives(&self, body: &UnitView, item: ItemId) -> bool {
         bota_core::may_receive_item(
-            matches!(body.kind, UnitKind::Hero | UnitKind::Courier) && !copied_bag(self.view, body),
-            body.kind == UnitKind::Hero && !illusion(body),
+            has_bag(body) && !copied_bag(self.view, body),
+            has_hero_bag(body),
             item,
         )
     }

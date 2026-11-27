@@ -2568,7 +2568,7 @@ fn learn_order_client_and_server_agree_on_illusion_and_level_gates() {
     };
     assert_eq!(
         compare_for(local.clone(), Some(ill_handle), learn0, false),
-        Verdict::Illegal(bota_proto::RejectReason::CannotLearn)
+        Verdict::Illegal(bota_proto::RejectReason::NotAHero)
     );
     assert_eq!(compare(local.clone(), learn0, false), Verdict::Legal);
     assert_eq!(
@@ -2673,4 +2673,584 @@ fn visible_leash_refuses_root_disabled_item_on_client_and_server() {
         )),
         "server must refuse Blink Dagger while leashed: {stream:?}"
     );
+}
+
+fn ability_slot_of(local: &LocalMatch, unit: Entity, id: bota_proto::AbilityId) -> AbilitySlot {
+    let idx = local
+        .world()
+        .abilities
+        .get(unit)
+        .expect("book")
+        .slots
+        .iter()
+        .position(|held| held.id == id)
+        .expect("ability present");
+    AbilitySlot(u8::try_from(idx).expect("slot index"))
+}
+
+fn match_for_hero_with_boot(hero: HeroId, levels: u8) -> (LocalMatch, Vec<ServerMsg>, Entity) {
+    let mut cfg = mid_config();
+    cfg.cheats = true;
+    cfg.picks[0].hero = hero;
+    let (mut local, mut boot) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("match");
+    if levels > 0 {
+        let stream = send(
+            &mut local,
+            Order::Cheat {
+                cheat: Cheat::Levels { count: levels },
+            },
+            1,
+        );
+        assert!(!is_rejected(&stream));
+    }
+    let hero = local.hero_of(0).expect("hero");
+    (local, boot.remove(0), hero)
+}
+
+fn match_for_hero(hero: HeroId, levels: u8) -> (LocalMatch, Entity) {
+    let (local, _, hero) = match_for_hero_with_boot(hero, levels);
+    (local, hero)
+}
+
+fn assert_specialist_verdict(
+    local: &mut LocalMatch,
+    unit: Entity,
+    order: Order,
+    expected: Verdict,
+) {
+    let handle = local.handle_of(0, unit).expect("unit handle");
+    let view = snapshot(local);
+    let player = view.players.iter().find(|p| p.slot == SlotId(0)).unwrap();
+    let client = ctx(local, &view, player, true).check(Some(handle), order, false);
+    assert_eq!(client, expected, "client verdict for {order:?}");
+    let server = local
+        .world()
+        .validate_order(SlotId(0), Some(crate::game::wire_id(unit)), &order);
+    match expected {
+        Verdict::Legal => assert_eq!(server, Ok(()), "server must accept {order:?}"),
+        Verdict::Illegal(reason) => {
+            assert_eq!(server, Err(reason), "server must reject {order:?}");
+        }
+        Verdict::Unknown(_) => {}
+    }
+}
+
+#[test]
+fn illusion_and_clone_cannot_learn() {
+    // 1. Meepo clone cannot learn abilities, talents, or attribute bonus; main syncs bonus.
+    let (mut local, hero) = match_for_hero(HeroId::MEEPO, 10);
+    let dws = ability_slot_of(&local, hero, bota_proto::AbilityId::DIVIDED_WE_STAND);
+    assert!(!is_rejected(&send(
+        &mut local,
+        Order::Learn { slot: dws },
+        2
+    )));
+    let _ = local.step(&[&[], &[]]).expect("step");
+    let clone = local
+        .world()
+        .entities
+        .iter()
+        .find(|&e| {
+            matches!(
+                local.world().hero_body_role.get(e),
+                Some(crate::game::HeroBodyRole::MeepoClone { .. })
+            )
+        })
+        .expect("meepo clone");
+    for order in [
+        Order::Learn {
+            slot: AbilitySlot(0),
+        },
+        Order::LearnTalent {
+            talent: TalentSlot(0),
+        },
+        Order::LearnAttributeBonus,
+    ] {
+        assert_specialist_verdict(
+            &mut local,
+            clone,
+            order,
+            Verdict::Illegal(RejectReason::NotAHero),
+        );
+    }
+    assert!(!local.world_mut().learn_attribute_bonus(clone));
+    assert_eq!(
+        local.world().abilities.get(clone).unwrap().attribute_bonus,
+        0
+    );
+    assert!(!is_rejected(&send(
+        &mut local,
+        Order::LearnAttributeBonus,
+        3
+    )));
+    let _ = local.step(&[&[], &[]]).expect("sync clone bonus");
+    assert_eq!(
+        local.world().abilities.get(hero).unwrap().attribute_bonus,
+        1
+    );
+    assert_eq!(
+        local.world().abilities.get(clone).unwrap().attribute_bonus,
+        1,
+        "follow_main_meepo must sync attribute_bonus to clones"
+    );
+
+    // 2. Tempest Double cannot learn abilities, talents, or attribute bonus.
+    let (mut local, arc) = match_for_hero(HeroId::ARC_WARDEN, 10);
+    let td = ability_slot_of(&local, arc, bota_proto::AbilityId::TEMPEST_DOUBLE);
+    assert!(!is_rejected(&send(
+        &mut local,
+        Order::Learn { slot: td },
+        2
+    )));
+    let pos = local.world().pos(arc).expect("arc pos") + Vec2::from_ints(150, 0);
+    assert!(!is_rejected(&send(
+        &mut local,
+        Order::Cast {
+            slot: td,
+            target: Target::Pos(pos),
+        },
+        3,
+    )));
+    for _ in 0..20 {
+        let _ = local.step(&[&[], &[]]).expect("step");
+    }
+    let double = local
+        .world()
+        .entities
+        .iter()
+        .find(|&e| {
+            matches!(
+                local.world().hero_body_role.get(e),
+                Some(crate::game::HeroBodyRole::TempestDouble { .. })
+            )
+        })
+        .expect("tempest double");
+    for order in [
+        Order::Learn {
+            slot: AbilitySlot(0),
+        },
+        Order::LearnTalent {
+            talent: TalentSlot(0),
+        },
+        Order::LearnAttributeBonus,
+    ] {
+        assert_specialist_verdict(
+            &mut local,
+            double,
+            order,
+            Verdict::Illegal(RejectReason::NotAHero),
+        );
+    }
+
+    // 3. Illusion cannot learn abilities (even out-of-bounds slots), talents, or attribute bonus.
+    let (mut local, sf) = match_for_hero(HeroId::SHADOW_FIEND, 10);
+    let pos = local.world().pos(sf).expect("sf pos") + Vec2::from_ints(150, 0);
+    let ill = super::illusions::stand_in_illusion(local.world_mut(), sf, pos);
+    let _ = local.step(&[&[], &[]]).expect("step");
+    for order in [
+        Order::Learn {
+            slot: AbilitySlot(0),
+        },
+        Order::Learn {
+            slot: AbilitySlot(20),
+        },
+        Order::LearnTalent {
+            talent: TalentSlot(0),
+        },
+        Order::LearnAttributeBonus,
+    ] {
+        assert_specialist_verdict(
+            &mut local,
+            ill,
+            order,
+            Verdict::Illegal(RejectReason::NotAHero),
+        );
+    }
+}
+
+#[test]
+fn substituted_brewmaster_rejects_orders() {
+    let (mut local, hero) = match_for_hero(HeroId::BREWMASTER, 6);
+    let split = ability_slot_of(&local, hero, bota_proto::AbilityId::PRIMAL_SPLIT);
+    assert!(!is_rejected(&send(
+        &mut local,
+        Order::Learn { slot: split },
+        2
+    )));
+    assert!(!is_rejected(&send(
+        &mut local,
+        Order::Cast {
+            slot: split,
+            target: Target::None,
+        },
+        3,
+    )));
+    for _ in 0..45 {
+        if local.world().specialist_substituted(hero) {
+            break;
+        }
+        let _ = local.step(&[&[], &[]]).expect("step");
+    }
+    assert!(
+        local.world().specialist_substituted(hero),
+        "Brewmaster must be substituted during Primal Split"
+    );
+    let target_pos = Vec2::from_ints(5000, 5000);
+    let walk = Order::Move {
+        target: Target::Pos(target_pos),
+    };
+    assert_eq!(
+        local.world().validate_order(SlotId(0), None, &walk),
+        Err(RejectReason::HeroDead)
+    );
+    assert_eq!(
+        local.world().validate_order(
+            SlotId(0),
+            None,
+            &Order::Attack {
+                target: Target::Pos(target_pos),
+            },
+        ),
+        Err(RejectReason::HeroDead)
+    );
+    assert_eq!(
+        local.world().validate_order(
+            SlotId(0),
+            None,
+            &Order::Learn {
+                slot: AbilitySlot(0),
+            },
+        ),
+        Err(RejectReason::HeroDead)
+    );
+    let stream = send(&mut local, walk, 50);
+    assert!(
+        stream.iter().any(|msg| matches!(
+            msg,
+            ServerMsg::OrderRejected {
+                seq: 50,
+                reason: RejectReason::HeroDead
+            }
+        )),
+        "substituted Brewmaster must emit OrderRejected(HeroDead), not drop silently: {stream:?}"
+    );
+    // Cheats targeting None still reach the substituted hero, and Brewlings accept orders.
+    assert_eq!(
+        local.world().validate_order(
+            SlotId(0),
+            None,
+            &Order::Cheat {
+                cheat: Cheat::Gold { amount: 100 },
+            },
+        ),
+        Ok(())
+    );
+    let brewling = local
+        .world()
+        .entities
+        .iter()
+        .find(|&e| {
+            matches!(
+                local.world().hero_body_role.get(e),
+                Some(crate::game::HeroBodyRole::PrimalSplitSpirit { .. })
+            )
+        })
+        .expect("brewling");
+    let brewling_handle = local.handle_of(0, brewling).expect("brewling handle");
+    let given = OutgoingOrder {
+        seq: 51,
+        unit: Some(brewling_handle),
+        order: walk,
+        queue: false,
+        seen: local.tick(),
+    };
+    let brew_stream = local.step(&[&[given], &[]]).expect("step").remove(0);
+    assert!(!is_rejected(&brew_stream), "Brewling accepts Move");
+}
+
+#[test]
+fn client_order_legality_matches_server_on_specialists() {
+    // 1. Tempest Double: Sell, Swap, Put, Take(loot), Disassemble, SetCombineLock all refused,
+    // and ClientSession::ingest (`own_hero_claims`) accepts a visible own Tempest Double.
+    let (mut local, boot, arc) = match_for_hero_with_boot(HeroId::ARC_WARDEN, 6);
+    let info = boot
+        .into_iter()
+        .find_map(|msg| match msg {
+            ServerMsg::MatchStart { info } => Some(info),
+            _ => None,
+        })
+        .expect("match start");
+    let mut session = bota_client_core::ClientSession::seat(
+        bota_client_core::MatchStatic::new(&info).expect("statics"),
+        SlotId(0),
+        None,
+        bota_client_core::SessionOptions {
+            ack: bota_client_core::AckPolicy::Never,
+            ..bota_client_core::SessionOptions::default()
+        },
+    )
+    .expect("session");
+    let arcane = bota_core::item_by_key("item_arcane_boots").expect("arcane boots");
+    assert!(!is_rejected(&send(
+        &mut local,
+        Order::Cheat {
+            cheat: Cheat::Item { item: arcane },
+        },
+        2,
+    )));
+    let td = ability_slot_of(&local, arc, bota_proto::AbilityId::TEMPEST_DOUBLE);
+    assert!(!is_rejected(&send(
+        &mut local,
+        Order::Learn { slot: td },
+        3
+    )));
+    let pos = local.world().pos(arc).expect("arc pos") + Vec2::from_ints(120, 0);
+    assert!(!is_rejected(&send(
+        &mut local,
+        Order::Cast {
+            slot: td,
+            target: Target::Pos(pos),
+        },
+        4,
+    )));
+    for _ in 0..20 {
+        let _ = local.step(&[&[], &[]]).expect("step");
+    }
+    let double = local
+        .world()
+        .entities
+        .iter()
+        .find(|&e| {
+            matches!(
+                local.world().hero_body_role.get(e),
+                Some(crate::game::HeroBodyRole::TempestDouble { .. })
+            )
+        })
+        .expect("tempest double");
+    let loot_pos = local.world().pos(double).expect("double pos") + Vec2::from_ints(60, 0);
+    let loot = local.world_mut().lay_loot(
+        crate::game::ItemStack::bought(ItemId::IRON_BRANCH, SlotId(0), 0).expect("branch"),
+        loot_pos,
+    );
+    local.world_mut().settle();
+    let _ = local.step(&[&[], &[]]).expect("step");
+    let loot_handle = local.handle_of(0, loot).expect("loot handle");
+    let loot_wire = crate::game::wire_id(loot);
+    let double_handle = local.handle_of(0, double).expect("double handle");
+    let view = snapshot(&mut local);
+    session
+        .ingest(ServerMsg::Snapshot { view: view.clone() }, &mut ())
+        .expect("own_hero_claims must accept visible own Tempest Double");
+    let player = view.players.iter().find(|p| p.slot == SlotId(0)).unwrap();
+    let context = ctx(&local, &view, player, true);
+    for (client_order, server_order, reason) in [
+        (
+            Order::Sell { slot: ItemSlot(0) },
+            Order::Sell { slot: ItemSlot(0) },
+            RejectReason::ItemRestricted,
+        ),
+        (
+            Order::Swap {
+                from: ItemSlot(0),
+                to: ItemSlot(1),
+            },
+            Order::Swap {
+                from: ItemSlot(0),
+                to: ItemSlot(1),
+            },
+            RejectReason::ItemRestricted,
+        ),
+        (
+            Order::Put {
+                slot: ItemSlot(0),
+                target: Target::None,
+            },
+            Order::Put {
+                slot: ItemSlot(0),
+                target: Target::None,
+            },
+            RejectReason::ItemRestricted,
+        ),
+        (
+            Order::Take {
+                target: Target::Unit(loot_handle),
+            },
+            Order::Take {
+                target: Target::Unit(loot_wire),
+            },
+            RejectReason::WrongTargetKind,
+        ),
+        (
+            Order::Disassemble { slot: ItemSlot(0) },
+            Order::Disassemble { slot: ItemSlot(0) },
+            RejectReason::ItemRestricted,
+        ),
+        (
+            Order::SetCombineLock {
+                slot: ItemSlot(0),
+                locked: true,
+            },
+            Order::SetCombineLock {
+                slot: ItemSlot(0),
+                locked: true,
+            },
+            RejectReason::ItemRestricted,
+        ),
+    ] {
+        assert_eq!(
+            context.check(Some(double_handle), client_order, false),
+            Verdict::Illegal(reason),
+            "client TempestDouble {client_order:?}"
+        );
+        assert_eq!(
+            local.world().validate_order(
+                SlotId(0),
+                Some(crate::game::wire_id(double)),
+                &server_order,
+            ),
+            Err(reason),
+            "server TempestDouble {server_order:?}"
+        );
+    }
+
+    // 2. Spirit Bear: Put, Take(loot), receiving from Druid, and ally-give Tango all Legal.
+    let (mut local, druid) = match_for_hero(HeroId::LONE_DRUID, 4);
+    for (seq, item) in [(2, ItemId::IRON_BRANCH), (3, ItemId::TANGO)] {
+        assert!(!is_rejected(&send(
+            &mut local,
+            Order::Cheat {
+                cheat: Cheat::Item { item },
+            },
+            seq,
+        )));
+    }
+    let summon = ability_slot_of(&local, druid, bota_proto::AbilityId::SPIRIT_BEAR);
+    if local
+        .world()
+        .carried_level(druid, bota_proto::AbilityId::SPIRIT_BEAR)
+        == 0
+    {
+        assert!(!is_rejected(&send(
+            &mut local,
+            Order::Learn { slot: summon },
+            4,
+        )));
+    }
+    assert!(!is_rejected(&send(
+        &mut local,
+        Order::Cast {
+            slot: summon,
+            target: Target::None,
+        },
+        5,
+    )));
+    for _ in 0..20 {
+        let _ = local.step(&[&[], &[]]).expect("step");
+    }
+    let bear = local
+        .world()
+        .entities
+        .iter()
+        .find(|&e| {
+            matches!(
+                local.world().hero_body_role.get(e),
+                Some(crate::game::HeroBodyRole::SpiritBear { .. })
+            )
+        })
+        .expect("spirit bear");
+    local
+        .world_mut()
+        .inventory
+        .get_mut(bear)
+        .expect("bear bag")
+        .slots[0] = crate::game::ItemStack::bought(ItemId::IRON_BRANCH, SlotId(0), 0);
+    let loot_pos = local.world().pos(bear).expect("bear pos") + Vec2::from_ints(60, 0);
+    let bear_loot = local.world_mut().lay_loot(
+        crate::game::ItemStack::bought(ItemId::IRON_BRANCH, SlotId(0), 0).expect("branch"),
+        loot_pos,
+    );
+    local.world_mut().settle();
+    let _ = local.step(&[&[], &[]]).expect("step");
+    let bear_handle = local.handle_of(0, bear).expect("bear handle");
+    let druid_handle = local.handle_of(0, druid).expect("druid handle");
+    let bear_loot_handle = local.handle_of(0, bear_loot).expect("loot handle");
+    let view = snapshot(&mut local);
+    let player = view.players.iter().find(|p| p.slot == SlotId(0)).unwrap();
+    let context = ctx(&local, &view, player, true);
+    let druid_checks = [
+        (
+            bear,
+            bear_handle,
+            Order::Put {
+                slot: ItemSlot(0),
+                target: Target::None,
+            },
+            Order::Put {
+                slot: ItemSlot(0),
+                target: Target::None,
+            },
+        ),
+        (
+            bear,
+            bear_handle,
+            Order::Put {
+                slot: ItemSlot(0),
+                target: Target::Unit(druid_handle),
+            },
+            Order::Put {
+                slot: ItemSlot(0),
+                target: Target::Unit(crate::game::wire_id(druid)),
+            },
+        ),
+        (
+            bear,
+            bear_handle,
+            Order::Take {
+                target: Target::Unit(bear_loot_handle),
+            },
+            Order::Take {
+                target: Target::Unit(crate::game::wire_id(bear_loot)),
+            },
+        ),
+        (
+            druid,
+            druid_handle,
+            Order::Put {
+                slot: ItemSlot(0),
+                target: Target::Unit(bear_handle),
+            },
+            Order::Put {
+                slot: ItemSlot(0),
+                target: Target::Unit(crate::game::wire_id(bear)),
+            },
+        ),
+        (
+            druid,
+            druid_handle,
+            Order::Use {
+                slot: ItemSlot(1),
+                target: Target::Unit(bear_handle),
+            },
+            Order::Use {
+                slot: ItemSlot(1),
+                target: Target::Unit(crate::game::wire_id(bear)),
+            },
+        ),
+    ];
+    for (unit, handle, client_order, server_order) in druid_checks {
+        assert_eq!(
+            context.check(Some(handle), client_order, false),
+            Verdict::Legal,
+            "client SpiritBear {client_order:?}"
+        );
+        assert_eq!(
+            local.world().validate_order(
+                SlotId(0),
+                Some(crate::game::wire_id(unit)),
+                &server_order
+            ),
+            Ok(()),
+            "server SpiritBear {server_order:?}"
+        );
+    }
 }

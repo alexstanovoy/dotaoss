@@ -51,6 +51,28 @@ pub(super) fn copied_bag(view: &WorldView, unit: &UnitView) -> bool {
     illusion(unit) || clone_body(view, unit)
 }
 
+/// Whether `unit` is a non-hero specialist body that carries a hero-grade physical inventory
+/// (Lone Druid's Spirit Bear).
+pub(super) fn spirit_bear(unit: &UnitView) -> bool {
+    unit.kind == UnitKind::CreepNeutral
+        && unit
+            .abilities
+            .iter()
+            .take(bota_proto::limits::MAX_ABILITY_SLOTS)
+            .any(|ability| bota_core::carries_hero_bag(ability.id))
+}
+
+/// Whether `unit` carries an inventory bag (`Hero`, `Courier`, or Spirit Bear).
+pub(super) fn has_bag(unit: &UnitView) -> bool {
+    matches!(unit.kind, UnitKind::Hero | UnitKind::Courier) || spirit_bear(unit)
+}
+
+/// Whether `unit` counts as a hero-grade bag for receiving hero-only items (`Hero` non-illusion
+/// or Spirit Bear), matching server `World::may_receive_item`.
+pub(super) fn has_hero_bag(unit: &UnitView) -> bool {
+    (unit.kind == UnitKind::Hero && !illusion(unit)) || spirit_bear(unit)
+}
+
 pub(super) fn knows_ability(unit: &UnitView, id: AbilityId) -> bool {
     unit.abilities
         .iter()

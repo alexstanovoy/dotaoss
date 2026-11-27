@@ -562,13 +562,24 @@ pub fn learn_group(id: AbilityId) -> AbilityId {
 const LEARN_SCHEDULES: &[(AbilityId, u8, u8)] = &[crate::heroes::meepo::DIVIDED_WE_STAND_LEARNING];
 
 /// Abilities whose holder fields clone bodies of its own hero: heroes of its seat that are no
-/// illusions and hold the ability as the main does (Divided We Stand's Meepos).
-const CLONE_BODY_ABILITIES: &[AbilityId] = &[AbilityId::DIVIDED_WE_STAND];
+/// illusions and hold the ability as the main does (Divided We Stand's Meepos, Arc Warden's
+/// Tempest Double).
+const CLONE_BODY_ABILITIES: &[AbilityId] =
+    &[AbilityId::DIVIDED_WE_STAND, AbilityId::TEMPEST_DOUBLE];
 
 /// Whether a hero holding `id` may stand beside clone bodies of itself, so a seat's view may
 /// show more than one of its hero.
 pub fn fields_clone_bodies(id: AbilityId) -> bool {
     CLONE_BODY_ABILITIES.contains(&id)
+}
+
+/// Abilities carried by a non-hero unit whose own bag counts as a hero-grade physical inventory
+/// (Lone Druid's Spirit Bear).
+const HERO_BAG_NON_HERO_ABILITIES: &[AbilityId] = &[AbilityId::SPIRIT_BEAR_RETURN];
+
+/// Whether a non-hero unit holding `id` carries a hero-grade physical inventory.
+pub fn carries_hero_bag(id: AbilityId) -> bool {
+    HERO_BAG_NON_HERO_ABILITIES.contains(&id)
 }
 
 /// The hero level one more level of an ability waits for.

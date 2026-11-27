@@ -1975,6 +1975,17 @@ impl World {
         true
     }
 
+    /// Whether `entity` is a primary hero body eligible to spend skill or talent points
+    /// (excluding illusions, Tempest Doubles, Meepo Clones, and non-heroes).
+    pub(crate) fn may_learn_directly(&self, entity: Entity) -> bool {
+        self.kind.get(entity) == Some(&bota_proto::UnitKind::Hero)
+            && !self.wears_illusion(entity)
+            && matches!(
+                self.hero_body_role.get(entity),
+                None | Some(crate::game::HeroBodyRole::MainHero)
+            )
+    }
+
     /// Puts an ability point into one slot of an entity's book.
     ///
     /// A point has to be there to spend: a hero has one per level and no more.
@@ -1982,6 +1993,9 @@ impl World {
     /// goes past its own cap. A point into a slot that shares its level with
     /// others (the razes) levels every slot of the group at once.
     pub fn learn(&mut self, entity: Entity, slot: usize) -> bool {
+        if !self.may_learn_directly(entity) {
+            return false;
+        }
         let hero_level = self.level.get(entity).map_or(1, |level| level.0);
         let Some(book) = self.abilities.get_mut(entity) else {
             return false;
@@ -2053,6 +2067,9 @@ impl World {
     /// 20, 25, 27, 28, 29, and 30", so the opening levels are the whole
     /// count and no point counter is kept.
     pub fn can_learn_talent(&self, entity: Entity, slot: bota_proto::TalentSlot) -> bool {
+        if !self.may_learn_directly(entity) {
+            return false;
+        }
         let Some(book) = self.abilities.get(entity) else {
             return false;
         };
@@ -2066,6 +2083,9 @@ impl World {
     /// Spends a skill point on an entity's Attribute Bonus, when
     /// [`World::can_learn_attribute_bonus`] allows it.
     pub fn learn_attribute_bonus(&mut self, entity: Entity) -> bool {
+        if !self.may_learn_directly(entity) {
+            return false;
+        }
         let hero_level = self.level.get(entity).map_or(0, |level| level.0);
         self.abilities
             .get_mut(entity)
@@ -2075,6 +2095,9 @@ impl World {
     /// Whether a skill point could go into an entity's Attribute Bonus
     /// right now, see [`AbilityBook::can_learn_attribute_bonus`].
     pub fn can_learn_attribute_bonus(&self, entity: Entity) -> bool {
+        if !self.may_learn_directly(entity) {
+            return false;
+        }
         let hero_level = self.level.get(entity).map_or(0, |level| level.0);
         self.abilities
             .get(entity)

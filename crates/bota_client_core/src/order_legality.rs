@@ -365,12 +365,12 @@ impl OrderContext<'_> {
     }
 
     fn learn(&self, body: &UnitView, slot: AbilitySlot) -> Verdict {
+        if readiness::copied_bag(self.view, body) {
+            return Verdict::Illegal(RejectReason::NotAHero);
+        }
         let Some(ability) = body.abilities.get(usize::from(slot.0)) else {
             return Verdict::Illegal(RejectReason::EmptySlot);
         };
-        if readiness::illusion(body) {
-            return Verdict::Illegal(RejectReason::CannotLearn);
-        }
         match ability.learnable {
             Some(true) => Verdict::Legal,
             Some(false) => Verdict::Illegal(RejectReason::CannotLearn),
@@ -808,8 +808,8 @@ impl OrderContext<'_> {
         };
         if !readiness::knows_ability_or_innate(body, AbilityId::GOBLINS_GREED)
             || readiness::has_effect(body, EffectId::BROKEN)
-            || readiness::illusion(body)
-            || readiness::illusion(ally)
+            || readiness::copied_bag(self.view, body)
+            || readiness::copied_bag(self.view, ally)
             || ally.id == body.id
             || ally.kind != UnitKind::Hero
             || ally.team != body.team
@@ -880,11 +880,7 @@ impl OrderContext<'_> {
                 mark.id != body.id
                     && mark.team == body.team
                     && mark.hp > 0
-                    && bota_core::takes_ally_use(
-                        ally,
-                        mark.kind,
-                        matches!(mark.kind, UnitKind::Hero | UnitKind::Courier),
-                    )
+                    && bota_core::takes_ally_use(ally, mark.kind, readiness::has_bag(mark))
             });
             if !fits {
                 return Verdict::Illegal(RejectReason::WrongTargetKind);
@@ -1001,6 +997,9 @@ impl OrderContext<'_> {
     }
 
     fn talent(&self, body: &UnitView, slot: TalentSlot) -> Verdict {
+        if readiness::copied_bag(self.view, body) {
+            return Verdict::Illegal(RejectReason::NotAHero);
+        }
         if self.player.unit != Some(body.id) {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
@@ -1020,6 +1019,9 @@ impl OrderContext<'_> {
     }
 
     fn attribute_bonus(&self, body: &UnitView) -> Verdict {
+        if readiness::copied_bag(self.view, body) {
+            return Verdict::Illegal(RejectReason::NotAHero);
+        }
         if self.player.unit != Some(body.id) {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }

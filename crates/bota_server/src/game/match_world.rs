@@ -716,19 +716,34 @@ impl World {
         self.order_cast(unit, PendingCast::Ability { slot, target });
     }
 
-    /// The unit an order is for, if the seat drives it. Naming nobody means
-    /// the seat's own hero.
-    pub fn driven_by(&self, slot: SlotId, named: Option<bota_proto::EntityId>) -> Option<Entity> {
-        let seat = self.seat(slot)?;
+    /// Resolves the active body a seat's order drives, rejecting a missing or substituted hero
+    /// with `HeroDead` and any unowned, scripted-illusion, or substituted named unit with
+    /// `NotYourUnit`.
+    fn resolve_order_body(
+        &self,
+        slot: SlotId,
+        named: Option<bota_proto::EntityId>,
+    ) -> Result<Entity, RejectReason> {
+        let seat = self.seat(slot).ok_or(RejectReason::HeroDead)?;
         let Some(named) = named else {
-            return seat.unit.filter(|&unit| !self.specialist_substituted(unit));
+            return seat
+                .unit
+                .filter(|&unit| !self.specialist_substituted(unit))
+                .ok_or(RejectReason::HeroDead);
         };
-        let unit = self.of_wire(named)?;
+        let unit = self.of_wire(named).ok_or(RejectReason::NotYourUnit)?;
         (!self.is_scripted_illusion(unit)
             && !self.specialist_substituted(unit)
             && (self.owner_seat_of(unit) == Some(slot)
                 || self.controlled_seat(slot, named).is_some()))
         .then_some(unit)
+        .ok_or(RejectReason::NotYourUnit)
+    }
+
+    /// The unit an order is for, if the seat drives it. Naming nobody means
+    /// the seat's own hero.
+    pub fn driven_by(&self, slot: SlotId, named: Option<bota_proto::EntityId>) -> Option<Entity> {
+        self.resolve_order_body(slot, named).ok()
     }
 
     /// A cheat naming nobody reaches a seat's hero hidden by a substitution, as it reaches a
@@ -843,11 +858,7 @@ impl World {
         if !inventory_dependent(*order) {
             return self.check_order_inner(slot, named, order, queue, false);
         }
-        self.driven_by(slot, named).ok_or(if named.is_some() {
-            RejectReason::NotYourUnit
-        } else {
-            RejectReason::HeroDead
-        })?;
+        self.resolve_order_body(slot, named)?;
         if let Order::Use {
             slot: item_slot, ..
         } = order
@@ -910,14 +921,15 @@ impl World {
             let resolved = self.order_while_down(seat, order, from_view)?;
             return self.check_while_down(seat, &resolved);
         }
-        // A named unit has to be one this seat drives; naming nobody means
-        // its hero.
-        let unit = match named {
-            None => seat.unit.ok_or(RejectReason::HeroDead)?,
-            Some(named) => self
-                .driven_by(slot, Some(named))
-                .ok_or(RejectReason::NotYourUnit)?,
-        };
+        // A cheat naming nobody reaches a seat's hero hidden by a substitution, matching
+        // `cheat_for_substituted_hero`.
+        if let Order::Cheat { cheat } = order
+            && named.is_none()
+            && let Some(hero) = seat.unit.filter(|&hero| self.specialist_substituted(hero))
+        {
+            return self.check_cheat(slot, Some(hero), cheat);
+        }
+        let unit = self.resolve_order_body(slot, named)?;
         // A cheat aimed at a hero the player controls reaches it dead or alive, as one aimed
         // at its own hero does.
         if let Order::Cheat { cheat } = order {
@@ -1006,6 +1018,11 @@ impl World {
     }
 
     fn check_learning(&self, unit: Entity, order: &Order) -> Result<(), RejectReason> {
+        if self.kind.get(unit) == Some(&bota_proto::UnitKind::Hero)
+            && !self.seats.iter().any(|seat| seat.unit == Some(unit))
+        {
+            return Err(RejectReason::NotAHero);
+        }
         match order {
             Order::Learn { slot } => self.check_learn(unit, *slot),
             Order::LearnTalent { talent } => {
@@ -1065,7 +1082,7 @@ impl World {
             return Err(RejectReason::EmptySlot);
         }
         let level = self.level.get(unit).map_or(1, |level| level.0);
-        let can_learn = !self.wears_illusion(unit) && book.can_raise(index, level);
+        let can_learn = self.may_learn_directly(unit) && book.can_raise(index, level);
         bota_core::learning_refusal(can_learn)
     }
 
