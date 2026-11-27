@@ -344,6 +344,14 @@ impl World {
         if key == "special_bonus_shard" {
             return self.has_shard(unit);
         }
+        // Invoker's orbs name their Scepter and Shard upgrades by number (`ScepterUpgradeID`):
+        // one Scepter or Shard gives every numbered upgrade.
+        if numbered_upgrade(key, "special_bonus_scepter_") {
+            return self.has_scepter(unit);
+        }
+        if numbered_upgrade(key, "special_bonus_shard_") {
+            return self.has_shard(unit);
+        }
         let Some(book) = self.abilities.get(unit) else {
             return false;
         };
@@ -554,4 +562,10 @@ pub(super) fn mana_loss_after(amount: Fixed, rate: i32) -> Fixed {
         raw: (i64::from(amount.raw) * i64::from(rate) / i64::from(rules::NOMINAL_BP))
             .clamp(0, i64::from(i32::MAX)) as i32,
     }
+}
+
+/// Whether `key` is `prefix` followed by an upgrade number.
+fn numbered_upgrade(key: &str, prefix: &str) -> bool {
+    key.strip_prefix(prefix)
+        .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
 }

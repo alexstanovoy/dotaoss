@@ -1019,9 +1019,11 @@ impl World {
         if !book.can_raise_slot(slot) {
             return;
         }
+        let learned = book.slots[slot].id;
         book.raise_slot(slot);
         book.free_levels += 1;
         self.sync_shard_abilities();
+        self.after_learning(hero, learned);
         self.settle();
     }
 

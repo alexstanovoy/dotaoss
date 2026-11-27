@@ -1,0 +1,762 @@
+//! Invoker (`npc_dota_hero_invoker`) Dota 7.42a end-to-end tests: orbs, Invoke's HUD rules
+//! (Oracle B17), the ten invoked spells, Scepter, Shard, talents and Ability Draft.
+
+use bota_core::heroes::invoker::INVOKED_SPELLS;
+use bota_proto::game_limits::MAX_ABILITY_SLOTS;
+use bota_proto::{
+    AbilityId as Ab, AbilitySlot, EffectId as Ef, Fixed, HeroId, Order, RejectReason, SlotId,
+    TalentSlot, Target, Team, Vec2,
+};
+
+use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, stats_of};
+use crate::game::{Command, Entity, SlotProvenance, World, wire_id};
+
+const QUAS: u8 = 0;
+const WEX: u8 = 1;
+const EXORT: u8 = 2;
+const FRONT: u8 = 3;
+const INVOKE: u8 = 5;
+/// Invoke's internal book entry: after the three orbs.
+const INVOKE_ENTRY: usize = 3;
+
+/// Invoker at level 25 with every orb at 7, disarmed so only its spells touch the foe.
+fn invoker(enemy_offset: i32) -> HeroTestFixture {
+    let mut fx = HeroTestFixture::new(HeroId::INVOKER, enemy_offset);
+    fx.set_level_and_skills(fx.hero, 25, [7, 7, 7]);
+    let disarm = bota_core::ModifierKind::Disarmed;
+    fx.world
+        .apply_ability_mod(fx.hero, disarm, None, Ab::INVOKE, None);
+    fx.world.refresh_stats();
+    fx
+}
+
+fn press(fx: &mut HeroTestFixture, hud: u8, target: Target) {
+    fx.order(
+        0,
+        Order::Cast {
+            slot: AbilitySlot(hud),
+            target,
+        },
+    );
+    fx.step(1);
+}
+
+fn refill(fx: &mut HeroTestFixture) {
+    let max = stats_of(&fx.world, fx.hero).max_mana;
+    fx.world.mana.get_mut(fx.hero).unwrap().mana = max;
+}
+
+/// Conjures the orbs in order, then Invokes with its cooldown cleared.
+fn invoke(fx: &mut HeroTestFixture, orbs: [u8; 3]) {
+    for orb in orbs {
+        press(fx, orb, Target::None);
+    }
+    fx.world.abilities.get_mut(fx.hero).unwrap().slots[INVOKE_ENTRY].cooldown = 0;
+    press(fx, INVOKE, Target::None);
+}
+
+fn hud(world: &World, hero: Entity) -> Vec<Ab> {
+    let view = world.view(Team::Radiant);
+    let unit = view.unit(wire_id(hero)).unwrap();
+    unit.abilities.iter().map(|slot| slot.id).collect()
+}
+
+fn spell_cooldown(world: &World, hero: Entity, id: Ab) -> u32 {
+    let book = world.abilities.get(hero).unwrap();
+    book.slots
+        .iter()
+        .find(|held| held.id == id)
+        .unwrap()
+        .cooldown
+}
+
+fn invoke_cooldown(world: &World, hero: Entity) -> u32 {
+    world.abilities.get(hero).unwrap().slots[INVOKE_ENTRY].cooldown
+}
+
+fn at_foe(fx: &HeroTestFixture) -> Target {
+    Target::Pos(fx.pos(fx.foe))
+}
+
+#[test]
+fn hud_shows_orbs_two_empty_invoked_slots_and_invoke_at_five_within_the_wire_bound() {
+    let fx = invoker(500);
+    let shown = hud(&fx.world, fx.hero);
+    assert_eq!(
+        shown,
+        [
+            Ab::QUAS,
+            Ab::WEX,
+            Ab::EXORT,
+            Ab::EMPTY,
+            Ab::EMPTY,
+            Ab::INVOKE
+        ]
+    );
+    assert!(shown.len() <= MAX_ABILITY_SLOTS);
+    let book = fx.world.abilities.get(fx.hero).unwrap();
+    for (order, id) in INVOKED_SPELLS.iter().enumerate() {
+        let at = book.slots.iter().position(|held| held.id == *id).unwrap();
+        assert_eq!(
+            book.provenance(at),
+            SlotProvenance::DynamicInvoked { order: order as u8 }
+        );
+    }
+    assert!(book.slots.len() <= crate::game::MAX_BOOK_ENTRIES);
+    assert_eq!(fx.world.carried_level(fx.hero, Ab::INVOKE), 1);
+}
+
+#[test]
+fn an_unshown_invoked_spell_cannot_be_ordered() {
+    let fx = invoker(500);
+    let order = Order::Cast {
+        slot: AbilitySlot(FRONT),
+        target: Target::Unit(wire_id(fx.foe)),
+    };
+    assert_eq!(
+        fx.world.validate_order(SlotId(0), None, &order),
+        Err(RejectReason::EmptySlot)
+    );
+}
+
+#[test]
+fn the_orb_ring_keeps_the_three_newest_and_grants_their_instance_stats() {
+    let mut fx = invoker(500);
+    let base = stats_of(&fx.world, fx.hero);
+    for orb in [QUAS, QUAS, QUAS, WEX] {
+        press(&mut fx, orb, Target::None);
+    }
+    let ring = *fx.world.invoker.ring(fx.hero).unwrap();
+    assert_eq!(ring.counts(), [2, 1, 0]);
+    let now = stats_of(&fx.world, fx.hero);
+    assert!(now.move_speed > base.move_speed, "Wex instance hastes");
+    assert!(
+        now.attack_speed > base.attack_speed,
+        "Wex instance speeds attacks"
+    );
+    assert!(fx.has_effect(fx.hero, Ef::INVOKER_QUAS_INSTANCE));
+    assert!(fx.has_effect(fx.hero, Ef::INVOKER_EXORT_INSTANCE));
+    for orb in [EXORT, EXORT, EXORT] {
+        press(&mut fx, orb, Target::None);
+    }
+    assert_eq!(fx.world.invoker.ring(fx.hero).unwrap().counts(), [0, 0, 3]);
+    assert!(stats_of(&fx.world, fx.hero).damage > base.damage);
+}
+
+#[test]
+fn every_orb_level_adds_its_attribute() {
+    let mut fx = HeroTestFixture::new(HeroId::INVOKER, 500);
+    fx.set_level_and_skills(fx.hero, 25, [1, 0, 0]);
+    press(&mut fx, QUAS, Target::None);
+    let one = stats_of(&fx.world, fx.hero).attributes.strength;
+    fx.world.abilities.get_mut(fx.hero).unwrap().slots[0].level = 4;
+    press(&mut fx, QUAS, Target::None);
+    let four = stats_of(&fx.world, fx.hero).attributes.strength;
+    assert_eq!(four - one, Fixed::from_int(3));
+}
+
+#[test]
+fn invoke_follows_the_oracle_b17_slot_sequence_and_cooldowns() {
+    let mut fx = invoker(500);
+    let slots = |fx: &HeroTestFixture| hud(&fx.world, fx.hero)[3..5].to_vec();
+    invoke(&mut fx, [QUAS, QUAS, QUAS]);
+    assert_eq!(slots(&fx), [Ab::COLD_SNAP, Ab::EMPTY]);
+    assert!(
+        invoke_cooldown(&fx.world, fx.hero) > 0,
+        "a fresh spell cools Invoke"
+    );
+    invoke(&mut fx, [WEX, WEX, WEX]);
+    assert_eq!(slots(&fx), [Ab::EMP, Ab::COLD_SNAP]);
+    invoke(&mut fx, [EXORT, EXORT, EXORT]);
+    assert_eq!(slots(&fx), [Ab::SUN_STRIKE, Ab::EMP]);
+    invoke(&mut fx, [WEX, WEX, WEX]);
+    assert_eq!(slots(&fx), [Ab::EMP, Ab::SUN_STRIKE]);
+    assert_eq!(invoke_cooldown(&fx.world, fx.hero), 0, "promotion is free");
+    invoke(&mut fx, [WEX, WEX, WEX]);
+    assert_eq!(slots(&fx), [Ab::EMP, Ab::SUN_STRIKE]);
+    assert_eq!(
+        invoke_cooldown(&fx.world, fx.hero),
+        0,
+        "re-invoking the front is free"
+    );
+    invoke(&mut fx, [QUAS, QUAS, WEX]);
+    assert_eq!(slots(&fx), [Ab::GHOST_WALK, Ab::EMP]);
+}
+
+#[test]
+fn invoke_cooldown_falls_with_every_orb_level() {
+    let mut low = HeroTestFixture::new(HeroId::INVOKER, 500);
+    low.set_level_and_skills(low.hero, 25, [1, 1, 1]);
+    invoke(&mut low, [QUAS, WEX, EXORT]);
+    let mut high = invoker(500);
+    invoke(&mut high, [QUAS, WEX, EXORT]);
+    let (slow, fast) = (
+        invoke_cooldown(&low.world, low.hero),
+        invoke_cooldown(&high.world, high.hero),
+    );
+    // 7 s less 0.3 s an orb level: 3 levels leave 6.1 s, 21 leave 0.7 s (one tick spent).
+    assert_eq!(slow + 1, bota_core::Ms(6100).ticks());
+    assert_eq!(fast + 1, bota_core::Ms(700).ticks());
+}
+
+#[test]
+fn invoke_without_three_orbs_does_nothing() {
+    let mut fx = invoker(500);
+    press(&mut fx, QUAS, Target::None);
+    let epoch = fx.world.abilities.get(fx.hero).unwrap().layout_epoch();
+    fx.order(
+        0,
+        Order::Cast {
+            slot: AbilitySlot(INVOKE),
+            target: Target::None,
+        },
+    );
+    fx.step(1);
+    assert_eq!(
+        fx.world.abilities.get(fx.hero).unwrap().layout_epoch(),
+        epoch
+    );
+    assert_eq!(invoke_cooldown(&fx.world, fx.hero), 0);
+}
+
+#[test]
+fn a_rotated_out_spell_keeps_its_cooldown_when_invoked_again() {
+    let mut fx = invoker(500);
+    invoke(&mut fx, [QUAS, QUAS, QUAS]);
+    let target = Target::Unit(wire_id(fx.foe));
+    press(&mut fx, FRONT, target);
+    fx.step(3);
+    let cooling = spell_cooldown(&fx.world, fx.hero, Ab::COLD_SNAP);
+    assert!(cooling > 0);
+    invoke(&mut fx, [WEX, WEX, WEX]);
+    invoke(&mut fx, [EXORT, EXORT, EXORT]);
+    assert!(!hud(&fx.world, fx.hero).contains(&Ab::COLD_SNAP));
+    fx.step(10);
+    invoke(&mut fx, [QUAS, QUAS, QUAS]);
+    let left = spell_cooldown(&fx.world, fx.hero, Ab::COLD_SNAP);
+    assert!(
+        left > 0 && left < cooling,
+        "cooldown ran on while hidden: {left} of {cooling}"
+    );
+}
+
+#[test]
+fn a_queued_click_on_a_rotated_slot_is_refused_after_invoke_moves_it() {
+    let mut fx = invoker(500);
+    invoke(&mut fx, [QUAS, QUAS, QUAS]);
+    let epoch = fx.world.abilities.get(fx.hero).unwrap().layout_epoch();
+    fx.world.set_order(fx.hero, crate::game::UnitOrder::Hold);
+    let queued = Command {
+        slot: SlotId(0),
+        unit: None,
+        seq: 1,
+        queue: true,
+        order: Order::Cast {
+            slot: AbilitySlot(FRONT),
+            target: Target::Unit(wire_id(fx.foe)),
+        },
+    };
+    fx.world.advance_checked(&[queued]);
+    invoke(&mut fx, [WEX, WEX, WEX]);
+    assert!(fx.world.abilities.get(fx.hero).unwrap().layout_epoch() > epoch);
+    fx.world.set_order(fx.hero, crate::game::UnitOrder::Stand);
+    fx.world.advance_checked(&[]);
+    assert!(
+        fx.world
+            .refused
+            .iter()
+            .any(|r| r.reason == RejectReason::EmptySlot)
+    );
+    assert!(
+        !fx.has_effect(fx.foe, Ef::COLD_SNAP),
+        "the stale click cast nothing"
+    );
+}
+
+#[test]
+fn cold_snap_freezes_again_on_damage_once_its_freeze_cooldown_passes() {
+    let mut fx = invoker(500);
+    invoke(&mut fx, [QUAS, QUAS, QUAS]);
+    let hp0 = fx.hp(fx.foe);
+    let target = Target::Unit(wire_id(fx.foe));
+    press(&mut fx, FRONT, target);
+    fx.step(3);
+    assert!(fx.has_effect(fx.foe, Ef::COLD_SNAP));
+    assert!(fx.wears(fx.foe, bota_core::ModifierKind::Stunned));
+    let first = hp0 - fx.hp(fx.foe);
+    assert!(first > Fixed::ZERO, "the first freeze deals its damage");
+    fx.step(30);
+    let before = fx.hp(fx.foe);
+    super::hero_harness::push_attack_hit(&mut fx.world, fx.hero, fx.foe, 50);
+    fx.step(2);
+    assert!(
+        fx.wears(fx.foe, bota_core::ModifierKind::Stunned),
+        "damage re-freezes"
+    );
+    assert!(
+        before - fx.hp(fx.foe) > Fixed::from_int(50),
+        "the freeze adds damage"
+    );
+}
+
+#[test]
+fn ghost_walk_hides_slows_nearby_enemies_and_breaks_on_attack() {
+    let mut fx = invoker(300);
+    invoke(&mut fx, [QUAS, QUAS, WEX]);
+    press(&mut fx, FRONT, Target::None);
+    fx.step(4);
+    assert!(fx.has_effect(fx.hero, Ef::GHOST_WALK));
+    assert!(stats_of(&fx.world, fx.hero).hides);
+    assert!(fx.has_effect(fx.foe, Ef::GHOST_WALK_SLOW));
+    press(&mut fx, QUAS, Target::None);
+    assert!(
+        fx.has_effect(fx.hero, Ef::GHOST_WALK),
+        "an orb keeps the walk"
+    );
+    fx.world.reveal_from_attack(fx.hero);
+    assert!(!fx.has_effect(fx.hero, Ef::GHOST_WALK));
+}
+
+#[test]
+fn tornado_lifts_dispels_and_damages_on_landing() {
+    let mut fx = invoker(600);
+    invoke(&mut fx, [WEX, WEX, QUAS]);
+    let hp0 = fx.hp(fx.foe);
+    let target = at_foe(&fx);
+    press(&mut fx, FRONT, target);
+    fx.step(20);
+    assert!(fx.has_effect(fx.foe, Ef::INVOKER_TORNADO), "lifted");
+    assert_eq!(fx.hp(fx.foe), hp0, "no damage while airborne");
+    fx.step(90);
+    assert!(!fx.has_effect(fx.foe, Ef::INVOKER_TORNADO));
+    assert!(fx.hp(fx.foe) < hp0, "landing damage");
+    assert!(fx.world.invoker.is_idle());
+}
+
+#[test]
+fn emp_burns_mana_after_its_delay_and_restores_the_caster() {
+    let mut fx = invoker(400);
+    invoke(&mut fx, [WEX, WEX, WEX]);
+    let foe_mp = fx.world.mana.get(fx.foe).unwrap().mana;
+    let hp0 = fx.hp(fx.foe);
+    let target = at_foe(&fx);
+    press(&mut fx, FRONT, target);
+    fx.step(3);
+    let mine = fx.world.mana.get(fx.hero).unwrap().mana;
+    fx.step(57);
+    assert_eq!(
+        fx.world.mana.get(fx.foe).unwrap().mana,
+        foe_mp,
+        "waits 2.9 s"
+    );
+    fx.step(40);
+    let burned = foe_mp - fx.world.mana.get(fx.foe).unwrap().mana;
+    assert!(burned > Fixed::ZERO);
+    assert!(fx.hp(fx.foe) < hp0, "damage for the mana burned");
+    assert!(
+        fx.world.mana.get(fx.hero).unwrap().mana > mine,
+        "a share comes back"
+    );
+}
+
+#[test]
+fn alacrity_adds_attack_speed_and_damage_by_wex_and_exort() {
+    let mut fx = invoker(500);
+    invoke(&mut fx, [WEX, WEX, EXORT]);
+    let base = stats_of(&fx.world, fx.hero);
+    let target = Target::Unit(wire_id(fx.hero));
+    press(&mut fx, FRONT, target);
+    fx.step(2);
+    let now = stats_of(&fx.world, fx.hero);
+    assert!(fx.has_effect(fx.hero, Ef::ALACRITY));
+    // Wex and Exort at level 7: +82 attack speed and +82 damage.
+    assert_eq!(now.damage - base.damage, 82);
+    assert!(now.attack_speed > base.attack_speed);
+}
+
+#[test]
+fn chaos_meteor_lands_rolls_and_burns() {
+    let mut fx = invoker(500);
+    invoke(&mut fx, [EXORT, EXORT, WEX]);
+    let hp0 = fx.hp(fx.foe);
+    let target = at_foe(&fx);
+    press(&mut fx, FRONT, target);
+    fx.step(30);
+    assert_eq!(fx.hp(fx.foe), hp0, "still falling");
+    fx.step(20);
+    assert!(fx.hp(fx.foe) < hp0);
+    assert!(fx.has_effect(fx.foe, Ef::CHAOS_METEOR_BURN));
+}
+
+#[test]
+fn sun_strike_is_global_pure_and_split_between_heroes() {
+    let mut fx = invoker(5000);
+    invoke(&mut fx, [EXORT, EXORT, EXORT]);
+    let second = fx.spawn_seated(2, Team::Dire, HeroId::AXE, (5000, 50));
+    let (hp_a, hp_b) = (fx.hp(fx.foe), fx.hp(second));
+    let target = at_foe(&fx);
+    press(&mut fx, FRONT, target);
+    fx.step(55);
+    let (lost_a, lost_b) = (hp_a - fx.hp(fx.foe), hp_b - fx.hp(second));
+    // Exort 7: 415 pure, split in two (less a tick or two of regeneration).
+    assert!((lost_a.to_int() - 207).abs() <= 1, "{lost_a}");
+    assert!((lost_b.to_int() - 207).abs() <= 1, "{lost_b}");
+}
+
+#[test]
+fn forge_spirit_replaces_the_old_spirits_and_melts_armor() {
+    let mut fx = invoker(400);
+    invoke(&mut fx, [EXORT, EXORT, QUAS]);
+    press(&mut fx, FRONT, Target::None);
+    fx.step(3);
+    let spirits = |w: &World, owner| {
+        w.timed_summons
+            .iter()
+            .filter(|s| s.owner == owner && s.ability == Ab::FORGE_SPIRIT)
+            .map(|s| s.entity)
+            .collect::<Vec<_>>()
+    };
+    let first = spirits(&fx.world, fx.hero);
+    assert_eq!(first.len(), 2, "Quas and Exort 7 make two spirits");
+    fx.world
+        .abilities
+        .get_mut(fx.hero)
+        .unwrap()
+        .slots
+        .iter_mut()
+        .for_each(|held| {
+            if held.id == Ab::FORGE_SPIRIT {
+                held.cooldown = 0;
+            }
+        });
+    refill(&mut fx);
+    press(&mut fx, FRONT, Target::None);
+    fx.step(3);
+    let second = spirits(&fx.world, fx.hero);
+    assert_eq!(second.len(), 2);
+    assert!(first.iter().all(|old| !fx.world.entities.contains(*old)));
+    let armor = stats_of(&fx.world, fx.foe).armor;
+    super::hero_harness::push_attack_hit(&mut fx.world, second[0], fx.foe, 30);
+    fx.step(1);
+    assert!(fx.has_effect(fx.foe, Ef::MELTING_STRIKE));
+    assert!(stats_of(&fx.world, fx.foe).armor < armor);
+}
+
+#[test]
+fn ice_wall_slows_and_burns_enemies_on_it() {
+    let mut fx = invoker(200);
+    invoke(&mut fx, [QUAS, QUAS, EXORT]);
+    let facing = bota_core::facing_towards(fx.pos(fx.hero), fx.pos(fx.foe));
+    fx.world.transform.get_mut(fx.hero).unwrap().facing = facing;
+    let hp0 = fx.hp(fx.foe);
+    press(&mut fx, FRONT, Target::None);
+    fx.step(20);
+    assert!(fx.has_effect(fx.foe, Ef::ICE_WALL_SLOW));
+    assert!(fx.hp(fx.foe) < hp0);
+}
+
+#[test]
+fn deafening_blast_damages_knocks_back_and_disarms() {
+    let mut fx = invoker(400);
+    invoke(&mut fx, [QUAS, WEX, EXORT]);
+    let (hp0, at0) = (fx.hp(fx.foe), fx.pos(fx.foe));
+    let target = at_foe(&fx);
+    press(&mut fx, FRONT, target);
+    fx.step(20);
+    assert!(fx.hp(fx.foe) < hp0);
+    assert!(fx.has_effect(fx.foe, Ef::DEAFENING_BLAST_DISARM));
+    assert!(fx.pos(fx.foe).x > at0.x, "pushed away from Invoker");
+}
+
+fn talent(fx: &mut HeroTestFixture, slot: u8) {
+    assert!(fx.world.learn_talent(fx.hero, TalentSlot(slot)));
+    fx.world.refresh_stats();
+}
+
+#[test]
+fn aghanims_scepter_raises_every_orb_one_level_for_its_spells() {
+    let mut fx = invoker(500);
+    let data = &bota_core::heroes::invoker::data::INVOKER_SUN_STRIKE_V;
+    assert_eq!(fx.world.orb_level(fx.hero, Ab::EXORT), 7);
+    assert_eq!(fx.world.invoked_value(fx.hero, &data.damage).int(), 415);
+    grant_scepter(&mut fx.world, fx.hero);
+    assert_eq!(fx.world.orb_level(fx.hero, Ab::EXORT), 8);
+    assert_eq!(fx.world.invoked_value(fx.hero, &data.damage).int(), 455);
+}
+
+#[test]
+fn scepter_cataclysm_strikes_beside_every_enemy_hero_on_a_long_cooldown() {
+    let mut fx = invoker(3000);
+    grant_scepter(&mut fx.world, fx.hero);
+    invoke(&mut fx, [EXORT, EXORT, EXORT]);
+    fx.spawn_seated(2, Team::Dire, HeroId::AXE, (-4000, 0));
+    let target = Target::Unit(wire_id(fx.hero));
+    press(&mut fx, FRONT, target);
+    fx.step(2);
+    assert_eq!(
+        fx.world.invoker.blasts.len(),
+        4,
+        "two strikes for each of two heroes"
+    );
+    let ninety = bota_core::Ms(90_000).ticks();
+    let left = spell_cooldown(&fx.world, fx.hero, Ab::SUN_STRIKE);
+    assert!(left > ninety - 5 && left <= ninety);
+}
+
+#[test]
+fn scepter_ice_wall_roots_a_unit_that_stays_in_it() {
+    let mut fx = invoker(200);
+    grant_scepter(&mut fx.world, fx.hero);
+    invoke(&mut fx, [QUAS, QUAS, EXORT]);
+    let facing = bota_core::facing_towards(fx.pos(fx.hero), fx.pos(fx.foe));
+    fx.world.transform.get_mut(fx.hero).unwrap().facing = facing;
+    press(&mut fx, FRONT, Target::None);
+    fx.step(60);
+    assert!(!fx.wears(fx.foe, bota_core::ModifierKind::Rooted));
+    fx.step(30);
+    assert!(
+        fx.wears(fx.foe, bota_core::ModifierKind::Rooted),
+        "2.5 s in the wall roots"
+    );
+}
+
+#[test]
+fn scepter_tornado_leaves_twisters_along_its_path() {
+    let mut fx = invoker(1500);
+    grant_scepter(&mut fx.world, fx.hero);
+    invoke(&mut fx, [WEX, WEX, QUAS]);
+    let target = at_foe(&fx);
+    press(&mut fx, FRONT, target);
+    fx.step(30);
+    let twisters = fx
+        .world
+        .owned_effects
+        .records
+        .ground_zones
+        .iter()
+        .filter(|z| z.ability == Ab::TORNADO)
+        .count();
+    assert!(twisters >= 2, "one every 300 units: {twisters}");
+}
+
+#[test]
+fn shard_emp_drags_enemies_toward_its_centre_and_burns_harder() {
+    let mut fx = invoker(400);
+    grant_shard(&mut fx.world, fx.hero);
+    let data = &bota_core::heroes::invoker::data::INVOKER_EMP_V;
+    assert_eq!(
+        fx.world
+            .invoked_value(fx.hero, &data.damage_per_mana_pct)
+            .int(),
+        90
+    );
+    invoke(&mut fx, [WEX, WEX, WEX]);
+    fx.world.set_order(fx.foe, crate::game::UnitOrder::Hold);
+    let centre = fx.pos(fx.foe) + Vec2::from_ints(300, 0);
+    let before = fx.pos(fx.foe);
+    press(&mut fx, FRONT, Target::Pos(centre));
+    fx.step(30);
+    assert!(fx.pos(fx.foe).x > before.x, "pulled toward the centre");
+}
+
+#[test]
+fn shard_sun_strike_forges_a_spirit_where_it_hurts_a_hero() {
+    let mut fx = invoker(2000);
+    grant_shard(&mut fx.world, fx.hero);
+    invoke(&mut fx, [EXORT, EXORT, EXORT]);
+    let target = at_foe(&fx);
+    press(&mut fx, FRONT, target);
+    fx.step(60);
+    let spirits = fx
+        .world
+        .timed_summons
+        .iter()
+        .filter(|s| s.ability == Ab::FORGE_SPIRIT)
+        .count();
+    assert_eq!(spirits, 1);
+}
+
+#[test]
+fn shard_ghost_walk_chills_nearby_enemies_with_ice_wall() {
+    let mut fx = invoker(300);
+    grant_shard(&mut fx.world, fx.hero);
+    invoke(&mut fx, [QUAS, QUAS, WEX]);
+    let hp0 = fx.hp(fx.foe);
+    press(&mut fx, FRONT, Target::None);
+    fx.step(40);
+    assert!(fx.has_effect(fx.foe, Ef::ICE_WALL_SLOW));
+    assert!(fx.hp(fx.foe) < hp0);
+}
+
+#[test]
+fn talents_shorten_cold_snap_and_double_orb_instances() {
+    let mut fx = invoker(500);
+    let base_regen = {
+        press(&mut fx, QUAS, Target::None);
+        stats_of(&fx.world, fx.hero).hp_regen
+    };
+    talent(&mut fx, 2);
+    talent(&mut fx, 5);
+    invoke(&mut fx, [QUAS, QUAS, QUAS]);
+    assert!(stats_of(&fx.world, fx.hero).hp_regen > base_regen);
+    let target = Target::Unit(wire_id(fx.foe));
+    press(&mut fx, FRONT, target);
+    fx.step(2);
+    let thirteen = bota_core::Ms(13_000).ticks();
+    let left = spell_cooldown(&fx.world, fx.hero, Ab::COLD_SNAP);
+    assert!(
+        left <= thirteen && left > thirteen - 5,
+        "19 s less 6: {left}"
+    );
+}
+
+#[test]
+fn level_25_talents_send_more_meteors_and_a_radial_blast() {
+    let mut fx = invoker(500);
+    fx.set_level_and_skills(fx.hero, 30, [7, 7, 7]);
+    talent(&mut fx, 6);
+    talent(&mut fx, 7);
+    invoke(&mut fx, [EXORT, EXORT, WEX]);
+    let target = at_foe(&fx);
+    press(&mut fx, FRONT, target);
+    fx.step(2);
+    assert_eq!(fx.world.invoker.fronts.len(), 3, "three Chaos Meteors");
+    fx.world.invoker.fronts.clear();
+    refill(&mut fx);
+    invoke(&mut fx, [QUAS, WEX, EXORT]);
+    let target = at_foe(&fx);
+    press(&mut fx, FRONT, target);
+    fx.step(2);
+    assert_eq!(
+        fx.world.invoker.fronts.len(),
+        12,
+        "Deafening Blast all around"
+    );
+}
+
+#[test]
+fn a_drafted_invoke_works_with_the_orbs_its_drafter_holds() {
+    let mut fx = HeroTestFixture::drafted(
+        [Ab::QUAS, Ab::BERSERKERS_CALL, Ab::BATTLE_HUNGER],
+        Ab::INVOKE,
+    );
+    let shown = hud(&fx.world, fx.hero);
+    assert_eq!(shown[3..6], [Ab::EMPTY, Ab::EMPTY, Ab::INVOKE]);
+    assert!(shown.len() <= MAX_ABILITY_SLOTS);
+    let quas = fx.draft_slot(Ab::QUAS);
+    let book = fx.world.abilities.get_mut(fx.hero).unwrap();
+    book.slots
+        .iter_mut()
+        .filter(|held| held.id == Ab::QUAS)
+        .for_each(|held| held.level = 4);
+    fx.world.level.insert(fx.hero, crate::game::Level(10));
+    for _ in 0..3 {
+        fx.draft_order(Order::Cast {
+            slot: AbilitySlot(quas),
+            target: Target::None,
+        });
+        fx.step(1);
+    }
+    fx.draft_order(Order::Cast {
+        slot: AbilitySlot(INVOKE),
+        target: Target::None,
+    });
+    fx.step(1);
+    assert_eq!(hud(&fx.world, fx.hero)[3], Ab::COLD_SNAP);
+    let foe = wire_id(fx.foe);
+    fx.draft_order(Order::Cast {
+        slot: AbilitySlot(FRONT),
+        target: Target::Unit(foe),
+    });
+    fx.step(5);
+    assert!(fx.has_effect(fx.foe, Ef::COLD_SNAP));
+}
+
+#[test]
+fn every_running_spell_ticks_under_the_kit_gate_oracle() {
+    crate::game::kit_ticks::with_kit_gate_checks(|| {
+        let mut fx = invoker(500);
+        for orbs in [[QUAS, QUAS, QUAS], [WEX, WEX, WEX], [QUAS, WEX, EXORT]] {
+            invoke(&mut fx, orbs);
+            refill(&mut fx);
+            let target = if orbs[0] == QUAS && orbs[1] == QUAS {
+                Target::Unit(wire_id(fx.foe))
+            } else {
+                at_foe(&fx)
+            };
+            press(&mut fx, FRONT, target);
+            fx.step(5);
+        }
+        fx.step(200);
+        assert!(fx.world.invoker.is_idle());
+        fx.world.assert_carrier_index();
+    });
+}
+
+/// Kills the seat-0 hero with a blow from `killer` and stands it up again at the arena.
+pub(super) fn die_and_respawn(fx: &mut HeroTestFixture, killer: Entity) {
+    fx.world.health.get_mut(fx.hero).unwrap().hp = Fixed::ONE;
+    super::hero_harness::push_attack_hit(&mut fx.world, killer, fx.hero, 500);
+    fx.step(2);
+    assert!(!fx.world.alive(fx.hero), "the blow kills");
+    fx.world.seats[0].respawn_left = 1;
+    fx.world.raise_fallen_hero(0, fx.mid);
+    fx.world.refresh_stats();
+}
+
+#[test]
+fn orb_attributes_and_instances_outlive_death_and_respawn() {
+    let mut fx = invoker(500);
+    for orb in [QUAS, QUAS, WEX] {
+        press(&mut fx, orb, Target::None);
+    }
+    let before = stats_of(&fx.world, fx.hero);
+    let foe = fx.foe;
+    die_and_respawn(&mut fx, foe);
+    let after = stats_of(&fx.world, fx.hero);
+    assert_eq!(
+        after.attributes, before.attributes,
+        "orb levels keep their attributes"
+    );
+    assert_eq!(
+        after.hp_regen, before.hp_regen,
+        "Quas instances keep their regeneration"
+    );
+    assert_eq!(
+        after.attack_speed, before.attack_speed,
+        "the Wex instance keeps its speed"
+    );
+    assert!(fx.has_effect(fx.hero, Ef::INVOKER_QUAS_INSTANCE));
+    assert_eq!(fx.world.invoker.ring(fx.hero).unwrap().counts(), [2, 1, 0]);
+}
+
+#[test]
+fn cooldown_rate_shortens_invoke_and_cataclysm_and_wtf_zeroes_them() {
+    let mut fx = invoker(3000);
+    let octarine = bota_proto::ItemId::OCTARINE_CORE;
+    super::hero_harness::give_item(&mut fx.world, fx.hero, SlotId(0), octarine);
+    grant_scepter(&mut fx.world, fx.hero);
+    invoke(&mut fx, [QUAS, WEX, EXORT]);
+    // 7 s less 0.3 s for each of the 21 orb levels, then Octarine's rate; one tick has run.
+    let base = bota_core::Ms(700).ticks();
+    assert_eq!(
+        invoke_cooldown(&fx.world, fx.hero) + 1,
+        fx.world.cooldown_after_rate(fx.hero, base)
+    );
+    assert!(fx.world.cooldown_after_rate(fx.hero, base) < base);
+    invoke(&mut fx, [EXORT, EXORT, EXORT]);
+    let target = Target::Unit(wire_id(fx.hero));
+    press(&mut fx, FRONT, target);
+    fx.step(2);
+    let ninety = fx
+        .world
+        .cooldown_after_rate(fx.hero, bota_core::Ms(90_000).ticks());
+    let left = spell_cooldown(&fx.world, fx.hero, Ab::SUN_STRIKE);
+    assert!(
+        left <= ninety && left + 5 > ninety,
+        "Cataclysm under Octarine: {left} of {ninety}"
+    );
+    fx.world.wtf = true;
+    invoke(&mut fx, [QUAS, QUAS, QUAS]);
+    assert_eq!(invoke_cooldown(&fx.world, fx.hero), 0);
+}

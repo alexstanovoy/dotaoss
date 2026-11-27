@@ -259,6 +259,7 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::WISP_SPIRITS => &[AbilityId::WISP_SPIRITS_IN, AbilityId::WISP_SPIRITS_OUT],
         AbilityId::SUMMON_FAMILIARS => &[AbilityId::STONE_FORM_SELF_CAST],
         AbilityId::MAGNETIZE => &[AbilityId::STONE_CALLER],
+        AbilityId::INVOKE => &crate::heroes::invoker::INVOKED_SPELLS,
         _ => &[],
     }
 }

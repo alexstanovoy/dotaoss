@@ -15,7 +15,7 @@ fn selection_uses_the_first_owned_pick_and_falls_back_for_unsupported_heroes() {
         br#"
         function Think()
             SelectHero(9,'npc_dota_hero_pudge')
-            SelectHero(0,'npc_dota_hero_invoker')
+            SelectHero(0,'npc_dota_hero_unregistered')
             SelectHero(0,'npc_dota_hero_pudge')
             assert(GetSelectedHeroName(0) == 'npc_dota_hero_nevermore')
         end

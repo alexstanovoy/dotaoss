@@ -554,6 +554,197 @@ pub(crate) fn give_item_slot(world: &mut World, hero: Entity, item: ItemId) -> u
     at
 }
 
+/// Asserts the spawn move speed against the hero's base, allowing for the
+/// heroes whose kit raises it from level one.
+fn assert_spawn_move_speed(s: &crate::game::Stats, def: &bota_core::HeroDef) {
+    let base_move_speed = def.unit.move_speed;
+    match def.id {
+        // Ghoul Frenzy grants 0.3% move speed per hero level, including level one.
+        HeroId::LIFE_STEALER => assert_eq!(
+            s.move_speed,
+            Fixed::from_ratio(base_move_speed * 1003, 1000),
+            "{}",
+            def.key
+        ),
+        HeroId::RAZOR
+        | HeroId::DEATH_PROPHET
+        | HeroId::NIGHT_STALKER
+        | HeroId::CENTAUR
+        | HeroId::KEEPER_OF_THE_LIGHT => {
+            assert!(
+                s.move_speed > Fixed::from_int(base_move_speed),
+                "{}",
+                def.key
+            );
+        }
+        _ => assert_eq!(
+            s.move_speed,
+            Fixed::from_int(base_move_speed),
+            "{}",
+            def.key
+        ),
+    }
+}
+
+/// Spawn stats, attributes and vision (night and day) match the `HeroDef`.
+fn assert_spawn_stats(fx: &mut HeroTestFixture, def: &bota_core::HeroDef) {
+    let s = stats_of(&fx.world, fx.hero);
+    assert_eq!(
+        s.attributes.agility, def.unit.attributes.agility,
+        "{}",
+        def.key
+    );
+    assert_eq!(
+        s.attributes.intelligence, def.unit.attributes.intelligence,
+        "{}",
+        def.key
+    );
+    if def.id == HeroId::AXE {
+        assert!(s.attributes.strength >= def.unit.attributes.strength);
+    } else {
+        assert_eq!(
+            s.attributes.strength, def.unit.attributes.strength,
+            "{}",
+            def.key
+        );
+    }
+    assert_eq!(s.damage_spread, def.unit.damage_spread, "{}", def.key);
+    assert_eq!(
+        s.attack_range,
+        Fixed::from_int(def.unit.attack_range),
+        "{}",
+        def.key
+    );
+    assert_eq!(s.attack_time, def.unit.attack_time, "{}", def.key);
+    assert_eq!(
+        s.projectile_speed,
+        def.unit.projectile_speed.map(Fixed::from_int),
+        "{}",
+        def.key
+    );
+    assert_spawn_move_speed(&s, def);
+    assert_eq!(
+        s.vision,
+        Fixed::from_int(def.unit.night_vision),
+        "{}",
+        def.key
+    );
+    fx.world.clock_shift.day = 2 * 60 * rules::TICKS_PER_SECOND;
+    fx.world.refresh_stats();
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).vision,
+        Fixed::from_int(def.unit.day_vision),
+        "{}",
+        def.key
+    );
+}
+
+/// The ability slots at spawn match the `HeroDef`'s kit.
+fn assert_spawn_ability_slots(fx: &HeroTestFixture, def: &bota_core::HeroDef) {
+    let book = fx.world.abilities.get(fx.hero).expect("ability book");
+    let slot_ids: Vec<_> = book.slots.iter().map(|slot| slot.id).collect();
+    let mut expected_slots = def.abilities.to_vec();
+    if def.id == HeroId::MONKEY_KING {
+        // Transfiguration replaces Wukong's Command while its arena stands.
+        expected_slots.push(AbilityId::TRANSFIGURATION);
+        let view = fx.world.view(Team::Radiant);
+        let shown = view
+            .unit(wire_id(fx.hero))
+            .expect("Monkey King in own view");
+        assert!(
+            shown
+                .abilities
+                .iter()
+                .all(|slot| slot.id != AbilityId::TRANSFIGURATION),
+            "Transfiguration is hidden before Wukong's Command"
+        );
+    }
+    if def.abilities.contains(&AbilityId::INVOKE) {
+        // Invoke's spells follow the kit as invoked entries.
+        expected_slots.extend(bota_core::INVOKED_SPELLS);
+    }
+    assert_eq!(slot_ids, expected_slots, "{}", def.key);
+}
+
+/// Fog-of-war privacy: unseen hero 3000 units away casting self/ground
+/// abilities never leaks into enemy view.
+fn assert_fog_of_war_privacy(def: &bota_core::HeroDef, max_levels: &[u8]) {
+    let mut fog = HeroTestFixture::new(def.id, 3000);
+    fog.world.all_vision = false;
+    fog.set_level_and_skills(fog.hero, 18, max_levels);
+    grant_shard(&mut fog.world, fog.hero);
+    grant_scepter(&mut fog.world, fog.hero);
+    fog.world.refresh_sight();
+    assert!(!fog.world.shows(Team::Dire, fog.hero), "{}", def.key);
+    for (i, &aid) in def.abilities.iter().enumerate() {
+        let Some(adef) = bota_core::ability_def(aid) else {
+            continue;
+        };
+        let target = match adef.aim {
+            bota_proto::Aim::Own => Target::None,
+            bota_proto::Aim::Point | bota_proto::Aim::Tree | bota_proto::Aim::Building => {
+                Target::Pos(fog.mid)
+            }
+            bota_proto::Aim::Unit => continue,
+            bota_proto::Aim::Vector => Target::Vector {
+                start: fog.mid,
+                end: fog.mid,
+            },
+        };
+        let order = Order::Cast {
+            slot: AbilitySlot(i as u8),
+            target,
+        };
+        if fog.world.validate_order(SlotId(0), None, &order).is_ok() {
+            fog.order(0, order);
+            fog.step(5);
+        }
+    }
+    fog.step(10);
+    let dire_view = fog.world.view(Team::Dire);
+    assert!(
+        dire_view.units.iter().all(|u| u.id != wire_id(fog.hero)),
+        "hidden {} leaked into enemy fog-of-war view",
+        def.key
+    );
+}
+
+/// Casts the full kit with all upgrades at the foe and returns the world hash.
+fn full_kit_run_hash(def: &bota_core::HeroDef, max_levels: &[u8]) -> u64 {
+    let mut sim = HeroTestFixture::new(def.id, 350);
+    sim.set_level_and_skills(sim.hero, 18, max_levels);
+    grant_shard(&mut sim.world, sim.hero);
+    grant_scepter(&mut sim.world, sim.hero);
+    let foe = sim.foe;
+    let foe_pos = sim.pos(foe);
+    for (i, &aid) in def.abilities.iter().enumerate() {
+        let Some(adef) = bota_core::ability_def(aid) else {
+            continue;
+        };
+        let target = match adef.aim {
+            bota_proto::Aim::Own => Target::None,
+            bota_proto::Aim::Point | bota_proto::Aim::Tree | bota_proto::Aim::Building => {
+                Target::Pos(foe_pos)
+            }
+            bota_proto::Aim::Unit => Target::Unit(wire_id(foe)),
+            bota_proto::Aim::Vector => Target::Vector {
+                start: foe_pos,
+                end: foe_pos + Vec2::from_ints(100, 0),
+            },
+        };
+        let order = Order::Cast {
+            slot: AbilitySlot(i as u8),
+            target,
+        };
+        if sim.world.validate_order(SlotId(0), None, &order).is_ok() {
+            sim.order(0, order);
+            sim.step(10);
+        }
+    }
+    sim.step(30);
+    sim.world.hash()
+}
+
 #[test]
 fn all_heroes_invariants() {
     for def in &bota_core::HEROES {
@@ -565,183 +756,23 @@ fn all_heroes_invariants() {
 
         // 1. Spawn stats, attributes, vision (night & day), and ability slots match HeroDef.
         let mut fx = HeroTestFixture::new(def.id, 400);
-        let s = stats_of(&fx.world, fx.hero);
-        assert_eq!(
-            s.attributes.agility, def.unit.attributes.agility,
-            "{}",
-            def.key
-        );
-        assert_eq!(
-            s.attributes.intelligence, def.unit.attributes.intelligence,
-            "{}",
-            def.key
-        );
-        if def.id == HeroId::AXE {
-            assert!(s.attributes.strength >= def.unit.attributes.strength);
-        } else {
-            assert_eq!(
-                s.attributes.strength, def.unit.attributes.strength,
-                "{}",
-                def.key
-            );
-        }
-        assert_eq!(s.damage_spread, def.unit.damage_spread, "{}", def.key);
-        assert_eq!(
-            s.attack_range,
-            Fixed::from_int(def.unit.attack_range),
-            "{}",
-            def.key
-        );
-        assert_eq!(s.attack_time, def.unit.attack_time, "{}", def.key);
-        assert_eq!(
-            s.projectile_speed,
-            def.unit.projectile_speed.map(Fixed::from_int),
-            "{}",
-            def.key
-        );
-        let base_move_speed = def.unit.move_speed;
-        match def.id {
-            // Ghoul Frenzy grants 0.3% move speed per hero level, including level one.
-            HeroId::LIFE_STEALER => assert_eq!(
-                s.move_speed,
-                Fixed::from_ratio(base_move_speed * 1003, 1000),
-                "{}",
-                def.key
-            ),
-            HeroId::RAZOR
-            | HeroId::DEATH_PROPHET
-            | HeroId::NIGHT_STALKER
-            | HeroId::CENTAUR
-            | HeroId::KEEPER_OF_THE_LIGHT => {
-                assert!(
-                    s.move_speed > Fixed::from_int(base_move_speed),
-                    "{}",
-                    def.key
-                );
-            }
-            _ => assert_eq!(
-                s.move_speed,
-                Fixed::from_int(base_move_speed),
-                "{}",
-                def.key
-            ),
-        }
-        assert_eq!(
-            s.vision,
-            Fixed::from_int(def.unit.night_vision),
-            "{}",
-            def.key
-        );
-        fx.world.clock_shift.day = 2 * 60 * rules::TICKS_PER_SECOND;
-        fx.world.refresh_stats();
-        assert_eq!(
-            stats_of(&fx.world, fx.hero).vision,
-            Fixed::from_int(def.unit.day_vision),
-            "{}",
-            def.key
-        );
+        assert_spawn_stats(&mut fx, def);
+        assert_spawn_ability_slots(&fx, def);
 
-        let book = fx.world.abilities.get(fx.hero).expect("ability book");
-        let slot_ids: Vec<_> = book.slots.iter().map(|slot| slot.id).collect();
-        let mut expected_slots = def.abilities.to_vec();
-        if def.id == HeroId::MONKEY_KING {
-            // Transfiguration replaces Wukong's Command while its arena stands.
-            expected_slots.push(AbilityId::TRANSFIGURATION);
-            let view = fx.world.view(Team::Radiant);
-            let shown = view
-                .unit(wire_id(fx.hero))
-                .expect("Monkey King in own view");
-            assert!(
-                shown
-                    .abilities
-                    .iter()
-                    .all(|slot| slot.id != AbilityId::TRANSFIGURATION),
-                "Transfiguration is hidden before Wukong's Command"
-            );
-        }
-        assert_eq!(slot_ids, expected_slots, "{}", def.key);
-
-        // 2. Fog-of-war privacy: unseen hero 3000 units away casting self/ground abilities never
-        //    leaks into enemy view.
+        // 2. Fog-of-war privacy.
         let max_levels: Vec<u8> = def
             .abilities
             .iter()
             .map(|&aid| bota_core::ability_def(aid).map_or(1, |a| a.max_level.max(1)))
             .collect();
-        let mut fog = HeroTestFixture::new(def.id, 3000);
-        fog.world.all_vision = false;
-        fog.set_level_and_skills(fog.hero, 18, &max_levels);
-        grant_shard(&mut fog.world, fog.hero);
-        grant_scepter(&mut fog.world, fog.hero);
-        fog.world.refresh_sight();
-        assert!(!fog.world.shows(Team::Dire, fog.hero), "{}", def.key);
-        for (i, &aid) in def.abilities.iter().enumerate() {
-            let Some(adef) = bota_core::ability_def(aid) else {
-                continue;
-            };
-            let target = match adef.aim {
-                bota_proto::Aim::Own => Target::None,
-                bota_proto::Aim::Point | bota_proto::Aim::Tree | bota_proto::Aim::Building => {
-                    Target::Pos(fog.mid)
-                }
-                bota_proto::Aim::Unit => continue,
-                bota_proto::Aim::Vector => Target::Vector {
-                    start: fog.mid,
-                    end: fog.mid,
-                },
-            };
-            let order = Order::Cast {
-                slot: AbilitySlot(i as u8),
-                target,
-            };
-            if fog.world.validate_order(SlotId(0), None, &order).is_ok() {
-                fog.order(0, order);
-                fog.step(5);
-            }
-        }
-        fog.step(10);
-        let dire_view = fog.world.view(Team::Dire);
-        assert!(
-            dire_view.units.iter().all(|u| u.id != wire_id(fog.hero)),
-            "hidden {} leaked into enemy fog-of-war view",
-            def.key
-        );
+        assert_fog_of_war_privacy(def, &max_levels);
 
         // 3. Bit-for-bit determinism across two independent runs with full kit + upgrades.
-        let run = || {
-            let mut sim = HeroTestFixture::new(def.id, 350);
-            sim.set_level_and_skills(sim.hero, 18, &max_levels);
-            grant_shard(&mut sim.world, sim.hero);
-            grant_scepter(&mut sim.world, sim.hero);
-            let foe = sim.foe;
-            let foe_pos = sim.pos(foe);
-            for (i, &aid) in def.abilities.iter().enumerate() {
-                let Some(adef) = bota_core::ability_def(aid) else {
-                    continue;
-                };
-                let target = match adef.aim {
-                    bota_proto::Aim::Own => Target::None,
-                    bota_proto::Aim::Point | bota_proto::Aim::Tree | bota_proto::Aim::Building => {
-                        Target::Pos(foe_pos)
-                    }
-                    bota_proto::Aim::Unit => Target::Unit(wire_id(foe)),
-                    bota_proto::Aim::Vector => Target::Vector {
-                        start: foe_pos,
-                        end: foe_pos + Vec2::from_ints(100, 0),
-                    },
-                };
-                let order = Order::Cast {
-                    slot: AbilitySlot(i as u8),
-                    target,
-                };
-                if sim.world.validate_order(SlotId(0), None, &order).is_ok() {
-                    sim.order(0, order);
-                    sim.step(10);
-                }
-            }
-            sim.step(30);
-            sim.world.hash()
-        };
-        assert_eq!(run(), run(), "{} simulation must be deterministic", def.key);
+        assert_eq!(
+            full_kit_run_hash(def, &max_levels),
+            full_kit_run_hash(def, &max_levels),
+            "{} simulation must be deterministic",
+            def.key
+        );
     }
 }

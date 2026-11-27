@@ -763,6 +763,7 @@ impl World {
             held.kind == ModifierKind::RuneInvisibility
         });
         self.reveal_item_invis(unit);
+        self.break_ghost_walk(unit);
         self.reset_sand_storm_fade(unit);
         self.break_moonlight_shadow_invis(unit);
         if !preserves_walk {

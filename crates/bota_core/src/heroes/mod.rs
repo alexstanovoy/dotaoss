@@ -68,6 +68,7 @@ pub mod grimstroke;
 pub mod gyrocopter;
 pub mod hoodwink;
 pub mod huskar;
+pub mod invoker;
 pub mod jakiro;
 pub mod juggernaut;
 pub mod keeper_of_the_light;
@@ -283,6 +284,7 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     wisp::HERO,
     earth_spirit::HERO,
     visage::HERO,
+    invoker::HERO,
 ];
 
 pub use antimage::ANTIMAGE;
@@ -326,6 +328,7 @@ pub use crystal_maiden::{
     freezing_field_explosions_due, freezing_field_total_explosions, frostbite_beats_due,
     frostbite_tick_damage, glacial_guard_barrier_amount, glacial_guard_barrier_pct,
 };
+pub use invoker::{FORGED_SPIRIT_UNITS, INVOKED_SPELLS, INVOKER};
 pub use necrophos::{
     NECROPHOS, NECROPHOS_TALENTS, heartstopper_scepter_dps_milli, heartstopper_tick_damage,
     reapers_scythe_damage, sadist_regen_milli,

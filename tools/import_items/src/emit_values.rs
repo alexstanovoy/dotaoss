@@ -70,11 +70,22 @@ pub fn const_name(row_key: &str) -> String {
     format!("{}_V", row_key.to_uppercase())
 }
 
+/// Whether `key` is the upgrade bonus key `upgrade`, alone or numbered (`special_bonus_scepter_2`)
+/// as Invoker's orbs number their upgrades: one Scepter or Shard gives every number.
+fn names_upgrade(key: &str, upgrade: &str) -> bool {
+    key.strip_prefix(upgrade).is_some_and(|rest| {
+        rest.is_empty()
+            || rest
+                .strip_prefix('_')
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
 /// What grants the bonus `key` of a value of an ability of the hero whose tree is `talents`.
 fn grantor(key: &str, talents: &[String]) -> String {
     match key {
-        SCEPTER => "R::Scepter".to_owned(),
-        SHARD => "R::Shard".to_owned(),
+        _ if names_upgrade(key, SCEPTER) => "R::Scepter".to_owned(),
+        _ if names_upgrade(key, SHARD) => "R::Shard".to_owned(),
         HERO_LEVELUP => "R::HeroLevel".to_owned(),
         talent => {
             let slot = talents
@@ -87,9 +98,10 @@ fn grantor(key: &str, talents: &[String]) -> String {
 }
 
 /// Writes the values struct and const of `ability`, a row of the hero whose tree is `talents`
-/// (none for a generic talent's row). A row without values gets none.
+/// (none for a generic talent's row). A row without typed values gets none; a value the
+/// policy leaves out stays in the row, untyped, so no rule can read it.
 pub fn write(out: &mut String, ability: &Ability, talents: &[String]) -> Result<(), String> {
-    if ability.values.is_empty() {
+    if ability.values.iter().all(|value| !value.typed) {
         return Ok(());
     }
     let row = ability.key.to_uppercase();
@@ -109,7 +121,7 @@ pub fn write(out: &mut String, ability: &Ability, talents: &[String]) -> Result<
         out,
         "\n/// The values of [`{row}`], one field a key.\n#[derive(Clone, Copy, Debug)]\npub struct {name} {{"
     );
-    for (field, value) in fields.iter().zip(&ability.values) {
+    for (field, value) in fields.iter().zip(&ability.values).filter(|(_, v)| v.typed) {
         let _ = writeln!(out, "    /// `{}`.\n    pub {field}: Lv,", value.name);
     }
     let _ = writeln!(
@@ -117,7 +129,8 @@ pub fn write(out: &mut String, ability: &Ability, talents: &[String]) -> Result<
         "}}\n\n/// The values of [`{row}`].\npub const {}: {name} = {name} {{",
         const_name(&ability.key)
     );
-    for (at, (field, value)) in fields.iter().zip(&ability.values).enumerate() {
+    let typed = |(_, (_, value)): &(usize, (&String, &crate::ability::Value))| value.typed;
+    for (at, (field, value)) in fields.iter().zip(&ability.values).enumerate().filter(typed) {
         if value.bonuses.is_empty() {
             let _ = writeln!(out, "    {field}: Lv::plain(&{row}.values[{at}]),");
         } else {
@@ -175,5 +188,11 @@ mod tests {
             "R::talent(R::NO_SLOT, \"special_bonus_unique_x_9\")"
         );
         assert_eq!(grantor(SHARD, &tree), "R::Shard");
+        assert_eq!(grantor("special_bonus_scepter_2", &tree), "R::Scepter");
+        assert_eq!(grantor("special_bonus_shard_1", &tree), "R::Shard");
+        assert_eq!(
+            grantor("special_bonus_shard_x", &tree),
+            "R::talent(R::NO_SLOT, \"special_bonus_shard_x\")"
+        );
     }
 }

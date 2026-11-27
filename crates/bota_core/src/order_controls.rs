@@ -52,7 +52,8 @@ fn ability_order_controls(effect: EffectId) -> ModFlags {
         | Ef::DEAD_SHOT_FEAR
         | Ef::RINGMASTER_WHIP_FEAR => ModFlags::FEARED,
         Ef::COLD_FEET | Ef::POUNCE_LEASH | Ef::DREAM_COIL | Ef::SOULBIND => ModFlags::LEASHED,
-        Ef::HOOK_FOLLOWTHROUGH => ModFlags::STUNNED.and(ModFlags::MUTED),
+        // Tornado's lift is a cyclone, as Eul's is.
+        Ef::HOOK_FOLLOWTHROUGH | Ef::INVOKER_TORNADO => ModFlags::STUNNED.and(ModFlags::MUTED),
         Ef::HOOKSHOT => ModFlags::STUNNED,
         _ => ModFlags::NONE,
     }

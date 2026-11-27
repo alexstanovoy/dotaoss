@@ -939,7 +939,9 @@ fn assert_cross_kit_reset(world: &mut World, kit_a: &DraftedKit, i: usize) {
             "ResetHero lost drafted ability at slot {slot_idx} for {}",
             HEROES[i].key
         );
-        assert_eq!(reset_book.slots[slot_idx].level, 0);
+        // A level grants some abilities (Invoke) whatever was spent.
+        let granted = bota_core::ability_def(expected_ab).is_some_and(|d| d.granted_at.is_some());
+        assert_eq!(reset_book.slots[slot_idx].level, u8::from(granted));
     }
     if let Some(innate) = hero_def(HEROES[i].id).and_then(|d| d.innate) {
         assert_eq!(

@@ -1955,8 +1955,10 @@ impl World {
         if !book.can_raise(slot, hero_level) {
             return false;
         }
+        let learned = book.slots[slot].id;
         book.raise_slot(slot);
         self.sync_shard_abilities();
+        self.after_learning(entity, learned);
         true
     }
 

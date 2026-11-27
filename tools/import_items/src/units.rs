@@ -1,12 +1,17 @@
 //! Numeric rows of the units bota builds from `npc_units.txt` besides heroes, lane creeps and
-//! Roshan: the courier and the two wards, whose pip health is their `StatusHealth`.
+//! Roshan: the courier and the two wards, whose pip health is their `StatusHealth`, and the
+//! summons whose spell sets only some of their numbers (Invoker's Forged Spirit).
 use std::path::Path;
 
 /// Each row's constant and the unit it is read from.
-const UNITS: [(&str, &str); 3] = [
+const UNITS: [(&str, &str); 4] = [
     ("COURIER_UNIT", "npc_dota_courier"),
     ("OBSERVER_WARD_UNIT", "npc_dota_observer_wards"),
     ("SENTRY_WARD_UNIT", "npc_dota_sentry_wards"),
+    (
+        "INVOKER_FORGED_SPIRIT_UNIT",
+        "npc_dota_invoker_forged_spirit",
+    ),
 ];
 
 pub fn table(dota: Option<&Path>) -> Result<String, String> {

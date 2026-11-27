@@ -107,6 +107,7 @@ pub const POLICY: Policy = Policy {
             "AbilityDraftAbilities",
             Fate::LeftOut(Reason::ModelledElsewhere),
         ),
+        ("ARDMDisabled", Fate::LeftOut(Reason::ModelledElsewhere)),
         ("AbilityLayout", Fate::LeftOut(Reason::Presentation)),
         ("AbilityPreview", Fate::LeftOut(Reason::Presentation)),
         ("Adjectives", Fate::LeftOut(Reason::Presentation)),
@@ -222,111 +223,38 @@ fn from_base<'a>(base: &'a Kv, name: &str) -> Result<Option<&'a Kv>, String> {
     Ok(found)
 }
 
+/// The abilities a hero's units carry that no slot of the hero names: its summons' own.
+fn unslotted_abilities(hero: &str) -> &'static [&'static str] {
+    match hero {
+        "npc_dota_hero_lycan" => &[
+            "lycan_summon_wolves_hightail",
+            "lycan_summon_wolves_critical_strike",
+            "lycan_summon_wolves_invisibility",
+        ],
+        "npc_dota_hero_invoker" => &["forged_spirit_melting_strike"],
+        _ => &[],
+    }
+}
+
 /// Reads the hero `key` of `source`.
 pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
-    let fail = |why: String| format!("{key}: {why}");
+    let fail = failing(key);
     let hero = source.hero(key).ok_or_else(|| fail("not read".into()))?;
     let base = source.base();
-    for (name, _) in hero.block().ok_or_else(|| fail("no block".into()))? {
-        let slot = name
-            .strip_prefix("Ability")
-            .and_then(|n| n.parse::<u32>().ok());
-        if !slot.is_some_and(|n| (1..=MAX_SLOT).contains(&n)) {
-            coverage::admit(&POLICY, key, name)?;
-        }
-    }
-    let talent_start = match hero.get("AbilityTalentStart") {
-        None => DEFAULT_TALENT_START,
-        Some(Kv::Text(raw)) => {
-            let parsed =
-                dec::whole(raw.trim()).map_err(|e| fail(format!("AbilityTalentStart: {e}")))?;
-            u32::try_from(parsed)
-                .ok()
-                .filter(|&n| (DEFAULT_TALENT_START..=MAX_SLOT - 7).contains(&n))
-                .ok_or_else(|| fail(format!("AbilityTalentStart {raw:?}")))?
-        }
-        Some(Kv::Block(_)) => return Err(fail("AbilityTalentStart is a block".into())),
-    };
-    let talent_slots = talent_start..=(talent_start + 7);
-    let text = |name: &str| -> Result<&str, String> {
-        match hero
-            .get(name)
-            .map_or_else(|| from_base(base, name), |own| Ok(Some(own)))?
-        {
-            Some(Kv::Text(text)) => Ok(text.trim()),
-            Some(Kv::Block(_)) => Err(fail(format!("{name} is a block"))),
-            None => Err(fail(format!("no {name}, nor in the base hero"))),
-        }
-    };
-    let numbers = NUMBERS
-        .iter()
-        .map(|name| {
-            let number = dec::milli(text(name)?).map_err(|e| fail(format!("{name}: {e}")))?;
-            Ok((*name, number))
-        })
-        .collect::<Result<_, String>>()?;
-    let base_attack_speed = match hero
-        .get("BaseAttackSpeed")
-        .map_or_else(|| from_base(base, "BaseAttackSpeed"), |own| Ok(Some(own)))?
-    {
-        Some(Kv::Text(raw)) => {
-            dec::milli(raw.trim()).map_err(|e| fail(format!("BaseAttackSpeed: {e}")))?
-        }
-        Some(Kv::Block(_)) => return Err(fail("BaseAttackSpeed is a block".into())),
-        None => 100_000,
-    };
-    let primary = text("AttributePrimary")?;
-    let primary = PRIMARIES
-        .iter()
-        .find(|p| primary.strip_prefix("DOTA_ATTRIBUTE_") == Some(**p))
-        .copied()
-        .ok_or_else(|| fail(format!("AttributePrimary {primary:?}")))?;
-    let melee = match text("AttackCapabilities")? {
+    check_keys(hero, key)?;
+    let talent_start = talent_start_of(hero).map_err(fail)?;
+    let numbers = numbers_of(hero, base).map_err(fail)?;
+    let base_attack_speed = base_attack_speed_of(hero, base).map_err(fail)?;
+    let primary = primary_of(hero, base).map_err(fail)?;
+    let melee = match inherited_text(hero, base, "AttackCapabilities").map_err(fail)? {
         "DOTA_UNIT_CAP_MELEE_ATTACK" => true,
         "DOTA_UNIT_CAP_RANGED_ATTACK" => false,
         other => return Err(fail(format!("AttackCapabilities {other:?}"))),
     };
     let dropped = dropped_facets(hero).map_err(fail)?;
-    let definitions = hero.get("AbilityDefinitions");
-    // What a slot names goes into the table as it is: a name, or the import fails.
-    let slot = |n: u32| -> Result<Option<String>, String> {
-        match hero.get(&format!("Ability{n}")) {
-            Some(Kv::Text(text)) if !text.trim().is_empty() => name::checked(text.trim())
-                .map(|name| Some(name.to_owned()))
-                .map_err(|e| fail(format!("Ability{n}: {e}"))),
-            _ => Ok(None),
-        }
-    };
-    let mut abilities = Vec::new();
-    for n in (1..talent_start).chain((talent_start + 8)..=MAX_SLOT) {
-        let Some(name) = slot(n)?.filter(|name| name != EMPTY_SLOT) else {
-            continue;
-        };
-        let block = definitions
-            .and_then(|defs| defs.get(&name))
-            .ok_or_else(|| fail(format!("{name} has no AbilityDefinitions block")))?;
-        abilities.push(ability::read(&name, block, &dropped)?);
-    }
-    if key == "npc_dota_hero_lycan" {
-        for name in [
-            "lycan_summon_wolves_hightail",
-            "lycan_summon_wolves_critical_strike",
-            "lycan_summon_wolves_invisibility",
-        ] {
-            let block = definitions
-                .and_then(|defs| defs.get(name))
-                .or_else(|| source.shared_ability(name))
-                .ok_or_else(|| fail(format!("{name} has no ability definition")))?;
-            abilities.push(ability::read(name, block, &dropped)?);
-        }
-    }
-    let mut talents = Vec::new();
-    for tier in 0..4 {
-        for side in [1, 0] {
-            let n = talent_slots.start() + 2 * tier + side;
-            talents.push(slot(n)?.ok_or_else(|| fail(format!("no talent in Ability{n}")))?);
-        }
-    }
+    let mut abilities = slotted_abilities(hero, key, talent_start, &dropped)?;
+    abilities.extend(unslotted_ability_reads(source, hero, key, &dropped)?);
+    let talents = talents_of(hero, key, talent_start)?;
     let shared_talents = talents
         .iter()
         .filter_map(|talent| source.shared_ability(talent).map(|block| (talent, block)))
@@ -342,6 +270,153 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
         talents,
         shared_talents,
     })
+}
+
+/// Prefixes an error with the hero it is about.
+fn failing(key: &str) -> impl Fn(String) -> String + Copy {
+    move |why| format!("{key}: {why}")
+}
+
+/// Admits every key of the hero but its ability slots to [`POLICY`], refusing unknown ones.
+fn check_keys(hero: &Kv, key: &str) -> Result<(), String> {
+    for (name, _) in hero.block().ok_or_else(|| failing(key)("no block".into()))? {
+        let slot = name
+            .strip_prefix("Ability")
+            .and_then(|n| n.parse::<u32>().ok());
+        // Invoker's script ends with an empty `Ability25`: a slot past the last one names nothing.
+        let empty_trailing_slot = slot.is_some_and(|n| n > MAX_SLOT)
+            && matches!(hero.get(name), Some(Kv::Text(text)) if text.trim().is_empty());
+        if !(slot.is_some_and(|n| (1..=MAX_SLOT).contains(&n)) || empty_trailing_slot) {
+            coverage::admit(&POLICY, key, name)?;
+        }
+    }
+    Ok(())
+}
+
+/// The first of the eight talent slots. Errors lack the hero's key.
+fn talent_start_of(hero: &Kv) -> Result<u32, String> {
+    match hero.get("AbilityTalentStart") {
+        None => Ok(DEFAULT_TALENT_START),
+        Some(Kv::Text(raw)) => {
+            let parsed = dec::whole(raw.trim()).map_err(|e| format!("AbilityTalentStart: {e}"))?;
+            u32::try_from(parsed)
+                .ok()
+                .filter(|&n| (DEFAULT_TALENT_START..=MAX_SLOT - 7).contains(&n))
+                .ok_or_else(|| format!("AbilityTalentStart {raw:?}"))
+        }
+        Some(Kv::Block(_)) => Err("AbilityTalentStart is a block".into()),
+    }
+}
+
+/// The text of `name` on the hero, else on the base hero. Errors lack the hero's key.
+fn inherited_text<'a>(hero: &'a Kv, base: &'a Kv, name: &str) -> Result<&'a str, String> {
+    match hero
+        .get(name)
+        .map_or_else(|| from_base(base, name), |own| Ok(Some(own)))?
+    {
+        Some(Kv::Text(text)) => Ok(text.trim()),
+        Some(Kv::Block(_)) => Err(format!("{name} is a block")),
+        None => Err(format!("no {name}, nor in the base hero")),
+    }
+}
+
+/// Each of the [`NUMBERS`] of the hero. Errors lack the hero's key.
+fn numbers_of(hero: &Kv, base: &Kv) -> Result<Vec<(&'static str, Milli)>, String> {
+    NUMBERS
+        .iter()
+        .map(|name| {
+            let number = dec::milli(inherited_text(hero, base, name)?)
+                .map_err(|e| format!("{name}: {e}"))?;
+            Ok((*name, number))
+        })
+        .collect()
+}
+
+/// Errors lack the hero's key.
+fn base_attack_speed_of(hero: &Kv, base: &Kv) -> Result<Milli, String> {
+    match hero
+        .get("BaseAttackSpeed")
+        .map_or_else(|| from_base(base, "BaseAttackSpeed"), |own| Ok(Some(own)))?
+    {
+        Some(Kv::Text(raw)) => dec::milli(raw.trim()).map_err(|e| format!("BaseAttackSpeed: {e}")),
+        Some(Kv::Block(_)) => Err("BaseAttackSpeed is a block".into()),
+        None => Ok(100_000),
+    }
+}
+
+/// `AttributePrimary` without its prefix. Errors lack the hero's key.
+fn primary_of(hero: &Kv, base: &Kv) -> Result<&'static str, String> {
+    let primary = inherited_text(hero, base, "AttributePrimary")?;
+    PRIMARIES
+        .iter()
+        .find(|p| primary.strip_prefix("DOTA_ATTRIBUTE_") == Some(**p))
+        .copied()
+        .ok_or_else(|| format!("AttributePrimary {primary:?}"))
+}
+
+/// What the slot `n` names goes into the table as it is: a name, or the import fails.
+fn slot_name(hero: &Kv, key: &str, n: u32) -> Result<Option<String>, String> {
+    match hero.get(&format!("Ability{n}")) {
+        Some(Kv::Text(text)) if !text.trim().is_empty() => name::checked(text.trim())
+            .map(|name| Some(name.to_owned()))
+            .map_err(|e| failing(key)(format!("Ability{n}: {e}"))),
+        _ => Ok(None),
+    }
+}
+
+/// The abilities of the slots outside the talents, in slot order.
+fn slotted_abilities(
+    hero: &Kv,
+    key: &str,
+    talent_start: u32,
+    dropped: &[String],
+) -> Result<Vec<Ability>, String> {
+    let definitions = hero.get("AbilityDefinitions");
+    let mut abilities = Vec::new();
+    for n in (1..talent_start).chain((talent_start + 8)..=MAX_SLOT) {
+        let Some(name) = slot_name(hero, key, n)?.filter(|name| name != EMPTY_SLOT) else {
+            continue;
+        };
+        let block = definitions
+            .and_then(|defs| defs.get(&name))
+            .ok_or_else(|| failing(key)(format!("{name} has no AbilityDefinitions block")))?;
+        abilities.push(ability::read(&name, block, dropped)?);
+    }
+    Ok(abilities)
+}
+
+/// The abilities of [`unslotted_abilities`] of the hero.
+fn unslotted_ability_reads(
+    source: &HeroSource,
+    hero: &Kv,
+    key: &str,
+    dropped: &[String],
+) -> Result<Vec<Ability>, String> {
+    let definitions = hero.get("AbilityDefinitions");
+    let mut abilities = Vec::new();
+    for &name in unslotted_abilities(key) {
+        let block = definitions
+            .and_then(|defs| defs.get(name))
+            .or_else(|| source.shared_ability(name))
+            .ok_or_else(|| failing(key)(format!("{name} has no ability definition")))?;
+        abilities.push(ability::read(name, block, dropped)?);
+    }
+    Ok(abilities)
+}
+
+/// The eight talents in bota's slot order: see [`Hero::talents`].
+fn talents_of(hero: &Kv, key: &str, talent_start: u32) -> Result<Vec<String>, String> {
+    let mut talents = Vec::new();
+    for tier in 0..4 {
+        for side in [1, 0] {
+            let n = talent_start + 2 * tier + side;
+            talents.push(
+                slot_name(hero, key, n)?
+                    .ok_or_else(|| failing(key)(format!("no talent in Ability{n}")))?,
+            );
+        }
+    }
+    Ok(talents)
 }
 
 /// The facets the hero marks `Deprecated` (plus any orphaned `special_bonus_facet_*` keys in

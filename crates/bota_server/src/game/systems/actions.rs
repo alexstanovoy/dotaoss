@@ -1486,6 +1486,11 @@ impl World {
                         | AbilityId::SHADOW_WALK
                         | AbilityId::SKELETON_WALK
                         | AbilityId::SWITCH_STANCE
+                        | AbilityId::GHOST_WALK
+                        | AbilityId::QUAS
+                        | AbilityId::WEX
+                        | AbilityId::EXORT
+                        | AbilityId::INVOKE
                 )
             }
         };

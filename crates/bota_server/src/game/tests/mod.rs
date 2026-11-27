@@ -84,6 +84,7 @@ mod hoodwink;
 mod huskar;
 mod ids;
 mod illusions;
+mod invoker;
 mod item_numbers;
 mod item_support;
 mod item_visibility;

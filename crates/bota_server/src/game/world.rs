@@ -261,6 +261,9 @@ world_tables! {
         /// Active Visage Soul Assumption charges, Cloak recoveries, and pending Stone Forms.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub visage: crate::game::VisageState = crate::game::VisageState::default();
+        /// Active Invoker orbs, delayed blasts, fronts, Ice Walls, landings and Cold Snaps.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub invoker: crate::game::InvokerState = crate::game::InvokerState::default();
         /// Active Beastmaster Wild Axes flights, Raptor clocks, and Thunderhide clocks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub beastmaster: crate::game::BeastmasterState = crate::game::BeastmasterState::default();
@@ -2042,58 +2045,10 @@ impl World {
                 felt.extend(self.feel_hits());
             }
         }
-        self.on_damage_weaver(&felt);
-        self.remove_exhausted_living_armor();
-        self.on_damage_pangolier(&felt);
-        for blow in &felt {
-            self.on_damage_grimstroke(blow);
-        }
-        self.on_damage_elder_titan(&felt);
-        self.on_damage_largo(&felt);
-        self.on_damage_oracle(&felt);
-        self.on_damage_wisp(&felt);
-        self.on_damage_visage(&felt);
-        self.on_damage_corrosive_skin(&felt);
-        self.steal_spell_life(&felt);
-        self.burst_bubbles();
-        self.break_on_blows(&felt);
-        for blow in felt.iter().filter(|blow| blow.amount > 0 && !blow.removal) {
-            self.reset_inner_peace(blow.target);
-        }
-        self.on_neutral_damage_slark(&felt);
-        self.damp_rune_regeneration(&felt);
-        self.rouse_camps(&felt);
-        self.owe_backdoor(&felt);
-        self.credit_damage(&felt);
-        self.record_exorcism_damage(&felt);
-        self.note_thunderhide_damage(&felt);
-        self.on_damage_gyrocopter(&felt);
-        self.on_damage_skywrath_mage(&felt);
-        self.on_damage_wraith_king(&felt);
-        self.on_damage_juggernaut(&felt);
-        self.on_damage_shadow_shaman(&felt);
-        self.on_damage_dazzle(&mut felt);
-        self.on_damage_ogre_magi(&felt);
-        self.on_damage_abaddon(&felt);
-        self.on_damage_lina(&felt);
-        self.on_damage_jakiro(&felt);
-        self.on_damage_primal_beast(&felt);
-        self.on_damage_nyx_assassin(&felt);
-        self.on_damage_hoodwink(&felt);
-        self.on_damage_kunkka(&felt);
-        self.on_damage_pugna(&felt);
-        self.on_damage_faceless_void(&felt);
-        self.on_damage_bane(&felt);
+        self.react_to_kit_damage(&mut felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
-        let missed: Vec<Missed> = self.missed.drain(..).collect();
-        self.on_attack_missed_ursa(&missed);
-        for miss in &missed {
-            if let Some(attacker) = miss.source {
-                self.on_attack_resolved_shredder(attacker, miss.target);
-            }
-        }
-        self.tell_of_misses(&missed, events);
+        self.settle_misses(events);
         let fallen: Vec<(Entity, Option<Entity>)> = felt
             .iter()
             .filter(|blow| blow.fatal)
@@ -2103,6 +2058,65 @@ impl World {
         self.bury(fallen, events);
         self.landing_hold.clear();
         events.append(&mut self.events);
+    }
+
+    /// What each kit does about the blows felt this tick, in its fixed order.
+    fn react_to_kit_damage(&mut self, felt: &mut [Landed]) {
+        self.on_damage_weaver(felt);
+        self.remove_exhausted_living_armor();
+        self.on_damage_pangolier(felt);
+        for blow in felt.iter() {
+            self.on_damage_grimstroke(blow);
+        }
+        self.on_damage_elder_titan(felt);
+        self.on_damage_largo(felt);
+        self.on_damage_oracle(felt);
+        self.on_damage_wisp(felt);
+        self.on_damage_visage(felt);
+        self.on_damage_invoker(felt);
+        self.on_damage_corrosive_skin(felt);
+        self.steal_spell_life(felt);
+        self.burst_bubbles();
+        self.break_on_blows(felt);
+        for blow in felt.iter().filter(|blow| blow.amount > 0 && !blow.removal) {
+            self.reset_inner_peace(blow.target);
+        }
+        self.on_neutral_damage_slark(felt);
+        self.damp_rune_regeneration(felt);
+        self.rouse_camps(felt);
+        self.owe_backdoor(felt);
+        self.credit_damage(felt);
+        self.record_exorcism_damage(felt);
+        self.note_thunderhide_damage(felt);
+        self.on_damage_gyrocopter(felt);
+        self.on_damage_skywrath_mage(felt);
+        self.on_damage_wraith_king(felt);
+        self.on_damage_juggernaut(felt);
+        self.on_damage_shadow_shaman(felt);
+        self.on_damage_dazzle(felt);
+        self.on_damage_ogre_magi(felt);
+        self.on_damage_abaddon(felt);
+        self.on_damage_lina(felt);
+        self.on_damage_jakiro(felt);
+        self.on_damage_primal_beast(felt);
+        self.on_damage_nyx_assassin(felt);
+        self.on_damage_hoodwink(felt);
+        self.on_damage_kunkka(felt);
+        self.on_damage_pugna(felt);
+        self.on_damage_faceless_void(felt);
+        self.on_damage_bane(felt);
+    }
+
+    /// Answers the attacks that missed this tick.
+    fn settle_misses(&mut self, events: &mut Vec<crate::game::Event>) {
+        let missed: Vec<Missed> = self.missed.drain(..).collect();
+        self.on_attack_missed_ursa(&missed);
+        for miss in &missed {
+            if let Some(attacker) = miss.source {
+                self.on_attack_resolved_shredder(attacker, miss.target);
+            }
+        }
+        self.tell_of_misses(&missed, events);
     }
 
     /// Puts the waiting blows in an order drawn afresh and takes them off

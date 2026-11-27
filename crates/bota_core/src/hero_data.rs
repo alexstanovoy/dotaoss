@@ -231,6 +231,18 @@ pub struct AbilityValue {
     pub bonuses: &'static [(&'static str, Bonus)],
     /// Whether the script marks this value `affected_by_aoe_increase = 1`.
     pub aoe: bool,
+    /// What [`Self::levels`] is indexed by: the ability's rank, or an Invoker orb's level.
+    pub level_key: LevelKey,
+}
+
+/// The level a value list is read at (`levelkey` in a script): its ability's own rank, or the
+/// level of one of Invoker's orbs, whatever ability carries the value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LevelKey {
+    Rank,
+    Quas,
+    Wex,
+    Exort,
 }
 
 /// What a talent or an upgrade makes of a value, as a script writes it.
@@ -319,6 +331,7 @@ impl AbilityValue {
             levels,
             bonuses: &[],
             aoe: false,
+            level_key: LevelKey::Rank,
         }
     }
 
@@ -341,6 +354,7 @@ impl AbilityValue {
             levels,
             bonuses,
             aoe: false,
+            level_key: LevelKey::Rank,
         }
     }
 
@@ -353,6 +367,14 @@ impl AbilityValue {
         Self {
             aoe: true,
             ..Self::with(name, levels, bonuses)
+        }
+    }
+
+    /// The same value, read at the level of the orb `key` names.
+    pub const fn keyed(self, key: LevelKey) -> Self {
+        Self {
+            level_key: key,
+            ..self
         }
     }
 

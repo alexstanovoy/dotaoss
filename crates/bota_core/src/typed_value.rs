@@ -41,15 +41,46 @@ impl BonusRef {
         match self {
             BonusRef::Talent { key: talent, .. } => {
                 str_eq(talent, key)
-                    && !str_eq(key, SCEPTER_BONUS)
-                    && !str_eq(key, SHARD_BONUS)
+                    && !names_upgrade(key, SCEPTER_BONUS)
+                    && !names_upgrade(key, SHARD_BONUS)
                     && !str_eq(key, HERO_LEVELUP)
             }
-            BonusRef::Scepter => str_eq(key, SCEPTER_BONUS),
-            BonusRef::Shard => str_eq(key, SHARD_BONUS),
+            BonusRef::Scepter => names_upgrade(key, SCEPTER_BONUS),
+            BonusRef::Shard => names_upgrade(key, SHARD_BONUS),
             BonusRef::HeroLevel => str_eq(key, HERO_LEVELUP),
         }
     }
+}
+
+/// Whether `key` names the upgrade whose bonus key is `upgrade`: that key itself, or the key
+/// numbered (`special_bonus_scepter_2`) as Invoker's orbs number theirs (`ScepterUpgradeID`),
+/// every number of which one Scepter or Shard gives.
+const fn names_upgrade(key: &str, upgrade: &str) -> bool {
+    let (key, upgrade) = (key.as_bytes(), upgrade.as_bytes());
+    if key.len() < upgrade.len() {
+        return false;
+    }
+    let mut at = 0;
+    while at < upgrade.len() {
+        if key[at] != upgrade[at] {
+            return false;
+        }
+        at += 1;
+    }
+    if key.len() == upgrade.len() {
+        return true;
+    }
+    if key[at] != b'_' || key.len() == at + 1 {
+        return false;
+    }
+    at += 1;
+    while at < key.len() {
+        if !key[at].is_ascii_digit() {
+            return false;
+        }
+        at += 1;
+    }
+    true
 }
 
 /// One value of an imported ability with what grants each of its bonuses: what a rule reads in
@@ -244,5 +275,16 @@ mod tests {
         assert!(!BonusRef::Scepter.names(SHARD_BONUS));
         assert!(BonusRef::talent(0, "special_bonus_unique_x_1").names("special_bonus_unique_x_1"));
         assert!(!BonusRef::talent(0, SCEPTER_BONUS).names(SCEPTER_BONUS));
+    }
+
+    #[test]
+    fn a_numbered_upgrade_key_names_its_upgrade_and_no_talent() {
+        assert!(BonusRef::Scepter.names("special_bonus_scepter_2"));
+        assert!(BonusRef::Shard.names("special_bonus_shard_1"));
+        assert!(!BonusRef::Shard.names("special_bonus_scepter_1"));
+        assert!(!BonusRef::Scepter.names("special_bonus_scepter_"));
+        assert!(!BonusRef::Scepter.names("special_bonus_scepter_x"));
+        let numbered = "special_bonus_scepter_3";
+        assert!(!BonusRef::talent(0, numbered).names(numbered));
     }
 }

@@ -1051,6 +1051,7 @@ impl World {
         if !matches!(reason, TeardownReason::Despawn | TeardownReason::Reset) {
             return false;
         }
+        self.teardown_invoker(unit);
         self.hero_body_role.remove(unit);
         self.illusion_prd_serial.remove(unit);
         self.inventory_role.remove(unit);

@@ -229,6 +229,7 @@ impl World {
                 cooldown: 0,
                 auto_cast: false,
             }));
+        super::invoker::lay_out_invoked_spells(&mut book);
         book
     }
 

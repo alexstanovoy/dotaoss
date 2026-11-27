@@ -30,7 +30,7 @@ pub enum Fate {
 
 /// One table's keys and their fates.
 pub struct Policy {
-    /// The table: `ability`, `item`, `hero`, `neutral` or `neutral_ability`.
+    /// The table: `ability`, `ability_value`, `item`, `hero`, `neutral` or `neutral_ability`.
     pub table: &'static str,
     pub keys: &'static [(&'static str, Fate)],
 }

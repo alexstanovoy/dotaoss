@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use crate::ability::{Ability, Bonus, Kind};
+use crate::ability::{Ability, Bonus, Kind, Value};
 use crate::dec::Milli;
 use crate::emit::{BUILD_LINE, decimal};
 use crate::emit_values;
@@ -145,6 +145,9 @@ fn hero_header(build: &str, hero: &Hero, body: &str) -> String {
         crate_imports.push("Dispel");
     }
     crate_imports.push("HeroData");
+    if body.contains("LevelKey::") {
+        crate_imports.push("LevelKey");
+    }
     if body.contains("Lv::") {
         crate_imports.push("Lv");
     }
@@ -263,72 +266,75 @@ fn write_hero(out: &mut String, hero: &Hero) -> Result<(), String> {
 }
 
 fn write_ability(out: &mut String, ability: &Ability) -> Result<(), String> {
-    let fail = |why: String| format!("{}: {why}", ability.key);
-    let flags = |names: &[&str], prefix: &str, none: &str| -> String {
-        match names.split_first() {
-            None => none.to_owned(),
-            Some((first, rest)) => {
-                let rest: String = rest
-                    .iter()
-                    .map(|f| format!(".and({prefix}::{f})"))
-                    .collect();
-                format!("{prefix}::{first}{rest}")
-            }
-        }
-    };
-    let decs = |levels: &[Milli]| -> String {
-        let all: Vec<String> = levels
-            .iter()
-            .map(|v| format!("D::of(\"{}\")", decimal(*v)))
-            .collect();
-        format!("&[{}]", all.join(", "))
-    };
-    let spans = |levels: &[Milli]| -> String {
-        let all: Vec<String> = levels
-            .iter()
-            .map(|v| format!("Ms::secs(\"{}\")", decimal(*v)))
-            .collect();
-        format!("&[{}]", all.join(", "))
-    };
-    let wholes = |name: &str, levels: &[Milli]| -> Result<String, String> {
-        let all = levels
-            .iter()
-            .map(|v| {
-                (v % 1000 == 0)
-                    .then(|| (v / 1000).to_string())
-                    .ok_or_else(|| fail(format!("{name} is no whole number")))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(format!("&[{}]", all.join(", ")))
-    };
-    let damage = ability.damage.map(|d| match d {
-        "MAGICAL" => "DamageKind::Magical".to_owned(),
-        "PHYSICAL" => "DamageKind::Physical".to_owned(),
-        _ => "DamageKind::Pure".to_owned(),
-    });
-    let dispel = match ability.dispel {
-        None => "Dispel::Unstated",
-        Some("NO") => "Dispel::No",
-        Some("YES") => "Dispel::Basic",
-        Some(_) => "Dispel::Strong",
-    };
-    let team = ability.target_team.map(|t| match t {
-        "ENEMY" => "TargetTeam::Enemy".to_owned(),
-        "FRIENDLY" => "TargetTeam::Friendly".to_owned(),
-        "CUSTOM" => "TargetTeam::Custom".to_owned(),
-        _ => "TargetTeam::Both".to_owned(),
-    });
     let _ = writeln!(
         out,
         "\npub const {}: AbilityData = AbilityData {{\n    key: \"{}\",",
         ability.key.to_uppercase(),
         ability.key,
     );
+    write_cost_fields(out, ability)?;
+    write_targeting_fields(out, ability);
+    if !ability.values.is_empty() {
+        out.push_str("    values: &[\n");
+        for value in &ability.values {
+            write_value(out, value);
+        }
+        out.push_str("    ],\n");
+    }
+    // Written as a format string: its `}}` closes the `{{` of the header.
+    let _ = writeln!(out, "    ..AbilityData::DEFAULT\n}};");
+    Ok(())
+}
+
+/// A flag set as `first.and(second)...`, or `none` for an empty one.
+fn flag_chain(names: &[&str], prefix: &str, none: &str) -> String {
+    match names.split_first() {
+        None => none.to_owned(),
+        Some((first, rest)) => {
+            let rest: String = rest
+                .iter()
+                .map(|f| format!(".and({prefix}::{f})"))
+                .collect();
+            format!("{prefix}::{first}{rest}")
+        }
+    }
+}
+
+fn decimals(levels: &[Milli]) -> String {
+    let all: Vec<String> = levels
+        .iter()
+        .map(|v| format!("D::of(\"{}\")", decimal(*v)))
+        .collect();
+    format!("&[{}]", all.join(", "))
+}
+
+fn spans(levels: &[Milli]) -> String {
+    let all: Vec<String> = levels
+        .iter()
+        .map(|v| format!("Ms::secs(\"{}\")", decimal(*v)))
+        .collect();
+    format!("&[{}]", all.join(", "))
+}
+
+fn whole_levels(ability: &Ability, name: &str, levels: &[Milli]) -> Result<String, String> {
+    let all = levels
+        .iter()
+        .map(|v| {
+            (v % 1000 == 0)
+                .then(|| (v / 1000).to_string())
+                .ok_or_else(|| format!("{}: {name} is no whole number", ability.key))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(format!("&[{}]", all.join(", ")))
+}
+
+/// The fields from `behavior` to `mana`, each left out at its default.
+fn write_cost_fields(out: &mut String, ability: &Ability) -> Result<(), String> {
     if !ability.behavior.is_empty() {
         let _ = writeln!(
             out,
             "    behavior: {},",
-            flags(&ability.behavior, "B", "B::NONE")
+            flag_chain(&ability.behavior, "B", "B::NONE")
         );
     }
     if ability.kind == Kind::Ultimate {
@@ -347,7 +353,7 @@ fn write_ability(out: &mut String, ability: &Ability) -> Result<(), String> {
         let _ = writeln!(
             out,
             "    cast_range: {},",
-            wholes("AbilityCastRange", &ability.cast_range)?
+            whole_levels(ability, "AbilityCastRange", &ability.cast_range)?
         );
     }
     if ability.channel != [0] {
@@ -360,9 +366,31 @@ fn write_ability(out: &mut String, ability: &Ability) -> Result<(), String> {
         let _ = writeln!(
             out,
             "    mana: {},",
-            wholes("AbilityManaCost", &ability.mana)?
+            whole_levels(ability, "AbilityManaCost", &ability.mana)?
         );
     }
+    Ok(())
+}
+
+/// The fields from `damage` to `breakable`, each left out at its default.
+fn write_targeting_fields(out: &mut String, ability: &Ability) {
+    let damage = ability.damage.map(|d| match d {
+        "MAGICAL" => "DamageKind::Magical",
+        "PHYSICAL" => "DamageKind::Physical",
+        _ => "DamageKind::Pure",
+    });
+    let dispel = match ability.dispel {
+        None => "Dispel::Unstated",
+        Some("NO") => "Dispel::No",
+        Some("YES") => "Dispel::Basic",
+        Some(_) => "Dispel::Strong",
+    };
+    let team = ability.target_team.map(|t| match t {
+        "ENEMY" => "TargetTeam::Enemy",
+        "FRIENDLY" => "TargetTeam::Friendly",
+        "CUSTOM" => "TargetTeam::Custom",
+        _ => "TargetTeam::Both",
+    });
     if let Some(damage) = damage {
         let _ = writeln!(out, "    damage: Some({damage}),");
     }
@@ -379,14 +407,14 @@ fn write_ability(out: &mut String, ability: &Ability) -> Result<(), String> {
         let _ = writeln!(
             out,
             "    target_types: {},",
-            flags(&ability.target_types, "T", "T::NONE")
+            flag_chain(&ability.target_types, "T", "T::NONE")
         );
     }
     if !ability.target_flags.is_empty() {
         let _ = writeln!(
             out,
             "    target_flags: {},",
-            flags(&ability.target_flags, "F", "F::NONE")
+            flag_chain(&ability.target_flags, "F", "F::NONE")
         );
     }
     if let Some(linked) = &ability.linked {
@@ -395,54 +423,52 @@ fn write_ability(out: &mut String, ability: &Ability) -> Result<(), String> {
     if let Some(breakable) = ability.breakable {
         let _ = writeln!(out, "    breakable: Some({breakable}),");
     }
-    if !ability.values.is_empty() {
-        out.push_str("    values: &[\n");
-        for value in &ability.values {
-            if value.bonuses.is_empty() {
-                let ctor = if value.aoe { "plain_aoe" } else { "plain" };
-                let _ = writeln!(
-                    out,
-                    "        V::{ctor}(\"{}\", {}),",
-                    value.name,
-                    decs(&value.levels)
-                );
-            } else {
-                let ctor = if value.aoe { "with_aoe" } else { "with" };
-                let bonuses: Vec<String> = value
-                    .bonuses
-                    .iter()
-                    .map(|(key, bonus)| {
-                        let bonus = match bonus {
-                            Bonus::Add(levels) => format!("Bonus::Add({})", decs(levels)),
-                            Bonus::Times(factor) => {
-                                format!("Bonus::Times(D::of(\"{}\"))", decimal(*factor))
-                            }
-                            Bonus::Set(levels) => format!("Bonus::Set({})", decs(levels)),
-                            Bonus::Percent(pct) => {
-                                format!("Bonus::Percent(D::of(\"{}\"))", decimal(*pct))
-                            }
-                            Bonus::PercentLevels(levels) => {
-                                format!("Bonus::PercentLevels({})", decs(levels))
-                            }
-                            Bonus::HeroLevels { add, every } => format!(
-                                "Bonus::HeroLevels {{ add: D::of(\"{}\"), every: {every} }}",
-                                decimal(*add)
-                            ),
-                        };
-                        format!("(\"{key}\", {bonus})")
-                    })
-                    .collect();
-                let _ = writeln!(
-                    out,
-                    "        V::{ctor}(\"{}\", {}, &[{}]),",
-                    value.name,
-                    decs(&value.levels),
-                    bonuses.join(", ")
-                );
-            }
-        }
-        out.push_str("    ],\n");
+}
+
+/// One entry of an ability's `values` list.
+fn write_value(out: &mut String, value: &Value) {
+    if value.bonuses.is_empty() {
+        let ctor = if value.aoe { "plain_aoe" } else { "plain" };
+        let _ = writeln!(
+            out,
+            "        V::{ctor}(\"{}\", {}){},",
+            value.name,
+            decimals(&value.levels),
+            keyed(value.level_key)
+        );
+        return;
     }
-    out.push_str("    ..AbilityData::DEFAULT\n};\n");
-    Ok(())
+    let ctor = if value.aoe { "with_aoe" } else { "with" };
+    let bonuses: Vec<String> = value
+        .bonuses
+        .iter()
+        .map(|(key, bonus)| format!("(\"{key}\", {})", bonus_expression(bonus)))
+        .collect();
+    let _ = writeln!(
+        out,
+        "        V::{ctor}(\"{}\", {}, &[{}]){},",
+        value.name,
+        decimals(&value.levels),
+        bonuses.join(", "),
+        keyed(value.level_key)
+    );
+}
+
+fn bonus_expression(bonus: &Bonus) -> String {
+    match bonus {
+        Bonus::Add(levels) => format!("Bonus::Add({})", decimals(levels)),
+        Bonus::Times(factor) => format!("Bonus::Times(D::of(\"{}\"))", decimal(*factor)),
+        Bonus::Set(levels) => format!("Bonus::Set({})", decimals(levels)),
+        Bonus::Percent(pct) => format!("Bonus::Percent(D::of(\"{}\"))", decimal(*pct)),
+        Bonus::PercentLevels(levels) => format!("Bonus::PercentLevels({})", decimals(levels)),
+        Bonus::HeroLevels { add, every } => format!(
+            "Bonus::HeroLevels {{ add: D::of(\"{}\"), every: {every} }}",
+            decimal(*add)
+        ),
+    }
+}
+
+/// The builder call that indexes a value by an Invoker orb's level, if its script names one.
+fn keyed(level_key: Option<&str>) -> String {
+    level_key.map_or_else(String::new, |orb| format!(".keyed(LevelKey::{orb})"))
 }

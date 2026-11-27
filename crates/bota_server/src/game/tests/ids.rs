@@ -1620,6 +1620,65 @@ fn every_modifier() -> Vec<ModifierKind> {
     every
 }
 
+/// Lists the specialist heroes' modifiers.
+fn every_specialist_modifier() -> Vec<ModifierKind> {
+    let mut every = Vec::new();
+    every.extend(
+        [
+            EffectId::INVOKER_QUAS_INSTANCE,
+            EffectId::INVOKER_WEX_INSTANCE,
+            EffectId::INVOKER_EXORT_INSTANCE,
+            EffectId::COLD_SNAP,
+            EffectId::GHOST_WALK,
+            EffectId::GHOST_WALK_SLOW,
+            EffectId::ALACRITY,
+            EffectId::ICE_WALL_SLOW,
+            EffectId::DEAFENING_BLAST_DISARM,
+        ]
+        .into_iter()
+        .map(|effect| ModifierKind::StatMod {
+            effect,
+            dispel: bota_core::Dispel::Basic,
+            stackable: false,
+            delta: bota_core::StatDelta::ZERO,
+            flags: bota_core::ModFlags::NONE,
+        }),
+    );
+    every.extend(invoker_modifiers());
+    every
+}
+
+/// Invoker's modifiers that are no stat change: Chaos Meteor's burn, Tornado's lift and
+/// Melting Strike's stacks.
+fn invoker_modifiers() -> [ModifierKind; 3] {
+    let burn = ModifierKind::Periodic {
+        effect: EffectId::CHAOS_METEOR_BURN,
+        dispel: bota_core::Dispel::Basic,
+        interval_ticks: 30,
+        amount: 10,
+        kind: bota_proto::DamageKind::Magical,
+        is_heal: false,
+        lethal: true,
+        since: 1,
+        delta: bota_core::StatDelta::ZERO,
+        flags: bota_core::ModFlags::NONE,
+    };
+    let lift = ModifierKind::Cyclone {
+        effect: EffectId::INVOKER_TORNADO,
+        drop_damage: 50,
+        movable_speed: 0,
+        damage_amp_bp: 10_000,
+    };
+    let stacks = ModifierKind::Stacks {
+        effect: EffectId::MELTING_STRIKE,
+        dispel: bota_core::Dispel::No,
+        stacks: 1,
+        max_stacks: 20,
+        per_stack: bota_core::StatDelta::ZERO,
+    };
+    [burn, lift, stacks]
+}
+
 // Expected modifier identities, independent of the effect table under test.
 const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("Haste", "bota_haste"),
@@ -1901,63 +1960,55 @@ fn variant_key(value: &impl std::fmt::Debug) -> String {
         .to_owned()
 }
 
-#[test]
-fn every_effect_is_shown_under_its_registered_id() {
-    // The enemies in a rot wear the effect its owner does: Dota's one
-    // modifier_pudge_rot. Hasted movement shows as the haste it is.
-    let mut shown: Vec<(u16, String)> = every_modifier()
-        .iter()
-        .map(|kind| match kind {
-            ModifierKind::Journey { .. }
-            | ModifierKind::DelayedSpell { .. }
-            | ModifierKind::AuraEmitter { .. }
-            | ModifierKind::Control { .. }
-            | ModifierKind::ItemBuff { .. }
-            | ModifierKind::SpellImmunity
-            | ModifierKind::SpellBlock => (
-                kind.effect_id().0,
-                effect_def(kind.effect_id())
-                    .expect("registered")
-                    .key
-                    .to_owned(),
-            ),
-            ModifierKind::BonusArmor { effect, .. }
-            | ModifierKind::StatBuff { effect, .. }
-            | ModifierKind::Barrier { effect, .. }
-            | ModifierKind::Counter { effect, .. }
-            | ModifierKind::StatMod { effect, .. }
-            | ModifierKind::Periodic { effect, .. }
-            | ModifierKind::Stacks { effect, .. }
-            | ModifierKind::Cyclone { effect, .. }
-            | ModifierKind::ItemInvis { effect, .. }
-            | ModifierKind::CaduceusSlow { effect, .. }
-            | ModifierKind::SoulHeal { effect, .. }
-            | ModifierKind::SoulDamage { effect, .. }
-            | ModifierKind::HealAmpBuff { effect, .. } => (
-                effect.0,
-                effect_def(*effect).expect("registered").key.to_owned(),
-            ),
-            ModifierKind::Rotting { .. } => (kind.effect_id().0, "modifier_pudge_rot".to_string()),
-            ModifierKind::Haste { .. } => {
-                (kind.effect_id().0, "modifier_courier_burst".to_string())
-            }
-            // What an item lays shows under the effect its row names.
-            ModifierKind::Laid { .. } | ModifierKind::LaidMagicResist { .. } => (
-                kind.effect_id().0,
-                effect_def(kind.effect_id())
-                    .expect("a laid effect is live")
-                    .key
-                    .to_string(),
-            ),
-            _ => (kind.effect_id().0, variant_key(kind)),
-        })
-        .collect();
-    shown.push((EffectId::FORTIFIED.0, "modifier_fountain_glyph".to_string()));
-    shown.push((EffectId::ILLUSION.0, "modifier_illusion".to_string()));
-    shown.push((
-        EffectId::ENCHANT_TOTEM_LEAP.0,
-        "modifier_earthshaker_enchant_totem_leap".to_string(),
-    ));
+/// The effect id and key a modifier is shown under.
+fn shown_effect(kind: &ModifierKind) -> (u16, String) {
+    match kind {
+        ModifierKind::Journey { .. }
+        | ModifierKind::DelayedSpell { .. }
+        | ModifierKind::AuraEmitter { .. }
+        | ModifierKind::Control { .. }
+        | ModifierKind::ItemBuff { .. }
+        | ModifierKind::SpellImmunity
+        | ModifierKind::SpellBlock => (
+            kind.effect_id().0,
+            effect_def(kind.effect_id())
+                .expect("registered")
+                .key
+                .to_owned(),
+        ),
+        ModifierKind::BonusArmor { effect, .. }
+        | ModifierKind::StatBuff { effect, .. }
+        | ModifierKind::Barrier { effect, .. }
+        | ModifierKind::Counter { effect, .. }
+        | ModifierKind::StatMod { effect, .. }
+        | ModifierKind::Periodic { effect, .. }
+        | ModifierKind::Stacks { effect, .. }
+        | ModifierKind::Cyclone { effect, .. }
+        | ModifierKind::ItemInvis { effect, .. }
+        | ModifierKind::CaduceusSlow { effect, .. }
+        | ModifierKind::SoulHeal { effect, .. }
+        | ModifierKind::SoulDamage { effect, .. }
+        | ModifierKind::HealAmpBuff { effect, .. } => (
+            effect.0,
+            effect_def(*effect).expect("registered").key.to_owned(),
+        ),
+        ModifierKind::Rotting { .. } => (kind.effect_id().0, "modifier_pudge_rot".to_string()),
+        ModifierKind::Haste { .. } => (kind.effect_id().0, "modifier_courier_burst".to_string()),
+        // What an item lays shows under the effect its row names.
+        ModifierKind::Laid { .. } | ModifierKind::LaidMagicResist { .. } => (
+            kind.effect_id().0,
+            effect_def(kind.effect_id())
+                .expect("a laid effect is live")
+                .key
+                .to_string(),
+        ),
+        _ => (kind.effect_id().0, variant_key(kind)),
+    }
+}
+
+/// Effects shown by the neutral abilities: spell effects, then the grab and
+/// migration effects.
+fn shown_neutral_effects(shown: &mut Vec<(u16, String)>) {
     for entry in NEUTRAL_ABILITIES {
         let Some(effect) = spell_effect(entry.ability) else {
             continue;
@@ -1988,6 +2039,24 @@ fn every_effect_is_shown_under_its_registered_id() {
             ));
         }
     }
+}
+
+#[test]
+fn every_effect_is_shown_under_its_registered_id() {
+    // The enemies in a rot wear the effect its owner does: Dota's one
+    // modifier_pudge_rot. Hasted movement shows as the haste it is.
+    let mut shown: Vec<(u16, String)> = every_modifier()
+        .iter()
+        .chain(&every_specialist_modifier())
+        .map(shown_effect)
+        .collect();
+    shown.push((EffectId::FORTIFIED.0, "modifier_fountain_glyph".to_string()));
+    shown.push((EffectId::ILLUSION.0, "modifier_illusion".to_string()));
+    shown.push((
+        EffectId::ENCHANT_TOTEM_LEAP.0,
+        "modifier_earthshaker_enchant_totem_leap".to_string(),
+    ));
+    shown_neutral_effects(&mut shown);
     let registry: Vec<RegisteredId> = registered(IdSpace::Effect).collect();
     for (id, name) in &shown {
         let def = effect_def(EffectId(*id))

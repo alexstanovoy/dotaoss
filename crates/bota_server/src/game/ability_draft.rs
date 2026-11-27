@@ -1218,6 +1218,7 @@ impl World {
                     cooldown: 0,
                     auto_cast: false,
                 }));
+            crate::game::lay_out_invoked_spells(&mut book);
             return book;
         }
         self.fresh_hero_book(hero)

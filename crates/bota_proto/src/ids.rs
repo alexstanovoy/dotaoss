@@ -268,6 +268,8 @@ impl HeroId {
     pub const EARTH_SPIRIT: HeroId = HeroId(116);
     /// Visage, the Bound Form of Necro'lic.
     pub const VISAGE: HeroId = HeroId(117);
+    /// Invoker, the Arsenal Magus.
+    pub const INVOKER: HeroId = HeroId(118);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1649,6 +1651,36 @@ impl AbilityId {
     pub const MINIBOSS_RADIANCE: AbilityId = AbilityId(820);
     /// Tormentor's Alleviation (`miniboss_alleviation`).
     pub const MINIBOSS_ALLEVIATION: AbilityId = AbilityId(821);
+    /// Invoker's Quas (`invoker_quas`): conjures an ice orb granting HP regen per instance.
+    pub const QUAS: AbilityId = AbilityId(822);
+    /// Invoker's Wex (`invoker_wex`): conjures a storm orb granting move and attack speed per instance.
+    pub const WEX: AbilityId = AbilityId(823);
+    /// Invoker's Exort (`invoker_exort`): conjures a fire orb granting attack damage per instance.
+    pub const EXORT: AbilityId = AbilityId(824);
+    /// Invoker's Invoke (`invoker_invoke`): innate combining the three active orbs into a spell.
+    pub const INVOKE: AbilityId = AbilityId(825);
+    /// Invoker's Cold Snap (`invoker_cold_snap`, QQQ): freezes a target again whenever it takes damage.
+    pub const COLD_SNAP: AbilityId = AbilityId(826);
+    /// Invoker's Ghost Walk (`invoker_ghost_walk`, QQW): invisibility slowing nearby enemies.
+    pub const GHOST_WALK: AbilityId = AbilityId(827);
+    /// Invoker's Tornado (`invoker_tornado`, WWQ): linear cyclone lifting and dispelling enemies.
+    pub const TORNADO: AbilityId = AbilityId(828);
+    /// Invoker's E.M.P. (`invoker_emp`, WWW): delayed area mana burn dealing damage for mana burned.
+    pub const EMP: AbilityId = AbilityId(829);
+    /// Invoker's Alacrity (`invoker_alacrity`, WWE): attack speed and damage buff on an ally.
+    pub const ALACRITY: AbilityId = AbilityId(830);
+    /// Invoker's Chaos Meteor (`invoker_chaos_meteor`, EEW): rolling meteor burning enemies in its path.
+    pub const CHAOS_METEOR: AbilityId = AbilityId(831);
+    /// Invoker's Sun Strike (`invoker_sun_strike`, EEE): global delayed pure blast split among heroes.
+    pub const SUN_STRIKE: AbilityId = AbilityId(832);
+    /// Invoker's Forge Spirit (`invoker_forge_spirit`, EEQ): summons Forged Spirits.
+    pub const FORGE_SPIRIT: AbilityId = AbilityId(833);
+    /// Invoker's Ice Wall (`invoker_ice_wall`, QQE): wall of ice slowing and burning enemies.
+    pub const ICE_WALL: AbilityId = AbilityId(834);
+    /// Invoker's Deafening Blast (`invoker_deafening_blast`, QWE): cone wave knocking back and disarming.
+    pub const DEAFENING_BLAST: AbilityId = AbilityId(835);
+    /// A Forged Spirit's Melting Strike (`forged_spirit_melting_strike`): attacks strip armor.
+    pub const FORGED_SPIRIT_MELTING_STRIKE: AbilityId = AbilityId(836);
 }
 
 /// Selects one purchasable item.
@@ -3593,6 +3625,30 @@ impl EffectId {
     pub const MINIBOSS_ALLEVIATION_ACTIVE: EffectId = EffectId(968);
     /// Tormentor's The Shining aura (`modifier_miniboss_radiance`).
     pub const MINIBOSS_RADIANCE: EffectId = EffectId(969);
+    /// Quas orb instances and the Strength of its level (`modifier_invoker_quas_instance`).
+    pub const INVOKER_QUAS_INSTANCE: EffectId = EffectId(970);
+    /// Wex orb instances and the Agility of its level (`modifier_invoker_wex_instance`).
+    pub const INVOKER_WEX_INSTANCE: EffectId = EffectId(971);
+    /// Exort orb instances and the Intelligence of its level (`modifier_invoker_exort_instance`).
+    pub const INVOKER_EXORT_INSTANCE: EffectId = EffectId(972);
+    /// Cold Snap's freeze trigger (`modifier_invoker_cold_snap`).
+    pub const COLD_SNAP: EffectId = EffectId(973);
+    /// Ghost Walk's invisibility, speed change and regeneration (`modifier_invoker_ghost_walk_self`).
+    pub const GHOST_WALK: EffectId = EffectId(974);
+    /// Ghost Walk's enemy slow aura (`modifier_invoker_ghost_walk_enemy`).
+    pub const GHOST_WALK_SLOW: EffectId = EffectId(975);
+    /// Tornado's lift (`modifier_invoker_tornado`).
+    pub const INVOKER_TORNADO: EffectId = EffectId(976);
+    /// Alacrity's attack speed and damage (`modifier_invoker_alacrity`).
+    pub const ALACRITY: EffectId = EffectId(977);
+    /// Chaos Meteor's lingering burn (`modifier_invoker_chaos_meteor_burn`).
+    pub const CHAOS_METEOR_BURN: EffectId = EffectId(978);
+    /// Ice Wall's slow (`modifier_invoker_ice_wall_slow_debuff`).
+    pub const ICE_WALL_SLOW: EffectId = EffectId(979);
+    /// Melting Strike's stacking armor loss (`modifier_forged_spirit_melting_strike_debuff`).
+    pub const MELTING_STRIKE: EffectId = EffectId(980);
+    /// Deafening Blast's disarm (`modifier_invoker_deafening_blast_disarm`).
+    pub const DEAFENING_BLAST_DISARM: EffectId = EffectId(981);
 }
 
 /// An index into a unit's ability slots, as listed in

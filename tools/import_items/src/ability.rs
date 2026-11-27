@@ -7,6 +7,7 @@ use heatel::keyvalues::Kv;
 use crate::coverage::{self, Fate, Policy, Reason};
 use crate::dec::{self, Milli};
 use crate::name;
+use crate::value_policy;
 
 /// What bota keeps of one ability.
 #[derive(Clone, Debug, PartialEq)]
@@ -62,7 +63,19 @@ pub struct Value {
     pub bonuses: Vec<(String, Bonus)>,
     /// Whether `affected_by_aoe_increase` is `"1"` in the script.
     pub aoe: bool,
+    /// The Invoker orb whose level indexes [`Self::levels`] (`levelkey`), else the ability's rank.
+    pub level_key: Option<&'static str>,
+    /// Whether the row's typed values hold it: not when [`value_policy`] leaves it out, which
+    /// keeps it among the row's values, where talents and upgrades still name it.
+    pub typed: bool,
 }
+
+/// The `levelkey`s a value may be indexed by: the levels of Invoker's three orbs.
+const LEVEL_KEYS_OF_VALUES: [(&str, &str); 3] = [
+    ("quaslevel", "Quas"),
+    ("wexlevel", "Wex"),
+    ("exortlevel", "Exort"),
+];
 
 /// What a talent or an upgrade makes of a value.
 #[derive(Clone, Debug, PartialEq)]
@@ -246,6 +259,7 @@ pub const POLICY: Policy = Policy {
             Fate::LeftOut(Reason::ModelledElsewhere),
         ),
         ("HasShardUpgrade", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("HotKeyOverride", Fate::LeftOut(Reason::Presentation)),
         (
             "InitialAbilityCharges",
             Fate::LeftOut(Reason::ModelledElsewhere),
@@ -263,6 +277,8 @@ pub const POLICY: Policy = Policy {
             "RestrictValuesToMaxLevel",
             Fate::LeftOut(Reason::ModelledElsewhere),
         ),
+        ("ScepterUpgradeID", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("ShardUpgradeID", Fate::LeftOut(Reason::ModelledElsewhere)),
         (
             "ShowCooldownInTooltips",
             Fate::LeftOut(Reason::Presentation),
@@ -290,13 +306,14 @@ const LEVEL_KEYS: [&str; 4] = [
 
 /// Keys of a value's own block beside its `value`, `affected_by_aoe_increase` and its bonuses:
 /// how the client shows it.
-const VALUE_MODIFIERS: [&str; 7] = [
+const VALUE_MODIFIERS: [&str; 8] = [
     "CalculateSpellDamageTooltip",
     "DamageTypeTooltip",
     "RequiresScepter",
     "RequiresShard",
     "display_type",
     "dynamic_value",
+    "show_absolute_values",
     "var_type",
 ];
 
@@ -308,141 +325,216 @@ const DYNAMIC_VALUE: &str = "dynamic_value";
 /// longer has) is left out; any other facet's is refused, since bota plays no facet.
 pub fn read(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Ability, String> {
     let key = name::checked(key)?;
-    let fail = |why: String| format!("{key}: {why}");
-    let items = block.block().ok_or_else(|| fail("no block".into()))?;
+    read_block(key, block, dropped_facets).map_err(|why| format!("{key}: {why}"))
+}
+
+/// The body of [`read`]: its errors lack the ability's key, which `read` puts in front.
+fn read_block(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Ability, String> {
+    let items = block.block().ok_or("no block")?;
     for (name, _) in items {
         coverage::admit(&POLICY, key, name)?;
     }
-    let text = |name: &str| match block.get(name) {
+    let kind = kind_of(block)?;
+    let values = values_with_extras(block, dropped_facets)?;
+    let levels = |name: &str| levels_of(block, &values, name);
+    let max_level = max_level_of(block, kind)?;
+    let target_flags_raw = target_flags_of(block)?;
+    Ok(Ability {
+        key: key.to_owned(),
+        behavior: behavior_flags(text_of(block, "AbilityBehavior")?.unwrap_or(""))
+            .map_err(|e| format!("AbilityBehavior: {e}"))?,
+        kind,
+        innate: innate_of(block)?,
+        max_level,
+        cast_point: text_of(block, "AbilityCastPoint")?
+            .map_or(Ok(vec![0]), ability_levels)
+            .map_err(|e| format!("AbilityCastPoint: {e}"))?,
+        cast_range: levels("AbilityCastRange")?,
+        channel: levels("AbilityChannelTime")?,
+        cooldown: levels("AbilityCooldown")?,
+        mana: levels("AbilityManaCost")?,
+        damage: match text_of(block, "AbilityUnitDamageType")? {
+            None | Some("DAMAGE_TYPE_NONE") => None,
+            Some(_) => one_of(
+                block,
+                "AbilityUnitDamageType",
+                "DAMAGE_TYPE_",
+                &DAMAGE_TYPES,
+            )?,
+        },
+        pierces_immunity: pierces_immunity_of(block)?,
+        dispel: one_of(
+            block,
+            "SpellDispellableType",
+            "SPELL_DISPELLABLE_",
+            &DISPELS,
+        )?,
+        target_team: target_team_of(block)?,
+        target_types: flags(
+            text_of(block, "AbilityUnitTargetType")?.unwrap_or(""),
+            "DOTA_UNIT_TARGET_",
+            &TARGET_TYPES,
+        )
+        .map_err(|e| format!("AbilityUnitTargetType: {e}"))?,
+        target_flags: flags(target_flags_raw, "DOTA_UNIT_TARGET_FLAG_", &TARGET_FLAGS)
+            .map_err(|e| format!("AbilityUnitTargetFlags: {e}"))?,
+        linked: text_of(block, "LinkedAbility")?
+            .map(|linked| name::checked(linked).map(str::to_owned))
+            .transpose()
+            .map_err(|e| format!("LinkedAbility: {e}"))?,
+        breakable: breakable_of(block)?,
+        values: kept_values(key, values)?,
+    })
+}
+
+/// The values of the ability `key` its row keeps: not a level list written among them without
+/// a bonus (its field holds it). One [`value_policy`] leaves out stays, untyped.
+fn kept_values(key: &str, values: Vec<Value>) -> Result<Vec<Value>, String> {
+    let mut kept = Vec::with_capacity(values.len());
+    for mut value in values {
+        if LEVEL_KEYS.contains(&value.name.as_str()) && value.bonuses.is_empty() {
+            continue;
+        }
+        value.typed = !value_policy::left_out(key, &value.name)?;
+        kept.push(value);
+    }
+    Ok(kept)
+}
+
+/// The text of the key `name` of `block`, if it has one.
+fn text_of<'a>(block: &'a Kv, name: &str) -> Result<Option<&'a str>, String> {
+    match block.get(name) {
         None => Ok(None),
         Some(Kv::Text(text)) => Ok(Some(text.trim())),
-        Some(Kv::Block(_)) => Err(fail(format!("{name} is a block"))),
-    };
-    let kind = match text("AbilityType")? {
-        None | Some("ABILITY_TYPE_BASIC") => Kind::Basic,
-        Some("ABILITY_TYPE_ULTIMATE") => Kind::Ultimate,
-        Some("ABILITY_TYPE_ATTRIBUTES") => Kind::Talent,
-        Some(other) => return Err(fail(format!("unknown AbilityType {other:?}"))),
-    };
-    let mut values = values(block, dropped_facets).map_err(fail)?;
+        Some(Kv::Block(_)) => Err(format!("{name} is a block")),
+    }
+}
+
+fn kind_of(block: &Kv) -> Result<Kind, String> {
+    match text_of(block, "AbilityType")? {
+        None | Some("ABILITY_TYPE_BASIC") => Ok(Kind::Basic),
+        Some("ABILITY_TYPE_ULTIMATE") => Ok(Kind::Ultimate),
+        Some("ABILITY_TYPE_ATTRIBUTES") => Ok(Kind::Talent),
+        Some(other) => Err(format!("unknown AbilityType {other:?}")),
+    }
+}
+
+/// The `AbilityValues`, then the values some abilities write beside them as plain keys.
+fn values_with_extras(block: &Kv, dropped_facets: &[String]) -> Result<Vec<Value>, String> {
+    let mut values = values(block, dropped_facets)?;
     for extra in [
         "AbilityDamage",
         "AbilityDuration",
         "AbilityCharges",
         "AbilityChargeRestoreTime",
     ] {
-        if let Some(raw) = text(extra)? {
+        if let Some(raw) = text_of(block, extra)? {
             if values.iter().any(|v| v.name == extra) {
-                return Err(fail(format!("{extra} stands beside and among the values")));
+                return Err(format!("{extra} stands beside and among the values"));
             }
             values.push(Value {
                 name: extra.to_owned(),
-                levels: ability_levels(raw).map_err(|e| fail(format!("{extra}: {e}")))?,
+                levels: ability_levels(raw).map_err(|e| format!("{extra}: {e}"))?,
                 bonuses: Vec::new(),
                 aoe: false,
+                level_key: None,
+                typed: true,
             });
         }
     }
-    let levels = |name: &str| -> Result<Vec<Milli>, String> {
-        let beside = text(name)?
-            .map(|t| ability_levels(t).map_err(|e| fail(format!("{name}: {e}"))))
-            .transpose()?;
-        let among = values
-            .iter()
-            .find(|v| v.name == name)
-            .map(|v| v.levels.clone());
-        match (beside, among) {
-            (Some(b), Some(levels)) if b == [0] => Ok(levels),
-            (Some(_), Some(_)) => Err(fail(format!("{name} stands beside and among the values"))),
-            (Some(levels), None) | (None, Some(levels)) => Ok(levels),
-            (None, None) => Ok(vec![0]),
-        }
-    };
-    let one_of = |name: &str, prefix: &str, known: &[&'static str]| -> Result<_, String> {
-        text(name)?
-            .map(|t| flag(t, prefix, known).map_err(|e| fail(format!("{name}: {e}"))))
-            .transpose()
-    };
-    let max_level = match text("MaxLevel")? {
-        Some(t) => dec::whole(t).map_err(|e| fail(format!("MaxLevel: {e}")))?,
-        None => match kind {
+    Ok(values)
+}
+
+/// The levels of `name`, written beside the values or among them, not both.
+fn levels_of(block: &Kv, values: &[Value], name: &str) -> Result<Vec<Milli>, String> {
+    let beside = text_of(block, name)?
+        .map(|t| ability_levels(t).map_err(|e| format!("{name}: {e}")))
+        .transpose()?;
+    let among = values
+        .iter()
+        .find(|v| v.name == name)
+        .map(|v| v.levels.clone());
+    match (beside, among) {
+        (Some(b), Some(levels)) if b == [0] => Ok(levels),
+        (Some(_), Some(_)) => Err(format!("{name} stands beside and among the values")),
+        (Some(levels), None) | (None, Some(levels)) => Ok(levels),
+        (None, None) => Ok(vec![0]),
+    }
+}
+
+fn one_of(
+    block: &Kv,
+    name: &str,
+    prefix: &str,
+    known: &[&'static str],
+) -> Result<Option<&'static str>, String> {
+    text_of(block, name)?
+        .map(|t| flag(t, prefix, known).map_err(|e| format!("{name}: {e}")))
+        .transpose()
+}
+
+fn max_level_of(block: &Kv, kind: Kind) -> Result<i64, String> {
+    match text_of(block, "MaxLevel")? {
+        Some(t) => dec::whole(t).map_err(|e| format!("MaxLevel: {e}")),
+        None => Ok(match kind {
             Kind::Basic => 4,
             Kind::Ultimate => 3,
             Kind::Talent => 1,
-        },
-    };
-    let target_flags_raw = match (
-        text("AbilityUnitTargetFlags")?,
-        text("AbilityUnitTargetFlag")?,
+        }),
+    }
+}
+
+/// The target flags text, from whichever of the two spellings the script uses.
+fn target_flags_of(block: &Kv) -> Result<&str, String> {
+    match (
+        text_of(block, "AbilityUnitTargetFlags")?,
+        text_of(block, "AbilityUnitTargetFlag")?,
     ) {
         (Some(_), Some(_)) => {
-            return Err(fail(
-                "AbilityUnitTargetFlags and AbilityUnitTargetFlag both set".into(),
-            ));
+            Err("AbilityUnitTargetFlags and AbilityUnitTargetFlag both set".into())
         }
-        (Some(t), None) | (None, Some(t)) => t,
-        (None, None) => "",
+        (Some(t), None) | (None, Some(t)) => Ok(t),
+        (None, None) => Ok(""),
+    }
+}
+
+fn innate_of(block: &Kv) -> Result<bool, String> {
+    match text_of(block, "Innate")? {
+        None | Some("0") => Ok(false),
+        Some("1") => Ok(true),
+        Some(other) => Err(format!("Innate {other:?}")),
+    }
+}
+
+fn pierces_immunity_of(block: &Kv) -> Result<Option<bool>, String> {
+    match text_of(block, "SpellImmunityType")? {
+        None => Ok(None),
+        Some("SPELL_IMMUNITY_ENEMIES_YES" | "SPELL_IMMUNITY_ALLIES_YES") => Ok(Some(true)),
+        Some(
+            "SPELL_IMMUNITY_ENEMIES_NO"
+            | "SPELL_IMMUNITY_ALLIES_NO"
+            | "SPELL_IMMUNITY_ALLIES_YES_ENEMIES_NO",
+        ) => Ok(Some(false)),
+        Some(other) => Err(format!("unknown SpellImmunityType {other:?}")),
+    }
+}
+
+fn target_team_of(block: &Kv) -> Result<Option<&'static str>, String> {
+    let Some(t) = text_of(block, "AbilityUnitTargetTeam")? else {
+        return Ok(None);
     };
-    Ok(Ability {
-        key: key.to_owned(),
-        behavior: behavior_flags(text("AbilityBehavior")?.unwrap_or(""))
-            .map_err(|e| fail(format!("AbilityBehavior: {e}")))?,
-        kind,
-        innate: match text("Innate")? {
-            None | Some("0") => false,
-            Some("1") => true,
-            Some(other) => return Err(fail(format!("Innate {other:?}"))),
-        },
-        max_level,
-        cast_point: text("AbilityCastPoint")?
-            .map_or(Ok(vec![0]), ability_levels)
-            .map_err(|e| fail(format!("AbilityCastPoint: {e}")))?,
-        cast_range: levels("AbilityCastRange")?,
-        channel: levels("AbilityChannelTime")?,
-        cooldown: levels("AbilityCooldown")?,
-        mana: levels("AbilityManaCost")?,
-        damage: match text("AbilityUnitDamageType")? {
-            None | Some("DAMAGE_TYPE_NONE") => None,
-            Some(_) => one_of("AbilityUnitDamageType", "DAMAGE_TYPE_", &DAMAGE_TYPES)?,
-        },
-        pierces_immunity: match text("SpellImmunityType")? {
-            None => None,
-            Some("SPELL_IMMUNITY_ENEMIES_YES" | "SPELL_IMMUNITY_ALLIES_YES") => Some(true),
-            Some(
-                "SPELL_IMMUNITY_ENEMIES_NO"
-                | "SPELL_IMMUNITY_ALLIES_NO"
-                | "SPELL_IMMUNITY_ALLIES_YES_ENEMIES_NO",
-            ) => Some(false),
-            Some(other) => return Err(fail(format!("unknown SpellImmunityType {other:?}"))),
-        },
-        dispel: one_of("SpellDispellableType", "SPELL_DISPELLABLE_", &DISPELS)?,
-        target_team: text("AbilityUnitTargetTeam")?
-            .map(team)
-            .transpose()
-            .map_err(|e| fail(format!("AbilityUnitTargetTeam: {e}")))?,
-        target_types: flags(
-            text("AbilityUnitTargetType")?.unwrap_or(""),
-            "DOTA_UNIT_TARGET_",
-            &TARGET_TYPES,
-        )
-        .map_err(|e| fail(format!("AbilityUnitTargetType: {e}")))?,
-        target_flags: flags(target_flags_raw, "DOTA_UNIT_TARGET_FLAG_", &TARGET_FLAGS)
-            .map_err(|e| fail(format!("AbilityUnitTargetFlags: {e}")))?,
-        linked: text("LinkedAbility")?
-            .map(|linked| name::checked(linked).map(str::to_owned))
-            .transpose()
-            .map_err(|e| fail(format!("LinkedAbility: {e}")))?,
-        breakable: match text("IsBreakable")? {
-            None => None,
-            Some("0") => Some(false),
-            Some("1") => Some(true),
-            Some(other) => return Err(fail(format!("IsBreakable {other:?}"))),
-        },
-        values: values
-            .into_iter()
-            .filter(|v| !LEVEL_KEYS.contains(&v.name.as_str()) || !v.bonuses.is_empty())
-            .collect(),
-    })
+    team(t)
+        .map(Some)
+        .map_err(|e| format!("AbilityUnitTargetTeam: {e}"))
+}
+
+fn breakable_of(block: &Kv) -> Result<Option<bool>, String> {
+    match text_of(block, "IsBreakable")? {
+        None => Ok(None),
+        Some("0") => Ok(Some(false)),
+        Some("1") => Ok(Some(true)),
+        Some(other) => Err(format!("IsBreakable {other:?}")),
+    }
 }
 
 /// The `AbilityUnitTargetTeam` `text` names: one team, or both where it lists friendly and enemy.
@@ -544,14 +636,18 @@ fn ability_milli(text: &str) -> Result<Milli, String> {
     Ok(if negative { -value } else { value })
 }
 
-/// Parses a whitespace-separated list of 1..=8 ability level numbers.
+/// The most levels an ability value lists: eight ranks, plus the ninth that Aghanim's Scepter
+/// gives Invoker's orbs.
+const MAX_VALUE_LEVELS: usize = 9;
+
+/// Parses a whitespace-separated list of 1..=[`MAX_VALUE_LEVELS`] ability level numbers.
 fn ability_levels(text: &str) -> Result<Vec<Milli>, String> {
     let levels: Vec<Milli> = text
         .split_whitespace()
         .map(ability_milli)
         .collect::<Result<_, _>>()?;
-    if levels.is_empty() || levels.len() > 8 {
-        return Err(format!("{text:?} is no list of one to eight levels"));
+    if levels.is_empty() || levels.len() > MAX_VALUE_LEVELS {
+        return Err(format!("{text:?} is no list of one to nine levels"));
     }
     Ok(levels)
 }
@@ -585,15 +681,7 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
     let name = name::checked(name)?;
     let fail = |why: String| format!("{name}: {why}");
     let inner = match value {
-        Kv::Text(text) => {
-            let text = text.trim().strip_prefix('+').unwrap_or(text.trim());
-            return Ok(Some(Value {
-                name: name.to_owned(),
-                levels: ability_levels(text).map_err(fail)?,
-                bonuses: Vec::new(),
-                aoe: false,
-            }));
-        }
+        Kv::Text(text) => return plain_value(name, text).map(Some),
         Kv::Block(_) => value.block().unwrap_or(&[]),
     };
     if inner.is_empty() {
@@ -602,6 +690,7 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
     let mut levels = None;
     let mut bonuses = Vec::new();
     let mut aoe = false;
+    let mut level_key = None;
     let mut skipped_dropped_facet = false;
     for (key, entry) in inner {
         if let Some(facet) = key.strip_prefix("special_bonus_facet_") {
@@ -622,25 +711,11 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
             }
         } else if key == "affected_by_aoe_increase" {
             aoe = text.trim() == "1";
+        } else if key == "levelkey" {
+            level_key = Some(orb_level_key(text).map_err(fail)?);
         } else if key == HERO_LEVELUP {
-            let every = match value.get("levelup_interval") {
-                Some(Kv::Text(every)) => dec::whole(every).map_err(fail)?,
-                Some(Kv::Block(_)) => return Err(fail("levelup_interval is a block".into())),
-                None => 1,
-            };
-            let add = text.trim().strip_prefix('+').unwrap_or(text.trim());
-            if !(1..=MAX_HERO_LEVEL).contains(&every) {
-                return Err(fail(format!(
-                    "levelup_interval {every} is no number of hero levels (1 to {MAX_HERO_LEVEL})"
-                )));
-            }
-            bonuses.push((
-                HERO_LEVELUP.to_owned(),
-                Bonus::HeroLevels {
-                    add: ability_milli(add).map_err(fail)?,
-                    every,
-                },
-            ));
+            let bonus = hero_levelup_bonus(value, text).map_err(fail)?;
+            bonuses.push((HERO_LEVELUP.to_owned(), bonus));
         } else if key == "levelup_interval" {
             if inner.iter().all(|(other, _)| other != HERO_LEVELUP) {
                 return Err(fail(format!("levelup_interval without {HERO_LEVELUP}")));
@@ -648,11 +723,7 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
         } else if VALUE_MODIFIERS.contains(&key.as_str()) {
             continue;
         } else if key.starts_with("special_bonus_") {
-            let key = name::checked(key).map_err(fail)?;
-            bonuses.push((
-                key.to_owned(),
-                bonus(text).map_err(|e| fail(format!("{key}: {e}")))?,
-            ));
+            bonuses.push(named_bonus(key, text).map_err(fail)?);
         } else {
             return Err(fail(format!("unknown key {key:?}")));
         }
@@ -668,7 +739,59 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
         levels,
         bonuses,
         aoe,
+        level_key,
+        typed: true,
     }))
+}
+
+/// A value written alone, as its levels.
+fn plain_value(name: &str, text: &str) -> Result<Value, String> {
+    let text = text.trim().strip_prefix('+').unwrap_or(text.trim());
+    Ok(Value {
+        name: name.to_owned(),
+        levels: ability_levels(text).map_err(|e| format!("{name}: {e}"))?,
+        bonuses: Vec::new(),
+        aoe: false,
+        level_key: None,
+        typed: true,
+    })
+}
+
+/// The orb a `levelkey` script text names. Errors lack the value's name.
+fn orb_level_key(text: &str) -> Result<&'static str, String> {
+    LEVEL_KEYS_OF_VALUES
+        .iter()
+        .find(|(script, _)| *script == text.trim())
+        .map(|(_, orb)| *orb)
+        .ok_or_else(|| format!("levelkey {:?} is no orb level", text.trim()))
+}
+
+/// The per-hero-level bonus of `add_text`, spaced by the `levelup_interval` beside it in `value`.
+/// Errors lack the value's name.
+fn hero_levelup_bonus(value: &Kv, add_text: &str) -> Result<Bonus, String> {
+    let every = match value.get("levelup_interval") {
+        Some(Kv::Text(every)) => dec::whole(every)?,
+        Some(Kv::Block(_)) => return Err("levelup_interval is a block".into()),
+        None => 1,
+    };
+    let add = add_text.trim().strip_prefix('+').unwrap_or(add_text.trim());
+    if !(1..=MAX_HERO_LEVEL).contains(&every) {
+        return Err(format!(
+            "levelup_interval {every} is no number of hero levels (1 to {MAX_HERO_LEVEL})"
+        ));
+    }
+    Ok(Bonus::HeroLevels {
+        add: ability_milli(add)?,
+        every,
+    })
+}
+
+/// The bonus of the `special_bonus_*` key `key`, under its checked name. Errors lack the value's
+/// name.
+fn named_bonus(key: &str, text: &str) -> Result<(String, Bonus), String> {
+    let key = name::checked(key)?;
+    let bonus = bonus(text).map_err(|e| format!("{key}: {e}"))?;
+    Ok((key.to_owned(), bonus))
 }
 
 /// A bonus as a script writes it: `x1.5`, `=80 =120`, `+15%`, `+150`, `+10 +20 +30`, `+-10` or a bare `-4`.
@@ -702,8 +825,8 @@ fn bonus(text: &str) -> Result<Bonus, String> {
                     .and_then(ability_milli)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        if pcts.is_empty() || pcts.len() > 8 {
-            return Err(format!("{text:?} is no list of one to eight levels"));
+        if pcts.is_empty() || pcts.len() > MAX_VALUE_LEVELS {
+            return Err(format!("{text:?} is no list of one to nine levels"));
         }
         if pcts.iter().all(|v| *v == pcts[0]) {
             return Ok(Bonus::Percent(pcts[0]));
@@ -714,8 +837,8 @@ fn bonus(text: &str) -> Result<Bonus, String> {
         .split_whitespace()
         .map(|level| ability_milli(level.strip_prefix('+').unwrap_or(level)))
         .collect::<Result<_, _>>()?;
-    if levels.is_empty() || levels.len() > 8 {
-        return Err(format!("{text:?} is no list of one to eight levels"));
+    if levels.is_empty() || levels.len() > MAX_VALUE_LEVELS {
+        return Err(format!("{text:?} is no list of one to nine levels"));
     }
     Ok(Bonus::Add(levels))
 }

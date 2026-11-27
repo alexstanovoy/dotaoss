@@ -118,6 +118,7 @@ impl World {
         tick!(self, tick_warlock, self.has_ground_zone(Ab::UPHEAVAL), self.has_timed_summon(Ab::ELDRITCH_SUMMONING); Effect(Ef::WARLOCK_GOLEM_IMMOLATION));
         tick!(self, tick_earth_spirit, !self.earth_spirit.is_idle(); Ability(Ab::STONE_CALLER));
         tick!(self, tick_visage, !self.visage.is_idle(); Ability(Ab::GRAVEKEEPERS_CLOAK));
+        tick!(self, tick_invoker, !self.invoker.is_idle(); Effect(Ef::GHOST_WALK));
         tick!(self, tick_chaos_knight, !self.wave5a.is_idle(); Ability(Ab::ARMAGEDDON));
         tick!(self, tick_ogre_magi, !self.wave5a.is_idle());
     }

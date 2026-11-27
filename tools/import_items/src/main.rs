@@ -36,6 +36,7 @@ mod overrides;
 mod potency;
 mod registry;
 mod units;
+mod value_policy;
 mod wave_rules;
 #[cfg(test)]
 mod wiring;
@@ -64,8 +65,9 @@ fn coverage_path() -> PathBuf {
 }
 
 /// The policies of every table the tool reads, in the manifest's order.
-const POLICIES: [&coverage::Policy; 5] = [
+const POLICIES: [&coverage::Policy; 6] = [
     &ability::POLICY,
+    &value_policy::POLICY,
     &item::POLICY,
     &hero::POLICY,
     &neutral::POLICY,
@@ -208,6 +210,7 @@ const HEROES: &[(&str, &str)] = &[
     ("npc_dota_hero_wisp", "wisp"),
     ("npc_dota_hero_earth_spirit", "earth_spirit"),
     ("npc_dota_hero_visage", "visage"),
+    ("npc_dota_hero_invoker", "invoker"),
 ];
 
 fn hero_keys() -> Vec<&'static str> {
