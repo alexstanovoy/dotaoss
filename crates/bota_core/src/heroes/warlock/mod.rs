@@ -42,6 +42,7 @@ const fn golem_unit(level: usize, scepter: bool) -> UnitDef {
     UnitDef {
         kind: UnitKind::CreepNeutral,
         ancient: true,
+        creep_hero: true,
         max_hp: if hp > 0 { hp } else { 1500 },
         hp_regen: bota_proto::Fixed {
             raw: (regen * bota_proto::Fixed::from_int(1).raw)

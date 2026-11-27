@@ -20,6 +20,7 @@ pub struct Hero {
     /// `BaseAttackSpeed` if set on the hero or base hero, else `100` (in thousandths).
     pub base_attack_speed: Milli,
     pub melee: bool,
+    pub small_hull: bool,
     /// The abilities of the slots `Ability1` to `Ability9`, in slot order.
     pub abilities: Vec<Ability>,
     /// The talents in bota's slot order: each tier's left talent (the odd `AbilityN`) first.
@@ -264,6 +265,15 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
         "DOTA_UNIT_CAP_RANGED_ATTACK" => false,
         other => return Err(fail(format!("AttackCapabilities {other:?}"))),
     };
+    let small_hull = match hero.get("BoundsHullName") {
+        None => false,
+        Some(Kv::Text(raw)) => match raw.trim() {
+            "DOTA_HULL_SIZE_HERO" => false,
+            "DOTA_HULL_SIZE_SMALL" => true,
+            other => return Err(fail(format!("BoundsHullName {other:?}"))),
+        },
+        Some(Kv::Block(_)) => return Err(fail("BoundsHullName is a block".into())),
+    };
     let dropped = dropped_facets(hero).map_err(fail)?;
     let mut abilities = slotted_abilities(hero, key, talent_start, &dropped)?;
     abilities.extend(unslotted_ability_reads(source, hero, key, &dropped)?);
@@ -279,6 +289,7 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
         numbers,
         base_attack_speed,
         melee,
+        small_hull,
         abilities,
         talents,
         shared_talents,

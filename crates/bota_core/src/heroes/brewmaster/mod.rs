@@ -100,6 +100,7 @@ pub const BREWLING_LEVELS: [u8; 4] = [7, 8, 8, 8];
 const fn brewling_unit(b: Brewling) -> UnitDef {
     UnitDef {
         kind: UnitKind::CreepNeutral,
+        creep_hero: true,
         max_hp: b.hp,
         hp_regen: per_tick_of(D::of(b.regen)),
         max_mana: b.mana,

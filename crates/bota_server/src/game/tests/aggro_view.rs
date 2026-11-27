@@ -348,3 +348,68 @@ fn sixty_idle_visible_units_pay_only_the_absent_phase_tag() {
         "one byte per real idle unit, not a populated idle record"
     );
 }
+
+#[test]
+fn unseen_attack_order_does_not_leak_aggro_target_into_opponent_view() {
+    let mut world = World::new();
+    world.tick = world.schedule().free_aggro();
+    let origin = Vec2::from_ints(5000, 5000);
+    let radiant_hero = world.spawn_hero(
+        Team::Radiant,
+        origin,
+        bota_proto::SlotId(0),
+        bota_proto::HeroId::AXE,
+    );
+    let dire_hero = world.spawn_hero(
+        Team::Dire,
+        origin + Vec2::from_ints(800, 0),
+        bota_proto::SlotId(1),
+        bota_proto::HeroId::SVEN,
+    );
+    let radiant_creep = world.spawn_creep(
+        &MELEE_CREEP,
+        Team::Radiant,
+        origin + Vec2::from_ints(150, 0),
+        0,
+        0,
+    );
+    let dire_creep = world.spawn_creep(
+        &MELEE_CREEP,
+        Team::Dire,
+        origin + Vec2::from_ints(250, 0),
+        0,
+        0,
+    );
+    world.put_modifier(
+        radiant_hero,
+        crate::game::Modifier::new(
+            bota_core::ModifierKind::StatMod {
+                effect: bota_proto::EffectId::SHADOW_BLADE_INVIS,
+                dispel: bota_core::Dispel::No,
+                stackable: false,
+                delta: bota_core::StatDelta::ZERO,
+                flags: bota_core::ModFlags::INVISIBLE,
+            },
+            None,
+            None,
+            Some(300),
+        ),
+    );
+    world.settle();
+    world.step();
+    assert!(!world.can_see(Team::Dire, radiant_hero));
+    assert_eq!(world.target_of(dire_creep), Some(radiant_creep));
+
+    let view_before = encode_frame_to_vec(&world.view(Team::Dire)).expect("frame before");
+    world.rouse_bystanders(radiant_hero, dire_hero);
+    assert_eq!(
+        world.target_of(dire_creep),
+        Some(radiant_creep),
+        "unseen attack order must not alter Dire creep target"
+    );
+    let view_after = encode_frame_to_vec(&world.view(Team::Dire)).expect("frame after");
+    assert_eq!(
+        view_before, view_after,
+        "unseen attack order must not leak into Dire's snapshot view"
+    );
+}

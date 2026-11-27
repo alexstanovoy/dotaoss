@@ -17,6 +17,7 @@ pub const GRIMSTROKE: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_GRIMSTR
 /// Grimstroke's Phantom's Embrace summon (`npc_dota_grimstroke_ink_creature`).
 pub const PHANTOM_UNIT: UnitDef = UnitDef {
     kind: UnitKind::Ward,
+    blocks_camp: false,
     max_hp: 12,
     move_speed: 1150,
     day_vision: 200,

@@ -1108,3 +1108,72 @@ fn camps_spawn_with_banished_invulnerable_cycloned_or_airborne_occupants() {
         );
     }
 }
+
+#[test]
+fn camp_blocker_matrix_distinguishes_blocking_wards_from_non_blocking_hero_markers() {
+    let blocking_defs: [(&str, &bota_core::UnitDef); 4] = [
+        ("observer_ward", &bota_core::OBSERVER_WARD),
+        ("sentry_ward", &bota_core::SENTRY_WARD),
+        (
+            "plague_ward",
+            &bota_core::heroes::venomancer::PLAGUE_WARD_UNIT,
+        ),
+        (
+            "healing_ward",
+            &bota_core::heroes::juggernaut::HEALING_WARD_UNIT,
+        ),
+    ];
+    for (name, def) in blocking_defs {
+        let mut world = World::on_map(map_of(MapId(0)));
+        world.tick = world.schedule().first_neutral();
+        world.spawn_unit(def, Team::Radiant, inside());
+        world.settle();
+        world.fill_camps();
+        assert_eq!(
+            beasts_of(&world, CAMP),
+            0,
+            "{name} inside a spawn box must block neutral camp spawning"
+        );
+    }
+
+    let non_blocking_defs: [(&str, &bota_core::UnitDef); 9] = [
+        ("courier", &bota_core::COURIER),
+        ("spin_web", &bota_core::heroes::broodmother::WEB_UNIT),
+        (
+            "astral_spirit",
+            &bota_core::heroes::elder_titan::ASTRAL_SPIRIT_UNIT,
+        ),
+        (
+            "grimstroke_phantom",
+            &bota_core::heroes::grimstroke::PHANTOM_UNIT,
+        ),
+        (
+            "homing_missile",
+            &bota_core::heroes::gyrocopter::HOMING_MISSILE_UNIT,
+        ),
+        (
+            "proximity_mine",
+            &bota_core::heroes::techies::PROXIMITY_MINE_UNIT,
+        ),
+        (
+            "minefield_sign",
+            &bota_core::heroes::techies::MAD_BARREL_UNIT,
+        ),
+        (
+            "swarm_beetle",
+            &bota_core::heroes::weaver::SWARM_BEETLE_UNIT,
+        ),
+        ("zeus_nimbus", &bota_core::heroes::zeus::NIMBUS_UNIT),
+    ];
+    for (name, def) in non_blocking_defs {
+        let mut world = World::on_map(map_of(MapId(0)));
+        world.tick = world.schedule().first_neutral();
+        world.spawn_unit(def, Team::Radiant, inside());
+        world.settle();
+        world.fill_camps();
+        assert!(
+            beasts_of(&world, CAMP) > 0,
+            "{name} inside a spawn box must not block neutral camp spawning"
+        );
+    }
+}

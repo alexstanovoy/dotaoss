@@ -137,15 +137,22 @@ impl World {
     }
 
     /// One creep's answer: the orderer must stand within
-    /// [`rules::HERO_AGGRO_RANGE`] of it, seen or not.
+    /// [`rules::HERO_AGGRO_RANGE`] of it, and for [`Call::On`] the creep's
+    /// side must see the orderer.
     fn rouse_creep(&mut self, creep: Entity, orderer: Entity, at: Vec2, call: Call) {
         let reach = rules::units(rules::HERO_AGGRO_RANGE);
         if !self.pos(creep).is_some_and(|pos| pos.within(at, reach)) {
             return;
         }
-        // Being called on is what the early rule holds back; letting go is
-        // never held back.
-        if call == Call::On && !self.aggroable_yet(creep) {
+        // Being called on requires the creep's side to see the orderer and the early aggro lock
+        // to have opened; letting go is never held back.
+        if call == Call::On
+            && (!self.aggroable_yet(creep)
+                || !self
+                    .team
+                    .get(creep)
+                    .is_some_and(|&side| self.can_see(side, orderer)))
+        {
             return;
         }
         self.provoke(creep, orderer, call == Call::Off);
@@ -167,13 +174,18 @@ impl World {
         match call {
             Call::On => {
                 // Live Dota 7.42 (N=3,963): tower hero-aggro trigger cliff is at
-                // dist(tower, orderer_hero) <= 500u, NOT full tower attack reach.
+                // dist(tower, orderer_hero) <= 500u, NOT full tower attack reach,
+                // and requires the tower's side to see the orderer.
                 let aggro_range = rules::units(rules::HERO_AGGRO_RANGE);
                 let near = self
                     .pos(tower)
                     .zip(self.pos(orderer))
                     .is_some_and(|(from, at)| from.within(at, aggro_range));
-                if !near || orders.cooldown > 0 {
+                let seen = self
+                    .team
+                    .get(tower)
+                    .is_some_and(|&side| self.can_see(side, orderer));
+                if !near || !seen || orders.cooldown > 0 {
                     return;
                 }
                 self.set_target(tower, orderer);

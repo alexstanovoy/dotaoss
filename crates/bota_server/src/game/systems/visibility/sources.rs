@@ -122,45 +122,40 @@ impl World {
     }
 
     fn gather_marked_sights(&self, entity: Entity, at: Vec2, out: &mut SightSources) {
+        if !self.alive(entity) {
+            return;
+        }
         let Some(modifiers) = self.modifiers.get(entity) else {
             return;
         };
-        let alive = self.alive(entity);
         for held in modifiers.active() {
-            let effect = held.kind.effect_id();
-            let detection = match held.kind {
-                ModifierKind::SoulDamage {
-                    true_sight_and_vision: true,
-                    ..
-                } => 200,
-                _ if effect == EffectId::BLOODSEEKER_THIRST_VISION => THIRST_VISION_RADIUS,
-                _ if effect == EffectId::SLARDAR_AMPLIFY_DAMAGE => CORROSIVE_HAZE_VISION_RADIUS,
-                _ => 0,
-            };
             let Some(source) = held.source else {
                 continue;
             };
             let Some(&side) = self.team.get(source) else {
                 continue;
             };
-            if detection > 0 {
-                out.detection.push((side, at, detection, detection, false));
-            }
-            if !alive {
-                continue;
-            }
-            let vision = match effect {
-                EffectId::ASSASSINATE_TARGET => rules::ASSASSINATE_VISION_RADIUS,
-                EffectId::BOUNTY_HUNTER_TRACK => {
-                    if self.has_bonus_key(source, "special_bonus_unique_bounty_hunter_8") {
-                        self.stats
-                            .get(entity)
-                            .map_or(400, |stats| stats.vision.to_int().max(400))
-                    } else {
-                        400
+            let effect = held.kind.effect_id();
+            let vision = match held.kind {
+                ModifierKind::SoulDamage {
+                    true_sight_and_vision: true,
+                    ..
+                } => 200,
+                _ => match effect {
+                    EffectId::BLOODSEEKER_THIRST_VISION => THIRST_VISION_RADIUS,
+                    EffectId::SLARDAR_AMPLIFY_DAMAGE => CORROSIVE_HAZE_VISION_RADIUS,
+                    EffectId::ASSASSINATE_TARGET => rules::ASSASSINATE_VISION_RADIUS,
+                    EffectId::BOUNTY_HUNTER_TRACK => {
+                        if self.has_bonus_key(source, "special_bonus_unique_bounty_hunter_8") {
+                            self.stats
+                                .get(entity)
+                                .map_or(400, |stats| stats.vision.to_int().max(400))
+                        } else {
+                            400
+                        }
                     }
-                }
-                _ => continue,
+                    _ => continue,
+                },
             };
             out.ordinary.push((side, at, vision, true));
         }

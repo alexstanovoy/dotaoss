@@ -16,6 +16,7 @@ pub const WEAVER: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_WEAVER, 500
 /// Swarm beetle summon latching onto an enemy unit (destroyable by fixed hero/creep attacks).
 pub const SWARM_BEETLE_UNIT: UnitDef = UnitDef {
     kind: UnitKind::Ward,
+    blocks_camp: false,
     max_hp: 6,
     max_mana: 0,
     damage: 0,

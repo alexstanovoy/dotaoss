@@ -2979,3 +2979,200 @@ fn tp_scroll_admission_does_not_leak_fogged_trees_or_fissures() {
     world.settle();
     assert_eq!(world.validate_order(SlotId(0), None, &tp), Ok(()));
 }
+
+fn assert_single_target_reveal_contract(name: &str, mark_kind: bota_core::ModifierKind) {
+    use crate::game::Modifier;
+    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_proto::EffectId;
+
+    let mut world = World::new();
+    let caster = seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 1000));
+    let marked_spot = Vec2::from_ints(5000, 5000);
+    let marked = seat_hero(&mut world, 1, Team::Dire, marked_spot);
+    let adjacent_ally = seat_hero(
+        &mut world,
+        2,
+        Team::Dire,
+        marked_spot + Vec2::from_ints(80, 0),
+    );
+    let adjacent_ward = world.spawn_ward(
+        &bota_core::OBSERVER_WARD,
+        (Team::Dire, marked_spot + Vec2::from_ints(0, 80)),
+        600,
+        (None, None),
+    );
+    let invis = ModifierKind::StatMod {
+        effect: EffectId::SHADOW_BLADE_INVIS,
+        dispel: Dispel::No,
+        stackable: false,
+        delta: StatDelta::ZERO,
+        flags: ModFlags::INVISIBLE,
+    };
+    world.put_modifier(marked, Modifier::new(invis, None, None, Some(300)));
+    world.put_modifier(adjacent_ally, Modifier::new(invis, None, None, Some(300)));
+    world.put_modifier(
+        marked,
+        Modifier::new(mark_kind, Some(caster), None, Some(300)),
+    );
+    world.settle();
+
+    assert!(
+        world.can_see(Team::Radiant, marked),
+        "{name} must reveal marked target"
+    );
+    assert!(
+        !world.can_see(Team::Radiant, adjacent_ally),
+        "{name} must not reveal adjacent ally"
+    );
+    assert!(
+        !world.can_see(Team::Radiant, adjacent_ward),
+        "{name} must not reveal adjacent ward"
+    );
+
+    let bystander = a_creep_at(
+        &mut world,
+        Team::Dire,
+        marked_spot + Vec2::from_ints(50, -50),
+    );
+    assert!(world.can_see(Team::Radiant, bystander));
+    world.kill_by_hp_removal(caster, marked);
+    world.settle();
+    assert!(
+        !world.can_see(Team::Radiant, bystander),
+        "{name} must stop on target death"
+    );
+}
+
+fn assert_frostbite_reveals_in_sight_but_not_through_fog() {
+    use crate::game::Modifier;
+    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_proto::EffectId;
+
+    let mut world = World::new();
+    let spot = Vec2::from_ints(2000, 2000);
+    let cm = seat_specific_hero(&mut world, 0, Team::Radiant, HeroId::CRYSTAL_MAIDEN, spot);
+    let foe = seat_hero(&mut world, 1, Team::Dire, spot + Vec2::from_ints(200, 0));
+    world.settle();
+    assert!(world.cast_frostbite(cm, 3, Target::Unit(wire_id(foe))));
+
+    let invis = ModifierKind::StatMod {
+        effect: EffectId::SHADOW_BLADE_INVIS,
+        dispel: Dispel::No,
+        stackable: false,
+        delta: StatDelta::ZERO,
+        flags: ModFlags::INVISIBLE,
+    };
+    world.put_modifier(foe, Modifier::new(invis, None, None, Some(300)));
+    world.settle();
+    assert!(
+        world.can_see(Team::Radiant, foe),
+        "Frostbite must reveal an invisible target while in ordinary sight"
+    );
+
+    world.transform.get_mut(cm).unwrap().pos = spot + Vec2::from_ints(4000, 0);
+    world.refresh_sight();
+    assert!(
+        !world.can_see(Team::Radiant, foe),
+        "Frostbite must not keep the target visible through fog when no viewer is in range"
+    );
+}
+
+#[test]
+fn corrosive_haze_thirst_track_and_soul_damage_reveal_only_marked_living_target() {
+    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_proto::EffectId;
+
+    let marks = [
+        (
+            "corrosive_haze",
+            ModifierKind::StatMod {
+                effect: EffectId::SLARDAR_AMPLIFY_DAMAGE,
+                dispel: Dispel::Basic,
+                stackable: false,
+                delta: StatDelta::ZERO,
+                flags: ModFlags::REVEALED,
+            },
+        ),
+        (
+            "thirst_vision",
+            ModifierKind::StatMod {
+                effect: EffectId::BLOODSEEKER_THIRST_VISION,
+                dispel: Dispel::No,
+                stackable: false,
+                delta: StatDelta::ZERO,
+                flags: ModFlags::REVEALED,
+            },
+        ),
+        (
+            "bounty_hunter_track",
+            ModifierKind::StatMod {
+                effect: EffectId::BOUNTY_HUNTER_TRACK,
+                dispel: Dispel::Basic,
+                stackable: false,
+                delta: StatDelta::ZERO,
+                flags: ModFlags::REVEALED,
+            },
+        ),
+        (
+            "visage_soul_damage",
+            ModifierKind::SoulDamage {
+                effect: EffectId::ESSENCE_DISTILLER_DAMAGE,
+                dps: 30,
+                current_hp_pct: 0,
+                restoration_cut_pct: 40,
+                true_sight_and_vision: true,
+                since: 0,
+                damage_amp_bp: 10_000,
+            },
+        ),
+    ];
+    for (name, mark_kind) in marks {
+        assert_single_target_reveal_contract(name, mark_kind);
+    }
+    assert_frostbite_reveals_in_sight_but_not_through_fog();
+}
+
+#[test]
+fn gem_active_scan_and_dropped_gem_sight_operate_independently_with_provenance() {
+    let mut world = World::new();
+    let radiant = seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(2000, 2000));
+    let scan_spot = Vec2::from_ints(2600, 2000);
+    let dire_ward = world.spawn_ward(
+        &bota_core::OBSERVER_WARD,
+        (Team::Dire, scan_spot),
+        600,
+        (None, None),
+    );
+    world.settle();
+    assert!(!world.can_see(Team::Radiant, dire_ward));
+
+    // Active Gem scan reveals the enemy Observer Ward at scan_spot.
+    assert!(world.use_gem_scan(radiant, Target::Pos(scan_spot), 300, 120, 1200));
+    world.settle();
+    assert!(
+        world.can_see(Team::Radiant, dire_ward),
+        "active Gem scan must reveal enemy ward within scan radius"
+    );
+
+    // A dropped Gem at another spot gives ordinary ground vision to the dropper's team without True Sight.
+    let drop_spot = Vec2::from_ints(6000, 6000);
+    let dropped_ward = world.spawn_ward(
+        &bota_core::OBSERVER_WARD,
+        (Team::Dire, drop_spot + Vec2::from_ints(50, 0)),
+        600,
+        (None, None),
+    );
+    let visible_creep = a_creep_at(&mut world, Team::Dire, drop_spot + Vec2::from_ints(100, 0));
+    let stack =
+        crate::game::ItemStack::granted(ItemId::GEM_OF_TRUE_SIGHT, bota_proto::SlotId(0), 0, 1);
+    world.lay_loot_from(radiant, stack, drop_spot);
+    world.settle();
+    assert!(
+        world.can_see(Team::Radiant, visible_creep),
+        "dropped Gem must grant ordinary vision around its drop spot"
+    );
+    assert!(
+        !world.can_see(Team::Radiant, dropped_ward),
+        "dropped Gem must not grant True Sight while lying on the ground"
+    );
+}

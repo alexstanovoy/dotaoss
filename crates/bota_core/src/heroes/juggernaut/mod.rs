@@ -21,6 +21,7 @@ pub const JUGGERNAUT: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_JUGGERN
 
 pub const HEALING_WARD_UNIT: UnitDef = UnitDef {
     kind: UnitKind::Ward,
+    blocks_camp: true,
     max_hp: 4,
     max_mana: 0,
     damage: 0,

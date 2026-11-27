@@ -382,7 +382,7 @@ impl SightScratch {
                 continue;
             };
             *slot = seen;
-            if !row.true_sight_immune {
+            if !row.true_sight_immune && row.at.is_some() {
                 for side in [Team::Radiant, Team::Dire, Team::Neutral] {
                     if row.pack_hunter_reveal.by(side) {
                         slot.add(side);

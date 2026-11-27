@@ -15,6 +15,8 @@ pub const ELDER_TITAN: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_ELDER_
 
 pub const ASTRAL_SPIRIT_UNIT: UnitDef = UnitDef {
     kind: UnitKind::CreepNeutral,
+    creep_hero: true,
+    blocks_camp: false,
     max_hp: 100 * crate::QUARTERS_A_PIP,
     move_speed: 315,
     turn_rate: crate::rules::TURN_RATE_BRADS,

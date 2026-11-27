@@ -150,6 +150,7 @@ impl World {
                 creep,
                 March {
                     next: u16::try_from(index).unwrap_or(u16::MAX),
+                    off_lane_ticks: 0,
                 },
             );
         }
@@ -238,7 +239,7 @@ impl World {
         // March and order writes leave the inputs to time_of_day alone.
         let mut night = None;
         for entity in entities.iter().copied() {
-            if self.little_friend(entity).is_some() {
+            if self.little_friend(entity).is_some() || self.owner.contains(entity) {
                 continue;
             }
             let Some(mut march) = self.march.get(entity).copied() else {
@@ -247,6 +248,9 @@ impl World {
             let Some(at) = self.pos(entity) else {
                 continue;
             };
+            if self.build_off_lane_slow(entity, &mut march) {
+                night = None;
+            }
             let chasing = self
                 .target_of(entity)
                 .filter(|target| self.alive(*target))
@@ -273,8 +277,31 @@ impl World {
         self.recycle_entity_snapshot(entities);
     }
 
-    /// Whether `entity` is a lane creep currently pulled outside its lane corridor
-    /// (`modifier_lane_creep_out_of_lane_slow`, `~6.5%` move slow in live Dota 7.42).
+    /// Counts one more tick of a lane creep's time off its lane, or none back in it, and settles
+    /// its stats again where that moves its out-of-lane slow. Answers whether it did.
+    fn build_off_lane_slow(&mut self, entity: Entity, march: &mut March) -> bool {
+        let before = *march;
+        march.off_lane_ticks = if self.is_lane_creep_out_of_lane(entity) {
+            (march.off_lane_ticks + 1).min(rules::LANE_CREEP_OUT_OF_LANE_FULL_TICKS)
+        } else {
+            0
+        };
+        if *march == before {
+            return false;
+        }
+        self.march.insert(entity, *march);
+        let slow = rules::lane_creep_out_of_lane_slow_bp;
+        if slow(march.off_lane_ticks) == slow(before.off_lane_ticks) {
+            return false;
+        }
+        self.settle_entity_stats(entity);
+        true
+    }
+
+    /// Whether `entity` is a lane creep outside its lane corridor, whatever it chases or chases
+    /// none (build 6997: a creep held off its lane slows with no target, and with a hero for one),
+    /// but for one near a side's tier-one safe-lane tower, where pulls apply no slow
+    /// (`modifier_lane_creep_out_of_lane_slow`).
     pub(crate) fn is_lane_creep_out_of_lane(&self, entity: Entity) -> bool {
         if !self.march.contains(entity) {
             return false;
@@ -286,32 +313,41 @@ impl World {
         ) else {
             return false;
         };
-        let target = self.target_of(entity).filter(|&t| self.alive(t));
-        let target_is_neutral = target
-            .is_some_and(|t| self.team.get(t) == Some(&Team::Neutral) || self.neutral.contains(t));
-        if !target_is_neutral {
-            return false;
-        }
         let corridor_dist_sq = self.lane_route_distance_squared(team, lane.0, at);
         let corridor_sq = rules::units(rules::LANE_CREEP_CORRIDOR_RADIUS).squared_raw();
-        corridor_dist_sq > corridor_sq
+        corridor_dist_sq > corridor_sq && !self.near_safelane_tier_one(at)
     }
 
+    /// Whether a spot is near either side's tier-one tower of its safe lane: the Radiant's bottom
+    /// one or the Dire's top one.
+    fn near_safelane_tier_one(&self, at: Vec2) -> bool {
+        let radius = rules::units(rules::SAFELANE_TIER_ONE_PULL_RADIUS);
+        let safe = [
+            (self.map.radiant_towers, rules::LANE_BOT),
+            (self.map.dire_towers, rules::LANE_TOP),
+        ];
+        safe.iter().any(|&(towers, safe_lane)| {
+            towers
+                .iter()
+                .any(|&(lane, tier, pos)| lane == safe_lane && tier == 1 && at.within(pos, radius))
+        })
+    }
+
+    /// How far, squared, a spot lies from a side's lane: from its walked route, led back to the
+    /// spawn the side's creeps of the lane start from in its base, or else from the lane's line.
     fn lane_route_distance_squared(&self, team: Team, lane: u8, at: Vec2) -> i64 {
         let side = team_index(team);
         let lane_idx = usize::from(lane);
         if let Some(routes) = self.lane_routes.as_ref()
             && let Some(route) = routes.get(side).and_then(|s| s.get(lane_idx))
-            && !route.is_empty()
+            && let Some(&first) = route.first()
         {
-            if route.len() == 1 {
-                return at.distance_squared(route[0]);
-            }
+            let spawn = bota_core::creep_spawn_pos(self.map, team, lane);
+            let from_base = bota_core::segment_distance_squared(at, spawn, first);
             return route
                 .windows(2)
                 .map(|w| bota_core::segment_distance_squared(at, w[0], w[1]))
-                .min()
-                .unwrap_or(i64::MAX);
+                .fold(from_base, i64::min);
         }
         let polyline = bota_core::lane_polyline(self.map, lane);
         let pts = polyline.as_slice();

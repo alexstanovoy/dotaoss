@@ -155,6 +155,11 @@ pub struct UnitDef {
     pub hit_count: Option<HitCount>,
     /// Whether it counts as ancient.
     pub ancient: bool,
+    /// Whether it is a Dota creep-hero (`ConsideredHero = 1`: Brewlings, Familiars, Warlock
+    /// Golems, Astral Spirit, Spirit Bear).
+    pub creep_hero: bool,
+    /// Whether standing inside a neutral camp's trigger volume blocks the camp from spawning.
+    pub blocks_camp: bool,
     /// Attacks only land when launched from one of the map's boss zones.
     pub pit_attacked: bool,
     /// Gold killing it pays.
@@ -235,6 +240,14 @@ impl UnitDef {
         self.auras = auras;
         self
     }
+
+    /// Whether this unit definition is a Dota creep-hero (`ConsideredHero = 1`,
+    /// `DOTA_NPC_UNIT_RELATIONSHIP_TYPE_HERO` non-hero body: Spirit Bear, Brewlings,
+    /// Visage Familiars, Warlock Golems, Astral Spirit).
+    #[must_use]
+    pub const fn is_creep_hero(&self) -> bool {
+        self.creep_hero
+    }
 }
 
 /// No gain at all.
@@ -296,6 +309,8 @@ pub(crate) const BARE_UNIT: UnitDef = UnitDef {
     spell_immune: false,
     hit_count: None,
     ancient: false,
+    creep_hero: false,
+    blocks_camp: true,
     pit_attacked: false,
     bounty_gold: GoldRange::ZERO,
     bounty_team: 0,
@@ -522,6 +537,12 @@ pub const SIEGE_CREEP: UnitDef = UnitDef {
     ..MELEE_CREEP
 };
 
+/// Standard hero hull `(collision, bound)` for `DOTA_HULL_SIZE_HERO` (`(27, 24)`).
+pub const HERO_HULL: (i32, i32) = (rules::HERO_COLLISION, rules::HERO_BOUND);
+
+/// Small hero hull `(collision, bound)` for `DOTA_HULL_SIZE_SMALL` (`(18, 8)`).
+pub const SMALL_HULL: (i32, i32) = (rules::RANGED_CREEP_COLLISION, rules::RANGED_CREEP_BOUND);
+
 /// A hero at level one.
 pub const HERO: UnitDef = UnitDef {
     kind: UnitKind::Hero,
@@ -693,6 +714,7 @@ pub const FOUNTAIN: UnitDef = UnitDef {
 /// its pace and its bounty with every level (Liquipedia, Courier).
 pub const COURIER: UnitDef = UnitDef {
     pit_blind: true,
+    blocks_camp: false,
     kind: UnitKind::Courier,
     porter: true,
     unbounded_pace: true,

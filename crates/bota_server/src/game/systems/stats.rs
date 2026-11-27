@@ -124,8 +124,8 @@ pub struct StatsCx<'a> {
     pub night: bool,
     /// Heroes whose Divine Regalia broke on death (M4).
     pub broken_regalia: &'a [Entity],
-    /// Lane creeps currently pulled outside their lane corridor (`modifier_lane_creep_out_of_lane_slow`).
-    pub out_of_lane_creeps: &'a [Entity],
+    /// Lane creep march state, including `off_lane_ticks` for `modifier_Creep_Slow`.
+    pub march: &'a Table<crate::game::March>,
     /// The one entity to rewrite, for one whose stats change within a tick (an item used that
     /// turns it ethereal); absent for every entity.
     pub only: Option<&'a [Entity]>,
@@ -1650,7 +1650,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_tree_grab_and_item_debuffs(&mut self) {
-        let out_of_lane_creeps = self.cx.out_of_lane_creeps;
+        let march = self.cx.march;
         let now = &mut self.now;
         let entity = self.entity;
         let kind = self.kind;
@@ -1670,8 +1670,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
             }
         }
         sums.pace.change_bp(-sums.laid_slow_bp);
-        if out_of_lane_creeps.contains(&entity) {
-            sums.pace.change_bp(-rules::LANE_CREEP_OUT_OF_LANE_SLOW_BP);
+        if let Some(march) = march.get(entity) {
+            let slow_bp = rules::lane_creep_out_of_lane_slow_bp(march.off_lane_ticks);
+            if slow_bp > 0 {
+                sums.pace.change_bp(-slow_bp);
+            }
         }
         now.attack_speed -= Fixed::from_int(sums.laid_attack_slow);
         // Ethereal form does nothing while its wearer is spell immune (Dota 7.39e: "Ghost Form is
@@ -4676,7 +4679,7 @@ fn apply_wave_modifiers<'a>(
                     .or(Odds::parts(milli_pct * (Odds::WHOLE / 100_000)));
             }
             EffectId::INK_TRAIL_DEBUFF => {
-                if let Some(&side) = held.source.and_then(|source| teams.get(source)) {
+                if let Some(&side) = held.source.and_then(|s| teams.get(s)) {
                     now.pack_hunter_reveal.add(side);
                 }
             }

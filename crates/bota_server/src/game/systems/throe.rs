@@ -87,13 +87,11 @@ impl World {
         else {
             return;
         };
-        let (Some(side), Some(at), Some(home)) = (
-            self.team.get(dead).copied(),
-            self.pos(dead),
-            self.camp_home.get(dead).copied(),
-        ) else {
+        let (Some(side), Some(at)) = (self.team.get(dead).copied(), self.pos(dead)) else {
             return;
         };
+        let home = self.camp_home.get(dead).copied();
+        let owner = self.owner.get(dead).copied();
         let steps = self
             .modifiers
             .get(dead)
@@ -102,11 +100,12 @@ impl World {
             let Some(at) = self.place_body(LandingBody::of_def(kind.def(), side), at) else {
                 continue;
             };
-            let shard = self.spawn_neutral_home(kind, at, home.camp, steps);
+            let shard = self.spawn_neutral_home(kind, at, home.and_then(|h| h.camp), steps);
             self.shape_shard(
                 shard,
                 kind,
-                home.home,
+                home.map(|h| h.home),
+                (side, owner),
                 level,
                 (at_level(&hp, level), at_level(&damage, level)),
             );
@@ -139,13 +138,14 @@ impl World {
     }
 
     /// Makes a shard what its parent's spell level calls for: that level's
-    /// health and damage over its kind's own, its parent's camp as its home,
-    /// and a walk back to it.
+    /// health and damage over its kind's own, its parent's camp as its home
+    /// (when wild) or its parent's side and owner (when player-controlled).
     fn shape_shard(
         &mut self,
         shard: Entity,
         kind: NeutralKind,
-        home: Vec2,
+        home: Option<Vec2>,
+        (side, owner): (bota_proto::Team, Option<bota_proto::SlotId>),
         level: u8,
         (hp, damage): (i32, i32),
     ) {
@@ -162,11 +162,20 @@ impl World {
                 state.level = level;
             }
         }
-        if let Some(camp) = self.camp_home.get_mut(shard) {
-            camp.home = home;
-        }
-        if let Some(ai) = self.neutral_ai.get_mut(shard) {
-            ai.going_home = true;
+        if side == bota_proto::Team::Neutral {
+            if let (Some(home), Some(camp)) = (home, self.camp_home.get_mut(shard)) {
+                camp.home = home;
+            }
+            if let Some(ai) = self.neutral_ai.get_mut(shard) {
+                ai.going_home = true;
+            }
+        } else {
+            self.set_team(shard, side);
+            if let Some(slot) = owner {
+                self.owner.insert(shard, slot);
+            }
+            self.camp_home.remove(shard);
+            self.neutral_ai.remove(shard);
         }
     }
 }

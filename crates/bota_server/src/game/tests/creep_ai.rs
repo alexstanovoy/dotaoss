@@ -818,20 +818,25 @@ fn a_lane_under_a_cliff() -> (World, Entity, Entity, Entity, Entity) {
 
 #[test]
 fn a_click_from_high_ground_pulls_the_creeps_into_the_fog_after_it() {
-    let (mut world, hero, theirs, _ours, foe) = a_lane_under_a_cliff();
+    let (mut world, hero, theirs, ours, foe) = a_lane_under_a_cliff();
+    assert!(!world.can_see(Team::Dire, hero));
     attack_click(&mut world, foe);
-    for _ in 0..rules::ORDER_AGGRO_HOLD_TICKS - 1 {
-        assert_eq!(
-            world.target_of(theirs),
-            Some(hero),
-            "tick {}: the hold chases the archer, seen or not",
-            world.tick
-        );
+    assert_eq!(
+        world.target_of(theirs),
+        Some(ours),
+        "an unseen attack order from high ground does not pull lane creeps"
+    );
+    while !world.can_see(Team::Dire, hero) {
         world.step();
     }
-    assert!(
-        world.exposure.get(hero).is_some(),
-        "the archer has struck by now"
+    if let Some(orders) = world.orders.get_mut(hero) {
+        orders.cooldown = 0;
+    }
+    attack_click(&mut world, foe);
+    assert_eq!(
+        world.target_of(theirs),
+        Some(hero),
+        "once the strike reveals the archer, a visible attack order pulls the creep"
     );
 }
 
@@ -903,5 +908,57 @@ fn a_neutral_damaged_by_an_unseen_smoked_caster_flees_then_returns_home() {
             .pos(creep)
             .unwrap()
             .within(home, rules::units(rules::NEUTRAL_RETURN))
+    );
+}
+
+#[test]
+fn invisible_or_fogged_attack_order_does_not_pull_lane_creeps_until_revealed() {
+    let (mut world, hero, theirs, ours, foe) = a_lane_with_a_hero(300);
+    assert_eq!(world.target_of(theirs), Some(ours));
+
+    // Put hero into invisibility (undetected by Dire).
+    world.put_modifier(
+        hero,
+        crate::game::Modifier::new(
+            bota_core::ModifierKind::StatMod {
+                effect: bota_proto::EffectId::SHADOW_BLADE_INVIS,
+                dispel: bota_core::Dispel::No,
+                stackable: false,
+                delta: bota_core::StatDelta::ZERO,
+                flags: bota_core::ModFlags::INVISIBLE,
+            },
+            None,
+            None,
+            Some(300),
+        ),
+    );
+    world.settle();
+    assert!(!world.can_see(Team::Dire, hero));
+
+    attack_click(&mut world, foe);
+    assert_eq!(
+        world.target_of(theirs),
+        Some(ours),
+        "undetected invisible attack order must not pull enemy lane creeps"
+    );
+
+    // Place a Dire Sentry Ward so Dire detects the invisible hero, reset order aggro cooldown, and click again.
+    let hero_pos = world.pos(hero).expect("hero pos");
+    world.spawn_ward(
+        &bota_core::SENTRY_WARD,
+        (Team::Dire, hero_pos),
+        600,
+        (None, None),
+    );
+    world.settle();
+    assert!(world.can_see(Team::Dire, hero));
+    if let Some(orders) = world.orders.get_mut(hero) {
+        orders.cooldown = 0;
+    }
+    attack_click(&mut world, foe);
+    assert_eq!(
+        world.target_of(theirs),
+        Some(hero),
+        "detected attack order must pull enemy lane creeps"
     );
 }

@@ -434,8 +434,36 @@ pub const EARLY_CREEP_SAFE_HASTE_PCT: i32 = 30;
 pub const EARLY_CREEP_OFFLANE_SLOW_PCT: i32 = 35;
 /// Distance from a lane route centerline beyond which a pulled lane creep is outside its lane corridor.
 pub const LANE_CREEP_CORRIDOR_RADIUS: i32 = 1000;
-/// Movement speed reduction in basis points (`6.5%` = `650 bp`, `325 -> ~304 u/s`) when a lane creep is pulled out of lane (`modifier_lane_creep_out_of_lane_slow`).
-pub const LANE_CREEP_OUT_OF_LANE_SLOW_BP: i32 = 650;
+/// Ticks off its lane a lane creep's out-of-lane slow (`modifier_lane_creep_out_of_lane_slow`)
+/// takes to gain one step: half a second (build 6997: 5 stacks every 0.5 s).
+pub const LANE_CREEP_OUT_OF_LANE_STEP_TICKS: u16 = (TICKS_PER_SECOND / 2) as u16;
+/// Stacks of the out-of-lane slow each step adds, and the most it holds: PN 7.42, "Lane creeps now
+/// move up to 25% slower if they are pulled out of lane", the slow building up over 10 s.
+pub const LANE_CREEP_OUT_OF_LANE_STEP_STACKS: u16 = 5;
+pub const LANE_CREEP_OUT_OF_LANE_MAX_STACKS: u16 = 100;
+/// Ticks off its lane after which a lane creep's out-of-lane slow holds all its stacks: 10 s.
+pub const LANE_CREEP_OUT_OF_LANE_FULL_TICKS: u16 = LANE_CREEP_OUT_OF_LANE_MAX_STACKS
+    / LANE_CREEP_OUT_OF_LANE_STEP_STACKS
+    * LANE_CREEP_OUT_OF_LANE_STEP_TICKS;
+/// Distance from a side's tier-one safe-lane tower within which a lane creep pulled off its lane
+/// gains no out-of-lane slow: PN 7.42, "Pulls near Tier 1 safelane towers don't count and apply no
+/// slow". The installed trigger volumes are not imported; this radius reaches the pull camps
+/// beside either tower (some 1600 to 2000 units from it).
+pub const SAFELANE_TIER_ONE_PULL_RADIUS: i32 = 2000;
+
+/// The movement slow, in basis points, of a lane creep `off_lane_ticks` off its lane: a quarter of
+/// a percent a stack, whole percents only (build 6997: 325 falls to 321.75 at 5 stacks, 276.25 at
+/// 60 and 243.75 at 100). None back in its lane.
+pub const fn lane_creep_out_of_lane_slow_bp(off_lane_ticks: u16) -> i32 {
+    let steps = off_lane_ticks / LANE_CREEP_OUT_OF_LANE_STEP_TICKS;
+    let stacks = steps * LANE_CREEP_OUT_OF_LANE_STEP_STACKS;
+    let stacks = if stacks > LANE_CREEP_OUT_OF_LANE_MAX_STACKS {
+        LANE_CREEP_OUT_OF_LANE_MAX_STACKS
+    } else {
+        stacks
+    };
+    (stacks / 4) as i32 * 100
+}
 /// Flagbearer magic resistance, percent.
 pub const FLAGBEARER_MAGIC_RESIST_PCT: i32 = 40;
 /// Flagbearer experience.

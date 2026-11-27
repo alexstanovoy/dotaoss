@@ -282,10 +282,11 @@ impl World {
         self.wear(cast, on, ms, u16::try_from(start_pct).unwrap_or(0))
     }
 
-    /// Puts every other neutral within a hold's radius that carries a spell
-    /// of its family on the hold's cooldown, unless it waits longer already.
+    /// Puts every other neutral on the caster's side within a hold's radius
+    /// that carries a spell of its family on the hold's cooldown, unless it
+    /// waits longer already.
     fn hold_others(&mut self, caster: Entity, hold: Shared) {
-        let Some(at) = self.pos(caster) else {
+        let (Some(at), Some(&team)) = (self.pos(caster), self.team.get(caster)) else {
             return;
         };
         let reach = rules::units(hold.radius);
@@ -295,6 +296,7 @@ impl World {
             .iter()
             .filter(|other| {
                 *other != caster
+                    && self.team.get(*other) == Some(&team)
                     && self.neutral.get(*other).is_some()
                     && self.pos(*other).is_some_and(|pos| pos.within(at, reach))
             })

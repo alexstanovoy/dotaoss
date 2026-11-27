@@ -44,6 +44,10 @@ impl Route {
 pub struct March {
     /// The waypoint of its lane route it aims at next.
     pub next: u16,
+    /// Ticks it has spent off its lane since it last stood in it, up to
+    /// [`rules::LANE_CREEP_OUT_OF_LANE_FULL_TICKS`](bota_core::rules::LANE_CREEP_OUT_OF_LANE_FULL_TICKS):
+    /// what its out-of-lane slow has built up from.
+    pub off_lane_ticks: u16,
 }
 
 /// How an entity has been moving.

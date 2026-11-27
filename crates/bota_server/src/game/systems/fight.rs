@@ -120,7 +120,8 @@ impl World {
 
     /// Tells each side of the blows on what it sees, and on its own; who
     /// dealt one only to a side that sees the dealer.
-    pub fn tell_of(&self, felt: &[Landed], events: &mut Vec<Event>) {
+    pub fn tell_of(&mut self, felt: &[Landed], events: &mut Vec<Event>) {
+        self.apply_dominate_damage_cooldown(felt);
         for blow in felt {
             // Loot has attack health internally, but is not a unit on the wire.
             if self.loot.get(blow.target).is_some() {
@@ -506,6 +507,7 @@ impl World {
         self.shatter_crystal_clone(body);
         for unit in fallen.bodies() {
             self.carry_fights_on(unit);
+            self.clear_caster_tornados(unit);
         }
         self.death_throes(body, was_broken);
         self.bury_lair(body, credit.killer_team);
@@ -879,6 +881,21 @@ impl World {
             kind: attribution.kind,
             owner: attribution.owner,
             combat_owner: attribution.combat_owner,
+        }
+    }
+
+    /// Detaches `unit` from its neutral camp home (if any) when captured or converted by
+    /// `controller`, clearing any wild Tornado it summoned and awarding Madstone once if `unit`'s
+    /// departure clears the last member of that camp.
+    pub(crate) fn depart_camp_on_capture(&mut self, controller: Entity, unit: Entity) {
+        let camp = self.camp_home.remove(unit).and_then(|home| home.camp);
+        self.neutral_ai.remove(unit);
+        if camp.is_some() {
+            self.clear_caster_tornados(unit);
+        }
+        if let Some(camp) = camp.filter(|_| self.neutral_crafting.enabled) {
+            let credit = self.camp_kill_credit(self.killer(controller));
+            self.award_cleared_camps(&[(camp, credit)]);
         }
     }
 }

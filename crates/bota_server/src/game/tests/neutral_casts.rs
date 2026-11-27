@@ -1927,4 +1927,223 @@ mod searing_swoop {
             "its fires burn on"
         );
     }
+
+    fn assert_controlled_wildkin_tornado_cleanup(
+        world: &mut World,
+        hero: Entity,
+        wildkin: Entity,
+        spec: crate::game::PersuasionSpec,
+    ) -> Entity {
+        let tornado_pos = CAMP + Vec2::from_ints(400, 0);
+        assert!(world.cast_spell(
+            wildkin,
+            NeutralAbility::Tornado,
+            1,
+            Target::Pos(tornado_pos)
+        ));
+        let tornado = world
+            .entities
+            .iter()
+            .find(|&e| world.neutral.get(e) == Some(&NeutralKind::WildkinTornado))
+            .expect("controlled Wildkin must spawn Tornado");
+        assert_eq!(world.team.get(tornado), Some(&Team::Radiant));
+        assert_eq!(world.owner.get(tornado), Some(&SlotId(0)));
+
+        let dire_hero = seat_hero(world, 1, Team::Dire, CAMP + Vec2::from_ints(500, 0));
+        world.settle();
+        assert!(world.persuade_unit(dire_hero, wildkin, spec));
+        assert!(!world.entities.contains(tornado));
+
+        assert!(world.cast_spell(
+            wildkin,
+            NeutralAbility::Tornado,
+            1,
+            Target::Pos(tornado_pos)
+        ));
+        let dire_tornado = world
+            .entities
+            .iter()
+            .find(|&e| world.neutral.get(e) == Some(&NeutralKind::WildkinTornado))
+            .expect("Dire Wildkin must spawn Tornado");
+        world.kill_by_hp_removal(hero, wildkin);
+        assert!(!world.entities.contains(dire_tornado));
+        dire_hero
+    }
+
+    #[test]
+    fn controlled_raise_dead_tornado_and_shard_split_inherit_owner_and_cleanup_on_death_or_side_change()
+     {
+        let mut world = day();
+        let hero = seat_hero(&mut world, 0, Team::Radiant, CAMP);
+        let summoner = world.spawn_neutral(
+            NeutralKind::DarkTrollWarlord,
+            CAMP + Vec2::from_ints(150, 0),
+            1,
+            0,
+        );
+        let wildkin = world.spawn_neutral(
+            NeutralKind::EnragedWildkin,
+            CAMP + Vec2::from_ints(250, 0),
+            1,
+            0,
+        );
+        let golem =
+            world.spawn_neutral(NeutralKind::MudGolem, CAMP + Vec2::from_ints(350, 0), 1, 0);
+        world.settle();
+
+        let spec = crate::game::PersuasionSpec {
+            family: bota_proto::AbilityId::HOLY_PERSUASION,
+            quota: 4,
+            hp_floor: Some(1000),
+            max_hp: Some(1000),
+        };
+        assert!(world.persuade_unit(hero, summoner, spec));
+        assert!(world.persuade_unit(hero, wildkin, spec));
+        assert!(world.dominate_unit(hero, bota_proto::ItemId::HELM_OF_THE_OVERLORD, true, golem));
+        assert!(
+            !world.camp_home.contains(summoner)
+                && !world.camp_home.contains(wildkin)
+                && !world.camp_home.contains(golem)
+        );
+
+        assert!(world.cast_spell(summoner, NeutralAbility::RaiseDead, 1, Target::None));
+        let skeletons: Vec<Entity> = world
+            .entities
+            .iter()
+            .filter(|&e| world.neutral.get(e) == Some(&NeutralKind::SkeletonWarrior))
+            .collect();
+        assert_eq!(skeletons.len(), 3);
+        for sk in skeletons {
+            assert_eq!(world.team.get(sk), Some(&Team::Radiant));
+            assert_eq!(world.owner.get(sk), Some(&SlotId(0)));
+        }
+
+        let dire_hero = assert_controlled_wildkin_tornado_cleanup(&mut world, hero, wildkin, spec);
+        world.kill_by_hp_removal(dire_hero, golem);
+        let shards: Vec<Entity> = world
+            .entities
+            .iter()
+            .filter(|&e| world.neutral.get(e) == Some(&NeutralKind::MudGolemSplit))
+            .collect();
+        assert_eq!(shards.len(), 2);
+        for shard in shards {
+            assert_eq!(world.team.get(shard), Some(&Team::Radiant));
+            assert_eq!(world.owner.get(shard), Some(&SlotId(0)));
+        }
+    }
+
+    #[test]
+    fn shared_neutral_cooldown_only_holds_same_team_neutrals() {
+        let mut world = day();
+        let radiant_hero = seat_hero(&mut world, 0, Team::Radiant, CAMP);
+        let golem_radiant_a =
+            world.spawn_neutral(NeutralKind::MudGolem, CAMP + Vec2::from_ints(100, 0), 1, 0);
+        let golem_radiant_b =
+            world.spawn_neutral(NeutralKind::MudGolem, CAMP + Vec2::from_ints(200, 0), 1, 0);
+        let golem_wild =
+            world.spawn_neutral(NeutralKind::MudGolem, CAMP + Vec2::from_ints(300, 0), 1, 0);
+        let foe_pos = CAMP + Vec2::from_ints(350, 0);
+        let _foe = seat_hero(&mut world, 1, Team::Dire, foe_pos);
+        world.settle();
+
+        let spec = crate::game::PersuasionSpec {
+            family: bota_proto::AbilityId::HOLY_PERSUASION,
+            quota: 4,
+            hp_floor: Some(1000),
+            max_hp: Some(1000),
+        };
+        assert!(world.persuade_unit(radiant_hero, golem_radiant_a, spec));
+        assert!(world.persuade_unit(radiant_hero, golem_radiant_b, spec));
+
+        assert!(world.cast_spell(
+            golem_radiant_a,
+            NeutralAbility::HurlBigBoulder,
+            1,
+            Target::Pos(foe_pos),
+        ));
+
+        let boulder_cd = |w: &World, unit: Entity| {
+            w.abilities
+                .get(unit)
+                .unwrap()
+                .slots
+                .iter()
+                .find(|s| s.id == NeutralAbility::HurlBigBoulder.id())
+                .unwrap()
+                .cooldown
+        };
+        assert!(
+            boulder_cd(&world, golem_radiant_b) > 0,
+            "allied Mud Golem within 1200u must receive the shared cooldown"
+        );
+        assert_eq!(
+            boulder_cd(&world, golem_wild),
+            0,
+            "wild/enemy Mud Golem must not receive the shared cooldown from a Radiant cast"
+        );
+    }
+
+    #[test]
+    fn capturing_wildkin_with_active_tornado_awards_camp_madstone_and_timed_expiry_cleans_tornado()
+    {
+        let mut world = World::on_map(bota_core::map_of(bota_proto::MapId(0)));
+        world.tick = world.schedule().horn + 6 * 60 * bota_core::rules::TICKS_PER_SECOND;
+        let hero = seat_hero(&mut world, 0, Team::Radiant, CAMP);
+        world.init_neutral_crafting(true);
+        let wildkin = world.spawn_neutral_home(
+            NeutralKind::EnragedWildkin,
+            CAMP + Vec2::from_ints(150, 0),
+            Some(0),
+            0,
+        );
+        world.settle();
+        let tornado_pos = CAMP + Vec2::from_ints(300, 0);
+        assert!(world.cast_spell(
+            wildkin,
+            NeutralAbility::Tornado,
+            1,
+            Target::Pos(tornado_pos)
+        ));
+        let wild_tornado = world
+            .entities
+            .iter()
+            .find(|&e| world.neutral.get(e) == Some(&NeutralKind::WildkinTornado))
+            .expect("wild Tornado");
+
+        let madstone_before = world.neutral_crafting.seats[0].madstone;
+        assert!(world.cast_enchant(hero, 3, Target::Unit(crate::game::wire_id(wildkin))));
+        assert!(!world.entities.contains(wild_tornado));
+        assert!(
+            world.neutral_crafting.seats[0].madstone > madstone_before,
+            "capturing a Wildkin with an active Tornado must still award camp-clear Madstone"
+        );
+
+        assert!(world.cast_spell(
+            wildkin,
+            NeutralAbility::Tornado,
+            1,
+            Target::Pos(tornado_pos)
+        ));
+        let timed_tornado = world
+            .entities
+            .iter()
+            .find(|&e| world.neutral.get(e) == Some(&NeutralKind::WildkinTornado))
+            .expect("controlled Tornado");
+
+        // Refreshing Enchant on an already-allied Enchanted Wildkin preserves its active Tornado.
+        assert!(world.cast_enchant(hero, 3, Target::Unit(crate::game::wire_id(wildkin))));
+        assert!(
+            world.entities.contains(timed_tornado),
+            "refreshing Enchant on an allied Wildkin must preserve its active Tornado"
+        );
+
+        world.give_timed_life(wildkin, 1, (Some(hero), None));
+        world.step();
+        world.step();
+        assert!(!world.entities.contains(wildkin));
+        assert!(
+            !world.entities.contains(timed_tornado),
+            "Tornado must despawn when its Wildkin caster expires via TimedLife"
+        );
+    }
 }

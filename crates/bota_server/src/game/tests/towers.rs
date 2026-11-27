@@ -377,48 +377,22 @@ fn tower_aggro_priority_follows_live_742_tiers() {
             last_seen: origin,
         },
     );
-    world.set_order(
-        p5_siege,
-        UnitOrder::Attack {
-            target: tower,
-            last_seen: origin,
-        },
-    );
 
     let reach = world.stats.get(tower).expect("settled").acquisition;
-    let pick = |world: &World| world.best_valid_in_range(tower, reach, &world.candidates());
-
-    assert_eq!(
-        pick(&world),
-        Some(p1_atk_hero),
-        "P1 attacking allied hero <=500u first"
-    );
-    world.despawn(p1_atk_hero);
-    assert_eq!(
-        pick(&world),
-        Some(p2_atk_tower),
-        "P2 attacking this tower beats closer P3/P4"
-    );
-    world.despawn(p2_atk_tower);
-    assert_eq!(
-        pick(&world),
-        Some(p3_atk_ally),
-        "P3 attacking other ally beats closer P4"
-    );
-    world.despawn(p3_atk_ally);
-    assert_eq!(
-        pick(&world),
-        Some(p4_idle_creep),
-        "P4 idle creep beats closer attacking Siege"
-    );
-    world.despawn(p4_idle_creep);
-    assert_eq!(
-        pick(&world),
-        Some(p5_siege),
-        "P5 siege creep beats closer courier"
-    );
-    world.despawn(p5_siege);
-    assert_eq!(pick(&world), Some(p6_courier), "P6 courier taken last");
+    for expected in [
+        p1_atk_hero,
+        p2_atk_tower,
+        p3_atk_ally,
+        p4_idle_creep,
+        p5_siege,
+        p6_courier,
+    ] {
+        assert_eq!(
+            world.best_valid_in_range(tower, reach, &world.candidates()),
+            Some(expected)
+        );
+        world.despawn(expected);
+    }
 }
 
 #[test]
@@ -536,4 +510,69 @@ fn tower_same_tick_call_off_then_call_on_keeps_call_on_target() {
         None,
         "demoted is cleared on Call::On and never lingers"
     );
+}
+
+#[test]
+fn tower_prioritizes_sieging_catapult_over_idle_hero_and_ignores_unseen_order_aggro() {
+    let mut world = World::new();
+    let origin = Vec2::from_ints(5000, 5000);
+    let tower = world.spawn_unit(tower_def(1), Team::Dire, origin);
+    let idle_creep = world.spawn_unit(
+        &MELEE_CREEP,
+        Team::Radiant,
+        origin + Vec2::from_ints(200, 0),
+    );
+    let idle_hero = seat_hero(
+        &mut world,
+        0,
+        Team::Radiant,
+        origin + Vec2::from_ints(250, 0),
+    );
+    let siege = world.spawn_unit(
+        &bota_core::SIEGE_CREEP,
+        Team::Radiant,
+        origin + Vec2::from_ints(450, 0),
+    );
+    let dire_hero = seat_hero(&mut world, 1, Team::Dire, origin + Vec2::from_ints(300, 0));
+    world.settle();
+
+    world.set_order(
+        siege,
+        crate::game::UnitOrder::Attack {
+            target: tower,
+            last_seen: origin,
+        },
+    );
+    world.set_target(siege, tower);
+    world.set_order(idle_creep, crate::game::UnitOrder::Stand);
+    world.set_order(idle_hero, crate::game::UnitOrder::Stand);
+    world.tick_targeting();
+    assert_eq!(world.target_of(tower), Some(siege));
+
+    let flags = bota_core::ModFlags(
+        bota_core::ModFlags::INVISIBLE.0 | bota_core::ModFlags::TRUE_SIGHT_IMMUNE.0,
+    );
+    let invis = bota_core::ModifierKind::StatMod {
+        effect: bota_proto::EffectId::SHADOW_DANCE,
+        dispel: bota_core::Dispel::No,
+        stackable: false,
+        delta: bota_core::StatDelta::ZERO,
+        flags,
+    };
+    world.put_modifier(
+        idle_hero,
+        crate::game::Modifier::new(invis, None, None, Some(300)),
+    );
+    world.transform.get_mut(idle_hero).unwrap().pos = origin + Vec2::from_ints(450, 0);
+    world.settle();
+    assert!(!world.can_see(Team::Dire, idle_hero));
+    world.rouse_bystanders(idle_hero, dire_hero);
+    assert_eq!(world.target_of(tower), Some(siege));
+
+    world.modifiers.remove(idle_hero);
+    world.settle();
+    assert!(world.can_see(Team::Dire, idle_hero));
+    world.orders.get_mut(idle_hero).unwrap().cooldown = 0;
+    world.rouse_bystanders(idle_hero, dire_hero);
+    assert_eq!(world.target_of(tower), Some(idle_hero));
 }
