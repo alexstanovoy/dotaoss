@@ -103,11 +103,11 @@ pub const POLICY: Policy = Policy {
         ("MovementTurnRate", Fate::Read),
         ("VisionDaytimeRange", Fate::Read),
         ("VisionNighttimeRange", Fate::Read),
+        ("ARDMDisabled", Fate::LeftOut(Reason::ModelledElsewhere)),
         (
             "AbilityDraftAbilities",
             Fate::LeftOut(Reason::ModelledElsewhere),
         ),
-        ("ARDMDisabled", Fate::LeftOut(Reason::ModelledElsewhere)),
         ("AbilityLayout", Fate::LeftOut(Reason::Presentation)),
         ("AbilityPreview", Fate::LeftOut(Reason::Presentation)),
         ("Adjectives", Fate::LeftOut(Reason::Presentation)),

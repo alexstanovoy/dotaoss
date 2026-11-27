@@ -93,6 +93,7 @@ mod lich;
 mod life_stealer;
 mod lina;
 mod lion;
+mod lone_druid;
 mod lotus;
 mod luna;
 mod lycan;
@@ -250,6 +251,7 @@ pub(crate) use kez::{discipline_stats, lay_out_disciplines, ravens_veil_blind_st
 pub use kunkka::*;
 pub use largo::LargoState;
 pub use life_stealer::LifeStealerState;
+pub(crate) use lone_druid::true_form_melee_stats;
 #[cfg(test)]
 pub(crate) use lycan::MAX_LYCAN_WOLVES_PER_OWNER;
 pub use magnataur::MagnataurState;

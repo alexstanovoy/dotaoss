@@ -82,6 +82,7 @@ pub mod lich;
 pub mod life_stealer;
 pub mod lina;
 pub mod lion;
+pub mod lone_druid;
 pub mod luna;
 pub mod lycan;
 pub mod magnataur;
@@ -293,6 +294,7 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     morphling::HERO,
     rubick::HERO,
     arc_warden::HERO,
+    lone_druid::HERO,
 ];
 
 pub use antimage::ANTIMAGE;
@@ -338,6 +340,7 @@ pub use crystal_maiden::{
     frostbite_tick_damage, glacial_guard_barrier_amount, glacial_guard_barrier_pct,
 };
 pub use invoker::{FORGED_SPIRIT_UNITS, INVOKED_SPELLS, INVOKER};
+pub use lone_druid::{LONE_DRUID, SPIRIT_BEAR_UNIT};
 pub use necrophos::{
     NECROPHOS, NECROPHOS_TALENTS, heartstopper_scepter_dps_milli, heartstopper_tick_damage,
     reapers_scythe_damage, sadist_regen_milli,

@@ -278,6 +278,8 @@ impl HeroId {
     pub const RUBICK: HeroId = HeroId(121);
     /// Arc Warden, Zet.
     pub const ARC_WARDEN: HeroId = HeroId(122);
+    /// Lone Druid, Sylla.
+    pub const LONE_DRUID: HeroId = HeroId(123);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1747,6 +1749,26 @@ impl AbilityId {
     pub const RUNIC_INFUSION: AbilityId = AbilityId(864);
     /// Arc Warden's Tempest Double (`arc_warden_tempest_double`): summons a controllable copy that weakens over its lifetime.
     pub const TEMPEST_DOUBLE: AbilityId = AbilityId(865);
+    /// Lone Druid's Entangle (`lone_druid_entangle`): stacks that root, with an area active.
+    pub const LONE_DRUID_ENTANGLE: AbilityId = AbilityId(866);
+    /// Lone Druid's Spirit Link (`lone_druid_spirit_link`): shared speed and lifesteal with the bear.
+    pub const LONE_DRUID_SPIRIT_LINK: AbilityId = AbilityId(867);
+    /// Lone Druid's Savage Roar (`lone_druid_savage_roar`): area fear and speed.
+    pub const LONE_DRUID_SAVAGE_ROAR: AbilityId = AbilityId(868);
+    /// Lone Druid's Summon Spirit Bear (`lone_druid_spirit_bear`): the persistent bear companion.
+    pub const SPIRIT_BEAR: AbilityId = AbilityId(869);
+    /// Lone Druid's True Form (`lone_druid_true_form`): melee transformation.
+    pub const LONE_DRUID_TRUE_FORM: AbilityId = AbilityId(870);
+    /// The bear's Return (`lone_druid_spirit_bear_return`): channelled teleport to the druid.
+    pub const SPIRIT_BEAR_RETURN: AbilityId = AbilityId(871);
+    /// The bear's Entangling Claws (`lone_druid_spirit_bear_entangle`).
+    pub const SPIRIT_BEAR_ENTANGLE: AbilityId = AbilityId(872);
+    /// The bear's Savage Roar (`lone_druid_savage_roar_bear`).
+    pub const SAVAGE_ROAR_BEAR: AbilityId = AbilityId(873);
+    /// The bear's Demolish (`lone_druid_spirit_bear_demolish`): bonus damage to buildings.
+    pub const SPIRIT_BEAR_DEMOLISH: AbilityId = AbilityId(874);
+    /// The bear's Spirit Link (`lone_druid_spirit_bear_spirit_link`).
+    pub const SPIRIT_BEAR_SPIRIT_LINK: AbilityId = AbilityId(875);
 }
 
 /// Selects one purchasable item.
@@ -3771,6 +3793,18 @@ impl EffectId {
     pub const TEMPEST_DOUBLE_PENALTY: EffectId = EffectId(1008);
     /// Arc Warden's Runic Infusion attribute stacks (`modifier_arc_warden_runic_infusion`).
     pub const RUNIC_INFUSION_STACKS: EffectId = EffectId(1009);
+    /// Entangle root (`modifier_lone_druid_spirit_bear_entangle_effect`).
+    pub const LONE_DRUID_ENTANGLED: EffectId = EffectId(1010);
+    /// The druid's empowered attacks after Entangle (`modifier_lone_druid_entangle_buff`).
+    pub const LONE_DRUID_ENTANGLE_BUFF: EffectId = EffectId(1011);
+    /// Savage Roar fear (`modifier_lone_druid_savage_roar`).
+    pub const LONE_DRUID_SAVAGE_ROAR_FEAR: EffectId = EffectId(1012);
+    /// Spirit Link movement speed (`modifier_lone_druid_spirit_link`).
+    pub const LONE_DRUID_SPIRIT_LINK_SPEED: EffectId = EffectId(1013);
+    /// True Form (`modifier_lone_druid_true_form`).
+    pub const LONE_DRUID_TRUE_FORM: EffectId = EffectId(1014);
+    /// The bear's Return channel (`modifier_lone_druid_spirit_bear_return`).
+    pub const SPIRIT_BEAR_RETURN: EffectId = EffectId(1015);
 }
 
 /// An index into a unit's ability slots, as listed in

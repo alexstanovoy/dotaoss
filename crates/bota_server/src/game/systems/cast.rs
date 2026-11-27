@@ -462,6 +462,9 @@ impl World {
                 }
             }
         }
+        if let Some(cooldown) = cooldown {
+            self.share_savage_roar_cooldown(entity, ability, cooldown);
+        }
         self.on_ability_cast_rubick(entity, at, ability);
         self.tell_ability_triggered(entity, ability);
     }

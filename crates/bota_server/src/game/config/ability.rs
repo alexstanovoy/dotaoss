@@ -1825,6 +1825,18 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_adjust!(AbilityId::MAGNETIC_FIELD, cast_magnetic_field),
     cast_targeted!(AbilityId::SPARK_WRAITH, cast_spark_wraith),
     cast_targeted!(AbilityId::TEMPEST_DOUBLE, cast_tempest_double),
+    cast_targeted!(AbilityId::LONE_DRUID_ENTANGLE, cast_entangle),
+    cast_self!(AbilityId::LONE_DRUID_SAVAGE_ROAR, cast_savage_roar),
+    cast_self!(AbilityId::SPIRIT_BEAR, cast_spirit_bear),
+    cast_self!(AbilityId::LONE_DRUID_TRUE_FORM, cast_true_form),
+    cast_channeled!(
+        AbilityId::SPIRIT_BEAR_RETURN,
+        |world, caster, target| plain(world.begin_bear_return(caster, target)),
+        World::bear_return_holds,
+        |_, _, _| {},
+        World::bear_returns
+    ),
+    cast_self!(AbilityId::SAVAGE_ROAR_BEAR, cast_savage_roar_bear),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

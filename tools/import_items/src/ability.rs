@@ -251,6 +251,10 @@ pub const POLICY: Policy = Policy {
             Fate::LeftOut(Reason::ModelledElsewhere),
         ),
         (
+            "DisplayAdditionalHeroes",
+            Fate::LeftOut(Reason::Presentation),
+        ),
+        (
             "EnableChargeDisplayOverride",
             Fate::LeftOut(Reason::Presentation),
         ),

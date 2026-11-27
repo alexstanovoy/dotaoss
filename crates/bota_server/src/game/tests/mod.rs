@@ -112,6 +112,7 @@ mod life_stealer;
 mod lina;
 mod lion;
 mod local;
+mod lone_druid;
 mod lotus;
 mod luna;
 mod lycan;

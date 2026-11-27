@@ -69,6 +69,7 @@ impl World {
             && self.team.get(entity) == Some(&side)
             && self.alive(entity)
             && !self.is_out_of_world(entity)
+            && self.bear_accepts_scroll_tier(entity, self.travel_boots_tier(user))
             && self.kind.get(entity).is_some_and(|&kind| {
                 bota_core::travel_boots_target_kind(self.travel_boots_tier(user), kind)
             })

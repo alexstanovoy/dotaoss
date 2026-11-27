@@ -1,0 +1,1102 @@
+//! Lone Druid (`npc_dota_hero_lone_druid`) and his Spirit Bear, end to end.
+
+use bota_core::{ModifierKind, rules};
+use bota_proto::{
+    AbilityId, AbilitySlot, Cheat, EffectId, Fixed, HeroId, ItemId, ItemSlot, Order, SlotId,
+    Target, Team, Vec2,
+};
+
+use crate::game::{Command, Entity, HeroBodyRole, Hit, InventoryRole, Modifier, World, wire_id};
+
+use super::hero_harness::{
+    HeroTestFixture, full_mana, give_item, give_item_key, hp_of, push_attack_hit, spawn_creep,
+    stats_of,
+};
+
+/// Druid slots: Entangle, Spirit Link, Savage Roar, Spirit Bear, True Form.
+const ENTANGLE: u8 = 0;
+const SAVAGE_ROAR: u8 = 2;
+const SPIRIT_BEAR: u8 = 3;
+const TRUE_FORM: u8 = 4;
+
+fn druid(enemy_offset: i32) -> HeroTestFixture {
+    let mut fx = HeroTestFixture::new(HeroId::LONE_DRUID, enemy_offset);
+    fx.set_level_and_skills(fx.hero, 1, [0, 0, 0, 1, 0]);
+    // The enemy only ever acts when a test makes it.
+    fx.world.put_modifier(
+        fx.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(100_000)),
+    );
+    fx.world.refresh_stats();
+    fx
+}
+
+fn cast_bear(fx: &mut HeroTestFixture) -> Entity {
+    full_mana(&mut fx.world, fx.hero);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(SPIRIT_BEAR), Target::None)
+    );
+    fx.step(20);
+    fx.world
+        .spirit_bear_of(fx.hero)
+        .expect("the cast puts a bear on the map")
+}
+
+fn slot_of(world: &World, unit: Entity, id: AbilityId) -> AbilitySlot {
+    let at = world
+        .abilities
+        .get(unit)
+        .and_then(|book| book.slots.iter().position(|held| held.id == id))
+        .expect("the unit holds the ability");
+    AbilitySlot(at as u8)
+}
+
+fn order_bear(world: &mut World, bear: Entity, order: Order) {
+    world.advance_trusted(&[Command {
+        slot: SlotId(0),
+        unit: Some(wire_id(bear)),
+        order,
+        queue: false,
+        seq: 0,
+    }]);
+    assert!(world.refused.is_empty(), "{order:?}: {:?}", world.refused);
+}
+
+#[test]
+fn summon_makes_a_bear_with_the_script_stats() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    let stats = stats_of(&fx.world, bear);
+    assert_eq!(stats.max_hp, Fixed::from_int(1500));
+    assert_eq!(stats.max_mana, Fixed::from_int(300));
+    assert_eq!(stats.armor, Fixed::from_int(-1));
+    assert_eq!(stats.move_speed, Fixed::from_int(310));
+    assert_eq!(stats.attributes, bota_proto::Attributes::ZERO);
+    assert_eq!(stats.damage, 28);
+    assert_eq!(stats.magic_resist_bp, 2500);
+    assert_eq!(
+        fx.world.hero_body_role.get(bear),
+        Some(&HeroBodyRole::SpiritBear {
+            main: fx.hero,
+            attack_leash: 1100
+        })
+    );
+    assert_eq!(
+        fx.world.inventory_role.get(bear),
+        Some(&InventoryRole::BearWealth)
+    );
+    assert_eq!(fx.world.owner_seat_of(bear), Some(SlotId(0)));
+    assert_eq!(fx.world.team.get(bear), Some(&Team::Radiant));
+}
+
+/// A value in hundredths, rounded: how the oracle prints armor and the like.
+fn hundredths(value: Fixed) -> i32 {
+    ((value * Fixed::from_int(100)) + Fixed::from_ratio(1, 2)).to_int()
+}
+
+fn stand_by(world: &mut World, unit: Entity, at: Vec2) {
+    world.transform.get_mut(unit).expect("placed").pos = at;
+    world.settle();
+}
+
+fn arm(fx: &mut HeroTestFixture, bear: Entity, key: &str) {
+    give_item_key(&mut fx.world, bear, 0, key);
+    fx.world.refresh_stats();
+}
+
+/// Drops `unit` to `hp`, which the next step keeps.
+fn wound(world: &mut World, unit: Entity, hp: i32) {
+    world.health.get_mut(unit).expect("alive").hp = Fixed::from_int(hp);
+}
+
+fn reset_cast(world: &mut World, druid: Entity, id: AbilityId) {
+    let book = world.abilities.get_mut(druid).expect("book");
+    book.slots
+        .iter_mut()
+        .find(|held| held.id == id)
+        .expect("held")
+        .cooldown = 0;
+}
+
+fn kill(fx: &mut HeroTestFixture, unit: Entity) {
+    fx.world.push_hit(
+        Some(fx.foe),
+        unit,
+        100_000,
+        bota_proto::DamageKind::Pure,
+        None,
+    );
+    fx.step(2);
+}
+
+#[test]
+fn recasting_while_the_bear_lives_brings_it_back_to_the_druid_at_full_health() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    wound(&mut fx.world, bear, 500);
+    stand_by(&mut fx.world, bear, fx.mid + Vec2::from_ints(900, 0));
+    reset_cast(&mut fx.world, fx.hero, AbilityId::SPIRIT_BEAR);
+    full_mana(&mut fx.world, fx.hero);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(SPIRIT_BEAR), Target::None)
+    );
+    fx.step(20);
+    assert_eq!(fx.world.spirit_bear_of(fx.hero), Some(bear));
+    assert_eq!(fx.hp(bear), Fixed::from_int(1500));
+    assert!(fx.pos(bear).within(fx.pos(fx.hero), rules::units(300)));
+}
+
+#[test]
+fn a_dead_bear_comes_back_with_the_bag_it_carried() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    arm(&mut fx, bear, "item_boots");
+    kill(&mut fx, bear);
+    assert_eq!(fx.world.spirit_bear_of(fx.hero), None);
+    assert!(!fx.world.entities.contains(bear));
+    reset_cast(&mut fx.world, fx.hero, AbilityId::SPIRIT_BEAR);
+    let again = cast_bear(&mut fx);
+    assert_ne!(again, bear);
+    assert_eq!(stats_of(&fx.world, again).move_speed, Fixed::from_int(355));
+    assert_eq!(fx.hp(again), Fixed::from_int(1500));
+}
+
+#[test]
+fn the_druid_pays_twenty_percent_of_his_max_health_when_the_bear_dies() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    let max = stats_of(&fx.world, fx.hero).max_hp;
+    let before = fx.hp(fx.hero);
+    kill(&mut fx, bear);
+    assert_eq!(
+        hundredths(before - fx.hp(fx.hero)),
+        hundredths(max * Fixed::from_ratio(1, 5))
+    );
+}
+
+#[test]
+fn the_killer_of_the_bear_is_paid_its_bounty_and_the_druid_seat_does_not_die() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    let mut control = fx.world.clone();
+    let seat = fx
+        .world
+        .seats
+        .iter()
+        .position(|s| s.unit == Some(fx.foe))
+        .expect("seat");
+    kill(&mut fx, bear);
+    control.advance_trusted(&[]);
+    control.advance_trusted(&[]);
+    assert_eq!(fx.world.seats[seat].gold - control.seats[seat].gold, 300);
+    assert!(fx.world.alive(fx.hero));
+    assert!(!fx.world.seats[0].dead());
+}
+
+#[test]
+fn bear_items_count_toward_the_owning_seats_net_worth_alive_and_dead() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    let base = fx.world.owned_net_worth(&fx.world.seats[0]);
+    arm(&mut fx, bear, "item_boots");
+    let worth = fx.world.owned_net_worth(&fx.world.seats[0]) - base;
+    let boots = bota_core::item_by_key("item_boots").expect("boots");
+    assert_eq!(worth, bota_core::item_def(boots).expect("def").cost);
+    kill(&mut fx, bear);
+    assert_eq!(fx.world.owned_net_worth(&fx.world.seats[0]) - base, worth);
+}
+
+#[test]
+fn boots_of_speed_take_the_bear_from_310_to_355_movement_speed() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    assert_eq!(stats_of(&fx.world, bear).move_speed, Fixed::from_int(310));
+    arm(&mut fx, bear, "item_boots");
+    assert_eq!(stats_of(&fx.world, bear).move_speed, Fixed::from_int(355));
+}
+
+#[test]
+fn diffusal_blade_gives_the_bear_420_mana_and_one_and_a_half_armor() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    arm(&mut fx, bear, "item_diffusal_blade");
+    let stats = stats_of(&fx.world, bear);
+    assert_eq!(stats.max_mana, Fixed::from_int(420));
+    assert_eq!(hundredths(stats.armor), 150);
+}
+
+#[test]
+fn abyssal_blade_takes_the_bear_to_2100_health() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    arm(&mut fx, bear, "item_abyssal_blade");
+    assert_eq!(stats_of(&fx.world, bear).max_hp, Fixed::from_int(2100));
+}
+
+#[test]
+fn ultimate_orb_gives_the_bear_1800_health_480_mana_and_48_damage() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    arm(&mut fx, bear, "item_ultimate_orb");
+    let stats = stats_of(&fx.world, bear);
+    assert_eq!(stats.max_hp, Fixed::from_int(1800));
+    assert_eq!(stats.max_mana, Fixed::from_int(480));
+    assert_eq!(hundredths(stats.armor), 150);
+    assert_eq!(stats.damage, 48);
+}
+
+#[test]
+fn energy_booster_takes_the_bear_to_550_mana_with_no_attributes() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    arm(&mut fx, bear, "item_energy_booster");
+    let stats = stats_of(&fx.world, bear);
+    assert_eq!(stats.max_mana, Fixed::from_int(550));
+    assert_eq!(stats.attributes, bota_proto::Attributes::ZERO);
+}
+
+#[test]
+fn the_bear_gains_attributes_with_the_druid_level_after_the_first() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    fx.set_level_and_skills(fx.hero, 11, [0, 0, 0, 1, 0]);
+    fx.step(2);
+    let stats = stats_of(&fx.world, bear);
+    assert_eq!(stats.attributes.strength, Fixed::from_int(45));
+    assert_eq!(stats.attributes.agility, Fixed::from_int(45));
+    assert_eq!(stats.attributes.intelligence, Fixed::from_int(5));
+}
+
+#[test]
+fn travel_boots_one_refuse_the_bear_and_travel_boots_two_accept_it() {
+    for (boots, accepted) in [
+        (ItemId::TRAVEL_BOOTS, false),
+        (ItemId::TRAVEL_BOOTS_2, true),
+    ] {
+        let mut fx = druid(2000);
+        let bear = cast_bear(&mut fx);
+        stand_by(&mut fx.world, bear, fx.mid + Vec2::from_ints(3000, 0));
+        give_item(&mut fx.world, fx.hero, SlotId(0), boots);
+        let order = Order::Use {
+            slot: ItemSlot::TOWN_PORTAL,
+            target: Target::Unit(wire_id(bear)),
+        };
+        assert_eq!(
+            fx.world.validate_order(SlotId(0), None, &order).is_ok(),
+            accepted,
+            "{boots:?}"
+        );
+    }
+}
+
+#[test]
+fn return_teleports_the_bear_to_the_druid_after_three_seconds() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    stand_by(&mut fx.world, bear, fx.mid + Vec2::from_ints(2500, 0));
+    let slot = slot_of(&fx.world, bear, AbilityId::SPIRIT_BEAR_RETURN);
+    fx.world.advance_trusted(&[Command {
+        slot: SlotId(0),
+        unit: Some(wire_id(bear)),
+        order: Order::Cast {
+            slot,
+            target: Target::None,
+        },
+        queue: false,
+        seq: 0,
+    }]);
+    fx.step(60);
+    assert!(!fx.pos(bear).within(fx.pos(fx.hero), rules::units(500)));
+    fx.step(45);
+    assert!(fx.pos(bear).within(fx.pos(fx.hero), rules::units(300)));
+}
+
+#[test]
+fn return_is_refused_for_three_seconds_after_an_enemy_hero_hurt_the_bear() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    stand_by(&mut fx.world, bear, fx.mid + Vec2::from_ints(2500, 0));
+    crate::game::tests::hero_harness::push_attack_hit(&mut fx.world, fx.foe, bear, 10);
+    let slot = slot_of(&fx.world, bear, AbilityId::SPIRIT_BEAR_RETURN);
+    assert!(!fx.world.begin_ability(bear, slot, Target::None));
+    fx.step(95);
+    assert!(fx.world.begin_ability(bear, slot, Target::None));
+}
+
+fn learn(fx: &mut HeroTestFixture, level: u8, skills: [u8; 5]) {
+    fx.set_level_and_skills(fx.hero, level, skills);
+    fx.step(2);
+}
+
+fn close_in(fx: &mut HeroTestFixture, unit: Entity) {
+    let at = fx.pos(fx.foe) - Vec2::from_ints(120, 0);
+    stand_by(&mut fx.world, unit, at);
+}
+
+fn stacks_on(world: &World, target: Entity) -> u8 {
+    world
+        .lone_druid
+        .counters
+        .iter()
+        .find(|counter| counter.target == target)
+        .map_or(0, |counter| counter.stacks)
+}
+
+/// What `unit` mends over one step with nothing else happening to it.
+fn regen_of_one_step(fx: &HeroTestFixture, unit: Entity) -> Fixed {
+    let mut quiet = fx.world.clone();
+    let before = hp_of(&quiet, unit);
+    quiet.step();
+    hp_of(&quiet, unit) - before
+}
+
+/// An attack blow that armor leaves whole, so what it steals is a round number.
+fn pure_attack(fx: &mut HeroTestFixture, by: Entity, amount: i32) {
+    let mut blow = Hit::spell(
+        Some(by),
+        None,
+        fx.foe,
+        amount,
+        bota_proto::DamageKind::Pure,
+        rules::NOMINAL_BP,
+    );
+    blow.attack = true;
+    blow.spell = false;
+    fx.world.hits.push_back(blow);
+    fx.world.step();
+}
+
+fn druid_hit(fx: &mut HeroTestFixture) {
+    let hero = fx.hero;
+    hit(fx, hero);
+}
+
+fn hit(fx: &mut HeroTestFixture, by: Entity) {
+    push_attack_hit(&mut fx.world, by, fx.foe, 28);
+}
+
+#[test]
+fn each_bear_attack_on_an_enemy_hero_adds_one_entangle_stack() {
+    let mut fx = druid(2000);
+    learn(&mut fx, 1, [1, 0, 0, 1, 0]);
+    let bear = cast_bear(&mut fx);
+    fx.step(2);
+    for expected in 1..=4 {
+        hit(&mut fx, bear);
+        assert_eq!(stacks_on(&fx.world, fx.foe), expected);
+    }
+}
+
+#[test]
+fn the_fifth_stack_roots_the_hero_and_clears_the_counter() {
+    let mut fx = druid(2000);
+    learn(&mut fx, 1, [1, 0, 0, 1, 0]);
+    let bear = cast_bear(&mut fx);
+    fx.step(2);
+    for _ in 0..5 {
+        hit(&mut fx, bear);
+    }
+    assert!(fx.has_effect(fx.foe, EffectId::LONE_DRUID_ENTANGLED));
+    assert!(fx.world.rooted(fx.foe));
+    assert_eq!(stacks_on(&fx.world, fx.foe), 0);
+}
+
+#[test]
+fn a_rooted_hero_gains_no_stacks_and_the_root_burns_ninety_per_second_for_the_rank() {
+    let mut fx = druid(2000);
+    learn(&mut fx, 1, [1, 0, 0, 1, 0]);
+    let bear = cast_bear(&mut fx);
+    fx.step(2);
+    for _ in 0..5 {
+        hit(&mut fx, bear);
+    }
+    wound(&mut fx.world, fx.foe, 400);
+    let regen = stats_of(&fx.world, fx.foe).hp_regen;
+    hit(&mut fx, bear);
+    assert_eq!(stacks_on(&fx.world, fx.foe), 0);
+    let before = fx.hp(fx.foe);
+    fx.step(40);
+    let lost = before - fx.hp(fx.foe) + regen * Fixed::from_int(40);
+    // 1.2 s at 90 per second is six beats of 18 magical damage; each lands as 13 through 25
+    // percent magic resistance.
+    assert_eq!(hundredths(lost), 7800);
+}
+
+#[test]
+fn the_druid_stacks_only_while_entangle_empowers_him() {
+    let mut fx = druid(650);
+    learn(&mut fx, 1, [1, 0, 0, 1, 0]);
+    druid_hit(&mut fx);
+    assert_eq!(stacks_on(&fx.world, fx.foe), 0);
+    full_mana(&mut fx.world, fx.hero);
+    let aim = Target::Pos(fx.pos(fx.foe));
+    assert!(fx.world.begin_ability(fx.hero, AbilitySlot(ENTANGLE), aim));
+    fx.step(15);
+    assert_eq!(stacks_on(&fx.world, fx.foe), 2);
+    assert!(fx.has_effect(fx.hero, EffectId::LONE_DRUID_ENTANGLE_BUFF));
+    druid_hit(&mut fx);
+    assert_eq!(stacks_on(&fx.world, fx.foe), 3);
+}
+
+#[test]
+fn entangle_roots_a_creep_on_cast_and_heroes_get_two_stacks() {
+    let mut fx = druid(500);
+    learn(&mut fx, 1, [1, 0, 0, 1, 0]);
+    let beside = fx.pos(fx.foe) + Vec2::from_ints(50, 0);
+    let creep = spawn_creep(&mut fx.world, Team::Dire, beside);
+    full_mana(&mut fx.world, fx.hero);
+    let aim = Target::Pos(fx.pos(fx.foe));
+    assert!(fx.world.begin_ability(fx.hero, AbilitySlot(ENTANGLE), aim));
+    fx.step(15);
+    assert!(fx.has_effect(creep, EffectId::LONE_DRUID_ENTANGLED));
+    assert_eq!(stacks_on(&fx.world, fx.foe), 2);
+    assert!(!fx.has_effect(fx.foe, EffectId::LONE_DRUID_ENTANGLED));
+}
+
+#[test]
+fn entangle_stacks_expire_after_the_rank_duration() {
+    let mut fx = druid(2000);
+    learn(&mut fx, 1, [1, 0, 0, 1, 0]);
+    let bear = cast_bear(&mut fx);
+    fx.step(2);
+    hit(&mut fx, bear);
+    fx.step(7 * rules::TICKS_PER_SECOND - 5);
+    assert_eq!(stacks_on(&fx.world, fx.foe), 1);
+    fx.step(10);
+    assert_eq!(stacks_on(&fx.world, fx.foe), 0);
+}
+
+#[test]
+fn spirit_link_adds_flat_speed_to_both_bodies_while_the_bear_lives() {
+    let mut fx = druid(2000);
+    learn(&mut fx, 1, [0, 1, 0, 1, 0]);
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).move_speed,
+        Fixed::from_int(300)
+    );
+    let bear = cast_bear(&mut fx);
+    fx.step(2);
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).move_speed,
+        Fixed::from_int(315)
+    );
+    assert_eq!(stats_of(&fx.world, bear).move_speed, Fixed::from_int(330));
+    kill(&mut fx, bear);
+    fx.step(2);
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).move_speed,
+        Fixed::from_int(300)
+    );
+}
+
+#[test]
+fn a_bear_attack_heals_the_druid_by_fifteen_percent_of_the_damage_at_rank_one() {
+    let mut fx = druid(2000);
+    learn(&mut fx, 1, [0, 1, 0, 1, 0]);
+    let bear = cast_bear(&mut fx);
+    fx.step(2);
+    wound(&mut fx.world, fx.hero, 300);
+    let before = fx.hp(fx.hero);
+    let regen = regen_of_one_step(&fx, fx.hero);
+    pure_attack(&mut fx, bear, 100);
+    assert_eq!(hundredths(fx.hp(fx.hero) - before - regen), 1500);
+}
+
+#[test]
+fn a_druid_attack_heals_the_bear_by_fifteen_percent_of_the_damage_at_rank_one() {
+    let mut fx = druid(2000);
+    learn(&mut fx, 1, [0, 1, 0, 1, 0]);
+    let bear = cast_bear(&mut fx);
+    fx.step(2);
+    wound(&mut fx.world, bear, 900);
+    let regen = regen_of_one_step(&fx, bear);
+    let hero = fx.hero;
+    pure_attack(&mut fx, hero, 100);
+    assert_eq!(hundredths(fx.hp(bear) - Fixed::from_int(900) - regen), 1500);
+}
+
+#[test]
+fn shared_lifesteal_from_a_creep_is_cut_by_the_script_penalty() {
+    let mut fx = druid(2000);
+    learn(&mut fx, 1, [0, 1, 0, 1, 0]);
+    let bear = cast_bear(&mut fx);
+    fx.step(2);
+    let beside = fx.pos(fx.foe) + Vec2::from_ints(60, 0);
+    let creep = spawn_creep(&mut fx.world, Team::Dire, beside);
+    wound(&mut fx.world, fx.hero, 300);
+    let before = fx.hp(fx.hero);
+    let regen = regen_of_one_step(&fx, fx.hero);
+    let mut blow = Hit::spell(
+        Some(bear),
+        None,
+        creep,
+        100,
+        bota_proto::DamageKind::Pure,
+        rules::NOMINAL_BP,
+    );
+    blow.attack = true;
+    blow.spell = false;
+    fx.world.hits.push_back(blow);
+    fx.world.step();
+    // 15 percent of 100, less the 40 percent creep penalty.
+    assert_eq!(hundredths(fx.hp(fx.hero) - before - regen), 900);
+}
+
+#[test]
+fn savage_roar_fears_enemy_heroes_for_the_rank_duration_and_spares_creeps() {
+    let mut fx = druid(200);
+    learn(&mut fx, 1, [0, 0, 1, 1, 0]);
+    let beside = fx.pos(fx.foe) + Vec2::from_ints(50, 0);
+    let creep = spawn_creep(&mut fx.world, Team::Dire, beside);
+    full_mana(&mut fx.world, fx.hero);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(SAVAGE_ROAR), Target::None)
+    );
+    fx.step(4);
+    assert!(fx.world.feared(fx.foe));
+    assert!(!fx.world.feared(creep));
+    fx.step(33);
+    assert!(!fx.world.feared(fx.foe));
+}
+
+#[test]
+fn savage_roar_makes_the_feared_enemy_twenty_percent_faster_and_leaves_the_druid_and_bear_alone() {
+    let mut fx = druid(200);
+    learn(&mut fx, 1, [0, 0, 1, 1, 0]);
+    let bear = cast_bear(&mut fx);
+    close_in(&mut fx, bear);
+    let foe_speed = stats_of(&fx.world, fx.foe).move_speed;
+    let druid_speed = stats_of(&fx.world, fx.hero).move_speed;
+    let bear_speed = stats_of(&fx.world, bear).move_speed;
+    full_mana(&mut fx.world, fx.hero);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(SAVAGE_ROAR), Target::None)
+    );
+    fx.step(4);
+    assert!(fx.world.feared(fx.foe));
+    // Pudge's 280 movement speed, 20 percent faster.
+    assert_eq!(foe_speed, Fixed::from_int(280));
+    assert_eq!(stats_of(&fx.world, fx.foe).move_speed, Fixed::from_int(336));
+    assert_eq!(stats_of(&fx.world, fx.hero).move_speed, druid_speed);
+    assert_eq!(stats_of(&fx.world, bear).move_speed, bear_speed);
+}
+
+#[test]
+fn the_bears_savage_roar_fears_around_the_bear() {
+    let mut fx = druid(3000);
+    learn(&mut fx, 1, [0, 0, 1, 1, 0]);
+    let bear = cast_bear(&mut fx);
+    close_in(&mut fx, bear);
+    let slot = slot_of(&fx.world, bear, AbilityId::SAVAGE_ROAR_BEAR);
+    full_mana(&mut fx.world, bear);
+    assert!(fx.world.begin_ability(bear, slot, Target::None));
+    fx.step(4);
+    assert!(fx.world.feared(fx.foe));
+}
+
+#[test]
+fn true_form_makes_the_druid_melee_with_the_rank_bonuses_and_keeps_his_health_share() {
+    let mut fx = druid(2000);
+    learn(&mut fx, 6, [0, 0, 0, 1, 1]);
+    let base = stats_of(&fx.world, fx.hero);
+    let half = base.max_hp.to_int() / 2;
+    wound(&mut fx.world, fx.hero, half);
+    full_mana(&mut fx.world, fx.hero);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(TRUE_FORM), Target::None)
+    );
+    fx.step(70);
+    let form = stats_of(&fx.world, fx.hero);
+    assert_eq!(form.attack_range, Fixed::from_int(150));
+    assert!(form.projectile_speed.is_none());
+    assert_eq!(form.max_hp, base.max_hp + Fixed::from_int(500));
+    assert_eq!(hundredths(form.armor - base.armor), 1000);
+    assert_eq!(form.damage - base.damage, 50);
+    let share = fx.hp(fx.hero) / form.max_hp;
+    assert!(
+        (hundredths(share) - hundredths(Fixed::from_ratio(half, base.max_hp.to_int()))).abs() <= 1
+    );
+}
+
+#[test]
+fn true_form_ends_after_twenty_five_seconds() {
+    let mut fx = druid(2000);
+    learn(&mut fx, 6, [0, 0, 0, 1, 1]);
+    let base = stats_of(&fx.world, fx.hero);
+    full_mana(&mut fx.world, fx.hero);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(TRUE_FORM), Target::None)
+    );
+    fx.step(60 + 25 * rules::TICKS_PER_SECOND + 5);
+    let after = stats_of(&fx.world, fx.hero);
+    assert_eq!(after.attack_range, base.attack_range);
+    assert_eq!(after.max_hp, base.max_hp);
+    assert!(fx.world.lone_druid.forms.is_empty());
+}
+
+#[test]
+fn a_bear_beyond_the_leash_cannot_attack() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    stand_by(&mut fx.world, bear, fx.mid + Vec2::from_ints(1000, 0));
+    assert!(!fx.world.disarmed(bear));
+    stand_by(&mut fx.world, bear, fx.mid + Vec2::from_ints(1200, 0));
+    assert!(fx.world.disarmed(bear));
+}
+
+#[test]
+fn demolish_adds_twenty_percent_of_the_blow_against_buildings() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    let at = fx.mid + Vec2::from_ints(300, 300);
+    let barracks = fx
+        .world
+        .spawn_unit(&bota_core::BARRACKS_MELEE, Team::Dire, at);
+    fx.world.refresh_stats();
+    let mut control = fx.world.clone();
+    let before = fx.hp(barracks);
+    push_attack_hit(&mut fx.world, bear, barracks, 100);
+    push_attack_hit(&mut control, fx.hero, barracks, 100);
+    fx.world.step();
+    let with = before - fx.hp(barracks);
+    let without = before - hp_of(&control, barracks);
+    // The extra blow is a separate whole-point hit, so the sum is within a point of +20%.
+    assert!((hundredths(with) - hundredths(without * Fixed::from_ratio(6, 5))).abs() <= 100);
+    assert!(with > without);
+}
+
+#[test]
+fn a_druid_reset_takes_the_bear_and_its_state_with_it() {
+    let mut fx = druid(2000);
+    learn(&mut fx, 6, [1, 1, 1, 1, 1]);
+    fx.world.cheats = true;
+    let bear = cast_bear(&mut fx);
+    fx.step(2);
+    hit(&mut fx, bear);
+    full_mana(&mut fx.world, fx.hero);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(TRUE_FORM), Target::None)
+    );
+    fx.step(2);
+    fx.world
+        .cheat(SlotId(0), Some(fx.hero), Cheat::ResetHero, &mut Vec::new());
+    fx.step(2);
+    assert!(!fx.world.entities.contains(bear));
+    assert!(fx.world.lone_druid.bears.is_empty() && fx.world.lone_druid.forms.is_empty());
+    assert!(fx.world.specialist.is_idle());
+    fx.world.assert_carrier_index();
+}
+
+#[test]
+fn an_axe_drafted_with_spirit_bear_summons_a_working_bear() {
+    let mut fx = HeroTestFixture::new(HeroId::AXE, 2000);
+    let book = fx.world.abilities.get_mut(fx.hero).expect("book");
+    book.slots[0] = crate::game::AbilityState {
+        id: AbilityId::SPIRIT_BEAR,
+        level: 1,
+        cooldown: 0,
+        auto_cast: false,
+    };
+    fx.world.refresh_stats();
+    full_mana(&mut fx.world, fx.hero);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(0), Target::None)
+    );
+    fx.step(20);
+    let bear = fx.world.spirit_bear_of(fx.hero).expect("a bear");
+    assert_eq!(stats_of(&fx.world, bear).max_hp, Fixed::from_int(1500));
+    assert_eq!(fx.world.owner_seat_of(bear), Some(SlotId(0)));
+}
+
+/// A bear standing at the foe's feet, 900 from the druid so that he stays out of it.
+fn bear_at_the_foe() -> (HeroTestFixture, Entity) {
+    let mut fx = druid(900);
+    let bear = cast_bear(&mut fx);
+    close_in(&mut fx, bear);
+    (fx, bear)
+}
+
+fn bear_attacks_for(fx: &mut HeroTestFixture, bear: Entity, ticks: u32) {
+    let order = Order::Attack {
+        target: Target::Unit(wire_id(fx.foe)),
+    };
+    order_bear(&mut fx.world, bear, order);
+    fx.step(ticks);
+}
+
+fn use_on(fx: &mut HeroTestFixture, unit: Entity, target: Target) -> bool {
+    fx.world.use_item(unit, 0, target, &mut Vec::new())
+}
+
+fn use_on_foe(fx: &mut HeroTestFixture, unit: Entity) -> bool {
+    let target = Target::Unit(wire_id(fx.foe));
+    use_on(fx, unit, target)
+}
+
+#[test]
+fn orb_of_venom_on_the_bear_poisons_the_target_it_attacks() {
+    let (mut fx, bear) = bear_at_the_foe();
+    arm(&mut fx, bear, "item_orb_of_venom");
+    bear_attacks_for(&mut fx, bear, 25);
+    assert!(fx.has_effect(fx.foe, EffectId::POISON_ATTACK));
+}
+
+#[test]
+fn diffusal_blade_on_the_bear_burns_about_forty_mana_per_attack() {
+    let (mut fx, bear) = bear_at_the_foe();
+    let mut control = fx.world.clone();
+    arm(&mut fx, bear, "item_diffusal_blade");
+    bear_attacks_for(&mut fx, bear, 25);
+    order_bear(
+        &mut control,
+        bear,
+        Order::Attack {
+            target: Target::Unit(wire_id(fx.foe)),
+        },
+    );
+    super::hero_harness::step_ticks(&mut control, 25);
+    let burned = control.mana.get(fx.foe).expect("mana").mana
+        - fx.world.mana.get(fx.foe).expect("mana").mana;
+    // Oracle B17: 291 -> 251 on one hit, within what the target's own regeneration moves.
+    assert!((hundredths(burned) - 4000).abs() <= 100);
+}
+
+#[test]
+fn diffusal_blade_active_on_the_bear_slows_and_starts_a_fifteen_second_cooldown() {
+    let (mut fx, bear) = bear_at_the_foe();
+    arm(&mut fx, bear, "item_diffusal_blade");
+    let speed = stats_of(&fx.world, fx.foe).move_speed;
+    assert!(use_on_foe(&mut fx, bear));
+    fx.step(5);
+    assert!(stats_of(&fx.world, fx.foe).move_speed < speed);
+    let cooldown = fx.world.inventory.get(bear).expect("bag").slots[0]
+        .expect("item")
+        .cooldown;
+    assert_eq!(cooldown.div_ceil(rules::TICKS_PER_SECOND), 15);
+}
+
+#[test]
+fn radiance_on_the_bear_burns_nearby_enemies_and_toggles_off() {
+    let (mut fx, bear) = bear_at_the_foe();
+    let mut control = fx.world.clone();
+    arm(&mut fx, bear, "item_radiance");
+    fx.step(60);
+    super::hero_harness::step_ticks(&mut control, 60);
+    assert!(fx.hp(fx.foe) < hp_of(&control, fx.foe));
+    assert!(
+        fx.world.inventory.get(bear).expect("bag").slots[0]
+            .expect("item")
+            .active
+    );
+    assert!(use_on(&mut fx, bear, Target::None));
+    fx.step(2);
+    assert!(
+        !fx.world.inventory.get(bear).expect("bag").slots[0]
+            .expect("item")
+            .active
+    );
+}
+
+#[test]
+fn abyssal_blade_active_on_the_bear_stuns_and_starts_a_thirty_five_second_cooldown() {
+    let (mut fx, bear) = bear_at_the_foe();
+    arm(&mut fx, bear, "item_abyssal_blade");
+    assert!(use_on_foe(&mut fx, bear));
+    fx.step(5);
+    assert!(fx.world.held(fx.foe));
+    let cooldown = fx.world.inventory.get(bear).expect("bag").slots[0]
+        .expect("item")
+        .cooldown;
+    assert_eq!(cooldown.div_ceil(rules::TICKS_PER_SECOND), 35);
+}
+
+#[test]
+fn hand_of_midas_on_the_bear_pays_the_owning_seat_what_the_druids_own_midas_pays() {
+    let (mut fx, bear) = bear_at_the_foe();
+    let beside = fx.pos(bear) + Vec2::from_ints(100, 0);
+    let creep = spawn_creep(&mut fx.world, Team::Dire, beside);
+    arm(&mut fx, bear, "item_hand_of_midas");
+    give_item_key(&mut fx.world, fx.hero, 0, "item_hand_of_midas");
+    let mut solo = fx.world.clone();
+    let seats = fx.world.seats.len();
+    let gold = fx.world.seats[0].gold;
+    let xp = fx.world.seats[0].xp;
+    // The transmuted creep is despawned once it falls, so its place is read before.
+    let next_to = fx.pos(creep) - Vec2::from_ints(100, 0);
+    fx.world.refresh_sight();
+    assert!(use_on(&mut fx, bear, Target::Unit(wire_id(creep))));
+    fx.step(3);
+    // At least the 160 of Midas: this base also pays the creep's own bounty with it.
+    assert!(fx.world.seats[0].gold - gold >= 160);
+    stand_by(&mut solo, fx.hero, next_to);
+    solo.refresh_sight();
+    assert!(use_on_hero(&mut solo, fx.hero, creep));
+    super::hero_harness::step_ticks(&mut solo, 3);
+    assert_eq!(fx.world.seats[0].gold, solo.seats[0].gold);
+    assert_eq!(fx.world.seats[0].xp, solo.seats[0].xp);
+    assert!(fx.world.seats[0].xp > xp);
+    assert_eq!(fx.world.seats.len(), seats);
+}
+
+fn use_on_hero(world: &mut World, hero: Entity, creep: Entity) -> bool {
+    world.use_item(hero, 0, Target::Unit(wire_id(creep)), &mut Vec::new())
+}
+
+#[test]
+fn an_axe_drafted_with_savage_roar_fears_an_enemy_hero_through_the_drafted_slot() {
+    let mut fx = HeroTestFixture::drafted(
+        [
+            AbilityId::LONE_DRUID_ENTANGLE,
+            AbilityId::LONE_DRUID_SPIRIT_LINK,
+            AbilityId::LONE_DRUID_SAVAGE_ROAR,
+        ],
+        AbilityId::LONE_DRUID_TRUE_FORM,
+    );
+    let book = fx.world.abilities.get_mut(fx.hero).expect("book");
+    for held in &mut book.slots {
+        held.level = held.level.max(1);
+    }
+    let near = fx.pos(fx.hero) + Vec2::from_ints(200, 0);
+    stand_by(&mut fx.world, fx.foe, near);
+    fx.world.refresh_stats();
+    full_mana(&mut fx.world, fx.hero);
+    fx.cast_hero_projected(AbilityId::LONE_DRUID_SAVAGE_ROAR, Target::None);
+    fx.step(6);
+    assert!(fx.world.feared(fx.foe));
+}
+
+fn cooldown_of(world: &World, unit: Entity, id: AbilityId) -> u32 {
+    world
+        .abilities
+        .get(unit)
+        .and_then(|book| book.slots.iter().find(|held| held.id == id))
+        .expect("the unit holds the ability")
+        .cooldown
+}
+
+fn drafted_axe_with_true_form() -> HeroTestFixture {
+    let mut fx = HeroTestFixture::drafted(
+        [
+            AbilityId::LONE_DRUID_ENTANGLE,
+            AbilityId::LONE_DRUID_SPIRIT_LINK,
+            AbilityId::LONE_DRUID_SAVAGE_ROAR,
+        ],
+        AbilityId::LONE_DRUID_TRUE_FORM,
+    );
+    let book = fx.world.abilities.get_mut(fx.hero).expect("book");
+    for held in &mut book.slots {
+        held.level = held.level.max(1);
+    }
+    fx.world.refresh_stats();
+    full_mana(&mut fx.world, fx.hero);
+    fx
+}
+
+#[test]
+fn true_form_on_a_drafted_axe_keeps_axes_own_unit_and_returns_his_stats_afterwards() {
+    let mut fx = drafted_axe_with_true_form();
+    let own_unit = fx.world.def.get(fx.hero).expect("def").0 as *const _;
+    // Axe's own solo innate settles on the first steps, before True Form is measured against.
+    fx.step(5);
+    let before = stats_of(&fx.world, fx.hero);
+    fx.cast_hero_projected(AbilityId::LONE_DRUID_TRUE_FORM, Target::None);
+    fx.step(70);
+    let form = stats_of(&fx.world, fx.hero);
+    let data = &bota_core::heroes::lone_druid::data::LONE_DRUID_TRUE_FORM;
+    // Axe's strength innate rides along with the cast and adds one damage per point.
+    let strength = (form.attributes.strength - before.attributes.strength).to_int();
+    assert_eq!(
+        form.damage - before.damage,
+        data.value("bonus_attack_damage").at(0).int() + strength
+    );
+    assert_eq!(hundredths(form.armor - before.armor), 1000);
+    assert!(form.projectile_speed.is_none());
+    assert_eq!(form.move_speed, before.move_speed);
+    assert_eq!(form.attack_range, before.attack_range);
+    assert!(std::ptr::eq(
+        fx.world.def.get(fx.hero).expect("def").0,
+        own_unit
+    ));
+    fx.step(25 * rules::TICKS_PER_SECOND + 5);
+    let after = stats_of(&fx.world, fx.hero);
+    assert!(std::ptr::eq(
+        fx.world.def.get(fx.hero).expect("def").0,
+        own_unit
+    ));
+    assert_eq!(after.damage, before.damage);
+    assert_eq!(after.move_speed, before.move_speed);
+    assert_eq!(after.attack_range, before.attack_range);
+    assert_eq!(after.max_hp, before.max_hp);
+    assert_eq!(after.attributes, before.attributes);
+}
+
+#[test]
+fn true_form_makes_a_ranged_drafted_caster_melee_and_returns_the_range_afterwards() {
+    let mut fx = HeroTestFixture::new(HeroId::LONE_DRUID, 2000);
+    fx.set_level_and_skills(fx.hero, 6, [0, 0, 0, 1, 1]);
+    let before = stats_of(&fx.world, fx.hero);
+    assert!(before.projectile_speed.is_some());
+    full_mana(&mut fx.world, fx.hero);
+    fx.cast_hero_projected(AbilityId::LONE_DRUID_TRUE_FORM, Target::None);
+    fx.step(70);
+    let form = stats_of(&fx.world, fx.hero);
+    assert!(form.projectile_speed.is_none());
+    assert_eq!(form.attack_range, Fixed::from_int(150));
+    fx.step(25 * rules::TICKS_PER_SECOND + 5);
+    let after = stats_of(&fx.world, fx.hero);
+    assert_eq!(after.projectile_speed, before.projectile_speed);
+    assert_eq!(after.attack_range, before.attack_range);
+}
+
+#[test]
+fn bear_claws_never_root_while_the_druid_has_not_learned_entangle() {
+    let mut fx = druid(2000);
+    learn(&mut fx, 1, [0, 1, 0, 1, 0]);
+    let bear = cast_bear(&mut fx);
+    fx.step(2);
+    for _ in 0..5 {
+        hit(&mut fx, bear);
+    }
+    assert_eq!(stacks_on(&fx.world, fx.foe), 0);
+    assert!(!fx.has_effect(fx.foe, EffectId::LONE_DRUID_ENTANGLED));
+}
+
+#[test]
+fn bear_claws_add_no_stacks_while_the_bear_is_broken() {
+    let mut fx = druid(2000);
+    learn(&mut fx, 1, [1, 0, 0, 1, 0]);
+    let bear = cast_bear(&mut fx);
+    fx.step(2);
+    fx.world.put_modifier(
+        bear,
+        Modifier::new(ModifierKind::Broken, None, None, Some(1000)),
+    );
+    assert!(fx.world.broken(bear));
+    for _ in 0..5 {
+        hit(&mut fx, bear);
+    }
+    assert_eq!(stacks_on(&fx.world, fx.foe), 0);
+    assert!(!fx.has_effect(fx.foe, EffectId::LONE_DRUID_ENTANGLED));
+}
+
+#[test]
+fn the_druids_savage_roar_puts_the_bears_savage_roar_on_the_same_cooldown() {
+    let mut fx = druid(2000);
+    learn(&mut fx, 1, [0, 0, 1, 1, 0]);
+    let bear = cast_bear(&mut fx);
+    full_mana(&mut fx.world, fx.hero);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(SAVAGE_ROAR), Target::None)
+    );
+    fx.step(4);
+    let own = cooldown_of(&fx.world, fx.hero, AbilityId::LONE_DRUID_SAVAGE_ROAR);
+    assert!(own > 0);
+    assert_eq!(
+        cooldown_of(&fx.world, bear, AbilityId::SAVAGE_ROAR_BEAR),
+        own
+    );
+}
+
+#[test]
+fn the_bears_savage_roar_puts_the_druids_savage_roar_on_the_same_cooldown() {
+    let mut fx = druid(2000);
+    learn(&mut fx, 1, [0, 0, 1, 1, 0]);
+    let bear = cast_bear(&mut fx);
+    let slot = slot_of(&fx.world, bear, AbilityId::SAVAGE_ROAR_BEAR);
+    full_mana(&mut fx.world, bear);
+    assert!(fx.world.begin_ability(bear, slot, Target::None));
+    fx.step(4);
+    let own = cooldown_of(&fx.world, bear, AbilityId::SAVAGE_ROAR_BEAR);
+    assert!(own > 0);
+    assert_eq!(
+        cooldown_of(&fx.world, fx.hero, AbilityId::LONE_DRUID_SAVAGE_ROAR),
+        own
+    );
+}
+
+#[test]
+fn spirit_link_heals_nothing_when_the_bear_hits_an_enemy_tower() {
+    let mut fx = druid(2000);
+    learn(&mut fx, 1, [0, 1, 0, 1, 0]);
+    let bear = cast_bear(&mut fx);
+    fx.step(2);
+    let at = fx.mid + Vec2::from_ints(300, 300);
+    let tower = fx.world.spawn_unit(bota_core::tower_def(1), Team::Dire, at);
+    fx.world.refresh_stats();
+    wound(&mut fx.world, fx.hero, 300);
+    let before = fx.hp(fx.hero);
+    let tower_before = fx.hp(tower);
+    let regen = regen_of_one_step(&fx, fx.hero);
+    let mut blow = Hit::spell(
+        Some(bear),
+        None,
+        tower,
+        100,
+        bota_proto::DamageKind::Pure,
+        rules::NOMINAL_BP,
+    );
+    blow.attack = true;
+    blow.spell = false;
+    fx.world.hits.push_back(blow);
+    fx.world.step();
+    assert!(
+        fx.hp(tower) < tower_before,
+        "the blow must land for the test to mean anything"
+    );
+    assert_eq!(fx.hp(fx.hero) - before - regen, Fixed::ZERO);
+}
+
+#[test]
+fn savage_roar_reaches_forty_further_with_a_chasm_stone() {
+    let mut fx = druid(410);
+    learn(&mut fx, 1, [0, 0, 1, 1, 0]);
+    let mut plain = fx.world.clone();
+    give_item_key(&mut fx.world, fx.hero, 0, "item_chasm_stone");
+    fx.world.refresh_stats();
+    full_mana(&mut fx.world, fx.hero);
+    full_mana(&mut plain, fx.hero);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(SAVAGE_ROAR), Target::None)
+    );
+    assert!(plain.begin_ability(fx.hero, AbilitySlot(SAVAGE_ROAR), Target::None));
+    fx.step(4);
+    for _ in 0..4 {
+        plain.step();
+    }
+    assert!(fx.world.feared(fx.foe));
+    assert!(!plain.feared(fx.foe));
+}
+
+#[test]
+fn a_return_that_finishes_after_the_druid_died_does_not_move_the_bear() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    let far = fx.mid + Vec2::from_ints(2500, 0);
+    stand_by(&mut fx.world, bear, far);
+    let hero = fx.hero;
+    kill(&mut fx, hero);
+    assert!(!fx.world.alive(fx.hero));
+    fx.world.bear_returns(bear, Target::None);
+    assert!(fx.pos(bear).within(far, rules::units(100)));
+}
+
+#[test]
+fn summoning_a_bear_without_a_seated_druid_fails_and_leaves_no_bear_behind() {
+    let mut fx = druid(2000);
+    let bodies = fx.world.entities.len();
+    fx.world.seats[0].unit = None;
+    full_mana(&mut fx.world, fx.hero);
+    assert!(!fx.world.cast_spirit_bear(fx.hero, 0));
+    assert_eq!(fx.world.entities.len(), bodies);
+    assert!(fx.world.lone_druid.bears.is_empty());
+}

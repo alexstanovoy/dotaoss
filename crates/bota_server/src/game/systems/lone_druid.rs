@@ -1,0 +1,876 @@
+//! Lone Druid (`npc_dota_hero_lone_druid`): the persistent Spirit Bear, Entangle and the
+//! Entangling Claws, Spirit Link, Savage Roar and True Form.
+//!
+//! The bear is one identity per druid. Its body is a summoned unit under the foundation's
+//! `SpiritBear` role and `BearWealth` bag; while it is dead its bag waits in
+//! [`LoneDruidState`] and is handed to the next body, so what it carried survives.
+//!
+//! Not implemented, by design of this pass:
+//! - Fetch (Aghanim's Shard): the bear does not bring items or targets back to the druid.
+//! - Summon Druid (Aghanim's Scepter): the druid cannot be brought to the bear.
+//! - Savage Roar's Shard effect is not applied.
+//! - Neutral items are not copied from the druid onto the bear.
+//! - The Scepter's cooldown on item transfer to the bear is not applied.
+
+use bota_core::heroes::lone_druid::data::{
+    LONE_DRUID_ENTANGLE_V, LONE_DRUID_SAVAGE_ROAR_V, LONE_DRUID_SPIRIT_BEAR_V,
+    LONE_DRUID_SPIRIT_LINK_V, LONE_DRUID_TRUE_FORM_V,
+};
+use bota_core::heroes::lone_druid::{
+    LONE_DRUID_SAVAGE_ROAR_BEAR_BONUS_SPEED, LONE_DRUID_SAVAGE_ROAR_BEAR_DURATION,
+    LONE_DRUID_SAVAGE_ROAR_BEAR_RADIUS, LONE_DRUID_SPIRIT_BEAR_DEMOLISH_BONUS, SPIRIT_BEAR_UNIT,
+};
+use bota_core::{Dispel, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+
+use crate::game::{
+    AbilityBook, AbilityState, BAG_SLOTS, BearHurt, BearSlot, EntangleCounter, Entity,
+    HeroBodyRole, Inventory, InventoryRole, Landed, Level, MAX_BEAR_SLOTS, MAX_ENTANGLE_COUNTERS,
+    MAX_TRUE_FORMS, RemovalReason, StatBonus, StatOverlay, Stats, TrueFormRun, World, in_batch,
+};
+
+/// True Form on derived [`Stats`]: whoever is in it fights at the bear's melee range, losing
+/// the projectile and cut to [`TRUE_FORM_ATTACK_RANGE`]. The unit definition itself is never
+/// replaced, so a drafted caster keeps his own.
+pub(crate) fn true_form_melee_stats(now: &mut Stats) {
+    now.projectile_speed = None;
+    now.attack_range = now.attack_range.min(rules::units(TRUE_FORM_ATTACK_RANGE));
+}
+
+impl World {
+    /// True Form's [`StatOverlay`]s for the units of `only` (sorted; every unit when `None`).
+    pub(crate) fn gather_true_forms(
+        &self,
+        only: Option<&[Entity]>,
+        overlays: &mut Vec<(Entity, StatOverlay)>,
+    ) {
+        let forms = self.lone_druid.forms.iter();
+        for run in forms.filter(|run| run.changed && in_batch(only, run.druid)) {
+            overlays.push((run.druid, StatOverlay::TrueForm));
+        }
+    }
+}
+
+/// The numbers of one Savage Roar: the druid's own, or his bear's at his rank.
+struct Roar {
+    radius: &'static Lv,
+    duration: &'static Lv,
+    bonus_speed: &'static Lv,
+}
+
+const DRUID_ROAR: Roar = Roar {
+    radius: &LONE_DRUID_SAVAGE_ROAR_V.radius,
+    duration: &LONE_DRUID_SAVAGE_ROAR_V.duration,
+    bonus_speed: &LONE_DRUID_SAVAGE_ROAR_V.bonus_speed,
+};
+
+const BEAR_ROAR: Roar = Roar {
+    radius: &LONE_DRUID_SAVAGE_ROAR_BEAR_RADIUS,
+    duration: &LONE_DRUID_SAVAGE_ROAR_BEAR_DURATION,
+    bonus_speed: &LONE_DRUID_SAVAGE_ROAR_BEAR_BONUS_SPEED,
+};
+
+/// How long after an enemy hero hurt the bear its Return stays refused.
+const RETURN_LOCKOUT_TICKS: u32 = 3 * rules::TICKS_PER_SECOND;
+/// Entangle's damage per second is paid in this many ticks per beat, which divides every
+/// root duration the script has into whole beats.
+const ROOT_BEAT_TICKS: u32 = 6;
+/// The reach of the bear body the druid takes in True Form.
+const TRUE_FORM_ATTACK_RANGE: i32 = 150;
+
+impl World {
+    /// The living Spirit Bear of `druid`, if it has one.
+    pub(crate) fn spirit_bear_of(&self, druid: Entity) -> Option<Entity> {
+        self.lone_druid
+            .bears
+            .iter()
+            .find(|slot| slot.druid == druid)
+            .and_then(|slot| slot.bear)
+            .filter(|&bear| self.alive(bear))
+    }
+
+    /// The druid a Spirit Bear body belongs to.
+    pub(crate) fn bear_druid(&self, bear: Entity) -> Option<Entity> {
+        match self.hero_body_role.get(bear)? {
+            HeroBodyRole::SpiritBear { main, .. } => Some(*main),
+            _ => None,
+        }
+    }
+
+    /// Boots of Travel 1 refuse a Spirit Bear as a target: it counts as a hero for them, so
+    /// only the upgraded boots carry to it.
+    pub(crate) fn bear_accepts_scroll_tier(&self, unit: Entity, tier: u8) -> bool {
+        self.bear_druid(unit).is_none() || tier >= 2
+    }
+
+    /// Whether a Spirit Bear stands farther from its druid than it may attack from.
+    pub(crate) fn beyond_attack_leash(&self, unit: Entity) -> bool {
+        let Some(&HeroBodyRole::SpiritBear { main, attack_leash }) = self.hero_body_role.get(unit)
+        else {
+            return false;
+        };
+        match (self.pos(unit), self.pos(main)) {
+            (Some(here), Some(there)) => !here.within(there, rules::units(attack_leash)),
+            _ => false,
+        }
+    }
+
+    /// Summon Spirit Bear: a dead bear is made again with its old bag, a living one is
+    /// brought back to the druid at full health and mana.
+    pub(crate) fn cast_spirit_bear(&mut self, caster: Entity, _level: usize) -> bool {
+        let Some(from) = self.pos(caster).filter(|_| self.alive(caster)) else {
+            return false;
+        };
+        let spot = clamp_to_map(from + Vec2::from_ints(100, 0));
+        match self.spirit_bear_of(caster) {
+            Some(bear) => self.recall_bear_to(bear, spot),
+            None => {
+                if !self.has_bear_room(caster) {
+                    return false;
+                }
+                return self.summon_bear(caster, spot);
+            }
+        }
+        true
+    }
+
+    fn has_bear_room(&self, druid: Entity) -> bool {
+        self.lone_druid.bears.len() < MAX_BEAR_SLOTS
+            || self.lone_druid.bears.iter().any(|slot| slot.druid == druid)
+    }
+
+    fn recall_bear_to(&mut self, bear: Entity, spot: Vec2) {
+        let at = self.resolve_landing_for(bear, spot).at;
+        self.clear_displaced_orders(bear);
+        if let Some(transform) = self.transform.get_mut(bear) {
+            transform.pos = at;
+        }
+        self.forget_walk(bear);
+        self.fill_pools(bear);
+        self.refresh_sight();
+    }
+
+    /// Makes the bear; refuses, leaving nothing behind, when the druid has no seat to own it.
+    fn summon_bear(&mut self, druid: Entity, spot: Vec2) -> bool {
+        let bear = self.spawn_timed_summon(
+            druid,
+            AbilityId::SPIRIT_BEAR,
+            &SPIRIT_BEAR_UNIT,
+            spot,
+            0,
+            None,
+            1,
+        );
+        let seated = self.set_hero_body_role(
+            bear,
+            HeroBodyRole::SpiritBear {
+                main: druid,
+                attack_leash: self.lv_int(
+                    druid,
+                    &LONE_DRUID_SPIRIT_BEAR_V.bear_attack_leash_range,
+                    0,
+                ),
+            },
+        );
+        if !seated {
+            self.despawn(bear);
+            return false;
+        }
+        let (bag, stashed_at) = self.take_stashed_bag(druid);
+        let mut bag = bag.unwrap_or_else(|| Inventory::empty(BAG_SLOTS));
+        let waited = self.tick.saturating_sub(stashed_at);
+        for stack in bag.slots.iter_mut().flatten() {
+            stack.cooldown = stack.cooldown.saturating_sub(waited);
+        }
+        self.inventory.insert(bear, bag);
+        assert!(self.set_inventory_role(bear, InventoryRole::BearWealth));
+        self.abilities.insert(bear, bear_book());
+        self.level
+            .insert(bear, self.level.get(druid).copied().unwrap_or(Level(1)));
+        self.sync_bear_levels(druid, bear);
+        match self.lone_druid.bears.iter_mut().find(|s| s.druid == druid) {
+            Some(slot) => {
+                slot.bear = Some(bear);
+                slot.bag = None;
+            }
+            None => self.lone_druid.bears.push(BearSlot {
+                druid,
+                bear: Some(bear),
+                bag: None,
+                stashed_at: 0,
+            }),
+        }
+        self.ensure_stats(bear);
+        self.fill_pools(bear);
+        self.refresh_sight();
+        true
+    }
+
+    fn take_stashed_bag(&mut self, druid: Entity) -> (Option<Inventory>, u32) {
+        self.lone_druid
+            .bears
+            .iter_mut()
+            .find(|slot| slot.druid == druid)
+            .map_or((None, 0), |slot| (slot.bag.take(), slot.stashed_at))
+    }
+
+    /// The bear's abilities and level follow the druid's.
+    fn sync_bear_levels(&mut self, druid: Entity, bear: Entity) {
+        let wanted = [
+            (
+                AbilityId::SPIRIT_BEAR_ENTANGLE,
+                self.carried_level(druid, AbilityId::LONE_DRUID_ENTANGLE),
+            ),
+            (
+                AbilityId::SAVAGE_ROAR_BEAR,
+                self.carried_level(druid, AbilityId::LONE_DRUID_SAVAGE_ROAR),
+            ),
+            (
+                AbilityId::SPIRIT_BEAR_SPIRIT_LINK,
+                self.carried_level(druid, AbilityId::LONE_DRUID_SPIRIT_LINK),
+            ),
+        ];
+        let druid_level = self.level.get(druid).copied();
+        if let Some(book) = self.abilities.get_mut(bear) {
+            for (id, level) in wanted {
+                if let Some(held) = book.slots.iter_mut().find(|held| held.id == id) {
+                    held.level = level;
+                }
+            }
+        }
+        let had = self.level.get(bear).copied();
+        if let Some(level) = druid_level.filter(|&level| Some(level) != had) {
+            self.level.insert(bear, level);
+            self.ensure_stats(bear);
+        }
+    }
+
+    /// Settles the bears among the fallen before anything is cleared away: the bag is put
+    /// aside for the next summon and the druid pays the backlash.
+    pub(crate) fn settle_bear_falls(&mut self, fallen: &[(Entity, Option<Entity>)]) {
+        if self.lone_druid.bears.is_empty() {
+            return;
+        }
+        for &(unit, _) in fallen {
+            let Some(at) = self
+                .lone_druid
+                .bears
+                .iter()
+                .position(|slot| slot.bear == Some(unit))
+            else {
+                continue;
+            };
+            let bag = self.inventory.remove(unit);
+            let druid = self.lone_druid.bears[at].druid;
+            let slot = &mut self.lone_druid.bears[at];
+            slot.bear = None;
+            slot.bag = bag;
+            slot.stashed_at = self.tick;
+            self.lone_druid.hurt.retain(|mark| mark.bear != unit);
+            self.backlash(druid);
+        }
+    }
+
+    fn backlash(&mut self, druid: Entity) {
+        let pct = self.lv_int(druid, &LONE_DRUID_SPIRIT_BEAR_V.backlash_damage, 0);
+        let Some(max_hp) = self.stats.get(druid).map(|stats| stats.max_hp) else {
+            return;
+        };
+        if !self.alive(druid) {
+            return;
+        }
+        let amount = (max_hp * Fixed::from_int(pct) / Fixed::from_int(100)).to_int();
+        let cause = Some(Inflictor::Ability(AbilityId::SPIRIT_BEAR));
+        self.push_hit(None, druid, amount, DamageKind::Pure, cause);
+    }
+
+    /// The net worth of what dead bears keep for their druids' seats.
+    pub(crate) fn stashed_bags(&self) -> impl Iterator<Item = &Inventory> {
+        self.lone_druid
+            .bears
+            .iter()
+            .filter_map(|slot| slot.bag.as_ref())
+    }
+
+    /// Return: refused while an enemy hero hurt the bear in the last three seconds.
+    pub(crate) fn begin_bear_return(&mut self, bear: Entity, _target: Target) -> bool {
+        self.bear_druid(bear).is_some() && !self.bear_recently_hurt(bear)
+    }
+
+    pub(crate) fn bear_return_holds(&mut self, bear: Entity, _target: Target) -> bool {
+        self.alive(bear) && !self.bear_recently_hurt(bear)
+    }
+
+    pub(crate) fn bear_returns(&mut self, bear: Entity, _target: Target) {
+        let spot = self
+            .bear_druid(bear)
+            .filter(|&druid| self.alive(druid))
+            .and_then(|druid| self.pos(druid))
+            .map(clamp_to_map);
+        if let Some(spot) = spot.filter(|_| self.alive(bear)) {
+            self.recall_bear_to(bear, spot);
+        }
+    }
+
+    fn bear_recently_hurt(&self, bear: Entity) -> bool {
+        self.lone_druid
+            .hurt
+            .iter()
+            .any(|mark| mark.bear == bear && mark.until > self.tick)
+    }
+
+    /// Settles what the landed blows mean to a druid and his bear: stacks, shared lifesteal,
+    /// Demolish, and the marks that lock Return.
+    pub(crate) fn settle_lone_druid_blows(&mut self, felt: &[Landed]) {
+        for blow in felt {
+            let Some(source) = blow.source else { continue };
+            self.mark_bear_hurt(source, blow);
+            if !blow.attack || blow.amount <= 0 {
+                continue;
+            }
+            let Some(druid) = self
+                .bear_druid(source)
+                .or_else(|| self.druid_of_bear(source))
+            else {
+                continue;
+            };
+            self.share_spirit_link(druid, source, blow);
+            self.demolish(source, blow);
+            self.apply_claws(druid, source, blow.target);
+        }
+    }
+
+    /// `unit` itself, when it is a druid who has a bear or has Entangle.
+    fn druid_of_bear(&self, unit: Entity) -> Option<Entity> {
+        let has_bear = self.lone_druid.bears.iter().any(|slot| slot.druid == unit);
+        (has_bear || self.carried_level(unit, AbilityId::LONE_DRUID_ENTANGLE) > 0).then_some(unit)
+    }
+
+    fn mark_bear_hurt(&mut self, source: Entity, blow: &Landed) {
+        if blow.amount <= 0
+            || self.bear_druid(blow.target).is_none()
+            || !self.is_real_hero_or_clone_body(source)
+            || self.team.get(source) == self.team.get(blow.target)
+        {
+            return;
+        }
+        let until = self.tick + RETURN_LOCKOUT_TICKS;
+        let bear = blow.target;
+        match self
+            .lone_druid
+            .hurt
+            .iter_mut()
+            .find(|mark| mark.bear == bear)
+        {
+            Some(mark) => mark.until = until,
+            None => self.lone_druid.hurt.push(BearHurt { bear, until }),
+        }
+    }
+
+    /// Spirit Link: the share of an attack's damage the body steals heals the other body.
+    fn share_spirit_link(&mut self, druid: Entity, source: Entity, blow: &Landed) {
+        let level = self.carried_level(druid, AbilityId::LONE_DRUID_SPIRIT_LINK);
+        let Some(partner) = self.link_partner(druid, source) else {
+            return;
+        };
+        let lifesteals = self
+            .attack_lifesteal_factor(source, blow.target, blow.dealt)
+            .is_some();
+        if level == 0 || self.broken(source) || !lifesteals || !self.foes(source, blow.target) {
+            return;
+        }
+        let at = usize::from(level - 1);
+        let pct = self.lv_int(druid, &LONE_DRUID_SPIRIT_LINK_V.lifesteal_percent, at);
+        let penalty = self.lv_int(druid, &LONE_DRUID_SPIRIT_LINK_V.creep_lifesteal_penalty, at);
+        let pct = if self.kind.get(blow.target) == Some(&UnitKind::Hero) {
+            pct
+        } else {
+            pct * (100 - penalty) / 100
+        };
+        let healed = blow.stolen.max(0) * pct / 100;
+        if healed > 0 {
+            self.mend(source, partner, healed);
+        }
+    }
+
+    /// The other body of the link, when it is alive.
+    fn link_partner(&self, druid: Entity, source: Entity) -> Option<Entity> {
+        let partner = if source == druid {
+            self.spirit_bear_of(druid)?
+        } else {
+            druid
+        };
+        self.alive(partner).then_some(partner)
+    }
+
+    /// Demolish: the bear's attacks deal more to buildings.
+    fn demolish(&mut self, source: Entity, blow: &Landed) {
+        let Some(druid) = self.bear_druid(source) else {
+            return;
+        };
+        if !self.structure(blow.target) {
+            return;
+        }
+        let pct = self.lv_int(druid, &LONE_DRUID_SPIRIT_BEAR_DEMOLISH_BONUS, 0);
+        let extra = blow.dealt * pct / 100;
+        let cause = Some(Inflictor::Ability(AbilityId::SPIRIT_BEAR_DEMOLISH));
+        self.push_hit(
+            Some(source),
+            blow.target,
+            extra,
+            DamageKind::Physical,
+            cause,
+        );
+    }
+
+    /// One attack's stack. The druid stacks only while Entangle empowers him; the bear
+    /// always does. Only heroes and Roshan gain stacks from attacks.
+    fn apply_claws(&mut self, druid: Entity, source: Entity, target: Entity) {
+        let empowered =
+            source != druid || self.wears_effect(source, EffectId::LONE_DRUID_ENTANGLE_BUFF);
+        // The bear's claws are the druid's Entangle rank and are breakable.
+        let silenced_claws = source != druid
+            && (self.carried_level(druid, AbilityId::LONE_DRUID_ENTANGLE) == 0
+                || self.broken(source));
+        if !empowered
+            || silenced_claws
+            || !self.stacks_from_attacks(target)
+            || !self.foes(source, target)
+        {
+            return;
+        }
+        self.add_entangle_stacks(druid, source, target, 1);
+    }
+
+    fn stacks_from_attacks(&self, target: Entity) -> bool {
+        self.is_real_hero_or_clone_body(target)
+            || self.bear_druid(target).is_some()
+            || self.kind.get(target) == Some(&UnitKind::Roshan)
+    }
+
+    /// Puts `count` stacks on `target`; a full set roots it. A unit already rooted gains none
+    /// unless the Scepter lifts the protection.
+    fn add_entangle_stacks(&mut self, druid: Entity, source: Entity, target: Entity, count: i32) {
+        let level = usize::from(
+            self.carried_level(druid, AbilityId::LONE_DRUID_ENTANGLE)
+                .saturating_sub(1),
+        );
+        let data = &LONE_DRUID_ENTANGLE_V;
+        let protected = self.lv_int(druid, &data.nostack_protection, level) > 0;
+        if protected && self.wears_effect(target, EffectId::LONE_DRUID_ENTANGLED) {
+            return;
+        }
+        let required = self.lv_int(druid, &data.hits_required, level).max(1);
+        let expires_at = self.tick + self.lv_ticks(druid, &data.counter_duration, level);
+        let held = self
+            .lone_druid
+            .counters
+            .iter()
+            .position(|counter| counter.target == target);
+        let before = held.map_or(0, |at| i32::from(self.lone_druid.counters[at].stacks));
+        let stacks = (before + count).min(required);
+        if stacks >= required {
+            if let Some(at) = held {
+                self.lone_druid.counters.swap_remove(at);
+            }
+            self.entangle(druid, source, target, level);
+            return;
+        }
+        let counter = EntangleCounter {
+            target,
+            stacks: u8::try_from(stacks).unwrap_or(u8::MAX),
+            expires_at,
+        };
+        match held {
+            Some(at) => self.lone_druid.counters[at] = counter,
+            None if self.lone_druid.counters.len() < MAX_ENTANGLE_COUNTERS => {
+                self.lone_druid.counters.push(counter);
+            }
+            None => {}
+        }
+    }
+
+    /// Roots `target` and burns it for the duration: the script's damage is per second.
+    fn entangle(&mut self, druid: Entity, source: Entity, target: Entity, level: usize) {
+        let data = &LONE_DRUID_ENTANGLE_V;
+        let duration = self.lv_ticks(druid, &data.entangle_duration, level);
+        let per_second = self.lv_int(druid, &data.damage, level);
+        let beat = per_second * ROOT_BEAT_TICKS as i32 / rules::TICKS_PER_SECOND as i32;
+        let kind = ModifierKind::Periodic {
+            effect: EffectId::LONE_DRUID_ENTANGLED,
+            dispel: Dispel::Basic,
+            interval_ticks: ROOT_BEAT_TICKS as u16,
+            amount: beat,
+            kind: DamageKind::Magical,
+            is_heal: false,
+            lethal: true,
+            since: self.tick,
+            delta: StatDelta::ZERO,
+            flags: ModFlags::ROOTED,
+        };
+        let ability = if source == druid {
+            AbilityId::LONE_DRUID_ENTANGLE
+        } else {
+            AbilityId::SPIRIT_BEAR_ENTANGLE
+        };
+        self.apply_ability_stat_mod(target, kind, Some(source), ability, Some(duration));
+    }
+
+    /// Entangle's active: stacks on the enemies in the area and the druid's empowered attacks.
+    pub(crate) fn cast_entangle(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+        let Some((_, to, _)) =
+            self.validate_point_cast(caster, AbilityId::LONE_DRUID_ENTANGLE, target, None)
+        else {
+            return false;
+        };
+        let data = &LONE_DRUID_ENTANGLE_V;
+        let radius = self.lv_int(caster, &data.active_radius, level);
+        let on_heroes = if self.has_scepter(caster) {
+            self.lv_int(caster, &data.hits_required, level)
+        } else {
+            self.lv_int(caster, &data.hits_incremented_on_active, level)
+        };
+        let required = self.lv_int(caster, &data.hits_required, level);
+        let Some(query) = self.enemy_area_query(caster, to, radius, true) else {
+            return false;
+        };
+        let mut hit = [None; 16];
+        let mut count = 0;
+        self.for_each_in_area(query, |enemy| {
+            if count < hit.len() {
+                hit[count] = Some(enemy);
+                count += 1;
+            }
+        });
+        for enemy in hit.into_iter().flatten() {
+            let stacks = if self.stacks_from_attacks(enemy) {
+                on_heroes
+            } else {
+                required
+            };
+            self.add_entangle_stacks(caster, caster, enemy, stacks);
+        }
+        let ticks = self.lv_ticks(caster, &data.lone_druid_buff_duration, level);
+        self.empower_with_entangle(caster, ticks);
+        true
+    }
+
+    fn empower_with_entangle(&mut self, caster: Entity, ticks: u32) {
+        let buff = ModifierKind::StatMod {
+            effect: EffectId::LONE_DRUID_ENTANGLE_BUFF,
+            dispel: Dispel::No,
+            delta: StatDelta::ZERO,
+            flags: ModFlags::NONE,
+            stackable: false,
+        };
+        self.apply_ability_mod(
+            caster,
+            buff,
+            Some(caster),
+            AbilityId::LONE_DRUID_ENTANGLE,
+            Some(ticks),
+        );
+    }
+
+    /// Savage Roar: enemy player units around the caster run for their fountain, `bonus_speed`
+    /// percent faster (6997: "%ENEMY MOVEMENT SPEED BONUS"; the allied speed is the Shard's).
+    pub(crate) fn cast_savage_roar(&mut self, caster: Entity, level: usize) -> bool {
+        self.roar(caster, caster, &DRUID_ROAR, level)
+    }
+
+    /// The bear's Savage Roar, around the bear, at the druid's rank.
+    pub(crate) fn cast_savage_roar_bear(&mut self, bear: Entity, level: usize) -> bool {
+        let Some(druid) = self.bear_druid(bear) else {
+            return false;
+        };
+        self.roar(druid, bear, &BEAR_ROAR, level)
+    }
+
+    fn roar(&mut self, druid: Entity, roarer: Entity, values: &Roar, level: usize) -> bool {
+        let Some(center) = self.pos(roarer).filter(|_| self.alive(roarer)) else {
+            return false;
+        };
+        let radius = self.lv_int(druid, values.radius, level);
+        let fear = self.lv_ticks(druid, values.duration, level);
+        let speed = self.lv_int(druid, values.bonus_speed, level);
+        let Some(query) = self.enemy_area_query(roarer, center, radius, false) else {
+            return false;
+        };
+        let mut feared = [None; 16];
+        let mut count = 0;
+        self.for_each_in_area(query, |enemy| {
+            if count < feared.len() {
+                feared[count] = Some(enemy);
+                count += 1;
+            }
+        });
+        for enemy in feared.into_iter().flatten() {
+            if self.owner_seat_of(enemy).is_some() {
+                self.fear_toward_fountain(roarer, enemy, speed, fear);
+            }
+        }
+        true
+    }
+
+    /// The feared flee with increased movement speed (`modifier_lone_druid_savage_roar`).
+    fn fear_toward_fountain(&mut self, roarer: Entity, enemy: Entity, pct: i32, ticks: u32) {
+        let kind = ModifierKind::StatMod {
+            effect: EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR,
+            dispel: Dispel::Basic,
+            delta: StatDelta {
+                move_speed_pct: i16::try_from(pct).unwrap_or(0),
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::FEARED,
+            stackable: false,
+        };
+        self.apply_ability_stat_mod(
+            enemy,
+            kind,
+            Some(roarer),
+            AbilityId::LONE_DRUID_SAVAGE_ROAR,
+            Some(ticks),
+        );
+    }
+
+    /// Savage Roar's cooldown is shared by the druid and his bear: the body that did not cast
+    /// waits as long as the one that did.
+    pub(crate) fn share_savage_roar_cooldown(
+        &mut self,
+        caster: Entity,
+        ability: AbilityId,
+        cooldown: u32,
+    ) {
+        let (partner, twin) = match ability {
+            AbilityId::LONE_DRUID_SAVAGE_ROAR => {
+                (self.spirit_bear_of(caster), AbilityId::SAVAGE_ROAR_BEAR)
+            }
+            AbilityId::SAVAGE_ROAR_BEAR => {
+                (self.bear_druid(caster), AbilityId::LONE_DRUID_SAVAGE_ROAR)
+            }
+            _ => return,
+        };
+        let book = partner.and_then(|partner| self.abilities.get_mut(partner));
+        if let Some(held) = book.and_then(|book| book.slots.iter_mut().find(|h| h.id == twin)) {
+            held.cooldown = cooldown;
+        }
+    }
+
+    /// True Form: after the transformation the druid fights in melee for the duration.
+    pub(crate) fn cast_true_form(&mut self, caster: Entity, level: usize) -> bool {
+        if !self.alive(caster)
+            || self.lone_druid.forms.iter().any(|run| run.druid == caster)
+            || self.lone_druid.forms.len() >= MAX_TRUE_FORMS
+        {
+            return false;
+        }
+        let data = &LONE_DRUID_TRUE_FORM_V;
+        let changes_at = self.tick + self.lv_ticks(caster, &data.transformation_time, level);
+        let ends_at = changes_at + self.lv_ticks(caster, &data.duration, level);
+        self.lone_druid.forms.push(TrueFormRun {
+            druid: caster,
+            level: u8::try_from(level).unwrap_or(0),
+            changes_at,
+            ends_at,
+            changed: false,
+        });
+        self.wear_true_form(caster, StatDelta::ZERO, ends_at - self.tick);
+        true
+    }
+
+    /// The True Form modifier is worn from the cast, so whatever clears the druid's
+    /// modifiers ends the run with them.
+    fn wear_true_form(&mut self, druid: Entity, delta: StatDelta, ticks: u32) {
+        self.remove_modifiers_where(druid, RemovalReason::Replaced, |held| {
+            held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM
+        });
+        let kind = ModifierKind::StatMod {
+            effect: EffectId::LONE_DRUID_TRUE_FORM,
+            dispel: Dispel::No,
+            delta,
+            flags: ModFlags::NONE,
+            stackable: false,
+        };
+        self.apply_ability_mod(
+            druid,
+            kind,
+            Some(druid),
+            AbilityId::LONE_DRUID_TRUE_FORM,
+            Some(ticks.max(1)),
+        );
+    }
+
+    fn change_into_true_form(&mut self, run: TrueFormRun) {
+        let druid = run.druid;
+        let level = usize::from(run.level);
+        let data = &LONE_DRUID_TRUE_FORM_V;
+        let hp = self.lv_int(druid, &data.bonus_hp, level);
+        let armor = self.lv_int(druid, &data.bonus_armor, level);
+        let damage = self.lv_int(druid, &data.bonus_attack_damage, level);
+        let delta = StatDelta {
+            armor_tenths: i16::try_from(armor * 10).unwrap_or(0),
+            damage: i16::try_from(damage).unwrap_or(0),
+            ..StatDelta::ZERO
+        };
+        self.wear_true_form(druid, delta, run.ends_at.saturating_sub(self.tick).max(1));
+        let bonus = self
+            .stat_bonus
+            .get_or_insert_with(druid, StatBonus::default);
+        bonus.max_hp = bonus.max_hp.saturating_add(hp);
+        self.ensure_stats(druid);
+    }
+
+    fn end_true_form(&mut self, run: TrueFormRun) {
+        let druid = run.druid;
+        if !run.changed || !self.entities.contains(druid) {
+            return;
+        }
+        let hp = self.lv_int(
+            druid,
+            &LONE_DRUID_TRUE_FORM_V.bonus_hp,
+            usize::from(run.level),
+        );
+        if let Some(bonus) = self.stat_bonus.get_mut(druid) {
+            bonus.max_hp = bonus.max_hp.saturating_sub(hp);
+        }
+        self.remove_modifiers_where(druid, RemovalReason::Removed, |held| {
+            held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM
+        });
+        self.ensure_stats(druid);
+    }
+
+    /// Per-tick pass: expires stacks and marks, follows the druid's levels and Spirit Link,
+    /// and runs True Form.
+    pub(crate) fn tick_lone_druid(&mut self) {
+        let now = self.tick;
+        self.prune_lone_druid_state(now);
+        for at in 0..self.lone_druid.bears.len() {
+            let (druid, bear) = {
+                let slot = &self.lone_druid.bears[at];
+                (slot.druid, slot.bear)
+            };
+            self.sync_bear_pair(druid, bear.filter(|&bear| self.alive(bear)));
+        }
+        self.tick_true_forms();
+    }
+
+    /// Drops what refers to bodies that are gone: a druid that left the match takes his
+    /// bear's identity and bag with him.
+    fn prune_lone_druid_state(&mut self, now: u32) {
+        let entities = &self.entities;
+        let state = &mut self.lone_druid;
+        state
+            .counters
+            .retain(|c| c.expires_at > now && entities.contains(c.target));
+        state
+            .hurt
+            .retain(|mark| mark.until > now && entities.contains(mark.bear));
+        // A bear body that vanished without a death settled was torn down with its druid's
+        // reset, taking its bag with it; a slot with neither body nor bag is nothing.
+        state.bears.retain_mut(|slot| {
+            if slot.bear.is_some_and(|bear| !entities.contains(bear)) {
+                slot.bear = None;
+            }
+            entities.contains(slot.druid) && (slot.bear.is_some() || slot.bag.is_some())
+        });
+    }
+
+    fn sync_bear_pair(&mut self, druid: Entity, bear: Option<Entity>) {
+        if let Some(bear) = bear {
+            self.sync_bear_levels(druid, bear);
+        }
+        let level = self.carried_level(druid, AbilityId::LONE_DRUID_SPIRIT_LINK);
+        let linked = bear.is_some() && self.alive(druid) && !self.broken(druid);
+        let at = usize::from(level.max(1) - 1);
+        let (for_druid, for_bear) = if linked && level > 0 {
+            let data = &LONE_DRUID_SPIRIT_LINK_V;
+            (
+                self.lv_int(druid, &data.bonus_movement_speed_druid, at),
+                self.lv_int(druid, &data.bonus_movement_speed_bear, at),
+            )
+        } else {
+            (0, 0)
+        };
+        self.sync_link_speed(druid, for_druid);
+        if let Some(bear) = bear {
+            self.sync_link_speed(bear, for_bear);
+        }
+    }
+
+    fn sync_link_speed(&mut self, unit: Entity, bonus: i32) {
+        let want = i16::try_from(bonus).unwrap_or(0);
+        let held = self.modifiers.get(unit).and_then(|on_it| {
+            on_it.active().find_map(|held| match held.kind {
+                ModifierKind::StatMod {
+                    effect: EffectId::LONE_DRUID_SPIRIT_LINK_SPEED,
+                    delta,
+                    ..
+                } => Some(delta.move_speed),
+                _ => None,
+            })
+        });
+        if held.unwrap_or(0) == want {
+            return;
+        }
+        self.remove_modifiers_where(unit, RemovalReason::Removed, |held| {
+            held.kind.effect_id() == EffectId::LONE_DRUID_SPIRIT_LINK_SPEED
+        });
+        if want > 0 {
+            let kind = ModifierKind::StatMod {
+                effect: EffectId::LONE_DRUID_SPIRIT_LINK_SPEED,
+                dispel: Dispel::No,
+                delta: StatDelta {
+                    move_speed: want,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::NONE,
+                stackable: false,
+            };
+            self.apply_ability_mod(
+                unit,
+                kind,
+                Some(unit),
+                AbilityId::LONE_DRUID_SPIRIT_LINK,
+                None,
+            );
+        }
+        self.ensure_stats(unit);
+    }
+
+    fn tick_true_forms(&mut self) {
+        for at in (0..self.lone_druid.forms.len()).rev() {
+            let mut run = self.lone_druid.forms[at];
+            if !run.changed && self.tick >= run.changes_at && self.alive(run.druid) {
+                run.changed = true;
+                self.lone_druid.forms[at] = run;
+                self.change_into_true_form(run);
+            }
+            let gone = !self.entities.contains(run.druid)
+                || !self.wears_effect(run.druid, EffectId::LONE_DRUID_TRUE_FORM);
+            if self.tick >= run.ends_at || !self.alive(run.druid) || gone {
+                self.lone_druid.forms.swap_remove(at);
+                self.end_true_form(run);
+            }
+        }
+    }
+}
+
+/// The bear's book: Return, Entangling Claws, Savage Roar, Demolish and Spirit Link.
+fn bear_book() -> AbilityBook {
+    let slot = |id, level| AbilityState {
+        id,
+        level,
+        cooldown: 0,
+        auto_cast: false,
+    };
+    AbilityBook {
+        slots: vec![
+            slot(AbilityId::SPIRIT_BEAR_RETURN, 1),
+            slot(AbilityId::SPIRIT_BEAR_ENTANGLE, 0),
+            slot(AbilityId::SAVAGE_ROAR_BEAR, 0),
+            slot(AbilityId::SPIRIT_BEAR_DEMOLISH, 1),
+            slot(AbilityId::SPIRIT_BEAR_SPIRIT_LINK, 0),
+        ],
+        ..AbilityBook::default()
+    }
+}

@@ -258,6 +258,9 @@ world_tables! {
         /// Active Earth Spirit Stone Remnants, kicks, rolls, pulls, and petrifications.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub earth_spirit: crate::game::EarthSpiritState = crate::game::EarthSpiritState::default();
+        /// Spirit Bear identities and bags, Entangle stacks and True Form runs.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub lone_druid: crate::game::LoneDruidState = crate::game::LoneDruidState::default();
         /// Active Visage Soul Assumption charges, Cloak recoveries, and pending Stone Forms.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub visage: crate::game::VisageState = crate::game::VisageState::default();

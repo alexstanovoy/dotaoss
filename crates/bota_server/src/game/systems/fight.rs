@@ -151,6 +151,7 @@ impl World {
 
     /// Clears away what has fallen and tells who may know.
     pub fn bury(&mut self, fallen: Vec<(Entity, Option<Entity>)>, events: &mut Vec<Event>) {
+        self.settle_bear_falls(&fallen);
         let prepared = self.prepare_specialist_deaths(fallen);
         self.bury_reported(prepared.reports, events);
         // Keep the retired bodies available as credited damage sources until settlement ends.

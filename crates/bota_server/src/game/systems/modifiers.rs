@@ -744,6 +744,7 @@ impl World {
         self.controlled(entity, bota_core::Control::Disarm)
             || (self.attack_immune(entity)
                 && !self.wears_effect(entity, bota_proto::EffectId::PIERCE_THE_VEIL))
+            || self.beyond_attack_leash(entity)
     }
 
     /// The world units an AoE bonus adds to an entity's radii that it widens: what it carries.

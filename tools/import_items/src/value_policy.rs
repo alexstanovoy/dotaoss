@@ -119,6 +119,31 @@ pub const POLICY: Policy = Policy {
         ("arc_warden_spark_wraith.second_wraith_speed_pct", UNMODELLED),
         ("arc_warden_tempest_double.has_debuff", ELSEWHERE),
         ("arc_warden_tempest_double.max_blind_chance", ELSEWHERE),
+        // Lone Druid: Savage Roar's Shard, Entangle's Scepter root on cast, the bear's Scepter
+        // cooldown, Spirit Link's active, True Form's slow resistance talent and the zero numbers
+        // the script keeps for the bear are not modelled; the bear's gains are its unit's, the
+        // tooltips are the client's, and the player-unit roar and two-way link are the rules'.
+        ("lone_druid_entangle.lone_druid_counters_applied_tooltip", TOOLTIP),
+        ("lone_druid_entangle.root_heroes_on_cast", UNMODELLED),
+        ("lone_druid_savage_roar.only_affects_player_units", ELSEWHERE),
+        ("lone_druid_savage_roar.shard_attack_speed", UNMODELLED),
+        ("lone_druid_savage_roar.shard_duration", UNMODELLED),
+        ("lone_druid_savage_roar.shard_movement_speed_pct", UNMODELLED),
+        ("lone_druid_savage_roar.shard_radius", UNMODELLED),
+        ("lone_druid_spirit_bear.agility_gain_tooltip", TOOLTIP),
+        ("lone_druid_spirit_bear.bear_regen_tooltip", TOOLTIP),
+        ("lone_druid_spirit_bear.bonus_bear_armor", UNMODELLED),
+        ("lone_druid_spirit_bear.bonus_bear_hp", UNMODELLED),
+        ("lone_druid_spirit_bear.damage_gain_per_druid_level", UNMODELLED),
+        ("lone_druid_spirit_bear.hp_gain_per_druid_level", UNMODELLED),
+        ("lone_druid_spirit_bear.intelligence_gain_tooltip", TOOLTIP),
+        ("lone_druid_spirit_bear.scepter_gained_cooldown", UNMODELLED),
+        ("lone_druid_spirit_bear.strength_gain_tooltip", TOOLTIP),
+        ("lone_druid_spirit_link.active_bonus", UNMODELLED),
+        ("lone_druid_spirit_link.duration", UNMODELLED),
+        ("lone_druid_spirit_link.lifesteal_both_ways", ELSEWHERE),
+        ("lone_druid_true_form.bonus_slow_resistance", UNMODELLED),
+        ("lone_druid_true_form.transform_bear", UNMODELLED),
     ],
 };
 

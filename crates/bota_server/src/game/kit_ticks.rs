@@ -239,6 +239,7 @@ impl World {
     fn step_specialists(&mut self) {
         tick!(self, tick_rubick, !self.rubick.is_idle(); Ability(Ab::SPELL_STEAL), Ability(Ab::ARCANE_SUPREMACY), Ability(Ab::CURIOSITY), Effect(Ef::ARCANE_SUPREMACY), Effect(Ef::CURIOSITY));
         tick!(self, tick_arc_warden, !self.arc_warden.is_idle());
+        tick!(self, tick_lone_druid, !self.lone_druid.is_idle());
     }
 
     fn has_timed_summon(&self, ability: Ab) -> bool {

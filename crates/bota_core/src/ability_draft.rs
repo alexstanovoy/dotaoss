@@ -1691,4 +1691,19 @@ mod tests {
         );
         assert_eq!(pool.ultimate, AbilityId::TEMPEST_DOUBLE);
     }
+
+    #[test]
+    fn lone_druid_drafts_four_abilities_and_keeps_the_spirit_bear_as_an_innate() {
+        let druid = draftable_kit(HeroId::LONE_DRUID).expect("lone druid pool");
+        assert_eq!(
+            druid.basics,
+            [
+                AbilityId::LONE_DRUID_ENTANGLE,
+                AbilityId::LONE_DRUID_SPIRIT_LINK,
+                AbilityId::LONE_DRUID_SAVAGE_ROAR,
+            ]
+        );
+        assert_eq!(druid.ultimate, AbilityId::LONE_DRUID_TRUE_FORM);
+        assert!(is_hero_innate(AbilityId::SPIRIT_BEAR));
+    }
 }

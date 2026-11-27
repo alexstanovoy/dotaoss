@@ -1,0 +1,74 @@
+//! World-level deterministic state for Lone Druid: the persistent Spirit Bear's identity and
+//! bag, Entangle stack counters, the bear's recent-damage marks, and True Form runs.
+//! Contributes zero bytes to `World`'s state hash while idle.
+
+use crate::engine::{Specimen, StateHash};
+use crate::game::{Entity, Inventory};
+
+/// One bear identity per seat's druid.
+pub const MAX_BEAR_SLOTS: usize = bota_proto::limits::MAX_SEATS;
+
+/// Targets carrying Entangle stacks at once, across the match.
+pub const MAX_ENTANGLE_COUNTERS: usize = 128;
+
+/// Concurrent True Form runs: one per druid.
+pub const MAX_TRUE_FORMS: usize = bota_proto::limits::MAX_SEATS;
+
+/// The Spirit Bear of one druid. The bear body comes and goes; its bag stays here while it is
+/// dead, so what it carried is waiting for the next summon.
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct BearSlot {
+    pub druid: Entity,
+    /// The living body, absent while the bear is dead.
+    pub bear: Option<Entity>,
+    /// What the dead bear carried.
+    pub bag: Option<Inventory>,
+    /// The tick the bag was put away, to catch item cooldowns up on the next summon.
+    pub stashed_at: u32,
+}
+
+/// Entangle stacks on one enemy, shared by the druid and the bear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct EntangleCounter {
+    pub target: Entity,
+    pub stacks: u8,
+    pub expires_at: u32,
+}
+
+/// The bear took damage from an enemy hero until `until`: Return cannot be channelled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct BearHurt {
+    pub bear: Entity,
+    pub until: u32,
+}
+
+/// One True Form: transforming until `changes_at`, then melee until `ends_at`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct TrueFormRun {
+    pub druid: Entity,
+    pub level: u8,
+    pub changes_at: u32,
+    pub ends_at: u32,
+    pub changed: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[state_hash(ext = 0xd9)]
+pub struct LoneDruidState {
+    pub bears: Vec<BearSlot>,
+    pub counters: Vec<EntangleCounter>,
+    pub hurt: Vec<BearHurt>,
+    pub forms: Vec<TrueFormRun>,
+}
+
+impl LoneDruidState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            bears,
+            counters,
+            hurt,
+            forms,
+        } = self;
+        bears.is_empty() && counters.is_empty() && hurt.is_empty() && forms.is_empty()
+    }
+}

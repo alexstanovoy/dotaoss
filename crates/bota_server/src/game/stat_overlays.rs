@@ -26,6 +26,8 @@ pub(crate) enum StatOverlay {
         cast: i32,
         resist: i32,
     },
+    /// Lone Druid's True Form: the bear's melee range.
+    TrueForm,
 }
 
 /// Whether `unit` is among the units a settlement covers: those of `only` (sorted), or every
@@ -51,6 +53,7 @@ pub(super) fn settle_stat_overlays(overlays: &[(Entity, StatOverlay)], stats: &m
                 now.phased = true;
             }
             StatOverlay::Blind => super::ravens_veil_blind_stats(now),
+            StatOverlay::TrueForm => super::true_form_melee_stats(now),
             StatOverlay::EbbAndFlow {
                 range,
                 speed,
@@ -75,6 +78,7 @@ impl World {
         let mut overlays = Vec::new();
         self.gather_discipline_overlays(only, &mut overlays);
         self.gather_ebb_and_flow(only, &mut overlays);
+        self.gather_true_forms(only, &mut overlays);
         overlays
     }
 }

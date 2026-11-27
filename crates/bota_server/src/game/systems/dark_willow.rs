@@ -122,8 +122,10 @@ impl World {
     pub(crate) fn terrorize_flee_pos(&self, entity: Entity) -> Option<Vec2> {
         let immune = self.is_debuff_immune(entity);
         let has_terror = self.modifiers.get(entity)?.active().any(|h| {
-            h.kind.effect_id() == EffectId::DARK_WILLOW_FEAR
-                && !crate::game::modifier_suppressed_by_immunity(h, immune)
+            matches!(
+                h.kind.effect_id(),
+                EffectId::DARK_WILLOW_FEAR | EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR
+            ) && !crate::game::modifier_suppressed_by_immunity(h, immune)
         });
         if !has_terror {
             return None;

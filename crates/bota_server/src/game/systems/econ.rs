@@ -377,7 +377,9 @@ impl World {
         });
         carried
             .chain(
-                specialist_bags.flat_map(|bag| bag.held().chain(bag.town_portal.iter().flatten())),
+                specialist_bags
+                    .chain(self.stashed_bags())
+                    .flat_map(|bag| bag.held().chain(bag.town_portal.iter().flatten())),
             )
             .chain(ground)
             .filter(|item| item.owner == seat.slot)
@@ -641,6 +643,7 @@ impl World {
         for blow in felt {
             self.note_hero_contribution(blow.source, blow.target, blow.amount > 0);
         }
+        self.settle_lone_druid_blows(felt);
     }
 
     /// Notes that `source`, if it is a seat's hero, hurt `target`, if that is an enemy seat's.

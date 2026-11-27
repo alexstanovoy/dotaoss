@@ -81,6 +81,7 @@ const SOURCES: &[ControlSource] = control_sources! {
     "systems/legion_commander.rs" => MUTED 1, DUEL: F::MUTED;
     "systems/legion_commander.rs" => TAUNTED 1, DUEL: F::TAUNTED;
     "systems/lion.rs" => apply_hex 1, LION_VOODOO: F::HEXED.and(F::MUTED);
+    "systems/lone_druid.rs" => FEARED 1, LONE_DRUID_SAVAGE_ROAR_FEAR: F::FEARED;
     // Feared comparisons and generic hex/taunt factories. The callers supply the effect.
     "systems/modifiers.rs" => Feared 2;
     "systems/modifiers.rs" => Hexed 1;
