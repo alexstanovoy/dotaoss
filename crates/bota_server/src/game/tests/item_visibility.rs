@@ -131,3 +131,38 @@ fn invisible_hero_using_item_on_enemy_lit_ground_does_not_leak_item_used() {
         "enemy without unit sight must never receive ItemUsed: {radiant_told:?}"
     );
 }
+
+#[test]
+fn active_gem_scan_credits_its_caster_only_for_wards_inside_the_scan() {
+    use crate::game::ItemStack;
+    for (active_scan, inside) in [(true, true), (true, false), (false, true)] {
+        let mut world = World::new();
+        let at = Vec2::from_ints(5000, 5000);
+        let owner = seat_hero(&mut world, 0, Team::Radiant, at + Vec2::from_ints(800, 0));
+        let killer = seat_hero(&mut world, 1, Team::Radiant, at + Vec2::from_ints(100, 0));
+        let observer = world.spawn_unit(&bota_core::OBSERVER_WARD, Team::Dire, at);
+        world.settle();
+        if active_scan {
+            let center = if inside {
+                at
+            } else {
+                at + Vec2::from_ints(0, 500)
+            };
+            assert!(world.use_gem_scan(owner, Target::Pos(center), 350, 90, 1200));
+        } else {
+            world.lay_loot(
+                ItemStack::bought(ItemId::GEM_OF_TRUE_SIGHT, bota_proto::SlotId(0), 0).unwrap(),
+                at,
+            );
+        }
+        let before = [0, 1].map(|seat| world.seats[seat].gold);
+        world.kill_by_hp_removal(killer, observer);
+        let gained = [0, 1].map(|seat| world.seats[seat].gold - before[seat]);
+        let receiver = usize::from(!(active_scan && inside));
+        assert!(
+            gained[receiver] > 0,
+            "scanner or fallback killer receives the deward bounty"
+        );
+        assert_eq!(gained[1 - receiver], 0);
+    }
+}

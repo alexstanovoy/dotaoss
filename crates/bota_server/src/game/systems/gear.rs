@@ -127,12 +127,15 @@ fn build_by_charges(
         });
         let Some(landing) = landing else { continue };
         let first = pool_slot(pool, lowest).expect("a consumed part");
-        let (backpack, bought_tick) = build_history(
-            first,
-            taken
-                .iter()
-                .filter_map(|(at, _)| pool[at / POOL_STRIDE].slots[at % POOL_STRIDE].as_ref()),
-        );
+        let parts = || {
+            held.iter()
+                .filter(|(at, _)| taken.count(*at) != 0)
+                .map(|(_, stack)| stack)
+        };
+        let built = ItemStack {
+            charges: 1,
+            ..recipe_stack(def, owner, 0, None, first, parts)
+        };
         for (at, count) in taken.iter() {
             let cell = pool_slot(pool, at);
             if let Some(stack) = cell {
@@ -145,13 +148,9 @@ fn build_by_charges(
         let cell = pool_slot(pool, landing);
         if let Some(stack) = cell {
             stack.charges += 1;
-            stack.bought_tick = stack.bought_tick.min(bought_tick);
-            stack.backpack.inherit(backpack);
+            stack.settle(&built);
         } else {
-            *cell = Some(ItemStack {
-                backpack,
-                ..ItemStack::granted(def.id, owner, bought_tick, 1)
-            });
+            *cell = Some(built);
         }
         return true;
     }
@@ -282,10 +281,11 @@ fn recipe_stack<'a, Parts: Iterator<Item = &'a ItemStack>>(
 ) -> ItemStack {
     let (backpack, bought_tick) = build_history(first, parts());
     let passive_wait = parts().map(|part| part.passive_wait).max().unwrap_or(0);
+    let cooldown = parts().map(|part| part.cooldown).max().unwrap_or(0);
     let cast_charges = parts()
         .filter(|stack| item_def(stack.id).is_some_and(|part| part.cast_charges > 0))
         .map(|stack| stack.charges)
-        .sum::<u8>()
+        .fold(0u8, u8::saturating_add)
         .max(def.charges)
         .min(def.cast_charges);
     let death_charges = parts()
@@ -302,10 +302,12 @@ fn recipe_stack<'a, Parts: Iterator<Item = &'a ItemStack>>(
     ItemStack {
         passive_wait,
         cooldown: if def.attack_break.is_some() {
-            passive_wait
+            cooldown.max(passive_wait)
         } else {
-            0
+            cooldown
         },
+        mute: parts().map(|part| part.mute).max().unwrap_or(0),
+        touched: parts().any(|part| part.touched),
         disassemble_until: match def.disassemble {
             DisassembleRule::Window if fell.is_none_or(|fell| bought_tick >= fell) => {
                 tick + rules::DISASSEMBLY_WINDOW_TICKS
@@ -422,12 +424,39 @@ pub(super) fn carried_bonus_with_inventory_observer(
     illusion: bool,
     holder: Option<SlotId>,
     regalia_broken: bool,
+    observe_stack: impl FnMut(&ItemStack),
+) -> Carried {
+    carried_bonus_with_inventory_potency(
+        inventory,
+        ranged,
+        illusion,
+        holder,
+        regalia_broken,
+        0,
+        observe_stack,
+    )
+}
+
+pub(super) fn carried_bonus_with_inventory_potency(
+    inventory: &Inventory,
+    ranged: bool,
+    illusion: bool,
+    holder: Option<SlotId>,
+    regalia_broken: bool,
+    curio_bonus_pct: i32,
     mut observe_stack: impl FnMut(&ItemStack),
 ) -> Carried {
-    use super::neutral_items_rt::{
-        DIVINE_REGALIA, ENCHANTERS_BAUBLE, STONEFEATHER_SATCHEL, scale_enchantment_carried,
-        stonefeather_bonus,
-    };
+    use super::neutral_items_rt::{DIVINE_REGALIA, ENCHANTERS_BAUBLE, STONEFEATHER_SATCHEL};
+    let equipped = inventory
+        .neutral
+        .filter(|slot| !regalia_broken || slot.artifact.id != DIVINE_REGALIA);
+    let potency = equipped.filter(|_| !illusion).map_or(100, |slot| {
+        let evolved = item_def(slot.enchantment.id).map_or(0, |def| {
+            def.carried_at(ranged, slot.enchantment.level)
+                .bonus_potency_pct
+        });
+        100 + curio_bonus_pct + evolved
+    });
     let bauble = inventory
         .neutral
         .as_ref()
@@ -438,11 +467,9 @@ pub(super) fn carried_bonus_with_inventory_observer(
         .as_ref()
         .filter(|n| n.artifact.id == STONEFEATHER_SATCHEL)
         .map(|n| n.artifact.active);
-    let neutral = inventory
-        .neutral
+    let neutral = equipped
         .iter()
         .flat_map(|slot| [&slot.artifact, &slot.enchantment])
-        .filter(|stack| !(regalia_broken && stack.id == DIVINE_REGALIA))
         .filter(|stack| {
             !(bauble.is_some()
                 && inventory
@@ -450,7 +477,7 @@ pub(super) fn carried_bonus_with_inventory_observer(
                     .as_ref()
                     .is_some_and(|n| stack.id == n.enchantment.id))
         });
-    let mut total = bota_core::carried_bonus(
+    let mut total = bota_core::carried_bonus_with(
         inventory
             .slots
             .iter()
@@ -468,9 +495,40 @@ pub(super) fn carried_bonus_with_inventory_observer(
                 mode: stack.mode,
             }),
         ranged,
+        |def, carried| {
+            if equipped.is_some_and(|slot| slot.artifact.id == def.id) {
+                curio_carried(def, carried, potency)
+            } else {
+                carried
+            }
+        },
     );
+    tweak_neutral_carried(&mut total, inventory, ranged, stonefeather, bauble, potency);
+    total
+}
+
+fn curio_carried(def: &ItemDef, mut carried: Carried, potency: i32) -> Carried {
+    let scale = |key, value| def.curio_value(key, value, potency);
+    carried.outgoing_damage_pct = scale("outgoing_damage", carried.outgoing_damage_pct);
+    carried.outgoing_damage_pct = scale("bonus_damage_pct", carried.outgoing_damage_pct);
+    carried.aoe_pct = scale("aoe_pct", carried.aoe_pct);
+    carried.cast_range_bonus = scale("cast_range", carried.cast_range_bonus);
+    carried.mana_cost_cut_bp = scale("manacost_reduction", carried.mana_cost_cut_bp);
+    carried.spell_lifesteal_pct = scale("spell_lifesteal", carried.spell_lifesteal_pct);
+    carried
+}
+
+fn tweak_neutral_carried(
+    total: &mut Carried,
+    inventory: &Inventory,
+    ranged: bool,
+    stonefeather: Option<bool>,
+    bauble: Option<(u8, u8)>,
+    potency: i32,
+) {
+    use super::neutral_items_rt::{scale_enchantment_carried, stonefeather_bonus};
     if let Some(active) = stonefeather {
-        let sf = stonefeather_bonus(active);
+        let sf = stonefeather_bonus(active, potency);
         total.flat_move_speed += sf.flat_move_speed;
         total.armor += sf.armor;
         total.knockback_resist_bp =
@@ -480,10 +538,9 @@ pub(super) fn carried_bonus_with_inventory_observer(
         && let Some(def) = item_def(n.enchantment.id)
     {
         let raw = *def.carried_at(ranged, n.enchantment.level);
-        let scaled = scale_enchantment_carried(raw, art_lvl, ench_lvl);
-        merge_scaled_enchantment(&mut total, scaled);
+        let scaled = scale_enchantment_carried(raw, art_lvl, ench_lvl, potency);
+        merge_scaled_enchantment(total, scaled);
     }
-    total
 }
 
 fn merge_scaled_enchantment(total: &mut Carried, scaled: Carried) {
@@ -1538,10 +1595,6 @@ impl World {
         let merged = displaced
             .as_mut()
             .is_some_and(|target| target.merge_from(&mut moved, !in_stash(to)));
-        moved.touched = true;
-        if let Some(stack) = &mut displaced {
-            stack.touched = true;
-        }
         let (source, target) = if merged {
             ((moved.charges > 0).then_some(moved), displaced)
         } else {
@@ -1610,7 +1663,6 @@ impl World {
             return false;
         };
         assert!(moved.is_scroll());
-        moved.touched = true;
         let residence = moved.backpack;
         moved.backpack.leave();
         let taken = self
@@ -1656,6 +1708,9 @@ impl World {
                 });
         }
         if stack.is_some_and(|stack| self.seats[seat].unsellable_while_down(&stack)) {
+            return false;
+        }
+        if stack.is_some_and(|stack| !self.sale_still_allowed(&stack)) {
             return false;
         }
         let Some(stack) = self.take_slot(unit, seat, at) else {
@@ -1738,6 +1793,7 @@ impl World {
     fn credit_sale(&mut self, owner: usize, stack: &ItemStack) {
         let back = self.sale_price(stack);
         self.seats[owner].adjust_gold(back);
+        self.on_helm_sold(self.seats[owner].slot, stack.id);
     }
 
     /// Whether a stack is untouched and within [`rules::SELL_REFUND_TICKS`] of its purchase:

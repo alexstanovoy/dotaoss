@@ -339,7 +339,9 @@ pub fn put_item_refusal(
         return Err(RejectReason::NotInBag);
     }
     let held = held.ok_or(RejectReason::EmptySlot)?;
-    if crate::item_def(held.id).is_some_and(|def| !def.limits.droppable) {
+    if (held.id == bota_proto::ItemId::RAPIER && held.owner == bota_proto::SlotId(u8::MAX))
+        || crate::item_def(held.id).is_some_and(|def| !def.limits.droppable)
+    {
         return Err(RejectReason::ItemRestricted);
     }
     if held.rune {

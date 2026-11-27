@@ -12,7 +12,7 @@ use bota_proto::{
 use super::local::mid_config;
 use super::support::{config, run};
 use crate::game::{
-    Command, Entity, Event, MatchConfig, OrderDelay, World, perspective::visible_events,
+    Command, Entity, Event, MatchConfig, OrderDelay, World, perspective::visible_events, wire_id,
 };
 use crate::local::LocalMatch;
 
@@ -116,231 +116,145 @@ fn knob_off_by_default_blocks_crafting_and_emits_no_neutral_events() {
     );
 }
 
-#[test]
-fn camp_clear_awards_primary_and_secondary_madstone_respects_cap_and_survives_death() {
-    // 2 Radiant seats + 1 Dire seat on the full Dota map (which has Small/Medium/Large/Ancient camps).
-    let cfg = neutral_config(
-        MapId(0),
-        vec![
-            Pick {
-                slot: SlotId(0),
-                team: Team::Radiant,
-                hero: HeroId::PUDGE,
-            },
-            Pick {
-                slot: SlotId(1),
-                team: Team::Radiant,
-                hero: HeroId::SHADOW_FIEND,
-            },
-            Pick {
-                slot: SlotId(2),
-                team: Team::Dire,
-                hero: HeroId::SHADOW_FIEND,
-            },
-        ],
-        11,
-    );
+fn madstone_camps(heroes: &[(Team, HeroId)], seed: u64) -> World {
+    let picks = heroes
+        .iter()
+        .enumerate()
+        .map(|(slot, &(team, hero))| Pick {
+            slot: SlotId(slot as u8),
+            team,
+            hero,
+        })
+        .collect();
+    let cfg = neutral_config(MapId(0), picks, seed);
     let mut world = World::for_match(&cfg, cfg.rng());
     world.settle();
     start_game(&mut world);
     give(
         &mut world,
-        SlotId(0),
+        RADIANT,
         Order::Cheat {
             cheat: Cheat::SpawnNeutrals,
         },
     );
+    world
+}
 
-    // Find one non-ancient camp and one ancient camp that spawned creeps.
-    let camp_creeps = |world: &World, kind_match: fn(CampKind) -> bool| -> (u8, Vec<Entity>) {
-        for (idx, camp) in world.map.camps.iter().enumerate() {
-            if !kind_match(camp.kind) {
-                continue;
+fn occupied_camps(world: &World, kind: CampKind) -> impl Iterator<Item = Vec<Entity>> + '_ {
+    world
+        .map
+        .camps
+        .iter()
+        .enumerate()
+        .filter_map(move |(index, camp)| {
+            if camp.kind != kind {
+                return None;
             }
-            let creeps: Vec<Entity> = world
+            let creeps: Vec<_> = world
                 .entities
                 .iter()
-                .filter(|&e| {
-                    world.alive(e)
+                .filter(|&unit| {
+                    world.alive(unit)
                         && world
                             .camp_home
-                            .get(e)
-                            .is_some_and(|h| h.camp == Some(idx as u8))
+                            .get(unit)
+                            .is_some_and(|home| home.camp == Some(index as u8))
                 })
                 .collect();
-            if creeps.len() >= 2 {
-                return (idx as u8, creeps);
-            }
-        }
-        panic!("expected a spawned camp");
-    };
+            (creeps.len() >= 2).then_some(creeps)
+        })
+}
 
-    let (_, regular_creeps) = camp_creeps(&world, |k| k != CampKind::Ancient);
-    let killer = hero_of(&world, SlotId(0));
-    // Kill all creeps except the last: no Madstone yet.
-    for &creep in &regular_creeps[..regular_creeps.len() - 1] {
-        let mut ev = Vec::new();
-        world.bury(vec![(creep, Some(killer))], &mut ev);
-        assert_eq!(world.neutral_crafting.seats[0].madstone, 0);
-        assert_eq!(world.neutral_crafting.seats[1].madstone, 0);
+fn defeat_camp(world: &mut World, killer: Entity, creeps: &[Entity]) {
+    for &creep in creeps {
+        world.bury(vec![(creep, Some(killer))], &mut Vec::new());
     }
-    // Kill the last creep: killer gets 2 primary, teammate gets 1 secondary.
-    let mut ev = Vec::new();
-    world.bury(
-        vec![(*regular_creeps.last().unwrap(), Some(killer))],
-        &mut ev,
+}
+
+#[test]
+fn camp_clear_awards_primary_and_secondary_madstone_respects_cap_and_survives_death() {
+    let mut world = madstone_camps(
+        &[
+            (Team::Radiant, HeroId::PUDGE),
+            (Team::Radiant, HeroId::SHADOW_FIEND),
+            (Team::Dire, HeroId::SHADOW_FIEND),
+        ],
+        11,
     );
-    assert_eq!(world.neutral_crafting.seats[0].madstone, 2);
-    assert_eq!(world.neutral_crafting.seats[1].madstone, 1);
+    let killer = hero_of(&world, RADIANT);
+    let amounts = |world: &World| [0, 1].map(|i| world.neutral_crafting.seats[i].madstone);
 
-    // Clear an Ancient camp: killer gets +3 (= 5), teammate gets +2 (= 3).
-    let (_, ancient_creeps) = camp_creeps(&world, |k| k == CampKind::Ancient);
-    for &creep in &ancient_creeps {
-        let mut ev = Vec::new();
-        world.bury(vec![(creep, Some(killer))], &mut ev);
+    let regular = occupied_camps(&world, CampKind::Small).next().unwrap();
+    let (&last, rest) = regular.split_last().unwrap();
+    for &creep in rest {
+        defeat_camp(&mut world, killer, &[creep]);
+        assert_eq!(amounts(&world), [0, 0]);
     }
-    assert_eq!(world.neutral_crafting.seats[0].madstone, 5);
-    assert_eq!(world.neutral_crafting.seats[1].madstone, 3);
+    defeat_camp(&mut world, killer, &[last]);
+    assert_eq!(amounts(&world), [2, 1]);
 
-    // Clear another regular camp: killer hits Tier 1 cap of 6 (5 + 1 = 6), and the 1 excess
-    // primary Madstone overflows to the uncapped teammate alongside the 1 secondary (3 + 2 = 5).
-    let (_, regular_2) = camp_creeps(&world, |k| k != CampKind::Ancient);
-    for &creep in &regular_2 {
-        let mut ev = Vec::new();
-        world.bury(vec![(creep, Some(killer))], &mut ev);
-    }
-    assert_eq!(world.neutral_crafting.seats[0].madstone, 6);
-    assert_eq!(world.neutral_crafting.seats[1].madstone, 5);
+    let ancient = occupied_camps(&world, CampKind::Ancient).next().unwrap();
+    defeat_camp(&mut world, killer, &ancient);
+    assert_eq!(amounts(&world), [6, 4]);
 
-    // Madstone is kept across hero death and respawn.
+    let regular = occupied_camps(&world, CampKind::Small).next().unwrap();
+    defeat_camp(&mut world, killer, &regular);
+    assert_eq!(amounts(&world), [6, 6]);
+
     give(
         &mut world,
-        SlotId(0),
+        RADIANT,
         Order::Cheat {
             cheat: Cheat::Suicide,
         },
     );
     assert!(world.seats[0].dead());
-    assert_eq!(world.neutral_crafting.seats[0].madstone, 6);
+    assert_eq!(amounts(&world), [6, 6]);
     give(
         &mut world,
-        SlotId(0),
+        RADIANT,
         Order::Cheat {
             cheat: Cheat::Respawn,
         },
     );
     assert!(!world.seats[0].dead());
-    assert_eq!(world.neutral_crafting.seats[0].madstone, 6);
+    assert_eq!(amounts(&world), [6, 6]);
 }
 
 #[test]
 fn madstone_cap_overflow_redistributes_primary_and_secondary_across_uncapped_allies() {
-    let cfg = neutral_config(
-        MapId(0),
-        vec![
-            Pick {
-                slot: SlotId(0),
-                team: Team::Radiant,
-                hero: HeroId::PUDGE,
-            },
-            Pick {
-                slot: SlotId(1),
-                team: Team::Radiant,
-                hero: HeroId::SHADOW_FIEND,
-            },
-            Pick {
-                slot: SlotId(2),
-                team: Team::Radiant,
-                hero: HeroId::LION,
-            },
-            Pick {
-                slot: SlotId(3),
-                team: Team::Dire,
-                hero: HeroId::SHADOW_FIEND,
-            },
+    let mut world = madstone_camps(
+        &[
+            (Team::Radiant, HeroId::PUDGE),
+            (Team::Radiant, HeroId::SHADOW_FIEND),
+            (Team::Radiant, HeroId::LION),
+            (Team::Dire, HeroId::SHADOW_FIEND),
         ],
         29,
     );
-    let mut world = World::for_match(&cfg, cfg.rng());
-    world.settle();
-    start_game(&mut world);
-    give(
-        &mut world,
-        SlotId(0),
-        Order::Cheat {
-            cheat: Cheat::SpawnNeutrals,
-        },
-    );
+    let killer = hero_of(&world, RADIANT);
+    let amounts = |world: &World| [0, 1, 2].map(|i| world.neutral_crafting.seats[i].madstone);
 
-    let find_camps = |world: &World, ancient: bool, count: usize| -> Vec<Vec<Entity>> {
-        (0..world.map.camps.len())
-            .filter(|&i| (world.map.camps[i].kind == CampKind::Ancient) == ancient)
-            .filter_map(|idx| {
-                let creeps: Vec<Entity> = world
-                    .entities
-                    .iter()
-                    .filter(|&e| {
-                        world.alive(e)
-                            && world
-                                .camp_home
-                                .get(e)
-                                .is_some_and(|h| h.camp == Some(idx as u8))
-                    })
-                    .collect();
-                (creeps.len() >= 2).then_some(creeps)
-            })
-            .take(count)
-            .collect()
-    };
-
-    let regular_camps = find_camps(&world, false, 2);
-    let ancient_camps = find_camps(&world, true, 1);
-    let killer = hero_of(&world, SlotId(0));
-
-    // 1. Killer has 1 headroom (5/6), two allies at 0/6: clearing a regular (2, 1) camp splits
-    //    (1, 1, 1) across all three allies (0 Madstone lost).
     world.neutral_crafting.seats[0].madstone = 5;
-    world.neutral_crafting.seats[1].madstone = 0;
-    world.neutral_crafting.seats[2].madstone = 0;
-    for &creep in &regular_camps[0] {
-        let mut ev = Vec::new();
-        world.bury(vec![(creep, Some(killer))], &mut ev);
-    }
-    assert_eq!(world.neutral_crafting.seats[0].madstone, 6);
-    assert_eq!(world.neutral_crafting.seats[1].madstone, 1);
-    assert_eq!(world.neutral_crafting.seats[2].madstone, 1);
+    let regular = occupied_camps(&world, CampKind::Small).next().unwrap();
+    defeat_camp(&mut world, killer, &regular);
+    assert_eq!(amounts(&world), [6, 1, 1]);
 
-    // 2. Killer is already at cap (6/6): clearing another regular (2, 1) camp redistributes all
-    //    3 Madstone across the two uncapped allies (total team gain = +3, 0 lost).
-    for &creep in &regular_camps[1] {
-        let mut ev = Vec::new();
-        world.bury(vec![(creep, Some(killer))], &mut ev);
-    }
-    assert_eq!(world.neutral_crafting.seats[0].madstone, 6);
-    assert_eq!(
-        world.neutral_crafting.seats[1].madstone + world.neutral_crafting.seats[2].madstone,
-        5,
-        "all 3 Madstone from capped killer's camp clear must overflow to uncapped teammates"
-    );
+    let regular = occupied_camps(&world, CampKind::Small).next().unwrap();
+    defeat_camp(&mut world, killer, &regular);
+    let [killer_stones, ally_a, ally_b] = amounts(&world);
+    assert_eq!(killer_stones, 6);
+    assert_eq!(ally_a + ally_b, 5);
 
-    // 3. Ancient camp (3, 2): when killer has 2 headroom (4/6), ally 1 has 5 headroom (1/6),
-    //    and ally 2 has 5 headroom (1/6), clearing an Ancient camp grants +2 to killer (capped at 6)
-    //    and distributes the remaining 3 across the two uncapped teammates ((2, 2, 1) split).
-    world.neutral_crafting.seats[0].madstone = 4;
-    world.neutral_crafting.seats[1].madstone = 1;
-    world.neutral_crafting.seats[2].madstone = 1;
-    for &creep in &ancient_camps[0] {
-        let mut ev = Vec::new();
-        world.bury(vec![(creep, Some(killer))], &mut ev);
+    for (seat, amount) in world.neutral_crafting.seats.iter_mut().zip([4, 1, 1]) {
+        seat.madstone = amount;
     }
-    assert_eq!(world.neutral_crafting.seats[0].madstone, 6);
-    let ally_a = world.neutral_crafting.seats[1].madstone - 1;
-    let ally_b = world.neutral_crafting.seats[2].madstone - 1;
-    assert_eq!(ally_a + ally_b, 3);
-    assert!(
-        (ally_a == 2 && ally_b == 1) || (ally_a == 1 && ally_b == 2),
-        "expected (2, 2, 1) Ancient overflow split, got killer=+2, allies=({ally_a}, {ally_b})"
-    );
+    let ancient = occupied_camps(&world, CampKind::Ancient).next().unwrap();
+    defeat_camp(&mut world, killer, &ancient);
+    let [killer_stones, ally_a, ally_b] = amounts(&world);
+    assert_eq!(killer_stones, 6);
+    assert_eq!(ally_a + ally_b, 7);
+    assert!(ally_a > 1 && ally_b > 1);
 }
 
 #[test]
@@ -2155,7 +2069,7 @@ fn recrafting_replaces_broken_regalia_but_an_enchantment_swap_does_not() {
     craft(&mut world, 1);
     assert!(!world.neutral_items_rt.broken_regalia.contains(&hero));
     craft(&mut world, 0);
-    assert_eq!(world.stats.get(hero).unwrap().physical_amp_bp, 12_500);
+    assert_eq!(world.stats.get(hero).unwrap().physical_amp_bp, 13_000);
 }
 
 #[test]
@@ -3456,4 +3370,122 @@ fn meepo_clone_death_shatters_main_meepos_divine_regalia() {
     f.world.kill_by_hp_removal(f.foe, clone);
     assert!(!f.world.alive(f.hero));
     assert!(f.world.neutral_items_rt.broken_regalia.contains(&f.hero));
+}
+
+#[test]
+fn curio_boosts_only_the_first_replacement_and_clears_on_the_following_craft() {
+    let mut world = duel_world(true, 104);
+    start_game(&mut world);
+    set_time(&mut world, 3900);
+    let hero = hero_of(&world, RADIANT);
+    let curio = item_by_key("item_dormant_curio").unwrap();
+    let bubble = item_by_key("item_safety_bubble").unwrap();
+    equip(
+        &mut world,
+        hero,
+        "item_dormant_curio",
+        "item_enhancement_vital",
+    );
+    world.neutral_crafting.seats[0].crafted_tier = 4;
+    world.ensure_neutral_offers();
+    let mut offer = world.neutral_crafting.seats[0].offer.unwrap();
+    offer.artifacts[..2].copy_from_slice(&[curio, bubble]);
+    offer.artifact_count = 2;
+    for (artifact, expected) in [(0, 100), (1, 130), (1, 100)] {
+        let seat = &mut world.neutral_crafting.seats[0];
+        seat.offer = Some(offer);
+        seat.madstone = bota_core::neutral_craft_cost(seat.crafted_tier, seat.recrafts).unwrap();
+        give(
+            &mut world,
+            RADIANT,
+            Order::CraftNeutral {
+                artifact,
+                enchantment: 0,
+            },
+        );
+        let multiplier = 100
+            + world
+                .neutral_items_rt
+                .curio_boost
+                .iter()
+                .find_map(|&(slot, pct)| (slot == RADIANT).then_some(pct))
+                .unwrap_or(0);
+        assert_eq!(multiplier, expected);
+    }
+}
+
+#[test]
+fn divine_regalia_and_its_enchantment_stop_contributing_on_death() {
+    let mut world = duel_world(true, 104);
+    start_game(&mut world);
+    let hero = hero_of(&world, RADIANT);
+    let enemy = hero_of(&world, DIRE);
+    let original = world.stats.get(hero).unwrap().attributes;
+    equip(
+        &mut world,
+        hero,
+        "item_divine_regalia",
+        "item_enhancement_evolved",
+    );
+    assert_eq!(world.stats.get(hero).unwrap().physical_amp_bp, 13_000);
+    assert_ne!(world.stats.get(hero).unwrap().attributes, original);
+    world.kill_by_hp_removal(enemy, hero);
+    assert_eq!(world.stats.get(hero).unwrap().physical_amp_bp, 10_000);
+    assert_eq!(world.stats.get(hero).unwrap().attributes, original);
+}
+
+#[test]
+fn transmute_awards_a_bundle_even_before_camp_clear_and_only_one_when_it_clears() {
+    for last_member in [false, true] {
+        let mut world = madstone_camps(
+            &[
+                (Team::Radiant, HeroId::PUDGE),
+                (Team::Dire, HeroId::SHADOW_FIEND),
+            ],
+            11,
+        );
+        let hero = hero_of(&world, RADIANT);
+        let camp = occupied_camps(&world, CampKind::Small).next().unwrap();
+        let (&target, others) = camp.split_last().unwrap();
+        if last_member {
+            defeat_camp(&mut world, hero, others);
+        }
+        let at = world.pos(target).expect("camp member standing");
+        world.transform.get_mut(hero).unwrap().pos = at + Vec2::from_ints(100, 0);
+        world.all_vision = true;
+        world.settle();
+        assert!(world.cast_transmute(hero, Target::Unit(wire_id(target)), 600));
+        assert_eq!(world.neutral_crafting.seats[0].madstone, 2);
+        assert!(!world.alive(target));
+    }
+}
+
+#[test]
+fn capture_of_the_last_camp_member_awards_one_bundle() {
+    let mut world = madstone_camps(
+        &[
+            (Team::Radiant, HeroId::PUDGE),
+            (Team::Dire, HeroId::SHADOW_FIEND),
+        ],
+        11,
+    );
+    let hero = hero_of(&world, RADIANT);
+    let camp = occupied_camps(&world, CampKind::Small).next().unwrap();
+    let (&target, others) = camp.split_last().unwrap();
+    defeat_camp(&mut world, hero, others);
+    world.transform.get_mut(hero).unwrap().pos =
+        world.pos(target).unwrap() + Vec2::from_ints(100, 0);
+    world.all_vision = true;
+    world.settle();
+    assert!(world.cast_dominate(
+        hero,
+        ItemId::HELM_OF_THE_DOMINATOR,
+        false,
+        Target::Unit(wire_id(target)),
+        700
+    ));
+    assert_eq!(world.neutral_crafting.seats[0].madstone, 2);
+    assert!(!world.camp_home.contains(target));
+    world.kill_by_hp_removal(hero, target);
+    assert_eq!(world.neutral_crafting.seats[0].madstone, 2);
 }

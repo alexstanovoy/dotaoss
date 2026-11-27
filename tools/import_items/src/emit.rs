@@ -355,6 +355,12 @@ fn write_lists(out: &mut String, row: &Item, builds: &[Vec<u16>]) {
                 .collect();
             let _ = writeln!(out, "        (\"{name}\", &[{}]),", levels.join(", "));
         }
+        for key in &row.curio {
+            let _ = writeln!(
+                out,
+                "        (\"apply_curio_bonus_{key}\", &[D::of(\"1\")]),"
+            );
+        }
         out.push_str("    ],\n");
     }
 }

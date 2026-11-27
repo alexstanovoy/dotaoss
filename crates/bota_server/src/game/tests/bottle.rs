@@ -568,3 +568,37 @@ fn a_hero_that_dies_with_a_stored_rune_loses_it_when_its_time_is_out() {
         "the rune ran out unused"
     );
 }
+
+#[test]
+fn fountain_linger_refills_a_bottle_away_from_the_shop() {
+    let (mut world, hero) = thirsty_hero();
+    let fountain = world.map.fountains[0] + Vec2::from_ints(200, 0);
+    place(&mut world, hero, fountain);
+    run(&mut world, 2);
+    place(&mut world, hero, Vec2::from_ints(5000, 5000));
+    bottled(&mut world, hero, 0);
+    assert!(world.has_effect(hero, bota_proto::EffectId::FOUNTAIN));
+    run(&mut world, rules::TICKS_PER_SECOND);
+    assert_eq!(the_bottle(&world, hero).charges, BOTTLE.charges);
+}
+
+#[test]
+fn a_muted_bottle_cannot_store_a_rune() {
+    let (mut world, taker) = rune_under_hero(&sides(), RuneKind::Haste);
+    bottled(&mut world, taker, 0);
+    world.inventory.get_mut(taker).unwrap().slots[0]
+        .as_mut()
+        .unwrap()
+        .mute = 40;
+    let events = world.step();
+    assert!(events.iter().any(|event| matches!(
+        event.kind(),
+        EventKind::RuneActivated {
+            kind: RuneKind::Haste,
+            bottled: false,
+            ..
+        }
+    )));
+    assert!(the_bottle(&world, taker).rune.is_none());
+    assert_eq!(the_bottle(&world, taker).charges, 0);
+}

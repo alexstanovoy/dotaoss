@@ -173,9 +173,6 @@ impl World {
             if self.stats.get(mark).is_some_and(|s| s.spell_immune) {
                 return false;
             }
-            if self.check_item_spell_shield(user, mark, item) {
-                return true;
-            }
             (
                 ModifierKind::SoulDamage {
                     effect: spec.damage_effect,
@@ -276,8 +273,7 @@ impl World {
         true
     }
 
-    /// Grants death charges on nearby enemy hero death to the SINGLE closest active
-    /// Urn of Shadows / Spirit Vessel / Essence Distiller holder on the opposing team.
+    /// Grants a self-death Vessel charge and selects one enemy death-charge recipient.
     pub(crate) fn feed_death_charges(&mut self, fall: &crate::game::FallenBody) {
         if !self.is_primary_hero(fall.root) {
             return;
@@ -289,53 +285,59 @@ impl World {
         if !matches!(fallen_team, Team::Radiant | Team::Dire) {
             return;
         }
-        let mut best: Option<(i64, Entity, usize, u8, u8)> = None;
-        for holder in self.entities.iter() {
-            if !self.alive(holder)
-                || !self.is_non_illusion_hero(holder)
-                || self.team.get(holder).copied() != Some(fallen_team.enemy())
-            {
-                continue;
-            }
-            let Some(pos) = self.pos(holder) else {
-                continue;
-            };
-            let bonus = self.aoe_bonus_of(holder);
-            let Some((slot, dc)) = self.active_item_stacks(holder).find_map(|(slot, stack)| {
-                let dc = item_def(stack.id)?.death_charge?;
-                let reach = bota_core::widened(dc.radius, bonus);
-                pos.within(at, rules::units(reach)).then_some((slot, dc))
-            }) else {
-                continue;
-            };
-            let dist_sq = pos.distance_squared(at);
-            let closer = match best {
-                None => true,
-                Some((best_d, best_e, _, _, _)) => {
-                    dist_sq < best_d || (dist_sq == best_d && holder.index().0 < best_e.index().0)
-                }
-            };
-            if closer {
-                best = Some((
-                    dist_sq,
-                    holder,
-                    slot,
-                    dc.initial_charges,
-                    dc.additional_charges,
-                ));
-            }
+        if let Some((slot, _, spec)) = self.death_charge_candidate(fallen, |spec| spec.self_death) {
+            self.add_death_charges(fallen, slot, spec);
         }
-        let Some((_, holder, slot, initial, additional)) = best else {
-            return;
-        };
+        let winner = self
+            .entities
+            .iter()
+            .filter_map(|holder| {
+                if !self.alive(holder)
+                    || !self.is_non_illusion_hero(holder)
+                    || self.team.get(holder).copied() != Some(fallen_team.enemy())
+                {
+                    return None;
+                }
+                let pos = self.pos(holder)?;
+                let bonus = self.aoe_bonus_of(holder);
+                let (slot, nonempty, spec) = self.death_charge_candidate(holder, |spec| {
+                    pos.within(at, rules::units(bota_core::widened(spec.radius, bonus)))
+                })?;
+                let key = (nonempty, pos.distance_squared(at), holder.index().0);
+                Some((key, holder, slot, spec))
+            })
+            .min_by_key(|(key, ..)| *key);
+        if let Some((_, holder, slot, spec)) = winner {
+            self.add_death_charges(holder, slot, spec);
+        }
+    }
+
+    fn death_charge_candidate(
+        &self,
+        holder: Entity,
+        accepts: impl Fn(bota_core::DeathCharge) -> bool,
+    ) -> Option<(usize, bool, bota_core::DeathCharge)> {
+        self.active_item_stacks(holder)
+            .filter_map(|(slot, stack)| {
+                let spec = item_def(stack.id)?.death_charge?;
+                let base_item = stack.id == ItemId::URN_OF_SHADOWS;
+                accepts(spec).then_some(((stack.charges > 0, base_item, slot), spec))
+            })
+            .min_by_key(|(key, _)| *key)
+            .map(|((nonempty, _, slot), spec)| (slot, nonempty, spec))
+    }
+
+    fn add_death_charges(&mut self, holder: Entity, slot: usize, spec: bota_core::DeathCharge) {
         let holder = self.item_charge_holder(holder, slot);
-        if let Some(bag) = self.inventory.get_mut(holder)
-            && let Some(stack) = bag.slots[slot].as_mut()
+        if let Some(stack) = self
+            .inventory
+            .get_mut(holder)
+            .and_then(|bag| bag.slots[slot].as_mut())
         {
             let gain = if stack.charges == 0 {
-                initial
+                spec.initial_charges
             } else {
-                additional
+                spec.additional_charges
             };
             stack.charges = stack.charges.saturating_add(gain);
         }

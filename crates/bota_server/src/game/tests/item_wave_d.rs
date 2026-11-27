@@ -83,6 +83,8 @@ fn urn_of_shadows_death_charge_closest_holder_and_initial_vs_additional() {
         "farther holder gets nothing on single enemy death"
     );
 
+    // Give r1 a charge so distance decides between two nonempty holders.
+    give_item(&mut world, r1, 0, ItemId::URN_OF_SHADOWS, 1);
     // Revive d near r2 and kill again: r2 goes 2 -> 3 (+1 additional).
     world.seats[2].respawn_left = 1;
     world.step();
@@ -95,7 +97,7 @@ fn urn_of_shadows_death_charge_closest_holder_and_initial_vs_additional() {
         3,
         "non-empty holder gains +1 charge on subsequent death"
     );
-    assert_eq!(charges_at(&world, r1, 0), 0);
+    assert_eq!(charges_at(&world, r1, 0), 1);
 }
 
 #[test]
@@ -726,4 +728,55 @@ fn holy_locket_restores_cycloned_and_astraled_allies() {
             mana + Fixed::from_int(30)
         );
     }
+}
+
+#[test]
+fn empty_death_charge_items_win_before_distance_then_holder_and_slot() {
+    let (mut world, close, far, victim) = three_heroes(900, 100);
+    give_item(&mut world, close, 0, ItemId::URN_OF_SHADOWS, 3);
+    give_item(&mut world, far, 0, ItemId::URN_OF_SHADOWS, 0);
+    give_item(&mut world, far, 1, ItemId::SPIRIT_VESSEL, 0);
+    world.kill_by_hp_removal(close, victim);
+    assert_eq!(charges_at(&world, close, 0), 3);
+    assert_eq!(charges_at(&world, far, 0), 0);
+    assert_eq!(charges_at(&world, far, 1), 2);
+}
+
+#[test]
+fn spirit_vessel_gains_charges_on_its_bearers_death() {
+    let (mut world, bearer, enemy) = two_heroes(HeroId::SVEN, HeroId::LION, 200);
+    give_item(&mut world, bearer, 0, ItemId::URN_OF_SHADOWS, 0);
+    give_item(&mut world, bearer, 1, ItemId::SPIRIT_VESSEL, 0);
+    world.kill_by_hp_removal(enemy, bearer);
+    assert_eq!(charges_at(&world, bearer, 0), 0);
+    assert_eq!(charges_at(&world, bearer, 1), 2);
+}
+
+#[test]
+fn soul_release_leaves_linkens_sphere_ready() {
+    for (item, effect) in [
+        (ItemId::URN_OF_SHADOWS, EffectId::URN_DAMAGE),
+        (ItemId::SPIRIT_VESSEL, EffectId::SPIRIT_VESSEL_DAMAGE),
+    ] {
+        let (mut world, user, enemy) = two_heroes(HeroId::LION, HeroId::SVEN, 200);
+        give_item(&mut world, user, 0, item, 2);
+        give_item(&mut world, enemy, 0, ItemId::LINKENS_SPHERE, 0);
+        assert!(world.use_item(user, 0, Target::Unit(wire_id(enemy)), &mut Vec::new()));
+        assert!(has_effect(&world, enemy, effect));
+        assert_eq!(slot_of(&world, enemy, 0).unwrap().cooldown, 0);
+        assert_eq!(charges_at(&world, user, 0), 1);
+    }
+}
+
+#[test]
+fn equal_distance_empty_urns_award_the_earlier_holder() {
+    let (mut world, earlier, later, victim) = three_heroes(800, 400);
+    let pos = world.pos(victim).unwrap();
+    world.transform.get_mut(earlier).unwrap().pos = pos - Vec2::from_ints(400, 0);
+    world.transform.get_mut(later).unwrap().pos = pos + Vec2::from_ints(400, 0);
+    give_item(&mut world, earlier, 0, ItemId::URN_OF_SHADOWS, 0);
+    give_item(&mut world, later, 0, ItemId::URN_OF_SHADOWS, 0);
+    world.kill_by_hp_removal(later, victim);
+    assert_eq!(charges_at(&world, earlier, 0), 2);
+    assert_eq!(charges_at(&world, later, 0), 0);
 }

@@ -1,6 +1,9 @@
 //! Items as Dota's `scripts/npc/items.txt` gives them, in its own units: the shape of the
 //! generated table `data/items.rs`, and the one conversion of its numbers into bota's.
 
+/// Namespace for imported per-value Curio flags in the item catalogue.
+pub const ITEM_CURIO_PREFIX: &str = "apply_curio_bonus_";
+
 use bota_proto::ItemId;
 
 use crate::rules;

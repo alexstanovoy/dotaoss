@@ -131,8 +131,7 @@ impl World {
         let mut stacks = bag.slots.iter().chain(&bag.town_portal).flatten();
         let at_shop = stacks.any(|stack| stack.mute > 0) && self.at_any_shop(entity);
         let half_rate_tick = (self.tick & 1) == 0;
-        let hero = self.kind.get(entity) == Some(&UnitKind::Hero);
-        let real_hero = self.is_non_illusion_hero(entity);
+        let hero_bag = self.has_hero_inventory(entity);
         let alive = self.alive(entity);
         let cd_rate = self
             .stats
@@ -152,9 +151,9 @@ impl World {
             let charges = stack.charges;
             let muted = stack.mute != 0;
             let def = item_def(stack.id);
-            let active_slot = hero && (in_inventory(slot) || slot == tp_slot);
-            let paused =
-                def.is_some_and(|def| def.cooldown_in_inventory) && !(hero && in_inventory(slot));
+            let active_slot = hero_bag && (in_inventory(slot) || slot == tp_slot);
+            let paused = def.is_some_and(|def| def.cooldown_in_inventory)
+                && !(hero_bag && in_inventory(slot));
             if !paused && (active_slot || half_rate_tick) {
                 let extra = if enemy_hero_close && in_inventory(slot) && stack.mute == 0 {
                     def.and_then(|d| d.proximity_cooldown)
@@ -164,7 +163,7 @@ impl World {
                 };
                 stack.cooldown = stack.cooldown.saturating_sub(1 + extra);
             }
-            if real_hero
+            if hero_bag
                 && (in_inventory(slot) || (in_backpack(slot) && half_rate_tick))
                 && let Some(def) = def
                 && let Some((move_pct, ticks)) = recharge_stack(stack, def, alive, cd_rate)
@@ -254,18 +253,26 @@ impl World {
 
     /// Runs down the life of an item lying on the ground, and takes away one that has run out.
     fn lapse_loot(&mut self) {
+        let half_rate_tick = self.tick.is_multiple_of(2);
         let lying: Vec<Entity> = self
             .entities
             .iter()
             .filter(|entity| {
-                self.loot
-                    .get(*entity)
-                    .is_some_and(|loot| loot.0.life > 0 || loot.0.passive_wait > 0)
+                self.loot.get(*entity).is_some_and(|loot| {
+                    loot.0.life > 0
+                        || loot.0.passive_wait > 0
+                        || (half_rate_tick && loot.0.cooldown > 0)
+                })
             })
             .collect();
         for entity in lying {
             let gone = self.loot.get_mut(entity).is_some_and(|loot| {
                 loot.0.passive_wait = loot.0.passive_wait.saturating_sub(1);
+                if half_rate_tick
+                    && !item_def(loot.0.id).is_some_and(|def| def.cooldown_in_inventory)
+                {
+                    loot.0.cooldown = loot.0.cooldown.saturating_sub(1);
+                }
                 if loot.0.life == 0 {
                     return false;
                 }

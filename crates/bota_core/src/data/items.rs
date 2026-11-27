@@ -5,6 +5,8 @@
 //! Read from client 6997 (Nov 25 2026).
 //!
 //! Where 7.42a is not the install (`tools/import_items/src/overrides.rs`):
+//! - `item_refresher` SharedCooldown refresher: Build 6997 batch 14: Refresher Orb starts the Shard's 180 s cooldown
+//! - `item_refresher_shard` SharedCooldown refresher: Build 6997 batch 14: Refresher Shard starts the Orb's 180 s cooldown
 //! - `item_ward_dispenser` Cooldown 0.5: Liquipedia, Observer and Sentry Wards, changelog (2017): "Fixed Plant cooldown not working"; the dispenser waits the 0.5 s the wards wait between plantings in 7.42 (items.txt gives it none)
 //! - `item_ward_dispenser` Value("bonus_health") : Dota 7.42: Ward Dispenser grants no bonus health (items.txt retains a legacy 75)
 //! - `item_ward_dispenser` Value("observer_cost") 0: Dota 7.42: Observer Ward costs 0 gold (items.txt retains 75 on the dispenser)
@@ -1225,6 +1227,7 @@ pub(crate) const ITEM_REFRESHER_SHARD: ItemData = ItemData {
     charges: 1,
     purchasable: false,
     cooldown_in_inventory: true,
+    shared_cooldown: Some("refresher"),
     tempest_clonable: false,
     values: &[
         ("bonus_health_regen", &[D::of("0")]),
@@ -1633,6 +1636,7 @@ pub(crate) const ITEM_REVENANTS_BROOCH: ItemData = ItemData {
     values: &[
         ("crit_chance", &[D::of("15")]),
         ("crit_multiplier", &[D::of("50")]),
+        ("apply_curio_bonus_crit_multiplier", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2325,6 +2329,8 @@ pub(crate) const ITEM_RED_LEDGER: ItemData = ItemData {
         ("gold_per_level_difference", &[D::of("12")]),
         ("assist_gold_pct", &[D::of("75")]),
         ("min_hit_list_size", &[D::of("2")]),
+        ("apply_curio_bonus_base_gold", &[D::of("1")]),
+        ("apply_curio_bonus_gold_per_level_difference", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2375,6 +2381,8 @@ pub(crate) const ITEM_SEEDS_OF_SERENITY: ItemData = ItemData {
         ("aura_health_regen_pct", &[D::of("25")]),
         ("radius", &[D::of("400")]),
         ("duration", &[D::of("8")]),
+        ("apply_curio_bonus_aura_health_regen", &[D::of("1")]),
+        ("apply_curio_bonus_aura_health_regen_pct", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2424,6 +2432,7 @@ pub(crate) const ITEM_STONEFEATHER_SATCHEL: ItemData = ItemData {
         ("knockback_resistance", &[D::of("30")]),
         ("feather_movespeed", &[D::of("15")]),
         ("rocks_armor", &[D::of("5")]),
+        ("apply_curio_bonus_knockback_resistance", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2440,6 +2449,7 @@ pub(crate) const ITEM_POGO_STICK: ItemData = ItemData {
         ("leap_speed", &[D::of("1300")]),
         ("leap_acceleration", &[D::of("20000")]),
         ("bonus_mana", &[D::of("0")]),
+        ("apply_curio_bonus_leap_distance", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2546,6 +2556,7 @@ pub(crate) const ITEM_PSYCHIC_HEADBAND: ItemData = ItemData {
         ("cast_range", &[D::of("0")]),
         ("push_length", &[D::of("400")]),
         ("push_duration", &[D::of("0.3")]),
+        ("apply_curio_bonus_push_length", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2559,6 +2570,7 @@ pub(crate) const ITEM_SAFETY_BUBBLE: ItemData = ItemData {
         ("shield", &[D::of("125")]),
         ("restore_time", &[D::of("8")]),
         ("bonus_hp_regen", &[D::of("0")]),
+        ("apply_curio_bonus_shield", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2577,6 +2589,7 @@ pub(crate) const ITEM_METAMORPHIC_MANDIBLE: ItemData = ItemData {
         ("bonus_movespeed", &[D::of("15")]),
         ("size_decrease", &[D::of("20")]),
         ("armor_decrease", &[D::of("30")]),
+        ("apply_curio_bonus_duration", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2594,6 +2607,7 @@ pub(crate) const ITEM_JIDI_POLLEN_BAG: ItemData = ItemData {
         ("debuff_radius", &[D::of("900")]),
         ("debuff_duration", &[D::of("9")]),
         ("damage_interval", &[D::of("1")]),
+        ("apply_curio_bonus_hp_damage", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2612,6 +2626,8 @@ pub(crate) const ITEM_BRICK: ItemData = ItemData {
         ("barrier_damage", &[D::of("200")]),
         ("damage", &[D::of("150")]),
         ("projectile_speed", &[D::of("1400")]),
+        ("apply_curio_bonus_barrier_damage", &[D::of("1")]),
+        ("apply_curio_bonus_damage", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2633,6 +2649,7 @@ pub(crate) const ITEM_CRIPPLING_CROSSBOW: ItemData = ItemData {
         ("duration", &[D::of("4")]),
         ("damage", &[D::of("25")]),
         ("projectile_speed", &[D::of("1400")]),
+        ("apply_curio_bonus_heal_reduce", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2646,6 +2663,7 @@ pub(crate) const ITEM_IMP_CLAW: ItemData = ItemData {
     values: &[
         ("crit_multiplier", &[D::of("130")]),
         ("bonus_damage", &[D::of("0")]),
+        ("apply_curio_bonus_crit_multiplier", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2661,6 +2679,7 @@ pub(crate) const ITEM_GUNPOWDER_GAUNTLETS: ItemData = ItemData {
         ("bonus_damage", &[D::of("40")]),
         ("splash_radius", &[D::of("250")]),
         ("splash_pct", &[D::of("60")]),
+        ("apply_curio_bonus_bonus_damage", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2680,7 +2699,10 @@ pub(crate) const ITEM_PARTISANS_BRAND: ItemData = ItemData {
     key: "item_partisans_brand",
     purchasable: false,
     limits: ItemLimits::UNSELLABLE,
-    values: &[("bonus_damage_pct", &[D::of("7")])],
+    values: &[
+        ("bonus_damage_pct", &[D::of("7")]),
+        ("apply_curio_bonus_bonus_damage_pct", &[D::of("1")]),
+    ],
     ..ItemData::DEFAULT
 };
 
@@ -2693,6 +2715,7 @@ pub(crate) const ITEM_SPELLSLINGER: ItemData = ItemData {
         ("mana_pct", &[D::of("20")]),
         ("duration", &[D::of("8")]),
         ("restore_tickrate", &[D::of("2")]),
+        ("apply_curio_bonus_mana_pct", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2715,6 +2738,7 @@ pub(crate) const ITEM_MANA_DRAUGHT: ItemData = ItemData {
         ("mana_restore_pct", &[D::of("3")]),
         ("heal_duration", &[D::of("6")]),
         ("water_acceleration", &[D::of("30")]),
+        ("apply_curio_bonus_mana_restore_pct", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2780,6 +2804,7 @@ pub(crate) const ITEM_PROPHETS_PENDULUM: ItemData = ItemData {
         ("delay_pct", &[D::of("30")]),
         ("delay_time", &[D::of("8")]),
         ("damage_interval", &[D::of("1")]),
+        ("apply_curio_bonus_delay_pct", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2795,6 +2820,7 @@ pub(crate) const ITEM_DANDELION_AMULET: ItemData = ItemData {
         ("mana", &[D::of("0")]),
         ("magic_block", &[D::of("300")]),
         ("min_damage", &[D::of("75")]),
+        ("apply_curio_bonus_magic_block", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2811,6 +2837,7 @@ pub(crate) const ITEM_IDOL_OF_SCREEAUK: ItemData = ItemData {
         ("duration", &[D::of("6.5")]),
         ("slow_resist", &[D::of("60")]),
         ("evasion", &[D::of("40")]),
+        ("apply_curio_bonus_duration", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2823,6 +2850,7 @@ pub(crate) const ITEM_BALMHOOK: ItemData = ItemData {
     values: &[
         ("bonus_health_regen", &[D::of("12")]),
         ("buff_duration", &[D::of("12")]),
+        ("apply_curio_bonus_bonus_health_regen", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2843,6 +2871,7 @@ pub(crate) const ITEM_RATTLECAGE: ItemData = ItemData {
         ("projectile_damage", &[D::of("110")]),
         ("target_count", &[D::of("2")]),
         ("bonus_armor", &[D::of("0")]),
+        ("apply_curio_bonus_projectile_damage", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2862,6 +2891,7 @@ pub(crate) const ITEM_STORMCRAFTER: ItemData = ItemData {
         ("bonus_mana_regen", &[D::of("0")]),
         ("max_targets", &[D::of("2")]),
         ("passive_movement_bonus", &[D::of("0")]),
+        ("apply_curio_bonus_damage", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2875,6 +2905,7 @@ pub(crate) const ITEM_ENCHANTERS_BAUBLE: ItemData = ItemData {
         ("enchantment_bonus_base", &[D::of("10")]),
         ("enchantment_bonus_growth", &[D::of("35")]),
         ("current_bonus", &[D::of("0")]),
+        ("apply_curio_bonus_enchantment_bonus_growth", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2890,6 +2921,8 @@ pub(crate) const ITEM_CEREMONIAL_ROBE: ItemData = ItemData {
         ("aura_radius", &[D::of("850")]),
         ("status_resistance", &[D::of("10")]),
         ("magic_resistance", &[D::of("10")]),
+        ("apply_curio_bonus_status_resistance", &[D::of("1")]),
+        ("apply_curio_bonus_magic_resistance", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2902,6 +2935,8 @@ pub(crate) const ITEM_HARMONIZER: ItemData = ItemData {
     values: &[
         ("manacost_reduction", &[D::of("7")]),
         ("spell_lifesteal", &[D::of("9")]),
+        ("apply_curio_bonus_manacost_reduction", &[D::of("1")]),
+        ("apply_curio_bonus_spell_lifesteal", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2920,6 +2955,8 @@ pub(crate) const ITEM_VILE_PHIAL: ItemData = ItemData {
         ("poison_duration", &[D::of("5")]),
         ("damage_per_second", &[D::of("40")]),
         ("heal_reduce", &[D::of("35")]),
+        ("apply_curio_bonus_damage_per_second", &[D::of("1")]),
+        ("apply_curio_bonus_heal_reduce", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2935,6 +2972,8 @@ pub(crate) const ITEM_SERRATED_SHIV: ItemData = ItemData {
         ("proc_chance", &[D::of("30")]),
         ("hp_dmg", &[D::of("10")]),
         ("hp_dmg_rosh", &[D::of("200")]),
+        ("apply_curio_bonus_hp_dmg", &[D::of("1")]),
+        ("apply_curio_bonus_hp_dmg_rosh", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2978,6 +3017,10 @@ pub(crate) const ITEM_FALLEN_SKY: ItemData = ItemData {
         ("impact_damage_buildings", &[D::of("110")]),
         ("impact_damage_units", &[D::of("150")]),
         ("blink_damage_cooldown", &[D::of("3")]),
+        ("apply_curio_bonus_burn_dps_buildings", &[D::of("1")]),
+        ("apply_curio_bonus_burn_dps_units", &[D::of("1")]),
+        ("apply_curio_bonus_impact_damage_buildings", &[D::of("1")]),
+        ("apply_curio_bonus_impact_damage_units", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -2993,6 +3036,8 @@ pub(crate) const ITEM_FLICKER: ItemData = ItemData {
         ("max_range", &[D::of("600")]),
         ("min_range", &[D::of("200")]),
         ("bonus_movement_speed", &[D::of("0")]),
+        ("apply_curio_bonus_max_range", &[D::of("1")]),
+        ("apply_curio_bonus_min_range", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -3008,6 +3053,7 @@ pub(crate) const ITEM_MINOTAUR_HORN: ItemData = ItemData {
         ("duration", &[D::of("3")]),
         ("magic_resist", &[D::of("60")]),
         ("model_scale", &[D::of("40")]),
+        ("apply_curio_bonus_duration", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -3023,6 +3069,7 @@ pub(crate) const ITEM_MIND_BREAKER: ItemData = ItemData {
         ("magic_damage", &[D::of("0")]),
         ("attack_speed", &[D::of("0")]),
         ("duration", &[D::of("2")]),
+        ("apply_curio_bonus_duration", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -3032,7 +3079,10 @@ pub(crate) const ITEM_DIVINE_REGALIA: ItemData = ItemData {
     key: "item_divine_regalia",
     purchasable: false,
     limits: ItemLimits::UNSELLABLE,
-    values: &[("outgoing_damage", &[D::of("25")])],
+    values: &[
+        ("outgoing_damage", &[D::of("25")]),
+        ("apply_curio_bonus_outgoing_damage", &[D::of("1")]),
+    ],
     ..ItemData::DEFAULT
 };
 
@@ -3053,6 +3103,7 @@ pub(crate) const ITEM_HEAVY_BLADE: ItemData = ItemData {
         ("radius", &[D::of("300")]),
         ("damage", &[D::of("4")]),
         ("attack_speed", &[D::of("0")]),
+        ("apply_curio_bonus_damage", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -3066,6 +3117,8 @@ pub(crate) const ITEM_HELM_OF_THE_HIVEMIND: ItemData = ItemData {
         ("bonus_cast_range", &[D::of("80")]),
         ("cast_range", &[D::of("120")]),
         ("hp_loss_pct", &[D::of("8")]),
+        ("apply_curio_bonus_bonus_cast_range", &[D::of("1")]),
+        ("apply_curio_bonus_cast_range", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -3075,7 +3128,11 @@ pub(crate) const ITEM_DEZUN_BLOODRITE: ItemData = ItemData {
     key: "item_dezun_bloodrite",
     purchasable: false,
     limits: ItemLimits::UNSELLABLE,
-    values: &[("health_pct", &[D::of("25")]), ("aoe_pct", &[D::of("20")])],
+    values: &[
+        ("health_pct", &[D::of("25")]),
+        ("aoe_pct", &[D::of("20")]),
+        ("apply_curio_bonus_aoe_pct", &[D::of("1")]),
+    ],
     ..ItemData::DEFAULT
 };
 
@@ -3093,6 +3150,8 @@ pub(crate) const ITEM_CONJURERS_CATALYST: ItemData = ItemData {
         ("damage", &[D::of("80")]),
         ("damage_creep", &[D::of("20")]),
         ("cooldown", &[D::of("0.1")]),
+        ("apply_curio_bonus_damage", &[D::of("1")]),
+        ("apply_curio_bonus_damage_creep", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -3111,6 +3170,7 @@ pub(crate) const ITEM_GIANTS_RING: ItemData = ItemData {
         ("model_scale", &[D::of("60")]),
         ("pct_str_damage_per_second", &[D::of("100")]),
         ("damage_radius", &[D::of("100")]),
+        ("apply_curio_bonus_pct_str_damage_per_second", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -3126,6 +3186,7 @@ pub(crate) const ITEM_DEMONICON: ItemData = ItemData {
         ("bonus_strength", &[D::of("0")]),
         ("bonus_intellect", &[D::of("0")]),
         ("summon_duration", &[D::of("65")]),
+        ("apply_curio_bonus_summon_duration", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -3143,6 +3204,7 @@ pub(crate) const ITEM_RIFTSHADOW_PRISM: ItemData = ItemData {
         ("duration", &[D::of("20")]),
         ("health_cost", &[D::of("4")]),
         ("illusion_effectiveness", &[D::of("100")]),
+        ("apply_curio_bonus_outgoing_damage", &[D::of("1")]),
     ],
     ..ItemData::DEFAULT
 };
@@ -3335,6 +3397,7 @@ pub(crate) const ITEM_REFRESHER: ItemData = ItemData {
     cooldown: Ms::secs("180"),
     mana: 325,
     cooldown_in_inventory: true,
+    shared_cooldown: Some("refresher"),
     builds: &[&[ItemId(72), ItemId(73), ItemId(234)]],
     values: &[
         ("bonus_health_regen", &[D::of("14")]),

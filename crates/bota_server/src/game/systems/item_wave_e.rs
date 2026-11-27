@@ -43,6 +43,13 @@ pub(crate) fn rapier_muted_for(holder: Option<SlotId>, stack: &ItemStack) -> boo
         && holder.is_some_and(|slot| slot != stack.owner)
 }
 
+fn is_domination_helm(item: ItemId) -> bool {
+    matches!(
+        item,
+        ItemId::HELM_OF_THE_DOMINATOR | ItemId::HELM_OF_THE_OVERLORD
+    )
+}
+
 impl World {
     pub(crate) fn begin_manta(&mut self, hero: Entity) -> bool {
         if !self.alive(hero) || self.hero.get(hero).is_none() {
@@ -376,6 +383,7 @@ impl World {
             bounty.bonus = 0;
             std::mem::take(&mut bounty.xp)
         });
+        self.award_transmute_madstone(user, victim);
         self.kill_by_hp_removal(user, victim);
         if let Some(seat) = self.combat_seat_of(user) {
             let gold =
@@ -401,10 +409,13 @@ impl World {
         target: Target,
         reach: i32,
     ) -> bool {
-        let (Some(side), Some(slot)) = (
-            self.team.get(user).copied(),
-            self.seat_of(user).map(|s| self.seats[s].slot),
-        ) else {
+        let Some(side) = self.team.get(user).copied() else {
+            return false;
+        };
+        let Some(slot) = self.owner_seat_of(user) else {
+            return false;
+        };
+        let Some(def) = item_def(item) else {
             return false;
         };
         let eligible =
@@ -412,38 +423,29 @@ impl World {
         let Some(on) = self.item_enemy_creep(user, target, reach, eligible) else {
             return false;
         };
-        // Replace any previously dominated creep owned by `user` (`count_limit = 1`).
-        let previous: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&e| {
-                e != on
-                    && self.modifiers.get(e).is_some_and(|m| {
-                        m.active().any(|h| {
-                            matches!(h.kind, ModifierKind::Dominated { .. })
-                                && h.source == Some(user)
-                        })
-                    })
-            })
-            .collect();
-        for old in previous {
-            self.kill_by_hp_removal(user, old);
-        }
-        // Switch team & owner; remove AI/camp ties so the hero controls it.
+        self.remove_helm_creeps(slot, Some(on), None);
+        self.pay_dominate_bounty(user, on, def.value_int("bounty_pct"));
+        self.capture_camp_member(on, user);
         self.set_team(on, side);
         self.owner.insert(on, slot);
-        self.camp_home.remove(on);
         self.neutral_ai.remove(on);
         self.lane_ai.remove(on);
         self.target.remove(on);
         self.set_order(on, UnitOrder::Stand);
-        self.call_off_aims(on, |t| t == side);
+        self.call_off_aims(on, |team| team == side);
         self.put_item_modifier(user, item, on, ModifierKind::Dominated { overlord }, None);
-        let min_bounty = item_def(item).map_or(if overlord { 250 } else { 100 }, |d| {
-            d.value_int("bounty_gold")
-        });
+        let rank_bonus = def.value_int("creep_ability_level_increase").clamp(0, 4) as u8;
+        if rank_bonus > 0
+            && let Some(book) = self.abilities.get_mut(on)
+        {
+            for slot in &mut book.slots {
+                if slot.level > 0 {
+                    slot.level = slot.level.saturating_add(rank_bonus).min(4);
+                }
+            }
+        }
         if let Some(bounty) = self.bounty.get_mut(on) {
-            let gold = bounty.gold.max.max(min_bounty);
+            let gold = bounty.gold.max.max(def.value_int("bounty_gold"));
             bounty.gold = GoldRange::exactly(gold);
         }
         self.on_creep_dominated_chen(user, on);
@@ -452,6 +454,81 @@ impl World {
             pool.hp = stats.max_hp;
         }
         true
+    }
+
+    fn pay_dominate_bounty(&mut self, user: Entity, creep: Entity, percent: i32) {
+        let Some(seat) = self.combat_seat_of(user) else {
+            return;
+        };
+        let Some(bounty) = self.bounty.get(creep) else {
+            return;
+        };
+        let xp = bounty.xp * percent / 100;
+        let gold = self.roll_gold_times(bounty.gold, 1) * percent / 100;
+        if gold > 0 {
+            self.award_gold(seat, gold, GoldPool::Unreliable);
+        }
+        if xp > 0 {
+            let mut events = Vec::new();
+            self.grant_xp(seat, xp, &mut events);
+            self.events.extend(events);
+        }
+    }
+
+    fn helm_control(&self, unit: Entity) -> Option<(Entity, ItemId)> {
+        self.modifiers.get(unit)?.active().find_map(|held| {
+            let Some(Inflictor::Item(item)) = held.inflictor else {
+                return None;
+            };
+            let source = held.source?;
+            (matches!(held.kind, ModifierKind::Dominated { .. }) && is_domination_helm(item))
+                .then_some((source, item))
+        })
+    }
+
+    fn remove_helm_creeps(&mut self, owner: SlotId, keep: Option<Entity>, sold: Option<ItemId>) {
+        let doomed: Vec<_> = self
+            .entities
+            .iter()
+            .filter(|&entity| {
+                Some(entity) != keep
+                    && self.owner.get(entity) == Some(&owner)
+                    && self
+                        .helm_control(entity)
+                        .is_some_and(|(_, item)| sold.is_none_or(|sold| sold == item))
+            })
+            .collect();
+        for unit in doomed {
+            self.kill_by_hp_removal_from(None, unit);
+        }
+    }
+
+    pub(super) fn on_helm_sold(&mut self, owner: SlotId, item: ItemId) {
+        if is_domination_helm(item) {
+            self.remove_helm_creeps(owner, None, Some(item));
+        }
+    }
+
+    /// Puts the controlling Helm on its damage lock after hostile hero damage to its creep.
+    pub fn on_helm_creep_damage(&mut self, hit: &Landed) {
+        if hit.amount <= 0 || hit.removal {
+            return;
+        }
+        let hostile_hero = hit.source.is_some_and(|source| {
+            self.is_non_illusion_hero(source) && self.team.get(source) != self.team.get(hit.target)
+        });
+        if !hostile_hero {
+            return;
+        }
+        let Some((controller, item)) = self.helm_control(hit.target) else {
+            return;
+        };
+        let wait = item_def(item).map_or(0, |def| def.value_ticks("creep_damage_taken_cooldown"));
+        if let Some(bag) = self.inventory.get_mut(controller) {
+            for stack in bag.every_stack_mut().filter(|stack| stack.id == item) {
+                stack.cooldown = stack.cooldown.max(wait);
+            }
+        }
     }
 
     /// Whether a unit is held by a dominating modifier (Helm of the Dominator, Enchant).
@@ -482,9 +559,30 @@ impl World {
         (kind_def(kind).creep
             && !matches!(kind, UnitKind::Roshan | UnitKind::Tormentor)
             && !self.is_crystal_clone_entity(on)
+            && !self.item_excluded_creep_hero(on)
+            && !self
+                .stats
+                .get(on)
+                .is_some_and(|stats| stats.invulnerable || stats.out_of_world)
             && eligible(kind, on)
             && self.item_in_reach(user, on, reach))
         .then_some(on)
+    }
+
+    fn item_excluded_creep_hero(&self, unit: Entity) -> bool {
+        use bota_core::heroes::{
+            BREWLING_UNITS, SPIRIT_BEAR_UNIT, VISAGE_FAMILIAR_UNITS, WARLOCK_GOLEM_SCEPTER_UNITS,
+            WARLOCK_GOLEM_UNITS, elder_titan::ASTRAL_SPIRIT_UNIT,
+        };
+        self.def.get(unit).is_some_and(|def| {
+            [&SPIRIT_BEAR_UNIT, &ASTRAL_SPIRIT_UNIT]
+                .into_iter()
+                .chain(BREWLING_UNITS.iter().flatten())
+                .chain(VISAGE_FAMILIAR_UNITS.iter())
+                .chain(WARLOCK_GOLEM_UNITS.iter())
+                .chain(WARLOCK_GOLEM_SCEPTER_UNITS.iter())
+                .any(|excluded| def.0 == excluded)
+        })
     }
 
     pub(crate) fn travel_boots_tier(&self, user: Entity) -> u8 {
@@ -711,7 +809,7 @@ impl World {
     }
 
     pub(crate) fn toggle_rapier(&mut self, user: Entity, slot: usize) -> bool {
-        let holder = self.seat_of(user).map(|s| self.seats[s].slot);
+        let holder = self.owner.get(user).copied();
         let Some(stack) = self
             .inventory
             .get_mut(user)

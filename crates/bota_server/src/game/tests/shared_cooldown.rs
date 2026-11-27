@@ -74,3 +74,74 @@ fn a_magic_stick_and_a_magic_wand_share_one_cooldown() {
         "and so does the stick"
     );
 }
+
+#[test]
+fn refresher_orb_and_shard_start_each_others_180_second_wait() {
+    let orb = bota_core::item_by_key("item_refresher").expect("Refresher Orb");
+    for (first, second) in [
+        (orb, ItemId::REFRESHER_SHARD),
+        (ItemId::REFRESHER_SHARD, orb),
+    ] {
+        let mut fixture = super::hero_harness::HeroTestFixture::new(bota_proto::HeroId::SVEN, 600);
+        let hero = fixture.hero;
+        super::hero_harness::give_item_charges(&mut fixture.world, hero, 0, first, 1);
+        super::hero_harness::give_item_charges(&mut fixture.world, hero, 1, second, 1);
+        fixture.world.mana.get_mut(hero).unwrap().mana = Fixed::from_int(1000);
+        assert!(
+            fixture
+                .world
+                .use_item(hero, 0, Target::None, &mut Vec::new())
+        );
+        assert_eq!(
+            slot_of(&fixture.world, hero, 1).unwrap().cooldown,
+            180 * rules::TICKS_PER_SECOND
+        );
+        assert!(
+            !fixture
+                .world
+                .use_item(hero, 1, Target::None, &mut Vec::new())
+        );
+    }
+}
+
+#[test]
+fn ground_cooldowns_advance_at_half_rate_except_inventory_only_items() {
+    let (mut world, hero) = match_hero();
+    let at = world.pos(hero).expect("hero position");
+    let mut stack = fresh_stack(bota_core::item_by_key("item_black_king_bar").unwrap(), 0);
+    stack.cooldown = 90;
+    let bkb = world.lay_loot(stack, at);
+    stack.id = ItemId::REFRESHER_SHARD;
+    let shard = world.lay_loot(stack, at);
+    run(&mut world, 30);
+    assert_eq!(world.loot.get(bkb).unwrap().0.cooldown, 75);
+    assert_eq!(world.loot.get(shard).unwrap().0.cooldown, 90);
+}
+
+#[test]
+fn spirit_bear_active_inventory_ticks_and_recharges_at_the_full_rate() {
+    use super::hero_harness::{HeroTestFixture, full_mana};
+    use bota_proto::{AbilitySlot, HeroId};
+    let mut fixture = HeroTestFixture::new(HeroId::LONE_DRUID, 2000);
+    let druid = fixture.hero;
+    fixture.set_level_and_skills(druid, 1, [0, 0, 0, 1, 0]);
+    full_mana(&mut fixture.world, druid);
+    assert!(
+        fixture
+            .world
+            .begin_ability(druid, AbilitySlot(3), Target::None)
+    );
+    fixture.step(20);
+    let bear = fixture.world.spirit_bear_of(druid).expect("Spirit Bear");
+    let mut midas = fresh_stack(ItemId::HAND_OF_MIDAS, 0);
+    midas.cooldown = 90;
+    midas.recharge_left = 2;
+    fixture.world.inventory.get_mut(bear).unwrap().slots[0] = Some(midas);
+    let mut refresher = fresh_stack(ItemId::REFRESHER_SHARD, 1);
+    refresher.cooldown = 90;
+    fixture.world.inventory.get_mut(bear).unwrap().slots[1] = Some(refresher);
+    fixture.step(2);
+    assert_eq!(slot_of(&fixture.world, bear, 0).unwrap().cooldown, 88);
+    assert_eq!(slot_of(&fixture.world, bear, 0).unwrap().charges, 1);
+    assert_eq!(slot_of(&fixture.world, bear, 1).unwrap().cooldown, 88);
+}

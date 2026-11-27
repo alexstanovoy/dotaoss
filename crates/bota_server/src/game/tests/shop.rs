@@ -1055,3 +1055,16 @@ fn a_gem_marked_while_fresh_that_reaches_the_shop_stale_stays_unsold() {
     assert!(!kept.for_sale, "its mark is off");
     assert_eq!(world.seats[0].gold, before);
 }
+
+#[test]
+fn swapping_a_fresh_gem_keeps_its_full_refund() {
+    let (mut world, hero) = a_fresh_gem();
+    assert!(world.move_item(SlotId(0), hero, 0, 1));
+    assert!(world.move_item(SlotId(0), hero, 1, 0));
+    let before = world.seats[0].gold;
+    assert!(world.sell_item(SlotId(0), hero, 0));
+    assert_eq!(
+        world.seats[0].gold - before,
+        price_of(ItemId::GEM_OF_TRUE_SIGHT)
+    );
+}

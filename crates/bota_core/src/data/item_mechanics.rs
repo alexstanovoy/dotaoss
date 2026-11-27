@@ -20,6 +20,7 @@ use crate::{
 const ASSAULT_ARMOR_AURA: EffectId = EffectId(113);
 const VLADMIR_AURA: EffectId = EffectId(115);
 const RISTULS_AURA: EffectId = EffectId(177);
+const SPELL_WEAKNESS: EffectId = EffectId(176);
 
 /// Neutral items sit in the dedicated neutral slot and cannot be dropped, sold, destroyed, or
 /// moved to the backpack.
@@ -72,6 +73,8 @@ const fn from_with_charges(d: &ItemData, charges: u8) -> ItemDef {
         channel_ms: d.channel.0,
         unbuyable: !d.purchasable,
         wait_group: d.shared_cooldown,
+        limits: d.limits,
+        cooldown_in_inventory: d.cooldown_in_inventory,
         disassemble: d.disassemble,
         tempest_clonable: d.tempest_clonable,
         components: if d.builds.is_empty() {
@@ -1241,7 +1244,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     // drop), offered nowhere until neutral items are simulated. Its Ghastly Strike is the same
     // magical critical strike, at the artifact's numbers; the shop item's damage and spell
     // lifesteal are gone from the script.
-    carried(
+    carried_neutral(
         &ITEM_REVENANTS_BROOCH,
         Carried {
             strikes: &[PHANTOM_CRIT],
@@ -1353,7 +1356,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
         modifiers: &[ItemModifier {
-            superseded_by: &[ASSAULT_ARMOR_AURA, VLADMIR_AURA],
+            superseded_by: &[ASSAULT_ARMOR_AURA, VLADMIR_AURA, RISTULS_AURA],
             ..ItemModifier::buff(
                 EffectId(103),
                 Buff::of(Stat::Armor, [int(&ITEM_BUCKLER, "bonus_aoe_armor"); 4]),
@@ -2608,13 +2611,16 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
         modifiers: &[
-            ItemModifier::buff(
-                EffectId(176),
-                Buff::of(
-                    Stat::SpellAmpTakenPct,
-                    [int(&ITEM_BLOODSTONE, "aura_spell_vulnerability"); 4],
-                ),
-            ),
+            ItemModifier {
+                buff_family: Some(SPELL_WEAKNESS),
+                ..ItemModifier::buff(
+                    SPELL_WEAKNESS,
+                    Buff::of(
+                        Stat::SpellAmpTakenPct,
+                        [int(&ITEM_BLOODSTONE, "aura_spell_vulnerability"); 4],
+                    ),
+                )
+            },
             ItemModifier {
                 ticks: ticks(&ITEM_BLOODSTONE, "buff_duration"),
                 ..ItemModifier::buff(
@@ -2686,6 +2692,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_VEIL_OF_DISCORD, "resist_debuff_duration"),
+            buff_family: Some(SPELL_WEAKNESS),
+            priority: 1,
             basic_dispel: true,
             ..ItemModifier::buff(
                 EffectId(178),
@@ -3935,6 +3943,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             radius: int(&ITEM_URN_OF_SHADOWS, "soul_radius"),
             initial_charges: byte(&ITEM_URN_OF_SHADOWS, "soul_initial_charge"),
             additional_charges: byte(&ITEM_URN_OF_SHADOWS, "soul_additional_charges"),
+            self_death: false,
         }),
         effect: UseSpec::SoulRelease(SoulRelease {
             heal_per_second: int(&ITEM_URN_OF_SHADOWS, "soul_heal_amount"),
@@ -3967,6 +3976,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             radius: int(&ITEM_SPIRIT_VESSEL, "soul_radius"),
             initial_charges: byte(&ITEM_SPIRIT_VESSEL, "soul_initial_charge"),
             additional_charges: byte(&ITEM_SPIRIT_VESSEL, "soul_additional_charges"),
+            self_death: true,
         }),
         effect: UseSpec::SoulRelease(SoulRelease {
             heal_per_second: int(&ITEM_SPIRIT_VESSEL, "soul_heal_amount"),
@@ -4068,6 +4078,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             radius: int(&ITEM_ESSENCE_DISTILLER, "soul_radius"),
             initial_charges: byte(&ITEM_ESSENCE_DISTILLER, "soul_initial_charge"),
             additional_charges: byte(&ITEM_ESSENCE_DISTILLER, "soul_additional_charges"),
+            self_death: false,
         }),
         effect: UseSpec::SoulRelease(SoulRelease {
             heal_per_second: int(&ITEM_ESSENCE_DISTILLER, "soul_heal_amount"),
@@ -4253,6 +4264,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         limits: ITEM_RAPIER.limits,
         carried_levels: &[RAPIER_ATTACK, RAPIER_SPELL],
         effect: UseSpec::RapierToggle,
+        pickup: crate::PickupEligibility::RealHero,
+        public_loot: true,
         ..from(&ITEM_RAPIER)
     },
     from(&ITEM_RECIPE_MANTA),

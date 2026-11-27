@@ -65,6 +65,7 @@ pub struct Item {
     /// The keys of the values `apply_effectiveness` marks, in their order: those the Item
     /// Potency of the attack that carries them scales.
     pub potency: Vec<String>,
+    pub curio: Vec<String>,
     /// `AbilitySharedCooldown`: the name of the cooldown it shares with every item that names
     /// the same one; none where it names none.
     pub shared_cooldown: Option<String>,
@@ -439,6 +440,7 @@ fn fields(key: &str, script: Script) -> Result<Item, String> {
         values: values(script.0)?,
         aoe: marked(script.0, AOE_FLAG)?,
         potency: marked(script.0, POTENCY_FLAG)?,
+        curio: marked(script.0, CURIO_FLAG)?,
         shared_cooldown: script.text("AbilitySharedCooldown")?.map(str::to_owned),
         target_team,
         target_types,

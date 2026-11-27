@@ -1090,7 +1090,7 @@ fn lotus_orb_reflects_cross_wave_items_without_blocking_or_looping() {
         "Lotus Orb reflects Wave B TargetNuke back onto caster"
     );
 
-    // 3. Wave D SoulRelease (`item_urn_of_shadows`): both foe and caster get Urn damage debuff!
+    // Soul Release applies its damage without triggering Echo Shell.
     assert!(world.use_item(caster, 2, Target::Unit(wire_id(foe)), &mut events));
     world.step();
     assert!(
@@ -1100,10 +1100,10 @@ fn lotus_orb_reflects_cross_wave_items_without_blocking_or_looping() {
         "Lotus Orb does not block original Wave D SoulRelease"
     );
     assert!(
-        world.modifiers.get(caster).is_some_and(|m| m
+        !world.modifiers.get(caster).is_some_and(|m| m
             .active()
             .any(|h| h.kind.effect_id() == EffectId::URN_DAMAGE)),
-        "Lotus Orb reflects Wave D SoulRelease back onto caster"
+        "Soul Release leaves the caster free of the reflected debuff"
     );
     assert!(
         !world.item_wave_c.reflecting,
@@ -2045,4 +2045,46 @@ fn dust_damages_invisible_enemy_already_revealed_by_sentry_ward() {
         world.health.get(stealth).expect("hp").hp.to_int() < hp_before,
         "invisible enemy already revealed by Sentry Ward must still take Dust damage"
     );
+}
+
+#[test]
+fn item_proc_wait_follows_the_carrier_across_related_item_copies() {
+    let (mut world, carrier, other) = two_heroes(HeroId::LION, Team::Dire, HeroId::SVEN, 300);
+    let chain = |id| {
+        let def = item_def(id).unwrap();
+        def.carried
+            .strikes
+            .iter()
+            .find_map(|&strike| def.attack_proc_wait_group(strike))
+    };
+    let group = chain(ItemId::MAELSTROM).expect("Maelstrom group");
+    assert_eq!(chain(ItemId::MJOLLNIR), Some(group));
+    world.start_item_attack_proc_wait(carrier, group, 6);
+    assert!(world.item_attack_proc_waiting(carrier, group));
+    assert!(!world.item_attack_proc_waiting(other, group));
+    step_ticks(&mut world, 5);
+    assert!(world.item_attack_proc_waiting(carrier, group));
+    world.step();
+    assert!(!world.item_attack_proc_waiting(carrier, group));
+}
+
+#[test]
+fn quelling_blade_and_battle_fury_use_one_quell_bonus() {
+    let carried = [ItemId::QUELLING_BLADE, ItemId::BATTLE_FURY];
+    let total = bota_core::carried_bonus(
+        carried.into_iter().map(|id| bota_core::CarriedItem {
+            id,
+            level: 1,
+            charges: 0,
+            passive: true,
+            mode: None,
+        }),
+        false,
+    );
+    let best = carried
+        .into_iter()
+        .map(|id| item_def(id).unwrap().carried.damage_to_creeps)
+        .max()
+        .expect("at least one Quell bonus");
+    assert_eq!(total.damage_to_creeps, best);
 }

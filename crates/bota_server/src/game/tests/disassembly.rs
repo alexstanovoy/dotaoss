@@ -638,3 +638,16 @@ fn disassembly_rules_are_the_shipped_scripts() {
         "a build that names no rule keeps the combining window"
     );
 }
+
+#[test]
+fn disassembly_keeps_cooldown_and_mute_on_every_component() {
+    let (mut world, hero) = with_a_bracer(true);
+    let bag = world.inventory.get_mut(hero).expect("bag");
+    let built = bag.slots[0].as_mut().expect("Bracer");
+    built.cooldown = 81;
+    built.mute = 24;
+    assert!(world.disassemble_item(SlotId(0), hero, 0));
+    for stack in world.inventory.get(hero).unwrap().slots.iter().flatten() {
+        assert_eq!((stack.cooldown, stack.mute), (81, 24));
+    }
+}

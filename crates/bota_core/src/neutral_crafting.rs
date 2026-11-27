@@ -224,12 +224,13 @@ pub const fn madstone_cap(crafted_tier: u8, game_seconds: Option<u32>) -> Option
 
 /// Madstone awarded when clearing a camp of `kind` in a normal match.
 ///
-/// Dota 7.38+ awards regular camps (Small/Medium/Large) the first bundle level (`2` primary, `1`
-/// secondary) and Ancient camps the second bundle level (`3` primary, `2` secondary).
+/// Small and medium camps drop the first bundle, large camps the second,
+/// and ancient camps the third.
 pub const fn camp_madstone_award(kind: CampKind) -> MadstoneAward {
     let index = match kind {
-        CampKind::Ancient => 1,
-        CampKind::Small | CampKind::Medium | CampKind::Large => 0,
+        CampKind::Small | CampKind::Medium => 0,
+        CampKind::Large => 1,
+        CampKind::Ancient => 2,
     };
     NEUTRAL_CRAFTING.bundle.normal[index]
 }
@@ -531,13 +532,12 @@ mod tests {
         );
         assert_eq!(
             camp_madstone_award(CampKind::Large),
-            MadstoneAward::of(2, 1)
+            MadstoneAward::of(3, 2)
         );
         assert_eq!(
             camp_madstone_award(CampKind::Ancient),
-            MadstoneAward::of(3, 2)
+            MadstoneAward::of(4, 3)
         );
-        assert_eq!(NEUTRAL_CRAFTING.bundle.normal[2], MadstoneAward::of(4, 3));
     }
 
     #[test]
