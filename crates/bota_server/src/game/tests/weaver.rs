@@ -518,12 +518,10 @@ fn swarm_and_shukuchi_use_spell_amplification() {
             damage_from(&events, f.hero, f.foe, Some(Inflictor::Ability(ability)))
         });
         let target_stats = stats_of(&f.world, f.foe);
-        let expected = bota_core::mitigate(
-            bota_core::amplify(raw, amp),
-            kind,
-            target_stats.armor,
-            target_stats.magic_resist_bp,
-        );
+        let expected = bota_core::Damage::whole(raw)
+            .basis_points(amp)
+            .mitigate(kind, target_stats.armor, target_stats.magic_resist_bp)
+            .floor();
         assert_eq!(amount, Some(expected), "{ability:?}");
     }
 }

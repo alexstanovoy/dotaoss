@@ -260,7 +260,7 @@ fn berserkers_sabatons_toggles_phase_ms_slow_resist_and_ramps_strength() {
 }
 
 #[test]
-fn aeon_disk_procs_below_70_pct_dispels_negates_both_ways_and_escalates_cd() {
+fn aeon_disk_clamps_a_lethal_blow_at_70_pct_and_prevents_damage_during_combo_breaker() {
     let mut fx = HeroTestFixture::new(HeroId::SVEN, 200);
     let (hero, enemy) = (fx.hero, fx.foe);
     let slot = give_item(&mut fx.world, hero, ItemId::AEON_DISK);
@@ -272,8 +272,8 @@ fn aeon_disk_procs_below_70_pct_dispels_negates_both_ways_and_escalates_cd() {
     );
     fx.world.settle();
 
-    // Deal heavy damage that would drop hero below 70% HP.
-    let big_dmg = (max_hp.to_int() * 60) / 100;
+    let threshold = bota_core::Damage::fixed(max_hp).percent(70).health();
+    let big_dmg = max_hp.to_int() * 2;
     fx.world
         .push_hit(Some(enemy), hero, big_dmg, DamageKind::Pure, None);
     fx.world.step();
@@ -288,8 +288,8 @@ fn aeon_disk_procs_below_70_pct_dispels_negates_both_ways_and_escalates_cd() {
     );
     assert_eq!(
         fx.world.health.get(hero).expect("hp").hp,
-        max_hp,
-        "triggering damage instance is negated"
+        threshold,
+        "the triggering blow stops at the proc floor"
     );
     assert_eq!(
         fx.world.stats.get(hero).expect("stats").status_resist_bp,
@@ -310,24 +310,33 @@ fn aeon_disk_procs_below_70_pct_dispels_negates_both_ways_and_escalates_cd() {
     );
 
     // While Combo Breaker is active: 0 incoming AND 0 outgoing damage!
+    let hero_before = fx.world.health.get(hero).expect("hp").hp;
     let enemy_hp_before = fx.world.health.get(enemy).expect("enemy hp").hp;
     fx.world
         .push_hit(Some(enemy), hero, 300, DamageKind::Pure, None);
     fx.world
         .push_hit(Some(hero), enemy, 300, DamageKind::Pure, None);
     fx.world.step();
-    assert_eq!(
-        fx.world.health.get(hero).expect("hp").hp,
-        max_hp,
-        "0 incoming damage during Combo Breaker"
+    assert!(
+        fx.world.health.get(hero).expect("hp").hp >= hero_before,
+        "healing still applies during Combo Breaker"
     );
     assert_eq!(
         fx.world.health.get(enemy).expect("enemy hp").hp,
         enemy_hp_before,
         "0 outgoing damage during Combo Breaker"
     );
+}
 
-    // Expire Combo Breaker and clear cooldown, then trigger a second proc -> 125s CD.
+#[test]
+fn aeon_disk_cooldown_escalates_on_a_second_proc() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 200);
+    let (hero, enemy) = (fx.hero, fx.foe);
+    let slot = give_item(&mut fx.world, hero, ItemId::AEON_DISK);
+    let big_dmg = fx.world.stats.get(hero).unwrap().max_hp.to_int() * 2;
+    fx.world
+        .push_hit(Some(enemy), hero, big_dmg, DamageKind::Pure, None);
+    fx.world.step();
     fx.step(80);
     assert!(!fx.world.wears(hero, ModifierKind::ComboBreaker));
     fx.world.inventory.get_mut(hero).expect("bag").slots[slot]

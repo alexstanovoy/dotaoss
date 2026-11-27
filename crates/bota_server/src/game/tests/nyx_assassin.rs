@@ -500,31 +500,42 @@ fn spiked_carapace_preserves_barrier_and_reflects() {
         .unwrap()
         .charges;
     assert_eq!(nyx.damage_taken_bp, 6000);
-    for (attacker, kind) in [(golem, DamageKind::Magical), (f.foe, DamageKind::Physical)] {
-        let source = stats_of(&f.world, attacker);
-        let mitigated = bota_core::mitigate(200, kind, nyx.armor, nyx.magic_resist_bp) * 60 / 100;
-        let expected = bota_core::mitigate(
-            mitigated * 140 / 100,
-            kind,
-            source.armor,
-            source.magic_resist_bp,
-        );
-        f.world.push_hit(Some(attacker), f.hero, 200, kind, None);
-        let actual = (0..2)
-            .flat_map(|_| f.world.step())
-            .find_map(|event| match event.kind() {
-                EventKind::Damaged {
-                    target,
-                    amount,
-                    inflictor: Some(Inflictor::Ability(AbilityId::SPIKED_CARAPACE)),
-                    ..
-                } if target == wire_id(attacker) => Some(amount),
-                _ => None,
-            });
-        assert_eq!(actual, Some(expected));
-        assert!(f.has_effect(attacker, EffectId::STUNNED));
-    }
+    assert_carapace_reflects(&mut f, golem, DamageKind::Magical);
+    let foe = f.foe;
+    assert_carapace_reflects(&mut f, foe, DamageKind::Physical);
+    assert_carapace_preserved_barriers(&mut f, drops_before);
+}
 
+fn assert_carapace_reflects(f: &mut HeroTestFixture, attacker: Entity, kind: DamageKind) {
+    let nyx = stats_of(&f.world, f.hero);
+    let source = stats_of(&f.world, attacker);
+    let mitigated = bota_core::Damage::whole(200)
+        .mitigate(kind, nyx.armor, nyx.magic_resist_bp)
+        .percent(60)
+        .floor();
+    let expected = bota_core::mitigate(
+        mitigated * 140 / 100,
+        kind,
+        source.armor,
+        source.magic_resist_bp,
+    );
+    f.world.push_hit(Some(attacker), f.hero, 200, kind, None);
+    let actual = (0..2)
+        .flat_map(|_| f.world.step())
+        .find_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(Inflictor::Ability(AbilityId::SPIKED_CARAPACE)),
+                ..
+            } if target == wire_id(attacker) => Some(amount),
+            _ => None,
+        });
+    assert_eq!(actual, Some(expected));
+    assert!(f.has_effect(attacker, EffectId::STUNNED));
+}
+
+fn assert_carapace_preserved_barriers(f: &mut HeroTestFixture, drops_before: u8) {
     // Barrier must remain intact at 300!
     let remaining_barrier = f
         .world

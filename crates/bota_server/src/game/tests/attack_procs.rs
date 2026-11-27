@@ -1309,15 +1309,13 @@ fn illusion_taken(
 ) -> std::ops::RangeInclusive<i32> {
     let stats = world.stats.get(by).expect("derived");
     let amp = stats.damage_amp_bp(DamageKind::Physical);
+    let target = world.stats.get(on).expect("derived");
     let through = |raw: i32| {
-        let dealt = bota_core::amplify(raw * pct / 100, amp);
-        let taken = physical_on(world, on, dealt);
-        let share = world
-            .stats
-            .get(on)
-            .expect("derived")
-            .illusion_attack_taken_bp;
-        (i64::from(taken) * i64::from(share) / i64::from(rules::NOMINAL_BP)) as i32
+        bota_core::Damage::whole(raw * pct / 100)
+            .basis_points(amp)
+            .mitigate(DamageKind::Physical, target.armor, target.magic_resist_bp)
+            .basis_points(target.illusion_attack_taken_bp)
+            .floor()
     };
     let (low, high) = (stats.damage, stats.damage + stats.damage_spread);
     through(low)..=through(high)
@@ -1360,7 +1358,13 @@ fn an_illusions_phantom_critical_lands_its_weakened_magic() {
     let stats = *world.stats.get(illusion).expect("derived");
     let amp = stats.attack_rider_amp_bp(DamageKind::Magical);
     assert!(amp < rules::NOMINAL_BP, "an illusion's magic is weakened");
-    let magic = |raw: i32| magical_on(&world, enemy, bota_core::amplify(raw * 50 / 100, amp));
+    let target = world.stats.get(enemy).expect("derived");
+    let magic = |raw: i32| {
+        bota_core::Damage::whole(raw * 50 / 100)
+            .basis_points(amp)
+            .mitigate(DamageKind::Magical, target.armor, target.magic_resist_bp)
+            .floor()
+    };
     let span = magic(stats.damage)..=magic(stats.damage + stats.damage_spread);
     let all = attack_until(&mut world, illusion, enemy, 20).blows;
     let brooch = Some(Inflictor::Item(ItemId::REVENANTS_BROOCH));
@@ -1460,10 +1464,12 @@ fn an_illusions_vanguard_blocks_attacks_on_its_own_run() {
     let mut run = Prd::new(&world, illusion, 128, C60);
     let stats = world.stats.get(enemy).expect("derived");
     let (low, high) = (stats.damage, stats.damage + stats.damage_spread);
+    let target = world.stats.get(illusion).expect("derived");
     let taken = |raw: i32| {
-        let share = world.stats.get(illusion).expect("derived").damage_taken_bp;
-        let through = physical_on(&world, illusion, raw);
-        (i64::from(through) * i64::from(share) / i64::from(rules::NOMINAL_BP)) as i32
+        bota_core::Damage::whole(raw)
+            .mitigate(DamageKind::Physical, target.armor, target.magic_resist_bp)
+            .basis_points(target.damage_taken_bp)
+            .floor()
     };
     let (plain, blocked) = (taken(low)..=taken(high), taken(low - 50)..=taken(high - 50));
     assert!(blocked.end() < plain.start(), "{blocked:?} {plain:?}");

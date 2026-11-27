@@ -774,38 +774,10 @@ impl World {
         kind: bota_proto::DamageKind,
         inflictor: Option<Inflictor>,
     ) {
-        self.hits.push_back(Hit {
-            proc: None,
-            blockable_source_team: None,
-            source,
-            inflictor,
-            target,
-            amount,
-            kind,
-            damage_amp_bp: bota_core::rules::NOMINAL_BP,
-            attack: false,
-            spell: false,
-            striker: None,
-            pierces: false,
-            uphill: false,
-            effect: crate::game::HitEffect::None,
-            laid: crate::game::Laid::NONE,
-            removal: false,
-            spares: false,
-            reflected: true,
-            pierces_immunity: false,
-            riders: crate::game::Riders::NONE,
-            category: crate::game::Category::Plain,
-            no_lifesteal: false,
-            chaos_strike: false,
-            vendetta: None,
-            tidebringer: None,
-        });
+        self.queue_reflected_hit(source, target, amount, kind, inflictor, false);
     }
 
-    /// Non-lethal reflected damage (Dota's `DOTA_DAMAGE_FLAG_REFLECTION` +
-    /// `NO_SPELL_AMPLIFICATION` + `NO_SPELL_LIFESTEAL` + `NON_LETHAL`): used by
-    /// Queen of Pain's Scream of Pain self-reflection.
+    /// Non-lethal reflection, used by Queen of Pain's Scream of Pain self-reflection.
     pub(crate) fn push_sparing_reflected_hit(
         &mut self,
         source: Option<Entity>,
@@ -814,33 +786,30 @@ impl World {
         kind: bota_proto::DamageKind,
         inflictor: Option<Inflictor>,
     ) {
-        self.hits.push_back(Hit {
-            proc: None,
-            blockable_source_team: None,
+        self.queue_reflected_hit(source, target, amount, kind, inflictor, true);
+    }
+
+    fn queue_reflected_hit(
+        &mut self,
+        source: Option<Entity>,
+        target: Entity,
+        amount: i32,
+        kind: bota_proto::DamageKind,
+        inflictor: Option<Inflictor>,
+        spares: bool,
+    ) {
+        let mut hit = Hit::spell(
             source,
             inflictor,
             target,
             amount,
             kind,
-            damage_amp_bp: bota_core::rules::NOMINAL_BP,
-            attack: false,
-            spell: false,
-            striker: None,
-            pierces: false,
-            uphill: false,
-            effect: crate::game::HitEffect::None,
-            laid: crate::game::Laid::NONE,
-            removal: false,
-            spares: true,
-            reflected: true,
-            pierces_immunity: false,
-            riders: crate::game::Riders::NONE,
-            category: crate::game::Category::Plain,
-            no_lifesteal: false,
-            chaos_strike: false,
-            vendetta: None,
-            tidebringer: None,
-        });
+            bota_core::rules::NOMINAL_BP,
+        )
+        .with_reactive();
+        hit.spell = false;
+        hit.spares = spares;
+        self.hits.push_back(hit);
     }
 
     /// Lays on the queue a blow of `kind` that never takes the last point

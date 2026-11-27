@@ -226,6 +226,35 @@ fn blade_mail_reflects_damage_with_no_infinite_loop_when_both_active() {
 }
 
 #[test]
+fn reactive_magical_damage_triggers_neither_blade_mail_nor_spell_lifesteal() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 120);
+    give_item(&mut fx.world, fx.hero, 0, "item_blade_mail");
+    give_item(&mut fx.world, fx.foe, 0, "item_blade_mail");
+    give_item(&mut fx.world, fx.foe, 1, "item_bloodstone");
+    full_mana(&mut fx.world, fx.hero);
+    full_mana(&mut fx.world, fx.foe);
+    use_item(&mut fx, 0, 0, Target::None);
+    use_item(&mut fx, 1, 0, Target::None);
+    fx.world.health.get_mut(fx.foe).unwrap().hp = Fixed::from_int(300);
+    let source_before = fx.hp(fx.foe);
+    let target_before = fx.hp(fx.hero);
+    fx.world.hits.push_back(
+        Hit::spell(
+            Some(fx.foe),
+            None,
+            fx.hero,
+            200,
+            DamageKind::Magical,
+            rules::NOMINAL_BP,
+        )
+        .with_reactive(),
+    );
+    fx.step(2);
+    assert!(fx.hp(fx.hero) < target_before);
+    assert!((fx.hp(fx.foe) - source_before).to_int().abs() <= 1);
+}
+
+#[test]
 fn bloodstone_aura_amplifies_spell_damage_and_active_boosts_spell_lifesteal() {
     let mut fx = HeroTestFixture::new(HeroId::LION, 400);
     give_item(&mut fx.world, fx.hero, 0, "item_bloodstone");

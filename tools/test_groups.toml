@@ -383,6 +383,7 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
 name = "game_combat"
 about = "attacks and blows, evasion and piercing, who a unit fights, illusions"
 paths = [
+    "crates/bota_server/src/game/systems/hitting.rs",
     "crates/bota_server/src/game/components/hit.rs",
     "crates/bota_server/src/game/tests/attacks.rs",
     "crates/bota_server/src/game/tests/attack_classes.rs",
@@ -394,6 +395,7 @@ paths = [
     "crates/bota_server/src/game/systems/tests/actions.rs",
 ]
 tests = [{ crate = "bota_server", target = "lib", filters = [
+    "game::systems::hitting::tests::",
     "game::tests::attacks::",
     "game::tests::attack_classes::",
     "game::tests::aggro_view::",

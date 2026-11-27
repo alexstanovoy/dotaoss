@@ -49,7 +49,7 @@ pub struct Hit {
     /// damage): held to that after every amplification and cut, so no
     /// amplification makes it lethal.
     pub spares: bool,
-    /// Non-reflecting / reflected damage (`DOTA_DAMAGE_FLAG_REFLECTION` or
+    /// The REACTIVE damage flag (`DOTA_DAMAGE_FLAG_REFLECTION` or
     /// ward-owned attack): never reflects damage back to `source` and never
     /// triggers hero-owned attack/spell lifesteal or on-attack procs.
     pub reflected: bool,
@@ -114,6 +114,19 @@ impl Hit {
         }
     }
 
+    pub const fn structure_class_pct(self) -> Option<i32> {
+        match self.effect {
+            HitEffect::CreepBuildingAttack { class_pct } => Some(class_pct),
+            _ => self.laid.structure_class_pct,
+        }
+    }
+
+    pub const fn with_reactive(mut self) -> Self {
+        self.reflected = true;
+        self.no_lifesteal = true;
+        self
+    }
+
     pub const fn with_effect(mut self, effect: HitEffect) -> Self {
         self.effect = effect;
         self
@@ -143,6 +156,8 @@ pub struct Laid {
     pub potency: ItemPotency,
     /// Separate non-cooldown-gated magic resistance reduction item laid on this attack (Parasma).
     pub mr_item: Option<ItemId>,
+    /// Captured class coefficient when a structure attack carries another effect.
+    pub(crate) structure_class_pct: Option<i32>,
 }
 
 impl Laid {
@@ -154,6 +169,7 @@ impl Laid {
             items: [None; rules::INVENTORY_SLOTS],
             potency,
             mr_item: None,
+            structure_class_pct: None,
         }
     }
 
@@ -192,6 +208,10 @@ impl StateHash for Laid {
         if let Some(mr) = self.mr_item {
             (u16::MAX - 1).state_hash(fnv);
             mr.0.state_hash(fnv);
+        }
+        if let Some(class_pct) = self.structure_class_pct {
+            (u16::MAX - 2).state_hash(fnv);
+            class_pct.state_hash(fnv);
         }
     }
 }
@@ -312,7 +332,7 @@ pub enum HitEffect {
     None,
     /// The hit amount is expressed in raw fixed-point health.
     FractionalDamage,
-    /// Unscaled lane-creep attack damage against a structure, rounded after mitigation.
+    /// Unscaled attack damage against a structure, rounded after mitigation.
     CreepBuildingAttack {
         class_pct: i32,
     },

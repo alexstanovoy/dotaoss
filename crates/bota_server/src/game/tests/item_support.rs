@@ -590,12 +590,13 @@ fn pipe_barrier_mitigates_magic_ignores_physical_and_protects_towers() {
 
     let hp = a.hp(1);
     a.damage(1, Target::None, 100, DamageKind::Magical);
-    let reduced = bota_core::mitigate(
-        100,
-        DamageKind::Magical,
-        a.stats(1).armor,
-        a.stats(1).magic_resist_bp,
-    );
+    let reduced = bota_core::Damage::whole(100)
+        .mitigate(
+            DamageKind::Magical,
+            a.stats(1).armor,
+            a.stats(1).magic_resist_bp,
+        )
+        .ceil();
     assert_eq!(
         (full - a.stacks(1, bid).unwrap(), a.hp(1)),
         (reduced as u32, hp)
@@ -1153,19 +1154,21 @@ fn illusion_attacks_keep_share_while_mkb_pierce_uses_illusion_value() {
         ))
     );
     assert!(!physical.is_empty());
-    let mit_p = |d| {
-        bota_core::mitigate(
-            bota_core::amplify(d, bota_core::ILLUSION_DEALT_BP),
-            DamageKind::Physical,
-            tgt_st.armor,
-            tgt_st.magic_resist_bp,
-        )
+    let expected = illusion_physical_range(il_st, tgt_st);
+    assert!(physical.iter().all(|d| expected.contains(d)));
+}
+
+fn illusion_physical_range(
+    attacker: crate::game::Stats,
+    target: crate::game::Stats,
+) -> std::ops::RangeInclusive<i32> {
+    let mit_p = |damage| {
+        bota_core::Damage::whole(damage)
+            .basis_points(bota_core::ILLUSION_DEALT_BP)
+            .mitigate(DamageKind::Physical, target.armor, target.magic_resist_bp)
+            .floor()
     };
-    assert!(
-        physical
-            .iter()
-            .all(|d| (mit_p(il_st.damage)..=mit_p(il_st.damage + il_st.damage_spread)).contains(d))
-    );
+    mit_p(attacker.damage)..=mit_p(attacker.damage + attacker.damage_spread)
 }
 
 // 10. Crella's Crozier (restoration redirect, movement steal, ghost, refresh/expiry)

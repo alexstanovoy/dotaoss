@@ -52,26 +52,105 @@ pub const fn magic_resist_bp(shown: Fixed) -> i32 {
 /// Damage after armor or magic resistance.
 #[inline]
 pub fn mitigate(amount: i32, kind: DamageKind, armor: Fixed, magic_resist_bp: i32) -> i32 {
+    let (numerator, denominator) = mitigation_ratio(kind, armor, magic_resist_bp);
+    saturate(i64::from(amount) * numerator / denominator)
+}
+
+/// Nonnegative Q32.16 damage. Its whole part spans the range of a positive hit packet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Damage(i64);
+
+impl Damage {
+    pub const ZERO: Self = Self(0);
+    const SCALE: i64 = Fixed::ONE.raw as i64;
+    const MAX_RAW: i64 = i32::MAX as i64 * Self::SCALE;
+
+    pub fn whole(amount: i32) -> Self {
+        Self(i64::from(amount.max(0)) * Self::SCALE)
+    }
+
+    pub fn fixed(amount: Fixed) -> Self {
+        Self(i64::from(amount.raw.max(0)))
+    }
+
+    pub fn floor(self) -> i32 {
+        (self.0 / Self::SCALE) as i32
+    }
+
+    pub fn ceil(self) -> i32 {
+        ((self.0 + Self::SCALE - 1) / Self::SCALE) as i32
+    }
+
+    pub fn health(self) -> Fixed {
+        Fixed {
+            raw: saturate(self.0),
+        }
+    }
+
+    pub fn saturating_add(self, other: Self) -> Self {
+        Self((self.0 + other.0).min(Self::MAX_RAW))
+    }
+
+    pub fn subtract(self, other: Self) -> Self {
+        Self((self.0 - other.0).max(0))
+    }
+
+    pub fn ratio(self, numerator: i64, denominator: i64) -> Self {
+        assert!(denominator > 0);
+        let numerator = numerator.max(0);
+        if numerator == denominator {
+            return self;
+        }
+        if let Some(product) = self.0.checked_mul(numerator) {
+            return Self((product / denominator).min(Self::MAX_RAW));
+        }
+        let raw = i128::from(self.0) * i128::from(numerator) / i128::from(denominator);
+        Self(raw.min(i128::from(Self::MAX_RAW)) as i64)
+    }
+
+    pub fn percent(self, percent: i32) -> Self {
+        self.ratio(i64::from(percent), 100)
+    }
+
+    pub fn basis_points(self, bp: i32) -> Self {
+        self.ratio(i64::from(bp), i64::from(rules::NOMINAL_BP))
+    }
+
+    pub fn mitigate(self, kind: DamageKind, armor: Fixed, magic_resist_bp: i32) -> Self {
+        let (numerator, denominator) = mitigation_ratio(kind, armor, magic_resist_bp);
+        self.ratio(numerator, denominator)
+    }
+
+    /// Keeps the share of this amount that survived proportional reductions.
+    pub fn remaining_share(self, left: Self, before: Self) -> Self {
+        if before == Self::ZERO {
+            return Self::ZERO;
+        }
+        self.ratio(left.0, before.0)
+    }
+}
+
+fn mitigation_ratio(kind: DamageKind, armor: Fixed, magic_resist_bp: i32) -> (i64, i64) {
     match kind {
         DamageKind::Physical => {
-            // Dota's curve: `1 / (1 + 0.06 a)` above zero, `2 - 1 / (1 + 0.06 |a|)`
-            // below it.
-            let whole = i64::from(Fixed::ONE.raw);
+            // Dota's curve: 1 / (1 + 0.06 a) above zero, 2 - 1 / (1 + 0.06 |a|) below it.
+            let unit = 100 * i64::from(Fixed::ONE.raw);
             let scaled = i64::from(rules::ARMOR_SCALE) * i64::from(armor.raw).abs();
-            let den = 100 * whole + scaled;
-            let num = if armor < Fixed::ZERO {
-                den + scaled
+            let denominator = unit + scaled;
+            let numerator = if armor < Fixed::ZERO {
+                denominator + scaled
             } else {
-                100 * whole
+                unit
             };
-            saturate(i64::from(amount) * num / den)
+            (numerator, denominator)
         }
         DamageKind::Magical => {
-            let let_through = (rules::NOMINAL_BP - magic_resist_bp)
+            let let_through = rules::NOMINAL_BP
+                .saturating_sub(magic_resist_bp)
                 .clamp(0, rules::NOMINAL_BP - rules::MIN_MAGIC_RESIST_BP);
-            saturate(i64::from(amount) * i64::from(let_through) / i64::from(rules::NOMINAL_BP))
+            (i64::from(let_through), i64::from(rules::NOMINAL_BP))
         }
-        DamageKind::Pure => amount,
+        DamageKind::Pure => (1, 1),
     }
 }
 

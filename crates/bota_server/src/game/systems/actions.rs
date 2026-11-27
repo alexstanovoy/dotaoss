@@ -66,6 +66,43 @@ pub(super) struct Swing {
     pub(super) tidebringer: Option<crate::game::TidebringerStrike>,
 }
 
+struct SwingSetup {
+    forced_effect: Option<HitEffect>,
+    meld_effect: Option<HitEffect>,
+    forced_tidebringer: Option<crate::game::TidebringerStrike>,
+    wind_walk_stun_ticks: u16,
+    vendetta: Option<VendettaStrike>,
+    shadow_realm: Option<(i32, i32)>,
+    potency: ItemPotency,
+}
+
+struct MainSwing {
+    swing: Swing,
+    damage: i32,
+    effect: HitEffect,
+    shredder_extra: u8,
+    split: Option<super::strike::SplitShot>,
+    accurate: bool,
+}
+
+fn wind_walk_effect(effect: HitEffect, wind_walk_stun_ticks: u16) -> HitEffect {
+    if wind_walk_stun_ticks > 0 {
+        match effect {
+            HitEffect::BountyHunterStrike { jinada_level, .. } => HitEffect::BountyHunterStrike {
+                jinada_level,
+                wind_walk_stun_ticks,
+            },
+            HitEffect::None => HitEffect::BountyHunterStrike {
+                jinada_level: None,
+                wind_walk_stun_ticks,
+            },
+            other => other,
+        }
+    } else {
+        effect
+    }
+}
+
 /// How long an ability or an item holds the body: `point` and `backswing` in
 /// milliseconds, `duration` in ticks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1831,6 +1868,27 @@ impl World {
         });
         let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
         let backstab_bonus = self.apply_item_backstab(attacker, on, invis_strike, potency);
+        let setup = SwingSetup {
+            forced_effect,
+            meld_effect,
+            forced_tidebringer,
+            wind_walk_stun_ticks,
+            vendetta: vendetta_strike,
+            shadow_realm,
+            potency,
+        };
+        let damage = self.roll_swing_damage(attacker, on, stats, backstab_bonus);
+        let main = self.prepare_main_swing(attacker, on, stats, damage, &setup);
+        self.release_main_swing(attacker, on, stats, main);
+    }
+
+    fn roll_swing_damage(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        stats: &Stats,
+        backstab_bonus: i32,
+    ) -> i32 {
         // What is carried against creeps is worth nothing against anything else.
         let forest_pct = self.spirit_of_the_forest_pct(attacker, on);
         let mut damage = stats.damage
@@ -1860,7 +1918,17 @@ impl World {
         } else {
             damage
         };
-        damage += self.boomstick_bonus_damage(attacker, on, damage);
+        damage + self.boomstick_bonus_damage(attacker, on, damage)
+    }
+
+    fn prepare_main_swing(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        stats: &Stats,
+        mut damage: i32,
+        setup: &SwingSetup,
+    ) -> MainSwing {
         let mut shredder_extra: u8 = 0;
         let mut shredder_effect: Option<HitEffect> = None;
         if let Some((shred_dmg, armor_tenths, armor_ticks, extra)) =
@@ -1877,7 +1945,7 @@ impl World {
         let class_pct = self.class_pct_of(attacker, on);
         let mut boost = self.boost_of(attacker, on, stats);
         let mut walrus_effect: Option<HitEffect> = None;
-        if forced_effect.is_none()
+        if setup.forced_effect.is_none()
             && shredder_effect.is_none()
             && let Some((wp_bonus, wp_crit, wp_air)) = self.maybe_trigger_walrus_punch(attacker, on)
         {
@@ -1889,6 +1957,48 @@ impl World {
             boost.accurate = true;
             walrus_effect = Some(HitEffect::WalrusPunch { air_ticks: wp_air });
         }
+        let riders = self.main_swing_riders(
+            attacker,
+            on,
+            stats,
+            (damage, class_pct),
+            boost,
+            setup.shadow_realm,
+        );
+        let (swing, damage, effect) = self.make_main_swing(
+            attacker,
+            on,
+            stats,
+            damage,
+            (class_pct, boost, riders),
+            (setup, shredder_effect, walrus_effect),
+        );
+        if let HitEffect::SearingArrows {
+            bonus_damage,
+            multishot: true,
+        } = effect
+        {
+            self.searing_multishot(attacker, on, bonus_damage);
+        }
+        MainSwing {
+            swing,
+            damage,
+            effect,
+            shredder_extra,
+            split: boost.split,
+            accurate: boost.accurate,
+        }
+    }
+
+    fn main_swing_riders(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        stats: &Stats,
+        (damage, class_pct): (i32, i32),
+        boost: super::strike::Boost,
+        shadow_realm: Option<(i32, i32)>,
+    ) -> Riders {
         let mut riders = Riders::NONE;
         riders.shadow_realm = shadow_realm;
         // A critical strike landed as magic deals its share of the swing on top, amplified as
@@ -1909,41 +2019,46 @@ impl World {
             });
         }
         self.phase_shift_attack_rider(attacker, on, stats, &mut riders);
-        // A split shot's swing deals its base damage on top of a plain swing's.
+        riders
+    }
+
+    fn make_main_swing(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        stats: &Stats,
+        mut damage: i32,
+        (class_pct, boost, riders): (i32, super::strike::Boost, Riders),
+        (setup, shredder_effect, walrus_effect): (
+            &SwingSetup,
+            Option<HitEffect>,
+            Option<HitEffect>,
+        ),
+    ) -> (Swing, i32, HitEffect) {
         let split_base = boost.split.map_or(0, |shot| shot.base_damage);
         let striker = self.striker_of(attacker, on, stats.projectile_speed.is_some());
-        let mut effect = forced_effect
-            .or(meld_effect)
-            .or(shredder_effect)
-            .or(walrus_effect)
-            .unwrap_or_else(|| self.attack_effect(attacker, on));
-        if boost.ignore_base_armor {
-            effect = match effect {
-                HitEffect::FrostArrows { level, scepter, .. } => HitEffect::FrostArrows {
-                    level,
-                    scepter,
-                    ignore_base_armor: true,
-                },
-                HitEffect::None => HitEffect::Marksmanship,
-                other => other,
-            };
-        }
-        if let HitEffect::SearingArrows { bonus_damage, .. } = effect {
-            damage += bonus_damage;
-            self.coordinate_skeleton_archers(attacker, on);
-        }
-        let potency = self.quiver_potency(attacker, effect, potency);
-        let laid = self.laid_by(attacker, on, potency);
+        let effect = self.select_attack_effect(
+            attacker,
+            on,
+            &mut damage,
+            (setup, shredder_effect, walrus_effect),
+            boost.ignore_base_armor,
+        );
+        let potency = self.quiver_potency(attacker, effect, setup.potency);
+        let mut laid = self.laid_by(attacker, on, potency);
         let laid_true_strike = super::item_wave_b::laid_has_true_strike(&laid);
-        let tidebringer = forced_tidebringer
+        let tidebringer = setup
+            .forced_tidebringer
             .or_else(|| self.prepare_tidebringer(attacker, on, false))
             .map(|tide| tide.scaled(damage + split_base, boost.crit_pct, class_pct));
         let raw_damage = (damage + split_base) * boost.crit_pct / 100 + boost.marksmanship_bonus;
+        let hit_effect = wind_walk_effect(effect, setup.wind_walk_stun_ticks);
         let (classed_damage, damage_effect) =
-            self.class_attack_damage(attacker, on, raw_damage, class_pct, effect);
+            self.class_attack_damage(on, raw_damage, class_pct, hit_effect, &mut laid);
+        let proc_pct = if self.structure(on) { 100 } else { class_pct };
         let swing = Swing {
             proc: boost.proc.map(|proc| crate::game::AttackProc {
-                bonus_damage: proc.bonus_damage * class_pct / 100,
+                bonus_damage: proc.bonus_damage * proc_pct / 100,
                 ..proc
             }),
             striker,
@@ -1959,48 +2074,68 @@ impl World {
                 || boost.chain.is_some()
                 || laid_true_strike
                 || self.normal_punch_ready(attacker, on)
-                || vendetta_strike.is_some()
-                || meld_effect.is_some(),
+                || setup.vendetta.is_some()
+                || setup.meld_effect.is_some(),
             pierced: self.roll_pierces(attacker, on, stats, class_pct, potency),
             physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
             // The magic riding with a swing (a pierce's) takes spell amplification as a spell's.
             // Pierce stocks a separate base value for illusions.
             magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
-            effect: if wind_walk_stun_ticks > 0 {
-                match effect {
-                    HitEffect::BountyHunterStrike { jinada_level, .. } => {
-                        HitEffect::BountyHunterStrike {
-                            jinada_level,
-                            wind_walk_stun_ticks,
-                        }
-                    }
-                    HitEffect::None => HitEffect::BountyHunterStrike {
-                        jinada_level: None,
-                        wind_walk_stun_ticks,
-                    },
-                    other => other,
-                }
-            } else {
-                damage_effect
-            },
+            effect: damage_effect,
             laid,
             riders,
             no_lifesteal: false,
             chaos_strike: boost.chaos_strike,
-            vendetta: vendetta_strike,
+            vendetta: setup.vendetta,
             tidebringer,
         };
-        if let HitEffect::SearingArrows {
-            bonus_damage,
-            multishot: true,
-        } = effect
-        {
-            self.searing_multishot(attacker, on, bonus_damage);
+        (swing, damage, effect)
+    }
+
+    fn select_attack_effect(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        damage: &mut i32,
+        (setup, shredder, walrus): (&SwingSetup, Option<HitEffect>, Option<HitEffect>),
+        ignore_base_armor: bool,
+    ) -> HitEffect {
+        let mut effect = setup
+            .forced_effect
+            .or(setup.meld_effect)
+            .or(shredder)
+            .or(walrus)
+            .unwrap_or_else(|| self.attack_effect(attacker, on));
+        if ignore_base_armor {
+            effect = match effect {
+                HitEffect::FrostArrows { level, scepter, .. } => HitEffect::FrostArrows {
+                    level,
+                    scepter,
+                    ignore_base_armor: true,
+                },
+                HitEffect::None => HitEffect::Marksmanship,
+                other => other,
+            };
         }
+        if let HitEffect::SearingArrows { bonus_damage, .. } = effect {
+            *damage += bonus_damage;
+            self.coordinate_skeleton_archers(attacker, on);
+        }
+        effect
+    }
+
+    fn release_main_swing(&mut self, attacker: Entity, on: Entity, stats: &Stats, main: MainSwing) {
+        let MainSwing {
+            swing,
+            damage,
+            shredder_extra,
+            ..
+        } = &main;
+        let damage = *damage;
         match stats.projectile_speed {
             None => {
                 let echo_second = self.trigger_echo_strike(attacker, on);
-                self.strike_home(attacker, on, swing);
+                self.strike_home(attacker, on, main.swing);
                 if echo_second {
                     self.perform_instant_attack(super::strike::InstantAttackSpec {
                         roll_damage: true,
@@ -2011,86 +2146,130 @@ impl World {
             }
             Some(speed) => {
                 self.throw_at(attacker, on, swing.clone(), speed);
-                if shredder_extra > 0 {
-                    self.fire_lil_shredder_extra_targets(
-                        attacker,
-                        on,
-                        shredder_extra,
-                        swing.clone(),
-                        speed,
-                    );
-                }
+                self.fire_lil_shredder_extra_targets(
+                    attacker,
+                    on,
+                    *shredder_extra,
+                    swing.clone(),
+                    speed,
+                );
                 self.maybe_trigger_gunslinger(attacker, on);
                 self.trigger_flak_cannon(attacker, on, damage, stats);
                 self.trigger_medusa_split_shot(attacker, on, *stats, speed);
-                for extra in self.multishot_targets(attacker, on, stats) {
-                    let share = self.class_pct_on(attacker, extra);
-                    let shot = Swing {
-                        proc: None,
-                        damage: damage * share / 100,
-                        category: Category::Plain,
-                        riders: Riders::NONE,
-                        vendetta: None,
-                        tidebringer: None,
-                        effect: if matches!(effect, HitEffect::SearingArrows { .. }) {
-                            HitEffect::None
-                        } else {
-                            effect
-                        },
-                        ..swing.clone()
-                    };
-                    self.throw_at(attacker, extra, shot, speed);
-                }
-                // A split shot's extra missiles deal their share of a plain swing and carry
-                // nothing else of it ("do not trigger on hit effects").
-                if let Some(split) = boost.split {
-                    for extra in self.split_targets(attacker, on, stats, split) {
-                        let share = self.class_pct_of(attacker, extra);
-                        let shot = Swing {
-                            striker: swing.striker,
-                            damage: (split.base_damage + damage * split.pct / 100) * share / 100,
-                            category: Category::Plain,
-                            accurate: boost.accurate,
-                            pierced: Vec::new(),
-                            physical_amp_bp: swing.physical_amp_bp,
-                            magical_amp_bp: swing.magical_amp_bp,
-                            effect: HitEffect::None,
-                            laid: Laid::NONE,
-                            proc: None,
-                            riders: Riders::NONE,
-                            no_lifesteal: false,
-                            chaos_strike: false,
-                            vendetta: None,
-                            tidebringer: None,
-                        };
-                        self.throw_at(attacker, extra, shot, speed);
-                    }
-                }
+                self.fire_extra_swings(attacker, on, stats, main, speed);
             }
         }
     }
 
-    fn class_attack_damage(
-        &self,
+    fn fire_extra_swings(
+        &mut self,
         attacker: Entity,
+        on: Entity,
+        stats: &Stats,
+        main: MainSwing,
+        speed: Fixed,
+    ) {
+        let MainSwing {
+            swing,
+            damage,
+            effect,
+            ..
+        } = &main;
+        let damage = *damage;
+        let effect = *effect;
+        for extra in self.multishot_targets(attacker, on, stats) {
+            let share = self.class_pct_on(attacker, extra);
+            let mut laid = swing.laid;
+            laid.structure_class_pct = self.structure(extra).then_some(share);
+            let shot = Swing {
+                laid,
+                proc: None,
+                damage: if laid.structure_class_pct.is_some() {
+                    damage
+                } else {
+                    damage * share / 100
+                },
+                category: Category::Plain,
+                riders: Riders::NONE,
+                vendetta: None,
+                tidebringer: None,
+                effect: if matches!(effect, HitEffect::SearingArrows { .. }) {
+                    HitEffect::None
+                } else {
+                    effect
+                },
+                ..swing.clone()
+            };
+            self.throw_at(attacker, extra, shot, speed);
+        }
+        self.fire_split_swings(attacker, on, stats, &main, speed);
+    }
+
+    fn fire_split_swings(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        stats: &Stats,
+        main: &MainSwing,
+        speed: Fixed,
+    ) {
+        let MainSwing {
+            swing,
+            damage,
+            split,
+            accurate,
+            ..
+        } = main;
+        // A split shot's extra missiles deal their share of a plain swing and carry
+        // nothing else of it ("do not trigger on hit effects").
+        if let Some(split) = split {
+            for extra in self.split_targets(attacker, on, stats, *split) {
+                let share = self.class_pct_of(attacker, extra);
+                let mut laid = Laid::NONE;
+                laid.structure_class_pct = self.structure(extra).then_some(share);
+                let raw = split.base_damage + *damage * split.pct / 100;
+                let shot = Swing {
+                    striker: swing.striker,
+                    damage: if laid.structure_class_pct.is_some() {
+                        raw
+                    } else {
+                        raw * share / 100
+                    },
+                    category: Category::Plain,
+                    accurate: *accurate,
+                    pierced: Vec::new(),
+                    physical_amp_bp: swing.physical_amp_bp,
+                    magical_amp_bp: swing.magical_amp_bp,
+                    effect: HitEffect::None,
+                    laid,
+                    proc: None,
+                    riders: Riders::NONE,
+                    no_lifesteal: false,
+                    chaos_strike: false,
+                    vendetta: None,
+                    tidebringer: None,
+                };
+                self.throw_at(attacker, extra, shot, speed);
+            }
+        }
+    }
+
+    pub(super) fn class_attack_damage(
+        &self,
         target: Entity,
         damage: i32,
         class_pct: i32,
         effect: HitEffect,
+        laid: &mut Laid,
     ) -> (i32, HitEffect) {
-        if effect == HitEffect::None
-            && self
-                .kind
-                .get(attacker)
-                .is_some_and(|&kind| bota_core::kind_def(kind).lane_creep)
-            && self
-                .kind
-                .get(target)
-                .is_some_and(|&kind| bota_core::kind_def(kind).structure)
-        {
+        if !self.structure(target) {
+            return (damage * class_pct / 100, effect);
+        }
+        if effect == HitEffect::None {
             (damage, HitEffect::CreepBuildingAttack { class_pct })
         } else {
-            (damage * class_pct / 100, effect)
+            laid.structure_class_pct = Some(class_pct);
+            (damage, effect)
         }
     }
 

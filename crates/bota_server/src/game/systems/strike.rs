@@ -310,9 +310,16 @@ impl World {
                 Some(spec.attacker),
                 Some(inflictor),
                 spec.target,
-                base_damage * class_pct / 100,
+                base_damage,
                 DamageKind::Physical,
                 stats.spell_damage_amp_bp(DamageKind::Physical),
+            );
+            (hit.amount, hit.effect) = self.class_attack_damage(
+                spec.target,
+                base_damage,
+                class_pct,
+                HitEffect::None,
+                &mut hit.laid,
             );
             hit.pierces = spec.true_strike && spec.can_miss;
             self.hits.push_back(hit);
@@ -397,46 +404,47 @@ impl World {
         class_pct: i32,
         soldier: bool,
     ) -> Swing {
+        if !spec.proc_modifiers {
+            return self.plain_instant_swing(spec, stats, base_damage, class_pct);
+        }
         let ranged = spec.projectile_speed.is_some() || stats.projectile_speed.is_some();
         let striker = self.striker_of(spec.attacker, spec.target, ranged);
         let force_accurate = spec.true_strike || !spec.can_miss;
-
-        if !spec.proc_modifiers {
-            return Self::plain_instant_swing(
-                spec.hit_effect,
-                stats,
-                base_damage * class_pct / 100,
-                striker,
-                force_accurate,
-            );
-        }
         let effect = if spec.hit_effect == HitEffect::None {
             self.autocast_quiver(spec.attacker, spec.target)
         } else {
             spec.hit_effect
         };
-        let base_potency = spec.item_potency.unwrap_or_else(|| {
-            let base = self.item_potency(spec.attacker);
-            self.backstab_potency(spec.attacker, spec.target, base)
-        });
-        let potency = self.quiver_potency(spec.attacker, effect, base_potency);
+        let potency = self.instant_attack_potency(spec, effect);
         let boost =
             self.boost_with_potency(spec.attacker, spec.target, stats, spec.is_dagger, potency);
         let mut riders = Self::instant_attack_riders(&boost, stats, base_damage, class_pct);
         self.phase_shift_attack_rider(spec.attacker, spec.target, stats, &mut riders);
-        let laid = self.laid_by(spec.attacker, spec.target, potency);
+        let mut laid = self.laid_by(spec.attacker, spec.target, potency);
         let laid_true_strike = super::item_wave_b::laid_has_true_strike(&laid);
         let pierced = self.roll_pierces(spec.attacker, spec.target, stats, class_pct, potency);
         let (crit_pct, critical) = Self::instant_attack_crit(spec, &boost);
         let tidebringer =
             self.instant_tidebringer(spec, (base_damage, crit_pct, class_pct), soldier);
+        let (damage, effect) = self.class_attack_damage(
+            spec.target,
+            base_damage * crit_pct / 100,
+            class_pct,
+            effect,
+            &mut laid,
+        );
+        let proc_pct = if self.structure(spec.target) {
+            100
+        } else {
+            class_pct
+        };
         Swing {
             proc: boost.proc.map(|proc| crate::game::AttackProc {
-                bonus_damage: proc.bonus_damage * class_pct / 100,
+                bonus_damage: proc.bonus_damage * proc_pct / 100,
                 ..proc
             }),
             striker,
-            damage: base_damage * crit_pct / 100 * class_pct / 100,
+            damage,
             category: if critical {
                 Category::Critical
             } else {
@@ -456,6 +464,18 @@ impl World {
         }
     }
 
+    fn instant_attack_potency(
+        &self,
+        spec: InstantAttackSpec,
+        effect: HitEffect,
+    ) -> bota_core::ItemPotency {
+        let base_potency = spec.item_potency.unwrap_or_else(|| {
+            let base = self.item_potency(spec.attacker);
+            self.backstab_potency(spec.attacker, spec.target, base)
+        });
+        self.quiver_potency(spec.attacker, effect, base_potency)
+    }
+
     fn instant_tidebringer(
         &mut self,
         spec: InstantAttackSpec,
@@ -472,12 +492,18 @@ impl World {
     }
 
     fn plain_instant_swing(
-        effect: HitEffect,
+        &self,
+        spec: InstantAttackSpec,
         stats: &Stats,
         damage: i32,
-        striker: bota_core::Striker,
-        accurate: bool,
+        class_pct: i32,
     ) -> Swing {
+        let ranged = spec.projectile_speed.is_some() || stats.projectile_speed.is_some();
+        let striker = self.striker_of(spec.attacker, spec.target, ranged);
+        let accurate = spec.true_strike || !spec.can_miss;
+        let mut laid = Laid::NONE;
+        let (damage, effect) =
+            self.class_attack_damage(spec.target, damage, class_pct, spec.hit_effect, &mut laid);
         Swing {
             proc: None,
             striker,
@@ -488,7 +514,7 @@ impl World {
             physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
             magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
             effect,
-            laid: Laid::NONE,
+            laid,
             riders: Riders::NONE,
             no_lifesteal: true,
             chaos_strike: false,

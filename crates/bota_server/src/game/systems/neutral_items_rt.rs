@@ -1722,6 +1722,9 @@ impl World {
             {
                 b.restore_at = self.tick + def.value_ticks("restore_time").max(1);
             }
+            if blow.reflected {
+                continue;
+            }
             // Rattlecage: accumulate incoming damage on victim; fire projectiles every 220 dmg.
             if self.equipped_neutral_artifact(blow.target) == Some(RATTLECAGE)
                 && blow.source != Some(blow.target)
@@ -1792,7 +1795,7 @@ impl World {
         foes.truncate(count);
         let amp_bp = self.outgoing_spell_amp_bp(Some(victim), DamageKind::Magical);
         for foe in foes {
-            self.push_item_spell_hit(victim, RATTLECAGE, foe, dmg, DamageKind::Magical, amp_bp);
+            self.push_reactive_neutral_hit(victim, RATTLECAGE, foe, dmg, amp_bp);
             self.put_modifier(
                 foe,
                 Modifier::new(
@@ -1862,13 +1865,30 @@ impl World {
             } else {
                 creep_dmg
             };
-            self.push_item_spell_hit(
-                caster,
-                CONJURERS_CATALYST,
-                foe,
-                dmg,
-                DamageKind::Magical,
-                amp_bp,
+            self.push_reactive_neutral_hit(caster, CONJURERS_CATALYST, foe, dmg, amp_bp);
+        }
+    }
+
+    fn push_reactive_neutral_hit(
+        &mut self,
+        source: Entity,
+        item: ItemId,
+        target: Entity,
+        amount: i32,
+        amp_bp: i32,
+    ) {
+        if amount > 0 {
+            self.hits.push_back(
+                crate::game::Hit::spell(
+                    Some(source),
+                    Some(Inflictor::Item(item)),
+                    target,
+                    amount,
+                    DamageKind::Magical,
+                    amp_bp,
+                )
+                .with_reactive()
+                .with_pierces_immunity(true),
             );
         }
     }

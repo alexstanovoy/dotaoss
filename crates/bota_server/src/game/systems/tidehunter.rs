@@ -171,8 +171,8 @@ impl World {
                     .talented(t, r::KRAKEN_SHELL_SMASH_ON_PURGE_VALUE, idx)
                     .trunc();
                 let slvl = self.carried_level(t, Ab::ANCHOR_SMASH);
-                if pct > 0 && slvl > 0 {
-                    self.execute_anchor_smash(t, usize::from(slvl - 1), pct);
+                if pct > 0 && slvl > 0 && !b.reflected {
+                    self.execute_anchor_smash(t, usize::from(slvl - 1), pct, true);
                 }
             }
         }
@@ -180,12 +180,17 @@ impl World {
 
     pub(crate) fn cast_anchor_smash(&mut self, c: Entity, lvl: usize) -> bool {
         assert!(lvl <= r::ANCHOR_SMASH_BONUS_DAMAGE.len());
-        self.execute_anchor_smash(c, lvl, 100)
+        self.execute_anchor_smash(c, lvl, 100, false)
     }
 
-    fn push_anchor_hit(&mut self, c: Entity, t: Entity, dmg: i32, amp: i32) {
+    fn push_anchor_hit(&mut self, c: Entity, t: Entity, dmg: i32, amp: i32, reactive: bool) {
         let inf = Some(Inflictor::Ability(Ab::ANCHOR_SMASH));
         let base = Hit::spell(Some(c), inf, t, dmg.max(0), Dmg::Physical, amp);
+        let base = if reactive {
+            base.with_reactive().with_pierces_immunity(true)
+        } else {
+            base
+        };
         self.hits.push_back(Hit {
             attack: true,
             spell: false,
@@ -195,7 +200,7 @@ impl World {
         });
     }
 
-    fn execute_anchor_smash(&mut self, c: Entity, lvl: usize, pct: i32) -> bool {
+    fn execute_anchor_smash(&mut self, c: Entity, lvl: usize, pct: i32, reactive: bool) -> bool {
         let (Some((at, _, side)), Some(st)) = (
             self.alive(c).then(|| self.tide_frame(c)).flatten(),
             self.stats.get(c).copied(),
@@ -226,7 +231,7 @@ impl World {
                 self.tide_mod(v, k, c, Ab::ANCHOR_SMASH, dur);
             }
             let roll = st.damage + self.roll_damage(st.damage_spread, st.roll_count) + bonus;
-            self.push_anchor_hit(c, v, roll * pct / 100, amp);
+            self.push_anchor_hit(c, v, roll * pct / 100, amp, reactive);
         }
         let bp = self
             .talented(c, r::ANCHOR_SMASH_BUILDING_PCT_VALUE, lvl)
@@ -249,7 +254,7 @@ impl World {
                 .collect();
             for b in blds {
                 let roll = st.damage + self.roll_damage(st.damage_spread, st.roll_count) + bonus;
-                self.push_anchor_hit(c, b, roll * bp / 100 * pct / 100, amp);
+                self.push_anchor_hit(c, b, roll * bp / 100 * pct / 100, amp, reactive);
             }
         }
         true

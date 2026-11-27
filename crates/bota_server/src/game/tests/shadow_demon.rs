@@ -687,12 +687,10 @@ fn shadow_poison_release_and_demonic_purge_use_spell_amplification() {
     let resist = stats_of(&f.world, f.foe).magic_resist_bp;
     assert!(amp > bota_core::rules::NOMINAL_BP);
     let amplified = |raw| {
-        bota_core::mitigate(
-            bota_core::amplify(raw, amp),
-            DamageKind::Magical,
-            Fixed::ZERO,
-            resist,
-        )
+        bota_core::Damage::whole(raw)
+            .basis_points(amp)
+            .mitigate(DamageKind::Magical, Fixed::ZERO, resist)
+            .floor()
     };
 
     assert!(

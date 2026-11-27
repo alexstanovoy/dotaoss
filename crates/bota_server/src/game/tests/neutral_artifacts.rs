@@ -916,10 +916,21 @@ fn artifact02_chipped_vest_returns_physical_damage_mitigated_and_blocked_by_barr
         "Chipped Vest must return Physical damage mitigated by attacker armor"
     );
 
+    assert_chipped_vest_spends_physical_barrier(&mut world, hero, enemy, vest, expected + 1);
+    assert_chipped_vest_ignores_attacking_towers(world, hero, vest);
+}
+
+fn assert_chipped_vest_spends_physical_barrier(
+    world: &mut World,
+    hero: Entity,
+    enemy: Entity,
+    vest: ItemId,
+    expected: i32,
+) {
     // Physical barrier (Ash Legion Shield) must absorb Chipped Vest physical return damage.
     // Disarm Radiant so ONLY Chipped Vest's returned physical damage hits Dire's barrier.
     cheat(
-        &mut world,
+        world,
         RADIANT,
         Cheat::Control {
             target: Target::None,
@@ -939,7 +950,7 @@ fn artifact02_chipped_vest_returns_physical_damage_mitigated_and_blocked_by_barr
             Some(shield_def.modifiers[0].ticks),
         ),
     );
-    let barrier_before = barrier_left(&world, enemy, barrier_effect).expect("barrier placed");
+    let barrier_before = barrier_left(world, enemy, barrier_effect).expect("barrier placed");
     let enemy_hp_before = world.health.get(enemy).expect("hp").hp;
     // Wait for one more attack from Dire onto Radiant.
     for _ in 0..150 {
@@ -958,18 +969,19 @@ fn artifact02_chipped_vest_returns_physical_damage_mitigated_and_blocked_by_barr
             break;
         }
     }
-    let barrier_after = barrier_left(&world, enemy, barrier_effect).expect("barrier still stands");
+    let barrier_after = barrier_left(world, enemy, barrier_effect).expect("barrier still stands");
     assert_eq!(
         barrier_before - barrier_after,
         expected,
-        "physical barrier must absorb the exact armor-mitigated Chipped Vest physical return"
+        "the whole-point shield pays for the fractional remainder too"
     );
     assert!(
         world.health.get(enemy).expect("hp").hp >= enemy_hp_before,
         "attacker with physical barrier must lose no HP to Chipped Vest return"
     );
+}
 
-    // Attacking enemy tower must take 0 damage back from Chipped Vest.
+fn assert_chipped_vest_ignores_attacking_towers(mut world: World, hero: Entity, vest: ItemId) {
     let dire_tower = first_tower(&world, Team::Dire);
     let tower_pos = world.pos(dire_tower).expect("dire tower pos");
     cheat(

@@ -82,10 +82,7 @@ fn every_attack_class_lands_its_share_on_every_kind() {
         for (target, pct) in targets.into_iter().zip(shares) {
             let (taken, worth) = swing_at(attacker, target);
             let scaled = worth * pct;
-            // Lane creeps attacking structures round up once, after mitigation.
-            let expected = if bota_core::kind_def(attacker.kind).lane_creep
-                && bota_core::kind_def(target.kind).structure
-            {
+            let expected = if bota_core::kind_def(target.kind).structure {
                 (scaled + 99) / 100
             } else {
                 scaled / 100
