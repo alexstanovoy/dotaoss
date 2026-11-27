@@ -11,11 +11,11 @@ categories.workspace = true
 [dependencies]
 bota_core = { workspace = true }
 bota_proto = { workspace = true }
-radovid_proto.workspace = true
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 bota_dev_features.workspace = true
+radovid_proto.workspace = true
 serde-reflection = "=0.6.0"
 
 [lints]

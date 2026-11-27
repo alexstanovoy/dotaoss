@@ -11,6 +11,8 @@
 //! Nothing here is wording, layout or a derived number (a rate, a curve, a highlight): those are
 //! a client's.
 
+#![forbid(unsafe_code)]
+
 pub mod limits;
 pub mod meta;
 pub mod trailer;

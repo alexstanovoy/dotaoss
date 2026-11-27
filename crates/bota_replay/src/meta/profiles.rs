@@ -1,12 +1,15 @@
 //! Public account locations are untrusted claims, never connection instructions.
+mod matchmaker;
+
 use super::{Meta, MetaRecord};
+use matchmaker::shareable_matchmaker_identity;
 use serde::{
     Deserializer,
     de::{self, SeqAccess, Visitor},
 };
 use std::fmt;
 
-pub use radovid_proto::{MAX_MATCHMAKER_BYTES, public_matchmaker, shareable_matchmaker};
+pub use matchmaker::{MAX_MATCHMAKER_BYTES, public_matchmaker, shareable_matchmaker};
 pub const MAX_PROFILE_SEATS: usize = 10;
 
 /// A validated snapshot. Absence of this record means unknown; a missing maker means local.
@@ -18,7 +21,7 @@ pub struct Profiles {
 impl Profiles {
     pub fn new(matchmaker: Option<String>, seats: Vec<(u8, Option<u64>)>) -> Option<Self> {
         let matchmaker = match matchmaker {
-            Some(value) => Some(radovid_proto::shareable_matchmaker_identity(&value)?),
+            Some(value) => Some(shareable_matchmaker_identity(&value)?),
             None => None,
         };
         valid(matchmaker.as_deref(), &seats).then_some(Self { matchmaker, seats })
@@ -101,7 +104,7 @@ pub(super) fn read_matchmaker<'de, D: Deserializer<'de>>(
                     f.write_str("a bounded public URI")
                 }
                 fn visit_str<E: de::Error>(self, value: &str) -> Result<String, E> {
-                    radovid_proto::shareable_matchmaker_identity(value)
+                    shareable_matchmaker_identity(value)
                         .ok_or_else(|| E::custom("invalid public matchmaker URI"))
                 }
             }
