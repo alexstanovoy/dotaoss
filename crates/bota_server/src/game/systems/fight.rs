@@ -354,7 +354,7 @@ impl World {
                 self.who_may_know(fallen, killer_team)
             },
             killer: if def.is_some_and(|def| def.killer_announced)
-                && killer.is_some_and(|killer| self.is_real_hero(killer))
+                && killer.is_some_and(|killer| self.is_non_illusion_hero(killer))
             {
                 EventVisibility::Everyone
             } else {

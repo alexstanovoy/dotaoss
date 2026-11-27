@@ -65,7 +65,7 @@ impl World {
     /// Whether a hero could pluck a pool's lotus now: a real hero that
     /// stands in the world and has room for it in its inventory or backpack.
     fn may_pluck(&self, hero: Entity, tier: LotusTier) -> bool {
-        self.is_real_hero(hero)
+        self.is_non_illusion_hero(hero)
             && self.alive(hero)
             && !self.is_out_of_world(hero)
             && self

@@ -25,7 +25,7 @@ impl World {
                 .pos(unit)
                 .is_some_and(|p| p.within(zone.center, reach + hull))
             {
-                if self.is_real_hero(unit) {
+                if self.is_non_illusion_hero(unit) {
                     heroes.push(unit);
                 } else {
                     creeps.push(unit);
@@ -382,7 +382,7 @@ impl World {
                 || self.broken(by)
                 || self.wears_illusion(by)
                 || !self.foes(by, blow.target)
-                || !self.is_real_hero(blow.target)
+                || !self.is_non_illusion_hero(blow.target)
             {
                 continue;
             }

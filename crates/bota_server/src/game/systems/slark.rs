@@ -104,7 +104,7 @@ impl World {
             || !self.alive(s)
             || self.wears_illusion(s)
             || self.broken(s)
-            || !self.is_real_hero(v)
+            || !self.is_non_illusion_hero(v)
             || !self.foes(s, v)
             || self.is_spell_blocked(v, true)
         {
@@ -136,7 +136,8 @@ impl World {
         if self.wears_illusion(by) || !self.alive(by) || !self.foes(by, on) {
             return;
         }
-        if self.has_ability_or_innate(by, AbilityId::ESSENCE_SHIFT) && self.is_real_hero(on) {
+        if self.has_ability_or_innate(by, AbilityId::ESSENCE_SHIFT) && self.is_non_illusion_hero(on)
+        {
             self.apply_essence_shift(by, on, 1);
         }
         let ab = AbilityId::SALTWATER_SHIV;
@@ -167,7 +168,7 @@ impl World {
     }
 
     pub(crate) fn on_hero_death_slark(&mut self, fallen: Entity, killer: Option<Entity>) {
-        if !self.is_real_hero(fallen) {
+        if !self.is_primary_hero(fallen) {
             return;
         }
         let fpos = self.pos(fallen);

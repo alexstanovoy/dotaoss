@@ -835,7 +835,7 @@ impl World {
         self.entities
             .iter()
             .filter(|&unit| {
-                self.is_real_hero(unit)
+                self.is_non_illusion_hero(unit)
                     && !self.broken(unit)
                     && self.has_ability_or_innate(unit, AbilityId::ELDWURMS_EDDA)
                     && !self.winter_wyvern.edda_granted.contains(&unit)
@@ -880,7 +880,7 @@ impl World {
         let book = self.abilities.get(hero).ok_or(RejectReason::EmptySlot)?;
         let skill = book.slot(slot).ok_or(RejectReason::EmptySlot)?;
         if !self.alive(hero)
-            || !self.is_real_hero(hero)
+            || !self.is_non_illusion_hero(hero)
             || !self.physical_inventory(hero)
             || book.edda_skill.is_some()
             || !bota_core::heroes::winter_wyvern::edda_can_upgrade(skill.id)

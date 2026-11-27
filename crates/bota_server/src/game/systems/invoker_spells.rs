@@ -309,7 +309,7 @@ impl World {
         };
         let mut heroes = self.entity_scratch.take();
         heroes.extend(self.entities.iter().filter(|&unit| {
-            self.is_real_hero(unit)
+            self.is_non_illusion_hero(unit)
                 && self.alive(unit)
                 && self.team.get(unit).is_some_and(|&team| team != side)
         }));

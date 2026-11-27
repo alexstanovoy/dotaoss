@@ -476,3 +476,113 @@ fn overclocking_recovery_survives_strong_dispel() {
     );
     assert!(f.has_effect(f.hero, Ef::OVERCLOCKING_DEBUFF));
 }
+
+#[test]
+fn a_drafted_meepo_clone_eats_the_main_s_chainmail_once() {
+    use super::hero_harness::give_item;
+    use crate::game::{Command, HeroBodyRole, wire_id};
+    use bota_proto::{ItemId, ItemSlot, SlotId};
+    let mut f = HeroTestFixture::draft(
+        HeroId::RATTLETRAP,
+        [Ab::BATTERY_ASSAULT, Ab::POWER_COGS, Ab::ROCKET_FLARE],
+        Ab::DIVIDED_WE_STAND,
+    );
+    let dws = usize::from(f.draft_slot(Ab::DIVIDED_WE_STAND));
+    f.world.abilities.get_mut(f.hero).unwrap().slots[dws].level = 1;
+    f.step(2);
+    let clone = f
+        .world
+        .entities
+        .iter()
+        .find(|&body| {
+            matches!(
+                f.world.hero_body_role.get(body),
+                Some(HeroBodyRole::MeepoClone { .. })
+            )
+        })
+        .expect("a drafted clone");
+    give_item(&mut f.world, f.hero, SlotId(0), ItemId::CHAINMAIL);
+    f.world.sync_mirrored_inventories();
+    let eat = |f: &mut HeroTestFixture| {
+        f.world.advance_checked(&[Command {
+            slot: SlotId(0),
+            unit: Some(wire_id(clone)),
+            order: Order::Use {
+                slot: ItemSlot(0),
+                target: Target::Unit(wire_id(clone)),
+            },
+            queue: false,
+            seq: 0,
+        }]);
+        f.step(2);
+    };
+    let armor = |f: &HeroTestFixture| f.world.stats.get(clone).unwrap().armor;
+    let before = armor(&f);
+    eat(&mut f);
+    assert_eq!(armor(&f), before + Fixed::from_int(4));
+    let main_slot = f.world.inventory.get(f.hero).unwrap().slots[0];
+    assert!(main_slot.is_none(), "the main's real Chainmail is eaten");
+    let mirror = f.world.inventory.get(clone).unwrap().slots[0];
+    assert!(
+        mirror.is_none(),
+        "the clone's mirror loses it with the main"
+    );
+    eat(&mut f);
+    assert_eq!(
+        armor(&f),
+        before + Fixed::from_int(4),
+        "nothing left to eat a second time"
+    );
+}
+
+#[test]
+fn a_drafted_tempest_double_cannot_eat_its_copied_chainmail() {
+    use super::hero_harness::give_item;
+    use crate::game::{Command, wire_id};
+    use bota_proto::{ItemId, ItemSlot, SlotId};
+    let mut f = HeroTestFixture::draft(
+        HeroId::RATTLETRAP,
+        [Ab::BATTERY_ASSAULT, Ab::POWER_COGS, Ab::ROCKET_FLARE],
+        Ab::TEMPEST_DOUBLE,
+    );
+    let double = usize::from(f.draft_slot(Ab::TEMPEST_DOUBLE));
+    f.world.abilities.get_mut(f.hero).unwrap().slots[double].level = 1;
+    give_item(&mut f.world, f.hero, SlotId(0), ItemId::CHAINMAIL);
+    let at = Target::Pos(f.mid + Vec2::from_ints(200, 0));
+    assert!(
+        f.world
+            .begin_ability(f.hero, bota_proto::AbilitySlot(double as u8), at)
+    );
+    for _ in 0..60 {
+        if !f.world.arc_warden.doubles.is_empty() {
+            break;
+        }
+        f.step(1);
+    }
+    let body = f.world.arc_warden.doubles.first().expect("a double").body;
+    let copied = f.world.inventory.get(body).unwrap().slots[0];
+    assert!(copied.is_some_and(|stack| stack.id == ItemId::CHAINMAIL));
+    let armor = f.world.stats.get(body).unwrap().armor;
+    let order = Order::Use {
+        slot: ItemSlot(0),
+        target: Target::Unit(wire_id(body)),
+    };
+    let verdict = f
+        .world
+        .validate_order(SlotId(0), Some(wire_id(body)), &order);
+    assert!(
+        verdict.is_err(),
+        "a copy is no Chainmail to eat: {verdict:?}"
+    );
+    f.world.advance_checked(&[Command {
+        slot: SlotId(0),
+        unit: Some(wire_id(body)),
+        order,
+        queue: false,
+        seq: 0,
+    }]);
+    f.step(2);
+    assert_eq!(f.world.stats.get(body).unwrap().armor, armor);
+    let kept = f.world.inventory.get(f.hero).unwrap().slots[0];
+    assert!(kept.is_some_and(|stack| stack.id == ItemId::CHAINMAIL));
+}

@@ -214,7 +214,7 @@ impl World {
                         Some(shard_slow_ticks),
                     );
                 }
-                if self.is_real_hero(enemy) {
+                if self.is_non_illusion_hero(enemy) {
                     heroes_hit = heroes_hit.saturating_add(1);
                 }
             }
@@ -418,7 +418,7 @@ impl World {
             return false;
         };
         let ally = uc.target;
-        if ally == caster || !self.is_real_hero(ally) {
+        if ally == caster || !self.is_non_illusion_hero(ally) {
             return false;
         }
         let Some(driver_pos) = self.pos(caster) else {

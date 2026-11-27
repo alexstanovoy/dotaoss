@@ -149,6 +149,8 @@ pub struct HitCx<'a> {
     pub objurgation_scepter_triggers: &'a mut Vec<Entity>,
     pub od_scepter_cds: &'a mut Vec<(Entity, u32)>,
     pub seats: &'a [crate::game::Seat],
+    /// Which bodies are a seat's second heroes, for the consumed upgrades they carry.
+    pub hero_body_role: &'a Table<crate::game::HeroBodyRole>,
     pub free_spells: bool,
     /// What is carried: a magic block's charges and cooldown are spent by the blows it blocks.
     pub inventory: &'a mut Table<Inventory>,
@@ -170,7 +172,8 @@ struct ObjurgationHit<'a> {
     tick: u32,
     cooldowns: &'a mut Vec<(Entity, u32)>,
     inventory: Option<&'a Inventory>,
-    seats: &'a [crate::game::Seat],
+    /// Whether the target's seat consumed an Aghanim's Blessing.
+    seat_scepter: bool,
     modifiers: Option<&'a mut Modifiers>,
 }
 
@@ -206,10 +209,7 @@ impl World {
                 .take(rules::INVENTORY_SLOTS)
                 .flatten()
                 .any(|stack| stack.mute == 0 && stack.id == bota_core::SCEPTER_ITEM)
-        }) || hit
-            .seats
-            .iter()
-            .any(|seat| seat.unit == Some(unit) && seat.upgrades.scepter_blessing);
+        }) || hit.seat_scepter;
         if !scepter {
             return false;
         }
@@ -1569,6 +1569,7 @@ impl HitCx<'_> {
             od_scepter_cds,
             inventory,
             seats,
+            hero_body_role,
             modifiers,
             objurgation_scepter_triggers,
             ..
@@ -1588,7 +1589,12 @@ impl HitCx<'_> {
                     tick,
                     cooldowns: od_scepter_cds,
                     inventory: inventory.get(target),
-                    seats,
+                    seat_scepter: crate::game::body_upgrade_seat(
+                        seats,
+                        hero_body_role.get(target),
+                        target,
+                    )
+                    .is_some_and(|seat| seat.upgrades.scepter_blessing),
                     modifiers: modifiers.get_mut(target),
                 },
             )

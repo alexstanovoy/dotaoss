@@ -122,7 +122,7 @@ impl World {
         }
         let mc = bota_core::ability_rank_value(&r::SPIRIT_SIPHON_CHARGES, lvl).max(1) as u8;
         let (left, rec) = self.dp_spend(c, ab, mc, (r::SPIRIT_SIPHON_RESTORE_VALUE, lvl))?;
-        let slow = match self.is_real_hero(on) {
+        let slow = match self.is_non_illusion_hero(on) {
             true => self.dp_int(c, r::SPIRIT_SIPHON_ATTACK_SLOW_VALUE, lvl) as i16,
             false => 0,
         };

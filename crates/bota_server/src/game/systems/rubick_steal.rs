@@ -315,7 +315,7 @@ impl World {
     /// Remembers `ability` as the caster's last stealable spell, counting a sub-ability as the
     /// spell it belongs to, while anything in the match holds Spell Steal.
     fn note_steal_source(&mut self, caster: Entity, ability: Ab) {
-        if !self.is_real_hero_or_clone_body(caster)
+        if !self.is_non_illusion_hero(caster)
             || !self.has_carriers(&[Carrier::Ability(Ab::SPELL_STEAL)])
         {
             return;

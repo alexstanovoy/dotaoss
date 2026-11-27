@@ -328,7 +328,7 @@ impl World {
             || self.wears_illusion(by)
             || !self.alive(by)
             || !self.alive(on)
-            || !self.is_real_hero(on)
+            || !self.is_non_illusion_hero(on)
             || !self.foes(by, on)
         {
             return false;
@@ -759,7 +759,7 @@ impl World {
     fn check_replica_wall_crossings(&mut self, wall: &mut ReplicaWall, candidates: &[Entity]) {
         let thickness = rules::units(WALL_HALF_THICKNESS);
         for &e in candidates {
-            if !self.is_real_hero(e) || !self.valid_area_enemy(wall.team, e, true) {
+            if !self.is_non_illusion_hero(e) || !self.valid_area_enemy(wall.team, e, true) {
                 continue;
             }
             let Some(pos) = self.pos(e) else {

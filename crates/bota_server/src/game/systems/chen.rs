@@ -671,7 +671,7 @@ impl World {
             .filter(|&unit| {
                 self.alive(unit)
                     && self.team.get(unit).copied() == side
-                    && self.is_real_hero_or_clone_body(unit)
+                    && self.is_non_illusion_hero(unit)
                     && !self.is_out_of_world(unit)
             })
             .map(|unit| (unit, unit == caster))

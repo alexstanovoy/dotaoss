@@ -182,7 +182,7 @@ impl World {
             hit.pierces_immunity = true;
             self.hits.push_back(hit);
         }
-        if !self.is_real_hero(on) {
+        if !self.is_non_illusion_hero(on) {
             return;
         }
         let base_steal = self.lv_int(by, &JINADA_V.gold_steal, level).max(0);

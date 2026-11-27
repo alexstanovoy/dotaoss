@@ -161,6 +161,7 @@ paths = [
     "crates/bota_server/src/game/perspective.rs",
     "crates/bota_server/src/game/spots.rs",
     "crates/bota_server/src/game/bodies.rs",
+    "crates/bota_server/src/game/hero_bodies.rs",
     "crates/bota_server/src/game/systems/mod.rs",
     "crates/bota_server/src/game/systems/spawn.rs",
     "crates/bota_server/src/game/systems/actions.rs",

@@ -540,7 +540,7 @@ impl World {
     pub(crate) fn supernova_ally_target(&self, caster: Entity, target: Entity) -> bool {
         self.has_scepter(caster)
             && self.alive(target)
-            && self.is_real_hero(target)
+            && self.is_non_illusion_hero(target)
             && self.team.get(caster) == self.team.get(target)
             && self.can_see_of(caster, target)
             && !self.is_out_of_world(target)

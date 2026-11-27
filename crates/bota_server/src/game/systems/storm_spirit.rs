@@ -311,7 +311,7 @@ impl World {
 
         let allies = self.allies_in_radius(caster, origin, radius, true);
         for ally in allies {
-            if !self.is_real_hero(ally) {
+            if !self.is_non_illusion_hero(ally) {
                 continue;
             }
             let mut m = Modifier::new(
@@ -606,7 +606,7 @@ impl World {
         killer: Option<Entity>,
         assists: u16,
     ) {
-        if !self.is_real_hero(fallen) {
+        if !self.is_primary_hero(fallen) {
             return;
         }
         let data = &STORM_SPIRIT_GALVANIZED_V;
@@ -639,7 +639,7 @@ impl World {
             .filter(|&u| {
                 u != fallen
                     && self.alive(u)
-                    && self.is_real_hero(u)
+                    && self.is_non_illusion_hero(u)
                     && !self.broken(u)
                     && self.team.get(u) != Some(&fallen_team)
                     && self.has_ability_or_innate(u, AbilityId::GALVANIZED)
@@ -665,7 +665,7 @@ impl World {
             .lv_int(hero, &STORM_SPIRIT_GALVANIZED_V.level_divisor, 0)
             .max(1);
         if i32::from(level) % divisor == 0
-            && self.is_real_hero(hero)
+            && self.is_non_illusion_hero(hero)
             && self.has_ability_or_innate(hero, AbilityId::GALVANIZED)
             && !self.broken(hero)
         {

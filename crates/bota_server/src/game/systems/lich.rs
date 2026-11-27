@@ -707,7 +707,7 @@ impl World {
         // 1. Death Charge passive: any unit dying within 1200 radius of a living Lich restores
         // 2.5% max mana (creep) or 15% max mana (real hero).
         if let Some(fpos) = self.pos(fallen) {
-            let is_hero = self.is_real_hero(fallen);
+            let is_hero = self.is_non_illusion_hero(fallen);
             let liches: Vec<Entity> = self
                 .seats
                 .iter()

@@ -817,7 +817,10 @@ impl World {
     }
 
     fn execute_powershot_target(&mut self, arrow: &PowershotArrow, target: Entity, damage: i32) {
-        if arrow.execute_pct <= 0 || !self.is_real_hero(target) || self.is_debuff_immune(target) {
+        if arrow.execute_pct <= 0
+            || !self.is_non_illusion_hero(target)
+            || self.is_debuff_immune(target)
+        {
             return;
         }
         let (Some(health), Some(stats)) = (self.health.get(target), self.stats.get(target)) else {

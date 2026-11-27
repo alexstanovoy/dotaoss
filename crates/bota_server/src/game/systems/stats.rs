@@ -84,6 +84,8 @@ pub struct StatsCx<'a> {
     pub entities: &'a EntityAllocator,
     pub lairs: &'a [crate::game::Lair],
     pub seats: &'a [crate::game::Seat],
+    /// Which bodies are a seat's second heroes, for the consumed upgrades they carry.
+    pub hero_body_role: &'a Table<crate::game::HeroBodyRole>,
     pub def: &'a Table<Def>,
     pub level: &'a Table<Level>,
     /// Upgrade intervals a creep spawned after.
@@ -351,6 +353,13 @@ impl Default for Intermediate {
 }
 
 impl<'a, 'data> Derivation<'a, 'data> {
+    /// The consumed upgrades this body carries: its seat's, or its main hero's seat's.
+    fn seat_upgrades(&self) -> bota_proto::HeroUpgrades {
+        let role = self.cx.hero_body_role.get(self.entity);
+        crate::game::body_upgrade_seat(self.cx.seats, role, self.entity)
+            .map_or_else(bota_proto::HeroUpgrades::default, |seat| seat.upgrades)
+    }
+
     fn fold_base_inputs(&mut self) {
         self.fold_slow_resistance();
         self.apply_solid_core();
@@ -578,10 +587,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_inventory_and_moon_shard(&mut self) {
-        let seats = self.cx.seats;
+        let moon_shard = self.seat_upgrades().moon_shard;
         let night = self.cx.night;
         let now = &mut self.now;
-        let entity = self.entity;
         let kind = self.kind;
         let illusion = self.illusion;
         let carried = self.carried;
@@ -597,11 +605,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 kind.kind == bota_proto::UnitKind::Hero,
             );
         }
-        if !illusion
-            && seats
-                .iter()
-                .any(|seat| seat.unit == Some(entity) && seat.upgrades.moon_shard)
-        {
+        if !illusion && moon_shard {
             now.attack_speed += Fixed::from_int(bota_core::MOON_SHARD_CONSUMED_AS);
             if night {
                 now.vision += Fixed::from_int(bota_core::MOON_SHARD_CONSUMED_NIGHT_VISION);
@@ -1300,10 +1304,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_hunter_in_the_night(&mut self) {
-        let seats = self.cx.seats;
+        let seat_scepter = self.seat_upgrades().scepter_blessing;
         let night = self.cx.night;
         let now = &mut self.now;
-        let entity = self.entity;
         let book = self.book;
         let sums = &mut self.sums;
         let wearer = self.intermediate.wearer;
@@ -1314,10 +1317,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             && let Some(book) = book
             && self.ranks.learned(AbilityId::HUNTER_IN_THE_NIGHT).is_some()
         {
-            let has_scepter = seats
-                .iter()
-                .any(|s| s.unit == Some(entity) && s.upgrades.scepter_blessing)
-                || self.item_scepter;
+            let has_scepter = seat_scepter || self.item_scepter;
             let data = &HUNTER_IN_THE_NIGHT_V;
             let eval = |val: &bota_core::Lv| -> i32 {
                 let val = val.value;
@@ -1486,10 +1486,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_refraction(&mut self) {
+        let seat_shard = self.seat_upgrades().shard;
         let working = || self.working.iter();
-        let seats = self.cx.seats;
         let now = &mut self.now;
-        let entity = self.entity;
         let book = self.book;
         let wearer = self.intermediate.wearer;
         // Templar Assassin's Refraction bonus attack damage when active stacks > 0.
@@ -1513,9 +1512,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 })
                 .map_or(1, |s| s.level.max(1));
             let idx = usize::from(ref_lvl - 1).min(3);
-            let has_shard = seats
-                .iter()
-                .any(|seat| seat.unit == Some(entity) && seat.upgrades.shard);
+            let has_shard = seat_shard;
             let bonus_dmg = TEMPLAR_ASSASSIN_REFRACTION_V
                 .bonus_damage
                 .value

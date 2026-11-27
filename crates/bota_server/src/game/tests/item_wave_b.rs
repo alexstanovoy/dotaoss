@@ -14,6 +14,21 @@ use super::hero_harness::has_effect;
 use super::item_numbers::{foe_hero, out_of_fountain_after_buying};
 use super::support::*;
 
+/// A fresh enemy hero in Dire's seat 1, as every hero of a match holds a seat: a kill-stack item
+/// feeds on a seat's hero falling, never on a second body. The seat's last hero, fallen, leaves.
+fn seated_foe_hero(world: &mut World, at: Vec2) -> Entity {
+    let Some(index) = world.seats.iter().position(|seat| seat.slot == SlotId(1)) else {
+        return super::hero_harness::spawn_seated(world, 1, Team::Dire, HeroId::SHADOW_FIEND, at);
+    };
+    if let Some(fallen) = world.seats[index].unit.take() {
+        world.despawn(fallen);
+    }
+    let hero = world.spawn_hero(Team::Dire, at, SlotId(1), HeroId::SHADOW_FIEND);
+    world.seats[index].unit = Some(hero);
+    world.seats[index].respawn_left = 0;
+    hero
+}
+
 fn buy_items_for(world: &mut World, seat: usize, items: &[ItemId]) {
     world.seats[seat].gold = 50_000;
     for &item in items {
@@ -243,7 +258,7 @@ fn desolator_corrupts_towers_and_accumulates_soul_stealer_stacks_up_to_cap() {
 
     // Soul Stealer: +2 bonus damage per enemy hero kill while debuffed, capped at 30.
     for kill in 1..=16 {
-        let foe = foe_hero(&mut world, at + Vec2::from_ints(120, 0));
+        let foe = seated_foe_hero(&mut world, at + Vec2::from_ints(120, 0));
         world.step();
         world.put_modifier(
             foe,
@@ -794,7 +809,7 @@ fn dagon_and_purge_reject_couriers_and_disperser_applies_aoe_and_desolator_illus
                 .is_some_and(|i| i.of == deso_hero)
         })
         .expect("illusion");
-    let foe = foe_hero(&mut deso_world, mid + Vec2::from_ints(200, 0));
+    let foe = seated_foe_hero(&mut deso_world, mid + Vec2::from_ints(200, 0));
     deso_world.settle();
     // Apply Desolator Corruption attributed to the illusion, then kill foe from a creep.
     deso_world.put_modifier(

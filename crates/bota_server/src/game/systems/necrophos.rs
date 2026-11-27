@@ -189,7 +189,7 @@ impl World {
     }
 
     pub(crate) fn reapers_scythe_override(&self, fallen: Entity) -> Option<(Entity, u8)> {
-        if !self.is_real_hero(fallen) {
+        if !self.is_primary_hero(fallen) {
             return None;
         }
         self.modifiers
@@ -227,7 +227,7 @@ impl World {
         {
             return;
         }
-        let stacks = if self.is_real_hero(fallen) {
+        let stacks = if self.is_primary_hero(fallen) {
             r::SADIST_HERO_MULTIPLIER
         } else {
             1

@@ -692,7 +692,7 @@ impl World {
 
     /// A hostile creep or tower finish credits the sole recent damager.
     pub(super) fn credited_hero(&self, fallen: Entity, killer: Option<Killer>) -> Option<Entity> {
-        if !self.is_real_hero(fallen) {
+        if !self.is_primary_hero(fallen) {
             return None;
         }
         self.hero_credit(fallen, killer)
@@ -1035,12 +1035,6 @@ impl World {
 
     pub fn is_hero(&self, entity: Entity) -> bool {
         self.kind.get(entity) == Some(&UnitKind::Hero)
-    }
-
-    /// Whether an entity is a hero and no illusion of one: what wears
-    /// Dota's `modifier_illusion` is a hero to look at alone.
-    pub fn is_real_hero(&self, entity: Entity) -> bool {
-        self.is_hero(entity) && !self.wears_illusion(entity)
     }
 
     /// Takes a risen hero's fountain invulnerability off once the

@@ -607,7 +607,7 @@ impl World {
     /// real hero dies within aura range, killed by Silencer, or debuffed by Silencer.
     /// Must be called BEFORE `teardown_unit_combat_state` strips the victim's debuffs.
     pub(crate) fn on_hero_death_silencer(&mut self, victim: Entity, killer: Option<Entity>) {
-        if !self.is_real_hero(victim) {
+        if !self.is_primary_hero(victim) {
             return;
         }
         let Some(victim_pos) = self.pos(victim) else {

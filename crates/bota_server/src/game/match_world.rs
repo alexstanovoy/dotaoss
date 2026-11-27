@@ -1171,7 +1171,7 @@ impl World {
         let mark = self.seen_by(seat, *named)?;
         bota_core::take_refusal(
             self.rune.contains(mark),
-            self.is_real_hero(unit),
+            self.is_non_illusion_hero(unit),
             self.loot
                 .get(mark)
                 .is_some_and(|loot| self.may_receive_item(unit, loot.0.id)),

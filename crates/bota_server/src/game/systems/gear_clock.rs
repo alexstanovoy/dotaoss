@@ -132,7 +132,7 @@ impl World {
         let at_shop = stacks.any(|stack| stack.mute > 0) && self.at_any_shop(entity);
         let half_rate_tick = (self.tick & 1) == 0;
         let hero = self.kind.get(entity) == Some(&UnitKind::Hero);
-        let real_hero = self.is_real_hero(entity);
+        let real_hero = self.is_non_illusion_hero(entity);
         let alive = self.alive(entity);
         let cd_rate = self
             .stats

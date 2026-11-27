@@ -595,7 +595,7 @@ impl World {
         let speed = Self::invoker_step(self.lv_int(caster, &data.blast_speed, level));
         let mark_ticks = self.lv_ticks(caster, &d::KEZ_SHODO_SAI_V.vuln_duration, 0);
         let mut heroes = self.enemy_area_targets(caster, from, radius, true);
-        heroes.retain(|&unit| self.is_real_hero(unit));
+        heroes.retain(|&unit| self.is_non_illusion_hero(unit));
         for &hero in heroes.iter() {
             let distance = self
                 .pos(hero)

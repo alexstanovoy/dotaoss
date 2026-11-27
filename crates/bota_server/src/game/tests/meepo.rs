@@ -532,3 +532,44 @@ fn a_second_own_meepo_without_the_clone_kit_is_still_refused() {
         "{refused:?}"
     );
 }
+
+#[test]
+fn meepo_clone_has_shard_fling_and_double_inherits_scepter_and_moon_shard() {
+    let mut f = meepo(600, 12, [0, 0, 0], 2);
+    let hero = f.hero;
+    let [thrower, carried] = clones(&f.world, hero)[..] else {
+        panic!("two clones");
+    };
+    assert!(!f.world.has_shard(thrower));
+    let speed = stats_of(&f.world, thrower).attack_speed;
+    for upgrade in [
+        bota_core::HeroUpgrade::Shard,
+        bota_core::HeroUpgrade::Scepter,
+        bota_core::HeroUpgrade::MoonShard,
+    ] {
+        assert!(f.world.grant_upgrade_on(hero, upgrade));
+    }
+    f.world.refresh_stats();
+    assert!(f.world.has_shard(thrower), "the consumed Aghanim's Shard");
+    assert!(
+        f.world.has_scepter(thrower),
+        "the consumed Aghanim's Blessing"
+    );
+    assert_eq!(f.world.upgrades_of(thrower), f.world.upgrades_of(hero));
+    assert_eq!(
+        stats_of(&f.world, thrower).attack_speed - speed,
+        Fixed::from_int(bota_core::MOON_SHARD_CONSUMED_AS),
+        "the consumed Moon Shard's attack speed"
+    );
+    f.world.mana.get_mut(thrower).unwrap().mana = Fixed::from_int(300);
+    assert!(
+        cast(
+            &mut f,
+            thrower,
+            DIVIDED_WE_STAND,
+            Target::Unit(wire_id(carried))
+        ),
+        "a clone picks up with the main's consumed Shard"
+    );
+    assert!(f.has_effect(carried, EffectId::FLING_CARRIED));
+}

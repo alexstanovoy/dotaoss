@@ -801,23 +801,26 @@ fn a_dismember_shows_its_hold_on_what_it_eats_until_it_lets_go() {
 #[test]
 fn a_flesh_heap_keeps_every_enemy_hero_that_falls_near_it_and_nothing_else() {
     let (mut world, pudge, mark) = pudge_and_a_mark(200);
-    let foe = world.spawn_hero(
+    let foe = super::hero_harness::spawn_seated(
+        &mut world,
+        1,
         Team::Dire,
+        HeroId::SHADOW_FIEND,
         Vec2::from_ints(5300, 5000),
-        SlotId(1),
-        HeroId::SHADOW_FIEND,
     );
-    let friend = world.spawn_hero(
+    let friend = super::hero_harness::spawn_seated(
+        &mut world,
+        2,
         Team::Radiant,
+        HeroId::SHADOW_FIEND,
         Vec2::from_ints(5000, 5300),
-        SlotId(2),
-        HeroId::SHADOW_FIEND,
     );
-    let far = world.spawn_hero(
+    let far = super::hero_harness::spawn_seated(
+        &mut world,
+        3,
         Team::Dire,
-        Vec2::from_ints(5000 + rules::FLESH_HEAP_RANGE + 200, 5000),
-        SlotId(3),
         HeroId::SHADOW_FIEND,
+        Vec2::from_ints(5000 + rules::FLESH_HEAP_RANGE + 200, 5000),
     );
     let tower = world.spawn_unit(tower_def(1), Team::Dire, Vec2::from_ints(5200, 5000));
     world.settle();
@@ -952,11 +955,12 @@ fn a_break_leaves_the_flesh_heap_whole() {
 #[test]
 fn a_flesh_heap_outlives_the_death_of_the_one_carrying_it() {
     let (mut world, pudge, _mark) = pudge_and_a_mark(200);
-    let foe = world.spawn_hero(
+    let foe = super::hero_harness::spawn_seated(
+        &mut world,
+        1,
         Team::Dire,
-        Vec2::from_ints(5100, 5200),
-        SlotId(1),
         HeroId::SHADOW_FIEND,
+        Vec2::from_ints(5100, 5200),
     );
     world.settle();
     world.step();

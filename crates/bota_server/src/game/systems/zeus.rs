@@ -489,7 +489,7 @@ impl World {
             .iter()
             .filter(|&e| {
                 self.alive(e)
-                    && self.is_real_hero(e)
+                    && self.is_non_illusion_hero(e)
                     && self
                         .team
                         .get(e)

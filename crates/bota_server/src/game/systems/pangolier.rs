@@ -414,7 +414,7 @@ impl World {
         let enemies = self.enemy_area_targets(u, landing, radius, true);
         let mut hero_hits = 0i32;
         for v in enemies {
-            if self.is_real_hero(v) {
+            if self.is_non_illusion_hero(v) {
                 hero_hits += 1;
             }
             self.push_spell_hit(Some(u), Ab::SHIELD_CRASH, v, dmg, Dk::Physical, amp);

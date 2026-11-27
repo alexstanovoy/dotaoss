@@ -341,7 +341,7 @@ impl World {
             );
             return Some(CooldownAdjust::None);
         }
-        let real_enemy_hero = self.is_real_hero(on);
+        let real_enemy_hero = self.is_non_illusion_hero(on);
         self.kill_by_hp_removal(caster, on);
         let reincarnating = self
             .seat_of(on)
@@ -423,7 +423,7 @@ impl World {
                             other != entity
                                 && self.alive(other)
                                 && self.team.get(other) == Some(&side)
-                                && self.is_real_hero(other)
+                                && self.is_non_illusion_hero(other)
                                 && self.pos(other).is_some_and(|p| p.within(at, radius))
                         })
                     });

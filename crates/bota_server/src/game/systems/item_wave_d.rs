@@ -208,7 +208,7 @@ impl World {
         let reach = self.item_cast_reach(user, item);
         if !self.alive(user)
             || !self.alive(mark)
-            || !self.is_real_hero(mark)
+            || !self.is_non_illusion_hero(mark)
             || !self.item_ally_in_reach(user, mark, reach)
         {
             return false;
@@ -279,7 +279,7 @@ impl World {
     /// Grants death charges on nearby enemy hero death to the SINGLE closest active
     /// Urn of Shadows / Spirit Vessel / Essence Distiller holder on the opposing team.
     pub(crate) fn feed_death_charges(&mut self, fallen: Entity) {
-        if !self.is_real_hero(fallen) {
+        if !self.is_primary_hero(fallen) {
             return;
         }
         let Some((at, fallen_team)) = self.item_origin(fallen) else {
@@ -291,7 +291,7 @@ impl World {
         let mut best: Option<(i64, Entity, usize, u8, u8)> = None;
         for holder in self.entities.iter() {
             if !self.alive(holder)
-                || !self.is_real_hero(holder)
+                || !self.is_non_illusion_hero(holder)
                 || self.team.get(holder).copied() != Some(fallen_team.enemy())
             {
                 continue;
@@ -350,7 +350,7 @@ impl World {
                 && (self.owner.get(source).is_some()
                     || self.kind.get(source) == Some(&UnitKind::Roshan))
         });
-        if !from_enemy_player_or_roshan || !self.is_real_hero(blow.target) {
+        if !from_enemy_player_or_roshan || !self.is_non_illusion_hero(blow.target) {
             return;
         }
         self.apply_consecrated_wraps_burst(blow.target);
@@ -529,7 +529,7 @@ impl World {
             .iter()
             .filter_map(|other| {
                 if !self.alive(other)
-                    || !self.is_real_hero(other)
+                    || !self.is_non_illusion_hero(other)
                     || self.team.get(other).copied() != Some(bottle.team.enemy())
                     || self
                         .stats

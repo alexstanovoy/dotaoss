@@ -235,7 +235,7 @@ impl World {
         let Some(uc) = self.validate_unit_cast(caster, Ab::MORPH, target, None, false) else {
             return false;
         };
-        if uc.target == caster || !self.is_real_hero(uc.target) {
+        if uc.target == caster || !self.is_primary_hero(uc.target) {
             return false;
         }
         self.revert_morph(caster);

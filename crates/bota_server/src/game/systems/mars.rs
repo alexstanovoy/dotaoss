@@ -510,7 +510,9 @@ impl World {
                 if immune || !self.alive(other) {
                     continue;
                 }
-                if self.is_real_hero(other) && sp.skewered.len() < usize::from(sp.max_impale) {
+                if self.is_non_illusion_hero(other)
+                    && sp.skewered.len() < usize::from(sp.max_impale)
+                {
                     sp.skewered.push(other);
                     self.apply_ability_mod(
                         other,
@@ -864,7 +866,7 @@ impl World {
     /// restores 35% max HP and max Mana to Mars and allied heroes inside and grants them a
     /// stacking 20s +45% attack damage buff.
     pub(crate) fn on_unit_death_mars(&mut self, fallen: Entity) {
-        if !self.is_real_hero(fallen) {
+        if !self.is_primary_hero(fallen) {
             return;
         }
         let (Some(fpos), Some(fteam)) = (self.pos(fallen), self.team.get(fallen).copied()) else {
@@ -972,12 +974,12 @@ impl World {
             let enemies = self
                 .enemy_area_targets(unit, pos, radius, true)
                 .into_iter()
-                .filter(|&e| self.is_real_hero(e))
+                .filter(|&e| self.is_non_illusion_hero(e))
                 .count();
             let allies = self
                 .allies_in_radius(unit, pos, radius, true)
                 .into_iter()
-                .filter(|&e| self.is_real_hero(e))
+                .filter(|&e| self.is_non_illusion_hero(e))
                 .count();
             let excess = enemies.saturating_sub(allies);
             if excess == 0 {

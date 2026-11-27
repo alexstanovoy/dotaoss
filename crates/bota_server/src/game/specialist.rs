@@ -348,19 +348,6 @@ impl World {
         )
     }
 
-    pub fn is_real_hero_or_clone_body(&self, entity: Entity) -> bool {
-        self.entities.contains(entity)
-            && match self.hero_body_role.get(entity) {
-                Some(
-                    HeroBodyRole::MainHero
-                    | HeroBodyRole::TempestDouble { .. }
-                    | HeroBodyRole::MeepoClone { .. },
-                ) => true,
-                Some(_) => false,
-                None => self.is_real_hero(entity),
-            }
-    }
-
     pub(crate) fn specialist_credit_body(&self, entity: Entity) -> Option<Entity> {
         match self.hero_body_role.get(entity)? {
             HeroBodyRole::TempestDouble { .. }
@@ -495,9 +482,10 @@ impl World {
     }
 
     pub(crate) fn drops_owned_items(&self, unit: Entity) -> bool {
-        self.inventory_role
-            .get(unit)
-            .map_or_else(|| self.is_real_hero(unit), |role| role.drops_on_death())
+        self.inventory_role.get(unit).map_or_else(
+            || self.is_non_illusion_hero(unit),
+            |role| role.drops_on_death(),
+        )
     }
 
     pub(crate) fn sync_mirrored_inventories(&mut self) {

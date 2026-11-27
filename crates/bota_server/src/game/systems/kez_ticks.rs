@@ -331,7 +331,7 @@ impl World {
     /// Raptor Dance heals for its slashes on heroes, less on illusions and nothing on creeps.
     fn raptor_lifesteal_pct(&self, owner: Entity, victim: Entity) -> i32 {
         let data = &d::KEZ_RAPTOR_DANCE_V;
-        if self.is_real_hero(victim) {
+        if self.is_non_illusion_hero(victim) {
             self.lv_int(owner, &data.lifesteal_pct, 0)
         } else if self.wears_illusion(victim) && self.is_hero(victim) {
             self.lv_int(owner, &data.illusion_lifesteal_pct, 0)
@@ -560,7 +560,7 @@ impl World {
         let dot = i64::from(ahead.x.raw) * i64::from(toward.x.raw)
             + i64::from(ahead.y.raw) * i64::from(toward.y.raw);
         self.has_kez_effect(kez, Ef::SHODO_SAI_PARRY)
-            && self.is_real_hero(attacker)
+            && self.is_non_illusion_hero(attacker)
             && self.foes(kez, attacker)
             && dot >= 0
     }

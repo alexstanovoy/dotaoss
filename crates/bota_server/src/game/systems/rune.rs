@@ -719,7 +719,7 @@ impl World {
         if self.kind.get(enemy) == Some(&UnitKind::Tower) {
             return place.distance_squared(at) < range.squared_raw();
         }
-        (self.is_real_hero(enemy) || self.kind.get(enemy) == Some(&UnitKind::Fountain))
+        (self.is_non_illusion_hero(enemy) || self.kind.get(enemy) == Some(&UnitKind::Fountain))
             && place.within(at, range)
     }
 

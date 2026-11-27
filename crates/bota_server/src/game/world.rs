@@ -1766,6 +1766,7 @@ impl World {
         self.note_ability_bars();
         #[cfg(test)]
         self.assert_carrier_index();
+        self.debug_assert_inherited_upgrades();
         self.building_tick_view = false;
         events
     }
@@ -2230,6 +2231,7 @@ impl World {
             objurgation_scepter_triggers: &mut objurgation_scepter_triggers,
             od_scepter_cds: &mut self.obsidian_destroyer.scepter_cd,
             seats: &self.seats,
+            hero_body_role: &self.hero_body_role,
             free_spells: self.wtf,
             hits: &mut self.hits,
             landed: &mut self.landed,

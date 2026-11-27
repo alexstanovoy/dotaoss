@@ -61,7 +61,7 @@ impl World {
         let which = SHADOW_FIEND_RAZES[reach];
         let mut heroes_hit: u32 = 0;
         for mark in struck {
-            if self.is_real_hero(mark) {
+            if self.is_non_illusion_hero(mark) {
                 heroes_hit = heroes_hit.saturating_add(1);
             }
             self.hits.push_back(Hit {

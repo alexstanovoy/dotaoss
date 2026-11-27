@@ -231,7 +231,7 @@ impl World {
             .stats
             .get(fallen)
             .map_or(0, |s| s.max_hp.to_int().max(0));
-        let fallen_is_hero = self.is_real_hero(fallen);
+        let fallen_is_hero = self.is_non_illusion_hero(fallen);
         let fallen_pos = self.pos(fallen);
         // 1. Sanguivore heal for the killer (full for heroes, reduced by creep_lifesteal_reduction_pct for creeps).
         if let Some(k) = killer
@@ -540,7 +540,7 @@ impl World {
             .sum();
 
         for &enemy in candidates {
-            if !self.alive(enemy) || !self.is_real_hero(enemy) || !self.foes(owner, enemy) {
+            if !self.alive(enemy) || !self.is_non_illusion_hero(enemy) || !self.foes(owner, enemy) {
                 continue;
             }
             let max_hp = self.stats.get(enemy).map_or(0, |s| s.max_hp.raw);

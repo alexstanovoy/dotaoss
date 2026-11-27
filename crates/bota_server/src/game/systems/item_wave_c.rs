@@ -591,7 +591,7 @@ impl World {
     /// Passive Echo Strike (Echo Sabre / Harpoon): on a melee real hero's attack,
     /// applies the slow and returns `true` if a bonus immediate strike should land.
     pub(crate) fn trigger_echo_strike(&mut self, attacker: Entity, target: Entity) -> bool {
-        if !self.is_real_hero(attacker)
+        if !self.is_non_illusion_hero(attacker)
             || self
                 .stats
                 .get(attacker)
@@ -644,7 +644,7 @@ impl World {
         ability: bota_proto::AbilityId,
         target: Target,
     ) {
-        if self.item_wave_c.reflecting || !self.is_real_hero(caster) {
+        if self.item_wave_c.reflecting || !self.is_non_illusion_hero(caster) {
             return;
         }
         if !bota_core::ability_def(ability).is_some_and(|def| def.procs_magic_stick && !def.toggle)
@@ -910,7 +910,7 @@ impl World {
             return true;
         }
         // 2. Passive carried Linken's Sphere (real heroes only, unmuted, off cooldown).
-        if !self.is_real_hero(target) {
+        if !self.is_non_illusion_hero(target) {
             return false;
         }
         let cooldown = self.item_cooldown(target, ItemId::LINKENS_SPHERE);

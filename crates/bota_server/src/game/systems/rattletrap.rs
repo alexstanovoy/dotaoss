@@ -136,10 +136,20 @@ impl World {
         })
     }
 
+    /// Whether `unit` may eat a Chainmail it holds: Armor Power, and a real Chainmail to eat, its
+    /// own or the one a mirrored Meepo clone draws from its main. A copy is no Chainmail.
     pub(crate) fn can_consume_chainmail(&self, unit: Entity) -> bool {
+        let mirrored =
+            self.inventory_role.get(unit) == Some(&crate::game::InventoryRole::CloneMirroredCDs);
+        let real = self.physical_inventory(unit)
+            || (mirrored
+                && self
+                    .main_hero_of(unit)
+                    .is_some_and(|main| self.physical_inventory(main)));
         self.alive(unit)
             && self.has_ability_or_innate(unit, Ab::ARMOR_POWER)
             && !self.wears_illusion(unit)
+            && real
     }
 
     pub(crate) fn consume_chainmail(&mut self, unit: Entity) {

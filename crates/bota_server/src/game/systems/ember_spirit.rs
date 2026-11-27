@@ -509,7 +509,7 @@ impl World {
     /// Aghanim's Shard: restores 1 Fire Remnant charge when an enemy hero dies near Ember Spirit
     /// (or is killed by Ember Spirit).
     pub(crate) fn on_death_ember_spirit(&mut self, victim: Entity, killer: Option<Entity>) {
-        if !self.is_real_hero(victim) {
+        if !self.is_non_illusion_hero(victim) {
             return;
         }
         let Some(at) = self.pos(victim) else {
@@ -527,7 +527,7 @@ impl World {
             owners.push(killer);
         }
         for owner in owners {
-            if !self.is_real_hero(owner)
+            if !self.is_non_illusion_hero(owner)
                 || !self.alive(owner)
                 || !self.foes(owner, victim)
                 || self.carried_level(owner, AbilityId::FIRE_REMNANT) == 0
@@ -782,7 +782,7 @@ impl World {
                 self.alive(unit)
                     && !self.is_out_of_world(unit)
                     && !self.broken(unit)
-                    && self.is_real_hero(unit)
+                    && self.is_non_illusion_hero(unit)
                     && self.has_ability_or_innate(unit, AbilityId::IMMOLATION)
             })
             .collect();

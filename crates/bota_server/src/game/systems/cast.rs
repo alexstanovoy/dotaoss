@@ -630,7 +630,10 @@ impl World {
             let Some(other_side) = self.team.get(other).copied() else {
                 continue;
             };
-            if other_side == side || !self.is_real_hero(other) || !self.shows(other_side, caster) {
+            if other_side == side
+                || !self.is_non_illusion_hero(other)
+                || !self.shows(other_side, caster)
+            {
                 continue;
             }
             let Some(from) = self.pos(other) else {

@@ -429,7 +429,7 @@ impl World {
             .iter()
             .filter(|&entity| {
                 self.alive(entity)
-                    && self.is_real_hero(entity)
+                    && self.is_non_illusion_hero(entity)
                     && self.team.get(entity).is_some_and(|&team| side != team)
             })
             .take(MAX_SPECTRE_ILLUSIONS)

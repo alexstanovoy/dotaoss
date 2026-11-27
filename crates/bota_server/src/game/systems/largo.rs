@@ -121,7 +121,7 @@ impl World {
             return;
         };
         if !self.encore_has_shard_repeat(caster)
-            || !self.is_real_hero(original)
+            || !self.is_non_illusion_hero(original)
             || self.team.get(original) != self.team.get(caster)
             || self.push.contains(original)
             || self.held_by_hook(original)
@@ -176,7 +176,7 @@ impl World {
             _ => None,
         };
         let Some(original) = original else { return };
-        if !self.is_real_hero(original)
+        if !self.is_non_illusion_hero(original)
             || !self.alive(original)
             || self.team.get(original) != self.team.get(caster)
             || self.push.contains(original)
@@ -251,7 +251,7 @@ impl World {
             .into_iter()
             .filter(|&ally| {
                 ally != caster
-                    && self.is_real_hero(ally)
+                    && self.is_non_illusion_hero(ally)
                     && !self.is_escape_boxed(ally)
                     && !self.blocks_ally_targeting(ally)
                     && !self.is_out_of_world(ally)
@@ -283,7 +283,7 @@ impl World {
         self.allies_in_radius(caster, at, self.reach_of(caster, range), false)
             .into_iter()
             .filter(|&ally| {
-                self.is_real_hero(ally)
+                self.is_non_illusion_hero(ally)
                     && self.aimable(caster, def, ally)
                     && !self.blocks_ally_targeting(ally)
                     && !self.is_out_of_world(ally)

@@ -21,24 +21,8 @@ impl World {
         if !self.use_effect_of(user, slot, used, target) {
             return false;
         }
-        if used.0 == ItemId::CHAINMAIL {
-            self.spend_mirrored_chainmail(user, slot);
-        }
         self.tell_item_used(user, used.0, target, before);
         true
-    }
-
-    fn spend_mirrored_chainmail(&mut self, user: Entity, slot: usize) {
-        let holder = self.item_charge_holder(user, slot);
-        if holder != user
-            && let Some(held) = self
-                .inventory
-                .get_mut(holder)
-                .and_then(|bag| bag.slot_mut(slot))
-        {
-            *held = None;
-            self.sync_mirrored_inventories();
-        }
     }
 
     /// Tells a use that took effect to the sides that see the user where it stood or where it
@@ -116,7 +100,7 @@ impl World {
                     return false;
                 };
                 if self.team.get(on) != self.team.get(user)
-                    || !self.is_real_hero(on)
+                    || !self.is_non_illusion_hero(on)
                     || !self.can_see_of(user, on)
                 {
                     return false;
@@ -132,6 +116,30 @@ impl World {
         granted
     }
 
+    /// Armor Power eats the real Chainmail `user` holds in `slot`, aimed at itself: a mirrored
+    /// clone eats its main's, and its mirror loses it with the main. A copy is no Chainmail.
+    fn eat_chainmail(&mut self, user: Entity, slot: usize, target: Target) -> bool {
+        if target != Target::Unit(wire_id(user))
+            || !self.can_consume_chainmail(user)
+            || !self.spends_physical_item(user, slot)
+        {
+            return false;
+        }
+        let holder = self.item_charge_holder(user, slot);
+        let Some(held) = self
+            .inventory
+            .get_mut(holder)
+            .and_then(|bag| bag.slot_mut(slot))
+            .filter(|held| held.is_some_and(|stack| stack.id == ItemId::CHAINMAIL))
+        else {
+            return false;
+        };
+        *held = None;
+        self.sync_mirrored_inventories();
+        self.consume_chainmail(user);
+        true
+    }
+
     /// What using an item does to the world.
     fn use_effect_of(
         &mut self,
@@ -141,19 +149,7 @@ impl World {
         target: Target,
     ) -> bool {
         if item == ItemId::CHAINMAIL {
-            if target != Target::Unit(wire_id(user)) || !self.can_consume_chainmail(user) {
-                return false;
-            }
-            let Some(held) = self
-                .inventory
-                .get_mut(user)
-                .and_then(|bag| bag.slot_mut(slot))
-            else {
-                return false;
-            };
-            *held = None;
-            self.consume_chainmail(user);
-            return true;
+            return self.eat_chainmail(user, slot, target);
         }
         if let Target::Pos(at) = target
             && !def.effect.placement_allowed(self.map, at)

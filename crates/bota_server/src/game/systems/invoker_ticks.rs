@@ -52,7 +52,7 @@ impl World {
     fn land_sun_strike(&mut self, blast: &DelayedBlast) {
         let mut heroes =
             self.enemy_area_targets(blast.owner, blast.at, Radius::Widened(blast.radius), true);
-        heroes.retain(|&unit| self.is_real_hero(unit));
+        heroes.retain(|&unit| self.is_non_illusion_hero(unit));
         let caught = i32::try_from(heroes.len()).unwrap_or(i32::MAX);
         let data = &d::INVOKER_SUN_STRIKE_V;
         let spirits = self.invoked_int(blast.owner, &data.create_forged_spirit_on_hero_damage) > 0;

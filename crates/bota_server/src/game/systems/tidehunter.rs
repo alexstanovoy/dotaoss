@@ -432,7 +432,7 @@ impl World {
         killer: Option<Entity>,
     ) {
         let (Some(fpos), Some(fside)) = (
-            self.is_real_hero(fallen)
+            self.is_primary_hero(fallen)
                 .then(|| self.pos(fallen))
                 .flatten(),
             self.team.get(fallen).copied(),

@@ -594,7 +594,7 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let dps = bota_core::ability_rank_value(&rules::MALEDICT_DPS, level);
         for victim in self.area_enemies(center, side, radius, false) {
-            if self.is_real_hero(victim) {
+            if self.is_non_illusion_hero(victim) {
                 let kind = ModifierKind::Maledict {
                     dps,
                     burst_pct: bota_core::ability_rank_value(&rules::MALEDICT_BURST_PCT, level)
@@ -739,7 +739,7 @@ impl World {
             let next = self
                 .area_enemies(from, side, rules::units(spread_radius), false)
                 .into_iter()
-                .filter(|&e| e != victim && self.is_real_hero(e) && self.shows(side, e))
+                .filter(|&e| e != victim && self.is_non_illusion_hero(e) && self.shows(side, e))
                 .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| dist_sq(p, from)));
             let Some((target, to)) = next.and_then(|t| Some((t, self.pos(t)?))) else {
                 continue;

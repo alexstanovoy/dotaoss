@@ -480,7 +480,7 @@ impl World {
         }
 
         // 2. Vampiric Spirit Wraith Delay on lethal damage when Reincarnation/Aegis did not fire.
-        if !self.is_real_hero(entity) || self.has_wraith_delay(entity) {
+        if !self.is_primary_hero(entity) || self.has_wraith_delay(entity) {
             return false;
         }
         let wk_source = if self.carried_level(entity, Ab::VAMPIRIC_SPIRIT) > 0
@@ -618,7 +618,7 @@ impl World {
                 Ab::REINCARNATION,
                 Some(slow_ticks),
             );
-            if self.is_real_hero(enemy) {
+            if self.is_non_illusion_hero(enemy) {
                 if skel_per_hero > 0
                     && let Some(epos) = self.pos(enemy)
                 {

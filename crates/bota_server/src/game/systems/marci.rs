@@ -852,7 +852,7 @@ impl World {
 
     /// L25R Talent: extends active Unleash duration by `extend_duration` (6s) on hero kill.
     pub(crate) fn on_kill_marci(&mut self, killer: Entity, victim: Entity) {
-        if !self.is_real_hero(victim) {
+        if !self.is_non_illusion_hero(victim) {
             return;
         }
         let Some(lvl) = self

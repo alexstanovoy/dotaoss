@@ -510,6 +510,7 @@ impl World {
         StatsCx {
             lairs: &self.lairs,
             seats: &self.seats,
+            hero_body_role: &self.hero_body_role,
             entities: &self.entities,
             def: &self.def,
             level: &self.level,

@@ -178,7 +178,7 @@ impl World {
 
     /// Curiosity watches enemy heroes cast within `charge_radius` of a holder that sees them.
     pub(super) fn note_curiosity_cast(&mut self, caster: Entity) {
-        if !self.is_real_hero_or_clone_body(caster)
+        if !self.is_non_illusion_hero(caster)
             || !self.has_carriers(&[Carrier::Ability(Ab::CURIOSITY)])
         {
             return;

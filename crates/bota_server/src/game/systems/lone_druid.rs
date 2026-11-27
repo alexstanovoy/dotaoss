@@ -349,7 +349,7 @@ impl World {
     fn mark_bear_hurt(&mut self, source: Entity, blow: &Landed) {
         if blow.amount <= 0
             || self.bear_druid(blow.target).is_none()
-            || !self.is_real_hero_or_clone_body(source)
+            || !self.is_non_illusion_hero(source)
             || self.team.get(source) == self.team.get(blow.target)
         {
             return;
@@ -443,7 +443,7 @@ impl World {
     }
 
     fn stacks_from_attacks(&self, target: Entity) -> bool {
-        self.is_real_hero_or_clone_body(target)
+        self.is_non_illusion_hero(target)
             || self.bear_druid(target).is_some()
             || self.kind.get(target) == Some(&UnitKind::Roshan)
     }

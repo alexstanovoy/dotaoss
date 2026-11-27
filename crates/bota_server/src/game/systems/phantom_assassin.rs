@@ -349,7 +349,7 @@ impl World {
         fallen: Entity,
         killer: Option<Entity>,
     ) {
-        if !self.is_real_hero(fallen) {
+        if !self.is_primary_hero(fallen) {
             return;
         }
         let Some(pa) = killer.filter(|&k| self.alive(k) && self.foes(k, fallen)) else {
@@ -422,7 +422,7 @@ impl World {
             if t == side || t == Team::Neutral || !self.alive(e) {
                 return false;
             }
-            let brk = self.is_real_hero(e)
+            let brk = self.is_non_illusion_hero(e)
                 || matches!(
                     self.kind.get(e),
                     Some(UnitKind::Tower | UnitKind::Ancient | UnitKind::Fountain)

@@ -205,7 +205,7 @@ impl World {
 
         self.cancel_action(on);
         self.disjoint(on);
-        if !same_team && self.is_real_hero(on) {
+        if !same_team && self.is_non_illusion_hero(on) {
             self.steal_astral_mana(caster, on, lvl);
         }
         self.imprison_astral_target(caster, on, lvl, same_team);

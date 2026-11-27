@@ -585,7 +585,7 @@ impl World {
             .into_iter()
             .filter(|&e| {
                 e != primary
-                    && self.is_real_hero(e)
+                    && self.is_non_illusion_hero(e)
                     && self.team.get(e) == self.team.get(primary)
                     && !self
                         .grimstroke

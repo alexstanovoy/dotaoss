@@ -1495,7 +1495,7 @@ impl World {
                     })
                 })
             {
-                if self.is_real_hero(on) && self.hostile_unseen(by, on) {
+                if self.is_non_illusion_hero(on) && self.hostile_unseen(by, on) {
                     self.apply_finger_grace(by, on, rules::FINGER_GRACE_TICKS);
                 }
                 let cleaved = self.cleave(
@@ -1514,7 +1514,7 @@ impl World {
                     },
                 );
                 for other in cleaved {
-                    if self.is_real_hero(other) {
+                    if self.is_non_illusion_hero(other) {
                         self.apply_finger_grace(by, other, rules::FINGER_GRACE_TICKS);
                     }
                 }

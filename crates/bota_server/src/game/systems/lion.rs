@@ -489,7 +489,7 @@ impl World {
         }
         let ab = AbilityId::FINGER_OF_DEATH;
         for victim in struck {
-            if self.is_real_hero(victim)
+            if self.is_non_illusion_hero(victim)
                 && let Some(src) = source
             {
                 self.apply_finger_grace(src, victim, grace_ticks);
@@ -513,7 +513,7 @@ impl World {
         killer: Option<Entity>,
         assists_mask: u16,
     ) {
-        if !self.is_real_hero(fallen) {
+        if !self.is_primary_hero(fallen) {
             return;
         }
         let Some(fallen_side) = self.team.get(fallen).copied() else {

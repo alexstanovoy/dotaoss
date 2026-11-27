@@ -417,12 +417,12 @@ impl World {
         killer: Option<Entity>,
         death_transform: Option<crate::game::Transform>,
     ) {
-        if !self.is_real_hero(fallen) {
+        if !self.is_primary_hero(fallen) {
             return;
         }
         if self.carried_level(fallen, Ab::RETRIBUTION) > 0
             && let Some(killer) = killer.filter(|&unit| {
-                self.alive(unit) && self.is_real_hero(unit) && self.foes(fallen, unit)
+                self.alive(unit) && self.is_non_illusion_hero(unit) && self.foes(fallen, unit)
             })
         {
             self.mark_retribution_killer(fallen, killer);

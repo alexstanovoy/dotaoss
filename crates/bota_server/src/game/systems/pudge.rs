@@ -114,7 +114,7 @@ impl World {
                 self_target: caster == on,
                 kind,
                 alive: self.alive(on),
-                illusion: !self.is_real_hero(on),
+                illusion: !self.is_non_illusion_hero(on),
                 invulnerable: self.stats.get(on).is_some_and(|s| s.invulnerable),
             },
         )
@@ -458,7 +458,7 @@ impl World {
     /// Flesh Heap also follows credited kills and active harmful debuffs outside
     /// its death radius (Liquipedia, Pudge / Flesh Heap). Necromastery does not.
     pub fn feed_flesh_heaps(&mut self, fallen: Entity, credited: Option<Entity>) {
-        if !self.is_real_hero(fallen) {
+        if !self.is_primary_hero(fallen) {
             return;
         }
         let (Some(at), Some(theirs)) = (self.pos(fallen), self.team.get(fallen).copied()) else {

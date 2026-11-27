@@ -179,7 +179,7 @@ impl World {
         caster: Entity,
         origin_hero: Entity,
     ) {
-        if !self.is_real_hero(origin_hero) || !self.alive(origin_hero) {
+        if !self.is_non_illusion_hero(origin_hero) || !self.alive(origin_hero) {
             return;
         }
         let lvl = self.carried_level(caster, AbilityId::SCREAM_OF_PAIN);
@@ -364,7 +364,7 @@ impl World {
         // 7.42 Self-Reflect: 25% of pre-reduction damage dealt to real enemy heroes is reflected
         // back to Queen of Pain as non-lethal reflected damage (no lifesteal).
         if reflect_to_self
-            && self.is_real_hero(proj.target)
+            && self.is_non_illusion_hero(proj.target)
             && !self.is_spell_blocked(proj.owner, false)
         {
             let reflected = damage * rules::SCREAM_OF_PAIN_SELF_REFLECT_PCT / 100;

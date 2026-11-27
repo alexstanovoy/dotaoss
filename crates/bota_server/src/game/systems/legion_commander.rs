@@ -72,7 +72,7 @@ impl World {
         let mut hero_count = 0i32;
         let mut unit_count = 0i32;
         for &e in enemies {
-            if self.is_real_hero(e) {
+            if self.is_non_illusion_hero(e) {
                 hero_count += 1;
             } else {
                 unit_count += 1;
@@ -130,7 +130,7 @@ impl World {
             flags: ModFlags::NONE,
         };
         for &victim in enemies {
-            if count_non_hero || self.is_real_hero(victim) {
+            if count_non_hero || self.is_non_illusion_hero(victim) {
                 let post_mr = self.stats.get(victim).map_or(amp_dmg, |st| {
                     let after_mr = (i64::from(amp_dmg)
                         * i64::from(rules::NOMINAL_BP - st.magic_resist_bp)
@@ -315,7 +315,7 @@ impl World {
     pub(crate) fn on_ability_cast_legion_commander(&mut self, caster: Entity, ability: Ab) {
         if !self.alive(caster)
             || self.wears_illusion(caster)
-            || !self.is_real_hero(caster)
+            || !self.is_non_illusion_hero(caster)
             || !ability_def(ability).is_some_and(|d| d.procs_magic_stick && !d.toggle)
         {
             return;

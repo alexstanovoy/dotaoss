@@ -1008,7 +1008,7 @@ impl World {
             wave.hit.push(victim);
             self.apply_resonant_pulse_hit(caster, victim, dmg, amp, silence);
             if wave.barrier_open
-                && self.is_real_hero(victim)
+                && self.is_non_illusion_hero(victim)
                 && let Some(pos) = self.pos(victim)
             {
                 wave.returns.push(pos);

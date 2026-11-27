@@ -1304,3 +1304,147 @@ fn fogged_tempest_double_death_not_announced() {
         .any(|e| matches!(e, bota_proto::EventKind::Died { unit, .. } if unit == double_wire));
     assert!(radiant_died, "Radiant still sees its own Double fall");
 }
+
+/// Dire's permanent kill-stack feeders beside Radiant's Arc Warden, each armed against `victim`
+/// as a kill would find it: Lion's Finger grace and Desolator mark, Slark's Essence Shift theft,
+/// Silencer and Pudge within reach, and Lion's Urn of Shadows in range.
+fn arm_kill_stack_feeders(fx: &mut HeroTestFixture, victim: Entity) -> [Entity; 4] {
+    let pudge = fx.foe;
+    let silencer = fx.spawn_seated(3, Team::Dire, HeroId::SILENCER, (250, 100));
+    let slark = fx.spawn_seated(5, Team::Dire, HeroId::SLARK, (250, -100));
+    let lion = fx.spawn_seated(7, Team::Dire, HeroId::LION, (350, 0));
+    move_to(fx, pudge, (200, 0));
+    for hero in [pudge, silencer, slark, lion] {
+        disarm(fx, hero);
+    }
+    give_item_key(&mut fx.world, lion, 0, "item_desolator");
+    give_item_key(&mut fx.world, lion, 1, "item_urn_of_shadows");
+    let marks = [
+        (ModifierKind::FingerOfDeathGrace, lion),
+        (ModifierKind::EssenceShiftDebuff, slark),
+        (
+            ModifierKind::Laid {
+                item: bota_proto::ItemId::DESOLATOR,
+                since: fx.world.tick,
+                potency: bota_core::ItemPotency::FULL,
+            },
+            lion,
+        ),
+    ];
+    for (kind, source) in marks {
+        let mark = Modifier::new(kind, Some(source), None, Some(10 * 30));
+        fx.world.put_modifier(victim, mark);
+    }
+    let to = fx.world.pos(fx.hero).expect("arc warden");
+    fx.world.transform.get_mut(victim).expect("victim").pos = to;
+    fx.world.refresh_stats();
+    [pudge, silencer, slark, lion]
+}
+
+/// What the feeders hold that only a hero's death adds: Flesh Heap, Brain Drain, permanent
+/// Essence Shift, Finger kills, Desolator souls and the Urn's charges.
+fn kill_stacks(fx: &HeroTestFixture, [pudge, silencer, slark, lion]: [Entity; 4]) -> [u32; 6] {
+    let modifiers = |unit| fx.world.modifiers.get(unit).expect("modifiers");
+    let counter = |unit, effect| {
+        modifiers(unit)
+            .active()
+            .find_map(|held| match held.kind {
+                ModifierKind::Counter { effect: of, count } if of == effect => Some(count),
+                _ => None,
+            })
+            .unwrap_or(0)
+    };
+    let souls = modifiers(lion)
+        .active()
+        .find_map(|held| match held.kind {
+            ModifierKind::DesolatorSouls { damage } => u32::try_from(damage).ok(),
+            _ => None,
+        })
+        .unwrap_or(0);
+    let urn = fx.world.inventory.get(lion).expect("lion's bag").slots[1]
+        .expect("urn")
+        .charges;
+    [
+        modifiers(pudge).count_of(ModifierKind::flesh_heap),
+        counter(silencer, EffectId::BRAIN_DRAIN_GAIN),
+        counter(slark, EffectId::ESSENCE_SHIFT_PERMANENT),
+        modifiers(lion).count_of(ModifierKind::finger_kills),
+        souls,
+        u32::from(urn),
+    ]
+}
+
+#[test]
+fn tempest_double_feeds_no_permanent_kill_stacks() {
+    let mut fx = fixture(1, 1, 1, 3);
+    let body = summon_double(&mut fx);
+    let feeders = arm_kill_stack_feeders(&mut fx, body);
+    let before = kill_stacks(&fx, feeders);
+    fx.world.kill_by_hp_removal(feeders[3], body);
+    assert!(!fx.world.entities.contains(body), "the double fell");
+    assert_eq!(kill_stacks(&fx, feeders), before);
+}
+
+#[test]
+fn the_main_arc_warden_feeds_every_permanent_kill_stack_the_double_does_not() {
+    let mut fx = fixture(1, 1, 1, 3);
+    let hero = fx.hero;
+    let feeders = arm_kill_stack_feeders(&mut fx, hero);
+    let before = kill_stacks(&fx, feeders);
+    fx.world.kill_by_hp_removal(feeders[3], hero);
+    assert!(!fx.world.alive(hero));
+    let after = kill_stacks(&fx, feeders);
+    for (fed, (was, now)) in before.iter().zip(after).enumerate() {
+        assert!(now > *was, "feeder {fed}: {was} -> {now}");
+    }
+}
+
+#[test]
+fn the_double_inherits_the_consumed_blessing_shard_and_moon_shard() {
+    let mut fx = fixture(1, 1, 1, 3);
+    let body = summon_double(&mut fx);
+    assert!(!fx.world.has_scepter(body));
+    assert!(!fx.world.has_shard(body));
+    let speed = stats_of(&fx.world, body).attack_speed;
+    let hero = fx.hero;
+    for upgrade in [
+        bota_core::HeroUpgrade::Scepter,
+        bota_core::HeroUpgrade::Shard,
+        bota_core::HeroUpgrade::MoonShard,
+    ] {
+        assert!(fx.world.grant_upgrade_on(hero, upgrade));
+    }
+    fx.world.refresh_stats();
+    assert!(
+        fx.world.has_scepter(body),
+        "the consumed Aghanim's Blessing"
+    );
+    assert!(fx.world.has_shard(body), "the consumed Aghanim's Shard");
+    assert_eq!(fx.world.upgrades_of(body), fx.world.upgrades_of(hero));
+    assert_eq!(
+        stats_of(&fx.world, body).attack_speed - speed,
+        Fixed::from_int(bota_core::MOON_SHARD_CONSUMED_AS),
+        "the consumed Moon Shard's attack speed"
+    );
+}
+
+#[test]
+fn the_double_casts_scepter_flux_off_the_consumed_blessing() {
+    let mut fx = fixture(1, 1, 1, 3);
+    let body = summon_double(&mut fx);
+    let hero = fx.hero;
+    assert!(
+        fx.world
+            .grant_upgrade_on(hero, bota_core::HeroUpgrade::Scepter)
+    );
+    fx.world.refresh_stats();
+    let foe = fx.foe;
+    move_to(&mut fx, foe, (500, 0));
+    assert!(fx.world.begin_ability(body, AbilitySlot(FLUX), unit(foe)));
+    step_until(&mut fx, |fx| fx.has_effect(fx.foe, EffectId::FLUX_DEBUFF));
+    fx.step(2);
+    assert!(
+        fx.world.silenced(foe),
+        "Scepter Flux silences a lone target"
+    );
+}

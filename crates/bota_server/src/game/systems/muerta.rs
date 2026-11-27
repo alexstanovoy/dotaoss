@@ -679,7 +679,7 @@ impl World {
     /// Innate — Supernatural: awards permanent spell amp stacks when an enemy hero falls
     /// within `stack_collection_range` (or is killed by the bearer).
     pub(crate) fn on_hero_death_muerta(&mut self, fallen: Entity, killer: Option<Entity>) {
-        if !self.is_real_hero(fallen) {
+        if !self.is_primary_hero(fallen) {
             return;
         }
         let Some(fallen_pos) = self.pos(fallen) else {

@@ -69,7 +69,7 @@ impl BaneState {
 
 impl World {
     pub(crate) fn award_terrors(&mut self, victim: Entity, killer: Option<Entity>) {
-        if !self.is_real_hero(victim) {
+        if !self.is_primary_hero(victim) {
             return;
         }
         let immune = self.is_debuff_immune(victim);

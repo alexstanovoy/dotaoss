@@ -23,7 +23,7 @@ impl World {
         self.physical_inventory(self.item_charge_holder(unit, slot))
     }
     pub(crate) fn may_receive_item(&self, unit: Entity, item: bota_proto::ItemId) -> bool {
-        let hero_bag = self.is_real_hero(unit)
+        let hero_bag = self.is_non_illusion_hero(unit)
             || self.inventory_role.get(unit) == Some(&crate::game::InventoryRole::BearWealth);
         bota_core::may_receive_item(self.physical_inventory(unit), hero_bag, item)
     }
@@ -79,7 +79,7 @@ impl World {
         let Some(mark) = self.of_wire(target) else {
             return false;
         };
-        if self.rune.get(mark).is_none() || !self.is_real_hero(unit) {
+        if self.rune.get(mark).is_none() || !self.is_non_illusion_hero(unit) {
             return false;
         }
         self.handling.insert(unit, Handling::Deny { rune: mark });
@@ -94,7 +94,7 @@ impl World {
         // A rune is walked to and taken there ([`World::walk_to_rune`]); a
         // ground item goes into a free slot.
         let takes = if self.rune.get(mark).is_some() {
-            self.is_real_hero(unit)
+            self.is_non_illusion_hero(unit)
         } else {
             self.loot
                 .get(mark)
@@ -342,7 +342,7 @@ impl World {
         let (Some(held), Some(spot)) = (self.rune.get(rune).copied(), self.pos(rune)) else {
             return true;
         };
-        if !self.is_real_hero(unit)
+        if !self.is_non_illusion_hero(unit)
             || self.pos(unit).is_none()
             || !self
                 .team

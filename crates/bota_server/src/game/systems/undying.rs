@@ -53,7 +53,7 @@ impl World {
         let mut total_stolen: u16 = 0;
         let inf = Some(Inflictor::Ability(Ab::DECAY));
         for &v in &enemies {
-            if self.is_real_hero(v) && !self.is_debuff_immune(v) && str_steal > 0 {
+            if self.is_non_illusion_hero(v) && !self.is_debuff_immune(v) && str_steal > 0 {
                 self.add_modifier_stacks(
                     v,
                     Some(u),
@@ -207,7 +207,7 @@ impl World {
             && let Some(ally) = self.of_wire(wid)
             && ally != u
             && self.alive(ally)
-            && self.is_real_hero(ally)
+            && self.is_non_illusion_hero(ally)
             && self.team.get(ally) == Some(&side)
             && !self.has_tombstone_bunker_cd(ally)
         {
@@ -632,7 +632,7 @@ impl World {
             }
             return;
         }
-        if self.is_real_hero(entity)
+        if self.is_non_illusion_hero(entity)
             && self.carried_level(entity, Ab::TOMBSTONE) > 0
             && self.has_bonus_key(entity, "special_bonus_unique_undying_3")
             && let Some(at) = self.pos(entity)

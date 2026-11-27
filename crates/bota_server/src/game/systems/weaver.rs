@@ -510,11 +510,11 @@ impl World {
     fn tick_time_lapse_history(&mut self) {
         let entities = self.take_entity_snapshot();
         let needed = entities.iter().any(|&entity| {
-            self.is_real_hero(entity) && self.has_ability_or_innate(entity, Ab::TIME_LAPSE)
+            self.is_non_illusion_hero(entity) && self.has_ability_or_innate(entity, Ab::TIME_LAPSE)
         });
         if needed {
             for &entity in &entities {
-                if self.is_real_hero(entity) && self.alive(entity) {
+                if self.is_non_illusion_hero(entity) && self.alive(entity) {
                     self.record_time_lapse_sample(entity);
                 }
             }
@@ -800,7 +800,7 @@ impl World {
         if !self.alive(caster)
             || !self.alive(target)
             || !self.foes(caster, target)
-            || !self.is_real_hero(target)
+            || !self.is_non_illusion_hero(target)
             || self.wears_illusion(caster)
             || self.broken(caster)
             || !self.has_ability_or_innate(caster, Ab::THREADS_OF_FATE)

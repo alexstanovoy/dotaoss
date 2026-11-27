@@ -383,7 +383,7 @@ impl World {
         killer: Option<Entity>,
         assists_mask: u16,
     ) {
-        if self.kind.get(fallen) != Some(&UnitKind::Hero) || self.wears_illusion(fallen) {
+        if !self.is_primary_hero(fallen) {
             return;
         }
         let Some(fallen_side) = self.team.get(fallen).copied() else {

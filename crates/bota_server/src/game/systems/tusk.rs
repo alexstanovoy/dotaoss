@@ -865,7 +865,7 @@ impl World {
                 if ball.passengers.len() >= MAX_SNOWBALL_PASSENGERS {
                     break;
                 }
-                if self.is_real_hero(ally)
+                if self.is_non_illusion_hero(ally)
                     && !ball.passengers.contains(&ally)
                     && !self.blocks_ally_targeting(ally)
                 {
