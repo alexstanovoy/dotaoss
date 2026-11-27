@@ -125,6 +125,7 @@ mod phoenix;
 mod primal_beast;
 mod puck;
 pub(crate) use objective::FIENDS_GATE_SLOT;
+mod arc_warden;
 mod invoker;
 mod invoker_spells;
 mod invoker_ticks;

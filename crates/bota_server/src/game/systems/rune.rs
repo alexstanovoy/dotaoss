@@ -302,6 +302,7 @@ impl World {
 
     /// A rune takes effect on a hero, and both sides that see it are told.
     pub(crate) fn activate_rune(&mut self, hero: Entity, kind: RuneKind, gold: i32, bottled: bool) {
+        self.on_rune_arc_warden(hero, kind);
         let told = self.who_may_know(hero, self.team.get(hero).copied());
         self.events.push(Event::Fact {
             kind: EventKind::RuneActivated {

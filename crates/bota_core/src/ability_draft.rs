@@ -152,7 +152,10 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
 }
 
 /// Bota's Ability Draft pool for a registered hero: the 3 basic abilities and 1 ultimate of
-/// its registered kit ([`HeroDef::abilities`](crate::HeroDef::abilities)), in kit order.
+/// its registered kit ([`HeroDef::abilities`](crate::HeroDef::abilities)), in kit order, rather
+/// than the 7.42 VPK `AbilityDraftAbilities` list. The pool therefore offers ultimates Valve's
+/// list leaves out, such as Rubick's Spell Steal and Arc Warden's Tempest Double, which 6997
+/// lists with their three basics only.
 ///
 /// It is read from the kit, not from Valve's `AbilityDraftAbilities` list. For most heroes the
 /// two agree, but where the VPK drafts standalone `_ad` variants (Invoker's ten spells, Kez's
@@ -1673,5 +1676,19 @@ mod tests {
             linked_sub_abilities(AbilityId::WISP_SPIRITS),
             &[AbilityId::WISP_SPIRITS_IN, AbilityId::WISP_SPIRITS_OUT]
         );
+    }
+
+    #[test]
+    fn arc_warden_drafts_flux_magnetic_field_and_spark_wraith_with_tempest_double() {
+        let pool = draftable_kit(HeroId::ARC_WARDEN).expect("arc warden pool");
+        assert_eq!(
+            pool.basics,
+            [
+                AbilityId::FLUX,
+                AbilityId::MAGNETIC_FIELD,
+                AbilityId::SPARK_WRAITH,
+            ]
+        );
+        assert_eq!(pool.ultimate, AbilityId::TEMPEST_DOUBLE);
     }
 }

@@ -1,0 +1,723 @@
+//! Arc Warden (`npc_dota_hero_arc_warden`) abilities: Flux, Magnetic Field, Spark Wraith,
+//! Runic Infusion and Tempest Double.
+//!
+//! The double carries its own copies of Boots of Travel and the town portal scroll, but does not
+//! channel a teleport yet: a teleport channel belongs to a seat, on the server and on the wire
+//! (`TeleportView`), so one seat cannot show two concurrent channels. Teleporting the double
+//! needs a per-body teleport protocol extension after 1.0.0.
+
+use bota_core::heroes::arc_warden::data::{
+    ARC_WARDEN_FLUX_V, ARC_WARDEN_MAGNETIC_FIELD_V, ARC_WARDEN_RUNIC_INFUSION_V,
+    ARC_WARDEN_SPARK_WRAITH_V, ARC_WARDEN_TEMPEST_DOUBLE_V,
+};
+use bota_core::{Dispel, GoldRange, ModFlags, ModifierKind, StatDelta, UnitTargets, rules};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, RuneKind, Target};
+
+use super::fight::other_side;
+use crate::engine::Entity;
+use crate::game::{
+    AreaQuery, Bounty, CooldownAdjust, FluxBurn, GroundZone, HeroBodyRole, Hit, Infusion,
+    InventoryRole, MAX_FLUXES, MAX_INFUSED_BODIES, MAX_INFUSION_STACKS, MAX_MAGNETIC_FIELDS,
+    MAX_SPARK_WRAITHS, MAX_TEMPEST_DOUBLES, MagneticField, Missed, Modifier, Pierce, Prefer,
+    SparkWraith, TempestDouble, TrackingPayload, TrackingProjectile, World,
+};
+
+/// Ticks a Magnetic Field's bonus outlasts the last pass that renewed it.
+const FIELD_LINGER_TICKS: u32 = 2;
+
+/// The kinds a Flux counts company among and a wraith picks its victim from.
+const SPELL_TARGETS: UnitTargets = UnitTargets::HERO.and(UnitTargets::CREEP);
+/// Everything a Magnetic Field reaches but buildings (`affects_buildings "0"`).
+const FIELD_TARGETS: UnitTargets = UnitTargets::HERO
+    .and(UnitTargets::BASIC)
+    .and(UnitTargets::OTHER);
+
+impl World {
+    /// Q: Flux. Burns and slows its target for as long as no unit of its side stands near it.
+    pub(crate) fn cast_flux(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+        let Some(cast) = self.validate_unit_cast(caster, AbilityId::FLUX, target, None, false)
+        else {
+            return false;
+        };
+        if self.item_wave_c.reflecting
+            && !self.resolve_unit_spell_target(caster, cast.target, AbilityId::FLUX, true)
+        {
+            return true;
+        }
+        let beat_ticks = self.lv_ticks(caster, &ARC_WARDEN_FLUX_V.think_interval, level);
+        let burn = FluxBurn {
+            caster,
+            target: cast.target,
+            next_beat: self.tick + beat_ticks,
+            ends_at: self.tick + self.lv_ticks(caster, &ARC_WARDEN_FLUX_V.duration, level),
+            beat_ticks: beat_ticks.max(1) as u16,
+            beats: 0,
+            alone: self.flux_target_alone(caster, cast.target),
+            damage_per_second: self.lv_int(caster, &ARC_WARDEN_FLUX_V.damage_per_second, level),
+            slow_pct: self.lv_int(caster, &ARC_WARDEN_FLUX_V.move_speed_slow_pct, level) as i16,
+            silences: self.lv_int(caster, &ARC_WARDEN_FLUX_V.applies_silence, level) > 0,
+        };
+        let fluxes = &mut self.arc_warden.fluxes;
+        fluxes.retain(|held| (held.caster, held.target) != (caster, cast.target));
+        if fluxes.len() >= MAX_FLUXES {
+            fluxes.remove(0);
+        }
+        fluxes.push(burn);
+        self.wear_flux(burn);
+        true
+    }
+
+    /// Whether no other unit of the target's side stands within the search radius of it.
+    fn flux_target_alone(&self, caster: Entity, target: Entity) -> bool {
+        let (Some(&side), Some(at)) = (self.team.get(caster), self.pos(target)) else {
+            return true;
+        };
+        // `search_radius` is not `affected_by_aoe_increase` in the 6997 VPK.
+        let reach = rules::units(self.lv_int(caster, &ARC_WARDEN_FLUX_V.search_radius, 0));
+        let mut query = AreaQuery::enemies(side, at, reach, Pierce::Bkb);
+        query.kinds = SPELL_TARGETS;
+        let mut company = 0;
+        self.for_each_in_area(query, |unit| {
+            if unit != target && self.team.get(unit) == self.team.get(target) {
+                company += 1;
+            }
+        });
+        company == 0
+    }
+
+    /// Puts on the target what its burn shows now: the slow and the silence only while it is alone.
+    fn wear_flux(&mut self, burn: FluxBurn) {
+        let alone = burn.alone;
+        let slow = if alone { burn.slow_pct } else { 0 };
+        let flags = if alone && burn.silences {
+            ModFlags::SILENCED
+        } else {
+            ModFlags::NONE
+        };
+        self.apply_ability_stat_mod(
+            burn.target,
+            ModifierKind::StatMod {
+                effect: EffectId::FLUX_DEBUFF,
+                dispel: Dispel::Basic,
+                delta: StatDelta {
+                    move_speed_pct: -slow,
+                    ..StatDelta::ZERO
+                },
+                flags,
+                stackable: false,
+            },
+            Some(burn.caster),
+            AbilityId::FLUX,
+            Some(burn.ends_at.saturating_sub(self.tick).max(1)),
+        );
+    }
+
+    fn flux_is_worn(&self, burn: &FluxBurn) -> bool {
+        self.modifiers.get(burn.target).is_some_and(|worn| {
+            worn.active().any(|held| {
+                held.kind.effect_id() == EffectId::FLUX_DEBUFF && held.source == Some(burn.caster)
+            })
+        })
+    }
+
+    fn tick_fluxes(&mut self) {
+        for at in (0..self.arc_warden.fluxes.len()).rev() {
+            let mut burn = self.arc_warden.fluxes[at];
+            if self.tick < burn.next_beat {
+                continue;
+            }
+            let last_beat = self.tick >= burn.ends_at;
+            let lives = self.alive(burn.target) && (last_beat || self.flux_is_worn(&burn));
+            if lives {
+                self.beat_flux(&mut burn);
+            }
+            burn.next_beat = self.tick + u32::from(burn.beat_ticks);
+            if lives && !last_beat {
+                self.arc_warden.fluxes[at] = burn;
+            } else {
+                self.arc_warden.fluxes.remove(at);
+            }
+        }
+    }
+
+    /// One beat of a burn: damage while alone, and the worn slow follows who stands near.
+    fn beat_flux(&mut self, burn: &mut FluxBurn) {
+        let alone = self.flux_target_alone(burn.caster, burn.target);
+        burn.beats += 1;
+        if alone && !self.is_spell_blocked(burn.target, false) {
+            let per_second = i64::from(burn.damage_per_second);
+            let beat = i64::from(burn.beat_ticks);
+            let upto = |beats: u16| per_second * i64::from(beats) * beat / 30;
+            let amount = (upto(burn.beats) - upto(burn.beats - 1)) as i32;
+            let amp = self.outgoing_spell_amp_bp(Some(burn.caster), DamageKind::Magical);
+            self.hits.push_back(Hit::spell(
+                Some(burn.caster),
+                Some(Inflictor::Ability(AbilityId::FLUX)),
+                burn.target,
+                amount,
+                DamageKind::Magical,
+                amp,
+            ));
+        }
+        if alone != burn.alone {
+            burn.alone = alone;
+            self.wear_flux(*burn);
+        }
+    }
+
+    /// W: Magnetic Field. Raises a zone that speeds up allies inside and shields them from
+    /// attackers outside.
+    pub(crate) fn cast_magnetic_field(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+    ) -> Option<CooldownAdjust> {
+        let (_, center, team) =
+            self.validate_point_cast(caster, AbilityId::MAGNETIC_FIELD, target, None)?;
+        let data = &ARC_WARDEN_MAGNETIC_FIELD_V;
+        let field = MagneticField {
+            owner: caster,
+            team,
+            center,
+            radius: self.lv_aoe(caster, &data.radius, level),
+            ends_at: self.tick + self.lv_ticks(caster, &data.duration, level),
+            attack_speed: self.lv_int(caster, &data.attack_speed_bonus, level) as i16,
+        };
+        let fields = &mut self.arc_warden.fields;
+        if fields.len() >= MAX_MAGNETIC_FIELDS {
+            fields.remove(0);
+        }
+        fields.push(field);
+        // The talent's cooldown cut lives in the value, which the shared cooldown read ignores.
+        let cooldown = self.lv_ticks(caster, &data.ability_cooldown, level);
+        Some(CooldownAdjust::Set(
+            self.cooldown_after_rate(caster, cooldown),
+        ))
+    }
+
+    fn tick_fields(&mut self) {
+        let tick = self.tick;
+        self.arc_warden.fields.retain(|field| tick < field.ends_at);
+        for at in 0..self.arc_warden.fields.len() {
+            let field = self.arc_warden.fields[at];
+            let mut query = AreaQuery::enemies(
+                other_side(field.team),
+                field.center,
+                rules::units(field.radius),
+                Pierce::Bkb,
+            );
+            query.kinds = FIELD_TARGETS;
+            for ally in self.area_targets(query) {
+                if self.team.get(ally) == Some(&field.team) {
+                    self.speed_up_in_field(&field, ally);
+                }
+            }
+        }
+    }
+
+    fn speed_up_in_field(&mut self, field: &MagneticField, ally: Entity) {
+        let fresh = !self.modifiers.get(ally).is_some_and(|worn| {
+            worn.active().any(|held| {
+                held.kind.effect_id() == EffectId::MAGNETIC_FIELD_BUFF
+                    && held.source == Some(field.owner)
+            })
+        });
+        self.apply_ability_mod(
+            ally,
+            ModifierKind::StatMod {
+                effect: EffectId::MAGNETIC_FIELD_BUFF,
+                dispel: Dispel::No,
+                delta: StatDelta {
+                    attack_speed: field.attack_speed,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::NONE,
+                stackable: false,
+            },
+            Some(field.owner),
+            AbilityId::MAGNETIC_FIELD,
+            Some(FIELD_LINGER_TICKS),
+        );
+        if fresh {
+            self.ensure_stats(ally);
+        }
+    }
+
+    /// Drops an attack swung from outside a field at a target standing inside one, before the
+    /// blows are ordered: a field's evasion is certain, so it consumes no chance roll.
+    pub(crate) fn screen_attacks_at_magnetic_fields(&mut self) {
+        if self.arc_warden.fields.is_empty() {
+            return;
+        }
+        let mut at = 0;
+        while at < self.hits.len() {
+            let hit = self.hits[at];
+            if self.field_shields(&hit) {
+                self.hits.remove(at);
+                self.missed.push_back(Missed {
+                    source: hit.source,
+                    target: hit.target,
+                });
+            } else {
+                at += 1;
+            }
+        }
+    }
+
+    fn field_shields(&self, hit: &Hit) -> bool {
+        let Some(source) = hit.source.filter(|_| hit.attack && !hit.pierces) else {
+            return false;
+        };
+        let Some(&side) = self.team.get(hit.target) else {
+            return false;
+        };
+        // `affects_buildings "0"`: a building inside a field is attacked as anywhere else.
+        if self
+            .kind
+            .get(hit.target)
+            .is_some_and(|&kind| bota_core::kind_def(kind).structure)
+        {
+            return false;
+        }
+        self.arc_warden.fields.iter().any(|field| {
+            field.team == side
+                && self.stands_in_field(field, hit.target)
+                && !self.stands_in_field(field, source)
+        })
+    }
+
+    fn stands_in_field(&self, field: &MagneticField, unit: Entity) -> bool {
+        let hull = self.hull.get(unit).map_or(Fixed::ZERO, |hull| hull.bound);
+        self.pos(unit)
+            .is_some_and(|at| at.within(field.center, rules::units(field.radius) + hull))
+    }
+
+    /// E: Spark Wraith. A zone that wakes after its delay and sends one wraith at an enemy.
+    pub(crate) fn cast_spark_wraith(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+    ) -> bool {
+        let Some((_, center, team)) =
+            self.validate_point_cast(caster, AbilityId::SPARK_WRAITH, target, None)
+        else {
+            return false;
+        };
+        let data = &ARC_WARDEN_SPARK_WRAITH_V;
+        let lifetime = self.lv_ticks(caster, &data.duration, level);
+        let wraith = SparkWraith {
+            owner: caster,
+            team,
+            center,
+            radius: self.lv_aoe(caster, &data.radius, level),
+            active_at: self.tick + self.lv_ticks(caster, &data.base_activation_delay, level),
+            ends_at: self.tick + lifetime,
+            damage: self.lv_int(caster, &data.spark_damage_base, level),
+            slow_ticks: self.lv_ticks(caster, &data.ministun_duration, level),
+            slow_pct: self.lv_int(caster, &data.move_speed_slow_pct, level) as i16,
+            speed: self.lv_int(caster, &data.wraith_speed_base, level),
+            vision_ticks: self.lv_ticks(caster, &data.wraith_vision_duration, level),
+            launched: false,
+        };
+        if self.arc_warden.wraiths.len() >= MAX_SPARK_WRAITHS {
+            let oldest = self.arc_warden.wraiths.remove(0);
+            self.remove_wraith_vision(&oldest);
+        }
+        self.arc_warden.wraiths.push(wraith);
+        let vision = self.lv_aoe(caster, &data.wraith_vision_radius, level);
+        self.spawn_ground_zone(wraith_vision_zone(&wraith, vision, lifetime));
+        true
+    }
+
+    fn remove_wraith_vision(&mut self, wraith: &SparkWraith) {
+        self.owned_effects.records.ground_zones.retain(|zone| {
+            !(zone.owner == wraith.owner
+                && zone.ability == AbilityId::SPARK_WRAITH
+                && zone.center == wraith.center)
+        });
+    }
+
+    fn tick_wraiths(&mut self) {
+        for at in (0..self.arc_warden.wraiths.len()).rev() {
+            let wraith = self.arc_warden.wraiths[at];
+            if self.tick >= wraith.ends_at {
+                self.remove_wraith_vision(&wraith);
+                self.arc_warden.wraiths.remove(at);
+            } else if !wraith.launched && self.wraith_is_thinking(&wraith) {
+                self.wake_wraith(at);
+            }
+        }
+    }
+
+    fn wraith_is_thinking(&self, wraith: &SparkWraith) -> bool {
+        let think = self.lv_ticks(wraith.owner, &ARC_WARDEN_SPARK_WRAITH_V.think_interval, 0);
+        self.tick >= wraith.active_at && (self.tick - wraith.active_at).is_multiple_of(think.max(1))
+    }
+
+    /// One look of an active wraith: it takes the nearest visible enemy and leaves at once.
+    fn wake_wraith(&mut self, at: usize) {
+        let wraith = self.arc_warden.wraiths[at];
+        let mut query = AreaQuery::enemies(
+            wraith.team,
+            wraith.center,
+            rules::units(wraith.radius),
+            Pierce::NoBkb,
+        );
+        query.kinds = SPELL_TARGETS;
+        let Some(victim) = self.acquire(wraith.owner, query, Prefer::Nearest) else {
+            return;
+        };
+        self.launch_wraith(&wraith, victim);
+        let held = &mut self.arc_warden.wraiths[at];
+        held.launched = true;
+        held.ends_at = self.tick + wraith.vision_ticks;
+        let until = held.ends_at;
+        for zone in self.owned_effects.records.ground_zones.iter_mut() {
+            if zone.owner == wraith.owner
+                && zone.ability == AbilityId::SPARK_WRAITH
+                && zone.center == wraith.center
+            {
+                zone.remaining_ticks = until - self.tick;
+            }
+        }
+    }
+
+    fn launch_wraith(&mut self, wraith: &SparkWraith, victim: Entity) {
+        let slow = ModifierKind::StatMod {
+            effect: EffectId::SPARK_WRAITH_SLOW,
+            dispel: Dispel::Basic,
+            delta: StatDelta {
+                move_speed_pct: -wraith.slow_pct,
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+            stackable: false,
+        };
+        let amp = self.outgoing_spell_amp_bp(Some(wraith.owner), DamageKind::Magical);
+        let last_pos = self.pos(victim).unwrap_or(wraith.center);
+        self.spawn_tracking_projectile(
+            wraith.center,
+            wraith.team,
+            TrackingProjectile {
+                owner: wraith.owner,
+                target: victim,
+                last_pos,
+                speed: wraith.speed.max(1),
+                // "Spark Wraiths can not be disjointed." (6997 `spark_wraith_Note0`)
+                disjointable: false,
+                payload: TrackingPayload::SpellHit {
+                    ability: AbilityId::SPARK_WRAITH,
+                    damage: wraith.damage,
+                    damage_kind: DamageKind::Magical,
+                    damage_amp_bp: amp,
+                    stun_ticks: 0,
+                    modifier: Some(slow),
+                    modifier_ticks: wraith.slow_ticks,
+                    aoe_radius: 0,
+                    pierces_bkb: false,
+                    blockable: true,
+                    reflected: false,
+                    source_team: wraith.team,
+                    lance_summon: None,
+                },
+            },
+        );
+    }
+
+    /// Runic Infusion: a Power Rune taken by Arc Warden or his double feeds both bodies.
+    pub(crate) fn on_rune_arc_warden(&mut self, taker: Entity, kind: RuneKind) {
+        if !bota_core::POWER_RUNES.has(kind)
+            || !self.has_ability_or_innate(taker, AbilityId::RUNIC_INFUSION)
+        {
+            return;
+        }
+        self.add_infusion_stack(taker);
+        let twin = match self.hero_body_role.get(taker) {
+            Some(HeroBodyRole::TempestDouble { main, .. }) => Some(*main),
+            _ => self.double_of(taker),
+        };
+        if let Some(twin) = twin {
+            self.add_infusion_stack(twin);
+        }
+    }
+
+    fn add_infusion_stack(&mut self, body: Entity) {
+        let held = self
+            .arc_warden
+            .infusions
+            .iter()
+            .position(|row| row.body == body);
+        let stacks = match held {
+            Some(at) => {
+                let row = &mut self.arc_warden.infusions[at];
+                row.stacks = (row.stacks + 1).min(MAX_INFUSION_STACKS);
+                row.stacks
+            }
+            None if self.arc_warden.infusions.len() < MAX_INFUSED_BODIES => {
+                self.arc_warden.infusions.push(Infusion { body, stacks: 1 });
+                1
+            }
+            None => return,
+        };
+        self.wear_infusion(body, stacks);
+    }
+
+    /// Whole points only: the half point of an odd stack count is not carried, since attributes
+    /// are integers on a modifier.
+    fn wear_infusion(&mut self, body: Entity, stacks: u16) {
+        let each = self.lv(
+            body,
+            &ARC_WARDEN_RUNIC_INFUSION_V.all_attribute_bonus_per_stack,
+            0,
+        );
+        let bonus = (i64::from(stacks) * i64::from(each.0) / 1000) as i16;
+        self.put_modifier(
+            body,
+            Modifier::new(
+                ModifierKind::StatMod {
+                    effect: EffectId::RUNIC_INFUSION_STACKS,
+                    dispel: Dispel::No,
+                    delta: StatDelta {
+                        str_delta: bonus,
+                        agi_delta: bonus,
+                        int_delta: bonus,
+                        ..StatDelta::ZERO
+                    },
+                    flags: ModFlags::NONE,
+                    stackable: false,
+                },
+                Some(body),
+                Some(Inflictor::Ability(AbilityId::RUNIC_INFUSION)),
+                None,
+            ),
+        );
+        self.ensure_stats(body);
+    }
+
+    /// The body of the main hero's live double.
+    fn double_of(&self, main: Entity) -> Option<Entity> {
+        self.arc_warden
+            .doubles
+            .iter()
+            .find(|double| double.main == main)
+            .map(|double| double.body)
+    }
+
+    /// R: Tempest Double. A controllable copy of the caster that lasts a while and weakens as
+    /// it ages. Casting again replaces the old copy.
+    pub(crate) fn cast_tempest_double(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+    ) -> bool {
+        let Some((_, at, team)) =
+            self.validate_point_cast(caster, AbilityId::TEMPEST_DOUBLE, target, None)
+        else {
+            return false;
+        };
+        let (Some(seat), Some(&hero)) = (self.seat_of(caster), self.hero.get(caster)) else {
+            return false;
+        };
+        if let Some(old) = self.double_of(caster) {
+            self.despawn(old);
+        }
+        let slot = self.seats[seat].slot;
+        let body = self.spawn_hero(team, at, slot, hero);
+        if !self.dress_double(caster, body, level) {
+            self.despawn(body);
+            return false;
+        }
+        true
+    }
+
+    /// Makes `body` a copy of `main`: role, book, level, items, bounty, penalty and shard runes.
+    fn dress_double(&mut self, main: Entity, body: Entity, level: usize) -> bool {
+        let tick = self.tick;
+        self.inventory.remove(body);
+        if !self.set_hero_body_role(
+            body,
+            HeroBodyRole::TempestDouble {
+                main,
+                spawned_at: tick,
+            },
+        ) || !self.set_inventory_role(body, InventoryRole::DoubleClonedCDs)
+            || self.arc_warden.doubles.len() >= MAX_TEMPEST_DOUBLES
+        {
+            return false;
+        }
+        if let (Some(book), Some(&hero_level)) = (self.abilities.get(main), self.level.get(main)) {
+            let mut book = book.clone();
+            book.slots.iter_mut().for_each(|slot| slot.cooldown = 0);
+            self.abilities.insert(body, book);
+            self.level.insert(body, hero_level);
+        }
+        let data = &ARC_WARDEN_TEMPEST_DOUBLE_V;
+        let lifetime = self.lv_ticks(main, &data.duration, level);
+        self.arc_warden.doubles.push(TempestDouble {
+            main,
+            body,
+            spawned_at: tick,
+            expires_at: tick + lifetime,
+            max_penalty_pct: self.lv_int(main, &data.max_slow, level) as i16,
+        });
+        let bounty = Bounty {
+            gold: GoldRange::exactly(self.lv_int(main, &data.bounty_gold, level)),
+            bonus: 0,
+            team: 0,
+            xp: self.lv_int(main, &data.bounty_xp, level),
+        };
+        self.bounty.insert(body, bounty);
+        self.copy_infusion(main, body);
+        self.ensure_stats(body);
+        self.fill_pools(body);
+        self.wear_shard_runes(main, body, level);
+        self.wear_double_penalty(body);
+        true
+    }
+
+    fn copy_infusion(&mut self, main: Entity, body: Entity) {
+        let held = self
+            .arc_warden
+            .infusions
+            .iter()
+            .find(|row| row.body == main);
+        if let Some(stacks) = held.map(|row| row.stacks)
+            && self.arc_warden.infusions.len() < MAX_INFUSED_BODIES
+        {
+            self.arc_warden.infusions.push(Infusion { body, stacks });
+            self.wear_infusion(body, stacks);
+        }
+    }
+
+    /// Shard: the double wears the Haste, Arcane and Invisibility rune bonuses for a while.
+    fn wear_shard_runes(&mut self, main: Entity, body: Entity, level: usize) {
+        let data = &ARC_WARDEN_TEMPEST_DOUBLE_V;
+        let ticks = self.lv_ticks(main, &data.rune_duration, level);
+        if ticks == 0 {
+            return;
+        }
+        for (granted, rune) in [
+            (&data.haste_rune, ModifierKind::RuneHaste),
+            (&data.arcane_rune, ModifierKind::RuneArcane),
+            (&data.invis_rune, ModifierKind::RuneInvisibility),
+        ] {
+            if self.lv_int(main, granted, level) > 0 {
+                self.put_modifier(body, Modifier::new(rune, Some(body), None, Some(ticks)));
+            }
+        }
+    }
+
+    /// Puts the penalty of the double's age on it: a slow in basis points and a whole-percent
+    /// miss chance, both growing in a straight line to their maximum over its lifetime.
+    fn wear_double_penalty(&mut self, body: Entity) {
+        let Some(double) = self.arc_warden.doubles.iter().find(|row| row.body == body) else {
+            return;
+        };
+        let lifetime = i64::from(double.expires_at - double.spawned_at).max(1);
+        let age = i64::from(self.tick - double.spawned_at).min(lifetime);
+        let max = i64::from(double.max_penalty_pct);
+        let miss = (max * age / lifetime) as i16;
+        let mut penalty = Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::TEMPEST_DOUBLE_PENALTY,
+                dispel: Dispel::No,
+                delta: StatDelta {
+                    evasion_pct: -miss,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::NONE,
+                stackable: false,
+            },
+            None,
+            Some(Inflictor::Ability(AbilityId::TEMPEST_DOUBLE)),
+            None,
+        );
+        penalty.move_speed_bp = -((max * 100 * age / lifetime) as i16);
+        self.put_modifier(body, penalty);
+        self.ensure_stats(body);
+    }
+
+    fn tick_doubles(&mut self) {
+        for at in (0..self.arc_warden.doubles.len()).rev() {
+            let double = self.arc_warden.doubles[at];
+            if !self.entities.contains(double.body) {
+                self.arc_warden.doubles.remove(at);
+            } else if self.tick >= double.expires_at {
+                self.despawn(double.body);
+            } else {
+                self.wear_double_penalty(double.body);
+            }
+        }
+    }
+
+    /// Whether the body is a Tempest Double, which cannot cast Tempest Double itself.
+    pub(crate) fn is_tempest_double(&self, unit: Entity) -> bool {
+        matches!(
+            self.hero_body_role.get(unit),
+            Some(HeroBodyRole::TempestDouble { .. })
+        )
+    }
+
+    pub(crate) fn tick_arc_warden(&mut self) {
+        self.tick_fluxes();
+        self.tick_fields();
+        self.tick_wraiths();
+        self.tick_doubles();
+    }
+
+    /// Clears everything Arc Warden state holds for a body that leaves the world or is reset.
+    pub(crate) fn teardown_arc_warden(&mut self, unit: Entity) {
+        let burns: Vec<FluxBurn> = self
+            .arc_warden
+            .fluxes
+            .iter()
+            .filter(|burn| burn.caster == unit)
+            .copied()
+            .collect();
+        for burn in burns {
+            self.remove_modifiers_where(
+                burn.target,
+                crate::game::RemovalReason::Teardown,
+                |held| held.kind.effect_id() == EffectId::FLUX_DEBUFF && held.source == Some(unit),
+            );
+        }
+        let state = &mut self.arc_warden;
+        state
+            .fluxes
+            .retain(|burn| burn.caster != unit && burn.target != unit);
+        state.fields.retain(|field| field.owner != unit);
+        state.wraiths.retain(|wraith| wraith.owner != unit);
+        state
+            .doubles
+            .retain(|double| double.main != unit && double.body != unit);
+        state.infusions.retain(|row| row.body != unit);
+    }
+}
+
+fn wraith_vision_zone(wraith: &SparkWraith, vision: i32, lifetime: u32) -> GroundZone {
+    GroundZone {
+        owner: wraith.owner,
+        team: wraith.team,
+        ability: AbilityId::SPARK_WRAITH,
+        center: wraith.center,
+        radius: 0,
+        remaining_ticks: lifetime,
+        // A zone that never pulses: it exists to give its side sight of the wraith.
+        interval_ticks: u16::MAX,
+        next_tick_in: u16::MAX,
+        damage: 0,
+        damage_kind: DamageKind::Magical,
+        damage_amp_bp: 0,
+        is_heal: false,
+        affect_enemies: false,
+        affect_allies: false,
+        pierces_bkb: false,
+        heroes_only: false,
+        modifier: None,
+        modifier_ticks: 0,
+        vision_radius: vision,
+    }
+}

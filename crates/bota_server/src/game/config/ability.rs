@@ -1821,6 +1821,10 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     ),
     cast_targeted!(AbilityId::FADE_BOLT, cast_fade_bolt),
     cast_targeted!(AbilityId::SPELL_STEAL, cast_spell_steal),
+    cast_targeted!(AbilityId::FLUX, cast_flux),
+    cast_adjust!(AbilityId::MAGNETIC_FIELD, cast_magnetic_field),
+    cast_targeted!(AbilityId::SPARK_WRAITH, cast_spark_wraith),
+    cast_targeted!(AbilityId::TEMPEST_DOUBLE, cast_tempest_double),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

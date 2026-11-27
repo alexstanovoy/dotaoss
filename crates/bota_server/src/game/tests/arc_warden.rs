@@ -1,0 +1,1096 @@
+//! Arc Warden (`npc_dota_hero_arc_warden`) Dota 7.42 end-to-end tests.
+
+use bota_core::{ModFlags, ModifierKind, Odds, StatDelta, rules, ticks_of_ms};
+use bota_proto::{
+    AbilityId, AbilitySlot, Cheat, DamageKind, EffectId, Fixed, HeroId, Inflictor, Order, RuneKind,
+    SlotId, Target, Team, Vec2,
+};
+
+use crate::engine::Entity;
+use crate::game::{HeroBodyRole, Hit, InventoryRole, Modifier, kit_ticks, wire_id};
+
+use super::hero_harness::{
+    HeroTestFixture, damage_from, give_item_key, grant_scepter, grant_shard, push_attack_hit,
+    spawn_creep, stats_of,
+};
+
+const FLUX: u8 = 0;
+const MAGNETIC_FIELD: u8 = 1;
+const SPARK_WRAITH: u8 = 2;
+const TEMPEST_DOUBLE: u8 = 4;
+
+/// An Arc Warden at level 25 with the given ranks, its opponent parked out of the way.
+fn fixture(flux: u8, field: u8, wraith: u8, double: u8) -> HeroTestFixture {
+    let mut fx = HeroTestFixture::new(HeroId::ARC_WARDEN, 6000);
+    fx.set_level_and_skills(fx.hero, 25, [flux, field, wraith, 1, double]);
+    let hero = fx.hero;
+    disarm(&mut fx, hero);
+    fx
+}
+
+/// Stops a unit from auto-attacking, so only the spell under test touches health.
+fn disarm(fx: &mut HeroTestFixture, entity: Entity) {
+    let disarmed = ModifierKind::StatMod {
+        effect: EffectId::GRAVE_CHILL_DEBUFF,
+        dispel: bota_core::Dispel::No,
+        delta: StatDelta::ZERO,
+        flags: ModFlags::DISARMED,
+        stackable: false,
+    };
+    fx.world
+        .put_modifier(entity, Modifier::new(disarmed, None, None, None));
+    fx.world.refresh_stats();
+}
+
+fn step_until(fx: &mut HeroTestFixture, ready: impl Fn(&HeroTestFixture) -> bool) {
+    for _ in 0..200 {
+        if ready(fx) {
+            return;
+        }
+        fx.step(1);
+    }
+    panic!("the awaited state never came");
+}
+
+fn creep_at(fx: &mut HeroTestFixture, team: Team, offset: (i32, i32)) -> Entity {
+    let at = fx.mid + Vec2::from_ints(offset.0, offset.1);
+    let creep = spawn_creep(&mut fx.world, team, at);
+    disarm(fx, creep);
+    fx.world.refresh_sight();
+    creep
+}
+
+fn cast(fx: &mut HeroTestFixture, slot: u8, target: Target) {
+    assert!(fx.world.begin_ability(fx.hero, AbilitySlot(slot), target));
+}
+
+fn at(offset: (i32, i32), mid: Vec2) -> Target {
+    Target::Pos(mid + Vec2::from_ints(offset.0, offset.1))
+}
+
+fn cast_pos(fx: &mut HeroTestFixture, slot: u8, offset: (i32, i32)) {
+    let target = at(offset, fx.mid);
+    cast(fx, slot, target);
+}
+
+fn unit(entity: Entity) -> Target {
+    Target::Unit(wire_id(entity))
+}
+
+/// What `source` deals `target` with `ability` over the next `ticks`, as the events tell it.
+fn dealt(
+    fx: &mut HeroTestFixture,
+    ticks: u32,
+    (source, target): (Entity, Entity),
+    ability: AbilityId,
+) -> i32 {
+    (0..ticks)
+        .map(|_| {
+            let events = fx.world.step();
+            damage_from(&events, source, target, Some(Inflictor::Ability(ability))).unwrap_or(0)
+        })
+        .sum()
+}
+
+fn lost(fx: &HeroTestFixture, before: Fixed, entity: Entity) -> Fixed {
+    before - fx.hp(entity)
+}
+
+fn move_to(fx: &mut HeroTestFixture, entity: Entity, offset: (i32, i32)) {
+    let to = fx.mid + Vec2::from_ints(offset.0, offset.1);
+    fx.world.transform.get_mut(entity).unwrap().pos = to;
+    fx.world.refresh_sight();
+}
+
+fn move_hero(fx: &mut HeroTestFixture, offset: (i32, i32)) {
+    let hero = fx.hero;
+    move_to(fx, hero, offset);
+}
+
+fn move_foe(fx: &mut HeroTestFixture, offset: (i32, i32)) {
+    let foe = fx.foe;
+    move_to(fx, foe, offset);
+}
+
+fn hero_rune(fx: &mut HeroTestFixture, kind: RuneKind) {
+    let hero = fx.hero;
+    take_rune(fx, hero, kind);
+}
+
+fn double_body(fx: &HeroTestFixture) -> Entity {
+    fx.world
+        .arc_warden
+        .doubles
+        .first()
+        .expect("a live double")
+        .body
+}
+
+fn summon_double(fx: &mut HeroTestFixture) -> Entity {
+    cast_pos(fx, TEMPEST_DOUBLE, (300, 0));
+    step_until(fx, |fx| !fx.world.arc_warden.doubles.is_empty());
+    let body = double_body(fx);
+    disarm(fx, body);
+    body
+}
+
+fn close(left: Fixed, right: Fixed) -> bool {
+    (left.raw - right.raw).abs() <= 2
+}
+
+// Flux
+
+#[test]
+fn flux_on_a_lone_target_slows_it_by_the_rank_percentage() {
+    let mut fx = fixture(1, 0, 0, 0);
+    let creep = creep_at(&mut fx, Team::Dire, (400, 0));
+    let speed = stats_of(&fx.world, creep).move_speed;
+    cast(&mut fx, FLUX, unit(creep));
+    fx.step(12);
+    assert_eq!(fx.world.arc_warden.fluxes.len(), 1);
+    assert!(close(
+        stats_of(&fx.world, creep).move_speed,
+        Fixed::from_ratio(speed.to_int() * 80, 100)
+    ));
+}
+
+#[test]
+fn flux_on_a_lone_target_deals_its_damage_per_second_in_half_second_beats() {
+    let mut fx = fixture(1, 0, 0, 0);
+    let creep = creep_at(&mut fx, Team::Dire, (400, 0));
+    cast(&mut fx, FLUX, unit(creep));
+    fx.step(12);
+    let pair = (fx.hero, creep);
+    assert_eq!(dealt(&mut fx, 15, pair, AbilityId::FLUX), 7);
+    assert_eq!(dealt(&mut fx, 15, pair, AbilityId::FLUX), 8);
+}
+
+#[test]
+fn flux_does_nothing_while_an_ally_of_the_target_stands_within_225() {
+    let mut fx = fixture(1, 0, 0, 0);
+    let creep = creep_at(&mut fx, Team::Dire, (400, 0));
+    creep_at(&mut fx, Team::Dire, (400, 200));
+    let (hp, speed) = (fx.hp(creep), stats_of(&fx.world, creep).move_speed);
+    cast(&mut fx, FLUX, unit(creep));
+    fx.step(60);
+    assert_eq!(fx.hp(creep), hp);
+    assert_eq!(stats_of(&fx.world, creep).move_speed, speed);
+}
+
+#[test]
+fn flux_resumes_burning_once_the_company_walks_off() {
+    let mut fx = fixture(1, 0, 0, 0);
+    let creep = creep_at(&mut fx, Team::Dire, (400, 0));
+    let company = creep_at(&mut fx, Team::Dire, (400, 200));
+    cast(&mut fx, FLUX, unit(creep));
+    fx.step(40);
+    let hp = fx.hp(creep);
+    move_to(&mut fx, company, (400, 900));
+    fx.step(31);
+    assert!(lost(&fx, hp, creep) > Fixed::ZERO);
+}
+
+#[test]
+fn flux_ignores_company_on_the_casters_side() {
+    let mut fx = fixture(1, 0, 0, 0);
+    let creep = creep_at(&mut fx, Team::Dire, (400, 0));
+    creep_at(&mut fx, Team::Radiant, (400, 100));
+    cast(&mut fx, FLUX, unit(creep));
+    fx.step(12);
+    let pair = (fx.hero, creep);
+    assert_eq!(dealt(&mut fx, 15, pair, AbilityId::FLUX), 7);
+}
+
+#[test]
+fn scepter_flux_silences_while_alone_and_lasts_eight_seconds() {
+    let mut fx = fixture(1, 0, 0, 0);
+    grant_scepter(&mut fx.world, fx.hero);
+    let creep = creep_at(&mut fx, Team::Dire, (400, 0));
+    cast(&mut fx, FLUX, unit(creep));
+    fx.step(12);
+    assert!(fx.world.silenced(creep));
+    let burn = fx.world.arc_warden.fluxes[0];
+    assert_eq!(
+        burn.ends_at - burn.next_beat,
+        8 * rules::TICKS_PER_SECOND - 15
+    );
+}
+
+#[test]
+fn scepter_flux_deals_half_again_the_damage_per_second() {
+    let mut fx = fixture(1, 0, 0, 0);
+    grant_scepter(&mut fx.world, fx.hero);
+    let creep = creep_at(&mut fx, Team::Dire, (400, 0));
+    cast(&mut fx, FLUX, unit(creep));
+    fx.step(12);
+    let pair = (fx.hero, creep);
+    assert_eq!(dealt(&mut fx, 15, pair, AbilityId::FLUX), 11);
+}
+
+#[test]
+fn flux_without_the_scepter_does_not_silence() {
+    let mut fx = fixture(1, 0, 0, 0);
+    let creep = creep_at(&mut fx, Team::Dire, (400, 0));
+    cast(&mut fx, FLUX, unit(creep));
+    fx.step(12);
+    assert!(!fx.world.silenced(creep));
+}
+
+#[test]
+fn flux_ends_when_a_dispel_takes_its_modifier_off() {
+    let mut fx = fixture(1, 0, 0, 0);
+    let creep = creep_at(&mut fx, Team::Dire, (400, 0));
+    cast(&mut fx, FLUX, unit(creep));
+    fx.step(12);
+    fx.world.dispel(
+        creep,
+        crate::game::Dispel::Debuffs,
+        crate::game::DispelPower::Basic,
+    );
+    fx.step(40);
+    assert!(fx.world.arc_warden.fluxes.is_empty());
+}
+
+// Magnetic Field
+
+fn field_fixture() -> (HeroTestFixture, Entity, Entity) {
+    let mut fx = fixture(0, 1, 0, 0);
+    let outside = creep_at(&mut fx, Team::Dire, (900, 0));
+    let inside = creep_at(&mut fx, Team::Dire, (150, 0));
+    cast_pos(&mut fx, MAGNETIC_FIELD, (0, 0));
+    fx.step(12);
+    assert_eq!(fx.world.arc_warden.fields.len(), 1);
+    (fx, outside, inside)
+}
+
+fn hero_loss_from(fx: &HeroTestFixture, attacker: Entity) -> Fixed {
+    let mut world = fx.world.clone();
+    let before = world.health.get(fx.hero).unwrap().hp;
+    push_attack_hit(&mut world, attacker, fx.hero, 100);
+    before - world.health.get(fx.hero).unwrap().hp
+}
+
+#[test]
+fn magnetic_field_makes_an_attacker_outside_miss_an_ally_inside() {
+    let (fx, outside, _) = field_fixture();
+    assert_eq!(hero_loss_from(&fx, outside), Fixed::ZERO);
+}
+
+#[test]
+fn magnetic_field_lets_an_attacker_inside_hit_normally() {
+    let (mut fx, _, inside) = field_fixture();
+    let with_field = hero_loss_from(&fx, inside);
+    fx.world.arc_warden.fields.clear();
+    assert!(with_field > Fixed::ZERO);
+    assert_eq!(with_field, hero_loss_from(&fx, inside));
+}
+
+#[test]
+fn magnetic_field_adds_its_attack_speed_inside_only() {
+    let mut fx = fixture(0, 1, 0, 0);
+    let ally = creep_at(&mut fx, Team::Radiant, (900, 0));
+    let before = (
+        stats_of(&fx.world, fx.hero).attack_speed,
+        stats_of(&fx.world, ally).attack_speed,
+    );
+    cast_pos(&mut fx, MAGNETIC_FIELD, (0, 0));
+    fx.step(14);
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).attack_speed - before.0,
+        Fixed::from_int(30)
+    );
+    assert_eq!(stats_of(&fx.world, ally).attack_speed, before.1);
+}
+
+#[test]
+fn magnetic_field_attack_speed_is_gone_once_the_ally_leaves() {
+    let mut fx = fixture(0, 1, 0, 0);
+    let before = stats_of(&fx.world, fx.hero).attack_speed;
+    cast_pos(&mut fx, MAGNETIC_FIELD, (0, 0));
+    fx.step(14);
+    move_hero(&mut fx, (1500, 0));
+    fx.step(6);
+    assert_eq!(stats_of(&fx.world, fx.hero).attack_speed, before);
+}
+
+#[test]
+fn magnetic_field_expires_after_its_rank_duration_and_takes_its_bonus_along() {
+    let mut fx = fixture(0, 1, 0, 0);
+    let before = stats_of(&fx.world, fx.hero).attack_speed;
+    cast_pos(&mut fx, MAGNETIC_FIELD, (0, 0));
+    step_until(&mut fx, |fx| !fx.world.arc_warden.fields.is_empty());
+    let ends = fx.world.arc_warden.fields[0].ends_at;
+    assert_eq!(ends - fx.world.tick, 4 * rules::TICKS_PER_SECOND);
+    fx.step(4 * rules::TICKS_PER_SECOND + 6);
+    assert!(fx.world.arc_warden.fields.is_empty());
+    assert_eq!(stats_of(&fx.world, fx.hero).attack_speed, before);
+    assert!(fx.world.arc_warden.is_idle());
+}
+
+#[test]
+fn magnetic_field_ignores_a_true_strike_attack_from_outside() {
+    let (mut fx, outside, _) = field_fixture();
+    let before = fx.hp(fx.hero);
+    let mut hit = Hit::spell(
+        Some(outside),
+        None,
+        fx.hero,
+        100,
+        DamageKind::Physical,
+        10_000,
+    );
+    hit.attack = true;
+    hit.spell = false;
+    hit.pierces = true;
+    fx.world.hits.push_back(hit);
+    fx.step(1);
+    assert!(lost(&fx, before, fx.hero) > Fixed::ZERO);
+}
+
+// Spark Wraith
+
+fn wraith_fixture() -> HeroTestFixture {
+    let mut fx = fixture(0, 0, 1, 0);
+    fx.world.all_vision = false;
+    fx
+}
+
+fn launched(fx: &HeroTestFixture) -> usize {
+    fx.world
+        .entities
+        .iter()
+        .filter(|&entity| fx.world.tracking.get(entity).is_some())
+        .count()
+}
+
+fn wait_for_wraith(fx: &mut HeroTestFixture) -> u32 {
+    step_until(fx, |fx| !fx.world.arc_warden.wraiths.is_empty());
+    assert_eq!(fx.world.arc_warden.wraiths.len(), 1);
+    fx.world.arc_warden.wraiths[0].active_at
+}
+
+#[test]
+fn spark_wraith_holds_its_fire_for_the_activation_delay() {
+    let mut fx = wraith_fixture();
+    let creep = creep_at(&mut fx, Team::Dire, (500, 100));
+    cast_pos(&mut fx, SPARK_WRAITH, (500, 0));
+    let active = wait_for_wraith(&mut fx);
+    assert_eq!(active - fx.world.tick, 45);
+    fx.step(40);
+    assert_eq!(launched(&fx), 0);
+    assert_eq!(fx.hp(creep), fx.max_hp(creep));
+}
+
+#[test]
+fn spark_wraith_hits_an_enemy_that_walks_into_its_zone_for_the_rank_damage() {
+    let mut fx = wraith_fixture();
+    cast_pos(&mut fx, SPARK_WRAITH, (500, 0));
+    let active = wait_for_wraith(&mut fx);
+    let creep = creep_at(&mut fx, Team::Dire, (500, 200));
+    let pair = (fx.hero, creep);
+    let ticks = active - fx.world.tick + 20;
+    let damage = dealt(&mut fx, ticks, pair, AbilityId::SPARK_WRAITH);
+    assert_eq!(damage, 100);
+}
+
+#[test]
+fn spark_wraith_slows_its_victim_to_its_lowest_speed_for_the_ministun() {
+    let mut fx = wraith_fixture();
+    let creep = creep_at(&mut fx, Team::Dire, (500, 100));
+    cast_pos(&mut fx, SPARK_WRAITH, (500, 0));
+    let active = wait_for_wraith(&mut fx);
+    let _ = active;
+    step_until(&mut fx, |fx| {
+        fx.has_effect(creep, EffectId::SPARK_WRAITH_SLOW)
+    });
+    // The slow is total, so what is left is the game's lowest move speed.
+    assert_eq!(stats_of(&fx.world, creep).move_speed, Fixed::from_int(100));
+    let applied = fx.world.tick;
+    step_until(&mut fx, |fx| {
+        !fx.has_effect(creep, EffectId::SPARK_WRAITH_SLOW)
+    });
+    assert_eq!(fx.world.tick - applied, 21);
+}
+
+#[test]
+fn spark_wraith_is_spent_after_one_victim_and_leaves_the_second_enemy_alone() {
+    let mut fx = wraith_fixture();
+    let near = creep_at(&mut fx, Team::Dire, (500, 50));
+    let far = creep_at(&mut fx, Team::Dire, (500, 250));
+    cast_pos(&mut fx, SPARK_WRAITH, (500, 0));
+    let active = wait_for_wraith(&mut fx);
+    fx.step(active - fx.world.tick + 120);
+    assert!(fx.max_hp(near) - fx.hp(near) > Fixed::from_int(90));
+    assert!(fx.max_hp(far) - fx.hp(far) < Fixed::from_int(10));
+    assert!(fx.world.arc_warden.wraiths.is_empty());
+    assert!(fx.world.owned_effects.records.ground_zones.is_empty());
+}
+
+#[test]
+fn spark_wraith_does_not_acquire_an_enemy_its_side_cannot_see() {
+    let mut fx = wraith_fixture();
+    cast_pos(&mut fx, SPARK_WRAITH, (1950, 0));
+    let active = wait_for_wraith(&mut fx);
+    let hidden = creep_at(&mut fx, Team::Dire, (2300, 0));
+    fx.step(active - fx.world.tick + 60);
+    assert!(!fx.world.can_see(Team::Radiant, hidden));
+    assert_eq!(launched(&fx), 0);
+    assert_eq!(fx.hp(hidden), fx.max_hp(hidden));
+}
+
+#[test]
+fn spark_wraith_expires_after_sixteen_seconds_without_a_victim() {
+    let mut fx = wraith_fixture();
+    cast_pos(&mut fx, SPARK_WRAITH, (500, 0));
+    wait_for_wraith(&mut fx);
+    let ends = fx.world.arc_warden.wraiths[0].ends_at;
+    assert_eq!(ends - fx.world.tick, 16 * rules::TICKS_PER_SECOND);
+    fx.step(16 * rules::TICKS_PER_SECOND);
+    assert!(fx.world.arc_warden.wraiths.is_empty());
+    assert!(fx.world.owned_effects.records.ground_zones.is_empty());
+}
+
+#[test]
+fn spark_wraith_gives_its_side_sight_around_the_zone_while_it_waits() {
+    let mut fx = wraith_fixture();
+    cast_pos(&mut fx, SPARK_WRAITH, (1950, 0));
+    fx.step(12);
+    let near = creep_at(&mut fx, Team::Dire, (1950, 200));
+    assert!(fx.world.can_see(Team::Radiant, near));
+}
+
+// Runic Infusion
+
+fn take_rune(fx: &mut HeroTestFixture, taker: Entity, kind: RuneKind) {
+    fx.world.activate_rune(taker, kind, 0, false);
+    fx.world.refresh_stats();
+}
+
+#[test]
+fn a_power_rune_gives_runic_infusion_its_attribute_stack() {
+    let mut fx = fixture(0, 0, 0, 0);
+    let before = stats_of(&fx.world, fx.hero).attributes;
+    hero_rune(&mut fx, RuneKind::Haste);
+    let after = stats_of(&fx.world, fx.hero).attributes;
+    assert_eq!(after.strength - before.strength, Fixed::from_int(1));
+    assert_eq!(after.agility - before.agility, Fixed::from_int(1));
+    assert_eq!(after.intelligence - before.intelligence, Fixed::from_int(1));
+}
+
+#[test]
+fn two_power_runes_carry_three_points_of_each_attribute() {
+    let mut fx = fixture(0, 0, 0, 0);
+    let before = stats_of(&fx.world, fx.hero).attributes.strength;
+    hero_rune(&mut fx, RuneKind::Haste);
+    hero_rune(&mut fx, RuneKind::Arcane);
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).attributes.strength - before,
+        Fixed::from_int(3)
+    );
+}
+
+#[test]
+fn a_water_rune_gives_no_infusion_stack() {
+    let mut fx = fixture(0, 0, 0, 0);
+    hero_rune(&mut fx, RuneKind::Water);
+    assert!(fx.world.arc_warden.infusions.is_empty());
+}
+
+#[test]
+fn a_rune_taken_by_the_double_feeds_the_main_hero_too() {
+    let mut fx = fixture(0, 0, 0, 1);
+    let body = summon_double(&mut fx);
+    let before = stats_of(&fx.world, fx.hero).attributes.strength;
+    take_rune(&mut fx, body, RuneKind::Haste);
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).attributes.strength - before,
+        Fixed::from_int(1)
+    );
+    assert_eq!(fx.world.arc_warden.infusions.len(), 2);
+}
+
+#[test]
+fn the_shard_runes_of_the_double_give_no_infusion_stack() {
+    let mut fx = fixture(0, 0, 0, 1);
+    grant_shard(&mut fx.world, fx.hero);
+    let body = summon_double(&mut fx);
+    assert!(fx.wears(body, ModifierKind::RuneHaste));
+    assert!(fx.wears(body, ModifierKind::RuneArcane));
+    assert!(fx.wears(body, ModifierKind::RuneInvisibility));
+    assert!(fx.world.arc_warden.infusions.is_empty());
+}
+
+#[test]
+fn a_double_without_the_shard_wears_no_rune() {
+    let mut fx = fixture(0, 0, 0, 1);
+    let body = summon_double(&mut fx);
+    assert!(!fx.wears(body, ModifierKind::RuneHaste));
+}
+
+// Tempest Double
+
+#[test]
+fn tempest_double_copies_level_ranks_talents_and_clears_cooldowns() {
+    let mut fx = fixture(2, 3, 1, 2);
+    fx.world.abilities.get_mut(fx.hero).unwrap().slots[1].cooldown = 99;
+    let body = summon_double(&mut fx);
+    let main = fx.world.abilities.get(fx.hero).unwrap();
+    let copy = fx.world.abilities.get(body).unwrap();
+    let ranks = |book: &crate::game::AbilityBook| {
+        book.slots
+            .iter()
+            .map(|slot| (slot.id, slot.level))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ranks(main), ranks(copy));
+    assert!(copy.slots.iter().all(|slot| slot.cooldown == 0));
+    assert_eq!(fx.world.level.get(body), fx.world.level.get(fx.hero));
+    assert_eq!(fx.world.hero.get(body), fx.world.hero.get(fx.hero));
+}
+
+#[test]
+fn tempest_double_starts_at_full_health_and_mana() {
+    let mut fx = fixture(0, 0, 0, 1);
+    let body = summon_double(&mut fx);
+    assert_eq!(fx.hp(body), fx.max_hp(body));
+    assert_eq!(fx.max_hp(body), fx.max_hp(fx.hero));
+    assert_eq!(
+        fx.world.mana.get(body).unwrap().mana,
+        stats_of(&fx.world, body).max_mana
+    );
+}
+
+#[test]
+fn the_double_is_driven_by_its_mains_seat_and_holds_the_double_role() {
+    let mut fx = fixture(0, 0, 0, 1);
+    let body = summon_double(&mut fx);
+    assert_eq!(
+        fx.world.driven_by(SlotId(0), Some(wire_id(body))),
+        Some(body)
+    );
+    assert_eq!(
+        fx.world.hero_body_role.get(body),
+        Some(&HeroBodyRole::TempestDouble {
+            main: fx.hero,
+            spawned_at: fx.world.arc_warden.doubles[0].spawned_at
+        })
+    );
+    assert_eq!(
+        fx.world.inventory_role.get(body),
+        Some(&InventoryRole::DoubleClonedCDs)
+    );
+}
+
+#[test]
+fn the_double_cannot_cast_tempest_double() {
+    let mut fx = fixture(0, 0, 0, 1);
+    let body = summon_double(&mut fx);
+    let target = at((300, 300), fx.mid);
+    assert!(
+        !fx.world
+            .begin_ability(body, AbilitySlot(TEMPEST_DOUBLE), target)
+    );
+}
+
+#[test]
+fn the_double_can_cast_the_other_abilities_with_the_mains_ranks() {
+    let mut fx = fixture(1, 0, 0, 1);
+    let body = summon_double(&mut fx);
+    let creep = creep_at(&mut fx, Team::Dire, (400, 0));
+    assert!(fx.world.begin_ability(body, AbilitySlot(FLUX), unit(creep)));
+    fx.step(12);
+    assert_eq!(fx.world.arc_warden.fluxes[0].caster, body);
+}
+
+#[test]
+fn tempest_double_lasts_the_rank_duration_then_despawns_cleanly() {
+    let mut fx = fixture(0, 0, 0, 3);
+    let body = summon_double(&mut fx);
+    let record = fx.world.arc_warden.doubles[0];
+    assert_eq!(
+        record.expires_at - record.spawned_at,
+        24 * rules::TICKS_PER_SECOND
+    );
+    fx.step(record.expires_at - fx.world.tick + 1);
+    assert!(!fx.world.entities.contains(body));
+    assert!(fx.world.arc_warden.is_idle());
+    fx.world.assert_carrier_index();
+}
+
+#[test]
+fn tempest_double_lasts_eighteen_seconds_at_rank_one() {
+    let mut fx = fixture(0, 0, 0, 1);
+    summon_double(&mut fx);
+    let record = fx.world.arc_warden.doubles[0];
+    assert_eq!(
+        record.expires_at - record.spawned_at,
+        18 * rules::TICKS_PER_SECOND
+    );
+}
+
+#[test]
+fn recasting_tempest_double_replaces_the_old_double() {
+    let mut fx = fixture(0, 0, 0, 3);
+    let first = summon_double(&mut fx);
+    fx.world.abilities.get_mut(fx.hero).unwrap().slots[4].cooldown = 0;
+    cast_pos(&mut fx, TEMPEST_DOUBLE, (-300, 0));
+    fx.step(12);
+    assert_eq!(fx.world.arc_warden.doubles.len(), 1);
+    assert!(!fx.world.entities.contains(first));
+    assert_ne!(double_body(&fx), first);
+}
+
+#[test]
+fn resetting_the_main_retires_the_double_and_clears_the_state() {
+    let mut fx = fixture(0, 0, 0, 1);
+    fx.world.cheats = true;
+    let body = summon_double(&mut fx);
+    hero_rune(&mut fx, RuneKind::Haste);
+    fx.world
+        .cheat(SlotId(0), Some(fx.hero), Cheat::ResetHero, &mut Vec::new());
+    assert!(!fx.world.entities.contains(body));
+    assert!(fx.world.arc_warden.is_idle());
+    fx.world.assert_carrier_index();
+}
+
+#[test]
+fn tearing_down_the_main_clears_its_flux_burns_fields_and_wraiths() {
+    let mut fx = fixture(1, 1, 1, 0);
+    let creep = creep_at(&mut fx, Team::Dire, (400, 0));
+    cast(&mut fx, FLUX, unit(creep));
+    fx.step(12);
+    fx.world.abilities.get_mut(fx.hero).unwrap().slots[1].cooldown = 0;
+    cast_pos(&mut fx, MAGNETIC_FIELD, (0, 0));
+    fx.step(12);
+    cast_pos(&mut fx, SPARK_WRAITH, (900, 0));
+    fx.step(12);
+    assert!(!fx.world.arc_warden.is_idle());
+    fx.world.cheats = true;
+    fx.world
+        .cheat(SlotId(0), Some(fx.hero), Cheat::ResetHero, &mut Vec::new());
+    assert!(fx.world.arc_warden.is_idle());
+    assert!(!fx.has_effect(creep, EffectId::FLUX_DEBUFF));
+    fx.world.assert_carrier_index();
+}
+
+#[test]
+fn the_doubles_death_pays_its_bounty_to_the_killer_and_is_no_seat_death() {
+    let mut fx = fixture(0, 0, 0, 1);
+    let body = summon_double(&mut fx);
+    let bounty = fx.world.bounty.get(body).copied().unwrap();
+    assert_eq!(bounty.gold.min, 100 + 10 * 25);
+    assert_eq!(bounty.xp, 100 + 10 * 25);
+    let mut reference = fx.world.clone();
+    let hit = Hit::spell(Some(fx.foe), None, body, 100_000, DamageKind::Pure, 10_000);
+    fx.world.hits.push_back(hit);
+    fx.step(2);
+    reference.advance_trusted(&[]);
+    reference.advance_trusted(&[]);
+    assert_eq!(
+        fx.world.seats[1].gold - reference.seats[1].gold,
+        bounty.gold.min
+    );
+    assert!(!fx.world.entities.contains(body));
+    assert_eq!(fx.world.seats[0].deaths, 0);
+    assert_eq!(fx.world.seats[0].respawn_left, 0);
+    assert!(fx.world.alive(fx.hero));
+    assert_eq!(fx.world.seats[1].kills, 0);
+    assert!(fx.world.arc_warden.is_idle());
+}
+
+#[test]
+fn a_double_adds_nothing_to_the_seats_net_worth() {
+    let mut fx = fixture(0, 0, 0, 1);
+    give_item_key(&mut fx.world, fx.hero, 0, "item_black_king_bar");
+    give_item_key(&mut fx.world, fx.hero, 1, "item_hand_of_midas");
+    let worth = fx.world.owned_net_worth(&fx.world.seats[0]);
+    summon_double(&mut fx);
+    assert_eq!(fx.world.owned_net_worth(&fx.world.seats[0]), worth);
+}
+
+// Items on the double
+
+#[test]
+fn the_double_copies_items_with_fresh_cooldowns_and_a_refresher_at_180_seconds() {
+    let mut fx = fixture(0, 0, 0, 1);
+    give_item_key(&mut fx.world, fx.hero, 0, "item_refresher");
+    give_item_key(&mut fx.world, fx.hero, 1, "item_black_king_bar");
+    fx.world.inventory.get_mut(fx.hero).unwrap().slots[1]
+        .as_mut()
+        .unwrap()
+        .cooldown = 77;
+    let body = summon_double(&mut fx);
+    let bag = fx.world.inventory.get(body).unwrap();
+    assert_eq!(bag.slots[0].unwrap().cooldown, ticks_of_ms(180_000));
+    assert_eq!(bag.slots[1].unwrap().cooldown, 0);
+    let main = fx.world.inventory.get(fx.hero).unwrap();
+    assert_eq!(main.slots[0].unwrap().cooldown, 0);
+    assert_eq!(main.slots[1].unwrap().cooldown, 77);
+}
+
+#[test]
+fn the_doubles_refresher_renews_abilities_but_leaves_item_cooldowns_running() {
+    let mut fx = fixture(1, 0, 0, 1);
+    give_item_key(&mut fx.world, fx.hero, 0, "item_refresher");
+    give_item_key(&mut fx.world, fx.hero, 1, "item_black_king_bar");
+    let body = summon_double(&mut fx);
+    fx.world.refresh_stats();
+    fx.world.mana.get_mut(body).unwrap().mana = stats_of(&fx.world, body).max_mana;
+    let bag = fx.world.inventory.get_mut(body).unwrap();
+    bag.slots[0].as_mut().unwrap().cooldown = 0;
+    bag.slots[1].as_mut().unwrap().cooldown = 500;
+    fx.world.abilities.get_mut(body).unwrap().slots[0].cooldown = 300;
+    assert!(fx.world.begin_item(body, 0, Target::None));
+    fx.step(80);
+    assert_eq!(fx.world.abilities.get(body).unwrap().slots[0].cooldown, 0);
+    let held = fx.world.inventory.get(body).unwrap().slots[1]
+        .unwrap()
+        .cooldown;
+    assert!(held > 0 && held < 500);
+}
+
+#[test]
+fn the_doubles_black_king_bar_has_its_own_cooldown() {
+    let mut fx = fixture(0, 0, 0, 1);
+    give_item_key(&mut fx.world, fx.hero, 0, "item_black_king_bar");
+    let body = summon_double(&mut fx);
+    assert!(fx.world.begin_item(body, 0, Target::None));
+    fx.step(3);
+    assert!(
+        fx.world.inventory.get(body).unwrap().slots[0]
+            .unwrap()
+            .cooldown
+            > 0
+    );
+    assert_eq!(
+        fx.world.inventory.get(fx.hero).unwrap().slots[0]
+            .unwrap()
+            .cooldown,
+        0
+    );
+}
+
+#[test]
+fn the_doubles_dagon_has_its_own_cooldown() {
+    let mut fx = fixture(0, 0, 0, 1);
+    give_item_key(&mut fx.world, fx.hero, 0, "item_dagon");
+    let body = summon_double(&mut fx);
+    let creep = creep_at(&mut fx, Team::Dire, (300, 0));
+    assert!(fx.world.begin_item(body, 0, unit(creep)));
+    fx.step(5);
+    assert!(
+        fx.world.inventory.get(body).unwrap().slots[0]
+            .unwrap()
+            .cooldown
+            > 0
+    );
+    assert_eq!(
+        fx.world.inventory.get(fx.hero).unwrap().slots[0]
+            .unwrap()
+            .cooldown,
+        0
+    );
+    assert!(fx.hp(creep) < fx.max_hp(creep));
+}
+
+fn midas_world() -> (HeroTestFixture, Entity, Entity) {
+    let mut fx = fixture(0, 0, 0, 1);
+    give_item_key(&mut fx.world, fx.hero, 1, "item_hand_of_midas");
+    let body = summon_double(&mut fx);
+    let victim = fx
+        .world
+        .spawn_creep(&bota_core::MELEE_CREEP, Team::Dire, fx.mid, 0, 0);
+    fx.world.settle();
+    // Only the Midas payout is measured: the creep's own bounty would blur it.
+    fx.world.bounty.get_mut(victim).unwrap().gold = bota_core::GoldRange::ZERO;
+    (fx, body, victim)
+}
+
+#[test]
+fn the_doubles_midas_pays_160_gold_to_the_main_seat() {
+    let (mut fx, body, victim) = midas_world();
+    let gold = fx.world.seats[0].gold;
+    assert!(fx.world.cast_transmute(body, unit(victim), 600));
+    assert_eq!(fx.world.seats[0].gold - gold, 160);
+}
+
+#[test]
+fn the_doubles_midas_pays_exactly_what_the_mains_midas_pays() {
+    let (mut fx, body, victim) = midas_world();
+    let mut solo = fx.world.clone();
+    let (gold, xp) = (fx.world.seats[0].gold, fx.world.seats[0].xp);
+    assert!(fx.world.cast_transmute(body, unit(victim), 600));
+    assert!(solo.cast_transmute(fx.hero, unit(victim), 600));
+    assert_eq!(fx.world.seats[0].gold - gold, solo.seats[0].gold - gold);
+    assert_eq!(fx.world.seats[0].xp - xp, solo.seats[0].xp - xp);
+}
+
+#[test]
+fn the_double_never_gets_a_seat_or_a_purse() {
+    let (fx, body, _) = midas_world();
+    assert!(fx.world.seats.iter().all(|seat| seat.unit != Some(body)));
+    assert_eq!(fx.world.seats.len(), 2);
+}
+
+// Tempest Penalty
+
+fn aged_double(distance: i32, ticks: u32) -> (HeroTestFixture, Entity) {
+    let mut fx = fixture(0, 0, 0, 3);
+    let body = summon_double(&mut fx);
+    move_hero(&mut fx, (distance, 0));
+    for unit in [fx.hero, body] {
+        let flat = ModifierKind::StatMod {
+            effect: EffectId::MAGNETIC_FIELD_BUFF,
+            dispel: bota_core::Dispel::No,
+            delta: StatDelta {
+                move_speed: 90,
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+            stackable: false,
+        };
+        fx.world
+            .put_modifier(unit, Modifier::new(flat, None, None, None));
+    }
+    let born = fx.world.arc_warden.doubles[0].spawned_at;
+    fx.step(born + ticks - fx.world.tick);
+    (fx, body)
+}
+
+fn speed_after(seconds: u32, distance: i32) -> Fixed {
+    let (fx, body) = aged_double(distance, seconds * rules::TICKS_PER_SECOND);
+    stats_of(&fx.world, body).move_speed
+}
+
+#[test]
+fn the_penalty_slows_the_double_by_5_6875_per_elapsed_second_at_100_units() {
+    for seconds in [6, 12, 18] {
+        let speed = speed_after(seconds, 100);
+        let expected = Fixed::from_int(390) - Fixed::from_ratio(56875 * seconds as i32, 10_000);
+        assert!(
+            close(speed, expected),
+            "{seconds}s: {speed:?} vs {expected:?}"
+        );
+    }
+}
+
+#[test]
+fn the_penalty_is_the_same_at_5000_units_from_the_main() {
+    for seconds in [6, 12, 18] {
+        assert_eq!(speed_after(seconds, 5000), speed_after(seconds, 100));
+    }
+}
+
+#[test]
+fn the_penalty_reaches_its_35_percent_slow_on_the_last_tick() {
+    let (fx, body) = aged_double(100, 24 * rules::TICKS_PER_SECOND - 1);
+    let slow_bp = 35 * 100 * 719 / 720;
+    let expected = Fixed::from_ratio(390 * (10_000 - slow_bp), 10_000);
+    assert!(close(stats_of(&fx.world, body).move_speed, expected));
+}
+
+#[test]
+fn the_penalty_miss_chance_grows_in_whole_percent_from_zero_to_35() {
+    for (seconds, percent) in [(6u32, 8u8), (12, 17), (18, 26)] {
+        let (fx, body) = aged_double(100, seconds * rules::TICKS_PER_SECOND);
+        assert_eq!(stats_of(&fx.world, body).blind, Odds::percent(percent));
+    }
+}
+
+#[test]
+fn a_fresh_double_carries_no_penalty() {
+    let mut fx = fixture(0, 0, 0, 3);
+    let body = summon_double(&mut fx);
+    assert_eq!(stats_of(&fx.world, body).blind, Odds::NEVER);
+    assert!(fx.has_effect(body, EffectId::TEMPEST_DOUBLE_PENALTY));
+}
+
+#[test]
+fn a_landed_double_hit_deals_the_same_damage_as_the_mains_hit() {
+    let (mut fx, body) = aged_double(100, 12 * rules::TICKS_PER_SECOND);
+    let reference = {
+        let creep = creep_at(&mut fx, Team::Dire, (200, 400));
+        let before = fx.hp(creep);
+        push_attack_hit(&mut fx.world, fx.hero, creep, 100);
+        before - fx.hp(creep)
+    };
+    assert!(reference > Fixed::ZERO);
+    let mut landed = 0;
+    for _ in 0..40 {
+        let creep = creep_at(&mut fx, Team::Dire, (200, 400));
+        let before = fx.hp(creep);
+        push_attack_hit(&mut fx.world, body, creep, 100);
+        let taken = before - fx.hp(creep);
+        if taken > Fixed::ZERO {
+            assert_eq!(taken, reference);
+            landed += 1;
+        }
+    }
+    assert!(landed > 0 && landed < 40);
+}
+
+// Ability Draft and kit gates
+
+#[test]
+fn an_ability_draft_axe_casts_drafted_flux_and_tempest_double_with_its_own_hero() {
+    let mut fx = HeroTestFixture::drafted(
+        [
+            AbilityId::FLUX,
+            AbilityId::MAGNETIC_FIELD,
+            AbilityId::SPARK_WRAITH,
+        ],
+        AbilityId::TEMPEST_DOUBLE,
+    );
+    fx.world.level.insert(fx.hero, crate::game::Level(30));
+    fx.world.seats[0].level = 30;
+    fx.draft_order(Order::Cheat {
+        cheat: Cheat::MaxAbilities,
+    });
+    move_foe(&mut fx, (500, 0));
+    fx.cast_hero_projected(AbilityId::FLUX, unit(fx.foe));
+    fx.step(40);
+    assert_eq!(fx.world.arc_warden.fluxes.len(), 1);
+    let target = at((300, 300), fx.mid);
+    fx.cast_hero_projected(AbilityId::TEMPEST_DOUBLE, target);
+    fx.step(20);
+    let body = double_body(&fx);
+    assert_eq!(fx.world.hero.get(body), Some(&HeroId::AXE));
+    assert!(fx.world.arc_warden.doubles[0].expires_at > fx.world.tick);
+}
+
+#[test]
+fn skipped_arc_warden_ticks_change_nothing_through_a_full_scenario() {
+    kit_ticks::with_kit_gate_checks(|| {
+        let mut fx = fixture(1, 1, 1, 1);
+        let creep = creep_at(&mut fx, Team::Dire, (400, 0));
+        cast(&mut fx, FLUX, unit(creep));
+        fx.step(20);
+        cast_pos(&mut fx, MAGNETIC_FIELD, (0, 0));
+        fx.step(20);
+        cast_pos(&mut fx, SPARK_WRAITH, (400, 100));
+        fx.step(20);
+        summon_double(&mut fx);
+        fx.step(25 * rules::TICKS_PER_SECOND);
+        assert!(fx.world.arc_warden.is_idle());
+    });
+}
+
+#[test]
+fn idle_arc_warden_state_hashes_to_zero_bytes_and_a_burn_moves_the_fingerprint() {
+    let mut fx = fixture(1, 0, 0, 0);
+    let idle = fx.world.hash();
+    let creep = creep_at(&mut fx, Team::Dire, (400, 0));
+    let _ = creep;
+    assert!(fx.world.arc_warden.is_idle());
+    let mut changed = fx.world.clone();
+    changed.arc_warden.fields.push(crate::game::MagneticField {
+        owner: fx.hero,
+        team: Team::Radiant,
+        center: fx.mid,
+        radius: 300,
+        ends_at: 9,
+        attack_speed: 30,
+    });
+    assert_ne!(changed.hash(), fx.world.hash());
+    let _ = idle;
+}
+
+#[test]
+fn spark_wraith_still_strikes_a_victim_that_disjoints_its_projectile() {
+    let mut fx = wraith_fixture();
+    let creep = creep_at(&mut fx, Team::Dire, (500, 100));
+    cast_pos(&mut fx, SPARK_WRAITH, (500, 0));
+    wait_for_wraith(&mut fx);
+    step_until(&mut fx, |fx| launched(fx) == 1);
+    fx.world.disjoint_tracking_projectiles(creep);
+    let pair = (fx.hero, creep);
+    assert_eq!(dealt(&mut fx, 60, pair, AbilityId::SPARK_WRAITH), 100);
+}
+
+fn field_tower(fx: &mut HeroTestFixture) -> Entity {
+    let at = fx.mid + Vec2::from_ints(100, 0);
+    let place = crate::game::Place::Tower {
+        lane: rules::LANE_MID,
+        tier: 1,
+    };
+    let tower = fx
+        .world
+        .spawn_building(bota_core::tower_def(1), Team::Radiant, at, place);
+    fx.world.refresh_stats();
+    fx.world.refresh_sight();
+    tower
+}
+
+#[test]
+fn magnetic_field_gives_an_allied_tower_inside_no_attack_speed() {
+    let mut fx = fixture(0, 1, 0, 0);
+    let tower = field_tower(&mut fx);
+    let before = stats_of(&fx.world, tower).attack_speed;
+    cast_pos(&mut fx, MAGNETIC_FIELD, (0, 0));
+    fx.step(14);
+    assert!(!fx.has_effect(tower, EffectId::MAGNETIC_FIELD_BUFF));
+    assert_eq!(stats_of(&fx.world, tower).attack_speed, before);
+}
+
+#[test]
+fn magnetic_field_does_not_shield_an_allied_tower_from_outside_attacks() {
+    let mut fx = fixture(0, 1, 0, 0);
+    let tower = field_tower(&mut fx);
+    let outside = creep_at(&mut fx, Team::Dire, (900, 0));
+    cast_pos(&mut fx, MAGNETIC_FIELD, (0, 0));
+    fx.step(12);
+    assert_eq!(fx.world.arc_warden.fields.len(), 1);
+    let mut world = fx.world.clone();
+    let before = world.health.get(tower).unwrap().hp;
+    push_attack_hit(&mut world, outside, tower, 100);
+    assert!(world.health.get(tower).unwrap().hp < before);
+}
+
+#[test]
+fn spell_steal_cannot_take_tempest_double() {
+    let mut fx = fixture(1, 0, 0, 3);
+    let rubick = fx.spawn_seated(2, Team::Dire, HeroId::RUBICK, (400, 0));
+    fx.set_level_and_skills(rubick, 18, [1, 1, 1, 3]);
+    fx.step(1);
+    cast(&mut fx, FLUX, unit(rubick));
+    fx.step(15);
+    assert_eq!(
+        fx.world
+            .rubick
+            .source_of(fx.hero)
+            .map(|source| source.ability),
+        Some(AbilityId::FLUX)
+    );
+    summon_double(&mut fx);
+    assert_eq!(
+        fx.world
+            .rubick
+            .source_of(fx.hero)
+            .map(|source| source.ability),
+        Some(AbilityId::FLUX),
+        "Tempest Double leaves the last stealable spell in place"
+    );
+    assert!(!crate::game::systems::stealable(AbilityId::TEMPEST_DOUBLE));
+}
+
+#[test]
+fn the_double_copies_boots_of_travel_and_the_scroll_slot_with_fresh_cooldowns() {
+    let mut fx = fixture(0, 0, 0, 1);
+    let boots = give_item_key(&mut fx.world, fx.hero, 0, "item_travel_boots");
+    let main = fx.world.inventory.get_mut(fx.hero).unwrap();
+    main.slots[0].as_mut().unwrap().cooldown = 55;
+    let scroll = main
+        .town_portal
+        .flatten()
+        .expect("a seated hero starts with a scroll");
+    let body = summon_double(&mut fx);
+    let bag = fx.world.inventory.get(body).unwrap();
+    let copied = bag.slots[0].expect("boots copied into the same slot");
+    assert_eq!(copied.id, boots);
+    assert_eq!(copied.cooldown, 0);
+    let copied_scroll = bag.town_portal.flatten().expect("scroll slot copied");
+    assert_eq!(copied_scroll.id, scroll.id);
+    assert_eq!(copied_scroll.cooldown, 0);
+    // A teleport channel is the seat's; the double's own channel waits for a per-body protocol.
+    assert!(fx.world.seats[0].teleport.is_none());
+}

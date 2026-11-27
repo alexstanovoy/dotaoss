@@ -273,6 +273,10 @@ world_tables! {
         /// Active Telekinesis lifts, Fade Bolts, Spell Steal flights, last stealable spells and
         /// Curiosity charges. Empty by default, contributing zero bytes to the world fingerprint.
         pub rubick: crate::game::RubickState = crate::game::RubickState::default();
+        /// Active Arc Warden Flux burns, Magnetic Fields, Spark Wraiths, Tempest Doubles and Runic
+        /// Infusion stacks.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub arc_warden: crate::game::ArcWardenState = crate::game::ArcWardenState::default();
         /// Active Beastmaster Wild Axes flights, Raptor clocks, and Thunderhide clocks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub beastmaster: crate::game::BeastmasterState = crate::game::BeastmasterState::default();
@@ -1987,6 +1991,7 @@ impl World {
     /// last hit both sides land in the same tick, and in Dota neither side
     /// wins such a race by standing.
     fn shuffle_hits(&mut self) {
+        self.screen_attacks_at_magnetic_fields();
         let hits = self.hits.make_contiguous();
         let order = self.rng.global(Purpose::HitOrder);
         for last in (1..hits.len()).rev() {

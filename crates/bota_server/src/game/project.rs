@@ -2179,6 +2179,7 @@ impl World {
             | AbilityId::LARGO_SONG_DOUBLE_TIME
             | AbilityId::LARGO_SONG_GOOD_VIBRATIONS => self.is_in_amphibian_rhapsody(entity),
             AbilityId::WISP_TETHER_BREAK => self.is_wisp_tethered(entity),
+            AbilityId::TEMPEST_DOUBLE => !self.is_tempest_double(entity),
             _ => true,
         }
     }

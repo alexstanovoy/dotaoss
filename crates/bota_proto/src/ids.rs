@@ -276,6 +276,8 @@ impl HeroId {
     pub const MORPHLING: HeroId = HeroId(120);
     /// Rubick, the Grand Magus.
     pub const RUBICK: HeroId = HeroId(121);
+    /// Arc Warden, Zet.
+    pub const ARC_WARDEN: HeroId = HeroId(122);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1735,6 +1737,16 @@ impl AbilityId {
     pub const CURIOSITY: AbilityId = AbilityId(859);
     /// Rubick's Telekinesis Land for a thrown ally or himself (`rubick_telekinesis_land_self`).
     pub const TELEKINESIS_LAND_SELF: AbilityId = AbilityId(860);
+    /// Arc Warden's Flux (`arc_warden_flux`): a damage-over-time slow that works only while its target stands alone.
+    pub const FLUX: AbilityId = AbilityId(861);
+    /// Arc Warden's Magnetic Field (`arc_warden_magnetic_field`): a ground zone that evades outside attacks and speeds up inside allies.
+    pub const MAGNETIC_FIELD: AbilityId = AbilityId(862);
+    /// Arc Warden's Spark Wraith (`arc_warden_spark_wraith`): a delayed ground zone that launches one homing wraith.
+    pub const SPARK_WRAITH: AbilityId = AbilityId(863);
+    /// Arc Warden's Runic Infusion (`arc_warden_runic_infusion`): innate attribute stacks for each Power Rune taken.
+    pub const RUNIC_INFUSION: AbilityId = AbilityId(864);
+    /// Arc Warden's Tempest Double (`arc_warden_tempest_double`): summons a controllable copy that weakens over its lifetime.
+    pub const TEMPEST_DOUBLE: AbilityId = AbilityId(865);
 }
 
 /// Selects one purchasable item.
@@ -3749,6 +3761,16 @@ impl EffectId {
     pub const ARCANE_SUPREMACY: EffectId = EffectId(1003);
     /// Curiosity stacks (`modifier_rubick_curiosity`).
     pub const CURIOSITY: EffectId = EffectId(1004);
+    /// Arc Warden's Flux slow, silence and burn (`modifier_arc_warden_flux`).
+    pub const FLUX_DEBUFF: EffectId = EffectId(1005);
+    /// Arc Warden's Magnetic Field attack speed (`modifier_arc_warden_magnetic_field`).
+    pub const MAGNETIC_FIELD_BUFF: EffectId = EffectId(1006);
+    /// Arc Warden's Spark Wraith impact slow (`modifier_arc_warden_spark_wraith_purge`).
+    pub const SPARK_WRAITH_SLOW: EffectId = EffectId(1007);
+    /// Arc Warden's Tempest Double ramping slow and blind (`modifier_arc_warden_tempest_double`).
+    pub const TEMPEST_DOUBLE_PENALTY: EffectId = EffectId(1008);
+    /// Arc Warden's Runic Infusion attribute stacks (`modifier_arc_warden_runic_infusion`).
+    pub const RUNIC_INFUSION_STACKS: EffectId = EffectId(1009);
 }
 
 /// An index into a unit's ability slots, as listed in

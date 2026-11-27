@@ -94,6 +94,31 @@ pub const POLICY: Policy = Policy {
         ("rubick_telekinesis.shard_max_land_distance_bonus_pct", ELSEWHERE),
         ("rubick_telekinesis_land.radius", ELSEWHERE),
         ("rubick_telekinesis_land_self.radius", ELSEWHERE),
+        // Arc Warden: Magnetic Field's rune pull and knockback, Runic Infusion's regeneration
+        // and Water and Bounty share, and Spark Wraith's second wraith and creep bonus are not
+        // modelled. The field's building rule and sure miss, one stack a rune, one wraith target,
+        // the Double's ever-held penalty and its blind (read as `max_slow`) are the rules' own.
+        ("arc_warden_magnetic_field.affects_buildings", ELSEWHERE),
+        ("arc_warden_magnetic_field.evasion_chance", ELSEWHERE),
+        ("arc_warden_magnetic_field.knockback_enemies", UNMODELLED),
+        ("arc_warden_magnetic_field.rune_activate_radius_buffer", UNMODELLED),
+        ("arc_warden_magnetic_field.rune_pull_falloff_multiplier", UNMODELLED),
+        (
+            "arc_warden_magnetic_field.rune_pull_max_speed_as_multiplier_of_pull_strength",
+            UNMODELLED,
+        ),
+        ("arc_warden_magnetic_field.rune_pull_radius", UNMODELLED),
+        ("arc_warden_magnetic_field.rune_pull_strength", UNMODELLED),
+        ("arc_warden_runic_infusion.bonus_stacks_per_rune_pickup", ELSEWHERE),
+        ("arc_warden_runic_infusion.duration", UNMODELLED),
+        ("arc_warden_runic_infusion.regeneration_effect", UNMODELLED),
+        ("arc_warden_runic_infusion.water_bounty_rune_duration_pct", UNMODELLED),
+        ("arc_warden_spark_wraith.creep_damage_bonus_pct", UNMODELLED),
+        ("arc_warden_spark_wraith.maximum_targets", ELSEWHERE),
+        ("arc_warden_spark_wraith.second_wraith_damage_pct", UNMODELLED),
+        ("arc_warden_spark_wraith.second_wraith_speed_pct", UNMODELLED),
+        ("arc_warden_tempest_double.has_debuff", ELSEWHERE),
+        ("arc_warden_tempest_double.max_blind_chance", ELSEWHERE),
     ],
 };
 

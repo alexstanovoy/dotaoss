@@ -1057,6 +1057,7 @@ impl World {
         self.hero_body_role.remove(unit);
         self.illusion_prd_serial.remove(unit);
         self.inventory_role.remove(unit);
+        self.teardown_arc_warden(unit);
         let seat = self
             .seats
             .iter()

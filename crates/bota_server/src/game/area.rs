@@ -160,7 +160,7 @@ impl World {
         targets
     }
 
-    fn area_targets(&self, query: AreaQuery) -> AreaTargets {
+    pub(super) fn area_targets(&self, query: AreaQuery) -> AreaTargets {
         self.fill_area_targets(query, self.area_scratch.take())
     }
 

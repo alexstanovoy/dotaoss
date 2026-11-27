@@ -2446,3 +2446,14 @@ effect 1001 live modifier_rubick_telekinesis_stun
 effect 1002 live modifier_rubick_fade_bolt_debuff
 effect 1003 live modifier_rubick_arcane_supremacy
 effect 1004 live modifier_rubick_curiosity
+hero 122 live npc_dota_hero_arc_warden
+ability 861 live arc_warden_flux
+ability 862 live arc_warden_magnetic_field
+ability 863 live arc_warden_spark_wraith
+ability 864 live arc_warden_runic_infusion
+ability 865 live arc_warden_tempest_double
+effect 1005 live modifier_arc_warden_flux
+effect 1006 live modifier_arc_warden_magnetic_field
+effect 1007 live modifier_arc_warden_spark_wraith_purge
+effect 1008 live modifier_arc_warden_tempest_double
+effect 1009 live modifier_arc_warden_runic_infusion

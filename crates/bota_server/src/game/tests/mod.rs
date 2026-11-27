@@ -7,6 +7,7 @@ mod ally_use;
 mod ancient_apparition;
 mod antimage;
 mod aoe;
+mod arc_warden;
 mod attack_classes;
 mod attack_launched;
 mod attack_procs;

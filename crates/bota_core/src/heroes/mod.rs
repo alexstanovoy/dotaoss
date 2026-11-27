@@ -35,6 +35,7 @@ pub mod abyssal_underlord;
 pub mod alchemist;
 pub mod ancient_apparition;
 pub mod antimage;
+pub mod arc_warden;
 pub mod axe;
 pub mod bane;
 pub mod batrider;
@@ -291,9 +292,11 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     kez::HERO,
     morphling::HERO,
     rubick::HERO,
+    arc_warden::HERO,
 ];
 
 pub use antimage::ANTIMAGE;
+pub use arc_warden::ARC_WARDEN;
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};
 pub use beastmaster::{BEASTMASTER, RAPTOR_UNITS, RAZORBACK_UNITS, THUNDERHIDE_UNIT};
 pub use broodmother::{BROODMOTHER, SPIDERITE_UNIT, SPIDERLING_UNITS};

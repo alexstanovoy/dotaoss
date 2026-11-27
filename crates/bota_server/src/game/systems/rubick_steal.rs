@@ -41,8 +41,9 @@ pub(crate) fn stolen_companion(ability: Ab) -> Option<Ab> {
     }
 }
 
-/// Spells Dota does not let Spell Steal take although they are cast.
-const UNSTEALABLE: &[Ab] = &[Ab::SPELL_STEAL];
+/// Spells Dota does not let Spell Steal take although they are cast: copying Tempest Double
+/// would spawn a double of the thief carrying the stolen grants.
+const UNSTEALABLE: &[Ab] = &[Ab::SPELL_STEAL, Ab::TEMPEST_DOUBLE];
 
 /// Whether Spell Steal may take `ability`: a cast spell of a hero's own kit.
 pub(crate) fn stealable(ability: Ab) -> bool {
