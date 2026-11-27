@@ -390,7 +390,7 @@ fn replacing_a_stolen_spell_refuses_a_queued_click_on_its_old_slot() {
     };
     f.world.advance_checked(&[click]);
     assert!(f.world.has_queued(f.hero));
-    assert!(f.world.grant_stolen_spell(f.hero, Ab::RAZE_NEAR, 2));
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::RAZE_NEAR, 2, [0; 3]));
     assert!(f.world.abilities.get(f.hero).unwrap().layout_epoch() > epoch);
     f.world.set_order(f.hero, UnitOrder::Stand);
     f.world.advance_checked(&[]);
@@ -419,7 +419,7 @@ fn a_launched_stolen_orb_finishes_its_flight_after_it_is_replaced() {
         Target::Pos(f.mid + Vec2::from_ints(1500, 0)),
     );
     f.step(5);
-    assert!(f.world.grant_stolen_spell(f.hero, Ab::RAZE_NEAR, 1));
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::RAZE_NEAR, 1, [0; 3]));
     assert_eq!(stolen(&f.world, f.hero), [Ab::RAZE_NEAR]);
     f.step(90);
     assert!(f.hp(victim) < hp, "the orb kept flying and struck");
@@ -439,8 +439,12 @@ fn stolen_spells_last_the_steal_duration_and_leave_no_carrier_rows() {
     else {
         panic!("a stolen orb");
     };
-    // Rank 3 Spell Steal holds a spell 300 s from the tick it arrived.
-    assert_eq!(expires_at - (grant_id - 1), 300 * rules::TICKS_PER_SECOND);
+    assert_eq!(grant_id, 1, "the match's first grant");
+    // Rank 3 Spell Steal holds a spell 300 s from the tick it arrived, within the 45 ticks
+    // `steal` waited for it.
+    let held = expires_at - f.world.tick;
+    let lasts = 300 * rules::TICKS_PER_SECOND;
+    assert!(held <= lasts && held + 45 > lasts, "{held} ticks left");
     // Skip the lanes' five minutes of fighting: only the clock matters here.
     f.world.tick = expires_at - 2;
     f.step(1);
@@ -564,12 +568,15 @@ fn re_stealing_from_slot_four_with_scepter_keeps_the_running_cooldown() {
     let (mut f, _) = rubick_with_orb();
     grant_scepter(&mut f.world, f.hero);
     cast_stolen_orb(&mut f);
-    assert!(f.world.grant_stolen_spell(f.hero, Ab::RAZE_NEAR, 3));
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::RAZE_NEAR, 3, [0; 3]));
     // The orb still flies, so slot 4 shows its Jaunt; the orb itself moved to the second grant.
     assert_eq!(stolen(&f.world, f.hero)[1], Ab::ILLUSORY_ORB);
     f.step(30);
     let left = stolen_cooldown(&f.world, f.hero, Ab::ILLUSORY_ORB);
-    assert!(f.world.grant_stolen_spell(f.hero, Ab::ILLUSORY_ORB, 3));
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::ILLUSORY_ORB, 3, [0; 3])
+    );
     assert_eq!(
         stolen(&f.world, f.hero)[0],
         Ab::ILLUSORY_ORB,
@@ -583,10 +590,13 @@ fn re_stealing_a_let_go_spell_without_scepter_restores_its_cooldown() {
     let (mut f, _) = rubick_with_orb();
     let cooldown = cast_stolen_orb(&mut f);
     let cast_tick = f.world.tick;
-    assert!(f.world.grant_stolen_spell(f.hero, Ab::RAZE_NEAR, 3));
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::RAZE_NEAR, 3, [0; 3]));
     assert_eq!(stolen(&f.world, f.hero), [Ab::RAZE_NEAR]);
     f.step(60);
-    assert!(f.world.grant_stolen_spell(f.hero, Ab::ILLUSORY_ORB, 3));
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::ILLUSORY_ORB, 3, [0; 3])
+    );
     let elapsed = f.world.tick - cast_tick;
     assert_eq!(
         stolen_cooldown(&f.world, f.hero, Ab::ILLUSORY_ORB),
@@ -610,11 +620,14 @@ fn a_thief_remembers_the_cooldowns_of_its_five_last_stolen_spells() {
     .into_iter()
     .enumerate()
     {
-        assert!(f.world.grant_stolen_spell(f.hero, id, 1));
+        assert!(f.world.grant_stolen_spell(f.hero, id, 1, [0; 3]));
         let entry = book_entry(&f.world, f.hero, id).unwrap();
         f.world.abilities.get_mut(f.hero).unwrap().slots[entry].cooldown = 900 + at as u32;
     }
-    assert!(f.world.grant_stolen_spell(f.hero, Ab::BERSERKERS_CALL, 1));
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::BERSERKERS_CALL, 1, [0; 3])
+    );
     let history = &f.world.rubick.history;
     assert_eq!(history.len(), 5);
     assert!(history.iter().all(|held| held.thief == f.hero));
@@ -846,4 +859,298 @@ fn the_spell_amp_talent_adds_30_percent_to_stolen_spell_hits_only() {
     grant_rubick_talent(&mut f, 6);
     assert_eq!(f.world.stolen_spell_amp_bp(hero, Ab::ILLUSORY_ORB), 3000);
     assert_eq!(f.world.stolen_spell_amp_bp(hero, Ab::FADE_BOLT), 0);
+}
+
+/// Kez's Ability Draft pairs (Raptor Dance with Raven's Veil, Echo Slash with Falcon Rush) are
+/// draft bundles, not companion actions: one steal takes one spell.
+#[test]
+fn a_stolen_spell_brings_none_of_its_draft_bundle() {
+    for (spell, bundled) in [
+        (Ab::RAPTOR_DANCE, Ab::RAVENS_VEIL),
+        (Ab::ECHO_SLASH, Ab::FALCON_RUSH),
+        (Ab::RAZE_NEAR, Ab::RAZE_MID),
+    ] {
+        let mut f = rubick(2500);
+        assert!(f.world.grant_stolen_spell(f.hero, spell, 1, [0; 3]));
+        assert_eq!(
+            stolen(&f.world, f.hero),
+            [spell],
+            "{bundled:?} stays behind"
+        );
+    }
+}
+
+/// Every companion action of a stolen spell comes with it, not only the first.
+#[test]
+fn a_stolen_spell_brings_every_companion_action() {
+    for (spell, companions) in [
+        (Ab::TREE_DANCE, [Ab::PRIMAL_SPRING, Ab::PRIMAL_SPRING_EARLY]),
+        (Ab::ANCESTRAL_SPIRIT, [Ab::MOVE_SPIRIT, Ab::RETURN_SPIRIT]),
+    ] {
+        let mut f = rubick(2500);
+        assert!(f.world.grant_stolen_spell(f.hero, spell, 1, [0; 3]));
+        let mut want = vec![spell];
+        want.extend(companions);
+        assert_eq!(stolen(&f.world, f.hero), want);
+    }
+}
+
+/// With Aghanim's Scepter, a Fire Remnant pushed to the second stolen slot by an Earth Spike
+/// keeps Activate Fire Remnant on the HUD, in the companion slot the first spell leaves free.
+#[test]
+fn the_scepters_second_stolen_spell_keeps_its_companion_reachable() {
+    let mut f = rubick(2500);
+    grant_scepter(&mut f.world, f.hero);
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::FIRE_REMNANT, 1, [0; 3])
+    );
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::EARTH_SPIKE, 1, [0; 3])
+    );
+    f.step(1);
+    assert_eq!(shown_id(&f.world, f.hero, 3), Ab::EARTH_SPIKE);
+    assert_eq!(shown_id(&f.world, f.hero, 4), Ab::FIRE_REMNANT);
+    assert_eq!(shown_id(&f.world, f.hero, 7), Ab::ACTIVATE_FIRE_REMNANT);
+}
+
+/// Two steals landing on one tick (the Scepter's) take two grant ids.
+#[test]
+fn two_steals_on_one_tick_take_two_grant_ids() {
+    let mut f = rubick(2500);
+    grant_scepter(&mut f.world, f.hero);
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::FIRE_REMNANT, 1, [0; 3])
+    );
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::EARTH_SPIKE, 1, [0; 3])
+    );
+    let book = f.world.abilities.get(f.hero).unwrap();
+    let grant = |id| match book.provenance(book_entry(&f.world, f.hero, id).unwrap()) {
+        SlotProvenance::Stolen { grant_id, .. } => grant_id,
+        _ => panic!("stolen"),
+    };
+    assert_ne!(grant(Ab::FIRE_REMNANT), grant(Ab::EARTH_SPIKE));
+}
+
+/// A thief that already holds the spell (one it drafted) is refused the steal at the cast,
+/// before it pays mana or cooldown for a grant that could not land.
+#[test]
+fn stealing_a_spell_the_thief_already_holds_is_refused_before_it_is_paid() {
+    let mut f = rubick(2500);
+    let puck = donor(&mut f, 2, HeroId::PUCK, 600, 3);
+    assert!(f.world.edit_ability_book(f.hero, |book| {
+        let orb = crate::game::AbilityState {
+            id: Ab::ILLUSORY_ORB,
+            level: 1,
+            cooldown: 0,
+            auto_cast: false,
+        };
+        book.push_entry(orb, SlotProvenance::NativeFixed).is_some()
+    }));
+    cast(
+        &mut f.world,
+        puck,
+        PUCK_ORB,
+        Target::Pos(f.mid + Vec2::from_ints(1600, 0)),
+    );
+    f.step(5);
+    ready(&mut f.world, f.hero);
+    let mana = f.world.mana.get(f.hero).unwrap().mana;
+    let _ = f.world.begin_ability(
+        f.hero,
+        AbilitySlot(SPELL_STEAL),
+        Target::Unit(wire_id(puck)),
+    );
+    f.step(45);
+    let steal = book_entry(&f.world, f.hero, Ab::SPELL_STEAL).unwrap();
+    let book = f.world.abilities.get(f.hero).unwrap();
+    assert_eq!(book.slots[steal].cooldown, 0, "no cooldown spent");
+    assert!(
+        f.world.mana.get(f.hero).unwrap().mana >= mana,
+        "no mana spent"
+    );
+    assert!(f.world.rubick.flights.is_empty());
+}
+
+/// Spell Steal never takes a spell whose kit state would outlive the steal: Meepo's clones,
+/// Invoker's orbs and Invoke, Morph, Kez's stances, the Spirit Bear, Tempest Double, itself.
+#[test]
+fn kit_structural_spells_are_never_stealable() {
+    for id in [
+        Ab::SPELL_STEAL,
+        Ab::TEMPEST_DOUBLE,
+        Ab::DIVIDED_WE_STAND,
+        Ab::FLING_RELEASE,
+        Ab::MORPH,
+        Ab::MORPH_REPLICATE,
+        Ab::QUAS,
+        Ab::WEX,
+        Ab::EXORT,
+        Ab::INVOKE,
+        Ab::SWITCH_DISCIPLINE,
+        Ab::SPIRIT_BEAR,
+    ] {
+        assert!(!bota_core::ability_def(id).unwrap().stealable, "{id:?}");
+    }
+    assert!(bota_core::ability_def(Ab::SUN_STRIKE).unwrap().stealable);
+}
+
+/// Invoker presses an orb between spells: the orb is never his last stealable spell.
+#[test]
+fn an_invoker_orb_is_never_a_steal_source() {
+    let mut f = rubick(2500);
+    let invoker = donor(&mut f, 2, HeroId::INVOKER, 600, 7);
+    cast(&mut f.world, invoker, 0, Target::None);
+    f.step(1);
+    assert!(f.world.invoker.ring(invoker).is_some(), "Quas pressed");
+    assert!(f.world.rubick.source_of(invoker).is_none());
+}
+
+/// A Shard Meepo picking up an ally with Divided We Stand leaves Rubick nothing to steal: a
+/// stolen one would make the thief Meepo's linked clones for the rest of the match.
+#[test]
+fn rubick_cannot_steal_divided_we_stand_clones() {
+    let mut f = rubick(2500);
+    let meepo = donor(&mut f, 2, HeroId::MEEPO, 600, 2);
+    super::hero_harness::grant_shard(&mut f.world, meepo);
+    let at = f.pos(meepo) + Vec2::from_ints(100, 0);
+    let creep = super::hero_harness::spawn_creep(&mut f.world, Team::Dire, at);
+    ready(&mut f.world, meepo);
+    let pick_up = Target::Unit(wire_id(creep));
+    assert!(f.world.begin_ability(meepo, AbilitySlot(5), pick_up));
+    f.step(2);
+    assert!(
+        f.world.rubick.source_of(meepo).is_none(),
+        "nothing to steal"
+    );
+    ready(&mut f.world, f.hero);
+    let _ = f.world.begin_ability(
+        f.hero,
+        AbilitySlot(SPELL_STEAL),
+        Target::Unit(wire_id(meepo)),
+    );
+    f.step(60);
+    assert_eq!(f.world.carried_level(f.hero, Ab::DIVIDED_WE_STAND), 0);
+    assert!(
+        stolen(&f.world, f.hero).is_empty(),
+        "no clones of the thief to come"
+    );
+}
+
+/// A stolen invoked spell keeps its donor's orb levels: an Exort 7 Invoker's Sun Strike deals
+/// 415 for the thief too, not the first level's 175.
+#[test]
+fn a_stolen_invoked_spell_scales_with_its_donors_orbs() {
+    let mut f = rubick(2500);
+    let invoker = donor(&mut f, 2, HeroId::INVOKER, 600, 7);
+    assert_eq!(f.world.orb_level(invoker, Ab::EXORT), 7);
+    f.world.rubick.sources.push(crate::game::StealSource {
+        caster: invoker,
+        ability: Ab::SUN_STRIKE,
+        level: 1,
+    });
+    steal(&mut f, invoker);
+    assert_eq!(stolen(&f.world, f.hero), [Ab::SUN_STRIKE]);
+    let damage = &bota_core::heroes::invoker::data::INVOKER_SUN_STRIKE_V.damage;
+    assert_eq!(f.world.invoked_value(f.hero, damage).int(), 415);
+}
+
+/// Spell Steal "Does not trigger spell reflect": a Shard Anti-Mage's Counterspell makes no
+/// illusion of it.
+#[test]
+fn spell_steal_triggers_no_counterspell_reflect() {
+    let mut f = rubick(2500);
+    let am = donor(&mut f, 2, HeroId::ANTIMAGE, 600, 4);
+    super::hero_harness::grant_shard(&mut f.world, am);
+    cast(&mut f.world, am, 2, Target::None);
+    f.step(1);
+    assert!(f.has_effect(am, Ef::COUNTERSPELL));
+    ready(&mut f.world, f.hero);
+    let _ = f
+        .world
+        .begin_ability(f.hero, AbilitySlot(SPELL_STEAL), Target::Unit(wire_id(am)));
+    f.step(20);
+    let illusions = f
+        .world
+        .entities
+        .iter()
+        .filter(|&unit| f.world.illusion.get(unit).is_some_and(|held| held.of == am))
+        .count();
+    assert_eq!(illusions, 0, "Counterspell turned nothing back");
+}
+
+/// The ids `unit` holds stolen, in id order.
+fn stolen_set(world: &World, unit: Entity) -> Vec<Ab> {
+    let mut held = stolen(world, unit);
+    held.sort_unstable_by_key(|id| id.0);
+    held
+}
+
+fn sorted<const N: usize>(mut ids: [Ab; N]) -> [Ab; N] {
+    ids.sort_unstable_by_key(|id| id.0);
+    ids
+}
+
+fn stolen_companion_of(world: &World, unit: Entity, id: Ab) -> Option<Ab> {
+    let book = world.abilities.get(unit)?;
+    let at = book_entry(world, unit, id)?;
+    match book.provenance(at) {
+        SlotProvenance::Stolen { companion_of, .. } => companion_of,
+        _ => None,
+    }
+}
+
+/// Spectre's Shadow Step and Haunt share Reality: a Scepter Rubick holding one steals the other,
+/// and both keep the one Reality entry they share.
+#[test]
+fn two_stolen_spells_share_one_companion_reality() {
+    let mut f = rubick(2500);
+    grant_scepter(&mut f.world, f.hero);
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::SHADOW_STEP, 1, [0; 3])
+    );
+    f.step(1);
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::HAUNT, 1, [0; 3]));
+    let held = stolen_set(&f.world, f.hero);
+    assert_eq!(held, sorted([Ab::HAUNT, Ab::REALITY, Ab::SHADOW_STEP]));
+    let owner = stolen_companion_of(&f.world, f.hero, Ab::REALITY);
+    assert_eq!(owner, Some(Ab::HAUNT), "the first stolen spell's");
+}
+
+/// When the grant holding a shared Reality ends first, Reality passes to the other stolen spell
+/// with its cooldown, rather than leaving with the grant.
+#[test]
+fn a_shared_companion_outlives_the_grant_that_held_it() {
+    let mut f = rubick(2500);
+    grant_scepter(&mut f.world, f.hero);
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::SHADOW_STEP, 1, [0; 3])
+    );
+    // A lower Spell Steal rank holds the next steal for less time than the first.
+    let steal = book_entry(&f.world, f.hero, Ab::SPELL_STEAL).unwrap();
+    f.world.abilities.get_mut(f.hero).unwrap().slots[steal].level = 1;
+    f.step(1);
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::HAUNT, 1, [0; 3]));
+    let reality = book_entry(&f.world, f.hero, Ab::REALITY).unwrap();
+    f.world.abilities.get_mut(f.hero).unwrap().slots[reality].cooldown = 900;
+    let book = f.world.abilities.get(f.hero).unwrap();
+    let haunt = book.provenance(book_entry(&f.world, f.hero, Ab::HAUNT).unwrap());
+    let SlotProvenance::Stolen { expires_at, .. } = haunt else {
+        panic!("a stolen Haunt");
+    };
+    f.world.tick = expires_at - 1;
+    f.step(1);
+    let held = stolen_set(&f.world, f.hero);
+    assert_eq!(held, sorted([Ab::REALITY, Ab::SHADOW_STEP]));
+    let owner = stolen_companion_of(&f.world, f.hero, Ab::REALITY);
+    assert_eq!(owner, Some(Ab::SHADOW_STEP));
+    let reality = book_entry(&f.world, f.hero, Ab::REALITY).unwrap();
+    let cooldown = f.world.abilities.get(f.hero).unwrap().slots[reality].cooldown;
+    assert!(cooldown > 800, "Reality keeps its cooldown: {cooldown}");
 }

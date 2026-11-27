@@ -166,13 +166,16 @@ pub static FORGED_SPIRIT_UNITS: [[UnitDef; ORB_VALUE_LEVELS]; ORB_VALUE_LEVELS] 
     table
 };
 
-pub const QUAS: AbilityDef = ability_from_data(AbilityId::QUAS, &data::INVOKER_QUAS);
-pub const WEX: AbilityDef = ability_from_data(AbilityId::WEX, &data::INVOKER_WEX);
-pub const EXORT: AbilityDef = ability_from_data(AbilityId::EXORT, &data::INVOKER_EXORT);
+/// The orbs are spells of Invoker's kit, not to be stolen: a stolen orb's instances would
+/// outlive the steal.
+pub const QUAS: AbilityDef = ability_from_data(AbilityId::QUAS, &data::INVOKER_QUAS).unstealable();
+pub const WEX: AbilityDef = ability_from_data(AbilityId::WEX, &data::INVOKER_WEX).unstealable();
+pub const EXORT: AbilityDef =
+    ability_from_data(AbilityId::EXORT, &data::INVOKER_EXORT).unstealable();
 
 /// The script marks Invoke innate. Bota's Ability Draft deals each hero three basics and an
 /// ultimate, and Invoke is Invoker's: drafted, it brings the ten spells with it, and the orbs
-/// the drafter holds make them.
+/// the drafter holds make them. The script's innate still keeps it from Spell Steal.
 pub const INVOKE: AbilityDef = AbilityDef {
     innate: false,
     ..ability_from_data(AbilityId::INVOKE, &data::INVOKER_INVOKE)

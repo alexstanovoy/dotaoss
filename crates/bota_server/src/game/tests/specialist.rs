@@ -164,13 +164,22 @@ fn stolen_companion_keeps_last_hud_index_and_expires_with_its_grant() {
             expires_at: 1,
             cast_point_ms: 150,
             scepter_second: false,
-            linked_companion: Some(Ab::ETHEREAL_JAUNT),
+            companion_of: None,
+            donor_orbs: [0; 3],
+        };
+        let companion = SlotProvenance::Stolen {
+            grant_id: 1,
+            expires_at: 1,
+            cast_point_ms: 150,
+            scepter_second: false,
+            companion_of: Some(Ab::ILLUSORY_ORB),
+            donor_orbs: [0; 3],
         };
         let orb = book
             .push_entry(spell(Ab::ILLUSORY_ORB, 51), source)
             .unwrap();
         let jaunt = book
-            .push_entry(spell(Ab::ETHEREAL_JAUNT, 13), source)
+            .push_entry(spell(Ab::ETHEREAL_JAUNT, 13), companion)
             .unwrap();
         let second = book
             .push_entry(
@@ -180,7 +189,8 @@ fn stolen_companion_keeps_last_hud_index_and_expires_with_its_grant() {
                     expires_at: 2,
                     cast_point_ms: 150,
                     scepter_second: true,
-                    linked_companion: None,
+                    companion_of: None,
+                    donor_orbs: [0; 3],
                 },
             )
             .unwrap();
@@ -1057,7 +1067,8 @@ fn specialist_defaults_hash_zero_bytes_and_key_fields_are_sensitive() {
         expires_at: 2,
         cast_point_ms: 150,
         scepter_second: false,
-        linked_companion: None,
+        companion_of: None,
+        donor_orbs: [0; 3],
     };
     let mut changed = source;
     if let SlotProvenance::Stolen { grant_id, .. } = &mut changed {

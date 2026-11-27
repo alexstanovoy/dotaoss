@@ -109,14 +109,14 @@ pub(super) fn hero_owns_ability(state: &State, unit: EntityId, target: AbilityId
         prefix_sub
             || hero.abilities.contains(&target)
             || hero.abilities.iter().any(|&ab| {
-                bota_core::linked_sub_abilities(ab).contains(&target)
+                bota_core::draft_bundle(ab).contains(&target)
                     || bota_core::replacement_action(ab) == Some(target)
             })
     });
     in_hero
         || state.ability_book(unit).is_some_and(|book| {
             book.iter().any(|entry| {
-                bota_core::linked_sub_abilities(entry.id).contains(&target)
+                bota_core::draft_bundle(entry.id).contains(&target)
                     || bota_core::replacement_action(entry.id) == Some(target)
             })
         })

@@ -800,6 +800,7 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
         toggle,
         pierces,
         innate: data.innate,
+        stealable: !data.innate,
         breakable: matches!(data.breakable, Some(true)),
         damage: data.damage,
         dispel: data.dispel,

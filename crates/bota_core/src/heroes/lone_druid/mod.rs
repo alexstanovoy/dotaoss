@@ -70,7 +70,9 @@ pub const SAVAGE_ROAR: AbilityDef = ability_from_data(
     &data::LONE_DRUID_SAVAGE_ROAR,
 );
 pub const SPIRIT_BEAR: AbilityDef =
-    ability_from_data(AbilityId::SPIRIT_BEAR, &data::LONE_DRUID_SPIRIT_BEAR).with_granted_at(1);
+    ability_from_data(AbilityId::SPIRIT_BEAR, &data::LONE_DRUID_SPIRIT_BEAR)
+        .with_granted_at(1)
+        .unstealable();
 pub const TRUE_FORM: AbilityDef =
     ability_from_data(AbilityId::LONE_DRUID_TRUE_FORM, &data::LONE_DRUID_TRUE_FORM);
 

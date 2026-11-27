@@ -47,7 +47,8 @@ pub const ARCANE_SUPREMACY: AbilityDef =
 
 pub const SPELL_STEAL: AbilityDef =
     ability_from_data(AbilityId::SPELL_STEAL, &data::RUBICK_SPELL_STEAL)
-        .with_block(BlockTiming::Cast);
+        .with_block(BlockTiming::Cast)
+        .unstealable();
 
 pub const CURIOSITY: AbilityDef =
     ability_from_data(AbilityId::CURIOSITY, &data::RUBICK_CURIOSITY).with_granted_at(1);

@@ -3,8 +3,8 @@
 use core::fmt;
 
 use bota_core::{
-    HERO_COUNT, HEROES, ability_def, draftable_kit, hero_def, hero_talent_keys, is_hero_innate,
-    is_linked_sub_ability, linked_sub_abilities, map_of, rules, scepter_granted_ability,
+    HERO_COUNT, HEROES, ability_def, draft_bundle, draftable_kit, hero_def, hero_talent_keys,
+    is_hero_innate, is_linked_sub_ability, map_of, rules, scepter_granted_ability,
     shard_granted_ability,
 };
 use bota_proto::{
@@ -1081,7 +1081,7 @@ fn expanded_slots(hero: Option<HeroId>, abilities: &[AbilityId]) -> Vec<AbilityS
     }
     let linked = abilities
         .iter()
-        .flat_map(|&id| linked_sub_abilities(id).iter().copied());
+        .flat_map(|&id| draft_bundle(id).iter().copied());
     for id in linked.clone().filter(|&id| !situational_ad_button(id)) {
         push(id, u8::from(id == AbilityId::STONE_CALLER));
     }
@@ -1110,7 +1110,7 @@ fn expanded_slots(hero: Option<HeroId>, abilities: &[AbilityId]) -> Vec<AbilityS
         }
     }
     if let Some(id) = innate {
-        for &sub in linked_sub_abilities(id) {
+        for &sub in draft_bundle(id) {
             push(sub, 1);
         }
     }

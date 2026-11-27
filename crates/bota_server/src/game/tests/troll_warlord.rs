@@ -91,7 +91,7 @@ fn troll_warlord_l1_stats_switch_stance_melee_bat_armor_and_ad_kit() {
     );
     assert_eq!(pool.ultimate, AbilityId::BATTLE_TRANCE);
     assert_eq!(
-        bota_core::linked_sub_abilities(AbilityId::WHIRLING_AXES_RANGED),
+        bota_core::draft_bundle(AbilityId::WHIRLING_AXES_RANGED),
         &[AbilityId::WHIRLING_AXES_MELEE]
     );
 }

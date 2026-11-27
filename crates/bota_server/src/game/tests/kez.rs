@@ -835,3 +835,27 @@ fn pinned_gap_shard_bleed_ignores_the_backstab_angle() {
         "backstab_angle is not modelled"
     );
 }
+
+/// Cancelling a parry casts Shodo Sai's companion action, which leaves Shodo Sai the spell a
+/// watching Rubick would steal: never the bare cancel, and never the Kazurai Katana that
+/// Ability Draft bundles both with.
+#[test]
+fn a_parry_cancel_leaves_shodo_sai_the_steal_source() {
+    let mut fx = kez(150);
+    let rubick = fx.spawn_seated(2, Team::Dire, HeroId::RUBICK, (900, 0));
+    fx.set_level_and_skills(rubick, 6, [0, 0, 0, 1]);
+    switch(&mut fx);
+    let target = toward_foe(&fx);
+    press(&mut fx, 2, target);
+    fx.step(1);
+    assert_eq!(hud(&fx.world, fx.hero)[2], Ab::SHODO_SAI_PARRY_CANCEL);
+    press(&mut fx, 2, Target::None);
+    fx.step(1);
+    assert_eq!(
+        hud(&fx.world, fx.hero)[2],
+        Ab::SHODO_SAI,
+        "the parry was cancelled"
+    );
+    let source = fx.world.rubick.source_of(fx.hero).map(|held| held.ability);
+    assert_eq!(source, Some(Ab::SHODO_SAI));
+}

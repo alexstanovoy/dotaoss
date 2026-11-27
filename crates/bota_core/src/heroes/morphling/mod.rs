@@ -43,9 +43,10 @@ pub const ATTRIBUTE_SHIFT_STR: AbilityDef =
 /// Not modelled: Aghanim's Scepter's echoes (`scepter_echo_*`), which repeat the copied spells.
 /// With a Scepter a copied spell still casts once; `tests/morphling.rs` pins this.
 pub const MORPH: AbilityDef = ability_from_data(AbilityId::MORPH, &data::MORPHLING_REPLICATE)
-    .with_targets(crate::TargetFilter::of(&[bota_proto::UnitKind::Hero], true));
+    .with_targets(crate::TargetFilter::of(&[bota_proto::UnitKind::Hero], true))
+    .unstealable();
 pub const MORPH_REPLICATE: AbilityDef =
-    ability_from_data(AbilityId::MORPH_REPLICATE, &data::MORPHLING_MORPH_REPLICATE);
+    ability_from_data(AbilityId::MORPH_REPLICATE, &data::MORPHLING_MORPH_REPLICATE).unstealable();
 pub const EBB_AND_FLOW: AbilityDef =
     ability_from_data(AbilityId::EBB_AND_FLOW, &data::MORPHLING_EBB_AND_FLOW);
 

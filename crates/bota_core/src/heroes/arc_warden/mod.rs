@@ -30,7 +30,7 @@ pub const RUNIC_INFUSION: AbilityDef =
         .with_granted_at(1);
 
 pub const TEMPEST_DOUBLE: AbilityDef =
-    ability_from_data(AbilityId::TEMPEST_DOUBLE, &data::ARC_WARDEN_TEMPEST_DOUBLE);
+    ability_from_data(AbilityId::TEMPEST_DOUBLE, &data::ARC_WARDEN_TEMPEST_DOUBLE).unstealable();
 
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::ARC_WARDEN,

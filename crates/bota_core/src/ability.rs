@@ -254,6 +254,10 @@ pub struct AbilityDef {
     pub target_types: crate::UnitTargets,
     /// What else its aim allows or refuses (`AbilityUnitTargetFlags`).
     pub target_flags: crate::TargetFlags,
+    /// Whether Rubick's Spell Steal may take it once it is cast: not an innate of the script
+    /// (`Innate = 1`, read before Ability Draft's overrides), and not a spell whose kit state
+    /// outlives the steal (orbs, Invoke, Morph, Meepo's clones, stances, the bear, doubles).
+    pub stealable: bool,
 }
 
 /// Nothing at all, so an entry names only what sets it apart.
@@ -311,6 +315,7 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     target_team: None,
     target_types: crate::UnitTargets::NONE,
     target_flags: crate::TargetFlags::NONE,
+    stealable: true,
 };
 
 /// A courier's ability: one level, cast for no mana, held from its owner's
@@ -633,6 +638,13 @@ impl AbilityDef {
     #[must_use]
     pub const fn with_max_level(mut self, max_level: u8) -> Self {
         self.max_level = max_level;
+        self
+    }
+
+    /// One Spell Steal never takes ([`AbilityDef::stealable`]).
+    #[must_use]
+    pub const fn unstealable(mut self) -> Self {
+        self.stealable = false;
         self
     }
 

@@ -24,7 +24,7 @@ fn dist_sq(a: Vec2, b: Vec2) -> i64 {
 fn sync_drafted_extras(book: &mut AbilityBook, has_shard: bool, has_scepter: bool) {
     let existing: Vec<_> = book.slots.iter().map(|slot| slot.id).collect();
     for id in existing {
-        for &sub in bota_core::linked_sub_abilities(id) {
+        for &sub in bota_core::draft_bundle(id) {
             insert_drafted_extra(book, sub);
         }
         if has_scepter && let Some(sub) = bota_core::scepter_granted_ability(id) {
@@ -38,7 +38,7 @@ fn sync_drafted_extras(book: &mut AbilityBook, has_shard: bool, has_scepter: boo
 
 fn linked_ability_levels(book: &AbilityBook) -> impl Iterator<Item = (AbilityId, u8)> + '_ {
     book.slots.iter().flat_map(|slot| {
-        bota_core::linked_sub_abilities(slot.id)
+        bota_core::draft_bundle(slot.id)
             .iter()
             .copied()
             .filter(|sub| {
@@ -128,7 +128,7 @@ fn through_the_realm_level(book: &AbilityBook, ad: bool, has_shard: bool) -> u8 
 
 fn insert_drafted_upgrade(book: &mut AbilityBook, id: AbilityId) {
     insert_drafted_extra(book, id);
-    for &sub in bota_core::linked_sub_abilities(id) {
+    for &sub in bota_core::draft_bundle(id) {
         insert_drafted_extra(book, sub);
     }
 }

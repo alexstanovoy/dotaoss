@@ -82,17 +82,37 @@ fn shown_natively(id: Ab) -> bool {
 }
 
 impl World {
-    /// An orb's level for its spells: what was learned, and Aghanim's Scepter's level on top.
+    /// An orb's level for its spells: what was learned, and Aghanim's Scepter's level on top;
+    /// for a body that learned none, the level its stolen invoked spells keep from their donor.
     pub(crate) fn orb_level(&self, unit: Entity, orb: Ab) -> u8 {
         let learned = self.carried_level(unit, orb);
         let Some(at) = ORBS.iter().position(|&o| o == orb) else {
             return learned;
         };
         if learned == 0 {
-            return 0;
+            return self.stolen_orb_level(unit, at);
         }
         let bonus = self.lv_talented(unit, ORB_SCEPTER_LEVELS[at], 0);
         learned.saturating_add(u8::try_from(bonus.int().max(0)).unwrap_or(0))
+    }
+
+    /// The level of orb `at` the stolen invoked spells `unit` holds keep from their donors (the
+    /// higher, for two stolen from two Invokers), or 0.
+    fn stolen_orb_level(&self, unit: Entity, at: usize) -> u8 {
+        let Some(book) = self.abilities.get(unit) else {
+            return 0;
+        };
+        (0..book.slots.len())
+            .filter_map(|entry| match book.provenance(entry) {
+                SlotProvenance::Stolen {
+                    companion_of: None,
+                    donor_orbs,
+                    ..
+                } => Some(donor_orbs[at]),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0)
     }
 
     /// An invoked spell's value at the level of the orb its `levelkey` names.

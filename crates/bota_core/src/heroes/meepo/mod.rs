@@ -29,7 +29,8 @@ pub const DIVIDED_WE_STAND: crate::AbilityDef =
     ability_from_data(AbilityId::DIVIDED_WE_STAND, &data::MEEPO_DIVIDED_WE_STAND)
         .with_passive(false)
         .with_aim(bota_proto::Aim::Unit)
-        .with_range(SHARD_PICK_UP_RANGE);
+        .with_range(SHARD_PICK_UP_RANGE)
+        .unstealable();
 
 /// Divided We Stand's Shard cast range (`AbilityCastRange` `special_bonus_shard` 250).
 pub const SHARD_PICK_UP_RANGE: i32 = 250;
@@ -42,7 +43,8 @@ pub const DIVIDED_WE_STAND_LEARNING: (AbilityId, u8, u8) = (AbilityId::DIVIDED_W
 pub const FLING_RELEASE: crate::AbilityDef =
     ability_from_data(AbilityId::FLING_RELEASE, &data::MEEPO_FLING_RELEASE)
         .with_shard(true)
-        .with_hidden(false);
+        .with_hidden(false)
+        .unstealable();
 
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::MEEPO,

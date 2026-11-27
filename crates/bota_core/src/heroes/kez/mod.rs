@@ -70,7 +70,7 @@ pub const KAZURAI_KATANA: AbilityDef =
 /// `scepter_cooldown_timer` of a switch spares its counterpart the cooldown. With a Scepter the
 /// pair still cools down together; `tests/kez.rs` pins this.
 pub const SWITCH_DISCIPLINE: AbilityDef =
-    ability_from_data(AbilityId::SWITCH_DISCIPLINE, &data::KEZ_SWITCH_WEAPONS);
+    ability_from_data(AbilityId::SWITCH_DISCIPLINE, &data::KEZ_SWITCH_WEAPONS).unstealable();
 /// Raptor Dance's cast point is its uncontrollable windup, during which Kez is invulnerable for
 /// `invuln_period`: the cast happens at once and the dance waits it out.
 pub const RAPTOR_DANCE: AbilityDef =

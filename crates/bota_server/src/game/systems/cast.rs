@@ -6,6 +6,9 @@ use bota_proto::{AbilityId, AbilitySlot, Fixed, RejectReason, Target, UnitKind};
 
 use crate::game::{Entity, World, ability_hooks};
 
+/// Unit-targeted spells that never trigger a spell reflect, whatever they hit.
+const UNREFLECTED: [AbilityId; 2] = [AbilityId::DEATH_SEEKER, AbilityId::SPELL_STEAL];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CastOutcome {
     Refused,
@@ -357,6 +360,13 @@ impl World {
         result
     }
 
+    /// Whether a unit-targeted cast of `ability` may be turned back by a spell reflect (Lotus
+    /// Orb, Counterspell): not those the 6997 tooltips say "Does not trigger spell reflect"
+    /// of, Death Seeker, Spell Steal and Void with Aghanim's Shard.
+    fn triggers_spell_reflect(&self, caster: Entity, ability: AbilityId) -> bool {
+        !UNREFLECTED.contains(&ability) && !(ability == AbilityId::VOID && self.has_shard(caster))
+    }
+
     fn reflectable_cast(
         &self,
         caster: Entity,
@@ -366,8 +376,7 @@ impl World {
     ) -> bool {
         if !matches!(target, Target::Unit(_))
             || def.block != bota_core::BlockTiming::Cast
-            || ability == AbilityId::DEATH_SEEKER
-            || (ability == AbilityId::VOID && self.has_shard(caster))
+            || !self.triggers_spell_reflect(caster, ability)
         {
             return false;
         }
@@ -392,8 +401,7 @@ impl World {
             other => other,
         };
         if matches!(target, Target::Unit(_))
-            && ability != AbilityId::DEATH_SEEKER
-            && !(ability == AbilityId::VOID && self.has_shard(caster))
+            && self.triggers_spell_reflect(caster, ability)
             && ability_def(ability).is_some_and(|def| def.block == bota_core::BlockTiming::Cast)
         {
             let rank = if ability == AbilityId::SOLAR_BIND {

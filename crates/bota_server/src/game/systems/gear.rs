@@ -353,11 +353,9 @@ pub fn hero_kit(hero: HeroId) -> AbilityBook {
         slots: carried
             .iter()
             .chain(carried.iter().flat_map(|&parent| {
-                bota_core::linked_sub_abilities(parent)
-                    .iter()
-                    .filter(|&&child| {
-                        child == AbilityId::TRANSFIGURATION && !carried.contains(&child)
-                    })
+                bota_core::draft_bundle(parent).iter().filter(|&&child| {
+                    child == AbilityId::TRANSFIGURATION && !carried.contains(&child)
+                })
             }))
             .map(|id| AbilityState {
                 id: *id,

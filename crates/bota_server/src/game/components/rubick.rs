@@ -71,6 +71,8 @@ pub struct SpellStealFlight {
     pub speed_per_tick: Fixed,
     pub ability: AbilityId,
     pub level: u8,
+    /// The donor's Quas, Wex and Exort levels, for an invoked spell.
+    pub donor_orbs: [u8; 3],
 }
 
 /// The last spell a hero body cast that Spell Steal could take.
@@ -118,6 +120,9 @@ pub struct RubickState {
     pub curiosity: Vec<CuriosityCharge>,
     pub history: Vec<StolenCooldown>,
     pub kills: Vec<CuriosityKills>,
+    /// The id of the last stolen grant: every grant takes the next, so two steals landing on
+    /// one tick (the Scepter's) never share one.
+    pub last_grant_id: u32,
 }
 
 impl RubickState {
@@ -130,6 +135,7 @@ impl RubickState {
             curiosity,
             history,
             kills,
+            last_grant_id: _,
         } = self;
         lifts.is_empty()
             && fade_bolts.is_empty()
@@ -138,6 +144,12 @@ impl RubickState {
             && curiosity.is_empty()
             && history.is_empty()
             && kills.is_empty()
+    }
+
+    /// A grant id no grant of this match held before: never 0, which no grant holds.
+    pub fn next_grant_id(&mut self) -> u32 {
+        self.last_grant_id = self.last_grant_id.checked_add(1).unwrap_or(1);
+        self.last_grant_id
     }
 
     /// Remembers the cooldown left on a stolen spell its thief lets go, keeping the newest five.

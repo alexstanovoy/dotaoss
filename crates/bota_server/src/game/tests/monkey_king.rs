@@ -81,7 +81,7 @@ fn monkey_king_l1_stats_slot_count_and_ad_draftable_kit() {
     );
     assert_eq!(pool.ultimate, AbilityId::WUKONGS_COMMAND);
     assert_eq!(
-        bota_core::linked_sub_abilities(AbilityId::TREE_DANCE),
+        bota_core::draft_bundle(AbilityId::TREE_DANCE),
         &[AbilityId::PRIMAL_SPRING, AbilityId::PRIMAL_SPRING_EARLY]
     );
 }

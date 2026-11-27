@@ -13,8 +13,8 @@ mod ability_draft;
 mod ability_neutral;
 mod ability_queries;
 pub use ability_draft::{
-    AD_TALENT_GOLD, HeroDraftPool, draftable_kit, is_hero_innate, is_linked_sub_ability,
-    linked_rank_parent, linked_sub_abilities, replacement_action, scepter_granted_ability,
+    AD_TALENT_GOLD, HeroDraftPool, companion_actions, draft_bundle, draftable_kit, is_hero_innate,
+    is_linked_sub_ability, linked_rank_parent, replacement_action, scepter_granted_ability,
     shard_granted_ability, talent_applies_to_abilities, talent_slot_applies_to_abilities,
 };
 mod aggro;

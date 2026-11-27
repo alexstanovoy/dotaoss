@@ -136,6 +136,7 @@ const LINKED_SUB_ABILITIES: &[AbilityId] = &[
     AbilityId::STONE_CALLER,
     AbilityId::TELEKINESIS_LAND,
     AbilityId::TELEKINESIS_LAND_SELF,
+    AbilityId::SHODO_SAI_PARRY_CANCEL,
 ];
 
 /// Returns whether `ability` is a linked sub-ability granted automatically with a parent ability.
@@ -221,20 +222,22 @@ pub const fn replacement_action(ability: AbilityId) -> Option<AbilityId> {
     }
 }
 
-/// Multi-slot linked sub-abilities granted alongside a drafted primary ability in Ability Draft.
+/// The runtime sub-actions of an ability: what its holder casts to steer or end it while it
+/// runs (Ethereal Jaunt, Activate Fire Remnant, Return, Release, Throw, Telekinesis Land), held
+/// beside it wherever it is held, stolen ones included.
 ///
-/// - Drafting Shadow Fiend's `RAZE_NEAR` (`nevermore_shadowraze1`) grants `RAZE_MID` and
-///   `RAZE_FAR`, and leveling any Shadowraze levels all three in lockstep.
-/// - Drafting Crystal Maiden's `FREEZING_FIELD` grants `FREEZING_FIELD_STOP` so the channel
-///   can be cancelled cleanly.
+/// - Crystal Maiden's `FREEZING_FIELD` holds `FREEZING_FIELD_STOP` so the channel can be
+///   cancelled cleanly.
+/// - Monkey King's `TREE_DANCE` holds both `PRIMAL_SPRING` and `PRIMAL_SPRING_EARLY`.
+///
+/// A spell and its companions are one spell, never two: a basic ability's companion is never an
+/// ultimate, and a companion that is one (its ultimate's stop, release or cancel) costs no mana.
 #[must_use]
-pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
+pub const fn companion_actions(ability: AbilityId) -> &'static [AbilityId] {
     match ability {
-        AbilityId::RAZE_NEAR => &[AbilityId::RAZE_MID, AbilityId::RAZE_FAR],
         AbilityId::FREEZING_FIELD => &[AbilityId::FREEZING_FIELD_STOP],
         AbilityId::NOTHL_PROJECTION => &[AbilityId::NOTHL_PROJECTION_END],
         AbilityId::ARMAGEDDON => &[AbilityId::ARMAGEDDON_END],
-        AbilityId::LIQUID_FIRE => &[AbilityId::LIQUID_ICE],
         AbilityId::SNOWBALL => &[AbilityId::LAUNCH_SNOWBALL],
         AbilityId::GOBBLE_UP => &[AbilityId::SPIT_CREEP],
         AbilityId::CELESTIAL_HAMMER => &[AbilityId::CONVERGE],
@@ -249,7 +252,6 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::TINY_TREE_GRAB => &[AbilityId::TINY_TOSS_TREE],
         AbilityId::HOODWINK_SHARPSHOOTER => &[AbilityId::HOODWINK_SHARPSHOOTER_RELEASE],
         AbilityId::X_MARKS_THE_SPOT => &[AbilityId::KUNKKA_RETURN],
-        AbilityId::TERRORIZE => &[AbilityId::BEDLAM],
         AbilityId::CHAKRAM => &[AbilityId::RETURN_CHAKRAM],
         AbilityId::JETPACK => &[AbilityId::JETPACK_TOGGLE],
         AbilityId::NIGHTMARE => &[AbilityId::NIGHTMARE_END],
@@ -261,11 +263,8 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::TREE_DANCE => &[AbilityId::PRIMAL_SPRING, AbilityId::PRIMAL_SPRING_EARLY],
         AbilityId::MISCHIEF => &[AbilityId::UNTRANSFORM],
         AbilityId::WUKONGS_COMMAND => &[AbilityId::TRANSFIGURATION],
-        AbilityId::WHIRLING_AXES_RANGED => &[AbilityId::WHIRLING_AXES_MELEE],
-        AbilityId::ENSNARE => &[AbilityId::REEL_IN_AD],
         AbilityId::SONG_OF_THE_SIREN => &[AbilityId::SONG_OF_THE_SIREN_CANCEL],
         AbilityId::REACTIVE_TAZER => &[AbilityId::REACTIVE_TAZER_STOP],
-        AbilityId::REARM => &[AbilityId::KEEN_TELEPORT],
         AbilityId::ILLUMINATE => &[AbilityId::ILLUMINATE_END],
         AbilityId::SPIRIT_FORM => &[AbilityId::SOLAR_BIND],
         AbilityId::ANCESTRAL_SPIRIT => &[AbilityId::MOVE_SPIRIT, AbilityId::RETURN_SPIRIT],
@@ -280,18 +279,43 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::WISP_SPIRITS => &[AbilityId::WISP_SPIRITS_IN, AbilityId::WISP_SPIRITS_OUT],
         AbilityId::SUMMON_FAMILIARS => &[AbilityId::STONE_FORM_SELF_CAST],
         AbilityId::MAGNETIZE => &[AbilityId::STONE_CALLER],
+        AbilityId::ATTRIBUTE_SHIFT_AGI => &[AbilityId::ATTRIBUTE_SHIFT_STR],
+        AbilityId::TELEKINESIS => &[
+            AbilityId::TELEKINESIS_LAND,
+            AbilityId::TELEKINESIS_LAND_SELF,
+        ],
+        AbilityId::SHODO_SAI => &[AbilityId::SHODO_SAI_PARRY_CANCEL],
+        _ => &[],
+    }
+}
+
+/// What drafting an ability in Ability Draft also deals the drafter: its
+/// [`companion_actions`], or for a kit whose abilities come in sets, the rest of the set.
+///
+/// - Drafting Shadow Fiend's `RAZE_NEAR` (`nevermore_shadowraze1`) grants `RAZE_MID` and
+///   `RAZE_FAR`, and leveling any Shadowraze levels all three in lockstep.
+/// - Drafting Invoke grants the ten spells the drafter's orbs make; Kez's Katana abilities
+///   bring their Sai counterparts, and Morph its Replicate.
+/// - Spells of their own a kit deals as a pair: Terrorize's Bedlam, Rearm's Keen Conveyance,
+///   Liquid Fire's Liquid Ice, the melee Whirling Axes, and Ensnare's Ability Draft Reel In.
+///
+/// A bundle member is a spell of its own: Spell Steal takes the spell cast, never its bundle.
+#[must_use]
+pub const fn draft_bundle(ability: AbilityId) -> &'static [AbilityId] {
+    match ability {
+        AbilityId::RAZE_NEAR => &[AbilityId::RAZE_MID, AbilityId::RAZE_FAR],
         AbilityId::INVOKE => &crate::heroes::invoker::INVOKED_SPELLS,
         AbilityId::ECHO_SLASH => &[AbilityId::FALCON_RUSH],
         AbilityId::GRAPPLING_CLAW => &[AbilityId::TALON_TOSS],
         AbilityId::KAZURAI_KATANA => &[AbilityId::SHODO_SAI, AbilityId::SHODO_SAI_PARRY_CANCEL],
         AbilityId::RAPTOR_DANCE => &[AbilityId::RAVENS_VEIL],
-        AbilityId::ATTRIBUTE_SHIFT_AGI => &[AbilityId::ATTRIBUTE_SHIFT_STR],
         AbilityId::MORPH => &[AbilityId::MORPH_REPLICATE],
-        AbilityId::TELEKINESIS => &[
-            AbilityId::TELEKINESIS_LAND,
-            AbilityId::TELEKINESIS_LAND_SELF,
-        ],
-        _ => &[],
+        AbilityId::LIQUID_FIRE => &[AbilityId::LIQUID_ICE],
+        AbilityId::TERRORIZE => &[AbilityId::BEDLAM],
+        AbilityId::WHIRLING_AXES_RANGED => &[AbilityId::WHIRLING_AXES_MELEE],
+        AbilityId::ENSNARE => &[AbilityId::REEL_IN_AD],
+        AbilityId::REARM => &[AbilityId::KEEN_TELEPORT],
+        _ => companion_actions(ability),
     }
 }
 
@@ -470,7 +494,7 @@ pub fn talent_applies_to_abilities(
         if ability_references_talent(ability, talent_key) {
             return true;
         }
-        for &sub in linked_sub_abilities(ability) {
+        for &sub in draft_bundle(ability) {
             if ability_references_talent(sub, talent_key) {
                 return true;
             }
@@ -512,6 +536,88 @@ pub fn talent_slot_applies_to_abilities(
 mod tests {
     use super::*;
     use crate::HERO_COUNT;
+
+    /// A spell and its companion actions are one spell: an ultimate's stop or release is an
+    /// ultimate as its spell is, but a basic ability's companion never is one, so no steal of a
+    /// basic deals an ultimate with it.
+    #[test]
+    fn a_basic_abilitys_companions_are_never_ultimates() {
+        let basics = crate::ABILITIES
+            .iter()
+            .filter(|def| !def.retired && !def.ultimate);
+        for def in basics {
+            for &companion in companion_actions(def.id) {
+                let held = ability_def(companion).expect("a live companion");
+                assert!(!held.ultimate, "{} of {}", held.key, def.key);
+            }
+        }
+    }
+
+    /// A companion that is an ultimate steers or ends its ultimate for free (Freezing Field's
+    /// stop, Ice Blast's release); an ultimate with a mana cost of its own is a second spell
+    /// (Bedlam, Raven's Veil), which a steal must never deal with the first.
+    #[test]
+    fn an_ultimate_companion_costs_no_mana() {
+        for def in crate::ABILITIES.iter().filter(|def| !def.retired) {
+            for &companion in companion_actions(def.id) {
+                let held = ability_def(companion).expect("a live companion");
+                let free = held.mana.iter().all(|&mana| mana == 0);
+                assert!(!held.ultimate || free, "{} of {}", held.key, def.key);
+            }
+        }
+    }
+
+    /// Spells of their own that Ability Draft deals in pairs are bundle members only.
+    #[test]
+    fn kit_pairs_are_drafted_together_but_never_companions() {
+        for (parent, member) in [
+            (AbilityId::TERRORIZE, AbilityId::BEDLAM),
+            (AbilityId::REARM, AbilityId::KEEN_TELEPORT),
+            (AbilityId::LIQUID_FIRE, AbilityId::LIQUID_ICE),
+            (
+                AbilityId::WHIRLING_AXES_RANGED,
+                AbilityId::WHIRLING_AXES_MELEE,
+            ),
+            (AbilityId::ENSNARE, AbilityId::REEL_IN_AD),
+        ] {
+            assert_eq!(draft_bundle(parent), [member]);
+            assert!(companion_actions(parent).is_empty(), "{member:?}");
+        }
+    }
+
+    /// Shodo Sai's parry cancel is a sub-action of Shodo Sai, cast with it and never alone.
+    #[test]
+    fn shodo_sais_parry_cancel_is_its_companion_and_a_linked_sub_ability() {
+        let companions = companion_actions(AbilityId::SHODO_SAI);
+        assert_eq!(companions, [AbilityId::SHODO_SAI_PARRY_CANCEL]);
+        assert!(is_linked_sub_ability(AbilityId::SHODO_SAI_PARRY_CANCEL));
+    }
+
+    /// A draft bundle deals its members with the drafted ability; the runtime relation knows
+    /// only true sub-actions, and every one of those is drafted too.
+    #[test]
+    fn draft_bundles_hold_every_companion_and_kit_sets_only_in_the_draft() {
+        for (bundled, member) in [
+            (AbilityId::RAPTOR_DANCE, AbilityId::RAVENS_VEIL),
+            (AbilityId::ECHO_SLASH, AbilityId::FALCON_RUSH),
+            (AbilityId::INVOKE, AbilityId::SUN_STRIKE),
+            (AbilityId::MORPH, AbilityId::MORPH_REPLICATE),
+            (AbilityId::RAZE_NEAR, AbilityId::RAZE_FAR),
+        ] {
+            assert!(draft_bundle(bundled).contains(&member));
+            assert!(companion_actions(bundled).is_empty());
+        }
+        for def in crate::ABILITIES {
+            for companion in companion_actions(def.id) {
+                assert!(draft_bundle(def.id).contains(companion));
+            }
+        }
+        let tree_dance = companion_actions(AbilityId::TREE_DANCE);
+        assert_eq!(
+            tree_dance,
+            [AbilityId::PRIMAL_SPRING, AbilityId::PRIMAL_SPRING_EARLY]
+        );
+    }
 
     #[test]
     fn innate_lookup_matches_the_ability_definitions_and_hero_roster() {
@@ -588,15 +694,15 @@ mod tests {
         );
         assert_eq!(sf.ultimate, AbilityId::REQUIEM);
         assert_eq!(
-            linked_sub_abilities(AbilityId::RAZE_NEAR),
+            draft_bundle(AbilityId::RAZE_NEAR),
             &[AbilityId::RAZE_MID, AbilityId::RAZE_FAR]
         );
         assert_eq!(
-            linked_sub_abilities(AbilityId::FREEZING_FIELD),
+            draft_bundle(AbilityId::FREEZING_FIELD),
             &[AbilityId::FREEZING_FIELD_STOP]
         );
         assert_eq!(
-            linked_sub_abilities(AbilityId::LIQUID_FIRE),
+            draft_bundle(AbilityId::LIQUID_FIRE),
             &[AbilityId::LIQUID_ICE]
         );
         assert!(is_linked_sub_ability(AbilityId::LIQUID_ICE));
@@ -693,7 +799,7 @@ mod tests {
         );
         assert_eq!(dazzle.ultimate, AbilityId::NOTHL_PROJECTION);
         assert_eq!(
-            linked_sub_abilities(AbilityId::NOTHL_PROJECTION),
+            draft_bundle(AbilityId::NOTHL_PROJECTION),
             &[AbilityId::NOTHL_PROJECTION_END]
         );
         assert_eq!(
@@ -771,11 +877,11 @@ mod tests {
         );
         assert_eq!(db.ultimate, AbilityId::SOLAR_GUARDIAN);
         assert_eq!(
-            linked_sub_abilities(AbilityId::CELESTIAL_HAMMER),
+            draft_bundle(AbilityId::CELESTIAL_HAMMER),
             &[AbilityId::CONVERGE]
         );
         assert_eq!(
-            linked_sub_abilities(AbilityId::SOLAR_GUARDIAN),
+            draft_bundle(AbilityId::SOLAR_GUARDIAN),
             &[AbilityId::DAWNBREAKER_LAND]
         );
         let pb = draftable_kit(HeroId::PRIMAL_BEAST).expect("primal beast pool");
@@ -785,7 +891,7 @@ mod tests {
         );
         assert_eq!(pb.ultimate, AbilityId::PULVERIZE);
         assert_eq!(
-            linked_sub_abilities(AbilityId::ONSLAUGHT),
+            draft_bundle(AbilityId::ONSLAUGHT),
             &[AbilityId::ONSLAUGHT_RELEASE]
         );
         assert_eq!(
@@ -807,7 +913,7 @@ mod tests {
         );
         assert_eq!(tusk.ultimate, AbilityId::WALRUS_PUNCH);
         assert_eq!(
-            linked_sub_abilities(AbilityId::SNOWBALL),
+            draft_bundle(AbilityId::SNOWBALL),
             &[AbilityId::LAUNCH_SNOWBALL]
         );
         assert_eq!(
@@ -832,10 +938,7 @@ mod tests {
             scepter_granted_ability(AbilityId::MORTIMER_KISSES),
             Some(AbilityId::GOBBLE_UP)
         );
-        assert_eq!(
-            linked_sub_abilities(AbilityId::GOBBLE_UP),
-            &[AbilityId::SPIT_CREEP]
-        );
+        assert_eq!(draft_bundle(AbilityId::GOBBLE_UP), &[AbilityId::SPIT_CREEP]);
     }
 
     #[test]
@@ -893,7 +996,7 @@ mod tests {
             Some(AbilityId::WORK_HORSE)
         );
         assert_eq!(
-            linked_sub_abilities(AbilityId::WORK_HORSE),
+            draft_bundle(AbilityId::WORK_HORSE),
             &[AbilityId::CENTAUR_MOUNT]
         );
         let mirana = draftable_kit(HeroId::MIRANA).expect("mirana pool");
@@ -927,7 +1030,7 @@ mod tests {
         );
         assert_eq!(shredder.ultimate, AbilityId::CHAKRAM);
         assert_eq!(
-            linked_sub_abilities(AbilityId::CHAKRAM),
+            draft_bundle(AbilityId::CHAKRAM),
             &[AbilityId::RETURN_CHAKRAM]
         );
         assert_eq!(
@@ -988,7 +1091,7 @@ mod tests {
             ]
         );
         assert_eq!(sd.ultimate, AbilityId::DEMONIC_PURGE);
-        assert_eq!(linked_sub_abilities(AbilityId::SHADOW_POISON), &[]);
+        assert_eq!(draft_bundle(AbilityId::SHADOW_POISON), &[]);
         assert_eq!(
             shard_granted_ability(AbilityId::DEMONIC_PURGE),
             Some(AbilityId::DEMONIC_CLEANSE)
@@ -1058,7 +1161,7 @@ mod tests {
             Some(AbilityId::JETPACK)
         );
         assert_eq!(
-            linked_sub_abilities(AbilityId::JETPACK),
+            draft_bundle(AbilityId::JETPACK),
             &[AbilityId::JETPACK_TOGGLE]
         );
         assert_eq!(shard_granted_ability(AbilityId::STRAFE), None);
@@ -1074,7 +1177,7 @@ mod tests {
         );
         assert_eq!(bane.ultimate, AbilityId::FIENDS_GRIP);
         assert_eq!(
-            linked_sub_abilities(AbilityId::NIGHTMARE),
+            draft_bundle(AbilityId::NIGHTMARE),
             &[AbilityId::NIGHTMARE_END]
         );
         let spectre = draftable_kit(HeroId::SPECTRE).expect("spectre pool");
@@ -1087,14 +1190,8 @@ mod tests {
             ]
         );
         assert_eq!(spectre.ultimate, AbilityId::HAUNT);
-        assert_eq!(
-            linked_sub_abilities(AbilityId::SHADOW_STEP),
-            &[AbilityId::REALITY]
-        );
-        assert_eq!(
-            linked_sub_abilities(AbilityId::HAUNT),
-            &[AbilityId::REALITY]
-        );
+        assert_eq!(draft_bundle(AbilityId::SHADOW_STEP), &[AbilityId::REALITY]);
+        assert_eq!(draft_bundle(AbilityId::HAUNT), &[AbilityId::REALITY]);
         let ta = draftable_kit(HeroId::TEMPLAR_ASSASSIN).expect("templar assassin pool");
         assert_eq!(
             ta.basics,
@@ -1106,7 +1203,7 @@ mod tests {
         );
         assert_eq!(ta.ultimate, AbilityId::PSIONIC_TRAP);
         assert_eq!(
-            linked_sub_abilities(AbilityId::PSIONIC_TRAP),
+            draft_bundle(AbilityId::PSIONIC_TRAP),
             &[AbilityId::PSIONIC_TRAP_SPRING]
         );
         assert_eq!(
@@ -1124,7 +1221,7 @@ mod tests {
         );
         assert_eq!(puck.ultimate, AbilityId::DREAM_COIL);
         assert_eq!(
-            linked_sub_abilities(AbilityId::ILLUSORY_ORB),
+            draft_bundle(AbilityId::ILLUSORY_ORB),
             &[AbilityId::ETHEREAL_JAUNT]
         );
         let batrider = draftable_kit(HeroId::BATRIDER).expect("batrider pool");
@@ -1190,7 +1287,7 @@ mod tests {
         );
         assert_eq!(ember.ultimate, AbilityId::FIRE_REMNANT);
         assert_eq!(
-            linked_sub_abilities(AbilityId::FIRE_REMNANT),
+            draft_bundle(AbilityId::FIRE_REMNANT),
             &[AbilityId::ACTIVATE_FIRE_REMNANT]
         );
         let vs = draftable_kit(HeroId::VOID_SPIRIT).expect("void spirit pool");
@@ -1214,7 +1311,7 @@ mod tests {
         );
         assert_eq!(phoenix.ultimate, AbilityId::SUPERNOVA);
         assert_eq!(
-            linked_sub_abilities(AbilityId::SUN_RAY),
+            draft_bundle(AbilityId::SUN_RAY),
             &[AbilityId::SUN_RAY_TOGGLE_MOVE]
         );
         let pango = draftable_kit(HeroId::PANGOLIER).expect("pangolier pool");
@@ -1266,7 +1363,7 @@ mod tests {
         );
         assert_eq!(mk.ultimate, AbilityId::WUKONGS_COMMAND);
         assert_eq!(
-            linked_sub_abilities(AbilityId::TREE_DANCE),
+            draft_bundle(AbilityId::TREE_DANCE),
             &[AbilityId::PRIMAL_SPRING, AbilityId::PRIMAL_SPRING_EARLY]
         );
         let troll = draftable_kit(HeroId::TROLL_WARLORD).expect("troll warlord pool");
@@ -1280,7 +1377,7 @@ mod tests {
         );
         assert_eq!(troll.ultimate, AbilityId::BATTLE_TRANCE);
         assert_eq!(
-            linked_sub_abilities(AbilityId::WHIRLING_AXES_RANGED),
+            draft_bundle(AbilityId::WHIRLING_AXES_RANGED),
             &[AbilityId::WHIRLING_AXES_MELEE]
         );
         let naga = draftable_kit(HeroId::NAGA_SIREN).expect("naga siren pool");
@@ -1293,12 +1390,9 @@ mod tests {
             ]
         );
         assert_eq!(naga.ultimate, AbilityId::SONG_OF_THE_SIREN);
+        assert_eq!(draft_bundle(AbilityId::ENSNARE), &[AbilityId::REEL_IN_AD]);
         assert_eq!(
-            linked_sub_abilities(AbilityId::ENSNARE),
-            &[AbilityId::REEL_IN_AD]
-        );
-        assert_eq!(
-            linked_sub_abilities(AbilityId::SONG_OF_THE_SIREN),
+            draft_bundle(AbilityId::SONG_OF_THE_SIREN),
             &[AbilityId::SONG_OF_THE_SIREN_CANCEL]
         );
         let lycan = draftable_kit(HeroId::LYCAN).expect("lycan pool");
@@ -1326,7 +1420,7 @@ mod tests {
         );
         assert_eq!(es.ultimate, AbilityId::MAGNETIZE);
         assert_eq!(
-            linked_sub_abilities(AbilityId::MAGNETIZE),
+            draft_bundle(AbilityId::MAGNETIZE),
             &[AbilityId::STONE_CALLER]
         );
         assert_eq!(
@@ -1344,7 +1438,7 @@ mod tests {
         );
         assert_eq!(visage.ultimate, AbilityId::SUMMON_FAMILIARS);
         assert_eq!(
-            linked_sub_abilities(AbilityId::SUMMON_FAMILIARS),
+            draft_bundle(AbilityId::SUMMON_FAMILIARS),
             &[AbilityId::STONE_FORM_SELF_CAST]
         );
         assert_eq!(
@@ -1417,10 +1511,7 @@ mod tests {
             scepter_granted_ability(AbilityId::VENDETTA),
             Some(AbilityId::BURROW)
         );
-        assert_eq!(
-            linked_sub_abilities(AbilityId::BURROW),
-            &[AbilityId::UNBURROW]
-        );
+        assert_eq!(draft_bundle(AbilityId::BURROW), &[AbilityId::UNBURROW]);
     }
     #[test]
     fn ancient_apparition_and_disruptor_keep_their_linked_and_upgrade_abilities() {
@@ -1435,7 +1526,7 @@ mod tests {
         );
         assert_eq!(aa.ultimate, AbilityId::ICE_BLAST);
         assert_eq!(
-            linked_sub_abilities(AbilityId::ICE_BLAST),
+            draft_bundle(AbilityId::ICE_BLAST),
             &[AbilityId::ICE_BLAST_RELEASE]
         );
         let dis = draftable_kit(HeroId::DISRUPTOR).expect("disruptor pool");
@@ -1466,7 +1557,7 @@ mod tests {
         );
         assert_eq!(tiny.ultimate, AbilityId::TINY_GROW);
         assert_eq!(
-            linked_sub_abilities(AbilityId::TINY_TREE_GRAB),
+            draft_bundle(AbilityId::TINY_TREE_GRAB),
             &[AbilityId::TINY_TOSS_TREE]
         );
         assert_eq!(
@@ -1484,7 +1575,7 @@ mod tests {
         );
         assert_eq!(hw.ultimate, AbilityId::HOODWINK_SHARPSHOOTER);
         assert_eq!(
-            linked_sub_abilities(AbilityId::HOODWINK_SHARPSHOOTER),
+            draft_bundle(AbilityId::HOODWINK_SHARPSHOOTER),
             &[AbilityId::HOODWINK_SHARPSHOOTER_RELEASE]
         );
         assert_eq!(
@@ -1509,7 +1600,7 @@ mod tests {
         );
         assert_eq!(kunkka.ultimate, AbilityId::GHOSTSHIP);
         assert_eq!(
-            linked_sub_abilities(AbilityId::X_MARKS_THE_SPOT),
+            draft_bundle(AbilityId::X_MARKS_THE_SPOT),
             &[AbilityId::KUNKKA_RETURN]
         );
         assert_eq!(
@@ -1549,10 +1640,7 @@ mod tests {
             ]
         );
         assert_eq!(dw.ultimate, AbilityId::TERRORIZE);
-        assert_eq!(
-            linked_sub_abilities(AbilityId::TERRORIZE),
-            &[AbilityId::BEDLAM]
-        );
+        assert_eq!(draft_bundle(AbilityId::TERRORIZE), &[AbilityId::BEDLAM]);
     }
     #[test]
     fn storm_spirit_and_doom_keep_their_draft_kits() {
@@ -1615,7 +1703,7 @@ mod tests {
         );
         assert_eq!(techies.ultimate, AbilityId::PROXIMITY_MINES);
         assert_eq!(
-            linked_sub_abilities(AbilityId::REACTIVE_TAZER),
+            draft_bundle(AbilityId::REACTIVE_TAZER),
             &[AbilityId::REACTIVE_TAZER_STOP]
         );
         assert_eq!(
@@ -1632,10 +1720,7 @@ mod tests {
             ]
         );
         assert_eq!(tinker.ultimate, AbilityId::REARM);
-        assert_eq!(
-            linked_sub_abilities(AbilityId::REARM),
-            &[AbilityId::KEEN_TELEPORT]
-        );
+        assert_eq!(draft_bundle(AbilityId::REARM), &[AbilityId::KEEN_TELEPORT]);
         assert_eq!(
             shard_granted_ability(AbilityId::REARM),
             Some(AbilityId::WARP_GRENADE)
@@ -1669,11 +1754,11 @@ mod tests {
         );
         assert_eq!(wisp.ultimate, AbilityId::WISP_RELOCATE);
         assert_eq!(
-            linked_sub_abilities(AbilityId::WISP_TETHER),
+            draft_bundle(AbilityId::WISP_TETHER),
             &[AbilityId::WISP_TETHER_BREAK]
         );
         assert_eq!(
-            linked_sub_abilities(AbilityId::WISP_SPIRITS),
+            draft_bundle(AbilityId::WISP_SPIRITS),
             &[AbilityId::WISP_SPIRITS_IN, AbilityId::WISP_SPIRITS_OUT]
         );
     }

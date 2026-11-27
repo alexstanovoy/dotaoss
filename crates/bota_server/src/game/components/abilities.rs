@@ -39,13 +39,40 @@ pub enum SlotProvenance {
         expires_at: u32,
         cast_point_ms: u16,
         scepter_second: bool,
-        linked_companion: Option<AbilityId>,
+        /// `None` for the stolen spell, else the stolen spell this entry is a companion of.
+        companion_of: Option<AbilityId>,
+        /// The donor's Quas, Wex and Exort levels when the spell was stolen, which a stolen
+        /// invoked spell's values follow; zeros for any other spell.
+        donor_orbs: [u8; 3],
     },
     #[state_hash(tag = 4)]
     MorphedOverlay { original_slot: u8 },
 }
 
 impl SlotProvenance {
+    /// A stolen grant's source for an entry holding a companion action of its spell `spell`;
+    /// any other source as it is.
+    pub(crate) fn as_companion_of(self, spell: AbilityId) -> Self {
+        match self {
+            Self::Stolen {
+                grant_id,
+                expires_at,
+                cast_point_ms,
+                scepter_second,
+                donor_orbs,
+                ..
+            } => Self::Stolen {
+                grant_id,
+                expires_at,
+                cast_point_ms,
+                scepter_second,
+                companion_of: Some(spell),
+                donor_orbs,
+            },
+            other => other,
+        }
+    }
+
     fn expires_by(self, tick: u32) -> bool {
         matches!(self, Self::Stolen { expires_at, .. } if expires_at <= tick)
     }
@@ -296,9 +323,73 @@ impl AbilityBook {
                 count += 1;
             }
         }
+        let mut kept = [None; MAX_BOOK_ENTRIES];
+        for (at, held) in self.slots.iter().enumerate() {
+            if matches!(
+                self.provenance(at),
+                SlotProvenance::Stolen {
+                    companion_of: Some(_),
+                    ..
+                }
+            ) {
+                kept[at] = Some(*held);
+            }
+        }
         self.remove_grants(|source| {
             matches!(source, SlotProvenance::Stolen { grant_id, .. } if expired[..count].contains(&Some(grant_id)))
         });
+        // A companion two stolen spells shared passes to the one still held, its state with it.
+        let attached = self.attach_stolen_companions(kept.iter().flatten().copied());
+        debug_assert!(
+            attached,
+            "a companion left room for itself when its grant ended"
+        );
+    }
+
+    /// Gives every stolen spell the companion actions it lacks, each an entry of that spell's own
+    /// grant at no more than its rank, taking the state of one in `kept` where it is there. Two
+    /// stolen spells sharing a companion (Spectre's Reality, of Shadow Step and of Haunt) hold
+    /// one entry of it, the first stolen spell's. False when the book has no room.
+    pub(crate) fn attach_stolen_companions(
+        &mut self,
+        kept: impl Iterator<Item = AbilityState> + Clone,
+    ) -> bool {
+        let spells: Vec<(AbilityState, SlotProvenance)> = (0..self.slots.len())
+            .filter_map(|at| match self.provenance(at) {
+                source @ SlotProvenance::Stolen {
+                    companion_of: None, ..
+                } => Some((self.slots[at], source)),
+                _ => None,
+            })
+            .collect();
+        for (spell, source) in spells {
+            for &companion in bota_core::companion_actions(spell.id) {
+                if self.slots.iter().any(|held| held.id == companion) {
+                    continue;
+                }
+                let max_level = ability_def(companion).map_or(1, |def| def.max_level);
+                let child =
+                    kept.clone()
+                        .find(|held| held.id == companion)
+                        .unwrap_or(AbilityState {
+                            id: companion,
+                            level: 0,
+                            cooldown: 0,
+                            auto_cast: false,
+                        });
+                let child = AbilityState {
+                    level: spell.level.min(max_level),
+                    ..child
+                };
+                if self
+                    .push_entry(child, source.as_companion_of(spell.id))
+                    .is_none()
+                {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     pub(crate) fn has_expired_grants(&self, tick: u32) -> bool {
@@ -529,7 +620,7 @@ impl AbilityBook {
     pub(crate) fn sync_linked_levels(&mut self) {
         for index in 0..self.slots.len() {
             let parent = self.slots[index];
-            for &child in bota_core::linked_sub_abilities(parent.id) {
+            for &child in bota_core::draft_bundle(parent.id) {
                 if !matches!(
                     child,
                     AbilityId::RAZE_MID | AbilityId::RAZE_FAR | AbilityId::STONE_CALLER
