@@ -2658,8 +2658,7 @@ fn visible_enemy_ability_view_hides_contextual_sub_ability_swaps() {
     );
 }
 
-fn isolated_fogged_tree(world: &World, team: Team) -> (usize, Vec2) {
-    let tree_r = rules::units(rules::TREE_RADIUS);
+fn isolated_fogged_tree(world: &World, team: Team, clear_radius: Fixed) -> (usize, Vec2) {
     let spots = world.trees.spots();
     spots
         .iter()
@@ -2671,9 +2670,27 @@ fn isolated_fogged_tree(world: &World, team: Team) -> (usize, Vec2) {
                 && spots
                     .iter()
                     .enumerate()
-                    .all(|(j, other)| j == i || !other.within(spot, tree_r))
+                    .all(|(j, other)| j == i || !other.within(spot, clear_radius))
         })
         .expect("an isolated fogged rooted tree on walkable terrain")
+}
+
+fn close_cells_around_except(world: &mut World, keep_spot: Vec2, radius: Fixed) {
+    let mut cells = world.clearance.terrain().clone();
+    let keep = CellGrid::cell_of(keep_spot).expect("tree cell");
+    for cy in 0..rules::GRID_CELLS {
+        for cx in 0..rules::GRID_CELLS {
+            let center = Vec2::from_ints(
+                cx as i32 * rules::GRID_CELL_SIZE + rules::GRID_CELL_SIZE / 2,
+                cy as i32 * rules::GRID_CELL_SIZE + rules::GRID_CELL_SIZE / 2,
+            );
+            if (cx, cy) != keep && center.within(keep_spot, radius) {
+                cells.close_cell(cx, cy);
+            }
+        }
+    }
+    world.clearance = crate::game::Clearance::from_cells(cells.clone());
+    world.tree_clearance = crate::game::Clearance::from_cells(cells);
 }
 
 #[test]
@@ -2686,7 +2703,8 @@ fn order_put_admission_does_not_leak_fogged_felled_or_planted_trees() {
     hand_item(&mut world, hero, ItemId::IRON_BRANCH, 0);
     world.settle();
 
-    let (tree_idx, tree_spot) = isolated_fogged_tree(&world, Team::Radiant);
+    let (tree_idx, tree_spot) =
+        isolated_fogged_tree(&world, Team::Radiant, rules::units(rules::TREE_RADIUS));
     let put = |pos| Order::Put {
         slot: ItemSlot(0),
         target: Target::Pos(pos),
@@ -2797,61 +2815,167 @@ fn muerta_dead_shot_admission_does_not_leak_fogged_felled_or_planted_trees() {
 }
 
 #[test]
-fn tp_scroll_admission_does_not_leak_fogged_trees_or_fissures() {
-    use bota_proto::{ItemSlot, Order, SlotId};
+fn known_tree_changes_update_order_put_and_dead_shot_admission() {
+    use bota_proto::{AbilitySlot, ItemSlot, Order, RejectReason, SlotId};
 
     let map = map_of(MapId(1));
     let mut world = World::on_map(map);
-    let hero = seat_hero(&mut world, 0, Team::Radiant, map.fountains[0]);
-    let enemy = seat_hero(&mut world, 1, Team::Dire, map.fountains[1]);
-    let tower = world
-        .entities
-        .iter()
-        .find(|&e| {
-            world.kind.get(e) == Some(&UnitKind::Tower) && world.team.get(e) == Some(&Team::Radiant)
-        })
-        .expect("Radiant tower");
-    let aim = world.pos(tower).expect("tower pos") + Vec2::from_ints(300, 0);
-    let tp_order = Order::Use {
-        slot: ItemSlot(bota_proto::TOWN_PORTAL_SLOT as u8),
-        target: Target::Pos(aim),
+    let muerta = seat_specific_hero(
+        &mut world,
+        0,
+        Team::Radiant,
+        HeroId::MUERTA,
+        map.fountains[0],
+    );
+    hand_item(&mut world, muerta, ItemId::IRON_BRANCH, 0);
+    world.abilities.get_mut(muerta).expect("book").slots[0].level = 1;
+    world.settle();
+    world.fill_pools(muerta);
+
+    let (tree_idx, tree_spot) = isolated_fogged_tree(&world, Team::Radiant, rules::units(160));
+    world.spawn_ward(
+        &bota_core::OBSERVER_WARD,
+        (Team::Radiant, tree_spot),
+        1_000,
+        (None, None),
+    );
+    world.settle();
+    assert!(world.can_see_point(Team::Radiant, tree_spot));
+    let put = |pos| Order::Put {
+        slot: ItemSlot(0),
+        target: Target::Pos(pos),
     };
+    let cast = |pos| Order::Cast {
+        slot: AbilitySlot(0),
+        target: Target::Pos(pos),
+    };
+    assert_eq!(
+        world.validate_order(SlotId(0), None, &put(tree_spot)),
+        Err(RejectReason::ClosedGround)
+    );
+    assert_eq!(
+        world.validate_order(SlotId(0), None, &cast(tree_spot)),
+        Ok(())
+    );
+
+    // Visibly felling the tree opens Order::Put and removes the DEAD_SHOT tree target.
+    world.trees.fell(crate::game::Tree::Rooted(tree_idx), 0);
+    world.lay_passability();
+    world.settle();
+    assert_eq!(
+        world.validate_order(SlotId(0), None, &put(tree_spot)),
+        Ok(())
+    );
+    assert_eq!(
+        world.validate_order(SlotId(0), None, &cast(tree_spot)),
+        Err(RejectReason::WrongTargetKind)
+    );
+
+    // Visibly planting a tree closes Order::Put and enables DEAD_SHOT tree targeting.
+    world.trees.plant(tree_spot, 1_000);
+    world.lay_passability();
+    world.settle();
+    assert_eq!(
+        world.validate_order(SlotId(0), None, &put(tree_spot)),
+        Err(RejectReason::ClosedGround)
+    );
+    assert_eq!(
+        world.validate_order(SlotId(0), None, &cast(tree_spot)),
+        Ok(())
+    );
+}
+
+fn fogged_outpost_tp_world(
+    aim: Vec2,
+) -> (World, Entity, Entity, bota_proto::Order, bota_core::Scroll) {
+    let mut world = World::new();
+    let hero = seat_hero(&mut world, 0, Team::Radiant, CellGrid::cell_center((5, 5)));
+    let enemy = seat_hero(&mut world, 1, Team::Dire, CellGrid::cell_center((60, 60)));
+    close_cells_around_except(&mut world, aim, rules::units(700));
+    world.spawn_unit(
+        &bota_core::OUTPOST,
+        Team::Radiant,
+        aim - Vec2::from_ints(200, 0),
+    );
+    world.lay_passability();
     world.settle();
     world.fill_pools(hero);
-    let before = world.validate_order(SlotId(0), None, &tp_order);
-    assert_eq!(before, Ok(()));
+    let tp = bota_proto::Order::Use {
+        slot: bota_proto::ItemSlot(bota_proto::TOWN_PORTAL_SLOT as u8),
+        target: Target::Pos(aim),
+    };
+    let scroll = bota_core::item_def(ItemId::TOWN_PORTAL_SCROLL)
+        .and_then(|def| def.scroll())
+        .expect("TP scroll");
+    (world, hero, enemy, tp, scroll)
+}
 
-    // Fogged Earthshaker Fissure crossing the TP aim must not alter admission.
+#[test]
+fn tp_scroll_admission_does_not_leak_fogged_trees_or_fissures() {
+    use bota_proto::{RejectReason, SlotId};
+
+    let aim = CellGrid::cell_center((40, 40));
+    let (mut world, hero, enemy, tp, scroll) = fogged_outpost_tp_world(aim);
+    assert!(!world.can_see_point(Team::Radiant, aim));
+    assert_eq!(world.validate_order(SlotId(0), None, &tp), Ok(()));
+
+    // Fogged planted tree blocks live landing, but admission stays Ok.
+    world.trees.plant(aim, 1_000);
+    world.lay_passability();
+    world.settle();
+    assert!(
+        world
+            .scroll_destination(hero, Target::Pos(aim), scroll)
+            .is_none()
+    );
+    assert_eq!(world.validate_order(SlotId(0), None, &tp), Ok(()));
+
+    // Sight of the planted tree rejects TP admission.
+    let ward = world.spawn_ward(
+        &bota_core::OBSERVER_WARD,
+        (Team::Radiant, aim),
+        1_000,
+        (None, None),
+    );
+    world.settle();
+    assert_eq!(
+        world.validate_order(SlotId(0), None, &tp),
+        Err(RejectReason::WrongTargetKind)
+    );
+
+    // Remove sight and fell the tree in fog: live landing reopens, admission stays refused.
+    world.bury(vec![(ward, None)], &mut Vec::new());
+    world.settle();
+    let planted_id = world.trees.planted()[0].id;
+    world.trees.fell(crate::game::Tree::Planted(planted_id), 0);
+    world.lay_passability();
+    world.settle();
+    assert!(
+        world
+            .scroll_destination(hero, Target::Pos(aim), scroll)
+            .is_some()
+    );
+    assert_eq!(
+        world.validate_order(SlotId(0), None, &tp),
+        Err(RejectReason::WrongTargetKind)
+    );
+
+    // Restoring sight reopens TP admission, unaffected by a fissure across `aim`.
+    world.spawn_ward(
+        &bota_core::OBSERVER_WARD,
+        (Team::Radiant, aim),
+        1_000,
+        (None, None),
+    );
     world.fissures.push(crate::game::Fissure {
         caster: enemy,
         team: Team::Dire,
-        start: aim - Vec2::from_ints(0, 400),
-        end: aim + Vec2::from_ints(0, 400),
+        start: aim - Vec2::from_ints(0, 300),
+        end: aim + Vec2::from_ints(0, 300),
         wall_radius: 120,
         expires_at: world.tick + 300,
         shard: false,
     });
-    assert_eq!(world.validate_order(SlotId(0), None, &tp_order), before);
-
-    // Fogged tree cut/planting must not alter TeamKnownWorld::landing_clear_known.
-    let (tree_idx, tree_spot) = isolated_fogged_tree(&world, Team::Radiant);
-    let body = world.landing_body(hero);
-    assert!(
-        !world
-            .known_world(Team::Radiant)
-            .landing_clear_known(body, tree_spot)
-    );
-    world.trees.fell(crate::game::Tree::Rooted(tree_idx), 0);
-    world.lay_passability();
     world.settle();
-    assert!(
-        world.clearance.stands_clear(tree_spot),
-        "live clearance opened"
-    );
-    assert!(
-        !world
-            .known_world(Team::Radiant)
-            .landing_clear_known(body, tree_spot),
-        "fogged tree cut must not open TeamKnownWorld::landing_clear_known"
-    );
+    assert_eq!(world.validate_order(SlotId(0), None, &tp), Ok(()));
 }

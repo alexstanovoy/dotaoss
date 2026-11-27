@@ -36,7 +36,7 @@ impl World {
 
     /// FoW-safe scroll destination check for synchronous order admission:
     /// evaluates landing clearance against static terrain, standing structures,
-    /// base blockers, and team-known trees without reading fogged trees or fissures.
+    /// static team base blockers, and team-known trees without reading fogged trees.
     pub(crate) fn scroll_destination_known(
         &self,
         team: Team,
@@ -204,7 +204,8 @@ impl World {
         self.map_placement_clear(body, at)
     }
 
-    /// Static map base-blocker clearance check without reading live trees or fissures.
+    /// Checks static team base blockers via [`Obstacles::map_fits`] without
+    /// consulting live trees or fissures (`map_fits` inspects `base_blockers` only).
     pub(crate) fn map_placement_clear(&self, body: LandingBody, at: Vec2) -> bool {
         body.pathing_flight
             || Obstacles {

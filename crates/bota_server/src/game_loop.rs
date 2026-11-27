@@ -928,24 +928,25 @@ impl Server {
         self.parting.retain(|c| c.id != id);
         // A connection already refused or dropped was told of then; one that
         // never said hello is nobody's business.
-        self.evict_peer_conn(id, in_match, broken);
+        self.evict_peer_conn(id, in_match, broken, false);
         None
     }
 
-    /// Evicts a peer gracefully using phase-aware roster teardown.
+    /// Evicts a refused peer using phase-aware roster teardown while keeping it
+    /// counted against stranger bounds on close.
     fn evict_peer(&mut self, id: PlayerId, in_match: bool) {
-        self.evict_peer_conn(id, in_match, false);
+        self.evict_peer_conn(id, in_match, false, true);
     }
 
     /// Canonical phase-aware peer teardown: mid-match preserves seat identity
     /// (`role`, `name`, `claim`) via [`Roster::disconnect`], while lobby
     /// eviction reopens the seat via [`Roster::release`].
-    fn evict_peer_conn(&mut self, id: PlayerId, in_match: bool, broken: bool) {
+    fn evict_peer_conn(&mut self, id: PlayerId, in_match: bool, broken: bool, refused: bool) {
         if self.conn(id).is_none() {
             return;
         }
         let slot = self.roster.seat_of(id).map(|seat| seat.slot);
-        let stranger = !self.greeted(id);
+        let stranger = refused || !self.greeted(id);
         let told = self.told.take(id);
         if in_match {
             self.roster.disconnect(id);

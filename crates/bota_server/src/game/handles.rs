@@ -184,6 +184,16 @@ impl Handles {
         !self.illusions_of(team, hero).is_empty()
     }
 
+    /// Whether `id` is either an opposing disguised hero or one of its standing
+    /// illusions as of the tick last told.
+    pub fn is_disguise_body(&self, team: Team, id: EntityId) -> bool {
+        self.disguised.iter().any(|disguise| {
+            disguise.team != team
+                && !disguise.illusions.is_empty()
+                && (disguise.hero == id || disguise.illusions.contains(&id))
+        })
+    }
+
     /// An order a seat of a side gave, in the simulation's handles. A name
     /// the side was never given, or no longer holds, names nothing.
     pub fn heard(

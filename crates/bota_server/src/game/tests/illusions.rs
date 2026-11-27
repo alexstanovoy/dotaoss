@@ -769,3 +769,65 @@ fn hidden_dealer_non_hero_death_clears_credited_hero() {
         (None, None, 0, None)
     );
 }
+
+#[test]
+fn disguised_hero_and_illusion_kills_and_creep_last_hits_mask_symmetrically() {
+    let died_in = |msgs: &[ServerMsg], victim_id: Option<bota_proto::EntityId>| {
+        msgs.iter()
+            .filter_map(|msg| match msg {
+                ServerMsg::Events { events, .. } => Some(events.as_slice()),
+                _ => None,
+            })
+            .flatten()
+            .find_map(|event| match event {
+                EventKind::Died {
+                    unit,
+                    killer,
+                    credited_hero,
+                    ..
+                } if victim_id.is_none_or(|id| *unit == id) => {
+                    Some((*killer, credited_hero.as_deref().copied()))
+                }
+                _ => None,
+            })
+            .expect("death event emitted")
+    };
+    for use_illusion in [false, true] {
+        for hero_victim in [true, false] {
+            let mut cfg = mid_config();
+            cfg.cheats = true;
+            let (mut local, hero, at) = face_off(&cfg);
+            let illusion = stand_in_illusion(local.world_mut(), hero, at + Vec2::from_ints(150, 0));
+            let victim = if hero_victim {
+                local.world().seats[1].unit.expect("dire hero")
+            } else {
+                local.world_mut().spawn_unit(
+                    &bota_core::MELEE_CREEP,
+                    Team::Dire,
+                    at + Vec2::from_ints(80, 0),
+                )
+            };
+            local.restate();
+            let attacker = if use_illusion { illusion } else { hero };
+            let own_victim = local.handle_of(0, victim);
+            let enemy_victim = local.handle_of(1, victim);
+            local.world_mut().push_hit(
+                Some(attacker),
+                victim,
+                10_000,
+                bota_proto::DamageKind::Pure,
+                None,
+            );
+            let streams = local.step(&[&[], &[]]).expect("kill tick");
+            let (own_killer, own_credit) = died_in(&streams[0], own_victim);
+            assert!(own_killer.is_some(), "own side sees killer");
+            assert_eq!(own_credit.is_some(), hero_victim && !use_illusion);
+            let (enemy_killer, enemy_credit) = died_in(&streams[1], enemy_victim);
+            assert_eq!(
+                (enemy_killer, enemy_credit),
+                (None, None),
+                "use_illusion={use_illusion} hero_victim={hero_victim}: opposing viewer must see None identically"
+            );
+        }
+    }
+}

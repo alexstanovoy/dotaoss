@@ -1992,15 +1992,9 @@ fn inventory_transaction(order: Order) -> bool {
     )
 }
 
-/// Inventory-dependent actions validate against the same ordered state as
-/// storage transactions; reading an item or its bonuses is not an exception.
-/// A buyback is one: its cost and the gold for it are what the sales and
-/// purchases given before it on the same tick leave. `CraftNeutral` depends
-/// only on the neutral knob, clock, Madstone, and offer (not the 6-slot bag
-/// or gold), so it validates at the door in [`World::check_incoming_order`].
 /// FoW-safe read facade over [`World`] for synchronous order admission.
 /// Exposes only team-known forest, terrain, and clearance queries so order
-/// rejection cannot act as an oracle for fogged tree cuts, plantings, or fissures.
+/// rejection cannot act as an oracle for fogged tree cuts or plantings.
 #[derive(Clone, Copy)]
 pub(crate) struct TeamKnownWorld<'a> {
     world: &'a World,
@@ -2031,8 +2025,7 @@ impl<'a> TeamKnownWorld<'a> {
     }
 
     /// Whether `body` can land at `pos` according to static terrain, standing
-    /// structures, base blockers, and team-known trees (never fogged trees or
-    /// fogged Earthshaker fissures).
+    /// structures, static team base blockers, and team-known trees.
     pub(crate) fn landing_clear_known(
         &self,
         body: crate::game::LandingBody,
@@ -2055,6 +2048,12 @@ struct CastAimFlags {
     scepter_eclipse: bool,
 }
 
+/// Inventory-dependent actions validate against the same ordered state as
+/// storage transactions; reading an item or its bonuses is not an exception.
+/// A buyback is one: its cost and the gold for it are what the sales and
+/// purchases given before it on the same tick leave. `CraftNeutral` depends
+/// only on the neutral knob, clock, Madstone, and offer (not the 6-slot bag
+/// or gold), so it validates at the door in [`World::check_incoming_order`].
 fn inventory_dependent(order: Order) -> bool {
     !matches!(order, Order::CraftNeutral { .. })
         && (inventory_transaction(order)

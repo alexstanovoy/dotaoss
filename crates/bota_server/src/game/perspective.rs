@@ -88,8 +88,9 @@ pub(crate) fn side_events(
     told
 }
 
-/// Clears physical hero handles on `EventKind::Died` when the attributed enemy
-/// hero currently has standing illusions, so deaths cannot unmask illusions.
+/// Clears physical handles on `EventKind::Died` for any body in an opposing
+/// hero's standing illusion group (both the real hero and its illusions), so
+/// neither hero kills nor creep last hits distinguish real vs illusion.
 fn mask_disguised_deaths(events: &mut [EventKind], handles: &Handles, team: Team) {
     for event in events {
         if let EventKind::Died {
@@ -98,7 +99,7 @@ fn mask_disguised_deaths(events: &mut [EventKind], handles: &Handles, team: Team
             ..
         } = event
         {
-            if killer.is_some_and(|id| handles.is_disguised_from(team, id)) {
+            if killer.is_some_and(|id| handles.is_disguise_body(team, id)) {
                 *killer = None;
             }
             if credited_hero
