@@ -253,9 +253,9 @@ fn the_army_cap_evicts_the_oldest_convert_through_despawn() {
 #[test]
 fn persuasion_respects_rank_levels_ancients_and_heroes() {
     let mut f = chen(500, 12, [0, 1, 0, 1, 1]);
-    let centaur = neutral(&mut f, NeutralKind::CentaurKhan, 200);
+    let centaur = neutral(&mut f, NeutralKind::CentaurKhan, 350);
     assert!(!persuade(&mut f, centaur), "a level 5 creep needs rank 3");
-    let dragon = neutral(&mut f, NeutralKind::BlackDragon, -200);
+    let dragon = neutral(&mut f, NeutralKind::BlackDragon, -350);
     assert!(!persuade(&mut f, dragon), "an ancient needs the Shard");
     let foe = f.foe;
     assert!(!persuade(&mut f, foe));
