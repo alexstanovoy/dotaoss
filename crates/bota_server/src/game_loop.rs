@@ -177,6 +177,10 @@ pub const MAX_PICK_TIME: Duration = Duration::from_secs(24 * 60 * 60);
 /// a lobby's seats say between two looks.
 const MAX_LOBBY_DRAIN: usize = 4096;
 
+/// Minimum interval between consecutive `LobbyState` broadcasts in the lobby phase (at most 20/s),
+/// while the first change after an idle span flushes immediately with zero latency.
+const LOBBY_BROADCAST_INTERVAL: Duration = Duration::from_millis(50);
+
 /// How a match ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MatchEnd {
@@ -376,6 +380,7 @@ fn run_inner(
         rates: Rates::new(Instant::now()),
         heard: Vec::new(),
         lobby_dirty: false,
+        last_lobby_flush: None,
         replay,
         opts,
         secrets,
@@ -723,6 +728,8 @@ struct Server {
     heard: Vec<Heard>,
     /// Whether the lobby state changed while draining the current batch of lobby events.
     lobby_dirty: bool,
+    /// When the last `LobbyState` broadcast was sent, for [`LOBBY_BROADCAST_INTERVAL`] throttling.
+    last_lobby_flush: Option<Instant>,
     /// Where the lobby's lines go; the match takes it over.
     replay: ReplayWriter,
 }
@@ -829,20 +836,46 @@ impl Server {
     }
 
     fn flush_lobby(&mut self) {
+        if !self.lobby_dirty {
+            return;
+        }
+        let now = Instant::now();
+        if self
+            .last_lobby_flush
+            .is_some_and(|last| now < last + LOBBY_BROADCAST_INTERVAL)
+        {
+            return;
+        }
+        self.force_flush_lobby_for(self.pick_clock);
+    }
+
+    fn force_flush_lobby_for(&mut self, clock: PickClock) {
         if !std::mem::take(&mut self.lobby_dirty) {
             return;
         }
-        let msg = self.lobby_state();
+        self.last_lobby_flush = Some(Instant::now());
+        let msg = self.lobby_state_for(clock);
         for conn in self.conns.iter().filter(|c| self.greeted(c.id)) {
             conn.send_lobby(&msg);
         }
     }
 
+    fn next_lobby_flush_due(&self) -> Option<Instant> {
+        self.lobby_dirty
+            .then_some(self.last_lobby_flush)
+            .flatten()
+            .map(|last| last + LOBBY_BROADCAST_INTERVAL)
+    }
+
     fn lobby_state(&self) -> ServerMsg {
+        self.lobby_state_for(self.pick_clock)
+    }
+
+    fn lobby_state_for(&self, clock: PickClock) -> ServerMsg {
         ServerMsg::LobbyState {
             slots: self.roster.lobby_slots(),
             same_heroes: self.opts.same_heroes,
-            pick: self.pick_clock.phase(Instant::now()),
+            pick: clock.phase(Instant::now()),
             heroes: self.allowed_heroes(),
             catalogue: self.shared_catalogue().prefix(),
         }
@@ -1522,6 +1555,7 @@ impl Server {
                 .into_iter()
                 .chain(abandon_by)
                 .chain(self.pick_clock.due())
+                .chain(self.next_lobby_flush_due())
                 .chain(self.outside_looks_again())
                 .chain({
                     #[cfg(test)]
@@ -1549,24 +1583,31 @@ impl Server {
                 }
                 continue;
             };
-            self.hear_in_lobby(event);
-            if self.left_during_picks() {
-                return Lobby::Abandoned;
+            if let Some(ended) = self.drain_lobby_batch(event) {
+                return ended;
             }
-            for _ in 0..MAX_LOBBY_DRAIN {
-                if self.run_pick_clock(Instant::now()) {
-                    return self.close_lobby();
-                }
-                let Ok(next) = self.rx.try_recv() else {
-                    break;
-                };
-                self.hear_in_lobby(next);
-                if self.left_during_picks() {
-                    return Lobby::Abandoned;
-                }
-            }
-            self.flush_lobby();
         }
+    }
+
+    fn drain_lobby_batch(&mut self, first: NetEvent) -> Option<Lobby> {
+        self.hear_in_lobby(first);
+        if self.left_during_picks() {
+            return Some(Lobby::Abandoned);
+        }
+        for _ in 0..MAX_LOBBY_DRAIN {
+            if self.run_pick_clock(Instant::now()) {
+                return Some(self.close_lobby());
+            }
+            let Ok(next) = self.rx.try_recv() else {
+                break;
+            };
+            self.hear_in_lobby(next);
+            if self.left_during_picks() {
+                return Some(Lobby::Abandoned);
+            }
+        }
+        self.flush_lobby();
+        None
     }
 
     /// One event of the lobby, heard and recorded.
@@ -1595,6 +1636,7 @@ impl Server {
     /// queued behind the last readiness cancels the match instead of forfeiting one that never
     /// began. Then the match's configuration, or none when a seat left.
     fn close_lobby(&mut self) -> Lobby {
+        let clock_before = self.pick_clock;
         for _ in 0..MAX_LOBBY_DRAIN {
             let Ok(event) = self.rx.try_recv() else {
                 break;
@@ -1604,6 +1646,7 @@ impl Server {
                 return Lobby::Abandoned;
             }
         }
+        self.flush_lobby_before_close(clock_before);
         Lobby::Match(Box::new(self.build_config()))
     }
 
@@ -1800,12 +1843,13 @@ impl Server {
     }
 
     fn flush_lobby_before_close(&mut self, clock_before: PickClock) {
-        let saved = self.pick_clock;
-        if matches!(saved, PickClock::Tactical { .. }) && self.roster.only_bots() {
-            self.pick_clock = clock_before;
-        }
-        self.flush_lobby();
-        self.pick_clock = saved;
+        let clock =
+            if matches!(self.pick_clock, PickClock::Tactical { .. }) && self.roster.only_bots() {
+                clock_before
+            } else {
+                self.pick_clock
+            };
+        self.force_flush_lobby_for(clock);
     }
 
     /// Gives every seat still without a pick the map's default hero

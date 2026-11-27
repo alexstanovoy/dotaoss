@@ -47,9 +47,6 @@ impl MatchPause {
     pub(super) fn sync_team_disconnect(&mut self, team: Team, disconnected: bool) {
         if !disconnected {
             self.team_locks[team_slot(team)] = None;
-            if let Some(active) = self.active.as_mut().filter(|active| active.team == team) {
-                active.lock_until = None;
-            }
         }
     }
 
@@ -60,7 +57,9 @@ impl MatchPause {
         let team = active.team;
         let until = *self.team_locks[team_slot(team)]
             .get_or_insert(now + pause_duration(PAUSE_UNPAUSE_LOCK_TICKS));
-        active.lock_until = Some(until);
+        if active.lock_until.is_none() {
+            active.lock_until = Some(until);
+        }
     }
 
     pub(super) fn request_resume(&mut self, team: Team, disconnected: bool, now: Instant) -> bool {
@@ -219,5 +218,48 @@ mod tests {
             600
         );
         assert!(!pause.request_resume(Team::Dire, true, at_43s));
+    }
+
+    #[test]
+    fn mid_pause_reconnect_then_drop_does_not_rearm_fresh_lock() {
+        let mut pause = MatchPause::default();
+        let now = Instant::now();
+        assert!(pause.start(SlotId(0), Team::Radiant, 1, now));
+        pause.observe_disconnect(now);
+        assert_eq!(
+            pause
+                .active
+                .as_ref()
+                .unwrap()
+                .view(true, now)
+                .unpause_locked_ticks,
+            900
+        );
+
+        // Disconnected player X reconnects during the active pause (`sync_team_disconnect(false)`),
+        // then drops again at +10s (`observe_disconnect`): the active pause keeps its original
+        // lock_until (~600 ticks left, NOT a fresh 900)!
+        let at_5s = now + Duration::from_secs(5);
+        pause.sync_team_disconnect(Team::Radiant, false);
+        assert_eq!(
+            pause
+                .active
+                .as_ref()
+                .unwrap()
+                .view(false, at_5s)
+                .unpause_locked_ticks,
+            0
+        );
+        let at_10s = now + Duration::from_secs(10);
+        pause.observe_disconnect(at_10s);
+        assert_eq!(
+            pause
+                .active
+                .as_ref()
+                .unwrap()
+                .view(true, at_10s)
+                .unpause_locked_ticks,
+            600
+        );
     }
 }

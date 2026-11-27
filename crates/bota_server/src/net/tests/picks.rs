@@ -352,3 +352,82 @@ fn lobby_toggle_spam_burst_coalesces_without_overflowing_peer_outbox() {
     assert_eq!(seen.last().and_then(|s| s.hero), Some(HeroId::SHADOW_FIEND));
     assert!(!seen.last().expect("final slot").ready);
 }
+
+#[test]
+fn paced_toggle_spam_against_continuously_reading_client_seat_is_throttled() {
+    use bota_client_core::{Seat, Seated, SessionOptions};
+
+    let addr = start_server(realtime(42));
+    let mut attacker = TestClient::connect(addr);
+    attacker.hello(Role::Bot, None);
+    assert_eq!(attacker.welcome(), Some(SlotId(0)));
+
+    let mut bystander = TestClient::connect(addr);
+    bystander.hello(Role::Bot, None);
+    let slot1 = bystander.welcome().expect("seat 1");
+    assert_eq!(slot1, SlotId(1));
+
+    // Bystander continuously reads on its own thread through a real bota_client_core::Seat.
+    let reader = std::thread::spawn(move || {
+        let mut seat = Seat::new(
+            Seated {
+                player: bota_proto::PlayerId(2),
+                slot: slot1,
+                tick_rate: 30,
+                mode: bota_proto::TickMode::Realtime,
+                hero: None,
+            },
+            SessionOptions::default(),
+        );
+        let mut lobby_count = 0usize;
+        let final_slot0 = loop {
+            let msg = bystander.recv();
+            if let ServerMsg::LobbyState { ref slots, .. } = msg {
+                lobby_count += 1;
+                if slots[0].hero == Some(HeroId::SHADOW_FIEND) {
+                    let slot0 = slots[0].clone();
+                    seat.ingest(msg, &mut ())
+                        .expect("Seat must never trip MAX_MESSAGES_BEFORE_MATCH_START");
+                    break slot0;
+                }
+            }
+            seat.ingest(msg, &mut ())
+                .expect("Seat must never trip MAX_MESSAGES_BEFORE_MATCH_START");
+        };
+        (lobby_count, final_slot0)
+    });
+
+    // Attacker paces 400 alternating SetReady(true)/SetReady(false) toggles across ~400ms
+    // (20 batches of 20 toggles, syncing via Probe/Echo per batch so MAX_QUEUED_MESSAGES_PER_PEER = 64
+    // is never exceeded even under heavy CPU contention) while bystander continuously drains its socket.
+    for batch in 0usize..20 {
+        let mut payload = Vec::new();
+        for i in 0usize..20 {
+            let ready = (batch * 20 + i).is_multiple_of(2);
+            payload
+                .extend(encode_frame_to_vec(&ClientMsg::SetReady(ready)).expect("encode SetReady"));
+        }
+        let probe_id = (batch + 1) as u32;
+        payload
+            .extend(encode_frame_to_vec(&ClientMsg::Probe { id: probe_id }).expect("encode Probe"));
+        attacker
+            .stream
+            .write_all(&payload)
+            .expect("send toggle batch");
+        attacker.recv_until(|msg| {
+            matches!(msg, ServerMsg::Echo { id } if id == probe_id).then_some(())
+        });
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    attacker.send(&ClientMsg::PickHero {
+        hero: HeroId::SHADOW_FIEND,
+    });
+
+    let (lobby_count, final_slot0) = reader.join().expect("bystander reader thread");
+    assert_eq!(final_slot0.hero, Some(HeroId::SHADOW_FIEND));
+    assert!(!final_slot0.ready);
+    assert!(
+        lobby_count <= 30,
+        "50ms broadcast throttle must bound LobbyState count for a continuously reading Seat (<= 30 for 400 toggles), got {lobby_count}"
+    );
+}
