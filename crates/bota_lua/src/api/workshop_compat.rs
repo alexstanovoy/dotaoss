@@ -245,7 +245,8 @@ fn radius_visible(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
             (0.0, 0.0)
         } else {
             let angle = std::f64::consts::TAU * point as f64 / RIM_POINTS as f64;
-            (radius * angle.cos(), radius * angle.sin())
+            let (sine, cosine) = crate::math::sin_cos(angle);
+            (radius * cosine, radius * sine)
         };
         let at = crate::vector::world_position(vm, x + dx, y + dy)?;
         if !super::catalogue_queries::location_visible(vm, &state, snapshot, at)? {

@@ -9,6 +9,7 @@ mod api;
 mod catalogue_keys;
 mod default_bot;
 mod handles;
+mod math;
 mod modules;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub mod native;

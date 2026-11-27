@@ -175,7 +175,7 @@ fn point_to_line(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
     };
     let fraction = along.clamp(0.0, 1.0);
     let point = std::array::from_fn(|index| a[index] + (b[index] - a[index]) * fraction);
-    let distance = (p[0] - point[0]).hypot(p[1] - point[1]);
+    let distance = crate::math::hypot(p[0] - point[0], p[1] - point[1]);
     if !along.is_finite() || !distance.is_finite() {
         return Err(vm.error("point projection is not finite"));
     }

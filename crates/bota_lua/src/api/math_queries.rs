@@ -48,7 +48,8 @@ fn random_value(
     if name == "RandomVector" {
         let length = operand(vm, args, 0)?;
         let angle = draw(vm, random, &[])? * std::f64::consts::TAU;
-        let vector = vectors.value(vm, [length * angle.cos(), length * angle.sin(), 0.0])?;
+        let (sine, cosine) = crate::math::sin_cos(angle);
+        let vector = vectors.value(vm, [length * cosine, length * sine, 0.0])?;
         return vm.results(&[vector]);
     }
     let (low, high) = if name == "RandomInt" {

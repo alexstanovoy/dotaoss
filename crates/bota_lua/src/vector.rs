@@ -114,6 +114,16 @@ pub(crate) fn install(lua: &mut Lua) -> Result<Vectors, BindingError> {
         ),
     )?;
     lua.set_global("Vector", constructor)?;
+    install_index(lua, metatable, methods)?;
+    install_binary_arithmetic(lua, metatable, vectors)?;
+    install_unary_methods(lua, metatable, vectors)?;
+    install_vector_methods(lua, methods, vectors)?;
+    let key = lua.string(b"__metatable")?;
+    lua.vm().raw_set(metatable, key, Value::Boolean(false))?;
+    Ok(vectors)
+}
+
+fn install_index(lua: &mut Lua, metatable: TableId, methods: TableId) -> Result<(), BindingError> {
     field(
         lua,
         metatable,
@@ -134,7 +144,14 @@ pub(crate) fn install(lua: &mut Lua) -> Result<Vectors, BindingError> {
             };
             vm.results(&[value])
         }),
-    )?;
+    )
+}
+
+fn install_binary_arithmetic(
+    lua: &mut Lua,
+    metatable: TableId,
+    vectors: Vectors,
+) -> Result<(), BindingError> {
     for (name, operation) in [("__add", 0), ("__sub", 1), ("__mul", 2), ("__div", 3)] {
         field(
             lua,
@@ -167,6 +184,14 @@ pub(crate) fn install(lua: &mut Lua) -> Result<Vectors, BindingError> {
             }),
         )?;
     }
+    Ok(())
+}
+
+fn install_unary_methods(
+    lua: &mut Lua,
+    metatable: TableId,
+    vectors: Vectors,
+) -> Result<(), BindingError> {
     field(
         lua,
         metatable,
@@ -197,6 +222,14 @@ pub(crate) fn install(lua: &mut Lua) -> Result<Vectors, BindingError> {
             vm.results(&[value])
         }),
     )?;
+    Ok(())
+}
+
+fn install_vector_methods(
+    lua: &mut Lua,
+    methods: TableId,
+    vectors: Vectors,
+) -> Result<(), BindingError> {
     for (name, operation) in [
         ("Length", 0),
         ("Length2D", 1),
@@ -209,52 +242,56 @@ pub(crate) fn install(lua: &mut Lua) -> Result<Vectors, BindingError> {
             lua,
             methods,
             name,
-            Rc::new(move |vm, args| {
-                let a = read(vm, vm.arg(args, 0))?;
-                let length = a[0]
-                    .hypot(a[1])
-                    .hypot(if operation == 1 { 0.0 } else { a[2] });
-                let value = match operation {
-                    0 | 1 => Value::Number(length),
-                    2 => {
-                        let scale = a.into_iter().map(f64::abs).fold(0.0, f64::max);
-                        let normalized = if scale == 0.0 {
-                            [0.0; 3]
-                        } else {
-                            let scaled = a.map(|number| number / scale);
-                            let length = scaled[0].hypot(scaled[1]).hypot(scaled[2]);
-                            scaled.map(|number| number / length)
-                        };
-                        vectors.value(vm, normalized)?
-                    }
-                    _ => {
-                        let b = read(vm, vm.arg(args, 1))?;
-                        match operation {
-                            3 => Value::Number(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]),
-                            4 => vectors.value(
-                                vm,
-                                [
-                                    a[1] * b[2] - a[2] * b[1],
-                                    a[2] * b[0] - a[0] * b[2],
-                                    a[0] * b[1] - a[1] * b[0],
-                                ],
-                            )?,
-                            _ => {
-                                let t = number(vm, args, 2)?;
-                                vectors
-                                    .value(vm, std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t))?
-                            }
-                        }
-                    }
-                };
-                if matches!(value, Value::Number(n) if !n.is_finite()) {
-                    return Err(vm.error("Vector result is not finite"));
-                }
-                vm.results(&[value])
-            }),
+            Rc::new(move |vm, args| vector_method(vm, args, vectors, operation)),
         )?;
     }
-    let key = lua.string(b"__metatable")?;
-    lua.vm().raw_set(metatable, key, Value::Boolean(false))?;
-    Ok(vectors)
+    Ok(())
+}
+
+fn vector_method(
+    vm: &mut Vm,
+    args: Args,
+    vectors: Vectors,
+    operation: u8,
+) -> Result<usize, LuaError> {
+    use crate::math::hypot;
+
+    let a = read(vm, vm.arg(args, 0))?;
+    let value = match operation {
+        0 => Value::Number(hypot(hypot(a[0], a[1]), a[2])),
+        1 => Value::Number(hypot(a[0], a[1])),
+        2 => {
+            let scale = a.into_iter().map(f64::abs).fold(0.0, f64::max);
+            let normalized = if scale == 0.0 {
+                [0.0; 3]
+            } else {
+                let scaled = a.map(|number| number / scale);
+                let length = hypot(hypot(scaled[0], scaled[1]), scaled[2]);
+                scaled.map(|number| number / length)
+            };
+            vectors.value(vm, normalized)?
+        }
+        _ => {
+            let b = read(vm, vm.arg(args, 1))?;
+            match operation {
+                3 => Value::Number(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]),
+                4 => vectors.value(
+                    vm,
+                    [
+                        a[1] * b[2] - a[2] * b[1],
+                        a[2] * b[0] - a[0] * b[2],
+                        a[0] * b[1] - a[1] * b[0],
+                    ],
+                )?,
+                _ => {
+                    let t = number(vm, args, 2)?;
+                    vectors.value(vm, std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t))?
+                }
+            }
+        }
+    };
+    if matches!(value, Value::Number(n) if !n.is_finite()) {
+        return Err(vm.error("Vector result is not finite"));
+    }
+    vm.results(&[value])
 }
