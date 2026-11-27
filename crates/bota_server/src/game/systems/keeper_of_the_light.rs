@@ -122,6 +122,25 @@ pub struct KotlState {
     pub bright_tracks: Vec<BrightSpeedTrack>,
 }
 
+
+impl KotlState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            charges,
+            waves,
+            knockbacks,
+            solar_binds,
+            wisps,
+            bright_tracks,
+        } = self;
+        charges.is_empty()
+            && waves.is_empty()
+            && knockbacks.is_empty()
+            && solar_binds.is_empty()
+            && wisps.is_empty()
+            && bright_tracks.is_empty()
+    }
+}
 #[inline]
 fn distance(a: Vec2, b: Vec2) -> Fixed {
     Fixed {

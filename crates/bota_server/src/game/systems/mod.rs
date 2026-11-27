@@ -287,3 +287,6 @@ pub use wisp::*;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) use {grimstroke::DarkPortraitRecord, marci::BodyguardCounterCd, treant::EyeCharges};

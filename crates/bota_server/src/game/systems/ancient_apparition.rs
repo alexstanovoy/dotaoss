@@ -95,6 +95,17 @@ pub struct AncientApparitionState {
     pub vortices: Vec<IceVortexZone>,
 }
 
+
+impl AncientApparitionState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            tracers,
+            hails,
+            vortices,
+        } = self;
+        tracers.is_empty() && hails.is_empty() && vortices.is_empty()
+    }
+}
 pub(super) fn chilling_touch_bonus_range(book: Option<&AbilityBook>, level: u8) -> i32 {
     let value = ANCIENT_APPARITION_CHILLING_TOUCH.value("attack_range_bonus");
     let index = usize::from(level.saturating_sub(1));

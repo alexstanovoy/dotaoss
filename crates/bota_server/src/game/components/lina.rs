@@ -44,3 +44,13 @@ pub struct LinaState {
     pub pending_lsa: Vec<PendingLsa>,
     pub pending_laguna: Vec<PendingLaguna>,
 }
+
+impl LinaState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            pending_lsa,
+            pending_laguna,
+        } = self;
+        pending_lsa.is_empty() && pending_laguna.is_empty()
+    }
+}

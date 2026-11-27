@@ -98,6 +98,7 @@ mod juggernaut;
 mod jungle;
 mod keeper_of_the_light;
 mod kill_credit;
+mod kit_gates;
 mod kunkka;
 mod largo;
 mod legion_commander;

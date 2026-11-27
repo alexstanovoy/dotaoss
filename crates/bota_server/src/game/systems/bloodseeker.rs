@@ -11,6 +11,7 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
+use crate::game::carriers::Carrier;
 use crate::game::{
     BloodRite, CooldownAdjust, Hit, MAX_BLOOD_RITES, MAX_RUPTURES, MAX_THIRST_LINGERS,
     RemovalReason, RuptureTrack, ThirstLinger, World,
@@ -348,7 +349,7 @@ impl World {
 
     /// Unamplified, non-lethal HP removal for units wearing Bloodrage (1.2%/s, 0.5%/s with L15R).
     fn tick_bloodrage_drain(&mut self) {
-        let candidates = self.take_entity_snapshot();
+        let candidates = self.snapshot_carrier(Carrier::Effect(Ef::BLOODRAGE), self.backwards);
         for u in candidates.iter().copied() {
             if !self.alive(u)
                 || !self.has_effect(u, Ef::BLOODRAGE)
@@ -478,7 +479,7 @@ impl World {
     }
 
     fn tick_rupture_charges(&mut self) {
-        let candidates = self.take_entity_snapshot();
+        let candidates = self.snapshot_carrier(Carrier::Ability(Ab::RUPTURE), self.backwards);
         for e in candidates.iter().copied() {
             let Some(l) = self.carried_level(e, Ab::RUPTURE).checked_sub(1) else {
                 continue;

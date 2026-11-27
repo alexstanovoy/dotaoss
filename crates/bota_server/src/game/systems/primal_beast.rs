@@ -12,6 +12,7 @@ use bota_core::{
 use bota_proto::{AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, Vec2};
 
 use crate::engine::Entity;
+use crate::game::carriers::Carrier;
 use crate::game::{
     CooldownAdjust, LinearWave, MAX_ONSLAUGHTS, MAX_PULVERIZES, MAX_ROCK_THROWS, MAX_TRAMPLES,
     MAX_UPROAR_WAVES, OnslaughtPhase, OnslaughtState, PulverizeChannel, RemovalReason,
@@ -1055,7 +1056,7 @@ impl World {
     }
 
     fn tick_colossal(&mut self) {
-        let candidates = self.take_entity_snapshot();
+        let candidates = self.snapshot_carrier(Carrier::Ability(Ab::COLOSSAL), self.backwards);
         for unit in candidates.iter().copied() {
             if !self.alive(unit)
                 || self.wears_illusion(unit)

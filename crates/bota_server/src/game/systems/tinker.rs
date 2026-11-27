@@ -127,6 +127,25 @@ pub struct TinkerState {
     pub keen_teleports: Vec<KeenTeleportChannel>,
 }
 
+impl TinkerState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            march_zones,
+            march_bots,
+            turret_drops,
+            turrets,
+            turret_missiles,
+            keen_teleports,
+        } = self;
+        march_zones.is_empty()
+            && march_bots.is_empty()
+            && turret_drops.is_empty()
+            && turrets.is_empty()
+            && turret_missiles.is_empty()
+            && keen_teleports.is_empty()
+    }
+}
+
 impl StateHash for TinkerState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if !self.march_zones.is_empty() {

@@ -107,6 +107,23 @@ pub struct MuertaState {
     pub in_gunslinger: bool,
 }
 
+impl MuertaState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            charges,
+            ricochets,
+            calling_zones,
+            dead_shot_levels,
+            in_gunslinger,
+        } = self;
+        charges.is_empty()
+            && ricochets.is_empty()
+            && calling_zones.is_empty()
+            && dead_shot_levels.is_empty()
+            && !*in_gunslinger
+    }
+}
+
 impl StateHash for MuertaState {
     fn state_hash(&self, h: &mut Fnv) {
         if self.charges.is_empty()

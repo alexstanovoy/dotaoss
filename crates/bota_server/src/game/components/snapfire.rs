@@ -104,3 +104,20 @@ pub struct SnapfireState {
     pub globs: Vec<MagmaGlob>,
     pub channels: Vec<MortimerChannel>,
 }
+
+impl SnapfireState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            hops,
+            shredders,
+            gobbles,
+            globs,
+            channels,
+        } = self;
+        hops.is_empty()
+            && shredders.is_empty()
+            && gobbles.is_empty()
+            && globs.is_empty()
+            && channels.is_empty()
+    }
+}

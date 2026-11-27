@@ -102,6 +102,18 @@ pub struct ShredderState {
     pub chakrams: Vec<ChakramSaw>,
 }
 
+
+impl ShredderState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            chains,
+            bombs,
+            flamethrowers,
+            chakrams,
+        } = self;
+        chains.is_empty() && bombs.is_empty() && flamethrowers.is_empty() && chakrams.is_empty()
+    }
+}
 #[inline]
 fn dist_units(a: Vec2, b: Vec2) -> i32 {
     (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32

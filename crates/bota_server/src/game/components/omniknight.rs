@@ -25,3 +25,12 @@ pub struct PendingPurification {
 pub struct OmniknightState {
     pub pending_purifications: Vec<PendingPurification>,
 }
+
+impl OmniknightState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            pending_purifications,
+        } = self;
+        pending_purifications.is_empty()
+    }
+}

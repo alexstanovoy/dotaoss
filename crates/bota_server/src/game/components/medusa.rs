@@ -92,3 +92,14 @@ pub struct MedusaState {
     pub grasps: Vec<GorgonGraspVolley>,
     pub stone_gazes: Vec<StoneGazeActive>,
 }
+
+impl MedusaState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            snakes,
+            grasps,
+            stone_gazes,
+        } = self;
+        snakes.is_empty() && grasps.is_empty() && stone_gazes.is_empty()
+    }
+}

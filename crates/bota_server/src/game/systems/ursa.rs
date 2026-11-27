@@ -11,6 +11,7 @@ use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, UnitK
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::game::carriers::Carrier;
 use crate::game::{CooldownAdjust, Dispel, DispelPower, Missed, RemovalReason, World};
 
 /// Per-unit Earthshock charge tracker (active only when L25R `+2 Earthshock Charges` is learned).
@@ -24,6 +25,13 @@ pub struct EarthshockCharges {
 /// Match-scoped Earthshock charge table; emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct EarthshockChargeTable(pub Vec<EarthshockCharges>);
+
+impl EarthshockChargeTable {
+    pub fn is_idle(&self) -> bool {
+        let Self(entries) = self;
+        entries.is_empty()
+    }
+}
 
 impl StateHash for EarthshockChargeTable {
     fn state_hash(&self, h: &mut Fnv) {
@@ -384,7 +392,88 @@ impl World {
     /// Per-tick Ursa update: advances Earthshock forward hops (interrupted by stun/cyclone/banish,
     /// slamming on landing) and restores L25R Earthshock ability charges.
     pub(crate) fn tick_ursa(&mut self) {
-        // 1. Restore L25R Earthshock charges.
+        self.tick_earthshock_charges();
+        // 2. Advance active Earthshock forward hops.
+        let mut landed: Vec<(Entity, usize)> = Vec::new();
+        let mut interrupted: Vec<Entity> = Vec::new();
+        let entities = self.snapshot_carrier(Carrier::Effect(Ef::EARTHSHOCK_MOVE), self.backwards);
+        for unit in entities.iter().copied() {
+            if !self.alive(unit) {
+                continue;
+            }
+            let has_hop = self.modifiers.get(unit).is_some_and(|m| {
+                m.active()
+                    .any(|h| matches!(h.kind, Mk::EarthshockHop { .. }))
+            });
+            if !has_hop {
+                continue;
+            }
+            if self.held(unit) || self.is_cycloned(unit) || self.is_out_of_world(unit) {
+                interrupted.push(unit);
+                continue;
+            }
+            let hop = self.step_earthshock_hop(unit);
+            if let Some((dx, dy, step, done, lvl)) = hop {
+                if step > 0
+                    && let Some(t) = self.transform.get_mut(unit)
+                {
+                    let delta = Vec2 {
+                        x: Fixed::from_ratio(i32::from(dx) * step, 1000),
+                        y: Fixed::from_ratio(i32::from(dy) * step, 1000),
+                    };
+                    t.pos = bota_core::clamp_to_map(t.pos + delta);
+                }
+                if done {
+                    landed.push((unit, lvl));
+                }
+            }
+        }
+        self.recycle_entity_snapshot(entities);
+        for unit in interrupted {
+            self.remove_modifiers_where(unit, RemovalReason::Replaced, |h| {
+                matches!(h.kind, Mk::EarthshockHop { .. })
+            });
+        }
+        for (unit, lvl) in landed {
+            self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
+                matches!(h.kind, Mk::EarthshockHop { .. })
+            });
+            self.land_earthshock(unit, lvl);
+        }
+    }
+
+    fn step_earthshock_hop(&mut self, unit: Entity) -> Option<(i16, i16, i32, bool, usize)> {
+        self.modifiers.get_mut(unit).and_then(|m| {
+            m.0.iter_mut().find_map(|h| match &mut h.kind {
+                Mk::EarthshockHop {
+                    dir_x_milli,
+                    dir_y_milli,
+                    distance,
+                    total_ticks,
+                    step_done,
+                    level,
+                } => {
+                    let total = u32::from((*total_ticks).max(1));
+                    let prev = u32::from(*step_done);
+                    let next = prev.saturating_add(1).min(total);
+                    let prev_dist = u32::from(*distance) * prev / total;
+                    let next_dist = u32::from(*distance) * next / total;
+                    let step = (next_dist - prev_dist) as i32;
+                    *step_done = next as u8;
+                    Some((
+                        *dir_x_milli,
+                        *dir_y_milli,
+                        step,
+                        next >= total,
+                        usize::from(*level),
+                    ))
+                }
+                _ => None,
+            })
+        })
+    }
+
+    fn tick_earthshock_charges(&mut self) {
         let mut idx = 0;
         while idx < self.earthshock_charges.0.len() {
             let unit = self.earthshock_charges.0[idx].unit;
@@ -428,81 +517,6 @@ impl World {
                 }
             }
             idx += 1;
-        }
-
-        // 2. Advance active Earthshock forward hops.
-        let mut landed: Vec<(Entity, usize)> = Vec::new();
-        let mut interrupted: Vec<Entity> = Vec::new();
-        let entities = self.take_entity_snapshot();
-        for unit in entities.iter().copied() {
-            if !self.alive(unit) {
-                continue;
-            }
-            let has_hop = self.modifiers.get(unit).is_some_and(|m| {
-                m.active()
-                    .any(|h| matches!(h.kind, Mk::EarthshockHop { .. }))
-            });
-            if !has_hop {
-                continue;
-            }
-            if self.held(unit) || self.is_cycloned(unit) || self.is_out_of_world(unit) {
-                interrupted.push(unit);
-                continue;
-            }
-            let hop = self.modifiers.get_mut(unit).and_then(|m| {
-                m.0.iter_mut().find_map(|h| match &mut h.kind {
-                    Mk::EarthshockHop {
-                        dir_x_milli,
-                        dir_y_milli,
-                        distance,
-                        total_ticks,
-                        step_done,
-                        level,
-                    } => {
-                        let total = u32::from((*total_ticks).max(1));
-                        let prev = u32::from(*step_done);
-                        let next = prev.saturating_add(1).min(total);
-                        let prev_dist = u32::from(*distance) * prev / total;
-                        let next_dist = u32::from(*distance) * next / total;
-                        let step = (next_dist - prev_dist) as i32;
-                        *step_done = next as u8;
-                        Some((
-                            *dir_x_milli,
-                            *dir_y_milli,
-                            step,
-                            next >= total,
-                            usize::from(*level),
-                        ))
-                    }
-                    _ => None,
-                })
-            });
-            if let Some((dx, dy, step, done, lvl)) = hop {
-                if step > 0
-                    && let Some(t) = self.transform.get_mut(unit)
-                {
-                    let delta = Vec2 {
-                        x: Fixed::from_ratio(i32::from(dx) * step, 1000),
-                        y: Fixed::from_ratio(i32::from(dy) * step, 1000),
-                    };
-                    t.pos = bota_core::clamp_to_map(t.pos + delta);
-                }
-                if done {
-                    landed.push((unit, lvl));
-                }
-            }
-        }
-        self.recycle_entity_snapshot(entities);
-        for unit in interrupted {
-            self.remove_modifiers_where(unit, RemovalReason::Replaced, |h| {
-                matches!(h.kind, Mk::EarthshockHop { .. })
-            });
-        }
-        for (unit, lvl) in landed {
-            self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
-                matches!(h.kind, Mk::EarthshockHop { .. })
-            });
-            self.land_earthshock(unit, lvl);
         }
     }
 }

@@ -121,6 +121,23 @@ pub struct WeaverState {
     pub threads: Vec<FateThread>,
 }
 
+
+impl WeaverState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            history,
+            beetles,
+            shukuchi,
+            geminate_queue,
+            threads,
+        } = self;
+        history.is_empty()
+            && beetles.is_empty()
+            && shukuchi.is_empty()
+            && geminate_queue.is_empty()
+            && threads.is_empty()
+    }
+}
 impl World {
     /// Launches twelve beetles in a spread across the cast direction.
     pub(crate) fn cast_the_swarm(&mut self, caster: Entity, level: usize, target: Target) -> bool {

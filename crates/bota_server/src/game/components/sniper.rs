@@ -135,6 +135,19 @@ impl ShrapnelCharges {
 }
 
 impl SniperState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            shrapnel_zones,
+            shrapnel_charges,
+            shrapnel_last_hit,
+            assassinate_pending,
+        } = self;
+        shrapnel_zones.is_empty()
+            && shrapnel_charges.is_empty()
+            && shrapnel_last_hit.is_empty()
+            && assassinate_pending.is_empty()
+    }
+
     /// Consumes one Shrapnel charge for `owner`. Returns `None` if empty, else slot cooldown.
     pub fn spend_shrapnel_charge(
         &mut self,

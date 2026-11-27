@@ -72,6 +72,23 @@ pub struct EmberSpiritState {
     burns: Vec<FlameBurn>,
 }
 
+
+impl EmberSpiritState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            remnants,
+            sleights,
+            dashes,
+            guards,
+            burns,
+        } = self;
+        remnants.is_empty()
+            && sleights.is_empty()
+            && dashes.is_empty()
+            && guards.is_empty()
+            && burns.is_empty()
+    }
+}
 impl World {
     /// Q — Searing Chains: roots up to `unit_count` random nearby enemies and deals Magical DoT.
     pub(crate) fn cast_searing_chains(&mut self, caster: Entity, level: usize) -> bool {

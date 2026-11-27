@@ -135,6 +135,25 @@ pub struct ShadowDemonState {
     pub purge_charges: Vec<ShadowDemonCharges>,
 }
 
+
+impl ShadowDemonState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            disruptions,
+            disruption_charges,
+            disseminates,
+            poison_tracks,
+            purges,
+            purge_charges,
+        } = self;
+        disruptions.is_empty()
+            && disruption_charges.is_empty()
+            && disseminates.is_empty()
+            && poison_tracks.is_empty()
+            && purges.is_empty()
+            && purge_charges.is_empty()
+    }
+}
 fn spend_charge(
     table: &mut Vec<ShadowDemonCharges>,
     unit: Entity,

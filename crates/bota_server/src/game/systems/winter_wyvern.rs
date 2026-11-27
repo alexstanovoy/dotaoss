@@ -39,6 +39,17 @@ pub struct WinterWyvernState {
     curse_durations: Vec<CurseDuration>,
 }
 
+
+impl WinterWyvernState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            arctic_burn_hits,
+            edda_granted,
+            curse_durations,
+        } = self;
+        arctic_burn_hits.is_empty() && edda_granted.is_empty() && curse_durations.is_empty()
+    }
+}
 impl World {
     pub(crate) fn is_arctic_burn_active(&self, unit: Entity) -> bool {
         self.has_effect(unit, EffectId::ARCTIC_BURN_FLIGHT)

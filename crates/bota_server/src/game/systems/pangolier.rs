@@ -136,10 +136,17 @@ pub struct PangolierState {
 
 impl PangolierState {
     pub fn is_empty(&self) -> bool {
-        self.swashbuckles.is_empty()
-            && self.hops.is_empty()
-            && self.rolls.is_empty()
-            && self.rollups.is_empty()
+        self.is_idle()
+    }
+
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            swashbuckles,
+            hops,
+            rolls,
+            rollups,
+        } = self;
+        swashbuckles.is_empty() && hops.is_empty() && rolls.is_empty() && rollups.is_empty()
     }
 }
 

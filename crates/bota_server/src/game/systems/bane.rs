@@ -54,6 +54,18 @@ pub struct BaneState {
     pub(crate) grips: Vec<FiendsGripEntry>,
     pub(crate) brain_sap_primaries: Vec<(Entity, Entity)>,
 }
+
+impl BaneState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            nightmares,
+            grips,
+            brain_sap_primaries,
+        } = self;
+        nightmares.is_empty() && grips.is_empty() && brain_sap_primaries.is_empty()
+    }
+}
+
 impl World {
     pub(crate) fn award_terrors(&mut self, victim: Entity, killer: Option<Entity>) {
         if !self.is_real_hero(victim) {

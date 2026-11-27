@@ -113,10 +113,17 @@ pub struct MagnataurState {
 
 impl MagnataurState {
     pub fn is_empty(&self) -> bool {
-        self.waves.is_empty()
-            && self.pulls.is_empty()
-            && self.skewers.is_empty()
-            && self.horn_tosses.is_empty()
+        self.is_idle()
+    }
+
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            waves,
+            pulls,
+            skewers,
+            horn_tosses,
+        } = self;
+        waves.is_empty() && pulls.is_empty() && skewers.is_empty() && horn_tosses.is_empty()
     }
 }
 
@@ -614,7 +621,7 @@ impl World {
     }
 
     pub(crate) fn tick_magnataur(&mut self) {
-        if self.magnataur.is_empty() {
+        if self.magnataur.is_idle() {
             return;
         }
         self.tick_magnus_shockwaves();

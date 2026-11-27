@@ -4491,3 +4491,108 @@ fn shadowraze_expansion_keeps_the_familiar_command_inside_the_wire_limit() {
     }
     assert_eq!(world.visage.pending_stone_forms.len(), 1);
 }
+
+#[test]
+pub(super) fn lina_ticks_drafted_battle_hunger_and_procs_counter_helix() {
+    use crate::game::carriers::Carrier;
+    use AbilityId as Ab;
+    use bota_core::{ModifierKind, ability_rank_value, rules};
+
+    let mut fixture = HeroTestFixture::draft(
+        HeroId::LINA,
+        [Ab::BATTLE_HUNGER, Ab::COUNTER_HELIX, Ab::BERSERKERS_CALL],
+        Ab::CULLING_BLADE,
+    );
+    let (lina, foe) = (fixture.hero, fixture.foe);
+    let hunger = usize::from(fixture.draft_slot(Ab::BATTLE_HUNGER));
+    let helix = usize::from(fixture.draft_slot(Ab::COUNTER_HELIX));
+    let mut levels = vec![0; hunger.max(helix) + 1];
+    levels[hunger] = 1;
+    levels[helix] = 4;
+    fixture.set_level_and_skills(lina, 10, levels);
+    fixture.world.transform.get_mut(foe).unwrap().pos = fixture.mid + Vec2::from_ints(150, 0);
+    let facing = bota_core::facing_towards(fixture.pos(foe), fixture.pos(lina));
+    fixture.world.transform.get_mut(foe).unwrap().facing = facing;
+    fixture.world.refresh_sight();
+    fixture.cast_hero_projected(Ab::BATTLE_HUNGER, Target::Unit(wire_id(foe)));
+    fixture.step(10);
+
+    assert!(fixture.has_modifier(foe, |held| matches!(
+        held.kind,
+        ModifierKind::BattleHunger {
+            facing_away: false,
+            ..
+        }
+    )));
+    fixture.world.transform.get_mut(foe).unwrap().facing.brads = facing.brads.wrapping_add(32768);
+    fixture.step(1);
+    assert!(fixture.has_modifier(foe, |held| matches!(
+        held.kind,
+        ModifierKind::BattleHunger {
+            facing_away: true,
+            ..
+        }
+    )));
+
+    let before = fixture.hp(foe);
+    for _ in 0..ability_rank_value(&rules::COUNTER_HELIX_TRIGGER_ATTACKS, 3) {
+        super::hero_harness::push_attack_hit(&mut fixture.world, foe, lina, 1);
+    }
+    fixture.step(1);
+    assert!((before - fixture.hp(foe)).to_int() > 100);
+    assert!(
+        fixture
+            .world
+            .has_carriers(&[Carrier::Ability(Ab::COUNTER_HELIX)])
+    );
+    fixture.world.assert_carrier_index();
+}
+
+#[test]
+fn carrier_index_follows_book_replacement_expiry_and_slot_reuse() {
+    use crate::game::carriers::Carrier;
+    use crate::game::{AbilityBook, AbilityState, Modifier, Modifiers};
+    use bota_core::ModifierKind;
+
+    let mut world = World::new();
+    let first = world.spawn();
+    let second = world.spawn();
+    let id = AbilityId::COUNTER_HELIX;
+    let book = AbilityBook {
+        slots: vec![AbilityState {
+            id,
+            level: 1,
+            cooldown: 0,
+            auto_cast: false,
+        }],
+        ..AbilityBook::default()
+    };
+    world.abilities.insert(first, book.clone());
+    world.abilities.insert(second, book);
+    world.modifiers.insert(second, Modifiers::default());
+    world.put_modifier(
+        second,
+        Modifier::new(ModifierKind::Stunned, None, None, Some(1)),
+    );
+
+    let hash = world.hash();
+    world.assert_carrier_index();
+    assert_eq!(world.hash(), hash);
+    let reverse = world.snapshot_carrier(Carrier::Ability(id), true);
+    assert_eq!(reverse, [second, first]);
+    world.recycle_entity_snapshot(reverse);
+
+    let mut cloned = world.clone();
+    cloned.abilities.get_mut(first).unwrap().slots[0].id = AbilityId::BATTLE_HUNGER;
+    cloned.modifiers.get_mut(second).unwrap().0[0].ticks_left = Some(0);
+    cloned.assert_carrier_index();
+    assert!(!cloned.has_carriers(&[Carrier::Effect(EffectId::STUNNED)]));
+
+    assert!(cloned.despawn(second));
+    let replacement = cloned.spawn();
+    assert_eq!(replacement.index(), second.index());
+    assert_ne!(replacement, second);
+    cloned.assert_carrier_index();
+    assert!(!cloned.has_carriers(&[Carrier::Ability(id)]));
+    assert!(world.has_carriers(&[Carrier::Effect(EffectId::STUNNED)]));
+}

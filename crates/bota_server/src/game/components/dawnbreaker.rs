@@ -111,11 +111,21 @@ pub struct DawnbreakerState {
 }
 
 impl DawnbreakerState {
-    #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.starbreakers.is_empty()
-            && self.hammers.is_empty()
-            && self.guardians.is_empty()
-            && self.solar_day_until == 0
+        self.is_idle()
+    }
+
+    #[must_use]
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            starbreakers,
+            hammers,
+            guardians,
+            solar_day_until,
+        } = self;
+        starbreakers.is_empty()
+            && hammers.is_empty()
+            && guardians.is_empty()
+            && *solar_day_until == 0
     }
 }

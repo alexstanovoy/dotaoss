@@ -153,6 +153,13 @@ impl Fissure {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct Fissures(pub Vec<Fissure>);
 
+impl Fissures {
+    pub fn is_idle(&self) -> bool {
+        let Self(entries) = self;
+        entries.is_empty()
+    }
+}
+
 impl std::ops::Deref for Fissures {
     type Target = Vec<Fissure>;
 

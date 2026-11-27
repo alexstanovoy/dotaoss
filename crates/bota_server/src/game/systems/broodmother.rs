@@ -1134,6 +1134,23 @@ pub(super) fn apply_broodmother_stats<'a>(
 }
 
 impl BroodmotherState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            webs,
+            snares,
+            charges,
+            active_hungers,
+            spiderling_marks,
+            spiderlings,
+        } = self;
+        webs.is_empty()
+            && snares.is_empty()
+            && charges.is_empty()
+            && active_hungers.is_empty()
+            && spiderling_marks.is_empty()
+            && spiderlings.is_empty()
+    }
+
     pub(super) fn mark_spiderling_victim(
         &self,
         blow: Hit,

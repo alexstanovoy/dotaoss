@@ -50,3 +50,14 @@ pub struct SlardarState {
     pub haze_trails: Vec<HazeTrail>,
     pub sprint_bursts: Vec<SprintBurst>,
 }
+
+impl SlardarState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            puddles,
+            haze_trails,
+            sprint_bursts,
+        } = self;
+        puddles.is_empty() && haze_trails.is_empty() && sprint_bursts.is_empty()
+    }
+}

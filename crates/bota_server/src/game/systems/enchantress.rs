@@ -68,7 +68,16 @@ pub struct EnchantressState {
 
 impl EnchantressState {
     pub fn is_empty(&self) -> bool {
-        self.enchanted.is_empty() && self.attendants.is_empty() && self.little_friends.is_empty()
+        self.is_idle()
+    }
+
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            enchanted,
+            attendants,
+            little_friends,
+        } = self;
+        enchanted.is_empty() && attendants.is_empty() && little_friends.is_empty()
     }
 }
 
@@ -830,7 +839,7 @@ impl World {
 
     /// Advances Enchantress's active state each tick.
     pub(crate) fn tick_enchantress(&mut self) {
-        if self.enchantress.is_empty() {
+        if self.enchantress.is_idle() {
             return;
         }
         let mut enchanted = std::mem::take(&mut self.enchantress.enchanted);

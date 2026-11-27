@@ -114,3 +114,22 @@ pub struct DarkSeerState {
     pub walls: Vec<ReplicaWall>,
     pub owned_illusions: Vec<(Entity, Entity)>,
 }
+
+impl DarkSeerState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            pulls,
+            surge_trails,
+            punch_trails,
+            pending_illusions,
+            walls,
+            owned_illusions,
+        } = self;
+        pulls.is_empty()
+            && surge_trails.is_empty()
+            && punch_trails.is_empty()
+            && pending_illusions.is_empty()
+            && walls.is_empty()
+            && owned_illusions.is_empty()
+    }
+}

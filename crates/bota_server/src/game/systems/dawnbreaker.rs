@@ -14,6 +14,7 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
+use crate::game::carriers::Carrier;
 use crate::game::{
     CelestialHammerFlight, CooldownAdjust, GroundZone, HammerPhase, InstantAttackSpec,
     MAX_CELESTIAL_HAMMERS, MAX_SOLAR_GUARDIANS, MAX_STARBREAKERS, RemovalReason,
@@ -1183,7 +1184,7 @@ impl World {
 
     fn tick_break_of_dawn(&mut self) {
         let is_day = !self.time_of_day().night;
-        let candidates = self.take_entity_snapshot();
+        let candidates = self.snapshot_carrier(Carrier::Ability(Ab::BREAK_OF_DAWN), self.backwards);
         for unit in candidates.iter().copied() {
             if !self.alive(unit)
                 || self.wears_illusion(unit)

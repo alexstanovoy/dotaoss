@@ -66,6 +66,13 @@ pub struct FurionState {
     pub wrath_chains: Vec<WrathOfNatureChain>,
 }
 
+
+impl FurionState {
+    pub fn is_idle(&self) -> bool {
+        let Self { wrath_chains } = self;
+        wrath_chains.is_empty()
+    }
+}
 struct TreantSpawnSpec {
     dur: u32,
     hp_delta: i32,

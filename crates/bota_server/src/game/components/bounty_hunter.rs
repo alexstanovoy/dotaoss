@@ -56,3 +56,13 @@ pub struct BountyHunterState {
     pub shurikens: Vec<ShurikenFlight>,
     pub wind_walks: Vec<WindWalkState>,
 }
+
+impl BountyHunterState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            shurikens,
+            wind_walks,
+        } = self;
+        shurikens.is_empty() && wind_walks.is_empty()
+    }
+}

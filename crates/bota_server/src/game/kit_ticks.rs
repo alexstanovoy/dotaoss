@@ -1,0 +1,230 @@
+//! Work that belongs to an ability, an effect on a recipient, or a running spell.
+//!
+//! A tick may be skipped only if running it would be a pure no-op on world state.
+//! Each runtime state's exhaustive idle check accounts for every field. Carrier
+//! and shared-pool checks cover work that lives outside that runtime state.
+
+use bota_proto::{AbilityId as Ab, EffectId as Ef};
+
+use crate::game::{World, carriers::Carrier};
+
+macro_rules! tick {
+    ($world:ident, $run:ident, $($pool:expr),* $(; $($key:ident $(($id:expr))?),+)? ) => {
+        if false $(|| $pool)* $(|| $world.has_carriers(&[$(Carrier::$key $(($id))?),+]))? {
+            $world.$run();
+        } else {
+            #[cfg(test)]
+            $world.verify_skipped_kit_tick(stringify!($run), World::$run);
+        }
+    };
+}
+
+#[cfg(test)]
+thread_local! {
+    static FORCE_KIT_GATE_CHECKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(super) fn with_kit_gate_checks(run: impl FnOnce()) {
+    FORCE_KIT_GATE_CHECKS.with(|enabled| {
+        struct Restore<'a>(&'a std::cell::Cell<bool>, bool);
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                self.0.set(self.1);
+            }
+        }
+        let _restore = Restore(enabled, enabled.replace(true));
+        run();
+    });
+}
+
+impl World {
+    #[cfg(test)]
+    pub(super) fn verify_skipped_kit_tick(&mut self, name: &str, run: fn(&mut World)) {
+        static VERIFY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let verify =
+            *VERIFY.get_or_init(|| std::env::var("BOTA_VERIFY_KIT_GATES").as_deref() == Ok("1"));
+        if verify || FORCE_KIT_GATE_CHECKS.with(std::cell::Cell::get) {
+            let before = self.hash();
+            run(self);
+            assert_eq!(
+                self.hash(),
+                before,
+                "skipped {name} changed world state at tick {}",
+                self.tick
+            );
+        }
+    }
+
+    pub(super) fn has_carriers(&mut self, keys: &[Carrier]) -> bool {
+        self.sync_carriers();
+        keys.iter().any(|&key| self.carriers.any(key))
+    }
+
+    pub(super) fn step_kit_effects(&mut self) {
+        self.step_axe_to_mars();
+        self.step_legion_to_ogre();
+        self.step_venomancer_to_centaur();
+        self.step_bloodseeker_to_disruptor();
+        self.step_tiny_to_enigma();
+        self.step_shredder_to_underlord();
+        self.tick_ability_charges();
+        self.step_ember_to_naga();
+        self.step_lycan_to_wisp();
+    }
+
+    fn step_axe_to_mars(&mut self) {
+        tick!(self, tick_axe, ; Ability(Ab::BATTLE_HUNGER), Effect(Ef::ONE_MAN_ARMY), Effect(Ef::BATTLE_HUNGER), Effect(Ef::BATTLE_HUNGER_SELF_MOVESPEED), BattleHungerMoveSpeedTalent);
+        tick!(self, tick_earthshaker, !self.fissures.is_idle());
+        tick!(self, tick_witch_doctor, !self.witch_doctor.is_idle(); Effect(Ef::GRISGRIS_COUNTER));
+        self.tick_item_wave_d();
+        self.tick_item_wave_e();
+        tick!(self, tick_necrophos, ; Ability(Ab::HEARTSTOPPER_AURA), Effect(Ef::NECROPHOS_GHOST_SHROUD));
+        tick!(self, tick_sniper, !self.sniper.is_idle(); Effect(Ef::ASSASSINATE_TARGET));
+        tick!(self, tick_tidehunter, !self.tidehunter.is_idle(); Ability(Ab::LEVIATHANS_CATCH), Effect(Ef::TIDEHUNTER_LEVIATHANS_CATCH));
+        tick!(self, tick_viper, !self.viper.is_idle());
+        tick!(self, tick_death_prophet, !self.death_prophet.is_idle(); Ability(Ab::SPIRIT_SIPHON), Ability(Ab::CRYPT_SWARM));
+        tick!(self, tick_riki, !self.riki.is_idle(); Ability(Ab::CLOAK_AND_DAGGER));
+        tick!(self, tick_slark, !self.slark.is_idle(); Ability(Ab::SHADOW_DANCE), Effect(Ef::DARK_PACT), Effect(Ef::POUNCE));
+        tick!(self, tick_gyrocopter, !self.gyrocopter.is_idle(); Ability(Ab::SIDE_GUNNER), Ability(Ab::FLAK_CANNON));
+        tick!(self, tick_razor, !self.razor.is_idle(); Effect(Ef::EYE_OF_THE_STORM));
+        tick!(self, tick_crystal_maiden, !self.crystal_maiden.is_idle(); Ability(Ab::BRILLIANCE_AURA));
+        tick!(self, tick_luna, self.has_ground_zone(Ab::ECLIPSE); Ability(Ab::LUNAR_BLESSING), Effect(Ef::LUNAR_ORBIT), Effect(Ef::ECLIPSE));
+        tick!(
+            self,
+            tick_wraith_king,
+            self.has_timed_summon(Ab::BONE_GUARD)
+        );
+        tick!(self, tick_juggernaut, self.has_timed_summon(Ab::HEALING_WARD); Ability(Ab::BLADEFORM), Effect(Ef::BLADE_FURY), Effect(Ef::OMNISLASH));
+        tick!(self, tick_data_ability_charges, ; Ability(Ab::HEAVENLY_JUMP), Ability(Ab::FROST_SHIELD), Ability(Ab::DEATH_CHARGE), Ability(Ab::DEATH_PACT), Ability(Ab::ROCKET_FLARE));
+        tick!(self, tick_phantom_assassin, ; Ability(Ab::PHANTOM_STRIKE), Effect(Ef::BLUR_ACTIVE), Effect(Ef::BLURRED));
+        tick!(self, tick_shadow_shaman, !self.shadow_shaman.is_idle());
+        tick!(self, tick_mars, !self.mars.is_idle(); Ability(Ab::DAUNTLESS));
+    }
+
+    fn step_legion_to_ogre(&mut self) {
+        tick!(self, tick_legion_commander, ; Effect(Ef::DUEL));
+        tick!(self, tick_ursa, !self.earthshock_charges.is_idle(); Effect(Ef::EARTHSHOCK_MOVE));
+        tick!(self, tick_spirit_breaker, ; Effect(Ef::CHARGE_OF_DARKNESS), Effect(Ef::PLANAR_POCKET), Effect(Ef::GREATER_BASH_KNOCKBACK));
+        tick!(self, tick_dazzle, !self.dazzle.is_idle(); Effect(Ef::SHALLOW_GRAVE));
+        tick!(self, tick_undying, self.has_timed_summon(Ab::TOMBSTONE); Effect(Ef::TOMBSTONE_BUNKER));
+        tick!(self, tick_night_stalker, ; Effect(Ef::CRIPPLING_FEAR_AURA));
+        tick!(self, tick_warlock, self.has_ground_zone(Ab::UPHEAVAL), self.has_timed_summon(Ab::ELDRITCH_SUMMONING); Effect(Ef::WARLOCK_GOLEM_IMMOLATION));
+        tick!(self, tick_earth_spirit, !self.earth_spirit.is_idle(); Ability(Ab::STONE_CALLER));
+        tick!(self, tick_visage, !self.visage.is_idle(); Ability(Ab::GRAVEKEEPERS_CLOAK));
+        tick!(self, tick_chaos_knight, !self.wave5a.is_idle(); Ability(Ab::ARMAGEDDON));
+        tick!(self, tick_ogre_magi, !self.wave5a.is_idle());
+    }
+
+    fn step_venomancer_to_centaur(&mut self) {
+        tick!(self, tick_venomancer, !self.venomancer.is_idle());
+        tick!(self, tick_bounty_hunter, !self.bounty_hunter.is_idle());
+        tick!(self, tick_abaddon, !self.abaddon.is_idle(); Ability(Ab::APHOTIC_SHIELD));
+        tick!(self, tick_drow_ranger, !self.drow_ranger.is_idle(); Ability(Ab::PRECISION_AURA), Ability(Ab::MARKSMANSHIP));
+        tick!(self, tick_lina, !self.lina.is_idle(); Effect(Ef::LINA_FIERY_SOUL));
+        tick!(self, tick_omniknight, !self.omniknight.is_idle(); Ability(Ab::DEGEN_AURA), Effect(Ef::GUARDIAN_ANGEL_SELF));
+        tick!(self, tick_vengefulspirit, ; Ability(Ab::VENGEANCE_AURA));
+        tick!(self, tick_jakiro, !self.jakiro.is_idle());
+        tick!(self, tick_tusk, !self.tusk.is_idle(); Ability(Ab::BITTER_CHILL));
+        tick!(self, tick_snapfire, !self.snapfire.is_idle());
+        tick!(self, tick_dawnbreaker, !self.dawnbreaker.is_idle(); Ability(Ab::BREAK_OF_DAWN));
+        tick!(self, tick_primal_beast, !self.primal_beast.is_idle(); Ability(Ab::COLOSSAL));
+        tick!(self, tick_dark_seer, !self.dark_seer.is_idle(); Ability(Ab::NORMAL_PUNCH));
+        tick!(self, tick_huskar, !self.huskar.is_idle());
+        tick!(self, tick_medusa, !self.medusa.is_idle());
+        tick!(self, tick_centaur, !self.centaur.is_idle());
+    }
+
+    fn step_bloodseeker_to_disruptor(&mut self) {
+        tick!(self, tick_bloodseeker, !self.bloodseeker.is_idle(); Ability(Ab::THIRST), Ability(Ab::RUPTURE), Effect(Ef::BLOODRAGE));
+        tick!(self, tick_slardar, !self.slardar.is_idle(); Ability(Ab::SEABORN_SENTINEL));
+        tick!(self, tick_leshrac, !self.leshrac.is_idle(); Effect(Ef::LESHRAC_NIHILISM), Effect(Ef::LESHRAC_NIHILISM_DEBUFF));
+        tick!(self, tick_bristleback, !self.bristleback.is_idle());
+        tick!(self, tick_muerta, !self.muerta.is_idle());
+        tick!(self, tick_alchemist, !self.alchemist.is_idle());
+        tick!(self, tick_windrunner, !self.windrunner.is_idle());
+        tick!(self, tick_life_stealer, !self.life_stealer.is_idle(); Effect(Ef::OPEN_WOUNDS));
+        tick!(self, tick_magnataur, !self.magnataur.is_idle());
+        tick!(self, tick_nyx_assassin, !self.nyx.is_idle(); Ability(Ab::SCARAB_METABOLISM), Effect(Ef::NYX_BURROW));
+        tick!(self, tick_ancient_apparition, !self.ancient_apparition.is_idle(); Effect(Ef::COLD_FEET), Effect(Ef::ICE_BLAST));
+        tick!(self, tick_disruptor, !self.disruptor.is_idle(); Ability(Ab::GLIMPSE), Effect(Ef::THUNDER_STRIKE));
+    }
+
+    fn step_tiny_to_enigma(&mut self) {
+        tick!(self, tick_tiny, !self.tiny.is_idle());
+        tick!(self, tick_hoodwink, !self.hoodwink.is_idle());
+        tick!(self, tick_kunkka, !self.kunkka.is_idle());
+        tick!(self, tick_sand_king, !self.sand_king.is_idle(); Ability(Ab::EPICENTER));
+        tick!(self, tick_pugna, !self.pugna.is_idle());
+        tick!(self, tick_dark_willow, !self.dark_willow.is_idle());
+        tick!(self, tick_storm_spirit, !self.storm_spirit.is_idle());
+        tick!(self, tick_doom_bringer, !self.doom_bringer.is_idle(); Effect(Ef::SCORCHED_EARTH));
+        tick!(self, tick_mirana, !self.mirana.is_idle());
+        tick!(self, tick_enigma, !self.enigma.is_idle(); Ability(Ab::EVENT_HORIZON));
+    }
+
+    fn step_shredder_to_underlord(&mut self) {
+        tick!(self, tick_shredder, !self.shredder.is_idle());
+        tick!(
+            self,
+            tick_obsidian_destroyer,
+            !self.obsidian_destroyer.is_idle()
+        );
+        tick!(self, tick_winter_wyvern, !self.winter_wyvern.is_idle(); Ability(Ab::ELDWURMS_EDDA), Effect(Ef::ARCTIC_BURN_FLIGHT), Effect(Ef::WINTERS_CURSE_AURA));
+        tick!(self, tick_weaver, !self.weaver.is_idle(); Ability(Ab::TIME_LAPSE));
+        tick!(self, tick_shadow_demon, !self.shadow_demon.is_idle());
+        tick!(self, tick_faceless_void, !self.faceless_void.is_idle());
+        tick!(self, tick_furion, !self.furion.is_idle());
+        tick!(self, tick_clinkz, !self.clinkz.is_idle());
+        tick!(self, tick_rattletrap, !self.rattletrap.is_idle());
+        tick!(self, tick_bane, !self.bane.is_idle());
+        tick!(self, tick_templar_assassin, !self.templar_assassin.is_idle(); Ability(Ab::INNER_PEACE));
+        tick!(self, tick_puck, !self.puck.is_idle());
+        tick!(self, tick_batrider, !self.batrider.is_idle());
+        tick!(self, tick_treant, !self.treant.is_idle(); Ability(Ab::NATURES_GUISE));
+        tick!(self, tick_enchantress, !self.enchantress.is_idle());
+        tick!(self, tick_underlord, !self.underlord.is_idle(); Ability(Ab::ATROPHY_AURA));
+    }
+
+    fn step_ember_to_naga(&mut self) {
+        tick!(self, tick_ember_spirit, !self.ember_spirit.is_idle(); Ability(Ab::IMMOLATION));
+        tick!(self, tick_void_spirit, !self.void_spirit.is_idle());
+        tick!(self, tick_phoenix, !self.phoenix.is_idle(); Ability(Ab::DYING_LIGHT));
+        tick!(self, tick_pangolier, !self.pangolier.is_idle(); Ability(Ab::FORTUNE_FAVORS_THE_BOLD));
+        tick!(self, tick_marci, !self.marci.is_idle());
+        tick!(self, tick_grimstroke, !self.grimstroke.is_idle());
+        tick!(self, tick_monkey_king, !self.monkey_king.is_idle(); Ability(Ab::WUKONGS_COMMAND));
+        tick!(self, tick_troll_warlord, !self.troll_warlord.is_idle());
+        tick!(self, tick_phantom_lancer, !self.phantom_lancer.is_idle(); Ability(Ab::PHANTOM_RUSH));
+        tick!(self, tick_terrorblade, !self.terrorblade.is_idle(); Ability(Ab::DARK_UNITY), Effect(Ef::METAMORPHOSIS));
+        tick!(self, tick_naga_siren, !self.naga_siren.is_idle(); Ability(Ab::EELSKIN));
+    }
+
+    fn step_lycan_to_wisp(&mut self) {
+        tick!(self, tick_lycan, self.has_timed_summon(Ab::SUMMON_WOLVES); Ability(Ab::FERAL_IMPULSE), Effect(Ef::SHAPESHIFT));
+        tick!(self, tick_beastmaster, !self.beastmaster.is_idle(), self.has_timed_summon(Ab::SUMMON_RAZORBACK); Ability(Ab::INNER_BEAST));
+        tick!(self, tick_broodmother, !self.broodmother.is_idle());
+        tick!(self, tick_techies, !self.techies.is_idle());
+        tick!(self, tick_tinker, !self.tinker.is_idle());
+        tick!(self, tick_kotl, !self.kotl.is_idle(); Ability(Ab::SPIRIT_FORM), Ability(Ab::BRIGHT_SPEED));
+        tick!(self, tick_elder_titan, !self.elder_titan.is_idle(); Ability(Ab::NATURAL_ORDER));
+        tick!(self, tick_ringmaster, !self.ringmaster.is_idle());
+        tick!(self, tick_largo, !self.largo.is_idle());
+        tick!(self, tick_oracle, !self.oracle.is_idle(); Ability(Ab::PROGNOSTICATE), Ability(Ab::DIVINERS_DECK), Effect(Ef::ORACLE_FORTUNES_END));
+        tick!(self, tick_wisp, !self.wisp.is_idle(); Ability(Ab::WISP_SPIRITS));
+    }
+
+    fn has_timed_summon(&self, ability: Ab) -> bool {
+        self.timed_summons
+            .0
+            .iter()
+            .any(|summon| summon.ability == ability)
+    }
+
+    fn has_ground_zone(&self, ability: Ab) -> bool {
+        self.ground_zones
+            .0
+            .iter()
+            .any(|zone| zone.ability == ability)
+    }
+}

@@ -92,3 +92,18 @@ pub struct JakiroState {
     pub macropyres: Vec<MacropyreZone>,
     pub double_troubles: Vec<PendingDoubleTrouble>,
 }
+
+impl JakiroState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            dual_breath_fires,
+            ice_paths,
+            macropyres,
+            double_troubles,
+        } = self;
+        dual_breath_fires.is_empty()
+            && ice_paths.is_empty()
+            && macropyres.is_empty()
+            && double_troubles.is_empty()
+    }
+}

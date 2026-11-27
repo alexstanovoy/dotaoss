@@ -30,3 +30,10 @@ pub struct AphoticShieldTrack {
 pub struct AbaddonState {
     pub shields: Vec<AphoticShieldTrack>,
 }
+
+impl AbaddonState {
+    pub fn is_idle(&self) -> bool {
+        let Self { shields } = self;
+        shields.is_empty()
+    }
+}

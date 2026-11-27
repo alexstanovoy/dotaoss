@@ -84,6 +84,18 @@ pub struct SandKingState {
     trails: Vec<BurrowstrikeTrail>,
 }
 
+
+impl SandKingState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            storms,
+            epicenters,
+            shard_timers,
+            trails,
+        } = self;
+        storms.is_empty() && epicenters.is_empty() && shard_timers.is_empty() && trails.is_empty()
+    }
+}
 impl World {
     /// Q — Burrowstrike: burrows to target point/unit along a line, dealing Magical damage
     /// (hits BKB), stunning non-BKB enemies, and applying Caustic Finale.

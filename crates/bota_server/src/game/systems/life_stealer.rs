@@ -48,6 +48,13 @@ pub struct LifeStealerState {
     pub infests: Vec<InfestLink>,
 }
 
+
+impl LifeStealerState {
+    pub fn is_idle(&self) -> bool {
+        let Self { infests } = self;
+        infests.is_empty()
+    }
+}
 impl World {
     /// Whether `unit` is currently hidden inside an Infest host.
     pub(crate) fn is_infesting(&self, unit: Entity) -> bool {

@@ -114,12 +114,24 @@ pub struct FacelessVoidState {
 
 impl FacelessVoidState {
     pub fn is_empty(&self) -> bool {
-        self.damage_history.is_empty()
-            && self.dashes.is_empty()
-            && self.reverse_anchors.is_empty()
-            && self.dilations.is_empty()
-            && self.delayed_locks.is_empty()
-            && self.chronospheres.is_empty()
+        self.is_idle()
+    }
+
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            damage_history,
+            dashes,
+            reverse_anchors,
+            dilations,
+            delayed_locks,
+            chronospheres,
+        } = self;
+        damage_history.is_empty()
+            && dashes.is_empty()
+            && reverse_anchors.is_empty()
+            && dilations.is_empty()
+            && delayed_locks.is_empty()
+            && chronospheres.is_empty()
     }
 }
 
@@ -663,7 +675,7 @@ impl World {
     /// Per-tick update for Time Walk dashes, Reverse anchors, Time Dilation trackers,
     /// delayed Time Lock follow-up attacks, and Chronosphere domes.
     pub(crate) fn tick_faceless_void(&mut self) {
-        if self.faceless_void.is_empty() {
+        if self.faceless_void.is_idle() {
             return;
         }
         let now = self.tick;

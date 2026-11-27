@@ -79,6 +79,17 @@ pub struct EnigmaState {
     pub black_holes: Vec<BlackHoleChannel>,
 }
 
+
+impl EnigmaState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            malefices,
+            eidolons,
+            black_holes,
+        } = self;
+        malefices.is_empty() && eidolons.is_empty() && black_holes.is_empty()
+    }
+}
 impl World {
     /// Q — Malefice: repeating timed Stun + Magical damage ticks (Linken's/Lotus handled once by
     /// `BlockTiming::Cast` in `cast.rs`; BKB takes Magical damage without stun; Shard spawns an

@@ -85,3 +85,14 @@ pub struct TuskState {
     pub snowballs: Vec<SnowballFlight>,
     pub tag_teams: Vec<TagTeamAura>,
 }
+
+impl TuskState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            ice_shards,
+            snowballs,
+            tag_teams,
+        } = self;
+        ice_shards.is_empty() && snowballs.is_empty() && tag_teams.is_empty()
+    }
+}

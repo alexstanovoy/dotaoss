@@ -113,6 +113,25 @@ pub struct DrowRangerState {
     pub wave_seq: u32,
 }
 
+impl DrowRangerState {
+    pub fn is_idle(&self) -> bool {
+        // This sequence counter only changes when a cast creates a new wave.
+        let Self {
+            gusts,
+            multishots,
+            arrows,
+            wave_hits,
+            glaciers,
+            wave_seq: _,
+        } = self;
+        gusts.is_empty()
+            && multishots.is_empty()
+            && arrows.is_empty()
+            && wave_hits.is_empty()
+            && glaciers.is_empty()
+    }
+}
+
 impl StateHash for DrowRangerState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if !self.gusts.is_empty()

@@ -86,6 +86,17 @@ pub struct MarciState {
     pub barriers: Vec<BodyguardBarrier>,
 }
 
+
+impl MarciState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            unleashes,
+            bodyguard_cds,
+            barriers,
+        } = self;
+        unleashes.is_empty() && bodyguard_cds.is_empty() && barriers.is_empty()
+    }
+}
 impl World {
     fn dispose_landing_pos(&self, marci: Entity, from: Vec2, to: Vec2, dist: i32) -> Vec2 {
         if from == to {

@@ -188,6 +188,19 @@ impl PlasmaFieldRing {
 }
 
 impl RazorState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            rings,
+            delayed_rings,
+            links,
+            storm_surge_cds,
+        } = self;
+        rings.is_empty()
+            && delayed_rings.is_empty()
+            && links.is_empty()
+            && storm_surge_cds.is_empty()
+    }
+
     pub fn active_link_target(&self, owner: Entity) -> Option<Entity> {
         self.links
             .iter()

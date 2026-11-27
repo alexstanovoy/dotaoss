@@ -97,10 +97,17 @@ pub struct UnderlordState {
 
 impl UnderlordState {
     pub fn is_empty(&self) -> bool {
-        self.firestorms.is_empty()
-            && self.pits.is_empty()
-            && self.atrophy_stacks.is_empty()
-            && self.portals.is_empty()
+        self.is_idle()
+    }
+
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            firestorms,
+            pits,
+            atrophy_stacks,
+            portals,
+        } = self;
+        firestorms.is_empty() && pits.is_empty() && atrophy_stacks.is_empty() && portals.is_empty()
     }
 }
 
@@ -691,7 +698,7 @@ impl World {
     /// Advances Underlord's active Firestorms, Pits of Malice, Atrophy Aura, and Fiend's Gate portals.
     pub(crate) fn tick_underlord(&mut self) {
         self.tick_atrophy_aura_emission();
-        if self.underlord.is_empty() {
+        if self.underlord.is_idle() {
             return;
         }
         self.tick_atrophy_stacks();

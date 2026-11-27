@@ -70,6 +70,13 @@ pub struct PuckState {
     pub coils: Vec<DreamCoilTether>,
 }
 
+impl PuckState {
+    pub fn is_idle(&self) -> bool {
+        let Self { orbs, coils } = self;
+        orbs.is_empty() && coils.is_empty()
+    }
+}
+
 impl StateHash for PuckState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if self.orbs.is_empty() && self.coils.is_empty() {

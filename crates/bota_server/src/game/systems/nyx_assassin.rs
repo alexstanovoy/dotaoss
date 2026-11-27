@@ -72,7 +72,16 @@ pub struct NyxAssassinState {
 
 impl NyxAssassinState {
     pub fn is_empty(&self) -> bool {
-        self.impales.is_empty() && self.carapace.is_empty() && self.scarab_hurt.is_empty()
+        self.is_idle()
+    }
+
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            impales,
+            carapace,
+            scarab_hurt,
+        } = self;
+        impales.is_empty() && carapace.is_empty() && scarab_hurt.is_empty()
     }
 
     pub(crate) fn can_reflect(&self, wearer: Entity, attacker: Entity) -> bool {

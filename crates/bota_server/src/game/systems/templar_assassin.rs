@@ -69,6 +69,21 @@ pub struct TemplarAssassinState {
     pub projections: Vec<ProjectionChannel>,
 }
 
+impl TemplarAssassinState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            traps,
+            meld_anchors,
+            meditations,
+            projections,
+        } = self;
+        traps.is_empty()
+            && meld_anchors.is_empty()
+            && meditations.is_empty()
+            && projections.is_empty()
+    }
+}
+
 impl StateHash for TemplarAssassinState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if self.traps.is_empty()

@@ -69,10 +69,20 @@ pub struct LargoState {
 
 impl LargoState {
     pub fn is_empty(&self) -> bool {
-        self.frogstomps.is_empty()
-            && self.rhapsodies.is_empty()
-            && self.rune_pulls.is_empty()
-            && self.lick_charges.is_empty()
+        self.is_idle()
+    }
+
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            frogstomps,
+            rhapsodies,
+            rune_pulls,
+            lick_charges,
+        } = self;
+        frogstomps.is_empty()
+            && rhapsodies.is_empty()
+            && rune_pulls.is_empty()
+            && lick_charges.is_empty()
     }
 }
 
@@ -1149,7 +1159,7 @@ impl World {
     // -------------------------------------------------------------------------
 
     pub(crate) fn tick_largo(&mut self) {
-        if self.largo.is_empty() {
+        if self.largo.is_idle() {
             return;
         }
         self.tick_largo_charges_and_frogstomps();

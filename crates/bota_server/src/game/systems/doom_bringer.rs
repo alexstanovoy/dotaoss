@@ -60,6 +60,21 @@ pub struct DoomBringerState {
     pub lvl_pain_curses: Vec<LvlPainCurse>,
 }
 
+impl DoomBringerState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            devour_charges,
+            devour_payouts,
+            doom_auras,
+            lvl_pain_curses,
+        } = self;
+        devour_charges.is_empty()
+            && devour_payouts.is_empty()
+            && doom_auras.is_empty()
+            && lvl_pain_curses.is_empty()
+    }
+}
+
 impl StateHash for DoomBringerState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if !self.devour_charges.is_empty() {

@@ -78,3 +78,14 @@ pub struct VenomancerState {
     pub plagues: Vec<NoxiousPlagueHost>,
     pub gale_slows: Vec<GaleSlowTrack>,
 }
+
+impl VenomancerState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            gales,
+            plagues,
+            gale_slows,
+        } = self;
+        gales.is_empty() && plagues.is_empty() && gale_slows.is_empty()
+    }
+}

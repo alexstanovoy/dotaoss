@@ -74,6 +74,18 @@ pub struct StormSpiritState {
     pub galvanized: Vec<GalvanizedRecord>,
 }
 
+impl StormSpiritState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            remnants,
+            zips,
+            pulls,
+            galvanized,
+        } = self;
+        remnants.is_empty() && zips.is_empty() && pulls.is_empty() && galvanized.is_empty()
+    }
+}
+
 impl StateHash for StormSpiritState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if !self.remnants.is_empty() {

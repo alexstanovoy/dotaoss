@@ -180,6 +180,27 @@ pub struct DisruptorState {
     pub repulsion: Vec<RepulsionAccum>,
 }
 
+
+impl DisruptorState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            pos_history,
+            glimpses,
+            glimpse_charges,
+            fields,
+            fences,
+            storms,
+            repulsion,
+        } = self;
+        pos_history.is_empty()
+            && glimpses.is_empty()
+            && glimpse_charges.is_empty()
+            && fields.is_empty()
+            && fences.is_empty()
+            && storms.is_empty()
+            && repulsion.is_empty()
+    }
+}
 #[derive(Clone, Copy)]
 struct ThunderStrikePulse {
     caster: Entity,
@@ -542,18 +563,10 @@ impl World {
         self.tick_thunder_strikes();
     }
 
-    fn any_hero_has_glimpse(&self) -> bool {
-        self.seats.iter().any(|s| {
-            s.unit.is_some_and(|u| {
-                self.abilities
-                    .get(u)
-                    .is_some_and(|b| b.slots.iter().any(|sl| sl.id == Ab::GLIMPSE))
-            })
-        })
-    }
-
     fn record_glimpse_positions(&mut self) {
-        if !self.tick.is_multiple_of(GLIMPSE_SAMPLE_INTERVAL) || !self.any_hero_has_glimpse() {
+        if !self.tick.is_multiple_of(GLIMPSE_SAMPLE_INTERVAL)
+            || !self.has_carriers(&[crate::game::carriers::Carrier::Ability(Ab::GLIMPSE)])
+        {
             return;
         }
         for u in self.entities.iter() {

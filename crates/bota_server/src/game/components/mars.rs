@@ -81,3 +81,10 @@ pub struct MarsState {
     pub spears: Vec<MarsSpear>,
     pub arenas: Vec<ArenaOfBlood>,
 }
+
+impl MarsState {
+    pub fn is_idle(&self) -> bool {
+        let Self { spears, arenas } = self;
+        spears.is_empty() && arenas.is_empty()
+    }
+}

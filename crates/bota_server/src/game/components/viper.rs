@@ -100,6 +100,16 @@ impl NethertoxinPool {
 }
 
 impl ViperState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            shots,
+            pools,
+            dives,
+            corrosive_boosts,
+        } = self;
+        shots.is_empty() && pools.is_empty() && dives.is_empty() && corrosive_boosts.is_empty()
+    }
+
     /// Current Scepter Corrosive Skin ramp ticks (`0..=120`) for `viper`.
     pub fn boost_ticks(&self, viper: Entity) -> u16 {
         self.corrosive_boosts

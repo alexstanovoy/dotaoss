@@ -110,6 +110,14 @@ pub struct CrystalMaidenState {
 }
 
 impl CrystalMaidenState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            freezing_field_dwell,
+            clone_hops,
+        } = self;
+        freezing_field_dwell.is_empty() && clone_hops.is_empty()
+    }
+
     /// Advances Scepter Freezing Field dwell timers and returns enemies reaching `limit` ticks.
     pub fn advance_dwell(&mut self, caster: Entity, enemies: &[Entity], limit: u16) -> Vec<Entity> {
         if limit == 0 {

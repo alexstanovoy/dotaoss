@@ -12,6 +12,7 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
+use crate::game::carriers::Carrier;
 use crate::game::{
     HazeTrail, Hit, MAX_HAZE_TRAILS, MAX_SLARDAR_PUDDLES, MAX_SPRINT_BURSTS, RemovalReason,
     SprintBurst, WaterPuddle, World,
@@ -434,7 +435,8 @@ impl World {
 
     fn tick_seaborn_sentinel(&mut self) {
         // 4. Seaborn Sentinel innate: active while in river or any Water Puddle (respects Break).
-        let candidates = self.take_entity_snapshot();
+        let candidates =
+            self.snapshot_carrier(Carrier::Ability(Ab::SEABORN_SENTINEL), self.backwards);
         for u in candidates.iter().copied() {
             if !self.alive(u)
                 || self.wears_illusion(u)

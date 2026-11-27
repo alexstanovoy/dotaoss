@@ -54,3 +54,13 @@ pub struct ShadowShamanState {
     pub shackles: Vec<ShacklesLink>,
     pub urnacondas: Vec<UrnacondaFlight>,
 }
+
+impl ShadowShamanState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            shackles,
+            urnacondas,
+        } = self;
+        shackles.is_empty() && urnacondas.is_empty()
+    }
+}

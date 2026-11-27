@@ -49,6 +49,15 @@ pub struct TidehunterState {
 }
 
 impl TidehunterState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            anchors,
+            fish,
+            even_levels,
+        } = self;
+        anchors.is_empty() && fish.is_empty() && even_levels.is_empty()
+    }
+
     /// Removes any existing anchor link for `victim`, returning the stale anchor entities.
     pub fn take_victim_anchors(&mut self, victim: Entity) -> Vec<Entity> {
         let mut stale = Vec::new();

@@ -71,6 +71,17 @@ pub struct TerrorbladeState {
     pub(crate) transformations: Vec<MetamorphosisTransition>,
 }
 
+
+impl TerrorbladeState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            terror_waves,
+            reflections,
+            transformations,
+        } = self;
+        terror_waves.is_empty() && reflections.is_empty() && transformations.is_empty()
+    }
+}
 impl World {
     fn apply_metamorphosis_buff(
         &mut self,

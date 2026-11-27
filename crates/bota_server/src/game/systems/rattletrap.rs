@@ -103,6 +103,18 @@ pub struct RattletrapState {
     pub hooks: Vec<HookshotState>,
 }
 
+
+impl RattletrapState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            battery,
+            cog_rings,
+            rockets,
+            hooks,
+        } = self;
+        battery.is_empty() && cog_rings.is_empty() && rockets.is_empty() && hooks.is_empty()
+    }
+}
 impl World {
     pub(crate) fn is_power_cog(&self, entity: Entity) -> bool {
         self.def

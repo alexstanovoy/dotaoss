@@ -102,6 +102,27 @@ pub struct TechiesState {
     pub tazer_trackers: Vec<TazerTracker>,
 }
 
+impl TechiesState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            sticky_bombs,
+            blast_offs,
+            proximity_mines,
+            mine_charges,
+            minefield_signs,
+            mad_barrels,
+            tazer_trackers,
+        } = self;
+        sticky_bombs.is_empty()
+            && blast_offs.is_empty()
+            && proximity_mines.is_empty()
+            && mine_charges.is_empty()
+            && minefield_signs.is_empty()
+            && mad_barrels.is_empty()
+            && tazer_trackers.is_empty()
+    }
+}
+
 impl StateHash for TechiesState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if !self.sticky_bombs.is_empty() {

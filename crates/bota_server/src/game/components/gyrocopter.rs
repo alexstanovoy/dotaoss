@@ -109,6 +109,21 @@ pub struct GyrocopterState {
 }
 
 impl GyrocopterState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            missiles,
+            call_downs,
+            afterburner,
+            side_gunners,
+            shard_rocket_skips,
+        } = self;
+        missiles.is_empty()
+            && call_downs.is_empty()
+            && afterburner.is_empty()
+            && side_gunners.is_empty()
+            && shard_rocket_skips.is_empty()
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn push_call_down(
         &mut self,

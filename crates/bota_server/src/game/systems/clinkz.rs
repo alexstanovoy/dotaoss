@@ -76,6 +76,23 @@ pub struct ClinkzState {
     pub armies: Vec<BurningArmySpawn>,
 }
 
+impl ClinkzState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            death_pact_hp,
+            walk_fades,
+            barrages,
+            waves,
+            armies,
+        } = self;
+        death_pact_hp.is_empty()
+            && walk_fades.is_empty()
+            && barrages.is_empty()
+            && waves.is_empty()
+            && armies.is_empty()
+    }
+}
+
 impl StateHash for ClinkzState {
     fn state_hash(&self, h: &mut Fnv) {
         if !self.death_pact_hp.is_empty()

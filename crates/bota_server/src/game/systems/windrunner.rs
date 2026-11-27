@@ -96,6 +96,23 @@ pub struct WindrunnerState {
     pub focus_fires: Vec<FocusFireState>,
 }
 
+impl WindrunnerState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            shackles,
+            powershot_channels,
+            powershot_arrows,
+            gale_zones,
+            focus_fires,
+        } = self;
+        shackles.is_empty()
+            && powershot_channels.is_empty()
+            && powershot_arrows.is_empty()
+            && gale_zones.is_empty()
+            && focus_fires.is_empty()
+    }
+}
+
 impl StateHash for WindrunnerState {
     fn state_hash(&self, h: &mut Fnv) {
         if !self.shackles.is_empty() {

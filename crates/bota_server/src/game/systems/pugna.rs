@@ -91,6 +91,25 @@ pub struct PugnaState {
     oblivion_recasts: Vec<OblivionRecast>,
 }
 
+
+impl PugnaState {
+    pub fn is_idle(&self) -> bool {
+        // The tower count is a lifetime stat bonus.
+        let Self {
+            blasts,
+            wards,
+            drains,
+            oblivion_charges,
+            destroyed_towers: _,
+            oblivion_recasts,
+        } = self;
+        blasts.is_empty()
+            && wards.is_empty()
+            && drains.is_empty()
+            && oblivion_charges.is_empty()
+            && oblivion_recasts.is_empty()
+    }
+}
 impl World {
     /// Whether `unit` is a living Nether Ward belonging to `caster`'s team.
     pub(crate) fn is_allied_nether_ward(&self, caster: Entity, unit: Entity) -> bool {

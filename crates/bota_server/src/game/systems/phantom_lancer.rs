@@ -82,6 +82,16 @@ pub struct PhantomLancerState {
     pub(crate) rush_trackers: Vec<PhantomRushTracker>,
 }
 
+
+impl PhantomLancerState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            doppel_banishes,
+            rush_trackers,
+        } = self;
+        doppel_banishes.is_empty() && rush_trackers.is_empty()
+    }
+}
 impl World {
     fn pl_owner(&self, unit: Entity) -> Entity {
         self.illusion.get(unit).map_or(unit, |ill| ill.owner())

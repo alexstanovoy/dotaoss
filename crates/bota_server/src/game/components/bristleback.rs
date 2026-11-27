@@ -54,6 +54,15 @@ pub struct BristlebackState {
 
 impl BristlebackState {
     pub fn is_empty(&self) -> bool {
-        self.counters.is_empty() && self.barrages.is_empty() && self.hairballs.is_empty()
+        self.is_idle()
+    }
+
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            counters,
+            barrages,
+            hairballs,
+        } = self;
+        counters.is_empty() && barrages.is_empty() && hairballs.is_empty()
     }
 }

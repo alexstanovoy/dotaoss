@@ -141,6 +141,8 @@ paths = [
     "crates/bota_server/src/engine/**",
     "crates/bota_server/src/game/mod.rs",
     "crates/bota_server/src/game/ability_draft.rs",
+    "crates/bota_server/src/game/carriers.rs",
+    "crates/bota_server/src/game/kit_ticks.rs",
     "crates/bota_server/src/game/world.rs",
     "crates/bota_server/src/game/world_tables.rs",
     "crates/bota_server/src/game/match_world.rs",
@@ -593,6 +595,7 @@ paths = [
     "crates/bota_server/src/game/components/crystal_maiden.rs",
     "crates/bota_server/src/game/tests/hero_foundation.rs",
     "crates/bota_server/src/game/tests/ability_draft.rs",
+    "crates/bota_server/src/game/tests/kit_gates.rs",
     "crates/bota_server/src/game/tests/hero_harness.rs",
     "crates/bota_server/src/game/tests/hero_spells_foundation.rs",
     "crates/bota_server/src/game/tests/fiend.rs",
@@ -719,8 +722,9 @@ paths = [
     "crates/bota_server/src/game/tests/wave_f2a.rs",
     "crates/bota_server/src/game/systems/tests/raze/**",
 ]
-tests = [{ crate = "bota_server", target = "lib", filters = [
+tests = [{ crate = "bota_server", target = "lib", env = { BOTA_VERIFY_KIT_GATES = "1" }, filters = [
     "game::tests::ability_draft::",
+    "game::tests::kit_gates::",
     "game::tests::hero_foundation::",
     "game::tests::hero_harness::",
     "game::tests::hero_spells_foundation::",

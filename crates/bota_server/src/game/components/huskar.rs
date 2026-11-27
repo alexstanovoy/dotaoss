@@ -56,3 +56,14 @@ pub struct HuskarState {
     pub shard_cleanses: Vec<BerserkersShardPending>,
     pub leaps: Vec<LifeBreakLeap>,
 }
+
+impl HuskarState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            burning_spears,
+            shard_cleanses,
+            leaps,
+        } = self;
+        burning_spears.is_empty() && shard_cleanses.is_empty() && leaps.is_empty()
+    }
+}

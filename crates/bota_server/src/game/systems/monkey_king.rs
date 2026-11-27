@@ -159,6 +159,25 @@ pub struct MonkeyKingState {
     pub scepter_timers: Vec<ScepterTimer>,
 }
 
+
+impl MonkeyKingState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            perches,
+            leaps,
+            channels,
+            arenas,
+            scepter_soldiers,
+            scepter_timers,
+        } = self;
+        perches.is_empty()
+            && leaps.is_empty()
+            && channels.is_empty()
+            && arenas.is_empty()
+            && scepter_soldiers.is_empty()
+            && scepter_timers.is_empty()
+    }
+}
 fn spawn_ring_soldiers(center: Vec2, radius: i32, count: usize, out: &mut Vec<WukongSoldier>) {
     if count == 0 || radius <= 0 {
         return;

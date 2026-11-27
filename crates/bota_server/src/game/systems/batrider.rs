@@ -79,6 +79,17 @@ pub struct BatriderState {
     pub lassos: Vec<FlamingLasso>,
 }
 
+impl BatriderState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            flamebreaks,
+            firefly_trails,
+            lassos,
+        } = self;
+        flamebreaks.is_empty() && firefly_trails.is_empty() && lassos.is_empty()
+    }
+}
+
 impl StateHash for BatriderState {
     fn state_hash(&self, h: &mut Fnv) {
         if !self.flamebreaks.is_empty() {

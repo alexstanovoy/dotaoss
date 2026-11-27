@@ -159,6 +159,33 @@ pub struct HoodwinkState {
     pub acorn_charges: Vec<HwCharges>,
 }
 
+
+impl HoodwinkState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            acorns,
+            nets,
+            traps,
+            decoys,
+            boomerangs,
+            sharpshooters,
+            bolts,
+            recoils,
+            scurry_charges,
+            acorn_charges,
+        } = self;
+        acorns.is_empty()
+            && nets.is_empty()
+            && traps.is_empty()
+            && decoys.is_empty()
+            && boomerangs.is_empty()
+            && sharpshooters.is_empty()
+            && bolts.is_empty()
+            && recoils.is_empty()
+            && scurry_charges.is_empty()
+            && acorn_charges.is_empty()
+    }
+}
 #[inline]
 fn dist_units(a: Vec2, b: Vec2) -> i32 {
     (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32

@@ -92,6 +92,23 @@ pub struct VoidSpiritState {
     pub astral_marks: Vec<AstralMarkTarget>,
 }
 
+
+impl VoidSpiritState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            remnants,
+            pulls,
+            dissimilates,
+            pulses,
+            astral_marks,
+        } = self;
+        remnants.is_empty()
+            && pulls.is_empty()
+            && dissimilates.is_empty()
+            && pulses.is_empty()
+            && astral_marks.is_empty()
+    }
+}
 fn dissimilate_portals(origin: Vec2, facing: Angle, radius: i32, outer: bool) -> Vec<Vec2> {
     let data = &VOID_SPIRIT_DISSIMILATE;
     let spokes = data.value("portals_per_ring").first().int().clamp(0, 6);

@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU32;
 
-use crate::engine::{Fnv, StateHash};
+use crate::engine::{Fnv, INITIAL_SLOT_CAPACITY, SlotBits, StateHash};
 
 /// The slot an entity holds. Component tables are indexed by it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -72,6 +72,7 @@ pub struct EntityAllocator {
     entities: Vec<EntityMeta>,
     /// Slots waiting to be handed out again, the most recently freed last.
     free: Vec<Index>,
+    freed_slots: SlotBits,
     /// How many entities are live.
     len: usize,
 }
@@ -82,6 +83,7 @@ impl EntityAllocator {
         Self {
             entities: Vec::new(),
             free: Vec::new(),
+            freed_slots: SlotBits::with_capacity(INITIAL_SLOT_CAPACITY),
             len: 0,
         }
     }
@@ -132,9 +134,22 @@ impl EntityAllocator {
         }
         debug_assert!(self.len > 0);
         self.free.push(entity.index);
+        self.freed_slots.reserve_slots(entity.index.0 as usize + 1);
+        self.freed_slots.set(entity.index, true);
         meta.free = true;
         self.len -= 1;
         true
+    }
+
+    pub(crate) fn freed_slots(&self) -> impl Iterator<Item = Index> + '_ {
+        (!self.freed_slots.is_empty())
+            .then_some(&self.freed_slots)
+            .into_iter()
+            .flat_map(SlotBits::ones)
+    }
+
+    pub(crate) fn clear_freed_slots(&mut self) {
+        self.freed_slots.clear();
     }
 
     /// Whether the handle still names a live entity.
@@ -149,6 +164,15 @@ impl EntityAllocator {
         let generation = Generation(NonZeroU32::new(generation)?);
         let meta = self.entities.get(index.0 as usize)?;
         (!meta.free && meta.generation == generation).then_some(Entity { index, generation })
+    }
+
+    /// The current tenant of a slot.
+    pub(crate) fn at_slot(&self, index: Index) -> Option<Entity> {
+        let meta = self.entities.get(index.0 as usize)?;
+        (!meta.free).then_some(Entity {
+            index,
+            generation: meta.generation,
+        })
     }
 
     /// Every live entity, in slot order.
@@ -178,6 +202,7 @@ impl StateHash for EntityAllocator {
             entities,
             free,
             len,
+            freed_slots: _,
         } = self;
         fnv.u64(entities.len() as u64);
         for meta in entities {

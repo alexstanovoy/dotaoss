@@ -33,6 +33,13 @@ pub struct AlchemistState {
     pub brews: Vec<ConcoctionBrew>,
 }
 
+
+impl AlchemistState {
+    pub fn is_idle(&self) -> bool {
+        let Self { brews } = self;
+        brews.is_empty()
+    }
+}
 impl World {
     /// Whether `unit` is currently brewing an Unstable Concoction.
     pub(crate) fn is_brewing_concoction(&self, unit: Entity) -> bool {

@@ -65,6 +65,13 @@ pub struct ElderTitanState {
     pub splitters: Vec<EarthSplitterCrack>,
 }
 
+
+impl ElderTitanState {
+    pub fn is_idle(&self) -> bool {
+        let Self { spirits, splitters } = self;
+        spirits.is_empty() && splitters.is_empty()
+    }
+}
 /// Projects onto a finite segment in fixed-point coordinates.
 fn closest_point_on_segment(p: Vec2, start: Vec2, end: Vec2) -> Vec2 {
     let dx = i128::from(end.x.raw) - i128::from(start.x.raw);

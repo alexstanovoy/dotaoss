@@ -92,6 +92,23 @@ pub struct TinyState {
     pub toss_charges: Vec<TossCharges>,
 }
 
+
+impl TinyState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            avalanches,
+            tosses,
+            tree_throws,
+            channels,
+            toss_charges,
+        } = self;
+        avalanches.is_empty()
+            && tosses.is_empty()
+            && tree_throws.is_empty()
+            && channels.is_empty()
+            && toss_charges.is_empty()
+    }
+}
 #[inline]
 fn dist_units(a: Vec2, b: Vec2) -> i32 {
     (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32

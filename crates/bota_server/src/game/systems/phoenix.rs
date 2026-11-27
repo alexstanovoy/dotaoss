@@ -174,11 +174,22 @@ pub struct PhoenixState {
 
 impl PhoenixState {
     pub fn is_empty(&self) -> bool {
-        self.dives.is_empty()
-            && self.spirits.is_empty()
-            && self.projectiles.is_empty()
-            && self.rays.is_empty()
-            && self.novas.is_empty()
+        self.is_idle()
+    }
+
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            dives,
+            spirits,
+            projectiles,
+            rays,
+            novas,
+        } = self;
+        dives.is_empty()
+            && spirits.is_empty()
+            && projectiles.is_empty()
+            && rays.is_empty()
+            && novas.is_empty()
     }
 }
 

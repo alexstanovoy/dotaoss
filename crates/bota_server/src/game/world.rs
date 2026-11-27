@@ -504,7 +504,7 @@ world_tables! {
         /// Building tiers.
         pub tier: Tier;
         /// What is on each entity.
-        pub modifiers: Modifiers;
+        pub modifiers: Modifiers = tracked;
         /// The hook each entity that is one is flying.
         pub hook: Hook;
         /// What each entity that is an ability's mark shows.
@@ -546,7 +546,7 @@ world_tables! {
         /// Which seat owns an entity.
         pub owner: SlotId;
         /// Which hero a hero entity is.
-        pub hero: HeroId;
+        pub hero: HeroId = tracked;
         /// Which hero each entity that is an illusion shows as.
         pub illusion: crate::game::Illusion;
         /// The rune each entity that is one is.
@@ -556,7 +556,7 @@ world_tables! {
         /// What each entity carries.
         pub inventory: Inventory;
         /// What each entity can cast.
-        pub abilities: AbilityBook;
+        pub abilities: AbilityBook = tracked;
         /// The stack each entity that is a ground item holds.
         pub loot: Loot;
         /// Missiles in flight.
@@ -619,7 +619,8 @@ world_tables! {
         /// it stood when laid. None since the ground last changed.
         pub lane_routes: Option<[[Vec<bota_proto::Vec2>; 3]; 2]> = None;
         /// Reused stable entity snapshot for systems that mutate other world tables.
-        pub(crate) entity_scratch: Vec<Entity> = Vec::new();
+        pub(super) entity_scratch: crate::game::carriers::EntityScratch = crate::game::carriers::EntityScratch::new();
+        pub(super) carriers: crate::game::carriers::CarrierIndex = crate::game::carriers::CarrierIndex::new();
         /// Whether this tick's systems take the entities from the last slot
         /// down rather than from the first up. Drawn afresh every tick.
         pub(crate) backwards: bool = false;
@@ -679,8 +680,7 @@ impl World {
     /// Takes a reusable stable snapshot of all entities currently standing,
     /// in the order this tick takes them.
     pub(crate) fn take_entity_snapshot(&mut self) -> Vec<Entity> {
-        let mut entities = std::mem::take(&mut self.entity_scratch);
-        assert!(entities.is_empty());
+        let mut entities = self.entity_scratch.take();
         entities.extend(self.entities.iter());
         if self.backwards {
             entities.reverse();
@@ -689,15 +689,16 @@ impl World {
     }
 
     /// Returns a consumed entity snapshot for reuse by the next system.
-    pub(crate) fn recycle_entity_snapshot(&mut self, mut entities: Vec<Entity>) {
-        entities.clear();
-        assert!(self.entity_scratch.is_empty());
-        self.entity_scratch = entities;
+    pub(crate) fn recycle_entity_snapshot(&mut self, entities: Vec<Entity>) {
+        self.entity_scratch.recycle(entities);
     }
 
     /// Adds an entity carrying no components.
     pub fn spawn(&mut self) -> Entity {
-        self.entities.alloc()
+        let entity = self.entities.alloc();
+        self.carriers.reserve(entity.index());
+        self.entity_scratch.reserve(entity.index());
+        entity
     }
 
     /// Who an entity is set on, if it is set on anybody.
@@ -1659,6 +1660,8 @@ impl World {
         self.scan_facts(&mut events);
         self.neutral_crafting_facts(&mut events);
         self.tick_applied();
+        #[cfg(test)]
+        self.assert_carrier_index();
         events
     }
 
@@ -1699,116 +1702,7 @@ impl World {
         self.tick_item_wave_c();
         self.update_time_dilation();
         self.tick_modifiers();
-        self.tick_axe();
-        self.tick_earthshaker();
-        self.tick_witch_doctor();
-        self.tick_item_wave_d();
-        self.tick_item_wave_e();
-        self.tick_necrophos();
-        self.tick_sniper();
-        self.tick_tidehunter();
-        self.tick_viper();
-        self.tick_death_prophet();
-        self.tick_riki();
-        self.tick_slark();
-        self.tick_gyrocopter();
-        self.tick_razor();
-        self.tick_crystal_maiden();
-        self.tick_luna();
-        self.tick_wraith_king();
-        self.tick_juggernaut();
-        self.tick_data_ability_charges();
-        self.tick_phantom_assassin();
-        self.tick_shadow_shaman();
-        self.tick_mars();
-        self.tick_legion_commander();
-        self.tick_ursa();
-        self.tick_spirit_breaker();
-        self.tick_dazzle();
-        self.tick_undying();
-        self.tick_night_stalker();
-        self.tick_warlock();
-        self.tick_earth_spirit();
-        self.tick_visage();
-        self.tick_chaos_knight();
-        self.tick_ogre_magi();
-        self.tick_venomancer();
-        self.tick_bounty_hunter();
-        self.tick_abaddon();
-        self.tick_drow_ranger();
-        self.tick_lina();
-        self.tick_omniknight();
-        self.tick_vengefulspirit();
-        self.tick_jakiro();
-        self.tick_tusk();
-        self.tick_snapfire();
-        self.tick_dawnbreaker();
-        self.tick_primal_beast();
-        self.tick_dark_seer();
-        self.tick_huskar();
-        self.tick_medusa();
-        self.tick_centaur();
-        self.tick_bloodseeker();
-        self.tick_slardar();
-        self.tick_leshrac();
-        self.tick_bristleback();
-        self.tick_muerta();
-        self.tick_alchemist();
-        self.tick_windrunner();
-        self.tick_life_stealer();
-        self.tick_magnataur();
-        self.tick_nyx_assassin();
-        self.tick_ancient_apparition();
-        self.tick_disruptor();
-        self.tick_tiny();
-        self.tick_hoodwink();
-        self.tick_kunkka();
-        self.tick_sand_king();
-        self.tick_pugna();
-        self.tick_dark_willow();
-        self.tick_storm_spirit();
-        self.tick_doom_bringer();
-        self.tick_mirana();
-        self.tick_enigma();
-        self.tick_shredder();
-        self.tick_obsidian_destroyer();
-        self.tick_winter_wyvern();
-        self.tick_weaver();
-        self.tick_shadow_demon();
-        self.tick_faceless_void();
-        self.tick_furion();
-        self.tick_clinkz();
-        self.tick_rattletrap();
-        self.tick_bane();
-        self.tick_templar_assassin();
-        self.tick_puck();
-        self.tick_batrider();
-        self.tick_treant();
-        self.tick_enchantress();
-        self.tick_underlord();
-        self.tick_ability_charges();
-        self.tick_ember_spirit();
-        self.tick_void_spirit();
-        self.tick_phoenix();
-        self.tick_pangolier();
-        self.tick_marci();
-        self.tick_grimstroke();
-        self.tick_monkey_king();
-        self.tick_troll_warlord();
-        self.tick_phantom_lancer();
-        self.tick_terrorblade();
-        self.tick_naga_siren();
-        self.tick_lycan();
-        self.tick_beastmaster();
-        self.tick_broodmother();
-        self.tick_techies();
-        self.tick_tinker();
-        self.tick_kotl();
-        self.tick_elder_titan();
-        self.tick_ringmaster();
-        self.tick_largo();
-        self.tick_oracle();
-        self.tick_wisp();
+        self.step_kit_effects();
         self.tick_neutral_items_rt();
         self.tick_rune_regeneration();
         self.tick_hooks();

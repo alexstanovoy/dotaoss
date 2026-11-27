@@ -12,6 +12,7 @@ use bota_proto::{
     UnitKind, Vec2,
 };
 
+use crate::game::carriers::Carrier;
 use crate::game::{
     Entity, Event, EventVisibility, HeldRune, Modifier, Purpose, Rune, Transform, Visibility,
     World, wire_id,
@@ -597,7 +598,10 @@ impl World {
     /// whose wearer is full in both pools: the rune is over "upon
     /// replenishing 100% max health and max mana" [LIQ Runes].
     pub(crate) fn tick_rune_regeneration(&mut self) {
-        let entities = self.take_entity_snapshot();
+        let entities = self.snapshot_carrier(
+            Carrier::Effect(bota_proto::EffectId::RUNE_REGENERATION),
+            self.backwards,
+        );
         for entity in entities.iter().copied() {
             let full = self
                 .stats

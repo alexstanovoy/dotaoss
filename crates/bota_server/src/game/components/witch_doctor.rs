@@ -52,6 +52,16 @@ pub struct WitchDoctorState {
     pub cask_bounces: Vec<CaskBounce>,
 }
 
+impl WitchDoctorState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            death_wards,
+            cask_bounces,
+        } = self;
+        death_wards.is_empty() && cask_bounces.is_empty()
+    }
+}
+
 impl StateHash for WitchDoctorState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if !self.death_wards.is_empty() {

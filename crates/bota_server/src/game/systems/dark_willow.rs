@@ -100,6 +100,23 @@ pub struct DarkWillowState {
     pub terrorizes: Vec<TerrorizeFlight>,
 }
 
+
+impl DarkWillowState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            brambles,
+            shadow_realms,
+            cursed_crowns,
+            bedlams,
+            terrorizes,
+        } = self;
+        brambles.is_empty()
+            && shadow_realms.is_empty()
+            && cursed_crowns.is_empty()
+            && bedlams.is_empty()
+            && terrorizes.is_empty()
+    }
+}
 impl World {
     /// Fountain destination when `entity` is feared by Dark Willow's Terrorize.
     pub(crate) fn terrorize_flee_pos(&self, entity: Entity) -> Option<Vec2> {

@@ -82,6 +82,21 @@ pub struct Wave5aState {
 }
 
 impl Wave5aState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            phantasm_splits,
+            armageddon_speeds,
+            armageddon_ready,
+            armageddon_charges,
+            multicasts,
+        } = self;
+        phantasm_splits.is_empty()
+            && armageddon_speeds.is_empty()
+            && armageddon_ready.is_empty()
+            && armageddon_charges.is_empty()
+            && multicasts.is_empty()
+    }
+
     pub fn clear_for(&mut self, unit: Entity) {
         self.phantasm_splits.retain(|s| s.caster != unit);
         self.armageddon_speeds.retain(|s| s.unit != unit);

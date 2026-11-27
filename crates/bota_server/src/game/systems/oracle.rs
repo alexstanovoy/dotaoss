@@ -90,6 +90,23 @@ pub struct OracleState {
     pub constant_purge_targets: Vec<Entity>,
 }
 
+
+impl OracleState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            channels,
+            rain_zones,
+            false_promises,
+            decks,
+            constant_purge_targets,
+        } = self;
+        channels.is_empty()
+            && rain_zones.is_empty()
+            && false_promises.is_empty()
+            && decks.is_empty()
+            && constant_purge_targets.is_empty()
+    }
+}
 /// Maps a Diviner's Deck card index (`0..5`) to its registered `EffectId`.
 #[must_use]
 pub const fn deck_card_effect(card: u8) -> EffectId {

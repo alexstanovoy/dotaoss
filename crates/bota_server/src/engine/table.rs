@@ -1,6 +1,6 @@
 //! Component storage: one table per kind of component.
 
-use crate::engine::{Entity, Generation};
+use crate::engine::{Entity, Generation, INITIAL_SLOT_CAPACITY, Index, SlotBits};
 
 /// One slot's worth of a component.
 #[derive(Clone)]
@@ -23,6 +23,7 @@ pub struct Table<T> {
     /// One entry per slot the table has ever been written for, indexed by
     /// [`Entity::index`]. `None` where nothing was ever written.
     slots: Vec<Option<Slot<T>>>,
+    changes: Option<SlotBits>,
 }
 
 impl<T> Default for Table<T> {
@@ -34,13 +35,49 @@ impl<T> Default for Table<T> {
 impl<T> Table<T> {
     /// A table holding nothing.
     pub fn new() -> Self {
-        Self { slots: Vec::new() }
+        Self {
+            slots: Vec::new(),
+            changes: None,
+        }
+    }
+
+    /// Tracks slots exposed for mutation so derived indexes can read the final rows.
+    pub(crate) fn tracked() -> Self {
+        Self {
+            changes: Some(SlotBits::with_capacity(INITIAL_SLOT_CAPACITY)),
+            ..Self::new()
+        }
+    }
+
+    pub(crate) fn changed_slots(&self) -> impl Iterator<Item = Index> + '_ {
+        self.changes
+            .iter()
+            .filter(|bits| !bits.is_empty())
+            .flat_map(SlotBits::ones)
+    }
+
+    pub(crate) fn clear_changes(&mut self) {
+        if let Some(changes) = &mut self.changes {
+            changes.clear();
+        }
+    }
+
+    pub(crate) fn mark_changed(&mut self, entity: Entity) {
+        Self::mark(&mut self.changes, entity.index());
+    }
+
+    fn mark(changes: &mut Option<SlotBits>, slot: Index) {
+        if let Some(changes) = changes {
+            changes.reserve_slots(slot.0 as usize + 1);
+            changes.set(slot, true);
+        }
     }
 
     /// Gives the entity this component, returning what it held before.
     ///
     /// Anything left in the slot by an earlier tenant is dropped.
     pub fn insert(&mut self, entity: Entity, value: T) -> Option<T> {
+        self.mark_changed(entity);
         let index = entity.index().0 as usize;
         if index >= self.slots.len() {
             self.slots.resize_with(index + 1, || None);
@@ -72,6 +109,7 @@ impl<T> Table<T> {
         {
             return None;
         }
+        Self::mark(&mut self.changes, entity.index());
         slot.take().map(|held| held.value)
     }
 
@@ -84,11 +122,16 @@ impl<T> Table<T> {
     /// The entity's component, if it has one.
     pub fn get_mut(&mut self, entity: Entity) -> Option<&mut T> {
         let held = self.slots.get_mut(entity.index().0 as usize)?.as_mut()?;
-        (held.generation == entity.generation()).then_some(&mut held.value)
+        if held.generation != entity.generation() {
+            return None;
+        }
+        Self::mark(&mut self.changes, entity.index());
+        Some(&mut held.value)
     }
 
     /// The entity's component, inserting `open()` if absent or stale from an earlier generation.
     pub fn get_or_insert_with(&mut self, entity: Entity, open: impl FnOnce() -> T) -> &mut T {
+        self.mark_changed(entity);
         let index = entity.index().0 as usize;
         if index >= self.slots.len() {
             self.slots.resize_with(index + 1, || None);

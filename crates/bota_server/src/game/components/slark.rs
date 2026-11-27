@@ -47,6 +47,15 @@ pub struct SlarkState {
 }
 
 impl SlarkState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            shrouds,
+            barracudas,
+            pounce_charges,
+        } = self;
+        shrouds.is_empty() && barracudas.is_empty() && pounce_charges.is_empty()
+    }
+
     pub fn barracuda_mut(&mut self, unit: Entity) -> &mut BarracudaTracker {
         let pos = self
             .barracudas

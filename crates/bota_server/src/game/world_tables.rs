@@ -12,6 +12,9 @@
 /// proven to move the fingerprint when it changes. `state` and `scratch` fields start from their
 /// initialiser, which may name the fields before it.
 macro_rules! world_tables {
+    (@table $init:ident) => { $crate::engine::Table::$init() };
+    (@table) => { $crate::engine::Table::new() };
+
     (
         $(#[$meta:meta])*
         pub struct World;
@@ -25,7 +28,7 @@ macro_rules! world_tables {
         }
 
         tables {
-            $($(#[$tm:meta])* $tvis:vis $tname:ident : $comp:ty;)*
+            $($(#[$tm:meta])* $tvis:vis $tname:ident : $comp:ty $(= $tinit:ident)?;)*
         }
 
         derived {
@@ -53,7 +56,7 @@ macro_rules! world_tables {
                 World {
                     $($sname,)*
                     $($bname: $crate::engine::Table::new(),)*
-                    $($tname: $crate::engine::Table::new(),)*
+                    $($tname: world_tables!(@table $($tinit)?),)*
                     $($dname: $crate::engine::Table::new(),)*
                     $($xname,)*
                 }

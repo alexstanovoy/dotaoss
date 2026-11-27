@@ -45,6 +45,16 @@ pub struct RikiState {
     pub tricks: Vec<TricksChannel>,
 }
 
+impl RikiState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            smoke_clouds,
+            tricks,
+        } = self;
+        smoke_clouds.is_empty() && tricks.is_empty()
+    }
+}
+
 impl StateHash for RikiState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if !self.smoke_clouds.is_empty() {

@@ -114,6 +114,23 @@ pub struct MiranaState {
     pub moonlight: Vec<MoonlightBuff>,
 }
 
+
+impl MiranaState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            arrows,
+            leaps,
+            leap_charges,
+            quiver_charges,
+            moonlight,
+        } = self;
+        arrows.is_empty()
+            && leaps.is_empty()
+            && leap_charges.is_empty()
+            && quiver_charges.is_empty()
+            && moonlight.is_empty()
+    }
+}
 impl World {
     /// Q — Starstorm: calls down Magical meteors on all visible enemies in `starfall_radius`
     /// (hitting BKB'd enemies per 7.42), plus a secondary meteor for `secondary_starfall_damage_percent`%

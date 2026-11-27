@@ -57,3 +57,14 @@ pub struct BloodseekerState {
     pub ruptures: Vec<RuptureTrack>,
     pub thirst_lingers: Vec<ThirstLinger>,
 }
+
+impl BloodseekerState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            rites,
+            ruptures,
+            thirst_lingers,
+        } = self;
+        rites.is_empty() && ruptures.is_empty() && thirst_lingers.is_empty()
+    }
+}

@@ -67,6 +67,17 @@ pub struct TrollWarlordState {
     pub trance_units: Vec<BattleTranceLock>,
 }
 
+
+impl TrollWarlordState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            fervor_targets,
+            axes,
+            trance_units,
+        } = self;
+        fervor_targets.is_empty() && axes.is_empty() && trance_units.is_empty()
+    }
+}
 impl World {
     pub(crate) fn is_troll_melee(&self, unit: Entity) -> bool {
         self.has_effect(unit, EffectId::TROLL_MELEE_STANCE)

@@ -14,6 +14,7 @@ use bota_core::{
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::{Specimen, StateHash};
+use crate::game::carriers::Carrier;
 use crate::game::{
     CooldownAdjust, Entity, Hit, InstantAttackSpec, Landed, Modifier, RemovalReason, World,
 };
@@ -39,6 +40,13 @@ pub struct NothlProjectionLink {
 #[state_hash(ext = 0xa4)]
 pub struct DazzleState {
     pub projections: Vec<NothlProjectionLink>,
+}
+
+impl DazzleState {
+    pub fn is_idle(&self) -> bool {
+        let Self { projections } = self;
+        projections.is_empty()
+    }
 }
 
 #[inline]
@@ -895,7 +903,8 @@ impl World {
     /// Ticks Shallow Grave dynamic missing-HP heal amplification and Nothl Projection tether
     /// leash pull, soul glide return, and Through the Realm body pull.
     pub(crate) fn tick_dazzle(&mut self) {
-        let entities = self.take_entity_snapshot();
+        let entities =
+            self.snapshot_carrier(Carrier::Effect(EffectId::SHALLOW_GRAVE), self.backwards);
         for entity in entities.iter().copied() {
             if !self.alive(entity) {
                 continue;

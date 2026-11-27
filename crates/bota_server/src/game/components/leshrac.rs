@@ -82,9 +82,16 @@ pub struct LeshracState {
 
 impl LeshracState {
     pub fn is_empty(&self) -> bool {
-        self.split_earths.is_empty()
-            && self.edicts.is_empty()
-            && self.chains.is_empty()
-            && self.pulse_novas.is_empty()
+        self.is_idle()
+    }
+
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            split_earths,
+            edicts,
+            chains,
+            pulse_novas,
+        } = self;
+        split_earths.is_empty() && edicts.is_empty() && chains.is_empty() && pulse_novas.is_empty()
     }
 }

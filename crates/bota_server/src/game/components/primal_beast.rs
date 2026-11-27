@@ -130,12 +130,23 @@ pub struct PrimalBeastState {
 }
 
 impl PrimalBeastState {
-    #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.onslaughts.is_empty()
-            && self.tramples.is_empty()
-            && self.uproar_waves.is_empty()
-            && self.rocks.is_empty()
-            && self.pulverizes.is_empty()
+        self.is_idle()
+    }
+
+    #[must_use]
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            onslaughts,
+            tramples,
+            uproar_waves,
+            rocks,
+            pulverizes,
+        } = self;
+        onslaughts.is_empty()
+            && tramples.is_empty()
+            && uproar_waves.is_empty()
+            && rocks.is_empty()
+            && pulverizes.is_empty()
     }
 }

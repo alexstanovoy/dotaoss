@@ -142,6 +142,25 @@ pub struct KunkkaState {
     pub rum_pools: Vec<RumPool>,
 }
 
+
+impl KunkkaState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            torrents,
+            x_marks,
+            tidal_waves,
+            ghostships,
+            cannonballs,
+            rum_pools,
+        } = self;
+        torrents.is_empty()
+            && x_marks.is_empty()
+            && tidal_waves.is_empty()
+            && ghostships.is_empty()
+            && cannonballs.is_empty()
+            && rum_pools.is_empty()
+    }
+}
 fn unit_dir(from: Vec2, to: Vec2, fallback: Angle) -> Vec2 {
     if to == from {
         point_ahead(Vec2::ZERO, fallback, Fixed::ONE)

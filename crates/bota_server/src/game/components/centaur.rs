@@ -61,3 +61,14 @@ pub struct CentaurState {
     pub stampedes: Vec<StampedeActive>,
     pub carts: Vec<CentaurCart>,
 }
+
+impl CentaurState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            stomps,
+            stampedes,
+            carts,
+        } = self;
+        stomps.is_empty() && stampedes.is_empty() && carts.is_empty()
+    }
+}

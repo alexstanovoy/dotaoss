@@ -143,6 +143,25 @@ pub struct TreantState {
     pub guise_grace: Vec<GuiseGrace>,
 }
 
+impl TreantState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            vine_casts,
+            eyes,
+            eye_charges,
+            living_armor_blocks,
+            leech_pulses,
+            guise_grace,
+        } = self;
+        vine_casts.is_empty()
+            && eyes.is_empty()
+            && eye_charges.is_empty()
+            && living_armor_blocks.is_empty()
+            && leech_pulses.is_empty()
+            && guise_grace.is_empty()
+    }
+}
+
 impl StateHash for TreantState {
     fn state_hash(&self, h: &mut Fnv) {
         if !self.vine_casts.is_empty() {

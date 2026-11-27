@@ -90,6 +90,21 @@ pub struct DeathProphetState {
 }
 
 impl DeathProphetState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            spirits,
+            silence_orbs,
+            charges,
+            siphons,
+            exorcisms,
+        } = self;
+        spirits.is_empty()
+            && silence_orbs.is_empty()
+            && charges.is_empty()
+            && siphons.is_empty()
+            && exorcisms.is_empty()
+    }
+
     /// Syncs max charges and ticks recharge for `(owner, ability)`.
     /// Returns `true` when the ability recovers from 0 charges to 1 (unblocking cast cooldown).
     pub fn tick_charge(

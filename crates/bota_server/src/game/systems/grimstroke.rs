@@ -134,6 +134,29 @@ pub struct GrimstrokeState {
     pub reflected_dark_portrait: bool,
 }
 
+impl GrimstrokeState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            strokes,
+            phantoms,
+            swells,
+            soulbinds,
+            portraits,
+            duplicating_soulbind,
+            soulbind_bonus_amp_bp,
+            reflected_dark_portrait,
+        } = self;
+        strokes.is_empty()
+            && phantoms.is_empty()
+            && swells.is_empty()
+            && soulbinds.is_empty()
+            && portraits.is_empty()
+            && !*duplicating_soulbind
+            && *soulbind_bonus_amp_bp == 0
+            && !*reflected_dark_portrait
+    }
+}
+
 impl StateHash for GrimstrokeState {
     fn state_hash(&self, fnv: &mut Fnv) {
         assert!(

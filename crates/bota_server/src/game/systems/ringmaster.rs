@@ -172,16 +172,32 @@ pub struct RingmasterState {
 
 impl RingmasterState {
     pub fn is_empty(&self) -> bool {
-        self.channels.is_empty()
-            && self.boxes.is_empty()
-            && self.daggers.is_empty()
-            && self.spotlights.is_empty()
-            && self.wheels.is_empty()
-            && self.charges.is_empty()
-            && self.souvenirs.is_empty()
-            && self.unicycles.is_empty()
-            && self.mirror_splits.is_empty()
-            && self.tonics.is_empty()
+        self.is_idle()
+    }
+
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            channels,
+            boxes,
+            daggers,
+            spotlights,
+            wheels,
+            charges,
+            souvenirs,
+            unicycles,
+            mirror_splits,
+            tonics,
+        } = self;
+        channels.is_empty()
+            && boxes.is_empty()
+            && daggers.is_empty()
+            && spotlights.is_empty()
+            && wheels.is_empty()
+            && charges.is_empty()
+            && souvenirs.is_empty()
+            && unicycles.is_empty()
+            && mirror_splits.is_empty()
+            && tonics.is_empty()
     }
 }
 
@@ -1439,7 +1455,7 @@ impl World {
     // -------------------------------------------------------------------------
 
     pub(crate) fn tick_ringmaster(&mut self) {
-        if self.ringmaster.is_empty() {
+        if self.ringmaster.is_idle() {
             return;
         }
         self.tick_ringmaster_charges();

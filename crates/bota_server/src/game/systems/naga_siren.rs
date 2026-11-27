@@ -46,6 +46,23 @@ pub struct NagaSirenState {
     pub nets: Vec<(Entity, Entity)>,
 }
 
+
+impl NagaSirenState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            splits,
+            illusions,
+            rip_tide_hits,
+            song_casters,
+            nets,
+        } = self;
+        splits.is_empty()
+            && illusions.is_empty()
+            && rip_tide_hits.is_empty()
+            && song_casters.is_empty()
+            && nets.is_empty()
+    }
+}
 impl World {
     fn naga_heal_with_restoration(&mut self, caster: Entity, target: Entity, amount: Fixed) {
         if amount <= Fixed::ZERO || !self.alive(target) {

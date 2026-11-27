@@ -48,6 +48,17 @@ pub struct ObsidianDestroyerState {
     pub prisons: Vec<AstralPrison>,
 }
 
+
+impl ObsidianDestroyerState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            scepter_cd,
+            mana_steals,
+            prisons,
+        } = self;
+        scepter_cd.is_empty() && mana_steals.is_empty() && prisons.is_empty()
+    }
+}
 impl World {
     fn valid_arcane_orb_target(&self, on: Entity) -> bool {
         self.kind

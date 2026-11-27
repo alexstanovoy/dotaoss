@@ -92,6 +92,18 @@ pub struct BeastmasterState {
     pub thunderhides: Vec<ThunderhideClock>,
 }
 
+
+impl BeastmasterState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            axes,
+            eggs,
+            raptors,
+            thunderhides,
+        } = self;
+        axes.is_empty() && eggs.is_empty() && raptors.is_empty() && thunderhides.is_empty()
+    }
+}
 /// Evaluates a quadratic Bezier curve `B(t)` at `t = num / den` in fixed-point world coords.
 fn bezier_point(p0: Vec2, p1: Vec2, p2: Vec2, num: i64, den: i64) -> Vec2 {
     let u = den - num;

@@ -128,3 +128,24 @@ pub struct EarthSpiritState {
     pub petrifies: Vec<PetrifyState>,
     pub magnetize: Vec<MagnetizeClock>,
 }
+
+impl EarthSpiritState {
+    pub fn is_idle(&self) -> bool {
+        // Stone identifiers are issued on cast.
+        let Self {
+            next_stone_id: _,
+            stones,
+            kicks,
+            rolls,
+            pulls,
+            petrifies,
+            magnetize,
+        } = self;
+        stones.is_empty()
+            && kicks.is_empty()
+            && rolls.is_empty()
+            && pulls.is_empty()
+            && petrifies.is_empty()
+            && magnetize.is_empty()
+    }
+}

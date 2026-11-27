@@ -136,6 +136,18 @@ pub struct WispState {
     pub tether_attacking: bool,
 }
 
+
+impl WispState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            tethers,
+            spirits,
+            relocates,
+            tether_attacking,
+        } = self;
+        tethers.is_empty() && spirits.is_empty() && relocates.is_empty() && !*tether_attacking
+    }
+}
 fn tether_share(amount: Fixed, percent: i32) -> Fixed {
     Fixed {
         raw: (i64::from(amount.raw) * i64::from(percent) / 100).clamp(0, i64::from(i32::MAX))
