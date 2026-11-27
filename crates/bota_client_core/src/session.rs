@@ -483,11 +483,16 @@ impl ClientSession {
     /// 1. Validates the incoming snapshot; when `O::MODIFIES_VIEW` is `true`, calls
     ///    [`Observer::prepare`] on a mutable copy and re-validates reshaped bounds and sorting;
     ///    when `false`, [`Observer::prepare`] is skipped without cloning the [`Arc`].
-    /// 2. Resets team-scoped caches if `viewer` changed, then checks position deltas.
+    /// 2. Checks position deltas against the tracks of the same viewer.
     /// 3. Calls [`Observer::before_snapshot`] while [`Self::current`] still holds the previous view.
-    /// 4. Delivers each `skipped_ticks` batch to [`Observer::on_events`] (`EventSource::Skipped`).
+    /// 4. Resets team-scoped caches if `viewer` changed, then calls [`Observer::on_events`]
+    ///    before folding each `skipped_ticks` batch.
     /// 5. Folds tracks, memory, missiles, waits, and item uses, then updates [`Self::current`].
     /// 6. Calls [`Observer::after_snapshot`] with [`Self::current`] pointing to the new snapshot.
+    ///
+    /// Validation and errors from `prepare` or `before_snapshot` leave the session unchanged.
+    /// Errors from later observer hooks preserve the work already folded, including the new
+    /// snapshot if `after_snapshot` fails.
     pub fn ingest_shared_snapshot<O: Observer>(
         &mut self,
         mut view: Arc<WorldView>,
@@ -542,12 +547,14 @@ impl ClientSession {
             .current
             .as_ref()
             .is_some_and(|prev| prev.viewer != view.viewer);
+        if !viewer_changed {
+            validate::position_deltas(self.tracks.all(), &view)?;
+        }
+        obs.before_snapshot(self, &view)
+            .map_err(IngestError::Observer)?;
         if viewer_changed {
             self.reset_viewer_caches(&view);
         }
-        validate::position_deltas(self.tracks.all(), &view)?;
-        obs.before_snapshot(self, &view)
-            .map_err(IngestError::Observer)?;
         for skipped in &view.skipped_ticks {
             obs.on_events(self, skipped.tick, &skipped.events, EventSource::Skipped)
                 .map_err(IngestError::Observer)?;
@@ -1347,6 +1354,78 @@ mod shared_and_resume_tests {
             &shared,
             session.current_arc().expect("current")
         ));
+    }
+
+    #[test]
+    fn rejected_viewer_switch_keeps_the_previous_snapshot_and_tracks() {
+        struct Reject;
+        impl Observer for Reject {
+            type Error = &'static str;
+            const MODIFIES_VIEW: bool = false;
+
+            fn before_snapshot(
+                &mut self,
+                _: &ClientSession,
+                _: &WorldView,
+            ) -> Result<(), Self::Error> {
+                Err("snapshot rejected")
+            }
+        }
+
+        let mut session = ClientSession::spectator(test_statics(), SessionOptions::default());
+        let hero = unit_row(1, UnitKind::Hero, 600);
+        let previous = Arc::new(view_at(1, vec![hero.clone()]));
+        session
+            .ingest_shared_snapshot(Arc::clone(&previous), &mut ())
+            .expect("initial snapshot");
+        let next = WorldView {
+            tick: 2,
+            viewer: None,
+            ..(*previous).clone()
+        };
+        assert!(matches!(
+            session.ingest_snapshot(next, &mut Reject),
+            Err(IngestError::Observer("snapshot rejected"))
+        ));
+        assert!(Arc::ptr_eq(session.current_arc().unwrap(), &previous));
+        assert_eq!(session.team(), Team::Radiant);
+        assert_eq!(
+            session.entity(hero.id).map(|track| &track.unit),
+            Some(&hero)
+        );
+    }
+
+    #[test]
+    fn malformed_position_delta_keeps_the_previous_snapshot_and_tracks() {
+        struct MoveOutsideMap;
+        impl Observer for MoveOutsideMap {
+            type Error = core::convert::Infallible;
+
+            fn prepare(&mut self, view: &mut WorldView) -> Result<(), Self::Error> {
+                view.units[0].pos.x = Fixed { raw: i32::MIN };
+                Ok(())
+            }
+        }
+
+        let mut session = ClientSession::spectator(test_statics(), SessionOptions::default());
+        let hero = unit_row(1, UnitKind::Hero, 600);
+        let previous = Arc::new(view_at(1, vec![hero.clone()]));
+        session
+            .ingest_shared_snapshot(Arc::clone(&previous), &mut ())
+            .expect("initial snapshot");
+        let next = view_at(2, vec![hero.clone()]);
+        assert!(matches!(
+            session.ingest_snapshot(next, &mut MoveOutsideMap),
+            Err(IngestError::Session(SessionError::PositionDeltaOverflow(id))) if id == hero.id
+        ));
+        assert!(Arc::ptr_eq(session.current_arc().unwrap(), &previous));
+        assert_eq!(
+            session.entity(hero.id).map(|track| &track.unit),
+            Some(&hero)
+        );
+        session
+            .ingest_snapshot(view_at(2, vec![hero]), &mut ())
+            .expect("the original tick is still available");
     }
 
     #[test]
