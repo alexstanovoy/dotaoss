@@ -339,10 +339,10 @@ const fn name(name: u32) -> EntityId {
 /// illusions, in slot order.
 fn disguises(world: &World) -> Vec<Disguise> {
     let mut disguised: Vec<Disguise> = Vec::new();
-    for entity in world.entities.iter() {
-        let Some(illusion) = world.illusion.get(entity) else {
+    for (entity, illusion) in world.illusion.iter() {
+        if !world.entities.contains(entity) {
             continue;
-        };
+        }
         let Some(&team) = world.team.get(illusion.of) else {
             continue;
         };

@@ -1861,9 +1861,11 @@ impl World {
     /// Whether `team` sees `hero` or any same-team standing illusion of `hero`.
     pub(crate) fn shows_hero_or_illusion(&self, team: Team, hero: Entity) -> bool {
         self.shows(team, hero)
-            || self.entities.iter().any(|entity| {
-                self.shows_as(entity) == hero
+            || self.illusion.iter().any(|(entity, illusion)| {
+                illusion.of == hero
+                    && self.entities.contains(entity)
                     && self.team.get(entity) == self.team.get(hero)
+                    && self.shows_as(entity) == hero
                     && self.shows(team, entity)
             })
     }

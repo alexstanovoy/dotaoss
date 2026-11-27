@@ -139,30 +139,14 @@ impl World {
     }
 
     fn project_players(&self, viewer: Option<Team>, players: &mut Vec<PlayerView>) {
-        let disguised = self.disguised();
         for (index, seat) in self.seats.iter().enumerate() {
             if let Some(previous) = players.get_mut(index) {
-                *previous = self.project_player(viewer, seat, &disguised, previous.stash.take());
+                *previous = self.project_player(viewer, seat, previous.stash.take());
             } else {
-                players.push(self.project_player(viewer, seat, &disguised, None));
+                players.push(self.project_player(viewer, seat, None));
             }
         }
         players.truncate(self.seats.len());
-    }
-
-    /// Every hero with same-team illusions of it standing.
-    fn disguised(&self) -> Vec<Entity> {
-        let mut heroes: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter_map(|entity| {
-                let illusion = self.illusion.get(entity)?;
-                (self.team.get(entity) == self.team.get(illusion.of)).then_some(illusion.of)
-            })
-            .collect();
-        heroes.sort_unstable();
-        heroes.dedup();
-        heroes
     }
 
     /// One seat as a viewer is told of it. Which unit is the hero is kept
@@ -174,7 +158,6 @@ impl World {
         &self,
         viewer: Option<Team>,
         seat: &Seat,
-        disguised: &[Entity],
         stash: Option<Vec<Option<bota_proto::ItemView>>>,
     ) -> PlayerView {
         let mana_rate = self.mana_cost_rate_of(seat.unit);
@@ -198,7 +181,8 @@ impl World {
             unit: seat
                 .unit
                 .filter(|&unit| {
-                    own || (!disguised.contains(&unit) && !self.mischief_disguises(viewer, unit))
+                    own || (!self.has_same_side_illusion(unit)
+                        && !self.mischief_disguises(viewer, unit))
                 })
                 .map(wire_id),
             level: shown.level,
@@ -234,6 +218,14 @@ impl World {
                 .and_then(|courier| self.inventory.get(courier))
                 .map(|bag| item_views(bag, mana_rate, &seat.item_clocks, self.tick)),
         }
+    }
+
+    fn has_same_side_illusion(&self, hero: Entity) -> bool {
+        self.illusion.iter().any(|(entity, illusion)| {
+            illusion.of == hero
+                && self.entities.contains(entity)
+                && self.team.get(entity) == self.team.get(hero)
+        })
     }
 
     fn project_sighting(
@@ -421,14 +413,11 @@ impl World {
                 return None;
             }
             let own = viewer.is_none_or(|team| team == seat.team);
-            let carried = seat.unit.is_some_and(|unit| {
-                units.iter().any(|shown| {
-                    self.of_wire(shown.id).is_some_and(|entity| {
-                        self.shows_as(entity) == unit && self.team.get(entity) == Some(&seat.team)
-                    })
-                })
-            });
-            if !own && !carried {
+            if !own
+                && !seat
+                    .unit
+                    .is_some_and(|unit| self.talent_body_carried(seat.team, unit, units))
+            {
                 return None;
             }
             let learnable = seat
@@ -453,6 +442,21 @@ impl World {
                 may_learn_attribute_bonus: own.then_some(attribute_bonus_learnable),
             })
         })
+    }
+
+    fn talent_body_carried(&self, team: Team, hero: Entity, units: &[UnitView]) -> bool {
+        let carried = |entity| {
+            self.team.get(entity) == Some(&team)
+                && self.shows_as(entity) == hero
+                && units
+                    .binary_search_by_key(&wire_id(entity), |shown| shown.id)
+                    .is_ok()
+        };
+        carried(hero)
+            || self
+                .illusion
+                .iter()
+                .any(|(entity, illusion)| illusion.of == hero && carried(entity))
     }
 
     /// Whether a viewer is shown an entity. `None` sees everything.
