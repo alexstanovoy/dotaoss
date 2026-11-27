@@ -2803,14 +2803,15 @@ const EFFECT_BUCKETS: usize = 32;
 #[derive(Clone, Copy)]
 struct IndexedModifier<'a> {
     held: &'a Modifier,
-    next: usize,
+    next: u32,
+    effect: EffectId,
 }
 
 struct WorkingModifiers<'a> {
     inline: [Option<IndexedModifier<'a>>; INLINE_MODIFIERS],
     len: usize,
     overflow: Vec<IndexedModifier<'a>>,
-    heads: [usize; EFFECT_BUCKETS],
+    heads: [u32; EFFECT_BUCKETS],
     slow_keep: i32,
     status_keep: i32,
     illusion_damage_keep: i32,
@@ -2865,10 +2866,11 @@ impl<'a> WorkingModifiers<'a> {
         working
     }
 
-    fn push(&mut self, held: &'a Modifier, tails: &mut [usize; EFFECT_BUCKETS]) {
-        let index = self.len + 1;
-        let bucket = Self::effect_bucket(held.kind.effect_id());
-        let previous = tails[bucket];
+    fn push(&mut self, held: &'a Modifier, tails: &mut [u32; EFFECT_BUCKETS]) {
+        let index = u32::try_from(self.len + 1).expect("modifier count fits an index");
+        let effect = held.kind.effect_id();
+        let bucket = Self::effect_bucket(effect);
+        let previous = tails[bucket] as usize;
         match previous {
             0 => self.heads[bucket] = index,
             1..=INLINE_MODIFIERS => {
@@ -2880,13 +2882,17 @@ impl<'a> WorkingModifiers<'a> {
             _ => self.overflow[previous - INLINE_MODIFIERS - 1].next = index,
         }
         tails[bucket] = index;
-        let entry = IndexedModifier { held, next: 0 };
+        let entry = IndexedModifier {
+            held,
+            next: 0,
+            effect,
+        };
         if self.len < INLINE_MODIFIERS {
             self.inline[self.len] = Some(entry);
         } else {
             self.overflow.push(entry);
         }
-        self.len = index;
+        self.len += 1;
     }
 
     fn iter(&self) -> impl Iterator<Item = &'a Modifier> + '_ {
@@ -2904,15 +2910,17 @@ impl<'a> WorkingModifiers<'a> {
     fn effect(&self, effect: EffectId) -> impl Iterator<Item = &'a Modifier> + '_ {
         let mut index = self.heads[Self::effect_bucket(effect)];
         std::iter::from_fn(move || {
-            let entry = match index {
+            let entry = match index as usize {
                 0 => return None,
-                1..=INLINE_MODIFIERS => self.inline[index - 1].expect("indexed modifier exists"),
-                _ => self.overflow[index - INLINE_MODIFIERS - 1],
+                index @ 1..=INLINE_MODIFIERS => {
+                    self.inline[index - 1].expect("indexed modifier exists")
+                }
+                index => self.overflow[index - INLINE_MODIFIERS - 1],
             };
             index = entry.next;
-            Some(entry.held)
+            Some(entry)
         })
-        .filter(move |held| held.kind.effect_id() == effect)
+        .filter_map(move |entry| (entry.effect == effect).then_some(entry.held))
     }
 
     const fn effect_bucket(effect: EffectId) -> usize {

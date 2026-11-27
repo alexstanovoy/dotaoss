@@ -100,16 +100,13 @@ impl World {
     pub(crate) fn temporary_sights(
         &self,
     ) -> impl Iterator<Item = (bota_proto::Team, bota_proto::Vec2, i32, bool)> + '_ {
-        let night = self.time_of_day().night;
+        let mut night = None;
         self.teleport_sights()
             .map(|(team, at, radius)| (team, at, radius, true))
             .chain(self.seats.iter().filter_map(move |seat| {
-                Some((
-                    seat.team,
-                    seat.reincarnating_at?,
-                    if night { 800 } else { 1800 },
-                    false,
-                ))
+                let at = seat.reincarnating_at?;
+                let night = *night.get_or_insert_with(|| self.time_of_day().night);
+                Some((seat.team, at, if night { 800 } else { 1800 }, false))
             }))
             .chain(self.spectral_path_sights())
             .chain(self.owned_zone_sights())

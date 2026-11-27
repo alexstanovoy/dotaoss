@@ -2299,12 +2299,13 @@ impl World {
                 .flat_map(|on_it| on_it.active())
                 .chain(journey.iter())
                 .filter(|held| !held.kind.seal_slow_suppressed(spell_immune))
-                .filter(|held| effect_def(held.kind.effect_id()).is_none_or(|def| !def.hidden))
-                .filter(|held| {
-                    !bota_core::control::is_taunt_effect(held.kind.effect_id())
-                        || self.taunt_source(held, debuff_immune).is_some()
-                })
-                .map(|held| self.project_effect(viewer, held)),
+                .filter_map(|held| {
+                    let id = held.kind.effect_id();
+                    (effect_def(id).is_none_or(|def| !def.hidden)
+                        && (!bota_core::control::is_taunt_effect(id)
+                            || self.taunt_source(held, debuff_immune).is_some()))
+                    .then(|| self.project_effect(viewer, held, id))
+                }),
         );
         let absorb = bota_proto::EffectId::REFRACTION_ABSORB;
         if let Some(first) = effects.iter().position(|effect| effect.id == absorb) {
@@ -2335,9 +2336,14 @@ impl World {
         assert!(effects.len() <= bota_core::rules::MAX_EFFECTS_PER_UNIT);
     }
 
-    fn project_effect(&self, viewer: Option<Team>, held: &crate::game::Modifier) -> EffectView {
+    fn project_effect(
+        &self,
+        viewer: Option<Team>,
+        held: &crate::game::Modifier,
+        id: bota_proto::EffectId,
+    ) -> EffectView {
         EffectView {
-            id: held.kind.effect_id(),
+            id,
             ticks_left: held.ticks_left,
             stacks: if self.disabled(held) {
                 Some(0)
@@ -2348,8 +2354,7 @@ impl World {
                 .source
                 .filter(|&by| {
                     self.carried(viewer, by)
-                        && (held.kind.effect_id() != bota_proto::EffectId::NAGA_EELSKIN
-                            || self.own_to(viewer, by))
+                        && (id != bota_proto::EffectId::NAGA_EELSKIN || self.own_to(viewer, by))
                 })
                 .map(wire_id),
             inflictor: held.inflictor,
