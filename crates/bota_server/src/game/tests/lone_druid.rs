@@ -3,7 +3,7 @@
 use bota_core::{ModifierKind, rules};
 use bota_proto::{
     AbilityId, AbilitySlot, Cheat, EffectId, Fixed, HeroId, ItemId, ItemSlot, Order, SlotId,
-    Target, Team, Vec2,
+    TalentSlot, Talents, Target, Team, Vec2,
 };
 
 use crate::game::{Command, Entity, HeroBodyRole, Hit, InventoryRole, Modifier, World, wire_id};
@@ -1277,4 +1277,233 @@ fn spirit_bear_drops_rapier_and_gem_on_death() {
         .expect("the bear's bag is kept");
     let held: Vec<ItemId> = kept.held().map(|stack| stack.id).collect();
     assert_eq!(held, [ItemId::BOOTS], "the rest waits for the next summon");
+}
+
+/// A druid at `level` with Entangle and Spirit Bear learned, and his bear.
+fn bear_at_level(level: u8) -> (HeroTestFixture, Entity) {
+    let mut fx = druid(2000);
+    learn(&mut fx, level, [1, 0, 0, 1, 0]);
+    let bear = cast_bear(&mut fx);
+    fx.step(2);
+    (fx, bear)
+}
+
+fn learned(slots: &[u8]) -> Talents {
+    slots.iter().fold(Talents::default(), |held, &slot| {
+        held.with(TalentSlot(slot))
+    })
+}
+
+/// The bear's book carries `npc_dota_lone_druid_bear1`'s eight talents, two a tier.
+#[test]
+fn the_bears_book_names_its_eight_talents_two_a_tier() {
+    let (fx, bear) = bear_at_level(1);
+    let book = fx.world.abilities.get(bear).expect("the bear's book");
+    let tree = [
+        "special_bonus_magic_resistance_10",
+        "special_bonus_movement_speed_15",
+        "special_bonus_armor_4",
+        "special_bonus_unique_lone_druid_spirit_bear_return_cd",
+        "special_bonus_hp_500",
+        "special_bonus_attack_damage_30",
+        "special_bonus_unique_lone_druid_spirit_bear_damage_against_entangled",
+        "special_bonus_unique_lone_druid_spirit_bear_demolish",
+    ];
+    for (slot, key) in (0u8..).zip(tree) {
+        assert_eq!(book.talent_key(TalentSlot(slot)), Some(key), "{slot}");
+    }
+    assert_eq!(fx.world.bear_talents(bear), Some(Talents::default()));
+}
+
+/// Each tier opens at the druid's talent level (10, 15, 20, 25), one talent of its two.
+#[test]
+fn the_bear_learns_each_tier_at_the_druids_talent_level() {
+    let (mut fx, bear) = bear_at_level(9);
+    assert!(!fx.world.can_learn_bear_talent(bear, TalentSlot(0)));
+    for (level, tier) in [(10, 0u8), (15, 1), (20, 2), (25, 3)] {
+        learn(&mut fx, level, [1, 0, 0, 1, 0]);
+        if tier < 3 {
+            let next = TalentSlot(2 * tier + 2);
+            assert!(
+                !fx.world.can_learn_bear_talent(bear, next),
+                "{next:?} waits"
+            );
+        }
+        assert!(fx.world.learn_bear_talent(bear, TalentSlot(2 * tier)));
+        let other = TalentSlot(2 * tier + 1);
+        assert!(
+            !fx.world.can_learn_bear_talent(bear, other),
+            "{other:?} waits"
+        );
+    }
+    assert_eq!(fx.world.bear_talents(bear), Some(learned(&[0, 2, 4, 6])));
+}
+
+/// What the bear learned stays with its slot: the bear summoned after its death wears it.
+#[test]
+fn the_bears_talents_outlive_its_death_and_come_back_with_the_next_summon() {
+    let (mut fx, bear) = bear_at_level(20);
+    assert!(fx.world.learn_bear_talent(bear, TalentSlot(4)));
+    kill(&mut fx, bear);
+    assert!(fx.world.spirit_bear_of(fx.hero).is_none());
+    assert!(
+        !fx.world.learn_bear_talent(bear, TalentSlot(0)),
+        "a dead bear learns nothing"
+    );
+    reset_cast(&mut fx.world, fx.hero, AbilityId::SPIRIT_BEAR);
+    let again = cast_bear(&mut fx);
+    assert_ne!(again, bear, "a new body");
+    assert_eq!(fx.world.bear_talents(again), Some(learned(&[4])));
+    let book = fx.world.abilities.get(again).expect("the bear's book");
+    assert!(book.has_talent_key("special_bonus_hp_500"));
+    assert!(!fx.world.can_learn_bear_talent(again, TalentSlot(4)));
+}
+
+/// The druid's tree and the bear's are learned apart, each through its own route.
+#[test]
+fn the_bears_tree_and_the_druids_are_learned_apart() {
+    let (mut fx, bear) = bear_at_level(10);
+    assert!(fx.world.learn_talent(fx.hero, TalentSlot(0)));
+    assert!(
+        fx.world.can_learn_bear_talent(bear, TalentSlot(0)),
+        "the druid's pick leaves the bear's tier open"
+    );
+    assert!(fx.world.learn_bear_talent(bear, TalentSlot(1)));
+    let druid_talents = fx.world.abilities.get(fx.hero).expect("book").talents;
+    assert_eq!(druid_talents, learned(&[0]));
+    assert_eq!(fx.world.bear_talents(bear), Some(learned(&[1])));
+    assert!(
+        !fx.world.learn_talent(bear, TalentSlot(0)),
+        "the hero route refuses the bear"
+    );
+    assert!(
+        !fx.world.learn_bear_talent(fx.hero, TalentSlot(0)),
+        "the bear route refuses the druid"
+    );
+}
+
+/// Return's talent: a 2.5 s channel, and a 0.2 s cooldown for double tapping.
+#[test]
+fn the_return_talent_channels_two_and_a_half_seconds_and_recharges_in_a_fifth() {
+    let (mut fx, bear) = bear_at_level(15);
+    let timing = |world: &World| {
+        let id = AbilityId::SPIRIT_BEAR_RETURN;
+        (
+            world.ability_duration(bear, id, 1),
+            world.ability_cooldown(bear, id, 1),
+        )
+    };
+    let second = rules::TICKS_PER_SECOND;
+    assert_eq!(timing(&fx.world), (3 * second, 30 * second));
+    assert!(fx.world.learn_bear_talent(bear, TalentSlot(3)));
+    assert_eq!(timing(&fx.world), (5 * second / 2, second / 5));
+    stand_by(&mut fx.world, bear, fx.mid + Vec2::from_ints(2500, 0));
+    let slot = slot_of(&fx.world, bear, AbilityId::SPIRIT_BEAR_RETURN);
+    let cast = Order::Cast {
+        slot,
+        target: Target::None,
+    };
+    order_bear(&mut fx.world, bear, cast);
+    fx.step(5 * second / 2 - 8);
+    assert!(!fx.pos(bear).within(fx.pos(fx.hero), rules::units(500)));
+    fx.step(12);
+    assert!(fx.pos(bear).within(fx.pos(fx.hero), rules::units(300)));
+}
+
+/// The bear's generic talents are stats of the bear's, none of the druid's.
+#[test]
+fn the_bears_hp_armor_and_resistance_talents_add_to_the_bear_alone() {
+    let (mut fx, bear) = bear_at_level(20);
+    let before = stats_of(&fx.world, bear);
+    let druid_before = stats_of(&fx.world, fx.hero);
+    for slot in [0, 2, 4] {
+        assert!(fx.world.learn_bear_talent(bear, TalentSlot(slot)));
+    }
+    fx.step(1);
+    let after = stats_of(&fx.world, bear);
+    assert_eq!(after.max_hp, before.max_hp + Fixed::from_int(500));
+    assert_eq!(after.armor, before.armor + Fixed::from_int(4));
+    assert!(after.magic_resist_bp > before.magic_resist_bp);
+    let druid_after = stats_of(&fx.world, fx.hero);
+    assert_eq!(druid_after.max_hp, druid_before.max_hp);
+    assert_eq!(druid_after.armor, druid_before.armor);
+}
+
+/// The other sides of the first and third tiers: fifteen speed and thirty damage.
+#[test]
+fn the_bears_speed_and_damage_talents_add_fifteen_speed_and_thirty_damage() {
+    let (mut fx, bear) = bear_at_level(20);
+    let before = stats_of(&fx.world, bear);
+    for slot in [1, 5] {
+        assert!(fx.world.learn_bear_talent(bear, TalentSlot(slot)));
+    }
+    fx.step(1);
+    let after = stats_of(&fx.world, bear);
+    assert_eq!(after.move_speed, before.move_speed + Fixed::from_int(15));
+    assert_eq!(after.damage, before.damage + 30);
+}
+
+/// What `target` loses over one step of a copy of `world`, with an attack of 100 by `by` on it.
+fn lost_in_a_step(world: &World, by: Option<Entity>, target: Entity) -> Fixed {
+    let mut world = world.clone();
+    let before = hp_of(&world, target);
+    if let Some(by) = by {
+        push_attack_hit(&mut world, by, target, 100);
+    }
+    world.step();
+    before - hp_of(&world, target)
+}
+
+/// What one bear attack of 100 takes off `target` in `world`, and nothing else.
+fn bear_blow(world: &World, bear: Entity, target: Entity) -> i32 {
+    hundredths(lost_in_a_step(world, Some(bear), target) - lost_in_a_step(world, None, target))
+}
+
+/// Demolish's talent takes its building bonus from 20% to 35%.
+#[test]
+fn the_demolish_talent_takes_the_building_bonus_to_thirty_five_percent() {
+    let (mut fx, bear) = bear_at_level(25);
+    let at = fx.mid + Vec2::from_ints(300, 300);
+    let barracks = fx
+        .world
+        .spawn_unit(&bota_core::BARRACKS_MELEE, Team::Dire, at);
+    fx.world.refresh_stats();
+    let without = bear_blow(&fx.world, bear, barracks);
+    assert!(fx.world.learn_bear_talent(bear, TalentSlot(7)));
+    let with = bear_blow(&fx.world, bear, barracks);
+    // Each bonus is a separate whole-point hit: 135 of the blow against 120.
+    assert!(
+        (with * 120 - without * 135).abs() <= 2 * 100 * 120,
+        "{with} / {without}"
+    );
+    assert!(with > without);
+}
+
+/// The entangled talent: the bear's attacks deal 15% more to an entangled unit, none more to
+/// one that is not, and none more without it.
+#[test]
+fn the_entangled_talent_adds_fifteen_percent_against_entangled_units() {
+    let (mut fx, bear) = bear_at_level(25);
+    let free = bear_blow(&fx.world, bear, fx.foe);
+    let mut plain = fx.world.clone();
+    assert!(fx.world.learn_bear_talent(bear, TalentSlot(6)));
+    assert_eq!(
+        bear_blow(&fx.world, bear, fx.foe),
+        free,
+        "the foe is not entangled"
+    );
+    for world in [&mut fx.world, &mut plain] {
+        for _ in 0..5 {
+            push_attack_hit(world, bear, fx.foe, 28);
+            world.step();
+        }
+        assert!(world.wears_effect(fx.foe, EffectId::LONE_DRUID_ENTANGLED));
+    }
+    let with = bear_blow(&fx.world, bear, fx.foe);
+    let without = bear_blow(&plain, bear, fx.foe);
+    assert!(
+        (with * 100 - without * 115).abs() <= 2 * 100 * 100,
+        "{with} / {without}"
+    );
+    assert!(with > without);
 }

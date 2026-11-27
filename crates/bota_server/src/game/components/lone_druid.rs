@@ -2,6 +2,8 @@
 //! bag, Entangle stack counters, the bear's recent-damage marks, and True Form runs.
 //! Contributes zero bytes to `World`'s state hash while idle.
 
+use bota_proto::Talents;
+
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, Inventory};
 
@@ -15,7 +17,7 @@ pub const MAX_ENTANGLE_COUNTERS: usize = 128;
 pub const MAX_TRUE_FORMS: usize = bota_proto::limits::MAX_SEATS;
 
 /// The Spirit Bear of one druid. The bear body comes and goes; its bag stays here while it is
-/// dead, so what it carried is waiting for the next summon.
+/// dead, so what it carried is waiting for the next summon, and so do the talents it learned.
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BearSlot {
     pub druid: Entity,
@@ -25,6 +27,17 @@ pub struct BearSlot {
     pub bag: Option<Inventory>,
     /// The tick the bag was put away, to catch item cooldowns up on the next summon.
     pub stashed_at: u32,
+    /// The slots of [`bota_core::heroes::lone_druid::SPIRIT_BEAR_TALENTS`] the bear learned:
+    /// the one record of them, which every body of the bear's wears.
+    #[state_hash(ext = 0x01)]
+    pub talents: Talents,
+}
+
+impl BearSlot {
+    /// Whether the slot still stands for anything: a body, a bag or a learned talent.
+    pub fn holds_anything(&self) -> bool {
+        self.bear.is_some() || self.bag.is_some() || self.talents != Talents::default()
+    }
 }
 
 /// Entangle stacks on one enemy, shared by the druid and the bear.

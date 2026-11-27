@@ -76,7 +76,43 @@ pub const SPIRIT_BEAR: AbilityDef =
 pub const TRUE_FORM: AbilityDef =
     ability_from_data(AbilityId::LONE_DRUID_TRUE_FORM, &data::LONE_DRUID_TRUE_FORM);
 
-/// `lone_druid_spirit_bear_return` from the hero script.
+/// The Spirit Bear's own talent tree: `npc_dota_lone_druid_bear1`'s `Ability10` to `Ability17`
+/// in [`bota_proto::TalentSlot`] order, each tier's odd `AbilityN` first, as the importer
+/// orders a hero's. The bear learns it on its own at its druid's talent levels, apart from the
+/// druid's tree.
+pub const SPIRIT_BEAR_TALENTS: [&str; 8] = [
+    "special_bonus_magic_resistance_10",
+    "special_bonus_movement_speed_15",
+    "special_bonus_armor_4",
+    RETURN_TALENT,
+    "special_bonus_hp_500",
+    "special_bonus_attack_damage_30",
+    ENTANGLED_TALENT,
+    DEMOLISH_TALENT,
+];
+
+const RETURN_TALENT: &str = "special_bonus_unique_lone_druid_spirit_bear_return_cd";
+const ENTANGLED_TALENT: &str =
+    "special_bonus_unique_lone_druid_spirit_bear_damage_against_entangled";
+const DEMOLISH_TALENT: &str = "special_bonus_unique_lone_druid_spirit_bear_demolish";
+/// The slots of [`SPIRIT_BEAR_TALENTS`] the bear's own values name.
+const ENTANGLED_SLOT: u8 = 6;
+const DEMOLISH_SLOT: u8 = 7;
+
+const _: () = {
+    use crate::item_data::str_eq;
+    assert!(str_eq(
+        SPIRIT_BEAR_TALENTS[ENTANGLED_SLOT as usize],
+        ENTANGLED_TALENT
+    ));
+    assert!(str_eq(
+        SPIRIT_BEAR_TALENTS[DEMOLISH_SLOT as usize],
+        DEMOLISH_TALENT
+    ));
+};
+
+/// `lone_druid_spirit_bear_return` from the hero script. Its channel and cooldown are values,
+/// so the bear's Return talent shortens them.
 pub const LONE_DRUID_SPIRIT_BEAR_RETURN: AbilityData = AbilityData {
     key: "lone_druid_spirit_bear_return",
     behavior: B::NO_TARGET.and(B::ROOT_DISABLES).and(B::CHANNELLED),
@@ -85,6 +121,18 @@ pub const LONE_DRUID_SPIRIT_BEAR_RETURN: AbilityData = AbilityData {
     channel: &[Ms::secs("3")],
     cooldown: &[Ms::secs("30")],
     mana: &[0],
+    values: &[
+        V::with(
+            "AbilityChannelTime",
+            &[D::of("3")],
+            &[(RETURN_TALENT, Bonus::Add(&[D::of("-0.5")]))],
+        ),
+        V::with(
+            "AbilityCooldown",
+            &[D::of("30")],
+            &[(RETURN_TALENT, Bonus::Set(&[D::of("0.2")]))],
+        ),
+    ],
     ..AbilityData::DEFAULT
 };
 
@@ -149,14 +197,28 @@ pub const LONE_DRUID_SPIRIT_BEAR_DEMOLISH: AbilityData = AbilityData {
     behavior: B::PASSIVE.and(B::NOT_LEARNABLE),
     max_level: 1,
     breakable: Some(true),
-    values: &[V::with(
-        "bonus_building_damage",
-        &[D::of("20")],
-        &[(
-            "special_bonus_unique_lone_druid_spirit_bear_demolish",
-            Bonus::Add(&[D::of("15")]),
-        )],
-    )],
+    values: &[
+        V::with(
+            "bonus_building_damage",
+            &[D::of("20")],
+            &[(DEMOLISH_TALENT, Bonus::Add(&[D::of("15")]))],
+        ),
+        V::with(
+            "bonus_damage_against_entangled",
+            &[D::of("0")],
+            &[(ENTANGLED_TALENT, Bonus::Add(&[D::of("15")]))],
+        ),
+    ],
+    ..AbilityData::DEFAULT
+};
+
+/// `special_bonus_hp_500` from `npc_abilities.txt`: a generic talent of the bear's tree that no
+/// imported hero's tree holds, so the shared talent table lacks it.
+pub const SPECIAL_BONUS_HP_500: AbilityData = AbilityData {
+    key: "special_bonus_hp_500",
+    behavior: B::PASSIVE,
+    max_level: 1,
+    values: &[V::plain("value", &[D::of("500")])],
     ..AbilityData::DEFAULT
 };
 
@@ -183,14 +245,17 @@ pub const LONE_DRUID_SAVAGE_ROAR_BEAR_DURATION: Lv =
 /// [`LONE_DRUID_SAVAGE_ROAR_BEAR`].
 pub const LONE_DRUID_SAVAGE_ROAR_BEAR_BONUS_SPEED: Lv =
     Lv::plain(LONE_DRUID_SAVAGE_ROAR_BEAR.value("bonus_speed"));
-/// Demolish's extra damage to buildings: the value of [`LONE_DRUID_SPIRIT_BEAR_DEMOLISH`], with
-/// a talent no tree of 6997 holds.
+/// Demolish's extra damage to buildings, in percent: a value of
+/// [`LONE_DRUID_SPIRIT_BEAR_DEMOLISH`] with the bear's own talent, read on the bear.
 pub const LONE_DRUID_SPIRIT_BEAR_DEMOLISH_BONUS: Lv = Lv::new(
     LONE_DRUID_SPIRIT_BEAR_DEMOLISH.value("bonus_building_damage"),
-    &[BonusRef::talent(
-        BonusRef::NO_SLOT,
-        "special_bonus_unique_lone_druid_spirit_bear_demolish",
-    )],
+    &[BonusRef::talent(DEMOLISH_SLOT, DEMOLISH_TALENT)],
+);
+/// The bear's extra damage to entangled units, in percent: none until the bear learns its
+/// talent, a value of [`LONE_DRUID_SPIRIT_BEAR_DEMOLISH`] read on the bear.
+pub const LONE_DRUID_SPIRIT_BEAR_ENTANGLED_BONUS: Lv = Lv::new(
+    LONE_DRUID_SPIRIT_BEAR_DEMOLISH.value("bonus_damage_against_entangled"),
+    &[BonusRef::talent(ENTANGLED_SLOT, ENTANGLED_TALENT)],
 );
 
 pub const SPIRIT_BEAR_RETURN: AbilityDef = ability_from_data(
@@ -254,12 +319,13 @@ const EFFECTS: &[EffectDef] = &[
     ),
 ];
 
-const EXTRA_ROWS: [&AbilityData; 5] = [
+const EXTRA_ROWS: [&AbilityData; 6] = [
     &LONE_DRUID_SPIRIT_BEAR_RETURN,
     &LONE_DRUID_SPIRIT_BEAR_ENTANGLE,
     &LONE_DRUID_SAVAGE_ROAR_BEAR,
     &LONE_DRUID_SPIRIT_BEAR_DEMOLISH,
     &LONE_DRUID_SPIRIT_BEAR_SPIRIT_LINK,
+    &SPECIAL_BONUS_HP_500,
 ];
 
 const ABILITY_DATA: [&AbilityData; data::ABILITY_ROWS.len() + EXTRA_ROWS.len()] = {
@@ -295,3 +361,54 @@ pub const HERO: HeroEntry = HeroEntry {
     data: &data::NPC_DOTA_HERO_LONE_DRUID,
     ability_data: &ABILITY_DATA,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{StatTalent, stat_talent};
+
+    /// Each of the bear's five generic talents is a stat the derive step adds.
+    #[test]
+    fn the_bears_generic_talents_resolve_to_their_stats() {
+        let generic = [
+            (0, StatTalent::MagicResistance(10)),
+            (1, StatTalent::MovementSpeed(15)),
+            (2, StatTalent::Armor(4)),
+            (4, StatTalent::Hp(500)),
+            (5, StatTalent::AttackDamage(30)),
+        ];
+        for (slot, stat) in generic {
+            assert_eq!(stat_talent(SPIRIT_BEAR_TALENTS[slot]), Some(stat), "{slot}");
+        }
+    }
+
+    /// Each of the bear's three unique talents is a bonus of a value of the bear's own rows.
+    #[test]
+    fn the_bears_unique_talents_are_read_by_its_own_values() {
+        let named = |key: &str, row: &AbilityData| {
+            row.values
+                .iter()
+                .any(|value| value.bonuses.iter().any(|(bonus, _)| *bonus == key))
+        };
+        let rows = [
+            &LONE_DRUID_SPIRIT_BEAR_RETURN,
+            &LONE_DRUID_SPIRIT_BEAR_DEMOLISH,
+        ];
+        for slot in [3, 6, 7] {
+            let key = SPIRIT_BEAR_TALENTS[slot];
+            assert!(stat_talent(key).is_none(), "{key}");
+            assert!(rows.iter().any(|row| named(key, row)), "{key}");
+        }
+        let demolish = LONE_DRUID_SPIRIT_BEAR_DEMOLISH_BONUS.bonus;
+        assert_eq!(demolish, [BonusRef::talent(7, SPIRIT_BEAR_TALENTS[7])]);
+        let entangled = LONE_DRUID_SPIRIT_BEAR_ENTANGLED_BONUS.bonus;
+        assert_eq!(entangled, [BonusRef::talent(6, SPIRIT_BEAR_TALENTS[6])]);
+    }
+
+    /// The bear's tree holds none of the druid's talents.
+    #[test]
+    fn the_bears_tree_shares_no_talent_with_the_druids() {
+        let druid = &data::NPC_DOTA_HERO_LONE_DRUID.talents;
+        assert!(SPIRIT_BEAR_TALENTS.iter().all(|key| !druid.contains(key)));
+    }
+}
