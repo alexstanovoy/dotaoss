@@ -208,6 +208,9 @@ fn assemble_once(
         })
         .filter(|(_, stack)| stack.owner == owner && !stack.for_sale && !stack.locked)
         .collect();
+    if held.is_empty() {
+        return false;
+    }
     for def in &ITEMS[..usize::from(catalogue.items()).min(ITEMS.len())] {
         let Some((spent, mode)) =
             def.recipes()

@@ -258,6 +258,11 @@ const _: () = {
             }
             other += 1;
         }
+        let mut charge = 0;
+        while charge < def.charge_recipes.len() {
+            assert!(!def.charge_recipes[charge].is_empty());
+            charge += 1;
+        }
         // A retired entry costs, builds and carries nothing.
         if def.retired {
             assert!(def.cost == 0 && def.components.is_empty() && def.ranged.is_none());
