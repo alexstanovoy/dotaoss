@@ -20,9 +20,29 @@ impl World {
         })
     }
 
+    /// Why a toggle of `held` may not go through now: turning a drafted
+    /// Shadow Poison's autocast off detonates its stacks, a cast of Release
+    /// that a stun, a silence or a hex refuses as it refuses any other.
+    pub(crate) fn toggle_refusal(
+        &self,
+        unit: Entity,
+        held: &crate::game::AbilityState,
+    ) -> Option<bota_proto::RejectReason> {
+        let releases =
+            held.id == AbilityId::SHADOW_POISON && held.auto_cast && self.drafted_kits.enabled;
+        let release = AbilityId::SHADOW_POISON_RELEASE;
+        (releases
+            && ability_def(release).is_none_or(|def| !self.cast_control_allows(unit, release, def)))
+        .then_some(bota_proto::RejectReason::Disabled)
+    }
+
     /// Toggles alt-cast / autocast on `slot` of `unit`.
     pub(crate) fn toggle_auto_cast(&mut self, unit: Entity, slot: usize) {
         let draft = self.drafted_kits.enabled;
+        let held = self.abilities.get(unit).and_then(|book| book.slot(slot));
+        if held.is_some_and(|held| self.toggle_refusal(unit, held).is_some()) {
+            return;
+        }
         if let Some(book) = self.abilities.get_mut(unit)
             && let Some(held) = book.slots.get_mut(slot)
             && ability_def(held.id).is_some_and(|def| def.alt_cast)

@@ -1533,7 +1533,7 @@ impl World {
         {
             return Err(RejectReason::NotCastable);
         }
-        Ok(())
+        self.toggle_refusal(unit, &ability).map_or(Ok(()), Err)
     }
 
     /// Whether a bag slot holds the Ward Dispenser an order would switch.

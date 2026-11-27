@@ -4748,3 +4748,127 @@ fn a_press_from_before_x_marks_return_appeared_is_refused_and_never_returns() {
     step_ticks(&mut world, 5);
     assert!(!world.has_active_x_mark(hero), "a fresh press returns");
 }
+
+/// A drafted Shadow Poison's stacks on a Sven beside its Weaver, its
+/// autocast on, ready to be released by turning it off: the world, the
+/// caster and the poisoned.
+fn poisoned_by_a_drafted_shadow_poison() -> (World, Entity, Entity) {
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::WEAVER,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: HeroId::SVEN,
+        },
+    ];
+    let kit = DraftedKit::from_picks(
+        SlotId(0),
+        [
+            AbilityId::SHADOW_POISON,
+            AbilityId::DISRUPTION,
+            AbilityId::FROSTBITE,
+        ],
+        AbilityId::TIME_LAPSE,
+    );
+    let foe_kit = DraftedKit::from_picks(
+        SlotId(1),
+        [
+            AbilityId::STORM_BOLT,
+            AbilityId::GREAT_CLEAVE,
+            AbilityId::WARCRY,
+        ],
+        AbilityId::GODS_STRENGTH,
+    );
+    let mut world =
+        World::new_ability_draft(&ad_match_config(picks, true), &[kit, foe_kit]).unwrap();
+    let caster = world.seats[0].unit.unwrap();
+    let target = world.seats[1].unit.unwrap();
+    world.level.insert(caster, Level(18));
+    order_for(
+        &mut world,
+        0,
+        Order::Learn {
+            slot: AbilitySlot(0),
+        },
+    );
+    let at = world.pos(caster).unwrap() + Vec2::from_ints(200, 0);
+    world.transform.get_mut(target).unwrap().pos = at;
+    world.settle();
+    assert!(world.begin_ability(caster, AbilitySlot(0), Target::Pos(at)));
+    step_ticks(&mut world, 12);
+    assert!(has_effect(
+        &world,
+        target,
+        EffectId::SHADOW_DEMON_SHADOW_POISON
+    ));
+    assert!(world.ability_auto_cast(caster, AbilityId::SHADOW_POISON));
+    (world, caster, target)
+}
+
+#[test]
+fn a_drafted_shadow_poison_is_not_released_by_its_toggle_while_stunned_silenced_or_hexed() {
+    use bota_core::ModifierKind;
+    let disables = [
+        ModifierKind::Stunned,
+        ModifierKind::Control {
+            control: bota_core::Control::Silence,
+            effect: EffectId::SILENCED,
+        },
+        ModifierKind::Hexed {
+            movespeed: 100,
+            effect: EffectId::POISON_TOUCH_HEX,
+            breaks: false,
+        },
+    ];
+    let toggle = Order::ToggleAuto {
+        slot: AbilitySlot(0),
+    };
+    for disable in disables {
+        let (mut world, caster, target) = poisoned_by_a_drafted_shadow_poison();
+        world.put_modifier(
+            caster,
+            crate::game::Modifier::new(disable, None, None, Some(60)),
+        );
+        world.settle();
+        assert_eq!(
+            world.validate_order(SlotId(0), None, &toggle),
+            Err(bota_proto::RejectReason::Disabled),
+            "{disable:?}: Release is a cast"
+        );
+        let hp = world.health.get(target).unwrap().hp;
+        order_for(&mut world, 0, toggle);
+        world.step();
+        assert!(
+            world.ability_auto_cast(caster, AbilityId::SHADOW_POISON),
+            "{disable:?}: the toggle did not go through"
+        );
+        assert!(
+            has_effect(&world, target, EffectId::SHADOW_DEMON_SHADOW_POISON),
+            "{disable:?}: the stacks were not released"
+        );
+        assert!(
+            world.health.get(target).unwrap().hp >= hp,
+            "{disable:?}: no detonation"
+        );
+        // Free of it again, the same toggle releases them.
+        world.remove_modifiers_where(caster, crate::game::RemovalReason::Teardown, |held| {
+            held.kind == disable
+        });
+        world.settle();
+        assert_eq!(world.validate_order(SlotId(0), None, &toggle), Ok(()));
+        let hp = world.health.get(target).unwrap().hp;
+        order_for(&mut world, 0, toggle);
+        world.step();
+        assert!(!world.ability_auto_cast(caster, AbilityId::SHADOW_POISON));
+        assert!(!has_effect(
+            &world,
+            target,
+            EffectId::SHADOW_DEMON_SHADOW_POISON
+        ));
+        assert!(world.health.get(target).unwrap().hp < hp, "{disable:?}");
+    }
+}
