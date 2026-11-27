@@ -689,3 +689,83 @@ fn illusion_does_not_leak_fogged_level_or_talents() {
     assert!(own_talents.learned.has(bota_proto::TalentSlot(0)));
     assert_eq!(own_talents.attribute_bonus, 1);
 }
+
+#[test]
+fn disguised_hero_kill_does_not_leak_physical_handle_in_died_event() {
+    let mut cfg = mid_config();
+    cfg.cheats = true;
+    let (mut local, hero, at) = face_off(&cfg);
+    let _illusion = stand_in_illusion(local.world_mut(), hero, at + Vec2::from_ints(150, 0));
+    local.restate();
+    let dire = local.world().seats[1].unit.expect("dire hero");
+    local
+        .world_mut()
+        .push_hit(Some(hero), dire, 10_000, bota_proto::DamageKind::Pure, None);
+    let streams = local.step(&[&[], &[]]).expect("kill tick");
+    let died_in = |msgs: &[ServerMsg]| {
+        msgs.iter()
+            .filter_map(|msg| match msg {
+                ServerMsg::Events { events, .. } => Some(events.as_slice()),
+                _ => None,
+            })
+            .flatten()
+            .find_map(|event| match event {
+                EventKind::Died {
+                    killer,
+                    credited_hero,
+                    ..
+                } => Some((*killer, credited_hero.as_deref().copied())),
+                _ => None,
+            })
+            .expect("hero death announced")
+    };
+    let (own_killer, own_credit) = died_in(&streams[0]);
+    assert!(own_killer.is_some() && own_credit.is_some());
+    let (enemy_killer, enemy_credit) = died_in(&streams[1]);
+    assert_eq!(
+        enemy_killer, None,
+        "disguised hero's physical killer handle must not unmask illusions"
+    );
+    assert_eq!(
+        enemy_credit, None,
+        "disguised hero's credited_hero handle must not unmask illusions"
+    );
+}
+
+#[test]
+fn hidden_dealer_non_hero_death_clears_credited_hero() {
+    use crate::game::{Event, EventVisibility};
+    use bota_proto::EntityId;
+
+    let id = |idx| EntityId { idx, generation: 1 };
+    let events = [Event::Fact {
+        kind: EventKind::Died {
+            unit: id(10),
+            killer: Some(id(1)),
+            denied: false,
+            gold: 0,
+            bounty: Some(40),
+            assists: 0b10,
+            awards: None,
+            credited_hero: Some(Box::new(id(2))),
+        },
+        visible_to: EventVisibility::Everyone,
+        gold_hidden_from: Some(Team::Dire),
+        source_told_to: EventVisibility::of(true, false),
+    }];
+    let dire = crate::game_loop::visible_events(&events, Some(Team::Dire));
+    let Some(EventKind::Died {
+        killer,
+        bounty,
+        assists,
+        credited_hero,
+        ..
+    }) = dire.first()
+    else {
+        panic!("expected Died event");
+    };
+    assert_eq!(
+        (*killer, *bounty, *assists, credited_hero.as_deref()),
+        (None, None, 0, None)
+    );
+}

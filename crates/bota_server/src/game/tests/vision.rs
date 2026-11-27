@@ -2551,3 +2551,109 @@ fn a_follower_does_not_follow_a_hero_that_turned_invisible_and_walked_north_or_s
         assert_radiant_told_alike(walked(300), walked(-300), mark, 20);
     }
 }
+
+fn seat_specific_hero(world: &mut World, slot: u8, team: Team, hero: HeroId, at: Vec2) -> Entity {
+    let unit = world.spawn_hero(team, at, bota_proto::SlotId(slot), hero);
+    let mut seat =
+        crate::game::Seat::new(bota_proto::SlotId(slot), team, hero, 0, rules::STASH_SLOTS);
+    seat.unit = Some(unit);
+    world.seats.push(seat);
+    unit
+}
+
+#[test]
+fn visible_enemy_ability_view_hides_upgraded_range() {
+    use bota_proto::{AbilityId, HeroUpgrades};
+
+    let mut world = World::new();
+    let spot = Vec2::from_ints(2000, 2000);
+    seat_hero(&mut world, 0, Team::Radiant, spot);
+    let bane = seat_specific_hero(
+        &mut world,
+        1,
+        Team::Dire,
+        HeroId::BANE,
+        spot + Vec2::from_ints(250, 0),
+    );
+    world.abilities.get_mut(bane).expect("book").slots[0].level = 4;
+    world.seats[1].upgrades.shard = true;
+    world.seats[1].upgrades.scepter_blessing = true;
+    world.settle();
+    let expected_own = world.ability_cast_range(bane, AbilityId::ENFEEBLE, 4, false);
+    let static_base = bota_core::ability_range(AbilityId::ENFEEBLE, HeroUpgrades::default());
+    assert_ne!(expected_own, static_base);
+
+    let range_in = |team| {
+        world
+            .view(team)
+            .unit(wire_id(bane))
+            .expect("Bane")
+            .abilities
+            .iter()
+            .find(|ab| ab.id == AbilityId::ENFEEBLE)
+            .expect("Enfeeble")
+            .range
+    };
+    assert_eq!(range_in(Team::Dire), expected_own);
+    assert_eq!(
+        range_in(Team::Radiant),
+        static_base,
+        "enemy AbilityView.range must not leak hidden upgrades or learned level scaling"
+    );
+}
+
+#[test]
+fn visible_enemy_ability_view_hides_contextual_sub_ability_swaps() {
+    use bota_proto::{AbilityId, AbilitySlot, Order, SlotId};
+
+    let mut world = World::new();
+    let spot = Vec2::from_ints(2000, 2000);
+    seat_hero(&mut world, 0, Team::Radiant, spot);
+    let io = seat_specific_hero(
+        &mut world,
+        1,
+        Team::Dire,
+        HeroId::WISP,
+        spot + Vec2::from_ints(250, 0),
+    );
+    let ally = seat_hero(&mut world, 2, Team::Dire, spot + Vec2::from_ints(500, 0));
+    world.abilities.get_mut(io).expect("book").slots[0].level = 1;
+    world.settle();
+    world.fill_pools(io);
+    let order = Order::Cast {
+        slot: AbilitySlot(0),
+        target: Target::Unit(wire_id(ally)),
+    };
+    assert_eq!(world.validate_order(SlotId(1), None, &order), Ok(()));
+    world.advance_trusted(&[crate::game::Command {
+        slot: SlotId(1),
+        unit: None,
+        queue: false,
+        seq: 0,
+        order,
+    }]);
+    for _ in 0..30 {
+        if world.is_wisp_tethered(io) {
+            break;
+        }
+        world.step();
+    }
+    assert!(world.is_wisp_tethered(io));
+    let ids_in = |team| -> Vec<_> {
+        world
+            .view(team)
+            .unit(wire_id(io))
+            .expect("Io")
+            .abilities
+            .iter()
+            .map(|ab| ab.id)
+            .collect()
+    };
+    assert!(ids_in(Team::Dire).contains(&AbilityId::WISP_TETHER_BREAK));
+    let enemy_ids = ids_in(Team::Radiant);
+    assert!(
+        !enemy_ids.contains(&AbilityId::WISP_TETHER_BREAK)
+            && enemy_ids.contains(&AbilityId::WISP_TETHER),
+        "enemy Io AbilityView must not leak contextual sub-ability swaps: {enemy_ids:?}"
+    );
+}

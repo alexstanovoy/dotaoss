@@ -36,7 +36,8 @@ impl World {
             .take()
             .expect("reincarnation item")
             .id;
-        self.tell_item_used(unit, item, bota_proto::Target::Pos(at), Some(at));
+        let seen = self.who_sees_actor_action(unit);
+        self.tell_item_used(unit, item, bota_proto::Target::Pos(at), seen);
         self.teardown_unit_combat_state(unit, crate::game::TeardownReason::Reincarnation);
         self.carry_fights_on(unit);
         self.seats[seat].reincarnating_at = Some(at);

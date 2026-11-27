@@ -2,7 +2,7 @@
 //! ([`bota_core::ITEMS`]) turned into the change it makes.
 
 use bota_core::{AllyUse, ItemDef, Mend, ModifierKind, UseSpec, item_def};
-use bota_proto::{DispenserView, Inflictor, ItemId, ItemView, StoredRune, Target, Team, Vec2};
+use bota_proto::{DispenserView, Inflictor, ItemId, ItemView, StoredRune, Target, Team};
 
 use crate::game::{Entity, Event, EventVisibility, Inventory, ItemStack, Modifier, World, wire_id};
 
@@ -17,37 +17,35 @@ impl World {
         used: (ItemId, &ItemDef),
         target: Target,
     ) -> bool {
-        let before = self.pos(user);
+        let seen_before = self.who_sees_actor_action(user);
         if !self.use_effect_of(user, slot, used, target) {
             return false;
         }
-        self.tell_item_used(user, used.0, target, before);
+        self.tell_item_used(user, used.0, target, seen_before);
         true
     }
 
-    /// Tells a use that took effect to the sides that see the user where it stood or where it
-    /// stands now, and to its own.
+    /// Tells a use that took effect to the sides that actually saw the user
+    /// before or after the effect (unit sight, never bare ground vision), and
+    /// to its own side.
     pub(crate) fn tell_item_used(
         &mut self,
         user: Entity,
         item: ItemId,
         target: Target,
-        before: Option<Vec2>,
+        seen_before: EventVisibility,
     ) {
         let side = self.team.get(user).copied().unwrap_or(Team::Neutral);
-        let after = self.pos(user);
+        let seen_after = self.who_sees_actor_action(user);
         let preserves_invisibility = item_def(item)
             .is_some_and(|def| def.behavior.has(bota_core::Behavior::IGNORE_INVISIBLE));
-        let told = |team| {
-            side == team
-                || if preserves_invisibility {
-                    self.sees_now(team, user)
-                } else {
-                    [before, after]
-                        .into_iter()
-                        .flatten()
-                        .any(|spot| self.can_see_point(team, spot))
-                }
+        let visible_to = if preserves_invisibility {
+            seen_after
+        } else {
+            EventVisibility::of(
+                seen_before.tells(Team::Radiant) || seen_after.tells(Team::Radiant),
+                seen_before.tells(Team::Dire) || seen_after.tells(Team::Dire),
+            )
         };
         let at = match target {
             Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
@@ -74,7 +72,7 @@ impl World {
                 Target::Unit(id) => Some(id),
                 _ => None,
             },
-            visible_to: EventVisibility::of(told(Team::Radiant), told(Team::Dire)),
+            visible_to,
             point_told_to,
             source_told_to: self.who_may_name(Some(user)),
         });

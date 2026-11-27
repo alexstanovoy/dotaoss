@@ -1133,6 +1133,16 @@ impl World {
         EventVisibility::of(told(Team::Radiant), told(Team::Dire))
     }
 
+    /// Who may learn of an action performed by `actor`: its own side and any
+    /// opposing side that sees `actor` itself (respecting invisibility, Smoke
+    /// of Deceit, and True Sight immunity — never bare ground vision).
+    pub fn who_sees_actor_action(&self, actor: Entity) -> EventVisibility {
+        EventVisibility::of(
+            self.sees_now(Team::Radiant, actor),
+            self.sees_now(Team::Dire, actor),
+        )
+    }
+
     /// Who may be told which unit dealt something: its own side and each
     /// side that sees it as it happens. Everyone when no unit dealt it.
     pub fn who_may_name(&self, dealer: Option<Entity>) -> EventVisibility {

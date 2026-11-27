@@ -1170,8 +1170,15 @@ impl World {
         };
         self.ability_views(
             entity,
-            own_side.then_some(view.level),
-            (mana_rate, upgrades),
+            if own_side {
+                AbilityProjectionMode::Own {
+                    level: view.level,
+                    mana_rate,
+                    upgrades,
+                }
+            } else {
+                AbilityProjectionMode::Enemy
+            },
             &mut view.abilities,
             slots,
         );
@@ -1804,8 +1811,27 @@ fn can_drop_hud_slot(id: AbilityId) -> bool {
             .is_some_and(|d| d.passive && (d.granted_by_shard || d.granted_by_scepter))
 }
 
+#[derive(Clone, Copy)]
+enum AbilityProjectionMode {
+    Own {
+        level: u8,
+        mana_rate: i32,
+        upgrades: bota_proto::HeroUpgrades,
+    },
+    Enemy,
+}
+
 impl World {
     pub(super) fn ad_slot_shown(&self, entity: Entity, held: &crate::game::AbilityState) -> bool {
+        self.slot_shown_for_mode(entity, held, true)
+    }
+
+    fn slot_shown_for_mode(
+        &self,
+        entity: Entity,
+        held: &crate::game::AbilityState,
+        own_side: bool,
+    ) -> bool {
         if matches!(
             held.id,
             AbilityId::RETURN_CHAKRAM
@@ -1836,7 +1862,7 @@ impl World {
             _ => None,
         };
         if let Some(effect) = active_effect {
-            return held.level > 0 && self.has_effect(entity, effect);
+            return own_side && held.level > 0 && self.has_effect(entity, effect);
         }
         if held.id == AbilityId::SPOTLIGHT && held.level == 0 {
             return false;
@@ -1844,6 +1870,15 @@ impl World {
         if !self.drafted_kits.enabled {
             return true;
         }
+        self.ad_drafted_slot_shown(entity, held, own_side)
+    }
+
+    fn ad_drafted_slot_shown(
+        &self,
+        entity: Entity,
+        held: &crate::game::AbilityState,
+        own_side: bool,
+    ) -> bool {
         if matches!(
             held.id,
             AbilityId::TIME_WALK_REVERSE
@@ -1858,23 +1893,28 @@ impl World {
         ) {
             return false;
         }
-        if (held.id == AbilityId::NIGHTMARE_END && !self.has_live_nightmare(entity))
+        if (held.id == AbilityId::NIGHTMARE_END && (!own_side || !self.has_live_nightmare(entity)))
             || (held.id == AbilityId::REALITY && held.level == 0)
         {
             return false;
         }
         if held.id == AbilityId::UNBURROW
-            || (held.id == AbilityId::FREEZING_FIELD_STOP && !self.has_freezing_field(entity))
-            || (held.id == AbilityId::NOTHL_PROJECTION_END && !self.is_in_nothl_projection(entity))
-            || (held.id == AbilityId::KUNKKA_RETURN && !self.has_active_x_mark(entity))
+            || (held.id == AbilityId::FREEZING_FIELD_STOP
+                && (!own_side || !self.has_freezing_field(entity)))
+            || (held.id == AbilityId::NOTHL_PROJECTION_END
+                && (!own_side || !self.is_in_nothl_projection(entity)))
+            || (held.id == AbilityId::KUNKKA_RETURN
+                && (!own_side || !self.has_active_x_mark(entity)))
         {
             return false;
         }
-        if held.id == AbilityId::ICE_BLAST_RELEASE && !self.has_ice_blast_tracer(entity) {
+        if held.id == AbilityId::ICE_BLAST_RELEASE
+            && (!own_side || !self.has_ice_blast_tracer(entity))
+        {
             return false;
         }
         if held.level == 0
-            && !(held.id == AbilityId::BURROW && self.is_burrowed(entity))
+            && !(own_side && held.id == AbilityId::BURROW && self.is_burrowed(entity))
             && (held.id == AbilityId::SIDE_GUNNER
                 || bota_core::ability_def(held.id)
                     .is_some_and(|def| def.granted_by_shard || def.granted_by_scepter))
@@ -1887,8 +1927,7 @@ impl World {
     fn ability_views(
         &self,
         entity: Entity,
-        level: Option<u8>,
-        (mana_rate, upgrades): (i32, bota_proto::HeroUpgrades),
+        mode: AbilityProjectionMode,
         views: &mut Vec<AbilityView>,
         slots: &mut Vec<usize>,
     ) {
@@ -1896,50 +1935,91 @@ impl World {
         let Some(book) = self.abilities.get(entity) else {
             return;
         };
+        let own_side = matches!(mode, AbilityProjectionMode::Own { .. });
         let points_spent = std::cell::OnceCell::new();
-        let project = |entry| {
-            self.project_book_entry(
-                entity,
-                book,
-                entry,
-                level,
-                (mana_rate, upgrades),
-                &points_spent,
-            )
-        };
         if let Some(entries) = book.hud_entries() {
-            views.extend(entries.map(|entry| entry.map_or_else(empty_ability_view, project)));
+            views.extend(entries.map(|entry| match entry {
+                Some(entry) => self.project_ability_entry(entity, book, entry, mode, &points_spent),
+                None => empty_ability_view(),
+            }));
         } else {
-            self.native_visible_ability_slots(entity, book, slots);
+            self.native_visible_ability_slots(entity, book, own_side, slots);
             views.extend(slots.iter().map(|&index| {
-                let (_, ability) = self.contextual_ability(entity, book, index);
-                project((index, ability))
+                let ability = if own_side {
+                    self.contextual_ability(entity, book, index).1
+                } else {
+                    &book.slots[index]
+                };
+                self.project_ability_entry(entity, book, (index, ability), mode, &points_spent)
             }));
         }
     }
 
-    fn project_book_entry(
+    fn project_ability_entry(
         &self,
         entity: Entity,
         book: &crate::game::AbilityBook,
         (index, ability): (usize, &crate::game::AbilityState),
-        level: Option<u8>,
+        mode: AbilityProjectionMode,
+        points_spent: &std::cell::OnceCell<u8>,
+    ) -> AbilityView {
+        match mode {
+            AbilityProjectionMode::Own {
+                level,
+                mana_rate,
+                upgrades,
+            } => self.project_own_ability(
+                entity,
+                book,
+                (index, ability),
+                level,
+                (mana_rate, upgrades),
+                points_spent,
+            ),
+            AbilityProjectionMode::Enemy => self.project_enemy_ability(entity, book, ability),
+        }
+    }
+
+    /// Enemy ability projection emits only static base ability slot IDs and
+    /// un-upgraded static base ranges, never querying hidden upgrades,
+    /// `linked_command_active`, or fogged sub-entities.
+    fn project_enemy_ability(
+        &self,
+        entity: Entity,
+        book: &crate::game::AbilityBook,
+        ability: &crate::game::AbilityState,
+    ) -> AbilityView {
+        let on = self.ability_on(entity, ability.id);
+        let mut view = ability_view(
+            ability,
+            on,
+            false,
+            rules::NOMINAL_BP,
+            bota_proto::HeroUpgrades::default(),
+        );
+        view.max_level = book.max_level(ability.id);
+        view
+    }
+
+    fn project_own_ability(
+        &self,
+        entity: Entity,
+        book: &crate::game::AbilityBook,
+        (index, ability): (usize, &crate::game::AbilityState),
+        level: u8,
         (mana_rate, upgrades): (i32, bota_proto::HeroUpgrades),
         points_spent: &std::cell::OnceCell<u8>,
     ) -> AbilityView {
         let on = self.ability_on(entity, ability.id)
-            || (level.is_some()
-                && (ability.auto_cast
-                    || self
-                        .ensnare_reel_in_slot(entity, index)
-                        .and_then(|extra| book.slot(extra))
-                        .is_some_and(|held| held.auto_cast)));
+            || ability.auto_cast
+            || self
+                .ensnare_reel_in_slot(entity, index)
+                .and_then(|extra| book.slot(extra))
+                .is_some_and(|held| held.auto_cast);
         let learnable = self.may_learn_directly(entity)
             && ability.id != AbilityId::SONG_OF_THE_SIREN_CANCEL
-            && level.is_some_and(|level| {
-                book.can_raise_with_points(index, level, || {
-                    *points_spent.get_or_init(|| book.points_spent())
-                })
+            && book.can_raise_with_points(index, level, || {
+                *points_spent.get_or_init(|| book.points_spent())
             });
         let mut view = ability_view(ability, on, learnable, mana_rate, upgrades);
         view.max_level = book.max_level(ability.id);
@@ -1959,17 +2039,14 @@ impl World {
         ) {
             view.range = self.ability_cast_range(entity, ability.id, ability.level, false);
         }
-        if level.is_some() {
-            (view.charges, view.charge_restore_left) =
-                self.project_ability_charges(entity, ability);
-            if let Some(def) = bota_core::ability_def(ability.id) {
-                view.cooldown_left = self.cast_wait(entity, *ability, def);
-            }
-            view.mana_cost = self.ability_mana_cost(entity, ability.id, ability.level);
-            self.project_familiar_command(entity, &mut view);
-            let edda_extended = ability.level == 5 && book.edda_level(ability.id) != 0;
-            self.project_cast_range(entity, ability, &mut view, edda_extended);
+        (view.charges, view.charge_restore_left) = self.project_ability_charges(entity, ability);
+        if let Some(def) = bota_core::ability_def(ability.id) {
+            view.cooldown_left = self.cast_wait(entity, *ability, def);
         }
+        view.mana_cost = self.ability_mana_cost(entity, ability.id, ability.level);
+        self.project_familiar_command(entity, &mut view);
+        let edda_extended = ability.level == 5 && book.edda_level(ability.id) != 0;
+        self.project_cast_range(entity, ability, &mut view, edda_extended);
         view
     }
 
@@ -2024,7 +2101,7 @@ impl World {
             return entries.flatten().map(|(index, _)| index).collect();
         }
         let mut shown = Vec::new();
-        self.native_visible_ability_slots(entity, book, &mut shown);
+        self.native_visible_ability_slots(entity, book, true, &mut shown);
         shown
     }
 
@@ -2032,6 +2109,7 @@ impl World {
         &self,
         entity: Entity,
         book: &crate::game::AbilityBook,
+        own_side: bool,
         shown: &mut Vec<usize>,
     ) {
         shown.clear();
@@ -2040,11 +2118,13 @@ impl World {
                 .iter()
                 .enumerate()
                 .filter_map(|(index, ability)| {
-                    self.ad_slot_shown(entity, ability).then_some(index)
+                    self.slot_shown_for_mode(entity, ability, own_side)
+                        .then_some(index)
                 }),
         );
         let ability = |index: usize| &book.slots[index];
-        if self.drafted_kits.enabled
+        if own_side
+            && self.drafted_kits.enabled
             && self.is_burrowed(entity)
             && let Some(button) = shown
                 .iter_mut()
@@ -2056,6 +2136,28 @@ impl World {
         {
             *button = exit;
         }
+        self.trim_visible_ability_slots(entity, book, shown);
+        if own_side
+            && self.can_recall_chakram(entity)
+            && let Some(chakram) = shown
+                .iter_mut()
+                .find(|index| ability(**index).id == AbilityId::CHAKRAM)
+            && let Some(recall) = book
+                .slots
+                .iter()
+                .position(|held| held.id == AbilityId::RETURN_CHAKRAM)
+        {
+            *chakram = recall;
+        }
+    }
+
+    fn trim_visible_ability_slots(
+        &self,
+        entity: Entity,
+        book: &crate::game::AbilityBook,
+        shown: &mut Vec<usize>,
+    ) {
+        let ability = |index: usize| &book.slots[index];
         let cap = bota_proto::game_limits::MAX_ABILITY_SLOTS;
         for _ in 0..shown.len().saturating_sub(cap) {
             if let Some(pos) = shown
@@ -2084,17 +2186,6 @@ impl World {
             } else {
                 shown.pop();
             }
-        }
-        if self.can_recall_chakram(entity)
-            && let Some(chakram) = shown
-                .iter_mut()
-                .find(|index| ability(**index).id == AbilityId::CHAKRAM)
-            && let Some(recall) = book
-                .slots
-                .iter()
-                .position(|held| held.id == AbilityId::RETURN_CHAKRAM)
-        {
-            *chakram = recall;
         }
     }
 

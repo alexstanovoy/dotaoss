@@ -94,3 +94,36 @@ fn what_a_side_does_out_of_sight_changes_no_name_it_tells_the_other() {
         "the radiant seat was told otherwise from this tick"
     );
 }
+
+#[test]
+fn handles_tell_view_canonicalizes_tethers_by_translated_id() {
+    use crate::game::{Handles, World};
+    use bota_proto::{AbilityId, EntityId, Inflictor, TetherView, WorldView};
+
+    let cfg = mid_config();
+    let world = World::for_match(&cfg, cfg.rng());
+    let mut handles = Handles::new(&cfg, &world);
+    let mut view = WorldView {
+        tick: 10,
+        viewer: Some(Team::Radiant),
+        tethers: (1000..1012u32)
+            .map(|idx| TetherView {
+                id: EntityId { idx, generation: 2 },
+                inflictor: Inflictor::Ability(AbilityId::MEAT_HOOK),
+                viewer: Team::Radiant,
+                source: None,
+                head: None,
+                spans: Vec::new(),
+            })
+            .collect(),
+        ..WorldView::default()
+    };
+    handles.tell_view(&world, &mut view);
+    let ids: Vec<_> = view.tethers.iter().map(|t| t.id).collect();
+    let mut sorted = ids.clone();
+    sorted.sort_unstable();
+    assert_eq!(
+        ids, sorted,
+        "WorldView::tethers must be sorted by translated wire EntityId after Handles::tell_view"
+    );
+}

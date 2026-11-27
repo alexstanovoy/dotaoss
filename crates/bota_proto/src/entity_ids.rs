@@ -140,4 +140,46 @@ impl WorldView {
             }
         }
     }
+
+    /// Restores canonical wire order for every entity-handle-bearing collection
+    /// after simulation handles are renamed into viewer-local handles.
+    ///
+    /// Exhaustively destructures `WorldView` without `..` so adding any new
+    /// collection requires specifying its post-rename ordering at compile time.
+    pub fn canonicalize_after_rename(&mut self) {
+        let Self {
+            tick: _,
+            viewer: _,
+            units,
+            projectiles,
+            players: _,
+            felled_trees: _,
+            planted_trees: _,
+            loot,
+            aggro,
+            order_delays: _,
+            skipped_ticks: _,
+            stock: _,
+            talents: _,
+            teleports: _,
+            glyphs: _,
+            clock: _,
+            runes,
+            pools,
+            lairs: _,
+            tethers,
+            cheats: _,
+            predicted_power_rune: _,
+            relocate_warnings: _,
+            ground_zones: _,
+            pause: _,
+        } = self;
+        units.sort_unstable_by_key(|unit| unit.id);
+        projectiles.sort_unstable_by_key(|shot| shot.id);
+        loot.sort_unstable_by_key(|item| item.id);
+        runes.sort_unstable_by_key(|rune| rune.id);
+        pools.sort_unstable_by_key(|pool| pool.id);
+        aggro.sort_unstable_by_key(|entry| entry.unit);
+        tethers.sort_unstable_by_key(|tether| tether.id);
+    }
 }

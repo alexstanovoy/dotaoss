@@ -144,12 +144,7 @@ impl Handles {
         side.rename(view.tick, founding, disguised, |visit| {
             view.visit_ids(visit)
         });
-        view.units.sort_unstable_by_key(|unit| unit.id);
-        view.projectiles.sort_unstable_by_key(|shot| shot.id);
-        view.loot.sort_unstable_by_key(|loot| loot.id);
-        view.runes.sort_unstable_by_key(|rune| rune.id);
-        view.pools.sort_unstable_by_key(|pool| pool.id);
-        view.aggro.sort_unstable_by_key(|entry| entry.unit);
+        view.canonicalize_after_rename();
     }
 
     /// Puts a side's names into the events it is told of on a tick, after
@@ -182,6 +177,11 @@ impl Handles {
             .iter()
             .find(|disguise| disguise.hero == hero && disguise.team != team)
             .map_or(&[], |disguise| &disguise.illusions)
+    }
+
+    /// Whether `hero` is an opposing hero with standing illusions as of the tick last told.
+    pub fn is_disguised_from(&self, team: Team, hero: EntityId) -> bool {
+        !self.illusions_of(team, hero).is_empty()
     }
 
     /// An order a seat of a side gave, in the simulation's handles. A name

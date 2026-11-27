@@ -74,6 +74,7 @@ pub(crate) fn side_events(
 ) -> Vec<EventKind> {
     let told = visible_events_raw(events, Some(team));
     let (mut told, mut runs) = disguise_level_ups(told, handles, team);
+    mask_disguised_deaths(&mut told, handles, team);
     clamp_events_with_runs(&mut told, &mut runs);
     handles.tell_events(team, tick, &mut told);
     // In the side's own names, a hero's level up cannot be told from its
@@ -85,6 +86,29 @@ pub(crate) fn side_events(
         });
     }
     told
+}
+
+/// Clears physical hero handles on `EventKind::Died` when the attributed enemy
+/// hero currently has standing illusions, so deaths cannot unmask illusions.
+fn mask_disguised_deaths(events: &mut [EventKind], handles: &Handles, team: Team) {
+    for event in events {
+        if let EventKind::Died {
+            killer,
+            credited_hero,
+            ..
+        } = event
+        {
+            if killer.is_some_and(|id| handles.is_disguised_from(team, id)) {
+                *killer = None;
+            }
+            if credited_hero
+                .as_deref()
+                .is_some_and(|id| handles.is_disguised_from(team, *id))
+            {
+                *credited_hero = None;
+            }
+        }
+    }
 }
 
 /// The events a side is told with every level up of the other side's hero
@@ -308,47 +332,61 @@ fn redact_side_private(kind: &mut EventKind, event: &Event, mine: Team) {
 
 /// Blanks what an event tells that one side may not learn from it; returns `false` when the
 /// event itself must be dropped (an unseen enemy `AbilityCast`).
+///
+/// Exhaustively destructures every `EventKind` variant and field across `told_as`,
+/// `redact_actor_event`, and `assert_no_dealer_redaction` without wildcards so any new
+/// entity-handle field forces a compile-time redaction decision.
 fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
     redact_side_private(kind, event, mine);
     let hide_dealer = !event.source_told_to().tells(mine);
     match kind {
-        EventKind::AbilityCast { .. } if hide_dealer => return false,
+        EventKind::AbilityCast {
+            caster: _,
+            ability: _,
+        } => return !hide_dealer,
         // What it was dealt with would name what an unseen dealer carries.
         EventKind::Damaged {
-            source, inflictor, ..
+            source,
+            inflictor,
+            target: _,
+            amount: _,
+            kind: _,
+            removal: _,
+            critical: _,
         }
         | EventKind::Healed {
-            source, inflictor, ..
-        } if hide_dealer => {
-            *source = None;
-            *inflictor = None;
+            source,
+            inflictor,
+            target: _,
+            amount: _,
+            mana: _,
+        } => {
+            if hide_dealer {
+                *source = None;
+                *inflictor = None;
+            }
         }
-        EventKind::Missed { source, .. } if hide_dealer => *source = None,
-        EventKind::Landed { caster, .. }
-        | EventKind::TreeFelled { by: caster, .. }
-        | EventKind::ItemUsed { caster, .. }
-            if hide_dealer =>
-        {
-            *caster = None
-        }
-        EventKind::Captured { by, .. } | EventKind::ShrineActivated { by, .. } if hide_dealer => {
-            *by = None
-        }
-        EventKind::LotusPlucked { unit, .. } | EventKind::GateWarped { unit, .. }
-            if hide_dealer =>
-        {
-            *unit = None
+        EventKind::Missed { source, target: _ } => {
+            if hide_dealer {
+                *source = None;
+            }
         }
         EventKind::Died {
+            unit: _,
             killer,
+            denied: _,
+            gold: _,
             bounty,
             assists,
             awards,
-            ..
+            credited_hero,
         } => {
             if hide_dealer {
                 *killer = None;
                 *assists = 0;
+                if event.gold_hidden_from().is_some() {
+                    *credited_hero = None;
+                }
             }
             if event.gold_hidden_from() == Some(mine) {
                 *bounty = None;
@@ -360,7 +398,178 @@ fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
                 }
             }
         }
-        _ => {}
+        other => redact_actor_event(other, hide_dealer),
     }
     true
+}
+
+fn redact_actor_event(kind: &mut EventKind, hide_dealer: bool) {
+    match kind {
+        EventKind::Landed {
+            caster,
+            inflictor: _,
+            at: _,
+            missile: _,
+        }
+        | EventKind::TreeFelled { by: caster, at: _ }
+        | EventKind::ItemUsed {
+            caster,
+            item: _,
+            at: _,
+            target: _,
+        } => {
+            if hide_dealer {
+                *caster = None;
+            }
+        }
+        EventKind::Captured {
+            by,
+            unit: _,
+            team: _,
+        }
+        | EventKind::ShrineActivated {
+            by,
+            unit: _,
+            team: _,
+            xp: _,
+        } => {
+            if hide_dealer {
+                *by = None;
+            }
+        }
+        EventKind::LotusPlucked {
+            unit,
+            pool: _,
+            tier: _,
+        }
+        | EventKind::GateWarped {
+            unit,
+            from: _,
+            to: _,
+        } => {
+            if hide_dealer {
+                *unit = None;
+            }
+        }
+        other => assert_passthrough_world_event(other),
+    }
+}
+
+fn assert_passthrough_world_event(kind: &EventKind) {
+    match kind {
+        EventKind::LevelUp { unit: _, level: _ }
+        | EventKind::ItemBought { slot: _, item: _ }
+        | EventKind::StructureDestroyed {
+            unit: _,
+            team: _,
+            kind: _,
+            lane: _,
+            tier: _,
+            ranged: _,
+        }
+        | EventKind::Teleported { slot: _, landed: _ }
+        | EventKind::TreeGrew { at: _ }
+        | EventKind::RuneSpawned { kind: _, at: _ }
+        | EventKind::RuneActivated {
+            unit: _,
+            kind: _,
+            bottled: _,
+            gold: _,
+        }
+        | EventKind::RuneBottled { unit: _, kind: _ }
+        | EventKind::RuneDenied {
+            unit: _,
+            kind: _,
+            at: _,
+            team: _,
+        }
+        | EventKind::LotusGrown { pool: _, tier: _ }
+        | EventKind::BossFell {
+            objective: _,
+            team: _,
+        }
+        | EventKind::ItemDestroyed {
+            item: _,
+            by: _,
+            team: _,
+        }
+        | EventKind::ItemTaken {
+            item: _,
+            by: _,
+            team: _,
+        }
+        | EventKind::ItemPlaced {
+            item: _,
+            team: _,
+            at: _,
+        } => {}
+        other => assert_passthrough_meta_event(other),
+    }
+}
+
+fn assert_passthrough_meta_event(kind: &EventKind) {
+    match kind {
+        EventKind::BossRoared {
+            objective: _,
+            team: _,
+        }
+        | EventKind::AttackLaunched {
+            attacker: _,
+            target: _,
+        }
+        | EventKind::MegaCreeps { team: _ }
+        | EventKind::BoughtBack { slot: _ }
+        | EventKind::RetiredItemState {
+            unit: _,
+            slot: _,
+            item: _,
+            active: _,
+        }
+        | EventKind::Scan {
+            team: _,
+            charges: _,
+            next_charge_in: _,
+            radars: _,
+        }
+        | EventKind::NeutralCrafting(_)
+        | EventKind::NeutralEquipped {
+            slot: _,
+            artifact: _,
+            enchantment: _,
+            enchantment_level: _,
+            tier: _,
+        }
+        | EventKind::NeutralSlotState {
+            slot: _,
+            ready_at: _,
+            active: _,
+            mana_cost: _,
+        } => {}
+        EventKind::AbilityCast { .. }
+        | EventKind::Damaged { .. }
+        | EventKind::Healed { .. }
+        | EventKind::Missed { .. }
+        | EventKind::Died { .. }
+        | EventKind::Landed { .. }
+        | EventKind::TreeFelled { .. }
+        | EventKind::ItemUsed { .. }
+        | EventKind::Captured { .. }
+        | EventKind::ShrineActivated { .. }
+        | EventKind::LotusPlucked { .. }
+        | EventKind::GateWarped { .. }
+        | EventKind::LevelUp { .. }
+        | EventKind::ItemBought { .. }
+        | EventKind::StructureDestroyed { .. }
+        | EventKind::Teleported { .. }
+        | EventKind::TreeGrew { .. }
+        | EventKind::RuneSpawned { .. }
+        | EventKind::RuneActivated { .. }
+        | EventKind::RuneBottled { .. }
+        | EventKind::RuneDenied { .. }
+        | EventKind::LotusGrown { .. }
+        | EventKind::BossFell { .. }
+        | EventKind::ItemDestroyed { .. }
+        | EventKind::ItemTaken { .. }
+        | EventKind::ItemPlaced { .. } => unreachable!("handled above"),
+    }
 }
