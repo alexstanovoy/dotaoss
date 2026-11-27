@@ -1499,16 +1499,18 @@ impl ItemDef {
 
     /// Scales a scripted value once, only when its native value has the Curio flag.
     pub fn curio_value(&self, key: &str, raw: i32, percent: i32) -> i32 {
-        if percent != 100
-            && self
-                .values
-                .iter()
-                .any(|(name, _)| name.strip_prefix(crate::ITEM_CURIO_PREFIX) == Some(key))
-        {
-            raw.saturating_mul(percent) / 100
-        } else {
-            raw
+        if percent == 100 {
+            return raw;
         }
+        let mark = self.values.iter().find_map(|(name, value)| {
+            (name.strip_prefix(crate::ITEM_CURIO_PREFIX) == Some(key))
+                .then(|| value.first())
+                .flatten()
+        });
+        mark.map_or(raw, |direction| {
+            let multiplier = 100 + (percent - 100) * direction.int();
+            raw.saturating_mul(multiplier) / 100
+        })
     }
 
     /// First-level integer value of `key`, or `0` when absent.

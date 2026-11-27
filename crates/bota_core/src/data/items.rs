@@ -1227,8 +1227,8 @@ pub(crate) const ITEM_REFRESHER_SHARD: ItemData = ItemData {
     charges: 1,
     purchasable: false,
     cooldown_in_inventory: true,
-    shared_cooldown: Some("refresher"),
     tempest_clonable: false,
+    shared_cooldown: Some("refresher"),
     values: &[
         ("bonus_health_regen", &[D::of("0")]),
         ("bonus_mana_regen", &[D::of("0")]),
@@ -2690,7 +2690,10 @@ pub(crate) const ITEM_DEFIANT_SHELL: ItemData = ItemData {
     cooldown: Ms::secs("4"),
     purchasable: false,
     limits: ItemLimits::UNSELLABLE,
-    values: &[("counter_damage", &[D::of("80")])],
+    values: &[
+        ("counter_damage", &[D::of("80")]),
+        ("apply_curio_bonus_counter_damage", &[D::of("1")]),
+    ],
     ..ItemData::DEFAULT
 };
 
@@ -3397,8 +3400,8 @@ pub(crate) const ITEM_REFRESHER: ItemData = ItemData {
     cooldown: Ms::secs("180"),
     mana: 325,
     cooldown_in_inventory: true,
-    shared_cooldown: Some("refresher"),
     builds: &[&[ItemId(72), ItemId(73), ItemId(234)]],
+    shared_cooldown: Some("refresher"),
     values: &[
         ("bonus_health_regen", &[D::of("14")]),
         ("bonus_mana_regen", &[D::of("7")]),

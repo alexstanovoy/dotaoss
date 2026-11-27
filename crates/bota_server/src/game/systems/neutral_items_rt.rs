@@ -1576,7 +1576,7 @@ impl World {
         if !self.neutral_ready(defender) || !self.in_reach(defender, attacker) {
             return;
         }
-        let pct = def.value_int("counter_damage").max(0);
+        let pct = self.neutral_value(defender, def, "counter_damage").max(0);
         let atk = self.stats.get(defender).map_or(0, |s| s.damage.max(0));
         let dmg = atk * pct / 100;
         if dmg <= 0 {
