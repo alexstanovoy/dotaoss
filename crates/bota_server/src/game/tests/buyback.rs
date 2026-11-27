@@ -1261,6 +1261,7 @@ fn detach_body_clears_waiting_orders_and_prd_is_generational() {
     waiting.push(crate::game::Queued {
         seq: 99,
         giver: None,
+        layout_epoch: 0,
         order: Order::Move {
             target: bota_proto::Target::Pos(bota_proto::Vec2::from_ints(5000, 5000)),
         },

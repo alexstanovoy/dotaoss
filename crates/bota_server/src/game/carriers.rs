@@ -242,7 +242,7 @@ fn ability_ids<'a>(
     abilities
         .get(entity)
         .into_iter()
-        .flat_map(|book| &book.slots)
+        .flat_map(|book| book.active_entries().map(|(_, held)| held))
         .filter(|slot| {
             slot.level > 0 || matches!(slot.id, AbilityId::FLAK_CANNON | AbilityId::GLIMPSE)
         })

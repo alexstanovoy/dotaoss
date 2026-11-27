@@ -4,9 +4,10 @@ use bota_core::{
     AbilityValue, BonusRef, Dec, Lv, Talent, TalentTree, ability_def, attribute_bonus_floor,
     has_talent_key, learn_group, level_floor, rules,
 };
-use bota_proto::{AbilityId, Talents};
+use bota_proto::game_limits::MAX_ABILITY_SLOTS;
+use bota_proto::{AbilityId, Order, Talents};
 
-use crate::engine::{Fnv, StateHash};
+use crate::engine::{Fnv, Specimen, StateHash};
 
 /// One ability in a slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,10 +21,68 @@ pub struct AbilityState {
     pub auto_cast: bool,
 }
 
+pub const MAX_BOOK_ENTRIES: usize = 32;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[specimen(low = NativeFixed, high = Stolen)]
+pub enum SlotProvenance {
+    #[state_hash(tag = 0)]
+    #[default]
+    NativeFixed,
+    #[state_hash(tag = 1)]
+    DynamicInvoked { order: u8 },
+    #[state_hash(tag = 2)]
+    StanceBound { discipline: u8, hud_slot: u8 },
+    #[state_hash(tag = 3)]
+    Stolen {
+        grant_id: u32,
+        expires_at: u32,
+        cast_point_ms: u16,
+        scepter_second: bool,
+        linked_companion: Option<AbilityId>,
+    },
+    #[state_hash(tag = 4)]
+    MorphedOverlay { original_slot: u8 },
+}
+
+impl SlotProvenance {
+    fn expires_by(self, tick: u32) -> bool {
+        matches!(self, Self::Stolen { expires_at, .. } if expires_at <= tick)
+    }
+
+    fn grants_rank(self) -> bool {
+        matches!(
+            self,
+            Self::Stolen { .. } | Self::MorphedOverlay { .. } | Self::DynamicInvoked { .. }
+        )
+    }
+}
+
+pub type HudSlots = [Option<u8>; MAX_ABILITY_SLOTS];
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[state_hash(ext = 0x9b)]
+pub(crate) struct AbilityLayout {
+    provenance: Vec<(u8, SlotProvenance)>,
+    hud: Option<HudSlots>,
+    epoch: u32,
+    changed_at: u32,
+}
+
+pub(crate) fn order_ability_slot(order: &mut Order) -> Option<&mut bota_proto::AbilitySlot> {
+    match order {
+        Order::Cast { slot, .. }
+        | Order::Learn { slot }
+        | Order::ToggleAuto { slot }
+        | Order::ConsumeEdda { slot } => Some(slot),
+        _ => None,
+    }
+}
+
 /// The abilities an entity holds, in slot order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AbilityBook {
-    /// Every slot, in the order they are shown.
+    /// Internal entries. A specialist HUD can present these in a different order.
     pub slots: Vec<AbilityState>,
     /// The talents it may learn. Absent for one with none, or when data-driven [`Self::talent_keys`] is used.
     pub tree: Option<&'static TalentTree>,
@@ -37,11 +96,212 @@ pub struct AbilityBook {
     pub free_levels: u8,
     /// Learn group permanently enhanced by Eldwurm's Edda.
     pub edda_skill: Option<AbilityId>,
+    pub(crate) layout: AbilityLayout,
 }
 
 impl AbilityBook {
     pub fn slot(&self, index: usize) -> Option<&AbilityState> {
         self.slots.get(index)
+    }
+
+    pub fn provenance(&self, index: usize) -> SlotProvenance {
+        Self::provenance_at(&self.layout.provenance, index)
+    }
+
+    fn provenance_at(entries: &[(u8, SlotProvenance)], index: usize) -> SlotProvenance {
+        entries
+            .iter()
+            .find(|&&(entry, _)| usize::from(entry) == index)
+            .map_or(SlotProvenance::NativeFixed, |&(_, source)| source)
+    }
+
+    pub fn push_entry(&mut self, ability: AbilityState, source: SlotProvenance) -> Option<u8> {
+        let index = self.slots.len();
+        // Runtime ability hooks and charge pools identify a spell by its ID within a body.
+        if index >= MAX_BOOK_ENTRIES
+            || usize::from(ability.id.0) >= bota_core::ABILITY_COUNT
+            || self.slots.iter().any(|held| held.id == ability.id)
+        {
+            return None;
+        }
+        self.slots.push(ability);
+        let index = u8::try_from(index).expect("book entry fits in a byte");
+        if source != SlotProvenance::NativeFixed {
+            self.layout.provenance.push((index, source));
+        }
+        Some(index)
+    }
+
+    pub fn set_hud_slots(&mut self, slots: HudSlots) -> bool {
+        if !self.valid_hud_slots(&slots) {
+            return false;
+        }
+        if self.layout.hud != Some(slots) {
+            self.layout.hud = Some(slots);
+            self.advance_layout_epoch();
+        }
+        true
+    }
+
+    fn valid_hud_slots(&self, slots: &HudSlots) -> bool {
+        let mut seen = 0u32;
+        for &entry in slots.iter().flatten() {
+            if usize::from(entry) >= self.slots.len()
+                || entry >= MAX_BOOK_ENTRIES as u8
+                || seen & (1 << entry) != 0
+            {
+                return false;
+            }
+            seen |= 1 << entry;
+        }
+        true
+    }
+
+    pub(crate) fn explicit_hud(&self) -> Option<&HudSlots> {
+        self.layout.hud.as_ref()
+    }
+
+    pub fn is_entry_active(&self, index: usize) -> bool {
+        self.slots.get(index).is_some()
+            && match self.provenance(index) {
+                SlotProvenance::NativeFixed | SlotProvenance::Stolen { .. } => true,
+                SlotProvenance::DynamicInvoked { .. }
+                | SlotProvenance::StanceBound { .. }
+                | SlotProvenance::MorphedOverlay { .. } => u8::try_from(index).is_ok_and(|entry| {
+                    self.explicit_hud()
+                        .is_some_and(|slots| slots.contains(&Some(entry)))
+                }),
+            }
+    }
+
+    pub(crate) fn active_entries(&self) -> impl Iterator<Item = (usize, &AbilityState)> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| self.is_entry_active(*index))
+    }
+
+    /// The explicit wire layout, including empty positions up to its last button.
+    pub(crate) fn hud_entries(
+        &self,
+    ) -> Option<impl Iterator<Item = Option<(usize, &AbilityState)>>> {
+        let hud = self.explicit_hud()?;
+        let end = hud.iter().rposition(Option::is_some).map_or(0, |at| at + 1);
+        Some(hud[..end].iter().map(|entry| {
+            let index = usize::from((*entry)?);
+            Some((index, self.slot(index)?))
+        }))
+    }
+
+    fn hud_entry(&self, at: usize) -> Option<usize> {
+        match &self.layout.hud {
+            Some(slots) => slots.get(at)?.map(usize::from),
+            None => (at < MAX_ABILITY_SLOTS && at < self.slots.len()).then_some(at),
+        }
+    }
+
+    pub fn layout_epoch(&self) -> u32 {
+        self.layout.epoch
+    }
+
+    pub(crate) fn changed_layout_at(&self) -> u32 {
+        self.layout.changed_at
+    }
+
+    pub(crate) fn note_layout_tick(&mut self, tick: u32) {
+        self.layout.changed_at = tick;
+    }
+
+    pub(crate) fn inherit_layout_epoch(&mut self, epoch: u32, tick: u32) {
+        if epoch != 0 {
+            self.layout.epoch = epoch;
+            self.advance_layout_epoch();
+            self.note_layout_tick(tick);
+        }
+    }
+
+    fn advance_layout_epoch(&mut self) {
+        self.layout.epoch = self
+            .layout
+            .epoch
+            .checked_add(1)
+            .expect("ability layout epoch");
+    }
+
+    fn expire_grants(&mut self, tick: u32) {
+        let mut expired = [None; MAX_BOOK_ENTRIES];
+        let mut count = 0;
+        for &(_, source) in &self.layout.provenance {
+            if let SlotProvenance::Stolen { grant_id, .. } = source
+                && source.expires_by(tick)
+            {
+                expired[count] = Some(grant_id);
+                count += 1;
+            }
+        }
+        self.remove_grants(|source| {
+            matches!(source, SlotProvenance::Stolen { grant_id, .. } if expired[..count].contains(&Some(grant_id)))
+        });
+    }
+
+    pub(crate) fn has_expired_grants(&self, tick: u32) -> bool {
+        self.layout
+            .provenance
+            .iter()
+            .any(|&(_, source)| source.expires_by(tick))
+    }
+
+    fn changed_bindings(&self, old: &Self) -> bool {
+        self.layout.hud != old.layout.hud
+            || (0..MAX_ABILITY_SLOTS).any(|at| {
+                let binding = |book: &Self| {
+                    let index = book.hud_entry(at)?;
+                    Some((book.slot(index)?.id, book.provenance(index)))
+                };
+                binding(self) != binding(old)
+            })
+    }
+
+    fn keeps_binding(&self, old: &Self, at: bota_proto::AbilitySlot) -> bool {
+        let index = usize::from(at.0);
+        let Some(held) = old.slot(index) else {
+            return true;
+        };
+        self.slot(index).is_some_and(|new| new.id == held.id)
+            && self.provenance(index) == old.provenance(index)
+            && self
+                .explicit_hud()
+                .is_none_or(|hud| hud.contains(&Some(at.0)))
+    }
+
+    /// Removes temporary grants. Surviving entries keep their own runtime state.
+    pub fn remove_grants(&mut self, mut remove: impl FnMut(SlotProvenance) -> bool) {
+        if self.layout.provenance.is_empty() {
+            return;
+        }
+        let sources = &self.layout.provenance;
+        let mut replacements = [None; MAX_BOOK_ENTRIES];
+        let mut provenance = Vec::new();
+        let mut old = 0;
+        let mut next = 0u8;
+        self.slots.retain(|_| {
+            let source = Self::provenance_at(sources, old);
+            let entry = old;
+            old += 1;
+            if source != SlotProvenance::NativeFixed && remove(source) {
+                return false;
+            }
+            if source != SlotProvenance::NativeFixed {
+                provenance.push((next, source));
+            }
+            replacements[entry] = Some(next);
+            next += 1;
+            true
+        });
+        self.layout.provenance = provenance;
+        if let Some(hud) = self.layout.hud {
+            self.set_hud_slots(hud.map(|entry| entry.and_then(|at| replacements[usize::from(at)])));
+        }
     }
 
     /// Whether this book has a talent tree (either via [`Self::tree`] or [`Self::talent_keys`]).
@@ -118,7 +378,10 @@ impl AbilityBook {
                 .slots
                 .iter()
                 .enumerate()
-                .filter(|(_, held)| {
+                .filter(|(at, held)| {
+                    if self.provenance(*at).grants_rank() {
+                        return false;
+                    }
                     let counted = match held.id {
                         AbilityId::ICARUS_DIVE_STOP
                         | AbilityId::LAUNCH_FIRE_SPIRIT
@@ -160,7 +423,7 @@ impl AbilityBook {
         let Some(ability) = self.slot(slot) else {
             return false;
         };
-        if is_automatic_slot(ability.id) {
+        if self.provenance(slot).grants_rank() || is_automatic_slot(ability.id) {
             return false;
         }
         let Some(def) = ability_def(ability.id) else {
@@ -180,7 +443,8 @@ impl AbilityBook {
 
     pub(crate) fn can_raise_slot(&self, slot: usize) -> bool {
         self.slot(slot).is_some_and(|held| {
-            !is_automatic_slot(held.id)
+            !self.provenance(slot).grants_rank()
+                && !is_automatic_slot(held.id)
                 && ability_def(held.id).is_some_and(|def| {
                     def.granted_at.is_none() && held.level < self.max_level(held.id)
                 })
@@ -267,6 +531,116 @@ impl AbilityBook {
     }
 }
 
+impl crate::game::World {
+    /// Edits outside tick simulation first appear in the next published view.
+    pub(crate) fn layout_view_tick(&self) -> u32 {
+        self.tick
+            .saturating_add(u32::from(!self.building_tick_view))
+    }
+
+    /// Commits a layout edit as one operation, including bound casts and expired charges.
+    pub fn edit_ability_book(
+        &mut self,
+        unit: crate::game::Entity,
+        edit: impl FnOnce(&mut AbilityBook) -> bool,
+    ) -> bool {
+        if !self.entities.contains(unit) {
+            return false;
+        }
+        let old = self.abilities.get(unit).cloned().unwrap_or_default();
+        let mut next = old.clone();
+        if !edit(&mut next)
+            || next.slots.len() > MAX_BOOK_ENTRIES
+            || next.explicit_hud().map_or_else(
+                || !next.layout.provenance.is_empty(),
+                |hud| !next.valid_hud_slots(hud),
+            )
+        {
+            return false;
+        }
+        let layout_changed =
+            next.layout_epoch() != old.layout_epoch() || next.changed_bindings(&old);
+        next.layout.epoch = old.layout.epoch;
+        next.layout.changed_at = old.layout.changed_at;
+        if layout_changed {
+            next.advance_layout_epoch();
+            next.note_layout_tick(self.layout_view_tick());
+            self.cancel_rebound_casts(unit, &old, &next);
+        }
+        for (at, held) in old.slots.iter().enumerate() {
+            if !next.slots.iter().enumerate().any(|(new, entry)| {
+                entry.id == held.id && next.provenance(new) == old.provenance(at)
+            }) {
+                self.clear_matching_ability_charges(unit, |id| id == held.id);
+            }
+        }
+        self.abilities.insert(unit, next);
+        true
+    }
+
+    fn cancel_rebound_casts(
+        &mut self,
+        unit: crate::game::Entity,
+        old: &AbilityBook,
+        next: &AbilityBook,
+    ) {
+        use crate::game::{ActionState, PendingCast};
+        let stale = |slot| !next.keeps_binding(old, slot);
+        let stale_cast =
+            |cast| matches!(cast, Some(PendingCast::Ability { slot, .. }) if stale(slot));
+        if self.action.get(unit).is_some_and(|action| {
+            matches!(action.state, ActionState::CastAbility { slot, .. } if stale(slot))
+                || action.orb.is_some_and(stale)
+        }) {
+            self.cancel_action(unit);
+        }
+        if let Some(orders) = self.orders.get_mut(unit) {
+            if stale_cast(orders.pending) {
+                orders.pending = None;
+            }
+            if stale_cast(orders.immediate) {
+                orders.immediate = None;
+            }
+        }
+    }
+
+    pub(crate) fn tick_ability_grants(&mut self) {
+        let due: Vec<_> = self
+            .abilities
+            .iter()
+            .filter_map(|(unit, book)| {
+                (self.entities.contains(unit) && book.has_expired_grants(self.tick)).then_some(unit)
+            })
+            .collect();
+        let tick = self.tick;
+        for unit in due {
+            self.edit_ability_book(unit, |book| {
+                book.expire_grants(tick);
+                true
+            });
+        }
+    }
+
+    pub(crate) fn ability_order_epoch(&self, unit: crate::game::Entity, mut order: Order) -> u32 {
+        order_ability_slot(&mut order)
+            .and_then(|_| self.abilities.get(unit))
+            .map_or(0, AbilityBook::layout_epoch)
+    }
+
+    pub(crate) fn check_ability_epoch(
+        &self,
+        unit: crate::game::Entity,
+        order: Order,
+        epoch: u32,
+    ) -> Result<(), bota_proto::RejectReason> {
+        if self.ability_order_epoch(unit, order) == epoch {
+            Ok(())
+        } else {
+            Err(bota_proto::RejectReason::EmptySlot)
+        }
+    }
+}
+
 impl StateHash for AbilityState {
     fn state_hash(&self, fnv: &mut Fnv) {
         self.id.state_hash(fnv);
@@ -311,6 +685,7 @@ impl StateHash for AbilityBook {
             attribute_bonus,
             free_levels,
             edda_skill,
+            layout,
         } = self;
         slots.state_hash(fnv);
         talents.state_hash(fnv);
@@ -324,6 +699,7 @@ impl StateHash for AbilityBook {
             fnv.u8(0x68);
             skill.state_hash(fnv);
         }
+        layout.state_hash(fnv);
     }
 }
 
@@ -338,6 +714,7 @@ impl crate::engine::Specimen for AbilityBook {
             attribute_bonus: crate::engine::Specimen::low(),
             free_levels: 0,
             edda_skill: None,
+            layout: Specimen::low(),
         }
     }
 
@@ -350,6 +727,7 @@ impl crate::engine::Specimen for AbilityBook {
             attribute_bonus: crate::engine::Specimen::high(),
             free_levels: 1,
             edda_skill: Some(AbilityId::ARCTIC_BURN),
+            layout: Specimen::high(),
         }
     }
 }

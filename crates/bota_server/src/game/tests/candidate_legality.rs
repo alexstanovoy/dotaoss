@@ -558,6 +558,7 @@ fn fill_queue(world: &mut World, hero: Entity, point: Vec2) {
             },
             seq: seq as u32,
             giver: None,
+            layout_epoch: 0,
         }));
     }
     world.queue.insert(hero, queue);

@@ -112,7 +112,7 @@ impl World {
             .or_else(|| self.migrating(caster).then_some(caster))
             .filter(|held| self.alive(*held))?;
         let book = self.abilities.get(caster)?;
-        for (slot, state) in book.slots.iter().enumerate() {
+        for (slot, state) in book.active_entries() {
             let Some(ability) = NeutralAbility::of(state.id) else {
                 continue;
             };
@@ -252,7 +252,7 @@ impl World {
         fallen: NeutralKind,
     ) -> Option<(usize, i32, NeutralAbility)> {
         let book = self.abilities.get(mate)?;
-        book.slots.iter().enumerate().find_map(|(slot, state)| {
+        book.active_entries().find_map(|(slot, state)| {
             let ability = NeutralAbility::of(state.id)?;
             let Spell::Cast {
                 when: When::MateFalls { kind, chance_pct },

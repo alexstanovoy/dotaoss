@@ -519,10 +519,9 @@ impl World {
     /// does not carry it at all.
     pub fn carried_level(&self, entity: Entity, id: AbilityId) -> u8 {
         self.abilities.get(entity).map_or(0, |book| {
-            book.slots
-                .iter()
-                .find(|slot| slot.id == id)
-                .map_or(0, |slot| slot.level)
+            book.active_entries()
+                .find(|(_, slot)| slot.id == id)
+                .map_or(0, |(_, slot)| slot.level)
         })
     }
 }

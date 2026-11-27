@@ -89,6 +89,7 @@ pub struct Queued {
     /// (a player ordering a controlled hero). Absent when the unit's own seat
     /// gave it.
     pub giver: Option<SlotId>,
+    pub layout_epoch: u32,
 }
 
 /// The orders a unit takes up one after another once it is done with the one
@@ -182,6 +183,10 @@ impl StateHash for Queued {
         if let Some(giver) = self.giver {
             fnv.u8(QUEUED_GIVER_HASH_TAG);
             giver.state_hash(fnv);
+        }
+        if self.layout_epoch != 0 {
+            fnv.u8(0x7d);
+            self.layout_epoch.state_hash(fnv);
         }
     }
 }

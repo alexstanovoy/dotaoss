@@ -565,9 +565,7 @@ impl World {
         let Some(book) = self.abilities.get(entity) else {
             return Vec::new();
         };
-        book.slots
-            .iter()
-            .enumerate()
+        book.active_entries()
             .filter_map(|(at, state)| Some((at, NeutralAbility::of(state.id)?, state.level)))
             .collect()
     }
@@ -580,9 +578,9 @@ impl World {
         };
         let piercing = (self.neutral.get(attacker).is_some()
             && self.abilities.get(attacker).is_some_and(|book| {
-                book.slots
-                    .iter()
-                    .any(|state| NeutralAbility::of(state.id) == Some(NeutralAbility::Piercing))
+                book.active_entries().any(|(_, state)| {
+                    NeutralAbility::of(state.id) == Some(NeutralAbility::Piercing)
+                })
             }))
             || self.modifiers.get(attacker).is_some_and(|m| {
                 m.active()
@@ -964,14 +962,13 @@ impl World {
         if !self.broken(attacker) && self.foes(attacker, on) {
             if !self.wears_illusion(attacker)
                 && let Some(level) = self.abilities.get(attacker).and_then(|b| {
-                    b.slots
-                        .iter()
-                        .find(|s| {
+                    b.active_entries()
+                        .find(|(_, s)| {
                             s.id == bota_proto::AbilityId::MORTAL_STRIKE
                                 && s.level > 0
                                 && s.cooldown == 0
                         })
-                        .map(|s| s.level)
+                        .map(|(_, s)| s.level)
                 })
             {
                 let mult =
@@ -1010,9 +1007,7 @@ impl World {
 
     fn roll_blade_dance(&mut self, attacker: Entity, on: Entity, boost: &mut Boost) {
         if let Some((slot_idx, level)) = self.abilities.get(attacker).and_then(|b| {
-            b.slots
-                .iter()
-                .enumerate()
+            b.active_entries()
                 .find(|(_, s)| s.id == bota_proto::AbilityId::BLADE_DANCE && s.level > 0)
                 .map(|(i, s)| (i, s.level))
         }) {

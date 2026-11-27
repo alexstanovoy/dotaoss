@@ -6,7 +6,7 @@ use bota_core::rules::{MAX_ORDER_DELAY_TICKS, MAX_ORDERS_PER_TICK};
 use bota_proto::{EntityId, Order, OrderDelayView, RejectReason, SlotId, Team};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Command, Event, MatchConfig, Stream, World};
+use crate::game::{Command, Entity, Event, MatchConfig, Stream, World};
 
 /// How late one seat's orders take effect, in ticks past the earliest tick
 /// each one could.
@@ -79,6 +79,12 @@ pub struct RefusedOrder {
     pub reason: RejectReason,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct AbilityOrderStamp {
+    pub unit: Entity,
+    pub epoch: u32,
+}
+
 /// An accepted order on its way.
 #[derive(Clone, Copy, Debug)]
 struct HeldOrder {
@@ -88,6 +94,7 @@ struct HeldOrder {
     /// for an order that needs no body.
     key: Option<EntityId>,
     cmd: Command,
+    ability: Option<AbilityOrderStamp>,
     /// The tick of the view it was given on, as its sender said.
     seen: Option<u32>,
     connection: Option<bota_proto::PlayerId>,
@@ -176,6 +183,7 @@ impl DelayLine {
         connection: Option<bota_proto::PlayerId>,
     ) -> Result<(), RejectReason> {
         // The one door of a seat's orders: no ground off the map goes further.
+        let ability = world.stamp_ability_order(cmd, seen)?;
         cmd.order =
             world.resolve_order_slots(cmd.slot, cmd.unit, bota_core::order_on_map(cmd.order))?;
         world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue)?;
@@ -203,6 +211,7 @@ impl DelayLine {
             due,
             key,
             cmd,
+            ability,
             seen,
             connection,
         });
@@ -230,12 +239,12 @@ impl DelayLine {
         world: &mut World,
         refused: &mut Vec<RefusedOrder>,
     ) -> (Vec<Command>, Vec<Event>) {
-        let commands = if world.map2_finished() {
+        let released = if world.map2_finished() {
             Vec::new()
         } else {
             self.release(world, refused)
         };
-        let events = world.advance_admitted(&commands);
+        let (commands, events) = world.advance_admitted(&released);
         refused.append(&mut world.refused);
         (commands, events)
     }
@@ -245,7 +254,11 @@ impl DelayLine {
     /// checked as at admission. Final validation of every request happens
     /// in [`World::advance_checked`], in application order. Refusals found
     /// here are appended to `refused`.
-    fn release(&mut self, world: &World, refused: &mut Vec<RefusedOrder>) -> Vec<Command> {
+    fn release(
+        &mut self,
+        world: &World,
+        refused: &mut Vec<RefusedOrder>,
+    ) -> Vec<(Command, Option<AbilityOrderStamp>)> {
         let next = world.tick + 1;
         let mut commands = Vec::with_capacity(self.seats.len());
         for line in &mut self.seats {
@@ -262,9 +275,14 @@ impl DelayLine {
                     seen: held.seen,
                     tick: next,
                 });
-                match world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue) {
+                let valid = world
+                    .check_ability_stamp(cmd.order, held.ability)
+                    .and_then(|()| {
+                        world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue)
+                    });
+                match valid {
                     Ok(()) => {
-                        commands.push(cmd);
+                        commands.push((cmd, held.ability));
                         if let Some(seen) = held.seen.filter(|&seen| seen < next) {
                             line.measured = Some(next - 1 - seen);
                         }

@@ -856,7 +856,10 @@ impl World {
             return;
         };
         let giver = next.giver.unwrap_or(slot);
-        match self.validate_resolved_order(giver, Some(wire_id(entity)), &next.order) {
+        let valid = self
+            .check_ability_epoch(entity, next.order, next.layout_epoch)
+            .and_then(|()| self.validate_resolved_order(giver, Some(wire_id(entity)), &next.order));
+        match valid {
             Ok(()) => self.carry_out(slot, giver, entity, next.order, next.seq, &mut Vec::new()),
             Err(reason) => self.refused.push(RefusedOrder {
                 slot: giver,
@@ -1663,6 +1666,14 @@ impl World {
         ability: bota_proto::AbilityId,
         ordinary: u32,
     ) -> u32 {
+        if let Some(book) = self.abilities.get(entity)
+            && book.explicit_hud().is_some()
+            && let Some(index) = book.slots.iter().position(|held| held.id == ability)
+            && let crate::game::SlotProvenance::Stolen { cast_point_ms, .. } =
+                book.provenance(index)
+        {
+            return u32::from(cast_point_ms);
+        }
         if ability == bota_proto::AbilityId::ARCANE_ORB {
             return self.stats.get(entity).map_or(ordinary, |s| s.attack_point);
         }

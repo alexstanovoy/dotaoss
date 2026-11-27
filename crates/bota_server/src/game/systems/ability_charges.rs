@@ -49,9 +49,16 @@ fn charge_data(ability: AbilityId) -> Option<(&'static Lv, &'static Lv)> {
 }
 
 impl World {
+    fn stored_charge_rank(&self, unit: Entity, ability: AbilityId) -> u8 {
+        self.abilities
+            .get(unit)
+            .and_then(|book| book.slots.iter().find(|held| held.id == ability))
+            .map_or(0, |held| held.level)
+    }
+
     fn charge_limit(&self, unit: Entity, ability: AbilityId) -> Option<u8> {
         let (charges, _) = charge_data(ability)?;
-        let level = usize::from(self.carried_level(unit, ability).checked_sub(1)?);
+        let level = usize::from(self.stored_charge_rank(unit, ability).checked_sub(1)?);
         let mut max = self.lv_int(unit, charges, level);
         if ability == AbilityId::FIRE_REMNANT {
             max = max.max(self.lv_int(
@@ -67,7 +74,7 @@ impl World {
         let Some((_, restore)) = charge_data(ability) else {
             return 1;
         };
-        let level = usize::from(self.carried_level(unit, ability).saturating_sub(1));
+        let level = usize::from(self.stored_charge_rank(unit, ability).saturating_sub(1));
         self.cooldown_after_rate(unit, self.lv_ticks(unit, restore, level))
             .max(1)
     }

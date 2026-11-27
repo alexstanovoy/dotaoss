@@ -332,6 +332,7 @@ pub fn hero_kit(hero: HeroId) -> AbilityBook {
         attribute_bonus: 0,
         free_levels: 0,
         edda_skill: None,
+        layout: Default::default(),
         slots: carried
             .iter()
             .chain(carried.iter().flat_map(|&parent| {

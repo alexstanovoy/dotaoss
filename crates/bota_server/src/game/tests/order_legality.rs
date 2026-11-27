@@ -1226,6 +1226,7 @@ fn order_legality_shift_queue_accepts_the_last_place_but_refuses_overflow() {
                 },
                 seq,
                 giver: None,
+                layout_epoch: 0,
             }));
         }
         probe.world_mut().queue.insert(hero, queue);

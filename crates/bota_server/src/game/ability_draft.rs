@@ -1006,6 +1006,7 @@ pub fn drafted_hero_kit(hero: HeroId, kit: &DraftedKit) -> AbilityBook {
         attribute_bonus: 0,
         free_levels: 0,
         edda_skill: None,
+        layout: Default::default(),
     }
 }
 
@@ -1239,12 +1240,12 @@ impl World {
             || (!self.wears_illusion(unit) && self.hero_innate(unit) == Some(ability))
     }
 
-    /// Returns whether `unit`'s [`AbilityBook`] contains a slot for `ability` (at any level).
+    /// Returns whether `unit`'s [`AbilityBook`] contains an active slot for `ability` (at any level).
     #[must_use]
     pub(crate) fn has_ability_slot(&self, unit: Entity, ability: AbilityId) -> bool {
         self.abilities
             .get(unit)
-            .is_some_and(|book| book.slots.iter().any(|s| s.id == ability))
+            .is_some_and(|book| book.active_entries().any(|(_, entry)| entry.id == ability))
     }
 }
 

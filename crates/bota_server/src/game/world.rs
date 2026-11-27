@@ -601,6 +601,7 @@ world_tables! {
 
     scratch {
         pub(super) dirty_stats: crate::game::dirty_stats::DirtyStats = crate::game::dirty_stats::DirtyStats::default();
+        pub(crate) building_tick_view: bool = false;
         /// The forest and the ground of [`World::map`].
         pub terrain: &'static crate::game::MapTerrain = crate::game::terrain_of(bota_core::map_of(bota_proto::MapId(0)));
         /// The ground as bodies meet it: what stands where, and the room a body
@@ -1630,6 +1631,8 @@ impl World {
     pub(crate) fn tick_world(&mut self) -> Vec<crate::game::Event> {
         let mut events = Vec::new();
         self.tick += 1;
+        self.building_tick_view = true;
+        self.tick_ability_grants();
         self.take_up_queues(&mut events);
         // Who acts first within a tick wins every race decided in it: a
         // blow, a step into a gap, a target taken. Slots go to the side
@@ -1654,6 +1657,7 @@ impl World {
         self.tick_applied();
         #[cfg(test)]
         self.assert_carrier_index();
+        self.building_tick_view = false;
         events
     }
 

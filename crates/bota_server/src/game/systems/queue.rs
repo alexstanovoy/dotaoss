@@ -75,6 +75,7 @@ impl World {
             order: cmd.order,
             seq: cmd.seq,
             giver: (giver != cmd.slot).then_some(giver),
+            layout_epoch: self.ability_order_epoch(unit, cmd.order),
         };
         let room = match self.queue.get_mut(unit) {
             Some(queue) => queue.push(queued),
@@ -117,7 +118,12 @@ impl World {
                     .and_then(|queue| queue.pop())
                     .expect("the queue was just seen to hold an order");
                 let giver = next.giver.unwrap_or(slot);
-                match self.validate_resolved_order(giver, Some(wire_id(unit)), &next.order) {
+                let valid = self
+                    .check_ability_epoch(unit, next.order, next.layout_epoch)
+                    .and_then(|()| {
+                        self.validate_resolved_order(giver, Some(wire_id(unit)), &next.order)
+                    });
+                match valid {
                     Ok(()) => self.carry_out(slot, giver, unit, next.order, next.seq, events),
                     Err(reason) => self.refused.push(RefusedOrder {
                         slot: giver,

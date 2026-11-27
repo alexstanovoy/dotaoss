@@ -96,7 +96,7 @@ impl World {
         let Some(book) = self.abilities.get(carrier) else {
             return;
         };
-        for slot in book.slots.iter().filter(|slot| slot.level > 0) {
+        for (_, slot) in book.active_entries().filter(|(_, slot)| slot.level > 0) {
             let Some(aura) = ability_def(slot.id).and_then(|def| def.aura.as_ref()) else {
                 continue;
             };

@@ -294,20 +294,23 @@ impl World {
         let bag = self.inventory.get(hero);
         bota_proto::Kit {
             abilities: self.abilities.get(hero).map_or_else(Vec::new, |book| {
-                self.visible_ability_slots(hero, book)
-                    .into_iter()
-                    .map(|(index, held)| {
-                        let can_learn = book.can_raise(index, seat.level);
-                        let mut view =
-                            ability_view(held, false, can_learn, mana_rate, seat.upgrades);
-                        if held.id == AbilityId::DEAD_SHOT {
-                            view.range = self.ability_cast_range(hero, held.id, held.level, false);
-                        }
-                        view.max_level = book.max_level(held.id);
-
-                        view
-                    })
-                    .collect()
+                let view_entry = |(index, held): (usize, &crate::game::AbilityState)| {
+                    let can_learn = book.can_raise(index, seat.level);
+                    let mut view = ability_view(held, false, can_learn, mana_rate, seat.upgrades);
+                    self.project_cast_range(hero, held, &mut view, false);
+                    view.max_level = book.max_level(held.id);
+                    view
+                };
+                if let Some(entries) = book.hud_entries() {
+                    entries
+                        .map(|entry| entry.map_or_else(empty_ability_view, view_entry))
+                        .collect()
+                } else {
+                    self.visible_ability_slots(hero, book)
+                        .into_iter()
+                        .map(view_entry)
+                        .collect()
+                }
             }),
             items: bag.map_or_else(Vec::new, |bag| {
                 item_views(bag, mana_rate, clocks, self.tick)
@@ -1264,6 +1267,50 @@ fn ability_view(
     }
 }
 
+fn has_contextual_hud(book: &crate::game::AbilityBook) -> bool {
+    book.slots.iter().any(|held| {
+        matches!(
+            held.id,
+            AbilityId::CHAKRAM
+                | AbilityId::TINY_TOSS_TREE
+                | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
+                | AbilityId::PRIMAL_SPRING_EARLY
+                | AbilityId::UNTRANSFORM
+                | AbilityId::WHIRLING_AXES_MELEE
+                | AbilityId::TRANSFIGURATION
+                | AbilityId::SONG_OF_THE_SIREN_CANCEL
+                | AbilityId::REACTIVE_TAZER_STOP
+                | AbilityId::FOCUSED_DETONATE
+                | AbilityId::ILLUMINATE_END
+                | AbilityId::RETURN_SPIRIT
+                | AbilityId::SPOTLIGHT
+                | AbilityId::TAME_THE_BEASTS_CRACK
+                | AbilityId::LARGO_SONG_FIGHT_SONG
+                | AbilityId::LARGO_SONG_DOUBLE_TIME
+                | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
+                | AbilityId::WISP_TETHER_BREAK
+                | AbilityId::WISP_SPIRITS_IN
+                | AbilityId::WISP_SPIRITS_OUT
+        )
+    })
+}
+
+fn empty_ability_view() -> AbilityView {
+    AbilityView {
+        id: AbilityId::EMPTY,
+        level: 0,
+        max_level: 0,
+        cooldown_left: 0,
+        mana_cost: 0,
+        range: 0,
+        aim: bota_proto::Aim::Own,
+        passive: true,
+        on: false,
+        can_level: false,
+        learnable: None,
+    }
+}
+
 /// Whether a view shows a slot: every one but a hidden ability's, which
 /// sits after the shown ones, so a shown slot's index is its slot's.
 pub(super) fn slot_shown(held: &crate::game::AbilityState) -> bool {
@@ -1375,57 +1422,97 @@ impl World {
         let Some(book) = self.abilities.get(entity) else {
             return Vec::new();
         };
-        let shown = self.visible_ability_slots(entity, book);
-        shown
+        if let Some(entries) = book.hud_entries() {
+            return entries
+                .map(|entry| match entry {
+                    Some(entry) => {
+                        self.project_book_entry(entity, book, entry, level, mana_rate, upgrades)
+                    }
+                    None => empty_ability_view(),
+                })
+                .collect();
+        }
+        self.visible_ability_slots(entity, book)
             .into_iter()
             .map(|(index, _)| {
                 let (_, ability) = self.contextual_ability(entity, book, index);
-                let on = self.ability_on(entity, ability.id)
-                    || (level.is_some()
-                        && (ability.auto_cast
-                            || self
-                                .ensnare_reel_in_slot(entity, index)
-                                .and_then(|extra| book.slot(extra))
-                                .is_some_and(|held| held.auto_cast)));
-                let learnable = ability.id != AbilityId::SONG_OF_THE_SIREN_CANCEL
-                    && level.is_some_and(|level| book.can_raise(index, level));
-                let mut view = ability_view(ability, on, learnable, mana_rate, upgrades);
-                view.max_level = book.max_level(ability.id);
-                if !self.linked_command_active(entity, ability.id) {
-                    view.level = 0;
-                }
-                if matches!(
-                    ability.id,
-                    AbilityId::ARCANE_ORB
-                        | AbilityId::ENFEEBLE
-                        | AbilityId::BRAIN_SAP
-                        | AbilityId::NIGHTMARE
-                        | AbilityId::FIENDS_GRIP
-                        | AbilityId::SPECTRAL_DAGGER
-                        | AbilityId::SHADOW_STEP
-                        | AbilityId::REALITY
-                ) {
-                    view.range = self.ability_cast_range(entity, ability.id, ability.level, false);
-                }
-                if level.is_some() {
-                    if let Some(def) = bota_core::ability_def(ability.id) {
-                        view.cooldown_left = self.cast_wait(entity, *ability, def);
-                    }
-                    view.mana_cost = self.ability_mana_cost(entity, ability.id, ability.level);
-                    self.project_familiar_command(entity, &mut view);
-                    if ability.id == AbilityId::DEAD_SHOT
-                        || (ability.level == 5 && book.edda_level(ability.id) != 0)
-                    {
-                        view.range =
-                            self.ability_cast_range(entity, ability.id, ability.level, false);
-                    }
-                }
-                view
+                self.project_book_entry(entity, book, (index, ability), level, mana_rate, upgrades)
             })
             .collect()
     }
 
+    fn project_book_entry(
+        &self,
+        entity: Entity,
+        book: &crate::game::AbilityBook,
+        (index, ability): (usize, &crate::game::AbilityState),
+        level: Option<u8>,
+        mana_rate: i32,
+        upgrades: bota_proto::HeroUpgrades,
+    ) -> AbilityView {
+        let on = self.ability_on(entity, ability.id)
+            || (level.is_some()
+                && (ability.auto_cast
+                    || self
+                        .ensnare_reel_in_slot(entity, index)
+                        .and_then(|extra| book.slot(extra))
+                        .is_some_and(|held| held.auto_cast)));
+        let learnable = ability.id != AbilityId::SONG_OF_THE_SIREN_CANCEL
+            && level.is_some_and(|level| book.can_raise(index, level));
+        let mut view = ability_view(ability, on, learnable, mana_rate, upgrades);
+        view.max_level = book.max_level(ability.id);
+        if !self.linked_command_active(entity, ability.id) {
+            view.level = 0;
+        }
+        if matches!(
+            ability.id,
+            AbilityId::ARCANE_ORB
+                | AbilityId::ENFEEBLE
+                | AbilityId::BRAIN_SAP
+                | AbilityId::NIGHTMARE
+                | AbilityId::FIENDS_GRIP
+                | AbilityId::SPECTRAL_DAGGER
+                | AbilityId::SHADOW_STEP
+                | AbilityId::REALITY
+        ) {
+            view.range = self.ability_cast_range(entity, ability.id, ability.level, false);
+        }
+        if level.is_some() {
+            if let Some(def) = bota_core::ability_def(ability.id) {
+                view.cooldown_left = self.cast_wait(entity, *ability, def);
+            }
+            view.mana_cost = self.ability_mana_cost(entity, ability.id, ability.level);
+            self.project_familiar_command(entity, &mut view);
+            let edda_extended = ability.level == 5 && book.edda_level(ability.id) != 0;
+            self.project_cast_range(entity, ability, &mut view, edda_extended);
+        }
+        view
+    }
+
+    fn project_cast_range(
+        &self,
+        entity: Entity,
+        ability: &crate::game::AbilityState,
+        view: &mut AbilityView,
+        edda_extended: bool,
+    ) {
+        if ability.id == AbilityId::DEAD_SHOT || edda_extended {
+            view.range = self.ability_cast_range(entity, ability.id, ability.level, false);
+        }
+    }
+
     pub(crate) fn visible_ability_slots<'a>(
+        &self,
+        entity: Entity,
+        book: &'a crate::game::AbilityBook,
+    ) -> Vec<(usize, &'a crate::game::AbilityState)> {
+        if let Some(entries) = book.hud_entries() {
+            return entries.flatten().collect();
+        }
+        self.native_visible_ability_slots(entity, book)
+    }
+
+    fn native_visible_ability_slots<'a>(
         &self,
         entity: Entity,
         book: &'a crate::game::AbilityBook,
@@ -1535,53 +1622,43 @@ impl World {
         to_book: bool,
     ) -> Option<Order> {
         let casting = matches!(order, Order::Cast { .. });
-        let slot = match &mut order {
-            Order::Cast { slot, .. }
-            | Order::Learn { slot }
-            | Order::ToggleAuto { slot }
-            | Order::ConsumeEdda { slot } => slot,
-            _ => return Some(order),
+        let Some(slot) = crate::game::order_ability_slot(&mut order) else {
+            return Some(order);
         };
         let Some(book) = self.abilities.get(entity) else {
             return Some(order);
         };
-        if !self.drafted_kits.enabled
-            && !book.slots.iter().any(|held| {
-                matches!(
-                    held.id,
-                    AbilityId::CHAKRAM
-                        | AbilityId::TINY_TOSS_TREE
-                        | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
-                        | AbilityId::PRIMAL_SPRING_EARLY
-                        | AbilityId::UNTRANSFORM
-                        | AbilityId::WHIRLING_AXES_MELEE
-                        | AbilityId::TRANSFIGURATION
-                        | AbilityId::SONG_OF_THE_SIREN_CANCEL
-                        | AbilityId::REACTIVE_TAZER_STOP
-                        | AbilityId::FOCUSED_DETONATE
-                        | AbilityId::ILLUMINATE_END
-                        | AbilityId::RETURN_SPIRIT
-                        | AbilityId::SPOTLIGHT
-                        | AbilityId::TAME_THE_BEASTS_CRACK
-                        | AbilityId::LARGO_SONG_FIGHT_SONG
-                        | AbilityId::LARGO_SONG_DOUBLE_TIME
-                        | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
-                        | AbilityId::WISP_TETHER_BREAK
-                        | AbilityId::WISP_SPIRITS_IN
-                        | AbilityId::WISP_SPIRITS_OUT
-                )
-            })
-        {
-            return Some(order);
-        }
-        let shown = self.visible_ability_slots(entity, book);
         let index = usize::from(slot.0);
-        let mapped = if to_book {
+        let mapped = if let Some(hud) = book.explicit_hud() {
+            if to_book {
+                usize::from((*hud.get(index)?)?)
+            } else {
+                hud.iter().position(|&entry| entry == Some(slot.0))?
+            }
+        } else if self.drafted_kits.enabled || has_contextual_hud(book) {
+            self.map_contextual_hud(entity, book, index, casting, to_book)?
+        } else {
+            return Some(order);
+        };
+        *slot = AbilitySlot(u8::try_from(mapped).ok()?);
+        Some(order)
+    }
+
+    fn map_contextual_hud(
+        &self,
+        entity: Entity,
+        book: &crate::game::AbilityBook,
+        index: usize,
+        casting: bool,
+        to_book: bool,
+    ) -> Option<usize> {
+        let shown = self.visible_ability_slots(entity, book);
+        if to_book {
             let index = shown.get(index)?.0;
             if casting {
-                self.contextual_ability(entity, book, index).0
+                Some(self.contextual_ability(entity, book, index).0)
             } else {
-                index
+                Some(index)
             }
         } else {
             shown
@@ -1631,10 +1708,8 @@ impl World {
                                             )
                                     )
                             }))
-                })?
-        };
-        *slot = AbilitySlot(u8::try_from(mapped).ok()?);
-        Some(order)
+                })
+        }
     }
 
     #[cfg(test)]

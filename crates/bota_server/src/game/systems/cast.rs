@@ -684,9 +684,10 @@ impl World {
                 auto_cast: false,
             });
         }
-        self.abilities
-            .get(entity)?
-            .slot(usize::from(slot.0))
+        let book = self.abilities.get(entity)?;
+        let index = usize::from(slot.0);
+        book.slot(index)
+            .filter(|_| book.is_entry_active(index))
             .copied()
     }
 }

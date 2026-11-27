@@ -11,6 +11,8 @@ use crate::game::{
 };
 use bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT_V;
 
+use super::delay::AbilityOrderStamp;
+
 impl World {
     /// A world at tick zero for a match: the map standing, the setup's
     /// modifiers put on, and a seat, a hero and a courier per pick.
@@ -104,33 +106,65 @@ impl World {
     /// Map2 ignores commands and advances no further. What it refused is
     /// left in [`World::refused`].
     pub fn advance_trusted(&mut self, cmds: &[Command]) -> Vec<Event> {
-        self.advance_commands(cmds, false, true)
+        self.advance_commands(
+            cmds.iter().copied().map(|cmd| (cmd, None)),
+            false,
+            true,
+            None,
+        )
     }
 
     /// Rechecks every player request in application order, including cooldowns
     /// and queue capacity, against the state left by earlier commands.
     #[cfg(test)]
     pub(super) fn advance_checked(&mut self, cmds: &[Command]) -> Vec<Event> {
-        self.advance_commands(cmds, true, true)
+        self.advance_commands(
+            cmds.iter().copied().map(|cmd| (cmd, None)),
+            true,
+            true,
+            None,
+        )
     }
 
-    pub(super) fn advance_admitted(&mut self, cmds: &[Command]) -> Vec<Event> {
-        self.advance_commands(cmds, true, false)
+    pub(super) fn advance_admitted(
+        &mut self,
+        cmds: &[(Command, Option<AbilityOrderStamp>)],
+    ) -> (Vec<Command>, Vec<Event>) {
+        let mut recorded = Vec::with_capacity(cmds.len());
+        let events = self.advance_commands(cmds.iter().copied(), true, false, Some(&mut recorded));
+        (recorded, events)
     }
 
-    fn advance_commands(&mut self, cmds: &[Command], check: bool, from_view: bool) -> Vec<Event> {
+    fn advance_commands(
+        &mut self,
+        cmds: impl Iterator<Item = (Command, Option<AbilityOrderStamp>)>,
+        check: bool,
+        from_view: bool,
+        mut recorded: Option<&mut Vec<Command>>,
+    ) -> Vec<Event> {
         self.refused.clear();
         if self.map2_finished() {
             return Vec::new();
         }
         let mut events = Vec::new();
         self.economy_events_due(&mut events);
-        for given in cmds {
+        for (given, stamp) in cmds {
+            if let Err(reason) = self.check_ability_stamp(given.order, stamp) {
+                self.refused.push(crate::game::RefusedOrder {
+                    slot: given.slot,
+                    seq: given.seq,
+                    reason,
+                });
+                continue;
+            }
+            if let Some(recorded) = &mut recorded {
+                recorded.push(given);
+            }
             // A player's order to a hero it controls is carried out as that hero's seat's;
             // a refusal still answers the player.
             let acting = Command {
                 slot: self.acting_seat(given.slot, given.unit, &given.order),
-                ..*given
+                ..given
             };
             let cmd = &acting;
             if check
@@ -456,6 +490,7 @@ impl World {
             order,
             seq,
             giver: (giver != seat).then_some(giver),
+            layout_epoch: self.ability_order_epoch(unit, order),
         }) {
             self.refused.push(crate::game::RefusedOrder {
                 slot: giver,
@@ -702,6 +737,44 @@ impl World {
     /// The seat at a slot, if that slot is in the match.
     pub fn seat(&self, slot: SlotId) -> Option<&Seat> {
         self.seats.iter().find(|s| s.slot == slot)
+    }
+
+    pub(super) fn stamp_ability_order(
+        &self,
+        cmd: Command,
+        seen: Option<u32>,
+    ) -> Result<Option<AbilityOrderStamp>, RejectReason> {
+        if crate::game::order_ability_slot(&mut { cmd.order }).is_none() {
+            return Ok(None);
+        }
+        let seat = self.acting_seat(cmd.slot, cmd.unit, &cmd.order);
+        let Some(unit) = self.driven_by(seat, cmd.unit) else {
+            return Ok(None);
+        };
+        let epoch = self.ability_order_epoch(unit, cmd.order);
+        if epoch != 0
+            && self.abilities.get(unit).is_some_and(|book| {
+                seen.is_some_and(|tick| tick < book.changed_layout_at() || tick > self.tick)
+            })
+        {
+            // The existing wire reason covers a slot whose old binding is gone.
+            return Err(RejectReason::EmptySlot);
+        }
+        Ok(Some(AbilityOrderStamp { unit, epoch }))
+    }
+
+    pub(super) fn check_ability_stamp(
+        &self,
+        order: Order,
+        stamp: Option<AbilityOrderStamp>,
+    ) -> Result<(), RejectReason> {
+        if let Some(AbilityOrderStamp { unit, epoch }) = stamp {
+            if !self.entities.contains(unit) {
+                return Err(RejectReason::NotYourUnit);
+            }
+            self.check_ability_epoch(unit, order, epoch)?;
+        }
+        Ok(())
     }
 
     pub(super) fn resolve_order_slots(
@@ -1079,11 +1152,16 @@ impl World {
             return Err(RejectReason::WrongTargetKind);
         }
         let ability = self.slot_ability(unit, slot)?;
-        // A hidden ability is no slot a seat sees: only an order at what it
-        // works on casts it.
+        let explicit = self
+            .abilities
+            .get(unit)
+            .and_then(|book| book.explicit_hud())
+            .is_some_and(|hud| hud.contains(&Some(slot.0)));
         let def = bota_core::ability_def(ability.id)
             .filter(|def| {
-                (!def.hidden || ability.id == bota_proto::AbilityId::SONG_OF_THE_SIREN_CANCEL)
+                (!def.hidden
+                    || explicit
+                    || ability.id == bota_proto::AbilityId::SONG_OF_THE_SIREN_CANCEL)
                     && self.ability_slot_available(unit, ability)
             })
             .ok_or(RejectReason::EmptySlot)?;

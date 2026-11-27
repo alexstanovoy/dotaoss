@@ -191,6 +191,7 @@ impl World {
                 attribute_bonus: 0,
                 free_levels: 0,
                 edda_skill: None,
+                layout: Default::default(),
                 slots: vec![
                     passive(AbilityId::MINIBOSS_UNYIELDING_SHIELD),
                     passive(AbilityId::MINIBOSS_REFLECT),

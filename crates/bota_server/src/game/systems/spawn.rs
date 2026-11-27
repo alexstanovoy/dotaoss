@@ -24,6 +24,23 @@ pub enum Place {
     Filler,
 }
 
+fn neutral_ability_book(kind: NeutralKind, level: u8) -> AbilityBook {
+    AbilityBook {
+        slots: kind
+            .neutral()
+            .abilities
+            .iter()
+            .map(|ability| AbilityState {
+                id: ability.id(),
+                level: level.min(ability.entry().def.max_level),
+                cooldown: 0,
+                auto_cast: false,
+            })
+            .collect(),
+        ..AbilityBook::default()
+    }
+}
+
 impl World {
     /// What every kind stands on: where it is, what it is, whose it is, and
     /// the pools it fills once its stats are known.
@@ -431,28 +448,8 @@ impl World {
         });
         self.set_neutral_upgrades(entity, upgrades.max(clock_steps));
         let level = neutral_ability_level(self.clock(), self.schedule());
-        self.abilities.insert(
-            entity,
-            AbilityBook {
-                slots: kind
-                    .neutral()
-                    .abilities
-                    .iter()
-                    .map(|ability| AbilityState {
-                        id: ability.id(),
-                        level: level.min(ability.entry().def.max_level),
-                        cooldown: 0,
-                        auto_cast: false,
-                    })
-                    .collect(),
-                tree: None,
-                talent_keys: None,
-                talents: bota_proto::Talents::default(),
-                attribute_bonus: 0,
-                free_levels: 0,
-                edda_skill: None,
-            },
-        );
+        self.abilities
+            .insert(entity, neutral_ability_book(kind, level));
         let intrinsics: Vec<_> = kind
             .neutral()
             .abilities
@@ -601,6 +598,7 @@ impl World {
             attribute_bonus: 0,
             free_levels: 0,
             edda_skill: None,
+            layout: Default::default(),
         };
         book.slots
             .extend(self.every_units_interactions().map(|id| AbilityState {

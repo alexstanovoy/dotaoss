@@ -7,8 +7,8 @@
 
 use bota_core::{HERO, fountain_landing_aim, hero_def, rules};
 use bota_proto::{
-    Cheat, CreepSide, EventKind, ItemId, RejectReason, SlotId, Target, Team, UnitKind, Vec2,
-    modifier_ticks_bounded,
+    Cheat, CreepSide, EventKind, HeroId, ItemId, RejectReason, SlotId, Target, Team, UnitKind,
+    Vec2, modifier_ticks_bounded,
 };
 
 use crate::game::{
@@ -805,6 +805,16 @@ impl World {
         }
     }
 
+    fn reset_ability_book(&mut self, unit: Entity, slot: SlotId, hero: HeroId) {
+        let epoch = self
+            .abilities
+            .get(unit)
+            .map_or(0, crate::game::AbilityBook::layout_epoch);
+        let mut book = self.fresh_hero_book_for(slot, hero);
+        book.inherit_layout_epoch(epoch, self.layout_view_tick());
+        self.abilities.insert(unit, book);
+    }
+
     /// Demo Hero's Reset Hero: the seat's hero starts over at its fountain,
     /// at level one with the starting gold, nothing carried or stashed and
     /// nothing learned.
@@ -866,8 +876,7 @@ impl World {
         }
         self.prd.remove(unit);
         self.level.insert(unit, Level(1));
-        let book = self.fresh_hero_book_for(slot, hero);
-        self.abilities.insert(unit, book);
+        self.reset_ability_book(unit, slot, hero);
         let mut bag = Inventory::of_hero(slot, self.tick);
         if self.has_ability_or_innate(unit, bota_proto::AbilityId::GRIS_GRIS) {
             bag.slots[0] = Some(crate::game::ItemStack::granted(
