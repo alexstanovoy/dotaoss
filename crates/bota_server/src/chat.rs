@@ -93,6 +93,18 @@ const PING_REFILL_TICKS: u32 = 75;
 const PING_MATCH_LIMIT: u16 = 200;
 const PING_GRID: i32 = 128;
 
+fn snap_ping_axis(axis: bota_proto::Fixed) -> i32 {
+    axis.to_int().div_euclid(PING_GRID) * PING_GRID
+}
+
+#[test]
+fn spot_ping_grid_keeps_negative_and_nonnegative_cells_distinct() {
+    for axis in -127..=127 {
+        let cell = if axis < 0 { -128 } else { 0 };
+        assert_eq!(snap_ping_axis(bota_proto::Fixed::from_int(axis)), cell);
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct TickRate {
     paid_until: u64,
@@ -155,8 +167,7 @@ impl SeatRates {
                     return Err(SayRefusal::Unfit);
                 }
                 if let PingAt::Spot(spot) = &mut ping.at {
-                    let snap = |axis: bota_proto::Fixed| axis.to_int() / PING_GRID * PING_GRID;
-                    *spot = Vec2::from_ints(snap(spot.x), snap(spot.y));
+                    *spot = Vec2::from_ints(snap_ping_axis(spot.x), snap_ping_axis(spot.y));
                 }
                 Body::Ping(ping)
             }

@@ -129,6 +129,7 @@ fn withheld(view: &WorldView) -> Result<(), SessionError> {
             player.creep_score.is_some()
                 || player.gold.is_some()
                 || player.backpack.is_some()
+                || player.kit.is_some()
                 || player.buyback.is_some()
         })
         || view.glyphs.iter().any(|glyph| {
@@ -387,7 +388,10 @@ pub(crate) fn validate_pause(
 /// the roster: what a client remembers is kept per seat.
 fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
     for (index, unit) in view.units.iter().enumerate() {
-        if unit.active_item.is_some_and(|slot| !bota_core::valid_item_slot(usize::from(slot.0))) {
+        if unit
+            .active_item
+            .is_some_and(|slot| !bota_core::valid_item_slot(usize::from(slot.0)))
+        {
             return Err(SessionError::Stream("an active item has an invalid slot"));
         }
         if index > 0 {
@@ -418,61 +422,7 @@ fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
         {
             return Err(SessionError::ChannelOutOfRange(unit.id));
         }
-        if let Some(forced) = unit.forced {
-            let (maximum, needs_stun) = match (
-                forced.ability,
-                bota_core::NeutralAbility::of(forced.ability).map(bota_core::NeutralAbility::spell),
-                forced.phase,
-            ) {
-                (bota_proto::AbilityId(0), _, bota_proto::ForcedPhase::Airborne)
-                    if unit.effects.iter().any(|e| {
-                        matches!(
-                            e.id,
-                            bota_proto::EffectId::CYCLONE | bota_proto::EffectId::WIND_WAKER
-                        )
-                    }) =>
-                {
-                    (Some(250), false)
-                }
-                (bota_proto::AbilityId::POUNCE, _, bota_proto::ForcedPhase::Airborne) => {
-                    (Some(125), false)
-                }
-                (bota_proto::AbilityId::CRYSTAL_CLONE, _, bota_proto::ForcedPhase::Airborne) => {
-                    (Some(50), false)
-                }
-                (
-                    _,
-                    Some(bota_core::Spell::Cast {
-                        act: bota_core::Act::Grab(_),
-                        ..
-                    }),
-                    bota_proto::ForcedPhase::Held,
-                ) => (Some(0), true),
-                (
-                    _,
-                    Some(bota_core::Spell::Cast {
-                        act: bota_core::Act::Grab(spec),
-                        ..
-                    }),
-                    bota_proto::ForcedPhase::Airborne,
-                ) => (Some(spec.height), true),
-                (
-                    _,
-                    Some(bota_core::Spell::Intrinsic {
-                        moving: Some(spec), ..
-                    }),
-                    bota_proto::ForcedPhase::Airborne,
-                ) => (Some(spec.contact.height), true),
-                _ => (None, true),
-            };
-            if maximum.is_none_or(|max| {
-                forced.height < bota_proto::Fixed::ZERO
-                    || forced.height > bota_proto::Fixed::from_int(max)
-            }) || (needs_stun && unit.statuses.bits & StatusFlags::STUNNED == 0)
-            {
-                return Err(SessionError::ForcedOutOfRange(unit.id));
-            }
-        }
+        forced_movement(unit)?;
         if let Some(slot) = unit.owner
             && statics.pick(slot).is_none()
             && !statics.is_created_seat(view, slot)
@@ -481,6 +431,65 @@ fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
                 unit: unit.id,
                 slot: slot.0,
             });
+        }
+    }
+    Ok(())
+}
+
+fn forced_movement(unit: &bota_proto::UnitView) -> Result<(), SessionError> {
+    if let Some(forced) = unit.forced {
+        let (maximum, needs_stun) = match (
+            forced.ability,
+            bota_core::NeutralAbility::of(forced.ability).map(bota_core::NeutralAbility::spell),
+            forced.phase,
+        ) {
+            (bota_proto::AbilityId(0), _, bota_proto::ForcedPhase::Airborne)
+                if unit.effects.iter().any(|e| {
+                    matches!(
+                        e.id,
+                        bota_proto::EffectId::CYCLONE | bota_proto::EffectId::WIND_WAKER
+                    )
+                }) =>
+            {
+                (Some(250), false)
+            }
+            (bota_proto::AbilityId::POUNCE, _, bota_proto::ForcedPhase::Airborne) => {
+                (Some(125), false)
+            }
+            (bota_proto::AbilityId::CRYSTAL_CLONE, _, bota_proto::ForcedPhase::Airborne) => {
+                (Some(50), false)
+            }
+            (
+                _,
+                Some(bota_core::Spell::Cast {
+                    act: bota_core::Act::Grab(_),
+                    ..
+                }),
+                bota_proto::ForcedPhase::Held,
+            ) => (Some(0), true),
+            (
+                _,
+                Some(bota_core::Spell::Cast {
+                    act: bota_core::Act::Grab(spec),
+                    ..
+                }),
+                bota_proto::ForcedPhase::Airborne,
+            ) => (Some(spec.height), true),
+            (
+                _,
+                Some(bota_core::Spell::Intrinsic {
+                    moving: Some(spec), ..
+                }),
+                bota_proto::ForcedPhase::Airborne,
+            ) => (Some(spec.contact.height), true),
+            _ => (None, true),
+        };
+        if maximum.is_none_or(|max| {
+            forced.height < bota_proto::Fixed::ZERO
+                || forced.height > bota_proto::Fixed::from_int(max)
+        }) || (needs_stun && unit.statuses.bits & StatusFlags::STUNNED == 0)
+        {
+            return Err(SessionError::ForcedOutOfRange(unit.id));
         }
     }
     Ok(())

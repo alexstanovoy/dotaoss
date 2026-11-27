@@ -200,6 +200,9 @@ pub struct Seat {
     /// Number of Black King Bar Avatar activations used by this hero (tracks 9/8/7s decay).
     #[state_hash(ext = 0xDB)]
     pub bkb_uses: u8,
+    /// Permanent departure. Allies can drive this seat's bodies.
+    #[state_hash(ext = 0xDC)]
+    pub abandoned: bool,
 }
 
 /// Damage within twenty seconds can credit a creep or tower finish to its sole
@@ -264,6 +267,7 @@ impl Seat {
             net_worth: gold,
             upgrades: bota_proto::HeroUpgrades::default(),
             bkb_uses: 0,
+            abandoned: false,
             xp: 0,
             level: 1,
             respawn_left: 0,

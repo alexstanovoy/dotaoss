@@ -1145,7 +1145,7 @@ paths = [
     "crates/bota_server/tests/tls/**",
     "crates/bota_server/src/outside.rs",
 ]
-tests = [{ crate = "bota_server", target = "lib", filters = ["net::", "game_loop::", "outside::", "replay::"] }]
+tests = [{ crate = "bota_server", target = "lib", filters = ["net::", "game_loop::", "outside::", "replay::", "chat::spot_ping_grid"] }]
 
 [[route]]
 paths = ["crates/bota_server/tests/common/**"]

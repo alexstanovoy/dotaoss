@@ -1219,3 +1219,90 @@ fn area_visits_current_bodies_in_slot_order_and_acquire_uses_seeker_sight() {
         None
     );
 }
+
+fn sample_ground_zone(owner: crate::game::Entity, center: Vec2) -> GroundZone {
+    GroundZone {
+        owner,
+        team: Team::Dire,
+        ability: AbilityId::CRYSTAL_NOVA,
+        center,
+        radius: 100,
+        remaining_ticks: 20,
+        interval_ticks: 5,
+        next_tick_in: 5,
+        damage: 1,
+        damage_kind: DamageKind::Magical,
+        damage_amp_bp: rules::NOMINAL_BP,
+        is_heal: false,
+        affect_enemies: true,
+        affect_allies: false,
+        pierces_bkb: false,
+        heroes_only: false,
+        modifier: None,
+        modifier_ticks: 0,
+        vision_radius: 0,
+    }
+}
+
+#[test]
+fn ground_zone_views_bound_only_the_authorized_zones() {
+    let mut world = crate::game::World::new();
+    let near = Vec2::from_ints(4000, 4000);
+    let far = Vec2::from_ints(13000, 13000);
+    let observer = super::support::hero_at(&mut world, near);
+    let foe = world.spawn_hero(Team::Dire, far, SlotId(1), HeroId::PUDGE);
+    world.settle();
+    assert!(world.can_see_point(Team::Radiant, near));
+    assert!(!world.can_see_point(Team::Radiant, far));
+
+    let zone = sample_ground_zone(foe, far);
+    world.spawn_ground_zone(zone);
+    world.spawn_ground_zone(GroundZone {
+        center: near,
+        remaining_ticks: 100,
+        ..zone
+    });
+    let visible = world.view(Team::Radiant).ground_zones;
+    assert_eq!(visible.len(), 1);
+    assert_eq!((visible[0].id, visible[0].center), (0, near));
+    assert!(
+        world
+            .view_full()
+            .ground_zones
+            .iter()
+            .any(|zone| zone.center == far)
+    );
+
+    let own = GroundZone {
+        owner: observer,
+        team: Team::Radiant,
+        ..zone
+    };
+    let cap = bota_proto::MAX_GROUND_ZONES_VIEW;
+    for radius in 1..=cap {
+        world.spawn_ground_zone(GroundZone {
+            radius: radius as i32,
+            ..own
+        });
+    }
+    world.spawn_ground_zone(GroundZone {
+        radius: 90,
+        remaining_ticks: 40,
+        ..own
+    });
+
+    let radiant = world.view(Team::Radiant).ground_zones;
+    let expected = std::iter::once(90).chain((2..=cap as i32).rev());
+    assert!(radiant.iter().map(|zone| zone.radius).eq(expected));
+    assert!(
+        radiant
+            .iter()
+            .enumerate()
+            .all(|(index, zone)| { zone.id as usize == index && zone.team == Team::Radiant })
+    );
+    assert_eq!(world.view(Team::Radiant).ground_zones, radiant);
+
+    let full = world.view_full().ground_zones;
+    assert_eq!(full.len(), cap);
+    assert_eq!((full[0].team, full[0].center), (Team::Dire, near));
+}

@@ -486,15 +486,9 @@ mod tests {
         assert!(facts.slot_state(SlotId(0)).is_none());
     }
 
-    #[test]
-    fn enemy_neutral_equipped_survives_when_illusion_masks_player_unit() {
-        use bota_proto::{
-            Angle, Attributes, EntityId, Fixed, PlayerView, StatusFlags, UnitKind, UnitView,
-            WorldView,
-        };
-
-        let mut facts = super::NeutralFacts::default();
-        let hero_unit = |idx: u32| UnitView {
+    fn dire_pudge_unit(idx: u32) -> bota_proto::UnitView {
+        use bota_proto::{Angle, Attributes, EntityId, Fixed, StatusFlags, UnitKind, UnitView};
+        UnitView {
             id: EntityId { idx, generation: 1 },
             kind: UnitKind::Hero,
             team: Team::Dire,
@@ -548,7 +542,14 @@ mod tests {
             attack_speed_fraction: 0,
             ability_layout_epoch: 0,
             active_item: None,
-        };
+        }
+    }
+
+    #[test]
+    fn enemy_neutral_equipped_survives_when_illusion_masks_player_unit() {
+        use bota_proto::{PlayerView, WorldView};
+
+        let mut facts = super::NeutralFacts::default();
         let mut dire_player = PlayerView {
             slot: SlotId(1),
             team: Team::Dire,
@@ -576,8 +577,8 @@ mod tests {
             current_net_worth: None,
             scepter_active: None,
         };
-        let real_unit = hero_unit(2);
-        let illusion_unit = hero_unit(42);
+        let real_unit = dire_pudge_unit(2);
+        let illusion_unit = dire_pudge_unit(42);
         let view_with_illusion = WorldView {
             tick: 20,
             viewer: Some(Team::Radiant),

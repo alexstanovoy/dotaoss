@@ -1738,3 +1738,31 @@ fn both_ancients_falling_on_one_tick_draw_in_either_order() {
         assert_eq!(world.winner, Some(Team::Neutral), "{order:?}");
     }
 }
+
+#[test]
+fn abandoning_a_seat_stops_income_and_shares_control_with_allies() {
+    let mut world = World::new();
+    let at = Vec2::from_ints(5000, 5000);
+    let hero = wire_id(seat_hero(&mut world, 0, Team::Radiant, at));
+    seat_hero(&mut world, 1, Team::Radiant, at);
+    seat_hero(&mut world, 2, Team::Dire, at);
+    world.settle();
+    let order = Order::Move {
+        target: Target::Pos(at),
+    };
+    assert_eq!(world.acting_seat(SlotId(1), Some(hero), &order), SlotId(1));
+
+    world.abandon_seat(SlotId(0));
+    let hash = world.hash();
+    world.abandon_seat(SlotId(0));
+    assert_eq!(world.hash(), hash);
+    assert_eq!(world.acting_seat(SlotId(1), Some(hero), &order), SlotId(0));
+    assert_eq!(world.acting_seat(SlotId(2), Some(hero), &order), SlotId(2));
+    assert_eq!(world.validate_order(SlotId(1), Some(hero), &order), Ok(()));
+
+    world.tick = world.schedule().horn + 21;
+    world.passive_gold();
+    assert_eq!(world.seats[0].gold, 0);
+    assert_eq!(world.seats[1].gold, 1);
+    assert_eq!(world.seats[2].gold, 1);
+}

@@ -356,3 +356,28 @@ fn item_stack_recharge_left_only_hashes_when_nonzero() {
         "nonzero recharge_left must change ItemStack StateHash"
     );
 }
+
+#[test]
+fn projected_ability_charges_follow_shrapnel_and_are_private() {
+    use bota_proto::{AbilityId, Team};
+    let mut f = HeroTestFixture::new(HeroId::SNIPER, 400);
+    f.set_level_and_skills(f.hero, 6, [1, 1, 1, 1]);
+    let charges = |f: &HeroTestFixture, viewer| {
+        let view = f.world.view(viewer);
+        let unit = view.unit(wire_id(f.hero)).unwrap();
+        let ability = unit
+            .abilities
+            .iter()
+            .find(|ability| ability.id == AbilityId::SHRAPNEL)
+            .unwrap();
+        (ability.charges, ability.charge_restore_left)
+    };
+    let capacity = rules::SHRAPNEL_CHARGES;
+    assert_eq!(charges(&f, Team::Radiant), (capacity, 0));
+    f.cast_hero_projected(AbilityId::SHRAPNEL, Target::Pos(f.pos(f.foe)));
+    f.step(20);
+    let (available, restoring) = charges(&f, Team::Radiant);
+    assert_eq!(available, capacity - 1);
+    assert!(restoring > 0);
+    assert_eq!(charges(&f, Team::Dire), (0, 0));
+}

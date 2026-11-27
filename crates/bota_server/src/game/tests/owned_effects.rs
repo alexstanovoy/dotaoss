@@ -489,24 +489,24 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
         (
             HeroId::JAKIRO,
             Some(AbilityId::MACROPYRE),
-            0x8346_4f4c_19b6_25fa,
+            0x6c0c_a60b_962c_9e1e,
         ),
         (
             HeroId::BLOODSEEKER,
             Some(AbilityId::BLOOD_RITE),
-            0x7303_e0a6_0666_e112,
+            0x9b1f_1f13_c3e3_9e96,
         ),
         (
             HeroId::LESHRAC,
             Some(AbilityId::SPLIT_EARTH),
-            0x8162_8b4d_035d_3efa,
+            0x1991_c517_d9de_0aa6,
         ),
         (
             HeroId::ANCIENT_APPARITION,
             Some(AbilityId::ICE_VORTEX),
-            0x8f0c_4ab0_3c80_8841,
+            0x0648_addb_2f53_be01,
         ),
-        (HeroId::SVEN, None, 0xc989_bbea_ab36_fed6),
+        (HeroId::SVEN, None, 0xb619_299d_e4e9_26e6),
     ];
     for (hero, ability, expected) in cases {
         assert_eq!(

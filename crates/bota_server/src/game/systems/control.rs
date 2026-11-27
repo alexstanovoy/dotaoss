@@ -89,11 +89,13 @@ impl World {
         hero == unit || self.controlling_hero(unit) == Some(hero)
     }
 
-    /// The seat of a hero a cheat created, or of a unit of that seat, when the seat at `slot` may
-    /// order it through `named`: cheats are on, `slot` is a player's seat, and `named` is the
-    /// created seat's, dead or alive.
+    /// The seat whose named unit the player may drive via shared ally control or Hero Demo.
     pub fn controlled_seat(&self, slot: SlotId, named: EntityId) -> Option<SlotId> {
-        if !self.cheats || self.seat(slot)?.created {
+        let player = self.seat(slot)?;
+        if player.created
+            || player.abandoned
+            || (!self.cheats && self.seats.iter().all(|s| !s.abandoned))
+        {
             return None;
         }
         let owner = self
@@ -106,7 +108,11 @@ impl World {
                     .and_then(|unit| self.owner_seat_of(unit))
             })?;
         self.seat(owner)
-            .filter(|seat| seat.created && seat.slot != slot)
+            .filter(|seat| {
+                seat.slot != slot
+                    && ((seat.abandoned && seat.team == player.team)
+                        || (self.cheats && seat.created))
+            })
             .map(|seat| seat.slot)
     }
 

@@ -400,7 +400,7 @@ impl World {
         }
     }
 
-    fn leap_capacity(&self, unit: Entity, lvl: usize) -> u8 {
+    pub(super) fn leap_capacity(&self, unit: Entity, lvl: usize) -> u8 {
         let base = self.lv_int(unit, &MIRANA_LEAP_V.ability_charges, lvl);
         let extra = self.lv_int(unit, &MIRANA_LEAP_V.additional_charges, lvl);
         (base + extra).clamp(1, i32::from(u8::MAX)) as u8
@@ -418,7 +418,7 @@ impl World {
         MiranaChargeSlot::get_or_insert(&mut self.mirana.quiver_charges, unit, capacity)
     }
 
-    fn quiver_capacity(&self, unit: Entity) -> u8 {
+    pub(super) fn quiver_capacity(&self, unit: Entity) -> u8 {
         self.lv_int(unit, &MIRANA_CELESTIAL_QUIVER_V.ability_charges, 0)
             .clamp(1, i32::from(u8::MAX)) as u8
     }

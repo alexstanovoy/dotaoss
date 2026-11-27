@@ -44,6 +44,9 @@ impl World {
         let due = passive_gold_at(since);
         let ticks_per_min = u64::from(rules::TICKS_PER_SECOND) * 60;
         for index in 0..self.seats.len() {
+            if self.seats[index].abandoned {
+                continue;
+            }
             let mut gain = due;
             if let Some(hero) = self.seats[index].unit
                 && let Some(gpm) = self.stats.get(hero).map(|s| s.bonus_gpm).filter(|&g| g > 0)

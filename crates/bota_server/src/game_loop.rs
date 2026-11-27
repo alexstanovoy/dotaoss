@@ -33,6 +33,7 @@ pub(crate) use crate::game::perspective::{side_events, side_view, visible_events
 
 mod chat;
 mod participants;
+mod pause;
 
 /// How long a connection may stay silent before it is dropped as dead.
 /// WebSocket control replies count as traffic even while the client app is busy.
@@ -628,6 +629,39 @@ struct Greeting {
     version: Option<String>,
 }
 
+impl Greeting {
+    fn from_message(message: ClientMsg) -> Result<Self, ClientMsg> {
+        match message {
+            ClientMsg::Hello {
+                role,
+                name,
+                key,
+                wire_fingerprint,
+            } => Ok(Self {
+                role,
+                name,
+                key,
+                wire_fingerprint,
+                version: None,
+            }),
+            ClientMsg::HelloVersion {
+                role,
+                name,
+                key,
+                wire_fingerprint,
+                version,
+            } => Ok(Self {
+                role,
+                name,
+                key,
+                wire_fingerprint,
+                version,
+            }),
+            other => Err(other),
+        }
+    }
+}
+
 struct Server {
     opts: ServerOpts,
     /// The map and its trees, told to whoever joins before the match starts.
@@ -694,6 +728,7 @@ struct Inbox {
     /// Seats held at match start: the cohort used to decide a team forfeit. A later
     /// claimant may still depart; holding a greeted seat authorizes its LeaveGame.
     seated: Vec<bool>,
+    pause: pause::MatchPause,
 }
 
 /// What a finished tick tells beyond the world itself.
@@ -1502,48 +1537,17 @@ impl Server {
 
     /// One message in the lobby.
     fn lobby_message(&mut self, id: PlayerId, msg: ClientMsg) {
+        let msg = match Greeting::from_message(msg) {
+            Ok(hello) => {
+                if self.greet(id, hello, None) {
+                    self.lobby_after_hello(id);
+                }
+                return;
+            }
+            Err(other) => other,
+        };
         match msg {
-            ClientMsg::Hello {
-                role,
-                name,
-                key,
-                wire_fingerprint,
-            } => {
-                if self.greet(
-                    id,
-                    Greeting {
-                        role,
-                        name,
-                        key,
-                        wire_fingerprint,
-                        version: None,
-                    },
-                    None,
-                ) {
-                    self.lobby_after_hello(id);
-                }
-            }
-            ClientMsg::HelloVersion {
-                role,
-                name,
-                key,
-                wire_fingerprint,
-                version,
-            } => {
-                if self.greet(
-                    id,
-                    Greeting {
-                        role,
-                        name,
-                        key,
-                        wire_fingerprint,
-                        version,
-                    },
-                    None,
-                ) {
-                    self.lobby_after_hello(id);
-                }
-            }
+            ClientMsg::Hello { .. } | ClientMsg::HelloVersion { .. } => unreachable!(),
             ClientMsg::PickHero { hero } => {
                 // A pick of nobody, of a hero not allowed or after the pick
                 // was locked leaves whatever was picked before.
@@ -1788,95 +1792,7 @@ impl Server {
         } else {
             World::for_match(&cfg, cfg.rng())
         };
-        let start = ServerMsg::MatchStart { info: cfg.info() };
-        self.broadcast(&start);
-        replay.record(&ReplayRecord::Msg(start));
-        self.record_identities(&mut replay);
-        let period = Duration::from_nanos(1_000_000_000 / u64::from(self.opts.tick_rate.max(1)));
-        let pace = Pace {
-            started: Instant::now(),
-            period,
-            ack_timeout: period * self.opts.ack_timeout_ticks.max(1),
-        };
-        let mut inbox = Inbox {
-            line: DelayLine::new(&cfg, &self.opts.order_delays)
-                .expect("check_opts checked the order delays"),
-            acked: vec![0; self.roster.seats.len()],
-            handles: Handles::new(&cfg, &world),
-            seated: self
-                .roster
-                .seats
-                .iter()
-                .map(|s| s.player.is_some())
-                .collect(),
-        };
-        let mut refused = Vec::new();
-        let mut empty_since = None;
-        let mut recorded_leaves = 0;
-        let end = loop {
-            if let Some(reason) = self.gather_input(&world, &cfg, &mut inbox, &pace, &mut replay) {
-                break self.abort_match(reason, &world, &cfg, &mut replay);
-            }
-            self.record_heard(&mut replay);
-            for left in &self.left[recorded_leaves..] {
-                replay.record(&ReplayRecord::Leave {
-                    tick: left.tick,
-                    slot: left.slot,
-                });
-            }
-            recorded_leaves = self.left.len();
-            let forfeit = self.forfeit(&inbox);
-            if world.victor().is_none() && forfeit.is_none() && self.deserted(&mut empty_since) {
-                eprintln!("bota_server: every seat is empty; the match is abandoned");
-                break MatchEnd::Abandoned {
-                    leaves: self.left.clone(),
-                };
-            }
-            let before = world.tick;
-            let (commands, events) = inbox.line.advance(&mut world, &mut refused);
-            self.world_tick.store(world.tick, Ordering::Relaxed);
-            self.refuse(&mut refused);
-            let taken: Vec<SlotOrder> = commands.iter().map(Command::told).collect();
-            if world.tick != before || !commands.is_empty() {
-                replay.record(&ReplayRecord::Orders {
-                    tick: world.tick,
-                    orders: taken.clone(),
-                });
-            }
-            if world.tick != before {
-                let told = Told {
-                    line: &inbox.line,
-                    handles: &mut inbox.handles,
-                    events: &events,
-                    taken: &taken,
-                };
-                if let Some(held) = self.publish_tick(&world, told, &mut replay) {
-                    self.feed_late(held);
-                }
-            }
-            let decided = world
-                .victor()
-                .map(|winner| (winner, None))
-                .or_else(|| forfeit.map(|(winner, slot)| (winner, Some(slot))));
-            if let Some((winner, left)) = decided {
-                let mut stats = world.match_stats();
-                stats.leaves = self.left.clone();
-                let over = ServerMsg::MatchOver {
-                    winner,
-                    stats: stats.clone(),
-                };
-                replay.record(&ReplayRecord::Msg(over.clone()));
-                self.show_late_the_end();
-                self.broadcast(&over);
-                let picks = cfg.picks.clone();
-                break MatchEnd::Over {
-                    winner,
-                    report: MatchReport { picks, stats },
-                    left: left.map(|slot: SlotId| slot.0),
-                    replay_truncated: false,
-                };
-            }
-        };
+        let end = self.play_match(&cfg, &mut world, &mut replay);
         let replay_truncated = replay.finish();
         let end = with_truncated(end, replay_truncated);
         // The service hears of the end now, its replay closed whole, whatever the players do next.
@@ -1897,6 +1813,147 @@ impl Server {
         }
         self.close_all();
         Ok(end)
+    }
+
+    fn play_match(
+        &mut self,
+        cfg: &MatchConfig,
+        world: &mut World,
+        replay: &mut ReplayWriter,
+    ) -> MatchEnd {
+        let start = ServerMsg::MatchStart { info: cfg.info() };
+        self.broadcast(&start);
+        replay.record(&ReplayRecord::Msg(start));
+        self.record_identities(replay);
+        let period = Duration::from_nanos(1_000_000_000 / u64::from(self.opts.tick_rate.max(1)));
+        let mut pace = Pace {
+            started: Instant::now(),
+            period,
+            ack_timeout: period * self.opts.ack_timeout_ticks.max(1),
+        };
+        let mut inbox = Inbox {
+            line: DelayLine::new(cfg, &self.opts.order_delays)
+                .expect("check_opts checked the order delays"),
+            acked: vec![0; self.roster.seats.len()],
+            pause: Default::default(),
+            handles: Handles::new(cfg, world),
+            seated: self
+                .roster
+                .seats
+                .iter()
+                .map(|s| s.player.is_some())
+                .collect(),
+        };
+        self.run_ticks(cfg, world, replay, &mut pace, &mut inbox)
+    }
+
+    fn run_ticks(
+        &mut self,
+        cfg: &MatchConfig,
+        world: &mut World,
+        replay: &mut ReplayWriter,
+        pace: &mut Pace,
+        inbox: &mut Inbox,
+    ) -> MatchEnd {
+        let mut refused = Vec::new();
+        let mut empty_since = None;
+        let mut recorded_leaves = 0;
+        let mut applied_leaves = 0;
+        loop {
+            if let Some(reason) = self.gather_input(world, cfg, inbox, pace, replay) {
+                break self.abort_match(reason, world, cfg, replay);
+            }
+            self.record_heard(replay);
+            for left in &self.left[recorded_leaves..] {
+                replay.record(&ReplayRecord::Leave {
+                    tick: left.tick,
+                    slot: left.slot,
+                });
+            }
+            recorded_leaves = self.left.len();
+            let forfeit = self.forfeit(inbox);
+            if world.victor().is_none() && forfeit.is_none() && self.deserted(&mut empty_since) {
+                eprintln!("bota_server: every seat is empty; the match is abandoned");
+                break MatchEnd::Abandoned {
+                    leaves: self.left.clone(),
+                };
+            }
+            let paused = self.update_pause(world, &mut inbox.pause, pace, replay);
+            if paused && forfeit.is_none() {
+                continue;
+            }
+            for left in &self.left[applied_leaves..] {
+                world.abandon_seat(left.slot);
+            }
+            applied_leaves = self.left.len();
+            if !paused {
+                self.advance_match_tick(world, inbox, replay, &mut refused);
+            }
+            let decided = world
+                .victor()
+                .map(|winner| (winner, None))
+                .or_else(|| forfeit.map(|(winner, slot)| (winner, Some(slot))));
+            if let Some((winner, left)) = decided {
+                break self.finish_match(world, cfg, replay, winner, left);
+            }
+        }
+    }
+
+    fn advance_match_tick(
+        &mut self,
+        world: &mut World,
+        inbox: &mut Inbox,
+        replay: &mut ReplayWriter,
+        refused: &mut Vec<RefusedOrder>,
+    ) {
+        let before = world.tick;
+        let (commands, events) = inbox.line.advance(world, refused);
+        self.world_tick.store(world.tick, Ordering::Relaxed);
+        self.refuse(refused);
+        let taken: Vec<SlotOrder> = commands.iter().map(Command::told).collect();
+        if world.tick != before || !commands.is_empty() {
+            replay.record(&ReplayRecord::Orders {
+                tick: world.tick,
+                orders: taken.clone(),
+            });
+        }
+        if world.tick != before {
+            let told = Told {
+                line: &inbox.line,
+                handles: &mut inbox.handles,
+                events: &events,
+                taken: &taken,
+            };
+            if let Some(held) = self.publish_tick(world, told, replay) {
+                self.feed_late(held);
+            }
+        }
+    }
+
+    fn finish_match(
+        &mut self,
+        world: &World,
+        cfg: &MatchConfig,
+        replay: &mut ReplayWriter,
+        winner: Team,
+        left: Option<SlotId>,
+    ) -> MatchEnd {
+        let mut stats = world.match_stats();
+        stats.leaves = self.left.clone();
+        let over = ServerMsg::MatchOver {
+            winner,
+            stats: stats.clone(),
+        };
+        replay.record(&ReplayRecord::Msg(over.clone()));
+        self.show_late_the_end();
+        self.broadcast(&over);
+        let picks = cfg.picks.clone();
+        MatchEnd::Over {
+            winner,
+            report: MatchReport { picks, stats },
+            left: left.map(|slot: SlotId| slot.0),
+            replay_truncated: false,
+        }
     }
 
     /// Keeps the connections of a match that is over until each has left, at most the outside's
@@ -2226,6 +2283,72 @@ impl Server {
         Some((eyes, team))
     }
 
+    fn has_disconnected(&self, team: Team) -> bool {
+        self.roster.seats.iter().any(|seat| {
+            seat.team == team
+                && seat.role.is_some()
+                && seat.player.is_none()
+                && !self.has_left(seat.slot)
+        })
+    }
+
+    fn watches_pause(&self, id: PlayerId) -> bool {
+        // Pause notices carry the live tick and lock state. Late spectators stay on the
+        // delayed tick feed so a live notice cannot disclose what is happening ahead of it.
+        self.roster
+            .seat_of(id)
+            .is_some_and(|seat| !self.has_left(seat.slot))
+            || self
+                .spectators
+                .iter()
+                .any(|watcher| watcher.id == id && !watcher.late)
+    }
+
+    /// An active pause can wait indefinitely for an unpause request. The wall clock still
+    /// drives the resume countdown, disconnect lock, match time limit and empty-seat expiry.
+    /// `gather_input` checks `outside_ends` and the outer loop still checks `deserted`.
+    fn update_pause(
+        &self,
+        world: &mut World,
+        pause: &mut pause::MatchPause,
+        pace: &mut Pace,
+        replay: &mut ReplayWriter,
+    ) -> bool {
+        let Some(active) = &mut pause.active else {
+            return false;
+        };
+        let now = Instant::now();
+        if active.resume_at.is_some_and(|when| now >= when) {
+            pace.started += now - active.started;
+            world.pause = None;
+            pause.active = None;
+            return false;
+        }
+        let disconnected = self.has_disconnected(active.team);
+        if disconnected {
+            active.observe_disconnect(now);
+        }
+        let view = active.view(disconnected, now);
+        let notice = |pause: bota_proto::PauseView| {
+            (
+                pause.resume_countdown_ticks.div_ceil(30),
+                pause.unpause_locked_ticks.div_ceil(30),
+            )
+        };
+        if world.pause.is_none_or(|last| notice(last) != notice(view)) {
+            let msg = ServerMsg::PauseChanged {
+                tick: world.tick,
+                pause: view,
+            };
+            for conn in self.conns.iter().filter(|conn| self.watches_pause(conn.id)) {
+                conn.send(&msg);
+            }
+            replay.record(&ReplayRecord::Msg(msg));
+        }
+        world.pause = Some(view);
+        true
+    }
+
     /// Waits out the tick according to the mode, handling messages meanwhile. The wait is never
     /// longer than the outside's next look ([`Self::outside_looks_again`]), so a request to stop
     /// or a limit that falls due ends the match from here, within that look, even while a
@@ -2240,15 +2363,24 @@ impl Server {
         replay: &mut ReplayWriter,
     ) -> Option<AbortReason> {
         self.drop_strangers();
-        let deadline = match self.opts.mode {
-            TickMode::Realtime => pace.started + pace.period * (world.tick + 1),
-            TickMode::Lockstep => Instant::now() + pace.ack_timeout,
+        let now = Instant::now();
+        let deadline = if let Some(active) = &inbox.pause.active {
+            let poll = now + Duration::from_millis(100);
+            active.resume_at.map_or(poll, |resume| poll.min(resume))
+        } else {
+            match self.opts.mode {
+                TickMode::Realtime => pace.started + pace.period * (world.tick + 1),
+                TickMode::Lockstep => now + pace.ack_timeout,
+            }
         };
         loop {
             if let Some(reason) = self.outside_ends() {
                 return Some(reason);
             }
-            if self.opts.mode == TickMode::Lockstep && self.all_acked(world.tick, &inbox.acked) {
+            if inbox.pause.active.is_none()
+                && self.opts.mode == TickMode::Lockstep
+                && self.all_acked(world.tick, &inbox.acked)
+            {
                 return None;
             }
             let now = Instant::now();
@@ -2259,6 +2391,9 @@ impl Server {
             match self.rx.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(event) => {
                     if let Some((id, msg)) = self.hear(event, true) {
+                        if self.pause_message(id, &msg, world.tick, &mut inbox.pause) {
+                            return None;
+                        }
                         self.receive_in_match(id, msg, world, cfg, inbox, replay);
                     }
                 }
@@ -2266,6 +2401,32 @@ impl Server {
                 Err(RecvTimeoutError::Disconnected) => return None,
             }
         }
+    }
+
+    fn pause_message(
+        &self,
+        id: PlayerId,
+        msg: &ClientMsg,
+        tick: u32,
+        pause: &mut pause::MatchPause,
+    ) -> bool {
+        if !matches!(msg, ClientMsg::Pause | ClientMsg::Unpause) {
+            return false;
+        }
+        let Some(seat) = self
+            .roster
+            .seat_of(id)
+            .filter(|seat| !self.has_left(seat.slot))
+        else {
+            return false;
+        };
+        let now = Instant::now();
+        if matches!(msg, ClientMsg::Pause) {
+            return pause.start(seat.slot, seat.team, tick, now);
+        }
+        pause.active.as_mut().is_some_and(|active| {
+            active.request_resume(seat.team, self.has_disconnected(active.team), now)
+        })
     }
 
     fn has_left(&self, slot: SlotId) -> bool {
@@ -2301,70 +2462,12 @@ impl Server {
         inbox: &mut Inbox,
         replay: &mut ReplayWriter,
     ) {
-        if self
-            .roster
-            .seat_of(id)
-            .is_some_and(|seat| self.has_left(seat.slot))
-            && matches!(
-                &msg,
-                ClientMsg::Order { .. }
-                    | ClientMsg::Ack { .. }
-                    | ClientMsg::Hello { .. }
-                    | ClientMsg::HelloVersion { .. }
-            )
-        {
-            return;
-        }
+        let msg = match Greeting::from_message(msg) {
+            Ok(hello) => return self.greet_in_match(id, hello, world, cfg, inbox, replay),
+            Err(other) => other,
+        };
         match msg {
-            ClientMsg::Hello {
-                role,
-                name,
-                key,
-                wire_fingerprint,
-            } => {
-                // A seat taken mid-match was never shown the tick the match
-                // stands on: lockstep waits for it from the next one.
-                if self.greet(
-                    id,
-                    Greeting {
-                        role,
-                        name,
-                        key,
-                        wire_fingerprint,
-                        version: None,
-                    },
-                    Some(cfg),
-                ) && let Some(seat) = self.roster.seat_of(id)
-                {
-                    let at = usize::from(seat.slot.0);
-                    inbox.acked[at] = inbox.acked[at].max(world.tick);
-                    replay.record(&ReplayRecord::Msg(ServerMsg::SeatIdentity(seat.identity())));
-                }
-            }
-            ClientMsg::HelloVersion {
-                role,
-                name,
-                key,
-                wire_fingerprint,
-                version,
-            } => {
-                if self.greet(
-                    id,
-                    Greeting {
-                        role,
-                        name,
-                        key,
-                        wire_fingerprint,
-                        version,
-                    },
-                    Some(cfg),
-                ) && let Some(seat) = self.roster.seat_of(id)
-                {
-                    let at = usize::from(seat.slot.0);
-                    inbox.acked[at] = inbox.acked[at].max(world.tick);
-                    replay.record(&ReplayRecord::Msg(ServerMsg::SeatIdentity(seat.identity())));
-                }
-            }
+            ClientMsg::Hello { .. } | ClientMsg::HelloVersion { .. } => unreachable!(),
             ClientMsg::Order {
                 seq,
                 unit,
@@ -2372,25 +2475,7 @@ impl Server {
                 seen,
                 queue,
             } => {
-                let Some((slot, team)) = self.roster.seat_of(id).map(|s| (s.slot, s.team)) else {
-                    return;
-                };
-                let Some(connection) = self.told.get(id) else {
-                    return;
-                };
-                let (unit, order) = inbox.handles.heard(team, unit, order);
-                let cmd = Command {
-                    slot,
-                    unit,
-                    order,
-                    queue,
-                    seq,
-                };
-                if let Err(reason) = inbox.line.give_from(world, cmd, seen, Some(connection))
-                    && let Some(conn) = self.conn(id)
-                {
-                    conn.send(&ServerMsg::OrderRejected { seq, reason });
-                }
+                self.receive_order(id, (seq, unit, order, queue), seen, world, inbox);
             }
             ClientMsg::Ack { tick } => {
                 if let Some(seat) = self.roster.seat_of(id) {
@@ -2427,6 +2512,64 @@ impl Server {
             | ClientMsg::Probe { .. }
             | ClientMsg::Pause
             | ClientMsg::Unpause => {}
+        }
+    }
+
+    fn receive_order(
+        &self,
+        id: PlayerId,
+        (seq, unit, order, queue): (u32, Option<bota_proto::EntityId>, bota_proto::Order, bool),
+        seen: Option<u32>,
+        world: &World,
+        inbox: &mut Inbox,
+    ) {
+        let Some((slot, team)) = self.roster.seat_of(id).map(|s| (s.slot, s.team)) else {
+            return;
+        };
+        let Some(connection) = self.told.get(id) else {
+            return;
+        };
+        let (unit, order) = inbox.handles.heard(team, unit, order);
+        let cmd = Command {
+            slot,
+            unit,
+            order,
+            queue,
+            seq,
+        };
+        if let Err(reason) = inbox.line.give_from(world, cmd, seen, Some(connection))
+            && let Some(conn) = self.conn(id)
+        {
+            conn.send(&ServerMsg::OrderRejected { seq, reason });
+        }
+    }
+
+    fn greet_in_match(
+        &mut self,
+        id: PlayerId,
+        hello: Greeting,
+        world: &World,
+        cfg: &MatchConfig,
+        inbox: &mut Inbox,
+        replay: &mut ReplayWriter,
+    ) {
+        if self.greeted(id) || !self.greet(id, hello, Some(cfg)) {
+            return;
+        }
+        if let Some(seat) = self.roster.seat_of(id) {
+            // The joining seat can acknowledge from the next simulation tick.
+            let acknowledged = &mut inbox.acked[usize::from(seat.slot.0)];
+            *acknowledged = (*acknowledged).max(world.tick);
+            replay.record(&ReplayRecord::Msg(ServerMsg::SeatIdentity(seat.identity())));
+        }
+        if let Some(active) = &inbox.pause.active
+            && self.watches_pause(id)
+            && let Some(conn) = self.conn(id)
+        {
+            conn.send(&ServerMsg::PauseChanged {
+                tick: world.tick,
+                pause: active.view(self.has_disconnected(active.team), Instant::now()),
+            });
         }
     }
 

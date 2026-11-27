@@ -144,3 +144,37 @@ fn an_open_spectator_can_choose_a_departed_seats_public_team_view() {
         .expect("ran");
     assert!(matches!(end, MatchEnd::Abandoned { .. }));
 }
+
+#[test]
+fn pause_freezes_snapshot_ticks_until_the_resume_countdown_ends() {
+    let (_server, mut clients, _) = running_three(true, Spectators::Off);
+    clients[0].send(&ClientMsg::Pause);
+    let tick = clients[1].recv_until(|msg| match msg {
+        ServerMsg::PauseChanged { tick, pause } => {
+            assert_eq!(pause.paused_by, Some(SlotId(0)));
+            assert_eq!(pause.resume_countdown_ticks, 0);
+            Some(tick)
+        }
+        _ => None,
+    });
+    for client in &mut clients {
+        client.send(&ClientMsg::Ack { tick });
+    }
+    let requested = Instant::now();
+    clients[1].send(&ClientMsg::Unpause);
+    clients[1].recv_until(|msg| match msg {
+        ServerMsg::PauseChanged {
+            tick: frozen,
+            pause,
+        } if pause.resume_countdown_ticks > 0 => {
+            assert_eq!(frozen, tick);
+            Some(())
+        }
+        ServerMsg::Snapshot { view } => panic!("advanced to {} while paused", view.tick),
+        _ => None,
+    });
+    let view = clients[1].recv_until(snapshot);
+    assert_eq!(view.tick, tick + 1);
+    assert_eq!(view.pause, None);
+    assert!(requested.elapsed() >= Duration::from_secs(3));
+}

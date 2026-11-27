@@ -41,93 +41,14 @@ impl World {
     /// Everything a viewer is allowed to be told. `None` holds nothing back.
     fn project(&self, viewer: Option<Team>) -> WorldView {
         let _profile = self.scope(Phase::Projection);
-        let mut units = Vec::with_capacity(self.entities.len());
-        let mut projectiles = Vec::new();
-        let mut loot = Vec::new();
-        let mut runes = Vec::new();
-        let mut aggro = Vec::new();
-        let mut tethers = Vec::new();
-        for entity in self.entities.iter() {
-            if let (Some(hook), Some(at)) = (self.hook.get(entity), self.pos(entity)) {
-                for side in [Team::Radiant, Team::Dire] {
-                    if viewer.is_none_or(|viewer| viewer == side) {
-                        tethers.extend(self.project_tether(entity, hook, at, side));
-                    }
-                }
-            }
-            let seen = self.viewer_sees(viewer, entity);
-            if !(seen || self.own_to(viewer, entity)) {
-                continue;
-            }
-            if let Some(unit) = self.told_unit(viewer, entity) {
-                aggro.extend(self.project_aggro(viewer, entity, unit.kind));
-                units.push(unit);
-            }
-            projectiles.extend(self.project_projectile(viewer, entity));
-            if seen {
-                loot.extend(self.project_loot(viewer, entity));
-                runes.extend(self.project_rune(viewer, entity));
-            }
-        }
-        let units_trimmed = keep_within_bounds(viewer, &mut units);
-        let loot_trimmed = loot.len() > bota_proto::limits::MAX_SNAPSHOT_LOOT;
-        loot.truncate(bota_proto::limits::MAX_SNAPSHOT_LOOT);
-        runes.truncate(bota_proto::limits::MAX_SNAPSHOT_RUNES);
-        if units_trimmed || loot_trimmed {
-            let ids: Vec<bota_proto::EntityId> = units.iter().map(|unit| unit.id).collect();
-            let carried = |id| ids.binary_search(&id).is_ok();
-            let target_kept =
-                |id| carried(id) || loot.binary_search_by_key(&id, |item| item.id).is_ok();
-            // A unit kept tells whom it fights only if that one is kept too: what it does stays
-            // told, at whom does not, and no hold is told on nobody.
-            aggro.retain(|entry| carried(entry.unit));
-            for entry in &mut aggro {
-                if entry.target.is_some_and(|target| !target_kept(target)) {
-                    entry.target = None;
-                    entry.held_for = None;
-                }
-                entry.swing = entry.swing.filter(|swing| target_kept(swing.target));
-            }
-            projectiles.retain(|shot| {
-                shot.source.is_none_or(carried) && shot.target.is_none_or(target_kept)
-            });
-            for effect in units.iter_mut().flat_map(|unit| &mut unit.effects) {
-                effect.caster = effect.caster.filter(|caster| carried(*caster));
-            }
-        }
-        projectiles.truncate(bota_proto::game_limits::MAX_PROJECTILES);
-        tethers.truncate(bota_proto::game_limits::MAX_TETHERS);
-        for tether in &mut tethers {
-            let carried = |id| units.binary_search_by_key(&id, |unit| unit.id).is_ok();
-            tether.source = tether.source.filter(|id| carried(*id));
-            if projectiles
-                .binary_search_by_key(&tether.id, |p| p.id)
-                .is_err()
-            {
-                tether.head = None;
-            }
-            if let Some(head) = &mut tether.head {
-                head.caught = head.caught.filter(|id| carried(*id));
-            }
-        }
-        debug_assert!(aggro.iter().all(|entry| {
-            let carried = |id| units.binary_search_by_key(&id, |unit| unit.id).is_ok();
-            let target_kept =
-                |id| carried(id) || loot.binary_search_by_key(&id, |item| item.id).is_ok();
-            carried(entry.unit)
-                && entry.target.is_none_or(target_kept)
-                && entry.swing.is_none_or(|swing| target_kept(swing.target))
-        }));
-        debug_assert!(projectiles.iter().all(|shot| {
-            let carried = |id| units.binary_search_by_key(&id, |unit| unit.id).is_ok();
-            let target_kept =
-                |id| carried(id) || loot.binary_search_by_key(&id, |item| item.id).is_ok();
-            shot.source.is_none_or(carried) && shot.target.is_none_or(target_kept)
-        }));
-        debug_assert!(units.iter().flat_map(|unit| &unit.effects).all(|effect| {
-            let carried = |id| units.binary_search_by_key(&id, |unit| unit.id).is_ok();
-            effect.caster.is_none_or(carried)
-        }));
+        let ProjectedEntities {
+            units,
+            projectiles,
+            loot,
+            runes,
+            aggro,
+            tethers,
+        } = self.project_entities(viewer);
         let talents = self.project_talents(viewer, &units);
         let disguised = self.disguised();
         let (felled_trees, planted_trees) = self.project_forest(viewer);
@@ -161,8 +82,8 @@ impl World {
                 .then(|| self.predicted_power_rune())
                 .flatten(),
             relocate_warnings: self.relocate_warnings(),
-            ground_zones: Vec::new(),
-            pause: None,
+            ground_zones: self.project_ground_zones(viewer),
+            pause: self.pause,
             cheats: self.cheats.then_some(bota_proto::CheatSwitches {
                 all_vision: self.all_vision,
                 creeps: !self.creeps_halted,
@@ -171,6 +92,48 @@ impl World {
         };
         debug_assert!(within_limits(&view), "a view past the protocol's bounds");
         view
+    }
+
+    fn project_entities(&self, viewer: Option<Team>) -> ProjectedEntities {
+        let mut units = Vec::with_capacity(self.entities.len());
+        let mut projectiles = Vec::new();
+        let mut loot = Vec::new();
+        let mut runes = Vec::new();
+        let mut aggro = Vec::new();
+        let mut tethers = Vec::new();
+        for entity in self.entities.iter() {
+            if let (Some(hook), Some(at)) = (self.hook.get(entity), self.pos(entity)) {
+                for side in [Team::Radiant, Team::Dire] {
+                    if viewer.is_none_or(|viewer| viewer == side) {
+                        tethers.extend(self.project_tether(entity, hook, at, side));
+                    }
+                }
+            }
+            let seen = self.viewer_sees(viewer, entity);
+            if !(seen || self.own_to(viewer, entity)) {
+                continue;
+            }
+            if let Some(unit) = self.told_unit(viewer, entity) {
+                aggro.extend(self.project_aggro(viewer, entity, unit.kind));
+                units.push(unit);
+            }
+            projectiles.extend(self.project_projectile(viewer, entity));
+            if seen {
+                loot.extend(self.project_loot(viewer, entity));
+                runes.extend(self.project_rune(viewer, entity));
+            }
+        }
+
+        let mut projection = ProjectedEntities {
+            units,
+            projectiles,
+            loot,
+            runes,
+            aggro,
+            tethers,
+        };
+        projection.bound(viewer);
+        projection
     }
 
     /// Every hero with same-team illusions of it standing.
@@ -344,6 +307,48 @@ impl World {
             })
     }
 
+    /// Authorized zones in priority order. Pool order breaks equal-duration ties newest first.
+    fn project_ground_zones(&self, viewer: Option<Team>) -> Vec<bota_proto::GroundZoneView> {
+        use std::cmp::Reverse;
+
+        let mut zones: Vec<_> = self
+            .owned_effects
+            .records
+            .ground_zones
+            .iter()
+            .enumerate()
+            .filter(|(_, zone)| {
+                zone.remaining_ticks > 0
+                    && viewer.is_none_or(|team| {
+                        zone.team == team || self.can_see_point(team, zone.center)
+                    })
+            })
+            .collect();
+        zones.sort_unstable_by_key(|&(spawn_order, zone)| {
+            (
+                viewer != Some(zone.team),
+                Reverse(zone.remaining_ticks),
+                Reverse(spawn_order),
+            )
+        });
+        zones
+            .into_iter()
+            .take(bota_proto::MAX_GROUND_ZONES_VIEW)
+            .enumerate()
+            .map(|(index, (_, zone))| {
+                debug_assert!(zone.radius >= 0 && zone.remaining_ticks > 0);
+                bota_proto::GroundZoneView {
+                    id: index as u32,
+                    ability: zone.ability,
+                    team: zone.team,
+                    center: zone.center,
+                    radius: zone.radius,
+                    remaining_ticks: zone.remaining_ticks,
+                }
+            })
+            .collect()
+    }
+
     /// What the shops of the viewer's side, or of every side, have left.
     fn project_stock(&self, viewer: Option<Team>) -> Vec<bota_proto::StockView> {
         self.shop_stock
@@ -515,11 +520,36 @@ impl World {
     /// homes on are told while the viewer's units carry them; how an attack's
     /// missile looks is told with the missile.
     fn project_projectile(&self, viewer: Option<Team>, entity: Entity) -> Option<ProjectileView> {
+        let (inflictor, source, target, model, disjointable) =
+            self.projectile_facts(viewer, entity)?;
+        let at = self.transform.get(entity)?;
+        let told =
+            |unit: Option<Entity>| unit.filter(|unit| self.carried(viewer, *unit)).map(wire_id);
+        Some(ProjectileView {
+            id: wire_id(entity),
+            pos: at.pos,
+            facing: at.facing,
+            team: self.team.get(entity).copied().unwrap_or(Team::Neutral),
+            ability: None,
+            source: told(source),
+            target: told(target),
+            inflictor,
+            seen_by: self.seen_by_sides(viewer, entity, true),
+            model,
+            disjointable,
+        })
+    }
+
+    fn projectile_facts(&self, viewer: Option<Team>, entity: Entity) -> Option<ProjectileFacts> {
         let ability = |id| Some(Inflictor::Ability(id));
-        let (inflictor, source, target, model) = if let Some(missile) = self.projectile.get(entity)
-        {
-            let target = Some(missile.target);
-            (missile.inflictor, missile.source, target, missile.model)
+        let facts = if let Some(missile) = self.projectile.get(entity) {
+            (
+                missile.inflictor,
+                missile.source,
+                Some(missile.target),
+                missile.model,
+                missile.striker.is_some(),
+            )
         } else if let Some(mark) = self.mark.get(entity) {
             // Chain links have a fixed fractional spacing that would disclose the chain's
             // hidden endpoints. Opponents receive only the visible spans.
@@ -528,11 +558,23 @@ impl World {
             {
                 return None;
             }
-            (ability(mark.ability), Some(mark.owner), None, None)
+            (ability(mark.ability), Some(mark.owner), None, None, false)
         } else if let Some(line) = self.requiem_line.get(entity) {
-            (ability(AbilityId::REQUIEM), Some(line.owner), None, None)
+            (
+                ability(AbilityId::REQUIEM),
+                Some(line.owner),
+                None,
+                None,
+                false,
+            )
         } else if let Some(hook) = self.hook.get(entity) {
-            (ability(AbilityId::MEAT_HOOK), Some(hook.owner), None, None)
+            (
+                ability(AbilityId::MEAT_HOOK),
+                Some(hook.owner),
+                None,
+                None,
+                false,
+            )
         } else if let Some(proj) = self.tracking.get(entity) {
             if proj.payload.hides_fogged_target()
                 && viewer.is_some_and(|side| !self.carried(Some(side), proj.target))
@@ -549,28 +591,14 @@ impl World {
                 Some(proj.owner),
                 target,
                 None,
+                proj.disjointable,
             )
         } else {
             let grenade = self.grenade.get(entity)?;
             let item = Some(Inflictor::Item(grenade.item));
-            (item, Some(grenade.owner), None, None)
+            (item, Some(grenade.owner), None, None, false)
         };
-        let at = self.transform.get(entity)?;
-        let told =
-            |unit: Option<Entity>| unit.filter(|unit| self.carried(viewer, *unit)).map(wire_id);
-        Some(ProjectileView {
-            id: wire_id(entity),
-            pos: at.pos,
-            facing: at.facing,
-            team: self.team.get(entity).copied().unwrap_or(Team::Neutral),
-            ability: None,
-            source: told(source),
-            target: told(target),
-            inflictor,
-            seen_by: self.seen_by_sides(viewer, entity, true),
-            model,
-            disjointable: false,
-        })
+        Some(facts)
     }
 
     fn project_tether(
@@ -827,32 +855,95 @@ impl World {
         if self.loot.get(entity).is_some() {
             return None;
         }
-        let kind = *self.kind.get(entity)?;
-        let transform = self.transform.get(entity)?;
         let stats = self.stats.get(entity)?;
-        let health = self.health.get(entity);
-        let mana = self.mana.get(entity);
-        // The waits a seat owes on kinds of item show on its hero's stacks.
-        let seat = self.seats.iter().find(|seat| seat.unit == Some(entity));
-        let clocks: &[(bota_proto::ItemId, u32)] = seat.map_or(&[], |seat| &seat.item_clocks);
-        let team = self.team.get(entity).copied().unwrap_or(Team::Neutral);
-        let own_side = viewer.is_none_or(|side| side == team);
-        let mana_rate = if own_side {
-            self.mana_cost_rate_of(Some(entity))
-        } else {
-            rules::NOMINAL_BP
-        };
-        let bag = self.inventory.get(entity);
+        let transform = self.transform.get(entity)?;
+        let kind = *self.kind.get(entity)?;
+        let mut view = self.project_body(entity, stats, transform, kind);
+        view.vision_radius = bota_core::pit_vision(
+            stats.vision,
+            stats.pit_blind,
+            transform.pos,
+            self.map.boss_zones,
+        );
+        view.owner = self
+            .owner
+            .get(entity)
+            .copied()
+            .filter(|_| !self.is_reflection(entity));
+        if self
+            .def
+            .get(entity)
+            .is_some_and(|def| def.0.hit_count.is_some())
+        {
+            view.hit_health = Some(
+                self.health
+                    .get(entity)
+                    .map_or(Fixed::ZERO, |health| health.hp.max(Fixed::ZERO)),
+            );
+        }
+        let own_side = viewer.is_none_or(|side| side == view.team);
+        self.project_equipment(entity, own_side, &mut view);
+        view.seen_by = self.seen_by_sides(viewer, entity, true);
+        view.statuses.bits = self.statuses_of(entity, stats);
+        view.cast_rates = self.cast_rates_shown(viewer, entity, stats);
+        view.effects = self.effects_on(viewer, entity);
+        view.cast = self.cast_of(entity);
+        view.forced = self.forced_view(entity);
+        view.channel = self.channel_view(entity);
+        view.action_phase = self.action_phase_view(entity);
+        view.active_item = self
+            .action
+            .get(entity)
+            .and_then(|action| match action.state {
+                ActionState::UseItem {
+                    slot,
+                    phase: ActionPhase::Before { .. } | ActionPhase::During { .. },
+                    ..
+                } => Some(slot),
+                _ => None,
+            });
+        view.gathering = self.zone.get(entity).and_then(|zone| {
+            Some(bota_proto::GatheringView {
+                side: zone.side?,
+                progress: zone.progress,
+                ticks: zone.ticks,
+            })
+        });
+        view.queue = self.queue.get(entity).map_or_else(Vec::new, |queue| {
+            queue
+                .iter()
+                .filter_map(|queued| self.map_ability_order(entity, queued.order, false))
+                .collect()
+        });
+        if self.mischief_disguises(viewer, entity) {
+            disguise_mischief_unit(&mut view);
+        }
+        Some(view)
+    }
+
+    fn project_body(
+        &self,
+        entity: Entity,
+        stats: &Stats,
+        transform: &crate::game::Transform,
+        kind: UnitKind,
+    ) -> UnitView {
+        let hp = self
+            .health
+            .get(entity)
+            .map_or(Fixed::ZERO, |health| health.hp);
+        let mana = self.mana.get(entity).map_or(Fixed::ZERO, |mana| mana.mana);
         let hull = self.hull.get(entity);
-        let mut view = UnitView {
+        let attack_point = self.vendetta_attack_point(entity, stats.attack_point);
+        UnitView {
             id: wire_id(entity),
             kind,
-            team,
+            team: self.team.get(entity).copied().unwrap_or(Team::Neutral),
             pos: transform.pos,
             facing: transform.facing,
-            hp: shown(health.map_or(Fixed::ZERO, |h| h.hp)),
+            hp: shown(hp),
             max_hp: stats.max_hp.to_int(),
-            mana: shown(mana.map_or(Fixed::ZERO, |m| m.mana)),
+            mana: shown(mana),
             max_mana: stats.max_mana.to_int(),
             move_speed: stats.move_speed,
             attack_damage: stats.damage + stats.damage_spread / 2,
@@ -862,98 +953,80 @@ impl World {
             mana_regen: per_second_view(stats.mana_regen),
             attack_range: stats.attack_range,
             attack_time: bota_core::attack_duration(stats.attack_time, stats.attack_speed),
-            attack_point: bota_core::attack_duration(
-                self.vendetta_attack_point(entity, stats.attack_point),
-                stats.attack_speed,
-            ),
-            // Shown in whole points, as Dota's panel shows it; the exact one below times.
+            attack_point: bota_core::attack_duration(attack_point, stats.attack_speed),
             attack_speed: stats.attack_speed.to_int(),
-            attack_speed_fraction: (stats.attack_speed.raw & 0xFFFF) as u16,
+            attack_speed_fraction: (stats.attack_speed.raw & 0xffff) as u16,
             ability_layout_epoch: 0,
             active_item: None,
             armor: stats.armor,
             magic_resist: Fixed::from_ratio(stats.magic_resist_bp, rules::NOMINAL_BP),
             status_resist: Fixed::from_ratio(stats.status_resist_bp, rules::NOMINAL_BP),
             evasion: stats.evasion.fraction(),
-            seen_by: self.seen_by_sides(viewer, entity, true),
-            hit_health: self
-                .def
-                .get(entity)
-                .and_then(|def| def.0.hit_count)
-                .map(|_| health.map_or(Fixed::ZERO, |h| h.hp).max(Fixed::ZERO)),
+            hit_health: None,
             collision: hull.map_or(Fixed::ZERO, |h| h.collision),
             bound: hull.map_or(Fixed::ZERO, |h| h.bound),
-            vision_radius: bota_core::pit_vision(
-                stats.vision,
-                stats.pit_blind,
-                transform.pos,
-                self.map.boss_zones,
-            ),
+            vision_radius: Fixed::ZERO,
             vision_grant: stats.vision_grant,
-            cast_rates: self.cast_rates_shown(viewer, entity, stats),
-            lit_for: self.lit_for(entity),
-            gathering: self.zone.get(entity).and_then(|zone| {
-                Some(bota_proto::GatheringView {
-                    side: zone.side?,
-                    progress: zone.progress,
-                    ticks: zone.ticks,
-                })
-            }),
-            forced: self.forced_view(entity),
-            channel: self.channel_view(entity),
-            action_phase: self.action_phase_view(entity),
-            creep_tier: self.creep_tier_shown(entity),
             true_sight_radius: stats.true_sight,
-            statuses: StatusFlags {
-                bits: self.statuses_of(entity, stats),
-            },
+            statuses: StatusFlags::default(),
             attributes: stats.attributes,
             primary: stats.primary,
             hero: self.hero.get(entity).copied(),
-            owner: self
-                .owner
-                .get(entity)
-                .copied()
-                .filter(|_| !self.is_reflection(entity)),
-            level: self.level.get(entity).map_or(0, |l| l.0),
-            abilities: self.ability_views(
-                entity,
-                own_side.then(|| self.level.get(entity).map_or(0, |held| held.0)),
-                mana_rate,
-                if seat.is_some() && own_side {
-                    self.effective_upgrades_of(entity)
-                } else {
-                    bota_proto::HeroUpgrades::default()
-                },
-            ),
-            items: bag.map_or_else(Vec::new, |bag| {
-                let mut items = item_views(bag, mana_rate, clocks, self.tick);
-                if own_side && self.can_consume_chainmail(entity) {
-                    for item in items.iter_mut().flatten() {
-                        if item.id == bota_proto::ItemId::CHAINMAIL {
-                            item.aim = Some(bota_proto::Aim::Unit);
-                        }
-                    }
-                }
-                items
-            }),
-            effects: self.effects_on(viewer, entity),
-            town_portal: bag
-                .and_then(|bag| bag.town_portal.flatten())
-                .map(|stack| item_view(&stack, mana_rate, clocks, self.tick)),
+            owner: None,
+            level: 0,
+            lit_for: self.lit_for(entity),
+            creep_tier: self.creep_tier_shown(entity),
             neutral: self.neutral.get(entity).map(|kind| kind.id()),
-            cast: self.cast_of(entity),
-            queue: self.queue.get(entity).map_or_else(Vec::new, |queue| {
-                queue
-                    .iter()
-                    .filter_map(|queued| self.map_ability_order(entity, queued.order, false))
-                    .collect()
-            }),
-        };
-        if self.mischief_disguises(viewer, entity) {
-            disguise_mischief_unit(&mut view);
+            seen_by: None,
+            cast_rates: None,
+            gathering: None,
+            forced: None,
+            channel: None,
+            action_phase: None,
+            cast: None,
+            town_portal: None,
+            abilities: Vec::new(),
+            items: Vec::new(),
+            effects: Vec::new(),
+            queue: Vec::new(),
         }
-        Some(view)
+    }
+
+    fn project_equipment(&self, entity: Entity, own_side: bool, view: &mut UnitView) {
+        view.level = self.level.get(entity).map_or(0, |held| held.0);
+        let seat = self.seats.iter().find(|seat| seat.unit == Some(entity));
+        let clocks: &[(bota_proto::ItemId, u32)] = seat.map_or(&[], |seat| &seat.item_clocks);
+        let mana_rate = if own_side {
+            self.mana_cost_rate_of(Some(entity))
+        } else {
+            rules::NOMINAL_BP
+        };
+        let upgrades = if seat.is_some() && own_side {
+            self.effective_upgrades_of(entity)
+        } else {
+            bota_proto::HeroUpgrades::default()
+        };
+        view.abilities =
+            self.ability_views(entity, own_side.then_some(view.level), mana_rate, upgrades);
+        view.ability_layout_epoch = self
+            .abilities
+            .get(entity)
+            .map_or(0, crate::game::AbilityBook::layout_epoch);
+        let Some(bag) = self.inventory.get(entity) else {
+            return;
+        };
+        view.items = item_views(bag, mana_rate, clocks, self.tick);
+        if own_side && self.can_consume_chainmail(entity) {
+            for item in view.items.iter_mut().flatten() {
+                if item.id == bota_proto::ItemId::CHAINMAIL {
+                    item.aim = Some(bota_proto::Aim::Unit);
+                }
+            }
+        }
+        view.town_portal = bag
+            .town_portal
+            .flatten()
+            .map(|stack| item_view(&stack, mana_rate, clocks, self.tick));
     }
 }
 
@@ -1113,12 +1186,109 @@ fn interpolate_tether(
     }
 }
 
+type ProjectileFacts = (
+    Option<Inflictor>,
+    Option<Entity>,
+    Option<Entity>,
+    Option<bota_proto::ProjectileModel>,
+    bool,
+);
+
+struct ProjectedEntities {
+    units: Vec<UnitView>,
+    projectiles: Vec<ProjectileView>,
+    loot: Vec<bota_proto::LootView>,
+    runes: Vec<bota_proto::RuneView>,
+    aggro: Vec<AggroView>,
+    tethers: Vec<TetherView>,
+}
+
+impl ProjectedEntities {
+    fn bound(&mut self, viewer: Option<Team>) {
+        let Self {
+            units,
+            projectiles,
+            loot,
+            runes,
+            aggro,
+            tethers,
+        } = self;
+        let units_trimmed = keep_within_bounds(viewer, units);
+        let loot_trimmed = loot.len() > bota_proto::limits::MAX_SNAPSHOT_LOOT;
+        loot.truncate(bota_proto::limits::MAX_SNAPSHOT_LOOT);
+        runes.truncate(bota_proto::limits::MAX_SNAPSHOT_RUNES);
+        if units_trimmed || loot_trimmed {
+            let ids: Vec<bota_proto::EntityId> = units.iter().map(|unit| unit.id).collect();
+            let carried = |id| ids.binary_search(&id).is_ok();
+            let target_kept =
+                |id| carried(id) || loot.binary_search_by_key(&id, |item| item.id).is_ok();
+            // A unit kept tells whom it fights only if that one is kept too: what it does stays
+            // told, at whom does not, and no hold is told on nobody.
+            aggro.retain(|entry| carried(entry.unit));
+            for entry in aggro.iter_mut() {
+                if entry.target.is_some_and(|target| !target_kept(target)) {
+                    entry.target = None;
+                    entry.held_for = None;
+                }
+                entry.swing = entry.swing.filter(|swing| target_kept(swing.target));
+            }
+            projectiles.retain(|shot| {
+                shot.source.is_none_or(carried) && shot.target.is_none_or(target_kept)
+            });
+            for effect in units.iter_mut().flat_map(|unit| &mut unit.effects) {
+                effect.caster = effect.caster.filter(|caster| carried(*caster));
+            }
+        }
+        projectiles.truncate(bota_proto::game_limits::MAX_PROJECTILES);
+        tethers.truncate(bota_proto::game_limits::MAX_TETHERS);
+        for tether in tethers.iter_mut() {
+            let carried = |id| units.binary_search_by_key(&id, |unit| unit.id).is_ok();
+            tether.source = tether.source.filter(|id| carried(*id));
+            if projectiles
+                .binary_search_by_key(&tether.id, |p| p.id)
+                .is_err()
+            {
+                tether.head = None;
+            }
+            if let Some(head) = &mut tether.head {
+                head.caught = head.caught.filter(|id| carried(*id));
+            }
+        }
+        debug_assert!(self.references_are_carried());
+    }
+
+    fn references_are_carried(&self) -> bool {
+        let Self {
+            units,
+            projectiles,
+            loot,
+            aggro,
+            ..
+        } = self;
+        let carried = |id| units.binary_search_by_key(&id, |unit| unit.id).is_ok();
+        let target_kept =
+            |id| carried(id) || loot.binary_search_by_key(&id, |item| item.id).is_ok();
+        aggro.iter().all(|entry| {
+            carried(entry.unit)
+                && entry.target.is_none_or(target_kept)
+                && entry.swing.is_none_or(|swing| target_kept(swing.target))
+        }) && projectiles
+            .iter()
+            .all(|shot| shot.source.is_none_or(carried) && shot.target.is_none_or(target_kept))
+            && units
+                .iter()
+                .flat_map(|unit| &unit.effects)
+                .all(|effect| effect.caster.is_none_or(carried))
+    }
+}
+
 /// Whether every collection of the view is within the protocol's bounds
 /// ([`bota_proto::game_limits`]): what a client refuses a view for.
 fn within_limits(view: &WorldView) -> bool {
     use bota_proto::game_limits::*;
     view.units.len() <= MAX_VIEW_UNITS
         && view.projectiles.len() <= MAX_PROJECTILES
+        && view.ground_zones.len() <= MAX_GROUND_ZONES_VIEW
         && view.tethers.len() <= MAX_TETHERS
         && view.relocate_warnings.len() <= MAX_RELOCATE_WARNINGS
         && view.players.len() <= MAX_SEATS
@@ -1192,6 +1362,8 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         channel: illusion.channel,
         action_phase: illusion.action_phase,
         queue: core::mem::take(&mut illusion.queue),
+        ability_layout_epoch: illusion.ability_layout_epoch,
+        active_item: illusion.active_item,
         ..hero
     };
     *illusion = body;
@@ -1202,9 +1374,13 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
 /// for sale, how long its items wait, and (for opposing-side units) its
 /// exact cast-point ability and countdown.
 fn keep_to_its_side(unit: &mut UnitView) {
+    unit.ability_layout_epoch = 0;
+    unit.active_item = None;
     for ability in &mut unit.abilities {
         ability.cooldown_left = 0;
         ability.learnable = None;
+        ability.charges = 0;
+        ability.charge_restore_left = 0;
     }
     for item in unit.items.iter_mut().flatten().chain(&mut unit.town_portal) {
         item.cooldown_left = 0;
@@ -1487,6 +1663,8 @@ impl World {
             view.range = self.ability_cast_range(entity, ability.id, ability.level, false);
         }
         if level.is_some() {
+            (view.charges, view.charge_restore_left) =
+                self.project_ability_charges(entity, ability);
             if let Some(def) = bota_core::ability_def(ability.id) {
                 view.cooldown_left = self.cast_wait(entity, *ability, def);
             }

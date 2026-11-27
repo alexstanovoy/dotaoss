@@ -321,15 +321,7 @@ impl ClientSession {
             .into()),
             ServerMsg::Snapshot { view } => self.ingest_snapshot(view, obs),
             ServerMsg::PauseChanged { tick, pause } => {
-                validate::validate_pause(&self.statics, pause)?;
-                if self.current().is_none_or(|view| tick >= view.tick)
-                    && self
-                        .stream
-                        .pause_update
-                        .is_none_or(|(latest, _)| tick >= latest)
-                {
-                    self.stream.pause_update = Some((tick, pause));
-                }
+                self.update_pause(tick, pause)?;
                 Ok(Ingested::Passed(Box::new(msg)))
             }
             ServerMsg::Events { tick, events } => self.ingest_events(tick, &events, obs),
@@ -383,6 +375,23 @@ impl ClientSession {
             | ServerMsg::TimeLimitNear { .. }
             | ServerMsg::Ping) => Ok(Ingested::Passed(Box::new(other))),
         }
+    }
+
+    fn update_pause(
+        &mut self,
+        tick: u32,
+        pause: bota_proto::PauseView,
+    ) -> Result<(), SessionError> {
+        validate::validate_pause(&self.statics, pause)?;
+        if self.current().is_none_or(|view| tick >= view.tick)
+            && self
+                .stream
+                .pause_update
+                .is_none_or(|(latest, _)| tick >= latest)
+        {
+            self.stream.pause_update = Some((tick, pause));
+        }
+        Ok(())
     }
 
     /// Passes a line of chat on when this stream's hearer could have been

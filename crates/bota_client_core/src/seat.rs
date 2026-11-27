@@ -104,6 +104,13 @@ impl Seat {
                 SessionError::Stream("server sent too many messages before MatchStart").into(),
             );
         }
+        self.ingest_before_start::<O>(msg)
+    }
+
+    fn ingest_before_start<O: Observer>(
+        &mut self,
+        msg: ServerMsg,
+    ) -> Result<Ingested, IngestError<O::Error>> {
         let refused = match msg {
             ServerMsg::MatchStart { info } => return Ok(self.start(&info)?),
             // Ended before it began: no numbers, nobody dialled again.

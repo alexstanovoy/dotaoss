@@ -606,6 +606,8 @@ world_tables! {
     scratch {
         pub(super) dirty_stats: crate::game::dirty_stats::DirtyStats = crate::game::dirty_stats::DirtyStats::default();
         pub(crate) building_tick_view: bool = false;
+        /// Public match control state, maintained by the host while simulation is stopped.
+        pub(crate) pause: Option<bota_proto::PauseView> = None;
         /// The forest and the ground of [`World::map`].
         pub terrain: &'static crate::game::MapTerrain = crate::game::terrain_of(bota_core::map_of(bota_proto::MapId(0)));
         /// The ground as bodies meet it: what stands where, and the room a body
@@ -1627,6 +1629,13 @@ impl World {
         self.refresh_stats();
         self.refresh_sight();
         self.note_what_is_shown();
+    }
+
+    /// Stops passive income and shares the seat's units with its remaining allies.
+    pub fn abandon_seat(&mut self, slot: SlotId) {
+        if let Some(seat) = self.seats.iter_mut().find(|seat| seat.slot == slot) {
+            seat.abandoned = true;
+        }
     }
 
     /// One tick, or no change after Map2 completes. The phases run in the
