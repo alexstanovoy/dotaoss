@@ -263,6 +263,49 @@ fn crippling_fear_aura_silence_bkb_magical_dps_and_talents() {
 }
 
 #[test]
+fn crippling_fear_silence_lingers_dormant_under_avatar_and_resumes_outside_the_aura() {
+    let mut fx = ns_fixture(200);
+    fx.set_level_and_skills(fx.hero, 1, [0, 1, 0, 0, 0]);
+    set_nighttime(&mut fx);
+    fx.world.put_modifier(
+        fx.foe,
+        crate::game::Modifier::new(ModifierKind::SpellImmunity, Some(fx.foe), None, None),
+    );
+    fx.world.refresh_stats();
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(CRIPPLING_FEAR), Target::None)
+    );
+    fx.step(1);
+    assert!(
+        fx.has_effect(fx.foe, EffectId::CRIPPLING_FEAR),
+        "the aura keeps refreshing its silence on an immune enemy"
+    );
+    assert!(
+        !fx.world.silenced(fx.foe),
+        "Avatar keeps the silence dormant"
+    );
+
+    // Build 6997: the target leaves the aura under Avatar, Avatar ends a
+    // tick later, and the lingering silence takes hold outside the radius.
+    let outside = fx.pos(fx.hero) + Vec2::from_ints(1200, 0);
+    fx.world.transform.get_mut(fx.foe).expect("foe").pos = outside;
+    fx.step(1);
+    fx.world
+        .take_modifier(fx.foe, ModifierKind::SpellImmunity, Some(fx.foe));
+    fx.step(1);
+    assert!(
+        fx.world.silenced(fx.foe),
+        "the lingering silence resumes after Avatar"
+    );
+    fx.step(15);
+    assert!(
+        !fx.world.silenced(fx.foe),
+        "the silence ends with its 0.5 s linger"
+    );
+}
+
+#[test]
 fn midnight_feast_devours_creep_heals_on_attack_and_respects_break() {
     let mut fx = ns_fixture(200);
     fx.set_level_and_skills(fx.hero, 25, [0, 0, 4, 1, 0]);

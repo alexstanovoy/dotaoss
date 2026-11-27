@@ -157,9 +157,11 @@ impl World {
             flags: ModFlags::SILENCED,
             stackable: false,
         };
+        // Build 6997: the aura keeps refreshing its silence on debuff-immune
+        // enemies, dormant until immunity ends, so its linger can still land
+        // (only spell-immune couriers are left out).
         for enemy in self.enemy_area_targets(caster, pos, radius, true) {
-            if self.is_debuff_immune(enemy) || self.stats.get(enemy).is_some_and(|s| s.spell_immune)
-            {
+            if self.is_spell_blocked(enemy, false) {
                 continue;
             }
             self.apply_ability_stat_mod(
