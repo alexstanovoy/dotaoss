@@ -1289,6 +1289,67 @@ fn dirty_stats_match_a_full_recompute_for_illusions_neutrals_and_tormentor() {
 }
 
 #[test]
+fn cross_owner_spectre_illusion_refreshes_from_its_template_in_phase() {
+    assert_cross_owner_spectre_illusion_tracks_template(World::ensure_stats);
+}
+
+#[test]
+fn cross_owner_spectre_illusion_refreshes_from_its_template_at_flush() {
+    assert_cross_owner_spectre_illusion_tracks_template(|world, _| world.flush_dirty_stats());
+}
+
+fn assert_cross_owner_spectre_illusion_tracks_template(
+    settle: impl Fn(&mut World, crate::game::Entity),
+) {
+    use super::hero_harness::HeroTestFixture;
+    use crate::game::{IllusionLifetime, IllusionSpec};
+    use bota_proto::{HeroId, TalentSlot};
+
+    let mut fixture = HeroTestFixture::new(HeroId::SPECTRE, 400);
+    let spectre = fixture.hero;
+    fixture.set_level_and_skills(spectre, 25, [0; 4]);
+    let world = &mut fixture.world;
+    let illusion = world
+        .spawn_illusion(IllusionSpec {
+            owner: fixture.foe,
+            template_unit: spectre,
+            pos: fixture.mid,
+            facing: Default::default(),
+            dealt_bp: 5_000,
+            taken_bp: rules::NOMINAL_BP,
+            item_potency: bota_core::ItemPotency::ILLUSION,
+            inflictor: None,
+            lifetime: IllusionLifetime::OnIllusion(300),
+            bounty_override: None,
+            copy_hp_mana: true,
+        })
+        .unwrap();
+    let amps = |world: &World| {
+        let stats = world.stats.get(illusion).unwrap();
+        [stats.physical_amp_bp, stats.magic_amp_bp, stats.pure_amp_bp]
+    };
+    world.flush_dirty_stats();
+    let before = amps(world);
+    let talent = TalentSlot(7);
+    assert_eq!(
+        world.abilities.get(spectre).unwrap().talent_key(talent),
+        Some("special_bonus_unique_spectre_4")
+    );
+    assert!(world.learn_talent(spectre, talent));
+    // Settling the template consumes its local dirty inputs before the illusion reads them.
+    world.ensure_stats(spectre);
+    settle(world, illusion);
+    assert_eq!(amps(world), before.map(|amp| amp + 1_200));
+    world.assert_dirty_complete();
+
+    world.flush_dirty_stats();
+    assert!(world.despawn(spectre));
+    settle(world, illusion);
+    assert_eq!(amps(world), before);
+    world.assert_dirty_complete();
+}
+
+#[test]
 fn idle_lane_creep_skips_stat_flush_after_its_first_tick() {
     let mut world = World::new();
     let creep = world.spawn_unit(&MELEE_CREEP, Team::Radiant, Vec2::from_ints(9000, 9000));

@@ -404,6 +404,11 @@ impl World {
 
     fn linked_stat_inputs_changed(&self, entity: Entity, dirty: &DirtyStats) -> bool {
         self.controller_stat_input_changed(entity, dirty)
+            // A cross-owner illusion still reads its template's talent.
+            || self
+                .illusion
+                .get(entity)
+                .is_some_and(|illusion| self.source_stats_changed(illusion.of, dirty))
             || self.modifiers.get(entity).is_some_and(|row| {
                 row.active()
                     .any(|held| self.stat_dependency_changed(held, dirty))
