@@ -199,6 +199,7 @@ impl Rejoin {
             ServerMsg::Welcome { .. } => {
                 self.rejoining = false;
                 self.spent = 0;
+                self.unsent.clear();
             }
             ServerMsg::Refused {
                 reason: RejectReason::SeatHeld,
@@ -331,7 +332,6 @@ dialing again speaking it"
             .map(|msg| encode_frame_to_vec(msg).map_err(std::io::Error::other))
             .collect::<std::io::Result<Vec<_>>>()?;
         stream.send_frames(&frames)?;
-        self.unsent.clear();
         self.rejoining = true;
         Ok(())
     }
@@ -376,4 +376,85 @@ pub(crate) fn redial<S>(
             ),
         ),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bota_proto::{FrameReader, Order, PlayerId, SlotId, TickMode, decode_payload};
+
+    #[derive(Default)]
+    struct VecSink {
+        frames: Vec<ClientMsg>,
+    }
+
+    impl FrameSink for VecSink {
+        fn send_frames(&mut self, frames: &[Vec<u8>]) -> std::io::Result<()> {
+            let mut reader = FrameReader::new();
+            for frame in frames {
+                reader.push(frame);
+                while let Some(msg) = reader.next_message::<ClientMsg>().expect("valid frame") {
+                    self.frames.push(msg);
+                }
+            }
+            Ok(())
+        }
+
+        fn abort(&mut self) {}
+    }
+
+    #[test]
+    fn unsent_orders_survive_seat_held_retry_until_welcome() {
+        let mut rejoin = Rejoin::new();
+        let hello = rejoin.outgoing(&ClientMsg::hello(
+            Role::Bot,
+            "rejoiner",
+            Some(SeatKey([5; 32])),
+            bota_core::WIRE_FINGERPRINT,
+        ));
+        let order = ClientMsg::Order {
+            seq: 42,
+            unit: None,
+            order: Order::Glyph,
+            seen: Some(7),
+            queue: false,
+        };
+        rejoin.unsent(order.clone());
+
+        let mut first_attempt = VecSink::default();
+        rejoin
+            .greet(&mut first_attempt)
+            .expect("first redial greet");
+        assert_eq!(first_attempt.frames, vec![hello.clone(), order.clone()]);
+
+        // First redial attempt hits Refused(SeatHeld) because old socket has not timed out yet.
+        assert!(rejoin.heard(&ServerMsg::Refused {
+            reason: RejectReason::SeatHeld,
+        }));
+
+        // Second redial attempt must still send the queued unsent order!
+        let mut second_attempt = VecSink::default();
+        rejoin
+            .greet(&mut second_attempt)
+            .expect("second redial greet");
+        assert_eq!(
+            second_attempt.frames,
+            vec![hello.clone(), order],
+            "queued unsent orders must survive Refused(SeatHeld) and be resent on the next attempt"
+        );
+
+        // Once welcomed, unsent is cleared so a later break does not replay already-delivered orders.
+        assert!(!rejoin.heard(&ServerMsg::Welcome {
+            player_id: PlayerId(1),
+            slot: Some(SlotId(0)),
+            tick_rate: 30,
+            mode: TickMode::Lockstep,
+        }));
+        let mut third_attempt = VecSink::default();
+        rejoin
+            .greet(&mut third_attempt)
+            .expect("greet after welcome");
+        assert_eq!(third_attempt.frames, vec![hello]);
+        let _ = decode_payload::<ClientMsg>;
+    }
 }

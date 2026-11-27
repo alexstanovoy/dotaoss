@@ -190,13 +190,17 @@ impl DelayLine {
         let ability = world.stamp_ability_order(cmd, seen)?;
         cmd.order =
             world.resolve_order_slots(cmd.slot, cmd.unit, bota_core::order_on_map(cmd.order))?;
-        world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue)?;
         let Some(line) = self.seats.iter_mut().find(|line| line.slot == cmd.slot) else {
             return Err(RejectReason::NotYourUnit);
         };
         let due = line.due_of(world.tick);
+        let has_pending_tx = line.held.iter().any(|held| {
+            held.due <= due && super::match_world::inventory_transaction(held.cmd.order)
+        });
+        world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue, has_pending_tx)?;
         line.burst = Some((world.tick, due));
         let key = world.order_key(cmd.slot, cmd.unit, &cmd.order);
+        let deferred = has_pending_tx && super::match_world::inventory_dependent(cmd.order);
         // What the body carries out (a move, an attack, a cast...) given
         // unqueued replaces what was given it on the same tick: the last
         // command of a tick is what the body does. What is carried out at
@@ -204,7 +208,7 @@ impl DelayLine {
         // is no order to a body, and neither replaces nor is replaced:
         // several on a tick all go through, as Dota's purchases do.
         let body = |order: &Order| bota_core::order_queues(*order);
-        if !cmd.queued() && body(&cmd.order) {
+        if !cmd.queued() && body(&cmd.order) && !deferred {
             line.held
                 .retain(|held| !(held.due == due && held.key == key && body(&held.cmd.order)));
         }
@@ -282,7 +286,7 @@ impl DelayLine {
                 let valid = world
                     .check_ability_stamp(cmd.order, held.ability)
                     .and_then(|()| {
-                        world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue)
+                        world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue, true)
                     });
                 match valid {
                     Ok(()) => {

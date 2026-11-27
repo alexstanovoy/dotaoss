@@ -853,9 +853,10 @@ impl World {
         named: Option<bota_proto::EntityId>,
         order: &Order,
         queue: bool,
+        has_pending_inventory_tx: bool,
     ) -> Result<(), RejectReason> {
         let slot = self.acting_seat(slot, named, order);
-        if !inventory_dependent(*order) {
+        if !has_pending_inventory_tx || !inventory_dependent(*order) {
             return self.check_order_inner(slot, named, order, queue, false);
         }
         self.resolve_order_body(slot, named)?;
@@ -1977,7 +1978,7 @@ impl World {
 
 /// Transactions mutate storage immediately, beside the body's queued action.
 /// Their validation and application must share the same ordered world state.
-fn inventory_transaction(order: Order) -> bool {
+pub(crate) fn inventory_transaction(order: Order) -> bool {
     matches!(
         order,
         Order::Buy { .. }
@@ -2054,7 +2055,7 @@ struct CastAimFlags {
 /// purchases given before it on the same tick leave. `CraftNeutral` depends
 /// only on the neutral knob, clock, Madstone, and offer (not the 6-slot bag
 /// or gold), so it validates at the door in [`World::check_incoming_order`].
-fn inventory_dependent(order: Order) -> bool {
+pub(crate) fn inventory_dependent(order: Order) -> bool {
     !matches!(order, Order::CraftNeutral { .. })
         && (inventory_transaction(order)
             || matches!(

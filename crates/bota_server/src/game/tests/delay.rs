@@ -220,3 +220,123 @@ fn an_order_given_on_a_view_of_a_tick_still_to_come_is_refused_as_not_ready() {
         Ok(())
     );
 }
+
+#[test]
+fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_ledger() {
+    use bota_client_core::{ClientSession, IssuedOrder, MatchStatic, SessionOptions};
+    use bota_proto::{AbilitySlot, ItemSlot};
+
+    let cfg = config();
+    let mut world = World::for_match(&cfg, cfg.rng());
+    let mut line = DelayLine::new(&cfg, &[]).expect("no delay");
+    let mut client = ClientSession::seat(
+        MatchStatic::new(&cfg.info()).expect("match"),
+        SlotId(0),
+        Some(cfg.picks[0].hero),
+        SessionOptions::default(),
+    )
+    .expect("own seat");
+    client
+        .ingest_snapshot(world.view(Team::Radiant), &mut ())
+        .expect("opening snapshot");
+    client
+        .ingest_events(world.tick, &[], &mut ())
+        .expect("opening tick");
+
+    let move_order = IssuedOrder::hero(walk(1));
+    let out_move = client.issue(move_order).expect("issue move");
+    assert_eq!(
+        line.give(
+            &world,
+            hero_order(out_move.seq, out_move.order),
+            Some(out_move.seen)
+        ),
+        Ok(())
+    );
+    assert!(client.ledger().repeats(move_order));
+
+    let bad_use = IssuedOrder::hero(Order::Use {
+        slot: ItemSlot(0),
+        target: Target::None,
+    });
+    let out_use = client.issue(bad_use).expect("issue use");
+    assert_eq!(
+        line.give(
+            &world,
+            hero_order(out_use.seq, out_use.order),
+            Some(out_use.seen)
+        ),
+        Err(RejectReason::EmptySlot)
+    );
+    client
+        .ingest(
+            bota_proto::ServerMsg::OrderRejected {
+                seq: out_use.seq,
+                reason: RejectReason::EmptySlot,
+            },
+            &mut (),
+        )
+        .expect("ingest rejection");
+    assert!(client.ledger().repeats(move_order));
+
+    let out_buy = client
+        .issue(IssuedOrder::hero(Order::Buy {
+            item: ItemId::MANGO,
+        }))
+        .expect("issue buy");
+    assert_eq!(
+        line.give(
+            &world,
+            hero_order(out_buy.seq, out_buy.order),
+            Some(out_buy.seen)
+        ),
+        Ok(())
+    );
+    let out_cast = client
+        .issue(IssuedOrder::hero(Order::Cast {
+            slot: AbilitySlot(0),
+            target: Target::Pos(Vec2::from_ints(100, 100)),
+        }))
+        .expect("issue cast");
+    assert_eq!(
+        line.give(
+            &world,
+            hero_order(out_cast.seq, out_cast.order),
+            Some(out_cast.seen)
+        ),
+        Ok(())
+    );
+
+    let mut refused = Vec::new();
+    let (commands, _) = line.advance(&mut world, &mut refused);
+    assert_eq!(
+        refused,
+        vec![RefusedOrder {
+            slot: SlotId(0),
+            seq: out_cast.seq,
+            reason: RejectReason::NotLearned,
+        }]
+    );
+    client
+        .ingest(
+            bota_proto::ServerMsg::OrderRejected {
+                seq: out_cast.seq,
+                reason: RejectReason::NotLearned,
+            },
+            &mut (),
+        )
+        .expect("ingest deferred rejection");
+    assert!(client.ledger().repeats(move_order));
+    assert!(
+        commands
+            .iter()
+            .any(|c| c.seq == out_move.seq && c.order == walk(1))
+    );
+    let hero = world.seats[0].unit.expect("hero");
+    assert_eq!(
+        world.orders.get(hero).map(|o| o.current),
+        Some(crate::game::UnitOrder::Move {
+            pos: Vec2::from_ints(6001, 6000),
+        })
+    );
+}
