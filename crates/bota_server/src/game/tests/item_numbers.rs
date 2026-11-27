@@ -1208,8 +1208,8 @@ fn a_voodoo_mask_heals_nothing_off_pure_damage_allies_buildings_wards_or_courier
         "a spell's magic heals"
     );
     assert!(
-        voodoo_heal_off(Pure, foe_hero) > Fixed::ZERO,
-        "a spell's pure damage heals (Dota 7.42)"
+        within_a_hundredth(voodoo_heal_off(Pure, foe_hero), Fixed::ZERO),
+        "a spell's pure damage heals nothing without a Succubus (build 6997)"
     );
     let none: [(&str, Fixed); 4] = [
         (

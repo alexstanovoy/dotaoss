@@ -1836,8 +1836,9 @@ impl World {
 
     /// Mends the dealers of the blows felt by their spell lifesteal share of
     /// what each took (Dota 7.38): physical and magical damage of spells
-    /// ([`Landed::spell`]) and the magic riding with an attack, never pure
-    /// damage, an attack's own blow or what splashes off one, and nothing off
+    /// ([`Landed::spell`]) and the magic riding with an attack, pure damage of spells only for
+    /// a dealer with an active Succubus (build 6997: a pure Laser mends Tinker nothing through
+    /// a Voodoo Mask), never an attack's own blow or what splashes off one, and nothing off
     /// an ally, an illusion, a building or a ward (nor a courier, whose
     /// health counted in hits no spell takes). Lifesteal uses the health the blow took.
     pub fn steal_spell_life(&mut self, felt: &[Landed]) {
@@ -1849,7 +1850,7 @@ impl World {
             };
             let has_succubus = self.has_active_succubus(by);
             let spell = match blow.kind {
-                DamageKind::Pure => blow.spell,
+                DamageKind::Pure => blow.spell && has_succubus,
                 DamageKind::Physical => blow.spell,
                 DamageKind::Magical => true,
             };

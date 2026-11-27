@@ -787,3 +787,42 @@ fn moon_shard_consumes_permanently_onto_self_or_ally_and_does_not_stack() {
         Fixed::from_int(60)
     );
 }
+
+/// What `hero`, standing at 300 health beside a foe 120 away, mends in two ticks after its
+/// spell blow of 200 `kind` damage on the foe, carrying a Voodoo Mask or not.
+fn spell_blow_mends(hero: HeroId, kind: DamageKind, mask: bool) -> i32 {
+    let mut fx = HeroTestFixture::new(hero, 120);
+    if mask {
+        give_item(&mut fx.world, fx.hero, 0, "item_voodoo_mask");
+    }
+    fx.step(1);
+    fx.world.health.get_mut(fx.hero).unwrap().hp = Fixed::from_int(300);
+    let before = fx.hp(fx.hero);
+    fx.world.hits.push_back(Hit::spell(
+        Some(fx.hero),
+        None,
+        fx.foe,
+        200,
+        kind,
+        rules::NOMINAL_BP,
+    ));
+    fx.step(2);
+    (fx.hp(fx.hero) - before).to_int()
+}
+
+#[test]
+fn a_voodoo_mask_mends_nothing_of_a_pure_spell_but_for_a_succubus() {
+    // Build 6997: Tinker's pure Laser of 75 mends him nothing through a Voodoo Mask or a
+    // Bloodstone, while Queen of Pain's Succubus lets the Mask's share of a pure Culling Blade
+    // of 275 through (88 mended with it, 46 without). Magical spells pay the Mask as before.
+    let lion = |kind, mask| spell_blow_mends(HeroId::LION, kind, mask);
+    assert_eq!(
+        lion(DamageKind::Pure, true),
+        lion(DamageKind::Pure, false),
+        "no mend of pure damage without a Succubus"
+    );
+    assert!(lion(DamageKind::Magical, true) > lion(DamageKind::Magical, false) + 10);
+    let queen = |mask| spell_blow_mends(HeroId::QUEEN_OF_PAIN, DamageKind::Pure, mask);
+    let (with, without) = (queen(true), queen(false));
+    assert_eq!(with - without, 30, "15% of a pure 200 through the Mask");
+}
