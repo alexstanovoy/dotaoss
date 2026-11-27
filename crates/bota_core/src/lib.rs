@@ -32,6 +32,7 @@ mod chance;
 pub mod creep_data;
 mod damage;
 mod data;
+pub mod descriptors;
 mod growth_clock;
 mod lifesteal;
 mod map_data;

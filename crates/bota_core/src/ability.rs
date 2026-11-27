@@ -39,9 +39,9 @@ impl Pierces {
 pub struct TargetFilter {
     /// The kinds it may be aimed at, bit `n` the [`UnitKind`] of variant
     /// index `n`. Zero: any kind.
-    kinds: u32,
+    pub(crate) kinds: u32,
     /// Whether a unit of its caster's own side may be the target.
-    own_side: bool,
+    pub(crate) own_side: bool,
 }
 
 impl TargetFilter {

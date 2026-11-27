@@ -258,10 +258,10 @@ macro_rules! digest_struct {
 /// unused is a field left out of it.
 #[derive(Clone, Copy)]
 #[must_use]
-struct Fnv(u64);
+pub(crate) struct Fnv(pub(crate) u64);
 
 impl Fnv {
-    const NEW: Fnv = Fnv(0xcbf2_9ce4_8422_2325);
+    pub(crate) const NEW: Fnv = Fnv(0xcbf2_9ce4_8422_2325);
 
     const fn bytes(self, bytes: &[u8]) -> Fnv {
         let (mut hash, mut at) = (self.0, 0);
@@ -273,7 +273,7 @@ impl Fnv {
         Fnv(hash)
     }
 
-    const fn u64(self, value: u64) -> Fnv {
+    pub(crate) const fn u64(self, value: u64) -> Fnv {
         self.bytes(&value.to_le_bytes())
     }
 
@@ -286,7 +286,7 @@ impl Fnv {
     }
 
     /// A string, closed by its length so two strings never run together.
-    const fn text(self, text: &str) -> Fnv {
+    pub(crate) const fn text(self, text: &str) -> Fnv {
         self.bytes(text.as_bytes()).u64(text.len() as u64)
     }
 
@@ -364,7 +364,7 @@ impl Fnv {
         }
     }
 
-    const fn carried(self, value: Carried) -> Fnv {
+    pub(crate) const fn carried(self, value: Carried) -> Fnv {
         // What carries none of a later stat digests as it did before the stat was.
         digest_struct!(self, value, Carried {
             attributes: attributes,

@@ -102,7 +102,13 @@ pub fn denied_xp(bounty_xp: i32) -> i32 {
 /// shop is derived from.
 #[inline]
 pub fn sold(id: ItemId) -> Option<&'static ItemDef> {
-    item_def(id).filter(|def| !def.unbuyable)
+    ITEMS
+        .get(usize::from(id.0))
+        .filter(|def| sold_definition(def))
+}
+
+pub(crate) const fn sold_definition(def: &crate::ItemDef) -> bool {
+    !def.retired && !def.unbuyable
 }
 
 /// Whether a shelf can supply a quantity; no shelf means unlimited stock.
