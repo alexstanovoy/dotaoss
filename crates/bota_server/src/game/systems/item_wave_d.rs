@@ -9,8 +9,9 @@ use bota_proto::{
     DamageKind, EffectId, EventKind, Inflictor, ItemId, Target, Team, UnitKind, Vec2,
 };
 
+use super::item_cast::push_bounded;
 use crate::engine::{Fnv, Specimen, StateHash};
-use crate::game::{Entity, Event, Landed, Modifier, World, wire_id};
+use crate::game::{Entity, Event, Landed, World, wire_id};
 
 const MAX_GROUND_DISTILLERS: usize = 32;
 const MAX_BLOODSLINGERS: usize = 32;
@@ -99,102 +100,97 @@ impl World {
         target: Target,
         spec: SoulRelease,
     ) -> bool {
-        let (Some(from), Some(side)) = (self.pos(user), self.team.get(user).copied()) else {
+        let Some((from, side)) = self.item_origin(user) else {
             return false;
         };
         if !self.alive(user) {
             return false;
         }
-        let reach = self.reach_of(user, item_def(item).map_or(0, |def| def.cast_range));
-        let with = Inflictor::Item(item);
+        let reach = self.item_cast_reach(user, item);
         match target {
-            Target::Unit(id) => {
-                let Some(mark) = self.of_wire(id) else {
-                    return false;
-                };
-                if !self.alive(mark)
-                    || self.kind.get(mark).copied() != Some(UnitKind::Hero)
-                    || self.stats.get(mark).is_some_and(|s| s.invulnerable)
-                {
-                    return false;
-                }
-                if mark != user
-                    && !self.unrestricted_cast_target()
-                    && !self.within_reach(user, mark, rules::units(reach))
-                {
-                    return false;
-                }
-                let mark_team = self.team.get(mark).copied();
-                if mark_team == Some(side) {
-                    self.put_modifier(
-                        mark,
-                        Modifier::new(
-                            ModifierKind::SoulHeal {
-                                effect: spec.heal_effect,
-                                heal_per_second: spec.heal_per_second,
-                            },
-                            Some(user),
-                            Some(with),
-                            Some(spec.duration_ticks),
-                        ),
-                    );
-                    true
-                } else {
-                    if self.stats.get(mark).is_some_and(|s| s.spell_immune) {
-                        return false;
-                    }
-                    if self.check_item_spell_shield(user, mark, item) {
-                        return true;
-                    }
-                    let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
-                    self.put_modifier(
-                        mark,
-                        Modifier::new(
-                            ModifierKind::SoulDamage {
-                                effect: spec.damage_effect,
-                                dps: spec.damage_per_second,
-                                current_hp_pct: spec.current_hp_drain_pct,
-                                restoration_cut_pct: spec.restoration_cut_pct,
-                                true_sight_and_vision: spec.true_sight_and_vision,
-                                since: self.tick,
-                                damage_amp_bp: amp_bp,
-                            },
-                            Some(user),
-                            Some(with),
-                            Some(spec.duration_ticks + 1),
-                        ),
-                    );
-                    true
-                }
-            }
+            Target::Unit(id) => self.release_soul_to_unit(user, item, id, spec, side, reach),
             Target::Pos(aim) if spec.ground_duration_ticks > 0 => {
                 let aim = clamp_to_map(aim);
                 if !from.within(aim, rules::units(reach)) {
                     return false;
                 }
-                let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
-                if self.item_wave_d.ground_distillers.len() >= MAX_GROUND_DISTILLERS {
-                    self.item_wave_d.ground_distillers.remove(0);
-                }
-                self.item_wave_d.ground_distillers.push(GroundDistiller {
-                    owner: user,
-                    team: side,
-                    item,
-                    at: aim,
-                    ticks_left: spec.ground_duration_ticks,
-                    latched: false,
-                    latch_range: spec.latch_range,
-                    latch_vision: spec.latch_vision,
-                    linger_ticks: spec.linger_vision_ticks,
-                    damage_per_second: spec.damage_per_second,
-                    duration_ticks: spec.duration_ticks,
-                    damage_effect: spec.damage_effect,
-                    damage_amp_bp: amp_bp,
-                });
+                let amp_bp = self.item_magic_amp(user);
+                push_bounded(
+                    &mut self.item_wave_d.ground_distillers,
+                    MAX_GROUND_DISTILLERS,
+                    GroundDistiller {
+                        owner: user,
+                        team: side,
+                        item,
+                        at: aim,
+                        ticks_left: spec.ground_duration_ticks,
+                        latched: false,
+                        latch_range: spec.latch_range,
+                        latch_vision: spec.latch_vision,
+                        linger_ticks: spec.linger_vision_ticks,
+                        damage_per_second: spec.damage_per_second,
+                        duration_ticks: spec.duration_ticks,
+                        damage_effect: spec.damage_effect,
+                        damage_amp_bp: amp_bp,
+                    },
+                );
                 true
             }
             _ => false,
         }
+    }
+
+    fn release_soul_to_unit(
+        &mut self,
+        user: Entity,
+        item: ItemId,
+        id: bota_proto::EntityId,
+        spec: SoulRelease,
+        side: Team,
+        reach: i32,
+    ) -> bool {
+        let Some(mark) = self.of_wire(id) else {
+            return false;
+        };
+        if !self.alive(mark)
+            || self.kind.get(mark) != Some(&UnitKind::Hero)
+            || self.stats.get(mark).is_some_and(|s| s.invulnerable)
+            || (mark != user
+                && !self.unrestricted_cast_target()
+                && !self.item_in_reach(user, mark, reach))
+        {
+            return false;
+        }
+        let (kind, duration) = if self.team.get(mark) == Some(&side) {
+            (
+                ModifierKind::SoulHeal {
+                    effect: spec.heal_effect,
+                    heal_per_second: spec.heal_per_second,
+                },
+                spec.duration_ticks,
+            )
+        } else {
+            if self.stats.get(mark).is_some_and(|s| s.spell_immune) {
+                return false;
+            }
+            if self.check_item_spell_shield(user, mark, item) {
+                return true;
+            }
+            (
+                ModifierKind::SoulDamage {
+                    effect: spec.damage_effect,
+                    dps: spec.damage_per_second,
+                    current_hp_pct: spec.current_hp_drain_pct,
+                    restoration_cut_pct: spec.restoration_cut_pct,
+                    true_sight_and_vision: spec.true_sight_and_vision,
+                    since: self.tick,
+                    damage_amp_bp: self.item_magic_amp(user),
+                },
+                spec.duration_ticks + 1,
+            )
+        };
+        self.put_item_modifier(user, item, mark, kind, duration);
+        true
     }
 
     /// Active handler for Holy Locket: castable on self or any living allied hero within cast range.
@@ -206,48 +202,34 @@ impl World {
         target: Target,
         spec: HolyLocket,
     ) -> bool {
-        let Target::Unit(id) = target else {
+        let Some(mark) = self.item_unit_target(target) else {
             return false;
         };
-        let Some(mark) = self.of_wire(id) else {
-            return false;
-        };
+        let reach = self.item_cast_reach(user, item);
         if !self.alive(user)
             || !self.alive(mark)
-            || self.team.get(mark) != self.team.get(user)
             || !self.is_real_hero(mark)
+            || !self.item_ally_in_reach(user, mark, reach)
         {
-            return false;
-        }
-        let reach = self.reach_of(user, item_def(item).map_or(0, |def| def.cast_range));
-        if mark != user && !self.within_reach(user, mark, rules::units(reach)) {
             return false;
         }
         let charges = i32::from(self.charges_in(user, slot));
         if charges <= 0 {
             return false;
         }
-        let with = Inflictor::Item(item);
         if spec.active_heal_amp_pct > 0 && spec.active_buff_ticks > 0 {
-            self.put_modifier(
-                mark,
-                Modifier::new(
-                    ModifierKind::HealAmpBuff {
-                        effect: EffectId::HOLY_LOCKET_BUFF,
-                        amp_pct: spec.active_heal_amp_pct,
-                    },
-                    Some(user),
-                    Some(with),
-                    Some(spec.active_buff_ticks),
-                ),
-            );
+            let kind = ModifierKind::HealAmpBuff {
+                effect: EffectId::HOLY_LOCKET_BUFF,
+                amp_pct: spec.active_heal_amp_pct,
+            };
+            self.put_item_modifier(user, item, mark, kind, spec.active_buff_ticks);
             self.refresh_stats_of(mark);
         }
         let hp = charges * spec.hp_per_charge;
         let mana = charges * spec.mana_per_charge;
         let (restored, refilled) = self.refill_pools(user, mark, hp, mana);
         if restored > 0 || refilled > 0 {
-            self.tell_healed((user, with), mark, restored, refilled);
+            self.tell_healed((user, Inflictor::Item(item)), mark, restored, refilled);
         }
         true
     }
@@ -263,33 +245,34 @@ impl World {
         let Target::Pos(aim) = target else {
             return false;
         };
-        let (Some(from), Some(side)) = (self.pos(user), self.team.get(user).copied()) else {
+        let Some((from, side)) = self.item_origin(user) else {
             return false;
         };
         let aim = clamp_to_map(aim);
-        let reach = self.reach_of(user, item_def(item).map_or(0, |def| def.cast_range));
+        let reach = self.item_cast_reach(user, item);
         if !self.alive(user) || !from.within(aim, rules::units(reach)) {
             return false;
         }
-        let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
-        if self.item_wave_d.bloodslingers.len() >= MAX_BLOODSLINGERS {
-            self.item_wave_d.bloodslingers.remove(0);
-        }
-        self.item_wave_d.bloodslingers.push(BloodslingerShot {
-            owner: user,
-            team: side,
-            item,
-            pos: from,
-            aim,
-            speed: spec.speed,
-            radius: spec.radius,
-            impact_damage: spec.impact_damage,
-            dps: spec.damage_per_second,
-            slow_min_pct: spec.slow_min_pct.clamp(0, 100) as u8,
-            slow_max_pct: spec.slow_max_pct.clamp(0, 100) as u8,
-            debuff_ticks: spec.debuff_ticks,
-            damage_amp_bp: amp_bp,
-        });
+        let amp_bp = self.item_magic_amp(user);
+        push_bounded(
+            &mut self.item_wave_d.bloodslingers,
+            MAX_BLOODSLINGERS,
+            BloodslingerShot {
+                owner: user,
+                team: side,
+                item,
+                pos: from,
+                aim,
+                speed: spec.speed,
+                radius: spec.radius,
+                impact_damage: spec.impact_damage,
+                dps: spec.damage_per_second,
+                slow_min_pct: spec.slow_min_pct.clamp(0, 100) as u8,
+                slow_max_pct: spec.slow_max_pct.clamp(0, 100) as u8,
+                debuff_ticks: spec.debuff_ticks,
+                damage_amp_bp: amp_bp,
+            },
+        );
         true
     }
 
@@ -299,8 +282,7 @@ impl World {
         if !self.is_real_hero(fallen) {
             return;
         }
-        let (Some(at), Some(fallen_team)) = (self.pos(fallen), self.team.get(fallen).copied())
-        else {
+        let Some((at, fallen_team)) = self.item_origin(fallen) else {
             return;
         };
         if !matches!(fallen_team, Team::Radiant | Team::Dire) {
@@ -318,24 +300,11 @@ impl World {
                 continue;
             };
             let bonus = self.aoe_bonus_of(holder);
-            let Some(bag) = self.inventory.get(holder) else {
-                continue;
-            };
-            let Some((slot, dc)) = bag
-                .slots
-                .iter()
-                .take(rules::INVENTORY_SLOTS)
-                .enumerate()
-                .find_map(|(idx, held)| {
-                    let stack = held.as_ref()?;
-                    if stack.mute > 0 {
-                        return None;
-                    }
-                    let dc = item_def(stack.id)?.death_charge?;
-                    let reach = bota_core::widened(dc.radius, bonus);
-                    pos.within(at, rules::units(reach)).then_some((idx, dc))
-                })
-            else {
+            let Some((slot, dc)) = self.active_item_stacks(holder).find_map(|(slot, stack)| {
+                let dc = item_def(stack.id)?.death_charge?;
+                let reach = bota_core::widened(dc.radius, bonus);
+                pos.within(at, rules::units(reach)).then_some((slot, dc))
+            }) else {
                 continue;
             };
             let dist_sq = pos.distance_squared(at);
@@ -384,20 +353,12 @@ impl World {
         if !from_enemy_player_or_roshan || !self.is_real_hero(blow.target) {
             return;
         }
-        let found = self.inventory.get(blow.target).and_then(|bag| {
-            bag.slots
-                .iter()
-                .take(rules::INVENTORY_SLOTS)
-                .enumerate()
-                .find_map(|(slot, held)| {
-                    let stack = held.as_ref()?;
-                    if stack.mute > 0 {
-                        return None;
-                    }
-                    let cb = item_def(stack.id)?.charge_barrier?;
-                    Some((slot, stack.id, stack.charges, cb))
-                })
-        });
+        let found = self
+            .active_item_stacks(blow.target)
+            .find_map(|(slot, stack)| {
+                let barrier = item_def(stack.id)?.charge_barrier?;
+                Some((slot, stack.id, stack.charges, barrier))
+            });
         let Some((slot, item, charges, cb)) = found else {
             return;
         };
@@ -425,17 +386,15 @@ impl World {
             })
             .unwrap_or(0);
         let new_left = (existing_left + added).min(cb.max_barrier);
-        self.put_modifier(
+        self.put_item_modifier(
             blow.target,
-            Modifier::new(
-                ModifierKind::ConsecratedBarrier {
-                    left: new_left,
-                    stacks: charges,
-                },
-                Some(blow.target),
-                Some(Inflictor::Item(item)),
-                Some(cb.duration_ticks),
-            ),
+            item,
+            blow.target,
+            ModifierKind::ConsecratedBarrier {
+                left: new_left,
+                stacks: charges,
+            },
+            cb.duration_ticks,
         );
     }
 
@@ -478,20 +437,14 @@ impl World {
         });
         let reach = self.widened_of(shot.owner, shot.radius);
         let struck: Vec<Entity> = self
-            .entities
-            .iter()
+            .item_foes_at(shot.team, shot.aim, reach)
             .filter(|&other| {
-                self.alive(other)
-                    && self.team.get(other).copied() != Some(shot.team)
-                    && !self.stats.get(other).is_some_and(|s| s.invulnerable)
+                !self.stats.get(other).is_some_and(|s| s.invulnerable)
                     && self
                         .kind
                         .get(other)
                         .copied()
                         .is_some_and(|kind| kind == UnitKind::Hero || kind_def(kind).creep)
-                    && self
-                        .pos(other)
-                        .is_some_and(|pos| pos.within(shot.aim, reach))
             })
             .collect();
         for other in struck {
@@ -505,22 +458,15 @@ impl World {
                     })
                 })
                 .unwrap_or(self.tick);
-            self.put_modifier(
-                other,
-                Modifier::new(
-                    ModifierKind::BloodslingerDebuff {
-                        slow_min_pct: shot.slow_min_pct,
-                        slow_max_pct: shot.slow_max_pct,
-                        total_ticks: shot.debuff_ticks.min(u32::from(u16::MAX)) as u16,
-                        dps: shot.dps,
-                        since,
-                        damage_amp_bp: shot.damage_amp_bp,
-                    },
-                    Some(shot.owner),
-                    Some(with),
-                    Some(shot.debuff_ticks),
-                ),
-            );
+            let kind = ModifierKind::BloodslingerDebuff {
+                slow_min_pct: shot.slow_min_pct,
+                slow_max_pct: shot.slow_max_pct,
+                total_ticks: shot.debuff_ticks.min(u32::from(u16::MAX)) as u16,
+                dps: shot.dps,
+                since,
+                damage_amp_bp: shot.damage_amp_bp,
+            };
+            self.put_item_modifier(shot.owner, shot.item, other, kind, shot.debuff_ticks);
             self.push_hit_with_amp(
                 Some(shot.owner),
                 other,
@@ -543,60 +489,56 @@ impl World {
                 continue;
             }
             bottle.ticks_left -= 1;
-            if !bottle.latched {
-                let mut target: Option<(i64, Entity)> = None;
-                let reach = rules::units(bottle.latch_range);
-                for other in self.entities.iter() {
-                    if !self.alive(other)
-                        || !self.is_real_hero(other)
-                        || self.team.get(other).copied() != Some(bottle.team.enemy())
-                        || self
-                            .stats
-                            .get(other)
-                            .is_some_and(|s| s.invulnerable || s.spell_immune)
-                    {
-                        continue;
-                    }
-                    let Some(pos) = self.pos(other) else {
-                        continue;
-                    };
-                    if !pos.within(bottle.at, reach) {
-                        continue;
-                    }
-                    let d = pos.distance_squared(bottle.at);
-                    if target.is_none_or(|(bd, be)| {
-                        d < bd || (d == bd && other.index().0 < be.index().0)
-                    }) {
-                        target = Some((d, other));
-                    }
-                }
-                if let Some((_, victim)) = target {
-                    self.put_modifier(
-                        victim,
-                        Modifier::new(
-                            ModifierKind::SoulDamage {
-                                effect: bottle.damage_effect,
-                                dps: bottle.damage_per_second,
-                                current_hp_pct: 0,
-                                restoration_cut_pct: 0,
-                                true_sight_and_vision: true,
-                                since: self.tick,
-                                damage_amp_bp: bottle.damage_amp_bp,
-                            },
-                            Some(bottle.owner),
-                            Some(Inflictor::Item(bottle.item)),
-                            Some(bottle.duration_ticks + 1),
-                        ),
-                    );
-                    bottle.latched = true;
-                    bottle.ticks_left = bottle.linger_ticks;
-                }
+            if !bottle.latched
+                && let Some(victim) = self.distiller_target(&bottle)
+            {
+                let kind = ModifierKind::SoulDamage {
+                    effect: bottle.damage_effect,
+                    dps: bottle.damage_per_second,
+                    current_hp_pct: 0,
+                    restoration_cut_pct: 0,
+                    true_sight_and_vision: true,
+                    since: self.tick,
+                    damage_amp_bp: bottle.damage_amp_bp,
+                };
+                self.put_item_modifier(
+                    bottle.owner,
+                    bottle.item,
+                    victim,
+                    kind,
+                    bottle.duration_ticks + 1,
+                );
+                bottle.latched = true;
+                bottle.ticks_left = bottle.linger_ticks;
             }
             if bottle.ticks_left > 0 {
                 remaining.push(bottle);
             }
         }
         self.item_wave_d.ground_distillers = remaining;
+    }
+
+    fn distiller_target(&self, bottle: &GroundDistiller) -> Option<Entity> {
+        let reach = rules::units(bottle.latch_range);
+        self.entities
+            .iter()
+            .filter_map(|other| {
+                if !self.alive(other)
+                    || !self.is_real_hero(other)
+                    || self.team.get(other).copied() != Some(bottle.team.enemy())
+                    || self
+                        .stats
+                        .get(other)
+                        .is_some_and(|s| s.invulnerable || s.spell_immune)
+                {
+                    return None;
+                }
+                let pos = self.pos(other)?;
+                pos.within(bottle.at, reach)
+                    .then(|| (pos.distance_squared(bottle.at), other))
+            })
+            .min_by_key(|(distance, other)| (*distance, other.index().0))
+            .map(|(_, other)| other)
     }
 
     /// Temporary sight circles contributed by Essence Distiller ground bottles.

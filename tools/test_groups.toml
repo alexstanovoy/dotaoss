@@ -881,6 +881,7 @@ paths = [
     "crates/bota_server/src/game/systems/disassemble.rs",
     "crates/bota_server/src/game/systems/courier.rs",
     "crates/bota_server/src/game/systems/grenade.rs",
+    "crates/bota_server/src/game/systems/item_cast.rs",
     "crates/bota_server/src/game/systems/item_wave_b.rs",
     "crates/bota_server/src/game/systems/item_wave_c.rs",
     "crates/bota_server/src/game/systems/item_wave_d.rs",

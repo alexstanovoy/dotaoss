@@ -69,6 +69,7 @@ mod hoodwink;
 mod hook;
 mod huskar;
 mod illusion;
+mod item_cast;
 pub(crate) mod item_wave_b;
 mod item_wave_c;
 mod item_wave_d;

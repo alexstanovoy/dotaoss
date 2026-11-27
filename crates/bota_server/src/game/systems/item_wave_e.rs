@@ -11,6 +11,7 @@ use crate::game::{
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
+use super::item_cast::push_bounded;
 
 /// Armlet / Berserker's Sabatons strength ramp duration: `0.6s` = `18` ticks at 30 Hz.
 pub(crate) const UNHOLY_RAMP_TICKS: u8 = 18;
@@ -46,8 +47,6 @@ pub(crate) fn rapier_muted_for(holder: Option<SlotId>, stack: &ItemStack) -> boo
 }
 
 impl World {
-    // ── Manta Style ──────────────────────────────────────────────────────────
-
     pub(crate) fn begin_manta(&mut self, hero: Entity) -> bool {
         if !self.alive(hero) || self.hero.get(hero).is_none() {
             return false;
@@ -91,14 +90,12 @@ impl World {
         for ill in old {
             self.despawn(ill);
         }
-        self.put_modifier(
+        self.put_item_modifier(
             hero,
-            Modifier::new(
-                ModifierKind::MantaPhase,
-                Some(hero),
-                Some(Inflictor::Item(ItemId::MANTA)),
-                Some(invuln_ticks),
-            ),
+            ItemId::MANTA,
+            hero,
+            ModifierKind::MantaPhase,
+            invuln_ticks,
         );
         self.item_wave_e
             .manta_splits
@@ -160,8 +157,6 @@ impl World {
         self.settle();
     }
 
-    // ── Armlet of Mordiggian & Berserker's Sabatons ──────────────────────────
-
     pub(crate) fn toggle_unholy_strength(
         &mut self,
         user: Entity,
@@ -209,18 +204,16 @@ impl World {
         {
             stack.active = true;
         }
-        self.put_modifier(
+        self.put_item_modifier(
             user,
-            Modifier::new(
-                ModifierKind::UnholyStrength {
-                    item,
-                    ramp_ticks: 0,
-                    since: self.tick,
-                },
-                Some(user),
-                Some(Inflictor::Item(item)),
-                None,
-            ),
+            item,
+            user,
+            ModifierKind::UnholyStrength {
+                item,
+                ramp_ticks: 0,
+                since: self.tick,
+            },
+            None,
         );
         self.refresh_stats_of(user);
         true
@@ -258,13 +251,9 @@ impl World {
             .collect();
         for (entity, item, ramp_ticks) in bearers {
             let still_held = self.alive(entity)
-                && self.inventory.get(entity).is_some_and(|bag| {
-                    bag.slots
-                        .iter()
-                        .take(rules::INVENTORY_SLOTS)
-                        .flatten()
-                        .any(|s| s.id == item && s.mute == 0)
-                });
+                && self
+                    .active_item_stacks(entity)
+                    .any(|(_, stack)| stack.id == item);
             if !still_held {
                 self.remove_modifiers_where(entity, crate::game::RemovalReason::Replaced, |h| {
                     matches!(h.kind, ModifierKind::UnholyStrength { .. })
@@ -308,8 +297,6 @@ impl World {
         }
     }
 
-    // ── Aeon Disk ────────────────────────────────────────────────────────────
-
     pub(crate) fn trigger_aeon_disk(&mut self, hero: Entity) {
         if !self.alive(hero) {
             return;
@@ -323,14 +310,12 @@ impl World {
             crate::game::DispelPower::Strong,
         );
         let buff_ticks = def.value_ticks("buff_duration").max(1);
-        self.put_modifier(
+        self.put_item_modifier(
             hero,
-            Modifier::new(
-                ModifierKind::ComboBreaker,
-                Some(hero),
-                Some(Inflictor::Item(ItemId::AEON_DISK)),
-                Some(buff_ticks),
-            ),
+            ItemId::AEON_DISK,
+            hero,
+            ModifierKind::ComboBreaker,
+            buff_ticks,
         );
         let proc_idx = if let Some(seat) = self.seat_of(hero) {
             let slot = self.seats[seat].slot;
@@ -357,16 +342,9 @@ impl World {
         } else {
             let base = def
                 .value("cooldown_duration")
-                .map(|levels| {
-                    let clamped = proc_idx.min(levels.len() - 1);
-                    levels[clamped].secs().ticks()
-                })
+                .map(|levels| levels[proc_idx.min(levels.len() - 1)].secs().ticks())
                 .unwrap_or(def.cooldown);
-            let rate = self
-                .stats
-                .get(hero)
-                .map_or(rules::NOMINAL_BP, |s| s.cooldown_rate_bp);
-            bota_core::cooldown_after(base, rate)
+            self.cooldown_after_rate(hero, base)
         };
         if let Some(bag) = self.inventory.get_mut(hero) {
             for stack in bag.every_stack_mut() {
@@ -378,34 +356,12 @@ impl World {
         self.refresh_stats_of(hero);
     }
 
-    // ── Hand of Midas ────────────────────────────────────────────────────────
-
     pub(crate) fn cast_transmute(&mut self, user: Entity, target: Target, reach: i32) -> bool {
-        let Target::Unit(id) = target else {
+        let Some(on) =
+            self.item_enemy_creep(user, target, reach, |_, on| !self.is_ancient_neutral(on))
+        else {
             return false;
         };
-        let Some(on) = self.of_wire(id) else {
-            return false;
-        };
-        if !self.alive(user) || !self.alive(on) || !self.can_see_of(user, on) {
-            return false;
-        }
-        if self.team.get(on) == self.team.get(user) {
-            return false;
-        }
-        let Some(kind) = self.kind.get(on).copied() else {
-            return false;
-        };
-        if !kind_def(kind).creep
-            || matches!(kind, UnitKind::Roshan | UnitKind::Tormentor)
-            || self.is_ancient_neutral(on)
-            || self.is_crystal_clone_entity(on)
-        {
-            return false;
-        }
-        if !self.within_reach(user, on, rules::units(reach)) {
-            return false;
-        }
         let bonus_gold = item_def(ItemId::HAND_OF_MIDAS).map_or(160, |d| d.value_int("bonus_gold"));
         let creep_xp = self.bounty.get(on).map_or(0, |b| b.xp);
         let extra_xp = creep_xp * MIDAS_BONUS_XP_PCT / 100;
@@ -425,8 +381,6 @@ impl World {
         self.def.get(entity).is_some_and(|d| d.0.ancient)
     }
 
-    // ── Helm of the Dominator & Helm of the Overlord ─────────────────────────
-
     pub(crate) fn cast_dominate(
         &mut self,
         user: Entity,
@@ -435,42 +389,17 @@ impl World {
         target: Target,
         reach: i32,
     ) -> bool {
-        let Target::Unit(id) = target else {
-            return false;
-        };
-        let Some(on) = self.of_wire(id) else {
-            return false;
-        };
         let (Some(side), Some(slot)) = (
             self.team.get(user).copied(),
             self.seat_of(user).map(|s| self.seats[s].slot),
         ) else {
             return false;
         };
-        if !self.alive(user) || !self.alive(on) || !self.can_see_of(user, on) {
-            return false;
-        }
-        if self.team.get(on) == Some(&side) {
-            return false;
-        }
-        let Some(kind) = self.kind.get(on).copied() else {
+        let eligible =
+            |kind, on| kind != UnitKind::CreepSiege && (overlord || !self.is_ancient_neutral(on));
+        let Some(on) = self.item_enemy_creep(user, target, reach, eligible) else {
             return false;
         };
-        if !kind_def(kind).creep
-            || matches!(
-                kind,
-                UnitKind::CreepSiege | UnitKind::Roshan | UnitKind::Tormentor
-            )
-            || self.is_crystal_clone_entity(on)
-        {
-            return false;
-        }
-        if !overlord && self.is_ancient_neutral(on) {
-            return false;
-        }
-        if !self.within_reach(user, on, rules::units(reach)) {
-            return false;
-        }
         // Replace any previously dominated creep owned by `user` (`count_limit = 1`).
         let previous: Vec<Entity> = self
             .entities
@@ -497,15 +426,7 @@ impl World {
         self.target.remove(on);
         self.set_order(on, UnitOrder::Stand);
         self.call_off_aims(on, |t| t == side);
-        self.put_modifier(
-            on,
-            Modifier::new(
-                ModifierKind::Dominated { overlord },
-                Some(user),
-                Some(Inflictor::Item(item)),
-                None,
-            ),
-        );
+        self.put_item_modifier(user, item, on, ModifierKind::Dominated { overlord }, None);
         let min_bounty = item_def(item).map_or(if overlord { 250 } else { 100 }, |d| {
             d.value_int("bounty_gold")
         });
@@ -520,18 +441,33 @@ impl World {
         true
     }
 
-    // ── Boots of Travel 1 & 2 ────────────────────────────────────────────────
+    fn item_enemy_creep(
+        &self,
+        user: Entity,
+        target: Target,
+        reach: i32,
+        eligible: impl Fn(UnitKind, Entity) -> bool,
+    ) -> Option<Entity> {
+        let on = self.item_unit_target(target)?;
+        if !self.alive(user)
+            || !self.alive(on)
+            || !self.can_see_of(user, on)
+            || self.team.get(on) == self.team.get(user)
+        {
+            return None;
+        }
+        let kind = *self.kind.get(on)?;
+        (kind_def(kind).creep
+            && !matches!(kind, UnitKind::Roshan | UnitKind::Tormentor)
+            && !self.is_crystal_clone_entity(on)
+            && eligible(kind, on)
+            && self.item_in_reach(user, on, reach))
+        .then_some(on)
+    }
 
     pub(crate) fn travel_boots_tier(&self, user: Entity) -> u8 {
-        let Some(bag) = self.inventory.get(user) else {
-            return 0;
-        };
-        bag.slots
-            .iter()
-            .take(rules::INVENTORY_SLOTS)
-            .flatten()
-            .filter(|stack| stack.mute == 0)
-            .map(|stack| bota_core::travel_boots_level(stack.id))
+        self.active_item_stacks(user)
+            .map(|(_, stack)| bota_core::travel_boots_level(stack.id))
             .max()
             .unwrap_or(0)
     }
@@ -554,8 +490,6 @@ impl World {
         }
     }
 
-    // ── Meteor Hammer & Starforge ────────────────────────────────────────────
-
     pub(crate) fn begin_meteor(
         &mut self,
         user: Entity,
@@ -574,9 +508,7 @@ impl World {
         if !self.alive(user) || !from.within(at, rules::units(reach)) {
             return false;
         }
-        self.item_wave_e
-            .channeling_meteors
-            .retain(|c| c.caster != user);
+        self.break_meteor(user);
         self.item_wave_e.channeling_meteors.push(ChannelingMeteor {
             caster: user,
             item,
@@ -609,20 +541,21 @@ impl World {
         let land_ticks = item_def(chan.item)
             .map_or(15, |d| d.value_ticks("land_time"))
             .max(1);
-        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
-        if self.item_wave_e.pending_meteors.len() >= crate::game::MAX_PENDING_METEORS {
-            self.item_wave_e.pending_meteors.remove(0);
-        }
-        self.item_wave_e.pending_meteors.push(PendingMeteor {
-            caster: user,
-            team,
-            item: chan.item,
-            at: chan.at,
-            radius: chan.radius,
-            impact_hp_pct: chan.impact_hp_pct,
-            land_tick: self.tick + land_ticks,
-            damage_amp_bp,
-        });
+        let damage_amp_bp = self.item_magic_amp(user);
+        push_bounded(
+            &mut self.item_wave_e.pending_meteors,
+            crate::game::MAX_PENDING_METEORS,
+            PendingMeteor {
+                caster: user,
+                team,
+                item: chan.item,
+                at: chan.at,
+                radius: chan.radius,
+                impact_hp_pct: chan.impact_hp_pct,
+                land_tick: self.tick + land_ticks,
+                damage_amp_bp,
+            },
+        );
     }
 
     fn land_pending_meteors(&mut self) {
@@ -637,116 +570,61 @@ impl World {
             }
         });
         for meteor in landed {
-            let Some(def) = item_def(meteor.item) else {
-                continue;
-            };
-            let impact_dmg = def.value_int("impact_damage_units");
-            let building_pct = def.value_int("building_damage_pct").clamp(0, 100);
-            let burn_dps = def.value_int("burn_dps_units");
-            let burn_slow = def.value_int("burn_slow").clamp(0, 100) as u8;
-            let burn_ticks = def.value_ticks("burn_duration").max(1);
-            let stun_ticks = def.value_ticks("stun_duration").max(1);
-            let radius = rules::units(meteor.radius);
-            let targets: Vec<(Entity, bool)> = self
-                .entities
-                .iter()
-                .filter_map(|e| {
-                    if !self.alive(e) || self.team.get(e) == Some(&meteor.team) {
-                        return None;
-                    }
-                    let pos = self.pos(e)?;
-                    if !pos.within(meteor.at, radius) {
-                        return None;
-                    }
-                    let kind = self.kind.get(e).copied()?;
-                    let kdef = kind_def(kind);
-                    let stats = self.stats.get(e)?;
-                    if stats.invulnerable {
-                        return None;
-                    }
-                    if kdef.structure {
-                        Some((e, true))
-                    } else if kdef.struck_by_area_spells && !stats.spell_immune {
-                        Some((e, false))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            for (target, is_building) in targets {
-                if is_building {
-                    let dmg = impact_dmg * building_pct / 100;
-                    if dmg > 0 {
-                        self.push_item_spell_hit(
-                            meteor.caster,
-                            meteor.item,
-                            target,
-                            dmg,
-                            DamageKind::Magical,
-                            meteor.damage_amp_bp,
-                        );
-                    }
-                    self.put_modifier(
-                        target,
-                        Modifier::new(
-                            ModifierKind::MeteorBurn {
-                                dps: burn_dps,
-                                slow_pct: 0,
-                                building_pct: building_pct as u8,
-                                since: self.tick,
-                                damage_amp_bp: meteor.damage_amp_bp,
-                            },
-                            Some(meteor.caster),
-                            Some(Inflictor::Item(meteor.item)),
-                            Some(burn_ticks + 1),
-                        ),
-                    );
+            self.land_meteor(meteor);
+        }
+    }
+
+    fn land_meteor(&mut self, meteor: PendingMeteor) {
+        let Some(def) = item_def(meteor.item) else {
+            return;
+        };
+        let impact = def.value_int("impact_damage_units");
+        let building_pct = def.value_int("building_damage_pct").clamp(0, 100);
+        let dps = def.value_int("burn_dps_units");
+        let slow = def.value_int("burn_slow").clamp(0, 100) as u8;
+        let burn_ticks = def.value_ticks("burn_duration").max(1);
+        let stun_ticks = def.value_ticks("stun_duration").max(1);
+        let targets: Vec<_> = self
+            .item_foes_at(meteor.team, meteor.at, rules::units(meteor.radius))
+            .filter_map(|on| {
+                let kind = kind_def(*self.kind.get(on)?);
+                let stats = self.stats.get(on)?;
+                (!stats.invulnerable
+                    && (kind.structure || (kind.struck_by_area_spells && !stats.spell_immune)))
+                    .then_some((on, kind.structure))
+            })
+            .collect();
+        for (on, building) in targets {
+            let (damage, slow_pct, burn_pct) = if building {
+                (impact * building_pct / 100, 0, building_pct as u8)
+            } else {
+                let pct_damage = if meteor.impact_hp_pct > 0 {
+                    self.stats
+                        .get(on)
+                        .map_or(0, |s| s.max_hp.to_int() * meteor.impact_hp_pct / 100)
                 } else {
-                    let pct_dmg = if meteor.impact_hp_pct > 0 {
-                        self.stats
-                            .get(target)
-                            .map_or(0, |s| s.max_hp.to_int() * meteor.impact_hp_pct / 100)
-                    } else {
-                        0
-                    };
-                    let total_impact = impact_dmg + pct_dmg;
-                    if total_impact > 0 {
-                        self.push_item_spell_hit(
-                            meteor.caster,
-                            meteor.item,
-                            target,
-                            total_impact,
-                            DamageKind::Magical,
-                            meteor.damage_amp_bp,
-                        );
-                    }
-                    self.put_modifier(
-                        target,
-                        Modifier::new(
-                            ModifierKind::Stunned,
-                            Some(meteor.caster),
-                            Some(Inflictor::Item(meteor.item)),
-                            Some(stun_ticks),
-                        ),
-                    );
-                    let burn_kind = ModifierKind::MeteorBurn {
-                        dps: burn_dps,
-                        slow_pct: burn_slow,
-                        building_pct: 100,
-                        since: self.tick,
-                        damage_amp_bp: meteor.damage_amp_bp,
-                    };
-                    self.put_modifier(
-                        target,
-                        Modifier::new(
-                            burn_kind,
-                            Some(meteor.caster),
-                            Some(Inflictor::Item(meteor.item)),
-                            Some(burn_ticks + 1),
-                        ),
-                    );
-                }
+                    0
+                };
+                (impact + pct_damage, slow, 100)
+            };
+            self.push_item_magic_hit(meteor.caster, meteor.item, on, damage, meteor.damage_amp_bp);
+            if !building {
+                self.put_item_modifier(
+                    meteor.caster,
+                    meteor.item,
+                    on,
+                    ModifierKind::Stunned,
+                    stun_ticks,
+                );
             }
+            let burn = ModifierKind::MeteorBurn {
+                dps,
+                slow_pct,
+                building_pct: burn_pct,
+                since: self.tick,
+                damage_amp_bp: meteor.damage_amp_bp,
+            };
+            self.put_item_modifier(meteor.caster, meteor.item, on, burn, burn_ticks + 1);
         }
     }
 
@@ -792,18 +670,11 @@ impl World {
         }
     }
 
-    // ── Mjollnir Static Charge ───────────────────────────────────────────────
-
     pub(crate) fn cast_static_charge(&mut self, user: Entity, target: Target, reach: i32) -> bool {
-        let on = match target {
-            Target::None => user,
-            Target::Unit(id) => match self.of_wire(id) {
-                Some(e) => e,
-                None => return false,
-            },
-            Target::Pos(_) | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
+        let Some(on) = self.item_unit_or_self(user, target) else {
+            return false;
         };
-        if !self.alive(user) || !self.alive(on) || self.team.get(on) != self.team.get(user) {
+        if !self.alive(user) || !self.alive(on) || !self.item_ally_in_reach(user, on, reach) {
             return false;
         }
         let Some(kind) = self.kind.get(on).copied() else {
@@ -812,25 +683,18 @@ impl World {
         if kind != UnitKind::Hero && !kind_def(kind).creep {
             return false;
         }
-        if on != user && !self.within_reach(user, on, rules::units(reach)) {
-            return false;
-        }
         let duration = item_def(ItemId::MJOLLNIR)
             .map_or(360, |d| d.value_ticks("static_duration"))
             .max(1);
-        self.put_modifier(
+        self.put_item_modifier(
+            user,
+            ItemId::MJOLLNIR,
             on,
-            Modifier::new(
-                ModifierKind::StaticCharge { next_proc_tick: 0 },
-                Some(user),
-                Some(Inflictor::Item(ItemId::MJOLLNIR)),
-                Some(duration),
-            ),
+            ModifierKind::StaticCharge { next_proc_tick: 0 },
+            duration,
         );
         true
     }
-
-    // ── Divine Rapier ────────────────────────────────────────────────────────
 
     pub(crate) fn toggle_rapier(&mut self, user: Entity, slot: usize) -> bool {
         let holder = self.seat_of(user).map(|s| self.seats[s].slot);
@@ -888,8 +752,6 @@ impl World {
         }
         stack
     }
-
-    // ── Per-Tick & On-Damage Drivers ─────────────────────────────────────────
 
     pub(crate) fn tick_item_wave_e(&mut self) {
         let mut ready_splits = Vec::new();
@@ -981,14 +843,10 @@ impl World {
         {
             return;
         }
-        let carries_starforge = self.inventory.get(source).is_some_and(|bag| {
-            bag.slots
-                .iter()
-                .take(rules::INVENTORY_SLOTS)
-                .flatten()
-                .any(|s| s.id == ItemId::STARFORGE && s.mute == 0)
-        });
-        if !carries_starforge {
+        if !self
+            .active_item_stacks(source)
+            .any(|(_, stack)| stack.id == ItemId::STARFORGE)
+        {
             return;
         }
         let Some(def) = item_def(ItemId::STARFORGE) else {
@@ -997,22 +855,14 @@ impl World {
         let dur = def.value_ticks("passive_debuff_duration").max(1);
         let slow = def.value_int("slow_pct").clamp(0, 100) as u8;
         let dps = def.value_int("burn_per_second");
-        let amp = self.outgoing_spell_amp_bp(Some(source), DamageKind::Magical);
+        let amp = self.item_magic_amp(source);
         let kind = ModifierKind::StarforgeFrostfireBurn {
             dps,
             slow_pct: slow,
             since: self.tick,
             damage_amp_bp: amp,
         };
-        self.put_modifier(
-            victim,
-            Modifier::new(
-                kind,
-                Some(source),
-                Some(Inflictor::Item(ItemId::STARFORGE)),
-                Some(dur + 1),
-            ),
-        );
+        self.put_item_modifier(source, ItemId::STARFORGE, victim, kind, dur + 1);
     }
 
     /// Periodic 1.0s burn tick for Starforge passive Frostfire Burn.
@@ -1057,12 +907,8 @@ impl World {
         let damage = def.value_int("static_damage");
         let radius = rules::units(def.value_int("static_radius"));
         let mut enemies: Vec<(Entity, i64)> = self
-            .entities
-            .iter()
+            .item_foes_at(holder_side, center, radius)
             .filter_map(|e| {
-                if !self.alive(e) || self.team.get(e) == Some(&holder_side) {
-                    return None;
-                }
                 let kind = self.kind.get(e).copied()?;
                 if !kind_def(kind).struck_by_area_spells {
                     return None;
@@ -1072,9 +918,6 @@ impl World {
                     return None;
                 }
                 let pos = self.pos(e)?;
-                if !pos.within(center, radius) {
-                    return None;
-                }
                 // Prioritize the triggering attacker first, then nearest enemies.
                 let key = if e == attacker {
                     -1
@@ -1095,16 +938,9 @@ impl World {
             })
             .flatten()
             .unwrap_or(holder);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+        let amp = self.item_magic_amp(caster);
         for (target, _) in enemies.into_iter().take(max_strikes) {
-            self.push_item_spell_hit(
-                caster,
-                ItemId::MJOLLNIR,
-                target,
-                damage,
-                DamageKind::Magical,
-                amp,
-            );
+            self.push_item_magic_hit(caster, ItemId::MJOLLNIR, target, damage, amp);
         }
     }
 }

@@ -2,13 +2,15 @@
 //! Cyclone, Spell Shield/Reflect, Invisibility, Dust/Gem/Smoke, plus Echo Sabre
 //! and Phylactery/Caduceus passives).
 
-use bota_core::{BlinkLand, ForceKind, InvisSpec, ModifierKind, SpellShieldSpec, item_def, rules};
-use bota_proto::{DamageKind, EffectId, Fixed, Inflictor, ItemId, Target, Team, Vec2};
-
-use crate::engine::{Fnv, StateHash};
-use crate::game::systems::applied::cooldown_after;
-use crate::game::{Dispel, DispelPower, Entity, Modifier, Push, PushPhase, World, wire_id};
 use bota_core::heroes::antimage::data::ANTIMAGE_COUNTERSPELL_V as CS_V;
+use bota_core::{
+    BlinkLand, ForceKind, InvisSpec, ModifierKind, SpellCastProc, SpellShieldSpec, item_def, rules,
+};
+use bota_proto::{EffectId, Fixed, Inflictor, ItemId, Target, Team, UnitKind, Vec2};
+
+use super::item_cast::push_bounded;
+use crate::engine::{Fnv, StateHash};
+use crate::game::{Dispel, DispelPower, Entity, Modifier, Push, PushPhase, World, wire_id};
 
 /// Tree-felling radius along a forced-movement path (Force Staff, Hurricane Pike, Harpoon).
 const FORCE_TREE_RADIUS: i32 = 100;
@@ -166,11 +168,19 @@ impl crate::engine::Specimen for ItemWaveCState {
     }
 }
 
-impl World {
-    // -----------------------------------------------------------------------
-    // P4: Upgraded Blink post-land hooks
-    // -----------------------------------------------------------------------
+fn overwhelming_blink_beat(total_damage: i32, duration: u16, elapsed: u16) -> i32 {
+    let beat = OVERWHELMING_DOT_BEAT_TICKS;
+    let beats = duration.max(1) / beat;
+    if beats == 0 || !elapsed.is_multiple_of(beat) {
+        return 0;
+    }
+    let index = elapsed / beat;
+    let previous = total_damage * i32::from(index - 1) / i32::from(beats);
+    let current = total_damage * i32::from(index.min(beats)) / i32::from(beats);
+    current - previous
+}
 
+impl World {
     pub(crate) fn use_blink_with_land(
         &mut self,
         user: Entity,
@@ -202,17 +212,15 @@ impl World {
                 bonus_agi,
                 ticks,
             } => {
-                self.put_modifier(
+                self.put_item_modifier(
                     user,
-                    Modifier::new(
-                        ModifierKind::SwiftBlink {
-                            move_pct,
-                            bonus_agi,
-                        },
-                        Some(user),
-                        Some(Inflictor::Item(item)),
-                        Some(ticks),
-                    ),
+                    item,
+                    user,
+                    ModifierKind::SwiftBlink {
+                        move_pct,
+                        bonus_agi,
+                    },
+                    ticks,
                 );
                 self.refresh_stats_of(user);
             }
@@ -225,49 +233,61 @@ impl World {
                 attack_slow,
                 ticks,
             } => {
-                let Some(at) = self.pos(user) else {
-                    return true;
-                };
-                let str_val = self
-                    .stats
-                    .get(user)
-                    .map_or(0, |s| s.attributes.strength.to_int().max(0));
-                let instant = damage_base + str_val * pct_instant / 100;
-                let total_dot = str_val * pct_dot / 100;
-                let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
-                let reach = rules::units(bota_core::widened(radius, self.aoe_bonus_of(user)));
-                let foes = self.foes_within(user, at, reach);
-                for foe in foes {
-                    if self
-                        .stats
-                        .get(foe)
-                        .is_none_or(|s| s.invulnerable || s.spell_immune)
-                    {
-                        continue;
-                    }
-                    self.push_item_spell_hit(user, item, foe, instant, DamageKind::Magical, amp_bp);
-                    let kind = ModifierKind::OverwhelmingBlink {
-                        move_slow,
-                        attack_slow,
-                        total_dot,
-                        ticks_total: ticks as u16,
-                        ticks_done: 0,
-                        damage_amp_bp: amp_bp,
-                    };
-                    self.put_modifier(
-                        foe,
-                        Modifier::new(kind, Some(user), Some(Inflictor::Item(item)), Some(ticks)),
-                    );
-                    self.refresh_stats_of(foe);
-                }
+                self.overwhelming_blink_land(
+                    user,
+                    item,
+                    radius,
+                    (damage_base, pct_instant, pct_dot),
+                    (move_slow, attack_slow),
+                    ticks,
+                );
             }
         }
         true
     }
 
-    // -----------------------------------------------------------------------
-    // P5: Force Staff, Hurricane Pike, Harpoon, Caduceus (+ Echo / Phylactery)
-    // -----------------------------------------------------------------------
+    fn overwhelming_blink_land(
+        &mut self,
+        user: Entity,
+        item: ItemId,
+        radius: i32,
+        (damage_base, pct_instant, pct_dot): (i32, i32, i32),
+        (move_slow, attack_slow): (i32, i32),
+        ticks: u32,
+    ) {
+        let Some(at) = self.pos(user) else {
+            return;
+        };
+        let str_val = self
+            .stats
+            .get(user)
+            .map_or(0, |s| s.attributes.strength.to_int().max(0));
+        let instant = damage_base + str_val * pct_instant / 100;
+        let total_dot = str_val * pct_dot / 100;
+        let amp_bp = self.item_magic_amp(user);
+        let reach = rules::units(bota_core::widened(radius, self.aoe_bonus_of(user)));
+        let foes = self.foes_within(user, at, reach);
+        for foe in foes {
+            if self
+                .stats
+                .get(foe)
+                .is_none_or(|s| s.invulnerable || s.spell_immune)
+            {
+                continue;
+            }
+            self.push_item_magic_hit(user, item, foe, instant, amp_bp);
+            let kind = ModifierKind::OverwhelmingBlink {
+                move_slow,
+                attack_slow,
+                total_dot,
+                ticks_total: ticks as u16,
+                ticks_done: 0,
+                damage_amp_bp: amp_bp,
+            };
+            self.put_item_modifier(user, item, foe, kind, ticks);
+            self.refresh_stats_of(foe);
+        }
+    }
 
     pub(crate) fn use_force_push(
         &mut self,
@@ -277,24 +297,17 @@ impl World {
         kind: ForceKind,
         reach: i32,
     ) -> bool {
-        let Target::Unit(id) = target else {
-            return false;
-        };
-        let Some(on) = self.of_wire(id).filter(|&u| self.living_unit(u)) else {
-            return false;
-        };
-        let (Some(user_side), Some(on_side)) =
-            (self.team.get(user).copied(), self.team.get(on).copied())
+        let Some(on) = self
+            .item_unit_target(target)
+            .filter(|&u| self.living_unit(u))
         else {
             return false;
         };
-        let enemy = on_side != user_side;
-        if self.stats.get(on).is_none_or(|s| s.invulnerable) {
+        let Some(enemy) = self.item_enemies(user, on) else {
             return false;
-        }
-        if enemy
-            && ((!self.item_wave_c.reflecting && !self.can_see_of(user, on))
-                || self.stats.get(on).is_some_and(|s| s.spell_immune))
+        };
+        if self.stats.get(on).is_none_or(|s| s.invulnerable)
+            || (enemy && !self.can_target_enemy_with_item(user, on))
         {
             return false;
         }
@@ -310,135 +323,60 @@ impl World {
             }
             _ => reach,
         };
-        if !self.item_wave_c.reflecting
-            && !self.within_reach(user, on, rules::units(effective_reach))
-        {
+        if !self.item_wave_c.reflecting && !self.item_in_reach(user, on, effective_reach) {
             return false;
         }
         if enemy && self.check_item_spell_shield(user, on, item) {
             return true;
         }
 
+        self.apply_force_push(user, item, on, kind, enemy)
+    }
+
+    fn apply_force_push(
+        &mut self,
+        user: Entity,
+        item: ItemId,
+        on: Entity,
+        kind: ForceKind,
+        enemy: bool,
+    ) -> bool {
         match kind {
+            ForceKind::Pike {
+                push_length,
+                push_ticks,
+                ..
+            } if !enemy => self.start_linear_push(user, item, on, None, push_length, push_ticks),
             ForceKind::Force {
                 push_length,
                 push_ticks,
                 ..
-            } => {
-                let accepted = self.apply_force_staff_push(user, item, on, push_length, push_ticks);
-                // Dota 7.42: Caduceus active Force Push immediately applies enemy 175 magic damage
-                // + 2.0s slow OR self/ally 200 heal + 2.0s haste without touching the 8.0s passive
-                // spell_proc_cooldowns.
-                if accepted
-                    && item == ItemId::CADUCEUS
-                    && let Some(spec) = item_def(item).and_then(|d| d.spell_cast_proc)
-                {
-                    if enemy {
-                        if !self
-                            .stats
-                            .get(on)
-                            .is_some_and(|s| s.invulnerable || s.spell_immune)
-                        {
-                            let amp_bp =
-                                self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
-                            self.push_item_spell_hit(
-                                user,
-                                item,
-                                on,
-                                spec.enemy_damage,
-                                DamageKind::Magical,
-                                amp_bp,
-                            );
-                            if spec.enemy_slow_pct > 0 && spec.enemy_slow_ticks > 0 {
-                                let kind = ModifierKind::CaduceusSlow {
-                                    effect: spec.enemy_effect,
-                                    slow_pct: spec.enemy_slow_pct,
-                                };
-                                self.put_modifier(
-                                    on,
-                                    Modifier::new(
-                                        kind,
-                                        Some(user),
-                                        Some(Inflictor::Item(item)),
-                                        Some(spec.enemy_slow_ticks),
-                                    ),
-                                );
-                                self.refresh_stats_of(on);
-                            }
-                        }
-                    } else {
-                        if spec.ally_heal > 0 {
-                            self.mend(user, on, spec.ally_heal);
-                        }
-                        if spec.ally_haste_pct > 0 && spec.ally_haste_ticks > 0 {
-                            self.put_modifier(
-                                on,
-                                Modifier::new(
-                                    ModifierKind::CaduceusHaste {
-                                        move_pct: spec.ally_haste_pct,
-                                    },
-                                    Some(user),
-                                    Some(Inflictor::Item(item)),
-                                    Some(spec.ally_haste_ticks),
-                                ),
-                            );
-                            self.refresh_stats_of(on);
-                        }
-                    }
-                }
-                accepted
-            }
+            } => self.push_force_staff(user, item, on, (push_length, push_ticks), enemy),
             ForceKind::Pike {
-                push_length,
                 enemy_length,
-                push_ticks,
                 enemy_push_ticks,
                 max_attacks,
                 bonus_attack_speed,
                 buff_ticks,
                 ..
             } => {
-                if !enemy {
-                    return self.start_linear_push(user, item, on, None, push_length, push_ticks);
-                }
-                let (Some(u_pos), Some(t_pos)) = (self.pos(user), self.pos(on)) else {
+                let Some((from, to)) = self.pos(user).zip(self.pos(on)) else {
                     return false;
                 };
-                let dir_to_enemy =
-                    super::cast_helpers::unit_dir_or_facing(u_pos, t_pos, self.facing_of(user));
-                let dir_to_user = Vec2 {
-                    x: -dir_to_enemy.x,
-                    y: -dir_to_enemy.y,
+                self.push_item_pair(
+                    user,
+                    item,
+                    [on, user],
+                    (from, to),
+                    enemy_length,
+                    enemy_push_ticks,
+                );
+                let kind = ModifierKind::HurricanePikeRange {
+                    target: wire_id(on),
+                    attacks_left: max_attacks,
+                    bonus_as: bonus_attack_speed,
                 };
-                let _ = self.start_linear_push(
-                    user,
-                    item,
-                    on,
-                    Some(dir_to_enemy),
-                    enemy_length,
-                    enemy_push_ticks,
-                );
-                let _ = self.start_linear_push(
-                    user,
-                    item,
-                    user,
-                    Some(dir_to_user),
-                    enemy_length,
-                    enemy_push_ticks,
-                );
-                self.put_modifier(
-                    user,
-                    Modifier::new(
-                        ModifierKind::HurricanePikeRange {
-                            target: wire_id(on),
-                            attacks_left: max_attacks,
-                            bonus_as: bonus_attack_speed,
-                        },
-                        Some(user),
-                        Some(Inflictor::Item(item)),
-                        Some(buff_ticks),
-                    ),
-                );
+                self.put_item_modifier(user, item, user, kind, buff_ticks);
                 self.refresh_stats_of(user);
                 true
             }
@@ -448,44 +386,63 @@ impl World {
                 min_distance,
                 max_distance,
             } => {
-                let (Some(u_pos), Some(t_pos)) = (self.pos(user), self.pos(on)) else {
+                let Some((from, to)) = self.pos(user).zip(self.pos(on)) else {
                     return false;
                 };
-                let dist_units =
-                    bota_core::isqrt64(u_pos.distance_squared(t_pos)) / i64::from(Fixed::ONE.raw);
-                let gap = (dist_units as i32 - min_distance).clamp(0, max_distance);
+                let dist =
+                    bota_core::isqrt64(from.distance_squared(to)) / i64::from(Fixed::ONE.raw);
+                let gap = (dist as i32 - min_distance).clamp(0, max_distance);
                 let each = (gap * pull_distance_pct / 100).max(0);
-                if each == 0 {
-                    return true;
+                if each > 0 {
+                    self.push_item_pair(user, item, [user, on], (from, to), each, pull_ticks);
                 }
-                let dir_to_enemy =
-                    super::cast_helpers::unit_dir_or_facing(u_pos, t_pos, self.facing_of(user));
-                let dir_to_user = Vec2 {
-                    x: -dir_to_enemy.x,
-                    y: -dir_to_enemy.y,
-                };
-                let _ =
-                    self.start_linear_push(user, item, user, Some(dir_to_enemy), each, pull_ticks);
-                let _ = self.start_linear_push(user, item, on, Some(dir_to_user), each, pull_ticks);
                 true
             }
         }
     }
 
-    /// Applies Force Staff / Caduceus push; a forced-move-immune Tormentor still accepts the cast
-    /// (spending mana and starting cooldown) with zero displacement.
-    fn apply_force_staff_push(
+    fn push_force_staff(
         &mut self,
         user: Entity,
         item: ItemId,
         on: Entity,
-        push_length: i32,
-        push_ticks: u32,
+        (push_length, push_ticks): (i32, u32),
+        enemy: bool,
     ) -> bool {
-        if self.start_linear_push(user, item, on, None, push_length, push_ticks) {
-            return true;
+        // Force Staff and Caduceus can be cast on a Tormentor without displacing it.
+        let accepted = self.start_linear_push(user, item, on, None, push_length, push_ticks)
+            || self.kind.get(on) == Some(&UnitKind::Tormentor);
+        // Caduceus' active shares the proc effect without starting the passive timers.
+        if accepted
+            && item == ItemId::CADUCEUS
+            && let Some(spec) = item_def(item).and_then(|def| def.spell_cast_proc)
+            && (!enemy
+                || !self
+                    .stats
+                    .get(on)
+                    .is_some_and(|s| s.invulnerable || s.spell_immune))
+        {
+            self.apply_spell_proc(user, item, on, spec, enemy);
         }
-        self.kind.get(on) == Some(&bota_proto::UnitKind::Tormentor)
+        accepted
+    }
+
+    fn push_item_pair(
+        &mut self,
+        user: Entity,
+        item: ItemId,
+        [first, second]: [Entity; 2],
+        (from, to): (Vec2, Vec2),
+        distance: i32,
+        ticks: u32,
+    ) {
+        let direction = super::cast_helpers::unit_dir_or_facing(from, to, self.facing_of(user));
+        let opposite = Vec2 {
+            x: -direction.x,
+            y: -direction.y,
+        };
+        self.start_linear_push(user, item, first, Some(direction), distance, ticks);
+        self.start_linear_push(user, item, second, Some(opposite), distance, ticks);
     }
 
     pub(crate) fn start_linear_push(
@@ -638,32 +595,13 @@ impl World {
         {
             return false;
         }
-        let found = self.inventory.get(attacker).and_then(|bag| {
-            bag.slots
-                .iter()
-                .take(rules::INVENTORY_SLOTS)
-                .flatten()
-                .filter(|s| s.mute == 0)
-                .find_map(|s| {
-                    let def = item_def(s.id)?;
-                    if def.aim.is_none() && s.cooldown > 0 {
-                        return None;
-                    }
-                    def.echo_strike.map(|e| (s.id, e))
-                })
-        });
-        let Some((item, spec)) = found else {
+        let Some((item, spec)) = self
+            .proc_items(attacker)
+            .find_map(|def| def.echo_strike.map(|spec| (def.id, spec)))
+        else {
             return false;
         };
-        let rate = self
-            .stats
-            .get(attacker)
-            .map_or(rules::NOMINAL_BP, |s| s.cooldown_rate_bp);
-        let cd = if self.wtf {
-            0
-        } else {
-            cooldown_after(spec.cooldown_ticks, rate)
-        };
+        let cd = self.cooldown_after_rate(attacker, spec.cooldown_ticks);
         if let Some(entry) = self
             .item_wave_c
             .echo_cooldowns
@@ -674,33 +612,13 @@ impl World {
         } else if cd > 0 {
             self.item_wave_c.echo_cooldowns.push((attacker, cd));
         }
-        // Mirror passive double-strike cooldown onto passive-only items (Echo Sabre) for UI/state parity.
-        if cd > 0
-            && let Some(bag) = self.inventory.get_mut(attacker)
-        {
-            for stack in bag.every_stack_mut() {
-                if let Some(def) = item_def(stack.id)
-                    && def.echo_strike.is_some()
-                    && def.aim.is_none()
-                {
-                    stack.cooldown = stack.cooldown.max(cd);
-                }
-            }
-        }
+        self.mirror_passive_item_cooldown(attacker, cd, |def| def.echo_strike.is_some());
         if self.stats.get(target).is_some_and(|s| !s.spell_immune) {
             let kind = ModifierKind::EchoSabreSlow {
                 slow_pct: spec.slow_pct,
                 attack_slow: spec.attack_slow,
             };
-            self.put_modifier(
-                target,
-                Modifier::new(
-                    kind,
-                    Some(attacker),
-                    Some(Inflictor::Item(item)),
-                    Some(spec.slow_ticks),
-                ),
-            );
+            self.put_item_modifier(attacker, item, target, kind, spec.slow_ticks);
             self.refresh_stats_of(target);
         }
         true
@@ -720,10 +638,10 @@ impl World {
         {
             return;
         }
-        let Target::Unit(id) = target else {
-            return;
-        };
-        let Some(on) = self.of_wire(id).filter(|&u| self.living_unit(u)) else {
+        let Some(on) = self
+            .item_unit_target(target)
+            .filter(|&unit| self.living_unit(unit))
+        else {
             return;
         };
         if self.kind.get(on).is_none_or(|kind| {
@@ -734,42 +652,20 @@ impl World {
         }) {
             return;
         }
-        let (Some(caster_side), Some(on_side)) =
-            (self.team.get(caster).copied(), self.team.get(on).copied())
-        else {
+        let Some(enemy) = self.item_enemies(caster, on) else {
             return;
         };
-        let enemy = on_side != caster_side;
-        // Prefer Caduceus (higher enemy_damage / ally_heal) over Phylactery if both carried.
-        let best = self.inventory.get(caster).and_then(|bag| {
-            bag.slots
-                .iter()
-                .take(rules::INVENTORY_SLOTS)
-                .flatten()
-                .filter(|s| s.mute == 0)
-                .filter_map(|s| {
-                    let def = item_def(s.id)?;
-                    if def.aim.is_none() && s.cooldown > 0 {
-                        return None;
-                    }
-                    def.spell_cast_proc.map(|p| (s.id, p))
-                })
-                .max_by_key(|(_, p)| p.enemy_damage + p.ally_heal)
-        });
-        let Some((item, spec)) = best else {
-            return;
-        };
+        let best = self
+            .proc_items(caster)
+            .filter_map(|def| def.spell_cast_proc.map(|spec| (def.id, spec)))
+            .max_by_key(|(_, spec)| spec.enemy_damage + spec.ally_heal);
+        let Some((item, spec)) = best else { return };
         let (enemy_cd, ally_cd) = self
             .item_wave_c
             .spell_proc_cooldowns
             .iter()
-            .find(|&&(e, _, _)| e == caster)
-            .map_or((0, 0), |&(_, e, a)| (e, a));
-        let rate = self
-            .stats
-            .get(caster)
-            .map_or(rules::NOMINAL_BP, |s| s.cooldown_rate_bp);
-
+            .find(|&&(entity, _, _)| entity == caster)
+            .map_or((0, 0), |&(_, enemy, ally)| (enemy, ally));
         if enemy {
             if enemy_cd > 0
                 || spec.enemy_damage <= 0
@@ -780,75 +676,82 @@ impl World {
             {
                 return;
             }
-            let new_cd = if self.wtf {
-                0
-            } else {
-                cooldown_after(spec.enemy_cooldown, rate)
-            };
-            self.set_spell_proc_cd(caster, new_cd, ally_cd);
-            // Mirror shared enemy proc cooldown onto passive-only items (Phylactery).
-            if new_cd > 0
-                && let Some(bag) = self.inventory.get_mut(caster)
-            {
-                for stack in bag.every_stack_mut() {
-                    if let Some(def) = item_def(stack.id)
-                        && def.spell_cast_proc.is_some()
-                        && def.aim.is_none()
-                    {
-                        stack.cooldown = stack.cooldown.max(new_cd);
-                    }
-                }
-            }
-            let amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-            self.push_item_spell_hit(
-                caster,
-                item,
-                on,
-                spec.enemy_damage,
-                DamageKind::Magical,
-                amp_bp,
-            );
-            if spec.enemy_slow_pct > 0 && spec.enemy_slow_ticks > 0 {
-                let kind = ModifierKind::CaduceusSlow {
-                    effect: spec.enemy_effect,
-                    slow_pct: spec.enemy_slow_pct,
-                };
-                self.put_modifier(
-                    on,
-                    Modifier::new(
-                        kind,
-                        Some(caster),
-                        Some(Inflictor::Item(item)),
-                        Some(spec.enemy_slow_ticks),
-                    ),
-                );
-                self.refresh_stats_of(on);
-            }
+            let cd = self.cooldown_after_rate(caster, spec.enemy_cooldown);
+            self.set_spell_proc_cd(caster, cd, ally_cd);
+            self.mirror_passive_item_cooldown(caster, cd, |def| def.spell_cast_proc.is_some());
         } else {
             if ally_cd > 0 || spec.ally_heal <= 0 {
                 return;
             }
-            let new_cd = if self.wtf {
-                0
-            } else {
-                cooldown_after(spec.ally_cooldown, rate)
-            };
-            self.set_spell_proc_cd(caster, enemy_cd, new_cd);
-            self.mend(caster, on, spec.ally_heal);
-            if spec.ally_haste_pct > 0 && spec.ally_haste_ticks > 0 {
-                self.put_modifier(
-                    on,
-                    Modifier::new(
-                        ModifierKind::CaduceusHaste {
-                            move_pct: spec.ally_haste_pct,
-                        },
-                        Some(caster),
-                        Some(Inflictor::Item(item)),
-                        Some(spec.ally_haste_ticks),
-                    ),
-                );
-                self.refresh_stats_of(on);
+            self.set_spell_proc_cd(
+                caster,
+                enemy_cd,
+                self.cooldown_after_rate(caster, spec.ally_cooldown),
+            );
+        }
+        self.apply_spell_proc(caster, item, on, spec, enemy);
+    }
+
+    fn proc_items(&self, holder: Entity) -> impl Iterator<Item = &'static bota_core::ItemDef> + '_ {
+        self.active_item_stacks(holder).filter_map(|(_, stack)| {
+            item_def(stack.id).filter(|def| def.aim.is_some() || stack.cooldown == 0)
+        })
+    }
+
+    fn mirror_passive_item_cooldown(
+        &mut self,
+        holder: Entity,
+        cd: u32,
+        matches_proc: impl Fn(&bota_core::ItemDef) -> bool,
+    ) {
+        if cd > 0
+            && let Some(bag) = self.inventory.get_mut(holder)
+        {
+            for stack in bag.every_stack_mut() {
+                if item_def(stack.id).is_some_and(|def| def.aim.is_none() && matches_proc(def)) {
+                    stack.cooldown = stack.cooldown.max(cd);
+                }
             }
+        }
+    }
+
+    fn apply_spell_proc(
+        &mut self,
+        user: Entity,
+        item: ItemId,
+        on: Entity,
+        spec: SpellCastProc,
+        enemy: bool,
+    ) {
+        let (kind, ticks) = if enemy {
+            self.push_item_magic_hit(user, item, on, spec.enemy_damage, self.item_magic_amp(user));
+            if spec.enemy_slow_pct <= 0 {
+                return;
+            }
+            (
+                ModifierKind::CaduceusSlow {
+                    effect: spec.enemy_effect,
+                    slow_pct: spec.enemy_slow_pct,
+                },
+                spec.enemy_slow_ticks,
+            )
+        } else {
+            if spec.ally_heal > 0 {
+                self.mend(user, on, spec.ally_heal);
+            }
+            if spec.ally_haste_pct <= 0 {
+                return;
+            }
+            (
+                ModifierKind::CaduceusHaste {
+                    move_pct: spec.ally_haste_pct,
+                },
+                spec.ally_haste_ticks,
+            )
+        };
+        if ticks > 0 {
+            self.put_item_modifier(user, item, on, kind, ticks);
+            self.refresh_stats_of(on);
         }
     }
 
@@ -868,10 +771,6 @@ impl World {
         }
     }
 
-    // -----------------------------------------------------------------------
-    // P6: Cyclone (Eul's Scepter & Wind Waker)
-    // -----------------------------------------------------------------------
-
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn use_cyclone(
         &mut self,
@@ -884,13 +783,8 @@ impl World {
         movable_speed: i32,
         reach: i32,
     ) -> bool {
-        let on = match target {
-            Target::Unit(id) => match self.of_wire(id) {
-                Some(u) => u,
-                None => return false,
-            },
-            Target::None => user,
-            Target::Pos(_) | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
+        let Some(on) = self.item_unit_or_self(user, target) else {
+            return false;
         };
         if !self.living_unit(on)
             || self
@@ -900,24 +794,12 @@ impl World {
         {
             return false;
         }
-        let (Some(user_side), Some(on_side)) =
-            (self.team.get(user).copied(), self.team.get(on).copied())
-        else {
+        let Some(enemy) = self.item_enemies(user, on) else {
             return false;
         };
-        let enemy = on_side != user_side;
-        if !enemy && on != user && !ally_castable {
-            return false;
-        }
-        if enemy
-            && ((!self.item_wave_c.reflecting && !self.can_see_of(user, on))
-                || self.stats.get(on).is_some_and(|s| s.spell_immune))
-        {
-            return false;
-        }
-        if on != user
-            && !self.item_wave_c.reflecting
-            && !self.within_reach(user, on, rules::units(reach))
+        if (enemy && !self.can_target_enemy_with_item(user, on))
+            || (!enemy && on != user && !ally_castable)
+            || (on != user && !self.item_wave_c.reflecting && !self.item_in_reach(user, on, reach))
         {
             return false;
         }
@@ -942,28 +824,22 @@ impl World {
         } else {
             EffectId::CYCLONE
         };
-        let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
-        self.put_modifier(
+        let amp_bp = self.item_magic_amp(user);
+        self.put_item_modifier(
+            user,
+            item,
             on,
-            Modifier::new(
-                ModifierKind::Cyclone {
-                    effect,
-                    drop_damage: if enemy { drop_damage } else { 0 },
-                    movable_speed: if on == user { movable_speed } else { 0 },
-                    damage_amp_bp: amp_bp,
-                },
-                Some(user),
-                Some(Inflictor::Item(item)),
-                Some(ticks),
-            ),
+            ModifierKind::Cyclone {
+                effect,
+                drop_damage: if enemy { drop_damage } else { 0 },
+                movable_speed: if on == user { movable_speed } else { 0 },
+                damage_amp_bp: amp_bp,
+            },
+            ticks,
         );
         self.refresh_stats_of(on);
         true
     }
-
-    // -----------------------------------------------------------------------
-    // P7: Spell Shield (Linken's Sphere & Lotus Orb)
-    // -----------------------------------------------------------------------
 
     pub(crate) fn use_spell_shield(
         &mut self,
@@ -973,21 +849,10 @@ impl World {
         spec: SpellShieldSpec,
         reach: i32,
     ) -> bool {
-        let on = match target {
-            Target::Unit(id) => match self.of_wire(id) {
-                Some(u) => u,
-                None => return false,
-            },
-            Target::None => user,
-            Target::Pos(_) | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
+        let Some(on) = self.item_unit_or_self(user, target) else {
+            return false;
         };
-        if !self.is_hero(on) || !self.alive(on) {
-            return false;
-        }
-        if self.team.get(user) != self.team.get(on) {
-            return false;
-        }
-        if on != user && !self.within_reach(user, on, rules::units(reach)) {
+        if !self.is_hero(on) || !self.alive(on) || !self.item_ally_in_reach(user, on, reach) {
             return false;
         }
         match spec {
@@ -996,28 +861,12 @@ impl World {
                 if on == user {
                     return false;
                 }
-                self.put_modifier(
-                    on,
-                    Modifier::new(
-                        ModifierKind::SpellBlock,
-                        Some(user),
-                        Some(Inflictor::Item(item)),
-                        Some(duration),
-                    ),
-                );
+                self.put_item_modifier(user, item, on, ModifierKind::SpellBlock, duration);
                 true
             }
             SpellShieldSpec::Reflect { duration } => {
                 self.dispel(on, Dispel::Debuffs, DispelPower::Basic);
-                self.put_modifier(
-                    on,
-                    Modifier::new(
-                        ModifierKind::EchoShell,
-                        Some(user),
-                        Some(Inflictor::Item(item)),
-                        Some(duration),
-                    ),
-                );
+                self.put_item_modifier(user, item, on, ModifierKind::EchoShell, duration);
                 true
             }
         }
@@ -1088,8 +937,7 @@ impl World {
         let Some(from) = self.team.get(caster).copied() else {
             return false;
         };
-        if !self.item_wave_c.reflecting
-            && self.has_echo_shell(target)
+        if self.echo_shell_reflects(target)
             && let Some(def) = item_def(item)
         {
             self.item_wave_c.reflecting = true;
@@ -1131,19 +979,15 @@ impl World {
         level: u8,
         target: Target,
     ) {
-        if self.item_wave_c.reflecting {
-            return;
-        }
-        let Target::Unit(id) = target else {
-            return;
-        };
-        let Some(on) = self.of_wire(id).filter(|&u| self.alive(u)) else {
+        let Some(on) = self
+            .item_unit_target(target)
+            .filter(|&unit| self.alive(unit))
+        else {
             return;
         };
-        if self.team.get(caster) == self.team.get(on) || !self.has_echo_shell(on) {
+        if !self.echo_shell_reflects(on) || self.team.get(caster) == self.team.get(on) {
             return;
         }
-        let back = Target::Unit(wire_id(caster));
         let counterspell = self.has_effect(on, EffectId::COUNTERSPELL);
         let bonus_debuff_amp = if counterspell {
             let cs_lvl = usize::from(
@@ -1171,30 +1015,45 @@ impl World {
             self.item_wave_c.reflecting = true;
             self.item_wave_c.echo_cast = true;
             self.item_wave_c.reflect_debuff_amp_pct = bonus_debuff_amp;
-            if ability_id == bota_proto::AbilityId::DARK_PORTRAIT {
-                self.grimstroke.reflected_dark_portrait = self.has_scepter(caster);
-                self.cast_reflected_hero_ability(on, ability_id, level, back);
-                self.grimstroke.reflected_dark_portrait = false;
-            } else if ability_id == bota_proto::AbilityId::SUNDER {
-                let minimum = self.sunder_minimum(caster, usize::from(level.saturating_sub(1)));
-                self.cast_sunder_with_minimum(on, back, minimum);
-            } else if let Some(neutral) = bota_core::NeutralAbility::of(ability_id) {
-                let _ = self.cast_spell(on, neutral, level, back);
-            } else if ability_id == bota_proto::AbilityId::NIGHTMARE {
-                self.reflect_nightmare(caster, on, level);
-            } else if ability_id == bota_proto::AbilityId::FIENDS_GRIP {
-                self.reflect_fiends_grip(caster, on, level);
-            } else if ability_id == bota_proto::AbilityId::SOLAR_BIND {
-                self.reflect_solar_bind(on, caster, level);
-            } else {
-                self.cast_reflected_hero_ability(on, ability_id, level, back);
-            }
+            self.apply_reflected_ability(caster, on, ability_id, level);
         }
         self.item_wave_c.reflecting = false;
         self.item_wave_c.echo_cast = false;
         self.item_wave_c.reflect_debuff_amp_pct = 0;
         if counterspell {
             self.on_counterspell_reflect(on, caster);
+        }
+    }
+
+    fn echo_shell_reflects(&self, on: Entity) -> bool {
+        !self.item_wave_c.reflecting && self.has_echo_shell(on)
+    }
+
+    fn apply_reflected_ability(
+        &mut self,
+        caster: Entity,
+        on: Entity,
+        ability_id: bota_proto::AbilityId,
+        level: u8,
+    ) {
+        let back = Target::Unit(wire_id(caster));
+        if ability_id == bota_proto::AbilityId::DARK_PORTRAIT {
+            self.grimstroke.reflected_dark_portrait = self.has_scepter(caster);
+            self.cast_reflected_hero_ability(on, ability_id, level, back);
+            self.grimstroke.reflected_dark_portrait = false;
+        } else if ability_id == bota_proto::AbilityId::SUNDER {
+            let minimum = self.sunder_minimum(caster, usize::from(level.saturating_sub(1)));
+            self.cast_sunder_with_minimum(on, back, minimum);
+        } else if let Some(neutral) = bota_core::NeutralAbility::of(ability_id) {
+            let _ = self.cast_spell(on, neutral, level, back);
+        } else if ability_id == bota_proto::AbilityId::NIGHTMARE {
+            self.reflect_nightmare(caster, on, level);
+        } else if ability_id == bota_proto::AbilityId::FIENDS_GRIP {
+            self.reflect_fiends_grip(caster, on, level);
+        } else if ability_id == bota_proto::AbilityId::SOLAR_BIND {
+            self.reflect_solar_bind(on, caster, level);
+        } else {
+            self.cast_reflected_hero_ability(on, ability_id, level, back);
         }
     }
 
@@ -1244,10 +1103,6 @@ impl World {
         }
     }
 
-    // -----------------------------------------------------------------------
-    // P8: Invisibility (Shadow Amulet, Glimmer Cape, Shadow Blade, Silver Edge)
-    // -----------------------------------------------------------------------
-
     pub(crate) fn use_invisibility(
         &mut self,
         user: Entity,
@@ -1257,39 +1112,30 @@ impl World {
         reach: i32,
     ) -> bool {
         let on = if spec.ally_castable {
-            match target {
-                Target::Unit(id) => match self.of_wire(id) {
-                    Some(u) => u,
-                    None => return false,
-                },
-                Target::None => user,
-                Target::Pos(_) | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
-            }
+            let Some(on) = self.item_unit_or_self(user, target) else {
+                return false;
+            };
+            on
         } else {
             user
         };
-        if !self.living_unit(on) || self.team.get(user) != self.team.get(on) {
+        if !self.living_unit(on) || !self.item_ally_in_reach(user, on, reach) {
             return false;
         }
-        if on != user && !self.within_reach(user, on, rules::units(reach)) {
-            return false;
-        }
-        self.put_modifier(
+        self.put_item_modifier(
+            user,
+            item,
             on,
-            Modifier::new(
-                ModifierKind::ItemInvis {
-                    effect: spec.effect,
-                    fade_left: spec.fade_ticks as u16,
-                    move_pct: spec.move_pct,
-                    backstab_damage: spec.backstab_damage,
-                    break_ticks: spec.break_ticks as u16,
-                    magic_barrier_left: spec.magic_barrier,
-                    phased: spec.phased,
-                },
-                Some(user),
-                Some(Inflictor::Item(item)),
-                Some(spec.duration),
-            ),
+            ModifierKind::ItemInvis {
+                effect: spec.effect,
+                fade_left: spec.fade_ticks as u16,
+                move_pct: spec.move_pct,
+                backstab_damage: spec.backstab_damage,
+                break_ticks: spec.break_ticks as u16,
+                magic_barrier_left: spec.magic_barrier,
+                phased: spec.phased,
+            },
+            spec.duration,
         );
         self.refresh_stats_of(on);
         true
@@ -1402,10 +1248,6 @@ impl World {
         result
     }
 
-    // -----------------------------------------------------------------------
-    // P9: Dust of Appearance, Gem of True Sight, Smoke of Deceit
-    // -----------------------------------------------------------------------
-
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn use_dust(
         &mut self,
@@ -1417,7 +1259,7 @@ impl World {
         slow_pct: i32,
         damage: i32,
     ) -> bool {
-        let (Some(at), Some(team)) = (self.pos(user), self.team.get(user).copied()) else {
+        let Some((at, team)) = self.item_origin(user) else {
             return false;
         };
         let zone = DustZone {
@@ -1434,10 +1276,7 @@ impl World {
         for foe in self.foes_within(user, at, rules::units(zone.radius)) {
             self.dust_reveal(zone, foe);
         }
-        if self.item_wave_c.dust_zones.len() >= MAX_DUST_ZONES {
-            self.item_wave_c.dust_zones.remove(0);
-        }
-        self.item_wave_c.dust_zones.push(zone);
+        push_bounded(&mut self.item_wave_c.dust_zones, MAX_DUST_ZONES, zone);
         true
     }
 
@@ -1450,26 +1289,17 @@ impl World {
             && !stats.true_sight_immune
             && !self.has_effect(foe, EffectId::DUST_OF_APPEARANCE)
         {
-            let amp = self.outgoing_spell_amp_bp(Some(zone.source), DamageKind::Magical);
-            self.push_item_spell_hit(
-                zone.source,
-                zone.item,
-                foe,
-                zone.damage,
-                DamageKind::Magical,
-                amp,
-            );
+            let amp = self.item_magic_amp(zone.source);
+            self.push_item_magic_hit(zone.source, zone.item, foe, zone.damage, amp);
         }
-        self.put_modifier(
+        self.put_item_modifier(
+            zone.source,
+            zone.item,
             foe,
-            Modifier::new(
-                ModifierKind::DustRevealed {
-                    slow_pct: zone.slow_pct,
-                },
-                Some(zone.source),
-                Some(Inflictor::Item(zone.item)),
-                Some(zone.linger),
-            ),
+            ModifierKind::DustRevealed {
+                slow_pct: zone.slow_pct,
+            },
+            zone.linger,
         );
         self.refresh_stats_of(foe);
     }
@@ -1485,7 +1315,7 @@ impl World {
         let Target::Pos(at) = target else {
             return false;
         };
-        let (Some(from), Some(team)) = (self.pos(user), self.team.get(user).copied()) else {
+        let Some((from, team)) = self.item_origin(user) else {
             return false;
         };
         if !from.within(at, rules::units(reach)) {
@@ -1494,6 +1324,22 @@ impl World {
         let radius = bota_core::widened(active_radius, self.aoe_bonus_of(user));
         self.add_fow_viewer_with_truesight(team, at, radius, rules::units(radius), duration);
         true
+    }
+
+    fn apply_smoke(
+        &mut self,
+        user: Entity,
+        item: ItemId,
+        ally: Entity,
+        (move_pct, break_radius): (i32, i32),
+        ticks: u32,
+    ) {
+        let kind = ModifierKind::SmokeOfDeceit {
+            move_pct,
+            break_radius,
+        };
+        self.put_item_modifier(user, item, ally, kind, ticks);
+        self.refresh_stats_of(ally);
     }
 
     fn can_receive_smoke(&self, unit: Entity, team: Team) -> bool {
@@ -1516,7 +1362,7 @@ impl World {
         move_pct: i32,
         ticks: u32,
     ) -> bool {
-        let (Some(at), Some(team)) = (self.pos(user), self.team.get(user).copied()) else {
+        let Some((at, team)) = self.item_origin(user) else {
             return false;
         };
         let reach = rules::units(bota_core::widened(radius, self.aoe_bonus_of(user)));
@@ -1533,19 +1379,7 @@ impl World {
             if let Some(pos) = self.pos(ally)
                 && !self.enemy_breaks_disguise(team, pos, break_range)
             {
-                self.put_modifier(
-                    ally,
-                    Modifier::new(
-                        ModifierKind::SmokeOfDeceit {
-                            move_pct,
-                            break_radius,
-                        },
-                        Some(user),
-                        Some(Inflictor::Item(item)),
-                        Some(ticks),
-                    ),
-                );
-                self.refresh_stats_of(ally);
+                self.apply_smoke(user, item, ally, (move_pct, break_radius), ticks);
                 affected.push(ally);
             }
         }
@@ -1559,20 +1393,21 @@ impl World {
                 .filter(|&s| s > 0)
                 .unwrap_or(2) as u32;
             let spread_ticks = spread_secs * rules::TICKS_PER_SECOND;
-            if self.item_wave_c.smoke_spreads.len() >= MAX_SMOKE_SPREADS {
-                self.item_wave_c.smoke_spreads.remove(0);
-            }
-            self.item_wave_c.smoke_spreads.push(SmokeSpread {
-                team,
-                source: user,
-                item,
-                radius: spread_radius,
-                break_radius,
-                move_pct,
-                smoke_ticks_left: ticks,
-                spread_ticks_left: spread_ticks,
-                affected,
-            });
+            push_bounded(
+                &mut self.item_wave_c.smoke_spreads,
+                MAX_SMOKE_SPREADS,
+                SmokeSpread {
+                    team,
+                    source: user,
+                    item,
+                    radius: spread_radius,
+                    break_radius,
+                    move_pct,
+                    smoke_ticks_left: ticks,
+                    spread_ticks_left: spread_ticks,
+                    affected,
+                },
+            );
         }
         true
     }
@@ -1633,27 +1468,23 @@ impl World {
         out
     }
 
-    // -----------------------------------------------------------------------
-    // Per-tick upkeep for Wave C modifiers, zones, and cooldowns
-    // -----------------------------------------------------------------------
-
     pub(crate) fn tick_item_wave_c(&mut self) {
         debug_assert!(
             !self.item_wave_c.reflecting,
             "reflecting re-entrancy guard must be false at tick boundary"
         );
         // 1. Tick passive cooldowns.
-        for (_, cd) in &mut self.item_wave_c.echo_cooldowns {
+        self.item_wave_c.echo_cooldowns.retain_mut(|(_, cd)| {
             *cd = cd.saturating_sub(1);
-        }
-        self.item_wave_c.echo_cooldowns.retain(|&(_, cd)| cd > 0);
-        for (_, enemy_cd, ally_cd) in &mut self.item_wave_c.spell_proc_cooldowns {
-            *enemy_cd = enemy_cd.saturating_sub(1);
-            *ally_cd = ally_cd.saturating_sub(1);
-        }
+            *cd > 0
+        });
         self.item_wave_c
             .spell_proc_cooldowns
-            .retain(|&(_, e, a)| e > 0 || a > 0);
+            .retain_mut(|(_, enemy, ally)| {
+                *enemy = enemy.saturating_sub(1);
+                *ally = ally.saturating_sub(1);
+                *enemy > 0 || *ally > 0
+            });
 
         self.tick_dust_zones();
         self.tick_item_wave_c_damage();
@@ -1668,58 +1499,39 @@ impl World {
             if !self.alive(entity) {
                 continue;
             }
-            if let Some(mods) = self.modifiers.get_mut(entity) {
-                for m in &mut mods.0 {
-                    match &mut m.kind {
-                        ModifierKind::ItemInvis { fade_left, .. } if *fade_left > 0 => {
-                            *fade_left = fade_left.saturating_sub(1);
-                        }
-                        ModifierKind::OverwhelmingBlink {
-                            total_dot,
-                            ticks_total,
-                            ticks_done,
-                            damage_amp_bp,
-                            ..
-                        } => {
-                            *ticks_done = ticks_done.saturating_add(1);
-                            let beat = OVERWHELMING_DOT_BEAT_TICKS.max(1);
-                            let total_beats = (*ticks_total).max(1) / beat;
-                            if total_beats > 0 && *ticks_done % beat == 0 {
-                                let beat_idx = *ticks_done / beat;
-                                let prev =
-                                    *total_dot * i32::from(beat_idx - 1) / i32::from(total_beats);
-                                let curr = *total_dot * i32::from(beat_idx.min(total_beats))
-                                    / i32::from(total_beats);
-                                let dmg = curr - prev;
-                                if dmg > 0 {
-                                    dot_hits.push((
-                                        m.source,
-                                        m.inflictor,
-                                        entity,
-                                        dmg,
-                                        *damage_amp_bp,
-                                    ));
-                                }
-                            }
-                        }
-                        ModifierKind::Cyclone {
-                            drop_damage,
-                            damage_amp_bp,
-                            ..
-                        } if *drop_damage > 0 && m.ticks_left == Some(1) => {
-                            // End the cyclone before refresh_stats so the drop damage
-                            // lands immediately as the target touches down.
-                            m.ticks_left = Some(0);
-                            drop_hits.push((
-                                m.source,
-                                m.inflictor,
-                                entity,
-                                *drop_damage,
-                                *damage_amp_bp,
-                            ));
-                        }
-                        _ => {}
+            let Some(mods) = self.modifiers.get_mut(entity) else {
+                continue;
+            };
+            for m in &mut mods.0 {
+                let hit = |dmg, amp| (m.source, m.inflictor, entity, dmg, amp);
+                match &mut m.kind {
+                    ModifierKind::ItemInvis { fade_left, .. } if *fade_left > 0 => {
+                        *fade_left = fade_left.saturating_sub(1);
                     }
+                    ModifierKind::OverwhelmingBlink {
+                        total_dot,
+                        ticks_total,
+                        ticks_done,
+                        damage_amp_bp,
+                        ..
+                    } => {
+                        *ticks_done = ticks_done.saturating_add(1);
+                        let damage = overwhelming_blink_beat(*total_dot, *ticks_total, *ticks_done);
+                        if damage > 0 {
+                            dot_hits.push(hit(damage, *damage_amp_bp));
+                        }
+                    }
+                    ModifierKind::Cyclone {
+                        drop_damage,
+                        damage_amp_bp,
+                        ..
+                    } if *drop_damage > 0 && m.ticks_left == Some(1) => {
+                        // End the cyclone before refresh_stats so the drop damage
+                        // lands immediately as the target touches down.
+                        m.ticks_left = Some(0);
+                        drop_hits.push(hit(*drop_damage, *damage_amp_bp));
+                    }
+                    _ => {}
                 }
             }
         }
@@ -1729,7 +1541,7 @@ impl World {
             if let Some(Inflictor::Item(item)) = inflictor
                 && let Some(caster) = source
             {
-                self.push_item_spell_hit(caster, item, target, dmg, DamageKind::Magical, amp_bp);
+                self.push_item_magic_hit(caster, item, target, dmg, amp_bp);
             }
         }
     }
@@ -1793,6 +1605,13 @@ impl World {
         self.recycle_entity_snapshot(entities);
     }
 
+    fn is_smoked(&self, entity: Entity) -> bool {
+        self.modifiers.get(entity).is_some_and(|mods| {
+            mods.active()
+                .any(|m| matches!(m.kind, ModifierKind::SmokeOfDeceit { .. }))
+        })
+    }
+
     fn tick_smoke_spreads(&mut self, entities: &[Entity]) {
         if self.item_wave_c.smoke_spreads.is_empty() {
             return;
@@ -1811,13 +1630,7 @@ impl World {
                 .affected
                 .iter()
                 .copied()
-                .filter(|&e| {
-                    self.alive(e)
-                        && self.modifiers.get(e).is_some_and(|mods| {
-                            mods.active()
-                                .any(|m| matches!(m.kind, ModifierKind::SmokeOfDeceit { .. }))
-                        })
-                })
+                .filter(|&e| self.alive(e) && self.is_smoked(e))
                 .filter_map(|e| self.pos(e))
                 .collect();
             if !carrier_positions.is_empty() {
@@ -1827,10 +1640,7 @@ impl World {
                     .filter(|&e| {
                         self.can_receive_smoke(e, spread.team)
                             && !spread.affected.contains(&e)
-                            && !self.modifiers.get(e).is_some_and(|mods| {
-                                mods.active()
-                                    .any(|m| matches!(m.kind, ModifierKind::SmokeOfDeceit { .. }))
-                            })
+                            && !self.is_smoked(e)
                             && self.pos(e).is_some_and(|pos| {
                                 carrier_positions.iter().any(|&c| pos.within(c, reach))
                                     && !self.enemy_breaks_disguise(spread.team, pos, break_range)
@@ -1838,19 +1648,13 @@ impl World {
                     })
                     .collect();
                 for ally in newcomers {
-                    self.put_modifier(
+                    self.apply_smoke(
+                        spread.source,
+                        spread.item,
                         ally,
-                        Modifier::new(
-                            ModifierKind::SmokeOfDeceit {
-                                move_pct: spread.move_pct,
-                                break_radius: spread.break_radius,
-                            },
-                            Some(spread.source),
-                            Some(Inflictor::Item(spread.item)),
-                            Some(spread.smoke_ticks_left),
-                        ),
+                        (spread.move_pct, spread.break_radius),
+                        spread.smoke_ticks_left,
                     );
-                    self.refresh_stats_of(ally);
                     spread.affected.push(ally);
                 }
             }

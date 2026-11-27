@@ -1,0 +1,121 @@
+//! Shared targeting and effect operations for item casts.
+
+use bota_core::{ModifierKind, item_def, rules};
+use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, Target, Team, Vec2};
+
+use crate::game::{Entity, ItemStack, Modifier, World};
+
+pub(super) fn push_bounded<T>(entries: &mut Vec<T>, limit: usize, entry: T) {
+    if entries.len() >= limit {
+        entries.remove(0);
+    }
+    entries.push(entry);
+}
+
+impl World {
+    pub(super) fn item_unit_target(&self, target: Target) -> Option<Entity> {
+        match target {
+            Target::Unit(id) => self.of_wire(id),
+            _ => None,
+        }
+    }
+
+    pub(super) fn item_unit_or_self(&self, user: Entity, target: Target) -> Option<Entity> {
+        match target {
+            Target::None => Some(user),
+            _ => self.item_unit_target(target),
+        }
+    }
+
+    pub(super) fn item_in_reach(&self, user: Entity, on: Entity, reach: i32) -> bool {
+        self.within_reach(user, on, rules::units(reach))
+    }
+
+    pub(super) fn item_ally_in_reach(&self, user: Entity, on: Entity, reach: i32) -> bool {
+        self.team.get(user) == self.team.get(on)
+            && (user == on || self.item_in_reach(user, on, reach))
+    }
+
+    /// Some casts require known teams on both entities before classifying the target.
+    pub(super) fn item_enemies(&self, user: Entity, on: Entity) -> Option<bool> {
+        Some(self.team.get(user)? != self.team.get(on)?)
+    }
+
+    pub(super) fn can_target_enemy_with_item(&self, user: Entity, on: Entity) -> bool {
+        (self.item_wave_c.reflecting || self.can_see_of(user, on))
+            && !self.stats.get(on).is_some_and(|s| s.spell_immune)
+    }
+
+    pub(super) fn item_cast_reach(&self, user: Entity, item: ItemId) -> i32 {
+        self.reach_of(user, item_def(item).map_or(0, |def| def.cast_range))
+    }
+
+    pub(super) fn item_origin(&self, user: Entity) -> Option<(Vec2, Team)> {
+        self.pos(user).zip(self.team.get(user).copied())
+    }
+
+    /// Collect before applying effects that can move or remove targets.
+    pub(super) fn item_foes_at(
+        &self,
+        team: Team,
+        at: Vec2,
+        reach: Fixed,
+    ) -> impl Iterator<Item = Entity> + '_ {
+        self.entities.iter().filter(move |&on| {
+            self.alive(on)
+                && self.team.get(on) != Some(&team)
+                && self.pos(on).is_some_and(|pos| pos.within(at, reach))
+        })
+    }
+
+    pub(super) fn active_item_stacks(
+        &self,
+        holder: Entity,
+    ) -> impl Iterator<Item = (usize, &ItemStack)> + '_ {
+        self.inventory.get(holder).into_iter().flat_map(|bag| {
+            bag.slots
+                .iter()
+                .take(rules::INVENTORY_SLOTS)
+                .enumerate()
+                .filter_map(|(slot, held)| {
+                    held.as_ref()
+                        .filter(|stack| stack.mute == 0)
+                        .map(|stack| (slot, stack))
+                })
+        })
+    }
+
+    pub(super) fn put_item_modifier(
+        &mut self,
+        source: Entity,
+        item: ItemId,
+        on: Entity,
+        kind: ModifierKind,
+        ticks: impl Into<Option<u32>>,
+    ) {
+        self.put_modifier(
+            on,
+            Modifier::new(
+                kind,
+                Some(source),
+                Some(Inflictor::Item(item)),
+                ticks.into(),
+            ),
+        );
+    }
+
+    pub(super) fn item_magic_amp(&self, source: Entity) -> i32 {
+        self.outgoing_spell_amp_bp(Some(source), DamageKind::Magical)
+    }
+
+    pub(super) fn push_item_magic_hit(
+        &mut self,
+        source: Entity,
+        item: ItemId,
+        on: Entity,
+        damage: i32,
+        amp: i32,
+    ) {
+        self.push_item_spell_hit(source, item, on, damage, DamageKind::Magical, amp);
+    }
+}
