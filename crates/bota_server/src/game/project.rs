@@ -54,35 +54,62 @@ impl World {
         scratch: &mut ProjectScratch,
     ) {
         let _profile = self.scope(Phase::Projection);
+        // The entity pass writes the fields ignored by the pattern below.
         self.project_entities(viewer, view, scratch);
-        view.tick = self.tick;
-        view.viewer = viewer;
-        view.talents.clear();
-        view.talents
-            .extend(self.project_talents(viewer, &view.units));
-        self.project_players(viewer, &mut view.players);
-        self.project_forest(viewer, &mut view.felled_trees, &mut view.planted_trees);
-        view.order_delays.clear();
-        view.skipped_ticks.clear();
-        view.stock.clear();
-        view.stock.extend(self.project_stock(viewer));
-        view.teleports.clear();
-        view.teleports.extend(self.teleport_view_rows(viewer));
-        view.glyphs.clear();
-        view.glyphs.extend(self.glyph_views(viewer));
-        view.clock = self.clock_shift();
-        self.project_pools(viewer, &mut view.pools);
-        view.lairs.clear();
-        view.lairs.extend(self.project_lairs(viewer));
-        view.predicted_power_rune = self
+        let WorldView {
+            tick,
+            viewer: viewed_as,
+            units,
+            projectiles: _,
+            players,
+            felled_trees,
+            planted_trees,
+            loot: _,
+            aggro: _,
+            order_delays,
+            skipped_ticks,
+            stock,
+            talents,
+            teleports,
+            glyphs,
+            clock,
+            runes: _,
+            pools,
+            lairs,
+            tethers: _,
+            cheats,
+            predicted_power_rune,
+            relocate_warnings,
+            ground_zones,
+            pause,
+        } = view;
+        *tick = self.tick;
+        *viewed_as = viewer;
+        talents.clear();
+        talents.extend(self.project_talents(viewer, units));
+        self.project_players(viewer, players);
+        self.project_forest(viewer, felled_trees, planted_trees);
+        order_delays.clear();
+        skipped_ticks.clear();
+        stock.clear();
+        stock.extend(self.project_stock(viewer));
+        teleports.clear();
+        teleports.extend(self.teleport_view_rows(viewer));
+        glyphs.clear();
+        glyphs.extend(self.glyph_views(viewer));
+        *clock = self.clock_shift();
+        self.project_pools(viewer, pools);
+        lairs.clear();
+        lairs.extend(self.project_lairs(viewer));
+        *predicted_power_rune = self
             .knows_prognostications(viewer)
             .then(|| self.predicted_power_rune())
             .flatten();
-        view.relocate_warnings.clear();
-        view.relocate_warnings.extend(self.relocate_warnings());
-        self.project_ground_zones(viewer, &mut view.ground_zones);
-        view.pause = self.pause;
-        view.cheats = self.cheats.then_some(bota_proto::CheatSwitches {
+        relocate_warnings.clear();
+        relocate_warnings.extend(self.relocate_warnings());
+        self.project_ground_zones(viewer, ground_zones);
+        *pause = self.pause;
+        *cheats = self.cheats.then_some(bota_proto::CheatSwitches {
             all_vision: self.all_vision,
             creeps: !self.creeps_halted,
             free_spells: self.wtf,
@@ -1296,7 +1323,15 @@ pub(crate) struct ProjectScratch {
 }
 
 impl ProjectScratch {
+    #[cfg(test)]
+    pub(crate) fn pooled_units(&self) -> usize {
+        self.units.len()
+    }
+
     fn save(&mut self, unit: &mut UnitView) {
+        if self.units.len() >= bota_proto::limits::MAX_VIEW_UNITS || !unit_buffers_fit(unit) {
+            return;
+        }
         let buffers = UnitBuffers::take(unit);
         if buffers.abilities.capacity() > 0
             || buffers.items.capacity() > 0
@@ -1409,6 +1444,72 @@ fn references_are_carried(view: &WorldView) -> bool {
             .iter()
             .flat_map(|unit| &unit.effects)
             .all(|effect| effect.caster.is_none_or(carried))
+}
+
+/// Only retain bounded allocations, with room for ordinary geometric Vec growth.
+fn recyclable_buffer<T>(buffer: &Vec<T>, limit: usize) -> bool {
+    buffer.len() <= limit && buffer.capacity() <= limit.next_power_of_two()
+}
+
+fn unit_buffers_fit(unit: &UnitView) -> bool {
+    use bota_proto::game_limits::*;
+    recyclable_buffer(&unit.abilities, MAX_ABILITY_SLOTS)
+        && recyclable_buffer(&unit.items, HERO_ITEM_SLOTS)
+        && recyclable_buffer(&unit.effects, MAX_EFFECTS_PER_UNIT)
+        && recyclable_buffer(&unit.queue, MAX_QUEUED_ORDERS)
+}
+
+fn player_buffers_fit(player: &PlayerView) -> bool {
+    use bota_proto::game_limits::*;
+    player
+        .stash
+        .as_ref()
+        .is_none_or(|stash| recyclable_buffer(stash, STASH_SLOTS))
+        && player
+            .courier_bag
+            .as_ref()
+            .is_none_or(|bag| recyclable_buffer(bag, COURIER_ITEM_SLOTS))
+        && player.kit.as_ref().is_none_or(|kit| {
+            recyclable_buffer(&kit.abilities, MAX_ABILITY_SLOTS)
+                && recyclable_buffer(&kit.items, HERO_ITEM_SLOTS)
+        })
+}
+
+pub(crate) fn prepare_recycled_view(view: &mut WorldView) -> bool {
+    use bota_proto::game_limits::*;
+    if !(recyclable_buffer(&view.units, MAX_VIEW_UNITS)
+        && recyclable_buffer(&view.projectiles, MAX_PROJECTILES)
+        && recyclable_buffer(&view.players, MAX_SEATS)
+        && recyclable_buffer(&view.felled_trees, MAX_STATIC_TREES)
+        && recyclable_buffer(&view.planted_trees, MAX_PLANTED_TREES)
+        && recyclable_buffer(&view.loot, MAX_SNAPSHOT_LOOT)
+        && recyclable_buffer(&view.aggro, MAX_VIEW_UNITS)
+        && recyclable_buffer(&view.order_delays, MAX_SEATS)
+        && recyclable_buffer(&view.skipped_ticks, MAX_SKIPPED_TICKS)
+        && recyclable_buffer(&view.stock, MAX_VIEW_STOCK)
+        && recyclable_buffer(&view.talents, MAX_SEATS)
+        && recyclable_buffer(&view.teleports, MAX_SEATS)
+        && recyclable_buffer(&view.glyphs, MAX_SEATS)
+        && recyclable_buffer(&view.runes, MAX_SNAPSHOT_RUNES)
+        && recyclable_buffer(&view.pools, MAX_LOTUS_POOLS)
+        && recyclable_buffer(&view.lairs, MAX_LAIRS)
+        && recyclable_buffer(&view.tethers, MAX_TETHERS)
+        && recyclable_buffer(&view.relocate_warnings, MAX_RELOCATE_WARNINGS)
+        && recyclable_buffer(&view.ground_zones, MAX_GROUND_ZONES_VIEW)
+        && view.units.iter().all(unit_buffers_fit)
+        && view.players.iter().all(player_buffers_fit)
+        && view
+            .tethers
+            .iter()
+            .all(|tether| recyclable_buffer(&tether.spans, MAX_TETHER_SPANS)))
+    {
+        return false;
+    }
+    // Old event batches can own more allocations and are never refilled.
+    for skipped in &mut view.skipped_ticks {
+        skipped.events = Vec::new();
+    }
+    true
 }
 
 /// Whether every collection of the view is within the protocol's bounds

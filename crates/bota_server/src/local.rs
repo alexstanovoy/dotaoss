@@ -17,7 +17,7 @@ use crate::chat::{SeatChat, SeatRates};
 use crate::game::perspective::{side_events, write_side_view};
 use crate::game::{
     Command, DelayLine, Entity, Event, Handles, MatchConfig, OrderDelay, ProjectScratch,
-    RefusedOrder, World,
+    RefusedOrder, World, prepare_recycled_view,
 };
 
 /// Invalid input or lifecycle use of a local match.
@@ -85,7 +85,7 @@ pub struct LocalMatch {
     /// What each side calls the entities it is told of.
     handles: Handles,
     /// Snapshot storage returned by the consumer, indexed by viewer.
-    snapshots: [WorldView; 3],
+    snapshots: [WorldView; 2],
     projection: ProjectScratch,
     /// The records of every tick so far that a server's replay would hold, until
     /// [`Self::take_records`]; absent unless the match was made by
@@ -380,14 +380,16 @@ impl LocalMatch {
     }
 
     /// Consumes finished seat streams and makes unshared snapshot storage available
-    /// for the next publication. Any snapshot still held by a consumer stays valid.
+    /// for the next publication. Only bounded Radiant and Dire snapshots are
+    /// retained. Any snapshot still held by a consumer stays valid.
     pub fn recycle_snapshots(&mut self, streams: Vec<Vec<LocalMessage>>) {
         for message in streams.into_iter().flatten() {
             if let LocalMessage::Snapshot(shared) = message
-                && let Some(view) = Arc::into_inner(shared)
-                && let Some(team) = view.viewer
+                && let Some(mut view) = Arc::into_inner(shared)
+                && let Some(side) = view.viewer.and_then(bota_core::side_index)
+                && prepare_recycled_view(&mut view)
             {
-                self.snapshots[viewer_index(team)] = view;
+                self.snapshots[side] = view;
             }
         }
     }
@@ -566,9 +568,11 @@ impl LocalMatch {
         let tick = self.world.tick;
         let mut told = [None, None, None];
         for (stream, &team) in streams.iter_mut().zip(&self.teams) {
-            let side = viewer_index(team);
-            let (view, events) = told[side].get_or_insert_with(|| {
-                let mut view = core::mem::take(&mut self.snapshots[side]);
+            let side = bota_core::side_index(team);
+            let (view, events) = told[side.unwrap_or(2)].get_or_insert_with(|| {
+                let mut view = side
+                    .map(|side| core::mem::take(&mut self.snapshots[side]))
+                    .unwrap_or_default();
                 write_side_view(
                     &self.world,
                     &self.line,
@@ -604,23 +608,178 @@ impl LocalMatch {
     }
 }
 
-fn viewer_index(team: Team) -> usize {
-    bota_core::side_index(team).unwrap_or(2)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use bota_proto::{ItemId, Order};
 
     fn first_snapshot(streams: &[Vec<LocalMessage>]) -> &Arc<WorldView> {
-        streams[0]
+        seat_snapshot(&streams[0])
+    }
+
+    fn seat_snapshot(stream: &[LocalMessage]) -> &Arc<WorldView> {
+        stream
             .iter()
             .find_map(|message| match message {
                 LocalMessage::Snapshot(view) => Some(view),
                 _ => None,
             })
             .expect("seat has a snapshot")
+    }
+
+    fn recycle_view(game: &mut LocalMatch, view: WorldView) {
+        game.recycle_snapshots(vec![vec![LocalMessage::Snapshot(Arc::new(view))]]);
+    }
+
+    #[test]
+    fn repeated_oversized_and_full_recycles_leave_the_projection_pool_bounded() {
+        use bota_proto::limits::MAX_VIEW_UNITS;
+
+        let cfg = crate::game::tests::support::config();
+        let (mut game, _) = LocalMatch::new_shared(&cfg, &[], false).unwrap();
+        let mut unit = game.world.view_full().units.remove(0);
+        unit.queue.push(Order::Move {
+            target: bota_proto::Target::None,
+        });
+
+        for (size, admitted) in [(20_000, 0), (MAX_VIEW_UNITS, MAX_VIEW_UNITS)] {
+            let mut counts = [0; 4];
+            for count in &mut counts {
+                let view = WorldView {
+                    viewer: Some(Team::Radiant),
+                    units: vec![unit.clone(); size],
+                    ..WorldView::default()
+                };
+                recycle_view(&mut game, view);
+                assert_eq!(game.snapshots[0].units.len(), admitted);
+                drop(game.step_shared(&[&[]], &[]).unwrap());
+                *count = game.projection.pooled_units();
+            }
+
+            assert!(
+                counts.iter().all(|&count| count <= MAX_VIEW_UNITS),
+                "projection scratch grew across recycles of size {size}: {counts:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn recycling_rejects_excess_capacity_and_neutral_views() {
+        use bota_proto::limits::{MAX_QUEUED_ORDERS, MAX_VIEW_UNITS};
+
+        let cfg = crate::game::tests::support::config();
+        let (mut game, _) = LocalMatch::new_shared(&cfg, &[], false).unwrap();
+        let mut unit = game.world.view_full().units.remove(0);
+        unit.queue = Vec::with_capacity(MAX_QUEUED_ORDERS + 1);
+        for (viewer, units) in [
+            (Team::Radiant, Vec::with_capacity(MAX_VIEW_UNITS + 1)),
+            (Team::Radiant, vec![unit]),
+            (Team::Neutral, Vec::new()),
+        ] {
+            recycle_view(
+                &mut game,
+                WorldView {
+                    viewer: Some(viewer),
+                    units,
+                    ..WorldView::default()
+                },
+            );
+            assert!(game.snapshots.iter().all(|view| view.viewer.is_none()));
+        }
+    }
+
+    fn poisoned_snapshot(game: &LocalMatch, viewer: Team) -> WorldView {
+        use bota_proto::{
+            CheatSwitches, ClockShift, EffectId, EffectView, OrderDelayView, PauseView,
+            SkippedTick, Target, Vec2,
+        };
+
+        let mut view = game.world.view_full();
+        let item = crate::game::ItemStack::bought(ItemId::CIRCLET, SlotId(0), 0).unwrap();
+        let item = crate::game::item_view(&item, bota_core::rules::NOMINAL_BP, &[], 0);
+        view.tick = u32::MAX;
+        view.viewer = Some(viewer);
+        view.units.extend_from_within(..);
+        for unit in &mut view.units {
+            unit.queue = vec![Order::Move {
+                target: Target::Unit(unit.id),
+            }];
+            unit.effects = vec![EffectView {
+                id: EffectId::DARK_ASCENSION,
+                ticks_left: Some(7),
+                stacks: Some(9),
+                caster: Some(unit.id),
+                inflictor: None,
+                ticks_total: Some(7),
+            }];
+            unit.items = vec![Some(item)];
+        }
+        for player in &mut view.players {
+            player.stash = Some(vec![Some(item)]);
+        }
+        view.players.extend_from_within(..);
+        view.clock = Some(ClockShift { game: 7, day: 19 });
+        view.cheats = Some(CheatSwitches {
+            all_vision: true,
+            creeps: true,
+            free_spells: true,
+        });
+        view.pause = Some(PauseView {
+            paused_by: Some(SlotId(0)),
+            resume_countdown_ticks: 3,
+            unpause_locked_ticks: 5,
+        });
+        view.predicted_power_rune = Some(Vec2::from_ints(17, 31));
+        view.skipped_ticks = vec![SkippedTick {
+            tick: 7,
+            events: Vec::new(),
+        }];
+        view.order_delays = vec![OrderDelayView {
+            slot: SlotId(0),
+            ticks: 9,
+            settled: None,
+        }];
+        view
+    }
+
+    #[test]
+    fn poisoned_cross_team_recycling_matches_unrecycled_publication() {
+        use crate::game::tests::support::{config, fiend_against_fiend};
+
+        let cfg = MatchConfig {
+            picks: fiend_against_fiend(),
+            ..config()
+        };
+        let (mut recycled, opening) = LocalMatch::new_shared(&cfg, &[], false).unwrap();
+        let mut fresh = recycled.clone();
+        let orders: [&[OutgoingOrder]; 2] = [&[]; 2];
+        let full = fresh.world.view_full();
+        for stream in &opening {
+            assert!(seat_snapshot(stream).units.len() < full.units.len());
+        }
+
+        for tick in 0..2400 {
+            let side = tick % 2;
+            let viewer = [Team::Radiant, Team::Dire][side];
+            let poison = poisoned_snapshot(&recycled, viewer);
+            recycle_view(&mut recycled, poison);
+            assert_eq!(
+                recycled.snapshots[side].tick,
+                u32::MAX,
+                "poison was rejected"
+            );
+
+            let a = recycled.step_shared(&orders, &[]).unwrap();
+            let b = fresh.step_shared(&orders, &[]).unwrap();
+            for (seat, (actual, expected)) in a.streams.iter().zip(&b.streams).enumerate() {
+                let actual =
+                    bota_proto::encode_frame_to_vec(seat_snapshot(actual).as_ref()).unwrap();
+                let expected =
+                    bota_proto::encode_frame_to_vec(seat_snapshot(expected).as_ref()).unwrap();
+                assert_eq!(actual, expected, "tick {tick}, seat {seat}");
+            }
+            recycled.recycle_snapshots(a.streams);
+        }
     }
 
     #[test]
