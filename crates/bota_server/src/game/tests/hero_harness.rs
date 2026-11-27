@@ -570,7 +570,8 @@ fn assert_spawn_move_speed(s: &crate::game::Stats, def: &bota_core::HeroDef) {
         | HeroId::DEATH_PROPHET
         | HeroId::NIGHT_STALKER
         | HeroId::CENTAUR
-        | HeroId::KEEPER_OF_THE_LIGHT => {
+        | HeroId::KEEPER_OF_THE_LIGHT
+        | HeroId::MORPHLING => {
             assert!(
                 s.move_speed > Fixed::from_int(base_move_speed),
                 "{}",
@@ -584,6 +585,16 @@ fn assert_spawn_move_speed(s: &crate::game::Stats, def: &bota_core::HeroDef) {
             def.key
         ),
     }
+}
+
+/// The attack range an innate adds from level one: Ebb and Flow's share of Agility.
+fn innate_attack_range(def: &bota_core::HeroDef) -> Fixed {
+    if def.innate != Some(AbilityId::EBB_AND_FLOW) {
+        return Fixed::ZERO;
+    }
+    let data = &bota_core::heroes::morphling::data::MORPHLING_EBB_AND_FLOW;
+    let share = data.value("attack_range_per_agi").at(0).int();
+    def.unit.attributes.agility * Fixed::from_int(share) / Fixed::from_int(100)
 }
 
 /// Spawn stats, attributes and vision (night and day) match the `HeroDef`.
@@ -611,7 +622,7 @@ fn assert_spawn_stats(fx: &mut HeroTestFixture, def: &bota_core::HeroDef) {
     assert_eq!(s.damage_spread, def.unit.damage_spread, "{}", def.key);
     assert_eq!(
         s.attack_range,
-        Fixed::from_int(def.unit.attack_range),
+        Fixed::from_int(def.unit.attack_range) + innate_attack_range(def),
         "{}",
         def.key
     );

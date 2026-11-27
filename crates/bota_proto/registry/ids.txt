@@ -2420,3 +2420,16 @@ effect 991 live modifier_kez_shodo_sai_mark
 effect 992 live modifier_kez_shodo_sai_parry
 effect 993 live modifier_kez_ravens_veil_buff
 effect 994 live modifier_kez_ravens_veil_blind
+hero 120 live npc_dota_hero_morphling
+ability 847 live morphling_waveform
+ability 848 live morphling_adaptive_strike_agi
+ability 849 live morphling_morph_agi
+ability 850 live morphling_morph_str
+ability 851 live morphling_replicate
+ability 852 live morphling_morph_replicate
+ability 853 live morphling_ebb_and_flow
+effect 995 live modifier_morphling_waveform
+effect 996 live modifier_morphling_morph
+effect 997 live modifier_morphling_morph_agi
+effect 998 live modifier_morphling_morph_str
+effect 999 live modifier_morphling_replicate_manager

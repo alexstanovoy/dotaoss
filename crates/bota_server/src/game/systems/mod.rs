@@ -126,6 +126,8 @@ mod invoker_spells;
 mod invoker_ticks;
 mod kez;
 mod kez_ticks;
+mod morphling;
+mod morphling_ticks;
 mod pudge;
 mod pugna;
 mod queen_of_pain;
@@ -236,7 +238,7 @@ pub(crate) use invoker::lay_out_invoked_spells;
 pub use item_wave_c::*;
 pub use item_wave_d::*;
 pub use keeper_of_the_light::*;
-pub(crate) use kez::{lay_out_disciplines, settle_discipline_stats};
+pub(crate) use kez::{discipline_stats, lay_out_disciplines, ravens_veil_blind_stats};
 pub use kunkka::*;
 pub use largo::LargoState;
 pub use life_stealer::LifeStealerState;
@@ -249,6 +251,7 @@ pub use missile::*;
 #[cfg(test)]
 pub(crate) use modifiers::{ApplyCtx, BkbRule, SrRule};
 pub use monkey_king::*;
+pub(crate) use morphling::lay_out_shifts;
 pub use muerta::MuertaState;
 #[cfg(test)]
 pub(crate) use naga_siren::MAX_MIRROR_IMAGE_ILLUSIONS_PER_OWNER;

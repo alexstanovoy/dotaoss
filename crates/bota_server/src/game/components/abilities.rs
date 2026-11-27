@@ -188,17 +188,28 @@ impl AbilityBook {
     }
 
     /// Invoked, stance-bound and morphed entries can be dormant. Native entries stay active off the HUD.
+    /// Morphed entries ride with their form: active while the HUD shows any of them, so the
+    /// innate a form carries hidden is held while that form is worn.
     pub fn is_entry_active(&self, index: usize) -> bool {
         self.slots.get(index).is_some()
             && match self.provenance(index) {
                 SlotProvenance::NativeFixed | SlotProvenance::Stolen { .. } => true,
-                SlotProvenance::DynamicInvoked { .. }
-                | SlotProvenance::StanceBound { .. }
-                | SlotProvenance::MorphedOverlay { .. } => u8::try_from(index).is_ok_and(|entry| {
-                    self.explicit_hud()
-                        .is_some_and(|slots| slots.contains(&Some(entry)))
+                SlotProvenance::DynamicInvoked { .. } | SlotProvenance::StanceBound { .. } => {
+                    self.shows_entry(index)
+                }
+                SlotProvenance::MorphedOverlay { .. } => (0..self.slots.len()).any(|at| {
+                    matches!(self.provenance(at), SlotProvenance::MorphedOverlay { .. })
+                        && self.shows_entry(at)
                 }),
             }
+    }
+
+    /// Whether the HUD shows the entry `index`.
+    fn shows_entry(&self, index: usize) -> bool {
+        u8::try_from(index).is_ok_and(|entry| {
+            self.explicit_hud()
+                .is_some_and(|slots| slots.contains(&Some(entry)))
+        })
     }
 
     pub(crate) fn active_entries(&self) -> impl Iterator<Item = (usize, &AbilityState)> {

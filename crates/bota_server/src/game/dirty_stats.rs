@@ -432,8 +432,8 @@ impl World {
         settle_summon_stats(&self.timed_summons, Some(&only), &mut expected.stats);
         self.specialist
             .settle_substitution_stats(Some(&only), &mut expected.stats);
-        let disciplines = self.discipline_overlays(Some(&only));
-        super::settle_discipline_stats(&disciplines, &mut expected.stats);
+        let overlays = self.stat_overlays(Some(&only));
+        super::stat_overlays::settle_stat_overlays(&overlays, &mut expected.stats);
         super::match_tether_speeds(&self.wisp.tethers, &mut expected.stats);
         self.assert_entity_stats_equal(entity, &expected);
     }
@@ -486,15 +486,15 @@ impl World {
         settle_summon_stats(&self.timed_summons, only, &mut self.stats);
         self.specialist
             .settle_substitution_stats(only, &mut self.stats);
-        let disciplines = self.discipline_overlays(only);
-        super::settle_discipline_stats(&disciplines, &mut self.stats);
+        let overlays = self.stat_overlays(only);
+        super::stat_overlays::settle_stat_overlays(&overlays, &mut self.stats);
         super::match_tether_speeds(&self.wisp.tethers, &mut self.stats);
         if let Some(mut expected) = expected {
             settle_summon_stats(&self.timed_summons, None, &mut expected.stats);
             self.specialist
                 .settle_substitution_stats(None, &mut expected.stats);
-            let disciplines = self.discipline_overlays(None);
-            super::settle_discipline_stats(&disciplines, &mut expected.stats);
+            let overlays = self.stat_overlays(None);
+            super::stat_overlays::settle_stat_overlays(&overlays, &mut expected.stats);
             super::match_tether_speeds(&self.wisp.tethers, &mut expected.stats);
             self.assert_stats_equal(&expected);
         }

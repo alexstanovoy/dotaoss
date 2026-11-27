@@ -9,6 +9,7 @@ use crate::coverage::{self, Fate, Policy, Reason};
 
 const UNMODELLED: Fate = Fate::LeftOut(Reason::Unmodelled);
 const ELSEWHERE: Fate = Fate::LeftOut(Reason::ModelledElsewhere);
+const TOOLTIP: Fate = Fate::LeftOut(Reason::Presentation);
 
 /// Each left-out value as `ability.value`, by hero.
 pub const POLICY: Policy = Policy {
@@ -61,6 +62,28 @@ pub const POLICY: Policy = Policy {
         ("kez_switch_weapons.sai_base_ms", UNMODELLED),
         ("kez_switch_weapons.scepter_cooldown_timer", UNMODELLED),
         ("kez_talon_toss.attack_factor", UNMODELLED),
+        // Morphling: Morph's Scepter echoes and Ebb and Flow's swell, whose 6997 tooltips are
+        // commented out, are not modelled, nor Adaptive Strike's zero extra targets and
+        // Waveform's zero charges; the model scales are the client's.
+        ("morphling_adaptive_strike_agi.extra_targets", UNMODELLED),
+        ("morphling_ebb_and_flow.max_swell_duration", UNMODELLED),
+        ("morphling_ebb_and_flow.model_scale", TOOLTIP),
+        ("morphling_ebb_and_flow.model_scale_max", TOOLTIP),
+        ("morphling_ebb_and_flow.model_scale_min", TOOLTIP),
+        ("morphling_ebb_and_flow.stats_pct", UNMODELLED),
+        ("morphling_ebb_and_flow.swell_down_duration", UNMODELLED),
+        ("morphling_ebb_and_flow.swell_duration", UNMODELLED),
+        ("morphling_ebb_and_flow.swell_up_duration", UNMODELLED),
+        ("morphling_replicate.scepter_echo_appear_distance", UNMODELLED),
+        ("morphling_replicate.scepter_echo_cast_delay", UNMODELLED),
+        ("morphling_replicate.scepter_echo_count", UNMODELLED),
+        ("morphling_replicate.scepter_echo_damage_falloff_pct", UNMODELLED),
+        ("morphling_replicate.scepter_echo_damage_outgoing_pct", UNMODELLED),
+        ("morphling_replicate.scepter_echo_damage_second_tooltip_only", TOOLTIP),
+        ("morphling_replicate.scepter_echo_min_model_scale", TOOLTIP),
+        ("morphling_replicate.scepter_echo_retarget_radius", UNMODELLED),
+        ("morphling_replicate.scepter_echo_visible_duration", UNMODELLED),
+        ("morphling_waveform.AbilityCharges", UNMODELLED),
     ],
 };
 

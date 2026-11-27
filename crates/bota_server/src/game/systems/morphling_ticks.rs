@@ -1,0 +1,242 @@
+//! What Morphling's casts leave running: Waveform dashes, Adaptive Strikes landing, Attribute
+//! Shift moving points, and Morph forms running out.
+
+use bota_core::heroes::morphling::data as d;
+use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
+use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed};
+
+use crate::engine::Entity;
+use crate::game::carriers::Carrier;
+use crate::game::{MAX_WAVEFORM_HITS, World};
+
+impl World {
+    pub(crate) fn tick_morphling(&mut self) {
+        self.tick_waveforms();
+        self.tick_adaptive_strikes();
+        self.tick_attribute_shifts();
+        self.tick_morph_forms();
+    }
+
+    fn tick_waveforms(&mut self) {
+        let mut waves = std::mem::take(&mut self.morphling.waveforms);
+        waves.retain_mut(|wave| {
+            let Some(at) = self.pos(wave.owner) else {
+                return false;
+            };
+            let next = bota_core::move_towards(at, wave.to, wave.step);
+            if let Some(transform) = self.transform.get_mut(wave.owner) {
+                transform.pos = bota_core::clamp_to_map(next);
+            }
+            let mut reached = self.enemy_area_targets(wave.owner, next, wave.radius, false);
+            reached.retain(|unit| !wave.hit.contains(unit));
+            reached.truncate(MAX_WAVEFORM_HITS.saturating_sub(wave.hit.len()));
+            let amp = self.outgoing_spell_amp_bp(Some(wave.owner), DamageKind::Magical);
+            for &victim in reached.iter() {
+                wave.hit.push(victim);
+                if wave.attacks {
+                    let attack = super::strike::InstantAttackSpec {
+                        proc_modifiers: false,
+                        ..super::strike::InstantAttackSpec::with_procs(wave.owner, victim)
+                    };
+                    self.perform_instant_attack(attack);
+                }
+                self.push_spell_hit(
+                    Some(wave.owner),
+                    Ab::WAVEFORM,
+                    victim,
+                    wave.damage,
+                    DamageKind::Magical,
+                    amp,
+                );
+            }
+            let arrived = next == wave.to;
+            if arrived {
+                self.remove_modifiers_where(wave.owner, crate::game::RemovalReason::Expired, |m| {
+                    m.kind.effect_id() == Ef::WAVEFORM
+                });
+                self.ensure_stats(wave.owner);
+            }
+            !arrived && self.alive(wave.owner)
+        });
+        waves.append(&mut self.morphling.waveforms);
+        self.morphling.waveforms = waves;
+    }
+
+    fn tick_adaptive_strikes(&mut self) {
+        let mut strikes = std::mem::take(&mut self.morphling.strikes);
+        strikes.retain_mut(|strike| {
+            strike.land_in = strike.land_in.saturating_sub(1);
+            if strike.land_in > 0 {
+                return true;
+            }
+            if !self.alive(strike.target) {
+                return false;
+            }
+            let (owner, target) = (strike.owner, strike.target);
+            let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
+            self.push_spell_hit(
+                Some(owner),
+                Ab::ADAPTIVE_STRIKE,
+                target,
+                strike.damage,
+                DamageKind::Magical,
+                amp,
+            );
+            if !self.is_debuff_immune(target) {
+                self.apply_ability_mod(
+                    target,
+                    ModifierKind::Stunned,
+                    Some(owner),
+                    Ab::ADAPTIVE_STRIKE,
+                    Some(strike.stun_ticks.max(1)),
+                );
+                let from = self.pos(owner).unwrap_or_default();
+                self.push_unit_away(
+                    owner,
+                    target,
+                    Ab::ADAPTIVE_STRIKE,
+                    from,
+                    strike.knockback,
+                    strike.knockback_ticks.max(1),
+                );
+                self.ensure_stats(target);
+            }
+            false
+        });
+        strikes.append(&mut self.morphling.strikes);
+        self.morphling.strikes = strikes;
+    }
+
+    /// A shift moves one point an interval while its toggle is on and Morphling pays its mana,
+    /// never taking an attribute below one. Health keeps its share of the pool.
+    fn tick_attribute_shifts(&mut self) {
+        for (effect, toward_agility) in [
+            (Ef::ATTRIBUTE_SHIFT_AGI, true),
+            (Ef::ATTRIBUTE_SHIFT_STR, false),
+        ] {
+            let shifters = self.snapshot_carrier(Carrier::Effect(effect), false);
+            for &unit in shifters.iter() {
+                self.step_attribute_shift(unit, toward_agility);
+            }
+            self.recycle_entity_snapshot(shifters);
+        }
+    }
+
+    fn step_attribute_shift(&mut self, unit: Entity, toward_agility: bool) {
+        let Some(at) = self
+            .morphling
+            .shifted
+            .iter()
+            .position(|held| held.owner == unit)
+        else {
+            return;
+        };
+        let (ability, rate, mana_cost, points) = if toward_agility {
+            let shift = &d::MORPHLING_MORPH_AGI_V;
+            let ability = Ab::ATTRIBUTE_SHIFT_AGI;
+            (
+                ability,
+                &shift.morph_rate,
+                &shift.mana_cost,
+                &shift.points_per_tick,
+            )
+        } else {
+            let shift = &d::MORPHLING_MORPH_STR_V;
+            let ability = Ab::ATTRIBUTE_SHIFT_STR;
+            (
+                ability,
+                &shift.morph_rate,
+                &shift.mana_cost,
+                &shift.points_per_tick,
+            )
+        };
+        let level = usize::from(self.carried_level(unit, ability).max(1) - 1);
+        let rate = self.lv_int(unit, rate, level).max(1);
+        let entry = &mut self.morphling.shifted[at];
+        entry.progress += u32::try_from(rate).unwrap_or(1);
+        if entry.progress < rules::TICKS_PER_SECOND {
+            return;
+        }
+        entry.progress -= rules::TICKS_PER_SECOND;
+        // `mana_cost` is a second's worth, so each of `morph_rate` points pays its share.
+        let cost = Fixed::from_int(self.lv_int(unit, mana_cost, level)) / Fixed::from_int(rate);
+        let attributes = self
+            .stats
+            .get(unit)
+            .map(|s| s.attributes)
+            .unwrap_or_default();
+        let giving = if toward_agility {
+            attributes.strength
+        } else {
+            attributes.agility
+        };
+        let mana = self.mana.get(unit).map_or(Fixed::ZERO, |m| m.mana);
+        if mana < cost {
+            self.cast_attribute_shift(unit, level, toward_agility);
+            return;
+        }
+        if giving <= Fixed::ONE {
+            return;
+        }
+        if let Some(pool) = self.mana.get_mut(unit) {
+            pool.mana -= cost;
+        }
+        let points = self.lv_int(unit, points, level);
+        let step = i16::try_from(if toward_agility { points } else { -points }).unwrap_or(0);
+        self.morphling.shifted[at].agility += step;
+        self.lay_shifted_points(unit, self.morphling.shifted[at].agility);
+    }
+
+    /// Re-lays the shifted points as one modifier, keeping health's share of its pool.
+    pub(crate) fn lay_shifted_points(&mut self, unit: Entity, agility: i16) {
+        let before = self.stats.get(unit).map(|s| s.max_hp).unwrap_or(Fixed::ONE);
+        let hp = self.health.get(unit).map_or(Fixed::ONE, |h| h.hp);
+        self.remove_modifiers_where(unit, crate::game::RemovalReason::Replaced, |m| {
+            m.kind.effect_id() == Ef::ATTRIBUTE_SHIFT
+        });
+        let shifted = ModifierKind::StatMod {
+            effect: Ef::ATTRIBUTE_SHIFT,
+            dispel: Dispel::No,
+            stackable: false,
+            delta: StatDelta {
+                agi_delta: agility,
+                str_delta: -agility,
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+        };
+        self.apply_ability_mod(unit, shifted, Some(unit), Ab::ATTRIBUTE_SHIFT_AGI, None);
+        self.ensure_stats(unit);
+        let after = self.stats.get(unit).map(|s| s.max_hp).unwrap_or(Fixed::ONE);
+        if let Some(health) = self.health.get_mut(unit) {
+            let kept = i64::from(hp.raw) * i64::from(after.raw) / i64::from(before.raw.max(1));
+            health.hp = Fixed {
+                raw: i32::try_from(kept).unwrap_or(i32::MAX),
+            }
+            .max(Fixed::ONE)
+            .min(after);
+        }
+    }
+
+    fn tick_morph_forms(&mut self) {
+        let mut ended = self.entity_scratch.take();
+        ended.extend(self.morphling.forms.iter().filter_map(|form| {
+            (form.expires_at <= self.tick || !self.alive(form.owner)).then_some(form.owner)
+        }));
+        for &unit in ended.iter() {
+            self.revert_morph(unit);
+        }
+        self.recycle_entity_snapshot(ended);
+    }
+
+    /// Drops a Morphling's runtime state when it leaves the match or is reset.
+    pub(crate) fn teardown_morphling(&mut self, entity: Entity) {
+        self.revert_morph(entity);
+        let state = &mut self.morphling;
+        state.waveforms.retain(|wave| wave.owner != entity);
+        state
+            .strikes
+            .retain(|s| s.owner != entity && s.target != entity);
+        state.shifted.retain(|held| held.owner != entity);
+    }
+}

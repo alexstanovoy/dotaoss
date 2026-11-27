@@ -267,6 +267,9 @@ world_tables! {
         /// Active Kez Echo Slash echoes, Grappling Claw pulls, bleeds, Raptor Dances and veil marks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub kez: crate::game::KezState = crate::game::KezState::default();
+        /// Active Morphling Waveforms, Adaptive Strikes, shifted attributes and Morph forms.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub morphling: crate::game::MorphlingState = crate::game::MorphlingState::default();
         /// Active Beastmaster Wild Axes flights, Raptor clocks, and Thunderhide clocks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub beastmaster: crate::game::BeastmasterState = crate::game::BeastmasterState::default();

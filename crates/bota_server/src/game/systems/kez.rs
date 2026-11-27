@@ -10,7 +10,7 @@ use crate::engine::Entity;
 use crate::game::{
     AbilityBook, CooldownAdjust, EchoSlash, Grapple, HudSlots, MAX_DANCES, MAX_ECHOES,
     MAX_GRAPPLES, MAX_PARRIES, MAX_VEIL_MARKS, Modifiers, Parry, RaptorDance, SlotProvenance,
-    Stats, Table, VeilMark, World,
+    StatOverlay, Stats, Table, VeilMark, World, in_batch,
 };
 
 /// The share of vision Raven's Veil's blind leaves. The script names only its duration
@@ -63,7 +63,7 @@ fn discipline_hud(book: &AbilityBook, discipline: u8) -> Option<HudSlots> {
 
 /// Kez's discipline in [`Stats`]: the Sai's shorter range and Base Attack Time (scaling what
 /// else changed it), or the Katana's bonus base damage.
-fn discipline_stats(now: &mut Stats, sai: bool) {
+pub(crate) fn discipline_stats(now: &mut Stats, sai: bool) {
     let data = &d::KEZ_SWITCH_WEAPONS_V;
     if sai {
         let shorter = data.katana_attack_range.first().int() - data.sai_attack_range.first().int();
@@ -110,63 +110,31 @@ fn kez_mod(effect: Ef, delta: StatDelta, flags: ModFlags) -> ModifierKind {
     }
 }
 
-/// One of Kez's changes to a unit's freshly derived stats.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum DisciplineOverlay {
-    /// The discipline a Switch Discipline holder stands in.
-    Stance { sai: bool },
-    /// Falcon Rush's slow resistance, in basis points, and its phase.
-    FalconRush { resist_bp: i32 },
-    /// Raven's Veil's loss of vision.
-    Blind,
-}
-
-/// Applies Kez's `overlays` to derived `stats` in the order they were gathered. The writes are
-/// untracked: they finish a derivation, so they mark nothing to settle again.
-pub(crate) fn settle_discipline_stats(
-    overlays: &[(Entity, DisciplineOverlay)],
-    stats: &mut Table<Stats>,
-) {
-    for &(unit, overlay) in overlays {
-        let Some(now) = stats.get_mut_untracked(unit) else {
-            continue;
-        };
-        match overlay {
-            DisciplineOverlay::Stance { sai } => discipline_stats(now, sai),
-            DisciplineOverlay::FalconRush { resist_bp } => {
-                now.slow_resist_bp = bota_core::resist_both(
-                    now.slow_resist_bp.clamp(0, rules::NOMINAL_BP),
-                    resist_bp,
-                );
-                now.phased = true;
-            }
-            DisciplineOverlay::Blind => {
-                let kept = i64::from(now.vision.raw) * i64::from(RAVENS_VEIL_VISION_PCT) / 100;
-                now.vision = Fixed {
-                    raw: i32::try_from(kept).unwrap_or(0),
-                };
-            }
-        }
-    }
+/// Raven's Veil's blind on derived [`Stats`]: the share of vision it leaves.
+pub(crate) fn ravens_veil_blind_stats(now: &mut Stats) {
+    let kept = i64::from(now.vision.raw) * i64::from(RAVENS_VEIL_VISION_PCT) / 100;
+    now.vision = Fixed {
+        raw: i32::try_from(kept).unwrap_or(0),
+    };
 }
 
 impl World {
-    /// Kez's changes to the derived stats of the units of `only` (sorted; every unit when
-    /// `None`): each discipline holder's stance, then Falcon Rush's slow resistance and phase,
-    /// then Raven's Veil's loss of vision. Settled after every derivation, incremental or full.
-    pub(crate) fn discipline_overlays(
+    /// Kez's [`StatOverlay`]s for the units of `only` (sorted; every unit when `None`): each
+    /// discipline holder's stance, then Falcon Rush's slow resistance and phase, then Raven's
+    /// Veil's loss of vision.
+    pub(crate) fn gather_discipline_overlays(
         &mut self,
         only: Option<&[Entity]>,
-    ) -> Vec<(Entity, DisciplineOverlay)> {
+        overlays: &mut Vec<(Entity, StatOverlay)>,
+    ) {
         use crate::game::carriers::Carrier;
-        let within = |unit: &Entity| only.is_none_or(|units| units.binary_search(unit).is_ok());
-        let mut overlays = Vec::new();
+        let within = |unit: &&Entity| in_batch(only, **unit);
         // Only a body that has learned Switch Discipline holds a discipline.
         let holders = self.snapshot_carrier(Carrier::Ability(Ab::SWITCH_DISCIPLINE), false);
         for &kez in holders.iter().filter(|unit| within(unit)) {
             if self.carried_level(kez, Ab::SWITCH_DISCIPLINE) > 0 {
                 let sai = self.kez_in_sai(kez);
-                overlays.push((kez, DisciplineOverlay::Stance { sai }));
+                overlays.push((kez, StatOverlay::Stance { sai }));
             }
         }
         self.recycle_entity_snapshot(holders);
@@ -175,15 +143,14 @@ impl World {
             let level = usize::from(self.carried_level(kez, Ab::FALCON_RUSH).max(1) - 1);
             let resist = self.lv_int(kez, &d::KEZ_FALCON_RUSH_V.slow_resist, level);
             let resist_bp = (resist * rules::NOMINAL_BP / 100).clamp(0, rules::NOMINAL_BP);
-            overlays.push((kez, DisciplineOverlay::FalconRush { resist_bp }));
+            overlays.push((kez, StatOverlay::FalconRush { resist_bp }));
         }
         self.recycle_entity_snapshot(rushers);
         let blinded = self.snapshot_carrier(Carrier::Effect(Ef::RAVENS_VEIL_BLIND), false);
         for &unit in blinded.iter().filter(|unit| within(unit)) {
-            overlays.push((unit, DisciplineOverlay::Blind));
+            overlays.push((unit, StatOverlay::Blind));
         }
         self.recycle_entity_snapshot(blinded);
-        overlays
     }
 
     /// Whether `unit` stands in the Sai discipline: what its book's HUD shows, the one owner of

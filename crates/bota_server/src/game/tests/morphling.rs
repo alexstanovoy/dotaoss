@@ -1,0 +1,587 @@
+//! Morphling (`npc_dota_hero_morphling`) Dota 7.42a end-to-end tests: the Oracle B17 HUD,
+//! Waveform, Adaptive Strike, Attribute Shift, Morph's overlay of a Sven form, Shard, talents
+//! and Ability Draft.
+
+use bota_core::ModifierKind;
+use bota_proto::game_limits::MAX_ABILITY_SLOTS;
+use bota_proto::{
+    AbilityId as Ab, AbilitySlot, EffectId as Ef, Fixed, HeroId, Order, RejectReason, SlotId,
+    Target, Team,
+};
+
+use super::hero_harness::{HeroTestFixture, grant_shard, stats_of};
+use crate::game::{Entity, SlotProvenance, World, wire_id};
+
+const WAVEFORM: u8 = 0;
+const ADAPTIVE_STRIKE: u8 = 1;
+const SHIFT_AGILITY: u8 = 3;
+const SHIFT_STRENGTH: u8 = 4;
+const MORPH: u8 = 5;
+
+/// Morphling at level 18 with every ability at its last rank.
+fn morphling(enemy_offset: i32) -> HeroTestFixture {
+    let mut fx = HeroTestFixture::new(HeroId::MORPHLING, enemy_offset);
+    fx.set_level_and_skills(fx.hero, 18, []);
+    let book = fx.world.abilities.get_mut(fx.hero).unwrap();
+    for held in &mut book.slots {
+        if let Some(def) = bota_core::ability_def(held.id)
+            && !def.innate
+            && !bota_core::ABILITIES[usize::from(held.id.0)].every_unit
+        {
+            held.level = def.max_level;
+        }
+    }
+    fx.world.refresh_stats();
+    fx
+}
+
+fn hud(world: &World, hero: Entity) -> Vec<Ab> {
+    let view = world.view(Team::Radiant);
+    let unit = view.unit(wire_id(hero)).unwrap();
+    unit.abilities.iter().map(|slot| slot.id).collect()
+}
+
+fn press(fx: &mut HeroTestFixture, hud: u8, target: Target) {
+    fx.order(
+        0,
+        Order::Cast {
+            slot: AbilitySlot(hud),
+            target,
+        },
+    );
+}
+
+fn cooldown(world: &World, hero: Entity, id: Ab) -> u32 {
+    let book = world.abilities.get(hero).unwrap();
+    book.slots
+        .iter()
+        .find(|held| held.id == id)
+        .unwrap()
+        .cooldown
+}
+
+/// A Sven at ranks Storm Bolt 4, Great Cleave 3, Warcry 2, God's Strength 1 (Oracle B17).
+fn sven(fx: &mut HeroTestFixture) -> Entity {
+    let sven = fx.spawn_seated(2, Team::Dire, HeroId::SVEN, (500, 200));
+    fx.set_level_and_skills(sven, 12, [4, 3, 2, 1]);
+    sven
+}
+
+fn morph_into(fx: &mut HeroTestFixture, target: Entity) {
+    press(fx, MORPH, Target::Unit(wire_id(target)));
+    fx.step(10);
+}
+
+#[test]
+fn hud_matches_oracle_b17_within_the_wire_bound() {
+    let fx = morphling(500);
+    let shown = hud(&fx.world, fx.hero);
+    assert_eq!(
+        shown,
+        [
+            Ab::WAVEFORM,
+            Ab::ADAPTIVE_STRIKE,
+            Ab::EMPTY,
+            Ab::ATTRIBUTE_SHIFT_AGI,
+            Ab::ATTRIBUTE_SHIFT_STR,
+            Ab::MORPH
+        ]
+    );
+    assert!(shown.len() <= MAX_ABILITY_SLOTS);
+}
+
+#[test]
+fn waveform_carries_an_invulnerable_morphling_through_the_enemy() {
+    let mut fx = morphling(400);
+    let hp0 = fx.hp(fx.foe);
+    let to = fx.pos(fx.foe) + bota_proto::Vec2::from_ints(300, 0);
+    press(&mut fx, WAVEFORM, Target::Pos(to));
+    fx.step(10);
+    assert!(stats_of(&fx.world, fx.hero).invulnerable);
+    fx.step(20);
+    assert!(fx.pos(fx.hero).within(to, bota_core::rules::units(10)));
+    assert!(fx.hp(fx.foe) < hp0);
+    assert!(!fx.has_effect(fx.hero, Ef::WAVEFORM));
+}
+
+fn strike_with(points: i16) -> (i32, u32) {
+    let mut fx = morphling(500);
+    let shifted = crate::game::ShiftedPoints {
+        owner: fx.hero,
+        agility: 0,
+        progress: 0,
+    };
+    fx.world.morphling.shifted.push(shifted);
+    fx.world.lay_shifted_points(fx.hero, points);
+    let foe = Target::Unit(wire_id(fx.foe));
+    press(&mut fx, ADAPTIVE_STRIKE, foe);
+    fx.step(11);
+    let strike = fx.world.morphling.strikes[0];
+    (strike.damage, strike.stun_ticks)
+}
+
+#[test]
+fn adaptive_strike_trades_damage_for_stun_with_the_attribute_balance() {
+    let (agile_damage, agile_stun) = strike_with(15);
+    let (strong_damage, strong_stun) = strike_with(-15);
+    assert!(
+        agile_damage > strong_damage,
+        "{agile_damage} vs {strong_damage}"
+    );
+    assert!(strong_stun > agile_stun, "{strong_stun} vs {agile_stun}");
+}
+
+#[test]
+fn attribute_shift_moves_points_keeps_the_health_share_and_stops_at_one() {
+    let mut fx = morphling(2000);
+    let before = stats_of(&fx.world, fx.hero).attributes;
+    let max0 = fx.max_hp(fx.hero);
+    fx.world.health.get_mut(fx.hero).unwrap().hp = max0 / Fixed::from_int(2);
+    press(&mut fx, SHIFT_AGILITY, Target::None);
+    fx.step(31);
+    let after = stats_of(&fx.world, fx.hero).attributes;
+    assert!(after.agility > before.agility);
+    assert_eq!(
+        after.agility - before.agility,
+        before.strength - after.strength
+    );
+    let share = fx.hp(fx.hero).to_int() * 100 / fx.max_hp(fx.hero).to_int();
+    assert!((share - 50).abs() <= 1, "health keeps its share: {share}");
+    fx.step(30 * 30);
+    assert_eq!(stats_of(&fx.world, fx.hero).attributes.strength, Fixed::ONE);
+    assert!(fx.hp(fx.hero) >= Fixed::ONE);
+    press(&mut fx, SHIFT_STRENGTH, Target::None);
+    fx.step(31);
+    assert!(stats_of(&fx.world, fx.hero).attributes.strength > Fixed::ONE);
+    assert!(
+        !fx.has_effect(fx.hero, Ef::ATTRIBUTE_SHIFT_AGI),
+        "one shift at a time"
+    );
+}
+
+#[test]
+fn only_aghanims_shard_lets_a_stunned_morphling_start_a_shift() {
+    let mut fx = morphling(2000);
+    fx.world.apply_ability_mod(
+        fx.hero,
+        ModifierKind::Stunned,
+        None,
+        Ab::STORM_BOLT,
+        Some(90),
+    );
+    fx.world.refresh_stats();
+    let order = Order::Cast {
+        slot: AbilitySlot(SHIFT_AGILITY),
+        target: Target::None,
+    };
+    fx.world.advance_trusted(&[crate::game::Command {
+        slot: SlotId(0),
+        unit: None,
+        order,
+        queue: false,
+        seq: 0,
+    }]);
+    fx.step(2);
+    assert!(!fx.has_effect(fx.hero, Ef::ATTRIBUTE_SHIFT_AGI));
+    grant_shard(&mut fx.world, fx.hero);
+    fx.world.advance_trusted(&[crate::game::Command {
+        slot: SlotId(0),
+        unit: None,
+        order,
+        queue: false,
+        seq: 0,
+    }]);
+    fx.step(2);
+    assert!(fx.has_effect(fx.hero, Ef::ATTRIBUTE_SHIFT_AGI));
+}
+
+#[test]
+fn morph_copies_svens_ranked_basics_and_keeps_morphlings_body() {
+    let mut fx = morphling(2000);
+    let target = sven(&mut fx);
+    let before = stats_of(&fx.world, fx.hero);
+    morph_into(&mut fx, target);
+    let shown = hud(&fx.world, fx.hero);
+    assert_eq!(shown[..3], [Ab::STORM_BOLT, Ab::GREAT_CLEAVE, Ab::WARCRY]);
+    assert_eq!(shown[5], Ab::MORPH_REPLICATE);
+    assert!(
+        !shown.contains(&Ab::GODS_STRENGTH),
+        "the ultimate is not copied"
+    );
+    assert_eq!(fx.world.carried_level(fx.hero, Ab::STORM_BOLT), 4);
+    assert_eq!(fx.world.carried_level(fx.hero, Ab::GREAT_CLEAVE), 3);
+    assert_eq!(fx.world.carried_level(fx.hero, Ab::WARCRY), 2);
+    assert_eq!(
+        fx.world.carried_level(fx.hero, Ab::WRATH_OF_GOD),
+        1,
+        "the innate rides hidden"
+    );
+    let after = stats_of(&fx.world, fx.hero);
+    assert_eq!(after.attributes, before.attributes);
+    assert_eq!(after.max_hp, before.max_hp);
+    assert_eq!(after.max_mana, before.max_mana);
+    let book = fx.world.abilities.get(fx.hero).unwrap();
+    let at = book
+        .slots
+        .iter()
+        .position(|held| held.id == Ab::STORM_BOLT)
+        .unwrap();
+    assert!(matches!(
+        book.provenance(at),
+        SlotProvenance::MorphedOverlay { .. }
+    ));
+}
+
+#[test]
+fn the_toggle_trades_forms_keeping_each_forms_cooldowns() {
+    let mut fx = morphling(2000);
+    let target = sven(&mut fx);
+    morph_into(&mut fx, target);
+    let foe = wire_id(fx.foe);
+    fx.world.transform.get_mut(fx.foe).unwrap().pos =
+        fx.pos(fx.hero) + bota_proto::Vec2::from_ints(300, 0);
+    press(&mut fx, 0, Target::Unit(foe));
+    fx.step(20);
+    let bolt = cooldown(&fx.world, fx.hero, Ab::STORM_BOLT);
+    assert!(bolt > 0);
+    let epoch = fx.world.abilities.get(fx.hero).unwrap().layout_epoch();
+    press(&mut fx, MORPH, Target::None);
+    fx.step(1);
+    let own = hud(&fx.world, fx.hero);
+    assert_eq!(own[..2], [Ab::WAVEFORM, Ab::ADAPTIVE_STRIKE]);
+    assert_eq!(own[5], Ab::MORPH_REPLICATE);
+    assert!(fx.world.abilities.get(fx.hero).unwrap().layout_epoch() > epoch);
+    fx.world
+        .abilities
+        .get_mut(fx.hero)
+        .unwrap()
+        .slots
+        .iter_mut()
+        .for_each(|held| {
+            if held.id == Ab::MORPH_REPLICATE {
+                held.cooldown = 0;
+            }
+        });
+    press(&mut fx, MORPH, Target::None);
+    fx.step(1);
+    assert_eq!(hud(&fx.world, fx.hero)[0], Ab::STORM_BOLT);
+    let left = cooldown(&fx.world, fx.hero, Ab::STORM_BOLT);
+    assert!(
+        left > 0 && left < bolt,
+        "the copied cooldown ran on: {left}"
+    );
+}
+
+#[test]
+fn the_copied_innate_is_held_only_while_its_form_is_worn() {
+    let mut fx = morphling(2000);
+    let target = sven(&mut fx);
+    morph_into(&mut fx, target);
+    assert_eq!(fx.world.carried_level(fx.hero, Ab::WRATH_OF_GOD), 1);
+    press(&mut fx, MORPH, Target::None);
+    fx.step(1);
+    assert_eq!(hud(&fx.world, fx.hero)[0], Ab::WAVEFORM);
+    assert_eq!(
+        fx.world.carried_level(fx.hero, Ab::WRATH_OF_GOD),
+        0,
+        "Morphling's own form holds no copied innate"
+    );
+    let book = fx.world.abilities.get_mut(fx.hero).unwrap();
+    for held in book.slots.iter_mut() {
+        if held.id == Ab::MORPH_REPLICATE {
+            held.cooldown = 0;
+        }
+    }
+    press(&mut fx, MORPH, Target::None);
+    fx.step(1);
+    assert_eq!(hud(&fx.world, fx.hero)[0], Ab::STORM_BOLT);
+    assert_eq!(fx.world.carried_level(fx.hero, Ab::WRATH_OF_GOD), 1);
+}
+
+#[test]
+fn morph_reverts_cleanly_when_it_runs_out() {
+    let mut fx = morphling(2000);
+    let target = sven(&mut fx);
+    morph_into(&mut fx, target);
+    fx.step(30 * 25);
+    assert_eq!(hud(&fx.world, fx.hero)[5], Ab::MORPH);
+    let book = fx.world.abilities.get(fx.hero).unwrap();
+    assert!(
+        book.slots
+            .iter()
+            .all(|held| held.id != Ab::STORM_BOLT && held.id != Ab::WRATH_OF_GOD)
+    );
+    assert!(fx.world.morphling.is_idle());
+}
+
+#[test]
+fn morph_reverts_on_death_without_leaking_copies() {
+    let mut fx = morphling(2000);
+    let target = sven(&mut fx);
+    morph_into(&mut fx, target);
+    fx.world.health.get_mut(fx.hero).unwrap().hp = Fixed::ONE;
+    super::hero_harness::push_attack_hit(&mut fx.world, fx.foe, fx.hero, 500);
+    fx.step(3);
+    let book = fx.world.abilities.get(fx.hero).unwrap();
+    assert!(book.slots.iter().all(|held| held.id != Ab::STORM_BOLT));
+    assert!(fx.world.morphling.forms.is_empty());
+}
+
+#[test]
+fn a_queued_click_on_a_form_slot_is_refused_after_the_toggle() {
+    let mut fx = morphling(2000);
+    let target = sven(&mut fx);
+    morph_into(&mut fx, target);
+    fx.world.set_order(fx.hero, crate::game::UnitOrder::Hold);
+    let queued = crate::game::Command {
+        slot: SlotId(0),
+        unit: None,
+        seq: 1,
+        queue: true,
+        order: Order::Cast {
+            slot: AbilitySlot(2),
+            target: Target::None,
+        },
+    };
+    fx.world.advance_checked(&[queued]);
+    press(&mut fx, MORPH, Target::None);
+    fx.step(1);
+    fx.world.set_order(fx.hero, crate::game::UnitOrder::Stand);
+    fx.world.advance_checked(&[]);
+    assert!(
+        fx.world
+            .refused
+            .iter()
+            .any(|r| r.reason == RejectReason::EmptySlot)
+    );
+}
+
+#[test]
+fn the_waveform_range_talent_adds_250_to_its_cast_range() {
+    let mut fx = morphling(2000);
+    assert_eq!(
+        fx.world.ability_cast_range(fx.hero, Ab::WAVEFORM, 4, false),
+        925
+    );
+    let keys = bota_core::hero_talent_keys(HeroId::MORPHLING).unwrap();
+    let slot = keys
+        .iter()
+        .position(|k| *k == "special_bonus_unique_morphling_1")
+        .unwrap();
+    fx.set_level_and_skills(fx.hero, 25, []);
+    assert!(
+        fx.world
+            .learn_talent(fx.hero, bota_proto::TalentSlot(slot as u8))
+    );
+    assert_eq!(
+        fx.world.ability_cast_range(fx.hero, Ab::WAVEFORM, 4, false),
+        1175
+    );
+}
+
+#[test]
+fn the_morph_duration_talent_lengthens_the_form() {
+    let mut fx = morphling(2000);
+    let keys = bota_core::hero_talent_keys(HeroId::MORPHLING).unwrap();
+    let slot = keys
+        .iter()
+        .position(|k| *k == "special_bonus_unique_morphling_8")
+        .unwrap();
+    fx.set_level_and_skills(fx.hero, 25, []);
+    assert!(
+        fx.world
+            .learn_talent(fx.hero, bota_proto::TalentSlot(slot as u8))
+    );
+    let target = sven(&mut fx);
+    let level = fx.world.carried_level(fx.hero, Ab::MORPH);
+    assert!(level > 0);
+    morph_into(&mut fx, target);
+    let form = fx.world.morphling.forms[0];
+    let lasts = form.expires_at - fx.world.tick;
+    assert!(
+        lasts > bota_core::Ms(30_000).ticks(),
+        "24 s and 12 more: {lasts}"
+    );
+}
+
+#[test]
+fn a_drafted_morph_copies_onto_any_body() {
+    let mut fx = HeroTestFixture::drafted([Ab::WAVEFORM, Ab::HEX, Ab::MANA_DRAIN], Ab::MORPH);
+    let book = fx.world.abilities.get_mut(fx.hero).unwrap();
+    book.slots
+        .iter_mut()
+        .filter(|h| h.id == Ab::MORPH)
+        .for_each(|h| h.level = 1);
+    let slot = fx.draft_slot(Ab::MORPH);
+    let foe = wire_id(fx.foe);
+    fx.draft_order(Order::Cast {
+        slot: AbilitySlot(slot),
+        target: Target::Unit(foe),
+    });
+    fx.step(60);
+    assert_eq!(fx.world.morphling.forms.len(), 1);
+    assert!(
+        hud(&fx.world, fx.hero).contains(&Ab::MORPH_REPLICATE),
+        "the toggle replaces Morph"
+    );
+    assert!(hud(&fx.world, fx.hero).len() <= MAX_ABILITY_SLOTS);
+}
+
+#[test]
+fn every_running_morphling_spell_ticks_under_the_kit_gate_oracle() {
+    crate::game::kit_ticks::with_kit_gate_checks(|| {
+        let mut fx = morphling(600);
+        let to = fx.pos(fx.foe);
+        press(&mut fx, WAVEFORM, Target::Pos(to));
+        fx.step(30);
+        let foe = Target::Unit(wire_id(fx.foe));
+        press(&mut fx, ADAPTIVE_STRIKE, foe);
+        fx.step(40);
+        let target = sven(&mut fx);
+        morph_into(&mut fx, target);
+        fx.step(30 * 26);
+        assert!(fx.world.morphling.is_idle());
+        fx.world.assert_carrier_index();
+    });
+}
+
+#[test]
+fn morph_takes_an_allied_hero_too() {
+    let mut fx = morphling(2000);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (300, 0));
+    fx.set_level_and_skills(ally, 12, [4, 3, 2, 1]);
+    morph_into(&mut fx, ally);
+    assert_eq!(
+        hud(&fx.world, fx.hero)[..3],
+        [Ab::STORM_BOLT, Ab::GREAT_CLEAVE, Ab::WARCRY]
+    );
+}
+
+#[test]
+fn rank_four_attribute_shift_moves_exactly_sixteen_points_a_second() {
+    let mut fx = morphling(2000);
+    let before = stats_of(&fx.world, fx.hero).attributes.agility;
+    press(&mut fx, SHIFT_AGILITY, Target::None);
+    fx.step(30);
+    let moved = (stats_of(&fx.world, fx.hero).attributes.agility - before).to_int();
+    assert_eq!(moved, 16, "morph_rate 16 at rank 4");
+    let shifted = fx.world.morphling.shifted[0].agility;
+    assert_eq!(i32::from(shifted), moved);
+}
+
+#[test]
+fn shifted_points_outlive_death_and_respawn() {
+    let mut fx = morphling(2000);
+    press(&mut fx, SHIFT_AGILITY, Target::None);
+    fx.step(45);
+    press(&mut fx, SHIFT_AGILITY, Target::None);
+    fx.step(1);
+    let before = stats_of(&fx.world, fx.hero).attributes;
+    let shifted = fx.world.morphling.shifted[0].agility;
+    assert!(shifted > 0);
+    let foe = fx.foe;
+    super::invoker::die_and_respawn(&mut fx, foe);
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).attributes,
+        before,
+        "the shift stays put"
+    );
+    assert!(fx.has_effect(fx.hero, Ef::ATTRIBUTE_SHIFT));
+    press(&mut fx, SHIFT_AGILITY, Target::None);
+    fx.step(2);
+    let after = stats_of(&fx.world, fx.hero).attributes.agility;
+    assert!(
+        after - before.agility <= Fixed::ONE,
+        "no burst of stored points"
+    );
+}
+
+#[test]
+fn ebb_and_flow_turns_agility_and_strength_into_range_speed_and_resistance() {
+    let fx = morphling(2000);
+    let stats = stats_of(&fx.world, fx.hero);
+    let agility = stats.attributes.agility;
+    let strength = stats.attributes.strength;
+    let data = bota_core::heroes::morphling::data::NPC_DOTA_HERO_MORPHLING;
+    // A quarter of Agility as attack range, 15% as movement speed; a quarter of Strength as
+    // cast range and slow resistance.
+    let range =
+        Fixed::from_int(data.attack_range) + agility * Fixed::from_int(25) / Fixed::from_int(100);
+    assert_eq!(stats.attack_range, range);
+    assert_eq!(stats.cast_range_bonus, strength.to_int() * 25 / 100);
+    assert_eq!(stats.slow_resist_bp, strength.to_int() * 25);
+}
+
+#[test]
+fn ebb_and_flow_is_broken_by_break() {
+    let mut fx = morphling(2000);
+    let with = stats_of(&fx.world, fx.hero).attack_range;
+    fx.world.apply_ability_mod(
+        fx.hero,
+        ModifierKind::Broken,
+        None,
+        Ab::STORM_BOLT,
+        Some(60),
+    );
+    fx.world.refresh_stats();
+    assert!(stats_of(&fx.world, fx.hero).attack_range < with);
+}
+
+#[test]
+fn the_process_procs_talent_makes_waveform_attack_what_it_passes() {
+    static KEYS: [&str; 8] = [
+        "special_bonus_unique_morphling_4",
+        "special_bonus_magic_resistance_15",
+        "special_bonus_attack_range_75",
+        "special_bonus_unique_morphling_1",
+        "special_bonus_agility_15",
+        "special_bonus_unique_morphling_7",
+        "special_bonus_strength_35",
+        "special_bonus_unique_morphling_waveform_cooldown",
+    ];
+    let mut plain = morphling(400);
+    let mut talented = morphling(400);
+    let book = talented.world.abilities.get_mut(talented.hero).unwrap();
+    book.talent_keys = Some(&KEYS);
+    book.talents = book.talents.with(bota_proto::TalentSlot(0));
+    let lost = |fx: &mut HeroTestFixture| {
+        let disarm = ModifierKind::Disarmed;
+        fx.world
+            .apply_ability_mod(fx.hero, disarm, None, Ab::STORM_BOLT, None);
+        let hp0 = fx.hp(fx.foe);
+        let to = fx.pos(fx.foe) + bota_proto::Vec2::from_ints(300, 0);
+        press(fx, WAVEFORM, Target::Pos(to));
+        fx.step(30);
+        hp0 - fx.hp(fx.foe)
+    };
+    assert!(
+        lost(&mut talented) > lost(&mut plain),
+        "the talent adds an attack"
+    );
+}
+
+#[test]
+fn pinned_gap_scepter_does_not_echo_a_copied_spell() {
+    // Dragon Slave has no Scepter upgrade of its own, so only echoes could change its damage.
+    let slave_damage = |scepter: bool| {
+        let mut fx = morphling(400);
+        if scepter {
+            super::hero_harness::grant_scepter(&mut fx.world, fx.hero);
+        }
+        let disarm = ModifierKind::Disarmed;
+        fx.world
+            .apply_ability_mod(fx.hero, disarm, None, Ab::STORM_BOLT, None);
+        let lina = fx.spawn_seated(2, Team::Radiant, HeroId::LINA, (0, 300));
+        fx.set_level_and_skills(lina, 12, [4, 1, 1, 1]);
+        morph_into(&mut fx, lina);
+        assert_eq!(hud(&fx.world, fx.hero)[0], Ab::DRAGON_SLAVE);
+        let hp0 = fx.hp(fx.foe);
+        let at = Target::Pos(fx.pos(fx.foe));
+        press(&mut fx, 0, at);
+        fx.step(60);
+        hp0 - fx.hp(fx.foe)
+    };
+    let plain = slave_damage(false);
+    assert!(plain > Fixed::ZERO);
+    assert_eq!(slave_damage(true), plain, "Scepter echoes are not modelled");
+}

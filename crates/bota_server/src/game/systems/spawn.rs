@@ -231,6 +231,7 @@ impl World {
             }));
         super::invoker::lay_out_invoked_spells(&mut book);
         super::kez::lay_out_disciplines(&mut book);
+        super::morphling::lay_out_shifts(&mut book);
         book
     }
 

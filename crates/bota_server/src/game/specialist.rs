@@ -1053,6 +1053,7 @@ impl World {
         }
         self.teardown_invoker(unit);
         self.teardown_kez(unit);
+        self.teardown_morphling(unit);
         self.hero_body_role.remove(unit);
         self.illusion_prd_serial.remove(unit);
         self.inventory_role.remove(unit);

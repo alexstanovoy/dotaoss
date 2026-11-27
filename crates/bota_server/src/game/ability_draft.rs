@@ -1220,6 +1220,7 @@ impl World {
                 }));
             crate::game::lay_out_invoked_spells(&mut book);
             crate::game::lay_out_disciplines(&mut book);
+            crate::game::lay_out_shifts(&mut book);
             return book;
         }
         self.fresh_hero_book(hero)

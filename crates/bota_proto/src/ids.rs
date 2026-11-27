@@ -272,6 +272,8 @@ impl HeroId {
     pub const INVOKER: HeroId = HeroId(118);
     /// Kez, the Raven's Blade.
     pub const KEZ: HeroId = HeroId(119);
+    /// Morphling, the Waveform.
+    pub const MORPHLING: HeroId = HeroId(120);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1703,6 +1705,20 @@ impl AbilityId {
     pub const RAVENS_VEIL: AbilityId = AbilityId(845);
     /// Ends Shodo Sai's parry early (`kez_shodo_sai_parry_cancel`).
     pub const SHODO_SAI_PARRY_CANCEL: AbilityId = AbilityId(846);
+    /// Morphling's Waveform (`morphling_waveform`): an invulnerable surge damaging what it passes.
+    pub const WAVEFORM: AbilityId = AbilityId(847);
+    /// Morphling's Adaptive Strike (`morphling_adaptive_strike_agi`): damage by Agility, stun and knockback by Strength.
+    pub const ADAPTIVE_STRIKE: AbilityId = AbilityId(848);
+    /// Morphling's Attribute Shift (Agility Gain) (`morphling_morph_agi`): shifts Strength into Agility.
+    pub const ATTRIBUTE_SHIFT_AGI: AbilityId = AbilityId(849);
+    /// Morphling's Attribute Shift (Strength Gain) (`morphling_morph_str`): shifts Agility into Strength.
+    pub const ATTRIBUTE_SHIFT_STR: AbilityId = AbilityId(850);
+    /// Morphling's Morph (`morphling_replicate`): takes a hero's basic abilities as a form.
+    pub const MORPH: AbilityId = AbilityId(851);
+    /// Morphling's Morph toggle (`morphling_morph_replicate`): trades between its own form and the copied one.
+    pub const MORPH_REPLICATE: AbilityId = AbilityId(852);
+    /// Morphling's innate Ebb and Flow (`morphling_ebb_and_flow`).
+    pub const EBB_AND_FLOW: AbilityId = AbilityId(853);
 }
 
 /// Selects one purchasable item.
@@ -3697,6 +3713,16 @@ impl EffectId {
     pub const RAVENS_VEIL: EffectId = EffectId(993);
     /// Raven's Veil's brief loss of vision (`modifier_kez_ravens_veil_blind`).
     pub const RAVENS_VEIL_BLIND: EffectId = EffectId(994);
+    /// Waveform's invulnerable surge (`modifier_morphling_waveform`).
+    pub const WAVEFORM: EffectId = EffectId(995);
+    /// The points Attribute Shift moved (`modifier_morphling_morph`).
+    pub const ATTRIBUTE_SHIFT: EffectId = EffectId(996);
+    /// Attribute Shift into Agility running (`modifier_morphling_morph_agi`).
+    pub const ATTRIBUTE_SHIFT_AGI: EffectId = EffectId(997);
+    /// Attribute Shift into Strength running (`modifier_morphling_morph_str`).
+    pub const ATTRIBUTE_SHIFT_STR: EffectId = EffectId(998);
+    /// A Morph's copied form held (`modifier_morphling_replicate_manager`).
+    pub const MORPH: EffectId = EffectId(999);
 }
 
 /// An index into a unit's ability slots, as listed in

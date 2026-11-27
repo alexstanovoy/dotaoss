@@ -89,6 +89,7 @@ pub mod mars;
 pub mod medusa;
 pub mod mirana;
 pub mod monkey_king;
+pub mod morphling;
 pub mod muerta;
 pub mod naga_siren;
 pub mod necrophos;
@@ -287,6 +288,7 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     visage::HERO,
     invoker::HERO,
     kez::HERO,
+    morphling::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

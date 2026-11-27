@@ -1164,6 +1164,48 @@ pub const SPECIAL_BONUS_CLEAVE_40_V: SpecialBonusCleave40Values = SpecialBonusCl
     value: Lv::plain(&SPECIAL_BONUS_CLEAVE_40.values[0]),
 };
 
+pub const SPECIAL_BONUS_MAGIC_RESISTANCE_15: AbilityData = AbilityData {
+    key: "special_bonus_magic_resistance_15",
+    behavior: B::PASSIVE,
+    max_level: 1,
+    values: &[V::plain("value", &[D::of("15")])],
+    ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_MAGIC_RESISTANCE_15`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusMagicResistance15Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_MAGIC_RESISTANCE_15`].
+pub const SPECIAL_BONUS_MAGIC_RESISTANCE_15_V: SpecialBonusMagicResistance15Values =
+    SpecialBonusMagicResistance15Values {
+        value: Lv::plain(&SPECIAL_BONUS_MAGIC_RESISTANCE_15.values[0]),
+    };
+
+pub const SPECIAL_BONUS_STRENGTH_35: AbilityData = AbilityData {
+    key: "special_bonus_strength_35",
+    behavior: B::PASSIVE,
+    max_level: 1,
+    values: &[V::plain("value", &[D::of("35")])],
+    ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_STRENGTH_35`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusStrength35Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_STRENGTH_35`].
+pub const SPECIAL_BONUS_STRENGTH_35_V: SpecialBonusStrength35Values =
+    SpecialBonusStrength35Values {
+        value: Lv::plain(&SPECIAL_BONUS_STRENGTH_35.values[0]),
+    };
+
 /// Every shared generic talent row above.
 pub(crate) const SHARED_TALENT_ROWS: &[&AbilityData] = &[
     &SPECIAL_BONUS_ARMOR_5,
@@ -1222,4 +1264,6 @@ pub(crate) const SHARED_TALENT_ROWS: &[&AbilityData] = &[
     &SPECIAL_BONUS_ATTACK_DAMAGE_253,
     &SPECIAL_BONUS_MANA_REDUCTION_10,
     &SPECIAL_BONUS_CLEAVE_40,
+    &SPECIAL_BONUS_MAGIC_RESISTANCE_15,
+    &SPECIAL_BONUS_STRENGTH_35,
 ];

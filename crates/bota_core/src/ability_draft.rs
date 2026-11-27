@@ -140,11 +140,18 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
     )
 }
 
-/// Authoritative 7.42 VPK `AbilityDraftAbilities` mapping for each registered hero:
-/// returns the 3 draftable basic abilities and 1 draftable ultimate ability.
+/// Bota's Ability Draft pool for a registered hero: the 3 basic abilities and 1 ultimate of
+/// its registered kit ([`HeroDef::abilities`](crate::HeroDef::abilities)), in kit order.
 ///
-/// Excludes hero innates (which stay on the hero body), linked sub-abilities (`RAZE_MID`,
-/// `RAZE_FAR`, `FREEZING_FIELD_STOP`), and Scepter/Shard-granted sub-abilities.
+/// It is read from the kit, not from Valve's `AbilityDraftAbilities` list. For most heroes the
+/// two agree, but where the VPK drafts standalone `_ad` variants (Invoker's ten spells, Kez's
+/// Sai counterparts) bota drafts the kit's own abilities instead: Invoke, whose spells the
+/// drafter's orbs make, and the Katana abilities, whose hidden Sai counterparts ride along
+/// unused without Switch Discipline.
+///
+/// Excludes hero innates (which stay on the hero body), linked and hidden sub-abilities
+/// (`RAZE_MID`, `RAZE_FAR`, `FREEZING_FIELD_STOP`, the Sai abilities, Attribute Shift's
+/// Strength half), and Scepter/Shard-granted sub-abilities.
 #[must_use]
 pub fn draftable_kit(hero: HeroId) -> Option<HeroDraftPool> {
     let def = hero_def(hero)?;
@@ -264,6 +271,8 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::GRAPPLING_CLAW => &[AbilityId::TALON_TOSS],
         AbilityId::KAZURAI_KATANA => &[AbilityId::SHODO_SAI, AbilityId::SHODO_SAI_PARRY_CANCEL],
         AbilityId::RAPTOR_DANCE => &[AbilityId::RAVENS_VEIL],
+        AbilityId::ATTRIBUTE_SHIFT_AGI => &[AbilityId::ATTRIBUTE_SHIFT_STR],
+        AbilityId::MORPH => &[AbilityId::MORPH_REPLICATE],
         _ => &[],
     }
 }

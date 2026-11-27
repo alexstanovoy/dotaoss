@@ -125,6 +125,7 @@ mod medusa;
 mod mirana;
 mod modifier_funnel;
 mod monkey_king;
+mod morphling;
 mod movement;
 mod movement_742;
 mod muerta;

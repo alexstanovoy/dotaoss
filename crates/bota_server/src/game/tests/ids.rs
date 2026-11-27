@@ -1647,6 +1647,11 @@ fn every_specialist_modifier() -> Vec<ModifierKind> {
             EffectId::SHODO_SAI_PARRY,
             EffectId::RAVENS_VEIL,
             EffectId::RAVENS_VEIL_BLIND,
+            EffectId::WAVEFORM,
+            EffectId::ATTRIBUTE_SHIFT,
+            EffectId::ATTRIBUTE_SHIFT_AGI,
+            EffectId::ATTRIBUTE_SHIFT_STR,
+            EffectId::MORPH,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

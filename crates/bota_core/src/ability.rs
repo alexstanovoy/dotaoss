@@ -552,6 +552,7 @@ pub fn learn_group(id: AbilityId) -> AbilityId {
         AbilityId::TALON_TOSS => AbilityId::GRAPPLING_CLAW,
         AbilityId::SHODO_SAI | AbilityId::SHODO_SAI_PARRY_CANCEL => AbilityId::KAZURAI_KATANA,
         AbilityId::RAVENS_VEIL => AbilityId::RAPTOR_DANCE,
+        AbilityId::ATTRIBUTE_SHIFT_STR => AbilityId::ATTRIBUTE_SHIFT_AGI,
         _ => id,
     }
 }
