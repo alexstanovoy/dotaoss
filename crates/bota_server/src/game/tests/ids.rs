@@ -1634,6 +1634,19 @@ fn every_specialist_modifier() -> Vec<ModifierKind> {
             EffectId::ALACRITY,
             EffectId::ICE_WALL_SLOW,
             EffectId::DEAFENING_BLAST_DISARM,
+            EffectId::KEZ_SAI_STANCE,
+            EffectId::KEZ_KATANA_SWAP,
+            EffectId::KEZ_SAI_SWAP,
+            EffectId::ECHO_SLASH_SLOW,
+            EffectId::GRAPPLING_CLAW_SLOW,
+            EffectId::KAZURAI_BLEED,
+            EffectId::RAPTOR_DANCE,
+            EffectId::FALCON_RUSH,
+            EffectId::TALON_TOSS_SILENCE,
+            EffectId::SHODO_SAI_MARK,
+            EffectId::SHODO_SAI_PARRY,
+            EffectId::RAVENS_VEIL,
+            EffectId::RAVENS_VEIL_BLIND,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

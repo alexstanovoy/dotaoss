@@ -12,6 +12,7 @@ use crate::game::{Level, UnitOrder, World};
 
 use super::support::*;
 use bota_core::heroes::earth_spirit::data::EARTH_SPIRIT_STONE_CALLER_V;
+use bota_core::heroes::kez::data::KEZ_SWITCH_WEAPONS_V;
 use bota_core::heroes::void_spirit::data::VOID_SPIRIT_INTRINSIC_EDGE_V;
 
 #[test]
@@ -42,6 +43,7 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
                 bota_proto::HeroId::LUNA => 2 * i32::from(level),
                 bota_proto::HeroId::URSA => shown.hp * 175 / 10_000,
                 bota_proto::HeroId::EARTH_SPIRIT => stone_caller_bonus(level, least_damage),
+                bota_proto::HeroId::KEZ => katana_base_damage(),
                 bota_proto::HeroId::VOID_SPIRIT => {
                     let data = &VOID_SPIRIT_INTRINSIC_EDGE_V;
                     let pct = data.damage_stat_bonus_pct.first().int();
@@ -77,6 +79,14 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
             );
         }
     }
+}
+
+/// A Kez spawns in the Katana discipline, whose base damage bonus shows.
+fn katana_base_damage() -> i32 {
+    KEZ_SWITCH_WEAPONS_V
+        .katana_agility_bonus_base_damage
+        .first()
+        .int()
 }
 
 fn stone_caller_bonus(level: u8, least_damage: i32) -> i32 {

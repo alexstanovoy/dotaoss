@@ -218,6 +218,8 @@ pub const POLICY: Policy = Policy {
             "AbilityChannelAnimation",
             Fate::LeftOut(Reason::Presentation),
         ),
+        // Kez's Raven's Veil misspells `AbilityUnitDamageType`, the key the damage is read from.
+        ("AbilityDamageType", Fate::LeftOut(Reason::ModelledElsewhere)),
         (
             "AbilityDraftExtraAbilities",
             Fate::LeftOut(Reason::ModelledElsewhere),

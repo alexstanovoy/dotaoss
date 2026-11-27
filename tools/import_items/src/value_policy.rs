@@ -42,6 +42,25 @@ pub const POLICY: Policy = Policy {
         ("invoker_wex.facet_bonus_levels", UNMODELLED),
         ("invoker_wex.max_level", ELSEWHERE),
         ("invoker_wex.upgrade_at_level", UNMODELLED),
+        // Kez: Aghanim's Scepter, the Shard's backstab angle, Grappling Claw's flight and the
+        // talents of the grapple's lifesteal and the veil's parry bonus are not modelled, nor
+        // the zero numbers the script keeps for them. The parry's half plane and the hero-only
+        // parry and marks are the rules' own.
+        ("kez_grappling_claw.lifesteal_pct", UNMODELLED),
+        ("kez_grappling_claw.projectile_speed", UNMODELLED),
+        ("kez_kazurai_katana.backstab_angle", UNMODELLED),
+        ("kez_raptor_dance.hard_dispel", UNMODELLED),
+        ("kez_raptor_dance.magic_resist", UNMODELLED),
+        ("kez_ravens_veil.apply_parry_bonus", UNMODELLED),
+        ("kez_ravens_veil.fade_delay", UNMODELLED),
+        ("kez_ravens_veil.mark_only_heroes", ELSEWHERE),
+        ("kez_ravens_veil.slow", UNMODELLED),
+        ("kez_shodo_sai.forward_angle", ELSEWHERE),
+        ("kez_shodo_sai.parry_only_heroes", ELSEWHERE),
+        ("kez_switch_weapons.katana_base_ms", UNMODELLED),
+        ("kez_switch_weapons.sai_base_ms", UNMODELLED),
+        ("kez_switch_weapons.scepter_cooldown_timer", UNMODELLED),
+        ("kez_talon_toss.attack_factor", UNMODELLED),
     ],
 };
 

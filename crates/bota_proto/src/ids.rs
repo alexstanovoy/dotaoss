@@ -270,6 +270,8 @@ impl HeroId {
     pub const VISAGE: HeroId = HeroId(117);
     /// Invoker, the Arsenal Magus.
     pub const INVOKER: HeroId = HeroId(118);
+    /// Kez, the Raven's Blade.
+    pub const KEZ: HeroId = HeroId(119);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1681,6 +1683,26 @@ impl AbilityId {
     pub const DEAFENING_BLAST: AbilityId = AbilityId(835);
     /// A Forged Spirit's Melting Strike (`forged_spirit_melting_strike`): attacks strip armor.
     pub const FORGED_SPIRIT_MELTING_STRIKE: AbilityId = AbilityId(836);
+    /// Kez's Echo Slash (`kez_echo_slash`, Katana): a forward slash that echoes along its line.
+    pub const ECHO_SLASH: AbilityId = AbilityId(837);
+    /// Kez's Grappling Claw (`kez_grappling_claw`, Katana): pulls Kez to an enemy, slowing and striking it.
+    pub const GRAPPLING_CLAW: AbilityId = AbilityId(838);
+    /// Kez's Kazurai Katana (`kez_kazurai_katana`, Katana): attacks bleed; the active impales and opens the bleed.
+    pub const KAZURAI_KATANA: AbilityId = AbilityId(839);
+    /// Kez's Switch Discipline (`kez_switch_weapons`): innate swap between the Katana and Sai stances.
+    pub const SWITCH_DISCIPLINE: AbilityId = AbilityId(840);
+    /// Kez's Raptor Dance (`kez_raptor_dance`, Katana ultimate): invulnerable strikes around Kez that heal him.
+    pub const RAPTOR_DANCE: AbilityId = AbilityId(841);
+    /// Kez's Falcon Rush (`kez_falcon_rush`, Sai): attacks echo for extra damage while it lasts.
+    pub const FALCON_RUSH: AbilityId = AbilityId(842);
+    /// Kez's Talon Toss (`kez_talon_toss`, Sai): a thrown talon that damages and silences.
+    pub const TALON_TOSS: AbilityId = AbilityId(843);
+    /// Kez's Shodo Sai (`kez_shodo_sai`, Sai): marked targets take a critical stun; the active parries.
+    pub const SHODO_SAI: AbilityId = AbilityId(844);
+    /// Kez's Raven's Veil (`kez_ravens_veil`, Sai ultimate): marks enemy heroes and turns Kez invisible.
+    pub const RAVENS_VEIL: AbilityId = AbilityId(845);
+    /// Ends Shodo Sai's parry early (`kez_shodo_sai_parry_cancel`).
+    pub const SHODO_SAI_PARRY_CANCEL: AbilityId = AbilityId(846);
 }
 
 /// Selects one purchasable item.
@@ -3649,6 +3671,32 @@ impl EffectId {
     pub const MELTING_STRIKE: EffectId = EffectId(980);
     /// Deafening Blast's disarm (`modifier_invoker_deafening_blast_disarm`).
     pub const DEAFENING_BLAST_DISARM: EffectId = EffectId(981);
+    /// Kez's Sai stance (`modifier_kez_sai_stance`): its attack range and Base Attack Time.
+    pub const KEZ_SAI_STANCE: EffectId = EffectId(982);
+    /// Damage after switching to the Katana (`modifier_kez_switch_weapons_katana_bonus`).
+    pub const KEZ_KATANA_SWAP: EffectId = EffectId(983);
+    /// Movement speed after switching to the Sai (`modifier_kez_switch_weapons_sai_bonus`).
+    pub const KEZ_SAI_SWAP: EffectId = EffectId(984);
+    /// Echo Slash's brief slow (`modifier_kez_echo_slash_tag_slow`).
+    pub const ECHO_SLASH_SLOW: EffectId = EffectId(985);
+    /// Grappling Claw's slow (`modifier_kez_grappling_claw_debuff`).
+    pub const GRAPPLING_CLAW_SLOW: EffectId = EffectId(986);
+    /// Kazurai Katana's bleed (`modifier_kez_kazurai_katana_bleed`).
+    pub const KAZURAI_BLEED: EffectId = EffectId(987);
+    /// Raptor Dance's invulnerable strikes (`modifier_kez_raptor_dance`).
+    pub const RAPTOR_DANCE: EffectId = EffectId(988);
+    /// Falcon Rush's echoing attacks (`modifier_kez_falcon_rush`).
+    pub const FALCON_RUSH: EffectId = EffectId(989);
+    /// Talon Toss's silence (`modifier_kez_talon_toss_silence`).
+    pub const TALON_TOSS_SILENCE: EffectId = EffectId(990);
+    /// Shodo Sai's vulnerability mark (`modifier_kez_shodo_sai_mark`).
+    pub const SHODO_SAI_MARK: EffectId = EffectId(991);
+    /// Shodo Sai's parry stance (`modifier_kez_shodo_sai_parry`).
+    pub const SHODO_SAI_PARRY: EffectId = EffectId(992);
+    /// Raven's Veil's invisibility and speed (`modifier_kez_ravens_veil_buff`).
+    pub const RAVENS_VEIL: EffectId = EffectId(993);
+    /// Raven's Veil's brief loss of vision (`modifier_kez_ravens_veil_blind`).
+    pub const RAVENS_VEIL_BLIND: EffectId = EffectId(994);
 }
 
 /// An index into a unit's ability slots, as listed in

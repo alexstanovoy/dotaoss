@@ -138,6 +138,7 @@ impl World {
         if self.is_phoenix_diving(entity)
             || self.is_phoenix_sun_raying(entity)
             || self.pangolier_owns_movement(entity)
+            || self.falcon_rush_owns_movement(entity)
         {
             return Goal::Stand;
         }

@@ -98,6 +98,7 @@ mod jakiro;
 mod juggernaut;
 mod jungle;
 mod keeper_of_the_light;
+mod kez;
 mod kill_credit;
 mod kit_gates;
 mod kit_leak_ratchet;

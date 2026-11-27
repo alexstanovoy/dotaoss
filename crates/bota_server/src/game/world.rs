@@ -264,6 +264,9 @@ world_tables! {
         /// Active Invoker orbs, delayed blasts, fronts, Ice Walls, landings and Cold Snaps.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub invoker: crate::game::InvokerState = crate::game::InvokerState::default();
+        /// Active Kez Echo Slash echoes, Grappling Claw pulls, bleeds, Raptor Dances and veil marks.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub kez: crate::game::KezState = crate::game::KezState::default();
         /// Active Beastmaster Wild Axes flights, Raptor clocks, and Thunderhide clocks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub beastmaster: crate::game::BeastmasterState = crate::game::BeastmasterState::default();
@@ -1992,6 +1995,7 @@ impl World {
     /// into the tick's events with the rest.
     fn step_damage(&mut self, events: &mut Vec<crate::game::Event>) {
         self.settle_false_promises();
+        self.parry_incoming_attacks();
         let mut felt = self.feel_hits();
         self.react_to_nightmare_hits(&felt);
         // What the blows that landed set off (a splash, a poison's first
@@ -2074,6 +2078,7 @@ impl World {
         self.on_damage_wisp(felt);
         self.on_damage_visage(felt);
         self.on_damage_invoker(felt);
+        self.on_damage_kez(felt);
         self.on_damage_corrosive_skin(felt);
         self.steal_spell_life(felt);
         self.burst_bubbles();

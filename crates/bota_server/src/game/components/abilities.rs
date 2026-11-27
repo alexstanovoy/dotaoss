@@ -143,6 +143,21 @@ impl AbilityBook {
         Some(index)
     }
 
+    /// Binds a held native entry to a layout source where it stands, keeping its runtime state
+    /// and its place in the book.
+    pub fn bind_entry(&mut self, index: usize, source: SlotProvenance) -> bool {
+        if index >= self.slots.len() || self.provenance(index) != SlotProvenance::NativeFixed {
+            return false;
+        }
+        let Ok(index) = u8::try_from(index) else {
+            return false;
+        };
+        if source != SlotProvenance::NativeFixed {
+            self.layout.provenance.push((index, source));
+        }
+        true
+    }
+
     pub fn set_hud_slots(&mut self, slots: HudSlots) -> bool {
         if !self.valid_hud_slots(&slots) {
             return false;

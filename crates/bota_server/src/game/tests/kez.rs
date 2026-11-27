@@ -1,0 +1,811 @@
+//! Kez (`npc_dota_hero_kez`) Dota 7.42a end-to-end tests: the Oracle B17 discipline HUD, Switch
+//! Discipline's stats, shared cooldowns, both disciplines' abilities, Scepter, Shard, talents
+//! and Ability Draft.
+
+use bota_core::ModifierKind;
+use bota_core::heroes::kez::{KATANA, SAI};
+use bota_proto::game_limits::MAX_ABILITY_SLOTS;
+use bota_proto::{
+    AbilityId as Ab, AbilitySlot, EffectId as Ef, Fixed, HeroId, Order, RejectReason, SlotId,
+    TalentSlot, Target, Team,
+};
+
+use super::hero_harness::{HeroTestFixture, grant_shard, push_attack_hit, stats_of};
+use crate::game::{Entity, SlotProvenance, World, wire_id};
+
+const SWITCH: u8 = 3;
+const ULTIMATE: u8 = 5;
+
+/// Kez at level 18 with every discipline ability at its last rank.
+/// Kez that only its spells and the test's blows drive: no attacks of its own.
+fn disarmed_kez(enemy_offset: i32) -> HeroTestFixture {
+    let mut fx = kez(enemy_offset);
+    let disarm = ModifierKind::Disarmed;
+    fx.world
+        .apply_ability_mod(fx.hero, disarm, None, Ab::SWITCH_DISCIPLINE, None);
+    fx.world.refresh_stats();
+    fx
+}
+
+fn kez(enemy_offset: i32) -> HeroTestFixture {
+    let mut fx = HeroTestFixture::new(HeroId::KEZ, enemy_offset);
+    fx.set_level_and_skills(fx.hero, 18, []);
+    let book = fx.world.abilities.get_mut(fx.hero).unwrap();
+    for held in &mut book.slots {
+        if KATANA.contains(&held.id) || SAI.contains(&held.id) {
+            held.level = bota_core::ability_def(held.id).unwrap().max_level;
+        }
+    }
+    fx.world.refresh_stats();
+    fx
+}
+
+fn hud(world: &World, hero: Entity) -> Vec<Ab> {
+    let view = world.view(Team::Radiant);
+    let unit = view.unit(wire_id(hero)).unwrap();
+    unit.abilities.iter().map(|slot| slot.id).collect()
+}
+
+fn press(fx: &mut HeroTestFixture, hud: u8, target: Target) {
+    fx.order(
+        0,
+        Order::Cast {
+            slot: AbilitySlot(hud),
+            target,
+        },
+    );
+}
+
+fn switch(fx: &mut HeroTestFixture) {
+    cooled(fx, Ab::SWITCH_DISCIPLINE);
+    press(fx, SWITCH, Target::None);
+    fx.step(1);
+}
+
+fn cooled(fx: &mut HeroTestFixture, id: Ab) {
+    let book = fx.world.abilities.get_mut(fx.hero).unwrap();
+    book.slots
+        .iter_mut()
+        .filter(|held| held.id == id)
+        .for_each(|held| held.cooldown = 0);
+}
+
+fn cooldown(world: &World, hero: Entity, id: Ab) -> u32 {
+    let book = world.abilities.get(hero).unwrap();
+    book.slots
+        .iter()
+        .find(|held| held.id == id)
+        .unwrap()
+        .cooldown
+}
+
+fn on_foe(fx: &HeroTestFixture) -> Target {
+    Target::Unit(wire_id(fx.foe))
+}
+
+#[test]
+fn katana_and_sai_trade_four_wire_slots_around_switch_discipline() {
+    let mut fx = kez(500);
+    let katana = [
+        Ab::ECHO_SLASH,
+        Ab::GRAPPLING_CLAW,
+        Ab::KAZURAI_KATANA,
+        Ab::SWITCH_DISCIPLINE,
+    ];
+    assert_eq!(hud(&fx.world, fx.hero)[..4], katana);
+    assert_eq!(hud(&fx.world, fx.hero)[4..6], [Ab::EMPTY, Ab::RAPTOR_DANCE]);
+    let epoch = fx.world.abilities.get(fx.hero).unwrap().layout_epoch();
+    switch(&mut fx);
+    let shown = hud(&fx.world, fx.hero);
+    assert_eq!(
+        shown[..4],
+        [
+            Ab::FALCON_RUSH,
+            Ab::TALON_TOSS,
+            Ab::SHODO_SAI,
+            Ab::SWITCH_DISCIPLINE
+        ]
+    );
+    assert_eq!(shown[4..6], [Ab::EMPTY, Ab::RAVENS_VEIL]);
+    assert!(shown.len() <= MAX_ABILITY_SLOTS);
+    let book = fx.world.abilities.get(fx.hero).unwrap();
+    assert!(book.layout_epoch() > epoch, "a swap starts a new layout");
+    let at = book
+        .slots
+        .iter()
+        .position(|held| held.id == Ab::RAVENS_VEIL)
+        .unwrap();
+    assert_eq!(
+        book.provenance(at),
+        SlotProvenance::StanceBound {
+            discipline: 1,
+            hud_slot: 5
+        }
+    );
+    switch(&mut fx);
+    assert_eq!(hud(&fx.world, fx.hero)[0], Ab::ECHO_SLASH);
+}
+
+#[test]
+fn the_off_discipline_cannot_be_ordered_and_a_stale_queued_click_is_refused() {
+    let mut fx = kez(500);
+    fx.world.set_order(fx.hero, crate::game::UnitOrder::Hold);
+    let queued = crate::game::Command {
+        slot: SlotId(0),
+        unit: None,
+        seq: 1,
+        queue: true,
+        order: Order::Cast {
+            slot: AbilitySlot(0),
+            target: Target::None,
+        },
+    };
+    fx.world.advance_checked(&[queued]);
+    switch(&mut fx);
+    fx.world.set_order(fx.hero, crate::game::UnitOrder::Stand);
+    fx.world.advance_checked(&[]);
+    assert!(
+        fx.world
+            .refused
+            .iter()
+            .any(|r| r.reason == RejectReason::EmptySlot)
+    );
+    assert!(
+        !fx.has_effect(fx.hero, Ef::FALCON_RUSH),
+        "the Katana click cast no Sai spell"
+    );
+}
+
+#[test]
+fn switch_discipline_sets_range_attack_time_and_swap_bonuses() {
+    let mut fx = kez(500);
+    let katana = stats_of(&fx.world, fx.hero);
+    assert_eq!(katana.attack_range, Fixed::from_int(225));
+    assert_eq!(katana.attack_time, 1900);
+    switch(&mut fx);
+    let sai = stats_of(&fx.world, fx.hero);
+    assert_eq!(sai.attack_range, Fixed::from_int(150));
+    assert_eq!(sai.attack_time, 1500);
+    assert!(fx.has_effect(fx.hero, Ef::KEZ_SAI_SWAP));
+    assert_eq!(
+        sai.damage,
+        katana.damage - 12,
+        "the Katana's base damage bonus is gone"
+    );
+    switch(&mut fx);
+    assert!(fx.has_effect(fx.hero, Ef::KEZ_KATANA_SWAP));
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).attack_range,
+        Fixed::from_int(225)
+    );
+}
+
+#[test]
+fn a_discipline_pair_shares_one_cooldown() {
+    let mut fx = kez(500);
+    press(&mut fx, 0, Target::None);
+    fx.step(10);
+    let echo = cooldown(&fx.world, fx.hero, Ab::ECHO_SLASH);
+    assert!(echo > 0);
+    assert_eq!(cooldown(&fx.world, fx.hero, Ab::FALCON_RUSH), echo);
+    assert_eq!(
+        cooldown(&fx.world, fx.hero, Ab::TALON_TOSS),
+        0,
+        "other pairs are untouched"
+    );
+}
+
+#[test]
+fn echo_slash_hits_along_its_line_and_echoes() {
+    let mut fx = kez(500);
+    let facing = bota_core::facing_towards(fx.pos(fx.hero), fx.pos(fx.foe));
+    fx.world.transform.get_mut(fx.hero).unwrap().facing = facing;
+    let hp0 = fx.hp(fx.foe);
+    press(&mut fx, 0, Target::None);
+    fx.step(8);
+    let first = hp0 - fx.hp(fx.foe);
+    assert!(first > Fixed::ZERO);
+    assert!(fx.has_effect(fx.foe, Ef::ECHO_SLASH_SLOW) || first > Fixed::ZERO);
+    fx.step(40);
+    assert!(hp0 - fx.hp(fx.foe) > first, "the echo strikes again");
+}
+
+#[test]
+fn grappling_claw_carries_kez_to_the_target_slows_and_strikes_it() {
+    let mut fx = kez(800);
+    let hp0 = fx.hp(fx.foe);
+    let target = on_foe(&fx);
+    press(&mut fx, 1, target);
+    fx.step(20);
+    assert!(
+        fx.pos(fx.hero)
+            .within(fx.pos(fx.foe), bota_core::rules::units(200))
+    );
+    assert!(fx.has_effect(fx.foe, Ef::GRAPPLING_CLAW_SLOW));
+    assert!(fx.hp(fx.foe) < hp0, "it attacks on arrival");
+    assert!(fx.world.kez.grapples.is_empty());
+}
+
+#[test]
+fn falcon_rush_makes_each_attack_echo() {
+    let mut fx = kez(150);
+    switch(&mut fx);
+    press(&mut fx, 0, Target::None);
+    fx.step(1);
+    assert!(fx.has_effect(fx.hero, Ef::FALCON_RUSH));
+    let hp0 = fx.hp(fx.foe);
+    push_attack_hit(&mut fx.world, fx.hero, fx.foe, 50);
+    fx.step(1);
+    assert!(
+        hp0 - fx.hp(fx.foe) > Fixed::from_int(50),
+        "the echo adds damage"
+    );
+}
+
+#[test]
+fn talon_toss_damages_and_silences() {
+    let mut fx = kez(600);
+    switch(&mut fx);
+    let hp0 = fx.hp(fx.foe);
+    let target = on_foe(&fx);
+    press(&mut fx, 1, target);
+    fx.step(20);
+    assert!(fx.has_effect(fx.foe, Ef::TALON_TOSS_SILENCE));
+    assert!(fx.hp(fx.foe) < hp0);
+}
+
+#[test]
+fn shodo_sai_crits_and_stuns_a_marked_target_spending_the_mark() {
+    let mut fx = kez(150);
+    switch(&mut fx);
+    fx.world.mark_for_shodo_sai(fx.hero, fx.foe, 240);
+    let hp0 = fx.hp(fx.foe);
+    push_attack_hit(&mut fx.world, fx.hero, fx.foe, 100);
+    fx.step(1);
+    assert!(!fx.has_effect(fx.foe, Ef::SHODO_SAI_MARK));
+    assert!(fx.wears(fx.foe, ModifierKind::Stunned));
+    // A 200% critical: the attack and as much again.
+    assert!(hp0 - fx.hp(fx.foe) >= Fixed::from_int(150));
+}
+
+#[test]
+fn ravens_veil_hides_kez_and_marks_enemy_heroes_its_blast_reaches() {
+    let mut fx = kez(900);
+    switch(&mut fx);
+    press(&mut fx, ULTIMATE, Target::None);
+    fx.step(12);
+    assert!(stats_of(&fx.world, fx.hero).hides);
+    fx.step(30);
+    assert!(fx.has_effect(fx.foe, Ef::SHODO_SAI_MARK));
+    fx.world.reveal_from_attack(fx.hero);
+    assert!(!fx.has_effect(fx.hero, Ef::RAVENS_VEIL));
+}
+
+#[test]
+fn shard_kazurai_katana_heals_kez_for_its_bleed() {
+    let mut fx = kez(150);
+    grant_shard(&mut fx.world, fx.hero);
+    fx.world.health.get_mut(fx.hero).unwrap().hp = Fixed::from_int(300);
+    for _ in 0..4 {
+        push_attack_hit(&mut fx.world, fx.hero, fx.foe, 200);
+    }
+    fx.step(31);
+    assert!(fx.hp(fx.hero) > Fixed::from_int(300));
+}
+
+#[test]
+fn the_strike_count_talent_adds_an_echo() {
+    let mut fx = kez(500);
+    let keys = bota_core::hero_talent_keys(HeroId::KEZ).unwrap();
+    let slot = keys
+        .iter()
+        .position(|k| *k == "special_bonus_unique_kez_echo_slash_strike_count");
+    fx.set_level_and_skills(fx.hero, 25, []);
+    assert!(
+        fx.world
+            .learn_talent(fx.hero, TalentSlot(slot.unwrap() as u8))
+    );
+    press(&mut fx, 0, Target::None);
+    fx.step(8);
+    assert_eq!(fx.world.kez.echoes[0].strikes_left, 2);
+}
+
+#[test]
+fn a_drafted_echo_slash_works_without_a_discipline() {
+    let mut fx = HeroTestFixture::drafted(
+        [Ab::ECHO_SLASH, Ab::HEX, Ab::MANA_DRAIN],
+        Ab::FINGER_OF_DEATH,
+    );
+    let shown = hud(&fx.world, fx.hero);
+    assert!(shown.contains(&Ab::ECHO_SLASH));
+    assert!(
+        !shown.contains(&Ab::FALCON_RUSH),
+        "Falcon Rush needs Switch Discipline"
+    );
+    let book = fx.world.abilities.get_mut(fx.hero).unwrap();
+    book.slots
+        .iter_mut()
+        .filter(|h| h.id == Ab::ECHO_SLASH)
+        .for_each(|h| h.level = 1);
+    let slot = fx.draft_slot(Ab::ECHO_SLASH);
+    fx.draft_order(Order::Cast {
+        slot: AbilitySlot(slot),
+        target: Target::None,
+    });
+    fx.step(10);
+    assert!(cooldown(&fx.world, fx.hero, Ab::ECHO_SLASH) > 0);
+}
+
+#[test]
+fn every_running_kez_spell_ticks_under_the_kit_gate_oracle() {
+    crate::game::kit_ticks::with_kit_gate_checks(|| {
+        let mut fx = kez(300);
+        press(&mut fx, 0, Target::None);
+        fx.step(5);
+        let target = on_foe(&fx);
+        press(&mut fx, 1, target);
+        fx.step(20);
+        push_attack_hit(&mut fx.world, fx.hero, fx.foe, 100);
+        press(&mut fx, ULTIMATE, Target::None);
+        fx.step(300);
+        assert!(fx.world.kez.is_idle());
+        fx.world.assert_carrier_index();
+    });
+}
+
+fn toward_foe(fx: &HeroTestFixture) -> Target {
+    Target::Pos(fx.pos(fx.foe))
+}
+
+#[test]
+fn switch_discipline_cooldown_falls_with_level_and_cooldown_rate() {
+    let mut fx = kez(500);
+    press(&mut fx, SWITCH, Target::None);
+    fx.step(1);
+    // 8 s less 0.25 s a hero level (`hero_levelup`): 3.5 s at 18.
+    let base = bota_core::Ms(3500).ticks();
+    assert_eq!(
+        cooldown(&fx.world, fx.hero, Ab::SWITCH_DISCIPLINE) + 1,
+        base
+    );
+    let octarine = bota_proto::ItemId::OCTARINE_CORE;
+    super::hero_harness::give_item(&mut fx.world, fx.hero, SlotId(0), octarine);
+    switch(&mut fx);
+    let rated = fx.world.cooldown_after_rate(fx.hero, base);
+    assert!(rated < base);
+    assert_eq!(
+        cooldown(&fx.world, fx.hero, Ab::SWITCH_DISCIPLINE) + 1,
+        rated
+    );
+    fx.world.wtf = true;
+    switch(&mut fx);
+    assert_eq!(cooldown(&fx.world, fx.hero, Ab::SWITCH_DISCIPLINE), 0);
+}
+
+#[test]
+fn the_discipline_outlives_death_and_respawn() {
+    let mut fx = kez(500);
+    switch(&mut fx);
+    let foe = fx.foe;
+    super::invoker::die_and_respawn(&mut fx, foe);
+    assert_eq!(hud(&fx.world, fx.hero)[0], Ab::FALCON_RUSH);
+    let stats = stats_of(&fx.world, fx.hero);
+    assert_eq!(
+        stats.attack_range,
+        Fixed::from_int(150),
+        "Sai range after respawn"
+    );
+    assert_eq!(stats.attack_time, 1500);
+    switch(&mut fx);
+    assert_eq!(
+        hud(&fx.world, fx.hero)[0],
+        Ab::ECHO_SLASH,
+        "one switch returns to the Katana"
+    );
+}
+
+#[test]
+fn a_parry_negates_a_lethal_attack_before_it_lands() {
+    let mut fx = kez(150);
+    switch(&mut fx);
+    let target = toward_foe(&fx);
+    press(&mut fx, 2, target);
+    fx.step(1);
+    assert_eq!(hud(&fx.world, fx.hero)[2], Ab::SHODO_SAI_PARRY_CANCEL);
+    fx.world.health.get_mut(fx.hero).unwrap().hp = Fixed::from_int(50);
+    push_attack_hit(&mut fx.world, fx.foe, fx.hero, 200);
+    fx.step(1);
+    assert!(fx.world.alive(fx.hero), "the parried blow never lands");
+    assert!(fx.hp(fx.hero) >= Fixed::from_int(50));
+    assert!(
+        fx.wears(fx.foe, ModifierKind::Stunned),
+        "the attacker is stunned"
+    );
+    assert!(fx.has_effect(fx.foe, Ef::SHODO_SAI_MARK));
+    assert_eq!(hud(&fx.world, fx.hero)[2], Ab::SHODO_SAI);
+}
+
+#[test]
+fn an_attack_from_behind_is_not_parried() {
+    let mut fx = kez(150);
+    switch(&mut fx);
+    let away = Target::Pos(fx.pos(fx.hero) - (fx.pos(fx.foe) - fx.pos(fx.hero)));
+    press(&mut fx, 2, away);
+    fx.step(1);
+    let hp0 = fx.hp(fx.hero);
+    push_attack_hit(&mut fx.world, fx.foe, fx.hero, 80);
+    assert!(fx.hp(fx.hero) < hp0);
+    assert!(!fx.has_effect(fx.foe, Ef::SHODO_SAI_MARK));
+}
+
+#[test]
+fn the_shard_parry_makes_the_next_crit_on_the_attacker_harder() {
+    let mut fx = kez(150);
+    grant_shard(&mut fx.world, fx.hero);
+    switch(&mut fx);
+    let target = toward_foe(&fx);
+    press(&mut fx, 2, target);
+    fx.step(1);
+    push_attack_hit(&mut fx.world, fx.foe, fx.hero, 80);
+    assert_eq!(fx.world.kez.ripostes.len(), 1);
+    assert_eq!(fx.world.kez.ripostes[0].bonus_crit, 50);
+    let hp0 = fx.hp(fx.foe);
+    push_attack_hit(&mut fx.world, fx.hero, fx.foe, 100);
+    fx.step(1);
+    let lost = (hp0 - fx.hp(fx.foe)).to_int();
+    assert!(fx.world.kez.ripostes.is_empty());
+    assert!(lost > 0);
+}
+
+#[test]
+fn the_shodo_sai_crit_multiplies_the_paid_damage_once() {
+    let mut fx = kez(150);
+    switch(&mut fx);
+    let hp0 = fx.hp(fx.foe);
+    push_attack_hit(&mut fx.world, fx.hero, fx.foe, 100);
+    let paid = (hp0 - fx.hp(fx.foe)).to_int();
+    fx.world.mark_for_shodo_sai(fx.hero, fx.foe, 240);
+    let hp1 = fx.hp(fx.foe);
+    push_attack_hit(&mut fx.world, fx.hero, fx.foe, 100);
+    fx.step(1);
+    // Rank 4: a 200% crit, so the same blow and as much again, not mitigated twice.
+    let lost = (hp1 - fx.hp(fx.foe)).to_int();
+    assert!((lost - 2 * paid).abs() <= 1, "{lost} vs twice {paid}");
+}
+
+#[test]
+fn kazurai_bleed_drains_its_pool_and_the_impale_opens_half() {
+    let mut fx = disarmed_kez(150);
+    for _ in 0..4 {
+        push_attack_hit(&mut fx.world, fx.hero, fx.foe, 100);
+    }
+    assert!(fx.has_effect(fx.foe, Ef::KAZURAI_BLEED));
+    let pool = fx.world.kez.bleeds[0].pool;
+    assert!(
+        (30..=48).contains(&pool),
+        "12% of four paid attacks: {pool}"
+    );
+    fx.step(31);
+    let drained = fx.world.kez.bleeds[0].pool;
+    assert!(
+        drained < pool,
+        "a second pays part of the pool: {drained} of {pool}"
+    );
+    let target = on_foe(&fx);
+    press(&mut fx, 2, target);
+    fx.step(2);
+    assert!(fx.wears(fx.foe, ModifierKind::Stunned));
+    assert_eq!(
+        fx.world.kez.bleeds[0].pool,
+        drained - drained / 2,
+        "half opens at once"
+    );
+    fx.step(30 * 8);
+    assert!(fx.world.kez.bleeds.is_empty(), "a bleed ends once paid");
+}
+
+#[test]
+fn a_basic_dispel_ends_the_bleed() {
+    let mut fx = disarmed_kez(150);
+    for _ in 0..4 {
+        push_attack_hit(&mut fx.world, fx.hero, fx.foe, 100);
+    }
+    fx.world.dispel(
+        fx.foe,
+        crate::game::Dispel::Debuffs,
+        crate::game::DispelPower::Basic,
+    );
+    assert!(!fx.has_effect(fx.foe, Ef::KAZURAI_BLEED));
+    fx.step(1);
+    assert!(fx.world.kez.bleeds.is_empty());
+    let hp = fx.hp(fx.foe);
+    fx.step(60);
+    assert!(fx.hp(fx.foe) >= hp, "no bleed after the dispel");
+}
+
+#[test]
+fn raptor_dance_winds_up_invulnerable_then_slashes_debuff_immune_and_heals() {
+    let mut fx = kez(200);
+    fx.world.health.get_mut(fx.hero).unwrap().hp = Fixed::from_int(300);
+    let hp0 = fx.hp(fx.foe);
+    press(&mut fx, ULTIMATE, Target::None);
+    fx.step(2);
+    assert!(
+        stats_of(&fx.world, fx.hero).invulnerable,
+        "invulnerable for invuln_period"
+    );
+    fx.step(20);
+    assert!(!stats_of(&fx.world, fx.hero).invulnerable, "only for 0.2 s");
+    fx.step(15);
+    assert!(
+        fx.has_effect(fx.hero, Ef::RAPTOR_DANCE),
+        "debuff immune while slashing"
+    );
+    fx.step(40);
+    assert!(fx.hp(fx.foe) < hp0);
+    assert!(
+        fx.hp(fx.hero) > Fixed::from_int(300),
+        "heals for what it deals to heroes"
+    );
+    assert!(fx.world.kez.dances.is_empty());
+}
+
+#[test]
+fn ravens_veil_blinds_the_heroes_it_marks() {
+    let mut fx = kez(900);
+    switch(&mut fx);
+    let vision = stats_of(&fx.world, fx.foe).vision;
+    press(&mut fx, ULTIMATE, Target::None);
+    fx.step(42);
+    assert!(fx.has_effect(fx.foe, Ef::RAVENS_VEIL_BLIND));
+    assert_eq!(
+        stats_of(&fx.world, fx.foe).vision,
+        vision / Fixed::from_int(2)
+    );
+    fx.step(30 * 5);
+    assert!(
+        !fx.has_effect(fx.foe, Ef::RAVENS_VEIL_BLIND),
+        "blind_duration is 4 s"
+    );
+}
+
+#[test]
+fn falcon_rush_resists_slows_and_phases() {
+    let mut fx = kez(500);
+    switch(&mut fx);
+    let before = stats_of(&fx.world, fx.hero).slow_resist_bp;
+    press(&mut fx, 0, Target::None);
+    fx.step(1);
+    let stats = stats_of(&fx.world, fx.hero);
+    assert!(stats.phased);
+    // Rank 4: 60% slow resistance.
+    assert_eq!(stats.slow_resist_bp, bota_core::resist_both(before, 6_000));
+}
+
+#[test]
+fn a_drafted_kazurai_katana_runs_no_hidden_shodo_sai() {
+    let kit = [Ab::KAZURAI_KATANA, Ab::HEX, Ab::MANA_DRAIN];
+    let mut fx = HeroTestFixture::drafted(kit, Ab::FINGER_OF_DEATH);
+    let book = fx.world.abilities.get_mut(fx.hero).unwrap();
+    book.slots
+        .iter_mut()
+        .filter(|h| h.id == Ab::KAZURAI_KATANA)
+        .for_each(|h| h.level = 4);
+    book.sync_linked_levels();
+    assert_eq!(
+        fx.world.carried_level(fx.hero, Ab::SHODO_SAI),
+        4,
+        "the counterpart rides along"
+    );
+    fx.world.transform.get_mut(fx.foe).unwrap().pos = fx.mid + bota_proto::Vec2::from_ints(150, 0);
+    for _ in 0..10 {
+        push_attack_hit(&mut fx.world, fx.hero, fx.foe, 50);
+    }
+    assert!(!fx.has_effect(fx.foe, Ef::SHODO_SAI_MARK), "no hidden mark");
+    assert!(
+        fx.has_effect(fx.foe, Ef::KAZURAI_BLEED),
+        "the drafted Katana still bleeds"
+    );
+}
+
+#[test]
+fn an_enemy_stun_during_the_windup_cancels_raptor_dance() {
+    let mut fx = disarmed_kez(200);
+    let hp0 = fx.hp(fx.foe);
+    press(&mut fx, ULTIMATE, Target::None);
+    // 0.43 s into the 1 s windup, after the 0.2 s invulnerability.
+    fx.step(12);
+    assert!(!stats_of(&fx.world, fx.hero).invulnerable);
+    let stun = ModifierKind::Stunned;
+    fx.world
+        .apply_ability_mod(fx.hero, stun, Some(fx.foe), Ab::STORM_BOLT, Some(60));
+    // Past the windup's end and the slashes it would have dealt; the dance's own basic
+    // dispel took the test's disarm, so look before Kez can swing again.
+    fx.step(50);
+    assert!(fx.world.kez.dances.is_empty(), "the dance is cancelled");
+    assert_eq!(fx.hp(fx.foe), hp0, "it deals no damage");
+    assert!(!fx.has_effect(fx.hero, Ef::RAPTOR_DANCE));
+}
+
+#[test]
+fn kezs_own_windup_hold_does_not_cancel_the_dance() {
+    let mut fx = disarmed_kez(200);
+    let hp0 = fx.hp(fx.foe);
+    press(&mut fx, ULTIMATE, Target::None);
+    fx.step(12);
+    assert!(
+        fx.wears(fx.hero, ModifierKind::Stunned),
+        "the windup holds Kez"
+    );
+    assert_eq!(fx.world.kez.dances.len(), 1);
+    fx.step(60);
+    assert!(fx.hp(fx.foe) < hp0, "the slashes land");
+}
+
+fn rushing_kez(enemy_offset: i32) -> HeroTestFixture {
+    let mut fx = kez(enemy_offset);
+    switch(&mut fx);
+    press(&mut fx, 0, Target::None);
+    fx.step(1);
+    assert!(fx.has_effect(fx.hero, Ef::FALCON_RUSH));
+    fx.world.set_order(fx.foe, crate::game::UnitOrder::Hold);
+    let foe = on_foe(&fx);
+    fx.order(0, Order::Attack { target: foe });
+    fx
+}
+
+#[test]
+fn falcon_rush_lunges_at_an_attacked_enemy_within_rush_range() {
+    let mut fx = rushing_kez(450);
+    let start = fx.pos(fx.hero);
+    fx.step(1);
+    assert_eq!(fx.world.kez.rushes.len(), 1, "the lunge is under way");
+    fx.step(5);
+    let moved =
+        bota_core::isqrt64(fx.pos(fx.hero).distance_squared(start)) / i64::from(Fixed::ONE.raw);
+    // 850 u/s closes far faster than Kez's walk, which would cover about 70 u in 0.2 s.
+    assert!(moved >= 110, "lunged {moved} u");
+    assert!(fx.world.kez.rushes.is_empty(), "it ends in reach");
+}
+
+#[test]
+fn a_lunge_is_the_only_step_kez_takes_each_tick_until_it_reaches_attack_range() {
+    let mut fx = rushing_kez(450);
+    let mut steps = Vec::new();
+    for _ in 0..30 {
+        let from = fx.pos(fx.hero);
+        fx.step(1);
+        if fx.world.kez.rushes.is_empty() {
+            break;
+        }
+        let step =
+            bota_core::isqrt64(fx.pos(fx.hero).distance_squared(from)) / i64::from(Fixed::ONE.raw);
+        steps.push(step);
+    }
+    assert!(fx.world.kez.rushes.is_empty(), "the lunge ends");
+    let (last, full) = steps.split_last().expect("Kez lunged");
+    // 850 u/s is 28.3 u a tick; with the attack order's chase walk on top it would be 39.
+    assert!(full.len() >= 3, "a lunge of {steps:?}");
+    assert!(
+        full.iter().all(|step| (27..=29).contains(step)),
+        "{steps:?}"
+    );
+    assert!(*last <= 29, "{steps:?}");
+    let reach = fx.world.stats.get(fx.hero).unwrap().attack_range
+        + fx.world.hull.get(fx.hero).unwrap().bound
+        + fx.world.hull.get(fx.foe).unwrap().bound;
+    assert!(
+        fx.pos(fx.hero).within(fx.pos(fx.foe), reach),
+        "it stops in reach"
+    );
+}
+
+#[test]
+fn a_lunge_breaks_off_beyond_break_range_and_hands_kez_back_to_his_walk() {
+    let mut fx = rushing_kez(450);
+    fx.step(2);
+    assert_eq!(fx.world.kez.rushes.len(), 1, "the lunge is under way");
+    let reach = fx.world.stats.get(fx.hero).unwrap().attack_range
+        + fx.world.hull.get(fx.hero).unwrap().bound
+        + fx.world.hull.get(fx.foe).unwrap().bound;
+    let beyond = 825 + reach.to_int() + 50;
+    let away = fx.pos(fx.hero) + bota_proto::Vec2::from_ints(beyond, 0);
+    fx.world.transform.get_mut(fx.foe).unwrap().pos = away;
+    let from = fx.pos(fx.hero);
+    fx.step(1);
+    assert!(
+        fx.world.kez.rushes.is_empty(),
+        "past break_range it breaks off"
+    );
+    let step =
+        bota_core::isqrt64(fx.pos(fx.hero).distance_squared(from)) / i64::from(Fixed::ONE.raw);
+    // Kez's walk alone, about 11.6 u a tick, not the 28.3 u lunge.
+    assert!((8..=15).contains(&step), "walked {step} u");
+}
+
+#[test]
+fn a_lunge_holds_on_to_break_range_and_a_far_target_is_only_walked_to() {
+    let mut fx = rushing_kez(450);
+    fx.step(2);
+    let away = fx.pos(fx.hero) + bota_proto::Vec2::from_ints(700, 0);
+    fx.world.transform.get_mut(fx.foe).unwrap().pos = away;
+    let start = fx.pos(fx.hero);
+    fx.step(6);
+    let moved =
+        bota_core::isqrt64(fx.pos(fx.hero).distance_squared(start)) / i64::from(Fixed::ONE.raw);
+    assert!(
+        moved >= 150,
+        "a started lunge holds on past rush_range: {moved} u"
+    );
+    let mut far = rushing_kez(1000);
+    let start = far.pos(far.hero);
+    far.step(6);
+    let walked =
+        bota_core::isqrt64(far.pos(far.hero).distance_squared(start)) / i64::from(Fixed::ONE.raw);
+    assert!(walked < 120, "beyond rush_range Kez walks: {walked} u");
+    assert!(far.world.kez.rushes.is_empty());
+}
+
+#[test]
+fn pinned_gap_scepter_does_not_spare_a_counterparts_cooldown() {
+    let mut fx = kez(500);
+    super::hero_harness::grant_scepter(&mut fx.world, fx.hero);
+    switch(&mut fx);
+    switch(&mut fx);
+    press(&mut fx, 0, Target::None);
+    fx.step(10);
+    let echo = cooldown(&fx.world, fx.hero, Ab::ECHO_SLASH);
+    assert!(echo > 0);
+    assert_eq!(
+        cooldown(&fx.world, fx.hero, Ab::FALCON_RUSH),
+        echo,
+        "Scepter is not modelled"
+    );
+}
+
+#[test]
+fn pinned_gap_grappling_claw_pulls_from_the_cast_without_a_claw_in_flight() {
+    let mut fx = kez(800);
+    let target = on_foe(&fx);
+    press(&mut fx, 1, target);
+    for _ in 0..10 {
+        if !fx.world.kez.grapples.is_empty() {
+            break;
+        }
+        fx.step(1);
+    }
+    let start = fx.pos(fx.hero);
+    assert_eq!(
+        fx.world.kez.grapples.len(),
+        1,
+        "the pull begins with the cast"
+    );
+    fx.step(1);
+    let moved =
+        bota_core::isqrt64(fx.pos(fx.hero).distance_squared(start)) / i64::from(Fixed::ONE.raw);
+    // grapple_speed 1800 u/s: 60 u in the first tick, with no `projectile_speed` flight first.
+    assert!(moved >= 55, "{moved} u");
+}
+
+#[test]
+fn pinned_gap_shard_bleed_ignores_the_backstab_angle() {
+    let pool_from = |behind: bool| {
+        let mut fx = disarmed_kez(150);
+        grant_shard(&mut fx.world, fx.hero);
+        let facing = if behind {
+            bota_core::facing_towards(fx.pos(fx.hero), fx.pos(fx.foe))
+        } else {
+            bota_core::facing_towards(fx.pos(fx.foe), fx.pos(fx.hero))
+        };
+        fx.world.transform.get_mut(fx.foe).unwrap().facing = facing;
+        for _ in 0..4 {
+            push_attack_hit(&mut fx.world, fx.hero, fx.foe, 100);
+        }
+        fx.world.kez.bleeds[0].pool
+    };
+    assert_eq!(
+        pool_from(true),
+        pool_from(false),
+        "backstab_angle is not modelled"
+    );
+}

@@ -1491,6 +1491,8 @@ impl World {
                         | AbilityId::WEX
                         | AbilityId::EXORT
                         | AbilityId::INVOKE
+                        | AbilityId::SWITCH_DISCIPLINE
+                        | AbilityId::RAVENS_VEIL
                 )
             }
         };

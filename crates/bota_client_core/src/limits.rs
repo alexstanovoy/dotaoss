@@ -47,7 +47,7 @@ const _: () = {
     assert!(bota_core::ITEMS.len() <= bota_proto::MAX_SHOP_ENTRIES);
     let mut at = 0;
     while at < bota_core::HEROES.len() {
-        assert!(bota_core::HEROES[at].abilities.len() <= MAX_ABILITY_SLOTS);
+        assert!(shown_abilities(bota_core::HEROES[at].abilities) <= MAX_ABILITY_SLOTS);
         at += 1;
     }
     let mut item = 0;
@@ -64,6 +64,20 @@ const _: () = {
         item += 1;
     }
 };
+
+/// The abilities of a kit a client can see. A hidden one (an off-stance discipline's) waits in
+/// the server's ability book until a layout shows it in one of the slots the protocol bounds.
+const fn shown_abilities(kit: &[bota_proto::AbilityId]) -> usize {
+    let mut shown = 0;
+    let mut at = 0;
+    while at < kit.len() {
+        if !bota_core::ABILITIES[kit[at].0 as usize].hidden {
+            shown += 1;
+        }
+        at += 1;
+    }
+    shown
+}
 
 /// Items an item's first recipe lays out, itself and the parts of its parts
 /// included: what the client checks a shop's entries against.

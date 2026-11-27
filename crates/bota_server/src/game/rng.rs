@@ -71,6 +71,8 @@ pub enum Purpose {
     Tormentor = 28,
     /// Flagbearer slot selection for Greater Horn of Battle waves.
     GreaterHorn = 29,
+    /// Shodo Sai marks an attacked unit.
+    ShodoSai = 30,
 }
 
 /// The purposes with a stream of the match as a whole, whose draws the

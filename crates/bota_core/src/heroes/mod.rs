@@ -72,6 +72,7 @@ pub mod invoker;
 pub mod jakiro;
 pub mod juggernaut;
 pub mod keeper_of_the_light;
+pub mod kez;
 pub mod kunkka;
 pub mod largo;
 pub mod legion_commander;
@@ -285,6 +286,7 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     earth_spirit::HERO,
     visage::HERO,
     invoker::HERO,
+    kez::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

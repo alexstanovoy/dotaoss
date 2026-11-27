@@ -548,6 +548,10 @@ pub fn learn_group(id: AbilityId) -> AbilityId {
         AbilityId::ILLUMINATE_END => AbilityId::ILLUMINATE,
         AbilityId::SOLAR_BIND => AbilityId::SPIRIT_FORM,
         AbilityId::MOVE_SPIRIT | AbilityId::RETURN_SPIRIT => AbilityId::ANCESTRAL_SPIRIT,
+        AbilityId::FALCON_RUSH => AbilityId::ECHO_SLASH,
+        AbilityId::TALON_TOSS => AbilityId::GRAPPLING_CLAW,
+        AbilityId::SHODO_SAI | AbilityId::SHODO_SAI_PARRY_CANCEL => AbilityId::KAZURAI_KATANA,
+        AbilityId::RAVENS_VEIL => AbilityId::RAPTOR_DANCE,
         _ => id,
     }
 }

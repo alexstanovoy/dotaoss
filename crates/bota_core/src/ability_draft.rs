@@ -260,6 +260,10 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::SUMMON_FAMILIARS => &[AbilityId::STONE_FORM_SELF_CAST],
         AbilityId::MAGNETIZE => &[AbilityId::STONE_CALLER],
         AbilityId::INVOKE => &crate::heroes::invoker::INVOKED_SPELLS,
+        AbilityId::ECHO_SLASH => &[AbilityId::FALCON_RUSH],
+        AbilityId::GRAPPLING_CLAW => &[AbilityId::TALON_TOSS],
+        AbilityId::KAZURAI_KATANA => &[AbilityId::SHODO_SAI, AbilityId::SHODO_SAI_PARRY_CANCEL],
+        AbilityId::RAPTOR_DANCE => &[AbilityId::RAVENS_VEIL],
         _ => &[],
     }
 }
