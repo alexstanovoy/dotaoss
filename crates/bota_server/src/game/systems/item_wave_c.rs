@@ -1430,6 +1430,10 @@ impl World {
         if !self.drops_owned_items(entity) {
             return;
         }
+        debug_assert!(
+            self.inventory_role.get(entity).is_none() || self.inventory.contains(entity),
+            "a body whose bag drops on death still holds it when it falls"
+        );
         let Some(spot) = self.pos(entity) else {
             return;
         };

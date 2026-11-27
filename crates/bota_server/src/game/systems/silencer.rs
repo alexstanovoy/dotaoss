@@ -606,10 +606,15 @@ impl World {
     /// Innate Brain Drain (`silencer_brain_drain`): permanently steals Intelligence when an enemy
     /// real hero dies within aura range, killed by Silencer, or debuffed by Silencer.
     /// Must be called BEFORE `teardown_unit_combat_state` strips the victim's debuffs.
-    pub(crate) fn on_hero_death_silencer(&mut self, victim: Entity, killer: Option<Entity>) {
-        if !self.is_primary_hero(victim) {
+    pub(crate) fn on_hero_death_silencer(
+        &mut self,
+        fall: &crate::game::FallenBody,
+        killer: Option<Entity>,
+    ) {
+        if !self.is_primary_hero(fall.root) {
             return;
         }
+        let victim = fall.body;
         let Some(victim_pos) = self.pos(victim) else {
             return;
         };

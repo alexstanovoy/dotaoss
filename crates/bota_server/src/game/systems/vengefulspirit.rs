@@ -413,13 +413,14 @@ impl World {
     /// Invoked AFTER `bury_seat` so `seats[idx].respawn_left` holds the real full respawn duration.
     pub(crate) fn on_hero_death_vengefulspirit(
         &mut self,
-        fallen: Entity,
+        fall: &crate::game::FallenBody,
         killer: Option<Entity>,
         death_transform: Option<crate::game::Transform>,
     ) {
-        if !self.is_primary_hero(fallen) {
+        if !self.is_primary_hero(fall.root) {
             return;
         }
+        let fallen = fall.body;
         if self.carried_level(fallen, Ab::RETRIBUTION) > 0
             && let Some(killer) = killer.filter(|&unit| {
                 self.alive(unit) && self.is_non_illusion_hero(unit) && self.foes(fallen, unit)

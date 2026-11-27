@@ -508,18 +508,19 @@ impl World {
     /// Updates Lion's Finger of Death kill stacks and To Hell and Back innate on hero death.
     pub(crate) fn on_hero_death_lion(
         &mut self,
-        fallen: Entity,
+        fall: &crate::game::FallenBody,
         credited_hero: Option<Entity>,
         killer: Option<Entity>,
         assists_mask: u16,
     ) {
-        if !self.is_primary_hero(fallen) {
+        if !self.is_primary_hero(fall.root) {
             return;
         }
+        let fallen = fall.body;
         let Some(fallen_side) = self.team.get(fallen).copied() else {
             return;
         };
-        let fallen_slot = self.seat_of(fallen).map(|idx| self.seats[idx].slot);
+        let fallen_slot = self.seat_of(fall.root).map(|idx| self.seats[idx].slot);
         let is_foe =
             |e| self.entities.contains(e) && self.team.get(e).is_some_and(|&t| t != fallen_side);
         let mut earners: Vec<Entity> = self
@@ -550,6 +551,18 @@ impl World {
             }
         }
 
+        self.feed_to_hell_and_back(fallen_side, fallen_slot, credited_hero, assists_mask);
+    }
+
+    /// To Hell and Back: a Lion who killed or helped kill the fallen hero is buffed until it
+    /// respawns.
+    fn feed_to_hell_and_back(
+        &mut self,
+        fallen_side: Team,
+        fallen_slot: Option<SlotId>,
+        credited_hero: Option<Entity>,
+        assists_mask: u16,
+    ) {
         let lions: Vec<(Entity, SlotId)> = self
             .seats
             .iter()

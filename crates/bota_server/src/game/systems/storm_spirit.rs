@@ -602,13 +602,14 @@ impl World {
     /// on its owner's death.
     pub(crate) fn on_hero_death_storm_spirit(
         &mut self,
-        fallen: Entity,
+        fall: &crate::game::FallenBody,
         killer: Option<Entity>,
         assists: u16,
     ) {
-        if !self.is_primary_hero(fallen) {
+        if !self.is_primary_hero(fall.root) {
             return;
         }
+        let fallen = fall.body;
         let data = &STORM_SPIRIT_GALVANIZED_V;
         let aoe = self.lv_int(fallen, &data.aoe, 0);
         let loss = self.lv_int(fallen, &data.charges_per_death, 0).max(0) as u16;

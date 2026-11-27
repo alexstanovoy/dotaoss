@@ -68,10 +68,11 @@ impl BaneState {
 }
 
 impl World {
-    pub(crate) fn award_terrors(&mut self, victim: Entity, killer: Option<Entity>) {
-        if !self.is_primary_hero(victim) {
+    pub(crate) fn award_terrors(&mut self, fall: &crate::game::FallenBody, killer: Option<Entity>) {
+        if !self.is_primary_hero(fall.root) {
             return;
         }
+        let victim = fall.body;
         let immune = self.is_debuff_immune(victim);
         let mut sources: Vec<_> = self
             .modifiers

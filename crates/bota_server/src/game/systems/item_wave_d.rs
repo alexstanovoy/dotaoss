@@ -278,10 +278,11 @@ impl World {
 
     /// Grants death charges on nearby enemy hero death to the SINGLE closest active
     /// Urn of Shadows / Spirit Vessel / Essence Distiller holder on the opposing team.
-    pub(crate) fn feed_death_charges(&mut self, fallen: Entity) {
-        if !self.is_primary_hero(fallen) {
+    pub(crate) fn feed_death_charges(&mut self, fall: &crate::game::FallenBody) {
+        if !self.is_primary_hero(fall.root) {
             return;
         }
+        let fallen = fall.body;
         let Some((at, fallen_team)) = self.item_origin(fallen) else {
             return;
         };

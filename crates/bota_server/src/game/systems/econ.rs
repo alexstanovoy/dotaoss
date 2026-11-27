@@ -127,16 +127,20 @@ impl World {
         events: &mut Vec<Event>,
     ) -> i32 {
         let killer = killer.map(|unit| self.killer(unit));
-        self.pay_for_report(fallen, killer, events).0
+        let fallen = self.fallen_body(fallen, fallen, None, crate::game::DeathCause::Killed);
+        self.pay_for_report(&fallen, killer, events).0
     }
 
-    /// The same credits, with the factual components to attach to the death event.
+    /// The same credits, with the factual components to attach to the death event: the fall's
+    /// root is priced, and its experience and assist gold are shared around where its body fell.
     pub(super) fn pay_for_report(
         &mut self,
-        fallen: Entity,
+        fall: &crate::game::FallenBody,
         killer: Option<Killer>,
         events: &mut Vec<Event>,
     ) -> (i32, Option<Vec<GoldAward>>) {
+        let fallen = fall.root;
+        let at = self.pos(fall.body).or(fall.pos).unwrap_or(Vec2::ZERO);
         let credit = self.hero_credit(fallen, killer);
         let reward_source = credit
             .as_ref()
@@ -157,7 +161,6 @@ impl World {
         let Some(side) = self.team.get(fallen).copied() else {
             return (0, None);
         };
-        let at = self.pos(fallen).unwrap_or(Vec2::ZERO);
         let killer_team = killer.and_then(|killer| killer.team);
         let denied = killer_team == Some(side);
         let reward_source = if !denied
@@ -177,7 +180,7 @@ impl World {
         };
         let striker_seat = reward_source.and_then(|source| self.attributed_combat_seat(source));
         let (mut paid, awards) =
-            self.pay_death_components(fallen, reward_source, bounty, credit.as_ref(), worths);
+            self.pay_death_components((fallen, at), reward_source, bounty, credit.as_ref(), worths);
         if bounty.team > 0 {
             let earners = team_bounty_earners(side, killer_team);
             paid += self.pay_team_bounty(earners, denied, bounty.team, striker_seat);
@@ -233,14 +236,13 @@ impl World {
     /// contribution ledger is spent by the scoreboard's assist stage.
     fn pay_death_components(
         &mut self,
-        fallen: Entity,
+        (fallen, at): (Entity, Vec2),
         killer: Option<Killer>,
         bounty: Bounty,
         credit: Option<&HeroCredit>,
         worths: Option<Worths>,
     ) -> (i32, Option<Vec<GoldAward>>) {
         let side = *self.team.get(fallen).expect("a priced fall has a side");
-        let at = self.pos(fallen).unwrap_or(Vec2::ZERO);
         let denied = killer.and_then(|killer| killer.team) == Some(side);
         let striker_seat = killer.and_then(|killer| self.attributed_combat_seat(killer));
         let detailed = !denied && (credit.is_some() || bounty.bonus > 0);

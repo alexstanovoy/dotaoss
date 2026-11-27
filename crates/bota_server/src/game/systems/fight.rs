@@ -2,14 +2,50 @@
 //! has fallen.
 
 use bota_core::{MAP2_ID, kind_def, respawn_wait, rules};
-use bota_proto::{EventKind, Fixed, Team, UnitKind, Vec2};
+use bota_proto::{EventKind, Fixed, GoldAward, Team, UnitKind, Vec2};
 
 use crate::game::{
-    Entity, Event, EventVisibility, ItemStack, Landed, Missed, RespawnSpot, UnitOrder, World,
-    wire_id,
+    Entity, Event, EventVisibility, HeroBodyRole, ItemStack, Landed, Missed, RespawnSpot,
+    UnitOrder, World, wire_id,
 };
 
 use super::neutral_crafting::CampKillCredit;
+
+/// How a body left the fight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DeathCause {
+    /// Brought down by a blow, or when the Wraith Delay that held it off ran out.
+    Killed,
+    /// Its time ran out (a Tempest Double): no bounty, no credit, no announcement, and what it
+    /// cast runs its course.
+    Expired,
+}
+
+/// One fall as it stood before anything was settled: the body that took the blow, with its
+/// place, modifiers and bag still on it, and the root whose death the fall is (a linked group's
+/// main, a substituted original, or the body itself).
+///
+/// What reads the victim (Duel, Finger of Death, Flesh Heap, the experience centre, the drops)
+/// reads `body`; what a fall credits once (the scoreboard, the bounty, the announcement, the
+/// permanent kill stacks of a seat's hero) goes by `root`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FallenBody {
+    pub body: Entity,
+    pub root: Entity,
+    /// Where `body` fell.
+    pub pos: Option<Vec2>,
+    pub killer: Option<Entity>,
+    pub role: Option<HeroBodyRole>,
+    pub cause: DeathCause,
+}
+
+impl FallenBody {
+    /// The body that fell, then its root when that is another.
+    fn bodies(&self) -> impl Iterator<Item = Entity> + use<> {
+        let root = (self.root != self.body).then_some(self.root);
+        std::iter::once(self.body).chain(root)
+    }
+}
 
 impl World {
     /// An instant kill by HP removal: no damage, mitigation or damage
@@ -149,9 +185,27 @@ impl World {
         }
     }
 
+    /// The fall of `body` as it stands now, credited to `root`.
+    pub(crate) fn fallen_body(
+        &self,
+        body: Entity,
+        root: Entity,
+        killer: Option<Entity>,
+        cause: DeathCause,
+    ) -> FallenBody {
+        FallenBody {
+            body,
+            root,
+            pos: self.pos(body),
+            killer,
+            role: self.hero_body_role.get(body).copied(),
+            cause,
+        }
+    }
+
     /// Clears away what has fallen and tells who may know.
     pub fn bury(&mut self, fallen: Vec<(Entity, Option<Entity>)>, events: &mut Vec<Event>) {
-        self.settle_bear_falls(&fallen);
+        let fallen = self.hold_linked_wraiths(fallen);
         let prepared = self.prepare_specialist_deaths(fallen);
         self.bury_reported(prepared.reports, events);
         // Keep the retired bodies available as credited damage sources until settlement ends.
@@ -160,13 +214,14 @@ impl World {
         }
     }
 
-    fn bury_reported(&mut self, fallen: Vec<(Entity, Option<Entity>)>, events: &mut Vec<Event>) {
+    fn bury_reported(&mut self, fallen: Vec<FallenBody>, events: &mut Vec<Event>) {
         // A killer can fall in the same batch. Capture its attribution and who saw each
         // fall while all the participants still have their component rows.
         let falls: Vec<_> = fallen
             .into_iter()
-            .map(|(entity, killer)| {
-                let killer = killer.map(|unit| self.killer(unit));
+            .map(|fallen| {
+                let entity = fallen.root;
+                let killer = fallen.killer.map(|unit| self.killer(unit));
                 let told = self.told_of_fall(entity, killer);
                 let camp = self
                     .camp_home
@@ -179,19 +234,20 @@ impl World {
                             killer.and_then(|killer| self.camp_kill_credit(killer)),
                         )
                     });
-                (entity, killer, told, camp)
+                (fallen, killer, told, camp)
             })
             .collect();
         let mut structure_fell = false;
         let mut tower_losses = [false; 2];
         let mut barracks_losses = [false; 2];
         let mut neutral_camp_kills: Vec<(u8, Option<CampKillCredit>)> = Vec::new();
-        for (entity, killer, told, camp) in falls {
+        for (fallen, killer, told, camp) in falls {
+            let entity = fallen.root;
             if !self.entities.contains(entity) {
                 continue;
             }
             let killer_entity = killer.map(|killer| killer.entity);
-            self.remember_supernova_killer(entity, killer_entity);
+            self.remember_supernova_killer(fallen.body, killer_entity);
             if self.bury_ground_item(entity, killer, events) {
                 continue;
             }
@@ -200,17 +256,11 @@ impl World {
             {
                 continue;
             }
-            if let Some((camp, credit)) = camp {
-                if let Some(entry) = neutral_camp_kills.iter_mut().find(|(c, _)| *c == camp) {
-                    if entry.1.is_none() {
-                        entry.1 = credit;
-                    }
-                } else {
-                    neutral_camp_kills.push((camp, credit));
-                }
+            if let Some(camp) = camp {
+                note_camp_kill(&mut neutral_camp_kills, camp);
             }
             self.refresh_glyph_for(entity);
-            if let Some((kind, side)) = self.bury_entity(entity, killer, told, events) {
+            if let Some((kind, side)) = self.bury_entity(&fallen, killer, told, events) {
                 structure_fell = true;
                 if kind == UnitKind::Tower {
                     self.pugna.destroyed_towers = self.pugna.destroyed_towers.saturating_add(1);
@@ -260,7 +310,8 @@ impl World {
         if undecided && let Some(ancient) = self.ancient_lost_with_map2() {
             // Dota's 1v1 ends as a game does: the loser's Ancient is destroyed.
             let told = self.told_of_fall(ancient, None);
-            structure_fell |= self.bury_entity(ancient, None, told, events).is_some();
+            let fallen = self.fallen_body(ancient, ancient, None, DeathCause::Killed);
+            structure_fell |= self.bury_entity(&fallen, None, told, events).is_some();
         }
         if structure_fell {
             self.lay_passability();
@@ -365,90 +416,30 @@ impl World {
 
     fn bury_entity(
         &mut self,
-        entity: Entity,
+        fallen: &FallenBody,
         killer: Option<Killer>,
         told: Told,
         events: &mut Vec<Event>,
     ) -> Option<(UnitKind, Team)> {
-        assert!(self.entities.contains(entity));
-        let scythe = self.reapers_scythe_override(entity);
-        let curse_killer = self.winters_curse_override(entity);
-        let replacement = scythe.map(|(necro, _)| necro).or(curse_killer);
-        let attribution = match (replacement, killer) {
-            (Some(unit), Some(saved)) if unit == saved.entity => Some(saved),
-            (Some(unit), _) => Some(self.killer(unit)),
-            (None, saved) => saved,
-        };
-        let credited_hero = self.credited_hero(entity, attribution);
-        let was_broken = self.broken(entity);
-        let killer_team = attribution.and_then(|killer| killer.team);
-        let killer = attribution.map(|killer| killer.entity);
-        self.award_terrors(entity, credited_hero.or(killer));
-        self.on_unit_death_legion_commander(entity);
-        self.on_unit_death_drow_ranger(entity);
-        self.on_hero_death_muerta(entity, credited_hero.or(killer));
-        if let Some(k) = credited_hero.or(killer) {
-            self.on_kill_goblins_greed(k, entity);
-        }
-        self.on_unit_death_windrunner(entity);
-        self.on_unit_death_life_stealer(entity, killer);
-        self.on_death_sand_king(entity);
-        self.on_hero_death_silencer(entity, credited_hero.or(killer));
-        self.teardown_unit_combat_state(entity, crate::game::TeardownReason::Death);
-        self.drop_rapiers_on_death(entity);
-        self.on_death_maledict_spread(entity);
-        self.on_death_drop_gem(entity);
-        self.shatter_crystal_clone(entity);
-        self.carry_fights_on(entity);
-        self.death_throes(entity, was_broken);
-        self.bury_lair(entity, killer_team);
-        self.bury_tormentor(entity, killer_team);
-        self.feed_flesh_heaps(entity, credited_hero);
-        self.feed_death_charges(entity);
-        // Necromastery follows the physical OnDeath attacker; Flesh Heap follows credit.
-        self.feed_souls(entity, killer);
-        if let Some(k) = killer {
-            self.clear_battle_hunger_on_kill(k);
-            self.on_kill_slugger(k, entity);
-            self.on_kill_marci(k, entity);
-        }
-        self.on_death_necrophos(entity, killer, scythe);
-        self.on_death_sniper(entity, killer);
-        self.on_unit_death_wraith_king(entity, attribution);
-        self.on_death_lich(entity, killer);
-        self.on_unit_death_mars(entity);
-        self.on_death_undying(entity);
-        self.on_unit_death_warlock(entity);
-        self.on_unit_death_bloodseeker(entity, killer);
-        self.on_death_underlord(entity);
-        self.on_death_ember_spirit(entity, killer);
-        self.on_unit_death_broodmother(entity, killer);
-        self.on_unit_death_kotl(entity);
-        self.on_unit_death_elder_titan(entity);
-        self.on_hero_death_ringmaster(entity);
+        assert!(self.entities.contains(fallen.root));
+        debug_assert_eq!(fallen.cause, DeathCause::Killed);
+        let credit = self.credit_of_fall(fallen, killer);
+        self.feel_fall_before_pay(fallen, &credit);
+        let entity = fallen.root;
         let kind = self.kind.get(entity).copied();
         let side = self.team.get(entity).copied();
-        let denied = killer_team.is_some_and(|team| Some(team) == side);
-        let (paid, awards) = self.pay_for_report(entity, attribution, events);
-        let assists = self.credit_assists(entity, credited_hero.or(killer));
-        self.on_hero_death_lion(entity, credited_hero, killer, assists);
-        self.on_hero_death_item_wave_b(entity, credited_hero, killer, assists);
-        self.on_hero_death_tidehunter(entity, credited_hero, killer);
-        self.on_hero_death_slark(entity, credited_hero.or(killer));
-        self.on_hero_death_phantom_assassin(entity, credited_hero.or(killer));
-        self.wave5a.clear_for(entity);
-        self.on_hero_death_storm_spirit(entity, credited_hero.or(killer), assists);
-        self.on_hero_death_neutral(entity, credited_hero, assists);
+        let denied = credit.killer_team.is_some_and(|team| Some(team) == side);
+        let (paid, awards, assists) = self.pay_for_fall(fallen, &credit, events);
         events.push(Event::Fact {
             kind: EventKind::Died {
                 unit: wire_id(entity),
-                killer: killer.map(wire_id),
+                killer: credit.killer.map(wire_id),
                 denied,
                 gold: 0,
                 bounty: Some(paid),
                 assists,
                 awards: awards.map(Box::new),
-                credited_hero: credited_hero.map(|hero| Box::new(wire_id(hero))),
+                credited_hero: credit.credited_hero.map(|hero| Box::new(wire_id(hero))),
             },
             visible_to: told.fall,
             gold_hidden_from: if self.seat_of(entity).is_some() {
@@ -456,7 +447,8 @@ impl World {
             } else {
                 // NPC kills still award private team income. Without a playing-side
                 // killer (an environmental or neutral kill), the fallen side earns none.
-                killer_team
+                credit
+                    .killer_team
                     .filter(|team| *team != Team::Neutral)
                     .map(other_side)
                     .or(side)
@@ -465,33 +457,170 @@ impl World {
         });
         let structure = kind.zip(side).filter(|(kind, _)| kind_def(*kind).structure);
         if let Some((kind, side)) = structure {
-            events.push(Event::Fact {
-                kind: EventKind::StructureDestroyed {
-                    unit: wire_id(entity),
-                    team: side,
-                    kind,
-                    lane: self.lane.get(entity).map(|lane| lane.0),
-                    tier: self.tier.get(entity).map(|tier| tier.0),
-                    ranged: self.rax.get(entity).map(|rax| rax.ranged),
-                },
-                visible_to: EventVisibility::Everyone,
-                gold_hidden_from: None,
-                source_told_to: EventVisibility::Everyone,
-            });
-            if self.map.id != MAP2_ID
-                && self.winner.is_none()
-                && (kind == UnitKind::Ancient
-                    || (self.map.tower_ends_it && kind == UnitKind::Tower))
-            {
-                self.winner = Some(other_side(side));
-            }
+            self.announce_structure_fall(entity, kind, side, events);
         }
-        let death_transform = self.transform.get(entity).copied();
-        self.bury_seat(entity, killer_team.filter(|_| killer != Some(entity)));
-        self.on_hero_death_vengefulspirit(entity, credited_hero.or(killer), death_transform);
-        if let Some(index) = credited_hero.and_then(|k| self.seat_of(k))
-            && kind == Some(UnitKind::Hero)
-            && !denied
+        self.lay_fallen_down(fallen, &credit, kind == Some(UnitKind::Hero) && !denied);
+        structure
+    }
+
+    /// Who a fall is credited to: Reaper's Scythe and Winter's Curse take the kill over, and a
+    /// seat's hero falling credits a hero.
+    fn credit_of_fall(&self, fallen: &FallenBody, killer: Option<Killer>) -> FallCredit {
+        let scythe = self.reapers_scythe_override(fallen.body);
+        let curse_killer = self.winters_curse_override(fallen.body);
+        let replacement = scythe.map(|(necro, _)| necro).or(curse_killer);
+        let attribution = match (replacement, killer) {
+            (Some(unit), Some(saved)) if unit == saved.entity => Some(saved),
+            (Some(unit), _) => Some(self.killer(unit)),
+            (None, saved) => saved,
+        };
+        FallCredit {
+            scythe,
+            attribution,
+            credited_hero: self.credited_hero(fallen.root, attribution),
+            killer_team: attribution.and_then(|killer| killer.team),
+            killer: attribution.map(|killer| killer.entity),
+        }
+    }
+
+    /// What answers to the fall before its bounty is paid, on the body that took the blow with
+    /// its place, modifiers and bag intact; a linked root lies down beside it.
+    fn feel_fall_before_pay(&mut self, fallen: &FallenBody, credit: &FallCredit) {
+        let body = fallen.body;
+        let was_broken = self.broken(body);
+        let (credited_hero, killer) = (credit.credited_hero, credit.killer);
+        self.award_terrors(fallen, credited_hero.or(killer));
+        self.on_unit_death_legion_commander(body);
+        self.on_unit_death_drow_ranger(body);
+        self.on_hero_death_muerta(fallen, credited_hero.or(killer));
+        if let Some(k) = credited_hero.or(killer) {
+            self.on_kill_goblins_greed(k, body);
+        }
+        self.on_unit_death_windrunner(body);
+        self.on_unit_death_life_stealer(fallen, killer);
+        self.on_death_sand_king(body);
+        self.on_hero_death_silencer(fallen, credited_hero.or(killer));
+        self.teardown_unit_combat_state(fallen.root, crate::game::TeardownReason::Death);
+        self.drop_owned_on_death(fallen);
+        self.shatter_crystal_clone(body);
+        for unit in fallen.bodies() {
+            self.carry_fights_on(unit);
+        }
+        self.death_throes(body, was_broken);
+        self.bury_lair(body, credit.killer_team);
+        self.bury_tormentor(body, credit.killer_team);
+        self.feed_flesh_heaps(fallen, credited_hero);
+        self.feed_death_charges(fallen);
+        // Necromastery follows the physical OnDeath attacker; Flesh Heap follows credit.
+        self.feed_souls(body, killer);
+        if let Some(k) = killer {
+            self.clear_battle_hunger_on_kill(k);
+            self.on_kill_slugger(k, body);
+            self.on_kill_marci(k, body);
+        }
+        self.feel_fall_by_kits(fallen, credit);
+    }
+
+    /// The fall's Rapier and Gem drop where each carrier fell, Maledict spreads from the body,
+    /// and only then does a Spirit Bear's bag go to its druid's keeping.
+    fn drop_owned_on_death(&mut self, fallen: &FallenBody) {
+        for unit in fallen.bodies() {
+            self.drop_rapiers_on_death(unit);
+        }
+        self.on_death_maledict_spread(fallen.body);
+        for unit in fallen.bodies() {
+            self.on_death_drop_gem(unit);
+        }
+        self.settle_bear_fall(fallen.body);
+    }
+
+    /// The kits' own answers to a unit falling, on the body that fell.
+    fn feel_fall_by_kits(&mut self, fallen: &FallenBody, credit: &FallCredit) {
+        let (body, killer) = (fallen.body, credit.killer);
+        self.on_death_necrophos(fallen, killer, credit.scythe);
+        self.on_death_sniper(body, killer);
+        self.on_unit_death_wraith_king(body, credit.attribution);
+        self.on_death_lich(body, killer);
+        self.on_unit_death_mars(fallen);
+        self.on_death_undying(body);
+        self.on_unit_death_warlock(body);
+        self.on_unit_death_bloodseeker(body, killer);
+        self.on_death_underlord(body);
+        self.on_death_ember_spirit(body, killer);
+        self.on_unit_death_broodmother(body, killer);
+        self.on_unit_death_kotl(body);
+        self.on_unit_death_elder_titan(body);
+        self.on_hero_death_ringmaster(body);
+    }
+
+    /// The bounty and experience of a fall, centred where its body fell, its assists, and what
+    /// feeds on a seat's hero's death once paid. Answers the bounty, its awards and the assists.
+    fn pay_for_fall(
+        &mut self,
+        fallen: &FallenBody,
+        credit: &FallCredit,
+        events: &mut Vec<Event>,
+    ) -> (i32, Option<Vec<GoldAward>>, u16) {
+        let (credited_hero, killer) = (credit.credited_hero, credit.killer);
+        let (paid, awards) = self.pay_for_report(fallen, credit.attribution, events);
+        let assists = self.credit_assists(fallen.root, credited_hero.or(killer));
+        self.on_hero_death_lion(fallen, credited_hero, killer, assists);
+        self.on_hero_death_item_wave_b(fallen, credited_hero, killer, assists);
+        self.on_hero_death_tidehunter(fallen, credited_hero, killer);
+        self.on_hero_death_slark(fallen, credited_hero.or(killer));
+        self.on_hero_death_phantom_assassin(fallen, credited_hero.or(killer));
+        for unit in fallen.bodies() {
+            self.wave5a.clear_for(unit);
+        }
+        self.on_hero_death_storm_spirit(fallen, credited_hero.or(killer), assists);
+        self.on_hero_death_neutral(fallen.body, credited_hero, assists);
+        (paid, awards, assists)
+    }
+
+    fn announce_structure_fall(
+        &mut self,
+        entity: Entity,
+        kind: UnitKind,
+        side: Team,
+        events: &mut Vec<Event>,
+    ) {
+        events.push(Event::Fact {
+            kind: EventKind::StructureDestroyed {
+                unit: wire_id(entity),
+                team: side,
+                kind,
+                lane: self.lane.get(entity).map(|lane| lane.0),
+                tier: self.tier.get(entity).map(|tier| tier.0),
+                ranged: self.rax.get(entity).map(|rax| rax.ranged),
+            },
+            visible_to: EventVisibility::Everyone,
+            gold_hidden_from: None,
+            source_told_to: EventVisibility::Everyone,
+        });
+        if self.map.id != MAP2_ID
+            && self.winner.is_none()
+            && (kind == UnitKind::Ancient || (self.map.tower_ends_it && kind == UnitKind::Tower))
+        {
+            self.winner = Some(other_side(side));
+        }
+    }
+
+    /// The root lies down for its seat (or leaves, when it holds none), and the kill is counted
+    /// once.
+    fn lay_fallen_down(&mut self, fallen: &FallenBody, credit: &FallCredit, counts_kill: bool) {
+        let entity = fallen.root;
+        let death_transform = self.transform.get(fallen.body).copied();
+        self.bury_seat(
+            entity,
+            credit.killer_team.filter(|_| credit.killer != Some(entity)),
+        );
+        self.on_hero_death_vengefulspirit(
+            fallen,
+            credit.credited_hero.or(credit.killer),
+            death_transform,
+        );
+        if let Some(index) = credit.credited_hero.and_then(|k| self.seat_of(k))
+            && counts_kill
         {
             self.seats[index].kills += 1;
         }
@@ -501,7 +630,6 @@ impl World {
             self.despawn(entity);
             assert!(!self.entities.contains(entity));
         }
-        structure
     }
 
     /// Credits an assist to each enemy hero that hurt a fallen hero within the window before it
@@ -683,6 +811,9 @@ impl World {
 
     /// Finalizes a hero death when Vampiric Spirit's Wraith Delay expires, crediting the original
     /// killer and bypassing Reincarnation / Aegis / Wraith Delay ("Cannot reincarnate after being a Wraith").
+    ///
+    /// A linked body falls with its whole group: Wraith Delay on any Meepo ends in every
+    /// Meepo's death, for one kill.
     pub(crate) fn bury_wraith_expired(&mut self, entity: Entity, killer: Option<Entity>) {
         if !self.entities.contains(entity) {
             return;
@@ -690,14 +821,37 @@ impl World {
         if let Some(hp) = self.health.get_mut(entity) {
             hp.hp = Fixed::ZERO;
         }
-        let fallen = [(entity, killer)];
+        let fallen = vec![(entity, killer)];
         self.avenge(&fallen);
-        let killer = killer.map(|unit| self.killer(unit));
-        let told = self.told_of_fall(entity, killer);
-        self.refresh_glyph_for(entity);
+        let prepared = self.prepare_specialist_deaths(fallen);
         let mut events = Vec::new();
-        self.bury_entity(entity, killer, told, &mut events);
+        for fallen in prepared.reports {
+            if !self.entities.contains(fallen.root) {
+                continue;
+            }
+            let killer = fallen.killer.map(|unit| self.killer(unit));
+            let told = self.told_of_fall(fallen.root, killer);
+            self.refresh_glyph_for(fallen.root);
+            self.bury_entity(&fallen, killer, told, &mut events);
+        }
         self.events.extend(events);
+        for body in prepared.retired {
+            self.despawn(body);
+        }
+    }
+
+    /// Settles a body whose time ran out ([`DeathCause::Expired`]): no bounty, no kill credit
+    /// and no announcement. A Tempest Double hands what it cast to its main hero first, so its
+    /// Magnetic Fields, Spark Wraiths and Fluxes run their course.
+    pub(crate) fn bury_expired(&mut self, fallen: FallenBody) {
+        debug_assert_eq!(fallen.cause, DeathCause::Expired);
+        if let Some(HeroBodyRole::TempestDouble { main, .. }) = fallen.role
+            && self.entities.contains(main)
+        {
+            self.hand_double_spells_to(fallen.body, main);
+        }
+        self.carry_fights_on(fallen.body);
+        self.despawn(fallen.body);
     }
 
     pub(crate) fn map2_finished(&self) -> bool {
@@ -734,6 +888,15 @@ pub(super) struct Killer {
     combat_owner: Option<bota_proto::SlotId>,
 }
 
+/// Who one fall is credited to, worked out once before any of it is settled.
+struct FallCredit {
+    scythe: Option<(Entity, u8)>,
+    attribution: Option<Killer>,
+    credited_hero: Option<Entity>,
+    killer_team: Option<Team>,
+    killer: Option<Entity>,
+}
+
 /// Who learns of one fall.
 #[derive(Clone, Copy)]
 struct Told {
@@ -741,6 +904,18 @@ struct Told {
     fall: EventVisibility,
     /// The sides told who brought it down.
     killer: EventVisibility,
+}
+
+/// Counts a neutral camp's fall once, keeping the first credit any of its creeps gave.
+fn note_camp_kill(
+    kills: &mut Vec<(u8, Option<CampKillCredit>)>,
+    (camp, credit): (u8, Option<CampKillCredit>),
+) {
+    match kills.iter_mut().find(|(held, _)| *held == camp) {
+        Some(entry) if entry.1.is_none() => entry.1 = credit,
+        Some(_) => {}
+        None => kills.push((camp, credit)),
+    }
 }
 
 /// The side that is not this one.

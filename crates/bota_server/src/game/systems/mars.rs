@@ -865,10 +865,11 @@ impl World {
     /// Aghanim's Scepter Arena of Blood: when an enemy hero dies inside an active formed Arena,
     /// restores 35% max HP and max Mana to Mars and allied heroes inside and grants them a
     /// stacking 20s +45% attack damage buff.
-    pub(crate) fn on_unit_death_mars(&mut self, fallen: Entity) {
-        if !self.is_primary_hero(fallen) {
+    pub(crate) fn on_unit_death_mars(&mut self, fall: &crate::game::FallenBody) {
+        if !self.is_primary_hero(fall.root) {
             return;
         }
+        let fallen = fall.body;
         let (Some(fpos), Some(fteam)) = (self.pos(fallen), self.team.get(fallen).copied()) else {
             return;
         };
@@ -901,53 +902,65 @@ impl World {
             }
         }
         for (ally, owner, ticks, dmg_pct, heal_pct) in grants {
-            if heal_pct > 0
-                && let Some(st) = self.stats.get(ally).copied()
-            {
-                let hp_restore = Fixed {
-                    raw: (i64::from(st.max_hp.raw) * i64::from(heal_pct) / 100) as i32,
-                };
-                let healed = super::restoration::heal_from(
-                    Some(owner),
-                    ally,
-                    hp_restore,
-                    None,
-                    &self.stats,
-                    &mut self.health,
-                    &mut self.modifiers,
-                );
-                if healed > Fixed::ZERO {
-                    self.tell_healed(
-                        (owner, Inflictor::Ability(Ab::ARENA_OF_BLOOD)),
-                        ally,
-                        healed.to_int(),
-                        0,
-                    );
-                }
-                let mana_restore = Fixed {
-                    raw: (i64::from(st.max_mana.raw) * i64::from(heal_pct) / 100) as i32,
-                };
-                if let Some(pool) = self.mana.get_mut(ally) {
-                    pool.restore(mana_restore, st.max_mana);
-                }
-            }
-            self.apply_ability_stat_mod(
-                ally,
-                Mk::StatMod {
-                    effect: Ef::MARS_ARENA_KILL_BUFF,
-                    dispel: CoreDispel::Basic,
-                    stackable: true,
-                    delta: StatDelta {
-                        damage_pct: dmg_pct,
-                        ..StatDelta::ZERO
-                    },
-                    flags: ModFlags::NONE,
-                },
-                Some(owner),
-                Ab::ARENA_OF_BLOOD,
-                Some(ticks),
-            );
+            self.grant_arena_kill_buff(ally, owner, ticks, (dmg_pct, heal_pct));
         }
+    }
+
+    /// Scepter Arena of Blood's reward for an enemy hero dying inside: `heal_pct` of `ally`'s
+    /// health and mana, and the stacking `dmg_pct` attack damage buff.
+    fn grant_arena_kill_buff(
+        &mut self,
+        ally: Entity,
+        owner: Entity,
+        ticks: u32,
+        (dmg_pct, heal_pct): (i16, i16),
+    ) {
+        if heal_pct > 0
+            && let Some(st) = self.stats.get(ally).copied()
+        {
+            let hp_restore = Fixed {
+                raw: (i64::from(st.max_hp.raw) * i64::from(heal_pct) / 100) as i32,
+            };
+            let healed = super::restoration::heal_from(
+                Some(owner),
+                ally,
+                hp_restore,
+                None,
+                &self.stats,
+                &mut self.health,
+                &mut self.modifiers,
+            );
+            if healed > Fixed::ZERO {
+                self.tell_healed(
+                    (owner, Inflictor::Ability(Ab::ARENA_OF_BLOOD)),
+                    ally,
+                    healed.to_int(),
+                    0,
+                );
+            }
+            let mana_restore = Fixed {
+                raw: (i64::from(st.max_mana.raw) * i64::from(heal_pct) / 100) as i32,
+            };
+            if let Some(pool) = self.mana.get_mut(ally) {
+                pool.restore(mana_restore, st.max_mana);
+            }
+        }
+        self.apply_ability_stat_mod(
+            ally,
+            Mk::StatMod {
+                effect: Ef::MARS_ARENA_KILL_BUFF,
+                dispel: CoreDispel::Basic,
+                stackable: true,
+                delta: StatDelta {
+                    damage_pct: dmg_pct,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::NONE,
+            },
+            Some(owner),
+            Ab::ARENA_OF_BLOOD,
+            Some(ticks),
+        );
     }
 
     /// Innate — Dauntless: grants bonus HP regeneration when outnumbered by enemy heroes within

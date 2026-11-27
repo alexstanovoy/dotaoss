@@ -7,7 +7,8 @@ use crate::engine::{Specimen, StateHash};
 
 const MAX_SUBSTITUTION_TICKS: u32 = 60 * rules::TICKS_PER_SECOND;
 use crate::game::{
-    BAG_SLOTS, Entity, Event, Inventory, ItemStack, PseudoRandom, TeardownReason, Transform, World,
+    BAG_SLOTS, DeathCause, Entity, Event, FallenBody, Inventory, ItemStack, PseudoRandom,
+    TeardownReason, Transform, World,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -225,7 +226,9 @@ impl SpecialistState {
 }
 
 pub(crate) struct PreparedDeaths {
-    pub reports: Vec<(Entity, Option<Entity>)>,
+    /// One fall a root, each as its body stood before the linked group or the substitution was
+    /// settled.
+    pub reports: Vec<FallenBody>,
     pub retired: Vec<Entity>,
 }
 
@@ -561,8 +564,12 @@ impl World {
         fallen: Vec<(Entity, Option<Entity>)>,
     ) -> PreparedDeaths {
         if self.specialist.death_groups.is_empty() && self.specialist.substitutions.is_empty() {
+            let reports = fallen
+                .into_iter()
+                .map(|(unit, killer)| self.fallen_body(unit, unit, killer, DeathCause::Killed))
+                .collect();
             return PreparedDeaths {
-                reports: fallen,
+                reports,
                 retired: Vec::new(),
             };
         }
@@ -575,6 +582,7 @@ impl World {
             if prepared.retired.contains(&unit) || settled_roots.contains(&unit) {
                 continue;
             }
+            let snapshot = self.fallen_body(unit, unit, killer, DeathCause::Killed);
             let Some(victim) = self.substitution_casualty(unit, &mut prepared.retired) else {
                 continue;
             };
@@ -585,9 +593,43 @@ impl World {
             if let Some(root) = main.or((victim != unit).then_some(victim)) {
                 settled_roots.push(root);
             }
-            prepared.reports.push((main.unwrap_or(victim), killer));
+            prepared.reports.push(FallenBody {
+                root: main.unwrap_or(victim),
+                ..snapshot
+            });
         }
         prepared
+    }
+
+    /// Holds a lethal blow on a linked body (a Meepo) in Wraith Delay before its group is
+    /// settled, so the group lives on with it and dies with it when the delay runs out. A root
+    /// that would reincarnate does so instead, as Aegis and Reincarnation come first.
+    pub(crate) fn hold_linked_wraiths(
+        &mut self,
+        fallen: Vec<(Entity, Option<Entity>)>,
+    ) -> Vec<(Entity, Option<Entity>)> {
+        if self.specialist.death_groups.is_empty() {
+            return fallen;
+        }
+        let mut unheld = Vec::with_capacity(fallen.len());
+        for (unit, killer) in fallen {
+            let held = self.linked_root(unit).is_some_and(|root| {
+                !self.reincarnation_ready(root) && self.try_wraith_delay(unit, root, killer)
+            });
+            if !held {
+                unheld.push((unit, killer));
+            }
+        }
+        unheld
+    }
+
+    /// The main of the linked group `unit` lives and dies with.
+    fn linked_root(&self, unit: Entity) -> Option<Entity> {
+        self.specialist
+            .death_groups
+            .iter()
+            .find(|(_, group)| group.main == unit || group.members.contains(&unit))
+            .map(|(_, group)| group.main)
     }
 
     /// A lethal clone hit dissolves the group and despawns the clones even when Aegis revives the main. The hero kit can recreate them.

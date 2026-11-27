@@ -1,23 +1,18 @@
 //! Passive reincarnation and item-expiry recovery, selected by catalogue rules.
 use crate::game::{Entity, Modifier, World};
 use bota_core::{ModifierKind, item_def, rules};
-use bota_proto::ItemId;
+use bota_proto::{ItemId, Vec2};
 
 impl World {
-    pub(crate) fn begin_reincarnation(&mut self, unit: Entity) -> bool {
-        if self.try_wk_reincarnation(unit) {
-            return true;
-        }
-        let Some(seat) = self.seat_of(unit) else {
-            return false;
-        };
+    /// The reincarnating item (Aegis) that would bring `unit` back now: its seat, place, slot
+    /// and the wait before it stands.
+    pub(crate) fn reincarnation_item(&self, unit: Entity) -> Option<(usize, Vec2, usize, u32)> {
+        let seat = self.seat_of(unit)?;
         if self.wears_illusion(unit) {
-            return false;
+            return None;
         }
-        let Some(at) = self.pos(unit) else {
-            return false;
-        };
-        let Some((slot, delay)) = self.inventory.get(unit).and_then(|bag| {
+        let at = self.pos(unit)?;
+        let (slot, delay) = self.inventory.get(unit).and_then(|bag| {
             bag.slots
                 .iter()
                 .take(rules::INVENTORY_SLOTS)
@@ -26,7 +21,15 @@ impl World {
                     let stack = stack.as_ref()?;
                     Some((slot, item_def(stack.id)?.reincarnation?))
                 })
-        }) else {
+        })?;
+        Some((seat, at, slot, delay))
+    }
+
+    pub(crate) fn begin_reincarnation(&mut self, unit: Entity) -> bool {
+        if self.try_wk_reincarnation(unit) {
+            return true;
+        }
+        let Some((seat, at, slot, delay)) = self.reincarnation_item(unit) else {
             return false;
         };
         let item = self.inventory.get_mut(unit).expect("bag").slots[slot]

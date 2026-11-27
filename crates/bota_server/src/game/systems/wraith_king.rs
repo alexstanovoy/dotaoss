@@ -478,9 +478,20 @@ impl World {
             self.ensure_stats(entity);
             return true;
         }
+        self.try_wraith_delay(entity, entity, killer)
+    }
 
-        // 2. Vampiric Spirit Wraith Delay on lethal damage when Reincarnation/Aegis did not fire.
-        if !self.is_primary_hero(entity) || self.has_wraith_delay(entity) {
+    /// Vampiric Spirit's Wraith Delay on a lethal blow to `entity` that Reincarnation and Aegis
+    /// let through: on Wraith King, or on an ally in his Scepter aura. Only a fall that is a
+    /// seat's hero's death, `root` (a Meepo clone's is its main's), is held; a Tempest Double's
+    /// is not.
+    pub(crate) fn try_wraith_delay(
+        &mut self,
+        entity: Entity,
+        root: Entity,
+        killer: Option<Entity>,
+    ) -> bool {
+        if !self.is_primary_hero(root) || self.has_wraith_delay(entity) {
             return false;
         }
         let wk_source = if self.carried_level(entity, Ab::VAMPIRIC_SPIRIT) > 0
@@ -530,30 +541,36 @@ impl World {
         true
     }
 
-    /// Passive Reincarnation trigger on lethal damage (runs before Aegis and before Wraith Delay).
-    pub(crate) fn try_wk_reincarnation(&mut self, unit: Entity) -> bool {
-        let Some(seat) = self.seat_of(unit) else {
-            return false;
-        };
+    /// Where Reincarnation would bring `unit` back from a lethal blow now: its seat, place,
+    /// book slot, rank and mana cost.
+    fn wk_reincarnation_ready(&self, unit: Entity) -> Option<(usize, Vec2, usize, u8, i32)> {
+        let seat = self.seat_of(unit)?;
         if self.wears_illusion(unit) || self.has_wraith_delay(unit) {
-            return false;
+            return None;
         }
-        let Some(at) = self.pos(unit) else {
-            return false;
-        };
-        let Some((slot_idx, level)) = self.abilities.get(unit).and_then(|b| {
+        let at = self.pos(unit)?;
+        let (slot_idx, level) = self.abilities.get(unit).and_then(|b| {
             b.slots
                 .iter()
                 .enumerate()
                 .find(|(_, s)| s.id == Ab::REINCARNATION && s.level > 0 && s.cooldown == 0)
                 .map(|(i, s)| (i, s.level))
-        }) else {
+        })?;
+        let cost = self.ability_mana_cost(unit, Ab::REINCARNATION, level);
+        (self.mana.get(unit).map_or(0, |m| m.mana.to_int()) >= cost)
+            .then_some((seat, at, slot_idx, level, cost))
+    }
+
+    /// Whether a lethal blow on `unit` would be undone: Reincarnation or a reincarnating item.
+    pub(crate) fn reincarnation_ready(&self, unit: Entity) -> bool {
+        self.wk_reincarnation_ready(unit).is_some() || self.reincarnation_item(unit).is_some()
+    }
+
+    /// Passive Reincarnation trigger on lethal damage (runs before Aegis and before Wraith Delay).
+    pub(crate) fn try_wk_reincarnation(&mut self, unit: Entity) -> bool {
+        let Some((seat, at, slot_idx, level, cost)) = self.wk_reincarnation_ready(unit) else {
             return false;
         };
-        let cost = self.ability_mana_cost(unit, Ab::REINCARNATION, level);
-        if self.mana.get(unit).map_or(0, |m| m.mana.to_int()) < cost {
-            return false;
-        }
         let cd = self.ability_cooldown(unit, Ab::REINCARNATION, level);
         if let Some(mana) = self.mana.get_mut(unit) {
             mana.mana = (mana.mana - Fixed::from_int(cost)).max(Fixed::ZERO);

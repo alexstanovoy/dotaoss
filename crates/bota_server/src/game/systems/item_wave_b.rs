@@ -378,14 +378,15 @@ impl World {
     /// Grants Desolator Soul Stealer stacks when an enemy hero dies while wearing Corruption.
     pub(super) fn on_hero_death_item_wave_b(
         &mut self,
-        fallen: Entity,
+        fall: &crate::game::FallenBody,
         credited_hero: Option<Entity>,
         killer: Option<Entity>,
         assists_mask: u16,
     ) {
-        if !self.is_primary_hero(fallen) {
+        if !self.is_primary_hero(fall.root) {
             return;
         }
+        let fallen = fall.body;
         let Some(fallen_side) = self.team.get(fallen).copied() else {
             return;
         };
@@ -438,26 +439,31 @@ impl World {
             })
             .collect();
         for (hero, gain) in carriers {
-            let current = self.modifiers.get(hero).map_or(0, |mods| {
-                mods.active()
-                    .find_map(|held| match held.kind {
-                        ModifierKind::DesolatorSouls { damage } => Some(damage),
-                        _ => None,
-                    })
-                    .unwrap_or(0)
-            });
-            let next = (current + gain).min(laid.max_stack_damage);
-            if next > current {
-                self.put_stat_modifier(
-                    hero,
-                    Modifier::new(
-                        ModifierKind::DesolatorSouls { damage: next },
-                        Some(hero),
-                        Some(Inflictor::Item(debuff_item)),
-                        None,
-                    ),
-                );
-            }
+            self.add_desolator_souls(hero, gain, laid.max_stack_damage, debuff_item);
+        }
+    }
+
+    /// Adds `gain` Soul Stealer damage to `hero`, up to `cap`.
+    fn add_desolator_souls(&mut self, hero: Entity, gain: i32, cap: i32, debuff_item: ItemId) {
+        let current = self.modifiers.get(hero).map_or(0, |mods| {
+            mods.active()
+                .find_map(|held| match held.kind {
+                    ModifierKind::DesolatorSouls { damage } => Some(damage),
+                    _ => None,
+                })
+                .unwrap_or(0)
+        });
+        let next = (current + gain).min(cap);
+        if next > current {
+            self.put_stat_modifier(
+                hero,
+                Modifier::new(
+                    ModifierKind::DesolatorSouls { damage: next },
+                    Some(hero),
+                    Some(Inflictor::Item(debuff_item)),
+                    None,
+                ),
+            );
         }
     }
 }

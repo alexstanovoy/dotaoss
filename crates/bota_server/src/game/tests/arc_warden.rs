@@ -1448,3 +1448,55 @@ fn the_double_casts_scepter_flux_off_the_consumed_blessing() {
         "Scepter Flux silences a lone target"
     );
 }
+
+#[test]
+fn tempest_double_expiry_keeps_live_magnetic_field_and_spark_wraiths() {
+    let mut fx = fixture(4, 4, 4, 3);
+    let body = summon_double(&mut fx);
+    let foe = fx.foe;
+    move_to(&mut fx, foe, (-600, 0));
+    move_to(&mut fx, body, (-200, 0));
+    let double_at = |fx: &HeroTestFixture, offset: (i32, i32)| {
+        Target::Pos(fx.pos(body) + Vec2::from_ints(offset.0, offset.1))
+    };
+    let casts = [
+        (FLUX, unit(foe)),
+        (MAGNETIC_FIELD, double_at(&fx, (0, 0))),
+        (SPARK_WRAITH, double_at(&fx, (0, 600))),
+    ];
+    for (slot, target) in casts {
+        fx.world.mana.get_mut(body).unwrap().mana = Fixed::from_int(1000);
+        assert!(
+            fx.world.begin_ability(body, AbilitySlot(slot), target),
+            "{slot}"
+        );
+        fx.step(15);
+    }
+    assert!(fx.world.arc_warden.fields.iter().any(|f| f.owner == body));
+    assert!(fx.world.arc_warden.wraiths.iter().any(|w| w.owner == body));
+    assert!(fx.world.arc_warden.fluxes.iter().any(|b| b.caster == body));
+    fx.world.arc_warden.doubles[0].expires_at = fx.world.tick + 1;
+    fx.step(3);
+    assert!(
+        !fx.world.entities.contains(body),
+        "the double's time ran out"
+    );
+    let hero = fx.hero;
+    assert!(
+        fx.world.arc_warden.fields.iter().any(|f| f.owner == hero),
+        "the Magnetic Field stands on under Arc Warden"
+    );
+    assert!(
+        fx.world.arc_warden.wraiths.iter().any(|w| w.owner == hero),
+        "the Spark Wraith waits on"
+    );
+    assert!(
+        fx.world.arc_warden.fluxes.iter().any(|b| b.caster == hero),
+        "the Flux burns on"
+    );
+    assert!(fx.has_effect(foe, EffectId::FLUX_DEBUFF));
+    let before = fx.hp(foe);
+    fx.step(30);
+    assert!(fx.hp(foe) < before, "and still hurts");
+    assert_eq!(fx.world.seats[1].kills, 0, "an expiry is nobody's kill");
+}

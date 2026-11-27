@@ -203,7 +203,7 @@ impl World {
 
     pub(crate) fn on_death_necrophos(
         &mut self,
-        fallen: Entity,
+        fall: &crate::game::FallenBody,
         killer: Option<Entity>,
         scythe: Option<(Entity, u8)>,
     ) {
@@ -227,7 +227,7 @@ impl World {
         {
             return;
         }
-        let stacks = if self.is_primary_hero(fallen) {
+        let stacks = if self.is_primary_hero(fall.root) {
             r::SADIST_HERO_MULTIPLIER
         } else {
             1

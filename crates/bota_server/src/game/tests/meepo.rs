@@ -1,9 +1,11 @@
 //! Meepo (`npc_dota_hero_meepo`) Dota 7.42a end-to-end tests, cross-checked against the build
 //! 6997 clone inventory, linked death and experience controls.
 
-use bota_proto::{AbilityId, AbilitySlot, EffectId, EntityId, Fixed, HeroId, Target, Team, Vec2};
+use bota_proto::{
+    AbilityId, AbilitySlot, DamageKind, EffectId, EntityId, Fixed, HeroId, Target, Team, Vec2,
+};
 
-use crate::game::{Entity, Event, HeroBodyRole, World, wire_id};
+use crate::game::{Entity, Event, HeroBodyRole, Modifier, World, wire_id};
 
 use super::hero_harness::{
     HeroTestFixture, give_item_key, grant_scepter, grant_shard, spawn_creep, stats_of,
@@ -600,4 +602,109 @@ fn meepo_poof_targets_own_illusion() {
         f.pos(hero).within(far, Fixed::from_int(300)),
         "Meepo lands beside his own illusion"
     );
+}
+
+/// Meepo at level 18 with three clones, a Scepter Wraith King beside him.
+fn meepo_beside_scepter_wraith_king() -> HeroTestFixture {
+    let mut f = meepo(2500, 18, [0, 0, 0], 3);
+    let king = f.spawn_seated(2, Team::Radiant, HeroId::WRAITH_KING, (300, 300));
+    grant_scepter(&mut f.world, king);
+    f.step(1);
+    f
+}
+
+#[test]
+fn wraith_delay_breaks_meepo_linked_death() {
+    for struck in 0..2 {
+        let mut f = meepo_beside_scepter_wraith_king();
+        let bodies = f.world.meepo_bodies(f.hero);
+        assert_eq!(bodies.len(), 4);
+        let foe = f.foe;
+        f.world
+            .push_hit(Some(foe), bodies[struck], 100_000, DamageKind::Pure, None);
+        f.step(1);
+        assert!(f.world.has_wraith_delay(bodies[struck]), "{struck}");
+        assert!(
+            bodies.iter().all(|&body| f.world.alive(body)),
+            "{struck}: every Meepo lives while one is a wraith"
+        );
+        assert_eq!(f.world.seats[0].deaths, 0);
+        f.step(8 * 30);
+        assert!(
+            !f.world.alive(f.hero),
+            "{struck}: the main dies with the wraith"
+        );
+        assert!(
+            bodies[1..]
+                .iter()
+                .all(|&clone| !f.world.entities.contains(clone)),
+            "{struck}: every clone dies with it"
+        );
+        assert_eq!(f.world.seats[0].deaths, 1, "{struck}: one death");
+        assert_eq!(f.world.seats[1].kills, 1, "{struck}: one kill");
+    }
+}
+
+#[test]
+fn meepo_clone_death_credits_duel_finger_flesh_heap_and_centers_xp_on_clone() {
+    use bota_core::ModifierKind;
+    let mut f = meepo(2500, 18, [0, 0, 0], 3);
+    let clone = clones(&f.world, f.hero)[1];
+    let far = f.mid + Vec2::from_ints(-4000, 0);
+    f.world.transform.get_mut(clone).unwrap().pos = far;
+    let pudge = f.foe;
+    let lion = f.spawn_seated(3, Team::Dire, HeroId::LION, (-3800, 200));
+    let duelist = f.spawn_seated(5, Team::Dire, HeroId::LEGION_COMMANDER, (-3900, 0));
+    let beside_main = f.spawn_seated(7, Team::Dire, HeroId::AXE, (300, 0));
+    f.world.transform.get_mut(pudge).unwrap().pos = far + Vec2::from_ints(150, -150);
+    f.set_level_and_skills(duelist, 6, [0, 0, 0, 0, 1]);
+    f.world.settle();
+    let grace = Modifier::new(ModifierKind::FingerOfDeathGrace, Some(lion), None, Some(90));
+    f.world.put_modifier(clone, grace);
+    super::hero_harness::full_mana(&mut f.world, duelist);
+    let book = f.world.abilities.get(duelist).unwrap();
+    let duel = book
+        .slots
+        .iter()
+        .position(|held| held.id == AbilityId::DUEL);
+    let duel = AbilitySlot(u8::try_from(duel.expect("Duel")).unwrap());
+    assert_eq!(f.world.carried_level(duelist, AbilityId::DUEL), 1);
+    assert!(
+        f.world
+            .begin_ability(duelist, duel, Target::Unit(wire_id(clone)))
+    );
+    f.step(15);
+    assert!(
+        f.has_effect(clone, EffectId::DUEL),
+        "the duel is on the clone"
+    );
+    let xp = |f: &HeroTestFixture, unit| {
+        let slot = f.world.owner_seat_of(unit).unwrap();
+        f.world.seat(slot).unwrap().xp
+    };
+    let before = [xp(&f, lion), xp(&f, beside_main)];
+    f.world.kill_by_hp_removal(duelist, clone);
+    assert!(!f.world.alive(f.hero), "the linked death takes the main");
+    let counter =
+        |unit, kind: fn(u32) -> ModifierKind| f.world.modifiers.get(unit).unwrap().count_of(kind);
+    assert_eq!(
+        counter(lion, ModifierKind::finger_kills),
+        1,
+        "Finger of Death"
+    );
+    assert_eq!(counter(pudge, ModifierKind::flesh_heap), 1, "Flesh Heap");
+    let boosted = f
+        .world
+        .modifiers
+        .get(duelist)
+        .unwrap()
+        .active()
+        .any(|held| {
+            matches!(held.kind, ModifierKind::Counter { effect, count }
+            if effect == EffectId::DUEL_DAMAGE_BOOST && count > 0)
+        });
+    assert!(boosted, "the duel's reward");
+    assert!(xp(&f, lion) > before[0], "experience around the clone");
+    assert_eq!(xp(&f, beside_main), before[1], "none around the main");
+    assert_eq!(f.world.seats[0].deaths, 1);
 }

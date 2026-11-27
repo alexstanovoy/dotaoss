@@ -1242,3 +1242,39 @@ fn a_reset_mid_true_form_gives_its_health_back() {
     let max_hp = fx.world.stat_bonus.get(fx.hero).map_or(0, |b| b.max_hp);
     assert_eq!(max_hp, before);
 }
+
+#[test]
+fn spirit_bear_drops_rapier_and_gem_on_death() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    let at = fx.mid + Vec2::from_ints(700, 0);
+    stand_by(&mut fx.world, bear, at);
+    give_item_key(&mut fx.world, bear, 0, "item_rapier");
+    give_item_key(&mut fx.world, bear, 1, "item_gem");
+    give_item_key(&mut fx.world, bear, 2, "item_boots");
+    fx.world.refresh_stats();
+    kill(&mut fx, bear);
+    assert!(!fx.world.entities.contains(bear));
+    let dropped: Vec<(ItemId, Vec2)> = fx
+        .world
+        .loot
+        .iter()
+        .map(|(unit, loot)| (loot.0.id, fx.world.pos(unit).expect("on the ground")))
+        .collect();
+    for item in [ItemId::RAPIER, ItemId::GEM_OF_TRUE_SIGHT] {
+        let (_, lies) = dropped
+            .iter()
+            .find(|(id, _)| *id == item)
+            .unwrap_or_else(|| panic!("{item:?} dropped: {dropped:?}"));
+        assert!(
+            lies.within(at, rules::units(200)),
+            "{item:?} lies where the bear fell"
+        );
+    }
+    let kept = fx.world.lone_druid.bears[0]
+        .bag
+        .as_ref()
+        .expect("the bear's bag is kept");
+    let held: Vec<ItemId> = kept.held().map(|stack| stack.id).collect();
+    assert_eq!(held, [ItemId::BOOTS], "the rest waits for the next summon");
+}

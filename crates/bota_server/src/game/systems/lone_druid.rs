@@ -247,28 +247,25 @@ impl World {
 
     /// Settles the bears among the fallen before anything is cleared away: the bag is put
     /// aside for the next summon and the druid pays the backlash.
-    pub(crate) fn settle_bear_falls(&mut self, fallen: &[(Entity, Option<Entity>)]) {
-        if self.lone_druid.bears.is_empty() {
+    /// A fallen Spirit Bear's bag goes to its druid's keeping, once its Rapier and Gem have
+    /// dropped where it fell, and the druid feels the backlash.
+    pub(crate) fn settle_bear_fall(&mut self, unit: Entity) {
+        let Some(at) = self
+            .lone_druid
+            .bears
+            .iter()
+            .position(|slot| slot.bear == Some(unit))
+        else {
             return;
-        }
-        for &(unit, _) in fallen {
-            let Some(at) = self
-                .lone_druid
-                .bears
-                .iter()
-                .position(|slot| slot.bear == Some(unit))
-            else {
-                continue;
-            };
-            let bag = self.inventory.remove(unit);
-            let druid = self.lone_druid.bears[at].druid;
-            let slot = &mut self.lone_druid.bears[at];
-            slot.bear = None;
-            slot.bag = bag;
-            slot.stashed_at = self.tick;
-            self.lone_druid.hurt.retain(|mark| mark.bear != unit);
-            self.backlash(druid);
-        }
+        };
+        let bag = self.inventory.remove(unit);
+        let druid = self.lone_druid.bears[at].druid;
+        let slot = &mut self.lone_druid.bears[at];
+        slot.bear = None;
+        slot.bag = bag;
+        slot.stashed_at = self.tick;
+        self.lone_druid.hurt.retain(|mark| mark.bear != unit);
+        self.backlash(druid);
     }
 
     fn backlash(&mut self, druid: Entity) {

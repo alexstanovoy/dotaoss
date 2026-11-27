@@ -60,6 +60,7 @@ mod faceless_void;
 mod feast;
 mod fiend;
 mod fight;
+pub(crate) use fight::{DeathCause, FallenBody};
 mod forced;
 mod furion;
 mod gear;

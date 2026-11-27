@@ -504,7 +504,12 @@ impl World {
     /// Hook from `fight.rs` when any unit dies:
     /// - Feast permanent max HP gain on creep/hero kills
     /// - Releases any Lifestealer infesting the dying host.
-    pub(crate) fn on_unit_death_life_stealer(&mut self, fallen: Entity, killer: Option<Entity>) {
+    pub(crate) fn on_unit_death_life_stealer(
+        &mut self,
+        fall: &crate::game::FallenBody,
+        killer: Option<Entity>,
+    ) {
+        let fallen = fall.body;
         // Release infest passenger if host died.
         let passengers: Vec<Entity> = self
             .life_stealer
@@ -523,7 +528,7 @@ impl World {
             && let Some(lvl) = self.active_feast_level(k)
         {
             let enemy = self.foes(k, fallen);
-            let gain = if enemy && self.is_primary_hero(fallen) {
+            let gain = if enemy && self.is_primary_hero(fall.root) {
                 self.lv_int(k, &LIFE_STEALER_FEAST_V.bonus_hp_per_hero, lvl)
             } else if self.kind.get(fallen).is_some_and(|&kind| {
                 is_creep_unit(kind) && (enemy || bota_core::kind_def(kind).lane_creep)

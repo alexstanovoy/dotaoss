@@ -646,7 +646,13 @@ impl World {
             if !self.entities.contains(double.body) {
                 self.arc_warden.doubles.remove(at);
             } else if self.tick >= double.expires_at {
-                self.despawn(double.body);
+                let fallen = self.fallen_body(
+                    double.body,
+                    double.body,
+                    None,
+                    crate::game::DeathCause::Expired,
+                );
+                self.bury_expired(fallen);
             } else {
                 self.wear_double_penalty(double.body);
             }
@@ -666,6 +672,55 @@ impl World {
         self.tick_fields();
         self.tick_wraiths();
         self.tick_doubles();
+    }
+
+    /// Hands what an expiring Tempest Double cast to its main hero: the Fluxes, Magnetic Fields
+    /// and Spark Wraiths it owns, and the marks they keep on the units they hold.
+    pub(crate) fn hand_double_spells_to(&mut self, double: Entity, main: Entity) {
+        let state = &mut self.arc_warden;
+        for burn in state.fluxes.iter_mut().filter(|burn| burn.caster == double) {
+            burn.caster = main;
+        }
+        for field in state
+            .fields
+            .iter_mut()
+            .filter(|field| field.owner == double)
+        {
+            field.owner = main;
+        }
+        for wraith in state
+            .wraiths
+            .iter_mut()
+            .filter(|wraith| wraith.owner == double)
+        {
+            wraith.owner = main;
+        }
+        for zone in self.owned_effects.records.ground_zones.iter_mut() {
+            if zone.owner == double && zone.ability == AbilityId::SPARK_WRAITH {
+                zone.owner = main;
+            }
+        }
+        let handed = |held: &crate::game::Modifier| {
+            held.source == Some(double)
+                && matches!(
+                    held.kind.effect_id(),
+                    EffectId::FLUX_DEBUFF | EffectId::MAGNETIC_FIELD_BUFF
+                )
+        };
+        let marked: Vec<Entity> = self
+            .modifiers
+            .iter()
+            .filter(|(_, on_it)| on_it.0.iter().any(handed))
+            .map(|(unit, _)| unit)
+            .collect();
+        for unit in marked {
+            let Some(on_it) = self.modifiers.get_mut(unit) else {
+                continue;
+            };
+            for held in on_it.0.iter_mut().filter(|held| handed(held)) {
+                held.source = Some(main);
+            }
+        }
     }
 
     /// Clears everything Arc Warden state holds for a body that leaves the world or is reset.

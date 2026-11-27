@@ -678,10 +678,15 @@ impl World {
 
     /// Innate — Supernatural: awards permanent spell amp stacks when an enemy hero falls
     /// within `stack_collection_range` (or is killed by the bearer).
-    pub(crate) fn on_hero_death_muerta(&mut self, fallen: Entity, killer: Option<Entity>) {
-        if !self.is_primary_hero(fallen) {
+    pub(crate) fn on_hero_death_muerta(
+        &mut self,
+        fall: &crate::game::FallenBody,
+        killer: Option<Entity>,
+    ) {
+        if !self.is_primary_hero(fall.root) {
             return;
         }
+        let fallen = fall.body;
         let Some(fallen_pos) = self.pos(fallen) else {
             return;
         };
@@ -708,44 +713,49 @@ impl World {
             if !in_range {
                 continue;
             }
-            let max_stacks = self
-                .lv_int(bearer, &MUERTA_SUPERNATURAL_V.max_stacks, 0)
-                .clamp(1, i32::from(u16::MAX)) as u16;
-            let amp_per = self
-                .lv_int(bearer, &MUERTA_SUPERNATURAL_V.spell_amp_per_stack, 0)
-                .clamp(0, i32::from(i16::MAX)) as i16;
-            let prev = self
-                .modifiers
-                .get(bearer)
-                .and_then(|m| {
-                    m.active().find_map(|h| match h.kind {
-                        Mk::Stacks {
-                            effect: Ef::SUPERNATURAL_STACKS,
-                            stacks,
-                            ..
-                        } => Some(stacks),
-                        _ => None,
-                    })
-                })
-                .unwrap_or(0);
-            let next = prev.saturating_add(1).min(max_stacks);
-            self.apply_ability_stat_mod(
-                bearer,
-                Mk::Stacks {
-                    effect: Ef::SUPERNATURAL_STACKS,
-                    dispel: CoreDispel::No,
-                    stacks: next,
-                    max_stacks,
-                    per_stack: StatDelta {
-                        spell_amp_pct: amp_per,
-                        ..StatDelta::ZERO
-                    },
-                },
-                Some(bearer),
-                Ab::SUPERNATURAL,
-                None,
-            );
+            self.add_supernatural_stack(bearer);
         }
+    }
+
+    /// One more Supernatural stack on `bearer`, up to its cap.
+    fn add_supernatural_stack(&mut self, bearer: Entity) {
+        let max_stacks = self
+            .lv_int(bearer, &MUERTA_SUPERNATURAL_V.max_stacks, 0)
+            .clamp(1, i32::from(u16::MAX)) as u16;
+        let amp_per = self
+            .lv_int(bearer, &MUERTA_SUPERNATURAL_V.spell_amp_per_stack, 0)
+            .clamp(0, i32::from(i16::MAX)) as i16;
+        let prev = self
+            .modifiers
+            .get(bearer)
+            .and_then(|m| {
+                m.active().find_map(|h| match h.kind {
+                    Mk::Stacks {
+                        effect: Ef::SUPERNATURAL_STACKS,
+                        stacks,
+                        ..
+                    } => Some(stacks),
+                    _ => None,
+                })
+            })
+            .unwrap_or(0);
+        let next = prev.saturating_add(1).min(max_stacks);
+        self.apply_ability_stat_mod(
+            bearer,
+            Mk::Stacks {
+                effect: Ef::SUPERNATURAL_STACKS,
+                dispel: CoreDispel::No,
+                stacks: next,
+                max_stacks,
+                per_stack: StatDelta {
+                    spell_amp_pct: amp_per,
+                    ..StatDelta::ZERO
+                },
+            },
+            Some(bearer),
+            Ab::SUPERNATURAL,
+            None,
+        );
     }
 
     /// Advances Dead Shot ricochets, The Calling zones, and Muerta ability charge restores.

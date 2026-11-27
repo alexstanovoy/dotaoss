@@ -346,12 +346,13 @@ impl World {
 
     pub(crate) fn on_hero_death_phantom_assassin(
         &mut self,
-        fallen: Entity,
+        fall: &crate::game::FallenBody,
         killer: Option<Entity>,
     ) {
-        if !self.is_primary_hero(fallen) {
+        if !self.is_primary_hero(fall.root) {
             return;
         }
+        let fallen = fall.body;
         let Some(pa) = killer.filter(|&k| self.alive(k) && self.foes(k, fallen)) else {
             return;
         };

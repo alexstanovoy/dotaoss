@@ -167,10 +167,15 @@ impl World {
         self.apply_saltwater_shiv(by, on, usize::from(lvl - 1));
     }
 
-    pub(crate) fn on_hero_death_slark(&mut self, fallen: Entity, killer: Option<Entity>) {
-        if !self.is_primary_hero(fallen) {
+    pub(crate) fn on_hero_death_slark(
+        &mut self,
+        fall: &crate::game::FallenBody,
+        killer: Option<Entity>,
+    ) {
+        if !self.is_primary_hero(fall.root) {
             return;
         }
+        let fallen = fall.body;
         let fpos = self.pos(fallen);
         let slarks = self
             .modifiers

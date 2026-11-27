@@ -300,7 +300,10 @@ fn galvanized_ignores_creep_deaths_and_gains_charges_every_three_levels() {
         Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(60)),
     );
     grant_to_level(&mut f, 9);
-    f.world.on_hero_death_storm_spirit(f.foe, Some(f.hero), 0);
+    let fall = f
+        .world
+        .fallen_body(f.foe, f.foe, None, crate::game::DeathCause::Killed);
+    f.world.on_hero_death_storm_spirit(&fall, Some(f.hero), 0);
     assert_eq!(f.world.storm_spirit.galvanized[0].temp, 2);
     assert_eq!(f.world.storm_spirit.galvanized[0].permanent, 2);
 }
@@ -312,7 +315,10 @@ fn galvanized_gains_regen_on_kill_loses_temp_on_death_and_respects_break() {
     let regen_base = stats_of(&f.world, f.hero).mana_regen;
 
     // Trigger kill credit on foe death.
-    f.world.on_hero_death_storm_spirit(f.foe, Some(f.hero), 0);
+    let fall = f
+        .world
+        .fallen_body(f.foe, f.foe, None, crate::game::DeathCause::Killed);
+    f.world.on_hero_death_storm_spirit(&fall, Some(f.hero), 0);
     let regen_after_kill = stats_of(&f.world, f.hero).mana_regen;
     assert!(
         regen_after_kill > regen_base,
@@ -337,7 +343,10 @@ fn galvanized_gains_regen_on_kill_loses_temp_on_death_and_respects_break() {
     f.world.refresh_stats();
 
     // Death removes temporary Galvanized charges while keeping permanent charges.
-    f.world.on_hero_death_storm_spirit(f.hero, Some(f.foe), 0);
+    let fall = f
+        .world
+        .fallen_body(f.hero, f.hero, None, crate::game::DeathCause::Killed);
+    f.world.on_hero_death_storm_spirit(&fall, Some(f.foe), 0);
     let regen_after_death = stats_of(&f.world, f.hero).mana_regen;
     assert!(
         regen_after_death > regen_base && regen_after_death < regen_after_kill,

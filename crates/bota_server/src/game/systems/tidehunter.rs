@@ -427,12 +427,13 @@ impl World {
     /// Spawns a Leviathan's Catch fish when an enemy real hero dies to Tidehunter or under his debuffs.
     pub(crate) fn on_hero_death_tidehunter(
         &mut self,
-        fallen: Entity,
+        fall: &crate::game::FallenBody,
         credited: Option<Entity>,
         killer: Option<Entity>,
     ) {
+        let fallen = fall.body;
         let (Some(fpos), Some(fside)) = (
-            self.is_primary_hero(fallen)
+            self.is_primary_hero(fall.root)
                 .then(|| self.pos(fallen))
                 .flatten(),
             self.team.get(fallen).copied(),
