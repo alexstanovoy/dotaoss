@@ -92,31 +92,16 @@ impl Forest {
         bota_core::side_index(team).map(|side| &self.known[side])
     }
 
-    /// Brings what a side knows of the forest in line with what stands,
-    /// for every tree whose ground it sees: `sees_rooted` asks of a map
-    /// tree's spot, `sees_planted` of a planted one's.
-    pub fn learn(
-        &mut self,
-        team: Team,
-        sees_rooted: impl Fn(Vec2) -> bool,
-        sees_planted: impl Fn(Vec2) -> bool,
-    ) {
+    /// Brings what a side knows of the forest in line with what it sees.
+    pub fn learn(&mut self, team: Team, mut sees_cell: impl FnMut((usize, usize)) -> bool) {
         let Some(side) = bota_core::side_index(team) else {
             return;
         };
-        let changed = differing(&self.down, &self.known[side].down)
-            .filter(|&(index, _)| sees_rooted(self.spots[index as usize]))
-            .collect::<Vec<_>>();
         let known = &mut self.known[side];
-        for (index, down) in changed {
-            match (known.down.binary_search(&index), down) {
-                (Err(at), true) => known.down.insert(at, index),
-                (Ok(at), false) => {
-                    known.down.remove(at);
-                }
-                _ => {}
-            }
-        }
+        learn_rooted(&self.down, &mut known.down, |index| {
+            bota_core::tree_cells(self.spots[index as usize]).any(&mut sees_cell)
+        });
+        let mut sees_planted = |at| bota_core::CellGrid::cell_of(at).is_some_and(&mut sees_cell);
         let planted = &self.planted;
         known
             .planted
@@ -311,31 +296,35 @@ impl ForestChange {
 /// Every map tree on which what stands and what a side knows differ, with
 /// whether it is down: the indices in one of two ascending lists and not
 /// the other, ascending.
-fn differing<'a>(truth: &'a [u32], known: &'a [u32]) -> impl Iterator<Item = (u32, bool)> + 'a {
-    let (mut t, mut k) = (0, 0);
-    std::iter::from_fn(move || {
-        loop {
-            match (truth.get(t), known.get(k)) {
-                (Some(&a), Some(&b)) if a == b => {
-                    t += 1;
-                    k += 1;
+fn learn_rooted(truth: &[u32], known: &mut Vec<u32>, mut sees: impl FnMut(u32) -> bool) {
+    let (mut actual, mut observed) = (0, 0);
+    loop {
+        match (truth.get(actual).copied(), known.get(observed).copied()) {
+            (Some(a), Some(b)) if a == b => {
+                actual += 1;
+                observed += 1;
+            }
+            (Some(a), Some(b)) if a < b => {
+                actual += 1;
+                if sees(a) {
+                    known.insert(observed, a);
+                    observed += 1;
                 }
-                (Some(&a), Some(&b)) if a < b => {
-                    t += 1;
-                    return Some((a, true));
+            }
+            (_, Some(b)) if sees(b) => {
+                known.remove(observed);
+            }
+            (_, Some(_)) => observed += 1,
+            (None, None) => break,
+            (Some(a), None) => {
+                actual += 1;
+                if sees(a) {
+                    known.push(a);
+                    observed += 1;
                 }
-                (Some(_), Some(&b)) | (None, Some(&b)) => {
-                    k += 1;
-                    return Some((b, false));
-                }
-                (Some(&a), None) => {
-                    t += 1;
-                    return Some((a, true));
-                }
-                (None, None) => return None,
             }
         }
-    })
+    }
 }
 
 impl StateHash for Planted {

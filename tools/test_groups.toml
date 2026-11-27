@@ -974,6 +974,7 @@ name = "game_vision"
 about = "who sees what: fog, blockers, wards"
 paths = [
     "crates/bota_server/src/game/systems/visibility.rs",
+    "crates/bota_server/src/game/systems/visibility/sources.rs",
     "crates/bota_server/src/game/components/vision.rs",
     "crates/bota_server/src/game/vision.rs",
     "crates/bota_server/src/game/tests/vision.rs",

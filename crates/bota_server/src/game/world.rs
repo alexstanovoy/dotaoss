@@ -17,9 +17,6 @@ use crate::game::{
     missile_system, regenerate, visibility_system,
 };
 use crate::profile::{Phase, ScopeGuard};
-use bota_core::heroes::skywrath_mage::data::{
-    SKYWRATH_MAGE_ARCANE_BOLT_V, SKYWRATH_MAGE_CONCUSSIVE_SHOT_V,
-};
 
 #[derive(Clone, Copy, Default, Specimen)]
 pub(super) struct HeroStartCursor(pub(super) [u8; 2]);
@@ -646,6 +643,8 @@ world_tables! {
         pub(crate) lapsed_lives: Vec<Entity> = Vec::new();
         /// Reused buffers the sight system reads the world into.
         pub(crate) sight_scratch: SightScratch = SightScratch::new();
+        sight_sources: crate::game::SightSources = crate::game::SightSources::default();
+        pub(crate) smoke_scratch: crate::game::SmokeScratch = crate::game::SmokeScratch::default();
         /// Reused room targets are chosen among.
         pub(crate) candidates: Candidates = Candidates::default();
         /// Reused room auras are handed out in.
@@ -1898,123 +1897,8 @@ impl World {
     /// Who sees what, from where everything stands.
     pub(super) fn refresh_sight(&mut self) {
         self.expire_fow_viewers();
-        let mut scroll_sights: Vec<(Team, Vec2, i32, bool)> = self.temporary_sights().collect();
-        for entity in self.entities.iter() {
-            if let Some(proj) = self.tracking.get(entity)
-                && let (Some(side), Some(at)) = (self.team.get(entity).copied(), self.pos(entity))
-            {
-                if matches!(proj.payload, crate::game::TrackingPayload::StormBolt { .. }) {
-                    let radius = bota_core::widened(
-                        bota_core::rules::STORM_BOLT_VISION_RADIUS,
-                        self.aoe_bonus_of(proj.owner),
-                    );
-                    scroll_sights.push((side, at, radius, true));
-                } else if let crate::game::TrackingPayload::SpellHit { ability, .. } = proj.payload
-                {
-                    let r = match ability {
-                        bota_proto::AbilityId::ARCANE_BOLT => {
-                            self.lv_int(proj.owner, &SKYWRATH_MAGE_ARCANE_BOLT_V.bolt_vision, 0)
-                        }
-                        bota_proto::AbilityId::CONCUSSIVE_SHOT => {
-                            self.lv_aoe(proj.owner, &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.shot_vision, 0)
-                        }
-                        _ => 0,
-                    };
-                    if r > 0 {
-                        scroll_sights.push((side, at, r, true));
-                    }
-                }
-            }
-            if let Some(wave) = self.ground_wave.get(entity)
-                && let crate::game::WavePayload::GushWave { vision_radius, .. } = wave.payload
-                && let (Some(side), Some(at)) = (self.team.get(entity).copied(), self.pos(entity))
-            {
-                scroll_sights.push((side, at, vision_radius, true));
-            }
-        }
-        scroll_sights.extend(self.item_wave_d_sights());
-        scroll_sights.extend(self.hoodwink_sights());
-        for link in &self.pugna.drains {
-            if !link.ally
-                && self.alive(link.caster)
-                && let (Some(&side), Some(at)) = (self.team.get(link.caster), self.pos(link.target))
-            {
-                scroll_sights.push((side, at, 1, true));
-            }
-        }
-        for entity in self.entities.iter() {
-            if let Some(wave) = self.ground_wave.get(entity)
-                && let crate::game::WavePayload::SluggerBody { vision, .. } = wave.payload
-                && vision > 0
-                && let (Some(at), Some(&side)) = (self.pos(entity), self.team.get(entity))
-            {
-                scroll_sights.push((side, at, vision, true));
-            }
-        }
-        for zone in &self.sniper.shrapnel_zones {
-            if self.tick >= zone.active_at && self.tick <= zone.expires_at {
-                scroll_sights.push((zone.team, zone.center, zone.radius, true));
-            }
-        }
-        scroll_sights.extend(self.linear_wave_sights());
-        for zone in &self.ground_zones.0 {
-            if zone.vision_radius > 0 && zone.remaining_ticks > 0 {
-                scroll_sights.push((zone.team, zone.center, zone.vision_radius, false));
-            }
-        }
-        scroll_sights.extend(self.vine_sights());
-        for eye in &self.treant.eyes {
-            if self.alive(eye.unit) && self.trees.spot(eye.tree).is_some() {
-                scroll_sights.push((eye.team, eye.at, eye.vision_radius, true));
-            }
-        }
-        for entity in self.entities.iter() {
-            if self.alive(entity)
-                && let Some(at) = self.pos(entity)
-                && let Some(mods) = self.modifiers.get(entity)
-            {
-                for held in mods.active() {
-                    if held.kind.effect_id() == bota_proto::EffectId::ASSASSINATE_TARGET
-                        && let Some(src) = held.source
-                        && let Some(side) = self.team.get(src).copied()
-                    {
-                        scroll_sights.push((
-                            side,
-                            at,
-                            bota_core::rules::ASSASSINATE_VISION_RADIUS,
-                            true,
-                        ));
-                    } else if held.kind.effect_id() == bota_proto::EffectId::BOUNTY_HUNTER_TRACK
-                        && let Some(src) = held.source
-                        && let Some(side) = self.team.get(src).copied()
-                    {
-                        let radius =
-                            if self.has_bonus_key(src, "special_bonus_unique_bounty_hunter_8") {
-                                self.stats
-                                    .get(entity)
-                                    .map_or(400, |s| s.vision.to_int().max(400))
-                            } else {
-                                400
-                            };
-                        scroll_sights.push((side, at, radius, true));
-                    }
-                }
-            }
-        }
-        scroll_sights.extend(self.map.base_blockers.iter().map(|blocker| {
-            (
-                blocker.team,
-                blocker.at,
-                bota_core::BASE_BLOCKER_VISION,
-                false,
-            )
-        }));
-        let mut extra_true_sights = self.item_wave_c_sights();
-        extra_true_sights.extend(self.item_wave_d_true_sights());
-        extra_true_sights.extend(self.bloodseeker_true_sights());
-        extra_true_sights.extend(self.slardar_true_sights());
-        extra_true_sights.extend(self.chronosphere_sights());
-        extra_true_sights.extend(self.sticky_snare_sights());
+        let mut sources = std::mem::take(&mut self.sight_sources);
+        sources.gather(self);
         visibility_system(SightCx {
             pits: self.map.boss_zones,
             entities: &self.entities,
@@ -2026,14 +1910,15 @@ impl World {
             ground: &self.ground,
             sight_block: &self.sight_block,
             exposure: &self.exposure,
-            scroll_sights: &scroll_sights,
+            scroll_sights: &sources.ordinary,
             fow_viewers: &self.fow_viewers,
-            extra_true_sights: &extra_true_sights,
-            remnant_sights: &self.aether_remnant_sights(),
+            extra_true_sights: &sources.detection,
+            remnant_sights: &sources.remnants,
             tick: self.tick,
             visibility: &mut self.visibility,
             sight: &mut self.sight_scratch,
         });
+        self.sight_sources = sources;
         if self.all_vision {
             self.share_vision();
         }
@@ -2044,16 +1929,13 @@ impl World {
     /// scoreboard. Read only by the views.
     fn note_what_is_shown(&mut self) {
         self.judge_what_moved();
-        let sight = &self.sight_scratch;
-        let (ground, sight_block) = (&self.ground, &self.sight_block);
         let lifted = self.fog_lifted();
+        let sight = &mut self.sight_scratch;
+        let (ground, sight_block) = (&self.ground, &self.sight_block);
         for team in [Team::Radiant, Team::Dire] {
-            let sees = |cell| lifted || sight.sees_cell(team, cell, ground, sight_block);
-            self.trees.learn(
-                team,
-                |at| bota_core::tree_cells(at).any(sees),
-                |at| bota_core::CellGrid::cell_of(at).is_some_and(sees),
-            );
+            self.trees.learn(team, |cell| {
+                lifted || sight.sees_cell(team, cell, ground, sight_block)
+            });
         }
         self.note_sightings();
         self.note_lair_sightings();

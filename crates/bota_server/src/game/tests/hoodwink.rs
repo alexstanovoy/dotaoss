@@ -294,7 +294,8 @@ fn hoodwink_rooted_sharpshooter_releases_from_its_visible_slot_without_recoil() 
         f.world
             .begin_ability(hero, AbilitySlot(5), Target::Pos(foe_pos))
     );
-    let sights = f.world.hoodwink_sights();
+    let mut sights = Vec::new();
+    f.world.add_hoodwink_sights(&mut sights);
     assert_eq!(sights.len(), 5);
     assert!(
         sights

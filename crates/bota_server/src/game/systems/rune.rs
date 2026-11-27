@@ -691,24 +691,34 @@ impl World {
         }
     }
 
-    // The proximity break counts only real heroes, towers and the fountain.
     pub(crate) fn enemy_breaks_disguise(&self, side: Team, at: Vec2, range: Fixed) -> bool {
-        self.entities.iter().any(|enemy| {
-            let Some(enemy_team) = self.team.get(enemy) else {
-                return false;
-            };
-            if *enemy_team == side || *enemy_team == Team::Neutral || !self.alive(enemy) {
-                return false;
-            }
-            let Some(place) = self.pos(enemy) else {
-                return false;
-            };
-            if self.kind.get(enemy) == Some(&UnitKind::Tower) {
-                return place.distance_squared(at) < range.squared_raw();
-            }
-            (self.is_real_hero(enemy) || self.kind.get(enemy) == Some(&UnitKind::Fountain))
-                && place.within(at, range)
-        })
+        self.entities
+            .iter()
+            .any(|enemy| self.breaks_disguise(enemy, side, at, range))
+    }
+
+    // The proximity break counts only real heroes, towers and the fountain.
+    pub(super) fn breaks_disguise(
+        &self,
+        enemy: Entity,
+        side: Team,
+        at: Vec2,
+        range: Fixed,
+    ) -> bool {
+        let Some(&enemy_team) = self.team.get(enemy) else {
+            return false;
+        };
+        if enemy_team == side || enemy_team == Team::Neutral || !self.alive(enemy) {
+            return false;
+        }
+        let Some(place) = self.pos(enemy) else {
+            return false;
+        };
+        if self.kind.get(enemy) == Some(&UnitKind::Tower) {
+            return place.distance_squared(at) < range.squared_raw();
+        }
+        (self.is_real_hero(enemy) || self.kind.get(enemy) == Some(&UnitKind::Fountain))
+            && place.within(at, range)
     }
 
     fn end_disguise(&mut self, unit: Entity) {

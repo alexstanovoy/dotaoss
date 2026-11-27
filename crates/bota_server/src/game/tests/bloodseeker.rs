@@ -235,7 +235,11 @@ fn bloodseeker_thirst_scaling_uncapped_speed_vision_linger_and_break() {
         "Thirst must uncap move speed past 550, got {thirst_ms:?} (base {full_hp_ms:?})"
     );
     assert!(
-        !fx.world.bloodseeker_true_sights().is_empty(),
+        fx.world.sight_scratch.has_true_viewer(
+            bota_proto::Team::Radiant,
+            fx.world.pos(fx.foe).unwrap(),
+            200,
+        ),
         "Thirst must emit True Sight on enemy hero below 25% HP"
     );
 

@@ -3,8 +3,7 @@
 
 use bota_core::{Control, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta};
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind,
-    Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
 
 use crate::engine::Entity;
@@ -20,7 +19,7 @@ use bota_core::heroes::slardar::data::{
 };
 
 /// Vision and True Sight radius granted on targets affected by Corrosive Haze.
-const CORROSIVE_HAZE_VISION_RADIUS: i32 = 200;
+pub(super) const CORROSIVE_HAZE_VISION_RADIUS: i32 = 200;
 
 impl World {
     /// Returns whether `pos` lies in natural river water or inside any active Slardar Water Puddle.
@@ -467,34 +466,6 @@ impl World {
             }
         }
         self.recycle_entity_snapshot(candidates);
-    }
-
-    /// Vision + True Sight circles granted by Corrosive Haze on marked enemies.
-    pub(crate) fn slardar_true_sights(&self) -> Vec<(Team, Vec2, i32, i32, bool)> {
-        let mut sights = Vec::new();
-        for entity in self.entities.iter() {
-            let Some(on_it) = self.modifiers.get(entity) else {
-                continue;
-            };
-            let Some(pos) = self.pos(entity) else {
-                continue;
-            };
-            for held in on_it.active() {
-                if held.kind.effect_id() == Ef::SLARDAR_AMPLIFY_DAMAGE
-                    && let Some(source) = held.source
-                    && let Some(team) = self.team.get(source).copied()
-                {
-                    sights.push((
-                        team,
-                        pos,
-                        CORROSIVE_HAZE_VISION_RADIUS,
-                        CORROSIVE_HAZE_VISION_RADIUS,
-                        false,
-                    ));
-                }
-            }
-        }
-        sights
     }
 
     /// Cleans up Slardar runtime state on death, reincarnation, ResetHero, or despawn.

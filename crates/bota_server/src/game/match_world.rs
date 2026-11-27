@@ -20,6 +20,11 @@ impl World {
         }
         let map = map_of(cfg.map);
         let mut world = World::on_map(map);
+        // Demo-map pinned replays compare the cached and fresh traces every tick.
+        #[cfg(test)]
+        if cfg.map == bota_core::DEMO_ID {
+            world.sight_scratch.verify_fresh_trace();
+        }
         world.rng = rng;
         world.cheats = cfg.cheats;
         world.catalogue = cfg.catalogue;

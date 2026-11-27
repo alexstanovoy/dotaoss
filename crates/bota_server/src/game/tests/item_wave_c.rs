@@ -853,6 +853,7 @@ fn gem_active_scan_reveals_invisible_enemy_and_ward_via_fow_viewer() {
 #[test]
 fn smoke_of_deceit_disguises_allies_immune_to_true_sight_and_breaks_at_1025() {
     let (mut world, user, ally) = two_heroes(HeroId::LION, Team::Radiant, HeroId::SVEN, 200);
+    world.sight_scratch.verify_fresh_trace();
     let foe = spawn_hero(
         &mut world,
         Team::Dire,
@@ -1707,6 +1708,40 @@ fn silver_edge_break_duration_ignores_held_and_crafted_curio() {
         assert_eq!(
             silver_edge_break_ticks(artifact, "item_enhancement_brawny", crafted_with_curio),
             Some(150),
+        );
+    }
+}
+
+#[test]
+fn smoke_spread_takes_newcomers_in_tick_order() {
+    let (mut world, user, ally) = two_heroes(HeroId::LION, Team::Radiant, HeroId::SVEN, 200);
+    let first = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::PUDGE,
+        Vec2::from_ints(7000, 5000),
+    );
+    let second = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::AXE,
+        Vec2::from_ints(7100, 5000),
+    );
+    hand_item(&mut world, user, ItemId::SMOKE_OF_DECEIT, 1);
+    world.settle();
+    assert!(world.use_item(user, 0, Target::None, &mut Vec::new()));
+    assert_eq!(world.item_wave_c.smoke_spreads[0].affected, [user, ally]);
+    world.transform.get_mut(first).unwrap().pos = Vec2::from_ints(5300, 5000);
+    world.transform.get_mut(second).unwrap().pos = Vec2::from_ints(5400, 5000);
+
+    for (backwards, newcomers) in [(true, [second, first]), (false, [first, second])] {
+        let mut spread = world.clone();
+        spread.backwards = backwards;
+        spread.tick_smoke_disguise();
+        assert_eq!(
+            spread.item_wave_c.smoke_spreads[0].affected,
+            [user, ally, newcomers[0], newcomers[1]],
+            "backwards = {backwards}",
         );
     }
 }

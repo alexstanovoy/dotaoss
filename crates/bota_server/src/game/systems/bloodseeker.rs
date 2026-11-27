@@ -3,8 +3,7 @@
 
 use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, kind_def};
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind,
-    Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
 
 use crate::engine::Entity;
@@ -27,7 +26,7 @@ const RUPTURE_MAX_STEP_UNITS: i64 = 1300;
 const RUPTURE_BEAT_TICKS: u8 = 8;
 
 /// Vision and True Sight radius granted on enemy heroes revealed by Thirst.
-const THIRST_VISION_RADIUS: i32 = 200;
+pub(super) const THIRST_VISION_RADIUS: i32 = 200;
 
 impl World {
     /// Q — Bloodrage (`bloodseeker_bloodrage`): self-cast Attack Speed + Spell Amp buff
@@ -611,28 +610,6 @@ impl World {
                 self.refresh_stats_of(enemy);
             }
         }
-    }
-
-    /// Vision + True Sight circles granted by Bloodseeker's Thirst on low-HP enemy heroes.
-    pub(crate) fn bloodseeker_true_sights(&self) -> Vec<(Team, Vec2, i32, i32, bool)> {
-        let mut sights = Vec::new();
-        for entity in self.entities.iter() {
-            let Some(on_it) = self.modifiers.get(entity) else {
-                continue;
-            };
-            let Some(pos) = self.pos(entity) else {
-                continue;
-            };
-            for held in on_it.active() {
-                if held.kind.effect_id() == Ef::BLOODSEEKER_THIRST_VISION
-                    && let Some(source) = held.source
-                    && let Some(team) = self.team.get(source).copied()
-                {
-                    sights.push((team, pos, THIRST_VISION_RADIUS, THIRST_VISION_RADIUS, false));
-                }
-            }
-        }
-        sights
     }
 
     /// Cleans up Bloodseeker runtime state on death, reincarnation, ResetHero, or despawn.

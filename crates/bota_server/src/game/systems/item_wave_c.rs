@@ -54,6 +54,19 @@ pub struct SmokeSpread {
     pub affected: Vec<Entity>,
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct SmokeScratch {
+    disguised: Vec<(Entity, i32)>,
+    breakers: Vec<Entity>,
+    recipients: Vec<Entity>,
+    carriers: Vec<Vec2>,
+    newcomers: Vec<Entity>,
+}
+
+fn is_smoke(held: &Modifier) -> bool {
+    matches!(held.kind, ModifierKind::SmokeOfDeceit { .. })
+}
+
 /// World-level state for Item Wave C mechanics.
 /// Empty by default, contributing zero bytes to the world fingerprint when unused.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1436,36 +1449,22 @@ impl World {
         }
     }
 
-    /// Extra vision/True Sight entries from dropped Gems on the ground.
-    /// Returns `(team, at, vision_radius, true_sight_radius, flying)`.
-    pub(crate) fn item_wave_c_sights(&self) -> Vec<(Team, Vec2, i32, i32, bool)> {
-        let mut out = Vec::new();
-        for entity in self.entities.iter() {
-            let Some(loot) = self.loot.get(entity) else {
-                continue;
-            };
-            let Some(def) = item_def(loot.0.id).filter(|d| d.passive_true_sight > 0) else {
-                continue;
-            };
-            let Some(at) = self.pos(entity) else {
-                continue;
-            };
-            let owner_team = self
-                .seats
-                .iter()
-                .find(|s| s.slot == loot.0.owner)
-                .map(|s| s.team);
-            if let Some(team) = owner_team {
-                out.push((
-                    team,
-                    at,
-                    DROPPED_GEM_VISION_RADIUS,
-                    def.passive_true_sight,
-                    false,
-                ));
-            }
-        }
-        out
+    /// Sight contributed by a dropped Gem, assigned to its previous owner's side.
+    pub(crate) fn dropped_gem_sight(
+        &self,
+        entity: Entity,
+        at: Vec2,
+    ) -> Option<super::visibility::DetectionSight> {
+        let loot = self.loot.get(entity)?;
+        let def = item_def(loot.0.id).filter(|d| d.passive_true_sight > 0)?;
+        let previous_owner = self.seats.iter().find(|s| s.slot == loot.0.owner)?;
+        Some((
+            previous_owner.team,
+            at,
+            DROPPED_GEM_VISION_RADIUS,
+            def.passive_true_sight,
+            false,
+        ))
     }
 
     pub(crate) fn tick_item_wave_c(&mut self) {
@@ -1574,95 +1573,136 @@ impl World {
         self.item_wave_c.dust_zones = kept;
     }
 
-    /// Checks Smoke of Deceit proximity break (1025r from enemy hero, tower, or fountain)
-    /// and spreads Smoke within 300u for 2.0s to unsmoked allies (once per cast).
+    /// Breaks and spreads Smoke of Deceit after movement.
     pub(crate) fn tick_smoke_disguise(&mut self) {
-        let entities = self.take_entity_snapshot();
-        for &entity in &entities {
-            if !self.alive(entity) {
-                continue;
-            }
-            let break_radius = self.modifiers.get(entity).and_then(|mods| {
-                mods.active().find_map(|m| match m.kind {
+        let mut scratch = std::mem::take(&mut self.smoke_scratch);
+        scratch.disguised.clear();
+        scratch
+            .disguised
+            .extend(self.modifiers.iter().filter_map(|(entity, mods)| {
+                let radius = mods.active().find_map(|held| match held.kind {
                     ModifierKind::SmokeOfDeceit { break_radius, .. } => Some(break_radius),
                     _ => None,
-                })
-            });
-            let Some(radius) = break_radius else {
+                })?;
+                self.alive(entity).then_some((entity, radius))
+            }));
+        if self.backwards {
+            scratch.disguised.reverse();
+        }
+        if !scratch.disguised.is_empty() || !self.item_wave_c.smoke_spreads.is_empty() {
+            scratch.breakers.clear();
+            scratch
+                .breakers
+                .extend(self.entities.iter().filter(|&entity| {
+                    matches!(
+                        self.kind.get(entity),
+                        Some(UnitKind::Hero | UnitKind::Tower | UnitKind::Fountain)
+                    )
+                }));
+            self.break_smoke(&scratch);
+            if !self.item_wave_c.smoke_spreads.is_empty() {
+                self.tick_smoke_spreads(&mut scratch);
+            }
+        }
+        self.smoke_scratch = scratch;
+    }
+
+    fn break_smoke(&mut self, scratch: &SmokeScratch) {
+        for &(entity, radius) in &scratch.disguised {
+            let (Some(&team), Some(at)) = (self.team.get(entity), self.pos(entity)) else {
                 continue;
             };
-            let (Some(team), Some(at)) = (self.team.get(entity).copied(), self.pos(entity)) else {
-                continue;
-            };
-            if self.enemy_breaks_disguise(team, at, rules::units(radius)) {
-                self.remove_modifiers_where(entity, crate::game::RemovalReason::Consumed, |m| {
-                    matches!(m.kind, ModifierKind::SmokeOfDeceit { .. })
-                });
+            let range = rules::units(radius);
+            if scratch
+                .breakers
+                .iter()
+                .any(|&enemy| self.breaks_disguise(enemy, team, at, range))
+            {
+                self.remove_modifiers_where(entity, crate::game::RemovalReason::Consumed, is_smoke);
                 self.refresh_stats_of(entity);
             }
         }
-        self.tick_smoke_spreads(&entities);
-        self.recycle_entity_snapshot(entities);
     }
 
-    fn is_smoked(&self, entity: Entity) -> bool {
-        self.modifiers.get(entity).is_some_and(|mods| {
-            mods.active()
-                .any(|m| matches!(m.kind, ModifierKind::SmokeOfDeceit { .. }))
-        })
-    }
-
-    fn tick_smoke_spreads(&mut self, entities: &[Entity]) {
-        if self.item_wave_c.smoke_spreads.is_empty() {
-            return;
+    fn tick_smoke_spreads(&mut self, scratch: &mut SmokeScratch) {
+        scratch.recipients.clear();
+        scratch
+            .recipients
+            .extend(self.entities.iter().filter(|&unit| {
+                self.team
+                    .get(unit)
+                    .is_some_and(|&team| self.can_receive_smoke(unit, team))
+            }));
+        // Newcomers are appended to the spread's hashed roster in tick order.
+        if self.backwards {
+            scratch.recipients.reverse();
         }
-        let spreads = std::mem::take(&mut self.item_wave_c.smoke_spreads);
-        let mut kept = Vec::with_capacity(spreads.len());
-        for mut spread in spreads {
-            spread.spread_ticks_left = spread.spread_ticks_left.saturating_sub(1);
-            spread.smoke_ticks_left = spread.smoke_ticks_left.saturating_sub(1);
-            if spread.smoke_ticks_left == 0 {
-                continue;
-            }
-            let reach = rules::units(spread.radius);
-            let break_range = rules::units(spread.break_radius);
-            let carrier_positions: Vec<Vec2> = spread
+        let mut spreads = std::mem::take(&mut self.item_wave_c.smoke_spreads);
+        spreads.retain_mut(|spread| self.advance_smoke_spread(spread, scratch));
+        self.item_wave_c.smoke_spreads = spreads;
+    }
+
+    fn advance_smoke_spread(
+        &mut self,
+        spread: &mut SmokeSpread,
+        scratch: &mut SmokeScratch,
+    ) -> bool {
+        spread.spread_ticks_left = spread.spread_ticks_left.saturating_sub(1);
+        spread.smoke_ticks_left = spread.smoke_ticks_left.saturating_sub(1);
+        if spread.smoke_ticks_left == 0 {
+            return false;
+        }
+        scratch.carriers.clear();
+        scratch.carriers.extend(
+            spread
                 .affected
                 .iter()
                 .copied()
-                .filter(|&e| self.alive(e) && self.is_smoked(e))
-                .filter_map(|e| self.pos(e))
-                .collect();
-            if !carrier_positions.is_empty() {
-                let newcomers: Vec<Entity> = entities
-                    .iter()
-                    .copied()
-                    .filter(|&e| {
-                        self.can_receive_smoke(e, spread.team)
-                            && !spread.affected.contains(&e)
-                            && !self.is_smoked(e)
-                            && self.pos(e).is_some_and(|pos| {
-                                carrier_positions.iter().any(|&c| pos.within(c, reach))
-                                    && !self.enemy_breaks_disguise(spread.team, pos, break_range)
+                .filter(|&unit| self.alive(unit) && self.is_smoked(unit))
+                .filter_map(|unit| self.pos(unit)),
+        );
+        if !scratch.carriers.is_empty() {
+            self.spread_smoke(spread, scratch);
+        }
+        spread.spread_ticks_left > 0
+    }
+
+    fn spread_smoke(&mut self, spread: &mut SmokeSpread, scratch: &mut SmokeScratch) {
+        let reach = rules::units(spread.radius);
+        let break_range = rules::units(spread.break_radius);
+        scratch.newcomers.clear();
+        scratch
+            .newcomers
+            .extend(scratch.recipients.iter().copied().filter(|&unit| {
+                self.team.get(unit) == Some(&spread.team)
+                    && !spread.affected.contains(&unit)
+                    && !self.is_smoked(unit)
+                    && self.pos(unit).is_some_and(|pos| {
+                        scratch
+                            .carriers
+                            .iter()
+                            .any(|&carrier| pos.within(carrier, reach))
+                            && !scratch.breakers.iter().any(|&enemy| {
+                                self.breaks_disguise(enemy, spread.team, pos, break_range)
                             })
                     })
-                    .collect();
-                for ally in newcomers {
-                    self.apply_smoke(
-                        spread.source,
-                        spread.item,
-                        ally,
-                        (spread.move_pct, spread.break_radius),
-                        spread.smoke_ticks_left,
-                    );
-                    spread.affected.push(ally);
-                }
-            }
-            if spread.spread_ticks_left > 0 {
-                kept.push(spread);
-            }
+            }));
+        for &ally in &scratch.newcomers {
+            self.apply_smoke(
+                spread.source,
+                spread.item,
+                ally,
+                (spread.move_pct, spread.break_radius),
+                spread.smoke_ticks_left,
+            );
+            spread.affected.push(ally);
         }
-        self.item_wave_c.smoke_spreads = kept;
+    }
+
+    fn is_smoked(&self, unit: Entity) -> bool {
+        self.modifiers
+            .get(unit)
+            .is_some_and(|mods| mods.active().any(is_smoke))
     }
 
     pub(crate) fn facing_of(&self, entity: Entity) -> bota_proto::Angle {

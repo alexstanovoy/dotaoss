@@ -108,6 +108,7 @@ fn a_side_sees_what_stands_inside_its_sight() {
 #[test]
 fn a_blow_on_a_hidden_ward_is_told_only_to_a_side_whose_true_sight_finds_it() {
     let mut world = World::new();
+    world.sight_scratch.verify_fresh_trace();
     let spot = Vec2::from_ints(3000, 3000);
     hero_at(&mut world, spot + Vec2::from_ints(300, 0));
     let ward = world.spawn_ward(
@@ -314,6 +315,35 @@ const CLIFF_ARCHER: bota_core::UnitDef = bota_core::UnitDef {
 };
 
 #[test]
+fn warm_vision_matches_fresh_sight_when_a_viewer_moves_uphill_or_flies() {
+    let mut world = World::new();
+    world.sight_scratch.verify_fresh_trace();
+    let (low, _, high) = nearby_elevations(&world.ground);
+    let target = world.spawn_unit(&POST, Team::Dire, high);
+    let viewer = world.spawn_unit(&POST, Team::Radiant, low);
+    world.settle();
+    assert!(!world.sees_now(Team::Radiant, target));
+
+    world.moved(viewer, low, high);
+    world.refresh_sight();
+    assert!(world.sees_now(Team::Radiant, target));
+    let hits = world.sight_scratch.cached_line_hits();
+    world.refresh_sight();
+    assert!(world.sees_now(Team::Radiant, target));
+    assert!(world.sight_scratch.cached_line_hits() > hits);
+
+    world.moved(viewer, high, low);
+    world.refresh_sight();
+    assert!(!world.sees_now(Team::Radiant, target));
+    world.stats.get_mut(viewer).unwrap().flies = true;
+    world.refresh_sight();
+    assert!(world.sees_now(Team::Radiant, target));
+    world.stats.get_mut(viewer).unwrap().flies = false;
+    world.refresh_sight();
+    assert!(!world.sees_now(Team::Radiant, target));
+}
+
+#[test]
 fn a_strike_from_high_ground_shows_the_striker_to_the_side_struck_for_two_seconds() {
     let mut world = World::new();
     let (low, _, high) = nearby_elevations(&world.ground);
@@ -471,6 +501,7 @@ fn a_row_of_trees_two_cells_apart_is_a_closed_wall_to_sight() {
 #[test]
 fn a_felled_tree_opens_a_gap_in_the_row_and_its_regrowth_shuts_it() {
     let (mut world, hero, middle) = a_hero_below_the_row();
+    world.sight_scratch.verify_fresh_trace();
     let behind = world.spawn_unit(&POST, Team::Dire, middle + Vec2::from_ints(0, 320));
     world.settle();
     assert!(
@@ -641,6 +672,7 @@ fn told_and_hero_sight(world: &World, mark: Entity) -> (bool, i32) {
 fn a_heros_sight_is_night_vision_through_the_pregame_and_the_night_and_day_vision_by_day() {
     let between = (rules::HERO_DAY_VISION + rules::HERO_NIGHT_VISION) / 2;
     let mut world = World::new();
+    world.sight_scratch.verify_fresh_trace();
     hero_at(&mut world, Vec2::from_ints(1000, 1000));
     let mark = world.spawn_unit(
         &MELEE_CREEP,

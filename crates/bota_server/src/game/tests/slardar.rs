@@ -271,7 +271,7 @@ fn slardar_bash_of_the_deep_deterministic_fourth_hit_bkb_talent_and_break() {
 }
 
 #[test]
-fn slardar_corrosive_haze_armor_vision_puddle_trail_bkb_linkens_talents_and_teardown() {
+fn slardar_corrosive_haze_armor_vision_puddle_trail_bkb_talents_and_teardown() {
     let mut fx = slardar_fixture(500);
     fx.set_level_and_skills(fx.hero, 25, [0, 0, 0, 1, 3]);
     let foe_id = wire_id(fx.foe);
@@ -293,21 +293,15 @@ fn slardar_corrosive_haze_armor_vision_puddle_trail_bkb_linkens_talents_and_tear
         stats_of(&fx.world, fx.foe).armor,
         base_armor - Fixed::from_int(20)
     );
-    assert!(!fx.world.slardar_true_sights().is_empty());
+    assert!(fx.world.sight_scratch.has_true_viewer(
+        bota_proto::Team::Radiant,
+        fx.world.pos(fx.foe).unwrap(),
+        200,
+    ));
     let puddles_initial = fx.world.slardar.puddles.len();
     assert!(puddles_initial >= 1);
 
-    // Moving the target leaves additional Water Puddles in its trail.
-    let p0 = fx.world.pos(fx.foe).unwrap();
-    fx.world.transform.get_mut(fx.foe).unwrap().pos = Vec2 {
-        x: p0.x + Fixed::from_int(250),
-        y: p0.y,
-    };
-    fx.step(2);
-    assert!(
-        fx.world.slardar.puddles.len() > puddles_initial,
-        "Corrosive Haze target movement must leave a Water Puddle trail"
-    );
+    assert_haze_leaves_a_puddle_trail(&mut fx, puddles_initial);
 
     // Basic dispellable by default.
     fx.world.dispel(fx.foe, Dispel::Debuffs, DispelPower::Basic);
@@ -330,15 +324,6 @@ fn slardar_corrosive_haze_armor_vision_puddle_trail_bkb_linkens_talents_and_tear
         "L25L must make Corrosive Haze undispellable"
     );
 
-    // Linken's Sphere blocks Corrosive Haze.
-    let mut fx2 = slardar_fixture(500);
-    fx2.set_level_and_skills(fx2.hero, 18, [0, 0, 0, 1, 3]);
-    give_item(&mut fx2.world, fx2.foe, SlotId(1), ItemId::LINKENS_SPHERE);
-    fx2.step(1);
-    fx2.cast(0, CORROSIVE_HAZE, Target::Unit(wire_id(fx2.foe)));
-    fx2.step(15);
-    assert!(!fx2.has_effect(fx2.foe, EffectId::SLARDAR_AMPLIFY_DAMAGE));
-
     // ResetHero tears down Slardar runtime state cleanly.
     fx.world.cheats = true;
     let mut events = Vec::new();
@@ -347,6 +332,31 @@ fn slardar_corrosive_haze_armor_vision_puddle_trail_bkb_linkens_talents_and_tear
     assert!(fx.world.slardar.puddles.is_empty());
     assert!(fx.world.slardar.haze_trails.is_empty());
     assert!(fx.world.slardar.sprint_bursts.is_empty());
+}
+
+fn assert_haze_leaves_a_puddle_trail(fx: &mut HeroTestFixture, puddles_initial: usize) {
+    // Moving the target leaves additional Water Puddles in its trail.
+    let p0 = fx.world.pos(fx.foe).unwrap();
+    fx.world.transform.get_mut(fx.foe).unwrap().pos = Vec2 {
+        x: p0.x + Fixed::from_int(250),
+        y: p0.y,
+    };
+    fx.step(2);
+    assert!(
+        fx.world.slardar.puddles.len() > puddles_initial,
+        "Corrosive Haze target movement must leave a Water Puddle trail"
+    );
+}
+
+#[test]
+fn slardar_corrosive_haze_is_blocked_by_linkens() {
+    let mut fx = slardar_fixture(500);
+    fx.set_level_and_skills(fx.hero, 18, [0, 0, 0, 1, 3]);
+    give_item(&mut fx.world, fx.foe, SlotId(1), ItemId::LINKENS_SPHERE);
+    fx.step(1);
+    fx.cast(0, CORROSIVE_HAZE, Target::Unit(wire_id(fx.foe)));
+    fx.step(15);
+    assert!(!fx.has_effect(fx.foe, EffectId::SLARDAR_AMPLIFY_DAMAGE));
 }
 
 #[test]

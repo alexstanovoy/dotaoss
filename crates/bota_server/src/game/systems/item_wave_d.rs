@@ -542,39 +542,17 @@ impl World {
     }
 
     /// Temporary sight circles contributed by Essence Distiller ground bottles.
-    pub(crate) fn item_wave_d_sights(&self) -> Vec<(Team, Vec2, i32, bool)> {
-        let mut sights = Vec::new();
-        for bottle in &self.item_wave_d.ground_distillers {
-            if bottle.ticks_left > 0 && bottle.latch_vision > 0 {
-                sights.push((bottle.team, bottle.at, bottle.latch_vision, false));
-            }
-        }
-        sights
-    }
-
-    /// Vision + True Sight circles contributed by Essence Distiller debuffs (`true_sight_and_vision`).
-    /// Returns `(team, at, vision_radius, true_sight_radius, flying)`.
-    pub(crate) fn item_wave_d_true_sights(&self) -> Vec<(Team, Vec2, i32, i32, bool)> {
-        let mut sights = Vec::new();
-        for entity in self.entities.iter() {
-            let Some(on_it) = self.modifiers.get(entity) else {
-                continue;
-            };
-            let Some(pos) = self.pos(entity) else {
-                continue;
-            };
-            for held in on_it.active() {
-                if let ModifierKind::SoulDamage {
-                    true_sight_and_vision: true,
-                    ..
-                } = held.kind
-                    && let Some(source) = held.source
-                    && let Some(team) = self.team.get(source).copied()
-                {
-                    sights.push((team, pos, 200, 200, false));
-                }
-            }
-        }
-        sights
+    pub(crate) fn item_wave_d_sights(&self) -> impl Iterator<Item = (Team, Vec2, i32, bool)> + '_ {
+        self.item_wave_d
+            .ground_distillers
+            .iter()
+            .filter_map(|bottle| {
+                (bottle.ticks_left > 0 && bottle.latch_vision > 0).then_some((
+                    bottle.team,
+                    bottle.at,
+                    bottle.latch_vision,
+                    false,
+                ))
+            })
     }
 }

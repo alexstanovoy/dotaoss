@@ -569,37 +569,40 @@ impl World {
             .map(move |angle| point_ahead(remnant.pos, angle, Fixed::from_int(distance)))
     }
 
-    pub(crate) fn aether_remnant_sights(&self) -> Vec<super::visibility::RemnantSight> {
-        let data = &VOID_SPIRIT_AETHER_REMNANT_V;
-        let mut sights = Vec::new();
-        for &remnant in &self.void_spirit.remnants {
-            let Some(side) = self
-                .team
-                .get(remnant.owner)
-                .copied()
-                .filter(|_| remnant.arrived && remnant.ticks_left > 0)
-            else {
-                continue;
-            };
-            let level = usize::from(remnant.level);
-            let distance = self.lv_aoe(remnant.owner, &data.remnant_watch_distance, level);
-            let radius = self.lv_aoe(remnant.owner, &data.watch_path_vision_radius, level);
-            let detection = if remnant.shard {
-                self.lv_int(remnant.owner, &data.truesight_range, level)
-            } else {
-                0
-            };
-            for (lane, end) in self.aether_watch_ends(remnant, distance).enumerate() {
-                sights.push((
-                    side,
-                    remnant.pos,
-                    end,
-                    radius,
-                    if lane == 0 { detection } else { 0 },
-                ));
-            }
-        }
-        sights
+    pub(crate) fn aether_remnant_sights(
+        &self,
+    ) -> impl Iterator<Item = super::visibility::RemnantSight> + '_ {
+        self.void_spirit
+            .remnants
+            .iter()
+            .filter_map(|&remnant| {
+                let side = self
+                    .team
+                    .get(remnant.owner)
+                    .copied()
+                    .filter(|_| remnant.arrived && remnant.ticks_left > 0)?;
+                let data = &VOID_SPIRIT_AETHER_REMNANT_V;
+                let level = usize::from(remnant.level);
+                let distance = self.lv_aoe(remnant.owner, &data.remnant_watch_distance, level);
+                let radius = self.lv_aoe(remnant.owner, &data.watch_path_vision_radius, level);
+                let detection = if remnant.shard {
+                    self.lv_int(remnant.owner, &data.truesight_range, level)
+                } else {
+                    0
+                };
+                Some(self.aether_watch_ends(remnant, distance).enumerate().map(
+                    move |(lane, end)| {
+                        (
+                            side,
+                            remnant.pos,
+                            end,
+                            radius,
+                            if lane == 0 { detection } else { 0 },
+                        )
+                    },
+                ))
+            })
+            .flatten()
     }
 
     fn aether_remnant_in_gaze(&self, r: AetherRemnant, lvl: usize) -> Vec<Entity> {

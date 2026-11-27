@@ -1,12 +1,21 @@
 //! Working out who sees what.
 
+use std::hash::BuildHasher;
+
 use bota_core::{CellGrid, SightBlock, kind_def, rules};
 use bota_proto::{Fixed, Target, Team, UnitKind, Vec2};
+use rustc_hash::FxBuildHasher;
 
 use crate::game::{
     Entity, EntityAllocator, EventVisibility, Exposure, ExposureCell, FowViewer, Ground, Hull,
     Spots, Stats, Table, Transform, Visibility, World,
 };
+
+mod sources;
+
+pub(crate) use sources::SightSources;
+
+pub(crate) type DetectionSight = (Team, Vec2, i32, i32, bool);
 
 /// What working out sight reads and writes.
 pub struct SightCx<'a> {
@@ -32,7 +41,7 @@ pub struct SightCx<'a> {
     /// Extra vision + True Sight sources: `(team, at, vision_radius, true_sight_radius, flying)`
     /// (dropped Gems on the ground and Wave D True Sight zones).
     pub remnant_sights: &'a [RemnantSight],
-    pub extra_true_sights: &'a [(Team, Vec2, i32, i32, bool)],
+    pub extra_true_sights: &'a [DetectionSight],
     /// The tick being worked out, for which of that sight still shows.
     pub tick: u32,
     /// Where the answer goes.
@@ -61,6 +70,67 @@ pub struct SightScratch {
     /// was judged to be seen by where it stood at the tick's end, by entity
     /// slot: worked out once a tick rather than on every view.
     judged: Vec<Option<Judged>>,
+    lines: SightLines,
+    #[cfg(test)]
+    verify_trace: bool,
+}
+
+/// Visibility clips depend on exact endpoints. Range, detection and hiding
+/// can change while a line stays the same and are checked on every pass.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct SightLine {
+    from: Vec2,
+    to: Vec2,
+    tier: u8,
+}
+
+#[derive(Clone, Default)]
+struct SightLines {
+    block: Option<SightBlock>,
+    // Direct-mapped so new moving targets cannot grow the cache.
+    entries: Vec<Option<(SightLine, bool)>>,
+    #[cfg(test)]
+    hits: usize,
+}
+
+impl SightLines {
+    const CAPACITY: usize = 1 << 15;
+
+    fn use_block(&mut self, block: &SightBlock) {
+        if self
+            .block
+            .as_ref()
+            .is_none_or(|old| !old.same_layout(block))
+        {
+            self.block = Some(block.clone());
+            self.entries.fill(None);
+        }
+    }
+
+    fn clear(&mut self, viewer: SightViewer, to: Vec2, block: &SightBlock) -> bool {
+        if self.entries.is_empty() {
+            self.entries.resize(Self::CAPACITY, None);
+        }
+        let line = SightLine {
+            from: viewer.from,
+            to,
+            tier: viewer.tier,
+        };
+        let index = FxBuildHasher.hash_one(line) as usize & (Self::CAPACITY - 1);
+        let slot = &mut self.entries[index];
+        if let Some((cached, clear)) = *slot
+            && cached == line
+        {
+            #[cfg(test)]
+            {
+                self.hits += 1;
+            }
+            return clear;
+        }
+        let clear = block.clear(line.from, line.tier, line.to);
+        *slot = Some((line, clear));
+        clear
+    }
 }
 
 /// One entity judged afresh against the eyes of the last pass.
@@ -75,6 +145,23 @@ struct Judged {
 impl SightScratch {
     pub fn new() -> SightScratch {
         SightScratch::default()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn verify_fresh_trace(&mut self) {
+        self.verify_trace = true;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cached_line_hits(&self) -> usize {
+        self.lines.hits
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_true_viewer(&self, side: Team, at: Vec2, radius: i32) -> bool {
+        self.true_viewers.iter().any(|viewer| {
+            viewer.side == side && viewer.from == at && viewer.true_sight == Fixed::from_int(radius)
+        })
     }
 }
 
@@ -137,6 +224,12 @@ impl SightViewer {
         )
     }
 
+    fn reaches_tier(self, at: Vec2, tier: u8, pits: &[bota_core::PitZone]) -> bool {
+        (self.flying || self.tier >= tier)
+            && self.reaches(at)
+            && bota_core::pit_sight_clear(pits, self.from, at)
+    }
+
     fn detects(self, team: Team, row: &SightRow, at: Vec2) -> bool {
         serves(self.side, team)
             && self.from.within(at, self.true_sight + row.bound)
@@ -155,119 +248,147 @@ impl SightViewer {
 /// struck at a circle around the striker the same way, see
 /// [`World::expose`]. What hides is seen by the other side only where that
 /// side's true sight also reaches it.
-pub fn visibility_system(cx: SightCx<'_>) {
-    let SightCx {
-        pits,
-        entities,
-        transform,
-        team,
-        kind,
-        stats,
-        hull,
-        ground,
-        sight_block,
-        exposure,
-        scroll_sights,
-        fow_viewers,
-        extra_true_sights,
-        remnant_sights,
-        tick,
-        visibility,
-        sight,
-    } = cx;
-    sight.pits = pits;
-    sight.rows.clear();
-    for entity in entities.iter() {
-        let at = transform.get(entity).map(|t| t.pos);
-        let stats = stats.get(entity);
-        // What a client works sight out within: a unit that sees farther is one of a kind
-        // bota_core::max_vision does not list.
-        let farthest = Fixed::from_int(bota_core::MAX_VISION);
-        debug_assert!(
-            stats.is_none_or(|s| s.vision <= farthest),
-            "a unit sees farther than bota_core::MAX_VISION: list its kind in max_vision"
-        );
-        debug_assert!(
-            stats
-                .and_then(|s| s.vision_grant)
-                .is_none_or(|(_, radius)| radius <= farthest),
-            "a vision grant sees farther than bota_core::MAX_VISION"
-        );
-        let entity_kind = kind.get(entity).copied();
-        sight.rows.push(SightRow {
-            entity,
-            team: team.get(entity).copied(),
-            at,
-            vision: stats.zip(at).map_or(Fixed::ZERO, |(s, at)| {
-                bota_core::pit_vision(s.vision, s.pit_blind, at, pits)
-            }),
-            true_sight: stats.map_or(Fixed::ZERO, |s| s.true_sight),
-            bound: true_sight_bound(hull.get(entity), entity_kind),
-            kind: entity_kind,
-            hides: stats.is_some_and(|s| s.hides),
-            true_sight_immune: stats.is_some_and(|s| s.true_sight_immune),
-            flying: stats.is_some_and(|s| s.flies),
-            tier: at.map_or(0, |at| ground.tier(at)),
-            seen: visibility.get(entity).copied(),
-            grant: stats.and_then(|s| s.vision_grant),
-            pack_hunter_reveal: stats.map_or(Visibility::NONE, |s| s.pack_hunter_reveal),
-        });
-    }
+pub fn visibility_system(mut cx: SightCx<'_>) {
+    cx.read_rows();
+    let sight = cx.sight;
     sight.index_rows();
     sight.judged.clear();
     sight.gather_viewers();
-    sight.gather_exposures(exposure, tick, ground);
-    for &(side, at, radius, flying) in scroll_sights {
-        sight.viewers.push(reveal(side, at, radius, flying, ground));
-    }
-    for viewer in fow_viewers {
-        let mut entry = reveal(viewer.side, viewer.at, viewer.radius, viewer.flying, ground);
-        entry.true_sight = viewer.true_sight_radius;
-        if viewer.radius > 0 {
-            sight.viewers.push(entry);
-        }
-        if viewer.true_sight_radius > Fixed::ZERO {
-            sight.true_viewers.push(entry);
-        }
-    }
-    for &(side, at, vision_radius, true_sight_radius, flying) in extra_true_sights {
-        let mut viewer = reveal(side, at, vision_radius, flying, ground);
-        viewer.true_sight = Fixed::from_int(true_sight_radius);
-        if vision_radius > 0 {
-            sight.viewers.push(viewer);
-        }
-        if true_sight_radius > 0 {
-            sight.true_viewers.push(viewer);
-        }
-    }
-    for &(side, origin, end, radius, detection) in remnant_sights {
-        let mut viewer = reveal(side, origin, radius, true, ground);
-        viewer.path_end = Some(end);
-        viewer.true_sight = Fixed::from_int(detection);
-        sight.viewers.push(viewer);
-        if detection > 0 {
-            sight.true_viewers.push(viewer);
-        }
-    }
+    sight.gather_exposures(cx.exposure, cx.tick, cx.ground);
+    sight.gather_extra_viewers(
+        cx.scroll_sights,
+        cx.fow_viewers,
+        cx.extra_true_sights,
+        cx.remnant_sights,
+        cx.ground,
+    );
     sight.reset_rows();
-    sight.trace(sight_block);
-    sight.hide();
-    for row in &sight.rows {
-        let (Some(seen), Some(slot)) = (row.seen, visibility.get_mut(row.entity)) else {
-            continue;
-        };
-        *slot = seen;
-        if !row.true_sight_immune {
-            for side in [Team::Radiant, Team::Dire, Team::Neutral] {
-                if row.pack_hunter_reveal.by(side) {
-                    slot.add(side);
-                }
-            }
+    sight.trace(cx.sight_block);
+    for row in &mut sight.rows {
+        hide_row(row, &sight.true_viewers);
+    }
+    #[cfg(test)]
+    if sight.verify_trace {
+        sight.assert_fresh_trace(cx.sight_block);
+    }
+    sight.write_visibility(cx.visibility);
+}
+
+impl SightCx<'_> {
+    fn read_rows(&mut self) {
+        let Self {
+            pits,
+            entities,
+            transform,
+            team,
+            kind,
+            stats,
+            hull,
+            ground,
+            visibility,
+            sight,
+            ..
+        } = self;
+        sight.pits = pits;
+        sight.rows.clear();
+        for entity in entities.iter() {
+            let at = transform.get(entity).map(|t| t.pos);
+            let stats = stats.get(entity);
+            // What a client works sight out within: a unit that sees farther is one of a kind
+            // bota_core::max_vision does not list.
+            let farthest = Fixed::from_int(bota_core::MAX_VISION);
+            debug_assert!(
+                stats.is_none_or(|s| s.vision <= farthest),
+                "a unit sees farther than bota_core::MAX_VISION: list its kind in max_vision"
+            );
+            debug_assert!(
+                stats
+                    .and_then(|s| s.vision_grant)
+                    .is_none_or(|(_, radius)| radius <= farthest),
+                "a vision grant sees farther than bota_core::MAX_VISION"
+            );
+            let entity_kind = kind.get(entity).copied();
+            sight.rows.push(SightRow {
+                entity,
+                team: team.get(entity).copied(),
+                at,
+                vision: stats.zip(at).map_or(Fixed::ZERO, |(s, at)| {
+                    bota_core::pit_vision(s.vision, s.pit_blind, at, pits)
+                }),
+                true_sight: stats.map_or(Fixed::ZERO, |s| s.true_sight),
+                bound: true_sight_bound(hull.get(entity), entity_kind),
+                kind: entity_kind,
+                hides: stats.is_some_and(|s| s.hides),
+                true_sight_immune: stats.is_some_and(|s| s.true_sight_immune),
+                flying: stats.is_some_and(|s| s.flies),
+                tier: at.map_or(0, |at| ground.tier(at)),
+                seen: visibility.get(entity).copied(),
+                grant: stats.and_then(|s| s.vision_grant),
+                pack_hunter_reveal: stats.map_or(Visibility::NONE, |s| s.pack_hunter_reveal),
+            });
         }
     }
 }
 
 impl SightScratch {
+    fn gather_extra_viewers(
+        &mut self,
+        scroll_sights: &[(Team, Vec2, i32, bool)],
+        fow_viewers: &[FowViewer],
+        extra_true_sights: &[DetectionSight],
+        remnant_sights: &[RemnantSight],
+        ground: &Ground,
+    ) {
+        for &(side, at, radius, flying) in scroll_sights {
+            self.viewers.push(reveal(side, at, radius, flying, ground));
+        }
+        for viewer in fow_viewers {
+            let mut entry = reveal(viewer.side, viewer.at, viewer.radius, viewer.flying, ground);
+            entry.true_sight = viewer.true_sight_radius;
+            if viewer.radius > 0 {
+                self.viewers.push(entry);
+            }
+            if viewer.true_sight_radius > Fixed::ZERO {
+                self.true_viewers.push(entry);
+            }
+        }
+        for &(side, at, vision_radius, true_sight_radius, flying) in extra_true_sights {
+            let mut viewer = reveal(side, at, vision_radius, flying, ground);
+            viewer.true_sight = Fixed::from_int(true_sight_radius);
+            if vision_radius > 0 {
+                self.viewers.push(viewer);
+            }
+            if true_sight_radius > 0 {
+                self.true_viewers.push(viewer);
+            }
+        }
+        for &(side, origin, end, radius, detection) in remnant_sights {
+            let mut viewer = reveal(side, origin, radius, true, ground);
+            viewer.path_end = Some(end);
+            viewer.true_sight = Fixed::from_int(detection);
+            self.viewers.push(viewer);
+            if detection > 0 {
+                self.true_viewers.push(viewer);
+            }
+        }
+    }
+
+    fn write_visibility(&self, visibility: &mut Table<Visibility>) {
+        for row in &self.rows {
+            let (Some(seen), Some(slot)) = (row.seen, visibility.get_mut(row.entity)) else {
+                continue;
+            };
+            *slot = seen;
+            if !row.true_sight_immune {
+                for side in [Team::Radiant, Team::Dire, Team::Neutral] {
+                    if row.pack_hunter_reveal.by(side) {
+                        slot.add(side);
+                    }
+                }
+            }
+        }
+    }
+
     /// Every row that can see, by ordinary sight and by true sight.
     fn gather_viewers(&mut self) {
         self.viewers.clear();
@@ -310,21 +431,34 @@ impl SightScratch {
     /// Whether a side's sight takes in a cell: one of its viewers reaches the
     /// cell's centre, from ground no lower, over an open line.
     pub(crate) fn sees_cell(
-        &self,
+        &mut self,
         side: Team,
         cell: (usize, usize),
         ground: &Ground,
         sight_block: &SightBlock,
     ) -> bool {
+        self.lines.use_block(sight_block);
         let at = CellGrid::cell_center(cell);
         let tier = ground.tier(at);
-        self.viewers.iter().any(|viewer| {
-            viewer.side == side
-                && viewer.reaches(at)
-                && bota_core::pit_sight_clear(self.pits, viewer.from, at)
-                && (viewer.flying
-                    || (viewer.tier >= tier && sight_block.clear(viewer.from, viewer.tier, at)))
-        })
+        let eligible =
+            |viewer: SightViewer| viewer.side == side && viewer.reaches_tier(at, tier, self.pits);
+        let visible = self
+            .viewers
+            .iter()
+            .copied()
+            .filter(|&viewer| eligible(viewer))
+            .any(|viewer| viewer.flying || self.lines.clear(viewer, at, sight_block));
+        #[cfg(test)]
+        if self.verify_trace {
+            let fresh = self
+                .viewers
+                .iter()
+                .copied()
+                .filter(|&viewer| eligible(viewer))
+                .any(|viewer| viewer.flying || sight_block.clear(viewer.from, viewer.tier, at));
+            assert_eq!(visible, fresh, "tree sight for {side:?} at {cell:?}");
+        }
+        visible
     }
 
     /// The row the last pass read an entity into, if it read one.
@@ -408,23 +542,14 @@ impl SightScratch {
     /// Every row seen by its own side alone, and a building by both.
     fn reset_rows(&mut self) {
         for row in &mut self.rows {
-            let Some(seen) = row.seen.as_mut() else {
-                continue;
-            };
-            *seen = Visibility::NONE;
-            if let Some(side) = row.team {
-                seen.add(side);
-            }
-            if row.kind.is_some_and(|kind| kind_def(kind).always_seen) {
-                seen.add(Team::Radiant);
-                seen.add(Team::Dire);
-            }
+            reset_row(row);
         }
     }
 
     /// Adds each viewer's side to every row it sees, walking only the rows
     /// within the square its vision spans.
     fn trace(&mut self, sight_block: &SightBlock) {
+        self.lines.use_block(sight_block);
         self.spots.clear();
         for (index, row) in self.rows.iter().enumerate() {
             if let (Some(at), Some(_)) = (row.at, row.seen) {
@@ -432,7 +557,7 @@ impl SightScratch {
             }
         }
         self.spots.sort();
-        for viewer in &self.viewers {
+        for &viewer in &self.viewers {
             let path = viewer.path_end.map_or(0, |end| {
                 bota_core::isqrt64(end.distance_squared(viewer.from))
             });
@@ -443,13 +568,11 @@ impl SightScratch {
                     continue;
                 };
                 if (seen.by(viewer.side) && seen.by(Team::Neutral))
-                    || !viewer.reaches(at)
-                    || !bota_core::pit_sight_clear(self.pits, viewer.from, at)
-                    || (!viewer.flying && viewer.tier < row.tier)
+                    || !viewer.reaches_tier(at, row.tier, self.pits)
                 {
                     continue;
                 }
-                if viewer.flying || sight_block.clear(viewer.from, viewer.tier, at) {
+                if viewer.flying || self.lines.clear(viewer, at, sight_block) {
                     seen.add(viewer.side);
                     seen.add(Team::Neutral);
                 }
@@ -457,32 +580,61 @@ impl SightScratch {
         }
     }
 
-    /// Takes what hides away from every side whose true sight does not
-    /// reach it.
-    fn hide(&mut self) {
-        for row in &mut self.rows {
-            if !row.hides && !row.true_sight_immune {
-                continue;
-            }
-            let (Some(side), Some(at), Some(already)) = (row.team, row.at, row.seen) else {
-                continue;
-            };
-            let mut seen = Visibility::NONE;
-            seen.add(side);
-            if row.true_sight_immune {
-                row.seen = Some(seen);
-                continue;
-            }
-            for viewer in &self.true_viewers {
-                for team in [Team::Radiant, Team::Dire, Team::Neutral] {
-                    if team != side && already.by(team) && viewer.detects(team, row, at) {
-                        seen.add(team);
+    #[cfg(test)]
+    fn assert_fresh_trace(&self, block: &SightBlock) {
+        for observed in &self.rows {
+            let mut fresh = observed.clone();
+            reset_row(&mut fresh);
+            if let (Some(at), Some(seen)) = (fresh.at, fresh.seen.as_mut()) {
+                for viewer in &self.viewers {
+                    if viewer.reaches_tier(at, fresh.tier, self.pits)
+                        && (viewer.flying || block.clear(viewer.from, viewer.tier, at))
+                    {
+                        seen.add(viewer.side);
+                        seen.add(Team::Neutral);
                     }
                 }
             }
-            row.seen = Some(seen);
+            hide_row(&mut fresh, &self.true_viewers);
+            assert_eq!(observed.seen, fresh.seen, "sight for {:?}", observed.entity);
         }
     }
+}
+
+fn reset_row(row: &mut SightRow) {
+    let Some(seen) = row.seen.as_mut() else {
+        return;
+    };
+    *seen = Visibility::NONE;
+    if let Some(side) = row.team {
+        seen.add(side);
+    }
+    if row.kind.is_some_and(|kind| kind_def(kind).always_seen) {
+        seen.add(Team::Radiant);
+        seen.add(Team::Dire);
+    }
+}
+
+/// Takes what hides away from every side whose true sight does not reach it.
+fn hide_row(row: &mut SightRow, true_viewers: &[SightViewer]) {
+    if !row.hides && !row.true_sight_immune {
+        return;
+    }
+    let (Some(side), Some(at), Some(already)) = (row.team, row.at, row.seen) else {
+        return;
+    };
+    let mut seen = Visibility::NONE;
+    seen.add(side);
+    if !row.true_sight_immune {
+        for viewer in true_viewers {
+            for team in [Team::Radiant, Team::Dire, Team::Neutral] {
+                if team != side && already.by(team) && viewer.detects(team, row, at) {
+                    seen.add(team);
+                }
+            }
+        }
+    }
+    row.seen = Some(seen);
 }
 
 /// Maximum concurrent FOW viewers across a match (bounded DoS cap against `-wtf` spam of
@@ -668,21 +820,9 @@ impl World {
     /// Whether one side's own sight reaches a point.
     fn side_sees_point(&self, team: Team, at: Vec2) -> bool {
         let target_tier = self.ground.tier(at);
-        let exposed = self.entities.iter().any(|entity| {
-            let Some(Some(cell)) = self.exposure.get(entity).map(|e| e.0[team as usize]) else {
-                return false;
-            };
-            if !bota_core::pit_sight_clear(self.map.boss_zones, cell.at, at)
-                || self.tick > cell.until
-                || !cell
-                    .at
-                    .within(at, rules::units(rules::STRIKE_REVEAL_RADIUS))
-            {
-                return false;
-            }
-            let tier = self.ground.tier(cell.at);
-            cell.flying || (tier >= target_tier && self.sight_block.clear(cell.at, tier, at))
-        });
+        if self.strike_exposes_point(team, at, target_tier) {
+            return true;
+        }
         let tick = self.tick;
         let landing = self
             .temporary_sights()
@@ -715,47 +855,61 @@ impl World {
                         || (self.ground.tier(from) >= target_tier
                             && self.sight_block.clear(from, self.ground.tier(from), at)))
             });
-        exposed
-            || landing
+        landing
             || self
                 .aether_remnant_sights()
-                .iter()
-                .any(|&(side, from, to, radius, _)| {
+                .any(|(side, from, to, radius, _)| {
                     side == team
                         && bota_core::pit_sight_clear(self.map.boss_zones, from, at)
                         && bota_core::segment_distance_squared(at, from, to)
                             <= rules::units(radius).squared_raw()
                 })
-            || self.entities.iter().any(|entity| {
-                let (Some(from), Some(stats)) = (self.pos(entity), self.stats.get(entity)) else {
-                    return false;
-                };
-                let (reach, flies) = if self.team.get(entity) == Some(&team) {
-                    (
-                        bota_core::pit_vision(
-                            stats.vision,
-                            stats.pit_blind,
-                            from,
-                            self.map.boss_zones,
-                        ),
-                        stats.flies,
-                    )
-                } else {
-                    match stats.vision_grant {
-                        Some((side, reach)) if side == team => (reach, false),
-                        _ => return false,
-                    }
-                };
-                if reach <= Fixed::ZERO
-                    || !from.within(at, reach)
-                    || !bota_core::pit_sight_clear(self.map.boss_zones, from, at)
-                {
-                    return false;
+            || self.unit_sees_point(team, at, target_tier)
+    }
+
+    fn strike_exposes_point(&self, team: Team, at: Vec2, target_tier: u8) -> bool {
+        self.entities.iter().any(|entity| {
+            let Some(Some(cell)) = self.exposure.get(entity).map(|e| e.0[team as usize]) else {
+                return false;
+            };
+            if !bota_core::pit_sight_clear(self.map.boss_zones, cell.at, at)
+                || self.tick > cell.until
+                || !cell
+                    .at
+                    .within(at, rules::units(rules::STRIKE_REVEAL_RADIUS))
+            {
+                return false;
+            }
+            let tier = self.ground.tier(cell.at);
+            cell.flying || (tier >= target_tier && self.sight_block.clear(cell.at, tier, at))
+        })
+    }
+
+    fn unit_sees_point(&self, team: Team, at: Vec2, target_tier: u8) -> bool {
+        self.entities.iter().any(|entity| {
+            let (Some(from), Some(stats)) = (self.pos(entity), self.stats.get(entity)) else {
+                return false;
+            };
+            let (reach, flies) = if self.team.get(entity) == Some(&team) {
+                (
+                    bota_core::pit_vision(stats.vision, stats.pit_blind, from, self.map.boss_zones),
+                    stats.flies,
+                )
+            } else {
+                match stats.vision_grant {
+                    Some((side, reach)) if side == team => (reach, false),
+                    _ => return false,
                 }
-                let viewer_tier = self.ground.tier(from);
-                flies
-                    || (viewer_tier >= target_tier && self.sight_block.clear(from, viewer_tier, at))
-            })
+            };
+            if reach <= Fixed::ZERO
+                || !from.within(at, reach)
+                || !bota_core::pit_sight_clear(self.map.boss_zones, from, at)
+            {
+                return false;
+            }
+            let viewer_tier = self.ground.tier(from);
+            flies || (viewer_tier >= target_tier && self.sight_block.clear(from, viewer_tier, at))
+        })
     }
 
     /// Whether a side's views show an entity: what the tick's sight found,

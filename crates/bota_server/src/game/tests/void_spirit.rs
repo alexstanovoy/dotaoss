@@ -370,7 +370,7 @@ fn remnant_watch_paths_reveal_units_and_exclude_wards_from_true_sight() {
     f.step(24);
     assert!(f.world.sees_now(Team::Radiant, f.foe));
     assert!(!f.world.sees_now(Team::Radiant, ward));
-    let first = f.world.aether_remnant_sights();
+    let first = f.world.aether_remnant_sights().collect::<Vec<_>>();
     assert_eq!(first.len(), 2);
     assert_eq!(first[0].4, 475);
     assert_eq!(first[0].3, 200);
@@ -379,7 +379,7 @@ fn remnant_watch_paths_reveal_units_and_exclude_wards_from_true_sight() {
             .can_see_point(Team::Radiant, origin + Vec2::from_ints(625, 0))
     );
     f.step(1);
-    let next = f.world.aether_remnant_sights();
+    let next = f.world.aether_remnant_sights().collect::<Vec<_>>();
     assert_eq!(next[0].2, first[0].2);
     assert_ne!(next[1].2, first[1].2);
 }

@@ -6,6 +6,8 @@
 //! tree. Everything here is computed from what a match publishes: the
 //! terrain, the fog blocker cells and the standing trees.
 
+use std::sync::Arc;
+
 use bota_proto::{Fixed, Vec2};
 
 use crate::{CellGrid, rules};
@@ -18,7 +20,7 @@ use crate::{CellGrid, rules};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SightBlock {
     /// One byte per cell, row-major from the south-west corner.
-    floor: Vec<u8>,
+    floor: Arc<Vec<u8>>,
 }
 
 /// The floor of a cell a fog blocker wall crosses: no viewer looks past it.
@@ -34,7 +36,14 @@ impl SightBlock {
                 floor[cy * rules::GRID_CELLS + cx] = tier_at(CellGrid::cell_center((cx, cy)));
             }
         }
-        SightBlock { floor }
+        SightBlock {
+            floor: Arc::new(floor),
+        }
+    }
+
+    /// Whether both values share the same immutable floor.
+    pub fn same_layout(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.floor, &other.floor)
     }
 
     /// The ground, the closed cells of `walls`, the map's own trees in
@@ -51,36 +60,31 @@ impl SightBlock {
         planted: impl IntoIterator<Item = Vec2>,
     ) -> SightBlock {
         let mut block = SightBlock::of_ground(tier_at);
+        let floor = Arc::get_mut(&mut block.floor).expect("new sight floor is unshared");
         for at in rooted {
-            let floor = tier_at(at) + rules::TREE_SIGHT_TIERS_ABOVE + 1;
-            block.cover_disc(at, floor);
+            let height = tier_at(at) + rules::TREE_SIGHT_TIERS_ABOVE + 1;
+            for cell in tree_cells(at) {
+                Self::raise(floor, cell, height);
+            }
         }
         for at in planted {
             if let Some(cell) = CellGrid::cell_of(at) {
-                block.raise(cell, tier_at(at) + rules::TREE_SIGHT_TIERS_ABOVE + 1);
+                Self::raise(floor, cell, tier_at(at) + rules::TREE_SIGHT_TIERS_ABOVE + 1);
             }
         }
         for cy in 0..rules::GRID_CELLS {
             for cx in 0..rules::GRID_CELLS {
                 if !walls.cell_open(cx, cy) {
-                    block.raise((cx, cy), WALL_FLOOR);
+                    Self::raise(floor, (cx, cy), WALL_FLOOR);
                 }
             }
         }
         block
     }
 
-    /// Raises to `floor` every cell a map tree standing at `at` covers.
-    fn cover_disc(&mut self, at: Vec2, floor: u8) {
-        for cell in tree_cells(at) {
-            self.raise(cell, floor);
-        }
-    }
-
-    /// Lifts a cell's floor to at least `floor`.
-    fn raise(&mut self, cell: (usize, usize), floor: u8) {
-        let slot = &mut self.floor[cell.1 * rules::GRID_CELLS + cell.0];
-        *slot = (*slot).max(floor);
+    fn raise(floor: &mut [u8], cell: (usize, usize), height: u8) {
+        let slot = &mut floor[cell.1 * rules::GRID_CELLS + cell.0];
+        *slot = (*slot).max(height);
     }
 
     /// Whether a cell stops the line of a viewer standing on `viewer_tier`.

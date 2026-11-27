@@ -12,7 +12,7 @@ use syn::parse::{Parse, ParseStream, Parser};
 
 /// Count associated constants, constructors, aliases, and macro references to kit IDs.
 /// Keep separate ceilings so a reduction in one ID type cannot mask a new use of the other.
-const CEILINGS: [(&str, usize, usize); 10] = [
+const CEILINGS: [(&str, usize, usize); 11] = [
     ("config/ability.rs", 697, 0),
     ("project.rs", 176, 9),
     ("systems/actions.rs", 60, 6),
@@ -21,8 +21,9 @@ const CEILINGS: [(&str, usize, usize); 10] = [
     ("systems/modifiers.rs", 9, 47),
     ("systems/spell_zone.rs", 5, 2),
     ("systems/stats.rs", 53, 96),
+    ("systems/visibility/sources.rs", 2, 4),
     ("systems/walk.rs", 0, 0),
-    ("world.rs", 5, 13),
+    ("world.rs", 3, 11),
 ];
 
 fn game_root() -> PathBuf {

@@ -1407,8 +1407,7 @@ impl World {
     }
 
     /// Flying vision points granted by active Sharpshooter bolts and L20R indicator vision.
-    pub(crate) fn hoodwink_sights(&self) -> Vec<(Team, Vec2, i32, bool)> {
-        let mut out = Vec::new();
+    pub(crate) fn add_hoodwink_sights(&self, out: &mut Vec<(Team, Vec2, i32, bool)>) {
         for bolt in &self.hoodwink.bolts {
             if bolt.vision > 0 {
                 out.push((bolt.team, bolt.pos, bolt.vision, true));
@@ -1450,7 +1449,6 @@ impl World {
                 }
             }
         }
-        out
     }
 
     /// Per-tick Hoodwink state update.
