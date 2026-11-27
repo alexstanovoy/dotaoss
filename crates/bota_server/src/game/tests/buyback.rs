@@ -988,9 +988,12 @@ fn buyback_spends_unreliable_gold_first_then_covers_the_shortfall() {
         world.bury(vec![(hero, None)], &mut Vec::new());
         world.seats[RADIANT].gold = unreliable;
         world.seats[RADIANT].earn_gold(reliable, crate::game::GoldPool::Reliable);
+        let worth_before = world.owned_net_worth(&world.seats[RADIANT]);
         let cost = world.buyback_cost_of(&world.seats[RADIANT]);
         duel.done(RADIANT, Order::Buyback);
-        let seat = &duel.local.world().seats[RADIANT];
+        let world = duel.local.world();
+        let seat = &world.seats[RADIANT];
+        assert_eq!(world.owned_net_worth(seat), worth_before - cost);
         assert_eq!(
             seat.gold,
             reliable + unreliable - cost,
