@@ -371,6 +371,7 @@ paths = [
 ]
 tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::path::",
+    "game::clearance::tests::",
     "game::tests::movement::",
     "game::tests::movement_742::",
     "game::tests::turning::",

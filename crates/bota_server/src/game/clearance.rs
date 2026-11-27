@@ -353,14 +353,15 @@ impl Clearance {
     /// along a segment, with or without leave to walk out of one it is
     /// already inside.
     fn segment_clear(&self, from: Vec2, to: Vec2, radius: Fixed, escape: bool) -> bool {
-        let (Some(_), Some(_)) = (Clearance::node_of(from), Clearance::node_of(to)) else {
+        let (Some(start), Some(end)) = (Clearance::node_of(from), Clearance::node_of(to)) else {
             return false;
         };
+        let nodes = (start, end);
         // Every point of the segment is within half a diagonal of the centre
         // of a node it passes, so room above this at every such node keeps
         // every circle and closed cell a whole unit clear of the body.
         let filter = whole_units(radius) + HALF_DIAGONAL;
-        if each_node_along(from, to, |node| self.room_at(node) > filter) {
+        if each_node_along(from, to, nodes, |node| self.room_at(node) > filter) {
             return true;
         }
         let pad = radius + rules::units(self.widest);
@@ -378,12 +379,11 @@ impl Clearance {
         if blocked {
             return false;
         }
-        let reach = whole_units(radius) + HALF_DIAGONAL;
-        each_node_along(from, to, |node| {
+        each_node_along(from, to, nodes, |node| {
             if self.room_at(node) >= filter {
                 return true;
             }
-            self.terrain_clear_about(node, reach, from, to, radius, escape)
+            self.terrain_clear_about(node, filter, from, to, radius, escape)
         })
     }
 
@@ -479,25 +479,38 @@ pub struct Obstacles<'a> {
 #[derive(Clone, Copy, Default)]
 pub(super) struct PaddedCircle {
     at: Vec2,
-    axis_limit: u32,
+    x_range: (i32, u32),
+    y_range: (i32, u32),
+    radius_squared: u64,
 }
 
 impl PaddedCircle {
     pub(super) fn new(at: Vec2, radius: Fixed) -> Self {
+        let reach = i64::from(radius.raw).abs();
+        let axis = |value: Fixed| {
+            let raw = i64::from(value.raw);
+            let lo = (raw - reach).max(i64::from(i32::MIN)) as i32;
+            let hi = (raw + reach).min(i64::from(i32::MAX)) as i32;
+            (lo, hi.abs_diff(lo))
+        };
         Self {
             at,
-            // Touching the circle blocks, so reject from one raw unit beyond it.
-            axis_limit: radius.raw.unsigned_abs() + 1,
+            x_range: axis(at.x),
+            y_range: axis(at.y),
+            radius_squared: radius.squared_raw() as u64,
         }
     }
 
-    fn misses(self, centre: Vec2) -> bool {
-        let dx = centre.x.raw.abs_diff(self.at.x.raw);
-        let dy = centre.y.raw.abs_diff(self.at.y.raw);
-        let limit = self.axis_limit;
-        dx >= limit
-            || dy >= limit
-            || u64::from(dx).pow(2) + u64::from(dy).pow(2) > u64::from(limit - 1).pow(2)
+    fn misses(&self, centre: Vec2) -> bool {
+        // Unsigned deltas outside an inclusive range exceed its width.
+        if (centre.x.raw.wrapping_sub(self.x_range.0) as u32) > self.x_range.1
+            || (centre.y.raw.wrapping_sub(self.y_range.0) as u32) > self.y_range.1
+        {
+            return true;
+        }
+        let dx = i64::from(centre.x.raw) - i64::from(self.at.x.raw);
+        let dy = i64::from(centre.y.raw) - i64::from(self.at.y.raw);
+        (dx * dx) as u64 + (dy * dy) as u64 > self.radius_squared
     }
 }
 
@@ -762,48 +775,49 @@ fn terrain_room_of(terrain: &CellGrid) -> Vec<u8> {
 /// Calls back for every node a segment passes through, from its first to
 /// its last, stopping early when the callback says so. Answers whether it
 /// got to the end.
-fn each_node_along(from: Vec2, to: Vec2, mut each: impl FnMut((usize, usize)) -> bool) -> bool {
-    let (Some(start), Some(end)) = (Clearance::node_of(from), Clearance::node_of(to)) else {
-        return false;
-    };
-    // Node squares reach half a node either side of their centres: in
-    // coordinates shifted by that half, node `n` spans `n..n + 1` nodes.
-    let size = i64::from(NODE) << Fixed::FRAC_BITS;
-    let half = size / 2;
-    let (ax, ay) = (i64::from(from.x.raw) + half, i64::from(from.y.raw) + half);
-    let dx = i64::from(to.x.raw) - i64::from(from.x.raw);
-    let dy = i64::from(to.y.raw) - i64::from(from.y.raw);
-    let (mut x, mut y) = (start.0 as i64, start.1 as i64);
-    if !each((x as usize, y as usize)) {
+fn each_node_along(
+    from: Vec2,
+    to: Vec2,
+    (start, end): ((usize, usize), (usize, usize)),
+    mut each: impl FnMut((usize, usize)) -> bool,
+) -> bool {
+    if !each(start) {
         return false;
     }
-    let mut left = 2 * ((end.0 as i64 - x).abs() + (end.1 as i64 - y).abs()) + 2;
+    if start == end {
+        return true;
+    }
+    // Node boundaries are shifted by half a node. Compare the distances
+    // to the next crossings at a common scale, then advance by one node.
+    const SIZE: i64 = (NODE as i64) << Fixed::FRAC_BITS;
+    const MAP_RAW: i64 = (rules::MAP_SIZE as i64) << Fixed::FRAC_BITS;
+    const _: () = assert!(MAP_RAW + SIZE <= i64::MAX / MAP_RAW);
+    let (mut x, mut y) = (start.0 as i64, start.1 as i64);
+    let dx = i64::from(to.x.raw) - i64::from(from.x.raw);
+    let dy = i64::from(to.y.raw) - i64::from(from.y.raw);
+    let (x_step, y_step) = (dx.signum(), dy.signum());
+    let crossing = |node, raw: i32, step| {
+        let raw = i64::from(raw) + SIZE / 2;
+        match step {
+            1 => (node + 1) * SIZE - raw,
+            -1 => raw - node * SIZE,
+            _ => SIZE, // A stationary axis can never reach its next crossing.
+        }
+    };
+    let (x_stride, y_stride) = (SIZE * dy.abs(), SIZE * dx.abs());
+    let mut next_x = crossing(x, from.x.raw, x_step) * dy.abs();
+    let mut next_y = crossing(y, from.y.raw, y_step) * dx.abs();
+    let mut left = 2 * (start.0.abs_diff(end.0) + start.1.abs_diff(end.1)) + 2;
     while (x as usize, y as usize) != end && left > 0 {
         left -= 1;
-        let to_x = match dx.signum() {
-            1 => (x + 1) * size - ax,
-            -1 => ax - x * size,
-            _ => i64::MAX,
-        };
-        let to_y = match dy.signum() {
-            1 => (y + 1) * size - ay,
-            -1 => ay - y * size,
-            _ => i64::MAX,
-        };
-        let (step_x, step_y) = if dx == 0 {
-            (false, true)
-        } else if dy == 0 {
-            (true, false)
-        } else {
-            let tx = i128::from(to_x) * i128::from(dy.abs());
-            let ty = i128::from(to_y) * i128::from(dx.abs());
-            (tx <= ty, ty <= tx)
-        };
+        let (step_x, step_y) = (next_x <= next_y, next_y <= next_x);
         if step_x {
-            x += dx.signum();
+            x += x_step;
+            next_x += x_stride;
         }
         if step_y {
-            y += dy.signum();
+            y += y_step;
+            next_y += y_stride;
         }
         if x < 0 || y < 0 || x >= NODES as i64 || y >= NODES as i64 {
             return false;
@@ -857,4 +871,33 @@ fn map_circles(map: &bota_core::MapDef) -> Vec<(Vec2, Fixed)> {
         circles.push((at, rules::units(rules::TREE_RADIUS)));
     }
     circles
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prepared_circle_matches_exact_distance_at_wire_extremes() {
+        let point = |x, y| Vec2 {
+            x: Fixed { raw: x },
+            y: Fixed { raw: y },
+        };
+        let coordinates = [i32::MIN, -1, 0, 1, i32::MAX];
+        for x in coordinates {
+            for y in coordinates {
+                let at = point(x, y);
+                for raw in coordinates {
+                    let radius = Fixed { raw };
+                    let circle = PaddedCircle::new(at, radius);
+                    for other_x in coordinates {
+                        for other_y in coordinates {
+                            let other = point(other_x, other_y);
+                            assert_eq!(circle.misses(other), !other.within(at, radius));
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
