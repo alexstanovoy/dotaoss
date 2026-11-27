@@ -12,6 +12,8 @@ use crate::{
 #[cfg(test)]
 mod added_fuel_tests;
 #[cfg(test)]
+mod compat_tests;
+#[cfg(test)]
 mod fuel_tests;
 #[cfg(test)]
 mod guard_tests;
@@ -237,6 +239,14 @@ fn team_number(team: Team) -> f64 {
     }
 }
 
+/// A unit's health pool. A dead hero keeps its own, as its seat last knew it, so its health
+/// over its pool is zero.
+fn max_health(state: &State, id: bota_proto::EntityId, unit: Option<&bota_proto::UnitView>) -> i32 {
+    unit.map(|unit| unit.max_hp)
+        .or_else(|| state.player(id)?.statistics.map(|known| known.max_hp))
+        .unwrap_or(0)
+}
+
 fn install_unit_reads(lua: &mut Lua, methods: TableId, state: Shared) -> Result<(), BindingError> {
     for name in [
         "IsNull",
@@ -289,9 +299,7 @@ fn install_unit_reads(lua: &mut Lua, methods: TableId, state: Shared) -> Result<
                             }),
                     ),
                     "IsAlive" => Value::Boolean(!dead && unit.is_some_and(|unit| unit.hp > 0)),
-                    "GetMaxHealth" => {
-                        Value::Number(unit.map_or(0.0, |unit| f64::from(unit.max_hp)))
-                    }
+                    "GetMaxHealth" => Value::Number(f64::from(max_health(&state, id, unit))),
                     "GetLevel" => Value::Number(state.player(id).map_or_else(
                         || unit.map_or(0.0, |unit| f64::from(unit.level)),
                         |player| f64::from(player.level),

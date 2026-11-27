@@ -237,6 +237,57 @@ fn out_of_range_finite_mode_desires_clamp_in_workshop_packs_while_nan_errors() {
 
 #[cfg(all(feature = "native", target_os = "linux"))]
 #[test]
+fn boolean_mode_desires_read_as_zero_in_workshop_packs_as_the_reference_reads_a_number() {
+    use bota_lua::native::{HeroSelection, NativeConfig, NativeTeam, load_modules};
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("bota_boolean_desire_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // A pack's ward mode answers `false` when it does not want to ward.
+    std::fs::write(
+        dir.join("mode_ward_generic.lua"),
+        b"function GetDesire() return false end function Think() error('ward must not run') end",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("mode_rune_generic.lua"),
+        br#"
+        function GetDesire() return true end
+        function Think() error('rune must not run') end
+    "#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("mode_farm_generic.lua"),
+        br#"
+        function GetDesire() return 0.25 end
+        function Think()
+            assert(GetBot():GetActiveMode() == BOT_MODE_FARM)
+            GetBot():Action_MoveToLocation(Vector(10, 20))
+        end
+    "#,
+    )
+    .unwrap();
+    let seats = vec![BotSeat {
+        slot: SlotId(0),
+        hero: HeroId::SHADOW_FIEND,
+    }];
+    let mut cfg = NativeConfig::new(Team::Radiant, seats, KEYS);
+    cfg.hero_selection = HeroSelection::Fixed;
+    cfg.deterministic = true;
+    let bank = load_modules(&dir, None, cfg.limits).unwrap();
+    let mut lua = NativeTeam::new(cfg, bank).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let turn = lua.think(&sessions[0]).expect("turn");
+    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    assert!(
+        !turn.bots[0].orders.is_empty(),
+        "farm, the one wanted, runs"
+    );
+}
+
+#[cfg(all(feature = "native", target_os = "linux"))]
+#[test]
 fn prepared_seat_modules_share_bot_independent_tables_and_isolate_bot_captures() {
     use bota_lua::native::{HeroSelection, NativeConfig, NativeTeam, load_modules};
     let dir = std::env::temp_dir().join(format!(

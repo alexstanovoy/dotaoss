@@ -23,6 +23,8 @@ const MAX_CALLBACK_FAILURES: usize = 64;
 const MAX_DIAGNOSTIC_BYTES: usize = 2048;
 const MODE_INTERVAL: u32 = 9;
 const WARNING_INTERVAL: u32 = 30;
+/// The longest wait before a source whose load failed is loaded again: 30 seconds.
+const MAX_LOAD_RETRY_TICKS: u32 = 900;
 const HOST_LOOKUP_FUEL: u64 = 64;
 /// Maximum configurable fuel budget for one-time script chunk initialization.
 pub const MAX_INITIALIZATION_FUEL: u64 = 10_000_000;
@@ -52,6 +54,9 @@ struct Script {
     name: Value,
     initialized: bool,
     init_budget_used: bool,
+    /// Loads that failed in a row, and the first tick the next may run.
+    load_failures: u32,
+    load_retry_at: u32,
 }
 
 #[derive(Debug)]
@@ -531,6 +536,8 @@ impl LuaTeam {
                 name,
                 initialized: false,
                 init_budget_used: false,
+                load_failures: 0,
+                load_retry_at: 0,
             })
         })();
         if result.is_err() {
@@ -641,6 +648,9 @@ impl LuaTeam {
         self.state.borrow_mut().flush_actions(0, true);
         self.callback_errors.clear();
         self.failed_initializations.fill(false);
+        for (failed, script) in self.failed_initializations.iter_mut().zip(&self.scripts) {
+            *failed = script.load_retry_at > tick;
+        }
         self.collect_callback_errors = true;
         if assign_lanes && let Err(error) = self.assign_lanes() {
             self.record_callback_error(error);
@@ -977,7 +987,7 @@ impl LuaTeam {
         match result {
             Err(error) if self.collect_callback_errors => {
                 if !self.scripts[index].initialized {
-                    self.failed_initializations[index] = true;
+                    self.fail_load(index);
                 }
                 if matches!(
                     hook,
@@ -1242,26 +1252,10 @@ impl LuaTeam {
                 } else {
                     Vec::new()
                 };
-                let value =
-                    match values.first() {
-                        None | Some(Value::Nil) => self.call_default(mode, false)?,
-                        Some(Value::Number(value))
-                            if value.is_finite() && (0.0..=1.0).contains(value) =>
-                        {
-                            if *value == 0.0 { 0.0 } else { *value }
-                        }
-                        Some(Value::Number(value))
-                            if clamp_desire && value.is_finite() && (*value as f32).is_finite() =>
-                        {
-                            let clamped = value.clamp(0.0, 1.0);
-                            if clamped == 0.0 { 0.0 } else { clamped }
-                        }
-                        _ => {
-                            return Err(runtime_error(
-                                "mode desire must be a finite number between zero and one",
-                            ));
-                        }
-                    };
+                let value = match mode_desire(mode, values.first().copied(), clamp_desire)? {
+                    Some(value) => value,
+                    None => self.call_default(mode, false)?,
+                };
                 if value > desire {
                     best = Some(ActiveMode {
                         mode,
@@ -1384,6 +1378,22 @@ impl LuaTeam {
         }
     }
 
+    /// A source whose load failed is not loaded again this tick, and then waits twice as long as
+    /// after its previous failure, up to [`MAX_LOAD_RETRY_TICKS`]: a script that fails as it loads
+    /// (one requiring a module its pack lacks) costs a few attempts, not one every tick, while a
+    /// failure that passes (a load cut short by the tick's fuel) is still retried.
+    fn fail_load(&mut self, index: usize) {
+        self.failed_initializations[index] = true;
+        let tick = self.last_tick.unwrap_or(0);
+        let script = &mut self.scripts[index];
+        let wait = 1u32
+            .checked_shl(script.load_failures)
+            .unwrap_or(u32::MAX)
+            .min(MAX_LOAD_RETRY_TICKS);
+        script.load_failures = script.load_failures.saturating_add(1);
+        script.load_retry_at = tick.saturating_add(wait);
+    }
+
     fn has_hook(&mut self, index: usize, hook: &str) -> Result<bool, Error> {
         if self.collect_callback_errors && self.failed_initializations[index] {
             return Ok(true);
@@ -1392,7 +1402,7 @@ impl LuaTeam {
             if !self.collect_callback_errors {
                 return Err(error);
             }
-            self.failed_initializations[index] = true;
+            self.fail_load(index);
             self.record_callback_error(error);
             return Ok(true);
         }
@@ -1658,6 +1668,34 @@ fn truncate_error(error: &mut Error) {
         // non-exhaustive): short, fixed messages, nothing to cut.
         _ => {}
     }
+}
+
+/// A mode's `GetDesire` result: none (nil or nothing) asks for the native desire. Workshop packs
+/// clamp a finite number into [0, 1] and, as the reference engine reads the result as a Lua
+/// number, a boolean as zero.
+fn mode_desire(mode: u8, value: Option<Value>, workshop: bool) -> Result<Option<f64>, Error> {
+    let desire = match value {
+        None | Some(Value::Nil) => return Ok(None),
+        Some(Value::Number(value)) if value.is_finite() && (0.0..=1.0).contains(&value) => value,
+        Some(Value::Number(value))
+            if workshop && value.is_finite() && (value as f32).is_finite() =>
+        {
+            value.clamp(0.0, 1.0)
+        }
+        Some(Value::Boolean(_)) if workshop => 0.0,
+        Some(other) => {
+            let name = BOT_MODES.get(usize::from(mode) - 1).copied().unwrap_or("?");
+            let shown = match other {
+                Value::Number(number) => number.to_string(),
+                Value::Boolean(flag) => flag.to_string(),
+                _ => "a value of another type".to_owned(),
+            };
+            return Err(runtime_error(&format!(
+                "mode desire of {name} must be a finite number between zero and one, not {shown}"
+            )));
+        }
+    };
+    Ok(Some(if desire == 0.0 { 0.0 } else { desire }))
 }
 
 fn runtime_error(message: &str) -> Error {

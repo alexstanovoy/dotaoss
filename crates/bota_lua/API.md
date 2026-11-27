@@ -581,6 +581,11 @@ documented answer and a counted decline.
 | `IsLocationVisible` | The seat's own vision (bodies in view, grants, base vision) over its received forest; remembered bodies out of view see nothing. | Seat; the server's sight rule. |
 | `GetTreeLocation` | Public static tree or received planted-tree position. An id that names no tree answers the zero vector, as the reference does. | Reference. |
 | `IsBot` | The explicit declarations behind `IsPlayerBot`. | Host declarations. |
+| `IsMinion` | A unit in view a seat owns other than a hero: a summon, a dominated creep or an illusion. Couriers, wards and structures are not. | Inferred compatibility contract. |
+| `HasInvisibility` | A learned invisibility ability (a fixed list: Shadow Walk, Skeleton Walk, Shukuchi, Vendetta, Moonlight Shadow, Meld, Sand Storm, Cloak and Dagger, Nature's Guise, the wolves' invisibility) or an inventory item whose active is an invisibility, of a unit in view. The argument is accepted and does not change the answer. | Inferred compatibility contract; items from the catalogue. |
+| `IsRadiusVisible` | `IsLocationVisible` of the centre and eight evenly spaced rim points: a sampling of the circle. | Seat. |
+| `Vector` | Components left out or `nil` are zero, as in the reference; given ones must be finite numbers. | Reference. |
+| `GetMaxHealth` | A dead own hero answers the pool its seat last knew, so health over max health is zero, not `0/0`. | Reference. |
 | `ActionImmediate_SwapItems`, `Action_UseAbilityOnTree` | Ordinary inventory and ability orders; tree ids resolve to received map coordinates. | Orders. |
 | `ActionQueue_MoveToLocation`, `Action_MovePath` | Ordered movement: a path's first waypoint interrupts and its tail queues. A path takes the vectors at keys `1..n` (at most `MAX_QUEUED_ORDERS`); a hole in the first `MAX_QUEUED_ORDERS + 1` keys is an error and publishes nothing. The reference reads every vector in the table in iteration order and skips the rest; this host reads the sequence only. | Reference (stricter here: no table iteration in the interpreter). |
 
@@ -746,7 +751,9 @@ the original offline selection settings.
 In prepared Workshop packs (`ModuleBank::prepare_workshop` / `native::load_modules`),
 finite single-precision mode desires outside `[0, 1]` are clamped to `[0, 1]`
 while `NaN`, infinities and values outside `f32` range still raise `mode desire`
-errors. Non-Workshop embeddings retain strict `[0, 1]` validation.
+errors naming the mode and the value. A boolean desire reads as zero there: the reference
+reads the result as a Lua number, and a boolean is none. Non-Workshop embeddings retain
+strict `[0, 1]` validation.
 
 Native Workshop packs can query talent slots 10–17 and use slot 5 for a hero's
 observed ultimate; slots 0–4 and bonus slots 6–9 expose only non-ultimate hero

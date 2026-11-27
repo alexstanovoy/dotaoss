@@ -28,6 +28,15 @@ pub(crate) fn number(vm: &mut Vm, args: Args, index: usize) -> Result<f64, LuaEr
     Ok(number)
 }
 
+/// A `Vector` constructor component: as the reference engine, one left out
+/// (or nil) is zero, so `Vector()` is the origin and `Vector(x, y)` lies on the ground.
+fn component(vm: &mut Vm, args: Args, index: usize) -> Result<f64, LuaError> {
+    if vm.arg(args, index) == Value::Nil {
+        return Ok(0.0);
+    }
+    number(vm, args, index)
+}
+
 pub(crate) fn read(vm: &mut Vm, value: Value) -> Result<[f64; 3], LuaError> {
     vm.userdata_ref::<Vector>(value)
         .map(|vector| vector.0)
@@ -95,13 +104,9 @@ pub(crate) fn install(lua: &mut Lua) -> Result<Vectors, BindingError> {
             "Vector",
             Rc::new(move |vm, args| {
                 let value = [
-                    number(vm, args, 0)?,
-                    number(vm, args, 1)?,
-                    if vm.arg(args, 2) == Value::Nil {
-                        0.0
-                    } else {
-                        number(vm, args, 2)?
-                    },
+                    component(vm, args, 0)?,
+                    component(vm, args, 1)?,
+                    component(vm, args, 2)?,
                 ];
                 let value = vectors.value(vm, value)?;
                 vm.results(&[value])

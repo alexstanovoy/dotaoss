@@ -39,6 +39,7 @@ pub(crate) struct Player {
 /// Scalar statistics received for a body; no inventory, effects or new hidden state.
 #[derive(Clone, Copy)]
 pub(crate) struct UnitStatistics {
+    pub max_hp: i32,
     pub mana: i32,
     pub max_mana: i32,
     pub hp_regen: bota_proto::Fixed,
@@ -60,6 +61,7 @@ pub(crate) struct UnitStatistics {
 impl From<&UnitView> for UnitStatistics {
     fn from(unit: &UnitView) -> Self {
         Self {
+            max_hp: unit.max_hp,
             mana: unit.mana,
             max_mana: unit.max_mana,
             hp_regen: unit.hp_regen,

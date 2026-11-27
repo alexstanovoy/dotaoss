@@ -166,7 +166,7 @@ fn sixty_four_orders_before_an_error_leave_no_room_for_later_callbacks() {
     }
 }
 #[test]
-fn failed_initializers_retry_next_tick_and_suppress_their_hook_defaults() {
+fn failed_initializers_retry_after_doubling_waits_and_suppress_their_hook_defaults() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = host();
     for mode in 1..=22 {
@@ -184,17 +184,26 @@ fn failed_initializers_retry_next_tick_and_suppress_their_hook_defaults() {
     }
     lua.add_script(SlotId(0),ScriptKind::AbilityItemUsage,"usage_init_fixture",b"GetBot():Action_MoveToLocation(Vector(10+GameTime()*30,81,0));error('usage init fixture failure')").unwrap();
     lua.add_script(SlotId(0),ScriptKind::ItemPurchase,"purchase_init_fixture",b"GetBot():Action_MoveToLocation(Vector(20+GameTime()*30,82,0));error('purchase init fixture failure')").unwrap();
-    for frame in 0..8 {
+    // After failing on frame 0, each source waits 1, 2, 4 and 8 ticks before it loads again.
+    let attempts = [0, 1, 3, 7, 15];
+    for frame in 0..18 {
         let tick = sessions[0].current().unwrap().tick as i32;
         let turn = lua.think(&sessions[0]).unwrap();
         assert_eq!(
             turn.hook_activity.native, 0,
             "failed source overrides suppress native defaults for their hooks"
         );
+        if !attempts.contains(&frame) {
+            assert_eq!(turn.hook_activity.initializations, 0, "frame {frame} waits");
+            assert!(turn.bots[0].orders.is_empty(), "frame {frame} waits");
+            assert!(turn.failures.is_empty(), "frame {frame} waits");
+            advance(&mut local, &mut sessions, &turn.bots[0].orders);
+            continue;
+        }
         assert_eq!(
             turn.hook_activity.initializations,
             if frame == 0 { 24 } else { 2 },
-            "one attempt per source per tick, then retry next tick"
+            "one attempt per failed source on frame {frame}"
         );
         assert_eq!(
             turn.bots[0].orders,

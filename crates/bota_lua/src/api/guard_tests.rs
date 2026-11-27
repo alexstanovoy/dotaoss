@@ -65,14 +65,14 @@ impl Rig {
     }
 
     /// The error text of a chunk that must fail.
-    fn error(&mut self, source: &str) -> String {
+    pub(super) fn error(&mut self, source: &str) -> String {
         match self.run(source) {
             Err(error) => error.to_string(),
             Ok(value) => panic!("expected an error from {source}, got {value:?}"),
         }
     }
 
-    fn number(&mut self, source: &str) -> f64 {
+    pub(super) fn number(&mut self, source: &str) -> f64 {
         match self.run(source) {
             Ok(Value::Number(value)) => value,
             other => panic!("expected a number from {source}, got {other:?}"),

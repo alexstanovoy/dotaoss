@@ -17,8 +17,32 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
     register_unit(lua, context, "GetRawOffensivePower", power)?;
     register_unit(lua, context, "IsNightmared", nightmared)?;
     register_unit(lua, context, "IsCourier", is_courier)?;
+    register_unit(lua, context, "IsMinion", is_minion)?;
+    register_unit(lua, context, "HasInvisibility", has_invisibility)?;
+    register_global(lua, context, "IsRadiusVisible", radius_visible)?;
     register_unit(lua, context, "IsBuilding", is_building)
 }
+
+/// Abilities that make their caster invisible, by hand: the catalogue has no such property for
+/// abilities, as it has for items ([`bota_core::UseSpec::Invisibility`]).
+const INVISIBILITY_ABILITIES: [bota_proto::AbilityId; 10] = {
+    use bota_proto::AbilityId as A;
+    [
+        A::SHADOW_WALK,
+        A::SKELETON_WALK,
+        A::SHUKUCHI,
+        A::VENDETTA,
+        A::MOONLIGHT_SHADOW,
+        A::MELD,
+        A::SAND_STORM,
+        A::CLOAK_AND_DAGGER,
+        A::NATURES_GUISE,
+        A::LYCAN_WOLF_INVISIBILITY,
+    ]
+};
+
+/// The main inventory: what a unit can use now, unlike its backpack.
+const INVENTORY_SLOTS: usize = 6;
 
 fn banned(_: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
@@ -161,6 +185,77 @@ fn nightmared(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lu
 
 fn is_courier(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     unit_check(context, vm, args, |unit| unit.kind == UnitKind::Courier)
+}
+
+/// A unit a player controls besides its hero: an illusion, a summon, a dominated creep. Neither
+/// couriers nor wards are, and no unit without an owner seat is.
+fn is_minion(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    unit_check(context, vm, args, |unit| {
+        let illusion = unit
+            .effects
+            .iter()
+            .any(|effect| effect.id == EffectId::ILLUSION);
+        unit.owner.is_some()
+            && !matches!(unit.kind, UnitKind::Courier | UnitKind::Ward)
+            && !bota_core::kind_def(unit.kind).structure
+            && (unit.kind != UnitKind::Hero || illusion)
+    })
+}
+
+/// Whether a unit has an invisibility it could turn to: a learned invisibility ability or an
+/// invisibility item in its inventory, as far as its view shows them. The argument (whether the
+/// reference also counts uncastable ones) is accepted and not told apart.
+fn has_invisibility(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    unit_check(context, vm, args, |unit| {
+        let ability = unit
+            .abilities
+            .iter()
+            .any(|ability| ability.level > 0 && INVISIBILITY_ABILITIES.contains(&ability.id));
+        let item = unit
+            .items
+            .iter()
+            .take(INVENTORY_SLOTS)
+            .flatten()
+            .any(|item| {
+                bota_core::item_def(item.id)
+                    .is_some_and(|def| matches!(def.effect, bota_core::UseSpec::Invisibility(_)))
+            });
+        ability || item
+    })
+}
+
+/// Points of a circle's rim tested besides its centre.
+const RIM_POINTS: usize = 8;
+
+/// Whether the seat sees a whole circle: its centre and [`RIM_POINTS`] evenly spaced points of
+/// its rim, each as `IsLocationVisible` sees it. A sampling of the disc, not an exact cover.
+#[expect(
+    clippy::float_arithmetic,
+    reason = "the rim points are placed in Lua map coordinates"
+)]
+fn radius_visible(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let [x, y, _] = crate::vector::read(vm, vm.arg(args, 0))?;
+    let radius = crate::vector::number(vm, args, 1)?.max(0.0);
+    let state = context.state.borrow();
+    let snapshot = state
+        .snapshot
+        .as_ref()
+        .ok_or_else(|| vm.error("a current view is required"))?;
+    let mut seen = true;
+    for point in 0..=RIM_POINTS {
+        let (dx, dy) = if point == 0 {
+            (0.0, 0.0)
+        } else {
+            let angle = std::f64::consts::TAU * point as f64 / RIM_POINTS as f64;
+            (radius * angle.cos(), radius * angle.sin())
+        };
+        let at = crate::vector::world_position(vm, x + dx, y + dy)?;
+        if !super::catalogue_queries::location_visible(vm, &state, snapshot, at)? {
+            seen = false;
+            break;
+        }
+    }
+    vm.results(&[Value::Boolean(seen)])
 }
 
 fn is_building(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {

@@ -68,7 +68,9 @@ Native defaults are 250,000 fuel per call, 800,000 per team tick and a one-time
 capped at `MAX_INITIALIZATION_FUEL` = 10,000,000), leaving margin inside the 33 ms
 deadline under load while allowing large Workshop module trees to initialize once.
 Each script chunk consumes its initialization allowance at most once; any later callback
-or retry runs under the ordinary per-call and per-tick budgets. Native interpreter limits may
+or retry runs under the ordinary per-call and per-tick budgets. A chunk whose load failed is
+loaded again after 1, 2, 4, … ticks, at most 900 apart, so a pack missing a module costs a few
+attempts rather than one per tick. Native interpreter limits may
 only reduce the defaults of the script host: `SCRIPT_LIMITS`, the interpreter's defaults with the upvalues per function
 raised to 120, which the reference game's script runtime accepts and scripts written for it rely on.
 `NativeConfig` and so `bota_botscript` start from it. `LuaTeam::new` takes the limits its caller passes, so an embedder that

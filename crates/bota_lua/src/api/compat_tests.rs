@@ -1,0 +1,185 @@
+//! Reference-engine conventions Workshop packs rely on: optional `Vector` components, minions,
+//! invisibility sources, whole-circle visibility and a dead hero's health pool.
+use super::guard_tests::{Rig, add_body};
+use crate::state::Snapshot;
+use bota_proto::{AbilityId, EffectId, EffectView, EntityId, ItemView, SlotId, UnitKind};
+
+const SUMMON: u32 = 70_001;
+const ILLUSION: u32 = 70_002;
+const COURIER: u32 = 70_003;
+const LANE_CREEP: u32 = 70_004;
+const WARD: u32 = 70_005;
+
+fn entity(idx: u32) -> EntityId {
+    EntityId { idx, generation: 1 }
+}
+
+/// Publishes the handle of a body as the Lua global `name`.
+fn publish(rig: &mut Rig, name: &str, id: EntityId) {
+    let handle = rig
+        .state
+        .borrow_mut()
+        .handle(rig.lua.vm(), Some(id))
+        .expect("handle");
+    rig.lua.set_global(name, handle).expect("global");
+}
+
+fn unit_mut(snapshot: &mut Snapshot, id: EntityId) -> &mut bota_proto::UnitView {
+    &mut snapshot
+        .units
+        .iter_mut()
+        .find(|known| known.unit.id == id)
+        .expect("body")
+        .unit
+}
+
+fn item(key: &str) -> ItemView {
+    ItemView {
+        id: bota_core::item_by_key(key).expect("item"),
+        charges: None,
+        cooldown_left: 0,
+        mute_left: 0,
+        mode: None,
+        mana_cost: 0,
+        range: 0,
+        aim: None,
+        for_sale: false,
+        owner: SlotId(0),
+        selling: None,
+        dispenser: None,
+        locked: None,
+        disassembly: None,
+        rune: None,
+        expires_in: None,
+        level: 1,
+    }
+}
+
+#[test]
+fn vector_components_left_out_or_nil_are_zero_and_given_ones_stay_checked() {
+    let mut rig = Rig::new(|_, _| {});
+    rig.run(
+        "assert(Vector() == Vector(0, 0, 0)) assert(Vector(5) == Vector(5, 0, 0)) \
+         assert(Vector(1, 2) == Vector(1, 2, 0)) assert(Vector(nil, 2) == Vector(0, 2, 0))",
+    )
+    .expect("optional components");
+    let wrong = rig.error("return Vector({}, 1)");
+    assert!(wrong.contains("bad argument #1"), "{wrong}");
+    assert!(
+        rig.error("return Vector(1, 0/0)")
+            .contains("finite number expected")
+    );
+}
+
+fn minion_rig() -> Rig {
+    let mut rig = Rig::new(|snapshot, own| {
+        let slot = unit_mut(snapshot, own).owner;
+        for (id, kind) in [
+            (SUMMON, UnitKind::CreepNeutral),
+            (ILLUSION, UnitKind::Hero),
+            (COURIER, UnitKind::Courier),
+            (LANE_CREEP, UnitKind::CreepMelee),
+            (WARD, UnitKind::Ward),
+        ] {
+            add_body(snapshot, own, id, kind, bota_proto::Team::Radiant, 100);
+            if id != LANE_CREEP {
+                unit_mut(snapshot, entity(id)).owner = slot;
+            }
+        }
+        unit_mut(snapshot, entity(ILLUSION))
+            .effects
+            .push(EffectView {
+                id: EffectId::ILLUSION,
+                ticks_left: Some(300),
+                ticks_total: Some(300),
+                stacks: None,
+                caster: None,
+                inflictor: None,
+            });
+    });
+    for (name, id) in [
+        ("summon", SUMMON),
+        ("illusion", ILLUSION),
+        ("courier", COURIER),
+        ("creep", LANE_CREEP),
+        ("ward", WARD),
+    ] {
+        publish(&mut rig, name, entity(id));
+    }
+    rig
+}
+
+#[test]
+fn minions_are_the_owned_units_besides_heroes_couriers_and_wards() {
+    let mut rig = minion_rig();
+    rig.run(
+        "assert(summon:IsMinion()) assert(illusion:IsMinion()) \
+         assert(not GetBot():IsMinion()) assert(not courier:IsMinion()) \
+         assert(not creep:IsMinion()) assert(not ward:IsMinion())",
+    )
+    .expect("minion classes");
+}
+
+#[test]
+fn invisibility_comes_from_a_learned_ability_or_an_inventory_item() {
+    let mut rig = Rig::new(|snapshot, own| {
+        for id in [SUMMON, ILLUSION] {
+            add_body(
+                snapshot,
+                own,
+                id,
+                UnitKind::Hero,
+                bota_proto::Team::Dire,
+                200,
+            );
+        }
+        let mut walk = unit_mut(snapshot, own).abilities[0];
+        walk.id = AbilityId::SHADOW_WALK;
+        walk.level = 1;
+        unit_mut(snapshot, entity(SUMMON)).abilities.push(walk);
+        let backpack = unit_mut(snapshot, entity(ILLUSION));
+        backpack.items = vec![None; 9];
+        backpack.items[6] = Some(item("item_shadow_amulet"));
+    });
+    publish(&mut rig, "walker", entity(SUMMON));
+    publish(&mut rig, "packer", entity(ILLUSION));
+    rig.run(
+        "assert(walker:HasInvisibility(true)) assert(not packer:HasInvisibility(false)) \
+         assert(not GetBot():HasInvisibility(true))",
+    )
+    .expect("a learned ability counts, a backpack item and a hero without either do not");
+}
+
+#[test]
+fn a_circle_is_visible_when_its_centre_and_rim_are() {
+    let mut rig = Rig::new(|_, _| {});
+    rig.run(
+        "local at = GetBot():GetLocation() \
+         assert(IsRadiusVisible(at, 0) == IsLocationVisible(at)) \
+         assert(IsRadiusVisible(at, 100)) assert(not IsRadiusVisible(at, 20000))",
+    )
+    .expect("circle visibility");
+}
+
+#[test]
+fn a_dead_hero_keeps_the_health_pool_its_seat_last_knew() {
+    let mut rig = Rig::new(|snapshot, own| {
+        let max_hp = unit_mut(snapshot, own).max_hp;
+        assert!(max_hp > 0);
+        snapshot.units.retain(|known| known.unit.id != own);
+        let player = snapshot
+            .players
+            .iter_mut()
+            .find(|player| player.unit == Some(own))
+            .expect("own seat");
+        player.respawn_left = 300;
+        assert_eq!(player.statistics.expect("own statistics").max_hp, max_hp);
+    });
+    let max_hp = rig.number("return GetBot():GetMaxHealth()");
+    assert!(max_hp > 0.0, "{max_hp}");
+    assert_eq!(rig.number("return GetBot():GetHealth()"), 0.0);
+    assert_eq!(
+        rig.number("return GetBot():GetHealth() / GetBot():GetMaxHealth()"),
+        0.0
+    );
+}
