@@ -1,6 +1,9 @@
 use bota_proto::{AbilityId, HeroId, TalentSide, TalentSlot};
 
-use crate::{HEROES, ability_data, ability_def, hero_def, hero_talent_keys, stat_talent};
+use crate::{
+    ABILITIES, ABILITY_COUNT, HEROES, ability_data, ability_def, hero_def, hero_talent_keys,
+    stat_talent,
+};
 
 /// Dota 7.42 Ability Draft gold fallback awarded when learning a hero talent whose
 /// corresponding ability is not owned by the hero (`+250 / +500 / +750 / +1250` for
@@ -35,14 +38,34 @@ impl HeroDraftPool {
     }
 }
 
+const HERO_INNATES: [bool; ABILITY_COUNT] = {
+    let mut innate = [false; ABILITY_COUNT];
+    let mut ability = 0;
+    while ability < ABILITY_COUNT {
+        innate[ability] = ABILITIES[ability].innate && !ABILITIES[ability].retired;
+        ability += 1;
+    }
+    let mut hero = 0;
+    while hero < HEROES.len() {
+        if let Some(id) = HEROES[hero].innate {
+            innate[id.0 as usize] = true;
+        }
+        hero += 1;
+    }
+    innate
+};
+
 /// Returns whether `ability` is a hero innate ability across the registered hero roster.
 ///
 /// Hero innates remain permanently bound to their hero body in Ability Draft and are never
 /// placed into the shared draftable ability pool.
 #[must_use]
+#[inline]
 pub fn is_hero_innate(ability: AbilityId) -> bool {
-    ability_def(ability).is_some_and(|def| def.innate)
-        || HEROES.iter().any(|hero| hero.innate == Some(ability))
+    HERO_INNATES
+        .get(usize::from(ability.0))
+        .copied()
+        .unwrap_or(false)
 }
 
 /// Returns whether `ability` is a linked sub-ability granted automatically with a parent ability.
@@ -457,6 +480,15 @@ pub fn talent_slot_applies_to_abilities(
 mod tests {
     use super::*;
     use crate::HERO_COUNT;
+
+    #[test]
+    fn innate_lookup_matches_the_ability_definitions_and_hero_roster() {
+        for id in (0..=ABILITY_COUNT as u16).chain([u16::MAX]).map(AbilityId) {
+            let expected = ability_def(id).is_some_and(|def| def.innate)
+                || HEROES.iter().any(|hero| hero.innate == Some(id));
+            assert_eq!(is_hero_innate(id), expected, "{id:?}");
+        }
+    }
 
     #[test]
     fn all_registered_heroes_have_valid_four_ability_draft_pool() {
