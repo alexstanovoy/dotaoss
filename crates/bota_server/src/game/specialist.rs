@@ -335,6 +335,19 @@ impl World {
             .filter(|&main| self.entities.contains(main))
     }
 
+    /// Whether `entity` is a hero's second body that holds no seat yet waits on its items and
+    /// reads its scrolls on its own: a Tempest Double, a Meepo clone or a Spirit Bear.
+    pub(crate) fn is_seatless_body(&self, entity: Entity) -> bool {
+        matches!(
+            self.hero_body_role.get(entity),
+            Some(
+                HeroBodyRole::TempestDouble { .. }
+                    | HeroBodyRole::MeepoClone { .. }
+                    | HeroBodyRole::SpiritBear { .. }
+            )
+        )
+    }
+
     pub fn is_real_hero_or_clone_body(&self, entity: Entity) -> bool {
         self.entities.contains(entity)
             && match self.hero_body_role.get(entity) {

@@ -1308,23 +1308,45 @@ impl World {
 
     /// Whether whoever holds this entity still owes a wait on a kind of item.
     pub fn owes_wait(&self, entity: Entity, item: ItemId) -> bool {
-        self.seat_of(entity).is_some_and(|seat| {
-            self.seats[seat]
-                .item_clocks
-                .iter()
-                .any(|(held, _)| *held == item)
-        })
+        self.item_clocks_of(entity)
+            .iter()
+            .any(|(held, _)| *held == item)
+    }
+
+    /// The waits `entity` owes on kinds of items: its seat's for a seat's hero, its own for a
+    /// specialist body without a seat, none for anything else.
+    pub(crate) fn item_clocks_of(&self, entity: Entity) -> &[(ItemId, u32)] {
+        match self.seat_of(entity) {
+            Some(seat) => &self.seats[seat].item_clocks,
+            None => self
+                .body_item_clocks
+                .get(entity)
+                .map_or(&[], |clocks| &clocks.0),
+        }
     }
 
     /// Starts the wait a kind of item owes its user.
     fn owe_wait(&mut self, entity: Entity, item: ItemId, ticks: u32) {
-        let Some(seat) = self.seat_of(entity) else {
+        let clocks = if let Some(seat) = self.seat_of(entity) {
+            &mut self.seats[seat].item_clocks
+        } else if self.is_seatless_body(entity) {
+            &mut self
+                .body_item_clocks
+                .get_or_insert_with(entity, crate::game::ItemClocks::default)
+                .0
+        } else {
             return;
         };
-        let seat = &mut self.seats[seat];
-        seat.item_clocks.retain(|(held, _)| *held != item);
+        clocks.retain(|(held, _)| *held != item);
         if ticks > 0 {
-            seat.item_clocks.push((item, ticks));
+            clocks.push((item, ticks));
+        }
+        if self
+            .body_item_clocks
+            .get(entity)
+            .is_some_and(|clocks| clocks.0.is_empty())
+        {
+            self.body_item_clocks.remove(entity);
         }
     }
 

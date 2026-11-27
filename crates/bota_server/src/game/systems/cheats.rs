@@ -615,6 +615,7 @@ impl World {
         for seat in &mut self.seats {
             seat.item_clocks.clear();
         }
+        self.body_item_clocks = crate::engine::Table::new();
         let now = self.tick;
         for glyph in &mut self.glyphs {
             // The game's refresh cheat brings the next charge now and ends the wait between
@@ -649,6 +650,7 @@ impl World {
             if let Some(seat) = self.seats.iter_mut().find(|seat| seat.unit == Some(hero)) {
                 seat.item_clocks.clear();
             }
+            self.body_item_clocks.remove(hero);
         }
     }
 
@@ -801,6 +803,18 @@ impl World {
         for seat in &mut self.seats {
             for (_, left) in &mut seat.item_clocks {
                 *left = left.saturating_sub(ahead);
+            }
+        }
+        let bodies: Vec<Entity> = self.body_item_clocks.iter().map(|(body, _)| body).collect();
+        for body in bodies {
+            if let Some(clocks) = self.body_item_clocks.get_mut(body) {
+                clocks.0.retain_mut(|(_, left)| {
+                    *left = left.saturating_sub(ahead);
+                    *left > 0
+                });
+                if clocks.0.is_empty() {
+                    self.body_item_clocks.remove(body);
+                }
             }
         }
     }

@@ -41,6 +41,21 @@ struct GearExpirations {
 }
 
 impl World {
+    /// Runs down the waits a specialist body without a seat owes, as a seat's run down, and
+    /// forgets them once none is left.
+    fn tick_body_item_clocks(&mut self, body: Entity) {
+        let Some(clocks) = self.body_item_clocks.get_mut(body) else {
+            return;
+        };
+        clocks.0.retain_mut(|(_, left)| {
+            *left = left.saturating_sub(1);
+            *left > 0
+        });
+        if clocks.0.is_empty() {
+            self.body_item_clocks.remove(body);
+        }
+    }
+
     /// Runs down ability and item cooldowns, inactivity, and timed modifiers,
     /// including the waits of dead heroes.
     pub fn tick_gear(&mut self) {
@@ -62,6 +77,7 @@ impl World {
         let mut expired = GearExpirations::default();
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
+            self.tick_body_item_clocks(entity);
             self.tick_expiring_item_intervals(entity);
             if self.time_dilation_allows_cd_tick(entity)
                 && let Some(book) = self.abilities.get_mut_untracked(entity)

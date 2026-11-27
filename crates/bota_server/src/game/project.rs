@@ -1148,7 +1148,7 @@ impl World {
     ) {
         view.level = self.level.get(entity).map_or(0, |held| held.0);
         let seat = self.seats.iter().find(|seat| seat.unit == Some(entity));
-        let clocks: &[(bota_proto::ItemId, u32)] = seat.map_or(&[], |seat| &seat.item_clocks);
+        let clocks = self.item_clocks_of(entity);
         let mana_rate = if own_side {
             self.mana_cost_rate_of(Some(entity))
         } else {

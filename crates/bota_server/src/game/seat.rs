@@ -42,7 +42,12 @@ impl StateHash for RecentTeleports {
     }
 }
 
-/// A Town Portal Scroll being read by a seat's hero, and the sight it
+/// The ticks a specialist body that holds no seat (a Tempest Double, a Meepo clone, a Spirit
+/// Bear) owes on kinds of items, as [`Seat::item_clocks`] are its seat's hero's.
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+pub struct ItemClocks(pub Vec<(ItemId, u32)>);
+
+/// A Town Portal Scroll being read by a seat's hero or a specialist body, and the sight it
 /// leaves where it lands for a moment after.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Teleport {

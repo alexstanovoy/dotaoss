@@ -623,6 +623,11 @@ world_tables! {
         pub(crate) hero_body_role: crate::game::HeroBodyRole;
         pub(crate) inventory_role: crate::game::InventoryRole;
         pub(crate) illusion_prd_serial: u32;
+        /// What a specialist body without a seat of its own owes on kinds of items; a seat's hero
+        /// keeps these on its seat. Last, so a world without such waits hashes as it did before.
+        pub(crate) body_item_clocks: crate::game::ItemClocks;
+        /// The teleport such a body is reading, or the sight its last one left.
+        pub(crate) body_teleport: crate::game::Teleport;
     }
 
     derived {

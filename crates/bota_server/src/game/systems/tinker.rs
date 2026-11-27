@@ -626,9 +626,7 @@ impl World {
             return false;
         };
         let landing = clamp_to_map(at + offset);
-        if let Some(seat) = self.seat_of(caster)
-            && let Some(teleport) = &mut self.seats[seat].teleport
-        {
+        if let Some(teleport) = self.teleport_mut(caster) {
             teleport.landing = landing;
         }
         true

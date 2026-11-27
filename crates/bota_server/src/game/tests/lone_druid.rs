@@ -308,6 +308,46 @@ fn the_bear_gains_attributes_with_the_druid_level_after_the_first() {
     assert_eq!(stats.attributes.intelligence, Fixed::from_int(5));
 }
 
+/// A Healing Lotus waits as a kind (`shared_wait`): a seat keeps that wait for its hero, and the
+/// bear, holding no seat, keeps its own. It once kept none and fed a stack a tick at a time.
+#[test]
+fn spirit_bear_shared_wait_lotus_cooldown() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    give_item_key(&mut fx.world, bear, 0, "item_famango");
+    give_item_key(&mut fx.world, bear, 1, "item_famango");
+    for held in &mut fx.world.inventory.get_mut(bear).expect("bag").slots[..2] {
+        held.as_mut().expect("a lotus").charges = 1;
+    }
+    let beside = fx.pos(fx.hero) + Vec2::from_ints(150, 0);
+    stand_by(&mut fx.world, bear, beside);
+    wound(&mut fx.world, fx.hero, 200);
+    order_bear(
+        &mut fx.world,
+        bear,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Unit(wire_id(fx.hero)),
+        },
+    );
+    fx.step(1);
+    assert!(
+        fx.hp(fx.hero) > Fixed::from_int(300),
+        "the bear fed the druid"
+    );
+    let lotus = bota_core::item_by_key("item_famango").expect("Healing Lotus");
+    let def = bota_core::item_def(lotus).expect("Healing Lotus");
+    assert!(def.shared_wait);
+    assert!(fx.world.owes_wait(bear, lotus));
+    let bag = fx.world.inventory.get(bear).expect("the bear's bag");
+    let next = bag.slots[1].expect("the second lotus");
+    assert!(fx.world.ready(bear, &next, def, false).is_err());
+    assert!(
+        !fx.world.owes_wait(fx.hero, lotus),
+        "the druid owes nothing"
+    );
+}
+
 #[test]
 fn travel_boots_one_refuse_the_bear_and_travel_boots_two_accept_it() {
     for (boots, accepted) in [

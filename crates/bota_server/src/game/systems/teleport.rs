@@ -6,7 +6,7 @@ use bota_proto::{EventKind, Fixed, Target, Team, UnitKind, Vec2};
 
 use crate::game::{
     Entity, Event, EventVisibility, LandingBody, LandingResolution, Obstacles, RecentTeleport,
-    Teleport, UnitOrder, World, wire_id,
+    Seat, Teleport, UnitOrder, World, wire_id,
 };
 
 /// Raw [`Fixed`] of one over the square root of two, for the diagonal spots
@@ -320,7 +320,7 @@ impl World {
         let Some(side) = self.team.get(user).copied() else {
             return base_ticks;
         };
-        let caster_slot = self.seat_of(user).map(|i| self.seats[i].slot);
+        let caster_slot = self.teleport_seat(user).map(|i| self.seats[i].slot);
         let radius = rules::units(rules::TELEPORT_MULTI_RADIUS);
         let recent = self
             .recent_teleports
@@ -376,7 +376,7 @@ impl World {
         let Some((building, landing)) = self.scroll_destination(user, target, scroll) else {
             return false;
         };
-        let Some(seat) = self.seat_of(user) else {
+        let Some(seat) = self.teleport_seat(user) else {
             return false;
         };
         let actual_channel = self.teleport_channel_ticks_for(user, building, landing, channel);
@@ -409,11 +409,8 @@ impl World {
         duration: u32,
         sight_radius: i32,
     ) -> bool {
-        let Some(seat) = self.seat_of(user) else {
-            return false;
-        };
         let lands = self.tick + duration;
-        self.seats[seat].teleport = Some(Teleport {
+        let teleport = Teleport {
             building,
             building_kind: self.kind.get(building).copied(),
             landing,
@@ -422,7 +419,14 @@ impl World {
             live: true,
             sight_until: lands + rules::SCROLL_SIGHT_LINGER_TICKS,
             sight_radius,
-        });
+        };
+        if let Some(seat) = self.seat_of(user) {
+            self.seats[seat].teleport = Some(teleport);
+        } else if self.is_seatless_body(user) && self.teleport_seat(user).is_some() {
+            self.body_teleport.insert(user, teleport);
+        } else {
+            return false;
+        }
         true
     }
 
@@ -500,10 +504,10 @@ impl World {
     /// disappears. The sight where it lands lingers its second.
     fn end_teleport(&mut self, user: Entity, landed: bool) {
         let tick = self.tick;
-        let Some(seat) = self.seat_of(user) else {
+        let Some(seat) = self.teleport_seat(user) else {
             return;
         };
-        let Some(teleport) = self.seats[seat].teleport.as_mut().filter(|t| t.live) else {
+        let Some(teleport) = self.teleport_mut(user).filter(|t| t.live) else {
             return;
         };
         teleport.live = false;
@@ -536,12 +540,21 @@ impl World {
     /// multi-TP penalty entries older than 25 seconds.
     pub fn tick_teleports(&mut self) {
         let tick = self.tick;
+        let over = |teleport: &Teleport| !teleport.live && tick > teleport.sight_until;
         for seat in self.seats.iter_mut() {
-            if seat
-                .teleport
-                .is_some_and(|teleport| !teleport.live && tick > teleport.sight_until)
-            {
+            if seat.teleport.as_ref().is_some_and(over) {
                 seat.teleport = None;
+            }
+        }
+        if !self.body_teleport.is_empty() {
+            let bodies: Vec<Entity> = self
+                .body_teleport
+                .iter()
+                .filter(|(_, teleport)| over(teleport))
+                .map(|(body, _)| body)
+                .collect();
+            for body in bodies {
+                self.body_teleport.remove(body);
             }
         }
         self.recent_teleports.0.retain(|entry| {
@@ -551,8 +564,7 @@ impl World {
 
     /// Every spot a scroll shows its side right now, and which side.
     pub fn teleport_sights(&self) -> impl Iterator<Item = (Team, Vec2, i32)> + '_ {
-        self.seats.iter().filter_map(|seat| {
-            let teleport = seat.teleport?;
+        self.teleports().filter_map(|(seat, _, teleport)| {
             (teleport.live || self.tick <= teleport.sight_until).then_some((
                 seat.team,
                 teleport.landing,
@@ -581,31 +593,72 @@ impl World {
         &self,
         viewer: Option<Team>,
     ) -> impl Iterator<Item = bota_proto::TeleportView> {
-        self.seats.iter().filter_map(move |seat| {
-            let teleport = seat.teleport.filter(|teleport| teleport.live)?;
-            if let Some(team) = viewer
-                && team != seat.team
-                && !if teleport.building_kind == Some(UnitKind::Fountain) {
-                    self.sees_fountain_teleport(team, teleport, seat.unit)
-                } else {
-                    self.shows(team, teleport.building)
+        self.teleports()
+            .filter_map(move |(seat, caster, teleport)| {
+                if !teleport.live {
+                    return None;
                 }
-            {
-                return None;
-            }
-            assert!(teleport.lands > teleport.started);
-            Some(bota_proto::TeleportView {
-                slot: seat.slot,
-                team: seat.team,
-                building: wire_id(teleport.building),
-                destination: teleport.landing,
-                ticks_left: teleport.lands.saturating_sub(self.tick).max(1),
-                ticks_total: teleport.lands - teleport.started,
+                if let Some(team) = viewer
+                    && team != seat.team
+                    && !if teleport.building_kind == Some(UnitKind::Fountain) {
+                        self.sees_fountain_teleport(team, teleport, caster)
+                    } else {
+                        self.shows(team, teleport.building)
+                    }
+                {
+                    return None;
+                }
+                assert!(teleport.lands > teleport.started);
+                Some(bota_proto::TeleportView {
+                    slot: seat.slot,
+                    team: seat.team,
+                    building: wire_id(teleport.building),
+                    destination: teleport.landing,
+                    ticks_left: teleport.lands.saturating_sub(self.tick).max(1),
+                    ticks_total: teleport.lands - teleport.started,
+                })
             })
-        })
     }
 
     pub(super) fn teleport_of(&self, user: Entity) -> Option<Teleport> {
-        self.seats[self.seat_of(user)?].teleport
+        match self.seat_of(user) {
+            Some(seat) => self.seats[seat].teleport,
+            None => self.body_teleport.get(user).copied(),
+        }
+    }
+
+    /// The teleport `user` is reading or last read, to change.
+    pub(super) fn teleport_mut(&mut self, user: Entity) -> Option<&mut Teleport> {
+        match self.seat_of(user) {
+            Some(seat) => self.seats[seat].teleport.as_mut(),
+            None => self.body_teleport.get_mut(user),
+        }
+    }
+
+    /// The seat a teleport of `user` is told by and counts against: its own for a seat's hero,
+    /// its owner's for a specialist body without a seat, none for anything else.
+    fn teleport_seat(&self, user: Entity) -> Option<usize> {
+        if let Some(seat) = self.seat_of(user) {
+            return Some(seat);
+        }
+        if !self.is_seatless_body(user) {
+            return None;
+        }
+        let slot = self.owner_seat_of(user)?;
+        self.seats.iter().position(|seat| seat.slot == slot)
+    }
+
+    /// Every teleport there is, with the seat it is told by and the body reading it: the seats'
+    /// heroes' first, then the specialist bodies'.
+    fn teleports(&self) -> impl Iterator<Item = (&Seat, Option<Entity>, Teleport)> + '_ {
+        let heroes = self
+            .seats
+            .iter()
+            .filter_map(|seat| Some((seat, seat.unit, seat.teleport?)));
+        let bodies = self.body_teleport.iter().filter_map(|(body, &teleport)| {
+            let seat = &self.seats[self.teleport_seat(body)?];
+            Some((seat, Some(body), teleport))
+        });
+        heroes.chain(bodies)
     }
 }

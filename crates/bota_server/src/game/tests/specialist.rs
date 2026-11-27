@@ -1335,3 +1335,166 @@ fn removing_a_created_seat_skips_bodies_already_despawned_with_its_main() {
     assert!(f.world.specialist.is_idle());
     assert!(f.world.seat(SlotId(0)).is_none());
 }
+
+// A body without a seat reads its own scrolls
+
+/// A Tempest Double (`with_boots`: carrying Arc Warden's copied Boots of Travel), out of the cast.
+fn a_tempest_double(with_boots: bool) -> (HeroTestFixture, Entity) {
+    let mut fx = HeroTestFixture::new(HeroId::ARC_WARDEN, 6000);
+    fx.set_level_and_skills(fx.hero, 25, [0, 0, 0, 1, 1]);
+    if with_boots {
+        give_item_key(&mut fx.world, fx.hero, 0, "item_travel_boots");
+    }
+    let at = Target::Pos(fx.mid + Vec2::from_ints(300, 0));
+    assert!(fx.world.begin_ability(fx.hero, AbilitySlot(4), at));
+    for _ in 0..60 {
+        if !fx.world.arc_warden.doubles.is_empty() {
+            break;
+        }
+        fx.step(1);
+    }
+    let body = fx.world.arc_warden.doubles.first().expect("a double").body;
+    (fx, body)
+}
+
+fn a_meepo_clone() -> (HeroTestFixture, Entity) {
+    let mut fx = HeroTestFixture::new(HeroId::MEEPO, 6000);
+    fx.set_level_and_skills(fx.hero, 10, [0, 0, 0, 0, 1, 1, 1]);
+    fx.step(1);
+    let clone = fx
+        .world
+        .hero_body_role
+        .iter()
+        .find_map(|(unit, role)| matches!(role, HeroBodyRole::MeepoClone { .. }).then_some(unit))
+        .expect("a clone");
+    (fx, clone)
+}
+
+/// A Spirit Bear carrying a scroll of its own in its first slot.
+fn a_spirit_bear() -> (HeroTestFixture, Entity) {
+    let mut fx = HeroTestFixture::new(HeroId::LONE_DRUID, 6000);
+    fx.set_level_and_skills(fx.hero, 1, [0, 0, 0, 1, 0]);
+    super::hero_harness::full_mana(&mut fx.world, fx.hero);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(3), Target::None)
+    );
+    fx.step(20);
+    let bear = fx.world.spirit_bear_of(fx.hero).expect("a bear");
+    give_item_key(&mut fx.world, bear, 0, "item_tpscroll");
+    (fx, bear)
+}
+
+/// `body` reads what it holds in `slot` to an allied tower 2500 west: the channel is shown to
+/// its side as its seat's, and the body arrives by the tower.
+fn reads_to_a_tower(
+    fx: &mut HeroTestFixture,
+    body: Entity,
+    slot: bota_proto::ItemSlot,
+    boots: bool,
+) {
+    let at = fx.mid - Vec2::from_ints(2500, 0);
+    let tower = fx.world.spawn_building(
+        bota_core::tower_def(1),
+        Team::Radiant,
+        at,
+        crate::game::Place::Tower {
+            lane: rules::LANE_MID,
+            tier: 1,
+        },
+    );
+    fx.step(1);
+    assert!(fx.world.alive(tower));
+    // Boots of Travel, read through the scroll slot, are aimed at the building; a scroll at the
+    // ground by it.
+    let target = if boots {
+        Target::Unit(wire_id(tower))
+    } else {
+        Target::Pos(at + Vec2::from_ints(300, 0))
+    };
+    let order = Order::Use { slot, target };
+    assert_eq!(
+        fx.world
+            .validate_order(SlotId(0), Some(wire_id(body)), &order),
+        Ok(()),
+        "{:?} {slot:?}",
+        fx.world.hero_body_role.get(body)
+    );
+    fx.world.advance_trusted(&[Command {
+        slot: SlotId(0),
+        unit: Some(wire_id(body)),
+        order,
+        queue: false,
+        seq: 0,
+    }]);
+    let mut shown = false;
+    for _ in 0..200 {
+        shown |= fx
+            .world
+            .view(Team::Radiant)
+            .teleports
+            .iter()
+            .any(|view| view.slot == SlotId(0));
+        fx.step(1);
+        if fx.pos(body).within(at, rules::units(600)) {
+            break;
+        }
+    }
+    assert!(shown, "the channel is shown");
+    assert!(fx.pos(body).within(at, rules::units(600)), "it arrives");
+    assert!(!fx.world.body_teleport.get(body).is_some_and(|t| t.live));
+}
+
+#[test]
+fn tempest_double_and_meepo_clone_can_channel_tp_scroll_and_bot() {
+    let (mut fx, double) = a_tempest_double(false);
+    reads_to_a_tower(&mut fx, double, bota_proto::ItemSlot::TOWN_PORTAL, false);
+
+    let (mut fx, double) = a_tempest_double(true);
+    reads_to_a_tower(&mut fx, double, bota_proto::ItemSlot::TOWN_PORTAL, true);
+
+    let (mut fx, clone) = a_meepo_clone();
+    reads_to_a_tower(&mut fx, clone, bota_proto::ItemSlot::TOWN_PORTAL, false);
+
+    let (mut fx, bear) = a_spirit_bear();
+    reads_to_a_tower(&mut fx, bear, bota_proto::ItemSlot(0), false);
+}
+
+/// A body's teleport row goes with it: a double that falls mid-channel leaves none behind.
+#[test]
+fn a_tempest_double_that_falls_mid_channel_leaves_no_teleport_behind() {
+    let (mut fx, double) = a_tempest_double(false);
+    let tower = fx.world.spawn_building(
+        bota_core::tower_def(1),
+        Team::Radiant,
+        fx.mid - Vec2::from_ints(2500, 0),
+        crate::game::Place::Tower {
+            lane: rules::LANE_MID,
+            tier: 1,
+        },
+    );
+    let order = Order::Use {
+        slot: bota_proto::ItemSlot::TOWN_PORTAL,
+        target: Target::Pos(fx.world.pos(tower).expect("standing") + Vec2::from_ints(300, 0)),
+    };
+    fx.world.advance_trusted(&[Command {
+        slot: SlotId(0),
+        unit: Some(wire_id(double)),
+        order,
+        queue: false,
+        seq: 0,
+    }]);
+    fx.step(10);
+    assert!(fx.world.body_teleport.get(double).is_some_and(|t| t.live));
+    fx.world.push_hit(
+        Some(fx.foe),
+        double,
+        100_000,
+        bota_proto::DamageKind::Pure,
+        None,
+    );
+    fx.step(2);
+    assert!(!fx.world.entities.contains(double));
+    assert!(fx.world.body_teleport.iter().next().is_none());
+    assert!(fx.world.teleport_views(Some(Team::Radiant)).is_empty());
+}

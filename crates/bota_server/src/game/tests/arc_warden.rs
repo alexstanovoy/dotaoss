@@ -1091,8 +1091,9 @@ fn the_double_copies_boots_of_travel_and_the_scroll_slot_with_fresh_cooldowns() 
     let copied_scroll = bag.town_portal.flatten().expect("scroll slot copied");
     assert_eq!(copied_scroll.id, scroll.id);
     assert_eq!(copied_scroll.cooldown, 0);
-    // A teleport channel is the seat's; the double's own channel waits for a per-body protocol.
+    // Copying starts no channel: neither Arc Warden's seat nor the double reads a scroll.
     assert!(fx.world.seats[0].teleport.is_none());
+    assert!(!fx.world.body_teleport.contains(body));
 }
 
 // What the double may not copy
