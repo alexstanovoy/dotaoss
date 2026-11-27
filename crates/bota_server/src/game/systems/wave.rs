@@ -235,6 +235,8 @@ impl World {
     pub fn march_lanes(&mut self) {
         self.walked_lanes();
         let entities = self.take_entity_snapshot();
+        // March and order writes leave the inputs to time_of_day alone.
+        let mut night = None;
         for entity in entities.iter().copied() {
             if self.little_friend(entity).is_some() {
                 continue;
@@ -261,7 +263,7 @@ impl World {
                 }
             };
             if has_off_lane_chase {
-                self.ensure_stats(entity);
+                self.ensure_stats_caching_night(entity, &mut night);
             }
             let Some(going) = going else {
                 continue;

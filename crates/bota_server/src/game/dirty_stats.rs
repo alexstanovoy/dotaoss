@@ -66,6 +66,10 @@ impl World {
 
     /// Settle the stat cache before a consumer needs an in-phase result.
     pub(crate) fn ensure_stats(&mut self, entity: Entity) {
+        self.ensure_stats_caching_night(entity, &mut None);
+    }
+
+    pub(super) fn ensure_stats_caching_night(&mut self, entity: Entity, night: &mut Option<bool>) {
         if !self.def.contains(entity) {
             return;
         }
@@ -73,7 +77,8 @@ impl World {
         if !(self.local_stats_changed(slot)
             || self.dirty_stats.dynamic.contains(slot)
             || self.dirty_stats.structure_guards.contains(&entity)
-            || self.dirty_stats.night != Some(self.time_of_day().night)
+            || self.dirty_stats.night
+                != Some(*night.get_or_insert_with(|| self.time_of_day().night))
             || self.dirty_stats.wtf != self.wtf
             || self.abilities.contains(entity)
             || self.modifiers.contains(entity) && self.is_lane_creep_out_of_lane(entity)
@@ -86,6 +91,9 @@ impl World {
             return;
         }
         self.settle_entity_stats(entity);
+        // Settlement can rebase the health of this unit and its Glaives partners.
+        // A change in which Dark Ascension carriers are alive can change the night.
+        *night = None;
     }
 
     pub(super) fn settle_entity_stats(&mut self, entity: Entity) {
