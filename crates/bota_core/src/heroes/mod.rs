@@ -46,6 +46,7 @@ pub mod bristleback;
 pub mod broodmother;
 pub mod centaur;
 pub mod chaos_knight;
+pub mod chen;
 pub mod clinkz;
 pub mod crystal_maiden;
 pub mod dark_seer;
@@ -295,6 +296,7 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     rubick::HERO,
     arc_warden::HERO,
     lone_druid::HERO,
+    chen::HERO,
 ];
 
 pub use antimage::ANTIMAGE;
@@ -334,6 +336,7 @@ pub use riki::{
     tricks_of_the_trade_damage,
 };
 
+pub use chen::CHEN;
 pub use crystal_maiden::{
     CRYSTAL_CLONE_UNIT, CRYSTAL_MAIDEN, CRYSTAL_MAIDEN_TALENTS, brilliance_aura_regen_hundredths,
     freezing_field_explosions_due, freezing_field_total_explosions, frostbite_beats_due,

@@ -354,9 +354,10 @@ impl World {
     }
 
     pub(crate) fn cast_transmute(&mut self, user: Entity, target: Target, reach: i32) -> bool {
-        let Some(on) =
-            self.item_enemy_creep(user, target, reach, |_, on| !self.is_ancient_neutral(on))
-        else {
+        let Some(on) = self.item_enemy_creep(user, target, reach, |_, on| {
+            // Oracle B17: Midas takes no creep a player controls, a dominated or persuaded one.
+            !self.is_ancient_neutral(on) && self.owner_seat_of(on).is_none()
+        }) else {
             return false;
         };
         self.settle_transmute(user, on);

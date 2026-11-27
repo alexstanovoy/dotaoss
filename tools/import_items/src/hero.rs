@@ -232,6 +232,7 @@ fn unslotted_abilities(hero: &str) -> &'static [&'static str] {
             "lycan_summon_wolves_invisibility",
         ],
         "npc_dota_hero_invoker" => &["forged_spirit_melting_strike"],
+        "npc_dota_hero_chen" => &["chen_anoint"],
         _ => &[],
     }
 }

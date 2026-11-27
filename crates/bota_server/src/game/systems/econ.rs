@@ -31,6 +31,16 @@ struct HeroCredit {
     counts_as_kill: bool,
 }
 
+/// The side a fall's team bounty goes to: a lane building's enemy, and for a neutral the side
+/// of whoever struck the blow.
+fn team_bounty_earners(side: Team, killer_team: Option<Team>) -> Option<Team> {
+    if side == Team::Neutral {
+        killer_team
+    } else {
+        Some(other_side(side))
+    }
+}
+
 impl World {
     /// Hands out the gold that arrives on its own, to every seat: what
     /// [`passive_gold_at`] owes for this tick of the clock, plus any carried
@@ -169,13 +179,7 @@ impl World {
         let (mut paid, awards) =
             self.pay_death_components(fallen, reward_source, bounty, credit.as_ref(), worths);
         if bounty.team > 0 {
-            // The side that brought it down: a lane building's enemy, and
-            // for a neutral the side of whoever struck the blow.
-            let earners = if side == Team::Neutral {
-                killer_team
-            } else {
-                Some(other_side(side))
-            };
+            let earners = team_bounty_earners(side, killer_team);
             paid += self.pay_team_bounty(earners, denied, bounty.team, striker_seat);
         }
         if denied {
@@ -186,11 +190,26 @@ impl World {
             return (paid, awards);
         };
         let killer_seat = fallen_seat.and(striker_seat);
-        self.grant_xp_around(at, earners, bounty.xp, killer_seat, events);
+        let xp = self.controlled_victim_xp(fallen, bounty.xp);
+        self.grant_xp_around(at, earners, xp, killer_seat, events);
         if let Some(fallen_seat) = fallen_seat {
             self.award_cloak_and_dagger_xp(fallen_seat, earners, killer_seat, events);
         }
         (paid, awards)
+    }
+
+    /// A dominated or persuaded victim pays half its experience, wherever its controller
+    /// stands (`gamecode-742.md`, the experience split; Oracle B17's persuaded Centaur).
+    fn controlled_victim_xp(&self, fallen: Entity, xp: i32) -> i32 {
+        let dominated = self.modifiers.get(fallen).is_some_and(|held| {
+            held.active()
+                .any(|held| matches!(held.kind, bota_core::ModifierKind::Dominated { .. }))
+        });
+        if dominated || self.is_persuaded(fallen) {
+            xp / 2
+        } else {
+            xp
+        }
     }
 
     fn award_denial_xp(

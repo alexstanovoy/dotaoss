@@ -152,13 +152,27 @@ impl Lv {
         hero_level: u8,
         held: impl Fn(BonusRef) -> bool,
     ) -> Dec {
-        let mut out = self.held(level, held);
+        let mut out = self.held(level, &held);
+        // A held percentage bonus scales what the hero's levels add as well (Zealot's damage).
+        let pct = self
+            .value
+            .bonuses
+            .iter()
+            .zip(self.bonus)
+            .filter_map(|(&(_, bonus), &grantor)| match bonus {
+                Bonus::Percent(pct) if held(grantor) => Some(i64::from(pct.0)),
+                _ => None,
+            })
+            .sum::<i64>();
         for &(_, bonus) in self.value.bonuses {
             if let Bonus::HeroLevels { add, every } = bonus
                 && every > 0
             {
-                let steps = i32::from(hero_level / every);
-                out = Dec(out.0.saturating_add(add.0.saturating_mul(steps)));
+                let steps = i64::from(hero_level / every);
+                let added = i64::from(add.0) * steps * (100_000 + pct) / 100_000;
+                out = Dec(out
+                    .0
+                    .saturating_add(added.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32));
             }
         }
         out
@@ -254,6 +268,13 @@ mod tests {
     #[test]
     fn hero_level_adds_its_steps_and_is_never_held() {
         assert_eq!(LV.held_at_hero_level(0, 7, |_| false), Dec::of("115"));
+    }
+
+    #[test]
+    fn a_held_percentage_bonus_scales_what_hero_levels_add() {
+        // (100 + 10%) + 3 steps of 5 + 10% = 110 + 16.5.
+        let held = LV.held_at_hero_level(0, 7, |grantor| grantor == BonusRef::Scepter);
+        assert_eq!(held, Dec::of("126.5"));
     }
 
     #[test]

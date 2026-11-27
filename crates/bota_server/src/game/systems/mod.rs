@@ -31,6 +31,7 @@ mod cast_rule;
 mod centaur;
 mod chaos_knight;
 mod cheats;
+mod chen;
 mod clinkz;
 mod control;
 pub use control::{Reach, order_reach};
@@ -125,6 +126,8 @@ mod phantom_lancer;
 mod phoenix;
 mod primal_beast;
 mod puck;
+#[cfg(test)]
+pub(crate) use chen::LANE_ZEALOTS;
 pub(crate) use objective::FIENDS_GATE_SLOT;
 mod arc_warden;
 mod invoker;

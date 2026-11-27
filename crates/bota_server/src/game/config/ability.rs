@@ -1837,6 +1837,17 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         World::bear_returns
     ),
     cast_self!(AbilityId::SAVAGE_ROAR_BEAR, cast_savage_roar_bear),
+    cast_targeted!(AbilityId::PENITENCE, cast_penitence),
+    cast_adjust!(AbilityId::HOLY_PERSUASION, cast_holy_persuasion),
+    cast_targeted!(AbilityId::DIVINE_FAVOR, cast_divine_favor),
+    cast_adjust!(self: AbilityId::ZEALOT, cast_zealot),
+    cast_channeled!(
+        AbilityId::HAND_OF_GOD,
+        World::hand_of_god_begins,
+        World::hand_of_god_holds,
+        World::hand_of_god_ends
+    ),
+    cast_self!(AbilityId::ANOINT, cast_anoint),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

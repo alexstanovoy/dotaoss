@@ -791,6 +791,22 @@ impl World {
         Some(original)
     }
 
+    /// The living creeps `seat` holds by persuasion, oldest first.
+    pub(crate) fn persuaded_by(&self, seat: SlotId) -> impl Iterator<Item = Entity> + '_ {
+        self.specialist
+            .persuaded
+            .iter()
+            .filter(move |record| record.seat == seat && self.entities.contains(record.unit))
+            .map(|record| record.unit)
+    }
+
+    pub(crate) fn is_persuaded(&self, unit: Entity) -> bool {
+        self.specialist
+            .persuaded
+            .iter()
+            .any(|record| record.unit == unit)
+    }
+
     pub fn persuade_unit(&mut self, caster: Entity, target: Entity, spec: PersuasionSpec) -> bool {
         let Some(seat) = self.owner_seat_of(caster) else {
             return false;
@@ -807,6 +823,7 @@ impl World {
         if team == Team::Neutral
             || !self.alive(caster)
             || !self.alive(target)
+            || self.owner_seat_of(target).is_some()
             || self.is_out_of_world(target)
             || spec.quota == 0
             || self.kind.get(target).is_none_or(|&kind| {
@@ -1051,9 +1068,7 @@ impl World {
         if !matches!(reason, TeardownReason::Despawn | TeardownReason::Reset) {
             return false;
         }
-        self.teardown_invoker(unit);
-        self.teardown_kez(unit);
-        self.teardown_morphling(unit);
+        self.teardown_specialist_kits(unit);
         self.hero_body_role.remove(unit);
         self.illusion_prd_serial.remove(unit);
         self.inventory_role.remove(unit);
@@ -1108,6 +1123,14 @@ impl World {
             self.despawn(body);
         }
         restored
+    }
+
+    /// Drops each specialist kit's runtime state of a unit leaving the world.
+    fn teardown_specialist_kits(&mut self, unit: Entity) {
+        self.teardown_invoker(unit);
+        self.teardown_kez(unit);
+        self.teardown_morphling(unit);
+        self.teardown_chen(unit);
     }
 
     fn detach_specialist_groups(&mut self, unit: Entity, retire: &mut Vec<Entity>) -> bool {

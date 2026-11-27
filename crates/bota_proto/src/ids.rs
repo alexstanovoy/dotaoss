@@ -280,6 +280,8 @@ impl HeroId {
     pub const ARC_WARDEN: HeroId = HeroId(122);
     /// Lone Druid, Sylla.
     pub const LONE_DRUID: HeroId = HeroId(123);
+    /// Chen, the Holy Knight.
+    pub const CHEN: HeroId = HeroId(124);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1769,6 +1771,18 @@ impl AbilityId {
     pub const SPIRIT_BEAR_DEMOLISH: AbilityId = AbilityId(874);
     /// The bear's Spirit Link (`lone_druid_spirit_bear_spirit_link`).
     pub const SPIRIT_BEAR_SPIRIT_LINK: AbilityId = AbilityId(875);
+    /// Chen's Penitence (`chen_penitence`): pure-damage projectile that slows and speeds allied attacks on its target.
+    pub const PENITENCE: AbilityId = AbilityId(876);
+    /// Chen's Holy Persuasion (`chen_holy_persuasion`): converts a creep in place, or cast on Chen recalls his army to him.
+    pub const HOLY_PERSUASION: AbilityId = AbilityId(877);
+    /// Chen's Divine Favor (`chen_divine_favor`): regeneration aura and an armor and heal amplification buff.
+    pub const DIVINE_FAVOR: AbilityId = AbilityId(878);
+    /// Chen's innate Zealot (`chen_zealot`): persuaded creeps' health floor and bonuses, and raising the Anointed Zealot.
+    pub const ZEALOT: AbilityId = AbilityId(879);
+    /// Chen's Hand of God (`chen_hand_of_god`): global heal of allied heroes and Chen's creeps.
+    pub const HAND_OF_GOD: AbilityId = AbilityId(880);
+    /// A persuaded creep's Anoint (`chen_anoint`): makes it Chen's one Anointed Zealot.
+    pub const ANOINT: AbilityId = AbilityId(881);
 }
 
 /// Selects one purchasable item.
@@ -3805,6 +3819,24 @@ impl EffectId {
     pub const LONE_DRUID_TRUE_FORM: EffectId = EffectId(1014);
     /// The bear's Return channel (`modifier_lone_druid_spirit_bear_return`).
     pub const SPIRIT_BEAR_RETURN: EffectId = EffectId(1015);
+    /// Chen's Penitence slow on its target (`modifier_chen_penitence`).
+    pub const PENITENCE: EffectId = EffectId(1016);
+    /// Chen's Penitence attack speed on allies attacking its target (`modifier_chen_penitence_attack_speed_buff`).
+    pub const PENITENCE_ATTACK_SPEED: EffectId = EffectId(1017);
+    /// Chen's Divine Favor regeneration aura (`modifier_chen_divine_favor_aura`).
+    pub const DIVINE_FAVOR_AURA: EffectId = EffectId(1018);
+    /// Chen's Divine Favor armor and heal amplification (`modifier_chen_divine_favor_armor`).
+    pub const DIVINE_FAVOR: EffectId = EffectId(1019);
+    /// Chen's Hand of God heal over time (`modifier_chen_hand_of_god`).
+    pub const HAND_OF_GOD: EffectId = EffectId(1020);
+    /// Chen's Scepter Hand of God status resistance near the channel (`modifier_chen_hand_of_god_debuff_immune`).
+    pub const HAND_OF_GOD_SCEPTER: EffectId = EffectId(1021);
+    /// A persuaded creep's Zealot bonuses (`modifier_chen_holy_persuasion`).
+    pub const HOLY_PERSUASION: EffectId = EffectId(1022);
+    /// Chen's creeps waiting to be recalled (`modifier_chen_holy_persuasion_teleport`).
+    pub const HOLY_PERSUASION_TELEPORT: EffectId = EffectId(1023);
+    /// Chen's Anointed Zealot (`modifier_chen_anoint`).
+    pub const ANOINT: EffectId = EffectId(1024);
 }
 
 /// An index into a unit's ability slots, as listed in

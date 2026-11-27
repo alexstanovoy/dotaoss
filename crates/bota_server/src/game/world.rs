@@ -280,6 +280,9 @@ world_tables! {
         /// Infusion stacks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub arc_warden: crate::game::ArcWardenState = crate::game::ArcWardenState::default();
+        /// Chen's delayed recalls, Anointed Zealots, and Scepter Hand of God channels.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub chen: crate::game::ChenState = crate::game::ChenState::default();
         /// Active Beastmaster Wild Axes flights, Raptor clocks, and Thunderhide clocks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub beastmaster: crate::game::BeastmasterState = crate::game::BeastmasterState::default();

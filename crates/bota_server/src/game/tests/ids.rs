@@ -1633,6 +1633,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::Stacks { .. } => {}
         }
     }
+    every.extend(every_specialist_modifier());
     every
 }
 
@@ -1668,6 +1669,15 @@ fn every_specialist_modifier() -> Vec<ModifierKind> {
             EffectId::ATTRIBUTE_SHIFT_AGI,
             EffectId::ATTRIBUTE_SHIFT_STR,
             EffectId::MORPH,
+            EffectId::PENITENCE,
+            EffectId::PENITENCE_ATTACK_SPEED,
+            EffectId::DIVINE_FAVOR_AURA,
+            EffectId::DIVINE_FAVOR,
+            EffectId::HAND_OF_GOD,
+            EffectId::HAND_OF_GOD_SCEPTER,
+            EffectId::HOLY_PERSUASION,
+            EffectId::HOLY_PERSUASION_TELEPORT,
+            EffectId::ANOINT,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {
@@ -2079,11 +2089,7 @@ fn shown_neutral_effects(shown: &mut Vec<(u16, String)>) {
 fn every_effect_is_shown_under_its_registered_id() {
     // The enemies in a rot wear the effect its owner does: Dota's one
     // modifier_pudge_rot. Hasted movement shows as the haste it is.
-    let mut shown: Vec<(u16, String)> = every_modifier()
-        .iter()
-        .chain(&every_specialist_modifier())
-        .map(shown_effect)
-        .collect();
+    let mut shown: Vec<(u16, String)> = every_modifier().iter().map(shown_effect).collect();
     shown.push((EffectId::FORTIFIED.0, "modifier_fountain_glyph".to_string()));
     shown.push((EffectId::ILLUSION.0, "modifier_illusion".to_string()));
     shown.push((

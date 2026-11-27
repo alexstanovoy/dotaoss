@@ -144,6 +144,15 @@ pub const POLICY: Policy = Policy {
         ("lone_druid_spirit_link.lifesteal_both_ways", ELSEWHERE),
         ("lone_druid_true_form.bonus_slow_resistance", UNMODELLED),
         ("lone_druid_true_form.transform_bear", UNMODELLED),
+        // Chen: the zero numbers of Divine Favor's armor and Penitence's range on Chen are not
+        // modelled; the recall waits Persuasion's `teleport_delay`, Divine Favor reaches creeps
+        // and Zealot anoints one by rule, and the health share is the client's.
+        ("chen_divine_favor.armor", UNMODELLED),
+        ("chen_divine_favor.creep_bonus", ELSEWHERE),
+        ("chen_holy_persuasion.current_hp_pct_tooltip", TOOLTIP),
+        ("chen_holy_persuasion.unsummon_time", ELSEWHERE),
+        ("chen_penitence.self_attack_range_bonus", UNMODELLED),
+        ("chen_zealot.zealots", ELSEWHERE),
     ],
 };
 

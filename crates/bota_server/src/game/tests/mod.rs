@@ -34,6 +34,7 @@ mod candidate_legality;
 mod cast;
 mod centaur;
 mod chaos_knight;
+mod chen;
 mod client;
 mod clinkz;
 mod combining;
