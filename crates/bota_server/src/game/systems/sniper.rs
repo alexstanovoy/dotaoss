@@ -201,7 +201,7 @@ impl World {
             let kb = headshot_knockback_distance(dist_units(from, to), range, max_kb);
             self.sniper_kb((atk, A::HEADSHOT), def, from, kb, false);
         }
-        self.refresh_stats_of(def);
+        self.ensure_stats(def);
     }
 
     /// E — Take Aim: active 100% Headshot, bonus range/vision, L15 AS, -65% self slow.
@@ -226,7 +226,7 @@ impl World {
             ),
         ];
         self.put_sb(c, (c, A::TAKE_AIM), E::TAKE_AIM_BONUS, &st, Some(dur));
-        self.refresh_stats_of(c);
+        self.ensure_stats(c);
         true
     }
 
@@ -282,7 +282,7 @@ impl World {
             self.put_sb(v, src, E::CONCUSSIVE_GRENADE_SLOW, &slow, dur);
             self.apply_ability_mod(v, disarm, Some(src.0), src.1, dur);
             self.sniper_kb(src, v, at, kb_dist, true);
-            self.refresh_stats_of(v);
+            self.ensure_stats(v);
         }
         if self.alive(src.0)
             && self
@@ -318,7 +318,7 @@ impl World {
         {
             let dur = Some(ASSASSINATE_MARK_MAX_TICKS);
             self.put_sb(on, (c, A::ASSASSINATE), E::ASSASSINATE_TARGET, &[], dur);
-            self.refresh_stats_of(on);
+            self.ensure_stats(on);
         }
     }
 
@@ -350,7 +350,7 @@ impl World {
             m.source == Some(c) && m.kind.effect_id() == E::ASSASSINATE_TARGET
         }) > 0
         {
-            self.refresh_stats_of(target);
+            self.ensure_stats(target);
         }
     }
 
@@ -428,8 +428,7 @@ impl World {
             control: Control::Stun,
             effect: E::STUNNED,
         };
-        self.apply_ability_mod(t, stun, Some(o), A::ASSASSINATE, Some(stun_ticks));
-        self.refresh_stats_of(t);
+        self.apply_ability_stat_mod(t, stun, Some(o), A::ASSASSINATE, Some(stun_ticks));
     }
 
     pub(crate) fn on_death_sniper(&mut self, victim: Entity, killer: Option<Entity>) {

@@ -147,6 +147,7 @@ paths = [
     "crates/bota_server/src/game/carriers.rs",
     "crates/bota_server/src/game/kit_ticks.rs",
     "crates/bota_server/src/game/world.rs",
+    "crates/bota_server/src/game/dirty_stats.rs",
     "crates/bota_server/src/game/world_tables.rs",
     "crates/bota_server/src/game/match_world.rs",
     "crates/bota_server/src/game/hash.rs",

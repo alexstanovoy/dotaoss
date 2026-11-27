@@ -352,8 +352,13 @@ impl World {
                     buff,
                     undispellable: true,
                 };
-                self.apply_ability_mod(unit, kind, Some(link.owner), AbilityId::STATIC_LINK, dur);
-                self.refresh_stats_of(unit);
+                self.apply_ability_stat_mod(
+                    unit,
+                    kind,
+                    Some(link.owner),
+                    AbilityId::STATIC_LINK,
+                    dur,
+                );
             }
         }
     }
@@ -395,10 +400,11 @@ impl World {
                     (link.owner, EffectId::STATIC_LINK_BUFF),
                     (link.target, EffectId::STATIC_LINK_DEBUFF),
                 ] {
-                    self.remove_modifiers_where(u, crate::game::RemovalReason::Teardown, |h| {
-                        h.kind.effect_id() == ef
-                    });
-                    self.refresh_stats_of(u);
+                    self.remove_stat_modifiers_where(
+                        u,
+                        crate::game::RemovalReason::Teardown,
+                        |h| h.kind.effect_id() == ef,
+                    );
                 }
             } else {
                 // On death/reincarnation, `entity` is leaving the map: strip its Static Link
@@ -432,14 +438,13 @@ impl World {
                             buff,
                             undispellable: true,
                         };
-                        self.apply_ability_mod(
+                        self.apply_ability_stat_mod(
                             other,
                             kind,
                             Some(link.owner),
                             AbilityId::STATIC_LINK,
                             Some(link.drain_duration_ticks),
                         );
-                        self.refresh_stats_of(other);
                     }
                 } else {
                     self.remove_modifiers_where(other, crate::game::RemovalReason::Teardown, |h| {
@@ -456,7 +461,8 @@ impl World {
             if !self.alive(entity) {
                 continue;
             }
-            let Some(on_it) = self.modifiers.get_mut(entity) else {
+            // The strike timer changes neither derived stats nor carrier membership.
+            let Some(on_it) = self.modifiers.get_mut_untracked(entity) else {
                 continue;
             };
             for held in on_it.0.iter_mut() {
@@ -525,8 +531,7 @@ impl World {
                 effect: ef,
                 count: prev.saturating_add(1),
             };
-            self.apply_ability_mod(target, kind, Some(caster), ab, Some(dt.max(1)));
-            self.refresh_stats_of(target);
+            self.apply_ability_stat_mod(target, kind, Some(caster), ab, Some(dt.max(1)));
             let blow = Hit::spell(Some(caster), inf, target, dmg, DamageKind::Physical, amp);
             self.hits.push_back(blow.with_pierces(true));
         }

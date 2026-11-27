@@ -53,8 +53,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(caster, kind, Some(caster), Ab::BLOODRAGE, Some(duration));
-        self.refresh_stats_of(caster);
+        self.apply_ability_stat_mod(caster, kind, Some(caster), Ab::BLOODRAGE, Some(duration));
         true
     }
 
@@ -409,14 +408,13 @@ impl World {
                         delta: StatDelta::ZERO,
                         flags: ModFlags::SILENCED,
                     };
-                    self.apply_ability_mod(
+                    self.apply_ability_stat_mod(
                         enemy,
                         silence,
                         Some(rite.owner),
                         Ab::BLOOD_RITE,
                         Some(rite.silence_ticks),
                     );
-                    self.refresh_stats_of(enemy);
                 }
             }
         }
@@ -568,8 +566,7 @@ impl World {
                     delta: StatDelta::ZERO,
                     flags: ModFlags::REVEALED,
                 };
-                self.apply_ability_mod(enemy, vis_mod, Some(owner), Ab::THIRST, Some(2));
-                self.refresh_stats_of(enemy);
+                self.apply_ability_stat_mod(enemy, vis_mod, Some(owner), Ab::THIRST, Some(2));
             }
         }
 
@@ -584,8 +581,7 @@ impl World {
                 },
                 flags: ModFlags::NONE,
             };
-            self.apply_ability_mod(owner, speed_mod, Some(owner), Ab::THIRST, Some(2));
-            self.refresh_stats_of(owner);
+            self.apply_ability_stat_mod(owner, speed_mod, Some(owner), Ab::THIRST, Some(2));
         } else {
             self.clear_thirst_speed(owner);
         }
@@ -596,7 +592,7 @@ impl World {
             h.kind.effect_id() == Ef::BLOODSEEKER_THIRST_SPEED
         }) > 0
         {
-            self.refresh_stats_of(owner);
+            self.ensure_stats(owner);
         }
     }
 
@@ -607,7 +603,7 @@ impl World {
                 h.kind.effect_id() == Ef::BLOODSEEKER_THIRST_VISION && h.source == Some(owner)
             }) > 0
             {
-                self.refresh_stats_of(enemy);
+                self.ensure_stats(enemy);
             }
         }
     }

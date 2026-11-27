@@ -1,7 +1,7 @@
 //! Item, ability, and modifier clocks outside transaction settlement.
 
 use bota_core::{ModifierKind, NeutralAbility, UseSpec, effect_def, item_def, rules};
-use bota_proto::{EffectId, Inflictor, ItemId, UnitKind};
+use bota_proto::{AbilityId, EffectId, Inflictor, ItemId, UnitKind};
 
 use crate::game::{Entity, ItemStack, Modifier, World, in_backpack, in_inventory};
 
@@ -64,10 +64,19 @@ impl World {
         for entity in entities.iter().copied() {
             self.tick_expiring_item_intervals(entity);
             if self.time_dilation_allows_cd_tick(entity)
-                && let Some(book) = self.abilities.get_mut(entity)
+                && let Some(book) = self.abilities.get_mut_untracked(entity)
             {
+                let mut range_changed = false;
                 for slot in &mut book.slots {
+                    // Chilling Touch's autocast range is available when its cooldown clears.
+                    range_changed |= slot.id == AbilityId::CHILLING_TOUCH
+                        && slot.auto_cast
+                        && slot.level > 0
+                        && slot.cooldown == 1;
                     slot.cooldown = slot.cooldown.saturating_sub(1);
+                }
+                if range_changed {
+                    self.abilities.mark_changed(entity);
                 }
             }
             self.tick_bag_clocks(entity, &entities, &mut expired);
@@ -189,12 +198,15 @@ impl World {
         let mut lapsed = false;
         let pause_dilation =
             !self.faceless_void.chronospheres.is_empty() && self.time_dilation_paused(entity);
-        if let Some(on_it) = self.modifiers.get_mut(entity) {
+        let mut stats_changed = false;
+        let mut has_expired = false;
+        if let Some(on_it) = self.modifiers.get_mut_untracked(entity) {
             for held in &mut on_it.0 {
                 if pause_dilation && held.kind.effect_id() == EffectId::TIME_DILATION_SLOW {
                     continue;
                 }
                 held.ticks_left = held.ticks_left.map(|left| left.saturating_sub(1));
+                stats_changed |= held.ticks_left.is_some() && held.clock_affects_stats();
                 if held.ticks_left == Some(0) {
                     if let ModifierKind::DelayedSpell { ability, level } = held.kind {
                         expired.spells.push((entity, ability, level));
@@ -203,10 +215,16 @@ impl World {
                         effect_def(held.kind.effect_id()).is_some_and(|def| def.ends_its_wearer);
                 }
             }
+            has_expired = on_it.0.iter().any(|held| held.ticks_left == Some(0));
         }
-        self.remove_modifiers_where(entity, crate::game::RemovalReason::Expired, |held| {
-            held.ticks_left == Some(0)
-        });
+        if stats_changed || has_expired {
+            self.modifiers.mark_changed(entity);
+        }
+        if has_expired {
+            self.remove_modifiers_where(entity, crate::game::RemovalReason::Expired, |held| {
+                held.ticks_left == Some(0)
+            });
+        }
         if lapsed {
             self.lapsed_lives.push(entity);
         }

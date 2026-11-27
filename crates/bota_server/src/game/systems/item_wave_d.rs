@@ -223,7 +223,7 @@ impl World {
                 amp_pct: spec.active_heal_amp_pct,
             };
             self.put_item_modifier(user, item, mark, kind, spec.active_buff_ticks);
-            self.refresh_stats_of(mark);
+            self.ensure_stats(mark);
         }
         let hp = charges * spec.hp_per_charge;
         let mana = charges * spec.mana_per_charge;

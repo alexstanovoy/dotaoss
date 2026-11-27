@@ -947,7 +947,7 @@ impl World {
             {
                 *held = None;
                 if def.permanent.is_some() {
-                    self.refresh_stats_of(entity);
+                    self.ensure_stats(entity);
                 }
             }
         }
@@ -1914,9 +1914,9 @@ impl World {
             }
         }
         if self.carried_level(entity, AbilityId::SUMMON_FAMILIARS) > 0 {
-            self.refresh_stats_of(entity);
+            self.ensure_stats(entity);
             for familiar in self.visage_familiars_of(entity) {
-                self.refresh_stats_of(familiar);
+                self.ensure_stats(familiar);
             }
         }
         true

@@ -79,7 +79,7 @@ impl World {
             } else {
                 self.stat_bonus.insert(courier, bonus);
             }
-            self.refresh_stats_of(courier);
+            self.ensure_stats(courier);
         }
         if level >= rules::COURIER_FLYING_LEVEL && !self.wears(courier, ModifierKind::Flying) {
             self.take_flight(courier);

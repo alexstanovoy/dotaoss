@@ -331,7 +331,7 @@ impl World {
         let ms_pct = self
             .lv_int(caster, &BRISTLEBACK_V.activation_movement_speed_pct, level)
             .clamp(-100, 100) as i16;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::BRISTLEBACK_ACTIVE,
@@ -347,7 +347,6 @@ impl World {
             Ab::BRISTLEBACK,
             Some(total_dur),
         );
-        self.refresh_stats_of(caster);
     }
 
     /// D (Shard) — Hairball: launches a point-targeted projectile that applies 2 Nasal Goo

@@ -179,14 +179,13 @@ impl World {
                 control: Control::Stun,
                 effect: Ef::STUNNED,
             };
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 target,
                 stun,
                 Some(owner),
                 Ab::CHAOS_BOLT,
                 Some(u32::from(stun_ticks)),
             );
-            self.refresh_stats_of(target);
         }
         let lvl = usize::from(self.carried_level(owner, Ab::CHAOS_BOLT).max(1) - 1);
         let ill_dur = self.lv_ticks(owner, &BOLT_V.illusion_duration, lvl);
@@ -284,8 +283,7 @@ impl World {
                 delta,
                 ModFlags::NONE,
             );
-            self.apply_ability_mod(on, debuff, Some(caster), Ab::REALITY_RIFT, Some(dur));
-            self.refresh_stats_of(on);
+            self.apply_ability_stat_mod(on, debuff, Some(caster), Ab::REALITY_RIFT, Some(dur));
         }
         self.set_order(
             caster,
@@ -431,11 +429,9 @@ impl World {
             StatDelta::ZERO,
             ModFlags::PHASED,
         );
-        self.apply_ability_mod(caster, charge_mod, Some(caster), Ab::ARMAGEDDON, Some(dur));
-        self.refresh_stats_of(caster);
+        self.apply_ability_stat_mod(caster, charge_mod, Some(caster), Ab::ARMAGEDDON, Some(dur));
         for &ill in &illusions {
-            self.apply_ability_mod(ill, charge_mod, Some(caster), Ab::ARMAGEDDON, Some(dur));
-            self.refresh_stats_of(ill);
+            self.apply_ability_stat_mod(ill, charge_mod, Some(caster), Ab::ARMAGEDDON, Some(dur));
         }
         self.wave5a
             .armageddon_charges
@@ -461,21 +457,19 @@ impl World {
             return false;
         };
         let charge = self.wave5a.armageddon_charges.remove(pos);
-        self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
+        self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |h| {
             matches!(
                 h.kind.effect_id(),
                 Ef::ARMAGEDDON_CHARGE | Ef::ARMAGEDDON_WINDUP
             )
         });
-        self.refresh_stats_of(caster);
         for ill in charge.illusions {
-            self.remove_modifiers_where(ill, RemovalReason::Consumed, |h| {
+            self.remove_stat_modifiers_where(ill, RemovalReason::Consumed, |h| {
                 matches!(
                     h.kind.effect_id(),
                     Ef::ARMAGEDDON_CHARGE | Ef::ARMAGEDDON_WINDUP
                 )
             });
-            self.refresh_stats_of(ill);
         }
         true
     }
@@ -512,14 +506,13 @@ impl World {
             StatDelta::ZERO,
             ModFlags::INVULNERABLE,
         );
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             invuln,
             Some(caster),
             Ab::PHANTASM,
             Some(invuln_ticks),
         );
-        self.refresh_stats_of(caster);
         self.wave5a.phantasm_splits.retain(|s| s.caster != caster);
         if self.wave5a.phantasm_splits.len() < MAX_PHANTASM_SPLITS {
             self.wave5a.phantasm_splits.push(PhantasmSplit {
@@ -645,10 +638,9 @@ impl World {
             if self.broken(unit) {
                 self.wave5a.armageddon_speeds.retain(|s| s.unit != unit);
                 if self.has_effect(unit, Ef::ARMAGEDDON_SPEED) {
-                    self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {
+                    self.remove_stat_modifiers_where(unit, RemovalReason::Expired, |h| {
                         h.kind.effect_id() == Ef::ARMAGEDDON_SPEED
                     });
-                    self.refresh_stats_of(unit);
                 }
                 continue;
             }
@@ -694,7 +686,7 @@ impl World {
                         h.kind.effect_id() == Ef::ARMAGEDDON_SPEED
                     });
                 }
-                self.refresh_stats_of(unit);
+                self.ensure_stats(unit);
             }
         }
     }
@@ -762,15 +754,13 @@ impl World {
 
     fn finish_armageddon_charge(&mut self, charge: &crate::game::ArmageddonCharge) {
         let caster = charge.caster;
-        self.remove_modifiers_where(caster, RemovalReason::Expired, |h| {
+        self.remove_stat_modifiers_where(caster, RemovalReason::Expired, |h| {
             h.kind.effect_id() == Ef::ARMAGEDDON_CHARGE
         });
-        self.refresh_stats_of(caster);
         for &ill in &charge.illusions {
-            self.remove_modifiers_where(ill, RemovalReason::Expired, |h| {
+            self.remove_stat_modifiers_where(ill, RemovalReason::Expired, |h| {
                 h.kind.effect_id() == Ef::ARMAGEDDON_CHARGE
             });
-            self.refresh_stats_of(ill);
         }
     }
 }

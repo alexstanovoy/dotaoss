@@ -263,7 +263,7 @@ impl World {
                 Some(duration),
             );
             self.track_strongman_tonic(projectile.owner, on, buff);
-            self.refresh_stats_of(on);
+            self.ensure_stats(on);
         }
     }
 
@@ -584,7 +584,7 @@ impl World {
                 self.apply_ability_mod(victim, mod_kind, Some(proj.owner), ability, dur);
             }
             if stun_ticks > 0 || modifier.is_some() {
-                self.refresh_stats_of(victim);
+                self.ensure_stats(victim);
             }
             if ability == bota_proto::AbilityId::POISON_TOUCH {
                 self.on_dazzle_poison_touch_impact(proj.owner, victim);

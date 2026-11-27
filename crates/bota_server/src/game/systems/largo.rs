@@ -383,7 +383,7 @@ impl World {
         };
         let dispelled = self.dispel(on, polarity, DispelPower::Basic);
         if dispelled {
-            self.refresh_stats_of(on);
+            self.ensure_stats(on);
             self.grant_catchy_lick_regen(caster, level);
         }
         if is_ally || !self.is_debuff_immune(on) {
@@ -494,7 +494,7 @@ impl World {
             .lv(caster, &LARGO_CATCHY_LICK_V.dispel_hp_regen, level)
             .0;
         let dur = self.lv_ticks(caster, &LARGO_CATCHY_LICK_V.buff_duration, level);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::LARGO_CATCHY_LICK_BUFF,
@@ -510,7 +510,6 @@ impl World {
             AbilityId::CATCHY_LICK,
             Some(dur),
         );
-        self.refresh_stats_of(caster);
     }
 
     fn pull_catchy_lick_target(
@@ -633,14 +632,13 @@ impl World {
                 DamageKind::Magical,
                 amp,
             );
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 enemy,
                 ModifierKind::Stunned,
                 Some(zone.caster),
                 AbilityId::FROGSTOMP,
                 Some(stun_ticks),
             );
-            self.refresh_stats_of(enemy);
         }
     }
 
@@ -651,7 +649,7 @@ impl World {
             usize::from(zone.level),
         );
         for enemy in self.enemy_area_targets(zone.caster, zone.center, zone.radius, true) {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 enemy,
                 ModifierKind::StatMod {
                     effect: EffectId::LARGO_FROGSTOMP_SLOW,
@@ -667,7 +665,6 @@ impl World {
                 AbilityId::FROGSTOMP,
                 Some(2),
             );
-            self.refresh_stats_of(enemy);
         }
     }
 
@@ -698,7 +695,7 @@ impl World {
 
     fn apply_croak_buff(&mut self, caster: Entity, recipient: Entity, level: usize) {
         let dur = self.lv_ticks(caster, &LARGO_CROAK_OF_GENIUS_V.duration, level);
-        self.put_modifier(
+        self.put_stat_modifier(
             recipient,
             Modifier {
                 cached_radius: Some(level as i32),
@@ -716,7 +713,6 @@ impl World {
                 )
             },
         );
-        self.refresh_stats_of(recipient);
     }
 
     pub(crate) fn on_mana_spent_largo(&mut self, spender: Entity, mana_spent: i32) {
@@ -737,7 +733,7 @@ impl World {
             }
         }
         if changed {
-            self.refresh_stats_of(spender);
+            self.ensure_stats(spender);
         }
     }
 
@@ -886,7 +882,7 @@ impl World {
                 }
             }
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -897,7 +893,7 @@ impl World {
                 h.kind.effect_id() == EffectId::LARGO_AMPHIBIAN_RHAPSODY
             });
         if removed > 0 {
-            self.refresh_stats_of(caster);
+            self.ensure_stats(caster);
         }
     }
 
@@ -906,13 +902,13 @@ impl World {
             h.kind.effect_id() == EffectId::LARGO_GROOVIN
         });
         if stacks == 0 {
-            self.refresh_stats_of(caster);
+            self.ensure_stats(caster);
             return;
         }
         let max_stacks = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.max_stacks, level) as u16;
         let armor_per = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.armor_per_stack, level);
         let linger = self.lv_ticks(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.stack_duration, level);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             ModifierKind::Stacks {
                 effect: EffectId::LARGO_GROOVIN,
@@ -928,7 +924,6 @@ impl World {
             AbilityId::AMPHIBIAN_RHAPSODY,
             Some(linger),
         );
-        self.refresh_stats_of(caster);
     }
 
     pub(crate) fn cast_largo_song(&mut self, caster: Entity, song: AbilityId) -> bool {
@@ -996,7 +991,7 @@ impl World {
             if self.kind.get(ally) != Some(&UnitKind::Hero) {
                 continue;
             }
-            self.put_modifier(
+            self.put_stat_modifier(
                 ally,
                 Modifier {
                     cached_radius: Some(lvl as i32),
@@ -1017,7 +1012,6 @@ impl World {
                     )
                 },
             );
-            self.refresh_stats_of(ally);
         }
     }
 
@@ -1067,7 +1061,7 @@ impl World {
                 AbilityId::LARGO_SONG_DOUBLE_TIME,
                 Some(dur),
             );
-            self.put_modifier(
+            self.put_stat_modifier(
                 ally,
                 Modifier {
                     cached_radius: Some(lvl as i32),
@@ -1085,7 +1079,6 @@ impl World {
                     )
                 },
             );
-            self.refresh_stats_of(ally);
         }
     }
 
@@ -1240,7 +1233,7 @@ impl World {
         let ally_armor_tenths = (armor_per * stacks * 10 * ally_pct / 100) as i16;
         let radius = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.radius, lvl);
         for ally in self.allies_in_radius(caster, pos, radius, false) {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 ally,
                 ModifierKind::StatMod {
                     effect: EffectId::LARGO_GROOVIN_ALLY_ARMOR,
@@ -1256,7 +1249,6 @@ impl World {
                 AbilityId::AMPHIBIAN_RHAPSODY,
                 Some(15),
             );
-            self.refresh_stats_of(ally);
         }
     }
 

@@ -83,8 +83,7 @@ impl World {
         }
         let dur = self.lv_ticks(caster, &CS_V.duration, lvl);
         let kind = stat_mod(Ef::COUNTERSPELL, Dispel::Basic, StatDelta::ZERO);
-        self.apply_ability_mod(caster, kind, Some(caster), Ab::COUNTERSPELL, Some(dur));
-        self.refresh_stats_of(caster);
+        self.apply_ability_stat_mod(caster, kind, Some(caster), Ab::COUNTERSPELL, Some(dur));
         true
     }
 
@@ -164,8 +163,7 @@ impl World {
                 control: Control::Stun,
                 effect: Ef::STUNNED,
             };
-            self.apply_ability_mod(on, stun, Some(caster), Ab::MANA_VOID, Some(stun_ticks));
-            self.refresh_stats_of(on);
+            self.apply_ability_stat_mod(on, stun, Some(caster), Ab::MANA_VOID, Some(stun_ticks));
         }
         let max_mp = self.stats.get(on).map_or(Fixed::ZERO, |s| s.max_mana);
         let cur_mp = self.mana.get(on).map_or(Fixed::ZERO, |m| m.mana);
@@ -222,8 +220,7 @@ impl World {
                 if debuff_t > 0 && self.alive(on) {
                     let lock =
                         stat_mod(Ef::EMPOWERED_MANA_BREAK_DEBUFF, Dispel::No, StatDelta::ZERO);
-                    self.apply_ability_mod(on, lock, Some(by), Ab::MANA_BREAK, Some(debuff_t));
-                    self.refresh_stats_of(on);
+                    self.apply_ability_stat_mod(on, lock, Some(by), Ab::MANA_BREAK, Some(debuff_t));
                 }
             }
             let pct_burn = Fixed {
@@ -271,8 +268,7 @@ impl World {
                         ..StatDelta::ZERO
                     };
                     let slow = stat_mod(Ef::PERSECUTOR_SLOW, Dispel::Basic, delta);
-                    self.apply_ability_mod(on, slow, Some(by), Ab::PERSECUTOR, Some(dur));
-                    self.refresh_stats_of(on);
+                    self.apply_ability_stat_mod(on, slow, Some(by), Ab::PERSECUTOR, Some(dur));
                 }
             }
         }

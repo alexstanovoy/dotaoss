@@ -253,7 +253,7 @@ impl World {
             // Raw `radius` passed to `enemy_area_targets` (already widens by AoE bonus!).
             let victims = self.enemy_area_targets(caster, pos, radius, false);
             for victim in victims {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     victim,
                     Mk::StatMod {
                         effect: Ef::STUNNED,
@@ -266,7 +266,6 @@ impl World {
                     Ab::SPIKED_CARAPACE,
                     Some(stun_ticks),
                 );
-                self.refresh_stats_of(victim);
             }
         }
         true
@@ -311,7 +310,7 @@ impl World {
                 .get(trig.attacker)
                 .is_some_and(|s| s.spell_immune)
         {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 trig.attacker,
                 Mk::StatMod {
                     effect: Ef::STUNNED,
@@ -324,7 +323,6 @@ impl World {
                 Ab::SPIKED_CARAPACE,
                 Some(stun_ticks),
             );
-            self.refresh_stats_of(trig.attacker);
         }
     }
 
@@ -339,7 +337,7 @@ impl World {
             .lv_int(caster, &NYX_ASSASSIN_BURROW_V.damage_reduction, 0)
             .clamp(0, 100) as i16;
         self.forget_walk(caster);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::NYX_BURROW,
@@ -357,7 +355,6 @@ impl World {
             Ab::BURROW,
             None,
         );
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -366,10 +363,9 @@ impl World {
         if !self.is_burrowed(caster) {
             return false;
         }
-        self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
+        self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |h| {
             h.kind.effect_id() == Ef::NYX_BURROW
         });
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -441,7 +437,7 @@ impl World {
                 Some(shard_dur),
             );
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -451,7 +447,7 @@ impl World {
             matches!(h.kind.effect_id(), Ef::NYX_VENDETTA | Ef::NYX_VENDETTA_FAST)
         });
         if removed > 0 {
-            self.refresh_stats_of(unit);
+            self.ensure_stats(unit);
         }
     }
 
@@ -539,7 +535,7 @@ impl World {
             && !self.is_debuff_immune(target)
             && !self.stats.get(target).is_some_and(|s| s.spell_immune)
         {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 target,
                 Mk::StatMod {
                     effect: Ef::NYX_VENDETTA_BREAK,
@@ -552,7 +548,6 @@ impl World {
                 Ab::VENDETTA,
                 Some(break_ticks),
             );
-            self.refresh_stats_of(target);
         }
     }
 
@@ -635,7 +630,7 @@ impl World {
             if active && !had {
                 // Bonus MS and regen are computed dynamically in `stats.rs` so level-ups and
                 // L25R updates apply immediately without stale baked deltas.
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     unit,
                     Mk::StatMod {
                         effect: Ef::NYX_SCARAB_METABOLISM,
@@ -648,12 +643,10 @@ impl World {
                     Ab::SCARAB_METABOLISM,
                     None,
                 );
-                self.refresh_stats_of(unit);
             } else if !active && had {
-                self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
+                self.remove_stat_modifiers_where(unit, RemovalReason::Consumed, |h| {
                     h.kind.effect_id() == Ef::NYX_SCARAB_METABOLISM
                 });
-                self.refresh_stats_of(unit);
             }
         }
     }
@@ -667,10 +660,9 @@ impl World {
             .filter(|&e| self.is_burrowed(e) && !self.has_scepter(e))
             .collect();
         for u in burrowed_units {
-            self.remove_modifiers_where(u, RemovalReason::Consumed, |h| {
+            self.remove_stat_modifiers_where(u, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == Ef::NYX_BURROW
             });
-            self.refresh_stats_of(u);
         }
         // Prune expired Spiked Carapace tracks.
         self.nyx.carapace.retain(|t| {
@@ -719,7 +711,7 @@ impl World {
                     imp.damage_amp_bp,
                     Some(Inflictor::Ability(Ab::NYX_IMPALE)),
                 );
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     victim,
                     Mk::StatMod {
                         effect: Ef::NYX_IMPALE,
@@ -732,7 +724,6 @@ impl World {
                     Ab::NYX_IMPALE,
                     Some(imp.stun_ticks),
                 );
-                self.refresh_stats_of(victim);
             }
             if imp.distance_left > Fixed::ZERO {
                 kept.push(imp);

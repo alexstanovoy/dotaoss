@@ -203,7 +203,7 @@ impl World {
     }
 
     fn copy_illusion_vitals(&mut self, illusion: Entity, template: Entity) {
-        self.refresh_stats_of(illusion);
+        self.ensure_stats(illusion);
         let ill_stats = self.stats.get(illusion).copied();
         if let (Some(src_hp), Some(dst_hp)) = (
             self.health.get(template).copied(),

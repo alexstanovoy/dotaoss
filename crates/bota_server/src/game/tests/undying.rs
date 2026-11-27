@@ -52,7 +52,7 @@ fn undying_spawn_stats_and_ceaseless_dirge_innate_respawn() {
     let u = f.hero;
     f.world
         .apply_ability_mod(u, Mk::Broken, Some(f.foe), Ab::DECAY, Some(120));
-    f.world.refresh_stats_of(u);
+    f.world.ensure_stats(u);
     f.world.push_hit(
         Some(f.foe),
         u,
@@ -199,7 +199,7 @@ fn soul_rip_enemy_nuke_bkb_ally_heal_and_tombstone_pip_heal() {
         Ab::SOUL_RIP,
         Some(300),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     let bkb_hp_before = f.hp(f.foe);
     assert!(
         f.world
@@ -253,7 +253,7 @@ fn tombstone_summon_periodic_deathlust_zombies_shard_bunker_expiry_and_talents()
         Ab::TOMBSTONE,
         Some(300),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     let foe_ms_bkb = f.world.stats.get(f.foe).unwrap().move_speed;
 
     let ally = f.spawn_seated(2, Team::Radiant, HeroId::PUDGE, (120, 0));

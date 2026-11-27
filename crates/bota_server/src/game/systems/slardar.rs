@@ -94,7 +94,7 @@ impl World {
                 remaining_ticks: burst_ticks,
             });
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -195,7 +195,7 @@ impl World {
                     Some(total_slow_ticks),
                 );
             }
-            self.refresh_stats_of(enemy);
+            self.ensure_stats(enemy);
         }
     }
 
@@ -248,8 +248,7 @@ impl World {
             },
             flags: ModFlags::REVEALED,
         };
-        self.apply_ability_mod(on, debuff, Some(caster), Ab::CORROSIVE_HAZE, Some(duration));
-        self.refresh_stats_of(on);
+        self.apply_ability_stat_mod(on, debuff, Some(caster), Ab::CORROSIVE_HAZE, Some(duration));
 
         let puddle_radius = self.widened_of(
             caster,
@@ -347,8 +346,7 @@ impl World {
                 control: Control::Stun,
                 effect: Ef::BASHED,
             };
-            self.apply_ability_mod(on, bash, Some(by), Ab::BASH_OF_THE_DEEP, Some(stun_ticks));
-            self.refresh_stats_of(on);
+            self.apply_ability_stat_mod(on, bash, Some(by), Ab::BASH_OF_THE_DEEP, Some(stun_ticks));
         }
     }
 
@@ -409,7 +407,7 @@ impl World {
                             }
                         }
                     }
-                    self.refresh_stats_of(b.unit);
+                    self.ensure_stats(b.unit);
                 }
             }
             self.slardar.sprint_bursts = kept;

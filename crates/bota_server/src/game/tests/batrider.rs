@@ -166,7 +166,7 @@ fn flaming_lasso_delivers_the_listed_total_and_recast_keeps_the_new_tether() {
             ..bota_core::PUDGE
         };
         f.world.def.insert(f.foe, crate::game::Def(&TARGET));
-        f.world.refresh_stats_of(f.foe);
+        f.world.ensure_stats(f.foe);
         assert_eq!(f.world.stats.get(f.foe).unwrap().magic_resist_bp, 0);
         let target = Target::Unit(wire_id(f.foe));
         let damage = |events: &[crate::game::Event]| {

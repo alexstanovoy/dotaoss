@@ -163,14 +163,13 @@ impl World {
             scepter_scream,
             damage_amp_bp,
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             proj.target,
             kind,
             Some(proj.owner),
             ab,
             Some(duration_ticks),
         );
-        self.refresh_stats_of(proj.target);
     }
 
     /// Emits a Scream of Pain centered on `origin_hero` at Queen of Pain's current Scream of Pain

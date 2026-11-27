@@ -294,7 +294,7 @@ impl World {
                 Some(silence_ticks),
             );
             self.push_spell_hit(Some(caster), Ab::WANING_RIFT, v, dmg, Dk::Magical, amp);
-            self.refresh_stats_of(v);
+            self.ensure_stats(v);
         }
         true
     }
@@ -316,7 +316,7 @@ impl World {
         );
         self.disjoint(caster);
         self.phase_shift_attacks(caster);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::PHASE_SHIFT,
@@ -329,7 +329,6 @@ impl World {
             Ab::PHASE_SHIFT,
             Some(dur),
         );
-        self.refresh_stats_of(caster);
         Some(CooldownAdjust::None)
     }
 
@@ -406,7 +405,7 @@ impl World {
             h.kind.effect_id() == Ef::PHASE_SHIFT
         }) > 0
         {
-            self.refresh_stats_of(caster);
+            self.ensure_stats(caster);
         }
     }
 
@@ -461,7 +460,7 @@ impl World {
                 Dk::Magical,
                 tether.damage_amp_bp,
             );
-            self.refresh_stats_of(victim);
+            self.ensure_stats(victim);
         }
         true
     }
@@ -512,7 +511,7 @@ impl World {
 
     fn remove_coil_modifier(&mut self, coil: DreamCoilTether, reason: RemovalReason) {
         if self.remove_modifiers_where(coil.target, reason, |held| coil.owns_modifier(held)) > 0 {
-            self.refresh_stats_of(coil.target);
+            self.ensure_stats(coil.target);
         }
     }
 
@@ -606,7 +605,7 @@ impl World {
             Dk::Magical,
             coil.damage_amp_bp,
         );
-        self.refresh_stats_of(coil.target);
+        self.ensure_stats(coil.target);
     }
 
     fn fire_dream_coil(&mut self, coil: &mut DreamCoilTether) {

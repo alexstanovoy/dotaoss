@@ -137,7 +137,7 @@ impl World {
         let hp_regen = self.lv_int(caster, &REPEL_V.base_hpregen, level);
         let duration = self.lv_ticks(caster, &REPEL_V.duration, level);
         let mr = self.lv_int(caster, &REPEL_V.magic_resist, level);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             uc.target,
             ModifierKind::StatMod {
                 effect: EffectId::OMNIKNIGHT_MARTYR,
@@ -154,7 +154,6 @@ impl World {
             AbilityId::REPEL,
             Some(duration),
         );
-        self.refresh_stats_of(uc.target);
         true
     }
 
@@ -300,7 +299,7 @@ impl World {
             && !self.is_debuff_immune(target)
             && !self.stats.get(target).is_some_and(|s| s.spell_immune)
         {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 target,
                 ModifierKind::StatMod {
                     effect: EffectId::HAMMER_OF_PURITY_SLOW,
@@ -316,7 +315,6 @@ impl World {
                 AbilityId::HAMMER_OF_PURITY,
                 Some(slow_ticks),
             );
-            self.refresh_stats_of(target);
         }
 
         let heal_pct = self.lv_int(caster, &HAMMER_OF_PURITY_V.heal_pct, level);
@@ -433,8 +431,13 @@ impl World {
             flags: ModFlags::PHYSICAL_IMMUNE,
         };
         for ally in allies {
-            self.apply_ability_mod(ally, kind, Some(caster), AbilityId::GUARDIAN_ANGEL, Some(2));
-            self.refresh_stats_of(ally);
+            self.apply_ability_stat_mod(
+                ally,
+                kind,
+                Some(caster),
+                AbilityId::GUARDIAN_ANGEL,
+                Some(2),
+            );
         }
     }
 
@@ -470,7 +473,7 @@ impl World {
                 .max(1);
             let enemies = self.enemy_area_targets(carrier, pos, radius, false);
             for enemy in enemies {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     enemy,
                     ModifierKind::StatMod {
                         effect: EffectId::DEGEN_AURA_EFFECT,
@@ -486,7 +489,6 @@ impl World {
                     AbilityId::DEGEN_AURA,
                     Some(linger),
                 );
-                self.refresh_stats_of(enemy);
             }
         }
 

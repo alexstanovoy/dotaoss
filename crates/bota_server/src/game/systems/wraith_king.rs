@@ -98,7 +98,7 @@ impl World {
                     last_seen: to,
                 },
             );
-            self.refresh_stats_of(skel);
+            self.ensure_stats(skel);
         }
     }
 
@@ -222,7 +222,7 @@ impl World {
                     },
                 );
             }
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 skel,
                 Mk::BoneGuardSummon {
                     can_respawn: true,
@@ -233,7 +233,6 @@ impl World {
                 Ab::BONE_GUARD,
                 None,
             );
-            self.refresh_stats_of(skel);
             self.fill_pools(skel);
             if let Some(target) = attack_target.filter(|&t| self.alive(t))
                 && let Some(to) = self.pos(target)
@@ -472,7 +471,7 @@ impl World {
                 hp.hp = Fixed::ONE;
             }
             self.carry_fights_on(entity);
-            self.refresh_stats_of(entity);
+            self.ensure_stats(entity);
             return true;
         }
 
@@ -513,7 +512,7 @@ impl World {
             hp.hp = Fixed::ONE;
         }
         self.dispel(entity, Dispel::Debuffs, DispelPower::Basic);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             entity,
             Mk::WraithDelay {
                 killer: killer.map(wire_id),
@@ -524,7 +523,6 @@ impl World {
             Ab::VAMPIRIC_SPIRIT,
             Some(dur_ticks),
         );
-        self.refresh_stats_of(entity);
         true
     }
 
@@ -609,14 +607,13 @@ impl World {
             flags: ModFlags::NONE,
         };
         for enemy in self.enemy_area_targets(wk, at, radius, false) {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 enemy,
                 slow_mod,
                 Some(wk),
                 Ab::REINCARNATION,
                 Some(slow_ticks),
             );
-            self.refresh_stats_of(enemy);
             if self.is_real_hero(enemy) {
                 if skel_per_hero > 0
                     && let Some(epos) = self.pos(enemy)
@@ -664,7 +661,7 @@ impl World {
                 }
             }
             if finished_respawn {
-                self.refresh_stats_of(skel);
+                self.ensure_stats(skel);
                 self.fill_pools(skel);
             }
             if active

@@ -672,7 +672,7 @@ fn banished_heroes_emit_their_custom_passive_auras() {
             .unwrap()
             .level = 1;
         put_on(&mut f.world, f.hero, ModifierKind::MantaPhase, 100);
-        f.world.refresh_stats_of(f.hero);
+        f.world.ensure_stats(f.hero);
         f.world.transform.get_mut(target).unwrap().pos = f.mid + Vec2::from_ints(200, 0);
         f.step(20);
         assert!(

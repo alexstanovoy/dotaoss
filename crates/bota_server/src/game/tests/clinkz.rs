@@ -74,7 +74,7 @@ fn clinkz_spawn_stats_and_infernal_shred_innate() {
     let foe2 = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (350, 0));
     f.world
         .apply_ability_mod(f.hero, Mk::Broken, Some(foe2), Ab::STRAFE, Some(120));
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     f.order(
         0,
         Order::Attack {
@@ -452,7 +452,7 @@ fn infernal_shred_reduces_armor_only_for_its_source_even_during_break() {
         Ab::POWER_COGS,
         None,
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     let armor = f.world.stats.get(f.foe).unwrap().armor;
     let damage = 500;
     let strike = |world: &mut World, by, on| {

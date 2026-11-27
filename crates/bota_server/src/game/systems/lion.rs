@@ -241,21 +241,19 @@ impl World {
         let ab = AbilityId::MANA_DRAIN;
         for &t in &targets {
             let move_pct = self.mana_drain_move_pct(t, slow_pct, ally);
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 t,
                 ModifierKind::ManaDrain { move_pct, ally },
                 Some(caster),
                 ab,
                 None,
             );
-            self.refresh_stats_of(t);
         }
         if shard_mr > 0 {
             let imm = ModifierKind::ManaDrainImmunity {
                 magic_resist_pct: shard_mr,
             };
-            self.apply_ability_mod(caster, imm, Some(caster), ab, None);
-            self.refresh_stats_of(caster);
+            self.apply_ability_stat_mod(caster, imm, Some(caster), ab, None);
         }
         let state = ManaDrainState {
             targets,
@@ -356,8 +354,7 @@ impl World {
                     move_pct,
                     ally: false,
                 };
-                self.apply_ability_mod(t, k, Some(caster), ab, None);
-                self.refresh_stats_of(t);
+                self.apply_ability_stat_mod(t, k, Some(caster), ab, None);
                 true
             });
         }
@@ -375,7 +372,7 @@ impl World {
             magic_resist_pct: 0,
         };
         self.take_modifier(caster, imm, Some(caster));
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
     }
 
     fn cleanup_mana_drain_targets(&mut self, caster: Entity, targets: &[Entity], ally: bool) {
@@ -386,7 +383,7 @@ impl World {
                 Some(caster),
             );
             if self.alive(t) {
-                self.refresh_stats_of(t);
+                self.ensure_stats(t);
             }
         }
     }
@@ -451,8 +448,7 @@ impl World {
         });
         self.apply_ability_mod(on, delay, Some(caster), ab, Some(rules::FINGER_DELAY_TICKS));
         if let Some((punch, punch_ticks)) = punch {
-            self.apply_ability_mod(caster, punch, Some(caster), ab, Some(punch_ticks));
-            self.refresh_stats_of(caster);
+            self.apply_ability_stat_mod(caster, punch, Some(caster), ab, Some(punch_ticks));
         }
         true
     }
@@ -550,7 +546,7 @@ impl World {
             let kind = ModifierKind::finger_kills(prev.saturating_add(1));
             self.apply_ability_mod(earner, kind, Some(earner), AbilityId::FINGER_OF_DEATH, None);
             if self.alive(earner) {
-                self.refresh_stats_of(earner);
+                self.ensure_stats(earner);
             }
         }
 
@@ -595,7 +591,7 @@ impl World {
                 };
                 self.apply_ability_mod(lion, buff, Some(lion), AbilityId::TO_HELL_AND_BACK, None);
             }
-            self.refresh_stats_of(lion);
+            self.ensure_stats(lion);
         }
     }
 
@@ -625,7 +621,7 @@ impl World {
                 };
                 self.take_modifier(lion, k, Some(lion));
                 if self.alive(lion) {
-                    self.refresh_stats_of(lion);
+                    self.ensure_stats(lion);
                 }
             } else {
                 self.to_hell_victims.insert(lion, victims);
@@ -644,14 +640,13 @@ impl World {
                 undispellable: false,
             };
             let ab = AbilityId::TO_HELL_AND_BACK;
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 lion,
                 buff,
                 Some(lion),
                 ab,
                 Some(rules::TO_HELL_RESPAWN_TICKS),
             );
-            self.refresh_stats_of(lion);
         }
     }
 }

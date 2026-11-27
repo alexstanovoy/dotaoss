@@ -119,7 +119,7 @@ impl World {
         let remaining = instances.saturating_sub(1);
         if remaining > 0 {
             let total_dur = u32::from(remaining) * u32::from(tick_rate) + 1;
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 uc.target,
                 Mk::StatMod {
                     effect: Ef::ENIGMA_MALEFICE,
@@ -132,7 +132,6 @@ impl World {
                 Ab::MALEFICE,
                 Some(total_dur),
             );
-            self.refresh_stats_of(uc.target);
             self.enigma
                 .malefices
                 .retain(|m| !(m.caster == caster && m.target == uc.target));
@@ -170,14 +169,13 @@ impl World {
             self.push_spell_hit(Some(caster), Ab::MALEFICE, target, damage, Dk::Magical, amp);
         }
         if !self.is_debuff_immune(target) {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 target,
                 Mk::Stunned,
                 Some(caster),
                 Ab::MALEFICE,
                 Some(u32::from(stun_ticks)),
             );
-            self.refresh_stats_of(target);
         }
         if eidolon_spawns > 0
             && self.is_hero(target)
@@ -258,7 +256,7 @@ impl World {
             MAX_EIDOLONS_PER_OWNER,
         );
         self.apply_eidolon_stats(eidolon, owner, lvl);
-        self.refresh_stats_of(eidolon);
+        self.ensure_stats(eidolon);
         self.fill_pools(eidolon);
 
         let split_at = self
@@ -552,7 +550,7 @@ impl World {
         let previously_pulled = std::mem::take(&mut bh.pulled);
         let inner = self.enemy_area_targets(bh.caster, bh.center, bh.radius, true);
         for &victim in &inner {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 victim,
                 Mk::StatMod {
                     effect: Ef::ENIGMA_BLACK_HOLE,
@@ -565,7 +563,6 @@ impl World {
                 Ab::BLACK_HOLE,
                 Some(2),
             );
-            self.refresh_stats_of(victim);
             self.black_hole_pull(bh, victim, bh.pull_per_tick, &previously_pulled);
             if deal_dmg {
                 self.black_hole_damage(bh, victim);
@@ -657,7 +654,7 @@ impl World {
             m.kind.effect_id() == Ef::ENIGMA_BLACK_HOLE && m.source == Some(caster)
         }) > 0
         {
-            self.refresh_stats_of(victim);
+            self.ensure_stats(victim);
         }
         if self
             .enigma
@@ -777,7 +774,7 @@ impl World {
                             * (x * x + y * y)
                             * EVENT_HORIZON_VISION_CONE.pow(2)
                 {
-                    self.apply_ability_mod(
+                    self.apply_ability_stat_mod(
                         enemy,
                         Mk::StatMod {
                             effect: Ef::ENIGMA_EVENT_HORIZON,
@@ -793,7 +790,6 @@ impl World {
                         Ab::EVENT_HORIZON,
                         Some(15),
                     );
-                    self.refresh_stats_of(enemy);
                 }
             }
         }

@@ -115,7 +115,7 @@ fn illusory_orb_and_ethereal_jaunt_damage_and_root_lock() {
     let start_pos = f.pos(f.hero);
     f.world
         .apply_ability_mod(f.hero, Mk::Rooted, Some(f.foe), Ab::DREAM_COIL, Some(15));
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     assert!(
         !f.world
             .begin_ability(f.hero, bota_proto::AbilitySlot(d_slot), Target::None)

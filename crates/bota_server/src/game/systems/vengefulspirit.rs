@@ -107,14 +107,13 @@ impl World {
                 ));
             }
             if stun_ticks > 0 {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     target,
                     Mk::Stunned,
                     Some(proj.owner),
                     Ab::MAGIC_MISSILE,
                     Some(u32::from(stun_ticks)),
                 );
-                self.refresh_stats_of(target);
             }
         }
 
@@ -246,7 +245,7 @@ impl World {
             .max(1);
         let stolen_armor_tenths = (armor_red * 10 * steal_pct / 100) as i16;
         let stolen_dmg_pct = (atk_red * steal_pct / 100) as i16;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             owner,
             Mk::StatMod {
                 effect: Ef::WAVE_OF_TERROR_BUFF,
@@ -263,7 +262,6 @@ impl World {
             Ab::WAVE_OF_TERROR,
             Some(dur_ticks),
         );
-        self.refresh_stats_of(owner);
     }
 
     /// R — Nether Swap: swaps positions with target hero (ally or enemy, not self), destroys
@@ -298,14 +296,13 @@ impl World {
             remaining: amount,
         };
         if amount > 0 {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 caster,
                 shield,
                 Some(caster),
                 Ab::NETHER_SWAP,
                 Some(shield_ticks),
             );
-            self.refresh_stats_of(caster);
         }
         if is_enemy {
             self.cancel_action(uc.target);
@@ -324,14 +321,13 @@ impl World {
                 );
             }
         } else if amount > 0 {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 uc.target,
                 shield,
                 Some(caster),
                 Ab::NETHER_SWAP,
                 Some(shield_ticks),
             );
-            self.refresh_stats_of(uc.target);
         }
         true
     }
@@ -500,7 +496,7 @@ impl World {
             .get_mut(illusion)
             .expect("spawn_illusion inserts Illusion")
             .strong = true;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             illusion,
             Mk::StatMod {
                 effect: Ef::VENGEANCE_HYBRID,
@@ -513,7 +509,6 @@ impl World {
             Ab::VENGEANCE_AURA,
             None,
         );
-        self.refresh_stats_of(illusion);
         self.fill_pools(illusion);
         self.set_order(illusion, UnitOrder::Stand);
     }

@@ -234,7 +234,7 @@ impl World {
             cogs,
             level: level as u8,
         });
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -375,7 +375,7 @@ impl World {
             return false;
         }
         let dur = self.lv_ticks(c, &RATTLETRAP_OVERCLOCKING_V.buff_duration, 0);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             c,
             Mk::StatMod {
                 effect: Ef::OVERCLOCKING,
@@ -388,7 +388,6 @@ impl World {
             Ab::OVERCLOCKING,
             Some(dur),
         );
-        self.refresh_stats_of(c);
         true
     }
 
@@ -399,7 +398,7 @@ impl World {
         }
         let dur = self.lv_ticks(unit, &RATTLETRAP_OVERCLOCKING_V.debuff_duration, 0);
         if dur > 0 {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 unit,
                 Mk::StatMod {
                     effect: Ef::OVERCLOCKING_DEBUFF,
@@ -416,7 +415,6 @@ impl World {
                 Ab::OVERCLOCKING,
                 Some(dur),
             );
-            self.refresh_stats_of(unit);
         }
     }
 
@@ -426,8 +424,7 @@ impl World {
         }
         let duration = self.lv_ticks(caster, &RATTLETRAP_JETPACK_V.duration, 0);
         let flight = self.jetpack_modifier(caster, true);
-        self.apply_ability_mod(caster, flight, Some(caster), Ab::JETPACK, Some(duration));
-        self.refresh_stats_of(caster);
+        self.apply_ability_stat_mod(caster, flight, Some(caster), Ab::JETPACK, Some(duration));
         true
     }
 
@@ -476,7 +473,7 @@ impl World {
     }
 
     pub(super) fn land_jetpack(&mut self, unit: Entity, held: &Modifier) {
-        self.refresh_stats_of(unit);
+        self.ensure_stats(unit);
         if matches!(held.kind, Mk::StatMod { flags, .. } if flags.has(ModFlags::FLIES)) {
             self.land_clockwerk_movement(unit);
         }
@@ -864,14 +861,13 @@ impl World {
                 Dk::Magical,
                 rocket.damage_amp_bp,
             );
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 enemy,
                 slow,
                 Some(rocket.owner),
                 Ab::ROCKET_FLARE,
                 Some(rocket.slow_ticks),
             );
-            self.refresh_stats_of(enemy);
         }
     }
 
@@ -994,10 +990,9 @@ impl World {
 
     fn finish_hookshot(&mut self, hook: &HookshotState) {
         if hook.latched.is_some() {
-            self.remove_modifiers_where(hook.caster, RemovalReason::Replaced, |held| {
+            self.remove_stat_modifiers_where(hook.caster, RemovalReason::Replaced, |held| {
                 held.kind.effect_id() == Ef::HOOKSHOT
             });
-            self.refresh_stats_of(hook.caster);
             self.land_clockwerk_movement(hook.caster);
         }
     }

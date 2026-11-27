@@ -261,14 +261,13 @@ impl World {
             if self.kind.get(victim) == Some(&UnitKind::Courier) {
                 continue;
             }
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 victim,
                 vortex_kind,
                 Some(caster),
                 AbilityId::ELECTRIC_VORTEX,
                 Some(base_dur),
             );
-            self.refresh_stats_of(victim);
             self.storm_spirit.pulls.retain(|p| p.target != victim);
             let duration = self
                 .modifiers
@@ -329,8 +328,7 @@ impl World {
             );
             // Store bonus AS in cached_radius so stats.rs can apply flat +40 AS regardless of stack count.
             m.cached_radius = Some(i32::from(bonus_as));
-            self.put_modifier(ally, m);
-            self.refresh_stats_of(ally);
+            self.put_stat_modifier(ally, m);
         }
         true
     }
@@ -446,10 +444,9 @@ impl World {
             proc_source = h.source.or(Some(attacker));
             *stacks -= 1;
             if *stacks == 0 {
-                self.remove_modifiers_where(attacker, RemovalReason::Replaced, |m| {
+                self.remove_stat_modifiers_where(attacker, RemovalReason::Replaced, |m| {
                     m.kind.effect_id() == EffectId::ELECTRIC_RAVE
                 });
-                self.refresh_stats_of(attacker);
             }
         }
         proc_source
@@ -495,14 +492,13 @@ impl World {
                     },
                     flags: ModFlags::NONE,
                 };
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     enemy,
                     slow_kind,
                     Some(attacker),
                     AbilityId::OVERLOAD,
                     Some(slow_dur),
                 );
-                self.refresh_stats_of(enemy);
             }
         }
     }
@@ -533,7 +529,7 @@ impl World {
         let dmg_per_100 = self.lv_int(caster, &data.ability_damage, idx);
         let auto_remnant_interval = self.lv_int(caster, &data.auto_remnant_interval, idx);
 
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::BALL_LIGHTNING,
@@ -546,7 +542,6 @@ impl World {
             AbilityId::BALL_LIGHTNING,
             None,
         );
-        self.refresh_stats_of(caster);
         self.set_order(caster, UnitOrder::Idle);
         self.forget_walk(caster);
 
@@ -600,7 +595,7 @@ impl World {
                 t.pos = resolved.at;
             }
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
     }
 
     /// Galvanized gains mana regeneration on enemy hero deaths and loses temporary charges
@@ -730,8 +725,7 @@ impl World {
             None,
         );
         m.breakable = true;
-        self.put_modifier(unit, m);
-        self.refresh_stats_of(unit);
+        self.put_stat_modifier(unit, m);
     }
 
     /// Per-tick update for Storm Spirit's Static Remnants, Electric Vortex pulls, and Ball Lightning zips.

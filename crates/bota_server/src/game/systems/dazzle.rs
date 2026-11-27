@@ -322,7 +322,7 @@ impl World {
             }
         }
         if refreshed {
-            self.refresh_stats_of(def);
+            self.ensure_stats(def);
         }
     }
 
@@ -392,7 +392,7 @@ impl World {
         grave.cached_radius = Some(projected_at_cast);
         self.put_modifier(on, grave);
         self.apply_dazzle_weave(caster, on);
-        self.refresh_stats_of(on);
+        self.ensure_stats(on);
         if let Some(body) = self.nothl_body_of(on) {
             self.sync_nothl_body_stats_and_hp(on, body);
         }
@@ -721,8 +721,8 @@ impl World {
             started_tick: self.tick,
             phase_code: 0,
         });
-        self.refresh_stats_of(caster);
-        self.refresh_stats_of(body);
+        self.ensure_stats(caster);
+        self.ensure_stats(body);
         self.sync_nothl_body_stats_and_hp(caster, body);
         true
     }
@@ -845,13 +845,12 @@ impl World {
         {
             self.despawn(b);
         }
-        self.remove_modifiers_where(caster, RemovalReason::Replaced, |h| {
+        self.remove_stat_modifiers_where(caster, RemovalReason::Replaced, |h| {
             matches!(
                 h.kind.effect_id(),
                 EffectId::NOTHL_PROJECTION_SOUL | EffectId::NOTHL_PROJECTION_BODY
             )
         });
-        self.refresh_stats_of(caster);
     }
 
     pub(crate) fn teardown_dazzle(&mut self, entity: Entity, _full: bool) {
@@ -865,13 +864,12 @@ impl World {
         });
         for link in to_remove {
             if link.soul != entity && self.entities.contains(link.soul) {
-                self.remove_modifiers_where(link.soul, RemovalReason::Teardown, |h| {
+                self.remove_stat_modifiers_where(link.soul, RemovalReason::Teardown, |h| {
                     matches!(
                         h.kind.effect_id(),
                         EffectId::NOTHL_PROJECTION_SOUL | EffectId::NOTHL_PROJECTION_BODY
                     )
                 });
-                self.refresh_stats_of(link.soul);
             }
             if link.body != entity && self.entities.contains(link.body) {
                 self.despawn(link.body);

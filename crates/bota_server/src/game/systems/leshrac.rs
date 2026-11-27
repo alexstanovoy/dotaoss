@@ -200,7 +200,7 @@ impl World {
         // Dota 7.42: non-piercing slow attaches dormantly through BKB (only spell-immune couriers
         // are excluded) so any remaining duration activates if BKB expires early.
         if self.alive(victim) && !self.is_spell_blocked(victim, false) && slow_ticks > 0 {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 victim,
                 Mk::StatMod {
                     effect: Ef::LESHRAC_LIGHTNING_STORM_SLOW,
@@ -216,7 +216,6 @@ impl World {
                 Ab::LIGHTNING_STORM,
                 Some(slow_ticks),
             );
-            self.refresh_stats_of(victim);
         }
     }
 
@@ -238,7 +237,7 @@ impl World {
             )
             .clamp(-100, 100) as i16;
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::LESHRAC_NIHILISM,
@@ -254,7 +253,6 @@ impl World {
             Ab::GREATER_LIGHTNING_STORM,
             Some(duration),
         );
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -275,7 +273,7 @@ impl World {
         let dmg_res = self
             .lv_int(caster, &PULSE_NOVA_V.damage_resistance, level)
             .clamp(0, 100) as i16;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::LESHRAC_PULSE_NOVA,
@@ -291,7 +289,6 @@ impl World {
             Ab::PULSE_NOVA,
             None,
         );
-        self.refresh_stats_of(caster);
         self.emit_pulse_nova_wave(caster, level);
 
         let lightning_interval =
@@ -319,7 +316,7 @@ impl World {
             h.kind.effect_id() == Ef::LESHRAC_PULSE_NOVA
         });
         self.leshrac.pulse_novas.retain(|p| p.owner != caster);
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
     }
 
     fn emit_pulse_nova_wave(&mut self, caster: Entity, level: usize) {
@@ -552,7 +549,7 @@ impl World {
             }
         }
         for unit in touched {
-            self.refresh_stats_of(unit);
+            self.ensure_stats(unit);
         }
     }
 
@@ -581,10 +578,9 @@ impl World {
                 };
                 let cur_mana = self.mana.get(nova.owner).map_or(0, |m| m.mana.to_int());
                 if cur_mana < drain {
-                    self.remove_modifiers_where(nova.owner, RemovalReason::Consumed, |h| {
+                    self.remove_stat_modifiers_where(nova.owner, RemovalReason::Consumed, |h| {
                         h.kind.effect_id() == Ef::LESHRAC_PULSE_NOVA
                     });
-                    self.refresh_stats_of(nova.owner);
                     continue;
                 }
                 if drain > 0

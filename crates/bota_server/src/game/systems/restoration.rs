@@ -198,8 +198,9 @@ fn heal_scaled_inner(
     if pool.hp <= Fixed::ZERO {
         return Fixed::ZERO;
     }
+    // Pending Tether and False Promise healing changes neither derived stats nor carrier membership.
     if gain.amount > Fixed::ZERO
-        && let Some(on_it) = modifiers.get_mut(target)
+        && let Some(on_it) = modifiers.get_mut_untracked(target)
     {
         if allow_tether_transfer
             && let Some(pending) = on_it
@@ -316,7 +317,7 @@ impl World {
 
     pub(crate) fn refresh_restoration(&mut self, changed: Entity, changes: Changes) {
         if changes.receiver && self.alive(changed) {
-            self.refresh_stats_of(changed);
+            self.ensure_stats(changed);
         }
         if !changes.source {
             return;
@@ -336,7 +337,7 @@ impl World {
             })
             .collect();
         for target in receivers {
-            self.refresh_stats_of(target);
+            self.ensure_stats(target);
         }
     }
 

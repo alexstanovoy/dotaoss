@@ -211,7 +211,7 @@ fn exorcism_spawns_spirits_damages_and_l25_unslowable() {
         bota_proto::AbilityId::ROT,
         Some(60),
     );
-    fx.world.refresh_stats_of(fx.hero);
+    fx.world.ensure_stats(fx.hero);
     assert_eq!(
         stats_of(&fx.world, fx.hero).move_speed,
         ms_before_slow,
@@ -248,7 +248,7 @@ fn witchcraft_ms_scales_with_level_and_attacks_launch_healing_ghosts() {
         bota_proto::AbilityId::ROT,
         Some(30),
     );
-    fx.world.refresh_stats_of(fx.hero);
+    fx.world.ensure_stats(fx.hero);
     assert!(
         stats_of(&fx.world, fx.hero).move_speed < ms_l25,
         "Break suspends Witchcraft MS bonus"
@@ -317,7 +317,7 @@ fn exorcism_skips_ethereal_and_credits_only_post_mitigation_damage() {
         AbilityId::ROT,
         Some(200),
     );
-    fx.world.refresh_stats_of(fx.foe);
+    fx.world.ensure_stats(fx.foe);
     let foe_hp_before = fx.hp(fx.foe);
     fx.cast(0, 3, Target::None);
     fx.step(90);

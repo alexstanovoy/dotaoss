@@ -35,8 +35,7 @@ impl World {
     }
 
     fn put_viper_mod(&mut self, on: Entity, kind: Mk, by: Entity, ab: AbilityId, dur: Option<u32>) {
-        self.apply_ability_mod(on, kind, Some(by), ab, dur);
-        self.refresh_stats_of(on);
+        self.apply_ability_stat_mod(on, kind, Some(by), ab, dur);
     }
 
     fn clamp_cast(&self, caster: Entity, from: Vec2, pos: Vec2, range: i32) -> Vec2 {

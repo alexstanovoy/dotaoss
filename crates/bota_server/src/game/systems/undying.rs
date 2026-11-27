@@ -68,7 +68,7 @@ impl World {
                     },
                     Some(dur),
                 );
-                self.refresh_stats_of(v);
+                self.ensure_stats(v);
                 total_stolen = total_stolen.saturating_add(str_steal);
             }
         }
@@ -87,7 +87,7 @@ impl World {
                 },
                 Some(dur),
             );
-            self.refresh_stats_of(u);
+            self.ensure_stats(u);
         }
         for v in enemies {
             let dmg = if self.is_hero(v) {
@@ -256,7 +256,7 @@ impl World {
         }
         self.set_order(ally, UnitOrder::Idle);
         self.forget_walk(ally);
-        self.refresh_stats_of(ally);
+        self.ensure_stats(ally);
     }
 
     pub(crate) fn eject_from_tombstone(&mut self, ally: Entity, stun_penalty: bool) {
@@ -293,7 +293,7 @@ impl World {
                 .max(60);
             self.apply_ability_mod(ally, Mk::Stunned, tomb, Ab::TOMBSTONE, Some(stun_ticks));
         }
-        self.refresh_stats_of(ally);
+        self.ensure_stats(ally);
     }
 
     pub(crate) fn spawn_tombstone_at(&mut self, u: Entity, lvl: usize, at: Vec2) -> Entity {
@@ -368,7 +368,7 @@ impl World {
                     damage: bonus_dmg,
                 },
             );
-            self.refresh_stats_of(z);
+            self.ensure_stats(z);
         }
         self.set_target(z, target);
         self.set_order(
@@ -424,14 +424,13 @@ impl World {
                 },
                 flags: ModFlags::NONE,
             };
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 uc.target,
                 bite_debuff,
                 Some(u),
                 Ab::UNDYING_BITE,
                 Some(z_dur),
             );
-            self.refresh_stats_of(uc.target);
         }
         self.spawn_zombie_for_target(u, uc.target, z_dur, z_hits);
         true
@@ -455,8 +454,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(u, buff, Some(u), Ab::FLESH_GOLEM, Some(dur));
-        self.refresh_stats_of(u);
+        self.apply_ability_stat_mod(u, buff, Some(u), Ab::FLESH_GOLEM, Some(dur));
         true
     }
 
@@ -551,7 +549,7 @@ impl World {
                 },
                 Some(75),
             );
-            self.refresh_stats_of(on);
+            self.ensure_stats(on);
 
             let low_hp = self
                 .health
@@ -584,8 +582,7 @@ impl World {
                     },
                     flags: ModFlags::NONE,
                 };
-                self.apply_ability_mod(by, frenzy, Some(by), Ab::TOMBSTONE, Some(75));
-                self.refresh_stats_of(by);
+                self.apply_ability_stat_mod(by, frenzy, Some(by), Ab::TOMBSTONE, Some(75));
             }
         }
     }
@@ -608,8 +605,7 @@ impl World {
                 },
                 flags: ModFlags::NONE,
             };
-            self.apply_ability_mod(on, plague, Some(by), Ab::FLESH_GOLEM, Some(dur));
-            self.refresh_stats_of(on);
+            self.apply_ability_stat_mod(on, plague, Some(by), Ab::FLESH_GOLEM, Some(dur));
         }
         if self.lv_int(by, &d.spawn_zombie_on_attack, lvl) > 0 {
             let z_dur = self.lv_ticks(by, &d.zombie_duration, lvl).max(30);
@@ -724,7 +720,6 @@ impl World {
             delta: StatDelta::ZERO,
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(hero, buff, Some(hero), Ab::CEASELESS_DIRGE, Some(dur));
-        self.refresh_stats_of(hero);
+        self.apply_ability_stat_mod(hero, buff, Some(hero), Ab::CEASELESS_DIRGE, Some(dur));
     }
 }

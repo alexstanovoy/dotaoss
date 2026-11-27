@@ -385,7 +385,7 @@ impl World {
             Some(duration),
         );
         self.forget_walk(caster);
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
 
         // Shard charges last as long as Leap's buff and are spent first.
         if self.carried_level(caster, Ab::CELESTIAL_QUIVER) > 0 {
@@ -586,7 +586,7 @@ impl World {
         } else {
             ModFlags::NONE
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             buff.unit,
             Mk::StatMod {
                 effect: Ef::MOONLIGHT_SHADOW,
@@ -604,7 +604,6 @@ impl World {
             Ab::MOONLIGHT_SHADOW,
             Some(u32::from(buff.remaining).max(1)),
         );
-        self.refresh_stats_of(buff.unit);
     }
 
     /// Resets Moonlight Shadow fade delay when an affected hero attacks or casts, allowing
@@ -756,14 +755,13 @@ impl World {
                 arrow.damage_amp_bp,
             );
             if !immune {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     victim,
                     Mk::Stunned,
                     Some(arrow.caster),
                     Ab::SACRED_ARROW,
                     Some(stun_ticks),
                 );
-                self.refresh_stats_of(victim);
             }
         }
 
@@ -820,10 +818,9 @@ impl World {
                 if let Some(t) = self.transform.get_mut(leap.unit) {
                     t.pos = landing.at;
                 }
-                self.remove_modifiers_where(leap.unit, RemovalReason::Expired, |m| {
+                self.remove_stat_modifiers_where(leap.unit, RemovalReason::Expired, |m| {
                     m.kind.effect_id() == Ef::MIRANA_LEAP
                 });
-                self.refresh_stats_of(leap.unit);
             } else {
                 if let Some(t) = self.transform.get_mut(leap.unit) {
                     t.pos = clamped;
@@ -842,10 +839,9 @@ impl World {
         let mut kept = Vec::with_capacity(buffs.len());
         for mut buff in buffs {
             if !self.alive(buff.unit) || buff.remaining <= 1 {
-                self.remove_modifiers_where(buff.unit, RemovalReason::Expired, |m| {
+                self.remove_stat_modifiers_where(buff.unit, RemovalReason::Expired, |m| {
                     m.kind.effect_id() == Ef::MOONLIGHT_SHADOW
                 });
-                self.refresh_stats_of(buff.unit);
                 continue;
             }
             buff.remaining -= 1;

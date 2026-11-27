@@ -124,7 +124,7 @@ impl World {
             CoreDispel::Basic
         };
         if self.alive(on) {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 on,
                 Mk::Periodic {
                     effect: Ef::VENOMANCER_SNAKEBITE,
@@ -142,7 +142,6 @@ impl World {
                 Ab::SNAKEBITE,
                 Some(dur),
             );
-            self.refresh_stats_of(on);
         }
         true
     }
@@ -217,7 +216,7 @@ impl World {
         } else {
             ModFlags::NONE
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             ward,
             Mk::StatMod {
                 effect: Ef::VENOMANCER_PLAGUE_WARD,
@@ -230,7 +229,6 @@ impl World {
             Ab::PLAGUE_WARD,
             None,
         );
-        self.refresh_stats_of(ward);
         self.fill_pools(ward);
         ward
     }
@@ -288,7 +286,7 @@ impl World {
             Ef::VENOMANCER_POISON_STING
         };
 
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             on,
             Mk::Periodic {
                 effect,
@@ -310,7 +308,6 @@ impl World {
             Ab::POISON_STING,
             Some(dur),
         );
-        self.refresh_stats_of(on);
     }
 
     /// R — Noxious Plague: launches a homing projectile that deals impact damage and infects
@@ -473,7 +470,7 @@ impl World {
             {
                 actual_remaining = rem.max(1);
             }
-            self.refresh_stats_of(victim);
+            self.ensure_stats(victim);
         }
         self.venomancer.plagues.retain(|p| p.victim != victim);
         if self.venomancer.plagues.len() >= MAX_NOXIOUS_PLAGUES {
@@ -598,7 +595,7 @@ impl World {
                         initial_slow: wave.slow_pct,
                         total_ticks,
                     });
-                    self.refresh_stats_of(other);
+                    self.ensure_stats(other);
                 }
                 if wave.create_wards > 0
                     && self.is_hero(other)
@@ -685,7 +682,7 @@ impl World {
         let aura_victims = self.enemy_area_targets(host.owner, host.last_pos, host.radius, true);
         for enemy in aura_victims {
             if !self.is_debuff_immune(enemy) {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     enemy,
                     Mk::StatMod {
                         effect: Ef::VENOMANCER_NOXIOUS_PLAGUE_SECONDARY,
@@ -701,7 +698,6 @@ impl World {
                     Ab::NOXIOUS_PLAGUE,
                     Some(2),
                 );
-                self.refresh_stats_of(enemy);
             }
         }
     }
@@ -780,7 +776,7 @@ impl World {
                 }
             }
             if changed {
-                self.refresh_stats_of(g.victim);
+                self.ensure_stats(g.victim);
             }
             if still_active {
                 kept.push(g);
@@ -808,7 +804,7 @@ impl World {
                         )
                 });
                 if removed > 0 {
-                    self.refresh_stats_of(unit);
+                    self.ensure_stats(unit);
                 }
             }
             self.recycle_entity_snapshot(all);

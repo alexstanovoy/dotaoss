@@ -279,14 +279,13 @@ impl World {
             flags: ModFlags::SILENCED,
             stackable: false,
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             uc.target,
             seal,
             Some(caster),
             AbilityId::ANCIENT_SEAL,
             Some(duration),
         );
-        self.refresh_stats_of(uc.target);
 
         if self.has_scepter(caster) {
             let scepter_r =
@@ -300,14 +299,13 @@ impl World {
                 true,
                 1,
             ) {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     extra,
                     seal,
                     Some(caster),
                     AbilityId::ANCIENT_SEAL,
                     Some(duration),
                 );
-                self.refresh_stats_of(extra);
             }
         }
         true

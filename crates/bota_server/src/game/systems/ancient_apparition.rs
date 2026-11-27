@@ -192,7 +192,7 @@ impl World {
             let Some(vpos) = self.pos(victim) else {
                 continue;
             };
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 victim,
                 Mk::ColdFeet {
                     origin_x: vpos.x.raw,
@@ -209,7 +209,6 @@ impl World {
                 Ab::COLD_FEET,
                 Some(duration),
             );
-            self.refresh_stats_of(victim);
         }
         true
     }
@@ -380,7 +379,7 @@ impl World {
             let slow_ticks = self
                 .lv_ticks(by, &ANCIENT_APPARITION_CHILLING_TOUCH_V.slow_duration, lvl)
                 .max(1);
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 on,
                 Mk::StatMod {
                     effect: Ef::CHILLING_TOUCH_SLOW,
@@ -396,7 +395,6 @@ impl World {
                 Ab::CHILLING_TOUCH,
                 Some(slow_ticks),
             );
-            self.refresh_stats_of(on);
         }
     }
 
@@ -596,7 +594,7 @@ impl World {
     }
 
     fn apply_ice_blast_debuff(&mut self, hail: &IceBlastHail, victim: Entity) {
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             Mk::IceBlast {
                 dps: hail.dps,
@@ -608,7 +606,6 @@ impl World {
             Ab::ICE_BLAST,
             Some(hail.frostbite_ticks),
         );
-        self.refresh_stats_of(victim);
         self.try_shatter_unit(victim);
     }
 
@@ -635,7 +632,7 @@ impl World {
                 );
             }
             if hail.shard_stun_ticks > 0 && self.alive(victim) && !self.is_debuff_immune(victim) {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     victim,
                     Mk::StatMod {
                         effect: Ef::COLD_FEET_FREEZE,
@@ -648,7 +645,6 @@ impl World {
                     Ab::COLD_FEET,
                     Some(hail.shard_stun_ticks),
                 );
-                self.refresh_stats_of(victim);
             }
         }
     }
@@ -746,15 +742,14 @@ impl World {
             }
         }
         for target in ticks.broken_cold_feet {
-            self.remove_modifiers_where(target, RemovalReason::Consumed, |held| {
+            self.remove_stat_modifiers_where(target, RemovalReason::Consumed, |held| {
                 matches!(held.kind, Mk::ColdFeet { .. })
             });
-            self.refresh_stats_of(target);
         }
         self.hits.extend(ticks.dot_hits);
         for (target, caster, stun_ticks) in ticks.freezes {
             if self.alive(target) && !self.is_debuff_immune(target) {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     target,
                     Mk::StatMod {
                         effect: Ef::COLD_FEET_FREEZE,
@@ -767,7 +762,6 @@ impl World {
                     Ab::COLD_FEET,
                     Some(stun_ticks),
                 );
-                self.refresh_stats_of(target);
             }
         }
         for target in ticks.shatter_checks {
@@ -943,7 +937,7 @@ impl World {
                 })
                 .unwrap_or(0);
             let next_stacks = prev.saturating_add(1).min(BONE_CHILL_MAX_STACKS);
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 blow.target,
                 Mk::BoneChill {
                     stacks: next_stacks,
@@ -954,7 +948,6 @@ impl World {
                 Ab::BONE_CHILL,
                 Some(dur),
             );
-            self.refresh_stats_of(blow.target);
         }
     }
 

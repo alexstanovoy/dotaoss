@@ -310,7 +310,7 @@ impl World {
                     .retain(|&(s, _)| s != slot);
                 self.neutral_items_rt.curio_boost.push((slot, bonus));
             }
-            self.refresh_stats_of(hero);
+            self.ensure_stats(hero);
         }
         self.ensure_neutral_offers();
     }

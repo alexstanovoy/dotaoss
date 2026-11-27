@@ -341,10 +341,9 @@ impl World {
                 .any(|h| h.kind.effect_id() == EffectId::SCORCHED_EARTH)
         });
         if is_perm && already_on {
-            self.remove_modifiers_where(caster, RemovalReason::Replaced, |m| {
+            self.remove_stat_modifiers_where(caster, RemovalReason::Replaced, |m| {
                 m.kind.effect_id() == EffectId::SCORCHED_EARTH
             });
-            self.refresh_stats_of(caster);
             return true;
         }
         let ms_pct = self.lv_int(caster, &data.bonus_movement_speed_pct, idx) as i16;
@@ -372,8 +371,7 @@ impl World {
             dur,
         );
         m.cached_radius = Some(self.tick as i32);
-        self.put_modifier(caster, m);
-        self.refresh_stats_of(caster);
+        self.put_stat_modifier(caster, m);
         // Immediate pulse on cast.
         self.pulse_scorched_earth(caster, idx);
         true
@@ -516,7 +514,7 @@ impl World {
             let max_hp = self.stats.get(on).map_or(0, |s| s.max_hp.to_int());
             let pct_dps = (i64::from(max_hp) * i64::from(pct_milli) / 100_000) as i32;
             let burn_dur = self.lv_ticks(by, &data.burn_duration, idx).max(1);
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 on,
                 ModifierKind::Periodic {
                     effect: EffectId::INFERNAL_BLADE_BURN,
@@ -534,7 +532,6 @@ impl World {
                 AbilityId::INFERNAL_BLADE,
                 Some(burn_dur),
             );
-            self.refresh_stats_of(on);
         }
     }
 
@@ -735,7 +732,7 @@ impl World {
         if does_break {
             flags = flags.and(ModFlags::BROKEN);
         }
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             ModifierKind::Periodic {
                 effect: EffectId::DOOM,
@@ -756,7 +753,6 @@ impl World {
             AbilityId::DOOM,
             Some(dur),
         );
-        self.refresh_stats_of(victim);
     }
 
     /// Per-tick update for Devour charges/payouts, Scorched Earth pulses, and Scepter Doom auras.

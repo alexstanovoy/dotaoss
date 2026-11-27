@@ -176,7 +176,7 @@ fn refraction_barrier_damage_instances_shard_and_talents() {
         .apply_ability_mod(f.hero, Mk::Stunned, Some(f.foe), Ab::MELD, Some(90));
     f.world
         .apply_ability_mod(f.hero, Mk::Rooted, Some(f.foe), Ab::PSIONIC_TRAP, Some(90));
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     assert!(f.world.held(f.hero));
     f.cast(0, q_slot, Target::None);
     f.step(2);
@@ -223,7 +223,7 @@ fn meld_invis_armor_before_damage_true_strike_and_talents() {
         Ab::MELD,
         Some(300),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     let foe_armor_before = f.world.stats.get(f.foe).unwrap().armor;
     let foe_hp_before = f.hp(f.foe);
 
@@ -266,7 +266,7 @@ fn psi_blades_range_pure_spill_break_and_illusion_safety() {
     let behind = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (450, 0));
     f.world
         .apply_ability_mod(behind, Mk::SpellImmunity, Some(behind), Ab::MELD, Some(300));
-    f.world.refresh_stats_of(behind);
+    f.world.ensure_stats(behind);
     let behind_hp_before = f.hp(behind);
 
     f.order(
@@ -315,7 +315,7 @@ fn psi_blades_range_pure_spill_break_and_illusion_safety() {
     // Break disables Psi Blades bonus attack range.
     f.world
         .apply_ability_mod(f.hero, Mk::Broken, Some(f.foe), Ab::MELD, Some(60));
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     assert_eq!(
         f.world.stats.get(f.hero).unwrap().attack_range,
         Fixed::from_int(250)
@@ -539,7 +539,7 @@ fn psionic_trap_does_not_block_camps_and_has_fragile_pips() {
         SlotId(0),
         HeroId::TEMPLAR_ASSASSIN,
     );
-    world.refresh_stats_of(caster);
+    world.ensure_stats(caster);
     world.fill_pools(caster);
     assert!(world.cast_psionic_trap(caster, 0, Target::Pos(at)));
     let trap = world.templar_assassin.traps[0].unit;
@@ -561,7 +561,7 @@ fn psionic_trap_does_not_block_camps_and_has_fragile_pips() {
     }));
 
     let melee = world.spawn_hero(Team::Dire, caster_at, SlotId(1), HeroId::SVEN);
-    world.refresh_stats_of(melee);
+    world.ensure_stats(melee);
     world.fill_pools(melee);
     world.perform_instant_attack(crate::game::InstantAttackSpec::with_procs(melee, trap));
     world.step();

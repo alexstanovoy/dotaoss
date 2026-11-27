@@ -354,7 +354,7 @@ impl World {
             {
                 self.oracle.constant_purge_targets.push(enemy);
             }
-            self.refresh_stats_of(enemy);
+            self.ensure_stats(enemy);
         }
     }
 
@@ -395,14 +395,13 @@ impl World {
                 stackable: false,
             }
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             on,
             mod_kind,
             Some(caster),
             AbilityId::FATES_EDICT,
             Some(dur),
         );
-        self.refresh_stats_of(on);
         true
     }
 
@@ -444,7 +443,7 @@ impl World {
             )
         });
         let interval = self.lv_ticks(caster, &data.tick_rate, idx).max(1);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             on,
             ModifierKind::Periodic {
                 effect: EffectId::ORACLE_PURIFYING_FLAMES,
@@ -466,7 +465,6 @@ impl World {
             AbilityId::PURIFYING_FLAMES,
             Some(dur),
         );
-        self.refresh_stats_of(on);
         true
     }
 
@@ -511,7 +509,7 @@ impl World {
         heal_amp: i16,
     ) {
         for ally in self.allies_in_radius(caster, center, radius, true) {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 ally,
                 ModifierKind::StatMod {
                     effect: EffectId::ORACLE_RAIN_OF_DESTINY,
@@ -527,10 +525,9 @@ impl World {
                 AbilityId::RAIN_OF_DESTINY,
                 Some(RAIN_LINGER_TICKS),
             );
-            self.refresh_stats_of(ally);
         }
         for enemy in self.enemy_area_targets(caster, center, radius, true) {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 enemy,
                 ModifierKind::StatMod {
                     effect: EffectId::ORACLE_RAIN_OF_DESTINY,
@@ -546,7 +543,6 @@ impl World {
                 AbilityId::RAIN_OF_DESTINY,
                 Some(RAIN_LINGER_TICKS),
             );
-            self.refresh_stats_of(enemy);
         }
     }
 
@@ -636,7 +632,7 @@ impl World {
             *active = self.oracle.false_promises.remove(index).ledger;
             active.healing_bonus_pct = heal_amp_pct;
         }
-        self.refresh_stats_of(on);
+        self.ensure_stats(on);
     }
 
     pub(crate) fn on_false_promise_expired(&mut self, target: Entity, removed: &Modifier) {
@@ -804,14 +800,13 @@ impl World {
                 }
             }
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             unit,
             kind,
             Some(unit),
             AbilityId::DIVINERS_DECK,
             Some(duration),
         );
-        self.refresh_stats_of(unit);
     }
 
     /// Damage hook for Oracle: resets Diviner's Deck (The Tower) barrier restore timer.
@@ -971,10 +966,9 @@ impl World {
         if !active {
             if let Some(pos) = self.oracle.decks.iter().position(|d| d.unit == hero) {
                 self.oracle.decks.remove(pos);
-                self.remove_modifiers_where(hero, RemovalReason::Teardown, |h| {
+                self.remove_stat_modifiers_where(hero, RemovalReason::Teardown, |h| {
                     is_diviners_deck_effect(h.kind.effect_id())
                 });
-                self.refresh_stats_of(hero);
             }
             return;
         }

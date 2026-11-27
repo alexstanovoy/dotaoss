@@ -147,7 +147,7 @@ impl World {
         for v in targets {
             self.apply_ability_mod(v, Mk::Stunned, Some(dk), Ab::DRAGON_TAIL, Some(stun));
             self.push_piercing_spell_hit(Some(dk), Ab::DRAGON_TAIL, v, dmg, Dk::Magical, amp);
-            self.refresh_stats_of(v);
+            self.ensure_stats(v);
         }
         true
     }
@@ -252,8 +252,7 @@ impl World {
             },
             flags,
         };
-        self.apply_ability_mod(dk, form, Some(dk), Ab::ELDER_DRAGON_FORM, Some(dur));
-        self.refresh_stats_of(dk);
+        self.apply_ability_stat_mod(dk, form, Some(dk), Ab::ELDER_DRAGON_FORM, Some(dur));
         true
     }
 
@@ -391,8 +390,13 @@ impl World {
                 );
             }
             if !v_is_structure && let Some(slow) = frost {
-                self.apply_ability_mod(v, slow, Some(by), Ab::ELDER_DRAGON_FORM, Some(frost_dur));
-                self.refresh_stats_of(v);
+                self.apply_ability_stat_mod(
+                    v,
+                    slow,
+                    Some(by),
+                    Ab::ELDER_DRAGON_FORM,
+                    Some(frost_dur),
+                );
             }
         }
     }

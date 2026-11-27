@@ -55,7 +55,7 @@ impl World {
                 self.apply_battle_hunger(caster, victim, usize::from(bh_level - 1));
             }
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -93,7 +93,7 @@ impl World {
         let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
         let facing_away = self.is_facing_away(victim, caster);
         let stacks_independently = self.has_shard(caster);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             ModifierKind::BattleHunger {
                 tick_damage: dps / 2,
@@ -107,7 +107,6 @@ impl World {
             AbilityId::BATTLE_HUNGER,
             Some(rules::BATTLE_HUNGER_DURATION_TICKS),
         );
-        self.refresh_stats_of(victim);
         self.sync_battle_hunger_self_speed(caster);
     }
 
@@ -141,10 +140,9 @@ impl World {
         if !had {
             return;
         }
-        self.remove_modifiers_where(killer, crate::game::RemovalReason::Consumed, |held| {
+        self.remove_stat_modifiers_where(killer, crate::game::RemovalReason::Consumed, |held| {
             matches!(held.kind, ModifierKind::BattleHunger { .. })
         });
-        self.refresh_stats_of(killer);
         for src in sources {
             self.sync_battle_hunger_self_speed(src);
         }
@@ -193,7 +191,7 @@ impl World {
                 held.kind.effect_id() == EffectId::BATTLE_HUNGER_SELF_MOVESPEED
             });
         }
-        self.refresh_stats_of(axe);
+        self.ensure_stats(axe);
     }
 
     /// Hooks into `land_strikes`: increments Counter Helix on landed attacks ON Axe
@@ -289,14 +287,13 @@ impl World {
                 let stacks = prev_stacks
                     .saturating_add(1)
                     .min(rules::COUNTER_HELIX_SCEPTER_MAX_STACKS);
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     enemy,
                     ModifierKind::CounterHelixDamageReduction { stacks },
                     Some(axe),
                     AbilityId::COUNTER_HELIX,
                     Some(rules::COUNTER_HELIX_SCEPTER_DEBUFF_TICKS),
                 );
-                self.refresh_stats_of(enemy);
             }
         }
     }
@@ -372,7 +369,7 @@ impl World {
                 })
                 .collect();
             for ally in allies {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     ally,
                     ModifierKind::StatBuff {
                         effect: EffectId::CULLING_BLADE_BOOST,
@@ -386,7 +383,6 @@ impl World {
                     AbilityId::CULLING_BLADE,
                     Some(duration),
                 );
-                self.refresh_stats_of(ally);
             }
         }
         let prev = self
@@ -394,8 +390,7 @@ impl World {
             .get(caster)
             .map_or(0, |m| m.count_of(ModifierKind::culling_blade_kills));
         let stack = ModifierKind::culling_blade_kills(prev.saturating_add(1));
-        self.apply_ability_mod(caster, stack, Some(caster), AbilityId::CULLING_BLADE, None);
-        self.refresh_stats_of(caster);
+        self.apply_ability_stat_mod(caster, stack, Some(caster), AbilityId::CULLING_BLADE, None);
         Some(CooldownAdjust::Reduce(u32::MAX))
     }
 

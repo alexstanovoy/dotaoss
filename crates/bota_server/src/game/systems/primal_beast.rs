@@ -142,7 +142,7 @@ impl World {
             Some(u32::from(max_windup) + 2),
         );
         self.forget_walk(caster);
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
     }
 
     /// F — Onslaught Release (`primal_beast_onslaught_release`): launches the rush early during
@@ -199,7 +199,7 @@ impl World {
         self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
             h.kind.effect_id() == Ef::ONSLAUGHT_WINDUP
         });
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::ONSLAUGHT_RUSH,
@@ -212,7 +212,6 @@ impl World {
             Ab::ONSLAUGHT,
             None,
         );
-        self.refresh_stats_of(caster);
     }
 
     fn end_onslaught_of(&mut self, caster: Entity) {
@@ -221,13 +220,12 @@ impl World {
     }
 
     fn clear_onslaught_mods(&mut self, caster: Entity) {
-        self.remove_modifiers_where(caster, RemovalReason::Teardown, |h| {
+        self.remove_stat_modifiers_where(caster, RemovalReason::Teardown, |h| {
             matches!(
                 h.kind.effect_id(),
                 Ef::ONSLAUGHT_WINDUP | Ef::ONSLAUGHT_RUSH
             )
         });
-        self.refresh_stats_of(caster);
     }
 
     /// W — Trample: disarms Primal Beast and deals AoE Magical damage every `step_distance`
@@ -250,7 +248,7 @@ impl World {
         if unslowable {
             flags = flags.and(ModFlags::UNSLOWABLE);
         }
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::TRAMPLE,
@@ -266,7 +264,6 @@ impl World {
             Ab::TRAMPLE,
             Some(u32::from(dur)),
         );
-        self.refresh_stats_of(caster);
 
         self.primal_beast.tramples.retain(|t| t.caster != caster);
         if self.primal_beast.tramples.len() >= MAX_TRAMPLES {
@@ -313,7 +310,7 @@ impl World {
         let total_armor_tenths =
             (i32::from(stacks) * armor_per * 10).clamp(0, i32::from(i16::MAX)) as i16;
 
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::UPROAR_ROAR,
@@ -330,7 +327,6 @@ impl World {
             Ab::UPROAR,
             Some(roar_ticks),
         );
-        self.refresh_stats_of(caster);
 
         self.slow_with_uproar(caster, level, stacks);
 
@@ -349,7 +345,7 @@ impl World {
             let victims = self.enemy_area_targets(caster, pos, radius, true);
             for victim in victims {
                 if !self.is_debuff_immune(victim) {
-                    self.apply_ability_mod(
+                    self.apply_ability_stat_mod(
                         victim,
                         Mk::StatMod {
                             effect: Ef::UPROAR_SLOW,
@@ -365,7 +361,6 @@ impl World {
                         Ab::UPROAR,
                         Some(slow_ticks),
                     );
-                    self.refresh_stats_of(victim);
                 }
             }
         }
@@ -567,7 +562,7 @@ impl World {
         // immediate slam + stun without pushing a leaked `PulverizeChannel` or disarming reflector.
         if self.item_wave_c.reflecting {
             self.grab_for_pulverize(caster, victim, u32::from(interval));
-            self.refresh_stats_of(victim);
+            self.ensure_stats(victim);
             self.pulverize_slam(caster, victim, level, 0);
             return plain(true);
         }
@@ -586,8 +581,8 @@ impl World {
             Some(dur + 2),
         );
         self.grab_for_pulverize(caster, victim, dur + 2);
-        self.refresh_stats_of(caster);
-        self.refresh_stats_of(victim);
+        self.ensure_stats(caster);
+        self.ensure_stats(victim);
 
         self.primal_beast.pulverizes.retain(|p| p.caster != caster);
         if self.primal_beast.pulverizes.len() >= MAX_PULVERIZES {
@@ -691,8 +686,8 @@ impl World {
         self.remove_modifiers_where(victim, RemovalReason::Teardown, |h| {
             h.kind.effect_id() == Ef::PULVERIZE_TARGET && h.source == Some(caster)
         });
-        self.refresh_stats_of(caster);
-        self.refresh_stats_of(victim);
+        self.ensure_stats(caster);
+        self.ensure_stats(victim);
     }
 
     fn pulverize_slam(&mut self, caster: Entity, victim: Entity, level: usize, slam_count: u8) {
@@ -710,14 +705,13 @@ impl World {
         for enemy in enemies {
             self.push_spell_hit(Some(caster), Ab::PULVERIZE, enemy, dmg, Dk::Magical, amp);
             if enemy != victim && self.alive(enemy) && !self.is_debuff_immune(enemy) {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     enemy,
                     Mk::Stunned,
                     Some(caster),
                     Ab::PULVERIZE,
                     Some(ministun),
                 );
-                self.refresh_stats_of(enemy);
             }
         }
     }
@@ -819,7 +813,7 @@ impl World {
                 o.damage_amp_bp,
             );
             if self.alive(enemy) && !self.is_debuff_immune(enemy) {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     enemy,
                     Mk::StatMod {
                         effect: Ef::STUNNED,
@@ -832,7 +826,6 @@ impl World {
                     Ab::ONSLAUGHT,
                     Some(o.stun_ticks),
                 );
-                self.refresh_stats_of(enemy);
                 self.push_unit_away(
                     o.caster,
                     enemy,
@@ -996,14 +989,13 @@ impl World {
                     r.damage_amp_bp,
                 );
                 if self.alive(enemy) && !self.is_debuff_immune(enemy) {
-                    self.apply_ability_mod(
+                    self.apply_ability_stat_mod(
                         enemy,
                         Mk::Stunned,
                         Some(r.owner),
                         Ab::ROCK_THROW,
                         Some(r.stun_ticks),
                     );
-                    self.refresh_stats_of(enemy);
                 }
             }
             if r.is_primary && r.fragment_dist > 0 {
@@ -1061,10 +1053,9 @@ impl World {
             });
             if self.broken(unit) {
                 if prev_stacks.is_some() {
-                    self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {
+                    self.remove_stat_modifiers_where(unit, RemovalReason::Expired, |h| {
                         h.kind.effect_id() == Ef::COLOSSAL
                     });
-                    self.refresh_stats_of(unit);
                 }
                 continue;
             }
@@ -1085,7 +1076,7 @@ impl World {
                 Some(2),
             );
             if prev_stacks != Some(stacks) {
-                self.refresh_stats_of(unit);
+                self.ensure_stats(unit);
             }
         }
         self.recycle_entity_snapshot(candidates);

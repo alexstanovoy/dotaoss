@@ -1,10 +1,10 @@
 //! The world: one table per component, and the order a tick runs in.
 
 pub use crate::engine::TeardownReason;
-use crate::engine::{Specimen, StateHash};
+use crate::engine::{Specimen, StateHash, Table};
 use std::collections::VecDeque;
 
-use bota_proto::{CreepTier, HeroId, Inflictor, SlotId, Team, UnitKind, Vec2};
+use bota_proto::{CreepTier, Fixed, HeroId, Inflictor, SlotId, Team, UnitKind, Vec2};
 
 use crate::game::world_tables::world_tables;
 use crate::game::{
@@ -12,9 +12,9 @@ use crate::game::{
     Def, Entity, EntityAllocator, Errand, Expiry, Exposure, Forest, Glyph, Handling, Health, Hit,
     HitCx, Hook, Hull, Inventory, Landed, Lane, LaneAi, Level, Loot, Mana, March, Mark, Missed,
     MissileCx, Modifier, Modifiers, Motion, NeutralAi, Orders, Place, Plan, Projectile, Purpose,
-    Rax, RequiemLine, Route, Seat, SightCx, SightScratch, SpawnModifier, Spots, Stats, StatsCx,
-    Target, Tier, Transform, UnitOrder, Upgrades, Visibility, derive_stats, hitting_system,
-    missile_system, regenerate, visibility_system,
+    Rax, RequiemLine, Route, Seat, SightCx, SightScratch, SpawnModifier, Spots, Stats, Target,
+    Tier, Transform, UnitOrder, Upgrades, Visibility, hitting_system, missile_system, regenerate,
+    visibility_system,
 };
 use crate::profile::{Phase, ScopeGuard};
 
@@ -462,7 +462,7 @@ world_tables! {
         /// The room each entity takes.
         pub hull: Hull = tracked;
         /// Applied stat changes on each entity.
-        pub applied: AppliedModifiers;
+        pub applied: AppliedModifiers = stat_tracked;
         /// The push each entity being carried is under.
         pub push: crate::game::Push;
         /// Non-evictable per-source contact clocks.
@@ -501,21 +501,21 @@ world_tables! {
         /// What kind of thing each entity is.
         pub kind: UnitKind;
         /// Which side each entity is on.
-        pub team: Team;
+        pub team: Team = stat_tracked;
         /// Health, for whatever can be hurt.
-        pub health: Health;
+        pub health: Health = stat_tracked;
         /// Mana, for whatever spends it.
-        pub mana: Mana;
+        pub mana: Mana = stat_tracked;
         /// Hero levels.
-        pub level: Level;
+        pub level: Level = stat_tracked;
         /// Upgrade intervals a creep spawned after.
-        pub upgrades: Upgrades;
+        pub upgrades: Upgrades = stat_tracked;
         /// What a creep was raised with at its spawn beyond its kind.
-        pub stat_bonus: crate::game::StatBonus;
+        pub stat_bonus: crate::game::StatBonus = stat_tracked;
         /// Building tiers.
         pub tier: Tier;
         /// What is on each entity.
-        pub modifiers: Modifiers = tracked;
+        pub modifiers: Modifiers = stat_and_index_tracked;
         /// The hook each entity that is one is flying.
         pub hook: Hook;
         /// What each entity that is an ability's mark shows.
@@ -555,19 +555,19 @@ world_tables! {
         /// The standing-zone countdown of each entity that keeps one.
         pub zone: crate::game::Zone;
         /// Which seat owns an entity.
-        pub owner: SlotId;
+        pub owner: SlotId = stat_tracked;
         /// Which hero a hero entity is.
-        pub hero: HeroId = tracked;
+        pub hero: HeroId = stat_and_index_tracked;
         /// Which hero each entity that is an illusion shows as.
-        pub illusion: crate::game::Illusion;
+        pub illusion: crate::game::Illusion = stat_tracked;
         /// The rune each entity that is one is.
         pub rune: crate::game::Rune;
         /// What each Lotus Pool holds.
         pub pool: crate::game::LotusPool;
         /// What each entity carries.
-        pub inventory: Inventory;
+        pub inventory: Inventory = stat_tracked;
         /// What each entity can cast.
-        pub abilities: AbilityBook = tracked;
+        pub abilities: AbilityBook = stat_and_index_tracked;
         /// The stack each entity that is a ground item holds.
         pub loot: Loot;
         /// Missiles in flight.
@@ -600,12 +600,13 @@ world_tables! {
 
     derived {
         /// The numbers each entity fights by, worked out afresh every tick.
-        pub stats: Stats;
+        pub stats: Stats = stat_tracked;
         /// Which kind of unit each entity is.
-        pub def: Def;
+        pub def: Def = stat_tracked;
     }
 
     scratch {
+        pub(super) dirty_stats: crate::game::dirty_stats::DirtyStats = crate::game::dirty_stats::DirtyStats::default();
         /// The forest and the ground of [`World::map`].
         pub terrain: &'static crate::game::MapTerrain = crate::game::terrain_of(bota_core::map_of(bota_proto::MapId(0)));
         /// The ground as bodies meet it: what stands where, and the room a body
@@ -1734,129 +1735,6 @@ impl World {
         self.tick_scans();
     }
 
-    /// Stats worked out afresh, pools following their maxima, and the
-    /// structures guarded.
-    pub(crate) fn refresh_stats(&mut self) {
-        self.sync_shard_abilities();
-        for seat in 0..self.seats.len() {
-            if let Some(hero) = self.seats[seat].unit {
-                self.track_backpack(hero);
-            }
-        }
-        self.derive_stats_of(None);
-        self.guard_structures();
-        self.guard_cheated_heroes();
-        self.wear_backdoor();
-        self.wear_capture_guards();
-    }
-
-    /// One entity's stats worked out afresh within a tick, for what changes them before the
-    /// tick's blows are felt (Ghost Form put on by an item's use).
-    pub(crate) fn refresh_stats_of(&mut self, entity: Entity) {
-        let was_immune = self
-            .stats
-            .get(entity)
-            .is_some_and(|stats| stats.spell_immune);
-        self.derive_stats_of(Some(entity));
-        if was_immune
-            != self
-                .stats
-                .get(entity)
-                .is_some_and(|stats| stats.spell_immune)
-        {
-            let mut partners: Vec<_> = self
-                .modifiers
-                .get(entity)
-                .into_iter()
-                .flat_map(|mods| mods.active())
-                .filter_map(|held| match held.kind {
-                    bota_core::ModifierKind::GlaivesTransfer {
-                        partner, amount, ..
-                    } if amount < 0 => self.of_wire(partner),
-                    _ => None,
-                })
-                .collect();
-            partners.sort_unstable();
-            partners.dedup();
-            for partner in partners {
-                self.derive_stats_of(Some(partner));
-            }
-        }
-    }
-
-    /// Every entity's stats, or `only` one's, worked out afresh.
-    fn derive_stats_of(&mut self, only: Option<Entity>) {
-        let night = self.time_of_day().night;
-        let out_of_lane_creeps: Vec<Entity> = match only {
-            Some(entity) => {
-                if self.is_lane_creep_out_of_lane(entity) {
-                    vec![entity]
-                } else {
-                    Vec::new()
-                }
-            }
-            None => self
-                .entities
-                .iter()
-                .filter(|&entity| self.is_lane_creep_out_of_lane(entity))
-                .collect(),
-        };
-        derive_stats(StatsCx {
-            lairs: &self.lairs,
-            seats: &self.seats,
-            entities: &self.entities,
-            def: &self.def,
-            level: &self.level,
-            upgrades: &self.upgrades,
-            bonus: &self.stat_bonus,
-            inventory: &self.inventory,
-            owner: &self.owner,
-            team: &self.team,
-            modifiers: &self.modifiers,
-            applied: &self.applied,
-            abilities: &self.abilities,
-            illusion: &self.illusion,
-            viper: &self.viper,
-            ability_charges: &self.death_prophet.charges,
-            timed_summons: &self.timed_summons,
-            od_mana_steals: &self.obsidian_destroyer.mana_steals,
-            weaver: &self.weaver,
-            clinkz: &self.clinkz,
-            rattletrap: &self.rattletrap,
-            transform: &self.transform,
-            stats: &mut self.stats,
-            health: &mut self.health,
-            mana: &mut self.mana,
-            night,
-            broken_regalia: &self.neutral_items_rt.broken_regalia,
-            out_of_lane_creeps: &out_of_lane_creeps,
-            destroyed_towers: self.pugna.destroyed_towers,
-            only,
-            wtf: self.wtf,
-        });
-        for s in &self.timed_summons.0 {
-            let archer_range = (s.ability == bota_proto::AbilityId::SKELETON_WALK)
-                .then(|| self.stats.get(s.owner).map(|stats| stats.attack_range))
-                .flatten();
-            if s.fixed_hits.is_some_and(|h| h > 0)
-                && only.is_none_or(|one| one == s.entity)
-                && let Some(st) = self.stats.get_mut(s.entity)
-            {
-                if st.hit_count.is_none() {
-                    st.hit_count = Some(bota_core::HitCount::pips(false));
-                }
-                st.hp_regen = bota_proto::Fixed::ZERO;
-                if let Some(range) = archer_range {
-                    st.attack_range = range;
-                    st.acquisition = range;
-                }
-            }
-        }
-        if !self.wisp.tethers.is_empty() {
-            self.apply_wisp_tether_speed_match();
-        }
-    }
-
     /// The tick of the game clock: the tick, moved on by `-startgame`. Every
     /// schedule of the match (waves, camps, the passive gold, the day) runs
     /// on it.
@@ -2289,6 +2167,34 @@ impl World {
             self.on_attack_landed_kunkka(blow);
         }
         felt
+    }
+}
+
+pub(super) fn settle_summon_stats(
+    summons: &crate::game::TimedSummons,
+    only: Option<&[Entity]>,
+    stats: &mut Table<Stats>,
+) {
+    debug_assert!(only.is_none_or(|entities| entities.is_sorted()));
+    for summon in &summons.0 {
+        if summon.fixed_hits.is_none_or(|hits| hits == 0)
+            || only.is_some_and(|entities| entities.binary_search(&summon.entity).is_err())
+        {
+            continue;
+        }
+        let range = (summon.ability == bota_proto::AbilityId::SKELETON_WALK)
+            .then(|| stats.get(summon.owner).map(|stat| stat.attack_range))
+            .flatten();
+        if let Some(stat) = stats.get_mut_untracked(summon.entity) {
+            if stat.hit_count.is_none() {
+                stat.hit_count = Some(bota_core::HitCount::pips(false));
+            }
+            stat.hp_regen = Fixed::ZERO;
+            if let Some(range) = range {
+                stat.attack_range = range;
+                stat.acquisition = range;
+            }
+        }
     }
 }
 

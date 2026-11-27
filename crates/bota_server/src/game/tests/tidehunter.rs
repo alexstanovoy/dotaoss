@@ -40,7 +40,7 @@ fn gush_damages_slows_reduces_armor_and_is_basic_dispellable() {
 
     // Basic dispel removes Gush.
     f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Basic);
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     assert!(!f.has_modifier(f.foe, |m| m.kind.effect_id() == EffectId::TIDEHUNTER_GUSH));
     assert_eq!(stats_of(&f.world, f.foe).armor, armor_before);
 
@@ -160,7 +160,7 @@ fn kraken_shell_passive_blocks_hero_and_half_vs_creep_and_breaks() {
             None,
             Some(60),
         ));
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     let hp_before_broken = f.hp(f.hero);
     f.world.hits.push_back(crate::game::Hit {
         proc: None,
@@ -208,7 +208,7 @@ fn kraken_shell_passive_blocks_hero_and_half_vs_creep_and_breaks() {
         .expect("mods")
         .0
         .retain(|m| m.kind != ModifierKind::Broken);
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     let hp_vanguard = f.hp(f.hero);
     f.world.hits.push_back(crate::game::Hit {
         proc: None,
@@ -313,7 +313,7 @@ fn kraken_shell_strong_dispels_at_threshold_and_triggers_l20_anchor_smash() {
             None,
             Some(150),
         ));
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     assert!(f.world.held(f.hero));
 
     let foe_hp_before = f.hp(f.foe);
@@ -388,7 +388,7 @@ fn anchor_smash_deals_instant_physical_attack_and_reduces_base_damage() {
             None,
             Some(120),
         ));
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     let bkb_hp_before = f.hp(f.foe);
     f.world.abilities.get_mut(f.hero).expect("book").slots[2].cooldown = 0;
     f.cast(0, 2, Target::None);
@@ -453,7 +453,7 @@ fn ravage_expanding_ring_stuns_hits_invisible_and_delays_damage() {
             None,
             Some(300),
         ));
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     assert!(stats_of(&f.world, f.foe).hides);
 
     let near_hp = f.hp(f.foe);

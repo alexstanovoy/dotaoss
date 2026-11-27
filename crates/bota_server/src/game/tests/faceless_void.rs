@@ -63,7 +63,7 @@ fn faceless_void_spawn_stats_and_distortion_field_innate() {
         Ab::TIME_WALK,
         Some(300),
     );
-    f_broken.world.refresh_stats_of(f_broken.hero);
+    f_broken.world.ensure_stats(f_broken.hero);
 
     let fv_hp_a = f.hp(f.hero);
     let fv_hp_b = f_broken.hp(f_broken.hero);
@@ -267,7 +267,7 @@ fn time_lock_prng_bash_pierces_bkb_delayed_attack_and_break() {
         Ab::TIME_LOCK,
         Some(300),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
 
     let mut procced = false;
     for _ in 0..20 {
@@ -359,7 +359,7 @@ fn time_lock_prng_bash_pierces_bkb_delayed_attack_and_break() {
         .remove_modifiers_where(f.foe, crate::game::RemovalReason::Replaced, |_| true);
     f.world
         .apply_ability_mod(f.hero, Mk::Broken, Some(f.foe), Ab::TIME_LOCK, Some(300));
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     for _ in 0..30 {
         f.world.on_attack_landed_faceless_void(f.hero, f.foe, 0);
     }
@@ -384,7 +384,7 @@ fn chronosphere_freezes_allies_and_bkb_enemies_hastens_caster_and_talents() {
         Ab::CHRONOSPHERE,
         Some(300),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
 
     let fv_as_before = f.world.stats.get(f.hero).unwrap().attack_speed;
     let center = f.pos(f.hero) + Vec2::from_ints(150, 0);

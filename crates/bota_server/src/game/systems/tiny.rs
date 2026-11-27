@@ -482,10 +482,9 @@ impl World {
     }
 
     fn finish_toss_motion(&mut self, grabbed: Entity, at: Vec2) -> Vec2 {
-        self.remove_modifiers_where(grabbed, RemovalReason::Removed, |held| {
+        self.remove_stat_modifiers_where(grabbed, RemovalReason::Removed, |held| {
             held.kind.effect_id() == Ef::TINY_TOSS
         });
-        self.refresh_stats_of(grabbed);
         let landed = self.resolve_landing_for(grabbed, at).at;
         if let Some(transform) = self.transform.get_mut(grabbed) {
             transform.pos = landed;
@@ -628,7 +627,7 @@ impl World {
         self.remove_modifiers_where(caster, RemovalReason::Replaced, |h| {
             h.kind.effect_id() == Ef::TINY_TREE_GRAB
         });
-        self.put_modifier(
+        self.put_stat_modifier(
             caster,
             Modifier::new(
                 Mk::Stacks {
@@ -643,7 +642,6 @@ impl World {
                 None,
             ),
         );
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -668,10 +666,9 @@ impl World {
             Target::Unit(id) => self.of_wire(id).filter(|&u| self.alive(u)),
             _ => None,
         };
-        self.remove_modifiers_where(caster, RemovalReason::Replaced, |h| {
+        self.remove_stat_modifiers_where(caster, RemovalReason::Replaced, |h| {
             h.kind.effect_id() == Ef::TINY_TREE_GRAB
         });
-        self.refresh_stats_of(caster);
 
         let speed = self.lv_int(caster, &TINY_TOSS_TREE_V.speed, idx).max(1);
         let splash = self.lv_int(caster, &TINY_TOSS_TREE_V.splash_radius, idx);
@@ -966,10 +963,9 @@ impl World {
             }
         }
         if depleted {
-            self.remove_modifiers_where(attacker, RemovalReason::Replaced, |h| {
+            self.remove_stat_modifiers_where(attacker, RemovalReason::Replaced, |h| {
                 h.kind.effect_id() == Ef::TINY_TREE_GRAB
             });
-            self.refresh_stats_of(attacker);
         }
     }
 

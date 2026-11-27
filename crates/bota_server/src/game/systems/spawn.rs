@@ -832,7 +832,7 @@ impl World {
             fixed_hits: fixed_hits.filter(|&h| h > 0),
             explosion_radius,
         });
-        self.refresh_stats_of(entity);
+        self.ensure_stats(entity);
         self.fill_pools(entity);
         entity
     }

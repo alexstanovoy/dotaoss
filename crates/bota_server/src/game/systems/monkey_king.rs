@@ -279,10 +279,9 @@ impl World {
             return;
         }
         self.monkey_king.perches.retain(|perch| perch.unit != unit);
-        self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
+        self.remove_stat_modifiers_where(unit, RemovalReason::Consumed, |h| {
             h.kind.effect_id() == EffectId::TREE_DANCE_PERCH
         });
-        self.refresh_stats_of(unit);
     }
 
     fn mk_leap_duration(&self, unit: Entity, to: Vec2, speed: i32) -> u32 {
@@ -327,17 +326,16 @@ impl World {
                 Some(stun_ticks.max(1)),
             );
         }
-        self.refresh_stats_of(unit);
+        self.ensure_stats(unit);
     }
 
     pub(crate) fn end_mischief(&mut self, unit: Entity) {
         if !self.is_mischief_active(unit) {
             return;
         }
-        self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
+        self.remove_stat_modifiers_where(unit, RemovalReason::Consumed, |h| {
             h.kind.effect_id() == EffectId::MISCHIEF_TRANSFORM
         });
-        self.refresh_stats_of(unit);
     }
 
     pub(crate) fn cleanup_monkey_king(&mut self, entity: Entity, full: bool) {
@@ -472,7 +470,7 @@ impl World {
         crit_mult: u16,
         stun_ticks: u32,
     ) {
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             ModifierKind::StatMod {
                 effect: EffectId::BOUNDLESS_STRIKE_STUN,
@@ -485,7 +483,6 @@ impl World {
             AbilityId::BOUNDLESS_STRIKE,
             Some(stun_ticks),
         );
-        self.refresh_stats_of(victim);
         self.perform_instant_attack(InstantAttackSpec {
             true_strike: true,
             can_miss: false,
@@ -697,7 +694,7 @@ impl World {
                 );
             }
             if slow > 0 {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     enemy,
                     ModifierKind::StatMod {
                         effect: EffectId::PRIMAL_SPRING_SLOW,
@@ -713,7 +710,6 @@ impl World {
                     AbilityId::PRIMAL_SPRING,
                     Some(slow_ticks),
                 );
-                self.refresh_stats_of(enemy);
             }
         }
     }
@@ -753,10 +749,9 @@ impl World {
         }
         let next = charges - 1;
         if next <= 0 {
-            self.remove_modifiers_where(by, RemovalReason::Consumed, |h| {
+            self.remove_stat_modifiers_where(by, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == EffectId::JINGU_MASTERY_BUFF
             });
-            self.refresh_stats_of(by);
         } else if let Some(mods) = self.modifiers.get_mut(by) {
             for h in &mut mods.0 {
                 if h.ticks_left != Some(0) && h.kind.effect_id() == EffectId::JINGU_MASTERY_BUFF {
@@ -795,7 +790,7 @@ impl World {
         } else {
             Dispel::Basic
         };
-        self.put_modifier(
+        self.put_stat_modifier(
             by,
             Modifier {
                 cached_radius: Some(charges),
@@ -816,7 +811,6 @@ impl World {
                 )
             },
         );
-        self.refresh_stats_of(by);
     }
 
     /// E — Jingu Mastery passive on attack landed.
@@ -872,7 +866,7 @@ impl World {
             AbilityId::MISCHIEF,
             Some(invul_ticks),
         );
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::MISCHIEF_TRANSFORM,
@@ -888,7 +882,6 @@ impl World {
             AbilityId::MISCHIEF,
             None,
         );
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -938,7 +931,7 @@ impl World {
             &MONKEY_KING_TRANSFIGURATION_V.transfiguration_duration,
             0,
         );
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::WUKONGS_COMMAND_SOLDIER,
@@ -955,7 +948,6 @@ impl World {
             AbilityId::TRANSFIGURATION,
             Some(duration),
         );
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -1033,7 +1025,7 @@ impl World {
 
     fn sync_wukong_armor_buff(&mut self, caster: Entity, idx: usize, ticks: u32) {
         let armor = self.lv_int(caster, &MONKEY_KING_WUKONGS_COMMAND_V.bonus_armor, idx);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::WUKONGS_COMMAND_BUFF,
@@ -1049,7 +1041,6 @@ impl World {
             AbilityId::WUKONGS_COMMAND,
             Some(ticks.max(1)),
         );
-        self.refresh_stats_of(caster);
     }
 
     pub(crate) fn on_damage_monkey_king(&mut self, felt: &[Landed]) {
@@ -1274,7 +1265,7 @@ impl World {
             tree_at,
             rooted_index,
         });
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             unit,
             ModifierKind::StatMod {
                 effect: EffectId::TREE_DANCE_PERCH,
@@ -1289,7 +1280,6 @@ impl World {
             AbilityId::TREE_DANCE,
             None,
         );
-        self.refresh_stats_of(unit);
         true
     }
 
@@ -1305,10 +1295,9 @@ impl World {
                     .pos(arena.owner)
                     .is_some_and(|p| p.within(arena.center, rules::units(arena.outer_radius)));
             if arena.ticks_left == 0 || !owner_inside {
-                self.remove_modifiers_where(arena.owner, RemovalReason::Consumed, |h| {
+                self.remove_stat_modifiers_where(arena.owner, RemovalReason::Consumed, |h| {
                     h.kind.effect_id() == EffectId::WUKONGS_COMMAND_BUFF
                 });
-                self.refresh_stats_of(arena.owner);
                 continue;
             }
             arena.ticks_left -= 1;

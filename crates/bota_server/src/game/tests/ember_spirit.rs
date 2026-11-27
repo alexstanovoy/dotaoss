@@ -79,7 +79,7 @@ fn ember_spirit_spawn_stats_and_immolation_innate_and_shard() {
         Ab::SEARING_CHAINS,
         Some(90),
     );
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     let hp_broken = f.hp(f.foe);
     f.step(30);
     assert!(
@@ -100,7 +100,7 @@ fn ember_spirit_spawn_stats_and_immolation_innate_and_shard() {
         Ab::SEARING_CHAINS,
         Some(90),
     );
-    f2.world.refresh_stats_of(f2.hero);
+    f2.world.ensure_stats(f2.hero);
     // Cast Fire Remnant (slot 5) onto foe 800u away.
     f2.cast(0, 5, Target::Pos(foe_pos));
     f2.step(45);
@@ -164,7 +164,7 @@ fn searing_chains_roots_deals_dot_and_picks_only_eligible_units() {
             Ab::SEARING_CHAINS,
             Some(100),
         );
-        f2.world.refresh_stats_of(unit);
+        f2.world.ensure_stats(unit);
     }
     let excluded = [(f2.foe, f2.hp(f2.foe)), (hidden, f2.hp(hidden))];
     f2.cast(0, 0, Target::None);
@@ -510,7 +510,7 @@ fn sleight_attacks_with_eighty_percent_item_potency_and_cleave() {
         1,
         crate::game::ItemStack::bought(ItemId::BATTLE_FURY, SlotId(0), 0).unwrap(),
     );
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     let aim = Target::Pos(f.pos(f.foe));
     assert!(f.world.cast_sleight_of_fist(f.hero, 0, aim).is_some());
     let strike = f.world.hits.front().unwrap();
@@ -544,7 +544,7 @@ fn sleight_obeys_cast_range() {
         bota_proto::SlotId(0),
         bota_proto::ItemId::AETHER_LENS,
     );
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     let at = f.pos(f.hero) + Vec2::from_ints(800, 0);
     assert!(f.world.begin_ability(f.hero, slot, Target::Pos(at)));
 }

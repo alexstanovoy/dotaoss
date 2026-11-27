@@ -94,8 +94,8 @@ impl World {
         );
         self.put_mod(v, debuff, c, ab, dur);
         self.put_mod(c, buff, c, ab, dur);
-        self.refresh_stats_of(v);
-        self.refresh_stats_of(c);
+        self.ensure_stats(v);
+        self.ensure_stats(c);
     }
 
     pub(crate) fn apply_essence_shift(&mut self, s: Entity, v: Entity, stacks: u8) {
@@ -128,8 +128,8 @@ impl World {
             self.put_mod(s, b, s, ab, dur);
             self.put_mod(v, d, s, ab, dur);
         }
-        self.refresh_stats_of(s);
-        self.refresh_stats_of(v);
+        self.ensure_stats(s);
+        self.ensure_stats(v);
     }
 
     pub(crate) fn on_attack_landed_slark(&mut self, by: Entity, on: Entity) {
@@ -192,7 +192,7 @@ impl World {
                 count,
             };
             self.put_mod(s, kind, s, AbilityId::ESSENCE_SHIFT, None);
-            self.refresh_stats_of(s);
+            self.ensure_stats(s);
         }
     }
 
@@ -211,7 +211,7 @@ impl World {
             AbilityId::SHADOW_DANCE,
             Some(dur),
         );
-        self.refresh_stats_of(c);
+        self.ensure_stats(c);
         true
     }
 
@@ -296,7 +296,7 @@ impl World {
                 }
                 LeashAction::Break(e) => {
                     self.clear_mod(e, |k| matches!(k, ModifierKind::PounceLeash { .. }));
-                    self.refresh_stats_of(e);
+                    self.ensure_stats(e);
                 }
             }
         }
@@ -448,7 +448,7 @@ impl World {
                 .is_some_and(SlarkState::has_longer_shadow_dance);
             if !skip {
                 self.put_mod(ally, kind, cloud.owner, AbilityId::DEPTH_SHROUD, Some(2));
-                self.refresh_stats_of(ally);
+                self.ensure_stats(ally);
             }
         }
     }

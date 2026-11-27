@@ -261,14 +261,13 @@ impl World {
             flags: ModFlags::NONE,
         };
         for recipient in [caster, on] {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 recipient,
                 buff,
                 Some(caster),
                 Ab::DRINKING_BUDDIES,
                 Some(buff_ticks),
             );
-            self.refresh_stats_of(recipient);
         }
         true
     }
@@ -374,7 +373,7 @@ impl World {
                 Ab::WALRUS_KICK,
                 Some(air_ticks),
             );
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 on,
                 Mk::StatMod {
                     effect: Ef::TUSK_WALRUS_KICK_SLOW,
@@ -390,7 +389,6 @@ impl World {
                 Ab::WALRUS_KICK,
                 Some(slow_ticks),
             );
-            self.refresh_stats_of(on);
             self.push_unit_away(caster, on, Ab::WALRUS_KICK, from, push_len, air_ticks);
         }
     }
@@ -533,7 +531,7 @@ impl World {
             Ab::WALRUS_PUNCH,
             Some(air_ticks),
         );
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             target,
             Mk::StatMod {
                 effect: Ef::TUSK_WALRUS_PUNCH_SLOW,
@@ -549,7 +547,6 @@ impl World {
             Ab::WALRUS_PUNCH,
             Some(air_ticks),
         );
-        self.refresh_stats_of(target);
     }
 
     /// On-attack-landed hook for Tusk: applies Walrus PUNCH! air stun/slow (for autocast/proc)
@@ -594,7 +591,7 @@ impl World {
             self.hits.push_back(hit);
         }
         if !self.is_debuff_immune(on) && !self.stats.get(on).is_some_and(|s| s.spell_immune) {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 on,
                 Mk::StatMod {
                     effect: Ef::TUSK_TAG_TEAM_SLOW,
@@ -610,7 +607,6 @@ impl World {
                 Ab::TAG_TEAM,
                 Some(aura.slow_ticks),
             );
-            self.refresh_stats_of(on);
         }
     }
 
@@ -847,14 +843,13 @@ impl World {
                     && !self.is_debuff_immune(other)
                     && !self.stats.get(other).is_some_and(|s| s.spell_immune)
                 {
-                    self.apply_ability_mod(
+                    self.apply_ability_stat_mod(
                         other,
                         Mk::Stunned,
                         Some(ball.owner),
                         Ab::SNOWBALL,
                         Some(stun),
                     );
-                    self.refresh_stats_of(other);
                 }
             }
         }
@@ -888,7 +883,7 @@ impl World {
     }
 
     fn apply_snowball_hide(&mut self, caster: Entity, unit: Entity, ticks: u32) {
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             unit,
             Mk::StatMod {
                 effect: Ef::TUSK_SNOWBALL_MOVEMENT,
@@ -903,7 +898,6 @@ impl World {
             Ab::SNOWBALL,
             Some(ticks.max(1)),
         );
-        self.refresh_stats_of(unit);
     }
 
     fn sync_snowball_positions(&mut self, ball: &SnowballFlight) {
@@ -925,7 +919,7 @@ impl World {
                 h.kind.effect_id() == Ef::TUSK_SNOWBALL_MOVEMENT
             });
             if self.alive(u) {
-                self.refresh_stats_of(u);
+                self.ensure_stats(u);
             }
         }
     }
@@ -1027,7 +1021,7 @@ impl World {
                 h.kind.effect_id() == Ef::TUSK_SNOWBALL_MOVEMENT
             });
             if self.alive(entity) {
-                self.refresh_stats_of(entity);
+                self.ensure_stats(entity);
             }
         }
         for ball in to_release {

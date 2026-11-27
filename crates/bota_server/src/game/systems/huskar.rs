@@ -131,7 +131,7 @@ impl World {
     }
 
     fn silence_with_inner_fire(&mut self, caster: Entity, victim: Entity, disarm_ticks: u32) {
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             Mk::StatMod {
                 effect: Ef::HUSKAR_INNER_FIRE_DISARM,
@@ -144,7 +144,6 @@ impl World {
             Ab::INNER_FIRE,
             Some(disarm_ticks),
         );
-        self.refresh_stats_of(victim);
     }
 
     fn valid_burning_spear_target(&self, on: Entity) -> bool {
@@ -371,7 +370,7 @@ impl World {
             dispelled_debuffs,
             heal_pct_per_debuff: heal_pct,
         });
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         Some(CooldownAdjust::Set(cd_ticks))
     }
 
@@ -406,7 +405,7 @@ impl World {
             .clamp(0, 100) as i16;
         // Basic dispel on self at cast start.
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::HUSKAR_LIFE_BREAK_CHARGE,
@@ -422,7 +421,6 @@ impl World {
             Ab::LIFE_BREAK,
             Some(u32::from(LIFE_BREAK_MAX_TICKS)),
         );
-        self.refresh_stats_of(caster);
         self.huskar.leaps.retain(|l| l.caster != caster);
         if self.huskar.leaps.len() >= MAX_LIFE_BREAK_LEAPS {
             self.huskar.leaps.remove(0);
@@ -529,7 +527,7 @@ impl World {
                     );
                 }
             }
-            self.refresh_stats_of(item.unit);
+            self.ensure_stats(item.unit);
         }
         self.huskar.shard_cleanses = kept;
     }
@@ -583,10 +581,9 @@ impl World {
 
     fn end_life_break_charge(&mut self, caster: Entity) {
         if self.entities.contains(caster) {
-            self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
+            self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == Ef::HUSKAR_LIFE_BREAK_CHARGE
             });
-            self.refresh_stats_of(caster);
         }
     }
 
@@ -639,7 +636,7 @@ impl World {
                 Some(taunt_dur),
             );
         }
-        self.refresh_stats_of(leap.target);
+        self.ensure_stats(leap.target);
     }
 
     fn deal_life_break_damage(&mut self, leap: &LifeBreakLeap, lvl: usize) {

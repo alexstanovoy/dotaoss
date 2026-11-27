@@ -206,7 +206,7 @@ impl World {
                 }
             }
             if effect_dur > 0 && ms_pct > 0 {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     target,
                     Mk::StatMod {
                         effect: Ef::MIST_COIL_ALLY_BUFF,
@@ -222,7 +222,6 @@ impl World {
                     Ab::MIST_COIL,
                     Some(effect_dur),
                 );
-                self.refresh_stats_of(target);
             }
             return;
         }
@@ -241,7 +240,7 @@ impl World {
             && !self.is_debuff_immune(target)
             && !self.stats.get(target).is_some_and(|s| s.spell_immune)
         {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 target,
                 Mk::StatMod {
                     effect: Ef::MIST_COIL_EFFECT,
@@ -257,7 +256,6 @@ impl World {
                 Ab::MIST_COIL,
                 Some(effect_dur),
             );
-            self.refresh_stats_of(target);
         }
         if perform_attack && self.alive(caster) && self.alive(target) {
             let scaled = self.stats.get(caster).map_or(0, |s| s.damage) * attack_pct / 100;
@@ -331,7 +329,7 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let side = self.team.get(caster).copied()?;
 
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             on,
             Mk::Barrier {
                 effect: Ef::APHOTIC_SHIELD,
@@ -343,7 +341,6 @@ impl World {
             Ab::APHOTIC_SHIELD,
             Some(dur),
         );
-        self.refresh_stats_of(on);
 
         if self.abaddon.shields.len() >= MAX_APHOTIC_SHIELDS {
             self.abaddon.shields.remove(0);
@@ -521,8 +518,7 @@ impl World {
                 },
                 flags: ModFlags::NONE,
             };
-            self.apply_ability_mod(on, kind, Some(by), Ab::CURSE_OF_AVERNUS, Some(dur + 1));
-            self.refresh_stats_of(on);
+            self.apply_ability_stat_mod(on, kind, Some(by), Ab::CURSE_OF_AVERNUS, Some(dur + 1));
         }
 
         // 2. Any allied unit attacking a cursed target gains Curse of Avernus bonus attack speed.
@@ -549,7 +545,7 @@ impl World {
             }
             .clamp(0, i32::from(i16::MAX)) as i16;
             if bonus_as > 0 {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     by,
                     Mk::StatMod {
                         effect: Ef::CURSE_OF_AVERNUS_BUFF,
@@ -565,7 +561,6 @@ impl World {
                     Ab::CURSE_OF_AVERNUS,
                     Some(dur),
                 );
-                self.refresh_stats_of(by);
             }
         }
     }
@@ -617,7 +612,7 @@ impl World {
             let red = (min_red + (max_red - min_red) * missing_pct / 100).clamp(0, 100) as i16;
             let dur = self.lv_ticks(by, &WITHERING_MIST_V.duration, 0).max(1);
             if red > 0 {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     blow.target,
                     Mk::StatMod {
                         effect: Ef::WITHERING_MIST,
@@ -633,7 +628,6 @@ impl World {
                     Ab::WITHERING_MIST,
                     Some(dur),
                 );
-                self.refresh_stats_of(blow.target);
             }
         }
     }
@@ -654,7 +648,7 @@ impl World {
         let dur = self
             .lv_ticks(caster, &BORROWED_TIME_V.duration, level)
             .max(1);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::BORROWED_TIME,
@@ -667,7 +661,6 @@ impl World {
             Ab::BORROWED_TIME,
             Some(dur),
         );
-        self.refresh_stats_of(caster);
     }
 
     /// Post-hit callback when Borrowed Time passively auto-triggers inside `hitting_system`:
@@ -676,7 +669,7 @@ impl World {
     pub(crate) fn trigger_borrowed_time_dispel(&mut self, hero: Entity) {
         if self.alive(hero) {
             self.dispel(hero, Dispel::Debuffs, DispelPower::Strong);
-            self.refresh_stats_of(hero);
+            self.ensure_stats(hero);
         }
     }
 

@@ -56,7 +56,7 @@ fn clockwerk_spawn_stats_and_armor_power_innate() {
         Ab::BATTERY_ASSAULT,
         Some(90),
     );
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     let s_broken = f.world.stats.get(f.hero).copied().unwrap();
     assert_eq!(s_broken.physical_amp_bp, bota_core::rules::NOMINAL_BP);
 }
@@ -81,7 +81,7 @@ fn battery_assault_periodic_damage_ministun_and_bkb() {
         Ab::BATTERY_ASSAULT,
         Some(300),
     );
-    f.world.refresh_stats_of(bkb_foe);
+    f.world.ensure_stats(bkb_foe);
     let bkb_hp_before = f.hp(bkb_foe);
     f.step(90);
     assert!(f.hp(bkb_foe) < bkb_hp_before);
@@ -144,7 +144,7 @@ fn hookshot_latches_pulls_and_pierces_bkb_stun() {
         Ab::HOOKSHOT,
         Some(300),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     let foe_pos = f.pos(f.foe);
     let hp_before = f.hp(f.foe);
 
@@ -309,7 +309,7 @@ fn chainmail_consumption_keeps_four_armor_through_death_and_clears_on_reset() {
         Ab::ARMOR_POWER,
         None,
     );
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     let after = f.world.stats.get(f.hero).unwrap();
     let exact_amp =
         (i64::from(after.armor.raw) * 55_845 / (i64::from(Fixed::ONE.raw) * 1_000)) as i32;

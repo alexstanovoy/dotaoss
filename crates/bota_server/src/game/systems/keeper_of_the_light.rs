@@ -170,12 +170,11 @@ impl World {
             if bind.caster != entity {
                 return true;
             }
-            self.remove_modifiers_where(
+            self.remove_stat_modifiers_where(
                 bind.victim,
                 crate::game::RemovalReason::Teardown,
                 |held| held.source == Some(entity) && held.kind.effect_id() == EffectId::SOLAR_BIND,
             );
-            self.refresh_stats_of(bind.victim);
             false
         });
         self.kotl.solar_binds = binds;
@@ -212,7 +211,7 @@ impl World {
     fn clear_wisp_hypnosis(&mut self, wisp: &mut WillOWispBeacon) {
         for target in wisp.targets.drain(..) {
             self.take_modifier(target, WISP_HYPNOSIS, Some(wisp.beacon));
-            self.refresh_stats_of(target);
+            self.ensure_stats(target);
         }
     }
 
@@ -445,7 +444,7 @@ impl World {
                 Some(blind_ticks),
             );
             self.start_blinding_knockback(caster, enemy, aim, radius, kb_dist, kb_ticks);
-            self.refresh_stats_of(enemy);
+            self.ensure_stats(enemy);
         }
         true
     }
@@ -513,7 +512,7 @@ impl World {
     }
 
     fn stop_blinding_knockback(&mut self, knockback: BlindingKnockback) {
-        self.remove_modifiers_where(
+        self.remove_stat_modifiers_where(
             knockback.victim,
             crate::game::RemovalReason::Replaced,
             |held| {
@@ -522,7 +521,6 @@ impl World {
                     && held.inflictor == Some(Inflictor::Ability(AbilityId::BLINDING_LIGHT))
             },
         );
-        self.refresh_stats_of(knockback.victim);
     }
 
     /// E — Chakra Magic: friendly-only mana restore (+self_bonus% on self), basic ability
@@ -578,7 +576,7 @@ impl World {
                 crate::game::Dispel::Debuffs,
                 crate::game::DispelPower::Strong,
             );
-            self.refresh_stats_of(uc.target);
+            self.ensure_stats(uc.target);
         }
         true
     }
@@ -672,16 +670,15 @@ impl World {
         if self.kotl.solar_binds.len() >= MAX_KOTL_RECORDS {
             let old = self.kotl.solar_binds.remove(0);
             self.take_modifier(old.victim, bind, Some(old.caster));
-            self.refresh_stats_of(old.victim);
+            self.ensure_stats(old.victim);
         }
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             bind,
             Some(caster),
             AbilityId::SOLAR_BIND,
             Some(duration),
         );
-        self.refresh_stats_of(victim);
         self.kotl.solar_binds.push(SolarBindTrack {
             caster,
             victim,
@@ -777,7 +774,7 @@ impl World {
         let data = &KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V;
         let dur = self.lv_ticks(caster, &data.duration, idx);
         let cast_range = self.lv_int(caster, &data.cast_range, idx) as i16;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::SPIRIT_FORM,
@@ -793,7 +790,6 @@ impl World {
             AbilityId::SPIRIT_FORM,
             Some(dur),
         );
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -1056,7 +1052,7 @@ impl World {
         .clamp(0, 10_000) as i16;
         if modifier.move_speed_bp != -slow {
             modifier.move_speed_bp = -slow;
-            self.refresh_stats_of(track.victim);
+            self.ensure_stats(track.victim);
         }
         true
     }
@@ -1154,14 +1150,13 @@ impl World {
             DamageKind::Magical,
             amp,
         );
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             enemy,
             WISP_HYPNOSIS,
             Some(wisp.beacon),
             AbilityId::WILL_O_WISP,
             Some(u32::from(wisp.phase_ticks)),
         );
-        self.refresh_stats_of(enemy);
     }
 
     fn tick_kotl_bright_speed_vision(&mut self) {

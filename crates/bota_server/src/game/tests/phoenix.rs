@@ -86,7 +86,7 @@ fn phoenix_spawn_stats_slots_and_dying_light_innate() {
 
     f.world
         .apply_ability_mod(f.hero, Mk::Broken, Some(f.foe), Ab::ICARUS_DIVE, Some(90));
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     f.step(20);
     assert!(
         !f.has_effect(f.foe, Ef::DYING_LIGHT_DEBUFF),
@@ -160,7 +160,7 @@ fn phoenix_icarus_dive_does_not_slow_a_bkb_target() {
         Ab::ICARUS_DIVE,
         Some(120),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     let speed = f.world.stats.get(f.foe).unwrap().move_speed;
     f.cast(
         0,
@@ -291,7 +291,7 @@ fn phoenix_supernova_rebirth_bkb_piercing_stun_and_sun_destruction() {
         Ab::SUPERNOVA,
         Some(300),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
 
     let nova_slot = slot_of(&f.world, f.hero, Ab::SUPERNOVA);
     f.order(
@@ -380,7 +380,7 @@ fn phoenix_scepter_shard_and_talents() {
     let ally = f.spawn_seated(2, Team::Radiant, HeroId::AXE, (240, 0));
     f.world
         .apply_ability_mod(ally, Mk::Stunned, Some(f.foe), Ab::ICARUS_DIVE, Some(120));
-    f.world.refresh_stats_of(ally);
+    f.world.ensure_stats(ally);
     f.cast(0, nova_slot.0, Target::Unit(wire_id(ally)));
     f.step(12);
     assert!(f.world.is_phoenix_in_supernova(f.hero));
@@ -538,7 +538,7 @@ fn phoenix_supernova_validates_ally_again_and_refreshes_swapped_spirits() {
         Ab::SUPERNOVA,
         Some(20),
     );
-    f.world.refresh_stats_of(ally);
+    f.world.ensure_stats(ally);
     assert!(
         !f.world
             .begin_ability(f.hero, nova, Target::Unit(wire_id(ally)))
@@ -547,7 +547,7 @@ fn phoenix_supernova_validates_ally_again_and_refreshes_swapped_spirits() {
         .remove_modifiers_where(ally, crate::game::RemovalReason::Replaced, |held| {
             held.kind == Mk::FountainInvulnerable
         });
-    f.world.refresh_stats_of(ally);
+    f.world.ensure_stats(ally);
     f.world.transform.get_mut(ally).unwrap().pos = f.mid + Vec2::from_ints(900, 0);
     assert!(
         !f.world

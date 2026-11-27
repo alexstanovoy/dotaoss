@@ -118,7 +118,7 @@ impl World {
                 amp,
             );
         }
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             enemy,
             ModifierKind::Periodic {
                 effect: EffectId::ARCANE_CURSE,
@@ -139,7 +139,6 @@ impl World {
             origin,
             Some(dur_ticks),
         );
-        self.refresh_stats_of(enemy);
     }
 
     /// Manual cast of Glaives of Wisdom (`silencer_glaives_of_wisdom`): orb-empowered attack
@@ -366,8 +365,8 @@ impl World {
                 ),
             );
         }
-        self.refresh_stats_of(on);
-        self.refresh_stats_of(by);
+        self.ensure_stats(on);
+        self.ensure_stats(by);
     }
 
     pub(super) fn remove_glaives_partner(&mut self, wearer: Entity, removed: &Modifier) {
@@ -391,7 +390,7 @@ impl World {
                 }
         });
         if count != 0 {
-            self.refresh_stats_of(partner);
+            self.ensure_stats(partner);
         }
     }
 
@@ -420,7 +419,7 @@ impl World {
             self.area_targets_from([uc.target])
         };
         for enemy in targets {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 enemy,
                 ModifierKind::LastWord {
                     level: level as u8,
@@ -430,7 +429,6 @@ impl World {
                 AbilityId::LAST_WORD,
                 Some(dur_ticks),
             );
-            self.refresh_stats_of(enemy);
         }
         true
     }
@@ -467,7 +465,7 @@ impl World {
             DamageKind::Magical,
             amp,
         );
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             target,
             ModifierKind::StatMod {
                 effect: EffectId::LAST_WORD_SILENCE,
@@ -480,7 +478,6 @@ impl World {
             AbilityId::LAST_WORD,
             Some(silence_ticks),
         );
-        self.refresh_stats_of(target);
     }
 
     /// Casts Global Silence (`silencer_global_silence`): globally silences all enemy heroes
@@ -651,8 +648,8 @@ impl World {
             }
             self.add_brain_drain_counter(stealer, stealer, EffectId::BRAIN_DRAIN_GAIN, amount);
             self.add_brain_drain_counter(victim, stealer, EffectId::BRAIN_DRAIN_LOSS, amount);
-            self.refresh_stats_of(stealer);
-            self.refresh_stats_of(victim);
+            self.ensure_stats(stealer);
+            self.ensure_stats(victim);
         }
     }
 

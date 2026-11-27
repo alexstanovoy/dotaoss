@@ -97,7 +97,7 @@ impl World {
             level,
         );
         let bonus_ms = self.lv_int(caster, &LUNA_LUNAR_ORBIT_V.bonus_movement_speed, level);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::LUNAR_ORBIT,
@@ -114,7 +114,6 @@ impl World {
             AbilityId::LUNAR_ORBIT,
             Some(duration),
         );
-        self.refresh_stats_of(caster);
         self.pulse_lunar_orbit(caster, level);
         true
     }

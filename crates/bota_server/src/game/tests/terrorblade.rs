@@ -86,7 +86,7 @@ fn terrorblade_l1_stats_and_dark_unity_innate_distance_and_break() {
     fx.step(1);
     assert_eq!(stats_of(&fx.world, ill).damage, dmg_near);
     super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Broken, fx.foe, 60);
-    fx.world.refresh_stats_of(ill);
+    fx.world.ensure_stats(ill);
     assert!(fx.has_effect(ill, EffectId::DARK_UNITY));
     assert_eq!(stats_of(&fx.world, ill).damage, dmg_far);
 }
@@ -557,7 +557,7 @@ fn reflection_activates_if_bkb_expires_before_its_own_slow() {
         .remove_modifiers_where(fx.foe, crate::game::RemovalReason::Expired, |held| {
             held.inflictor == Some(Inflictor::Item(item_by_key("item_black_king_bar")))
         });
-    fx.world.refresh_stats_of(fx.foe);
+    fx.world.ensure_stats(fx.foe);
     fx.step(1);
     assert_eq!(owned_illusions(&fx).len(), 1);
     assert!(stats_of(&fx.world, fx.foe).move_speed < speed);

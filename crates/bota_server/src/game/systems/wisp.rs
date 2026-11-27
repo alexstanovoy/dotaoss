@@ -302,8 +302,8 @@ impl World {
             pool.tether_restoration = Some(Fixed::ZERO);
         }
         self.mirror_overcharge_to_ally(caster, ally);
-        self.refresh_stats_of(caster);
-        self.refresh_stats_of(ally);
+        self.ensure_stats(caster);
+        self.ensure_stats(ally);
     }
 
     /// Break Tether sub-ability.
@@ -327,17 +327,16 @@ impl World {
             h.kind.effect_id() == EffectId::WISP_TETHER
         });
         if self.entities.contains(link.ally) {
-            self.remove_modifiers_where(link.ally, RemovalReason::Teardown, |h| {
+            self.remove_stat_modifiers_where(link.ally, RemovalReason::Teardown, |h| {
                 h.source == Some(caster)
                     && matches!(
                         h.kind.effect_id(),
                         EffectId::WISP_TETHER_HASTE | EffectId::WISP_OVERCHARGE
                     )
             });
-            self.refresh_stats_of(link.ally);
         }
         if self.entities.contains(caster) {
-            self.refresh_stats_of(caster);
+            self.ensure_stats(caster);
         }
     }
 
@@ -348,14 +347,13 @@ impl World {
                 .cloned()
         });
         if let Some(oc) = existing {
-            self.put_modifier(
+            self.put_stat_modifier(
                 ally,
                 Modifier {
                     source: Some(caster),
                     ..oc
                 },
             );
-            self.refresh_stats_of(ally);
         }
     }
 
@@ -488,7 +486,7 @@ impl World {
                 amp,
             );
             if slow_pct > 0 && slow_dur > 0 && self.kind.get(enemy) == Some(&UnitKind::Hero) {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     enemy,
                     ModifierKind::StatMod {
                         effect: EffectId::WISP_SPIRITS_SLOW,
@@ -504,7 +502,6 @@ impl World {
                     AbilityId::WISP_SPIRITS,
                     Some(slow_dur),
                 );
-                self.refresh_stats_of(enemy);
             }
         }
     }
@@ -566,7 +563,7 @@ impl World {
         } else {
             ModFlags::NONE
         };
-        self.put_modifier(
+        self.put_stat_modifier(
             caster,
             Modifier {
                 runtime: Some(ModifierRuntime::OverchargeRegen(hp_regen_milli_pct)),
@@ -588,7 +585,6 @@ impl World {
                 )
             },
         );
-        self.refresh_stats_of(caster);
         if let Some(ally) = self.wisp_tether_ally(caster) {
             self.mirror_overcharge_to_ally(caster, ally);
         }
@@ -675,18 +671,6 @@ impl World {
             }
         }
         self.wisp.tether_attacking = false;
-    }
-
-    pub(crate) fn apply_wisp_tether_speed_match(&mut self) {
-        for link in &self.wisp.tethers {
-            if let (Some(ally_ms), Some(caster_st)) = (
-                self.stats.get(link.ally).map(|s| s.move_speed),
-                self.stats.get_mut(link.caster),
-            ) && ally_ms > caster_st.move_speed
-            {
-                caster_st.move_speed = ally_ms;
-            }
-        }
     }
 
     pub(crate) fn tick_wisp(&mut self) {
@@ -841,7 +825,7 @@ impl World {
     }
 
     fn slow_tether_beam_enemy(&mut self, caster: Entity, enemy: Entity, slow: i16, duration: u32) {
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             enemy,
             ModifierKind::StatMod {
                 effect: EffectId::WISP_TETHER_SLOW,
@@ -858,7 +842,6 @@ impl World {
             AbilityId::WISP_TETHER,
             Some(duration),
         );
-        self.refresh_stats_of(enemy);
     }
 
     pub(crate) fn on_damage_wisp(&mut self, blows: &[Landed]) {
@@ -1193,5 +1176,20 @@ impl World {
         }
         self.wisp.spirits.retain(|s| s.caster != entity);
         self.wisp.relocates.retain(|r| r.caster != entity);
+    }
+}
+
+pub(crate) fn match_tether_speeds(
+    links: &[TetherLink],
+    stats: &mut crate::game::Table<crate::game::Stats>,
+) {
+    for link in links {
+        if let (Some(ally_ms), Some(caster_st)) = (
+            stats.get(link.ally).map(|s| s.move_speed),
+            stats.get_mut_untracked(link.caster),
+        ) && ally_ms > caster_st.move_speed
+        {
+            caster_st.move_speed = ally_ms;
+        }
     }
 }

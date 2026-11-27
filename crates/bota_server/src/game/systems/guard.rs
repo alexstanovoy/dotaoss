@@ -103,8 +103,11 @@ impl World {
             if !kind_def(kind).structure || self.structure_open(entity) {
                 continue;
             }
-            if let Some(stats) = self.stats.get_mut(entity) {
+            if let Some(stats) = self.stats.get_mut_untracked(entity)
+                && !stats.invulnerable
+            {
                 stats.invulnerable = true;
+                self.dirty_stats.note_structure_guard(entity);
             }
         }
     }
@@ -116,7 +119,10 @@ impl World {
             if !seat.invulnerable {
                 continue;
             }
-            if let Some(stats) = seat.unit.and_then(|unit| self.stats.get_mut(unit)) {
+            if let Some(stats) = seat
+                .unit
+                .and_then(|unit| self.stats.get_mut_untracked(unit))
+            {
                 stats.invulnerable = true;
             }
         }

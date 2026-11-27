@@ -139,7 +139,7 @@ impl World {
                 None,
             );
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -343,8 +343,7 @@ impl World {
         )
         .with_pierces_immunity(cast.debuff.pierces_immunity);
         self.hits.push_back(hit);
-        self.put_modifier(enemy, cast.debuff);
-        self.refresh_stats_of(enemy);
+        self.put_stat_modifier(enemy, cast.debuff);
     }
 
     fn proc_berserkers_rage(&mut self, by: Entity, on: Entity, idx: usize) {
@@ -357,7 +356,7 @@ impl World {
             let chance = self.lv_int(by, &data.ensnare_chance, idx).clamp(0, 100) as u32;
             if chance > 0 && self.rng.global(Purpose::Accuracy).below(100) < chance {
                 let dur = self.lv_ticks(by, &data.ensnare_duration, idx).max(1);
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     on,
                     ModifierKind::StatMod {
                         effect: EffectId::BERSERKERS_RAGE_ENSNARE,
@@ -370,7 +369,6 @@ impl World {
                     AbilityId::BERSERKERS_RAGE,
                     Some(dur),
                 );
-                self.refresh_stats_of(on);
             }
             return;
         }
@@ -393,7 +391,7 @@ impl World {
                 amp,
             );
         }
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             on,
             ModifierKind::StatMod {
                 effect: EffectId::BERSERKERS_RAGE_MAIM,
@@ -410,7 +408,6 @@ impl World {
             AbilityId::BERSERKERS_RAGE,
             Some(dur),
         );
-        self.refresh_stats_of(on);
     }
 
     fn proc_fervor(&mut self, by: Entity, on: Entity, idx: usize) {
@@ -450,7 +447,7 @@ impl World {
             },
             None,
         );
-        self.refresh_stats_of(by);
+        self.ensure_stats(by);
 
         if self.has_shard(by) {
             self.fire_fervor_shard(by, on, idx, stacks);
@@ -538,7 +535,7 @@ impl World {
             .filter(|&e| e != caster && self.alive(e) && self.team.get(e) == Some(&side))
             .collect();
         for ally in allies {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 ally,
                 ModifierKind::StatMod {
                     effect: EffectId::BATTLE_TRANCE_ALLY,
@@ -554,7 +551,6 @@ impl World {
                 AbilityId::BATTLE_TRANCE,
                 Some(dur),
             );
-            self.refresh_stats_of(ally);
         }
     }
 
@@ -576,7 +572,7 @@ impl World {
         let bonus_as = self.lv_int(caster, &data.attack_speed, idx) as i16;
         let bonus_ms = self.lv_int(caster, &data.movement_speed, idx) as i16;
         let status_res = self.lv_int(caster, &data.status_resistance, idx) as i16;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::BATTLE_TRANCE,
@@ -594,7 +590,6 @@ impl World {
             AbilityId::BATTLE_TRANCE,
             Some(dur),
         );
-        self.refresh_stats_of(caster);
 
         if !self
             .troll_warlord

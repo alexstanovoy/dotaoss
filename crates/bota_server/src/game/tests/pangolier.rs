@@ -91,7 +91,7 @@ fn pangolier_spawn_stats_slots_and_fortune_favors_the_bold_innate() {
 
     f.world
         .apply_ability_mod(f.hero, Mk::Broken, Some(f.foe), Ab::SWASHBUCKLE, Some(90));
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     assert_eq!(f.world.fortune_proc_odds(f.foe, f.hero, odds), odds);
     f.step(24);
     assert!(
@@ -180,7 +180,7 @@ fn pangolier_lucky_shot_procs_on_attacks_and_ability_damage() {
         .remove_modifiers_where(f.foe, crate::game::RemovalReason::Replaced, |h| {
             h.kind.effect_id() == Ef::LUCKY_SHOT
         });
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     for _ in 0..40 {
         f.world.push_spell_hit(
             Some(f.hero),
@@ -352,7 +352,7 @@ fn pangolier_break_and_bkb_skip_lucky_shot_rolls() {
     for (affected, modifier) in [(f.hero, Mk::Broken), (f.foe, Mk::SpellImmunity)] {
         f.world
             .apply_ability_mod(affected, modifier, Some(f.foe), Ab::SHIELD_CRASH, Some(20));
-        f.world.refresh_stats_of(affected);
+        f.world.ensure_stats(affected);
         f.world.push_spell_hit(
             Some(f.hero),
             Ab::SHIELD_CRASH,

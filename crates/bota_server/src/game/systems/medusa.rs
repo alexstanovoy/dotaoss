@@ -330,7 +330,7 @@ impl World {
             .lv_ticks(caster, &STONE_GAZE_V.stone_duration, level)
             .max(1);
 
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::STONE_GAZE,
@@ -346,7 +346,6 @@ impl World {
             Ab::STONE_GAZE,
             Some(duration),
         );
-        self.refresh_stats_of(caster);
 
         self.medusa.stone_gazes.retain(|g| g.owner != caster);
         if self.medusa.stone_gazes.len() >= MAX_STONE_GAZES {
@@ -577,7 +576,7 @@ impl World {
                     if !self.is_debuff_immune(enemy) {
                         self.forget_walk(enemy);
                     }
-                    self.refresh_stats_of(enemy);
+                    self.ensure_stats(enemy);
                 }
             }
             g.volleys_done = g.volleys_done.saturating_add(1);
@@ -651,7 +650,7 @@ impl World {
                     });
                     self.apply_stone_gaze_petrify(g.owner, enemy, g.stone_ticks);
                 } else {
-                    self.refresh_stats_of(enemy);
+                    self.ensure_stats(enemy);
                 }
             }
             g.remaining_ticks > 0
@@ -681,7 +680,7 @@ impl World {
             Some(stone_ticks),
         );
         self.forget_walk(target);
-        self.refresh_stats_of(target);
+        self.ensure_stats(target);
     }
 
     pub(crate) fn teardown_medusa(&mut self, entity: Entity, full: bool) {

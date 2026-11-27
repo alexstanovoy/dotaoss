@@ -24,6 +24,7 @@ pub struct Table<T> {
     /// [`Entity::index`]. `None` where nothing was ever written.
     slots: Vec<Option<Slot<T>>>,
     changes: Option<SlotBits>,
+    stat_changes: Option<SlotBits>,
 }
 
 impl<T> Default for Table<T> {
@@ -38,6 +39,7 @@ impl<T> Table<T> {
         Self {
             slots: Vec::new(),
             changes: None,
+            stat_changes: None,
         }
     }
 
@@ -46,6 +48,47 @@ impl<T> Table<T> {
         Self {
             changes: Some(SlotBits::with_capacity(INITIAL_SLOT_CAPACITY)),
             ..Self::new()
+        }
+    }
+
+    pub(crate) fn stat_tracked() -> Self {
+        Self {
+            stat_changes: Some(SlotBits::with_capacity(INITIAL_SLOT_CAPACITY)),
+            ..Self::new()
+        }
+    }
+
+    pub(crate) fn stat_and_index_tracked() -> Self {
+        Self {
+            changes: Some(SlotBits::with_capacity(INITIAL_SLOT_CAPACITY)),
+            ..Self::stat_tracked()
+        }
+    }
+
+    pub(crate) fn stat_changed_slots(&self) -> impl Iterator<Item = Index> + '_ {
+        self.stat_changes
+            .iter()
+            .filter(|bits| !bits.is_empty())
+            .flat_map(SlotBits::ones)
+    }
+
+    pub(crate) fn stat_changed(&self, slot: Index) -> bool {
+        self.stat_changes
+            .as_ref()
+            .is_some_and(|bits| bits.contains(slot))
+    }
+
+    pub(crate) fn clear_stat_change(&mut self, slot: Index) {
+        if let Some(bits) = &mut self.stat_changes
+            && bits.contains(slot)
+        {
+            bits.set(slot, false);
+        }
+    }
+
+    pub(crate) fn clear_stat_changes(&mut self) {
+        if let Some(bits) = &mut self.stat_changes {
+            bits.clear();
         }
     }
 
@@ -64,6 +107,7 @@ impl<T> Table<T> {
 
     pub(crate) fn mark_changed(&mut self, entity: Entity) {
         Self::mark(&mut self.changes, entity.index());
+        Self::mark(&mut self.stat_changes, entity.index());
     }
 
     fn mark(changes: &mut Option<SlotBits>, slot: Index) {
@@ -78,6 +122,10 @@ impl<T> Table<T> {
     /// Anything left in the slot by an earlier tenant is dropped.
     pub fn insert(&mut self, entity: Entity, value: T) -> Option<T> {
         self.mark_changed(entity);
+        self.insert_untracked(entity, value)
+    }
+
+    pub(crate) fn insert_untracked(&mut self, entity: Entity, value: T) -> Option<T> {
         let index = entity.index().0 as usize;
         if index >= self.slots.len() {
             self.slots.resize_with(index + 1, || None);
@@ -110,6 +158,7 @@ impl<T> Table<T> {
             return None;
         }
         Self::mark(&mut self.changes, entity.index());
+        Self::mark(&mut self.stat_changes, entity.index());
         slot.take().map(|held| held.value)
     }
 
@@ -126,7 +175,15 @@ impl<T> Table<T> {
             return None;
         }
         Self::mark(&mut self.changes, entity.index());
+        Self::mark(&mut self.stat_changes, entity.index());
         Some(&mut held.value)
+    }
+
+    /// Editors whose writes do not affect tracked projections, such as timer decrements
+    /// where only expiry matters, can report significant changes separately.
+    pub(crate) fn get_mut_untracked(&mut self, entity: Entity) -> Option<&mut T> {
+        let held = self.slots.get_mut(entity.index().0 as usize)?.as_mut()?;
+        (held.generation == entity.generation()).then_some(&mut held.value)
     }
 
     /// The entity's component, inserting `open()` if absent or stale from an earlier generation.

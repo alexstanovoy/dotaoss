@@ -425,7 +425,7 @@ fn beastmaster_primal_roar_bkb_pierce_knockback_haste_lotus_and_reset() {
         fx.foe,
         60,
     );
-    fx.world.refresh_stats_of(banished);
+    fx.world.ensure_stats(banished);
     assert!(fx.world.is_out_of_world(banished));
     let banished_pos = fx.pos(banished);
     let banished_hp = fx.hp(banished);

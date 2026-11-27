@@ -387,7 +387,7 @@ impl World {
                 ..StatDelta::ZERO
             }
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             uc.target,
             ModifierKind::StatMod {
                 effect: if ally {
@@ -404,7 +404,6 @@ impl World {
             AbilityId::DECREPIFY,
             Some(duration),
         );
-        self.refresh_stats_of(uc.target);
         true
     }
 
@@ -458,7 +457,7 @@ impl World {
         if let Some(bounty) = self.bounty.get_mut(ward) {
             bounty.gold = GoldRange::exactly(gold);
         }
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             ward,
             ModifierKind::StatMod {
                 effect: EffectId::PUGNA_NETHER_WARD,
@@ -471,7 +470,6 @@ impl World {
             AbilityId::NETHER_WARD,
             None,
         );
-        self.refresh_stats_of(ward);
         self.fill_pools(ward);
 
         ward

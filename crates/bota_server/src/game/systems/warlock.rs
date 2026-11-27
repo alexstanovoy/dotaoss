@@ -190,14 +190,13 @@ impl World {
             allies.push(uc.target);
         }
         for ally in allies {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 ally,
                 ally_mod,
                 Some(caster),
                 AbilityId::SHADOW_WORD,
                 Some(dur),
             );
-            self.refresh_stats_of(ally);
         }
 
         // 7.42 BKB: Shadow Word Magical DoT hits BKB'd enemies (mitigated by BKB +60% MR),
@@ -207,14 +206,13 @@ impl World {
             enemies.push(uc.target);
         }
         for enemy in enemies {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 enemy,
                 enemy_mod,
                 Some(caster),
                 AbilityId::SHADOW_WORD,
                 Some(dur),
             );
-            self.refresh_stats_of(enemy);
         }
         true
     }
@@ -309,14 +307,13 @@ impl World {
         let aoe = self.lv_int(caster, &WARLOCK_RAIN_OF_CHAOS_V.aoe, level);
         let stun_ticks = self.lv_ticks(caster, &WARLOCK_RAIN_OF_CHAOS_V.stun_duration, level);
         for enemy in self.enemy_area_targets(caster, aim, aoe, true) {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 enemy,
                 ModifierKind::Stunned,
                 Some(caster),
                 AbilityId::CHAOTIC_OFFERING,
                 Some(stun_ticks),
             );
-            self.refresh_stats_of(enemy);
         }
         let scepter_count = self.lv_int(
             caster,
@@ -365,7 +362,7 @@ impl World {
         );
         let bonus_armor = self.lv_int(owner, &WARLOCK_RAIN_OF_CHAOS_V.bonus_armor, lvl);
         let bonus_resist = self.lv_int(owner, &WARLOCK_RAIN_OF_CHAOS_V.bonus_damage_resist, lvl);
-        self.put_modifier(
+        self.put_stat_modifier(
             golem,
             Modifier {
                 cached_radius: Some(lvl as i32),
@@ -387,7 +384,6 @@ impl World {
                 )
             },
         );
-        self.refresh_stats_of(golem);
         golem
     }
 
@@ -434,7 +430,7 @@ impl World {
                 Some(dur),
             );
         }
-        self.refresh_stats_of(imp);
+        self.ensure_stats(imp);
         self.fill_pools(imp);
         imp
     }

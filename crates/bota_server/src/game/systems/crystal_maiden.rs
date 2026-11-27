@@ -230,7 +230,7 @@ impl World {
             Ab::FREEZING_FIELD,
             r::FREEZING_FIELD_CHANNEL_TICKS,
         );
-        self.refresh_stats_of(cm);
+        self.ensure_stats(cm);
         Some(CooldownAdjust::None)
     }
 
@@ -381,7 +381,7 @@ impl World {
         };
         self.put_cm(clone, statue, cm, Ab::CRYSTAL_CLONE, dur);
         self.put_cm(clone, Mk::TimedLife, cm, Ab::CRYSTAL_CLONE, dur);
-        self.refresh_stats_of(clone);
+        self.ensure_stats(clone);
         let (dist, ticks) = (r::CRYSTAL_CLONE_HOP_DISTANCE, r::CRYSTAL_CLONE_HOP_TICKS);
         if self.crystal_maiden.clone_hops.len() >= crate::game::MAX_CLONE_HOPS {
             self.crystal_maiden.clone_hops.remove(0);

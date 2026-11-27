@@ -159,7 +159,7 @@ impl World {
         } else {
             0
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             ModifierKind::EnchantTotem {
                 damage_pct,
@@ -169,7 +169,6 @@ impl World {
             AbilityId::ENCHANT_TOTEM,
             Some(rules::ENCHANT_TOTEM_DURATION_TICKS),
         );
-        self.refresh_stats_of(caster);
 
         if let Target::Pos(spot) = target
             && scepter

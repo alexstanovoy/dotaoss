@@ -99,7 +99,7 @@ fn grimstroke_spawn_stats_and_ink_trail_innate() {
         Ab::STROKE_OF_FATE,
         Some(90),
     );
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     f.world
         .perform_instant_attack(crate::game::InstantAttackSpec::plain(f.hero, f.foe));
     f.step(2);
@@ -143,7 +143,7 @@ fn stroke_of_fate_escalates_per_target_slows_and_hits_bkb_with_dormant_slow() {
         Ab::STROKE_OF_FATE,
         Some(300),
     );
-    f.world.refresh_stats_of(bkb_foe);
+    f.world.ensure_stats(bkb_foe);
     let ms_bkb_before = f.world.stats.get(bkb_foe).unwrap().move_speed;
     let hp_bkb_before = f.hp(bkb_foe);
     reset_cds(&mut f.world, f.hero);
@@ -294,7 +294,7 @@ fn soulbind_pierces_bkb_duplicates_single_target_spell_without_loop_and_respects
         Ab::SOULBIND,
         Some(300),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
 
     f.cast(0, 4, Target::Unit(wire_id(f.foe)));
     f.step(10);
@@ -444,7 +444,7 @@ fn phantom_returns_before_refreshing_on_death_but_drops_immunity_latch() {
         Ab::SOULBIND,
         Some(300),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     f.step(1);
     assert!(!f.has_effect(f.foe, Ef::PHANTOMS_EMBRACE_DEBUFF));
     assert!(cooldown(&f.world, f.hero) > 0);

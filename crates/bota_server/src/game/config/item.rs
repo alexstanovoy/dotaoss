@@ -129,7 +129,7 @@ impl World {
             };
             let granted = self.grant_upgrade_on(recipient, grant.upgrade);
             if granted {
-                self.refresh_stats_of(recipient);
+                self.ensure_stats(recipient);
             }
             return granted;
         }
@@ -145,7 +145,7 @@ impl World {
                     .and_then(|bag| bag.usable_stack_mut(slot))
                 {
                     stack.active = !stack.active;
-                    self.refresh_stats_of(user);
+                    self.ensure_stats(user);
                     true
                 } else {
                     false
@@ -213,7 +213,7 @@ impl World {
                 );
                 // In force from the use on: the tick's blows and missiles, felt after the use,
                 // already meet a ghost.
-                self.refresh_stats_of(user);
+                self.ensure_stats(user);
                 true
             }
             UseSpec::Bottle(drink) => self.use_bottle(user, slot, target, drink),

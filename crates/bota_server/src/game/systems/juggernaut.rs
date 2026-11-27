@@ -58,7 +58,7 @@ impl World {
         let scepter_pct = self
             .lv_int(jugg, &BLADE_FURY_V.scepter_attack_damage_pct, lvl)
             .clamp(0, 100) as u8;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             jugg,
             Mk::BladeFury {
                 tick_damage,
@@ -71,7 +71,6 @@ impl World {
             Ab::BLADE_FURY,
             Some(dur),
         );
-        self.refresh_stats_of(jugg);
         true
     }
 
@@ -190,7 +189,7 @@ impl World {
             .lv(jugg, &OMNI_SLASH_V.attack_rate_multiplier, lvl)
             .0
             .max(1000) as u32;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             jugg,
             Mk::Omnislash {
                 bonus_damage,
@@ -202,7 +201,6 @@ impl World {
             Ab::OMNISLASH,
             Some(dur),
         );
-        self.refresh_stats_of(jugg);
         self.perform_omnislash_step(jugg, uc.target);
         let next_tick = self.tick + self.jugg_attack_interval_ticks(jugg, rate_milli);
         if let Some(mods) = self.modifiers.get_mut(jugg) {
@@ -433,10 +431,9 @@ impl World {
     fn tick_omnislash(&mut self, unit: Entity, radius: u16) {
         let candidates = self.eligible_omnislash_targets(unit, radius);
         if candidates.is_empty() {
-            self.remove_modifiers_where(unit, RemovalReason::Replaced, |h| {
+            self.remove_stat_modifiers_where(unit, RemovalReason::Replaced, |h| {
                 matches!(h.kind, Mk::Omnislash { .. })
             });
-            self.refresh_stats_of(unit);
         } else {
             let pick = if candidates.len() == 1 {
                 0

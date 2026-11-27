@@ -204,8 +204,7 @@ impl World {
                 kind: BarrierKind::All,
                 remaining: barrier,
             };
-            self.apply_ability_mod(np, shield, Some(np), Ab::TELEPORTATION, Some(buff_dur));
-            self.refresh_stats_of(np);
+            self.apply_ability_stat_mod(np, shield, Some(np), Ab::TELEPORTATION, Some(buff_dur));
         }
         true
     }
@@ -358,7 +357,7 @@ impl World {
             };
             self.apply_ability_mod(treant, buff, Some(np), Ab::FORCE_OF_NATURE, Some(spec.dur));
         }
-        self.refresh_stats_of(treant);
+        self.ensure_stats(treant);
         self.fill_pools(treant);
     }
 
@@ -488,14 +487,13 @@ impl World {
                     delta: StatDelta::ZERO,
                     flags: ModFlags::ROOTED,
                 };
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     target,
                     root,
                     Some(chain.caster),
                     Ab::WRATH_OF_NATURE,
                     Some(root_ticks),
                 );
-                self.refresh_stats_of(target);
             }
         }
         chain.bounces_done = chain.bounces_done.saturating_add(1);
@@ -592,14 +590,13 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             target,
             curse,
             Some(attacker),
             Ab::CURSE_OF_THE_FOREST,
             Some(dur),
         );
-        self.refresh_stats_of(target);
     }
 
     pub(crate) fn tick_furion(&mut self) {

@@ -357,21 +357,19 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             uc.target,
             buff,
             Some(grim),
             Ab::INK_SWELL,
             Some(dur.saturating_add(1)),
         );
-        self.refresh_stats_of(uc.target);
         self.grimstroke.swells.retain(|s| s.target != uc.target);
         if self.grimstroke.swells.len() >= MAX_GRIMSTROKE_WAVES {
             let removed = self.grimstroke.swells.remove(0);
-            self.remove_modifiers_where(removed.target, RemovalReason::Expired, |held| {
+            self.remove_stat_modifiers_where(removed.target, RemovalReason::Expired, |held| {
                 held.kind.effect_id() == Ef::INK_SWELL_BUFF
             });
-            self.refresh_stats_of(removed.target);
         }
         self.grimstroke.swells.push(InkSwellState {
             caster: grim,
@@ -442,7 +440,7 @@ impl World {
                 auto_cast: false,
             });
         }
-        self.refresh_stats_of(illusion);
+        self.ensure_stats(illusion);
         self.set_target(illusion, uc.target);
         self.set_order(
             illusion,
@@ -555,14 +553,13 @@ impl World {
             flags: ModFlags::LEASHED,
         };
         for on in [pair.primary, secondary] {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 on,
                 leash,
                 Some(pair.caster),
                 Ab::SOULBIND,
                 Some(pair.remaining_ticks.saturating_add(1)),
             );
-            self.refresh_stats_of(on);
         }
     }
 
@@ -571,10 +568,9 @@ impl World {
             return;
         };
         for on in [pair.primary, secondary] {
-            self.remove_modifiers_where(on, RemovalReason::Expired, |modifier| {
+            self.remove_stat_modifiers_where(on, RemovalReason::Expired, |modifier| {
                 modifier.kind.effect_id() == Ef::SOULBIND && modifier.source == Some(pair.caster)
             });
-            self.refresh_stats_of(on);
         }
     }
 
@@ -676,10 +672,9 @@ impl World {
     }
 
     fn remove_phantom_debuff(&mut self, target: Entity, owner: Entity) {
-        self.remove_modifiers_where(target, RemovalReason::Expired, |h| {
+        self.remove_stat_modifiers_where(target, RemovalReason::Expired, |h| {
             h.kind.effect_id() == Ef::PHANTOMS_EMBRACE_DEBUFF && h.source == Some(owner)
         });
-        self.refresh_stats_of(target);
     }
 
     /// Advances Stroke of Fate waves, Phantom's Embrace phantoms, Ink Swell buffs, and Soulbind
@@ -766,7 +761,7 @@ impl World {
             Dk::Magical,
             wave.damage_amp_bp,
         );
-        self.refresh_stats_of(victim);
+        self.ensure_stats(victim);
     }
 
     fn tick_latched_phantom(&mut self, ph: &mut EmbracePhantom, t_pos: Vec2) {
@@ -895,7 +890,7 @@ impl World {
             Some(ph.ticks_left),
         );
         self.apply_ink_trail(ph.owner, ph.target);
-        self.refresh_stats_of(ph.target);
+        self.ensure_stats(ph.target);
     }
 
     pub(super) fn heal_ink_swell_ally(&mut self, blow: &Landed) {
@@ -1002,14 +997,13 @@ impl World {
         let stun = self.lv_ticks(sw.caster, &d.max_stun, lvl) * sw.charge_ticks / threshold;
         for &victim in enemies {
             if stun > 0 {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     victim,
                     Mk::Stunned,
                     Some(sw.caster),
                     Ab::INK_SWELL,
                     Some(stun),
                 );
-                self.refresh_stats_of(victim);
             }
             self.ink_swell_damage(sw, victim, damage);
         }

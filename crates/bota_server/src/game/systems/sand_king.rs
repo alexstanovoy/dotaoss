@@ -171,7 +171,7 @@ impl World {
             let immune =
                 self.is_debuff_immune(e) || self.stats.get(e).is_some_and(|s| s.spell_immune);
             if !immune {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     e,
                     ModifierKind::StatMod {
                         effect: EffectId::BURROWSTRIKE_STUN,
@@ -184,7 +184,6 @@ impl World {
                     ab,
                     Some(stun_ticks),
                 );
-                self.refresh_stats_of(e);
                 self.apply_caustic_finale(caster, e);
             }
         }
@@ -299,7 +298,7 @@ impl World {
             slow_pct,
             blind_pct,
         });
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::SAND_STORM,
@@ -312,7 +311,6 @@ impl World {
             AbilityId::SAND_STORM,
             Some(duration),
         );
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -349,15 +347,14 @@ impl World {
                 }
             }
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
     }
 
     fn remove_sand_storm_mod(&mut self, caster: Entity) {
         if self.entities.contains(caster) {
-            self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
+            self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == EffectId::SAND_STORM
             });
-            self.refresh_stats_of(caster);
         }
     }
 
@@ -433,7 +430,7 @@ impl World {
             && slow_pct > 0
             && slow_ticks > 0
         {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 v,
                 ModifierKind::StatMod {
                     effect: EffectId::SCORPION_STRIKE_SLOW,
@@ -449,7 +446,6 @@ impl World {
                 ab,
                 Some(slow_ticks),
             );
-            self.refresh_stats_of(v);
         }
     }
 
@@ -573,7 +569,7 @@ impl World {
             slow_as,
             slow_ticks,
         });
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::EPICENTER,
@@ -586,7 +582,6 @@ impl World {
             AbilityId::EPICENTER,
             Some(total_ticks),
         );
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -618,7 +613,7 @@ impl World {
             let immune =
                 self.is_debuff_immune(e) || self.stats.get(e).is_some_and(|s| s.spell_immune);
             if !immune {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     e,
                     ModifierKind::StatMod {
                         effect: EffectId::EPICENTER_SLOW,
@@ -635,7 +630,6 @@ impl World {
                     AbilityId::EPICENTER,
                     Some(slow_ticks),
                 );
-                self.refresh_stats_of(e);
             }
         }
     }
@@ -715,7 +709,7 @@ impl World {
                 && !self.is_debuff_immune(e)
                 && !self.stats.get(e).is_some_and(|s| s.spell_immune)
             {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     e,
                     ModifierKind::StatMod {
                         effect: EffectId::SAND_STORM_SLOW,
@@ -732,7 +726,6 @@ impl World {
                     AbilityId::SAND_STORM,
                     Some(15),
                 );
-                self.refresh_stats_of(e);
             }
         }
     }

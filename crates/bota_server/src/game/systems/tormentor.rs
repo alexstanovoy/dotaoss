@@ -238,7 +238,7 @@ impl World {
         self.tormentor.shield_frac = cap - Fixed::from_int(whole);
         self.tormentor.shining_left = 0;
         self.tormentor.shining_phase = 0;
-        self.refresh_stats_of(unit);
+        self.ensure_stats(unit);
     }
 
     fn relocate_tormentor(&mut self, unit: Entity, to: Vec2) {
@@ -421,7 +421,7 @@ impl World {
                 ),
             );
             if !had {
-                self.refresh_stats_of(hero);
+                self.ensure_stats(hero);
             }
         }
     }
@@ -606,7 +606,7 @@ impl World {
         if let Some(hero) = self.seats[chosen].unit
             && self.entities.contains(hero)
         {
-            self.refresh_stats_of(hero);
+            self.ensure_stats(hero);
         }
     }
 

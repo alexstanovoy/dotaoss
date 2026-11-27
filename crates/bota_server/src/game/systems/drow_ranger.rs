@@ -205,7 +205,7 @@ impl World {
                 );
             }
         }
-        self.refresh_stats_of(on);
+        self.ensure_stats(on);
     }
 
     /// Triggers Scepter Hypothermia burst when an afflicted unit dies or its stacks expire.
@@ -243,7 +243,7 @@ impl World {
                 && !self.is_debuff_immune(enemy)
                 && !self.stats.get(enemy).is_some_and(|s| s.spell_immune)
             {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     enemy,
                     Mk::StatMod {
                         effect: Ef::FROST_ARROWS_HYPOTHERMIA_SLOW,
@@ -259,7 +259,6 @@ impl World {
                     Ab::FROST_ARROWS,
                     Some(slow_dur),
                 );
-                self.refresh_stats_of(enemy);
             }
         }
     }
@@ -311,7 +310,7 @@ impl World {
             .clamp(0, 200) as i16;
 
         if bonus_ms > 0 {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 caster,
                 Mk::StatMod {
                     effect: Ef::GUST_SELF_BUFF,
@@ -327,7 +326,6 @@ impl World {
                 Ab::GUST,
                 Some(silence_ticks),
             );
-            self.refresh_stats_of(caster);
         }
 
         if self.drow_ranger.gusts.len() >= MAX_DROW_GUSTS {
@@ -605,7 +603,7 @@ impl World {
             if caster_ranged { atk_range_bonus } else { 0 },
             dmg_bonus,
         );
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -778,7 +776,7 @@ impl World {
                 } else {
                     ModFlags::SILENCED
                 };
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     other,
                     Mk::StatMod {
                         effect: Ef::GUST_SILENCE,
@@ -791,7 +789,6 @@ impl World {
                     Ab::GUST,
                     Some(w.silence_ticks),
                 );
-                self.refresh_stats_of(other);
 
                 // Knockback scales inversely with distance from cast origin.
                 let dist_int = isqrt64(vpos.distance_squared(w.origin)) >> Fixed::FRAC_BITS;

@@ -71,7 +71,7 @@ impl World {
         let dur = self.lv_ticks(caster, &LIFE_STEALER_RAGE_V.duration, lvl);
         let mr = self.lv_int(caster, &LIFE_STEALER_RAGE_V.magic_resist, lvl) as i16;
         let ms = self.lv_int(caster, &LIFE_STEALER_RAGE_V.movespeed_bonus, lvl) as i16;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::RAGE,
@@ -88,7 +88,6 @@ impl World {
             Ab::RAGE,
             Some(dur),
         );
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -102,7 +101,7 @@ impl World {
         }
         let dur = self.lv_ticks(caster, &LIFE_STEALER_OPEN_WOUNDS_V.duration, lvl);
         let init_slow = LIFE_STEALER_OPEN_WOUNDS_V.slow_steps.at(0).int() as i16;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             uc.target,
             Mk::StatMod {
                 effect: Ef::OPEN_WOUNDS,
@@ -118,7 +117,6 @@ impl World {
             Ab::OPEN_WOUNDS,
             Some(dur),
         );
-        self.refresh_stats_of(uc.target);
         true
     }
 
@@ -311,7 +309,7 @@ impl World {
         self.enter_infest(caster, uc.to);
         self.apply_infest_modifiers(link, same_team);
         self.life_stealer.infests.push(link);
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -348,7 +346,7 @@ impl World {
         } else {
             (0, 0)
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             host,
             Mk::InfestHost {
                 bonus_hp,
@@ -359,7 +357,6 @@ impl World {
             Ab::INFEST,
             None,
         );
-        self.refresh_stats_of(host);
     }
 
     fn enter_infest(&mut self, caster: Entity, at: Vec2) {
@@ -418,7 +415,7 @@ impl World {
         self.remove_modifiers_where(link.host, RemovalReason::Consumed, |h| {
             h.kind.effect_id() == Ef::INFEST_EFFECT && h.source == Some(caster)
         });
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         let landing = self.resolve_landing_for(caster, at);
         let at = if landing.cleared {
             landing.at
@@ -434,7 +431,7 @@ impl World {
             transform.pos = at;
         }
         if self.alive(link.host) {
-            self.refresh_stats_of(link.host);
+            self.ensure_stats(link.host);
         }
 
         if explode && self.alive(caster) {
@@ -549,7 +546,7 @@ impl World {
                         })
                     })
                     .unwrap_or(0);
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     k,
                     Mk::Counter {
                         effect: Ef::FEAST,
@@ -559,7 +556,6 @@ impl World {
                     Ab::FEAST,
                     None,
                 );
-                self.refresh_stats_of(k);
             }
         }
     }
@@ -598,7 +594,7 @@ impl World {
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
             let mut changed = false;
-            if let Some(mods) = self.modifiers.get_mut(entity) {
+            if let Some(mods) = self.modifiers.get_mut_untracked(entity) {
                 for held in &mut mods.0 {
                     if let Mk::StatMod {
                         effect: Ef::OPEN_WOUNDS,
@@ -618,7 +614,8 @@ impl World {
                 }
             }
             if changed {
-                self.refresh_stats_of(entity);
+                self.modifiers.mark_changed(entity);
+                self.ensure_stats(entity);
             }
         }
         self.recycle_entity_snapshot(entities);

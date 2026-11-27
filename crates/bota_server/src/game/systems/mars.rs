@@ -207,7 +207,7 @@ impl World {
                 && !self.is_debuff_immune(victim)
                 && !self.stats.get(victim).is_some_and(|s| s.spell_immune)
             {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     victim,
                     Mk::StatMod {
                         effect: Ef::MARS_GODS_REBUKE_SLOW,
@@ -223,7 +223,6 @@ impl World {
                     Ab::GODS_REBUKE,
                     Some(slow_ticks),
                 );
-                self.refresh_stats_of(victim);
                 self.push_unit_away(caster, victim, Ab::GODS_REBUKE, from, kb_dist, kb_ticks);
             }
         }
@@ -236,16 +235,15 @@ impl World {
             return false;
         }
         if self.is_bulwark_active(caster) {
-            self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
+            self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == Ef::MARS_BULWARK_ACTIVE
             });
-            self.refresh_stats_of(caster);
             return true;
         }
         let slow_pct = self
             .lv_int(caster, &BULWARK_V.redirect_speed_penatly, level)
             .clamp(0, 100) as i16;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::MARS_BULWARK_ACTIVE,
@@ -261,7 +259,6 @@ impl World {
             Ab::BULWARK,
             None,
         );
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -529,7 +526,7 @@ impl World {
                         None,
                     );
                     self.forget_walk(other);
-                    self.refresh_stats_of(other);
+                    self.ensure_stats(other);
                 } else {
                     // Push non-skewered units laterally away from the spear trajectory.
                     let lateral_from = {
@@ -640,7 +637,7 @@ impl World {
                     Some(sp.stun_ticks),
                 );
             }
-            self.refresh_stats_of(v);
+            self.ensure_stats(v);
         }
     }
 
@@ -932,7 +929,7 @@ impl World {
                     pool.restore(mana_restore, st.max_mana);
                 }
             }
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 ally,
                 Mk::StatMod {
                     effect: Ef::MARS_ARENA_KILL_BUFF,
@@ -948,7 +945,6 @@ impl World {
                 Ab::ARENA_OF_BLOOD,
                 Some(ticks),
             );
-            self.refresh_stats_of(ally);
         }
     }
 
@@ -964,10 +960,9 @@ impl World {
             .collect();
         for unit in carriers {
             if self.broken(unit) {
-                self.remove_modifiers_where(unit, RemovalReason::Teardown, |h| {
+                self.remove_stat_modifiers_where(unit, RemovalReason::Teardown, |h| {
                     h.kind.effect_id() == Ef::MARS_DAUNTLESS
                 });
-                self.refresh_stats_of(unit);
                 continue;
             }
             let Some(pos) = self.pos(unit) else {
@@ -986,10 +981,9 @@ impl World {
                 .count();
             let excess = enemies.saturating_sub(allies);
             if excess == 0 {
-                self.remove_modifiers_where(unit, RemovalReason::Teardown, |h| {
+                self.remove_stat_modifiers_where(unit, RemovalReason::Teardown, |h| {
                     h.kind.effect_id() == Ef::MARS_DAUNTLESS
                 });
-                self.refresh_stats_of(unit);
                 continue;
             }
             self.apply_dauntless_regen(unit, excess);
@@ -1019,7 +1013,7 @@ impl World {
         let base_tenths = (total_regen_tenths - cur_dauntless).max(10);
         let bonus_tenths = (i64::from(base_tenths) * i64::from(pct_per_enemy) * excess as i64 / 100)
             .clamp(1, i64::from(i16::MAX)) as i16;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             unit,
             Mk::StatMod {
                 effect: Ef::MARS_DAUNTLESS,
@@ -1035,7 +1029,6 @@ impl World {
             Ab::DAUNTLESS,
             None,
         );
-        self.refresh_stats_of(unit);
     }
 
     pub(crate) fn push_unit_away(

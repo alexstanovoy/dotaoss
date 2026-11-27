@@ -102,8 +102,7 @@ impl World {
                     ..Sd::ZERO
                 };
                 let kind = smod(Ef::STIFLING_DAGGER_SLOW, Dispel::Basic, d, Fl::NONE);
-                self.apply_ability_mod(on, kind, Some(owner), Ab::STIFLING_DAGGER, Some(dur));
-                self.refresh_stats_of(on);
+                self.apply_ability_stat_mod(on, kind, Some(owner), Ab::STIFLING_DAGGER, Some(dur));
             }
         }
         let factor = (100 + self.lv_int(owner, &DAGGER_V.attack_factor, lvl)).max(0);
@@ -206,8 +205,7 @@ impl World {
                 ..Sd::ZERO
             };
             let kind = smod(Ef::PHANTOM_STRIKE, Dispel::Basic, d, Fl::NONE);
-            self.apply_ability_mod(c, kind, Some(c), Ab::PHANTOM_STRIKE, Some(dur));
-            self.refresh_stats_of(c);
+            self.apply_ability_stat_mod(c, kind, Some(c), Ab::PHANTOM_STRIKE, Some(dur));
             self.set_order(
                 c,
                 UnitOrder::Attack {
@@ -235,8 +233,7 @@ impl World {
         let active = smod(Ef::BLUR_ACTIVE, Dispel::No, d, Fl::INVISIBLE);
         let blurred = smod(Ef::BLURRED, Dispel::No, Sd::ZERO, Fl::INVISIBLE);
         self.apply_ability_mod(c, active, Some(c), Ab::BLUR, Some(dur));
-        self.apply_ability_mod(c, blurred, Some(c), Ab::BLUR, None);
-        self.refresh_stats_of(c);
+        self.apply_ability_stat_mod(c, blurred, Some(c), Ab::BLUR, None);
         true
     }
 
@@ -245,7 +242,7 @@ impl World {
             matches!(h.kind.effect_id(), Ef::BLUR_ACTIVE | Ef::BLURRED)
         });
         if n > 0 {
-            self.refresh_stats_of(unit);
+            self.ensure_stats(unit);
         }
     }
 
@@ -291,8 +288,7 @@ impl World {
                     },
                     flags: Fl::BROKEN,
                 };
-                self.apply_ability_mod(enemy, debuff, Some(c), Ab::FAN_OF_KNIVES, Some(dur));
-                self.refresh_stats_of(enemy);
+                self.apply_ability_stat_mod(enemy, debuff, Some(c), Ab::FAN_OF_KNIVES, Some(dur));
             }
         }
         true
@@ -459,18 +455,16 @@ impl World {
             );
             if !has_act {
                 if has_blr {
-                    self.remove_modifiers_where(hero, Rm::Expired, |h| {
+                    self.remove_stat_modifiers_where(hero, Rm::Expired, |h| {
                         h.kind.effect_id() == Ef::BLURRED
                     });
-                    self.refresh_stats_of(hero);
                 }
                 continue;
             }
             if !has_blr {
-                self.remove_modifiers_where(hero, Rm::Expired, |h| {
+                self.remove_stat_modifiers_where(hero, Rm::Expired, |h| {
                     h.kind.effect_id() == Ef::BLUR_ACTIVE
                 });
-                self.refresh_stats_of(hero);
                 continue;
             }
             let Some(at) = self.pos(hero) else { continue };

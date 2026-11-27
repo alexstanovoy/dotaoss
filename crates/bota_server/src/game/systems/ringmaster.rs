@@ -298,7 +298,7 @@ impl World {
                 |held| held.kind.effect_id() == EffectId::RINGMASTER_WHIP_CHANNEL,
             );
             self.cancel_action(evicted.caster);
-            self.refresh_stats_of(evicted.caster);
+            self.ensure_stats(evicted.caster);
         }
         self.ringmaster.channels.push(WhipChannel {
             caster,
@@ -316,7 +316,7 @@ impl World {
         ) > 0
         {
             let mr = self.lv_int(caster, &RINGMASTER_TAME_THE_BEASTS_V.magic_resist, lvl);
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 caster,
                 ModifierKind::StatMod {
                     effect: EffectId::RINGMASTER_WHIP_CHANNEL,
@@ -332,7 +332,6 @@ impl World {
                 AbilityId::TAME_THE_BEASTS,
                 Some(u32::from(max_ticks) + 1),
             );
-            self.refresh_stats_of(caster);
         }
         Some(CooldownAdjust::None)
     }
@@ -405,7 +404,7 @@ impl World {
                 DamageKind::Magical,
                 amp,
             );
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 enemy,
                 ModifierKind::StatMod {
                     effect: EffectId::RINGMASTER_WHIP_FEAR,
@@ -418,7 +417,6 @@ impl World {
                 AbilityId::TAME_THE_BEASTS,
                 Some(fear_ticks),
             );
-            self.refresh_stats_of(enemy);
         }
     }
 
@@ -483,7 +481,7 @@ impl World {
                 .and(ModFlags::FLYING_VISION)
                 .and(ModFlags::FREE_PATHING);
         }
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             ally,
             ModifierKind::StatMod {
                 effect: EffectId::RINGMASTER_ESCAPE_ACT,
@@ -500,7 +498,6 @@ impl World {
             AbilityId::ESCAPE_ACT,
             Some(dur),
         );
-        self.refresh_stats_of(ally);
     }
 
     pub(crate) fn is_escape_boxed(&self, unit: Entity) -> bool {
@@ -512,11 +509,10 @@ impl World {
     }
 
     fn end_escape_box(&mut self, bx: EscapeBox) {
-        self.remove_modifiers_where(bx.target, crate::game::RemovalReason::Expired, |held| {
+        self.remove_stat_modifiers_where(bx.target, crate::game::RemovalReason::Expired, |held| {
             held.kind.effect_id() == EffectId::RINGMASTER_ESCAPE_ACT
                 && held.source == Some(bx.caster)
         });
-        self.refresh_stats_of(bx.target);
         if bx.flying
             && self.alive(bx.target)
             && let Some(at) = self.pos(bx.target)
@@ -681,7 +677,7 @@ impl World {
         } else {
             self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.bleed_creep_dps, level)
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             ModifierKind::Periodic {
                 effect: EffectId::RINGMASTER_IMPALEMENT_BLEED,
@@ -699,7 +695,6 @@ impl World {
             AbilityId::IMPALEMENT_ARTS,
             Some(bleed_dur),
         );
-        self.refresh_stats_of(victim);
     }
 
     // -------------------------------------------------------------------------
@@ -768,7 +763,7 @@ impl World {
                 } else {
                     continue;
                 }
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     enemy,
                     ModifierKind::StatMod {
                         effect: EffectId::RINGMASTER_SPOTLIGHT_DEBUFF,
@@ -784,7 +779,6 @@ impl World {
                     AbilityId::SPOTLIGHT,
                     Some(linger),
                 );
-                self.refresh_stats_of(enemy);
             }
         }
     }
@@ -926,7 +920,7 @@ impl World {
                 ) && held.cached_radius == Some(wheel.token)
             }) != 0
             {
-                self.refresh_stats_of(unit);
+                self.ensure_stats(unit);
             }
         }
     }
@@ -1107,12 +1101,11 @@ impl World {
         }
         if self.ringmaster.mirror_splits.len() == MAX_RINGMASTER_CHANNELS {
             let evicted = self.ringmaster.mirror_splits.remove(0);
-            self.remove_modifiers_where(
+            self.remove_stat_modifiers_where(
                 evicted.caster,
                 crate::game::RemovalReason::Expired,
                 mirror_phase,
             );
-            self.refresh_stats_of(evicted.caster);
         }
         let duration = self.lv_ticks(caster, &RINGMASTER_FUNHOUSE_MIRROR_V.invuln_duration, 0);
         self.disjoint_tracking_projectiles(caster);
@@ -1128,7 +1121,7 @@ impl World {
             caster,
             land_tick: self.tick + duration,
         });
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -1274,10 +1267,11 @@ impl World {
     }
 
     fn remove_strongman_dose(&mut self, dose: StrongmanDose) {
-        self.remove_modifiers_where(dose.target, crate::game::RemovalReason::Expired, |held| {
-            strongman_held(held, dose.source)
-        });
-        self.refresh_stats_of(dose.target);
+        self.remove_stat_modifiers_where(
+            dose.target,
+            crate::game::RemovalReason::Expired,
+            |held| strongman_held(held, dose.source),
+        );
     }
 
     pub(crate) fn cast_whoopee_cushion(&mut self, caster: Entity) -> bool {
@@ -1376,7 +1370,7 @@ impl World {
             base_speed: base_ms,
             mounted_tick: self.tick,
         });
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -1417,7 +1411,7 @@ impl World {
             held.kind.effect_id() == EffectId::RINGMASTER_UNICYCLE
         }) > 0
         {
-            self.refresh_stats_of(unit);
+            self.ensure_stats(unit);
         }
     }
 
@@ -1718,7 +1712,7 @@ impl World {
             }
             self.apply_wheel_aura(w, enemy, aura_slow, if do_dot { beat_dmg } else { 0 });
             self.check_wheel_mesmerize(w, enemy, face_req, wheel_stun);
-            self.refresh_stats_of(enemy);
+            self.ensure_stats(enemy);
         }
         let explode = if let Some(ref mut det) = w.detonate_ticks_left {
             *det = det.saturating_sub(1);

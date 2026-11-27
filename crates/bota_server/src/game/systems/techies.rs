@@ -277,7 +277,7 @@ impl World {
             caster,
             level: level as u8,
         });
-        self.refresh_stats_of(uc.target);
+        self.ensure_stats(uc.target);
         true
     }
 
@@ -299,7 +299,7 @@ impl World {
         let removed = self.remove_modifiers_where(tracker.bearer, reason, |h| {
             h.source == Some(tracker.caster) && h.kind.effect_id() == Ef::REACTIVE_TAZER
         });
-        self.refresh_stats_of(tracker.bearer);
+        self.ensure_stats(tracker.bearer);
         removed != 0
     }
 
@@ -381,7 +381,7 @@ impl World {
         {
             self.dispel(attacker, Dispel::Buffs, DispelPower::Basic);
         }
-        self.refresh_stats_of(attacker);
+        self.ensure_stats(attacker);
     }
 
     fn detonate_reactive_tazer(&mut self, caster: Entity, bearer: Entity, level: usize) {
@@ -401,7 +401,7 @@ impl World {
                 Dk::Magical,
                 amp,
             );
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 enemy,
                 Mk::StatMod {
                     effect: Ef::REACTIVE_TAZER_DISARMED,
@@ -414,7 +414,6 @@ impl World {
                 Ab::REACTIVE_TAZER,
                 Some(disarm_ticks),
             );
-            self.refresh_stats_of(enemy);
         }
     }
 
@@ -456,7 +455,7 @@ impl World {
             Some(u32::from(total).saturating_add(2)),
         );
         self.forget_walk(caster);
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -869,7 +868,7 @@ impl World {
     fn latch_sticky_bomb(&mut self, b: &StickyBombFlight, victim: Entity) {
         let lvl = usize::from(b.level);
         let slow = self.lv_int(b.owner, &TECHIES_STICKY_BOMB_V.slow, lvl);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             Mk::StatMod {
                 effect: Ef::STICKY_BOMB_SLOW,
@@ -885,7 +884,6 @@ impl World {
             Ab::STICKY_BOMB,
             Some(u32::from(b.countdown_ticks)),
         );
-        self.refresh_stats_of(victim);
     }
 
     fn detonate_sticky_bomb(&mut self, b: StickyBombFlight) {
@@ -933,7 +931,7 @@ impl World {
                     Some(stun_ticks),
                 );
             }
-            self.refresh_stats_of(enemy);
+            self.ensure_stats(enemy);
         }
     }
 
@@ -970,10 +968,9 @@ impl World {
     }
 
     fn land_blast_off(&mut self, l: BlastOffLeap) {
-        self.remove_modifiers_where(l.caster, RemovalReason::Expired, |h| {
+        self.remove_stat_modifiers_where(l.caster, RemovalReason::Expired, |h| {
             h.kind.effect_id() == Ef::BLAST_OFF_LEAP
         });
-        self.refresh_stats_of(l.caster);
         let radius = self.lv_aoe(l.caster, &TECHIES_SUICIDE_V.radius, usize::from(l.level));
         self.fell_trees_along(l.dest, l.dest, radius, l.caster);
         let landed = self.resolve_landing_for(l.caster, l.dest).at;
@@ -999,14 +996,13 @@ impl World {
             true,
         ) {
             self.push_spell_hit(Some(l.caster), Ab::BLAST_OFF, enemy, dmg, Dk::Magical, amp);
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 enemy,
                 Mk::Stunned,
                 Some(l.caster),
                 Ab::BLAST_OFF,
                 Some(stun_ticks),
             );
-            self.refresh_stats_of(enemy);
         }
     }
 
@@ -1202,7 +1198,7 @@ impl World {
             Dk::Magical,
             amp,
         );
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             enemy,
             Mk::StatMod {
                 effect: Ef::PROXIMITY_MINE_BURN,
@@ -1218,7 +1214,6 @@ impl World {
             Ab::PROXIMITY_MINES,
             Some(burn_duration),
         );
-        self.refresh_stats_of(enemy);
     }
 
     fn sync_mine_flags(&mut self, mine: Entity, owner: Entity, invis: bool, invuln: bool) {
@@ -1240,7 +1235,7 @@ impl World {
             })
         });
         if !matches_now {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 mine,
                 Mk::StatMod {
                     effect: Ef::PROXIMITY_MINE,
@@ -1253,7 +1248,6 @@ impl World {
                 Ab::PROXIMITY_MINES,
                 None,
             );
-            self.refresh_stats_of(mine);
         }
     }
 

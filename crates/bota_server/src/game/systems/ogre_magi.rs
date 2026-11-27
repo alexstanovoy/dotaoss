@@ -188,8 +188,7 @@ impl World {
                 control: Control::Stun,
                 effect: Ef::STUNNED,
             };
-            self.apply_ability_mod(on, stun, Some(caster), ability, Some(stun_ticks));
-            self.refresh_stats_of(on);
+            self.apply_ability_stat_mod(on, stun, Some(caster), ability, Some(stun_ticks));
         }
     }
 
@@ -364,8 +363,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(target, kind, Some(owner), Ab::IGNITE, Some(dur));
-        self.refresh_stats_of(target);
+        self.apply_ability_stat_mod(target, kind, Some(owner), Ab::IGNITE, Some(dur));
     }
 
     fn apply_bloodlust_to(&mut self, caster: Entity, lvl: usize, on: Entity) {
@@ -389,8 +387,7 @@ impl World {
                 ..StatDelta::ZERO
             },
         );
-        self.apply_ability_mod(on, buff, Some(caster), Ab::BLOODLUST, Some(dur));
-        self.refresh_stats_of(on);
+        self.apply_ability_stat_mod(on, buff, Some(caster), Ab::BLOODLUST, Some(dur));
     }
 
     /// E — Bloodlust: friendly-only (heroes, creeps, buildings) movement & attack speed buff.
@@ -433,8 +430,7 @@ impl World {
             max_stacks: attacks,
             per_stack: StatDelta::ZERO,
         };
-        self.apply_ability_mod(on, shield, Some(caster), Ab::FIRE_SHIELD, Some(dur));
-        self.refresh_stats_of(on);
+        self.apply_ability_stat_mod(on, shield, Some(caster), Ab::FIRE_SHIELD, Some(dur));
     }
 
     /// F — Fire Shield (Shard): friendly-only layered attack-damage reduction shield firing

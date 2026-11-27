@@ -241,7 +241,7 @@ impl World {
         self.fire_thunder_strike_pulse(pulse);
         if remaining > 0 && self.alive(on) {
             let duration = u32::from(remaining) * u32::from(interval) + 1;
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 on,
                 Mk::ThunderStrike {
                     strikes_left: remaining,
@@ -259,7 +259,6 @@ impl World {
                 Ab::THUNDER_STRIKE,
                 Some(duration),
             );
-            self.refresh_stats_of(on);
         }
         true
     }
@@ -315,7 +314,7 @@ impl World {
                 );
             }
             if self.alive(victim) && !self.is_debuff_immune(victim) && slow_pct > 0 {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     victim,
                     Mk::StatMod {
                         effect: Ef::THUNDER_STRIKE_SLOW,
@@ -331,7 +330,6 @@ impl World {
                     Ab::THUNDER_STRIKE,
                     Some(u32::from(slow_ticks)),
                 );
-                self.refresh_stats_of(victim);
             }
         }
     }
@@ -990,7 +988,8 @@ impl World {
             let Some(pos) = self.pos(u) else {
                 continue;
             };
-            let Some(mods) = self.modifiers.get_mut(u) else {
+            // Pulse progress changes neither derived stats nor carrier membership.
+            let Some(mods) = self.modifiers.get_mut_untracked(u) else {
                 continue;
             };
             for h in &mut mods.0 {

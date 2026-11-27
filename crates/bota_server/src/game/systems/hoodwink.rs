@@ -647,7 +647,7 @@ impl World {
 
         let ms_pct = self.lv_int(caster, &HOODWINK_SCURRY_V.movement_speed_pct, idx) as i16;
         let dur = self.lv_ticks(caster, &HOODWINK_SCURRY_V.duration, idx);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::HOODWINK_SCURRY_ACTIVE,
@@ -663,7 +663,6 @@ impl World {
             Ab::HOODWINK_SCURRY,
             Some(dur.max(1)),
         );
-        self.refresh_stats_of(caster);
         Some(CooldownAdjust::Set(slot_cd))
     }
 

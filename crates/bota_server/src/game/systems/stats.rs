@@ -126,7 +126,7 @@ pub struct StatsCx<'a> {
     pub out_of_lane_creeps: &'a [Entity],
     /// The one entity to rewrite, for one whose stats change within a tick (an item used that
     /// turns it ethereal); absent for every entity.
-    pub only: Option<Entity>,
+    pub only: Option<&'a [Entity]>,
     pub wtf: bool,
     pub destroyed_towers: u16,
 }
@@ -177,7 +177,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         .then(|| entities.iter())
         .into_iter()
         .flatten();
-    for entity in only.into_iter().chain(all) {
+    for entity in only.into_iter().flatten().copied().chain(all) {
         let Some(Def(kind)) = def.get(entity) else {
             continue;
         };
@@ -2007,8 +2007,8 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         follow_pools(
             stats.get(entity).copied(),
             &now,
-            health.get_mut(entity),
-            mana.get_mut(entity),
+            health.get_mut_untracked(entity),
+            mana.get_mut_untracked(entity),
         );
         // A share of the missing health reads the pool as it follows the new maximum.
         if let Some(carried) = &carried {
@@ -2065,7 +2065,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         now.invulnerable |= now.disrupted;
         now.hides |= now.disrupted;
         now.true_sight_immune |= now.disrupted;
-        stats.insert(entity, now);
+        stats.insert_untracked(entity, now);
     }
 }
 

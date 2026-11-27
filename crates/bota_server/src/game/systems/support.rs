@@ -18,7 +18,7 @@ impl World {
         };
         if support.dispel_self {
             self.dispel(user, Dispel::Debuffs, DispelPower::Basic);
-            self.refresh_stats_of(user);
+            self.ensure_stats(user);
         }
         let reach = self.widened_of(user, support.radius);
         let rate = self
@@ -100,7 +100,7 @@ impl World {
                 ),
             );
         }
-        self.refresh_stats_of(target);
+        self.ensure_stats(target);
     }
 
     /// Lays one of an item's modifier templates on `target`, as a use by `user`; one that steals
@@ -324,7 +324,7 @@ impl World {
                 for &index in spec.enemy_grants {
                     self.grant_modifier(user, enemy, (item, def), index);
                 }
-                self.refresh_stats_of(enemy);
+                self.ensure_stats(enemy);
             }
         }
         true
@@ -388,7 +388,7 @@ impl World {
                 for &index in spec.enemy_grants {
                     self.grant_modifier(proj.owner, target, (item, def), index);
                 }
-                self.refresh_stats_of(target);
+                self.ensure_stats(target);
             }
             _ => {}
         }
@@ -415,7 +415,7 @@ impl World {
         for &index in grants {
             self.grant_modifier(user, target, (item, def), index);
         }
-        self.refresh_stats_of(target);
+        self.ensure_stats(target);
         if !ally
             && let Some(dmg) = spec.enemy_damage
             && self.alive(target)

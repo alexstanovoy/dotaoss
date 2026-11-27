@@ -115,7 +115,7 @@ impl World {
             brew_time_ticks: brew_time,
             explosion_ticks: explosion,
         });
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::UNSTABLE_CONCOCTION_BREW,
@@ -131,7 +131,6 @@ impl World {
             Ab::UNSTABLE_CONCOCTION,
             Some(u32::from(explosion).saturating_add(1)),
         );
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -153,10 +152,9 @@ impl World {
             return false;
         }
         let brew = self.alchemist.brews.remove(idx);
-        self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
+        self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |h| {
             h.kind.effect_id() == Ef::UNSTABLE_CONCOCTION_BREW
         });
-        self.refresh_stats_of(caster);
 
         let lvl = usize::from(brew.level);
         let (damage, stun_ticks) = self.concoction_scaled_values(caster, brew);
@@ -257,7 +255,7 @@ impl World {
                     Some(stun_ticks),
                 );
             }
-            self.refresh_stats_of(caster);
+            self.ensure_stats(caster);
         }
         // Also hits nearby enemies in explosion radius.
         for enemy in self.enemy_area_targets(caster, pos, radius, false) {
@@ -270,14 +268,13 @@ impl World {
                 amp,
             );
             if stun_ticks > 0 {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     enemy,
                     Mk::Stunned,
                     Some(caster),
                     Ab::UNSTABLE_CONCOCTION,
                     Some(stun_ticks),
                 );
-                self.refresh_stats_of(enemy);
             }
         }
     }
@@ -325,7 +322,7 @@ impl World {
             })
             .unwrap_or(0);
         let next = prev.saturating_add(per_hit).min(max_stacks);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             target,
             Mk::Stacks {
                 effect: Ef::CORROSIVE_WEAPONRY,
@@ -338,7 +335,6 @@ impl World {
             Ab::CORROSIVE_WEAPONRY,
             Some(dur),
         );
-        self.refresh_stats_of(target);
     }
 
     /// D (Shard) — Berserk Potion: friendly-only projectile applying Basic Dispel, attack speed,
@@ -421,14 +417,13 @@ impl World {
         if let Some(mod_kind) = modifier
             && modifier_ticks > 0
         {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 proj.target,
                 mod_kind,
                 Some(proj.owner),
                 Ab::BERSERK_POTION,
                 Some(modifier_ticks),
             );
-            self.refresh_stats_of(proj.target);
         }
     }
 
@@ -442,7 +437,7 @@ impl World {
         let dur = self.lv_ticks(caster, &ALCHEMIST_CHEMICAL_RAGE_V.duration, lvl);
         let regen = self.lv_int(caster, &ALCHEMIST_CHEMICAL_RAGE_V.bonus_health_regen, lvl);
         let ms = self.lv_int(caster, &ALCHEMIST_CHEMICAL_RAGE_V.bonus_movespeed, lvl) as i16;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::CHEMICAL_RAGE,
@@ -459,7 +454,6 @@ impl World {
             Ab::CHEMICAL_RAGE,
             Some(dur),
         );
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -505,7 +499,7 @@ impl World {
             1
         };
         let next_stacks = prev_stacks.saturating_add(1).min(max_stacks);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             killer,
             Mk::Stacks {
                 effect: Ef::GOBLINS_GREED,
@@ -521,7 +515,6 @@ impl World {
             Ab::GOBLINS_GREED,
             Some(dur),
         );
-        self.refresh_stats_of(killer);
     }
 
     fn greevils_greed_pays_for(&self, killer: Entity, fallen: Entity) -> bool {
@@ -612,8 +605,8 @@ impl World {
             None,
         );
         self.sync_shard_abilities();
-        self.refresh_stats_of(caster);
-        self.refresh_stats_of(ally);
+        self.ensure_stats(caster);
+        self.ensure_stats(ally);
         true
     }
 

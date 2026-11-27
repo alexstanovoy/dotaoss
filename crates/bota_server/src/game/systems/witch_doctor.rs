@@ -852,7 +852,7 @@ impl World {
             bota_core::death_ward_interval_third_ms(rules::VOODOO_SWITCHEROO_AS_REDUCTION),
             true,
         );
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 

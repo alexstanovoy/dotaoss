@@ -593,7 +593,7 @@ fn afterburner_talent_doubles_rocket_barrage_speed_per_hit() {
         f.cast(0, ROCKET_BARRAGE, Target::None);
         for _ in 0..20 {
             f.step(1);
-            f.world.refresh_stats_of(f.hero);
+            f.world.ensure_stats(f.hero);
             if stats_of(&f.world, f.hero).move_speed > base {
                 break;
             }

@@ -138,7 +138,7 @@ impl World {
         } else {
             (ModFlags::DISARMED.and(ModFlags::SILENCED), StatDelta::ZERO)
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::STARBREAKER_CASTER,
@@ -151,17 +151,15 @@ impl World {
             Ab::STARBREAKER,
             Some(u32::from(total_ticks) + 1),
         );
-        self.refresh_stats_of(caster);
         if !shard {
             self.forget_walk(caster);
         }
     }
 
     fn end_starbreaker_mod(&mut self, caster: Entity) {
-        self.remove_modifiers_where(caster, RemovalReason::Teardown, |h| {
+        self.remove_stat_modifiers_where(caster, RemovalReason::Teardown, |h| {
             h.kind.effect_id() == Ef::STARBREAKER_CASTER
         });
-        self.refresh_stats_of(caster);
     }
 
     /// W — Celestial Hammer: throws hammer toward target up to `range`, dealing Magical damage
@@ -645,7 +643,7 @@ impl World {
             Some(dur),
         );
         self.forget_walk(caster);
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
     }
 
     /// F — Land (`dawnbreaker_land`): lands immediately while airborne during Solar Guardian.
@@ -709,7 +707,7 @@ impl World {
                 t.pos = landed;
             }
             self.forget_walk(g.owner);
-            self.refresh_stats_of(g.owner);
+            self.ensure_stats(g.owner);
         }
         let enemies = self.enemy_area_targets(g.owner, g.center, g.radius, true);
         for enemy in enemies {
@@ -722,7 +720,7 @@ impl World {
                 g.damage_amp_bp,
             );
             if self.alive(enemy) && !self.is_debuff_immune(enemy) {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     enemy,
                     Mk::StatMod {
                         effect: Ef::SOLAR_GUARDIAN_STUN,
@@ -735,7 +733,6 @@ impl World {
                     Ab::SOLAR_GUARDIAN,
                     Some(g.land_stun_ticks),
                 );
-                self.refresh_stats_of(enemy);
             }
         }
         self.spawn_solar_guardian_aura(g);
@@ -886,7 +883,7 @@ impl World {
                 ..InstantAttackSpec::with_procs(caster, victim)
             });
             if self.alive(victim) && !self.is_debuff_immune(victim) {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     victim,
                     Mk::StatMod {
                         effect: Ef::STARBREAKER_SLOW,
@@ -902,7 +899,6 @@ impl World {
                     Ab::STARBREAKER,
                     Some(slow_ticks),
                 );
-                self.refresh_stats_of(victim);
             }
         }
     }
@@ -930,7 +926,7 @@ impl World {
                 ..InstantAttackSpec::with_procs(caster, victim)
             });
             if self.alive(victim) && !self.is_debuff_immune(victim) {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     victim,
                     Mk::StatMod {
                         effect: Ef::STARBREAKER_SMASH_STUN,
@@ -943,7 +939,6 @@ impl World {
                     Ab::STARBREAKER,
                     Some(stun_ticks),
                 );
-                self.refresh_stats_of(victim);
             }
         }
     }
@@ -1190,10 +1185,9 @@ impl World {
                 .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == Ef::BREAK_OF_DAWN));
             if !is_day || self.broken(unit) {
                 if had {
-                    self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {
+                    self.remove_stat_modifiers_where(unit, RemovalReason::Expired, |h| {
                         h.kind.effect_id() == Ef::BREAK_OF_DAWN
                     });
-                    self.refresh_stats_of(unit);
                 }
                 continue;
             }
@@ -1221,7 +1215,7 @@ impl World {
                 Some(2),
             );
             if !had {
-                self.refresh_stats_of(unit);
+                self.ensure_stats(unit);
             }
         }
         self.recycle_entity_snapshot(candidates);

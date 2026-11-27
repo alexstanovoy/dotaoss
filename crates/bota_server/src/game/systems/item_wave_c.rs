@@ -235,7 +235,7 @@ impl World {
                     },
                     ticks,
                 );
-                self.refresh_stats_of(user);
+                self.ensure_stats(user);
             }
             BlinkLand::Overwhelming {
                 radius,
@@ -298,7 +298,7 @@ impl World {
                 damage_amp_bp: amp_bp,
             };
             self.put_item_modifier(user, item, foe, kind, ticks);
-            self.refresh_stats_of(foe);
+            self.ensure_stats(foe);
         }
     }
 
@@ -390,7 +390,7 @@ impl World {
                     bonus_as: bonus_attack_speed,
                 };
                 self.put_item_modifier(user, item, user, kind, buff_ticks);
-                self.refresh_stats_of(user);
+                self.ensure_stats(user);
                 true
             }
             ForceKind::Harpoon {
@@ -584,7 +584,7 @@ impl World {
             self.remove_modifiers_where(attacker, crate::game::RemovalReason::Consumed, |m| {
                 m.ticks_left == Some(0)
             });
-            self.refresh_stats_of(attacker);
+            self.ensure_stats(attacker);
         }
     }
 
@@ -632,7 +632,7 @@ impl World {
                 attack_slow: spec.attack_slow,
             };
             self.put_item_modifier(attacker, item, target, kind, spec.slow_ticks);
-            self.refresh_stats_of(target);
+            self.ensure_stats(target);
         }
         true
     }
@@ -764,7 +764,7 @@ impl World {
         };
         if ticks > 0 {
             self.put_item_modifier(user, item, on, kind, ticks);
-            self.refresh_stats_of(on);
+            self.ensure_stats(on);
         }
     }
 
@@ -850,7 +850,7 @@ impl World {
             },
             ticks,
         );
-        self.refresh_stats_of(on);
+        self.ensure_stats(on);
         true
     }
 
@@ -1150,7 +1150,7 @@ impl World {
             },
             spec.duration,
         );
-        self.refresh_stats_of(on);
+        self.ensure_stats(on);
         true
     }
 
@@ -1181,7 +1181,7 @@ impl World {
             changed = true;
         }
         if changed {
-            self.refresh_stats_of(unit);
+            self.ensure_stats(unit);
         }
         self.reveal_wind_walk(unit);
     }
@@ -1208,7 +1208,7 @@ impl World {
                     Some(duration),
                 ),
             );
-            self.refresh_stats_of(target);
+            self.ensure_stats(target);
         }
         damage
     }
@@ -1256,7 +1256,7 @@ impl World {
             changed = true;
         }
         if changed {
-            self.refresh_stats_of(attacker);
+            self.ensure_stats(attacker);
         }
         result
     }
@@ -1314,7 +1314,7 @@ impl World {
             },
             zone.linger,
         );
-        self.refresh_stats_of(foe);
+        self.ensure_stats(foe);
     }
 
     pub(crate) fn use_gem_scan(
@@ -1352,7 +1352,7 @@ impl World {
             break_radius,
         };
         self.put_item_modifier(user, item, ally, kind, ticks);
-        self.refresh_stats_of(ally);
+        self.ensure_stats(ally);
     }
 
     fn can_receive_smoke(&self, unit: Entity, team: Team) -> bool {
@@ -1498,14 +1498,16 @@ impl World {
             if !self.alive(entity) {
                 continue;
             }
-            let Some(mods) = self.modifiers.get_mut(entity) else {
+            let Some(mods) = self.modifiers.get_mut_untracked(entity) else {
                 continue;
             };
+            let mut stats_changed = false;
             for m in &mut mods.0 {
                 let hit = |dmg, amp| (m.source, m.inflictor, entity, dmg, amp);
                 match &mut m.kind {
                     ModifierKind::ItemInvis { fade_left, .. } if *fade_left > 0 => {
                         *fade_left = fade_left.saturating_sub(1);
+                        stats_changed |= *fade_left == 0;
                     }
                     ModifierKind::OverwhelmingBlink {
                         total_dot,
@@ -1528,10 +1530,14 @@ impl World {
                         // End the cyclone before refresh_stats so the drop damage
                         // lands immediately as the target touches down.
                         m.ticks_left = Some(0);
+                        stats_changed = true;
                         drop_hits.push(hit(*drop_damage, *damage_amp_bp));
                     }
                     _ => {}
                 }
+            }
+            if stats_changed {
+                self.modifiers.mark_changed(entity);
             }
         }
         self.recycle_entity_snapshot(entities);
@@ -1619,7 +1625,7 @@ impl World {
                 .any(|&enemy| self.breaks_disguise(enemy, team, at, range))
             {
                 self.remove_modifiers_where(entity, crate::game::RemovalReason::Consumed, is_smoke);
-                self.refresh_stats_of(entity);
+                self.ensure_stats(entity);
             }
         }
     }

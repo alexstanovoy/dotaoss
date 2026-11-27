@@ -289,7 +289,7 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         self.disjoint(caster);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::SHADOW_REALM_BUFF,
@@ -305,7 +305,6 @@ impl World {
             AbilityId::SHADOW_REALM,
             Some(duration),
         );
-        self.refresh_stats_of(caster);
 
         self.dark_willow
             .shadow_realms
@@ -339,10 +338,9 @@ impl World {
             / i64::from(state.max_damage_ticks)) as i32;
         if !self.has_scepter(attacker) {
             self.dark_willow.shadow_realms.remove(pos);
-            self.remove_modifiers_where(attacker, RemovalReason::Teardown, |h| {
+            self.remove_stat_modifiers_where(attacker, RemovalReason::Teardown, |h| {
                 h.kind.effect_id() == EffectId::SHADOW_REALM_BUFF
             });
-            self.refresh_stats_of(attacker);
         }
         (bonus > 0).then_some((bonus, state.damage_amp_bp))
     }
@@ -639,7 +637,7 @@ impl World {
         }
         let bramble_interval = (rules::TICKS_PER_SECOND / 2).max(1) as u16;
         for (caster, victim, latch_ticks, dmg_per_tick) in bramble_hits {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 victim,
                 ModifierKind::Periodic {
                     effect: EffectId::BRAMBLE_MAZE_ROOT,
@@ -657,7 +655,6 @@ impl World {
                 AbilityId::BRAMBLE_MAZE,
                 Some(u32::from(latch_ticks)),
             );
-            self.refresh_stats_of(victim);
         }
     }
 
@@ -786,7 +783,7 @@ impl World {
                         imp.damage_amp_bp,
                     );
                 }
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     e,
                     ModifierKind::StatMod {
                         effect: EffectId::DARK_WILLOW_FEAR,
@@ -799,7 +796,6 @@ impl World {
                     AbilityId::TERRORIZE,
                     Some(u32::from(imp.fear_ticks)),
                 );
-                self.refresh_stats_of(e);
             }
         }
     }

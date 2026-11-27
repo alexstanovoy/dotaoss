@@ -367,14 +367,13 @@ impl World {
             delta: StatDelta::ZERO,
             flags: ModFlags::ROOTED.and(ModFlags::DISARMED),
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             control,
             Some(caster),
             Ab::LEECH_SEED,
             Some(duration),
         );
-        self.refresh_stats_of(victim);
         let flat = self.lv_int(caster, &data.flat_heal, lvl);
         let pct = self.lv_int(caster, &data.leech_heal, lvl);
         let pulses = self
@@ -579,8 +578,7 @@ impl World {
             flags: ModFlags::NONE,
         };
         for u in recipients {
-            self.apply_ability_mod(u, buff, Some(caster), Ab::LIVING_ARMOR, Some(dur));
-            self.refresh_stats_of(u);
+            self.apply_ability_stat_mod(u, buff, Some(caster), Ab::LIVING_ARMOR, Some(dur));
             self.put_living_armor_block(caster, u, block_base, block_loss, threshold);
         }
         true
@@ -617,10 +615,9 @@ impl World {
     }
 
     fn remove_living_armor(&mut self, block: LivingArmorBlock) {
-        self.remove_modifiers_where(block.unit, RemovalReason::Teardown, |held| {
+        self.remove_stat_modifiers_where(block.unit, RemovalReason::Teardown, |held| {
             held.kind.effect_id() == Ef::LIVING_ARMOR && held.source == Some(block.source)
         });
-        self.refresh_stats_of(block.unit);
     }
 
     pub(crate) fn remove_exhausted_living_armor(&mut self) {
@@ -766,8 +763,13 @@ impl World {
                 .and(ModFlags::REVEALED),
         };
         for victim in self.enemy_area_targets(caster, from, radius, true) {
-            self.apply_ability_mod(victim, debuff, Some(caster), Ab::OVERGROWTH, Some(duration));
-            self.refresh_stats_of(victim);
+            self.apply_ability_stat_mod(
+                victim,
+                debuff,
+                Some(caster),
+                Ab::OVERGROWTH,
+                Some(duration),
+            );
         }
         let bloom_duration = self.lv_ticks(caster, &data.bloom_duration, lvl);
         if bloom_duration > 0 {
@@ -778,14 +780,13 @@ impl World {
                 delta: StatDelta::ZERO,
                 flags: ModFlags::PHASED,
             };
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 caster,
                 bloom,
                 Some(caster),
                 Ab::OVERGROWTH,
                 Some(bloom_duration),
             );
-            self.refresh_stats_of(caster);
         }
         true
     }
@@ -976,7 +977,7 @@ impl World {
                 Dk::Magical,
                 cast.amp_bp,
             );
-            self.refresh_stats_of(victim);
+            self.ensure_stats(victim);
         }
     }
 
@@ -1117,14 +1118,12 @@ impl World {
         };
         if speed == 0 && flags == ModFlags::NONE {
             if self.has_guise_effect(unit, Ef::NATURES_GUISE) {
-                self.remove_modifiers_where(unit, RemovalReason::Replaced, |held| {
+                self.remove_stat_modifiers_where(unit, RemovalReason::Replaced, |held| {
                     held.kind.effect_id() == Ef::NATURES_GUISE
                 });
-                self.refresh_stats_of(unit);
             }
         } else if !self.wears(unit, modifier) {
-            self.apply_ability_mod(unit, modifier, Some(unit), Ab::NATURES_GUISE, None);
-            self.refresh_stats_of(unit);
+            self.apply_ability_stat_mod(unit, modifier, Some(unit), Ab::NATURES_GUISE, None);
         }
     }
 

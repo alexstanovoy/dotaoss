@@ -113,6 +113,24 @@ pub struct Modifier {
 }
 
 impl Modifier {
+    /// Duration changes that affect stats before the modifier expires.
+    pub(crate) fn clock_affects_stats(&self) -> bool {
+        matches!(
+            self.kind,
+            ModifierKind::PurgeSlow { .. }
+                | ModifierKind::SuppressBuff { .. }
+                | ModifierKind::RuneInvisibility
+                | ModifierKind::ShadowStrike { .. }
+                | ModifierKind::BloodslingerDebuff { .. }
+                | ModifierKind::ViperStrike { .. }
+                | ModifierKind::StatMod {
+                    effect: bota_proto::EffectId::TIME_DILATION_SELFBUFF
+                        | bota_proto::EffectId::FIREFLY,
+                    ..
+                }
+        )
+    }
+
     pub fn new(
         kind: ModifierKind,
         source: Option<Entity>,

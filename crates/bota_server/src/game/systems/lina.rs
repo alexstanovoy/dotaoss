@@ -158,7 +158,7 @@ impl World {
         );
         let max_stacks = self.fiery_soul_max_stacks(caster);
         self.grant_fiery_soul_stacks(caster, max_stacks);
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -224,7 +224,7 @@ impl World {
                 Some(sc_dur),
             );
             self.grant_fiery_soul_stacks(caster, sc_stacks as u16);
-            self.refresh_stats_of(caster);
+            self.ensure_stats(caster);
         }
         true
     }
@@ -321,7 +321,7 @@ impl World {
                     }
                 }
             }
-            self.refresh_stats_of(e);
+            self.ensure_stats(e);
         }
     }
 
@@ -351,7 +351,7 @@ impl World {
                         && !self.is_debuff_immune(enemy)
                         && !self.stats.get(enemy).is_some_and(|s| s.spell_immune)
                     {
-                        self.apply_ability_mod(
+                        self.apply_ability_stat_mod(
                             enemy,
                             ModifierKind::Control {
                                 control: Control::Stun,
@@ -361,7 +361,6 @@ impl World {
                             AbilityId::LIGHT_STRIKE_ARRAY,
                             Some(entry.stun_ticks),
                         );
-                        self.refresh_stats_of(enemy);
                     }
                 }
             }

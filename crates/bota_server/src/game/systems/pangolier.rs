@@ -373,7 +373,7 @@ impl World {
         );
         self.push.remove(u);
         self.forget_walk(u);
-        self.refresh_stats_of(u);
+        self.ensure_stats(u);
         Some(CooldownAdjust::Set(self.lv_ticks(
             u,
             &PANGOLIER_SHIELD_CRASH_V.ability_cooldown,
@@ -384,7 +384,7 @@ impl World {
     fn cancel_shield_crash(&mut self, index: usize) {
         let caster = self.pangolier.hops.remove(index).caster;
         self.clear_shield_crash_jump(caster);
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         if let Some(at) = self.pos(caster) {
             self.land_forced_move(caster, at);
         }
@@ -402,7 +402,7 @@ impl World {
         if !self.alive(u) {
             return;
         }
-        self.refresh_stats_of(u);
+        self.ensure_stats(u);
         let landing = self.land_forced_move(u, hop.dest);
         let d = &PANGOLIER_SHIELD_CRASH_V;
         let radius = self.lv_int(u, &d.radius, hop.lvl);
@@ -442,7 +442,7 @@ impl World {
                 self.fire_swashbuckle_slash(u, swash_lvl, dir, scale_bp);
             }
         }
-        self.refresh_stats_of(u);
+        self.ensure_stats(u);
     }
 
     pub(crate) fn on_damage_pangolier(&mut self, felt: &[Landed]) {
@@ -508,8 +508,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(on, debuff, Some(by), Ab::LUCKY_SHOT, Some(dur));
-        self.refresh_stats_of(on);
+        self.apply_ability_stat_mod(on, debuff, Some(by), Ab::LUCKY_SHOT, Some(dur));
     }
 
     /// D (Shard) — Roll Up: curls into a stationary debuff-immune ball, pausing Rolling Thunder.
@@ -548,7 +547,7 @@ impl World {
         };
         self.apply_ability_mod(u, rollup_mod, Some(u), Ab::ROLLUP, Some(u32::from(dur) + 2));
         self.forget_walk(u);
-        self.refresh_stats_of(u);
+        self.ensure_stats(u);
         true
     }
 
@@ -605,7 +604,7 @@ impl World {
                 Some(u32::from(roll.ticks_left) + 2),
             );
         }
-        self.refresh_stats_of(u);
+        self.ensure_stats(u);
     }
 
     fn gyroshell_mod(mr: i32) -> Mk {
@@ -652,7 +651,7 @@ impl World {
             Some(u32::from(dur) + 2),
         );
         self.forget_walk(u);
-        self.refresh_stats_of(u);
+        self.ensure_stats(u);
         Some(CooldownAdjust::Set(self.lv_ticks(
             u,
             &d.ability_cooldown,
@@ -682,7 +681,7 @@ impl World {
         if let Some(pos) = self.pos(u) {
             self.land_forced_move(u, pos);
         }
-        self.refresh_stats_of(u);
+        self.ensure_stats(u);
     }
 
     pub(crate) fn tick_pangolier(&mut self) {
@@ -725,8 +724,13 @@ impl World {
                     delta: StatDelta::ZERO,
                     flags: ModFlags::NONE,
                 };
-                self.apply_ability_mod(v, debuff, Some(u), Ab::FORTUNE_FAVORS_THE_BOLD, Some(15));
-                self.refresh_stats_of(v);
+                self.apply_ability_stat_mod(
+                    v,
+                    debuff,
+                    Some(u),
+                    Ab::FORTUNE_FAVORS_THE_BOLD,
+                    Some(15),
+                );
             }
         }
     }

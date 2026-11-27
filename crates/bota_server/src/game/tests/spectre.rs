@@ -260,7 +260,7 @@ fn dispersion_pre_mitigation_reduction_aoe_reflection_shard_and_no_bounce() {
     // Break disables Dispersion completely.
     f.world
         .apply_ability_mod(f.hero, Mk::Broken, Some(f.foe), Ab::DISPERSION, Some(60));
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     let sp_hp_b3 = f.hp(f.hero);
     let foe_hp_b3 = f.hp(f.foe);
     f.world.hits.push_back(Hit::spell(

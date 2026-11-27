@@ -202,7 +202,7 @@ fn reactive_armor_stacks_on_attacks_and_active_requires_scepter() {
 
     // Hero attack grants `stacks_per_hero_attack` (4) stacks.
     f.world.on_attack_resolved_shredder(f.foe, f.hero);
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     assert!(f.has_effect(f.hero, EffectId::REACTIVE_ARMOR_STACK));
     assert!(stats_of(&f.world, f.hero).armor > armor_before);
     assert!(stats_of(&f.world, f.hero).hp_regen > regen_before);

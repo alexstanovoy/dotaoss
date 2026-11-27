@@ -126,7 +126,7 @@ impl World {
                 ),
             );
             self.forget_walk(caster);
-            self.refresh_stats_of(caster);
+            self.ensure_stats(caster);
         }
         true
     }
@@ -172,7 +172,7 @@ impl World {
                 transform.pos = landed;
             }
         }
-        self.refresh_stats_of(sven);
+        self.ensure_stats(sven);
         if let Some(target) = attack_target
             && self.alive(target)
             && self.hostile(sven, target)
@@ -278,7 +278,7 @@ impl World {
                     crate::game::Dispel::Buffs,
                     crate::game::DispelPower::Basic,
                 );
-                self.refresh_stats_of(other);
+                self.ensure_stats(other);
             }
             if self.stats.get(other).is_some_and(|s| s.invulnerable) {
                 continue;
@@ -384,7 +384,7 @@ impl World {
                     ),
                 );
             }
-            self.refresh_stats_of(ally);
+            self.ensure_stats(ally);
         }
         true
     }
@@ -401,7 +401,7 @@ impl World {
         let slow_resist_pct = self
             .talented(caster, rules::GODS_STRENGTH_SLOW_RESIST_VALUE, level)
             .int();
-        self.put_modifier(
+        self.put_stat_modifier(
             caster,
             Modifier::new(
                 ModifierKind::StatBuff {
@@ -417,7 +417,6 @@ impl World {
                 Some(rules::GODS_STRENGTH_DURATION_TICKS),
             ),
         );
-        self.refresh_stats_of(caster);
         true
     }
 }

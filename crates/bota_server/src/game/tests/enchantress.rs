@@ -63,7 +63,7 @@ fn enchantress_spawn_stats_and_rabblerouser_innate() {
     // Break disables Rabble-Rouser.
     f.world
         .apply_ability_mod(f.hero, Mk::Broken, Some(f.foe), Ab::ENCHANT, Some(90));
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     assert_eq!(f.world.rabblerouser_amp_bp(neutral, f.foe), 0);
 }
 
@@ -215,7 +215,7 @@ fn enchant_hero_dispel_slow_range_bonus_bkb_and_linkens() {
         Ab::ENCHANT,
         Some(300),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     let ms_before = f.world.stats.get(f.foe).unwrap().move_speed;
     let base_range = f.world.attack_range_against(f.hero, f.foe);
 
@@ -358,7 +358,7 @@ fn sproink_moves_exactly_five_hundred_units_and_can_be_interrupted_by_banish() {
         Ab::BUNNY_HOP,
         Some(30),
     );
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     assert!(f.world.is_out_of_world(f.hero));
     f.step(9);
     assert!(!f.world.push.contains(f.hero));
@@ -434,7 +434,7 @@ fn untouchable_pierces_bkb_and_respects_break() {
         Ab::UNTOUCHABLE,
         Some(300),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     let as_before = f.world.stats.get(f.foe).unwrap().attack_speed;
 
     f.order(
@@ -668,7 +668,7 @@ fn enchant_rejects_overlevel_and_immune_creeps_before_spell_block() {
     set_ench_skills(&mut f, 7, 0, 4, 0, 0);
     f.world
         .apply_ability_mod(creep, Mk::SpellImmunity, Some(creep), Ab::ENCHANT, Some(30));
-    f.world.refresh_stats_of(creep);
+    f.world.ensure_stats(creep);
     f.cast(0, 1, Target::Unit(wire_id(creep)));
     f.step(12);
     assert_eq!(block_cd(&f.world), 0);

@@ -39,7 +39,7 @@ impl World {
         {
             return;
         }
-        self.refresh_stats_of(unit);
+        self.ensure_stats(unit);
         let pct_milli = self.lv(unit, &AGGRANDIZE_V.heal_pct, 0).0;
         if pct_milli <= 0 {
             return;
@@ -125,7 +125,7 @@ impl World {
                     damage_amp_bp: amp,
                 });
                 self.forget_walk(victim);
-                self.refresh_stats_of(victim);
+                self.ensure_stats(victim);
             } else {
                 // Debuff-immune enemies are not pulled, but still take mitigated Magical damage.
                 self.push_spell_hit(Some(caster), Ab::VACUUM, victim, damage, Dk::Magical, amp);
@@ -151,7 +151,7 @@ impl World {
         let dur = self.lv_ticks(caster, &ION_SHELL_V.duration, level).max(1);
         let pulse_dmg = (i64::from(dps) * i64::from(interval) / i64::from(rules::TICKS_PER_SECOND))
             .max(1) as i32;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             uc.target,
             Mk::Periodic {
                 effect: Ef::DARK_SEER_ION_SHELL,
@@ -169,7 +169,6 @@ impl World {
             Ab::ION_SHELL,
             Some(dur),
         );
-        self.refresh_stats_of(uc.target);
         Some(cd)
     }
 
@@ -285,7 +284,7 @@ impl World {
     }
 
     fn apply_surge_haste(&mut self, caster: Entity, ally: Entity, dur: u32) {
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             ally,
             Mk::StatMod {
                 effect: Ef::DARK_SEER_SURGE,
@@ -298,7 +297,6 @@ impl World {
             Ab::SURGE,
             Some(dur),
         );
-        self.refresh_stats_of(ally);
     }
 
     /// Returns recent travel distance (in `Fixed` world units) for Normal Punch charging.
@@ -414,7 +412,7 @@ impl World {
             && !self.is_debuff_immune(on)
             && !self.stats.get(on).is_some_and(|s| s.spell_immune)
         {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 on,
                 Mk::StatMod {
                     effect: Ef::DARK_SEER_NORMAL_PUNCH_STUN,
@@ -427,7 +425,6 @@ impl World {
                 Ab::NORMAL_PUNCH,
                 Some(stun_ticks),
             );
-            self.refresh_stats_of(on);
             if let Some(from) = self.pos(by) {
                 self.push_unit_away(by, on, Ab::NORMAL_PUNCH, from, kb_dist, 9);
             }
@@ -774,7 +771,7 @@ impl World {
                 continue;
             }
             // Wall of Replica has SPELL_IMMUNITY_ENEMIES_YES: slow pierces Debuff Immunity.
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 e,
                 Mk::StatMod {
                     effect: Ef::DARK_SEER_WALL_SLOW,
@@ -790,7 +787,6 @@ impl World {
                 Ab::WALL_OF_REPLICA,
                 Some(wall.slow_ticks),
             );
-            self.refresh_stats_of(e);
             if !wall.replicas.iter().any(|&(v, _)| v == e) {
                 if wall.wall_damage > 0 {
                     self.push_spell_hit(

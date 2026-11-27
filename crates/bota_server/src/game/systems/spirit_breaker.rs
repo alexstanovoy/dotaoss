@@ -125,8 +125,8 @@ impl World {
             let vis_ticks = self.lv_ticks(caster, &data.vision_duration, level).max(2);
             self.add_fow_viewer(side, pos, vis_rad, vis_ticks);
         }
-        self.refresh_stats_of(caster);
-        self.refresh_stats_of(on);
+        self.ensure_stats(caster);
+        self.ensure_stats(on);
         Some(CooldownAdjust::Set(0))
     }
 
@@ -176,13 +176,12 @@ impl World {
         if let Some(t) = prev_target
             && self.entities.contains(t)
         {
-            self.remove_modifiers_where(t, RemovalReason::Replaced, |h| {
+            self.remove_stat_modifiers_where(t, RemovalReason::Replaced, |h| {
                 h.kind.effect_id() == EffectId::CHARGE_OF_DARKNESS_TARGET
                     && h.source == Some(caster)
             });
-            self.refresh_stats_of(t);
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
     }
 
     /// Retargets any active Charge of Darkness aimed at `fallen` to the nearest living enemy unit
@@ -246,7 +245,7 @@ impl World {
                     let vis_ticks = self.lv_ticks(sb, &data.vision_duration, idx).max(2);
                     self.add_fow_viewer(side, pos, vis_rad, vis_ticks);
                 }
-                self.refresh_stats_of(new_t);
+                self.ensure_stats(new_t);
             } else {
                 self.end_charge_of_darkness(sb);
             }
@@ -278,7 +277,7 @@ impl World {
                     )
             });
             if removed > 0 {
-                self.refresh_stats_of(other);
+                self.ensure_stats(other);
             }
         }
     }
@@ -327,7 +326,7 @@ impl World {
                 Some(dur),
             );
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -453,8 +452,8 @@ impl World {
         }
 
         self.on_spirit_breaker_stun(caster, target);
-        self.refresh_stats_of(target);
-        self.refresh_stats_of(caster);
+        self.ensure_stats(target);
+        self.ensure_stats(caster);
     }
 
     /// Innate Empowering Haste (`spirit_breaker_bull_rush`): grants stackable unbounded bonus
@@ -484,7 +483,7 @@ impl World {
             if self.is_charging_of_darkness(caster) {
                 dur = dur.saturating_add(1);
             }
-            self.put_modifier(
+            self.put_stat_modifier(
                 caster,
                 Modifier::new(
                     ModifierKind::StatMod {
@@ -502,7 +501,6 @@ impl World {
                     Some(dur),
                 ),
             );
-            self.refresh_stats_of(caster);
         }
     }
 
@@ -566,8 +564,8 @@ impl World {
                 Some(dur),
             ),
         );
-        self.refresh_stats_of(caster);
-        self.refresh_stats_of(on);
+        self.ensure_stats(caster);
+        self.ensure_stats(on);
         true
     }
 
@@ -821,7 +819,7 @@ impl World {
         {
             delta.move_speed = cur_bonus;
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         idx
     }
 
@@ -880,7 +878,7 @@ impl World {
                 if gb_lvl == 0 {
                     self.on_spirit_breaker_stun(caster, target);
                 }
-                self.refresh_stats_of(target);
+                self.ensure_stats(target);
             }
             self.set_target(caster, target);
             if let Some(orders) = self.orders.get_mut(caster) {
@@ -911,12 +909,11 @@ impl World {
                 h.kind.effect_id() == EffectId::PLANAR_POCKET
             });
             if self.entities.contains(anchor) {
-                self.remove_modifiers_where(anchor, RemovalReason::Replaced, |h| {
+                self.remove_stat_modifiers_where(anchor, RemovalReason::Replaced, |h| {
                     h.kind.effect_id() == EffectId::PLANAR_POCKET_AURA && h.source == Some(caster)
                 });
-                self.refresh_stats_of(anchor);
             }
-            self.refresh_stats_of(caster);
+            self.ensure_stats(caster);
         }
     }
 
@@ -1095,7 +1092,7 @@ impl World {
                     other_kb_mod.cached_radius = Some(-other_kb_dist);
                     self.put_modifier(other, other_kb_mod);
                     self.on_spirit_breaker_stun(caster, other);
-                    self.refresh_stats_of(other);
+                    self.ensure_stats(other);
                 }
             }
         }

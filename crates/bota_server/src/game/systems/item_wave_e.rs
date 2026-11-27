@@ -104,7 +104,7 @@ impl World {
             hero,
             land_tick: self.tick + invuln_ticks,
         });
-        self.refresh_stats_of(hero);
+        self.ensure_stats(hero);
         true
     }
 
@@ -190,7 +190,7 @@ impl World {
             }
             let str_lost = unholy_strength_bonus_str(held_item, ramp_ticks);
             let hp_lost = Fixed::from_int(bota_core::strength_health(str_lost));
-            self.refresh_stats_of(user);
+            self.ensure_stats(user);
             if let Some(pool) = self.health.get_mut(user) {
                 let max_hp = self.stats.get(user).map_or(Fixed::ONE, |s| s.max_hp);
                 pool.hp = (hp_before - hp_lost).max(Fixed::ONE).min(max_hp);
@@ -215,7 +215,7 @@ impl World {
             },
             None,
         );
-        self.refresh_stats_of(user);
+        self.ensure_stats(user);
         true
     }
 
@@ -279,7 +279,7 @@ impl World {
                     }
                 }
                 let hp_before = self.health.get(entity).map_or(Fixed::ONE, |h| h.hp);
-                self.refresh_stats_of(entity);
+                self.ensure_stats(entity);
                 if let Some(pool) = self.health.get_mut(entity) {
                     let max_hp = self.stats.get(entity).map_or(Fixed::ONE, |s| s.max_hp);
                     pool.hp = (hp_before + delta_hp).min(max_hp).max(Fixed::ONE);
@@ -353,7 +353,7 @@ impl World {
                 }
             }
         }
-        self.refresh_stats_of(hero);
+        self.ensure_stats(hero);
     }
 
     pub(crate) fn cast_transmute(&mut self, user: Entity, target: Target, reach: i32) -> bool {
@@ -434,7 +434,7 @@ impl World {
             let gold = bounty.gold.max.max(min_bounty);
             bounty.gold = GoldRange::exactly(gold);
         }
-        self.refresh_stats_of(on);
+        self.ensure_stats(on);
         if let (Some(pool), Some(stats)) = (self.health.get_mut(on), self.stats.get(on)) {
             pool.hp = stats.max_hp;
         }
@@ -709,7 +709,7 @@ impl World {
             return false;
         }
         stack.level = if stack.level <= 1 { 2 } else { 1 };
-        self.refresh_stats_of(user);
+        self.ensure_stats(user);
         true
     }
 

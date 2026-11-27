@@ -89,7 +89,7 @@ impl World {
         } else {
             Some(self.lv_ticks(caster, &data.duration, idx).max(1))
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::ARCTIC_BURN_FLIGHT,
@@ -108,7 +108,6 @@ impl World {
             AbilityId::ARCTIC_BURN,
             dur,
         );
-        self.refresh_stats_of(caster);
         Some(if scepter {
             CooldownAdjust::Set(0)
         } else {
@@ -126,7 +125,7 @@ impl World {
         self.winter_wyvern
             .arctic_burn_hits
             .retain(|&(c, _)| c != caster);
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         if let Some(pos) = self.pos(caster) {
             let r = self.lv_aoe(
                 caster,
@@ -174,7 +173,7 @@ impl World {
 
         // Attach unconditionally: `modifier_suppressed_by_immunity` keeps slow dormant under BKB
         // while Magical periodic ticks still deal BKB-mitigated damage.
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             on,
             ModifierKind::Periodic {
                 effect: EffectId::ARCTIC_BURN_SLOW,
@@ -195,7 +194,6 @@ impl World {
             AbilityId::ARCTIC_BURN,
             Some(dur),
         );
-        self.refresh_stats_of(on);
     }
 
     /// Periodic beat for `EffectId::ARCTIC_BURN_SLOW`: deals `percent_damage`% of current HP per second.
@@ -464,7 +462,7 @@ impl World {
         .max(1) as i32;
 
         self.cancel_action(on);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             on,
             ModifierKind::Periodic {
                 effect: EffectId::COLD_EMBRACE,
@@ -482,7 +480,6 @@ impl World {
             AbilityId::COLD_EMBRACE,
             Some(dur),
         );
-        self.refresh_stats_of(on);
         true
     }
 
@@ -535,7 +532,7 @@ impl World {
         let dmg_pct = self.lv_int(caster, &data.damage_buff_pct, 0);
         let dur = self.lv_ticks(caster, &data.damage_buff_duration, 0);
         if dmg_pct > 0 && dur > 0 {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 unit,
                 ModifierKind::StatMod {
                     effect: EffectId::COLD_EMBRACE_DAMAGE_BUFF,
@@ -551,7 +548,6 @@ impl World {
                 AbilityId::COLD_EMBRACE,
                 Some(dur),
             );
-            self.refresh_stats_of(unit);
         }
     }
 
@@ -605,8 +601,7 @@ impl World {
             Some(dur_ticks),
         );
         curse.cached_radius = Some(idx as i32);
-        self.put_modifier(on, curse);
-        self.refresh_stats_of(on);
+        self.put_stat_modifier(on, curse);
         self.apply_winters_curse_taunt_aura(on, caster, idx);
         true
     }
@@ -678,7 +673,7 @@ impl World {
             if self.target_of(ally) != Some(cursed) {
                 self.set_target(ally, cursed);
             }
-            self.refresh_stats_of(ally);
+            self.ensure_stats(ally);
         }
     }
 
@@ -944,7 +939,7 @@ impl World {
             None,
         );
         self.sync_shard_abilities();
-        self.refresh_stats_of(hero);
+        self.ensure_stats(hero);
     }
 
     /// Cleans Winter Wyvern runtime state on Death, Reincarnation, Reset, or Despawn.
@@ -969,10 +964,9 @@ impl World {
             })
             .collect();
         for u in taunted {
-            self.remove_modifiers_where(u, RemovalReason::Teardown, |h| {
+            self.remove_stat_modifiers_where(u, RemovalReason::Teardown, |h| {
                 h.kind.effect_id() == EffectId::WINTERS_CURSE_TAUNT && h.source == Some(entity)
             });
-            self.refresh_stats_of(u);
         }
         if full {
             self.winter_wyvern.edda_granted.retain(|&e| e != entity);

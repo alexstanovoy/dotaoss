@@ -246,7 +246,7 @@ impl World {
         amp: i32,
     ) {
         self.push_spell_hit(Some(caster), Ab::LASER, victim, hit_dmg, Dk::Pure, amp);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             Mk::StatMod {
                 effect: Ef::TINKER_LASER_BLIND,
@@ -262,7 +262,6 @@ impl World {
             Ab::LASER,
             Some(blind_ticks),
         );
-        self.refresh_stats_of(victim);
     }
 
     fn apply_shrink_ray(&mut self, caster: Entity, target: Entity, level: usize) {
@@ -465,7 +464,7 @@ impl World {
             &TINKER_WARP_GRENADE_V.movement_slow_pct,
             usize::from(warp.level),
         );
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             target,
             Mk::StatMod {
                 effect: Ef::TINKER_WARP_GRENADE,
@@ -481,7 +480,6 @@ impl World {
             Ab::WARP_GRENADE,
             Some(warp.duration),
         );
-        self.refresh_stats_of(target);
     }
 
     fn displace_warp_target(&mut self, target: Entity, at: Vec2, warp: WarpFlare) {
@@ -1062,7 +1060,7 @@ impl World {
                     },
                 );
             }
-            self.refresh_stats_of(turret);
+            self.ensure_stats(turret);
             self.fill_pools(turret);
             self.tinker.turrets.push(DeployedTurret {
                 unit: turret,

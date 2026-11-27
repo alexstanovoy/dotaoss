@@ -57,7 +57,7 @@ fn void_spirit_spawn_stats_and_intrinsic_edge_innate() {
         Ab::AETHER_REMNANT,
         Some(90),
     );
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     let broken = f.world.stats.get(f.hero).copied().unwrap();
     assert_eq!(s1.armor, broken.armor);
     assert_eq!(s1.magic_resist_bp, broken.magic_resist_bp);
@@ -492,7 +492,7 @@ fn astral_step_rolls_a_critical_attack_with_item_potency_and_no_cleave() {
         1,
         crate::game::ItemStack::bought(ItemId::BATTLE_FURY, SlotId(0), 0).unwrap(),
     );
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     let stats = f.world.stats.get_mut(f.hero).unwrap();
     stats.damage = 100;
     stats.damage_spread = 0;
@@ -530,7 +530,7 @@ fn resisted_aether_pull_ends_at_clear_ground_when_its_modifier_expires() {
     });
     f.world.applied.insert(f.foe, applied);
     f.world.set_order(f.foe, crate::game::UnitOrder::Hold);
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     let point = f.mid + Vec2::from_ints(200, 0);
     assert!(f.world.cast_aether_remnant(f.hero, 3, eastward(point)));
     for _ in 0..30 {

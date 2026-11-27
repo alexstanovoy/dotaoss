@@ -178,14 +178,13 @@ impl World {
                 amp,
             );
             if !self.is_debuff_immune(enemy) && slow_ticks > 0 {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     enemy,
                     slow_mod,
                     Some(caster),
                     Ab::EARTHSHOCK,
                     Some(slow_ticks),
                 );
-                self.refresh_stats_of(enemy);
             }
             if shard_swipes > 0 && has_swipes && self.proc_target(caster, enemy) {
                 self.apply_fury_swipes_stacks(caster, enemy, shard_swipes as u16);
@@ -202,7 +201,7 @@ impl World {
             .lv_int(caster, &URSA_OVERPOWER_V.max_attacks, lvl)
             .clamp(1, i32::from(u16::MAX)) as u16;
         let dur = self.lv_ticks(caster, &URSA_OVERPOWER_V.ability_duration, lvl);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::Stacks {
                 effect: Ef::OVERPOWER,
@@ -215,7 +214,6 @@ impl World {
             Ab::OVERPOWER,
             Some(dur),
         );
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -235,10 +233,9 @@ impl World {
             })
         });
         if remaining == Some(0) {
-            self.remove_modifiers_where(attacker, RemovalReason::Consumed, |h| {
+            self.remove_stat_modifiers_where(attacker, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == Ef::OVERPOWER
             });
-            self.refresh_stats_of(attacker);
         }
     }
 
@@ -366,7 +363,7 @@ impl World {
         let dmg_red = self.lv_int(caster, &URSA_ENRAGE_V.damage_reduction, lvl);
         let status_res = self.lv_int(caster, &URSA_ENRAGE_V.status_resistance, lvl);
         let dur = self.lv_ticks(caster, &URSA_ENRAGE_V.duration, lvl);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::URSA_ENRAGE,
@@ -383,7 +380,6 @@ impl World {
             Ab::URSA_ENRAGE,
             Some(dur),
         );
-        self.refresh_stats_of(caster);
         true
     }
 

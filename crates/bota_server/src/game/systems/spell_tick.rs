@@ -310,9 +310,10 @@ impl World {
     pub(super) fn tick_purges(&mut self) {
         let entities = self.take_entity_snapshot();
         for on in entities.iter().copied() {
-            let Some(on_it) = self.modifiers.get_mut(on) else {
+            let Some(on_it) = self.modifiers.get_mut_untracked(on) else {
                 continue;
             };
+            let mut changed = false;
             for held in on_it.0.iter_mut() {
                 let (
                     ModifierKind::Spell {
@@ -341,7 +342,12 @@ impl World {
                 let seconds_left = (left - 1) / rules::TICKS_PER_SECOND + 1;
                 let seconds_in = (ms as u32).div_ceil(1000).saturating_sub(seconds_left);
                 let fallen = start_pct as u32 * seconds_in / rate as u32;
-                *amount = (start_pct as u32).saturating_sub(fallen) as u16;
+                let next = (start_pct as u32).saturating_sub(fallen) as u16;
+                changed |= *amount != next;
+                *amount = next;
+            }
+            if changed {
+                self.modifiers.mark_changed(on);
             }
         }
         self.recycle_entity_snapshot(entities);

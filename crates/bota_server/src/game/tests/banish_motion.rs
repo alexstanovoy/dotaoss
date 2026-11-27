@@ -23,7 +23,7 @@ fn give_item(fx: &mut HeroTestFixture, unit: crate::game::Entity, item: ItemId) 
         .position(Option::is_none)
         .expect("free inventory slot");
     bag.slots[slot] = Some(stack);
-    fx.world.refresh_stats_of(unit);
+    fx.world.ensure_stats(unit);
     slot
 }
 
@@ -220,7 +220,7 @@ fn slark_pounce_leash_clamps_normal_walk_but_breaks_on_cross_map_displacement() 
     let leash = crate::game::SlarkState::pounce_leash_mod(anchor);
     fx.world
         .apply_ability_mod(fx.foe, leash, Some(fx.hero), AbilityId::POUNCE, Some(120));
-    fx.world.refresh_stats_of(fx.foe);
+    fx.world.ensure_stats(fx.foe);
 
     // Normal walking away from the anchor must clamp at leash_radius (400u) and keep the leash.
     let walk_dest = anchor + Vec2::from_ints(1500, 0);

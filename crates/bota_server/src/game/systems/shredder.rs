@@ -203,7 +203,7 @@ impl World {
         for enemy in enemies {
             if self.is_hero(enemy) {
                 let delta = self.whirling_death_stat_delta(enemy, stat_pct, stat_univ);
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     enemy,
                     ModifierKind::StatMod {
                         effect: EffectId::WHIRLING_DEATH_DEBUFF,
@@ -216,7 +216,6 @@ impl World {
                     AbilityId::WHIRLING_DEATH,
                     Some(dur_ticks),
                 );
-                self.refresh_stats_of(enemy);
             }
             if !self.is_debuff_immune(enemy) {
                 self.push_spell_hit(
@@ -304,7 +303,7 @@ impl World {
             t.facing = facing_towards(origin, end);
         }
         if self.clear_timber_pull(caster, RemovalReason::Replaced) {
-            self.refresh_stats_of(caster);
+            self.ensure_stats(caster);
         }
         self.shredder.chains.retain(|c| c.caster != caster);
         self.shredder.chains.push(TimberChainFlight {
@@ -917,7 +916,7 @@ impl World {
             burn.ticks_left = Some(cone.linger_ticks);
             return;
         }
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             enemy,
             ModifierKind::Periodic {
                 effect: EffectId::FLAMETHROWER_DAMAGE,
@@ -938,7 +937,6 @@ impl World {
             AbilityId::FLAMETHROWER,
             Some(cone.linger_ticks),
         );
-        self.refresh_stats_of(enemy);
     }
 
     fn burn_building(&mut self, cone: &mut FlamethrowerCone, building: Entity) {
@@ -1137,7 +1135,7 @@ impl World {
                 });
         let steps = missing_pct / slow_hp_step.max(1);
         let slow = (steps * slow_per_step).clamp(0, 100) as i16;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             enemy,
             ModifierKind::StatMod {
                 effect: EffectId::CHAKRAM_DEBUFF,
@@ -1153,6 +1151,5 @@ impl World {
             AbilityId::CHAKRAM,
             Some(dur_ticks),
         );
-        self.refresh_stats_of(enemy);
     }
 }

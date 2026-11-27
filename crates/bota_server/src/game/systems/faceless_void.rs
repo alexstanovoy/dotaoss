@@ -301,7 +301,7 @@ impl World {
             grant_reverse,
             reverse,
         });
-        self.refresh_stats_of(fv);
+        self.ensure_stats(fv);
     }
 
     /// W — Time Dilation: slows enemy ability cooldown recovery and deals Magical DoT + MS/AS
@@ -341,8 +341,13 @@ impl World {
                 },
                 flags: ModFlags::NONE,
             };
-            self.apply_ability_mod(fv, self_buff, Some(fv), Ab::TIME_DILATION, Some(params.dur));
-            self.refresh_stats_of(fv);
+            self.apply_ability_stat_mod(
+                fv,
+                self_buff,
+                Some(fv),
+                Ab::TIME_DILATION,
+                Some(params.dur),
+            );
         }
         true
     }
@@ -390,7 +395,7 @@ impl World {
             params,
             accum: 0,
         });
-        self.refresh_stats_of(target);
+        self.ensure_stats(target);
         stacks
     }
 
@@ -521,8 +526,7 @@ impl World {
             } else {
                 freeze
             };
-            self.apply_ability_mod(u, kind, Some(dome.caster), Ab::CHRONOSPHERE, Some(2));
-            self.refresh_stats_of(u);
+            self.apply_ability_stat_mod(u, kind, Some(dome.caster), Ab::CHRONOSPHERE, Some(2));
         }
     }
 
@@ -610,7 +614,7 @@ impl World {
         if bonus_dmg > 0 {
             self.push_piercing_spell_hit(Some(by), Ab::TIME_LOCK, on, bonus_dmg, Dk::Magical, amp);
         }
-        self.refresh_stats_of(on);
+        self.ensure_stats(on);
 
         if self.faceless_void.delayed_locks.len() >= MAX_DELAYED_TIME_LOCKS {
             self.faceless_void.delayed_locks.remove(0);
@@ -730,10 +734,9 @@ impl World {
         if let Some(tr) = self.transform.get_mut(dash.unit) {
             tr.pos = land;
         }
-        self.remove_modifiers_where(dash.unit, RemovalReason::Expired, |h| {
+        self.remove_stat_modifiers_where(dash.unit, RemovalReason::Expired, |h| {
             h.kind.effect_id() == Ef::TIME_WALK
         });
-        self.refresh_stats_of(dash.unit);
         if dash.reverse {
             return;
         }

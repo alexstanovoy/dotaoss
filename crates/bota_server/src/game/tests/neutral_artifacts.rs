@@ -1334,7 +1334,7 @@ fn mind_breaker_silence_ticks(
     if curio {
         world.neutral_items_rt.curio_boost.push((RADIANT, 30));
     }
-    world.refresh_stats_of(attacker);
+    world.ensure_stats(attacker);
     let mut attack = crate::game::InstantAttackSpec::with_procs(attacker, victim);
     attack.can_miss = false;
     attack.item_potency = potency;

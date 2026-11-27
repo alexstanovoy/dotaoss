@@ -308,8 +308,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(on, debuff, Some(caster), Ab::ENCHANT, Some(duration));
-        self.refresh_stats_of(on);
+        self.apply_ability_stat_mod(on, debuff, Some(caster), Ab::ENCHANT, Some(duration));
     }
 
     fn evict_excess_enchanted_creeps(&mut self, c: Entity, creep: Entity, max_creeps: usize) {
@@ -389,8 +388,7 @@ impl World {
             flags: ModFlags::NONE,
         };
         self.apply_ability_mod(creep, buff, Some(c), Ab::ENCHANT, Some(dom_dur));
-        self.apply_ability_mod(creep, Mk::TimedLife, Some(c), Ab::ENCHANT, Some(dom_dur));
-        self.refresh_stats_of(creep);
+        self.apply_ability_stat_mod(creep, Mk::TimedLife, Some(c), Ab::ENCHANT, Some(dom_dur));
         if let (Some(h), Some(s)) = (self.health.get_mut(creep), self.stats.get(creep)) {
             h.hp = (hp_before + Fixed::from_int(bonus_hp - previous_bonus))
                 .clamp(Fixed::from_int(1), s.max_hp);
@@ -474,8 +472,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(c, buff, Some(c), Ab::NATURES_ATTENDANTS, Some(dur));
-        self.refresh_stats_of(c);
+        self.apply_ability_stat_mod(c, buff, Some(c), Ab::NATURES_ATTENDANTS, Some(dur));
 
         self.enchantress.attendants.retain(|a| a.owner != c);
         if self.enchantress.attendants.len() >= MAX_ATTENDANTS_CLOUDS {
@@ -645,14 +642,13 @@ impl World {
             delta: StatDelta::ZERO,
             flags: ModFlags::ROOTED,
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             uc.target,
             root,
             Some(c),
             Ab::LITTLE_FRIENDS,
             Some(root_ticks),
         );
-        self.refresh_stats_of(uc.target);
         self.frenzy_little_friends_creeps(c, uc.target, creeps);
         true
     }
@@ -678,8 +674,7 @@ impl World {
                 let evicted = self.enchantress.little_friends.remove(0);
                 self.end_little_friend(evicted);
             }
-            self.apply_ability_mod(creep, frenzy, Some(c), Ab::LITTLE_FRIENDS, Some(dur));
-            self.refresh_stats_of(creep);
+            self.apply_ability_stat_mod(creep, frenzy, Some(c), Ab::LITTLE_FRIENDS, Some(dur));
             let last_seen = self
                 .can_see_of(creep, target)
                 .then(|| self.pos(target))
@@ -727,10 +722,9 @@ impl World {
             action.orb = None;
             action.attack_cooldown = 0;
         }
-        self.remove_modifiers_where(order.creep, RemovalReason::Teardown, |m| {
+        self.remove_stat_modifiers_where(order.creep, RemovalReason::Teardown, |m| {
             m.source == Some(order.owner) && m.kind.effect_id() == Ef::LITTLE_FRIENDS
         });
-        self.refresh_stats_of(order.creep);
         self.forget_walk(order.creep);
     }
 
@@ -762,8 +756,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(attacker, debuff, Some(target), Ab::UNTOUCHABLE, Some(dur));
-        self.refresh_stats_of(attacker);
+        self.apply_ability_stat_mod(attacker, debuff, Some(target), Ab::UNTOUCHABLE, Some(dur));
     }
 
     /// Bonus attack range for Enchantress and her enchanted creeps against an Enchant-slowed hero.

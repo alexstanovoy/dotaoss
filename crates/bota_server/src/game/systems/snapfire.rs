@@ -154,7 +154,7 @@ impl World {
                         Some(shard_stun_ticks),
                     );
                 }
-                self.refresh_stats_of(v);
+                self.ensure_stats(v);
 
                 if point_blank && shard_kb_dist > 0 && shard_kb_ticks > 0 {
                     self.push_unit_away(
@@ -326,7 +326,7 @@ impl World {
             .lv_int(caster, &LIL_SHREDDER_V.extra_targets, level)
             .clamp(0, 8) as u8;
 
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::SNAPFIRE_LIL_SHREDDER_BUFF,
@@ -343,7 +343,6 @@ impl World {
             Ab::LIL_SHREDDER,
             Some(dur),
         );
-        self.refresh_stats_of(caster);
 
         self.snapfire.shredders.retain(|s| s.owner != caster);
         if self.snapfire.shredders.len() >= MAX_SHREDDERS {
@@ -381,10 +380,9 @@ impl World {
             st.base_damage + (i64::from(raw_attack_damage) * i64::from(st.damage_pct) / 100) as i32;
         if st.attacks_left <= 1 {
             self.snapfire.shredders.remove(idx);
-            self.remove_modifiers_where(attacker, RemovalReason::Consumed, |h| {
+            self.remove_stat_modifiers_where(attacker, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == Ef::SNAPFIRE_LIL_SHREDDER_BUFF
             });
-            self.refresh_stats_of(attacker);
         } else {
             self.snapfire.shredders[idx].attacks_left -= 1;
         }
@@ -471,7 +469,7 @@ impl World {
                 .unwrap_or(0)
         });
         let next_stacks = prev.saturating_add(1).min(20);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             on,
             Mk::Stacks {
                 effect: Ef::SNAPFIRE_LIL_SHREDDER_DEBUFF,
@@ -487,7 +485,6 @@ impl World {
             Ab::LIL_SHREDDER,
             Some(armor_ticks),
         );
-        self.refresh_stats_of(on);
     }
 
     /// D — Gobble Up (Scepter-granted): swallows a friendly hero (non-self) or any creep within
@@ -544,8 +541,8 @@ impl World {
             Some(belly_ticks),
         );
         self.forget_walk(on);
-        self.refresh_stats_of(on);
-        self.refresh_stats_of(caster);
+        self.ensure_stats(on);
+        self.ensure_stats(caster);
 
         if self.snapfire.gobbles.len() >= MAX_GOBBLES {
             let evicted = self.snapfire.gobbles.remove(0);
@@ -869,14 +866,13 @@ impl World {
                         && !self.is_debuff_immune(v)
                         && !self.stats.get(v).is_some_and(|s| s.spell_immune)
                     {
-                        self.apply_ability_mod(
+                        self.apply_ability_stat_mod(
                             v,
                             Mk::Stunned,
                             Some(hop.caster),
                             Ab::FIRESNAP_COOKIE,
                             Some(hop.stun_ticks),
                         );
-                        self.refresh_stats_of(v);
                     }
                 }
                 if hop.shard_glob {
@@ -986,7 +982,7 @@ impl World {
             if let Some(t) = self.transform.get_mut(unit) {
                 t.pos = clamp_to_map(at);
             }
-            self.refresh_stats_of(unit);
+            self.ensure_stats(unit);
         }
     }
 
@@ -1033,8 +1029,13 @@ impl World {
                 && !self.is_debuff_immune(v)
                 && !self.stats.get(v).is_some_and(|s| s.spell_immune)
             {
-                self.apply_ability_mod(v, Mk::Stunned, Some(g.owner), ability, Some(g.stun_ticks));
-                self.refresh_stats_of(v);
+                self.apply_ability_stat_mod(
+                    v,
+                    Mk::Stunned,
+                    Some(g.owner),
+                    ability,
+                    Some(g.stun_ticks),
+                );
             }
         }
         let pulse_dmg = (i64::from(g.burn_dps) * i64::from(g.burn_interval)

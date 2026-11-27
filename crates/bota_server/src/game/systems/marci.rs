@@ -348,14 +348,13 @@ impl World {
             flags: ModFlags::NONE,
         };
         self.start_bodyguard_barrier(marci, uc.target, lvl, dur);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             uc.target,
             guarded,
             Some(marci),
             Ab::MARCI_BODYGUARD,
             Some(dur),
         );
-        self.refresh_stats_of(uc.target);
         true
     }
 
@@ -406,7 +405,7 @@ impl World {
                     && modifier.source == Some(pool.caster)
             });
         }
-        self.refresh_stats_of(pool.ally);
+        self.ensure_stats(pool.ally);
     }
 
     /// Innate — Special Delivery: instantly summons Marci's living courier to her position,
@@ -480,7 +479,7 @@ impl World {
             last_hit_tick: 0,
             cd_until: 0,
         });
-        self.refresh_stats_of(marci);
+        self.ensure_stats(marci);
         true
     }
 
@@ -496,8 +495,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(unit, flurry, Some(unit), Ab::MARCI_UNLEASH, Some(duration));
-        self.refresh_stats_of(unit);
+        self.apply_ability_stat_mod(unit, flurry, Some(unit), Ab::MARCI_UNLEASH, Some(duration));
     }
 
     fn emit_unleash_pulse(&mut self, marci: Entity, lvl: usize, center: Vec2) {
@@ -539,7 +537,7 @@ impl World {
                 self.apply_ability_mod(v, sil, Some(marci), Ab::MARCI_UNLEASH, Some(silence_dur));
             }
             self.push_piercing_spell_hit(Some(marci), Ab::MARCI_UNLEASH, v, dmg, Dk::Magical, amp);
-            self.refresh_stats_of(v);
+            self.ensure_stats(v);
         }
     }
 
@@ -558,8 +556,7 @@ impl World {
             delta: StatDelta::ZERO,
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(unit, cd_mod, Some(unit), Ab::MARCI_UNLEASH, Some(cd_ticks));
-        self.refresh_stats_of(unit);
+        self.apply_ability_stat_mod(unit, cd_mod, Some(unit), Ab::MARCI_UNLEASH, Some(cd_ticks));
         cd_until
     }
 
@@ -643,7 +640,7 @@ impl World {
                 Dk::Magical,
                 data.damage_amp_bp,
             );
-            self.refresh_stats_of(target);
+            self.ensure_stats(target);
         }
     }
 
@@ -662,24 +659,22 @@ impl World {
             flags: ModFlags::NONE,
         };
         if self.team.get(caster) == self.team.get(anchor) {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 anchor,
                 ms_mod,
                 Some(caster),
                 Ab::MARCI_REBOUND,
                 Some(buff_dur),
             );
-            self.refresh_stats_of(anchor);
         }
         if self.has_shard(caster) {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 caster,
                 ms_mod,
                 Some(caster),
                 Ab::MARCI_REBOUND,
                 Some(buff_dur),
             );
-            self.refresh_stats_of(caster);
         }
     }
 
@@ -724,13 +719,12 @@ impl World {
     }
 
     fn clear_unleash_flurry(&mut self, unit: Entity) {
-        self.remove_modifiers_where(unit, RemovalReason::Expired, |held| {
+        self.remove_stat_modifiers_where(unit, RemovalReason::Expired, |held| {
             matches!(
                 held.kind.effect_id(),
                 Ef::MARCI_UNLEASH | Ef::MARCI_UNLEASH_FLURRY | Ef::MARCI_UNLEASH_FLURRY_CD
             )
         });
-        self.refresh_stats_of(unit);
     }
 
     pub(super) fn unleash_recovering(&self, unit: Entity) -> bool {
@@ -770,8 +764,13 @@ impl World {
                 },
                 flags: ModFlags::NONE,
             };
-            self.apply_ability_mod(on, slow_mod, Some(by), Ab::MARCI_UNLEASH, Some(debuff_dur));
-            self.refresh_stats_of(on);
+            self.apply_ability_stat_mod(
+                on,
+                slow_mod,
+                Some(by),
+                Ab::MARCI_UNLEASH,
+                Some(debuff_dur),
+            );
         }
         let next_charges = st.charges_left - 1;
         self.marci.unleashes[pos].charges_left = next_charges;

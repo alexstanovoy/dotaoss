@@ -208,7 +208,7 @@ fn slark_pounce_latch_radius_includes_target_bound_radius() {
         f.foe,
         Modifier::new(ModifierKind::Rooted, Some(f.hero), None, Some(60)),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
 
     assert!(f.world.cast_pounce(f.hero, 3).is_some());
     // Prevent auto-acquire from walking Slark sideways off the leap line.
@@ -216,7 +216,7 @@ fn slark_pounce_latch_radius_includes_target_bound_radius() {
         f.hero,
         Modifier::new(ModifierKind::Rooted, Some(f.foe), None, Some(60)),
     );
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     f.step(15);
     assert!(
         f.has_modifier(f.foe, |m| matches!(
@@ -236,14 +236,14 @@ fn slark_pounce_latch_radius_includes_target_bound_radius() {
         f2.foe,
         Modifier::new(ModifierKind::Rooted, Some(f2.hero), None, Some(60)),
     );
-    f2.world.refresh_stats_of(f2.foe);
+    f2.world.ensure_stats(f2.foe);
 
     assert!(f2.world.cast_pounce(f2.hero, 3).is_some());
     f2.world.put_modifier(
         f2.hero,
         Modifier::new(ModifierKind::Rooted, Some(f2.foe), None, Some(60)),
     );
-    f2.world.refresh_stats_of(f2.hero);
+    f2.world.ensure_stats(f2.hero);
     f2.step(25);
     assert_eq!(
         f2.world.pos(f2.foe),
@@ -322,7 +322,7 @@ fn slark_saltwater_shiv_manual_autocast_stacking_and_basic_dispel() {
 
     // 3. Basic dispel removes enemy debuff.
     f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Basic);
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     assert_eq!(stats_of(&f.world, f.foe).move_speed.to_int(), foe_ms_base);
 }
 
@@ -340,7 +340,7 @@ fn slark_essence_shift_innate_drains_pierces_bkb_breaks_and_steals_permanent_agi
         f.foe,
         Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(120)),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
 
     f.order(
         0,
@@ -384,7 +384,7 @@ fn slark_essence_shift_innate_drains_pierces_bkb_breaks_and_steals_permanent_agi
         f.hero,
         Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(60)),
     );
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     f.step(30);
     let stacks_after_break = f
         .world
@@ -616,7 +616,7 @@ fn slark_saltwater_shiv_direct_cast_routes_through_unit_target_pipeline_and_char
             Some(30),
         ),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     assert!(
         !f.world
             .cast_saltwater_shiv(f.hero, 3, Target::Unit(wire_id(f.foe))),

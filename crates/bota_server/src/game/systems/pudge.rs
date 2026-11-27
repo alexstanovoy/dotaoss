@@ -202,7 +202,7 @@ impl World {
                 transform.pos = pudge_pos;
             }
             self.forget_walk(on);
-            self.refresh_stats_of(on);
+            self.ensure_stats(on);
             return Some(crate::game::CooldownAdjust::Halve);
         }
 
@@ -296,7 +296,7 @@ impl World {
             }
             self.forget_walk(unit);
         }
-        self.refresh_stats_of(unit);
+        self.ensure_stats(unit);
     }
 
     /// One bite of a dismember of `level` (from zero) that bites `bites`

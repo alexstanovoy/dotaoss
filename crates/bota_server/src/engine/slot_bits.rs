@@ -59,7 +59,6 @@ impl SlotBits {
         self.len
     }
 
-    #[cfg(test)]
     pub(crate) fn contains(&self, slot: Index) -> bool {
         let slot = slot.0 as usize;
         self.words

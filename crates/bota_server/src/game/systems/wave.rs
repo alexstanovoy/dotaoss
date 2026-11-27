@@ -261,7 +261,7 @@ impl World {
                 }
             };
             if has_off_lane_chase {
-                self.refresh_stats_of(entity);
+                self.ensure_stats(entity);
             }
             let Some(going) = going else {
                 continue;

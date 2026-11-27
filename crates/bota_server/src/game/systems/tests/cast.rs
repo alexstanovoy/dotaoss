@@ -230,7 +230,7 @@ fn soulbind_skips_invulnerable_partner() {
             Some(30),
         ),
     );
-    f.world.refresh_stats_of(partner);
+    f.world.ensure_stats(partner);
     f.world
         .with_soulbind_copy(f.hero, target, |_, _| panic!("invulnerable partner"));
 }

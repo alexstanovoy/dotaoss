@@ -644,13 +644,13 @@ fn glaives_intelligence_activates_as_a_pair_and_each_hit_expires_independently()
         f.foe,
         Modifier::new(ModifierKind::SpellImmunity, None, None, Some(8)),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     assert_eq!([intelligence(&f, f.hero), intelligence(&f, f.foe)], before);
     f.world
         .remove_modifiers_where(f.foe, RemovalReason::Consumed, |held| {
             held.kind == ModifierKind::SpellImmunity
         });
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     assert_eq!(
         [intelligence(&f, f.hero), intelligence(&f, f.foe)],
         [before[0] + 2, before[1] - 2]
@@ -680,7 +680,7 @@ fn activate_black_king_bar(f: &mut HeroTestFixture, target: Entity) {
     give_item_key(&mut f.world, target, 0, "item_black_king_bar");
     f.world.fill_pools(target);
     assert!(f.world.begin_item(target, 0, Target::None));
-    f.world.refresh_stats_of(target);
+    f.world.ensure_stats(target);
     assert!(f.world.is_debuff_immune(target));
 }
 

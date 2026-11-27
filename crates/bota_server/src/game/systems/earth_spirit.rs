@@ -260,7 +260,7 @@ impl World {
             return;
         }
         let duration = self.lv_ticks(caster, &EARTH_SPIRIT_STONE_CALLER_V.buff_duration, 0);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::STONE_CALLER_BUFF,
@@ -273,7 +273,6 @@ impl World {
             AbilityId::STONE_CALLER,
             Some(duration),
         );
-        self.refresh_stats_of(caster);
     }
 
     /// D (Innate) — Stone Remnant: spends 1 charge to place an invulnerable Stone Remnant.
@@ -321,7 +320,7 @@ impl World {
             magnetized: false,
             explosion_left: 0,
         });
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -571,8 +570,7 @@ impl World {
             .filter(|&e| e != victim && self.alive(e) && self.is_magnetized_by(e, caster))
             .collect();
         for other in others {
-            self.apply_ability_mod(other, kind, Some(caster), ability, Some(ticks));
-            self.refresh_stats_of(other);
+            self.apply_ability_stat_mod(other, kind, Some(caster), ability, Some(ticks));
         }
     }
 
@@ -593,14 +591,13 @@ impl World {
             flags: ModFlags::NONE,
             stackable: false,
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             slow_mod,
             Some(caster),
             AbilityId::BOULDER_SMASH,
             Some(slow_ticks),
         );
-        self.refresh_stats_of(victim);
         self.propagate_to_magnetized(
             caster,
             victim,
@@ -618,14 +615,13 @@ impl World {
             flags: ModFlags::SILENCED,
             stackable: false,
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             sil_mod,
             Some(caster),
             AbilityId::GEOMAGNETIC_GRIP,
             Some(silence_ticks),
         );
-        self.refresh_stats_of(victim);
         self.propagate_to_magnetized(
             caster,
             victim,
@@ -884,7 +880,7 @@ impl World {
         self.earth_spirit
             .petrifies
             .push(self.petrify_shatter(caster, unit.entity));
-        self.refresh_stats_of(unit.entity);
+        self.ensure_stats(unit.entity);
     }
 
     pub(crate) fn finish_petrify(&mut self, target: Entity, expired: bool) {
@@ -914,7 +910,7 @@ impl World {
 
     fn land_after_petrify(&mut self, unit: Entity) {
         self.replace_earth_spirit_motion(None, Some(unit));
-        self.refresh_stats_of(unit);
+        self.ensure_stats(unit);
         self.land_earth_spirit_unit(Some(unit));
     }
 
@@ -1030,10 +1026,9 @@ impl World {
     }
 
     fn finish_earth_spirit_roll(&mut self, caster: Entity) {
-        self.remove_modifiers_where(caster, RemovalReason::Teardown, |h| {
+        self.remove_stat_modifiers_where(caster, RemovalReason::Teardown, |h| {
             h.kind.effect_id() == EffectId::ROLLING_BOULDER_CASTER
         });
-        self.refresh_stats_of(caster);
         self.land_earth_spirit_unit(Some(caster));
     }
 
@@ -1237,7 +1232,7 @@ impl World {
     }
 
     fn start_rolling_boulder_travel(&mut self, caster: Entity) {
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::ROLLING_BOULDER_CASTER,
@@ -1250,7 +1245,6 @@ impl World {
             AbilityId::ROLLING_BOULDER,
             None,
         );
-        self.refresh_stats_of(caster);
     }
 
     fn hit_rolling_boulder_enemies(&mut self, roll: &mut RollingBoulderState, at: Vec2) -> bool {
@@ -1268,14 +1262,13 @@ impl World {
                 roll.damage_amp_bp,
             );
             if self.is_hero(enemy) {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     enemy,
                     ModifierKind::Stunned,
                     Some(roll.caster),
                     AbilityId::ROLLING_BOULDER,
                     Some(roll.stun_ticks),
                 );
-                self.refresh_stats_of(enemy);
                 return true;
             }
         }

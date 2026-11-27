@@ -703,7 +703,7 @@ fn holy_locket_restores_cycloned_and_astraled_allies() {
         let (mut world, user, ally, _) = three_heroes(200, 1800);
         let effect = modifier.effect_id();
         put_on(&mut world, ally, modifier, 60);
-        world.refresh_stats_of(ally);
+        world.ensure_stats(ally);
         let stats = world.stats.get(ally).expect("ally stats");
         assert!(stats.invulnerable);
         assert_eq!(stats.cyclone, effect == EffectId::CYCLONE);

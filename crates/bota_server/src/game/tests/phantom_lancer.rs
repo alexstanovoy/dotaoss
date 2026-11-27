@@ -222,7 +222,7 @@ fn doppelganger_dispels_banishes_shuffles_and_spawns_two_distinct_illusions() {
         flags: bota_core::ModFlags::NONE,
     };
     super::support::put_from(&mut fx.world, fx.hero, debuff, fx.foe, 90);
-    fx.world.refresh_stats_of(fx.hero);
+    fx.world.ensure_stats(fx.hero);
 
     fx.cast(0, DOPPELGANGER, Target::Pos(target_pos));
     fx.step(10);

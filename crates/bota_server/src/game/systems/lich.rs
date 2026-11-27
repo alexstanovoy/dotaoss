@@ -185,8 +185,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(on, kind, Some(caster), AbilityId::FROST_SHIELD, Some(dur));
-        self.refresh_stats_of(on);
+        self.apply_ability_stat_mod(on, kind, Some(caster), AbilityId::FROST_SHIELD, Some(dur));
         Some(cd)
     }
 

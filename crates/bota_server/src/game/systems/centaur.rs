@@ -48,7 +48,7 @@ impl World {
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::HOOF_STOMP_WINDUP,
@@ -61,7 +61,6 @@ impl World {
             Ab::HOOF_STOMP,
             Some(u32::from(windup_ticks)),
         );
-        self.refresh_stats_of(caster);
 
         self.centaur.stomps.retain(|s| s.owner != caster);
         if self.centaur.stomps.len() >= MAX_HOOF_STOMPS {
@@ -151,7 +150,7 @@ impl World {
                 .min(shard_max_stacks);
             let str_per_stack = ((i64::from(total_str) * i64::from(shard_str_pct)) / 100)
                 .clamp(1, i64::from(i16::MAX)) as i16;
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 caster,
                 Mk::Stacks {
                     effect: Ef::DOUBLE_EDGE_BUFF,
@@ -167,7 +166,6 @@ impl World {
                 Ab::DOUBLE_EDGE,
                 Some(shard_str_ticks),
             );
-            self.refresh_stats_of(caster);
         }
     }
 
@@ -199,7 +197,7 @@ impl World {
             );
             if self.alive(enemy) {
                 if shard_slow_pct > 0 && shard_slow_ticks > 0 {
-                    self.apply_ability_mod(
+                    self.apply_ability_stat_mod(
                         enemy,
                         Mk::StatMod {
                             effect: Ef::DOUBLE_EDGE_SLOW,
@@ -215,7 +213,6 @@ impl World {
                         Ab::DOUBLE_EDGE,
                         Some(shard_slow_ticks),
                     );
-                    self.refresh_stats_of(enemy);
                 }
                 if self.is_real_hero(enemy) {
                     heroes_hit = heroes_hit.saturating_add(1);
@@ -397,7 +394,7 @@ impl World {
                 .collect()
         };
         for runner in runners {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 runner,
                 Mk::StatMod {
                     effect: Ef::CENTAUR_STAMPEDE,
@@ -410,7 +407,6 @@ impl World {
                 Ab::STAMPEDE,
                 Some(duration),
             );
-            self.refresh_stats_of(runner);
         }
     }
 
@@ -460,7 +456,7 @@ impl World {
             Some(duration),
         );
         self.forget_walk(ally);
-        self.refresh_stats_of(ally);
+        self.ensure_stats(ally);
 
         if self.centaur.carts.len() >= MAX_CENTAUR_CARTS {
             let evicted = self.centaur.carts.remove(0);
@@ -492,10 +488,9 @@ impl World {
     }
 
     fn clear_cart_mod(&mut self, passenger: Entity) {
-        self.remove_modifiers_where(passenger, RemovalReason::Teardown, |h| {
+        self.remove_stat_modifiers_where(passenger, RemovalReason::Teardown, |h| {
             h.kind.effect_id() == Ef::CENTAUR_CART
         });
-        self.refresh_stats_of(passenger);
     }
 
     fn release_cart_for(&mut self, entity: Entity) {
@@ -532,10 +527,9 @@ impl World {
                 || self.silenced(s.owner)
                 || self.feared(s.owner)
             {
-                self.remove_modifiers_where(s.owner, RemovalReason::Teardown, |h| {
+                self.remove_stat_modifiers_where(s.owner, RemovalReason::Teardown, |h| {
                     h.kind.effect_id() == Ef::HOOF_STOMP_WINDUP
                 });
-                self.refresh_stats_of(s.owner);
                 continue;
             }
             if s.remaining_ticks > 1 {
@@ -543,10 +537,9 @@ impl World {
                 kept.push(s);
                 continue;
             }
-            self.remove_modifiers_where(s.owner, RemovalReason::Consumed, |h| {
+            self.remove_stat_modifiers_where(s.owner, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == Ef::HOOF_STOMP_WINDUP
             });
-            self.refresh_stats_of(s.owner);
             let Some(pos) = self.pos(s.owner) else {
                 continue;
             };
@@ -561,14 +554,13 @@ impl World {
                     s.damage_amp_bp,
                 );
                 if self.alive(enemy) {
-                    self.apply_ability_mod(
+                    self.apply_ability_stat_mod(
                         enemy,
                         Mk::Stunned,
                         Some(s.owner),
                         Ab::HOOF_STOMP,
                         Some(s.stun_ticks),
                     );
-                    self.refresh_stats_of(enemy);
                 }
             }
         }
@@ -635,7 +627,7 @@ impl World {
                     st.damage_amp_bp,
                 );
                 if self.alive(enemy) {
-                    self.apply_ability_mod(
+                    self.apply_ability_stat_mod(
                         enemy,
                         Mk::StatMod {
                             effect: Ef::CENTAUR_STAMPEDE_SLOW,
@@ -651,7 +643,6 @@ impl World {
                         Ab::STAMPEDE,
                         Some(st.slow_ticks),
                     );
-                    self.refresh_stats_of(enemy);
                 }
             }
         }

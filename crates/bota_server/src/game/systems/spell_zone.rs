@@ -231,8 +231,7 @@ impl World {
                     *since = self.tick;
                 }
                 let dur = (zone.modifier_ticks > 0).then_some(zone.modifier_ticks);
-                self.apply_ability_mod(unit, mod_kind, Some(zone.owner), zone.ability, dur);
-                self.refresh_stats_of(unit);
+                self.apply_ability_stat_mod(unit, mod_kind, Some(zone.owner), zone.ability, dur);
             }
         }
         self.recycle_entity_snapshot(candidates);
@@ -349,7 +348,7 @@ impl World {
                     self.apply_ability_mod(other, mod_kind, Some(wave.owner), wave.ability, dur);
                 }
                 if wave.stun_ticks > 0 || wave.modifier.is_some() {
-                    self.refresh_stats_of(other);
+                    self.ensure_stats(other);
                 }
                 if wave.ability == bota_proto::AbilityId::WAVE_OF_TERROR {
                     self.on_wave_of_terror_hit_hero(wave.owner, other);

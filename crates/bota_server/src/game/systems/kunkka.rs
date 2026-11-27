@@ -350,7 +350,7 @@ impl World {
                 if !self.is_debuff_immune(victim)
                     && !self.stats.get(victim).is_some_and(|s| s.spell_immune)
                 {
-                    self.apply_ability_mod(
+                    self.apply_ability_stat_mod(
                         victim,
                         ModifierKind::StatMod {
                             effect: EffectId::TIDEBRINGER_SLOW,
@@ -366,7 +366,6 @@ impl World {
                         ab,
                         Some(slow_ticks),
                     );
-                    self.refresh_stats_of(victim);
                 }
             }
         }
@@ -410,7 +409,7 @@ impl World {
             mark_pos: uc.to,
             is_ally,
         });
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             on,
             ModifierKind::StatMod {
                 effect: EffectId::X_MARKS_THE_SPOT,
@@ -423,7 +422,6 @@ impl World {
             ab,
             Some(dur),
         );
-        self.refresh_stats_of(on);
         true
     }
 
@@ -482,7 +480,7 @@ impl World {
             tr.pos = landing;
         }
         self.forget_walk(rec.target);
-        self.refresh_stats_of(rec.target);
+        self.ensure_stats(rec.target);
     }
 
     /// Shard — Tidal Wave: releases a linear wave that deals Magical damage (hits BKB) and pushes
@@ -683,7 +681,7 @@ impl World {
             Some(remaining),
         );
         self.record_rum_absorption(source, target, absorb_pct);
-        self.refresh_stats_of(target);
+        self.ensure_stats(target);
     }
 
     fn record_rum_absorption(&mut self, source: Entity, target: Entity, absorb_pct: i16) {
@@ -821,7 +819,7 @@ impl World {
         pool.beats_done = 0;
         pool.delay_total_damage = pool.stored_damage;
         self.kunkka.rum_pools.push(pool);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             unit,
             ModifierKind::StatMod {
                 effect: EffectId::GHOSTSHIP_RUM_DELAY,
@@ -834,7 +832,6 @@ impl World {
             AbilityId::ADMIRALS_RUM,
             Some(dur),
         );
-        self.refresh_stats_of(unit);
     }
 
     /// Per-tick Kunkka update: advances Torrents, Tidal Waves, Ghostships, Cannonballs, and
@@ -944,7 +941,7 @@ impl World {
                         Some(tor.stun_ticks.saturating_add(tor.slow_ticks)),
                     );
                 }
-                self.refresh_stats_of(e);
+                self.ensure_stats(e);
             }
         }
     }
@@ -1138,7 +1135,7 @@ impl World {
             let immune =
                 self.is_debuff_immune(e) || self.stats.get(e).is_some_and(|s| s.spell_immune);
             if !immune {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     e,
                     ModifierKind::Control {
                         control: bota_core::Control::Stun,
@@ -1148,7 +1145,6 @@ impl World {
                     AbilityId::GHOSTSHIP,
                     Some(ship.stun_ticks),
                 );
-                self.refresh_stats_of(e);
             }
         }
     }

@@ -7,6 +7,7 @@ mod clearance;
 mod components;
 mod config;
 mod delay;
+mod dirty_stats;
 mod forest;
 mod ground;
 mod handles;

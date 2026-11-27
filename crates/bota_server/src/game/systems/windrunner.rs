@@ -307,8 +307,13 @@ impl World {
                 (Mk::Stunned, duration)
             };
         for on in std::iter::once(target).chain(secondary) {
-            self.apply_ability_mod(on, modifier, Some(caster), Ab::SHACKLESHOT, Some(duration));
-            self.refresh_stats_of(on);
+            self.apply_ability_stat_mod(
+                on,
+                modifier,
+                Some(caster),
+                Ab::SHACKLESHOT,
+                Some(duration),
+            );
         }
     }
 
@@ -505,7 +510,7 @@ impl World {
         let evasion = self.lv_int(caster, &WINDRUNNER_WINDRUN_V.evasion_pct_tooltip, lvl) as i16;
         let undispellable = self.lv_int(caster, &WINDRUNNER_WINDRUN_V.cannot_be_dispelled, lvl) > 0;
         let dur = self.lv_ticks(caster, &WINDRUNNER_WINDRUN_V.ability_duration, lvl);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::WINDRUN,
@@ -526,7 +531,6 @@ impl World {
             Ab::WINDRUN,
             Some(dur),
         );
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -600,7 +604,7 @@ impl World {
             level: lvl as u8,
             next_attack_tick: self.tick,
         });
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -656,7 +660,7 @@ impl World {
             })
             .unwrap_or(0);
         let next_stacks = cur_stacks.saturating_add(1).min(MAX_TAILWIND_STACKS);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::Stacks {
                 effect: Ef::TAILWIND,
@@ -672,7 +676,6 @@ impl World {
             Ab::TAILWIND,
             Some(dur),
         );
-        self.refresh_stats_of(caster);
     }
 
     /// Hook from `cast.rs::pay_for_ability` for Tailwind innate.
@@ -720,7 +723,7 @@ impl World {
                     }
                 }
             }
-            self.refresh_stats_of(caster);
+            self.ensure_stats(caster);
         }
     }
 
@@ -835,7 +838,7 @@ impl World {
             arrow.amp_bp,
         );
         if arrow.slow_ticks > 0 && arrow.slow_pct > 0 {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 target,
                 Mk::StatMod {
                     effect: Ef::POWERSHOT_SLOW,
@@ -851,7 +854,6 @@ impl World {
                 Ab::POWERSHOT,
                 Some(arrow.slow_ticks),
             );
-            self.refresh_stats_of(target);
         }
         self.execute_powershot_target(arrow, target, damage);
     }

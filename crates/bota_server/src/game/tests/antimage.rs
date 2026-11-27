@@ -287,6 +287,12 @@ fn antimage_counterspell_passive_active_reflect_talents_and_shard_illusion() {
     give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::LINKENS_SPHERE);
     fx.step(1);
 
+    assert_counterspell_reflection(&mut fx, lion);
+    assert_phantom_strike_reflection(&mut fx);
+    assert_shard_illusion_cap(&mut fx, lion);
+}
+
+fn assert_counterspell_reflection(fx: &mut HeroTestFixture, lion: Entity) {
     // Activate Counterspell and have Lion cast Hex (slot 1) on Anti-Mage.
     fx.cast(0, COUNTERSPELL, Target::None);
     fx.step(1);
@@ -324,9 +330,10 @@ fn antimage_counterspell_passive_active_reflect_talents_and_shard_illusion() {
         lion_hex_ticks >= 98,
         "expected +25% reflected hex duration, got {lion_hex_ticks}"
     );
+}
 
-    // P1 #5: Reflecting a spell that calls `refresh_stats_of` (e.g. PA's Phantom Strike) does NOT
-    // leave `debuff_amp_pct` negative on Anti-Mage.
+fn assert_phantom_strike_reflection(fx: &mut HeroTestFixture) {
+    // Phantom Strike settles stats during reflection. Anti-Mage's debuff amplification must recover.
     fx.cast(3, 1, Target::Unit(wire_id(fx.hero)));
     fx.step(10);
     assert_eq!(
@@ -334,7 +341,9 @@ fn antimage_counterspell_passive_active_reflect_talents_and_shard_illusion() {
         0,
         "Reflecting Phantom Strike must not corrupt Anti-Mage debuff_amp_pct"
     );
+}
 
+fn assert_shard_illusion_cap(fx: &mut HeroTestFixture, lion: Entity) {
     // P1 #4: Counterspell Shard illusions are capped at 8 per owner, and ResetHero despawns them.
     for _ in 0..12 {
         fx.world.on_counterspell_reflect(fx.hero, lion);

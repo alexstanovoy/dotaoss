@@ -314,7 +314,7 @@ impl World {
             Some(u32::from(dur) + 2),
         );
         self.forget_walk(u);
-        self.refresh_stats_of(u);
+        self.ensure_stats(u);
         true
     }
 
@@ -334,10 +334,9 @@ impl World {
         if let Some(cd) = cd_end {
             self.swap_ability_slot_out(u, Ab::ICARUS_DIVE_STOP, Ab::ICARUS_DIVE, cd);
         }
-        self.remove_modifiers_where(u, RemovalReason::Replaced, |h| {
+        self.remove_stat_modifiers_where(u, RemovalReason::Replaced, |h| {
             h.kind.effect_id() == Ef::ICARUS_DIVE
         });
-        self.refresh_stats_of(u);
         if let Some(pos) = self.pos(u) {
             self.land_forced_move(u, pos);
         }
@@ -500,8 +499,7 @@ impl World {
             delta: StatDelta::ZERO,
             flags: ModFlags::DISARMED.and(ModFlags::FLIES),
         };
-        self.apply_ability_mod(u, ray_mod, Some(u), Ab::SUN_RAY, Some(u32::from(dur) + 2));
-        self.refresh_stats_of(u);
+        self.apply_ability_stat_mod(u, ray_mod, Some(u), Ab::SUN_RAY, Some(u32::from(dur) + 2));
         true
     }
 
@@ -528,10 +526,9 @@ impl World {
         };
         let ray = self.phoenix.rays.remove(index);
         self.swap_ability_slot_out(u, Ab::SUN_RAY_STOP, Ab::SUN_RAY, ray.cd_end_tick);
-        self.remove_modifiers_where(u, RemovalReason::Replaced, |h| {
+        self.remove_stat_modifiers_where(u, RemovalReason::Replaced, |h| {
             h.kind.effect_id() == Ef::SUN_RAY
         });
-        self.refresh_stats_of(u);
         if ray.moved
             && !self.is_phoenix_in_supernova(u)
             && let Some(pos) = self.pos(u)
@@ -630,8 +627,7 @@ impl World {
         if let Some(tr) = self.transform.get_mut(p) {
             tr.pos = pos;
         }
-        self.apply_ability_mod(p, hiding, Some(caster), Ab::SUPERNOVA, Some(dur));
-        self.refresh_stats_of(p);
+        self.apply_ability_stat_mod(p, hiding, Some(caster), Ab::SUPERNOVA, Some(dur));
     }
 
     /// R — Supernova: transforms Phoenix (and optionally a Scepter ally) into a hit-count Sun.
@@ -1219,7 +1215,7 @@ impl World {
             held.kind.effect_id() == Ef::SUPERNOVA_HIDING
         });
         self.land_forced_move(passenger, pos);
-        self.refresh_stats_of(passenger);
+        self.ensure_stats(passenger);
     }
 
     fn finish_supernova(&mut self, nova: SupernovaState, survived: bool) {

@@ -243,7 +243,7 @@ impl World {
             }
             for ally in allies {
                 self.dispel(ally, Dispel::Debuffs, DispelPower::Basic);
-                self.put_modifier(
+                self.put_stat_modifier(
                     ally,
                     Modifier::new(
                         ModifierKind::SuppressBuff {
@@ -255,7 +255,6 @@ impl World {
                         Some(params.ally_ticks),
                     ),
                 );
-                self.refresh_stats_of(ally);
             }
             return true;
         }
@@ -285,7 +284,7 @@ impl World {
             }
         }
         for foe in enemies {
-            self.put_modifier(
+            self.put_stat_modifier(
                 foe,
                 Modifier::new(
                     ModifierKind::PurgeSlow {
@@ -296,7 +295,6 @@ impl World {
                     Some(params.enemy_ticks),
                 ),
             );
-            self.refresh_stats_of(foe);
         }
         true
     }
@@ -429,7 +427,7 @@ impl World {
             });
             let next = (current + gain).min(laid.max_stack_damage);
             if next > current {
-                self.put_modifier(
+                self.put_stat_modifier(
                     hero,
                     Modifier::new(
                         ModifierKind::DesolatorSouls { damage: next },
@@ -438,7 +436,6 @@ impl World {
                         None,
                     ),
                 );
-                self.refresh_stats_of(hero);
             }
         }
     }

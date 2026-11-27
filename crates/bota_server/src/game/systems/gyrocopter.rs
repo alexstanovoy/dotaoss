@@ -167,7 +167,7 @@ impl World {
         if let Some(slot) = self.owner.get(src).copied() {
             self.owner.insert(entity, slot);
         }
-        self.refresh_stats_of(entity);
+        self.ensure_stats(entity);
         let mark = Mk::StatBuff {
             effect: Ef::HOMING_MISSILE,
             buff: Buff::EMPTY,

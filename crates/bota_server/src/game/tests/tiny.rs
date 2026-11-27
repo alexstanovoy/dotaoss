@@ -43,7 +43,7 @@ fn tiny_l1_stats_and_innate_insurmountable_match_742_vpk_and_replay() {
         f.hero,
         Modifier::new(ModifierKind::Broken, None, None, Some(60)),
     );
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     let broken_st = stats_of(&f.world, f.hero);
     assert_eq!(broken_st.slow_resist_bp, 0);
     assert_eq!(broken_st.status_resist_bp, 0);
@@ -61,7 +61,7 @@ fn tiny_insurmountable_reduces_percentage_movement_slows_until_broken() {
             Some(60),
         ),
     );
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     let slowed = stats_of(&f.world, f.hero).move_speed;
     assert!(slowed > Fixed::from_int(165));
 
@@ -69,7 +69,7 @@ fn tiny_insurmountable_reduces_percentage_movement_slows_until_broken() {
         f.hero,
         Modifier::new(ModifierKind::Broken, None, None, Some(60)),
     );
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     assert_eq!(stats_of(&f.world, f.hero).move_speed, Fixed::from_int(165));
 }
 
@@ -377,7 +377,7 @@ fn tiny_grow_stats_and_break_interaction() {
         f.hero,
         Modifier::new(ModifierKind::Broken, None, None, Some(60)),
     );
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     let broken_st = stats_of(&f.world, f.hero);
     assert!(
         broken_st.armor <= grow_st.armor - Fixed::from_int(15),

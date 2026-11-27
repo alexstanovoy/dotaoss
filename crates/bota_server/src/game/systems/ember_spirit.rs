@@ -130,7 +130,7 @@ impl World {
                 delta: StatDelta::ZERO,
                 flags: ModFlags::ROOTED,
             };
-            self.put_modifier(
+            self.put_stat_modifier(
                 victim,
                 Modifier::new(
                     mod_kind,
@@ -139,7 +139,6 @@ impl World {
                     Some(dur),
                 ),
             );
-            self.refresh_stats_of(victim);
         }
         true
     }
@@ -183,7 +182,7 @@ impl World {
 
         let interval = self.lv_ticks(caster, &data.attack_interval, idx).max(1);
         let total_dur = (targets.len() as u32) * interval + 10;
-        self.put_modifier(
+        self.put_stat_modifier(
             caster,
             Modifier::new(
                 ModifierKind::StatMod {
@@ -198,7 +197,6 @@ impl World {
                 Some(total_dur),
             ),
         );
-        self.refresh_stats_of(caster);
 
         // Replace any existing sleight for this caster (should not normally overlap).
         self.ember_spirit.sleights.retain(|s| s.caster != caster);
@@ -283,7 +281,7 @@ impl World {
                 tr.pos = landing;
             }
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
     }
 
     /// E — Flame Guard: grants a Magical damage barrier and deals AoE Magical DoT around Ember
@@ -316,7 +314,7 @@ impl World {
         if !self.ember_spirit.guards.contains(&caster) {
             self.ember_spirit.guards.push(caster);
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -470,7 +468,7 @@ impl World {
         let speed = self
             .lv_int(caster, &EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V.speed, idx)
             .max(1300);
-        self.put_modifier(
+        self.put_stat_modifier(
             caster,
             Modifier::new(
                 ModifierKind::StatMod {
@@ -485,7 +483,6 @@ impl World {
                 Some(600),
             ),
         );
-        self.refresh_stats_of(caster);
         self.ember_spirit.dashes.retain(|d| d.caster != caster);
         self.ember_spirit.dashes.push(FireRemnantDash {
             caster,
@@ -644,7 +641,7 @@ impl World {
                     if let Some(tr) = self.transform.get_mut(caster) {
                         tr.pos = landing;
                     }
-                    self.refresh_stats_of(caster);
+                    self.ensure_stats(caster);
                 }
             }
         }

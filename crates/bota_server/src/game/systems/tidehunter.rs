@@ -31,8 +31,7 @@ impl World {
     }
 
     fn tide_mod(&mut self, on: Entity, k: Mk, src: Entity, ab: Ab, dur: Option<u32>) {
-        self.apply_ability_mod(on, k, Some(src), ab, dur);
-        self.refresh_stats_of(on);
+        self.apply_ability_stat_mod(on, k, Some(src), ab, dur);
     }
 
     fn tide_proj(
@@ -166,7 +165,7 @@ impl World {
                 .is_some_and(|m| accumulate_kraken_damage(m, b.amount, thr, tick));
             if hit {
                 self.dispel(t, Dispel::Debuffs, DispelPower::Strong);
-                self.refresh_stats_of(t);
+                self.ensure_stats(t);
                 let pct = self
                     .talented(t, r::KRAKEN_SHELL_SMASH_ON_PURGE_VALUE, idx)
                     .trunc();
@@ -371,7 +370,7 @@ impl World {
                 Some(dur),
             ));
         }
-        self.refresh_stats_of(anchor);
+        self.ensure_stats(anchor);
         let cl = r::DEAD_IN_THE_WATER_CHAIN_LENGTH;
         let ms = r::DEAD_IN_THE_WATER_MAX_SPEED;
         let k = Mk::DeadInTheWater {
@@ -454,7 +453,7 @@ impl World {
                 }
             });
             let fish = self.spawn_body(&bota_core::LEVIATHANS_CATCH_FISH, side, pos);
-            self.refresh_stats_of(fish);
+            self.ensure_stats(fish);
             self.tidehunter.fish.push(LeviathanFish {
                 owner: tide,
                 entity: fish,
@@ -471,10 +470,11 @@ impl World {
                     .any(|h| matches!(h.kind, Mk::DeadInTheWater { .. }))
             });
             if !self.alive(l.anchor) {
-                self.remove_modifiers_where(l.victim, crate::game::RemovalReason::Replaced, |h| {
-                    matches!(h.kind, Mk::DeadInTheWater { .. })
-                });
-                self.refresh_stats_of(l.victim);
+                self.remove_stat_modifiers_where(
+                    l.victim,
+                    crate::game::RemovalReason::Replaced,
+                    |h| matches!(h.kind, Mk::DeadInTheWater { .. }),
+                );
             } else if !(self.alive(l.victim) && has_mod) {
                 self.discard(l.anchor);
             } else {

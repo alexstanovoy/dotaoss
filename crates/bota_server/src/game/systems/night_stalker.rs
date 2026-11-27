@@ -85,7 +85,7 @@ impl World {
                 Some(VOID_NIGHT_MINISTUN_TICKS),
             );
         }
-        self.refresh_stats_of(victim);
+        self.ensure_stats(victim);
     }
 
     /// Q — Void: Magical nuke + MS/AS slow (longer duration and 0.1s ministun at Night).
@@ -162,14 +162,13 @@ impl World {
             {
                 continue;
             }
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 enemy,
                 silence,
                 Some(caster),
                 AbilityId::CRIPPLING_FEAR,
                 Some(CRIPPLING_FEAR_LINGER_TICKS),
             );
-            self.refresh_stats_of(enemy);
         }
     }
 

@@ -72,8 +72,7 @@ impl World {
         };
         let linger = Some(SMOKE_SCREEN_LINGER_TICKS);
         for e in self.area_enemies(c.pos, c.team, c.radius, false) {
-            self.apply_ability_mod(e, kind, Some(c.owner), Ab::SMOKE_SCREEN, linger);
-            self.refresh_stats_of(e);
+            self.apply_ability_stat_mod(e, kind, Some(c.owner), Ab::SMOKE_SCREEN, linger);
         }
     }
 
@@ -123,7 +122,7 @@ impl World {
                 None,
                 bota_core::ability_rank_value(&BLINK_STRIKE_BONUS_DAMAGE, lvl),
             );
-            self.refresh_stats_of(on);
+            self.ensure_stats(on);
         }
         true
     }
@@ -186,10 +185,9 @@ impl World {
                 buff,
                 undispellable: true,
             };
-            self.apply_ability_mod(host, m, Some(caster), ab, Some(dur));
-            self.refresh_stats_of(host);
+            self.apply_ability_stat_mod(host, m, Some(caster), ab, Some(dur));
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         let pct = self
             .talented(caster, TRICKS_OF_THE_TRADE_BASE_DMG_PCT_VALUE, lvl)
             .trunc();
@@ -240,16 +238,14 @@ impl World {
             .find(|c| c.caster == caster)
             .and_then(|c| c.ally);
         self.riki.tricks.retain(|c| c.caster != caster);
-        self.remove_modifiers_where(caster, crate::game::RemovalReason::Replaced, |h| {
+        self.remove_stat_modifiers_where(caster, crate::game::RemovalReason::Replaced, |h| {
             h.kind == Mk::TricksOfTheTradePhase
         });
-        self.refresh_stats_of(caster);
         if let Some(host) = ally {
             let id = Ef::RIKI_TRICKS_OF_THE_TRADE_ALLY;
-            self.remove_modifiers_where(host, crate::game::RemovalReason::Replaced, |h| {
+            self.remove_stat_modifiers_where(host, crate::game::RemovalReason::Replaced, |h| {
                 h.source == Some(caster) && h.kind.effect_id() == id
             });
-            self.refresh_stats_of(host);
         }
     }
 
@@ -367,7 +363,7 @@ impl World {
                 }
             }
         }
-        self.refresh_stats_of(unit);
+        self.ensure_stats(unit);
     }
 
     pub(crate) fn award_cloak_and_dagger_xp(
@@ -460,7 +456,7 @@ impl World {
                 changed = true;
             }
             if changed {
-                self.refresh_stats_of(hero);
+                self.ensure_stats(hero);
             }
         }
     }

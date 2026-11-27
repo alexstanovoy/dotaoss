@@ -190,7 +190,7 @@ fn rebound_leaps_off_ally_stuns_damages_and_shard_targets_enemies() {
     reset_cds(&mut f.world, f.hero);
     f.world
         .apply_ability_mod(close_foe, Mk::Rooted, Some(f.hero), Ab::FROSTBITE, Some(90));
-    f.world.refresh_stats_of(close_foe);
+    f.world.ensure_stats(close_foe);
     f.step(1);
     let target = Target::VectorUnit {
         unit: wire_id(close_foe),
@@ -488,7 +488,7 @@ fn dispose_rejects_debuff_immune_movement_and_banish_interrupts_the_push() {
         Ab::SOULBIND,
         Some(12),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
     f.step(10);
     assert!(!f.world.push.contains(f.foe));
@@ -508,7 +508,7 @@ fn dispose_rejects_debuff_immune_movement_and_banish_interrupts_the_push() {
         f.foe,
         crate::game::Modifier::new(Mk::MantaPhase, Some(f.foe), None, Some(8)),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     f.step(1);
     assert!(!f.world.push.contains(f.foe));
     assert!(f.pos(f.foe).x >= f.mid.x);

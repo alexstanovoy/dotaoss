@@ -677,7 +677,7 @@ impl World {
             if disguised && broken {
                 self.end_disguise(hero);
             } else if just_faded && !disguised && !broken {
-                self.put_modifier(
+                self.put_stat_modifier(
                     hero,
                     Modifier::new(
                         ModifierKind::RuneDisguise,
@@ -686,7 +686,6 @@ impl World {
                         Some(DISGUISE_TICKS),
                     ),
                 );
-                self.refresh_stats_of(hero);
             }
         }
     }
@@ -726,7 +725,7 @@ impl World {
             held.kind == ModifierKind::RuneDisguise
         }) > 0
         {
-            self.refresh_stats_of(unit);
+            self.ensure_stats(unit);
         }
     }
 
@@ -741,7 +740,7 @@ impl World {
             held.kind.effect_id() == bota_proto::EffectId::HOODWINK_DECOY_INVIS
         }) > 0
         {
-            self.refresh_stats_of(unit);
+            self.ensure_stats(unit);
         }
     }
 
@@ -756,7 +755,7 @@ impl World {
             held.kind.effect_id() == bota_proto::EffectId::JUXTAPOSE_INVIS
         }) > 0
         {
-            self.refresh_stats_of(unit);
+            self.ensure_stats(unit);
         }
         self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
             held.kind == ModifierKind::RuneInvisibility

@@ -376,7 +376,7 @@ impl World {
             ModFlags::FREE_PATHING,
             duration,
         );
-        self.refresh_stats_of(illusion);
+        self.ensure_stats(illusion);
     }
 
     fn apply_haunt_scepter_fear(&mut self, caster: Entity, center: Vec2, lvl: usize) {
@@ -389,7 +389,7 @@ impl World {
             .lv_int(caster, &SPECTRE_HAUNT_V.fear_movespeed_slow, lvl)
             .clamp(0, 100) as i16;
         for enemy in self.enemy_area_targets(caster, center, fear_aoe, true) {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 enemy,
                 Mk::StatMod {
                     effect: Ef::HAUNT_FEAR,
@@ -405,7 +405,6 @@ impl World {
                 Ab::HAUNT,
                 Some(fear_ticks),
             );
-            self.refresh_stats_of(enemy);
         }
     }
 
@@ -527,7 +526,7 @@ impl World {
         let dur = self
             .lv_ticks(caster, &SPECTRE_DISPERSION_V.activation_duration, lvl)
             .max(1);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::DISPERSION_BOOST,
@@ -540,7 +539,6 @@ impl World {
             Ab::DISPERSION,
             Some(dur),
         );
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -720,7 +718,7 @@ impl World {
                 ModFlags::NONE,
                 15,
             );
-            self.refresh_stats_of(enemy);
+            self.ensure_stats(enemy);
         }
     }
 
@@ -746,7 +744,7 @@ impl World {
             ModFlags::FREE_PATHING,
             grace,
         );
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -32,7 +32,7 @@ fn wisp_l1_stats_and_equilibrium_innate_scales_with_hp_fraction() {
 
     let low_hp = Fixed::from_int(st_full.max_hp.to_int() / 10).max(Fixed::from_int(1));
     fx.world.health.get_mut(fx.hero).unwrap().hp = low_hp;
-    fx.world.refresh_stats_of(fx.hero);
+    fx.world.ensure_stats(fx.hero);
     let st_low = stats_of(&fx.world, fx.hero);
     assert!(st_low.magic_amp_bp < st_full.magic_amp_bp);
     assert!(st_low.restoration_bp > st_full.restoration_bp);
@@ -45,7 +45,7 @@ fn equilibrium_amplifies_self_healing_once() {
     fx.set_level_and_skills(fx.hero, 30, []);
     let half_hp = stats_of(&fx.world, fx.hero).max_hp * Fixed::from_ratio(1, 2);
     fx.world.health.get_mut(fx.hero).expect("health").hp = half_hp;
-    fx.world.refresh_stats_of(fx.hero);
+    fx.world.ensure_stats(fx.hero);
 
     fx.world.heal_from_ability(
         fx.hero,
@@ -393,7 +393,7 @@ fn spirits_do_not_collide_with_banished_heroes() {
         AbilityId::WISP_SPIRITS,
         Some(20),
     );
-    fx.world.refresh_stats_of(fx.foe);
+    fx.world.ensure_stats(fx.foe);
     fx.cast_hero_projected(AbilityId::WISP_SPIRITS, Target::None);
     fx.step(2);
     assert_eq!(fx.world.wisp_spirits_count(fx.hero), 1);

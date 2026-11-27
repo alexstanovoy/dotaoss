@@ -198,7 +198,7 @@ impl World {
             .min(u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             uc.target,
             Mk::StatMod {
                 effect: Ef::SHADOW_SHAMAN_SHACKLES,
@@ -211,7 +211,6 @@ impl World {
             Ab::SHACKLES,
             Some(channel_ticks),
         );
-        self.refresh_stats_of(uc.target);
 
         if !self.item_wave_c.reflecting {
             if self.shadow_shaman.shackles.len() >= MAX_SHACKLES {
@@ -307,10 +306,9 @@ impl World {
             }
         });
         for v in victims {
-            self.remove_modifiers_where(v, RemovalReason::Teardown, |h| {
+            self.remove_stat_modifiers_where(v, RemovalReason::Teardown, |h| {
                 h.kind.effect_id() == Ef::SHADOW_SHAMAN_SHACKLES && h.source == Some(caster)
             });
-            self.refresh_stats_of(v);
         }
     }
 
@@ -387,7 +385,7 @@ impl World {
             Ab::FOWL_PLAY,
             Some(dr_ticks),
         );
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             hero,
             Mk::StatMod {
                 effect: Ef::FOWL_PLAY_CHICKEN,
@@ -406,7 +404,6 @@ impl World {
             Ab::FOWL_PLAY,
             Some(hex_ticks),
         );
-        self.refresh_stats_of(hero);
     }
 
     /// Shard — Urnaconda: launches an urn projectile toward `target` that deals 275 Magical AoE
@@ -508,7 +505,7 @@ impl World {
                 },
             );
         }
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             ward,
             Mk::StatMod {
                 effect: Ef::SERPENT_WARD,
@@ -524,7 +521,6 @@ impl World {
             ability,
             None,
         );
-        self.refresh_stats_of(ward);
         self.fill_pools(ward);
         ward
     }

@@ -172,7 +172,7 @@ impl World {
             .max(1)
             .min(u32::from(u16::MAX)) as u16;
         let duration = self.lv_ticks(caster, &BANE_ENFEEBLE_V.duration, lvl).max(1);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             Mk::Periodic {
                 effect: Ef::BANE_ENFEEBLE,
@@ -193,7 +193,6 @@ impl World {
             Ab::ENFEEBLE,
             Some(duration),
         );
-        self.refresh_stats_of(victim);
         true
     }
 
@@ -353,7 +352,7 @@ impl World {
                 self.apply_modifier(super::modifiers::ApplyCtx::fixed(entry.victim), modifier);
             }
         }
-        self.refresh_stats_of(entry.victim);
+        self.ensure_stats(entry.victim);
         self.bane.nightmares.push(entry);
     }
 
@@ -385,14 +384,13 @@ impl World {
     }
 
     fn clear_nightmare(&mut self, entry: NightmareEntry) {
-        self.remove_modifiers_where(entry.victim, RemovalReason::Teardown, |held| {
+        self.remove_stat_modifiers_where(entry.victim, RemovalReason::Teardown, |held| {
             held.source == Some(entry.caster)
                 && matches!(
                     held.kind.effect_id(),
                     Ef::BANE_NIGHTMARE | Ef::BANE_NIGHTMARE_INVULN
                 )
         });
-        self.refresh_stats_of(entry.victim);
     }
 
     fn tick_nightmares(&mut self) {
@@ -470,7 +468,7 @@ impl World {
         let duration = self
             .lv_ticks(caster, &spell.ability_channel_time, level)
             .max(1);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             Mk::StatMod {
                 effect: Ef::BANE_FIENDS_GRIP,
@@ -483,7 +481,6 @@ impl World {
             Ab::FIENDS_GRIP,
             Some(duration),
         );
-        self.refresh_stats_of(victim);
         let duration = self.grip_ticks(caster, victim).unwrap_or(0);
         if duration == 0 {
             return;
@@ -626,10 +623,9 @@ impl World {
     }
 
     fn release_grip(&mut self, grip: &FiendsGripEntry) {
-        self.remove_modifiers_where(grip.victim, RemovalReason::Teardown, |held| {
+        self.remove_stat_modifiers_where(grip.victim, RemovalReason::Teardown, |held| {
             held.source == Some(grip.caster) && held.kind.effect_id() == Ef::BANE_FIENDS_GRIP
         });
-        self.refresh_stats_of(grip.victim);
         for &illusion in &grip.illusions {
             self.despawn(illusion);
         }

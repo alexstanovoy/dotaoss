@@ -128,8 +128,7 @@ impl World {
             &r::GHOST_SHROUD_DURATION,
             level,
         ));
-        self.apply_ability_mod(caster, kind, Some(caster), Ab::GHOST_SHROUD, dur);
-        self.refresh_stats_of(caster);
+        self.apply_ability_stat_mod(caster, kind, Some(caster), Ab::GHOST_SHROUD, dur);
         true
     }
 
@@ -281,7 +280,7 @@ impl World {
         self.spawn_tracking_projectile(from, side, proj);
         self.apply_ability_mod(caster, Mk::DeathSeekerHide, Some(caster), ab, None);
         self.forget_walk(caster);
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -302,7 +301,7 @@ impl World {
                 t.pos = landed;
             }
         }
-        self.refresh_stats_of(necro);
+        self.ensure_stats(necro);
     }
 
     pub(crate) fn death_seeker_impact(&mut self, missile: Entity, proj: Proj) {
@@ -342,8 +341,13 @@ impl World {
                 let kind = Mk::Ethereal {
                     pct: i32::from(mr_cut),
                 };
-                self.apply_ability_mod(t, kind, Some(proj.owner), ab, Some(u32::from(eth_ticks)));
-                self.refresh_stats_of(t);
+                self.apply_ability_stat_mod(
+                    t,
+                    kind,
+                    Some(proj.owner),
+                    ab,
+                    Some(u32::from(eth_ticks)),
+                );
             }
         }
         if dp_lvl > 0 && self.alive(proj.owner) {

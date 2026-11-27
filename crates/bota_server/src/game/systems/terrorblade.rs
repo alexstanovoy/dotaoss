@@ -109,7 +109,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.put_modifier(
+        self.put_stat_modifier(
             target,
             Modifier {
                 cached_radius: Some(lvl as i32),
@@ -121,7 +121,6 @@ impl World {
                 )
             },
         );
-        self.refresh_stats_of(target);
     }
 
     /// Q — Reflection: spawns an invulnerable illusion for each enemy hero in AoE.
@@ -191,14 +190,13 @@ impl World {
             let old = self.terrorblade.reflections.remove(index);
             self.release_reflection(old);
         }
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             link.victim,
             slow,
             Some(link.owner),
             Ab::REFLECTION,
             Some(duration),
         );
-        self.refresh_stats_of(link.victim);
         if !self.reflection_suppressed(link.victim) {
             link.illusion = self
                 .reflection_slow_ticks(link)
@@ -247,8 +245,7 @@ impl World {
             delta: StatDelta::ZERO,
             flags: ModFlags::INVULNERABLE.and(ModFlags::PHASED),
         };
-        self.apply_ability_mod(ill, invuln_mod, Some(caster), Ab::REFLECTION, None);
-        self.refresh_stats_of(ill);
+        self.apply_ability_stat_mod(ill, invuln_mod, Some(caster), Ab::REFLECTION, None);
         self.set_order(
             ill,
             UnitOrder::Attack {
@@ -294,7 +291,7 @@ impl World {
             held.kind.effect_id() == Ef::REFLECTION_SLOW && held.source == Some(link.owner)
         }) > 0
         {
-            self.refresh_stats_of(link.victim);
+            self.ensure_stats(link.victim);
         }
         if let Some(illusion) = link.illusion {
             self.despawn(illusion);
@@ -456,8 +453,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(caster, buff, Some(caster), Ab::DEMON_ZEAL, Some(dur));
-        self.refresh_stats_of(caster);
+        self.apply_ability_stat_mod(caster, buff, Some(caster), Ab::DEMON_ZEAL, Some(dur));
         let reach = self.widened_of(caster, self.lv_int(caster, &d.radius, 0));
         let illusions: Vec<Entity> = self
             .owned_illusions(caster)
@@ -468,8 +464,7 @@ impl World {
             })
             .collect();
         for ill in illusions {
-            self.apply_ability_mod(ill, buff, Some(caster), Ab::DEMON_ZEAL, Some(dur));
-            self.refresh_stats_of(ill);
+            self.apply_ability_stat_mod(ill, buff, Some(caster), Ab::DEMON_ZEAL, Some(dur));
         }
         true
     }
@@ -645,7 +640,7 @@ impl World {
                     },
                     flags: ModFlags::NONE,
                 };
-                self.put_modifier(
+                self.put_stat_modifier(
                     ill,
                     Modifier {
                         breakable: true,
@@ -657,7 +652,6 @@ impl World {
                         )
                     },
                 );
-                self.refresh_stats_of(ill);
             }
         }
     }
@@ -795,8 +789,7 @@ impl World {
             delta: StatDelta::ZERO,
             flags: ModFlags::FEARED,
         };
-        self.apply_ability_mod(victim, fear_mod, Some(owner), Ab::TERROR_WAVE, Some(fear));
-        self.refresh_stats_of(victim);
+        self.apply_ability_stat_mod(victim, fear_mod, Some(owner), Ab::TERROR_WAVE, Some(fear));
     }
 
     /// Cleans up Terrorblade runtime state on death, reincarnation, reset, or despawn.

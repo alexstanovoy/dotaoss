@@ -32,7 +32,7 @@ macro_rules! world_tables {
         }
 
         derived {
-            $($(#[$dm:meta])* $dvis:vis $dname:ident : $dcomp:ty;)*
+            $($(#[$dm:meta])* $dvis:vis $dname:ident : $dcomp:ty $(= $dinit:ident)?;)*
         }
 
         scratch {
@@ -57,7 +57,7 @@ macro_rules! world_tables {
                     $($sname,)*
                     $($bname: world_tables!(@table $($binit)?),)*
                     $($tname: world_tables!(@table $($tinit)?),)*
-                    $($dname: $crate::engine::Table::new(),)*
+                    $($dname: world_tables!(@table $($dinit)?),)*
                     $($xname,)*
                 }
             }

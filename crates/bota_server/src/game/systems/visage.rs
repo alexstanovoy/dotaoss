@@ -73,7 +73,7 @@ impl World {
         let aspd = self.lv_int(caster, &VISAGE_GRAVE_CHILL_V.attackspeed_bonus, level) as i16;
         let rad = self.lv_aoe(caster, &VISAGE_GRAVE_CHILL_V.radius, level);
 
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             uc.target,
             ModifierKind::StatMod {
                 effect: EffectId::GRAVE_CHILL_DEBUFF,
@@ -90,7 +90,6 @@ impl World {
             AbilityId::GRAVE_CHILL,
             Some(dur),
         );
-        self.refresh_stats_of(uc.target);
 
         let buff = ModifierKind::StatMod {
             effect: EffectId::GRAVE_CHILL_BUFF,
@@ -123,14 +122,13 @@ impl World {
         buff: ModifierKind,
         duration: u32,
     ) {
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             unit,
             buff,
             Some(caster),
             AbilityId::GRAVE_CHILL,
             Some(duration),
         );
-        self.refresh_stats_of(unit);
     }
 
     /// W — Soul Assumption: consumes accumulated soul charges and launches homing Magical
@@ -328,14 +326,13 @@ impl World {
 
     fn apply_silent_as_the_grave(&mut self, caster: Entity, kind: ModifierKind, duration: u32) {
         for unit in std::iter::once(caster).chain(self.visage_familiars_of(caster)) {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 unit,
                 kind,
                 Some(caster),
                 AbilityId::SILENT_AS_THE_GRAVE,
                 Some(duration),
             );
-            self.refresh_stats_of(unit);
         }
     }
 
@@ -357,7 +354,7 @@ impl World {
     }
 
     pub(crate) fn land_after_silent_as_the_grave(&mut self, unit: Entity) {
-        self.refresh_stats_of(unit);
+        self.ensure_stats(unit);
         if self.alive(unit)
             && self.stats.get(unit).is_some_and(|s| !s.flies)
             && let Some(at) = self.pos(unit)
@@ -796,7 +793,7 @@ impl World {
                 })
             })
             .unwrap_or(0);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             on,
             ModifierKind::Stacks {
                 effect: EffectId::VISAGE_ARMOR_REDUCTION,
@@ -812,7 +809,6 @@ impl World {
             AbilityId::SUMMON_FAMILIARS,
             Some(dur),
         );
-        self.refresh_stats_of(on);
     }
 
     /// Cleans all Visage state belonging to `entity` on `ResetHero`, death, or reincarnation.
@@ -913,7 +909,7 @@ impl World {
         });
         let desired = layers * 1000 + i32::from(total_dr);
         if layers > 0 && cur_cached != Some(desired) {
-            self.put_modifier(
+            self.put_stat_modifier(
                 owner,
                 Modifier {
                     cached_radius: Some(desired),
@@ -934,12 +930,10 @@ impl World {
                     )
                 },
             );
-            self.refresh_stats_of(owner);
         } else if layers == 0 && cur_cached.is_some() {
-            self.remove_modifiers_where(owner, crate::game::RemovalReason::Teardown, |h| {
+            self.remove_stat_modifiers_where(owner, crate::game::RemovalReason::Teardown, |h| {
                 h.kind.effect_id() == EffectId::GRAVEKEEPERS_CLOAK
             });
-            self.refresh_stats_of(owner);
         }
     }
 
@@ -964,7 +958,7 @@ impl World {
     }
 
     fn apply_familiar_cloak(&mut self, familiar: Entity, owner: Entity, reduction: i16) {
-        self.put_modifier(
+        self.put_stat_modifier(
             familiar,
             Modifier {
                 cached_radius: Some(i32::from(reduction)),
@@ -985,7 +979,6 @@ impl World {
                 )
             },
         );
-        self.refresh_stats_of(familiar);
     }
 
     fn tick_visage_stone_forms(&mut self) {
@@ -1022,14 +1015,13 @@ impl World {
                         p.damage_amp_bp,
                     );
                 }
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     enemy,
                     ModifierKind::Stunned,
                     Some(p.owner),
                     p.ability,
                     Some(p.stun_ticks),
                 );
-                self.refresh_stats_of(enemy);
             }
         }
         let effect = if p.ability == AbilityId::CLOAK_STONE_FORM {
@@ -1037,7 +1029,7 @@ impl World {
         } else {
             EffectId::FAMILIAR_STONE_FORM
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             p.unit,
             ModifierKind::StatMod {
                 effect,
@@ -1053,6 +1045,5 @@ impl World {
             p.ability,
             Some(p.stone_ticks),
         );
-        self.refresh_stats_of(p.unit);
     }
 }

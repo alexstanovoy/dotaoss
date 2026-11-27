@@ -180,7 +180,7 @@ impl World {
                 );
             }
         }
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::Stacks {
                 effect: Ef::REFRACTION_DAMAGE,
@@ -193,7 +193,6 @@ impl World {
             Ab::REFRACTION,
             Some(dur),
         );
-        self.refresh_stats_of(caster);
         true
     }
 
@@ -237,7 +236,7 @@ impl World {
                 .meld_anchors
                 .push(MeldAnchor { unit: caster, pos });
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -254,7 +253,7 @@ impl World {
             self.templar_assassin
                 .meld_anchors
                 .retain(|a| a.unit != unit);
-            self.refresh_stats_of(unit);
+            self.ensure_stats(unit);
         }
     }
 
@@ -335,7 +334,7 @@ impl World {
     }
 
     fn set_trap_faded(&mut self, unit: Entity, owner: Entity, faded: bool) {
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             unit,
             Mk::StatMod {
                 effect: Ef::PSIONIC_TRAP_UNIT,
@@ -352,7 +351,6 @@ impl World {
             Ab::PSIONIC_TRAP,
             None,
         );
-        self.refresh_stats_of(unit);
     }
 
     pub(super) fn is_psionic_trap(&self, unit: Entity) -> bool {
@@ -444,7 +442,7 @@ impl World {
                     amp,
                 );
             }
-            self.refresh_stats_of(victim);
+            self.ensure_stats(victim);
         }
     }
 
@@ -598,7 +596,7 @@ impl World {
                 if *stacks == 0 {
                     held.ticks_left = Some(0);
                 }
-                self.refresh_stats_of(unit);
+                self.ensure_stats(unit);
                 return;
             }
         }
@@ -637,14 +635,13 @@ impl World {
                 ..
             } = meld
             {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     victim,
                     meld_armor(armor_reduction),
                     Some(by),
                     Ab::MELD,
                     Some(u32::from(debuff_ticks)),
                 );
-                self.refresh_stats_of(victim);
             }
             self.push_piercing_spell_hit(
                 Some(by),
@@ -847,7 +844,7 @@ impl World {
             h.kind.effect_id() == Ef::INNER_PEACE
         }) > 0
         {
-            self.refresh_stats_of(unit);
+            self.ensure_stats(unit);
         }
     }
 

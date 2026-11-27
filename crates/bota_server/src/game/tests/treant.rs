@@ -347,7 +347,7 @@ fn eyes_are_revealed_by_true_sight_and_take_two_hero_hits() {
     let sentry = f
         .world
         .spawn_unit(&bota_core::SENTRY_WARD, Team::Dire, offset(&f, 180, 100));
-    f.world.refresh_stats_of(sentry);
+    f.world.ensure_stats(sentry);
     f.world.refresh_sight();
     assert!(f.world.can_see(Team::Dire, eye.unit));
     f.order(

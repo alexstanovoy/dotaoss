@@ -170,7 +170,7 @@ impl World {
             Some(duration.max(1)),
         );
         self.strafe_archer(owner, archer);
-        self.refresh_stats_of(archer);
+        self.ensure_stats(archer);
         archer
     }
 
@@ -221,7 +221,7 @@ impl World {
     }
 
     fn apply_strafe(&mut self, owner: Entity, unit: Entity, speed: i16, range: i16, ticks: u32) {
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             unit,
             Mk::StatMod {
                 effect: Ef::CLINKZ_STRAFE,
@@ -238,7 +238,6 @@ impl World {
             Ab::STRAFE,
             Some(ticks),
         );
-        self.refresh_stats_of(unit);
     }
 
     pub(crate) fn cast_searing_arrows(
@@ -350,7 +349,7 @@ impl World {
             unit: caster,
             bonus_hp: gain,
         });
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::CLINKZ_DEATH_PACT,
@@ -363,7 +362,6 @@ impl World {
             Ab::DEATH_PACT,
             Some(duration),
         );
-        self.refresh_stats_of(caster);
         let new_hp = if self.has_effect(caster, Ef::ICE_BLAST) {
             before
         } else {
@@ -375,7 +373,7 @@ impl World {
     pub(super) fn end_death_pact(&mut self, unit: Entity) {
         self.clinkz.death_pact_hp.retain(|entry| entry.unit != unit);
         let before = self.health.get(unit).map_or(Fixed::ZERO, |pool| pool.hp);
-        self.refresh_stats_of(unit);
+        self.ensure_stats(unit);
         self.set_death_pact_health(unit, before);
     }
 
@@ -596,7 +594,7 @@ impl World {
         self.clinkz.walk_fades.retain(|&(unit, _)| unit != c);
         self.clinkz.walk_fades.push((c, self.tick + fade));
         let ms_pct = self.lv_int(c, &d.move_speed_bonus_pct, lvl);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             c,
             Mk::StatMod {
                 effect: Ef::CLINKZ_WIND_WALK,
@@ -612,7 +610,6 @@ impl World {
             Ab::SKELETON_WALK,
             Some(dur),
         );
-        self.refresh_stats_of(c);
         true
     }
 
@@ -632,7 +629,7 @@ impl World {
         if !self.alive(c) {
             return;
         }
-        self.refresh_stats_of(c);
+        self.ensure_stats(c);
         let Some(origin) = self.pos(c) else { return };
         let ww_lvl = usize::from(self.carried_level(c, Ab::SKELETON_WALK).max(1) - 1).min(2);
         let d = &CLINKZ_WIND_WALK_V;
@@ -772,7 +769,7 @@ impl World {
                 && let Mk::StatMod { flags, .. } = &mut held.kind
             {
                 *flags = flags.and(ModFlags::INVISIBLE);
-                self.refresh_stats_of(unit);
+                self.ensure_stats(unit);
             }
         }
     }

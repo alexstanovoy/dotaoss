@@ -399,10 +399,9 @@ impl World {
                 effect: bota_proto::EffectId::BLADEFORM_LINGER,
                 ..
             } if reason == RemovalReason::Expired => {
-                self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {
+                self.remove_stat_modifiers_where(unit, RemovalReason::Expired, |h| {
                     h.kind.effect_id() == bota_proto::EffectId::BLADEFORM
                 });
-                self.refresh_stats_of(unit);
             }
             ModifierKind::StatMod {
                 effect: bota_proto::EffectId::SHALLOW_GRAVE,
@@ -429,7 +428,7 @@ impl World {
                 self.on_kunkka_x_mark_expired(unit, removed);
             }
             ModifierKind::LastWord { level, .. } => {
-                self.refresh_stats_of(unit);
+                self.ensure_stats(unit);
                 if reason == RemovalReason::Expired {
                     self.trigger_last_word(unit, removed.source, level);
                 }
@@ -619,7 +618,7 @@ impl World {
             return;
         }
         let hp_before = self.health.get(unit).map(|h| h.hp);
-        self.refresh_stats_of(unit);
+        self.ensure_stats(unit);
         if let (Some(was), Some(pool), Some(st)) =
             (hp_before, self.health.get_mut(unit), self.stats.get(unit))
             && was > Fixed::ZERO
@@ -924,6 +923,12 @@ impl World {
         );
     }
 
+    /// Puts a modifier on and settles the recipient for consumers in the current phase.
+    pub(super) fn put_stat_modifier(&mut self, target: Entity, modifier: Modifier) {
+        self.put_modifier(target, modifier);
+        self.ensure_stats(target);
+    }
+
     pub(crate) fn apply_modifier(&mut self, ctx: ApplyCtx, mut modifier: Modifier) {
         let on = ctx.target;
         if self.modifiers.get(on).is_none() {
@@ -1052,6 +1057,30 @@ impl World {
         );
     }
 
+    /// Applies an ability modifier and settles its recipient in the current phase.
+    pub(super) fn apply_ability_stat_mod(
+        &mut self,
+        target: Entity,
+        kind: ModifierKind,
+        source: Option<Entity>,
+        ability: AbilityId,
+        ticks: Option<u32>,
+    ) {
+        self.apply_ability_mod(target, kind, source, ability, ticks);
+        self.ensure_stats(target);
+    }
+
+    /// Removes matching modifiers and settles their recipient in the current phase.
+    pub(super) fn remove_stat_modifiers_where(
+        &mut self,
+        target: Entity,
+        reason: RemovalReason,
+        predicate: impl FnMut(&Modifier) -> bool,
+    ) {
+        self.remove_modifiers_where(target, reason, predicate);
+        self.ensure_stats(target);
+    }
+
     /// Increments (or creates) a [`ModifierKind::Stacks`] modifier on `unit` for `effect`,
     /// clamping `stacks` to `max_stacks`, refreshing its duration to `duration_ticks`, and
     /// refreshing `unit`'s derived stats. Returns the new stack count.
@@ -1094,8 +1123,7 @@ impl World {
             max_stacks: cap,
             per_stack,
         };
-        self.put_modifier(unit, Modifier::new(kind, source, inflictor, duration_ticks));
-        self.refresh_stats_of(unit);
+        self.put_stat_modifier(unit, Modifier::new(kind, source, inflictor, duration_ticks));
         new_stacks
     }
 
@@ -1137,7 +1165,7 @@ impl World {
             crate::game::Dispel::Buffs,
             crate::game::DispelPower::Basic,
         );
-        self.refresh_stats_of(target);
+        self.ensure_stats(target);
         true
     }
 
@@ -1320,11 +1348,10 @@ impl World {
             self.cancel_action(victim);
             self.order_cast_off(victim);
         }
-        self.put_modifier(
+        self.put_stat_modifier(
             victim,
             Modifier::new(kind, Some(caster), Some(inflictor), Some(duration_ticks)),
         );
-        self.refresh_stats_of(victim);
     }
 
     /// Queues instant destruction of a basic illusion through the normal hit/death pipeline.
@@ -1517,7 +1544,7 @@ impl World {
                 crate::game::Dispel::Buffs,
                 crate::game::DispelPower::Basic,
             );
-            self.refresh_stats_of(entity);
+            self.ensure_stats(entity);
         }
         if modifier.ticks_left == Some(1) && template.damage_burn_end_pct > 0 && amount > 0 {
             if let Some(on_it) = self.modifiers.get_mut(entity) {

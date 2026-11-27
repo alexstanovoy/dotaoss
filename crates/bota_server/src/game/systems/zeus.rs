@@ -428,7 +428,7 @@ impl World {
         } else {
             self.enable_lightning_hands(caster);
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 

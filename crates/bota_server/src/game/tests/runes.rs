@@ -1223,7 +1223,7 @@ fn true_sight_and_a_revealing_effect_cannot_disclose_disguise() {
             .unwrap()
             .0
             .retain(|held| held.kind != ModifierKind::RuneDisguise);
-        ordinary.refresh_stats_of(taker);
+        ordinary.ensure_stats(taker);
         refresh(&mut ordinary);
         assert!(
             ordinary.shows(Team::Dire, taker),
@@ -1240,7 +1240,7 @@ fn true_sight_and_a_revealing_effect_cannot_disclose_disguise() {
             },
             90,
         );
-        world.refresh_stats_of(taker);
+        world.ensure_stats(taker);
         refresh(&mut world);
         let own = world.view(Team::Radiant);
         assert!(

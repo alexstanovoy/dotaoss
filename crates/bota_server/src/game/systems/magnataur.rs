@@ -244,7 +244,7 @@ impl World {
         let dur = self
             .lv_ticks(caster, &MAGNATAUR_EMPOWER_V.empower_duration, level)
             .max(1);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             on,
             Mk::StatMod {
                 effect: Ef::MAGNATAUR_EMPOWER,
@@ -260,7 +260,6 @@ impl World {
             Ab::EMPOWER,
             Some(dur),
         );
-        self.refresh_stats_of(on);
         true
     }
 
@@ -496,7 +495,7 @@ impl World {
         }
         self.magnataur.horn_tosses.retain(|ht| ht.target != victim);
         self.forget_walk(victim);
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             Mk::StatMod {
                 effect: Ef::MAGNATAUR_HORN_TOSS,
@@ -509,7 +508,6 @@ impl World {
             Ab::HORN_TOSS,
             Some(u32::from(toss.total_ticks) + 1),
         );
-        self.refresh_stats_of(victim);
         self.magnataur.horn_tosses.push(toss);
     }
 
@@ -570,7 +568,7 @@ impl World {
             }
             self.forget_walk(victim);
         }
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             Mk::StatMod {
                 effect: Ef::MAGNATAUR_RP_STUN,
@@ -583,7 +581,6 @@ impl World {
             Ab::REVERSE_POLARITY,
             Some(stun_ticks),
         );
-        self.refresh_stats_of(victim);
     }
 
     fn grant_reverse_polarity_stats(
@@ -597,7 +594,7 @@ impl World {
             return;
         }
         let per = stats_per_stack.clamp(0, i32::from(i16::MAX)) as i16;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::Stacks {
                 effect: Ef::MAGNATAUR_RP_STATS,
@@ -615,7 +612,6 @@ impl World {
             Ab::REVERSE_POLARITY,
             Some(duration),
         );
-        self.refresh_stats_of(caster);
     }
 
     pub(crate) fn tick_magnataur(&mut self) {
@@ -701,7 +697,7 @@ impl World {
         {
             return;
         }
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             Mk::StatMod {
                 effect: Ef::MAGNATAUR_SHOCKWAVE,
@@ -717,7 +713,6 @@ impl World {
             Ab::SHOCKWAVE,
             Some(wave.slow_ticks),
         );
-        self.refresh_stats_of(victim);
         self.start_shockwave_pull(wave, victim);
     }
 
@@ -986,7 +981,7 @@ impl World {
                     );
                 }
             }
-            self.refresh_stats_of(p.unit);
+            self.ensure_stats(p.unit);
         }
     }
 
@@ -1053,7 +1048,7 @@ impl World {
                 Ab::HORN_TOSS,
                 Some(ht.stun_ticks),
             );
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 ht.target,
                 Mk::StatMod {
                     effect: Ef::MAGNATAUR_HORN_TOSS_SLOW,
@@ -1069,7 +1064,6 @@ impl World {
                 Ab::HORN_TOSS,
                 Some(ht.slow_ticks),
             );
-            self.refresh_stats_of(ht.target);
         }
     }
 
@@ -1088,10 +1082,9 @@ impl World {
                 .extract_if(.., |toss| toss.owner == entity)
                 .collect();
             for toss in cancelled {
-                self.remove_modifiers_where(toss.target, RemovalReason::Teardown, |held| {
+                self.remove_stat_modifiers_where(toss.target, RemovalReason::Teardown, |held| {
                     held.kind.effect_id() == Ef::MAGNATAUR_HORN_TOSS && held.source == Some(entity)
                 });
-                self.refresh_stats_of(toss.target);
             }
             self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
                 matches!(

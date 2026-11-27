@@ -284,7 +284,7 @@ impl World {
                 damage_kind,
                 amp,
             );
-            self.put_modifier(
+            self.put_stat_modifier(
                 enemy,
                 Modifier {
                     echo_stomp_sleep: Some(EchoStompSleep {
@@ -299,7 +299,6 @@ impl World {
                     )
                 },
             );
-            self.refresh_stats_of(enemy);
         }
     }
 
@@ -317,7 +316,7 @@ impl World {
                 continue;
             }
             if self.damage_echo_stomp_sleep(hit.target, hit.amount) {
-                self.refresh_stats_of(hit.target);
+                self.ensure_stats(hit.target);
             }
         }
     }
@@ -571,7 +570,7 @@ impl World {
             },
         );
         self.apply_astral_spirit_scepter_immunity(sp.caster, sp.heroes_hit, idx);
-        self.refresh_stats_of(sp.caster);
+        self.ensure_stats(sp.caster);
     }
 
     fn apply_astral_spirit_scepter_immunity(
@@ -770,7 +769,7 @@ impl World {
             stackable: false,
         };
         for enemy in self.nearby_spirit_enemies(caster, origin, radius, true) {
-            self.put_modifier(
+            self.put_stat_modifier(
                 enemy,
                 Modifier {
                     cached_radius: Some(pct),
@@ -783,7 +782,6 @@ impl World {
                     )
                 },
             );
-            self.refresh_stats_of(enemy);
         }
     }
 
@@ -841,14 +839,13 @@ impl World {
                     t.pos = landed;
                 }
             }
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 enemy,
                 slow_mod,
                 Some(crack.caster),
                 AbilityId::EARTH_SPLITTER,
                 Some(crack.slow_ticks),
             );
-            self.refresh_stats_of(enemy);
             let max_hp = self
                 .stats
                 .get(enemy)

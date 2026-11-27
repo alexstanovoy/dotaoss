@@ -234,7 +234,7 @@ impl World {
             flags = flags.and(ModFlags::INVISIBLE);
         }
         let speed = self.lv_int(caster, &WEAVER_SHUKUCHI_V.speed, idx) as i16;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             Mk::StatMod {
                 effect: Ef::WEAVER_SHUKUCHI,
@@ -250,7 +250,6 @@ impl World {
             Ab::SHUKUCHI,
             Some(duration),
         );
-        self.refresh_stats_of(caster);
     }
 
     /// R — Time Lapse: snaps caster back 5 seconds in position, HP, and mana, applying
@@ -302,7 +301,7 @@ impl World {
         self.dispel(unit, Dispel::Debuffs, DispelPower::Strong);
         self.disjoint(unit);
         self.clear_displaced_orders(unit);
-        self.refresh_stats_of(unit);
+        self.ensure_stats(unit);
         let sample = self
             .weaver
             .history
@@ -361,7 +360,7 @@ impl World {
             self.strike_shukuchi_marks(caster, usize::from(cast.level));
         }
         if self.entities.contains(caster) {
-            self.refresh_stats_of(caster);
+            self.ensure_stats(caster);
         }
     }
 
@@ -819,7 +818,7 @@ impl World {
         if self.weaver.threads.len() >= MAX_WEAVER_THREADS {
             let old = self.weaver.threads.remove(0);
             self.remove_fate_thread(old, RemovalReason::Replaced);
-            self.refresh_stats_of(old.caster);
+            self.ensure_stats(old.caster);
         }
         self.weaver.threads.push(FateThread {
             caster,
@@ -996,7 +995,7 @@ impl World {
         });
         self.weaver.threads = threads;
         for caster in refresh {
-            self.refresh_stats_of(caster);
+            self.ensure_stats(caster);
         }
     }
 }

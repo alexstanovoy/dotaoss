@@ -320,7 +320,7 @@ impl World {
     fn activate_disruption(&mut self, target: Entity) {
         self.disjoint(target);
         self.clear_displaced_orders(target);
-        self.refresh_stats_of(target);
+        self.ensure_stats(target);
     }
 
     pub(crate) fn spend_blocked_disruption(
@@ -862,7 +862,7 @@ impl World {
         if !entry.active || !self.alive(entry.target) {
             return;
         }
-        self.refresh_stats_of(entry.target);
+        self.ensure_stats(entry.target);
         if let Some(at) = self.pos(entry.target) {
             let landing = self.resolve_landing_for(entry.target, at).at;
             if let Some(tr) = self.transform.get_mut(entry.target) {
@@ -899,7 +899,7 @@ impl World {
                 bounty_override: None,
                 copy_hp_mana: true,
             }) {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     illusion,
                     Mk::StatMod {
                         effect: Ef::SHADOW_DEMON_DISRUPTION,
@@ -915,7 +915,6 @@ impl World {
                     Ab::DISRUPTION,
                     Some(duration),
                 );
-                self.refresh_stats_of(illusion);
             }
         }
     }
@@ -970,14 +969,13 @@ impl World {
         let span = i32::from(entry.max_slow - entry.min_slow);
         let slow = entry.min_slow
             + (span * i32::from(entry.ticks_left) / i32::from(entry.total_ticks)) as i16;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             entry.target,
             entry.modifier(slow),
             Some(entry.caster),
             entry.ability(),
             None,
         );
-        self.refresh_stats_of(entry.target);
     }
 
     fn remove_demonic_purge(&mut self, entry: DemonicPurgeEntry, reason: RemovalReason) {

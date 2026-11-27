@@ -323,7 +323,7 @@ impl World {
             is_enemy: !same_team,
         });
 
-        self.put_modifier(
+        self.put_stat_modifier(
             on,
             Modifier::new(
                 ModifierKind::StatMod {
@@ -341,13 +341,12 @@ impl World {
                 Some(prison_ticks),
             ),
         );
-        self.refresh_stats_of(on);
     }
 
     /// Resolves Astral Imprisonment expiry: deals Magical damage to the imprisoned enemy (or
     /// all nearby enemies within `damage_radius` when caster owns Aghanim's Shard).
     pub(crate) fn on_astral_imprisonment_expired(&mut self, unit: Entity) {
-        self.refresh_stats_of(unit);
+        self.ensure_stats(unit);
         if let Some(pos) = self.pos(unit) {
             let landing = self.resolve_landing_for(unit, pos);
             if let Some(transform) = self.transform.get_mut(unit) {
@@ -443,7 +442,7 @@ impl World {
                     crate::game::Dispel::Debuffs,
                     crate::game::DispelPower::Strong,
                 );
-                self.refresh_stats_of(unit);
+                self.ensure_stats(unit);
             }
         }
     }
@@ -590,7 +589,7 @@ impl World {
                 h.kind.effect_id() == effect
             });
         }
-        self.refresh_stats_of(unit);
+        self.ensure_stats(unit);
     }
 
     /// Per-tick maintenance: expires Astral max-mana steals and Scepter cooldowns.

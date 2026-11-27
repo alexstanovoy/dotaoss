@@ -809,7 +809,7 @@ impl World {
                 clock,
                 damage_amp_bp: amp_bp,
             });
-            self.refresh_stats_of(enemy);
+            self.ensure_stats(enemy);
         }
         Some(())
     }
@@ -885,7 +885,7 @@ impl World {
             brads: roll.below(65_536) as u16,
         };
         let aim = clamp_to_map(point_ahead(from, angle, rules::units(dist)));
-        self.refresh_stats_of(user);
+        self.ensure_stats(user);
         let landing = self.open_ground_back(user, from, aim)?;
         self.relocate_unit(user, landing, crate::game::RelocateSpec::TELEPORT)
             .landing()
@@ -925,7 +925,7 @@ impl World {
             MAX_FALLEN_SKIES,
             entry,
         );
-        self.refresh_stats_of(user);
+        self.ensure_stats(user);
         Some(())
     }
 
@@ -1307,7 +1307,7 @@ impl World {
             };
             self.neutral_modifier(caster, unit, FALLEN_SKY, kind, burn_ticks + 1);
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
     }
 
     fn neutral_area<'world>(
@@ -1461,7 +1461,7 @@ impl World {
                 clock,
                 damage_amp_bp: amp_bp,
             });
-            self.refresh_stats_of(victim);
+            self.ensure_stats(victim);
         }
     }
 
@@ -1659,7 +1659,7 @@ impl World {
             && !self.neutral_items_rt.broken_regalia.contains(&fallen)
         {
             self.neutral_items_rt.broken_regalia.push(fallen);
-            self.refresh_stats_of(fallen);
+            self.ensure_stats(fallen);
         }
         if self.kind.get(fallen) != Some(&UnitKind::Hero) || self.wears_illusion(fallen) {
             return;

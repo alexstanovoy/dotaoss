@@ -86,7 +86,7 @@ fn soul_ring_enemy_basic_dispel_deducts_temp_mana() {
         ),
     );
     fx.world.mana.get_mut(fx.hero).expect("mana").mana += Fixed::from_int(170);
-    fx.world.refresh_stats_of(fx.hero);
+    fx.world.ensure_stats(fx.hero);
 
     // Spend 50 mana (leaving 120 temp_mana remaining, pool at 220).
     fx.world.consume_temp_mana(fx.hero, 50);
@@ -117,7 +117,7 @@ fn take_modifier_and_remove_modifiers_where_run_health_floor_and_restoration_syn
         fx.hero,
         Modifier::new(hp_buff, Some(fx.hero), None, Some(300)),
     );
-    fx.world.refresh_stats_of(fx.hero);
+    fx.world.ensure_stats(fx.hero);
     let boosted_max_hp = fx.max_hp(fx.hero);
     assert!(
         boosted_max_hp > base_max_hp,
@@ -319,7 +319,7 @@ pub(super) fn half_status_resistance(world: &mut crate::game::World, unit: crate
             None,
         ),
     );
-    world.refresh_stats_of(unit);
+    world.ensure_stats(unit);
     assert_eq!(world.stats.get(unit).unwrap().status_resist_bp, 5000);
 }
 
@@ -404,7 +404,7 @@ fn dispelled_spike_and_ravage_damage_debuff_immune_heroes() {
             f.foe,
             Modifier::new(ModifierKind::SpellImmunity, None, None, Some(90)),
         );
-        f.world.refresh_stats_of(f.foe);
+        f.world.ensure_stats(f.foe);
         let hp = f.hp(f.foe);
         let resist = f.world.stats.get(f.foe).unwrap().magic_resist_bp;
         f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Strong);

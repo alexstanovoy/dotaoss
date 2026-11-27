@@ -134,7 +134,7 @@ impl World {
             level: level as u8,
             started: self.tick,
         });
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -365,7 +365,7 @@ impl World {
                 Some(payload.mark_ticks),
             );
         }
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             brood_debuff(
                 EffectId::SPAWN_SPIDERLINGS_SLOW,
@@ -378,7 +378,6 @@ impl World {
             AbilityId::SPAWN_SPIDERLINGS,
             Some(payload.slow_ticks),
         );
-        self.refresh_stats_of(victim);
         let mut hit = Hit::spell(
             Some(owner),
             Some(Inflictor::Ability(AbilityId::SPAWN_SPIDERLINGS)),
@@ -440,7 +439,7 @@ impl World {
                 ..StatDelta::ZERO
             },
         );
-        self.put_modifier(
+        self.put_stat_modifier(
             on,
             Modifier {
                 cached_radius: Some(damage),
@@ -452,7 +451,6 @@ impl World {
                 )
             },
         );
-        self.refresh_stats_of(on);
     }
 
     fn apply_spiderling_sting(&mut self, by: Entity, on: Entity) {
@@ -476,14 +474,13 @@ impl World {
         } else {
             POISON_STING_CREEP_TICKS
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             on,
             debuff,
             Some(by),
             AbilityId::SPAWN_SPIDERLINGS,
             Some(duration),
         );
-        self.refresh_stats_of(on);
     }
 
     pub(crate) fn on_unit_death_broodmother(&mut self, fallen: Entity, killer: Option<Entity>) {
@@ -559,7 +556,7 @@ impl World {
                         damage: 0,
                     },
                 );
-                self.refresh_stats_of(spider);
+                self.ensure_stats(spider);
                 self.fill_pools(spider);
             }
         }
@@ -841,7 +838,7 @@ impl World {
         if break_cap {
             flags = flags.and(ModFlags::UNBOUNDED_SPEED);
         }
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             unit,
             ModifierKind::StatMod {
                 effect: EffectId::SPIN_WEB,
@@ -858,7 +855,6 @@ impl World {
             AbilityId::SPIN_WEB,
             Some(2),
         );
-        self.refresh_stats_of(unit);
     }
 
     fn tick_insatiable_hunger(&mut self) {
@@ -899,7 +895,7 @@ impl World {
                 kind: hunger_kind(damage_pct),
                 ..held
             });
-            self.refresh_stats_of(caster);
+            self.ensure_stats(caster);
         }
         self.share_hunger_with_spiders(caster, level, held.cached_radius.unwrap_or(0));
         true
@@ -922,8 +918,7 @@ impl World {
             })
             .collect();
         for unit in units {
-            self.put_modifier(unit, hunger_modifier(caster, 0, lifesteal, 2));
-            self.refresh_stats_of(unit);
+            self.put_stat_modifier(unit, hunger_modifier(caster, 0, lifesteal, 2));
         }
     }
 
@@ -968,7 +963,7 @@ impl World {
     }
 
     fn apply_snare(&mut self, snare: &StickySnareWire, victim: Entity) {
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             ModifierKind::Periodic {
                 effect: EffectId::STICKY_SNARE_ROOT,
@@ -986,7 +981,6 @@ impl World {
             AbilityId::STICKY_SNARE,
             Some(snare.root_ticks),
         );
-        self.refresh_stats_of(victim);
     }
 
     pub(crate) fn sticky_snare_sights(

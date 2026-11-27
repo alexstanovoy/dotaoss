@@ -99,7 +99,7 @@ impl World {
                 held.source == Some(entity) && held.kind.effect_id() == EffectId::NAGA_EELSKIN
             }) > 0
             {
-                self.refresh_stats_of(unit);
+                self.ensure_stats(unit);
             }
         }
         if full {
@@ -140,7 +140,7 @@ impl World {
                     )
             }) > 0
             {
-                self.refresh_stats_of(unit);
+                self.ensure_stats(unit);
             }
         }
     }
@@ -183,7 +183,7 @@ impl World {
             level: level as u8,
             land_tick: self.tick + invuln_ticks,
         });
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         true
     }
 
@@ -304,14 +304,13 @@ impl World {
         if self.is_channelling(victim) && (pierces_bkb || !immune) {
             self.cancel_action(victim);
         }
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             ensnare_mod,
             Some(caster),
             AbilityId::ENSNARE,
             Some(dur),
         );
-        self.refresh_stats_of(victim);
         self.try_reel_in_autocast(caster);
     }
 
@@ -527,8 +526,7 @@ impl World {
                 DamageKind::Magical,
                 amp,
             );
-            self.apply_ability_mod(enemy, debuff, Some(owner), AbilityId::RIP_TIDE, Some(dur));
-            self.refresh_stats_of(enemy);
+            self.apply_ability_stat_mod(enemy, debuff, Some(owner), AbilityId::RIP_TIDE, Some(dur));
         }
     }
 
@@ -614,7 +612,7 @@ impl World {
                     Some(SONG_LINGER_TICKS),
                 ),
             );
-            self.refresh_stats_of(enemy);
+            self.ensure_stats(enemy);
         }
         self.pulse_song_healing(caster, pos, radius, level, do_heal_beat);
     }
@@ -769,7 +767,7 @@ impl World {
                 },
             );
         }
-        self.refresh_stats_of(unit);
+        self.ensure_stats(unit);
     }
 
     fn tick_active_songs(&mut self) {

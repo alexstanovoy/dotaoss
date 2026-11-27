@@ -332,7 +332,7 @@ impl World {
             let per_beat = (i64::from(dps) * i64::from(interval)
                 / i64::from(rules::TICKS_PER_SECOND))
             .max(1) as i32;
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 victim,
                 Mk::Periodic {
                     effect: Ef::LIQUID_FIRE_BURN,
@@ -353,7 +353,6 @@ impl World {
                 Ab::LIQUID_FIRE,
                 Some(dur_ticks),
             );
-            self.refresh_stats_of(victim);
         }
     }
 
@@ -407,7 +406,7 @@ impl World {
         let dur_ticks = self.lv_ticks(caster, &LIQUID_ICE_V.duration, level).max(1);
         let per_beat = (i64::from(dps) * i64::from(interval) / i64::from(rules::TICKS_PER_SECOND))
             .max(1) as i32;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             target,
             Mk::Periodic {
                 effect: Ef::LIQUID_ICE_DEBUFF,
@@ -428,7 +427,6 @@ impl World {
             Ab::LIQUID_ICE,
             Some(dur_ticks),
         );
-        self.refresh_stats_of(target);
     }
 
     /// Liquid Ice bonus instance damage whenever another ability OR regular attack from the
@@ -710,7 +708,7 @@ impl World {
                         );
                     }
                     if path.stun_ticks > 0 {
-                        self.apply_ability_mod(
+                        self.apply_ability_stat_mod(
                             enemy,
                             Mk::StatMod {
                                 effect: Ef::ICE_PATH_STUN,
@@ -723,7 +721,6 @@ impl World {
                             Ab::ICE_PATH,
                             Some(path.stun_ticks),
                         );
-                        self.refresh_stats_of(enemy);
                     }
                 }
             }
@@ -812,7 +809,7 @@ impl World {
     }
 
     fn apply_macropyre_ice_slow(&mut self, zone: &MacropyreZone, enemy: Entity) {
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             enemy,
             Mk::StatMod {
                 effect: Ef::MACROPYRE_ICE_SLOW,
@@ -828,7 +825,6 @@ impl World {
             Ab::MACROPYRE,
             Some(zone.ice_edge_linger_ticks.max(1)),
         );
-        self.refresh_stats_of(enemy);
     }
 
     pub(crate) fn teardown_jakiro(&mut self, entity: Entity, full: bool) {

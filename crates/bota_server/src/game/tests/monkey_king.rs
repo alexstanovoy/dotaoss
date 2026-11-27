@@ -495,7 +495,7 @@ fn tree_dance_respects_known_forest_and_shared_motion_interrupts() {
             fx.hero,
             crate::game::Modifier::new(disable, Some(fx.foe), None, Some(15)),
         );
-        fx.world.refresh_stats_of(fx.hero);
+        fx.world.ensure_stats(fx.hero);
         fx.step(1);
         assert!(!fx.world.push.contains(fx.hero));
         assert!(fx.world.monkey_king.leaps.is_empty());

@@ -148,14 +148,13 @@ impl World {
                 amp,
             );
             if !self.is_debuff_immune(victim) && slow_ticks > 0 && slow_pct > 0 {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     victim,
                     slow_mod,
                     Some(caster),
                     Ab::OVERWHELMING_ODDS,
                     Some(slow_ticks),
                 );
-                self.refresh_stats_of(victim);
             }
         }
         eligible_post_mr
@@ -219,7 +218,7 @@ impl World {
                 );
             }
         }
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
     }
 
     /// W — Press the Attack: applies a Strong Dispel, HP regen, and movement speed to a friendly
@@ -305,7 +304,7 @@ impl World {
                     Some(immunity_dur),
                 );
             }
-            self.refresh_stats_of(ally);
+            self.ensure_stats(ally);
         }
     }
 
@@ -356,7 +355,7 @@ impl World {
             if armor_tenths <= 0 || dur == 0 {
                 continue;
             }
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 bearer,
                 Mk::StatMod {
                     effect: Ef::OUTFIGHT_THEM_BUFF,
@@ -372,7 +371,6 @@ impl World {
                 Ab::OUTFIGHT_THEM,
                 Some(dur),
             );
-            self.refresh_stats_of(bearer);
             if ally_armor_tenths > 0 {
                 let ally_mod = Mk::StatMod {
                     effect: Ef::OUTFIGHT_THEM_BUFF,
@@ -388,14 +386,13 @@ impl World {
                     if !self.hero.contains(ally) {
                         continue;
                     }
-                    self.apply_ability_mod(
+                    self.apply_ability_stat_mod(
                         ally,
                         ally_mod,
                         Some(bearer),
                         Ab::OUTFIGHT_THEM,
                         Some(dur),
                     );
-                    self.refresh_stats_of(ally);
                 }
             }
         }
@@ -415,10 +412,9 @@ impl World {
                 .any(|h| h.kind.effect_id() == Ef::MOMENT_OF_COURAGE_LIFESTEAL)
         });
         if has_moc_buff {
-            self.remove_modifiers_where(attacker, RemovalReason::Consumed, |h| {
+            self.remove_stat_modifiers_where(attacker, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == Ef::MOMENT_OF_COURAGE_LIFESTEAL
             });
-            self.refresh_stats_of(attacker);
             let moc_lvl = self.carried_level(attacker, Ab::MOMENT_OF_COURAGE);
             let is_courier = self.kind.get(defender) == Some(&UnitKind::Courier);
             if moc_lvl > 0 && blow.stolen > 0 && self.alive(attacker) && !is_courier {
@@ -533,7 +529,7 @@ impl World {
             &LEGION_COMMANDER_MOMENT_OF_COURAGE_V.buff_duration,
             lvl,
         );
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             defender,
             Mk::StatMod {
                 effect: Ef::MOMENT_OF_COURAGE_LIFESTEAL,
@@ -546,7 +542,6 @@ impl World {
             Ab::MOMENT_OF_COURAGE,
             Some(buff_dur),
         );
-        self.refresh_stats_of(defender);
         if !self.disarmed(defender)
             && self.in_reach(defender, attacker)
             && self.open_to_attack_from(defender, attacker)
@@ -606,7 +601,7 @@ impl World {
                 },
             );
             self.set_target(wearer, opponent);
-            self.refresh_stats_of(wearer);
+            self.ensure_stats(wearer);
         }
         true
     }
@@ -635,7 +630,7 @@ impl World {
             return;
         }
         if self.wears_illusion(fallen) || self.wears_illusion(opponent) {
-            self.refresh_stats_of(opponent);
+            self.ensure_stats(opponent);
             return;
         }
         if reward > 0 {
@@ -663,7 +658,7 @@ impl World {
                 None,
             );
         }
-        self.refresh_stats_of(opponent);
+        self.ensure_stats(opponent);
         let duel_lvl = self.carried_level(opponent, Ab::DUEL);
         if duel_lvl > 0 {
             let idx = usize::from(duel_lvl - 1);
@@ -730,10 +725,9 @@ impl World {
         }
         for u in to_end {
             if self.entities.contains(u) {
-                self.remove_modifiers_where(u, RemovalReason::Consumed, |h| {
+                self.remove_stat_modifiers_where(u, RemovalReason::Consumed, |h| {
                     h.kind.effect_id() == Ef::DUEL
                 });
-                self.refresh_stats_of(u);
             }
         }
     }

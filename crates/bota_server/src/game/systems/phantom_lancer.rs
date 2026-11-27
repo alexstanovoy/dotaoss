@@ -425,19 +425,23 @@ impl World {
             delta: StatDelta::ZERO,
             flags: ModFlags::INVULNERABLE.and(ModFlags::PHASED),
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             caster,
             banish_mod,
             Some(caster),
             Ab::DOPPELGANGER,
             Some(delay),
         );
-        self.refresh_stats_of(caster);
         for &ill in gathered {
             self.disjoint(ill);
             self.call_off_aims_at(ill);
-            self.apply_ability_mod(ill, banish_mod, Some(caster), Ab::DOPPELGANGER, Some(delay));
-            self.refresh_stats_of(ill);
+            self.apply_ability_stat_mod(
+                ill,
+                banish_mod,
+                Some(caster),
+                Ab::DOPPELGANGER,
+                Some(delay),
+            );
         }
     }
 
@@ -461,7 +465,7 @@ impl World {
                     && held.source == Some(banish.caster)
             }) > 0
             {
-                self.refresh_stats_of(unit);
+                self.ensure_stats(unit);
             }
         }
     }
@@ -584,7 +588,7 @@ impl World {
                 transform.pos = landing;
             }
             placed.push((unit, landing));
-            self.refresh_stats_of(unit);
+            self.ensure_stats(unit);
         }
     }
 
@@ -627,7 +631,7 @@ impl World {
         };
         self.apply_ability_mod(caster, invis, Some(caster), Ab::JUXTAPOSE, Some(invis_dur));
         self.call_off_aims_at(caster);
-        self.refresh_stats_of(caster);
+        self.ensure_stats(caster);
         self.spawn_juxtapose_illusion(caster, pos, lvl, false, None);
         true
     }
@@ -790,7 +794,7 @@ impl World {
             held.kind.effect_id() == Ef::PHANTOM_RUSH_BOOST
         }) > 0
         {
-            self.refresh_stats_of(unit);
+            self.ensure_stats(unit);
         }
     }
 
@@ -880,7 +884,7 @@ impl World {
             },
             flags: ModFlags::PHASED,
         };
-        self.put_modifier(
+        self.put_stat_modifier(
             u,
             Modifier {
                 cached_radius: Some(self.lv_int(owner, &d.bonus_speed, lvl)),
@@ -892,7 +896,6 @@ impl World {
                 )
             },
         );
-        self.refresh_stats_of(u);
         if self.phantom_lancer.rush_trackers.len() >= MAX_RUSH_TRACKERS {
             let old = self.phantom_lancer.rush_trackers.remove(0);
             self.release_phantom_rush(old.unit, RemovalReason::Replaced);

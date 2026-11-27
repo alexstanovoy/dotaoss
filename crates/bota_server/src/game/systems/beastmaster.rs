@@ -335,7 +335,7 @@ impl World {
             slam_at: 0,
             next_wave: SLAM_RADII.len() as u8,
         });
-        self.refresh_stats_of(entity);
+        self.ensure_stats(entity);
         self.fill_pools(entity);
         true
     }
@@ -372,14 +372,13 @@ impl World {
         let amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         // Primary target: BKB-piercing stun and Magical damage.
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             uc.target,
             ModifierKind::Stunned,
             Some(caster),
             AbilityId::PRIMAL_ROAR,
             Some(stun_ticks),
         );
-        self.refresh_stats_of(uc.target);
         let mut primary_hit = Hit::spell(
             Some(caster),
             Some(Inflictor::Ability(AbilityId::PRIMAL_ROAR)),
@@ -432,14 +431,13 @@ impl World {
                 DamageKind::Magical,
                 amp,
             );
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 enemy,
                 slow,
                 Some(caster),
                 AbilityId::PRIMAL_ROAR,
                 Some(slow_ticks),
             );
-            self.refresh_stats_of(enemy);
             self.primal_roar_shove(caster, cast, enemy, push_dist, push_ticks);
         }
     }
@@ -532,14 +530,13 @@ impl World {
             })
             .collect();
         for unit in owned {
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 unit,
                 haste_mod,
                 Some(caster),
                 AbilityId::PRIMAL_ROAR,
                 Some(haste_ticks),
             );
-            self.refresh_stats_of(unit);
         }
     }
 
@@ -602,7 +599,7 @@ impl World {
             &BEASTMASTER_SUMMON_RAZORBACK_V.boar_poison_duration_tooltip,
             lvl,
         );
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             on,
             ModifierKind::StatMod {
                 effect: EffectId::BOAR_POISON,
@@ -619,7 +616,6 @@ impl World {
             AbilityId::SUMMON_RAZORBACK,
             Some(dur),
         );
-        self.refresh_stats_of(on);
     }
 
     fn on_attack_thunderhide_drum(&mut self, attacker: Entity) {
@@ -700,10 +696,14 @@ impl World {
                 })
             });
             if had_drum {
-                self.remove_modifiers_where(unit, crate::game::RemovalReason::Teardown, |held| {
-                    held.source == Some(hide) && held.kind.effect_id() == EffectId::THUNDERHIDE_DRUM
-                });
-                self.refresh_stats_of(unit);
+                self.remove_stat_modifiers_where(
+                    unit,
+                    crate::game::RemovalReason::Teardown,
+                    |held| {
+                        held.source == Some(hide)
+                            && held.kind.effect_id() == EffectId::THUNDERHIDE_DRUM
+                    },
+                );
             }
         }
     }
@@ -1044,7 +1044,7 @@ impl World {
             DamageKind::Magical,
             amp,
         );
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             victim,
             ModifierKind::StatMod {
                 effect: EffectId::RAPTOR_ROOT,
@@ -1057,7 +1057,6 @@ impl World {
             AbilityId::SUMMON_RAPTOR,
             Some(root),
         );
-        self.refresh_stats_of(victim);
     }
 
     fn tick_thunderhides(&mut self) {
@@ -1108,7 +1107,7 @@ impl World {
                 DamageKind::Magical,
                 amp,
             );
-            self.apply_ability_mod(
+            self.apply_ability_stat_mod(
                 enemy,
                 ModifierKind::StatMod {
                     effect: EffectId::THUNDERHIDE_SLAM,
@@ -1125,7 +1124,6 @@ impl World {
                 AbilityId::SUMMON_THUNDERHIDE,
                 Some(duration),
             );
-            self.refresh_stats_of(enemy);
         }
         hit_hero
     }

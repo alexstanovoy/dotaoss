@@ -364,7 +364,7 @@ impl World {
             if napalm_stacks > 0 && self.carried_level(caster, Ab::STICKY_NAPALM) > 0 {
                 self.apply_sticky_napalm_stacks(caster, v, napalm_lvl, napalm_stacks);
             }
-            self.refresh_stats_of(v);
+            self.ensure_stats(v);
         }
     }
 
@@ -413,8 +413,7 @@ impl World {
                 .and(ModFlags::FLYING_VISION)
                 .and(ModFlags::FREE_PATHING),
         };
-        self.apply_ability_mod(caster, buff, Some(caster), Ab::FIREFLY, Some(duration));
-        self.refresh_stats_of(caster);
+        self.apply_ability_stat_mod(caster, buff, Some(caster), Ab::FIREFLY, Some(duration));
         true
     }
 
@@ -531,14 +530,13 @@ impl World {
             delta: StatDelta::ZERO,
             flags,
         };
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             unit,
             modifier,
             Some(caster),
             Ab::FLAMING_LASSO,
             Some(duration),
         );
-        self.refresh_stats_of(unit);
     }
 
     fn batrider_can_drag(&self, unit: Entity) -> bool {
@@ -572,10 +570,9 @@ impl World {
                 .iter()
                 .any(|other| other.caster == lasso.caster)
         {
-            self.remove_modifiers_where(lasso.caster, RemovalReason::Replaced, |h| {
+            self.remove_stat_modifiers_where(lasso.caster, RemovalReason::Replaced, |h| {
                 h.kind.effect_id() == Ef::FLAMING_LASSO_SELF
             });
-            self.refresh_stats_of(lasso.caster);
         }
         for victim in [Some(lasso.primary), lasso.secondary].into_iter().flatten() {
             self.release_lasso_victim(lasso.caster, victim);
@@ -583,10 +580,9 @@ impl World {
     }
 
     fn release_lasso_victim(&mut self, caster: Entity, victim: Entity) {
-        self.remove_modifiers_where(victim, RemovalReason::Removed, |h| {
+        self.remove_stat_modifiers_where(victim, RemovalReason::Removed, |h| {
             h.kind.effect_id() == Ef::FLAMING_LASSO && h.source == Some(caster)
         });
-        self.refresh_stats_of(victim);
         if self.batrider_can_drag(victim)
             && let Some(at) = self.pos(victim)
         {

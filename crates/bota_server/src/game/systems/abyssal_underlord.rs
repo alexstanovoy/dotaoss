@@ -330,8 +330,13 @@ impl World {
                     },
                     flags: ModFlags::NONE,
                 };
-                self.apply_ability_mod(enemy, slow, Some(pit.owner), Ab::PIT_OF_MALICE, Some(15));
-                self.refresh_stats_of(enemy);
+                self.apply_ability_stat_mod(
+                    enemy,
+                    slow,
+                    Some(pit.owner),
+                    Ab::PIT_OF_MALICE,
+                    Some(15),
+                );
             }
             let on_cd = pit
                 .root_ready
@@ -365,7 +370,7 @@ impl World {
                     amp,
                 );
             }
-            self.refresh_stats_of(enemy);
+            self.ensure_stats(enemy);
         }
     }
 
@@ -435,7 +440,7 @@ impl World {
         }
         let endpoints = [entry, exit].map(|at| {
             let gate = self.spawn_objective(&FIENDS_GATE_ENDPOINT, team, at);
-            self.refresh_stats_of(gate);
+            self.ensure_stats(gate);
             gate
         });
         self.underlord.portals.push(DarkPortalPair {
@@ -570,7 +575,7 @@ impl World {
             };
             self.apply_ability_mod(hero, barrier, Some(owner), Ab::RAID_BOSS, Some(dur));
         }
-        self.refresh_stats_of(hero);
+        self.ensure_stats(hero);
     }
 
     /// E — Atrophy Aura death trigger: grants temporary bonus attack damage when an affected
@@ -689,7 +694,7 @@ impl World {
                 m.kind.effect_id() == Ef::ATROPHY_AURA_DAMAGE
             });
         }
-        self.refresh_stats_of(owner);
+        self.ensure_stats(owner);
     }
 
     /// Advances Underlord's active Firestorms, Pits of Malice, Atrophy Aura, and Fiend's Gate portals.
@@ -738,8 +743,7 @@ impl World {
                 flags: ModFlags::NONE,
             };
             for enemy in self.enemy_area_targets(owner, pos, radius, false) {
-                self.apply_ability_mod(enemy, debuff, Some(owner), Ab::ATROPHY_AURA, Some(15));
-                self.refresh_stats_of(enemy);
+                self.apply_ability_stat_mod(enemy, debuff, Some(owner), Ab::ATROPHY_AURA, Some(15));
             }
         }
     }

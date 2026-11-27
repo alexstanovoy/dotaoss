@@ -85,8 +85,7 @@ impl World {
                 buff,
                 undispellable: false,
             };
-            self.apply_ability_mod(v, k, Some(o), ab, Some(u32::from(slow_ticks)));
-            self.refresh_stats_of(v);
+            self.apply_ability_stat_mod(v, k, Some(o), ab, Some(u32::from(slow_ticks)));
         }
     }
 
@@ -137,8 +136,7 @@ impl World {
         self.death_prophet
             .push_siphon(c, on, dps, pct, slow, br, self.tick, dur as u16);
         let k = Mk::SpiritSiphon { attack_slow: slow };
-        self.apply_ability_mod(on, k, Some(c), ab, Some(dur));
-        self.refresh_stats_of(on);
+        self.apply_ability_stat_mod(on, k, Some(c), ab, Some(dur));
         self.sync_siphon_buff(c);
         Some(CooldownAdjust::Set(if left == 0 { rec } else { 0 }))
     }
@@ -196,8 +194,7 @@ impl World {
         self.death_prophet
             .push_exorcism(c, lvl as u8, spirits, dur as u16);
         let k = Mk::Exorcism { unslowable };
-        self.apply_ability_mod(c, k, Some(c), Ab::EXORCISM, None);
-        self.refresh_stats_of(c);
+        self.apply_ability_stat_mod(c, k, Some(c), Ab::EXORCISM, None);
         true
     }
 
@@ -259,10 +256,9 @@ impl World {
     }
 
     fn dp_strip_siphon(&mut self, v: Entity, c: Entity) {
-        self.remove_modifiers_where(v, crate::game::RemovalReason::Replaced, |h| {
+        self.remove_stat_modifiers_where(v, crate::game::RemovalReason::Replaced, |h| {
             h.source == Some(c) && matches!(h.kind, Mk::SpiritSiphon { .. })
         });
-        self.refresh_stats_of(v);
     }
 
     fn dp_spend(
@@ -355,7 +351,7 @@ impl World {
             };
             self.apply_ability_mod(c, k, Some(c), Ab::SPIRIT_SIPHON, None);
         }
-        self.refresh_stats_of(c);
+        self.ensure_stats(c);
     }
 
     fn tick_dp_exorcisms(&mut self) {
@@ -371,14 +367,14 @@ impl World {
                         .spirits
                         .retain(|s| !(s.owner == own && s.exorcism));
                     self.dp_clear(own, |k| matches!(k, Mk::Exorcism { .. }));
-                    self.refresh_stats_of(own);
+                    self.ensure_stats(own);
                 } else if let Some(heal) = self
                     .death_prophet
                     .begin_exorcism_return(own, exo.damage_dealt)
                 {
                     self.heal_dp_flat(own, heal);
                     self.dp_clear(own, |k| matches!(k, Mk::Exorcism { .. }));
-                    self.refresh_stats_of(own);
+                    self.ensure_stats(own);
                 }
                 continue;
             };
@@ -449,7 +445,7 @@ impl World {
         for own in finished {
             if !self.death_prophet.has_exorcism_activity(own) {
                 self.dp_clear(own, |k| matches!(k, Mk::Exorcism { .. }));
-                self.refresh_stats_of(own);
+                self.ensure_stats(own);
             }
         }
     }

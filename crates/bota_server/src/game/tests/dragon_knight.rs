@@ -55,7 +55,7 @@ fn dragon_knight_spawn_stats_and_dragon_blood_innate() {
     // Break disables Dragon Blood armor and HP regen.
     f.world
         .apply_ability_mod(f.hero, Mk::Broken, Some(f.foe), Ab::BREATHE_FIRE, Some(90));
-    f.world.refresh_stats_of(f.hero);
+    f.world.ensure_stats(f.hero);
     let s_broken = f.world.stats.get(f.hero).copied().unwrap();
     assert_eq!(s10.armor - s_broken.armor, Fixed::from_int(7));
 }
@@ -88,7 +88,7 @@ fn breathe_fire_cone_damage_attack_damage_reduction_and_talent() {
         Ab::BREATHE_FIRE,
         Some(300),
     );
-    f.world.refresh_stats_of(bkb_foe);
+    f.world.ensure_stats(bkb_foe);
     let bkb_hp_before = f.hp(bkb_foe);
     let bkb_dmg_before = f.world.stats.get(bkb_foe).unwrap().damage;
     let bkb_pos = f.pos(bkb_foe);
@@ -115,7 +115,7 @@ fn dragon_tail_melee_and_elder_dragon_form_projectile_bkb_and_linkens() {
         Ab::DRAGON_TAIL,
         Some(300),
     );
-    f.world.refresh_stats_of(bkb_side);
+    f.world.ensure_stats(bkb_side);
     let bkb_side_hp_before = f.hp(bkb_side);
 
     f.cast(0, 1, Target::Unit(wire_id(f.foe)));
@@ -167,7 +167,7 @@ fn dragon_tail_melee_and_elder_dragon_form_projectile_bkb_and_linkens() {
         Ab::DRAGON_TAIL,
         Some(300),
     );
-    f.world.refresh_stats_of(bkb_ranged);
+    f.world.ensure_stats(bkb_ranged);
     f.world.refresh_sight();
     let bkb_ranged_hp = f.hp(bkb_ranged);
     assert!(

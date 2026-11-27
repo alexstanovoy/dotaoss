@@ -236,7 +236,7 @@ impl World {
                 && !self.is_debuff_immune(on)
                 && !self.is_spell_blocked(on, false)
             {
-                self.apply_ability_mod(
+                self.apply_ability_stat_mod(
                     on,
                     Mk::Control {
                         control: Control::Stun,
@@ -246,7 +246,6 @@ impl World {
                     Ab::SHADOW_WALK,
                     Some(u32::from(wind_walk_stun_ticks)),
                 );
-                self.refresh_stats_of(on);
             }
         }
     }
@@ -345,7 +344,7 @@ impl World {
             damage_reduction_pct: dr_pct,
             stun_ticks,
         });
-        self.refresh_stats_of(target);
+        self.ensure_stats(target);
     }
 
     /// Consumes Shadow Walk when `attacker` launches an attack; returns stun ticks to apply on
@@ -364,7 +363,7 @@ impl World {
             h.kind.effect_id() == Ef::BOUNTY_HUNTER_WIND_WALK
         }) > 0
         {
-            self.refresh_stats_of(attacker);
+            self.ensure_stats(attacker);
         }
         if state.faded {
             state.stun_ticks.min(u32::from(u16::MAX)) as u16
@@ -388,7 +387,7 @@ impl World {
             h.kind.effect_id() == Ef::BOUNTY_HUNTER_WIND_WALK
         }) > 0
         {
-            self.refresh_stats_of(unit);
+            self.ensure_stats(unit);
         }
     }
 
@@ -410,7 +409,7 @@ impl World {
         let dmg_amp = self
             .lv_int(caster, &TRACK_V.target_damage_amp, level)
             .clamp(0, 200) as i16;
-        self.apply_ability_mod(
+        self.apply_ability_stat_mod(
             on,
             Mk::StatMod {
                 effect: Ef::BOUNTY_HUNTER_TRACK,
@@ -426,7 +425,6 @@ impl World {
             Ab::TRACK,
             Some(dur),
         );
-        self.refresh_stats_of(on);
         true
     }
 
@@ -564,7 +562,7 @@ impl World {
                             }
                         }
                     }
-                    self.refresh_stats_of(w.unit);
+                    self.ensure_stats(w.unit);
                 } else {
                     w.fade_left -= 1;
                 }
@@ -623,7 +621,7 @@ impl World {
                     && self.alive(target)
                     && !self.is_debuff_immune(target)
                 {
-                    self.apply_ability_mod(
+                    self.apply_ability_stat_mod(
                         target,
                         Mk::StatMod {
                             effect: Ef::BOUNTY_HUNTER_WIND_WALK_SLOW,
@@ -639,7 +637,6 @@ impl World {
                         Ab::SHURIKEN_TOSS,
                         Some(f.slow_ticks),
                     );
-                    self.refresh_stats_of(target);
                 }
                 if f.scepter_jinada && self.alive(target) && self.entities.contains(f.owner) {
                     let j_lvl = usize::from(self.carried_level(f.owner, Ab::JINADA).max(1) - 1);
@@ -694,7 +691,7 @@ impl World {
                         )
                 });
                 if removed > 0 {
-                    self.refresh_stats_of(unit);
+                    self.ensure_stats(unit);
                 }
             }
             self.recycle_entity_snapshot(all);

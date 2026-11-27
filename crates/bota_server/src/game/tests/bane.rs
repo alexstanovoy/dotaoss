@@ -182,7 +182,7 @@ fn brain_sap_pure_damage_heal_bkb_pierce_shard_aoe_and_talents() {
         f.foe,
         crate::game::Modifier::new(Mk::SpellImmunity, Some(f.foe), None, Some(180)),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
 
     let foe_hp_before = f.hp(f.foe);
     let bane_hp_before = f.hp(f.hero);
@@ -288,7 +288,7 @@ fn fiends_grip_channel_bkb_pierce_mana_drain_scepter_illusions_and_reset() {
         f.foe,
         crate::game::Modifier::new(Mk::SpellImmunity, Some(f.foe), None, Some(300)),
     );
-    f.world.refresh_stats_of(f.foe);
+    f.world.ensure_stats(f.foe);
     f.world.health.get_mut(f.foe).unwrap().hp = Fixed::from_int(2000);
     f.world.mana.get_mut(f.hero).unwrap().mana = Fixed::from_int(500);
     let foe_hp_before = f.hp(f.foe);
@@ -326,7 +326,7 @@ fn fiends_grip_channel_bkb_pierce_mana_drain_scepter_illusions_and_reset() {
         illusions[0],
         crate::game::Modifier::new(Mk::Stunned, Some(f.foe), None, Some(60)),
     );
-    f.world.refresh_stats_of(illusions[0]);
+    f.world.ensure_stats(illusions[0]);
     f.step(1);
     assert!(!f.world.alive(illusions[0]));
     assert!(f.world.alive(illusions[1]));

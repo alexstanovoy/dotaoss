@@ -243,7 +243,7 @@ impl World {
         let portals = dissimilate_portals(origin, facing, ring_offset, has_outer);
 
         self.disjoint(caster);
-        self.put_modifier(
+        self.put_stat_modifier(
             caster,
             Modifier::new(
                 ModifierKind::StatMod {
@@ -258,7 +258,6 @@ impl World {
                 Some(u32::from(phase_ticks) + 2),
             ),
         );
-        self.refresh_stats_of(caster);
 
         self.void_spirit.dissimilates.retain(|d| d.caster != caster);
         self.void_spirit.dissimilates.push(DissimilateState {
@@ -299,7 +298,7 @@ impl World {
         self.remove_modifiers_where(caster, RemovalReason::Replaced, |h| {
             h.kind.effect_id() == EffectId::RESONANT_PULSE_BARRIER
         });
-        self.put_modifier(
+        self.put_stat_modifier(
             caster,
             Modifier::new(
                 ModifierKind::Barrier {
@@ -313,7 +312,6 @@ impl World {
                 Some(buff_dur),
             ),
         );
-        self.refresh_stats_of(caster);
 
         for wave in self
             .void_spirit
@@ -378,7 +376,7 @@ impl World {
             min_crit_pct: crit_pct,
             ..InstantAttackSpec::with_procs(caster, victim)
         });
-        self.put_modifier(
+        self.put_stat_modifier(
             victim,
             Modifier::new(
                 ModifierKind::AstralStepMark {
@@ -391,7 +389,6 @@ impl World {
                 Some(u32::from(pop_delay)),
             ),
         );
-        self.refresh_stats_of(victim);
         let target = AstralMarkTarget { victim, caster };
         if self.has_astral_mark(victim, caster) && !self.void_spirit.astral_marks.contains(&target)
         {
@@ -508,11 +505,10 @@ impl World {
             .collect();
         for pull in pulls {
             self.end_aether_pull(pull.victim, pull.caster);
-            self.remove_modifiers_where(pull.victim, RemovalReason::Teardown, |held| {
+            self.remove_stat_modifiers_where(pull.victim, RemovalReason::Teardown, |held| {
                 held.kind.effect_id() == EffectId::AETHER_REMNANT_PULL
                     && held.source == Some(entity)
             });
-            self.refresh_stats_of(pull.victim);
         }
         let victims: Vec<_> = self
             .void_spirit
@@ -525,10 +521,9 @@ impl World {
             .astral_marks
             .retain(|mark| mark.caster != entity);
         for victim in victims {
-            self.remove_modifiers_where(victim, RemovalReason::Teardown, |held| {
+            self.remove_stat_modifiers_where(victim, RemovalReason::Teardown, |held| {
                 held.kind.effect_id() == EffectId::ASTRAL_STEP_DEBUFF && held.source == Some(entity)
             });
-            self.refresh_stats_of(victim);
         }
     }
 
@@ -680,7 +675,7 @@ impl World {
                 safe: start,
             });
         }
-        self.refresh_stats_of(victim);
+        self.ensure_stats(victim);
     }
 
     fn aether_pull_time(&self, victim: Entity, caster: Entity) -> Option<u32> {
@@ -860,7 +855,7 @@ impl World {
             if let Some(tr) = self.transform.get_mut(d.caster) {
                 tr.pos = land;
             }
-            self.refresh_stats_of(d.caster);
+            self.ensure_stats(d.caster);
 
             let lvl = usize::from(d.level).min(3);
             let dmg_radius = self.lv_int(d.caster, &data.damage_radius, lvl);
@@ -878,7 +873,7 @@ impl World {
                     amp,
                 ));
                 if root_ticks > 0 {
-                    self.put_modifier(
+                    self.put_stat_modifier(
                         victim,
                         Modifier::new(
                             ModifierKind::StatMod {
@@ -893,7 +888,6 @@ impl World {
                             Some(root_ticks),
                         ),
                     );
-                    self.refresh_stats_of(victim);
                 }
             }
         }
@@ -916,7 +910,7 @@ impl World {
             amp,
         ));
         if silence_ticks > 0 {
-            self.put_modifier(
+            self.put_stat_modifier(
                 victim,
                 Modifier::new(
                     ModifierKind::StatMod {
@@ -931,7 +925,6 @@ impl World {
                     Some(silence_ticks),
                 ),
             );
-            self.refresh_stats_of(victim);
         }
     }
 
