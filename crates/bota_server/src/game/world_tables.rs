@@ -68,6 +68,28 @@ macro_rules! world_tables {
                 $(self.$bname.remove(unit);)*
             }
 
+            /// Clears every component table (`body`, `tables`, and `derived`) for `entity`.
+            pub(crate) fn clear_all_tables(&mut self, entity: $crate::engine::Entity) {
+                $(self.$bname.remove(entity);)*
+                $(self.$tname.remove(entity);)*
+                $(self.$dname.remove(entity);)*
+            }
+
+            /// Names every component table (`body`, `tables`, and `derived`) currently holding `entity`.
+            #[cfg(test)]
+            pub fn tables_holding(
+                &self,
+                entity: $crate::engine::Entity,
+            ) -> impl Iterator<Item = &'static str> + '_ {
+                [
+                    $((stringify!($bname), self.$bname.contains(entity)),)*
+                    $((stringify!($tname), self.$tname.contains(entity)),)*
+                    $((stringify!($dname), self.$dname.contains(entity)),)*
+                ]
+                .into_iter()
+                .filter_map(|(name, present)| present.then_some(name))
+            }
+
             /// A fingerprint of everything a tick acts on: the match-wide state, then every live entity
             /// with a row for each table it has.
             pub fn hash(&self) -> u64 {

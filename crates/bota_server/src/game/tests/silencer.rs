@@ -270,13 +270,26 @@ fn last_word_triggers_on_spell_cast_or_expiry_and_l20_aoe_talent() {
     assert!(f.hp(f.foe) < foe_hp_before - Fixed::from_int(100));
 
     let extra_hp_before = f.hp(extra);
-    f.step(125);
+    let damaged_by_expiry = (0..125)
+        .flat_map(|_| f.world.advance_trusted(&[]))
+        .any(|event| {
+            matches!(
+                event.kind(),
+                bota_proto::EventKind::Damaged {
+                    target,
+                    inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::LAST_WORD)),
+                    amount,
+                    ..
+                } if target == wire_id(extra) && amount > 100
+            )
+        });
     assert!(
         !f.has_effect(extra, EffectId::LAST_WORD),
         "Last Word must expire after 4s"
     );
     assert!(
-        f.hp(extra) < extra_hp_before - Fixed::from_int(100),
+        damaged_by_expiry
+            && (!f.world.alive(extra) || f.hp(extra) < extra_hp_before - Fixed::from_int(100)),
         "Expired Last Word must deal Magical damage"
     );
 }

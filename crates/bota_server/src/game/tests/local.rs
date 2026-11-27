@@ -2,7 +2,7 @@
 
 use bota_core::{MAP2_ID, map_of};
 use bota_proto::{
-    EntityId, EventKind, Order, OutgoingOrder, ReplayRecord, ServerMsg, Target, Team,
+    DamageKind, EventKind, Order, OutgoingOrder, ReplayRecord, ServerMsg, Target, Team, Vec2,
 };
 
 use crate::game::{MatchConfig, OrderDelay};
@@ -24,113 +24,57 @@ pub(super) fn mid_config() -> MatchConfig {
     }
 }
 
-/// What a seat has been told of the match so far: its side and every hero
-/// it has seen, a fallen one included.
-#[derive(Default)]
-struct Seen {
-    viewer: Option<Team>,
-    heroes: Vec<(EntityId, Team)>,
-}
-
-/// The non-hero deaths a seat is told the other side's hero struck last,
-/// with the gold it is told each paid, across one step's messages.
-fn enemy_kills_told(stream: &[ServerMsg], seen: &mut Seen) -> Vec<Option<i32>> {
-    let mut told = Vec::new();
-    for msg in stream {
-        match msg {
-            ServerMsg::Snapshot { view } => {
-                seen.viewer = view.viewer;
-                for player in &view.players {
-                    if let Some(unit) = player.unit
-                        && !seen.heroes.iter().any(|(hero, _)| *hero == unit)
-                    {
-                        seen.heroes.push((unit, player.team));
-                    }
-                }
-            }
-            ServerMsg::Events { events, .. } => {
-                for kind in events {
-                    let EventKind::Died {
-                        unit,
-                        killer: Some(killer),
-                        bounty,
-                        ..
-                    } = kind
-                    else {
-                        continue;
-                    };
-                    let team_of = |id| {
-                        seen.heroes
-                            .iter()
-                            .find(|(hero, _)| *hero == id)
-                            .map(|h| h.1)
-                    };
-                    let by_enemy = team_of(*killer).is_some_and(|team| Some(team) != seen.viewer);
-                    if by_enemy && team_of(*unit).is_none() {
-                        told.push(*bounty);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    told
-}
-
 #[test]
 fn a_non_hero_kills_gold_is_hidden_from_the_other_side() {
     let cfg = mid_config();
-    let (mut local, mut streams) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a match");
-    let map = map_of(cfg.map);
-    let mut hidden = 0;
-    let mut ordered = false;
-    let mut seen = [Seen::default(), Seen::default()];
-    for _ in 0..map.schedule().first_wave() + 4000 {
-        for (stream, seen) in streams.iter().zip(&mut seen) {
-            for gold in enemy_kills_told(stream, seen) {
-                assert_eq!(gold, None, "a side was told the other's creep gold");
-                hidden += 1;
-            }
-        }
-        let tick = local.tick();
-        let order = |slot: usize| OutgoingOrder {
-            seq: tick,
-            unit: None,
-            // Target the other base on walkable ground beside its raised fountain.
-            order: Order::Attack {
-                target: Target::Pos(bota_core::fountain_landing_aim(
-                    map,
-                    [bota_proto::Team::Dire, bota_proto::Team::Radiant][slot],
-                )),
-            },
-            seen: tick,
-            queue: false,
-        };
-        // Give the attack-move when idle, including after a respawn. Reissuing it during
-        // the opening river fight would cancel each attack.
-        let first = !std::mem::replace(&mut ordered, true);
-        let idle = |slot: usize| {
-            let world = local.world();
-            world.seats[slot]
-                .unit
-                .and_then(|unit| world.orders.get(unit))
-                .is_some_and(|orders| matches!(orders.current, crate::game::UnitOrder::Idle))
-        };
-        let tell = [first || idle(0), first || idle(1)];
-        streams = local
-            .step(&[
-                tell[0].then(|| order(0)).as_slice(),
-                tell[1].then(|| order(1)).as_slice(),
-            ])
-            .expect("a step");
-        if streams[0]
+    let (mut local, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a match");
+    let killer = local.hero_of(0).expect("Radiant hero");
+    let witness = local.hero_of(1).expect("Dire hero");
+    let world = local.world_mut();
+    let at = world.pos(witness).expect("witness position");
+    world.transform.get_mut(killer).unwrap().pos = at + Vec2::from_ints(150, 0);
+    let creep = world.spawn_unit(
+        &bota_core::MELEE_CREEP,
+        Team::Dire,
+        at + Vec2::from_ints(75, 0),
+    );
+    world.settle();
+    local.restate();
+    let named = [0, 1].map(|seat| {
+        (
+            local.handle_of(seat, killer).expect("visible killer"),
+            local.handle_of(seat, creep).expect("visible creep"),
+        )
+    });
+
+    local
+        .world_mut()
+        .push_hit(Some(killer), creep, 99_999, DamageKind::Pure, None);
+    let streams = local.step(&[&[], &[]]).expect("a step");
+    for (seat, (&(killer, creep), stream)) in named.iter().zip(&streams).enumerate() {
+        let bounty = stream
             .iter()
-            .any(|m| matches!(m, ServerMsg::MatchOver { .. }))
-        {
-            break;
+            .filter_map(|msg| match msg {
+                ServerMsg::Events { events, .. } => Some(events),
+                _ => None,
+            })
+            .flatten()
+            .find_map(|event| match event {
+                EventKind::Died {
+                    unit,
+                    killer: Some(by),
+                    bounty,
+                    ..
+                } if *unit == creep && *by == killer => Some(*bounty),
+                _ => None,
+            })
+            .expect("both sides see the hero kill the creep");
+        if seat == 0 {
+            assert!(bounty.is_some_and(|gold| gold > 0));
+        } else {
+            assert_eq!(bounty, None, "Dire must not see Radiant's creep gold");
         }
     }
-    assert!(hidden > 0, "no creep kill by the other hero was seen");
 }
 
 /// What `examples/local_match.rs --replay` writes: a viewer reads the records as a server's replay.

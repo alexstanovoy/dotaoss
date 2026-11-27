@@ -632,8 +632,7 @@ fn client_order_legality_rejects_death_pact_on_tormentor() {
         .find(|u| u.kind == UnitKind::Tormentor)
         .unwrap()
         .id;
-    let verdict = OrderContext::new(&view, player, map_of(MapId(0)), Catalogue::FULL, false)
-    .check(
+    let verdict = OrderContext::new(&view, player, map_of(MapId(0)), Catalogue::FULL, false).check(
         player.unit,
         Order::Cast {
             slot: AbilitySlot(death_pact_slot as u8),
@@ -933,7 +932,13 @@ fn greater_horn_is_unsellable_and_isolates_wave_rng_when_spawning_super_creeps()
         target: Target::None,
     };
     let view = world.view(Team::Radiant);
-    let ctx = OrderContext::new(&view, &view.players[0], map_of(MapId(0)), Catalogue::FULL, false);
+    let ctx = OrderContext::new(
+        &view,
+        &view.players[0],
+        map_of(MapId(0)),
+        Catalogue::FULL,
+        false,
+    );
     assert_eq!(
         ctx.check(view.players[0].unit, use_horn, false),
         Verdict::Legal

@@ -414,6 +414,7 @@ impl World {
         let lands = self.tick + duration;
         self.seats[seat].teleport = Some(Teleport {
             building,
+            building_kind: self.kind.get(building).copied(),
             landing,
             started: self.tick,
             lands,
@@ -510,13 +511,12 @@ impl World {
         let building = teleport.building;
         let side = self.seats[seat].team;
         let slot = self.seats[seat].slot;
-        let always_seen = self
-            .kind
-            .get(building)
-            .is_some_and(|&kind| kind_def(kind).always_seen);
+        let always_seen = teleport
+            .building_kind
+            .is_some_and(|kind| kind_def(kind).always_seen);
         let told = |team: Team| {
             team == side
-                || if self.kind.get(building) == Some(&UnitKind::Fountain) {
+                || if teleport.building_kind == Some(UnitKind::Fountain) {
                     self.sees_fountain_teleport(team, teleport, Some(user))
                 } else {
                     always_seen || self.shows(team, building) || self.shows(team, user)
@@ -579,7 +579,7 @@ impl World {
                 let teleport = seat.teleport.filter(|teleport| teleport.live)?;
                 if let Some(team) = viewer
                     && team != seat.team
-                    && !if self.kind.get(teleport.building) == Some(&UnitKind::Fountain) {
+                    && !if teleport.building_kind == Some(UnitKind::Fountain) {
                         self.sees_fountain_teleport(team, teleport, seat.unit)
                     } else {
                         self.shows(team, teleport.building)

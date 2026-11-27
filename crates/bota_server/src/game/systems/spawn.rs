@@ -719,6 +719,70 @@ impl World {
         })
     }
 
+    /// Prunes dead timed summons and enforces both `(owner, ability)` `owner_cap` (in `O(n)`)
+    /// and a per-side FIFO summon cap so one team can never evict an opposing team's summon.
+    pub(crate) fn reserve_timed_summon_slot(
+        &mut self,
+        owner: Entity,
+        side: Team,
+        ability: AbilityId,
+        owner_cap: usize,
+    ) {
+        const MAX_SIDE_TIMED_SUMMONS: usize = 60;
+        const _: () = assert!(crate::game::MAX_TIMED_SUMMONS >= 2 * MAX_SIDE_TIMED_SUMMONS);
+        const MAX_NEUTRAL_TIMED_SUMMONS: usize =
+            crate::game::MAX_TIMED_SUMMONS - 2 * MAX_SIDE_TIMED_SUMMONS;
+        let mut existing = std::mem::take(&mut self.timed_summons.0);
+        existing.retain(|s| self.alive(s.entity));
+        let mut evicted = Vec::new();
+        if owner_cap > 0 {
+            let matching = existing
+                .iter()
+                .filter(|s| s.owner == owner && s.ability == ability)
+                .count();
+            let mut drop_matching = (matching + 1).saturating_sub(owner_cap);
+            if drop_matching > 0 {
+                existing.retain(|s| {
+                    if drop_matching > 0 && s.owner == owner && s.ability == ability {
+                        drop_matching -= 1;
+                        evicted.push(s.entity);
+                        false
+                    } else {
+                        true
+                    }
+                });
+            }
+        }
+        let side_cap = match side {
+            Team::Radiant | Team::Dire => MAX_SIDE_TIMED_SUMMONS,
+            Team::Neutral => MAX_NEUTRAL_TIMED_SUMMONS,
+        };
+        let side_count = existing
+            .iter()
+            .filter(|s| self.team.get(s.entity).copied().unwrap_or(Team::Neutral) == side)
+            .count();
+        if side_count >= side_cap || existing.len() >= crate::game::MAX_TIMED_SUMMONS {
+            let victim = existing
+                .iter()
+                .position(|s| s.owner == owner)
+                .or_else(|| {
+                    existing.iter().position(|s| {
+                        self.team.get(s.entity).copied().unwrap_or(Team::Neutral) == side
+                    })
+                })
+                .or_else(|| (existing.len() >= crate::game::MAX_TIMED_SUMMONS).then_some(0));
+            if let Some(idx) = victim {
+                evicted.push(existing.remove(idx).entity);
+            }
+        }
+        self.timed_summons.0 = existing;
+        for old in evicted {
+            if self.entities.contains(old) {
+                self.despawn(old);
+            }
+        }
+    }
+
     /// Spawns a bounded hero summon or ward of `def` at `pos` owned by `owner` for `ability`,
     /// attaching `TimedLife` (`duration_ticks`), optional fixed hero-hit count health (`fixed_hits`,
     /// where each hero attack removes 1 pip = 4 quarter-pips), and enforcing `owner_cap` (FIFO
@@ -760,39 +824,8 @@ impl World {
         owner_cap: usize,
         explosion_radius: Option<Fixed>,
     ) -> Entity {
-        let mut existing = std::mem::take(&mut self.timed_summons.0);
-        existing.retain(|s| self.alive(s.entity));
-        self.timed_summons.0 = existing;
-        if owner_cap > 0 {
-            while self
-                .timed_summons
-                .iter()
-                .filter(|s| s.owner == owner && s.ability == ability)
-                .count()
-                >= owner_cap
-            {
-                if let Some(idx) = self
-                    .timed_summons
-                    .iter()
-                    .position(|s| s.owner == owner && s.ability == ability)
-                {
-                    let oldest = self.timed_summons.remove(idx);
-                    if self.entities.contains(oldest.entity) {
-                        self.despawn(oldest.entity);
-                    }
-                } else {
-                    break;
-                }
-            }
-        }
-        if self.timed_summons.len() >= crate::game::MAX_TIMED_SUMMONS {
-            let oldest = self.timed_summons.remove(0);
-            if self.entities.contains(oldest.entity) {
-                self.despawn(oldest.entity);
-            }
-        }
-
         let team = self.team.get(owner).copied().unwrap_or(Team::Neutral);
+        self.reserve_timed_summon_slot(owner, team, ability, owner_cap);
         let entity = self.spawn_body(def, team, pos);
         if def.collision > 0 {
             self.give_hull(entity, def);

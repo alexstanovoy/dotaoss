@@ -399,7 +399,7 @@ fn a_ping_reaches_the_speakers_side_at_what_it_sees_and_the_replay_names_it_trul
     let path = std::env::temp_dir().join(format!("bota-ping-{}.brp", std::process::id()));
     let mut options = chat_match(65, path.clone());
     options.chat.seats = SeatChat::Pings;
-    options.chat.replay_team = false;
+    options.chat.replay_team = true;
     let server = start_ending_server(options);
     let [mut radiant, mut dire, mut keyed, mut open] = everyone_in(server.addr);
     let view = radiant.recv_until(snapshot);
@@ -471,4 +471,137 @@ fn a_ping_reaches_the_speakers_side_at_what_it_sees_and_the_replay_names_it_trul
         named.generation, 0,
         "the replay holds the simulation's handle"
     );
+}
+
+#[test]
+fn team_pings_are_omitted_from_replay_when_replay_team_is_false() {
+    let path = std::env::temp_dir().join(format!("bota-ping-no-replay-{}.brp", std::process::id()));
+    let mut options = chat_match(66, path.clone());
+    options.chat.seats = SeatChat::Pings;
+    options.chat.replay_team = false;
+    let server = start_ending_server(options);
+    let [mut radiant, dire, keyed, open] = everyone_in(server.addr);
+    let view = radiant.recv_until(snapshot);
+    let hero = view.players[0].unit.expect("its hero stands");
+    radiant.send(&ping(
+        PingKind::Regular,
+        PingAt::Spot(bota_proto::Vec2::from_ints(9000, 9000)),
+    ));
+    radiant.send(&ping(PingKind::Danger, PingAt::Unit(hero)));
+    let mut answered = 0;
+    let told = radiant.collect_until(|msg| {
+        answered += usize::from(matches!(msg, ServerMsg::Heard(_)));
+        answered == 2
+    });
+    assert_eq!(heard(&told).len(), 2);
+    let _ = radiant.next_tick();
+    drop((radiant, dire, keyed, open));
+    server.end();
+    let kept: Vec<Heard> = replay_records(&path)
+        .into_iter()
+        .filter_map(|record| match record {
+            ReplayRecord::Heard(heard) => Some(heard),
+            _ => None,
+        })
+        .filter(|heard| matches!(heard.line.body, Body::Ping(_)))
+        .collect();
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        kept.is_empty(),
+        "replay_team = false must omit team pings from .brp: {kept:?}"
+    );
+}
+
+fn connect_delayed_party(addr: std::net::SocketAddr) -> [TestClient; 4] {
+    let mut seats = KEYS.map(|key| {
+        let mut seat = TestClient::connect(addr);
+        seat.hello(Role::Bot, Some(key));
+        seat.welcome();
+        seat
+    });
+    let mut keyed = TestClient::connect(addr);
+    keyed.hello(Role::Spectator, Some(KEYS[0]));
+    keyed.welcome();
+    let mut open = TestClient::connect(addr);
+    open.hello(Role::Spectator, None);
+    open.welcome();
+    for seat in &mut seats {
+        seat.send(&ClientMsg::PickHero {
+            hero: HeroId::SHADOW_FIEND,
+        });
+        seat.send(&ClientMsg::SetReady(true));
+    }
+    let [radiant, dire] = seats;
+    [radiant, dire, keyed, open]
+}
+
+/// Covers the admission contract that the delayed hearing guard backs up.
+#[test]
+fn delayed_spectator_chat_defense_keeps_team_lines_private_after_view_as() {
+    let path = std::env::temp_dir().join(format!("bota-delayed-chat-{}.brp", std::process::id()));
+    let mut opts = chat_match(67, path.clone());
+    opts.mode = bota_proto::TickMode::Lockstep;
+    opts.ack_timeout_ticks = 6000;
+    opts.spectators = Spectators::Delayed { secs: 1 };
+    let delay = u32::from(opts.tick_rate);
+    let server = start_ending_server(opts);
+    let [mut radiant, mut dire, mut keyed, mut open] = connect_delayed_party(server.addr);
+    let step = |r: &mut TestClient, d: &mut TestClient| {
+        let t1 = r.recv_until(snapshot).tick;
+        r.send(&ClientMsg::Ack { tick: t1 });
+        let t2 = d.recv_until(snapshot).tick;
+        d.send(&ClientMsg::Ack { tick: t2 });
+    };
+    let t0_r = radiant.recv_until(snapshot).tick;
+    let t0_d = dire.recv_until(snapshot).tick;
+    open.send(&ClientMsg::ViewAs {
+        seat: Some(SlotId(0)),
+    });
+    radiant.send(&say(Audience::Team, TEAM_TEXT));
+    radiant.send(&say(Audience::All, ALL_TEXT));
+    let mut seen_r = 0;
+    let _ = radiant.collect_until(|m| {
+        seen_r += usize::from(matches!(m, ServerMsg::Heard(_)));
+        seen_r == 2
+    });
+    radiant.send(&ClientMsg::Ack { tick: t0_r });
+    dire.send(&ClientMsg::Ack { tick: t0_d });
+
+    step(&mut radiant, &mut dire);
+    keyed.send(&say(Audience::Spectators, "probe-keyed"));
+    let keyed_msgs = keyed.collect_until(|m| {
+        matches!(m, ServerMsg::Heard(h) if matches!(&h.line.body, Body::Text(s) if s == "probe-keyed"))
+    });
+    assert!(
+        texts(&heard(&keyed_msgs)).contains(&TEAM_TEXT),
+        "key-locked live spectator hears own team chat: {keyed_msgs:?}"
+    );
+    open.send(&say(Audience::Spectators, "probe-early"));
+    let open_early = open.collect_until(|m| {
+        matches!(m, ServerMsg::Heard(h) if matches!(&h.line.body, Body::Text(s) if s == "probe-early"))
+    });
+    assert!(
+        !texts(&heard(&open_early)).contains(&ALL_TEXT)
+            && !texts(&heard(&open_early)).contains(&TEAM_TEXT),
+        "delayed open spectator must not hear match chat early: {open_early:?}"
+    );
+
+    for _ in 0..(delay + 2) {
+        step(&mut radiant, &mut dire);
+    }
+    open.send(&say(Audience::Spectators, "probe-late"));
+    let open_late = open.collect_until(|m| {
+        matches!(m, ServerMsg::Heard(h) if matches!(&h.line.body, Body::Text(s) if s == "probe-late"))
+    });
+    assert!(
+        texts(&heard(&open_late)).contains(&ALL_TEXT),
+        "delayed open spectator hears all-chat once delay elapses: {open_late:?}"
+    );
+    assert!(
+        !texts(&heard(&open_late)).contains(&TEAM_TEXT),
+        "delayed open spectator must never hear team chat even with ViewAs: {open_late:?}"
+    );
+    drop((radiant, dire, keyed, open));
+    server.end();
+    let _ = std::fs::remove_file(&path);
 }

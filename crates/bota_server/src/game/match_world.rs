@@ -986,14 +986,7 @@ impl World {
 
     fn check_learning(&self, unit: Entity, order: &Order) -> Result<(), RejectReason> {
         match order {
-            Order::Learn { slot } if self.drafted_kits.enabled => {
-                let level = self.level.get(unit).map_or(1, |level| level.0);
-                bota_core::learning_refusal(
-                    self.abilities
-                        .get(unit)
-                        .is_some_and(|book| book.can_raise(usize::from(slot.0), level)),
-                )
-            }
+            Order::Learn { slot } => self.check_learn(unit, *slot),
             Order::LearnTalent { talent } => {
                 bota_core::learning_refusal(self.can_learn_talent(unit, *talent))
             }
@@ -1034,6 +1027,25 @@ impl World {
             return Err(RejectReason::Disabled);
         }
         Ok(())
+    }
+
+    fn check_learn(&self, unit: Entity, slot: bota_proto::AbilitySlot) -> Result<(), RejectReason> {
+        let index = usize::from(slot.0);
+        let Some(book) = self.abilities.get(unit) else {
+            return Err(RejectReason::EmptySlot);
+        };
+        let Some(held) = book.slot(index) else {
+            return Err(RejectReason::EmptySlot);
+        };
+        if held.id == bota_proto::AbilityId::SONG_OF_THE_SIREN_CANCEL {
+            return Err(RejectReason::CannotLearn);
+        }
+        if bota_core::ability_def(held.id).is_none_or(|def| def.hidden) {
+            return Err(RejectReason::EmptySlot);
+        }
+        let level = self.level.get(unit).map_or(1, |level| level.0);
+        let can_learn = !self.wears_illusion(unit) && book.can_raise(index, level);
+        bota_core::learning_refusal(can_learn)
     }
 
     /// Whether a seat may issue an order, queued or not: as

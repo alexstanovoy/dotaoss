@@ -72,6 +72,7 @@ pub const MAX_SEATS: usize = bota_proto::limits::MAX_SEATS;
 /// delay makes due together); for orders that all stand, the two agree, and within a batch of
 /// at most this many the server's own refusals (`QueueFull`) still come one by one.
 pub const MAX_ORDERS_PER_TICK: usize = bota_proto::limits::MAX_ORDERS_PER_TICK;
+pub use bota_server::local::MAX_LINES_PER_TICK;
 
 pub(crate) mod sealed {
     use super::{Game, GymError, Meta};
@@ -681,6 +682,7 @@ fn local_error(error: LocalError) -> GymError {
         LocalError::Config { message } => GymError::Match(message),
         LocalError::OrderCount { expected, got } => GymError::OrderCount { expected, got },
         LocalError::LineCount { expected, got } => GymError::LineCount { expected, got },
+        LocalError::LineBatch { seat, len } => GymError::LineBatch { seat, len },
         LocalError::MatchOver => GymError::MatchOver,
         LocalError::TickLimit { tick, limit } => GymError::TickLimit { tick, limit },
     }
@@ -848,6 +850,15 @@ mod tests {
         reordered.swap(1, 2);
         assert_eq!(validate_wire_tick(&[&ended, &reordered]), refused(contract));
         assert_eq!(validate_wire_tick(&[&good, &good[..1]]), refused(contract));
+        let mut wrong_tick = good.clone();
+        let ServerMsg::Events { tick, .. } = &mut wrong_tick[1] else {
+            panic!("a tick includes its events");
+        };
+        *tick += 1;
+        assert_eq!(validate_wire_tick(&[&good, &wrong_tick]), refused(contract));
+        let mut unexpected = good.clone();
+        unexpected.insert(0, ServerMsg::Ping);
+        assert_eq!(validate_wire_tick(&[&good, &unexpected]), refused(contract));
         assert_eq!(validate_wire_tick(&[&good, &[]]), refused(contract));
         let mut late = good.clone();
         late.push(ServerMsg::MatchOver {

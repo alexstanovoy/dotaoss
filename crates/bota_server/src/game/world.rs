@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 
 use bota_proto::{CreepTier, Fixed, HeroId, Inflictor, SlotId, Team, UnitKind, Vec2};
 
+use crate::engine::DeathAttribution;
 use crate::game::world_tables::world_tables;
 use crate::game::{
     AbilityBook, Action, AppliedModifiers, AuraScratch, Backdoor, Bounty, CampHome, Candidates,
@@ -1232,8 +1233,7 @@ impl World {
                     }
                     if other != entity && self.chain.get(other).is_some_and(|c| c.source == entity)
                     {
-                        self.chain.remove(other);
-                        self.entities.free(other);
+                        self.despawn(other);
                     }
                 }
             }
@@ -1335,7 +1335,6 @@ impl World {
                 .filter(|&e| self.chain.get(e).is_some_and(|c| c.source == entity))
                 .collect();
             for m in chains {
-                self.chain.remove(m);
                 self.despawn(m);
             }
             let tracked: Vec<(Entity, crate::game::TrackingProjectile)> = self
@@ -1355,6 +1354,32 @@ impl World {
             }
         }
     }
+}
+
+/// Proof that an entity's world tables were torn down before its allocator slot is freed.
+/// Constructed exclusively inside `world.rs` (`World::despawn` and `free_missile_after_teardown`).
+pub(crate) struct TornDown(Entity, Option<DeathAttribution>);
+
+impl TornDown {
+    pub(crate) const fn into_parts(self) -> (Entity, Option<DeathAttribution>) {
+        (self.0, self.1)
+    }
+}
+
+/// Releases a missile whose only component rows are in these four tables.
+pub(in crate::game) fn free_missile_after_teardown(
+    missile: Entity,
+    entities: &mut EntityAllocator,
+    projectile: &mut crate::engine::Table<Projectile>,
+    transform: &mut crate::engine::Table<Transform>,
+    team: &mut crate::engine::Table<Team>,
+    visibility: &mut crate::engine::Table<Visibility>,
+) {
+    projectile.remove(missile);
+    transform.remove(missile);
+    team.remove(missile);
+    visibility.remove(missile);
+    entities.free_after_teardown(TornDown(missile, None));
 }
 
 impl World {
@@ -1395,10 +1420,18 @@ impl World {
         }
     }
 
-    /// Takes an entity out of the world, with its row of sight and its applied
-    /// stat changes. False when the handle named nobody live. Its other
-    /// components stay in their tables under the old generation.
+    /// Takes an entity out of the world, tearing down its combat/body state and clearing its
+    /// component tables before releasing its allocator slot. False when the handle named nobody live.
     pub fn despawn(&mut self, entity: Entity) -> bool {
+        let attribution = self.death_attribution(entity);
+        let attribution = (attribution.team.is_some()
+            || attribution.kind.is_some()
+            || attribution.owner.is_some()
+            || attribution.combat_owner.is_some())
+        .then_some(attribution);
+        if self.broken(entity) {
+            self.remove_broken_auras_from(entity);
+        }
         let mut changes = super::systems::restoration::Changes::of(self.modifiers.get(entity));
         if let Some(on_it) = self.modifiers.get(entity) {
             for held in on_it.active() {
@@ -1414,30 +1447,33 @@ impl World {
         self.prd.remove(entity);
         let restored = if self.entities.contains(entity) {
             let restored = self.teardown_specialist(entity, TeardownReason::Despawn);
+            self.detach_body(entity);
             self.teardown_unit_combat_state(entity, TeardownReason::Despawn);
             restored
         } else {
             self.clear_neutral_items_rt_for(entity, None, false);
             false
         };
-        let hooks: Vec<Entity> = self
+        self.clear_all_tables(entity);
+        let freed = self
             .entities
-            .iter()
-            .filter(|&h| {
-                self.hook
-                    .get(h)
-                    .is_some_and(|hook| hook.caught == Some(entity))
-            })
-            .collect();
-        for hook in hooks {
-            self.let_go(hook);
-        }
-        let freed = self.entities.free(entity);
+            .free_after_teardown(TornDown(entity, attribution));
         self.refresh_restoration(entity, changes);
         if restored {
             self.refresh_sight();
         }
         freed
+    }
+
+    pub(super) fn death_attribution(&self, entity: Entity) -> DeathAttribution {
+        DeathAttribution {
+            team: self.team.get(entity).copied(),
+            kind: self.kind.get(entity).copied(),
+            owner: self.owner.get(entity).copied(),
+            combat_owner: self
+                .combat_seat_of(entity)
+                .map(|seat| self.seats[seat].slot),
+        }
     }
 
     /// A world with a map's buildings standing and their pools full.

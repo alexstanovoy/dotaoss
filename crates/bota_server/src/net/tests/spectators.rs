@@ -398,18 +398,10 @@ fn delayed_spectator_mid_match_join_and_view_as_rehydrate_neutral_state_without_
 
     // Advance 2 ticks so delayed feed delivers a due tick (`tick - delay`, which is AFTER tick 5
     // when Radiant crafted, and BEFORE `future_dire_tick` when Dire got 5 Madstone!).
-    let _ = step(&mut c1, &mut c2);
-    let _ = step(&mut c1, &mut c2);
-    watcher.send(&say(Audience::Spectators, "sync1"));
-    let batch1 = watcher.collect_until(|msg| matches!(msg, ServerMsg::Heard(_)));
-    let events1: Vec<&bota_proto::EventKind> = batch1
-        .iter()
-        .filter_map(|m| match m {
-            ServerMsg::Events { events, .. } => Some(events.iter()),
-            _ => None,
-        })
-        .flatten()
-        .collect();
+    step(&mut c1, &mut c2);
+    let target = step(&mut c1, &mut c2) - delay;
+    let (viewer, events1) = delayed_tick_events(&mut watcher, target);
+    assert_eq!(viewer, None);
     assert!(
         events1.iter().any(|e| matches!(
             e,
@@ -426,25 +418,17 @@ fn delayed_spectator_mid_match_join_and_view_as_rehydrate_neutral_state_without_
         "delayed spectator must NOT leak Dire's live future Madstone (tick {future_dire_tick}): {events1:?}"
     );
 
-    // Switch to Radiant's view. Wait for the server to process ViewAs before advancing
-    // the delayed feed so the next ticks carry Radiant's neutral item state.
+    // Drive lockstep until a delayed snapshot reports that ViewAs took effect.
     watcher.send(&ClientMsg::ViewAs {
         seat: Some(SlotId(0)),
     });
-    watcher.send(&say(Audience::Spectators, "view requested"));
-    let mut batch2 = watcher.collect_until(|msg| matches!(msg, ServerMsg::Heard(_)));
-    let _ = step(&mut c1, &mut c2);
-    let _ = step(&mut c1, &mut c2);
-    watcher.send(&say(Audience::Spectators, "sync2"));
-    batch2.extend(watcher.collect_until(|msg| matches!(msg, ServerMsg::Heard(_))));
-    let events2: Vec<&bota_proto::EventKind> = batch2
-        .iter()
-        .filter_map(|m| match m {
-            ServerMsg::Events { events, .. } => Some(events.iter()),
-            _ => None,
+    let events2 = (0..delay)
+        .find_map(|_| {
+            let target = step(&mut c1, &mut c2) - delay;
+            let (viewer, events) = delayed_tick_events(&mut watcher, target);
+            (viewer == Some(Team::Radiant)).then_some(events)
         })
-        .flatten()
-        .collect();
+        .expect("delayed snapshot switched to Radiant");
     assert!(
         events2.iter().any(|e| matches!(
             e,
@@ -453,4 +437,186 @@ fn delayed_spectator_mid_match_join_and_view_as_rehydrate_neutral_state_without_
         )),
         "delayed spectator ViewAs(Radiant) must re-hydrate Radiant NeutralEquipped: {events2:?}"
     );
+}
+
+/// Read the qualifying snapshot's events as well as events from any ticks the writer combined.
+fn delayed_tick_events(
+    watcher: &mut TestClient,
+    target: u32,
+) -> (Option<Team>, Vec<bota_proto::EventKind>) {
+    let mut messages = watcher.collect_through_tick(target);
+    let Some(ServerMsg::Snapshot { view }) = messages.last() else {
+        unreachable!("collected through the delayed snapshot");
+    };
+    let (viewer, tick) = (view.viewer, view.tick);
+    messages.extend(
+        watcher
+            .collect_until(|msg| matches!(msg, ServerMsg::Events { tick: at, .. } if *at == tick)),
+    );
+    let mut events = Vec::new();
+    for message in messages {
+        match message {
+            ServerMsg::Snapshot { view } => {
+                events.extend(
+                    view.skipped_ticks
+                        .into_iter()
+                        .flat_map(|skipped| skipped.events),
+                );
+            }
+            ServerMsg::Events { events: batch, .. } => events.extend(batch),
+            _ => {}
+        }
+    }
+    (viewer, events)
+}
+
+fn setup_crafted_lockstep_match(key: SeatKey) -> (std::net::SocketAddr, TestClient, TestClient) {
+    let mut opts = realtime(81);
+    opts.mode = bota_proto::TickMode::Lockstep;
+    opts.ack_timeout_ticks = 6000;
+    opts.neutral_items = true;
+    opts.cheats = true;
+    let addr = start_server(opts);
+
+    let mut c1 = TestClient::connect(addr);
+    c1.hello(Role::Bot, Some(key));
+    assert_eq!(c1.welcome(), Some(SlotId(0)));
+    c1.send(&ClientMsg::PickHero {
+        hero: HeroId::SHADOW_FIEND,
+    });
+    c1.send(&ClientMsg::SetReady(true));
+    let (mut c2, _) = join_as_bot(addr, "beta");
+
+    let step = |c1: &mut TestClient, c2: &mut TestClient| {
+        let t1 = c1.recv_until(snapshot).tick;
+        c1.send(&ClientMsg::Ack { tick: t1 });
+        let t2 = c2.recv_until(snapshot).tick;
+        c2.send(&ClientMsg::Ack { tick: t2 });
+    };
+    step(&mut c1, &mut c2);
+    for (seq, cheat) in [
+        (1, bota_proto::Cheat::StartGame),
+        (2, bota_proto::Cheat::Madstone { amount: 6 }),
+    ] {
+        c1.send(&ClientMsg::Order {
+            seq,
+            unit: None,
+            order: Order::Cheat { cheat },
+            seen: None,
+            queue: false,
+        });
+    }
+    c2.send(&ClientMsg::Order {
+        seq: 1,
+        unit: None,
+        order: Order::Cheat {
+            cheat: bota_proto::Cheat::Madstone { amount: 6 },
+        },
+        seen: None,
+        queue: false,
+    });
+    for _ in 0..4 {
+        step(&mut c1, &mut c2);
+    }
+    c1.send(&ClientMsg::Order {
+        seq: 3,
+        unit: None,
+        order: Order::CraftNeutral {
+            artifact: 0,
+            enchantment: 0,
+        },
+        seen: None,
+        queue: false,
+    });
+    step(&mut c1, &mut c2);
+    step(&mut c1, &mut c2);
+    (addr, c1, c2)
+}
+
+#[test]
+fn reconnecting_seat_receives_own_neutral_catchup_once_without_cross_team_leak() {
+    let key = SeatKey([91; 32]);
+    let (addr, c1, mut c2) = setup_crafted_lockstep_match(key);
+
+    drop(c1);
+    let mut rejoined = TestClient::connect(addr);
+    rejoined.hello(Role::Bot, Some(key));
+    assert_eq!(rejoined.welcome(), Some(SlotId(0)));
+
+    let mut dire_messages = collect_and_ack_snapshot(&mut c2);
+
+    let r_tick1 = rejoined.recv_until(snapshot).tick;
+    let events1 = rejoined.recv_until(|msg| match msg {
+        ServerMsg::Events { tick, events } if tick == r_tick1 => Some(events),
+        _ => None,
+    });
+    rejoined.send(&ClientMsg::Ack { tick: r_tick1 });
+    assert!(
+        events1.iter().any(|e| matches!(
+            e,
+            bota_proto::EventKind::NeutralCrafting(v) if v.slot == SlotId(0) && v.crafted_tier == 1
+        )),
+        "rejoined seat must receive own NeutralCrafting on first tick: {events1:?}"
+    );
+    assert!(
+        events1.iter().any(|e| matches!(
+            e,
+            bota_proto::EventKind::NeutralEquipped { slot, tier, .. } if *slot == SlotId(0) && *tier == 1
+        )),
+        "rejoined seat must receive own NeutralEquipped on first tick: {events1:?}"
+    );
+    assert!(
+        !events1.iter().any(|e| matches!(
+            e,
+            bota_proto::EventKind::NeutralCrafting(v) if v.slot == SlotId(1)
+        )),
+        "rejoined Radiant seat must receive no Dire NeutralCrafting: {events1:?}"
+    );
+
+    // Second tick after reconnect: needs_neutral_sync was cleared, so catch-up is NOT re-sent!
+    dire_messages.extend(collect_and_ack_snapshot(&mut c2));
+    let r_tick2 = rejoined.recv_until(snapshot).tick;
+    let events2 = rejoined.recv_until(|msg| match msg {
+        ServerMsg::Events { tick, events } if tick == r_tick2 => Some(events),
+        _ => None,
+    });
+    assert!(
+        !events2.iter().any(|e| matches!(
+            e,
+            bota_proto::EventKind::NeutralCrafting(_)
+                | bota_proto::EventKind::NeutralEquipped { .. }
+        )),
+        "needs_neutral_sync must clear after first tick: {events2:?}"
+    );
+    dire_messages.extend(
+        c2.collect_until(|msg| matches!(msg, ServerMsg::Events { tick, .. } if *tick >= r_tick2)),
+    );
+    assert_no_radiant_neutral_catchup(dire_messages);
+}
+
+fn assert_no_radiant_neutral_catchup(dire_messages: Vec<ServerMsg>) {
+    // The heroes never see each other, so Dire receives no NeutralEquipped through vision either.
+    for msg in dire_messages {
+        if let ServerMsg::Events { tick, events } = msg {
+            assert!(
+                !events.iter().any(|e| matches!(
+                    e,
+                    bota_proto::EventKind::NeutralCrafting(v) if v.slot == SlotId(0)
+                ) || matches!(
+                    e,
+                    bota_proto::EventKind::NeutralEquipped { slot, .. } if *slot == SlotId(0)
+                )),
+                "Dire seat must never receive Radiant neutral catch-up at tick {tick}: {events:?}"
+            );
+        }
+    }
+}
+
+fn collect_and_ack_snapshot(client: &mut TestClient) -> Vec<ServerMsg> {
+    let messages = client.collect_until(|msg| matches!(msg, ServerMsg::Snapshot { .. }));
+    let Some(ServerMsg::Snapshot { view }) = messages.last() else {
+        unreachable!("collected through the next snapshot");
+    };
+    client.send(&ClientMsg::Ack { tick: view.tick });
+    messages
 }

@@ -545,7 +545,7 @@ impl Obstacles<'_> {
     }
 
     /// Whether a continuous step `(from, to)` stays clear of every blocking Fissure wall.
-    /// A body already inside a wall may escape if moving farther from it.
+    /// A body already inside a wall may escape outward on the same side without crossing it.
     pub fn fissure_clear(&self, from: Vec2, to: Vec2, radius: Fixed) -> bool {
         self.fissures.iter().all(|fissure| {
             if self.skip_fissure_of == Some(fissure.caster) {
@@ -558,7 +558,7 @@ impl Obstacles<'_> {
             }
             let at_from = segment_distance_squared(from, fissure.start, fissure.end);
             let at_to = segment_distance_squared(to, fissure.start, fissure.end);
-            at_from < need && at_to > at_from
+            at_from < need && at_to > at_from && nearest >= at_from
         })
     }
 

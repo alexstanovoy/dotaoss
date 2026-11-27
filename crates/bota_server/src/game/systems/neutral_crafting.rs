@@ -12,7 +12,14 @@ use crate::game::{
     NeutralCraftingWorld, NeutralEquippedKey, NeutralSlot, NeutralSlotStateKey, World,
 };
 
+use super::fight::Killer;
 use super::neutral_items_rt::{DIVINE_REGALIA, DORMANT_CURIO};
+
+/// The playing side that killed a camp member and the seat eligible for Madstone.
+pub(super) struct CampKillCredit {
+    team: Team,
+    seat: Option<usize>,
+}
 
 impl World {
     /// Initializes neutral crafting state for a match according to its knob.
@@ -66,15 +73,31 @@ impl World {
         }
     }
 
+    pub(super) fn camp_kill_credit(&self, killer: Killer) -> Option<CampKillCredit> {
+        let team = killer.team.filter(|&team| team != Team::Neutral)?;
+        let seat = self.seat_of(killer.entity).or_else(|| {
+            let slot = killer.owner?;
+            self.seats.iter().position(|seat| seat.slot == slot)
+        });
+        Some(CampKillCredit { team, seat })
+    }
+
     /// Awards Madstone at most once per cleared neutral camp after a tick's falls have all been
     /// retired, so AoE kills removing multiple creeps in one tick never double-credit a camp.
-    pub(crate) fn award_cleared_camps(&mut self, fallen_camps: &[(u8, Option<Entity>)]) {
+    pub(super) fn award_cleared_camps(&mut self, fallen_camps: &[(u8, Option<CampKillCredit>)]) {
         if !self.neutral_crafting.enabled {
             return;
         }
         let seconds = neutral_game_seconds(self.clock(), self.schedule());
-        for &(camp, killer) in fallen_camps {
-            let Some(camp_def) = self.map.camps.get(usize::from(camp)) else {
+        for (camp, credit) in fallen_camps {
+            let Some(CampKillCredit {
+                seat: Some(seat),
+                team,
+            }) = credit
+            else {
+                continue;
+            };
+            let Some(camp_def) = self.map.camps.get(usize::from(*camp)) else {
                 continue;
             };
             let remaining = self.entities.iter().any(|other| {
@@ -82,28 +105,12 @@ impl World {
                     && self
                         .camp_home
                         .get(other)
-                        .is_some_and(|home| home.camp == Some(camp))
+                        .is_some_and(|home| home.camp == Some(*camp))
             });
             if remaining {
                 continue;
             }
-            let Some(killer) = killer else {
-                continue;
-            };
-            let Some(killer_team) = self.team.get(killer).copied() else {
-                continue;
-            };
-            if killer_team == Team::Neutral {
-                continue;
-            }
-            let Some(killer_seat) = self.seat_of(killer).or_else(|| {
-                self.owner
-                    .get(killer)
-                    .and_then(|slot| self.seats.iter().position(|seat| seat.slot == *slot))
-            }) else {
-                continue;
-            };
-            self.distribute_madstone(camp, camp_def.kind, killer_seat, killer_team, seconds);
+            self.distribute_madstone(*camp, camp_def.kind, *seat, *team, seconds);
         }
     }
 

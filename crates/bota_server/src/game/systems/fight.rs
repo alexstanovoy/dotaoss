@@ -9,6 +9,8 @@ use crate::game::{
     wire_id,
 };
 
+use super::neutral_crafting::CampKillCredit;
+
 impl World {
     /// An instant kill by HP removal: no damage, mitigation or damage
     /// reactions, with the ordinary death and bounty path still credited.
@@ -158,43 +160,52 @@ impl World {
     }
 
     fn bury_reported(&mut self, fallen: Vec<(Entity, Option<Entity>)>, events: &mut Vec<Event>) {
-        // Who learns of each fall is worked out before anything is cleared
-        // away: what falls beside another still saw it fall.
-        let told: Vec<Told> = fallen
-            .iter()
-            .map(|&(entity, killer)| self.told_of_fall(entity, killer))
+        // A killer can fall in the same batch. Capture its attribution and who saw each
+        // fall while all the participants still have their component rows.
+        let falls: Vec<_> = fallen
+            .into_iter()
+            .map(|(entity, killer)| {
+                let killer = killer.map(|unit| self.killer(unit));
+                let told = self.told_of_fall(entity, killer);
+                let camp = self
+                    .camp_home
+                    .get(entity)
+                    .and_then(|home| home.camp)
+                    .filter(|_| self.neutral_crafting.enabled)
+                    .map(|camp| {
+                        (
+                            camp,
+                            killer.and_then(|killer| self.camp_kill_credit(killer)),
+                        )
+                    });
+                (entity, killer, told, camp)
+            })
             .collect();
         let mut structure_fell = false;
         let mut tower_losses = [false; 2];
         let mut barracks_losses = [false; 2];
-        let mut neutral_camp_kills: Vec<(u8, Option<Entity>)> = Vec::new();
-        for ((entity, killer), told) in fallen.into_iter().zip(told) {
+        let mut neutral_camp_kills: Vec<(u8, Option<CampKillCredit>)> = Vec::new();
+        for (entity, killer, told, camp) in falls {
             if !self.entities.contains(entity) {
                 continue;
             }
-            self.remember_supernova_killer(entity, killer);
+            let killer_entity = killer.map(|killer| killer.entity);
+            self.remember_supernova_killer(entity, killer_entity);
             if self.bury_ground_item(entity, killer, events) {
                 continue;
             }
             if self.begin_reincarnation(entity)
-                || self.try_skeleton_respawn_or_wraith_delay(entity, killer)
+                || self.try_skeleton_respawn_or_wraith_delay(entity, killer_entity)
             {
                 continue;
             }
-            if self.neutral_crafting.enabled
-                && let Some(camp) = self.camp_home.get(entity).and_then(|home| home.camp)
-            {
-                let playing_killer = killer.filter(|&k| {
-                    self.team
-                        .get(k)
-                        .is_some_and(|&t| matches!(t, Team::Radiant | Team::Dire))
-                });
+            if let Some((camp, credit)) = camp {
                 if let Some(entry) = neutral_camp_kills.iter_mut().find(|(c, _)| *c == camp) {
-                    if entry.1.is_none() && playing_killer.is_some() {
-                        entry.1 = playing_killer;
+                    if entry.1.is_none() {
+                        entry.1 = credit;
                     }
                 } else {
-                    neutral_camp_kills.push((camp, playing_killer));
+                    neutral_camp_kills.push((camp, credit));
                 }
             }
             self.refresh_glyph_for(entity);
@@ -290,17 +301,18 @@ impl World {
     fn bury_ground_item(
         &mut self,
         entity: Entity,
-        killer: Option<Entity>,
+        killer: Option<Killer>,
         events: &mut Vec<Event>,
     ) -> bool {
         let Some(loot) = self.loot.get(entity) else {
             return false;
         };
         if bota_core::item_def(loot.0.id).is_some_and(|def| def.public_loot) {
-            let by =
-                killer.and_then(|killer| self.seat_of(killer).map(|seat| self.seats[seat].slot));
+            let by = killer
+                .and_then(|killer| self.seat_of(killer.entity))
+                .map(|seat| self.seats[seat].slot);
             let team = killer
-                .and_then(|killer| self.team.get(killer).copied())
+                .and_then(|killer| killer.team)
                 .unwrap_or(Team::Neutral);
             events.push(Event::Fact {
                 kind: EventKind::ItemDestroyed {
@@ -326,18 +338,19 @@ impl World {
     /// told as any unit's is. The feed names a killer only when a hero (a
     /// player) struck last; of any other it names the side alone, which
     /// the fall's own side already knows.
-    fn told_of_fall(&self, fallen: Entity, killer: Option<Entity>) -> Told {
+    fn told_of_fall(&self, fallen: Entity, killer: Option<Killer>) -> Told {
         let def = self
             .kind
             .get(fallen)
             .filter(|_| !self.wears_illusion(fallen))
             .map(|kind| kind_def(*kind));
-        let killer_side = killer.and_then(|killer| self.team.get(killer).copied());
+        let killer_team = killer.and_then(|killer| killer.team);
+        let killer = killer.map(|killer| killer.entity);
         Told {
             fall: if def.is_some_and(|def| def.death_announced) {
                 EventVisibility::Everyone
             } else {
-                self.who_may_know(fallen, killer_side)
+                self.who_may_know(fallen, killer_team)
             },
             killer: if def.is_some_and(|def| def.killer_announced)
                 && killer.is_some_and(|killer| self.is_real_hero(killer))
@@ -352,15 +365,23 @@ impl World {
     fn bury_entity(
         &mut self,
         entity: Entity,
-        killer: Option<Entity>,
+        killer: Option<Killer>,
         told: Told,
         events: &mut Vec<Event>,
     ) -> Option<(UnitKind, Team)> {
         assert!(self.entities.contains(entity));
         let scythe = self.reapers_scythe_override(entity);
         let curse_killer = self.winters_curse_override(entity);
-        let killer = scythe.map(|(necro, _)| necro).or(curse_killer).or(killer);
-        let credited_hero = self.credited_hero(entity, killer);
+        let replacement = scythe.map(|(necro, _)| necro).or(curse_killer);
+        let attribution = match (replacement, killer) {
+            (Some(unit), Some(saved)) if unit == saved.entity => Some(saved),
+            (Some(unit), _) => Some(self.killer(unit)),
+            (None, saved) => saved,
+        };
+        let credited_hero = self.credited_hero(entity, attribution);
+        let was_broken = self.broken(entity);
+        let killer_team = attribution.and_then(|killer| killer.team);
+        let killer = attribution.map(|killer| killer.entity);
         self.award_terrors(entity, credited_hero.or(killer));
         self.on_unit_death_legion_commander(entity);
         self.on_unit_death_drow_ranger(entity);
@@ -378,9 +399,9 @@ impl World {
         self.on_death_drop_gem(entity);
         self.shatter_crystal_clone(entity);
         self.carry_fights_on(entity);
-        self.death_throes(entity);
-        self.bury_lair(entity, killer);
-        self.bury_tormentor(entity, killer);
+        self.death_throes(entity, was_broken);
+        self.bury_lair(entity, killer_team);
+        self.bury_tormentor(entity, killer_team);
         self.feed_flesh_heaps(entity, credited_hero);
         self.feed_death_charges(entity);
         // Necromastery follows the physical OnDeath attacker; Flesh Heap follows credit.
@@ -392,7 +413,7 @@ impl World {
         }
         self.on_death_necrophos(entity, killer, scythe);
         self.on_death_sniper(entity, killer);
-        self.on_unit_death_wraith_king(entity, killer);
+        self.on_unit_death_wraith_king(entity, attribution);
         self.on_death_lich(entity, killer);
         self.on_unit_death_mars(entity);
         self.on_death_undying(entity);
@@ -406,10 +427,8 @@ impl World {
         self.on_hero_death_ringmaster(entity);
         let kind = self.kind.get(entity).copied();
         let side = self.team.get(entity).copied();
-        let denied = killer
-            .and_then(|k| self.team.get(k).copied())
-            .is_some_and(|theirs| Some(theirs) == side);
-        let (paid, awards) = self.pay_for_report(entity, killer, events);
+        let denied = killer_team.is_some_and(|team| Some(team) == side);
+        let (paid, awards) = self.pay_for_report(entity, attribution, events);
         let assists = self.credit_assists(entity, credited_hero.or(killer));
         self.on_hero_death_lion(entity, credited_hero, killer, assists);
         self.on_hero_death_item_wave_b(entity, credited_hero, killer, assists);
@@ -436,8 +455,7 @@ impl World {
             } else {
                 // NPC kills still award private team income. Without a playing-side
                 // killer (an environmental or neutral kill), the fallen side earns none.
-                killer
-                    .and_then(|k| self.team.get(k).copied())
+                killer_team
                     .filter(|team| *team != Team::Neutral)
                     .map(other_side)
                     .or(side)
@@ -467,16 +485,8 @@ impl World {
                 self.winner = Some(other_side(side));
             }
         }
-        // Dota hands a hero a scroll for every death but one it dealt itself
-        // or one neutral creeps are credited with, and keeps one neutral
-        // creeps dealt waiting at least its neutral floor.
-        let side_of_killer = killer
-            .filter(|killer| *killer != entity)
-            .and_then(|killer| self.team.get(killer).copied());
-        let scroll_due = side_of_killer.is_some_and(|side| side != Team::Neutral);
-        let by_neutrals = side_of_killer == Some(Team::Neutral);
         let death_transform = self.transform.get(entity).copied();
-        self.bury_seat(entity, scroll_due, by_neutrals);
+        self.bury_seat(entity, killer_team.filter(|_| killer != Some(entity)));
         self.on_hero_death_vengefulspirit(entity, credited_hero.or(killer), death_transform);
         if let Some(index) = credited_hero.and_then(|k| self.seat_of(k))
             && kind == Some(UnitKind::Hero)
@@ -520,7 +530,11 @@ impl World {
         bits
     }
 
-    fn bury_seat(&mut self, entity: Entity, scroll_due: bool, by_neutrals: bool) {
+    fn bury_seat(&mut self, entity: Entity, killer_team: Option<Team>) {
+        // A death credited to another playing unit grants a scroll. A neutral kill
+        // gives the hero at least the neutral respawn delay.
+        let scroll_due = matches!(killer_team, Some(Team::Radiant | Team::Dire));
+        let by_neutrals = killer_team == Some(Team::Neutral);
         let mut fallen_hero_team = None;
         for index in 0..self.seats.len() {
             if self.seats[index].unit == Some(entity) {
@@ -677,6 +691,7 @@ impl World {
         }
         let fallen = [(entity, killer)];
         self.avenge(&fallen);
+        let killer = killer.map(|unit| self.killer(unit));
         let told = self.told_of_fall(entity, killer);
         self.refresh_glyph_for(entity);
         let mut events = Vec::new();
@@ -687,6 +702,35 @@ impl World {
     pub(crate) fn map2_finished(&self) -> bool {
         self.map.id == MAP2_ID && self.winner.is_some()
     }
+
+    pub(super) fn attributed_combat_seat(&self, killer: Killer) -> Option<usize> {
+        let owner = killer.combat_owner?;
+        self.seats.iter().position(|seat| seat.slot == owner)
+    }
+
+    pub(super) fn killer(&self, entity: Entity) -> Killer {
+        let attribution = self
+            .entities
+            .death_attribution(entity)
+            .unwrap_or_else(|| self.death_attribution(entity));
+        Killer {
+            entity,
+            team: attribution.team,
+            kind: attribution.kind,
+            owner: attribution.owner,
+            combat_owner: attribution.combat_owner,
+        }
+    }
+}
+
+/// The killer's attribution before burial can remove its component rows.
+#[derive(Clone, Copy)]
+pub(super) struct Killer {
+    pub(super) entity: Entity,
+    pub(super) team: Option<Team>,
+    pub(super) kind: Option<UnitKind>,
+    pub(super) owner: Option<bota_proto::SlotId>,
+    combat_owner: Option<bota_proto::SlotId>,
 }
 
 /// Who learns of one fall.

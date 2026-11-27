@@ -12,8 +12,8 @@ impl World {
     /// Lets every death throe of a neutral that is dying go off, from where
     /// it stands. A broken one has none, and a neutral that merely goes
     /// from the world (a shard whose time ran out) never gets here.
-    pub(super) fn death_throes(&mut self, dead: Entity) {
-        if self.neutral.get(dead).is_none() || self.broken(dead) {
+    pub(super) fn death_throes(&mut self, dead: Entity, was_broken: bool) {
+        if self.neutral.get(dead).is_none() || was_broken {
             return;
         }
         let held = self.abilities.get(dead).map_or(0, |book| book.slots.len());

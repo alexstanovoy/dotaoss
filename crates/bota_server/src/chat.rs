@@ -180,6 +180,7 @@ impl SeatRates {
             to: Audience::Team,
             body,
         };
+        self.take_tactical(slot, world.tick)?;
         let mut recorded = line.clone();
         handles.heard_line(team, &mut recorded);
         let mut visible = true;
@@ -191,7 +192,6 @@ impl SeatRates {
         if !visible {
             return Err(SayRefusal::NotAllowed);
         }
-        self.take_tactical(slot, world.tick)?;
         Ok((line, recorded))
     }
 

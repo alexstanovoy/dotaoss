@@ -153,8 +153,8 @@ impl World {
 
     /// One seat as a viewer is told of it. Which unit is the hero is kept
     /// from the other side while illusions of it stand. As Dota's scoreboard
-    /// has it, the other side is told the hero's level and experience as it
-    /// last saw them, and neither its gold nor its last hits and denies; its
+    /// has it, the other side is told the hero's level as it last saw it, and
+    /// neither its experience, its gold nor its last hits and denies; its
     /// kills, deaths, assists and respawn wait are public.
     fn project_player(
         &self,
@@ -726,6 +726,9 @@ impl World {
     /// and an illusion to the other side as its hero (see the contract).
     fn told_unit(&self, viewer: Option<Team>, entity: Entity) -> Option<UnitView> {
         let mut unit = self.project_unit(viewer, entity)?;
+        if let Some(team) = viewer {
+            unit.vision_grant = unit.vision_grant.filter(|(side, _)| *side == team);
+        }
         if viewer.is_none_or(|team| team == unit.team) {
             return Some(unit);
         }

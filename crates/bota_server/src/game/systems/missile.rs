@@ -217,9 +217,7 @@ fn give_up(
     team: &mut Table<Team>,
     visibility: &mut Table<Visibility>,
 ) {
-    projectile.remove(missile);
-    transform.remove(missile);
-    team.remove(missile);
-    visibility.remove(missile);
-    entities.free(missile);
+    crate::game::free_missile_after_teardown(
+        missile, entities, projectile, transform, team, visibility,
+    );
 }

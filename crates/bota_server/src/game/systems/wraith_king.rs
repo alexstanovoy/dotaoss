@@ -251,8 +251,12 @@ impl World {
 
     /// Accumulates Bone Guard charges when Wraith King (or a summon owned by him) kills a unit:
     /// 1 charge per 2 creep kills, 2 charges per enemy hero kill. Suspended while Broken.
-    pub(crate) fn on_unit_death_wraith_king(&mut self, fallen: Entity, killer: Option<Entity>) {
-        let Some(k) = killer else { return };
+    pub(super) fn on_unit_death_wraith_king(
+        &mut self,
+        fallen: Entity,
+        killer: Option<super::fight::Killer>,
+    ) {
+        let Some(killer) = killer else { return };
         let Some(fallen_kind) = self.kind.get(fallen).copied() else {
             return;
         };
@@ -262,10 +266,10 @@ impl World {
         {
             return;
         }
-        let wk = if self.carried_level(k, Ab::BONE_GUARD) > 0 {
-            Some(k)
+        let wk = if self.carried_level(killer.entity, Ab::BONE_GUARD) > 0 {
+            Some(killer.entity)
         } else {
-            self.owner.get(k).and_then(|&slot| {
+            killer.owner.and_then(|slot| {
                 self.seats
                     .iter()
                     .find(|s| s.slot == slot)

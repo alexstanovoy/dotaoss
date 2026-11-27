@@ -30,11 +30,11 @@ impl World {
             let Some(at) = self.transform.get(entity) else {
                 continue;
             };
-            let Some(hull) = self
-                .hull
-                .get(entity)
-                .filter(|_| !self.walked_through(entity))
-            else {
+            let Some(hull) = self.hull.get(entity).filter(|_| {
+                !self.walked_through(entity)
+                    && !self.is_out_of_world(entity)
+                    && self.health.get(entity).is_none_or(|h| h.hp > Fixed::ZERO)
+            }) else {
                 if let Some(extras) = &mut area_extras {
                     extras.push(entity);
                 }
@@ -89,7 +89,8 @@ impl World {
     /// Only a step that ends inside a hull and nearer its centre counts; a
     /// step out of an overlap does not.
     pub fn body_in_the_way(&self, mover: Entity, from: Vec2, next: Vec2) -> Option<Entity> {
-        let mine = self.hull.get(mover)?.collision;
+        let hull = self.hull.get(mover)?;
+        let mine = hull.collision.max(hull.bound);
         let mut best: Option<(i64, Entity)> = None;
         self.bodies.near(next, mine, |body| {
             if body.entity == mover {
@@ -198,7 +199,8 @@ impl World {
             if one.fixed || self.phased(one.entity) || self.is_cart_passenger(one.entity) {
                 continue;
             }
-            self.bodies.near(one.at, one.radius, |other| {
+            let reach = one.radius.max(one.bound);
+            self.bodies.near(one.at, reach, |other| {
                 if other.entity == one.entity
                     || self.phased(other.entity)
                     || self.is_cart_passenger(other.entity)

@@ -690,3 +690,458 @@ fn wtf_spam_respects_viper_nethertoxin_caps() {
         "Nethertoxin pools must be capped at {MAX_NETHERTOXIN_POOLS}"
     );
 }
+
+fn assert_no_tables_hold(world: &crate::game::World, entity: crate::game::Entity, label: &str) {
+    let lingering: Vec<&'static str> = world.tables_holding(entity).collect();
+    assert!(
+        !world.entities.contains(entity) && lingering.is_empty(),
+        "{label}: despawned entity still in allocator or tables {lingering:?}"
+    );
+}
+
+#[test]
+fn same_tick_creep_trade_awards_both_teams_xp() {
+    let mut fx = HeroTestFixture::new(HeroId::ZEUS, 400);
+    let radiant = fx
+        .world
+        .spawn_unit(&bota_core::RANGED_CREEP, Team::Radiant, fx.mid);
+    let dire = fx
+        .world
+        .spawn_unit(&bota_core::RANGED_CREEP, Team::Dire, fx.mid);
+    fx.world.settle();
+    for creep in [radiant, dire] {
+        fx.world.health.get_mut(creep).expect("creep health").hp = bota_proto::Fixed::ZERO;
+    }
+    let xp_before = (fx.world.seats[0].xp, fx.world.seats[1].xp);
+    fx.world.bury(
+        vec![(radiant, Some(dire)), (dire, Some(radiant))],
+        &mut Vec::new(),
+    );
+
+    assert!(!fx.world.entities.contains(radiant));
+    let xp = bota_core::RANGED_CREEP.bounty_xp;
+    assert_eq!(fx.world.seats[1].xp - xp_before.1, xp);
+    assert_eq!(fx.world.seats[0].xp - xp_before.0, xp);
+}
+
+#[test]
+fn same_tick_creep_kill_grants_the_fallen_hero_a_scroll() {
+    let mut fx = HeroTestFixture::new(HeroId::ZEUS, 400);
+    let creep = fx
+        .world
+        .spawn_unit(&bota_core::RANGED_CREEP, Team::Dire, fx.mid);
+    fx.world.settle();
+    let scrolls = |world: &crate::game::World| {
+        world
+            .inventory
+            .get(fx.hero)
+            .expect("hero bag")
+            .town_portal
+            .flatten()
+            .map_or(0, |stack| stack.charges)
+    };
+    let before = scrolls(&fx.world);
+    for unit in [creep, fx.hero] {
+        fx.world.health.get_mut(unit).expect("health").hp = bota_proto::Fixed::ZERO;
+    }
+    fx.world.bury(
+        vec![(creep, Some(fx.hero)), (fx.hero, Some(creep))],
+        &mut Vec::new(),
+    );
+
+    assert!(!fx.world.entities.contains(creep));
+    assert_eq!(fx.world.seats[0].deaths, 1);
+    assert_eq!(scrolls(&fx.world), before + 1);
+}
+
+#[test]
+fn same_tick_neutral_trade_credits_the_despawned_summons_owner() {
+    let mut fx = HeroTestFixture::new(HeroId::ZEUS, 400);
+    fx.world.tick = fx.world.schedule().horn;
+    fx.world.init_neutral_crafting(true);
+    let camp = 0;
+    let neutral = fx
+        .world
+        .spawn_neutral(bota_core::NeutralKind::Kobold, fx.mid, camp, 0);
+    let summon = fx
+        .world
+        .spawn_unit(&bota_core::MELEE_CREEP, Team::Radiant, fx.mid);
+    fx.world.owner.insert(summon, SlotId(0));
+    fx.world.settle();
+    for unit in [summon, neutral] {
+        fx.world.health.get_mut(unit).expect("health").hp = bota_proto::Fixed::ZERO;
+    }
+    fx.world.bury(
+        vec![(summon, Some(neutral)), (neutral, Some(summon))],
+        &mut Vec::new(),
+    );
+
+    assert!(!fx.world.entities.contains(summon));
+    assert_eq!(
+        fx.world.neutral_crafting.seats[0].madstone,
+        u16::from(
+            bota_core::camp_madstone_award(fx.world.map.camps[usize::from(camp)].kind).primary
+        )
+    );
+    assert_eq!(fx.world.neutral_crafting.seats[1].madstone, 0);
+}
+
+fn kill_on_a_later_tick(
+    fx: &mut HeroTestFixture,
+    killer: crate::game::Entity,
+    victim: crate::game::Entity,
+) -> Vec<crate::game::Event> {
+    fx.world.settle();
+    assert!(fx.world.despawn(killer));
+    fx.step(1);
+    fx.world.push_hit(
+        Some(killer),
+        victim,
+        99_999,
+        bota_proto::DamageKind::Pure,
+        None,
+    );
+    let events = fx.world.advance_trusted(&[]);
+    assert!(!fx.world.alive(victim));
+    events
+}
+
+#[test]
+fn earlier_despawned_creep_still_credits_its_team_xp() {
+    let mut fx = HeroTestFixture::new(HeroId::ZEUS, 400);
+    let killer = fx
+        .world
+        .spawn_unit(&bota_core::RANGED_CREEP, Team::Radiant, fx.mid);
+    let victim = fx
+        .world
+        .spawn_unit(&bota_core::RANGED_CREEP, Team::Dire, fx.mid);
+    let before = fx.world.seats[0].xp;
+    kill_on_a_later_tick(&mut fx, killer, victim);
+
+    assert_eq!(
+        fx.world.seats[0].xp - before,
+        bota_core::RANGED_CREEP.bounty_xp
+    );
+}
+
+#[test]
+fn earlier_despawned_creep_still_denies_an_allied_creep() {
+    let mut fx = HeroTestFixture::new(HeroId::ZEUS, 400);
+    let killer = fx
+        .world
+        .spawn_unit(&bota_core::RANGED_CREEP, Team::Radiant, fx.mid);
+    let victim = fx
+        .world
+        .spawn_unit(&bota_core::RANGED_CREEP, Team::Radiant, fx.mid);
+    let events = kill_on_a_later_tick(&mut fx, killer, victim);
+
+    assert!(events.iter().any(|event| matches!(
+        event.kind(),
+        bota_proto::EventKind::Died { unit, denied: true, .. } if unit == wire_id(victim)
+    )));
+}
+
+#[test]
+fn earlier_despawned_creep_still_grants_a_hero_death_scroll() {
+    let mut fx = HeroTestFixture::new(HeroId::ZEUS, 400);
+    let killer = fx
+        .world
+        .spawn_unit(&bota_core::RANGED_CREEP, Team::Dire, fx.mid);
+    let hero = fx.hero;
+    let scrolls = |world: &crate::game::World| {
+        world
+            .inventory
+            .get(hero)
+            .expect("hero bag")
+            .town_portal
+            .flatten()
+            .map_or(0, |stack| stack.charges)
+    };
+    let before = scrolls(&fx.world);
+    kill_on_a_later_tick(&mut fx, killer, hero);
+
+    assert_eq!(scrolls(&fx.world), before + 1);
+}
+
+#[test]
+fn earlier_despawned_summon_still_credits_its_owner_for_the_camp() {
+    let mut fx = HeroTestFixture::new(HeroId::ZEUS, 400);
+    fx.world.tick = fx.world.schedule().horn;
+    fx.world.init_neutral_crafting(true);
+    let camp = 0;
+    let neutral = fx
+        .world
+        .spawn_neutral(bota_core::NeutralKind::Kobold, fx.mid, camp, 0);
+    let killer = fx
+        .world
+        .spawn_unit(&bota_core::RANGED_CREEP, Team::Radiant, fx.mid);
+    fx.world.owner.insert(killer, SlotId(0));
+    kill_on_a_later_tick(&mut fx, killer, neutral);
+
+    assert_eq!(
+        fx.world.neutral_crafting.seats[0].madstone,
+        u16::from(
+            bota_core::camp_madstone_award(fx.world.map.camps[usize::from(camp)].kind).primary
+        )
+    );
+}
+
+#[test]
+fn a_reused_slot_forgets_the_previous_killers_attribution() {
+    let mut world = crate::game::World::new();
+    let killer = world.spawn_unit(&bota_core::RANGED_CREEP, Team::Dire, Vec2::ZERO);
+    assert!(world.despawn(killer));
+    assert_eq!(
+        world
+            .entities
+            .death_attribution(killer)
+            .expect("retired killer")
+            .team,
+        Some(Team::Dire)
+    );
+
+    let replacement = world.spawn();
+    assert_eq!(replacement.index(), killer.index());
+    assert_ne!(replacement, killer);
+    assert!(world.entities.death_attribution(killer).is_none());
+    assert!(world.entities.death_attribution(replacement).is_none());
+}
+
+#[test]
+fn lane_ai_treats_a_hero_attacking_a_despawned_creep_as_idle() {
+    let mut fx = HeroTestFixture::new(HeroId::ZEUS, 400);
+    let target = fx
+        .world
+        .spawn_unit(&bota_core::MELEE_CREEP, Team::Radiant, fx.mid);
+    fx.world.set_order(
+        fx.foe,
+        crate::game::UnitOrder::Attack {
+            target,
+            last_seen: fx.mid,
+        },
+    );
+    assert_eq!(fx.world.threat_priority(fx.hero, fx.foe), 1);
+
+    assert!(fx.world.despawn(target));
+    assert_eq!(fx.world.threat_priority(fx.hero, fx.foe), 2);
+}
+
+#[test]
+fn despawn_paths_clear_every_world_table_across_chain_and_remnant_reset() {
+    let mut fx = HeroTestFixture::new(HeroId::ZEUS, 400);
+    let chain_ent = fx.world.spawn();
+    fx.world
+        .visibility
+        .insert(chain_ent, crate::game::Visibility::default());
+    fx.world.chain.insert(
+        chain_ent,
+        crate::game::Chain {
+            source: fx.hero,
+            inflictor: bota_proto::Inflictor::Ability(AbilityId::ARC_LIGHTNING),
+            at: fx.mid,
+            struck: vec![fx.foe],
+            leaps_left: 3,
+            damage: 85,
+            keep_pct: 100,
+            radius: bota_proto::Fixed::from_int(500),
+            delay: 8,
+            wait: 4,
+            life: crate::game::ChainLife::default(),
+            damage_kind: bota_proto::DamageKind::Magical,
+            damage_amp_bp: None,
+        },
+    );
+    issue_cheat(&mut fx, 0, Cheat::ResetHero);
+    assert_no_tables_hold(&fx.world, chain_ent, "chain on ResetHero");
+
+    let mut ember = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 400);
+    ember.world.level.insert(ember.hero, crate::game::Level(6));
+    ember.world.abilities.get_mut(ember.hero).unwrap().slots[5].level = 1;
+    ember.world.refresh_stats();
+    ember.step(1);
+    ember.cast(0, 5, Target::Pos(ember.mid + Vec2::from_ints(150, 0)));
+    ember.step(15);
+    assert_eq!(ember.world.ember_spirit.remnants.len(), 1);
+    let rem_id = ember.world.ember_spirit.remnants[0].id;
+    ember
+        .world
+        .visibility
+        .insert(rem_id, crate::game::Visibility::default());
+    issue_cheat(&mut ember, 0, Cheat::ResetHero);
+    assert_no_tables_hold(&ember.world, rem_id, "Fire Remnant on ResetHero");
+}
+
+#[test]
+fn missile_give_up_clears_every_world_table() {
+    let mut fx = HeroTestFixture::new(HeroId::ZEUS, 400);
+    let dead_target = fx.world.spawn();
+    fx.world.despawn(dead_target);
+    let missile = fx.world.spawn();
+    fx.world.transform.insert(
+        missile,
+        crate::game::Transform {
+            pos: fx.mid,
+            facing: Default::default(),
+        },
+    );
+    fx.world.team.insert(missile, Team::Radiant);
+    fx.world
+        .visibility
+        .insert(missile, crate::game::Visibility::default());
+    fx.world.projectile.insert(
+        missile,
+        crate::game::Projectile {
+            speed: bota_proto::Fixed::from_int(900),
+            source: Some(fx.hero),
+            inflictor: None,
+            model: None,
+            target: dead_target,
+            damage: 50,
+            kind: bota_proto::DamageKind::Physical,
+            damage_amp_bp: 10_000,
+            launch_tier: 0,
+            can_miss_uphill: false,
+            pierces: false,
+            pierced: Vec::new(),
+            pierce_amp_bp: 10_000,
+            effect: crate::game::HitEffect::None,
+            vendetta: None,
+            striker: None,
+            laid: Default::default(),
+            proc: None,
+            riders: crate::game::Riders::NONE,
+            category: crate::game::Category::Plain,
+            no_lifesteal: false,
+            chaos_strike: false,
+            tidebringer: None,
+        },
+    );
+    fx.step(1);
+    assert_no_tables_hold(&fx.world, missile, "missile give_up");
+}
+
+#[test]
+fn timed_summon_eviction_and_remove_hero_leave_zero_table_rows() {
+    let mut fx = HeroTestFixture::new(HeroId::SHADOW_SHAMAN, 600);
+    let first = fx.world.spawn_timed_summon(
+        fx.hero,
+        AbilityId::MASS_SERPENT_WARD,
+        &bota_core::MELEE_CREEP,
+        fx.mid,
+        600,
+        Some(2),
+        1,
+    );
+    let _second = fx.world.spawn_timed_summon(
+        fx.hero,
+        AbilityId::MASS_SERPENT_WARD,
+        &bota_core::MELEE_CREEP,
+        fx.mid + Vec2::from_ints(60, 0),
+        600,
+        Some(2),
+        1,
+    );
+    assert_no_tables_hold(&fx.world, first, "evicted timed summon");
+
+    let mid = fx.mid;
+    issue_cheat(
+        &mut fx,
+        0,
+        Cheat::CreateHero {
+            hero: HeroId::AXE,
+            enemy: true,
+            at: mid,
+        },
+    );
+    let created = fx
+        .world
+        .seats
+        .last()
+        .expect("created seat")
+        .unit
+        .expect("created hero");
+    fx.world.advance_trusted(&[crate::game::Command {
+        slot: SlotId(0),
+        unit: Some(wire_id(created)),
+        order: Order::Cheat {
+            cheat: Cheat::RemoveHero,
+        },
+        queue: false,
+        seq: 0,
+    }]);
+    assert_no_tables_hold(&fx.world, created, "removed created hero");
+}
+
+#[test]
+fn raw_entity_slot_release_is_confined_to_world_teardown_across_entire_crate() {
+    let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut stack = vec![src_dir.clone()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).expect("read_dir") {
+            let path = entry.expect("dir entry").path();
+            let rel = path.strip_prefix(&src_dir).unwrap();
+            if rel.components().any(|c| c.as_os_str() == "tests") {
+                continue;
+            }
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if path.extension().and_then(|ext| ext.to_str()) != Some("rs") {
+                continue;
+            }
+            let src = std::fs::read_to_string(&path).expect("read source");
+            if rel != std::path::Path::new("engine/entity.rs") {
+                assert!(
+                    !src.contains(".entities.free("),
+                    "raw .entities.free() forbidden in src/{}",
+                    rel.display()
+                );
+                if src.contains("free_after_teardown(") {
+                    assert_eq!(
+                        rel,
+                        std::path::Path::new("game/world.rs"),
+                        "free_after_teardown allowed only in game/world.rs, found in src/{}",
+                        rel.display()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn timed_summon_cap_never_evicts_opposing_team_summon() {
+    let mut fx = HeroTestFixture::new(HeroId::SHADOW_SHAMAN, 600);
+    let rad_ward = fx.world.spawn_timed_summon(
+        fx.hero,
+        AbilityId::MASS_SERPENT_WARD,
+        &bota_core::MELEE_CREEP,
+        fx.mid - Vec2::from_ints(200, 0),
+        1_200,
+        Some(2),
+        0,
+    );
+    assert!(fx.world.alive(rad_ward));
+
+    for i in 0..crate::game::MAX_TIMED_SUMMONS {
+        fx.world.spawn_timed_summon(
+            fx.foe,
+            AbilityId::MASS_SERPENT_WARD,
+            &bota_core::MELEE_CREEP,
+            fx.mid + Vec2::from_ints(200 + (i as i32 % 16) * 20, (i as i32 / 16) * 20),
+            1_200,
+            Some(2),
+            0,
+        );
+    }
+
+    assert!(
+        fx.world.timed_summons.len() <= crate::game::MAX_TIMED_SUMMONS,
+        "timed_summons must stay within MAX_TIMED_SUMMONS"
+    );
+    assert!(
+        fx.world.alive(rad_ward),
+        "spawning enemy summons at global cap must never evict Radiant's summon"
+    );
+}

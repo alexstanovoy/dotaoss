@@ -426,10 +426,7 @@ impl World {
             matches!(m.kind, Mk::Dominated { .. })
         });
         self.timed_summons.0.retain(|s| s.entity != creep);
-        if self.timed_summons.len() == crate::game::MAX_TIMED_SUMMONS {
-            let oldest = self.timed_summons.0.remove(0);
-            self.despawn(oldest.entity);
-        }
+        self.reserve_timed_summon_slot(caster, side, Ab::ENCHANT, 0);
         self.timed_summons.0.push(TimedSummon {
             entity: creep,
             owner: caster,

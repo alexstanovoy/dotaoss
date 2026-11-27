@@ -127,7 +127,10 @@ fn ether_shock_cone_multi_target_bkb_linkens_and_l25_talent() {
         f.hp(f.foe) < hp_foe_bkb,
         "7.42 Ether Shock cone magical damage must hit BKB'd secondary enemy"
     );
-    assert!(f.hp(c1) < hp_c1_bkb);
+    assert!(
+        !f.world.alive(c1) || f.hp(c1) < hp_c1_bkb,
+        "Ether Shock must damage the primary"
+    );
 
     // Linken's Sphere blocks primary target cast.
     f.world

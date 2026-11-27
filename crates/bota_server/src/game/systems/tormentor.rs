@@ -519,14 +519,12 @@ impl World {
     }
 
     /// Handles Tormentor death: BossFell event, Greater Horn drop, Alleviation emitter, and rewards.
-    pub(crate) fn bury_tormentor(&mut self, unit: Entity, killer: Option<Entity>) {
+    pub(crate) fn bury_tormentor(&mut self, unit: Entity, killer_team: Option<Team>) {
         if self.tormentor.unit != Some(unit) {
             return;
         }
         let falls = self.tormentor.falls.saturating_add(1);
-        let killer_team = killer
-            .and_then(|k| self.team.get(k).copied())
-            .filter(|&t| matches!(t, Team::Radiant | Team::Dire));
+        let killer_team = killer_team.filter(|&t| matches!(t, Team::Radiant | Team::Dire));
         self.events.push(Event::Fact {
             kind: EventKind::BossFell {
                 objective: ObjectiveKind::Tormentor,

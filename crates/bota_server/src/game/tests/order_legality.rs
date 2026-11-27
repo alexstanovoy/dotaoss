@@ -2323,3 +2323,217 @@ fn projected_action_control_agrees_with_server_for_each_visible_control() {
         Verdict::Illegal(bota_proto::RejectReason::HeroDead)
     );
 }
+
+fn learn_rejection(
+    local: &mut LocalMatch,
+    unit: Option<EntityId>,
+    slot: u8,
+    seq: u32,
+) -> Option<bota_proto::RejectReason> {
+    let given = OutgoingOrder {
+        seq,
+        unit,
+        order: Order::Learn {
+            slot: AbilitySlot(slot),
+        },
+        queue: false,
+        seen: local.tick(),
+    };
+    local
+        .step(&[&[given], &[]])
+        .expect("step")
+        .remove(0)
+        .into_iter()
+        .find_map(|msg| match msg {
+            ServerMsg::OrderRejected { seq: s, reason } if s == seq => Some(reason),
+            _ => None,
+        })
+}
+
+#[test]
+fn server_learn_rejects_empty_hidden_cancel_and_unraisable_slots() {
+    let mut cfg = mid_config();
+    cfg.cheats = true;
+    cfg.picks[0].hero = HeroId::NAGA_SIREN;
+    let (mut local, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("match");
+    let hero = local.hero_of(0).expect("hero");
+
+    assert_eq!(
+        learn_rejection(&mut local, None, 20, 1),
+        Some(bota_proto::RejectReason::EmptySlot)
+    );
+    assert_eq!(
+        learn_rejection(&mut local, None, 5, 2),
+        Some(bota_proto::RejectReason::CannotLearn)
+    );
+
+    local.world_mut().abilities.get_mut(hero).unwrap().slots[1].id = bota_proto::AbilityId::CAPTURE;
+    assert_eq!(
+        local.world().validate_resolved_order(
+            SlotId(0),
+            None,
+            &Order::Learn {
+                slot: AbilitySlot(1),
+            },
+        ),
+        Err(bota_proto::RejectReason::EmptySlot)
+    );
+    assert_eq!(
+        learn_rejection(&mut local, None, 5, 3),
+        Some(bota_proto::RejectReason::EmptySlot)
+    );
+
+    local.world_mut().abilities.get_mut(hero).unwrap().slots[1].id =
+        bota_proto::AbilityId::SONG_OF_THE_SIREN_CANCEL;
+    assert_eq!(
+        local.world().validate_resolved_order(
+            SlotId(0),
+            None,
+            &Order::Learn {
+                slot: AbilitySlot(1),
+            },
+        ),
+        Err(bota_proto::RejectReason::CannotLearn)
+    );
+}
+
+#[test]
+fn learn_order_client_and_server_agree_on_illusion_and_level_gates() {
+    let mut cfg = mid_config();
+    cfg.cheats = true;
+    cfg.picks[0].hero = HeroId::NAGA_SIREN;
+    let (mut local, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("match");
+    let hero = local.hero_of(0).expect("hero");
+    let ill = local
+        .world_mut()
+        .spawn_illusion(crate::game::IllusionSpec {
+            owner: hero,
+            template_unit: hero,
+            pos: bota_proto::Vec2::from_ints(5200, 5000),
+            facing: Default::default(),
+            dealt_bp: 5_000,
+            taken_bp: 20_000,
+            item_potency: bota_core::ItemPotency::ILLUSION,
+            inflictor: None,
+            lifetime: crate::game::IllusionLifetime::OnIllusion(300),
+            bounty_override: None,
+            copy_hp_mana: true,
+        })
+        .expect("illusion");
+    local.world_mut().settle();
+    let _ = snapshot(&mut local);
+    let ill_handle = local.handle_of(0, ill).expect("illusion handle");
+    let learn0 = Order::Learn {
+        slot: AbilitySlot(0),
+    };
+    let learn5 = Order::Learn {
+        slot: AbilitySlot(5),
+    };
+    assert_eq!(
+        compare_for(local.clone(), Some(ill_handle), learn0, false),
+        Verdict::Illegal(bota_proto::RejectReason::CannotLearn)
+    );
+    assert_eq!(compare(local.clone(), learn0, false), Verdict::Legal);
+    assert_eq!(
+        compare(local, learn5, false),
+        Verdict::Illegal(bota_proto::RejectReason::CannotLearn)
+    );
+}
+
+fn leash_hero(local: &mut LocalMatch, hero: Entity) -> Vec2 {
+    let foe = local.hero_of(1).expect("foe");
+    let hero_pos = local.world().pos(hero).expect("hero pos");
+    local.world_mut().put_modifier(
+        hero,
+        Modifier::new(
+            ModifierKind::PounceLeash {
+                anchor_x: hero_pos.x.raw,
+                anchor_y: hero_pos.y.raw,
+                radius: 300,
+            },
+            Some(foe),
+            None,
+            Some(300),
+        ),
+    );
+    local.world_mut().settle();
+    hero_pos
+}
+
+#[test]
+fn visible_leash_refuses_root_disabled_ability_on_client_and_server() {
+    let (mut local, hero) = base(HeroId::QUEEN_OF_PAIN);
+    let hero_pos = leash_hero(&mut local, hero);
+    let blink_order = Order::Cast {
+        slot: AbilitySlot(1),
+        target: Target::Pos(hero_pos + Vec2::from_ints(400, 0)),
+    };
+    let view = snapshot(&mut local);
+    let unit = view.unit(view.players[0].unit.unwrap()).unwrap();
+    assert_eq!(
+        unit.statuses.bits & bota_proto::StatusFlags::ROOTED,
+        0,
+        "leash does not set StatusFlags::ROOTED on the wire"
+    );
+    assert_eq!(
+        ctx(&local, &view, &view.players[0], true).check(None, blink_order, false),
+        Verdict::Illegal(bota_proto::RejectReason::Disabled)
+    );
+    let stream = send(&mut local, blink_order, 777);
+    assert!(
+        stream.iter().any(|msg| matches!(
+            msg,
+            ServerMsg::OrderRejected {
+                seq: 777,
+                reason: bota_proto::RejectReason::Disabled
+            }
+        )),
+        "server rejects root-disabled Blink while leashed: {stream:?}"
+    );
+}
+
+#[test]
+fn visible_leash_refuses_root_disabled_item_on_client_and_server() {
+    let (mut local, hero) = base(HeroId::QUEEN_OF_PAIN);
+    let granted = send(
+        &mut local,
+        Order::Cheat {
+            cheat: Cheat::Item {
+                item: ItemId::BLINK_DAGGER,
+            },
+        },
+        776,
+    );
+    assert!(!is_rejected(&granted));
+    let hero_pos = leash_hero(&mut local, hero);
+    let view = snapshot(&mut local);
+    let unit = view.unit(view.players[0].unit.unwrap()).unwrap();
+    let slot = unit
+        .items
+        .iter()
+        .position(|item| {
+            item.as_ref()
+                .is_some_and(|item| item.id == ItemId::BLINK_DAGGER)
+        })
+        .expect("hero has Blink Dagger");
+    let order = Order::Use {
+        slot: ItemSlot(u8::try_from(slot).expect("item slot")),
+        target: Target::Pos(hero_pos + Vec2::from_ints(400, 0)),
+    };
+    assert_eq!(unit.statuses.bits & bota_proto::StatusFlags::ROOTED, 0);
+    assert_eq!(
+        ctx(&local, &view, &view.players[0], true).check(None, order, false),
+        Verdict::Illegal(bota_proto::RejectReason::Disabled)
+    );
+    let stream = send(&mut local, order, 777);
+    assert!(
+        stream.iter().any(|msg| matches!(
+            msg,
+            ServerMsg::OrderRejected {
+                seq: 777,
+                reason: bota_proto::RejectReason::Disabled
+            }
+        )),
+        "server must refuse Blink Dagger while leashed: {stream:?}"
+    );
+}

@@ -79,7 +79,7 @@ impl World {
             .any(|lair| lair.unit == Some(unit) && lair.travelling)
     }
 
-    pub(crate) fn bury_lair(&mut self, unit: Entity, killer: Option<Entity>) {
+    pub(crate) fn bury_lair(&mut self, unit: Entity, killer_team: Option<bota_proto::Team>) {
         let Some(index) = self.lairs.iter().position(|lair| lair.unit == Some(unit)) else {
             return;
         };
@@ -90,9 +90,7 @@ impl World {
             .filter(|def| self.objectives.has(def.objective))
             .nth(index)
             .expect("lair row");
-        let team = killer
-            .and_then(|killer| self.team.get(killer).copied())
-            .filter(|team| *team != bota_proto::Team::Neutral);
+        let team = killer_team.filter(|team| *team != bota_proto::Team::Neutral);
         self.lairs[index].last_killer = team;
         self.lairs[index].fell_at = Some(self.clock());
         self.lairs[index].known_alive = [false, false];

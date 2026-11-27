@@ -377,7 +377,20 @@ impl World {
             self.remove_fire_remnant(oldest);
         }
         if self.ember_spirit.remnants.len() >= MAX_FIRE_REMNANTS {
-            self.remove_fire_remnant(0);
+            let caster_team = self.team.get(caster).copied();
+            let victim = self
+                .ember_spirit
+                .remnants
+                .iter()
+                .position(|r| r.owner == caster)
+                .or_else(|| {
+                    self.ember_spirit
+                        .remnants
+                        .iter()
+                        .position(|r| self.team.get(r.owner).copied() == caster_team)
+                })
+                .unwrap_or(0);
+            self.remove_fire_remnant(victim);
         }
         let id = self.spawn();
         self.ember_spirit.remnants.push(FireRemnant {
@@ -393,7 +406,7 @@ impl World {
 
     fn remove_fire_remnant(&mut self, index: usize) -> FireRemnant {
         let remnant = self.ember_spirit.remnants.remove(index);
-        self.entities.free(remnant.id);
+        self.despawn(remnant.id);
         remnant
     }
 

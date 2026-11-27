@@ -77,8 +77,8 @@ pub use bota_server::local::LocalMessage;
 pub use error::GymError;
 #[cfg(feature = "simulation")]
 pub use game::{
-    Access, Advance, Game, MAX_ADVANCE_TICKS, MAX_ORDERS_PER_TICK, MAX_SEATS, Player, Privileged,
-    Truth,
+    Access, Advance, Game, MAX_ADVANCE_TICKS, MAX_LINES_PER_TICK, MAX_ORDERS_PER_TICK, MAX_SEATS,
+    Player, Privileged, Truth,
 };
 pub use parallel::run_indexed;
 #[cfg(feature = "simulation")]

@@ -57,6 +57,7 @@ pub struct BodyIndex {
     /// Every body, grouped by bucket.
     items: Vec<Body>,
     max_bound: u32,
+    max_collision: u32,
     /// Positioned entities omitted from the walking index.
     pub(super) area_extras: Vec<Entity>,
 }
@@ -67,6 +68,7 @@ impl BodyIndex {
             start: vec![0; BUCKETS * BUCKETS + 1],
             items: Vec::new(),
             max_bound: 0,
+            max_collision: 0,
             area_extras: Vec::with_capacity(crate::engine::INITIAL_SLOT_CAPACITY),
         }
     }
@@ -78,10 +80,12 @@ impl BodyIndex {
     /// Lays the index out afresh from bodies given in entity order.
     pub fn lay(&mut self, bodies: &[Body]) {
         self.max_bound = 0;
+        self.max_collision = 0;
         self.start.resize(BUCKETS * BUCKETS + 1, 0);
         self.start.fill(0);
         for body in bodies {
             self.max_bound = self.max_bound.max(body.bound.raw.unsigned_abs());
+            self.max_collision = self.max_collision.max(body.radius.raw.unsigned_abs());
             self.start[bucket_of(body.at)] += 1;
         }
         // Prefix sums give the ends. Filling backward leaves the starts in
@@ -120,8 +124,9 @@ impl BodyIndex {
     /// laid, plus [`rules::BODY_INDEX_SLACK`] for what has moved since.
     pub fn near(&self, at: Vec2, reach: Fixed, mut each: impl FnMut(&Body)) {
         let pad = reach + rules::units(rules::BODY_INDEX_SLACK);
-        self.visit_buckets(at, i64::from(pad.raw), |body| {
-            if body.at.within(at, pad + body.radius) {
+        let extent = self.max_bound.max(self.max_collision);
+        self.visit_buckets(at, i64::from(pad.raw) + i64::from(extent), |body| {
+            if body.at.within(at, pad + body.radius.max(body.bound)) {
                 each(body);
             }
         });

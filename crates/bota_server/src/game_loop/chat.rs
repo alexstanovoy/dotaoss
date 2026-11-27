@@ -12,7 +12,7 @@ use bota_proto::{
 };
 
 use super::Server;
-use crate::chat::{SeatChat, SeatRates, Talker};
+use crate::chat::{SeatRates, Talker};
 use crate::game::{Handles, World};
 
 /// When a connection hears a line.
@@ -131,11 +131,17 @@ impl Server {
         let holds = held && self.delayed.as_mut().is_some_and(|feed| feed.hold(heard));
         if held && !holds {
             for watcher in self.spectators.iter().filter(|w| w.late) {
-                if let Some(conn) = self.conn(watcher.id) {
+                if self.hearing(watcher.id, heard, speaker_late) == Hearing::Late
+                    && let Some(conn) = self.conn(watcher.id)
+                {
                     conn.send_chat(&msg);
                 }
             }
         }
+    }
+
+    pub(super) fn hears_late(&self, id: PlayerId, heard: &Heard) -> bool {
+        self.hearing(id, heard, false) == Hearing::Late
     }
 
     /// Whether and when connection `id` hears a line.
@@ -153,25 +159,19 @@ impl Server {
         let Some(watcher) = self.spectators.iter().find(|w| w.id == id) else {
             return Hearing::Never;
         };
-        let in_step = match watcher.late && !speaker_late {
-            true => Hearing::Late,
-            false => Hearing::Now,
+        let watcher_team = watcher.eyes.and_then(|eyes| self.team_of(eyes));
+        let from_team = match &heard.from {
+            Speaker::Seat(from) => self.team_of(*from),
+            Speaker::Spectator(_) => None,
         };
-        match (&heard.from, to) {
-            (Speaker::Seat(_), Audience::All) | (Speaker::Spectator(_), Audience::Spectators) => {
-                in_step
-            }
-            // A side's lines reach the spectators that hold one of its seats'
-            // keys, never one that only borrows a seat's eyes.
-            (Speaker::Seat(from), Audience::Team)
-                if watcher.locked
-                    && self.team_of(*from).is_some()
-                    && watcher.eyes.and_then(|eyes| self.team_of(eyes)) == self.team_of(*from) =>
-            {
-                Hearing::Now
-            }
-            _ => Hearing::Never,
-        }
+        watcher_hearing(
+            watcher.locked,
+            watcher.late,
+            watcher_team,
+            heard,
+            from_team,
+            speaker_late,
+        )
     }
 
     fn team_of(&self, slot: bota_proto::SlotId) -> Option<Team> {
@@ -183,16 +183,7 @@ impl Server {
     /// lines unless the server was told to leave them out. Spectators' lines
     /// are not the match's.
     fn keep_for_replay(&mut self, heard: Heard) {
-        let kept = match (&heard.from, heard.line.to) {
-            (Speaker::Seat(_), Audience::All) => true,
-            (Speaker::Seat(_), Audience::Team) => {
-                self.opts.chat.replay_team
-                    || (self.opts.chat.seats == SeatChat::Pings
-                        && !matches!(heard.line.body, Body::Text(_)))
-            }
-            _ => false,
-        };
-        if kept {
+        if should_keep_for_replay(self.opts.chat.replay_team, &heard) {
             self.heard.push(heard);
         }
     }
@@ -212,6 +203,39 @@ impl Server {
         {
             conn.compress();
         }
+    }
+}
+
+fn watcher_hearing(
+    locked: bool,
+    late: bool,
+    watcher_team: Option<Team>,
+    heard: &Heard,
+    from_team: Option<Team>,
+    speaker_late: bool,
+) -> Hearing {
+    let in_step = match late && !speaker_late {
+        true => Hearing::Late,
+        false => Hearing::Now,
+    };
+    match (&heard.from, heard.line.to) {
+        (Speaker::Seat(_), Audience::All) | (Speaker::Spectator(_), Audience::Spectators) => {
+            in_step
+        }
+        (Speaker::Seat(_), Audience::Team)
+            if locked && from_team.is_some() && watcher_team == from_team =>
+        {
+            in_step
+        }
+        _ => Hearing::Never,
+    }
+}
+
+fn should_keep_for_replay(replay_team: bool, heard: &Heard) -> bool {
+    match (&heard.from, heard.line.to) {
+        (Speaker::Seat(_), Audience::All) => true,
+        (Speaker::Seat(_), Audience::Team) => replay_team,
+        _ => false,
     }
 }
 
@@ -325,5 +349,142 @@ mod tests {
             Err(SayRefusal::NotAllowed)
         );
         assert_eq!(rates.take_tactical(SlotId(1), u32::MAX), Ok(()));
+    }
+
+    #[test]
+    fn pinging_unseen_unit_charges_tactical_budget_before_visibility_check() {
+        use crate::chat::SeatChat;
+        use crate::game::tests::support::{config, seat_hero};
+        use crate::game::{Handles, World};
+        use bota_proto::{Audience, Body, EntityId, Line, Ping, PingAt, PingKind, Team};
+
+        let mut world = World::new();
+        let _rad = seat_hero(
+            &mut world,
+            0,
+            Team::Radiant,
+            bota_proto::Vec2::from_ints(1000, 1000),
+        );
+        let _dire = seat_hero(
+            &mut world,
+            1,
+            Team::Dire,
+            bota_proto::Vec2::from_ints(14000, 14000),
+        );
+        world.tick = 10;
+        world.settle();
+        let handles = Handles::new(&config(), &world);
+        let mut rates = SeatRates::default();
+
+        let unseen_ping = Line {
+            to: Audience::Team,
+            body: Body::Ping(Ping {
+                kind: PingKind::Danger,
+                at: PingAt::Unit(EntityId {
+                    idx: 999,
+                    generation: 1,
+                }),
+            }),
+        };
+        for _ in 0..PING_BURST {
+            assert_eq!(
+                rates.tactical(
+                    SeatChat::Pings,
+                    SlotId(0),
+                    Team::Radiant,
+                    &world,
+                    &handles,
+                    &unseen_ping,
+                ),
+                Err(SayRefusal::NotAllowed)
+            );
+        }
+        let valid_spot = Line {
+            to: Audience::Team,
+            body: Body::Ping(Ping {
+                kind: PingKind::Regular,
+                at: PingAt::Spot(bota_proto::Vec2::from_ints(1000, 1000)),
+            }),
+        };
+        assert!(
+            matches!(
+                rates.tactical(
+                    SeatChat::Pings,
+                    SlotId(0),
+                    Team::Radiant,
+                    &world,
+                    &handles,
+                    &valid_spot,
+                ),
+                Err(SayRefusal::TooFast { .. })
+            ),
+            "probing unseen entity ids must spend tactical ping budget before visibility check"
+        );
+    }
+
+    /// Defense in depth for a future admission path that combines delay and a seat key.
+    #[test]
+    fn defensive_delayed_hearing_respects_team_lock() {
+        use super::{Hearing, watcher_hearing};
+        use bota_proto::{
+            Audience, Body, Heard, Line, Ping, PingAt, PingKind, Speaker, Team, Vec2,
+        };
+
+        let team_ping = Heard {
+            tick: Some(5),
+            from: Speaker::Seat(SlotId(0)),
+            line: Line {
+                to: Audience::Team,
+                body: Body::Ping(Ping {
+                    kind: PingKind::Danger,
+                    at: PingAt::Spot(Vec2::from_ints(1280, 1280)),
+                }),
+            },
+        };
+        assert!(
+            watcher_hearing(
+                true,
+                true,
+                Some(Team::Radiant),
+                &team_ping,
+                Some(Team::Radiant),
+                false
+            ) == Hearing::Late,
+            "delayed locked spectator must hear team pings Late, never Now"
+        );
+        assert!(
+            watcher_hearing(
+                false,
+                true,
+                Some(Team::Radiant),
+                &team_ping,
+                Some(Team::Radiant),
+                false
+            ) == Hearing::Never,
+            "open delayed spectator must never hear team pings"
+        );
+    }
+
+    #[test]
+    fn replay_team_false_omits_team_pings_from_replay_records() {
+        use super::should_keep_for_replay;
+        use bota_proto::{Audience, Body, Heard, Line, Ping, PingAt, PingKind, Speaker, Vec2};
+
+        let team_ping = Heard {
+            tick: Some(5),
+            from: Speaker::Seat(SlotId(0)),
+            line: Line {
+                to: Audience::Team,
+                body: Body::Ping(Ping {
+                    kind: PingKind::Danger,
+                    at: PingAt::Spot(Vec2::from_ints(1280, 1280)),
+                }),
+            },
+        };
+        assert!(
+            !should_keep_for_replay(false, &team_ping),
+            "replay_team == false must omit team pings even under SeatChat::Pings"
+        );
+        assert!(should_keep_for_replay(true, &team_ping));
     }
 }

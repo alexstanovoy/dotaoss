@@ -582,6 +582,13 @@ fn draw_secrets(seed: Option<u64>, match_id: Option<u64>) -> std::io::Result<Mat
     Ok(secrets)
 }
 
+type SideProjection = (
+    Team,
+    Option<Vec<u8>>,
+    Vec<bota_proto::EventKind>,
+    Option<Vec<u8>>,
+);
+
 /// A connection that said Hello as a spectator.
 struct Watcher {
     id: PlayerId,
@@ -2104,6 +2111,7 @@ impl Server {
                 if watcher.needs_neutral_sync {
                     let mut events = held.catchup[at].clone();
                     events.extend(held.events[at].iter().cloned());
+                    crate::game::perspective::clamp_event_batch(&mut events);
                     conn.send_tick(frame.clone(), held.tick, events);
                     synced.push(watcher.id);
                 } else {
@@ -2117,7 +2125,9 @@ impl Server {
                 });
             }
             for heard in &held.heard {
-                conn.send_chat(&ServerMsg::Heard(heard.clone()));
+                if self.hears_late(watcher.id, heard) {
+                    conn.send_chat(&ServerMsg::Heard(heard.clone()));
+                }
             }
         }
         for id in synced {
@@ -2182,63 +2192,20 @@ impl Server {
         if let Some(frame) = &full_frame {
             replay.record_snapshot(&full_view, frame);
         }
-        // A connection that has not said Hello is told nothing, a referee no
-        // tick, and a late spectator only what the delayed feed shows it.
-        let watching = |id: PlayerId| {
-            self.roster.seat_of(id).is_some()
-                || self.spectators.iter().any(|w| w.id == id && !w.late)
-        };
-        // Only a spectator whose key fixed its eyes on a seat is told that
-        // seat's orders live; borrowed eyes lend fog, never orders.
-        let locked = |id: PlayerId| self.spectators.iter().any(|w| w.id == id && w.locked);
-        let mut synced_spectators = Vec::new();
-        for conn in self.conns.iter().filter(|c| watching(c.id)) {
-            let Some((eyes, viewing)) = self.sight_of(conn.id) else {
-                continue;
-            };
-            // Seats never sit on the jungle's side.
-            let side = sides.iter().find(|(team, ..)| Some(*team) == viewing);
-            let open = self.roster.seat_of(conn.id).is_none() && !locked(conn.id);
-            let (frame, told) = match side {
-                Some((_, frame, told, open_frame)) => (if open { open_frame } else { frame }, told),
-                None => (
-                    if open { &open_full_frame } else { &full_frame },
-                    &full_events,
-                ),
-            };
-            let needs_sync = self
-                .spectators
-                .iter()
-                .any(|w| w.id == conn.id && !w.late && w.needs_neutral_sync);
-            if let Some(frame) = frame {
-                if needs_sync {
-                    let mut catchup = world.neutral_crafting_catchup_events(viewing);
-                    catchup.extend(told.iter().cloned());
-                    conn.send_tick(frame.clone(), world.tick, catchup);
-                    synced_spectators.push(conn.id);
-                } else {
-                    conn.send_tick(frame.clone(), world.tick, told.clone());
-                }
-            }
-            if let (Some(eyes), Some(team)) = (eyes.filter(|_| locked(conn.id)), viewing) {
-                let told = seat_orders(taken, eyes, (handles, team), world.tick);
-                if !told.is_empty() {
-                    conn.send(&ServerMsg::Orders {
-                        tick: world.tick,
-                        orders: told,
-                    });
-                }
-            }
-        }
-        for id in synced_spectators {
-            if let Some(watcher) = self.spectators.iter_mut().find(|w| w.id == id) {
-                watcher.needs_neutral_sync = false;
-            }
-        }
+        self.send_live_ticks(
+            world,
+            (&full_frame, &open_full_frame, &full_events),
+            &sides,
+            handles,
+            taken,
+        );
         if !events.is_empty() {
+            let mut replay_events: Vec<bota_proto::EventKind> =
+                events.iter().map(|e| e.kind()).collect();
+            crate::game::perspective::clamp_event_batch(&mut replay_events);
             replay.record(&ReplayRecord::Msg(ServerMsg::Events {
                 tick: world.tick,
-                events: events.iter().map(|e| e.kind()).collect(),
+                events: replay_events,
             }));
         }
         self.delayed.as_ref()?;
@@ -2259,6 +2226,82 @@ impl Server {
             orders: taken.to_vec(),
             heard: Vec::new(),
         })
+    }
+
+    fn send_live_ticks(
+        &mut self,
+        world: &World,
+        (full_frame, open_full_frame, full_events): (
+            &Option<Vec<u8>>,
+            &Option<Vec<u8>>,
+            &[bota_proto::EventKind],
+        ),
+        sides: &[SideProjection; 2],
+        handles: &mut Handles,
+        taken: &[SlotOrder],
+    ) {
+        let watching = |id: PlayerId| {
+            self.roster.seat_of(id).is_some()
+                || self.spectators.iter().any(|w| w.id == id && !w.late)
+        };
+        let locked = |id: PlayerId| self.spectators.iter().any(|w| w.id == id && w.locked);
+        let mut synced_peers = Vec::new();
+        for conn in self.conns.iter().filter(|c| watching(c.id)) {
+            let Some((eyes, viewing)) = self.sight_of(conn.id) else {
+                continue;
+            };
+            let side = sides.iter().find(|(team, ..)| Some(*team) == viewing);
+            let open = self.roster.seat_of(conn.id).is_none() && !locked(conn.id);
+            let (frame, told) = match side {
+                Some((_, frame, told, open_frame)) => {
+                    (if open { open_frame } else { frame }, told.as_slice())
+                }
+                None => (if open { open_full_frame } else { full_frame }, full_events),
+            };
+            let needs_sync = self
+                .roster
+                .seat_of(conn.id)
+                .is_some_and(|seat| seat.needs_neutral_sync)
+                || self
+                    .spectators
+                    .iter()
+                    .any(|w| w.id == conn.id && !w.late && w.needs_neutral_sync);
+            if let Some(frame) = frame {
+                if needs_sync {
+                    let mut catchup = world.neutral_crafting_catchup_events(viewing);
+                    if let Some(team) = viewing {
+                        handles.tell_events(team, world.tick, &mut catchup);
+                    }
+                    catchup.extend_from_slice(told);
+                    crate::game::perspective::clamp_event_batch(&mut catchup);
+                    conn.send_tick(frame.clone(), world.tick, catchup);
+                    synced_peers.push(conn.id);
+                } else {
+                    conn.send_tick(frame.clone(), world.tick, told.to_vec());
+                }
+            }
+            if let (Some(eyes), Some(team)) = (eyes.filter(|_| locked(conn.id)), viewing) {
+                let told = seat_orders(taken, eyes, (handles, team), world.tick);
+                if !told.is_empty() {
+                    conn.send(&ServerMsg::Orders {
+                        tick: world.tick,
+                        orders: told,
+                    });
+                }
+            }
+        }
+        self.clear_synced_peers(&synced_peers);
+    }
+
+    fn clear_synced_peers(&mut self, synced_peers: &[PlayerId]) {
+        for &id in synced_peers {
+            if let Some(seat) = self.roster.seat_of_mut(id) {
+                seat.needs_neutral_sync = false;
+            }
+            if let Some(watcher) = self.spectators.iter_mut().find(|w| w.id == id) {
+                watcher.needs_neutral_sync = false;
+            }
+        }
     }
 
     /// The seat a connection borrows eyes from and the side it sees as.
@@ -2556,7 +2599,8 @@ impl Server {
         if self.greeted(id) || !self.greet(id, hello, Some(cfg)) {
             return;
         }
-        if let Some(seat) = self.roster.seat_of(id) {
+        if let Some(seat) = self.roster.seat_of_mut(id) {
+            seat.needs_neutral_sync = true;
             // The joining seat can acknowledge from the next simulation tick.
             let acknowledged = &mut inbox.acked[usize::from(seat.slot.0)];
             *acknowledged = (*acknowledged).max(world.tick);

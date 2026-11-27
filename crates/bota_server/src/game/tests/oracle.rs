@@ -541,7 +541,7 @@ fn prognosticate_matches_spawned_power_runes_and_reveals_roshan_timer_to_its_tea
     }
 
     let roshan = world.lairs[0].unit.unwrap();
-    world.bury_lair(roshan, world.seats[0].unit);
+    world.bury_lair(roshan, Some(world.seats[0].team));
     let respawn_at = world.lairs[0].respawn_at;
     assert!(respawn_at > world.clock());
     assert_eq!(

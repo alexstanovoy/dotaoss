@@ -28,11 +28,16 @@ pub enum LocalError {
     OrderCount { expected: usize, got: usize },
     /// The lines do not hold one slice per seat.
     LineCount { expected: usize, got: usize },
+    /// One seat's line batch exceeds `bota_proto::limits::MAX_ORDERS_PER_TICK`.
+    LineBatch { seat: usize, len: usize },
     /// The match already sent `MatchOver`.
     MatchOver,
     /// A training match reached its simulation-tick limit.
     TickLimit { tick: u32, limit: u32 },
 }
+
+/// Upper bound on structured chat lines accepted from one seat in one tick.
+pub const MAX_LINES_PER_TICK: usize = bota_proto::limits::MAX_ORDERS_PER_TICK;
 
 impl fmt::Display for LocalError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -45,6 +50,10 @@ impl fmt::Display for LocalError {
             Self::LineCount { expected, got } => write!(
                 formatter,
                 "line batch count must equal seat count {expected}, got {got}"
+            ),
+            Self::LineBatch { seat, len } => write!(
+                formatter,
+                "seat {seat} gave {len} lines for one tick; at most {MAX_LINES_PER_TICK} are accepted"
             ),
             Self::TickLimit { tick, limit } => {
                 write!(
@@ -324,6 +333,16 @@ impl LocalMatch {
                 got: lines.len(),
             });
         }
+        if let Some((seat, batch)) = lines
+            .iter()
+            .enumerate()
+            .find(|(_, batch)| batch.len() > MAX_LINES_PER_TICK)
+        {
+            return Err(LocalError::LineBatch {
+                seat,
+                len: batch.len(),
+            });
+        }
         let mut streams: Vec<Vec<LocalMessage>> =
             orders.iter().map(|_| Vec::with_capacity(4)).collect();
         self.publish_lines(&mut streams, lines);
@@ -505,9 +524,12 @@ impl LocalMatch {
             full.order_delays = self.line.views(None);
             tape.push(ReplayRecord::Msg(ServerMsg::Snapshot { view: full }));
             if !events.is_empty() {
+                let mut wire_events: Vec<EventKind> =
+                    events.iter().map(|event| event.kind()).collect();
+                crate::game::perspective::clamp_event_batch(&mut wire_events);
                 tape.push(ReplayRecord::Msg(ServerMsg::Events {
                     tick,
-                    events: events.iter().map(|event| event.kind()).collect(),
+                    events: wire_events,
                 }));
             }
         }

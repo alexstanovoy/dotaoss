@@ -44,6 +44,25 @@ pub struct AuraScratch {
 }
 
 impl World {
+    /// A despawned source cannot resume its suppressed auras.
+    pub(in crate::game) fn remove_broken_auras_from(&mut self, source: Entity) {
+        let from_source = |held: &Modifier| held.breakable && held.source == Some(source);
+        let receivers: Vec<_> = self
+            .entities
+            .iter()
+            .filter(|&unit| {
+                unit != source
+                    && self
+                        .modifiers
+                        .get(unit)
+                        .is_some_and(|mods| mods.active().any(from_source))
+            })
+            .collect();
+        for unit in receivers {
+            self.remove_modifiers_where(unit, crate::game::RemovalReason::Teardown, from_source);
+        }
+    }
+
     /// Hands out every aura for the tick, carrier by carrier in slot order,
     /// whatever the tick's coin: a unit's own first, then its abilities' in
     /// the order of its slots.

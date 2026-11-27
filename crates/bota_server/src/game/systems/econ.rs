@@ -11,7 +11,7 @@ use crate::game::{
     LandingBody, Level, Modifier, Purpose, RespawnSpot, World, wire_id,
 };
 
-use super::fight::other_side;
+use super::fight::{Killer, other_side};
 
 /// Net worths around a hero's fall, before it moved any gold.
 #[derive(Clone, Copy, Debug)]
@@ -116,14 +116,15 @@ impl World {
         killer: Option<Entity>,
         events: &mut Vec<Event>,
     ) -> i32 {
+        let killer = killer.map(|unit| self.killer(unit));
         self.pay_for_report(fallen, killer, events).0
     }
 
     /// The same credits, with the factual components to attach to the death event.
-    pub(crate) fn pay_for_report(
+    pub(super) fn pay_for_report(
         &mut self,
         fallen: Entity,
-        killer: Option<Entity>,
+        killer: Option<Killer>,
         events: &mut Vec<Event>,
     ) -> (i32, Option<Vec<GoldAward>>) {
         let credit = self.hero_credit(fallen, killer);
@@ -131,38 +132,47 @@ impl World {
             .as_ref()
             .and_then(|credit| credit.credited)
             .and_then(|index| self.seats[index].unit)
+            .map(|unit| self.killer(unit))
             .or(killer);
         let counts_as_kill = credit.as_ref().is_some_and(|credit| credit.counts_as_kill);
         let Some((mut bounty, fallen_seat, worths)) = self.price_of_fall(fallen, counts_as_kill)
         else {
             return (0, None);
         };
-        if self.wears_illusion(fallen) && !killer.is_some_and(|killer| self.is_hero(killer)) {
+        if self.wears_illusion(fallen)
+            && killer.and_then(|killer| killer.kind) != Some(UnitKind::Hero)
+        {
             bounty.xp = 0;
         }
         let Some(side) = self.team.get(fallen).copied() else {
             return (0, None);
         };
         let at = self.pos(fallen).unwrap_or(Vec2::ZERO);
-        let killer_side = killer.and_then(|unit| self.team.get(unit).copied());
-        let denied = killer_side == Some(side);
+        let killer_team = killer.and_then(|killer| killer.team);
+        let denied = killer_team == Some(side);
         let reward_source = if !denied
             && self.is_observer_ward(fallen)
-            && let Some(ks) = killer_side
+            && let Some(team) = killer_team
         {
-            self.observer_ward_true_sight_provider(fallen, at, ks, reward_source)
-                .or(reward_source)
+            self.observer_ward_true_sight_provider(
+                fallen,
+                at,
+                team,
+                reward_source.map(|source| source.entity),
+            )
+            .map(|unit| self.killer(unit))
+            .or(reward_source)
         } else {
             reward_source
         };
-        let striker_seat = reward_source.and_then(|unit| self.combat_seat_of(unit));
+        let striker_seat = reward_source.and_then(|source| self.attributed_combat_seat(source));
         let (mut paid, awards) =
             self.pay_death_components(fallen, reward_source, bounty, credit.as_ref(), worths);
         if bounty.team > 0 {
             // The side that brought it down: a lane building's enemy, and
             // for a neutral the side of whoever struck the blow.
             let earners = if side == Team::Neutral {
-                killer_side
+                killer_team
             } else {
                 Some(other_side(side))
             };
@@ -172,11 +182,10 @@ impl World {
             self.award_denial_xp(fallen, at, side, bounty.xp, events);
             return (paid, awards);
         }
-        let Some(earners) = killer_side else {
+        let Some(earners) = killer_team else {
             return (paid, awards);
         };
-        let killer_seat =
-            fallen_seat.and_then(|_| reward_source.and_then(|entity| self.combat_seat_of(entity)));
+        let killer_seat = fallen_seat.and(striker_seat);
         self.grant_xp_around(at, earners, bounty.xp, killer_seat, events);
         if let Some(fallen_seat) = fallen_seat {
             self.award_cloak_and_dagger_xp(fallen_seat, earners, killer_seat, events);
@@ -206,19 +215,25 @@ impl World {
     fn pay_death_components(
         &mut self,
         fallen: Entity,
-        killer: Option<Entity>,
+        killer: Option<Killer>,
         bounty: Bounty,
         credit: Option<&HeroCredit>,
         worths: Option<Worths>,
     ) -> (i32, Option<Vec<GoldAward>>) {
         let side = *self.team.get(fallen).expect("a priced fall has a side");
         let at = self.pos(fallen).unwrap_or(Vec2::ZERO);
-        let denied = killer.and_then(|unit| self.team.get(unit).copied()) == Some(side);
-        let striker_seat = killer.and_then(|unit| self.combat_seat_of(unit));
+        let denied = killer.and_then(|killer| killer.team) == Some(side);
+        let striker_seat = killer.and_then(|killer| self.attributed_combat_seat(killer));
         let detailed = !denied && (credit.is_some() || bounty.bonus > 0);
         let before = detailed.then(|| self.gold_balances());
         let bh_before = (!denied && worths.is_some()).then(|| self.gold_balances());
-        let mut paid = self.credit_killer(killer, denied, worths.is_some(), bounty.gold);
+        let mut paid = self.credit_killer(
+            killer.map(|killer| killer.entity),
+            striker_seat,
+            denied,
+            worths.is_some(),
+            bounty.gold,
+        );
         if striker_seat.is_none()
             && let Some(credit) = credit
             && !credit.earners.is_empty()
@@ -461,11 +476,12 @@ impl World {
     fn credit_killer(
         &mut self,
         killer: Option<Entity>,
+        striker_seat: Option<usize>,
         denied: bool,
         fallen_was_hero: bool,
         gold: GoldRange,
     ) -> i32 {
-        let Some(index) = killer.and_then(|k| self.combat_seat_of(k)) else {
+        let Some(index) = striker_seat else {
             return 0;
         };
         if denied {
@@ -651,7 +667,7 @@ impl World {
     }
 
     /// A hostile creep or tower finish credits the sole recent damager.
-    pub(super) fn credited_hero(&self, fallen: Entity, killer: Option<Entity>) -> Option<Entity> {
+    pub(super) fn credited_hero(&self, fallen: Entity, killer: Option<Killer>) -> Option<Entity> {
         if !self.is_real_hero(fallen) {
             return None;
         }
@@ -663,21 +679,21 @@ impl World {
     /// Hero bounty recipients for the three nonhero-finisher cases [LIQ Gold]:
     /// one damager owns the kill; several share with helpers; none share across
     /// the enemy team without claiming First Blood or ending a streak.
-    fn hero_credit(&self, fallen: Entity, killer: Option<Entity>) -> Option<HeroCredit> {
+    fn hero_credit(&self, fallen: Entity, killer: Option<Killer>) -> Option<HeroCredit> {
         let victim = self.seat_of(fallen)?;
         let source = killer?;
-        let side = *self.team.get(source)?;
+        let side = source.team?;
         if side == Team::Neutral || side == self.seats[victim].team {
             return None;
         }
-        if let Some(index) = self.combat_seat_of(source) {
+        if let Some(index) = self.attributed_combat_seat(source) {
             return Some(HeroCredit {
                 credited: Some(index),
                 earners: vec![index],
                 counts_as_kill: true,
             });
         }
-        let kind = *self.kind.get(source)?;
+        let kind = source.kind?;
         if !kind_def(kind).lane_creep && kind != UnitKind::Tower {
             return None;
         }

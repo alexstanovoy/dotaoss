@@ -2,6 +2,8 @@
 
 use std::num::NonZeroU32;
 
+use bota_proto::{SlotId, Team, UnitKind};
+
 use crate::engine::{Fnv, INITIAL_SLOT_CAPACITY, SlotBits, StateHash};
 
 /// The slot an entity holds. Component tables are indexed by it.
@@ -27,10 +29,7 @@ impl Generation {
 }
 
 /// A handle to an entity: the slot it holds, and which tenant of that slot it
-/// is.
-///
-/// Two entities that held one slot one after another never compare equal, so a
-/// handle kept past a death resolves to nothing.
+/// is. Handles of previous tenants never resolve as live entities.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Entity {
     index: Index,
@@ -60,6 +59,25 @@ struct EntityMeta {
     generation: Generation,
     /// Whether the slot is waiting to be handed out again.
     free: bool,
+    death_attribution: Option<DeathAttribution>,
+}
+
+/// The former tenant's combat attribution, kept only until its slot is reused.
+#[derive(Clone, Copy)]
+pub(crate) struct DeathAttribution {
+    pub team: Option<Team>,
+    pub kind: Option<UnitKind>,
+    pub owner: Option<SlotId>,
+    pub combat_owner: Option<SlotId>,
+}
+
+impl StateHash for DeathAttribution {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.team.state_hash(fnv);
+        self.kind.state_hash(fnv);
+        self.owner.map(|slot| slot.0).state_hash(fnv);
+        self.combat_owner.map(|slot| slot.0).state_hash(fnv);
+    }
 }
 
 /// Hands out [`Entity`] handles and knows which of them are still live.
@@ -109,6 +127,7 @@ impl EntityAllocator {
             let generation = meta.generation.next();
             meta.free = false;
             meta.generation = generation;
+            meta.death_attribution = None;
             self.len += 1;
             return Entity { index, generation };
         }
@@ -118,14 +137,19 @@ impl EntityAllocator {
         self.entities.push(EntityMeta {
             generation,
             free: false,
+            death_attribution: None,
         });
         self.len += 1;
         Entity { index, generation }
     }
 
-    /// Gives up the entity's slot. False when the handle named nobody live,
-    /// which covers freeing twice.
-    pub fn free(&mut self, entity: Entity) -> bool {
+    /// Bypasses world teardown for allocator tests and stale-row fixtures.
+    #[cfg(test)]
+    pub(crate) fn free(&mut self, entity: Entity) -> bool {
+        self.release(entity, None)
+    }
+
+    fn release(&mut self, entity: Entity, attribution: Option<DeathAttribution>) -> bool {
         let Some(meta) = self.entities.get_mut(entity.index.0 as usize) else {
             return false;
         };
@@ -137,6 +161,7 @@ impl EntityAllocator {
         self.freed_slots.reserve_slots(entity.index.0 as usize + 1);
         self.freed_slots.set(entity.index, true);
         meta.free = true;
+        meta.death_attribution = attribution;
         self.len -= 1;
         true
     }
@@ -150,6 +175,20 @@ impl EntityAllocator {
 
     pub(crate) fn clear_freed_slots(&mut self) {
         self.freed_slots.clear();
+    }
+
+    /// Releases an entity slot after full component teardown (`World::despawn` / `missile`).
+    pub(crate) fn free_after_teardown(&mut self, torn_down: crate::game::TornDown) -> bool {
+        let (entity, attribution) = torn_down.into_parts();
+        self.release(entity, attribution)
+    }
+
+    /// The last tenant's combat attribution while the slot remains free.
+    pub(crate) fn death_attribution(&self, entity: Entity) -> Option<DeathAttribution> {
+        let meta = self.entities.get(entity.index.0 as usize)?;
+        (meta.free && meta.generation == entity.generation)
+            .then_some(meta.death_attribution)
+            .flatten()
     }
 
     /// Whether the handle still names a live entity.
@@ -209,6 +248,7 @@ impl StateHash for EntityAllocator {
             let EntityMeta {
                 generation,
                 free: vacant,
+                ..
             } = meta;
             fnv.u32(generation.0.get());
             fnv.some(*vacant);
@@ -218,6 +258,13 @@ impl StateHash for EntityAllocator {
             fnv.u32(index.0);
         }
         len.state_hash(fnv);
+        for &index in free {
+            if let Some(credit) = entities[index.0 as usize].death_attribution {
+                fnv.u8(0xd4);
+                fnv.u32(index.0);
+                credit.state_hash(fnv);
+            }
+        }
     }
 }
 

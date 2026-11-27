@@ -322,6 +322,27 @@ fn degen_aura_scales_with_level_respects_break_bkb_and_l20r_radius() {
 }
 
 #[test]
+fn guardian_angel_leaves_caster_and_allies_in_the_world() {
+    let mut f = omni_arena(300);
+    set_omni_skills(&mut f, 18, 4, 0, 0, 3);
+    let hero_pos = f.pos(f.hero);
+    let ally = spawn_creep(
+        &mut f.world,
+        Team::Radiant,
+        hero_pos + Vec2::from_ints(150, 0),
+    );
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::GUARDIAN_ANGEL);
+    f.cast(0, r_slot, Target::None);
+    f.step(15);
+    assert!(f.world.has_effect(f.hero, EffectId::GUARDIAN_ANGEL));
+    assert!(f.world.has_effect(ally, EffectId::GUARDIAN_ANGEL));
+    assert!(
+        !f.world.is_out_of_world(f.hero) && !f.world.is_out_of_world(ally),
+        "Guardian Angel physical immunity must never set ModFlags::OUT_OF_WORLD"
+    );
+}
+
+#[test]
 fn guardian_angel_physical_immunity_scepter_global_and_l15l_cooldown() {
     let mut f = omni_arena(300);
     f.world.cheats = true;

@@ -27,6 +27,8 @@ pub enum GymError {
     /// A seat's batch for one tick holds more orders than the server lets take effect for one
     /// seat on one tick ([`MAX_ORDERS_PER_TICK`](crate::MAX_ORDERS_PER_TICK)); nothing was given.
     OrderBatch { seat: usize, len: usize },
+    /// A seat's tactical line batch for one tick exceeds `MAX_LINES_PER_TICK`.
+    LineBatch { seat: usize, len: usize },
     /// A step was asked of a match that already ended.
     MatchOver,
     /// A step was asked of a match standing on its tick limit.
@@ -80,6 +82,11 @@ impl fmt::Display for GymError {
             Self::OrderBatch { seat, len } => write!(
                 formatter,
                 "seat {seat} gave {len} orders for one tick; at most {} take effect",
+                bota_proto::limits::MAX_ORDERS_PER_TICK
+            ),
+            Self::LineBatch { seat, len } => write!(
+                formatter,
+                "seat {seat} gave {len} lines for one tick; at most {} are accepted",
                 bota_proto::limits::MAX_ORDERS_PER_TICK
             ),
             Self::MatchOver => formatter.write_str("the match cannot step after MatchOver"),

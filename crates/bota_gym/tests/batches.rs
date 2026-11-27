@@ -410,6 +410,85 @@ fn assert_shared_seats(env: &PlayerEnv<()>, wire: &[ClientSession]) {
 }
 
 #[test]
+fn a_line_batch_over_the_per_tick_bound_is_refused_before_anything_is_given() {
+    use bota_gym::MAX_LINES_PER_TICK;
+    use bota_proto::{Audience, Body, Line, Ping, PingAt, PingKind};
+
+    let (mut game, _) = Game::<Privileged>::new(&duel(19, 60)).expect("a game");
+    let ping = Line {
+        to: Audience::Team,
+        body: Body::Ping(Ping {
+            kind: PingKind::Regular,
+            at: PingAt::Spot(Vec2::from_ints(2000, 2000)),
+        }),
+    };
+    let too_many = vec![ping; MAX_LINES_PER_TICK + 1];
+    let tick = game.tick();
+    assert_eq!(
+        game.step_with_lines(&[&[], &[]], &[&too_many, &[]]),
+        Err(GymError::LineBatch {
+            seat: 0,
+            len: MAX_LINES_PER_TICK + 1,
+        })
+    );
+    assert_eq!(
+        GymError::LineBatch { seat: 0, len: 65 }.to_string(),
+        "seat 0 gave 65 lines for one tick; at most 64 are accepted"
+    );
+    assert_eq!(
+        game.tick(),
+        tick,
+        "oversized line batch must not advance tick"
+    );
+    assert_eq!(
+        game.step_with_lines(&[&[], &[]], &[&[]]),
+        Err(GymError::LineCount {
+            expected: 2,
+            got: 1
+        })
+    );
+    let one_over: Vec<_> = (0..=bota_gym::MAX_LINES_PER_TICK)
+        .map(|_| bota_proto::Line {
+            to: bota_proto::Audience::Team,
+            body: bota_proto::Body::Ping(bota_proto::Ping {
+                kind: bota_proto::PingKind::Regular,
+                at: bota_proto::PingAt::Spot(Vec2::from_ints(1_000, 1_000)),
+            }),
+        })
+        .collect();
+    assert_eq!(
+        game.step_with_lines(&[&[], &[]], &[&[], &one_over]),
+        Err(GymError::LineBatch {
+            seat: 1,
+            len: bota_gym::MAX_LINES_PER_TICK + 1
+        })
+    );
+    assert_eq!(game.tick(), tick, "seat 1 oversized line batch rejected");
+    game.step_with_lines(
+        &[&[], &[]],
+        &[&one_over[..bota_gym::MAX_LINES_PER_TICK], &[]],
+    )
+    .expect("exact MAX_LINES_PER_TICK cap accepted");
+    assert_eq!(game.tick(), tick + 1);
+}
+
+struct ActWithPing(SeatBatches<2>, bota_proto::Line);
+
+impl bota_gym::SeatActions for ActWithPing {
+    const PER_SEAT: usize = 2;
+    fn seat(&self, seat: usize) -> &[Option<IssuedOrder>] {
+        self.0.seat(seat)
+    }
+    fn lines(&self, seat: usize) -> &[bota_proto::Line] {
+        if seat == 0 {
+            core::slice::from_ref(&self.1)
+        } else {
+            &[]
+        }
+    }
+}
+
+#[test]
 fn the_ten_seat_player_env_matches_wire_and_uses_two_view_allocations() {
     use bota_proto::{ItemSlot, LEN_PREFIX, decode_payload, encode_frame_to_vec};
 
@@ -460,4 +539,193 @@ fn the_ten_seat_player_env_matches_wire_and_uses_two_view_allocations() {
         assert_eq!(env.seat(0).item_use_refusals(), [None; 2]);
         assert!(env.seat(1).item_use_refusals()[0].is_some());
     }
+}
+
+#[test]
+fn player_env_shared_step_matches_legacy_game_sessions_and_events() {
+    use bota_proto::{Audience, Body, Line, Ping, PingAt, PingKind};
+
+    let seed = 41;
+    let config = PlayerEnvConfig {
+        decision_ticks: 2,
+        spec: Box::new(move |_, _: &()| duel(seed, 60)),
+    };
+    let mut env = PlayerEnv::<(), bota_gym::Player, ActWithPing>::start(
+        &config,
+        GameId { slot: 0, game: 0 },
+        (),
+    )
+    .expect("player_env");
+    let (mut legacy, opening) = Game::<Privileged>::new(&duel(seed, 60)).expect("legacy game");
+    let mut legacy_sessions = [session(0, &opening[0]), session(1, &opening[1])];
+
+    let ord0 = [
+        IssuedOrder::hero(Order::Learn {
+            slot: AbilitySlot(0),
+        }),
+        IssuedOrder::hero(Order::Buy {
+            item: ItemId::TANGO,
+        }),
+    ];
+    let ord1 = IssuedOrder::hero(Order::Move {
+        target: Target::Pos(Vec2::from_ints(7_500, 7_500)),
+    });
+    let ping = Line {
+        to: Audience::Team,
+        body: Body::Ping(Ping {
+            kind: PingKind::Regular,
+            at: PingAt::Spot(Vec2::from_ints(5_000, 5_000)),
+        }),
+    };
+    let mut act = SeatBatches::<2>::new();
+    ord0.into_iter().for_each(|o| act.push(0, o).unwrap());
+    act.push(1, ord1).unwrap();
+    assert!(
+        env.step(&config, ActWithPing(act, ping.clone()))
+            .expect("env step")
+            .is_none()
+    );
+
+    let o0 = ord0.map(|o| legacy_sessions[0].issue(o).unwrap());
+    let o1 = [legacy_sessions[1].issue(ord1).unwrap()];
+    legacy
+        .advance_with_lines(
+            &[&o0, &o1],
+            &[std::slice::from_ref(&ping), &[]],
+            2,
+            |streams| {
+                for (sess, stream) in legacy_sessions.iter_mut().zip(streams) {
+                    stream.into_iter().for_each(|m| {
+                        sess.ingest(m, &mut ()).unwrap();
+                    });
+                }
+                Ok::<(), GymError>(())
+            },
+        )
+        .expect("legacy advance");
+
+    for (seat, legacy) in legacy_sessions.iter().enumerate() {
+        assert_eq!(env.seat(seat).current(), legacy.current());
+        assert!(env.seat(seat).recent_events().eq(legacy.recent_events()));
+    }
+}
+
+#[test]
+fn player_env_shared_step_matches_legacy_rejections_and_match_over() {
+    use bota_proto::{Cheat, ItemSlot, Team};
+
+    let mut spec = duel(41, 60);
+    spec.cheats = true;
+    spec.death_limit_override = Some(1);
+    let (mut legacy, opening) = Game::<Privileged>::new(&spec).expect("legacy game");
+    let mut sessions = [session(0, &opening[0]), session(1, &opening[1])];
+    let config = PlayerEnvConfig {
+        decision_ticks: 1,
+        spec: Box::new(move |_, _: &()| spec.clone()),
+    };
+    let mut env = PlayerEnv::<(), bota_gym::Player, SeatBatches<2>>::start(
+        &config,
+        GameId { slot: 0, game: 0 },
+        (),
+    )
+    .expect("shared game");
+
+    let empty_slot = IssuedOrder::hero(Order::Use {
+        slot: ItemSlot(0),
+        target: Target::None,
+    });
+    let suicide = IssuedOrder::hero(Order::Cheat {
+        cheat: Cheat::Suicide,
+    });
+    let mut actions = SeatBatches::<2>::new();
+    for (seat, order) in [(1, empty_slot), (0, suicide)] {
+        actions.push(seat, order).expect("one order per seat");
+    }
+    let radiant = sessions[0].issue(suicide).expect("suicide order");
+    let dire = sessions[1].issue(empty_slot).expect("item order");
+    let streams = legacy
+        .step_batches(&[&[radiant], &[dire]])
+        .expect("legacy tick");
+    for (session, stream) in sessions.iter_mut().zip(streams) {
+        for message in stream {
+            session.ingest(message, &mut ()).expect("legacy fold");
+        }
+        assert_eq!(
+            session.ended(),
+            Some(bota_client_core::SessionEnd::Completed)
+        );
+    }
+    let legacy_refusal = sessions[1].item_use_refusals();
+    assert_eq!(
+        legacy_refusal[0].map(|refusal| (refusal.sequence, refusal.reason)),
+        Some((dire.seq, RejectReason::EmptySlot))
+    );
+
+    let finished = env
+        .step(&config, actions)
+        .expect("shared tick")
+        .expect("match over");
+    let (winner, stats) = legacy.result().expect("legacy match over");
+    assert_eq!(winner, Team::Dire);
+    assert_eq!(finished.end.winner, Some(winner));
+    assert_eq!(finished.result.as_ref(), Some(stats));
+    assert_eq!(finished.tick, legacy.tick());
+    assert_eq!(env.seat(1).item_use_refusals(), legacy_refusal);
+    for (seat, legacy) in sessions.iter().enumerate() {
+        assert_eq!(env.seat(seat).ended(), legacy.ended());
+        assert_eq!(env.seat(seat).current(), legacy.current());
+        assert_eq!(env.seat(seat).recent_events(), legacy.recent_events());
+    }
+}
+
+#[test]
+fn player_env_shares_world_view_arc_across_same_team_seats() {
+    use bota_proto::{HeroId, Pick, Team};
+    use std::sync::Arc;
+
+    let config = PlayerEnvConfig {
+        decision_ticks: 1,
+        spec: Box::new(|_, _: &()| {
+            let mut spec = duel(29, 60);
+            spec.picks = (0..4u8)
+                .map(|slot| Pick {
+                    slot: SlotId(slot),
+                    team: if slot.is_multiple_of(2) {
+                        Team::Radiant
+                    } else {
+                        Team::Dire
+                    },
+                    hero: HeroId::SHADOW_FIEND,
+                })
+                .collect();
+            spec
+        }),
+    };
+    let mut env = PlayerEnv::<(), bota_gym::Player, SeatBatches<1>>::start(
+        &config,
+        GameId { slot: 0, game: 0 },
+        (),
+    )
+    .expect("2v2 game");
+    assert!(
+        env.step(&config, SeatBatches::<1>::new())
+            .expect("step")
+            .is_none()
+    );
+    let r0 = env.seat(0).current_arc().expect("seat 0 arc");
+    let d1 = env.seat(1).current_arc().expect("seat 1 arc");
+    let r2 = env.seat(2).current_arc().expect("seat 2 arc");
+    let d3 = env.seat(3).current_arc().expect("seat 3 arc");
+    assert!(
+        Arc::ptr_eq(r0, r2),
+        "allied Radiant seats share Arc<WorldView>"
+    );
+    assert!(
+        Arc::ptr_eq(d1, d3),
+        "allied Dire seats share Arc<WorldView>"
+    );
+    assert!(
+        !Arc::ptr_eq(r0, d1),
+        "opposing teams have distinct WorldViews"
+    );
 }

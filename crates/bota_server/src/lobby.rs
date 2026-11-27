@@ -36,6 +36,8 @@ pub struct RosterSeat {
     /// ([`bota_proto::ClientMsg::Catalogue`]); this server's own until it
     /// says, and for a seat nobody holds.
     pub catalogue: bota_core::Catalogue,
+    /// Whether this seat needs a one-shot neutral crafting catch-up after rejoining mid-match.
+    pub needs_neutral_sync: bool,
 }
 
 impl RosterSeat {
@@ -49,6 +51,7 @@ impl RosterSeat {
         self.version = version;
         self.ready = false;
         self.catalogue = bota_core::Catalogue::FULL;
+        self.needs_neutral_sync = false;
     }
 }
 
@@ -136,6 +139,7 @@ impl Roster {
                     dummy: false,
                     claim: None,
                     catalogue: bota_core::Catalogue::FULL,
+                    needs_neutral_sync: false,
                 })
                 .collect(),
         };
