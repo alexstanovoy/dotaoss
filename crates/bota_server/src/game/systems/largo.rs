@@ -321,18 +321,21 @@ impl World {
             .unwrap_or(0)
     }
 
+    /// Mana a cast of `id` costs less than its rank's: Largo's Groovin' song discount, and Spell
+    /// Steal's talent discount on a stolen spell.
     pub(crate) fn largo_song_mana_reduction(
         &self,
         entity: Entity,
         id: AbilityId,
         level: u8,
     ) -> i32 {
+        let stolen = self.stolen_mana_reduction(entity, id, level);
         if !Self::is_largo_song(id) {
-            return 0;
+            return stolen;
         }
         let stacks = i32::from(self.groovin_stacks(entity));
         if stacks == 0 {
-            return 0;
+            return stolen;
         }
         let idx = usize::from(level.clamp(1, 3) - 1);
         let reduction = match id {
@@ -345,7 +348,7 @@ impl World {
             _ => &LARGO_SONG_GOOD_VIBRATIONS_V.song_cost_reduction_per_stack,
         };
         let per_milli = self.lv(entity, reduction, idx).0;
-        (i64::from(per_milli) * i64::from(stacks) / 1000) as i32
+        (i64::from(per_milli) * i64::from(stacks) / 1000) as i32 + stolen
     }
 
     // -------------------------------------------------------------------------

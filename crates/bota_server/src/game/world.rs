@@ -270,6 +270,9 @@ world_tables! {
         /// Active Morphling Waveforms, Adaptive Strikes, shifted attributes and Morph forms.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub morphling: crate::game::MorphlingState = crate::game::MorphlingState::default();
+        /// Active Telekinesis lifts, Fade Bolts, Spell Steal flights, last stealable spells and
+        /// Curiosity charges. Empty by default, contributing zero bytes to the world fingerprint.
+        pub rubick: crate::game::RubickState = crate::game::RubickState::default();
         /// Active Beastmaster Wild Axes flights, Raptor clocks, and Thunderhide clocks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub beastmaster: crate::game::BeastmasterState = crate::game::BeastmasterState::default();

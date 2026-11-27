@@ -1,0 +1,457 @@
+//! Rubick's Spell Steal: the last stealable spell of every hero body, the essence flying back to
+//! the thief, and the stolen slots of the thief's book.
+//!
+//! A holder of Spell Steal shows Dota 7.42a's layout (Oracle B17): its three basics at 0/1/2,
+//! the first stolen spell at 3, the Scepter's second at 4, Spell Steal at 5, its innate at 6 and
+//! the first stolen spell's companion at 7. A companion (Ethereal Jaunt for Illusory Orb) takes
+//! its spell's place while it can act, and Telekinesis Land takes Telekinesis's.
+
+use bota_core::heroes::rubick::data::RUBICK_SPELL_STEAL_V;
+use bota_core::heroes::rubick::{
+    COMPANION_HUD_SLOT, INNATE_HUD_SLOT, SPELL_STEAL_HUD_SLOT, STOLEN_HUD_SLOT,
+};
+use bota_core::{ability_def, is_hero_innate, is_linked_sub_ability, linked_sub_abilities, rules};
+use bota_proto::game_limits::MAX_ABILITY_SLOTS;
+use bota_proto::{AbilityId as Ab, Fixed, Target};
+
+use crate::engine::Entity;
+use crate::game::carriers::Carrier;
+use crate::game::{
+    AbilityBook, AbilityState, HudSlots, MAX_STEAL_FLIGHTS, MAX_STEAL_SOURCES,
+    MAX_STOLEN_HISTORY_PER_THIEF, SlotProvenance, SpellStealFlight, StealSource, StolenCooldown,
+    World,
+};
+
+/// A spell about to enter a thief's book.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StolenSpell {
+    pub ability: Ab,
+    pub level: u8,
+    pub grant_id: u32,
+    pub expires_at: u32,
+    pub cast_point_ms: u16,
+}
+
+/// The one sub-ability a stolen spell brings along: its first. Shadowraze's farther razes stay
+/// behind (Oracle B17: Near Shadowraze was the only Shadowraze handle).
+pub(crate) fn stolen_companion(ability: Ab) -> Option<Ab> {
+    match linked_sub_abilities(ability) {
+        [companion, ..] if !matches!(*companion, Ab::RAZE_MID | Ab::RAZE_FAR) => Some(*companion),
+        _ => None,
+    }
+}
+
+/// Spells Dota does not let Spell Steal take although they are cast.
+const UNSTEALABLE: &[Ab] = &[Ab::SPELL_STEAL];
+
+/// Whether Spell Steal may take `ability`: a cast spell of a hero's own kit.
+pub(crate) fn stealable(ability: Ab) -> bool {
+    !UNSTEALABLE.contains(&ability)
+        && !is_hero_innate(ability)
+        && bota_core::NeutralAbility::of(ability).is_none()
+        && ability_def(ability).is_some_and(|def| !def.passive && !def.toggle && !def.retired)
+}
+
+fn stolen_source(spell: StolenSpell, scepter_second: bool) -> SlotProvenance {
+    SlotProvenance::Stolen {
+        grant_id: spell.grant_id,
+        expires_at: spell.expires_at,
+        cast_point_ms: spell.cast_point_ms,
+        scepter_second,
+        linked_companion: stolen_companion(spell.ability),
+    }
+}
+
+/// The book's stolen grant in one of the two stolen slots: its spell and that spell's state.
+fn held_grant(book: &AbilityBook, second: bool) -> Option<(StolenSpell, AbilityState)> {
+    (0..book.slots.len()).find_map(|at| match book.provenance(at) {
+        SlotProvenance::Stolen {
+            grant_id,
+            expires_at,
+            cast_point_ms,
+            scepter_second,
+            ..
+        } if scepter_second == second && Some(book.slots[at].id) != companion_at(book, at) => {
+            let state = book.slots[at];
+            let spell = StolenSpell {
+                ability: state.id,
+                level: state.level,
+                grant_id,
+                expires_at,
+                cast_point_ms,
+            };
+            Some((spell, state))
+        }
+        _ => None,
+    })
+}
+
+fn companion_at(book: &AbilityBook, at: usize) -> Option<Ab> {
+    match book.provenance(at) {
+        SlotProvenance::Stolen {
+            linked_companion, ..
+        } => linked_companion,
+        _ => None,
+    }
+}
+
+fn push_grant(
+    book: &mut AbilityBook,
+    spell: StolenSpell,
+    state: AbilityState,
+    second: bool,
+) -> bool {
+    let source = stolen_source(spell, second);
+    if book.push_entry(state, source).is_none() {
+        return false;
+    }
+    stolen_companion(spell.ability).is_none_or(|companion| {
+        let child = AbilityState {
+            id: companion,
+            level: state
+                .level
+                .min(ability_def(companion).map_or(1, |def| def.max_level)),
+            cooldown: 0,
+            auto_cast: false,
+        };
+        book.push_entry(child, source).is_some()
+    })
+}
+
+/// Puts `spell` into the first stolen slot with `cooldown` left on it. With Aghanim's Scepter the
+/// other spell held moves to (or stays in) the second slot with its state, and anything else is
+/// let go; without it every stolen spell is let go.
+pub(crate) fn restock_stolen(
+    book: &mut AbilityBook,
+    spell: StolenSpell,
+    cooldown: u32,
+    scepter: bool,
+) -> bool {
+    let first = held_grant(book, false);
+    let renewed = first.is_some_and(|(held, _)| held.ability == spell.ability);
+    let kept = if renewed {
+        held_grant(book, true)
+    } else {
+        first
+    }
+    .filter(|&(held, _)| scepter && held.ability != spell.ability);
+    book.remove_grants(|source| matches!(source, SlotProvenance::Stolen { .. }));
+    let fresh = AbilityState {
+        id: spell.ability,
+        level: spell.level,
+        cooldown,
+        auto_cast: false,
+    };
+    push_grant(book, spell, fresh, false)
+        && kept.is_none_or(|(held, state)| push_grant(book, held, state, true))
+}
+
+/// The HUD of a book holding Spell Steal; `ready` names the companions that can act now.
+pub(crate) fn spell_steal_layout(
+    book: &AbilityBook,
+    ready: impl Fn(Ab) -> bool,
+) -> Option<HudSlots> {
+    let steal = book
+        .slots
+        .iter()
+        .position(|held| held.id == Ab::SPELL_STEAL)?;
+    let mut hud: HudSlots = [None; MAX_ABILITY_SLOTS];
+    let entry = |id: Ab| {
+        book.slots
+            .iter()
+            .position(|held| held.id == id)
+            .map(to_entry)
+    };
+    let mut basics = (0..book.slots.len()).filter(|&at| {
+        let id = book.slots[at].id;
+        book.provenance(at) == SlotProvenance::NativeFixed
+            && at != steal
+            && !is_linked_sub_ability(id)
+            && !is_hero_innate(id)
+    });
+    for slot in hud.iter_mut().take(usize::from(STOLEN_HUD_SLOT)) {
+        *slot = basics.next().map(|at| {
+            let subs = linked_sub_abilities(book.slots[at].id);
+            let shown = subs.iter().copied().find(|&id| ready(id));
+            shown.and_then(entry).unwrap_or(to_entry(at))
+        });
+    }
+    hud[usize::from(SPELL_STEAL_HUD_SLOT)] = Some(to_entry(steal));
+    hud[usize::from(INNATE_HUD_SLOT)] = (0..book.slots.len())
+        .find(|&at| is_hero_innate(book.slots[at].id))
+        .map(to_entry);
+    for (second, place) in [(false, STOLEN_HUD_SLOT), (true, STOLEN_HUD_SLOT + 1)] {
+        let Some((spell, _)) = held_grant(book, second) else {
+            continue;
+        };
+        let (primary, companion) = (
+            entry(spell.ability),
+            stolen_companion(spell.ability).and_then(entry),
+        );
+        let acting = companion.filter(|_| stolen_companion(spell.ability).is_some_and(&ready));
+        hud[usize::from(place)] = acting.or(primary);
+        if !second {
+            hud[usize::from(COMPANION_HUD_SLOT)] =
+                if acting.is_some() { primary } else { companion };
+        }
+    }
+    Some(hud)
+}
+
+fn to_entry(at: usize) -> u8 {
+    u8::try_from(at).expect("a book entry index fits in a byte")
+}
+
+impl World {
+    /// R — Spell Steal: the target's last stealable spell flies back to the caster.
+    pub(crate) fn cast_spell_steal(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+    ) -> bool {
+        let Some(uc) = self.validate_unit_cast(caster, Ab::SPELL_STEAL, target, None, false) else {
+            return false;
+        };
+        if self.item_wave_c.reflecting
+            && !self.resolve_unit_spell_target(caster, uc.target, Ab::SPELL_STEAL, true)
+        {
+            return true;
+        }
+        let Some(source) = self.rubick.source_of(uc.target) else {
+            return false;
+        };
+        if self.rubick.flights.len() >= MAX_STEAL_FLIGHTS {
+            return false;
+        }
+        let held = self.carried_level(uc.target, source.ability);
+        let speed = self
+            .lv_int(caster, &RUBICK_SPELL_STEAL_V.projectile_speed, level)
+            .max(1);
+        self.rubick.flights.push(SpellStealFlight {
+            thief: caster,
+            donor: uc.target,
+            pos: uc.to,
+            speed_per_tick: Fixed::from_ratio(speed, rules::TICKS_PER_SECOND as i32),
+            ability: source.ability,
+            level: if held > 0 { held } else { source.level },
+        });
+        true
+    }
+
+    /// What every cast of an ability tells Rubick's spells: a stolen spell's shorter cooldown, the
+    /// caster's last stealable spell, and Curiosity's watchers.
+    pub(super) fn on_ability_cast_rubick(&mut self, caster: Entity, at: usize, ability: Ab) {
+        self.shorten_stolen_cooldown(caster, at);
+        self.note_steal_source(caster, ability);
+        self.note_curiosity_cast(caster);
+    }
+
+    fn shorten_stolen_cooldown(&mut self, caster: Entity, at: usize) {
+        let Some(book) = self.abilities.get(caster) else {
+            return;
+        };
+        if !matches!(book.provenance(at), SlotProvenance::Stolen { .. }) {
+            return;
+        }
+        let rank = usize::from(self.carried_level(caster, Ab::SPELL_STEAL).max(1) - 1);
+        let cut = self.lv_int(
+            caster,
+            &RUBICK_SPELL_STEAL_V.stolen_spell_cooldown_percent,
+            rank,
+        );
+        let keep = u32::try_from((100 - cut).clamp(0, 100)).unwrap_or(100);
+        if let Some(held) = self
+            .abilities
+            .get_mut(caster)
+            .and_then(|book| book.slots.get_mut(at))
+        {
+            held.cooldown = held.cooldown * keep / 100;
+        }
+    }
+
+    /// Remembers `ability` as the caster's last stealable spell, counting a sub-ability as the
+    /// spell it belongs to, while anything in the match holds Spell Steal.
+    fn note_steal_source(&mut self, caster: Entity, ability: Ab) {
+        if !self.is_real_hero_or_clone_body(caster)
+            || !self.has_carriers(&[Carrier::Ability(Ab::SPELL_STEAL)])
+        {
+            return;
+        }
+        let Some(book) = self.abilities.get(caster) else {
+            return;
+        };
+        let parent = if is_linked_sub_ability(ability) {
+            book.slots
+                .iter()
+                .map(|held| held.id)
+                .find(|&held| linked_sub_abilities(held).contains(&ability))
+        } else {
+            Some(ability)
+        };
+        let Some(spell) = parent.filter(|&spell| stealable(spell)) else {
+            return;
+        };
+        let level = self.carried_level(caster, spell).max(1);
+        let sources = &mut self.rubick.sources;
+        sources.retain(|source| source.caster != caster);
+        if sources.len() >= MAX_STEAL_SOURCES {
+            sources.remove(0);
+        }
+        sources.push(StealSource {
+            caster,
+            ability: spell,
+            level,
+        });
+    }
+
+    pub(super) fn tick_spell_steal(&mut self) {
+        let world = &self.entities;
+        self.rubick
+            .sources
+            .retain(|source| world.contains(source.caster));
+        let now = self.tick;
+        self.rubick
+            .history
+            .retain(|held| held.ready_at > now && world.contains(held.thief));
+        let mut flights = std::mem::take(&mut self.rubick.flights);
+        flights.retain_mut(|flight| self.advance_steal_flight(flight));
+        flights.append(&mut self.rubick.flights);
+        self.rubick.flights = flights;
+        self.lay_out_spell_steal_holders();
+    }
+
+    fn advance_steal_flight(&mut self, flight: &mut SpellStealFlight) -> bool {
+        let Some(home) = self.pos(flight.thief).filter(|_| self.alive(flight.thief)) else {
+            return false;
+        };
+        flight.pos = bota_core::move_towards(flight.pos, home, flight.speed_per_tick);
+        if flight.pos != home {
+            return true;
+        }
+        if self.grant_stolen_spell(flight.thief, flight.ability, flight.level) {
+            self.note_curiosity_steal(flight.thief, flight.donor);
+        }
+        false
+    }
+
+    /// Writes a stolen spell into `thief`'s book for Spell Steal's duration.
+    pub(crate) fn grant_stolen_spell(&mut self, thief: Entity, ability: Ab, level: u8) -> bool {
+        let rank = usize::from(self.carried_level(thief, Ab::SPELL_STEAL).max(1) - 1);
+        let duration = self
+            .lv_ticks(thief, &RUBICK_SPELL_STEAL_V.duration, rank)
+            .max(1);
+        let spell = StolenSpell {
+            ability,
+            level,
+            grant_id: self.tick.wrapping_add(1).max(1),
+            expires_at: self.tick + duration,
+            cast_point_ms: ability_def(ability)
+                .map_or(0, |def| u16::try_from(def.point).unwrap_or(u16::MAX)),
+        };
+        self.remember_stolen_cooldowns(thief);
+        let cooldown = self
+            .rubick
+            .remembered_ready_at(thief, ability)
+            .map_or(0, |ready_at| ready_at.saturating_sub(self.tick));
+        let scepter = self.has_scepter(thief);
+        let granted =
+            self.edit_ability_book(thief, |book| restock_stolen(book, spell, cooldown, scepter));
+        self.lay_out_spell_steal(thief);
+        granted
+    }
+
+    /// Notes the cooldown of every spell `thief` holds stolen, so letting one go and stealing it
+    /// back cannot renew it (6997 keeps a thief's five last stolen handles).
+    fn remember_stolen_cooldowns(&mut self, thief: Entity) {
+        let Some(book) = self.abilities.get(thief) else {
+            return;
+        };
+        let mut held = [None; MAX_STOLEN_HISTORY_PER_THIEF];
+        for (slot, second) in held.iter_mut().zip([false, true]) {
+            *slot = held_grant(book, second).map(|(spell, state)| StolenCooldown {
+                thief,
+                ability: spell.ability,
+                ready_at: self.tick.saturating_add(state.cooldown),
+            });
+        }
+        for cooldown in held.into_iter().flatten() {
+            self.rubick.remember_cooldown(cooldown);
+        }
+    }
+
+    fn lay_out_spell_steal_holders(&mut self) {
+        let holders = self.snapshot_carrier(Carrier::Ability(Ab::SPELL_STEAL), false);
+        for &unit in &holders {
+            self.lay_out_spell_steal(unit);
+        }
+        self.entity_scratch.recycle(holders);
+    }
+
+    /// A dead thief loses what it stole; a living one shows the layout its spells call for.
+    pub(crate) fn lay_out_spell_steal(&mut self, unit: Entity) {
+        let Some(book) = self.abilities.get(unit) else {
+            return;
+        };
+        let stolen = (0..book.slots.len())
+            .any(|at| matches!(book.provenance(at), SlotProvenance::Stolen { .. }));
+        if stolen && !self.alive(unit) {
+            self.edit_ability_book(unit, |book| {
+                book.remove_grants(|source| matches!(source, SlotProvenance::Stolen { .. }));
+                true
+            });
+        }
+        let Some(book) = self.abilities.get(unit) else {
+            return;
+        };
+        let Some(hud) = spell_steal_layout(book, |id| self.companion_ready(unit, id)) else {
+            return;
+        };
+        if book.explicit_hud() != Some(&hud) {
+            self.edit_ability_book(unit, |book| book.set_hud_slots(hud));
+        }
+    }
+
+    /// Whether a companion sub-ability can act: Ethereal Jaunt while its caster's Illusory Orb
+    /// flies, Telekinesis Land while its caster holds a unit aloft.
+    fn companion_ready(&self, unit: Entity, companion: Ab) -> bool {
+        match companion {
+            Ab::ETHEREAL_JAUNT => self.puck.orbs.iter().any(|orb| orb.owner == unit),
+            Ab::TELEKINESIS_LAND => self.rubick_lifts(unit, false),
+            Ab::TELEKINESIS_LAND_SELF => self.rubick_lifts(unit, true),
+            _ => false,
+        }
+    }
+
+    fn holds_stolen(&self, unit: Entity, ability: Ab) -> bool {
+        self.abilities.get(unit).is_some_and(|book| {
+            (0..book.slots.len()).any(|at| {
+                book.slots[at].id == ability
+                    && matches!(book.provenance(at), SlotProvenance::Stolen { .. })
+            })
+        })
+    }
+
+    /// Mana Spell Steal's `stolen_mana_reduction` talent takes off a stolen spell's cost.
+    pub(crate) fn stolen_mana_reduction(&self, caster: Entity, ability: Ab, level: u8) -> i32 {
+        if !self.holds_stolen(caster, ability) {
+            return 0;
+        }
+        let pct = self.lv_int(caster, &RUBICK_SPELL_STEAL_V.stolen_mana_reduction, 0);
+        let costs = ability_def(ability)
+            .and_then(|def| bota_core::ability_data(def.key))
+            .map_or(&[][..], |data| data.mana);
+        let rank = usize::from(level.max(1) - 1);
+        let base = costs.get(rank).or(costs.last()).copied().unwrap_or(0);
+        base * pct.clamp(0, 100) / 100
+    }
+
+    /// Spell amplification Spell Steal's `spell_amp_percent` talent adds to a stolen spell's hits.
+    pub(crate) fn stolen_spell_amp_bp(&self, source: Option<Entity>, ability: Ab) -> i32 {
+        let Some(caster) = source.filter(|&caster| self.holds_stolen(caster, ability)) else {
+            return 0;
+        };
+        let pct = self.lv_int(caster, &RUBICK_SPELL_STEAL_V.spell_amp_percent, 0);
+        pct.max(0) * 100
+    }
+}

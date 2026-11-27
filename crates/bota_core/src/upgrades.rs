@@ -112,6 +112,12 @@ pub fn ability_range_for(id: AbilityId, upgrades: HeroUpgrades, allied_target: b
             .talented(0, |bonus| bonus == "special_bonus_scepter")
             .int();
     }
+    if id == AbilityId::SPELL_STEAL && upgrades.scepter_blessing {
+        return crate::heroes::rubick::data::RUBICK_SPELL_STEAL
+            .value("cast_range_scepter")
+            .talented(0, |bonus| bonus == "special_bonus_scepter")
+            .int();
+    }
     let base = crate::ability_def(id).map_or(0, |def| def.range);
     if id == AbilityId::MEAT_HOOK && upgrades.shard {
         base + crate::rules::HOOK_SHARD_RANGE

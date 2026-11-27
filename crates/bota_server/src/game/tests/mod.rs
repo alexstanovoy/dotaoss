@@ -163,6 +163,7 @@ mod razor;
 mod reincarnation;
 mod riki;
 mod ringmaster;
+mod rubick;
 mod runes;
 mod sand_king;
 mod scan;

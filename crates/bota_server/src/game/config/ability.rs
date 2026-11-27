@@ -1813,6 +1813,14 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         AbilityId::SUMMON_FAMILIARS_STONE_FORM,
         cast_summon_familiars_stone_form
     ),
+    cast_targeted!(AbilityId::TELEKINESIS, cast_telekinesis),
+    cast_targeted!(no_level: AbilityId::TELEKINESIS_LAND, cast_telekinesis_land),
+    cast_targeted!(
+        no_level: AbilityId::TELEKINESIS_LAND_SELF,
+        cast_telekinesis_land_self
+    ),
+    cast_targeted!(AbilityId::FADE_BOLT, cast_fade_bolt),
+    cast_targeted!(AbilityId::SPELL_STEAL, cast_spell_steal),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

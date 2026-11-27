@@ -2433,3 +2433,16 @@ effect 996 live modifier_morphling_morph
 effect 997 live modifier_morphling_morph_agi
 effect 998 live modifier_morphling_morph_str
 effect 999 live modifier_morphling_replicate_manager
+hero 121 live npc_dota_hero_rubick
+ability 854 live rubick_telekinesis
+ability 855 live rubick_telekinesis_land
+ability 856 live rubick_fade_bolt
+ability 857 live rubick_arcane_supremacy
+ability 858 live rubick_spell_steal
+ability 859 live rubick_curiosity
+ability 860 live rubick_telekinesis_land_self
+effect 1000 live modifier_rubick_telekinesis
+effect 1001 live modifier_rubick_telekinesis_stun
+effect 1002 live modifier_rubick_fade_bolt_debuff
+effect 1003 live modifier_rubick_arcane_supremacy
+effect 1004 live modifier_rubick_curiosity

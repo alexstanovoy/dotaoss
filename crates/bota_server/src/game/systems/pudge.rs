@@ -96,8 +96,12 @@ impl World {
         }
     }
 
-    /// Single source of truth for whether `caster` can swallow `on` with Aghanim's Shard Dismember.
+    /// Single source of truth for whether `caster` may aim `ability` at an ally through Aghanim's
+    /// Shard: Dismember's swallow, or Telekinesis's throw.
     pub(crate) fn can_swallow_ally(&self, caster: Entity, ability: AbilityId, on: Entity) -> bool {
+        if self.shard_throws_ally(caster, ability, on) {
+            return true;
+        }
         let allied = self.team.get(caster).is_some() && self.team.get(caster) == self.team.get(on);
         let Some(kind) = self.kind.get(on).copied() else {
             return false;

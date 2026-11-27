@@ -462,6 +462,7 @@ impl World {
                 }
             }
         }
+        self.on_ability_cast_rubick(entity, at, ability);
         self.tell_ability_triggered(entity, ability);
     }
 

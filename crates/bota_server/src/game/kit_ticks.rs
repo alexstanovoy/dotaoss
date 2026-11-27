@@ -71,6 +71,7 @@ impl World {
         self.tick_ability_charges();
         self.step_ember_to_naga();
         self.step_lycan_to_wisp();
+        self.step_specialists();
     }
 
     fn step_axe_to_mars(&mut self) {
@@ -233,6 +234,10 @@ impl World {
         tick!(self, tick_largo, !self.largo.is_idle());
         tick!(self, tick_oracle, !self.oracle.is_idle(), !self.owned_effects.records.rain_zones.is_empty(); Ability(Ab::PROGNOSTICATE), Ability(Ab::DIVINERS_DECK), Effect(Ef::ORACLE_FORTUNES_END));
         tick!(self, tick_wisp, !self.wisp.is_idle(); Ability(Ab::WISP_SPIRITS));
+    }
+
+    fn step_specialists(&mut self) {
+        tick!(self, tick_rubick, !self.rubick.is_idle(); Ability(Ab::SPELL_STEAL), Ability(Ab::ARCANE_SUPREMACY), Ability(Ab::CURIOSITY), Effect(Ef::ARCANE_SUPREMACY), Effect(Ef::CURIOSITY));
     }
 
     fn has_timed_summon(&self, ability: Ab) -> bool {

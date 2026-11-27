@@ -4695,6 +4695,16 @@ fn apply_wave_modifiers<'a>(
                     bat.lycan_cuts += usize::from(lycan_bat_talent(abilities.get(source)));
                 }
             }
+            EffectId::CURIOSITY => {
+                if let ModifierKind::Stacks { stacks, .. } = held.kind {
+                    let book = abilities.get(entity);
+                    let (damage, aoe, amp_milli) =
+                        super::rubick_curiosity::curiosity_bonuses(stacks, book);
+                    now.damage += damage;
+                    now.aoe_bonus += aoe;
+                    now.debuff_amp_pct += amp_milli / 1000;
+                }
+            }
             _ => {}
         }
     }

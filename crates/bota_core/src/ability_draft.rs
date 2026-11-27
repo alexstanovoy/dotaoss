@@ -68,76 +68,87 @@ pub fn is_hero_innate(ability: AbilityId) -> bool {
         .unwrap_or(false)
 }
 
+/// Every sub-ability that is drafted, levelled and shown with its parent rather than on its own.
+const LINKED_SUB_ABILITIES: &[AbilityId] = &[
+    AbilityId::RAZE_MID,
+    AbilityId::RAZE_FAR,
+    AbilityId::FREEZING_FIELD_STOP,
+    AbilityId::NOTHL_PROJECTION_END,
+    AbilityId::ARMAGEDDON_END,
+    AbilityId::LIQUID_ICE,
+    AbilityId::LAUNCH_SNOWBALL,
+    AbilityId::SPIT_CREEP,
+    AbilityId::CONVERGE,
+    AbilityId::DAWNBREAKER_LAND,
+    AbilityId::ONSLAUGHT_RELEASE,
+    AbilityId::CENTAUR_MOUNT,
+    AbilityId::UNSTABLE_CONCOCTION_THROW,
+    AbilityId::FOCUSFIRE_CANCEL,
+    AbilityId::CONSUME,
+    AbilityId::UNBURROW,
+    AbilityId::ICE_BLAST_RELEASE,
+    AbilityId::TINY_TOSS_TREE,
+    AbilityId::HOODWINK_SHARPSHOOTER_RELEASE,
+    AbilityId::KUNKKA_RETURN,
+    AbilityId::BEDLAM,
+    AbilityId::RETURN_CHAKRAM,
+    AbilityId::SHADOW_POISON_RELEASE,
+    AbilityId::JETPACK_TOGGLE,
+    AbilityId::NIGHTMARE_END,
+    AbilityId::REALITY,
+    AbilityId::PSIONIC_TRAP_SPRING,
+    AbilityId::ETHEREAL_JAUNT,
+    AbilityId::ACTIVATE_FIRE_REMNANT,
+    AbilityId::LAUNCH_FIRE_SPIRIT,
+    AbilityId::SUN_RAY_TOGGLE_MOVE,
+    AbilityId::ICARUS_DIVE_STOP,
+    AbilityId::SUN_RAY_STOP,
+    AbilityId::GYROSHELL_STOP,
+    AbilityId::ROLLUP_STOP,
+    AbilityId::PRIMAL_SPRING,
+    AbilityId::PRIMAL_SPRING_EARLY,
+    AbilityId::UNTRANSFORM,
+    AbilityId::TRANSFIGURATION,
+    AbilityId::WHIRLING_AXES_MELEE,
+    AbilityId::REEL_IN,
+    AbilityId::REEL_IN_AD,
+    AbilityId::SONG_OF_THE_SIREN_CANCEL,
+    AbilityId::DESTROY_SPIN_WEB,
+    AbilityId::REACTIVE_TAZER_STOP,
+    AbilityId::KEEN_TELEPORT,
+    AbilityId::ILLUMINATE_END,
+    AbilityId::SOLAR_BIND,
+    AbilityId::MOVE_SPIRIT,
+    AbilityId::RETURN_SPIRIT,
+    AbilityId::TAME_THE_BEASTS_CRACK,
+    AbilityId::EMPTY_SOUVENIR,
+    AbilityId::FUNHOUSE_MIRROR,
+    AbilityId::STRONGMAN_TONIC,
+    AbilityId::WHOOPEE_CUSHION,
+    AbilityId::SUMMON_UNICYCLE,
+    AbilityId::LARGO_SONG_FIGHT_SONG,
+    AbilityId::LARGO_SONG_DOUBLE_TIME,
+    AbilityId::LARGO_SONG_GOOD_VIBRATIONS,
+    AbilityId::WISP_TETHER_BREAK,
+    AbilityId::WISP_SPIRITS_IN,
+    AbilityId::WISP_SPIRITS_OUT,
+    AbilityId::STONE_FORM_SELF_CAST,
+    AbilityId::STONE_CALLER,
+    AbilityId::TELEKINESIS_LAND,
+    AbilityId::TELEKINESIS_LAND_SELF,
+];
+
 /// Returns whether `ability` is a linked sub-ability granted automatically with a parent ability.
 #[must_use]
 pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
-    matches!(
-        ability,
-        AbilityId::RAZE_MID
-            | AbilityId::RAZE_FAR
-            | AbilityId::FREEZING_FIELD_STOP
-            | AbilityId::NOTHL_PROJECTION_END
-            | AbilityId::ARMAGEDDON_END
-            | AbilityId::LIQUID_ICE
-            | AbilityId::LAUNCH_SNOWBALL
-            | AbilityId::SPIT_CREEP
-            | AbilityId::CONVERGE
-            | AbilityId::DAWNBREAKER_LAND
-            | AbilityId::ONSLAUGHT_RELEASE
-            | AbilityId::CENTAUR_MOUNT
-            | AbilityId::UNSTABLE_CONCOCTION_THROW
-            | AbilityId::FOCUSFIRE_CANCEL
-            | AbilityId::CONSUME
-            | AbilityId::UNBURROW
-            | AbilityId::ICE_BLAST_RELEASE
-            | AbilityId::TINY_TOSS_TREE
-            | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
-            | AbilityId::KUNKKA_RETURN
-            | AbilityId::BEDLAM
-            | AbilityId::RETURN_CHAKRAM
-            | AbilityId::SHADOW_POISON_RELEASE
-            | AbilityId::JETPACK_TOGGLE
-            | AbilityId::NIGHTMARE_END
-            | AbilityId::REALITY
-            | AbilityId::PSIONIC_TRAP_SPRING
-            | AbilityId::ETHEREAL_JAUNT
-            | AbilityId::ACTIVATE_FIRE_REMNANT
-            | AbilityId::LAUNCH_FIRE_SPIRIT
-            | AbilityId::SUN_RAY_TOGGLE_MOVE
-            | AbilityId::ICARUS_DIVE_STOP
-            | AbilityId::SUN_RAY_STOP
-            | AbilityId::GYROSHELL_STOP
-            | AbilityId::ROLLUP_STOP
-            | AbilityId::PRIMAL_SPRING
-            | AbilityId::PRIMAL_SPRING_EARLY
-            | AbilityId::UNTRANSFORM
-            | AbilityId::TRANSFIGURATION
-            | AbilityId::WHIRLING_AXES_MELEE
-            | AbilityId::REEL_IN
-            | AbilityId::REEL_IN_AD
-            | AbilityId::SONG_OF_THE_SIREN_CANCEL
-            | AbilityId::DESTROY_SPIN_WEB
-            | AbilityId::REACTIVE_TAZER_STOP
-            | AbilityId::KEEN_TELEPORT
-            | AbilityId::ILLUMINATE_END
-            | AbilityId::SOLAR_BIND
-            | AbilityId::MOVE_SPIRIT
-            | AbilityId::RETURN_SPIRIT
-            | AbilityId::TAME_THE_BEASTS_CRACK
-            | AbilityId::EMPTY_SOUVENIR
-            | AbilityId::FUNHOUSE_MIRROR
-            | AbilityId::STRONGMAN_TONIC
-            | AbilityId::WHOOPEE_CUSHION
-            | AbilityId::SUMMON_UNICYCLE
-            | AbilityId::LARGO_SONG_FIGHT_SONG
-            | AbilityId::LARGO_SONG_DOUBLE_TIME
-            | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
-            | AbilityId::WISP_TETHER_BREAK
-            | AbilityId::WISP_SPIRITS_IN
-            | AbilityId::WISP_SPIRITS_OUT
-            | AbilityId::STONE_FORM_SELF_CAST
-            | AbilityId::STONE_CALLER
-    )
+    let mut at = 0;
+    while at < LINKED_SUB_ABILITIES.len() {
+        if LINKED_SUB_ABILITIES[at].0 == ability.0 {
+            return true;
+        }
+        at += 1;
+    }
+    false
 }
 
 /// Bota's Ability Draft pool for a registered hero: the 3 basic abilities and 1 ultimate of
@@ -273,6 +284,10 @@ pub const fn linked_sub_abilities(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::RAPTOR_DANCE => &[AbilityId::RAVENS_VEIL],
         AbilityId::ATTRIBUTE_SHIFT_AGI => &[AbilityId::ATTRIBUTE_SHIFT_STR],
         AbilityId::MORPH => &[AbilityId::MORPH_REPLICATE],
+        AbilityId::TELEKINESIS => &[
+            AbilityId::TELEKINESIS_LAND,
+            AbilityId::TELEKINESIS_LAND_SELF,
+        ],
         _ => &[],
     }
 }

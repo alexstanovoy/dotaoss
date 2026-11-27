@@ -959,7 +959,7 @@ impl World {
                 && let Some(src) = modifier.source
                 && self.team.get(src) == self.team.get(on)
             {
-                let amp_pct = self.encore_buff_amp_pct(src);
+                let amp_pct = self.encore_buff_amp_pct(src) + self.curiosity_buff_amp_pct(src);
                 if amp_pct > 0 {
                     ticks = ((u64::from(ticks) * (100 + amp_pct as u64)) / 100).max(1) as u32;
                     if let Some(total) = modifier.ticks_total {
@@ -1206,6 +1206,7 @@ impl World {
         kind: DamageKind,
         damage_amp_bp: i32,
     ) {
+        let damage_amp_bp = damage_amp_bp + self.stolen_spell_amp_bp(source, ability);
         self.push_hit_with_amp(
             source,
             target,

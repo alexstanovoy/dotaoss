@@ -2,6 +2,10 @@ mod abaddon;
 mod ability_charges;
 mod abyssal_underlord;
 pub use ability_charges::AbilityCharges;
+#[cfg(test)]
+pub(crate) use rubick_curiosity::curiosity_bonuses;
+#[cfg(test)]
+pub(crate) use rubick_steal::stealable;
 mod actions;
 mod alchemist;
 mod ancient_apparition;
@@ -140,6 +144,9 @@ pub(super) mod restoration;
 mod riki;
 mod ringmaster;
 mod rouse;
+mod rubick;
+mod rubick_curiosity;
+mod rubick_steal;
 mod rune;
 mod sand_king;
 mod scan;

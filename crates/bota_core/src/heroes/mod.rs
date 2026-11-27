@@ -112,6 +112,7 @@ pub mod rattletrap;
 pub mod razor;
 pub mod riki;
 pub mod ringmaster;
+pub mod rubick;
 pub mod sand_king;
 pub mod shadow_demon;
 pub mod shadow_fiend;
@@ -289,6 +290,7 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     invoker::HERO,
     kez::HERO,
     morphling::HERO,
+    rubick::HERO,
 ];
 
 pub use antimage::ANTIMAGE;

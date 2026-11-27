@@ -44,6 +44,7 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
                 bota_proto::HeroId::URSA => shown.hp * 175 / 10_000,
                 bota_proto::HeroId::EARTH_SPIRIT => stone_caller_bonus(level, least_damage),
                 bota_proto::HeroId::KEZ => katana_base_damage(),
+                bota_proto::HeroId::RUBICK => curiosity_damage(&world, hero),
                 bota_proto::HeroId::VOID_SPIRIT => {
                     let data = &VOID_SPIRIT_INTRINSIC_EDGE_V;
                     let pct = data.damage_stat_bonus_pct.first().int();
@@ -79,6 +80,12 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
             );
         }
     }
+}
+
+/// Curiosity's stacks of the hero's level add base damage.
+fn curiosity_damage(world: &World, hero: crate::engine::Entity) -> i32 {
+    let stacks = world.curiosity_stacks(hero);
+    crate::game::systems::curiosity_bonuses(stacks, world.abilities.get(hero)).0
 }
 
 /// A Kez spawns in the Katana discipline, whose base damage bonus shows.

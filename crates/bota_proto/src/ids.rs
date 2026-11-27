@@ -274,6 +274,8 @@ impl HeroId {
     pub const KEZ: HeroId = HeroId(119);
     /// Morphling, the Waveform.
     pub const MORPHLING: HeroId = HeroId(120);
+    /// Rubick, the Grand Magus.
+    pub const RUBICK: HeroId = HeroId(121);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1719,6 +1721,20 @@ impl AbilityId {
     pub const MORPH_REPLICATE: AbilityId = AbilityId(852);
     /// Morphling's innate Ebb and Flow (`morphling_ebb_and_flow`).
     pub const EBB_AND_FLOW: AbilityId = AbilityId(853);
+    /// Rubick's Telekinesis (`rubick_telekinesis`): lifts a unit and stuns where it lands.
+    pub const TELEKINESIS: AbilityId = AbilityId(854);
+    /// Rubick's Telekinesis Land (`rubick_telekinesis_land`): picks where the lifted unit lands.
+    pub const TELEKINESIS_LAND: AbilityId = AbilityId(855);
+    /// Rubick's Fade Bolt (`rubick_fade_bolt`): a bolt bouncing between enemies.
+    pub const FADE_BOLT: AbilityId = AbilityId(856);
+    /// Rubick's Arcane Supremacy (`rubick_arcane_supremacy`): cast range and spell amplification.
+    pub const ARCANE_SUPREMACY: AbilityId = AbilityId(857);
+    /// Rubick's Spell Steal (`rubick_spell_steal`): copies an enemy hero's last spell.
+    pub const SPELL_STEAL: AbilityId = AbilityId(858);
+    /// Rubick's innate Curiosity (`rubick_curiosity`).
+    pub const CURIOSITY: AbilityId = AbilityId(859);
+    /// Rubick's Telekinesis Land for a thrown ally or himself (`rubick_telekinesis_land_self`).
+    pub const TELEKINESIS_LAND_SELF: AbilityId = AbilityId(860);
 }
 
 /// Selects one purchasable item.
@@ -3723,6 +3739,16 @@ impl EffectId {
     pub const ATTRIBUTE_SHIFT_STR: EffectId = EffectId(998);
     /// A Morph's copied form held (`modifier_morphling_replicate_manager`).
     pub const MORPH: EffectId = EffectId(999);
+    /// A unit held aloft by Telekinesis (`modifier_rubick_telekinesis`).
+    pub const TELEKINESIS: EffectId = EffectId(1000);
+    /// The stun around a Telekinesis landing (`modifier_rubick_telekinesis_stun`).
+    pub const TELEKINESIS_STUN: EffectId = EffectId(1001);
+    /// Fade Bolt's damage reduction (`modifier_rubick_fade_bolt_debuff`).
+    pub const FADE_BOLT_DEBUFF: EffectId = EffectId(1002);
+    /// Arcane Supremacy's cast range and spell amplification (`modifier_rubick_arcane_supremacy`).
+    pub const ARCANE_SUPREMACY: EffectId = EffectId(1003);
+    /// Curiosity stacks (`modifier_rubick_curiosity`).
+    pub const CURIOSITY: EffectId = EffectId(1004);
 }
 
 /// An index into a unit's ability slots, as listed in

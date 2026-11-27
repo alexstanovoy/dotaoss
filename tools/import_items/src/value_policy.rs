@@ -84,6 +84,16 @@ pub const POLICY: Policy = Policy {
         ("morphling_replicate.scepter_echo_retarget_radius", UNMODELLED),
         ("morphling_replicate.scepter_echo_visible_duration", UNMODELLED),
         ("morphling_waveform.AbilityCharges", UNMODELLED),
+        // Rubick: Telekinesis's fall and the zero numbers of Fade Bolt's and Spell Steal's
+        // unmodelled bonuses are left out; the landing radius is Telekinesis's own, and the
+        // Shard's reach is its `max_land_distance`. Its Shard cooldown cut is not modelled.
+        ("rubick_fade_bolt.steals_damage", UNMODELLED),
+        ("rubick_spell_steal.stolen_debuff_amp", UNMODELLED),
+        ("rubick_telekinesis.fall_duration", UNMODELLED),
+        ("rubick_telekinesis.shard_cooldown_reduction_pct", UNMODELLED),
+        ("rubick_telekinesis.shard_max_land_distance_bonus_pct", ELSEWHERE),
+        ("rubick_telekinesis_land.radius", ELSEWHERE),
+        ("rubick_telekinesis_land_self.radius", ELSEWHERE),
     ],
 };
 
