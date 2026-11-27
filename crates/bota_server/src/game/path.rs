@@ -52,6 +52,8 @@ struct Node {
     parent: u32,
     /// The search that last wrote it.
     stamp: u32,
+    /// The search stamp with the fit result in its low bit.
+    fit: u32,
 }
 
 impl Node {
@@ -60,6 +62,7 @@ impl Node {
         g: 0,
         parent: u32::MAX,
         stamp: 0,
+        fit: 0,
     };
 }
 
@@ -226,10 +229,10 @@ impl Planner {
         room: Fixed,
         budget: u32,
     ) -> (usize, bool) {
-        self.epoch = self.epoch.wrapping_add(1);
+        self.epoch = self.epoch.wrapping_add(2);
         if self.epoch == 0 {
             self.nodes.fill(Node::UNSEEN);
-            self.epoch = 1;
+            self.epoch = 2;
         }
         let epoch = self.epoch;
         self.open.clear();
@@ -301,10 +304,10 @@ impl Planner {
             if self.nodes[ni].stamp == epoch && self.nodes[ni].g <= cost {
                 continue;
             }
-            if !ob.fits_with_padded(next, room, padded)
+            if !self.fits_for_search(ob, next, room, padded)
                 || diagonal
-                    && (!ob.fits_with_padded((next.0, node.1), room, padded)
-                        || !ob.fits_with_padded((node.0, next.1), room, padded))
+                    && (!self.fits_for_search(ob, (next.0, node.1), room, padded)
+                        || !self.fits_for_search(ob, (node.0, next.1), room, padded))
             {
                 continue;
             }
@@ -312,9 +315,25 @@ impl Planner {
                 stamp: epoch,
                 g: cost,
                 parent: at as u32,
+                ..self.nodes[ni]
             };
             self.open.push(cost + heuristic(next, goal), ni);
         }
+    }
+
+    /// The obstacles and room stay fixed throughout one search.
+    fn fits_for_search(
+        &mut self,
+        ob: &Obstacles,
+        node: (usize, usize),
+        room: Fixed,
+        padded: &[PaddedCircle],
+    ) -> bool {
+        let fit = &mut self.nodes[idx(node)].fit;
+        if *fit & !1 != self.epoch {
+            *fit = self.epoch | u32::from(ob.fits_with_padded(node, room, padded));
+        }
+        *fit & 1 != 0
     }
 
     /// The nodes of the last search's walk where the way turns, the node it
@@ -671,7 +690,8 @@ mod tests {
     use std::collections::BinaryHeap;
 
     use super::{
-        Clearance, DIAGONAL, Fixed, OPEN_SPAN, Obstacles, OpenList, PaddedCircle, Team, Vec2,
+        Clearance, DIAGONAL, Fixed, OPEN_SPAN, Obstacles, OpenList, PaddedCircle, Planner, Team,
+        Vec2,
     };
 
     #[test]
@@ -739,6 +759,33 @@ mod tests {
                 fits,
                 "{at:?}, {radius:?}",
             );
+        }
+    }
+
+    #[test]
+    fn a_new_search_rechecks_clearance_for_its_own_room() {
+        let field = Clearance::open();
+        let start = (10, 10);
+        let goal = (11, 10);
+        let from = Clearance::node_center(start);
+        let centre = Clearance::node_center(goal);
+        let obstacle = Vec2 {
+            y: centre.y + Fixed::from_int(8),
+            ..centre
+        };
+        let obstacles = Obstacles {
+            field: &field,
+            extra: &[(obstacle, Fixed::from_int(4))],
+            base_blockers: &[],
+            team: Team::Neutral,
+            fissures: &[],
+            skip_fissure_of: None,
+        };
+        let mut planner = Planner::new();
+        for room in [1, 4, 1] {
+            let room = Fixed::from_int(room);
+            let (end, _) = planner.search(&obstacles, from, &[start], goal, room, 16);
+            assert_eq!(end == super::idx(goal), room == Fixed::ONE);
         }
     }
 
