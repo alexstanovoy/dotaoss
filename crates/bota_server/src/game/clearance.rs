@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 use bota_core::{
     CellGrid, isqrt64, point_box_distance_squared, rules, segment_box_distance_squared,
-    segment_distance_squared,
+    segment_distance_below, segment_distance_squared,
 };
 use bota_proto::{Fixed, Team, Vec2};
 
@@ -479,7 +479,7 @@ pub struct Obstacles<'a> {
 #[derive(Clone, Copy, Default)]
 pub(super) struct PaddedCircle {
     at: Vec2,
-    axis_limit: i64,
+    axis_limit: u32,
 }
 
 impl PaddedCircle {
@@ -487,16 +487,17 @@ impl PaddedCircle {
         Self {
             at,
             // Touching the circle blocks, so reject from one raw unit beyond it.
-            axis_limit: i64::from(radius.raw).abs() + 1,
+            axis_limit: radius.raw.unsigned_abs() + 1,
         }
     }
 
     fn misses(self, centre: Vec2) -> bool {
-        let dx = i64::from(centre.x.raw) - i64::from(self.at.x.raw);
-        let dy = i64::from(centre.y.raw) - i64::from(self.at.y.raw);
-        dx.abs() >= self.axis_limit
-            || dy.abs() >= self.axis_limit
-            || centre.distance_squared(self.at) > (self.axis_limit - 1).pow(2)
+        let dx = centre.x.raw.abs_diff(self.at.x.raw);
+        let dy = centre.y.raw.abs_diff(self.at.y.raw);
+        let limit = self.axis_limit;
+        dx >= limit
+            || dy >= limit
+            || u64::from(dx).pow(2) + u64::from(dy).pow(2) > u64::from(limit - 1).pow(2)
     }
 }
 
@@ -584,8 +585,8 @@ impl Obstacles<'_> {
             .iter()
             .filter(|blocker| blocker.team != self.team)
             .all(|blocker| {
-                segment_distance_squared(blocker.at, from, to)
-                    >= (rules::units(bota_core::BASE_BLOCKER_BOUND) + radius).squared_raw()
+                let bound = rules::units(bota_core::BASE_BLOCKER_BOUND) + radius;
+                !segment_hits_circle(blocker.at, from, to, bound, false)
                     || blocker
                         .bodies()
                         .all(|(at, theirs)| !circle_stops(at, theirs, from, to, radius, true))
@@ -606,13 +607,24 @@ pub fn circle_stops(
     radius: Fixed,
     escape: bool,
 ) -> bool {
-    let need = (theirs + radius).squared_raw();
-    let nearest = segment_distance_squared(at, from, to);
-    if nearest >= need {
+    segment_hits_circle(at, from, to, theirs + radius, escape)
+}
+
+#[inline]
+fn segment_hits_circle(at: Vec2, from: Vec2, to: Vec2, bound: Fixed, escape: bool) -> bool {
+    let pad = i64::from(bound.raw).abs();
+    let overlaps = |at: Fixed, from: Fixed, to: Fixed| {
+        let at = i64::from(at.raw);
+        at + pad > i64::from(from.raw.min(to.raw)) && at - pad < i64::from(from.raw.max(to.raw))
+    };
+    if !overlaps(at.x, from.x, to.x) || !overlaps(at.y, from.y, to.y) {
         return false;
     }
-    let at_from = from.distance_squared(at);
-    !(escape && at_from < need && nearest >= at_from)
+    let mut limit = bound.squared_raw();
+    if escape {
+        limit = limit.min(from.distance_squared(at));
+    }
+    segment_distance_below(at, from, to, limit)
 }
 
 /// Exact integer squared distance (in raw Fixed² units) between two 2D line segments `ab` and `cd`.

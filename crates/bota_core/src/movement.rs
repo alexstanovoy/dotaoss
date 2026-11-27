@@ -282,6 +282,30 @@ pub fn segment_distance_squared(p: Vec2, a: Vec2, b: Vec2) -> i64 {
     distance.min(i64::MAX as u128) as i64
 }
 
+/// Whether the floored squared distance to a segment is strictly below `limit`.
+#[inline]
+pub fn segment_distance_below(p: Vec2, a: Vec2, b: Vec2, limit: i64) -> bool {
+    if limit <= 0 {
+        return false;
+    }
+    let apx = i128::from(p.x.raw) - i128::from(a.x.raw);
+    let apy = i128::from(p.y.raw) - i128::from(a.y.raw);
+    let abx = i128::from(b.x.raw) - i128::from(a.x.raw);
+    let aby = i128::from(b.y.raw) - i128::from(a.y.raw);
+    let dot = apx * abx + apy * aby;
+    if dot <= 0 {
+        return a.distance_squared(p) < limit;
+    }
+    let len2 = abx * abx + aby * aby;
+    if dot >= len2 {
+        return b.distance_squared(p) < limit;
+    }
+    let cross = (apx * aby - apy * abx).unsigned_abs();
+    // The cross product is bounded by the area spanned by three i32 points.
+    // The length squared uses at most 65 bits, and the limit at most 63.
+    cross * cross < len2 as u128 * limit as u128
+}
+
 /// Squared distance from a point to an axis-aligned box given by its low
 /// and high corners, in the raw units of [`Vec2::distance_squared`]. Zero
 /// inside the box.
