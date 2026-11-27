@@ -1094,6 +1094,7 @@ fn hunger_modifier(owner: Entity, damage_pct: i16, lifesteal: i32, duration: u32
 
 pub(super) fn apply_broodmother_stats<'a>(
     now: &mut Stats,
+    bat: &mut super::stats::BatPlan,
     active: impl Iterator<Item = &'a Modifier>,
     book: Option<&crate::game::AbilityBook>,
 ) {
@@ -1119,11 +1120,11 @@ pub(super) fn apply_broodmother_stats<'a>(
                         .iter()
                         .any(|slot| slot.id == AbilityId::INSATIABLE_HUNGER && slot.level > 0)
                 {
-                    let bat = book
+                    let cut = book
                         .lv_talented(&BROODMOTHER_INSATIABLE_HUNGER_V.bat_bonus, 0)
                         .0
                         .max(0) as u32;
-                    now.attack_time = now.attack_time.saturating_sub(bat).max(100);
+                    bat.cut_for_insatiable_hunger(cut);
                 }
             }
             _ => {}

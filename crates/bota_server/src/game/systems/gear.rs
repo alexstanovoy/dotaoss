@@ -387,6 +387,24 @@ pub(crate) fn carried_bonus_for_holder_neutral(
     holder: Option<SlotId>,
     regalia_broken: bool,
 ) -> Carried {
+    carried_bonus_with_inventory_observer(
+        inventory,
+        ranged,
+        illusion,
+        holder,
+        regalia_broken,
+        |_| {},
+    )
+}
+
+pub(super) fn carried_bonus_with_inventory_observer(
+    inventory: &Inventory,
+    ranged: bool,
+    illusion: bool,
+    holder: Option<SlotId>,
+    regalia_broken: bool,
+    mut observe_stack: impl FnMut(&ItemStack),
+) -> Carried {
     use super::neutral_items_rt::{
         DIVINE_REGALIA, ENCHANTERS_BAUBLE, STONEFEATHER_SATCHEL, scale_enchantment_carried,
         stonefeather_bonus,
@@ -419,7 +437,9 @@ pub(crate) fn carried_bonus_for_holder_neutral(
             .iter()
             .take(rules::INVENTORY_SLOTS)
             .flatten()
-            .filter(|stack| stack.mute == 0 && !super::item_wave_e::rapier_muted_for(holder, stack))
+            .filter(|stack| stack.mute == 0)
+            .inspect(|stack| observe_stack(stack))
+            .filter(|stack| !super::item_wave_e::rapier_muted_for(holder, stack))
             .chain(neutral)
             .map(|stack| CarriedItem {
                 id: stack.id,
