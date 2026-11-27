@@ -30,6 +30,10 @@ pub trait Observer {
     /// retains the shared `Arc<WorldView>` without cloning.
     const MODIFIES_VIEW: bool = true;
 
+    /// Whether this observer handles skipped events or the folded snapshot. When `false`,
+    /// the session skips these hooks and folds directly. Live event hooks still run.
+    const OBSERVES_SNAPSHOT_FOLD: bool = true;
+
     /// The validated snapshot, before anything of it is used: the client may
     /// reshape it (drop units and the aggro that names them, reorder or cut
     /// the loot), but not move its tick. The session checks what the fold
@@ -68,4 +72,5 @@ pub trait Observer {
 impl Observer for () {
     type Error = Infallible;
     const MODIFIES_VIEW: bool = false;
+    const OBSERVES_SNAPSHOT_FOLD: bool = false;
 }

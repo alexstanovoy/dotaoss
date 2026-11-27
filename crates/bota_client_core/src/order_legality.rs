@@ -60,8 +60,9 @@ pub use reservations::{
 };
 
 use bota_core::control::{Act, ActionControl, observed_control};
-use bota_core::{Catalogue, MapDef, ability_aimed_right, item_def, kind_def};
+use bota_core::{Catalogue, MapDef, PurchaseContext, ability_aimed_right, item_def, kind_def};
 use bota_proto::*;
+use std::sync::OnceLock;
 
 /// A proof about admission at the state described by the view. An Illegal reason names
 /// a failed constraint; the server may report another refusal first.
@@ -188,8 +189,9 @@ fn command_control(body: &UnitView, order: Order) -> Verdict {
 }
 
 /// A seat's filtered snapshot and the match's public rules. Structural bounds and handle
-/// ordering are checked once in [`Self::new`], entity lookups binary-search sorted slices,
-/// all slot reads are checked, and no query allocates. Use coherent snapshots from a
+/// ordering are checked once in [`Self::new`]. Entity lookups binary-search sorted slices,
+/// and the first purchase query prepares the hero and courier's shop access for reuse.
+/// All slot reads are checked, and no query allocates. Use coherent snapshots from a
 /// [`crate::ClientSession`]; malformed or withheld information yields Unknown.
 pub struct OrderContext<'a> {
     pub view: &'a WorldView,
@@ -197,7 +199,9 @@ pub struct OrderContext<'a> {
     pub map: &'a MapDef,
     pub catalogue: Catalogue,
     pub cheats: bool,
+    prepared_for: (&'a WorldView, &'a PlayerView, &'a MapDef),
     bounded: bool,
+    purchase: OnceLock<PurchaseContext<'a, ItemView>>,
 }
 
 impl<'a> OrderContext<'a> {
@@ -216,7 +220,9 @@ impl<'a> OrderContext<'a> {
             map,
             catalogue,
             cheats,
+            prepared_for: (view, player, map),
             bounded,
+            purchase: OnceLock::new(),
         }
     }
 }
@@ -229,7 +235,13 @@ impl OrderContext<'_> {
     /// charges of Scan, so its verdict here is always Unknown(HiddenState): the restated fact
     /// does ([`scan_legality`]).
     pub fn check(&self, unit: Option<EntityId>, order: Order, queue: bool) -> Verdict {
-        if !self.bounded {
+        self.check_prepared(unit, order, queue)
+    }
+
+    /// Checks the same admission rules as [`Self::check`]. Keep this context across
+    /// queries on the same snapshot to reuse its validation and shop lookups.
+    pub fn check_prepared(&self, unit: Option<EntityId>, order: Order, queue: bool) -> Verdict {
+        if !self.bounded() {
             return Verdict::Unknown(UnknownReason::MalformedView);
         }
         self.check_bounded(unit, order, queue)
@@ -335,7 +347,17 @@ impl OrderContext<'_> {
     }
 
     pub(super) fn bounded(&self) -> bool {
-        self.bounded
+        if self.prepared_snapshot() {
+            self.bounded
+        } else {
+            check_bounded(self.view, self.player)
+        }
+    }
+
+    fn prepared_snapshot(&self) -> bool {
+        // The public input fields can be reassigned by existing callers.
+        std::ptr::eq(self.view, self.prepared_for.0)
+            && std::ptr::eq(self.player, self.prepared_for.1)
     }
 
     pub(super) fn unit(&self, id: EntityId) -> Option<&UnitView> {
@@ -732,7 +754,7 @@ impl OrderContext<'_> {
         if !enabled {
             return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
         }
-        if !self.bounded {
+        if !self.bounded() {
             return Verdict::Unknown(UnknownReason::MalformedView);
         }
         if self
@@ -1163,6 +1185,9 @@ fn check_bounded(view: &WorldView, player: &PlayerView) -> bool {
 }
 
 #[cfg(test)]
+mod prepared_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::order_legality::pseudo_queue::tests::dummy_body;
@@ -1177,7 +1202,7 @@ mod tests {
         assert_eq!(Verdict::Legal.and(unknown), unknown);
     }
 
-    fn sample_ability_slot(
+    pub(super) fn sample_ability_slot(
         id: AbilityId,
         level: u8,
         max_level: u8,
@@ -1201,7 +1226,7 @@ mod tests {
         }
     }
 
-    fn sample_learn_player(unit: EntityId) -> PlayerView {
+    pub(super) fn sample_learn_player(unit: EntityId) -> PlayerView {
         PlayerView {
             slot: SlotId(0),
             team: Team::Radiant,

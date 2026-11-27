@@ -51,6 +51,7 @@ use crate::latency::OrderLatency;
 use crate::limits::{MAX_MESSAGES_WITHOUT_SNAPSHOT, MAX_RECENT_EVENTS};
 use crate::match_static::{MatchStatic, seat_team};
 use crate::observer::{EventSource, Observer};
+use crate::order_legality::OrderContext;
 use crate::orders::{IssuedOrder, OrderLedger};
 use crate::readiness::{LocalWaits, wait_started_by};
 use memory::BodyMemory;
@@ -490,9 +491,7 @@ impl ClientSession {
     /// 5. Folds tracks, memory, missiles, waits, and item uses, then updates [`Self::current`].
     /// 6. Calls [`Observer::after_snapshot`] with [`Self::current`] pointing to the new snapshot.
     ///
-    /// Validation and errors from `prepare` or `before_snapshot` leave the session unchanged.
-    /// Errors from later observer hooks preserve the work already folded, including the new
-    /// snapshot if `after_snapshot` fails.
+    /// Any error leaves the session unchanged. The observer owns any side effects of its hooks.
     pub fn ingest_shared_snapshot<O: Observer>(
         &mut self,
         mut view: Arc<WorldView>,
@@ -552,16 +551,36 @@ impl ClientSession {
         }
         obs.before_snapshot(self, &view)
             .map_err(IngestError::Observer)?;
+        if O::OBSERVES_SNAPSHOT_FOLD {
+            let mut staged = self.clone();
+            let result = staged.apply_validated_snapshot(view, viewer_changed, obs)?;
+            *self = staged;
+            Ok(result)
+        } else {
+            self.apply_validated_snapshot(view, viewer_changed, obs)
+        }
+    }
+
+    fn apply_validated_snapshot<O: Observer>(
+        &mut self,
+        view: Arc<WorldView>,
+        viewer_changed: bool,
+        obs: &mut O,
+    ) -> Result<Ingested, IngestError<O::Error>> {
         if viewer_changed {
             self.reset_viewer_caches(&view);
         }
         for skipped in &view.skipped_ticks {
-            obs.on_events(self, skipped.tick, &skipped.events, EventSource::Skipped)
-                .map_err(IngestError::Observer)?;
+            if O::OBSERVES_SNAPSHOT_FOLD {
+                obs.on_events(self, skipped.tick, &skipped.events, EventSource::Skipped)
+                    .map_err(IngestError::Observer)?;
+            }
             self.record_events(skipped.tick, &skipped.events);
         }
         let res = self.finish_snapshot_fold(view);
-        obs.after_snapshot(self).map_err(IngestError::Observer)?;
+        if O::OBSERVES_SNAPSHOT_FOLD {
+            obs.after_snapshot(self).map_err(IngestError::Observer)?;
+        }
         Ok(res)
     }
 
@@ -921,6 +940,17 @@ impl ClientSession {
     #[inline]
     pub fn own_player(&self) -> Option<&PlayerView> {
         self.current.as_ref()?.player(self.slot()?)
+    }
+
+    /// A reusable order check for the seat's current snapshot.
+    pub fn order_context(&self) -> Option<OrderContext<'_>> {
+        Some(OrderContext::new(
+            self.current()?,
+            self.own_player()?,
+            self.map(),
+            self.statics.catalogue(),
+            self.statics.metadata().cheats,
+        ))
     }
 
     /// Own live hero body from the current snapshot.
@@ -1393,6 +1423,110 @@ mod shared_and_resume_tests {
             session.entity(hero.id).map(|track| &track.unit),
             Some(&hero)
         );
+    }
+
+    #[test]
+    fn rejecting_a_later_skipped_tick_leaves_the_entire_session_unchanged() {
+        struct RejectSecond;
+        impl Observer for RejectSecond {
+            type Error = &'static str;
+            const MODIFIES_VIEW: bool = false;
+
+            fn on_events(
+                &mut self,
+                session: &ClientSession,
+                tick: u32,
+                _: &[EventKind],
+                source: EventSource,
+            ) -> Result<(), Self::Error> {
+                assert_eq!(source, EventSource::Skipped);
+                assert_eq!(session.current().unwrap().tick, 1);
+                assert!(session.entities().is_empty());
+                if tick == 3 {
+                    assert_eq!(session.last_event_tick(), Some(2));
+                    assert_eq!(session.recent_events().back().unwrap().tick, 2);
+                    return Err("second skipped tick rejected");
+                }
+                Ok(())
+            }
+        }
+
+        let mut session = ClientSession::spectator(test_statics(), SessionOptions::default());
+        let hero = unit_row(1, UnitKind::Hero, 600);
+        let current = Arc::new(view_at(1, vec![hero.clone()]));
+        session
+            .ingest_shared_snapshot(Arc::clone(&current), &mut ())
+            .unwrap();
+        let before = session.clone();
+        let mut next = view_at(4, vec![hero]);
+        next.viewer = None;
+        next.skipped_ticks = [2, 3]
+            .map(|tick| bota_proto::SkippedTick {
+                tick,
+                events: Vec::new(),
+            })
+            .into();
+        next.skipped_ticks[0].events.push(EventKind::Missed {
+            source: None,
+            target: next.units[0].id,
+        });
+        assert!(matches!(
+            session.ingest_snapshot(next.clone(), &mut RejectSecond),
+            Err(IngestError::Observer("second skipped tick rejected"))
+        ));
+        assert!(session == before, "failed skipped hook changed the session");
+        assert!(Arc::ptr_eq(session.current_arc().unwrap(), &current));
+        session.ingest_snapshot(next, &mut ()).unwrap();
+        assert_eq!(session.last_event_tick(), Some(3));
+    }
+
+    #[test]
+    fn rejecting_after_snapshot_preserves_order_confirmations_and_ack_state() {
+        struct RejectAfter;
+        impl Observer for RejectAfter {
+            type Error = &'static str;
+
+            fn after_snapshot(&mut self, session: &ClientSession) -> Result<(), Self::Error> {
+                assert_eq!(session.current().unwrap().tick, 2);
+                assert_eq!(session.confirmed_sequence(), 1);
+                Err("folded snapshot rejected")
+            }
+        }
+
+        let mut session =
+            ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
+                .unwrap();
+        let hero = unit_row(1, UnitKind::Hero, 600);
+        session
+            .ingest_snapshot(view_at(1, vec![hero.clone()]), &mut ())
+            .unwrap();
+        session.ingest_events(1, &[], &mut ()).unwrap();
+        session
+            .issue(IssuedOrder::hero(Order::Move {
+                target: Target::None,
+            }))
+            .unwrap();
+        let before = session.clone();
+        let mut next = view_at(2, vec![hero]);
+        next.order_delays.push(bota_proto::OrderDelayView {
+            slot: SlotId(0),
+            ticks: 1,
+            settled: Some(bota_proto::OrderSettlement {
+                connection: None,
+                sequence: 1,
+                seen: Some(1),
+                tick: 2,
+            }),
+        });
+        assert!(matches!(
+            session.ingest(
+                bota_proto::ServerMsg::Snapshot { view: next },
+                &mut RejectAfter
+            ),
+            Err(IngestError::Observer("folded snapshot rejected"))
+        ));
+        assert!(session == before, "failed after hook changed the session");
+        assert_eq!(session.end_turn(), Some(1));
     }
 
     #[test]

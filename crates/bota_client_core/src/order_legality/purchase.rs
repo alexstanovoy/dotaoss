@@ -20,18 +20,31 @@ impl OrderContext<'_> {
         if self.player.stash.is_none() || self.player.gold.is_none() {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
-        let context = crate::shop::purchase_context_on(
-            self.view,
-            self.player,
-            self.map,
-            self.map.universal_shop,
-        );
-        if stacks(&context).any(|item| !purchase_facts_valid(item)) {
+        let build_context = || {
+            crate::shop::purchase_context_on(
+                self.view,
+                self.player,
+                self.map,
+                self.map.universal_shop,
+            )
+        };
+        let rebound;
+        let context = if self.prepared_snapshot() && std::ptr::eq(self.map, self.prepared_for.2) {
+            self.purchase.get_or_init(build_context)
+        } else {
+            rebound = build_context();
+            &rebound
+        };
+        self.buy_with_context(item, context)
+    }
+
+    fn buy_with_context(&self, item: ItemId, context: &PurchaseContext<'_, ItemView>) -> Verdict {
+        if stacks(context).any(|item| !purchase_facts_valid(item)) {
             return Verdict::Unknown(UnknownReason::MalformedView);
         }
         let mut held = [ItemId(0); crate::OWN_ITEM_SLOTS];
         let mut length = 0;
-        for item in purchase_pool_iter(self.player.slot, stacks(&context)) {
+        for item in purchase_pool_iter(self.player.slot, stacks(context)) {
             let Some(place) = held.get_mut(length) else {
                 return Verdict::Unknown(UnknownReason::MalformedView);
             };
@@ -56,8 +69,7 @@ impl OrderContext<'_> {
             return Verdict::Illegal(RejectReason::NotEnoughGold);
         }
         let mut berths = [Berth::Bag(0); bota_core::MAX_PURCHASE_TREE];
-        if let Err(reason) =
-            place_shop_purchase_into(self.player.slot, parts, &context, &mut berths)
+        if let Err(reason) = place_shop_purchase_into(self.player.slot, parts, context, &mut berths)
         {
             return Verdict::Illegal(reason);
         }
