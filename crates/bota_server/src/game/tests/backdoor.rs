@@ -21,6 +21,17 @@ fn shows(world: &World, side: Team, structure: Entity) -> bool {
 /// What one 400-damage blow of a Dire hero takes off the Radiant melee
 /// barracks of the middle lane.
 fn blow(world: &mut World, hero: crate::game::Entity, rax: crate::game::Entity) -> i32 {
+    land(world, hero, rax, None)
+}
+
+/// What one 400-damage blow of a Dire unit takes off the Radiant melee barracks of the middle
+/// lane: a spell's, or an attack of `striker`'s.
+fn land(
+    world: &mut World,
+    hero: crate::game::Entity,
+    rax: crate::game::Entity,
+    striker: Option<bota_core::Striker>,
+) -> i32 {
     world.fill_pools(rax);
     world.hits.push_back(Hit {
         proc: None,
@@ -31,9 +42,9 @@ fn blow(world: &mut World, hero: crate::game::Entity, rax: crate::game::Entity) 
         amount: 400,
         kind: DamageKind::Physical,
         damage_amp_bp: rules::NOMINAL_BP,
-        attack: false,
-        spell: true,
-        striker: None,
+        attack: striker.is_some(),
+        spell: striker.is_none(),
+        striker,
         pierces: false,
         pierces_immunity: false,
         uphill: false,
@@ -117,6 +128,38 @@ fn a_base_building_halves_and_mends_damage_until_an_enemy_creep_comes_near() {
         "held again after sixteen"
     );
     assert!(shows(&world, Team::Dire, rax), "and worn again");
+}
+
+#[test]
+fn a_protected_building_takes_a_quarter_of_an_illusions_attack_and_half_of_a_heros() {
+    // Build 6997: a protected tier-three tower takes 772 of the real Sven's attack that takes
+    // 1544 off it open, and 54 of his Manta image's that takes 216.
+    use bota_core::Striker;
+    let mut world = World::on_map(map_of(MapId(0)));
+    for tier in 0..3 {
+        fell_at(&mut world, rules::RADIANT_TOWERS[tier].2);
+    }
+    let rax = structure_at(&world, rules::RADIANT_BARRACKS[0].2);
+    let hero = seat_hero(&mut world, 0, Team::Dire, Vec2::from_ints(9000, 9000));
+    world.settle();
+    let protected =
+        [Striker::MeleeHero, Striker::Illusion].map(|by| land(&mut world, hero, rax, Some(by)));
+    let near = rules::RADIANT_ANCIENT_POS + Vec2::from_ints(600, 0);
+    thinking_creep_of(&mut world, Team::Dire, near);
+    world.step();
+    let open =
+        [Striker::MeleeHero, Striker::Illusion].map(|by| land(&mut world, hero, rax, Some(by)));
+    assert_eq!(open[0], open[1], "open, both attacks take alike");
+    assert_eq!(
+        protected[0],
+        open[0].div_euclid(2),
+        "protected: half of the hero's"
+    );
+    assert_eq!(
+        protected[1],
+        open[1].div_euclid(4),
+        "a quarter of the image's"
+    );
 }
 
 #[test]

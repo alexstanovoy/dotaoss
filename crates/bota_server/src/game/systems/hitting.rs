@@ -2075,6 +2075,8 @@ fn damage_taken<const AMPLIFIED: bool>(
     );
     if stat.glyph {
         taken = Damage::ZERO;
+    } else if protected && blow.attack && blow.striker == Some(bota_core::Striker::Illusion) {
+        taken = taken.percent(rules::BACKDOOR_ILLUSION_ATTACK_DAMAGE_PCT);
     } else if protected {
         taken = taken.percent(rules::BACKDOOR_DAMAGE_PCT);
     }

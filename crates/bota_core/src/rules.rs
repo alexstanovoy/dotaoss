@@ -802,6 +802,10 @@ pub const TOWER_NIGHT_VISION: [i32; 4] = [800, 1100, 1100, 1100];
 
 /// Percent of its damage a structure under backdoor protection takes.
 pub const BACKDOOR_DAMAGE_PCT: i32 = 50;
+/// Percent of an illusion's attack a structure under backdoor protection takes: build 6997
+/// takes 54 off a protected tower where the same Manta image's attack takes 216 off an open one,
+/// and 772 where the real hero's takes 1544.
+pub const BACKDOOR_ILLUSION_ATTACK_DAMAGE_PCT: i32 = 25;
 /// Health a structure under backdoor protection mends a second, but only of
 /// what enemy blows took from it while it was protected.
 pub const BACKDOOR_HEAL_PER_SECOND: i32 = 90;
