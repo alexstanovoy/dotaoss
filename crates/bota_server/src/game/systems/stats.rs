@@ -43,6 +43,7 @@ use bota_core::heroes::lina::data::LINA_FIERY_SOUL_V as FIERY_SOUL_V;
 use bota_core::heroes::luna::data::LUNA_LUNAR_BLESSING_V;
 use bota_core::heroes::magnataur::data::{MAGNATAUR_EMPOWER_V, MAGNATAUR_SOLID_CORE_V};
 use bota_core::heroes::marci::data::MARCI_BODYGUARD_V;
+use bota_core::heroes::night_stalker::data::NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V as HUNTER_IN_THE_NIGHT_V;
 use bota_core::heroes::nyx_assassin::data::{
     NYX_ASSASSIN_BURROW_V, NYX_ASSASSIN_SCARAB_METABOLISM_V,
 };
@@ -63,6 +64,7 @@ use bota_core::heroes::templar_assassin::data::{
 use bota_core::heroes::terrorblade::data::TERRORBLADE_METAMORPHOSIS_V;
 use bota_core::heroes::tinker::data::{TINKER_LASER_V, TINKER_WARP_GRENADE_V};
 use bota_core::heroes::tiny::data::{TINY_GROW_V, TINY_INSURMOUNTABLE_V, TINY_TREE_GRAB_V};
+use bota_core::heroes::treant::data::TREANT_OVERGROWTH_V as OVERGROWTH_V;
 use bota_core::heroes::troll_warlord::data::{
     TROLL_WARLORD_BATTLE_TRANCE_V, TROLL_WARLORD_BERSERKERS_RAGE_V, TROLL_WARLORD_SWITCH_STANCE_V,
 };
@@ -74,6 +76,7 @@ use bota_core::heroes::warlock::data::WARLOCK_RAIN_OF_CHAOS_V;
 use bota_core::heroes::weaver::data::{WEAVER_SHUKUCHI_V, WEAVER_THREADS_OF_FATE_V};
 use bota_core::heroes::windrunner::data::WINDRUNNER_TAILWIND_V;
 use bota_core::heroes::winter_wyvern::data::WINTER_WYVERN_ARCTIC_BURN_V;
+use bota_core::heroes::wisp::data::WISP_EQUILIBRIUM_V as EQUILIBRIUM_V;
 use bota_core::heroes::wraith_king::data::SKELETON_KING_VAMPIRIC_SPIRIT_V as VAMPIRIC_SPIRIT_V;
 
 /// What working out stats reads and writes.
@@ -623,7 +626,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             dumb_luck_mp_regen_milli = str_pts * regen_per_str;
         }
         if working().any(|held| held.kind.effect_id() == EffectId::SUPER_BLOOM) {
-            let percent = super_bloom_value("strength_bonus");
+            let percent = super_bloom_value(&OVERGROWTH_V.strength_bonus);
             now.attributes.strength =
                 now.attributes.strength * Fixed::from_ratio(100 + percent, 100);
         }
@@ -1048,9 +1051,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                         .flatten()
                         .any(|stack| stack.id == bota_core::SCEPTER_ITEM && stack.mute == 0)
                 });
-            let data = &bota_core::heroes::night_stalker::data::NIGHT_STALKER_HUNTER_IN_THE_NIGHT;
-            let eval = |key: &str| -> i32 {
-                let val = data.value(key);
+            let data = &HUNTER_IN_THE_NIGHT_V;
+            let eval = |val: &bota_core::Lv| -> i32 {
+                let val = val.value;
                 let mut out = val.talented(0, |b| {
                     (b == "special_bonus_scepter" && has_scepter) || book.has_talent_key(b)
                 });
@@ -1065,9 +1068,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 }
                 out.int()
             };
-            let ms_pct = eval("bonus_movement_speed_pct_night");
-            let bonus_as = eval("bonus_attack_speed_night");
-            let sr_pct = eval("bonus_status_resist_night").clamp(0, 99);
+            let ms_pct = eval(&data.bonus_movement_speed_pct_night);
+            let bonus_as = eval(&data.bonus_attack_speed_night);
+            let sr_pct = eval(&data.bonus_status_resist_night).clamp(0, 99);
             if ms_pct != 0 {
                 sums.pace.change(ms_pct);
             }
@@ -1266,9 +1269,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .iter()
                 .any(|s| s.id == bota_proto::AbilityId::WISP_EQUILIBRIUM && s.level > 0)
         {
-            let eq = &bota_core::heroes::wisp::data::WISP_EQUILIBRIUM;
-            let eval_milli = |key: &str| -> i32 {
-                let val = eq.value(key);
+            let eq = &EQUILIBRIUM_V;
+            let eval_milli = |val: &bota_core::Lv| -> i32 {
+                let val = val.value;
                 let mut out = val.at(0).0;
                 for &(_, bonus) in val.bonuses {
                     if let bota_core::Bonus::HeroLevels { add, every } = bonus
@@ -1282,8 +1285,8 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 }
                 out
             };
-            let max_dmg_milli = eval_milli("damage_amplification");
-            let max_heal_milli = eval_milli("heal_amplification");
+            let max_dmg_milli = eval_milli(&eq.damage_amplification);
+            let max_heal_milli = eval_milli(&eq.heal_amplification);
             let hp_raw = health.get(entity).map_or(now.max_hp.raw, |h| h.hp.raw);
             let max_raw = now.max_hp.raw.max(1);
             let hp_frac_bp =
@@ -1589,7 +1592,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .max(scaled_bp(Fixed::from_int(floor), pace_scale_bp));
         }
         if working().any(|held| held.kind.effect_id() == EffectId::SUPER_BLOOM) {
-            now.move_speed = Fixed::from_int(super_bloom_value("movement_speed"));
+            now.move_speed = Fixed::from_int(super_bloom_value(&OVERGROWTH_V.movement_speed));
         }
         super::lycan::apply_lycan_form(&mut now, working(), night, pace_scale_bp);
         // Dead in the Water clamps movement speed when dragging the anchor past chain length.
@@ -4185,9 +4188,9 @@ fn tailwind_speed_cap<'a>(
         .int()
 }
 
-fn super_bloom_value(key: &str) -> i32 {
-    bota_core::heroes::treant::data::TREANT_OVERGROWTH
-        .value(key)
+fn super_bloom_value(value: &bota_core::Lv) -> i32 {
+    value
+        .value
         .talented(0, |bonus| bonus == "special_bonus_scepter")
         .int()
 }

@@ -1,7 +1,7 @@
 //! Dark Willow (`npc_dota_hero_dark_willow`) abilities: Bramble Maze, Shadow Realm,
 //! Cursed Crown, Bedlam, Pixie Dust (innate), and Terrorize.
 
-use bota_core::heroes::dark_willow::data::DARK_WILLOW_PIXIE_DUST;
+use bota_core::heroes::dark_willow::data::DARK_WILLOW_PIXIE_DUST_V;
 use bota_core::{
     Control, Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards,
     point_ahead, rules,
@@ -160,13 +160,16 @@ impl World {
                 mods.active()
                     .any(|held| held.kind.effect_id() == EffectId::SHADOW_REALM_BUFF)
             });
+        let data = &DARK_WILLOW_PIXIE_DUST_V;
         let (hp, mana) = if empowered {
-            ("hp_regen_amp_out_of_world", "mana_regen_amp_out_of_world")
+            (
+                &data.hp_regen_amp_out_of_world,
+                &data.mana_regen_amp_out_of_world,
+            )
         } else {
-            ("hp_regen_amp", "mana_regen_amp")
+            (&data.hp_regen_amp, &data.mana_regen_amp)
         };
-        let data = &DARK_WILLOW_PIXIE_DUST;
-        (data.value(hp).at(0).int(), data.value(mana).at(0).int())
+        (hp.at(0).int(), mana.at(0).int())
     }
 
     #[allow(clippy::too_many_arguments)]

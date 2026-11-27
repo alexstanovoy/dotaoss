@@ -164,7 +164,7 @@ pub const POLICY: Policy = Policy {
         ),
         (
             "ItemContributesToNetWorthWhenDropped",
-            Fate::LeftOut(Reason::Presentation),
+            Fate::LeftOut(Reason::Unmodelled),
         ),
         ("ItemDeclarations", Fate::LeftOut(Reason::Presentation)),
         ("ItemDisassembleRule", Fate::LeftOut(Reason::Unmodelled)),

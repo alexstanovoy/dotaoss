@@ -190,13 +190,13 @@ impl World {
         {
             return false;
         }
-        let data = &bota_core::heroes::obsidian_destroyer::data::OBSIDIAN_DESTROYER_OBJURGATION;
+        let data = &bota_core::heroes::obsidian_destroyer::data::OBSIDIAN_DESTROYER_OBJURGATION_V;
         let rank = usize::from(hit.level - 1);
-        let value = |key| {
-            data.value(key)
+        let value = |held: &bota_core::Lv| {
+            held.value
                 .talented_at_rank(rank, |bonus| bonus == "special_bonus_scepter")
         };
-        let threshold = value("automatic_trigger_threshold").trunc();
+        let threshold = value(&data.automatic_trigger_threshold).trunc();
         if i64::from(hp_after.raw) * 100 >= i64::from(stats.max_hp.raw) * i64::from(threshold) {
             return false;
         }
@@ -213,8 +213,8 @@ impl World {
         if !scepter {
             return false;
         }
-        let amount = value("barrier_flat").trunc()
-            + stats.max_mana.to_int() * value("mana_to_barrier").trunc() / 100;
+        let amount = value(&data.barrier_flat).trunc()
+            + stats.max_mana.to_int() * value(&data.mana_to_barrier).trunc() / 100;
         if let Some(modifiers) = hit.modifiers {
             modifiers.put(Modifier::new(
                 ModifierKind::Barrier {
@@ -225,7 +225,7 @@ impl World {
                 },
                 Some(unit),
                 Some(Inflictor::Ability(AbilityId::OBJURGATION)),
-                Some(value("barrier_duration").secs().ticks()),
+                Some(value(&data.barrier_duration).secs().ticks()),
             ));
         }
         hit.cooldowns.retain(|&(on, _)| on != unit);
@@ -235,7 +235,7 @@ impl World {
         hit.cooldowns.push((
             unit,
             hit.tick
-                .saturating_add(value("automatic_trigger_cd").secs().ticks()),
+                .saturating_add(value(&data.automatic_trigger_cd).secs().ticks()),
         ));
         true
     }
@@ -853,16 +853,16 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                         tgt_t.facing,
                         bota_core::facing_towards(tgt_t.pos, src_pos),
                     );
+                    let bulwark = &bota_core::heroes::mars::data::MARS_BULWARK_V;
                     let key = if gap <= super::mars::BULWARK_FRONT_HALF_BRADS {
-                        Some("physical_damage_reduction")
+                        Some(&bulwark.physical_damage_reduction)
                     } else if gap <= super::mars::BULWARK_SIDE_HALF_BRADS {
-                        Some("physical_damage_reduction_side")
+                        Some(&bulwark.physical_damage_reduction_side)
                     } else {
                         None
                     };
                     key.map_or(0, |k| {
-                        bota_core::heroes::mars::BULWARK_DATA
-                            .value(k)
+                        k.value
                             .talented(lvl, |b| book.has_talent_key(b))
                             .int()
                             .clamp(0, 100) as u8
@@ -1314,15 +1314,20 @@ fn bristleback_reduction(
             bota_core::facing_towards(tgt_t.pos, src_pos),
         );
         let key = if gap_from_rear <= super::bristleback::BRISTLEBACK_BACK_HALF_BRADS {
-            Some("back_damage_reduction")
+            Some(
+                &bota_core::heroes::bristleback::data::BRISTLEBACK_BRISTLEBACK_V
+                    .back_damage_reduction,
+            )
         } else if gap_from_rear <= super::bristleback::BRISTLEBACK_SIDE_HALF_BRADS {
-            Some("side_damage_reduction")
+            Some(
+                &bota_core::heroes::bristleback::data::BRISTLEBACK_BRISTLEBACK_V
+                    .side_damage_reduction,
+            )
         } else {
             None
         };
         key.map_or(0, |k| {
-            bota_core::heroes::bristleback::BRISTLEBACK_DATA
-                .value(k)
+            k.value
                 .talented(lvl, |b| book.has_talent_key(b))
                 .int()
                 .clamp(0, 100) as u8

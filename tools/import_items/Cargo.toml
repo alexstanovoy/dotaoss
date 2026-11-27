@@ -12,3 +12,10 @@ description = "Writes bota_core's item and hero data from the scripts of a local
 [dependencies]
 heatel = { path = "../../../heatel", default-features = false }
 import_common = { path = "../import_common" }
+
+# The repository's test profile (its root `Cargo.toml` says why): release's optimisation with
+# debug assertions and overflow checks.
+[profile.test-release]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true

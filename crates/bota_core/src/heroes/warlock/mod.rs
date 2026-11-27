@@ -15,22 +15,14 @@ use crate::{
 pub const WARLOCK: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_WARLOCK, 300);
 
 const fn golem_unit(level: usize, scepter: bool) -> UnitDef {
-    let hp = data::WARLOCK_RAIN_OF_CHAOS
-        .value(if scepter {
-            "golem_hp_scepter"
-        } else {
-            "golem_hp"
-        })
-        .at(level)
-        .int();
-    let dmg = data::WARLOCK_RAIN_OF_CHAOS
-        .value(if scepter {
-            "golem_dmg_scepter"
-        } else {
-            "golem_dmg"
-        })
-        .at(level)
-        .int();
+    let golem = &data::WARLOCK_RAIN_OF_CHAOS_V;
+    let (hp, dmg) = if scepter {
+        (&golem.golem_hp_scepter, &golem.golem_dmg_scepter)
+    } else {
+        (&golem.golem_hp, &golem.golem_dmg)
+    };
+    let hp = hp.at(level).int();
+    let dmg = dmg.at(level).int();
     let armor = data::WARLOCK_RAIN_OF_CHAOS
         .value("golem_armor")
         .at(level)
