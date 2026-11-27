@@ -1,20 +1,20 @@
-//! Runtime mechanics for Dota 7.42 Tier 1–4 Neutral Artifacts (Wave F4b).
+//! Active and passive neutral artifact mechanics.
 //!
-//! Uses existing generic server primitives (Push, TrackingProjectile, Modifiers, Hits,
-//! Illusion spawning) with zero new wire IDs or `ModifierKind` variants.
+//! Uses existing push, projectile, modifier, hit, and illusion primitives with zero new wire IDs
+//! or `ModifierKind` variants.
 
 use bota_core::{
-    Control, ItemPotency, ModifierKind, clamp_to_map, item_def, kind_def, point_ahead, rules,
+    Control, ItemDef, ItemPotency, ModifierKind, clamp_to_map, item_def, point_ahead, rules,
     ticks_of_ms,
 };
 use bota_proto::{
     Angle, DamageKind, EffectId, Fixed, Inflictor, ItemId, SlotId, Target, Team, UnitKind, Vec2,
 };
 
-use crate::engine::{Fnv, Specimen, StateHash};
+use crate::engine::{Fnv, Specimen, StateHash, state_hash};
 use crate::game::{
-    Dispel, DispelPower, Entity, GoldPool, Illusion, Landed, Modifier, PseudoRandom, Purpose, Push,
-    PushPhase, World, wire_id,
+    Dispel, DispelPower, Entity, GoldPool, Illusion, ItemStack, Landed, Modifier, PseudoRandom,
+    Purpose, Push, PushPhase, World, wire_id,
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
@@ -64,86 +64,119 @@ pub const MAX_SPELLSLINGERS: usize = 64;
 /// Maximum concurrent Prophet's Pendulum delayed pools across a match (bounded DoS cap).
 pub const MAX_PENDULUMS: usize = 64;
 
-/// Ground healing aura zone created by Seeds of Serenity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
-pub struct SeedsZone {
-    pub owner: Entity,
-    pub team: Team,
-    pub at: Vec2,
-    pub radius: i32,
-    pub regen_flat: i32,
-    pub regen_pct: i32,
-    pub ticks_left: u32,
+// Declare each row's fields in their fingerprint order.
+macro_rules! neutral_row {
+    ($($(#[$doc:meta])* $vis:vis struct $name:ident {
+        $($field_vis:vis $field:ident: $ty:ty,)+
+    })+) => {$(
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        $vis struct $name {
+            $($field_vis $field: $ty,)+
+        }
+        state_hash!($name { $($field),+ });
+    )+};
 }
 
-/// Passive recharging barrier for Safety Bubble.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
-pub struct SafetyBubbleState {
-    pub entity: Entity,
-    pub left: i32,
-    pub restore_at: u32,
+neutral_row! {
+    /// Ground healing aura zone created by Seeds of Serenity.
+    pub struct SeedsZone {
+        pub owner: Entity,
+        pub team: Team,
+        pub at: Vec2,
+        pub radius: i32,
+        pub regen_flat: i32,
+        pub regen_pct: i32,
+        pub ticks_left: u32,
+    }
+
+    /// Passive recharging barrier for Safety Bubble.
+    pub struct SafetyBubbleState {
+        pub entity: Entity,
+        pub left: i32,
+        pub restore_at: u32,
+    }
+
+    struct PulseClock {
+        interval: u32,
+        next_tick: u32,
+        pulses_left: u8,
+    }
+
+    /// Periodic mana restore tick for Spellslinger.
+    pub struct SpellslingerBuff {
+        pub entity: Entity,
+        pub mana_per_pulse: i32,
+        clock: PulseClock,
+    }
+
+    /// Delayed damage pool for Prophet's Pendulum.
+    pub struct PendulumPool {
+        pub entity: Entity,
+        pub remaining: i32,
+        pub per_pulse: i32,
+        clock: PulseClock,
+    }
+
+    /// Attack hit counter for Vile Phial (4 hits within 10s -> 5s poison).
+    pub struct VilePhialCounter {
+        pub attacker: Entity,
+        pub target: Entity,
+        pub hits: u8,
+        pub expires_at: u32,
+    }
+
+    /// Active periodic damage debuff for Vile Phial or Jidi Pollen Bag.
+    pub struct NeutralDot {
+        pub source: Entity,
+        pub target: Entity,
+        pub item: ItemId,
+        pub damage: i32,
+        clock: PulseClock,
+        pub damage_amp_bp: i32,
+    }
+
+    /// Damage accumulator for Rattlecage or Conjurer's Catalyst.
+    pub struct DamageAccum {
+        pub entity: Entity,
+        pub accum: i32,
+        pub reset_at: u32,
+        pub ready_at: u32,
+    }
+
+    /// Delayed meteor landing for Fallen Sky.
+    pub struct FallenSkyDrop {
+        pub caster: Entity,
+        pub team: Team,
+        pub at: Vec2,
+        pub land_tick: u32,
+        pub amp_bp: i32,
+    }
 }
 
-/// Periodic mana restore tick for Spellslinger.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
-pub struct SpellslingerBuff {
-    pub entity: Entity,
-    pub mana_per_pulse: i32,
-    pub interval: u32,
-    pub next_tick: u32,
-    pub pulses_left: u8,
-}
+impl PulseClock {
+    fn new(now: u32, duration: u32, interval: u32) -> Self {
+        debug_assert!(interval > 0);
+        let pulses_left = (duration / interval).clamp(1, u32::from(u8::MAX)) as u8;
+        Self {
+            interval,
+            next_tick: now + interval,
+            pulses_left,
+        }
+    }
 
-/// Delayed damage pool for Prophet's Pendulum.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
-pub struct PendulumPool {
-    pub entity: Entity,
-    pub remaining: i32,
-    pub per_pulse: i32,
-    pub interval: u32,
-    pub next_tick: u32,
-    pub pulses_left: u8,
-}
+    fn advance(&mut self, now: u32) -> bool {
+        if now < self.next_tick {
+            return false;
+        }
+        self.pulses_left = self.pulses_left.saturating_sub(1);
+        self.next_tick = now + self.interval;
+        true
+    }
 
-/// Attack hit counter for Vile Phial (4 hits within 10s -> 5s poison).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
-pub struct VilePhialCounter {
-    pub attacker: Entity,
-    pub target: Entity,
-    pub hits: u8,
-    pub expires_at: u32,
-}
-
-/// Active periodic damage debuff for Vile Phial or Jidi Pollen Bag.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
-pub struct NeutralDot {
-    pub source: Entity,
-    pub target: Entity,
-    pub item: ItemId,
-    pub damage: i32,
-    pub interval: u32,
-    pub next_tick: u32,
-    pub pulses_left: u8,
-    pub damage_amp_bp: i32,
-}
-
-/// Damage accumulator for Rattlecage or Conjurer's Catalyst.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
-pub struct DamageAccum {
-    pub entity: Entity,
-    pub accum: i32,
-    pub reset_at: u32,
-    pub ready_at: u32,
-}
-
-/// Delayed meteor landing for Fallen Sky.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
-pub struct FallenSkyDrop {
-    pub caster: Entity,
-    pub team: Team,
-    pub at: Vec2,
-    pub land_tick: u32,
-    pub amp_bp: i32,
+    fn running(self) -> bool {
+        self.pulses_left > 0
+    }
 }
 
 /// World-level runtime state for Wave F4b neutral artifacts.
@@ -169,117 +202,109 @@ pub struct NeutralItemsState {
     pub trample_next: Vec<(Entity, u32)>,
 }
 
+// The neutral extension predates the general Vec hash and uses 32-bit counts.
+fn hash_entries<T: StateHash>(entries: &[T], fnv: &mut Fnv) {
+    fnv.u32(entries.len() as u32);
+    for entry in entries {
+        entry.state_hash(fnv);
+    }
+}
+
+fn push_bounded<T>(entries: &mut Vec<T>, limit: usize, entry: T) {
+    if entries.len() >= limit {
+        entries.remove(0);
+    }
+    entries.push(entry);
+}
+
+impl DamageAccum {
+    fn add(
+        entries: &mut Vec<Self>,
+        entity: Entity,
+        amount: i32,
+        def: &ItemDef,
+        now: u32,
+        reset_ticks: u32,
+        cooldown: u32,
+    ) -> bool {
+        let entry = if let Some(entry) = entries.iter_mut().find(|e| e.entity == entity) {
+            entry
+        } else {
+            entries.push(Self {
+                entity,
+                accum: 0,
+                reset_at: 0,
+                ready_at: 0,
+            });
+            entries.last_mut().expect("just pushed")
+        };
+        entry.accum = entry.accum.saturating_add(amount);
+        entry.reset_at = now + reset_ticks;
+        let threshold = def.value_int("damage_threshold").max(1);
+        if entry.accum < threshold || (cooldown != 0 && now < entry.ready_at) {
+            return false;
+        }
+        entry.accum -= threshold;
+        if cooldown != 0 {
+            entry.ready_at = now + cooldown;
+        }
+        true
+    }
+}
+
+impl NeutralItemsState {
+    fn insert_dot(&mut self, dot: NeutralDot) {
+        self.dots
+            .retain(|d| d.target != dot.target || d.item != dot.item);
+        push_bounded(&mut self.dots, MAX_NEUTRAL_DOTS, dot);
+    }
+
+    fn ensure_safety_bubble(
+        &mut self,
+        entity: Entity,
+        shield: i32,
+        now: u32,
+    ) -> &mut SafetyBubbleState {
+        let index = self
+            .safety_bubbles
+            .iter()
+            .position(|b| b.entity == entity)
+            .unwrap_or_else(|| {
+                let index = self.safety_bubbles.len();
+                self.safety_bubbles.push(SafetyBubbleState {
+                    entity,
+                    left: shield,
+                    restore_at: now,
+                });
+                index
+            });
+        &mut self.safety_bubbles[index]
+    }
+
+    fn safety_bubble_mut(&mut self, entity: Entity) -> Option<&mut SafetyBubbleState> {
+        self.safety_bubbles.iter_mut().find(|b| b.entity == entity)
+    }
+}
+
 impl StateHash for NeutralItemsState {
     fn state_hash(&self, fnv: &mut Fnv) {
-        if self.seeds_zones.is_empty()
-            && self.safety_bubbles.is_empty()
-            && self.spellslingers.is_empty()
-            && self.pendulums.is_empty()
-            && self.vile_counters.is_empty()
-            && self.dots.is_empty()
-            && self.rattlecages.is_empty()
-            && self.catalysts.is_empty()
-            && self.fallen_skies.is_empty()
-            && self.broken_regalia.is_empty()
-            && self.curio_boost.is_empty()
-            && self.red_ledger_marks.is_empty()
-            && self.trample_next.is_empty()
-        {
+        if *self == Self::default() {
             return;
         }
         fnv.u8(0xEA);
-        fnv.u32(self.seeds_zones.len() as u32);
-        for z in &self.seeds_zones {
-            z.owner.state_hash(fnv);
-            fnv.team(z.team);
-            z.at.state_hash(fnv);
-            fnv.i32(z.radius);
-            fnv.i32(z.regen_flat);
-            fnv.i32(z.regen_pct);
-            fnv.u32(z.ticks_left);
-        }
-        fnv.u32(self.safety_bubbles.len() as u32);
-        for b in &self.safety_bubbles {
-            b.entity.state_hash(fnv);
-            fnv.i32(b.left);
-            fnv.u32(b.restore_at);
-        }
-        fnv.u32(self.spellslingers.len() as u32);
-        for s in &self.spellslingers {
-            s.entity.state_hash(fnv);
-            fnv.i32(s.mana_per_pulse);
-            fnv.u32(s.interval);
-            fnv.u32(s.next_tick);
-            fnv.u8(s.pulses_left);
-        }
-        fnv.u32(self.pendulums.len() as u32);
-        for p in &self.pendulums {
-            p.entity.state_hash(fnv);
-            fnv.i32(p.remaining);
-            fnv.i32(p.per_pulse);
-            fnv.u32(p.interval);
-            fnv.u32(p.next_tick);
-            fnv.u8(p.pulses_left);
-        }
-        fnv.u32(self.vile_counters.len() as u32);
-        for v in &self.vile_counters {
-            v.attacker.state_hash(fnv);
-            v.target.state_hash(fnv);
-            fnv.u8(v.hits);
-            fnv.u32(v.expires_at);
-        }
-        fnv.u32(self.dots.len() as u32);
-        for d in &self.dots {
-            d.source.state_hash(fnv);
-            d.target.state_hash(fnv);
-            d.item.0.state_hash(fnv);
-            fnv.i32(d.damage);
-            fnv.u32(d.interval);
-            fnv.u32(d.next_tick);
-            fnv.u8(d.pulses_left);
-            fnv.i32(d.damage_amp_bp);
-        }
-        fnv.u32(self.rattlecages.len() as u32);
-        for r in &self.rattlecages {
-            r.entity.state_hash(fnv);
-            fnv.i32(r.accum);
-            fnv.u32(r.reset_at);
-            fnv.u32(r.ready_at);
-        }
-        fnv.u32(self.catalysts.len() as u32);
-        for c in &self.catalysts {
-            c.entity.state_hash(fnv);
-            fnv.i32(c.accum);
-            fnv.u32(c.reset_at);
-            fnv.u32(c.ready_at);
-        }
-        fnv.u32(self.fallen_skies.len() as u32);
-        for f in &self.fallen_skies {
-            f.caster.state_hash(fnv);
-            fnv.team(f.team);
-            f.at.state_hash(fnv);
-            fnv.u32(f.land_tick);
-            fnv.i32(f.amp_bp);
-        }
-        fnv.u32(self.broken_regalia.len() as u32);
-        for &e in &self.broken_regalia {
-            e.state_hash(fnv);
-        }
-        fnv.u32(self.curio_boost.len() as u32);
-        for &(slot, pct) in &self.curio_boost {
-            fnv.u8(slot.0);
-            fnv.i32(pct);
-        }
-        fnv.u32(self.red_ledger_marks.len() as u32);
-        for &(slot, target) in &self.red_ledger_marks {
-            fnv.u8(slot.0);
-            target.state_hash(fnv);
-        }
-        fnv.u32(self.trample_next.len() as u32);
-        for &(e, t) in &self.trample_next {
-            e.state_hash(fnv);
-            fnv.u32(t);
-        }
+        hash_entries(&self.seeds_zones, fnv);
+        hash_entries(&self.safety_bubbles, fnv);
+        hash_entries(&self.spellslingers, fnv);
+        hash_entries(&self.pendulums, fnv);
+        hash_entries(&self.vile_counters, fnv);
+        hash_entries(&self.dots, fnv);
+        hash_entries(&self.rattlecages, fnv);
+        hash_entries(&self.catalysts, fnv);
+        hash_entries(&self.fallen_skies, fnv);
+        hash_entries(&self.broken_regalia, fnv);
+        hash_entries(&self.curio_boost, fnv);
+        hash_entries(&self.red_ledger_marks, fnv);
+        hash_entries(&self.trample_next, fnv);
     }
 }
 
@@ -410,7 +435,7 @@ impl World {
         }
     }
 
-    /// Clears seat-scoped neutral artifact runtime entries (`curio_boost`, `red_ledger_marks`).
+    /// Clears Curio boosts and Red Ledger marks so a reused slot starts clean.
     pub(crate) fn clear_neutral_items_rt_slot(&mut self, slot: SlotId) {
         self.neutral_items_rt
             .curio_boost
@@ -450,18 +475,15 @@ impl World {
         }
     }
 
-    /// Returns the carrier's equipped neutral artifact ID, if alive and not an illusion.
+    /// Returns the equipped artifact ID for a non-illusion carrier.
     fn equipped_neutral_artifact(&self, entity: Entity) -> Option<ItemId> {
         if self.wears_illusion(entity) {
             return None;
         }
-        self.inventory
-            .get(entity)
-            .and_then(|bag| bag.neutral.as_ref())
-            .map(|n| n.artifact.id)
+        self.neutral_artifact(entity).map(|item| item.id)
     }
 
-    /// Dispatches `UseSpec::NeutralActive` by `ItemId`.
+    /// Dispatches `UseSpec::NeutralActive`. A shielded cast still counts as a successful use.
     pub(crate) fn use_neutral_active(
         &mut self,
         user: Entity,
@@ -469,35 +491,65 @@ impl World {
         target: Target,
         reach: i32,
     ) -> bool {
+        let Some(def) = item_def(item) else {
+            return false;
+        };
         match item {
-            POGO_STICK => self.use_pogo_stick(user, item),
-            RED_LEDGER => self.use_red_ledger(user),
-            FORAGERS_KIT => self.use_foragers_kit(user),
-            SEEDS_OF_SERENITY => self.use_seeds_of_serenity(user, target, reach),
-            MANA_DRAUGHT => self.use_mana_draught(user, item, target, reach),
-            PSYCHIC_HEADBAND => self.use_psychic_headband(user, item, target, reach),
-            JIDI_POLLEN_BAG => self.use_jidi_pollen_bag(user, item),
-            BRICK => self.use_brick(user, item, target, reach),
-            FLICKER => self.use_flicker(user),
-            FALLEN_SKY => self.use_fallen_sky(user, target, reach),
+            POGO_STICK => self.use_pogo_stick(user, def).is_some(),
+            RED_LEDGER => self.use_red_ledger(user).is_some(),
+            FORAGERS_KIT => self.seat_of(user).is_some(),
+            SEEDS_OF_SERENITY => self
+                .use_seeds_of_serenity(user, def, target, reach)
+                .is_some(),
+            MANA_DRAUGHT => self.use_mana_draught(user, def, target, reach).is_some(),
+            PSYCHIC_HEADBAND => {
+                self.cast_on_neutral_enemy(user, def, target, reach, Self::push_headband_target)
+            }
+            BRICK => self.cast_on_neutral_enemy(user, def, target, reach, Self::hit_brick_target),
+            JIDI_POLLEN_BAG => self.use_jidi_pollen_bag(user, def).is_some(),
+            FLICKER => self.use_flicker(user, def).is_some(),
+            FALLEN_SKY => self.use_fallen_sky(user, def, target, reach).is_some(),
             HEAVY_BLADE => self.use_heavy_blade(user, item, target, reach),
-            RIFTSHADOW_PRISM => self.use_riftshadow_prism(user),
+            RIFTSHADOW_PRISM => self.use_riftshadow_prism(user, def).is_some(),
             _ => false,
         }
     }
 
-    // ── Tier 1 Actives ───────────────────────────────────────────────────────
+    fn neutral_artifact(&self, entity: Entity) -> Option<&ItemStack> {
+        self.inventory
+            .get(entity)?
+            .neutral
+            .as_ref()
+            .map(|slot| &slot.artifact)
+    }
 
-    fn use_pogo_stick(&mut self, user: Entity, item: ItemId) -> bool {
-        let (Some(def), Some(from), Some(team)) = (
-            item_def(item),
-            self.transform.get(user).copied(),
-            self.team.get(user).copied(),
-        ) else {
-            return false;
-        };
+    fn neutral_ready(&self, entity: Entity) -> bool {
+        self.neutral_artifact(entity)
+            .is_some_and(|item| item.cooldown == 0)
+    }
+
+    fn spend_neutral_cooldown(&mut self, entity: Entity, item: ItemId) {
+        let cooldown = self.item_cooldown(entity, item);
+        if let Some(slot) = self
+            .inventory
+            .get_mut(entity)
+            .and_then(|b| b.neutral.as_mut())
+        {
+            slot.artifact.cooldown = cooldown;
+        }
+    }
+
+    fn neutral_carriers(&self, item: ItemId) -> impl Iterator<Item = Entity> + '_ {
+        self.entities.iter().filter(move |&entity| {
+            self.alive(entity) && self.equipped_neutral_artifact(entity) == Some(item)
+        })
+    }
+
+    fn use_pogo_stick(&mut self, user: Entity, def: &ItemDef) -> Option<()> {
+        let from = *self.transform.get(user)?;
+        let team = *self.team.get(user)?;
         if self.push.contains(user) {
-            return false;
+            return None;
         }
         let dist = def.value_int("leap_distance").max(1);
         let speed = def.value_int("leap_speed").max(1);
@@ -508,7 +560,7 @@ impl World {
             user,
             Push {
                 source: user,
-                inflictor: Inflictor::Item(item),
+                inflictor: Inflictor::Item(def.id),
                 team,
                 aim,
                 speed: Fixed::ZERO,
@@ -526,16 +578,12 @@ impl World {
             },
         );
         self.forget_walk(user);
-        true
+        Some(())
     }
 
-    fn use_red_ledger(&mut self, user: Entity) -> bool {
-        let (Some(slot), Some(side)) =
-            (self.owner.get(user).copied(), self.team.get(user).copied())
-        else {
-            return false;
-        };
-        // Mark the highest-level enemy hero (cycling if already marked).
+    fn use_red_ledger(&mut self, user: Entity) -> Option<()> {
+        let slot = *self.owner.get(user)?;
+        let side = *self.team.get(user)?;
         let mut enemies: Vec<(u8, Entity)> = self
             .seats
             .iter()
@@ -546,37 +594,19 @@ impl World {
                 Some((lvl, hero))
             })
             .collect();
-        if enemies.is_empty() {
-            return false;
-        }
         enemies.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-        let prev = self
-            .neutral_items_rt
-            .red_ledger_marks
-            .iter()
-            .find(|(s, _)| *s == slot)
-            .map(|(_, e)| *e);
-        let chosen = if enemies.len() > 1 && prev == Some(enemies[0].1) {
-            enemies[1].1
+        let first = enemies.first()?.1;
+        let marks = &mut self.neutral_items_rt.red_ledger_marks;
+        if let Some((_, marked)) = marks.iter_mut().find(|(held, _)| *held == slot) {
+            *marked = if *marked == first {
+                enemies.get(1).map_or(first, |&(_, second)| second)
+            } else {
+                first
+            };
         } else {
-            enemies[0].1
-        };
-        if let Some(entry) = self
-            .neutral_items_rt
-            .red_ledger_marks
-            .iter_mut()
-            .find(|(s, _)| *s == slot)
-        {
-            entry.1 = chosen;
-        } else {
-            self.neutral_items_rt.red_ledger_marks.push((slot, chosen));
+            marks.push((slot, first));
         }
-        true
-    }
-
-    fn use_foragers_kit(&mut self, user: Entity) -> bool {
-        // Channel starts here; gold is awarded on channel completion in `complete_foragers_kit`.
-        self.seat_of(user).is_some()
+        Some(())
     }
 
     fn complete_foragers_kit(&mut self, user: Entity) {
@@ -590,25 +620,27 @@ impl World {
         }
     }
 
-    fn use_seeds_of_serenity(&mut self, user: Entity, target: Target, reach: i32) -> bool {
-        let (Some(def), Some(from), Some(team), Target::Pos(at)) = (
-            item_def(SEEDS_OF_SERENITY),
-            self.pos(user),
-            self.team.get(user).copied(),
-            target,
-        ) else {
-            return false;
+    fn neutral_point(&self, user: Entity, target: Target, reach: i32) -> Option<(Vec2, Team)> {
+        let Target::Pos(at) = target else {
+            return None;
         };
         let at = clamp_to_map(at);
-        if !from.within(at, rules::units(reach)) {
-            return false;
-        }
+        let from = self.pos(user)?;
+        let team = *self.team.get(user)?;
+        from.within(at, rules::units(reach)).then_some((at, team))
+    }
+
+    fn use_seeds_of_serenity(
+        &mut self,
+        user: Entity,
+        def: &ItemDef,
+        target: Target,
+        reach: i32,
+    ) -> Option<()> {
+        let (at, team) = self.neutral_point(user, target, reach)?;
         let radius = self.widened_of(user, def.value_int("radius")).to_int();
         let duration = def.value_ticks("duration").max(1);
-        if self.neutral_items_rt.seeds_zones.len() >= MAX_SEEDS_ZONES {
-            self.neutral_items_rt.seeds_zones.remove(0);
-        }
-        self.neutral_items_rt.seeds_zones.push(SeedsZone {
+        let entry = SeedsZone {
             owner: user,
             team,
             at,
@@ -616,28 +648,77 @@ impl World {
             regen_flat: def.value_int("aura_health_regen"),
             regen_pct: def.value_int("aura_health_regen_pct"),
             ticks_left: duration,
-        });
-        true
+        };
+        push_bounded(
+            &mut self.neutral_items_rt.seeds_zones,
+            MAX_SEEDS_ZONES,
+            entry,
+        );
+        Some(())
     }
 
-    // ── Tier 2 Actives ───────────────────────────────────────────────────────
+    fn neutral_modifier(
+        &mut self,
+        source: Entity,
+        target: Entity,
+        item: ItemId,
+        kind: ModifierKind,
+        ticks: u32,
+    ) {
+        self.put_modifier(
+            target,
+            Modifier::new(kind, Some(source), Some(Inflictor::Item(item)), Some(ticks)),
+        );
+    }
 
-    fn use_mana_draught(&mut self, user: Entity, item: ItemId, target: Target, reach: i32) -> bool {
-        let Some(def) = item_def(item) else {
-            return false;
-        };
+    fn neutral_magic_hit(
+        &mut self,
+        source: Entity,
+        item: ItemId,
+        target: Entity,
+        damage: i32,
+        amp_bp: i32,
+    ) {
+        if matches!(item, RATTLECAGE | CONJURERS_CATALYST) {
+            if damage > 0 {
+                self.hits.push_back(
+                    crate::game::Hit::spell(
+                        Some(source),
+                        Some(Inflictor::Item(item)),
+                        target,
+                        damage,
+                        DamageKind::Magical,
+                        amp_bp,
+                    )
+                    .with_reactive()
+                    .with_pierces_immunity(true),
+                );
+            }
+        } else {
+            self.push_item_spell_hit(source, item, target, damage, DamageKind::Magical, amp_bp);
+        }
+    }
+
+    fn use_mana_draught(
+        &mut self,
+        user: Entity,
+        def: &ItemDef,
+        target: Target,
+        reach: i32,
+    ) -> Option<()> {
         let on = match target {
-            Target::Unit(wire) => match self.of_wire(wire) {
-                Some(u) if self.alive(u) && self.team.get(u) == self.team.get(user) => {
-                    if u != user && !self.within_reach(user, u, rules::units(reach)) {
-                        return false;
-                    }
-                    u
+            Target::Unit(wire) => {
+                let on = self.of_wire(wire)?;
+                if !self.alive(on)
+                    || self.team.get(on) != self.team.get(user)
+                    || (on != user && !self.within_reach(user, on, rules::units(reach)))
+                {
+                    return None;
                 }
-                _ => return false,
-            },
+                on
+            }
             Target::None | Target::Pos(_) => user,
-            Target::Vector { .. } | Target::VectorUnit { .. } => return false,
+            Target::Vector { .. } | Target::VectorUnit { .. } => return None,
         };
         let max_mana = self.stats.get(on).map_or(0, |s| s.max_mana.to_int().max(0));
         let mult = self.neutral_potency_mult(user);
@@ -646,197 +727,154 @@ impl World {
         let total = flat + max_mana * pct / 100;
         let ticks = def.value_ticks("heal_duration").max(1);
         let per_tick = bota_core::mend_per_tick(total, ticks);
-        self.put_modifier(
+        self.neutral_modifier(
+            user,
             on,
-            Modifier::new(
-                ModifierKind::Clarity {
-                    per_tick,
-                    breaks: false,
-                },
-                Some(user),
-                Some(Inflictor::Item(item)),
-                Some(ticks),
-            ),
+            def.id,
+            ModifierKind::Clarity {
+                per_tick,
+                breaks: false,
+            },
+            ticks,
         );
-        true
+        Some(())
     }
 
-    fn use_psychic_headband(
-        &mut self,
-        user: Entity,
-        item: ItemId,
-        target: Target,
-        reach: i32,
-    ) -> bool {
-        let (Some(def), Target::Unit(wire)) = (item_def(item), target) else {
-            return false;
+    fn neutral_enemy_target(&self, user: Entity, target: Target, reach: i32) -> Option<Entity> {
+        let Target::Unit(wire) = target else {
+            return None;
         };
-        let Some(on) = self.of_wire(wire).filter(|&u| self.living_unit(u)) else {
-            return false;
-        };
-        let (Some(u_side), Some(t_side)) =
-            (self.team.get(user).copied(), self.team.get(on).copied())
-        else {
-            return false;
-        };
-        if u_side == t_side
-            || self
+        let on = self.of_wire(wire)?;
+        let user_team = self.team.get(user)?;
+        let target_team = self.team.get(on)?;
+        (user_team != target_team
+            && self.living_unit(on)
+            && self
                 .stats
                 .get(on)
-                .is_none_or(|s| s.invulnerable || s.spell_immune)
-        {
+                .is_some_and(|s| !s.invulnerable && !s.spell_immune)
+            && (self.item_wave_c.reflecting
+                || (self.can_see_of(user, on) && self.within_reach(user, on, rules::units(reach)))))
+        .then_some(on)
+    }
+
+    fn cast_on_neutral_enemy(
+        &mut self,
+        user: Entity,
+        def: &ItemDef,
+        target: Target,
+        reach: i32,
+        apply: fn(&mut Self, Entity, Entity, &ItemDef) -> bool,
+    ) -> bool {
+        let Some(on) = self.neutral_enemy_target(user, target, reach) else {
             return false;
-        }
-        if !self.item_wave_c.reflecting
-            && (!self.can_see_of(user, on) || !self.within_reach(user, on, rules::units(reach)))
-        {
-            return false;
-        }
-        if self.check_item_spell_shield(user, on, item) {
-            return true;
-        }
+        };
+        self.check_item_spell_shield(user, on, def.id) || apply(self, user, on, def)
+    }
+
+    fn push_headband_target(&mut self, user: Entity, on: Entity, def: &ItemDef) -> bool {
         let (Some(u_pos), Some(t_pos)) = (self.pos(user), self.pos(on)) else {
             return false;
         };
         let dir = super::cast_helpers::unit_dir_or_facing(u_pos, t_pos, self.facing_of(user));
         let push_len = def.value_int("push_length").max(1);
         let push_ticks = def.value_ticks("push_duration").max(1);
-        self.start_linear_push(user, item, on, Some(dir), push_len, push_ticks)
+        self.start_linear_push(user, def.id, on, Some(dir), push_len, push_ticks)
     }
 
-    fn use_jidi_pollen_bag(&mut self, user: Entity, item: ItemId) -> bool {
-        let (Some(def), Some(at), Some(side)) =
-            (item_def(item), self.pos(user), self.team.get(user).copied())
-        else {
-            return false;
-        };
+    fn use_jidi_pollen_bag(&mut self, user: Entity, def: &ItemDef) -> Option<()> {
+        let (at, side) = (self.pos(user)?, *self.team.get(user)?);
         let radius = self.widened_of(user, def.value_int("debuff_radius"));
         let duration = def.value_ticks("debuff_duration").max(1);
         let interval = def.value_ticks("damage_interval").max(1);
-        let pulses = (duration / interval).clamp(1, u32::from(u8::MAX)) as u8;
         let hp_pct = def.value_int("hp_damage");
         let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
         let enemies = self.area_enemies(at, side, radius, false);
+        if enemies.is_empty() {
+            return Some(());
+        }
+        let clock = PulseClock::new(self.tick, duration, interval);
         for enemy in enemies {
-            self.grant_modifier(user, enemy, (item, def), 0);
+            self.grant_modifier(user, enemy, (def.id, def), 0);
             let max_hp = self
                 .stats
                 .get(enemy)
                 .map_or(0, |s| s.max_hp.to_int().max(0));
-            let per_pulse = (max_hp * hp_pct / 100 / i32::from(pulses)).max(1);
-            self.neutral_items_rt
-                .dots
-                .retain(|d| !(d.target == enemy && d.item == item));
-            if self.neutral_items_rt.dots.len() >= MAX_NEUTRAL_DOTS {
-                self.neutral_items_rt.dots.remove(0);
-            }
-            self.neutral_items_rt.dots.push(NeutralDot {
+            let per_pulse = (max_hp * hp_pct / 100 / i32::from(clock.pulses_left)).max(1);
+            self.neutral_items_rt.insert_dot(NeutralDot {
                 source: user,
                 target: enemy,
-                item,
+                item: def.id,
                 damage: per_pulse,
-                interval,
-                next_tick: self.tick + interval,
-                pulses_left: pulses,
+                clock,
                 damage_amp_bp: amp_bp,
             });
             self.refresh_stats_of(enemy);
         }
-        true
+        Some(())
     }
 
-    fn use_brick(&mut self, user: Entity, item: ItemId, target: Target, reach: i32) -> bool {
-        let (Some(def), Target::Unit(wire)) = (item_def(item), target) else {
-            return false;
-        };
-        let Some(on) = self.of_wire(wire).filter(|&u| self.living_unit(u)) else {
-            return false;
-        };
-        let (Some(u_side), Some(t_side)) =
-            (self.team.get(user).copied(), self.team.get(on).copied())
-        else {
-            return false;
-        };
-        if u_side == t_side
-            || self
-                .stats
-                .get(on)
-                .is_none_or(|s| s.invulnerable || s.spell_immune)
-        {
-            return false;
-        }
-        if !self.item_wave_c.reflecting
-            && (!self.can_see_of(user, on) || !self.within_reach(user, on, rules::units(reach)))
-        {
-            return false;
-        }
-        if self.check_item_spell_shield(user, on, item) {
-            return true;
-        }
+    fn hit_brick_target(&mut self, user: Entity, on: Entity, def: &ItemDef) -> bool {
         // Drain up to `barrier_damage` from active barriers first, then deal `damage` Magical.
         let mult = self.neutral_potency_mult(user);
         let barrier_dmg = def.value_int("barrier_damage").max(0) * mult / 100;
-        if barrier_dmg > 0 {
-            let mut rem = barrier_dmg;
-            if let Some(mods) = self.modifiers.get_mut(on) {
-                for held in mods.0.iter_mut() {
-                    if rem <= 0 {
-                        break;
-                    }
-                    if held.ticks_left == Some(0) {
-                        continue;
-                    }
-                    match &mut held.kind {
-                        ModifierKind::RuneShield { left }
-                        | ModifierKind::ConsecratedBarrier { left, .. }
-                        | ModifierKind::Barrier {
-                            remaining: left, ..
-                        } => {
-                            let take = rem.min((*left).max(0));
-                            *left -= take;
-                            rem -= take;
-                        }
-                        ModifierKind::ItemBuff {
-                            item: b_item,
-                            index,
-                            amount,
-                            ..
-                        } if bota_core::ITEMS[b_item.0 as usize].modifiers[usize::from(*index)]
-                            .barrier
-                            .is_some() =>
-                        {
-                            let take = rem.min((*amount).max(0));
-                            *amount -= take;
-                            rem -= take;
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            if rem > 0
-                && let Some(b) = self
-                    .neutral_items_rt
-                    .safety_bubbles
-                    .iter_mut()
-                    .find(|b| b.entity == on)
-            {
-                let take = rem.min(b.left.max(0));
-                b.left -= take;
-            }
-        }
+        self.drain_neutral_barriers(on, barrier_dmg);
         let dmg = def.value_int("damage").max(0) * mult / 100;
         let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
-        self.push_item_spell_hit(user, item, on, dmg, DamageKind::Magical, amp_bp);
+        self.neutral_magic_hit(user, def.id, on, dmg, amp_bp);
         true
     }
 
-    // ── Tier 4 Actives ───────────────────────────────────────────────────────
+    fn drain_neutral_barriers(&mut self, target: Entity, mut remaining: i32) {
+        if let Some(mods) = self.modifiers.get_mut(target) {
+            for held in mods.0.iter_mut() {
+                if remaining <= 0 {
+                    break;
+                }
+                if held.ticks_left == Some(0) {
+                    continue;
+                }
+                let left = match &mut held.kind {
+                    ModifierKind::RuneShield { left }
+                    | ModifierKind::ConsecratedBarrier { left, .. }
+                    | ModifierKind::Barrier {
+                        remaining: left, ..
+                    } => left,
+                    ModifierKind::ItemBuff {
+                        item,
+                        index,
+                        amount,
+                        ..
+                    } if bota_core::ITEMS[item.0 as usize].modifiers[usize::from(*index)]
+                        .barrier
+                        .is_some() =>
+                    {
+                        amount
+                    }
+                    _ => continue,
+                };
+                let take = remaining.min((*left).max(0));
+                *left -= take;
+                remaining -= take;
+            }
+        }
+        if remaining > 0
+            && let Some(bubble) = self.neutral_items_rt.safety_bubble_mut(target)
+        {
+            bubble.left -= remaining.min(bubble.left.max(0));
+        }
+    }
 
-    fn use_flicker(&mut self, user: Entity) -> bool {
-        let (Some(def), Some(from)) = (item_def(FLICKER), self.pos(user)) else {
-            return false;
-        };
-        // Basic dispel first.
+    fn land_neutral_relocation(&mut self, user: Entity, from: Vec2, aim: Vec2) {
+        if let Some(landing) = self.open_ground_back(user, from, aim)
+            && let Some(transform) = self.transform.get_mut(user)
+        {
+            transform.pos = landing;
+        }
+    }
+
+    fn use_flicker(&mut self, user: Entity, def: &ItemDef) -> Option<()> {
+        let from = self.pos(user)?;
         self.dispel(user, Dispel::Debuffs, DispelPower::Basic);
         let min_r = def.value_int("min_range").max(1);
         let max_r = def.value_int("max_range").max(min_r);
@@ -848,23 +886,23 @@ impl World {
         };
         let aim = clamp_to_map(point_ahead(from, angle, rules::units(dist)));
         self.refresh_stats_of(user);
-        self.open_ground_back(user, from, aim)
-            .is_some_and(|landing| {
-                self.relocate_unit(user, landing, crate::game::RelocateSpec::TELEPORT)
-                    .landing()
-                    .is_some()
-            })
+        let landing = self.open_ground_back(user, from, aim)?;
+        self.relocate_unit(user, landing, crate::game::RelocateSpec::TELEPORT)
+            .landing()
+            .map(|_| ())
     }
 
-    fn use_fallen_sky(&mut self, user: Entity, target: Target, reach: i32) -> bool {
-        let (Some(def), Some(from), Some(team), Target::Pos(at)) = (
-            item_def(FALLEN_SKY),
-            self.pos(user),
-            self.team.get(user).copied(),
-            target,
-        ) else {
-            return false;
+    fn use_fallen_sky(
+        &mut self,
+        user: Entity,
+        def: &ItemDef,
+        target: Target,
+        reach: i32,
+    ) -> Option<()> {
+        let Target::Pos(at) = target else {
+            return None;
         };
+        let (from, team) = (self.pos(user)?, *self.team.get(user)?);
         let aim = clamp_to_map(if from.within(at, rules::units(reach)) {
             at
         } else {
@@ -874,42 +912,30 @@ impl World {
         let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
         // Hide/invulnerable briefly while falling as a meteor (reuses MantaPhase 1.0s invuln).
         self.disjoint_tracking_projectiles(user);
-        self.put_modifier(
-            user,
-            Modifier::new(
-                ModifierKind::MantaPhase,
-                Some(user),
-                Some(Inflictor::Item(FALLEN_SKY)),
-                Some(land_ticks),
-            ),
-        );
-        if self.neutral_items_rt.fallen_skies.len() >= MAX_FALLEN_SKIES {
-            self.neutral_items_rt.fallen_skies.remove(0);
-        }
-        self.neutral_items_rt.fallen_skies.push(FallenSkyDrop {
+        self.neutral_modifier(user, user, FALLEN_SKY, ModifierKind::MantaPhase, land_ticks);
+        let entry = FallenSkyDrop {
             caster: user,
             team,
             at: aim,
             land_tick: self.tick + land_ticks,
             amp_bp,
-        });
+        };
+        push_bounded(
+            &mut self.neutral_items_rt.fallen_skies,
+            MAX_FALLEN_SKIES,
+            entry,
+        );
         self.refresh_stats_of(user);
-        true
+        Some(())
     }
 
     fn use_heavy_blade(&mut self, user: Entity, item: ItemId, target: Target, reach: i32) -> bool {
-        let (Some(def), Some(from), Some(side), Target::Pos(at)) = (
-            item_def(item),
-            self.pos(user),
-            self.team.get(user).copied(),
-            target,
-        ) else {
+        let Some(def) = item_def(item) else {
             return false;
         };
-        let at = clamp_to_map(at);
-        if !from.within(at, rules::units(reach)) {
+        let Some((at, side)) = self.neutral_point(user, target, reach) else {
             return false;
-        }
+        };
         let radius = self.widened_of(user, def.value_int("radius"));
         let mult = def.value_int("damage").max(1);
         let base_atk = self.stats.get(user).map_or(0, |s| s.damage.max(0));
@@ -917,24 +943,16 @@ impl World {
         let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
         let enemies = self.area_enemies(at, side, radius, false);
         for enemy in enemies {
-            self.push_item_spell_hit(user, item, enemy, dmg, DamageKind::Magical, amp_bp);
+            self.neutral_magic_hit(user, def.id, enemy, dmg, amp_bp);
         }
         true
     }
 
-    fn use_riftshadow_prism(&mut self, user: Entity) -> bool {
-        let (Some(def), Some(from)) = (
-            item_def(RIFTSHADOW_PRISM),
-            self.transform.get(user).copied(),
-        ) else {
-            return false;
-        };
-        if self.team.get(user).is_none()
-            || self.owner.get(user).is_none()
-            || self.hero.get(user).is_none()
-        {
-            return false;
-        }
+    fn use_riftshadow_prism(&mut self, user: Entity, def: &ItemDef) -> Option<()> {
+        let from = *self.transform.get(user)?;
+        self.team.get(user)?;
+        self.owner.get(user)?;
+        self.hero.get(user)?;
         // Pay 4% current HP cost (non-lethal).
         let hp_cost_pct = def.value_int("health_cost").clamp(0, 99);
         if hp_cost_pct > 0
@@ -965,10 +983,8 @@ impl World {
             bounty_override: None,
             copy_hp_mana: true,
         })
-        .is_some()
+        .map(drop)
     }
-
-    // ── Per-Tick Runtime Pass ────────────────────────────────────────────────
 
     pub(crate) fn tick_neutral_items_rt(&mut self) {
         self.tick_seeds_zones();
@@ -989,51 +1005,49 @@ impl World {
         self.neutral_items_rt.catalysts.retain(|c| c.reset_at > now);
     }
 
+    fn retain_neutral<T>(
+        &mut self,
+        entries: impl Fn(&mut NeutralItemsState) -> &mut Vec<T>,
+        mut tick: impl FnMut(&mut Self, &mut T) -> bool,
+    ) {
+        let mut held = std::mem::take(entries(&mut self.neutral_items_rt));
+        held.retain_mut(|entry| tick(self, entry));
+        *entries(&mut self.neutral_items_rt) = held;
+    }
+
     fn tick_seeds_zones(&mut self) {
-        if self.neutral_items_rt.seeds_zones.is_empty() {
-            return;
-        }
-        let zones = std::mem::take(&mut self.neutral_items_rt.seeds_zones);
-        let mut kept = Vec::with_capacity(zones.len());
-        let entities: Vec<Entity> = self.entities.iter().collect();
-        for mut z in zones {
-            let reach = rules::units(z.radius);
-            for &unit in &entities {
-                if !self.alive(unit) || self.team.get(unit) != Some(&z.team) {
-                    continue;
+        let mut allies = Vec::new();
+        self.retain_neutral(
+            |rt| &mut rt.seeds_zones,
+            |world, z| {
+                let reach = rules::units(z.radius);
+                allies.extend(world.neutral_area(z.at, reach, |world, unit| {
+                    world.team.get(unit) == Some(&z.team) && !world.structure(unit)
+                }));
+                let flat = Fixed::from_ratio(z.regen_flat, rules::TICKS_PER_SECOND as i32);
+                let pct = Fixed::from_ratio(z.regen_pct, 100);
+                for unit in allies.drain(..) {
+                    let heal = flat
+                        + world
+                            .stats
+                            .get(unit)
+                            .map_or(Fixed::ZERO, |s| s.hp_regen * pct);
+                    if heal > Fixed::ZERO {
+                        super::restoration::heal_from(
+                            Some(z.owner),
+                            unit,
+                            heal,
+                            None,
+                            &world.stats,
+                            &mut world.health,
+                            &mut world.modifiers,
+                        );
+                    }
                 }
-                let Some(kind) = self.kind.get(unit).copied() else {
-                    continue;
-                };
-                if kind_def(kind).structure || matches!(kind, UnitKind::Ward | UnitKind::Courier) {
-                    continue;
-                }
-                if !self.pos(unit).is_some_and(|p| p.within(z.at, reach)) {
-                    continue;
-                }
-                let flat_per_tick = Fixed::from_ratio(z.regen_flat, rules::TICKS_PER_SECOND as i32);
-                let pct_per_tick = self.stats.get(unit).map_or(Fixed::ZERO, |s| {
-                    s.hp_regen * Fixed::from_ratio(z.regen_pct, 100)
-                });
-                let heal = flat_per_tick + pct_per_tick;
-                if heal > Fixed::ZERO {
-                    super::restoration::heal_from(
-                        Some(z.owner),
-                        unit,
-                        heal,
-                        None,
-                        &self.stats,
-                        &mut self.health,
-                        &mut self.modifiers,
-                    );
-                }
-            }
-            z.ticks_left = z.ticks_left.saturating_sub(1);
-            if z.ticks_left > 0 {
-                kept.push(z);
-            }
-        }
-        self.neutral_items_rt.seeds_zones = kept;
+                z.ticks_left = z.ticks_left.saturating_sub(1);
+                z.ticks_left > 0
+            },
+        );
     }
 
     fn tick_safety_bubbles(&mut self) {
@@ -1045,37 +1059,22 @@ impl World {
             return;
         }
         let now = self.tick;
-        // Ensure every living Safety Bubble carrier has an initialized barrier entry.
-        let carriers: Vec<Entity> = self
+        let carriers: Vec<_> = self
             .entities
             .iter()
-            .filter(|&e| {
-                self.alive(e)
+            .filter(|&entity| {
+                self.alive(entity)
                     && self
-                        .inventory
-                        .get(e)
-                        .and_then(|bag| bag.neutral)
-                        .is_some_and(|slot| slot.artifact.id == SAFETY_BUBBLE)
+                        .neutral_artifact(entity)
+                        .is_some_and(|item| item.id == SAFETY_BUBBLE)
             })
             .collect();
-        for e in &carriers {
-            if let Some(entry) = self
+        for &carrier in &carriers {
+            let entry = self
                 .neutral_items_rt
-                .safety_bubbles
-                .iter_mut()
-                .find(|b| b.entity == *e)
-            {
-                if entry.left < shield_max && now >= entry.restore_at {
-                    entry.left = shield_max;
-                }
-            } else {
-                self.neutral_items_rt
-                    .safety_bubbles
-                    .push(SafetyBubbleState {
-                        entity: *e,
-                        left: shield_max,
-                        restore_at: now,
-                    });
+                .ensure_safety_bubble(carrier, shield_max, now);
+            if entry.left < shield_max && now >= entry.restore_at {
+                entry.left = shield_max;
             }
         }
         self.neutral_items_rt
@@ -1084,171 +1083,118 @@ impl World {
     }
 
     fn tick_spellslingers(&mut self) {
-        if self.neutral_items_rt.spellslingers.is_empty() {
-            return;
-        }
-        let now = self.tick;
-        let list = std::mem::take(&mut self.neutral_items_rt.spellslingers);
-        let mut kept = Vec::with_capacity(list.len());
-        for mut s in list {
-            if !self.alive(s.entity) {
-                continue;
-            }
-            if now >= s.next_tick {
-                if let (Some(pool), Some(st)) =
-                    (self.mana.get_mut(s.entity), self.stats.get(s.entity))
+        self.retain_neutral(
+            |rt| &mut rt.spellslingers,
+            |world, s| {
+                if !world.alive(s.entity) {
+                    return false;
+                }
+                if s.clock.advance(world.tick)
+                    && let (Some(pool), Some(st)) =
+                        (world.mana.get_mut(s.entity), world.stats.get(s.entity))
                 {
                     pool.restore(Fixed::from_int(s.mana_per_pulse), st.max_mana);
                 }
-                s.pulses_left = s.pulses_left.saturating_sub(1);
-                s.next_tick = now + s.interval;
-            }
-            if s.pulses_left > 0 {
-                kept.push(s);
-            }
-        }
-        self.neutral_items_rt.spellslingers = kept;
+                s.clock.running()
+            },
+        );
     }
 
     fn tick_pendulums(&mut self) {
-        if self.neutral_items_rt.pendulums.is_empty() {
-            return;
-        }
-        let now = self.tick;
-        let list = std::mem::take(&mut self.neutral_items_rt.pendulums);
-        let mut kept = Vec::with_capacity(list.len());
-        for mut p in list {
-            if !self.alive(p.entity) {
-                continue;
-            }
-            if now >= p.next_tick && p.remaining > 0 {
-                let dmg = if p.pulses_left <= 1 {
-                    p.remaining
-                } else {
-                    p.per_pulse.min(p.remaining)
-                };
-                p.remaining -= dmg;
-                p.pulses_left = p.pulses_left.saturating_sub(1);
-                p.next_tick = now + p.interval;
-                if dmg > 0 {
-                    self.push_sparing(
-                        Some(p.entity),
-                        p.entity,
-                        dmg,
-                        DamageKind::Pure,
-                        Some(Inflictor::Item(PROPHETS_PENDULUM)),
-                        true,
-                    );
+        self.retain_neutral(
+            |rt| &mut rt.pendulums,
+            |world, p| {
+                if !world.alive(p.entity) {
+                    return false;
                 }
-            }
-            if p.pulses_left > 0 && p.remaining > 0 {
-                kept.push(p);
-            }
-        }
-        self.neutral_items_rt.pendulums = kept;
+                if p.remaining > 0 && p.clock.advance(world.tick) {
+                    let dmg = if !p.clock.running() {
+                        p.remaining
+                    } else {
+                        p.per_pulse.min(p.remaining)
+                    };
+                    p.remaining -= dmg;
+                    if dmg > 0 {
+                        world.push_sparing(
+                            Some(p.entity),
+                            p.entity,
+                            dmg,
+                            DamageKind::Pure,
+                            Some(Inflictor::Item(PROPHETS_PENDULUM)),
+                            true,
+                        );
+                    }
+                }
+                p.clock.running() && p.remaining > 0
+            },
+        );
     }
 
     fn tick_neutral_dots(&mut self) {
-        if self.neutral_items_rt.dots.is_empty() {
-            return;
-        }
-        let now = self.tick;
-        let list = std::mem::take(&mut self.neutral_items_rt.dots);
-        let mut kept = Vec::with_capacity(list.len());
-        for mut d in list {
-            if !self.alive(d.target) {
-                continue;
-            }
-            // Drop immediately if the associated basic-dispellable debuff was dispelled.
-            let still_debuffed = self.modifiers.get(d.target).is_some_and(|m| {
-                m.active().any(|held| {
+        self.retain_neutral(
+            |rt| &mut rt.dots,
+            |world, d| {
+                if !world.alive(d.target) {
+                    return false;
+                }
+                // Drop immediately if the associated basic-dispellable debuff was dispelled.
+                let still_debuffed = world.modifiers.get(d.target).is_some_and(|m| {
+                    m.active().any(|held| {
                     matches!(held.kind, ModifierKind::ItemBuff { item, .. } if item == d.item)
                 })
-            });
-            if !still_debuffed {
-                continue;
-            }
-            if now >= d.next_tick {
-                self.push_item_spell_hit(
-                    d.source,
-                    d.item,
-                    d.target,
-                    d.damage,
-                    DamageKind::Magical,
-                    d.damage_amp_bp,
-                );
-                d.pulses_left = d.pulses_left.saturating_sub(1);
-                d.next_tick = now + d.interval;
-            }
-            if d.pulses_left > 0 {
-                kept.push(d);
-            }
-        }
-        self.neutral_items_rt.dots = kept;
+                });
+                if !still_debuffed {
+                    return false;
+                }
+                if d.clock.advance(world.tick) {
+                    world.neutral_magic_hit(d.source, d.item, d.target, d.damage, d.damage_amp_bp);
+                }
+                d.clock.running()
+            },
+        );
     }
 
     fn tick_stormcrafter(&mut self) {
         let Some(def) = item_def(STORMCRAFTER) else {
             return;
         };
-        let range = def.value_int("range");
-        let dmg = def.value_int("damage");
-        let slow = def.value_int("slow");
-        let slow_ticks = def.value_ticks("slow_duration").max(1);
-        let max_targets = def.value_int("max_targets").max(1) as usize;
-        let carriers: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&e| {
-                self.alive(e)
-                    && self.equipped_neutral_artifact(e) == Some(STORMCRAFTER)
-                    && self
-                        .inventory
-                        .get(e)
-                        .and_then(|b| b.neutral.as_ref())
-                        .is_some_and(|n| n.artifact.cooldown == 0)
-            })
+        let carriers: Vec<_> = self
+            .neutral_carriers(STORMCRAFTER)
+            .filter(|&entity| self.neutral_ready(entity))
             .collect();
         for carrier in carriers {
-            let (Some(at), Some(side)) = (self.pos(carrier), self.team.get(carrier).copied())
-            else {
-                continue;
-            };
-            let reach = self.widened_of(carrier, range);
-            let mut foes = self.area_enemies(at, side, reach, false);
-            if foes.is_empty() {
-                continue;
-            }
-            foes.truncate(max_targets);
-            let amp_bp = self.outgoing_spell_amp_bp(Some(carrier), DamageKind::Magical);
-            for foe in foes {
-                self.push_item_spell_hit(
-                    carrier,
-                    STORMCRAFTER,
-                    foe,
-                    dmg,
-                    DamageKind::Magical,
-                    amp_bp,
-                );
-                self.put_modifier(
-                    foe,
-                    Modifier::new(
-                        ModifierKind::Slowed { pct: slow },
-                        Some(carrier),
-                        Some(Inflictor::Item(STORMCRAFTER)),
-                        Some(slow_ticks),
-                    ),
-                );
-            }
-            let cd = self.item_cooldown(carrier, STORMCRAFTER);
-            if let Some(n) = self
-                .inventory
-                .get_mut(carrier)
-                .and_then(|b| b.neutral.as_mut())
-            {
-                n.artifact.cooldown = cd;
+            if self.neutral_slow_burst(carrier, def) {
+                self.spend_neutral_cooldown(carrier, STORMCRAFTER);
             }
         }
+    }
+
+    fn neutral_slow_burst(&mut self, source: Entity, def: &ItemDef) -> bool {
+        let (Some(at), Some(side)) = (self.pos(source), self.team.get(source).copied()) else {
+            return false;
+        };
+        let (radius, damage, count) = match def.id {
+            RATTLECAGE => (
+                "radius",
+                def.value_int("projectile_damage").max(0),
+                "target_count",
+            ),
+            STORMCRAFTER => ("range", def.value_int("damage"), "max_targets"),
+            _ => return false,
+        };
+        let reach = self.widened_of(source, def.value_int(radius));
+        let count = def.value_int(count).max(1) as usize;
+        let slow = ModifierKind::Slowed {
+            pct: def.value_int("slow"),
+        };
+        let duration = def.value_ticks("slow_duration").max(1);
+        let foes = self.area_enemies(at, side, reach, false);
+        let amp_bp = self.outgoing_spell_amp_bp(Some(source), DamageKind::Magical);
+        for &foe in foes.iter().take(count) {
+            self.neutral_magic_hit(source, def.id, foe, damage, amp_bp);
+            self.neutral_modifier(source, foe, def.id, slow, duration);
+        }
+        !foes.is_empty()
     }
 
     fn tick_giants_ring(&mut self) {
@@ -1259,37 +1205,21 @@ impl World {
         let pct_str = def.value_int("pct_str_damage_per_second").max(0);
         let now = self.tick;
         let interval = rules::TICKS_PER_SECOND / 2; // 0.5s ticks
-        let carriers: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&e| self.alive(e) && self.equipped_neutral_artifact(e) == Some(GIANTS_RING))
-            .collect();
+        let carriers: Vec<_> = self.neutral_carriers(GIANTS_RING).collect();
         for &carrier in &carriers {
-            let due = self
-                .neutral_items_rt
-                .trample_next
-                .iter()
-                .find(|(e, _)| *e == carrier)
-                .is_none_or(|(_, t)| now >= *t);
-            if !due {
-                continue;
-            }
-            if let Some(entry) = self
-                .neutral_items_rt
-                .trample_next
-                .iter_mut()
-                .find(|(e, _)| *e == carrier)
-            {
-                entry.1 = now + interval;
+            let next = &mut self.neutral_items_rt.trample_next;
+            if let Some((_, due)) = next.iter_mut().find(|(entity, _)| *entity == carrier) {
+                if now < *due {
+                    continue;
+                }
+                *due = now + interval;
             } else {
-                self.neutral_items_rt
-                    .trample_next
-                    .push((carrier, now + interval));
+                next.push((carrier, now + interval));
             }
-            let (Some(at), Some(side), Some(st)) = (
+            let (Some(at), Some(&side), Some(st)) = (
                 self.pos(carrier),
-                self.team.get(carrier).copied(),
-                self.stats.get(carrier).copied(),
+                self.team.get(carrier),
+                self.stats.get(carrier),
             ) else {
                 continue;
             };
@@ -1302,14 +1232,7 @@ impl World {
             let amp_bp = self.outgoing_spell_amp_bp(Some(carrier), DamageKind::Magical);
             let foes = self.area_enemies(at, side, reach, false);
             for foe in foes {
-                self.push_item_spell_hit(
-                    carrier,
-                    GIANTS_RING,
-                    foe,
-                    dmg,
-                    DamageKind::Magical,
-                    amp_bp,
-                );
+                self.neutral_magic_hit(carrier, GIANTS_RING, foe, dmg, amp_bp);
             }
         }
         self.neutral_items_rt
@@ -1318,112 +1241,96 @@ impl World {
     }
 
     fn tick_fallen_skies(&mut self) {
-        if self.neutral_items_rt.fallen_skies.is_empty() {
-            return;
-        }
         let Some(def) = item_def(FALLEN_SKY) else {
             return;
         };
-        let now = self.tick;
-        let drops = std::mem::take(&mut self.neutral_items_rt.fallen_skies);
-        let mut kept = Vec::with_capacity(drops.len());
-        let radius = def.value_int("impact_radius");
-        let stun_ticks = def.value_ticks("stun_duration").max(1);
-        let dmg_units = def.value_int("impact_damage_units");
-        let dmg_buildings = def.value_int("impact_damage_buildings");
-        let burn_dps_units = def.value_int("burn_dps_units");
-        let burn_dps_buildings = def.value_int("burn_dps_buildings");
-        let burn_ticks = def.value_ticks("burn_duration").max(1);
-        for d in drops {
-            if now < d.land_tick {
-                kept.push(d);
-                continue;
-            }
-            if !self.alive(d.caster) {
-                continue;
-            }
-            // Teleport caster to landing spot.
-            if let Some(from) = self.pos(d.caster)
-                && let Some(landing) = self.open_ground_back(d.caster, from, d.at)
-                && let Some(t) = self.transform.get_mut(d.caster)
-            {
-                t.pos = landing;
-            }
-            let reach = self.widened_of(d.caster, radius);
-            let entities: Vec<Entity> = self.entities.iter().collect();
-            for unit in entities {
-                if !self.alive(unit) || self.team.get(unit) == Some(&d.team) {
-                    continue;
+        self.retain_neutral(
+            |rt| &mut rt.fallen_skies,
+            |world, drop| {
+                if world.tick < drop.land_tick {
+                    return true;
                 }
-                if !self.pos(unit).is_some_and(|p| p.within(d.at, reach)) {
-                    continue;
+                if world.alive(drop.caster) {
+                    world.land_fallen_sky(*drop, def);
                 }
-                let Some(unit_kind) = self.kind.get(unit).copied() else {
-                    continue;
-                };
-                if matches!(unit_kind, UnitKind::Ward | UnitKind::Courier) {
-                    continue;
-                }
-                let is_struct = kind_def(unit_kind).structure;
-                if self
-                    .stats
-                    .get(unit)
-                    .is_none_or(|s| s.invulnerable || (!is_struct && s.spell_immune))
-                {
-                    continue;
-                }
-                let mult = self.neutral_potency_mult(d.caster);
-                let impact = (if is_struct { dmg_buildings } else { dmg_units }) * mult / 100;
-                let dps = (if is_struct {
-                    burn_dps_buildings
-                } else {
-                    burn_dps_units
-                }) * mult
-                    / 100;
-                self.push_item_spell_hit(
-                    d.caster,
-                    FALLEN_SKY,
-                    unit,
-                    impact,
-                    DamageKind::Magical,
-                    d.amp_bp,
-                );
-                if !is_struct {
-                    self.put_modifier(
-                        unit,
-                        Modifier::new(
-                            ModifierKind::Stunned,
-                            Some(d.caster),
-                            Some(Inflictor::Item(FALLEN_SKY)),
-                            Some(stun_ticks),
-                        ),
-                    );
-                }
-                self.put_modifier(
-                    unit,
-                    Modifier::new(
-                        ModifierKind::MeteorBurn {
-                            dps,
-                            slow_pct: 0,
-                            building_pct: 100,
-                            since: self.tick,
-                            damage_amp_bp: d.amp_bp,
-                        },
-                        Some(d.caster),
-                        Some(Inflictor::Item(FALLEN_SKY)),
-                        Some(burn_ticks + 1),
-                    ),
-                );
-            }
-            self.refresh_stats_of(d.caster);
-        }
-        self.neutral_items_rt.fallen_skies = kept;
+                false
+            },
+        );
     }
 
-    // ── Combat & Cast Hooks ──────────────────────────────────────────────────
+    fn land_fallen_sky(&mut self, drop: FallenSkyDrop, def: &ItemDef) {
+        let FallenSkyDrop {
+            caster,
+            team,
+            at,
+            amp_bp,
+            ..
+        } = drop;
+        if let Some(from) = self.pos(caster) {
+            self.land_neutral_relocation(caster, from, at);
+        }
+        let reach = self.widened_of(caster, def.value_int("impact_radius"));
+        let stun_ticks = def.value_ticks("stun_duration").max(1);
+        let burn_ticks = def.value_ticks("burn_duration").max(1);
+        let impact = [
+            def.value_int("impact_damage_units"),
+            def.value_int("impact_damage_buildings"),
+        ];
+        let burn = [
+            def.value_int("burn_dps_units"),
+            def.value_int("burn_dps_buildings"),
+        ];
+        let foes: Vec<_> = self
+            .neutral_area(at, reach, |world, unit| world.team.get(unit) != Some(&team))
+            .collect();
+        for unit in foes {
+            let structure = self.structure(unit);
+            if self
+                .stats
+                .get(unit)
+                .is_none_or(|s| s.invulnerable || (!structure && s.spell_immune))
+            {
+                continue;
+            }
+            let index = usize::from(structure);
+            let mult = self.neutral_potency_mult(caster);
+            self.neutral_magic_hit(caster, FALLEN_SKY, unit, impact[index] * mult / 100, amp_bp);
+            if !structure {
+                self.neutral_modifier(caster, unit, FALLEN_SKY, ModifierKind::Stunned, stun_ticks);
+            }
+            let kind = ModifierKind::MeteorBurn {
+                dps: burn[index] * mult / 100,
+                slow_pct: 0,
+                building_pct: 100,
+                since: self.tick,
+                damage_amp_bp: amp_bp,
+            };
+            self.neutral_modifier(caster, unit, FALLEN_SKY, kind, burn_ticks + 1);
+        }
+        self.refresh_stats_of(caster);
+    }
 
-    /// Called when an attack blow lands (`strike.rs`). Handles Gunpowder Gauntlets,
-    /// Defiant Shell, Vile Phial, Serrated Shiv, and Mind Breaker.
+    fn neutral_area<'world>(
+        &'world self,
+        at: Vec2,
+        reach: Fixed,
+        eligible: impl Fn(&Self, Entity) -> bool + 'world,
+    ) -> impl Iterator<Item = Entity> + 'world {
+        self.entities.iter().filter(move |&unit| {
+            self.alive(unit)
+                && self.neutral_combat_target(unit)
+                && eligible(self, unit)
+                && self.pos(unit).is_some_and(|pos| pos.within(at, reach))
+        })
+    }
+
+    fn neutral_combat_target(&self, unit: Entity) -> bool {
+        self.kind
+            .get(unit)
+            .is_some_and(|kind| !matches!(kind, UnitKind::Ward | UnitKind::Courier))
+    }
+
+    /// Runs artifact procs when a strike lands. Defiant Shell requires damage to the defender.
     pub(crate) fn on_attack_landed_neutral(
         &mut self,
         attacker: Entity,
@@ -1435,57 +1342,35 @@ impl World {
             return;
         }
         // Attacker-side procs (skip structures/wards/couriers).
-        let valid_target = self.kind.get(victim).is_some_and(|k| {
-            !kind_def(*k).structure && !matches!(k, UnitKind::Ward | UnitKind::Courier)
-        });
-        if valid_target && let Some(art) = self.equipped_neutral_artifact(attacker) {
-            match art {
-                GUNPOWDER_GAUNTLETS => self.proc_gunpowder_gauntlets(attacker, victim),
-                VILE_PHIAL => self.proc_vile_phial(attacker, victim),
-                SERRATED_SHIV => self.proc_serrated_shiv(attacker, victim),
-                MIND_BREAKER => self.proc_mind_breaker(attacker, victim, potency),
+        let valid_target = self.neutral_combat_target(victim) && !self.structure(victim);
+        if valid_target
+            && let Some(def) = self.equipped_neutral_artifact(attacker).and_then(item_def)
+            && (def.id == VILE_PHIAL || self.neutral_ready(attacker))
+        {
+            match def.id {
+                VILE_PHIAL => self.proc_vile_phial(attacker, victim, def),
+                GUNPOWDER_GAUNTLETS => self.proc_gunpowder_gauntlets(attacker, victim, def),
+                SERRATED_SHIV => self.proc_serrated_shiv(attacker, victim, def),
+                MIND_BREAKER => self.proc_mind_breaker(attacker, victim, def, potency),
                 _ => {}
             }
         }
-        // Defender-side Defiant Shell counter-attack.
-        if dealt > 0 && self.equipped_neutral_artifact(victim) == Some(DEFIANT_SHELL) {
-            self.proc_defiant_shell(victim, attacker);
+        if dealt > 0
+            && self.equipped_neutral_artifact(victim) == Some(DEFIANT_SHELL)
+            && let Some(def) = item_def(DEFIANT_SHELL)
+        {
+            self.proc_defiant_shell(victim, attacker, def);
         }
     }
 
-    fn proc_gunpowder_gauntlets(&mut self, attacker: Entity, victim: Entity) {
-        let ready = self
-            .inventory
-            .get(attacker)
-            .and_then(|b| b.neutral.as_ref())
-            .is_some_and(|n| n.artifact.cooldown == 0);
-        if !ready {
-            return;
-        }
-        let Some(def) = item_def(GUNPOWDER_GAUNTLETS) else {
-            return;
-        };
+    fn proc_gunpowder_gauntlets(&mut self, attacker: Entity, victim: Entity, def: &ItemDef) {
         let mult = self.neutral_potency_mult(attacker);
         let bonus = def.value_int("bonus_damage") * mult / 100;
         let splash_radius = def.value_int("splash_radius");
         let splash_pct = def.value_int("splash_pct");
-        let cd = self.item_cooldown(attacker, GUNPOWDER_GAUNTLETS);
-        if let Some(n) = self
-            .inventory
-            .get_mut(attacker)
-            .and_then(|b| b.neutral.as_mut())
-        {
-            n.artifact.cooldown = cd;
-        }
+        self.spend_neutral_cooldown(attacker, GUNPOWDER_GAUNTLETS);
         let amp_bp = self.outgoing_damage_amp_bp(Some(attacker), DamageKind::Magical);
-        self.push_item_spell_hit(
-            attacker,
-            GUNPOWDER_GAUNTLETS,
-            victim,
-            bonus,
-            DamageKind::Magical,
-            amp_bp,
-        );
+        self.neutral_magic_hit(attacker, GUNPOWDER_GAUNTLETS, victim, bonus, amp_bp);
         let splash_dmg = bonus * splash_pct / 100;
         if splash_dmg > 0
             && let (Some(at), Some(side)) = (self.pos(victim), self.team.get(attacker).copied())
@@ -1494,20 +1379,13 @@ impl World {
             let foes = self.area_enemies(at, side, reach, false);
             for foe in foes {
                 if foe != victim {
-                    self.push_item_spell_hit(
-                        attacker,
-                        GUNPOWDER_GAUNTLETS,
-                        foe,
-                        splash_dmg,
-                        DamageKind::Magical,
-                        amp_bp,
-                    );
+                    self.neutral_magic_hit(attacker, GUNPOWDER_GAUNTLETS, foe, splash_dmg, amp_bp);
                 }
             }
         }
     }
 
-    fn proc_defiant_shell(&mut self, defender: Entity, attacker: Entity) {
+    fn proc_defiant_shell(&mut self, defender: Entity, attacker: Entity, def: &ItemDef) {
         if !self.alive(defender)
             || !self.alive(attacker)
             || self.held(defender)
@@ -1516,31 +1394,16 @@ impl World {
         {
             return;
         }
-        let ready = self
-            .inventory
-            .get(defender)
-            .and_then(|b| b.neutral.as_ref())
-            .is_some_and(|n| n.artifact.cooldown == 0);
-        if !ready || !self.in_reach(defender, attacker) {
+        if !self.neutral_ready(defender) || !self.in_reach(defender, attacker) {
             return;
         }
-        let Some(def) = item_def(DEFIANT_SHELL) else {
-            return;
-        };
         let pct = def.value_int("counter_damage").max(0);
         let atk = self.stats.get(defender).map_or(0, |s| s.damage.max(0));
         let dmg = atk * pct / 100;
         if dmg <= 0 {
             return;
         }
-        let cd = self.item_cooldown(defender, DEFIANT_SHELL);
-        if let Some(n) = self
-            .inventory
-            .get_mut(defender)
-            .and_then(|b| b.neutral.as_mut())
-        {
-            n.artifact.cooldown = cd;
-        }
+        self.spend_neutral_cooldown(defender, DEFIANT_SHELL);
         self.push_reflected_hit(
             Some(defender),
             attacker,
@@ -1550,13 +1413,10 @@ impl World {
         );
     }
 
-    fn proc_vile_phial(&mut self, attacker: Entity, victim: Entity) {
+    fn proc_vile_phial(&mut self, attacker: Entity, victim: Entity, def: &ItemDef) {
         if self.stats.get(victim).is_some_and(|s| s.spell_immune) {
             return;
         }
-        let Some(def) = item_def(VILE_PHIAL) else {
-            return;
-        };
         let req = def.value_int("required_hits").max(1) as u8;
         let counter_ticks = def.value_ticks("counter_duration").max(1);
         let expires_at = self.tick + counter_ticks;
@@ -1570,15 +1430,17 @@ impl World {
             entry.expires_at = expires_at;
             entry.hits
         } else {
-            if self.neutral_items_rt.vile_counters.len() >= MAX_VILE_COUNTERS {
-                self.neutral_items_rt.vile_counters.remove(0);
-            }
-            self.neutral_items_rt.vile_counters.push(VilePhialCounter {
+            let entry = VilePhialCounter {
                 attacker,
                 target: victim,
                 hits: 1,
                 expires_at,
-            });
+            };
+            push_bounded(
+                &mut self.neutral_items_rt.vile_counters,
+                MAX_VILE_COUNTERS,
+                entry,
+            );
             1
         };
         if count >= req {
@@ -1589,40 +1451,21 @@ impl World {
             let dur = def.value_ticks("poison_duration").max(1);
             let dps = def.value_int("damage_per_second").max(1);
             let interval = rules::TICKS_PER_SECOND;
-            let pulses = (dur / interval).clamp(1, u32::from(u8::MAX)) as u8;
+            let clock = PulseClock::new(self.tick, dur, interval);
             let amp_bp = self.outgoing_spell_amp_bp(Some(attacker), DamageKind::Magical);
-            self.neutral_items_rt
-                .dots
-                .retain(|d| !(d.target == victim && d.item == VILE_PHIAL));
-            if self.neutral_items_rt.dots.len() >= MAX_NEUTRAL_DOTS {
-                self.neutral_items_rt.dots.remove(0);
-            }
-            self.neutral_items_rt.dots.push(NeutralDot {
+            self.neutral_items_rt.insert_dot(NeutralDot {
                 source: attacker,
                 target: victim,
                 item: VILE_PHIAL,
                 damage: dps,
-                interval,
-                next_tick: self.tick + interval,
-                pulses_left: pulses,
+                clock,
                 damage_amp_bp: amp_bp,
             });
             self.refresh_stats_of(victim);
         }
     }
 
-    fn proc_serrated_shiv(&mut self, attacker: Entity, victim: Entity) {
-        let ready = self
-            .inventory
-            .get(attacker)
-            .and_then(|b| b.neutral.as_ref())
-            .is_some_and(|n| n.artifact.cooldown == 0);
-        if !ready {
-            return;
-        }
-        let Some(def) = item_def(SERRATED_SHIV) else {
-            return;
-        };
+    fn proc_serrated_shiv(&mut self, attacker: Entity, victim: Entity, def: &ItemDef) {
         let chance_pct = def.value_int("proc_chance").clamp(0, 100) as u8;
         let odds = self.fortune_proc_odds(attacker, victim, bota_core::Odds::percent(chance_pct));
         let rng = &self.rng;
@@ -1633,14 +1476,7 @@ impl World {
         if !source.roll(odds) {
             return;
         }
-        let cd = self.item_cooldown(attacker, SERRATED_SHIV);
-        if let Some(n) = self
-            .inventory
-            .get_mut(attacker)
-            .and_then(|b| b.neutral.as_mut())
-        {
-            n.artifact.cooldown = cd;
-        }
+        self.spend_neutral_cooldown(attacker, SERRATED_SHIV);
         let cur_hp = self.health.get(victim).map_or(0, |h| h.hp.to_int().max(0));
         let mut dmg = cur_hp * def.value_int("hp_dmg") / 100;
         if self.kind.get(victim) == Some(&UnitKind::Roshan) {
@@ -1661,62 +1497,32 @@ impl World {
         &mut self,
         attacker: Entity,
         victim: Entity,
-        potency: bota_core::ItemPotency,
+        def: &ItemDef,
+        potency: ItemPotency,
     ) {
         if self.stats.get(victim).is_some_and(|s| s.spell_immune) {
             return;
         }
-        let ready = self
-            .inventory
-            .get(attacker)
-            .and_then(|b| b.neutral.as_ref())
-            .is_some_and(|n| n.artifact.cooldown == 0);
-        if !ready {
-            return;
-        }
-        let Some(def) = item_def(MIND_BREAKER) else {
-            return;
-        };
         let Some(duration) = def.value("duration").and_then(|values| values.first()) else {
             return;
         };
         let artifact_ms = duration.0 * (100 + self.curio_artifact_bonus_pct(attacker)) / 100;
         let dur = bota_core::ticks_of_ms(potency.scale(artifact_ms)).max(1);
-        let cd = self.item_cooldown(attacker, MIND_BREAKER);
-        if let Some(n) = self
-            .inventory
-            .get_mut(attacker)
-            .and_then(|b| b.neutral.as_mut())
-        {
-            n.artifact.cooldown = cd;
-        }
+        self.spend_neutral_cooldown(attacker, MIND_BREAKER);
         let kind = ModifierKind::Control {
             control: Control::Silence,
             effect: EffectId::SILENCED,
         };
-        self.put_modifier(
-            victim,
-            Modifier::new(
-                kind,
-                Some(attacker),
-                Some(Inflictor::Item(MIND_BREAKER)),
-                Some(dur),
-            ),
-        );
+        self.neutral_modifier(attacker, victim, MIND_BREAKER, kind, dur);
     }
 
-    /// Post-hit reactions for Rattlecage and Conjurer's Catalyst (called on `felt: &[Landed]`).
     pub(crate) fn on_damage_landed_neutral(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.removal || blow.amount <= 0 {
                 continue;
             }
             // Safety Bubble: reset restore timer on any non-removal damage.
-            if let Some(b) = self
-                .neutral_items_rt
-                .safety_bubbles
-                .iter_mut()
-                .find(|b| b.entity == blow.target)
+            if let Some(b) = self.neutral_items_rt.safety_bubble_mut(blow.target)
                 && let Some(def) = item_def(SAFETY_BUBBLE)
             {
                 b.restore_at = self.tick + def.value_ticks("restore_time").max(1);
@@ -1745,65 +1551,10 @@ impl World {
         let Some(def) = item_def(RATTLECAGE) else {
             return;
         };
-        let threshold = def.value_int("damage_threshold").max(1);
-        let reset_ticks = def.value_ticks("damage_reset_interval").max(1);
-        let now = self.tick;
-        let triggered = if let Some(entry) = self
-            .neutral_items_rt
-            .rattlecages
-            .iter_mut()
-            .find(|r| r.entity == victim)
-        {
-            entry.accum = entry.accum.saturating_add(amount);
-            entry.reset_at = now + reset_ticks;
-            if entry.accum >= threshold {
-                entry.accum -= threshold;
-                true
-            } else {
-                false
-            }
-        } else if amount >= threshold {
-            self.neutral_items_rt.rattlecages.push(DamageAccum {
-                entity: victim,
-                accum: amount - threshold,
-                reset_at: now + reset_ticks,
-                ready_at: 0,
-            });
-            true
-        } else {
-            self.neutral_items_rt.rattlecages.push(DamageAccum {
-                entity: victim,
-                accum: amount,
-                reset_at: now + reset_ticks,
-                ready_at: 0,
-            });
-            false
-        };
-        if !triggered {
-            return;
-        }
-        let (Some(at), Some(side)) = (self.pos(victim), self.team.get(victim).copied()) else {
-            return;
-        };
-        let reach = self.widened_of(victim, def.value_int("radius"));
-        let count = def.value_int("target_count").max(1) as usize;
-        let dmg = def.value_int("projectile_damage").max(0);
-        let slow = def.value_int("slow");
-        let slow_ticks = def.value_ticks("slow_duration").max(1);
-        let mut foes = self.area_enemies(at, side, reach, false);
-        foes.truncate(count);
-        let amp_bp = self.outgoing_spell_amp_bp(Some(victim), DamageKind::Magical);
-        for foe in foes {
-            self.push_reactive_neutral_hit(victim, RATTLECAGE, foe, dmg, amp_bp);
-            self.put_modifier(
-                foe,
-                Modifier::new(
-                    ModifierKind::Slowed { pct: slow },
-                    Some(victim),
-                    Some(Inflictor::Item(RATTLECAGE)),
-                    Some(slow_ticks),
-                ),
-            );
+        let reset = def.value_ticks("damage_reset_interval").max(1);
+        let entries = &mut self.neutral_items_rt.rattlecages;
+        if DamageAccum::add(entries, victim, amount, def, self.tick, reset, 0) {
+            self.neutral_slow_burst(victim, def);
         }
     }
 
@@ -1811,43 +1562,10 @@ impl World {
         let Some(def) = item_def(CONJURERS_CATALYST) else {
             return;
         };
-        let threshold = def.value_int("damage_threshold").max(1);
-        let dur_ticks = def.value_ticks("duration").max(1);
-        let icd = def.value_ticks("cooldown").max(1);
-        let now = self.tick;
-        let triggered = if let Some(entry) = self
-            .neutral_items_rt
-            .catalysts
-            .iter_mut()
-            .find(|c| c.entity == caster)
-        {
-            entry.accum = entry.accum.saturating_add(amount);
-            entry.reset_at = now + dur_ticks;
-            if entry.accum >= threshold && now >= entry.ready_at {
-                entry.accum -= threshold;
-                entry.ready_at = now + icd;
-                true
-            } else {
-                false
-            }
-        } else if amount >= threshold {
-            self.neutral_items_rt.catalysts.push(DamageAccum {
-                entity: caster,
-                accum: amount - threshold,
-                reset_at: now + dur_ticks,
-                ready_at: now + icd,
-            });
-            true
-        } else {
-            self.neutral_items_rt.catalysts.push(DamageAccum {
-                entity: caster,
-                accum: amount,
-                reset_at: now + dur_ticks,
-                ready_at: 0,
-            });
-            false
-        };
-        if !triggered {
+        let reset = def.value_ticks("duration").max(1);
+        let cooldown = def.value_ticks("cooldown").max(1);
+        let entries = &mut self.neutral_items_rt.catalysts;
+        if !DamageAccum::add(entries, caster, amount, def, self.tick, reset, cooldown) {
             return;
         }
         let (Some(at), Some(side)) = (self.pos(target), self.team.get(caster).copied()) else {
@@ -1864,75 +1582,44 @@ impl World {
             } else {
                 creep_dmg
             };
-            self.push_reactive_neutral_hit(caster, CONJURERS_CATALYST, foe, dmg, amp_bp);
+            self.neutral_magic_hit(caster, CONJURERS_CATALYST, foe, dmg, amp_bp);
         }
     }
 
-    fn push_reactive_neutral_hit(
-        &mut self,
-        source: Entity,
-        item: ItemId,
-        target: Entity,
-        amount: i32,
-        amp_bp: i32,
-    ) {
-        if amount > 0 {
-            self.hits.push_back(
-                crate::game::Hit::spell(
-                    Some(source),
-                    Some(Inflictor::Item(item)),
-                    target,
-                    amount,
-                    DamageKind::Magical,
-                    amp_bp,
-                )
-                .with_reactive()
-                .with_pierces_immunity(true),
-            );
-        }
-    }
-
-    /// Hook called when an entity casts an ability that spends `mana_spent`.
-    /// Handles Spellslinger, Dezun Bloodrite, and Balmhook.
+    /// Runs cast-triggered artifacts when the ability fires, using its computed mana cost.
     pub(crate) fn on_spell_cast_neutral(&mut self, caster: Entity, mana_spent: i32) {
-        let Some(art) = self.equipped_neutral_artifact(caster) else {
+        let Some(def) = self.equipped_neutral_artifact(caster).and_then(item_def) else {
             return;
         };
-        match art {
+        match def.id {
             SPELLSLINGER if mana_spent > 0 => {
-                if let Some(def) = item_def(SPELLSLINGER) {
-                    let total = mana_spent * def.value_int("mana_pct") / 100;
+                let total = mana_spent * def.value_int("mana_pct") / 100;
+                if total > 0 {
                     let dur = def.value_ticks("duration").max(1);
                     let interval = def.value_ticks("restore_tickrate").max(1);
-                    let pulses = (dur / interval).clamp(1, u32::from(u8::MAX)) as u8;
-                    let per_pulse = (total / i32::from(pulses)).max(1);
-                    if total > 0 {
-                        if self.neutral_items_rt.spellslingers.len() >= MAX_SPELLSLINGERS {
-                            self.neutral_items_rt.spellslingers.remove(0);
-                        }
-                        self.neutral_items_rt.spellslingers.push(SpellslingerBuff {
-                            entity: caster,
-                            mana_per_pulse: per_pulse,
-                            interval,
-                            next_tick: self.tick + interval,
-                            pulses_left: pulses,
-                        });
-                    }
+                    let clock = PulseClock::new(self.tick, dur, interval);
+                    let per_pulse = (total / i32::from(clock.pulses_left)).max(1);
+                    let entry = SpellslingerBuff {
+                        entity: caster,
+                        mana_per_pulse: per_pulse,
+                        clock,
+                    };
+                    push_bounded(
+                        &mut self.neutral_items_rt.spellslingers,
+                        MAX_SPELLSLINGERS,
+                        entry,
+                    );
                 }
             }
             DEZUN_BLOODRITE if mana_spent > 0 => {
-                if let Some(def) = item_def(DEZUN_BLOODRITE) {
-                    let hp_cost = mana_spent * def.value_int("health_pct") / 100;
-                    if hp_cost > 0
-                        && let Some(pool) = self.health.get_mut(caster)
-                    {
-                        pool.hp = (pool.hp - Fixed::from_int(hp_cost)).max(Fixed::ONE);
-                    }
+                let hp_cost = mana_spent * def.value_int("health_pct") / 100;
+                if hp_cost > 0
+                    && let Some(pool) = self.health.get_mut(caster)
+                {
+                    pool.hp = (pool.hp - Fixed::from_int(hp_cost)).max(Fixed::ONE);
                 }
             }
-            BALMHOOK => {
-                self.grant_balmhook_buff(caster);
-            }
+            BALMHOOK => self.grant_balmhook_buff(caster),
             _ => {}
         }
     }
@@ -1946,109 +1633,91 @@ impl World {
         let dur = def.value_ticks("buff_duration").max(1);
         if regen > 0 {
             let per_tick = Fixed::from_ratio(regen, rules::TICKS_PER_SECOND as i32);
-            self.put_modifier(
+            self.neutral_modifier(
                 carrier,
-                Modifier::new(
-                    ModifierKind::Mending {
-                        per_tick,
-                        breaks: false,
-                    },
-                    Some(carrier),
-                    Some(Inflictor::Item(BALMHOOK)),
-                    Some(dur),
-                ),
+                carrier,
+                BALMHOOK,
+                ModifierKind::Mending {
+                    per_tick,
+                    breaks: false,
+                },
+                dur,
             );
         }
     }
 
-    /// Called on hero death (`fight.rs::bury_entity`). Handles:
-    /// - Purging active combat transient state on `fallen` so buyback never inherits stale state
-    /// - M4: `Divine Regalia` broken-on-death transformation
-    /// - `Red Ledger`: bonus reliable gold on kill or assist of a marked enemy hero
-    /// - `Balmhook`: regen buff on kill
+    /// Clears combat transients so buyback starts clean. Preserves persistent artifact state
+    /// while settling Divine Regalia's break and the Red Ledger and Balmhook rewards.
     pub(crate) fn on_hero_death_neutral(
         &mut self,
         fallen: Entity,
         credited_hero: Option<Entity>,
         assists: u16,
     ) {
-        // Purge active combat transients while preserving persistent state (broken_regalia, curio_boost, marks).
         self.clear_neutral_items_rt_for(fallen, None, true);
-        // M4: Break Divine Regalia on death.
         if self.equipped_neutral_artifact(fallen) == Some(DIVINE_REGALIA)
             && !self.neutral_items_rt.broken_regalia.contains(&fallen)
         {
             self.neutral_items_rt.broken_regalia.push(fallen);
             self.refresh_stats_of(fallen);
         }
-        // Only enemy hero deaths trigger Red Ledger / Balmhook kill rewards.
         if self.kind.get(fallen) != Some(&UnitKind::Hero) || self.wears_illusion(fallen) {
             return;
         }
-        let fallen_lvl = i32::from(self.level.get(fallen).map_or(1, |l| l.0));
-        let Some(ledger_def) = item_def(RED_LEDGER) else {
+        let Some(def) = item_def(RED_LEDGER) else {
             return;
         };
-        let base_gold = ledger_def.value_int("base_gold");
-        let per_lvl = ledger_def.value_int("gold_per_level_difference");
-        let assist_pct = ledger_def.value_int("assist_gold_pct");
-
         if let Some(killer) = credited_hero {
-            if self.equipped_neutral_artifact(killer) == Some(BALMHOOK) {
-                self.grant_balmhook_buff(killer);
+            match self.equipped_neutral_artifact(killer) {
+                Some(BALMHOOK) => self.grant_balmhook_buff(killer),
+                Some(RED_LEDGER) => {
+                    if let Some(seat) = self.seat_of(killer) {
+                        self.pay_red_ledger(seat, killer, fallen, def, None);
+                    }
+                }
+                _ => {}
             }
-            if self.equipped_neutral_artifact(killer) == Some(RED_LEDGER)
-                && let Some(seat_idx) = self.seat_of(killer)
+        }
+        for seat in 0..self.seats.len() {
+            let slot = self.seats[seat].slot;
+            if (assists & (1u16 << slot.0)) != 0
+                && let Some(hero) = self.seats[seat].unit
+                && Some(hero) != credited_hero
+                && self.equipped_neutral_artifact(hero) == Some(RED_LEDGER)
             {
-                let killer_slot = self.seats[seat_idx].slot;
-                let marked = self
-                    .neutral_items_rt
-                    .red_ledger_marks
-                    .iter()
-                    .any(|&(s, target)| s == killer_slot && target == fallen);
-                if marked {
-                    let killer_lvl = i32::from(self.level.get(killer).map_or(1, |l| l.0));
-                    let bonus = base_gold + (fallen_lvl - killer_lvl).max(0) * per_lvl;
-                    if bonus > 0 {
-                        self.award_gold(seat_idx, bonus, GoldPool::Reliable);
-                    }
-                    self.neutral_items_rt
-                        .red_ledger_marks
-                        .retain(|&(s, target)| !(s == killer_slot && target == fallen));
-                }
+                self.pay_red_ledger(
+                    seat,
+                    hero,
+                    fallen,
+                    def,
+                    Some(def.value_int("assist_gold_pct")),
+                );
             }
         }
-        // Assist gold for Red Ledger carriers who marked `fallen`.
-        for seat_idx in 0..self.seats.len() {
-            let slot = self.seats[seat_idx].slot;
-            if (assists & (1u16 << slot.0)) == 0 {
-                continue;
-            }
-            let Some(hero) = self.seats[seat_idx].unit else {
-                continue;
-            };
-            if Some(hero) == credited_hero {
-                continue;
-            }
-            if self.equipped_neutral_artifact(hero) == Some(RED_LEDGER) {
-                let marked = self
-                    .neutral_items_rt
-                    .red_ledger_marks
-                    .iter()
-                    .any(|&(s, target)| s == slot && target == fallen);
-                if marked {
-                    let hero_lvl = i32::from(self.level.get(hero).map_or(1, |l| l.0));
-                    let full = base_gold + (fallen_lvl - hero_lvl).max(0) * per_lvl;
-                    let share = full * assist_pct / 100;
-                    if share > 0 {
-                        self.award_gold(seat_idx, share, GoldPool::Reliable);
-                    }
-                    self.neutral_items_rt
-                        .red_ledger_marks
-                        .retain(|&(s, target)| !(s == slot && target == fallen));
-                }
-            }
+    }
+
+    fn pay_red_ledger(
+        &mut self,
+        seat: usize,
+        hero: Entity,
+        fallen: Entity,
+        def: &ItemDef,
+        assist: Option<i32>,
+    ) {
+        let mark = (self.seats[seat].slot, fallen);
+        if !self.neutral_items_rt.red_ledger_marks.contains(&mark) {
+            return;
         }
+        let level = |unit| i32::from(self.level.get(unit).map_or(1, |l| l.0));
+        let full = def.value_int("base_gold")
+            + (level(fallen) - level(hero)).max(0) * def.value_int("gold_per_level_difference");
+        let bonus = assist.map_or(full, |pct| full * pct / 100);
+        if bonus > 0 {
+            self.award_gold(seat, bonus, GoldPool::Reliable);
+        }
+        self.neutral_items_rt
+            .red_ledger_marks
+            .retain(|&held| held != mark);
     }
 
     /// Soak damage through Safety Bubble and delay 30% via Prophet's Pendulum.
@@ -2065,55 +1734,39 @@ impl World {
         if taken <= 0 || removal {
             return taken;
         }
-        let art = inventory
+        let Some(def) = inventory
             .get(target)
-            .and_then(|b| b.neutral.as_ref())
-            .map(|n| n.artifact.id);
-        if art == Some(SAFETY_BUBBLE)
-            && let Some(def) = item_def(SAFETY_BUBBLE)
-        {
-            let shield_max = def.value_int("shield").max(0);
-            let restore_ticks = def.value_ticks("restore_time").max(1);
-            let entry = if let Some(b) = rt.safety_bubbles.iter_mut().find(|b| b.entity == target) {
-                b
-            } else {
-                rt.safety_bubbles.push(SafetyBubbleState {
-                    entity: target,
-                    left: shield_max,
-                    restore_at: tick,
-                });
-                rt.safety_bubbles.last_mut().expect("just pushed")
-            };
-            let soak = taken.min(entry.left.max(0));
-            entry.left -= soak;
-            entry.restore_at = tick + restore_ticks;
-            taken -= soak;
-        }
-        if taken > 0
-            && illusion.get(target).is_none()
-            && art == Some(PROPHETS_PENDULUM)
-            && let Some(def) = item_def(PROPHETS_PENDULUM)
-        {
-            let delay_pct = def.value_int("delay_pct").clamp(0, 99);
-            let delayed = taken * delay_pct / 100;
-            if delayed > 0 {
-                taken -= delayed;
-                let delay_ticks = def.value_ticks("delay_time").max(1);
-                let interval = def.value_ticks("damage_interval").max(1);
-                let pulses = (delay_ticks / interval).clamp(1, u32::from(u8::MAX)) as u8;
-                let per_pulse = (delayed / i32::from(pulses)).max(1);
-                if rt.pendulums.len() >= MAX_PENDULUMS {
-                    rt.pendulums.remove(0);
-                }
-                rt.pendulums.push(PendulumPool {
-                    entity: target,
-                    remaining: delayed,
-                    per_pulse,
-                    interval,
-                    next_tick: tick + interval,
-                    pulses_left: pulses,
-                });
+            .and_then(|b| item_def(b.neutral?.artifact.id))
+        else {
+            return taken;
+        };
+        match def.id {
+            SAFETY_BUBBLE => {
+                let entry = rt.ensure_safety_bubble(target, def.value_int("shield").max(0), tick);
+                let soak = taken.min(entry.left.max(0));
+                entry.left -= soak;
+                entry.restore_at = tick + def.value_ticks("restore_time").max(1);
+                taken -= soak;
             }
+            PROPHETS_PENDULUM if illusion.get(target).is_none() => {
+                let delayed = taken * def.value_int("delay_pct").clamp(0, 99) / 100;
+                if delayed > 0 {
+                    taken -= delayed;
+                    let clock = PulseClock::new(
+                        tick,
+                        def.value_ticks("delay_time").max(1),
+                        def.value_ticks("damage_interval").max(1),
+                    );
+                    let entry = PendulumPool {
+                        entity: target,
+                        remaining: delayed,
+                        per_pulse: (delayed / i32::from(clock.pulses_left)).max(1),
+                        clock,
+                    };
+                    push_bounded(&mut rt.pendulums, MAX_PENDULUMS, entry);
+                }
+            }
+            _ => {}
         }
         taken
     }
