@@ -10,14 +10,15 @@ use crate::game::Entity;
 /// Hard match-wide cap on each kind of Brewmaster entry.
 pub const MAX_BREWMASTER_ENTRIES: usize = 64;
 
-/// The four Drunken Brawler stances, in the order the active cycles them.
-pub const BRAWLER_STANCES: u8 = 4;
+/// The Drunken Brawler stances, in the order the active cycles them: Earth, Storm and Fire, the
+/// three value groups of `npc_dota_hero_brewmaster.txt` (build 6997 has no fourth).
+pub const BRAWLER_STANCES: u8 = 3;
 
 /// One Drunken Brawler's stance and its Brewed Up timers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BrawlerStance {
     pub hero: Entity,
-    /// Earth, Storm, Fire, Void: zero to three.
+    /// Earth, Storm, Fire: zero to two.
     pub stance: u8,
     pub brewed_until: u32,
     pub hangover_until: u32,

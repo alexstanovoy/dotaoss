@@ -21,6 +21,10 @@ use crate::game::{
 
 /// Drunken Brawler's Fire stance: the stance that strikes critically.
 const FIRE_STANCE: u8 = 2;
+const _: () = assert!(
+    FIRE_STANCE + 1 == BRAWLER_STANCES,
+    "Fire is the last stance"
+);
 
 /// Where the Earth, Storm and Fire Brewlings step out, around Brewmaster.
 const BREWLING_OFFSETS: [(i32, i32); 3] = [(0, 120), (-110, -60), (110, -60)];
@@ -263,6 +267,7 @@ impl World {
 
     fn brawler_delta(&self, unit: Entity) -> Option<StatDelta> {
         let (stance, brewed) = self.brawler_stance(unit)?;
+        debug_assert!(stance < BRAWLER_STANCES, "a stance past Fire");
         let level = level_of(self, unit, AbilityId::DRUNKEN_BRAWLER);
         let stance_v = &BREWMASTER_DRUNKEN_BRAWLER_V;
         let pct = if brewed {

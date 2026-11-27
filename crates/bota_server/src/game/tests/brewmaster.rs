@@ -151,7 +151,7 @@ fn cinder_brew_douses_and_spell_damage_ignites_it() {
 }
 
 #[test]
-fn drunken_brawler_cycles_earth_storm_fire_void_and_brews_up() {
+fn drunken_brawler_cycles_earth_storm_fire_and_brews_up() {
     let mut f = brewmaster(3000, 7, [0, 0, 4, 1, 0]);
     f.step(1);
     assert_eq!(f.world.brawler_stance(f.hero), Some((0, false)));
@@ -163,7 +163,7 @@ fn drunken_brawler_cycles_earth_storm_fire_void_and_brews_up() {
     f.step(5 * 30);
     assert_eq!(f.world.brawler_stance(f.hero), Some((1, false)));
     let swing = stats_of(&f.world, f.hero).attack_speed;
-    for stance in [2, 3, 0] {
+    for stance in [2, 0] {
         assert!(cast_hero(&mut f, DRUNKEN_BRAWLER, Target::None));
         assert_eq!(f.world.brawler_stance(f.hero).unwrap().0, stance);
         let gain = stats_of(&f.world, f.hero).attack_speed - swing;
@@ -174,6 +174,23 @@ fn drunken_brawler_cycles_earth_storm_fire_void_and_brews_up() {
             "attack speed is the Fire stance's"
         );
     }
+}
+
+/// Build 6997 has three Brawler stances (`npc_dota_hero_brewmaster.txt`: Earth, Storm, Fire):
+/// three taps from Earth come back to Earth, its armor and magic resistance on again.
+#[test]
+fn three_drunken_brawler_taps_from_earth_return_to_earth() {
+    let mut f = brewmaster(3000, 7, [0, 0, 4, 1, 0]);
+    f.step(1);
+    let earth = stats_of(&f.world, f.hero);
+    for _ in 0..3 {
+        assert!(cast_hero(&mut f, DRUNKEN_BRAWLER, Target::None));
+        f.step(5 * 30);
+    }
+    assert_eq!(f.world.brawler_stance(f.hero), Some((0, false)));
+    let back = stats_of(&f.world, f.hero);
+    assert_eq!(back.armor, earth.armor, "the Earth stance's armor");
+    assert_eq!(back.magic_resist_bp, earth.magic_resist_bp);
 }
 
 #[test]
@@ -443,13 +460,23 @@ fn reset_hero_during_the_split_returns_brewmaster_and_retires_the_brewlings() {
     assert_eq!(f.world.carried_level(f.hero, AbilityId::PRIMAL_SPLIT), 0);
 }
 
+/// `npc_units.txt` writes `Level 7` for the first rank's Brewlings and `Level 8` for the
+/// others' (`npc_dota_brewmaster_earth_2`, `storm_2`, `fire_2` and up).
 #[test]
-fn brewlings_carry_their_npc_units_level_resistances_and_mana_regeneration() {
+fn brewlings_are_level_seven_at_the_first_rank_and_eight_above() {
+    for (rank, level) in [(1, 7), (2, 8), (3, 8)] {
+        let mut f = brewmaster(4000, 18, [0, 0, 0, 1, rank]);
+        for unit in split(&mut f) {
+            let held = f.world.level.get(unit).map(|held| held.0);
+            assert_eq!(held, Some(level), "Primal Split rank {rank}");
+        }
+    }
+}
+
+#[test]
+fn brewlings_carry_their_npc_units_resistances_and_mana_regeneration() {
     let mut f = brewmaster(4000, 18, [0, 0, 0, 1, 3]);
     let [earth, storm, fire] = split(&mut f);
-    for unit in [earth, storm, fire] {
-        assert_eq!(f.world.level.get(unit).map(|level| level.0), Some(7));
-    }
     let stats = |unit| f.world.stats.get(unit).copied().unwrap();
     assert_eq!(
         stats(earth).magic_resist_bp,

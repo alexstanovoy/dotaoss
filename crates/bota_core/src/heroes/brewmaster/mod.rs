@@ -90,7 +90,12 @@ struct Brewling {
     armor: i32,
     magic_resist_pct: i32,
     move_speed: i32,
+    base_level: u8,
 }
+
+/// The `Level` `npc_units.txt` gives the Brewlings of each Primal Split rank: 7 at the first,
+/// 8 at the others (`npc_dota_brewmaster_earth_2` to `_4`, and so for Storm and Fire).
+pub const BREWLING_LEVELS: [u8; 4] = [7, 8, 8, 8];
 
 const fn brewling_unit(b: Brewling) -> UnitDef {
     UnitDef {
@@ -117,8 +122,7 @@ const fn brewling_unit(b: Brewling) -> UnitDef {
         collision: crate::rules::MELEE_CREEP_COLLISION,
         bound: crate::rules::MELEE_CREEP_BOUND,
         ancient: true,
-        // `npc_units.txt` writes every Brewling at `Level 7`.
-        base_level: 7,
+        base_level: b.base_level,
         bounty_gold: GoldRange::ZERO,
         bounty_xp: 0,
         ..crate::unit::BARE_UNIT
@@ -144,6 +148,7 @@ const fn earth(level: usize) -> UnitDef {
         armor: armor[level],
         magic_resist_pct: 0,
         move_speed: speed[level],
+        base_level: BREWLING_LEVELS[level],
     })
 }
 
@@ -164,6 +169,7 @@ const fn storm(level: usize) -> UnitDef {
         armor: 2,
         magic_resist_pct: 25,
         move_speed: 350,
+        base_level: BREWLING_LEVELS[level],
     })
 }
 
@@ -185,6 +191,7 @@ const fn fire(level: usize) -> UnitDef {
         armor: armor[level],
         magic_resist_pct: 0,
         move_speed: 550,
+        base_level: BREWLING_LEVELS[level],
     })
 }
 
