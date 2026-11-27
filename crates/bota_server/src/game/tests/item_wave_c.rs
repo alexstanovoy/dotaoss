@@ -765,7 +765,8 @@ fn gem_of_true_sight_grants_carried_true_sight_active_scan_and_drops_on_death() 
         "active Gem scan must create a FowViewer with true_sight_radius > 0"
     );
 
-    // 3. Kill carrier -> Gem drops on the ground as loot and still grants Radiant True Sight!
+    // 3. Kill carrier -> Gem drops on the ground as loot, lighting its carrier's side's ground
+    //    with ordinary sight and no True Sight.
     world.push_hit(
         Some(stealth),
         carrier,
@@ -775,16 +776,102 @@ fn gem_of_true_sight_grants_carried_true_sight_active_scan_and_drops_on_death() 
     );
     world.step();
     assert!(!world.alive(carrier), "carrier died");
-    let gem_on_ground = world.entities.iter().any(|e| {
-        world
-            .loot
-            .get(e)
-            .is_some_and(|l| l.0.id == ItemId::GEM_OF_TRUE_SIGHT)
-    });
-    assert!(gem_on_ground, "Gem of True Sight dropped on death");
+    let gem = world
+        .entities
+        .iter()
+        .find(|&e| {
+            world
+                .loot
+                .get(e)
+                .is_some_and(|l| l.0.id == ItemId::GEM_OF_TRUE_SIGHT)
+        })
+        .expect("Gem of True Sight dropped on death");
+    let at = world.pos(gem).expect("on the ground");
+    assert_eq!(
+        world.dropped_gem_sight(gem, at),
+        Some((Team::Radiant, at, 300, false)),
+        "a dropped Gem gives its carrier's side 300 ordinary sight and no True Sight"
+    );
+}
+
+/// A Gem Radiant's seat bought, carried by a Dire hero 200 from an invisible Radiant hero.
+fn gem_bought_by_radiant_held_by_dire() -> (World, Entity, Entity) {
+    let (mut world, buyer) = one_hero(HeroId::SVEN);
+    let at = Vec2::from_ints(6000, 5000);
+    let dropper = spawn_hero(&mut world, Team::Dire, HeroId::LION, at);
+    let mut gem = fresh_stack(ItemId::GEM_OF_TRUE_SIGHT, 0);
+    gem.owner = world.owner.get(buyer).copied().expect("a seat");
+    world.inventory.get_mut(dropper).expect("bag").slots[0] = Some(gem);
+    let stealth = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::RIKI,
+        at + Vec2::from_ints(200, 0),
+    );
+    hand_item(&mut world, stealth, ItemId::SHADOW_BLADE, 0);
+    give_mana(&mut world, stealth, 500);
+    let mut events = Vec::new();
+    assert!(world.use_item(stealth, 0, Target::None, &mut events));
+    step_ticks(&mut world, 12);
+    (world, dropper, stealth)
+}
+
+fn the_dropped_gem(world: &World) -> Entity {
+    world
+        .entities
+        .iter()
+        .find(|&e| {
+            world
+                .loot
+                .get(e)
+                .is_some_and(|l| l.0.id == ItemId::GEM_OF_TRUE_SIGHT)
+        })
+        .expect("a Gem on the ground")
+}
+
+#[test]
+fn a_gem_dropped_by_hand_lights_the_droppers_side_whoever_bought_it() {
+    let (mut world, dropper, stealth) = gem_bought_by_radiant_held_by_dire();
+    let spot = world.pos(dropper).expect("standing");
+    world
+        .handling
+        .insert(dropper, crate::game::Handling::PutAt { slot: 0, pos: spot });
+    step_ticks(&mut world, 3);
+    let gem = the_dropped_gem(&world);
+    let at = world.pos(gem).expect("on the ground");
+    assert_eq!(
+        world.dropped_gem_sight(gem, at),
+        Some((Team::Dire, at, 300, false))
+    );
+    world.transform.get_mut(dropper).expect("standing").pos = Vec2::from_ints(9000, 9000);
+    let lit = world.spawn_unit(
+        &bota_core::MELEE_CREEP,
+        Team::Radiant,
+        at + Vec2::from_ints(0, 150),
+    );
+    world.visibility.insert(lit, crate::game::Visibility::NONE);
+    step_ticks(&mut world, 2);
     assert!(
-        world.can_see_of(carrier, stealth) || world.shows(Team::Radiant, stealth),
-        "Dropped Gem continues granting True Sight on the ground"
+        world.shows(Team::Dire, lit),
+        "the Gem lights its ground for the dropper's side"
+    );
+    assert!(
+        !world.shows(Team::Dire, stealth),
+        "a Gem on the ground detects nothing"
+    );
+}
+
+#[test]
+fn a_gem_dropped_on_death_lights_its_last_carriers_side() {
+    let (mut world, dropper, stealth) = gem_bought_by_radiant_held_by_dire();
+    world.push_hit(Some(stealth), dropper, 10_000, DamageKind::Pure, None);
+    world.step();
+    assert!(!world.alive(dropper));
+    let gem = the_dropped_gem(&world);
+    let at = world.pos(gem).expect("on the ground");
+    assert_eq!(
+        world.dropped_gem_sight(gem, at),
+        Some((Team::Dire, at, 300, false))
     );
 }
 

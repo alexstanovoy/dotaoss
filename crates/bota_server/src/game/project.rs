@@ -752,7 +752,7 @@ impl World {
 
     /// One item on the ground, or nothing when the entity is not one.
     fn project_loot(&self, viewer: Option<Team>, entity: Entity) -> Option<bota_proto::LootView> {
-        let crate::game::Loot(stack) = self.loot.get(entity)?;
+        let crate::game::Loot(stack, _) = self.loot.get(entity)?;
         let at = self.transform.get(entity)?;
         let def = bota_core::item_def(stack.id);
         Some(bota_proto::LootView {

@@ -155,7 +155,7 @@ impl World {
         let Some(stack) = self.take_from_bag(unit, slot) else {
             return true;
         };
-        self.lay_loot(stack, pos);
+        self.lay_loot_from(unit, stack, pos);
         true
     }
 
@@ -211,7 +211,7 @@ impl World {
         if self.rune.get(loot).is_some() {
             return self.walk_to_rune(unit, loot);
         }
-        let Some(Loot(stack)) = self.loot.get(loot).copied() else {
+        let Some(Loot(stack, _)) = self.loot.get(loot).copied() else {
             return true;
         };
         if !self.may_receive_item(unit, stack.id) {
@@ -381,14 +381,28 @@ impl World {
         let entity = self.spawn_body(def, Team::Neutral, pos);
         self.loot.insert(
             entity,
-            Loot(ItemStack {
-                touched: true,
-                ..stack
-            }),
+            Loot(
+                ItemStack {
+                    touched: true,
+                    ..stack
+                },
+                None,
+            ),
         );
         // A row in the sight table is what makes it something sides can see.
         self.visibility.insert(entity, Visibility::NONE);
         entity
+    }
+
+    /// Lays a stack a unit dropped, by hand or by dying. An item that lights the ground it
+    /// lies on lights it for the dropper's side.
+    pub(crate) fn lay_loot_from(&mut self, dropper: Entity, stack: ItemStack, pos: Vec2) {
+        let lights = bota_core::item_def(stack.id).is_some_and(|def| def.passive_true_sight > 0);
+        let side = self.team.get(dropper).copied();
+        let loot = self.lay_loot(stack, pos);
+        if lights && let Some(Loot(_, lit_for)) = self.loot.get_mut(loot) {
+            *lit_for = side;
+        }
     }
 
     /// The stack in one of a unit's own bag slots, read in place.

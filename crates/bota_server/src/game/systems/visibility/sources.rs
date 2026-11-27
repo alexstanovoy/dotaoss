@@ -26,7 +26,7 @@ impl SightSources {
                 continue;
             };
             self.ordinary.extend(world.projectile_sights(entity, at));
-            self.detection.extend(world.dropped_gem_sight(entity, at));
+            self.ordinary.extend(world.dropped_gem_sight(entity, at));
             world.gather_marked_sights(entity, at, self);
         }
         self.gather_zone_sights(world);

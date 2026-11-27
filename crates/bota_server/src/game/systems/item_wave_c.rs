@@ -1445,26 +1445,25 @@ impl World {
             }
         }
         for stack in dropped {
-            self.lay_loot(stack, spot);
+            self.lay_loot_from(entity, stack, spot);
         }
     }
 
-    /// Sight contributed by a dropped Gem, assigned to its previous owner's side.
+    /// Ordinary sight a Gem on the ground gives the side that dropped it, without True Sight
+    /// (build 6997: a Gem Radiant bought and Dire dropped lights Dire's ground and detects none
+    /// of four invisible probes). A Gem laid by no unit lights its buyer's side.
     pub(crate) fn dropped_gem_sight(
         &self,
         entity: Entity,
         at: Vec2,
-    ) -> Option<super::visibility::DetectionSight> {
-        let loot = self.loot.get(entity)?;
-        let def = item_def(loot.0.id).filter(|d| d.passive_true_sight > 0)?;
-        let previous_owner = self.seats.iter().find(|s| s.slot == loot.0.owner)?;
-        Some((
-            previous_owner.team,
-            at,
-            DROPPED_GEM_VISION_RADIUS,
-            def.passive_true_sight,
-            false,
-        ))
+    ) -> Option<(Team, Vec2, i32, bool)> {
+        let crate::game::Loot(stack, dropper) = self.loot.get(entity)?;
+        item_def(stack.id).filter(|d| d.passive_true_sight > 0)?;
+        let side = dropper.or_else(|| {
+            let buyer = self.seats.iter().find(|s| s.slot == stack.owner)?;
+            Some(buyer.team)
+        })?;
+        Some((side, at, DROPPED_GEM_VISION_RADIUS, false))
     }
 
     pub(crate) fn tick_item_wave_c(&mut self) {
