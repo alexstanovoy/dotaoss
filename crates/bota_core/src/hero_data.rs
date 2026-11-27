@@ -394,9 +394,17 @@ impl AbilityValue {
             })
     }
 
-    /// A talent-adjusted value at a zero-based rank, with Edda's half-step at rank five.
+    /// A talent-adjusted value at a zero-based rank, with Edda's half-step at rank five of a
+    /// four-rank table ([`crate::edda_value`]).
     pub fn talented_at_rank(&self, rank: usize, learned: impl Fn(&str) -> bool) -> Dec {
-        Dec(crate::edda_value(rank, |at| i64::from(self.talented(at, &learned).0)) as i32)
+        Dec(crate::edda_value(self.ranks(), rank, |at| {
+            i64::from(self.talented(at, &learned).0)
+        }) as i32)
+    }
+
+    /// How many ranks the script gives the value a number for.
+    pub const fn ranks(&self) -> usize {
+        self.levels.len()
     }
 
     /// The first level's number.

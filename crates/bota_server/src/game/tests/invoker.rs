@@ -18,6 +18,7 @@ const FRONT: u8 = 3;
 const INVOKE: u8 = 5;
 /// Invoke's internal book entry: after the three orbs.
 const INVOKE_ENTRY: usize = 3;
+const ORB_IDS: [Ab; 3] = [Ab::QUAS, Ab::WEX, Ab::EXORT];
 
 /// Invoker at level 25 with every orb at 7, disarmed so only its spells touch the foe.
 fn invoker(enemy_offset: i32) -> HeroTestFixture {
@@ -197,6 +198,73 @@ fn invoke_cooldown_falls_with_every_orb_level() {
     // 7 s less 0.3 s an orb level: 3 levels leave 6.1 s, 21 leave 0.7 s (one tick spent).
     assert_eq!(slow + 1, bota_core::Ms(6100).ticks());
     assert_eq!(fast + 1, bota_core::Ms(700).ticks());
+}
+
+/// Aghanim's Scepter "grants +1 current and max level": the Invoke cooldown counts it.
+#[test]
+fn invoke_cooldown_counts_the_scepters_orb_level() {
+    let mut fx = invoker(500);
+    grant_scepter(&mut fx.world, fx.hero);
+    invoke(&mut fx, [QUAS, WEX, EXORT]);
+    // 7 s less 0.3 s for each of 22 orb levels leaves 0.4 s (one tick spent).
+    assert_eq!(
+        invoke_cooldown(&fx.world, fx.hero) + 1,
+        bota_core::Ms(400).ticks()
+    );
+}
+
+/// The Scepter's orb level is a level of the orb: its attribute grows with it, at once and
+/// without an orb pressed.
+#[test]
+fn orb_attributes_follow_a_scepter_bought_after_the_orbs_were_pressed() {
+    let mut fx = invoker(500);
+    press(&mut fx, QUAS, Target::None);
+    let before = stats_of(&fx.world, fx.hero).attributes.strength;
+    grant_scepter(&mut fx.world, fx.hero);
+    fx.step(1);
+    let after = stats_of(&fx.world, fx.hero).attributes.strength;
+    assert_eq!(
+        after - before,
+        Fixed::from_int(1),
+        "Quas 8 grants 8 strength"
+    );
+}
+
+/// Talent 13 doubles every orb instance: Quas pressed before it was learned regenerates as Quas
+/// pressed after it does.
+#[test]
+fn orb_instances_follow_a_talent_learned_after_the_orbs_were_pressed() {
+    let regen = |talent_first: bool| {
+        let mut fx = invoker(500);
+        let base = stats_of(&fx.world, fx.hero).hp_regen;
+        if talent_first {
+            talent(&mut fx, 5);
+        }
+        for orb in [QUAS, QUAS, QUAS] {
+            press(&mut fx, orb, Target::None);
+        }
+        let once = stats_of(&fx.world, fx.hero).hp_regen - base;
+        if !talent_first {
+            talent(&mut fx, 5);
+            fx.step(1);
+        }
+        (once, stats_of(&fx.world, fx.hero).hp_regen - base)
+    };
+    let ((untalented, late), (_, early)) = (regen(false), regen(true));
+    assert!(late > untalented, "the talent raises the instances");
+    assert_eq!(late, early, "as if the orbs were pressed after the talent");
+}
+
+/// Wex hastes 0.6% an instance at its first level: neither 0% nor 1%.
+#[test]
+fn a_wex_instance_hastes_by_six_tenths_of_a_percent() {
+    let mut fx = HeroTestFixture::new(HeroId::INVOKER, 500);
+    fx.set_level_and_skills(fx.hero, 25, [0, 1, 0]);
+    let base = stats_of(&fx.world, fx.hero).move_speed;
+    press(&mut fx, WEX, Target::None);
+    let hasted = stats_of(&fx.world, fx.hero).move_speed;
+    let gained = i64::from((hasted - base).raw) * 10_000 / i64::from(base.raw);
+    assert!((55..=65).contains(&gained), "{gained} basis points");
 }
 
 #[test]
@@ -458,6 +526,62 @@ fn sun_strike_is_global_pure_and_split_between_heroes() {
     assert!((lost_b.to_int() - 207).abs() <= 1, "{lost_b}");
 }
 
+/// Puts a Chasm Stone (+40 Area of Effect) on the Invoker and parks the foe `apart` units
+/// east of `from`, holding.
+fn chasm_stone_and_a_foe(fx: &mut HeroTestFixture, from: Vec2, apart: i32) {
+    let stone = bota_proto::ItemId::CHASM_STONE;
+    super::hero_harness::give_item(&mut fx.world, fx.hero, SlotId(0), stone);
+    fx.world.refresh_stats();
+    assert_eq!(fx.world.aoe_bonus_of(fx.hero), 40);
+    fx.world.transform.get_mut(fx.foe).unwrap().pos = from + Vec2::from_ints(apart, 0);
+    fx.world.set_order(fx.foe, crate::game::UnitOrder::Hold);
+}
+
+fn hull_bound(fx: &HeroTestFixture, unit: Entity) -> i32 {
+    fx.world
+        .hull
+        .get(unit)
+        .map_or(0, |hull| hull.bound.to_int())
+}
+
+/// Sun Strike's `area_of_effect` (175) is marked `affected_by_aoe_increase`: a Chasm Stone
+/// widens it once, to 215, and the area query never widens it again.
+#[test]
+fn sun_strike_widens_its_radius_once_for_a_chasm_stone() {
+    for (past_widened, struck) in [(-20, true), (20, false)] {
+        let mut fx = invoker(3000);
+        let strike = fx.mid + Vec2::from_ints(0, 600);
+        let apart = 175 + 40 + hull_bound(&fx, fx.foe) + past_widened;
+        chasm_stone_and_a_foe(&mut fx, strike, apart);
+        invoke(&mut fx, [EXORT, EXORT, EXORT]);
+        let hp0 = fx.hp(fx.foe);
+        press(&mut fx, FRONT, Target::Pos(strike));
+        fx.step(70);
+        assert_eq!(
+            fx.hp(fx.foe) < hp0,
+            struck,
+            "{past_widened} past the widened edge"
+        );
+    }
+}
+
+/// Ghost Walk's `area_of_effect` (450) is not marked `affected_by_aoe_increase`: no AoE
+/// bonus widens it.
+#[test]
+fn ghost_walk_radius_is_never_widened() {
+    for (past_edge, slowed) in [(-20, true), (20, false)] {
+        let mut fx = invoker(3000);
+        let walker = fx.pos(fx.hero);
+        let apart = 450 + hull_bound(&fx, fx.foe) + past_edge;
+        chasm_stone_and_a_foe(&mut fx, walker, apart);
+        invoke(&mut fx, [QUAS, QUAS, WEX]);
+        press(&mut fx, FRONT, Target::None);
+        fx.step(15);
+        let wears = fx.has_effect(fx.foe, Ef::GHOST_WALK_SLOW);
+        assert_eq!(wears, slowed, "{past_edge} past the unwidened edge");
+    }
+}
+
 #[test]
 fn forge_spirit_replaces_the_old_spirits_and_melts_armor() {
     let mut fx = invoker(400);
@@ -528,21 +652,102 @@ fn talent(fx: &mut HeroTestFixture, slot: u8) {
     fx.world.refresh_stats();
 }
 
+/// Chooses `option` of Invoker's numbered Scepter (`scepter`) or Shard upgrades.
+fn choose(fx: &mut HeroTestFixture, scepter: bool, option: u8) {
+    let option = core::num::NonZeroU8::new(option).unwrap();
+    assert!(fx.world.choose_upgrade_option(fx.hero, scepter, option));
+}
+
+/// Build 6997 numbers Invoker's Scepter upgrades (`ScepterUpgradeID`): Quas and Ice Wall are
+/// option 1, Wex and Tornado option 2, Exort and Cataclysm option 3. One Scepter plays one.
 #[test]
-fn aghanims_scepter_raises_every_orb_one_level_for_its_spells() {
+fn a_scepter_raises_only_the_orb_of_the_option_played() {
     let mut fx = invoker(500);
     let data = &bota_core::heroes::invoker::data::INVOKER_SUN_STRIKE_V;
     assert_eq!(fx.world.orb_level(fx.hero, Ab::EXORT), 7);
     assert_eq!(fx.world.invoked_value(fx.hero, &data.damage).int(), 415);
     grant_scepter(&mut fx.world, fx.hero);
-    assert_eq!(fx.world.orb_level(fx.hero, Ab::EXORT), 8);
-    assert_eq!(fx.world.invoked_value(fx.hero, &data.damage).int(), 455);
+    let levels = ORB_IDS.map(|orb| fx.world.orb_level(fx.hero, orb));
+    assert_eq!(levels, [8, 7, 7], "the first option until one is chosen");
+    assert_eq!(fx.world.invoked_value(fx.hero, &data.damage).int(), 415);
+    let mut exort = invoker(500);
+    grant_scepter(&mut exort.world, exort.hero);
+    choose(&mut exort, true, 3);
+    let levels = ORB_IDS.map(|orb| exort.world.orb_level(exort.hero, orb));
+    assert_eq!(levels, [7, 7, 8]);
+    assert_eq!(
+        exort.world.invoked_value(exort.hero, &data.damage).int(),
+        455
+    );
+}
+
+#[test]
+fn one_scepter_and_one_shard_grant_one_numbered_upgrade_each_not_all_three() {
+    let mut fx = invoker(500);
+    grant_scepter(&mut fx.world, fx.hero);
+    grant_shard(&mut fx.world, fx.hero);
+    let d = &bota_core::heroes::invoker::data::INVOKER_ICE_WALL_V;
+    assert!(
+        fx.world.invoked_value(fx.hero, &d.root_duration).0 > 0,
+        "option 1"
+    );
+    let sun = &bota_core::heroes::invoker::data::INVOKER_SUN_STRIKE_V;
+    assert_eq!(
+        fx.world.invoked_value(fx.hero, &sun.cataclysm_count).int(),
+        0
+    );
+    let tornado = &bota_core::heroes::invoker::data::INVOKER_TORNADO_V;
+    assert_eq!(
+        fx.world
+            .invoked_value(fx.hero, &tornado.twister_damage)
+            .int(),
+        0
+    );
+    let walk = &bota_core::heroes::invoker::data::INVOKER_GHOST_WALK_V;
+    assert!(
+        fx.world
+            .invoked_value(fx.hero, &walk.apply_ice_wall_debuff)
+            .int()
+            > 0
+    );
+    let emp = &bota_core::heroes::invoker::data::INVOKER_EMP_V;
+    assert_eq!(fx.world.invoked_value(fx.hero, &emp.drag_speed).int(), 0);
+    assert_eq!(
+        fx.world
+            .invoked_value(fx.hero, &sun.create_forged_spirit_on_hero_damage)
+            .int(),
+        0
+    );
+}
+
+#[test]
+fn an_upgrade_option_is_chosen_once_for_good() {
+    let mut fx = invoker(500);
+    let option = |n| core::num::NonZeroU8::new(n).unwrap();
+    assert!(
+        !fx.world.choose_upgrade_option(fx.hero, true, option(4)),
+        "three options"
+    );
+    assert!(fx.world.choose_upgrade_option(fx.hero, true, option(2)));
+    assert!(
+        !fx.world.choose_upgrade_option(fx.hero, true, option(3)),
+        "never changed"
+    );
+    assert!(
+        fx.world.choose_upgrade_option(fx.hero, false, option(3)),
+        "the Shard's own"
+    );
+    let held = (option(2), option(3));
+    assert_eq!(fx.world.upgrade_options(fx.hero), held);
+    fx.world.teardown_invoker(fx.hero);
+    assert!(fx.world.invoker.choices.is_empty());
 }
 
 #[test]
 fn scepter_cataclysm_strikes_beside_every_enemy_hero_on_a_long_cooldown() {
     let mut fx = invoker(3000);
     grant_scepter(&mut fx.world, fx.hero);
+    choose(&mut fx, true, 3);
     invoke(&mut fx, [EXORT, EXORT, EXORT]);
     fx.spawn_seated(2, Team::Dire, HeroId::AXE, (-4000, 0));
     let target = Target::Unit(wire_id(fx.hero));
@@ -579,6 +784,7 @@ fn scepter_ice_wall_roots_a_unit_that_stays_in_it() {
 fn scepter_tornado_leaves_twisters_along_its_path() {
     let mut fx = invoker(1500);
     grant_scepter(&mut fx.world, fx.hero);
+    choose(&mut fx, true, 2);
     invoke(&mut fx, [WEX, WEX, QUAS]);
     let target = at_foe(&fx);
     press(&mut fx, FRONT, target);
@@ -598,6 +804,7 @@ fn scepter_tornado_leaves_twisters_along_its_path() {
 fn shard_emp_drags_enemies_toward_its_centre_and_burns_harder() {
     let mut fx = invoker(400);
     grant_shard(&mut fx.world, fx.hero);
+    choose(&mut fx, false, 2);
     let data = &bota_core::heroes::invoker::data::INVOKER_EMP_V;
     assert_eq!(
         fx.world
@@ -618,6 +825,7 @@ fn shard_emp_drags_enemies_toward_its_centre_and_burns_harder() {
 fn shard_sun_strike_forges_a_spirit_where_it_hurts_a_hero() {
     let mut fx = invoker(2000);
     grant_shard(&mut fx.world, fx.hero);
+    choose(&mut fx, false, 3);
     invoke(&mut fx, [EXORT, EXORT, EXORT]);
     let target = at_foe(&fx);
     press(&mut fx, FRONT, target);
@@ -791,9 +999,11 @@ fn cooldown_rate_shortens_invoke_and_cataclysm_and_wtf_zeroes_them() {
     let octarine = bota_proto::ItemId::OCTARINE_CORE;
     super::hero_harness::give_item(&mut fx.world, fx.hero, SlotId(0), octarine);
     grant_scepter(&mut fx.world, fx.hero);
+    choose(&mut fx, true, 3);
     invoke(&mut fx, [QUAS, WEX, EXORT]);
-    // 7 s less 0.3 s for each of the 21 orb levels, then Octarine's rate; one tick has run.
-    let base = bota_core::Ms(700).ticks();
+    // 7 s less 0.3 s for each of the 22 orb levels (the Scepter's Exort level counts), then
+    // Octarine's rate; one tick has run.
+    let base = bota_core::Ms(400).ticks();
     assert_eq!(
         invoke_cooldown(&fx.world, fx.hero) + 1,
         fx.world.cooldown_after_rate(fx.hero, base)

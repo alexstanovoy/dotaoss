@@ -141,7 +141,7 @@ const DYNAMIC: [Dynamic; 5] = [
                 "TREANT_NATURES_GUISE",
             ],
         },
-        body: 0x70bbd16e7cd5e68,
+        body: 0x9607114efd4ef779,
         helpers: &IMPORTED_PINS,
     },
     Dynamic {

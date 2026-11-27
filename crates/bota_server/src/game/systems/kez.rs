@@ -9,8 +9,8 @@ use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Target, Vec
 use crate::engine::Entity;
 use crate::game::{
     AbilityBook, CooldownAdjust, EchoSlash, Grapple, HudSlots, MAX_DANCES, MAX_ECHOES,
-    MAX_GRAPPLES, MAX_PARRIES, MAX_VEIL_MARKS, Modifiers, Parry, RaptorDance, SlotProvenance,
-    StatOverlay, Stats, Table, VeilMark, World, in_batch,
+    MAX_GRAPPLES, MAX_PARRIES, MAX_VEIL_MARKS, Modifiers, Parry, Radius, RaptorDance,
+    SlotProvenance, StatOverlay, Stats, Table, VeilMark, World, in_batch,
 };
 
 /// The share of vision Raven's Veil's blind leaves. The script names only its duration
@@ -475,7 +475,8 @@ impl World {
             0,
             Some(silence),
             self.lv_ticks(caster, &data.silence_duration, level),
-            self.lv_aoe(caster, &data.radius, level),
+            // The projectile widens its radius itself.
+            self.lv_int(caster, &data.radius, level),
             false,
             true,
         );
@@ -590,7 +591,7 @@ impl World {
         let lasts = self.lv_ticks(caster, &data.buff_duration, level);
         self.apply_ability_mod(caster, veil, Some(caster), Ab::RAVENS_VEIL, Some(lasts));
         self.ensure_stats(caster);
-        let radius = self.lv_aoe(caster, &data.blast_radius, level);
+        let radius = self.lv_radius(caster, &data.blast_radius, level);
         let speed = Self::invoker_step(self.lv_int(caster, &data.blast_speed, level));
         let mark_ticks = self.lv_ticks(caster, &d::KEZ_SHODO_SAI_V.vuln_duration, 0);
         let mut heroes = self.enemy_area_targets(caster, from, radius, true);
@@ -682,7 +683,8 @@ impl World {
         };
         let half = bota_core::isqrt64(slash.start.distance_squared(slash.end)) / 2;
         let reach = i32::try_from(half / i64::from(Fixed::ONE.raw)).unwrap_or(0) + slash.radius;
-        let mut victims = self.enemy_area_targets(slash.owner, middle, reach, false);
+        let mut victims =
+            self.enemy_area_targets(slash.owner, middle, Radius::Widened(reach), false);
         victims.retain(|&unit| {
             let hull = self.hull.get(unit).map_or(Fixed::ZERO, |h| h.bound);
             let edge = rules::units(slash.radius) + hull;

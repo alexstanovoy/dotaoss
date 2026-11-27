@@ -22,6 +22,24 @@ impl From<bool> for Pierce {
     }
 }
 
+/// A spell radius in world units, and whether the caster's AoE bonus has widened it yet, so that
+/// an area query widens a radius exactly once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Radius {
+    /// As the script has it: the area query widens it by the caster's AoE bonus.
+    Raw(i32),
+    /// Final: widened already where its script marks it `affected_by_aoe_increase`
+    /// ([`World::lv_radius`], [`World::invoked_radius`]), or one it does not mark, which no AoE
+    /// bonus widens. The area query takes it as is.
+    Widened(i32),
+}
+
+impl From<i32> for Radius {
+    fn from(radius: i32) -> Self {
+        Self::Raw(radius)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sight {
     Ignore,
@@ -123,13 +141,17 @@ impl World {
         &self,
         caster: Entity,
         center: Vec2,
-        radius: i32,
+        radius: impl Into<Radius>,
         pierces_bkb: bool,
     ) -> Option<AreaQuery> {
+        let reach = match radius.into() {
+            Radius::Raw(raw) => self.widened_of(caster, raw),
+            Radius::Widened(widened) => bota_core::rules::units(widened),
+        };
         Some(AreaQuery::enemies(
             *self.team.get(caster)?,
             center,
-            self.widened_of(caster, radius),
+            reach,
             pierces_bkb.into(),
         ))
     }
@@ -139,7 +161,7 @@ impl World {
         &self,
         caster: Entity,
         center: Vec2,
-        radius: i32,
+        radius: impl Into<Radius>,
         pierces_bkb: bool,
     ) -> AreaTargets {
         self.enemy_area_query(caster, center, radius, pierces_bkb)

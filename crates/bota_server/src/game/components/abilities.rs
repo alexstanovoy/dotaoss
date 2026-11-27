@@ -408,15 +408,20 @@ impl AbilityBook {
     /// A typed value at `level` (from zero), with the bonus of every talent learned here:
     /// [`Self::talented`] without keys. Scepter and Shard are no talents, so add nothing.
     pub fn lv_talented(&self, value: &Lv, level: usize) -> Dec {
+        let ranks = value.ranks();
         if self.talents == Talents::default() {
-            return Dec(bota_core::edda_value(level, |at| i64::from(value.at(at).0)) as i32);
+            return Dec(bota_core::edda_value(ranks, level, |at| i64::from(value.at(at).0)) as i32);
         }
-        Dec(bota_core::edda_value(level, |at| {
+        Dec(bota_core::edda_value(ranks, level, |at| {
             i64::from(
                 value
                     .held(at, |bonus| match bonus {
                         BonusRef::Talent { key, .. } => self.has_talent_key(key),
-                        BonusRef::Scepter | BonusRef::Shard | BonusRef::HeroLevel => false,
+                        BonusRef::Scepter
+                        | BonusRef::Shard
+                        | BonusRef::HeroLevel
+                        | BonusRef::ScepterChoice(_)
+                        | BonusRef::ShardChoice(_) => false,
                     })
                     .0,
             )

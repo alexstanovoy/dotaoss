@@ -8,7 +8,8 @@ use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed};
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    Bleed, Landed, MAX_BLEEDS, MAX_RIPOSTES, MAX_RUSHES, Purpose, Riposte, Rush, World, wire_id,
+    Bleed, Landed, MAX_BLEEDS, MAX_RIPOSTES, MAX_RUSHES, Purpose, Radius, Riposte, Rush, World,
+    wire_id,
 };
 
 /// A debuff of Kez's that a basic dispel removes.
@@ -308,7 +309,7 @@ impl World {
             return;
         };
         let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Physical);
-        let victims = self.enemy_area_targets(owner, at, radius, true);
+        let victims = self.enemy_area_targets(owner, at, Radius::Widened(radius), true);
         let mut stolen = 0;
         for &victim in victims.iter() {
             let max_hp = self.stats.get(victim).map_or(0, |s| s.max_hp.to_int());

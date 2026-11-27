@@ -68,7 +68,8 @@ pub fn soul_cap(talented: bool) -> u32 {
 /// included when `talented`.
 #[inline]
 pub fn presence_armor(level: u8, talented: bool) -> Fixed {
-    let armor = crate::edda_value(usize::from(level - 1), |rank| {
+    let ranks = rules::PRESENCE_ARMOR.len();
+    let armor = crate::edda_value(ranks, usize::from(level - 1), |rank| {
         i64::from(rules::PRESENCE_ARMOR[rank].raw)
     });
     Fixed { raw: armor as i32 }

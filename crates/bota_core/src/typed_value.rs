@@ -2,6 +2,8 @@
 //! ability row a struct with one [`Lv`] a value, named for its Dota key, so a key a rule reads
 //! is checked when the crate builds and no key is looked up while the game runs.
 
+use core::num::NonZeroU8;
+
 use bota_proto::{TalentSlot, Talents};
 
 use crate::item_data::str_eq;
@@ -25,6 +27,13 @@ pub enum BonusRef {
     Shard,
     /// The level of the hero holding the ability ([`Bonus::HeroLevels`]): never learned.
     HeroLevel,
+    /// One numbered option of Aghanim's Scepter (`special_bonus_scepter_2`, the KV's
+    /// `ScepterUpgradeID`): Invoker's kit offers several, and a body holding a Scepter plays
+    /// only the one it chose.
+    ScepterChoice(NonZeroU8),
+    /// One numbered option of Aghanim's Shard (`special_bonus_shard_1`, `ShardUpgradeID`), as
+    /// [`BonusRef::ScepterChoice`] is of the Scepter.
+    ShardChoice(NonZeroU8),
 }
 
 impl BonusRef {
@@ -36,51 +45,84 @@ impl BonusRef {
         BonusRef::Talent { slot, key }
     }
 
+    /// The Scepter's numbered option `option`. Fails the build for option 0, which is no
+    /// option but the Scepter itself.
+    pub const fn scepter_choice(option: u8) -> Self {
+        BonusRef::ScepterChoice(NonZeroU8::new(option).expect("an upgrade option counts from 1"))
+    }
+
+    /// The Shard's numbered option `option`, as [`BonusRef::scepter_choice`].
+    pub const fn shard_choice(option: u8) -> Self {
+        BonusRef::ShardChoice(NonZeroU8::new(option).expect("an upgrade option counts from 1"))
+    }
+
     /// Whether this is what the script names `key`.
     pub const fn names(self, key: &str) -> bool {
+        let scepter = upgrade_option(key, SCEPTER_BONUS);
+        let shard = upgrade_option(key, SHARD_BONUS);
         match self {
             BonusRef::Talent { key: talent, .. } => {
                 str_eq(talent, key)
-                    && !names_upgrade(key, SCEPTER_BONUS)
-                    && !names_upgrade(key, SHARD_BONUS)
+                    && scepter.is_none()
+                    && shard.is_none()
                     && !str_eq(key, HERO_LEVELUP)
             }
-            BonusRef::Scepter => names_upgrade(key, SCEPTER_BONUS),
-            BonusRef::Shard => names_upgrade(key, SHARD_BONUS),
+            BonusRef::Scepter => matches!(scepter, Some(0)),
+            BonusRef::Shard => matches!(shard, Some(0)),
             BonusRef::HeroLevel => str_eq(key, HERO_LEVELUP),
+            BonusRef::ScepterChoice(option) => matches!(scepter, Some(n) if n == option.get()),
+            BonusRef::ShardChoice(option) => matches!(shard, Some(n) if n == option.get()),
         }
+    }
+
+    /// Whether a Scepter grants this (any of its options).
+    pub const fn by_scepter(self) -> bool {
+        matches!(self, BonusRef::Scepter | BonusRef::ScepterChoice(_))
+    }
+
+    /// Whether a Shard grants this (any of its options).
+    pub const fn by_shard(self) -> bool {
+        matches!(self, BonusRef::Shard | BonusRef::ShardChoice(_))
     }
 }
 
-/// Whether `key` names the upgrade whose bonus key is `upgrade`: that key itself, or the key
-/// numbered (`special_bonus_scepter_2`) as Invoker's orbs number theirs (`ScepterUpgradeID`),
-/// every number of which one Scepter or Shard gives.
-const fn names_upgrade(key: &str, upgrade: &str) -> bool {
+/// Which bonus of the upgrade whose bonus key is `upgrade` the key `key` is: 0 for that key
+/// itself, `n` for its numbered option (`special_bonus_scepter_2`, as Invoker's orbs number
+/// theirs), and nothing for any other key.
+pub const fn upgrade_option(key: &str, upgrade: &str) -> Option<u8> {
     let (key, upgrade) = (key.as_bytes(), upgrade.as_bytes());
     if key.len() < upgrade.len() {
-        return false;
+        return None;
     }
     let mut at = 0;
     while at < upgrade.len() {
         if key[at] != upgrade[at] {
-            return false;
+            return None;
         }
         at += 1;
     }
     if key.len() == upgrade.len() {
-        return true;
+        return Some(0);
     }
     if key[at] != b'_' || key.len() == at + 1 {
-        return false;
+        return None;
     }
     at += 1;
+    let mut option: u8 = 0;
     while at < key.len() {
         if !key[at].is_ascii_digit() {
-            return false;
+            return None;
         }
+        option = match option.checked_mul(10) {
+            Some(tens) => match tens.checked_add(key[at] - b'0') {
+                Some(option) => option,
+                None => return None,
+            },
+            None => return None,
+        };
         at += 1;
     }
-    true
+    if option == 0 { None } else { Some(option) }
 }
 
 /// One value of an imported ability with what grants each of its bonuses: what a rule reads in
@@ -125,6 +167,11 @@ impl Lv {
     /// The first level's number, without bonuses.
     pub const fn first(&self) -> Dec {
         self.value.first()
+    }
+
+    /// How many ranks the script gives the value a number for ([`crate::edda_value`]).
+    pub const fn ranks(&self) -> usize {
+        self.value.ranks()
     }
 
     /// Whether the script marks the value `affected_by_aoe_increase = 1`.
@@ -299,13 +346,28 @@ mod tests {
     }
 
     #[test]
-    fn a_numbered_upgrade_key_names_its_upgrade_and_no_talent() {
-        assert!(BonusRef::Scepter.names("special_bonus_scepter_2"));
-        assert!(BonusRef::Shard.names("special_bonus_shard_1"));
-        assert!(!BonusRef::Shard.names("special_bonus_scepter_1"));
+    fn a_numbered_upgrade_key_names_only_its_own_option() {
+        assert!(BonusRef::scepter_choice(2).names("special_bonus_scepter_2"));
+        assert!(BonusRef::shard_choice(1).names("special_bonus_shard_1"));
+        assert!(!BonusRef::scepter_choice(1).names("special_bonus_scepter_2"));
+        assert!(!BonusRef::shard_choice(1).names("special_bonus_scepter_1"));
+        assert!(!BonusRef::scepter_choice(1).names(SCEPTER_BONUS));
+    }
+
+    #[test]
+    fn the_plain_upgrade_names_no_numbered_option() {
+        assert!(!BonusRef::Scepter.names("special_bonus_scepter_2"));
+        assert!(!BonusRef::Shard.names("special_bonus_shard_1"));
         assert!(!BonusRef::Scepter.names("special_bonus_scepter_"));
-        assert!(!BonusRef::Scepter.names("special_bonus_scepter_x"));
+        assert!(!BonusRef::Scepter.names("special_bonus_scepter_0"));
+        assert!(!BonusRef::scepter_choice(1).names("special_bonus_scepter_x"));
+    }
+
+    #[test]
+    fn a_numbered_upgrade_key_names_no_talent() {
         let numbered = "special_bonus_scepter_3";
         assert!(!BonusRef::talent(0, numbered).names(numbered));
+        let unnumbered = "special_bonus_scepter_x";
+        assert!(BonusRef::talent(0, unnumbered).names(unnumbered));
     }
 }

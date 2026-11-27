@@ -70,29 +70,35 @@ pub fn const_name(row_key: &str) -> String {
     format!("{}_V", row_key.to_uppercase())
 }
 
-/// Whether `key` is the upgrade bonus key `upgrade`, alone or numbered (`special_bonus_scepter_2`)
-/// as Invoker's orbs number their upgrades: one Scepter or Shard gives every number.
-fn names_upgrade(key: &str, upgrade: &str) -> bool {
-    key.strip_prefix(upgrade).is_some_and(|rest| {
-        rest.is_empty()
-            || rest
-                .strip_prefix('_')
-                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-    })
+/// Which bonus of the upgrade whose bonus key is `upgrade` the key `key` is: 0 for that key
+/// itself, `n` for its numbered option (`special_bonus_scepter_2`, Invoker's `ScepterUpgradeID`),
+/// of which a body plays only the one it chose.
+fn upgrade_option(key: &str, upgrade: &str) -> Option<u8> {
+    let rest = key.strip_prefix(upgrade)?;
+    if rest.is_empty() {
+        return Some(0);
+    }
+    let digits = rest.strip_prefix('_')?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok().filter(|&option| option != 0)
 }
 
 /// What grants the bonus `key` of a value of an ability of the hero whose tree is `talents`.
 fn grantor(key: &str, talents: &[String]) -> String {
-    match key {
-        _ if names_upgrade(key, SCEPTER) => "R::Scepter".to_owned(),
-        _ if names_upgrade(key, SHARD) => "R::Shard".to_owned(),
-        HERO_LEVELUP => "R::HeroLevel".to_owned(),
-        talent => {
+    match (upgrade_option(key, SCEPTER), upgrade_option(key, SHARD)) {
+        (Some(0), _) => "R::Scepter".to_owned(),
+        (Some(option), _) => format!("R::scepter_choice({option})"),
+        (_, Some(0)) => "R::Shard".to_owned(),
+        (_, Some(option)) => format!("R::shard_choice({option})"),
+        _ if key == HERO_LEVELUP => "R::HeroLevel".to_owned(),
+        _ => {
             let slot = talents
                 .iter()
-                .position(|held| held == talent)
+                .position(|held| held == key)
                 .map_or_else(|| "R::NO_SLOT".to_owned(), |slot| slot.to_string());
-            format!("R::talent({slot}, \"{talent}\")")
+            format!("R::talent({slot}, \"{key}\")")
         }
     }
 }
@@ -188,8 +194,15 @@ mod tests {
             "R::talent(R::NO_SLOT, \"special_bonus_unique_x_9\")"
         );
         assert_eq!(grantor(SHARD, &tree), "R::Shard");
-        assert_eq!(grantor("special_bonus_scepter_2", &tree), "R::Scepter");
-        assert_eq!(grantor("special_bonus_shard_1", &tree), "R::Shard");
+        assert_eq!(grantor(SCEPTER, &tree), "R::Scepter");
+        assert_eq!(
+            grantor("special_bonus_scepter_2", &tree),
+            "R::scepter_choice(2)"
+        );
+        assert_eq!(
+            grantor("special_bonus_shard_1", &tree),
+            "R::shard_choice(1)"
+        );
         assert_eq!(
             grantor("special_bonus_shard_x", &tree),
             "R::talent(R::NO_SLOT, \"special_bonus_shard_x\")"

@@ -129,7 +129,7 @@ pub const INVOKER_QUAS_V: InvokerQuasValues = InvokerQuasValues {
         &[R::talent(5, "special_bonus_unique_invoker_13")],
     ),
     strength_bonus: Lv::plain(&INVOKER_QUAS.values[3]),
-    scepter_bonus_levels: Lv::new(&INVOKER_QUAS.values[4], &[R::Scepter]),
+    scepter_bonus_levels: Lv::new(&INVOKER_QUAS.values[4], &[R::scepter_choice(1)]),
 };
 
 pub const INVOKER_WEX: AbilityData = AbilityData {
@@ -212,7 +212,7 @@ pub const INVOKER_WEX_V: InvokerWexValues = InvokerWexValues {
         &[R::talent(5, "special_bonus_unique_invoker_13")],
     ),
     agility_bonus: Lv::plain(&INVOKER_WEX.values[4]),
-    scepter_bonus_levels: Lv::new(&INVOKER_WEX.values[5], &[R::Scepter]),
+    scepter_bonus_levels: Lv::new(&INVOKER_WEX.values[5], &[R::scepter_choice(2)]),
 };
 
 pub const INVOKER_EXORT: AbilityData = AbilityData {
@@ -274,7 +274,7 @@ pub const INVOKER_EXORT_V: InvokerExortValues = InvokerExortValues {
         &[R::talent(5, "special_bonus_unique_invoker_13")],
     ),
     intelligence_bonus: Lv::plain(&INVOKER_EXORT.values[3]),
-    scepter_bonus_levels: Lv::new(&INVOKER_EXORT.values[4], &[R::Scepter]),
+    scepter_bonus_levels: Lv::new(&INVOKER_EXORT.values[4], &[R::scepter_choice(3)]),
 };
 
 pub const INVOKER_EMPTY1: AbilityData = AbilityData {
@@ -561,8 +561,8 @@ pub const INVOKER_GHOST_WALK_V: InvokerGhostWalkValues = InvokerGhostWalkValues 
     aura_fade_time: Lv::plain(&INVOKER_GHOST_WALK.values[4]),
     health_regen: Lv::plain(&INVOKER_GHOST_WALK.values[5]),
     mana_regen: Lv::plain(&INVOKER_GHOST_WALK.values[6]),
-    apply_ice_wall_debuff: Lv::new(&INVOKER_GHOST_WALK.values[7], &[R::Shard]),
-    ice_wall_damage_multiplier: Lv::new(&INVOKER_GHOST_WALK.values[8], &[R::Shard]),
+    apply_ice_wall_debuff: Lv::new(&INVOKER_GHOST_WALK.values[7], &[R::shard_choice(1)]),
+    ice_wall_damage_multiplier: Lv::new(&INVOKER_GHOST_WALK.values[8], &[R::shard_choice(1)]),
 };
 
 pub const INVOKER_TORNADO: AbilityData = AbilityData {
@@ -745,10 +745,10 @@ pub const INVOKER_TORNADO_V: InvokerTornadoValues = InvokerTornadoValues {
     base_damage: Lv::plain(&INVOKER_TORNADO.values[7]),
     quas_damage: Lv::plain(&INVOKER_TORNADO.values[8]),
     wex_damage: Lv::plain(&INVOKER_TORNADO.values[9]),
-    twister_distance_interval: Lv::new(&INVOKER_TORNADO.values[10], &[R::Scepter]),
+    twister_distance_interval: Lv::new(&INVOKER_TORNADO.values[10], &[R::scepter_choice(2)]),
     twister_radius: Lv::plain(&INVOKER_TORNADO.values[11]),
-    twister_damage: Lv::new(&INVOKER_TORNADO.values[12], &[R::Scepter]),
-    twister_duration: Lv::new(&INVOKER_TORNADO.values[13], &[R::Scepter]),
+    twister_damage: Lv::new(&INVOKER_TORNADO.values[12], &[R::scepter_choice(2)]),
+    twister_duration: Lv::new(&INVOKER_TORNADO.values[13], &[R::scepter_choice(2)]),
     twister_tick_rate: Lv::plain(&INVOKER_TORNADO.values[14]),
 };
 
@@ -823,8 +823,8 @@ pub const INVOKER_EMP_V: InvokerEmpValues = InvokerEmpValues {
     delay: Lv::plain(&INVOKER_EMP.values[0]),
     area_of_effect: Lv::plain(&INVOKER_EMP.values[1]),
     mana_burned: Lv::plain(&INVOKER_EMP.values[2]),
-    damage_per_mana_pct: Lv::new(&INVOKER_EMP.values[3], &[R::Shard]),
-    drag_speed: Lv::new(&INVOKER_EMP.values[4], &[R::Shard]),
+    damage_per_mana_pct: Lv::new(&INVOKER_EMP.values[3], &[R::shard_choice(2)]),
+    drag_speed: Lv::new(&INVOKER_EMP.values[4], &[R::shard_choice(2)]),
     self_mana_restore_pct: Lv::plain(&INVOKER_EMP.values[5]),
 };
 
@@ -1148,12 +1148,15 @@ pub const INVOKER_SUN_STRIKE_V: InvokerSunStrikeValues = InvokerSunStrikeValues 
     damage: Lv::plain(&INVOKER_SUN_STRIKE.values[3]),
     vision_distance: Lv::plain(&INVOKER_SUN_STRIKE.values[4]),
     vision_duration: Lv::plain(&INVOKER_SUN_STRIKE.values[5]),
-    cataclysm_count: Lv::new(&INVOKER_SUN_STRIKE.values[6], &[R::Scepter]),
+    cataclysm_count: Lv::new(&INVOKER_SUN_STRIKE.values[6], &[R::scepter_choice(3)]),
     cataclysm_cooldown: Lv::plain(&INVOKER_SUN_STRIKE.values[7]),
     cataclysm_min_range: Lv::plain(&INVOKER_SUN_STRIKE.values[8]),
     cataclysm_max_range: Lv::plain(&INVOKER_SUN_STRIKE.values[9]),
     cataclysm_damage_pct: Lv::plain(&INVOKER_SUN_STRIKE.values[10]),
-    create_forged_spirit_on_hero_damage: Lv::new(&INVOKER_SUN_STRIKE.values[11], &[R::Shard]),
+    create_forged_spirit_on_hero_damage: Lv::new(
+        &INVOKER_SUN_STRIKE.values[11],
+        &[R::shard_choice(3)],
+    ),
 };
 
 pub const INVOKER_FORGE_SPIRIT: AbilityData = AbilityData {
@@ -1485,10 +1488,10 @@ pub const INVOKER_ICE_WALL_V: InvokerIceWallValues = InvokerIceWallValues {
     tick_interval: Lv::plain(&INVOKER_ICE_WALL.values[4]),
     wall_place_distance: Lv::plain(&INVOKER_ICE_WALL.values[5]),
     wall_total_length: Lv::plain(&INVOKER_ICE_WALL.values[6]),
-    wall_width: Lv::new(&INVOKER_ICE_WALL.values[7], &[R::Scepter]),
-    root_delay: Lv::new(&INVOKER_ICE_WALL.values[11], &[R::Scepter]),
-    root_duration: Lv::new(&INVOKER_ICE_WALL.values[12], &[R::Scepter]),
-    root_damage: Lv::new(&INVOKER_ICE_WALL.values[13], &[R::Scepter]),
+    wall_width: Lv::new(&INVOKER_ICE_WALL.values[7], &[R::scepter_choice(1)]),
+    root_delay: Lv::new(&INVOKER_ICE_WALL.values[11], &[R::scepter_choice(1)]),
+    root_duration: Lv::new(&INVOKER_ICE_WALL.values[12], &[R::scepter_choice(1)]),
+    root_damage: Lv::new(&INVOKER_ICE_WALL.values[13], &[R::scepter_choice(1)]),
 };
 
 pub const INVOKER_DEAFENING_BLAST: AbilityData = AbilityData {

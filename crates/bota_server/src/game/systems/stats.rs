@@ -4741,6 +4741,9 @@ fn add_stat_delta(
     if delta.move_speed_pct != 0 {
         sums.pace.change(i32::from(delta.move_speed_pct));
     }
+    if delta.move_speed_bp != 0 {
+        sums.pace.change_bp(i32::from(delta.move_speed_bp));
+    }
     if delta.attack_speed != 0 {
         now.attack_speed += Fixed::from_int(i32::from(delta.attack_speed));
     }

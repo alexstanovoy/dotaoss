@@ -90,6 +90,14 @@ pub const fn orb_of(key: LevelKey) -> Option<AbilityId> {
 /// The most orb levels a spell value lists: eight ranks and the one Aghanim's Scepter adds.
 pub const ORB_VALUE_LEVELS: usize = 9;
 
+/// How many numbered options Invoker's Aghanim's Scepter and Shard each offer
+/// (`ScepterUpgradeID`, `ShardUpgradeID` 1 to 3), of which a body plays one of each.
+pub const UPGRADE_OPTIONS: u8 = 3;
+
+/// The option a body plays before it chooses one. Choosing takes an order the wire does not
+/// carry yet, so until it does every body plays the first.
+pub const DEFAULT_UPGRADE_OPTION: core::num::NonZeroU8 = core::num::NonZeroU8::MIN;
+
 const fn spirit_value(value: &crate::Lv, at: usize) -> i32 {
     value.at(at).int()
 }
@@ -300,6 +308,86 @@ mod tests {
         made.dedup();
         assert_eq!(made.len(), INVOKED_SPELLS.len());
         assert_eq!(invoked_spell([1, 1, 0]), None);
+    }
+
+    /// Edda's fifth-rank half step belongs to four-rank tables: every table of Invoker's
+    /// that lists a number for each orb level reads that number at every level, the fifth
+    /// included (`edda_value`).
+    #[test]
+    fn every_orb_levelled_table_reads_its_own_number_at_each_of_its_nine_levels() {
+        let mut tables = 0;
+        for data in data::ABILITY_ROWS {
+            for value in data
+                .values
+                .iter()
+                .filter(|v| v.levels.len() > crate::EDDA_RANKS)
+            {
+                assert_eq!(value.levels.len(), ORB_VALUE_LEVELS, "{}", value.name);
+                for (rank, &number) in value.levels.iter().enumerate() {
+                    let read = value.talented_at_rank(rank, |_| false);
+                    assert_eq!(
+                        read,
+                        number,
+                        "{} {} at level {}",
+                        data.key,
+                        value.name,
+                        rank + 1
+                    );
+                }
+                tables += 1;
+            }
+        }
+        assert!(tables > 20, "Invoker's orb-levelled tables: {tables}");
+    }
+
+    /// Build 6997's `npc_dota_hero_invoker.txt`, read at every orb level 1 to 9: Cold Snap's
+    /// `freeze_damage` (Quas), Tornado's `travel_distance` and `wex_damage` and E.M.P.'s
+    /// `mana_burned` (Wex), Chaos Meteor's `main_damage`, Sun Strike's `damage` and Deafening
+    /// Blast's `damage` (Exort).
+    #[test]
+    fn invoked_values_at_orb_levels_one_to_nine_are_the_6997_scripts() {
+        let kv: [(&crate::Lv, [i32; ORB_VALUE_LEVELS]); 7] = [
+            (
+                &data::INVOKER_COLD_SNAP_V.freeze_damage,
+                [28, 36, 44, 52, 60, 68, 76, 84, 92],
+            ),
+            (
+                &data::INVOKER_TORNADO_V.travel_distance,
+                [1500, 1800, 2100, 2400, 2700, 3000, 3300, 3600, 3900],
+            ),
+            (
+                &data::INVOKER_TORNADO_V.wex_damage,
+                [45, 90, 135, 180, 225, 270, 315, 360, 405],
+            ),
+            (
+                &data::INVOKER_EMP_V.mana_burned,
+                [100, 175, 250, 325, 400, 475, 550, 625, 700],
+            ),
+            (
+                &data::INVOKER_CHAOS_METEOR_V.main_damage,
+                [55, 75, 95, 115, 135, 155, 175, 195, 215],
+            ),
+            (
+                &data::INVOKER_SUN_STRIKE_V.damage,
+                [175, 215, 255, 295, 335, 375, 415, 455, 495],
+            ),
+            (
+                &data::INVOKER_DEAFENING_BLAST_V.damage,
+                [70, 110, 150, 190, 230, 270, 310, 350, 390],
+            ),
+        ];
+        for (value, numbers) in kv {
+            for (rank, number) in numbers.into_iter().enumerate() {
+                let read = value.value.talented_at_rank(rank, |_| false);
+                assert_eq!(
+                    read.int(),
+                    number,
+                    "{} at level {}",
+                    value.value.name,
+                    rank + 1
+                );
+            }
+        }
     }
 
     #[test]

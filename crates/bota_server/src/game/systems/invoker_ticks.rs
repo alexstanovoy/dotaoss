@@ -8,7 +8,7 @@ use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Vec2};
 use crate::engine::Entity;
 use crate::game::{
     BlastKind, DelayedBlast, Front, FrontKind, GroundZone, IceWall, Landed, MAX_FRONT_HITS,
-    MAX_LANDINGS, TornadoLanding, World,
+    MAX_LANDINGS, Radius, TornadoLanding, World,
 };
 
 /// Ticks between Ghost Walk aura refreshes; its slow lingers `aura_fade_time` after each.
@@ -36,7 +36,8 @@ impl World {
     }
 
     fn drag_toward_emp(&mut self, blast: &DelayedBlast) {
-        let victims = self.enemy_area_targets(blast.owner, blast.at, blast.radius, false);
+        let victims =
+            self.enemy_area_targets(blast.owner, blast.at, Radius::Widened(blast.radius), false);
         for &victim in victims.iter() {
             if self.stats.get(victim).is_some_and(|s| s.forced_move_immune) {
                 continue;
@@ -49,7 +50,8 @@ impl World {
     }
 
     fn land_sun_strike(&mut self, blast: &DelayedBlast) {
-        let mut heroes = self.enemy_area_targets(blast.owner, blast.at, blast.radius, true);
+        let mut heroes =
+            self.enemy_area_targets(blast.owner, blast.at, Radius::Widened(blast.radius), true);
         heroes.retain(|&unit| self.is_real_hero(unit));
         let caught = i32::try_from(heroes.len()).unwrap_or(i32::MAX);
         let data = &d::INVOKER_SUN_STRIKE_V;
@@ -79,7 +81,8 @@ impl World {
     }
 
     fn land_emp(&mut self, blast: &DelayedBlast) {
-        let victims = self.enemy_area_targets(blast.owner, blast.at, blast.radius, false);
+        let victims =
+            self.enemy_area_targets(blast.owner, blast.at, Radius::Widened(blast.radius), false);
         let amp = self.outgoing_spell_amp_bp(Some(blast.owner), DamageKind::Magical);
         let mut burned_total = Fixed::ZERO;
         for &victim in victims.iter() {
@@ -306,7 +309,8 @@ impl World {
         pierces: bool,
     ) -> crate::game::area_scratch::AreaTargets {
         let radius = Self::front_radius(front);
-        let mut reached = self.enemy_area_targets(front.owner, front.pos, radius, pierces);
+        let mut reached =
+            self.enemy_area_targets(front.owner, front.pos, Radius::Widened(radius), pierces);
         reached.retain(|unit| !front.hit.contains(unit));
         let room = MAX_FRONT_HITS.saturating_sub(front.hit.len());
         reached.truncate(room);
@@ -374,7 +378,8 @@ impl World {
             team,
             ability: Ab::TORNADO,
             center: front.pos,
-            radius: self.invoked_aoe(owner, &data.twister_radius),
+            // The zone widens its radius itself.
+            radius: self.invoked_int(owner, &data.twister_radius),
             remaining_ticks: self.invoked_ticks(owner, &data.twister_duration),
             interval_ticks: u16::try_from(pulse).unwrap_or(u16::MAX),
             next_tick_in: 1,
@@ -447,7 +452,12 @@ impl World {
             .invoked_ticks(front.owner, &data.damage_interval)
             .max(1)
             - 1;
-        let victims = self.enemy_area_targets(front.owner, front.pos, front.start_radius, false);
+        let victims = self.enemy_area_targets(
+            front.owner,
+            front.pos,
+            Radius::Widened(front.start_radius),
+            false,
+        );
         let amp = self.outgoing_spell_amp_bp(Some(front.owner), DamageKind::Magical);
         let burn = ModifierKind::Periodic {
             effect: Ef::CHAOS_METEOR_BURN,
@@ -517,7 +527,8 @@ impl World {
         let half_length = bota_core::isqrt64(wall.start.distance_squared(wall.end)) / 2;
         let reach =
             i32::try_from(half_length / i64::from(Fixed::ONE.raw)).unwrap_or(0) + wall.half_width;
-        let mut victims = self.enemy_area_targets(wall.owner, center, reach, false);
+        let mut victims =
+            self.enemy_area_targets(wall.owner, center, Radius::Widened(reach), false);
         victims.retain(|&unit| {
             let hull = self.hull.get(unit).map_or(Fixed::ZERO, |h| h.bound);
             let edge = rules::units(wall.half_width) + hull;
@@ -622,7 +633,7 @@ impl World {
             return;
         };
         let data = &d::INVOKER_GHOST_WALK_V;
-        let radius = self.invoked_aoe(walker, &data.area_of_effect);
+        let radius = self.invoked_radius(walker, &data.area_of_effect);
         let linger = self.invoked_ticks(walker, &data.aura_fade_time);
         let slow = ModifierKind::StatMod {
             effect: Ef::GHOST_WALK_SLOW,

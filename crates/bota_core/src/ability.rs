@@ -477,14 +477,27 @@ pub fn ability_cooldown(id: AbilityId, level: u8) -> u32 {
     })
 }
 
-/// Edda's fifth rank adds half the step between ranks three and four.
-pub fn edda_value(level: usize, value: impl Fn(usize) -> i64) -> i64 {
-    if level == 4 {
-        let last = value(3);
-        last + (last - value(2)) / 2
+/// The most ranks of a table Edda's fifth rank extends: a longer table (Invoker's orb-levelled
+/// values) holds its own fifth number.
+pub const EDDA_RANKS: usize = 4;
+
+/// The number at zero-based `level` of a table of `ranks` numbers read by `value`: Edda's fifth
+/// rank of a table of at most four ranks adds half the step between ranks three and four (a
+/// shorter table holds its last number, which talents may still step), and every other rank,
+/// and every rank of a longer table, is the table's own.
+pub fn edda_value(ranks: usize, level: usize, value: impl Fn(usize) -> i64) -> i64 {
+    if ranks <= EDDA_RANKS && level == EDDA_RANKS {
+        let last = value(EDDA_RANKS - 1);
+        last + (last - value(EDDA_RANKS - 2)) / 2
     } else {
         value(level)
     }
+}
+
+/// How many ranks the cooldown table of an ability holds, for [`edda_value`].
+#[inline]
+pub fn ability_cooldown_ranks(id: AbilityId) -> usize {
+    ability_def(id).map_or(0, |def| def.cooldown.len().max(def.cooldown_ms.len()))
 }
 
 /// Read a numeric ability table at a zero-based rank, including Edda's extra rank.
@@ -499,7 +512,7 @@ where
             .copied()
             .unwrap_or_default()
     };
-    T::try_from(edda_value(level, |rank| at(rank).into())).unwrap_or_else(|_| {
+    T::try_from(edda_value(values.len(), level, |rank| at(rank).into())).unwrap_or_else(|_| {
         if at(3).into() < at(2).into() {
             T::default()
         } else {

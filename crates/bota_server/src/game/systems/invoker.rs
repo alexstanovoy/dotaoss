@@ -2,12 +2,17 @@
 //! spells. Every spell reads its numbers at the levels of the orbs its carrier holds, so a
 //! drafted Invoke works on any body.
 
-use bota_core::heroes::invoker::{INVOKED_SPELLS, ORBS, data as d, invoked_spell, orb_of};
+use core::num::NonZeroU8;
+
+use bota_core::heroes::invoker::{
+    DEFAULT_UPGRADE_OPTION, INVOKED_SPELLS, ORBS, data as d, invoked_spell, orb_of,
+};
 use bota_core::{Dec, Dispel, Lv, ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Vec2};
 
 use super::cast_helpers::{step_in_direction, unit_direction};
 use crate::engine::Entity;
+use crate::game::carriers::Carrier;
 use crate::game::{
     AbilityBook, AbilityState, CooldownAdjust, HudSlots, InvokerState, MAX_ORB_RINGS, OrbRing,
     SlotProvenance, World,
@@ -116,6 +121,11 @@ impl World {
         }
     }
 
+    /// [`World::invoked_aoe`] for an area query: a radius widened once already, or never.
+    pub(super) fn invoked_radius(&self, unit: Entity, value: &Lv) -> crate::game::Radius {
+        crate::game::Radius::Widened(self.invoked_aoe(unit, value))
+    }
+
     /// Quas, Wex or Exort: conjures one orb, replacing the oldest of three.
     pub(crate) fn cast_orb(&mut self, caster: Entity, orb: u8) -> bool {
         if usize::from(orb) >= ORBS.len() || !self.alive(caster) {
@@ -168,7 +178,7 @@ impl World {
         }
     }
 
-    /// Re-lays the three orb modifiers from the active orbs and the learned levels.
+    /// Re-lays the three orb modifiers from the active orbs and the orb levels.
     pub(crate) fn refresh_orb_modifiers(&mut self, unit: Entity) {
         let counts = self.invoker.ring(unit).map_or([0; 3], OrbRing::counts);
         for (at, &orb) in ORBS.iter().enumerate() {
@@ -176,14 +186,14 @@ impl World {
             self.remove_modifiers_where(unit, crate::game::RemovalReason::Replaced, |held| {
                 held.kind.effect_id() == effect
             });
-            if self.carried_level(unit, orb) == 0 {
+            let Some(delta) = self.wanted_orb_delta(unit, at, counts[at]) else {
                 continue;
-            }
+            };
             let kind = ModifierKind::StatMod {
                 effect,
                 dispel: Dispel::No,
                 stackable: false,
-                delta: self.orb_delta(unit, at, counts[at]),
+                delta,
                 flags: ModFlags::NONE,
             };
             self.apply_ability_mod(unit, kind, Some(unit), orb, None);
@@ -191,11 +201,47 @@ impl World {
         self.ensure_stats(unit);
     }
 
-    /// What `count` active orbs of kind `at` and the orb's learned level grant.
+    /// Re-lays the orb modifiers of every orb carrier whose orb bonuses moved without an orb
+    /// pressed or learned: a Scepter bought, sold or consumed, an upgrade option chosen, or a
+    /// talent learned. An orb's bonuses are never a snapshot of what held when it was pressed.
+    pub(crate) fn tick_orb_bonuses(&mut self) {
+        for orb in ORBS {
+            let carriers = self.snapshot_carrier(Carrier::Ability(orb), false);
+            for &unit in carriers.iter() {
+                if self.orb_bonuses_stale(unit) {
+                    self.refresh_orb_modifiers(unit);
+                }
+            }
+            self.recycle_entity_snapshot(carriers);
+        }
+    }
+
+    fn orb_bonuses_stale(&self, unit: Entity) -> bool {
+        let counts = self.invoker.ring(unit).map_or([0; 3], OrbRing::counts);
+        (0..ORBS.len()).any(|at| {
+            let laid = self.modifiers.get(unit).and_then(|on| {
+                on.active().find_map(|held| match held.kind {
+                    ModifierKind::StatMod { effect, delta, .. } if effect == ORB_EFFECTS[at] => {
+                        Some(delta)
+                    }
+                    _ => None,
+                })
+            });
+            laid != self.wanted_orb_delta(unit, at, counts[at])
+        })
+    }
+
+    /// What orb `at` grants `unit` with `count` of it active, if `unit` learned it.
+    fn wanted_orb_delta(&self, unit: Entity, at: usize, count: u8) -> Option<StatDelta> {
+        (self.carried_level(unit, ORBS[at]) > 0).then(|| self.orb_delta(unit, at, count))
+    }
+
+    /// What `count` active orbs of kind `at` and the orb's current level grant: the attribute
+    /// grows with every level, Aghanim's Scepter's included ("current and max level").
     fn orb_delta(&self, unit: Entity, at: usize, count: u8) -> StatDelta {
         let level = self.orb_level(unit, ORBS[at]);
         let index = usize::from(level.max(1) - 1);
-        let learned = i16::from(self.carried_level(unit, ORBS[at]));
+        let levels = i32::from(level);
         let each = |value: &Lv| self.lv_talented(unit, value, index).0;
         let count = i32::from(count);
         let narrow = |value: i32| i16::try_from(value).unwrap_or(i16::MAX);
@@ -204,18 +250,17 @@ impl World {
                 let quas = &d::INVOKER_QUAS_V;
                 StatDelta {
                     hp_regen_tenths: narrow(count * each(&quas.hp_regen_per_instance) / 100),
-                    str_delta: learned * narrow(each(&quas.strength_bonus) / 1000),
+                    str_delta: narrow(levels * each(&quas.strength_bonus) / 1000),
                     ..StatDelta::ZERO
                 }
             }
             1 => {
                 let wex = &d::INVOKER_WEX_V;
                 StatDelta {
-                    move_speed_pct: narrow(
-                        (count * each(&wex.move_speed_per_instance) + 500) / 1000,
-                    ),
+                    // Thousandths of a percent in, basis points out: 0.6% steps stay whole.
+                    move_speed_bp: narrow(count * each(&wex.move_speed_per_instance) / 10),
                     attack_speed: narrow(count * each(&wex.attack_speed_per_instance) / 1000),
-                    agi_delta: learned * narrow(each(&wex.agility_bonus) / 1000),
+                    agi_delta: narrow(levels * each(&wex.agility_bonus) / 1000),
                     ..StatDelta::ZERO
                 }
             }
@@ -223,11 +268,71 @@ impl World {
                 let exort = &d::INVOKER_EXORT_V;
                 StatDelta {
                     damage: narrow(count * each(&exort.bonus_damage_per_instance) / 1000),
-                    int_delta: learned * narrow(each(&exort.intelligence_bonus) / 1000),
+                    int_delta: narrow(levels * each(&exort.intelligence_bonus) / 1000),
                     ..StatDelta::ZERO
                 }
             }
         }
+    }
+
+    /// The numbered Aghanim's Scepter and Shard options `unit` plays: the ones it chose, else
+    /// [`DEFAULT_UPGRADE_OPTION`].
+    pub(crate) fn upgrade_options(&self, unit: Entity) -> (NonZeroU8, NonZeroU8) {
+        let choice = self
+            .invoker
+            .choices
+            .iter()
+            .find(|choice| choice.owner == unit);
+        let option = |chosen: Option<u8>| {
+            chosen
+                .and_then(NonZeroU8::new)
+                .unwrap_or(DEFAULT_UPGRADE_OPTION)
+        };
+        (
+            option(choice.map(|choice| choice.scepter)),
+            option(choice.map(|choice| choice.shard)),
+        )
+    }
+
+    /// Chooses `unit`'s numbered Scepter option (`scepter`) or Shard option for good. False
+    /// when that upgrade was chosen already, `option` is none of Invoker's, or no room is left.
+    /// No order chooses yet: the wire carries none until its next epoch, so only tests do.
+    #[cfg(test)]
+    pub(crate) fn choose_upgrade_option(
+        &mut self,
+        unit: Entity,
+        scepter: bool,
+        option: NonZeroU8,
+    ) -> bool {
+        use crate::game::{MAX_UPGRADE_CHOICES, UpgradeChoice};
+        if option.get() > bota_core::heroes::invoker::UPGRADE_OPTIONS
+            || !self.entities.contains(unit)
+        {
+            return false;
+        }
+        let choices = &mut self.invoker.choices;
+        let at = match choices.iter().position(|choice| choice.owner == unit) {
+            Some(at) => at,
+            None if choices.len() < MAX_UPGRADE_CHOICES => {
+                choices.push(UpgradeChoice {
+                    owner: unit,
+                    scepter: 0,
+                    shard: 0,
+                });
+                choices.len() - 1
+            }
+            None => return false,
+        };
+        let held = if scepter {
+            &mut choices[at].scepter
+        } else {
+            &mut choices[at].shard
+        };
+        if *held != 0 {
+            return false;
+        }
+        *held = option.get();
+        true
     }
 
     /// Invoke: the active orbs make a spell. A new one takes index 3 and pushes the last out of
@@ -257,14 +362,14 @@ impl World {
         Some(CooldownAdjust::Set(self.cooldown_after_rate(caster, base)))
     }
 
-    /// Invoke's cooldown: its base less a share for every orb level learned.
+    /// Invoke's cooldown: its base less a share for every orb level, Aghanim's Scepter's included.
     fn invoke_cooldown(&self, caster: Entity) -> u32 {
         let data = &d::INVOKER_INVOKE;
         let base = i64::from(data.cooldown[0].0);
         let per_orb = i64::from(d::INVOKER_INVOKE_V.cooldown_reduction_per_orb.at(0).0);
         let levels: i64 = ORBS
             .iter()
-            .map(|&orb| i64::from(self.carried_level(caster, orb)))
+            .map(|&orb| i64::from(self.orb_level(caster, orb)))
             .sum();
         let ms = (base - per_orb * levels).max(0);
         u32::try_from(ms).map_or(0, |ms| bota_core::Ms(ms).ticks())
@@ -293,6 +398,7 @@ impl World {
         state.blasts.retain(|blast| blast.owner != entity);
         state.fronts.retain(|front| front.owner != entity);
         state.walls.retain(|wall| wall.owner != entity);
+        state.choices.retain(|choice| choice.owner != entity);
     }
 
     /// The direction from `caster` to `to`, else its facing.

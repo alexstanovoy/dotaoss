@@ -550,6 +550,32 @@ fn raptor_dance_winds_up_invulnerable_then_slashes_debuff_immune_and_heals() {
     assert!(fx.world.kez.dances.is_empty());
 }
 
+/// Raven's Veil's `blast_radius` (1500) is marked `affected_by_aoe_increase`: a Chasm Stone
+/// (+40) widens it once, to 1540, and the area query never widens it again.
+#[test]
+fn ravens_veil_widens_its_blast_once_for_a_chasm_stone() {
+    for (past_widened, marked) in [(-20, true), (20, false)] {
+        let mut fx = kez(900);
+        switch(&mut fx);
+        let stone = bota_proto::ItemId::CHASM_STONE;
+        super::hero_harness::give_item(&mut fx.world, fx.hero, SlotId(0), stone);
+        fx.world.refresh_stats();
+        let bound = fx
+            .world
+            .hull
+            .get(fx.foe)
+            .map_or(0, |hull| hull.bound.to_int());
+        let apart = 1500 + 40 + bound + past_widened;
+        let at = fx.pos(fx.hero) + bota_proto::Vec2::from_ints(apart, 0);
+        fx.world.transform.get_mut(fx.foe).unwrap().pos = at;
+        fx.world.set_order(fx.foe, crate::game::UnitOrder::Hold);
+        press(&mut fx, ULTIMATE, Target::None);
+        fx.step(150);
+        let wears = fx.has_effect(fx.foe, Ef::SHODO_SAI_MARK);
+        assert_eq!(wears, marked, "{past_widened} past the widened edge");
+    }
+}
+
 #[test]
 fn ravens_veil_blinds_the_heroes_it_marks() {
     let mut fx = kez(900);

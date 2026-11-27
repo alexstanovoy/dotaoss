@@ -1,8 +1,8 @@
 //! Applied stat changes: their countdown and the rates they leave.
 
 use bota_core::{
-    AbilityValue, BonusRef, BonusSet, Dec, Lv, ability_cooldown, ability_data, ability_def,
-    ability_mana_cost, edda_value, item_def, rules,
+    AbilityValue, BonusRef, BonusSet, Dec, Lv, ability_cooldown, ability_cooldown_ranks,
+    ability_data, ability_def, ability_mana_cost, edda_value, item_def, rules,
 };
 use bota_proto::{AbilityId, DamageKind, Fixed, ItemId, TalentSlot};
 
@@ -246,8 +246,7 @@ impl World {
             Some(value) => Dec(self.talented(entity, value, idx).0.max(0))
                 .secs()
                 .ticks(),
-            None => edda_value(idx, |rank| i64::from(ability_cooldown(id, rank as u8 + 1))).max(0)
-                as u32,
+            None => table_cooldown(id, idx),
         };
         if id == AbilityId::MARCI_UNLEASH && self.has_scepter(entity) {
             let idx = usize::from(level.max(1) - 1).min(2);
@@ -338,19 +337,15 @@ impl World {
     /// `"special_bonus_shard"`, or a learned talent key (resolved via the unit's
     /// [`AbilityBook`](crate::game::AbilityBook) or its seat's [`HeroData::talents`](bota_core::HeroData::talents)).
     pub fn has_bonus_key(&self, unit: Entity, key: &str) -> bool {
-        if key == "special_bonus_scepter" {
-            return self.has_scepter(unit);
+        // Invoker's orbs name their Scepter and Shard upgrades by number (`ScepterUpgradeID`): a
+        // body holding one plays only the option it chose.
+        if let Some(option) = bota_core::upgrade_option(key, bota_core::SCEPTER_BONUS) {
+            return self.has_scepter(unit)
+                && (option == 0 || option == self.upgrade_options(unit).0.get());
         }
-        if key == "special_bonus_shard" {
-            return self.has_shard(unit);
-        }
-        // Invoker's orbs name their Scepter and Shard upgrades by number (`ScepterUpgradeID`):
-        // one Scepter or Shard gives every numbered upgrade.
-        if numbered_upgrade(key, "special_bonus_scepter_") {
-            return self.has_scepter(unit);
-        }
-        if numbered_upgrade(key, "special_bonus_shard_") {
-            return self.has_shard(unit);
+        if let Some(option) = bota_core::upgrade_option(key, bota_core::SHARD_BONUS) {
+            return self.has_shard(unit)
+                && (option == 0 || option == self.upgrade_options(unit).1.get());
         }
         let Some(book) = self.abilities.get(unit) else {
             return false;
@@ -368,7 +363,7 @@ impl World {
     /// An imported value at `level` (from zero), with the bonuses of the talents,
     /// Scepter, and Shard the entity holds.
     pub fn talented(&self, entity: Entity, value: &AbilityValue, level: usize) -> Dec {
-        Dec(edda_value(level, |rank| {
+        Dec(edda_value(value.ranks(), level, |rank| {
             i64::from(
                 value
                     .talented(rank, |bonus| self.has_bonus_key(entity, bonus))
@@ -391,8 +386,8 @@ impl World {
         } else {
             bota_proto::Talents::default()
         };
-        let scepter = wants(|grantor| *grantor == BonusRef::Scepter) && self.has_scepter(unit);
-        let shard = wants(|grantor| *grantor == BonusRef::Shard) && self.has_shard(unit);
+        let scepter = wants(|grantor| grantor.by_scepter()) && self.has_scepter(unit);
+        let shard = wants(|grantor| grantor.by_shard()) && self.has_shard(unit);
         BonusSet::new(talents, scepter, shard)
     }
 
@@ -403,6 +398,10 @@ impl World {
             BonusRef::Scepter => set.scepter(),
             BonusRef::Shard => set.shard(),
             BonusRef::HeroLevel => false,
+            BonusRef::ScepterChoice(option) => {
+                set.scepter() && self.upgrade_options(unit).0 == option
+            }
+            BonusRef::ShardChoice(option) => set.shard() && self.upgrade_options(unit).1 == option,
             BonusRef::Talent { slot, key } => {
                 set.any_talent() && self.learned_talent(unit, slot, key)
             }
@@ -437,7 +436,7 @@ impl World {
     pub fn lv(&self, unit: Entity, value: &Lv, level: usize) -> Dec {
         let hero_level = self.level.get(unit).map_or(1, |held| held.0);
         let set = self.bonus_set(unit, value.bonus);
-        Dec(edda_value(level, |rank| {
+        Dec(edda_value(value.ranks(), level, |rank| {
             i64::from(
                 value
                     .held_at_hero_level(rank, hero_level, |bonus| self.holds(unit, set, bonus))
@@ -450,7 +449,7 @@ impl World {
     /// hero level aside: [`World::talented`] without keys.
     pub fn lv_talented(&self, unit: Entity, value: &Lv, level: usize) -> Dec {
         let set = self.bonus_set(unit, value.bonus);
-        Dec(edda_value(level, |rank| {
+        Dec(edda_value(value.ranks(), level, |rank| {
             i64::from(value.held(rank, |bonus| self.holds(unit, set, bonus)).0)
         }) as i32)
     }
@@ -479,6 +478,11 @@ impl World {
         } else {
             base
         }
+    }
+
+    /// [`World::lv_aoe`] for an area query: a radius widened once already, or never.
+    pub(crate) fn lv_radius(&self, unit: Entity, value: &Lv, level: usize) -> crate::game::Radius {
+        crate::game::Radius::Widened(self.lv_aoe(unit, value, level))
     }
 
     /// Mana one use of an item costs an entity, after its mana cost rate.
@@ -564,8 +568,11 @@ pub(super) fn mana_loss_after(amount: Fixed, rate: i32) -> Fixed {
     }
 }
 
-/// Whether `key` is `prefix` followed by an upgrade number.
-fn numbered_upgrade(key: &str, prefix: &str) -> bool {
-    key.strip_prefix(prefix)
-        .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+/// Ticks an ability's cooldown table puts on the clock at zero-based `rank`, Edda's fifth rank
+/// of a short table included ([`edda_value`]).
+fn table_cooldown(id: AbilityId, rank: usize) -> u32 {
+    let ticks = edda_value(ability_cooldown_ranks(id), rank, |at| {
+        i64::from(ability_cooldown(id, at as u8 + 1))
+    });
+    u32::try_from(ticks.max(0)).unwrap_or(u32::MAX)
 }

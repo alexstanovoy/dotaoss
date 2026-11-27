@@ -120,6 +120,7 @@ impl World {
         tick!(self, tick_earth_spirit, !self.earth_spirit.is_idle(); Ability(Ab::STONE_CALLER));
         tick!(self, tick_visage, !self.visage.is_idle(); Ability(Ab::GRAVEKEEPERS_CLOAK));
         tick!(self, tick_invoker, !self.invoker.is_idle(); Effect(Ef::GHOST_WALK));
+        tick!(self, tick_orb_bonuses, ; Ability(Ab::QUAS), Ability(Ab::WEX), Ability(Ab::EXORT));
         tick!(self, tick_kez, !self.kez.is_idle(); Ability(Ab::SWITCH_DISCIPLINE), Effect(Ef::SHODO_SAI_PARRY));
         tick!(self, tick_morphling, !self.morphling.is_idle(); Effect(Ef::ATTRIBUTE_SHIFT_AGI), Effect(Ef::ATTRIBUTE_SHIFT_STR));
         tick!(self, tick_chaos_knight, !self.wave5a.is_idle(); Ability(Ab::ARMAGEDDON));

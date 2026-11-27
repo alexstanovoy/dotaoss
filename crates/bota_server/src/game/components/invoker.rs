@@ -31,6 +31,19 @@ pub const MAX_LANDINGS: usize = 64;
 /// Units one front hits, at most: each is struck once.
 pub const MAX_FRONT_HITS: usize = 64;
 
+/// Bodies whose numbered Scepter and Shard options are kept at once: as many as orb rings.
+pub const MAX_UPGRADE_CHOICES: usize = MAX_ORB_RINGS;
+
+/// The numbered Aghanim's Scepter and Shard options (`ScepterUpgradeID`, `ShardUpgradeID`) one
+/// body chose, each once for good; 0 is one not chosen yet, which plays as
+/// [`bota_core::heroes::invoker::DEFAULT_UPGRADE_OPTION`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct UpgradeChoice {
+    pub owner: Entity,
+    pub scepter: u8,
+    pub shard: u8,
+}
+
 /// One body's active orbs, oldest first. An orb is its index in
 /// [`bota_core::heroes::invoker::ORBS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -182,10 +195,12 @@ pub struct InvokerState {
     pub walls: Vec<IceWall>,
     pub cold_snaps: Vec<ColdSnap>,
     pub landings: Vec<TornadoLanding>,
+    pub choices: Vec<UpgradeChoice>,
 }
 
 impl InvokerState {
-    /// Whether an Invoker tick would change nothing. Orb rings change only when an orb is cast.
+    /// Whether an Invoker tick would change nothing. Orb rings change only when an orb is cast,
+    /// and upgrade choices only when one is made.
     pub fn is_idle(&self) -> bool {
         let Self {
             rings: _,
@@ -194,6 +209,7 @@ impl InvokerState {
             walls,
             cold_snaps,
             landings,
+            choices: _,
         } = self;
         blasts.is_empty()
             && fronts.is_empty()
