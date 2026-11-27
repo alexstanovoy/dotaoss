@@ -114,6 +114,11 @@ impl<T, const PER_OWNER: usize, const GLOBAL: usize> OwnerBoundedVec<T, PER_OWNE
         self.entries.iter()
     }
 
+    /// Iterates over mutable payloads in insertion order.
+    pub fn iter_data_mut(&mut self) -> impl ExactSizeIterator<Item = &mut T> {
+        self.entries.iter_mut().map(|entry| &mut entry.data)
+    }
+
     /// Returns the evicted entry. Per-owner eviction is FIFO. At the match limit,
     /// the largest team pays, followed by its largest owner and oldest eligible entry.
     #[must_use]
@@ -126,6 +131,26 @@ impl<T, const PER_OWNER: usize, const GLOBAL: usize> OwnerBoundedVec<T, PER_OWNE
     ) -> Option<OwnedEntry<T>> {
         self.push_owned_excluding(owner, team, policy, data, |_| false)
             .expect("a full pool always has an unprotected entry")
+    }
+
+    /// Match-wide FIFO for pools whose capacity predates team-based eviction.
+    #[must_use]
+    pub fn push_owned_fifo(
+        &mut self,
+        owner: Entity,
+        team: Team,
+        policy: TeardownPolicy,
+        data: T,
+    ) -> Option<OwnedEntry<T>> {
+        const { assert!(PER_OWNER == GLOBAL) };
+        let evicted = (self.entries.len() == GLOBAL).then(|| self.entries.remove(0));
+        self.entries.push(OwnedEntry {
+            owner,
+            team,
+            policy,
+            data,
+        });
+        evicted
     }
 
     pub(crate) fn push_owned_excluding(

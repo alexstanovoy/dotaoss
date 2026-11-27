@@ -36,6 +36,32 @@ fn owner_cap_evicts_its_oldest_entry_and_preserves_other_owners() {
 }
 
 #[test]
+fn match_fifo_evicts_the_oldest_record_across_teams() {
+    let mut world = World::new();
+    let first = world.spawn();
+    let second = world.spawn();
+    let mut entries = OwnerBoundedVec::<_, 3, 3>::default();
+    for (owner, team, data) in [
+        (first, Team::Dire, 1),
+        (second, Team::Radiant, 2),
+        (second, Team::Radiant, 3),
+    ] {
+        assert!(entries.push_owned_fifo(owner, team, POLICY, data).is_none());
+    }
+    let evicted = entries
+        .push_owned_fifo(second, Team::Radiant, POLICY, 4)
+        .unwrap();
+    assert_eq!(
+        (evicted.owner, evicted.team, evicted.data),
+        (first, Team::Dire, 1)
+    );
+    assert_eq!(
+        entries.iter().map(|entry| entry.data).collect::<Vec<_>>(),
+        [2, 3, 4]
+    );
+}
+
+#[test]
 fn team_spam_evicts_its_largest_owner_before_an_opponents_sole_effect() {
     let mut world = World::new();
     let ultimate = world.spawn();
