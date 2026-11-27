@@ -1328,7 +1328,11 @@ impl LuaTeam {
         drain
             .charge
             .set(self.vm_tick_fuel - budget - drain.overhead);
-        self.lua.call(drain.function, &[])?;
+        match self.lua.call(drain.function, &[]) {
+            Err(Error::Limit(Limit::FuelPerCall)) => {}
+            Err(other) => return Err(other),
+            Ok(_) => unreachable!("fuel_drain always exits before post-call gc_point"),
+        }
         assert_eq!(self.lua.tick_fuel_left(), budget, "VM fuel drain");
         Ok(())
     }
@@ -1595,12 +1599,18 @@ fn install_fuel_drain(lua: &mut Lua, vm_tick_fuel: u64) -> Result<FuelDrain, Bin
         "fuel_drain",
         Rc::new(move |vm, _| {
             vm.charge_fuel(call_charge.get())?;
-            Ok(0)
+            // Exit before `Lua::call`'s post-call `gc_point()` check so resetting fuel never
+            // bills or triggers garbage collection on behalf of a script that left `memory > cap`.
+            Err(LuaError::Limit(Limit::FuelPerCall))
         }),
     )?;
     lua.pin(function)?;
     lua.begin_tick();
-    lua.call(function, &[])?;
+    match lua.call(function, &[]) {
+        Err(Error::Limit(Limit::FuelPerCall)) => {}
+        Err(other) => return Err(other.into()),
+        Ok(_) => unreachable!("fuel_drain always exits before post-call gc_point"),
+    }
     let overhead = vm_tick_fuel - lua.tick_fuel_left();
     Ok(FuelDrain {
         function,

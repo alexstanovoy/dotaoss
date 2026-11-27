@@ -340,3 +340,63 @@ fn prepared_seat_modules_share_bot_independent_tables_and_isolate_bot_captures()
     assert_eq!(turn.bots.len(), 2);
     assert!(turn.bots.iter().all(|b| b.orders.len() == 1));
 }
+
+#[test]
+fn separate_initialization_fuel_survives_ticks_after_memory_cap() {
+    let limits = Limits::DEFAULT
+        .with_memory(32 << 20)
+        .with_fuel_per_call(250_000)
+        .with_fuel_per_tick(500_000);
+    let mut lua = LuaTeam::new_with_initialization_fuel(
+        Team::Radiant,
+        &[BotSeat {
+            slot: SlotId(0),
+            hero: HeroId::SHADOW_FIEND,
+        }],
+        limits,
+        1_000_000,
+        KEYS,
+        false,
+    )
+    .expect("team");
+    lua.add_script(
+        SlotId(0),
+        ScriptKind::Takeover,
+        "grow_past_cap",
+        br#"
+        kept = {}
+        local chunk = string.rep("x", 8192)
+        function Think()
+            for i = 1, 200 do
+                kept[#kept + 1] = chunk .. tostring(#kept)
+            end
+        end
+    "#,
+    )
+    .expect("script");
+    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let mut limit_ticks = 0u32;
+    for _ in 0..40 {
+        let turn = lua
+            .think(&sessions[0])
+            .expect("team stays alive past memory cap");
+        if turn
+            .failures
+            .iter()
+            .any(|f| matches!(f.error, Error::Limit(Limit::Memory | Limit::FuelPerCall)))
+        {
+            limit_ticks += 1;
+            if limit_ticks >= 3 {
+                break;
+            }
+        }
+        let streams = local.step(&[&[], &[]]).expect("step");
+        for (session, stream) in sessions.iter_mut().zip(streams) {
+            support::fold(session, stream);
+        }
+    }
+    assert!(
+        limit_ticks >= 3,
+        "script should fail across multiple ticks without breaking fuel_drain"
+    );
+}
