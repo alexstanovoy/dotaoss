@@ -1,5 +1,7 @@
 use super::{UnknownReason, Verdict};
-use bota_core::{CastConditions, ItemDef, cast_refusal, item_def};
+use bota_core::{
+    CastConditions, ItemDef, ModFlags, cast_refusal, item_def, projected_order_controls,
+};
 use bota_proto::{
     AbilityId, AbilityView, EffectId, ItemSlot, ItemView, RejectReason, StatusFlags, UnitView,
 };
@@ -74,7 +76,8 @@ pub(super) fn disabled(unit: &UnitView) -> bool {
 
 /// Admission readiness of an ability, before checking a target. Read from the caster's
 /// own side (or a full view): another side is not told which units are illusions.
-/// Root-sensitive abilities remain unknown because the wire does not expose root state.
+/// A projected root proves refusal for root-sensitive abilities. A possible leash
+/// retains uncertainty when its effect can be present without applying the control.
 /// Channeling and silence do not bar admission. This does not promise an effect will occur.
 pub fn ability_readiness(unit: &UnitView, ability: &AbilityView) -> Verdict {
     ability_readiness_with_scepter(unit, ability, false)
@@ -107,19 +110,23 @@ pub(super) fn ability_readiness_with_scepter(
                 && !enrage_while_held
                 && !self_petrified_smash(unit, ability),
             feared: unit.statuses.bits & StatusFlags::FEARED != 0,
-            rooted: false,
+            rooted: unit.statuses.bits & StatusFlags::ROOTED != 0,
         },
     ) {
         return Verdict::Illegal(reason);
     }
-    let mana = ability_resources(ability, mana_for_costs(unit));
-    if def.root_disables && mana.is_legal() {
-        return Verdict::Unknown(UnknownReason::RootState);
+    let mut ready = ability_resources(ability, mana_for_costs(unit));
+    if def.root_disables && possible_control(unit, ModFlags::LEASHED) {
+        ready = ready.and(Verdict::Unknown(UnknownReason::RootState));
     }
-    if mana.is_legal() && hidden_control(unit) {
-        Verdict::Unknown(UnknownReason::HiddenState)
+    if hidden_control(unit)
+        || (!def.cast_while_stunned
+            && possible_control(unit, ModFlags::STUNNED.and(ModFlags::FEARED)))
+        || possible_control(unit, ModFlags::TAUNTED)
+    {
+        ready.and(Verdict::Unknown(UnknownReason::HiddenState))
     } else {
-        mana
+        ready
     }
 }
 
@@ -157,11 +164,33 @@ pub(super) fn item_ready(unit: &UnitView, slot: ItemSlot, item: &ItemView, gives
     {
         return resources.and(Verdict::Illegal(RejectReason::Disabled));
     }
-    let mana = resources;
-    if mana.is_legal() && hidden_control(unit) {
+    if def.behavior.has(bota_core::Behavior::ROOT_DISABLES)
+        && possible_control(unit, ModFlags::LEASHED)
+    {
+        return resources.and(Verdict::Unknown(UnknownReason::RootState));
+    }
+    resources.and(item_control(unit))
+}
+
+pub(super) fn possible_control(unit: &UnitView, flags: ModFlags) -> bool {
+    unit.effects
+        .iter()
+        .take(bota_proto::limits::MAX_EFFECTS_PER_UNIT)
+        .any(|effect| (projected_order_controls(effect.id).0 & flags.0) != 0)
+}
+
+pub(super) fn item_control(unit: &UnitView) -> Verdict {
+    if disabled(unit) {
+        return Verdict::Illegal(RejectReason::Disabled);
+    }
+    let flags = ModFlags::MUTED
+        .and(ModFlags::STUNNED)
+        .and(ModFlags::FEARED)
+        .and(ModFlags::TAUNTED);
+    if hidden_control(unit) || possible_control(unit, flags) {
         Verdict::Unknown(UnknownReason::HiddenState)
     } else {
-        mana
+        Verdict::Legal
     }
 }
 

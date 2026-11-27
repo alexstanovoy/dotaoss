@@ -300,7 +300,10 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     debuff(136, "bota_item_ash_legion_shield_slow"),
     dispellable_debuff(171, "modifier_item_orb_of_corrosion_debuff"),
     buff(172, "modifier_item_satanic_unholy"),
-    buff(173, "modifier_black_king_bar_immune"),
+    buff(
+        crate::ITEM_DEBUFF_IMMUNITY_EFFECT.0,
+        "modifier_black_king_bar_immune",
+    ),
     buff(174, "modifier_item_blade_mail_reflect"),
     buff(175, "modifier_item_bloodstone_active"),
     debuff(176, "modifier_item_bloodstone_aura"),
@@ -318,7 +321,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     dispellable_debuff(185, "modifier_rod_of_atos_debuff"),
     EffectDef {
         strong_dispellable: true,
-        ..debuff(186, "modifier_sheepstick_debuff")
+        ..debuff(crate::SCYTHE_HEX_EFFECT.0, "modifier_sheepstick_debuff")
     },
     EffectDef {
         strong_dispellable: true,

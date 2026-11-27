@@ -47,6 +47,7 @@ mod readiness;
 pub use inventory::InventoryContext;
 pub mod pseudo_queue;
 mod reservations;
+mod targeting;
 pub use readiness::{
     ability_readiness, ability_resources, item_readiness, item_resources, mana_affordability,
     mana_deficit,
@@ -166,6 +167,23 @@ fn ally_supernova_target(ready: Verdict, allied: bool, target: &UnitView) -> Ver
     }
 }
 
+fn command_control(body: &UnitView, order: Order) -> Verdict {
+    if matches!(
+        order,
+        Order::Move { .. }
+            | Order::MoveDirection { .. }
+            | Order::Attack { .. }
+            | Order::Put { .. }
+            | Order::Take { .. }
+    ) && readiness::possible_control(body, bota_core::ModFlags::TAUNTED)
+    {
+        // The effect can outlast a taunter that has died or become untargetable.
+        Verdict::Unknown(UnknownReason::HiddenState)
+    } else {
+        Verdict::Legal
+    }
+}
+
 /// A seat's filtered snapshot and the match's public rules. Sequence scans are capped at
 /// wire limits, all slot reads are checked, and no query allocates. Use coherent snapshots
 /// from a [`crate::ClientSession`]; malformed or withheld information yields Unknown.
@@ -188,6 +206,15 @@ impl OrderContext<'_> {
         if !self.bounded() {
             return Verdict::Unknown(UnknownReason::MalformedView);
         }
+        self.check_bounded(unit, order, queue)
+    }
+
+    pub(super) fn check_bounded(
+        &self,
+        unit: Option<EntityId>,
+        order: Order,
+        queue: bool,
+    ) -> Verdict {
         if self
             .view
             .viewer
@@ -281,7 +308,7 @@ impl OrderContext<'_> {
         }
     }
 
-    fn bounded(&self) -> bool {
+    pub(super) fn bounded(&self) -> bool {
         use bota_proto::limits::*;
         self.view.units.len() <= MAX_VIEW_UNITS
             && self.view.players.len() <= MAX_SEATS
@@ -322,11 +349,7 @@ impl OrderContext<'_> {
     }
 
     fn unit(&self, id: EntityId) -> Option<&UnitView> {
-        self.view
-            .units
-            .iter()
-            .take(bota_proto::limits::MAX_VIEW_UNITS)
-            .find(|unit| unit.id == id)
+        self.view.unit(id)
     }
 
     fn seen(&self, id: EntityId) -> bool {
@@ -369,30 +392,7 @@ impl OrderContext<'_> {
             Order::Sell { slot } => self.sell(body, slot),
             Order::Swap { from, to } => self.swap(body, from, to),
             Order::SwitchWard { slot } => self.switch(body, slot),
-            Order::ToggleAuto { slot } => match body.abilities.get(usize::from(slot.0)) {
-                None => Verdict::Illegal(RejectReason::EmptySlot),
-                Some(ability)
-                    if ability.level > 0 && ability.id == bota_proto::AbilityId::ENSNARE =>
-                {
-                    Verdict::Unknown(UnknownReason::HiddenState)
-                }
-                Some(ability) => {
-                    let ok = ability.level > 0
-                        && bota_core::ability_def(ability.id).is_some_and(|def| def.alt_cast)
-                        && !(matches!(
-                            ability.id,
-                            AbilityId::WHIRLING_AXES_RANGED | AbilityId::WHIRLING_AXES_MELEE
-                        ) && body
-                            .abilities
-                            .iter()
-                            .any(|held| held.id == AbilityId::SWITCH_STANCE));
-                    if ok {
-                        Verdict::Legal
-                    } else {
-                        Verdict::Illegal(RejectReason::NotCastable)
-                    }
-                }
-            },
+            Order::ToggleAuto { slot } => targeting::toggle_auto(body, slot),
             Order::Disassemble { slot } => self.disassemble(body, slot),
             Order::SetCombineLock { slot, .. } => self.lock(body, slot),
             Order::ConsumeEdda { slot } => {
@@ -423,10 +423,9 @@ impl OrderContext<'_> {
             }
         };
         if locked_swallow {
-            verdict.and(Verdict::Unknown(UnknownReason::HiddenState))
-        } else {
-            verdict
+            return verdict.and(Verdict::Unknown(UnknownReason::HiddenState));
         }
+        verdict.and(command_control(body, order))
     }
 
     fn navigation(&self, target: Target) -> Verdict {
@@ -454,14 +453,9 @@ impl OrderContext<'_> {
         let Some(ability) = body.abilities.get(usize::from(slot.0)) else {
             return Verdict::Illegal(RejectReason::EmptySlot);
         };
-        let seat_body = self.player.unit == Some(body.id)
-            || readiness::has_effect(body, EffectId::VENGEANCE_HYBRID);
-        let blessed = seat_body
-            && self
-                .player
-                .upgrades
-                .is_some_and(|upgrades| upgrades.scepter_blessing);
-        let ready = readiness::ability_readiness_with_scepter(body, ability, blessed);
+        let Some(ready) = self.cast_readiness(body, slot, ability) else {
+            return Verdict::Unknown(UnknownReason::HiddenState);
+        };
         let target = if ability.id == AbilityId::ELECTRIC_VORTEX
             && ability.aim == Aim::Own
             && matches!(target, Target::Unit(_))
@@ -473,6 +467,20 @@ impl OrderContext<'_> {
         self.cast_target(body, ability, target, ready)
     }
 
+    pub(super) fn cast_readiness(
+        &self,
+        body: &UnitView,
+        slot: AbilitySlot,
+        ability: &AbilityView,
+    ) -> Option<Verdict> {
+        if targeting::uncertain_book_slot(body, slot, ability.id) {
+            return None;
+        }
+        let upgrades = self.upgrades_for(body);
+        let blessed = upgrades.is_some_and(|upgrades| upgrades.scepter_blessing);
+        Some(targeting::cast_readiness(body, ability, blessed, upgrades))
+    }
+
     fn cast_target(
         &self,
         body: &UnitView,
@@ -480,7 +488,17 @@ impl OrderContext<'_> {
         target: Target,
         ready: Verdict,
     ) -> Verdict {
-        if ability.id == bota_proto::AbilityId::DARK_PORTAL && target == Target::Unit(body.id) {
+        let self_target = target == Target::Unit(body.id);
+        if matches!(ability.id, AbilityId::REINCARNATION) {
+            return if self_target || target == Target::None {
+                ready
+            } else {
+                Verdict::Illegal(RejectReason::WrongTargetKind)
+            };
+        }
+        if (ability.id == AbilityId::DARK_PORTAL && self_target)
+            || (ability.id == AbilityId::STATIC_REMNANT && (self_target || target == Target::None))
+        {
             return ready;
         }
         let Some(def) = bota_core::ability_def(ability.id) else {
@@ -491,6 +509,11 @@ impl OrderContext<'_> {
         }
         if ability.id == bota_proto::AbilityId::KEEN_TELEPORT {
             return self.keen_conveyance(body, ability.level, target, ready);
+        }
+        if matches!(ability.id, AbilityId::DEAD_SHOT | AbilityId::TREE_DANCE)
+            && matches!(target, Target::Pos(_))
+        {
+            return ready.and(Verdict::Unknown(UnknownReason::DynamicGround));
         }
         let ally_nova = ability.id == bota_proto::AbilityId::SUPERNOVA
             && ability.aim == bota_proto::Aim::Unit
@@ -543,6 +566,18 @@ impl OrderContext<'_> {
         if let Some(verdict) = self.cast_special_unit_target(body, mark, def, allied, ready) {
             return verdict;
         }
+        let upgrades = self.upgrades_for(body);
+        let scepter = || {
+            if readiness::active_items(body).any(|item| item.id == bota_core::SCEPTER_ITEM) {
+                Some(true)
+            } else {
+                upgrades.map(|upgrades| upgrades.scepter_blessing)
+            }
+        };
+        let public_target = targeting::unit_target(body, mark, def, scepter, upgrades);
+        if public_target.is_illegal() {
+            return public_target;
+        }
         if (def.at_an_enemy
             && !bota_core::hostile_body(
                 Some(body.team),
@@ -558,6 +593,7 @@ impl OrderContext<'_> {
         {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
+        let ready = ready.and(public_target);
         // Addressability uses shows(), but hostile spells also require can_see().
         // A unit moved after the sight pass can be shown by the former while the
         // cached latter still excludes it. The snapshot does not carry that cache.
@@ -565,6 +601,16 @@ impl OrderContext<'_> {
             return ready.and(Verdict::Unknown(UnknownReason::HostilitySight));
         }
         ready
+    }
+
+    fn upgrades_for(&self, body: &UnitView) -> Option<HeroUpgrades> {
+        if self.player.unit == Some(body.id)
+            || readiness::has_effect(body, EffectId::VENGEANCE_HYBRID)
+        {
+            self.player.upgrades
+        } else {
+            Some(HeroUpgrades::default())
+        }
     }
 
     fn keen_conveyance(
@@ -603,22 +649,6 @@ impl OrderContext<'_> {
         allied: bool,
         ready: Verdict,
     ) -> Option<Verdict> {
-        if def.id == bota_proto::AbilityId::GEOMAGNETIC_GRIP
-            && (mark
-                .effects
-                .iter()
-                .any(|effect| effect.id == bota_proto::EffectId::DUEL)
-                || (!allied
-                    && !mark.effects.iter().any(|effect| {
-                        matches!(
-                            effect.id,
-                            bota_proto::EffectId::EARTH_SPIRIT_PETRIFIED
-                                | bota_proto::EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY
-                        )
-                    })))
-        {
-            return Some(Verdict::Illegal(RejectReason::WrongTargetKind));
-        }
         if def.id == bota_proto::AbilityId::DEATH_PACT {
             if allied {
                 return Some(
@@ -763,8 +793,9 @@ impl OrderContext<'_> {
         {
             return Verdict::Illegal(RejectReason::NotCastable);
         }
-        if readiness::disabled(body) {
-            return Verdict::Illegal(RejectReason::Disabled);
+        let control = readiness::item_control(body);
+        if !control.is_legal() {
+            return control;
         }
         match self
             .view

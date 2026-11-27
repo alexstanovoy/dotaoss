@@ -29,6 +29,7 @@ mod bristleback;
 mod broodmother;
 mod buildings;
 mod buyback;
+mod candidate_legality;
 mod cast;
 mod centaur;
 mod chaos_knight;

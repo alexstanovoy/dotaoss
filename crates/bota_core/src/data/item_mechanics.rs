@@ -2296,7 +2296,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_MINOTAUR_HORN, "duration"),
             debuff_immune: true,
             ..ItemModifier::buff(
-                EffectId(173),
+                crate::ITEM_DEBUFF_IMMUNITY_EFFECT,
                 Buff::of(
                     Stat::MagicResistPct,
                     [int(&ITEM_MINOTAUR_HORN, "magic_resist"); 4],
@@ -2543,7 +2543,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ],
             debuff_immune: true,
             ..ItemModifier::buff(
-                EffectId(173),
+                crate::ITEM_DEBUFF_IMMUNITY_EFFECT,
                 Buff::of(
                     Stat::MagicResistPct,
                     [int(&ITEM_BLACK_KING_BAR, "spell_reduce"); 4],
@@ -3061,7 +3061,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_SHEEPSTICK, "sheep_duration"),
             hex_movespeed: Some(int(&ITEM_SHEEPSTICK, "sheep_movement_speed")),
-            ..ItemModifier::buff(EffectId(186), Buff::many(&[]))
+            ..ItemModifier::buff(crate::SCYTHE_HEX_EFFECT, Buff::many(&[]))
         }],
         aim: Some(Aim::Unit),
         effect: UseSpec::TargetEffect(TargetEffectSpec {

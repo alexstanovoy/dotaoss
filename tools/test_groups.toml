@@ -339,6 +339,7 @@ paths = [
     "crates/bota_server/src/game/tests/map_invariants.rs",
     "crates/bota_server/src/game/tests/orders.rs",
     "crates/bota_server/src/game/tests/order_legality.rs",
+    "crates/bota_server/src/game/tests/candidate_legality.rs",
     "crates/bota_server/src/game/tests/queue.rs",
     "crates/bota_server/src/game/components/tests/movement.rs",
 ]
@@ -353,6 +354,7 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::map_invariants::",
     "game::tests::orders::",
     "game::tests::order_legality::",
+    "game::tests::candidate_legality::",
     "game::tests::queue::",
     "game::components::tests::movement::",
 ] }]

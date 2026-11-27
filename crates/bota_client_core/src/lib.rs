@@ -49,6 +49,7 @@ mod direction_stability;
 pub use direction_stability::{DIRECTION_HISTORY_CAPACITY, DirectionHistory};
 mod ability_read;
 pub mod bot_actions;
+pub mod candidate_table;
 mod catalog;
 mod chat;
 mod commands;
