@@ -5,13 +5,13 @@
 //! before the latest put it to where the latest puts it, so what is shown
 //! trails the server by at most one tick and never jumps.
 
-use bota_proto::{Angle, EntityId, ProjectileView, UnitView, WorldView};
+use bota_proto::{EntityId, ProjectileView, UnitView, WorldView};
+
+pub use crate::interp::radians;
+use crate::interp::{between, units_at};
 
 /// Seconds between snapshots assumed before any have been timed.
 const FIRST_INTERVAL: f32 = 1.0 / 30.0;
-/// A move longer than this in one tick, in world units, is a jump: a blink,
-/// a teleport or a respawn. It is drawn at once.
-const JUMP: f32 = crate::INSTANT_MOVE_DISTANCE as f32;
 
 /// The clock between snapshots.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,64 +80,16 @@ pub struct Flight {
     pub tail_y: f32,
 }
 
-/// Radians of a wire angle.
-pub fn radians(angle: Angle) -> f32 {
-    f32::from(angle.brads) / 65536.0 * std::f32::consts::TAU
-}
-
-/// The angle `k` of the way from `a` to `b` by the shorter turn.
-fn turn(a: Angle, b: Angle, k: f32) -> f32 {
-    let delta = b.brads.wrapping_sub(a.brads) as i16;
-    radians(a) + f32::from(delta) / 65536.0 * std::f32::consts::TAU * k
-}
-
-/// Where between `from` and `to` a body is drawn, or `to` across a jump.
-fn between(from: (f32, f32), to: (f32, f32), k: f32) -> (f32, f32) {
-    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
-    if dx * dx + dy * dy > JUMP * JUMP {
-        return to;
-    }
-    (from.0 + dx * k, from.1 + dy * k)
-}
-
 /// Every unit of `view` as drawn `k` of the way from `prev`, in the order of
 /// the view: sorted by id.
 pub fn bodies<'a>(view: &'a WorldView, prev: Option<&WorldView>, k: f32) -> Vec<Body<'a>> {
-    view.units
-        .iter()
-        .map(|unit| {
-            let to = (unit.pos.x.to_f32(), unit.pos.y.to_f32());
-            let before = prev.and_then(|prev| prev.unit(unit.id));
-            match before {
-                Some(old) => {
-                    let from = (old.pos.x.to_f32(), old.pos.y.to_f32());
-                    let (x, y) = between(from, to, k);
-                    Body {
-                        unit,
-                        x,
-                        y,
-                        facing: turn(old.facing, unit.facing, k),
-                        height: {
-                            let old_height = old.forced.map_or(0.0, |f| f.height.to_f32());
-                            let height = unit.forced.map_or(0.0, |f| f.height.to_f32());
-                            let dx = to.0 - from.0;
-                            let dy = to.1 - from.1;
-                            if dx * dx + dy * dy > JUMP * JUMP {
-                                height
-                            } else {
-                                old_height + (height - old_height) * k.clamp(0.0, 1.0)
-                            }
-                        },
-                    }
-                }
-                None => Body {
-                    unit,
-                    x: to.0,
-                    y: to.1,
-                    facing: radians(unit.facing),
-                    height: unit.forced.map_or(0.0, |f| f.height.to_f32()),
-                },
-            }
+    units_at(prev, view, k)
+        .map(|drawn| Body {
+            unit: drawn.unit,
+            x: drawn.pos[0],
+            y: drawn.pos[1],
+            facing: drawn.facing,
+            height: drawn.height,
         })
         .collect()
 }
@@ -156,15 +108,15 @@ pub fn interpolate_flight(
     previous: Option<&ProjectileView>,
     fraction: f32,
 ) -> Flight {
-    let to = (missile.pos.x.to_f32(), missile.pos.y.to_f32());
-    let from = previous.map_or(to, |old| (old.pos.x.to_f32(), old.pos.y.to_f32()));
-    let (x, y) = between(from, to, fraction);
+    let to = [missile.pos.x.to_f32(), missile.pos.y.to_f32()];
+    let from = previous.map_or(to, |old| [old.pos.x.to_f32(), old.pos.y.to_f32()]);
+    let ([x, y], _) = between(from, to, fraction);
     Flight {
         missile: *missile,
         x,
         y,
-        tail_x: x - (to.0 - from.0),
-        tail_y: y - (to.1 - from.1),
+        tail_x: x - (to[0] - from[0]),
+        tail_y: y - (to[1] - from[1]),
     }
 }
 

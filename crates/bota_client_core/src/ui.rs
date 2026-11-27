@@ -1,5 +1,4 @@
-//! The parts of a front end that draw or smooth motion: they use floats and
-//! so sit behind the `ui` feature, outside the deterministic client.
+//! Front-end app state, input handling and derived facts for rendering.
 #![allow(clippy::float_arithmetic)]
 
 mod app;

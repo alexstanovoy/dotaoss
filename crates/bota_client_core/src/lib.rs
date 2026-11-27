@@ -31,8 +31,8 @@
 //! the browser's WebSocket as a `LiveLink` (`WebSocketLink`).
 //!
 //! The `transport` feature adds a polling match source, and `replay` adds
-//! streaming replay playback. The `ui` feature adds the app state, motion
-//! between snapshots, input handling, and derived facts for rendering.
+//! streaming replay playback. Snapshot interpolation is available in [`interp`].
+//! The `ui` feature also adds app state, input handling, and derived facts for rendering.
 
 #![forbid(unsafe_code)]
 
@@ -50,6 +50,7 @@ pub mod courier;
 mod handshake;
 #[cfg(feature = "transport")]
 mod inbox;
+pub mod interp;
 mod item_merge;
 mod lair;
 mod lasthit;
