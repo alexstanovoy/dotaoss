@@ -9,6 +9,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
 
+use super::modifiers::ApplyCtx;
 use crate::engine::Entity;
 use crate::game::{Dispel, DispelPower, InstantAttackSpec, Landed, Modifier, RemovalReason, World};
 use bota_core::heroes::legion_commander::data::{
@@ -585,19 +586,27 @@ impl World {
                 .and(ModFlags::SILENCED)
                 .and(ModFlags::MUTED),
         };
+        let duel = |opponent: Entity| Modifier {
+            cached_radius: Some(reward),
+            ..Modifier::new(
+                duel_kind,
+                Some(opponent),
+                Some(Inflictor::Ability(Ab::DUEL)),
+                Some(dur),
+            )
+        };
+        // Build 6997: the challenged target's status resistance sets one
+        // deadline that both duelists share.
+        let mut on_target = duel(caster);
+        self.adjust_modifier_duration(uc.target, &mut on_target);
         for (wearer, opponent) in [(caster, uc.target), (uc.target, caster)] {
             self.cancel_action(wearer);
             self.order_cast_off(wearer);
-            self.put_modifier(
-                wearer,
+            self.apply_modifier(
+                ApplyCtx::fixed(wearer),
                 Modifier {
-                    cached_radius: Some(reward),
-                    ..Modifier::new(
-                        duel_kind,
-                        Some(opponent),
-                        Some(Inflictor::Ability(Ab::DUEL)),
-                        Some(dur),
-                    )
+                    ticks_left: on_target.ticks_left,
+                    ..duel(opponent)
                 },
             );
             self.set_target(wearer, opponent);

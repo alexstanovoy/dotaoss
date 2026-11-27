@@ -448,3 +448,64 @@ fn legion_commander_abilities_work_on_non_lc_body_ability_draft_and_deterministi
         "Legion Commander simulation must be bit-deterministic"
     );
 }
+
+fn give_status_resistance(world: &mut World, unit: Entity, pct: i16) {
+    let resistance = ModifierKind::StatMod {
+        effect: EffectId::WARCRY,
+        dispel: bota_core::Dispel::No,
+        stackable: false,
+        delta: bota_core::StatDelta {
+            status_resist_pct: pct,
+            ..bota_core::StatDelta::ZERO
+        },
+        flags: bota_core::ModFlags::NONE,
+    };
+    world.put_modifier(unit, Modifier::new(resistance, None, None, None));
+    world.refresh_stats();
+}
+
+fn duel_ticks_left(world: &World, unit: Entity) -> u32 {
+    world
+        .modifiers
+        .get(unit)
+        .and_then(|on_it| {
+            on_it
+                .active()
+                .find(|held| held.kind.effect_id() == EffectId::DUEL)
+        })
+        .and_then(|duel| duel.ticks_left)
+        .expect("in a Duel")
+}
+
+/// Casts a rank-one Duel (4 s) on the fixture's foe.
+fn cast_rank_one_duel(f: &mut HeroTestFixture) {
+    set_lc_skills(f, 6, 0, 0, 0, 1);
+    f.cast(0, 4, Target::Unit(wire_id(f.foe)));
+    f.step(12);
+    assert!(f.world.in_duel(f.hero) && f.world.in_duel(f.foe));
+}
+
+#[test]
+fn duel_shortened_by_target_status_resistance_ends_together_for_both() {
+    let mut f = lc_arena(150);
+    give_status_resistance(&mut f.world, f.foe, 75);
+    cast_rank_one_duel(&mut f);
+    let target_left = duel_ticks_left(&f.world, f.foe);
+    // Build 6997: 74.8% target resistance gave both duelists 1.008 s.
+    assert!(target_left <= 30, "the target resists Duel: {target_left}");
+    assert_eq!(duel_ticks_left(&f.world, f.hero), target_left);
+}
+
+#[test]
+fn duel_ignores_caster_status_resistance() {
+    let mut f = lc_arena(150);
+    give_status_resistance(&mut f.world, f.hero, 75);
+    cast_rank_one_duel(&mut f);
+    let target_left = duel_ticks_left(&f.world, f.foe);
+    // Build 6997: a 74.8% resistant caster still duels a 0% target for 4 s.
+    assert!(
+        target_left > 100,
+        "the target does not resist: {target_left}"
+    );
+    assert_eq!(duel_ticks_left(&f.world, f.hero), target_left);
+}
