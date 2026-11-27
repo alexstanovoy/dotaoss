@@ -84,6 +84,7 @@ impl World {
     /// Turns and steps everything that has somewhere to be.
     pub fn walk_bodies(&mut self) {
         let _profile = self.scope(Phase::Walk);
+        self.judge_before_the_walk();
         self.lay_bodies();
         let mut scratch = std::mem::take(&mut self.local_scratch);
         let entities = self.take_entity_snapshot();
@@ -98,6 +99,7 @@ impl World {
         }
         self.recycle_entity_snapshot(entities);
         self.local_scratch = scratch;
+        self.end_the_walk();
     }
 
     /// One entity's tick of walking, as its [`World::walk_goal`] says.
@@ -346,21 +348,42 @@ impl World {
     /// Where the one an entity is set on stands, and how near it comes to
     /// it: to its reach for something it may strike, until the bodies touch
     /// for something it follows on an order.
+    ///
+    /// Orders are tended on the tick's sight, and what the chaser is set on
+    /// may slip out of it before the next walk (a blink, a teleport, fading
+    /// away): the chaser then closes on where its side last saw it, never on
+    /// where it went.
     fn closing_on(&self, entity: Entity) -> Option<(Vec2, Fixed)> {
         let ordered_at = match self.orders.get(entity).map(|o| o.current) {
-            Some(UnitOrder::Attack { target, .. } | UnitOrder::Follow { target, .. }) => {
-                Some(target)
-            }
+            Some(
+                UnitOrder::Attack { target, last_seen } | UnitOrder::Follow { target, last_seen },
+            ) => Some((target, last_seen)),
             _ => None,
         };
         let chosen = self.target_of(entity).filter(|on| self.alive(*on));
-        let ordered = ordered_at.filter(|on| self.alive(*on));
+        let ordered = ordered_at.filter(|(on, _)| self.alive(*on));
         let (on, reach) = match (chosen, ordered) {
             (Some(on), _) => (on, self.attack_reach(entity, on)),
-            (None, Some(on)) => (on, self.touching_distance(entity, on)),
+            (None, Some((on, _))) => (on, self.touching_distance(entity, on)),
             (None, None) => return None,
         };
-        Some((self.pos(on)?, reach))
+        let Some(side) = self.team.get(entity).copied() else {
+            return Some((self.pos(on)?, reach));
+        };
+        // An order's mark was in sight when the order was last tended; what
+        // the unit chose itself, when the pass found it.
+        let tended = ordered.filter(|&(target, _)| target == on);
+        let in_sight = match tended {
+            Some(_) => self.seen_as_the_walk_began(side, on),
+            None => !self.slipped_out_of_sight(side, on),
+        };
+        if in_sight {
+            return Some((self.pos(on)?, reach));
+        }
+        let last_seen = tended
+            .map(|(_, at)| at)
+            .or_else(|| self.seen_at_last_pass(side, on))?;
+        Some((last_seen, reach))
     }
 
     /// How near an attacker's centre has to come to a target's to strike

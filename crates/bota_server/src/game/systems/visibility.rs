@@ -70,6 +70,9 @@ pub struct SightScratch {
     /// was judged to be seen by where it stood at the tick's end, by entity
     /// slot: worked out once a tick rather than on every view.
     judged: Vec<Option<Judged>>,
+    /// What every entity whose row no longer holds as the tick's walk begins
+    /// was judged to be seen by then, by entity slot; empty outside the walk.
+    walk_start: Vec<Option<Judged>>,
     lines: SightLines,
     #[cfg(test)]
     verify_trace: bool,
@@ -996,18 +999,99 @@ impl World {
             if unmoved {
                 continue;
             }
-            let slot = entity.index().0 as usize;
-            if judged.len() <= slot {
-                judged.resize(slot + 1, None);
-            }
-            judged[slot] = Some(Judged {
-                entity,
-                at,
-                team: side,
-                seen: self.judge(entity, at, side),
-            });
+            self.judge_into(&mut judged, entity, at, side);
         }
         self.sight_scratch.judged = judged;
+    }
+
+    /// Judges one entity standing at `at` into its slot of `judged`.
+    fn judge_into(
+        &self,
+        judged: &mut Vec<Option<Judged>>,
+        entity: Entity,
+        at: Option<Vec2>,
+        side: Option<Team>,
+    ) {
+        let slot = entity.index().0 as usize;
+        if judged.len() <= slot {
+            judged.resize(slot + 1, None);
+        }
+        judged[slot] = Some(Judged {
+            entity,
+            at,
+            team: side,
+            seen: self.judge(entity, at, side),
+        });
+    }
+
+    /// Judges, as the tick's walk begins, every entity whose row of the last
+    /// pass no longer holds: one moved since (blinked, teleported, carried)
+    /// or come into the world, and one that hides now where it did not or no
+    /// longer does. See [`World::seen_as_the_walk_began`].
+    pub(crate) fn judge_before_the_walk(&mut self) {
+        let mut judged = std::mem::take(&mut self.sight_scratch.walk_start);
+        judged.clear();
+        for entity in self.entities.iter() {
+            if self.visibility.get(entity).is_none() {
+                continue;
+            }
+            let at = self.pos(entity);
+            let side = self.team.get(entity).copied();
+            let stats = self.stats.get(entity);
+            let holds = self.sight_scratch.row_of(entity).is_some_and(|row| {
+                row.at == at
+                    && row.team == side
+                    && row.hides == stats.is_some_and(|stats| stats.hides)
+                    && row.true_sight_immune == stats.is_some_and(|stats| stats.true_sight_immune)
+            });
+            if holds {
+                continue;
+            }
+            self.judge_into(&mut judged, entity, at, side);
+        }
+        self.sight_scratch.walk_start = judged;
+    }
+
+    /// Forgets what was judged as the walk began, once it is over.
+    pub(crate) fn end_the_walk(&mut self) {
+        self.sight_scratch.walk_start.clear();
+    }
+
+    /// Whether a side saw an entity as the tick's walk began: as the last
+    /// pass found it, or as it was judged then if it changed since.
+    pub(crate) fn seen_as_the_walk_began(&self, team: Team, entity: Entity) -> bool {
+        let judged = self
+            .sight_scratch
+            .walk_start
+            .get(entity.index().0 as usize)
+            .copied()
+            .flatten()
+            .filter(|judged| judged.entity == entity);
+        match judged {
+            Some(judged) => {
+                judged.seen.by(team)
+                    || self.trance_reveals(team, entity)
+                    || (self.fog_lifted() && team != Team::Neutral)
+            }
+            None => self.can_see(team, entity),
+        }
+    }
+
+    /// Whether an entity a side saw at the last pass had slipped out of its
+    /// sight as the walk began: blinked, teleported or carried out of it, or
+    /// faded, since.
+    pub(crate) fn slipped_out_of_sight(&self, team: Team, entity: Entity) -> bool {
+        self.can_see(team, entity) && !self.seen_as_the_walk_began(team, entity)
+    }
+
+    /// Where the last sight pass showed a side an entity: the spot it stood
+    /// on then, while that side saw it there.
+    pub(crate) fn seen_at_last_pass(&self, team: Team, entity: Entity) -> Option<Vec2> {
+        let row = self.sight_scratch.row_of(entity)?;
+        if !self.can_see(team, entity) {
+            return None;
+        }
+        row.at
     }
 
     /// Whether a side sees an entity, from what was worked out this tick.

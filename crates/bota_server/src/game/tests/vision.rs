@@ -2400,3 +2400,154 @@ fn native_flying_neutral_grants_flying_vision() {
     assert!(stats.flies);
     assert!(stats.flying_vision);
 }
+
+/// A radiant hero chasing a dire one by night on open ground, a tick after
+/// it was told to attack it (or to follow it): the dire hero, well inside
+/// the night sight, has a Blink Dagger. The world, the chaser and its mark.
+fn a_chase_by_night(attack: bool) -> (World, Entity, Entity) {
+    use bota_proto::{Order, SlotId};
+    let mut world = World::new();
+    world.cheats = true;
+    let chaser = seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 3000));
+    let mark = seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(1700, 3000));
+    hand_item(&mut world, mark, ItemId::BLINK_DAGGER, 0);
+    world.settle();
+    let target = Target::Unit(wire_id(mark));
+    let order = if attack {
+        Order::Attack { target }
+    } else {
+        Order::Move { target }
+    };
+    assert_eq!(world.validate_order(SlotId(0), None, &order), Ok(()));
+    world.advance_trusted(&[crate::game::Command {
+        slot: SlotId(0),
+        unit: None,
+        order,
+        queue: false,
+        seq: 0,
+    }]);
+    world.step();
+    assert!(world.shows(Team::Radiant, mark), "the chase is in sight");
+    let chasing = world.orders.get(chaser).map(|orders| orders.current);
+    assert!(
+        matches!(
+            chasing,
+            Some(crate::game::UnitOrder::Attack { .. } | crate::game::UnitOrder::Follow { .. })
+        ),
+        "{chasing:?}"
+    );
+    (world, chaser, mark)
+}
+
+/// Seat 1 gives its hero one order, and the world advances one tick.
+fn dire_order(world: &mut World, order: bota_proto::Order) {
+    world.advance_trusted(&[crate::game::Command {
+        slot: bota_proto::SlotId(1),
+        unit: None,
+        order,
+        queue: false,
+        seq: 0,
+    }]);
+}
+
+/// Two worlds that differ only in where a hidden hero went: the radiant
+/// side is shown the same, tick after tick, its chaser's steps included.
+fn assert_radiant_told_alike(mut one: World, mut other: World, mark: Entity, ticks: u32) {
+    for tick in 0..ticks {
+        assert!(!one.shows(Team::Radiant, mark) && !other.shows(Team::Radiant, mark));
+        assert_eq!(
+            one.view(Team::Radiant),
+            other.view(Team::Radiant),
+            "{tick} ticks after the mark vanished, the radiant views differ"
+        );
+        one.step();
+        other.step();
+    }
+}
+
+#[test]
+fn a_chaser_does_not_follow_a_blink_out_of_sight_north_or_south() {
+    let (world, _, mark) = a_chase_by_night(true);
+    let from = world.pos(mark).expect("standing");
+    let blinked = |dy: i32| {
+        let mut world = world.clone();
+        // Facing east, it comes round as far to the north as to the south.
+        world.transform.get_mut(mark).expect("standing").facing = bota_proto::Angle { brads: 0 };
+        let landing = from + Vec2::from_ints(0, dy);
+        dire_order(
+            &mut world,
+            bota_proto::Order::Use {
+                slot: bota_proto::ItemSlot(0),
+                target: Target::Pos(landing),
+            },
+        );
+        for _ in 0..30 {
+            if world.pos(mark) != Some(from) {
+                break;
+            }
+            world.step();
+        }
+        assert_eq!(world.pos(mark), Some(landing), "it blinked");
+        world
+    };
+    assert_radiant_told_alike(blinked(1000), blinked(-1000), mark, 20);
+}
+
+#[test]
+fn a_chaser_does_not_follow_a_teleport_out_of_sight_north_or_south() {
+    let (world, _, mark) = a_chase_by_night(true);
+    let from = world.pos(mark).expect("standing");
+    let teleported = |dy: i32| {
+        let mut world = world.clone();
+        let at = from + Vec2::from_ints(0, dy);
+        world.cheat(
+            bota_proto::SlotId(1),
+            Some(mark),
+            bota_proto::Cheat::Teleport { at },
+            &mut Vec::new(),
+        );
+        assert_eq!(world.pos(mark), Some(at), "it was teleported");
+        world.step();
+        world
+    };
+    assert_radiant_told_alike(teleported(1500), teleported(-1500), mark, 20);
+}
+
+#[test]
+fn a_follower_does_not_follow_a_hero_that_turned_invisible_and_walked_north_or_south() {
+    // Who steps first goes by a coin drawn every tick: a few starts cover
+    // the mark stepping before its follower and after it.
+    for wait in 0..4 {
+        let (mut world, _, mark) = a_chase_by_night(false);
+        let east = world.pos(mark).expect("standing") + Vec2::from_ints(3000, 0);
+        dire_order(
+            &mut world,
+            bota_proto::Order::Move {
+                target: Target::Pos(east),
+            },
+        );
+        run(&mut world, 10 + wait);
+        assert!(world.shows(Team::Radiant, mark), "it walks away in sight");
+        let from = world.pos(mark).expect("walking");
+        // It fades as the tick's sight has been had, and veers a little north
+        // or south: a turn small enough to step on the same tick.
+        let walked = |dy: i32| {
+            let mut world = world.clone();
+            put_on(
+                &mut world,
+                mark,
+                bota_core::ModifierKind::RuneInvisibility,
+                600,
+            );
+            for held in &mut world.modifiers.get_mut(mark).expect("its modifiers").0 {
+                if held.kind == bota_core::ModifierKind::RuneInvisibility {
+                    held.ticks_left = Some(600 - bota_core::INVISIBILITY_FADE_TICKS);
+                }
+            }
+            let target = Target::Pos(from + Vec2::from_ints(2000, dy));
+            dire_order(&mut world, bota_proto::Order::Move { target });
+            world
+        };
+        assert_radiant_told_alike(walked(300), walked(-300), mark, 20);
+    }
+}
