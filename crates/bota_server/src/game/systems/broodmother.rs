@@ -62,15 +62,6 @@ pub struct StickySnareWire {
     caught: Vec<Entity>,
 }
 
-/// Per-unit charge tracker for Spin Web and Spinner's Snare.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct BroodChargeSlot {
-    pub unit: Entity,
-    pub ability: AbilityId,
-    pub charges: u8,
-    pub restore_ticks: u16,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SpiderlingPayload {
     pub level: u8,
@@ -108,9 +99,10 @@ pub struct Spiderling {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0x47)]
 pub struct BroodmotherState {
+    #[cfg(test)]
+    pub charges: Vec<u8>,
     pub webs: Vec<SpinWebZone>,
     pub snares: Vec<StickySnareWire>,
-    pub charges: Vec<BroodChargeSlot>,
     pub active_hungers: Vec<HungerClock>,
     pub spiderling_marks: Vec<SpiderlingMark>,
     pub spiderlings: Vec<Spiderling>,
@@ -165,19 +157,7 @@ impl World {
         let range = self.touches_spin_web(caster, aim).then_some(0);
         let (_, aim, team) =
             self.validate_point_cast(caster, AbilityId::SPIN_WEB, Target::Pos(aim), range)?;
-        let max_charges = self
-            .lv_int(caster, &BROODMOTHER_SPIN_WEB_V.ability_charges, level)
-            .clamp(1, i32::from(u8::MAX)) as u8;
-        let restore_ticks = self
-            .lv_ticks(
-                caster,
-                &BROODMOTHER_SPIN_WEB_V.ability_charge_restore_time,
-                level,
-            )
-            .clamp(1, u32::from(u16::MAX)) as u16;
-        let cd =
-            self.spend_brood_charge(caster, AbilityId::SPIN_WEB, max_charges, restore_ticks)?;
-
+        let cd = self.consume_ability_charge(caster, AbilityId::SPIN_WEB)?;
         let max_webs = self
             .lv_int(caster, &BROODMOTHER_SPIN_WEB_V.count, level)
             .clamp(1, MAX_WEBS_PER_OWNER as i32) as usize;
@@ -201,7 +181,7 @@ impl World {
             center: aim,
             radius,
         });
-        Some(CooldownAdjust::Set(cd))
+        Some(cd)
     }
 
     pub(crate) fn cast_destroy_spin_web(&mut self, caster: Entity, _level: usize) -> bool {
@@ -246,19 +226,7 @@ impl World {
         target: Target,
     ) -> Option<CooldownAdjust> {
         let (a, b, team) = self.snare_placement(caster, target)?;
-        let max_charges = self
-            .lv_int(caster, &BROODMOTHER_STICKY_SNARE_V.ability_charges, 0)
-            .clamp(1, i32::from(u8::MAX)) as u8;
-        let restore_ticks = self
-            .lv_ticks(
-                caster,
-                &BROODMOTHER_STICKY_SNARE_V.ability_charge_restore_time,
-                0,
-            )
-            .clamp(1, u32::from(u16::MAX)) as u16;
-        let cd =
-            self.spend_brood_charge(caster, AbilityId::STICKY_SNARE, max_charges, restore_ticks)?;
-
+        let cd = self.consume_ability_charge(caster, AbilityId::STICKY_SNARE)?;
         let max_snares = self
             .lv_int(caster, &BROODMOTHER_STICKY_SNARE_V.count, 0)
             .clamp(1, MAX_SNARES_PER_OWNER as i32) as usize;
@@ -294,7 +262,7 @@ impl World {
             closing_at: None,
             caught: Vec::new(),
         });
-        Some(CooldownAdjust::Set(cd))
+        Some(cd)
     }
 
     /// R — Spawn Spiderlings: launches a tracking projectile that deals Magical damage,
@@ -643,119 +611,13 @@ impl World {
         }
     }
 
-    fn spend_brood_charge(
-        &mut self,
-        unit: Entity,
-        ability: AbilityId,
-        max_c: u8,
-        restore: u16,
-    ) -> Option<u32> {
-        let pos = self
-            .broodmother
-            .charges
-            .iter()
-            .position(|c| c.unit == unit && c.ability == ability)
-            .unwrap_or_else(|| {
-                self.broodmother.charges.push(BroodChargeSlot {
-                    unit,
-                    ability,
-                    charges: max_c,
-                    restore_ticks: 0,
-                });
-                self.broodmother.charges.len() - 1
-            });
-        let entry = &mut self.broodmother.charges[pos];
-        if entry.charges == 0 {
-            return None;
-        }
-        entry.charges -= 1;
-        if entry.restore_ticks == 0 {
-            entry.restore_ticks = restore;
-        }
-        if entry.charges > 0 {
-            Some(0)
-        } else {
-            Some(u32::from(entry.restore_ticks))
-        }
-    }
-
-    /// Refreshes Spin Web and Spinner's Snare ability charges to full (called by `refresh_cooldowns`).
-    pub(crate) fn refresh_broodmother_charges(&mut self, unit: Entity) {
-        let web_lvl = self.carried_level(unit, AbilityId::SPIN_WEB);
-        let max_webs = if web_lvl > 0 {
-            self.lv_int(
-                unit,
-                &BROODMOTHER_SPIN_WEB_V.ability_charges,
-                usize::from(web_lvl - 1),
-            )
-            .clamp(0, i32::from(u8::MAX)) as u8
-        } else {
-            0
-        };
-        let max_snares = if self.carried_level(unit, AbilityId::STICKY_SNARE) > 0 {
-            self.lv_int(unit, &BROODMOTHER_STICKY_SNARE_V.ability_charges, 0)
-                .clamp(0, i32::from(u8::MAX)) as u8
-        } else {
-            0
-        };
-        for entry in &mut self.broodmother.charges {
-            if entry.unit == unit {
-                entry.charges = match entry.ability {
-                    AbilityId::SPIN_WEB => max_webs,
-                    AbilityId::STICKY_SNARE => max_snares,
-                    _ => entry.charges,
-                };
-                entry.restore_ticks = 0;
-            }
-        }
-    }
-
     /// Per-tick pass for Broodmother: charge restoration, Spin Web buff updates,
     /// Insatiable Hunger Shard ramp & spider aura, and Spinner's Snare tripwires.
     pub(crate) fn tick_broodmother(&mut self) {
-        self.tick_brood_charges();
         self.tick_spin_webs();
         self.expire_spiderling_marks();
         self.tick_insatiable_hunger();
         self.tick_sticky_snares();
-    }
-
-    fn tick_brood_charges(&mut self) {
-        let mut charges = std::mem::take(&mut self.broodmother.charges);
-        charges.retain_mut(|entry| {
-            let level = self.carried_level(entry.unit, entry.ability);
-            if level == 0 {
-                // An inactive upgrade retains its spent charges and cooldown.
-                return self.has_ability_slot(entry.unit, entry.ability);
-            }
-            let index = usize::from(level - 1);
-            let (charges, restore) = if entry.ability == AbilityId::SPIN_WEB {
-                (
-                    &BROODMOTHER_SPIN_WEB_V.ability_charges,
-                    &BROODMOTHER_SPIN_WEB_V.ability_charge_restore_time,
-                )
-            } else {
-                (
-                    &BROODMOTHER_STICKY_SNARE_V.ability_charges,
-                    &BROODMOTHER_STICKY_SNARE_V.ability_charge_restore_time,
-                )
-            };
-            let max_charges = self.lv_int(entry.unit, charges, index) as u8;
-            if entry.charges >= max_charges {
-                entry.restore_ticks = 0;
-            } else if entry.restore_ticks > 1 {
-                entry.restore_ticks -= 1;
-            } else {
-                entry.charges += 1;
-                entry.restore_ticks = if entry.charges < max_charges {
-                    self.lv_ticks(entry.unit, restore, index) as u16
-                } else {
-                    0
-                };
-            }
-            true
-        });
-        self.broodmother.charges = charges;
     }
 
     fn expire_spiderling_marks(&mut self) {
@@ -1033,9 +895,6 @@ impl World {
             self.broodmother
                 .snares
                 .retain(|snare| snare.owner != entity);
-            self.broodmother
-                .charges
-                .retain(|charge| charge.unit != entity);
             if had_marks
                 || was_spider_owner
                 || self.has_ability_slot(entity, AbilityId::SPAWN_SPIDERLINGS)
@@ -1140,14 +999,13 @@ impl BroodmotherState {
         let Self {
             webs,
             snares,
-            charges,
             active_hungers,
             spiderling_marks,
             spiderlings,
+            ..
         } = self;
         webs.is_empty()
             && snares.is_empty()
-            && charges.is_empty()
             && active_hungers.is_empty()
             && spiderling_marks.is_empty()
             && spiderlings.is_empty()

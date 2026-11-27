@@ -728,7 +728,14 @@ impl World {
                 continue;
             };
             let entry = self.bane.nightmares[index];
-            if blow.source == Some(entry.caster) {
+            if blow.source == Some(entry.caster)
+                || (self.drafted_kits.enabled
+                    && blow.attack
+                    && blow.source.is_some_and(|attacker| {
+                        self.hero.get(attacker) == Some(&bota_proto::HeroId::BANE)
+                            || self.carried_level(attacker, Ab::NIGHTMARE) > 0
+                    }))
+            {
                 continue;
             }
             let Some(remaining) = self.nightmare_ticks(entry) else {

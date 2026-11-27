@@ -670,10 +670,7 @@ impl World {
         self.sync_wolf_hightail();
         let mut feral_carriers: Vec<(Entity, usize)> = Vec::new();
         let mut shapeshifted: Vec<(Entity, usize)> = Vec::new();
-        for seat in &self.seats {
-            let Some(e) = seat.unit else {
-                continue;
-            };
+        for e in self.kit_carrying_heroes() {
             if !self.alive(e) || self.is_swallowed(e) {
                 continue;
             }

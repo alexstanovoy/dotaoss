@@ -308,18 +308,7 @@ impl World {
             return None;
         }
         let d = &RATTLETRAP_ROCKET_FLARE_V;
-        let charges = self.lv_int(caster, &d.ability_charges, level) as u8;
-        let adjust = if charges > 0 {
-            let restore = self.lv_ticks(caster, &d.ability_charge_restore_time, level);
-            match self.spend_ability_charge(caster, Ab::ROCKET_FLARE, charges, restore)? {
-                CooldownAdjust::Set(0) if !self.wtf => {
-                    CooldownAdjust::Set(bota_core::ticks_of_ms(250))
-                }
-                other => other,
-            }
-        } else {
-            CooldownAdjust::None
-        };
+        let adjust = self.consume_ability_charge(caster, Ab::ROCKET_FLARE)?;
         let mut rocket = RocketProjectile {
             owner: caster,
             team,

@@ -522,7 +522,7 @@ impl World {
         {
             self.spawn_fire_remnant(victim, at, at, usize::from(level));
         }
-        let mut owners: Vec<_> = self.seats.iter().filter_map(|seat| seat.unit).collect();
+        let mut owners = self.kit_carrying_heroes();
         if let Some(killer) = killer.filter(|killer| !owners.contains(killer)) {
             owners.push(killer);
         }

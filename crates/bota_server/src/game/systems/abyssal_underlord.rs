@@ -506,12 +506,11 @@ impl World {
     }
 
     fn close_fiends_gate(&mut self, pair: DarkPortalPair) {
-        for seat in 0..self.seats.len() {
-            if let Some(hero) = self.seats[seat].unit
-                && self
-                    .warp
-                    .get(hero)
-                    .is_some_and(|w| pair.endpoints.contains(&w.gate))
+        for hero in self.kit_carrying_heroes() {
+            if self
+                .warp
+                .get(hero)
+                .is_some_and(|w| pair.endpoints.contains(&w.gate))
             {
                 self.cancel_action(hero);
             }

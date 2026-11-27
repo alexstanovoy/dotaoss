@@ -11,8 +11,8 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    AbilityChargeSlot, CooldownAdjust, Hit, PseudoRandom, Purpose, RemovalReason as Rm,
-    TrackingProjectile, UnitOrder, World, wire_id,
+    CooldownAdjust, Hit, PseudoRandom, Purpose, RemovalReason as Rm, TrackingProjectile, UnitOrder,
+    World, wire_id,
 };
 
 use super::strike::{Boost, InstantAttackSpec};
@@ -117,55 +117,6 @@ impl World {
         });
     }
 
-    fn ps_params(&self, unit: Entity, lvl: usize) -> (u8, u32) {
-        let max_c = self.lv_int(unit, &STRIKE_V.ability_charges, lvl).max(1) as u8;
-        let base = self.lv_ticks(unit, &STRIKE_V.ability_charge_restore_time, lvl);
-        (max_c, self.cooldown_after_rate(unit, base).max(1))
-    }
-
-    fn ps_charge_mut(&mut self, unit: Entity) -> Option<&mut AbilityChargeSlot> {
-        self.death_prophet
-            .charges
-            .iter_mut()
-            .find(|s| s.owner == unit && s.ability == Ab::PHANTOM_STRIKE)
-    }
-
-    fn ps_slot_cd(&self, unit: Entity) -> u32 {
-        if self.wtf {
-            return 0;
-        }
-        self.death_prophet
-            .charges
-            .iter()
-            .find(|s| s.owner == unit && s.ability == Ab::PHANTOM_STRIKE)
-            .map_or(0, |s| if s.charges == 0 { s.recharge_left } else { 0 })
-    }
-
-    fn set_pa_slot_cd(&mut self, unit: Entity, id: Ab, cd: u32) {
-        if let Some(b) = self.abilities.get_mut(unit)
-            && let Some(s) = b.slots.iter_mut().find(|s| s.id == id)
-        {
-            s.cooldown = cd;
-        }
-    }
-
-    pub(crate) fn spend_blocked_phantom_strike(&mut self, c: Entity) -> Option<CooldownAdjust> {
-        if self.item_wave_c.reflecting {
-            return Some(CooldownAdjust::None);
-        }
-        let lvl = usize::from(self.carried_level(c, Ab::PHANTOM_STRIKE).max(1) - 1);
-        let (max_c, restore) = self.ps_params(c, lvl);
-        if !self.wtf
-            && self
-                .death_prophet
-                .spend_charge(c, Ab::PHANTOM_STRIKE, max_c, restore)
-                .is_none()
-        {
-            return None;
-        }
-        Some(CooldownAdjust::Set(self.ps_slot_cd(c)))
-    }
-
     pub(crate) fn cast_phantom_strike(
         &mut self,
         c: Entity,
@@ -174,7 +125,7 @@ impl World {
     ) -> Option<CooldownAdjust> {
         if !self.wtf
             && !self.item_wave_c.reflecting
-            && self.ps_charge_mut(c).is_some_and(|s| s.charges == 0)
+            && self.remaining_charges(c, Ab::PHANTOM_STRIKE) == Some(0)
         {
             return None;
         }
@@ -184,7 +135,7 @@ impl World {
         if on == c {
             return None;
         }
-        let adjust = self.spend_blocked_phantom_strike(c)?;
+        let adjust = self.consume_ability_charge(c, Ab::PHANTOM_STRIKE)?;
         let (from, tpos) = (self.pos(c)?, self.pos(on)?);
         let offset = move_towards(tpos, from, units(50));
         let dest = if self.clearance.walkable(offset) {
@@ -359,22 +310,10 @@ impl World {
         if self.carried_level(pa, Ab::BLUR) == 0 {
             return;
         }
-        let ps_lvl = self.carried_level(pa, Ab::PHANTOM_STRIKE);
         if self.has_scepter(pa) {
-            if let Some(book) = self.abilities.get_mut(pa) {
-                for s in &mut book.slots {
-                    if !ability_def(s.id).is_some_and(|d| d.ultimate) {
-                        s.cooldown = 0;
-                    }
-                }
-            }
-            if ps_lvl > 0 {
-                let (max_c, _) = self.ps_params(pa, usize::from(ps_lvl - 1));
-                if let Some(s) = self.ps_charge_mut(pa) {
-                    s.charges = max_c;
-                    s.recharge_left = 0;
-                }
-            }
+            self.refresh_allowed_cooldowns(pa, false, |id| {
+                !ability_def(id).is_some_and(|def| def.ultimate)
+            });
         } else if self.has_shard(pa) {
             let refund = self.lv_int(pa, &BLUR_V.cooldown_refund_pct, 0);
             if refund <= 0 {
@@ -396,22 +335,9 @@ impl World {
                     }
                 }
             }
-            if ps_lvl > 0 {
-                let (max_c, restore) = self.ps_params(pa, usize::from(ps_lvl - 1));
-                let cut = (u64::from(restore) * refund as u64 / 100) as u32;
-                if let Some(s) = self.ps_charge_mut(pa)
-                    && s.charges < max_c
-                {
-                    if s.recharge_left <= cut {
-                        s.charges = (s.charges + 1).min(max_c);
-                        s.recharge_left = if s.charges < max_c { restore } else { 0 };
-                    } else {
-                        s.recharge_left -= cut;
-                    }
-                }
-                let new_cd = self.ps_slot_cd(pa);
-                self.set_pa_slot_cd(pa, Ab::PHANTOM_STRIKE, new_cd);
-            }
+            let period = self.ability_recharge_period(pa, Ab::PHANTOM_STRIKE);
+            let cut = (u64::from(period) * refund as u64 / 100) as u32;
+            self.advance_ability_recharge(pa, Ab::PHANTOM_STRIKE, cut);
         }
     }
 
@@ -433,20 +359,7 @@ impl World {
     }
 
     pub(crate) fn tick_phantom_assassin(&mut self) {
-        for index in 0..self.seats.len() {
-            let Some(hero) = self.seats[index].unit else {
-                continue;
-            };
-            let ps_lvl = self.carried_level(hero, Ab::PHANTOM_STRIKE);
-            if ps_lvl > 0 {
-                let (max_c, restore) = self.ps_params(hero, usize::from(ps_lvl - 1));
-                if self
-                    .death_prophet
-                    .tick_charge(hero, Ab::PHANTOM_STRIKE, max_c, restore)
-                {
-                    self.set_pa_slot_cd(hero, Ab::PHANTOM_STRIKE, 0);
-                }
-            }
+        for hero in self.kit_carrying_heroes() {
             if !self.alive(hero) {
                 continue;
             }
@@ -471,7 +384,10 @@ impl World {
             let Some(at) = self.pos(hero) else { continue };
             let radius = units(self.lv_int(hero, &BLUR_V.radius, 0));
             let fade = self.lv_ticks(hero, &BLUR_V.fade_duration, 0);
-            let near = self.enemy_breaks_blur(self.seats[index].team, at, radius);
+            let Some(&side) = self.team.get(hero) else {
+                continue;
+            };
+            let near = self.enemy_breaks_blur(side, at, radius);
             if let Some(mods) = self.modifiers.get_mut(hero)
                 && let Some(b) = mods
                     .0

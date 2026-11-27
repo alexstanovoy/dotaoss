@@ -60,17 +60,17 @@ pub struct MiranaLeap {
     pub distance_left: Fixed,
 }
 
-/// Per-unit ability charge tracker (used for Leap and Celestial Quiver).
+/// Bonus arrows from the active Leap buff. Regular Quiver charges use the shared clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MiranaChargeSlot {
     pub unit: Entity,
+    #[cfg(test)]
     pub charges: u8,
-    pub restore_ticks: u16,
     pub temporary_charges: u8,
 }
 
 impl MiranaChargeSlot {
-    fn get_or_insert(slots: &mut Vec<Self>, unit: Entity, capacity: u8) -> &mut Self {
+    fn get_or_insert(slots: &mut Vec<Self>, unit: Entity, _capacity: u8) -> &mut Self {
         let index = slots
             .iter()
             .position(|entry| entry.unit == unit)
@@ -80,8 +80,8 @@ impl MiranaChargeSlot {
                 }
                 slots.push(Self {
                     unit,
-                    charges: capacity,
-                    restore_ticks: 0,
+                    #[cfg(test)]
+                    charges: _capacity,
                     temporary_charges: 0,
                 });
                 slots.len() - 1
@@ -109,7 +109,6 @@ pub struct MoonlightBuff {
 pub struct MiranaState {
     pub arrows: Vec<SacredArrow>,
     pub leaps: Vec<MiranaLeap>,
-    pub leap_charges: Vec<MiranaChargeSlot>,
     pub quiver_charges: Vec<MiranaChargeSlot>,
     pub moonlight: Vec<MoonlightBuff>,
 }
@@ -119,15 +118,10 @@ impl MiranaState {
         let Self {
             arrows,
             leaps,
-            leap_charges,
             quiver_charges,
             moonlight,
         } = self;
-        arrows.is_empty()
-            && leaps.is_empty()
-            && leap_charges.is_empty()
-            && quiver_charges.is_empty()
-            && moonlight.is_empty()
+        arrows.is_empty() && leaps.is_empty() && quiver_charges.is_empty() && moonlight.is_empty()
     }
 }
 impl World {
@@ -296,27 +290,10 @@ impl World {
         let origin = self.pos(caster)?;
         let facing = self.transform.get(caster)?.facing;
 
-        let capacity = self.leap_capacity(caster, lvl);
-        let restore =
-            self.mirana_charge_restore(caster, &MIRANA_LEAP_V.ability_charge_restore_time, lvl);
-        let entry =
-            MiranaChargeSlot::get_or_insert(&mut self.mirana.leap_charges, caster, capacity);
-        if entry.charges == 0 {
-            return None;
-        }
-        entry.charges -= 1;
-        if entry.restore_ticks == 0 && entry.charges < capacity {
-            entry.restore_ticks = restore;
-        }
-        let cooldown = if entry.charges == 0 {
-            u32::from(entry.restore_ticks)
-        } else {
-            0
-        };
-
+        let adjust = self.consume_ability_charge(caster, Ab::LEAP)?;
         self.begin_leap_flight(caster, lvl, origin, facing);
         self.apply_leap_buff(caster, lvl);
-        Some(CooldownAdjust::Set(cooldown))
+        Some(adjust)
     }
 
     fn begin_leap_flight(&mut self, caster: Entity, lvl: usize, origin: Vec2, facing: Angle) {
@@ -400,17 +377,30 @@ impl World {
         }
     }
 
-    pub(super) fn leap_capacity(&self, unit: Entity, lvl: usize) -> u8 {
-        let base = self.lv_int(unit, &MIRANA_LEAP_V.ability_charges, lvl);
-        let extra = self.lv_int(unit, &MIRANA_LEAP_V.additional_charges, lvl);
-        (base + extra).clamp(1, i32::from(u8::MAX)) as u8
-    }
-
     fn has_leap_buff(&self, unit: Entity) -> bool {
         self.modifiers.get(unit).is_some_and(|mods| {
             mods.active()
                 .any(|modifier| modifier.kind.effect_id() == Ef::MIRANA_LEAP_BUFF)
         })
+    }
+
+    pub(super) fn temporary_quiver_charges(&self, unit: Entity) -> u8 {
+        if !self.has_leap_buff(unit) {
+            return 0;
+        }
+        self.mirana
+            .quiver_charges
+            .iter()
+            .find(|slot| slot.unit == unit)
+            .map_or(0, |slot| slot.temporary_charges)
+    }
+
+    pub(super) fn consume_temporary_quiver_charge(&mut self, unit: Entity) -> bool {
+        if self.temporary_quiver_charges(unit) == 0 {
+            return false;
+        }
+        self.quiver_charge_slot(unit).temporary_charges -= 1;
+        true
     }
 
     fn quiver_charge_slot(&mut self, unit: Entity) -> &mut MiranaChargeSlot {
@@ -467,26 +457,7 @@ impl World {
         {
             return None;
         }
-        let restore = self.mirana_charge_restore(
-            attacker,
-            &MIRANA_CELESTIAL_QUIVER_V.ability_charge_restore_time,
-            0,
-        );
-        let leap_buff = self.has_leap_buff(attacker);
-        let entry = self.quiver_charge_slot(attacker);
-        if !leap_buff {
-            entry.temporary_charges = 0;
-        }
-        if entry.temporary_charges > 0 {
-            entry.temporary_charges -= 1;
-        } else if entry.charges > 0 {
-            entry.charges -= 1;
-            if entry.restore_ticks == 0 {
-                entry.restore_ticks = restore;
-            }
-        } else {
-            return None;
-        }
+        self.consume_ability_charge(attacker, Ab::CELESTIAL_QUIVER)?;
 
         Some(HitEffect::CelestialQuiver {
             damage: self.lv_int(attacker, &MIRANA_CELESTIAL_QUIVER_V.bonus_damage, 0),
@@ -626,7 +597,13 @@ impl World {
         self.tick_mirana_arrows();
         self.tick_mirana_leaps();
         self.tick_mirana_moonlight();
-        self.tick_mirana_charges();
+        let mut buffs = std::mem::take(&mut self.mirana.quiver_charges);
+        for slot in &mut buffs {
+            if !self.has_leap_buff(slot.unit) {
+                slot.temporary_charges = 0;
+            }
+        }
+        self.mirana.quiver_charges = buffs;
     }
 
     fn tick_mirana_arrows(&mut self) {
@@ -856,77 +833,6 @@ impl World {
         self.mirana.moonlight = kept;
     }
 
-    pub(super) fn refresh_mirana_charges(&mut self, unit: Entity) {
-        self.mirana
-            .leap_charges
-            .retain(|charge| charge.unit != unit);
-        let capacity = self.quiver_capacity(unit);
-        if let Some(charge) = self
-            .mirana
-            .quiver_charges
-            .iter_mut()
-            .find(|charge| charge.unit == unit)
-        {
-            charge.charges = capacity;
-            charge.restore_ticks = 0;
-        }
-    }
-
-    fn tick_mirana_charges(&mut self) {
-        let mut leap = std::mem::take(&mut self.mirana.leap_charges);
-        self.recharge_mirana_slots(
-            &mut leap,
-            Ab::LEAP,
-            &MIRANA_LEAP_V.ability_charge_restore_time,
-        );
-        self.mirana.leap_charges = leap;
-
-        let mut quiver = std::mem::take(&mut self.mirana.quiver_charges);
-        self.recharge_mirana_slots(
-            &mut quiver,
-            Ab::CELESTIAL_QUIVER,
-            &MIRANA_CELESTIAL_QUIVER_V.ability_charge_restore_time,
-        );
-        self.mirana.quiver_charges = quiver;
-    }
-
-    fn recharge_mirana_slots(&self, slots: &mut Vec<MiranaChargeSlot>, ability: Ab, restore: &Lv) {
-        slots.retain_mut(|entry| {
-            let level = self.carried_level(entry.unit, ability);
-            if level == 0 {
-                return false;
-            }
-            if entry.temporary_charges > 0 && !self.has_leap_buff(entry.unit) {
-                entry.temporary_charges = 0;
-            }
-            let (capacity, lvl) = if ability == Ab::LEAP {
-                let lvl = usize::from(level - 1);
-                (self.leap_capacity(entry.unit, lvl), lvl)
-            } else {
-                (self.quiver_capacity(entry.unit), 0)
-            };
-            if entry.charges >= capacity {
-                entry.restore_ticks = 0;
-            } else if entry.restore_ticks > 1 {
-                entry.restore_ticks -= 1;
-            } else {
-                entry.charges += 1;
-                entry.restore_ticks = if entry.charges < capacity {
-                    self.mirana_charge_restore(entry.unit, restore, lvl)
-                } else {
-                    0
-                };
-            }
-            true
-        });
-    }
-
-    fn mirana_charge_restore(&self, unit: Entity, restore: &Lv, lvl: usize) -> u16 {
-        let raw = self.lv_ticks(unit, restore, lvl);
-        self.cooldown_after_rate(unit, raw)
-            .clamp(1, u32::from(u16::MAX)) as u16
-    }
-
     /// Cleans all Mirana runtime state owned by or targeting `entity`.
     pub(crate) fn teardown_mirana(&mut self, entity: Entity, full: bool) {
         self.mirana.leaps.retain(|l| l.unit != entity);
@@ -936,7 +842,6 @@ impl World {
         });
         if full {
             self.mirana.arrows.retain(|a| a.caster != entity);
-            self.mirana.leap_charges.retain(|c| c.unit != entity);
             self.mirana.quiver_charges.retain(|c| c.unit != entity);
         }
     }

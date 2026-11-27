@@ -1832,6 +1832,19 @@ impl World {
         held: &crate::game::AbilityState,
         own_side: bool,
     ) -> bool {
+        if self.drafted_kits.enabled {
+            if bota_core::ad_sai_action(held.id) {
+                return true;
+            }
+            if matches!(
+                held.id,
+                AbilityId::SPIT_CREEP
+                    | AbilityId::SUN_RAY_TOGGLE_MOVE
+                    | AbilityId::SWITCH_DISCIPLINE
+            ) {
+                return false;
+            }
+        }
         if matches!(
             held.id,
             AbilityId::RETURN_CHAKRAM
@@ -2057,7 +2070,9 @@ impl World {
         view: &mut AbilityView,
         edda_extended: bool,
     ) {
-        if ability.id == AbilityId::DEAD_SHOT || edda_extended {
+        if ability.id == AbilityId::POOF && self.drafted_kits.enabled {
+            view.range = bota_core::AD_POOF_RANGE;
+        } else if ability.id == AbilityId::DEAD_SHOT || edda_extended {
             view.range = self.ability_cast_range(entity, ability.id, ability.level, false);
         }
     }
@@ -2280,6 +2295,7 @@ impl World {
                                 || matches!(
                                     (held.id, action.id),
                                     (AbilityId::TIME_WALK, AbilityId::TIME_WALK_REVERSE)
+                                        | (AbilityId::GOBBLE_UP, AbilityId::SPIT_CREEP)
                                         | (AbilityId::JETPACK, AbilityId::JETPACK_TOGGLE)
                                         | (
                                             AbilityId::REACTIVE_TAZER,
@@ -2409,7 +2425,28 @@ impl World {
         {
             return (cancel.0, &book.slots[cancel.0]);
         }
+        let Some(replacement) = self.contextual_replacement(entity, original) else {
+            return (index, original);
+        };
+        book.slots
+            .iter()
+            .enumerate()
+            .find(|(_, held)| held.id == replacement && held.level > 0)
+            .unwrap_or((index, original))
+    }
+
+    fn contextual_replacement(
+        &self,
+        entity: Entity,
+        original: &crate::game::AbilityState,
+    ) -> Option<AbilityId> {
         let replacement = match original.id {
+            AbilityId::GOBBLE_UP
+                if self.drafted_kits.enabled
+                    && self.has_effect(entity, bota_proto::EffectId::SNAPFIRE_GOBBLE_UP_BELLY) =>
+            {
+                AbilityId::SPIT_CREEP
+            }
             AbilityId::NOTHL_PROJECTION
                 if self.drafted_kits.enabled && self.is_in_nothl_projection(entity) =>
             {
@@ -2451,13 +2488,9 @@ impl World {
             {
                 AbilityId::WHIRLING_AXES_MELEE
             }
-            _ => return (index, original),
+            _ => return None,
         };
-        book.slots
-            .iter()
-            .enumerate()
-            .find(|(_, held)| held.id == replacement && held.level > 0)
-            .unwrap_or((index, original))
+        Some(replacement)
     }
 
     /// Everything showing on one entity: its active modifiers but those Dota

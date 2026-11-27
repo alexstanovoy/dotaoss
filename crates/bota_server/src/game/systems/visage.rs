@@ -633,10 +633,9 @@ impl World {
     }
 
     fn collect_soul_carriers(&self) -> Vec<(Entity, Vec2, i32, i32, i32, u32)> {
-        self.seats
-            .iter()
-            .filter_map(|s| {
-                let u = s.unit?;
+        self.kit_carrying_heroes()
+            .into_iter()
+            .filter_map(|u| {
                 let lvl = self
                     .carried_level(u, AbilityId::SOUL_ASSUMPTION)
                     .checked_sub(1)?;
@@ -846,10 +845,7 @@ impl World {
         }
         self.tick_cloak_recoveries();
         self.tick_visage_recalls();
-        for idx in 0..self.seats.len() {
-            let Some(owner) = self.seats[idx].unit else {
-                continue;
-            };
+        for owner in self.kit_carrying_heroes() {
             if let Some(lvl) = self
                 .carried_level(owner, AbilityId::GRAVEKEEPERS_CLOAK)
                 .checked_sub(1)

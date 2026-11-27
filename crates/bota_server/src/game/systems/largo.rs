@@ -365,7 +365,7 @@ impl World {
             return None;
         }
         if let Some(rune) = self.lick_rune_target(caster, target) {
-            let adjust = self.spend_lick_charge(caster, level)?;
+            let adjust = self.consume_ability_charge(caster, AbilityId::CATCHY_LICK)?;
             self.start_lick_rune_pull(caster, rune, level)?;
             return Some(adjust);
         }
@@ -378,7 +378,7 @@ impl World {
         {
             return Some(CooldownAdjust::None);
         }
-        let cd_adjust = self.spend_lick_charge(caster, level)?;
+        let cd_adjust = self.consume_ability_charge(caster, AbilityId::CATCHY_LICK)?;
         let polarity = if is_ally {
             DispelTarget::Debuffs
         } else {
@@ -408,19 +408,6 @@ impl World {
             );
         }
         Some(cd_adjust)
-    }
-
-    pub(super) fn spend_lick_charge(
-        &mut self,
-        caster: Entity,
-        level: usize,
-    ) -> Option<CooldownAdjust> {
-        let max = self.lv_int(caster, &LARGO_CATCHY_LICK_V.ability_charges, level) as u8;
-        if max == 0 || self.item_wave_c.reflecting {
-            return Some(CooldownAdjust::None);
-        }
-        let restore = self.ability_cooldown(caster, AbilityId::CATCHY_LICK, (level + 1) as u8);
-        self.consume_lick_charge(caster, max, restore)
     }
 
     pub(super) fn lick_rune_target(&self, caster: Entity, target: Target) -> Option<Entity> {
@@ -541,45 +528,6 @@ impl World {
         };
         let duration = self.lv_ticks(caster, &LARGO_CATCHY_LICK_V.pull_duration, level);
         self.start_ability_motion(on, caster, AbilityId::CATCHY_LICK, aim, duration, 0);
-    }
-
-    fn consume_lick_charge(
-        &mut self,
-        unit: Entity,
-        max_charges: u8,
-        restore_total: u32,
-    ) -> Option<CooldownAdjust> {
-        let restore = restore_total.max(1);
-        let idx = if let Some(i) = self.largo.lick_charges.iter().position(|c| c.unit == unit) {
-            i
-        } else {
-            if self.largo.lick_charges.len() >= MAX_LARGO_LICK_CHARGES {
-                self.largo.lick_charges.remove(0);
-            }
-            self.largo.lick_charges.push(LickCharge {
-                unit,
-                charges: max_charges,
-                max_charges,
-                restore_ticks: 0,
-                restore_total: restore,
-            });
-            self.largo.lick_charges.len() - 1
-        };
-        let entry = &mut self.largo.lick_charges[idx];
-        entry.max_charges = max_charges;
-        entry.restore_total = restore;
-        if entry.charges == 0 {
-            return None;
-        }
-        entry.charges -= 1;
-        if entry.restore_ticks == 0 && entry.charges < entry.max_charges {
-            entry.restore_ticks = restore;
-        }
-        if entry.charges == 0 {
-            Some(CooldownAdjust::Set(entry.restore_ticks))
-        } else {
-            Some(CooldownAdjust::Set(1))
-        }
     }
 
     // -------------------------------------------------------------------------
@@ -1152,23 +1100,12 @@ impl World {
         if self.largo.is_idle() {
             return;
         }
-        self.tick_largo_charges_and_frogstomps();
+        self.tick_frogstomps();
         self.tick_lick_runes();
         self.tick_largo_rhapsodies();
     }
 
-    fn tick_largo_charges_and_frogstomps(&mut self) {
-        for ch in &mut self.largo.lick_charges {
-            if ch.charges < ch.max_charges && ch.restore_ticks > 0 {
-                ch.restore_ticks -= 1;
-                if ch.restore_ticks == 0 {
-                    ch.charges += 1;
-                    if ch.charges < ch.max_charges {
-                        ch.restore_ticks = ch.restore_total;
-                    }
-                }
-            }
-        }
+    fn tick_frogstomps(&mut self) {
         if self.largo.frogstomps.is_empty() {
             return;
         }

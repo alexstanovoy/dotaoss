@@ -125,12 +125,28 @@ impl World {
         bodies
     }
 
+    pub(crate) fn ad_poof_target(&self, caster: Entity, unit: Entity) -> bool {
+        self.alive(unit)
+            && !self.is_out_of_world(unit)
+            && self.team.get(caster) == self.team.get(unit)
+            && self
+                .pos(caster)
+                .zip(self.pos(unit))
+                .is_some_and(|(from, to)| from.within(to, rules::units(bota_core::AD_POOF_RANGE)))
+    }
+
     /// W: after its long cast point, the caster lands at the aimed Meepo, or the Meepo nearest
     /// the aimed point, burning enemies where it leaves and where it lands.
     pub(crate) fn cast_poof(&mut self, caster: Entity, level: usize, target: Target) -> bool {
         let bodies = self.poof_destinations(caster);
         let destination = match target {
-            Target::Unit(id) => self.of_wire(id).filter(|unit| bodies.contains(unit)),
+            Target::Unit(id) => self.of_wire(id).filter(|&unit| {
+                if self.drafted_kits.enabled {
+                    self.ad_poof_target(caster, unit)
+                } else {
+                    bodies.contains(&unit)
+                }
+            }),
             Target::Pos(at) => bodies
                 .iter()
                 .copied()

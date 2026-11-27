@@ -286,7 +286,27 @@ fn blocked_ion_shell_spends_one_charge_without_locking_the_second() {
             .begin_ability(f.hero, slot, Target::Unit(wire_id(f.hero)))
     );
     assert!(f.has_effect(f.hero, EffectId::DARK_SEER_ION_SHELL));
-    assert!(f.world.ability_state(f.hero, slot).unwrap().cooldown > 0);
+    let held = f.world.ability_state(f.hero, slot).unwrap();
+    assert!(f.world.project_ability_charges(f.hero, &held).1 > 0);
+}
+
+#[test]
+fn depleted_ion_shell_regains_both_charges() {
+    let mut f = ds_arena(600);
+    set_ds_skills(&mut f, 25, 0, 4, 0, 0);
+    grant_talent(&mut f.world, f.hero, 7);
+    let id = AbilityId::ION_SHELL;
+    let slot = bota_proto::AbilitySlot(slot_of(&f.world, f.hero, id));
+    let target = Target::Unit(wire_id(f.hero));
+    assert!(f.world.begin_ability(f.hero, slot, target));
+    assert!(f.world.begin_ability(f.hero, slot, target));
+    assert!(!f.world.begin_ability(f.hero, slot, target));
+    let period = f.world.ability_cooldown(f.hero, id, 4);
+    f.step(period);
+    let held = f.world.ability_state(f.hero, slot).unwrap();
+    assert_eq!(f.world.project_ability_charges(f.hero, &held), (1, period));
+    f.step(period);
+    assert_eq!(f.world.project_ability_charges(f.hero, &held), (2, 0));
 }
 
 #[test]

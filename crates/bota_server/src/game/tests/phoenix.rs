@@ -592,3 +592,26 @@ fn phoenix_dying_light_uses_entry_hp_and_regen_in_supernova() {
     let missing_at_pulse = i64::from(missing.raw) - i64::from(regen.raw) * 6;
     assert_eq!(i64::from(hit.amount), missing_at_pulse * 7 / 1000);
 }
+
+#[test]
+fn supernova_restores_a_passengers_basic_ability_pool_and_preserves_the_ultimate_pool() {
+    let mut f = HeroTestFixture::new(HeroId::PHOENIX, 1500);
+    set_phoenix_skills(&mut f, 6, 0, 0, 0, 1);
+    grant_scepter(&mut f.world, f.hero);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::VOID_SPIRIT, (250, 0));
+    f.set_level_and_skills(ally, 6, [1, 1, 1, 1]);
+    grant_scepter(&mut f.world, ally);
+    for id in [Ab::RESONANT_PULSE, Ab::ASTRAL_STEP] {
+        assert_eq!(f.world.remaining_charges(ally, id), Some(2));
+        assert!(f.world.consume_ability_charge(ally, id).is_some());
+    }
+    let nova = slot_of(&f.world, f.hero, Ab::SUPERNOVA);
+    assert!(
+        f.world
+            .begin_ability(f.hero, nova, Target::Unit(wire_id(ally)))
+    );
+    f.step(181);
+
+    assert_eq!(f.world.remaining_charges(ally, Ab::RESONANT_PULSE), Some(2));
+    assert_eq!(f.world.remaining_charges(ally, Ab::ASTRAL_STEP), Some(1));
+}

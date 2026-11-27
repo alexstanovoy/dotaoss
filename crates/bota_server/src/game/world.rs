@@ -177,7 +177,7 @@ world_tables! {
         /// Active Viper Nethertoxin projectiles/pools, Nose Dive flights, and Scepter ramp.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub viper: crate::game::ViperState = crate::game::ViperState::default();
-        /// Active Death Prophet spirits, Silence projectiles, and ability charge slots.
+        /// Active Death Prophet effects and the shared ability charge slots.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub death_prophet: crate::game::DeathProphetState = crate::game::DeathProphetState::default();
         pub riki: crate::game::RikiState = crate::game::RikiState::default();
@@ -246,7 +246,7 @@ world_tables! {
         /// Per-seat drafted ability kits for Ability Draft matches.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub drafted_kits: crate::game::DraftedKits = crate::game::DraftedKits::default();
-        /// Active Ursa L25R Earthshock ability charges. Empty by default (zero bytes in StateHash).
+        /// Legacy table retained for tests of the old Earthshock clock.
         pub earthshock_charges: crate::game::EarthshockChargeTable =
             crate::game::EarthshockChargeTable::default();
         /// Active Naga Siren splits, illusions, Rip Tide counters, Songs, and nets.
@@ -449,8 +449,6 @@ world_tables! {
         /// Active Aether Remnants, pulls, Dissimilate portals, pulses, and mark targets.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub void_spirit: crate::game::VoidSpiritState = crate::game::VoidSpiritState::default();
-        /// Spent ability charges that are recharging.
-        pub ability_charges: crate::game::AbilityCharges = crate::game::AbilityCharges::default();
         /// Active Phoenix dives, Fire Spirits, Sun Ray beams, and Supernova Suns.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub phoenix: crate::game::PhoenixState = crate::game::PhoenixState::default();
@@ -1143,9 +1141,6 @@ impl World {
                     | bota_proto::EffectId::WOLF_BITE
             )
         });
-        if full {
-            self.earthshock_charges.0.retain(|c| c.unit != entity);
-        }
         if reset {
             self.remove_modifiers_where(entity, crate::game::RemovalReason::Teardown, |h| {
                 h.kind.effect_id() == bota_proto::EffectId::DUEL_DAMAGE_BOOST
@@ -1261,7 +1256,6 @@ impl World {
         self.death_prophet
             .silence_orbs
             .retain(|o| o.owner != entity);
-        self.death_prophet.charges.retain(|c| c.owner != entity);
         self.slark.barracudas.retain(|b| b.unit != entity);
         self.slark.pounce_charges.retain(|c| c.unit != entity);
     }
@@ -1807,7 +1801,7 @@ impl World {
     /// protection, auras and Scan.
     fn step_effects(&mut self) {
         self.tick_item_wave_c();
-        self.update_time_dilation();
+        self.step_ability_clocks();
         self.tick_modifiers();
         self.step_kit_effects();
         self.tick_owned_effects();

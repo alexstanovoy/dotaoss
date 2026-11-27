@@ -403,10 +403,10 @@ impl World {
             world.apply_smoke_cloud(*cloud);
             true
         });
-        for i in 0..self.seats.len() {
-            let Some(hero) = self.seats[i].unit.filter(|&u| self.alive(u)) else {
+        for hero in self.kit_carrying_heroes() {
+            if !self.alive(hero) {
                 continue;
-            };
+            }
             let lvl = self.carried_level(hero, Ab::CLOAK_AND_DAGGER);
             if lvl == 0 {
                 continue;

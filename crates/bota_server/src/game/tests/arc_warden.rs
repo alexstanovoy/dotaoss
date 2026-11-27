@@ -1674,3 +1674,36 @@ fn killing_tempest_double_transfers_its_in_flight_spark_wraith() {
         fx.has_effect(foe, EffectId::SPARK_WRAITH_SLOW)
     });
 }
+
+#[test]
+fn tempest_double_recharges_its_own_shrapnel_pool() {
+    let mut fx = fixture(1, 0, 0, 1);
+    let hero = fx.hero;
+    let id = AbilityId::SHRAPNEL;
+    fx.world.abilities.get_mut(hero).unwrap().slots[0].id = id;
+    let aim = fx.pos(hero);
+    assert!(fx.world.cast_shrapnel(hero, 0, Target::Pos(aim)).is_some());
+    fx.step(5);
+    let double = summon_double(&mut fx);
+    let full = bota_core::rules::SHRAPNEL_CHARGES;
+    assert_eq!(fx.world.remaining_charges(double, id), Some(full));
+    assert_eq!(fx.world.remaining_charges(hero, id), Some(full - 1));
+    let aim = fx.pos(double);
+    assert!(
+        fx.world
+            .cast_shrapnel(double, 0, Target::Pos(aim))
+            .is_some()
+    );
+    fx.step(2);
+    let view = fx.world.view_full();
+    let restore = |unit| {
+        view.unit(wire_id(unit))
+            .unwrap()
+            .abilities
+            .iter()
+            .find(|ability| ability.id == id)
+            .unwrap()
+            .charge_restore_left
+    };
+    assert!(restore(hero) < restore(double));
+}

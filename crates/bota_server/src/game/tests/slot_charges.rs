@@ -381,3 +381,122 @@ fn projected_ability_charges_follow_shrapnel_and_are_private() {
     assert!(restoring > 0);
     assert_eq!(charges(&f, Team::Dire), (0, 0));
 }
+
+#[test]
+fn charge_capacity_follows_rank_and_clears_when_the_grant_is_replaced() {
+    use bota_proto::AbilityId as Ab;
+    let mut f = HeroTestFixture::new(HeroId::DEATH_PROPHET, 2000);
+    let unit = f.hero;
+    let ability = Ab::SPIRIT_SIPHON;
+    f.set_level_and_skills(unit, 15, [1, 1, 1, 1]);
+    let rank = |world: &mut crate::game::World, level| {
+        assert!(world.edit_ability_book(unit, |book| {
+            book.slots
+                .iter_mut()
+                .find(|held| held.id == ability)
+                .unwrap()
+                .level = level;
+            true
+        }));
+    };
+    assert_eq!(f.world.remaining_charges(unit, ability), Some(1));
+    assert!(f.world.consume_ability_charge(unit, ability).is_some());
+    rank(&mut f.world, 4);
+    assert_eq!(f.world.remaining_charges(unit, ability), Some(3));
+
+    let held = *f
+        .world
+        .abilities
+        .get(unit)
+        .unwrap()
+        .slots
+        .iter()
+        .find(|held| held.id == ability)
+        .unwrap();
+    assert!(f.world.edit_ability_book(unit, |book| {
+        book.slots.retain(|slot| slot.id != ability);
+        true
+    }));
+    assert!(f.world.edit_ability_book(unit, |book| {
+        book.slots.push(held);
+        true
+    }));
+    assert_eq!(f.world.project_ability_charges(unit, &held), (4, 0));
+}
+
+#[test]
+fn scepter_pounce_drops_its_pool_when_the_upgrade_is_lost() {
+    let mut f = HeroTestFixture::new(HeroId::SLARK, 2000);
+    let unit = f.hero;
+    let ability = bota_proto::AbilityId::POUNCE;
+    f.set_level_and_skills(unit, 6, [1, 1, 1, 1]);
+    assert_eq!(f.world.remaining_charges(unit, ability), None);
+    super::hero_harness::grant_scepter(&mut f.world, unit);
+    assert!(f.world.consume_ability_charge(unit, ability).is_some());
+    assert_eq!(f.world.remaining_charges(unit, ability), Some(1));
+    f.world.seats[0].upgrades.scepter_blessing = false;
+    f.step(1);
+    assert_eq!(f.world.remaining_charges(unit, ability), None);
+    super::hero_harness::grant_scepter(&mut f.world, unit);
+    assert_eq!(f.world.remaining_charges(unit, ability), Some(2));
+}
+
+#[test]
+fn demonic_cleanse_shares_the_learned_purge_pool_and_can_hold_its_own_grant() {
+    use bota_proto::AbilityId as Ab;
+    let mut f = HeroTestFixture::new(HeroId::SHADOW_DEMON, 2000);
+    let unit = f.hero;
+    for upgrade in [
+        bota_core::HeroUpgrade::Scepter,
+        bota_core::HeroUpgrade::Shard,
+    ] {
+        assert!(f.world.grant_upgrade_on(unit, upgrade));
+    }
+    let set_level = |world: &mut crate::game::World, id, level| {
+        world
+            .abilities
+            .get_mut(unit)
+            .unwrap()
+            .slots
+            .iter_mut()
+            .find(|slot| slot.id == id)
+            .unwrap()
+            .level = level;
+    };
+    set_level(&mut f.world, Ab::DEMONIC_PURGE, 1);
+    set_level(&mut f.world, Ab::DEMONIC_CLEANSE, 1);
+
+    let full = f.world.remaining_charges(unit, Ab::DEMONIC_PURGE).unwrap();
+    assert!(
+        f.world
+            .consume_ability_charge(unit, Ab::DEMONIC_CLEANSE)
+            .is_some()
+    );
+    assert_eq!(
+        f.world.remaining_charges(unit, Ab::DEMONIC_PURGE),
+        Some(full - 1)
+    );
+    assert_eq!(
+        f.world.remaining_charges(unit, Ab::DEMONIC_CLEANSE),
+        Some(full - 1)
+    );
+
+    assert!(f.world.edit_ability_book(unit, |book| {
+        book.slots.retain(|slot| slot.id != Ab::DEMONIC_PURGE);
+        true
+    }));
+    assert_eq!(
+        f.world.remaining_charges(unit, Ab::DEMONIC_CLEANSE),
+        Some(full)
+    );
+    assert!(
+        f.world
+            .consume_ability_charge(unit, Ab::DEMONIC_CLEANSE)
+            .is_some()
+    );
+    assert_eq!(
+        f.world.remaining_charges(unit, Ab::DEMONIC_CLEANSE),
+        Some(full - 1)
+    );
+    assert_eq!(f.world.remaining_charges(unit, Ab::DEMONIC_PURGE), None);
+}

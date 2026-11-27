@@ -1,11 +1,8 @@
 //! Lich's abilities: Frost Blast, Frost Shield, Sinister Gaze, Ice Spire (Shard),
 //! Chain Frost, and Death Charge innate.
 
-use bota_core::heroes::clinkz::data::CLINKZ_DEATH_PACT_V;
-use bota_core::heroes::rattletrap::data::RATTLETRAP_ROCKET_FLARE_V;
-use bota_core::heroes::zeus::data::ZUUS_HEAVENLY_JUMP_V;
 use bota_core::{
-    Dispel, Lv, ModFlags, ModifierKind, StatDelta, facing_towards, isqrt64, move_towards, rules,
+    Dispel, ModFlags, ModifierKind, StatDelta, facing_towards, isqrt64, move_towards, rules,
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
@@ -149,19 +146,7 @@ impl World {
     ) -> Option<CooldownAdjust> {
         let uc = self.validate_unit_cast(caster, AbilityId::FROST_SHIELD, target, None, true)?;
         let on = uc.target;
-        let mc = self
-            .lv_int(caster, &LICH_FROST_SHIELD_V.ability_charges, lvl)
-            .max(0) as u8;
-        let cd = if mc > 0 {
-            let restore = self.lv_ticks(
-                caster,
-                &LICH_FROST_SHIELD_V.ability_charge_restore_time,
-                lvl,
-            );
-            self.spend_ability_charge(caster, AbilityId::FROST_SHIELD, mc, restore)?
-        } else {
-            CooldownAdjust::None
-        };
+        let cd = self.consume_ability_charge(caster, AbilityId::FROST_SHIELD)?;
         let red = self.lv_int(caster, &LICH_FROST_SHIELD_V.damage_reduction, lvl);
         let regen = self.lv_int(caster, &LICH_FROST_SHIELD_V.health_regen, lvl);
         let pulse_dmg = self.lv_int(caster, &LICH_FROST_SHIELD_V.damage, lvl);
@@ -451,11 +436,7 @@ impl World {
         if !self.valid_lich_friendly_target(caster, AbilityId::DEATH_CHARGE, on) {
             return None;
         }
-        let mc = self
-            .lv_int(caster, &LICH_DEATH_CHARGE_V.ability_charges, 0)
-            .max(1) as u8;
-        let restore = self.lv_ticks(caster, &LICH_DEATH_CHARGE_V.ability_charge_restore_time, 0);
-        let cd = self.spend_ability_charge(caster, AbilityId::DEATH_CHARGE, mc, restore)?;
+        let cd = self.consume_ability_charge(caster, AbilityId::DEATH_CHARGE)?;
         let cur_hp = self.health.get(on).map_or(0, |h| h.hp.to_int().max(0));
         let mana_pct = self.lv_int(
             caster,
@@ -787,64 +768,6 @@ impl World {
                     }
                 }
             }
-        }
-    }
-
-    /// Ticks imported ability charge rules for learned abilities that use the shared store.
-    pub(crate) fn tick_data_ability_charges(&mut self) {
-        for idx in 0..self.seats.len() {
-            let Some(e) = self.seats[idx].unit else {
-                continue;
-            };
-            let charged = [
-                (
-                    AbilityId::HEAVENLY_JUMP,
-                    &ZUUS_HEAVENLY_JUMP_V.ability_charges,
-                    &ZUUS_HEAVENLY_JUMP_V.ability_charge_restore_time,
-                ),
-                (
-                    AbilityId::FROST_SHIELD,
-                    &LICH_FROST_SHIELD_V.ability_charges,
-                    &LICH_FROST_SHIELD_V.ability_charge_restore_time,
-                ),
-                (
-                    AbilityId::DEATH_CHARGE,
-                    &LICH_DEATH_CHARGE_V.ability_charges,
-                    &LICH_DEATH_CHARGE_V.ability_charge_restore_time,
-                ),
-                (
-                    AbilityId::DEATH_PACT,
-                    &CLINKZ_DEATH_PACT_V.ability_charges,
-                    &CLINKZ_DEATH_PACT_V.ability_charge_restore_time,
-                ),
-                (
-                    AbilityId::ROCKET_FLARE,
-                    &RATTLETRAP_ROCKET_FLARE_V.ability_charges,
-                    &RATTLETRAP_ROCKET_FLARE_V.ability_charge_restore_time,
-                ),
-            ];
-            for (ability, charges, restore) in charged {
-                self.tick_data_ability_charge(e, ability, charges, restore);
-            }
-        }
-    }
-
-    fn tick_data_ability_charge(&mut self, e: Entity, ab: AbilityId, charges: &Lv, restore: &Lv) {
-        let Some(l) = self.carried_level(e, ab).checked_sub(1) else {
-            return;
-        };
-        let lvl = usize::from(l);
-        let mc = self.lv_int(e, charges, lvl).max(0) as u8;
-        if mc == 0 {
-            return;
-        }
-        let restore = self.lv_ticks(e, restore, lvl);
-        let rec = self.cooldown_after_rate(e, restore);
-        if self.death_prophet.tick_charge(e, ab, mc, rec)
-            && let Some(book) = self.abilities.get_mut(e)
-            && let Some(s) = book.slots.iter_mut().find(|s| s.id == ab)
-        {
-            s.cooldown = 0;
         }
     }
 

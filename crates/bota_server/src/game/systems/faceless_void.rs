@@ -76,6 +76,8 @@ pub struct TimeDilationTracker {
     unit: Entity,
     params: TimeDilationParams,
     accum: u16,
+    clock_tick: u32,
+    clock_allowed: bool,
 }
 
 /// Pending delayed instant attack triggered by a Time Lock bash.
@@ -356,7 +358,7 @@ impl World {
         1 + self.abilities.get(target).map_or(0, |book| {
             book.slots
                 .iter()
-                .filter(|slot| slot.level > 0 && slot.cooldown > 0)
+                .filter(|slot| slot.level > 0 && self.ability_clock_active(target, slot))
                 .count() as i32
         })
     }
@@ -394,6 +396,8 @@ impl World {
             unit: target,
             params,
             accum: 0,
+            clock_tick: u32::MAX,
+            clock_allowed: true,
         });
         self.ensure_stats(target);
         stacks
@@ -409,20 +413,25 @@ impl World {
         else {
             return true;
         };
+        if self.faceless_void.dilations[index].clock_tick == self.tick {
+            return self.faceless_void.dilations[index].clock_allowed;
+        }
         if !self.has_effect(entity, Ef::TIME_DILATION_SLOW) {
             self.faceless_void.dilations.remove(index);
             return true;
         }
-        if self.is_debuff_immune(entity) {
-            return true;
-        }
+        let slowed = !self.is_debuff_immune(entity);
         let tracker = &mut self.faceless_void.dilations[index];
-        tracker.accum += 100 - u16::from(tracker.params.cd_slow_pct);
-        if tracker.accum < 100 {
-            return false;
+        tracker.clock_tick = self.tick;
+        tracker.clock_allowed = true;
+        if slowed {
+            tracker.accum += 100 - u16::from(tracker.params.cd_slow_pct);
+            tracker.clock_allowed = tracker.accum >= 100;
+            if tracker.clock_allowed {
+                tracker.accum -= 100;
+            }
         }
-        tracker.accum -= 100;
-        true
+        tracker.clock_allowed
     }
 
     pub(crate) fn update_time_dilation(&mut self) {
@@ -650,10 +659,7 @@ impl World {
     /// Collects active Distortion Fields from hero seats.
     pub(crate) fn active_distortion_fields(&self) -> Vec<super::missile::DistortionField> {
         let mut out = Vec::new();
-        for seat in &self.seats {
-            let Some(e) = seat.unit else {
-                continue;
-            };
+        for e in self.kit_carrying_heroes() {
             if !self.alive(e)
                 || self.wears_illusion(e)
                 || self.broken(e)

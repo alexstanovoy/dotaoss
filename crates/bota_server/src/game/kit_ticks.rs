@@ -61,6 +61,11 @@ impl World {
         keys.iter().any(|&key| self.carriers.any(key))
     }
 
+    pub(super) fn step_ability_clocks(&mut self) {
+        self.tick_ability_charges();
+        self.update_time_dilation();
+    }
+
     pub(super) fn step_kit_effects(&mut self) {
         self.step_axe_to_mars();
         self.step_legion_to_ogre();
@@ -68,7 +73,6 @@ impl World {
         self.step_bloodseeker_to_disruptor();
         self.step_tiny_to_enigma();
         self.step_shredder_to_underlord();
-        self.tick_ability_charges();
         self.step_ember_to_naga();
         self.step_lycan_to_wisp();
         self.step_specialists();
@@ -103,7 +107,6 @@ impl World {
             self.has_timed_summon(Ab::BONE_GUARD)
         );
         tick!(self, tick_juggernaut, self.has_timed_summon(Ab::HEALING_WARD); Ability(Ab::BLADEFORM), Effect(Ef::BLADE_FURY), Effect(Ef::OMNISLASH));
-        tick!(self, tick_data_ability_charges, ; Ability(Ab::HEAVENLY_JUMP), Ability(Ab::FROST_SHIELD), Ability(Ab::DEATH_CHARGE), Ability(Ab::DEATH_PACT), Ability(Ab::ROCKET_FLARE));
         tick!(self, tick_phantom_assassin, ; Ability(Ab::PHANTOM_STRIKE), Effect(Ef::BLUR_ACTIVE), Effect(Ef::BLURRED));
         tick!(self, tick_shadow_shaman, !self.shadow_shaman.is_idle());
         tick!(self, tick_mars, !self.mars.is_idle(); Ability(Ab::DAUNTLESS));
@@ -111,7 +114,7 @@ impl World {
 
     fn step_legion_to_ogre(&mut self) {
         tick!(self, tick_legion_commander, ; Effect(Ef::DUEL));
-        tick!(self, tick_ursa, !self.earthshock_charges.is_idle(); Effect(Ef::EARTHSHOCK_MOVE));
+        tick!(self, tick_ursa, ; Effect(Ef::EARTHSHOCK_MOVE));
         tick!(self, tick_spirit_breaker, ; Effect(Ef::CHARGE_OF_DARKNESS), Effect(Ef::PLANAR_POCKET), Effect(Ef::GREATER_BASH_KNOCKBACK));
         tick!(self, tick_dazzle, !self.dazzle.is_idle(); Effect(Ef::SHALLOW_GRAVE));
         tick!(self, tick_undying, self.has_timed_summon(Ab::TOMBSTONE); Effect(Ef::TOMBSTONE_BUNKER));
@@ -130,7 +133,6 @@ impl World {
     fn step_venomancer_to_centaur(&mut self) {
         tick!(self, tick_venomancer, !self.venomancer.is_idle());
         tick!(self, tick_bounty_hunter, !self.bounty_hunter.is_idle());
-        tick!(self, tick_abaddon, !self.abaddon.is_idle(); Ability(Ab::APHOTIC_SHIELD));
         tick!(self, tick_drow_ranger, !self.drow_ranger.is_idle(); Ability(Ab::PRECISION_AURA), Ability(Ab::MARKSMANSHIP));
         tick!(self, tick_lina, !self.lina.is_idle(); Effect(Ef::LINA_FIERY_SOUL));
         tick!(self, tick_omniknight, !self.omniknight.is_idle(); Ability(Ab::DEGEN_AURA), Effect(Ef::GUARDIAN_ANGEL_SELF));

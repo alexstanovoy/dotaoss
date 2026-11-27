@@ -275,14 +275,11 @@ impl World {
                 &NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V.reset_cooldowns,
                 0,
             ) > 0;
-        if reset_cds && let Some(book) = self.abilities.get_mut(caster) {
-            for slot in &mut book.slots {
-                if slot.id != AbilityId::DARK_ASCENSION
-                    && ability_def(slot.id).is_some_and(|d| !d.ultimate)
-                {
-                    slot.cooldown = 0;
-                }
-            }
+        if reset_cds {
+            self.refresh_allowed_cooldowns(caster, false, |id| {
+                id != AbilityId::CEASELESS_DIRGE
+                    && ability_def(bota_core::learn_group(id)).is_some_and(|def| !def.ultimate)
+            });
         }
         self.refresh_stats();
         true

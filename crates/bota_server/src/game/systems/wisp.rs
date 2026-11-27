@@ -867,8 +867,7 @@ impl World {
     }
 
     fn ensure_scepter_spirits(&mut self) {
-        let heroes: Vec<Entity> = self.seats.iter().filter_map(|seat| seat.unit).collect();
-        for hero in heroes {
+        for hero in self.kit_carrying_heroes() {
             let level = self.carried_level(hero, AbilityId::WISP_SPIRITS);
             if level > 0
                 && self.alive(hero)

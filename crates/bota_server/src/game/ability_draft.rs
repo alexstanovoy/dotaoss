@@ -3,9 +3,9 @@
 use core::fmt;
 
 use bota_core::{
-    HERO_COUNT, HEROES, ability_def, draft_bundle, draftable_kit, hero_def, hero_talent_keys,
-    is_hero_innate, is_linked_sub_ability, map_of, rules, scepter_granted_ability,
-    shard_granted_ability,
+    HEROES, MORPHLING_DRAFT_ABILITIES, ability_def, draft_bundle, draftable_kit, hero_def,
+    hero_talent_keys, is_hero_innate, is_linked_sub_ability, map_of, rules,
+    scepter_granted_ability, shard_granted_ability,
 };
 use bota_proto::{
     AD_BASIC_QUOTA, AD_DRAFT_ROUNDS, AbilityDraftPool, AbilityDraftSnapshot, AbilityId,
@@ -259,9 +259,8 @@ pub struct AbilityDraftSession {
 }
 
 impl AbilityDraftSession {
-    /// Creates a new Ability Draft session, drawing `min(HERO_COUNT, seats.len() + extra_heroes)`
-    /// distinct heroes and their `4 * pool_heroes` draftable abilities (`3` basics + `1` ultimate
-    /// per hero) deterministically from `rng`.
+    /// Creates a new Ability Draft session, drawing distinct hero bodies and their draftable
+    /// abilities deterministically from `rng`, within the protocol pool limits.
     pub fn new(
         rng: &mut MatchRng,
         seats: &[(SlotId, Team)],
@@ -299,63 +298,11 @@ impl AbilityDraftSession {
             deck.swap(i, j);
         }
 
-        let pool_hero_count = (seats.len() + usize::from(cfg.extra_heroes))
-            .max(seats.len())
-            .min(HERO_COUNT);
-        let mut heroes = Vec::with_capacity(pool_hero_count);
-        let mut abilities = Vec::with_capacity(pool_hero_count * 4);
-        for &hero in &deck[..pool_hero_count] {
-            heroes.push(DraftHeroSlot {
-                hero,
-                taken_by: None,
-            });
-            let kit = draftable_kit(hero).expect("registered hero must have draftable_kit");
-            for basic in kit.basics {
-                abilities.push(DraftAbilitySlot {
-                    ability: basic,
-                    source_hero: hero,
-                    is_ultimate: false,
-                    taken_by: None,
-                });
-            }
-            abilities.push(DraftAbilitySlot {
-                ability: kit.ultimate,
-                source_hero: hero,
-                is_ultimate: true,
-                taken_by: None,
-            });
-        }
+        let (heroes, abilities) = draft_pool(&deck, seats.len(), cfg.extra_heroes);
 
-        // Sort seats by slot for canonical lookup; build alternating team base order for snake rounds.
-        let mut sorted_seats: Vec<(SlotId, Team)> = seats.to_vec();
+        let mut sorted_seats = seats.to_vec();
         sorted_seats.sort_by_key(|&(slot, _)| slot.0);
-
-        let radiant: Vec<SlotId> = sorted_seats
-            .iter()
-            .filter(|&&(_, t)| t == Team::Radiant)
-            .map(|&(s, _)| s)
-            .collect();
-        let dire: Vec<SlotId> = sorted_seats
-            .iter()
-            .filter(|&&(_, t)| t == Team::Dire)
-            .map(|&(s, _)| s)
-            .collect();
-
-        let (first, second) = if cfg.radiant_first {
-            (&radiant, &dire)
-        } else {
-            (&dire, &radiant)
-        };
-        let mut base_order = Vec::with_capacity(sorted_seats.len());
-        let max_side = first.len().max(second.len());
-        for i in 0..max_side {
-            if let Some(&s) = first.get(i) {
-                base_order.push(s);
-            }
-            if let Some(&s) = second.get(i) {
-                base_order.push(s);
-            }
-        }
+        let base_order = draft_turn_order(&sorted_seats, cfg.radiant_first);
 
         let seat_states: Vec<_> = sorted_seats
             .into_iter()
@@ -368,22 +315,7 @@ impl AbilityDraftSession {
             })
             .collect();
 
-        // Each body with its own spells provides a legal starting allocation.
-        let completion = seat_states
-            .iter()
-            .zip(&heroes)
-            .map(|(seat, entry)| {
-                let kit = draftable_kit(entry.hero).expect("draftable body");
-                let reserved = SeatDraftState {
-                    hero: Some(entry.hero),
-                    basics: kit.basics.to_vec(),
-                    ultimate: Some(kit.ultimate),
-                    ..seat.clone()
-                };
-                assert!(draft_slot_count(&reserved) <= MAX_ABILITY_SLOTS);
-                reserved
-            })
-            .collect();
+        let completion = initial_completion(&seat_states, &heroes, &abilities);
         Ok(Self {
             cfg: AbilityDraftConfig {
                 seat_count: seats.len() as u8,
@@ -784,6 +716,137 @@ impl AbilityDraftSession {
     }
 }
 
+fn draft_turn_order(sorted_seats: &[(SlotId, Team)], radiant_first: bool) -> Vec<SlotId> {
+    let radiant: Vec<SlotId> = sorted_seats
+        .iter()
+        .filter(|&&(_, t)| t == Team::Radiant)
+        .map(|&(s, _)| s)
+        .collect();
+    let dire: Vec<SlotId> = sorted_seats
+        .iter()
+        .filter(|&&(_, t)| t == Team::Dire)
+        .map(|&(s, _)| s)
+        .collect();
+
+    let (first, second) = if radiant_first {
+        (&radiant, &dire)
+    } else {
+        (&dire, &radiant)
+    };
+    let mut base_order = Vec::with_capacity(sorted_seats.len());
+    let max_side = first.len().max(second.len());
+    for i in 0..max_side {
+        if let Some(&s) = first.get(i) {
+            base_order.push(s);
+        }
+        if let Some(&s) = second.get(i) {
+            base_order.push(s);
+        }
+    }
+    base_order
+}
+
+fn draft_pool(
+    deck: &[HeroId],
+    seats: usize,
+    extra: u8,
+) -> (Vec<DraftHeroSlot>, Vec<DraftAbilitySlot>) {
+    let count = (seats + usize::from(extra)).min(bota_proto::MAX_AD_POOL_HEROES);
+    let mut heroes = Vec::with_capacity(count);
+    let mut abilities = Vec::with_capacity(count * 4);
+    for &hero in &deck[..count] {
+        heroes.push(DraftHeroSlot {
+            hero,
+            taken_by: None,
+        });
+        let kit = draftable_kit(hero).expect("registered draft kit");
+        let basics = if hero == HeroId::MORPHLING {
+            MORPHLING_DRAFT_ABILITIES.as_slice()
+        } else {
+            kit.basics.as_slice()
+        };
+        abilities.extend(
+            basics
+                .iter()
+                .copied()
+                .map(|id| draft_ability(hero, id, false)),
+        );
+        if hero != HeroId::MORPHLING {
+            abilities.push(draft_ability(hero, kit.ultimate, true));
+        }
+    }
+    // A body-only draw has no spare abilities from which to complete Morphling's quota.
+    if count == seats && heroes.iter().any(|slot| slot.hero == HeroId::MORPHLING) {
+        let donor = deck[count];
+        let kit = draftable_kit(donor).expect("registered draft kit");
+        abilities.push(draft_ability(donor, kit.basics[0], false));
+        abilities.push(draft_ability(donor, kit.ultimate, true));
+    }
+    (heroes, abilities)
+}
+
+fn draft_ability(hero: HeroId, ability: AbilityId, is_ultimate: bool) -> DraftAbilitySlot {
+    DraftAbilitySlot {
+        ability,
+        source_hero: hero,
+        is_ultimate,
+        taken_by: None,
+    }
+}
+
+fn initial_completion(
+    seats: &[SeatDraftState],
+    heroes: &[DraftHeroSlot],
+    abilities: &[DraftAbilitySlot],
+) -> Vec<SeatDraftState> {
+    let mut completion: Vec<_> = seats
+        .iter()
+        .zip(heroes)
+        .map(|(seat, entry)| {
+            let kit = draftable_kit(entry.hero).expect("draftable body");
+            let (basics, ultimate) = if entry.hero == HeroId::MORPHLING {
+                (MORPHLING_DRAFT_ABILITIES.to_vec(), None)
+            } else {
+                (kit.basics.to_vec(), Some(kit.ultimate))
+            };
+            SeatDraftState {
+                hero: Some(entry.hero),
+                basics,
+                ultimate,
+                ..seat.clone()
+            }
+        })
+        .collect();
+    if let Some(index) = completion
+        .iter()
+        .position(|seat| seat.hero == Some(HeroId::MORPHLING))
+    {
+        let used = |id| {
+            completion
+                .iter()
+                .any(|seat| seat.basics.contains(&id) || seat.ultimate == Some(id))
+        };
+        let available = |ultimate| {
+            abilities
+                .iter()
+                .filter_map(|entry| {
+                    (entry.is_ultimate == ultimate && !used(entry.ability)).then_some(entry.ability)
+                })
+                .collect::<Vec<_>>()
+        };
+        let (mut basics, mut ultimates) = (available(false), available(true));
+        let seat = &mut completion[index];
+        fill_draft_ability(seat, &mut basics, false).expect("spare draft basic");
+        fill_draft_ability(seat, &mut ultimates, true).expect("spare draft ultimate");
+    }
+    assert!(
+        completion
+            .iter()
+            .all(|seat| draft_slot_count(seat) <= MAX_ABILITY_SLOTS)
+    );
+    completion
+}
+
 fn has_draft_pick(seat: &SeatDraftState, choice: DraftChoice) -> bool {
     match choice {
         DraftChoice::Hero(hero) => seat.hero == Some(hero),
@@ -1038,6 +1101,9 @@ pub(crate) fn optional_ad_slot(id: AbilityId) -> bool {
             | AbilityId::CURSE_OF_THE_FOREST
             | AbilityId::BUNNY_HOP
             | AbilityId::WISP_SPIRITS_OUT
+            | AbilityId::SPIT_CREEP
+            | AbilityId::SUN_RAY_TOGGLE_MOVE
+            | AbilityId::SWITCH_DISCIPLINE
     ) || situational_ad_button(id)
         || World::is_souvenir_slot(id)
         || (is_hero_innate(id) && ability_def(id).is_some_and(|def| def.passive))
@@ -1050,7 +1116,9 @@ fn active_slot_count(hero: Option<HeroId>, abilities: &[AbilityId]) -> usize {
         .into_iter()
         .filter(|slot| {
             !optional_ad_slot(slot.id)
-                && ability_def(slot.id).is_some_and(|def| !def.hidden)
+                && slot.id != AbilityId::FAN_OF_KNIVES
+                && (bota_core::ad_sai_action(slot.id)
+                    || ability_def(slot.id).is_some_and(|def| !def.hidden))
                 && !abilities
                     .iter()
                     .copied()
@@ -1083,7 +1151,10 @@ fn expanded_slots(hero: Option<HeroId>, abilities: &[AbilityId]) -> Vec<AbilityS
         .iter()
         .flat_map(|&id| draft_bundle(id).iter().copied());
     for id in linked.clone().filter(|&id| !situational_ad_button(id)) {
-        push(id, u8::from(id == AbilityId::STONE_CALLER));
+        push(
+            id,
+            u8::from(matches!(id, AbilityId::STONE_CALLER | AbilityId::MISCHIEF)),
+        );
     }
     let innate = hero.and_then(hero_def).and_then(|def| def.innate);
     if let Some(id) = innate {
@@ -1096,6 +1167,9 @@ fn expanded_slots(hero: Option<HeroId>, abilities: &[AbilityId]) -> Vec<AbilityS
     });
     for id in grants.clone().filter(|&id| !optional_ad_slot(id)) {
         push(id, 0);
+        if id == AbilityId::GOBBLE_UP {
+            push(AbilityId::SPIT_CREEP, 0);
+        }
         if let Some(action) = bota_core::replacement_action(id) {
             push(action, 0);
         }
@@ -1105,6 +1179,9 @@ fn expanded_slots(hero: Option<HeroId>, abilities: &[AbilityId]) -> Vec<AbilityS
         .chain(grants.filter(|&id| optional_ad_slot(id)))
     {
         push(id, 0);
+        if id == AbilityId::GOBBLE_UP {
+            push(AbilityId::SPIT_CREEP, 0);
+        }
         if let Some(action) = bota_core::replacement_action(id) {
             push(action, 0);
         }

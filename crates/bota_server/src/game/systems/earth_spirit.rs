@@ -287,22 +287,9 @@ impl World {
         else {
             return false;
         };
-        let max_charges = self
-            .lv_int(caster, &EARTH_SPIRIT_STONE_CALLER_V.ability_charges, 0)
-            .clamp(1, 20) as u8;
-        let restore = self.cooldown_after_rate(
-            caster,
-            self.lv_ticks(
-                caster,
-                &EARTH_SPIRIT_STONE_CALLER_V.ability_charge_restore_time,
-                0,
-            ),
-        );
-        if !self.wtf
-            && self
-                .death_prophet
-                .spend_charge(caster, AbilityId::STONE_CALLER, max_charges, restore)
-                .is_none()
+        if self
+            .consume_ability_charge(caster, AbilityId::STONE_CALLER)
+            .is_none()
         {
             return false;
         }
@@ -1082,46 +1069,12 @@ impl World {
     }
 
     pub(crate) fn tick_earth_spirit(&mut self) {
-        self.tick_stone_caller_charges();
         self.tick_earth_spirit_petrifies();
         self.tick_earth_spirit_rolls();
         self.tick_earth_spirit_kicks();
         self.tick_earth_spirit_pulls();
         self.tick_earth_spirit_magnetize();
         self.tick_earth_spirit_stones();
-    }
-
-    fn tick_stone_caller_charges(&mut self) {
-        for idx in 0..self.seats.len() {
-            let Some(e) = self.seats[idx].unit else {
-                continue;
-            };
-            if self.carried_level(e, AbilityId::STONE_CALLER) == 0 {
-                continue;
-            }
-            let max_charges = self
-                .lv_int(e, &EARTH_SPIRIT_STONE_CALLER_V.ability_charges, 0)
-                .clamp(1, 20) as u8;
-            let restore = self.cooldown_after_rate(
-                e,
-                self.lv_ticks(
-                    e,
-                    &EARTH_SPIRIT_STONE_CALLER_V.ability_charge_restore_time,
-                    0,
-                ),
-            );
-            if self
-                .death_prophet
-                .tick_charge(e, AbilityId::STONE_CALLER, max_charges, restore)
-                && let Some(book) = self.abilities.get_mut(e)
-                && let Some(s) = book
-                    .slots
-                    .iter_mut()
-                    .find(|s| s.id == AbilityId::STONE_CALLER)
-            {
-                s.cooldown = 0;
-            }
-        }
     }
 
     fn move_earth_spirit_subject(

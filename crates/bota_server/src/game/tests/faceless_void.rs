@@ -749,3 +749,45 @@ fn chronosphere_preserves_target_evasion() {
     f.step(1);
     assert_eq!(f.hp(f.foe), f.max_hp(f.foe));
 }
+
+#[test]
+fn time_dilation_advances_the_charge_clock_on_the_same_ticks_as_cooldowns() {
+    let mut f = HeroTestFixture::new(HeroId::FACELESS_VOID, 250);
+    let sniper = f.spawn_seated(2, Team::Dire, HeroId::SNIPER, (300, 0));
+    f.set_level_and_skills(sniper, 6, [1, 1, 1, 1]);
+    let pos = f.pos(sniper);
+    let shrapnel = Ab::SHRAPNEL;
+    let capacity = f.world.remaining_charges(sniper, shrapnel).unwrap();
+    for _ in 0..capacity {
+        assert!(f.world.cast_shrapnel(sniper, 0, Target::Pos(pos)).is_some());
+    }
+    let held = f.world.abilities.get(sniper).unwrap().slots[0];
+    assert_eq!(held.id, shrapnel);
+    let initial = f.world.project_ability_charges(sniper, &held).1;
+    f.world.abilities.get_mut(sniper).unwrap().slots[1].cooldown = initial;
+    assert!(f.world.cast_time_dilation(f.hero, 3));
+    assert_eq!(dilation_on(&f.world, sniper).0, 36);
+    for _ in 0..10 {
+        f.step(1);
+        let raw = f.world.abilities.get(sniper).unwrap().slots[1].cooldown;
+        let view = f.world.view_full();
+        let projected = view
+            .unit(crate::game::wire_id(sniper))
+            .unwrap()
+            .abilities
+            .iter()
+            .find(|slot| slot.id == shrapnel)
+            .unwrap();
+        assert_eq!(projected.charge_restore_left, raw);
+        assert_eq!(projected.cooldown_left, raw);
+        assert_eq!(
+            f.world
+                .cast_wait(sniper, held, bota_core::ability_def(shrapnel).unwrap()),
+            raw
+        );
+    }
+    assert_eq!(
+        f.world.project_ability_charges(sniper, &held).1,
+        initial - 4
+    );
+}

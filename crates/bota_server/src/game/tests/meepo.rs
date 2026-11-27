@@ -845,3 +845,29 @@ fn poof_rejects_an_enemy_hero_illusion_owned_by_meepo() {
     );
     assert!(!f.world.cast_poof(main, 0, Target::Unit(wire_id(copy))));
 }
+
+#[test]
+fn drafted_poof_can_land_at_an_allied_creep_exactly_two_thousand_units_away() {
+    let mut f = meepo(5000, 6, [0, 1, 0], 0);
+    f.world.drafted_kits.enabled = true;
+    let from = f.pos(f.hero);
+    let at = from + Vec2::from_ints(2000, 0);
+    let near = spawn_creep(&mut f.world, Team::Radiant, at);
+    let far = spawn_creep(&mut f.world, Team::Radiant, at + Vec2::from_ints(1, 0));
+    let enemy = spawn_creep(&mut f.world, Team::Dire, from + Vec2::from_ints(1000, 0));
+    let slot = AbilitySlot(POOF);
+
+    assert!(
+        !f.world
+            .begin_ability(f.hero, slot, Target::Unit(wire_id(far)))
+    );
+    assert!(
+        !f.world
+            .begin_ability(f.hero, slot, Target::Unit(wire_id(enemy)))
+    );
+    assert!(
+        f.world
+            .begin_ability(f.hero, slot, Target::Unit(wire_id(near)))
+    );
+    assert!(f.pos(f.hero).within(at, Fixed::from_int(100)));
+}

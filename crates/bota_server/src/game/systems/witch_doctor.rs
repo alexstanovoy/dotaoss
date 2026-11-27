@@ -45,7 +45,8 @@ fn linked_ability_levels(book: &AbilityBook) -> impl Iterator<Item = (AbilityId,
                 !matches!(
                     *sub,
                     AbilityId::RAZE_MID | AbilityId::RAZE_FAR | AbilityId::STONE_CALLER
-                )
+                ) && !(slot.id == AbilityId::WUKONGS_COMMAND
+                    && matches!(*sub, AbilityId::MISCHIEF | AbilityId::UNTRANSFORM))
             })
             .map(move |sub| (sub, slot.level))
     })
@@ -83,7 +84,9 @@ fn sync_ability_levels(
             continue;
         };
         let before = *slot;
-        if def.granted_by_shard && def.granted_by_scepter && ad {
+        if ad && slot.id == AbilityId::FAN_OF_KNIVES {
+            slot.level = u8::from(has_scepter);
+        } else if def.granted_by_shard && def.granted_by_scepter && ad {
             slot.level = u8::from(has_shard || has_scepter);
         } else if def.granted_by_shard {
             enable_lh |= slot.id == AbilityId::LIGHTNING_HANDS && slot.level == 0 && has_shard;
@@ -203,13 +206,10 @@ impl World {
     /// Synchronizes upgrade-granted and linked ability slots with each hero's kit.
     pub(crate) fn sync_shard_abilities(&mut self) {
         let ad = self.drafted_kits.enabled;
-        let seats: [_; bota_proto::limits::MAX_SEATS] = core::array::from_fn(|index| {
-            let seat = self.seats.get(index)?;
-            let hero = seat.unit?;
-            Some((hero, seat.upgrades.shard, self.has_scepter(hero)))
-        });
         let mut linked_levels = std::mem::take(&mut self.linked_ability_scratch);
-        for (hero, has_shard, has_scepter) in seats.into_iter().flatten() {
+        for hero in self.kit_carrying_heroes() {
+            let has_shard = self.has_shard(hero);
+            let has_scepter = self.has_scepter(hero);
             let can_unburrow = has_scepter || self.is_burrowed(hero);
             if !has_scepter {
                 self.drop_reverse_time_walk(hero);
@@ -1209,8 +1209,7 @@ impl World {
 
     fn tick_grisgris(&mut self) {
         let interval = rules::GRISGRIS_GOLD_INTERVAL_TICKS;
-        let heroes: Vec<_> = self.seats.iter().filter_map(|s| s.unit).collect();
-        for hero in heroes {
+        for hero in self.kit_carrying_heroes() {
             if !self.carries_grisgris(hero) {
                 continue;
             }

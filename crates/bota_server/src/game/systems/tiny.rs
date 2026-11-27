@@ -23,7 +23,6 @@ const MAX_AVALANCHES: usize = 32;
 const MAX_TOSSES: usize = 16;
 const MAX_TREE_THROWS: usize = 32;
 const MAX_TREE_CHANNELS: usize = 16;
-const MAX_TOSS_CHARGES: usize = 32;
 
 /// Active Avalanche zone delivering multi-wave Magical damage and micro-stuns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -256,17 +255,7 @@ impl World {
         let (target_unit, dest) = self.tiny_toss_destination(caster, target, from, range)?;
         let grabbed = self.tiny_toss_grab(caster, from, idx)?;
         // Charge handling for L25L `+2 Toss Charges`.
-        let max_charges = self.lv_int(caster, &TINY_TOSS_V.ability_charges, idx);
-        let adjust = if max_charges > 0 {
-            let max_c = max_charges.clamp(1, i32::from(u8::MAX)) as u8;
-            let raw_cd = self.ability_cooldown(caster, Ab::TINY_TOSS, (idx + 1) as u8);
-            let restore = raw_cd.clamp(1, u32::from(u16::MAX)) as u16;
-            let slot_cd = self.spend_toss_charge(caster, max_c, restore)?;
-            CooldownAdjust::Set(slot_cd)
-        } else {
-            CooldownAdjust::None
-        };
-
+        let adjust = self.consume_ability_charge(caster, Ab::TINY_TOSS)?;
         // Linken's / Lotus only when targeting an enemy unit.
         if let Some(on) = target_unit
             && self.team.get(on) != Some(&side)
@@ -404,38 +393,6 @@ impl World {
             Some(u32::from(dur).saturating_add(1)),
         );
         self.forget_walk(grabbed);
-    }
-
-    fn spend_toss_charge(&mut self, unit: Entity, max_c: u8, restore: u16) -> Option<u32> {
-        let pos = self
-            .tiny
-            .toss_charges
-            .iter()
-            .position(|c| c.unit == unit)
-            .unwrap_or_else(|| {
-                if self.tiny.toss_charges.len() >= MAX_TOSS_CHARGES {
-                    self.tiny.toss_charges.remove(0);
-                }
-                self.tiny.toss_charges.push(TossCharges {
-                    unit,
-                    charges: max_c,
-                    restore_ticks: 0,
-                });
-                self.tiny.toss_charges.len() - 1
-            });
-        let entry = &mut self.tiny.toss_charges[pos];
-        if entry.charges == 0 {
-            return None;
-        }
-        entry.charges -= 1;
-        if entry.restore_ticks == 0 {
-            entry.restore_ticks = restore;
-        }
-        if entry.charges > 0 {
-            Some(0)
-        } else {
-            Some(u32::from(entry.restore_ticks))
-        }
     }
 
     fn tick_tiny_tosses(&mut self) {
@@ -969,34 +926,6 @@ impl World {
         }
     }
 
-    fn tick_tiny_charges(&mut self) {
-        for i in 0..self.tiny.toss_charges.len() {
-            let unit = self.tiny.toss_charges[i].unit;
-            let lvl = self.carried_level(unit, Ab::TINY_TOSS);
-            let max_c = if lvl > 0 {
-                self.lv_int(unit, &TINY_TOSS_V.ability_charges, usize::from(lvl - 1))
-                    .clamp(0, i32::from(u8::MAX)) as u8
-            } else {
-                0
-            };
-            if max_c == 0 {
-                continue;
-            }
-            let entry = &mut self.tiny.toss_charges[i];
-            if entry.charges < max_c && entry.restore_ticks > 0 {
-                entry.restore_ticks -= 1;
-                if entry.restore_ticks == 0 {
-                    entry.charges += 1;
-                    if entry.charges < max_c {
-                        let raw_cd = self.ability_cooldown(unit, Ab::TINY_TOSS, lvl);
-                        self.tiny.toss_charges[i].restore_ticks =
-                            raw_cd.clamp(1, u32::from(u16::MAX)) as u16;
-                    }
-                }
-            }
-        }
-    }
-
     /// Per-tick Tiny state update.
     pub(crate) fn tick_tiny(&mut self) {
         if self.tiny.avalanches.is_empty()
@@ -1009,24 +938,6 @@ impl World {
         self.tick_tiny_avalanches();
         self.tick_tiny_tosses();
         self.tick_tiny_tree_throws();
-        self.tick_tiny_charges();
-    }
-
-    /// Refreshes L25L Toss charges to full (called by `refresh_cooldowns`).
-    pub(crate) fn refresh_tiny_charges(&mut self, unit: Entity) {
-        let lvl = self.carried_level(unit, Ab::TINY_TOSS);
-        let max_c = if lvl > 0 {
-            self.lv_int(unit, &TINY_TOSS_V.ability_charges, usize::from(lvl - 1))
-                .clamp(0, i32::from(u8::MAX)) as u8
-        } else {
-            0
-        };
-        for entry in &mut self.tiny.toss_charges {
-            if entry.unit == unit {
-                entry.charges = max_c;
-                entry.restore_ticks = 0;
-            }
-        }
     }
 
     /// Cleans Tiny per-unit state on death, reincarnation, or hero reset.

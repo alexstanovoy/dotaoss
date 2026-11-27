@@ -31,16 +31,7 @@ impl World {
             self.transform.get(c)?.facing,
             self.has_scepter(c),
         );
-        let adjust = if scepter {
-            let max_c = self
-                .tal_i32(c, rules::POUNCE_SCEPTER_MAX_CHARGES_VALUE, lvl)
-                .max(1) as u8;
-            let raw = self.tal_ticks(c, rules::POUNCE_SCEPTER_RESTORE_VALUE, lvl);
-            let restore = self.cooldown_after_rate(c, raw) as u16;
-            CooldownAdjust::Set(self.slark.spend_pounce_charge(c, max_c, restore)?)
-        } else {
-            CooldownAdjust::None
-        };
+        let adjust = self.consume_ability_charge(c, AbilityId::POUNCE)?;
         let dist = if scepter {
             self.tal_i32(c, rules::POUNCE_SCEPTER_DISTANCE_VALUE, lvl)
         } else {
@@ -308,26 +299,6 @@ impl World {
     pub(crate) fn tick_slark(&mut self) {
         self.tick_dark_pacts();
         self.tick_pounces();
-        let mut i = 0;
-        while i < self.slark.pounce_charges.len() {
-            let u = self.slark.pounce_charges[i].unit;
-            if !self.entities.contains(u) || !self.has_scepter(u) {
-                self.slark.pounce_charges.remove(i);
-                continue;
-            }
-            let max_c = self
-                .tal_i32(u, rules::POUNCE_SCEPTER_MAX_CHARGES_VALUE, 0)
-                .max(1) as u8;
-            let raw = self.tal_ticks(u, rules::POUNCE_SCEPTER_RESTORE_VALUE, 0);
-            let restore = self.cooldown_after_rate(u, raw) as u16;
-            if SlarkState::tick_charge_entry(&mut self.slark.pounce_charges[i], max_c, restore)
-                && let Some(b) = self.abilities.get_mut(u)
-                && let Some(s) = b.slots.iter_mut().find(|s| s.id == AbilityId::POUNCE)
-            {
-                s.cooldown = 0;
-            }
-            i += 1;
-        }
         self.advance_owned_records(|world, c: &mut DepthShroudCloud| {
             if c.ticks_left == 0 {
                 return false;

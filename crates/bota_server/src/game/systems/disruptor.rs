@@ -98,14 +98,6 @@ pub struct GlimpseTravel {
     pub damage_amp_bp: i32,
 }
 
-/// Per-unit Glimpse charge tracker (active when L25R `+2 Glimpse Charges` is learned).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct GlimpseCharges {
-    pub unit: Entity,
-    pub charges: u8,
-    pub restore_ticks: u16,
-}
-
 /// Per-victim cooldown for Shard `strike_on_touch` on Kinetic Field / Kinetic Fence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BarrierTouchCooldown {
@@ -173,7 +165,6 @@ pub struct RepulsionAccum {
 pub struct DisruptorState {
     pub pos_history: Vec<HeroPosHistory>,
     pub glimpses: Vec<GlimpseTravel>,
-    pub glimpse_charges: Vec<GlimpseCharges>,
     pub fields: Vec<KineticField>,
     pub fences: Vec<KineticFence>,
     pub storms: Vec<StaticStormZone>,
@@ -185,7 +176,6 @@ impl DisruptorState {
         let Self {
             pos_history,
             glimpses,
-            glimpse_charges,
             fields,
             fences,
             storms,
@@ -193,7 +183,6 @@ impl DisruptorState {
         } = self;
         pos_history.is_empty()
             && glimpses.is_empty()
-            && glimpse_charges.is_empty()
             && fields.is_empty()
             && fences.is_empty()
             && storms.is_empty()
@@ -346,16 +335,7 @@ impl World {
         let cast = self.validate_unit_cast(caster, Ab::GLIMPSE, target, Some(range), false)?;
         let on = cast.target;
 
-        let max_charges = self.lv_int(caster, &DISRUPTOR_GLIMPSE_V.ability_charges, lvl);
-        let adjust = if max_charges > 0 && !self.item_wave_c.reflecting {
-            let max_c = max_charges.clamp(1, i32::from(u8::MAX)) as u8;
-            let raw_cd = self.ability_cooldown(caster, Ab::GLIMPSE, (lvl + 1) as u8);
-            let restore = raw_cd.clamp(1, u32::from(u16::MAX)) as u16;
-            let slot_cd = self.spend_glimpse_charge(caster, max_c, restore)?;
-            CooldownAdjust::Set(slot_cd)
-        } else {
-            CooldownAdjust::None
-        };
+        let adjust = self.consume_ability_charge(caster, Ab::GLIMPSE)?;
 
         let cur_pos = cast.to;
         let dest = self.glimpse_pos_4s_ago(on).unwrap_or(cur_pos);
@@ -380,35 +360,6 @@ impl World {
             damage_amp_bp: amp,
         });
         Some(adjust)
-    }
-
-    fn spend_glimpse_charge(&mut self, unit: Entity, max_c: u8, restore: u16) -> Option<u32> {
-        let pos = self
-            .disruptor
-            .glimpse_charges
-            .iter()
-            .position(|c| c.unit == unit)
-            .unwrap_or_else(|| {
-                self.disruptor.glimpse_charges.push(GlimpseCharges {
-                    unit,
-                    charges: max_c,
-                    restore_ticks: 0,
-                });
-                self.disruptor.glimpse_charges.len() - 1
-            });
-        let entry = &mut self.disruptor.glimpse_charges[pos];
-        if entry.charges == 0 {
-            return None;
-        }
-        entry.charges -= 1;
-        if entry.restore_ticks == 0 {
-            entry.restore_ticks = restore;
-        }
-        Some(if entry.charges == 0 {
-            u32::from(entry.restore_ticks)
-        } else {
-            0
-        })
     }
 
     /// Returns `unit`'s recorded position ~4 seconds ago (or earliest recorded sample).
@@ -553,7 +504,6 @@ impl World {
     /// Kinetic Field/Fence timers, Static Storm pulses & silence/mute, and Thunder Strike pulses.
     pub(crate) fn tick_disruptor(&mut self) {
         self.record_glimpse_positions();
-        self.tick_glimpse_charges();
         self.tick_glimpses();
         self.tick_kinetic_barriers();
         self.tick_static_storms();
@@ -589,47 +539,6 @@ impl World {
                 });
             }
         }
-    }
-
-    fn tick_glimpse_charges(&mut self) {
-        if self.disruptor.glimpse_charges.is_empty() {
-            return;
-        }
-        let mut entries = std::mem::take(&mut self.disruptor.glimpse_charges);
-        for entry in &mut entries {
-            let lvl = self.carried_level(entry.unit, Ab::GLIMPSE);
-            if lvl == 0 {
-                continue;
-            }
-            let max_c = self
-                .lv_int(
-                    entry.unit,
-                    &DISRUPTOR_GLIMPSE_V.ability_charges,
-                    usize::from(lvl - 1),
-                )
-                .clamp(0, i32::from(u8::MAX)) as u8;
-            if max_c == 0 || entry.charges >= max_c {
-                entry.restore_ticks = 0;
-                continue;
-            }
-            if entry.restore_ticks > 1 {
-                entry.restore_ticks -= 1;
-            } else {
-                entry.charges = (entry.charges + 1).min(max_c);
-                if entry.charges < max_c {
-                    let raw = self.ability_cooldown(entry.unit, Ab::GLIMPSE, lvl);
-                    entry.restore_ticks = raw.clamp(1, u32::from(u16::MAX)) as u16;
-                } else {
-                    entry.restore_ticks = 0;
-                }
-                if let Some(book) = self.abilities.get_mut(entry.unit)
-                    && let Some(slot) = book.slots.iter_mut().find(|s| s.id == Ab::GLIMPSE)
-                {
-                    slot.cooldown = 0;
-                }
-            }
-        }
-        self.disruptor.glimpse_charges = entries;
     }
 
     fn tick_glimpses(&mut self) {
@@ -1203,7 +1112,6 @@ impl World {
             f.touch_cooldowns.retain(|c| c.victim != entity);
         }
         if full {
-            self.disruptor.glimpse_charges.retain(|c| c.unit != entity);
             self.disruptor.fields.retain(|f| f.owner != entity);
             self.disruptor.fences.retain(|f| f.owner != entity);
             self.disruptor.storms.retain(|s| s.owner != entity);

@@ -18,23 +18,6 @@ impl World {
             .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == effect))
     }
 
-    pub(crate) fn spend_ability_charge(
-        &mut self,
-        caster: Entity,
-        ability: AbilityId,
-        max_charges: u8,
-        restore_ticks: u32,
-    ) -> Option<CooldownAdjust> {
-        if self.wtf {
-            return Some(CooldownAdjust::Set(0));
-        }
-        let rec = self.cooldown_after_rate(caster, restore_ticks);
-        let (left, rem) = self
-            .death_prophet
-            .spend_charge(caster, ability, max_charges, rec)?;
-        Some(CooldownAdjust::Set(if left == 0 { rem } else { 0 }))
-    }
-
     /// Static Field innate: deals `damage_health_pct`% of target's current HP as Magical damage.
     pub(crate) fn apply_static_field(&mut self, caster: Entity, target: Entity) {
         if !self.alive(caster)
@@ -229,13 +212,8 @@ impl World {
             return None;
         }
         let (pos, side) = (self.pos(caster)?, *self.team.get(caster)?);
-        let mc = self.lv_int(caster, &jump.ability_charges, lvl).max(0) as u8;
-        let cd = if mc > 0 {
-            let restore = self.lv_ticks(caster, &jump.ability_charge_restore_time, lvl);
-            self.spend_ability_charge(caster, AbilityId::HEAVENLY_JUMP, mc, restore)?
-        } else {
-            CooldownAdjust::None
-        };
+        let cd = self.consume_ability_charge(caster, AbilityId::HEAVENLY_JUMP)?;
+
         self.disjoint(caster);
         let hop_dist = self.lv_int(caster, &jump.hop_distance, lvl);
         let hop_ticks = self.lv_ticks(caster, &jump.hop_duration, lvl).max(1);

@@ -2684,8 +2684,9 @@ fn draft_cast_stays_bound_across_slot_changes_in_both_order_queues() {
     toggle_draft_upgrade(&mut world, false);
     assert_eq!(
         projected_address(&world, hero, AbilityId::NIGHTMARE_END),
-        upgraded
+        original
     );
+    assert!(!projected_abilities(&world, hero).contains(&AbilityId::FAN_OF_KNIVES));
     for _ in 0..60 {
         let _ = line.advance(&mut world, &mut refused);
     }
@@ -3513,7 +3514,6 @@ fn drafted_sun_ray_and_upgrades_keep_command_indices_through_active_swaps() {
             Ab::ARC_LIGHTNING,
             Ab::LIGHTNING_BOLT,
             Ab::GYROSHELL,
-            Ab::SUN_RAY_TOGGLE_MOVE
         ]
     );
     let at = world.pos(hero).unwrap();
@@ -3528,14 +3528,12 @@ fn drafted_sun_ray_and_upgrades_keep_command_indices_through_active_swaps() {
             Ab::ARC_LIGHTNING,
             Ab::LIGHTNING_BOLT,
             Ab::GYROSHELL,
-            Ab::SUN_RAY_TOGGLE_MOVE,
             Ab::NIMBUS
         ]
     );
-    let toggle = draft_button(&world, hero, Ab::SUN_RAY_TOGGLE_MOVE).0;
-    draft_cast(&mut world, toggle, Target::None);
+    assert!(!world.cast_sun_ray_toggle_move(hero));
     step_ticks(&mut world, 1);
-    assert!(world.phoenix.rays[0].moving);
+    assert!(!world.phoenix.rays[0].moving);
     world.seats[0].upgrades.shard = true;
     world.sync_shard_abilities();
     assert_eq!(
@@ -3545,7 +3543,6 @@ fn drafted_sun_ray_and_upgrades_keep_command_indices_through_active_swaps() {
             Ab::ARC_LIGHTNING,
             Ab::LIGHTNING_BOLT,
             Ab::GYROSHELL,
-            Ab::SUN_RAY_TOGGLE_MOVE,
             Ab::LIGHTNING_HANDS,
             Ab::NIMBUS,
             Ab::ROLLUP
@@ -4872,5 +4869,69 @@ fn a_drafted_shadow_poison_is_not_released_by_its_toggle_while_stunned_silenced_
             EffectId::SHADOW_DEMON_SHADOW_POISON
         ));
         assert!(world.health.get(target).unwrap().hp < hp, "{disable:?}");
+    }
+}
+
+#[test]
+fn draft_pool_offers_only_waveform_and_adaptive_strike_for_morphling() {
+    let cfg = AbilityDraftConfig {
+        seat_count: 1,
+        extra_heroes: 0,
+        ..AbilityDraftConfig::default()
+    };
+    let (mut session, mut rng) = (0..1024)
+        .find_map(|seed| {
+            let mut rng = MatchRng::new(&[0x77; 32], seed);
+            let session =
+                AbilityDraftSession::new(&mut rng, &[(SlotId(0), Team::Radiant)], cfg).unwrap();
+            (session.pool().heroes[0].hero == HeroId::MORPHLING).then_some((session, rng))
+        })
+        .expect("a deterministic Morphling draw");
+    let morphling: Vec<_> = session
+        .pool()
+        .abilities
+        .iter()
+        .filter(|entry| entry.source_hero == HeroId::MORPHLING)
+        .map(|entry| (entry.ability, entry.is_ultimate))
+        .collect();
+    assert_eq!(
+        morphling,
+        [
+            (AbilityId::WAVEFORM, false),
+            (AbilityId::ADAPTIVE_STRIKE, false)
+        ]
+    );
+    session.auto_complete(&mut rng);
+    assert!(session.finish().is_ok());
+}
+
+#[test]
+fn kezs_sai_actions_show_on_a_foreign_ability_draft_body() {
+    use AbilityId as Ab;
+    let pick = Pick {
+        slot: SlotId(0),
+        hero: HeroId::AXE,
+        team: Team::Radiant,
+    };
+    let kit = DraftedKit::from_picks(
+        pick.slot,
+        [Ab::ECHO_SLASH, Ab::GRAPPLING_CLAW, Ab::KAZURAI_KATANA],
+        Ab::RAPTOR_DANCE,
+    );
+    let mut world = World::new_ability_draft(&ad_match_config(vec![pick], true), &[kit]).unwrap();
+    let hero = world.seats[0].unit.unwrap();
+    set_level_and_skills(&mut world, hero, 18, [4, 4, 4, 3]);
+    world.sync_shard_abilities();
+    for id in [
+        Ab::FALCON_RUSH,
+        Ab::TALON_TOSS,
+        Ab::SHODO_SAI,
+        Ab::RAVENS_VEIL,
+    ] {
+        assert!(projected_abilities(&world, hero).contains(&id));
+        assert_eq!(
+            world.carried_level(hero, id),
+            if id == Ab::RAVENS_VEIL { 3 } else { 4 }
+        );
     }
 }

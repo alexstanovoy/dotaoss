@@ -13,7 +13,7 @@ use bota_proto::{
 
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, MAX_WAVE_STRUCK, World};
+use crate::game::{MAX_WAVE_STRUCK, World};
 use bota_core::heroes::keeper_of_the_light::data::{
     KEEPER_OF_THE_LIGHT_BLINDING_LIGHT_V, KEEPER_OF_THE_LIGHT_BRIGHT_SPEED_V,
     KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC_V, KEEPER_OF_THE_LIGHT_ILLUMINATE_V,
@@ -246,10 +246,12 @@ impl World {
                 idx,
             )
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let is_ghost = self.has_spirit_form(caster);
-        let heal_pct = if is_ghost {
-            let sf_lvl = self.carried_level(caster, AbilityId::SPIRIT_FORM).max(1);
-            let sf_idx = usize::from(sf_lvl - 1).min(2);
+        let spirit_rank = self
+            .carried_level(caster, AbilityId::SPIRIT_FORM)
+            .checked_sub(1);
+        let is_ghost = self.has_spirit_form(caster) && spirit_rank.is_some();
+        let heal_pct = if let Some(index) = spirit_rank.filter(|_| is_ghost) {
+            let sf_idx = usize::from(index).min(2);
             self.lv_int(
                 caster,
                 &KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V.illuminate_heal,
@@ -586,44 +588,10 @@ impl World {
         if !self.has_spirit_form(caster) {
             return Some(RejectReason::Disabled);
         }
-        let max = self.solar_bind_max_charges(caster);
-        if max > 1
-            && self.death_prophet.charges.iter().any(|slot| {
-                slot.owner == caster
-                    && slot.ability == AbilityId::SOLAR_BIND
-                    && slot.charges == 0
-                    && slot.max_charges >= max
-            })
-        {
+        if self.remaining_charges(caster, AbilityId::SOLAR_BIND) == Some(0) {
             return Some(RejectReason::OnCooldown);
         }
         None
-    }
-
-    fn solar_bind_max_charges(&self, caster: Entity) -> u8 {
-        self.lv_int(
-            caster,
-            &KEEPER_OF_THE_LIGHT_RADIANT_BIND_V.ability_charges,
-            0,
-        )
-        .clamp(0, i32::from(u8::MAX)) as u8
-    }
-
-    pub(crate) fn spend_solar_bind_charge(&mut self, caster: Entity) -> Option<CooldownAdjust> {
-        let max = self.solar_bind_max_charges(caster);
-        if max <= 1 {
-            return Some(CooldownAdjust::None);
-        }
-        let raw = self.lv_ticks(
-            caster,
-            &KEEPER_OF_THE_LIGHT_RADIANT_BIND_V.ability_charge_restore_time,
-            0,
-        );
-        let restore = self.cooldown_after_rate(caster, raw);
-        let (left, recharge) =
-            self.death_prophet
-                .spend_charge(caster, AbilityId::SOLAR_BIND, max, restore)?;
-        Some(CooldownAdjust::Set(if left > 0 { 0 } else { recharge }))
     }
 
     pub(crate) fn cast_solar_bind(&mut self, caster: Entity, rank: u8, target: Target) -> bool {
@@ -797,42 +765,12 @@ impl World {
     /// knockbacks, Solar Bind distance-scaled slow, Will-O-Wisp pulses, Solar Bind charges,
     /// and Bright Speed movement vision.
     pub(crate) fn tick_kotl(&mut self) {
-        self.tick_kotl_solar_bind_charges();
         self.tick_kotl_ghost_charges();
         self.tick_kotl_waves();
         self.tick_kotl_knockbacks();
         self.tick_kotl_solar_binds();
         self.tick_kotl_wisps();
         self.tick_kotl_bright_speed_vision();
-    }
-
-    fn tick_kotl_solar_bind_charges(&mut self) {
-        let units: Vec<Entity> = self
-            .seats
-            .iter()
-            .filter_map(|s| s.unit)
-            .filter(|&e| {
-                self.carried_level(e, AbilityId::SPIRIT_FORM) > 0
-                    && self.solar_bind_max_charges(e) > 1
-            })
-            .collect();
-        for unit in units {
-            let data = &KEEPER_OF_THE_LIGHT_RADIANT_BIND_V;
-            let max_c = self.solar_bind_max_charges(unit);
-            let raw_restore = self.lv_ticks(unit, &data.ability_charge_restore_time, 0);
-            let restore = self.cooldown_after_rate(unit, raw_restore);
-            if self
-                .death_prophet
-                .tick_charge(unit, AbilityId::SOLAR_BIND, max_c, restore)
-                && let Some(book) = self.abilities.get_mut(unit)
-                && let Some(slot) = book
-                    .slots
-                    .iter_mut()
-                    .find(|s| s.id == AbilityId::SOLAR_BIND)
-            {
-                slot.cooldown = 0;
-            }
-        }
     }
 
     fn tick_kotl_ghost_charges(&mut self) {

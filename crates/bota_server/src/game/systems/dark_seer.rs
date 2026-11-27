@@ -143,7 +143,7 @@ impl World {
         target: Target,
     ) -> Option<CooldownAdjust> {
         let uc = self.validate_unit_cast(caster, Ab::ION_SHELL, target, None, false)?;
-        let cd = self.spend_ion_shell_charge(caster, level)?;
+        let cd = self.consume_ability_charge(caster, Ab::ION_SHELL)?;
         let dps = self.lv_int(caster, &ION_SHELL_V.damage_per_second, level);
         let interval = self
             .lv_ticks(caster, &ION_SHELL_V.tick_interval, level)
@@ -170,21 +170,6 @@ impl World {
             Some(dur),
         );
         Some(cd)
-    }
-
-    pub(super) fn spend_ion_shell_charge(
-        &mut self,
-        caster: Entity,
-        level: usize,
-    ) -> Option<CooldownAdjust> {
-        let charges = self
-            .lv_int(caster, &ION_SHELL_V.ability_charges, level)
-            .max(0) as u8;
-        if charges == 0 {
-            return Some(CooldownAdjust::None);
-        }
-        let restore = self.ability_cooldown(caster, Ab::ION_SHELL, level as u8 + 1);
-        self.spend_ability_charge(caster, Ab::ION_SHELL, charges, restore)
     }
 
     /// Periodic beat of Ion Shell: damages enemies of `owner` within `radius` of `bearer`,
