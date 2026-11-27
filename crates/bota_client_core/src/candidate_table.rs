@@ -195,13 +195,13 @@ impl<'a> SeatCandidateTable<'a> {
         {
             return None;
         }
-        let context = OrderContext {
+        let context = OrderContext::new(
             view,
             player,
-            map: session.map(),
-            catalogue: session.statics().catalogue(),
-            cheats: session.statics().metadata().cheats,
-        };
+            session.map(),
+            session.statics().catalogue(),
+            session.statics().metadata().cheats,
+        );
         if !context.bounded() {
             return None;
         }

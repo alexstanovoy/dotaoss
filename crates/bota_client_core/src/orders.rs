@@ -5,29 +5,17 @@ use bota_proto::{EntityId, ItemSlot, ItemView, Order, Target, UnitView};
 
 use crate::session::{ClientSession, SessionError};
 
-/// Which of a seat's two bodies an order drives.
+/// Upper bound on distinct controlled bodies tracked concurrently per seat.
+pub const MAX_CONTROLLED_BODIES: usize = 64;
+
+const _: () = assert!(MAX_CONTROLLED_BODIES <= bota_proto::limits::MAX_ORDERS_PER_TICK);
+
+/// Which of a seat's controlled bodies an order drives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ControlledUnit {
     Hero,
     Courier,
-}
-
-impl ControlledUnit {
-    /// The body an order's unit selector names.
-    pub const fn of(unit: Option<EntityId>) -> Self {
-        if unit.is_some() {
-            Self::Courier
-        } else {
-            Self::Hero
-        }
-    }
-
-    pub const fn index(self) -> usize {
-        match self {
-            Self::Hero => 0,
-            Self::Courier => 1,
-        }
-    }
+    Unit(EntityId),
 }
 
 /// An order paired with the wire unit selector.
@@ -96,18 +84,79 @@ struct BodyOrders {
     queued: bool,
 }
 
-/// Constant-size record of the standing order of each body, so a repeat can
-/// be left unsent and a rejected order undone.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+const EMPTY_BODY_ORDERS: BodyOrders = BodyOrders {
+    current: None,
+    rollback: None,
+    queued: false,
+};
+
+/// Bounded per-body record of standing orders, keyed by wire selector (`None` for
+/// the primary hero, `Some(id)` for couriers, illusions, clones, and summons), so
+/// repeats can be left unsent and rejected orders undone without cross-unit clobbering.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OrderLedger {
-    bodies: [BodyOrders; 2],
+    bodies: Vec<(Option<EntityId>, BodyOrders)>,
+    hero: Option<EntityId>,
     last_seq: Option<u32>,
 }
 
+pub(crate) fn upsert_bounded_body<T: Default>(
+    bodies: &mut Vec<(Option<EntityId>, T)>,
+    selector: Option<EntityId>,
+    is_idle: impl Fn(&T) -> bool,
+) -> &mut T {
+    if let Some(index) = bodies.iter().position(|(key, _)| *key == selector) {
+        return &mut bodies[index].1;
+    }
+    if bodies.len() >= MAX_CONTROLLED_BODIES {
+        let idle = bodies
+            .iter()
+            .position(|(key, body)| key.is_some() && is_idle(body));
+        let victim = idle.or_else(|| bodies.iter().position(|(key, _)| key.is_some()));
+        if let Some(index) = victim {
+            bodies.remove(index);
+        }
+    }
+    bodies.push((selector, T::default()));
+    &mut bodies.last_mut().expect("just pushed").1
+}
+
 impl OrderLedger {
+    fn normalize(&self, unit: Option<EntityId>) -> Option<EntityId> {
+        unit.filter(|id| Some(*id) != self.hero)
+    }
+
+    fn normalized_order(&self, issued: IssuedOrder) -> IssuedOrder {
+        IssuedOrder {
+            unit: self.normalize(issued.unit),
+            ..issued
+        }
+    }
+
+    /// Binds the current primary hero entity so explicit `Some(hero_id)` selectors share
+    /// the primary hero's `None` ledger entry.
+    pub fn bind_hero(&mut self, hero: Option<EntityId>) {
+        self.hero = hero;
+        if let Some(id) = hero
+            && let Some(idx) = self.bodies.iter().position(|(k, _)| *k == Some(id))
+        {
+            let (_, mut moved) = self.bodies.remove(idx);
+            if let Some(standing) = &mut moved.current {
+                standing.issued.unit = None;
+            }
+            if let Some(rb) = &mut moved.rollback
+                && let Some(prev) = &mut rb.previous
+            {
+                prev.issued.unit = None;
+            }
+            *self.body_mut(None) = moved;
+        }
+    }
+
     /// Whether the order repeats the standing one of its body exactly. Only
     /// moves (also in a direction) and attacks stand; anything else is a one-shot.
     pub fn repeats(&self, issued: IssuedOrder) -> bool {
+        let issued = self.normalized_order(issued);
         let body = self.body(issued.unit);
         is_standing(issued.order)
             && !issued.queue
@@ -136,51 +185,57 @@ impl OrderLedger {
             });
         }
         self.last_seq = Some(seq);
+        let issued = self.normalized_order(issued);
         if issued.waits() {
             self.body_mut(issued.unit).queued = true;
         } else if is_standing(issued.order) {
             self.body_mut(issued.unit).transition(
                 seq,
-                issued.unit,
                 Some(SentBodyOrder {
                     sequence: seq,
                     issued,
                 }),
             );
         } else if ends_body {
-            self.body_mut(issued.unit)
-                .transition(seq, issued.unit, None);
+            self.body_mut(issued.unit).transition(seq, None);
         }
         Ok(())
     }
 
     /// Restores the preceding order when a body's newest order was rejected.
     pub fn reject(&mut self, seq: u32) -> bool {
-        self.bodies.iter_mut().any(|body| body.reject(seq))
+        self.bodies.iter_mut().any(|(_, body)| body.reject(seq))
     }
 
     /// Clears one body's order after the body itself changed.
     pub fn clear(&mut self, unit: Option<EntityId>) {
-        self.bodies[ControlledUnit::of(unit).index()] = BodyOrders::default();
+        let key = self.normalize(unit);
+        if let Some((_, body)) = self.bodies.iter_mut().find(|(k, _)| *k == key) {
+            *body = BodyOrders::default();
+        }
     }
 
     /// The sequence and order standing for one body.
     pub fn standing(&self, unit: Option<EntityId>) -> Option<(u32, IssuedOrder)> {
         self.body(unit)
             .current
-            .filter(|standing| standing.issued.unit == unit)
             .map(|standing| (standing.sequence, standing.issued))
     }
 
-    /// The orders standing for the hero, then the courier, but for a body
-    /// with orders queued behind its own: given again, it would empty the
-    /// queue the server holds.
+    /// The orders standing for the hero first, then each explicit unit, omitting
+    /// any body with orders queued behind its standing order.
     pub fn standing_orders(&self) -> Vec<IssuedOrder> {
-        self.bodies
+        let hero = self
+            .bodies
             .iter()
-            .filter(|body| !body.queued)
-            .filter_map(|body| body.current.map(|standing| standing.issued))
-            .collect()
+            .filter(|(key, body)| key.is_none() && !body.queued)
+            .filter_map(|(_, body)| body.current.map(|standing| standing.issued));
+        let rest = self
+            .bodies
+            .iter()
+            .filter(|(key, body)| key.is_some() && !body.queued)
+            .filter_map(|(_, body)| body.current.map(|standing| standing.issued));
+        hero.chain(rest).collect()
     }
 
     /// The last sequence recorded, standing or not.
@@ -192,41 +247,41 @@ impl OrderLedger {
     /// or lost body dropped, those at a unit no longer in sight turned to
     /// the place it was last seen.
     pub fn reconciled(&self, session: &ClientSession) -> OrderLedger {
-        let mut bodies = self.bodies;
-        for body in &mut bodies {
+        let mut bodies = self.bodies.clone();
+        for (_, body) in &mut bodies {
             body.current = reconcile_standing(body.current, session);
             if let Some(rollback) = &mut body.rollback {
                 rollback.previous = reconcile_standing(rollback.previous, session);
             }
         }
+        bodies.retain(|(key, body)| {
+            key.is_none() || body.current.is_some() || body.rollback.is_some() || body.queued
+        });
         OrderLedger {
             bodies,
+            hero: self.hero,
             last_seq: self.last_seq,
         }
     }
 
     fn body(&self, unit: Option<EntityId>) -> &BodyOrders {
-        &self.bodies[ControlledUnit::of(unit).index()]
+        let key = self.normalize(unit);
+        self.bodies
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map_or(&EMPTY_BODY_ORDERS, |(_, body)| body)
     }
 
     fn body_mut(&mut self, unit: Option<EntityId>) -> &mut BodyOrders {
-        &mut self.bodies[ControlledUnit::of(unit).index()]
+        let key = self.normalize(unit);
+        upsert_bounded_body(&mut self.bodies, key, |body| {
+            body.current.is_none() && body.rollback.is_none() && !body.queued
+        })
     }
 }
 
 impl BodyOrders {
-    fn transition(
-        &mut self,
-        sequence: u32,
-        unit: Option<EntityId>,
-        current: Option<SentBodyOrder>,
-    ) {
-        if self
-            .current
-            .is_some_and(|standing| standing.issued.unit != unit)
-        {
-            *self = Self::default();
-        }
+    fn transition(&mut self, sequence: u32, current: Option<SentBodyOrder>) {
         self.rollback = Some(BodyRollback {
             sequence,
             previous: self.current,
@@ -309,8 +364,14 @@ pub fn body_alive(session: &ClientSession, unit: Option<EntityId>) -> bool {
     match unit {
         None => session.own_hero().is_some_and(unit_alive),
         Some(id) => session
-            .own_courier()
-            .is_some_and(|courier| courier.id == id && unit_alive(courier)),
+            .current()
+            .and_then(|view| view.unit(id))
+            .is_some_and(|body| {
+                session
+                    .slot()
+                    .is_some_and(|slot| body.team == session.team() && body.owner == Some(slot))
+                    && unit_alive(body)
+            }),
     }
 }
 
@@ -340,7 +401,14 @@ pub(crate) fn item_in(unit: &UnitView, slot: ItemSlot) -> Option<&ItemView> {
 pub fn ends_body(session: &ClientSession, issued: IssuedOrder) -> bool {
     let body = match issued.unit {
         None => session.own_hero(),
-        Some(id) => session.own_courier().filter(|courier| courier.id == id),
+        Some(id) => session
+            .current()
+            .and_then(|view| view.unit(id))
+            .filter(|body| {
+                session
+                    .slot()
+                    .is_some_and(|slot| body.team == session.team() && body.owner == Some(slot))
+            }),
     };
     let (ability, item) = match (issued.order, body) {
         (Order::Cast { slot, .. }, Some(unit)) => {
@@ -357,4 +425,72 @@ pub fn ends_body(session: &ClientSession, issued: IssuedOrder) -> bool {
         _ => (None, None),
     };
     bota_core::ends_standing_order(issued.order, ability, item)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bota_proto::Vec2;
+
+    #[test]
+    fn multi_unit_orders_never_clobber_courier_or_each_other() {
+        let courier = EntityId {
+            idx: 2,
+            generation: 1,
+        };
+        let summon = EntityId {
+            idx: 3,
+            generation: 1,
+        };
+        let clone = EntityId {
+            idx: 4,
+            generation: 1,
+        };
+
+        let hero_move = IssuedOrder::hero(Order::Move {
+            target: Target::Pos(Vec2::from_ints(100, 100)),
+        });
+        let courier_move = IssuedOrder::courier(
+            courier,
+            Order::Move {
+                target: Target::Pos(Vec2::from_ints(200, 200)),
+            },
+        );
+        let summon_atk = IssuedOrder {
+            unit: Some(summon),
+            order: Order::Attack {
+                target: Target::Pos(Vec2::from_ints(300, 300)),
+            },
+            queue: false,
+        };
+        let clone_atk = IssuedOrder {
+            unit: Some(clone),
+            order: Order::Attack {
+                target: Target::Pos(Vec2::from_ints(400, 400)),
+            },
+            queue: false,
+        };
+
+        let mut ledger = OrderLedger::default();
+        ledger.record(1, hero_move, false).unwrap();
+        ledger.record(2, courier_move, false).unwrap();
+        ledger.record(3, summon_atk, false).unwrap();
+        ledger.record(4, clone_atk, false).unwrap();
+
+        assert_eq!(ledger.standing(None), Some((1, hero_move)));
+        assert_eq!(
+            ledger.standing(Some(courier)),
+            Some((2, courier_move)),
+            "summon and clone orders must never clobber courier standing order"
+        );
+        assert_eq!(ledger.standing(Some(summon)), Some((3, summon_atk)));
+        assert_eq!(ledger.standing(Some(clone)), Some((4, clone_atk)));
+
+        assert!(ledger.repeats(courier_move));
+        assert!(ledger.repeats(summon_atk));
+        assert!(ledger.reject(4));
+        assert_eq!(ledger.standing(Some(clone)), None);
+        assert_eq!(ledger.standing(Some(courier)), Some((2, courier_move)));
+        assert_eq!(ledger.standing(Some(summon)), Some((3, summon_atk)));
+    }
 }

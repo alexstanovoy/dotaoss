@@ -104,17 +104,9 @@ impl OrderContext<'_> {
             return Verdict::Illegal(RejectReason::UnknownTarget);
         }
         bota_core::take_refusal(
-            self.view
-                .runes
-                .iter()
-                .take(bota_proto::limits::MAX_SNAPSHOT_RUNES)
-                .any(|rune| rune.id == id),
+            self.rune(id).is_some(),
             body.kind == UnitKind::Hero && !illusion(body),
-            self.view
-                .loot
-                .iter()
-                .take(bota_proto::limits::MAX_SNAPSHOT_LOOT)
-                .find(|loot| loot.id == id)
+            self.loot(id)
                 .is_some_and(|loot| self.receives(body, loot.item)),
         )
         .into()

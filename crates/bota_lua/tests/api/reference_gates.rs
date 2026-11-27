@@ -87,7 +87,11 @@ fn body_like(model: &UnitView, id: u32, kind: UnitKind, team: Team, at: Vec2) ->
         }
         for item in unit.items.iter_mut().flatten().chain(&mut unit.town_portal) {
             item.selling = None;
+            item.locked = None;
+            item.disassembly = None;
+            item.rune = None;
         }
+        unit.queue.clear();
     }
     if kind == UnitKind::Hero && team != model.team {
         unit.owner = Some(SlotId(2));
@@ -97,6 +101,7 @@ fn body_like(model: &UnitView, id: u32, kind: UnitKind, team: Team, at: Vec2) ->
         unit.owner = None;
         unit.abilities.clear();
         unit.items.clear();
+        unit.town_portal = None;
         unit.effects.clear();
     }
     unit

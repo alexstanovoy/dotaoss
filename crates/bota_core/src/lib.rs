@@ -169,3 +169,48 @@ pub use unit_definition::*;
 pub use unit_kind::*;
 pub use unit_neutral::*;
 pub use wave::*;
+
+const fn step_distinct_bit(seen: u64, bit: u64) -> u64 {
+    assert!(
+        bit != 0 && bit.is_power_of_two(),
+        "flag must be a single bit"
+    );
+    assert!(seen & bit == 0, "duplicate or overlapping bitflag");
+    seen | bit
+}
+
+/// Compile-time assertion that every flag in `bits` is a non-zero single bit with zero overlap.
+pub const fn assert_distinct_bits(bits: &[u32]) {
+    let mut seen: u64 = 0;
+    let mut idx = 0;
+    while idx < bits.len() {
+        seen = step_distinct_bit(seen, bits[idx] as u64);
+        idx += 1;
+    }
+}
+
+/// Compile-time assertion that every 64-bit flag in `bits` is a non-zero single bit with zero overlap.
+pub const fn assert_distinct_bits_u64(bits: &[u64]) {
+    let mut seen: u64 = 0;
+    let mut idx = 0;
+    while idx < bits.len() {
+        seen = step_distinct_bit(seen, bits[idx]);
+        idx += 1;
+    }
+}
+
+const _: () = assert_distinct_bits(&[
+    bota_proto::StatusFlags::STUNNED as u32,
+    bota_proto::StatusFlags::SLOWED as u32,
+    bota_proto::StatusFlags::DOT as u32,
+    bota_proto::StatusFlags::INVISIBLE as u32,
+    bota_proto::StatusFlags::MAGIC_IMMUNE as u32,
+    bota_proto::StatusFlags::SONG_SLEEP_ONLY as u32,
+    bota_proto::StatusFlags::INVULNERABLE as u32,
+    bota_proto::StatusFlags::CHANNELLING as u32,
+    bota_proto::StatusFlags::FEARED as u32,
+    bota_proto::StatusFlags::CASTING as u32,
+    bota_proto::StatusFlags::SILENCED as u32,
+    bota_proto::StatusFlags::ROOTED as u32,
+    bota_proto::StatusFlags::DISARMED as u32,
+]);

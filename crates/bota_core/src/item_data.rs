@@ -180,6 +180,53 @@ impl Behavior {
     }
 }
 
+const _: () = crate::assert_distinct_bits_u64(&[
+    Behavior::AOE.0,
+    Behavior::CHANNELLED.0,
+    Behavior::DIRECTIONAL.0,
+    Behavior::DONT_CANCEL_CHANNEL.0,
+    Behavior::DONT_PROC_OTHER_ABILITIES.0,
+    Behavior::DONT_RESUME_ATTACK.0,
+    Behavior::IGNORE_BACKSWING.0,
+    Behavior::IGNORE_CHANNEL.0,
+    Behavior::IMMEDIATE.0,
+    Behavior::NO_TARGET.0,
+    Behavior::OPTIONAL_UNIT_TARGET.0,
+    Behavior::OVERSHOOT.0,
+    Behavior::PASSIVE.0,
+    Behavior::POINT.0,
+    Behavior::ROOT_DISABLES.0,
+    Behavior::SUPPRESS_ASSOCIATED_CONSUMABLE.0,
+    Behavior::UNIT_TARGET.0,
+    Behavior::TOGGLE.0,
+    Behavior::HIDDEN.0,
+    Behavior::FORCE_NO_INNATE_UI.0,
+    Behavior::IGNORE_INVISIBLE.0,
+    Behavior::AURA.0,
+    Behavior::NOT_LEARNABLE.0,
+    Behavior::NORMAL_WHEN_STOLEN.0,
+    Behavior::DONT_CANCEL_MOVEMENT.0,
+    Behavior::SKIP_FOR_KEYBINDS.0,
+    Behavior::ALT_CASTABLE.0,
+    Behavior::INNATE_UI.0,
+    Behavior::DONT_RESUME_MOVEMENT.0,
+    Behavior::SHOW_IN_GUIDES.0,
+    Behavior::UNSWAPPABLE.0,
+    Behavior::ATTACK.0,
+    Behavior::AUTOCAST.0,
+    Behavior::AFFECTED_BY_MUTE.0,
+    Behavior::CAN_SELF_CAST.0,
+    Behavior::DONT_ALERT_TARGET.0,
+    Behavior::FORCE_KEYBIND.0,
+    Behavior::HAS_DETAILS_UI.0,
+    Behavior::IGNORE_PSEUDO_QUEUE.0,
+    Behavior::IGNORE_SILENCE.0,
+    Behavior::IS_FAKE_ITEM.0,
+    Behavior::RUNE_TARGET.0,
+    Behavior::UNRESTRICTED.0,
+    Behavior::VECTOR_TARGETING.0,
+]);
+
 /// How a shop restocks an item, as the script gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StockData {

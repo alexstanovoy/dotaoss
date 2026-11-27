@@ -691,14 +691,8 @@ fn shared_legality(world: &World, order: &Order) -> Result<(), RejectReason> {
     use bota_client_core::order_legality::{OrderContext, Verdict};
     let view = world.view_full();
     let player = view.player(SlotId(0)).expect("the buyer");
-    let verdict = OrderContext {
-        view: &view,
-        player,
-        map: world.map,
-        catalogue: world.catalogue,
-        cheats: false,
-    }
-    .check(None, *order, false);
+    let verdict = OrderContext::new(&view, player, world.map, world.catalogue, false)
+        .check(None, *order, false);
     match verdict {
         Verdict::Legal => Ok(()),
         Verdict::Illegal(reason) => Err(reason),

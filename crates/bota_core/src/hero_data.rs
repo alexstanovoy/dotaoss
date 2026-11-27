@@ -190,6 +190,34 @@ impl TargetFlags {
     }
 }
 
+const _: () = crate::assert_distinct_bits(&[
+    UnitTargets::HERO.0,
+    UnitTargets::CREEP.0,
+    UnitTargets::BUILDING.0,
+    UnitTargets::COURIER.0,
+    UnitTargets::OTHER.0,
+    UnitTargets::TREE.0,
+    UnitTargets::CUSTOM.0,
+    UnitTargets::CREEP_HERO.0,
+    UnitTargets::SELF.0,
+]);
+
+const _: () = crate::assert_distinct_bits(&[
+    TargetFlags::MAGIC_IMMUNE_ENEMIES.0,
+    TargetFlags::FOW_VISIBLE.0,
+    TargetFlags::NO_INVIS.0,
+    TargetFlags::NOT_ATTACK_IMMUNE.0,
+    TargetFlags::INVULNERABLE.0,
+    TargetFlags::NOT_CREEP_HERO.0,
+    TargetFlags::NOT_ANCIENTS.0,
+    TargetFlags::NOT_ILLUSIONS.0,
+    TargetFlags::NOT_SUMMONED.0,
+    TargetFlags::DEAD.0,
+    TargetFlags::OUT_OF_WORLD.0,
+    TargetFlags::NOT_MAGIC_IMMUNE_ALLIES.0,
+    TargetFlags::CHECK_DISABLE_HELP.0,
+]);
+
 /// One of an ability's `AbilityValues`: a number a level, and what talents and upgrades make
 /// of it.
 #[derive(Clone, Copy, Debug)]

@@ -25,6 +25,11 @@ pub enum EventSource {
 pub trait Observer {
     type Error;
 
+    /// Whether [`Self::prepare`] may mutate the incoming [`WorldView`]. When `false`,
+    /// [`Self::prepare`] is skipped entirely and [`ClientSession::ingest_shared_snapshot`]
+    /// retains the shared `Arc<WorldView>` without cloning.
+    const MODIFIES_VIEW: bool = true;
+
     /// The validated snapshot, before anything of it is used: the client may
     /// reshape it (drop units and the aggro that names them, reorder or cut
     /// the loot), but not move its tick. The session checks what the fold
@@ -62,4 +67,5 @@ pub trait Observer {
 
 impl Observer for () {
     type Error = Infallible;
+    const MODIFIES_VIEW: bool = false;
 }

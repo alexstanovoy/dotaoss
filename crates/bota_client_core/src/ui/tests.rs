@@ -2017,13 +2017,13 @@ fn dismember_double_tap_shard_legality_and_area_of_widening() {
             vec![hero.clone(), ally.clone()],
             vec![s0, seat1.clone()],
         );
-        let ctx = OrderContext {
-            view: &view,
-            player: &view.players[0],
+        let ctx = OrderContext::new(
+            &view,
+            &view.players[0],
             map,
-            catalogue: bota_core::Catalogue::FULL,
-            cheats: false,
-        };
+            bota_core::Catalogue::FULL,
+            false,
+        );
         assert_eq!(ctx.check(None, cast_ally, false), expected, "{upgrades:?}");
     }
 }
@@ -4219,13 +4219,13 @@ fn a_backpacked_banner_is_usable_and_ordinary_items_stay_inactive() {
 
         let view = app.view().expect("the current snapshot");
         let hero = view.unit(hero_id).expect("the hero on the map");
-        let context = OrderContext {
+        let context = OrderContext::new(
             view,
-            player: &view.players[0],
-            map: bota_core::map_of(bota_proto::MapId(1)),
-            catalogue: bota_core::Catalogue::FULL,
-            cheats: false,
-        };
+            &view.players[0],
+            bota_core::map_of(bota_proto::MapId(1)),
+            bota_core::Catalogue::FULL,
+            false,
+        );
         let order = order_for(Slot::Item(slot), Target::Pos(hero.pos));
         let verdict = if expected.is_some() {
             Verdict::Legal

@@ -30,9 +30,10 @@
 //! #     ..Default::default()
 //! # };
 //! // Use the seat's received view and the match's public map/catalogue parameters.
-//! let check = |view: &WorldView| OrderContext {
-//!     view, player: &player, map: map_of(MapId(2)), catalogue: Catalogue::FULL, cheats: false,
-//! }.check(None, Order::Glyph, false);
+//! let check = |view: &WorldView| {
+//!     OrderContext::new(view, &player, map_of(MapId(2)), Catalogue::FULL, false)
+//!         .check(None, Order::Glyph, false)
+//! };
 //! assert_eq!(check(&view), Verdict::Legal);
 //! view.glyphs[0].ready_after = Some(1);
 //! assert_eq!(check(&view), Verdict::Illegal(RejectReason::OnCooldown));
@@ -185,15 +186,38 @@ fn command_control(body: &UnitView, order: Order) -> Verdict {
     }
 }
 
-/// A seat's filtered snapshot and the match's public rules. Sequence scans are capped at
-/// wire limits, all slot reads are checked, and no query allocates. Use coherent snapshots
-/// from a [`crate::ClientSession`]; malformed or withheld information yields Unknown.
+/// A seat's filtered snapshot and the match's public rules. Structural bounds and handle
+/// ordering are checked once in [`Self::new`], entity lookups binary-search sorted slices,
+/// all slot reads are checked, and no query allocates. Use coherent snapshots from a
+/// [`crate::ClientSession`]; malformed or withheld information yields Unknown.
 pub struct OrderContext<'a> {
     pub view: &'a WorldView,
     pub player: &'a PlayerView,
     pub map: &'a MapDef,
     pub catalogue: Catalogue,
     pub cheats: bool,
+    bounded: bool,
+}
+
+impl<'a> OrderContext<'a> {
+    /// Builds an order legality context, validating snapshot bounds and handle ordering once.
+    pub fn new(
+        view: &'a WorldView,
+        player: &'a PlayerView,
+        map: &'a MapDef,
+        catalogue: Catalogue,
+        cheats: bool,
+    ) -> Self {
+        let bounded = check_bounded(view, player);
+        Self {
+            view,
+            player,
+            map,
+            catalogue,
+            cheats,
+            bounded,
+        }
+    }
 }
 
 impl OrderContext<'_> {
@@ -204,7 +228,7 @@ impl OrderContext<'_> {
     /// charges of Scan, so its verdict here is always Unknown(HiddenState): the restated fact
     /// does ([`scan_legality`]).
     pub fn check(&self, unit: Option<EntityId>, order: Order, queue: bool) -> Verdict {
-        if !self.bounded() {
+        if !self.bounded {
             return Verdict::Unknown(UnknownReason::MalformedView);
         }
         self.check_bounded(unit, order, queue)
@@ -310,63 +334,47 @@ impl OrderContext<'_> {
     }
 
     pub(super) fn bounded(&self) -> bool {
-        use bota_proto::limits::*;
-        self.view.units.len() <= MAX_VIEW_UNITS
-            && self.view.players.len() <= MAX_SEATS
-            && self.view.loot.len() <= MAX_SNAPSHOT_LOOT
-            && self.view.runes.len() <= MAX_SNAPSHOT_RUNES
-            && self.view.glyphs.len() <= MAX_SEATS
-            && self.view.talents.len() <= MAX_SEATS
-            && self.view.stock.len() <= MAX_VIEW_STOCK
-            && self
-                .player
-                .stash
-                .as_ref()
-                .is_none_or(|stash| stash.len() <= STASH_SLOTS)
-            && self.player.kit.as_ref().is_none_or(|kit| {
-                kit.items.len() <= HERO_ITEM_SLOTS && kit.abilities.len() <= MAX_ABILITY_SLOTS
-            })
-            && self
-                .player
-                .courier_bag
-                .as_ref()
-                .is_none_or(|bag| bag.len() <= COURIER_ITEM_SLOTS)
-            && self
-                .view
-                .units
-                .windows(2)
-                .all(|pair| pair[0].id < pair[1].id)
-            && self.view.units.iter().all(|unit| {
-                unit.abilities.len() <= MAX_ABILITY_SLOTS
-                    && unit.items.len() <= HERO_ITEM_SLOTS
-                    && unit.effects.len() <= MAX_EFFECTS_PER_UNIT
-                    && unit.queue.len() <= MAX_QUEUED_ORDERS
-                    && [unit.pos.x.raw, unit.pos.y.raw, unit.bound.raw]
-                        .into_iter()
-                        .all(|raw| {
-                            (0..=Fixed::from_int(bota_core::rules::MAP_SIZE).raw).contains(&raw)
-                        })
-            })
+        self.bounded
     }
 
-    fn unit(&self, id: EntityId) -> Option<&UnitView> {
+    pub(super) fn unit(&self, id: EntityId) -> Option<&UnitView> {
         self.view.unit(id)
     }
 
-    fn seen(&self, id: EntityId) -> bool {
-        self.unit(id).is_some()
-            || self
-                .view
-                .loot
-                .iter()
-                .take(bota_proto::limits::MAX_SNAPSHOT_LOOT)
-                .any(|loot| loot.id == id)
-            || self
-                .view
-                .runes
-                .iter()
-                .take(bota_proto::limits::MAX_SNAPSHOT_RUNES)
-                .any(|rune| rune.id == id)
+    pub(super) fn loot(&self, id: EntityId) -> Option<&LootView> {
+        let index = self
+            .view
+            .loot
+            .binary_search_by_key(&id, |loot| loot.id)
+            .ok()?;
+        self.view.loot.get(index)
+    }
+
+    pub(super) fn rune(&self, id: EntityId) -> Option<&RuneView> {
+        let index = self
+            .view
+            .runes
+            .binary_search_by_key(&id, |rune| rune.id)
+            .ok()?;
+        self.view.runes.get(index)
+    }
+
+    pub(super) fn seen(&self, id: EntityId) -> bool {
+        self.unit(id).is_some() || self.loot(id).is_some() || self.rune(id).is_some()
+    }
+
+    fn learn(&self, body: &UnitView, slot: AbilitySlot) -> Verdict {
+        let Some(ability) = body.abilities.get(usize::from(slot.0)) else {
+            return Verdict::Illegal(RejectReason::EmptySlot);
+        };
+        if readiness::illusion(body) {
+            return Verdict::Illegal(RejectReason::CannotLearn);
+        }
+        match ability.learnable {
+            Some(true) => Verdict::Legal,
+            Some(false) => Verdict::Illegal(RejectReason::CannotLearn),
+            None => Verdict::Unknown(UnknownReason::HiddenState),
+        }
     }
 
     fn body_order(&self, body: &UnitView, order: Order) -> Verdict {
@@ -387,7 +395,7 @@ impl OrderContext<'_> {
             Order::MoveDirection { .. } => {
                 Verdict::from_check(!observed_control(body).taunted, RejectReason::Disabled)
             }
-            Order::Learn { .. } => Verdict::Legal,
+            Order::Learn { slot } => self.learn(body, slot),
             Order::Cast { slot, target } => self.cast(body, slot, target),
             Order::Use { slot, target } => self.use_item(body, slot, target),
             Order::Put { slot, target } => self.put(body, slot, target),
@@ -723,7 +731,7 @@ impl OrderContext<'_> {
         if !enabled {
             return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
         }
-        if !self.bounded() {
+        if !self.bounded {
             return Verdict::Unknown(UnknownReason::MalformedView);
         }
         if self
@@ -1117,9 +1125,45 @@ impl OrderContext<'_> {
     }
 }
 
+fn check_bounded(view: &WorldView, player: &PlayerView) -> bool {
+    use bota_proto::limits::*;
+    view.units.len() <= MAX_VIEW_UNITS
+        && view.players.len() <= MAX_SEATS
+        && view.loot.len() <= MAX_SNAPSHOT_LOOT
+        && view.runes.len() <= MAX_SNAPSHOT_RUNES
+        && view.glyphs.len() <= MAX_SEATS
+        && view.talents.len() <= MAX_SEATS
+        && view.stock.len() <= MAX_VIEW_STOCK
+        && player
+            .stash
+            .as_ref()
+            .is_none_or(|stash| stash.len() <= STASH_SLOTS)
+        && player.kit.as_ref().is_none_or(|kit| {
+            kit.items.len() <= HERO_ITEM_SLOTS && kit.abilities.len() <= MAX_ABILITY_SLOTS
+        })
+        && player
+            .courier_bag
+            .as_ref()
+            .is_none_or(|bag| bag.len() <= COURIER_ITEM_SLOTS)
+        && view.units.windows(2).all(|pair| pair[0].id < pair[1].id)
+        && view.loot.windows(2).all(|pair| pair[0].id < pair[1].id)
+        && view.runes.windows(2).all(|pair| pair[0].id < pair[1].id)
+        && view.units.iter().all(|unit| {
+            unit.abilities.len() <= MAX_ABILITY_SLOTS
+                && unit.items.len() <= HERO_ITEM_SLOTS
+                && unit.effects.len() <= MAX_EFFECTS_PER_UNIT
+                && unit.queue.len() <= MAX_QUEUED_ORDERS
+                && [unit.pos.x.raw, unit.pos.y.raw, unit.bound.raw]
+                    .into_iter()
+                    .all(|raw| (0..=Fixed::from_int(bota_core::rules::MAP_SIZE).raw).contains(&raw))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::order_legality::pseudo_queue::tests::dummy_body;
+
     #[test]
     fn order_legality_a_proven_refusal_wins_over_uncertainty_in_either_order() {
         let unknown = Verdict::Unknown(UnknownReason::QueueState);
@@ -1128,5 +1172,135 @@ mod tests {
         assert_eq!(illegal.and(unknown), illegal);
         assert_eq!(unknown.and(Verdict::Legal), unknown);
         assert_eq!(Verdict::Legal.and(unknown), unknown);
+    }
+
+    fn sample_ability_slot(
+        id: AbilityId,
+        level: u8,
+        max_level: u8,
+        passive: bool,
+        learnable: Option<bool>,
+    ) -> AbilityView {
+        AbilityView {
+            id,
+            level,
+            max_level,
+            cooldown_left: 0,
+            mana_cost: 50,
+            range: 200,
+            aim: Aim::Own,
+            passive,
+            on: false,
+            can_level: false,
+            learnable,
+            charges: 0,
+            charge_restore_left: 0,
+        }
+    }
+
+    fn sample_learn_player(unit: EntityId) -> PlayerView {
+        PlayerView {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::SHADOW_FIEND,
+            unit: Some(unit),
+            level: 1,
+            xp: 0,
+            gold: Some(600),
+            stash: Some(vec![None; 6]),
+            kit: None,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
+            last_hits: 0,
+            denies: 0,
+            respawn_left: 0,
+            creep_score: None,
+            seen_at: Some(1),
+            backpack: None,
+            bought_back_at: None,
+            buyback: None,
+            upgrades: None,
+            scepter_active: None,
+            current_net_worth: None,
+            courier_bag: None,
+        }
+    }
+
+    #[test]
+    fn learn_order_validates_slot_bounds_and_learnable_state() {
+        let mut hero = dummy_body(300, false);
+        hero.abilities = vec![
+            sample_ability_slot(AbilityId::RAZE_NEAR, 0, 4, false, Some(true)),
+            sample_ability_slot(AbilityId::NECROMASTERY, 4, 4, true, Some(false)),
+            sample_ability_slot(AbilityId::REQUIEM, 0, 3, false, None),
+        ];
+        let player = sample_learn_player(hero.id);
+        let view = WorldView {
+            tick: 1,
+            viewer: Some(Team::Radiant),
+            units: vec![hero],
+            players: vec![player.clone()],
+            ..Default::default()
+        };
+        let ctx = OrderContext::new(
+            &view,
+            &player,
+            bota_core::map_of(MapId(2)),
+            Catalogue::FULL,
+            false,
+        );
+        let check = |slot| {
+            ctx.check(
+                None,
+                Order::Learn {
+                    slot: AbilitySlot(slot),
+                },
+                false,
+            )
+        };
+        assert_eq!(check(0), Verdict::Legal);
+        assert_eq!(check(1), Verdict::Illegal(RejectReason::CannotLearn));
+        assert_eq!(check(2), Verdict::Unknown(UnknownReason::HiddenState));
+        assert_eq!(check(5), Verdict::Illegal(RejectReason::EmptySlot));
+    }
+
+    #[test]
+    fn ability_readiness_checks_root_only_for_root_sensitive_casts() {
+        let root_blocked = bota_core::ABILITIES
+            .iter()
+            .find(|def| def.root_disables && !def.passive && !def.hidden)
+            .expect("root-disabled ability");
+        let unblocked = bota_core::ABILITIES
+            .iter()
+            .find(|def| {
+                !def.root_disables && !def.passive && !def.hidden && !def.hidden_caster_control()
+            })
+            .expect("non-root-disabled ability");
+        let mut unit = dummy_body(500, false);
+        let ability = AbilityView {
+            id: root_blocked.id,
+            level: 1,
+            max_level: root_blocked.max_level,
+            cooldown_left: 0,
+            mana_cost: 50,
+            range: 1000,
+            aim: root_blocked.aim,
+            passive: false,
+            on: false,
+            can_level: false,
+            learnable: Some(false),
+            charges: 0,
+            charge_restore_left: 0,
+        };
+        let mut free_ability = ability;
+        free_ability.id = unblocked.id;
+        assert_eq!(ability_readiness(&unit, &ability), Verdict::Legal);
+        unit.statuses.bits |= StatusFlags::ROOTED;
+        assert_eq!(ability_readiness(&unit, &free_ability), Verdict::Legal);
+        assert_eq!(
+            ability_readiness(&unit, &ability),
+            Verdict::Illegal(RejectReason::Disabled)
+        );
     }
 }

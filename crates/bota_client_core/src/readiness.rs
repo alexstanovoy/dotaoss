@@ -71,6 +71,14 @@ pub struct LocalWaitsSnapshot {
 
 const _: () = assert!(std::mem::size_of::<LocalWaitsSnapshot>() <= 64);
 
+const fn wait_slot(body: ControlledUnit) -> Option<usize> {
+    match body {
+        ControlledUnit::Hero => Some(0),
+        ControlledUnit::Courier => Some(1),
+        ControlledUnit::Unit(_) => None,
+    }
+}
+
 impl LocalWaitsSnapshot {
     pub fn mute_left(&self, body: ControlledUnit, slot: ItemSlot, now: u32) -> Option<u32> {
         if body != ControlledUnit::Hero {
@@ -88,7 +96,8 @@ impl LocalWaitsSnapshot {
         now: u32,
         latency: OrderLatency,
     ) -> Option<u32> {
-        shared_left(self.shared_given[body.index()], item, now, latency)
+        let given = wait_slot(body).and_then(|idx| self.shared_given[idx]);
+        shared_left(given, item, now, latency)
     }
 }
 
@@ -237,8 +246,10 @@ impl LocalWaits {
     /// Starts the wait the order with `sequence`, given on the snapshot of
     /// `given_tick`, put on `body`.
     pub(crate) fn start(&mut self, body: ControlledUnit, sequence: u32, given_tick: u32) {
-        self.journals[body.index()].push(sequence, given_tick);
-        self.changed();
+        if let Some(idx) = wait_slot(body) {
+            self.journals[idx].push(sequence, given_tick);
+            self.changed();
+        }
     }
 
     /// Starts the mutes the swap `issued` with `sequence` puts on the hero's
@@ -357,7 +368,8 @@ impl LocalWaits {
         now: u32,
         latency: OrderLatency,
     ) -> Option<u32> {
-        shared_left(self.journals[body.index()].current(), item, now, latency)
+        let given = wait_slot(body).and_then(|idx| self.journals[idx].current());
+        shared_left(given, item, now, latency)
     }
 }
 
@@ -369,10 +381,12 @@ pub(crate) fn wait_started_by(
     let Order::Use { slot, .. } = issued.order else {
         return None;
     };
-    let body = ControlledUnit::of(issued.unit);
-    let unit = match body {
-        ControlledUnit::Hero => session.own_hero()?,
-        ControlledUnit::Courier => session.own_courier()?,
+    let (body, unit) = match issued.unit {
+        None => (ControlledUnit::Hero, session.own_hero()?),
+        Some(id) => (
+            ControlledUnit::Courier,
+            session.own_courier().filter(|courier| courier.id == id)?,
+        ),
     };
     shared_wait(item_in(unit, slot)?.id).map(|_| body)
 }

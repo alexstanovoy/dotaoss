@@ -43,6 +43,7 @@ pub use tracks::{
     VelocityEstimate,
 };
 pub(crate) use validate::lobby as validate_lobby;
+pub use validate::validate_snapshot;
 
 use crate::chat::{Hearer, heard_fits};
 use crate::handshake::{Seated, check_match};
@@ -436,15 +437,13 @@ impl ClientSession {
         if self.owner.is_none() || self.current.is_none() {
             return Ok(Vec::new());
         }
-        let hero_down = self.own_hero().is_none();
-        let standing = self.ledger.standing_orders();
-        standing
+        let live: Vec<IssuedOrder> = self
+            .ledger
+            .standing_orders()
             .into_iter()
-            .filter(|order| {
-                !(hero_down && order.unit.is_none() && bota_core::order_needs_body(order.order))
-            })
-            .map(|order| self.issue(order))
-            .collect()
+            .filter(|order| crate::orders::body_alive(self, order.unit))
+            .collect();
+        live.into_iter().map(|order| self.issue(order)).collect()
     }
 
     /// Clears team-scoped caches when the snapshot's viewer changes (spectator eyes or replay POV).
@@ -469,27 +468,43 @@ impl ClientSession {
     }
 
     /// Folds one snapshot in, moving it into the session.
-    ///
-    /// The fold runs in this order, which the observer's hooks sit in: the
-    /// stream check, validation, `prepare` and the checks again of what it
-    /// left, the position check, `before_snapshot`, the events of each
-    /// skipped tick (`on_events`, then folded), the entities, the remembered bodies, projectiles and loot,
-    /// the body-change check on the request ledger, the swap of current and
-    /// previous view, and `after_snapshot`.
     pub fn ingest_snapshot<O: Observer>(
         &mut self,
-        mut view: WorldView,
+        view: WorldView,
+        obs: &mut O,
+    ) -> Result<Ingested, IngestError<O::Error>> {
+        self.ingest_shared_snapshot(Arc::new(view), obs)
+    }
+
+    /// Folds a shared [`Arc<WorldView>`] snapshot in without deep-cloning when `O::MODIFIES_VIEW`
+    /// is `false` (such as `()`).
+    ///
+    /// The fold runs in a fixed order:
+    /// 1. Validates the incoming snapshot; when `O::MODIFIES_VIEW` is `true`, calls
+    ///    [`Observer::prepare`] on a mutable copy and re-validates reshaped bounds and sorting;
+    ///    when `false`, [`Observer::prepare`] is skipped without cloning the [`Arc`].
+    /// 2. Resets team-scoped caches if `viewer` changed, then checks position deltas.
+    /// 3. Calls [`Observer::before_snapshot`] while [`Self::current`] still holds the previous view.
+    /// 4. Delivers each `skipped_ticks` batch to [`Observer::on_events`] (`EventSource::Skipped`).
+    /// 5. Folds tracks, memory, missiles, waits, and item uses, then updates [`Self::current`].
+    /// 6. Calls [`Observer::after_snapshot`] with [`Self::current`] pointing to the new snapshot.
+    pub fn ingest_shared_snapshot<O: Observer>(
+        &mut self,
+        mut view: Arc<WorldView>,
         obs: &mut O,
     ) -> Result<Ingested, IngestError<O::Error>> {
         self.check_snapshot_pending()?;
         validate::snapshot(&self.expectations(), &view)?;
-        let tick = view.tick;
-        obs.prepare(&mut view).map_err(IngestError::Observer)?;
-        if view.tick != tick {
-            return Err(SessionError::Stream("an observer changed the snapshot's tick").into());
+        if O::MODIFIES_VIEW {
+            let tick = view.tick;
+            obs.prepare(Arc::make_mut(&mut view))
+                .map_err(IngestError::Observer)?;
+            if view.tick != tick {
+                return Err(SessionError::Stream("an observer changed the snapshot's tick").into());
+            }
+            validate::reshaped(&self.expectations(), &view)?;
         }
-        validate::reshaped(&self.expectations(), &view)?;
-        self.fold_validated_snapshot(Arc::new(view), obs)
+        self.fold_validated_snapshot(view, obs)
     }
 
     /// Folds an immutable in-process team projection. The seat's stream and own-state checks
@@ -503,7 +518,6 @@ impl ClientSession {
         if !Arc::ptr_eq(&self.statics, &shared.statics) {
             return Err(SessionError::Stream("shared view belongs to another match"));
         }
-        self.stream.without_snapshot = 0;
         self.check_snapshot_pending()?;
         validate::shared_seat(&self.expectations(), &shared.view)?;
         self.fold_validated_snapshot(Arc::clone(&shared.view), &mut ())
@@ -539,6 +553,13 @@ impl ClientSession {
                 .map_err(IngestError::Observer)?;
             self.record_events(skipped.tick, &skipped.events);
         }
+        let res = self.finish_snapshot_fold(view);
+        obs.after_snapshot(self).map_err(IngestError::Observer)?;
+        Ok(res)
+    }
+
+    fn finish_snapshot_fold(&mut self, view: Arc<WorldView>) -> Ingested {
+        self.stream.without_snapshot = 0;
         let body_before = self.own_body();
         self.fold_snapshot(&view);
         let tick = view.tick;
@@ -546,7 +567,9 @@ impl ClientSession {
             .skipped_ticks
             .saturating_add(u32::try_from(view.skipped_ticks.len()).unwrap_or(u32::MAX));
         self.previous = self.current.replace(view);
-        self.item_uses.bind(self.item_bodies());
+        let bodies = self.item_bodies();
+        self.item_uses.bind(bodies);
+        self.ledger.bind_hero(bodies[0]);
         let body_changed = self.owner.is_some() && body_before != self.own_body();
         if body_changed {
             self.ledger.clear(None);
@@ -567,12 +590,11 @@ impl ClientSession {
         let context = crate::readiness::backpack_context(self);
         self.waits.synchronize(tick, &context);
         let ack = self.settle_stream(tick);
-        obs.after_snapshot(self).map_err(IngestError::Observer)?;
-        Ok(Ingested::Snapshot {
+        Ingested::Snapshot {
             tick,
             body_changed,
             ack,
-        })
+        }
     }
 
     /// Folds one tick's events in.
@@ -690,16 +712,13 @@ impl ClientSession {
             || chat
             || matches!(
                 msg,
-                ServerMsg::Ping
+                ServerMsg::Snapshot { .. }
+                    | ServerMsg::Ping
                     | ServerMsg::Echo { .. }
                     | ServerMsg::OrderReceived { .. }
                     | ServerMsg::PauseChanged { .. }
             )
         {
-            return Ok(());
-        }
-        if matches!(msg, ServerMsg::Snapshot { .. }) {
-            self.stream.without_snapshot = 0;
             return Ok(());
         }
         self.stream.without_snapshot = self.stream.without_snapshot.saturating_add(1);
@@ -873,10 +892,22 @@ impl ClientSession {
         self.current.as_deref()
     }
 
+    /// Shared handle to the latest folded snapshot.
+    #[inline]
+    pub fn current_arc(&self) -> Option<&Arc<WorldView>> {
+        self.current.as_ref()
+    }
+
     /// The snapshot before the latest.
     #[inline]
     pub fn previous(&self) -> Option<&WorldView> {
         self.previous.as_deref()
+    }
+
+    /// Shared handle to the snapshot before the latest.
+    #[inline]
+    pub fn previous_arc(&self) -> Option<&Arc<WorldView>> {
+        self.previous.as_ref()
     }
 
     /// Own scoreboard row from the current snapshot.
@@ -1123,13 +1154,13 @@ impl ClientSession {
             );
         };
         let neutral = self.neutral.item_view(slot, view.tick);
-        crate::order_legality::OrderContext {
+        crate::order_legality::OrderContext::new(
             view,
             player,
-            map: map_of(self.statics.metadata().map),
-            catalogue: self.statics.catalogue(),
-            cheats: self.statics.metadata().cheats,
-        }
+            map_of(self.statics.metadata().map),
+            self.statics.catalogue(),
+            self.statics.metadata().cheats,
+        )
         .check_use_neutral(enabled, None, neutral.as_ref(), target, false)
     }
 
@@ -1163,5 +1194,260 @@ impl ClientSession {
             artifact,
             enchantment,
         )
+    }
+}
+
+#[cfg(test)]
+mod shared_and_resume_tests {
+    use super::*;
+    use crate::order_legality::pseudo_queue::PseudoQueue;
+    use bota_proto::{
+        Angle, Attributes, CastView, EntityId, Fixed, HeroId, MapId, MatchInfo, ObjectiveSet,
+        Order, Pick, PlayerView, RuneSet, SlotId, StatusFlags, Target, Team, TickMode, UnitKind,
+        UnitView, Vec2, WorldView,
+    };
+
+    fn test_statics() -> Arc<MatchStatic> {
+        let info = MatchInfo {
+            match_id: 1,
+            map: MapId(2),
+            tick_rate: 30,
+            pregame_ticks: 0,
+            trees: Vec::new(),
+            terrain_cells: 128,
+            terrain_rle: vec![(16384, 0x80)],
+            opaque_cells: Vec::new(),
+            mode: TickMode::Lockstep,
+            picks: vec![Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::PUDGE,
+            }],
+            shop: Vec::new(),
+            fountains: [Vec2::ZERO; 2],
+            shop_range: 0,
+            secret_shops: Vec::new(),
+            universal_shop: false,
+            neutral_items: false,
+            cheats: false,
+            objectives: ObjectiveSet::NONE,
+            runes: RuneSet::NONE,
+            catalogue: bota_core::Catalogue::FULL.prefix(),
+        };
+        MatchStatic::new(&info).expect("statics")
+    }
+
+    fn unit_row(idx: u32, kind: UnitKind, hp: i32) -> UnitView {
+        UnitView {
+            id: EntityId { idx, generation: 1 },
+            kind,
+            team: Team::Radiant,
+            pos: Vec2::from_ints(500, 500),
+            facing: Angle::default(),
+            hp,
+            max_hp: 600,
+            mana: 300,
+            max_mana: 300,
+            move_speed: Fixed::from_int(300),
+            attack_damage: 50,
+            attack_damage_min: 50,
+            attack_damage_max: 50,
+            hp_regen: Fixed::ZERO,
+            mana_regen: Fixed::ZERO,
+            attack_range: Fixed::from_int(150),
+            attack_time: 1700,
+            attack_point: 300,
+            attack_speed: 100,
+            attack_speed_fraction: 0,
+            armor: Fixed::ZERO,
+            magic_resist: Fixed::ZERO,
+            status_resist: Fixed::ZERO,
+            evasion: Fixed::ZERO,
+            collision: Fixed::from_int(24),
+            bound: Fixed::from_int(24),
+            vision_radius: Fixed::from_int(1800),
+            true_sight_radius: Fixed::ZERO,
+            statuses: StatusFlags::default(),
+            attributes: Attributes::ZERO,
+            primary: None,
+            hero: (kind == UnitKind::Hero).then_some(HeroId::PUDGE),
+            owner: Some(SlotId(0)),
+            level: 1,
+            abilities: Vec::new(),
+            items: Vec::new(),
+            effects: Vec::new(),
+            town_portal: None,
+            neutral: None,
+            cast: None,
+            queue: Vec::new(),
+            seen_by: None,
+            hit_health: None,
+            vision_grant: None,
+            cast_rates: None,
+            gathering: None,
+            lit_for: None,
+            forced: None,
+            channel: None,
+            creep_tier: None,
+            action_phase: None,
+            ability_layout_epoch: 0,
+            active_item: None,
+        }
+    }
+
+    fn view_at(tick: u32, units: Vec<UnitView>) -> WorldView {
+        let hero_id = EntityId {
+            idx: 1,
+            generation: 1,
+        };
+        WorldView {
+            tick,
+            viewer: Some(Team::Radiant),
+            units,
+            players: vec![PlayerView {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::PUDGE,
+                unit: Some(hero_id),
+                level: 1,
+                xp: 0,
+                gold: Some(600),
+                stash: Some(vec![None; 6]),
+                kit: None,
+                kills: 0,
+                deaths: 0,
+                assists: 0,
+                last_hits: 0,
+                denies: 0,
+                respawn_left: 0,
+                creep_score: None,
+                seen_at: Some(tick),
+                backpack: None,
+                bought_back_at: None,
+                buyback: None,
+                upgrades: None,
+                scepter_active: None,
+                current_net_worth: None,
+                courier_bag: None,
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn ingest_shared_snapshot_with_unit_observer_preserves_arc_pointer() {
+        let mut session =
+            ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
+                .expect("seat");
+        let shared = Arc::new(view_at(1, vec![unit_row(1, UnitKind::Hero, 600)]));
+        session
+            .ingest_shared_snapshot(Arc::clone(&shared), &mut ())
+            .expect("ingest shared");
+        assert!(Arc::ptr_eq(
+            &shared,
+            session.current_arc().expect("current")
+        ));
+    }
+
+    #[test]
+    fn shared_snapshots_reset_the_rejection_stream_budget() {
+        let mut session =
+            ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
+                .expect("seat");
+        let hero = unit_row(1, UnitKind::Hero, 600);
+        for tick in 1..=5_000 {
+            session
+                .ingest(
+                    ServerMsg::OrderRejected {
+                        seq: tick,
+                        reason: RejectReason::Disabled,
+                    },
+                    &mut (),
+                )
+                .expect("the previous shared snapshot reset the message budget");
+            session
+                .ingest_shared_snapshot(Arc::new(view_at(tick, vec![hero.clone()])), &mut ())
+                .expect("shared snapshot");
+            session.ingest_events(tick, &[], &mut ()).expect("events");
+        }
+    }
+
+    #[test]
+    fn resume_omits_standing_orders_of_dead_or_missing_summons() {
+        let mut session =
+            ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
+                .expect("seat");
+        let hero = unit_row(1, UnitKind::Hero, 600);
+        let live_summon = unit_row(2, UnitKind::CreepNeutral, 400);
+        let doomed_summon = unit_row(3, UnitKind::CreepNeutral, 400);
+        session
+            .ingest_snapshot(
+                view_at(
+                    1,
+                    vec![hero.clone(), live_summon.clone(), doomed_summon.clone()],
+                ),
+                &mut (),
+            )
+            .expect("snap 1");
+        session.ingest_events(1, &[], &mut ()).expect("events 1");
+        let mv = Order::Move {
+            target: Target::Pos(Vec2::from_ints(700, 700)),
+        };
+        session.issue(IssuedOrder::hero(mv)).expect("hero move");
+        session
+            .issue(IssuedOrder {
+                unit: Some(live_summon.id),
+                order: mv,
+                queue: false,
+            })
+            .expect("live summon move");
+        session
+            .issue(IssuedOrder {
+                unit: Some(doomed_summon.id),
+                order: mv,
+                queue: false,
+            })
+            .expect("doomed summon move");
+        session
+            .ingest_snapshot(view_at(2, vec![hero, live_summon.clone()]), &mut ())
+            .expect("snap 2 without doomed summon");
+        session.ingest_events(2, &[], &mut ()).expect("events 2");
+        let resumed = session.resume().expect("resume");
+        let units: Vec<Option<EntityId>> = resumed.iter().map(|o| o.unit).collect();
+        assert_eq!(units, vec![None, Some(live_summon.id)]);
+    }
+
+    #[test]
+    fn ledger_and_pseudo_queue_normalize_explicit_hero_id_to_primary_hero() {
+        let mut hero = unit_row(1, UnitKind::Hero, 600);
+        hero.statuses.bits |= StatusFlags::CASTING;
+        hero.cast = Some(CastView {
+            ability: Some(bota_proto::AbilityId::MEAT_HOOK),
+            goes_off_in: 10,
+        });
+        let first = IssuedOrder::hero(Order::Move {
+            target: Target::Pos(Vec2::from_ints(600, 600)),
+        });
+        let explicit = IssuedOrder {
+            unit: Some(hero.id),
+            order: Order::Move {
+                target: Target::Pos(Vec2::from_ints(800, 800)),
+            },
+            queue: false,
+        };
+        let mut ledger = OrderLedger::default();
+        ledger.bind_hero(Some(hero.id));
+        ledger.record(1, first, false).unwrap();
+        ledger.record(2, explicit, false).unwrap();
+        assert_eq!(ledger.standing(None).unwrap().0, 2);
+        assert_eq!(ledger.standing(Some(hero.id)).unwrap().0, 2);
+        assert_eq!(ledger.standing_orders().len(), 1);
+
+        let mut pq = PseudoQueue::default();
+        pq.observe(Some(&hero), None);
+        pq.give(1, first, 1, &hero);
+        pq.give(2, explicit, 2, &hero);
+        assert_eq!(pq.owed_for(None), pq.owed_for(Some(hero.id)));
+        assert!(pq.waits(2));
     }
 }

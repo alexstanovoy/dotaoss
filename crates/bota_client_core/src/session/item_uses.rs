@@ -1,5 +1,5 @@
 //! Retained application and refusal facts for the seat's two controlled bodies.
-use crate::orders::{ControlledUnit, IssuedOrder};
+use crate::orders::IssuedOrder;
 use bota_proto::{EntityId, EventKind, ItemId, Order, RejectReason};
 
 /// The latest received item application by one controlled body.
@@ -45,10 +45,9 @@ impl ItemUses {
         }
     }
     pub fn record(&mut self, sequence: u32, seen: u32, issued: IssuedOrder, source: EntityId) {
-        let index = ControlledUnit::of(issued.unit).index();
-        if self.bodies[index] != Some(source) {
+        let Some(index) = self.bodies.iter().position(|&body| body == Some(source)) else {
             return;
-        }
+        };
         self.requests[index] = Some(Request {
             sequence,
             source,

@@ -157,20 +157,8 @@ macro_rules! modifier_flags {
             $(pub const $name: Self = Self(1 << $bit);)+
         }
 
-        const _: () = assert_distinct_bits(&[$(ModFlags::$name.0),+]);
+        const _: () = crate::assert_distinct_bits(&[$(ModFlags::$name.0),+]);
     };
-}
-
-const fn assert_distinct_bits(bits: &[u32]) {
-    let mut seen = 0;
-    let mut index = 0;
-    while index < bits.len() {
-        let bit = bits[index];
-        assert!(bit.is_power_of_two());
-        assert!(seen & bit == 0);
-        seen |= bit;
-        index += 1;
-    }
 }
 
 modifier_flags! {

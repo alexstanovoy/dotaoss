@@ -2,8 +2,8 @@
 //! tell of them.
 
 use bota_proto::{
-    AbilityId, AggroView, DamageKind, EntityId, EventKind, SlotId, StatusFlags, Talents, Team,
-    UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, AggroView, DamageKind, EffectId, EntityId, EventKind, SlotId, StatusFlags, Talents,
+    Team, UnitKind, UnitView, Vec2, WorldView,
 };
 
 use crate::limits::MAX_TRACKED_ENTITIES;
@@ -170,6 +170,8 @@ pub(crate) struct Tracks {
     entities: Vec<EntityTrack>,
     /// Indices of the snapshot's units not tracked yet; empty between snapshots.
     fresh: Vec<usize>,
+    /// Last primary hero entity told on this seat's scoreboard row.
+    own_hero: Option<EntityId>,
 }
 
 impl Tracks {
@@ -292,6 +294,10 @@ impl Tracks {
 
     fn remove_replaced_own_bodies(&mut self, view: &WorldView, owner: Owner) {
         let own_hero = view.player(owner.slot).and_then(|player| player.unit);
+        let previous_own_hero = self.own_hero;
+        if own_hero.is_some() {
+            self.own_hero = own_hero;
+        }
         let own_courier = view
             .units
             .iter()
@@ -302,7 +308,21 @@ impl Tracks {
                 return true;
             }
             match track.unit.kind {
-                UnitKind::Hero => own_hero.is_none_or(|id| id == track.id),
+                UnitKind::Hero => {
+                    let is_illusion = track
+                        .unit
+                        .effects
+                        .iter()
+                        .any(|effect| effect.id == EffectId::ILLUSION);
+                    if is_illusion {
+                        return true;
+                    }
+                    match own_hero {
+                        Some(current) if current == track.id => true,
+                        Some(_) => previous_own_hero.is_some_and(|prev| prev != track.id),
+                        None => true,
+                    }
+                }
                 UnitKind::Courier => own_courier.is_none_or(|id| id == track.id),
                 _ => true,
             }
@@ -638,4 +658,249 @@ pub(crate) fn copy_unit_view(target: &mut UnitView, source: &UnitView) {
         queue,
         ..*source
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bota_proto::{Angle, Attributes, EffectId, EffectView, Fixed, HeroId, PlayerView, Vec2};
+
+    fn illusion_effect() -> EffectView {
+        EffectView {
+            id: EffectId::ILLUSION,
+            ticks_left: Some(300),
+            stacks: None,
+            caster: None,
+            inflictor: None,
+            ticks_total: Some(300),
+        }
+    }
+
+    fn sample_hero(
+        id: u32,
+        slot: SlotId,
+        team: Team,
+        pos: Vec2,
+        hp: i32,
+        illusion: bool,
+    ) -> UnitView {
+        UnitView {
+            id: EntityId {
+                idx: id,
+                generation: 1,
+            },
+            kind: UnitKind::Hero,
+            team,
+            pos,
+            facing: Angle::default(),
+            hp,
+            max_hp: 600,
+            mana: 300,
+            max_mana: 300,
+            move_speed: Fixed::from_int(300),
+            attack_damage: 50,
+            attack_damage_min: 50,
+            attack_damage_max: 50,
+            hp_regen: Fixed::ZERO,
+            mana_regen: Fixed::ZERO,
+            attack_range: Fixed::from_int(150),
+            attack_time: 1700,
+            attack_point: 300,
+            attack_speed: 100,
+            attack_speed_fraction: 0,
+            armor: Fixed::ZERO,
+            magic_resist: Fixed::ZERO,
+            status_resist: Fixed::ZERO,
+            evasion: Fixed::ZERO,
+            collision: Fixed::from_int(24),
+            bound: Fixed::from_int(24),
+            vision_radius: Fixed::from_int(1800),
+            true_sight_radius: Fixed::ZERO,
+            statuses: StatusFlags::default(),
+            attributes: Attributes::ZERO,
+            primary: None,
+            hero: Some(HeroId::PUDGE),
+            owner: Some(slot),
+            level: 1,
+            abilities: Vec::new(),
+            items: Vec::new(),
+            effects: illusion.then(illusion_effect).into_iter().collect(),
+            town_portal: None,
+            neutral: None,
+            cast: None,
+            queue: Vec::new(),
+            seen_by: None,
+            hit_health: None,
+            vision_grant: None,
+            cast_rates: None,
+            gathering: None,
+            lit_for: None,
+            forced: None,
+            channel: None,
+            creep_tier: None,
+            action_phase: None,
+            ability_layout_epoch: 0,
+            active_item: None,
+        }
+    }
+
+    fn player_row(slot: SlotId, team: Team, unit: Option<EntityId>) -> PlayerView {
+        PlayerView {
+            slot,
+            team,
+            hero: HeroId::PUDGE,
+            unit,
+            level: 1,
+            xp: 0,
+            gold: Some(600),
+            stash: Some(vec![None; 6]),
+            kit: None,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
+            last_hits: 0,
+            denies: 0,
+            respawn_left: 0,
+            creep_score: None,
+            seen_at: Some(1),
+            backpack: None,
+            bought_back_at: None,
+            buyback: None,
+            upgrades: None,
+            scepter_active: None,
+            current_net_worth: None,
+            courier_bag: None,
+        }
+    }
+
+    fn radiant_snapshot(tick: u32, main: EntityId, units: Vec<UnitView>) -> WorldView {
+        WorldView {
+            tick,
+            viewer: Some(Team::Radiant),
+            units,
+            players: vec![player_row(SlotId(0), Team::Radiant, Some(main))],
+            ..Default::default()
+        }
+    }
+
+    fn radiant_hero(id: u32, x: i32, hp: i32, illusion: bool) -> UnitView {
+        sample_hero(
+            id,
+            SlotId(0),
+            Team::Radiant,
+            Vec2::from_ints(x, 100),
+            hp,
+            illusion,
+        )
+    }
+
+    #[test]
+    fn own_illusions_and_non_primary_heroes_keep_tracks_across_snapshots() {
+        let owner = Owner {
+            slot: SlotId(0),
+            team: Team::Radiant,
+        };
+        let main_id = EntityId {
+            idx: 1,
+            generation: 1,
+        };
+        let illusion_id = EntityId {
+            idx: 2,
+            generation: 1,
+        };
+        let clone_id = EntityId {
+            idx: 3,
+            generation: 1,
+        };
+        let mut tracks = Tracks::default();
+        let view1 = radiant_snapshot(
+            10,
+            main_id,
+            vec![
+                radiant_hero(1, 100, 600, false),
+                radiant_hero(2, 200, 600, true),
+                radiant_hero(3, 300, 600, false),
+            ],
+        );
+        tracks.fold_snapshot(&view1, Some(owner), Some(Team::Radiant), 480);
+
+        let view2 = radiant_snapshot(
+            11,
+            main_id,
+            vec![
+                radiant_hero(1, 110, 590, false),
+                radiant_hero(2, 230, 540, true),
+                radiant_hero(3, 325, 575, false),
+            ],
+        );
+        tracks.fold_snapshot(&view2, Some(owner), Some(Team::Radiant), 480);
+
+        let ill = tracks.get(illusion_id).expect("own illusion tracked");
+        assert_eq!(ill.previous_seen_tick, 10);
+        assert_eq!(ill.hp_delta, -60);
+        assert_eq!(
+            ill.velocity,
+            Some(VelocityEstimate {
+                delta: Vec2::from_ints(30, 0),
+                elapsed_ticks: 1,
+            })
+        );
+
+        let clone = tracks.get(clone_id).expect("non-primary hero tracked");
+        assert_eq!(clone.previous_seen_tick, 10);
+        assert_eq!(clone.hp_delta, -25);
+    }
+
+    #[test]
+    fn replacing_primary_hero_evicts_old_primary_without_dropping_illusions_or_clones() {
+        let owner = Owner {
+            slot: SlotId(0),
+            team: Team::Radiant,
+        };
+        let main_id = EntityId {
+            idx: 1,
+            generation: 1,
+        };
+        let illusion_id = EntityId {
+            idx: 2,
+            generation: 1,
+        };
+        let clone_id = EntityId {
+            idx: 3,
+            generation: 1,
+        };
+        let replaced_main = EntityId {
+            idx: 4,
+            generation: 1,
+        };
+        let mut tracks = Tracks::default();
+        let view1 = radiant_snapshot(
+            10,
+            main_id,
+            vec![
+                radiant_hero(1, 100, 600, false),
+                radiant_hero(2, 200, 600, true),
+                radiant_hero(3, 300, 600, false),
+            ],
+        );
+        tracks.fold_snapshot(&view1, Some(owner), Some(Team::Radiant), 480);
+
+        let view2 = radiant_snapshot(
+            11,
+            replaced_main,
+            vec![
+                radiant_hero(2, 240, 540, true),
+                radiant_hero(3, 330, 575, false),
+                radiant_hero(4, 400, 600, false),
+            ],
+        );
+        tracks.fold_snapshot(&view2, Some(owner), Some(Team::Radiant), 480);
+
+        assert!(
+            tracks.get(main_id).is_none(),
+            "replaced primary hero evicted"
+        );
+        assert!(tracks.get(illusion_id).is_some(), "illusion retained");
+        assert!(tracks.get(clone_id).is_some(), "secondary clone retained");
+    }
 }

@@ -48,6 +48,7 @@ pub(crate) fn snapshot(expect: &Expect<'_>, view: &WorldView) -> Result<(), Sess
     ground_zones_and_pause(expect.statics, view)?;
     lairs(expect, view)?;
     seen_by(view)?;
+    retired_fields(view)?;
     withheld(view)?;
     skipped_ticks(expect, view)?;
     snapshot_positions(expect.statics.metadata().terrain_cells, view)?;
@@ -107,11 +108,79 @@ fn seen_by(view: &WorldView) -> Result<(), SessionError> {
     }
 }
 
+fn retired_item_leaks<'a>(mut items: impl Iterator<Item = &'a bota_proto::ItemView>) -> bool {
+    items.any(|item| item.for_sale)
+}
+
+fn retired_fields(view: &WorldView) -> Result<(), SessionError> {
+    let player_bad = view.players.iter().any(|player| {
+        player.last_hits != 0
+            || player.denies != 0
+            || player
+                .stash
+                .iter()
+                .flat_map(|s| s.iter().flatten())
+                .any(|item| item.for_sale)
+            || player
+                .courier_bag
+                .iter()
+                .flat_map(|b| b.iter().flatten())
+                .any(|item| item.for_sale)
+            || player.kit.as_ref().is_some_and(|kit| {
+                kit.abilities.iter().any(|ability| ability.can_level)
+                    || retired_item_leaks(kit.items.iter().flatten().chain(&kit.town_portal))
+            })
+    });
+    let unit_bad = view.units.iter().any(|unit| {
+        unit.abilities.iter().any(|ability| ability.can_level)
+            || retired_item_leaks(unit.items.iter().flatten().chain(&unit.town_portal))
+    });
+    if player_bad || unit_bad {
+        return Err(SessionError::Stream("a retired view field is non-zero"));
+    }
+    Ok(())
+}
+
+fn enemy_player_leaks(player: &bota_proto::PlayerView) -> bool {
+    player.xp != 0
+        || player.creep_score.is_some()
+        || player.gold.is_some()
+        || player.backpack.is_some()
+        || player.buyback.is_some()
+        || player.stash.is_some()
+        || player.kit.is_some()
+        || player.upgrades.is_some()
+        || player.scepter_active.is_some()
+        || player.current_net_worth.is_some()
+        || player.courier_bag.is_some()
+}
+
+fn enemy_unit_leaks(unit: &bota_proto::UnitView) -> bool {
+    !unit.queue.is_empty()
+        || unit.ability_layout_epoch != 0
+        || unit.active_item.is_some()
+        || unit.abilities.iter().any(|ability| {
+            ability.learnable.is_some() || ability.charges != 0 || ability.charge_restore_left != 0
+        })
+        || unit
+            .items
+            .iter()
+            .flatten()
+            .chain(&unit.town_portal)
+            .any(|item| {
+                item.selling.is_some()
+                    || item.locked.is_some()
+                    || item.disassembly.is_some()
+                    || item.rune.is_some()
+            })
+}
+
 /// What a side's view withholds from it is absent there, not a default: the
-/// other side's creep score, gold and buyback, its Glyph's cooldown, its seats'
-/// open talents, its units' unspent points and sale marks, its heroes' draw
-/// waits, and a hold on a unit the view does not carry. A view that tells
-/// any of them breaks the contract.
+/// other side's private player economy, xp, stash, kit, upgrades and courier
+/// bag, its order delays and shop stock, its Glyph's cooldown, its seats' open
+/// talents, its units' queued orders, unspent points and private item metadata,
+/// wrong-side vision grants, its heroes' draw waits, and a hold on a unit the
+/// view does not carry.
 fn withheld(view: &WorldView) -> Result<(), SessionError> {
     for entry in &view.aggro {
         if entry.target.is_none() && entry.held_for.is_some() {
@@ -125,13 +194,12 @@ fn withheld(view: &WorldView) -> Result<(), SessionError> {
         .players
         .iter()
         .filter(|player| player.team != team)
-        .any(|player| {
-            player.creep_score.is_some()
-                || player.gold.is_some()
-                || player.backpack.is_some()
-                || player.kit.is_some()
-                || player.buyback.is_some()
+        .any(enemy_player_leaks)
+        || view.order_delays.iter().any(|delay| {
+            view.player(delay.slot)
+                .is_some_and(|player| player.team != team)
         })
+        || view.stock.iter().any(|stock| stock.team != team)
         || view.glyphs.iter().any(|glyph| {
             glyph.team != team && (glyph.ready_after.is_some() || glyph.charges.is_some())
         })
@@ -144,22 +212,12 @@ fn withheld(view: &WorldView) -> Result<(), SessionError> {
         || view
             .units
             .iter()
+            .any(|unit| unit.vision_grant.is_some_and(|(side, _)| side != team))
+        || view
+            .units
+            .iter()
             .filter(|unit| unit.team != team)
-            .any(|unit| {
-                unit.ability_layout_epoch != 0
-                    || unit.active_item.is_some()
-                    || unit.abilities.iter().any(|ability| {
-                        ability.learnable.is_some()
-                            || ability.charges != 0
-                            || ability.charge_restore_left != 0
-                    })
-                    || unit
-                        .items
-                        .iter()
-                        .flatten()
-                        .chain(&unit.town_portal)
-                        .any(|item| item.selling.is_some())
-            })
+            .any(enemy_unit_leaks)
         || view.aggro.iter().any(|entry| {
             entry.draw_wait.is_some()
                 && view
@@ -872,6 +930,36 @@ fn restoration_reports(events: &[EventKind]) -> Result<(), SessionError> {
     Ok(())
 }
 
+/// Validates a standalone [`WorldView`] snapshot against structural bounds,
+/// handle ordering, reference integrity, and fog-of-war privacy withholding.
+pub fn validate_snapshot(view: &WorldView) -> Result<(), SessionError> {
+    snapshot_limits(view)?;
+    ascending(
+        &view.units,
+        |unit| unit.id,
+        SessionError::DuplicateUnit,
+        SessionError::UnsortedUnits,
+    )?;
+    for unit in &view.units {
+        check_limit(
+            "UnitView.abilities",
+            unit.abilities.len(),
+            MAX_ABILITY_SLOTS,
+        )?;
+        check_limit("UnitView.items", unit.items.len(), HERO_ITEM_SLOTS)?;
+        check_limit("UnitView.effects", unit.effects.len(), MAX_EFFECTS_PER_UNIT)?;
+        check_limit("UnitView.queue", unit.queue.len(), rules::MAX_QUEUED_ORDERS)?;
+    }
+    seen_by(view)?;
+    retired_fields(view)?;
+    withheld(view)?;
+    aggro(view)?;
+    casts(view)?;
+    effects(view)?;
+    projectiles(view)?;
+    dynamic_handles(view)
+}
+
 fn lairs(expect: &Expect<'_>, view: &WorldView) -> Result<(), SessionError> {
     let metadata = expect.statics.metadata();
     let map = bota_core::map_of(metadata.map);
@@ -905,4 +993,350 @@ fn lairs(expect: &Expect<'_>, view: &WorldView) -> Result<(), SessionError> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod leak_tests {
+    use super::*;
+    use bota_proto::{
+        AbilityId, AbilityView, Aim, Angle, Attributes, BackpackView, CreepScore, Disassembly,
+        Fixed, GlyphView, HeroUpgrades, ItemId, ItemView, Kit, Order, OrderDelayView, PlayerView,
+        RuneKind, SlotId, StockView, StoredRune, TalentView, Talents, Target, UnitView, Vec2,
+    };
+
+    fn sample_bottle(own: bool, slot: SlotId) -> ItemView {
+        ItemView {
+            id: ItemId::BOTTLE,
+            charges: Some(3),
+            cooldown_left: 0,
+            mute_left: 0,
+            mode: None,
+            mana_cost: 0,
+            range: 0,
+            aim: None,
+            for_sale: false,
+            owner: slot,
+            selling: own.then_some(false),
+            dispenser: None,
+            locked: own.then_some(false),
+            disassembly: None,
+            rune: None,
+            expires_in: None,
+            level: 1,
+        }
+    }
+
+    fn sample_ability() -> AbilityView {
+        AbilityView {
+            id: AbilityId::MEAT_HOOK,
+            level: 1,
+            max_level: 4,
+            cooldown_left: 0,
+            mana_cost: 110,
+            range: 1300,
+            aim: Aim::Point,
+            passive: false,
+            on: false,
+            can_level: false,
+            learnable: None,
+            charges: 0,
+            charge_restore_left: 0,
+        }
+    }
+
+    fn base_unit(idx: u32, team: Team, slot: SlotId) -> UnitView {
+        let own = team == Team::Radiant;
+        UnitView {
+            id: EntityId { idx, generation: 1 },
+            kind: UnitKind::Hero,
+            team,
+            pos: Vec2::from_ints(500, 500),
+            facing: Angle::default(),
+            hp: 600,
+            max_hp: 600,
+            mana: 300,
+            max_mana: 300,
+            move_speed: Fixed::from_int(300),
+            attack_damage: 50,
+            attack_damage_min: 50,
+            attack_damage_max: 50,
+            hp_regen: Fixed::ZERO,
+            mana_regen: Fixed::ZERO,
+            attack_range: Fixed::from_int(150),
+            attack_time: 1700,
+            attack_point: 300,
+            attack_speed: 100,
+            attack_speed_fraction: 0,
+            armor: Fixed::ZERO,
+            magic_resist: Fixed::ZERO,
+            status_resist: Fixed::ZERO,
+            evasion: Fixed::ZERO,
+            collision: Fixed::from_int(24),
+            bound: Fixed::from_int(24),
+            vision_radius: Fixed::from_int(1800),
+            true_sight_radius: Fixed::ZERO,
+            statuses: StatusFlags::default(),
+            attributes: Attributes::ZERO,
+            primary: None,
+            hero: Some(HeroId::PUDGE),
+            owner: Some(slot),
+            level: 1,
+            abilities: vec![sample_ability()],
+            items: vec![Some(sample_bottle(own, slot))],
+            effects: Vec::new(),
+            town_portal: None,
+            neutral: None,
+            cast: None,
+            queue: Vec::new(),
+            seen_by: None,
+            hit_health: None,
+            vision_grant: None,
+            cast_rates: None,
+            gathering: None,
+            lit_for: None,
+            forced: None,
+            channel: None,
+            creep_tier: None,
+            action_phase: None,
+            ability_layout_epoch: 0,
+            active_item: None,
+        }
+    }
+
+    fn base_player(slot: SlotId, team: Team, unit: EntityId) -> PlayerView {
+        let own = team == Team::Radiant;
+        PlayerView {
+            slot,
+            team,
+            hero: HeroId::PUDGE,
+            unit: Some(unit),
+            level: 1,
+            xp: 0,
+            gold: own.then_some(600),
+            stash: own.then(|| vec![None; 6]),
+            kit: None,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
+            last_hits: 0,
+            denies: 0,
+            respawn_left: 0,
+            creep_score: None,
+            seen_at: Some(1),
+            backpack: None,
+            bought_back_at: None,
+            buyback: None,
+            upgrades: own.then(HeroUpgrades::default),
+            scepter_active: own.then_some(false),
+            current_net_worth: own.then_some(600),
+            courier_bag: None,
+        }
+    }
+
+    fn clean_view() -> WorldView {
+        let r_unit = base_unit(1, Team::Radiant, SlotId(0));
+        let d_unit = base_unit(2, Team::Dire, SlotId(1));
+        WorldView {
+            tick: 10,
+            viewer: Some(Team::Radiant),
+            players: vec![
+                base_player(SlotId(0), Team::Radiant, r_unit.id),
+                base_player(SlotId(1), Team::Dire, d_unit.id),
+            ],
+            units: vec![r_unit, d_unit],
+            ..Default::default()
+        }
+    }
+
+    fn empty_kit() -> Kit {
+        Kit {
+            abilities: Vec::new(),
+            items: Vec::new(),
+            town_portal: None,
+            sellable_slots: 0,
+            reincarnating: false,
+        }
+    }
+
+    type LeakCase = (&'static str, fn(&mut WorldView));
+
+    #[test]
+    fn validate_snapshot_rejects_enemy_player_leaks_with_exact_message() {
+        let clean = clean_view();
+        assert_eq!(validate_snapshot(&clean), Ok(()));
+        let expected = Err(SessionError::Stream(
+            "a side's view tells what the other side keeps to itself",
+        ));
+        let cases: [LeakCase; 10] = [
+            ("enemy.xp", |v| v.players[1].xp = 120),
+            ("enemy.gold", |v| v.players[1].gold = Some(600)),
+            ("enemy.creep_score", |v| {
+                v.players[1].creep_score = Some(CreepScore {
+                    last_hits: 1,
+                    denies: 0,
+                })
+            }),
+            ("enemy.stash", |v| v.players[1].stash = Some(vec![None; 6])),
+            ("enemy.kit", |v| v.players[1].kit = Some(empty_kit())),
+            ("enemy.upgrades", |v| {
+                v.players[1].upgrades = Some(HeroUpgrades::default())
+            }),
+            ("enemy.scepter_active", |v| {
+                v.players[1].scepter_active = Some(false)
+            }),
+            ("enemy.current_net_worth", |v| {
+                v.players[1].current_net_worth = Some(600)
+            }),
+            ("enemy.courier_bag", |v| {
+                v.players[1].courier_bag = Some(vec![None; 6])
+            }),
+            ("enemy.backpack", |v| {
+                v.players[1].backpack = Some(BackpackView::default())
+            }),
+        ];
+        for (label, mutate) in cases {
+            let mut bad = clean.clone();
+            mutate(&mut bad);
+            assert_eq!(validate_snapshot(&bad), expected, "case {label}");
+        }
+    }
+
+    fn enemy_talent(
+        may_learn: Option<Talents>,
+        may_learn_attribute_bonus: Option<bool>,
+    ) -> TalentView {
+        TalentView {
+            slot: SlotId(1),
+            learned: Talents { bits: 0 },
+            learnable: Talents { bits: 0 },
+            attribute_bonus: 0,
+            attribute_bonus_learnable: false,
+            may_learn,
+            may_learn_attribute_bonus,
+        }
+    }
+
+    #[test]
+    fn validate_snapshot_rejects_enemy_world_leaks_with_exact_message() {
+        let clean = clean_view();
+        let expected = Err(SessionError::Stream(
+            "a side's view tells what the other side keeps to itself",
+        ));
+        let cases: [LeakCase; 5] = [
+            ("enemy.order_delays", |v| {
+                v.order_delays.push(OrderDelayView {
+                    slot: SlotId(1),
+                    ticks: 1,
+                    settled: None,
+                })
+            }),
+            ("enemy.stock", |v| {
+                v.stock.push(StockView {
+                    team: Team::Dire,
+                    item: ItemId::OBSERVER_WARD,
+                    left: 2,
+                    max: 4,
+                    restock_left: 0,
+                })
+            }),
+            ("enemy.glyph.ready_after", |v| {
+                v.glyphs.push(GlyphView {
+                    team: Team::Dire,
+                    ready_in: 0,
+                    active_for: 0,
+                    ready_after: Some(100),
+                    charges: None,
+                })
+            }),
+            ("enemy.talents.may_learn", |v| {
+                v.talents
+                    .push(enemy_talent(Some(Talents { bits: 1 }), None))
+            }),
+            ("enemy.talents.may_learn_attr", |v| {
+                v.talents.push(enemy_talent(None, Some(true)))
+            }),
+        ];
+        for (label, mutate) in cases {
+            let mut bad = clean.clone();
+            mutate(&mut bad);
+            assert_eq!(validate_snapshot(&bad), expected, "case {label}");
+        }
+    }
+
+    #[test]
+    fn validate_snapshot_rejects_enemy_unit_and_vision_grant_leaks_with_exact_message() {
+        let clean = clean_view();
+        let expected = Err(SessionError::Stream(
+            "a side's view tells what the other side keeps to itself",
+        ));
+        let cases: [LeakCase; 8] = [
+            ("enemy.ability.learnable", |v| {
+                v.units[1].abilities[0].learnable = Some(false)
+            }),
+            ("enemy.item.selling", |v| {
+                v.units[1].items[0].as_mut().unwrap().selling = Some(false)
+            }),
+            ("enemy.item.locked", |v| {
+                v.units[1].items[0].as_mut().unwrap().locked = Some(false)
+            }),
+            ("enemy.item.disassembly", |v| {
+                v.units[1].items[0].as_mut().unwrap().disassembly = Some(Disassembly::Always)
+            }),
+            ("enemy.item.rune", |v| {
+                v.units[1].items[0].as_mut().unwrap().rune = Some(StoredRune {
+                    kind: RuneKind::Haste,
+                    ticks_left: 90,
+                })
+            }),
+            ("enemy.unit.queue", |v| {
+                v.units[1].queue.push(Order::Move {
+                    target: Target::None,
+                })
+            }),
+            ("enemy.unit.vision_grant", |v| {
+                v.units[1].vision_grant = Some((Team::Dire, Fixed::from_int(300)))
+            }),
+            ("own.unit.enemy_vision_grant", |v| {
+                v.units[0].vision_grant = Some((Team::Dire, Fixed::from_int(300)))
+            }),
+        ];
+        for (label, mutate) in cases {
+            let mut bad = clean.clone();
+            mutate(&mut bad);
+            assert_eq!(validate_snapshot(&bad), expected, "case {label}");
+        }
+    }
+
+    #[test]
+    fn validate_snapshot_rejects_retired_fields_carrying_data() {
+        let clean = clean_view();
+        let expected = Err(SessionError::Stream("a retired view field is non-zero"));
+        let cases: [LeakCase; 6] = [
+            ("player.last_hits", |v| v.players[0].last_hits = 1),
+            ("player.denies", |v| v.players[0].denies = 1),
+            ("unit.ability.can_level", |v| {
+                v.units[0].abilities[0].can_level = true
+            }),
+            ("unit.item.for_sale", |v| {
+                v.units[0].items[0].as_mut().unwrap().for_sale = true
+            }),
+            ("player.stash.for_sale", |v| {
+                let mut item = sample_bottle(true, SlotId(0));
+                item.for_sale = true;
+                v.players[0].stash = Some(vec![Some(item)]);
+            }),
+            ("player.kit.ability.can_level", |v| {
+                let mut ab = sample_ability();
+                ab.can_level = true;
+                let mut kit = empty_kit();
+                kit.abilities.push(ab);
+                v.players[0].kit = Some(kit);
+            }),
+        ];
+        for (label, mutate) in cases {
+            let mut bad = clean.clone();
+            mutate(&mut bad);
+            assert_eq!(validate_snapshot(&bad), expected, "case {label}");
+        }
+    }
 }

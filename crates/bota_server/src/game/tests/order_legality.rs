@@ -80,13 +80,7 @@ fn ctx<'a>(
     player: &'a bota_proto::PlayerView,
     cheats: bool,
 ) -> OrderContext<'a> {
-    OrderContext {
-        view,
-        player,
-        map: local.world().map,
-        catalogue: Catalogue::FULL,
-        cheats,
-    }
+    OrderContext::new(view, player, local.world().map, Catalogue::FULL, cheats)
 }
 
 fn is_rejected(stream: &[ServerMsg]) -> bool {

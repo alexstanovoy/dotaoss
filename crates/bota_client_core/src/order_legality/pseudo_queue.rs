@@ -104,27 +104,54 @@ struct BodyRecord {
     before: Option<(u32, Option<Owed>, OwedOrders)>,
 }
 
-/// The pseudo-queues of a seat's hero and courier.
+const EMPTY_OWED: OwedOrders = OwedOrders {
+    in_hand: None,
+    waiting: [None; MAX_QUEUED_ORDERS],
+    length: 0,
+};
+
+/// The pseudo-queues of a seat's controlled bodies, keyed by wire selector.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PseudoQueue {
-    bodies: [BodyRecord; 2],
+    bodies: Vec<(Option<EntityId>, BodyRecord)>,
+    hero: Option<EntityId>,
+    courier: Option<EntityId>,
 }
 
 impl PseudoQueue {
+    fn normalize(&self, selector: Option<EntityId>) -> Option<EntityId> {
+        selector.filter(|id| Some(*id) != self.hero)
+    }
+
     /// What a cast point owes `unit`.
     pub fn owed(&self, unit: ControlledUnit) -> &OwedOrders {
-        &self.bodies[unit.index()].owed
+        match unit {
+            ControlledUnit::Hero => self.owed_for(None),
+            ControlledUnit::Courier => self
+                .courier
+                .map_or(&EMPTY_OWED, |id| self.owed_for(Some(id))),
+            ControlledUnit::Unit(id) => self.owed_for(Some(id)),
+        }
+    }
+
+    /// What a cast point owes the body addressed by `selector` (`None` for hero).
+    pub fn owed_for(&self, selector: Option<EntityId>) -> &OwedOrders {
+        let selector = self.normalize(selector);
+        self.bodies
+            .iter()
+            .find(|(key, _)| *key == selector)
+            .map_or(&EMPTY_OWED, |(_, record)| &record.owed)
     }
 
     /// Whether the order `seq` waits for a cast point.
     pub fn waits(&self, seq: u32) -> bool {
         self.bodies
             .iter()
-            .any(|body| body.owed.waiting().any(|owed| owed.seq == seq))
+            .any(|(_, body)| body.owed.waiting().any(|owed| owed.seq == seq))
     }
 
     pub fn waiting_mana_was_affordable(&self, seq: u32) -> bool {
-        self.bodies.iter().any(|body| {
+        self.bodies.iter().any(|(_, body)| {
             body.owed
                 .waiting()
                 .any(|owed| owed.seq == seq && owed.mana_affordable_at_issue)
@@ -150,7 +177,14 @@ impl PseudoQueue {
         if issued.queue || !bota_core::order_queues(issued.order) {
             return;
         }
-        let record = &mut self.bodies[ControlledUnit::of(issued.unit).index()];
+        if issued.unit.is_none() {
+            self.hero = Some(body.id);
+        }
+        let selector = self.normalize(issued.unit.map(|_| body.id));
+        if selector.is_some() && body.kind == bota_proto::UnitKind::Courier {
+            self.courier = Some(body.id);
+        }
+        let record = self.record_mut(selector);
         record.follow(body.id);
         match &record.before {
             Some((given, taken, owed)) if *given == tick => {
@@ -190,7 +224,7 @@ impl PseudoQueue {
 
     /// Forgets the refused order `seq`.
     pub fn reject(&mut self, seq: u32) {
-        for record in &mut self.bodies {
+        for (_, record) in &mut self.bodies {
             record.owed.retain(|owed| owed.seq != seq);
             if record.taken.is_some_and(|taken| taken.seq == seq) {
                 record.taken = None;
@@ -203,32 +237,61 @@ impl PseudoQueue {
     /// off without a cast point of their own); one that is over leaves nothing in hand, and a
     /// move, an attack or the like waiting for it runs.
     pub fn observe(&mut self, hero: Option<&UnitView>, courier: Option<&UnitView>) {
-        for (record, body) in self.bodies.iter_mut().zip([hero, courier]) {
-            let Some(body) = body.filter(|body| body.hp > 0) else {
-                *record = BodyRecord::default();
-                continue;
-            };
-            record.follow(body.id);
-            let began = match (record.cast, body.cast) {
-                (was, None) => {
-                    record.owed.in_hand = None;
-                    // A cast that went off, not one a stun broke off, has the body take up
-                    // what waits for it: another order runs at once.
-                    let taken_up = was.is_some()
-                        && !has_status(body, StatusFlags::STUNNED | StatusFlags::FEARED);
-                    if taken_up && !record.owed.casts_waiting() {
-                        record.owed.clear();
-                    }
-                    None
+        self.hero = hero.map(|body| body.id);
+        self.observe_unit(None, hero);
+        match courier {
+            Some(body) => {
+                if let Some(previous) = self.courier.replace(body.id)
+                    && previous != body.id
+                {
+                    self.observe_unit(Some(previous), None);
                 }
-                (None, Some(now)) => Some(now),
-                (Some(was), Some(now)) => (now.goes_off_in > was.goes_off_in).then_some(now),
-            };
-            if let Some(cast) = began {
-                record.begin(cast);
+                self.observe_unit(Some(body.id), Some(body));
             }
-            record.cast = body.cast;
+            None => {
+                if let Some(previous) = self.courier.take() {
+                    self.observe_unit(Some(previous), None);
+                }
+            }
         }
+    }
+
+    /// Advances one controlled body's cast-point record against `body` in the new snapshot.
+    pub fn observe_unit(&mut self, selector: Option<EntityId>, body: Option<&UnitView>) {
+        if selector.is_none() {
+            self.hero = body.map(|unit| unit.id);
+        }
+        let selector = self.normalize(selector);
+        let Some(body) = body.filter(|body| body.hp > 0) else {
+            self.bodies.retain(|(key, _)| *key != selector);
+            return;
+        };
+        let record = self.record_mut(selector);
+        record.follow(body.id);
+        let began = match (record.cast, body.cast) {
+            (was, None) => {
+                record.owed.in_hand = None;
+                let taken_up =
+                    was.is_some() && !has_status(body, StatusFlags::STUNNED | StatusFlags::FEARED);
+                if taken_up && !record.owed.casts_waiting() {
+                    record.owed.clear();
+                }
+                None
+            }
+            (None, Some(now)) => Some(now),
+            (Some(was), Some(now)) => (now.goes_off_in > was.goes_off_in).then_some(now),
+        };
+        if let Some(cast) = began {
+            record.begin(cast);
+        }
+        record.cast = body.cast;
+    }
+
+    fn record_mut(&mut self, selector: Option<EntityId>) -> &mut BodyRecord {
+        let selector = self.normalize(selector);
+        crate::orders::upsert_bounded_body(&mut self.bodies, selector, |rec| {
+            rec.taken.is_none() && rec.owed.is_empty()
+        })
     }
 }
 
@@ -513,5 +576,52 @@ pub(super) mod tests {
         );
         let owing = Reservations::of_with_neutral(&body, &owed, Some(&cup));
         assert!(owing.allows_use(body.mana, ItemSlot::NEUTRAL, &cup));
+    }
+
+    #[test]
+    fn pseudo_queue_tracks_summons_without_clobbering_courier() {
+        let mut courier = dummy_body(0, true);
+        courier.id = EntityId {
+            idx: 2,
+            generation: 1,
+        };
+        courier.kind = UnitKind::Courier;
+
+        let mut summon = dummy_body(200, true);
+        summon.id = EntityId {
+            idx: 3,
+            generation: 1,
+        };
+        summon.kind = UnitKind::CreepNeutral;
+
+        let mut queue = PseudoQueue::default();
+        queue.give(
+            10,
+            IssuedOrder::courier(
+                courier.id,
+                Order::Move {
+                    target: Target::Pos(Vec2::from_ints(100, 100)),
+                },
+            ),
+            1,
+            &courier,
+        );
+        queue.give(
+            11,
+            IssuedOrder {
+                unit: Some(summon.id),
+                order: Order::Move {
+                    target: Target::Pos(Vec2::from_ints(200, 200)),
+                },
+                queue: false,
+            },
+            1,
+            &summon,
+        );
+
+        assert!(queue.waits(10), "courier order still waiting behind cast");
+        assert!(queue.waits(11), "summon order tracked independently");
+        assert_eq!(queue.owed(ControlledUnit::Courier).len(), 1);
+        assert_eq!(queue.owed(ControlledUnit::Unit(summon.id)).len(), 1);
     }
 }

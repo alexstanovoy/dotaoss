@@ -988,17 +988,16 @@ fn check_banner_order_as_seen_by_its_owner(
 ) -> bota_client_core::order_legality::Verdict {
     use bota_client_core::order_legality::OrderContext;
     let view = world.view(Team::Radiant);
-    let context = OrderContext {
-        player: view
-            .players
+    let context = OrderContext::new(
+        &view,
+        view.players
             .iter()
             .find(|player| player.slot == SlotId(0))
             .expect("the seat in the snapshot"),
-        view: &view,
-        map: world.map,
-        catalogue: bota_core::Catalogue::FULL,
-        cheats: false,
-    };
+        world.map,
+        bota_core::Catalogue::FULL,
+        false,
+    );
     context.check(None, order, false)
 }
 

@@ -449,13 +449,13 @@ fn naga_siren_song_starts_sleep_when_bkb_ends_and_accepts_ensnare_orders() {
     };
     assert!(fx.world.validate_order(SlotId(0), None, &cast).is_ok());
     let view = fx.world.view(Team::Radiant);
-    let context = bota_client_core::order_legality::OrderContext {
-        player: &view.players[0],
-        view: &view,
-        map: fx.world.map,
-        catalogue: bota_core::Catalogue::FULL,
-        cheats: false,
-    };
+    let context = bota_client_core::order_legality::OrderContext::new(
+        &view,
+        &view.players[0],
+        fx.world.map,
+        bota_core::Catalogue::FULL,
+        false,
+    );
     assert!(matches!(
         context.check(None, cast, false),
         bota_client_core::order_legality::Verdict::Unknown(

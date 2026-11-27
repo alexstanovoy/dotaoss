@@ -2366,13 +2366,13 @@ fn client_core_neutral_slot_apis_follow_server_lifecycle() {
         .iter()
         .find(|p| p.slot == RADIANT)
         .expect("player");
-    let ctx = bota_client_core::order_legality::OrderContext {
-        view: snap,
+    let ctx = bota_client_core::order_legality::OrderContext::new(
+        snap,
         player,
-        map: map_of(info.map),
-        catalogue: bota_core::Catalogue::FULL,
-        cheats: true,
-    };
+        map_of(info.map),
+        bota_core::Catalogue::FULL,
+        true,
+    );
     assert_eq!(
         ctx.check_use_neutral(false, None, Some(&view), Target::None, false),
         Verdict::Illegal(RejectReason::NeutralItemsDisabled)
@@ -2434,13 +2434,13 @@ fn client_core_neutral_slot_apis_follow_server_lifecycle() {
         .find(|u| u.kind == bota_proto::UnitKind::Tower && u.team == Team::Radiant)
         .expect("allied tower in view")
         .id;
-    let ctx = bota_client_core::order_legality::OrderContext {
-        view: snap,
+    let ctx = bota_client_core::order_legality::OrderContext::new(
+        snap,
         player,
-        map: map_of(info.map),
-        catalogue: bota_core::Catalogue::FULL,
-        cheats: true,
-    };
+        map_of(info.map),
+        bota_core::Catalogue::FULL,
+        true,
+    );
     assert_eq!(
         ctx.check_use_neutral(true, None, Some(&charm_view), Target::Unit(own_id), false),
         Verdict::Legal,

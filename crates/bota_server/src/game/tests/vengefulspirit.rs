@@ -426,13 +426,13 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_and_respa
         target: Target::Unit(wire_id(f.foe)),
     };
     let view = f.world.view(Team::Radiant);
-    let context = bota_client_core::order_legality::OrderContext {
-        player: &view.players[0],
-        view: &view,
-        map: f.world.map,
-        catalogue: bota_core::Catalogue::FULL,
-        cheats: false,
-    };
+    let context = bota_client_core::order_legality::OrderContext::new(
+        &view,
+        &view.players[0],
+        f.world.map,
+        bota_core::Catalogue::FULL,
+        false,
+    );
     assert!(!context.check(Some(wire_id(ill)), order, false).is_illegal());
     f.world.advance_trusted(&[Command {
         slot: SlotId(0),
