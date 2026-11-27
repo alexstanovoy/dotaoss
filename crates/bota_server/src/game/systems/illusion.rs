@@ -58,11 +58,12 @@ impl World {
         nth: usize,
         count: usize,
     ) -> Vec2 {
+        let rings = i32::try_from(count).map_or(i32::MAX, |count| count.saturating_add(2));
         let reach = self
             .hull
             .get(hero)
             .map_or(Fixed::ZERO, |hull| hull.collision)
-            * Fixed::from_int(count as i32 + 2);
+            .mul_ratio(rings, 1);
         let facing = Angle {
             brads: from
                 .facing

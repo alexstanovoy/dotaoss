@@ -50,6 +50,22 @@ impl Fixed {
         Fixed::from_i64(((num as i64) << Self::FRAC_BITS) / den as i64)
     }
 
+    /// The value times `num / den` in one step, rounded towards zero as [`Div`] rounds.
+    ///
+    /// The product is taken whole before the division, so only the result has to fit: a
+    /// 2000 hit point pool's 20% is 400, where `pool * Fixed::from_int(20)` would already have
+    /// overflowed on its way there.
+    pub const fn mul_ratio(self, num: i32, den: i32) -> Fixed {
+        debug_assert!(den != 0, "fixed-point ratio over zero");
+        // Two 32-bit factors need at most 63 bits: the product is exact.
+        Fixed::from_i64(self.raw as i64 * num as i64 / den as i64)
+    }
+
+    /// `pct` percent of the value, rounded towards zero: [`Fixed::mul_ratio`] over 100.
+    pub const fn scale_pct(self, pct: i32) -> Fixed {
+        self.mul_ratio(pct, 100)
+    }
+
     /// Whole world units, rounded towards negative infinity.
     pub const fn to_int(self) -> i32 {
         self.raw >> Self::FRAC_BITS

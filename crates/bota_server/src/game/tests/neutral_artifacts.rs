@@ -1604,6 +1604,23 @@ fn safety_bubble_lets_its_wearers_own_damage_through_and_keeps_its_rearm_clock()
     assert!(world.health.get(hero).expect("hp").hp <= hp - Fixed::from_int(39));
 }
 
+/// A hit past 21.47 million hit points no longer fits `i32` in hundredths; the soak takes it in
+/// `i64` and lets what the bubble cannot hold through, where it once overflowed.
+#[test]
+fn safety_bubble_soaks_a_hit_too_large_to_count_in_hundredths_as_i32() {
+    let (mut world, hero, enemy, _) = armed_duel("item_safety_bubble", false);
+    assert!(
+        world
+            .neutral_items_rt
+            .safety_bubbles
+            .iter()
+            .any(|entry| entry.entity == hero && entry.left > 0)
+    );
+    world.push_hit(Some(enemy), hero, 30_000_000, DamageKind::Pure, None);
+    world.step();
+    assert!(!world.alive(hero));
+}
+
 #[test]
 fn safety_bubble_with_dormant_curio_holds_one_hundred_sixty_two_and_a_half() {
     let (world, hero, _, item) = armed_duel("item_safety_bubble", true);

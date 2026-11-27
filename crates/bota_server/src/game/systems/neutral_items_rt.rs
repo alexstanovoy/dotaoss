@@ -67,6 +67,14 @@ const DEMONIC_SUMMONS: [&bota_core::UnitDef; 4] = [
 /// is whole.
 pub(crate) const BUBBLE_SCALE: i32 = 100;
 
+/// The hundredths a Safety Bubble holding `left` of them soaks of a hit of `hit_points`. The
+/// scaling is taken in `i64`, so no hit is too large for it.
+fn bubble_soak(hit_points: i32, left: i32) -> i32 {
+    let wanted = i64::from(hit_points.max(0)) * i64::from(BUBBLE_SCALE);
+    // Never more than `left`, an `i32` itself.
+    wanted.min(i64::from(left.max(0))) as i32
+}
+
 /// Maximum concurrent Seeds of Serenity zones across a match (bounded DoS cap).
 pub const MAX_SEEDS_ZONES: usize = 64;
 /// Maximum pending Fallen Sky meteor drops across a match (bounded DoS cap).
@@ -942,7 +950,7 @@ impl World {
         if remaining > 0
             && let Some(bubble) = self.neutral_items_rt.safety_bubble_mut(target)
         {
-            bubble.left -= (remaining * BUBBLE_SCALE).min(bubble.left.max(0));
+            bubble.left -= bubble_soak(remaining, bubble.left);
         }
     }
 
@@ -1891,13 +1899,15 @@ impl World {
                 // Armed before the first item tick of its carrier: at its uncharmed size.
                 let unarmed = def.value_int("shield").max(0) * BUBBLE_SCALE;
                 let entry = rt.ensure_safety_bubble(target, unarmed, tick);
-                let soak = (taken * BUBBLE_SCALE).min(entry.left.max(0));
+                let soak = bubble_soak(taken, entry.left);
                 entry.left -= soak;
                 entry.restore_at = tick + def.value_ticks("restore_time").max(1);
                 taken -= soak / BUBBLE_SCALE;
             }
             PROPHETS_PENDULUM if illusion.get(target).is_none() => {
-                let delayed = taken * def.value_int("delay_pct").clamp(0, 99) / 100;
+                let delay_pct = i64::from(def.value_int("delay_pct").clamp(0, 99));
+                // Under `taken`, an `i32` itself.
+                let delayed = (i64::from(taken) * delay_pct / 100) as i32;
                 if delayed > 0 {
                     taken -= delayed;
                     let clock = PulseClock::new(

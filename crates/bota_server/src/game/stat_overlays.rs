@@ -4,7 +4,6 @@
 //! and lays them on in kit order, so both derive the same stats.
 
 use bota_core::rules;
-use bota_proto::Fixed;
 
 use super::{Entity, Stats, Table, World};
 
@@ -61,8 +60,8 @@ pub(super) fn settle_stat_overlays(overlays: &[(Entity, StatOverlay)], stats: &m
                 resist,
             } => {
                 let (agility, strength) = (now.attributes.agility, now.attributes.strength);
-                now.attack_range += agility * Fixed::from_int(range) / Fixed::from_int(100);
-                now.move_speed += agility * Fixed::from_int(speed) / Fixed::from_int(100);
+                now.attack_range += agility.scale_pct(range);
+                now.move_speed += agility.scale_pct(speed);
                 now.cast_range_bonus += strength.to_int() * cast / 100;
                 let resist_bp = (strength.to_int() * resist).clamp(0, rules::NOMINAL_BP);
                 let held = now.slow_resist_bp.clamp(0, rules::NOMINAL_BP);

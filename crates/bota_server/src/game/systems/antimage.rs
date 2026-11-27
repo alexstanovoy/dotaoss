@@ -240,7 +240,7 @@ impl World {
                     m.mana = (m.mana - actual).max(Fixed::ZERO);
                 }
                 let dmg_pct = self.lv_int(src, &MB_V.percent_damage_per_burn, idx);
-                let dmg = (actual * Fixed::from_int(dmg_pct) / Fixed::from_int(100)).to_int();
+                let dmg = actual.scale_pct(dmg_pct).to_int();
                 if dmg > 0 && self.alive(on) {
                     let amp = self.outgoing_damage_amp_bp(Some(by), DamageKind::Physical);
                     let inf = Some(Inflictor::Ability(Ab::MANA_BREAK));

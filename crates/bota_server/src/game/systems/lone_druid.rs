@@ -21,7 +21,7 @@ use bota_core::heroes::lone_druid::{
     LONE_DRUID_SAVAGE_ROAR_BEAR_RADIUS, LONE_DRUID_SPIRIT_BEAR_DEMOLISH_BONUS, SPIRIT_BEAR_UNIT,
 };
 use bota_core::{Dispel, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
-use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, UnitKind, Vec2};
 
 use crate::game::{
     AbilityBook, AbilityState, BAG_SLOTS, BearHurt, BearSlot, EntangleCounter, Entity,
@@ -279,7 +279,7 @@ impl World {
         if !self.alive(druid) {
             return;
         }
-        let amount = (max_hp * Fixed::from_int(pct) / Fixed::from_int(100)).to_int();
+        let amount = max_hp.scale_pct(pct).to_int();
         let cause = Some(Inflictor::Ability(AbilityId::SPIRIT_BEAR));
         self.push_hit(None, druid, amount, DamageKind::Pure, cause);
     }

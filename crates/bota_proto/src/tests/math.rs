@@ -83,6 +83,67 @@ fn division_rounds_towards_zero_not_negative_infinity() {
     );
 }
 
+/// 20% of a 2000 hit point pool is 400: the two-step `pool * 20 / 100` overflows on its first
+/// step past 1638.
+#[test]
+fn a_percentage_of_a_large_value_is_exact() {
+    assert_eq!(Fixed::from_int(2000).scale_pct(20), Fixed::from_int(400));
+    assert_eq!(
+        Fixed::from_int(32767).scale_pct(100),
+        Fixed::from_int(32767)
+    );
+    assert_eq!(Fixed::from_int(1000).scale_pct(60), Fixed::from_int(600));
+    assert_eq!(Fixed::from_int(-2000).scale_pct(20), Fixed::from_int(-400));
+    assert_eq!(Fixed::MAX.mul_ratio(i32::MAX, i32::MAX), Fixed::MAX);
+    assert_eq!(Fixed::MIN.mul_ratio(i32::MIN, i32::MIN), Fixed::MIN);
+}
+
+/// Where the two-step form fits it, the one-step scaling is bit-identical to it, so moving a
+/// formula to it changes no match.
+#[test]
+fn scaling_agrees_with_the_two_step_form_wherever_that_fits() {
+    let values = [
+        Fixed { raw: -1 },
+        Fixed { raw: 1 },
+        Fixed::from_ratio(-7, 3),
+        Fixed::from_ratio(123_456, 1000),
+        // The largest whole values whose two-step form fits at 100%.
+        Fixed::from_int(327),
+        Fixed::from_int(-327),
+    ];
+    for value in values {
+        for pct in [-100, -33, 0, 1, 7, 20, 60, 99, 100] {
+            let two_step = value * Fixed::from_int(pct) / Fixed::from_int(100);
+            assert_eq!(value.scale_pct(pct), two_step, "{value} at {pct}%");
+        }
+        assert_eq!(value.mul_ratio(5, 1), value * Fixed::from_int(5));
+    }
+}
+
+/// Like [`Div`](core::ops::Div), the scaling truncates towards zero.
+#[test]
+fn scaling_rounds_towards_zero() {
+    assert_eq!(Fixed { raw: 99 }.scale_pct(1), Fixed::ZERO);
+    assert_eq!(Fixed { raw: -99 }.scale_pct(1), Fixed::ZERO);
+    assert_eq!(Fixed { raw: 7 }.mul_ratio(1, -2), Fixed { raw: -3 });
+}
+
+/// A result past the ends of the range is a bug the debug build stops at.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "fixed-point overflow")]
+fn a_scaled_result_that_does_not_fit_overflows() {
+    let _ = Fixed::from_int(20000).scale_pct(200);
+}
+
+/// A ratio over zero is a bug the debug build names.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "fixed-point ratio over zero")]
+fn a_ratio_over_zero_is_refused() {
+    let _ = Fixed::ONE.mul_ratio(1, 0);
+}
+
 #[test]
 fn abs_of_the_smallest_value_is_the_largest() {
     assert_eq!(Fixed::MIN.abs(), Fixed::MAX);

@@ -176,6 +176,45 @@ fn the_druid_pays_twenty_percent_of_his_max_health_when_the_bear_dies() {
     );
 }
 
+/// Past 1638 health the backlash's `max_hp * 20` once overflowed before its `/ 100`: a debug
+/// build stopped, a release one paid 327. A 2000-health druid pays a fifth of all of it.
+#[test]
+fn a_druid_with_over_two_thousand_health_pays_a_fifth_of_it_when_the_bear_dies() {
+    let mut fx = druid(2000);
+    give_item_key(&mut fx.world, fx.hero, 0, "item_heart");
+    give_item_key(&mut fx.world, fx.hero, 1, "item_heart");
+    let max = stats_of(&fx.world, fx.hero).max_hp;
+    fx.world.health.get_mut(fx.hero).expect("alive").hp = max;
+    assert!(max >= Fixed::from_int(2000), "{max}");
+    let bear = cast_bear(&mut fx);
+    fx.world.push_hit(
+        Some(fx.foe),
+        bear,
+        100_000,
+        bota_proto::DamageKind::Pure,
+        None,
+    );
+    let backlash = Some(bota_proto::Inflictor::Ability(AbilityId::SPIRIT_BEAR));
+    let paid: i32 = (0..2)
+        .flat_map(|_| fx.world.advance_trusted(&[]))
+        .filter_map(|event| match event {
+            crate::game::Event::Fact {
+                kind:
+                    bota_proto::EventKind::Damaged {
+                        target,
+                        amount,
+                        inflictor,
+                        ..
+                    },
+                ..
+            } if target == wire_id(fx.hero) && inflictor == backlash => Some(amount),
+            _ => None,
+        })
+        .sum();
+    assert_eq!(paid, max.scale_pct(20).to_int());
+    assert_eq!(paid, 440);
+}
+
 #[test]
 fn the_killer_of_the_bear_is_paid_its_bounty_and_the_druid_seat_does_not_die() {
     let mut fx = druid(2000);

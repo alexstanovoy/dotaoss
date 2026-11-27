@@ -206,6 +206,54 @@ fn antimage_mana_break_scepter_empowered_illusions_bkb_and_talent() {
     );
 }
 
+/// An Empowered Mana Break burns 40 plus 26% of a large pool, and deals 65% of the burn: past
+/// 504 burned, `burned * 65` once overflowed before its `/ 100`, stopping a debug build and
+/// capping a release one at 327.
+#[test]
+fn empowered_mana_break_on_a_two_thousand_mana_foe_deals_sixty_five_percent_of_the_burn() {
+    let mut fx = am_fixture(150);
+    fx.set_level_and_skills(fx.hero, 10, [4, 4, 0, 0]);
+    for slot in 0..5 {
+        super::hero_harness::give_item_key(&mut fx.world, fx.foe, slot, "item_soul_booster");
+    }
+    let foe_max = stats_of(&fx.world, fx.foe).max_mana;
+    assert!(foe_max >= Fixed::from_int(2000), "{foe_max}");
+    grant_scepter(&mut fx.world, fx.hero);
+    let am_pos = fx.pos(fx.hero);
+    fx.cast(0, BLINK, Target::Pos(am_pos + Vec2::from_ints(200, 0)));
+    fx.step(15);
+    assert!(fx.has_effect(fx.hero, EffectId::EMPOWERED_MANA_BREAK));
+    fx.world.mana.get_mut(fx.foe).unwrap().mana = foe_max;
+
+    let mut blow = crate::game::Hit::spell(
+        Some(fx.hero),
+        None,
+        fx.foe,
+        10,
+        bota_proto::DamageKind::Physical,
+        bota_core::rules::NOMINAL_BP,
+    );
+    blow.attack = true;
+    blow.spell = false;
+    fx.world.hits.push_back(blow);
+    let events: Vec<_> = (0..2).flat_map(|_| fx.world.advance_trusted(&[])).collect();
+    let burned = foe_max - mp(&fx, fx.foe);
+    let expected = Fixed::from_int(40) + foe_max.mul_ratio(260, 1000);
+    assert!(
+        (burned - expected).abs() <= Fixed::ONE,
+        "{burned} of {expected}"
+    );
+    assert!(burned > Fixed::from_int(504), "{burned}");
+    let dealt = super::hero_harness::damage_from(
+        &events,
+        fx.hero,
+        fx.foe,
+        Some(bota_proto::Inflictor::Ability(AbilityId::MANA_BREAK)),
+    );
+    // Pudge's armor takes its share of the physical 65%.
+    assert_eq!(dealt, Some(380));
+}
+
 #[test]
 fn antimage_blink_clamp_disjoint_and_cast_range_talent() {
     let mut fx = am_fixture(3000);

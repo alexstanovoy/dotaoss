@@ -94,8 +94,7 @@ impl World {
                 pool.mana = (pool.mana - burned).max(Fixed::ZERO);
             }
             burned_total += burned;
-            let damage =
-                (burned * Fixed::from_int(blast.damage_pct) / Fixed::from_int(100)).to_int();
+            let damage = burned.scale_pct(blast.damage_pct).to_int();
             self.push_spell_hit(
                 Some(blast.owner),
                 Ab::EMP,
@@ -106,7 +105,7 @@ impl World {
             );
         }
         let pct = self.invoked_int(blast.owner, &d::INVOKER_EMP_V.self_mana_restore_pct);
-        let restored = burned_total * Fixed::from_int(pct) / Fixed::from_int(100);
+        let restored = burned_total.scale_pct(pct);
         let cap = self.stats.get(blast.owner).map(|s| s.max_mana);
         if let (Some(pool), Some(cap)) = (self.mana.get_mut(blast.owner), cap) {
             pool.mana = (pool.mana + restored).min(cap);

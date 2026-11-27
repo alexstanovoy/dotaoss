@@ -359,6 +359,61 @@ fn emp_burns_mana_after_its_delay_and_restores_the_caster() {
     );
 }
 
+/// Wex 7's E.M.P. burns 550 mana, for 60% of it as damage: `550 * 60` once overflowed before its
+/// `/ 100`, stopping a debug build and capping a release one at 327.
+#[test]
+fn emp_on_a_thousand_mana_foe_burns_550_and_deals_sixty_percent_of_it() {
+    let mut fx = invoker(400);
+    for slot in 0..3 {
+        super::hero_harness::give_item_key(&mut fx.world, fx.foe, slot, "item_soul_booster");
+    }
+    let foe_max = stats_of(&fx.world, fx.foe).max_mana;
+    assert!(foe_max >= Fixed::from_int(1000), "{foe_max}");
+    fx.world.mana.get_mut(fx.foe).unwrap().mana = foe_max;
+    invoke(&mut fx, [WEX, WEX, WEX]);
+    let target = at_foe(&fx);
+    press(&mut fx, FRONT, target);
+    fx.step(3);
+    let foe = wire_id(fx.foe);
+    let mut dealt = None;
+    for _ in 0..97 {
+        // Empty until the blast lands, so what it restores is all that is there after.
+        fx.world.mana.get_mut(fx.hero).unwrap().mana = Fixed::ZERO;
+        let events = fx.world.advance_trusted(&[]);
+        dealt = events.iter().find_map(|event| match event {
+            crate::game::Event::Fact {
+                kind:
+                    bota_proto::EventKind::Damaged {
+                        target,
+                        amount,
+                        inflictor: Some(bota_proto::Inflictor::Ability(Ab::EMP)),
+                        ..
+                    },
+                ..
+            } if *target == foe => Some(*amount),
+            _ => None,
+        });
+        if dealt.is_some() {
+            break;
+        }
+    }
+    // Burned from a full pool, which then regenerates its tick.
+    let burned = foe_max - fx.world.mana.get(fx.foe).unwrap().mana;
+    assert!(
+        burned > Fixed::from_int(549) && burned <= Fixed::from_int(550),
+        "{burned}"
+    );
+    // 330 magical damage through Pudge's magic resistance.
+    assert_eq!(dealt, Some(240));
+    // A quarter of what was burned comes back, beside at most a tick of regeneration.
+    let restored = fx.world.mana.get(fx.hero).unwrap().mana;
+    let quarter = Fixed::from_int(550).scale_pct(25);
+    assert!(
+        restored >= quarter && restored < quarter + Fixed::ONE,
+        "{restored}"
+    );
+}
+
 #[test]
 fn alacrity_adds_attack_speed_and_damage_by_wex_and_exort() {
     let mut fx = invoker(500);
