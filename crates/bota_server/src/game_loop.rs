@@ -1558,26 +1558,21 @@ impl Server {
             ClientMsg::PickHero { hero } => {
                 // A pick of nobody, of a hero not allowed or after the pick
                 // was locked leaves whatever was picked before.
-                let allowed = self.allows(hero)
-                    && (self.opts.same_heroes || !self.roster.taken_by_other(id, hero));
-                let now = Instant::now();
                 let clock = self.pick_clock;
-                if let Some(seat) = self.roster.seat_of_mut(id)
-                    && allowed
-                    && !seat.pick_locked
+                if self.allows(hero)
+                    && self.roster.pick(
+                        id,
+                        hero,
+                        self.opts.same_heroes,
+                        clock.late_secs(Instant::now()),
+                        clock.is_past_selection(),
+                    )
                 {
-                    if seat.hero.is_none() {
-                        seat.late_secs = clock.late_secs(now);
-                    }
-                    seat.hero = Some(hero);
-                    seat.pick_locked = seat.ready || clock.is_past_selection();
                     self.broadcast_lobby();
                 }
             }
             ClientMsg::SetReady(ready) => {
-                if let Some(seat) = self.roster.seat_of_mut(id) {
-                    seat.ready = ready;
-                    seat.pick_locked |= ready && seat.hero.is_some();
+                if self.roster.set_ready(id, ready) {
                     self.broadcast_lobby();
                 }
             }

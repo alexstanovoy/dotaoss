@@ -2,6 +2,9 @@
 
 use std::path::Path;
 mod lobby;
+#[cfg(feature = "local-arena")]
+#[path = "local_arena.rs"]
+pub mod local_arena;
 pub use lobby::{LobbyLink, prepare_team_lobby};
 mod output;
 pub use output::AtomicOutput;

@@ -56,6 +56,32 @@ impl LocalSeatTick {
 }
 
 impl LuaTeam {
+    #[cfg(feature = "local-arena")]
+    pub(crate) fn new_arena(
+        team: bota_proto::Team,
+        seats: &[super::BotSeat],
+        limits: luagee::Limits,
+        initialization_fuel: u64,
+        keys: luagee::Keys,
+    ) -> Result<Self, BindingError> {
+        Self::build(team, seats, limits, initialization_fuel, keys, false, true)
+    }
+
+    #[cfg(feature = "local-arena")]
+    pub(crate) fn arena_fuel(&self) -> (u64, u64) {
+        (self.tick_fuel_spent(), self.arena_fuel_exhaustions)
+    }
+
+    #[cfg(feature = "local-arena")]
+    pub(super) fn record_arena_fuel_failure(&mut self, error: &luagee::Error) {
+        if matches!(
+            error,
+            luagee::Error::Limit(luagee::Limit::FuelPerCall | luagee::Limit::FuelPerTick)
+        ) {
+            self.arena_fuel_exhaustions += 1;
+        }
+    }
+
     /// Folds one in-process tick for this team's seats, then runs the team using the first
     /// session, as the lockstep transport host does when all seats saw the same tick.
     /// Sessions and messages are in the same order and must cover the configured Lua seats.
@@ -66,6 +92,16 @@ impl LuaTeam {
         sessions: &mut [ClientSession],
         messages: Vec<LocalSeatTick>,
     ) -> Result<TeamTurn, BindingError> {
+        self.fold_local_tick(view, sessions, messages)?;
+        self.think(&sessions[0])
+    }
+
+    pub(crate) fn fold_local_tick(
+        &self,
+        view: &SharedTeamView,
+        sessions: &mut [ClientSession],
+        messages: Vec<LocalSeatTick>,
+    ) -> Result<(), BindingError> {
         let state = self.state.borrow();
         let fits =
             view.team() == state.team
@@ -90,7 +126,7 @@ impl LuaTeam {
         for (input, session) in messages.into_iter().zip(&mut *sessions) {
             input.fold(view, session)?;
         }
-        self.think(&sessions[0])
+        Ok(())
     }
 }
 

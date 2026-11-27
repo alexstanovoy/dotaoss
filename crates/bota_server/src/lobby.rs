@@ -258,6 +258,38 @@ impl Roster {
         self.seats.iter().any(|s| s.hero == Some(hero))
     }
 
+    /// Applies a pick after checking that the hero is on the permitted roster.
+    pub(crate) fn pick(
+        &mut self,
+        player: PlayerId,
+        hero: HeroId,
+        same_heroes: bool,
+        late_secs: u32,
+        past_selection: bool,
+    ) -> bool {
+        if !same_heroes && self.taken_by_other(player, hero) {
+            return false;
+        }
+        let Some(seat) = self.seat_of_mut(player).filter(|seat| !seat.pick_locked) else {
+            return false;
+        };
+        if seat.hero.is_none() {
+            seat.late_secs = late_secs;
+        }
+        seat.hero = Some(hero);
+        seat.pick_locked = seat.ready || past_selection;
+        true
+    }
+
+    pub(crate) fn set_ready(&mut self, player: PlayerId, ready: bool) -> bool {
+        let Some(seat) = self.seat_of_mut(player) else {
+            return false;
+        };
+        seat.ready = ready;
+        seat.pick_locked |= ready && seat.hero.is_some();
+        true
+    }
+
     /// Whether another seat than `player`'s holds this hero.
     pub fn taken_by_other(&self, player: PlayerId, hero: HeroId) -> bool {
         self.seats

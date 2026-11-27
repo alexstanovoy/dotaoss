@@ -186,6 +186,8 @@ pub struct LuaTeam {
     collect_callback_errors: bool,
     callback_errors: Vec<(SlotId, Error)>,
     failed_initializations: Vec<bool>,
+    #[cfg(feature = "local-arena")]
+    arena_fuel_exhaustions: u64,
 }
 
 impl LuaTeam {
@@ -329,8 +331,31 @@ impl LuaTeam {
                 "script initialization fuel exceeds host limit",
             ));
         }
+        Self::build(
+            team,
+            seats,
+            limits,
+            initialization_fuel,
+            keys,
+            measured,
+            initialization_fuel > limits.fuel_per_call,
+        )
+    }
+
+    fn build(
+        team: Team,
+        seats: &[BotSeat],
+        limits: Limits,
+        initialization_fuel: u64,
+        keys: Keys,
+        measured: bool,
+        separate_initialization: bool,
+    ) -> Result<Self, BindingError> {
         validate_seats(team, seats)?;
-        let (vm_limits, vm_tick_fuel) = vm_fuel_limits(limits, initialization_fuel);
+        let (vm_limits, vm_tick_fuel) = vm_fuel_limits(
+            limits,
+            separate_initialization.then_some(initialization_fuel),
+        );
         let mut lua = Lua::new(vm_limits, keys)?;
         let state = Rc::new(RefCell::new(State::new(team, seats)));
         let storage = lua
@@ -342,11 +367,9 @@ impl LuaTeam {
         install_team_globals(&mut lua, state.clone(), statistics.clone())?;
         let (default_mode, default_auxiliary, lane_desire_reader) =
             install_host_helpers(&mut lua, state.clone(), statistics)?;
-        let fuel_drain = if initialization_fuel > limits.fuel_per_call {
-            Some(install_fuel_drain(&mut lua, vm_tick_fuel)?)
-        } else {
-            None
-        };
+        let fuel_drain = separate_initialization
+            .then(|| install_fuel_drain(&mut lua, vm_tick_fuel))
+            .transpose()?;
         api::undefined_reads::install(&mut lua, state.clone())?;
         let set_environment = lua.global("setfenv")?;
         let get_environment = lua.global("getfenv")?;
@@ -381,6 +404,8 @@ impl LuaTeam {
             collect_callback_errors: false,
             callback_errors: Vec::with_capacity(MAX_CALLBACK_FAILURES),
             failed_initializations: vec![false; MAX_SCRIPTS],
+            #[cfg(feature = "local-arena")]
+            arena_fuel_exhaustions: 0,
         })
     }
 
@@ -923,6 +948,8 @@ impl LuaTeam {
     }
 
     fn record_callback_error(&mut self, mut error: Error) {
+        #[cfg(feature = "local-arena")]
+        self.record_arena_fuel_failure(&error);
         truncate_error(&mut error);
         let failure = (self.state.borrow().current_slot, error);
         if self.callback_errors.len() < MAX_CALLBACK_FAILURES {
@@ -1080,6 +1107,8 @@ impl LuaTeam {
         if first.is_none() {
             *first = Some(error);
         } else {
+            #[cfg(feature = "local-arena")]
+            self.record_arena_fuel_failure(&error);
             self.hook_activity.suppressed_team_errors =
                 self.hook_activity.suppressed_team_errors.saturating_add(1);
         }
@@ -1492,10 +1521,10 @@ impl LuaTeam {
     }
 }
 
-fn vm_fuel_limits(limits: Limits, initialization_fuel: u64) -> (Limits, u64) {
-    if initialization_fuel <= limits.fuel_per_call {
+fn vm_fuel_limits(limits: Limits, initialization_fuel: Option<u64>) -> (Limits, u64) {
+    let Some(initialization_fuel) = initialization_fuel else {
         return (limits, limits.fuel_per_tick);
-    }
+    };
     let vm_tick_fuel = limits
         .fuel_per_tick
         .max(initialization_fuel)

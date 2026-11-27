@@ -20,6 +20,9 @@ use crate::game::{
     RefusedOrder, World, prepare_recycled_view,
 };
 
+mod lobby;
+pub use lobby::LocalLobby;
+
 /// Invalid input or lifecycle use of a local match.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LocalError {
