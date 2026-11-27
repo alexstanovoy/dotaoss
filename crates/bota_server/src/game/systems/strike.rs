@@ -591,7 +591,7 @@ impl World {
         } else {
             self.unit_attack_class(attacker, from)
         };
-        let base_pct = class_pct_between(attack_class, self.unit_attack_class(on, to));
+        let base_pct = class_pct_between(attack_class, self.unit_defense_class(on, to));
         if let Some(hero_bonus_pct) = self.modifiers.get(attacker).and_then(|m| {
             m.active().find_map(|h| match h.kind {
                 ModifierKind::BoneGuardSummon {
@@ -614,6 +614,14 @@ impl World {
             AttackClass::Hero
         } else {
             kind_def(kind).attack_class
+        }
+    }
+
+    fn unit_defense_class(&self, unit: Entity, kind: UnitKind) -> AttackClass {
+        if kind == UnitKind::CreepNeutral && self.is_thunderhide(unit) {
+            AttackClass::Hero
+        } else {
+            kind_def(kind).defense_class
         }
     }
 

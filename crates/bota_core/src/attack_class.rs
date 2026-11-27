@@ -5,7 +5,7 @@ use bota_proto::UnitKind;
 
 use crate::kind_def;
 
-/// How a kind of unit's attacks and body answer the class table.
+/// How a kind of unit's attacks or body answer the class table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttackClass {
     /// A hero: full damage but to what is reinforced.
@@ -28,13 +28,14 @@ pub fn attack_class_pct(attacker: UnitKind, target: UnitKind) -> i32 {
 }
 
 /// The same for an attacker whose class is not its kind's: a neutral with
-/// the Piercing ability attacks as [`AttackClass::Piercing`].
+/// the Piercing ability attacks as [`AttackClass::Piercing`]. The target
+/// answers with its kind's [`defense_class`](crate::KindDef::defense_class).
 #[inline]
 pub fn class_pct(attacker: AttackClass, target: UnitKind) -> i32 {
-    class_pct_between(attacker, kind_def(target).attack_class)
+    class_pct_between(attacker, kind_def(target).defense_class)
 }
 
-/// Percent of an attack's damage that reaches a target with an explicit armor class.
+/// Percent of an attack's damage that reaches a target with an explicit defense class.
 #[inline]
 pub fn class_pct_between(attacker: AttackClass, target: AttackClass) -> i32 {
     match (attacker, target) {

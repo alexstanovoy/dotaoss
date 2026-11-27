@@ -33,8 +33,11 @@ pub struct KindDef {
     /// Leaves anything to what is gathered from deaths: the flesh heap and
     /// the souls.
     pub leaves_a_death: bool,
-    /// How its attacks and its body answer the attack class table.
+    /// How its attacks answer the attack class table.
     pub attack_class: AttackClass,
+    /// How its body answers the attack class table: its attack class but for a kind whose
+    /// defense Dota sets apart from its attack.
+    pub defense_class: AttackClass,
     /// The class it falls in when a unit picks what to attack.
     pub target_class: TargetClass,
     /// The class order it picks its own targets by.
@@ -100,6 +103,7 @@ const PLAIN: KindDef = KindDef {
     fixed: false,
     leaves_a_death: true,
     attack_class: AttackClass::Plain,
+    defense_class: AttackClass::Plain,
     target_class: TargetClass::Unit,
     priority: PriorityOrder::Normal,
     deny_below_pct: None,
@@ -122,6 +126,7 @@ const fn lane_creep(kind: UnitKind, attack_class: AttackClass) -> KindDef {
         lane_creep: true,
         creep: true,
         attack_class,
+        defense_class: attack_class,
         deny_below_pct: Some(rules::DENY_HP_PCT),
         glyphed_for: Some(rules::GLYPH_CREEP_TICKS),
         ..PLAIN
@@ -138,6 +143,7 @@ const fn building(kind: UnitKind, target_class: TargetClass, takes_scrolls: bool
         fixed: true,
         leaves_a_death: false,
         attack_class: AttackClass::Reinforced,
+        defense_class: AttackClass::Reinforced,
         target_class,
         deny_below_pct: Some(rules::DENY_BUILDING_HP_PCT),
         takes_scrolls,
@@ -165,6 +171,7 @@ pub const UNIT_KINDS: [KindDef; 21] = [
     KindDef {
         kind: UnitKind::Hero,
         attack_class: AttackClass::Hero,
+        defense_class: AttackClass::Hero,
         target_class: TargetClass::Hero,
         death_announced: true,
         killer_announced: true,
@@ -249,6 +256,9 @@ pub const UNIT_KINDS: [KindDef; 21] = [
         kind: UnitKind::Roshan,
 
         attack_class: AttackClass::Hero,
+        // Build 6997: a lane creep's attack of 100 takes 100 off a Roshan of no armor, a
+        // ranged one's 150, as off any plain body, and not the 75 and 50 a hero's body takes.
+        defense_class: AttackClass::Plain,
         neutral: true,
         creep: true,
         death_announced: true,

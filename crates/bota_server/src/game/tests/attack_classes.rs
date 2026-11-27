@@ -96,6 +96,47 @@ fn every_attack_class_lands_its_share_on_every_kind() {
     }
 }
 
+/// What one swing of `attacker` takes off `target` where Roshan may be attacked: from inside
+/// a pit of the map, the attacker at its middle.
+fn swing_in_pit(attacker: &'static UnitDef, target: &'static UnitDef) -> (i32, i32) {
+    let mut world = World::new();
+    world.creeps_halted = true;
+    let corners = world.map.boss_zones[0].corners;
+    let count = corners.len() as i32;
+    let (x, y) = corners.iter().fold((0, 0), |(x, y), corner| {
+        (x + corner.x.to_int(), y + corner.y.to_int())
+    });
+    let middle = Vec2::from_ints(x / count, y / count);
+    let from = world.spawn_unit(attacker, Team::Radiant, middle);
+    let on = world.spawn_unit(target, Team::Dire, middle + Vec2::from_ints(110, 0));
+    world.settle();
+    world.fill_pools(on);
+    let worth = world.stats.get(from).expect("settled").damage;
+    (one_swing_takes(&mut world, from, on), worth)
+}
+
+#[test]
+fn lane_creeps_strike_roshan_as_a_plain_body_while_he_strikes_as_a_hero() {
+    // Build 6997: attacks of 100 take 100 (melee lane creep) and 150 (ranged lane creep)
+    // off a Roshan of no armor, where a hero's body takes 75 and 50. His own attack keeps the
+    // hero's class: half of it reaches a tower.
+    const ROSHAN_DUMMY: UnitDef = dummy(UnitKind::Roshan);
+    const ROSHAN: UnitDef = steady(&bota_core::ROSHAN);
+    for (attacker, pct) in [(&MELEE, 100), (&RANGED, 150), (&SIEGE, 100), (&HERO, 100)] {
+        let (taken, worth) = swing_in_pit(attacker, &ROSHAN_DUMMY);
+        assert_eq!(taken, worth * pct / 100, "{:?} at Roshan", attacker.kind);
+    }
+    for (target, pct) in [(&HERO_DUMMY, 100), (&CREEP_DUMMY, 100), (&TOWER_DUMMY, 50)] {
+        let (taken, worth) = swing_in_pit(&ROSHAN, target);
+        assert_eq!(
+            taken,
+            (worth * pct + 99) / 100,
+            "Roshan at {:?}",
+            target.kind
+        );
+    }
+}
+
 #[test]
 fn every_swing_draws_its_damage_evenly_from_the_range() {
     // Liquipedia, Attack Damage: "every time an attack is issued, a random
