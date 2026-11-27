@@ -617,3 +617,44 @@ fn death_seeker_speed_is_1100_and_blocked_by_linkens_and_reflected_by_lotus() {
         "Lotus Orb Echo Shell must reflect Death Seeker back onto Necrophos"
     );
 }
+
+#[test]
+fn reapers_scythe_credits_necrophos_and_grants_regen_on_linked_clone_death() {
+    let mut f = HeroTestFixture::new(HeroId::NECROPHOS, 4000);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::SVEN, (200, 0));
+    let meepo = f.spawn_seated(3, Team::Dire, HeroId::MEEPO, (400, 0));
+    f.set_level_and_skills(meepo, 4, [0, 0, 0, 0, 1, 1, 1]);
+    set_necro_skills(&mut f.world, f.hero, 18, [0, 0, 0, 2]);
+    f.step(1);
+    let clone = f.world.linked_members(meepo).next().expect("Meepo clone");
+    let regen = stats_of(&f.world, f.hero).hp_regen;
+    f.cast(0, 4, Target::Unit(wire_id(clone)));
+    f.step(16);
+    assert!(f.has_modifier(clone, |held| matches!(
+        held.kind,
+        ModifierKind::ReapersScythe { .. }
+    )));
+
+    f.world.kill_by_hp_removal(ally, clone);
+    assert!(!f.world.alive(meepo));
+    assert_eq!(f.world.seats[0].kills, 1);
+    assert_eq!(
+        f.world.seat(SlotId(2)).unwrap().kills,
+        0,
+        "Scythe takes credit from the ally"
+    );
+    assert_eq!(
+        f.world
+            .modifiers
+            .get(f.hero)
+            .unwrap()
+            .count_of(ModifierKind::reapers_scythe_kills),
+        2,
+        "rank-two Scythe grants two permanent regen stacks"
+    );
+    f.step(300);
+    assert_eq!(
+        stats_of(&f.world, f.hero).hp_regen - regen,
+        Fixed::from_ratio(2, rules::TICKS_PER_SECOND as i32)
+    );
+}

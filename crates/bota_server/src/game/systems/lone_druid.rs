@@ -245,8 +245,6 @@ impl World {
         }
     }
 
-    /// Settles the bears among the fallen before anything is cleared away: the bag is put
-    /// aside for the next summon and the druid pays the backlash.
     /// A fallen Spirit Bear's bag goes to its druid's keeping, once its Rapier and Gem have
     /// dropped where it fell, and the druid feels the backlash.
     pub(crate) fn settle_bear_fall(&mut self, unit: Entity) {

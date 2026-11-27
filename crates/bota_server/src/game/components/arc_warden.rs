@@ -39,6 +39,9 @@ pub struct FluxBurn {
     pub damage_per_second: i32,
     pub slow_pct: i16,
     pub silences: bool,
+    /// The original Double, when `caster` has taken over its burn.
+    #[state_hash(ext = 0xD9)]
+    pub handed_from: Option<Entity>,
 }
 
 /// One standing Magnetic Field.

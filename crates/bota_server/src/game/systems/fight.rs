@@ -25,7 +25,7 @@ pub(crate) enum DeathCause {
 /// place, modifiers and bag still on it, and the root whose death the fall is (a linked group's
 /// main, a substituted original, or the body itself).
 ///
-/// What reads the victim (Duel, Finger of Death, Flesh Heap, the experience centre, the drops)
+/// What reads the victim (Finger of Death, Flesh Heap, the experience centre, the drops)
 /// reads `body`; what a fall credits once (the scoreboard, the bounty, the announcement, the
 /// permanent kill stacks of a seat's hero) goes by `root`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +41,7 @@ pub(crate) struct FallenBody {
 
 impl FallenBody {
     /// The body that fell, then its root when that is another.
-    fn bodies(&self) -> impl Iterator<Item = Entity> + use<> {
+    pub(crate) fn bodies(&self) -> impl Iterator<Item = Entity> + use<> {
         let root = (self.root != self.body).then_some(self.root);
         std::iter::once(self.body).chain(root)
     }
@@ -466,7 +466,7 @@ impl World {
     /// Who a fall is credited to: Reaper's Scythe and Winter's Curse take the kill over, and a
     /// seat's hero falling credits a hero.
     fn credit_of_fall(&self, fallen: &FallenBody, killer: Option<Killer>) -> FallCredit {
-        let scythe = self.reapers_scythe_override(fallen.body);
+        let scythe = self.reapers_scythe_override(fallen);
         let curse_killer = self.winters_curse_override(fallen.body);
         let replacement = scythe.map(|(necro, _)| necro).or(curse_killer);
         let attribution = match (replacement, killer) {
@@ -490,7 +490,7 @@ impl World {
         let was_broken = self.broken(body);
         let (credited_hero, killer) = (credit.credited_hero, credit.killer);
         self.award_terrors(fallen, credited_hero.or(killer));
-        self.on_unit_death_legion_commander(body);
+        self.on_unit_death_legion_commander(fallen);
         self.on_unit_death_drow_ranger(body);
         self.on_hero_death_muerta(fallen, credited_hero.or(killer));
         if let Some(k) = credited_hero.or(killer) {
@@ -500,6 +500,7 @@ impl World {
         self.on_unit_death_life_stealer(fallen, killer);
         self.on_death_sand_king(body);
         self.on_hero_death_silencer(fallen, credited_hero.or(killer));
+        self.preserve_tempest_double_spells(fallen);
         self.teardown_unit_combat_state(fallen.root, crate::game::TeardownReason::Death);
         self.drop_owned_on_death(fallen);
         self.shatter_crystal_clone(body);
@@ -550,7 +551,7 @@ impl World {
         self.on_unit_death_broodmother(body, killer);
         self.on_unit_death_kotl(body);
         self.on_unit_death_elder_titan(body);
-        self.on_hero_death_ringmaster(body);
+        self.on_hero_death_ringmaster(fallen);
     }
 
     /// The bounty and experience of a fall, centred where its body fell, its assists, and what
@@ -573,7 +574,7 @@ impl World {
             self.wave5a.clear_for(unit);
         }
         self.on_hero_death_storm_spirit(fallen, credited_hero.or(killer), assists);
-        self.on_hero_death_neutral(fallen.body, credited_hero, assists);
+        self.on_hero_death_neutral(fallen, credited_hero, assists);
         (paid, awards, assists)
     }
 
@@ -845,13 +846,17 @@ impl World {
     /// Magnetic Fields, Spark Wraiths and Fluxes run their course.
     pub(crate) fn bury_expired(&mut self, fallen: FallenBody) {
         debug_assert_eq!(fallen.cause, DeathCause::Expired);
+        self.preserve_tempest_double_spells(&fallen);
+        self.carry_fights_on(fallen.body);
+        self.despawn(fallen.body);
+    }
+
+    fn preserve_tempest_double_spells(&mut self, fallen: &FallenBody) {
         if let Some(HeroBodyRole::TempestDouble { main, .. }) = fallen.role
             && self.entities.contains(main)
         {
             self.hand_double_spells_to(fallen.body, main);
         }
-        self.carry_fights_on(fallen.body);
-        self.despawn(fallen.body);
     }
 
     pub(crate) fn map2_finished(&self) -> bool {

@@ -1799,18 +1799,21 @@ impl World {
     /// while settling Divine Regalia's break and the Red Ledger reward.
     pub(crate) fn on_hero_death_neutral(
         &mut self,
-        fallen: Entity,
+        fall: &crate::game::FallenBody,
         credited_hero: Option<Entity>,
         assists: u16,
     ) {
-        self.clear_neutral_items_rt_for(fallen, None, true);
-        if self.equipped_neutral_artifact(fallen) == Some(DIVINE_REGALIA)
-            && !self.neutral_items_rt.broken_regalia.contains(&fallen)
-        {
-            self.neutral_items_rt.broken_regalia.push(fallen);
-            self.ensure_stats(fallen);
+        for unit in fall.bodies() {
+            self.clear_neutral_items_rt_for(unit, None, true);
         }
-        if self.kind.get(fallen) != Some(&UnitKind::Hero) || self.wears_illusion(fallen) {
+        let root = fall.root;
+        if self.equipped_neutral_artifact(root) == Some(DIVINE_REGALIA)
+            && !self.neutral_items_rt.broken_regalia.contains(&root)
+        {
+            self.neutral_items_rt.broken_regalia.push(root);
+            self.ensure_stats(root);
+        }
+        if !self.is_primary_hero(root) {
             return;
         }
         let Some(def) = item_def(RED_LEDGER) else {
@@ -1820,7 +1823,7 @@ impl World {
             && self.equipped_neutral_artifact(killer) == Some(RED_LEDGER)
             && let Some(seat) = self.seat_of(killer)
         {
-            self.pay_red_ledger(seat, killer, fallen, def, None);
+            self.pay_red_ledger(seat, killer, fall, def, None);
         }
         for seat in 0..self.seats.len() {
             let slot = self.seats[seat].slot;
@@ -1832,7 +1835,7 @@ impl World {
                 self.pay_red_ledger(
                     seat,
                     hero,
-                    fallen,
+                    fall,
                     def,
                     Some(def.value_int("assist_gold_pct")),
                 );
@@ -1844,24 +1847,26 @@ impl World {
         &mut self,
         seat: usize,
         hero: Entity,
-        fallen: Entity,
+        fall: &crate::game::FallenBody,
         def: &ItemDef,
         assist: Option<i32>,
     ) {
-        let mark = (self.seats[seat].slot, fallen);
-        if !self.neutral_items_rt.red_ledger_marks.contains(&mark) {
+        let slot = self.seats[seat].slot;
+        let marks = &mut self.neutral_items_rt.red_ledger_marks;
+        let before = marks.len();
+        marks.retain(|&(holder, target)| {
+            holder != slot || !fall.bodies().any(|body| body == target)
+        });
+        if marks.len() == before {
             return;
         }
         let level = |unit| i32::from(self.level.get(unit).map_or(1, |l| l.0));
         let full = def.value_int("base_gold")
-            + (level(fallen) - level(hero)).max(0) * def.value_int("gold_per_level_difference");
+            + (level(fall.root) - level(hero)).max(0) * def.value_int("gold_per_level_difference");
         let bonus = assist.map_or(full, |pct| full * pct / 100);
         if bonus > 0 {
             self.award_gold(seat, bonus, GoldPool::Reliable);
         }
-        self.neutral_items_rt
-            .red_ledger_marks
-            .retain(|&held| held != mark);
     }
 
     /// Whether damage from `source` on `target` is an enemy's: Safety Bubble lets the wearer's

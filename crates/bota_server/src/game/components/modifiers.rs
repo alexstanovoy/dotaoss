@@ -59,6 +59,7 @@ pub(crate) enum ModifierRuntime {
     TetherRestoration(Fixed),
     OverchargeRegen(i32),
     FortunesEndPurge,
+    HandedFlux(Entity),
 }
 
 impl crate::engine::StateHash for ModifierRuntime {
@@ -77,6 +78,10 @@ impl crate::engine::StateHash for ModifierRuntime {
                 amount.state_hash(fnv);
             }
             Self::FortunesEndPurge => fnv.u8(3),
+            Self::HandedFlux(double) => {
+                fnv.u8(4);
+                double.state_hash(fnv);
+            }
         }
     }
 }
@@ -345,7 +350,15 @@ pub fn disabled_in(modifiers: &Table<Modifiers>, held: &Modifier) -> bool {
 /// that a Shadowraze record leaves the other casters' standing ones, and that
 /// a neutral's spell replaces the one showing the same effect (the three
 /// Water Bubbles are one modifier), but only from its own source for a
-/// stacking aura or a strike.
+/// stacking aura or a strike. Handed Flux burns also keep their original caster identity.
+fn replaces_instance(fresh: &Modifier, held: &Modifier) -> bool {
+    let effect = bota_proto::EffectId::FLUX_DEBUFF;
+    if fresh.kind.effect_id() == effect && held.kind.effect_id() == effect {
+        return held.source == fresh.source && held.runtime == fresh.runtime;
+    }
+    replaces(fresh, held)
+}
+
 fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
     match (held.kind, fresh.kind) {
         (ModifierKind::AstralStepMark { .. }, ModifierKind::AstralStepMark { .. }) => false,
@@ -587,7 +600,7 @@ impl Modifiers {
         }
         let prev_kind = self
             .active()
-            .find(|held| replaces(&modifier, held))
+            .find(|held| replaces_instance(&modifier, held))
             .map(|held| held.kind);
         if let ModifierKind::ItemBuff {
             item,
@@ -616,7 +629,7 @@ impl Modifiers {
             ticks_total: modifier.ticks_left,
             ..modifier
         };
-        self.0.retain(|held| !replaces(&modifier, held));
+        self.0.retain(|held| !replaces_instance(&modifier, held));
         if let ModifierKind::Shadowraze { stacks, .. } = modifier.kind {
             assert!(stacks > 0);
             let left = modifier.ticks_left.expect("a Shadowraze record runs out");
@@ -770,7 +783,7 @@ impl Modifiers {
     /// that works.
     pub fn outranks(&self, fresh: &Modifier, disabled: impl Fn(&Modifier) -> bool) -> bool {
         self.active().any(|held| {
-            replaces(fresh, held)
+            replaces_instance(fresh, held)
                 && match (disabled(held), disabled(fresh)) {
                     (false, true) => true,
                     (true, false) => false,

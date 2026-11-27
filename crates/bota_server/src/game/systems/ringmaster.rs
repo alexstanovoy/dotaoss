@@ -946,11 +946,13 @@ impl World {
     // Innate — Dark Carnival Barker (Souvenirs)
     // -------------------------------------------------------------------------
 
-    pub(crate) fn on_hero_death_ringmaster(&mut self, dead: Entity) {
-        if self.kind.get(dead) != Some(&UnitKind::Hero) || self.wears_illusion(dead) {
+    pub(crate) fn on_hero_death_ringmaster(&mut self, fall: &crate::game::FallenBody) {
+        if !self.is_primary_hero(fall.root) {
             return;
         }
-        let (Some(dead_side), Some(dead_pos)) = (self.team.get(dead).copied(), self.pos(dead))
+        let dead = fall.root;
+        let (Some(dead_side), Some(dead_pos)) =
+            (self.team.get(fall.body).copied(), self.pos(fall.body))
         else {
             return;
         };

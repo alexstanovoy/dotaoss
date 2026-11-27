@@ -1308,7 +1308,7 @@ fn fogged_tempest_double_death_not_announced() {
 /// Dire's permanent kill-stack feeders beside Radiant's Arc Warden, each armed against `victim`
 /// as a kill would find it: Lion's Finger grace and Desolator mark, Slark's Essence Shift theft,
 /// Silencer and Pudge within reach, and Lion's Urn of Shadows in range.
-fn arm_kill_stack_feeders(fx: &mut HeroTestFixture, victim: Entity) -> [Entity; 4] {
+fn arm_kill_stack_feeders(fx: &mut HeroTestFixture, victim: Entity) -> [Entity; 6] {
     let pudge = fx.foe;
     let silencer = fx.spawn_seated(3, Team::Dire, HeroId::SILENCER, (250, 100));
     let slark = fx.spawn_seated(5, Team::Dire, HeroId::SLARK, (250, -100));
@@ -1338,20 +1338,27 @@ fn arm_kill_stack_feeders(fx: &mut HeroTestFixture, victim: Entity) -> [Entity; 
     let to = fx.world.pos(fx.hero).expect("arc warden");
     fx.world.transform.get_mut(victim).expect("victim").pos = to;
     fx.world.refresh_stats();
-    [pudge, silencer, slark, lion]
+    let legion = fx.spawn_seated(4, Team::Dire, HeroId::LEGION_COMMANDER, (240, -80));
+    let ringmaster = fx.spawn_seated(6, Team::Dire, HeroId::RINGMASTER, (200, 100));
+    disarm(fx, victim);
+    disarm(fx, legion);
+    fx.world.settle();
+    assert!(fx.world.cast_duel(legion, 0, unit(victim)));
+    [pudge, silencer, slark, lion, legion, ringmaster]
 }
 
 /// What the feeders hold that only a hero's death adds: Flesh Heap, Brain Drain, permanent
 /// Essence Shift, Finger kills, Desolator souls and the Urn's charges.
-fn kill_stacks(fx: &HeroTestFixture, [pudge, silencer, slark, lion]: [Entity; 4]) -> [u32; 6] {
+fn kill_stacks(
+    fx: &HeroTestFixture,
+    [pudge, silencer, slark, lion, legion, ringmaster]: [Entity; 6],
+) -> [u32; 8] {
     let modifiers = |unit| fx.world.modifiers.get(unit).expect("modifiers");
     let counter = |unit, effect| {
         modifiers(unit)
             .active()
-            .find_map(|held| match held.kind {
-                ModifierKind::Counter { effect: of, count } if of == effect => Some(count),
-                _ => None,
-            })
+            .find(|held| held.kind.effect_id() == effect)
+            .and_then(|held| held.kind.stacks())
             .unwrap_or(0)
     };
     let souls = modifiers(lion)
@@ -1371,7 +1378,19 @@ fn kill_stacks(fx: &HeroTestFixture, [pudge, silencer, slark, lion]: [Entity; 4]
         modifiers(lion).count_of(ModifierKind::finger_kills),
         souls,
         u32::from(urn),
+        counter(legion, EffectId::DUEL_DAMAGE_BOOST),
+        counter(ringmaster, EffectId::RINGMASTER_SOUVENIR_CHARGES),
     ]
+}
+
+fn execute_with_culling_blade(fx: &mut HeroTestFixture, victim: Entity) -> Entity {
+    let axe = fx.spawn_seated(8, Team::Dire, HeroId::AXE, (120, 0));
+    fx.set_level_and_skills(axe, 6, [0, 0, 0, 1]);
+    fx.world.settle();
+    fx.world.health.get_mut(victim).unwrap().hp = Fixed::from_int(100);
+    assert!(fx.world.begin_ability(axe, AbilitySlot(3), unit(victim)));
+    fx.step(12);
+    axe
 }
 
 #[test]
@@ -1380,7 +1399,11 @@ fn tempest_double_feeds_no_permanent_kill_stacks() {
     let body = summon_double(&mut fx);
     let feeders = arm_kill_stack_feeders(&mut fx, body);
     let before = kill_stacks(&fx, feeders);
-    fx.world.kill_by_hp_removal(feeders[3], body);
+    let axe = execute_with_culling_blade(&mut fx, body);
+    assert!(!fx.has_effect(feeders[4], EffectId::DUEL));
+    assert!(!fx.has_effect(axe, EffectId::CULLING_BLADE_PERMANENT));
+    assert!(!fx.has_effect(axe, EffectId::CULLING_BLADE_BOOST));
+    assert!(fx.world.abilities.get(axe).unwrap().slots[3].cooldown > 0);
     assert!(!fx.world.entities.contains(body), "the double fell");
     assert_eq!(kill_stacks(&fx, feeders), before);
 }
@@ -1391,7 +1414,11 @@ fn the_main_arc_warden_feeds_every_permanent_kill_stack_the_double_does_not() {
     let hero = fx.hero;
     let feeders = arm_kill_stack_feeders(&mut fx, hero);
     let before = kill_stacks(&fx, feeders);
-    fx.world.kill_by_hp_removal(feeders[3], hero);
+    let axe = execute_with_culling_blade(&mut fx, hero);
+    assert!(!fx.has_effect(feeders[4], EffectId::DUEL));
+    assert!(fx.has_effect(axe, EffectId::CULLING_BLADE_PERMANENT));
+    assert!(fx.has_effect(axe, EffectId::CULLING_BLADE_BOOST));
+    assert_eq!(fx.world.abilities.get(axe).unwrap().slots[3].cooldown, 0);
     assert!(!fx.world.alive(hero));
     let after = kill_stacks(&fx, feeders);
     for (fed, (was, now)) in before.iter().zip(after).enumerate() {
@@ -1499,4 +1526,151 @@ fn tempest_double_expiry_keeps_live_magnetic_field_and_spark_wraiths() {
     fx.step(30);
     assert!(fx.hp(foe) < before, "and still hurts");
     assert_eq!(fx.world.seats[1].kills, 0, "an expiry is nobody's kill");
+}
+
+#[test]
+fn killing_tempest_double_keeps_live_spells_and_merges_overlapping_field_buffs() {
+    let mut fx = fixture(4, 4, 4, 3);
+    let double = summon_double(&mut fx);
+    let (main, foe) = (fx.hero, fx.foe);
+    move_to(&mut fx, double, (100, 0));
+    move_to(&mut fx, foe, (-600, 0));
+    let at = fx.pos(main);
+    assert!(
+        fx.world
+            .cast_magnetic_field(main, 3, Target::Pos(at))
+            .is_some()
+    );
+    assert!(
+        fx.world
+            .cast_magnetic_field(double, 3, Target::Pos(at))
+            .is_some()
+    );
+    assert!(
+        fx.world
+            .cast_spark_wraith(double, 3, Target::Pos(at + Vec2::from_ints(0, 600)))
+    );
+    fx.step(2);
+    let buffs = |fx: &HeroTestFixture| {
+        fx.world
+            .modifiers
+            .get(main)
+            .unwrap()
+            .active()
+            .filter(|held| held.kind.effect_id() == EffectId::MAGNETIC_FIELD_BUFF)
+            .count()
+    };
+    assert_eq!(buffs(&fx), 1, "overlapping fields share one buff");
+    fx.world.kill_by_hp_removal(foe, double);
+
+    assert!(!fx.world.entities.contains(double));
+    assert_eq!(
+        buffs(&fx),
+        1,
+        "handoff merges duplicate attack-speed buffs immediately"
+    );
+    assert_eq!(fx.world.arc_warden.fields.len(), 2);
+    assert!(
+        fx.world
+            .arc_warden
+            .fields
+            .iter()
+            .all(|field| field.owner == main)
+    );
+    assert!(
+        fx.world
+            .arc_warden
+            .wraiths
+            .iter()
+            .any(|wraith| wraith.owner == main)
+    );
+    assert!(
+        fx.world
+            .owned_effects
+            .records
+            .ground_zones
+            .iter()
+            .any(|zone| zone.owner == main && zone.ability == AbilityId::SPARK_WRAITH)
+    );
+}
+
+#[test]
+fn handed_flux_keeps_its_own_clock_through_company_changes_and_main_recasts() {
+    let mut fx = fixture(4, 4, 4, 3);
+    let double = summon_double(&mut fx);
+    let (main, foe) = (fx.hero, fx.foe);
+    move_to(&mut fx, double, (100, 0));
+    move_to(&mut fx, foe, (450, 0));
+    assert!(fx.world.cast_flux(main, 3, unit(foe)));
+    fx.step(30);
+    assert!(fx.world.cast_flux(double, 3, unit(foe)));
+    fx.world.kill_by_hp_removal(foe, double);
+    assert!(fx.world.cast_flux(main, 3, unit(foe)));
+    let marks = |fx: &HeroTestFixture| {
+        fx.world
+            .modifiers
+            .get(foe)
+            .unwrap()
+            .active()
+            .filter(|held| {
+                held.kind.effect_id() == EffectId::FLUX_DEBUFF && held.source == Some(main)
+            })
+            .count()
+    };
+    assert_eq!(marks(&fx), 2, "recasting keeps the handed burn");
+    fx.step(30);
+    let company = fx.spawn_seated(3, Team::Dire, HeroId::AXE, (550, 0));
+    fx.step(15);
+    assert!(fx.world.arc_warden.fluxes.iter().all(|burn| !burn.alone));
+    assert_eq!(marks(&fx), 2, "each burn renews its own mark");
+    move_to(&mut fx, company, (2000, 0));
+    fx.step(15);
+    assert!(fx.world.arc_warden.fluxes.iter().all(|burn| burn.alone));
+    assert_eq!(marks(&fx), 2);
+    assert!(fx.world.cast_flux(main, 3, unit(foe)));
+    fx.step(130);
+    assert_eq!(
+        marks(&fx),
+        1,
+        "the Double's original deadline leaves Main's recast active"
+    );
+    assert_eq!(fx.world.arc_warden.fluxes.len(), 1);
+}
+
+#[test]
+fn killing_tempest_double_transfers_its_in_flight_spark_wraith() {
+    let mut fx = fixture(4, 4, 4, 3);
+    let double = summon_double(&mut fx);
+    let (main, foe) = (fx.hero, fx.foe);
+    move_to(&mut fx, double, (100, 0));
+    move_to(&mut fx, foe, (325, 0));
+    disarm(&mut fx, foe);
+    assert!(
+        fx.world
+            .cast_spark_wraith(double, 3, Target::Pos(fx.pos(double)))
+    );
+    let flying = |fx: &HeroTestFixture| {
+        fx.world
+            .tracking
+            .iter()
+            .find(|(_, shot)| {
+                matches!(
+                    shot.payload,
+                    crate::game::TrackingPayload::SpellHit {
+                        ability: AbilityId::SPARK_WRAITH,
+                        ..
+                    }
+                )
+            })
+            .map(|(unit, _)| unit)
+    };
+    step_until(&mut fx, |fx| flying(fx).is_some());
+    let missile = flying(&fx).unwrap();
+    assert_eq!(fx.world.tracking.get(missile).unwrap().owner, double);
+
+    fx.world.kill_by_hp_removal(foe, double);
+    assert_eq!(fx.world.tracking.get(missile).unwrap().owner, main);
+    step_until(&mut fx, |fx| {
+        fx.has_effect(foe, EffectId::SPARK_WRAITH_SLOW)
+    });
 }

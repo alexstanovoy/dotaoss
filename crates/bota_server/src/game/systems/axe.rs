@@ -341,14 +341,26 @@ impl World {
             );
             return Some(CooldownAdjust::None);
         }
-        let real_enemy_hero = self.is_non_illusion_hero(on);
+        let root = self.linked_root(on).unwrap_or(on);
+        let primary = self.is_primary_hero(root);
         self.kill_by_hp_removal(caster, on);
         let reincarnating = self
-            .seat_of(on)
+            .seat_of(root)
             .is_some_and(|seat| self.seats[seat].reincarnating_at.is_some());
-        if !real_enemy_hero || self.alive(on) || reincarnating {
+        if !primary || self.alive(on) || self.alive(root) || reincarnating {
             return Some(CooldownAdjust::None);
         }
+        self.share_culling_blade_boost(caster, level);
+        let prev = self
+            .modifiers
+            .get(caster)
+            .map_or(0, |m| m.count_of(ModifierKind::culling_blade_kills));
+        let stack = ModifierKind::culling_blade_kills(prev.saturating_add(1));
+        self.apply_ability_stat_mod(caster, stack, Some(caster), AbilityId::CULLING_BLADE, None);
+        Some(CooldownAdjust::Reduce(u32::MAX))
+    }
+
+    fn share_culling_blade_boost(&mut self, caster: Entity, level: usize) {
         if let (Some(at), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) {
             let reach = self.widened_of(caster, rules::CULLING_BLADE_SPEED_AOE);
             let armor = rules::CULLING_BLADE_ARMOR_BONUS[level];
@@ -392,13 +404,6 @@ impl World {
                 );
             }
         }
-        let prev = self
-            .modifiers
-            .get(caster)
-            .map_or(0, |m| m.count_of(ModifierKind::culling_blade_kills));
-        let stack = ModifierKind::culling_blade_kills(prev.saturating_add(1));
-        self.apply_ability_stat_mod(caster, stack, Some(caster), AbilityId::CULLING_BLADE, None);
-        Some(CooldownAdjust::Reduce(u32::MAX))
     }
 
     /// Per-tick Axe maintenance: One Man Army solo/linger timer, Battle Hunger facing-away

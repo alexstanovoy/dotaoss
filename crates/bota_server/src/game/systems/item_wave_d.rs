@@ -325,8 +325,11 @@ impl World {
                 ));
             }
         }
-        if let Some((_, holder, slot, initial, additional)) = best
-            && let Some(bag) = self.inventory.get_mut(holder)
+        let Some((_, holder, slot, initial, additional)) = best else {
+            return;
+        };
+        let holder = self.item_charge_holder(holder, slot);
+        if let Some(bag) = self.inventory.get_mut(holder)
             && let Some(stack) = bag.slots[slot].as_mut()
         {
             let gain = if stack.charges == 0 {

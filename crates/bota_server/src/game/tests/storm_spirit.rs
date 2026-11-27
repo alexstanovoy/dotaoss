@@ -382,3 +382,35 @@ fn storm_spirit_talents_and_reset_teardown_work_cleanly() {
     f.world.teardown_storm_spirit(f.hero, true);
     assert!(f.world.storm_spirit.remnants.is_empty());
 }
+
+#[test]
+fn drafted_galvanized_loses_main_heros_temporary_charge_when_clone_dies() {
+    use AbilityId as Ab;
+    let mut f = HeroTestFixture::draft(
+        HeroId::STORM_SPIRIT,
+        [Ab::STATIC_REMNANT, Ab::ELECTRIC_VORTEX, Ab::OVERLOAD],
+        Ab::DIVIDED_WE_STAND,
+    );
+    let (main, foe) = (f.hero, f.foe);
+    f.set_level_and_skills(main, 12, [1, 1, 1, 1]);
+    f.step(1);
+    let clone = f.world.linked_members(main).next().expect("drafted clone");
+    f.world.kill_by_hp_removal(main, foe);
+    let charges = |f: &HeroTestFixture| {
+        let record = f
+            .world
+            .storm_spirit
+            .galvanized
+            .iter()
+            .find(|row| row.unit == main)
+            .unwrap();
+        (record.temp, record.permanent)
+    };
+    assert_eq!(charges(&f), (1, 1));
+    f.world.seats[1].respawn_left = 1;
+    f.world.tick_respawns();
+
+    f.world.kill_by_hp_removal(foe, clone);
+    assert!(!f.world.alive(main));
+    assert_eq!(charges(&f), (0, 1));
+}

@@ -612,19 +612,19 @@ impl World {
         let fallen = fall.body;
         let data = &STORM_SPIRIT_GALVANIZED_V;
         let aoe = self.lv_int(fallen, &data.aoe, 0);
-        let loss = self.lv_int(fallen, &data.charges_per_death, 0).max(0) as u16;
+        let loss = self.lv_int(fall.root, &data.charges_per_death, 0).max(0) as u16;
 
         // 1. Fallen hero loses temporary Galvanized charges if they own Galvanized.
-        if self.has_ability_or_innate(fallen, AbilityId::GALVANIZED) {
+        if self.has_ability_or_innate(fall.root, AbilityId::GALVANIZED) {
             if let Some(rec) = self
                 .storm_spirit
                 .galvanized
                 .iter_mut()
-                .find(|r| r.unit == fallen)
+                .find(|r| r.unit == fall.root)
             {
                 rec.temp = rec.temp.saturating_sub(loss);
             }
-            self.sync_galvanized_modifier(fallen);
+            self.sync_galvanized_modifier(fall.root);
         }
 
         // 2. Enemy heroes with Galvanized who killed, assisted, or stood within `aoe` gain a charge.

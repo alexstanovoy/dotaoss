@@ -18,8 +18,9 @@ use crate::engine::Entity;
 use crate::game::{
     AreaQuery, Bounty, CooldownAdjust, FluxBurn, GroundZone, HeroBodyRole, Hit, Infusion,
     InventoryRole, MAX_FLUXES, MAX_INFUSED_BODIES, MAX_INFUSION_STACKS, MAX_MAGNETIC_FIELDS,
-    MAX_SPARK_WRAITHS, MAX_TEMPEST_DOUBLES, MagneticField, Missed, Modifier, Pierce, Prefer,
-    SparkWraith, TempestDouble, TrackingPayload, TrackingProjectile, World,
+    MAX_SPARK_WRAITHS, MAX_TEMPEST_DOUBLES, MagneticField, Missed, Modifier, ModifierRuntime,
+    Pierce, Prefer, RemovalReason, SparkWraith, TempestDouble, TrackingPayload, TrackingProjectile,
+    World,
 };
 
 /// Ticks a Magnetic Field's bonus outlasts the last pass that renewed it.
@@ -56,9 +57,12 @@ impl World {
             damage_per_second: self.lv_int(caster, &ARC_WARDEN_FLUX_V.damage_per_second, level),
             slow_pct: self.lv_int(caster, &ARC_WARDEN_FLUX_V.move_speed_slow_pct, level) as i16,
             silences: self.lv_int(caster, &ARC_WARDEN_FLUX_V.applies_silence, level) > 0,
+            handed_from: None,
         };
         let fluxes = &mut self.arc_warden.fluxes;
-        fluxes.retain(|held| (held.caster, held.target) != (caster, cast.target));
+        fluxes.retain(|held| {
+            held.handed_from.is_some() || (held.caster, held.target) != (caster, cast.target)
+        });
         if fluxes.len() >= MAX_FLUXES {
             fluxes.remove(0);
         }
@@ -94,8 +98,7 @@ impl World {
         } else {
             ModFlags::NONE
         };
-        self.apply_ability_stat_mod(
-            burn.target,
+        let modifier = Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::FLUX_DEBUFF,
                 dispel: Dispel::Basic,
@@ -107,15 +110,24 @@ impl World {
                 stackable: false,
             },
             Some(burn.caster),
-            AbilityId::FLUX,
+            Some(Inflictor::Ability(AbilityId::FLUX)),
             Some(burn.ends_at.saturating_sub(self.tick).max(1)),
+        );
+        self.put_stat_modifier(
+            burn.target,
+            Modifier {
+                runtime: burn.handed_from.map(ModifierRuntime::HandedFlux),
+                ..modifier
+            },
         );
     }
 
     fn flux_is_worn(&self, burn: &FluxBurn) -> bool {
         self.modifiers.get(burn.target).is_some_and(|worn| {
             worn.active().any(|held| {
-                held.kind.effect_id() == EffectId::FLUX_DEBUFF && held.source == Some(burn.caster)
+                held.kind.effect_id() == EffectId::FLUX_DEBUFF
+                    && held.source == Some(burn.caster)
+                    && held.runtime == burn.handed_from.map(ModifierRuntime::HandedFlux)
             })
         })
     }
@@ -674,12 +686,13 @@ impl World {
         self.tick_doubles();
     }
 
-    /// Hands what an expiring Tempest Double cast to its main hero: the Fluxes, Magnetic Fields
+    /// Hands what a departing Tempest Double cast to its main hero: the Fluxes, Magnetic Fields
     /// and Spark Wraiths it owns, and the marks they keep on the units they hold.
     pub(crate) fn hand_double_spells_to(&mut self, double: Entity, main: Entity) {
         let state = &mut self.arc_warden;
         for burn in state.fluxes.iter_mut().filter(|burn| burn.caster == double) {
             burn.caster = main;
+            burn.handed_from = Some(double);
         }
         for field in state
             .fields
@@ -695,31 +708,90 @@ impl World {
         {
             wraith.owner = main;
         }
-        for zone in self.owned_effects.records.ground_zones.iter_mut() {
-            if zone.owner == double && zone.ability == AbilityId::SPARK_WRAITH {
-                zone.owner = main;
+        self.hand_double_wraith_effects_to(double, main);
+        self.hand_double_spell_modifiers_to(double, main);
+    }
+
+    fn hand_double_wraith_effects_to(&mut self, double: Entity, main: Entity) {
+        // Re-register the zones so their teardown owner follows the wraiths.
+        let zones = self
+            .owned_effects
+            .records
+            .ground_zones
+            .extract(|zone| zone.owner == double && zone.ability == AbilityId::SPARK_WRAITH);
+        for zone in zones {
+            self.spawn_ground_zone(GroundZone {
+                owner: main,
+                ..zone
+            });
+        }
+        let missiles: Vec<_> = self
+            .tracking
+            .iter()
+            .filter_map(|(unit, projectile)| {
+                (projectile.owner == double
+                    && matches!(
+                        projectile.payload,
+                        TrackingPayload::SpellHit {
+                            ability: AbilityId::SPARK_WRAITH,
+                            ..
+                        }
+                    ))
+                .then_some(unit)
+            })
+            .collect();
+        for missile in missiles {
+            if let Some(projectile) = self.tracking.get_mut(missile) {
+                projectile.owner = main;
             }
         }
-        let handed = |held: &crate::game::Modifier| {
+    }
+
+    fn hand_double_spell_modifiers_to(&mut self, double: Entity, main: Entity) {
+        let handed = |held: &Modifier| {
             held.source == Some(double)
                 && matches!(
                     held.kind.effect_id(),
                     EffectId::FLUX_DEBUFF | EffectId::MAGNETIC_FIELD_BUFF
                 )
         };
-        let marked: Vec<Entity> = self
+        let marked: Vec<_> = self
             .modifiers
             .iter()
-            .filter(|(_, on_it)| on_it.0.iter().any(handed))
+            .filter(|(_, worn)| worn.active().any(handed))
             .map(|(unit, _)| unit)
             .collect();
         for unit in marked {
-            let Some(on_it) = self.modifiers.get_mut(unit) else {
-                continue;
-            };
-            for held in on_it.0.iter_mut().filter(|held| handed(held)) {
-                held.source = Some(main);
+            self.merge_double_field_buff(unit, double, main);
+            if let Some(worn) = self.modifiers.get_mut(unit) {
+                for held in worn.0.iter_mut().filter(|held| handed(held)) {
+                    held.source = Some(main);
+                    if held.kind.effect_id() == EffectId::FLUX_DEBUFF {
+                        held.runtime = Some(ModifierRuntime::HandedFlux(double));
+                    }
+                }
             }
+        }
+    }
+
+    fn merge_double_field_buff(&mut self, unit: Entity, double: Entity, main: Entity) {
+        let is_field = |held: &Modifier| held.kind.effect_id() == EffectId::MAGNETIC_FIELD_BUFF;
+        let field_ticks = |source| {
+            self.modifiers.get(unit)?.active().find_map(|held| {
+                (is_field(held) && held.source == Some(source))
+                    .then_some(held.ticks_left)
+                    .flatten()
+            })
+        };
+        if let (Some(main_ticks), Some(double_ticks)) = (field_ticks(main), field_ticks(double)) {
+            let redundant = if double_ticks <= main_ticks {
+                double
+            } else {
+                main
+            };
+            self.remove_stat_modifiers_where(unit, RemovalReason::Replaced, |held| {
+                is_field(held) && held.source == Some(redundant)
+            });
         }
     }
 

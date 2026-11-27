@@ -100,7 +100,7 @@ impl World {
             {
                 let cap = self.lv_int(source, &BANE_ICHOR_OF_NYCTASHA_V.max_terrors, 0);
                 self.add_modifier_stacks(
-                    victim,
+                    fall.root,
                     Some(source),
                     Some(Inflictor::Ability(Ab::ICHOR_OF_NYCTASHA)),
                     Ef::BANE_ICHOR_DEBUFF,

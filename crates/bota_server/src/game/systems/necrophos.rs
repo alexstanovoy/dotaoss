@@ -188,12 +188,15 @@ impl World {
         }
     }
 
-    pub(crate) fn reapers_scythe_override(&self, fallen: Entity) -> Option<(Entity, u8)> {
-        if !self.is_primary_hero(fallen) {
+    pub(crate) fn reapers_scythe_override(
+        &self,
+        fall: &crate::game::FallenBody,
+    ) -> Option<(Entity, u8)> {
+        if !self.is_primary_hero(fall.root) {
             return None;
         }
         self.modifiers
-            .get(fallen)?
+            .get(fall.body)?
             .active()
             .find_map(|h| match h.kind {
                 Mk::ReapersScythe { level, .. } => Some((h.source?, level)),

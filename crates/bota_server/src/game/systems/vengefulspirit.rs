@@ -420,7 +420,7 @@ impl World {
         if !self.is_primary_hero(fall.root) {
             return;
         }
-        let fallen = fall.body;
+        let fallen = fall.root;
         if self.carried_level(fallen, Ab::RETRIBUTION) > 0
             && let Some(killer) = killer.filter(|&unit| {
                 self.alive(unit) && self.is_non_illusion_hero(unit) && self.foes(fallen, unit)

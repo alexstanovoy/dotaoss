@@ -624,7 +624,7 @@ impl World {
     }
 
     /// The main of the linked group `unit` lives and dies with.
-    fn linked_root(&self, unit: Entity) -> Option<Entity> {
+    pub(crate) fn linked_root(&self, unit: Entity) -> Option<Entity> {
         self.specialist
             .death_groups
             .iter()

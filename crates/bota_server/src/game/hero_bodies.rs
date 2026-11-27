@@ -81,7 +81,8 @@ impl World {
     }
 
     /// The bodies `seat` fields that `filter` admits, in entity order: its main hero, Tempest
-    /// Doubles, Meepo clones, Spirit Bear, Brewlings and the illusions of any of its heroes.
+    /// Doubles, Meepo clones, Spirit Bear, Brewlings and the illusions it controls.
+    /// This can include a dead `seat.unit`. Check liveness when needed.
     pub(crate) fn seat_bodies(&self, seat: SlotId, filter: BodyFilter) -> Vec<Entity> {
         let main = self.seat(seat).and_then(|held| held.unit);
         let mut bodies: Vec<Entity> = main.filter(|_| filter.main).into_iter().collect();
@@ -93,10 +94,10 @@ impl World {
         });
         bodies.extend(second.map(|(body, _)| body));
         if filter.illusions {
-            let illusions = self.illusion.iter().filter(|(_, illusion)| {
-                self.owner_seat_of(illusion.of) == Some(seat)
-                    && self.owner_seat_of(illusion.owner()) == Some(seat)
-            });
+            let illusions = self
+                .illusion
+                .iter()
+                .filter(|(_, illusion)| self.owner_seat_of(illusion.owner()) == Some(seat));
             bodies.extend(illusions.map(|(body, _)| body));
         }
         bodies.sort_unstable_by_key(|body| body.index().0);

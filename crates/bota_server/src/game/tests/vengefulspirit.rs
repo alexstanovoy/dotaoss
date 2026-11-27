@@ -487,3 +487,46 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_and_respa
         "ResetHero must remove Retribution tracker"
     );
 }
+
+#[test]
+fn drafted_vengeance_illusion_from_clone_death_belongs_to_main_and_sets_respawn() {
+    use AbilityId as Ab;
+    let mut f = HeroTestFixture::draft(
+        HeroId::VENGEFUL_SPIRIT,
+        [Ab::MAGIC_MISSILE, Ab::WAVE_OF_TERROR, Ab::VENGEANCE_AURA],
+        Ab::DIVIDED_WE_STAND,
+    );
+    let (main, killer) = (f.hero, f.foe);
+    f.set_level_and_skills(main, 12, [1, 1, 1, 1]);
+    grant_scepter(&mut f.world, main);
+    f.step(1);
+    let clone = f.world.linked_members(main).next().expect("drafted clone");
+    let death_spot = f.mid + Vec2::from_ints(-1500, 0);
+    f.world.transform.get_mut(clone).unwrap().pos = death_spot;
+    f.world.settle();
+
+    f.world.kill_by_hp_removal(killer, clone);
+    assert!(!f.world.entities.contains(clone));
+    let illusion = f
+        .world
+        .illusion
+        .iter()
+        .find(|&(unit, _)| f.has_effect(unit, EffectId::VENGEANCE_HYBRID))
+        .map(|(unit, illusion)| {
+            assert_eq!(illusion.owner(), main);
+            unit
+        })
+        .expect("Scepter Vengeance illusion");
+    assert_eq!(f.pos(illusion), death_spot);
+    assert!(f.has_modifier(killer, |held| {
+        held.kind.effect_id() == EffectId::RETRIBUTION_TRACKER && held.source == Some(main)
+    }));
+
+    let respawn_spot = death_spot + Vec2::from_ints(-500, 0);
+    f.world.transform.get_mut(illusion).unwrap().pos = respawn_spot;
+    f.world.seats[0].respawn_left = 1;
+    f.world.tick_respawns();
+    assert!(f.world.alive(main));
+    assert_eq!(f.pos(main), respawn_spot);
+    assert!(!f.world.entities.contains(illusion));
+}

@@ -433,7 +433,7 @@ impl World {
 
     pub(crate) fn on_death_sniper(&mut self, victim: Entity, killer: Option<Entity>) {
         let Some(k) = killer else { return };
-        if self.kind.get(victim).copied() != Some(UnitKind::Hero) || self.wears_illusion(victim) {
+        if !self.is_non_illusion_hero(victim) {
             return;
         }
         if let Some(pos) = self

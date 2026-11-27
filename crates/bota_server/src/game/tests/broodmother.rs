@@ -579,3 +579,54 @@ fn spinners_snare_catches_meepo_clones_and_tempest_double() {
     assert!(sighted.contains(&fx.pos(clone)));
     assert!(sighted.contains(&fx.pos(double)));
 }
+
+#[test]
+fn spinners_snare_catches_and_reveals_shadow_demons_copy_of_an_enemy_hero() {
+    let mut fx = brood_fixture(4000);
+    fx.set_level_and_skills(fx.hero, 10, [0, 1, 0, 0, 0, 1]);
+    grant_scepter(&mut fx.world, fx.hero);
+    fx.step(2);
+    fx.cast(0, SPIN_WEB, Target::Pos(fx.mid));
+    fx.step(15);
+    let line = fx.mid + Vec2::from_ints(300, 0);
+    fx.cast(0, STICKY_SNARE, snare_at(line));
+    let demon = fx.spawn_seated(3, Team::Dire, HeroId::SHADOW_DEMON, (600, 0));
+    let template = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (650, 100));
+    fx.set_level_and_skills(demon, 6, [1, 0, 0, 0, 0, 0]);
+    fx.world.settle();
+    let disruption = super::hero_harness::projected_slot(&fx.world, demon, AbilityId::DISRUPTION);
+    assert!(
+        fx.world
+            .begin_ability(demon, disruption, Target::Unit(wire_id(template)))
+    );
+    fx.step(105);
+    let copy = fx
+        .world
+        .illusion
+        .iter()
+        .find(|(_, illusion)| illusion.owner() == demon && illusion.of == template)
+        .map(|(unit, _)| unit)
+        .expect("Disruption copied the enemy Sven");
+    fx.world.all_vision = false;
+    super::support::put_from(
+        &mut fx.world,
+        copy,
+        ModifierKind::RuneInvisibility,
+        copy,
+        300,
+    );
+    fx.step(bota_core::INVISIBILITY_FADE_TICKS + 1);
+    assert!(stats_of(&fx.world, copy).hides);
+    assert!(!fx.world.shows(Team::Radiant, copy));
+
+    fx.world.transform.get_mut(copy).unwrap().pos = line;
+    fx.step(1);
+
+    assert!(fx.world.rooted(copy));
+    assert!(fx.world.shows(Team::Radiant, copy));
+    assert!(
+        fx.world
+            .sticky_snare_sights()
+            .any(|(team, at, ..)| team == Team::Radiant && at == fx.pos(copy))
+    );
+}

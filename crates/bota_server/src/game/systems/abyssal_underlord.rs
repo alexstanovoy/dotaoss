@@ -584,7 +584,7 @@ impl World {
         let Some(fallen_kind) = self.kind.get(fallen).copied() else {
             return;
         };
-        let is_hero = fallen_kind == UnitKind::Hero && !self.wears_illusion(fallen);
+        let is_hero = self.is_non_illusion_hero(fallen);
         let is_creep = kind_def(fallen_kind).creep;
         if !is_hero && !is_creep {
             return;

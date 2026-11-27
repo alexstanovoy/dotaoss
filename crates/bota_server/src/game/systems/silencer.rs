@@ -641,16 +641,16 @@ impl World {
             };
             let victim_int = self
                 .stats
-                .get(victim)
+                .get(fall.root)
                 .map_or(0, |stats| stats.attributes.intelligence.to_int());
             let amount = (base + bonus).min(victim_int - 1).max(0) as u32;
             if amount == 0 {
                 continue;
             }
             self.add_brain_drain_counter(stealer, stealer, EffectId::BRAIN_DRAIN_GAIN, amount);
-            self.add_brain_drain_counter(victim, stealer, EffectId::BRAIN_DRAIN_LOSS, amount);
+            self.add_brain_drain_counter(fall.root, stealer, EffectId::BRAIN_DRAIN_LOSS, amount);
             self.ensure_stats(stealer);
-            self.ensure_stats(victim);
+            self.ensure_stats(fall.root);
         }
     }
 

@@ -11,7 +11,10 @@ use bota_proto::{
 
 use super::modifiers::ApplyCtx;
 use crate::engine::Entity;
-use crate::game::{Dispel, DispelPower, InstantAttackSpec, Landed, Modifier, RemovalReason, World};
+use crate::game::{
+    Dispel, DispelPower, FallenBody, HeroBodyRole, InstantAttackSpec, Landed, Modifier,
+    RemovalReason, World,
+};
 use bota_core::heroes::legion_commander::data::{
     LEGION_COMMANDER_DUEL_V, LEGION_COMMANDER_MOMENT_OF_COURAGE_V,
     LEGION_COMMANDER_OUTFIGHT_THEM_V, LEGION_COMMANDER_OVERWHELMING_ODDS_V,
@@ -615,8 +618,33 @@ impl World {
         true
     }
 
-    /// Resolves Duel victory when `fallen` dies while in an active Duel.
-    pub(crate) fn on_unit_death_legion_commander(&mut self, fallen: Entity) {
+    /// A linked death can end a Duel on the main or on any of its dying clones.
+    pub(crate) fn on_unit_death_legion_commander(&mut self, fall: &FallenBody) {
+        let primary = self.is_primary_hero(fall.root);
+        for fallen in fall.bodies() {
+            self.resolve_duel_on_death(fallen, primary);
+        }
+        if primary {
+            // Death preparation has already dissolved the linked group and set its clones to zero HP.
+            let siblings: Vec<_> = self
+                .hero_body_role
+                .iter()
+                .filter_map(|(body, role)| match *role {
+                    HeroBodyRole::MeepoClone { main, .. }
+                        if main == fall.root && body != fall.body && !self.alive(body) =>
+                    {
+                        Some(body)
+                    }
+                    _ => None,
+                })
+                .collect();
+            for sibling in siblings {
+                self.resolve_duel_on_death(sibling, primary);
+            }
+        }
+    }
+
+    fn resolve_duel_on_death(&mut self, fallen: Entity, primary: bool) {
         let duel_info = self.modifiers.get(fallen).and_then(|m| {
             m.active().find_map(|h| {
                 if h.kind.effect_id() == Ef::DUEL {
@@ -632,17 +660,17 @@ impl World {
         self.remove_modifiers_where(fallen, RemovalReason::Consumed, |h| {
             h.kind.effect_id() == Ef::DUEL
         });
-        self.remove_modifiers_where(opponent, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == Ef::DUEL
+        let paired = self.remove_modifiers_where(opponent, RemovalReason::Consumed, |h| {
+            h.kind.effect_id() == Ef::DUEL && h.source == Some(fallen)
         });
-        if !self.alive(opponent) {
+        if paired == 0 || !self.alive(opponent) {
             return;
         }
         if self.wears_illusion(fallen) || self.wears_illusion(opponent) {
             self.ensure_stats(opponent);
             return;
         }
-        if reward > 0 {
+        if reward > 0 && primary && !self.is_tempest_double(opponent) {
             let prev = self
                 .modifiers
                 .get(opponent)
@@ -668,6 +696,10 @@ impl World {
             );
         }
         self.ensure_stats(opponent);
+        self.apply_duel_victory_upgrades(opponent);
+    }
+
+    fn apply_duel_victory_upgrades(&mut self, opponent: Entity) {
         let duel_lvl = self.carried_level(opponent, Ab::DUEL);
         if duel_lvl > 0 {
             let idx = usize::from(duel_lvl - 1);

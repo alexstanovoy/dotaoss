@@ -708,3 +708,140 @@ fn meepo_clone_death_credits_duel_finger_flesh_heap_and_centers_xp_on_clone() {
     assert_eq!(xp(&f, beside_main), before[1], "none around the main");
     assert_eq!(f.world.seats[0].deaths, 1);
 }
+
+#[test]
+fn clone_death_gives_main_meepo_the_permanent_brain_drain_loss() {
+    let mut f = meepo(5000, 4, [0, 0, 0], 1);
+    let silencer = f.spawn_seated(3, Team::Dire, HeroId::SILENCER, (3500, 0));
+    let main = f.hero;
+    let clone = clones(&f.world, main)[0];
+    f.world.transform.get_mut(clone).unwrap().pos = f.pos(silencer) + Vec2::from_ints(100, 0);
+    f.world.settle();
+    let intelligence = stats_of(&f.world, main).attributes.intelligence;
+
+    f.world.kill_by_hp_removal(silencer, clone);
+    assert!(f.has_effect(silencer, EffectId::BRAIN_DRAIN_GAIN));
+    assert!(f.has_effect(main, EffectId::BRAIN_DRAIN_LOSS));
+    f.world.seats[0].respawn_left = 1;
+    f.step(2);
+    assert!(f.world.alive(main));
+    assert!(stats_of(&f.world, main).attributes.intelligence < intelligence);
+}
+
+#[test]
+fn clone_death_gives_main_meepo_banes_persistent_terror_stack() {
+    let mut f = meepo(5000, 4, [0, 0, 0], 1);
+    let bane = f.spawn_seated(3, Team::Dire, HeroId::BANE, (1000, 0));
+    let main = f.hero;
+    let clone = clones(&f.world, main)[0];
+    f.step(1);
+
+    f.world.kill_by_hp_removal(bane, clone);
+    f.world.seats[0].respawn_left = 1;
+    f.step(2);
+    assert!(f.world.alive(main));
+    assert!(f.has_modifier(main, |held| {
+        held.source == Some(bane) && held.kind.effect_id() == EffectId::BANE_ICHOR_DEBUFF
+    }));
+}
+
+#[test]
+fn killing_a_sibling_clone_resolves_the_duel_on_another_clone() {
+    let mut f = meepo(5000, 11, [0, 0, 0], 2);
+    let legion = f.spawn_seated(3, Team::Dire, HeroId::LEGION_COMMANDER, (200, 0));
+    f.set_level_and_skills(legion, 6, [0, 0, 0, 0, 1]);
+    let main = f.hero;
+    let copies = clones(&f.world, main);
+    f.world.settle();
+    assert!(
+        f.world
+            .cast_duel(legion, 0, Target::Unit(wire_id(copies[0])))
+    );
+    assert!(f.has_effect(legion, EffectId::DUEL));
+
+    f.world.kill_by_hp_removal(legion, copies[1]);
+    assert!(!f.world.alive(main));
+    assert!(!f.has_effect(legion, EffectId::DUEL));
+    assert!(f.has_effect(legion, EffectId::DUEL_DAMAGE_BOOST));
+}
+
+#[test]
+fn culling_a_clone_with_aegis_on_main_meepo_spends_cooldown_without_granting_armor() {
+    let mut f = meepo(5000, 4, [0, 0, 0], 1);
+    let main = f.hero;
+    let clone = clones(&f.world, main)[0];
+    let axe = f.spawn_seated(3, Team::Dire, HeroId::AXE, (120, 0));
+    f.set_level_and_skills(axe, 6, [0, 0, 0, 1]);
+    give_item_key(&mut f.world, main, 0, "item_aegis");
+    f.world.settle();
+    f.world.health.get_mut(clone).unwrap().hp = Fixed::from_int(100);
+    assert!(
+        f.world
+            .begin_ability(axe, AbilitySlot(3), Target::Unit(wire_id(clone)))
+    );
+    f.step(12);
+
+    assert!(f.world.seats[0].reincarnating_at.is_some());
+    assert!(!f.world.entities.contains(clone));
+    assert!(cooldown(&f.world, axe, 3) > 0);
+    assert!(!f.has_effect(axe, EffectId::CULLING_BLADE_PERMANENT));
+    assert!(!f.has_effect(axe, EffectId::CULLING_BLADE_BOOST));
+}
+
+#[test]
+fn closest_clone_credits_main_meepos_urn_or_vessel() {
+    for item in [
+        bota_proto::ItemId::URN_OF_SHADOWS,
+        bota_proto::ItemId::SPIRIT_VESSEL,
+    ] {
+        let mut f = meepo(2500, 4, [0, 0, 0], 1);
+        let (main, foe) = (f.hero, f.foe);
+        let clone = clones(&f.world, main)[0];
+        super::hero_harness::give_item_charges(&mut f.world, main, 0, item, 0);
+        f.world.transform.get_mut(clone).unwrap().pos = f.pos(foe) + Vec2::from_ints(100, 0);
+        f.step(1);
+        let charges =
+            |world: &World, unit| world.inventory.get(unit).unwrap().slots[0].unwrap().charges;
+        assert_eq!(
+            charges(&f.world, clone),
+            0,
+            "the clone mirrors an empty item"
+        );
+        f.world.kill_by_hp_removal(clone, foe);
+        assert_eq!(charges(&f.world, main), 2, "{item:?} credits the real bag");
+        f.step(1);
+        assert_eq!(
+            charges(&f.world, clone),
+            2,
+            "the mirror picks up the charges"
+        );
+    }
+}
+
+#[test]
+fn poof_rejects_an_enemy_hero_illusion_owned_by_meepo() {
+    let mut f = meepo(2500, 4, [0, 1, 0], 1);
+    let (main, enemy) = (f.hero, f.foe);
+    let copy = f
+        .world
+        .spawn_illusion(crate::game::IllusionSpec {
+            owner: main,
+            template_unit: enemy,
+            pos: f.pos(enemy),
+            facing: bota_proto::Angle::default(),
+            dealt_bp: 10_000,
+            taken_bp: 10_000,
+            item_potency: bota_core::ItemPotency::FULL,
+            inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::DISRUPTION)),
+            lifetime: crate::game::IllusionLifetime::OnIllusion(300),
+            bounty_override: None,
+            copy_hp_mana: false,
+        })
+        .expect("a copy of the enemy");
+    assert!(
+        f.world
+            .seat_bodies(bota_proto::SlotId(0), crate::game::BodyFilter::HEROES)
+            .contains(&copy)
+    );
+    assert!(!f.world.cast_poof(main, 0, Target::Unit(wire_id(copy))));
+}

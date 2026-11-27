@@ -3268,7 +3268,8 @@ fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
     // 4. Red Ledger only pays bonus gold when target is marked!
     equip(&mut world, rad, "item_red_ledger", "item_enhancement_vital");
     let gold_unmarked_before = world.seats[0].gold;
-    world.on_hero_death_neutral(dire, Some(rad), 0);
+    let fall = world.fallen_body(dire, dire, Some(rad), crate::game::DeathCause::Killed);
+    world.on_hero_death_neutral(&fall, Some(rad), 0);
     assert_eq!(
         world.seats[0].gold, gold_unmarked_before,
         "Red Ledger must NOT pay bonus gold for an unmarked hero death"
@@ -3281,7 +3282,7 @@ fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
             .iter()
             .any(|&(s, t)| s == RADIANT && t == dire)
     );
-    world.on_hero_death_neutral(dire, Some(rad), 0);
+    world.on_hero_death_neutral(&fall, Some(rad), 0);
     assert_eq!(
         world.seats[0].gold,
         gold_unmarked_before + 50,
@@ -3435,4 +3436,24 @@ fn giants_ring_paths_over_obstacles_with_ground_vision() {
     );
     assert!(world.pathing_flight(hero));
     assert!(!world.stats.get(hero).unwrap().flying_vision);
+}
+
+#[test]
+fn meepo_clone_death_shatters_main_meepos_divine_regalia() {
+    use super::hero_harness::HeroTestFixture;
+    let mut f = HeroTestFixture::new(HeroId::MEEPO, 2500);
+    f.set_level_and_skills(f.hero, 4, [0, 0, 0, 0, 1, 1, 1]);
+    equip(
+        &mut f.world,
+        f.hero,
+        "item_divine_regalia",
+        "item_enhancement_vital",
+    );
+    f.step(1);
+    let clone = f.world.linked_members(f.hero).next().expect("Meepo clone");
+    assert!(!f.world.neutral_items_rt.broken_regalia.contains(&f.hero));
+
+    f.world.kill_by_hp_removal(f.foe, clone);
+    assert!(!f.world.alive(f.hero));
+    assert!(f.world.neutral_items_rt.broken_regalia.contains(&f.hero));
 }
