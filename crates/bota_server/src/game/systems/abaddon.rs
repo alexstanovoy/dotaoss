@@ -680,9 +680,14 @@ impl World {
         if !self.alive(hero) || amount <= 0 {
             return;
         }
+        // A blow past what a `Fixed` holds heals as much as one can: a
+        // body's pool is far smaller, so it is made whole.
+        let requested = amount
+            .checked_mul(Fixed::ONE.raw)
+            .map_or(Fixed::MAX, |raw| Fixed { raw });
         let healed = super::restoration::heal(
             hero,
-            Fixed::from_int(amount),
+            requested,
             None,
             &self.stats,
             &mut self.health,

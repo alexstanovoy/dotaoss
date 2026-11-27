@@ -678,3 +678,30 @@ fn borrowed_time_heals_without_spending_aeon_disk() {
     assert!(!f.world.owes_wait(f.hero, bota_proto::ItemId::AEON_DISK));
     assert!(f.hp(f.hero) > hp);
 }
+
+/// Borrowed Time turns a blow into healing however big it is: one past what a
+/// `Fixed` holds (32,767) heals the body whole, as the release build always did.
+#[test]
+fn borrowed_time_heals_a_blow_past_what_a_fixed_holds_to_full_health() {
+    let mut f = abaddon_arena(300);
+    set_abaddon_skills(&mut f, 20, 0, 0, 0, 3);
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::BORROWED_TIME);
+    assert!(
+        f.world
+            .begin_ability(f.hero, bota_proto::AbilitySlot(r_slot), Target::None)
+    );
+    assert!(f.world.has_effect(f.hero, EffectId::BORROWED_TIME));
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(200);
+    f.world.hits.push_back(Hit::spell(
+        Some(f.foe),
+        None,
+        f.hero,
+        40_000,
+        DamageKind::Pure,
+        rules::NOMINAL_BP,
+    ));
+    f.step(1);
+    assert!(f.world.alive(f.hero), "Borrowed Time took the blow");
+    let max_hp = stats_of(&f.world, f.hero).max_hp;
+    assert_eq!(f.hp(f.hero), max_hp, "healed whole, no more");
+}
