@@ -570,7 +570,7 @@ fn psionic_trap_does_not_block_camps_and_has_fragile_pips() {
 }
 
 #[test]
-fn psi_blades_spill_falls_off_by_distance_and_carries_meld_without_bash() {
+fn psi_blades_spill_hits_every_victim_alike_and_carries_meld_without_bash() {
     let mut f = HeroTestFixture::new(HeroId::TEMPLAR_ASSASSIN, 230);
     set_ta_skills(&mut f, 25, 0, 1, 1, 0);
     learn_slot(&mut f.world, f.hero, 7);
@@ -592,8 +592,11 @@ fn psi_blades_spill_falls_off_by_distance_and_carries_meld_without_bash() {
         near_loss > damage_without_meld * 70 / 100 + 15,
         "near spill includes Meld's bonus damage"
     );
-    assert!(far_loss < near_loss);
-    assert!(far_loss > 0);
+    // Build 6997: both witnesses on the spill line lose the same amount.
+    assert_eq!(
+        far_loss, near_loss,
+        "the spill does not compound per victim"
+    );
     assert!(f.has_effect(f.foe, Ef::STUNNED));
     for victim in [near, far] {
         assert!(f.has_effect(victim, Ef::MELD_ARMOR));

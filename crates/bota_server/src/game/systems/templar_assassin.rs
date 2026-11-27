@@ -620,15 +620,16 @@ impl World {
         } else {
             HitEffect::None
         };
-        let mut damage = blow.dealt;
+        let mut basis = blow.dealt;
         if let HitEffect::Meld { bonus_damage, .. } = meld {
-            damage = damage.saturating_add(bonus_damage);
+            basis = basis.saturating_add(bonus_damage);
+        }
+        // Build 6997: every victim on the spill line takes the same share.
+        let damage = (i64::from(basis) * i64::from(pct) / 100) as i32;
+        if damage <= 0 {
+            return;
         }
         for victim in self.psi_blades_victims(by, on, at, at - from, range, width) {
-            damage = (i64::from(damage) * i64::from(pct) / 100) as i32;
-            if damage <= 0 {
-                break;
-            }
             if let HitEffect::Meld {
                 armor_reduction,
                 debuff_ticks,
