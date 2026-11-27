@@ -178,11 +178,21 @@ fn assemble_pool(
     fell: Option<u32>,
     pool: &mut [&mut Inventory],
     mut receiver: Option<&mut bota_proto::HeroUpgrades>,
+    held: &mut Vec<(usize, ItemStack)>,
 ) {
+    assert!(pool.len() <= 2);
     assert!(pool.iter().all(|bag| bag.slots.len() <= POOL_STRIDE));
     // Each build leaves fewer stacks than it took, so the run ends.
     for _ in 0..pool.iter().map(|bag| bag.slots.len()).sum::<usize>() {
-        if !assemble_once(catalogue, owner, tick, fell, pool, receiver.as_deref_mut()) {
+        if !assemble_once(
+            catalogue,
+            owner,
+            tick,
+            fell,
+            pool,
+            receiver.as_deref_mut(),
+            held,
+        ) {
             break;
         }
     }
@@ -196,18 +206,22 @@ fn assemble_once(
     fell: Option<u32>,
     pool: &mut [&mut Inventory],
     mut receiver: Option<&mut bota_proto::HeroUpgrades>,
+    held: &mut Vec<(usize, ItemStack)>,
 ) -> bool {
-    let held: Vec<(usize, ItemStack)> = pool
-        .iter()
-        .enumerate()
-        .flat_map(|(at, bag)| {
-            bag.slots
-                .iter()
-                .enumerate()
-                .filter_map(move |(slot, held)| held.map(|stack| (at * POOL_STRIDE + slot, stack)))
-        })
-        .filter(|(_, stack)| stack.owner == owner && !stack.for_sale && !stack.locked)
-        .collect();
+    held.clear();
+    held.extend(
+        pool.iter()
+            .enumerate()
+            .flat_map(|(at, bag)| {
+                bag.slots
+                    .iter()
+                    .enumerate()
+                    .filter_map(move |(slot, held)| {
+                        held.map(|stack| (at * POOL_STRIDE + slot, stack))
+                    })
+            })
+            .filter(|(_, stack)| stack.owner == owner && !stack.for_sale && !stack.locked),
+    );
     if held.is_empty() {
         return false;
     }
@@ -216,10 +230,10 @@ fn assemble_once(
             def.recipes()
                 .filter(|recipe| !recipe.by_charges)
                 .find_map(|recipe| {
-                    parts_in(&held, recipe.parts, false).map(|spent| (spent, recipe.mode))
+                    parts_in(held, recipe.parts, false).map(|spent| (spent, recipe.mode))
                 })
         else {
-            if build_by_charges(owner, pool, &held, def) {
+            if build_by_charges(owner, pool, held, def) {
                 return true;
             }
             continue;
@@ -552,6 +566,7 @@ impl World {
     /// courier hands them over. The wards of a hero and of its courier come
     /// together into a Ward Dispenser here.
     pub fn assemble_bags(&mut self) {
+        let mut held = std::mem::take(&mut self.recipe_scratch);
         for seat in 0..self.seats.len() {
             for carrier in [self.seats[seat].unit, self.seats[seat].courier]
                 .into_iter()
@@ -569,7 +584,7 @@ impl World {
                 .courier
                 .and_then(|courier| self.inventory.get_mut(courier))
             {
-                assemble_pool(catalogue, owner, tick, fell, &mut [bag], None);
+                assemble_pool(catalogue, owner, tick, fell, &mut [bag], None, &mut held);
             }
             let stash_in_reach = self.seats[seat].unit.is_some_and(|unit| self.at_shop(unit));
             let seat_state = &mut self.seats[seat];
@@ -586,6 +601,7 @@ impl World {
                         fell,
                         &mut [hero, stash],
                         Some(&mut seat_state.upgrades),
+                        &mut held,
                     );
                 }
                 Some(hero) => {
@@ -596,19 +612,22 @@ impl World {
                         fell,
                         &mut [hero],
                         Some(&mut seat_state.upgrades),
+                        &mut held,
                     );
-                    assemble_pool(catalogue, owner, tick, fell, &mut [stash], None);
+                    assemble_pool(catalogue, owner, tick, fell, &mut [stash], None, &mut held);
                 }
                 None => {
-                    assemble_pool(catalogue, owner, tick, fell, &mut [stash], None);
+                    assemble_pool(catalogue, owner, tick, fell, &mut [stash], None, &mut held);
                 }
             }
         }
-        self.assemble_specialist_bags();
+        self.assemble_specialist_bags(&mut held);
+        held.clear();
+        self.recipe_scratch = held;
         self.sync_mirrored_inventories();
     }
 
-    fn assemble_specialist_bags(&mut self) {
+    fn assemble_specialist_bags(&mut self, held: &mut Vec<(usize, ItemStack)>) {
         if self.inventory_role.is_empty() {
             return;
         }
@@ -626,7 +645,15 @@ impl World {
             self.track_backpack(unit);
             if let Some(bag) = self.inventory.get_mut(unit) {
                 bag.combine_wards();
-                assemble_pool(self.catalogue, seat, self.tick, None, &mut [bag], None);
+                assemble_pool(
+                    self.catalogue,
+                    seat,
+                    self.tick,
+                    None,
+                    &mut [bag],
+                    None,
+                    held,
+                );
             }
         }
     }
