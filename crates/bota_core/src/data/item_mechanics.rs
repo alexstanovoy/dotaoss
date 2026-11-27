@@ -73,6 +73,7 @@ const fn from_with_charges(d: &ItemData, charges: u8) -> ItemDef {
         unbuyable: !d.purchasable,
         wait_group: d.shared_cooldown,
         disassemble: d.disassemble,
+        tempest_clonable: d.tempest_clonable,
         components: if d.builds.is_empty() {
             &[]
         } else {

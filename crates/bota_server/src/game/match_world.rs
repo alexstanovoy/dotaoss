@@ -1561,7 +1561,7 @@ impl World {
             .inventory
             .get(unit)
             .and_then(|bag| bag.slot(at).copied().flatten());
-        bota_core::switch_refusal(at, held.map(|held| held.id))?;
+        bota_core::switch_refusal(at, held.map(|held| held.id), self.copied_inventory(unit))?;
         self.action_control(unit)
             .allows(Act::Item)
             .then_some(())

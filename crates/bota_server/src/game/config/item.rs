@@ -96,6 +96,42 @@ impl World {
         });
     }
 
+    /// A use that grants a permanent upgrade (Moon Shard): to the allied hero aimed at, where the
+    /// item aims at units, otherwise to the user.
+    fn grant_on_use(
+        &mut self,
+        user: Entity,
+        slot: usize,
+        def: &ItemDef,
+        upgrade: bota_core::HeroUpgrade,
+        target: Target,
+    ) -> bool {
+        // A copied Moon Shard would grant its upgrade and leave the real one in place.
+        if !self.spends_physical_item(user, slot) {
+            return false;
+        }
+        let recipient = match target {
+            Target::Unit(wire) if def.aim == Some(bota_proto::Aim::Unit) => {
+                let Some(on) = self.of_wire(wire).filter(|&u| self.alive(u)) else {
+                    return false;
+                };
+                if self.team.get(on) != self.team.get(user)
+                    || !self.is_real_hero(on)
+                    || !self.can_see_of(user, on)
+                {
+                    return false;
+                }
+                on
+            }
+            _ => user,
+        };
+        let granted = self.grant_upgrade_on(recipient, upgrade);
+        if granted {
+            self.ensure_stats(recipient);
+        }
+        granted
+    }
+
     /// What using an item does to the world.
     fn use_effect_of(
         &mut self,
@@ -128,26 +164,7 @@ impl World {
             .permanent
             .filter(|grant| grant.on == bota_core::UpgradeOn::Use)
         {
-            let recipient = match target {
-                Target::Unit(wire) if def.aim == Some(bota_proto::Aim::Unit) => {
-                    let Some(on) = self.of_wire(wire).filter(|&u| self.alive(u)) else {
-                        return false;
-                    };
-                    if self.team.get(on) != self.team.get(user)
-                        || !self.is_real_hero(on)
-                        || !self.can_see_of(user, on)
-                    {
-                        return false;
-                    }
-                    on
-                }
-                _ => user,
-            };
-            let granted = self.grant_upgrade_on(recipient, grant.upgrade);
-            if granted {
-                self.ensure_stats(recipient);
-            }
-            return granted;
+            return self.grant_on_use(user, slot, def, grant.upgrade, target);
         }
         let with = Inflictor::Item(item);
         // What the user carries lengthens the reach the use is checked against, as it lengthened

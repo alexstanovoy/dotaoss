@@ -17,6 +17,11 @@ impl World {
     pub(crate) fn physical_inventory(&self, unit: Entity) -> bool {
         self.inventory.contains(unit) && !self.copied_inventory(unit)
     }
+    /// Whether using what `unit` holds in `slot` spends a real item: one of its own physical bag,
+    /// or of the main hero a mirrored clone draws its charges from. A copy spends only itself.
+    pub(crate) fn spends_physical_item(&self, unit: Entity, slot: usize) -> bool {
+        self.physical_inventory(self.item_charge_holder(unit, slot))
+    }
     pub(crate) fn may_receive_item(&self, unit: Entity, item: bota_proto::ItemId) -> bool {
         let hero_bag = self.is_real_hero(unit)
             || self.inventory_role.get(unit) == Some(&crate::game::InventoryRole::BearWealth);

@@ -16,7 +16,7 @@ fn every_rule_of_an_item_moves_its_digest() {
         ..crate::NOTHING
     }];
     let bottle = *item_def(ItemId::BOTTLE).expect("the Bottle is in the catalogue");
-    let changes: [Change; 46] = [
+    let changes: [Change; 49] = [
         ("wait key", |d| d.wait_key = Some(ItemId::REFRESHER_SHARD)),
         ("inventory cooldown", |d| d.cooldown_in_inventory = true),
         ("public loot", |d| d.public_loot = true),
@@ -25,6 +25,15 @@ fn every_rule_of_an_item_moves_its_digest() {
         ("sale rule", |d| d.limits.sellable = false),
         ("ground destruction", |d| d.limits.killable = false),
         ("backpack rule", |d| d.limits.backpack = false),
+        ("initial sellback", |d| {
+            d.limits.initially_sellable = !d.limits.initially_sellable
+        }),
+        ("use from the backpack", |d| {
+            d.limits.used_from_backpack = !d.limits.used_from_backpack
+        }),
+        ("tempest clonability", |d| {
+            d.tempest_clonable = !d.tempest_clonable
+        }),
         ("pickup eligibility", |d| {
             d.pickup = crate::PickupEligibility::RealHero
         }),
@@ -113,8 +122,10 @@ fn adding_roshan_items_keeps_the_preexisting_catalogue_prefix_identical() {
         // Talisman's mana, the Phase Boots' speeds and damage, the Blood Grenade's restock, ...).
         // Poison Attack's hero-only target rule also belongs to this prefix, as does
         // Dota 7.42's 0.50s ward placement cooldown (Observer, Sentry, Dispenser)
-        // and removing Blink Dagger's pre-7.42 960 overshoot clamp.
-        digest: 0x56e1_59c9_8d37_dc33,
+        // and removing Blink Dagger's pre-7.42 960 overshoot clamp. Build 6997's
+        // `IsTempestDoubleClonable` marks on the consumables, wards and Bottle of this prefix move
+        // it too.
+        digest: 0x68e3_29ce_2cbe_69d1,
     };
     assert_eq!(
         crate::Catalogue::first(previous.items)
@@ -207,4 +218,70 @@ fn every_digest_tag_opens_one_part_alone() {
         shared.is_empty(),
         "tags opening more than one part: {shared:?}"
     );
+}
+
+/// Build 6997's `IsTempestDoubleClonable` "0" rows that bota carries, then the permanent upgrades
+/// and the reincarnation: no copy of any of them reaches a Tempest Double's bag.
+const UNCOPIED_BY_THE_DOUBLE: [&str; 30] = [
+    "item_aegis",
+    "item_aghanims_shard_roshan",
+    "item_blood_grenade",
+    "item_bottle",
+    "item_cheese",
+    "item_clarity",
+    "item_dust",
+    "item_enchanted_mango",
+    "item_faerie_fire",
+    "item_famango",
+    "item_flask",
+    "item_gem",
+    "item_greater_famango",
+    "item_great_famango",
+    "item_horn_of_battle_greater",
+    "item_rapier",
+    "item_refresher_shard",
+    "item_roshans_banner",
+    "item_royale_with_cheese",
+    "item_smoke_of_deceit",
+    "item_tango",
+    "item_tango_single",
+    "item_ultimate_scepter_roshan",
+    "item_ward_dispenser",
+    "item_ward_observer",
+    "item_ward_sentry",
+    "item_moon_shard",
+    "item_ultimate_scepter_2",
+    "item_aghanims_shard",
+    "item_recipe_ultimate_scepter_2",
+];
+
+#[test]
+fn a_tempest_double_copies_no_consumable_ward_or_permanent_upgrade() {
+    for key in UNCOPIED_BY_THE_DOUBLE {
+        let def = item_def(crate::item_by_key(key).expect(key)).expect(key);
+        assert!(!def.copyable_by_double(), "{key}");
+    }
+    let script_refused = crate::ITEMS.iter().filter(|def| !def.tempest_clonable);
+    assert_eq!(script_refused.count(), 26);
+    let refused = crate::ITEMS.iter().filter(|def| !def.copyable_by_double());
+    assert_eq!(refused.count(), UNCOPIED_BY_THE_DOUBLE.len());
+}
+
+#[test]
+fn a_tempest_double_copies_combat_items_and_the_scroll() {
+    for key in [
+        "item_black_king_bar",
+        "item_mjollnir",
+        "item_hand_of_midas",
+        "item_travel_boots",
+        "item_travel_boots_2",
+        "item_refresher",
+        "item_tpscroll",
+        "item_ultimate_scepter",
+        "item_branches",
+        "item_magic_wand",
+    ] {
+        let def = item_def(crate::item_by_key(key).expect(key)).expect(key);
+        assert!(def.copyable_by_double(), "{key}");
+    }
 }

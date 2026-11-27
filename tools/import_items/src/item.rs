@@ -51,6 +51,8 @@ pub struct Item {
     /// `ItemCanBeUsedWithoutInventory`: usable while it sits in the backpack.
     pub used_from_backpack: bool,
     pub cooldown_in_inventory: bool,
+    /// `IsTempestDoubleClonable`: whether a Tempest Double's bag gets a copy of it.
+    pub tempest_clonable: bool,
     /// `ItemDisassembleRule` without its `DOTA_ITEM_DISASSEMBLE_` prefix: `ALWAYS` or `NEVER`;
     /// none where the item names none.
     pub disassemble: Option<&'static str>,
@@ -135,6 +137,7 @@ pub const POLICY: Policy = Policy {
         ("ItemCanBeUsedWithoutInventory", Fate::Read),
         ("IsObsolete", Fate::Read),
         ("CooldownPausedOutOfInventory", Fate::Read),
+        ("IsTempestDoubleClonable", Fate::Read),
         ("ItemRequirements", Fate::Read),
         ("ItemResult", Fate::Read),
         ("ItemStackable", Fate::Read),
@@ -162,7 +165,6 @@ pub const POLICY: Policy = Policy {
         ),
         ("FightRecapLevel", Fate::LeftOut(Reason::Presentation)),
         ("HasSubAbility", Fate::LeftOut(Reason::ModelledElsewhere)),
-        ("IsTempestDoubleClonable", Fate::LeftOut(Reason::Unmodelled)),
         (
             "ItemAllowCombineFromGround",
             Fate::LeftOut(Reason::Unmodelled),
@@ -427,6 +429,7 @@ fn fields(key: &str, script: Script) -> Result<Item, String> {
         backpack: script.flag("AllowedInBackpack", true)?,
         used_from_backpack: script.flag("ItemCanBeUsedWithoutInventory", false)?,
         cooldown_in_inventory: script.flag("CooldownPausedOutOfInventory", false)?,
+        tempest_clonable: script.flag("IsTempestDoubleClonable", true)?,
         disassemble: script.one_of(
             "ItemDisassembleRule",
             "DOTA_ITEM_DISASSEMBLE_",
@@ -758,6 +761,24 @@ mod tests {
         let item = read("item_x", source.items().get("item_x").expect("item")).expect("an item");
         assert!(!item.sellable);
         assert!(item.initially_sellable);
+    }
+
+    /// Observer Ward's `IsTempestDoubleClonable` 0 is kept; an item naming none is clonable.
+    #[test]
+    fn tempest_double_clonability_is_read_and_defaults_to_clonable() {
+        let clonable = |body: &str| {
+            let source = Source::new(
+                "fixture".into(),
+                &format!("\"DOTAAbilities\" {{ \"item_x\" {{ {body} }} }}"),
+            )
+            .expect("KV");
+            read("item_x", source.items().get("item_x").expect("item"))
+                .expect("an item")
+                .tempest_clonable
+        };
+        assert!(!clonable(r#""IsTempestDoubleClonable" "0""#));
+        assert!(clonable(r#""IsTempestDoubleClonable" "1""#));
+        assert!(clonable(r#""ItemCost" "50""#));
     }
 
     /// A patch that brings a key or a behaviour this tool does not know fails the import.

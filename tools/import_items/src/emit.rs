@@ -266,6 +266,9 @@ fn write_rules(out: &mut String, row: &Item) {
     if row.cooldown_in_inventory {
         out.push_str("    cooldown_in_inventory: true,\n");
     }
+    if !row.tempest_clonable {
+        out.push_str("    tempest_clonable: false,\n");
+    }
     if let Some(rule) = row.disassemble {
         let rule = match rule {
             "ALWAYS" => "DisassembleRule::Always",

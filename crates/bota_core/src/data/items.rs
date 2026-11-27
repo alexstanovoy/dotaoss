@@ -48,6 +48,7 @@ pub(crate) const ITEM_CLARITY: ItemData = ItemData {
         opens: Ms::secs("0"),
     }),
     dispel: Dispel::Basic,
+    tempest_clonable: false,
     target_team: Some(TargetTeam::Friendly),
     target_types: T::HERO,
     values: &[
@@ -75,6 +76,7 @@ pub(crate) const ITEM_FLASK: ItemData = ItemData {
         opens: Ms::secs("0"),
     }),
     dispel: Dispel::Basic,
+    tempest_clonable: false,
     target_team: Some(TargetTeam::Friendly),
     target_types: T::HERO,
     values: &[
@@ -115,6 +117,7 @@ pub(crate) const ITEM_WARD_OBSERVER: ItemData = ItemData {
         every: Ms::secs("135"),
         opens: Ms::secs("0"),
     }),
+    tempest_clonable: false,
     target_team: Some(TargetTeam::Friendly),
     target_types: T::HERO,
     target_flags: F::NOT_CREEP_HERO,
@@ -162,6 +165,7 @@ pub(crate) const ITEM_WARD_SENTRY: ItemData = ItemData {
         every: Ms::secs("70"),
         opens: Ms::secs("0"),
     }),
+    tempest_clonable: false,
     target_team: Some(TargetTeam::Friendly),
     target_types: T::HERO,
     target_flags: F::NOT_CREEP_HERO,
@@ -189,6 +193,7 @@ pub(crate) const ITEM_TANGO: ItemData = ItemData {
         every: Ms::secs("120"),
         opens: Ms::secs("0"),
     }),
+    tempest_clonable: false,
     target_team: Some(TargetTeam::Custom),
     target_types: T::TREE.and(T::CUSTOM),
     values: &[
@@ -591,6 +596,7 @@ pub(crate) const ITEM_ENCHANTED_MANGO: ItemData = ItemData {
         every: Ms::secs("120"),
         opens: Ms::secs("0"),
     }),
+    tempest_clonable: false,
     target_team: Some(TargetTeam::Friendly),
     target_types: T::HERO,
     values: &[
@@ -722,6 +728,7 @@ pub(crate) const ITEM_BLOOD_GRENADE: ItemData = ItemData {
         every: Ms::secs("150"),
         opens: Ms::secs("0"),
     }),
+    tempest_clonable: false,
     aoe: &["radius"],
     shared_cooldown: Some("blood_grenade"),
     target_team: Some(TargetTeam::Enemy),
@@ -750,6 +757,7 @@ pub(crate) const ITEM_WARD_DISPENSER: ItemData = ItemData {
     cast_range: 500,
     cooldown: Ms::secs("0.5"),
     purchasable: false,
+    tempest_clonable: false,
     disassemble: DisassembleRule::Never,
     builds: &[
         &[ItemId(6), ItemId(4)],
@@ -784,6 +792,7 @@ pub(crate) const ITEM_TANGO_SINGLE: ItemData = ItemData {
     charges: 1,
     purchasable: false,
     limits: ItemLimits::UNSELLABLE,
+    tempest_clonable: false,
     target_team: Some(TargetTeam::Custom),
     target_types: T::TREE.and(T::CUSTOM),
     values: &[
@@ -805,6 +814,7 @@ pub(crate) const ITEM_BOTTLE: ItemData = ItemData {
     cast_range: 350,
     cooldown: Ms::secs("0.5"),
     charges: 3,
+    tempest_clonable: false,
     target_team: Some(TargetTeam::Friendly),
     target_types: T::HERO,
     values: &[
@@ -833,6 +843,7 @@ pub(crate) const ITEM_FAMANGO: ItemData = ItemData {
     charges: 1,
     stack: 3,
     purchasable: false,
+    tempest_clonable: false,
     shared_cooldown: Some("famango"),
     target_team: Some(TargetTeam::Friendly),
     target_types: T::HERO,
@@ -853,6 +864,7 @@ pub(crate) const ITEM_GREAT_FAMANGO: ItemData = ItemData {
     charges: 1,
     stack: 2,
     purchasable: false,
+    tempest_clonable: false,
     builds: &[&[ItemId(57), ItemId(57), ItemId(57)]],
     shared_cooldown: Some("famango"),
     target_team: Some(TargetTeam::Friendly),
@@ -874,6 +886,7 @@ pub(crate) const ITEM_GREATER_FAMANGO: ItemData = ItemData {
     charges: 1,
     stack: 3,
     purchasable: false,
+    tempest_clonable: false,
     builds: &[&[ItemId(58), ItemId(58)]],
     shared_cooldown: Some("famango"),
     target_team: Some(TargetTeam::Friendly),
@@ -891,6 +904,7 @@ pub(crate) const ITEM_CHEESE: ItemData = ItemData {
     charges: 1,
     stack: u8::MAX,
     purchasable: false,
+    tempest_clonable: false,
     values: &[
         ("health_restore", &[D::of("2500")]),
         ("mana_restore", &[D::of("1500")]),
@@ -908,6 +922,7 @@ pub(crate) const ITEM_ROYALE_WITH_CHEESE: ItemData = ItemData {
     stack: u8::MAX,
     purchasable: false,
     dispel: Dispel::No,
+    tempest_clonable: false,
     target_team: Some(TargetTeam::Friendly),
     target_types: T::HERO,
     values: &[
@@ -1127,6 +1142,7 @@ pub(crate) const ITEM_FAERIE_FIRE: ItemData = ItemData {
     behavior: B::IMMEDIATE.and(B::NO_TARGET),
     cooldown: Ms::secs("5"),
     charges: 1,
+    tempest_clonable: false,
     target_team: Some(TargetTeam::Friendly),
     target_types: T::HERO,
     values: &[
@@ -1191,6 +1207,7 @@ pub(crate) const ITEM_AEGIS: ItemData = ItemData {
         backpack: false,
         ..ItemLimits::UNRESTRICTED
     },
+    tempest_clonable: false,
     values: &[
         ("reincarnate_time", &[D::of("5")]),
         ("disappear_time", &[D::of("300")]),
@@ -1210,6 +1227,7 @@ pub(crate) const ITEM_REFRESHER_SHARD: ItemData = ItemData {
     charges: 1,
     purchasable: false,
     cooldown_in_inventory: true,
+    tempest_clonable: false,
     values: &[
         ("bonus_health_regen", &[D::of("0")]),
         ("bonus_mana_regen", &[D::of("0")]),
@@ -1231,6 +1249,7 @@ pub(crate) const ITEM_ROSHANS_BANNER: ItemData = ItemData {
         used_from_backpack: true,
         ..ItemLimits::UNRESTRICTED
     },
+    tempest_clonable: false,
     values: &[
         ("duration", &[D::of("120")]),
         ("radius", &[D::of("600"), D::of("900"), D::of("1200")]),
@@ -2191,6 +2210,7 @@ pub(crate) const ITEM_AGHANIMS_SHARD_ROSHAN: ItemData = ItemData {
     behavior: B::NO_TARGET,
     purchasable: false,
     limits: ItemLimits::UNSELLABLE,
+    tempest_clonable: false,
     ..ItemData::DEFAULT
 };
 
@@ -2239,6 +2259,7 @@ pub(crate) const ITEM_ULTIMATE_SCEPTER_ROSHAN: ItemData = ItemData {
     behavior: B::NO_TARGET,
     purchasable: false,
     limits: ItemLimits::UNSELLABLE,
+    tempest_clonable: false,
     ..ItemData::DEFAULT
 };
 
@@ -5008,6 +5029,7 @@ pub(crate) const ITEM_DUST: ItemData = ItemData {
     charges: 1,
     stack: u8::MAX,
     dispel: Dispel::Basic,
+    tempest_clonable: false,
     aoe: &["radius"],
     values: &[
         ("duration", &[D::of("12")]),
@@ -5039,6 +5061,7 @@ pub(crate) const ITEM_GEM: ItemData = ItemData {
         backpack: false,
         ..ItemLimits::UNRESTRICTED
     },
+    tempest_clonable: false,
     aoe: &["radius", "active_radius"],
     values: &[
         ("radius", &[D::of("900")]),
@@ -5067,6 +5090,7 @@ pub(crate) const ITEM_SMOKE_OF_DECEIT: ItemData = ItemData {
         used_from_backpack: true,
         ..ItemLimits::UNRESTRICTED
     },
+    tempest_clonable: false,
     aoe: &["application_radius"],
     values: &[
         ("application_radius", &[D::of("1200")]),
@@ -5787,6 +5811,7 @@ pub(crate) const ITEM_RAPIER: ItemData = ItemData {
         backpack: false,
         ..ItemLimits::UNRESTRICTED
     },
+    tempest_clonable: false,
     disassemble: DisassembleRule::Never,
     builds: &[&[ItemId(76), ItemId(48)]],
     values: &[
@@ -5914,6 +5939,7 @@ pub(crate) const ITEM_HORN_OF_BATTLE_GREATER: ItemData = ItemData {
         used_from_backpack: true,
         ..ItemLimits::UNRESTRICTED
     },
+    tempest_clonable: false,
     values: &[("mega_waves", &[D::of("1")])],
     ..ItemData::DEFAULT
 };

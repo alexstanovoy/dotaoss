@@ -85,10 +85,7 @@ impl InventoryRole {
     }
 
     fn copy_stack(self, mut stack: ItemStack) -> Option<ItemStack> {
-        if self == Self::DoubleClonedCDs
-            && (stack.id == ItemId::RAPIER
-                || item_def(stack.id).is_some_and(|def| def.drops_on_death))
-        {
+        if self == Self::DoubleClonedCDs && !copyable_by_double(stack.id) {
             return None;
         }
         stack.cooldown = if self == Self::DoubleClonedCDs
@@ -453,11 +450,17 @@ impl World {
             .town_portal
             .map(|stack| stack.and_then(|stack| role.copy_stack(stack)));
         if role == InventoryRole::DoubleClonedCDs {
-            bag.neutral = source.neutral.map(|mut neutral| {
-                neutral.artifact.cooldown = 0;
-                neutral.enchantment.cooldown = 0;
-                neutral
-            });
+            bag.neutral = source
+                .neutral
+                .filter(|neutral| {
+                    copyable_by_double(neutral.artifact.id)
+                        && copyable_by_double(neutral.enchantment.id)
+                })
+                .map(|mut neutral| {
+                    neutral.artifact.cooldown = 0;
+                    neutral.enchantment.cooldown = 0;
+                    neutral
+                });
         }
         Some(bag)
     }
@@ -932,6 +935,11 @@ fn sync_mirrored_inventory(
         bag.town_portal =
             scroll.map(|source| sync_mirrored_stack(bag.town_portal.flatten(), source));
     }
+}
+
+/// Whether a Tempest Double's bag gets a copy of an item: never one this build does not know.
+fn copyable_by_double(item: ItemId) -> bool {
+    item_def(item).is_some_and(bota_core::ItemDef::copyable_by_double)
 }
 
 fn same_stack(old: ItemStack, new: ItemStack) -> bool {

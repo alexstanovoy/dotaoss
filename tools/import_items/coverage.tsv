@@ -248,6 +248,7 @@ item	AllowedInBackpack	read	8
 item	ItemCanBeUsedWithoutInventory	read	3
 item	IsObsolete	read	4
 item	CooldownPausedOutOfInventory	read	2
+item	IsTempestDoubleClonable	read	26
 item	ItemRequirements	read	121
 item	ItemResult	read	121
 item	ItemStackable	read	26
@@ -266,7 +267,6 @@ item	Effect	left_out:presentation	7
 item	EnableChargeDisplayOverride	left_out:presentation	1
 item	FightRecapLevel	left_out:presentation	58
 item	HasSubAbility	left_out:modelled_elsewhere	1
-item	IsTempestDoubleClonable	left_out:unmodelled	26
 item	ItemAllowCombineFromGround	left_out:unmodelled	2
 item	ItemAlertable	left_out:presentation	6
 item	ItemCanBeConsumed	left_out:modelled_elsewhere	2

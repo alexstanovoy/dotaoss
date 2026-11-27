@@ -881,6 +881,7 @@ impl World {
         let skill = book.slot(slot).ok_or(RejectReason::EmptySlot)?;
         if !self.alive(hero)
             || !self.is_real_hero(hero)
+            || !self.physical_inventory(hero)
             || book.edda_skill.is_some()
             || !bota_core::heroes::winter_wyvern::edda_can_upgrade(skill.id)
             || self.edda_slot(hero).is_none()

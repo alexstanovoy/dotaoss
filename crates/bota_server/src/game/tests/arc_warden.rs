@@ -1094,3 +1094,175 @@ fn the_double_copies_boots_of_travel_and_the_scroll_slot_with_fresh_cooldowns() 
     // A teleport channel is the seat's; the double's own channel waits for a per-body protocol.
     assert!(fx.world.seats[0].teleport.is_none());
 }
+
+// What the double may not copy
+
+/// A stack of `key` in `unit`'s bag slot `at`, bought by seat 0 and its charges given.
+fn hold(fx: &mut HeroTestFixture, unit: Entity, at: usize, key: &str) -> bota_proto::ItemId {
+    let item = bota_core::item_by_key(key).expect(key);
+    let stack = crate::game::ItemStack::bought(item, SlotId(0), fx.world.tick)
+        .unwrap_or_else(|| crate::game::ItemStack::granted(item, SlotId(0), fx.world.tick, 1));
+    fx.world.inventory.get_mut(unit).expect("bag").slots[at] = Some(stack);
+    fx.world.refresh_stats();
+    item
+}
+
+fn order_double(fx: &mut HeroTestFixture, body: Entity, order: Order) {
+    fx.world.advance_trusted(&[crate::game::Command {
+        slot: SlotId(0),
+        unit: Some(wire_id(body)),
+        order,
+        queue: false,
+        seq: 0,
+    }]);
+}
+
+/// Build 6997 keeps consumables, wards, Refresher Shard and permanent upgrades from the double
+/// (`IsTempestDoubleClonable` "0", or a real item a copy would hand over): it gets no copy to
+/// spend while Arc Warden keeps his.
+#[test]
+fn the_double_copies_no_moon_shard_refresher_shard_ward_smoke_cheese_or_lotus() {
+    let mut fx = fixture(0, 0, 0, 1);
+    let hero = fx.hero;
+    let keys = [
+        "item_moon_shard",
+        "item_refresher_shard",
+        "item_ward_observer",
+        "item_ward_sentry",
+        "item_smoke_of_deceit",
+        "item_cheese",
+        "item_famango",
+        "item_great_famango",
+        "item_greater_famango",
+    ];
+    for (at, key) in keys.into_iter().enumerate() {
+        hold(&mut fx, hero, at, key);
+    }
+    let body = summon_double(&mut fx);
+    let bag = fx.world.inventory.get(body).expect("the double's bag");
+    for (at, key) in keys.into_iter().enumerate() {
+        assert_eq!(bag.slots[at], None, "{key}");
+    }
+    let main = fx.world.inventory.get(hero).expect("Arc Warden's bag");
+    assert!(main.slots.iter().take(keys.len()).all(Option::is_some));
+}
+
+/// What the double does copy is the combat kit: Black King Bar, Mjollnir, Hand of Midas, Boots of
+/// Travel and a Refresher Orb, the orb on its 180 s.
+#[test]
+fn the_double_still_copies_black_king_bar_mjollnir_midas_travel_boots_and_refresher() {
+    let mut fx = fixture(0, 0, 0, 1);
+    let hero = fx.hero;
+    let keys = [
+        "item_black_king_bar",
+        "item_mjollnir",
+        "item_hand_of_midas",
+        "item_travel_boots",
+        "item_refresher",
+    ];
+    let items = keys.map(|key| bota_core::item_by_key(key).expect(key));
+    for (at, key) in keys.into_iter().enumerate() {
+        hold(&mut fx, hero, at, key);
+    }
+    let body = summon_double(&mut fx);
+    let bag = fx.world.inventory.get(body).expect("the double's bag");
+    for (at, item) in items.into_iter().enumerate() {
+        assert_eq!(
+            bag.slots[at].map(|stack| stack.id),
+            Some(item),
+            "{}",
+            keys[at]
+        );
+    }
+    assert_eq!(
+        bag.slots[4].expect("refresher").cooldown,
+        ticks_of_ms(180_000)
+    );
+}
+
+/// A Moon Shard in a copied bag, however it got there, grants nothing: the real one would stay.
+#[test]
+fn a_moon_shard_in_the_doubles_bag_grants_no_upgrade() {
+    let mut fx = fixture(0, 0, 0, 1);
+    let hero = fx.hero;
+    let body = summon_double(&mut fx);
+    hold(&mut fx, body, 0, "item_moon_shard");
+    let order = Order::Use {
+        slot: bota_proto::ItemSlot(0),
+        target: unit(hero),
+    };
+    order_double(&mut fx, body, order);
+    fx.step(5);
+    assert!(!fx.world.seats[0].upgrades.moon_shard);
+
+    hold(&mut fx, hero, 0, "item_moon_shard");
+    fx.order(0, order);
+    fx.step(5);
+    assert!(
+        fx.world.seats[0].upgrades.moon_shard,
+        "Arc Warden's own shard grants it"
+    );
+}
+
+/// Greevil's Greed on the double would gift its copied Scepter to Arc Warden, who would keep his
+/// own: refused, and no seat's hero is given one by a double either.
+#[test]
+fn the_double_cannot_gift_a_scepter_nor_be_gifted_one() {
+    let mut fx = fixture(0, 0, 0, 1);
+    let hero = fx.hero;
+    hold(&mut fx, hero, 0, "item_ultimate_scepter");
+    let body = summon_double(&mut fx);
+    for unit in [hero, body] {
+        let book = fx.world.abilities.get_mut(unit).expect("book");
+        book.slots[0].id = AbilityId::GOBLINS_GREED;
+        book.slots[0].level = 1;
+    }
+    fx.world.refresh_stats();
+    assert!(!fx.world.can_gift_scepter(body, hero));
+    assert!(!fx.world.can_gift_scepter(hero, body));
+    let gift = Order::Use {
+        slot: bota_proto::ItemSlot(0),
+        target: unit(hero),
+    };
+    assert!(
+        fx.world
+            .validate_order(SlotId(0), Some(wire_id(body)), &gift)
+            .is_err()
+    );
+    order_double(&mut fx, body, gift);
+    fx.step(5);
+    assert!(!fx.world.seats[0].upgrades.scepter_blessing);
+}
+
+/// A Ward Dispenser in a copied bag is no real dispenser to switch.
+#[test]
+fn a_ward_dispenser_in_the_doubles_bag_cannot_be_switched() {
+    let mut fx = fixture(0, 0, 0, 1);
+    let body = summon_double(&mut fx);
+    hold(&mut fx, body, 0, "item_ward_dispenser");
+    let switch = Order::SwitchWard {
+        slot: bota_proto::ItemSlot(0),
+    };
+    assert_eq!(
+        fx.world
+            .validate_order(SlotId(0), Some(wire_id(body)), &switch),
+        Err(bota_proto::RejectReason::ItemRestricted)
+    );
+}
+
+/// The double's copy of Eldwurm's Edda would rank up its spell and leave Arc Warden's book in
+/// place to be read again.
+#[test]
+fn the_double_cannot_read_its_copy_of_eldwurms_edda() {
+    let mut fx = fixture(1, 0, 0, 1);
+    let hero = fx.hero;
+    hold(&mut fx, hero, 0, "item_eldwurms_edda");
+    let body = summon_double(&mut fx);
+    let copied = fx.world.inventory.get(body).expect("bag").slots[0];
+    assert!(copied.is_some(), "the script lets the double carry it");
+    assert_eq!(
+        fx.world.check_consume_edda(body, usize::from(FLUX)),
+        Err(bota_proto::RejectReason::NotCastable)
+    );
+    assert_eq!(fx.world.check_consume_edda(hero, usize::from(FLUX)), Ok(()));
+}

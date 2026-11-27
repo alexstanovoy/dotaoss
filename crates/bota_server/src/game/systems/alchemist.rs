@@ -558,13 +558,15 @@ impl World {
     }
 
     /// Whether `caster` (carrying unbroken Greevil's Greed) can gift Aghanim's Scepter to `ally`.
+    /// The Scepter must be a real one, and the ally a seat's own hero, whom the upgrade is kept
+    /// for: no Tempest Double or Meepo clone gives or takes one.
     pub(crate) fn can_gift_scepter(&self, caster: Entity, ally: Entity) -> bool {
         self.carried_level(caster, Ab::GOBLINS_GREED) > 0
             && !self.broken(caster)
-            && !self.wears_illusion(caster)
+            && self.physical_inventory(caster)
             && ally != caster
             && self.alive(ally)
-            && self.is_real_hero(ally)
+            && self.seat_of(ally).is_some()
             && self.team.get(ally) == self.team.get(caster)
             && !self.upgrades_of(ally).scepter_blessing
     }

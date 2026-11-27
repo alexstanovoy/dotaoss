@@ -189,7 +189,8 @@ impl<'a> InventoryContext<'a> {
     }
 
     pub fn switch(&self, slot: ItemSlot) -> Verdict {
-        bota_core::switch_refusal(usize::from(slot.0), self.held(slot).map(|item| item.id)).into()
+        let held = self.held(slot).map(|item| item.id);
+        bota_core::switch_refusal(usize::from(slot.0), held, self.copied).into()
     }
 
     pub fn swap(&self, from: ItemSlot, to: ItemSlot) -> Verdict {

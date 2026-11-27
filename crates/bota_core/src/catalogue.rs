@@ -643,9 +643,15 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
         some 0xAF => magic_block |h, b| digest_fields!(h, int b.amount, int b.min_damage),
         nz 0xA2 => take_range,
         charge_recipes => |h| fnv_each!(h, charge_recipes, |h, r| h.u64(0xA3).ids(r)),
-        limits => |h| if !limits.droppable || !limits.sellable || !limits.killable || !limits.backpack {
-            digest_fields!(h, u64 0xA4, flag limits.droppable, flag limits.sellable, flag limits.killable, flag limits.backpack)
+        limits => |h| if !limits.droppable || !limits.sellable || !limits.killable || !limits.backpack
+            || limits.initially_sellable || limits.used_from_backpack
+        {
+            digest_fields!(
+                h, u64 0xA4, flag limits.droppable, flag limits.sellable, flag limits.killable,
+                flag limits.backpack, flag limits.initially_sellable, flag limits.used_from_backpack
+            )
         } else { h },
+        tempest_clonable => |h| if tempest_clonable { h } else { h.u64(0xA9) },
         when 0xAA => cooldown_in_inventory,
         pickup => |h| if matches!(pickup, crate::PickupEligibility::RealHero) { h.u64(0xAD).u64(1) } else { h },
         when 0xAC => public_placement,
@@ -685,16 +691,16 @@ mod digest_pin_tests {
     fn pinned_catalogue_digests_are_bit_identical() {
         assert_eq!(
             Catalogue::first(55).expect("55 items").prefix().digest,
-            0x805f_795a_4156_4e0a,
+            0x925c_ddc5_fcb9_0328,
         );
         assert_eq!(
             Catalogue::first(361).expect("361 items").prefix().digest,
-            0xc148_cc09_c7fc_aeab,
+            0x25de_dfa2_a646_d3db,
         );
         assert_eq!(
             Catalogue::first(362).expect("362 items").prefix().digest,
-            0xc54e_19cf_c2e4_04ad,
+            0x8386_923a_442d_67b4,
         );
-        assert_eq!(Catalogue::FULL.prefix().digest, 0x463d_cf3a_25fa_b178);
+        assert_eq!(Catalogue::FULL.prefix().digest, 0xa744_51ea_f3c4_195b);
     }
 }

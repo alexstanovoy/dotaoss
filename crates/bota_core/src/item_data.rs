@@ -248,6 +248,8 @@ pub struct ItemData {
     pub limits: ItemLimits,
     /// `CooldownPausedOutOfInventory`.
     pub cooldown_in_inventory: bool,
+    /// `IsTempestDoubleClonable`: whether a Tempest Double's bag gets a copy of it.
+    pub tempest_clonable: bool,
     /// Its id, its line of the id registry.
     pub id: ItemId,
     /// Its Dota key.
@@ -345,6 +347,7 @@ impl ItemData {
     pub const DEFAULT: Self = Self {
         limits: ItemLimits::UNRESTRICTED,
         cooldown_in_inventory: false,
+        tempest_clonable: true,
         disassemble: crate::DisassembleRule::Window,
         id: ItemId(0),
         key: "",

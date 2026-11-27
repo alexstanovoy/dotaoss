@@ -978,6 +978,9 @@ pub struct ItemDef {
     pub spell_cast_proc: Option<SpellCastProc>,
     /// Passive carried True Sight radius (Gem of True Sight).
     pub passive_true_sight: i32,
+    /// `IsTempestDoubleClonable`: whether a Tempest Double's bag gets a copy of it. The script
+    /// says no for most consumables, the wards, Bottle, Refresher Shard, Aegis and Rapier.
+    pub tempest_clonable: bool,
     /// Whether this item drops on the ground when its carrier dies (Gem of True Sight).
     pub drops_on_death: bool,
     /// Nearby enemy hero death charge gain (Urn, Spirit Vessel, Essence Distiller).
@@ -1271,6 +1274,20 @@ pub enum DisassembleRule {
 }
 
 impl ItemDef {
+    /// Whether a Tempest Double's bag gets a copy of it: never for what the script keeps from
+    /// the double, nor for what would spill or hand over a real item or upgrade from a copy (a
+    /// drop on death, a permanent upgrade, a reincarnation).
+    pub fn copyable_by_double(&self) -> bool {
+        self.tempest_clonable
+            && !self.drops_on_death
+            && self.permanent.is_none()
+            && self.reincarnation.is_none()
+            && !matches!(
+                self.id,
+                ItemId::RAPIER | ItemId::REFRESHER_SHARD | ItemId::WARD_DISPENSER
+            )
+    }
+
     /// The radius of the area a use at a point takes in, in world units:
     /// Dota's `AbilityAOERadius`. Absent for one that takes in no area round
     /// its point.
@@ -1542,6 +1559,7 @@ pub(crate) const PLAIN: ItemDef = ItemDef {
     echo_strike: None,
     spell_cast_proc: None,
     passive_true_sight: 0,
+    tempest_clonable: true,
     drops_on_death: false,
     death_charge: None,
     charge_barrier: None,

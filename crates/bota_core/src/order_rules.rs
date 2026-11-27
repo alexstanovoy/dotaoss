@@ -377,12 +377,21 @@ pub fn take_refusal(rune: bool, real_hero: bool, receives_loot: bool) -> Result<
     }
 }
 
-pub fn switch_refusal(at: usize, held: Option<bota_proto::ItemId>) -> Result<(), RejectReason> {
+/// Whether the Ward Dispenser in bag slot `at` may be switched. One in a `copied` bag (an
+/// illusion's, a Tempest Double's or a clone's) is not a real item to switch.
+pub fn switch_refusal(
+    at: usize,
+    held: Option<bota_proto::ItemId>,
+    copied: bool,
+) -> Result<(), RejectReason> {
     if in_stash(at) {
         return Err(RejectReason::NotInBag);
     }
     if held.ok_or(RejectReason::EmptySlot)? != bota_proto::ItemId::WARD_DISPENSER {
         return Err(RejectReason::NotCastable);
+    }
+    if copied {
+        return Err(RejectReason::ItemRestricted);
     }
     Ok(())
 }
