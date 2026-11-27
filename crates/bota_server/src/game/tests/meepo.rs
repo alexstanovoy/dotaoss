@@ -1,0 +1,534 @@
+//! Meepo (`npc_dota_hero_meepo`) Dota 7.42a end-to-end tests, cross-checked against the build
+//! 6997 clone inventory, linked death and experience controls.
+
+use bota_proto::{AbilityId, AbilitySlot, EffectId, EntityId, Fixed, HeroId, Target, Team, Vec2};
+
+use crate::game::{Entity, Event, HeroBodyRole, World, wire_id};
+
+use super::hero_harness::{
+    HeroTestFixture, give_item_key, grant_scepter, grant_shard, spawn_creep, stats_of,
+};
+
+const EARTHBIND: u8 = 0;
+const POOF: u8 = 1;
+const PETRIFY: u8 = 3;
+const FLING: u8 = 6;
+
+/// Meepo at the arena's centre at `level`, Divided We Stand at `clones`.
+fn meepo(enemy_offset: i32, level: u8, ranks: [u8; 3], clones: u8) -> HeroTestFixture {
+    let mut f = HeroTestFixture::new(HeroId::MEEPO, enemy_offset);
+    f.set_level_and_skills(
+        f.hero,
+        level,
+        [ranks[0], ranks[1], ranks[2], 0, 1, clones, 1],
+    );
+    f.step(1);
+    f
+}
+
+fn clones(world: &World, main: Entity) -> Vec<Entity> {
+    let mut found: Vec<(u8, Entity)> = world
+        .hero_body_role
+        .iter()
+        .filter_map(|(unit, role)| match *role {
+            HeroBodyRole::MeepoClone {
+                main: of,
+                clone_index,
+            } if of == main => Some((clone_index, unit)),
+            _ => None,
+        })
+        .collect();
+    found.sort_unstable();
+    found.into_iter().map(|(_, unit)| unit).collect()
+}
+
+fn cast(f: &mut HeroTestFixture, unit: Entity, slot: u8, target: Target) -> bool {
+    let went = f.world.begin_ability(unit, AbilitySlot(slot), target);
+    f.step(1);
+    went
+}
+
+fn deaths(events: &[Event]) -> Vec<EntityId> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Fact {
+                kind: bota_proto::EventKind::Died { unit, .. },
+                ..
+            } => Some(*unit),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn meepo_kit_follows_the_6997_slots_and_draft_pool() {
+    let f = HeroTestFixture::new(HeroId::MEEPO, 400);
+    let ids: Vec<AbilityId> = f.world.abilities.get(f.hero).unwrap().slots[..7]
+        .iter()
+        .map(|held| held.id)
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            AbilityId::EARTHBIND,
+            AbilityId::POOF,
+            AbilityId::RANSACK,
+            AbilityId::MEEPO_PETRIFY,
+            AbilityId::GEOMANCY,
+            AbilityId::DIVIDED_WE_STAND,
+            AbilityId::FLING_RELEASE
+        ]
+    );
+    let pool = bota_core::draftable_kit(HeroId::MEEPO).expect("a draft pool");
+    assert_eq!(
+        pool.basics,
+        [AbilityId::EARTHBIND, AbilityId::POOF, AbilityId::RANSACK]
+    );
+    assert_eq!(pool.ultimate, AbilityId::DIVIDED_WE_STAND);
+    assert!(bota_core::is_hero_innate(AbilityId::GEOMANCY));
+}
+
+#[test]
+fn earthbind_roots_where_it_lands() {
+    let mut f = meepo(600, 7, [4, 0, 0], 0);
+    let hero = f.hero;
+    let net = Target::Pos(f.pos(f.foe));
+    assert!(cast(&mut f, hero, EARTHBIND, net));
+    assert!(
+        !f.has_effect(f.foe, EffectId::EARTHBIND),
+        "the net still flies"
+    );
+    f.step(15);
+    assert!(f.has_effect(f.foe, EffectId::EARTHBIND));
+    assert!(f.world.rooted(f.foe));
+    f.step(2 * 30);
+    assert!(!f.has_effect(f.foe, EffectId::EARTHBIND));
+}
+
+#[test]
+fn earthbind_breaks_a_teleport_it_catches() {
+    let (mut world, hero) = super::support::a_hero_with_a_scroll();
+    let to = super::support::beside_own_tower(&world);
+    let read = bota_proto::Order::Use {
+        slot: bota_proto::ItemSlot::TOWN_PORTAL,
+        target: Target::Pos(to),
+    };
+    super::support::advance_validated(&mut world, None, read);
+    for _ in 0..60 {
+        if world.is_channelling(hero) {
+            break;
+        }
+        world.step();
+    }
+    assert!(world.is_channelling(hero), "the scroll is being read");
+    let at = world.pos(hero).expect("on the map");
+    let side = world.team.get(hero).expect("a side").enemy();
+    let meepo = world.spawn_hero(
+        side,
+        at + Vec2::from_ints(300, 0),
+        bota_proto::SlotId(9),
+        HeroId::MEEPO,
+    );
+    world.abilities.get_mut(meepo).unwrap().slots[usize::from(EARTHBIND)].level = 1;
+    world.settle();
+    assert!(world.cast_earthbind(meepo, 0, Target::Pos(at)));
+    for _ in 0..15 {
+        world.step();
+    }
+    assert!(world.rooted(hero));
+    assert!(!world.is_channelling(hero), "the net breaks the teleport");
+}
+
+#[test]
+fn poof_burns_where_meepo_leaves_and_where_it_lands_across_the_map() {
+    let mut f = meepo(200, 10, [0, 4, 0], 1);
+    let [clone] = clones(&f.world, f.hero)[..] else {
+        panic!("one clone at level one");
+    };
+    let far = f.mid + Vec2::from_ints(-6000, 0);
+    f.world.transform.get_mut(clone).unwrap().pos = far;
+    let other = spawn_creep(&mut f.world, Team::Dire, far + Vec2::from_ints(150, 0));
+    f.world.settle();
+    let (here, there) = (f.hp(f.foe), f.hp(other));
+    let hero = f.hero;
+    assert!(cast(&mut f, hero, POOF, Target::Unit(wire_id(clone))));
+    f.step(1);
+    assert!(f.pos(f.hero).within(far, Fixed::from_int(300)));
+    assert!(f.hp(f.foe) < here, "departure damage");
+    assert!(f.hp(other) < there, "arrival damage");
+}
+
+#[test]
+fn ransack_steals_from_the_target_and_heals_every_meepo() {
+    let mut f = meepo(150, 10, [0, 0, 4], 2);
+    let bodies = f.world.meepo_bodies(f.hero);
+    assert_eq!(bodies.len(), 3);
+    for &body in &bodies {
+        f.world.health.get_mut(body).unwrap().hp = Fixed::from_int(100);
+    }
+    let hp = f.hp(f.foe);
+    let clone = bodies[1];
+    f.world.on_attack_landed_meepo(clone, f.foe);
+    f.step(1);
+    assert!(f.hp(f.foe) <= hp - Fixed::from_int(16));
+    for &body in &bodies {
+        assert!(f.hp(body) >= Fixed::from_int(116), "every Meepo heals");
+    }
+}
+
+#[test]
+fn three_clones_mirror_the_b17_items_with_their_own_cooldowns() {
+    let mut f = meepo(400, 20, [0, 0, 0], 3);
+    give_item_key(&mut f.world, f.hero, 0, "item_phase_boots");
+    give_item_key(&mut f.world, f.hero, 1, "item_dagon");
+    give_item_key(&mut f.world, f.hero, 2, "item_hand_of_midas");
+    give_item_key(&mut f.world, f.hero, 6, "item_energy_booster");
+    let worth = f.world.owned_net_worth(&f.world.seats[0]);
+    f.step(2);
+    let bodies = clones(&f.world, f.hero);
+    assert_eq!(bodies.len(), 3);
+    assert_eq!(
+        f.world.owned_net_worth(&f.world.seats[0]),
+        worth,
+        "no double count"
+    );
+    let main_bag = f.world.inventory.get(f.hero).unwrap().clone();
+    for &clone in &bodies {
+        let bag = f.world.inventory.get(clone).unwrap();
+        for slot in [0, 1, 2, 6] {
+            assert_eq!(
+                bag.slots[slot].map(|s| s.id),
+                main_bag.slots[slot].map(|s| s.id)
+            );
+        }
+        assert!(
+            bag.town_portal.flatten().is_some(),
+            "its own scroll at slot 15"
+        );
+    }
+    let foe = Target::Unit(wire_id(f.foe));
+    assert!(f.world.begin_item(bodies[0], 1, foe));
+    let cooldown = |world: &World, unit| {
+        world.inventory.get(unit).unwrap().slots[1]
+            .unwrap()
+            .cooldown
+    };
+    assert!(cooldown(&f.world, bodies[0]) > 0);
+    assert_eq!(cooldown(&f.world, bodies[1]), 0);
+    assert_eq!(cooldown(&f.world, f.hero), 0);
+    let ground = f.world.lay_loot(main_bag.slots[0].unwrap(), f.mid);
+    assert!(
+        !f.world.take_item(bodies[0], wire_id(ground)),
+        "clones pick nothing up"
+    );
+}
+
+#[test]
+fn killing_any_meepo_kills_all_four_for_one_kill_and_one_bounty() {
+    let control = {
+        let mut f = meepo(300, 20, [0, 0, 0], 3);
+        let foe = f.foe;
+        for clone in clones(&f.world, f.hero) {
+            f.world.despawn(clone);
+        }
+        f.world.kill_by_hp_removal(foe, f.hero);
+        (f.world.seats[1].gold, f.world.seats[1].xp)
+    };
+    for victim in 0..4 {
+        let mut f = meepo(300, 20, [0, 0, 0], 3);
+        let bodies = f.world.meepo_bodies(f.hero);
+        assert_eq!(bodies.len(), 4);
+        let foe = f.foe;
+        f.world.kill_by_hp_removal(foe, bodies[victim]);
+        assert_eq!(deaths(&f.world.events), [wire_id(f.hero)], "{victim}");
+        assert!(!f.world.alive(f.hero));
+        assert!(
+            bodies[1..]
+                .iter()
+                .all(|&clone| !f.world.entities.contains(clone))
+        );
+        assert_eq!(f.world.seats[0].deaths, 1);
+        assert_eq!(f.world.seats[1].kills, 1);
+        assert_eq!((f.world.seats[1].gold, f.world.seats[1].xp), control);
+    }
+}
+
+#[test]
+fn an_aegis_brings_the_main_back_and_its_clones_with_it() {
+    let mut f = meepo(300, 20, [0, 0, 0], 3);
+    give_item_key(&mut f.world, f.hero, 0, "item_aegis");
+    let foe = f.foe;
+    let clone = clones(&f.world, f.hero)[2];
+    f.world.kill_by_hp_removal(foe, clone);
+    assert!(f.world.seats[0].reincarnating_at.is_some());
+    assert_eq!(f.world.seats[0].deaths, 0);
+    assert_eq!(f.world.seats[1].kills, 0);
+    f.world.seats[0].respawn_left = 1;
+    f.world.tick_respawns();
+    f.step(2);
+    assert!(f.world.alive(f.hero));
+    assert_eq!(clones(&f.world, f.hero).len(), 3);
+}
+
+#[test]
+fn a_kill_beside_a_lone_clone_pays_the_seat_its_experience() {
+    let mut f = meepo(4000, 10, [0, 0, 0], 1);
+    let clone = clones(&f.world, f.hero)[0];
+    let near = f.mid + Vec2::from_ints(-3000, 0);
+    f.world.transform.get_mut(clone).unwrap().pos = near;
+    let ally = spawn_creep(&mut f.world, Team::Radiant, near);
+    let enemy = spawn_creep(&mut f.world, Team::Dire, near);
+    f.world.settle();
+    let xp = f.world.bounty.get(enemy).unwrap().xp;
+    let before = f.world.seats[0].xp;
+    f.world.kill_by_hp_removal(ally, enemy);
+    assert_eq!(f.world.seats[0].xp - before, xp);
+}
+
+#[test]
+fn clones_follow_the_main_s_level_and_ranks() {
+    let mut f = meepo(4000, 10, [1, 0, 0], 1);
+    let clone = clones(&f.world, f.hero)[0];
+    f.set_level_and_skills(f.hero, 12, [3, 2, 1, 0, 1, 1, 1]);
+    f.step(1);
+    assert_eq!(f.world.level.get(clone).unwrap().0, 12);
+    assert_eq!(f.world.carried_level(clone, AbilityId::EARTHBIND), 3);
+    assert_eq!(f.world.carried_level(clone, AbilityId::POOF), 2);
+    assert_eq!(
+        stats_of(&f.world, clone).max_hp,
+        stats_of(&f.world, f.hero).max_hp
+    );
+}
+
+#[test]
+fn scepter_dig_makes_an_invulnerable_stone_that_restores_health() {
+    let mut f = meepo(300, 12, [0, 0, 0], 0);
+    grant_scepter(&mut f.world, f.hero);
+    f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(PETRIFY)].level = 1;
+    f.world.health.get_mut(f.hero).unwrap().hp = Fixed::from_int(100);
+    let hero = f.hero;
+    assert!(cast(&mut f, hero, PETRIFY, Target::None));
+    assert!(f.has_effect(f.hero, EffectId::MEEPO_PETRIFY));
+    assert!(f.world.stats.get(f.hero).unwrap().invulnerable);
+    f.step(4 * 30);
+    assert!(f.hp(f.hero) > Fixed::from_int(400));
+}
+
+const DIVIDED_WE_STAND: u8 = 5;
+
+fn cooldown(world: &World, unit: Entity, slot: u8) -> u32 {
+    world.abilities.get(unit).unwrap().slots[usize::from(slot)].cooldown
+}
+
+#[test]
+fn the_shard_pick_up_spends_its_mana_and_cooldown_and_the_throw_keeps_to_its_range() {
+    let mut f = meepo(600, 11, [0, 0, 0], 2);
+    let hero = f.hero;
+    let carried = clones(&f.world, hero)[0];
+    let pick_up = Target::Unit(wire_id(carried));
+    assert!(
+        !cast(&mut f, hero, DIVIDED_WE_STAND, pick_up),
+        "passive without a Shard"
+    );
+    grant_shard(&mut f.world, hero);
+    f.world.mana.get_mut(hero).unwrap().mana = Fixed::from_int(300);
+    assert!(cast(&mut f, hero, DIVIDED_WE_STAND, pick_up));
+    let spent = Fixed::from_int(300) - f.world.mana.get(hero).unwrap().mana;
+    assert!(
+        spent > Fixed::from_int(39) && spent <= Fixed::from_int(40),
+        "40 mana: {spent:?}"
+    );
+    let wait = cooldown(&f.world, hero, DIVIDED_WE_STAND);
+    assert!(
+        (19 * 30..=20 * 30).contains(&wait),
+        "rank two waits 20 s: {wait}"
+    );
+    assert!(f.has_effect(carried, EffectId::FLING_CARRIED));
+    assert!(f.world.held(carried));
+    assert!(
+        !cast(&mut f, hero, DIVIDED_WE_STAND, pick_up),
+        "on cooldown"
+    );
+    let from = f.pos(hero);
+    let far = Target::Pos(from + Vec2::from_ints(3000, 0));
+    assert!(cast(&mut f, hero, FLING, far));
+    let landed = f.pos(carried);
+    assert!(
+        landed.within(from, Fixed::from_int(700 + 100)),
+        "rank two throws 700 at most"
+    );
+    assert!(!landed.within(from, Fixed::from_int(500)));
+    assert!(!f.has_effect(carried, EffectId::FLING_CARRIED));
+    assert!(!cast(&mut f, hero, FLING, far), "nothing left to throw");
+    assert!(f.world.meepo.holds.is_empty());
+}
+
+#[test]
+fn a_thrown_meepo_hurts_and_slows_and_an_unthrown_one_is_set_down_after_its_hold() {
+    let mut f = meepo(400, 11, [0, 0, 0], 2);
+    grant_shard(&mut f.world, f.hero);
+    let hero = f.hero;
+    let carried = clones(&f.world, hero)[0];
+    assert!(cast(
+        &mut f,
+        hero,
+        DIVIDED_WE_STAND,
+        Target::Unit(wire_id(carried))
+    ));
+    let at = f.pos(f.foe);
+    let hp = f.hp(f.foe);
+    assert!(cast(&mut f, hero, FLING, Target::Pos(at)));
+    assert!(f.has_effect(f.foe, EffectId::FLING_SLOW));
+    assert!(f.hp(f.foe) < hp);
+    f.world.abilities.get_mut(hero).unwrap().slots[usize::from(DIVIDED_WE_STAND)].cooldown = 0;
+    let other = clones(&f.world, hero)[1];
+    f.world.transform.get_mut(other).unwrap().pos = f.pos(hero) + Vec2::from_ints(100, 0);
+    assert!(cast(
+        &mut f,
+        hero,
+        DIVIDED_WE_STAND,
+        Target::Unit(wire_id(other))
+    ));
+    f.step(5 * 30 + 1);
+    assert!(
+        f.world.meepo.holds.is_empty(),
+        "dropped after the five-second hold"
+    );
+    assert!(!f.world.held(other));
+}
+
+#[test]
+fn divided_we_stand_is_learned_at_four_eleven_and_eighteen() {
+    let def = bota_core::ability_def(AbilityId::DIVIDED_WE_STAND).unwrap();
+    let floors: Vec<u8> = (0..3)
+        .map(|rank| bota_core::level_floor(def, rank))
+        .collect();
+    assert_eq!(floors, [4, 11, 18]);
+    for (level, rank, open) in [(3, 0, false), (4, 0, true), (10, 1, false), (11, 1, true)] {
+        let mut f = HeroTestFixture::new(HeroId::MEEPO, 3000);
+        f.set_level_and_skills(f.hero, level, [0, 0, 0, 0, 1, rank, 0]);
+        let book = f.world.abilities.get(f.hero).unwrap();
+        assert_eq!(
+            book.can_raise(usize::from(DIVIDED_WE_STAND), level),
+            open,
+            "{level}"
+        );
+    }
+}
+
+#[test]
+fn the_poof_talent_shortens_its_cast_point_by_three_quarters_of_a_second() {
+    let mut f = meepo(3000, 15, [0, 4, 0], 0);
+    assert_eq!(f.world.poof_cast_point(f.hero), 1500);
+    let book = f.world.abilities.get_mut(f.hero).unwrap();
+    book.talents = book.talents.with(bota_proto::TalentSlot(6));
+    assert_eq!(f.world.poof_cast_point(f.hero), 750);
+}
+
+#[test]
+fn the_earthbind_talent_makes_attacks_on_the_netted_unit_true_strikes() {
+    for talent in [false, true] {
+        let mut f = meepo(600, 15, [4, 0, 0], 0);
+        if talent {
+            let book = f.world.abilities.get_mut(f.hero).unwrap();
+            book.talents = book.talents.with(bota_proto::TalentSlot(5));
+        }
+        let hero = f.hero;
+        let net = Target::Pos(f.pos(f.foe));
+        assert!(cast(&mut f, hero, EARTHBIND, net));
+        f.step(15);
+        assert!(f.world.rooted(f.foe));
+        assert_eq!(stats_of(&f.world, f.foe).true_strike_taken, talent);
+    }
+}
+
+#[test]
+fn meepo_kit_gates_hold_and_the_state_returns_to_idle() {
+    crate::game::kit_ticks::with_kit_gate_checks(|| {
+        let mut f = meepo(500, 20, [4, 4, 4], 3);
+        let hero = f.hero;
+        let net = Target::Pos(f.pos(f.foe));
+        assert!(cast(&mut f, hero, EARTHBIND, net));
+        f.step(60);
+        let foe = f.foe;
+        f.world.kill_by_hp_removal(foe, clones(&f.world, hero)[0]);
+        f.step(30);
+        assert!(f.world.meepo.is_idle());
+        f.world.assert_carrier_index();
+    });
+}
+
+/// The seat's client, fed its stream after Meepo reaches level 25 with every rank.
+fn meepo_seat_session(
+    strip_clone_books: bool,
+) -> Result<bota_client_core::ClientSession, bota_client_core::IngestError<core::convert::Infallible>>
+{
+    use bota_client_core::{ClientSession, MatchStatic, SessionOptions};
+    use bota_proto::{Cheat, Order, OutgoingOrder, ServerMsg, SlotId};
+    let mut config = super::local::mid_config();
+    config.picks[0].hero = HeroId::MEEPO;
+    config.cheats = true;
+    let (mut local, _) = crate::local::LocalMatch::new(&config, &[]).expect("local match");
+    let cheats = [
+        Cheat::StartGame,
+        Cheat::Levels { count: 25 },
+        Cheat::MaxAbilities,
+    ];
+    let orders: Vec<_> = cheats
+        .into_iter()
+        .enumerate()
+        .map(|(at, cheat)| OutgoingOrder {
+            seq: at as u32 + 1,
+            unit: None,
+            order: Order::Cheat { cheat },
+            queue: false,
+            seen: local.tick(),
+        })
+        .collect();
+    local.step(&[&orders, &[]]).expect("setup");
+    let main = local.hero_of(0).expect("Meepo");
+    assert_eq!(clones(local.world(), main).len(), 3, "a clone a rank");
+    let statics = MatchStatic::new(&config.info()).expect("statics");
+    let mut session =
+        ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).expect("seat");
+    for mut message in local.restate().remove(0) {
+        if strip_clone_books && let ServerMsg::Snapshot { view, .. } = &mut message {
+            for unit in &mut view.units {
+                if unit.hero == Some(HeroId::MEEPO) && unit.id != wire_id(main) {
+                    unit.abilities.clear();
+                }
+            }
+        }
+        session.ingest(message, &mut ())?;
+    }
+    Ok(session)
+}
+
+#[test]
+fn the_seat_s_client_takes_meepo_s_clones_beside_its_one_hero() {
+    let session = meepo_seat_session(false).expect("the clones fold into the seat's view");
+    let own = session.own_hero().expect("the scoreboard hero");
+    assert_eq!(own.hero, Some(HeroId::MEEPO));
+    let view = session.current().expect("a view");
+    let meepos = view
+        .units
+        .iter()
+        .filter(|unit| unit.hero == Some(HeroId::MEEPO))
+        .count();
+    assert_eq!(meepos, 4);
+}
+
+#[test]
+fn a_second_own_meepo_without_the_clone_kit_is_still_refused() {
+    let refused = meepo_seat_session(true).expect_err("an untagged extra hero");
+    assert!(
+        matches!(
+            refused,
+            bota_client_core::IngestError::Session(
+                bota_client_core::SessionError::AmbiguousOwnHero { .. }
+            )
+        ),
+        "{refused:?}"
+    );
+}

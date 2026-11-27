@@ -182,6 +182,28 @@ pub const POLICY: Policy = Policy {
         ("brewmaster_primal_split.tooltip_fire_brewling_hp", TOOLTIP),
         ("brewmaster_primal_split.tooltip_storm_brewling_damage", TOOLTIP),
         ("brewmaster_primal_split.tooltip_storm_brewling_hp", TOOLTIP),
+        // Meepo: the clones' damage and experience penalties, the zero numbers kept for them,
+        // Earthbind's Megameepo offset, Fling's flight and vision, and Geomancy's terrain bonuses
+        // are not modelled; Divided We Stand's learn levels are the core's schedule, and the
+        // radius and clone count the tooltips show are the client's.
+        ("meepo_divided_we_stand.AbilityDamage", UNMODELLED),
+        ("meepo_divided_we_stand.attribute_penalty_pct", UNMODELLED),
+        ("meepo_divided_we_stand.dps_penalty_pct", UNMODELLED),
+        ("meepo_divided_we_stand.levels_between_upgrades", ELSEWHERE),
+        ("meepo_divided_we_stand.max_level", ELSEWHERE),
+        ("meepo_divided_we_stand.radius_tooltip", TOOLTIP),
+        ("meepo_divided_we_stand.required_level", ELSEWHERE),
+        ("meepo_divided_we_stand.tooltip_clones", TOOLTIP),
+        ("meepo_divided_we_stand.xp_penalty_pct", UNMODELLED),
+        ("meepo_divided_we_stand.xp_penalty_time", UNMODELLED),
+        ("meepo_earthbind.megameepo_net_offset", UNMODELLED),
+        ("meepo_fling_release.fling_movespeed", UNMODELLED),
+        ("meepo_fling_release.vision_radius", UNMODELLED),
+        ("meepo_geomancy.dirt_move_speed", UNMODELLED),
+        ("meepo_geomancy.tree_radius", UNMODELLED),
+        ("meepo_geomancy.tree_regen", UNMODELLED),
+        ("meepo_geomancy.water_move_slow", UNMODELLED),
+        ("meepo_geomancy.water_slow_duration", UNMODELLED),
     ],
 };
 

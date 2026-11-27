@@ -286,6 +286,9 @@ world_tables! {
         /// Brewmaster's stances, Liquid Courage windows, barrels in flight, and pending splits.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub brewmaster: crate::game::BrewmasterState = crate::game::BrewmasterState::default();
+        /// Meepo's Earthbind nets in flight.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub meepo: crate::game::MeepoState = crate::game::MeepoState::default();
         /// Active Beastmaster Wild Axes flights, Raptor clocks, and Thunderhide clocks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub beastmaster: crate::game::BeastmasterState = crate::game::BeastmasterState::default();

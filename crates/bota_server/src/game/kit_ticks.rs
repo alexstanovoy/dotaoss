@@ -236,6 +236,7 @@ impl World {
         tick!(self, tick_wisp, !self.wisp.is_idle(); Ability(Ab::WISP_SPIRITS));
         tick!(self, tick_chen, !self.chen.is_idle(); Ability(Ab::DIVINE_FAVOR), Effect(Ef::PENITENCE), Effect(Ef::HOLY_PERSUASION));
         tick!(self, tick_brewmaster, !self.brewmaster.is_idle(); Ability(Ab::DRUNKEN_BRAWLER), Ability(Ab::PERMANENT_IMMOLATION), Effect(Ef::DRUNKEN_BRAWLER));
+        tick!(self, tick_meepo, !self.meepo.is_idle(); Ability(Ab::DIVIDED_WE_STAND));
     }
 
     fn step_specialists(&mut self) {

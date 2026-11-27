@@ -812,10 +812,7 @@ fn own_hero_claims(
             && Some(unit.id) != scoreboard
             && !(unit.team == owner.team
                 && unit.hero == Some(hero)
-                && unit
-                    .effects
-                    .iter()
-                    .any(|effect| effect.id == bota_proto::EffectId::ILLUSION))
+                && (is_illusion(unit) || crate::order_legality::clone_body(view, unit)))
         {
             return Err(SessionError::AmbiguousOwnHero {
                 scoreboard,
@@ -824,6 +821,12 @@ fn own_hero_claims(
         }
     }
     Ok(())
+}
+
+fn is_illusion(unit: &bota_proto::UnitView) -> bool {
+    unit.effects
+        .iter()
+        .any(|effect| effect.id == bota_proto::EffectId::ILLUSION)
 }
 
 fn own_courier(owner: Owner, view: &WorldView) -> Result<(), SessionError> {

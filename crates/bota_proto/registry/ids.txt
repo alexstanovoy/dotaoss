@@ -2516,3 +2516,16 @@ effect 1031 live modifier_brewmaster_earth_spell_immunity
 effect 1032 live modifier_brewmaster_storm_cyclone
 effect 1033 live modifier_brewmaster_storm_wind_walk
 effect 1034 live modifier_brewmaster_fire_phase
+hero 126 live npc_dota_hero_meepo
+ability 897 live meepo_earthbind
+ability 898 live meepo_poof
+ability 899 live meepo_ransack
+ability 900 live meepo_petrify
+ability 901 live meepo_geomancy
+ability 902 live meepo_divided_we_stand
+ability 903 live meepo_fling_release
+effect 1035 live modifier_meepo_earthbind
+effect 1036 live modifier_meepo_petrify
+effect 1037 live modifier_meepo_fling_release_slow
+effect 1038 live modifier_meepo_divided_we_stand_carrier
+effect 1039 live modifier_meepo_divided_we_stand_carried

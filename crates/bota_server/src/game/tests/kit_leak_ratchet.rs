@@ -13,9 +13,9 @@ use syn::parse::{Parse, ParseStream, Parser};
 /// Count associated constants, constructors, aliases, and macro references to kit IDs.
 /// Keep separate ceilings so a reduction in one ID type cannot mask a new use of the other.
 const CEILINGS: [(&str, usize, usize); 11] = [
-    ("config/ability.rs", 760, 0),
-    ("project.rs", 177, 9),
-    ("systems/actions.rs", 67, 6),
+    ("config/ability.rs", 765, 0),
+    ("project.rs", 179, 9),
+    ("systems/actions.rs", 68, 6),
     ("systems/cast.rs", 54, 0),
     ("systems/hitting.rs", 21, 27),
     ("systems/modifiers.rs", 9, 47),

@@ -91,6 +91,7 @@ pub mod magnataur;
 pub mod marci;
 pub mod mars;
 pub mod medusa;
+pub mod meepo;
 pub mod mirana;
 pub mod monkey_king;
 pub mod morphling;
@@ -299,6 +300,7 @@ pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
     lone_druid::HERO,
     chen::HERO,
     brewmaster::HERO,
+    meepo::HERO,
 ];
 
 pub use antimage::ANTIMAGE;
@@ -347,6 +349,7 @@ pub use crystal_maiden::{
 };
 pub use invoker::{FORGED_SPIRIT_UNITS, INVOKED_SPELLS, INVOKER};
 pub use lone_druid::{LONE_DRUID, SPIRIT_BEAR_UNIT};
+pub use meepo::MEEPO;
 pub use necrophos::{
     NECROPHOS, NECROPHOS_TALENTS, heartstopper_scepter_dps_milli, heartstopper_tick_damage,
     reapers_scythe_damage, sadist_regen_milli,

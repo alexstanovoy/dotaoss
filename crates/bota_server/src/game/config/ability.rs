@@ -1858,6 +1858,11 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_self!(AbilityId::WIND_WALK, cast_wind_walk),
     cast_targeted!(AbilityId::CINDER_DASH, cast_cinder_dash),
     cast_self!(AbilityId::PRIMAL_SPLIT_CANCEL, cast_primal_split_cancel),
+    cast_targeted!(AbilityId::EARTHBIND, cast_earthbind),
+    cast_targeted!(AbilityId::POOF, cast_poof),
+    cast_self!(AbilityId::MEEPO_PETRIFY, cast_meepo_petrify),
+    cast_targeted!(AbilityId::DIVIDED_WE_STAND, cast_divided_we_stand),
+    cast_targeted!(AbilityId::FLING_RELEASE, cast_fling_release),
 ];
 
 /// Builds the full `[AbilityHooks; ABILITY_COUNT]` lookup table from `hooks`, verifying that

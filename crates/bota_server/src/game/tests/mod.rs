@@ -126,6 +126,7 @@ mod marci;
 mod mars;
 mod match_flow;
 mod medusa;
+mod meepo;
 mod mirana;
 mod modifier_funnel;
 mod monkey_king;

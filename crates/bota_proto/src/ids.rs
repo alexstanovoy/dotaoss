@@ -284,6 +284,8 @@ impl HeroId {
     pub const CHEN: HeroId = HeroId(124);
     /// Brewmaster, Mangix.
     pub const BREWMASTER: HeroId = HeroId(125);
+    /// Meepo, the Geomancer.
+    pub const MEEPO: HeroId = HeroId(126);
 }
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
@@ -1815,6 +1817,20 @@ impl AbilityId {
     pub const PERMANENT_PHASE: AbilityId = AbilityId(895);
     /// A Brewling's Scepter Cancel (`brewmaster_primal_split_cancel`): ends Primal Split early.
     pub const PRIMAL_SPLIT_CANCEL: AbilityId = AbilityId(896);
+    /// Meepo's Earthbind (`meepo_earthbind`): a thrown net that roots an area and breaks teleports.
+    pub const EARTHBIND: AbilityId = AbilityId(897);
+    /// Meepo's Poof (`meepo_poof`): teleports to a Meepo, damaging enemies where it leaves and lands.
+    pub const POOF: AbilityId = AbilityId(898);
+    /// Meepo's Ransack (`meepo_ransack`): attacks steal health for every living Meepo.
+    pub const RANSACK: AbilityId = AbilityId(899);
+    /// Meepo's Scepter Dig (`meepo_petrify`): an invulnerable stone that restores health.
+    pub const MEEPO_PETRIFY: AbilityId = AbilityId(900);
+    /// Meepo's innate Geomancy (`meepo_geomancy`).
+    pub const GEOMANCY: AbilityId = AbilityId(901);
+    /// Meepo's Divided We Stand (`meepo_divided_we_stand`): controllable clones that live and die as one.
+    pub const DIVIDED_WE_STAND: AbilityId = AbilityId(902);
+    /// Meepo's Shard Fling (`meepo_fling_release`): throws a nearby Meepo at a point, slowing and damaging there.
+    pub const FLING_RELEASE: AbilityId = AbilityId(903);
 }
 
 /// Selects one purchasable item.
@@ -3889,6 +3905,16 @@ impl EffectId {
     pub const WIND_WALK: EffectId = EffectId(1033);
     /// The Fire Brewling's Permanent Phase (`modifier_brewmaster_fire_phase`).
     pub const PERMANENT_PHASE: EffectId = EffectId(1034);
+    /// Meepo's Earthbind root (`modifier_meepo_earthbind`).
+    pub const EARTHBIND: EffectId = EffectId(1035);
+    /// Meepo's Scepter Dig stone (`modifier_meepo_petrify`).
+    pub const MEEPO_PETRIFY: EffectId = EffectId(1036);
+    /// Meepo's Shard Fling slow (`modifier_meepo_fling_release_slow`).
+    pub const FLING_SLOW: EffectId = EffectId(1037);
+    /// A Shard Meepo carrying a unit to fling (`modifier_meepo_divided_we_stand_carrier`).
+    pub const FLING_CARRIER: EffectId = EffectId(1038);
+    /// A unit a Shard Meepo carries (`modifier_meepo_divided_we_stand_carried`).
+    pub const FLING_CARRIED: EffectId = EffectId(1039);
 }
 
 /// An index into a unit's ability slots, as listed in

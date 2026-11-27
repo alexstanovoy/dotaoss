@@ -1288,6 +1288,66 @@ pub const SPECIAL_BONUS_ATTACK_SPEED_110_V: SpecialBonusAttackSpeed110Values =
         value: Lv::plain(&SPECIAL_BONUS_ATTACK_SPEED_110.values[0]),
     };
 
+pub const SPECIAL_BONUS_STRENGTH_6: AbilityData = AbilityData {
+    key: "special_bonus_strength_6",
+    behavior: B::PASSIVE,
+    max_level: 1,
+    values: &[V::plain("value", &[D::of("6")])],
+    ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_STRENGTH_6`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusStrength6Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_STRENGTH_6`].
+pub const SPECIAL_BONUS_STRENGTH_6_V: SpecialBonusStrength6Values = SpecialBonusStrength6Values {
+    value: Lv::plain(&SPECIAL_BONUS_STRENGTH_6.values[0]),
+};
+
+pub const SPECIAL_BONUS_EVASION_15: AbilityData = AbilityData {
+    key: "special_bonus_evasion_15",
+    behavior: B::PASSIVE,
+    max_level: 1,
+    values: &[V::plain("value", &[D::of("15")])],
+    ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_EVASION_15`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusEvasion15Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_EVASION_15`].
+pub const SPECIAL_BONUS_EVASION_15_V: SpecialBonusEvasion15Values = SpecialBonusEvasion15Values {
+    value: Lv::plain(&SPECIAL_BONUS_EVASION_15.values[0]),
+};
+
+pub const SPECIAL_BONUS_HP_400: AbilityData = AbilityData {
+    key: "special_bonus_hp_400",
+    behavior: B::PASSIVE,
+    max_level: 1,
+    values: &[V::plain("value", &[D::of("400")])],
+    ..AbilityData::DEFAULT
+};
+
+/// The values of [`SPECIAL_BONUS_HP_400`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct SpecialBonusHp400Values {
+    /// `value`.
+    pub value: Lv,
+}
+
+/// The values of [`SPECIAL_BONUS_HP_400`].
+pub const SPECIAL_BONUS_HP_400_V: SpecialBonusHp400Values = SpecialBonusHp400Values {
+    value: Lv::plain(&SPECIAL_BONUS_HP_400.values[0]),
+};
+
 /// Every shared generic talent row above.
 pub(crate) const SHARED_TALENT_ROWS: &[&AbilityData] = &[
     &SPECIAL_BONUS_ARMOR_5,
@@ -1352,4 +1412,7 @@ pub(crate) const SHARED_TALENT_ROWS: &[&AbilityData] = &[
     &SPECIAL_BONUS_AGILITY_12,
     &SPECIAL_BONUS_ATTACK_SPEED_55,
     &SPECIAL_BONUS_ATTACK_SPEED_110,
+    &SPECIAL_BONUS_STRENGTH_6,
+    &SPECIAL_BONUS_EVASION_15,
+    &SPECIAL_BONUS_HP_400,
 ];

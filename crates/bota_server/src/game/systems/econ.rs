@@ -466,7 +466,9 @@ impl World {
                     && (killer_seat == Some(index)
                         || seat.unit.is_some_and(|unit| {
                             self.alive(unit)
-                                && (near(unit) || self.living_substitutes(unit).any(near))
+                                && (near(unit)
+                                    || self.living_substitutes(unit).any(near)
+                                    || self.linked_members(unit).any(near))
                         }))
             })
             .collect()

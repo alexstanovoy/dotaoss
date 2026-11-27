@@ -1687,6 +1687,9 @@ impl World {
         if ability == bota_proto::AbilityId::ASSASSINATE && self.has_scepter(entity) {
             return rules::ASSASSINATE_SCEPTER_CAST_POINT_MS;
         }
+        if ability == bota_proto::AbilityId::POOF {
+            return self.poof_cast_point(entity);
+        }
         if ability == bota_proto::AbilityId::FIREBLAST {
             let bonus_cs = self.lv_int(entity, &FIREBLAST_V.bonus_cast_speed, 0);
             if bonus_cs > 0 {

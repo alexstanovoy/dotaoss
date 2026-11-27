@@ -46,6 +46,7 @@ mod inventory;
 mod purchase;
 mod readiness;
 pub use inventory::InventoryContext;
+pub(crate) use readiness::clone_body;
 pub mod pseudo_queue;
 mod reservations;
 mod targeting;

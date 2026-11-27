@@ -3,7 +3,10 @@ use bota_core::control::{Act, observed_control};
 use bota_core::{
     CastConditions, ItemDef, ModFlags, cast_refusal, item_def, projected_order_controls,
 };
-use bota_proto::{AbilityId, AbilityView, EffectId, ItemSlot, ItemView, RejectReason, UnitView};
+use bota_proto::{
+    AbilityId, AbilityView, EffectId, ItemSlot, ItemView, RejectReason, UnitKind, UnitView,
+    WorldView,
+};
 
 /// What whole-point wire mana proves about paying a nonnegative cost.
 /// A positive fractional pool is shown as one, so one cannot prove a one-point cost.
@@ -26,6 +29,26 @@ pub(super) fn has_effect(unit: &UnitView, id: EffectId) -> bool {
 
 pub(super) fn illusion(unit: &UnitView) -> bool {
     has_effect(unit, EffectId::ILLUSION)
+}
+
+/// Whether `unit` is a clone body of its seat's hero: a hero holding an ability that fields
+/// clone bodies and standing on no seat's scoreboard. Its bag is its main's, mirrored.
+pub(crate) fn clone_body(view: &WorldView, unit: &UnitView) -> bool {
+    unit.kind == UnitKind::Hero
+        && unit
+            .abilities
+            .iter()
+            .take(bota_proto::limits::MAX_ABILITY_SLOTS)
+            .any(|ability| bota_core::fields_clone_bodies(ability.id))
+        && view
+            .players
+            .iter()
+            .all(|player| player.unit != Some(unit.id))
+}
+
+/// Whether `unit` carries a copy of another body's bag: an illusion's or a clone body's.
+pub(super) fn copied_bag(view: &WorldView, unit: &UnitView) -> bool {
+    illusion(unit) || clone_body(view, unit)
 }
 
 pub(super) fn knows_ability(unit: &UnitView, id: AbilityId) -> bool {

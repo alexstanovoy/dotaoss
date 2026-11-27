@@ -1688,6 +1688,11 @@ fn every_specialist_modifier() -> Vec<ModifierKind> {
             EffectId::STORM_CYCLONE,
             EffectId::WIND_WALK,
             EffectId::PERMANENT_PHASE,
+            EffectId::EARTHBIND,
+            EffectId::MEEPO_PETRIFY,
+            EffectId::FLING_SLOW,
+            EffectId::FLING_CARRIER,
+            EffectId::FLING_CARRIED,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

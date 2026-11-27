@@ -104,6 +104,7 @@ mod magnataur;
 mod marci;
 mod mars;
 mod medusa;
+mod meepo;
 mod migration;
 mod mirana;
 mod missile;

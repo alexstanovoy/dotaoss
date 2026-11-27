@@ -1,4 +1,4 @@
-use super::readiness::illusion;
+use super::readiness::{copied_bag, illusion};
 use super::{OrderContext, UnknownReason, Verdict, item_in};
 use bota_proto::{ItemId, ItemSlot, ItemView, RejectReason, Target, UnitKind, UnitView};
 
@@ -34,6 +34,7 @@ impl OrderContext<'_> {
             },
             self.player.respawn_left > 0,
         )
+        .copying(copied_bag(self.view, body))
     }
 
     pub(super) fn switch(&self, body: &UnitView, slot: ItemSlot) -> Verdict {
@@ -58,7 +59,7 @@ impl OrderContext<'_> {
         }
         if let Err(reason) = bota_core::put_item_refusal(
             usize::from(slot.0),
-            illusion(body),
+            copied_bag(self.view, body),
             item_in(body, slot).map(facts),
         ) {
             return Verdict::Illegal(reason);
@@ -87,7 +88,7 @@ impl OrderContext<'_> {
 
     fn receives(&self, body: &UnitView, item: ItemId) -> bool {
         bota_core::may_receive_item(
-            matches!(body.kind, UnitKind::Hero | UnitKind::Courier) && !illusion(body),
+            matches!(body.kind, UnitKind::Hero | UnitKind::Courier) && !copied_bag(self.view, body),
             body.kind == UnitKind::Hero && !illusion(body),
             item,
         )
@@ -147,6 +148,12 @@ impl<'a> InventoryContext<'a> {
             seat_dead,
             respawning: false,
         }
+    }
+
+    /// The same context for a unit whose bag copies another's, as an illusion's does.
+    fn copying(mut self, copied: bool) -> Self {
+        self.copied |= copied;
+        self
     }
 
     pub(super) fn fallen(

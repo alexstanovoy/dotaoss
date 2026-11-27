@@ -2201,6 +2201,8 @@ impl World {
             | AbilityId::LARGO_SONG_DOUBLE_TIME
             | AbilityId::LARGO_SONG_GOOD_VIBRATIONS => self.is_in_amphibian_rhapsody(entity),
             AbilityId::WISP_TETHER_BREAK => self.is_wisp_tethered(entity),
+            AbilityId::DIVIDED_WE_STAND => self.has_shard(entity),
+            AbilityId::FLING_RELEASE => self.fling_hold_of(entity).is_some(),
             _ => true,
         }
     }

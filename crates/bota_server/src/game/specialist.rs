@@ -1132,6 +1132,36 @@ impl World {
         self.teardown_morphling(unit);
         self.teardown_chen(unit);
         self.teardown_brewmaster(unit);
+        self.teardown_meepo(unit);
+    }
+
+    /// The bodies that live and die with `main`, in the order they joined.
+    pub(crate) fn linked_members(&self, main: Entity) -> impl Iterator<Item = Entity> + '_ {
+        self.specialist
+            .death_groups
+            .iter()
+            .filter(move |(_, group)| group.main == main)
+            .flat_map(|(_, group)| group.members.iter().copied())
+    }
+
+    /// Joins one more body to `main`'s linked death, by the rules a group is registered by.
+    pub(crate) fn add_linked_member(&mut self, main: Entity, member: Entity) -> bool {
+        let Some(at) = self
+            .specialist
+            .death_groups
+            .iter()
+            .position(|(_, group)| group.main == main)
+        else {
+            return false;
+        };
+        let (id, mut group) = self.specialist.death_groups.remove(at);
+        group.members.push(member);
+        if self.register_linked_death(id, group.clone()) {
+            return true;
+        }
+        group.members.pop();
+        self.specialist.death_groups.insert(at, (id, group));
+        false
     }
 
     /// Ends `original`'s substitution at this tick: it returns as it would at its expiry.
@@ -1157,6 +1187,7 @@ impl World {
     /// The specialist kits' reactions to an attack that landed.
     pub(crate) fn on_attack_landed_specialists(&mut self, by: Entity, on: Entity) {
         self.on_attack_landed_brewling(by, on);
+        self.on_attack_landed_meepo(by, on);
     }
 
     fn detach_specialist_groups(&mut self, unit: Entity, retire: &mut Vec<Entity>) -> bool {

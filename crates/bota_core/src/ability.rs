@@ -557,11 +557,28 @@ pub fn learn_group(id: AbilityId) -> AbilityId {
     }
 }
 
+/// Abilities whose script sets its own learn levels (`RequiredLevel`, `LevelsBetweenUpgrades`):
+/// `(ability, first level, levels between ranks)`.
+const LEARN_SCHEDULES: &[(AbilityId, u8, u8)] = &[crate::heroes::meepo::DIVIDED_WE_STAND_LEARNING];
+
+/// Abilities whose holder fields clone bodies of its own hero: heroes of its seat that are no
+/// illusions and hold the ability as the main does (Divided We Stand's Meepos).
+const CLONE_BODY_ABILITIES: &[AbilityId] = &[AbilityId::DIVIDED_WE_STAND];
+
+/// Whether a hero holding `id` may stand beside clone bodies of itself, so a seat's view may
+/// show more than one of its hero.
+pub fn fields_clone_bodies(id: AbilityId) -> bool {
+    CLONE_BODY_ABILITIES.contains(&id)
+}
+
 /// The hero level one more level of an ability waits for.
 ///
 /// A basic one opens on every other level from the first; the ultimate waits
-/// on [`rules::ULT_LEVEL_FLOORS`].
+/// on [`rules::ULT_LEVEL_FLOORS`]; one in [`LEARN_SCHEDULES`] keeps its own.
 pub fn level_floor(def: &AbilityDef, level: u8) -> u8 {
+    if let Some(&(_, first, every)) = LEARN_SCHEDULES.iter().find(|(id, ..)| *id == def.id) {
+        return first.saturating_add(level.saturating_mul(every));
+    }
     if def.ultimate {
         rules::ULT_LEVEL_FLOORS
             .get(usize::from(level))

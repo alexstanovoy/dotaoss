@@ -276,6 +276,12 @@ pub const POLICY: Policy = Policy {
         ),
         ("IsGrantedByShard", Fate::LeftOut(Reason::ModelledElsewhere)),
         ("IsShardUpgrade", Fate::LeftOut(Reason::ModelledElsewhere)),
+        // With `RequiredLevel`, the one learn schedule Dota's heroes override (Divided We
+        // Stand's), which `bota_core::ability` states with its source.
+        (
+            "LevelsBetweenUpgrades",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
         ("OnCastbar", Fate::LeftOut(Reason::Presentation)),
         ("OnLearnbar", Fate::LeftOut(Reason::Presentation)),
         ("RequiredLevel", Fate::LeftOut(Reason::ModelledElsewhere)),
