@@ -112,5 +112,6 @@ impl World {
                 ))
             }))
             .chain(self.spectral_path_sights())
+            .chain(self.owned_zone_sights())
     }
 }

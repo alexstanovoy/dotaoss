@@ -277,6 +277,8 @@ groups = ["game_movement", "game_combat", "game_neutrals"]
 name = "game_world"
 about = "the world's frame: the entity tables, the fingerprint and its derives, handles and ids, order delay, the core rules"
 paths = [
+    "crates/bota_server/src/game/owned_effect.rs",
+    "crates/bota_server/src/game/tests/owned_effects.rs",
     "crates/bota_server/src/game/tests/hash.rs",
     "crates/bota_server/src/game/tests/ids.rs",
     "crates/bota_server/src/game/tests/handles.rs",
@@ -289,6 +291,7 @@ paths = [
 tests = [{ crate = "bota_server", target = "lib", filters = [
     "engine::tests::",
     "game::world::",
+    "game::tests::owned_effects::",
     "game::tests::hash::",
     "game::tests::ids::",
     "game::tests::handles::",
