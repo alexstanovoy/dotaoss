@@ -101,7 +101,7 @@ impl World {
             let Some(camp_def) = self.map.camps.get(usize::from(*camp)) else {
                 continue;
             };
-            if awarded[usize::from(*camp)] || self.camp_has_other_member(*camp, None) {
+            if awarded[usize::from(*camp)] || self.camp_has_members(*camp) {
                 continue;
             }
             awarded[usize::from(*camp)] = true;
@@ -109,10 +109,9 @@ impl World {
         }
     }
 
-    fn camp_has_other_member(&self, camp: u8, departing: Option<Entity>) -> bool {
+    fn camp_has_members(&self, camp: u8) -> bool {
         self.entities.iter().any(|other| {
-            Some(other) != departing
-                && self.alive(other)
+            self.alive(other)
                 && self
                     .camp_home
                     .get(other)
@@ -129,10 +128,10 @@ impl World {
         self.award_cleared_camps(&[(camp, credit)]);
     }
 
-    /// A transmuted neutral gives a bundle immediately. The ordinary death path
-    /// settles it when Transmute itself clears the camp.
-    pub(super) fn award_transmute_madstone(&mut self, caster: Entity, victim: Entity) {
-        if !self.neutral_crafting.enabled || self.team.get(victim) != Some(&Team::Neutral) {
+    /// Settles a transmuted neutral's bundle after its death effects. The ordinary
+    /// death path already paid when the camp was cleared.
+    pub(super) fn award_transmute_madstone(&mut self, caster: Entity, camp: Option<u8>) {
+        if !self.neutral_crafting.enabled || camp.is_some_and(|camp| !self.camp_has_members(camp)) {
             return;
         }
         let Some(CampKillCredit {
@@ -142,10 +141,6 @@ impl World {
         else {
             return;
         };
-        let camp = self.camp_home.get(victim).and_then(|home| home.camp);
-        if camp.is_some_and(|camp| !self.camp_has_other_member(camp, Some(victim))) {
-            return;
-        }
         let kind = camp
             .and_then(|camp| self.map.camps.get(usize::from(camp)))
             .map_or(bota_core::CampKind::Small, |def| def.kind);

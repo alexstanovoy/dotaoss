@@ -383,8 +383,12 @@ impl World {
             bounty.bonus = 0;
             std::mem::take(&mut bounty.xp)
         });
-        self.award_transmute_madstone(user, victim);
+        let neutral = self.team.get(victim) == Some(&Team::Neutral);
+        let camp = self.camp_home.get(victim).and_then(|home| home.camp);
         self.kill_by_hp_removal(user, victim);
+        if neutral {
+            self.award_transmute_madstone(user, camp);
+        }
         if let Some(seat) = self.combat_seat_of(user) {
             let gold =
                 item_def(ItemId::HAND_OF_MIDAS).map_or(160, |def| def.value_int("bonus_gold"));
