@@ -84,7 +84,6 @@ fn the_glyph_protects_structures_seven_seconds_and_creeps_three_then_its_charge_
     let own_wait = |world: &World| {
         world
             .glyph_views(Some(Team::Radiant))
-            .into_iter()
             .find(|glyph| glyph.team == Team::Radiant)
             .and_then(|glyph| glyph.ready_after)
     };
@@ -182,7 +181,6 @@ fn the_glyph_holds_two_charges_six_minutes_apart_and_waits_seven_seconds_between
     let charges = |world: &World, viewer: Team| {
         world
             .glyph_views(Some(viewer))
-            .into_iter()
             .find(|glyph| glyph.team == Team::Radiant)
             .and_then(|glyph| glyph.charges)
     };
@@ -237,7 +235,6 @@ fn the_glyph_wait_a_clock_face_sweeps_is_the_wait_the_view_tells_from_its_start(
     let told = |world: &World| {
         let glyph = world
             .glyph_views(Some(Team::Radiant))
-            .into_iter()
             .find(|glyph| glyph.team == Team::Radiant)
             .expect("its own");
         (glyph.ready_after.expect("own"), glyph.charges.expect("own"))

@@ -1150,7 +1150,7 @@ impl World {
                 .is_some_and(|&k| bota_core::kind_def(k).struck_by_area_spells)
     }
 
-    pub(crate) fn relocate_warnings(&self) -> Vec<bota_proto::RelocateWarning> {
+    pub(crate) fn relocate_warnings(&self) -> impl Iterator<Item = bota_proto::RelocateWarning> {
         self.wisp
             .relocates
             .iter()
@@ -1159,7 +1159,6 @@ impl World {
                 destination: r.dest,
                 ticks_left: r.ticks_left,
             })
-            .collect()
     }
 
     pub(crate) fn teardown_wisp(&mut self, entity: Entity, _full: bool) {

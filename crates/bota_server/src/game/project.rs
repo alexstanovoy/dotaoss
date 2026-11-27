@@ -66,17 +66,21 @@ impl World {
         view.skipped_ticks.clear();
         view.stock.clear();
         view.stock.extend(self.project_stock(viewer));
-        view.teleports = self.teleport_views(viewer);
-        view.glyphs = self.glyph_views(viewer);
+        view.teleports.clear();
+        view.teleports.extend(self.teleport_view_rows(viewer));
+        view.glyphs.clear();
+        view.glyphs.extend(self.glyph_views(viewer));
         view.clock = self.clock_shift();
-        view.pools = self.project_pools(viewer);
-        view.lairs = self.project_lairs(viewer);
+        self.project_pools(viewer, &mut view.pools);
+        view.lairs.clear();
+        view.lairs.extend(self.project_lairs(viewer));
         view.predicted_power_rune = self
             .knows_prognostications(viewer)
             .then(|| self.predicted_power_rune())
             .flatten();
-        view.relocate_warnings = self.relocate_warnings();
-        view.ground_zones = self.project_ground_zones(viewer);
+        view.relocate_warnings.clear();
+        view.relocate_warnings.extend(self.relocate_warnings());
+        self.project_ground_zones(viewer, &mut view.ground_zones);
         view.pause = self.pause;
         view.cheats = self.cheats.then_some(bota_proto::CheatSwitches {
             all_vision: self.all_vision,
@@ -301,7 +305,7 @@ impl World {
                 } else {
                     self.visible_ability_slots(hero, book)
                         .into_iter()
-                        .map(view_entry)
+                        .map(|index| view_entry((index, &book.slots[index])))
                         .collect()
                 }
             }),
@@ -341,45 +345,50 @@ impl World {
     }
 
     /// Authorized zones in priority order. Pool order breaks equal-duration ties newest first.
-    fn project_ground_zones(&self, viewer: Option<Team>) -> Vec<bota_proto::GroundZoneView> {
+    fn project_ground_zones(
+        &self,
+        viewer: Option<Team>,
+        views: &mut Vec<bota_proto::GroundZoneView>,
+    ) {
         use std::cmp::Reverse;
 
-        let mut zones: Vec<_> = self
-            .owned_effects
-            .records
-            .ground_zones
-            .iter()
-            .enumerate()
-            .filter(|(_, zone)| {
-                zone.remaining_ticks > 0
-                    && viewer.is_none_or(|team| {
-                        zone.team == team || self.can_see_point(team, zone.center)
+        views.clear();
+        views.extend(
+            self.owned_effects
+                .records
+                .ground_zones
+                .iter()
+                .enumerate()
+                .filter_map(|(spawn_order, zone)| {
+                    if zone.remaining_ticks == 0
+                        || viewer.is_some_and(|team| {
+                            zone.team != team && !self.can_see_point(team, zone.center)
+                        })
+                    {
+                        return None;
+                    }
+                    Some(bota_proto::GroundZoneView {
+                        id: spawn_order as u32,
+                        ability: zone.ability,
+                        team: zone.team,
+                        center: zone.center,
+                        radius: zone.radius,
+                        remaining_ticks: zone.remaining_ticks,
                     })
-            })
-            .collect();
-        zones.sort_unstable_by_key(|&(spawn_order, zone)| {
+                }),
+        );
+        views.sort_unstable_by_key(|zone| {
             (
                 viewer != Some(zone.team),
                 Reverse(zone.remaining_ticks),
-                Reverse(spawn_order),
+                Reverse(zone.id),
             )
         });
-        zones
-            .into_iter()
-            .take(bota_proto::MAX_GROUND_ZONES_VIEW)
-            .enumerate()
-            .map(|(index, (_, zone))| {
-                debug_assert!(zone.radius >= 0 && zone.remaining_ticks > 0);
-                bota_proto::GroundZoneView {
-                    id: index as u32,
-                    ability: zone.ability,
-                    team: zone.team,
-                    center: zone.center,
-                    radius: zone.radius,
-                    remaining_ticks: zone.remaining_ticks,
-                }
-            })
-            .collect()
+        views.truncate(bota_proto::MAX_GROUND_ZONES_VIEW);
+        for (index, zone) in views.iter_mut().enumerate() {
+            debug_assert!(zone.radius >= 0);
+            zone.id = index as u32;
+        }
     }
 
     /// What the shops of the viewer's side, or of every side, have left.
@@ -950,7 +959,7 @@ impl World {
             );
         }
         let own_side = viewer.is_none_or(|side| side == view.team);
-        self.project_equipment(entity, own_side, &mut view);
+        self.project_equipment(entity, own_side, &mut view, &mut scratch.ability_slots);
         view.seen_by = self.seen_by_sides(viewer, entity, true);
         view.statuses.bits = self.statuses_of(entity, stats);
         view.cast_rates = self.cast_rates_shown(viewer, entity, stats);
@@ -1066,7 +1075,13 @@ impl World {
         }
     }
 
-    fn project_equipment(&self, entity: Entity, own_side: bool, view: &mut UnitView) {
+    fn project_equipment(
+        &self,
+        entity: Entity,
+        own_side: bool,
+        view: &mut UnitView,
+        slots: &mut Vec<usize>,
+    ) {
         view.level = self.level.get(entity).map_or(0, |held| held.0);
         let seat = self.seats.iter().find(|seat| seat.unit == Some(entity));
         let clocks: &[(bota_proto::ItemId, u32)] = seat.map_or(&[], |seat| &seat.item_clocks);
@@ -1083,9 +1098,9 @@ impl World {
         self.ability_views(
             entity,
             own_side.then_some(view.level),
-            mana_rate,
-            upgrades,
+            (mana_rate, upgrades),
             &mut view.abilities,
+            slots,
         );
         view.ability_layout_epoch = self
             .abilities
@@ -1277,6 +1292,7 @@ type ProjectileFacts = (
 #[derive(Clone, Default)]
 pub(crate) struct ProjectScratch {
     units: Vec<UnitBuffers>,
+    ability_slots: Vec<usize>,
 }
 
 impl ProjectScratch {
@@ -1630,6 +1646,17 @@ fn is_unlocked_ad_extra(held: &crate::game::AbilityState) -> bool {
     })
 }
 
+fn can_drop_hud_slot(id: AbilityId) -> bool {
+    id == AbilityId::SIDE_GUNNER
+        || World::is_souvenir_slot(id)
+        || (crate::game::is_conditional_linked_slot(id)
+            && id != AbilityId::REALITY
+            && crate::game::ability_draft::ad_cancelled_parent(id).is_none())
+        || (bota_core::is_hero_innate(id) && bota_core::ability_def(id).is_none_or(|d| d.passive))
+        || bota_core::ability_def(id)
+            .is_some_and(|d| d.passive && (d.granted_by_shard || d.granted_by_scepter))
+}
+
 impl World {
     pub(super) fn ad_slot_shown(&self, entity: Entity, held: &crate::game::AbilityState) -> bool {
         if matches!(
@@ -1714,9 +1741,9 @@ impl World {
         &self,
         entity: Entity,
         level: Option<u8>,
-        mana_rate: i32,
-        upgrades: bota_proto::HeroUpgrades,
+        (mana_rate, upgrades): (i32, bota_proto::HeroUpgrades),
         views: &mut Vec<AbilityView>,
+        slots: &mut Vec<usize>,
     ) {
         views.clear();
         let Some(book) = self.abilities.get(entity) else {
@@ -1730,21 +1757,11 @@ impl World {
                 None => empty_ability_view(),
             }));
         } else {
-            views.extend(
-                self.visible_ability_slots(entity, book)
-                    .into_iter()
-                    .map(|(index, _)| {
-                        let (_, ability) = self.contextual_ability(entity, book, index);
-                        self.project_book_entry(
-                            entity,
-                            book,
-                            (index, ability),
-                            level,
-                            mana_rate,
-                            upgrades,
-                        )
-                    }),
-            );
+            self.native_visible_ability_slots(entity, book, slots);
+            views.extend(slots.iter().map(|&index| {
+                let (_, ability) = self.contextual_ability(entity, book, index);
+                self.project_book_entry(entity, book, (index, ability), level, mana_rate, upgrades)
+            }));
         }
     }
 
@@ -1810,67 +1827,66 @@ impl World {
         }
     }
 
-    pub(crate) fn visible_ability_slots<'a>(
-        &self,
-        entity: Entity,
-        book: &'a crate::game::AbilityBook,
-    ) -> Vec<(usize, &'a crate::game::AbilityState)> {
+    fn visible_ability_slots(&self, entity: Entity, book: &crate::game::AbilityBook) -> Vec<usize> {
         if let Some(entries) = book.hud_entries() {
-            return entries.flatten().collect();
+            return entries.flatten().map(|(index, _)| index).collect();
         }
-        self.native_visible_ability_slots(entity, book)
+        let mut shown = Vec::new();
+        self.native_visible_ability_slots(entity, book, &mut shown);
+        shown
     }
 
-    fn native_visible_ability_slots<'a>(
+    fn native_visible_ability_slots(
         &self,
         entity: Entity,
-        book: &'a crate::game::AbilityBook,
-    ) -> Vec<(usize, &'a crate::game::AbilityState)> {
-        let mut shown: Vec<(usize, &'a crate::game::AbilityState)> = book
-            .slots
-            .iter()
-            .enumerate()
-            .filter(|(_, ability)| self.ad_slot_shown(entity, ability))
-            .collect();
+        book: &crate::game::AbilityBook,
+        shown: &mut Vec<usize>,
+    ) {
+        shown.clear();
+        shown.extend(
+            book.slots
+                .iter()
+                .enumerate()
+                .filter_map(|(index, ability)| {
+                    self.ad_slot_shown(entity, ability).then_some(index)
+                }),
+        );
+        let ability = |index: usize| &book.slots[index];
         if self.drafted_kits.enabled
             && self.is_burrowed(entity)
-            && let Some(button) = shown.iter_mut().find(|(_, a)| a.id == AbilityId::BURROW)
+            && let Some(button) = shown
+                .iter_mut()
+                .find(|index| ability(**index).id == AbilityId::BURROW)
             && let Some(exit) = book
                 .slots
                 .iter()
-                .enumerate()
-                .find(|(_, a)| a.id == AbilityId::UNBURROW && a.level > 0)
+                .position(|a| a.id == AbilityId::UNBURROW && a.level > 0)
         {
             *button = exit;
         }
         let cap = bota_proto::game_limits::MAX_ABILITY_SLOTS;
         for _ in 0..shown.len().saturating_sub(cap) {
-            if let Some(pos) = shown.iter().rposition(|(_, a)| {
-                a.id == AbilityId::SIDE_GUNNER
-                    || Self::is_souvenir_slot(a.id)
-                    || (crate::game::is_conditional_linked_slot(a.id)
-                        && a.id != AbilityId::REALITY
-                        && crate::game::ability_draft::ad_cancelled_parent(a.id).is_none())
-                    || (bota_core::is_hero_innate(a.id)
-                        && bota_core::ability_def(a.id).is_none_or(|d| d.passive))
-                    || bota_core::ability_def(a.id)
-                        .is_some_and(|d| d.passive && (d.granted_by_shard || d.granted_by_scepter))
-            }) {
+            if let Some(pos) = shown
+                .iter()
+                .rposition(|&index| can_drop_hud_slot(ability(index).id))
+            {
                 shown.remove(pos);
             } else if let Some((cancel, parent)) =
-                shown.iter().enumerate().find_map(|(at, (_, held))| {
-                    crate::game::ability_draft::ad_cancelled_parent(held.id)
+                shown.iter().enumerate().find_map(|(at, &index)| {
+                    crate::game::ability_draft::ad_cancelled_parent(ability(index).id)
                         .map(|parent| (at, parent))
                 })
             {
                 let replacement = shown.remove(cancel);
-                if let Some(parent) = shown.iter_mut().find(|(_, held)| held.id == parent) {
+                if let Some(parent) = shown.iter_mut().find(|index| ability(**index).id == parent) {
                     *parent = replacement;
                 }
-            } else if let Some(pos) = self.compact_spirits_slots(entity, &mut shown) {
+            } else if let Some(pos) = self.compact_spirits_slots(entity, book, shown) {
                 shown.remove(pos);
             } else if self.drafted_kits.enabled
-                && let Some(pos) = shown.iter().rposition(|(_, a)| !is_unlocked_ad_extra(a))
+                && let Some(pos) = shown
+                    .iter()
+                    .rposition(|&index| !is_unlocked_ad_extra(ability(index)))
             {
                 shown.remove(pos);
             } else {
@@ -1880,16 +1896,14 @@ impl World {
         if self.can_recall_chakram(entity)
             && let Some(chakram) = shown
                 .iter_mut()
-                .find(|(_, held)| held.id == AbilityId::CHAKRAM)
+                .find(|index| ability(**index).id == AbilityId::CHAKRAM)
             && let Some(recall) = book
                 .slots
                 .iter()
-                .enumerate()
-                .find(|(_, held)| held.id == AbilityId::RETURN_CHAKRAM)
+                .position(|held| held.id == AbilityId::RETURN_CHAKRAM)
         {
             *chakram = recall;
         }
-        shown
     }
 
     fn project_familiar_command(&self, unit: Entity, view: &mut AbilityView) {
@@ -1908,14 +1922,15 @@ impl World {
     fn compact_spirits_slots(
         &self,
         entity: Entity,
-        shown: &mut [(usize, &crate::game::AbilityState)],
+        book: &crate::game::AbilityBook,
+        shown: &mut [usize],
     ) -> Option<usize> {
         let inward = shown
             .iter()
-            .position(|(_, a)| a.id == AbilityId::WISP_SPIRITS_IN)?;
+            .position(|&index| book.slots[index].id == AbilityId::WISP_SPIRITS_IN)?;
         let outward = shown
             .iter()
-            .position(|(_, a)| a.id == AbilityId::WISP_SPIRITS_OUT)?;
+            .position(|&index| book.slots[index].id == AbilityId::WISP_SPIRITS_OUT)?;
         if self.wisp_spirits_offer_outward(entity) {
             shown[inward] = shown[outward];
         }
@@ -1963,61 +1978,47 @@ impl World {
     ) -> Option<usize> {
         let shown = self.visible_ability_slots(entity, book);
         if to_book {
-            let index = shown.get(index)?.0;
+            let index = *shown.get(index)?;
             if casting {
                 Some(self.contextual_ability(entity, book, index).0)
             } else {
                 Some(index)
             }
         } else {
-            shown
-                .iter()
-                .enumerate()
-                .position(|(shown_pos, &(at, held))| {
-                    at == index
-                        || (casting
-                            && book.slot(index).is_some_and(|action| {
-                                crate::game::LARGO_SONGS
-                                    .iter()
-                                    .position(|&song| song == action.id)
-                                    == Some(shown_pos)
-                                    || matches!(
-                                        (held.id, action.id),
-                                        (AbilityId::TIME_WALK, AbilityId::TIME_WALK_REVERSE)
-                                            | (AbilityId::JETPACK, AbilityId::JETPACK_TOGGLE)
-                                            | (
-                                                AbilityId::REACTIVE_TAZER,
-                                                AbilityId::REACTIVE_TAZER_STOP
-                                            )
-                                            | (
-                                                AbilityId::MUTUALLY_ASSURED_DESTRUCTION,
-                                                AbilityId::FOCUSED_DETONATE
-                                            )
-                                            | (AbilityId::ILLUMINATE, AbilityId::ILLUMINATE_END)
-                                            | (
-                                                AbilityId::ANCESTRAL_SPIRIT,
-                                                AbilityId::RETURN_SPIRIT
-                                            )
-                                            | (AbilityId::SPIRIT_FORM, AbilityId::SOLAR_BIND)
-                                            | (
-                                                AbilityId::TAME_THE_BEASTS,
-                                                AbilityId::TAME_THE_BEASTS_CRACK
-                                            )
-                                            | (
-                                                AbilityId::WISP_TETHER,
-                                                AbilityId::WISP_TETHER_BREAK
-                                            )
-                                            | (
-                                                AbilityId::WISP_SPIRITS_IN,
-                                                AbilityId::WISP_SPIRITS_OUT
-                                            )
-                                            | (
-                                                AbilityId::WISP_SPIRITS_OUT,
-                                                AbilityId::WISP_SPIRITS_IN
-                                            )
-                                    )
-                            }))
-                })
+            shown.iter().enumerate().position(|(shown_pos, &at)| {
+                let held = &book.slots[at];
+                at == index
+                    || (casting
+                        && book.slot(index).is_some_and(|action| {
+                            crate::game::LARGO_SONGS
+                                .iter()
+                                .position(|&song| song == action.id)
+                                == Some(shown_pos)
+                                || matches!(
+                                    (held.id, action.id),
+                                    (AbilityId::TIME_WALK, AbilityId::TIME_WALK_REVERSE)
+                                        | (AbilityId::JETPACK, AbilityId::JETPACK_TOGGLE)
+                                        | (
+                                            AbilityId::REACTIVE_TAZER,
+                                            AbilityId::REACTIVE_TAZER_STOP
+                                        )
+                                        | (
+                                            AbilityId::MUTUALLY_ASSURED_DESTRUCTION,
+                                            AbilityId::FOCUSED_DETONATE
+                                        )
+                                        | (AbilityId::ILLUMINATE, AbilityId::ILLUMINATE_END)
+                                        | (AbilityId::ANCESTRAL_SPIRIT, AbilityId::RETURN_SPIRIT)
+                                        | (AbilityId::SPIRIT_FORM, AbilityId::SOLAR_BIND)
+                                        | (
+                                            AbilityId::TAME_THE_BEASTS,
+                                            AbilityId::TAME_THE_BEASTS_CRACK
+                                        )
+                                        | (AbilityId::WISP_TETHER, AbilityId::WISP_TETHER_BREAK)
+                                        | (AbilityId::WISP_SPIRITS_IN, AbilityId::WISP_SPIRITS_OUT)
+                                        | (AbilityId::WISP_SPIRITS_OUT, AbilityId::WISP_SPIRITS_IN)
+                                )
+                        }))
+            })
         }
     }
 

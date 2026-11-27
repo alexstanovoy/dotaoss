@@ -573,31 +573,35 @@ impl World {
     /// Every visible channel, by seat. A fountain recall requires sight of the
     /// caster or landing spot. Other channels follow the target's visibility.
     pub fn teleport_views(&self, viewer: Option<Team>) -> Vec<bota_proto::TeleportView> {
-        self.seats
-            .iter()
-            .filter_map(|seat| {
-                let teleport = seat.teleport.filter(|teleport| teleport.live)?;
-                if let Some(team) = viewer
-                    && team != seat.team
-                    && !if teleport.building_kind == Some(UnitKind::Fountain) {
-                        self.sees_fountain_teleport(team, teleport, seat.unit)
-                    } else {
-                        self.shows(team, teleport.building)
-                    }
-                {
-                    return None;
+        self.teleport_view_rows(viewer).collect()
+    }
+
+    pub(crate) fn teleport_view_rows(
+        &self,
+        viewer: Option<Team>,
+    ) -> impl Iterator<Item = bota_proto::TeleportView> {
+        self.seats.iter().filter_map(move |seat| {
+            let teleport = seat.teleport.filter(|teleport| teleport.live)?;
+            if let Some(team) = viewer
+                && team != seat.team
+                && !if teleport.building_kind == Some(UnitKind::Fountain) {
+                    self.sees_fountain_teleport(team, teleport, seat.unit)
+                } else {
+                    self.shows(team, teleport.building)
                 }
-                assert!(teleport.lands > teleport.started);
-                Some(bota_proto::TeleportView {
-                    slot: seat.slot,
-                    team: seat.team,
-                    building: wire_id(teleport.building),
-                    destination: teleport.landing,
-                    ticks_left: teleport.lands.saturating_sub(self.tick).max(1),
-                    ticks_total: teleport.lands - teleport.started,
-                })
+            {
+                return None;
+            }
+            assert!(teleport.lands > teleport.started);
+            Some(bota_proto::TeleportView {
+                slot: seat.slot,
+                team: seat.team,
+                building: wire_id(teleport.building),
+                destination: teleport.landing,
+                ticks_left: teleport.lands.saturating_sub(self.tick).max(1),
+                ticks_total: teleport.lands - teleport.started,
             })
-            .collect()
+        })
     }
 
     pub(super) fn teleport_of(&self, user: Entity) -> Option<Teleport> {

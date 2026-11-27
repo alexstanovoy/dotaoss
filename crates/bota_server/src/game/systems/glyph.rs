@@ -112,10 +112,10 @@ impl World {
 
     /// The Glyphs a viewer is told of: both sides', the other side's without its wait or its
     /// charges (Dota's announcer tells both teams when a Glyph is used).
-    pub(crate) fn glyph_views(&self, viewer: Option<Team>) -> Vec<GlyphView> {
+    pub(crate) fn glyph_views(&self, viewer: Option<Team>) -> impl Iterator<Item = GlyphView> {
         [Team::Radiant, Team::Dire]
             .into_iter()
-            .filter_map(|team| {
+            .filter_map(move |team| {
                 let glyph = self.glyphs[side_index(team)?];
                 let own = viewer.is_none_or(|seen| seen == team);
                 Some(GlyphView {
@@ -126,7 +126,6 @@ impl World {
                     charges: own.then(|| glyph.held(self.tick).charges),
                 })
             })
-            .collect()
     }
 
     /// The enemies a tower under its side's Glyph shoots besides its target:

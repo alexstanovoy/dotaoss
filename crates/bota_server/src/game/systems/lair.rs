@@ -198,7 +198,7 @@ impl World {
     pub(crate) fn project_lairs(
         &self,
         viewer: Option<bota_proto::Team>,
-    ) -> Vec<bota_proto::LairView> {
+    ) -> impl Iterator<Item = bota_proto::LairView> {
         let definitions = self
             .map
             .lairs
@@ -214,7 +214,7 @@ impl World {
         let prognosticate = self.knows_prognostications(viewer);
         definitions
             .zip(&self.lairs)
-            .map(|((index, def), lair)| bota_proto::LairView {
+            .map(move |((index, def), lair)| bota_proto::LairView {
                 predicted_respawn_at: (prognosticate
                     && def.objective == bota_proto::ObjectiveKind::Roshan
                     && lair.fell_at.is_some())
@@ -228,6 +228,5 @@ impl World {
                 },
                 falls: lair.falls,
             })
-            .collect()
     }
 }

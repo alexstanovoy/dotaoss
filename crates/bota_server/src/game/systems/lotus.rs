@@ -255,35 +255,35 @@ impl World {
     }
 
     /// What every pool holds, for `viewer`.
-    pub(crate) fn project_pools(&self, viewer: Option<Team>) -> Vec<bota_proto::PoolView> {
+    pub(crate) fn project_pools(
+        &self,
+        viewer: Option<Team>,
+        pools: &mut Vec<bota_proto::PoolView>,
+    ) {
         let clock = self.clock();
-        let mut pools: Vec<bota_proto::PoolView> = self
-            .entities
-            .iter()
-            .filter_map(|entity| {
-                let pool = self.pool.get(entity)?;
-                let lotuses = match viewer {
-                    Some(team)
-                        if !self
-                            .pos(entity)
-                            .is_some_and(|at| self.can_see_point(team, at)) =>
-                    {
-                        bota_core::side_index(team)
-                            .and_then(|idx| pool.known_lotuses[idx])
-                            .unwrap_or(pool.lotuses)
-                    }
-                    _ => pool.lotuses,
-                };
-                Some(bota_proto::PoolView {
-                    id: wire_id(entity),
-                    tier: pool.tier,
-                    lotuses,
-                    next_in: (lotuses < POOL_MAX_LOTUSES)
-                        .then(|| bota_core::next_growth_in(clock, self.schedule())),
-                })
+        pools.clear();
+        pools.extend(self.entities.iter().filter_map(|entity| {
+            let pool = self.pool.get(entity)?;
+            let lotuses = match viewer {
+                Some(team)
+                    if !self
+                        .pos(entity)
+                        .is_some_and(|at| self.can_see_point(team, at)) =>
+                {
+                    bota_core::side_index(team)
+                        .and_then(|idx| pool.known_lotuses[idx])
+                        .unwrap_or(pool.lotuses)
+                }
+                _ => pool.lotuses,
+            };
+            Some(bota_proto::PoolView {
+                id: wire_id(entity),
+                tier: pool.tier,
+                lotuses,
+                next_in: (lotuses < POOL_MAX_LOTUSES)
+                    .then(|| bota_core::next_growth_in(clock, self.schedule())),
             })
-            .collect();
+        }));
         pools.sort_unstable_by_key(|pool: &bota_proto::PoolView| pool.id);
-        pools
     }
 }
