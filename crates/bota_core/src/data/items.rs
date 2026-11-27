@@ -5,8 +5,6 @@
 //! Read from client 6997 (Nov 25 2026).
 //!
 //! Where 7.42a is not the install (`tools/import_items/src/overrides.rs`):
-//! - `item_ward_observer` Cooldown 0.5: Dota 7.42: Observer Ward placement cooldown is 0.5 s (items.txt holds 1.0)
-//! - `item_ward_sentry` Cooldown 0.5: Dota 7.42: Sentry Ward placement cooldown is 0.5 s (items.txt holds 1.0)
 //! - `item_ward_dispenser` Cooldown 0.5: Liquipedia, Observer and Sentry Wards, changelog (2017): "Fixed Plant cooldown not working"; the dispenser waits the 0.5 s the wards wait between plantings in 7.42 (items.txt gives it none)
 //! - `item_ward_dispenser` Value("bonus_health") : Dota 7.42: Ward Dispenser grants no bonus health (items.txt retains a legacy 75)
 //! - `item_ward_dispenser` Value("observer_cost") 0: Dota 7.42: Observer Ward costs 0 gold (items.txt retains 75 on the dispenser)
@@ -108,7 +106,7 @@ pub(crate) const ITEM_WARD_OBSERVER: ItemData = ItemData {
         .and(B::OPTIONAL_UNIT_TARGET)
         .and(B::SUPPRESS_ASSOCIATED_CONSUMABLE),
     cast_range: 500,
-    cooldown: Ms::secs("0.5"),
+    cooldown: Ms::secs("1"),
     charges: 1,
     stack: u8::MAX,
     stock: Some(StockData {
@@ -156,7 +154,7 @@ pub(crate) const ITEM_WARD_SENTRY: ItemData = ItemData {
         .and(B::OPTIONAL_UNIT_TARGET)
         .and(B::SUPPRESS_ASSOCIATED_CONSUMABLE),
     cast_range: 500,
-    cooldown: Ms::secs("0.5"),
+    cooldown: Ms::secs("1"),
     charges: 1,
     stack: u8::MAX,
     stock: Some(StockData {

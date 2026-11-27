@@ -1644,19 +1644,18 @@ fn h5_lotus_pool_upgrades_to_greater_at_50_00() {
 }
 
 #[test]
-fn m1_m3_ward_placement_cooldown_is_half_second_and_dispenser_metadata_is_742() {
-    for item in [
-        ItemId::OBSERVER_WARD,
-        ItemId::SENTRY_WARD,
-        ItemId::WARD_DISPENSER,
-    ] {
+fn m1_m3_ward_placement_cooldowns_and_dispenser_metadata_are_742() {
+    // Build 6997: a standalone ward's second charge is refused at +17 and ready at +30.
+    for item in [ItemId::OBSERVER_WARD, ItemId::SENTRY_WARD] {
         let def = bota_core::item_def(item).expect("ward item def");
         assert_eq!(
             def.cooldown,
-            rules::TICKS_PER_SECOND / 2,
-            "{item:?} placement cooldown must be 0.50s (15 ticks)"
+            rules::TICKS_PER_SECOND,
+            "{item:?} placement cooldown must be 1s (30 ticks)"
         );
     }
+    let dispenser = bota_core::item_def(ItemId::WARD_DISPENSER).expect("dispenser def");
+    assert_eq!(dispenser.cooldown, rules::TICKS_PER_SECOND / 2);
     let disp = bota_core::item_def(ItemId::WARD_DISPENSER).expect("dispenser def");
     assert_eq!(disp.value_int("observer_cost"), 0);
     assert_eq!(disp.value_int("sentry_cost"), 50);

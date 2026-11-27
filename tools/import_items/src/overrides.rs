@@ -33,18 +33,6 @@ pub struct Override {
 /// Every override.
 pub const OVERRIDES: &[Override] = &[
     Override {
-        item: "item_ward_observer",
-        field: Field::Cooldown,
-        value: "0.5",
-        evidence: "Dota 7.42: Observer Ward placement cooldown is 0.5 s (items.txt holds 1.0)",
-    },
-    Override {
-        item: "item_ward_sentry",
-        field: Field::Cooldown,
-        value: "0.5",
-        evidence: "Dota 7.42: Sentry Ward placement cooldown is 0.5 s (items.txt holds 1.0)",
-    },
-    Override {
         item: "item_ward_dispenser",
         field: Field::Cooldown,
         value: "0.5",
