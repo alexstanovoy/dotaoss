@@ -633,6 +633,7 @@ world_tables! {
         /// it stood when laid. None since the ground last changed.
         pub lane_routes: Option<[[Vec<bota_proto::Vec2>; 3]; 2]> = None;
         pub(super) backdoor_creep_scratch: Vec<(Vec2, Team)> = Vec::new();
+        pub(super) linked_ability_scratch: Vec<(bota_proto::AbilityId, u8)> = Vec::new();
         /// Reused stable entity snapshot for systems that mutate other world tables.
         pub(super) entity_scratch: crate::game::carriers::EntityScratch = crate::game::carriers::EntityScratch::new();
         pub(super) carriers: crate::game::carriers::CarrierIndex = crate::game::carriers::CarrierIndex::new();

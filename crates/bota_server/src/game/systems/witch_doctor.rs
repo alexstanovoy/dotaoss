@@ -36,6 +36,96 @@ fn sync_drafted_extras(book: &mut AbilityBook, has_shard: bool, has_scepter: boo
     }
 }
 
+fn linked_ability_levels(book: &AbilityBook) -> impl Iterator<Item = (AbilityId, u8)> + '_ {
+    book.slots.iter().flat_map(|slot| {
+        bota_core::linked_sub_abilities(slot.id)
+            .iter()
+            .copied()
+            .filter(|sub| {
+                !matches!(
+                    *sub,
+                    AbilityId::RAZE_MID | AbilityId::RAZE_FAR | AbilityId::STONE_CALLER
+                )
+            })
+            .map(move |sub| (sub, slot.level))
+    })
+}
+
+fn sync_ability_levels(
+    book: &mut AbilityBook,
+    ad: bool,
+    has_shard: bool,
+    has_scepter: bool,
+    can_unburrow: bool,
+    linked_levels: &[(AbilityId, u8)],
+) -> bool {
+    let time_lapse = book
+        .slots
+        .iter()
+        .find(|s| s.id == AbilityId::TIME_LAPSE)
+        .copied();
+    let reality = u8::from(
+        book.slots
+            .iter()
+            .any(|s| matches!(s.id, AbilityId::SHADOW_STEP | AbilityId::HAUNT) && s.level > 0),
+    );
+    let realm = through_the_realm_level(book, ad, has_shard);
+    let parent_level = |id| {
+        linked_levels
+            .iter()
+            .find(|&&(sub, _)| sub == id)
+            .map(|&(_, rank)| rank)
+    };
+    let mut enable_lh = false;
+    for slot in &mut book.slots {
+        let Some(def) = ability_def(slot.id) else {
+            continue;
+        };
+        if def.granted_by_shard && def.granted_by_scepter && ad {
+            slot.level = u8::from(has_shard || has_scepter);
+        } else if def.granted_by_shard {
+            enable_lh |= slot.id == AbilityId::LIGHTNING_HANDS && slot.level == 0 && has_shard;
+            slot.level = if slot.id == AbilityId::THROUGH_THE_REALM {
+                realm
+            } else {
+                u8::from(has_shard)
+            };
+        } else if slot.id == AbilityId::UNBURROW {
+            slot.level = u8::from(can_unburrow);
+        } else if slot.id == AbilityId::TIME_LAPSE_ALLY {
+            let parent = time_lapse.filter(|_| has_scepter);
+            slot.level = parent.map_or(0, |held| held.level.min(def.max_level));
+            slot.cooldown = parent.map_or(0, |held| held.cooldown);
+        } else if def.granted_by_scepter || (ad && slot.id == AbilityId::SIDE_GUNNER) {
+            slot.level = u8::from(has_scepter);
+        } else if slot.id == AbilityId::REALITY {
+            slot.level = reality;
+        } else if slot.id == AbilityId::REEL_IN {
+            slot.level = parent_level(AbilityId::REEL_IN_AD)
+                .unwrap_or(0)
+                .min(def.max_level);
+        } else if let Some(parent) = parent_level(slot.id) {
+            let next = parent.min(def.max_level);
+            if slot.id == AbilityId::KEEN_TELEPORT && slot.level == 0 && next > 0 {
+                slot.cooldown = bota_core::heroes::tinker::KEEN_STARTING_COOLDOWN;
+            }
+            slot.level = next;
+        }
+    }
+    enable_lh
+}
+
+fn through_the_realm_level(book: &AbilityBook, ad: bool, has_shard: bool) -> u8 {
+    if !has_shard {
+        return 0;
+    }
+    let minimum = u8::from(ad);
+    book.slots
+        .iter()
+        .find(|s| s.id == AbilityId::NOTHL_PROJECTION)
+        .map_or(minimum, |s| s.level.max(minimum))
+}
+
 fn insert_drafted_upgrade(book: &mut AbilityBook, id: AbilityId) {
     insert_drafted_extra(book, id);
     for &sub in bota_core::linked_sub_abilities(id) {
@@ -110,106 +200,38 @@ impl World {
     /// Synchronizes upgrade-granted and linked ability slots with each hero's kit.
     pub(crate) fn sync_shard_abilities(&mut self) {
         let ad = self.drafted_kits.enabled;
-        let seats: Vec<_> = self
-            .seats
-            .iter()
-            .filter_map(|s| s.unit.map(|u| (u, s.upgrades.shard, self.has_scepter(u))))
-            .collect();
-        for (hero, has_shard, has_scepter) in seats {
+        let seats: [_; bota_proto::limits::MAX_SEATS] = core::array::from_fn(|index| {
+            let seat = self.seats.get(index)?;
+            let hero = seat.unit?;
+            Some((hero, seat.upgrades.shard, self.has_scepter(hero)))
+        });
+        let mut linked_levels = std::mem::take(&mut self.linked_ability_scratch);
+        for (hero, has_shard, has_scepter) in seats.into_iter().flatten() {
             let can_unburrow = has_scepter || self.is_burrowed(hero);
             if !has_scepter {
                 self.drop_reverse_time_walk(hero);
             }
-            let mut enable_lh = false;
-            if let Some(book) = self.abilities.get_mut(hero) {
-                if ad {
-                    sync_drafted_extras(book, has_shard, has_scepter);
-                }
-                let time_lapse = book
-                    .slots
-                    .iter()
-                    .find(|held| held.id == AbilityId::TIME_LAPSE)
-                    .copied();
-                let reality = u8::from(book.slots.iter().any(|held| {
-                    matches!(held.id, AbilityId::SHADOW_STEP | AbilityId::HAUNT) && held.level > 0
-                }));
-                let np_lvl = book
-                    .slots
-                    .iter()
-                    .find(|s| s.id == AbilityId::NOTHL_PROJECTION)
-                    .map(|s| s.level);
-                let linked_levels: Vec<(AbilityId, u8)> = book
-                    .slots
-                    .iter()
-                    .flat_map(|s| {
-                        bota_core::linked_sub_abilities(s.id)
-                            .iter()
-                            .filter(|&&sub| {
-                                !matches!(
-                                    sub,
-                                    AbilityId::RAZE_MID
-                                        | AbilityId::RAZE_FAR
-                                        | AbilityId::STONE_CALLER
-                                )
-                            })
-                            .map(move |&sub| (sub, s.level))
-                    })
-                    .collect();
-                for slot in &mut book.slots {
-                    if let Some(def) = ability_def(slot.id) {
-                        if def.granted_by_shard && def.granted_by_scepter && ad {
-                            slot.level = u8::from(has_shard || has_scepter);
-                        } else if def.granted_by_shard {
-                            if slot.id == AbilityId::LIGHTNING_HANDS && slot.level == 0 && has_shard
-                            {
-                                enable_lh = true;
-                            }
-                            slot.level = if slot.id == AbilityId::THROUGH_THE_REALM {
-                                if has_shard {
-                                    if ad {
-                                        np_lvl.unwrap_or(1).max(1)
-                                    } else {
-                                        np_lvl.unwrap_or(0)
-                                    }
-                                } else {
-                                    0
-                                }
-                            } else {
-                                u8::from(has_shard)
-                            };
-                        } else if slot.id == AbilityId::UNBURROW {
-                            slot.level = u8::from(can_unburrow);
-                        } else if slot.id == AbilityId::TIME_LAPSE_ALLY {
-                            let parent = time_lapse.filter(|_| has_scepter);
-                            slot.level = parent.map_or(0, |held| held.level.min(def.max_level));
-                            slot.cooldown = parent.map_or(0, |held| held.cooldown);
-                        } else if def.granted_by_scepter
-                            || (ad && slot.id == AbilityId::SIDE_GUNNER)
-                        {
-                            slot.level = u8::from(has_scepter);
-                        } else if slot.id == AbilityId::REALITY {
-                            slot.level = reality;
-                        } else if slot.id == AbilityId::REEL_IN {
-                            slot.level = linked_levels
-                                .iter()
-                                .find(|&&(id, _)| id == AbilityId::REEL_IN_AD)
-                                .map_or(0, |&(_, rank)| rank.min(def.max_level));
-                        } else if let Some(&(_, parent_lvl)) =
-                            linked_levels.iter().find(|&&(sub, _)| sub == slot.id)
-                        {
-                            let next = parent_lvl.min(def.max_level);
-                            if slot.id == AbilityId::KEEN_TELEPORT && slot.level == 0 && next > 0 {
-                                slot.cooldown = bota_core::heroes::tinker::KEEN_STARTING_COOLDOWN;
-                            }
-                            slot.level = next;
-                        }
-                    }
-                }
+            let Some(book) = self.abilities.get_mut(hero) else {
+                continue;
+            };
+            if ad {
+                sync_drafted_extras(book, has_shard, has_scepter);
             }
+            linked_levels.extend(linked_ability_levels(book));
+            let enable_lh = sync_ability_levels(
+                book,
+                ad,
+                has_shard,
+                has_scepter,
+                can_unburrow,
+                &linked_levels,
+            );
+            linked_levels.clear();
             if enable_lh {
                 self.enable_lightning_hands(hero);
             }
         }
+        self.linked_ability_scratch = linked_levels;
     }
 
     fn cask_stun_ticks(&self, target: Entity) -> u16 {
