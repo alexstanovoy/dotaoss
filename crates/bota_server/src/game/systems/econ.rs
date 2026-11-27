@@ -2,7 +2,7 @@
 
 use bota_core::{
     GoldRange, HERO, ModifierKind, assist_gold, denied_xp, fountain_landing_aim, fountain_pos,
-    hero_bounty, hero_def, hero_kill_xp, item_def, kind_def, passive_gold_by, rules,
+    hero_bounty, hero_def, hero_kill_xp, item_def, kind_def, passive_gold_at, rules,
 };
 use bota_proto::{EventKind, Fixed, GoldAward, GoldAwardKind, Team, UnitKind, Vec2};
 
@@ -33,7 +33,7 @@ struct HeroCredit {
 
 impl World {
     /// Hands out the gold that arrives on its own, to every seat: what
-    /// [`passive_gold_by`] owes for this tick of the clock, plus any carried
+    /// [`passive_gold_at`] owes for this tick of the clock, plus any carried
     /// `bonus_gpm` (e.g. Greedy neutral enchantment).
     pub fn passive_gold(&mut self) {
         let horn = self.schedule().horn;
@@ -41,7 +41,7 @@ impl World {
             return;
         }
         let since = self.clock() - horn;
-        let due = passive_gold_by(since) - passive_gold_by(since - 1);
+        let due = passive_gold_at(since);
         let ticks_per_min = u64::from(rules::TICKS_PER_SECOND) * 60;
         for index in 0..self.seats.len() {
             let mut gain = due;

@@ -700,9 +700,8 @@ impl World {
         self.controlled(entity, bota_core::Control::Root)
     }
 
-    /// Whether an entity is disarmed: it cannot begin a swing. A neutral
-    /// that is takes nothing on, stands still and casts nothing. An ethereal
-    /// one is disarmed as well (Dota's Ghost Form: "unable to attack").
+    /// Whether an entity is disarmed: it cannot begin a swing.
+    /// Ghost Form and other ethereal effects also disarm.
     pub fn disarmed(&self, entity: Entity) -> bool {
         self.controlled(entity, bota_core::Control::Disarm)
             || (self.attack_immune(entity)
@@ -810,28 +809,23 @@ impl World {
     /// Whoever is currently taunting `entity`, if that taunter is still alive and targetable.
     pub fn taunted_by(&self, entity: Entity) -> Option<Entity> {
         let immune = self.is_debuff_immune(entity);
-        let taunter = self.modifiers.get(entity)?.active().find_map(|held| {
-            if crate::game::modifier_suppressed_by_immunity(held, immune) {
-                return None;
-            }
-            match held.kind {
-                ModifierKind::Taunted { .. } => held.source,
-                ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
-                    if flags.has(bota_core::ModFlags::TAUNTED) =>
-                {
-                    held.source
-                }
-                _ => None,
-            }
-        })?;
-        if self.alive(taunter)
-            && !self.is_out_of_world(taunter)
-            && !self.stats.get(taunter).is_some_and(|s| s.invulnerable)
+        self.modifiers
+            .get(entity)?
+            .active()
+            .find_map(|held| self.taunt_source(held, immune))
+    }
+
+    pub(crate) fn taunt_source(&self, held: &Modifier, immune: bool) -> Option<Entity> {
+        if !bota_core::control::is_taunt_effect(held.kind.effect_id())
+            || crate::game::modifier_suppressed_by_immunity(held, immune)
         {
-            Some(taunter)
-        } else {
-            None
+            return None;
         }
+        held.source.filter(|&taunter| {
+            self.alive(taunter)
+                && !self.is_out_of_world(taunter)
+                && !self.stats.get(taunter).is_some_and(|s| s.invulnerable)
+        })
     }
 
     /// Whether `entity` is currently taunted (forced to attack its taunter, cannot issue manual orders).
@@ -849,6 +843,7 @@ impl World {
         effect: bota_proto::EffectId,
         duration_ticks: u32,
     ) {
+        debug_assert!(bota_core::control::is_taunt_effect(effect));
         if !self.alive(victim) || self.stats.get(victim).is_some_and(|s| s.invulnerable) {
             return;
         }

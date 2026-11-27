@@ -1171,10 +1171,10 @@ impl World {
         let Some(def) = item_def(stack.id) else {
             return false;
         };
+        let control = self.action_control(entity);
         if !bota_core::can_use_item_slot(slot, def)
-            || self.muted(entity)
-            || (def.behavior.has(bota_core::Behavior::ROOT_DISABLES)
-                && (self.rooted(entity) || self.leashed(entity)))
+            || !control.allows(bota_core::control::Act::Item)
+            || (def.behavior.has(bota_core::Behavior::ROOT_DISABLES) && !control.allows_teleport())
         {
             return false;
         }
@@ -1892,9 +1892,7 @@ impl World {
         true
     }
 
-    /// An order of a seat whose hero lies dead: a purchase, into its inventory
-    /// or overflow stash, or the sale of a stack bought since the hero fell; nothing else is
-    /// carried out without a body (see [`World::validate_order`]).
+    /// Carries out a seat order or learning while its hero lies dead.
     pub(crate) fn take_order_while_down(
         &mut self,
         slot: SlotId,
@@ -1902,6 +1900,21 @@ impl World {
         events: &mut Vec<Event>,
     ) {
         match order {
+            bota_proto::Order::Learn { slot: ability } => {
+                if let Some(hero) = self.seat(slot).and_then(|seat| seat.unit) {
+                    self.learn(hero, usize::from(ability.0));
+                }
+            }
+            bota_proto::Order::LearnTalent { talent } => {
+                if let Some(hero) = self.seat(slot).and_then(|seat| seat.unit) {
+                    self.learn_talent(hero, talent);
+                }
+            }
+            bota_proto::Order::LearnAttributeBonus => {
+                if let Some(hero) = self.seat(slot).and_then(|seat| seat.unit) {
+                    self.learn_attribute_bonus(hero);
+                }
+            }
             bota_proto::Order::Buy { item } => {
                 self.buy(slot, item, events);
             }

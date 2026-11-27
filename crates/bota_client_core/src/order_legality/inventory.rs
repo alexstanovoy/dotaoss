@@ -2,7 +2,11 @@ use super::readiness::illusion;
 use super::{OrderContext, UnknownReason, Verdict, item_in};
 use bota_proto::{ItemId, ItemSlot, ItemView, RejectReason, Target, UnitKind, UnitView};
 
-use bota_core::{BAG_SLOTS, in_stash};
+use bota_core::{
+    BAG_SLOTS,
+    control::{Act, observed_control},
+    in_stash,
+};
 
 fn stash(slot: ItemSlot) -> bool {
     in_stash(usize::from(slot.0))
@@ -49,6 +53,9 @@ impl OrderContext<'_> {
     }
 
     pub(super) fn put(&self, body: &UnitView, slot: ItemSlot, target: Target) -> Verdict {
+        if !observed_control(body).allows(Act::Transfer) {
+            return Verdict::Illegal(RejectReason::Disabled);
+        }
         if let Err(reason) = bota_core::put_item_refusal(
             usize::from(slot.0),
             illusion(body),
@@ -87,6 +94,9 @@ impl OrderContext<'_> {
     }
 
     pub(super) fn take(&self, body: &UnitView, target: Target) -> Verdict {
+        if !observed_control(body).allows(Act::Transfer) {
+            return Verdict::Illegal(RejectReason::Disabled);
+        }
         let Target::Unit(id) = target else {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         };

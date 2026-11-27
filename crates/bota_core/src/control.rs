@@ -1,0 +1,247 @@
+//! Action permissions from resolved or observed control states.
+
+use bota_proto::{EffectId, Order, StatusFlags, UnitView, limits::MAX_EFFECTS_PER_UNIT};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    Walk,
+    Attack,
+    Cast,
+    Item,
+    Toggle,
+    Interact,
+    Transfer,
+    Learn,
+    SeatOrder,
+}
+
+impl Act {
+    pub const fn of(order: &Order) -> Self {
+        match order {
+            Order::Move { .. } | Order::MoveDirection { .. } => Self::Walk,
+            Order::Attack { .. } => Self::Attack,
+            Order::Cast { .. } => Self::Cast,
+            Order::Use { .. } | Order::SwitchWard { .. } | Order::ConsumeEdda { .. } => Self::Item,
+            Order::ToggleAuto { .. } => Self::Toggle,
+            Order::Put { .. } | Order::Take { .. } => Self::Transfer,
+            Order::Learn { .. } | Order::LearnTalent { .. } | Order::LearnAttributeBonus => {
+                Self::Learn
+            }
+            Order::Buy { .. }
+            | Order::Sell { .. }
+            | Order::Swap { .. }
+            | Order::Disassemble { .. }
+            | Order::SetCombineLock { .. }
+            | Order::Cheat { .. }
+            | Order::Glyph
+            | Order::Scan { .. }
+            | Order::Buyback
+            | Order::CraftNeutral { .. } => Self::SeatOrder,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ActionControl {
+    pub dead: bool,
+    pub held: bool,
+    pub feared: bool,
+    pub taunted: bool,
+    pub hexed: bool,
+    pub rooted: bool,
+    pub leashed: bool,
+    pub disarmed: bool,
+    pub silenced: bool,
+    pub muted: bool,
+}
+
+impl ActionControl {
+    pub const fn allows(self, act: Act) -> bool {
+        let free = !self.held && !self.feared;
+        let body = !self.dead && !self.taunted;
+        match act {
+            Act::Walk => body && free && !self.rooted,
+            Act::Attack => body && free && !self.disarmed && !self.hexed,
+            Act::Cast => body && free && !self.silenced && !self.hexed,
+            Act::Item => body && free && !self.muted && !self.hexed,
+            Act::Interact => body && free && !self.hexed,
+            Act::Toggle | Act::Transfer => body,
+            Act::Learn | Act::SeatOrder => true,
+        }
+    }
+
+    /// Stationary controls specific to a teleport, including a gate's channel.
+    pub const fn allows_teleport(self) -> bool {
+        !self.dead && !self.rooted && !self.leashed
+    }
+}
+
+/// The registered effect IDs that force their bearer to attack a taunter.
+pub const fn is_taunt_effect(effect: EffectId) -> bool {
+    matches!(
+        effect,
+        EffectId::BERSERKERS_CALL
+            | EffectId::DUEL
+            | EffectId::WINTERS_CURSE_TAUNT
+            | EffectId::RINGMASTER_WHEEL_MESMERIZE
+            | EffectId::HUSKAR_LIFE_BREAK_TAUNT
+    )
+}
+
+/// Control facts visible in the current unit projection.
+pub fn observed_control(unit: &UnitView) -> ActionControl {
+    let has = |flag| unit.statuses.bits & flag != 0;
+    let mut control = ActionControl {
+        dead: unit.hp <= 0,
+        held: has(StatusFlags::STUNNED),
+        feared: has(StatusFlags::FEARED),
+        rooted: has(StatusFlags::ROOTED),
+        disarmed: has(StatusFlags::DISARMED),
+        silenced: has(StatusFlags::SILENCED),
+        ..ActionControl::default()
+    };
+    for effect in unit.effects.iter().take(MAX_EFFECTS_PER_UNIT) {
+        control.taunted |= is_taunt_effect(effect.id);
+        control.leashed |= matches!(
+            effect.id,
+            EffectId::POUNCE_LEASH | EffectId::DREAM_COIL | EffectId::SOULBIND
+        );
+    }
+    control
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Walk, Attack, Cast, Item, Toggle, Interact, Transfer, Learn, SeatOrder
+    const ACTS: [Act; 9] = [
+        Act::Walk,
+        Act::Attack,
+        Act::Cast,
+        Act::Item,
+        Act::Toggle,
+        Act::Interact,
+        Act::Transfer,
+        Act::Learn,
+        Act::SeatOrder,
+    ];
+
+    const CLEAR: ActionControl = ActionControl {
+        dead: false,
+        held: false,
+        feared: false,
+        taunted: false,
+        hexed: false,
+        rooted: false,
+        leashed: false,
+        disarmed: false,
+        silenced: false,
+        muted: false,
+    };
+    // One ASCII cell per action, followed by the independent teleport check.
+    const ROWS: [(&str, ActionControl, &str, bool); 11] = [
+        ("unrestricted", CLEAR, "111111111", true),
+        (
+            "dead",
+            ActionControl {
+                dead: true,
+                ..CLEAR
+            },
+            "000000011",
+            false,
+        ),
+        (
+            "held",
+            ActionControl {
+                held: true,
+                ..CLEAR
+            },
+            "000010111",
+            true,
+        ),
+        (
+            "feared",
+            ActionControl {
+                feared: true,
+                ..CLEAR
+            },
+            "000010111",
+            true,
+        ),
+        (
+            "taunted",
+            ActionControl {
+                taunted: true,
+                ..CLEAR
+            },
+            "000000011",
+            true,
+        ),
+        (
+            "hexed",
+            ActionControl {
+                hexed: true,
+                ..CLEAR
+            },
+            "100010111",
+            true,
+        ),
+        (
+            "rooted",
+            ActionControl {
+                rooted: true,
+                ..CLEAR
+            },
+            "011111111",
+            false,
+        ),
+        (
+            "leashed",
+            ActionControl {
+                leashed: true,
+                ..CLEAR
+            },
+            "111111111",
+            false,
+        ),
+        (
+            "disarmed",
+            ActionControl {
+                disarmed: true,
+                ..CLEAR
+            },
+            "101111111",
+            true,
+        ),
+        (
+            "silenced",
+            ActionControl {
+                silenced: true,
+                ..CLEAR
+            },
+            "110111111",
+            true,
+        ),
+        (
+            "muted",
+            ActionControl {
+                muted: true,
+                ..CLEAR
+            },
+            "111011111",
+            true,
+        ),
+    ];
+
+    #[test]
+    fn order_legality_control_matrix_pins_every_action_for_every_control() {
+        for (row, control, expected, teleport) in ROWS {
+            assert_eq!(expected.len(), ACTS.len());
+            for (act, cell) in ACTS.into_iter().zip(expected.bytes()) {
+                assert_eq!(control.allows(act), cell == b'1', "{row}: {act:?}");
+            }
+            assert_eq!(control.allows_teleport(), teleport, "{row}: teleport");
+        }
+    }
+}

@@ -1,6 +1,9 @@
 //! Order checks on exact facts, shared by world validation and view readers.
 
-use crate::AbilityDef;
+use crate::{
+    AbilityDef,
+    control::{Act, ActionControl},
+};
 use bota_proto::{Aim, RejectReason, Target};
 
 /// Exact conditions that can bar an ability before its target or mana is checked.
@@ -25,10 +28,15 @@ pub fn cast_refusal(def: &AbilityDef, facts: CastConditions) -> Option<RejectRea
     }
     // A channel is no bar to admission: a new order can interrupt it.
     // Roshan's roar can be cast while stunned or feared; its data carries that exception.
-    if !def.cast_while_stunned && (facts.held || facts.feared) {
-        return Some(RejectReason::Disabled);
-    }
-    if def.root_disables && facts.rooted {
+    let control = ActionControl {
+        held: facts.held,
+        feared: facts.feared,
+        rooted: facts.rooted,
+        ..ActionControl::default()
+    };
+    if (!def.cast_while_stunned && !control.allows(Act::Cast))
+        || (def.root_disables && !control.allows_teleport())
+    {
         return Some(RejectReason::Disabled);
     }
     None

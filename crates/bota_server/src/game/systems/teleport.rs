@@ -433,7 +433,7 @@ impl World {
     }
 
     pub(crate) fn can_teleport(&self, user: Entity) -> bool {
-        self.alive(user) && !self.is_out_of_world(user) && !self.rooted(user) && !self.leashed(user)
+        !self.is_out_of_world(user) && self.action_control(user).allows_teleport()
     }
 
     pub(crate) fn teleport_landing(&self, user: Entity, aim: Vec2) -> Option<Vec2> {

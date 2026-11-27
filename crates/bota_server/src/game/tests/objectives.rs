@@ -956,3 +956,24 @@ fn an_outpost_can_be_captured_while_silenced() {
     assert_eq!(world.team.get(outpost), Some(&Team::Dire));
     assert!(world.silenced(captor));
 }
+
+#[test]
+fn a_silenced_hero_can_light_a_watcher() {
+    let (mut world, watcher) = a_watcher_and_its_lighter();
+    let hero = world.seats[0].unit.unwrap();
+    world.put_modifier(
+        hero,
+        crate::game::Modifier::new(
+            ModifierKind::Control {
+                control: bota_core::Control::Silence,
+                effect: bota_proto::EffectId::SILENCED,
+            },
+            None,
+            None,
+            Some(90),
+        ),
+    );
+    assert!(world.silenced(hero));
+    assert!(light(&mut world, 0, watcher));
+    assert_eq!(lit_for(&world, watcher), Some(Team::Radiant));
+}

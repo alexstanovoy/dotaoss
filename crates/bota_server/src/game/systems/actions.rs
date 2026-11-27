@@ -774,9 +774,7 @@ impl World {
                     cast_gain
                 };
                 let oo_in_duel = self.can_cast_overwhelming_odds_in_duel(entity, ab_id);
-                let silenced = self.silenced(entity)
-                    && ability_def(ab_id).is_none_or(|d| !d.cast_while_silenced)
-                    && !oo_in_duel;
+                let silenced = !oo_in_duel && self.cast_silence_blocks(entity, ab_id);
                 let interrupt_channel = self.feared(entity)
                     || (self.taunted(entity) && !oo_in_duel)
                     || self.hexed(entity);

@@ -109,6 +109,12 @@ impl World {
 
     /// Switches the kind of ward the Ward Dispenser in a slot plants next.
     pub fn switch_ward(&mut self, user: Entity, slot: usize) {
+        if !self
+            .action_control(user)
+            .allows(bota_core::control::Act::Item)
+        {
+            return;
+        }
         if let Some(held) = self
             .inventory
             .get_mut(user)

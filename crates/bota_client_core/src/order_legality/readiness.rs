@@ -1,10 +1,9 @@
 use super::{UnknownReason, Verdict};
+use bota_core::control::{Act, observed_control};
 use bota_core::{
     CastConditions, ItemDef, ModFlags, cast_refusal, item_def, projected_order_controls,
 };
-use bota_proto::{
-    AbilityId, AbilityView, EffectId, ItemSlot, ItemView, RejectReason, StatusFlags, UnitView,
-};
+use bota_proto::{AbilityId, AbilityView, EffectId, ItemSlot, ItemView, RejectReason, UnitView};
 
 /// What whole-point wire mana proves about paying a nonnegative cost.
 /// A positive fractional pool is shown as one, so one cannot prove a one-point cost.
@@ -70,14 +69,10 @@ fn hidden_control(unit: &UnitView) -> bool {
         .any(|def| def.hidden_caster_control())
 }
 
-pub(super) fn disabled(unit: &UnitView) -> bool {
-    unit.statuses.bits & (StatusFlags::STUNNED | StatusFlags::FEARED) != 0
-}
-
 /// Admission readiness of an ability, before checking a target. Read from the caster's
 /// own side (or a full view): another side is not told which units are illusions.
-/// A projected root proves refusal for root-sensitive abilities. A possible leash
-/// retains uncertainty when its effect can be present without applying the control.
+/// A visible root or leash can refuse a root-sensitive cast. Effects that may apply
+/// control under conditions the view does not expose can leave readiness unknown.
 /// Channeling and silence do not bar admission. This does not promise an effect will occur.
 pub fn ability_readiness(unit: &UnitView, ability: &AbilityView) -> Verdict {
     ability_readiness_with_scepter(unit, ability, false)
@@ -100,17 +95,16 @@ pub(super) fn ability_readiness_with_scepter(
     };
     let enrage_while_held = ability.id == AbilityId::URSA_ENRAGE
         && (has_blessing || active_items(unit).any(|item| item.id == bota_core::SCEPTER_ITEM));
+    let control = observed_control(unit);
     if let Some(reason) = cast_refusal(
         &effective,
         CastConditions {
             illusion: illusion(unit) && !has_effect(unit, EffectId::VENGEANCE_HYBRID),
             level: ability.level,
             cooldown: ability.cooldown_left,
-            held: unit.statuses.bits & StatusFlags::STUNNED != 0
-                && !enrage_while_held
-                && !self_petrified_smash(unit, ability),
-            feared: unit.statuses.bits & StatusFlags::FEARED != 0,
-            rooted: unit.statuses.bits & StatusFlags::ROOTED != 0,
+            held: control.held && !enrage_while_held && !self_petrified_smash(unit, ability),
+            feared: control.feared || control.taunted,
+            rooted: control.rooted || control.leashed,
         },
     ) {
         return Verdict::Illegal(reason);
@@ -158,9 +152,9 @@ pub(super) fn item_ready(unit: &UnitView, slot: ItemSlot, item: &ItemView, gives
         return Verdict::Unknown(UnknownReason::MalformedView);
     }
     let resources = item_resource_check(item, mana_for_costs(unit), gives);
-    if disabled(unit)
-        || (def.behavior.has(bota_core::Behavior::ROOT_DISABLES)
-            && unit.statuses.bits & StatusFlags::ROOTED != 0)
+    let control = observed_control(unit);
+    if !control.allows(Act::Item)
+        || (def.behavior.has(bota_core::Behavior::ROOT_DISABLES) && !control.allows_teleport())
     {
         return resources.and(Verdict::Illegal(RejectReason::Disabled));
     }
@@ -180,7 +174,7 @@ pub(super) fn possible_control(unit: &UnitView, flags: ModFlags) -> bool {
 }
 
 pub(super) fn item_control(unit: &UnitView) -> Verdict {
-    if disabled(unit) {
+    if !observed_control(unit).allows(Act::Item) {
         return Verdict::Illegal(RejectReason::Disabled);
     }
     let flags = ModFlags::MUTED

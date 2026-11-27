@@ -1,7 +1,7 @@
 //! The world: one table per component, and the order a tick runs in.
 
-use crate::engine::Specimen;
 pub use crate::engine::TeardownReason;
+use crate::engine::{Specimen, StateHash};
 use std::collections::VecDeque;
 
 use bota_proto::{CreepTier, HeroId, Inflictor, SlotId, Team, UnitKind, Vec2};
@@ -55,6 +55,12 @@ impl crate::engine::StateHash for RuleOverrides {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[state_hash(ext = 0xED)]
+pub(super) struct AncientFall {
+    pub(super) first: Option<(u32, Team)>,
+}
+
 world_tables! {
     /// Everything a match is made of.
     ///
@@ -79,8 +85,10 @@ world_tables! {
         pub shop_stock: Vec<crate::game::ShopStock> = crate::game::fresh_stock(bota_core::Catalogue::FULL);
         /// The items the match plays with: none past it is sold, given or held.
         pub catalogue: bota_core::Catalogue = bota_core::Catalogue::FULL;
-        /// The completed result; `Team::Neutral` denotes a Map2 draw.
+        /// The completed result; `Team::Neutral` denotes a draw.
         pub winner: Option<Team> = None;
+        /// The first Ancient destroyed on its tick, across separate damage batches.
+        pub(super) ancient_fall: AncientFall = AncientFall::default();
         /// An eligible hero death already claimed First Blood. Shared kills do
         /// not advance an individual kill counter, so counters cannot retain it.
         pub first_blood_claimed: bool = false;

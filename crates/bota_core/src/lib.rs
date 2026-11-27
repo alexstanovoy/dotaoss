@@ -29,6 +29,7 @@ mod cast_rule;
 mod catalogue;
 mod cells;
 mod chance;
+pub mod control;
 pub mod creep_data;
 mod damage;
 mod data;

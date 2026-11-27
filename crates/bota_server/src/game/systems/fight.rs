@@ -200,6 +200,7 @@ impl World {
                     (UnitKind::Tower, Team::Dire) => tower_losses[1] = true,
                     (UnitKind::Barracks, Team::Radiant) => barracks_losses[0] = true,
                     (UnitKind::Barracks, Team::Dire) => barracks_losses[1] = true,
+                    (UnitKind::Ancient, _) => self.record_ancient_fall(side),
                     _ => {}
                 }
             }
@@ -207,6 +208,16 @@ impl World {
         if !neutral_camp_kills.is_empty() {
             self.award_cleared_camps(&neutral_camp_kills);
         }
+        self.finish_falls(tower_losses, barracks_losses, structure_fell, events);
+    }
+
+    fn finish_falls(
+        &mut self,
+        tower_losses: [bool; 2],
+        barracks_losses: [bool; 2],
+        mut structure_fell: bool,
+        events: &mut Vec<Event>,
+    ) {
         for (index, side) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
             // Announce after the last body is retired, even when several falls settle together.
             let barracks_left = self.entities.iter().any(|entity| {
@@ -236,7 +247,23 @@ impl World {
         }
     }
 
-    /// The Ancient of the side that has just lost a solo mid match, while it stands.
+    /// The first Ancient can decide the match provisionally. A second Ancient lost
+    /// on the same tick replaces that provisional result, even across burial batches.
+    fn record_ancient_fall(&mut self, side: Team) {
+        if side == Team::Neutral {
+            return;
+        }
+        if let Some((tick, first)) = self.ancient_fall.first
+            && tick == self.tick
+        {
+            if first != side {
+                self.winner = Some(Team::Neutral);
+            }
+        } else if self.ancient_fall.first.is_none() {
+            self.ancient_fall.first = Some((self.tick, side));
+        }
+    }
+
     fn ancient_lost_with_map2(&self) -> Option<Entity> {
         if self.map.id != MAP2_ID {
             return None;

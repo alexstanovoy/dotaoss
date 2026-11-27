@@ -891,6 +891,12 @@ impl World {
         {
             return Err(RejectReason::NotCastable);
         }
+        if !self
+            .action_control(hero)
+            .allows(bota_core::control::Act::Item)
+        {
+            return Err(RejectReason::Disabled);
+        }
         Ok(())
     }
 

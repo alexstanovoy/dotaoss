@@ -1,5 +1,6 @@
 //! Admission rules that depend on the projected spellbook or target.
 
+use bota_core::control::{Act, observed_control};
 use bota_core::{AbilityDef, TargetTeam, ability_data, ability_def};
 use bota_proto::{
     AbilityId, AbilitySlot, AbilityView, EffectId, HeroUpgrades, RejectReason, StatusFlags,
@@ -21,6 +22,9 @@ pub(super) fn uncertain_book_slot(body: &UnitView, slot: AbilitySlot, shown: Abi
 }
 
 pub(super) fn toggle_auto(body: &UnitView, slot: AbilitySlot) -> Verdict {
+    if !observed_control(body).allows(Act::Toggle) {
+        return Verdict::Illegal(RejectReason::Disabled);
+    }
     let Some(ability) = body.abilities.get(usize::from(slot.0)) else {
         return Verdict::Illegal(RejectReason::EmptySlot);
     };

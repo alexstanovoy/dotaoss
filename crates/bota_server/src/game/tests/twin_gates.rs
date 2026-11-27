@@ -1026,6 +1026,44 @@ fn manta_and_mirror_image_illusions_cannot_channel_twin_gate() {
 }
 
 #[test]
+fn silence_allows_a_gate_channel_and_leash_interrupts_it() {
+    let mut world = gates_match(&[Team::Radiant]);
+    let caster = hero(&world, 0);
+    before_gate(&mut world, caster, 1);
+    let gate = gate(&world, 1);
+    put_on(
+        &mut world,
+        caster,
+        ModifierKind::Control {
+            control: bota_core::Control::Silence,
+            effect: EffectId::SILENCED,
+        },
+        WARP_CHANNEL_TICKS + 30,
+    );
+    assert_eq!(intake(&world, 0, None, &click(gate)), Ok(()));
+    order(&mut world, 0, None, click(gate), false);
+    until_channelling(&mut world, caster);
+    put_on(
+        &mut world,
+        caster,
+        ModifierKind::StatMod {
+            effect: EffectId::POUNCE_LEASH,
+            dispel: bota_core::Dispel::No,
+            stackable: false,
+            delta: bota_core::StatDelta::ZERO,
+            flags: bota_core::ModFlags::LEASHED,
+        },
+        WARP_CHANNEL_TICKS,
+    );
+    world.step();
+    assert!(!world.is_channelling(caster));
+    assert_eq!(
+        intake(&world, 0, None, &click(gate)),
+        Err(RejectReason::Disabled)
+    );
+}
+
+#[test]
 fn twin_gate_requires_an_active_warp_and_preserves_incoming_projectiles() {
     let mut world = gates_match(&[Team::Radiant, Team::Dire]);
     let caster = hero(&world, 0);

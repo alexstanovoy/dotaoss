@@ -6,11 +6,74 @@
 //! Glyph, the Scan, a buyback) stays the player's own, whatever it names; a cheat is the
 //! player's to give (its authority is the giver's seat) and lands on the hero it is aimed at.
 
-use bota_proto::{EntityId, Order, SlotId};
+use bota_core::ability_def;
+use bota_core::control::ActionControl;
+use bota_proto::{AbilityId, EntityId, Order, SlotId};
 
-use crate::game::{World, wire_id};
+use crate::game::{Entity, World, wire_id};
 
 impl World {
+    pub(crate) fn action_control(&self, unit: crate::game::Entity) -> ActionControl {
+        ActionControl {
+            dead: !self.alive(unit),
+            held: self.held(unit),
+            feared: self.feared(unit),
+            taunted: self.taunted(unit),
+            hexed: self.hexed(unit),
+            rooted: self.rooted(unit),
+            leashed: self.leashed(unit),
+            disarmed: self.disarmed(unit),
+            silenced: self.silenced(unit),
+            muted: self.muted(unit),
+        }
+    }
+
+    pub(super) fn cast_silence_blocks(&self, unit: Entity, id: AbilityId) -> bool {
+        self.silenced(unit)
+            && !Self::is_map_interaction(id)
+            && ability_def(id).is_none_or(|def| !def.cast_while_silenced)
+    }
+
+    fn is_map_interaction(id: AbilityId) -> bool {
+        matches!(
+            id,
+            AbilityId::CAPTURE | AbilityId::LAMP_USE | AbilityId::TWIN_GATE_WARP
+        )
+    }
+
+    pub(super) fn cast_control_allows(
+        &self,
+        unit: Entity,
+        id: AbilityId,
+        def: &bota_core::AbilityDef,
+    ) -> bool {
+        use bota_core::control::Act;
+        let mut control = self.action_control(unit);
+        if Self::is_map_interaction(id) {
+            return control.allows(Act::Interact);
+        }
+        if def.cast_while_stunned {
+            control.held = false;
+            control.feared = false;
+        }
+        if self.can_cast_overwhelming_odds_in_duel(unit, id) {
+            control.taunted = false;
+            control.muted = false;
+            control.silenced = false;
+        }
+        if def.cast_while_silenced {
+            control.silenced = false;
+        }
+        if (id == AbilityId::URSA_ENRAGE && self.has_scepter(unit))
+            || self.can_cast_refraction_while_disabled(unit, id)
+            || self.can_cast_battle_trance_while_stunned(unit) && id == AbilityId::BATTLE_TRANCE
+            || self.can_smash_while_petrified(unit, id)
+        {
+            control.held = false;
+        }
+        control.allows(Act::Cast)
+    }
+
     pub(super) fn controlling_hero(
         &self,
         unit: crate::game::Entity,

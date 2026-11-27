@@ -1,5 +1,6 @@
 //! The surface a match runs a world through: what the game loop asks of it.
 
+use bota_core::control::{Act, ActionControl};
 use bota_core::order_halts as is_halt;
 use bota_core::{AllyUse, ItemDef, clamp_to_map, hero_start_for_slot, item_def, map_of, rules};
 use bota_proto::{Aim, MatchStats, Order, RejectReason, SlotId, SlotStats, Target, Team};
@@ -196,7 +197,12 @@ impl World {
             return;
         }
         if self.for_dead_hero(cmd.slot, cmd.unit) {
-            self.take_order_while_down(cmd.slot, cmd.order, events);
+            let order = self
+                .seat(cmd.slot)
+                .and_then(|seat| self.order_while_down(seat, &cmd.order, from_view).ok());
+            if let Some(order) = order {
+                self.take_order_while_down(cmd.slot, order, events);
+            }
             return;
         }
         let Some(unit) = self.driven_by(cmd.slot, cmd.unit) else {
@@ -709,7 +715,12 @@ impl World {
             return Ok(order);
         }
         let seat = self.acting_seat(slot, named, &order);
-        let Some(unit) = self.driven_by(seat, named) else {
+        let unit = if self.for_dead_hero(seat, named) && Act::of(&order) == Act::Learn {
+            self.seat(seat).and_then(|seat| seat.unit)
+        } else {
+            self.driven_by(seat, named)
+        };
+        let Some(unit) = unit else {
             return Ok(order);
         };
         self.map_ability_order(unit, order, true)
@@ -795,7 +806,8 @@ impl World {
             return Err(RejectReason::HeroDead);
         };
         if self.for_dead_hero(slot, named) {
-            return self.check_while_down(seat, order);
+            let resolved = self.order_while_down(seat, order, from_view)?;
+            return self.check_while_down(seat, &resolved);
         }
         // A named unit has to be one this seat drives; naming nobody means
         // its hero.
@@ -830,51 +842,19 @@ impl World {
         } else {
             order
         };
-        let oo_in_duel = matches!(
-            order,
-            Order::Cast { slot, .. }
-                if self.can_cast_overwhelming_odds_in_duel(unit, self.ability_in(unit, *slot))
-        );
-        let consume_in_infest = matches!(
-            order,
-            Order::Cast { slot, .. }
-                if self.ability_in(unit, *slot) == bota_proto::AbilityId::CONSUME
-                    && self.is_infesting(unit)
-        );
-        if matches!(
-            order,
-            Order::Move { .. }
-                | Order::MoveDirection { .. }
-                | Order::Attack { .. }
-                | Order::Cast { .. }
-                | Order::Use { .. }
-                | Order::Put { .. }
-                | Order::Take { .. }
-        ) && (self.astral_spirit_busy(unit)
-            || (self.taunted(unit) && !oo_in_duel)
-            || (self.is_swallowed(unit) && !self.swallowed_can_exit(unit))
-            || (self.is_infesting(unit) && !consume_in_infest))
-        {
-            return Err(RejectReason::Disabled);
-        }
+        self.check_live_order(unit, seat, order)
+    }
+
+    fn check_live_order(
+        &self,
+        unit: Entity,
+        seat: &Seat,
+        order: &Order,
+    ) -> Result<(), RejectReason> {
+        self.check_body_command(unit, order)?;
         match order {
             Order::Move { target } | Order::Attack { target } => {
-                if matches!(target, Target::Vector { .. } | Target::VectorUnit { .. }) {
-                    return Err(RejectReason::WrongTargetKind);
-                }
-                // Pointing an attack at one of your own is an order like any
-                // other: what it cannot do is land, and that is settled when
-                // targets are chosen.
-                if let Target::Unit(named) = target {
-                    self.seen_by(seat, *named)?;
-                    // An order at a map objective casts its hidden ability, as
-                    // Dota turns the click into one: it is taken on a cast's
-                    // terms.
-                    if let Some(slot) = self.interaction_at(unit, *named) {
-                        return self.check_interaction(unit, seat, slot, target);
-                    }
-                }
-                Ok(())
+                self.check_navigation(unit, seat, target)
             }
             Order::Cast { slot, target } => self.check_cast(unit, seat, *slot, target),
             Order::Buy { item } => self.check_buy(seat, *item),
@@ -901,6 +881,31 @@ impl World {
                 .map_or(Ok(()), Err),
             Order::Use { slot, target } => self.check_use(unit, seat, usize::from(slot.0), target),
             Order::ConsumeEdda { slot } => self.check_consume_edda(unit, usize::from(slot.0)),
+            _ if Act::of(order) == Act::Learn => self.check_learning(unit, order),
+            _ => Ok(()),
+        }
+    }
+
+    fn check_navigation(
+        &self,
+        unit: Entity,
+        seat: &Seat,
+        target: &Target,
+    ) -> Result<(), RejectReason> {
+        if matches!(target, Target::Vector { .. } | Target::VectorUnit { .. }) {
+            return Err(RejectReason::WrongTargetKind);
+        }
+        if let Target::Unit(named) = *target {
+            self.seen_by(seat, named)?;
+            if let Some(slot) = self.interaction_at(unit, named) {
+                return self.check_interaction(unit, seat, slot, target);
+            }
+        }
+        Ok(())
+    }
+
+    fn check_learning(&self, unit: Entity, order: &Order) -> Result<(), RejectReason> {
+        match order {
             Order::Learn { slot } if self.drafted_kits.enabled => {
                 let level = self.level.get(unit).map_or(1, |level| level.0);
                 bota_core::learning_refusal(
@@ -917,6 +922,38 @@ impl World {
             }
             _ => Ok(()),
         }
+    }
+
+    fn check_body_command(&self, unit: Entity, order: &Order) -> Result<(), RejectReason> {
+        let oo_in_duel = matches!(
+            order,
+            Order::Cast { slot, .. }
+                if self.can_cast_overwhelming_odds_in_duel(unit, self.ability_in(unit, *slot))
+        );
+        let consume_in_infest = matches!(
+            order,
+            Order::Cast { slot, .. }
+                if self.ability_in(unit, *slot) == bota_proto::AbilityId::CONSUME
+                    && self.is_infesting(unit)
+        );
+        let action = Act::of(order);
+        let taunt = ActionControl {
+            taunted: self.taunted(unit) && !oo_in_duel,
+            ..ActionControl::default()
+        };
+        if !taunt.allows(action) {
+            return Err(RejectReason::Disabled);
+        }
+        if matches!(
+            action,
+            Act::Walk | Act::Attack | Act::Cast | Act::Item | Act::Transfer
+        ) && (self.astral_spirit_busy(unit)
+            || (self.is_swallowed(unit) && !self.swallowed_can_exit(unit))
+            || (self.is_infesting(unit) && !consume_in_infest))
+        {
+            return Err(RejectReason::Disabled);
+        }
+        Ok(())
     }
 
     /// Whether a seat may issue an order, queued or not: as
@@ -1096,6 +1133,14 @@ impl World {
     ) -> Result<(), RejectReason> {
         let ability = self.slot_ability(unit, slot)?;
         let def = bota_core::ability_def(ability.id).ok_or(RejectReason::EmptySlot)?;
+        let control = self.action_control(unit);
+        if !control.allows(Act::Interact)
+            || ((ability.id == bota_proto::AbilityId::TWIN_GATE_WARP
+                || slot == crate::game::FIENDS_GATE_SLOT)
+                && !control.allows_teleport())
+        {
+            return Err(RejectReason::Disabled);
+        }
         if slot == crate::game::FIENDS_GATE_SLOT {
             return self.cast_blocked(unit, ability, def).map_or(Ok(()), Err);
         }
@@ -1398,7 +1443,11 @@ impl World {
             .inventory
             .get(unit)
             .and_then(|bag| bag.slot(at).copied().flatten());
-        bota_core::switch_refusal(at, held.map(|held| held.id))
+        bota_core::switch_refusal(at, held.map(|held| held.id))?;
+        self.action_control(unit)
+            .allows(Act::Item)
+            .then_some(())
+            .ok_or(RejectReason::Disabled)
     }
 
     /// Whether a seat may sell or mark what one of its slots holds. Away
@@ -1445,7 +1494,41 @@ impl World {
                 self.lock_refusal(hero, seat, usize::from(slot.0))
             }
             Order::Cheat { cheat } => self.check_cheat(seat.slot, None, cheat),
+            Order::Learn { slot } => {
+                let unit = seat.unit.ok_or(RejectReason::HeroDead)?;
+                bota_core::learning_refusal(
+                    self.abilities
+                        .get(unit)
+                        .is_some_and(|book| book.can_raise(usize::from(slot.0), seat.level)),
+                )
+            }
+            _ if Act::of(order) == Act::Learn => {
+                self.check_learning(seat.unit.ok_or(RejectReason::HeroDead)?, order)
+            }
             _ => Err(RejectReason::HeroDead),
+        }
+    }
+
+    fn order_while_down(
+        &self,
+        seat: &Seat,
+        order: &Order,
+        from_view: bool,
+    ) -> Result<Order, RejectReason> {
+        if !(ActionControl {
+            dead: true,
+            ..ActionControl::default()
+        })
+        .allows(Act::of(order))
+        {
+            return Err(RejectReason::HeroDead);
+        }
+        if from_view && Act::of(order) == Act::Learn {
+            let unit = seat.unit.ok_or(RejectReason::HeroDead)?;
+            self.map_ability_order(unit, *order, true)
+                .ok_or(RejectReason::EmptySlot)
+        } else {
+            Ok(*order)
         }
     }
 
@@ -1523,9 +1606,6 @@ impl World {
         if !bota_core::can_use_item_slot(at, def) {
             return Err(RejectReason::WrongTargetKind);
         }
-        if self.muted(unit) {
-            return Err(RejectReason::Disabled);
-        }
         // Alchemist Greevil's Greed Scepter Synth: Aghanim's Scepter can be targeted onto an
         // allied hero who doesn't already hold Scepter Blessing.
         if stack.id == bota_core::SCEPTER_ITEM
@@ -1533,19 +1613,61 @@ impl World {
         {
             let mark = self.seen_by(seat, *id)?;
             if self.can_gift_scepter(unit, mark) {
-                if self.held(unit) || self.feared(unit) || self.taunted(unit) {
+                if !self.action_control(unit).allows(Act::Item) {
                     return Err(RejectReason::Disabled);
                 }
                 return Ok(());
             }
         }
-        let aim = self.usable(unit, &stack, def)?;
+        self.check_item_use(unit, seat, &stack, def, target)
+    }
+
+    fn check_item_use(
+        &self,
+        unit: Entity,
+        seat: &Seat,
+        stack: &crate::game::ItemStack,
+        def: &ItemDef,
+        target: &Target,
+    ) -> Result<(), RejectReason> {
+        let aim = self.usable(unit, stack, def)?;
         // What is given away waits for nothing and costs nothing; what lands on an ally is a use.
         let ally = self.ally_use_on(unit, def, target);
         let gives = ally.is_some_and(|ally| matches!(ally, AllyUse::Give { .. }));
-        self.ready(unit, &stack, def, gives)?;
-        // Unit-targeted mends without AllyUse (Polliwog Charm) accept only living allied
-        // combatants (heroes and creeps — never enemies, buildings/towers, wards, or couriers).
+        self.ready(unit, stack, def, gives)?;
+        self.check_item_target(unit, seat, def, target, aim, ally)?;
+        if !gives && self.short_of_mana_for(unit, stack.id) {
+            return Err(RejectReason::NotEnoughMana);
+        }
+        // A channel is no bar: the order breaks it off, as in Dota.
+        let control = self.action_control(unit);
+        if !control.allows(Act::Item)
+            || (def.behavior.has(bota_core::Behavior::ROOT_DISABLES) && !control.allows_teleport())
+        {
+            return Err(RejectReason::Disabled);
+        }
+        if def.mana_deficit && !self.can_replenish_mana(unit, *target) {
+            return Err(RejectReason::NotReady);
+        }
+        if aim == bota_proto::Aim::Building
+            && def
+                .scroll()
+                .is_none_or(|scroll| self.scroll_destination(unit, *target, scroll).is_none())
+        {
+            return Err(RejectReason::WrongTargetKind);
+        }
+        Ok(())
+    }
+
+    fn check_item_target(
+        &self,
+        unit: Entity,
+        seat: &Seat,
+        def: &ItemDef,
+        target: &Target,
+        aim: Aim,
+        ally: Option<AllyUse>,
+    ) -> Result<(), RejectReason> {
         let allied_mend = def.is_allied_unit_mend();
         // What the side cannot see is refused as a dead target, whatever it is aimed for.
         if (ally.is_some() || allied_mend)
@@ -1556,7 +1678,7 @@ impl World {
         // An item aimed at a unit with AllyUse already takes any unit (and does nothing for one
         // that is not an ally); an allied-only unit mend checks living allied combatants; one that
         // is aimed at nothing or the ground takes an ally as a different use.
-        let aimed = if stack.id == bota_proto::ItemId::CHAINMAIL {
+        let aimed = if def.id == bota_proto::ItemId::CHAINMAIL {
             *target == Target::Unit(wire_id(unit))
         } else if allied_mend {
             matches!(target, Target::Unit(id) if self.takes_allied_mend(seat, *id))
@@ -1578,28 +1700,6 @@ impl World {
             {
                 return Err(RejectReason::WrongTargetKind);
             }
-        }
-        if !gives && self.short_of_mana_for(unit, stack.id) {
-            return Err(RejectReason::NotEnoughMana);
-        }
-        // A channel is no bar: the order breaks it off, as in Dota.
-        if self.held(unit)
-            || self.feared(unit)
-            || self.taunted(unit)
-            || (def.behavior.has(bota_core::Behavior::ROOT_DISABLES)
-                && (self.rooted(unit) || self.leashed(unit)))
-        {
-            return Err(RejectReason::Disabled);
-        }
-        if def.mana_deficit && !self.can_replenish_mana(unit, *target) {
-            return Err(RejectReason::NotReady);
-        }
-        if aim == bota_proto::Aim::Building
-            && def
-                .scroll()
-                .is_none_or(|scroll| self.scroll_destination(unit, *target, scroll).is_none())
-        {
-            return Err(RejectReason::WrongTargetKind);
         }
         Ok(())
     }

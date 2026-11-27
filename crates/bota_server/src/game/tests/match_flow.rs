@@ -35,7 +35,7 @@ fn a_fallen_ancient_ends_the_match() {
 }
 
 #[test]
-fn simultaneous_ancient_deaths_preserve_the_first_terminal_result() {
+fn a_batch_with_both_ancient_deaths_is_a_draw() {
     let mut world = World::new();
     let radiant = world.spawn_unit(
         ancient_of(Team::Radiant),
@@ -52,7 +52,7 @@ fn simultaneous_ancient_deaths_preserve_the_first_terminal_result() {
 
     world.bury(vec![(radiant, None), (dire, None)], &mut events);
 
-    assert_eq!(world.victor(), Some(Team::Dire));
+    assert_eq!(world.victor(), Some(Team::Neutral));
 }
 
 #[test]
@@ -218,26 +218,24 @@ fn a_hero_kill_pays_dotas_bounty_first_blood_and_assist_gold() {
 
 /// 7.42: "Passive gold per minute no longer scales over game time".
 #[test]
-fn passive_gold_stays_at_ninety_a_minute_after_the_horn() {
+fn passive_gold_accrues_at_349_gold_per_240_seconds_after_the_horn() {
     let cfg = config();
     let mut world = World::for_match(&cfg, cfg.rng());
     let start = world.seats[0].gold;
     let horn = world.schedule().horn;
     run(&mut world, horn);
     assert_eq!(world.seats[0].gold, start, "nothing before or on the horn");
-    run(&mut world, 19);
+    run(&mut world, 20);
     assert_eq!(
         world.seats[0].gold, start,
         "nothing before the first gold tick"
     );
     world.step();
     assert_eq!(world.seats[0].gold, start + 1, "first gold tick");
-    let minute = 60 * rules::TICKS_PER_SECOND;
-    assert_eq!(
-        passive_gold_by(13 * minute) - passive_gold_by(12 * minute),
-        90
-    );
-    assert_eq!(passive_gold_by(15 * minute), 15 * 90);
+    let window = 120 * rules::TICKS_PER_SECOND;
+    assert_eq!(passive_gold_by(window), 174);
+    assert_eq!(passive_gold_by(2 * window) - passive_gold_by(window), 175);
+    assert_eq!(passive_gold_by(2 * window), 349);
 }
 
 #[test]
@@ -1104,7 +1102,7 @@ fn the_starting_purse_is_unreliable_and_passive_gold_is_reliable() {
         assert_eq!(seat.unreliable_gold(), 600);
     }
     let hero = world.seats[0].unit.unwrap();
-    world.tick = world.schedule().horn + 19;
+    world.tick = world.schedule().horn + 20;
     world.bury(vec![(hero, None)], &mut Vec::new());
     let before: Vec<_> = world
         .seats
@@ -1715,5 +1713,28 @@ fn scepter_synthesis_persists_through_death_and_aegis() {
             bota_proto::EffectId::ALCHEMIST_SCEPTER_SYNTH,
             aegis
         ));
+    }
+}
+
+#[test]
+fn both_ancients_falling_on_one_tick_draw_in_either_order() {
+    for order in [[Team::Radiant, Team::Dire], [Team::Dire, Team::Radiant]] {
+        let mut world = World::new();
+        let ancients = order.map(|side| {
+            let point = bota_core::fountain_pos(world.map, side);
+            world.spawn_building(
+                bota_core::ancient_of(side),
+                side,
+                point,
+                crate::game::Place::Ancient,
+            )
+        });
+        world.settle();
+        let mut events = Vec::new();
+        for ancient in ancients {
+            world.health.get_mut(ancient).unwrap().hp = Fixed::ZERO;
+            world.bury(vec![(ancient, None)], &mut events);
+        }
+        assert_eq!(world.winner, Some(Team::Neutral), "{order:?}");
     }
 }

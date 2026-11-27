@@ -534,18 +534,24 @@ fn each_shown_is_nameable(world: &World) {
 #[test]
 #[ignore = "records pins"]
 fn print_pins() {
-    for pinned in &PINS {
-        let (checkpoints, last) = replay(pinned, match_ticks(pinned.map));
-        println!(
-            "map {} seed {} last {:#018x}",
-            pinned.map.0,
-            pinned.seed,
-            last.unwrap_or(0)
-        );
-        for (tick, world, stream) in checkpoints {
-            println!("({tick}, {world:#018x}, {stream:#018x}),");
+    std::thread::scope(|scope| {
+        let records: Vec<_> = PINS
+            .iter()
+            .map(|pinned| scope.spawn(move || replay(pinned, match_ticks(pinned.map))))
+            .collect();
+        for (pinned, record) in PINS.iter().zip(records) {
+            let (checkpoints, last) = record.join().expect("pinned replay");
+            println!(
+                "map {} seed {} last {:#018x}",
+                pinned.map.0,
+                pinned.seed,
+                last.unwrap_or(0)
+            );
+            for (tick, world, stream) in checkpoints {
+                println!("({tick}, {world:#018x}, {stream:#018x}),");
+            }
         }
-    }
+    });
 }
 
 /// What a side is told must never change what the simulation does: driven
@@ -570,50 +576,52 @@ fn what_the_sides_are_shown_never_changes_the_simulation() {
 const BLIND_PINS: [&[(u32, u64)]; 7] = [
     &[
         (1500, 0x7481_58cd_59c7_2f46),
-        (3000, 0x3dfc_c162_7669_a197),
-        (4500, 0x8a3a_bfc3_06e4_1ef5),
-        (6000, 0xb8ac_534b_9ab7_eff4),
+        (3000, 0xc58e_74c3_bf42_ac72),
+        (4500, 0x5ab5_d65a_fb69_574a),
+        (6000, 0x16f9_6cba_25f7_7571),
     ],
     &[
         (1500, 0x46b5_271b_df91_7eef),
-        (3000, 0x82bb_8aa2_9f93_58ae),
-        (4500, 0x2193_3982_6c90_2c5a),
-        (6000, 0xe3f0_aa5e_0571_4d8e),
+        (3000, 0xad60_c679_2483_b43e),
+        (4500, 0xf2fa_b9ab_483d_4b30),
+        (6000, 0xeb4e_cd65_fd5c_bb2c),
     ],
     &[
-        (1500, 0x1722_ee4d_7e84_a21b),
-        (3000, 0xae8c_1986_414a_0afe),
-        (4500, 0x8cb6_d6b8_e92f_ba55),
-        (6000, 0x7a6e_70fa_5766_e8e0),
+        (1500, 0xbd80_d651_b1d9_03f5),
+        (3000, 0x7e0d_c5f9_a09e_030e),
+        (4500, 0x51f7_bd27_3109_455c),
+        (6000, 0xadae_a669_037d_8b70),
     ],
     &[
-        (1500, 0x7aa8_1b13_dd6f_5f38),
-        (3000, 0x75d1_34c5_a61f_c97e),
-        (4500, 0x8933_107d_860b_ea67),
-        (6000, 0xab4e_6cd9_edcd_e9af),
+        (1500, 0x5986_dc5a_99d9_af1a),
+        (3000, 0x19a1_eefe_6f31_6726),
+        (4500, 0xdf84_fb85_e42f_d70b),
+        (6000, 0xbe33_087e_b321_a3e9),
     ],
     &[
-        (1500, 0xeeda_14c0_d70f_f4d4),
-        (3000, 0x7654_6d87_3d03_e227),
-        (4500, 0x0ce9_83e6_8d56_5ddc),
-        (6000, 0xb588_bae3_6e1a_c6d6),
+        (1500, 0x5903_1af9_633d_0fb8),
+        (3000, 0x76da_4db6_8a95_9455),
+        (4500, 0xc905_bb9e_3113_c825),
+        (6000, 0xbc07_266c_7aef_6e86),
     ],
     &[
-        (1500, 0x55e3_c704_277c_a215),
-        (3000, 0x0658_8a8e_1639_ad54),
-        (4500, 0x23ab_3409_8a9f_7d94),
-        (6000, 0xdf75_61c2_d095_73d7),
+        (1500, 0x823d_a2fa_618f_e7d9),
+        (3000, 0xbdf3_5589_4963_c5cc),
+        (4500, 0xc810_c720_6e53_54f0),
+        (6000, 0x53f3_af39_7c0d_c26d),
     ],
     &[
-        (1500, 0xe655_b422_a2fb_b914),
-        (3000, 0x3ddd_a472_0f40_da66),
-        (4500, 0x808e_3318_213b_8122),
-        (6000, 0xcd75_c2d7_50b6_4168),
+        (1500, 0x66cf_16f4_81f9_3284),
+        (3000, 0xe5ee_9810_7b50_533e),
+        (4500, 0xd35b_0322_079f_3cd3),
+        (6000, 0xd326_7cd3_c59b_41a2),
     ],
 ];
 
-/// Every pinned match, recorded from the simulation as it stood when the
-/// contract was laid.
+/// D5 re-pin for Q32.16 mitigation, fractional class scaling on structure hits, and
+/// a single ceiling after mitigation. Typed barriers, Aeon Disk's proc floor,
+/// reactive hits, validated relocations, and the 349/7200 gold clock also change
+/// the simulation. Same-tick Ancient falls resolve as a draw.
 const PINS: [Pinned; 7] = [
     Pinned {
         map: MapId(0),
@@ -621,19 +629,19 @@ const PINS: [Pinned; 7] = [
         heroes: &[1, 0, 1, 1],
         checkpoints: &[
             (1500, 0x3144_ee22_5e96_1aba, 0x4119_a519_650e_a2d4),
-            (3000, 0x6c2e_8ef0_7368_4fb2, 0xc8b6_c5dd_92ba_2123),
-            (4500, 0xcaa4_aafe_9b9c_8136, 0x20f5_3d10_cf1a_75b5),
-            (6000, 0x8342_e30e_30e8_e209, 0x9db8_4335_cb74_5d53),
-            (7500, 0x548a_d579_d53a_685e, 0xdcbd_a994_8f54_3c58),
-            (9000, 0x67a0_2815_f4f7_eb08, 0xb5f9_02ee_8455_0b71),
-            (10500, 0x0af5_d2aa_2592_750b, 0xb12b_a92a_0274_60b2),
-            (12000, 0x7ea1_44c6_2912_cce6, 0xed4d_8d72_2123_b77d),
-            (13500, 0x926a_2a42_e07e_1222, 0x5238_7aec_4c10_00b2),
-            (15000, 0x15a2_ae56_fbc2_d73d, 0x9de4_2091_c2c8_e143),
-            (16500, 0x4990_88b8_5943_233b, 0x3787_096c_111f_8c6d),
-            (18000, 0x10e3_9f2b_3950_b4ce, 0xf814_06b6_92f5_9deb),
+            (3000, 0xd78b_1918_d8ec_4596, 0xbf5c_28f2_f571_9ed5),
+            (4500, 0x1213_9f98_0649_1f10, 0xa3bd_a5aa_0af5_6616),
+            (6000, 0x4df9_0656_06af_ca2d, 0x1d81_0c3b_052b_3dce),
+            (7500, 0x0bca_159b_f03c_be93, 0x753d_63c8_a7fd_7f66),
+            (9000, 0x7773_1208_38e6_1a04, 0x8d0f_8064_01d2_25ef),
+            (10500, 0xd58e_715d_2c72_905a, 0x1a44_5a90_f9ed_690b),
+            (12000, 0x6f57_75f2_d1af_4aa5, 0x1517_1ebe_bde8_e1a4),
+            (13500, 0xe06d_71bd_025a_ecc9, 0x0be7_7bde_589e_1aef),
+            (15000, 0xa3a3_b70f_55a1_3b3b, 0x2df6_21a8_58fe_fd83),
+            (16500, 0xf279_c2cc_aa65_3ecc, 0xc20c_3c38_f463_a56f),
+            (18000, 0x970b_c408_f4de_8243, 0x90b3_4e52_d080_10b0),
         ],
-        last: 0x6f72_e01c_b25f_d381,
+        last: 0x22d0_e0bd_1d03_db04,
     },
     Pinned {
         map: MapId(0),
@@ -641,100 +649,100 @@ const PINS: [Pinned; 7] = [
         heroes: &[1, 0, 1, 1],
         checkpoints: &[
             (1500, 0xf20c_1215_dda4_b9f0, 0xebb6_dc68_a9d6_538b),
-            (3000, 0x667c_b8e6_4680_631a, 0xd1db_81a8_bb24_047f),
-            (4500, 0xddae_f467_54fb_d73b, 0x9162_29d7_f22d_de22),
-            (6000, 0xa618_d0b3_3bd1_cd99, 0x87c4_031d_e78d_f6ec),
-            (7500, 0x5c3d_7fcb_daa6_6cd7, 0x7c64_745e_343e_bc32),
-            (9000, 0xcc64_6d2f_565a_915f, 0x3ee1_72ee_11a0_5a10),
-            (10500, 0xaf2d_817d_a69d_65d8, 0xdd83_caef_9e26_3c64),
-            (12000, 0x772d_4ed7_0e25_f0a2, 0xc535_8123_04ae_179c),
-            (13500, 0x2323_f6d3_165e_37d8, 0xecf2_e173_11d6_953b),
-            (15000, 0x169c_ba92_60b2_010d, 0x1a70_a3c8_4454_97e7),
-            (16500, 0xd6b4_dcda_8055_1587, 0x5a9e_7628_2337_c8df),
-            (18000, 0x7031_b9aa_7f46_ddbb, 0x27ee_5ddb_1faa_70e3),
+            (3000, 0x7921_85f1_11c8_f0b0, 0xb54b_a1a3_4704_791e),
+            (4500, 0xa613_f7a2_a907_ad49, 0x2b8b_cedd_dc65_29bc),
+            (6000, 0xcc18_4b0c_26af_e967, 0x7d67_2ebc_4fd9_ab96),
+            (7500, 0xc301_3e04_0b22_1c51, 0xee40_3e6f_cae6_89ea),
+            (9000, 0x92fd_aa97_5e48_3e23, 0xf365_ad0a_11fc_8f2a),
+            (10500, 0x185a_2bf5_45b7_0966, 0x5843_ede9_2170_ca2c),
+            (12000, 0x16fd_4fe3_8ae3_dec4, 0x5b87_194e_edca_a4f6),
+            (13500, 0x0df6_a008_a216_a0ee, 0xe786_1fc0_130e_7cee),
+            (15000, 0x1e25_cb0a_2817_96cb, 0x544b_10e9_828e_c90f),
+            (16500, 0x1541_193a_75f3_4cde, 0x6e2f_4ba1_8136_dbc4),
+            (18000, 0x726a_4554_58c4_0451, 0xc567_09f7_b81b_2fb9),
         ],
-        last: 0xd350_c5bd_67c9_f452,
+        last: 0x2737_53ba_491c_a917,
     },
     Pinned {
         map: MapId(1),
         seed: 3,
         heroes: &[1, 0],
         checkpoints: &[
-            (1500, 0xd55b_b525_5b9f_0c7c, 0x11d5_9100_5586_5803),
-            (3000, 0x25df_29f8_edf7_5a99, 0x63bb_d420_6d1c_a54d),
-            (4500, 0x2ac3_f76b_4e37_4ab4, 0xa73c_ea9c_d0d3_888e),
-            (6000, 0x26fe_5b76_af43_d47f, 0x16df_a719_0333_b2f9),
-            (7500, 0xc5ad_72bc_1a0f_a29e, 0x0c54_261a_17cd_7142),
-            (9000, 0x910b_ad1c_cb53_8729, 0xa464_31a8_1198_1536),
-            (10500, 0xb0e5_e8a3_ba02_db2a, 0x9797_0387_3df1_33a7),
-            (12000, 0x449a_5083_4461_d9bb, 0xdf4e_be55_5b43_4a17),
-            (13500, 0x4242_4dd1_815d_c056, 0xc2e1_d6a6_68ad_013e),
-            (15000, 0xfa78_5423_5d0a_2e7c, 0x4b4e_ebab_394b_f3d5),
-            (16500, 0x4403_87a7_05c6_4b8a, 0xe770_901e_b9a2_ba7e),
-            (18000, 0x299d_81bd_f5d9_08e8, 0x5487_ed5f_f251_a592),
+            (1500, 0xe68e_ad51_2b08_2092, 0xd26c_96ec_58c3_43b1),
+            (3000, 0x5c40_41de_aa33_0fd1, 0xa605_0cf3_f338_3fdf),
+            (4500, 0x3655_468a_ab02_f460, 0x86b7_333d_53a0_fe1e),
+            (6000, 0xfcc0_791b_b226_d8a0, 0x3049_a010_6946_332b),
+            (7500, 0x7ae9_87f1_0146_0ce6, 0xc042_4e57_f9f9_f890),
+            (9000, 0x2c97_2454_4abc_6c76, 0xfa5f_9435_b392_bdf1),
+            (10500, 0xb58e_7f9b_c930_4e44, 0xb560_15c7_5043_3386),
+            (12000, 0x2775_8ce1_4887_cc80, 0xc57b_958a_aca0_56ce),
+            (13500, 0x8d4e_5ed6_c7be_06f0, 0x3f7a_3601_5906_5f3b),
+            (15000, 0xc266_fe80_f698_355a, 0x0877_71a1_bedc_0f02),
+            (16500, 0x6449_502b_3928_6536, 0xdad9_f2f1_df12_7525),
+            (18000, 0xc691_1fbd_7ece_dee0, 0x4d47_414a_c009_950a),
         ],
-        last: 0x5f77_06ad_ce3d_4e66,
+        last: 0xbaf0_565e_8405_4bac,
     },
     Pinned {
         map: MapId(1),
         seed: 4,
         heroes: &[0, 1],
         checkpoints: &[
-            (1500, 0xd885_75ce_be39_1af4, 0x42a6_c8da_7a23_54c0),
-            (3000, 0x887a_6f26_8920_d57a, 0xfb6c_5c0d_18f0_80ff),
-            (4500, 0xb1ef_60f6_f851_f775, 0x9fb6_2700_2ff0_98bd),
-            (6000, 0x6511_529a_a8ec_d673, 0x89b7_717b_7199_2b6a),
-            (7500, 0xfa88_b2ba_8db8_959e, 0x3c61_a05b_9aa0_2c71),
-            (9000, 0x31b2_18d5_efcc_d7eb, 0x866d_0796_be59_200b),
-            (10500, 0x0e93_a96b_b883_59a0, 0x41bc_b974_2db3_7a79),
-            (12000, 0xcd8b_f126_bf44_a2b1, 0x811f_373d_a1fe_9ec9),
-            (13500, 0xc89d_951a_3860_97f1, 0x0bbc_d7f3_8228_e042),
-            (15000, 0x6493_53be_f40b_49bd, 0x4e08_6ca6_4519_cb0d),
-            (16500, 0x4542_105d_cf75_cb5d, 0x483b_f294_4cd8_4cae),
-            (18000, 0x84a3_7a91_1277_9b45, 0xd9c8_0a0d_3fa5_b069),
+            (1500, 0xe51e_bcd6_31e1_eedc, 0x1d66_8d97_dbbb_558e),
+            (3000, 0x1537_ee27_3ec3_ceba, 0x2be9_fa44_ae6e_72cf),
+            (4500, 0xc942_de23_9c97_a261, 0x6bbf_4548_410e_c336),
+            (6000, 0xb694_a208_7841_e293, 0x5e00_0e31_3262_1383),
+            (7500, 0xb3cb_47e2_e57a_97b6, 0xeeaa_df90_a4bd_67c1),
+            (9000, 0xffa2_27e1_83e1_f097, 0x75af_8dbd_efce_63b1),
+            (10500, 0x6561_d308_ac67_3c09, 0xb6a7_48e6_2089_8615),
+            (12000, 0xeec5_c749_88c3_2986, 0x1798_0595_20ca_ad7a),
+            (13500, 0xd9fb_3081_1a99_d6ce, 0xe5aa_3d4d_5464_0dae),
+            (15000, 0x97bd_983d_0149_af4a, 0xb453_5cf9_54d2_c831),
+            (16500, 0x9607_5aa1_5e7b_443d, 0xe305_e1ad_2511_300c),
+            (18000, 0x42bd_7a4c_64eb_f5f1, 0x9353_6294_6ace_1104),
         ],
-        last: 0xe2a6_0cac_42f5_9936,
+        last: 0x1247_3800_b726_ca34,
     },
     Pinned {
         map: MapId(2),
         seed: 5,
         heroes: &[1, 1],
         checkpoints: &[
-            (1500, 0x3ab1_55a1_02eb_562d, 0xc459_8025_2c50_eea4),
-            (3000, 0x864a_0ca9_c101_65b5, 0xc2c7_8647_250d_53d1),
-            (4500, 0x18b1_ca6e_166a_0dc2, 0xd7b6_6e12_6303_320c),
-            (6000, 0x23e9_1d8d_c010_3604, 0x2a50_169d_b206_2236),
-            (7500, 0xacd1_e948_93e5_8cc1, 0x85f1_b129_2332_d9a2),
-            (9000, 0x1a9e_a978_69ee_7118, 0x2804_945b_c745_5077),
+            (1500, 0x6a5f_f4b4_7162_e699, 0xac60_8461_c464_8ffe),
+            (3000, 0x4cae_edc5_0882_248b, 0x8f08_ae4a_fb2c_c429),
+            (4500, 0x1581_5596_ef76_3b99, 0x5209_7d33_c417_d9a6),
+            (6000, 0x333f_b0cc_9ace_31af, 0xf4d6_e66b_8e98_3054),
+            (7500, 0xed69_77c0_27fe_451c, 0xff43_f0fb_c671_ac30),
+            (9000, 0xdf7e_d489_64b8_d771, 0x96ec_eb9a_ca3a_8331),
         ],
-        last: 0x81ec_7c57_a3d4_4a38,
+        last: 0xe805_9ec4_5386_6986,
     },
     Pinned {
         map: MapId(2),
         seed: 6,
         heroes: &[1, 1],
         checkpoints: &[
-            (1500, 0x32bc_5ec9_bfe9_783a, 0x6c19_0c93_9b9c_a00b),
-            (3000, 0xbd54_ea09_5c5b_0508, 0xbb79_739b_41ef_7e8a),
-            (4500, 0x88ec_ac45_ac4d_0722, 0xa67d_c575_5228_ff3e),
-            (6000, 0x9b43_656b_6159_561e, 0x016f_5c9f_f885_f5f0),
-            (7500, 0x4405_70e8_a50d_449b, 0xded8_7e14_65df_6d56),
+            (1500, 0x4c4e_057e_4610_f5de, 0x6ae4_da4c_60ab_a4a7),
+            (3000, 0xf349_ff04_04b9_e18d, 0xbd07_2fb7_16bb_0412),
+            (4500, 0xcdd6_8b3e_eb6b_e734, 0x2c93_a417_dd79_0a14),
+            (6000, 0x0477_a888_b81f_ae5f, 0x531d_0bd1_e7b4_80cc),
+            (7500, 0x9947_5a09_18ae_a274, 0xb97a_354e_65e2_8693),
         ],
-        last: 0x1667_cb42_ffbd_059f,
+        last: 0x3f8e_ce61_9aa1_775b,
     },
     Pinned {
         map: MapId(2),
         seed: 7,
         heroes: &[1, 1],
         checkpoints: &[
-            (1500, 0xb0bf_28ff_ed19_e3db, 0x2abd_acfe_c5de_5706),
-            (3000, 0xfca0_0be3_f9ab_0e26, 0xea00_b39e_fcb7_f891),
-            (4500, 0xa851_a670_1b09_7aa4, 0x7090_5cac_274e_049a),
-            (6000, 0x149c_3105_f9c8_b1c7, 0x0963_58f6_dd7e_f7ea),
-            (7500, 0xe5e6_fc3d_3374_c633, 0xd83a_a280_7fd2_3e29),
-            (9000, 0xd2a0_8184_f606_825d, 0x2715_3a30_0d50_ebfe),
-            (10500, 0xa215_6128_c61c_154e, 0xf3fe_2e46_9e6e_8b70),
+            (1500, 0xc857_7ca6_6905_d44b, 0xf388_0feb_3156_df47),
+            (3000, 0xb98d_dfaa_5da2_cc1b, 0x4bde_3357_8676_1e3a),
+            (4500, 0x954a_ce7b_ea33_d26c, 0xd13e_b3fa_a721_187e),
+            (6000, 0xb785_bf00_c2f3_3c6d, 0x6253_673b_6560_ddb1),
+            (7500, 0x214e_13f5_230b_f617, 0x44c8_402b_7b57_a64a),
+            (9000, 0xd10d_c938_d891_b1cf, 0x385a_b261_0b13_bc23),
+            (10500, 0xa7a4_0e3e_055f_229d, 0x5b53_93ce_6c0e_cab0),
         ],
-        last: 0xc731_4edc_fd83_5254,
+        last: 0x9075_f7b8_f2ad_fae6,
     },
 ];

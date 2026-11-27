@@ -296,8 +296,10 @@ impl World {
             abilities: self.abilities.get(hero).map_or_else(Vec::new, |book| {
                 self.visible_ability_slots(hero, book)
                     .into_iter()
-                    .map(|(_, held)| {
-                        let mut view = ability_view(held, false, false, mana_rate, seat.upgrades);
+                    .map(|(index, held)| {
+                        let can_learn = book.can_raise(index, seat.level);
+                        let mut view =
+                            ability_view(held, false, can_learn, mana_rate, seat.upgrades);
                         if held.id == AbilityId::DEAD_SHOT {
                             view.range = self.ability_cast_range(hero, held.id, held.level, false);
                         }
@@ -378,18 +380,18 @@ impl World {
                 if !own && !carried {
                     return None;
                 }
-                let learnable = seat.unit.filter(|unit| own && self.alive(*unit)).map_or(
-                    Talents::default(),
-                    |unit| {
+                let learnable = seat
+                    .unit
+                    .filter(|_| own)
+                    .map_or(Talents::default(), |unit| {
                         (0..TalentSlot::COUNT)
                             .map(TalentSlot)
                             .filter(|slot| self.can_learn_talent(unit, *slot))
                             .fold(Talents::default(), Talents::with)
-                    },
-                );
-                let attribute_bonus_learnable = seat.unit.is_some_and(|unit| {
-                    own && self.alive(unit) && self.can_learn_attribute_bonus(unit)
-                });
+                    });
+                let attribute_bonus_learnable = seat
+                    .unit
+                    .is_some_and(|unit| own && self.can_learn_attribute_bonus(unit));
                 Some(TalentView {
                     slot: seat.slot,
                     learned: book.talents,
@@ -1796,6 +1798,7 @@ impl World {
             .stats
             .get(entity)
             .is_some_and(|stats| stats.spell_immune);
+        let debuff_immune = self.is_debuff_immune(entity);
         let journey = self
             .lairs
             .iter()
@@ -1810,25 +1813,11 @@ impl World {
             .chain(journey.iter())
             .filter(|held| !held.kind.seal_slow_suppressed(spell_immune))
             .filter(|held| effect_def(held.kind.effect_id()).is_none_or(|def| !def.hidden))
-            .map(|held| EffectView {
-                id: held.kind.effect_id(),
-                ticks_left: held.ticks_left,
-                stacks: if self.disabled(held) {
-                    Some(0)
-                } else {
-                    held.kind.stacks()
-                },
-                caster: held
-                    .source
-                    .filter(|&by| {
-                        self.carried(viewer, by)
-                            && (held.kind.effect_id() != bota_proto::EffectId::NAGA_EELSKIN
-                                || self.own_to(viewer, by))
-                    })
-                    .map(wire_id),
-                inflictor: held.inflictor,
-                ticks_total: held.ticks_total,
+            .filter(|held| {
+                !bota_core::control::is_taunt_effect(held.kind.effect_id())
+                    || self.taunt_source(held, debuff_immune).is_some()
             })
+            .map(|held| self.project_effect(viewer, held))
             .collect();
         let absorb = bota_proto::EffectId::REFRACTION_ABSORB;
         if let Some(first) = effects.iter().position(|effect| effect.id == absorb) {
@@ -1858,6 +1847,28 @@ impl World {
         }
         assert!(effects.len() <= bota_core::rules::MAX_EFFECTS_PER_UNIT);
         effects
+    }
+
+    fn project_effect(&self, viewer: Option<Team>, held: &crate::game::Modifier) -> EffectView {
+        EffectView {
+            id: held.kind.effect_id(),
+            ticks_left: held.ticks_left,
+            stacks: if self.disabled(held) {
+                Some(0)
+            } else {
+                held.kind.stacks()
+            },
+            caster: held
+                .source
+                .filter(|&by| {
+                    self.carried(viewer, by)
+                        && (held.kind.effect_id() != bota_proto::EffectId::NAGA_EELSKIN
+                            || self.own_to(viewer, by))
+                })
+                .map(wire_id),
+            inflictor: held.inflictor,
+            ticks_total: held.ticks_total,
+        }
     }
 
     /// Only the visible body's present animation stage and raw progress.

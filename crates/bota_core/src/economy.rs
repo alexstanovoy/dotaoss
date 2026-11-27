@@ -30,9 +30,14 @@ pub fn respawn_wait(level: u8, penalty: u32, by_neutrals: bool) -> u32 {
     }
 }
 
-/// Passive gold paid by `ticks` after the horn. Every interval pays one reliable gold.
+/// Reliable gold accrued since the horn. The clock carries 349/7200 gold per tick,
+/// so consecutive 120-second windows pay 174 and 175 without accumulating drift.
 pub fn passive_gold_by(ticks: u32) -> i32 {
-    (ticks / rules::PASSIVE_GOLD_INTERVAL) as i32
+    (u64::from(ticks) * 349 / (240 * u64::from(rules::TICKS_PER_SECOND))) as i32
+}
+
+pub fn passive_gold_at(ticks: u32) -> i32 {
+    passive_gold_by(ticks) - passive_gold_by(ticks.saturating_sub(1))
 }
 
 /// What bringing down a hero pays in experience: a base, a share of what

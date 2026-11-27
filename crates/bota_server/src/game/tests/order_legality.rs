@@ -2104,3 +2104,227 @@ fn order_legality_allows_alchemist_to_gift_a_scepter_to_an_ally() {
         Verdict::Legal
     );
 }
+
+#[test]
+fn a_dead_hero_can_learn_abilities_talents_and_attribute_bonuses() {
+    let mut config = mid_config();
+    config.picks[0].hero = HeroId::SVEN;
+    let (mut local, _) = LocalMatch::new(&config, &[OrderDelay::NONE]).unwrap();
+    let hero = local.hero_of(0).unwrap();
+    local.world_mut().level.insert(hero, crate::game::Level(20));
+    local.world_mut().seats[0].level = 20;
+    local.world_mut().kill_by_hp_removal(hero, hero);
+    let initial = snapshot(&mut local);
+    let (position, ability) = initial.players[0]
+        .kit
+        .as_ref()
+        .unwrap()
+        .abilities
+        .iter()
+        .enumerate()
+        .find(|(_, ability)| ability.learnable == Some(true))
+        .unwrap();
+    let learned_ability = ability.id;
+    let initial_level = ability.level;
+    for (sequence, order) in [
+        Order::Learn {
+            slot: AbilitySlot(position as u8),
+        },
+        Order::LearnTalent {
+            talent: TalentSlot(0),
+        },
+        Order::LearnAttributeBonus,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let view = snapshot(&mut local);
+        let player = &view.players[0];
+        assert!(player.respawn_left > 0);
+        assert_eq!(
+            ctx(&local, &view, player, true).check(None, order, false),
+            Verdict::Legal
+        );
+        assert!(!is_rejected(&send(
+            &mut local,
+            order,
+            100 + sequence as u32
+        )));
+    }
+    let book = local.world().abilities.get(hero).unwrap();
+    assert_eq!(
+        book.slots
+            .iter()
+            .find(|held| held.id == learned_ability)
+            .unwrap()
+            .level,
+        initial_level + 1
+    );
+    assert!(book.talents.has(TalentSlot(0)));
+    assert_eq!(book.attribute_bonus, 1);
+}
+
+#[test]
+fn fear_and_taunt_refuse_items_through_admission_and_execution() {
+    for kind in [
+        ModifierKind::Feared,
+        ModifierKind::Taunted {
+            effect: EffectId::BERSERKERS_CALL,
+        },
+    ] {
+        let (mut local, hero) = base(HeroId::PUDGE);
+        let foe = local.hero_of(1).unwrap();
+        local
+            .world_mut()
+            .put_modifier(hero, Modifier::new(kind, Some(foe), None, Some(30)));
+        let order = Order::Use {
+            slot: ItemSlot(0),
+            target: Target::None,
+        };
+        assert_disabled(&mut local, order);
+        assert!(!local.world_mut().begin_item(hero, 0, Target::None));
+    }
+}
+
+fn assert_disabled(local: &mut LocalMatch, order: Order) {
+    use bota_proto::RejectReason;
+    let view = snapshot(local);
+    assert_eq!(
+        ctx(local, &view, &view.players[0], true).check(None, order, false),
+        Verdict::Illegal(RejectReason::Disabled),
+        "{order:?}"
+    );
+    let stream = send(local, order, 101);
+    assert!(
+        stream.iter().any(|msg| matches!(
+            msg,
+            ServerMsg::OrderRejected {
+                seq: 101,
+                reason: RejectReason::Disabled,
+                ..
+            }
+        )),
+        "{order:?}: {stream:?}"
+    );
+}
+
+#[test]
+fn life_break_taunt_refuses_item_use_for_client_and_server() {
+    let (mut local, hero) = base(HeroId::SHADOW_FIEND);
+    local.world_mut().mana.get_mut(hero).unwrap().mana = Fixed::from_int(50);
+    let order = Order::Use {
+        slot: ItemSlot(0),
+        target: Target::None,
+    };
+    assert_eq!(
+        local.world().validate_order(SlotId(0), None, &order),
+        Ok(())
+    );
+    assert!(!compare(local.clone(), order, false).is_illegal());
+    let caster = local.hero_of(1).unwrap();
+    local.world_mut().put_modifier(
+        hero,
+        Modifier::new(
+            ModifierKind::Taunted {
+                effect: EffectId::HUSKAR_LIFE_BREAK_TAUNT,
+            },
+            Some(caster),
+            Some(bota_proto::Inflictor::Ability(
+                bota_proto::AbilityId::LIFE_BREAK,
+            )),
+            Some(30),
+        ),
+    );
+    assert_disabled(&mut local, order);
+}
+
+#[test]
+fn taunt_refuses_a_legal_put_and_take_for_client_and_server() {
+    let (mut local, hero) = base(HeroId::PUDGE);
+    let from = local.world().pos(hero).unwrap();
+    let branch =
+        crate::game::ItemStack::bought(ItemId::IRON_BRANCH, SlotId(0), local.tick()).unwrap();
+    let loot = local.world_mut().lay_loot(branch, from);
+    snapshot(&mut local);
+    let orders = [
+        Order::Put {
+            slot: ItemSlot(0),
+            target: Target::None,
+        },
+        Order::Take {
+            target: Target::Unit(local.handle_of(0, loot).unwrap()),
+        },
+    ];
+    let caster = local.hero_of(1).unwrap();
+    for order in orders {
+        assert_eq!(compare(local.clone(), order, false), Verdict::Legal);
+        let mut taunted = local.clone();
+        taunted.world_mut().put_modifier(
+            hero,
+            Modifier::new(
+                ModifierKind::Taunted {
+                    effect: EffectId::BERSERKERS_CALL,
+                },
+                Some(caster),
+                None,
+                Some(30),
+            ),
+        );
+        assert_disabled(&mut taunted, order);
+    }
+}
+
+#[test]
+fn projected_action_control_agrees_with_server_for_each_visible_control() {
+    use bota_core::control::observed_control;
+    let (local, hero) = base(HeroId::PUDGE);
+    let caster = local.hero_of(1).unwrap();
+    let visible = [
+        ModifierKind::Stunned,
+        ModifierKind::Feared,
+        ModifierKind::Rooted,
+        ModifierKind::Disarmed,
+        ModifierKind::Control {
+            control: Control::Silence,
+            effect: EffectId::SILENCED,
+        },
+        ModifierKind::Taunted {
+            effect: EffectId::HUSKAR_LIFE_BREAK_TAUNT,
+        },
+        ModifierKind::StatMod {
+            effect: EffectId::POUNCE_LEASH,
+            dispel: bota_core::Dispel::No,
+            stackable: false,
+            delta: bota_core::StatDelta::ZERO,
+            flags: bota_core::ModFlags::LEASHED,
+        },
+    ];
+    for modifier in std::iter::once(None).chain(visible.into_iter().map(Some)) {
+        let mut local = local.clone();
+        let clear = local.world().action_control(hero);
+        if let Some(kind) = modifier {
+            local
+                .world_mut()
+                .put_modifier(hero, Modifier::new(kind, Some(caster), None, Some(30)));
+        }
+        let authoritative = local.world().action_control(hero);
+        if modifier.is_some() {
+            assert_ne!(authoritative, clear, "{modifier:?}");
+        }
+        let view = snapshot(&mut local);
+        let projected = view.unit(view.players[0].unit.unwrap()).unwrap();
+        assert_eq!(observed_control(projected), authoritative, "{modifier:?}");
+    }
+    // The dead row projects through PlayerView and admits all three learning orders
+    // in a_dead_hero_can_learn_abilities_talents_and_attribute_bonuses.
+    let mut local = local;
+    local.world_mut().kill_by_hp_removal(hero, hero);
+    assert!(local.world().action_control(hero).dead);
+    let walk = Order::Move {
+        target: Target::None,
+    };
+    assert_eq!(
+        compare(local, walk, false),
+        Verdict::Illegal(bota_proto::RejectReason::HeroDead)
+    );
+}

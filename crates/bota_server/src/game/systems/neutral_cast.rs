@@ -84,8 +84,7 @@ impl World {
         true
     }
 
-    /// Whether a neutral may begin a spell at all: awake and not walking
-    /// home, and neither held, disarmed nor already casting.
+    /// Whether a neutral is awake, staying in camp and free to begin a spell.
     fn free_to_cast(&self, caster: Entity) -> bool {
         let awake = self
             .neutral_ai
@@ -95,13 +94,14 @@ impl World {
             self.action.get(caster).map(|action| action.state),
             None | Some(ActionState::CastAbility { .. } | ActionState::UseItem { .. })
         );
+        let control = bota_core::control::ActionControl {
+            silenced: false,
+            ..self.action_control(caster)
+        };
         awake
             && !busy
-            && !self.disarmed(caster)
-            && self.alive(caster)
             && self.pending_cast(caster).is_none()
-            && !self.held(caster)
-            && !self.feared(caster)
+            && control.allows(bota_core::control::Act::Cast)
     }
 
     /// The first spell a neutral wants to cast now, and at what.

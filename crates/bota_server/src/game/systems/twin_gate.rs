@@ -55,6 +55,9 @@ impl World {
     /// pair stands, both gates glow, and what it cost is kept to be given
     /// back. A rooted caster never gets here (`ROOT_DISABLES`).
     pub(crate) fn warp_begins(&mut self, caster: Entity, target: Target) -> bool {
+        if !self.can_teleport(caster) {
+            return false;
+        }
         if let Some(gate) = self.unit_aimed_at(target)
             && self.fiends_gate_at(gate).is_some()
         {
@@ -81,13 +84,16 @@ impl World {
     /// the caster is not rooted (Dota 7.41e: "Channeling the Twin Gate can
     /// now be interrupted by root").
     pub(crate) fn warp_goes_on(&mut self, caster: Entity, target: Target) -> bool {
+        if !self.can_teleport(caster) {
+            return false;
+        }
         let Some(warp) = self.warp.get(caster) else {
             return false;
         };
         if self.fiends_gate_at(warp.gate).is_some() {
             return self.fiends_gate_in_reach(caster, warp.gate);
         }
-        self.warp_gates(target).is_some() && !self.rooted(caster)
+        self.warp_gates(target).is_some()
     }
 
     /// A warp's channel was broken off: it does nothing but give its mana

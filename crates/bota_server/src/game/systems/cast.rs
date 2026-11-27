@@ -109,10 +109,7 @@ impl World {
         {
             return CastOutcome::Refused;
         }
-        if self.silenced(entity)
-            && !def.cast_while_silenced
-            && !self.can_cast_overwhelming_odds_in_duel(entity, ability.id)
-        {
+        if !self.cast_control_allows(entity, ability.id, def) {
             return CastOutcome::Refused;
         }
         if ability.id == AbilityId::IMPETUS {

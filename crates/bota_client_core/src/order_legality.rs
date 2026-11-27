@@ -57,6 +57,7 @@ pub use reservations::{
     order_mana_is_affordable_with_neutral,
 };
 
+use bota_core::control::{Act, ActionControl, observed_control};
 use bota_core::{Catalogue, MapDef, ability_aimed_right, item_def, kind_def};
 use bota_proto::*;
 
@@ -382,8 +383,11 @@ impl OrderContext<'_> {
                 .iter()
                 .any(|e| e.id == EffectId::PUDGE_SWALLOW_HIDE);
         let verdict = match order {
-            Order::Move { target } | Order::Attack { target } => self.navigation(target),
-            Order::MoveDirection { .. } | Order::Learn { .. } => Verdict::Legal,
+            Order::Move { target } | Order::Attack { target } => self.navigation(body, target),
+            Order::MoveDirection { .. } => {
+                Verdict::from_check(!observed_control(body).taunted, RejectReason::Disabled)
+            }
+            Order::Learn { .. } => Verdict::Legal,
             Order::Cast { slot, target } => self.cast(body, slot, target),
             Order::Use { slot, target } => self.use_item(body, slot, target),
             Order::Put { slot, target } => self.put(body, slot, target),
@@ -391,28 +395,14 @@ impl OrderContext<'_> {
             Order::Buy { item } => self.buy(item),
             Order::Sell { slot } => self.sell(body, slot),
             Order::Swap { from, to } => self.swap(body, from, to),
-            Order::SwitchWard { slot } => self.switch(body, slot),
+            Order::SwitchWard { slot } => self.switch(body, slot).and(Verdict::from_check(
+                observed_control(body).allows(Act::Item),
+                RejectReason::Disabled,
+            )),
             Order::ToggleAuto { slot } => targeting::toggle_auto(body, slot),
             Order::Disassemble { slot } => self.disassemble(body, slot),
             Order::SetCombineLock { slot, .. } => self.lock(body, slot),
-            Order::ConsumeEdda { slot } => {
-                let eligible = body
-                    .abilities
-                    .get(usize::from(slot.0))
-                    .is_some_and(|ability| {
-                        bota_core::heroes::winter_wyvern::edda_can_upgrade(ability.id)
-                    });
-                let has_edda = body
-                    .items
-                    .iter()
-                    .flatten()
-                    .any(|item| item.id == bota_proto::ItemId::ELDWURMS_EDDA);
-                if eligible && has_edda {
-                    Verdict::Legal
-                } else {
-                    Verdict::Illegal(RejectReason::NotCastable)
-                }
-            }
+            Order::ConsumeEdda { slot } => self.consume_edda(body, slot),
             Order::LearnTalent { talent } => self.talent(body, talent),
             Order::LearnAttributeBonus => self.attribute_bonus(body),
             Order::Cheat { cheat } => self.cheat(cheat, true),
@@ -428,7 +418,30 @@ impl OrderContext<'_> {
         verdict.and(command_control(body, order))
     }
 
-    fn navigation(&self, target: Target) -> Verdict {
+    fn consume_edda(&self, body: &UnitView, slot: AbilitySlot) -> Verdict {
+        let eligible = body
+            .abilities
+            .get(usize::from(slot.0))
+            .is_some_and(|ability| bota_core::heroes::winter_wyvern::edda_can_upgrade(ability.id));
+        let has_edda = body
+            .items
+            .iter()
+            .flatten()
+            .any(|item| item.id == bota_proto::ItemId::ELDWURMS_EDDA);
+        if eligible && has_edda {
+            Verdict::from_check(
+                observed_control(body).allows(Act::Item),
+                RejectReason::Disabled,
+            )
+        } else {
+            Verdict::Illegal(RejectReason::NotCastable)
+        }
+    }
+
+    fn navigation(&self, body: &UnitView, target: Target) -> Verdict {
+        if observed_control(body).taunted {
+            return Verdict::Illegal(RejectReason::Disabled);
+        }
         if matches!(target, Target::Vector { .. } | Target::VectorUnit { .. }) {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
@@ -982,6 +995,10 @@ impl OrderContext<'_> {
         if self.player.unit != Some(body.id) {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
+        self.talent_in_seat(slot)
+    }
+
+    fn talent_in_seat(&self, slot: TalentSlot) -> Verdict {
         self.view
             .talents
             .iter()
@@ -997,6 +1014,10 @@ impl OrderContext<'_> {
         if self.player.unit != Some(body.id) {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
+        self.attribute_bonus_in_seat()
+    }
+
+    fn attribute_bonus_in_seat(&self) -> Verdict {
         self.view
             .talents
             .iter()
@@ -1047,6 +1068,17 @@ impl OrderContext<'_> {
         if let Order::Cheat { cheat } = order {
             return self.cheat(cheat, false);
         }
+        if !(ActionControl {
+            dead: true,
+            ..ActionControl::default()
+        })
+        .allows(Act::of(&order))
+        {
+            return Verdict::Illegal(RejectReason::HeroDead);
+        }
+        if Act::of(&order) == Act::Learn {
+            return self.learn_while_dead(order);
+        }
         let Some(kit) = self.player.kit.as_ref() else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
@@ -1061,6 +1093,26 @@ impl OrderContext<'_> {
             Order::Disassemble { slot } => inventory.disassemble(slot),
             Order::SetCombineLock { slot, .. } => inventory.lock(slot),
             _ => Verdict::Illegal(RejectReason::HeroDead),
+        }
+    }
+    fn learn_while_dead(&self, order: Order) -> Verdict {
+        match order {
+            Order::LearnTalent { talent } => self.talent_in_seat(talent),
+            Order::LearnAttributeBonus => self.attribute_bonus_in_seat(),
+            Order::Learn { slot } => {
+                if self
+                    .player
+                    .kit
+                    .as_ref()
+                    .and_then(|kit| kit.abilities.get(usize::from(slot.0)))
+                    .is_some_and(|ability| ability.learnable == Some(true))
+                {
+                    Verdict::Legal
+                } else {
+                    Verdict::Unknown(UnknownReason::HiddenState)
+                }
+            }
+            _ => unreachable!("only learning orders reach this check"),
         }
     }
 }
