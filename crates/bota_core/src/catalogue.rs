@@ -688,12 +688,12 @@ mod digest_pin_tests {
         );
         assert_eq!(
             Catalogue::first(361).expect("361 items").prefix().digest,
-            0x3ee0_7a32_f1b0_03b8,
+            0x4d9b_7dc1_cf69_e7a4,
         );
         assert_eq!(
             Catalogue::first(362).expect("362 items").prefix().digest,
-            0xc79a_e1b1_b0a0_316e,
+            0x7e6c_2938_b8b0_a9d2,
         );
-        assert_eq!(Catalogue::FULL.prefix().digest, 0x90f9_4c01_2057_2c3b);
+        assert_eq!(Catalogue::FULL.prefix().digest, 0x890a_6c15_4974_7047);
     }
 }

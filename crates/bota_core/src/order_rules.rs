@@ -138,14 +138,17 @@ pub fn item_readiness(
     Ok(())
 }
 
-/// Facts about a stack relevant to inventory admission. Views omit `free_charges`;
-/// a view reader must retain that uncertainty after checking the other constraints.
+/// Facts about a stack relevant to inventory admission. Views omit `free_charges` and
+/// `fresh`; a view reader must retain that uncertainty after checking the other constraints.
 #[derive(Clone, Copy, Debug)]
 pub struct OrderItemFacts {
     pub id: bota_proto::ItemId,
     pub owner: bota_proto::SlotId,
     pub rune: bool,
     pub free_charges: u8,
+    /// Untouched since its purchase and still within the full-refund window
+    /// ([`crate::rules::SELL_REFUND_TICKS`]).
+    pub fresh: bool,
 }
 
 pub const BAG_SLOTS: usize = crate::rules::INVENTORY_SLOTS + crate::rules::BACKPACK_SLOTS;
@@ -255,7 +258,9 @@ pub fn sale_refusal(
     at_shop: bool,
 ) -> Result<(), RejectReason> {
     let held = owned_item(at, copied, held, owner)?;
-    if crate::item_def(held.id).is_some_and(|def| !def.limits.sellable) || held.free_charges > 0 {
+    if crate::item_def(held.id).is_some_and(|def| !sellable_now(def.limits, held.fresh))
+        || held.free_charges > 0
+    {
         return Err(RejectReason::Unsellable);
     }
     if held.rune {
@@ -265,6 +270,12 @@ pub fn sale_refusal(
         return Err(RejectReason::NotAtShop);
     }
     Ok(())
+}
+
+/// Whether a shop buys back an item of these limits: always when it is sellable, and while
+/// it is `fresh` when it is only initially sellable (`ItemInitiallySellable`).
+pub const fn sellable_now(limits: crate::ItemLimits, fresh: bool) -> bool {
+    limits.sellable || (limits.initially_sellable && fresh)
 }
 
 #[derive(Clone, Copy, Debug)]

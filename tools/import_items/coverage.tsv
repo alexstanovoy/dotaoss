@@ -241,6 +241,8 @@ item	ItemInitialStockTime	read	2
 item	ItemPurchasable	read	99
 item	ItemDroppable	read	4
 item	ItemSellable	read	82
+item	ItemInitiallySellable	read	1
+item	ItemDisassembleRule	read	14
 item	ItemKillable	read	6
 item	AllowedInBackpack	read	8
 item	ItemCanBeUsedWithoutInventory	read	3
@@ -270,11 +272,9 @@ item	ItemAlertable	left_out:presentation	6
 item	ItemCanBeConsumed	left_out:modelled_elsewhere	2
 item	ItemContributesToNetWorthWhenDropped	left_out:unmodelled	8
 item	ItemDeclarations	left_out:presentation	99
-item	ItemDisassembleRule	left_out:unmodelled	14
 item	ItemDisplayCharges	left_out:presentation	11
 item	ItemHideCharges	left_out:presentation	4
 item	ItemInitialStockTimeTurbo	left_out:unmodelled	2
-item	ItemInitiallySellable	left_out:modelled_elsewhere	1
 item	ItemIsNeutralActiveDrop	left_out:modelled_elsewhere	50
 item	ItemIsNeutralPassiveDrop	left_out:modelled_elsewhere	19
 item	ItemPermanent	left_out:modelled_elsewhere	35

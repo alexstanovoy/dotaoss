@@ -607,6 +607,45 @@ fn order_legality_exercises_valid_casts_and_items_in_each_arranged_state() {
 }
 
 #[test]
+fn order_legality_leaves_a_gem_sale_to_the_server_which_takes_it_only_while_fresh() {
+    let (mut fresh, hero) = base(HeroId::SHADOW_FIEND);
+    let tick = fresh.world_mut().tick;
+    fresh
+        .world_mut()
+        .inventory
+        .get_mut(hero)
+        .expect("bag")
+        .slots[0] = Some(crate::game::ItemStack {
+        bought_tick: tick,
+        touched: false,
+        ..super::support::a_stack_of(ItemId::GEM_OF_TRUE_SIGHT, 0)
+    });
+    let mut stale = fresh.clone();
+    stale
+        .world_mut()
+        .inventory
+        .get_mut(hero)
+        .expect("bag")
+        .slots[0]
+        .as_mut()
+        .expect("gem")
+        .touched = true;
+    let sale = Order::Sell { slot: ItemSlot(0) };
+    let unknown = Verdict::Unknown(UnknownReason::PurchaseHistory);
+    assert_eq!(compare(fresh.clone(), sale, false), unknown);
+    assert_eq!(compare(stale.clone(), sale, false), unknown);
+    assert!(!is_rejected(&send(&mut fresh, sale, 5000)));
+    let refused = send(&mut stale, sale, 5000);
+    assert!(refused.iter().any(|msg| matches!(
+        msg,
+        ServerMsg::OrderRejected {
+            reason: bota_proto::RejectReason::Unsellable,
+            ..
+        }
+    )));
+}
+
+#[test]
 fn order_legality_distinguishes_free_and_bought_scroll_sales_only_at_the_server() {
     let (mut free, hero) = base(HeroId::SHADOW_FIEND);
     let mut bought = free.clone();

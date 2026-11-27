@@ -1713,11 +1713,22 @@ impl World {
         self.seats[owner].adjust_gold(back);
     }
 
+    /// Whether a stack is untouched and within [`rules::SELL_REFUND_TICKS`] of its purchase:
+    /// a sale refunds it in full, and an initially sellable item may be sold at all.
+    pub(crate) fn sells_fresh(&self, stack: &ItemStack) -> bool {
+        !stack.touched && self.tick.saturating_sub(stack.bought_tick) <= rules::SELL_REFUND_TICKS
+    }
+
+    /// Whether a marked stack may still be sold on reaching the shop: an initially sellable
+    /// item that went stale on the way keeps its place and loses its mark.
+    fn sale_still_allowed(&self, stack: &ItemStack) -> bool {
+        item_def(stack.id)
+            .is_none_or(|def| bota_core::sellable_now(def.limits, self.sells_fresh(stack)))
+    }
+
     fn sale_price(&self, stack: &ItemStack) -> i32 {
-        let fresh = !stack.touched
-            && self.tick.saturating_sub(stack.bought_tick) <= rules::SELL_REFUND_TICKS;
         let cost = stack.purchase_value();
-        if fresh {
+        if self.sells_fresh(stack) {
             cost
         } else {
             cost * rules::SELL_PCT / 100
@@ -1756,9 +1767,10 @@ impl World {
                 continue;
             };
             let owner = self.seats.iter().position(|s| s.slot == stack.owner);
-            if owner.is_some_and(|owner| {
+            let bought_before_death = owner.is_some_and(|owner| {
                 self.seats[owner].dead() && stack.bought_tick < self.seats[owner].fell
-            }) {
+            });
+            if bought_before_death || !self.sale_still_allowed(&stack) {
                 let held = match shelf {
                     SaleShelf::Stash(seat) => self.seats[seat].stash.slots[at].as_mut(),
                     SaleShelf::Bag(holder) => self

@@ -1575,10 +1575,16 @@ impl World {
         if at == bota_proto::NEUTRAL_SLOT {
             return Err(RejectReason::ItemRestricted);
         }
+        let held = self
+            .stack_at(unit, seat, at)
+            .map(|stack| bota_core::OrderItemFacts {
+                fresh: self.sells_fresh(&stack),
+                ..stack.into()
+            });
         bota_core::sale_refusal(
             at,
             self.copied_inventory(unit),
-            self.stack_at(unit, seat, at).map(Into::into),
+            held,
             seat.slot,
             self.at_any_shop(unit),
         )

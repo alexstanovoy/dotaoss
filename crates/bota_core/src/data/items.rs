@@ -18,8 +18,8 @@
 use bota_proto::ItemId;
 
 use crate::{
-    Behavior as B, Dec as D, Dispel, Immunity, ItemData, ItemLimits, Ms, StockData,
-    TargetFlags as F, TargetTeam, UnitTargets as T,
+    Behavior as B, Dec as D, DisassembleRule, Dispel, Immunity, ItemData, ItemLimits, Ms,
+    StockData, TargetFlags as F, TargetTeam, UnitTargets as T,
 };
 
 pub(crate) const ITEM_BOOTS: ItemData = ItemData {
@@ -750,6 +750,7 @@ pub(crate) const ITEM_WARD_DISPENSER: ItemData = ItemData {
     cast_range: 500,
     cooldown: Ms::secs("0.5"),
     purchasable: false,
+    disassemble: DisassembleRule::Never,
     builds: &[
         &[ItemId(6), ItemId(4)],
         &[ItemId(6), ItemId(54)],
@@ -1309,6 +1310,7 @@ pub(crate) const ITEM_PERS: ItemData = ItemData {
     id: ItemId(95),
     key: "item_pers",
     cost: 1400,
+    disassemble: DisassembleRule::Always,
     builds: &[&[ItemId(69), ItemId(70)]],
     values: &[
         ("bonus_health_regen", &[D::of("5.5")]),
@@ -1417,6 +1419,7 @@ pub(crate) const ITEM_SANGE_AND_YASHA: ItemData = ItemData {
     id: ItemId(105),
     key: "item_sange_and_yasha",
     cost: 4000,
+    disassemble: DisassembleRule::Always,
     builds: &[&[ItemId(101), ItemId(99)]],
     values: &[
         ("bonus_strength", &[D::of("16")]),
@@ -1435,6 +1438,7 @@ pub(crate) const ITEM_KAYA_AND_SANGE: ItemData = ItemData {
     id: ItemId(106),
     key: "item_kaya_and_sange",
     cost: 4000,
+    disassemble: DisassembleRule::Always,
     builds: &[&[ItemId(103), ItemId(101)]],
     values: &[
         ("bonus_strength", &[D::of("16")]),
@@ -1452,6 +1456,7 @@ pub(crate) const ITEM_YASHA_AND_KAYA: ItemData = ItemData {
     id: ItemId(107),
     key: "item_yasha_and_kaya",
     cost: 4000,
+    disassemble: DisassembleRule::Always,
     builds: &[&[ItemId(99), ItemId(103)]],
     values: &[
         ("bonus_agility", &[D::of("16")]),
@@ -1732,6 +1737,7 @@ pub(crate) const ITEM_VANGUARD: ItemData = ItemData {
     id: ItemId(129),
     key: "item_vanguard",
     cost: 1700,
+    disassemble: DisassembleRule::Always,
     builds: &[&[ItemId(27), ItemId(69)]],
     values: &[
         ("bonus_health", &[D::of("250")]),
@@ -2001,6 +2007,7 @@ pub(crate) const ITEM_VLADMIR: ItemData = ItemData {
     key: "item_vladmir",
     cost: 2200,
     cast_range: 1200,
+    disassemble: DisassembleRule::Always,
     builds: &[&[ItemId(134), ItemId(132), ItemId(82), ItemId(20)]],
     aoe: &["aura_radius"],
     values: &[
@@ -2025,6 +2032,7 @@ pub(crate) const ITEM_RADIANCE: ItemData = ItemData {
         .and(B::DONT_PROC_OTHER_ABILITIES)
         .and(B::IGNORE_CHANNEL)
         .and(B::IGNORE_INVISIBLE),
+    disassemble: DisassembleRule::Always,
     builds: &[&[ItemId(76), ItemId(45)]],
     aoe: &["aura_radius"],
     values: &[
@@ -3404,6 +3412,7 @@ pub(crate) const ITEM_RISTULS_DEVOTION: ItemData = ItemData {
     key: "item_ristuls_devotion",
     cost: 3800,
     cast_range: 1200,
+    disassemble: DisassembleRule::Always,
     builds: &[&[ItemId(148), ItemId(64), ItemId(83)]],
     aoe: &["aura_radius"],
     values: &[
@@ -3462,6 +3471,7 @@ pub(crate) const ITEM_MASK_OF_MADNESS: ItemData = ItemData {
     cooldown: Ms::secs("16"),
     mana: 25,
     dispel: Dispel::Basic,
+    disassemble: DisassembleRule::Always,
     builds: &[&[ItemId(82), ItemId(22)]],
     values: &[
         ("bonus_damage", &[D::of("15")]),
@@ -4596,6 +4606,7 @@ pub(crate) const ITEM_ECHO_SABRE: ItemData = ItemData {
     cost: 2700,
     cooldown: Ms::secs("5"),
     dispel: Dispel::Basic,
+    disassemble: DisassembleRule::Always,
     builds: &[&[ItemId(16), ItemId(21), ItemId(70)]],
     shared_cooldown: Some("echo_sabre"),
     values: &[
@@ -5023,6 +5034,7 @@ pub(crate) const ITEM_GEM: ItemData = ItemData {
     }),
     limits: ItemLimits {
         sellable: false,
+        initially_sellable: true,
         killable: false,
         backpack: false,
         ..ItemLimits::UNRESTRICTED
@@ -5398,6 +5410,7 @@ pub(crate) const ITEM_CONSECRATED_WRAPS: ItemData = ItemData {
     max_charges: 3,
     charge_restore_time: Ms::secs("4"),
     dispel: Dispel::Basic,
+    disassemble: DisassembleRule::Never,
     builds: &[&[ItemId(27), ItemId(80), ItemId(62), ItemId(336)]],
     values: &[
         ("bonus_spell_resist", &[D::of("12")]),
@@ -5541,6 +5554,7 @@ pub(crate) const ITEM_HAND_OF_MIDAS: ItemData = ItemData {
     charges: 1,
     max_charges: 2,
     charge_restore_time: Ms::secs("90"),
+    disassemble: DisassembleRule::Never,
     builds: &[&[ItemId(19), ItemId(354)]],
     target_team: Some(TargetTeam::Enemy),
     target_types: T::CREEP,
@@ -5773,6 +5787,7 @@ pub(crate) const ITEM_RAPIER: ItemData = ItemData {
         backpack: false,
         ..ItemLimits::UNRESTRICTED
     },
+    disassemble: DisassembleRule::Never,
     builds: &[&[ItemId(76), ItemId(48)]],
     values: &[
         ("bonus_spell_amp", &[D::of("25")]),

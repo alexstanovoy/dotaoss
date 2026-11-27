@@ -1005,3 +1005,53 @@ fn a_marked_stash_stack_settles_into_the_unreliable_purse() {
     );
     assert_eq!(world.seats[0].gold, 200 + world.seats[0].unreliable_gold());
 }
+
+/// A hero in its shop holding a Gem of True Sight it just bought, at slot 0.
+fn a_fresh_gem() -> (World, Entity) {
+    let (mut world, hero) = a_hero_with_gold(0);
+    let gem = ItemStack {
+        bought_tick: world.tick,
+        touched: false,
+        ..a_stack_of(ItemId::GEM_OF_TRUE_SIGHT, 0)
+    };
+    world.inventory.get_mut(hero).expect("has a bag").slots[0] = Some(gem);
+    (world, hero)
+}
+
+#[test]
+fn a_gem_sells_back_whole_while_it_is_fresh() {
+    let (mut world, hero) = a_fresh_gem();
+    let sell = Order::Sell { slot: ItemSlot(0) };
+    assert_eq!(world.validate_order(SlotId(0), None, &sell), Ok(()));
+    let before = world.seats[0].gold;
+    assert!(world.sell_item(SlotId(0), hero, 0));
+    assert_eq!(
+        world.seats[0].gold - before,
+        price_of(ItemId::GEM_OF_TRUE_SIGHT)
+    );
+}
+
+#[test]
+fn a_gem_past_its_refund_window_is_unsellable() {
+    let (mut world, _) = a_fresh_gem();
+    run(&mut world, rules::SELL_REFUND_TICKS + 1);
+    let sell = Order::Sell { slot: ItemSlot(0) };
+    assert_eq!(
+        world.validate_order(SlotId(0), None, &sell),
+        Err(RejectReason::Unsellable)
+    );
+}
+
+#[test]
+fn a_gem_marked_while_fresh_that_reaches_the_shop_stale_stays_unsold() {
+    let (mut world, hero) = a_fresh_gem();
+    world.transform.get_mut(hero).expect("standing").pos = Vec2::from_ints(8000, 8000);
+    assert!(world.sell_item(SlotId(0), hero, 0), "marked");
+    run(&mut world, rules::SELL_REFUND_TICKS + 1);
+    let before = world.seats[0].gold;
+    world.transform.get_mut(hero).expect("standing").pos = fountain_pos(world.map, Team::Radiant);
+    world.step();
+    let kept = slot_of(&world, hero, 0).expect("the Gem stays in hand");
+    assert!(!kept.for_sale, "its mark is off");
+    assert_eq!(world.seats[0].gold, before);
+}

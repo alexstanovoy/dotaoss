@@ -706,6 +706,7 @@ impl From<ItemStack> for bota_core::OrderItemFacts {
             owner: stack.owner,
             rune: stack.rune.is_some(),
             free_charges: stack.free_charges,
+            fresh: false,
         }
     }
 }

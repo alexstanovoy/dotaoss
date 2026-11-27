@@ -9,12 +9,12 @@ use super::items::*;
 use crate::{
     ActiveBlock, Affects, AllyUse, AreaEffectSpec, AreaSupport, AreaWaveSpec, BlinkLand,
     Bloodslinger, Buff, Carried, ChargeBarrier, Control, DamageBlock, DamagePulse, DeathCharge,
-    Dec, DisassembleRule, Dispel, Drink, EchoStrike, EffectDamage, ForceKind, Grenade, HeroUpgrade,
-    HolyLocket, Immunity, InvisSpec, ItemAura, ItemBarrier, ItemData, ItemDef, ItemModifier,
-    ItemTargetTeam, LOTUS_TAKE_RANGE, MagicBlock, Mend, MovementSteal, NOTHING, Odds, OnAttack,
-    PLAIN, PermanentItem, Pool, ProcTargets, ProximityCooldown, Reach, Recipe, RestorationAura,
-    Scroll, SoulRelease, SpellCastProc, SpellShieldSpec, Spends, Stat, Stock, Strike,
-    TargetEffectSpec, UpgradeOn, UseSpec, hundredths_per_second, points, points_with, rules,
+    Dec, Dispel, Drink, EchoStrike, EffectDamage, ForceKind, Grenade, HeroUpgrade, HolyLocket,
+    Immunity, InvisSpec, ItemAura, ItemBarrier, ItemData, ItemDef, ItemModifier, ItemTargetTeam,
+    LOTUS_TAKE_RANGE, MagicBlock, Mend, MovementSteal, NOTHING, Odds, OnAttack, PLAIN,
+    PermanentItem, Pool, ProcTargets, ProximityCooldown, Reach, Recipe, RestorationAura, Scroll,
+    SoulRelease, SpellCastProc, SpellShieldSpec, Spends, Stat, Stock, Strike, TargetEffectSpec,
+    UpgradeOn, UseSpec, hundredths_per_second, points, points_with, rules,
 };
 
 const ASSAULT_ARMOR_AURA: EffectId = EffectId(113);
@@ -26,6 +26,7 @@ const RISTULS_AURA: EffectId = EffectId(177);
 const NEUTRAL_LIMITS: crate::ItemLimits = crate::ItemLimits {
     droppable: false,
     sellable: false,
+    initially_sellable: false,
     killable: false,
     backpack: false,
     used_from_backpack: false,
@@ -71,6 +72,7 @@ const fn from_with_charges(d: &ItemData, charges: u8) -> ItemDef {
         channel_ms: d.channel.0,
         unbuyable: !d.purchasable,
         wait_group: d.shared_cooldown,
+        disassemble: d.disassemble,
         components: if d.builds.is_empty() {
             &[]
         } else {
@@ -694,7 +696,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         effect: UseSpec::Dispense,
         // "Hold Control to give one ward to an allied hero": the kind it is switched to.
         ally: Some(AllyUse::Give { item: None }),
-        disassemble: DisassembleRule::Never,
         ..from(&ITEM_WARD_DISPENSER)
     },
     // Tango (Shared): `item_tango_single`, the Tango a Tango cast on an allied hero leaves. Its
@@ -1618,7 +1619,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     from(&ITEM_RECIPE_ASSAULT),
     ItemDef {
-        disassemble: DisassembleRule::Always,
         carried: Carried {
             armor: armor(&ITEM_VLADMIR, "armor"),
             mana_regen: regen(&ITEM_VLADMIR, "mana_regen"),
@@ -1643,7 +1643,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_VLADMIR)
     },
     ItemDef {
-        disassemble: DisassembleRule::Always,
         carried: Carried {
             damage: int(&ITEM_RADIANCE, "bonus_damage"),
             evasion: odds(&ITEM_RADIANCE, "evasion"),
@@ -2631,7 +2630,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_BLOODSTONE)
     },
     ItemDef {
-        disassemble: DisassembleRule::Always,
         carried: Carried {
             armor: armor(&ITEM_RISTULS_DEVOTION, "armor"),
             mana_regen: regen(&ITEM_RISTULS_DEVOTION, "mana_regen"),
@@ -2703,7 +2701,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_VEIL_OF_DISCORD)
     },
     ItemDef {
-        disassemble: DisassembleRule::Always,
         carried: Carried {
             damage: int(&ITEM_MASK_OF_MADNESS, "bonus_damage"),
             attack_speed: int(&ITEM_MASK_OF_MADNESS, "bonus_attack_speed"),
@@ -3544,7 +3541,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             mana_regen: regen(&ITEM_ECHO_SABRE, "bonus_mana_regen"),
             ..NOTHING
         },
-        disassemble: DisassembleRule::Always,
         echo_strike: Some(EchoStrike {
             cooldown_ticks: ITEM_ECHO_SABRE.cooldown.ticks(),
             slow_pct: int(&ITEM_ECHO_SABRE, "movement_slow"),
@@ -4088,7 +4084,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
         kept_empty: true,
-        disassemble: DisassembleRule::Never,
         charge_barrier: Some(ChargeBarrier {
             max_charges: ITEM_CONSECRATED_WRAPS.max_charges,
             recharge_ticks: ITEM_CONSECRATED_WRAPS.charge_restore_time.ticks(),

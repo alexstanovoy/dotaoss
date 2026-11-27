@@ -18,6 +18,7 @@ fn facts(item: &ItemView) -> bota_core::OrderItemFacts {
         owner: item.owner,
         rune: item.rune.is_some(),
         free_charges: 0,
+        fresh: false,
     }
 }
 
@@ -223,8 +224,13 @@ impl<'a> InventoryContext<'a> {
             self.shops.base || self.shops.secret,
         )
         .into();
-        if checked.is_legal()
-            && held.is_some_and(|item| item.charges.is_some_and(|count| count > 0))
+        let refund_unknown = checked == Verdict::Illegal(RejectReason::Unsellable)
+            && held
+                .and_then(|item| bota_core::item_def(item.id))
+                .is_some_and(|def| def.limits.initially_sellable);
+        if refund_unknown
+            || checked.is_legal()
+                && held.is_some_and(|item| item.charges.is_some_and(|count| count > 0))
         {
             Verdict::Unknown(UnknownReason::PurchaseHistory)
         } else {

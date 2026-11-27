@@ -291,6 +291,9 @@ pub struct ItemData {
     pub dispel: Dispel,
     /// `SpellImmunityType`: whether what the item does to enemies goes through spell immunity.
     pub immunity: Immunity,
+    /// `ItemDisassembleRule`: when a build of it may be taken apart, the combining window where
+    /// the script names no rule.
+    pub disassemble: crate::DisassembleRule,
     /// The ways it is built, each the parts a recipe asks for and the recipe scroll where that
     /// costs gold. Empty for one bought whole.
     pub builds: &'static [&'static [ItemId]],
@@ -342,6 +345,7 @@ impl ItemData {
     pub const DEFAULT: Self = Self {
         limits: ItemLimits::UNRESTRICTED,
         cooldown_in_inventory: false,
+        disassemble: crate::DisassembleRule::Window,
         id: ItemId(0),
         key: "",
         retired: false,
@@ -461,6 +465,9 @@ impl ScriptData {
 pub struct ItemLimits {
     pub droppable: bool,
     pub sellable: bool,
+    /// `ItemInitiallySellable`: an unsellable item the shop still buys back in full within
+    /// [`rules::SELL_REFUND_TICKS`] of its purchase, untouched (Gem of True Sight).
+    pub initially_sellable: bool,
     pub killable: bool,
     pub backpack: bool,
     /// `ItemCanBeUsedWithoutInventory`: usable while it sits in the backpack.
@@ -470,6 +477,7 @@ impl ItemLimits {
     pub const UNRESTRICTED: Self = Self {
         droppable: true,
         sellable: true,
+        initially_sellable: false,
         killable: true,
         backpack: true,
         used_from_backpack: false,

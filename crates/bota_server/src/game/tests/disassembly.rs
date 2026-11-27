@@ -576,3 +576,65 @@ fn a_view_shows_its_own_side_what_is_locked_and_what_may_come_apart_and_the_enem
         assert_eq!((item.locked, item.disassembly), (None, None));
     }
 }
+
+/// A hero in its shop whose bag holds what `parts` just built, at slot 0.
+fn with_a_build_of(parts: &[ItemId], built: ItemId) -> World {
+    let (mut world, hero) = a_hero(true);
+    for (at, &part) in parts.iter().enumerate() {
+        lay(world.inventory.get_mut(hero).expect("bag"), at, part);
+    }
+    world.step();
+    assert_eq!(ids(world.inventory.get(hero).expect("bag")), [built]);
+    world
+}
+
+#[test]
+fn perseverance_comes_apart_long_after_its_window() {
+    let parts = bota_core::item_def(ItemId::PERSEVERANCE)
+        .expect("Perseverance")
+        .components;
+    let mut world = with_a_build_of(parts, ItemId::PERSEVERANCE);
+    run(&mut world, 2 * rules::DISASSEMBLY_WINDOW_TICKS);
+    assert_eq!(refusal(&world, None, &disassemble(0)), Ok(()));
+}
+
+#[test]
+fn hand_of_midas_never_comes_apart_even_just_combined() {
+    let parts = bota_core::item_def(ItemId::HAND_OF_MIDAS)
+        .expect("Midas")
+        .components;
+    let world = with_a_build_of(parts, ItemId::HAND_OF_MIDAS);
+    assert_eq!(
+        refusal(&world, None, &disassemble(0)),
+        Err(RejectReason::NotDisassemblable)
+    );
+}
+
+/// The shipped `ItemDisassembleRule`s (client 6997) of the builds whose rule bota once got
+/// wrong, and a build that names none.
+#[test]
+fn disassembly_rules_are_the_shipped_scripts() {
+    let rule = |key: &str| -> Option<Disassembly> {
+        let id = bota_core::item_by_key(key).expect(key);
+        bota_core::disassembly(id, rules::DISASSEMBLY_WINDOW_TICKS)
+    };
+    for key in ["item_hand_of_midas", "item_rapier"] {
+        assert_eq!(rule(key), None, "{key} is NEVER");
+    }
+    for key in [
+        "item_pers",
+        "item_vanguard",
+        "item_sange_and_yasha",
+        "item_kaya_and_sange",
+        "item_yasha_and_kaya",
+    ] {
+        assert_eq!(rule(key), Some(Disassembly::Always), "{key} is ALWAYS");
+    }
+    assert_eq!(
+        rule("item_bracer"),
+        Some(Disassembly::Window {
+            ticks_left: rules::DISASSEMBLY_WINDOW_TICKS
+        }),
+        "a build that names no rule keeps the combining window"
+    );
+}

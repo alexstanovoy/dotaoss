@@ -44,13 +44,18 @@ pub struct Item {
     pub immunity: Option<&'static str>,
     pub droppable: bool,
     pub sellable: bool,
+    /// `ItemInitiallySellable`: an unsellable item the shop still buys back while it is fresh.
+    pub initially_sellable: bool,
     pub killable: bool,
     pub backpack: bool,
     /// `ItemCanBeUsedWithoutInventory`: usable while it sits in the backpack.
     pub used_from_backpack: bool,
     pub cooldown_in_inventory: bool,
+    /// `ItemDisassembleRule` without its `DOTA_ITEM_DISASSEMBLE_` prefix: `ALWAYS` or `NEVER`;
+    /// none where the item names none.
+    pub disassemble: Option<&'static str>,
     /// A recipe's `ItemResult` and its `ItemRequirements`, each a list of item keys.
-    pub recipe: Option<(String, Vec<Vec<String>>)>,
+    pub recipe: Option<Recipe>,
     /// `AbilityValues` by key, one number a level.
     pub values: Vec<(String, Vec<Milli>)>,
     /// The keys of the values `affected_by_aoe_increase` marks, in their order.
@@ -68,6 +73,9 @@ pub struct Item {
     /// `AbilityUnitTargetFlags` flags without their `DOTA_UNIT_TARGET_FLAG_` prefix.
     pub target_flags: Vec<&'static str>,
 }
+
+/// A recipe's result and the ways to build it, each a list of item keys.
+pub type Recipe = (String, Vec<Vec<String>>);
 
 /// The `AbilityBehavior` flags an item may carry.
 pub const BEHAVIORS: [&str; 22] = [
@@ -120,6 +128,8 @@ pub const POLICY: Policy = Policy {
         ("ItemPurchasable", Fate::Read),
         ("ItemDroppable", Fate::Read),
         ("ItemSellable", Fate::Read),
+        ("ItemInitiallySellable", Fate::Read),
+        ("ItemDisassembleRule", Fate::Read),
         ("ItemKillable", Fate::Read),
         ("AllowedInBackpack", Fate::Read),
         ("ItemCanBeUsedWithoutInventory", Fate::Read),
@@ -167,16 +177,11 @@ pub const POLICY: Policy = Policy {
             Fate::LeftOut(Reason::Unmodelled),
         ),
         ("ItemDeclarations", Fate::LeftOut(Reason::Presentation)),
-        ("ItemDisassembleRule", Fate::LeftOut(Reason::Unmodelled)),
         ("ItemDisplayCharges", Fate::LeftOut(Reason::Presentation)),
         ("ItemHideCharges", Fate::LeftOut(Reason::Presentation)),
         (
             "ItemInitialStockTimeTurbo",
             Fate::LeftOut(Reason::Unmodelled),
-        ),
-        (
-            "ItemInitiallySellable",
-            Fate::LeftOut(Reason::ModelledElsewhere),
         ),
         (
             "ItemIsNeutralActiveDrop",
@@ -268,125 +273,170 @@ pub fn read(key: &str, block: &Kv) -> Result<Item, String> {
     for (name, _) in items {
         coverage::admit(&POLICY, key, name)?;
     }
-    let text = |name: &str| match block.get(name) {
-        None => Ok(None),
-        Some(Kv::Text(text)) => Ok(Some(text.trim())),
-        Some(Kv::Block(_)) => Err(fail(format!("{name} is a block"))),
-    };
-    let whole = |name: &str, default: i64| -> Result<i64, String> {
-        text(name)?.map_or(Ok(default), |t| {
-            dec::whole(t).map_err(|e| fail(format!("{name}: {e}")))
-        })
-    };
-    let seconds = |name: &str| -> Result<Milli, String> {
-        text(name)?.map_or(Ok(0), |t| {
-            dec::milli(t).map_err(|e| fail(format!("{name}: {e}")))
-        })
-    };
-    let base_level = whole("ItemBaseLevel", 1)?;
-    let level_index = usize::try_from(base_level.max(1) - 1).unwrap_or(0);
-    let whole_at_level = |name: &str, default: i64| -> Result<i64, String> {
-        match text(name)? {
-            None => Ok(default),
-            Some(t) => {
-                let levels = dec::levels(t).map_err(|e| fail(format!("{name}: {e}")))?;
-                let value = levels[level_index.min(levels.len() - 1)];
-                if value % 1000 != 0 {
-                    return Err(fail(format!("{name}: {t:?} is no whole number")));
-                }
-                Ok(value / 1000)
-            }
+    fields(key, Script(block)).map_err(fail)
+}
+
+/// The keys of one item's block, read one at a time; an error names the key, not the item.
+#[derive(Clone, Copy)]
+struct Script<'a>(&'a Kv);
+
+impl<'a> Script<'a> {
+    fn text(self, name: &str) -> Result<Option<&'a str>, String> {
+        match self.0.get(name) {
+            None => Ok(None),
+            Some(Kv::Text(text)) => Ok(Some(text.trim())),
+            Some(Kv::Block(_)) => Err(format!("{name} is a block")),
         }
-    };
-    let stock = match text("ItemStockMax")? {
-        None => None,
-        Some(_) => Some((
-            whole("ItemStockInitial", 0)?,
-            whole("ItemStockMax", 0)?,
-            seconds("ItemStockTime")?,
-            seconds("ItemInitialStockTime")?,
-        )),
-    };
-    let recipe = match text("ItemResult")? {
-        None => None,
-        Some(result) => Some((result.to_owned(), requirements(block).map_err(fail)?)),
-    };
-    let secret_shop = match whole("SecretShop", 0)? {
-        0 => false,
-        1 => true,
-        _ => return Err(fail("SecretShop must be 0 or 1".to_owned())),
-    };
-    let one_of = |name: &str, prefix: &str, known: &[&'static str]| -> Result<_, String> {
-        text(name)?
+    }
+
+    fn whole(self, name: &str, default: i64) -> Result<i64, String> {
+        self.text(name)?.map_or(Ok(default), |t| {
+            dec::whole(t).map_err(|e| format!("{name}: {e}"))
+        })
+    }
+
+    /// Whether a flag is set, `default` where the block leaves it out.
+    fn flag(self, name: &str, default: bool) -> Result<bool, String> {
+        Ok(self.whole(name, i64::from(default))? == 1)
+    }
+
+    fn seconds(self, name: &str) -> Result<Milli, String> {
+        self.text(name)?
+            .map_or(Ok(0), |t| dec::milli(t).map_err(|e| format!("{name}: {e}")))
+    }
+
+    /// The level `level_index` of a whole number given a level at a time.
+    fn whole_at_level(self, name: &str, default: i64, level_index: usize) -> Result<i64, String> {
+        let Some(t) = self.text(name)? else {
+            return Ok(default);
+        };
+        let levels = dec::levels(t).map_err(|e| format!("{name}: {e}"))?;
+        let value = levels[level_index.min(levels.len() - 1)];
+        if value % 1000 != 0 {
+            return Err(format!("{name}: {t:?} is no whole number"));
+        }
+        Ok(value / 1000)
+    }
+
+    /// One of `known` names, written with or without `prefix`; none where the block has none.
+    fn one_of(
+        self,
+        name: &str,
+        prefix: &str,
+        known: &[&'static str],
+    ) -> Result<Option<&'static str>, String> {
+        self.text(name)?
             .map(|value| {
                 let bare = value.strip_prefix(prefix).unwrap_or(value);
                 known
                     .iter()
                     .find(|k| **k == bare)
                     .copied()
-                    .ok_or_else(|| fail(format!("unknown {name} {value:?}")))
+                    .ok_or_else(|| format!("unknown {name} {value:?}"))
             })
             .transpose()
-    };
-    let dispel = one_of(
-        "SpellDispellableType",
-        "SPELL_DISPELLABLE_",
-        &["NO", "YES", "YES_STRONG"],
-    )?;
-    let immunity = one_of(
-        "SpellImmunityType",
-        "SPELL_IMMUNITY_",
-        &["ENEMIES_NO", "ENEMIES_YES"],
-    )?;
-    let cooldowns = text("AbilityCooldown")?
-        .map(|t| dec::levels(t).map_err(|e| fail(format!("AbilityCooldown: {e}"))))
-        .transpose()?
-        .unwrap_or_default();
-    let cooldown = cooldowns
-        .get(level_index.min(cooldowns.len().saturating_sub(1)))
-        .copied()
-        .unwrap_or(0);
-    let cooldown_levels = if cooldowns.len() > 1 {
-        cooldowns
-    } else {
-        Vec::new()
-    };
-    let (target_team, target_types, target_flags) = targeting(block).map_err(fail)?;
+    }
+
+    /// `AbilityCooldown` at `level_index`, and every level's where it has more than one.
+    fn cooldowns(self, level_index: usize) -> Result<(Milli, Vec<Milli>), String> {
+        let cooldowns = self
+            .text("AbilityCooldown")?
+            .map(|t| dec::levels(t).map_err(|e| format!("AbilityCooldown: {e}")))
+            .transpose()?
+            .unwrap_or_default();
+        let cooldown = cooldowns
+            .get(level_index.min(cooldowns.len().saturating_sub(1)))
+            .copied()
+            .unwrap_or(0);
+        let levels = if cooldowns.len() > 1 {
+            cooldowns
+        } else {
+            Vec::new()
+        };
+        Ok((cooldown, levels))
+    }
+
+    fn stock(self) -> Result<Option<(i64, i64, Milli, Milli)>, String> {
+        if self.text("ItemStockMax")?.is_none() {
+            return Ok(None);
+        }
+        Ok(Some((
+            self.whole("ItemStockInitial", 0)?,
+            self.whole("ItemStockMax", 0)?,
+            self.seconds("ItemStockTime")?,
+            self.seconds("ItemInitialStockTime")?,
+        )))
+    }
+
+    fn recipe(self) -> Result<Option<Recipe>, String> {
+        self.text("ItemResult")?
+            .map(|result| Ok((result.to_owned(), requirements(self.0)?)))
+            .transpose()
+    }
+
+    fn secret_shop(self) -> Result<bool, String> {
+        match self.whole("SecretShop", 0)? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err("SecretShop must be 0 or 1".to_owned()),
+        }
+    }
+}
+
+/// What bota keeps of the item `key`, read from its block.
+fn fields(key: &str, script: Script) -> Result<Item, String> {
+    let level_index = usize::try_from(script.whole("ItemBaseLevel", 1)?.max(1) - 1).unwrap_or(0);
+    let (cooldown, cooldown_levels) = script.cooldowns(level_index)?;
+    let (target_team, target_types, target_flags) = targeting(script.0)?;
     Ok(Item {
         key: key.to_owned(),
-        cost: whole("ItemCost", 0)?,
-        behavior: behavior(text("AbilityBehavior")?.unwrap_or("")).map_err(fail)?,
-        cast_range: whole("AbilityCastRange", 0)?,
-        cast_point: seconds("AbilityCastPoint")?,
-        channel: seconds("AbilityChannelTime")?,
+        cost: script.whole("ItemCost", 0)?,
+        behavior: behavior(script.text("AbilityBehavior")?.unwrap_or(""))?,
+        cast_range: script.whole("AbilityCastRange", 0)?,
+        cast_point: script.seconds("AbilityCastPoint")?,
+        channel: script.seconds("AbilityChannelTime")?,
         cooldown,
         cooldown_levels,
-        mana: whole_at_level("AbilityManaCost", 0)?,
-        health: whole("AbilityHealthCost", 0)?,
-        charges: whole("ItemInitialCharges", 0)?,
-        max_charges: whole("AbilityCharges", 0)?,
-        charge_restore_time: seconds("AbilityChargeRestoreTime")?,
-        stackable: whole("ItemStackable", 0)? == 1,
-        stack_max: text("ItemStackableMax")?
+        mana: script.whole_at_level("AbilityManaCost", 0, level_index)?,
+        health: script.whole("AbilityHealthCost", 0)?,
+        charges: script.whole("ItemInitialCharges", 0)?,
+        max_charges: script.whole("AbilityCharges", 0)?,
+        charge_restore_time: script.seconds("AbilityChargeRestoreTime")?,
+        stackable: script.flag("ItemStackable", false)?,
+        stack_max: script
+            .text("ItemStackableMax")?
             .map(dec::whole)
-            .transpose()
-            .map_err(fail)?,
-        stock,
-        purchasable: whole("ItemPurchasable", 1)? == 1 && whole("IsObsolete", 0)? == 0,
-        secret_shop,
-        dispel,
-        immunity,
-        droppable: whole("ItemDroppable", 1)? == 1,
-        sellable: whole("ItemSellable", 1)? == 1,
-        killable: whole("ItemKillable", 1)? == 1,
-        backpack: whole("AllowedInBackpack", 1)? == 1,
-        used_from_backpack: whole("ItemCanBeUsedWithoutInventory", 0)? == 1,
-        cooldown_in_inventory: whole("CooldownPausedOutOfInventory", 0)? == 1,
-        recipe,
-        values: values(block).map_err(fail)?,
-        aoe: marked(block, AOE_FLAG).map_err(fail)?,
-        potency: marked(block, POTENCY_FLAG).map_err(fail)?,
-        shared_cooldown: text("AbilitySharedCooldown")?.map(str::to_owned),
+            .transpose()?,
+        stock: script.stock()?,
+        purchasable: script.flag("ItemPurchasable", true)? && script.whole("IsObsolete", 0)? == 0,
+        secret_shop: script.secret_shop()?,
+        dispel: script.one_of(
+            "SpellDispellableType",
+            "SPELL_DISPELLABLE_",
+            &["NO", "YES", "YES_STRONG"],
+        )?,
+        immunity: script.one_of(
+            "SpellImmunityType",
+            "SPELL_IMMUNITY_",
+            &["ENEMIES_NO", "ENEMIES_YES"],
+        )?,
+        droppable: script.flag("ItemDroppable", true)?,
+        sellable: script.flag("ItemSellable", true)?,
+        initially_sellable: script.flag("ItemInitiallySellable", false)?,
+        killable: script.flag("ItemKillable", true)?,
+        backpack: script.flag("AllowedInBackpack", true)?,
+        used_from_backpack: script.flag("ItemCanBeUsedWithoutInventory", false)?,
+        cooldown_in_inventory: script.flag("CooldownPausedOutOfInventory", false)?,
+        disassemble: script.one_of(
+            "ItemDisassembleRule",
+            "DOTA_ITEM_DISASSEMBLE_",
+            &["ALWAYS", "NEVER"],
+        )?,
+        recipe: script.recipe()?,
+        values: values(script.0)?,
+        aoe: marked(script.0, AOE_FLAG)?,
+        potency: marked(script.0, POTENCY_FLAG)?,
+        shared_cooldown: script.text("AbilitySharedCooldown")?.map(str::to_owned),
         target_team,
         target_types,
         target_flags,
@@ -669,6 +719,45 @@ mod tests {
                 "{list:?}"
             );
         }
+    }
+
+    /// `ItemDisassembleRule` is read without its prefix, absent where the item names none, and
+    /// a rule this tool does not know is refused.
+    #[test]
+    fn the_disassemble_rule_is_read_and_an_unknown_one_refused() {
+        let parse = |body: &str| {
+            let text = format!(r#""DOTAAbilities" {{ "item_x" {{ "ItemCost" "50" {body} }} }}"#);
+            let source = Source::new("fixture".into(), &text).expect("KV");
+            read("item_x", source.items().get("item_x").expect("item"))
+        };
+        let rule = |body: &str| parse(body).expect("an item").disassemble;
+        assert_eq!(rule(""), None);
+        assert_eq!(
+            rule(r#""ItemDisassembleRule" "DOTA_ITEM_DISASSEMBLE_NEVER""#),
+            Some("NEVER")
+        );
+        assert_eq!(
+            rule(r#""ItemDisassembleRule" "DOTA_ITEM_DISASSEMBLE_ALWAYS""#),
+            Some("ALWAYS")
+        );
+        assert_eq!(
+            parse(r#""ItemDisassembleRule" "DOTA_ITEM_DISASSEMBLE_SOMETIMES""#)
+                .expect_err("an unknown rule"),
+            "item_x: unknown ItemDisassembleRule \"DOTA_ITEM_DISASSEMBLE_SOMETIMES\""
+        );
+    }
+
+    /// Gem of True Sight's `ItemSellable` 0 beside `ItemInitiallySellable` 1: both are kept.
+    #[test]
+    fn initial_sellability_is_read_beside_sellability() {
+        let source = Source::new(
+            "fixture".into(),
+            r#""DOTAAbilities" { "item_x" { "ItemSellable" "0" "ItemInitiallySellable" "1" } }"#,
+        )
+        .expect("KV");
+        let item = read("item_x", source.items().get("item_x").expect("item")).expect("an item");
+        assert!(!item.sellable);
+        assert!(item.initially_sellable);
     }
 
     /// A patch that brings a key or a behaviour this tool does not know fails the import.

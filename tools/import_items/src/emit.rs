@@ -84,7 +84,7 @@ fn header(build: &str) -> String {
         }
     }
     out.push_str(
-        "\nuse bota_proto::ItemId;\n\nuse crate::{Behavior as B, Dec as D, Dispel, Immunity, ItemData, ItemLimits, Ms, StockData, TargetFlags as F, TargetTeam, UnitTargets as T};\n",
+        "\nuse bota_proto::ItemId;\n\nuse crate::{Behavior as B, Dec as D, DisassembleRule, Dispel, Immunity, ItemData, ItemLimits, Ms, StockData, TargetFlags as F, TargetTeam, UnitTargets as T};\n",
     );
     out
 }
@@ -166,6 +166,15 @@ fn write_row(out: &mut String, entry: &Registered, row: &Item, builds: &[Vec<u16
     if row.cost != 0 {
         let _ = writeln!(out, "    cost: {},", row.cost);
     }
+    write_casting(out, row);
+    write_charges(out, row);
+    write_rules(out, row);
+    write_lists(out, row, builds);
+    out.push_str("    ..ItemData::DEFAULT\n};\n");
+}
+
+/// How the item is used: its behaviour, cast and channel times, cooldown and costs.
+fn write_casting(out: &mut String, row: &Item) {
     if row.behavior.is_empty() {
         out.push_str("    behavior: B::NONE,\n");
     } else if row.behavior != ["PASSIVE"] {
@@ -197,6 +206,10 @@ fn write_row(out: &mut String, entry: &Registered, row: &Item, builds: &[Vec<u16
     if row.health != 0 {
         let _ = writeln!(out, "    health: {},", row.health);
     }
+}
+
+/// Its charges and the shop's stock of it.
+fn write_charges(out: &mut String, row: &Item) {
     if row.charges != 0 {
         let _ = writeln!(out, "    charges: {},", row.charges);
     }
@@ -224,6 +237,10 @@ fn write_row(out: &mut String, entry: &Registered, row: &Item, builds: &[Vec<u16
             secs(opens),
         );
     }
+}
+
+/// What may be done with it: bought, dispelled, carried, sold, taken apart.
+fn write_rules(out: &mut String, row: &Item) {
     if !row.purchasable {
         out.push_str("    purchasable: false,\n");
     }
@@ -245,10 +262,32 @@ fn write_row(out: &mut String, entry: &Registered, row: &Item, builds: &[Vec<u16
         };
         let _ = writeln!(out, "    immunity: {immunity},");
     }
-    if row.droppable && !row.sellable && row.killable && row.backpack && !row.used_from_backpack {
+    write_limits(out, row);
+    if row.cooldown_in_inventory {
+        out.push_str("    cooldown_in_inventory: true,\n");
+    }
+    if let Some(rule) = row.disassemble {
+        let rule = match rule {
+            "ALWAYS" => "DisassembleRule::Always",
+            _ => "DisassembleRule::Never",
+        };
+        let _ = writeln!(out, "    disassemble: {rule},");
+    }
+}
+
+/// `limits`, only where the item is not handled as freely as most.
+fn write_limits(out: &mut String, row: &Item) {
+    let unsellable_only = row.droppable
+        && !row.sellable
+        && !row.initially_sellable
+        && row.killable
+        && row.backpack
+        && !row.used_from_backpack;
+    if unsellable_only {
         out.push_str("    limits: ItemLimits::UNSELLABLE,\n");
     } else if !(row.droppable
         && row.sellable
+        && !row.initially_sellable
         && row.killable
         && row.backpack
         && !row.used_from_backpack)
@@ -259,6 +298,9 @@ fn write_row(out: &mut String, entry: &Registered, row: &Item, builds: &[Vec<u16
         }
         if !row.sellable {
             parts.push("sellable: false");
+        }
+        if row.initially_sellable {
+            parts.push("initially_sellable: true");
         }
         if !row.killable {
             parts.push("killable: false");
@@ -275,9 +317,10 @@ fn write_row(out: &mut String, entry: &Registered, row: &Item, builds: &[Vec<u16
             parts.join(", "),
         );
     }
-    if row.cooldown_in_inventory {
-        out.push_str("    cooldown_in_inventory: true,\n");
-    }
+}
+
+/// What it is built of, the values bonuses scale, its aim and its numbers.
+fn write_lists(out: &mut String, row: &Item, builds: &[Vec<u16>]) {
     if !builds.is_empty() {
         let ways: Vec<String> = builds
             .iter()
@@ -311,7 +354,6 @@ fn write_row(out: &mut String, entry: &Registered, row: &Item, builds: &[Vec<u16
         }
         out.push_str("    ],\n");
     }
-    out.push_str("    ..ItemData::DEFAULT\n};\n");
 }
 
 /// The rows' `target_team`, `target_types` and `target_flags`, each only where the item has one.
