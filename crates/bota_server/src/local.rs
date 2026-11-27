@@ -382,7 +382,10 @@ impl LocalMatch {
     /// Consumes finished seat streams and makes unshared snapshot storage available
     /// for the next publication. Only bounded Radiant and Dire snapshots are
     /// retained. Any snapshot still held by a consumer stays valid.
-    pub fn recycle_snapshots(&mut self, streams: Vec<Vec<LocalMessage>>) {
+    pub fn recycle_snapshots(
+        &mut self,
+        streams: impl IntoIterator<Item = impl IntoIterator<Item = LocalMessage>>,
+    ) {
         for message in streams.into_iter().flatten() {
             if let LocalMessage::Snapshot(shared) = message
                 && let Some(mut view) = Arc::into_inner(shared)

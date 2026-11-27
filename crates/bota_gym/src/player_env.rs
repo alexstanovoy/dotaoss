@@ -7,7 +7,7 @@ use bota_client_core::{
 };
 use bota_proto::{Line, MatchStats, OutgoingOrder, ServerMsg};
 use bota_replay::meta::Meta;
-use bota_server::local::LocalMessage;
+use bota_server::local::{LocalMatch, LocalMessage};
 
 use crate::game::{Access, Advance, MAX_ORDERS_PER_TICK, MAX_SEATS, Player, Privileged, Truth};
 use crate::{Episode, Game, GameId, GymError, MatchSpec};
@@ -250,11 +250,11 @@ impl<P: Clone + Send, A: Access, Act: SeatActions> Episode for PlayerEnv<P, A, A
                 &[]
             }
         });
-        let end = self.game.advance_shared(
+        let end = self.game.advance_ticks(
             &batches[..seats],
             &lines[..seats],
             shared.decision_ticks,
-            |streams| fold_local(sessions, streams),
+            |step, local| fold_tick(sessions, step.streams, local),
         )?;
         if !end.done() {
             return Ok(None);
@@ -272,6 +272,23 @@ impl<P: Clone + Send, A: Access, Act: SeatActions> Episode for PlayerEnv<P, A, A
     fn game(&self) -> GameId {
         self.id
     }
+}
+
+fn fold_tick(
+    sessions: &mut [ClientSession],
+    streams: Vec<Vec<LocalMessage>>,
+    local: &mut LocalMatch,
+) -> Result<(), GymError> {
+    // Once the seats accept a new view, their previous views can be returned.
+    let mut retired = [None, None];
+    for view in sessions.iter().filter_map(ClientSession::previous_arc) {
+        if let Some(side) = view.viewer.and_then(bota_core::side_index) {
+            retired[side].get_or_insert_with(|| Arc::clone(view));
+        }
+    }
+    fold_local(sessions, streams)?;
+    local.recycle_snapshots(retired.map(|view| view.map(LocalMessage::Snapshot)));
+    Ok(())
 }
 
 fn fold_local(
@@ -345,25 +362,35 @@ mod tests {
             })
             .collect();
         let mut history = Vec::new();
-        for step in 0..8 {
-            let streams = game.step_shared(&[&[][..]; 10], &[]).unwrap();
+        let mut buffers = Vec::new();
+        let mut tick = 0;
+        game.advance_ticks(&[&[][..]; 10], &[], 8, |step, local| {
             let views = [0, 5].map(|seat| {
-                let LocalMessage::Snapshot(view) = &streams[seat][0] else {
+                let LocalMessage::Snapshot(view) = &step.streams[seat][0] else {
                     panic!("idle seat received a snapshot");
                 };
-                Arc::downgrade(view)
+                assert!(!view.units.is_empty());
+                (Arc::downgrade(view), view.units.as_ptr())
             });
-            fold_local(&mut sessions, streams).unwrap();
-            for view in views {
+            fold_tick(&mut sessions, step.streams, local)?;
+            let pointers = views.each_ref().map(|(_, ptr)| *ptr);
+            if tick >= 3 {
+                assert_eq!(pointers, buffers[tick - 3]);
+            }
+            buffers.push(pointers);
+            for (view, _) in views {
                 assert_eq!(view.strong_count(), 5);
-                history.push((step, view));
+                history.push((tick, view));
             }
             assert!(
                 history.iter().all(|(at, view)| {
-                    view.strong_count() == if *at + 1 < step { 0 } else { 5 }
+                    view.strong_count() == if *at + 1 < tick { 0 } else { 5 }
                 })
             );
-        }
+            tick += 1;
+            Ok::<_, GymError>(())
+        })
+        .unwrap();
         drop(sessions);
         assert!(history.iter().all(|(_, view)| view.upgrade().is_none()));
     }

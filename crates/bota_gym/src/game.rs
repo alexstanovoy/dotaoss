@@ -416,12 +416,12 @@ impl<A: Access> Game<A> {
         self.advance_ticks(orders, lines, ticks, |step, _| each_tick(step.streams))
     }
 
-    fn advance_ticks<E: From<GymError>>(
+    pub(crate) fn advance_ticks<E: From<GymError>>(
         &mut self,
         orders: &[&[OutgoingOrder]],
         lines: &[&[Line]],
         ticks: u32,
-        mut each_tick: impl FnMut(LocalSharedStep, &LocalMatch) -> Result<(), E>,
+        mut each_tick: impl FnMut(LocalSharedStep, &mut LocalMatch) -> Result<(), E>,
     ) -> Result<Advance, E> {
         if !(1..=MAX_ADVANCE_TICKS).contains(&ticks) {
             return Err(GymError::Config("advance ticks must be 1..=MAX_ADVANCE_TICKS").into());
@@ -442,7 +442,7 @@ impl<A: Access> Game<A> {
             advance.ticks += 1;
             advance.winner = winner;
             advance.limited = self.local.is_limited();
-            each_tick(step, &self.local)?;
+            each_tick(step, &mut self.local)?;
             if advance.done() {
                 break;
             }
