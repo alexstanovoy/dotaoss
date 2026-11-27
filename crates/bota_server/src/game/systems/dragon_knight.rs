@@ -136,12 +136,13 @@ impl World {
         }
         let amp = self.outgoing_spell_amp_bp(Some(dk), Dk::Magical);
         let mut targets = if self.aoe_bonus_of(dk) > 0 && aoe > 0 {
-            self.enemies_in_radius(dk, uc.to, aoe, true)
+            self.enemy_area_targets(dk, uc.to, aoe, true)
         } else {
-            Vec::new()
+            self.area_targets_from([])
         };
         if !targets.contains(&uc.target) {
-            targets.insert(0, uc.target);
+            targets.push(uc.target);
+            targets.rotate_right(1);
         }
         for v in targets {
             self.apply_ability_mod(v, Mk::Stunned, Some(dk), Ab::DRAGON_TAIL, Some(stun));
@@ -288,24 +289,27 @@ impl World {
         if !self.has_elder_dragon_form(by) || is_ward_or_courier {
             return;
         }
+        let affected = self.elder_dragon_splash(by, on, blow, is_structure, wyrm_dmg, wyrm_amp);
+        self.apply_elder_dragon_breath(by, &affected);
+    }
+
+    fn elder_dragon_splash(
+        &mut self,
+        by: Entity,
+        on: Entity,
+        blow: &Landed,
+        is_structure: bool,
+        wyrm_dmg: i32,
+        wyrm_amp: i32,
+    ) -> crate::game::area_scratch::AreaTargets {
         let d = &DRAGON_KNIGHT_ELDER_DRAGON_FORM;
         let eff_lvl = self.elder_dragon_form_level(by);
         let splash_r = self.ab_int(by, d, "ranged_splash_radius", eff_lvl);
         let splash_pct = self.ab_int(by, d, "ranged_splash_damage_pct", eff_lvl);
-        let corrosive_dps = self.ab_int(by, d, "corrosive_damage_per_second", eff_lvl);
-        let corrosive_dur = self.ab_ticks(by, d, "corrosive_duration", eff_lvl);
-        let frost_ms = self
-            .ab_int(by, d, "frost_bonus_movement_speed", eff_lvl)
-            .abs();
-        let frost_as = self
-            .ab_int(by, d, "frost_bonus_attack_speed", eff_lvl)
-            .abs();
-        let frost_dur = self.ab_ticks(by, d, "frost_duration", eff_lvl);
-
-        let mut affected = vec![on];
+        let mut affected = self.area_targets_from([on]);
         if !is_structure && splash_r > 0 && splash_pct > 0 {
             let splash_dmg = (blow.dealt * splash_pct) / 100;
-            for v in self.enemies_in_radius(by, blow.at, splash_r, true) {
+            for v in self.enemy_area_targets(by, blow.at, splash_r, true) {
                 if v == on {
                     continue;
                 }
@@ -331,6 +335,21 @@ impl World {
                 affected.push(v);
             }
         }
+        affected
+    }
+
+    fn apply_elder_dragon_breath(&mut self, by: Entity, affected: &[Entity]) {
+        let d = &DRAGON_KNIGHT_ELDER_DRAGON_FORM;
+        let eff_lvl = self.elder_dragon_form_level(by);
+        let corrosive_dps = self.ab_int(by, d, "corrosive_damage_per_second", eff_lvl);
+        let corrosive_dur = self.ab_ticks(by, d, "corrosive_duration", eff_lvl);
+        let frost_ms = self
+            .ab_int(by, d, "frost_bonus_movement_speed", eff_lvl)
+            .abs();
+        let frost_as = self
+            .ab_int(by, d, "frost_bonus_attack_speed", eff_lvl)
+            .abs();
+        let frost_dur = self.ab_ticks(by, d, "frost_duration", eff_lvl);
 
         let corrosive = (corrosive_dps > 0 && corrosive_dur > 0).then_some(Mk::Periodic {
             effect: Ef::CORROSIVE_BREATH_DOT,
@@ -356,7 +375,7 @@ impl World {
             flags: ModFlags::NONE,
         });
 
-        for v in affected {
+        for &v in affected {
             if !self.alive(v) {
                 continue;
             }

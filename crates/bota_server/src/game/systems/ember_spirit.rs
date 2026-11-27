@@ -72,7 +72,6 @@ pub struct EmberSpiritState {
     burns: Vec<FlameBurn>,
 }
 
-
 impl EmberSpiritState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -107,7 +106,7 @@ impl World {
         let interval = self.ab_ticks(caster, data, "tick_interval", idx).max(1);
         let beat_dmg = (dps * interval as i32) / rules::TICKS_PER_SECOND as i32;
 
-        let mut candidates = self.enemies_in_radius(caster, origin, radius, true);
+        let mut candidates = self.enemy_area_targets(caster, origin, radius, true);
         candidates.retain(|&unit| {
             !self.is_debuff_immune(unit) && !self.stats.get(unit).is_some_and(|stats| stats.hides)
         });
@@ -177,7 +176,7 @@ impl World {
         };
 
         let radius = self.ab_int(caster, data, "radius", idx);
-        let targets = self.enemies_in_radius(caster, aim, radius, true);
+        let targets = self.enemy_area_targets(caster, aim, radius, true);
         if targets.is_empty() {
             return Some(adjust);
         }
@@ -207,7 +206,7 @@ impl World {
             caster,
             start_pos,
             level: idx as u8,
-            targets,
+            targets: targets.to_vec(),
             next_index: 0,
             next_slash_tick: self.tick,
         });
@@ -622,7 +621,7 @@ impl World {
                 let radius = self.ab_int(caster, data, "radius", lvl);
                 let dmg = self.ab_int(caster, data, "damage", lvl);
                 let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-                let enemies = self.enemies_in_radius(caster, target_wp, radius, true);
+                let enemies = self.enemy_area_targets(caster, target_wp, radius, true);
                 for victim in enemies {
                     self.hits.push_back(Hit::spell(
                         Some(caster),
@@ -719,7 +718,7 @@ impl World {
         let data = &EMBER_SPIRIT_FLAME_GUARD;
         let radius = self.ab_int(caster, data, "radius", 0);
         let until = self.tick + self.ab_ticks(caster, data, "linger_duration", 0);
-        for victim in self.enemies_in_radius(caster, origin, radius, true) {
+        for victim in self.enemy_area_targets(caster, origin, radius, true) {
             if let Some(burn) = self
                 .ember_spirit
                 .burns
@@ -804,13 +803,13 @@ impl World {
             .iter()
             .filter(|r| r.owner == caster && self.has_shard(caster))
             .map(|r| r.pos);
-        let mut victims: Vec<_> = caster_origin
-            .into_iter()
-            .chain(remnant_origins)
-            .flat_map(|origin| self.enemies_in_radius(caster, origin, radius, true))
-            .collect();
-        victims.sort_by_key(|e| e.index().0);
-        victims.dedup();
+        let mut victims = self.area_scratch.take();
+        for origin in caster_origin.into_iter().chain(remnant_origins) {
+            if let Some(query) = self.enemy_area_query(caster, origin, radius, true) {
+                self.for_each_in_area(query, |entity| victims.push_unique(entity));
+            }
+        }
+        victims.sort_unstable();
         for victim in victims {
             self.push_spirit_burn(caster, victim, AbilityId::IMMOLATION, damage, interval);
         }

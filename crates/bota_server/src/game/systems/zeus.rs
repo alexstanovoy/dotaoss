@@ -137,7 +137,7 @@ impl World {
         self.add_fow_viewer_with_truesight(side, spot, sight_rad, rules::units(ts_rad), sight_dur);
         let aoe = self.ab_int(caster, ZUUS_LIGHTNING_BOLT, "aoe_radius", lvl);
         let victims = if aoe > 0 {
-            let mut list = self.enemies_in_radius(caster, spot, aoe, true);
+            let mut list = self.enemy_area_targets(caster, spot, aoe, true);
             if let Some(p) = primary
                 && !list.contains(&p)
             {
@@ -145,7 +145,7 @@ impl World {
             }
             list
         } else {
-            primary.into_iter().collect()
+            self.area_targets_from(primary)
         };
         let dmg = self.ab_int(caster, ZUUS_LIGHTNING_BOLT, "damage", lvl);
         let stun = self.ab_ticks(caster, ZUUS_LIGHTNING_BOLT, "ministun_duration", lvl);
@@ -205,7 +205,7 @@ impl World {
                 };
                 let spread = self.ab_int(caster, ZUUS_LIGHTNING_BOLT, "spread_aoe", lvl);
                 let chosen = self
-                    .enemies_in_radius(caster, spot, spread, true)
+                    .enemy_area_targets(caster, spot, spread, true)
                     .into_iter()
                     .min_by_key(|&e| {
                         let is_hero = self.kind.get(e) == Some(&UnitKind::Hero);
@@ -273,6 +273,11 @@ impl World {
         let vis_dur = self.ab_ticks(caster, ZUUS_HEAVENLY_JUMP, "vision_duration", lvl);
         self.add_fow_viewer(side, pos, vis_rad, vis_dur);
 
+        self.shock_heavenly_jump_targets(caster, lvl, pos);
+        Some(cd)
+    }
+
+    fn shock_heavenly_jump_targets(&mut self, caster: Entity, lvl: usize, pos: Vec2) {
         let range = self.ab_int(caster, ZUUS_HEAVENLY_JUMP, "range", lvl);
         let max_targets = self
             .ab_int(caster, ZUUS_HEAVENLY_JUMP, "targets", lvl)
@@ -293,15 +298,12 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        let mut cands: Vec<Entity> = self
-            .enemies_in_radius(caster, pos, range, true)
-            .into_iter()
-            .filter(|&e| self.can_see_of(caster, e))
-            .collect();
-        cands.sort_by_key(|&e| {
+        let mut cands = self.enemy_area_targets(caster, pos, range, true);
+        cands.retain(|&e| self.can_see_of(caster, e));
+        cands.sort_unstable_by_key(|&e| {
             let is_hero = self.kind.get(e) == Some(&UnitKind::Hero);
             let d2 = self.pos(e).map_or(i64::MAX, |p| pos.distance_squared(p));
-            (!is_hero, d2)
+            (!is_hero, d2, e.index().0)
         });
         for v in cands.into_iter().take(max_targets) {
             self.apply_static_field(caster, v);
@@ -321,7 +323,6 @@ impl World {
                 Some(slow_dur),
             );
         }
-        Some(cd)
     }
 
     /// D (Scepter) — Nimbus: global storm cloud firing Lightning Bolts every `cloud_bolt_interval`.
@@ -377,7 +378,7 @@ impl World {
         }
         let bolt_lvl = usize::from(self.carried_level(zeus, AbilityId::LIGHTNING_BOLT).max(1) - 1);
         let chosen = self
-            .enemies_in_radius(zeus, cpos, rad, true)
+            .enemy_area_targets(zeus, cpos, rad, true)
             .into_iter()
             .min_by_key(|&e| {
                 let is_hero = self.kind.get(e) == Some(&UnitKind::Hero);

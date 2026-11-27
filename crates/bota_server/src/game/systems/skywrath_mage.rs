@@ -9,7 +9,7 @@ use bota_core::{BarrierKind, Dispel, ModFlags, ModifierKind, StatDelta};
 use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, Vec2};
 
 use crate::engine::Entity;
-use crate::game::{GroundZone, Landed, World};
+use crate::game::{GroundZone, Landed, World, area_scratch::AreaTargets};
 
 impl World {
     /// Selects up to `limit` secondary enemy targets within `radius` (widened by AoE bonuses) of
@@ -24,25 +24,20 @@ impl World {
         pierces_bkb: bool,
         only_visible: bool,
         limit: usize,
-    ) -> Vec<Entity> {
+    ) -> AreaTargets {
         if limit == 0 {
-            return Vec::new();
+            return self.area_targets_from([]);
         }
-        let mut candidates: Vec<(bool, i64, Entity)> = self
-            .enemies_in_radius(caster, center, radius, pierces_bkb)
-            .into_iter()
-            .filter(|&e| Some(e) != exclude && (!only_visible || self.can_see_of(caster, e)))
-            .filter_map(|e| {
-                let pos = self.pos(e)?;
-                Some((!self.is_hero(e), pos.distance_squared(center), e))
-            })
-            .collect();
-        candidates.sort_by_key(|&(not_hero, dist2, e)| (not_hero, dist2, e.index().0));
+        let mut candidates = self.enemy_area_targets(caster, center, radius, pierces_bkb);
+        candidates.retain(|&e| Some(e) != exclude && (!only_visible || self.can_see_of(caster, e)));
+        candidates.sort_unstable_by_key(|&e| {
+            let distance = self
+                .pos(e)
+                .map_or(i64::MAX, |pos| pos.distance_squared(center));
+            (!self.is_hero(e), distance, e.index())
+        });
+        candidates.truncate(limit);
         candidates
-            .into_iter()
-            .take(limit)
-            .map(|(_, _, e)| e)
-            .collect()
     }
 
     /// Casts Arcane Bolt: launches an INT-scaling homing projectile at the target (plus Shard

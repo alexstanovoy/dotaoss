@@ -90,7 +90,6 @@ pub struct OracleState {
     pub constant_purge_targets: Vec<Entity>,
 }
 
-
 impl OracleState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -533,7 +532,7 @@ impl World {
             );
             self.refresh_stats_of(ally);
         }
-        for enemy in self.enemies_in_radius(caster, center, radius, true) {
+        for enemy in self.enemy_area_targets(caster, center, radius, true) {
             self.apply_ability_mod(
                 enemy,
                 ModifierKind::StatMod {
@@ -892,7 +891,7 @@ impl World {
             self.pulse_rain_of_destiny_auras(z.caster, z.center, z.radius, z.heal_amp);
             if do_dmg && z.dmg_per_sec > 0 {
                 let amp = self.outgoing_spell_amp_bp(Some(z.caster), DamageKind::Magical);
-                for enemy in self.enemies_in_radius(z.caster, z.center, z.radius, true) {
+                for enemy in self.enemy_area_targets(z.caster, z.center, z.radius, true) {
                     self.push_spell_hit(
                         Some(z.caster),
                         AbilityId::RAIN_OF_DESTINY,

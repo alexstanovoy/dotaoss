@@ -58,7 +58,7 @@ impl World {
             let base_r = self.ability_cast_range(c, Ab::STIFLING_DAGGER, (lvl + 1) as u8, false);
             let r = self.reach_of(c, base_r);
             let mut others: Vec<(bool, i64, Entity)> = self
-                .enemies_in_radius(c, uc.from, r, true)
+                .enemy_area_targets(c, uc.from, r, true)
                 .into_iter()
                 .filter(|&e| e != uc.target && self.can_see_of(c, e))
                 .filter_map(|e| {
@@ -258,7 +258,7 @@ impl World {
         let degen = self.ab_int(c, D_FAN, "degen", 0) as i16;
         let dur = self.ab_ticks(c, D_FAN, "duration", 0);
         let amp = self.outgoing_spell_amp_bp(Some(c), DamageKind::Physical);
-        for enemy in self.enemies_in_radius(c, center, radius, true) {
+        for enemy in self.enemy_area_targets(c, center, radius, true) {
             let max_hp = self
                 .stats
                 .get(enemy)

@@ -20,7 +20,9 @@ use bota_proto::{
 };
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
-use crate::game::{Category, CooldownAdjust, Landed, RemovalReason, Tree, World};
+use crate::game::{
+    AreaQuery, Category, CooldownAdjust, Landed, Pierce, RemovalReason, Tree, World,
+};
 
 const MAX_VINE_CASTS: usize = 512;
 const VINE_PULSE_TICKS: u32 = r::TICKS_PER_SECOND / 2;
@@ -766,7 +768,7 @@ impl World {
                 .and(ModFlags::DISARMED)
                 .and(ModFlags::REVEALED),
         };
-        for victim in self.enemies_in_radius(caster, from, radius, true) {
+        for victim in self.enemy_area_targets(caster, from, radius, true) {
             self.apply_ability_mod(victim, debuff, Some(caster), Ab::OVERGROWTH, Some(duration));
             self.refresh_stats_of(victim);
         }
@@ -865,7 +867,7 @@ impl World {
         if splash_r <= 0 || splash_dmg <= 0 {
             return;
         }
-        for v in self.enemies_in_radius(by, blow.at, splash_r, true) {
+        for v in self.enemy_area_targets(by, blow.at, splash_r, true) {
             if v != on {
                 self.push_splash_hit(
                     Some(by),
@@ -931,7 +933,12 @@ impl World {
                 && age >= latch_at
                 && (age - latch_at).is_multiple_of(VINE_PULSE_TICKS)
             {
-                victims.extend(self.enemies_near_point(cast.team, center, cast.radius));
+                victims.extend(self.walking_area_targets(AreaQuery::enemies(
+                    cast.team,
+                    center,
+                    cast.radius,
+                    Pierce::Bkb,
+                )));
             }
         }
         if victims.is_empty() {

@@ -621,7 +621,7 @@ impl World {
             .ab_ticks(zone.caster, &LARGO_FROGSTOMP, "stun_duration", lvl)
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(zone.caster), DamageKind::Magical);
-        for enemy in self.enemies_in_radius(zone.caster, zone.center, zone.radius, true) {
+        for enemy in self.enemy_area_targets(zone.caster, zone.center, zone.radius, true) {
             self.push_spell_hit(
                 Some(zone.caster),
                 AbilityId::FROGSTOMP,
@@ -648,7 +648,7 @@ impl World {
             "slow",
             usize::from(zone.level),
         );
-        for enemy in self.enemies_in_radius(zone.caster, zone.center, zone.radius, true) {
+        for enemy in self.enemy_area_targets(zone.caster, zone.center, zone.radius, true) {
             self.apply_ability_mod(
                 enemy,
                 ModifierKind::StatMod {
@@ -1025,7 +1025,7 @@ impl World {
             return;
         }
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        for enemy in self.enemies_in_radius(caster, pos, radius, true) {
+        for enemy in self.enemy_area_targets(caster, pos, radius, true) {
             self.push_spell_hit(
                 Some(caster),
                 AbilityId::LARGO_SONG_FIGHT_SONG,

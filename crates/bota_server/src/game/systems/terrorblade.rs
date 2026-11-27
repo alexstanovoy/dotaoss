@@ -71,7 +71,6 @@ pub struct TerrorbladeState {
     pub(crate) transformations: Vec<MetamorphosisTransition>,
 }
 
-
 impl TerrorbladeState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -146,11 +145,8 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        let enemies: Vec<Entity> = self
-            .enemies_in_radius(caster, aim, radius, true)
-            .into_iter()
-            .filter(|&e| self.kind.get(e) == Some(&UnitKind::Hero) && !self.wears_illusion(e))
-            .collect();
+        let mut enemies = self.enemy_area_targets(caster, aim, radius, true);
+        enemies.retain(|&e| self.kind.get(e) == Some(&UnitKind::Hero) && !self.wears_illusion(e));
         for enemy in enemies {
             self.start_reflection(
                 ReflectionLink {

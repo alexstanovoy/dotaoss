@@ -141,6 +141,8 @@ paths = [
     "crates/bota_server/src/engine/**",
     "crates/bota_server/src/game/mod.rs",
     "crates/bota_server/src/game/ability_draft.rs",
+    "crates/bota_server/src/game/area.rs",
+    "crates/bota_server/src/game/area_scratch.rs",
     "crates/bota_server/src/game/carriers.rs",
     "crates/bota_server/src/game/kit_ticks.rs",
     "crates/bota_server/src/game/world.rs",

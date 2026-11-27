@@ -135,7 +135,6 @@ pub struct ShadowDemonState {
     pub purge_charges: Vec<ShadowDemonCharges>,
 }
 
-
 impl ShadowDemonState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -434,7 +433,7 @@ impl World {
             if amount == 0 {
                 continue;
             }
-            for enemy in self.enemies_in_radius(link.caster, blow.at, link.radius, true) {
+            for enemy in self.enemy_area_targets(link.caster, blow.at, link.radius, true) {
                 self.push_reflected_hit(
                     Some(link.caster),
                     enemy,

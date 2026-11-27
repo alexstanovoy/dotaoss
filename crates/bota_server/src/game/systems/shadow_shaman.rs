@@ -15,7 +15,7 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    Dispel, DispelPower, Landed, MAX_SERPENT_WARDS_PER_OWNER, MAX_SHACKLES, MAX_URNACONDAS,
+    Dispel, DispelPower, Landed, MAX_SERPENT_WARDS_PER_OWNER, MAX_SHACKLES, MAX_URNACONDAS, Prefer,
     RemovalReason, ShacklesLink, StatBonus, UrnacondaFlight, World,
 };
 
@@ -276,13 +276,8 @@ impl World {
                 {
                     let es_lvl = usize::from(es_level - 1);
                     let shock_target = self
-                        .enemies_in_radius(caster, vpos, link.scepter_shock_radius, true)
-                        .into_iter()
-                        .filter(|&e| self.can_see_of(caster, e))
-                        .min_by_key(|&e| {
-                            let d2 = self.pos(e).map_or(i64::MAX, |p| p.distance_squared(vpos));
-                            (!self.is_hero(e), d2, e.index().0)
-                        });
+                        .enemy_area_query(caster, vpos, link.scepter_shock_radius, true)
+                        .and_then(|query| self.acquire(caster, query, Prefer::HeroThenNearest));
                     if let Some(target_e) = shock_target {
                         self.fire_ether_shock_at(
                             caster,

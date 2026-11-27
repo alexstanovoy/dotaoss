@@ -349,7 +349,7 @@ impl World {
         let total_slow = (i32::from(stacks) * slow_per).clamp(0, 100) as i16;
 
         if let Some(pos) = self.pos(caster) {
-            let victims = self.enemies_in_radius(caster, pos, radius, true);
+            let victims = self.enemy_area_targets(caster, pos, radius, true);
             for victim in victims {
                 if !self.is_debuff_immune(victim) {
                     self.apply_ability_mod(
@@ -717,7 +717,7 @@ impl World {
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        let enemies = self.enemies_in_radius(caster, center, radius, true);
+        let enemies = self.enemy_area_targets(caster, center, radius, true);
         for enemy in enemies {
             self.push_spell_hit(Some(caster), Ab::PULVERIZE, enemy, dmg, Dk::Magical, amp);
             if enemy != victim && self.alive(enemy) && !self.is_debuff_immune(enemy) {
@@ -815,7 +815,7 @@ impl World {
     }
 
     fn hit_onslaught_targets(&mut self, o: &mut OnslaughtState, next: Vec2) {
-        let enemies = self.enemies_in_radius(o.caster, next, o.knockback_radius, true);
+        let enemies = self.enemy_area_targets(o.caster, next, o.knockback_radius, true);
         for enemy in enemies {
             if o.hit.contains(&enemy) {
                 continue;
@@ -920,7 +920,7 @@ impl World {
         };
         let dmg = base_dmg + (total_atk * atk_pct) / 100 + colossal_bonus;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        let enemies = self.enemies_in_radius(caster, pos, radius, true);
+        let enemies = self.enemy_area_targets(caster, pos, radius, true);
         for enemy in enemies {
             self.push_spell_hit(Some(caster), Ab::TRAMPLE, enemy, dmg, Dk::Magical, amp);
         }
@@ -1000,7 +1000,7 @@ impl World {
                 kept.push(r);
                 continue;
             }
-            let enemies = self.enemies_in_radius(r.owner, r.target, r.radius, true);
+            let enemies = self.enemy_area_targets(r.owner, r.target, r.radius, true);
             for enemy in enemies {
                 self.push_spell_hit(
                     Some(r.owner),

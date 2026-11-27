@@ -16,6 +16,7 @@ use bota_proto::{
 };
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::game::area_scratch::AreaTargets;
 use crate::game::{
     Candidates, CooldownAdjust, HitEffect, InstantAttackSpec, Landed, Modifier, Push, PushPhase,
     RemovalReason, World,
@@ -158,7 +159,6 @@ pub struct MonkeyKingState {
     pub scepter_soldiers: Vec<ScepterSoldier>,
     pub scepter_timers: Vec<ScepterTimer>,
 }
-
 
 impl MonkeyKingState {
     pub fn is_idle(&self) -> bool {
@@ -659,16 +659,16 @@ impl World {
         true
     }
 
-    fn primal_spring_victims(&self, caster: Entity, at: Vec2, level: u8) -> Vec<Entity> {
+    fn primal_spring_victims(&self, caster: Entity, at: Vec2, level: u8) -> AreaTargets {
         let index = usize::from(level.saturating_sub(1)).min(3);
         let radius = self.ab_int(caster, &MONKEY_KING_PRIMAL_SPRING, "impact_radius", index);
-        self.enemies_in_radius(caster, at, radius, true)
+        self.enemy_area_targets(caster, at, radius, true)
     }
 
     fn impact_primal_spring(
         &mut self,
         caster: Entity,
-        victims: Vec<Entity>,
+        victims: impl IntoIterator<Item = Entity>,
         level: u8,
         channel_bp: u16,
     ) {

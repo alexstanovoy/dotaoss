@@ -122,7 +122,6 @@ pub struct KotlState {
     pub bright_tracks: Vec<BrightSpeedTrack>,
 }
 
-
 impl KotlState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -431,7 +430,7 @@ impl World {
             flags: ModFlags::NONE,
             stackable: false,
         };
-        for enemy in self.enemies_in_radius(caster, aim, radius, true) {
+        for enemy in self.enemy_area_targets(caster, aim, radius, true) {
             self.push_spell_hit(
                 Some(caster),
                 AbilityId::BLINDING_LIGHT,

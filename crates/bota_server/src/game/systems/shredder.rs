@@ -102,7 +102,6 @@ pub struct ShredderState {
     pub chakrams: Vec<ChakramSaw>,
 }
 
-
 impl ShredderState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -203,7 +202,7 @@ impl World {
         let dur_ticks = self.ab_ticks(caster, &SHREDDER_WHIRLING_DEATH, "duration", level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
 
-        let enemies = self.enemies_in_radius(caster, origin, radius, true);
+        let enemies = self.enemy_area_targets(caster, origin, radius, true);
         for enemy in enemies {
             if self.is_hero(enemy) {
                 let delta = self.whirling_death_stat_delta(enemy, stat_pct, stat_univ);
@@ -756,7 +755,7 @@ impl World {
                 continue;
             };
             let nearby_heroes = self
-                .enemies_in_radius(bomb.caster, origin, bomb.radius, true)
+                .enemy_area_targets(bomb.caster, origin, bomb.radius, true)
                 .into_iter()
                 .filter(|&enemy| self.is_hero(enemy))
                 .count() as i32;
@@ -818,7 +817,7 @@ impl World {
             return;
         };
         let dmg = bomb.base_explosion.saturating_add(remaining.max(0));
-        let enemies = self.enemies_in_radius(bomb.caster, origin, bomb.explosion_radius, true);
+        let enemies = self.enemy_area_targets(bomb.caster, origin, bomb.explosion_radius, true);
         for enemy in enemies {
             if self.is_hero(enemy) {
                 self.push_spell_hit(
@@ -1038,7 +1037,7 @@ impl World {
             saw.hit.clear();
             return;
         }
-        let enemies = self.enemies_in_radius(saw.caster, saw.pos, saw.radius, true);
+        let enemies = self.enemy_area_targets(saw.caster, saw.pos, saw.radius, true);
         for &enemy in &enemies {
             self.apply_chakram_slow(
                 saw.caster,

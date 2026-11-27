@@ -163,6 +163,17 @@ impl World {
         if let Some(t) = self.transform.get_mut(caster) {
             t.facing = aim_facing;
         }
+        self.strike_gods_rebuke(caster, level, from, aim_facing);
+        true
+    }
+
+    fn strike_gods_rebuke(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        from: Vec2,
+        aim_facing: bota_proto::Angle,
+    ) {
         let radius = self.ab_int(caster, GODS_REBUKE_DATA, "radius", level);
         let crit_mult = self
             .ab_int(caster, GODS_REBUKE_DATA, "crit_mult", level)
@@ -178,18 +189,14 @@ impl World {
             .clamp(0, 100) as i16;
         let slow_ticks = self.ab_ticks(caster, GODS_REBUKE_DATA, "knockback_slow_duration", level);
 
-        let victims: Vec<Entity> = self
-            .enemies_in_radius(caster, from, radius, true)
-            .into_iter()
-            .filter(|&e| {
-                self.pos(e).is_some_and(|p| {
-                    p == from
-                        || facing_gap(aim_facing, facing_towards(from, p))
-                            <= GODS_REBUKE_HALF_ANGLE_BRADS
-                })
+        let mut victims = self.enemy_area_targets(caster, from, radius, true);
+        victims.retain(|&unit| {
+            self.pos(unit).is_some_and(|at| {
+                at == from
+                    || facing_gap(aim_facing, facing_towards(from, at))
+                        <= GODS_REBUKE_HALF_ANGLE_BRADS
             })
-            .collect();
-
+        });
         for victim in victims {
             let hero_bonus = if self.is_hero(victim) {
                 bonus_vs_heroes
@@ -229,7 +236,6 @@ impl World {
                 self.push_unit_away(caster, victim, Ab::GODS_REBUKE, from, kb_dist, kb_ticks);
             }
         }
-        true
     }
 
     /// E — Bulwark active toggle: locks facing direction, disarms, slows by 18%, and redirects
@@ -999,7 +1005,7 @@ impl World {
             };
             let radius = self.ab_int(unit, DAUNTLESS_DATA, "radius", 0);
             let enemies = self
-                .enemies_in_radius(unit, pos, radius, true)
+                .enemy_area_targets(unit, pos, radius, true)
                 .into_iter()
                 .filter(|&e| self.is_real_hero(e))
                 .count();
@@ -1016,47 +1022,50 @@ impl World {
                 self.refresh_stats_of(unit);
                 continue;
             }
-            let pct_per_enemy = self.ab_int(unit, DAUNTLESS_DATA, "health_regen_per_enemy", 0);
-            let cur_dauntless = self
-                .modifiers
-                .get(unit)
-                .and_then(|m| {
-                    m.active().find_map(|h| match h.kind {
-                        Mk::StatMod {
-                            effect: Ef::MARS_DAUNTLESS,
-                            delta,
-                            ..
-                        } => Some(i32::from(delta.hp_regen_tenths)),
-                        _ => None,
-                    })
-                })
-                .unwrap_or(0);
-            let total_regen_tenths = self.stats.get(unit).map_or(0, |s| {
-                ((i64::from(s.hp_regen.raw) * i64::from(rules::TICKS_PER_SECOND) * 10)
-                    >> Fixed::FRAC_BITS) as i32
-            });
-            let base_tenths = (total_regen_tenths - cur_dauntless).max(10);
-            let bonus_tenths = (i64::from(base_tenths) * i64::from(pct_per_enemy) * excess as i64
-                / 100)
-                .clamp(1, i64::from(i16::MAX)) as i16;
-            self.apply_ability_mod(
-                unit,
-                Mk::StatMod {
-                    effect: Ef::MARS_DAUNTLESS,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta {
-                        hp_regen_tenths: bonus_tenths,
-                        ..StatDelta::ZERO
-                    },
-                    flags: ModFlags::NONE,
-                },
-                Some(unit),
-                Ab::DAUNTLESS,
-                None,
-            );
-            self.refresh_stats_of(unit);
+            self.apply_dauntless_regen(unit, excess);
         }
+    }
+
+    fn apply_dauntless_regen(&mut self, unit: Entity, excess: usize) {
+        let pct_per_enemy = self.ab_int(unit, DAUNTLESS_DATA, "health_regen_per_enemy", 0);
+        let cur_dauntless = self
+            .modifiers
+            .get(unit)
+            .and_then(|m| {
+                m.active().find_map(|h| match h.kind {
+                    Mk::StatMod {
+                        effect: Ef::MARS_DAUNTLESS,
+                        delta,
+                        ..
+                    } => Some(i32::from(delta.hp_regen_tenths)),
+                    _ => None,
+                })
+            })
+            .unwrap_or(0);
+        let total_regen_tenths = self.stats.get(unit).map_or(0, |s| {
+            ((i64::from(s.hp_regen.raw) * i64::from(rules::TICKS_PER_SECOND) * 10)
+                >> Fixed::FRAC_BITS) as i32
+        });
+        let base_tenths = (total_regen_tenths - cur_dauntless).max(10);
+        let bonus_tenths = (i64::from(base_tenths) * i64::from(pct_per_enemy) * excess as i64 / 100)
+            .clamp(1, i64::from(i16::MAX)) as i16;
+        self.apply_ability_mod(
+            unit,
+            Mk::StatMod {
+                effect: Ef::MARS_DAUNTLESS,
+                dispel: CoreDispel::No,
+                stackable: false,
+                delta: StatDelta {
+                    hp_regen_tenths: bonus_tenths,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::NONE,
+            },
+            Some(unit),
+            Ab::DAUNTLESS,
+            None,
+        );
+        self.refresh_stats_of(unit);
     }
 
     pub(crate) fn push_unit_away(

@@ -24,7 +24,7 @@ macro_rules! world_tables {
         }
 
         body {
-            $($(#[$bm:meta])* $bvis:vis $bname:ident : $bcomp:ty;)*
+            $($(#[$bm:meta])* $bvis:vis $bname:ident : $bcomp:ty $(= $binit:ident)?;)*
         }
 
         tables {
@@ -55,7 +55,7 @@ macro_rules! world_tables {
                 $(let $xname = $xinit;)*
                 World {
                     $($sname,)*
-                    $($bname: $crate::engine::Table::new(),)*
+                    $($bname: world_tables!(@table $($binit)?),)*
                     $($tname: world_tables!(@table $($tinit)?),)*
                     $($dname: $crate::engine::Table::new(),)*
                     $($xname,)*

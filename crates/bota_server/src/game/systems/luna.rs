@@ -68,7 +68,7 @@ impl World {
         let bounce_r = self.ab_int(caster, &LUNA_LUCENT_BEAM, "lucent_beam_bounce_range", level);
         if extra > 0 && bounce_r > 0 {
             let mut candidates: Vec<(bool, i64, Entity)> = self
-                .enemies_in_radius(caster, uc.to, bounce_r, false)
+                .enemy_area_targets(caster, uc.to, bounce_r, false)
                 .into_iter()
                 .filter(|&e| e != uc.target)
                 .filter_map(|e| {
@@ -153,7 +153,7 @@ impl World {
             .map_or(0, |s| s.damage + s.damage_spread / 2);
         let damage = (atk_dmg * dmg_pct / 100).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Physical);
-        for victim in self.enemies_in_radius(caster, at, orbit_r + hit_r, true) {
+        for victim in self.enemy_area_targets(caster, at, orbit_r + hit_r, true) {
             let mut hit = Hit::spell(
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::LUNAR_ORBIT)),
@@ -326,22 +326,19 @@ impl World {
         let max_hits = self
             .ab_int(caster, &LUNA_ECLIPSE, "hit_count", level)
             .max(1) as u32;
-        let candidates: Vec<Entity> = self
-            .enemies_in_radius(caster, center, radius, false)
-            .into_iter()
-            .filter(|&e| {
-                let hits = self
-                    .contacts
-                    .get(e)
-                    .and_then(|c| {
-                        c.0.iter()
-                            .find(|k| k.source == caster && k.ability == AbilityId::ECLIPSE)
-                            .map(|k| k.until)
-                    })
-                    .unwrap_or(0);
-                hits < max_hits
-            })
-            .collect();
+        let mut candidates = self.enemy_area_targets(caster, center, radius, false);
+        candidates.retain(|&e| {
+            let hits = self
+                .contacts
+                .get(e)
+                .and_then(|c| {
+                    c.0.iter()
+                        .find(|k| k.source == caster && k.ability == AbilityId::ECLIPSE)
+                        .map(|k| k.until)
+                })
+                .unwrap_or(0);
+            hits < max_hits
+        });
         if candidates.is_empty() {
             return;
         }

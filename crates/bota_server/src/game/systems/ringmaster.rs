@@ -403,7 +403,7 @@ impl World {
         ) as i64;
         let fear_ticks = ((fear_min + (fear_max - fear_min) * ratio / 1000).max(1)) as u32;
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        for enemy in self.enemies_in_radius(caster, ch.center, radius, true) {
+        for enemy in self.enemy_area_targets(caster, ch.center, radius, true) {
             self.push_spell_hit(
                 Some(caster),
                 AbilityId::TAME_THE_BEASTS,
@@ -546,7 +546,7 @@ impl World {
         let exp_radius = self.ab_int(bx.caster, &RINGMASTER_THE_BOX, "explosion_radius", lvl);
         let exp_dmg = self.ab_int(bx.caster, &RINGMASTER_THE_BOX, "explosion_damage", lvl);
         let amp = self.outgoing_spell_amp_bp(Some(bx.caster), DamageKind::Magical);
-        for enemy in self.enemies_in_radius(bx.caster, pos, exp_radius, true) {
+        for enemy in self.enemy_area_targets(bx.caster, pos, exp_radius, true) {
             self.push_spell_hit(
                 Some(bx.caster),
                 AbilityId::ESCAPE_ACT,
@@ -768,7 +768,7 @@ impl World {
         let linger = self.ab_ticks(zone.caster, &RINGMASTER_SPOTLIGHT, "linger_duration", 0);
         let miss = self.ab_int(zone.caster, &RINGMASTER_SPOTLIGHT, "miss_chance", 0);
         for beam in beams {
-            for enemy in self.enemies_in_radius(zone.caster, beam, radius, true) {
+            for enemy in self.enemy_area_targets(zone.caster, beam, radius, true) {
                 if let Some((_, expiry)) = zone.contacts.iter_mut().find(|(unit, _)| *unit == enemy)
                 {
                     *expiry = self.tick + linger;
@@ -914,7 +914,7 @@ impl World {
         let lvl = usize::from(wheel.level);
         let dmg = self.ab_int(wheel.caster, &RINGMASTER_WHEEL, "explosion_damage", lvl);
         let amp = self.outgoing_spell_amp_bp(Some(wheel.caster), DamageKind::Magical);
-        for enemy in self.enemies_in_radius(wheel.caster, wheel.pos, wheel.radius, true) {
+        for enemy in self.enemy_area_targets(wheel.caster, wheel.pos, wheel.radius, true) {
             self.push_spell_hit(
                 Some(wheel.caster),
                 AbilityId::WHEEL_OF_WONDER,
@@ -1693,7 +1693,7 @@ impl World {
             rules::units(self.ab_int(w.caster, &RINGMASTER_WHEEL, "knockback_distance", lvl));
         let duration = self.ab_ticks(w.caster, &RINGMASTER_WHEEL, "knockback_duration", lvl);
         let height = self.ab_int(w.caster, &RINGMASTER_WHEEL, "knockback_height", lvl);
-        for enemy in self.enemies_in_radius(w.caster, w.pos, radius, false) {
+        for enemy in self.enemy_area_targets(w.caster, w.pos, radius, false) {
             if w.knocked.len() == MAX_WHEEL_CONTACTS || w.knocked.contains(&enemy) {
                 continue;
             }
@@ -1732,7 +1732,7 @@ impl World {
             w.aura_timer = 0;
         }
         let beat_dmg = (aura_dps * i32::from(aura_int) / rules::TICKS_PER_SECOND as i32).max(1);
-        let enemies = self.enemies_in_radius(w.caster, w.pos, w.radius, true);
+        let enemies = self.enemy_area_targets(w.caster, w.pos, w.radius, true);
         w.face_progress.retain(|(unit, _)| enemies.contains(unit));
         w.aura_targets.retain(|unit| {
             self.modifiers.get(*unit).is_some_and(|mods| {

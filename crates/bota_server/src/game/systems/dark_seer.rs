@@ -94,7 +94,7 @@ impl World {
             self.fell_trees_along(to, to, tree_r, caster);
         }
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        for victim in self.enemies_in_radius(caster, to, radius, true) {
+        for victim in self.enemy_area_targets(caster, to, radius, true) {
             let immune = self.is_debuff_immune(victim)
                 || self.stats.get(victim).is_some_and(|s| s.spell_immune);
             if !immune && self.alive(victim) {
@@ -206,7 +206,7 @@ impl World {
         let lvl = usize::from(self.carried_level(caster, Ab::ION_SHELL).max(1) - 1);
         let radius = self.ab_int(caster, ION_SHELL_DATA, "radius", lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        for victim in self.enemies_in_radius(caster, center, radius, true) {
+        for victim in self.enemy_area_targets(caster, center, radius, true) {
             if victim == bearer {
                 continue;
             }

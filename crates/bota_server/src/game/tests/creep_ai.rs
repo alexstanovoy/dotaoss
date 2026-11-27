@@ -54,13 +54,13 @@ fn a_unit_is_taken_before_a_building_and_a_siege_creep_takes_the_building_first(
     world.settle();
     let reach = world.stats.get(creep).expect("settled").acquisition;
     assert_eq!(
-        world.acquire(creep, reach, PriorityOrder::Normal, &world.candidates()),
+        world.acquire_attack_target(creep, reach, PriorityOrder::Normal, &world.candidates()),
         Some(enemy),
         "a unit outranks a building however much nearer the building stands"
     );
     let siege_reach = world.stats.get(siege).expect("settled").acquisition;
     assert_eq!(
-        world.acquire(
+        world.acquire_attack_target(
             siege,
             siege_reach,
             PriorityOrder::SiegeFirst,

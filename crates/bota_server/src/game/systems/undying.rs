@@ -49,7 +49,7 @@ impl World {
         let str_steal = self.ab_int(u, d, "str_steal", lvl).max(0) as u16;
         let dur = self.ab_ticks(u, d, "decay_duration", lvl);
         let amp = self.outgoing_spell_amp_bp(Some(u), Dk::Magical);
-        let enemies = self.enemies_in_radius(u, to, radius, true);
+        let enemies = self.enemy_area_targets(u, to, radius, true);
         let mut total_stolen: u16 = 0;
         let inf = Some(Inflictor::Ability(Ab::DECAY));
         for &v in &enemies {
@@ -325,7 +325,7 @@ impl World {
                     .and_then(|h| h.ticks_left)
             })
             .unwrap_or(450);
-        let enemies = self.enemies_in_radius(u, center, radius, true);
+        let enemies = self.enemy_area_targets(u, center, radius, true);
         for v in enemies {
             if self
                 .kind

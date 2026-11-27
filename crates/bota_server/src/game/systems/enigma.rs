@@ -79,7 +79,6 @@ pub struct EnigmaState {
     pub black_holes: Vec<BlackHoleChannel>,
 }
 
-
 impl EnigmaState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -542,7 +541,7 @@ impl World {
             self.add_fow_viewer(bh.team, bh.center, bh.vision_radius, 2);
         }
         let previously_pulled = std::mem::take(&mut bh.pulled);
-        let inner = self.enemies_in_radius(bh.caster, bh.center, bh.radius, true);
+        let inner = self.enemy_area_targets(bh.caster, bh.center, bh.radius, true);
         for &victim in &inner {
             self.apply_ability_mod(
                 victim,
@@ -566,7 +565,7 @@ impl World {
 
         // The Scepter ring pulls without stunning and respects debuff immunity.
         if bh.scepter_radius > bh.radius && bh.scepter_drag_per_tick > Fixed::ZERO {
-            let outer = self.enemies_in_radius(bh.caster, bh.center, bh.scepter_radius, false);
+            let outer = self.enemy_area_targets(bh.caster, bh.center, bh.scepter_radius, false);
             for victim in outer {
                 if !inner.contains(&victim) {
                     self.black_hole_pull(bh, victim, bh.scepter_drag_per_tick, &previously_pulled);
@@ -753,7 +752,7 @@ impl World {
             if radius <= 0 || slow_pct <= 0 {
                 continue;
             }
-            let enemies = self.enemies_in_radius(bearer, bpos, radius, false);
+            let enemies = self.enemy_area_targets(bearer, bpos, radius, false);
             for enemy in enemies {
                 let Some(t) = self.transform.get(enemy) else {
                     continue;

@@ -48,7 +48,6 @@ pub struct ObsidianDestroyerState {
     pub prisons: Vec<AstralPrison>,
 }
 
-
 impl ObsidianDestroyerState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -373,7 +372,7 @@ impl World {
                 return;
             };
             let mut targets =
-                self.enemies_in_radius(prison.caster, center, prison.damage_radius, true);
+                self.enemy_area_targets(prison.caster, center, prison.damage_radius, true);
             if prison.is_enemy && self.alive(unit) && !targets.contains(&unit) {
                 targets.push(unit);
             }
@@ -510,11 +509,8 @@ impl World {
         let caster_max_mp = self.stats.get(caster).map_or(0, |s| s.max_mana.to_int());
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
-        let mut victims: Vec<Entity> = self
-            .enemies_in_radius(caster, aim, radius, true)
-            .into_iter()
-            .filter(|&e| self.kind.get(e) == Some(&UnitKind::Hero))
-            .collect();
+        let mut victims = self.enemy_area_targets(caster, aim, radius, true);
+        victims.retain(|&e| self.kind.get(e) == Some(&UnitKind::Hero));
 
         // Sanity's Eclipse also hits enemy heroes currently banished in Astral Imprisonment.
         let wide_r = self.widened_of(caster, radius);

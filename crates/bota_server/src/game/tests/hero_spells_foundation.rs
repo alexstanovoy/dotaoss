@@ -171,22 +171,22 @@ fn validate_point_cast_resolves_point_and_unit_validates_reach_and_clamps_to_map
 }
 
 #[test]
-fn spatial_queries_radius_cone_and_line_respect_bkb_invulnerable_aoe_and_deterministic_order() {
+fn radius_query_respects_bkb_invulnerability_aoe_and_slot_order() {
     let mut f = HeroTestFixture::new(HeroId::SVEN, 200);
     let c1 = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(300, 0));
     let c2 = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(450, 0));
-    let ally1 = spawn_creep(&mut f.world, Team::Radiant, f.mid + Vec2::from_ints(150, 0));
+    let _ally = spawn_creep(&mut f.world, Team::Radiant, f.mid + Vec2::from_ints(150, 0));
     f.world.refresh_stats();
 
-    // 1. `enemies_in_radius`: returns entities in ascending Entity index order.
-    let enemies = f.world.enemies_in_radius(f.hero, f.mid, 350, false);
-    assert_eq!(enemies, vec![f.foe, c1]);
+    // 1. `enemy_area_targets`: returns entities in ascending Entity index order.
+    let enemies = f.world.enemy_area_targets(f.hero, f.mid, 350, false);
+    assert_eq!(&*enemies, &[f.foe, c1]);
     assert!(enemies.windows(2).all(|w| w[0].index() < w[1].index()));
 
     // AoE bonus widens the radius so `c2` at 450u is reached by 380u + 80u AoE bonus.
     f.world.stats.get_mut(f.hero).expect("stats").aoe_bonus = 80;
-    let widened_enemies = f.world.enemies_in_radius(f.hero, f.mid, 380, false);
-    assert_eq!(widened_enemies, vec![f.foe, c1, c2]);
+    let widened_enemies = f.world.enemy_area_targets(f.hero, f.mid, 380, false);
+    assert_eq!(&*widened_enemies, &[f.foe, c1, c2]);
     f.world.stats.get_mut(f.hero).expect("stats").aoe_bonus = 0;
 
     // BKB (`SpellImmunity`) on `c1`: excluded when `pierces_bkb == false`, included when `true`.
@@ -196,12 +196,12 @@ fn spatial_queries_radius_cone_and_line_respect_bkb_invulnerable_aoe_and_determi
     );
     f.world.refresh_stats();
     assert_eq!(
-        f.world.enemies_in_radius(f.hero, f.mid, 500, false),
-        vec![f.foe, c2]
+        &*f.world.enemy_area_targets(f.hero, f.mid, 500, false),
+        &[f.foe, c2]
     );
     assert_eq!(
-        f.world.enemies_in_radius(f.hero, f.mid, 500, true),
-        vec![f.foe, c1, c2]
+        &*f.world.enemy_area_targets(f.hero, f.mid, 500, true),
+        &[f.foe, c1, c2]
     );
 
     // Invulnerable unit (`c2`) is always excluded even when `pierces_bkb == true`.
@@ -216,13 +216,21 @@ fn spatial_queries_radius_cone_and_line_respect_bkb_invulnerable_aoe_and_determi
         .put_modifier(c2, Modifier::new(invuln_mod, Some(c2), None, Some(100)));
     f.world.refresh_stats();
     assert_eq!(
-        f.world.enemies_in_radius(f.hero, f.mid, 500, true),
-        vec![f.foe, c1]
+        &*f.world.enemy_area_targets(f.hero, f.mid, 500, true),
+        &[f.foe, c1]
     );
-    f.world
-        .remove_modifiers_where(c2, crate::game::RemovalReason::Replaced, |m| {
-            m.kind == invuln_mod
-        });
+}
+
+#[test]
+fn allies_cone_and_line_queries_keep_their_targeting_rules() {
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 200);
+    let c1 = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(300, 0));
+    let c2 = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(450, 0));
+    let ally1 = spawn_creep(&mut f.world, Team::Radiant, f.mid + Vec2::from_ints(150, 0));
+    f.world.put_modifier(
+        c1,
+        Modifier::new(ModifierKind::SpellImmunity, Some(c1), None, Some(100)),
+    );
     f.world.refresh_stats();
 
     // 2. `allies_in_radius`: respects `include_self`.
@@ -1128,4 +1136,48 @@ fn compact_ability_hook_macros_and_passive_innate_default_inert() {
             (INERT.on_cast)(&mut f.world, f.hero, Target::None)
         );
     }
+}
+
+#[test]
+fn area_visits_current_bodies_in_slot_order_and_acquire_uses_seeker_sight() {
+    use crate::game::{AreaQuery, Pierce, Prefer, Sight};
+
+    let center = Vec2::from_ints(9000, 9000);
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 2_000);
+    let visible = spawn_creep(&mut f.world, Team::Dire, center + Vec2::from_ints(100, 0));
+    f.world.lay_bodies();
+
+    // Movement between layouts can cross several buckets. A new body can also lack a hull.
+    f.world.transform.get_mut(f.foe).unwrap().pos = center + Vec2::from_ints(45, 0);
+    let late = spawn_creep(&mut f.world, Team::Dire, center + Vec2::from_ints(-100, 0));
+    f.world.hull.remove(late);
+    f.world.all_vision = false;
+    f.world.visibility.remove(f.foe);
+    f.world.visibility.remove(late);
+    let mut seen = crate::game::Visibility::NONE;
+    seen.add(Team::Radiant);
+    f.world.visibility.insert(visible, seen);
+
+    let mut query = AreaQuery::enemies(
+        Team::Radiant,
+        center,
+        bota_proto::Fixed::from_int(150),
+        Pierce::Bkb,
+    );
+    f.world.backwards = true;
+    let mut targets = Vec::new();
+    f.world.for_each_in_area(query, |unit| targets.push(unit));
+    assert_eq!(targets, [f.foe, visible, late]);
+
+    query.sight = Sight::Require(Team::Dire);
+    assert_eq!(
+        f.world.acquire(f.hero, query, Prefer::Nearest),
+        Some(visible)
+    );
+
+    query.kinds = bota_core::UnitTargets::HERO;
+    assert_eq!(
+        f.world.acquire(f.hero, query, Prefer::HeroThenNearest),
+        None
+    );
 }

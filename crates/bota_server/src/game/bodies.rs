@@ -56,6 +56,9 @@ pub struct BodyIndex {
     start: Vec<u32>,
     /// Every body, grouped by bucket.
     items: Vec<Body>,
+    max_bound: u32,
+    /// Positioned entities omitted from the walking index.
+    pub(super) area_extras: Vec<Entity>,
 }
 
 impl BodyIndex {
@@ -63,17 +66,21 @@ impl BodyIndex {
         BodyIndex {
             start: vec![0; BUCKETS * BUCKETS + 1],
             items: Vec::new(),
+            max_bound: 0,
+            area_extras: Vec::with_capacity(crate::engine::INITIAL_SLOT_CAPACITY),
         }
     }
 
     /// Lays the index out afresh from bodies given in entity order.
     pub fn lay(&mut self, bodies: &[Body]) {
+        self.max_bound = 0;
         self.items.clear();
         self.items.extend_from_slice(bodies);
         self.items.sort_by_key(|body| bucket_of(body.at));
         self.start.clear();
         self.start.resize(BUCKETS * BUCKETS + 1, 0);
         for body in &self.items {
+            self.max_bound = self.max_bound.max(body.bound.raw.unsigned_abs());
             self.start[bucket_of(body.at) + 1] += 1;
         }
         for b in 1..self.start.len() {
@@ -94,25 +101,44 @@ impl BodyIndex {
     /// laid, plus [`rules::BODY_INDEX_SLACK`] for what has moved since.
     pub fn near(&self, at: Vec2, reach: Fixed, mut each: impl FnMut(&Body)) {
         let pad = reach + rules::units(rules::BODY_INDEX_SLACK);
-        let (bx0, by0) = bucket_coords(Vec2 {
-            x: at.x - pad,
-            y: at.y - pad,
+        self.visit_buckets(at, i64::from(pad.raw), |body| {
+            if body.at.within(at, pad + body.radius) {
+                each(body);
+            }
         });
-        let (bx1, by1) = bucket_coords(Vec2 {
-            x: at.x + pad,
-            y: at.y + pad,
-        });
+    }
+
+    /// Broad phase for exact spell reach. The world checks current geometry afterwards.
+    pub(super) fn near_area(&self, at: Vec2, reach: Fixed, each: impl FnMut(&Body)) {
+        let pad = i64::from(reach.raw).abs() + i64::from(self.max_bound);
+        self.visit_buckets(at, pad, each);
+    }
+
+    fn visit_buckets(&self, at: Vec2, pad: i64, mut each: impl FnMut(&Body)) {
+        if self.items.is_empty() {
+            return;
+        }
+        let corner = |delta| Vec2 {
+            x: offset_for_bucket(at.x, delta),
+            y: offset_for_bucket(at.y, delta),
+        };
+        let (bx0, by0) = bucket_coords(corner(-pad));
+        let (bx1, by1) = bucket_coords(corner(pad));
         for by in by0..=by1 {
             for bx in bx0..=bx1 {
                 let b = by * BUCKETS + bx;
                 let (from, to) = (self.start[b] as usize, self.start[b + 1] as usize);
                 for body in &self.items[from..to] {
-                    if body.at.within(at, pad + body.radius) {
-                        each(body);
-                    }
+                    each(body);
                 }
             }
         }
+    }
+}
+
+fn offset_for_bucket(at: Fixed, delta: i64) -> Fixed {
+    Fixed {
+        raw: (i64::from(at.raw) + delta).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
     }
 }
 

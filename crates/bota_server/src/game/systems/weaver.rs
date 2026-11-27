@@ -121,7 +121,6 @@ pub struct WeaverState {
     pub threads: Vec<FateThread>,
 }
 
-
 impl WeaverState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -371,7 +370,7 @@ impl World {
         };
         let delay = self.ab_ticks(caster, data, "shukuchi_attack_delay", idx);
         let level = self.carried_level(caster, Ab::GEMINATE_ATTACK);
-        for target in self.enemies_in_radius(caster, at, radius, true) {
+        for target in self.enemy_area_targets(caster, at, radius, true) {
             let immune = self.is_debuff_immune(target);
             let consumed = self.remove_modifiers_where(target, RemovalReason::Consumed, |held| {
                 held.ticks_left != Some(0)
@@ -464,7 +463,7 @@ impl World {
         let Some(at) = self.pos(target).filter(|_| radius > 0) else {
             return;
         };
-        for other in self.enemies_in_radius(caster, at, radius, true) {
+        for other in self.enemy_area_targets(caster, at, radius, true) {
             if other != target
                 && self.weaver.beetles.iter().any(|beetle| {
                     beetle.caster == caster
@@ -621,7 +620,7 @@ impl World {
     ) -> bool {
         beetle.pos = move_towards(beetle.pos, beetle.dest, beetle.speed_per_tick);
         let target = self
-            .enemies_in_radius(beetle.caster, beetle.pos, beetle.radius, false)
+            .enemy_area_targets(beetle.caster, beetle.pos, beetle.radius, false)
             .into_iter()
             .find(|&enemy| {
                 !kept
@@ -712,7 +711,7 @@ impl World {
         let damage = self.ab_int(cast.caster, data, "damage", idx);
         let mark = self.ab_ticks(cast.caster, data, "geminate_attack_mark_duration", idx);
         let amp = self.outgoing_spell_amp_bp(Some(cast.caster), Dk::Magical);
-        for enemy in self.enemies_in_radius(cast.caster, at, radius, true) {
+        for enemy in self.enemy_area_targets(cast.caster, at, radius, true) {
             if cast.hit.len() >= MAX_SHUKUCHI_HITS {
                 break;
             }

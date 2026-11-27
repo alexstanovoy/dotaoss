@@ -103,7 +103,6 @@ pub struct RattletrapState {
     pub hooks: Vec<HookshotState>,
 }
 
-
 impl RattletrapState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -634,7 +633,7 @@ impl World {
         let radius = self.ab_int(caster, data, radius_key, level);
         let side = self.team.get(caster).copied().unwrap_or(Team::Neutral);
         let foes: Vec<_> = self
-            .enemies_in_radius(caster, origin, radius, true)
+            .enemy_area_targets(caster, origin, radius, true)
             .into_iter()
             .filter(|&unit| self.shows(side, unit))
             .collect();
@@ -859,7 +858,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        for enemy in self.enemies_in_radius(rocket.owner, rocket.target, rocket.radius, true) {
+        for enemy in self.enemy_area_targets(rocket.owner, rocket.target, rocket.radius, true) {
             self.push_spell_hit(
                 Some(rocket.owner),
                 Ab::ROCKET_FLARE,

@@ -290,6 +290,12 @@ impl World {
     /// Runs every tick: fires due Light Strike Array and Laguna Blade impacts, and trims Fiery
     /// Soul stacks back down to base cap once Supercharged expires.
     pub(crate) fn tick_lina(&mut self) {
+        self.trim_fiery_soul();
+        self.tick_light_strike_arrays();
+        self.tick_laguna_blades();
+    }
+
+    fn trim_fiery_soul(&mut self) {
         let mut to_trim = Vec::new();
         for e in self.entities.iter() {
             if self.has_effect(e, EffectId::LINA_SUPER_CHARGED) {
@@ -329,7 +335,9 @@ impl World {
             }
             self.refresh_stats_of(e);
         }
+    }
 
+    fn tick_light_strike_arrays(&mut self) {
         if !self.lina.pending_lsa.is_empty() {
             let mut pending = std::mem::take(&mut self.lina.pending_lsa);
             let mut kept = Vec::with_capacity(pending.len());
@@ -341,7 +349,7 @@ impl World {
                 let widened = self.widened_of(entry.caster, entry.radius).to_int();
                 self.fell_trees_along(entry.center, entry.center, widened, entry.caster);
                 let enemies =
-                    self.enemies_in_radius(entry.caster, entry.center, entry.radius, true);
+                    self.enemy_area_targets(entry.caster, entry.center, entry.radius, true);
                 for enemy in enemies {
                     self.hits.push_back(Hit::spell(
                         Some(entry.caster),
@@ -371,6 +379,9 @@ impl World {
             }
             self.lina.pending_lsa = kept;
         }
+    }
+
+    fn tick_laguna_blades(&mut self) {
         if !self.lina.pending_laguna.is_empty() {
             let mut pending = std::mem::take(&mut self.lina.pending_laguna);
             let mut kept = Vec::with_capacity(pending.len());

@@ -39,7 +39,6 @@ pub struct WinterWyvernState {
     curse_durations: Vec<CurseDuration>,
 }
 
-
 impl WinterWyvernState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -410,7 +409,7 @@ impl World {
             flags: ModFlags::NONE,
         });
 
-        for enemy in self.enemies_in_radius(caster, proj.last_pos, split_r, true) {
+        for enemy in self.enemy_area_targets(caster, proj.last_pos, split_r, true) {
             if enemy == proj.target {
                 continue;
             }

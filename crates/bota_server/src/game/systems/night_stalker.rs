@@ -98,7 +98,7 @@ impl World {
             else {
                 return false;
             };
-            for enemy in self.enemies_in_radius(caster, aim, cast_radius, true) {
+            for enemy in self.enemy_area_targets(caster, aim, cast_radius, true) {
                 self.apply_void_to(caster, enemy, level, night);
             }
             return true;
@@ -157,7 +157,7 @@ impl World {
             flags: ModFlags::SILENCED,
             stackable: false,
         };
-        for enemy in self.enemies_in_radius(caster, pos, radius, true) {
+        for enemy in self.enemy_area_targets(caster, pos, radius, true) {
             if self.is_debuff_immune(enemy) || self.stats.get(enemy).is_some_and(|s| s.spell_immune)
             {
                 continue;
@@ -325,7 +325,7 @@ impl World {
                 continue;
             }
             let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-            for enemy in self.enemies_in_radius(caster, pos, radius, true) {
+            for enemy in self.enemy_area_targets(caster, pos, radius, true) {
                 self.push_spell_hit(
                     Some(caster),
                     AbilityId::CRIPPLING_FEAR,

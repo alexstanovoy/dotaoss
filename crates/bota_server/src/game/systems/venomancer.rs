@@ -674,29 +674,7 @@ impl World {
             } else {
                 host.next_tick_in -= 1;
             }
-            // Slow aura around infected host.
-            let aura_victims = self.enemies_in_radius(host.owner, host.last_pos, host.radius, true);
-            for enemy in aura_victims {
-                if !self.is_debuff_immune(enemy) {
-                    self.apply_ability_mod(
-                        enemy,
-                        Mk::StatMod {
-                            effect: Ef::VENOMANCER_NOXIOUS_PLAGUE_SECONDARY,
-                            dispel: CoreDispel::No,
-                            stackable: false,
-                            delta: StatDelta {
-                                move_speed_pct: -host.slow_pct,
-                                ..StatDelta::ZERO
-                            },
-                            flags: ModFlags::NONE,
-                        },
-                        Some(host.owner),
-                        Ab::NOXIOUS_PLAGUE,
-                        Some(2),
-                    );
-                    self.refresh_stats_of(enemy);
-                }
-            }
+            self.tick_noxious_plague_slow(&host);
             host.remaining_ticks = host.remaining_ticks.saturating_sub(1);
             if host.remaining_ticks == 0 {
                 if host.spreads_left > 0 {
@@ -709,44 +687,74 @@ impl World {
         self.venomancer.plagues = kept;
 
         for host in spreads {
-            let candidates = self.enemies_in_radius(host.owner, host.last_pos, host.radius, true);
-            let mut next_infected = host.infected.clone();
-            let mut targets = Vec::new();
-            for enemy in candidates {
-                if !next_infected.contains(&enemy) {
-                    next_infected.push(enemy);
-                    targets.push(enemy);
-                }
-            }
-            for enemy in targets {
-                if host.is_hero && host.spread_impact_damage > 0 {
-                    self.push_spell_hit(
-                        Some(host.owner),
-                        Ab::NOXIOUS_PLAGUE,
-                        enemy,
-                        host.spread_impact_damage,
-                        Dk::Magical,
-                        host.damage_amp_bp,
-                    );
-                }
-                self.infect_noxious_plague(
-                    host.owner,
-                    host.team,
+            self.spread_noxious_plague(host);
+        }
+    }
+
+    fn tick_noxious_plague_slow(&mut self, host: &NoxiousPlagueHost) {
+        // Slow aura around infected host.
+        let aura_victims = self.enemy_area_targets(host.owner, host.last_pos, host.radius, true);
+        for enemy in aura_victims {
+            if !self.is_debuff_immune(enemy) {
+                self.apply_ability_mod(
                     enemy,
-                    host.level,
-                    Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS,
-                    host.dps_pct,
-                    host.tick_interval,
-                    host.duration,
-                    host.radius,
-                    host.slow_pct,
-                    host.mres_reduce,
-                    host.spreads_left - 1,
+                    Mk::StatMod {
+                        effect: Ef::VENOMANCER_NOXIOUS_PLAGUE_SECONDARY,
+                        dispel: CoreDispel::No,
+                        stackable: false,
+                        delta: StatDelta {
+                            move_speed_pct: -host.slow_pct,
+                            ..StatDelta::ZERO
+                        },
+                        flags: ModFlags::NONE,
+                    },
+                    Some(host.owner),
+                    Ab::NOXIOUS_PLAGUE,
+                    Some(2),
+                );
+                self.refresh_stats_of(enemy);
+            }
+        }
+    }
+
+    fn spread_noxious_plague(&mut self, host: NoxiousPlagueHost) {
+        let candidates = self.enemy_area_targets(host.owner, host.last_pos, host.radius, true);
+        let mut next_infected = host.infected.clone();
+        let mut targets = Vec::new();
+        for enemy in candidates {
+            if !next_infected.contains(&enemy) {
+                next_infected.push(enemy);
+                targets.push(enemy);
+            }
+        }
+        for enemy in targets {
+            if host.is_hero && host.spread_impact_damage > 0 {
+                self.push_spell_hit(
+                    Some(host.owner),
+                    Ab::NOXIOUS_PLAGUE,
+                    enemy,
                     host.spread_impact_damage,
+                    Dk::Magical,
                     host.damage_amp_bp,
-                    next_infected.clone(),
                 );
             }
+            self.infect_noxious_plague(
+                host.owner,
+                host.team,
+                enemy,
+                host.level,
+                Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS,
+                host.dps_pct,
+                host.tick_interval,
+                host.duration,
+                host.radius,
+                host.slow_pct,
+                host.mres_reduce,
+                host.spreads_left - 1,
+                host.spread_impact_damage,
+                host.damage_amp_bp,
+                next_infected.clone(),
+            );
         }
     }
 

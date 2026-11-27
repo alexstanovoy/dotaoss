@@ -48,7 +48,6 @@ pub struct LifeStealerState {
     pub infests: Vec<InfestLink>,
 }
 
-
 impl LifeStealerState {
     pub fn is_idle(&self) -> bool {
         let Self { infests } = self;
@@ -499,7 +498,7 @@ impl World {
             flags: ModFlags::NONE,
         };
 
-        for enemy in self.enemies_in_radius(caster, at, radius, true) {
+        for enemy in self.enemy_area_targets(caster, at, radius, true) {
             self.push_spell_hit(Some(caster), Ab::INFEST, enemy, damage, Dk::Magical, amp);
             if dot_pct > 0 && dot_duration > 0 && dot_damage > 0 {
                 self.apply_ability_mod(enemy, burn, Some(caster), Ab::INFEST, Some(dot_duration));

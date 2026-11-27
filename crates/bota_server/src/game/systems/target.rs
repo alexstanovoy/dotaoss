@@ -202,7 +202,7 @@ impl World {
     /// The best class decides first. Siege units prefer enemies attacking them,
     /// then those attacking an ally, then the nearest eligible target by hull edge.
     /// Other units compare the actions of enemies within the ordinary distance tie range.
-    pub fn acquire(
+    pub fn acquire_attack_target(
         &self,
         seeker: Entity,
         range: Fixed,

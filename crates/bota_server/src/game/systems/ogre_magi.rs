@@ -272,7 +272,7 @@ impl World {
         exclude: Option<Entity>,
     ) -> Option<Entity> {
         let mut candidates: Vec<(bool, bool, bool, i64, Entity)> = self
-            .enemies_in_radius(caster, center, radius, true)
+            .enemy_area_targets(caster, center, radius, true)
             .into_iter()
             .filter(|&e| Some(e) != exclude && self.can_see_of(caster, e))
             .filter_map(|e| {
@@ -647,93 +647,12 @@ impl World {
                 next_pending.push(mc);
                 continue;
             }
-            let (caster, kind, target) = (mc.caster, mc.kind, mc.target);
-            if let Some(origin) = self.pos(caster) {
-                match kind {
+            if let Some(origin) = self.pos(mc.caster) {
+                match mc.kind {
                     MulticastKind::Ability { id, level } => {
-                        let lvl = usize::from(level);
-                        match id {
-                            Ab::FIREBLAST | Ab::UNREFINED_FIREBLAST => {
-                                self.apply_fireblast_hit(caster, lvl, target, id);
-                            }
-                            Ab::IGNITE => {
-                                let aoe =
-                                    self.ab_int(caster, D_IGNITE, "ignite_multicast_aoe", lvl);
-                                if let Some(t) = self
-                                    .pick_ignite_secondary(caster, origin, aoe, None)
-                                    .or_else(|| self.alive(target).then_some(target))
-                                {
-                                    self.launch_ignite_projectile(caster, lvl, t, false);
-                                }
-                            }
-                            Ab::BLOODLUST => {
-                                let aoe = self.ab_int(
-                                    caster,
-                                    D_BLOODLUST,
-                                    "multicast_bloodlust_aoe",
-                                    lvl,
-                                );
-                                if let Some(ally) = self.pick_friendly_multicast_target(
-                                    caster,
-                                    origin,
-                                    aoe,
-                                    Ef::BLOODLUST,
-                                    target,
-                                ) {
-                                    self.apply_bloodlust_to(caster, lvl, ally);
-                                }
-                            }
-                            Ab::FIRE_SHIELD => {
-                                let aoe =
-                                    self.ab_int(caster, D_SHIELD, "multicast_fireshield_aoe", 0);
-                                if let Some(ally) = self.pick_friendly_multicast_target(
-                                    caster,
-                                    origin,
-                                    aoe,
-                                    Ef::FIRE_SHIELD,
-                                    target,
-                                ) {
-                                    self.apply_fire_shield_to(caster, ally);
-                                }
-                            }
-                            _ => {}
-                        }
+                        self.repeat_multicast_ability(mc.caster, origin, mc.target, id, level);
                     }
-                    MulticastKind::Item { id } => {
-                        if let Some(def) = item_def(id) {
-                            let search_r = (def.cast_range + 600).max(600);
-                            // Dota 7.42: item Multicast only targets distinct other valid enemies;
-                            // never falls back to hitting the same target multiple times.
-                            let next_target = self
-                                .enemies_in_radius(caster, origin, search_r, false)
-                                .into_iter()
-                                .find(|&e| {
-                                    !mc.used_targets.contains(&e)
-                                        && self.valid_multicast_item_target(caster, def, e)
-                                });
-                            if let Some(t) = next_target {
-                                mc.used_targets.push(t);
-                                let slot = self
-                                    .inventory
-                                    .get(caster)
-                                    .and_then(|bag| {
-                                        bag.slots
-                                            .iter()
-                                            .position(|s| s.as_ref().is_some_and(|st| st.id == id))
-                                    })
-                                    .unwrap_or(0);
-                                let prev = self.item_wave_c.reflecting;
-                                self.item_wave_c.reflecting = true;
-                                let _ = self.use_effect(
-                                    caster,
-                                    slot,
-                                    (id, def),
-                                    Target::Unit(wire_id(t)),
-                                );
-                                self.item_wave_c.reflecting = prev;
-                            }
-                        }
-                    }
+                    MulticastKind::Item { id } => self.repeat_multicast_item(&mut mc, origin, id),
                 }
             }
             if mc.waves_left > 1 {
@@ -743,5 +662,83 @@ impl World {
             }
         }
         self.wave5a.multicasts = next_pending;
+    }
+
+    fn repeat_multicast_ability(
+        &mut self,
+        caster: Entity,
+        origin: Vec2,
+        target: Entity,
+        id: Ab,
+        level: u8,
+    ) {
+        let lvl = usize::from(level);
+        match id {
+            Ab::FIREBLAST | Ab::UNREFINED_FIREBLAST => {
+                self.apply_fireblast_hit(caster, lvl, target, id);
+            }
+            Ab::IGNITE => {
+                let aoe = self.ab_int(caster, D_IGNITE, "ignite_multicast_aoe", lvl);
+                if let Some(t) = self
+                    .pick_ignite_secondary(caster, origin, aoe, None)
+                    .or_else(|| self.alive(target).then_some(target))
+                {
+                    self.launch_ignite_projectile(caster, lvl, t, false);
+                }
+            }
+            Ab::BLOODLUST => {
+                let aoe = self.ab_int(caster, D_BLOODLUST, "multicast_bloodlust_aoe", lvl);
+                if let Some(ally) =
+                    self.pick_friendly_multicast_target(caster, origin, aoe, Ef::BLOODLUST, target)
+                {
+                    self.apply_bloodlust_to(caster, lvl, ally);
+                }
+            }
+            Ab::FIRE_SHIELD => {
+                let aoe = self.ab_int(caster, D_SHIELD, "multicast_fireshield_aoe", 0);
+                if let Some(ally) = self.pick_friendly_multicast_target(
+                    caster,
+                    origin,
+                    aoe,
+                    Ef::FIRE_SHIELD,
+                    target,
+                ) {
+                    self.apply_fire_shield_to(caster, ally);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn repeat_multicast_item(&mut self, mc: &mut PendingMulticast, origin: Vec2, id: ItemId) {
+        let caster = mc.caster;
+        if let Some(def) = item_def(id) {
+            let search_r = (def.cast_range + 600).max(600);
+            // Dota 7.42: item Multicast only targets distinct other valid enemies;
+            // never falls back to hitting the same target multiple times.
+            let next_target = self
+                .enemy_area_targets(caster, origin, search_r, false)
+                .into_iter()
+                .find(|&e| {
+                    !mc.used_targets.contains(&e)
+                        && self.valid_multicast_item_target(caster, def, e)
+                });
+            if let Some(t) = next_target {
+                mc.used_targets.push(t);
+                let slot = self
+                    .inventory
+                    .get(caster)
+                    .and_then(|bag| {
+                        bag.slots
+                            .iter()
+                            .position(|s| s.as_ref().is_some_and(|st| st.id == id))
+                    })
+                    .unwrap_or(0);
+                let prev = self.item_wave_c.reflecting;
+                self.item_wave_c.reflecting = true;
+                let _ = self.use_effect(caster, slot, (id, def), Target::Unit(wire_id(t)));
+                self.item_wave_c.reflecting = prev;
+            }
+        }
     }
 }

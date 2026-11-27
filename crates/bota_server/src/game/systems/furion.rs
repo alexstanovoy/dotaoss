@@ -66,7 +66,6 @@ pub struct FurionState {
     pub wrath_chains: Vec<WrathOfNatureChain>,
 }
 
-
 impl FurionState {
     pub fn is_idle(&self) -> bool {
         let Self { wrath_chains } = self;
@@ -137,7 +136,7 @@ impl World {
         self.plant_sprout_ring(np, side, center, dur, vision_r);
         if dmg > 0 && dmg_radius > 0 {
             let amp = self.outgoing_spell_amp_bp(Some(np), Dk::Magical);
-            for v in self.enemies_in_radius(np, center, dmg_radius, true) {
+            for v in self.enemy_area_targets(np, center, dmg_radius, true) {
                 self.push_piercing_spell_hit(Some(np), Ab::SPROUT, v, dmg, Dk::Magical, amp);
             }
         }

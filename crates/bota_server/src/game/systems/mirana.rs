@@ -16,7 +16,7 @@ use bota_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, Hit, HitEffect, RemovalReason, World};
+use crate::game::{CooldownAdjust, Hit, HitEffect, Prefer, RemovalReason, World};
 
 const MAX_SACRED_ARROWS: usize = 24;
 const MAX_SCEPTER_HITS_PER_ARROW: usize = 64;
@@ -114,7 +114,6 @@ pub struct MiranaState {
     pub moonlight: Vec<MoonlightBuff>,
 }
 
-
 impl MiranaState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -154,25 +153,19 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         // 7.42: Magical AoE spell damage hits BKB'd enemies (mitigated by +60% MR).
-        let primary: Vec<Entity> = self
-            .enemies_in_radius(caster, origin, primary_r, true)
-            .into_iter()
-            .filter(|&e| self.can_see_of(caster, e))
-            .collect();
+        let primary = self.enemy_area_targets(caster, origin, primary_r, true);
         for enemy in primary {
+            if !self.can_see_of(caster, enemy) {
+                continue;
+            }
             self.push_spell_hit(Some(caster), Ab::STARFALL, enemy, damage, Dk::Magical, amp);
         }
 
         let sec_dmg = (i64::from(damage) * i64::from(sec_pct) / 100) as i32;
         if sec_dmg > 0 {
             let closest = self
-                .enemies_in_radius(caster, origin, secondary_r, true)
-                .into_iter()
-                .filter(|&e| self.can_see_of(caster, e))
-                .min_by_key(|&e| {
-                    let d2 = self.pos(e).map_or(i64::MAX, |p| p.distance_squared(origin));
-                    (d2, e.index().0)
-                });
+                .enemy_area_query(caster, origin, secondary_r, true)
+                .and_then(|query| self.acquire(caster, query, Prefer::Nearest));
             if let Some(target) = closest {
                 self.push_spell_hit(
                     Some(caster),
@@ -691,7 +684,7 @@ impl World {
         if arrow.scepter_radius <= 0 || arrow.starstorm_dmg <= 0 {
             return;
         }
-        let nearby = self.enemies_in_radius(arrow.caster, arrow.pos, arrow.scepter_radius, true);
+        let nearby = self.enemy_area_targets(arrow.caster, arrow.pos, arrow.scepter_radius, true);
         for enemy in nearby {
             if arrow.scepter_hit.len() >= MAX_SCEPTER_HITS_PER_ARROW {
                 break;

@@ -12,7 +12,9 @@ use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::Entity;
-use crate::game::{CooldownAdjust, GroundZone, Hit, Landed, Modifier, StatBonus, UnitOrder, World};
+use crate::game::{
+    CooldownAdjust, GroundZone, Hit, Landed, Modifier, Prefer, StatBonus, UnitOrder, World,
+};
 
 /// Hard per-owner cap on active Warlock Golems.
 pub(crate) const MAX_WARLOCK_GOLEMS_PER_OWNER: usize = 4;
@@ -62,7 +64,7 @@ impl World {
         let mut linked = vec![uc.target];
         if max_count > 1 {
             let mut extra: Vec<(i64, Entity)> = self
-                .enemies_in_radius(caster, uc.to, search_aoe, false)
+                .enemy_area_targets(caster, uc.to, search_aoe, false)
                 .into_iter()
                 .filter(|&e| e != uc.target)
                 .filter_map(|e| Some((self.pos(e)?.distance_squared(uc.to), e)))
@@ -183,42 +185,8 @@ impl World {
             "shard_movement_speed_pct",
             level,
         );
-        // Use 1.0s beats (30 ticks) with exact per-second `dps` so odd values (15/25/35/45)
-        // never lose 10 total HP/damage to integer half-beat truncation over the 10s duration.
-        let interval = rules::TICKS_PER_SECOND as u16;
-        let beat = dps.max(1);
-
-        let ally_mod = ModifierKind::Periodic {
-            effect: EffectId::SHADOW_WORD,
-            dispel: Dispel::Basic,
-            interval_ticks: interval,
-            amount: beat,
-            kind: DamageKind::Magical,
-            is_heal: true,
-            lethal: false,
-            since: self.tick,
-            delta: StatDelta {
-                move_speed_pct: ms_pct as i16,
-                ..StatDelta::ZERO
-            },
-            flags: ModFlags::NONE,
-        };
-        let enemy_mod = ModifierKind::Periodic {
-            effect: EffectId::SHADOW_WORD,
-            dispel: Dispel::Basic,
-            interval_ticks: interval,
-            amount: beat,
-            kind: DamageKind::Magical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            delta: StatDelta {
-                move_speed_pct: -(ms_pct as i16),
-                ..StatDelta::ZERO
-            },
-            flags: ModFlags::NONE,
-        };
-
+        let ally_mod = self.shadow_word_modifier(dps, ms_pct as i16, true);
+        let enemy_mod = self.shadow_word_modifier(dps, -(ms_pct as i16), false);
         let mut allies = self.allies_in_radius(caster, uc.to, aoe, true);
         if self.team.get(uc.target) == Some(&uc.side) && !allies.contains(&uc.target) {
             allies.push(uc.target);
@@ -236,7 +204,7 @@ impl World {
 
         // 7.42 BKB: Shadow Word Magical DoT hits BKB'd enemies (mitigated by BKB +60% MR),
         // while `Periodic.delta` (L10 slow) is suppressed dormantly by `modifier_suppressed_by_immunity`.
-        let mut enemies = self.enemies_in_radius(caster, uc.to, aoe, true);
+        let mut enemies = self.enemy_area_targets(caster, uc.to, aoe, true);
         if self.team.get(uc.target) != Some(&uc.side) && !enemies.contains(&uc.target) {
             enemies.push(uc.target);
         }
@@ -251,6 +219,25 @@ impl World {
             self.refresh_stats_of(enemy);
         }
         true
+    }
+
+    fn shadow_word_modifier(&self, dps: i32, move_speed_pct: i16, is_heal: bool) -> ModifierKind {
+        // Whole-second beats preserve odd per-second values across the full duration.
+        ModifierKind::Periodic {
+            effect: EffectId::SHADOW_WORD,
+            dispel: Dispel::Basic,
+            interval_ticks: rules::TICKS_PER_SECOND as u16,
+            amount: dps.max(1),
+            kind: DamageKind::Magical,
+            is_heal,
+            lethal: !is_heal,
+            since: self.tick,
+            delta: StatDelta {
+                move_speed_pct,
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+        }
     }
 
     /// E — Upheaval channel begin: spawns a channeled `GroundZone` at the target point.
@@ -323,7 +310,7 @@ impl World {
         };
         let aoe = self.ab_int(caster, &WARLOCK_RAIN_OF_CHAOS, "aoe", level);
         let stun_ticks = self.ab_ticks(caster, &WARLOCK_RAIN_OF_CHAOS, "stun_duration", level);
-        for enemy in self.enemies_in_radius(caster, aim, aoe, true) {
+        for enemy in self.enemy_area_targets(caster, aim, aoe, true) {
             self.apply_ability_mod(
                 enemy,
                 ModifierKind::Stunned,
@@ -474,7 +461,7 @@ impl World {
         };
         let dmg = FLAMING_FISTS_PURE_DAMAGE[lvl.min(2)];
         let amp = self.outgoing_spell_amp_bp(Some(by), DamageKind::Pure);
-        for enemy in self.enemies_in_radius(by, at, FLAMING_FISTS_RADIUS, true) {
+        for enemy in self.enemy_area_targets(by, at, FLAMING_FISTS_RADIUS, true) {
             let mut hit = Hit::spell(
                 Some(by),
                 Some(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING)),
@@ -500,7 +487,7 @@ impl World {
             return;
         }
         let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
-        for enemy in self.enemies_in_radius(owner, pos, rad, true) {
+        for enemy in self.enemy_area_targets(owner, pos, rad, true) {
             let dealt = if self.is_hero(enemy) {
                 dmg
             } else {
@@ -599,6 +586,12 @@ impl World {
     /// 2. Warlock Golem Permanent Immolation periodic Magical aura.
     /// 3. Minor Imp chase AI (orders idle imps to attack nearest enemy).
     pub(crate) fn tick_warlock(&mut self) {
+        self.tick_upheavals();
+        self.tick_golem_immolation();
+        self.tick_warlock_imps();
+    }
+
+    fn tick_upheavals(&mut self) {
         // 1. Upheaval zones.
         let mut upheavals: Vec<(Entity, usize, Vec2, i32, u32)> = Vec::new();
         for z in &mut self.ground_zones.0 {
@@ -615,102 +608,123 @@ impl World {
             ));
         }
         for (owner, lvl, center, radius, elapsed) in upheavals {
-            if !self.alive(owner) {
+            if self.alive(owner) {
+                self.apply_upheaval_slow_and_as(owner, lvl, center, radius, elapsed);
+                self.tick_upheaval_damage_and_imps(owner, lvl, center, radius, elapsed);
+            }
+        }
+    }
+
+    fn apply_upheaval_slow_and_as(
+        &mut self,
+        owner: Entity,
+        lvl: usize,
+        center: Vec2,
+        radius: i32,
+        elapsed: u32,
+    ) {
+        let slow_per_sec = self.ab_int(owner, &WARLOCK_UPHEAVAL, "slow_per_second", lvl);
+        let max_slow = self.ab_int(owner, &WARLOCK_UPHEAVAL, "max_slow", lvl);
+        let linger = self
+            .ab_ticks(owner, &WARLOCK_UPHEAVAL, "duration", lvl)
+            .max(1);
+        let slow_pct = (((elapsed as i64 * i64::from(slow_per_sec))
+            / i64::from(rules::TICKS_PER_SECOND)) as i32)
+            .max(slow_per_sec / 2)
+            .min(max_slow);
+        let slow_mod = ModifierKind::StatMod {
+            effect: EffectId::UPHEAVAL,
+            dispel: Dispel::Basic,
+            delta: StatDelta {
+                move_speed_pct: -(slow_pct as i16),
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+            stackable: false,
+        };
+        for enemy in self.enemy_area_targets(owner, center, radius, true) {
+            if self.is_debuff_immune(enemy) || self.stats.get(enemy).is_some_and(|s| s.spell_immune)
+            {
                 continue;
             }
-            let slow_per_sec = self.ab_int(owner, &WARLOCK_UPHEAVAL, "slow_per_second", lvl);
-            let max_slow = self.ab_int(owner, &WARLOCK_UPHEAVAL, "max_slow", lvl);
-            let linger = self
-                .ab_ticks(owner, &WARLOCK_UPHEAVAL, "duration", lvl)
-                .max(1);
-            let slow_pct = (((elapsed as i64 * i64::from(slow_per_sec))
+            self.apply_ability_mod(
+                enemy,
+                slow_mod,
+                Some(owner),
+                AbilityId::UPHEAVAL,
+                Some(linger),
+            );
+        }
+
+        let aspd_per_sec = self.ab_int(owner, &WARLOCK_UPHEAVAL, "aspd_per_second", lvl);
+        if aspd_per_sec > 0 {
+            let aspd = (((elapsed as i64 * i64::from(aspd_per_sec))
                 / i64::from(rules::TICKS_PER_SECOND)) as i32)
-                .max(slow_per_sec / 2)
-                .min(max_slow);
-            let slow_mod = ModifierKind::StatMod {
-                effect: EffectId::UPHEAVAL,
+                .max(aspd_per_sec / 2)
+                .min(aspd_per_sec * 16);
+            let ally_mod = ModifierKind::StatMod {
+                effect: EffectId::UPHEAVAL_ALLY,
                 dispel: Dispel::Basic,
                 delta: StatDelta {
-                    move_speed_pct: -(slow_pct as i16),
+                    attack_speed: aspd as i16,
                     ..StatDelta::ZERO
                 },
                 flags: ModFlags::NONE,
                 stackable: false,
             };
-            for enemy in self.enemies_in_radius(owner, center, radius, true) {
-                if self.is_debuff_immune(enemy)
-                    || self.stats.get(enemy).is_some_and(|s| s.spell_immune)
-                {
-                    continue;
-                }
+            for ally in self.allies_in_radius(owner, center, radius, true) {
                 self.apply_ability_mod(
-                    enemy,
-                    slow_mod,
+                    ally,
+                    ally_mod,
                     Some(owner),
                     AbilityId::UPHEAVAL,
                     Some(linger),
                 );
             }
+        }
+    }
 
-            let aspd_per_sec = self.ab_int(owner, &WARLOCK_UPHEAVAL, "aspd_per_second", lvl);
-            if aspd_per_sec > 0 {
-                let aspd = (((elapsed as i64 * i64::from(aspd_per_sec))
-                    / i64::from(rules::TICKS_PER_SECOND)) as i32)
-                    .max(aspd_per_sec / 2)
-                    .min(aspd_per_sec * 16);
-                let ally_mod = ModifierKind::StatMod {
-                    effect: EffectId::UPHEAVAL_ALLY,
-                    dispel: Dispel::Basic,
-                    delta: StatDelta {
-                        attack_speed: aspd as i16,
-                        ..StatDelta::ZERO
-                    },
-                    flags: ModFlags::NONE,
-                    stackable: false,
-                };
-                for ally in self.allies_in_radius(owner, center, radius, true) {
-                    self.apply_ability_mod(
-                        ally,
-                        ally_mod,
+    fn tick_upheaval_damage_and_imps(
+        &mut self,
+        owner: Entity,
+        lvl: usize,
+        center: Vec2,
+        radius: i32,
+        elapsed: u32,
+    ) {
+        let dmg_interval = self
+            .ab_ticks(owner, &WARLOCK_UPHEAVAL, "damage_tick_interval", lvl)
+            .max(1);
+        if elapsed.is_multiple_of(dmg_interval) {
+            let elapsed_secs = (elapsed / rules::TICKS_PER_SECOND) as i32;
+            let base_dmg = self.ab_int(owner, &WARLOCK_UPHEAVAL, "base_damage", lvl);
+            let dps = self.ab_int(owner, &WARLOCK_UPHEAVAL, "damage_per_second", lvl);
+            let max_dmg = self.ab_int(owner, &WARLOCK_UPHEAVAL, "max_damage", lvl);
+            let dmg = (base_dmg + elapsed_secs * dps).min(max_dmg);
+            if dmg > 0 {
+                let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
+                for enemy in self.enemy_area_targets(owner, center, radius, true) {
+                    self.push_spell_hit(
                         Some(owner),
                         AbilityId::UPHEAVAL,
-                        Some(linger),
+                        enemy,
+                        dmg,
+                        DamageKind::Magical,
+                        amp,
                     );
                 }
             }
-
-            let dmg_interval = self
-                .ab_ticks(owner, &WARLOCK_UPHEAVAL, "damage_tick_interval", lvl)
-                .max(1);
-            if elapsed.is_multiple_of(dmg_interval) {
-                let elapsed_secs = (elapsed / rules::TICKS_PER_SECOND) as i32;
-                let base_dmg = self.ab_int(owner, &WARLOCK_UPHEAVAL, "base_damage", lvl);
-                let dps = self.ab_int(owner, &WARLOCK_UPHEAVAL, "damage_per_second", lvl);
-                let max_dmg = self.ab_int(owner, &WARLOCK_UPHEAVAL, "max_damage", lvl);
-                let dmg = (base_dmg + elapsed_secs * dps).min(max_dmg);
-                if dmg > 0 {
-                    let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
-                    for enemy in self.enemies_in_radius(owner, center, radius, true) {
-                        self.push_spell_hit(
-                            Some(owner),
-                            AbilityId::UPHEAVAL,
-                            enemy,
-                            dmg,
-                            DamageKind::Magical,
-                            amp,
-                        );
-                    }
-                }
-            }
-
-            let imps_interval = self
-                .ab_ticks(owner, &WARLOCK_UPHEAVAL, "imps_interval", lvl)
-                .max(1);
-            if self.has_shard(owner) && elapsed.is_multiple_of(imps_interval) {
-                self.spawn_warlock_imp(owner, center);
-            }
         }
 
+        let imps_interval = self
+            .ab_ticks(owner, &WARLOCK_UPHEAVAL, "imps_interval", lvl)
+            .max(1);
+        if self.has_shard(owner) && elapsed.is_multiple_of(imps_interval) {
+            self.spawn_warlock_imp(owner, center);
+        }
+    }
+
+    fn tick_golem_immolation(&mut self) {
         // 2. Warlock Golem Permanent Immolation (1s Magical aura, breakable, 7.42 BKB rules).
         if self.tick.is_multiple_of(rules::TICKS_PER_SECOND) {
             let golems: Vec<(Entity, usize, Vec2)> = self
@@ -731,7 +745,7 @@ impl World {
             for (golem, lvl, pos) in golems {
                 let dps = GOLEM_IMMOLATION_DPS[lvl];
                 let amp = self.outgoing_spell_amp_bp(Some(golem), DamageKind::Magical);
-                for enemy in self.enemies_in_radius(golem, pos, GOLEM_IMMOLATION_RADIUS, true) {
+                for enemy in self.enemy_area_targets(golem, pos, GOLEM_IMMOLATION_RADIUS, true) {
                     self.push_spell_hit(
                         Some(golem),
                         AbilityId::CHAOTIC_OFFERING,
@@ -743,7 +757,9 @@ impl World {
                 }
             }
         }
+    }
 
+    fn tick_warlock_imps(&mut self) {
         // 3. Minor Imp chase AI: order idle imps toward nearest enemy.
         let imps: Vec<(Entity, Vec2)> = self
             .timed_summons
@@ -754,14 +770,8 @@ impl World {
             .collect();
         for (imp, pos) in imps {
             if let Some(target) = self
-                .enemies_in_radius(imp, pos, 1200, true)
-                .into_iter()
-                .filter(|&e| self.can_see_of(imp, e))
-                .min_by_key(|&e| {
-                    let not_hero = !self.is_hero(e);
-                    let d2 = self.pos(e).map_or(i64::MAX, |p| p.distance_squared(pos));
-                    (not_hero, d2, e.index().0)
-                })
+                .enemy_area_query(imp, pos, 1200, true)
+                .and_then(|query| self.acquire(imp, query, Prefer::HeroThenNearest))
                 && let Some(tpos) = self.pos(target)
             {
                 let armed = self.modifiers.get(imp).is_some_and(|m| {

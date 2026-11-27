@@ -86,7 +86,7 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let wide_r = self.widened_of(caster, radius).to_int().max(1);
 
-        for victim in self.enemies_in_radius(caster, origin, radius, true) {
+        for victim in self.enemy_area_targets(caster, origin, radius, true) {
             self.push_spell_hit(
                 Some(caster),
                 Ab::INNER_FIRE,

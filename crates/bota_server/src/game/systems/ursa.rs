@@ -169,7 +169,7 @@ impl World {
             flags: ModFlags::NONE,
         };
         let has_swipes = self.carried_level(caster, Ab::FURY_SWIPES) > 0;
-        for enemy in self.enemies_in_radius(caster, origin, radius, true) {
+        for enemy in self.enemy_area_targets(caster, origin, radius, true) {
             self.push_spell_hit(
                 Some(caster),
                 Ab::EARTHSHOCK,

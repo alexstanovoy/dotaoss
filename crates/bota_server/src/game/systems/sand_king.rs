@@ -84,7 +84,6 @@ pub struct SandKingState {
     trails: Vec<BurrowstrikeTrail>,
 }
 
-
 impl SandKingState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -394,7 +393,7 @@ impl World {
         let radius = self.ab_int(caster, data, "radius", idx);
         let inner_radius = self.ab_int(caster, data, "inner_radius", idx);
         let widened_inner = self.widened_of(caster, inner_radius);
-        for target in self.enemies_in_radius(caster, to, radius, true) {
+        for target in self.enemy_area_targets(caster, to, radius, true) {
             let hull = self.hull.get(target).map_or(Fixed::ZERO, |h| h.bound);
             let in_inner = self
                 .pos(target)
@@ -515,7 +514,7 @@ impl World {
             return;
         }
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let enemies = self.enemies_in_radius(caster, pos, radius, true);
+        let enemies = self.enemy_area_targets(caster, pos, radius, true);
         for e in enemies {
             if e != fallen {
                 self.hits.push_back(Hit::spell(
@@ -604,7 +603,7 @@ impl World {
         slow_ticks: u32,
     ) {
         // 7.42 BKB: Magical damage hits BKB'd enemies; slow respects BKB.
-        let enemies = self.enemies_in_radius(caster, center, radius, true);
+        let enemies = self.enemy_area_targets(caster, center, radius, true);
         for e in enemies {
             if damage > 0 {
                 self.hits.push_back(Hit::spell(
@@ -700,7 +699,7 @@ impl World {
 
     fn pulse_sand_storm(&mut self, st: &ActiveSandStorm) {
         let beat_dmg = st.dps * i32::from(st.tick_rate) / rules::TICKS_PER_SECOND as i32;
-        let enemies = self.enemies_in_radius(st.owner, st.center, st.radius, true);
+        let enemies = self.enemy_area_targets(st.owner, st.center, st.radius, true);
         for e in enemies {
             if beat_dmg > 0 {
                 self.hits.push_back(Hit::spell(

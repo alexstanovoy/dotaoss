@@ -180,7 +180,6 @@ pub struct DisruptorState {
     pub repulsion: Vec<RepulsionAccum>,
 }
 
-
 impl DisruptorState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -303,7 +302,7 @@ impl World {
                 self.add_fow_viewer(side, center, vis, 60);
             }
         }
-        let victims = self.enemies_in_radius(caster, center, radius, true);
+        let victims = self.enemy_area_targets(caster, center, radius, true);
         for victim in victims {
             if damage > 0 {
                 self.push_spell_hit(
@@ -946,7 +945,7 @@ impl World {
             } else {
                 ModFlags::SILENCED
             };
-            let victims = self.enemies_in_radius(storm.owner, storm.center, storm.radius, true);
+            let victims = self.enemy_area_targets(storm.owner, storm.center, storm.radius, true);
             for victim in victims {
                 if do_pulse && pulse_dmg > 0 {
                     self.push_spell_hit(
@@ -1135,7 +1134,7 @@ impl World {
                     "effect_radius",
                     0,
                 );
-                for victim in self.enemies_in_radius(target, origin, radius, true) {
+                for victim in self.enemy_area_targets(target, origin, radius, true) {
                     self.trigger_repulsion_on_victim(target, victim, origin, false);
                 }
             }

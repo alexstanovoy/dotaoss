@@ -208,7 +208,7 @@ impl World {
     }
 
     fn explode_static_remnant(&mut self, r: StaticRemnant) {
-        let enemies = self.enemies_in_radius(r.owner, r.pos, r.damage_radius, true);
+        let enemies = self.enemy_area_targets(r.owner, r.pos, r.damage_radius, true);
         for enemy in enemies {
             if self.structure(enemy) || self.kind.get(enemy) == Some(&UnitKind::Ward) {
                 continue;
@@ -241,18 +241,17 @@ impl World {
         let tether_r = self.ab_int(caster, data, "electric_vortex_pull_tether_range", idx);
         let base_dur = self.ab_ticks(caster, data, "AbilityDuration", idx).max(1);
 
-        let victims: Vec<Entity> = if scepter_r > 0 {
-            self.enemies_in_radius(caster, origin, scepter_r, true)
-                .into_iter()
-                .filter(|&e| !self.structure(e) && self.kind.get(e) != Some(&UnitKind::Ward))
-                .collect()
+        let victims = if scepter_r > 0 {
+            let mut victims = self.enemy_area_targets(caster, origin, scepter_r, true);
+            victims.retain(|&e| !self.structure(e) && self.kind.get(e) != Some(&UnitKind::Ward));
+            victims
         } else {
             let Some(uc) =
                 self.validate_unit_cast(caster, AbilityId::ELECTRIC_VORTEX, target, None, false)
             else {
                 return false;
             };
-            vec![uc.target]
+            self.area_targets_from([uc.target])
         };
 
         for victim in victims {
@@ -398,7 +397,7 @@ impl World {
                 .map_or(480, |s| s.attack_range.to_int())
                 + 200;
             let mut candidates: Vec<(i64, Entity)> = self
-                .enemies_in_radius(attacker, hit_pos, bounce_range, true)
+                .enemy_area_targets(attacker, hit_pos, bounce_range, true)
                 .into_iter()
                 .filter(|&e| {
                     e != target
@@ -475,7 +474,7 @@ impl World {
         let slow_dur = self.ab_ticks(owner, data, "AbilityDuration", lvl).max(1);
         let amp_bp = self.outgoing_spell_amp_bp(Some(attacker), DamageKind::Magical);
 
-        let enemies = self.enemies_in_radius(attacker, center, aoe, true);
+        let enemies = self.enemy_area_targets(attacker, center, aoe, true);
         for enemy in enemies {
             if self.structure(enemy) || self.kind.get(enemy) == Some(&UnitKind::Ward) {
                 continue;
@@ -758,7 +757,7 @@ impl World {
                 if r.arm_ticks_left == 0 {
                     r.pos = move_towards(r.pos, r.destination, r.speed_per_tick);
                     let triggered = self
-                        .enemies_in_radius(r.owner, r.pos, r.trigger_radius, true)
+                        .enemy_area_targets(r.owner, r.pos, r.trigger_radius, true)
                         .into_iter()
                         .any(|e| {
                             !self.structure(e)
@@ -870,7 +869,7 @@ impl World {
         let dmg = (i64::from(zip.damage_per_100) * i64::from(zip.distance_traveled) / 100) as i32;
         if dmg > 0 {
             let amp_bp = self.outgoing_spell_amp_bp(Some(zip.caster), DamageKind::Magical);
-            let enemies = self.enemies_in_radius(zip.caster, next, zip.aoe, true);
+            let enemies = self.enemy_area_targets(zip.caster, next, zip.aoe, true);
             for enemy in enemies {
                 if zip.hit_targets.contains(&enemy)
                     || self.structure(enemy)

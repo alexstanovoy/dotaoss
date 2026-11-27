@@ -390,7 +390,7 @@ impl World {
         let slow = self
             .ab_int(caster, &SPECTRE_HAUNT, "fear_movespeed_slow", lvl)
             .clamp(0, 100) as i16;
-        for enemy in self.enemies_in_radius(caster, center, fear_aoe, true) {
+        for enemy in self.enemy_area_targets(caster, center, fear_aoe, true) {
             self.apply_ability_mod(
                 enemy,
                 Mk::StatMod {
@@ -855,7 +855,7 @@ impl World {
         let max_radius = self.ab_int(victim, &SPECTRE_DISPERSION, "max_radius", lvl);
         let inner = self.widened_of(victim, min_radius);
         let outer = self.widened_of(victim, max_radius);
-        for enemy in self.enemies_in_radius(victim, blow.at, max_radius, true) {
+        for enemy in self.enemy_area_targets(victim, blow.at, max_radius, true) {
             let Some(pos) = self.pos(enemy) else { continue };
             let distance = Fixed {
                 raw: bota_core::isqrt64(pos.distance_squared(blow.at)) as i32,

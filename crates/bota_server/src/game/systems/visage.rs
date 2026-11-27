@@ -200,7 +200,7 @@ impl World {
             .rng
             .for_unit(Purpose::SoulAssumption, wire_id(caster), self.tick as u8);
         let mut candidates: Vec<_> = self
-            .enemies_in_radius(caster, cast.from, range, true)
+            .enemy_area_targets(caster, cast.from, range, true)
             .into_iter()
             .filter(|&unit| unit != cast.target && self.can_see_of(caster, unit))
             .filter_map(|unit| {
@@ -1002,7 +1002,7 @@ impl World {
             if let Some(tr) = self.transform.get_mut(p.unit) {
                 tr.pos = landed;
             }
-            for enemy in self.enemies_in_radius(p.owner, landed, p.stun_radius, true) {
+            for enemy in self.enemy_area_targets(p.owner, landed, p.stun_radius, true) {
                 if p.stun_damage > 0 {
                     self.push_spell_hit(
                         Some(p.owner),

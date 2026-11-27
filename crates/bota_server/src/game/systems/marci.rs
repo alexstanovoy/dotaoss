@@ -86,7 +86,6 @@ pub struct MarciState {
     pub barriers: Vec<BodyguardBarrier>,
 }
 
-
 impl MarciState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -528,7 +527,7 @@ impl World {
             delta: StatDelta::ZERO,
             flags: ModFlags::SILENCED,
         });
-        for v in self.enemies_in_radius(marci, center, radius, true) {
+        for v in self.enemy_area_targets(marci, center, radius, true) {
             self.apply_ability_mod(
                 v,
                 slow_mod,
@@ -625,7 +624,7 @@ impl World {
         } else {
             Mk::Stunned
         };
-        let mut targets = self.enemies_in_radius(push.source, landing, radius, true);
+        let mut targets = self.enemy_area_targets(push.source, landing, radius, true);
         if ability == Ab::MARCI_DISPOSE
             && self.valid_area_enemy(push.team, on, false)
             && !targets.contains(&on)

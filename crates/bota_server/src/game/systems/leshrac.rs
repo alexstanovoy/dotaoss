@@ -334,7 +334,7 @@ impl World {
         let radius = self.ab_int(caster, PULSE_NOVA_DATA, "radius", level);
         let damage = self.ab_int(caster, PULSE_NOVA_DATA, "damage", level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        for victim in self.enemies_in_radius(caster, pos, radius, true) {
+        for victim in self.enemy_area_targets(caster, pos, radius, true) {
             self.push_spell_hit(
                 Some(caster),
                 Ab::PULSE_NOVA,
@@ -370,7 +370,7 @@ impl World {
             }
             let tree_r = self.widened_of(pulse.owner, pulse.radius).to_int();
             self.fell_trees_along(pulse.center, pulse.center, tree_r, pulse.owner);
-            let victims = self.enemies_in_radius(pulse.owner, pulse.center, pulse.radius, true);
+            let victims = self.enemy_area_targets(pulse.owner, pulse.center, pulse.radius, true);
             for victim in victims {
                 self.push_spell_hit(
                     Some(pulse.owner),
@@ -478,7 +478,7 @@ impl World {
                 continue;
             }
             let next = self
-                .enemies_in_radius(chain.owner, chain.at, chain.radius, true)
+                .enemy_area_targets(chain.owner, chain.at, chain.radius, true)
                 .into_iter()
                 .filter(|e| !chain.struck.contains(e))
                 .min_by_key(|&e| {
@@ -536,7 +536,7 @@ impl World {
             // Continuous Basic Dispel on caster and nearby non-invulnerable enemies.
             self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
             let radius = self.ab_int(caster, GREATER_LIGHTNING_STORM_DATA, "radius", 0);
-            for victim in self.enemies_in_radius(caster, pos, radius, false) {
+            for victim in self.enemy_area_targets(caster, pos, radius, false) {
                 self.dispel(victim, Dispel::Buffs, DispelPower::Basic);
                 self.apply_ability_mod(
                     victim,
@@ -622,13 +622,11 @@ impl World {
                     && let Some(pos) = self.pos(nova.owner)
                 {
                     let radius = self.ab_int(nova.owner, PULSE_NOVA_DATA, "radius", lvl);
-                    let all = self.enemies_in_radius(nova.owner, pos, radius, true);
-                    let heroes: Vec<Entity> = all
-                        .iter()
-                        .copied()
-                        .filter(|&e| self.kind.get(e) == Some(&UnitKind::Hero))
-                        .collect();
-                    let candidates = if heroes.is_empty() { all } else { heroes };
+                    let mut candidates = self.enemy_area_targets(nova.owner, pos, radius, true);
+                    let hero = |e: &Entity| self.kind.get(*e) == Some(&UnitKind::Hero);
+                    if candidates.iter().any(hero) {
+                        candidates.retain(hero);
+                    }
                     if !candidates.is_empty() {
                         let idx = self
                             .rng

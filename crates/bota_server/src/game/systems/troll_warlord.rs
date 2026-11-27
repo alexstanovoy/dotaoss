@@ -67,7 +67,6 @@ pub struct TrollWarlordState {
     pub trance_units: Vec<BattleTranceLock>,
 }
 
-
 impl TrollWarlordState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -487,8 +486,11 @@ impl World {
             );
         let buffer = self.ab_int(by, data, "range_buffer", index);
         let side = self.team.get(by).copied().unwrap_or(Team::Neutral);
-        let enemies = self.enemies_in_radius(by, origin, attack_range + buffer, true);
-        let mut visible = enemies.into_iter().filter(|&enemy| self.shows(side, enemy));
+        let enemies = self.enemy_area_targets(by, origin, attack_range + buffer, true);
+        let mut visible = enemies
+            .iter()
+            .copied()
+            .filter(|&enemy| self.shows(side, enemy));
         if let Some(target) = visible
             .clone()
             .find(|&enemy| enemy != on)

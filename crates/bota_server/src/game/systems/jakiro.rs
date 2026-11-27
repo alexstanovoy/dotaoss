@@ -16,6 +16,7 @@ use bota_proto::{
 
 use super::vengefulspirit::direction_or_facing;
 use crate::engine::Entity;
+use crate::game::area_scratch::AreaTargets;
 use crate::game::{
     HitEffect, IcePathZone, Landed, LinearWave, MAX_DOUBLE_TROUBLE_SHOTS, MAX_DUAL_BREATH_FIRES,
     MAX_ICE_PATH_HITS, MAX_ICE_PATHS, MAX_MACROPYRES, MacropyreZone, PendingDoubleTrouble,
@@ -363,8 +364,8 @@ impl World {
         primary: Entity,
         center: Vec2,
         radius: i32,
-    ) -> Vec<Entity> {
-        let mut victims = self.enemies_in_radius(caster, center, radius, true);
+    ) -> AreaTargets {
+        let mut victims = self.enemy_area_targets(caster, center, radius, true);
         if !victims.contains(&primary)
             && self.alive(primary)
             && self.foes(caster, primary)
@@ -374,22 +375,23 @@ impl World {
         }
         // Also hit enemy buildings within radius.
         let reach = self.widened_of(caster, radius);
-        let extra_bldgs: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&e| {
-                !victims.contains(&e)
-                    && self.alive(e)
-                    && self.foes(caster, e)
-                    && self.kind.get(e).is_some_and(|&k| kind_def(k).structure)
-                    && !self.stats.get(e).is_some_and(|s| s.invulnerable)
-                    && self.pos(e).is_some_and(|p| {
-                        let hull = self.hull.get(e).map_or(Fixed::ZERO, |h| h.bound);
-                        p.within(center, reach + hull)
-                    })
-            })
-            .collect();
-        victims.extend(extra_bldgs);
+        for entity in self.entities.iter() {
+            let hull = self.hull.get(entity).map_or(Fixed::ZERO, |h| h.bound);
+            if !victims.contains(&entity)
+                && self.alive(entity)
+                && self.foes(caster, entity)
+                && self
+                    .kind
+                    .get(entity)
+                    .is_some_and(|&k| kind_def(k).structure)
+                && !self.stats.get(entity).is_some_and(|s| s.invulnerable)
+                && self
+                    .pos(entity)
+                    .is_some_and(|p| p.within(center, reach + hull))
+            {
+                victims.push(entity);
+            }
+        }
         victims
     }
 

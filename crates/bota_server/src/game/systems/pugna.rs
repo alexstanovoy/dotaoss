@@ -91,7 +91,6 @@ pub struct PugnaState {
     oblivion_recasts: Vec<OblivionRecast>,
 }
 
-
 impl PugnaState {
     pub fn is_idle(&self) -> bool {
         // The tower count is a lifetime stat bonus.
@@ -310,7 +309,7 @@ impl World {
     fn detonate_nether_blast(&mut self, blast: NetherBlastPending) {
         let widened_r = self.widened_of(blast.caster, blast.radius);
         // Magical damage hits BKB'd enemies in 7.42.
-        let unit_targets = self.enemies_in_radius(blast.caster, blast.center, blast.radius, true);
+        let unit_targets = self.enemy_area_targets(blast.caster, blast.center, blast.radius, true);
         for target in unit_targets {
             self.push_spell_hit(
                 Some(blast.caster),
@@ -644,7 +643,7 @@ impl World {
                 if let Some(w_pos) = self.pos(link.target) {
                     let refract_r = PUGNA_LIFE_DRAIN.cast_range.first().copied().unwrap_or(700);
                     let refract_dmg = (i64::from(tick_amt) * i64::from(link.ward_pct) / 100) as i32;
-                    let enemies = self.enemies_in_radius(caster, w_pos, refract_r, true);
+                    let enemies = self.enemy_area_targets(caster, w_pos, refract_r, true);
                     for e in enemies {
                         if self.is_hero(e) {
                             self.push_spell_hit(
@@ -846,7 +845,7 @@ impl World {
             let Some(spot) = self.pos(ward.ward) else {
                 continue;
             };
-            for enemy in self.enemies_in_radius(ward.owner, spot, ward.radius, true) {
+            for enemy in self.enemy_area_targets(ward.owner, spot, ward.radius, true) {
                 if self.kind.get(enemy) != Some(&UnitKind::Hero) {
                     continue;
                 }

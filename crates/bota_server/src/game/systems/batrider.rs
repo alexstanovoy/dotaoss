@@ -19,7 +19,8 @@ use bota_proto::{
 };
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
-use crate::game::{Landed, RemovalReason, World};
+use crate::game::area_scratch::AreaTargets;
+use crate::game::{AreaQuery, Landed, Pierce, RemovalReason, World};
 
 const MAX_FLAMEBREAKS: usize = 32;
 const MAX_FIREFLY_CASTS: usize = 512;
@@ -186,7 +187,7 @@ impl World {
         let bldg_pct = self.ab_int(caster, d, "building_damage_pct", lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        let mut victims = self.enemies_in_radius(caster, to, radius, true);
+        let mut victims = self.enemy_area_targets(caster, to, radius, true);
         if bldg_pct > 0 {
             self.append_enemy_structures_in_radius(caster, side, to, radius, &mut victims);
         }
@@ -213,7 +214,7 @@ impl World {
         side: Team,
         center: Vec2,
         radius: i32,
-        out: &mut Vec<Entity>,
+        out: &mut AreaTargets,
     ) {
         let reach = self.widened_of(caster, radius);
         for other in self.entities.iter() {
@@ -325,7 +326,12 @@ impl World {
         let napalm_stacks = self.ab_int(caster, d, "napalm_stacks", lvl).max(0) as u16;
         let napalm_lvl = usize::from(self.carried_level(caster, Ab::STICKY_NAPALM).clamp(1, 4) - 1);
 
-        for v in self.enemies_near_point(shot.team, shot.target, self.widened_of(caster, radius)) {
+        for v in self.walking_area_targets(AreaQuery::enemies(
+            shot.team,
+            shot.target,
+            self.widened_of(caster, radius),
+            Pierce::Bkb,
+        )) {
             if dmg_impact > 0 {
                 self.push_piercing_spell_hit(
                     Some(caster),
@@ -420,7 +426,7 @@ impl World {
         if grab_r <= 0 {
             return None;
         }
-        self.enemies_in_radius(caster, center, grab_r, true)
+        self.enemy_area_targets(caster, center, grab_r, true)
             .into_iter()
             .filter(|&e| e != primary && self.kind.get(e) == Some(&UnitKind::Hero))
             .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| p.distance_squared(center)))
@@ -753,7 +759,12 @@ impl World {
     fn pulse_firefly(&mut self, trail: &FireflyTrail) {
         let mut victims = Vec::new();
         for &at in &trail.path {
-            victims.extend(self.enemies_near_point(trail.team, at, trail.radius));
+            victims.extend(self.walking_area_targets(AreaQuery::enemies(
+                trail.team,
+                at,
+                trail.radius,
+                Pierce::Bkb,
+            )));
         }
         victims.sort_unstable();
         victims.dedup();

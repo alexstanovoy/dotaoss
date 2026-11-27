@@ -57,10 +57,19 @@ impl World {
             return false;
         };
         let radius = self.ab_int(caster, &LEGION_COMMANDER_OVERWHELMING_ODDS, "radius", lvl);
-        let enemies = self.enemies_in_radius(caster, origin, radius, true);
+        let enemies = self.enemy_area_targets(caster, origin, radius, true);
+        if !enemies.is_empty() {
+            let total_dmg = self.overwhelming_odds_damage(caster, lvl, &enemies);
+            let eligible_post_mr = self.hit_overwhelming_odds(caster, lvl, total_dmg, &enemies);
+            self.grant_overwhelming_odds_bonuses(caster, lvl, eligible_post_mr);
+        }
+        true
+    }
+
+    fn overwhelming_odds_damage(&self, caster: Entity, lvl: usize, enemies: &[Entity]) -> i32 {
         let mut hero_count = 0i32;
         let mut unit_count = 0i32;
-        for &e in &enemies {
+        for &e in enemies {
             if self.is_real_hero(e) {
                 hero_count += 1;
             } else {
@@ -80,9 +89,18 @@ impl World {
             "damage_per_unit",
             lvl,
         );
-        let total_dmg = base_dmg
+        base_dmg
             .saturating_add(hero_count.saturating_mul(per_hero))
-            .saturating_add(unit_count.saturating_mul(per_unit));
+            .saturating_add(unit_count.saturating_mul(per_unit))
+    }
+
+    fn hit_overwhelming_odds(
+        &mut self,
+        caster: Entity,
+        lvl: usize,
+        total_dmg: i32,
+        enemies: &[Entity],
+    ) -> i64 {
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let slow_ticks = self.ab_ticks(
             caster,
@@ -114,7 +132,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        for &victim in &enemies {
+        for &victim in enemies {
             if count_non_hero || self.is_real_hero(victim) {
                 let post_mr = self.stats.get(victim).map_or(amp_dmg, |st| {
                     let after_mr = (i64::from(amp_dmg)
@@ -144,65 +162,71 @@ impl World {
                 self.refresh_stats_of(victim);
             }
         }
-        if !enemies.is_empty() {
-            let bonus_as = self.ab_int(
+        eligible_post_mr
+    }
+
+    fn grant_overwhelming_odds_bonuses(
+        &mut self,
+        caster: Entity,
+        lvl: usize,
+        eligible_post_mr: i64,
+    ) {
+        let bonus_as = self.ab_int(
+            caster,
+            &LEGION_COMMANDER_OVERWHELMING_ODDS,
+            "bonus_attack_speed",
+            lvl,
+        );
+        let dur = self.ab_ticks(caster, &LEGION_COMMANDER_OVERWHELMING_ODDS, "duration", lvl);
+        if bonus_as > 0 && dur > 0 {
+            self.apply_ability_mod(
                 caster,
-                &LEGION_COMMANDER_OVERWHELMING_ODDS,
-                "bonus_attack_speed",
-                lvl,
+                Mk::StatMod {
+                    effect: Ef::OVERWHELMING_ODDS,
+                    dispel: CoreDispel::Basic,
+                    stackable: false,
+                    delta: StatDelta {
+                        attack_speed: bonus_as as i16,
+                        ..StatDelta::ZERO
+                    },
+                    flags: ModFlags::NONE,
+                },
+                Some(caster),
+                Ab::OVERWHELMING_ODDS,
+                Some(dur),
             );
-            let dur = self.ab_ticks(caster, &LEGION_COMMANDER_OVERWHELMING_ODDS, "duration", lvl);
-            if bonus_as > 0 && dur > 0 {
+        }
+        let shield_pct = self.ab_int(
+            caster,
+            &LEGION_COMMANDER_OVERWHELMING_ODDS,
+            "shield_per_damage_pct",
+            lvl,
+        );
+        let shield_dur = self.ab_ticks(
+            caster,
+            &LEGION_COMMANDER_OVERWHELMING_ODDS,
+            "shield_duration",
+            lvl,
+        );
+        if shield_pct > 0 && shield_dur > 0 {
+            let barrier = (eligible_post_mr * i64::from(shield_pct) / 100)
+                .clamp(0, i64::from(i32::MAX)) as i32;
+            if barrier > 0 {
                 self.apply_ability_mod(
                     caster,
-                    Mk::StatMod {
-                        effect: Ef::OVERWHELMING_ODDS,
+                    Mk::Barrier {
+                        effect: Ef::OVERWHELMING_ODDS_SHIELD,
                         dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta {
-                            attack_speed: bonus_as as i16,
-                            ..StatDelta::ZERO
-                        },
-                        flags: ModFlags::NONE,
+                        kind: BarrierKind::All,
+                        remaining: barrier,
                     },
                     Some(caster),
                     Ab::OVERWHELMING_ODDS,
-                    Some(dur),
+                    Some(shield_dur),
                 );
             }
-            let shield_pct = self.ab_int(
-                caster,
-                &LEGION_COMMANDER_OVERWHELMING_ODDS,
-                "shield_per_damage_pct",
-                lvl,
-            );
-            let shield_dur = self.ab_ticks(
-                caster,
-                &LEGION_COMMANDER_OVERWHELMING_ODDS,
-                "shield_duration",
-                lvl,
-            );
-            if shield_pct > 0 && shield_dur > 0 {
-                let barrier = (eligible_post_mr * i64::from(shield_pct) / 100)
-                    .clamp(0, i64::from(i32::MAX)) as i32;
-                if barrier > 0 {
-                    self.apply_ability_mod(
-                        caster,
-                        Mk::Barrier {
-                            effect: Ef::OVERWHELMING_ODDS_SHIELD,
-                            dispel: CoreDispel::Basic,
-                            kind: BarrierKind::All,
-                            remaining: barrier,
-                        },
-                        Some(caster),
-                        Ab::OVERWHELMING_ODDS,
-                        Some(shield_dur),
-                    );
-                }
-            }
-            self.refresh_stats_of(caster);
         }
-        true
+        self.refresh_stats_of(caster);
     }
 
     /// W — Press the Attack: applies a Strong Dispel, HP regen, and movement speed to a friendly

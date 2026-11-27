@@ -235,7 +235,7 @@ impl World {
         let slow_dur = self.ab_ticks(caster, FROST_ARROWS_DATA, "shard_burst_slow_duration", lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        for enemy in self.enemies_in_radius(caster, center, radius, true) {
+        for enemy in self.enemy_area_targets(caster, center, radius, true) {
             if burst_dmg > 0 {
                 self.push_spell_hit(
                     Some(caster),
@@ -581,7 +581,7 @@ impl World {
         let wall_width = self.ab_int(caster, GLACIER_DATA, "shard_width", 0);
 
         // Knock back enemies standing on the glacier hill.
-        for enemy in self.enemies_in_radius(caster, tf.pos, ramp_r, true) {
+        for enemy in self.enemy_area_targets(caster, tf.pos, ramp_r, true) {
             if !self.is_debuff_immune(enemy)
                 && !self.stats.get(enemy).is_some_and(|s| s.spell_immune)
             {
@@ -596,25 +596,7 @@ impl World {
         let wall_center =
             bota_core::clamp_to_map(point_ahead(tf.pos, behind, rules::units(wall_dist)));
 
-        let owner_count = self
-            .drow_ranger
-            .glaciers
-            .iter()
-            .filter(|g| g.owner == caster)
-            .count();
-        if owner_count >= MAX_DROW_GLACIERS_PER_OWNER
-            && let Some(pos) = self
-                .drow_ranger
-                .glaciers
-                .iter()
-                .position(|g| g.owner == caster)
-        {
-            self.drow_ranger.glaciers.remove(pos);
-        }
-        if self.drow_ranger.glaciers.len() >= MAX_DROW_GLACIERS {
-            self.drow_ranger.glaciers.remove(0);
-        }
-        self.drow_ranger.glaciers.push(DrowGlacier {
+        self.track_drow_glacier(DrowGlacier {
             owner: caster,
             team: side,
             center: tf.pos,
@@ -638,6 +620,28 @@ impl World {
         );
         self.refresh_stats_of(caster);
         true
+    }
+
+    fn track_drow_glacier(&mut self, glacier: DrowGlacier) {
+        let owner_count = self
+            .drow_ranger
+            .glaciers
+            .iter()
+            .filter(|g| g.owner == glacier.owner)
+            .count();
+        if owner_count >= MAX_DROW_GLACIERS_PER_OWNER
+            && let Some(pos) = self
+                .drow_ranger
+                .glaciers
+                .iter()
+                .position(|g| g.owner == glacier.owner)
+        {
+            self.drow_ranger.glaciers.remove(pos);
+        }
+        if self.drow_ranger.glaciers.len() >= MAX_DROW_GLACIERS {
+            self.drow_ranger.glaciers.remove(0);
+        }
+        self.drow_ranger.glaciers.push(glacier);
     }
 
     fn apply_glacier_hilltop_buff(

@@ -12,24 +12,36 @@ impl World {
     /// Lays the body index out from where everything with a hull stands.
     pub fn lay_bodies(&mut self) {
         let _profile = self.scope(Phase::BodyIndex);
-        let bodies = self.take_bodies();
+        let mut extras = std::mem::take(&mut self.bodies.area_extras);
+        extras.clear();
+        let bodies = self.take_bodies(Some(&mut extras));
         self.bodies.lay(&bodies);
+        self.bodies.area_extras = extras;
+        self.transform.clear_changes();
+        self.hull.clear_changes();
         self.body_scratch = bodies;
     }
 
     /// Every entity with a hull as a body where it stands now, in entity
     /// order, in the reused body buffer, but what is walked through
     /// ([`World::walked_through`]: a Shrine of Wisdom).
-    fn take_bodies(&mut self) -> Vec<Body> {
+    fn take_bodies(&mut self, mut area_extras: Option<&mut Vec<Entity>>) -> Vec<Body> {
         let mut bodies = std::mem::take(&mut self.body_scratch);
         bodies.clear();
         for entity in self.entities.iter() {
-            let (Some(hull), Some(at)) = (self.hull.get(entity), self.transform.get(entity)) else {
+            let Some(at) = self.transform.get(entity) else {
                 continue;
             };
-            if self.walked_through(entity) {
+            let Some(hull) = self
+                .hull
+                .get(entity)
+                .filter(|_| !self.walked_through(entity))
+            else {
+                if let Some(extras) = &mut area_extras {
+                    extras.push(entity);
+                }
                 continue;
-            }
+            };
             let fixed = self
                 .stats
                 .get(entity)
@@ -114,7 +126,7 @@ impl World {
     /// the whole correction falls on whatever overlaps it.
     pub fn push_apart(&mut self) {
         let _profile = self.scope(Phase::Separation);
-        let bodies = self.take_bodies();
+        let bodies = self.take_bodies(None);
         let cap = i64::from(rules::units(rules::SEPARATION_STEP).raw);
         let push = self.overlaps(&bodies, cap);
         for (index, body) in bodies.iter().enumerate() {

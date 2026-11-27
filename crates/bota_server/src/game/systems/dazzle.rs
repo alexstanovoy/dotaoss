@@ -480,6 +480,33 @@ impl World {
         let max_other_targets = self.ab_int(caster, data, "max_targets", level).max(1) as usize;
         let amount = self.ab_int(caster, data, "damage", level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Physical);
+        let chain =
+            self.shadow_wave_chain(caster, on, has_scepter, bounce_radius, max_other_targets);
+        self.apply_shadow_wave(caster, &chain, damage_radius, amount, amp);
+        if self.is_in_nothl_projection(caster) {
+            let np_lvl = self
+                .carried_level(caster, AbilityId::NOTHL_PROJECTION)
+                .max(1);
+            let np_idx = usize::from(np_lvl - 1).min(2);
+            let cdr_pct = self
+                .ab_int(caster, &DAZZLE_NOTHL_PROJECTION, "shadow_wave_cdr", np_idx)
+                .clamp(0, 95);
+            let base_cd = self.ability_cooldown(caster, AbilityId::SHADOW_WAVE, (level + 1) as u8);
+            let reduced_cd = base_cd * ((100 - cdr_pct) as u32) / 100;
+            Some(CooldownAdjust::Set(reduced_cd))
+        } else {
+            Some(CooldownAdjust::None)
+        }
+    }
+
+    fn shadow_wave_chain(
+        &self,
+        caster: Entity,
+        on: Entity,
+        has_scepter: bool,
+        bounce_radius: i32,
+        max_other_targets: usize,
+    ) -> Vec<Entity> {
         let caster_body = self.nothl_body_of(caster);
 
         // Dazzle is always included; builds the bounce chain starting from `caster` and `on`.
@@ -527,9 +554,19 @@ impl World {
             };
             chain.push(next_unit);
         }
+        chain
+    }
 
+    fn apply_shadow_wave(
+        &mut self,
+        caster: Entity,
+        chain: &[Entity],
+        damage_radius: i32,
+        amount: i32,
+        amp: i32,
+    ) {
         let mut healed_allies: Vec<Entity> = Vec::new();
-        for &unit in &chain {
+        for &unit in chain {
             let is_ally = self.team.get(unit) == self.team.get(caster);
             let Some(unit_pos) = self.pos(unit) else {
                 continue;
@@ -541,7 +578,7 @@ impl World {
                     self.heal_dazzle_target(caster, canonical, amount);
                     self.apply_dazzle_weave(caster, canonical);
                 }
-                let enemies = self.enemies_in_radius(caster, unit_pos, damage_radius, true);
+                let enemies = self.enemy_area_targets(caster, unit_pos, damage_radius, true);
                 for enemy in enemies {
                     self.hits.push_back(
                         Hit::spell(
@@ -584,21 +621,6 @@ impl World {
                     ..InstantAttackSpec::with_procs(caster, unit)
                 });
             }
-        }
-
-        if self.is_in_nothl_projection(caster) {
-            let np_lvl = self
-                .carried_level(caster, AbilityId::NOTHL_PROJECTION)
-                .max(1);
-            let np_idx = usize::from(np_lvl - 1).min(2);
-            let cdr_pct = self
-                .ab_int(caster, &DAZZLE_NOTHL_PROJECTION, "shadow_wave_cdr", np_idx)
-                .clamp(0, 95);
-            let base_cd = self.ability_cooldown(caster, AbilityId::SHADOW_WAVE, (level + 1) as u8);
-            let reduced_cd = base_cd * ((100 - cdr_pct) as u32) / 100;
-            Some(CooldownAdjust::Set(reduced_cd))
-        } else {
-            Some(CooldownAdjust::None)
         }
     }
 

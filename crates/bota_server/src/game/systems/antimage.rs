@@ -177,7 +177,7 @@ impl World {
         if dmg > 0 {
             let radius = self.ab_int(caster, D_MV, "mana_void_aoe_radius", lvl);
             let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-            for enemy in self.enemies_in_radius(caster, uc.to, radius, true) {
+            for enemy in self.enemy_area_targets(caster, uc.to, radius, true) {
                 self.push_spell_hit(
                     Some(caster),
                     Ab::MANA_VOID,

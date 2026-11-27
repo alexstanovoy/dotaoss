@@ -275,6 +275,11 @@ impl World {
     /// Per-tick Juggernaut update: Blade Fury damage & Scepter attacks, Healing Ward aura,
     /// Bladeform stack accumulation, and Omnislash jumps.
     pub(crate) fn tick_juggernaut(&mut self) {
+        self.tick_healing_wards();
+        self.tick_juggernaut_modifiers();
+    }
+
+    fn tick_healing_wards(&mut self) {
         // 1. Healing Ward aura (400 radius, 2.5s linger, heals % of target's max HP every 1.0s).
         let wards: Vec<(Entity, Entity)> = self
             .timed_summons
@@ -330,7 +335,9 @@ impl World {
                 );
             }
         }
+    }
 
+    fn tick_juggernaut_modifiers(&mut self) {
         // 2. Hero modifiers: Blade Fury, Omnislash, and Bladeform stack accumulation.
         let entities = self.take_entity_snapshot();
         for unit in entities.iter().copied() {
@@ -349,7 +356,6 @@ impl World {
                         .collect()
                 })
                 .unwrap_or_default();
-
             for kind in active_mods {
                 match kind {
                     Mk::BladeFury {
@@ -359,138 +365,147 @@ impl World {
                         since,
                         ..
                     } => {
-                        let elapsed = self.tick.saturating_sub(since);
-                        if elapsed > 0
-                            && elapsed.is_multiple_of(6)
-                            && let Some(at) = self.pos(unit)
-                        {
-                            let amp = self.outgoing_spell_amp_bp(Some(unit), Dk::Magical);
-                            for enemy in self.enemies_in_radius(unit, at, i32::from(radius), false)
-                            {
-                                self.push_spell_hit(
-                                    Some(unit),
-                                    Ab::BLADE_FURY,
-                                    enemy,
-                                    i32::from(tick_damage),
-                                    Dk::Magical,
-                                    amp,
-                                );
-                            }
-                        }
-                        if scepter_attack_pct > 0 && elapsed > 0 {
-                            let atk_interval = self.jugg_attack_interval_ticks(unit, 1000);
-                            if elapsed.is_multiple_of(atk_interval) {
-                                let candidates = self.eligible_omnislash_targets(unit, radius);
-                                let victim = self
-                                    .target_of(unit)
-                                    .filter(|t| candidates.contains(t))
-                                    .or_else(|| {
-                                        let at = self.pos(unit)?;
-                                        candidates.into_iter().min_by_key(|&e| {
-                                            let dist_sq = self
-                                                .pos(e)
-                                                .map_or(i64::MAX, |p| p.distance_squared(at));
-                                            (dist_sq, e.index().0)
-                                        })
-                                    });
-                                if let Some(victim) = victim {
-                                    self.perform_instant_attack(InstantAttackSpec {
-                                        roll_damage: true,
-                                        damage_scale_bp: u16::from(scepter_attack_pct) * 100,
-                                        item_potency: Some(ItemPotency::from_percent(
-                                            scepter_attack_pct,
-                                        )),
-                                        ..InstantAttackSpec::with_procs(unit, victim)
-                                    });
-                                }
-                            }
-                        }
+                        self.tick_blade_fury(unit, tick_damage, radius, scepter_attack_pct, since);
                     }
                     Mk::Omnislash {
                         radius,
                         next_slash_tick,
                         ..
                     } if self.tick >= next_slash_tick => {
-                        let candidates = self.eligible_omnislash_targets(unit, radius);
-                        if candidates.is_empty() {
-                            self.remove_modifiers_where(unit, RemovalReason::Replaced, |h| {
-                                matches!(h.kind, Mk::Omnislash { .. })
-                            });
-                            self.refresh_stats_of(unit);
-                        } else {
-                            let pick = if candidates.len() == 1 {
-                                0
-                            } else {
-                                self.rng
-                                    .global(Purpose::HitOrder)
-                                    .below(candidates.len() as u32)
-                                    as usize
-                            };
-                            let victim = candidates[pick];
-                            self.perform_omnislash_step(unit, victim);
-                            let lvl =
-                                usize::from(self.carried_level(unit, Ab::OMNISLASH).max(1) - 1);
-                            let rate_milli = self
-                                .ab_val(unit, OMNI_SLASH_DATA, "attack_rate_multiplier", lvl)
-                                .0
-                                .max(1000) as u32;
-                            let next_tick =
-                                self.tick + self.jugg_attack_interval_ticks(unit, rate_milli);
-                            if let Some(mods) = self.modifiers.get_mut(unit) {
-                                for h in &mut mods.0 {
-                                    if let Mk::Omnislash {
-                                        next_slash_tick: ref mut next,
-                                        ..
-                                    } = h.kind
-                                    {
-                                        *next = next_tick;
-                                    }
-                                }
-                            }
-                        }
+                        self.tick_omnislash(unit, radius);
                     }
                     _ => {}
                 }
             }
+            self.tick_bladeform(unit);
+        }
+        self.recycle_entity_snapshot(entities);
+    }
 
-            // 3. Innate Bladeform stack gain while out of combat (no BLADEFORM_LINGER) and not Broken.
-            if !self.wears_illusion(unit)
-                && !self.broken(unit)
-                && self.carried_level(unit, Ab::BLADEFORM) > 0
-            {
-                let has_linger = self.modifiers.get(unit).is_some_and(|m| {
-                    m.active()
-                        .any(|h| h.kind.effect_id() == Ef::BLADEFORM_LINGER)
-                });
-                if !has_linger {
-                    let gain_ticks = self
-                        .ab_ticks(unit, BLADEFORM_DATA, "stack_gain_time", 0)
-                        .max(1);
-                    if self.tick > 0 && self.tick.is_multiple_of(gain_ticks) {
-                        let max_stacks = self
-                            .ab_int(unit, BLADEFORM_DATA, "max_stacks", 0)
-                            .clamp(1, 100) as u16;
-                        let ms_pct =
-                            self.ab_int(unit, BLADEFORM_DATA, "movement_speed_pct_per_stack", 0)
-                                as i16;
-                        self.add_modifier_stacks(
-                            unit,
-                            Some(unit),
-                            Some(Inflictor::Ability(Ab::BLADEFORM)),
-                            Ef::BLADEFORM,
-                            CoreDispel::No,
-                            1,
-                            max_stacks,
-                            StatDelta {
-                                move_speed_pct: ms_pct,
-                                ..StatDelta::ZERO
-                            },
-                            None,
-                        );
+    fn tick_blade_fury(
+        &mut self,
+        unit: Entity,
+        tick_damage: u16,
+        radius: u16,
+        scepter_attack_pct: u8,
+        since: u32,
+    ) {
+        let elapsed = self.tick.saturating_sub(since);
+        if elapsed > 0
+            && elapsed.is_multiple_of(6)
+            && let Some(at) = self.pos(unit)
+        {
+            let amp = self.outgoing_spell_amp_bp(Some(unit), Dk::Magical);
+            for enemy in self.enemy_area_targets(unit, at, i32::from(radius), false) {
+                self.push_spell_hit(
+                    Some(unit),
+                    Ab::BLADE_FURY,
+                    enemy,
+                    i32::from(tick_damage),
+                    Dk::Magical,
+                    amp,
+                );
+            }
+        }
+        if scepter_attack_pct > 0 && elapsed > 0 {
+            let atk_interval = self.jugg_attack_interval_ticks(unit, 1000);
+            if elapsed.is_multiple_of(atk_interval) {
+                let candidates = self.eligible_omnislash_targets(unit, radius);
+                let victim = self
+                    .target_of(unit)
+                    .filter(|t| candidates.contains(t))
+                    .or_else(|| {
+                        let at = self.pos(unit)?;
+                        candidates.into_iter().min_by_key(|&e| {
+                            let dist_sq = self.pos(e).map_or(i64::MAX, |p| p.distance_squared(at));
+                            (dist_sq, e.index().0)
+                        })
+                    });
+                if let Some(victim) = victim {
+                    self.perform_instant_attack(InstantAttackSpec {
+                        roll_damage: true,
+                        damage_scale_bp: u16::from(scepter_attack_pct) * 100,
+                        item_potency: Some(ItemPotency::from_percent(scepter_attack_pct)),
+                        ..InstantAttackSpec::with_procs(unit, victim)
+                    });
+                }
+            }
+        }
+    }
+
+    fn tick_omnislash(&mut self, unit: Entity, radius: u16) {
+        let candidates = self.eligible_omnislash_targets(unit, radius);
+        if candidates.is_empty() {
+            self.remove_modifiers_where(unit, RemovalReason::Replaced, |h| {
+                matches!(h.kind, Mk::Omnislash { .. })
+            });
+            self.refresh_stats_of(unit);
+        } else {
+            let pick = if candidates.len() == 1 {
+                0
+            } else {
+                self.rng
+                    .global(Purpose::HitOrder)
+                    .below(candidates.len() as u32) as usize
+            };
+            let victim = candidates[pick];
+            self.perform_omnislash_step(unit, victim);
+            let lvl = usize::from(self.carried_level(unit, Ab::OMNISLASH).max(1) - 1);
+            let rate_milli = self
+                .ab_val(unit, OMNI_SLASH_DATA, "attack_rate_multiplier", lvl)
+                .0
+                .max(1000) as u32;
+            let next_tick = self.tick + self.jugg_attack_interval_ticks(unit, rate_milli);
+            if let Some(mods) = self.modifiers.get_mut(unit) {
+                for h in &mut mods.0 {
+                    if let Mk::Omnislash {
+                        next_slash_tick: ref mut next,
+                        ..
+                    } = h.kind
+                    {
+                        *next = next_tick;
                     }
                 }
             }
         }
-        self.recycle_entity_snapshot(entities);
+    }
+
+    fn tick_bladeform(&mut self, unit: Entity) {
+        // 3. Innate Bladeform stack gain while out of combat (no BLADEFORM_LINGER) and not Broken.
+        if !self.wears_illusion(unit)
+            && !self.broken(unit)
+            && self.carried_level(unit, Ab::BLADEFORM) > 0
+        {
+            let has_linger = self.modifiers.get(unit).is_some_and(|m| {
+                m.active()
+                    .any(|h| h.kind.effect_id() == Ef::BLADEFORM_LINGER)
+            });
+            if !has_linger {
+                let gain_ticks = self
+                    .ab_ticks(unit, BLADEFORM_DATA, "stack_gain_time", 0)
+                    .max(1);
+                if self.tick > 0 && self.tick.is_multiple_of(gain_ticks) {
+                    let max_stacks = self
+                        .ab_int(unit, BLADEFORM_DATA, "max_stacks", 0)
+                        .clamp(1, 100) as u16;
+                    let ms_pct =
+                        self.ab_int(unit, BLADEFORM_DATA, "movement_speed_pct_per_stack", 0) as i16;
+                    self.add_modifier_stacks(
+                        unit,
+                        Some(unit),
+                        Some(Inflictor::Ability(Ab::BLADEFORM)),
+                        Ef::BLADEFORM,
+                        CoreDispel::No,
+                        1,
+                        max_stacks,
+                        StatDelta {
+                            move_speed_pct: ms_pct,
+                            ..StatDelta::ZERO
+                        },
+                        None,
+                    );
+                }
+            }
+        }
     }
 }

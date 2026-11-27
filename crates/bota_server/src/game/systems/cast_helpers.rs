@@ -290,47 +290,6 @@ impl World {
                     && !self.stats.get(other).is_some_and(|s| s.spell_immune)))
     }
 
-    /// Deterministic entity-order spatial query returning all valid enemies within `radius`
-    /// (widened by `caster`'s AoE bonuses + victim hull bound) of `center`.
-    pub fn enemies_in_radius(
-        &self,
-        caster: Entity,
-        center: Vec2,
-        radius: i32,
-        pierces_bkb: bool,
-    ) -> Vec<Entity> {
-        let Some(side) = self.team.get(caster).copied() else {
-            return Vec::new();
-        };
-        let reach = self.widened_of(caster, radius);
-        self.entities
-            .iter()
-            .filter(|&other| {
-                let hull = self.hull.get(other).map_or(Fixed::ZERO, |h| h.bound);
-                self.valid_area_enemy(side, other, pierces_bkb)
-                    && self
-                        .pos(other)
-                        .is_some_and(|p| p.within(center, reach + hull))
-            })
-            .collect()
-    }
-
-    /// Area-spell victims from the movement index using their current positions.
-    pub(crate) fn enemies_near_point(&self, side: Team, center: Vec2, reach: Fixed) -> Vec<Entity> {
-        let mut enemies = Vec::new();
-        self.bodies.near(center, reach, |body| {
-            if self.valid_area_enemy(side, body.entity, true)
-                && self
-                    .pos(body.entity)
-                    .is_some_and(|at| at.within(center, reach + body.bound))
-            {
-                enemies.push(body.entity);
-            }
-        });
-        enemies.sort_unstable();
-        enemies
-    }
-
     /// Deterministic entity-order spatial query returning all living, non-invulnerable allied
     /// units (heroes and basic units, excluding couriers/structures/wards) within `radius`
     /// (widened by `caster`'s AoE bonuses + ally hull bound) of `center`.

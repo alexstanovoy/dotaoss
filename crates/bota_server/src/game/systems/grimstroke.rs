@@ -585,7 +585,7 @@ impl World {
         center: Vec2,
         latch_radius: i32,
     ) -> Option<Entity> {
-        self.enemies_in_radius(caster, center, latch_radius, true)
+        self.enemy_area_targets(caster, center, latch_radius, true)
             .into_iter()
             .filter(|&e| {
                 e != primary
@@ -978,7 +978,7 @@ impl World {
         let lvl = usize::from(sw.level);
         let d = &GRIMSTROKE_SPIRIT_WALK;
         let radius = self.ab_int(sw.caster, d, "radius", lvl);
-        let enemies = self.enemies_in_radius(sw.caster, center, radius, true);
+        let enemies = self.enemy_area_targets(sw.caster, center, radius, true);
         let threshold = self
             .ab_ticks(sw.caster, d, "max_threshold_duration", lvl)
             .max(1);
@@ -1000,19 +1000,19 @@ impl World {
             self.remove_modifiers_where(sw.target, RemovalReason::Expired, |h| {
                 h.kind.effect_id() == Ef::INK_SWELL_BUFF
             });
-            self.explode_ink_swell(*sw, enemies, threshold);
+            self.explode_ink_swell(*sw, &enemies, threshold);
             return false;
         }
         true
     }
 
-    fn explode_ink_swell(&mut self, sw: InkSwellState, enemies: Vec<Entity>, threshold: u32) {
+    fn explode_ink_swell(&mut self, sw: InkSwellState, enemies: &[Entity], threshold: u32) {
         let lvl = usize::from(sw.level);
         let d = &GRIMSTROKE_SPIRIT_WALK;
         let damage = self.ab_int(sw.caster, d, "max_damage", lvl) * sw.charge_ticks as i32
             / threshold as i32;
         let stun = self.ab_ticks(sw.caster, d, "max_stun", lvl) * sw.charge_ticks / threshold;
-        for victim in enemies {
+        for &victim in enemies {
             if stun > 0 {
                 self.apply_ability_mod(
                     victim,

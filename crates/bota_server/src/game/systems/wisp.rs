@@ -136,7 +136,6 @@ pub struct WispState {
     pub tether_attacking: bool,
 }
 
-
 impl WispState {
     pub fn is_idle(&self) -> bool {
         let Self {

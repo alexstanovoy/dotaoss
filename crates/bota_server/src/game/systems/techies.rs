@@ -16,6 +16,7 @@ use bota_proto::{
 };
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::game::area_scratch::AreaTargets;
 use crate::game::{CooldownAdjust, Dispel, DispelPower, Hit, Modifier, RemovalReason, World};
 
 /// Hard per-owner cap on active Sticky Bombs in flight/countdown.
@@ -390,7 +391,7 @@ impl World {
         let dmg = self.ab_int(caster, &TECHIES_REACTIVE_TAZER, "damage", level);
         let disarm_ticks = self.ab_ticks(caster, &TECHIES_REACTIVE_TAZER, "disarm_duration", level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        for enemy in self.enemies_in_radius(caster, pos, radius, true) {
+        for enemy in self.enemy_area_targets(caster, pos, radius, true) {
             self.push_spell_hit(
                 Some(caster),
                 Ab::REACTIVE_TAZER,
@@ -723,7 +724,7 @@ impl World {
             0,
         );
         let amp = self.outgoing_spell_amp_bp(Some(barrel.owner), Dk::Magical);
-        for enemy in self.enemies_in_radius(barrel.owner, barrel.pos, radius, true) {
+        for enemy in self.enemy_area_targets(barrel.owner, barrel.pos, radius, true) {
             self.push_spell_hit(
                 Some(barrel.owner),
                 Ab::MUTUALLY_ASSURED_DESTRUCTION,
@@ -836,7 +837,7 @@ impl World {
         if bomb.chase_ticks == 0 {
             let radius = self.ab_int(bomb.owner, &TECHIES_STICKY_BOMB, "radius", level);
             bomb.victim = self
-                .enemies_in_radius(bomb.owner, bomb.pos, radius, true)
+                .enemy_area_targets(bomb.owner, bomb.pos, radius, true)
                 .into_iter()
                 .filter(|&unit| self.is_hero(unit))
                 .filter_map(|unit| Some((self.pos(unit)?.distance_squared(bomb.pos), unit)))
@@ -917,7 +918,7 @@ impl World {
             lvl,
         );
         let amp = self.outgoing_spell_amp_bp(Some(b.owner), Dk::Magical);
-        for enemy in self.enemies_in_radius(b.owner, b.pos, exp_r, true) {
+        for enemy in self.enemy_area_targets(b.owner, b.pos, exp_r, true) {
             self.push_spell_hit(Some(b.owner), Ab::STICKY_BOMB, enemy, dmg, Dk::Magical, amp);
             self.apply_ability_mod(
                 enemy,
@@ -1003,7 +1004,7 @@ impl World {
         let dmg = self.ab_int(l.caster, &TECHIES_SUICIDE, "damage", lvl);
         let stun_ticks = self.ab_ticks(l.caster, &TECHIES_SUICIDE, "stun_duration", lvl);
         let amp = self.outgoing_spell_amp_bp(Some(l.caster), Dk::Magical);
-        for enemy in self.enemies_in_radius(
+        for enemy in self.enemy_area_targets(
             l.caster,
             landed,
             self.ab_int(l.caster, &TECHIES_SUICIDE, "radius", lvl),
@@ -1126,8 +1127,8 @@ impl World {
         self.techies.proximity_mines = kept;
     }
 
-    fn proximity_mine_enemies(&self, owner: Entity, mpos: Vec2, radius: i32) -> Vec<Entity> {
-        let mut enemies = self.enemies_in_radius(owner, mpos, radius, true);
+    fn proximity_mine_enemies(&self, owner: Entity, mpos: Vec2, radius: i32) -> AreaTargets {
+        let mut enemies = self.enemy_area_targets(owner, mpos, radius, true);
         let reach = self.widened_of(owner, radius);
         self.bodies.near(mpos, reach, |body| {
             let unit = body.entity;
@@ -1151,7 +1152,7 @@ impl World {
         mpos: Vec2,
         radius: i32,
         under_sign: bool,
-        enemies: Vec<Entity>,
+        enemies: AreaTargets,
     ) {
         let lvl = usize::from(m.level);
         let mut base_dmg = self.ab_int(m.owner, &TECHIES_LAND_MINES, "damage", lvl);
@@ -1286,7 +1287,7 @@ impl World {
             let trigger_r = self.ab_int(s.owner, &TECHIES_MINEFIELD_SIGN, "trigger_radius", 0);
             if s.active_ticks.is_none()
                 && self
-                    .enemies_in_radius(s.owner, s.pos, trigger_r, true)
+                    .enemy_area_targets(s.owner, s.pos, trigger_r, true)
                     .into_iter()
                     .any(|e| self.kind.get(e) == Some(&UnitKind::Hero))
             {
@@ -1312,11 +1313,8 @@ impl World {
             .max(1);
         let move_dmg = self.ab_int(s.owner, &TECHIES_MINEFIELD_SIGN, "scepter_move_damage", 0);
         let amp = self.outgoing_spell_amp_bp(Some(s.owner), Dk::Magical);
-        let inside: Vec<Entity> = self
-            .enemies_in_radius(s.owner, s.pos, aura_r, true)
-            .into_iter()
-            .filter(|&e| self.kind.get(e) == Some(&UnitKind::Hero))
-            .collect();
+        let mut inside = self.enemy_area_targets(s.owner, s.pos, aura_r, true);
+        inside.retain(|&e| self.kind.get(e) == Some(&UnitKind::Hero));
         s.tracked.retain(|t| inside.contains(&t.unit));
         for hero in inside {
             let Some(cur) = self.pos(hero) else {

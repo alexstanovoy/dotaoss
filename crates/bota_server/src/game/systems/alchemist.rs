@@ -33,7 +33,6 @@ pub struct AlchemistState {
     pub brews: Vec<ConcoctionBrew>,
 }
 
-
 impl AlchemistState {
     pub fn is_idle(&self) -> bool {
         let Self { brews } = self;
@@ -267,7 +266,7 @@ impl World {
             self.refresh_stats_of(caster);
         }
         // Also hits nearby enemies in explosion radius.
-        for enemy in self.enemies_in_radius(caster, pos, radius, false) {
+        for enemy in self.enemy_area_targets(caster, pos, radius, false) {
             self.push_spell_hit(
                 Some(caster),
                 Ab::UNSTABLE_CONCOCTION,

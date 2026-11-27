@@ -943,7 +943,7 @@ impl World {
             }
             aura.remaining_ticks -= 1;
             if let Some(pos) = self.pos(aura.owner) {
-                let victims = self.enemies_in_radius(aura.owner, pos, aura.radius, false);
+                let victims = self.enemy_area_targets(aura.owner, pos, aura.radius, false);
                 for v in victims {
                     self.apply_ability_mod(
                         v,
@@ -987,7 +987,7 @@ impl World {
             })
             .collect();
         for (owner, pos, radius, slow) in carriers {
-            for enemy in self.enemies_in_radius(owner, pos, radius, false) {
+            for enemy in self.enemy_area_targets(owner, pos, radius, false) {
                 self.apply_ability_mod(
                     enemy,
                     Mk::StatMod {

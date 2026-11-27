@@ -46,7 +46,6 @@ pub struct NagaSirenState {
     pub nets: Vec<(Entity, Entity)>,
 }
 
-
 impl NagaSirenState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -503,7 +502,7 @@ impl World {
             if self.alive(origin)
                 && let Some(pos) = self.pos(origin)
             {
-                victims.extend(self.enemies_in_radius(owner, pos, radius, true));
+                victims.extend(self.enemy_area_targets(owner, pos, radius, true));
             }
         }
         victims.sort_unstable_by_key(|&unit| unit);

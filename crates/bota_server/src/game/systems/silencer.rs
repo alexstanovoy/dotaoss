@@ -84,7 +84,7 @@ impl World {
         };
         let radius = self.ab_int(caster, &SILENCER_CURSE_OF_THE_SILENT, "radius", level);
         let dur_ticks = self.ab_ticks(caster, &SILENCER_CURSE_OF_THE_SILENT, "duration", level);
-        let enemies = self.enemies_in_radius(caster, aim, radius, true);
+        let enemies = self.enemy_area_targets(caster, aim, radius, true);
         for enemy in enemies {
             self.apply_arcane_curse_to(caster, enemy, level, dur_ticks, AbilityId::ARCANE_CURSE);
         }
@@ -280,16 +280,13 @@ impl World {
             "bounce_range",
             usize::from(level),
         );
-        let candidates: Vec<Entity> = self
-            .enemies_in_radius(by, origin, radius, true)
-            .into_iter()
-            .filter(|&enemy| {
-                enemy != on
-                    && self.can_see_of(by, enemy)
-                    && self.open_to_attack_from(by, enemy)
-                    && !self.attack_immune(enemy)
-            })
-            .collect();
+        let mut candidates = self.enemy_area_targets(by, origin, radius, true);
+        candidates.retain(|&enemy| {
+            enemy != on
+                && self.can_see_of(by, enemy)
+                && self.open_to_attack_from(by, enemy)
+                && !self.attack_immune(enemy)
+        });
         if candidates.is_empty() {
             return;
         }
@@ -417,13 +414,13 @@ impl World {
         let dur_ticks = self.ab_ticks(caster, &SILENCER_LAST_WORD, "debuff_duration", level);
         let aoe_r = self.ab_int(caster, &SILENCER_LAST_WORD, "radius", level);
         let targets = if aoe_r > 0 {
-            let mut list = self.enemies_in_radius(caster, uc.to, aoe_r, true);
+            let mut list = self.enemy_area_targets(caster, uc.to, aoe_r, true);
             if !list.contains(&uc.target) {
                 list.push(uc.target);
             }
             list
         } else {
-            vec![uc.target]
+            self.area_targets_from([uc.target])
         };
         for enemy in targets {
             self.apply_ability_mod(

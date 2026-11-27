@@ -202,7 +202,7 @@ impl World {
             .collect();
         for sb in chargers {
             let next_target = self
-                .enemies_in_radius(sb, fallen_pos, CHARGE_RETARGET_RADIUS, true)
+                .enemy_area_targets(sb, fallen_pos, CHARGE_RETARGET_RADIUS, true)
                 .into_iter()
                 .filter(|&e| e != fallen && self.alive(e))
                 .min_by_key(|&e| {
@@ -774,6 +774,11 @@ impl World {
             return;
         }
 
+        let idx = self.update_charge_speed(caster, start_tick);
+        self.advance_charge_of_darkness(caster, target, idx);
+    }
+
+    fn update_charge_speed(&mut self, caster: Entity, start_tick: u32) -> usize {
         // Pause Empowering Haste (`BULL_RUSH`) durations during Charge of Darkness.
         if let Some(mods) = self.modifiers.get_mut(caster) {
             for h in &mut mods.0 {
@@ -808,7 +813,11 @@ impl World {
             delta.move_speed = cur_bonus;
         }
         self.refresh_stats_of(caster);
+        idx
+    }
 
+    fn advance_charge_of_darkness(&mut self, caster: Entity, target: Entity, idx: usize) {
+        let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS;
         let (Some(from), Some(to)) = (self.pos(caster), self.pos(target)) else {
             self.end_charge_of_darkness(caster);
             return;
@@ -834,7 +843,7 @@ impl World {
         let gb_lvl = self.carried_level(caster, AbilityId::GREATER_BASH);
         if gb_lvl > 0 {
             let bash_radius = self.ab_int(caster, data, "bash_radius", idx);
-            let near = self.enemies_in_radius(caster, new_pos, bash_radius, true);
+            let near = self.enemy_area_targets(caster, new_pos, bash_radius, true);
             for enemy in near {
                 if enemy != target && !self.has_sb_effect(enemy, EffectId::GREATER_BASH_KNOCKBACK) {
                     self.apply_greater_bash(caster, enemy, gb_lvl, 1);

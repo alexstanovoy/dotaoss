@@ -228,7 +228,7 @@ impl World {
         if aoe > 0 {
             let splash_pct = self.ab_int(caster, &TINKER_LASER, "splash_pct", level);
             let splash_dmg = dmg * splash_pct / 100;
-            for enemy in self.enemies_in_radius(caster, uc.to, aoe, true) {
+            for enemy in self.enemy_area_targets(caster, uc.to, aoe, true) {
                 if enemy != uc.target {
                     self.apply_laser_hit(caster, enemy, splash_dmg, miss, blind_ticks, amp);
                 }
@@ -906,11 +906,11 @@ impl World {
             b.dist_left -= step;
             self.apply_repair_bots_heal(&b);
             if !self
-                .enemies_in_radius(b.owner, b.pos, b.collision_r, true)
+                .enemy_area_targets(b.owner, b.pos, b.collision_r, true)
                 .is_empty()
             {
                 let amp = self.outgoing_spell_amp_bp(Some(b.owner), Dk::Magical);
-                for enemy in self.enemies_in_radius(b.owner, b.pos, b.splash_r, true) {
+                for enemy in self.enemy_area_targets(b.owner, b.pos, b.splash_r, true) {
                     self.push_spell_hit(
                         Some(b.owner),
                         Ab::MARCH_OF_THE_MACHINES,
@@ -1002,7 +1002,7 @@ impl World {
         );
         let amp = self.outgoing_spell_amp_bp(Some(d.owner), Dk::Magical);
 
-        for enemy in self.enemies_in_radius(d.owner, d.pos, aoe, true) {
+        for enemy in self.enemy_area_targets(d.owner, d.pos, aoe, true) {
             self.push_spell_hit(
                 Some(d.owner),
                 Ab::DEPLOY_TURRETS,
@@ -1164,7 +1164,7 @@ impl World {
 
     fn turret_aim(&self, turret: &DeployedTurret, at: Vec2, range: i32) -> Option<Vec2> {
         let side = self.team.get(turret.unit).copied()?;
-        self.enemies_in_radius(turret.owner, at, range, true)
+        self.enemy_area_targets(turret.owner, at, range, true)
             .into_iter()
             .filter(|&unit| self.is_hero(unit) && self.shows(side, unit))
             .filter_map(|unit| Some((self.pos(unit)?, unit)))
@@ -1195,7 +1195,7 @@ impl World {
             m.dist_left -= m.speed_per_tick;
 
             let hit = self
-                .enemies_in_radius(m.owner, m.pos, m.width, true)
+                .enemy_area_targets(m.owner, m.pos, m.width, true)
                 .into_iter()
                 .min_by_key(|&e| {
                     (
@@ -1216,7 +1216,7 @@ impl World {
                 let splash_dmg = m.damage * m.splash_pct / 100;
                 if splash_dmg > 0 {
                     let center = self.pos(primary).unwrap_or(m.pos);
-                    for enemy in self.enemies_in_radius(m.owner, center, m.splash_r, true) {
+                    for enemy in self.enemy_area_targets(m.owner, center, m.splash_r, true) {
                         if enemy != primary {
                             self.push_spell_hit(
                                 Some(m.owner),

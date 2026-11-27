@@ -16,7 +16,7 @@ use bota_proto::{
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::Entity;
-use crate::game::{Hit, LinearWave, TrackingPayload, TrackingProjectile, UnitOrder, World};
+use crate::game::{Hit, LinearWave, Prefer, TrackingPayload, TrackingProjectile, UnitOrder, World};
 
 /// Tree destruction radius at Nether Swap destinations (matches Dota 7.42).
 const NETHER_SWAP_TREE_RADIUS: i32 = 300;
@@ -128,14 +128,11 @@ impl World {
         let radius = (i64::from(range) * i64::from(percent) / 100) as i32;
         let center = self.pos(proj.target).unwrap_or(proj.last_pos);
         let next = self
-            .enemies_in_radius(proj.owner, center, radius, true)
-            .into_iter()
-            .filter(|&entity| entity != proj.target && self.can_see_of(proj.owner, entity))
-            .min_by_key(|&entity| {
-                let distance = self
-                    .pos(entity)
-                    .map_or(i64::MAX, |pos| pos.distance_squared(center));
-                (!self.is_hero(entity), distance, entity.index().0)
+            .enemy_area_query(proj.owner, center, radius, true)
+            .and_then(|query| {
+                self.acquire_where(proj.owner, query, Prefer::HeroThenNearest, |entity| {
+                    entity != proj.target
+                })
             });
         if let Some(target) = next {
             proj.target = target;

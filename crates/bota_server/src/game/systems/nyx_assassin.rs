@@ -256,8 +256,8 @@ impl World {
                     level,
                 )
                 .max(1);
-            // Raw `radius` passed to `enemies_in_radius` (already widens by AoE bonus!).
-            let victims = self.enemies_in_radius(caster, pos, radius, false);
+            // Raw `radius` passed to `enemy_area_targets` (already widens by AoE bonus!).
+            let victims = self.enemy_area_targets(caster, pos, radius, false);
             for victim in victims {
                 self.apply_ability_mod(
                     victim,

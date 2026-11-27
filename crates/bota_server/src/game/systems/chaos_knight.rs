@@ -595,6 +595,14 @@ impl World {
     /// Per-tick update for Chaos Knight's Phantasm split timers, passive Armageddon speed
     /// build-up, and active Armageddon charges.
     pub(crate) fn tick_chaos_knight(&mut self) {
+        self.tick_phantasm_splits();
+        self.tick_armageddon_speed();
+        let mut charges = std::mem::take(&mut self.wave5a.armageddon_charges);
+        charges.retain_mut(|charge| self.tick_armageddon_charge(charge));
+        self.wave5a.armageddon_charges = charges;
+    }
+
+    fn tick_phantasm_splits(&mut self) {
         // 1. Phantasm invulnerability split completion.
         let mut ready_splits = Vec::new();
         let mut splits = std::mem::take(&mut self.wave5a.phantasm_splits);
@@ -614,8 +622,9 @@ impl World {
         for (caster, lvl) in ready_splits {
             self.finish_phantasm_split(caster, lvl);
         }
+    }
 
-        // 2. Passive Armageddon movement speed build-up (AD-ready: keyed on AbilityId::ARMAGEDDON).
+    fn tick_armageddon_speed(&mut self) {
         let arma_units: Vec<Entity> = self
             .entities
             .iter()
@@ -684,88 +693,80 @@ impl World {
                 self.refresh_stats_of(unit);
             }
         }
+    }
 
-        // 3. Active Armageddon charges (caster + gathered illusions).
-        let mut charges = std::mem::take(&mut self.wave5a.armageddon_charges);
-        charges.retain_mut(|charge| {
-            let caster = charge.caster;
-            if !self.alive(caster) || self.held(caster) || self.rooted(caster) {
-                self.remove_modifiers_where(caster, RemovalReason::Expired, |h| {
-                    h.kind.effect_id() == Ef::ARMAGEDDON_CHARGE
-                });
-                self.refresh_stats_of(caster);
-                for &ill in &charge.illusions {
-                    self.remove_modifiers_where(ill, RemovalReason::Expired, |h| {
-                        h.kind.effect_id() == Ef::ARMAGEDDON_CHARGE
-                    });
-                    self.refresh_stats_of(ill);
-                }
-                return false;
+    fn tick_armageddon_charge(&mut self, charge: &mut crate::game::ArmageddonCharge) -> bool {
+        let caster = charge.caster;
+        if !self.alive(caster) || self.held(caster) || self.rooted(caster) {
+            self.finish_armageddon_charge(charge);
+            return false;
+        }
+        let Some(from) = self.pos(caster) else {
+            return false;
+        };
+        let base_ms = self
+            .stats
+            .get(caster)
+            .map_or(325, |s| s.move_speed.to_int());
+        let mult = self
+            .ab_int(caster, D_ARMA, "charge_speed_multiplier", 0)
+            .max(1);
+        let bonus = self.ab_int(caster, D_ARMA, "max_bonus_speed", 0);
+        let step = bota_core::per_tick(units(base_ms + bonus * mult));
+        let next = clamp_to_map(move_towards(from, from + charge.dir, step));
+        if let Some(tf) = self.transform.get_mut(caster) {
+            tf.pos = next;
+            if next != from {
+                tf.facing = facing_towards(from, next);
             }
-            let Some(from) = self.pos(caster) else {
-                return false;
-            };
-            let base_ms = self
-                .stats
-                .get(caster)
-                .map_or(325, |s| s.move_speed.to_int());
-            let mult = self
-                .ab_int(caster, D_ARMA, "charge_speed_multiplier", 0)
-                .max(1);
-            let bonus = self.ab_int(caster, D_ARMA, "max_bonus_speed", 0);
-            let step = bota_core::per_tick(units(base_ms + bonus * mult));
-            let next = clamp_to_map(move_towards(from, from + charge.dir, step));
-            if let Some(tf) = self.transform.get_mut(caster) {
-                tf.pos = next;
-                if next != from {
-                    tf.facing = facing_towards(from, next);
-                }
-            }
-            for &ill in &charge.illusions {
-                if self.alive(ill)
-                    && let Some(ill_from) = self.pos(ill)
-                {
-                    let ill_next =
-                        clamp_to_map(move_towards(ill_from, ill_from + charge.dir, step));
-                    if let Some(tf) = self.transform.get_mut(ill) {
-                        tf.pos = ill_next;
-                        if ill_next != ill_from {
-                            tf.facing = facing_towards(ill_from, ill_next);
-                        }
+        }
+        for &ill in &charge.illusions {
+            if self.alive(ill)
+                && let Some(ill_from) = self.pos(ill)
+            {
+                let ill_next = clamp_to_map(move_towards(ill_from, ill_from + charge.dir, step));
+                if let Some(tf) = self.transform.get_mut(ill) {
+                    tf.pos = ill_next;
+                    if ill_next != ill_from {
+                        tf.facing = facing_towards(ill_from, ill_next);
                     }
                 }
             }
-            let hit_r = self.ab_int(caster, D_ARMA, "hit_radius", 0);
-            for enemy in self.enemies_in_radius(caster, next, hit_r, true) {
-                if !charge.hit_targets.contains(&enemy)
-                    && charge.hit_targets.len() < MAX_ARMAGEDDON_HITS
-                {
-                    charge.hit_targets.push(enemy);
-                    self.perform_instant_attack(InstantAttackSpec::with_procs(caster, enemy));
-                    for &ill in &charge.illusions {
-                        if self.alive(ill) {
-                            self.perform_instant_attack(InstantAttackSpec::with_procs(ill, enemy));
-                        }
+        }
+        let hit_r = self.ab_int(caster, D_ARMA, "hit_radius", 0);
+        for enemy in self.enemy_area_targets(caster, next, hit_r, true) {
+            if !charge.hit_targets.contains(&enemy)
+                && charge.hit_targets.len() < MAX_ARMAGEDDON_HITS
+            {
+                charge.hit_targets.push(enemy);
+                self.perform_instant_attack(InstantAttackSpec::with_procs(caster, enemy));
+                for &ill in &charge.illusions {
+                    if self.alive(ill) {
+                        self.perform_instant_attack(InstantAttackSpec::with_procs(ill, enemy));
                     }
                 }
             }
-            if charge.ticks_left <= 1 {
-                self.remove_modifiers_where(caster, RemovalReason::Expired, |h| {
-                    h.kind.effect_id() == Ef::ARMAGEDDON_CHARGE
-                });
-                self.refresh_stats_of(caster);
-                for &ill in &charge.illusions {
-                    self.remove_modifiers_where(ill, RemovalReason::Expired, |h| {
-                        h.kind.effect_id() == Ef::ARMAGEDDON_CHARGE
-                    });
-                    self.refresh_stats_of(ill);
-                }
-                false
-            } else {
-                charge.ticks_left -= 1;
-                true
-            }
+        }
+        if charge.ticks_left <= 1 {
+            self.finish_armageddon_charge(charge);
+            false
+        } else {
+            charge.ticks_left -= 1;
+            true
+        }
+    }
+
+    fn finish_armageddon_charge(&mut self, charge: &crate::game::ArmageddonCharge) {
+        let caster = charge.caster;
+        self.remove_modifiers_where(caster, RemovalReason::Expired, |h| {
+            h.kind.effect_id() == Ef::ARMAGEDDON_CHARGE
         });
-        self.wave5a.armageddon_charges = charges;
+        self.refresh_stats_of(caster);
+        for &ill in &charge.illusions {
+            self.remove_modifiers_where(ill, RemovalReason::Expired, |h| {
+                h.kind.effect_id() == Ef::ARMAGEDDON_CHARGE
+            });
+            self.refresh_stats_of(ill);
+        }
     }
 }

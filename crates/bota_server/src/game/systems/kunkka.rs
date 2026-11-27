@@ -142,7 +142,6 @@ pub struct KunkkaState {
     pub rum_pools: Vec<RumPool>,
 }
 
-
 impl KunkkaState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -905,8 +904,9 @@ impl World {
 
     fn erupt_torrent(&mut self, tor: &mut PendingTorrent) {
         // 7.42 BKB: Magical damage hits BKB'd enemies; stun & slow respect BKB.
-        let enemies = self.enemies_in_radius(tor.owner, tor.center, tor.radius, true);
-        tor.victims = enemies.clone();
+        let enemies = self.enemy_area_targets(tor.owner, tor.center, tor.radius, true);
+        tor.victims.clear();
+        tor.victims.extend_from_slice(&enemies);
         for e in enemies {
             let immune =
                 self.is_debuff_immune(e) || self.stats.get(e).is_some_and(|s| s.spell_immune);
@@ -1121,7 +1121,7 @@ impl World {
 
     fn crash_ghostship(&mut self, ship: &ActiveGhostship) {
         // Crash at `crash_pos`: Magical damage hits BKB, stun respects BKB.
-        let enemies = self.enemies_in_radius(ship.owner, ship.crash_pos, ship.width, true);
+        let enemies = self.enemy_area_targets(ship.owner, ship.crash_pos, ship.width, true);
         for e in enemies {
             if ship.damage > 0 {
                 self.hits.push_back(Hit::spell(

@@ -12,7 +12,9 @@ use bota_core::{
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, Hit, HitEffect, Landed, Modifier, Push, PushPhase, UnitCast, World};
+use crate::game::{
+    Entity, Hit, HitEffect, Landed, Modifier, Prefer, Push, PushPhase, UnitCast, World,
+};
 
 /// Hard per-owner cap on active Razorback Boars.
 pub(crate) const MAX_RAZORBACKS_PER_OWNER: usize = 2;
@@ -91,7 +93,6 @@ pub struct BeastmasterState {
     pub raptors: Vec<RaptorClock>,
     pub thunderhides: Vec<ThunderhideClock>,
 }
-
 
 impl BeastmasterState {
     pub fn is_idle(&self) -> bool {
@@ -1014,16 +1015,8 @@ impl World {
             "attack_radius",
             usize::from(raptor.level),
         );
-        self.enemies_in_radius(raptor.entity, at, radius, true)
-            .into_iter()
-            .filter(|&victim| self.can_see_of(raptor.entity, victim))
-            .min_by_key(|&victim| {
-                (
-                    !self.is_hero(victim),
-                    self.pos(victim)
-                        .map_or(i64::MAX, |p| p.distance_squared(at)),
-                )
-            })
+        let query = self.enemy_area_query(raptor.entity, at, radius, true)?;
+        self.acquire(raptor.entity, query, Prefer::HeroThenNearest)
     }
 
     fn advance_raptor_dive(&mut self, raptor: &mut RaptorClock, victim: Entity, at: Vec2) {
@@ -1112,7 +1105,7 @@ impl World {
         );
         let amp = self.outgoing_spell_amp_bp(Some(hide.entity), DamageKind::Magical);
         let mut hit_hero = false;
-        for enemy in self.enemies_in_radius(hide.entity, pos, radius, true) {
+        for enemy in self.enemy_area_targets(hide.entity, pos, radius, true) {
             hit_hero |= self.is_hero(enemy);
             self.push_spell_hit(
                 Some(hide.entity),

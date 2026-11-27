@@ -102,7 +102,7 @@ impl World {
             return;
         };
         // VPK 6989: `omniknight_purification` has `pierces_immunity: Some(true)`.
-        for enemy in self.enemies_in_radius(caster, center, radius, true) {
+        for enemy in self.enemy_area_targets(caster, center, radius, true) {
             self.hits.push_back(
                 Hit::spell(
                     Some(caster),
@@ -440,27 +440,7 @@ impl World {
     /// Runs every tick: fires due Shard Purification recasts, pulses Degen Aura, and pulses
     /// active Guardian Angel auras.
     pub(crate) fn tick_omniknight(&mut self) {
-        if !self.omniknight.pending_purifications.is_empty() {
-            let mut pending = std::mem::take(&mut self.omniknight.pending_purifications);
-            let mut kept = Vec::with_capacity(pending.len());
-            for entry in pending.drain(..) {
-                if self.tick < entry.fire_tick {
-                    kept.push(entry);
-                    continue;
-                }
-                if self.alive(entry.target) {
-                    self.execute_purification(
-                        entry.caster,
-                        entry.target,
-                        entry.heal,
-                        entry.radius,
-                        entry.damage_amp_bp,
-                    );
-                }
-            }
-            self.omniknight.pending_purifications = kept;
-        }
-
+        self.tick_purifications();
         let mut degen_carriers = Vec::new();
         let mut ga_carriers = Vec::new();
         for e in self.entities.iter() {
@@ -487,7 +467,7 @@ impl World {
             let linger = self
                 .ab_ticks(carrier, DEGEN_AURA_DATA, "linger_duration", 0)
                 .max(1);
-            let enemies = self.enemies_in_radius(carrier, pos, radius, false);
+            let enemies = self.enemy_area_targets(carrier, pos, radius, false);
             for enemy in enemies {
                 self.apply_ability_mod(
                     enemy,
@@ -511,6 +491,29 @@ impl World {
 
         for caster in ga_carriers {
             self.pulse_guardian_angel(caster);
+        }
+    }
+
+    fn tick_purifications(&mut self) {
+        if !self.omniknight.pending_purifications.is_empty() {
+            let mut pending = std::mem::take(&mut self.omniknight.pending_purifications);
+            let mut kept = Vec::with_capacity(pending.len());
+            for entry in pending.drain(..) {
+                if self.tick < entry.fire_tick {
+                    kept.push(entry);
+                    continue;
+                }
+                if self.alive(entry.target) {
+                    self.execute_purification(
+                        entry.caster,
+                        entry.target,
+                        entry.heal,
+                        entry.radius,
+                        entry.damage_amp_bp,
+                    );
+                }
+            }
+            self.omniknight.pending_purifications = kept;
         }
     }
 

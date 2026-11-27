@@ -65,7 +65,6 @@ pub struct ElderTitanState {
     pub splitters: Vec<EarthSplitterCrack>,
 }
 
-
 impl ElderTitanState {
     pub fn is_idle(&self) -> bool {
         let Self { spirits, splitters } = self;
@@ -248,7 +247,7 @@ impl World {
             flags: ModFlags::STUNNED,
             stackable: false,
         };
-        for enemy in self.enemies_in_radius(caster, origin, radius, true) {
+        for enemy in self.enemy_area_targets(caster, origin, radius, true) {
             self.push_spell_hit(
                 Some(caster),
                 AbilityId::ECHO_STOMP,

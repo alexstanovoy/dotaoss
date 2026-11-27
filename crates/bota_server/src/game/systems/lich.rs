@@ -117,7 +117,7 @@ impl World {
             DamageKind::Magical,
             amp,
         );
-        let mut victims = self.enemies_in_radius(caster, center, rad, true);
+        let mut victims = self.enemy_area_targets(caster, center, rad, true);
         if !victims.contains(&primary)
             && self.alive(primary)
             && !self.is_spell_blocked(primary, false)
@@ -211,7 +211,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        for v in self.enemies_in_radius(lich, center, rad, true) {
+        for v in self.enemy_area_targets(lich, center, rad, true) {
             self.push_spell_hit(
                 Some(lich),
                 AbilityId::FROST_SHIELD,
@@ -245,16 +245,16 @@ impl World {
             let (_, spot, _) =
                 self.validate_point_cast(caster, AbilityId::SINISTER_GAZE, target, None)?;
             let aoe = self.ab_int(caster, LICH_SINISTER_GAZE, "aoe_scepter", lvl);
-            self.enemies_in_radius(caster, spot, aoe, true)
+            self.enemy_area_targets(caster, spot, aoe, true)
         } else {
             let uc =
                 self.validate_unit_cast(caster, AbilityId::SINISTER_GAZE, target, None, false)?;
             if !self.item_wave_c.reflecting
                 || self.resolve_unit_spell_target(caster, uc.target, AbilityId::SINISTER_GAZE, true)
             {
-                vec![uc.target]
+                self.area_targets_from([uc.target])
             } else {
-                Vec::new()
+                self.area_targets_from([])
             }
         };
         let dur = self
@@ -423,7 +423,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        for v in self.enemies_in_radius(lich, spos, rad, true) {
+        for v in self.enemy_area_targets(lich, spos, rad, true) {
             self.apply_ability_mod(
                 v,
                 debuff,
@@ -695,6 +695,11 @@ impl World {
 
     /// Death Charge passive mana restore on nearby unit death + L20 Chain Frost on Lich death.
     pub(crate) fn on_death_lich(&mut self, fallen: Entity, killer: Option<Entity>) {
+        self.restore_death_charge_mana(fallen);
+        self.cast_chain_frost_on_death(fallen, killer);
+    }
+
+    fn restore_death_charge_mana(&mut self, fallen: Entity) {
         // 1. Death Charge passive: any unit dying within 1200 radius of a living Lich restores
         // 2.5% max mana (creep) or 15% max mana (real hero).
         if let Some(fpos) = self.pos(fallen) {
@@ -734,7 +739,9 @@ impl World {
                 }
             }
         }
+    }
 
+    fn cast_chain_frost_on_death(&mut self, fallen: Entity, killer: Option<Entity>) {
         // 2. L20 Talent: Chain Frost on Lich Death (`should_fire_chain_frost_on_death`).
         if !self.wears_illusion(fallen) {
             let cf_lvl = self.carried_level(fallen, AbilityId::CHAIN_FROST);
@@ -763,7 +770,7 @@ impl World {
                                     .is_some_and(|p| p.within(pos, rules::units(range)))
                         })
                         .or_else(|| {
-                            self.enemies_in_radius(fallen, pos, range, true)
+                            self.enemy_area_targets(fallen, pos, range, true)
                                 .into_iter()
                                 .min_by_key(|&e| {
                                     let hero = self.kind.get(e) == Some(&UnitKind::Hero);

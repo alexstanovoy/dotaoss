@@ -92,7 +92,6 @@ pub struct TinyState {
     pub toss_charges: Vec<TossCharges>,
 }
 
-
 impl TinyState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -205,7 +204,7 @@ impl World {
             };
             // 7.42 BKB rule: pass `true` so Magical damage hits BKB'd enemies (mitigated by +60% MR),
             // while stun stays guarded by `!self.is_debuff_immune(enemy)`.
-            for enemy in self.enemies_in_radius(wave.caster, wave.center, wave.radius, true) {
+            for enemy in self.enemy_area_targets(wave.caster, wave.center, wave.radius, true) {
                 self.hits.push_back(Hit::spell(
                     Some(wave.caster),
                     Some(Inflictor::Ability(Ab::TINY_AVALANCHE)),
@@ -526,7 +525,7 @@ impl World {
             flags: ModFlags::NONE,
         };
 
-        for enemy in self.enemies_in_radius(caster, landing, radius, true) {
+        for enemy in self.enemy_area_targets(caster, landing, radius, true) {
             self.hits.push_back(Hit::spell(
                 Some(caster),
                 Some(Inflictor::Ability(Ab::TINY_TOSS)),
@@ -858,7 +857,7 @@ impl World {
             flags: ModFlags::NONE,
         };
 
-        for enemy in self.enemies_in_radius(proj.caster, proj.dest, proj.splash_radius, true) {
+        for enemy in self.enemy_area_targets(proj.caster, proj.dest, proj.splash_radius, true) {
             self.hits.push_back(Hit::spell(
                 Some(proj.caster),
                 Some(Inflictor::Ability(proj.ability)),

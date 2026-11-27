@@ -610,7 +610,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        for enemy in self.enemies_in_radius(wk, at, radius, false) {
+        for enemy in self.enemy_area_targets(wk, at, radius, false) {
             self.apply_ability_mod(
                 enemy,
                 slow_mod,
@@ -678,7 +678,7 @@ impl World {
                 && let Some(pos) = self.pos(skel)
             {
                 let foe = self
-                    .enemies_in_radius(skel, pos, 600, true)
+                    .enemy_area_targets(skel, pos, 600, true)
                     .into_iter()
                     .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| p.distance_squared(pos)));
                 if let Some(target) = foe

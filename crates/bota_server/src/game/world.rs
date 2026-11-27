@@ -447,9 +447,9 @@ world_tables! {
 
     body {
         /// Where each entity stands.
-        pub transform: Transform;
+        pub transform: Transform = tracked;
         /// The room each entity takes.
-        pub hull: Hull;
+        pub hull: Hull = tracked;
         /// Applied stat changes on each entity.
         pub applied: AppliedModifiers;
         /// The push each entity being carried is under.
@@ -642,6 +642,7 @@ world_tables! {
         pub(crate) landing_hold:Vec<Entity>=Vec::new();
         /// Where every body stood at the start of this tick's walking.
         pub bodies: crate::game::BodyIndex = crate::game::BodyIndex::empty();
+        pub(super) area_scratch: crate::game::area_scratch::AreaScratch = crate::game::area_scratch::AreaScratch::new();
         /// The scratch local plans are searched in.
         pub local_scratch: crate::game::LocalScratch = crate::game::LocalScratch::new();
         /// Reused room for the bodies the index is laid from.
@@ -698,6 +699,7 @@ impl World {
         let entity = self.entities.alloc();
         self.carriers.reserve(entity.index());
         self.entity_scratch.reserve(entity.index());
+        self.area_scratch.reserve(entity.index());
         entity
     }
 

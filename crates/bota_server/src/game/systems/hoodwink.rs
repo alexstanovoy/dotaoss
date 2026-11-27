@@ -159,7 +159,6 @@ pub struct HoodwinkState {
     pub acorn_charges: Vec<HwCharges>,
 }
 
-
 impl HoodwinkState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -390,17 +389,17 @@ impl World {
             return None;
         }
         let bounce_r = self.ab_int(acorn.caster, &HOODWINK_ACORN_SHOT, "bounce_range", lvl);
-        let mut candidates: Vec<Entity> = self
-            .enemies_in_radius(acorn.caster, impact_pos, bounce_r, true)
-            .into_iter()
-            .filter(|&e| Some(e) != hit_unit)
-            .collect();
+        let mut candidates = self.enemy_area_targets(acorn.caster, impact_pos, bounce_r, true);
+        candidates.retain(|&e| Some(e) != hit_unit);
         if candidates.is_empty() {
             return None;
         }
-        candidates.sort_by_key(|&e| {
-            self.pos(e)
-                .map_or(i64::MAX, |p| p.distance_squared(impact_pos))
+        candidates.sort_unstable_by_key(|&e| {
+            (
+                self.pos(e)
+                    .map_or(i64::MAX, |p| p.distance_squared(impact_pos)),
+                e.index(),
+            )
         });
         let mut rng =
             self.rng
@@ -548,7 +547,7 @@ impl World {
             flags: ModFlags::STUNNED,
         };
 
-        for enemy in self.enemies_in_radius(caster, center, radius, true) {
+        for enemy in self.enemy_area_targets(caster, center, radius, true) {
             if !self.is_debuff_immune(enemy) {
                 self.trap_bushwhack_enemy(caster, enemy, tree_pos, trap_mod, base_dur);
             } else if stun_override.is_none() {
@@ -950,7 +949,7 @@ impl World {
             ]),
             undispellable: false,
         };
-        for enemy in self.enemies_in_radius(caster, cur, radius, true) {
+        for enemy in self.enemy_area_targets(caster, cur, radius, true) {
             if self.hoodwink.boomerangs[idx].hit.contains(&enemy) {
                 continue;
             }

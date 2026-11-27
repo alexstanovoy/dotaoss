@@ -144,10 +144,10 @@ impl World {
             && let Some(center) = self.pos(primary)
         {
             let sec_val = (i64::from(base_val) * i64::from(item_potency_pct) / 100) as i32;
-            let secondary: Vec<Entity> = if ally {
-                self.allies_in_radius(caster, center, aoe_radius, false)
+            let secondary = if ally {
+                self.area_targets_from(self.allies_in_radius(caster, center, aoe_radius, false))
             } else {
-                self.enemies_in_radius(caster, center, aoe_radius, true)
+                self.enemy_area_targets(caster, center, aoe_radius, true)
             };
             for unit in secondary {
                 if unit == primary || unit == caster {
@@ -382,7 +382,7 @@ impl World {
         } else {
             track.radius
         };
-        let victims = self.enemies_in_radius_for_team(track.caster, track.team, center, radius);
+        let victims = self.enemy_area_targets_for_team(track.caster, track.team, center, radius);
         for enemy in victims {
             self.push_spell_hit(
                 Some(track.caster),
@@ -395,7 +395,7 @@ impl World {
         }
     }
 
-    fn enemies_in_radius_for_team(
+    fn enemy_area_targets_for_team(
         &self,
         caster: Entity,
         team: bota_proto::Team,

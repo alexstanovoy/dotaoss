@@ -1,4 +1,6 @@
 mod ability_draft;
+mod area;
+mod area_scratch;
 mod bodies;
 mod carriers;
 mod clearance;
@@ -26,6 +28,7 @@ mod world_tables;
 pub use crate::engine::{Entity, EntityAllocator, Fnv, Generation, Index, Table};
 
 pub use ability_draft::*;
+pub use area::*;
 pub use bodies::*;
 pub use clearance::*;
 pub use components::*;

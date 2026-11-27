@@ -82,7 +82,6 @@ pub struct PhantomLancerState {
     pub(crate) rush_trackers: Vec<PhantomRushTracker>,
 }
 
-
 impl PhantomLancerState {
     pub fn is_idle(&self) -> bool {
         let Self {
