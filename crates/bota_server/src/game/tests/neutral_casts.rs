@@ -1652,3 +1652,279 @@ mod doom_egg_radius_snapshots_at_lay {
         assert_eq!((damage(true, false), damage(false, true)), (125, 0));
     }
 }
+
+mod searing_swoop {
+    //! The Black Dragon's Searing Swoop at Dota 7.42: a 0.6-second cast point wild and 0.3
+    //! owned, a 1.9-second loop 800 units out and 400 across, and a trail of fires 150 round
+    //! burning 65/75/85/85 a second for 5/6/7/9 seconds.
+    use super::{CAMP, bystander, day, rouse, until_cast};
+    use crate::game::tests::support::*;
+    use crate::game::{ActionPhase, ActionState, Entity, SwoopFire, World, wire_id};
+    use bota_core::{MELEE_CREEP, ModifierKind, NeutralAbility, NeutralKind, UnitDef, ticks_of_ms};
+    use bota_proto::{AbilitySlot, Fixed, Order, SlotId, Target, Team, Vec2};
+
+    const SWOOP: NeutralAbility = NeutralAbility::SearingSwoop;
+
+    /// A still target that takes spell damage whole: no magic resistance, no regeneration.
+    const PROBE: UnitDef = UnitDef {
+        bound: 0,
+        move_speed: 0,
+        damage: 0,
+        damage_spread: 0,
+        magic_resist_pct: 0,
+        hp_regen: Fixed::ZERO,
+        max_hp: 5000,
+        ..MELEE_CREEP
+    };
+
+    /// A Black Dragon the player at seat 0 controls, at the camp, its Searing Swoop at `level`;
+    /// and the swoop's slot.
+    fn owned_dragon(level: u8) -> (World, Entity, AbilitySlot) {
+        let (mut world, _) = match_hero();
+        world.creeps_halted = true;
+        let dragon = world.spawn_neutral(NeutralKind::BlackDragon, CAMP, 1, 0);
+        world.set_team(dragon, Team::Radiant);
+        world.owner.insert(dragon, SlotId(0));
+        world.neutral_ai.remove(dragon);
+        let book = world.abilities.get_mut(dragon).expect("a book");
+        let slot = book
+            .slots
+            .iter()
+            .position(|state| state.id == SWOOP.id())
+            .expect("it carries Searing Swoop");
+        book.slots[slot].level = level;
+        world.settle();
+        (world, dragon, AbilitySlot(slot as u8))
+    }
+
+    /// Orders the swoop at a spot east of the dragon and runs to the tick it goes off: answers
+    /// how many ticks that took.
+    fn swoop_east(world: &mut World, dragon: Entity, slot: AbilitySlot) -> u32 {
+        let target = Target::Pos(CAMP + Vec2::from_ints(900, 0));
+        advance_validated(world, Some(dragon), Order::Cast { slot, target });
+        let mut ticks = 0;
+        while !until_cast(world, dragon, SWOOP, 1) {
+            ticks += 1;
+            assert!(ticks < 60, "the swoop never went off");
+        }
+        ticks + 1
+    }
+
+    fn fires(world: &World) -> Vec<SwoopFire> {
+        world
+            .owned_effects
+            .records
+            .searing_swoops
+            .iter()
+            .flat_map(|swoop| swoop.fires.iter().copied())
+            .collect()
+    }
+
+    /// Raw health a probe loses each tick over `ticks` ticks, the ticks it loses none left out.
+    fn burns_of(world: &mut World, probe: Entity, ticks: u32) -> Vec<i32> {
+        let mut burns = Vec::new();
+        for _ in 0..ticks {
+            let before = world.health.get(probe).expect("alive").hp;
+            world.step();
+            let lost = before - world.health.get(probe).expect("alive").hp;
+            if lost > Fixed::ZERO {
+                burns.push(lost.raw);
+            }
+        }
+        burns
+    }
+
+    #[test]
+    fn a_player_controlled_black_dragon_swoops_after_its_point_three_second_cast_point() {
+        let (mut world, dragon, slot) = owned_dragon(1);
+        let target = Target::Pos(CAMP + Vec2::from_ints(900, 0));
+        advance_validated(&mut world, Some(dragon), Order::Cast { slot, target });
+        let view = world.view(Team::Radiant);
+        let cast = view
+            .unit(wire_id(dragon))
+            .expect("visible dragon")
+            .cast
+            .expect("projected windup");
+        assert_eq!(cast.ability, Some(SWOOP.id()));
+        assert_eq!(cast.goes_off_in, ticks_of_ms(300));
+        assert!(!until_cast(&mut world, dragon, SWOOP, ticks_of_ms(300) - 1));
+        assert!(
+            until_cast(&mut world, dragon, SWOOP, 1),
+            "it rises at 0.3 s"
+        );
+        assert!(world.is_searing_swooping(dragon));
+    }
+
+    #[test]
+    fn a_wild_black_dragon_swoops_at_what_it_fights_after_its_point_six_second_cast_point() {
+        let mut world = day();
+        let dragon = world.spawn_neutral(NeutralKind::BlackDragon, CAMP, 1, 0);
+        let hero = bystander(&mut world, CAMP + Vec2::from_ints(500, 0));
+        world.settle();
+        rouse(&mut world, dragon, hero);
+        // It tries at a 60% chance and waits eight seconds after a miss; the match is seeded.
+        let mut windup = None;
+        for _ in 0..16 * ticks_of_ms(8000) {
+            let casting = matches!(
+                world.action.get(dragon).map(|action| action.state),
+                Some(ActionState::CastAbility { slot, phase: ActionPhase::Before { .. }, .. })
+                    if world.ability_in(dragon, slot) == SWOOP.id()
+            );
+            if casting {
+                windup = world
+                    .view_full()
+                    .unit(wire_id(dragon))
+                    .and_then(|unit| unit.cast);
+                break;
+            }
+            world.step();
+        }
+        let windup = windup.expect("the dragon began a swoop");
+        assert_eq!(windup.ability, Some(SWOOP.id()));
+        assert_eq!(
+            windup.goes_off_in,
+            ticks_of_ms(600),
+            "a neutral's cast point"
+        );
+        assert!(until_cast(&mut world, dragon, SWOOP, ticks_of_ms(600)));
+        assert!(world.is_searing_swooping(dragon));
+    }
+
+    #[test]
+    fn searing_swoop_flies_an_800_by_400_loop_in_1_9_seconds_and_lands_where_it_rose() {
+        let (mut world, dragon, slot) = owned_dragon(1);
+        swoop_east(&mut world, dragon, slot);
+        let origin = world.pos(dragon).expect("placed");
+        let (mut far, mut side, mut flown) = (0, 0, 0);
+        while world.is_searing_swooping(dragon) {
+            world.step();
+            flown += 1;
+            let at = world.pos(dragon).expect("placed") - origin;
+            far = far.max(at.x.to_int());
+            side = side.max(at.y.to_int().abs());
+            assert!(flown <= 60, "the loop never ends");
+        }
+        assert_eq!(flown, ticks_of_ms(1900), "1.9 seconds");
+        assert!((798..=800).contains(&far), "800 out along the aim: {far}");
+        assert!(
+            (198..=200).contains(&side),
+            "half of 400 to one side: {side}"
+        );
+        let back = world.pos(dragon).expect("placed") - origin;
+        assert!(
+            back.x.to_int().abs() <= 1 && back.y.to_int().abs() <= 1,
+            "{back:?}"
+        );
+    }
+
+    #[test]
+    fn searing_swoop_drops_nine_fires_round_its_loop_the_first_150_ahead_of_where_it_rose() {
+        let (mut world, dragon, slot) = owned_dragon(1);
+        swoop_east(&mut world, dragon, slot);
+        world.step();
+        let risen = world.pos(dragon).expect("placed");
+        let first = fires(&world);
+        assert_eq!(first.len(), 1, "a fire as it rises");
+        let ahead = bota_core::isqrt64(first[0].at.distance_squared(risen)) / 65_536;
+        assert!(
+            (149..=150).contains(&ahead),
+            "150 ahead of its first step: {ahead}"
+        );
+        run(&mut world, ticks_of_ms(1900));
+        assert_eq!(fires(&world).len(), 9, "a fire each 225 units of some 1940");
+        let shown = world
+            .view_full()
+            .ground_zones
+            .iter()
+            .filter(|zone| zone.ability == SWOOP.id() && zone.radius == 150)
+            .count();
+        assert_eq!(shown, 9, "each fire is shown as a ground zone of the spell");
+        let radius = world
+            .owned_effects
+            .records
+            .searing_swoops
+            .iter()
+            .next()
+            .unwrap()
+            .fire_radius;
+        assert_eq!(radius, Fixed::from_int(150));
+    }
+
+    #[test]
+    fn searing_swoop_burns_65_75_85_85_a_second_for_5_6_7_9_seconds() {
+        for (level, dps, seconds) in [(1, 65, 5), (2, 75, 6), (3, 85, 7), (4, 85, 9)] {
+            let (mut world, dragon, slot) = owned_dragon(level);
+            swoop_east(&mut world, dragon, slot);
+            put_on(
+                &mut world,
+                dragon,
+                ModifierKind::Disarmed,
+                ticks_of_ms(20_000),
+            );
+            world.step();
+            let first = fires(&world)[0].at;
+            let probe = world.spawn_creep(&PROBE, Team::Dire, first, 0, 0);
+            let burns = burns_of(&mut world, probe, ticks_of_ms(10_000));
+            let half_second = Fixed::from_int(dps).raw / 2;
+            assert_eq!(
+                burns,
+                vec![half_second; 2 * seconds],
+                "level {level}: {dps} a second, every half second, for {seconds} seconds"
+            );
+        }
+    }
+
+    #[test]
+    fn a_foe_in_two_fires_of_one_trail_burns_once_a_half_second() {
+        let (mut world, dragon, slot) = owned_dragon(1);
+        swoop_east(&mut world, dragon, slot);
+        run(&mut world, ticks_of_ms(1900));
+        let fires = fires(&world);
+        let between = Vec2 {
+            x: Fixed {
+                raw: (fires[3].at.x.raw + fires[4].at.x.raw) / 2,
+            },
+            y: Fixed {
+                raw: (fires[3].at.y.raw + fires[4].at.y.raw) / 2,
+            },
+        };
+        let reach = Fixed::from_int(150);
+        assert!(between.within(fires[3].at, reach) && between.within(fires[4].at, reach));
+        put_on(
+            &mut world,
+            dragon,
+            ModifierKind::Disarmed,
+            ticks_of_ms(20_000),
+        );
+        let probe = world.spawn_creep(&PROBE, Team::Dire, between, 0, 0);
+        let burns = burns_of(&mut world, probe, ticks_of_ms(2000));
+        assert_eq!(burns, vec![Fixed::from_int(65).raw / 2; 4]);
+    }
+
+    #[test]
+    fn a_stun_ends_the_swoop_where_the_dragon_is_and_its_fires_burn_on() {
+        let (mut world, dragon, slot) = owned_dragon(1);
+        swoop_east(&mut world, dragon, slot);
+        run(&mut world, 20);
+        put_on(&mut world, dragon, ModifierKind::Stunned, 30);
+        world.step();
+        assert!(
+            !world.is_searing_swooping(dragon),
+            "a disable ends the flight"
+        );
+        let stopped = world.pos(dragon).expect("placed");
+        let dropped = fires(&world).len();
+        assert!((1..9).contains(&dropped), "{dropped} fires before the stun");
+        run(&mut world, 30);
+        assert_eq!(
+            world.pos(dragon),
+            Some(stopped),
+            "it stays where it was stopped"
+        );
+        assert_eq!(fires(&world).len(), dropped, "and drops no more");
+        assert!(
+            !world.owned_effects.records.searing_swoops.is_empty(),
+            "its fires burn on"
+        );
+    }
+}

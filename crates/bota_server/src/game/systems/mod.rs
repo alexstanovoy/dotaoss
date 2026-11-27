@@ -158,6 +158,7 @@ mod rubick_steal;
 mod rune;
 mod sand_king;
 mod scan;
+mod searing_swoop;
 mod shadow_demon;
 mod shadow_shaman;
 mod shredder;

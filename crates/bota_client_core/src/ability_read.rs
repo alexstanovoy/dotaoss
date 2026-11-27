@@ -425,6 +425,7 @@ fn cast_damage(
         ),
         Act::Pulses { damage, .. } => hit(f64::from(at_level(&damage, level)), DamageKind::Magical),
         Act::Leap { damage, .. } => hit(f64::from(damage), DamageKind::Magical),
+        swoop @ Act::Swoop { .. } => continuous(swoop_burn(swoop, level, seconds)),
         Act::Ricochet { damage, .. } => {
             hit(f64::from(at_level(&damage, level)), DamageKind::Magical)
         }
@@ -649,6 +650,44 @@ fn egg_value(eggs: bota_core::Eggs, key: &str, level: u8) -> Option<Dec> {
     }
 }
 
+/// What a Searing Swoop's fire burns into one standing in it for `seconds`, before mitigation.
+fn swoop_burn(act: Act, level: u8, seconds: f64) -> f64 {
+    let Act::Swoop { dps, burn_ms, .. } = act else {
+        return 0.0;
+    };
+    f64::from(at_level(&dps, level)) * seconds.min(f64::from(at_level(&burn_ms, level)) / 1000.0)
+}
+
+/// [`act_value`] of a Searing Swoop.
+fn swoop_value(act: Act, key: &str, level: u8) -> Option<Dec> {
+    let Act::Swoop {
+        length,
+        width,
+        dive_ms,
+        spacing,
+        ahead,
+        radius,
+        dps,
+        burn_ms,
+        interval_ms,
+    } = act
+    else {
+        return None;
+    };
+    match key {
+        "dive_length" => Some(integer(length)),
+        "dive_width" => Some(integer(width)),
+        "dive_duration" => Some(Dec(dive_ms)),
+        "fireball_spacing" => Some(integer(spacing)),
+        "fireball_forward_offset" => Some(integer(ahead)),
+        "radius" => Some(integer(radius)),
+        "damage" => Some(integer(at_level(&dps, level))),
+        "duration" => Some(Dec(at_level(&burn_ms, level))),
+        "burn_interval" => Some(Dec(interval_ms)),
+        _ => None,
+    }
+}
+
 fn act_value(act: Act, key: &str, level: u8) -> Option<Dec> {
     match act {
         Act::Eggs(eggs) => egg_value(eggs, key, level),
@@ -848,6 +887,7 @@ fn act_value(act: Act, key: &str, level: u8) -> Option<Dec> {
             "slow_duration" => Some(Dec(slow_ms)),
             _ => None,
         },
+        swoop @ Act::Swoop { .. } => swoop_value(swoop, key, level),
         Act::Roar(spec) => match key {
             "radius" => Some(integer(spec.radius)),
             "damage" => Some(integer(spec.damage)),

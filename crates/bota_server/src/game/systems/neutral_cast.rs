@@ -25,6 +25,7 @@ impl World {
         self.tick_pushes();
         self.tick_purges();
         self.tick_journey_contacts();
+        self.tick_searing_swoops();
         let entities = self.take_entity_snapshot();
         for caster in entities.iter().copied() {
             if self.neutral.get(caster).is_none() || self.little_friend(caster).is_some() {

@@ -70,6 +70,7 @@ impl World {
                 assert!(leaps > 0, "a leaping spell leaps at least once");
                 self.start_leap(cast.caster, cast.ability, cast.level, leaps - 1)
             }
+            Act::Swoop { .. } => self.start_searing_swoop(cast, act, target),
         };
         if went && let Some(shared) = shared {
             self.hold_others(caster, shared);

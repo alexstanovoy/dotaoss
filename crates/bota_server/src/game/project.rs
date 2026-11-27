@@ -404,6 +404,7 @@ impl World {
                     })
                 }),
         );
+        self.project_swoop_fires(viewer, views);
         views.sort_unstable_by_key(|zone| {
             (
                 viewer != Some(zone.team),
@@ -415,6 +416,38 @@ impl World {
         for (index, zone) in views.iter_mut().enumerate() {
             debug_assert!(zone.radius >= 0);
             zone.id = index as u32;
+        }
+    }
+
+    /// The lit fires of every Searing Swoop's trail, as ground zones of the spell, after the
+    /// zones already in `views`.
+    fn project_swoop_fires(
+        &self,
+        viewer: Option<Team>,
+        views: &mut Vec<bota_proto::GroundZoneView>,
+    ) {
+        let now = self.tick;
+        let fires = self
+            .owned_effects
+            .records
+            .searing_swoops
+            .iter()
+            .flat_map(|swoop| swoop.fires.iter().map(move |fire| (swoop, fire)))
+            .filter(|(swoop, fire)| {
+                fire.until > now
+                    && viewer
+                        .is_none_or(|team| swoop.team == team || self.can_see_point(team, fire.at))
+            });
+        let first = views.len();
+        for (order, (swoop, fire)) in fires.enumerate() {
+            views.push(bota_proto::GroundZoneView {
+                id: (first + order) as u32,
+                ability: swoop.ability,
+                team: swoop.team,
+                center: fire.at,
+                radius: swoop.fire_radius.to_int(),
+                remaining_ticks: fire.until - now,
+            });
         }
     }
 

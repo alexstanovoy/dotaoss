@@ -678,6 +678,10 @@ impl World {
             self.run_supernova_action(entity);
             return;
         }
+        if self.is_searing_swooping(entity) {
+            self.cancel_action(entity);
+            return;
+        }
         if (self.is_out_of_world(entity)
             && !self.wears(entity, ModifierKind::TricksOfTheTradePhase)
             && !self.modifiers.get(entity).is_some_and(|m| {

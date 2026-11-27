@@ -8,10 +8,10 @@ use crate::game::{
     GroundZone, IceVortexZone, LinearWave, MAX_BLOOD_RITES, MAX_CALL_DOWNS, MAX_DEPTH_SHROUDS,
     MAX_DUAL_BREATH_FIRES, MAX_GALE_ZONES, MAX_GROUND_ZONES, MAX_ICE_VORTICES, MAX_LINEAR_WAVES,
     MAX_MACROPYRES, MAX_NETHERTOXIN_POOLS, MAX_NETHERTOXIN_SHOTS, MAX_PENDING_METEORS,
-    MAX_PLASMA_RINGS, MAX_POWERSHOT_ARROWS, MAX_RAIN_ZONES, MAX_SHRAPNEL_ZONES, MAX_SMOKE_CLOUDS,
-    MAX_SPLIT_EARTHS, MacropyreZone, NethertoxinPool, NethertoxinShot, PendingDualBreathFire,
-    PendingMeteor, PlasmaFieldRing, PowershotArrow, RainOfDestinyZone, ShrapnelZone, SmokeCloud,
-    SplitEarthPulse, World,
+    MAX_PLASMA_RINGS, MAX_POWERSHOT_ARROWS, MAX_RAIN_ZONES, MAX_SEARING_SWOOPS, MAX_SHRAPNEL_ZONES,
+    MAX_SMOKE_CLOUDS, MAX_SPLIT_EARTHS, MacropyreZone, NethertoxinPool, NethertoxinShot,
+    PendingDualBreathFire, PendingMeteor, PlasmaFieldRing, PowershotArrow, RainOfDestinyZone,
+    SearingSwoop, ShrapnelZone, SmokeCloud, SplitEarthPulse, World,
 };
 
 pub(in crate::game) trait OwnedRecord<const CAPACITY: usize>: Sized {
@@ -174,6 +174,7 @@ owned_record_pools! {
     17, vortices: IceVortexZone, MAX_ICE_VORTICES, owner, team;
     18, ground_zones: GroundZone, MAX_GROUND_ZONES, owner, team;
     19, linear_waves: LinearWave, MAX_LINEAR_WAVES, owner, team;
+    20, searing_swoops: SearingSwoop, MAX_SEARING_SWOOPS, caster, team;
 }
 
 impl World {

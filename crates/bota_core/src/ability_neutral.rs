@@ -720,6 +720,22 @@ pub enum Act {
         slow_ms: i32,
         effect: EffectId,
     },
+    /// The caster flies a loop `length` out towards its aim and `width` across in `dive_ms`, and
+    /// comes back where it rose; a disable ends it where the caster is. Each `spacing` units it
+    /// flies, starting as it rises, it drops a fire `ahead` units in front of itself, `radius`
+    /// round, that burns for `burn_ms`. Every `interval_ms` each enemy standing in any fire of
+    /// the trail takes `dps` (magical) a second, once however many fires it stands in.
+    Swoop {
+        length: i32,
+        width: i32,
+        dive_ms: i32,
+        spacing: i32,
+        ahead: i32,
+        radius: i32,
+        dps: FourLevels,
+        burn_ms: FourLevels,
+        interval_ms: i32,
+    },
 }
 
 /// What spikes do to the enemies they cross, besides their damage.
@@ -2463,12 +2479,26 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
             pick: Pick::Nearest,
         })
     ),
-    uncast_ab!(
+    // Dota 7.42: the Black Dragon flies a loop towards its aim and back, leaving a trail of fire;
+    // a disable ends the flight. Wild it tries at its chance on what it fights in reach.
+    cast_ab!(
         99,
         script::BOTA_BLACK_DRAGON_SEARING_SWOOP,
         SearingSwoop,
         Aim::Point,
-        true
+        true,
+        Act::Swoop {
+            length: D.int("dive_length"),
+            width: D.int("dive_width"),
+            dive_ms: D.ms("dive_duration"),
+            spacing: D.int("fireball_spacing"),
+            ahead: D.int("fireball_forward_offset"),
+            radius: D.int("radius"),
+            dps: D.lv("damage"),
+            burn_ms: D.lv_ms("duration"),
+            interval_ms: D.ms("burn_interval"),
+        },
+        When::Think(CastRule::on_held(&[Mark::InCastRange]))
     ),
 ];
 
@@ -2548,6 +2578,11 @@ pub fn controlled_neutral_cast_point(id: AbilityId) -> Option<u32> {
     match NeutralAbility::of(id)? {
         NeutralAbility::OgreSmash => Some(
             u32::try_from(script::OGRE_BRUISER_OGRE_SMASH.ms("player_cast_point"))
+                .expect("a nonnegative cast point"),
+        ),
+        // Dota 7.42: "Cast Point increased from 0.3s to 0.6s when cast by a neutral creep".
+        NeutralAbility::SearingSwoop => Some(
+            u32::try_from(script::BOTA_BLACK_DRAGON_SEARING_SWOOP.ms("player_cast_point"))
                 .expect("a nonnegative cast point"),
         ),
         _ => None,
