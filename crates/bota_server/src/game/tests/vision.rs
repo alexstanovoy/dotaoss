@@ -315,7 +315,7 @@ const CLIFF_ARCHER: bota_core::UnitDef = bota_core::UnitDef {
 };
 
 #[test]
-fn warm_vision_matches_fresh_sight_when_a_viewer_moves_uphill_or_flies() {
+fn warm_vision_matches_fresh_sight_when_a_viewer_moves_uphill_or_gains_flying_vision() {
     let mut world = World::new();
     world.sight_scratch.verify_fresh_trace();
     let (low, _, high) = nearby_elevations(&world.ground);
@@ -335,10 +335,10 @@ fn warm_vision_matches_fresh_sight_when_a_viewer_moves_uphill_or_flies() {
     world.moved(viewer, high, low);
     world.refresh_sight();
     assert!(!world.sees_now(Team::Radiant, target));
-    world.stats.get_mut(viewer).unwrap().flies = true;
+    world.stats.get_mut(viewer).unwrap().flying_vision = true;
     world.refresh_sight();
     assert!(world.sees_now(Team::Radiant, target));
-    world.stats.get_mut(viewer).unwrap().flies = false;
+    world.stats.get_mut(viewer).unwrap().flying_vision = false;
     world.refresh_sight();
     assert!(!world.sees_now(Team::Radiant, target));
 }
@@ -2363,4 +2363,40 @@ fn outside_true_sight_reveals_inside_pit_with_ordinary_vision() {
         assert!(!world.can_see_point(Team::Radiant, inside));
         assert!(!world.shows(Team::Radiant, hidden));
     }
+}
+
+#[test]
+fn cliff_vision_requires_the_flying_vision_flag() {
+    use crate::game::Modifier;
+    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_proto::EffectId;
+
+    let (mut world, viewer, high_ground, _) = fiend_across_a_cliff(true);
+    let target = a_creep_at(&mut world, Team::Radiant, high_ground);
+    assert!(!world.can_see(Team::Dire, target));
+    for (flags, visible) in [
+        (ModFlags::FLIES, false),
+        (ModFlags::FLIES.and(ModFlags::FLYING_VISION), true),
+    ] {
+        let flight = ModifierKind::StatMod {
+            effect: EffectId::TINY_TOSS,
+            dispel: Dispel::No,
+            stackable: false,
+            delta: StatDelta::ZERO,
+            flags,
+        };
+        world.put_modifier(viewer, Modifier::new(flight, Some(viewer), None, None));
+        world.settle();
+        assert_eq!(world.can_see(Team::Dire, target), visible);
+    }
+}
+
+#[test]
+fn native_flying_neutral_grants_flying_vision() {
+    let mut world = World::new();
+    let flyer = world.spawn_neutral(bota_core::NeutralKind::WildkinTornado, Vec2::ZERO, 0, 0);
+    world.settle();
+    let stats = world.stats.get(flyer).unwrap();
+    assert!(stats.flies);
+    assert!(stats.flying_vision);
 }

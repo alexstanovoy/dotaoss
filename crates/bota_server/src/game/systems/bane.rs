@@ -350,7 +350,7 @@ impl World {
             if resist && !ally {
                 self.put_modifier(entry.victim, modifier);
             } else {
-                self.store_modifier(entry.victim, modifier);
+                self.apply_modifier(super::modifiers::ApplyCtx::fixed(entry.victim), modifier);
             }
         }
         self.refresh_stats_of(entry.victim);

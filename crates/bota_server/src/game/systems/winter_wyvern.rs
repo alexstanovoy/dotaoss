@@ -100,7 +100,9 @@ impl World {
                     move_speed_pct: ms_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::FLYING.and(ModFlags::FREE_PATHING),
+                flags: ModFlags::FLIES
+                    .and(ModFlags::FLYING_VISION)
+                    .and(ModFlags::FREE_PATHING),
             },
             Some(caster),
             AbilityId::ARCTIC_BURN,
@@ -655,8 +657,8 @@ impl World {
                 self.cancel_action(ally);
                 self.order_cast_off(ally);
             }
-            self.store_modifier(
-                ally,
+            self.apply_modifier(
+                super::modifiers::ApplyCtx::fixed(ally),
                 Modifier::new(
                     ModifierKind::StatMod {
                         effect: EffectId::WINTERS_CURSE_TAUNT,

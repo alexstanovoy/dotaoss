@@ -326,7 +326,7 @@ fn jingu_mastery_four_hits_charges_lifesteal_break_and_talents() {
     );
     fx.world
         .remove_modifiers_where(fx.hero, crate::game::RemovalReason::Dispelled, |h| {
-            h.kind.is_break()
+            h.kind.breaks()
         });
     fx.world.refresh_stats();
 

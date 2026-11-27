@@ -1280,7 +1280,9 @@ impl World {
                 effect: EffectId::TREE_DANCE_PERCH,
                 dispel: Dispel::No,
                 delta: StatDelta::ZERO,
-                flags: ModFlags::FLYING.and(ModFlags::FREE_PATHING),
+                flags: ModFlags::FLIES
+                    .and(ModFlags::FLYING_VISION)
+                    .and(ModFlags::FREE_PATHING),
                 stackable: false,
             },
             Some(unit),

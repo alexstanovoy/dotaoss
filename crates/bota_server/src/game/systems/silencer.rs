@@ -352,8 +352,8 @@ impl World {
         }
         let total = previous.unwrap_or(0).saturating_add(amount);
         for (wearer, partner, delta) in [(on, by, -total), (by, on, total)] {
-            self.store_modifier(
-                wearer,
+            self.apply_modifier(
+                super::modifiers::ApplyCtx::fixed(wearer),
                 Modifier::new(
                     ModifierKind::GlaivesTransfer {
                         partner: wire_id(partner),

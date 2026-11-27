@@ -10,6 +10,45 @@ use crate::game::{
 use super::grenade::grenade_of;
 use crate::engine::Entity;
 
+/// Whether admission adjusts the supplied duration.
+#[derive(Clone, Copy)]
+pub(crate) enum SrRule {
+    /// Scale the base duration for eligible effects, including debuff amplification.
+    Apply,
+    /// Keep an already resolved duration or a fixed timer such as aura linger.
+    Ignore,
+}
+
+/// Admission policy for effects subject to debuff immunity.
+#[derive(Clone, Copy)]
+pub(crate) enum BkbRule {
+    /// Refuse the effect if debuff immunity would currently suppress it.
+    Respect,
+    /// Mark this instance as piercing.
+    Pierce,
+    /// Admit the effect with its normal immunity rules. Suppressed effects
+    /// continue to count down and can take effect once immunity ends.
+    Dormant,
+}
+
+/// Recipient and policies for a single modifier admission.
+#[derive(Clone, Copy)]
+pub(crate) struct ApplyCtx {
+    pub target: Entity,
+    pub resistance: SrRule,
+    pub immunity: BkbRule,
+}
+
+impl ApplyCtx {
+    pub(super) fn fixed(target: Entity) -> Self {
+        Self {
+            target,
+            resistance: SrRule::Ignore,
+            immunity: BkbRule::Dormant,
+        }
+    }
+}
+
 /// Whether a modifier is a disable or slow that status resistance shortens.
 /// Dota shortens roots, disarms and breaks like stuns. One rule by kind of
 /// debuff:
@@ -52,8 +91,8 @@ fn shortened_by_resistance(kind: ModifierKind) -> bool {
 /// How long a disable or slow holds on an entity after its status
 /// resistance. Every other kind is left as it is.
 ///
-/// Every timed disable and slow passes here, whatever hands it out: an
-/// ability, an item or an aura.
+/// Use this to calculate a shared timer or a duration needed outside modifier
+/// admission. A modifier carrying the result must keep that resolved duration.
 pub fn resisted_ticks(stats: &Table<Stats>, on: Entity, kind: ModifierKind, ticks: u32) -> u32 {
     resisted_by(stats.get(on), kind, ticks)
 }
@@ -868,11 +907,47 @@ impl World {
             .is_some_and(|on_it| on_it.active().any(|held| held.kind == kind))
     }
 
-    /// Puts a modifier on an entity. One that is not a unit takes nothing.
-    ///
-    /// A timed disable or slow is shortened first by the target's status
-    /// resistance, down to one tick.
-    pub fn put_modifier(&mut self, on: Entity, mut modifier: Modifier) {
+    /// Applies a modifier with its normal timer and immunity rules.
+    pub fn put_modifier(&mut self, target: Entity, modifier: Modifier) {
+        let immunity = if modifier.pierces_immunity {
+            BkbRule::Pierce
+        } else {
+            BkbRule::Dormant
+        };
+        self.apply_modifier(
+            ApplyCtx {
+                target,
+                resistance: SrRule::Apply,
+                immunity,
+            },
+            modifier,
+        );
+    }
+
+    pub(crate) fn apply_modifier(&mut self, ctx: ApplyCtx, mut modifier: Modifier) {
+        let on = ctx.target;
+        if self.modifiers.get(on).is_none() {
+            return;
+        }
+        match ctx.immunity {
+            BkbRule::Respect => {
+                if crate::game::modifier_suppressed_by_immunity(
+                    &modifier,
+                    self.is_debuff_immune(on),
+                ) {
+                    return;
+                }
+            }
+            BkbRule::Pierce => modifier.pierces_immunity = true,
+            BkbRule::Dormant => {}
+        }
+        if matches!(ctx.resistance, SrRule::Apply) {
+            self.adjust_modifier_duration(on, &mut modifier);
+        }
+        self.store_modifier(on, modifier);
+    }
+
+    fn adjust_modifier_duration(&self, on: Entity, modifier: &mut Modifier) {
         if let Some(ticks) = modifier.ticks_left {
             let mut ticks = ticks;
             if !hostile(modifier.kind)
@@ -916,15 +991,11 @@ impl World {
             }
             modifier.ticks_left = Some(adjusted);
         }
-        self.store_modifier(on, modifier);
     }
 
-    /// Stores an already resisted modifier, recording effective harmful participation.
-    /// Auras pass here too without resisting their linger a second time.
-    pub(super) fn store_modifier(&mut self, on: Entity, mut modifier: Modifier) {
-        if self.modifiers.get(on).is_none() {
-            return;
-        }
+    /// Stores an admitted modifier after its timer and immunity rules have
+    /// been resolved, and credits effective harmful participation.
+    fn store_modifier(&mut self, on: Entity, mut modifier: Modifier) {
         if let Some(steal) =
             bota_core::item_modifier(modifier.kind).and_then(|template| template.movement_steal)
         {

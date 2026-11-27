@@ -131,7 +131,7 @@ impl World {
             mods.active().any(|held| {
                 matches!(held.kind, Mk::StatMod {
                 effect: Ef::JETPACK, flags, ..
-            } if flags.has(ModFlags::FLYING))
+            } if flags.has(ModFlags::FLIES))
             })
         })
     }
@@ -446,7 +446,8 @@ impl World {
                 ..StatDelta::ZERO
             },
             flags: if flying {
-                ModFlags::FLYING
+                ModFlags::FLIES
+                    .and(ModFlags::FLYING_VISION)
                     .and(ModFlags::FREE_PATHING)
                     .and(ModFlags::DISARMED)
             } else {
@@ -463,7 +464,7 @@ impl World {
         }) else {
             return false;
         };
-        let flying = matches!(held.kind, Mk::StatMod { flags, .. } if flags.has(ModFlags::FLYING));
+        let flying = matches!(held.kind, Mk::StatMod { flags, .. } if flags.has(ModFlags::FLIES));
         let kind = self.jetpack_modifier(unit, !flying);
         if let Some(mods) = self.modifiers.get_mut(unit)
             && let Some(active) = mods.0.iter_mut().find(|active| **active == held)
@@ -476,7 +477,7 @@ impl World {
 
     pub(super) fn land_jetpack(&mut self, unit: Entity, held: &Modifier) {
         self.refresh_stats_of(unit);
-        if matches!(held.kind, Mk::StatMod { flags, .. } if flags.has(ModFlags::FLYING)) {
+        if matches!(held.kind, Mk::StatMod { flags, .. } if flags.has(ModFlags::FLIES)) {
             self.land_clockwerk_movement(unit);
         }
     }

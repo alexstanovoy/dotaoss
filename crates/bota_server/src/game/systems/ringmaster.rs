@@ -478,7 +478,10 @@ impl World {
             .and(ModFlags::MUTED)
             .and(ModFlags::DISARMED);
         if self.lv_int(caster, &RINGMASTER_THE_BOX_V.grant_flying, level) > 0 {
-            flags = flags.and(ModFlags::FLYING).and(ModFlags::FREE_PATHING);
+            flags = flags
+                .and(ModFlags::FLIES)
+                .and(ModFlags::FLYING_VISION)
+                .and(ModFlags::FREE_PATHING);
         }
         self.apply_ability_mod(
             ally,

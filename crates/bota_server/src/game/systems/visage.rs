@@ -306,9 +306,11 @@ impl World {
         let ms_pct = self.lv_int(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.movespeed_bonus, 0) as i16;
         let invis = self.lv_int(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.invis, 0) > 0;
         let flags = if invis {
-            ModFlags::FLYING.and(ModFlags::INVISIBLE)
+            ModFlags::FLIES
+                .and(ModFlags::FLYING_VISION)
+                .and(ModFlags::INVISIBLE)
         } else {
-            ModFlags::FLYING
+            ModFlags::FLIES.and(ModFlags::FLYING_VISION)
         };
         let buff = ModifierKind::StatMod {
             effect: EffectId::SILENT_AS_THE_GRAVE,
@@ -974,7 +976,7 @@ impl World {
                             incoming_damage_pct: -reduction,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::FLYING,
+                        flags: ModFlags::FLIES.and(ModFlags::FLYING_VISION),
                         stackable: false,
                     },
                     Some(owner),

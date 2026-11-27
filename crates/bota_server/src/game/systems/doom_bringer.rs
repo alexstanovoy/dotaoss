@@ -574,8 +574,8 @@ impl World {
 
     fn start_lvl_pain_curse(&mut self, caster: Entity, target: Entity, damage: i32) {
         let duration = self.lv_ticks(caster, &DOOM_BRINGER_LVL_PAIN_V.damage_debuff_duration, 0);
-        self.store_modifier(
-            target,
+        self.apply_modifier(
+            super::modifiers::ApplyCtx::fixed(target),
             Modifier::new(
                 ModifierKind::StatMod {
                     effect: EffectId::LVL_PAIN_DEBUFF,

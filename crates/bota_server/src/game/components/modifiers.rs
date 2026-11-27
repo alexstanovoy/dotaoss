@@ -154,10 +154,13 @@ pub fn has_debuff_immunity(on_it: &Modifiers) -> bool {
 
 /// Whether a working modifier disables the unit's passives.
 pub(crate) fn has_break(on_it: &Modifiers) -> bool {
-    let immune = has_debuff_immunity(on_it);
+    break_with_immunity(on_it, has_debuff_immunity(on_it))
+}
+
+pub(crate) fn break_with_immunity(on_it: &Modifiers, immune: bool) -> bool {
     on_it
         .active()
-        .any(|held| !modifier_suppressed_by_immunity(held, immune) && held.kind.is_break())
+        .any(|held| held.kind.breaks() && !modifier_suppressed_by_immunity(held, immune))
 }
 
 pub(crate) fn modifier_is_harmful(kind: ModifierKind) -> bool {
@@ -291,14 +294,9 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
 /// (Liquipedia, Break).
 pub fn disabled_in(modifiers: &Table<Modifiers>, held: &Modifier) -> bool {
     held.breakable
-        && held.source.is_some_and(|source| {
-            modifiers.get(source).is_some_and(|on_it| {
-                let immune = has_debuff_immunity(on_it);
-                on_it.active().any(|other| {
-                    !modifier_suppressed_by_immunity(other, immune) && other.kind.is_break()
-                })
-            })
-        })
+        && held
+            .source
+            .is_some_and(|source| modifiers.get(source).is_some_and(has_break))
 }
 
 /// Whether putting `fresh` on takes `held` off: one of the same kind, save

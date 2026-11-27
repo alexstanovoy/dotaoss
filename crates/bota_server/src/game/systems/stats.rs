@@ -276,11 +276,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         let debuff_immune = modifiers.get(entity).is_some_and(has_debuff_immunity);
         now.spell_immune |= debuff_immune;
         let spell_immune = now.spell_immune;
-        let broken = modifiers.get(entity).is_some_and(|on_it| {
-            on_it.active().any(|h| {
-                !crate::game::modifier_suppressed_by_immunity(h, spell_immune) && h.kind.is_break()
-            })
-        });
+        let broken = modifiers
+            .get(entity)
+            .is_some_and(|on_it| crate::game::break_with_immunity(on_it, spell_immune));
         let has_item_debuff_immunity = modifiers.get(entity).is_some_and(|on_it| {
             on_it
                 .active()
@@ -806,12 +804,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .iter()
                 .any(|s| s.id == bota_proto::AbilityId::VAMPIRIC_SPIRIT && s.level > 0)
         {
-            let wk_broken = modifiers.get(wk).is_some_and(|on_wk| {
-                let wk_immune = has_debuff_immunity(on_wk);
-                on_wk
-                    .active()
-                    .any(|h| !modifier_suppressed_by_immunity(h, wk_immune) && h.kind.is_break())
-            });
+            let wk_broken = modifiers.get(wk).is_some_and(crate::game::has_break);
             if !wk_broken {
                 let wk_lvl = i32::from(level.get(wk).map_or(1, |l| l.0.max(1)));
                 let val = VAMPIRIC_SPIRIT_V.vampiric_aura.value;
@@ -1174,7 +1167,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             mods.active().any(|held| {
                 matches!(held.kind, ModifierKind::StatMod {
                 effect: EffectId::JETPACK, flags, ..
-            } if flags.has(bota_core::ModFlags::FLYING))
+            } if flags.has(bota_core::ModFlags::FLIES))
             })
         }) {
             let rate = RATTLETRAP_JETPACK_V.turn_rate.first().int();
@@ -2921,7 +2914,10 @@ fn add_modifiers<'a>(
                 sums.absolute_pace = Some(rules::COURIER_FOUNTAIN_SPEED);
             }
             ModifierKind::Phased => now.phased = true,
-            ModifierKind::Flying => now.flies = true,
+            ModifierKind::Flying => {
+                now.flies = true;
+                now.flying_vision = true;
+            }
             ModifierKind::FountainInvulnerable => now.invulnerable = true,
             ModifierKind::FountainPassive => {
                 now.accuracy = now.accuracy.or(Odds::percent(rules::FOUNTAIN_ACCURACY_PCT));
@@ -3779,9 +3775,10 @@ fn add_stat_delta(
     if flags.has(bota_core::ModFlags::TRUE_STRIKE) {
         now.accuracy = now.accuracy.or(Odds::percent(100));
     }
-    if flags.has(bota_core::ModFlags::FLYING) {
+    if flags.has(bota_core::ModFlags::FLIES) {
         now.flies = true;
     }
+    now.flying_vision |= flags.has(bota_core::ModFlags::FLYING_VISION);
     if flags.has(bota_core::ModFlags::FREE_PATHING) {
         now.unobstructed_movement = true;
         now.tree_walking = true;
@@ -4016,6 +4013,7 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         pit_blind: kind.pit_blind,
         neutral_ward_target: kind.neutral_ward_target,
         flies: kind.flies,
+        flying_vision: kind.flies,
         unobstructed_movement: false,
         tree_walking: kind.tree_walking,
         forced_move_immune: kind.forced_move_immune,

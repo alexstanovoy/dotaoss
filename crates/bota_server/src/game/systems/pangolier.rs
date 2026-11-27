@@ -362,7 +362,7 @@ impl World {
             dispel: CoreDispel::No,
             stackable: false,
             delta: StatDelta::ZERO,
-            flags: ModFlags::FLYING.and(ModFlags::PHASED),
+            flags: ModFlags::FLIES.and(ModFlags::PHASED),
         };
         self.apply_ability_mod(
             u,

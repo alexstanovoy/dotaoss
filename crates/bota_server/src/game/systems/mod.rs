@@ -237,6 +237,8 @@ pub use magnataur::MagnataurState;
 pub use marci::MarciState;
 pub use mirana::MiranaState;
 pub use missile::*;
+#[cfg(test)]
+pub(crate) use modifiers::{ApplyCtx, BkbRule, SrRule};
 pub use monkey_king::*;
 pub use muerta::MuertaState;
 #[cfg(test)]

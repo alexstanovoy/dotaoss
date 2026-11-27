@@ -176,8 +176,10 @@ pub struct Stats {
     pub true_sight_immune: bool,
     pub pit_blind: bool,
     pub neutral_ward_target: bool,
-    /// Whether it flies: closed ground is nothing to it, and it sees over cliffs/trees.
+    /// Whether it flies over closed ground.
     pub flies: bool,
+    /// Whether flight removes terrain and tree occlusion from this unit’s line of sight.
+    pub flying_vision: bool,
     /// Unobstructed movement over cliffs, trees, and units WITHOUT flying vision (Giant's Ring).
     pub unobstructed_movement: bool,
     pub tree_walking: bool,

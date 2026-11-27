@@ -1132,3 +1132,89 @@ fn cooldown_pct_buffs_stack_multiplicatively_via_cut_rate() {
         "Stat::CooldownPct buff must stack multiplicatively via cut_rate"
     );
 }
+
+#[test]
+fn modifier_admission_resists_the_base_duration_once() {
+    let mut world = World::new();
+    let unit = plain_creep(&mut world);
+    world.settle();
+    world.stats.get_mut(unit).unwrap().status_resist_bp = 2_500;
+    world.put_modifier(
+        unit,
+        Modifier::new(ModifierKind::Stunned, None, None, Some(80)),
+    );
+    let stun = world.modifiers.get(unit).unwrap().active().next().unwrap();
+    assert_eq!(stun.ticks_left, Some(60));
+    assert_eq!(stun.ticks_total, Some(60));
+}
+
+#[test]
+fn modifier_admission_respects_pierces_and_waits_out_debuff_immunity() {
+    use crate::game::{ApplyCtx, BkbRule, SrRule};
+
+    let mut world = World::new();
+    let unit = plain_creep(&mut world);
+    let immunity = ModifierKind::SpellImmunity;
+    world.put_modifier(unit, Modifier::new(immunity, None, None, None));
+    let stun = Modifier::new(ModifierKind::Stunned, None, None, Some(90));
+    let ctx = |immunity| ApplyCtx {
+        target: unit,
+        resistance: SrRule::Ignore,
+        immunity,
+    };
+
+    world.apply_modifier(ctx(BkbRule::Respect), stun);
+    assert!(!world.wears_effect(unit, bota_proto::EffectId::STUNNED));
+    world.apply_modifier(ctx(BkbRule::Dormant), stun);
+    assert!(!world.held(unit));
+    world.take_modifier(unit, immunity, None);
+    assert!(world.held(unit));
+
+    world.put_modifier(unit, Modifier::new(immunity, None, None, None));
+    world.apply_modifier(ctx(BkbRule::Pierce), stun);
+    assert!(world.held(unit));
+}
+
+#[test]
+fn movement_flight_and_flying_vision_are_independent() {
+    use bota_core::{Dispel, ModFlags, StatDelta};
+
+    for (flags, flies, flying_vision) in [
+        (ModFlags::FLIES, true, false),
+        (ModFlags::FLYING_VISION, false, true),
+        (ModFlags::FLIES.and(ModFlags::FLYING_VISION), true, true),
+    ] {
+        let mut world = World::new();
+        let unit = plain_creep(&mut world);
+        let kind = ModifierKind::StatMod {
+            effect: bota_proto::EffectId::TINY_TOSS,
+            dispel: Dispel::No,
+            stackable: false,
+            delta: StatDelta::ZERO,
+            flags,
+        };
+        world.put_modifier(unit, Modifier::new(kind, None, None, None));
+        world.settle();
+        let stats = world.stats.get(unit).unwrap();
+        assert_eq!((stats.flies, stats.flying_vision), (flies, flying_vision));
+    }
+}
+
+#[test]
+fn break_queries_share_the_modifier_and_immunity_rules() {
+    assert!(ModifierKind::Broken.breaks());
+    assert!(ModifierKind::SilverEdgeBreak.breaks());
+
+    let mut world = World::new();
+    let unit = plain_creep(&mut world);
+    world.put_modifier(
+        unit,
+        Modifier::new(ModifierKind::SilverEdgeBreak, None, None, None),
+    );
+    assert!(world.broken(unit));
+    world.put_modifier(
+        unit,
+        Modifier::new(ModifierKind::SpellImmunity, None, None, None),
+    );
+    assert!(!world.broken(unit));
+}

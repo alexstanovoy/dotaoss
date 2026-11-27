@@ -13,9 +13,11 @@ use bota_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use super::illusion::{IllusionLifetime, IllusionSpec};
+use super::modifiers::{ApplyCtx, BkbRule, SrRule};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Hit, InstantAttackSpec, Landed, Missed, Purpose, RemovalReason, World, wire_id,
+    CooldownAdjust, Hit, InstantAttackSpec, Landed, Missed, Modifier, Purpose, RemovalReason,
+    World, wire_id,
 };
 use bota_core::heroes::hoodwink::data::{
     HOODWINK_ACORN_SHOT_V, HOODWINK_BUSHWHACK_V, HOODWINK_DECOY_V, HOODWINK_HUNTERS_BOOMERANG_V,
@@ -578,12 +580,18 @@ impl World {
             tr.pos = landed;
         }
         self.forget_walk(enemy);
-        self.apply_ability_mod(
-            enemy,
-            trap_mod,
-            Some(caster),
-            Ab::HOODWINK_BUSHWHACK,
-            Some(base_dur),
+        self.apply_modifier(
+            ApplyCtx {
+                target: enemy,
+                resistance: SrRule::Apply,
+                immunity: BkbRule::Respect,
+            },
+            Modifier::new(
+                trap_mod,
+                Some(caster),
+                Some(Inflictor::Ability(Ab::HOODWINK_BUSHWHACK)),
+                Some(base_dur),
+            ),
         );
         self.hoodwink.traps.retain(|t| t.victim != enemy);
         if self.hoodwink.traps.len() >= MAX_TRAPS {
@@ -1173,7 +1181,7 @@ impl World {
                     dispel: CoreDispel::No,
                     stackable: false,
                     delta: StatDelta::ZERO,
-                    flags: ModFlags::FLYING,
+                    flags: ModFlags::FLIES,
                 },
                 Some(charge.caster),
                 Ab::HOODWINK_SHARPSHOOTER,

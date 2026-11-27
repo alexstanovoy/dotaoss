@@ -397,7 +397,7 @@ impl World {
                 dispel: CoreDispel::No,
                 stackable: false,
                 delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED.and(ModFlags::FLYING),
+                flags: ModFlags::STUNNED.and(ModFlags::FLIES),
             },
             Some(caster),
             Ab::TINY_TOSS,

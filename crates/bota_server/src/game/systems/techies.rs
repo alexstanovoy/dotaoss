@@ -447,7 +447,7 @@ impl World {
                 dispel: CoreDispel::No,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::STUNNED
-                    .and(ModFlags::FLYING)
+                    .and(ModFlags::FLIES)
                     .and(ModFlags::FREE_PATHING),
                 stackable: false,
             },

@@ -304,7 +304,7 @@ impl World {
             dispel: CoreDispel::No,
             stackable: false,
             delta: StatDelta::ZERO,
-            flags: ModFlags::FLYING.and(ModFlags::PHASED),
+            flags: ModFlags::FLIES.and(ModFlags::PHASED),
         };
         self.apply_ability_mod(
             u,
@@ -498,7 +498,7 @@ impl World {
             dispel: CoreDispel::No,
             stackable: false,
             delta: StatDelta::ZERO,
-            flags: ModFlags::DISARMED.and(ModFlags::FLYING),
+            flags: ModFlags::DISARMED.and(ModFlags::FLIES),
         };
         self.apply_ability_mod(u, ray_mod, Some(u), Ab::SUN_RAY, Some(u32::from(dur) + 2));
         self.refresh_stats_of(u);

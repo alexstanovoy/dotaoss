@@ -456,7 +456,7 @@ impl World {
                         Some(rules::AURA_LINGER_TICKS),
                     )
                 };
-                self.store_modifier(u, fresh);
+                self.apply_modifier(super::modifiers::ApplyCtx::fixed(u), fresh);
             }
         }
     }

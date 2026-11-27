@@ -1174,15 +1174,7 @@ impl BroodmotherState {
         let Some(spider) = self.spiderlings.iter().find(|spider| spider.unit == source) else {
             return;
         };
-        if modifiers.get(source).is_some_and(|mods| {
-            mods.active().any(|held| {
-                held.kind.breaks()
-                    && !crate::game::modifier_suppressed_by_immunity(
-                        held,
-                        crate::game::has_debuff_immunity(mods),
-                    )
-            })
-        }) {
+        if modifiers.get(source).is_some_and(crate::game::has_break) {
             return;
         }
         if let Some(mods) = modifiers.get_mut(blow.target) {

@@ -570,8 +570,8 @@ impl World {
             .filter(|steal| (if caster { steal.caster } else { steal.victim }) == unit)
             .max_by_key(|steal| steal.expires_tick);
         if let Some(steal) = latest {
-            self.store_modifier(
-                unit,
+            self.apply_modifier(
+                super::modifiers::ApplyCtx::fixed(unit),
                 Modifier::new(
                     ModifierKind::StatMod {
                         effect,

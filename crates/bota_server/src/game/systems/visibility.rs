@@ -320,7 +320,7 @@ impl SightCx<'_> {
                 kind: entity_kind,
                 hides: stats.is_some_and(|s| s.hides),
                 true_sight_immune: stats.is_some_and(|s| s.true_sight_immune),
-                flying: stats.is_some_and(|s| s.flies),
+                flying: stats.is_some_and(|s| s.flying_vision),
                 tier: at.map_or(0, |at| ground.tier(at)),
                 seen: visibility.get(entity).copied(),
                 grant: stats.and_then(|s| s.vision_grant),
@@ -893,7 +893,7 @@ impl World {
             let (reach, flies) = if self.team.get(entity) == Some(&team) {
                 (
                     bota_core::pit_vision(stats.vision, stats.pit_blind, from, self.map.boss_zones),
-                    stats.flies,
+                    stats.flying_vision,
                 )
             } else {
                 match stats.vision_grant {
@@ -965,7 +965,7 @@ impl World {
             kind: entity_kind,
             hides: stats.is_some_and(|stats| stats.hides),
             true_sight_immune: stats.is_some_and(|stats| stats.true_sight_immune),
-            flying: stats.is_some_and(|stats| stats.flies),
+            flying: stats.is_some_and(|stats| stats.flying_vision),
             tier: at.map_or(0, |at| self.ground.tier(at)),
             seen: None,
             grant: None,

@@ -371,8 +371,8 @@ impl World {
                 transform.pos = next;
             }
             if still_pulling {
-                self.store_modifier(
-                    target,
+                self.apply_modifier(
+                    super::modifiers::ApplyCtx::fixed(target),
                     Modifier::new(
                         ModifierKind::StatMod {
                             effect: EffectId::REEL_IN,
@@ -605,8 +605,8 @@ impl World {
             {
                 continue;
             }
-            self.store_modifier(
-                enemy,
+            self.apply_modifier(
+                super::modifiers::ApplyCtx::fixed(enemy),
                 Modifier::new(
                     sleep,
                     Some(caster),

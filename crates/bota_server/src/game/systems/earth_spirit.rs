@@ -976,8 +976,8 @@ impl World {
         }
         // Status resistance applies to Magnetize's propagated disables, while its damage runs
         // on its own clock and the full duration is refreshed by each stone.
-        self.store_modifier(
-            unit,
+        self.apply_modifier(
+            super::modifiers::ApplyCtx::fixed(unit),
             Modifier::new(
                 ModifierKind::StatMod {
                     effect,

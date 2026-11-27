@@ -1760,12 +1760,9 @@ fn amplify_prickly(
             .any(|s| s.id == bota_proto::AbilityId::PRICKLY && s.level > 0)
     {
         let src_spell_immune = is_spell_immune(blow.source);
-        let src_broken = modifiers.get(src).is_some_and(|m| {
-            m.active().any(|h| {
-                !crate::game::modifier_suppressed_by_immunity(h, src_spell_immune)
-                    && matches!(h.kind, ModifierKind::Broken | ModifierKind::SilverEdgeBreak)
-            })
-        });
+        let src_broken = modifiers
+            .get(src)
+            .is_some_and(|row| crate::game::break_with_immunity(row, src_spell_immune));
         if !src_broken {
             let gap_from_rear = bota_core::facing_gap(
                 super::bristleback::opposite_facing(src_t.facing),
@@ -2508,7 +2505,7 @@ fn blocked_attack(
                 .map_or(0, |s| s.level)
         })
     };
-    let broken = on_target.is_some_and(|m| m.active().any(|h| h.kind == ModifierKind::Broken));
+    let broken = on_target.is_some_and(crate::game::has_break);
     let kraken_block = if kraken_level > 0 && !broken {
         let active_boost = on_target.is_some_and(|m| {
             m.active()

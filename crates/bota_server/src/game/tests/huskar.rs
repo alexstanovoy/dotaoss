@@ -372,7 +372,7 @@ fn berserkers_blood_missing_hp_scaling_break_l20_talent_and_shard_active() {
     // With Shard, activating Berserker's Blood pays 30% current HP and after 3s dispels debuffs + heals.
     f.world
         .remove_modifiers_where(f.hero, crate::game::RemovalReason::Consumed, |h| {
-            h.kind.is_break()
+            h.kind.breaks()
         });
     grant_shard(&mut f.world, f.hero);
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(max_hp.to_int() / 2);

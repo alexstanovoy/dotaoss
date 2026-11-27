@@ -121,11 +121,7 @@ pub(crate) fn dispersion_pct_of(
     else {
         return 0;
     };
-    let broken = modifiers.is_some_and(|m| {
-        m.active().any(|h| {
-            !crate::game::modifier_suppressed_by_immunity(h, spell_immune) && h.kind.is_break()
-        })
-    });
+    let broken = modifiers.is_some_and(|m| crate::game::break_with_immunity(m, spell_immune));
     if broken {
         return 0;
     }
@@ -975,9 +971,7 @@ pub(super) fn desolate_hit(
             .is_some_and(|&kind| desolate_unit(kind))
         || modifiers.get(attacker).is_some_and(|mods| {
             let immune = stats.get(attacker).is_some_and(|stat| stat.spell_immune);
-            mods.active().any(|held| {
-                held.kind.is_break() && !crate::game::modifier_suppressed_by_immunity(held, immune)
-            })
+            crate::game::break_with_immunity(mods, immune)
         })
     {
         return None;

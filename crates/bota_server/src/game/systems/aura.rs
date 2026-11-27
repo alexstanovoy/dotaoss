@@ -292,7 +292,7 @@ impl World {
             .get(target)
             .is_some_and(|on_it| on_it.outranks(&fresh, |held| disabled_in(&self.modifiers, held)));
         if !outranked {
-            self.store_modifier(target, fresh);
+            self.apply_modifier(super::modifiers::ApplyCtx::fixed(target), fresh);
         }
     }
 

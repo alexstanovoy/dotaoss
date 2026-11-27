@@ -259,7 +259,9 @@ impl World {
                     damage: bonus_dmg as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::FLYING.and(ModFlags::FREE_PATHING),
+                flags: ModFlags::FLIES
+                    .and(ModFlags::FLYING_VISION)
+                    .and(ModFlags::FREE_PATHING),
                 stackable: false,
             },
             Some(caster),

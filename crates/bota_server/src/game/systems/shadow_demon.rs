@@ -302,7 +302,7 @@ impl World {
         if self.foes(caster, on) {
             self.put_modifier(on, modifier);
         } else {
-            self.store_modifier(on, modifier);
+            self.apply_modifier(super::modifiers::ApplyCtx::fixed(on), modifier);
         }
         let active = !self.is_debuff_immune(on);
         if active {

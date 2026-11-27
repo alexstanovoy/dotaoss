@@ -3184,3 +3184,17 @@ fn refresher_orb_and_shard_reset_abilities_but_keep_item_and_neutral_cooldowns()
         }
     }
 }
+
+#[test]
+fn giants_ring_paths_over_obstacles_with_ground_vision() {
+    let mut world = duel_world(true, 101);
+    let hero = hero_of(&world, RADIANT);
+    equip(
+        &mut world,
+        hero,
+        "item_giants_ring",
+        "item_enhancement_vital",
+    );
+    assert!(world.pathing_flight(hero));
+    assert!(!world.stats.get(hero).unwrap().flying_vision);
+}

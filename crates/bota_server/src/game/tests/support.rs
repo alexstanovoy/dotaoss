@@ -61,6 +61,7 @@ pub(crate) fn stats() -> Stats {
         pit_blind: false,
         neutral_ward_target: false,
         flies: false,
+        flying_vision: false,
         unobstructed_movement: false,
         tree_walking: false,
         forced_move_immune: false,

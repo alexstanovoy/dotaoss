@@ -759,3 +759,60 @@ fn kraken_shell_counts_player_damage_from_either_team_and_self() {
         );
     }
 }
+
+#[test]
+fn silver_edge_break_disables_kraken_shell_until_immunity_suppresses_it() {
+    use crate::game::Hit;
+
+    let mut fixture = HeroTestFixture::new(HeroId::TIDEHUNTER, 120);
+    set_tide_skills(&mut fixture, 7, 0, 4, 0, 0);
+    fixture.step(1);
+    let lost = |fixture: &mut HeroTestFixture| {
+        let before = fixture.hp(fixture.hero);
+        fixture.world.hits.push_back(Hit {
+            attack: true,
+            spell: false,
+            striker: Some(bota_core::Striker::MeleeHero),
+            ..Hit::spell(
+                Some(fixture.foe),
+                None,
+                fixture.hero,
+                100,
+                DamageKind::Physical,
+                rules::NOMINAL_BP,
+            )
+        });
+        fixture.step(1);
+        (before - fixture.hp(fixture.hero)).to_int()
+    };
+
+    let blocked = lost(&mut fixture);
+    fixture.world.put_modifier(
+        fixture.hero,
+        Modifier::new(
+            ModifierKind::SilverEdgeBreak,
+            Some(fixture.foe),
+            None,
+            Some(60),
+        ),
+    );
+    let broken = lost(&mut fixture);
+    assert!(
+        broken > blocked + 40,
+        "Kraken Shell still blocked with Break"
+    );
+
+    fixture.world.put_modifier(
+        fixture.hero,
+        Modifier::new(
+            ModifierKind::SpellImmunity,
+            Some(fixture.hero),
+            None,
+            Some(60),
+        ),
+    );
+    assert!(
+        (lost(&mut fixture) - blocked).abs() <= 1,
+        "immunity should restore Kraken Shell"
+    );
+}

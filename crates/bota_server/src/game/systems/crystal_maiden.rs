@@ -504,7 +504,7 @@ impl World {
                         breakable: true,
                         ..Modifier::new(kind, Some(cm), inf, Some(r::AURA_LINGER_TICKS))
                     };
-                    self.store_modifier(a, m);
+                    self.apply_modifier(super::modifiers::ApplyCtx::fixed(a), m);
                 }
             }
         }

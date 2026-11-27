@@ -151,36 +151,62 @@ impl StatDelta {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ModFlags(pub u32);
 
+macro_rules! modifier_flags {
+    ($($name:ident = $bit:literal),+ $(,)?) => {
+        impl ModFlags {
+            $(pub const $name: Self = Self(1 << $bit);)+
+        }
+
+        const _: () = assert_distinct_bits(&[$(ModFlags::$name.0),+]);
+    };
+}
+
+const fn assert_distinct_bits(bits: &[u32]) {
+    let mut seen = 0;
+    let mut index = 0;
+    while index < bits.len() {
+        let bit = bits[index];
+        assert!(bit.is_power_of_two());
+        assert!(seen & bit == 0);
+        seen |= bit;
+        index += 1;
+    }
+}
+
+modifier_flags! {
+    STUNNED = 0,
+    ROOTED = 1,
+    SILENCED = 2,
+    MUTED = 3,
+    DISARMED = 4,
+    BROKEN = 5,
+    HEXED = 6,
+    TAUNTED = 7,
+    FEARED = 8,
+    LEASHED = 9,
+    PHASED = 10,
+    UNSLOWABLE = 11,
+    INVULNERABLE = 12,
+    ETHEREAL = 13,
+    DEBUFF_IMMUNE = 14,
+    INVISIBLE = 15,
+    TRUE_STRIKE = 16,
+    FLIES = 17,
+    FREE_PATHING = 18,
+    REVEALED = 19,
+    UNBOUNDED_SPEED = 20,
+    PHYSICAL_IMMUNE = 21,
+    VISIBLE_OUT_OF_WORLD = 22,
+    TREE_WALKING = 23,
+    DAMAGE_IMMUNE = 24,
+    TRUE_SIGHT_IMMUNE = 25,
+    OUT_OF_WORLD = 26,
+    UNTARGETABLE = 27,
+    FLYING_VISION = 28,
+}
+
 impl ModFlags {
     pub const NONE: Self = Self(0);
-    pub const STUNNED: Self = Self(1 << 0);
-    pub const ROOTED: Self = Self(1 << 1);
-    pub const SILENCED: Self = Self(1 << 2);
-    pub const MUTED: Self = Self(1 << 3);
-    pub const DISARMED: Self = Self(1 << 4);
-    pub const BROKEN: Self = Self(1 << 5);
-    pub const HEXED: Self = Self(1 << 6);
-    pub const TAUNTED: Self = Self(1 << 7);
-    pub const FEARED: Self = Self(1 << 8);
-    pub const LEASHED: Self = Self(1 << 9);
-    pub const PHASED: Self = Self(1 << 10);
-    pub const UNSLOWABLE: Self = Self(1 << 11);
-    pub const INVULNERABLE: Self = Self(1 << 12);
-    pub const ETHEREAL: Self = Self(1 << 13);
-    pub const DEBUFF_IMMUNE: Self = Self(1 << 14);
-    pub const INVISIBLE: Self = Self(1 << 15);
-    pub const TRUE_STRIKE: Self = Self(1 << 16);
-    pub const FLYING: Self = Self(1 << 17);
-    pub const FREE_PATHING: Self = Self(1 << 18);
-    pub const REVEALED: Self = Self(1 << 19);
-    pub const UNBOUNDED_SPEED: Self = Self(1 << 20);
-    pub const PHYSICAL_IMMUNE: Self = Self(1 << 21);
-    pub const VISIBLE_OUT_OF_WORLD: Self = Self(1 << 22);
-    pub const TREE_WALKING: Self = Self(1 << 23);
-    pub const DAMAGE_IMMUNE: Self = Self(1 << 24);
-    pub const TRUE_SIGHT_IMMUNE: Self = Self(1 << 25);
-    pub const OUT_OF_WORLD: Self = Self(1 << 26);
-    pub const UNTARGETABLE: Self = Self(1 << 27);
 
     #[must_use]
     pub const fn and(self, other: Self) -> Self {
@@ -1544,7 +1570,7 @@ impl ModifierKind {
     }
 
     /// Whether this modifier applies Break.
-    pub const fn is_break(self) -> bool {
+    pub const fn breaks(self) -> bool {
         match self {
             ModifierKind::Broken
             | ModifierKind::SilverEdgeBreak
@@ -1711,11 +1737,6 @@ impl ModifierKind {
             }
             _ => false,
         }
-    }
-
-    /// Whether wearing this modifier applies Break (disabling passives).
-    pub const fn breaks(self) -> bool {
-        self.is_break()
     }
 
     /// The [`StatusFlags`] bits it sets on whatever wears it.

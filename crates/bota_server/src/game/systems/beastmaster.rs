@@ -865,8 +865,8 @@ impl World {
                 flags: ModFlags::NONE,
                 stackable: false,
             };
-            self.store_modifier(
-                ally,
+            self.apply_modifier(
+                super::modifiers::ApplyCtx::fixed(ally),
                 Modifier {
                     breakable: true,
                     ..Modifier::new(
