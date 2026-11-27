@@ -5,7 +5,7 @@
 //! `modifier_backdoor_protection_active`.
 
 use bota_core::{BackdoorWatch, ModifierKind, kind_def, rules};
-use bota_proto::{Fixed, Team};
+use bota_proto::Fixed;
 
 use crate::engine::Entity;
 use crate::game::{Backdoor, Def, Landed, Modifier, World};
@@ -77,22 +77,15 @@ impl World {
     /// Counts the quiet of every watching structure and mends what protected
     /// structures are owed.
     pub fn tick_backdoor(&mut self) {
-        let creeps: Vec<(bota_proto::Vec2, Team)> = self
-            .entities
-            .iter()
-            .filter(|&entity| {
-                self.kind
-                    .get(entity)
-                    .is_some_and(|k| kind_def(*k).lane_creep)
-                    && self.alive(entity)
-            })
-            .filter_map(|entity| Some((self.transform.get(entity)?.pos, *self.team.get(entity)?)))
-            .collect();
-        let held: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&entity| self.backdoor.get(entity).is_some())
-            .collect();
+        let mut creeps = std::mem::take(&mut self.backdoor_creep_scratch);
+        creeps.extend(self.entities.iter().filter_map(|entity| {
+            let kind = self.kind.get(entity)?;
+            if !kind_def(*kind).lane_creep || !self.alive(entity) {
+                return None;
+            }
+            Some((self.transform.get(entity)?.pos, *self.team.get(entity)?))
+        }));
+        let held = self.snapshot_component(|world| &world.backdoor);
         for &entity in &held {
             let (Some(radius), Some(side), Some(from)) = (
                 self.backdoor_watch(entity),
@@ -113,11 +106,13 @@ impl World {
                 };
             }
         }
+        creeps.clear();
+        self.backdoor_creep_scratch = creeps;
         let heal = Fixed::from_ratio(
             rules::BACKDOOR_HEAL_PER_SECOND,
             rules::TICKS_PER_SECOND as i32,
         );
-        for entity in held {
+        for &entity in &held {
             let holds = self.backdoor_holds(entity);
             let Some(state) = self.backdoor.get_mut(entity) else {
                 continue;
@@ -133,17 +128,14 @@ impl World {
                 pool.hp = (pool.hp + mend).min(max);
             }
         }
+        self.recycle_entity_snapshot(held);
     }
 
     /// Puts the protection on every structure it holds on now, untimed, and
     /// takes it off every one where it has lapsed.
     pub(crate) fn wear_backdoor(&mut self) {
-        let held: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&entity| self.backdoor.get(entity).is_some())
-            .collect();
-        for entity in held {
+        let held = self.snapshot_component(|world| &world.backdoor);
+        for &entity in &held {
             match (self.backdoor_holds(entity), self.backdoor_on(entity)) {
                 (true, false) => {
                     self.put_modifier(
@@ -155,6 +147,7 @@ impl World {
                 _ => {}
             }
         }
+        self.recycle_entity_snapshot(held);
     }
 
     /// Notes the health enemy blows took from protected structures: it is

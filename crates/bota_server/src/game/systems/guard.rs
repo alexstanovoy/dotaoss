@@ -67,12 +67,9 @@ impl World {
         if !self.objectives.has(bota_proto::ObjectiveKind::Outposts) {
             return;
         }
-        let outposts: Vec<(Entity, Team)> = self
-            .entities
-            .iter()
-            .filter_map(|entity| Some((entity, self.outpost.get(entity)?.home)))
-            .collect();
-        for (outpost, home) in outposts {
+        let outposts = self.snapshot_component(|world| &world.outpost);
+        for &outpost in &outposts {
+            let home = self.outpost.get(outpost).expect("snapshotted outpost").home;
             let holds = self.team.get(outpost) == Some(&home)
                 && !self.condition_met(home, &bota_core::OUTPOST_OPENS);
             let worn = self.modifiers.get(outpost).is_some_and(|on_it| {
@@ -89,6 +86,7 @@ impl World {
                 self.take_modifier(outpost, ModifierKind::CaptureGuard, None);
             }
         }
+        self.recycle_entity_snapshot(outposts);
     }
 
     /// Marks every structure the map still guards untouchable.

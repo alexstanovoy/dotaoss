@@ -632,6 +632,7 @@ world_tables! {
         /// The walked route of every lane, by team then lane, on the ground as
         /// it stood when laid. None since the ground last changed.
         pub lane_routes: Option<[[Vec<bota_proto::Vec2>; 3]; 2]> = None;
+        pub(super) backdoor_creep_scratch: Vec<(Vec2, Team)> = Vec::new();
         /// Reused stable entity snapshot for systems that mutate other world tables.
         pub(super) entity_scratch: crate::game::carriers::EntityScratch = crate::game::carriers::EntityScratch::new();
         pub(super) carriers: crate::game::carriers::CarrierIndex = crate::game::carriers::CarrierIndex::new();
@@ -707,6 +708,21 @@ impl World {
         if self.backwards {
             entities.reverse();
         }
+        entities
+    }
+
+    /// Takes a reusable snapshot of the live entities with this component, in slot order.
+    pub(super) fn snapshot_component<T>(
+        &mut self,
+        table: impl FnOnce(&Self) -> &Table<T>,
+    ) -> Vec<Entity> {
+        let mut entities = self.entity_scratch.take();
+        entities.extend(
+            table(self)
+                .iter()
+                .map(|(entity, _)| entity)
+                .filter(|&entity| self.entities.contains(entity)),
+        );
         entities
     }
 

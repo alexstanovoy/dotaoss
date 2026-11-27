@@ -109,7 +109,11 @@ impl World {
         entities: &[Entity],
         expired: &mut GearExpirations,
     ) {
-        let at_shop = self.at_any_shop(entity);
+        let Some(bag) = self.inventory.get(entity) else {
+            return;
+        };
+        let mut stacks = bag.slots.iter().chain(&bag.town_portal).flatten();
+        let at_shop = stacks.any(|stack| stack.mute > 0) && self.at_any_shop(entity);
         let half_rate_tick = (self.tick & 1) == 0;
         let hero = self.kind.get(entity) == Some(&UnitKind::Hero);
         let real_hero = self.is_real_hero(entity);
