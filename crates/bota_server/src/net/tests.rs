@@ -1345,3 +1345,121 @@ fn a_websocket_stranger_answering_control_pings_still_needs_hello() {
     }
     panic!("control replies kept a connection that never sent Hello");
 }
+
+fn join_lockstep_seat(
+    addr: std::net::SocketAddr,
+    expected: SlotId,
+    key: Option<bota_proto::SeatKey>,
+) -> TestClient {
+    let mut client = TestClient::connect(addr);
+    client.hello(Role::Bot, key);
+    assert_eq!(client.welcome(), Some(expected));
+    client.send(&ClientMsg::PickHero {
+        hero: HeroId::SHADOW_FIEND,
+    });
+    client.send(&ClientMsg::SetReady(true));
+    client
+}
+
+#[test]
+fn lockstep_future_ack_cannot_bypass_pacing_or_persist_across_reconnect() {
+    use bota_proto::SeatKey;
+
+    let keys = [SeatKey([0x41; 32]), SeatKey([0x42; 32])];
+    let mut opts = realtime(81);
+    opts.mode = bota_proto::TickMode::Lockstep;
+    opts.ack_timeout_ticks = 600;
+    let addr = start_server(opts);
+
+    let mut c1 = join_lockstep_seat(addr, SlotId(0), Some(keys[0]));
+    let mut c2 = join_lockstep_seat(addr, SlotId(1), Some(keys[1]));
+    c1.match_start();
+    c2.match_start();
+    assert_eq!(c1.recv_until(snapshot).tick, 1);
+    assert_eq!(c2.recv_until(snapshot).tick, 1);
+
+    c1.send(&ClientMsg::Ack { tick: u32::MAX });
+    c1.send(&ClientMsg::Say(Line {
+        to: Audience::All,
+        body: Body::Text("b1".into()),
+    }));
+    while !matches!(c1.recv(), ServerMsg::Heard(h) if h.line.body == Body::Text("b1".into())) {}
+    c2.send(&ClientMsg::Ack { tick: 1 });
+    c2.send(&ClientMsg::Say(Line {
+        to: Audience::All,
+        body: Body::Text("b2".into()),
+    }));
+    let mut saw_tick_2 = false;
+    loop {
+        match c2.recv() {
+            ServerMsg::Snapshot { view } if view.tick >= 2 => saw_tick_2 = true,
+            ServerMsg::Heard(h) if h.line.body == Body::Text("b2".into()) => break,
+            _ => {}
+        }
+    }
+    assert!(!saw_tick_2, "future Ack must not advance lockstep");
+
+    c1.send(&ClientMsg::Ack { tick: 1 });
+    assert_eq!(c1.recv_until(snapshot).tick, 2);
+    assert_eq!(c2.recv_until(snapshot).tick, 2);
+
+    // Disconnect seat 0, advance to tick 3, then reconnect seat 0 at tick 3.
+    drop(c1);
+    c2.send(&ClientMsg::Ack { tick: 2 });
+    assert_eq!(c2.recv_until(snapshot).tick, 3);
+
+    let mut rejoined = TestClient::connect(addr);
+    rejoined.hello(Role::Bot, Some(keys[0]));
+    assert_eq!(rejoined.welcome(), Some(SlotId(0)));
+    rejoined.match_start();
+    c2.send(&ClientMsg::Ack { tick: 3 });
+    assert_eq!(rejoined.recv_until(snapshot).tick, 4);
+    assert_eq!(c2.recv_until(snapshot).tick, 4);
+    rejoined.send(&ClientMsg::Ack { tick: u32::MAX });
+    rejoined.send(&ClientMsg::Ack { tick: 4 });
+    c2.send(&ClientMsg::Ack { tick: 4 });
+    assert_eq!(rejoined.recv_until(snapshot).tick, 5);
+}
+
+#[test]
+fn mid_match_catalogue_mismatch_preserves_seat_role_and_disconnect_pause_lock() {
+    let mut opts = realtime(82);
+    opts.players = 3;
+    opts.mode = bota_proto::TickMode::Lockstep;
+    opts.ack_timeout_ticks = 600;
+    opts.spectators = Spectators::Open;
+    let addr = start_server(opts);
+
+    let mut clients: Vec<_> = (0..3u8)
+        .map(|i| join_lockstep_seat(addr, SlotId(i), None))
+        .collect();
+    for client in &mut clients {
+        client.match_start();
+        assert_eq!(client.recv_until(snapshot).tick, 1);
+    }
+
+    clients[0].send(&ClientMsg::Catalogue(bota_proto::CataloguePrefix {
+        items: 0,
+        digest: 0,
+    }));
+    assert_eq!(clients[0].refusal(), RejectReason::CatalogueMismatch);
+
+    clients[2].send(&ClientMsg::Pause);
+    let pause = clients[2].recv_until(|msg| match msg {
+        ServerMsg::PauseChanged { pause, .. } => Some(pause),
+        _ => None,
+    });
+    assert!(
+        pause.unpause_locked_ticks > 0,
+        "mid-match catalogue eviction must preserve seat.role so disconnect pause lock holds"
+    );
+
+    let mut watcher = TestClient::connect(addr);
+    watcher.hello(Role::Spectator, None);
+    assert_eq!(watcher.welcome(), None);
+    let seat0 = watcher.recv_until(|msg| match msg {
+        ServerMsg::SeatIdentity(identity) if identity.slot == SlotId(0) => Some(identity),
+        _ => None,
+    });
+    assert!(seat0.bot);
+}

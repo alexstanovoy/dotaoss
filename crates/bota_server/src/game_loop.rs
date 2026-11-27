@@ -724,12 +724,64 @@ struct Server {
     replay: ReplayWriter,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct SeatAck {
+    last_sent: u32,
+    acked: u32,
+}
+
+/// Tracks the latest snapshot tick emitted to and acknowledged by each seat.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct AckLedger {
+    seats: Vec<SeatAck>,
+}
+
+impl AckLedger {
+    fn new(seats: usize) -> Self {
+        Self {
+            seats: vec![SeatAck::default(); seats],
+        }
+    }
+
+    fn note_sent(&mut self, slot: SlotId, tick: u32) {
+        if let Some(entry) = self.seats.get_mut(usize::from(slot.0)) {
+            entry.last_sent = entry.last_sent.max(tick);
+        }
+    }
+
+    /// Accepts an acknowledgement only up to the latest tick emitted to this seat.
+    fn record(&mut self, slot: SlotId, tick: u32) -> bool {
+        let Some(entry) = self.seats.get_mut(usize::from(slot.0)) else {
+            return false;
+        };
+        if tick > entry.last_sent {
+            return false;
+        }
+        entry.acked = entry.acked.max(tick);
+        true
+    }
+
+    /// Resets a reconnecting seat so it acknowledges from the next emitted tick.
+    fn reset_on_reconnect(&mut self, slot: SlotId, world_tick: u32) {
+        if let Some(entry) = self.seats.get_mut(usize::from(slot.0)) {
+            entry.last_sent = world_tick;
+            entry.acked = world_tick;
+        }
+    }
+
+    fn acked(&self, slot: SlotId) -> u32 {
+        self.seats
+            .get(usize::from(slot.0))
+            .map_or(0, |entry| entry.acked)
+    }
+}
+
 /// What the seats sent during the match.
 struct Inbox {
     /// The valid orders of each seat on their way.
     line: DelayLine,
-    /// The latest tick each seat acknowledged, indexed by slot.
-    acked: Vec<u32>,
+    /// The latest snapshot tick sent to and acknowledged by each seat.
+    acks: AckLedger,
     /// What each side calls the entities it is told of.
     handles: Handles,
     /// Seats held at match start: the cohort used to decide a team forfeit. A later
@@ -742,6 +794,7 @@ struct Inbox {
 struct Told<'a> {
     line: &'a DelayLine,
     handles: &'a mut Handles,
+    acks: &'a mut AckLedger,
     events: &'a [Event],
     taken: &'a [SlotOrder],
 }
@@ -875,25 +928,38 @@ impl Server {
         self.parting.retain(|c| c.id != id);
         // A connection already refused or dropped was told of then; one that
         // never said hello is nobody's business.
-        if self.conn(id).is_some() {
-            let slot = self.roster.seat_of(id).map(|s| s.slot);
-            let stranger = !self.greeted(id);
-            let told = self.told.take(id);
-            if in_match {
-                self.roster.disconnect(id);
-            } else {
-                self.roster.release(id);
-            }
-            if broken {
-                self.lose_conn(id);
-            } else {
-                self.let_go(id, stranger);
-            }
-            if let Some(told) = told {
-                self.tell_departure(told, slot, in_match);
-            }
-        }
+        self.evict_peer_conn(id, in_match, broken);
         None
+    }
+
+    /// Evicts a peer gracefully using phase-aware roster teardown.
+    fn evict_peer(&mut self, id: PlayerId, in_match: bool) {
+        self.evict_peer_conn(id, in_match, false);
+    }
+
+    /// Canonical phase-aware peer teardown: mid-match preserves seat identity
+    /// (`role`, `name`, `claim`) via [`Roster::disconnect`], while lobby
+    /// eviction reopens the seat via [`Roster::release`].
+    fn evict_peer_conn(&mut self, id: PlayerId, in_match: bool, broken: bool) {
+        if self.conn(id).is_none() {
+            return;
+        }
+        let slot = self.roster.seat_of(id).map(|seat| seat.slot);
+        let stranger = !self.greeted(id);
+        let told = self.told.take(id);
+        if in_match {
+            self.roster.disconnect(id);
+        } else {
+            self.roster.release(id);
+        }
+        if broken {
+            self.lose_conn(id);
+        } else {
+            self.let_go(id, stranger);
+        }
+        if let Some(told) = told {
+            self.tell_departure(told, slot, in_match);
+        }
     }
 
     fn hello_deadline(&self) -> Duration {
@@ -1073,6 +1139,9 @@ impl Server {
     /// whose items differ from this server's, or one that holds fewer than the
     /// match under way (`playing`) plays with, is refused and closed.
     fn hear_catalogue(&mut self, id: PlayerId, told: CataloguePrefix, playing: Option<Catalogue>) {
+        if !self.greeted(id) {
+            return;
+        }
         let held = Catalogue::agreeing(told)
             .filter(|held| playing.is_none_or(|playing| held.items() >= playing.items()));
         let Some(held) = held else {
@@ -1085,20 +1154,14 @@ impl Server {
                     reason: RejectReason::CatalogueMismatch,
                 });
             }
-            // The seat it took at its hello opens again; in the lobby its
-            // claim goes too, mid-match the seat waits for its own comeback.
-            let slot = self.roster.seat_of(id).map(|seat| seat.slot);
-            let told = self.told.take(id);
+            // In the lobby the seat and its claim reopen; mid-match the seat
+            // stays disconnected so identity and disconnect-pause rules hold.
             if playing.is_none()
                 && let Some(seat) = self.roster.seat_of_mut(id)
             {
                 seat.claim = None;
             }
-            self.roster.release(id);
-            self.drop_conn(id);
-            if let Some(told) = told {
-                self.tell_departure(told, slot, playing.is_some());
-            }
+            self.evict_peer(id, playing.is_some());
             return;
         };
         let Some(seat) = self.roster.seat_of_mut(id) else {
@@ -1836,7 +1899,7 @@ impl Server {
         let mut inbox = Inbox {
             line: DelayLine::new(cfg, &self.opts.order_delays)
                 .expect("check_opts checked the order delays"),
-            acked: vec![0; self.roster.seats.len()],
+            acks: AckLedger::new(self.roster.seats.len()),
             pause: Default::default(),
             handles: Handles::new(cfg, world),
             seated: self
@@ -1923,6 +1986,7 @@ impl Server {
             let told = Told {
                 line: &inbox.line,
                 handles: &mut inbox.handles,
+                acks: &mut inbox.acks,
                 events: &events,
                 taken: &taken,
             };
@@ -2158,6 +2222,7 @@ impl Server {
         let Told {
             line,
             handles,
+            acks,
             events,
             taken,
         } = told;
@@ -2192,6 +2257,7 @@ impl Server {
             (&full_frame, &open_full_frame, &full_events),
             &sides,
             handles,
+            acks,
             taken,
         );
         if !events.is_empty() {
@@ -2204,23 +2270,13 @@ impl Server {
             }));
         }
         self.delayed.as_ref()?;
-        // Late spectators are open spectators: strip `delay.settled` as live open spectators do.
-        let [
-            (_, _, radiant_events, radiant_open_frame),
-            (_, _, dire_events, dire_open_frame),
-        ] = sides;
-        Some(HeldTick {
-            tick: world.tick,
-            frames: [open_full_frame, radiant_open_frame, dire_open_frame],
-            events: [full_events, radiant_events, dire_events],
-            catchup: [
-                world.neutral_crafting_catchup_events(None),
-                world.neutral_crafting_catchup_events(Some(Team::Radiant)),
-                world.neutral_crafting_catchup_events(Some(Team::Dire)),
-            ],
-            orders: taken.to_vec(),
-            heard: Vec::new(),
-        })
+        Some(build_held_tick(
+            world,
+            open_full_frame,
+            full_events,
+            sides,
+            taken,
+        ))
     }
 
     fn send_live_ticks(
@@ -2233,6 +2289,7 @@ impl Server {
         ),
         sides: &[SideProjection; 2],
         handles: &mut Handles,
+        acks: &mut AckLedger,
         taken: &[SlotOrder],
     ) {
         let watching = |id: PlayerId| {
@@ -2245,18 +2302,16 @@ impl Server {
             let Some((eyes, viewing)) = self.sight_of(conn.id) else {
                 continue;
             };
+            let seat = self.roster.seat_of(conn.id);
             let side = sides.iter().find(|(team, ..)| Some(*team) == viewing);
-            let open = self.roster.seat_of(conn.id).is_none() && !locked(conn.id);
+            let open = seat.is_none() && !locked(conn.id);
             let (frame, told) = match side {
                 Some((_, frame, told, open_frame)) => {
                     (if open { open_frame } else { frame }, told.as_slice())
                 }
                 None => (if open { open_full_frame } else { full_frame }, full_events),
             };
-            let needs_sync = self
-                .roster
-                .seat_of(conn.id)
-                .is_some_and(|seat| seat.needs_neutral_sync)
+            let needs_sync = seat.is_some_and(|seat| seat.needs_neutral_sync)
                 || self
                     .spectators
                     .iter()
@@ -2273,6 +2328,9 @@ impl Server {
                     synced_peers.push(conn.id);
                 } else {
                     conn.send_tick(frame.clone(), world.tick, told.to_vec());
+                }
+                if let Some(seat) = seat {
+                    acks.note_sent(seat.slot, world.tick);
                 }
             }
             if let (Some(eyes), Some(team)) = (eyes.filter(|_| locked(conn.id)), viewing) {
@@ -2417,7 +2475,7 @@ impl Server {
             }
             if inbox.pause.active.is_none()
                 && self.opts.mode == TickMode::Lockstep
-                && self.all_acked(world.tick, &inbox.acked)
+                && self.all_acked(world.tick, &inbox.acks)
             {
                 return None;
             }
@@ -2517,8 +2575,7 @@ impl Server {
             }
             ClientMsg::Ack { tick } => {
                 if let Some(seat) = self.roster.seat_of(id) {
-                    let i = usize::from(seat.slot.0);
-                    inbox.acked[i] = inbox.acked[i].max(tick);
+                    let _ = inbox.acks.record(seat.slot, tick);
                 }
             }
             ClientMsg::ViewAs { seat } => {
@@ -2596,10 +2653,11 @@ impl Server {
         }
         if let Some(seat) = self.roster.seat_of_mut(id) {
             seat.needs_neutral_sync = true;
+            let slot = seat.slot;
+            let identity = seat.identity();
             // The joining seat can acknowledge from the next simulation tick.
-            let acknowledged = &mut inbox.acked[usize::from(seat.slot.0)];
-            *acknowledged = (*acknowledged).max(world.tick);
-            replay.record(&ReplayRecord::Msg(ServerMsg::SeatIdentity(seat.identity())));
+            inbox.acks.reset_on_reconnect(slot, world.tick);
+            replay.record(&ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)));
         }
         if let Some(active) = &inbox.pause.active
             && self.watches_pause(id)
@@ -2627,10 +2685,36 @@ impl Server {
     }
 
     /// Whether every connected seat still playing has acknowledged this tick.
-    fn all_acked(&self, tick: u32, acked: &[u32]) -> bool {
+    fn all_acked(&self, tick: u32, acks: &AckLedger) -> bool {
         self.remaining_seats()
             .filter(|s| s.player.is_some())
-            .all(|s| acked[usize::from(s.slot.0)] >= tick)
+            .all(|s| acks.acked(s.slot) >= tick)
+    }
+}
+
+/// Builds a delayed-spectator tick record with open-spectator snapshots.
+fn build_held_tick(
+    world: &World,
+    open_full_frame: Option<Vec<u8>>,
+    full_events: Vec<bota_proto::EventKind>,
+    sides: [SideProjection; 2],
+    taken: &[SlotOrder],
+) -> HeldTick {
+    let [
+        (_, _, radiant_events, radiant_open_frame),
+        (_, _, dire_events, dire_open_frame),
+    ] = sides;
+    HeldTick {
+        tick: world.tick,
+        frames: [open_full_frame, radiant_open_frame, dire_open_frame],
+        events: [full_events, radiant_events, dire_events],
+        catchup: [
+            world.neutral_crafting_catchup_events(None),
+            world.neutral_crafting_catchup_events(Some(Team::Radiant)),
+            world.neutral_crafting_catchup_events(Some(Team::Dire)),
+        ],
+        orders: taken.to_vec(),
+        heard: Vec::new(),
     }
 }
 
@@ -2794,5 +2878,34 @@ mod tests {
         let b = draw_secrets(None, Some(42)).expect("os randomness");
         assert_eq!((a.match_id, b.match_id), (42, 42));
         assert_ne!(a.master_key, b.master_key);
+    }
+
+    #[test]
+    fn ack_ledger_rejects_future_ticks_and_resets_cleanly_on_reconnect() {
+        use super::AckLedger;
+        use bota_proto::SlotId;
+
+        let slot = SlotId(0);
+        let mut ledger = AckLedger::new(2);
+        assert_eq!(ledger.acked(slot), 0);
+        assert!(!ledger.record(slot, u32::MAX));
+        assert!(!ledger.record(slot, 1));
+        assert_eq!(ledger.acked(slot), 0);
+
+        ledger.note_sent(slot, 1);
+        assert!(!ledger.record(slot, 2));
+        assert!(ledger.record(slot, 1));
+        assert_eq!(ledger.acked(slot), 1);
+
+        ledger.note_sent(slot, 5);
+        assert!(ledger.record(slot, 5));
+        assert_eq!(ledger.acked(slot), 5);
+        ledger.reset_on_reconnect(slot, 3);
+        assert_eq!(ledger.acked(slot), 3);
+        assert!(!ledger.record(slot, 4));
+        assert!(!ledger.record(slot, u32::MAX));
+        ledger.note_sent(slot, 4);
+        assert!(ledger.record(slot, 4));
+        assert_eq!(ledger.acked(slot), 4);
     }
 }
