@@ -51,82 +51,81 @@ pub struct MissileCx<'a> {
 /// A missile whose target has fallen is given up in the air. One that
 /// arrives thrown up at higher ground says so on its blow, whose target
 /// evades it with the uphill miss besides its own evasion.
-pub fn missile_system(cx: MissileCx<'_>) {
-    let MissileCx {
-        entities,
-        projectile,
-        transform,
-        team,
-        visibility,
-        health,
-        stats,
-        kind,
-        ground,
-        hits,
-        orphans,
-        distortion_fields,
-    } = cx;
-    for missile in entities.iter().collect::<Vec<_>>() {
-        let Some(shot) = projectile.get(missile).cloned() else {
+pub fn missile_system(mut cx: MissileCx<'_>) {
+    // Flight can remove its current missile. It never adds a projectile,
+    // so the table's starting slot bound preserves the original visit order.
+    for index in 0..cx.projectile.slot_bound() {
+        let Some(missile) = cx.entities.at_slot(crate::engine::Index(index as u32)) else {
             continue;
         };
-        // A Physical attack's missile does not reach an ethereal target, however far it has flown
-        // (Dota 6.87: "Ethereal now blocks in-flight attack projectiles fully"). Magical attack
-        // projectiles (Muerta's Supernatural / Pierce the Veil) pass through ethereal immunity.
-        let attack_blocked = shot.striker.is_some()
-            && shot.kind == DamageKind::Physical
-            && stats.get(shot.target).is_some_and(|stats| stats.ethereal);
-        let standing = health
-            .get(shot.target)
-            .is_some_and(|health| health.hp > Fixed::ZERO)
-            && !attack_blocked;
-        let to = transform.get(shot.target).map(|t| t.pos);
-        let (true, Some(to)) = (standing, to) else {
-            let fallen = !attack_blocked
-                && health
-                    .get(shot.target)
-                    .is_none_or(|health| health.hp <= Fixed::ZERO);
-            if fallen
-                && shot.riders != crate::game::Riders::NONE
-                && let Some(source) = shot.source
-            {
-                orphans.push(crate::game::Orphan {
-                    source,
-                    target: shot.target,
-                    at: to.unwrap_or(transform.get(missile).map_or(Vec2::ZERO, |at| at.pos)),
-                    riders: shot.riders,
-                });
-            }
-            give_up(missile, entities, projectile, transform, team, visibility);
-            continue;
-        };
-        let Some(at) = transform.get_mut(missile) else {
-            continue;
-        };
-        let mut speed = shot.speed;
-        if shot.striker.is_some()
-            && kind.get(shot.target) == Some(&UnitKind::Hero)
-            && let Some(field) = distortion_fields.iter().find(|field| {
-                team.get(shot.target) == Some(&field.team)
-                    && team.get(missile).is_some_and(|side| *side != field.team)
-                    && to.within(field.center, field.ally_radius)
-                    && at.pos.within(to, field.target_radius)
-            })
-        {
-            speed = Fixed {
-                raw: (i64::from(speed.raw) * i64::from(field.speed_pct) / 100) as i32,
-            };
+        if let Some(shot) = cx.projectile.get(missile).cloned() {
+            step_missile(&mut cx, missile, shot);
         }
-        let next = move_towards(at.pos, to, per_tick(speed));
-        at.pos = next;
-        at.facing = facing_towards(next, to);
-        if next != to {
-            continue;
-        }
-        let uphill = !shot.pierces && thrown_uphill(&shot, to, stats, ground);
-        land(&shot, uphill, team.get(missile).copied(), hits);
-        give_up(missile, entities, projectile, transform, team, visibility);
     }
+}
+
+fn step_missile(cx: &mut MissileCx<'_>, missile: Entity, shot: Projectile) {
+    // A Physical attack's missile does not reach an ethereal target, however far it has flown
+    // (Dota 6.87: "Ethereal now blocks in-flight attack projectiles fully"). Magical attack
+    // projectiles (Muerta's Supernatural / Pierce the Veil) pass through ethereal immunity.
+    let attack_blocked = shot.striker.is_some()
+        && shot.kind == DamageKind::Physical
+        && cx
+            .stats
+            .get(shot.target)
+            .is_some_and(|stats| stats.ethereal);
+    let standing = cx
+        .health
+        .get(shot.target)
+        .is_some_and(|health| health.hp > Fixed::ZERO)
+        && !attack_blocked;
+    let to = cx.transform.get(shot.target).map(|t| t.pos);
+    let (true, Some(to)) = (standing, to) else {
+        let fallen = !attack_blocked
+            && cx
+                .health
+                .get(shot.target)
+                .is_none_or(|health| health.hp <= Fixed::ZERO);
+        if fallen
+            && shot.riders != crate::game::Riders::NONE
+            && let Some(source) = shot.source
+        {
+            cx.orphans.push(crate::game::Orphan {
+                source,
+                target: shot.target,
+                at: to.unwrap_or(cx.transform.get(missile).map_or(Vec2::ZERO, |at| at.pos)),
+                riders: shot.riders,
+            });
+        }
+        give_up(cx, missile);
+        return;
+    };
+    let Some(at) = cx.transform.get_mut(missile) else {
+        return;
+    };
+    let mut speed = shot.speed;
+    if shot.striker.is_some()
+        && cx.kind.get(shot.target) == Some(&UnitKind::Hero)
+        && let Some(field) = cx.distortion_fields.iter().find(|field| {
+            cx.team.get(shot.target) == Some(&field.team)
+                && cx.team.get(missile).is_some_and(|side| *side != field.team)
+                && to.within(field.center, field.ally_radius)
+                && at.pos.within(to, field.target_radius)
+        })
+    {
+        speed = Fixed {
+            raw: (i64::from(speed.raw) * i64::from(field.speed_pct) / 100) as i32,
+        };
+    }
+    let next = move_towards(at.pos, to, per_tick(speed));
+    at.pos = next;
+    at.facing = facing_towards(next, to);
+    if next != to {
+        return;
+    }
+    let uphill = !shot.pierces && thrown_uphill(&shot, to, cx.stats, cx.ground);
+    land(&shot, uphill, cx.team.get(missile).copied(), cx.hits);
+    give_up(cx, missile);
 }
 
 /// Lays the blows a missile that arrived deals: its own, and the magical
@@ -209,15 +208,13 @@ fn thrown_uphill(
 }
 
 /// Takes a missile out of the air and out of the world.
-fn give_up(
-    missile: Entity,
-    entities: &mut EntityAllocator,
-    projectile: &mut Table<Projectile>,
-    transform: &mut Table<Transform>,
-    team: &mut Table<Team>,
-    visibility: &mut Table<Visibility>,
-) {
+fn give_up(cx: &mut MissileCx<'_>, missile: Entity) {
     crate::game::free_missile_after_teardown(
-        missile, entities, projectile, transform, team, visibility,
+        missile,
+        cx.entities,
+        cx.projectile,
+        cx.transform,
+        cx.team,
+        cx.visibility,
     );
 }

@@ -211,6 +211,11 @@ impl<T> Table<T> {
         self.get(entity).is_some()
     }
 
+    /// Exclusive upper bound for a slot-ordered pass that removes rows.
+    pub(crate) fn slot_bound(&self) -> usize {
+        self.slots.len()
+    }
+
     /// Stored components in slot order. Callers that keep components after
     /// despawn must check that the entity is still live.
     pub fn iter(&self) -> impl Iterator<Item = (Entity, &T)> {
