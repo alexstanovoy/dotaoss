@@ -819,9 +819,13 @@ impl World {
             return Some(unit);
         }
         // The sheet first, so that nothing it copies from the hero escapes
-        // what is kept from the other side below.
+        // what is kept from the other side below. Only a hero the viewer
+        // sees lends its sheet: one in the fog would tell, through its
+        // illusion, what it learns, spends and buys there; the illusion
+        // shows its own sheet, copied from the hero when it was made.
         let shown = self.shows_as(entity);
         if shown != entity
+            && viewer.is_some_and(|team| self.shows(team, shown))
             && let Some(hero) = self.project_unit(viewer, shown, None, scratch)
         {
             unit.action_phase = self.worn_attack_phase(entity, shown, unit.action_phase);

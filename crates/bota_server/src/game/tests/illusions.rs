@@ -517,3 +517,107 @@ fn stepped_illusion_progress_rate_matches_the_worn_hero_sheet() {
         assert!(observed > 0, "exercise real backswing progression");
     }
 }
+
+/// A face-off whose radiant hero has an illusion standing in the dire side's
+/// sight while the hero itself went home into the fog, a tick on: the world,
+/// the hero and its illusion.
+fn an_illusion_in_sight_of_a_hero_in_the_fog() -> (World, Entity, Entity) {
+    let mut cfg = mid_config();
+    cfg.cheats = true;
+    let (mut local, hero, at) = face_off(&cfg);
+    let illusion = stand_in_illusion(local.world_mut(), hero, at + Vec2::from_ints(150, 0));
+    let home = bota_core::fountain_pos(local.world().map, Team::Radiant);
+    let mut world = local.world().clone();
+    world.cheat(
+        SlotId(0),
+        Some(hero),
+        Cheat::Teleport { at: home },
+        &mut Vec::new(),
+    );
+    world.step();
+    assert!(
+        world.shows(Team::Dire, illusion),
+        "the illusion stays in sight"
+    );
+    assert!(!world.shows(Team::Dire, hero), "the hero is in the fog");
+    (world, hero, illusion)
+}
+
+/// What a hero does, in the fog or not: ten levels, every ability raised, the
+/// Scepter's Blessing, and its mana spent.
+fn grow(world: &mut World, hero: Entity) {
+    let mut events = Vec::new();
+    let needed = rules::XP_THRESHOLDS[9] - world.seats[0].xp;
+    world.grant_xp(0, needed, &mut events);
+    for cheat in [Cheat::MaxAbilities, Cheat::ToggleUpgrade { scepter: true }] {
+        world.cheat(SlotId(0), Some(hero), cheat, &mut events);
+    }
+    world.settle();
+    world.mana.get_mut(hero).expect("a mana pool").mana = Fixed::ZERO;
+}
+
+fn worn(world: &World, team: Team, unit: Entity) -> bota_proto::UnitView {
+    world
+        .view(team)
+        .unit(crate::game::wire_id(unit))
+        .cloned()
+        .expect("the unit is in the view")
+}
+
+#[test]
+fn a_visible_illusion_tells_the_other_side_nothing_its_hero_does_in_the_fog() {
+    let (mut quiet, hero, illusion) = an_illusion_in_sight_of_a_hero_in_the_fog();
+    let mut busy = quiet.clone();
+    grow(&mut busy, hero);
+    for world in [&mut quiet, &mut busy] {
+        for _ in 0..3 {
+            world.step();
+        }
+    }
+    let grown = worn(&busy, Team::Radiant, hero);
+    let still = worn(&quiet, Team::Radiant, hero);
+    assert!(grown.level > still.level, "the hero did grow");
+    assert!(grown.mana < still.mana, "and spent its mana");
+    assert_ne!(grown.abilities, still.abilities, "and raised its abilities");
+    assert!(!busy.shows(Team::Dire, hero) && busy.shows(Team::Dire, illusion));
+    assert_eq!(
+        worn(&busy, Team::Dire, illusion),
+        worn(&quiet, Team::Dire, illusion),
+        "the dire side's view of the illusion is the same either way"
+    );
+}
+
+#[test]
+fn an_illusion_beside_its_seen_hero_wears_the_live_sheet_and_its_side_sees_its_own() {
+    let mut cfg = mid_config();
+    cfg.cheats = true;
+    let (mut local, hero, at) = face_off(&cfg);
+    let illusion = stand_in_illusion(local.world_mut(), hero, at + Vec2::from_ints(150, 0));
+    let mut world = local.world().clone();
+    grow(&mut world, hero);
+    world.step();
+    assert!(world.shows(Team::Dire, hero) && world.shows(Team::Dire, illusion));
+    let hero_seen = worn(&world, Team::Dire, hero);
+    let illusion_seen = worn(&world, Team::Dire, illusion);
+    assert_eq!(illusion_seen.level, hero_seen.level, "a seen hero's level");
+    assert_eq!(illusion_seen.max_mana, hero_seen.max_mana);
+    assert_eq!(illusion_seen.attributes, hero_seen.attributes);
+    assert_eq!(
+        illusion_seen
+            .abilities
+            .iter()
+            .map(|a| (a.id, a.level))
+            .collect::<Vec<_>>(),
+        hero_seen
+            .abilities
+            .iter()
+            .map(|a| (a.id, a.level))
+            .collect::<Vec<_>>(),
+        "and its abilities, as it holds them on this tick"
+    );
+    let own = worn(&world, Team::Radiant, illusion);
+    assert!(
+        own.level < worn(&world, Team::Radiant, hero).level,
+        "its own side sees the illusion as it was made"
+    );
+}
