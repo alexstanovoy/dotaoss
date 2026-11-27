@@ -711,16 +711,18 @@ impl World {
     }
 
     /// Captures positions before forced movement, walking, and body separation.
-    pub(crate) fn disruptor_barrier_starts(&self) -> Vec<(Entity, Vec2)> {
+    pub(crate) fn disruptor_barrier_starts(&self, starts: &mut Vec<(Entity, Vec2)>) {
+        starts.clear();
         if !self.disruptor.fields.iter().any(|f| f.formation_left == 0)
             && !self.disruptor.fences.iter().any(|f| f.formation_left == 0)
         {
-            return Vec::new();
+            return;
         }
-        self.entities
-            .iter()
-            .filter_map(|unit| self.pos(unit).map(|pos| (unit, pos)))
-            .collect()
+        starts.extend(
+            self.entities
+                .iter()
+                .filter_map(|unit| self.pos(unit).map(|pos| (unit, pos))),
+        );
     }
 
     pub(crate) fn enforce_disruptor_barriers(&mut self, starts: &[(Entity, Vec2)]) {

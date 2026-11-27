@@ -9,7 +9,7 @@ use bota_proto::{Angle, Fixed, Target, Team, Vec2};
 
 use crate::game::{
     ActionPhase, ActionState, Blocked, Entity, LocalAsk, LocalScratch, Obstacles, Plan, Planner,
-    Route, Trace, UnitOrder, World, plan_local, plan_radius,
+    Route, Trace, UnitOrder, World, plan_local_into, plan_radius,
 };
 
 use crate::profile::Phase;
@@ -423,7 +423,11 @@ impl World {
     /// calls this, and the walk is laid again from where it now stands.
     pub fn forget_walk(&mut self, entity: Entity) {
         if let Some(route) = self.route.get_mut(entity) {
-            *route = Route::none();
+            route.corners.clear();
+            route.round.clear();
+            route.goal = None;
+            route.end = Vec2::ZERO;
+            route.done = false;
         }
         if let Some(plan) = self.plan.get_mut(entity) {
             plan.clear();
@@ -584,33 +588,19 @@ impl World {
         // the walker stands and waits on it, and only then slides along it
         // or lays its way round it ([`World::wait_on`]). One that waits on
         // the walker in turn is not waited on: neither would ever move.
-        if let Some((body, centre, _)) = self.stood_in_the_way(entity, from, next, collision)
+        let hit = self.stood_in_the_way(entity, from, next, collision);
+        if let Some((body, centre, _)) = hit
             && within_cone(from, next, centre, rules::UNIT_BLOCKED_COS_PERMILLE)
             && !self.waits_on(body, entity)
             && self.wait_on(entity, body)
         {
             return false;
         }
-        // Slid along one body into another, it slides along that one too,
-        // and so on; met by one it slid along already, it is wedged.
-        let mut met: Vec<Entity> = Vec::new();
-        let mut to = Some(next);
-        while let Some(step) = to
-            && let Some((body, centre, reach)) =
-                self.stood_in_the_way(entity, from, step, collision)
-        {
-            if met.contains(&body) {
-                to = None;
-                break;
-            }
-            met.push(body);
-            to = slide_along(from, step, centre, reach);
-        }
+        let mut met = std::mem::take(&mut self.slide_scratch);
+        let to = self.slide_step(leg, next, hit, &mut met);
+        self.slide_scratch = met;
         let Some(to) = to.filter(|to| {
             *to != from
-                && self
-                    .stood_in_the_way(entity, from, *to, collision)
-                    .is_none()
                 && self
                     .walking_obstacles(entity, &[])
                     .clear(from, *to, collision)
@@ -622,6 +612,27 @@ impl World {
         }
         self.step_heading(entity, from, next, to);
         true
+    }
+
+    /// Slid along one body into another, the walker slides along that one too.
+    /// If it meets a body it already slid along, it is wedged.
+    fn slide_step(
+        &self,
+        leg: &Leg,
+        mut step: Vec2,
+        mut hit: Option<(Entity, Vec2, Fixed)>,
+        met: &mut Vec<Entity>,
+    ) -> Option<Vec2> {
+        met.clear();
+        while let Some((body, centre, reach)) = hit {
+            if met.contains(&body) {
+                return None;
+            }
+            met.push(body);
+            step = slide_along(leg.from, step, centre, reach)?;
+            hit = self.stood_in_the_way(leg.entity, leg.from, step, leg.collision);
+        }
+        Some(step)
     }
 
     /// The body a step would walk into, where it stood when the tick began,
@@ -684,35 +695,13 @@ impl World {
         let mut stationary = std::mem::take(&mut self.extra_scratch);
         stationary.clear();
         self.stationary_about(leg, &mut stationary);
-        let crowded = !stationary.is_empty();
-        let (mut steps, mut reached) = self.lay_plan(leg, &stationary, scratch);
-        // Short of the aim with stationary bodies about, the route itself is
-        // laid round them, as if they were structures: the short pather's
-        // wall-tracing round what stands in the long pather's way.
-        // A route that finds no way nearer the destination round them leads
-        // nowhere, and the walker keeps the one it had.
-        if !reached && crowded {
-            let before = self.route.get(entity).cloned();
-            let (aim, last) =
-                self.lay_route(leg.entity, leg.from, leg.dest, leg.collision, &stationary);
-            let nowhere = self
-                .route
-                .get(entity)
-                .is_some_and(|route| route.corners.is_empty() && route.end == leg.from);
-            if nowhere {
-                if let (Some(slot), Some(before)) = (self.route.get_mut(entity), before) {
-                    *slot = before;
-                }
-            } else {
-                leg.try_relay(aim, last);
-                let (round, reached_round) = self.lay_plan(leg, &stationary, scratch);
-                if reached_round || round.len() > steps.len() {
-                    steps = round;
-                    reached = reached_round;
-                } else {
-                    leg.undo_relay();
-                }
-            }
+        let mut steps = self
+            .plan
+            .get_mut(entity)
+            .map_or_else(Vec::new, |plan| std::mem::take(&mut plan.steps));
+        let mut reached = self.lay_plan(leg, &stationary, scratch, &mut steps);
+        if !reached && !stationary.is_empty() {
+            reached = self.round_plan(leg, &stationary, scratch, &mut steps);
         }
         self.extra_scratch = stationary;
         let empty = steps.is_empty();
@@ -735,6 +724,49 @@ impl World {
         true
     }
 
+    /// Short of the aim with stationary bodies about, the route is laid
+    /// round them as if they were structures, so the short pather can trace
+    /// what blocks the long route. If the new route gets no nearer the
+    /// destination, the walker keeps its old one.
+    fn round_plan(
+        &mut self,
+        leg: &mut Leg,
+        stationary: &[(Vec2, Fixed)],
+        scratch: &mut LocalScratch,
+        steps: &mut Vec<Vec2>,
+    ) -> bool {
+        let mut before = std::mem::replace(&mut self.route_scratch, Route::none());
+        let had_route = self.route.get(leg.entity).is_some_and(|route| {
+            before.corners.clone_from(&route.corners);
+            before.round.clone_from(&route.round);
+            before.goal = route.goal;
+            before.end = route.end;
+            before.done = route.done;
+            true
+        });
+        let (aim, last) = self.lay_route(leg.entity, leg.from, leg.dest, leg.collision, stationary);
+        let route = self.route.get_mut(leg.entity).expect("route was just laid");
+        let reached = if route.corners.is_empty() && route.end == leg.from {
+            if had_route {
+                std::mem::swap(route, &mut before);
+            }
+            false
+        } else {
+            leg.try_relay(aim, last);
+            let mut round = std::mem::take(&mut self.plan_scratch);
+            let reached = self.lay_plan(leg, stationary, scratch, &mut round);
+            if reached || round.len() > steps.len() {
+                std::mem::swap(steps, &mut round);
+            } else {
+                leg.undo_relay();
+            }
+            self.plan_scratch = round;
+            reached
+        };
+        self.route_scratch = before;
+        reached
+    }
+
     /// A walker whose fresh plan takes it nowhere: standing on a spot of
     /// its route already, at the end of its walk, or blocked for now.
     fn walk_nowhere(&mut self, leg: &Leg, reached: bool) {
@@ -755,12 +787,12 @@ impl World {
         // stationary bodies about, which its short pather took in, and the
         // walk is over as near as it got; a body walking into its way it
         // walks into as far as that body lets it.
-        let met = || {
+        let met = {
             let next = move_towards(leg.from, leg.aim, leg.step);
             self.stood_in_the_way(entity, leg.from, next, leg.collision)
                 .is_some_and(|(_, centre, radius)| !self.bodies.stands_still(centre, radius))
         };
-        if leg.last && !met() {
+        if leg.last && !met {
             if let Some(route) = self.route.get_mut(entity) {
                 route.done = true;
             }
@@ -770,7 +802,7 @@ impl World {
         // Short of the end of its route, shut in by the ground and the
         // stationary bodies about with nobody walking into its way, it
         // traces round them ([`World::trace_on`]).
-        if met() {
+        if met {
             self.walk_into(leg, leg.aim);
             return;
         }
@@ -952,7 +984,8 @@ impl World {
         leg: &Leg,
         stationary: &[(Vec2, Fixed)],
         scratch: &mut LocalScratch,
-    ) -> (Vec<Vec2>, bool) {
+        steps: &mut Vec<Vec2>,
+    ) -> bool {
         let _profile = self.scope(Phase::LocalPlan);
         let ob = self.walking_obstacles(leg.entity, stationary);
         let ask = LocalAsk {
@@ -972,7 +1005,7 @@ impl World {
             now: self.tick,
         };
         let _search_profile = self.scope(Phase::LocalSearch);
-        plan_local(&ob, &ask, scratch)
+        plan_local_into(&ob, &ask, scratch, steps)
     }
 
     /// The stationary bodies within a walker's plan's reach, where they
@@ -1062,14 +1095,7 @@ impl World {
             .get_mut(entity)
             .map_or_else(Route::none, |route| std::mem::replace(route, Route::none()));
         let mut round = std::mem::take(&mut route.round);
-        let traced = round.len();
-        round.retain(|&(at, radius)| self.bodies.stands_still(at, radius));
-        let left = round.len() < traced;
-        for circle in extra {
-            if !round.contains(circle) {
-                round.push(*circle);
-            }
-        }
+        let left = self.update_route_circles(&mut round, extra);
         // Separate field borrows keep the planner independently mutable.
         let ground = Obstacles {
             field: if self.stats.get(entity).is_some_and(|s| s.tree_walking) {
@@ -1105,29 +1131,38 @@ impl World {
             let _path_profile = self.scope(Phase::PathQuery);
             relay(&mut self.planner, &mut route, &ob, from, dest, collision);
         }
-        // What the body itself can walk is judged at its own size: the
-        // route keeps a margin off everything, and a body pressed against
-        // a tower sees nothing along it at that margin.
         pass_corners(&ob, &mut route, from, collision);
-        // Pushed off the route with no straight way back to its next
-        // corner, it is laid again from here.
+        // A push can leave the walker with no straight way back to its route.
         if !fresh
             && let Some(first) = route.corners.first().copied()
             && !ob.clear(from, first, collision)
         {
-            let _path_profile = self.scope(Phase::PathQuery);
-            relay(&mut self.planner, &mut route, &ob, from, dest, collision);
-            drop(_path_profile);
+            {
+                let _path_profile = self.scope(Phase::PathQuery);
+                relay(&mut self.planner, &mut route, &ob, from, dest, collision);
+            }
             pass_corners(&ob, &mut route, from, collision);
         }
         let aim = next_aim(&ob, &mut route, from, dest, collision);
         route.round = round;
-        if let Some(slot) = self.route.get_mut(entity) {
-            *slot = route;
-        } else {
-            self.route.insert(entity, route);
-        }
+        self.route.insert(entity, route);
         aim
+    }
+
+    fn update_route_circles(
+        &self,
+        round: &mut Vec<(Vec2, Fixed)>,
+        extra: &[(Vec2, Fixed)],
+    ) -> bool {
+        let traced = round.len();
+        round.retain(|&(at, radius)| self.bodies.stands_still(at, radius));
+        let left = round.len() < traced;
+        for circle in extra {
+            if !round.contains(circle) {
+                round.push(*circle);
+            }
+        }
+        left
     }
 
     /// Takes a step: the body moves and comes round towards the way it
@@ -1370,7 +1405,9 @@ fn next_aim(
 
 /// Drops the corners of a route a body has passed: it stands beside one,
 /// or beside or beyond it along the leg to the next with that next in a
-/// straight line at the body's own size. The end is never dropped.
+/// straight line. What the body can walk is judged at its own size: the
+/// route keeps a margin off everything, and a body pressed against a
+/// tower may need to walk closer than that margin. The end is never dropped.
 fn pass_corners(ob: &Obstacles, route: &mut Route, from: Vec2, collision: Fixed) {
     while route.corners.len() > 1 {
         let (here, next) = (route.corners[0], route.corners[1]);
@@ -1411,7 +1448,7 @@ fn relay(
         } else {
             rules::STALL_PATH_EXPANSIONS
         };
-        route.corners = planner.find_path_within(ob, from, dest, collision, budget);
+        planner.find_path_into(ob, from, dest, collision, budget, &mut route.corners);
         route.end = route.corners.last().copied().unwrap_or(from);
     }
 }

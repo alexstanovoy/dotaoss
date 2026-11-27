@@ -71,30 +71,49 @@ impl BodyIndex {
         }
     }
 
+    pub(crate) fn body_count(&self) -> usize {
+        self.items.len()
+    }
+
     /// Lays the index out afresh from bodies given in entity order.
     pub fn lay(&mut self, bodies: &[Body]) {
         self.max_bound = 0;
-        self.items.clear();
-        self.items.extend_from_slice(bodies);
-        self.items.sort_by_key(|body| bucket_of(body.at));
-        self.start.clear();
         self.start.resize(BUCKETS * BUCKETS + 1, 0);
-        for body in &self.items {
+        self.start.fill(0);
+        for body in bodies {
             self.max_bound = self.max_bound.max(body.bound.raw.unsigned_abs());
-            self.start[bucket_of(body.at) + 1] += 1;
+            self.start[bucket_of(body.at)] += 1;
         }
-        for b in 1..self.start.len() {
-            self.start[b] += self.start[b - 1];
+        // Prefix sums give the ends. Filling backward leaves the starts in
+        // place and preserves entity order within each bucket.
+        for bucket in 1..self.start.len() {
+            self.start[bucket] += self.start[bucket - 1];
+        }
+        let Some(&first) = bodies.first() else {
+            self.items.clear();
+            return;
+        };
+        self.items.resize(bodies.len(), first);
+        for &body in bodies.iter().rev() {
+            let start = &mut self.start[bucket_of(body.at)];
+            *start -= 1;
+            self.items[*start as usize] = body;
         }
     }
 
     /// Whether a stationary body stood on `at` when the index was laid.
     pub fn stands_still(&self, at: Vec2, _radius: Fixed) -> bool {
-        let mut found = false;
-        self.near(at, Fixed::ZERO, |body| {
-            found |= (body.fixed || body.stationary) && body.at == at;
-        });
-        found
+        let bucket = bucket_of(at);
+        self.bucket(bucket)
+            .iter()
+            .any(|body| (body.fixed || body.stationary) && body.at == at)
+    }
+
+    fn bucket(&self, bucket: usize) -> &[Body] {
+        let Some(bounds) = self.start.get(bucket..=bucket + 1) else {
+            return &[];
+        };
+        &self.items[bounds[0] as usize..bounds[1] as usize]
     }
 
     /// Every body that stood within a reach of a spot when the index was
@@ -126,9 +145,7 @@ impl BodyIndex {
         let (bx1, by1) = bucket_coords(corner(pad));
         for by in by0..=by1 {
             for bx in bx0..=bx1 {
-                let b = by * BUCKETS + bx;
-                let (from, to) = (self.start[b] as usize, self.start[b + 1] as usize);
-                for body in &self.items[from..to] {
+                for body in self.bucket(by * BUCKETS + bx) {
                     each(body);
                 }
             }

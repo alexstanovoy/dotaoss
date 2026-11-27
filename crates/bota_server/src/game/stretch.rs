@@ -141,13 +141,26 @@ impl LocalScratch {
 /// when nothing gets it anywhere; empty and there when it is there already
 /// or cannot step.
 pub fn plan_local(ob: &Obstacles, ask: &LocalAsk, scratch: &mut LocalScratch) -> (Vec<Vec2>, bool) {
+    let mut steps = Vec::new();
+    let reached = plan_local_into(ob, ask, scratch, &mut steps);
+    (steps, reached)
+}
+
+/// Lays a plan into a buffer retained by the caller.
+pub(crate) fn plan_local_into(
+    ob: &Obstacles,
+    ask: &LocalAsk,
+    scratch: &mut LocalScratch,
+    steps: &mut Vec<Vec2>,
+) -> bool {
+    steps.clear();
     if ask.step.raw <= 0 || ask.from.within(ask.goal, ask.arrive) {
-        return (Vec::new(), true);
+        return true;
     }
     // With the straight way to the goal clear, that is the shortest stretch:
     // the turn onto it stood through, then step by step at it.
     if ob.clear(ask.from, ask.goal, ask.radius) {
-        return straight_at_goal(ask);
+        return straight_at_goal(ask, steps);
     }
     scratch.prepare(ask);
     let (far, left) = goal_gap(ask, ask.from);
@@ -173,7 +186,8 @@ pub fn plan_local(ob: &Obstacles, ask: &LocalAsk, scratch: &mut LocalScratch) ->
             continue; // a way to the same state that was beaten since
         }
         if node.pos.within(ask.goal, ask.arrive) {
-            return (walk_back(scratch, index), true);
+            walk_back(scratch, index, steps);
+            return true;
         }
         if expanded >= rules::LOCAL_EXPANSIONS {
             break;
@@ -187,29 +201,28 @@ pub fn plan_local(ob: &Obstacles, ask: &LocalAsk, scratch: &mut LocalScratch) ->
     // Short of the goal, a state is walked to only when it is at least two
     // steps nearer the goal than the start.
     let gained = start.far - best.0;
-    if best.2 == 0 || gained < i64::from(ask.step.raw) * 2 {
-        return (Vec::new(), false);
+    if best.2 != 0 && gained >= i64::from(ask.step.raw) * 2 {
+        walk_back(scratch, best.2, steps);
     }
-    (walk_back(scratch, best.2), false)
+    false
 }
 
 /// The plan of a walk straight at the goal over a clear way: the ticks the
 /// turn onto it takes stood where the body is, then a step a tick until near
 /// enough, at most the horizon.
-fn straight_at_goal(ask: &LocalAsk) -> (Vec<Vec2>, bool) {
+fn straight_at_goal(ask: &LocalAsk, steps: &mut Vec<Vec2>) -> bool {
     let turn = stall_ticks(
         ask.facing,
         facing_towards(ask.from, ask.goal),
         ask.turn_rate,
     );
-    let mut steps = vec![ask.from; turn.min(HORIZON) as usize];
+    steps.resize(turn.min(HORIZON) as usize, ask.from);
     let mut at = ask.from;
     while (steps.len() as u32) < HORIZON && !at.within(ask.goal, ask.arrive) {
         at = move_towards(at, ask.goal, ask.step);
         steps.push(at);
     }
-    let reached = at.within(ask.goal, ask.arrive);
-    (steps, reached)
+    at.within(ask.goal, ask.arrive)
 }
 
 /// Tries every stretch out of one state: straight at the goal, and along each
@@ -352,21 +365,15 @@ fn add_stretch(
 }
 
 /// The steps from the start to a state, in order.
-fn walk_back(scratch: &LocalScratch, index: u32) -> Vec<Vec2> {
-    let mut stretches = Vec::new();
-    let mut at = index;
-    while at != u32::MAX {
-        let node = &scratch.nodes[at as usize];
-        if node.trail.1 > 0 {
-            stretches.push(node.trail);
-        }
-        at = node.parent;
+fn walk_back(scratch: &LocalScratch, mut index: u32, steps: &mut Vec<Vec2>) {
+    steps.resize(scratch.nodes[index as usize].t as usize, Vec2::ZERO);
+    while index != u32::MAX {
+        let node = &scratch.nodes[index as usize];
+        let (from, len) = (node.trail.0 as usize, node.trail.1 as usize);
+        let end = node.t as usize;
+        steps[end - len..end].copy_from_slice(&scratch.trail[from..from + len]);
+        index = node.parent;
     }
-    let mut steps = Vec::new();
-    for (from, len) in stretches.into_iter().rev() {
-        steps.extend_from_slice(&scratch.trail[from as usize..(from + len) as usize]);
-    }
-    steps
 }
 
 /// How far the goal is from a spot, less how near is near enough, in raw

@@ -858,3 +858,64 @@ fn flicker_clears_the_route_and_disjoints_attack_and_tracking_projectiles() {
             .all(|missile| !fixture.world.entities.contains(missile))
     );
 }
+
+fn dense_walk() -> (World, Vec<crate::game::Entity>) {
+    let mut world = World::new();
+    let start = Vec2::from_ints(5000, 5000);
+    let hero = seated_hero(&mut world, start, HeroId::PUDGE);
+    let mut bodies = vec![hero];
+    for index in 0..32 {
+        let kind = if index % 2 == 0 {
+            &MELEE_CREEP
+        } else {
+            &RANGED_CREEP
+        };
+        let at = start + Vec2::from_ints(index % 8 * 12, index / 8 * 12);
+        let creep = world.spawn_unit(kind, Team::Radiant, at);
+        world.set_order(creep, UnitOrder::Stand);
+        bodies.push(creep);
+    }
+    world.settle();
+    world.set_order(
+        hero,
+        UnitOrder::Move {
+            pos: start + Vec2::from_ints(450, 40),
+        },
+    );
+    (world, bodies)
+}
+
+#[test]
+fn warm_walk_matches_cold_scratch_through_dense_hero_creep_separation() {
+    let (mut warm, bodies) = dense_walk();
+    let mut cold = warm.clone();
+    let overlap = bodies[1];
+    let start = warm.pos(overlap);
+    for _ in 0..24 {
+        cold.bodies = crate::game::BodyIndex::empty();
+        cold.body_scratch = Vec::new();
+        cold.local_scratch = crate::game::LocalScratch::new();
+        cold.extra_scratch = Vec::new();
+        cold.entity_scratch = crate::game::carriers::EntityScratch::new();
+        cold.separation_scratch = Vec::new();
+        cold.slide_scratch = Vec::new();
+        cold.plan_scratch = Vec::new();
+        cold.route_scratch = crate::game::Route::none();
+        cold.barrier_scratch = Vec::new();
+        cold.planner = crate::game::Planner::new();
+        warm.step();
+        cold.step();
+        for &body in &bodies {
+            assert_eq!(
+                warm.pos(body),
+                cold.pos(body),
+                "tick {}, {body:?}",
+                warm.tick
+            );
+        }
+        assert_eq!(warm.hash(), cold.hash(), "tick {}", warm.tick);
+        if warm.tick == 1 {
+            assert_ne!(warm.pos(overlap), start, "the overlap must push the creep");
+        }
+    }
+}

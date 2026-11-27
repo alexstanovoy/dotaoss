@@ -118,12 +118,29 @@ impl Planner {
         collision: Fixed,
         budget: u32,
     ) -> Vec<Vec2> {
-        match self.walk_keeping(ob, from, to, plan_radius(collision), collision, budget) {
-            (spots, false) => spots,
-            (_, true) => {
-                self.walk_keeping(ob, from, to, collision, collision, budget)
-                    .0
-            }
+        let mut corners = Vec::new();
+        self.find_path_into(ob, from, to, collision, budget, &mut corners);
+        corners
+    }
+
+    pub(crate) fn find_path_into(
+        &mut self,
+        ob: &Obstacles,
+        from: Vec2,
+        to: Vec2,
+        collision: Fixed,
+        budget: u32,
+        spots: &mut Vec<Vec2>,
+    ) {
+        if self.walk_keeping(
+            ob,
+            (from, to),
+            plan_radius(collision),
+            collision,
+            budget,
+            spots,
+        ) {
+            self.walk_keeping(ob, (from, to), collision, collision, budget, spots);
         }
     }
 
@@ -141,50 +158,52 @@ impl Planner {
     fn walk_keeping(
         &mut self,
         ob: &Obstacles,
-        from: Vec2,
-        to: Vec2,
+        (from, to): (Vec2, Vec2),
         room: Fixed,
         body: Fixed,
         budget: u32,
-    ) -> (Vec<Vec2>, bool) {
+        spots: &mut Vec<Vec2>,
+    ) -> bool {
+        spots.clear();
         let (Some(stands), Some(asked)) = (Clearance::node_of(from), Clearance::node_of(to)) else {
-            return (Vec::new(), false);
+            return false;
         };
         let reached = |node| ob.clear(from, Clearance::node_center(node), body);
         let (Some(start), Some(goal)) = (
             nearest_node(ob, stands, room, reached),
             node_beside(ob, to, from, room).or_else(|| routable_node(ob, asked, room)),
         ) else {
-            return (Vec::new(), true);
+            return true;
         };
         if start == goal {
-            return (Vec::new(), false);
+            return false;
         }
-        let mut seeds = vec![start];
+        let mut seeds = [start; NEIGHBOURS.len() + 1];
+        let mut count = 1;
         for (dx, dy) in NEIGHBOURS {
             if let Some(near) = offset_node(stands, dx, dy)
                 .filter(|&near| near != start && ob.fits(near, room) && reached(near))
             {
-                seeds.push(near);
+                seeds[count] = near;
+                count += 1;
             }
         }
-        let (end, shut) = self.search(ob, from, &seeds, goal, room, budget);
+        let (end, shut) = self.search(ob, from, &seeds[..count], goal, room, budget);
         if end == idx(start) {
-            return (Vec::new(), shut);
+            return shut;
         }
         let goal = (end % NODES, end / NODES);
-        let corners = self.corners(end);
-        let mut spots: Vec<Vec2> = corners.iter().map(|&c| Clearance::node_center(c)).collect();
-        // The walk ends on the spot asked for itself when its own node was
-        // got to, or when the spot is in a straight line from the node the
-        // walk got to: a spot may be stood on though its node's centre may
-        // not.
+        self.corners(end, spots);
+        // The walk ends on the asked spot when its node was reached or
+        // the last node has a straight line to it. The spot may be
+        // standable even when the centre of its node is not.
         if goal == asked || ob.clear(Clearance::node_center(goal), to, room) {
             *spots.last_mut().expect("the end is kept") = to;
         }
-        let mut spots = pull_string(ob, from, spots, room);
-        tighten(ob, from, &mut spots, room);
-        (pull_string(ob, from, spots, room), shut)
+        pull_string(ob, from, spots, room);
+        tighten(ob, from, spots, room);
+        pull_string(ob, from, spots, room);
+        shut
     }
 
     /// Runs A* from where a body stands, through the nodes it sets out from
@@ -277,28 +296,26 @@ impl Planner {
     /// set out from first and the node it ends in last. The first is pulled
     /// out of the walk ([`pull_string`]) unless the way beyond it is not in a
     /// straight line from where the body stands.
-    fn corners(&self, end: usize) -> Vec<(usize, usize)> {
-        let mut nodes = vec![(end % NODES, end / NODES)];
-        let mut at = end;
-        while self.nodes[at].parent != u32::MAX {
-            at = self.nodes[at].parent as usize;
-            nodes.push((at % NODES, at / NODES));
-        }
-        nodes.reverse();
-        let step = |a: (usize, usize), b: (usize, usize)| {
-            (b.0 as i32 - a.0 as i32, b.1 as i32 - a.1 as i32)
+    fn corners(&self, end: usize, spots: &mut Vec<Vec2>) {
+        let coordinates = |index| (index % NODES, index / NODES);
+        let center = |index| Clearance::node_center(coordinates(index));
+        let step = |from, to| {
+            let (fx, fy) = coordinates(from);
+            let (tx, ty) = coordinates(to);
+            (tx as i32 - fx as i32, ty as i32 - fy as i32)
         };
-        let mut corners = vec![nodes[0]];
-        corners.extend(
-            nodes
-                .windows(3)
-                .filter(|w| step(w[0], w[1]) != step(w[1], w[2]))
-                .map(|w| w[1]),
-        );
-        if nodes.len() > 1 {
-            corners.push(nodes[nodes.len() - 1]);
+        spots.push(center(end));
+        let mut child = end;
+        let mut parent = self.nodes[child].parent;
+        while parent != u32::MAX {
+            let at = parent as usize;
+            parent = self.nodes[at].parent;
+            if parent == u32::MAX || step(parent as usize, at) != step(at, child) {
+                spots.push(center(at));
+            }
+            child = at;
         }
-        corners
+        spots.reverse();
     }
 }
 
@@ -406,13 +423,15 @@ impl OpenList {
         if !self.taken {
             self.taken = true;
             self.at = self.seeds.iter().map(|&(f, _)| f).min()?;
-            for (f, node) in std::mem::take(&mut self.seeds) {
+            for index in 0..self.seeds.len() {
+                let (f, node) = self.seeds[index];
                 if f - self.at < OPEN_SPAN {
                     self.hold(f, node);
                 } else {
                     self.beyond.push(Reverse((f, node)));
                 }
             }
+            self.seeds.clear();
         }
         loop {
             if let Some(Reverse(node)) = self.taking.pop() {
@@ -549,8 +568,8 @@ fn nearest_node(
 /// The corners a walk keeps: from where it stands and from each corner kept,
 /// the walk goes straight to the farthest later corner the body can reach
 /// in a line. The last corner is always kept.
-fn pull_string(ob: &Obstacles, from: Vec2, corners: Vec<Vec2>, room: Fixed) -> Vec<Vec2> {
-    let mut kept = Vec::with_capacity(corners.len());
+fn pull_string(ob: &Obstacles, from: Vec2, corners: &mut Vec<Vec2>, room: Fixed) {
+    let mut kept = 0;
     let mut anchor = from;
     let mut at = 0;
     while at < corners.len() {
@@ -561,10 +580,11 @@ fn pull_string(ob: &Obstacles, from: Vec2, corners: Vec<Vec2>, room: Fixed) -> V
             }
         }
         anchor = corners[far];
-        kept.push(anchor);
+        corners[kept] = anchor;
+        kept += 1;
         at = far + 1;
     }
-    kept
+    corners.truncate(kept);
 }
 
 /// Draws every corner but the last in towards the obstacle it rounds: along

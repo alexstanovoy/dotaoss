@@ -661,6 +661,11 @@ world_tables! {
         pub local_scratch: crate::game::LocalScratch = crate::game::LocalScratch::new();
         /// Reused room for the bodies the index is laid from.
         pub(crate) body_scratch: Vec<crate::game::Body> = Vec::new();
+        pub(crate) separation_scratch: Vec<(i64, i64)> = Vec::new();
+        pub(crate) slide_scratch: Vec<Entity> = Vec::new();
+        pub(crate) plan_scratch: Vec<Vec2> = Vec::new();
+        pub(crate) route_scratch: Route = Route::none();
+        pub(crate) barrier_scratch: Vec<(Entity, Vec2)> = Vec::new();
         /// Reused room for the circles a stalled walker routes round.
         pub(crate) extra_scratch: Vec<(bota_proto::Vec2, bota_proto::Fixed)> = Vec::new();
     }
@@ -2090,18 +2095,20 @@ impl World {
     /// eased apart.
     fn step_movement(&mut self) {
         self.landing_hold.clear();
-        let barrier_starts = self.disruptor_barrier_starts();
+        let mut barrier_starts = std::mem::take(&mut self.barrier_scratch);
+        self.disruptor_barrier_starts(&mut barrier_starts);
         let intent = self.scope(Phase::MovementIntent);
         self.tick_jungle();
         self.tick_neutral_spells();
         self.march_lanes();
         drop(intent);
         self.walk_bodies();
-        self.push_apart();
+        self.push_apart_after_walk();
         self.enforce_pounce_leashes();
         self.enforce_arena_of_blood();
         self.enforce_drow_glaciers();
         self.enforce_disruptor_barriers(&barrier_starts);
+        self.barrier_scratch = barrier_starts;
         self.tick_spectre();
         self.anchor_supernova_passengers();
     }

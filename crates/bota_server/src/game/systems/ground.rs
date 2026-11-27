@@ -14,20 +14,18 @@ impl World {
         let _profile = self.scope(Phase::BodyIndex);
         let mut extras = std::mem::take(&mut self.bodies.area_extras);
         extras.clear();
-        let bodies = self.take_bodies(Some(&mut extras));
-        self.bodies.lay(&bodies);
+        self.gather_bodies(Some(&mut extras));
+        self.bodies.lay(&self.body_scratch);
         self.bodies.area_extras = extras;
         self.transform.clear_changes();
         self.hull.clear_changes();
-        self.body_scratch = bodies;
     }
 
     /// Every entity with a hull as a body where it stands now, in entity
     /// order, in the reused body buffer, but what is walked through
     /// ([`World::walked_through`]: a Shrine of Wisdom).
-    fn take_bodies(&mut self, mut area_extras: Option<&mut Vec<Entity>>) -> Vec<Body> {
-        let mut bodies = std::mem::take(&mut self.body_scratch);
-        bodies.clear();
+    fn gather_bodies(&mut self, mut area_extras: Option<&mut Vec<Entity>>) {
+        self.body_scratch.clear();
         for entity in self.entities.iter() {
             let Some(at) = self.transform.get(entity) else {
                 continue;
@@ -49,7 +47,7 @@ impl World {
             let kind = self.kind.get(entity).copied();
             let is_hero = kind == Some(UnitKind::Hero);
             let is_creep = kind.is_some_and(|k| kind_def(k).creep);
-            bodies.push(Body {
+            let body = Body {
                 entity,
                 at: at.pos,
                 radius: hull.collision,
@@ -58,9 +56,9 @@ impl World {
                 is_creep,
                 fixed,
                 stationary: !fixed && !self.walking(entity),
-            });
+            };
+            self.body_scratch.push(body);
         }
-        bodies
     }
 
     /// Pairwise separation distance between `mover` and indexed `body`.
@@ -126,9 +124,33 @@ impl World {
     /// the whole correction falls on whatever overlaps it.
     pub fn push_apart(&mut self) {
         let _profile = self.scope(Phase::Separation);
-        let bodies = self.take_bodies(None);
+        self.gather_bodies(None);
+        self.push_gathered_bodies();
+    }
+
+    /// Separates the body roster laid this tick by [`World::walk_bodies`].
+    /// Walking must leave the entity set and its hulls unchanged.
+    pub(crate) fn push_apart_after_walk(&mut self) {
+        let _profile = self.scope(Phase::Separation);
+        debug_assert_eq!(self.body_scratch.len(), self.bodies.body_count());
+        let transform = &self.transform;
+        self.body_scratch.retain_mut(|body| {
+            let at = transform.get(body.entity);
+            debug_assert!(at.is_some(), "walking retains the body");
+            let Some(at) = at else {
+                return false;
+            };
+            body.at = at.pos;
+            true
+        });
+        self.push_gathered_bodies();
+    }
+
+    fn push_gathered_bodies(&mut self) {
+        let bodies = std::mem::take(&mut self.body_scratch);
+        let mut push = std::mem::take(&mut self.separation_scratch);
         let cap = i64::from(rules::units(rules::SEPARATION_STEP).raw);
-        let push = self.overlaps(&bodies, cap);
+        self.overlaps(&bodies, cap, &mut push);
         for (index, body) in bodies.iter().enumerate() {
             let (mut dx, mut dy) = push[index];
             if body.fixed || (dx == 0 && dy == 0) {
@@ -162,15 +184,17 @@ impl World {
             }
         }
         self.body_scratch = bodies;
+        self.separation_scratch = push;
     }
 
     /// How far each body is pushed out of the bodies it overlaps, each push
     /// at most a cap: a fixed body takes none of it, two that walk share
     /// it, and two on one spot part along the x axis, the earlier entity
     /// westward. A phased body neither pushes nor is pushed.
-    fn overlaps(&self, bodies: &[Body], cap: i64) -> Vec<(i64, i64)> {
-        let mut push = vec![(0i64, 0i64); bodies.len()];
-        for (i, one) in bodies.iter().enumerate() {
+    fn overlaps(&self, bodies: &[Body], cap: i64, push: &mut Vec<(i64, i64)>) {
+        push.clear();
+        push.resize(bodies.len(), (0, 0));
+        for (offset, one) in push.iter_mut().zip(bodies) {
             if one.fixed || self.phased(one.entity) || self.is_cart_passenger(one.entity) {
                 continue;
             }
@@ -200,10 +224,9 @@ impl World {
                 };
                 let gap = least - far;
                 let mine = if other.fixed { gap } else { gap / 2 };
-                push[i].0 -= ux * mine.min(cap) / len;
-                push[i].1 -= uy * mine.min(cap) / len;
+                offset.0 -= ux * mine.min(cap) / len;
+                offset.1 -= uy * mine.min(cap) / len;
             });
         }
-        push
     }
 }
