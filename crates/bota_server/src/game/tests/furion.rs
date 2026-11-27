@@ -8,6 +8,7 @@ use bota_proto::{
 
 use super::hero_harness::{HeroTestFixture, give_item, grant_scepter, grant_shard};
 use crate::game::{Entity, World, wire_id};
+use bota_core::heroes::furion::data::FURION_WRATH_OF_NATURE_V;
 
 fn set_furion_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r_lvl: u8) {
     let skills: Vec<u8> = f
@@ -284,14 +285,14 @@ fn curse_of_the_forest_shard_passive_applies_on_hero_attack() {
 fn wrath_of_nature_global_bounces_ramping_damage_scepter_root_and_teardown() {
     let mut f = HeroTestFixture::new(HeroId::FURION, 500);
     set_furion_skills(&mut f, 20, 0, 0, 0, 3);
-    let data = &bota_core::heroes::furion::data::FURION_WRATH_OF_NATURE;
+    let data = &FURION_WRATH_OF_NATURE_V;
     assert_eq!(
-        [0, 1, 2].map(|level| f.world.ab_int(f.hero, data, "damage", level)),
+        [0, 1, 2].map(|level| f.world.lv_int(f.hero, &data.damage, level)),
         [100, 140, 180]
     );
     learn_slot(&mut f.world, f.hero, 0);
     assert_eq!(
-        [0, 1, 2].map(|level| f.world.ab_int(f.hero, data, "damage", level)),
+        [0, 1, 2].map(|level| f.world.lv_int(f.hero, &data.damage, level)),
         [130, 170, 210]
     );
     learn_slot(&mut f.world, f.hero, 5); // L20R: -20s Wrath of Nature CD

@@ -1,9 +1,7 @@
 //! Tiny (`npc_dota_hero_tiny`) abilities: Avalanche, Toss, Tree Grab / Tree Throw,
 //! Tree Volley (Aghanim's Scepter), Grow, and Insurmountable (innate).
 
-use bota_core::heroes::tiny::data::{
-    TINY_AVALANCHE, TINY_GROW, TINY_TOSS, TINY_TOSS_TREE, TINY_TREE_CHANNEL, TINY_TREE_GRAB,
-};
+use bota_core::heroes::tiny::data::{TINY_TOSS, TINY_TREE_GRAB};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, kind_def,
     move_towards, per_tick, rules,
@@ -16,6 +14,10 @@ use bota_proto::{
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Hit, Modifier, RemovalReason, World};
+use bota_core::heroes::tiny::data::{
+    TINY_AVALANCHE_V, TINY_GROW_V, TINY_TOSS_TREE_V, TINY_TOSS_V, TINY_TREE_CHANNEL_V,
+    TINY_TREE_GRAB_V,
+};
 
 const MAX_AVALANCHES: usize = 32;
 const MAX_TOSSES: usize = 16;
@@ -148,19 +150,19 @@ impl World {
         else {
             return false;
         };
-        let radius = self.ab_int(caster, &TINY_AVALANCHE, "radius", idx);
-        let total_dmg = self.ab_int(caster, &TINY_AVALANCHE, "avalanche_damage", idx);
+        let radius = self.lv_int(caster, &TINY_AVALANCHE_V.radius, idx);
+        let total_dmg = self.lv_int(caster, &TINY_AVALANCHE_V.avalanche_damage, idx);
         let tick_count = self
-            .ab_int(caster, &TINY_AVALANCHE, "tick_count", idx)
+            .lv_int(caster, &TINY_AVALANCHE_V.tick_count, idx)
             .clamp(1, 16) as u8;
         let interval = self
-            .ab_ticks(caster, &TINY_AVALANCHE, "tick_interval", idx)
+            .lv_ticks(caster, &TINY_AVALANCHE_V.tick_interval, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let stun_ticks = self
-            .ab_ticks(caster, &TINY_AVALANCHE, "stun_duration", idx)
+            .lv_ticks(caster, &TINY_AVALANCHE_V.stun_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let speed = self
-            .ab_int(caster, &TINY_AVALANCHE, "projectile_speed", idx)
+            .lv_int(caster, &TINY_AVALANCHE_V.projectile_speed, idx)
             .max(1);
         let dist = dist_units(from, to);
         let travel_ticks =
@@ -254,7 +256,7 @@ impl World {
         let (target_unit, dest) = self.tiny_toss_destination(caster, target, from, range)?;
         let grabbed = self.tiny_toss_grab(caster, from, idx)?;
         // Charge handling for L25L `+2 Toss Charges`.
-        let max_charges = self.ab_int(caster, &TINY_TOSS, "AbilityCharges", idx);
+        let max_charges = self.lv_int(caster, &TINY_TOSS_V.ability_charges, idx);
         let adjust = if max_charges > 0 {
             let max_c = max_charges.clamp(1, i32::from(u8::MAX)) as u8;
             let raw_cd = self.ability_cooldown(caster, Ab::TINY_TOSS, (idx + 1) as u8);
@@ -342,7 +344,7 @@ impl World {
 
     fn tiny_toss_grab(&self, caster: Entity, from: Vec2, idx: usize) -> Option<Entity> {
         // Find nearest grab candidate around caster within `grab_radius`.
-        let grab_radius = self.ab_int(caster, &TINY_TOSS, "grab_radius", idx);
+        let grab_radius = self.lv_int(caster, &TINY_TOSS_V.grab_radius, idx);
         let reach = rules::units(grab_radius);
         self.entities
             .iter()
@@ -370,7 +372,7 @@ impl World {
         idx: usize,
     ) {
         let dur = self
-            .ab_ticks(caster, &TINY_TOSS, "duration", idx)
+            .lv_ticks(caster, &TINY_TOSS_V.duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let grab_from = self.pos(grabbed).unwrap_or(from);
         if self.tiny.tosses.len() >= MAX_TOSSES {
@@ -494,25 +496,24 @@ impl World {
 
     fn land_tiny_toss(&mut self, caster: Entity, landing: Vec2, lvl: usize) {
         let idx = lvl.min(3);
-        let radius = self.ab_int(caster, &TINY_TOSS, "radius", idx);
-        let mut dmg = self.ab_int(caster, &TINY_TOSS, "toss_damage", idx);
+        let radius = self.lv_int(caster, &TINY_TOSS_V.radius, idx);
+        let mut dmg = self.lv_int(caster, &TINY_TOSS_V.toss_damage, idx);
         let grow_lvl = self.carried_level(caster, Ab::TINY_GROW);
         if grow_lvl > 0 && !self.broken(caster) {
-            dmg = dmg.saturating_add(self.ab_int(
+            dmg = dmg.saturating_add(self.lv_int(
                 caster,
-                &TINY_GROW,
-                "toss_bonus_damage",
+                &TINY_GROW_V.toss_bonus_damage,
                 usize::from(grow_lvl - 1).min(2),
             ));
         }
-        let land_pct = self.ab_int(caster, &TINY_TOSS, "toss_land_damage_pct", idx);
+        let land_pct = self.lv_int(caster, &TINY_TOSS_V.toss_land_damage_pct, idx);
         if land_pct > 0 {
             dmg = (i64::from(dmg) * i64::from(100 + land_pct) / 100) as i32;
         }
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        let slow_ms = self.ab_int(caster, &TINY_GROW, "land_movement_slow", 0);
-        let slow_as = self.ab_int(caster, &TINY_GROW, "land_attack_slow", 0);
-        let slow_ticks = self.ab_ticks(caster, &TINY_GROW, "land_debuff_duration", 0);
+        let slow_ms = self.lv_int(caster, &TINY_GROW_V.land_movement_slow, 0);
+        let slow_as = self.lv_int(caster, &TINY_GROW_V.land_attack_slow, 0);
+        let slow_ticks = self.lv_ticks(caster, &TINY_GROW_V.land_debuff_duration, 0);
         let slow_mod = Mk::StatMod {
             effect: Ef::TINY_GROW_LAND_SLOW,
             dispel: CoreDispel::Basic,
@@ -622,7 +623,7 @@ impl World {
         };
         self.fell_tree(tree, caster);
         let count = self
-            .ab_int(caster, &TINY_TREE_GRAB, "attack_count", idx)
+            .lv_int(caster, &TINY_TREE_GRAB_V.attack_count, idx)
             .clamp(1, 20) as u16;
         self.remove_modifiers_where(caster, RemovalReason::Replaced, |h| {
             h.kind.effect_id() == Ef::TINY_TREE_GRAB
@@ -672,9 +673,9 @@ impl World {
         });
         self.refresh_stats_of(caster);
 
-        let speed = self.ab_int(caster, &TINY_TOSS_TREE, "speed", idx).max(1);
-        let splash = self.ab_int(caster, &TINY_TOSS_TREE, "splash_radius", idx);
-        let bonus = self.ab_int(caster, &TINY_TOSS_TREE, "bonus_damage", idx);
+        let speed = self.lv_int(caster, &TINY_TOSS_TREE_V.speed, idx).max(1);
+        let splash = self.lv_int(caster, &TINY_TOSS_TREE_V.splash_radius, idx);
+        let bonus = self.lv_int(caster, &TINY_TOSS_TREE_V.bonus_damage, idx);
         let has_shard = self.has_shard(caster);
         self.spawn_tree_throw(
             caster,
@@ -732,7 +733,7 @@ impl World {
             return None;
         }
         let interval = self
-            .ab_ticks(caster, &TINY_TREE_CHANNEL, "interval", 0)
+            .lv_ticks(caster, &TINY_TREE_CHANNEL_V.interval, 0)
             .max(1);
         self.tiny.channels.retain(|c| c.caster != caster);
         if self.tiny.channels.len() >= MAX_TREE_CHANNELS {
@@ -759,7 +760,7 @@ impl World {
             return false;
         }
         let interval = self
-            .ab_ticks(caster, &TINY_TREE_CHANNEL, "interval", 0)
+            .lv_ticks(caster, &TINY_TREE_CHANNEL_V.interval, 0)
             .max(1);
         self.tiny.channels[pos].next_throw_tick = self.tick.saturating_add(interval);
         true
@@ -773,20 +774,19 @@ impl World {
         let Some(from) = self.pos(caster) else {
             return false;
         };
-        let grab_r = self.ab_aoe(caster, &TINY_TREE_CHANNEL, "tree_grab_radius", 0);
+        let grab_r = self.lv_aoe(caster, &TINY_TREE_CHANNEL_V.tree_grab_radius, 0);
         let Some(tree) = self.trees.nearest(from, rules::units(grab_r)) else {
             return false;
         };
         let tree_spot = self.trees.spot(tree).unwrap_or(from);
         self.fell_tree(tree, caster);
-        let speed = self.ab_int(caster, &TINY_TREE_CHANNEL, "speed", 0).max(1);
-        let splash = self.ab_int(caster, &TINY_TREE_CHANNEL, "splash_radius", 0);
+        let speed = self.lv_int(caster, &TINY_TREE_CHANNEL_V.speed, 0).max(1);
+        let splash = self.lv_int(caster, &TINY_TREE_CHANNEL_V.splash_radius, 0);
         let tg_lvl = self.carried_level(caster, Ab::TINY_TREE_GRAB);
         let bonus = if tg_lvl > 0 {
-            self.ab_int(
+            self.lv_int(
                 caster,
-                &TINY_TREE_GRAB,
-                "bonus_damage",
+                &TINY_TREE_GRAB_V.bonus_damage,
                 usize::from(tg_lvl - 1).min(3),
             )
         } else {
@@ -842,9 +842,9 @@ impl World {
             proj.bonus_damage
         };
         let total_dmg = base_atk.saturating_add(bonus_damage).max(1);
-        let slow_ms = self.ab_int(proj.caster, &TINY_GROW, "land_movement_slow", 0);
-        let slow_as = self.ab_int(proj.caster, &TINY_GROW, "land_attack_slow", 0);
-        let slow_ticks = self.ab_ticks(proj.caster, &TINY_GROW, "land_debuff_duration", 0);
+        let slow_ms = self.lv_int(proj.caster, &TINY_GROW_V.land_movement_slow, 0);
+        let slow_as = self.lv_int(proj.caster, &TINY_GROW_V.land_attack_slow, 0);
+        let slow_ticks = self.lv_ticks(proj.caster, &TINY_GROW_V.land_debuff_duration, 0);
         let slow_mod = Mk::StatMod {
             effect: Ef::TINY_GROW_LAND_SLOW,
             dispel: CoreDispel::Basic,
@@ -893,7 +893,7 @@ impl World {
             .get(victim)
             .is_some_and(|&k| kind_def(k).structure)
         {
-            let bldg_pct = self.ab_int(attacker, &TINY_TREE_GRAB, "bonus_damage_buildings", idx);
+            let bldg_pct = self.lv_int(attacker, &TINY_TREE_GRAB_V.bonus_damage_buildings, idx);
             let bonus_dmg = (i64::from(dealt.max(0)) * i64::from(bldg_pct) / 100) as i32;
             if bonus_dmg > 0 {
                 self.hits.push_back(Hit::spell(
@@ -907,9 +907,9 @@ impl World {
             }
         } else if let (Some(from), Some(vpos)) = (self.pos(attacker), self.pos(victim)) {
             // Directional cleave/splash behind victim.
-            let splash_pct = self.ab_int(attacker, &TINY_TREE_GRAB, "splash_pct", idx);
-            let splash_range = self.ab_aoe(attacker, &TINY_TREE_GRAB, "splash_range", idx);
-            let splash_width = self.ab_int(attacker, &TINY_TREE_GRAB, "splash_width", idx);
+            let splash_pct = self.lv_int(attacker, &TINY_TREE_GRAB_V.splash_pct, idx);
+            let splash_range = self.lv_aoe(attacker, &TINY_TREE_GRAB_V.splash_range, idx);
+            let splash_width = self.lv_int(attacker, &TINY_TREE_GRAB_V.splash_width, idx);
             let splash_dmg = (i64::from(dealt.max(0)) * i64::from(splash_pct) / 100) as i32;
             if splash_dmg > 0 {
                 let fallback = self
@@ -978,7 +978,7 @@ impl World {
             let unit = self.tiny.toss_charges[i].unit;
             let lvl = self.carried_level(unit, Ab::TINY_TOSS);
             let max_c = if lvl > 0 {
-                self.ab_int(unit, &TINY_TOSS, "AbilityCharges", usize::from(lvl - 1))
+                self.lv_int(unit, &TINY_TOSS_V.ability_charges, usize::from(lvl - 1))
                     .clamp(0, i32::from(u8::MAX)) as u8
             } else {
                 0
@@ -1020,7 +1020,7 @@ impl World {
     pub(crate) fn refresh_tiny_charges(&mut self, unit: Entity) {
         let lvl = self.carried_level(unit, Ab::TINY_TOSS);
         let max_c = if lvl > 0 {
-            self.ab_int(unit, &TINY_TOSS, "AbilityCharges", usize::from(lvl - 1))
+            self.lv_int(unit, &TINY_TOSS_V.ability_charges, usize::from(lvl - 1))
                 .clamp(0, i32::from(u8::MAX)) as u8
         } else {
             0

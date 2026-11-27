@@ -1,9 +1,6 @@
 //! Ogre Magi (`npc_dota_hero_ogre_magi`): Fireblast, Ignite, Bloodlust, Unrefined Fireblast
 //! (Scepter), Fire Shield (Shard), Dumb Luck (innate), and Multicast.
 
-use bota_core::heroes::ogre_magi::{
-    D_BLOODLUST, D_FIREBLAST, D_IGNITE, D_MULTICAST, D_SHIELD, D_UNREFINED,
-};
 use bota_core::{
     Control, Dispel, ModFlags, ModifierKind as Mk, StatDelta, ability_def, item_def, rules,
 };
@@ -15,6 +12,11 @@ use crate::engine::Entity;
 use crate::game::{
     Landed, MAX_MULTICAST_PENDING, MulticastKind, PendingMulticast, Purpose, TrackingPayload,
     TrackingProjectile, World, wire_id,
+};
+use bota_core::heroes::ogre_magi::data::{
+    OGRE_MAGI_BLOODLUST_V as BLOODLUST_V, OGRE_MAGI_FIREBLAST_V as FIREBLAST_V,
+    OGRE_MAGI_IGNITE_V as IGNITE_V, OGRE_MAGI_MULTICAST_V as MULTICAST_V,
+    OGRE_MAGI_SMASH_V as SHIELD_V, OGRE_MAGI_UNREFINED_FIREBLAST_V as UNREFINED_V,
 };
 
 const fn stat_mod(effect: Ef, dispel: Dispel, delta: StatDelta) -> Mk {
@@ -70,16 +72,16 @@ impl World {
         }
         let idx = usize::from(mc_lvl - 1);
         let str_div = self
-            .ab_int(caster, D_MULTICAST, "strength_for_one_pct", idx)
+            .lv_int(caster, &MULTICAST_V.strength_for_one_pct, idx)
             .max(1);
         let caster_str = self
             .stats
             .get(caster)
             .map_or(0, |s| s.attributes.strength.to_int().max(0));
         let bonus = caster_str / str_div;
-        let c2 = self.ab_int(caster, D_MULTICAST, "multicast_2_times", idx);
-        let c3 = self.ab_int(caster, D_MULTICAST, "multicast_3_times", idx);
-        let c4 = self.ab_int(caster, D_MULTICAST, "multicast_4_times", idx);
+        let c2 = self.lv_int(caster, &MULTICAST_V.multicast_2_times, idx);
+        let c3 = self.lv_int(caster, &MULTICAST_V.multicast_3_times, idx);
+        let c4 = self.lv_int(caster, &MULTICAST_V.multicast_4_times, idx);
         let p4 = if c4 > 0 {
             (c4 + bonus).clamp(0, 100)
         } else {
@@ -145,7 +147,7 @@ impl World {
             return;
         }
         let delay = self
-            .ab_ticks(caster, D_FIREBLAST, "multicast_delay", 0)
+            .lv_ticks(caster, &FIREBLAST_V.multicast_delay, 0)
             .max(1);
         self.enqueue_multicast(caster, MulticastKind::Item { id: item }, on, delay);
     }
@@ -160,18 +162,18 @@ impl World {
             return;
         }
         let (dmg, stun_ticks) = if ability == Ab::UNREFINED_FIREBLAST {
-            let base = self.ab_int(caster, D_UNREFINED, "base_damage", 0);
-            let mult_milli = self.ab_val(caster, D_UNREFINED, "str_multiplier", 0).0;
+            let base = self.lv_int(caster, &UNREFINED_V.base_damage, 0);
+            let mult_milli = self.lv(caster, &UNREFINED_V.str_multiplier, 0).0;
             let caster_str = self
                 .stats
                 .get(caster)
                 .map_or(0, |s| s.attributes.strength.to_int().max(0));
             let dmg = base + (caster_str * mult_milli) / 1000;
-            let stun = self.ab_ticks(caster, D_UNREFINED, "stun_duration", 0);
+            let stun = self.lv_ticks(caster, &UNREFINED_V.stun_duration, 0);
             (dmg, stun)
         } else {
-            let dmg = self.ab_int(caster, D_FIREBLAST, "fireblast_damage", lvl);
-            let stun = self.ab_ticks(caster, D_FIREBLAST, "stun_duration", lvl);
+            let dmg = self.lv_int(caster, &FIREBLAST_V.fireblast_damage, lvl);
+            let stun = self.lv_ticks(caster, &FIREBLAST_V.stun_duration, lvl);
             (dmg, stun)
         };
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
@@ -198,7 +200,7 @@ impl World {
         };
         self.apply_fireblast_hit(caster, lvl, uc.target, Ab::FIREBLAST);
         if !self.item_wave_c.reflecting {
-            let delay = self.ab_ticks(caster, D_FIREBLAST, "multicast_delay", lvl);
+            let delay = self.lv_ticks(caster, &FIREBLAST_V.multicast_delay, lvl);
             self.enqueue_multicast(
                 caster,
                 MulticastKind::Ability {
@@ -225,7 +227,7 @@ impl World {
         };
         self.apply_fireblast_hit(caster, 0, uc.target, Ab::UNREFINED_FIREBLAST);
         if !self.item_wave_c.reflecting {
-            let delay = self.ab_ticks(caster, D_UNREFINED, "multicast_delay", 0);
+            let delay = self.lv_ticks(caster, &UNREFINED_V.multicast_delay, 0);
             self.enqueue_multicast(
                 caster,
                 MulticastKind::Ability {
@@ -246,7 +248,7 @@ impl World {
         target: Entity,
         blockable: bool,
     ) {
-        let speed = self.ab_int(caster, D_IGNITE, "projectile_speed", lvl);
+        let speed = self.lv_int(caster, &IGNITE_V.projectile_speed, lvl);
         self.spawn_spell_projectile(
             caster,
             target,
@@ -297,12 +299,12 @@ impl World {
             return false;
         };
         self.launch_ignite_projectile(caster, lvl, uc.target, true);
-        let aoe = self.ab_int(caster, D_IGNITE, "ignite_multicast_aoe", lvl);
+        let aoe = self.lv_int(caster, &IGNITE_V.ignite_multicast_aoe, lvl);
         if let Some(secondary) = self.pick_ignite_secondary(caster, uc.from, aoe, Some(uc.target)) {
             self.launch_ignite_projectile(caster, lvl, secondary, false);
         }
         if !self.item_wave_c.reflecting {
-            let delay = self.ab_ticks(caster, D_IGNITE, "multicast_delay", lvl);
+            let delay = self.lv_ticks(caster, &IGNITE_V.multicast_delay, lvl);
             self.enqueue_multicast(
                 caster,
                 MulticastKind::Ability {
@@ -330,9 +332,9 @@ impl World {
             return;
         }
         let lvl = usize::from(self.carried_level(owner, Ab::IGNITE).max(1) - 1);
-        let dur = self.ab_ticks(owner, D_IGNITE, "duration", lvl);
-        let burn = self.ab_int(owner, D_IGNITE, "burn_damage", lvl);
-        let slow = self.ab_int(owner, D_IGNITE, "slow_movement_speed_pct", lvl) as i16;
+        let dur = self.lv_ticks(owner, &IGNITE_V.duration, lvl);
+        let burn = self.lv_int(owner, &IGNITE_V.burn_damage, lvl);
+        let slow = self.lv_int(owner, &IGNITE_V.slow_movement_speed_pct, lvl) as i16;
         if let Some(mods) = self.modifiers.get_mut(target)
             && let Some(existing) = mods
                 .0
@@ -370,14 +372,14 @@ impl World {
         if self.team.get(on) != self.team.get(caster) || !self.alive(on) {
             return;
         }
-        let ms = self.ab_int(caster, D_BLOODLUST, "bonus_movement_speed", lvl) as i16;
-        let as_key = if on == caster {
-            "self_bonus"
+        let ms = self.lv_int(caster, &BLOODLUST_V.bonus_movement_speed, lvl) as i16;
+        let attack_speed = if on == caster {
+            &BLOODLUST_V.self_bonus
         } else {
-            "bonus_attack_speed"
+            &BLOODLUST_V.bonus_attack_speed
         };
-        let bonus_as = self.ab_int(caster, D_BLOODLUST, as_key, lvl) as i16;
-        let dur = self.ab_ticks(caster, D_BLOODLUST, "duration", lvl);
+        let bonus_as = self.lv_int(caster, attack_speed, lvl) as i16;
+        let dur = self.lv_ticks(caster, &BLOODLUST_V.duration, lvl);
         let buff = stat_mod(
             Ef::BLOODLUST,
             Dispel::Basic,
@@ -403,7 +405,7 @@ impl World {
         self.apply_bloodlust_to(caster, lvl, uc.target);
         if !self.item_wave_c.reflecting {
             let delay = self
-                .ab_ticks(caster, D_FIREBLAST, "multicast_delay", 0)
+                .lv_ticks(caster, &FIREBLAST_V.multicast_delay, 0)
                 .max(1);
             self.enqueue_multicast(
                 caster,
@@ -422,8 +424,8 @@ impl World {
         if self.team.get(on) != self.team.get(caster) || !self.alive(on) {
             return;
         }
-        let attacks = self.ab_int(caster, D_SHIELD, "attacks", 0).max(1) as u16;
-        let dur = self.ab_ticks(caster, D_SHIELD, "duration", 0);
+        let attacks = self.lv_int(caster, &SHIELD_V.attacks, 0).max(1) as u16;
+        let dur = self.lv_ticks(caster, &SHIELD_V.duration, 0);
         let shield = Mk::Stacks {
             effect: Ef::FIRE_SHIELD,
             dispel: Dispel::Basic,
@@ -450,7 +452,7 @@ impl World {
         self.apply_fire_shield_to(caster, uc.target);
         if !self.item_wave_c.reflecting {
             let delay = self
-                .ab_ticks(caster, D_FIREBLAST, "multicast_delay", 0)
+                .lv_ticks(caster, &FIREBLAST_V.multicast_delay, 0)
                 .max(1);
             self.enqueue_multicast(
                 caster,
@@ -542,8 +544,8 @@ impl World {
             else {
                 continue;
             };
-            let dmg = self.ab_int(shield_caster, D_SHIELD, "damage", 0);
-            let speed = self.ab_int(shield_caster, D_SHIELD, "projectile_speed", 0);
+            let dmg = self.lv_int(shield_caster, &SHIELD_V.damage, 0);
+            let speed = self.lv_int(shield_caster, &SHIELD_V.projectile_speed, 0);
             let from = self.pos(blow.target).unwrap_or(Vec2::ZERO);
             let to = self.pos(attacker).unwrap_or(from);
             let side = self.team.get(blow.target).copied().unwrap_or(Team::Neutral);
@@ -593,10 +595,10 @@ impl World {
             return;
         }
         let idx = usize::from(fb_lvl - 1);
-        let proc_pct = self.ab_int(by, D_FIREBLAST, "fireblast_proc", idx);
+        let proc_pct = self.lv_int(by, &FIREBLAST_V.fireblast_proc, idx);
         if proc_pct > 0 && self.rng.global(Purpose::Crit).below(100) < proc_pct as u32 {
             self.apply_fireblast_hit(by, idx, on, Ab::FIREBLAST);
-            let delay = self.ab_ticks(by, D_FIREBLAST, "multicast_delay", idx);
+            let delay = self.lv_ticks(by, &FIREBLAST_V.multicast_delay, idx);
             self.enqueue_multicast(
                 by,
                 MulticastKind::Ability {
@@ -678,7 +680,7 @@ impl World {
                 self.apply_fireblast_hit(caster, lvl, target, id);
             }
             Ab::IGNITE => {
-                let aoe = self.ab_int(caster, D_IGNITE, "ignite_multicast_aoe", lvl);
+                let aoe = self.lv_int(caster, &IGNITE_V.ignite_multicast_aoe, lvl);
                 if let Some(t) = self
                     .pick_ignite_secondary(caster, origin, aoe, None)
                     .or_else(|| self.alive(target).then_some(target))
@@ -687,7 +689,7 @@ impl World {
                 }
             }
             Ab::BLOODLUST => {
-                let aoe = self.ab_int(caster, D_BLOODLUST, "multicast_bloodlust_aoe", lvl);
+                let aoe = self.lv_int(caster, &BLOODLUST_V.multicast_bloodlust_aoe, lvl);
                 if let Some(ally) =
                     self.pick_friendly_multicast_target(caster, origin, aoe, Ef::BLOODLUST, target)
                 {
@@ -695,7 +697,7 @@ impl World {
                 }
             }
             Ab::FIRE_SHIELD => {
-                let aoe = self.ab_int(caster, D_SHIELD, "multicast_fireshield_aoe", 0);
+                let aoe = self.lv_int(caster, &SHIELD_V.multicast_fireshield_aoe, 0);
                 if let Some(ally) = self.pick_friendly_multicast_target(
                     caster,
                     origin,

@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -129,7 +130,8 @@ pub const FATAL_BONDS: AbilityDef =
 
 pub const SHADOW_WORD: AbilityDef =
     ability_from_data(AbilityId::SHADOW_WORD, &data::WARLOCK_SHADOW_WORD)
-        .with_block(BlockTiming::Cast);
+        .with_block(BlockTiming::Cast)
+        .with_cast_range(CastRange::Levels(data::WARLOCK_SHADOW_WORD.cast_range));
 
 pub const UPHEAVAL: AbilityDef = ability_from_data(AbilityId::UPHEAVAL, &data::WARLOCK_UPHEAVAL);
 

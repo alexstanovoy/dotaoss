@@ -2,10 +2,7 @@
 //! Dual Breath, Ice Path, Liquid Fire, Liquid Ice (linked cooldown-sharing attack modifiers),
 //! Double Trouble (innate), and Macropyre (with Scepter Pure/BKB-piercing & ice edges).
 
-use bota_core::heroes::jakiro::{
-    DOUBLE_TROUBLE_DATA, DUAL_BREATH_DATA, ICE_PATH_DATA, LIQUID_FIRE_DATA, LIQUID_ICE_DATA,
-    MACROPYRE_DATA,
-};
+use bota_core::heroes::jakiro::{ICE_PATH_DATA, MACROPYRE_DATA};
 use bota_core::{
     Dispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, kind_def, per_tick,
     rules, segment_distance_squared,
@@ -22,6 +19,11 @@ use crate::game::{
     MAX_ICE_PATH_HITS, MAX_ICE_PATHS, MAX_MACROPYRES, MacropyreZone, PendingDoubleTrouble,
     PendingDualBreathFire, World,
 };
+use bota_core::heroes::jakiro::data::{
+    JAKIRO_DOUBLE_TROUBLE_V as DOUBLE_TROUBLE_V, JAKIRO_DUAL_BREATH_V as DUAL_BREATH_V,
+    JAKIRO_ICE_PATH_V as ICE_PATH_V, JAKIRO_LIQUID_FIRE_V as LIQUID_FIRE_V,
+    JAKIRO_LIQUID_ICE_V as LIQUID_ICE_V, JAKIRO_MACROPYRE_V as MACROPYRE_V,
+};
 
 impl World {
     /// Q — Dual Breath: launches an immediate Ice wave (slowing move & attack speed) followed
@@ -37,7 +39,7 @@ impl World {
         else {
             return false;
         };
-        let cast_range = self.ab_int(caster, DUAL_BREATH_DATA, "AbilityCastRange", level);
+        let cast_range = self.lv_int(caster, &DUAL_BREATH_V.ability_cast_range, level);
         let fire = PendingDualBreathFire {
             owner: caster,
             team: side,
@@ -45,17 +47,16 @@ impl World {
             dir: direction_or_facing(self, caster, from, to),
             total_distance: rules::units(self.reach_of(caster, cast_range).max(1)),
             speed_per_tick: per_tick(rules::units(
-                self.ab_int(caster, DUAL_BREATH_DATA, "speed_fire", level)
-                    .max(1),
+                self.lv_int(caster, &DUAL_BREATH_V.speed_fire, level).max(1),
             )),
-            start_radius: self.ab_int(caster, DUAL_BREATH_DATA, "start_radius", level),
-            end_radius: self.ab_int(caster, DUAL_BREATH_DATA, "end_radius", level),
+            start_radius: self.lv_int(caster, &DUAL_BREATH_V.start_radius, level),
+            end_radius: self.lv_int(caster, &DUAL_BREATH_V.end_radius, level),
             ticks_left: self
-                .ab_ticks(caster, DUAL_BREATH_DATA, "fire_delay", level)
+                .lv_ticks(caster, &DUAL_BREATH_V.fire_delay, level)
                 .max(1) as u16,
-            burn_dps: self.ab_int(caster, DUAL_BREATH_DATA, "burn_damage", level),
+            burn_dps: self.lv_int(caster, &DUAL_BREATH_V.burn_damage, level),
             duration_ticks: self
-                .ab_ticks(caster, DUAL_BREATH_DATA, "AbilityDuration", level)
+                .lv_ticks(caster, &DUAL_BREATH_V.ability_duration, level)
                 .max(1),
         };
         self.launch_dual_breath_ice(&fire, level);
@@ -68,9 +69,9 @@ impl World {
 
     fn launch_dual_breath_ice(&mut self, fire: &PendingDualBreathFire, level: usize) {
         let caster = fire.owner;
-        let speed = self.ab_int(caster, DUAL_BREATH_DATA, "speed", level).max(1);
-        let move_slow = self.ab_int(caster, DUAL_BREATH_DATA, "slow_movement_speed_pct", level);
-        let attack_slow = self.ab_int(caster, DUAL_BREATH_DATA, "slow_attack_speed_pct", level);
+        let speed = self.lv_int(caster, &DUAL_BREATH_V.speed, level).max(1);
+        let move_slow = self.lv_int(caster, &DUAL_BREATH_V.slow_movement_speed_pct, level);
+        let attack_slow = self.lv_int(caster, &DUAL_BREATH_V.slow_attack_speed_pct, level);
         self.spawn_linear_wave(LinearWave {
             owner: caster,
             team: fire.team,
@@ -118,15 +119,15 @@ impl World {
         let range = self.reach_of(caster, base_range);
         let dir = direction_or_facing(self, caster, from, to);
         let end = clamp_to_map(advance_along(from, dir, rules::units(range.max(1))));
-        let radius = self.ab_int(caster, ICE_PATH_DATA, "path_radius", level);
+        let radius = self.lv_int(caster, &ICE_PATH_V.path_radius, level);
         let delay_ticks = self
-            .ab_ticks(caster, ICE_PATH_DATA, "path_delay", level)
+            .lv_ticks(caster, &ICE_PATH_V.path_delay, level)
             .min(u32::from(u16::MAX)) as u16;
         let path_ticks = self
-            .ab_ticks(caster, ICE_PATH_DATA, "path_duration", level)
+            .lv_ticks(caster, &ICE_PATH_V.path_duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let stun_ticks = self.ab_ticks(caster, ICE_PATH_DATA, "stun_duration", level);
-        let damage = self.ab_int(caster, ICE_PATH_DATA, "damage", level);
+        let stun_ticks = self.lv_ticks(caster, &ICE_PATH_V.stun_duration, level);
+        let damage = self.lv_int(caster, &ICE_PATH_V.damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.jakiro.ice_paths.len() >= MAX_ICE_PATHS {
@@ -267,12 +268,12 @@ impl World {
     /// `shares_cooldown` to 0.
     fn sync_shared_liquid_cooldown(&mut self, caster: Entity, cast_ab: Ab, level_1: u8) {
         let lvl = usize::from(level_1.max(1) - 1);
-        let data = if cast_ab == Ab::LIQUID_FIRE {
-            LIQUID_FIRE_DATA
+        let shares_cooldown = if cast_ab == Ab::LIQUID_FIRE {
+            &LIQUID_FIRE_V.shares_cooldown
         } else {
-            LIQUID_ICE_DATA
+            &LIQUID_ICE_V.shares_cooldown
         };
-        if self.ab_int(caster, data, "shares_cooldown", lvl) <= 0 {
+        if self.lv_int(caster, shares_cooldown, lvl) <= 0 {
             return;
         }
         let other = if cast_ab == Ab::LIQUID_FIRE {
@@ -305,18 +306,16 @@ impl World {
         let Some(center) = self.pos(primary) else {
             return;
         };
-        let radius = self.ab_int(caster, LIQUID_FIRE_DATA, "radius", level);
-        let base_dps = self.ab_int(caster, LIQUID_FIRE_DATA, "damage", level);
-        let bldg_pct = self.ab_int(caster, LIQUID_FIRE_DATA, "building_dmg_pct", level);
-        let pct_hp_milli = self
-            .ab_val(caster, LIQUID_FIRE_DATA, "pct_health_damage", level)
-            .0;
-        let as_slow = self.ab_int(caster, LIQUID_FIRE_DATA, "slow_attack_speed_pct", level);
+        let radius = self.lv_int(caster, &LIQUID_FIRE_V.radius, level);
+        let base_dps = self.lv_int(caster, &LIQUID_FIRE_V.damage, level);
+        let bldg_pct = self.lv_int(caster, &LIQUID_FIRE_V.building_dmg_pct, level);
+        let pct_hp_milli = self.lv(caster, &LIQUID_FIRE_V.pct_health_damage, level).0;
+        let as_slow = self.lv_int(caster, &LIQUID_FIRE_V.slow_attack_speed_pct, level);
         let interval = self
-            .ab_ticks(caster, LIQUID_FIRE_DATA, "tick_rate", level)
+            .lv_ticks(caster, &LIQUID_FIRE_V.tick_rate, level)
             .max(1) as u16;
         let dur_ticks = self
-            .ab_ticks(caster, LIQUID_FIRE_DATA, "AbilityDuration", level)
+            .lv_ticks(caster, &LIQUID_FIRE_V.ability_duration, level)
             .max(1);
 
         for victim in self.liquid_fire_targets(caster, primary, center, radius) {
@@ -399,19 +398,13 @@ impl World {
         if !self.alive(target) || !self.valid_jakiro_orb_target(target, false) {
             return;
         }
-        let base_dps = self.ab_int(caster, LIQUID_ICE_DATA, "damage", level);
-        let pct_hp_milli = self
-            .ab_val(caster, LIQUID_ICE_DATA, "pct_health_damage", level)
-            .0;
+        let base_dps = self.lv_int(caster, &LIQUID_ICE_V.damage, level);
+        let pct_hp_milli = self.lv(caster, &LIQUID_ICE_V.pct_health_damage, level).0;
         let max_hp = self.stats.get(target).map_or(0, |s| s.max_hp.to_int());
         let dps = base_dps + (i64::from(max_hp) * i64::from(pct_hp_milli) / 100_000) as i32;
-        let ms_slow = self.ab_int(caster, LIQUID_ICE_DATA, "movement_slow", level);
-        let interval = self
-            .ab_ticks(caster, LIQUID_ICE_DATA, "tick_rate", level)
-            .max(1) as u16;
-        let dur_ticks = self
-            .ab_ticks(caster, LIQUID_ICE_DATA, "duration", level)
-            .max(1);
+        let ms_slow = self.lv_int(caster, &LIQUID_ICE_V.movement_slow, level);
+        let interval = self.lv_ticks(caster, &LIQUID_ICE_V.tick_rate, level).max(1) as u16;
+        let dur_ticks = self.lv_ticks(caster, &LIQUID_ICE_V.duration, level).max(1);
         let per_beat = (i64::from(dps) * i64::from(interval) / i64::from(rules::TICKS_PER_SECOND))
             .max(1) as i32;
         self.apply_ability_mod(
@@ -469,10 +462,9 @@ impl World {
             if lvl == 0 {
                 continue;
             }
-            let bonus = self.ab_int(
+            let bonus = self.lv_int(
                 src,
-                LIQUID_ICE_DATA,
-                "bonus_instance_damage_from_other_abilities",
+                &LIQUID_ICE_V.bonus_instance_damage_from_other_abilities,
                 usize::from(lvl - 1),
             );
             if bonus > 0 {
@@ -504,11 +496,11 @@ impl World {
             return None;
         }
         let red = self
-            .ab_int(attacker, DOUBLE_TROUBLE_DATA, "attack_damage_reduction", 0)
+            .lv_int(attacker, &DOUBLE_TROUBLE_V.attack_damage_reduction, 0)
             .clamp(0, 99);
         let pct = 100 - red;
         let delay = self
-            .ab_ticks(attacker, DOUBLE_TROUBLE_DATA, "second_attack_delay", 0)
+            .lv_ticks(attacker, &DOUBLE_TROUBLE_V.second_attack_delay, 0)
             .clamp(1, u32::from(u16::MAX)) as u16;
         if self.jakiro.double_troubles.len() >= MAX_DOUBLE_TROUBLE_SHOTS {
             self.jakiro.double_troubles.remove(0);
@@ -535,31 +527,31 @@ impl World {
         let range = self.reach_of(caster, base_range);
         let dir = direction_or_facing(self, caster, from, to);
         let end = clamp_to_map(advance_along(from, dir, rules::units(range.max(1))));
-        let path_width = self.ab_int(caster, MACROPYRE_DATA, "path_width", level);
+        let path_width = self.lv_int(caster, &MACROPYRE_V.path_width, level);
         let half_width = (path_width / 2).max(1);
         self.fell_trees_along(from, end, half_width, caster);
 
         let dur_ticks = self
-            .ab_ticks(caster, MACROPYRE_DATA, "duration", level)
+            .lv_ticks(caster, &MACROPYRE_V.duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let interval = self
-            .ab_ticks(caster, MACROPYRE_DATA, "burn_interval", level)
+            .lv_ticks(caster, &MACROPYRE_V.burn_interval, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let linger_ticks = self
-            .ab_ticks(caster, MACROPYRE_DATA, "linger_duration", level)
+            .lv_ticks(caster, &MACROPYRE_V.linger_duration, level)
             .max(1);
-        let dps = self.ab_int(caster, MACROPYRE_DATA, "damage", level);
+        let dps = self.lv_int(caster, &MACROPYRE_V.damage, level);
         let tick_damage = (i64::from(dps) * i64::from(interval)
             / i64::from(rules::TICKS_PER_SECOND))
         .max(1) as i32;
-        let is_pure = self.ab_int(caster, MACROPYRE_DATA, "pure_damage_type", level) > 0;
-        let pierces_bkb = self.ab_int(caster, MACROPYRE_DATA, "pierces_magic_immunity", level) > 0;
-        let ice_edge_radius = self.ab_int(caster, MACROPYRE_DATA, "ice_edge_path_radius", level);
-        let ice_edge_offset = self.ab_int(caster, MACROPYRE_DATA, "ice_edge_path_offset", level);
+        let is_pure = self.lv_int(caster, &MACROPYRE_V.pure_damage_type, level) > 0;
+        let pierces_bkb = self.lv_int(caster, &MACROPYRE_V.pierces_magic_immunity, level) > 0;
+        let ice_edge_radius = self.lv_int(caster, &MACROPYRE_V.ice_edge_path_radius, level);
+        let ice_edge_offset = self.lv_int(caster, &MACROPYRE_V.ice_edge_path_offset, level);
         let ice_edge_linger_ticks =
-            self.ab_ticks(caster, MACROPYRE_DATA, "ice_edge_linger_duration", level);
+            self.lv_ticks(caster, &MACROPYRE_V.ice_edge_linger_duration, level);
         let ice_edge_slow_pct =
-            -(self.ab_int(caster, MACROPYRE_DATA, "ice_edge_movement_slow", level) as i16);
+            -(self.lv_int(caster, &MACROPYRE_V.ice_edge_movement_slow, level) as i16);
 
         if self.jakiro.macropyres.len() >= MAX_MACROPYRES {
             self.jakiro.macropyres.remove(0);

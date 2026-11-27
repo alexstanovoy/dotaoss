@@ -7,6 +7,23 @@ use bota_core::{
 use bota_proto::{AbilityId, DamageKind, Fixed, ItemId, TalentSlot};
 
 use crate::game::{Entity, MAX_COMBINED_MODIFIER_SCALE, Stats, World};
+use bota_core::heroes::bounty_hunter::data::BOUNTY_HUNTER_SHURIKEN_TOSS_V as SHURIKEN_TOSS_V;
+use bota_core::heroes::bristleback::data::BRISTLEBACK_BRISTLEBACK_V as BRISTLEBACK_V;
+use bota_core::heroes::dark_seer::data::DARK_SEER_WALL_OF_REPLICA_V as WALL_OF_REPLICA_V;
+use bota_core::heroes::dazzle::data::DAZZLE_SHADOW_WAVE_V;
+use bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V;
+use bota_core::heroes::largo::data::LARGO_CROAK_OF_GENIUS_V;
+use bota_core::heroes::marci::data::MARCI_UNLEASH_V;
+use bota_core::heroes::monkey_king::data::{MONKEY_KING_MISCHIEF_V, MONKEY_KING_WUKONGS_COMMAND_V};
+use bota_core::heroes::ogre_magi::data::OGRE_MAGI_UNREFINED_FIREBLAST_V as UNREFINED_V;
+use bota_core::heroes::primal_beast::data::PRIMAL_BEAST_PULVERIZE_V as PULVERIZE_V;
+use bota_core::heroes::puck::data::PUCK_PHASE_SHIFT_V;
+use bota_core::heroes::shadow_shaman::data::SHADOW_SHAMAN_SHACKLES_V as SHACKLES_V;
+use bota_core::heroes::spectre::data::SPECTRE_DISPERSION_V;
+use bota_core::heroes::storm_spirit::data::STORM_SPIRIT_OVERLOAD_V;
+use bota_core::heroes::treant::data::TREANT_NATURES_GUISE_V;
+use bota_core::heroes::visage::data::{VISAGE_GRAVEKEEPERS_CLOAK_V, VISAGE_SILENT_AS_THE_GRAVE_V};
+use bota_core::heroes::winter_wyvern::data::WINTER_WYVERN_COLD_EMBRACE_V;
 
 impl World {
     /// Runs every applied stat change one tick down and drops what has run
@@ -85,21 +102,11 @@ impl World {
             return 0;
         }
         if id == AbilityId::CLOAK_STONE_FORM {
-            let base = self.ab_int(
-                entity,
-                &bota_core::heroes::visage::data::VISAGE_GRAVEKEEPERS_CLOAK,
-                "shard_manacost",
-                0,
-            );
+            let base = self.lv_int(entity, &VISAGE_GRAVEKEEPERS_CLOAK_V.shard_manacost, 0);
             return self.cost_after_rate(entity, base);
         }
         if id == AbilityId::UNREFINED_FIREBLAST {
-            let pct = self.ab_int(
-                entity,
-                bota_core::heroes::ogre_magi::D_UNREFINED,
-                "scepter_mana",
-                0,
-            );
+            let pct = self.lv_int(entity, &UNREFINED_V.scepter_mana, 0);
             let cur = self.mana.get(entity).map_or(0, |m| m.mana.to_int().max(0));
             return self.cost_after_rate(entity, (cur * pct) / 100);
         }
@@ -108,12 +115,7 @@ impl World {
         }
         if id == AbilityId::BRISTLEBACK {
             let at = usize::from(level.max(1) - 1);
-            let base = self.ab_int(
-                entity,
-                bota_core::heroes::bristleback::BRISTLEBACK_DATA,
-                "activation_manacost",
-                at,
-            );
+            let base = self.lv_int(entity, &BRISTLEBACK_V.activation_manacost, at);
             return self.cost_after_rate(entity, base);
         }
         if id == AbilityId::BALL_LIGHTNING {
@@ -122,12 +124,7 @@ impl World {
         }
         if id == AbilityId::OVERLOAD && self.has_shard(entity) {
             let idx = usize::from(level.max(1) - 1).min(3);
-            let cost = self.ab_int(
-                entity,
-                &bota_core::heroes::storm_spirit::data::STORM_SPIRIT_OVERLOAD,
-                "shard_manacost",
-                idx,
-            );
+            let cost = self.lv_int(entity, &STORM_SPIRIT_OVERLOAD_V.shard_manacost, idx);
             return self.cost_after_rate(entity, cost);
         }
         if id == AbilityId::ARCTIC_BURN && self.has_scepter(entity) {
@@ -135,19 +132,13 @@ impl World {
         }
         if id == AbilityId::DISPERSION && self.has_shard(entity) {
             let at = usize::from(level.max(1) - 1);
-            let base = self.ab_int(
-                entity,
-                &bota_core::heroes::spectre::data::SPECTRE_DISPERSION,
-                "activation_manacost",
-                at,
-            );
+            let base = self.lv_int(entity, &SPECTRE_DISPERSION_V.activation_manacost, at);
             return self.cost_after_rate(entity, base);
         }
         if id == AbilityId::ACTIVATE_FIRE_REMNANT && self.has_scepter(entity) {
-            let scepter_cost = self.ab_int(
+            let scepter_cost = self.lv_int(
                 entity,
-                &bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT,
-                "scepter_mana_cost",
+                &EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V.scepter_mana_cost,
                 usize::from(level.max(1) - 1).min(2),
             );
             return self.cost_after_rate(entity, scepter_cost);
@@ -156,19 +147,16 @@ impl World {
             id,
             AbilityId::WHIRLING_AXES_RANGED | AbilityId::WHIRLING_AXES_MELEE
         ) {
-            let data = if id == AbilityId::WHIRLING_AXES_RANGED {
-                &bota_core::heroes::troll_warlord::data::TROLL_WARLORD_WHIRLING_AXES_RANGED
+            let manacost = if id == AbilityId::WHIRLING_AXES_RANGED {
+                &bota_core::heroes::troll_warlord::data::TROLL_WARLORD_WHIRLING_AXES_RANGED_V
+                    .ability_manacost
             } else {
-                &bota_core::heroes::troll_warlord::data::TROLL_WARLORD_WHIRLING_AXES_MELEE
+                &bota_core::heroes::troll_warlord::data::TROLL_WARLORD_WHIRLING_AXES_MELEE_V
+                    .ability_manacost
             };
             return self.cost_after_rate(
                 entity,
-                self.ab_int(
-                    entity,
-                    data,
-                    "AbilityManacost",
-                    usize::from(level.saturating_sub(1)),
-                ),
+                self.lv_int(entity, manacost, usize::from(level.saturating_sub(1))),
             );
         }
         let pool_less = self
@@ -208,89 +196,49 @@ impl World {
             return self.cooldown_after_rate(entity, rules::GUSH_SCEPTER_COOLDOWN_TICKS);
         }
         if id == AbilityId::SILENT_AS_THE_GRAVE {
-            let base = self.ab_ticks(
-                entity,
-                &bota_core::heroes::visage::data::VISAGE_SILENT_AS_THE_GRAVE,
-                "AbilityCooldown",
-                0,
-            );
+            let base = self.lv_ticks(entity, &VISAGE_SILENT_AS_THE_GRAVE_V.ability_cooldown, 0);
             return self.cooldown_after_rate(entity, base);
         }
         if id == AbilityId::CLOAK_STONE_FORM {
-            let base = self.ab_ticks(
-                entity,
-                &bota_core::heroes::visage::data::VISAGE_GRAVEKEEPERS_CLOAK,
-                "shard_cooldown",
-                0,
-            );
+            let base = self.lv_ticks(entity, &VISAGE_GRAVEKEEPERS_CLOAK_V.shard_cooldown, 0);
             return self.cooldown_after_rate(entity, base);
         }
         if id == AbilityId::MISCHIEF {
-            let cd = self.ab_ticks(
-                entity,
-                &bota_core::heroes::monkey_king::data::MONKEY_KING_MISCHIEF,
-                "AbilityCooldown",
-                0,
-            );
+            let cd = self.lv_ticks(entity, &MONKEY_KING_MISCHIEF_V.ability_cooldown, 0);
             return self.cooldown_after_rate(entity, cd);
         }
         if id == AbilityId::WUKONGS_COMMAND && self.has_scepter(entity) {
             let at = usize::from(level.max(1) - 1).min(2);
-            let cd = self.ab_ticks(
-                entity,
-                &bota_core::heroes::monkey_king::data::MONKEY_KING_WUKONGS_COMMAND,
-                "cooldown_scepter",
-                at,
-            );
+            let cd = self.lv_ticks(entity, &MONKEY_KING_WUKONGS_COMMAND_V.cooldown_scepter, at);
             if cd > 0 {
                 return self.cooldown_after_rate(entity, cd);
             }
         }
         if id == AbilityId::DISPERSION && self.has_shard(entity) {
             let at = usize::from(level.max(1) - 1);
-            let base = self.ab_ticks(
-                entity,
-                &bota_core::heroes::spectre::data::SPECTRE_DISPERSION,
-                "activation_cooldown",
-                at,
-            );
+            let base = self.lv_ticks(entity, &SPECTRE_DISPERSION_V.activation_cooldown, at);
             return self.cooldown_after_rate(entity, base);
         }
         if id == AbilityId::SHURIKEN_TOSS && self.has_scepter(entity) {
             let at = usize::from(level.max(1) - 1);
-            let scd = self.ab_ticks(
-                entity,
-                bota_core::heroes::bounty_hunter::SHURIKEN_TOSS_DATA,
-                "scepter_cooldown",
-                at,
-            );
+            let scd = self.lv_ticks(entity, &SHURIKEN_TOSS_V.scepter_cooldown, at);
             if scd > 0 {
                 return self.cooldown_after_rate(entity, scd);
             }
         }
         if id == AbilityId::NATURES_GUISE {
-            let data = &bota_core::heroes::treant::data::TREANT_NATURES_GUISE;
-            let duration = self.ab_ticks(entity, data, "AbilityCooldown", 0);
+            let data = &TREANT_NATURES_GUISE_V;
+            let duration = self.lv_ticks(entity, &data.ability_cooldown, 0);
             return self.cooldown_after_rate(entity, duration);
         }
         if id == AbilityId::BRISTLEBACK {
             let at = usize::from(level.max(1) - 1);
-            let base = self.ab_ticks(
-                entity,
-                bota_core::heroes::bristleback::BRISTLEBACK_DATA,
-                "activation_cooldown",
-                at,
-            );
+            let base = self.lv_ticks(entity, &BRISTLEBACK_V.activation_cooldown, at);
             return self.cooldown_after_rate(entity, base);
         }
         if id == AbilityId::OVERLOAD && self.has_shard(entity) {
             let idx = usize::from(level.max(1) - 1).min(3);
-            let cd = self.ab_ticks(
-                entity,
-                &bota_core::heroes::storm_spirit::data::STORM_SPIRIT_OVERLOAD,
-                "shard_cooldown",
-                idx,
-            );
+            let cd = self.lv_ticks(entity, &STORM_SPIRIT_OVERLOAD_V.shard_cooldown, idx);
             return self.cooldown_after_rate(entity, cd);
         }
         let idx = usize::from(level.max(1) - 1);
@@ -303,29 +251,22 @@ impl World {
         };
         if id == AbilityId::MARCI_UNLEASH && self.has_scepter(entity) {
             let idx = usize::from(level.max(1) - 1).min(2);
-            base = base.saturating_sub(self.ab_ticks(
+            base = base.saturating_sub(self.lv_ticks(
                 entity,
-                &bota_core::heroes::marci::data::MARCI_UNLEASH,
-                "scepter_cooldown_reduction",
+                &MARCI_UNLEASH_V.scepter_cooldown_reduction,
                 idx,
             ));
         }
         if id == AbilityId::SHADOW_WAVE && self.has_scepter(entity) {
-            base = base.saturating_add(self.ab_ticks(
+            base = base.saturating_add(self.lv_ticks(
                 entity,
-                &bota_core::heroes::dazzle::data::DAZZLE_SHADOW_WAVE,
-                "scepter_cd_increase",
+                &DAZZLE_SHADOW_WAVE_V.scepter_cd_increase,
                 idx,
             ));
         }
         let mut base = if id == AbilityId::WALL_OF_REPLICA {
             let at = usize::from(level.max(1) - 1);
-            let cut = self.ab_ticks(
-                entity,
-                bota_core::heroes::dark_seer::WALL_OF_REPLICA_DATA,
-                "cooldown_reduction",
-                at,
-            );
+            let cut = self.lv_ticks(entity, &WALL_OF_REPLICA_V.cooldown_reduction, at);
             base.saturating_sub(cut)
         } else {
             base
@@ -335,10 +276,9 @@ impl World {
             base = (u64::from(base) * u64::from((100 - burrow_cut) as u32) / 100) as u32;
         }
         if id == AbilityId::COLD_EMBRACE {
-            let cut = self.ab_ticks(
+            let cut = self.lv_ticks(
                 entity,
-                &bota_core::heroes::winter_wyvern::data::WINTER_WYVERN_COLD_EMBRACE,
-                "shard_cooldown_reduction",
+                &WINTER_WYVERN_COLD_EMBRACE_V.shard_cooldown_reduction,
                 idx,
             );
             base = base.saturating_sub(cut);
@@ -359,21 +299,15 @@ impl World {
             return 0;
         }
         if id == AbilityId::PHASE_SHIFT {
-            return self.ab_ticks(
+            return self.lv_ticks(
                 entity,
-                &bota_core::heroes::puck::data::PUCK_PHASE_SHIFT,
-                "duration",
+                &PUCK_PHASE_SHIFT_V.duration,
                 usize::from(level.clamp(1, 4) - 1),
             );
         }
         if id == AbilityId::SHACKLES {
             let at = usize::from(level.max(1) - 1);
-            return self.ab_ticks(
-                entity,
-                bota_core::heroes::shadow_shaman::SHACKLES_DATA,
-                "channel_time",
-                at,
-            );
+            return self.lv_ticks(entity, &SHACKLES_V.channel_time, at);
         }
         if id == AbilityId::UPHEAVAL {
             let ch = bota_core::heroes::warlock::data::WARLOCK_UPHEAVAL.channel;
@@ -382,12 +316,7 @@ impl World {
         }
         if id == AbilityId::PULVERIZE {
             let at = usize::from(level.max(1) - 1);
-            return self.ab_ticks(
-                entity,
-                bota_core::heroes::primal_beast::PULVERIZE_DATA,
-                "channel_time",
-                at,
-            );
+            return self.lv_ticks(entity, &PULVERIZE_V.channel_time, at);
         }
         if id == AbilityId::PRIMAL_SPRING {
             let ch = bota_core::heroes::monkey_king::data::MONKEY_KING_PRIMAL_SPRING.channel;
@@ -544,78 +473,6 @@ impl World {
         }
     }
 
-    /// Looks up `data.value(key)` and evaluates it at 0-indexed `level` with all learned
-    /// talents, Scepter, Shard, and hero level (`Bonus::HeroLevels`) applied for `unit`.
-    pub fn ab_val(
-        &self,
-        unit: Entity,
-        data: &bota_core::AbilityData,
-        key: &str,
-        level: usize,
-    ) -> Dec {
-        let value = data.value(key);
-        let hero_level = self.level.get(unit).map_or(1, |held| held.0);
-        Dec(edda_value(level, |rank| {
-            i64::from(
-                ability_value_at_hero_level(value, rank, hero_level, |bonus| {
-                    self.has_bonus_key(unit, bonus)
-                })
-                .0,
-            )
-        }) as i32)
-    }
-
-    /// Evaluates `data.value(key)` at 0-indexed `level` as a truncated integer.
-    pub fn ab_int(
-        &self,
-        unit: Entity,
-        data: &bota_core::AbilityData,
-        key: &str,
-        level: usize,
-    ) -> i32 {
-        self.ab_val(unit, data, key, level).trunc()
-    }
-
-    /// Evaluates `data.value(key)` at 0-indexed `level` (in seconds) as server ticks.
-    pub fn ab_ticks(
-        &self,
-        unit: Entity,
-        data: &bota_core::AbilityData,
-        key: &str,
-        level: usize,
-    ) -> u32 {
-        self.ab_val(unit, data, key, level).secs().ticks()
-    }
-
-    /// Evaluates `data.value(key)` at 0-indexed `level` as a [`Fixed`] number.
-    pub fn ab_fixed(
-        &self,
-        unit: Entity,
-        data: &bota_core::AbilityData,
-        key: &str,
-        level: usize,
-    ) -> Fixed {
-        bota_core::fixed(self.ab_val(unit, data, key, level))
-    }
-
-    /// Evaluates `data.value(key)` at 0-indexed `level` as an integer radius in world units,
-    /// widened by `unit`'s `aoe_bonus` / `aoe_pct` when `data.value(key).aoe` is `true`.
-    pub fn ab_aoe(
-        &self,
-        unit: Entity,
-        data: &bota_core::AbilityData,
-        key: &str,
-        level: usize,
-    ) -> i32 {
-        let val = data.value(key);
-        let base = self.ab_val(unit, data, key, level).trunc();
-        if val.aoe {
-            self.widened_of(unit, base).to_int()
-        } else {
-            base
-        }
-    }
-
     /// Mana one use of an item costs an entity, after its mana cost rate.
     pub fn item_mana_cost(&self, entity: Entity, id: ItemId) -> i32 {
         self.cost_after_rate(entity, item_def(id).map_or(0, |def| def.mana_cost))
@@ -668,12 +525,7 @@ impl World {
         if let Some(unit) = entity
             && self.has_effect(unit, bota_proto::EffectId::LARGO_CROAK_OF_GENIUS_BUFF)
         {
-            let reduction = self.ab_int(
-                unit,
-                &bota_core::heroes::largo::data::LARGO_CROAK_OF_GENIUS,
-                "mana_cost_reduction",
-                0,
-            );
+            let reduction = self.lv_int(unit, &LARGO_CROAK_OF_GENIUS_V.mana_cost_reduction, 0);
             return bota_core::cut_rate(rate, reduction * 100);
         }
         rate
@@ -694,24 +546,6 @@ pub use bota_core::{cooldown_after, cost_after};
 /// talent may change.
 fn imported(id: AbilityId, name: &str) -> Option<&'static AbilityValue> {
     ability_data(ability_def(id)?.key)?.find(name)
-}
-
-pub(super) fn ability_value_at_hero_level(
-    value: &AbilityValue,
-    level: usize,
-    hero_level: u8,
-    has_bonus: impl Fn(&str) -> bool,
-) -> Dec {
-    let mut out = value.talented(level, has_bonus);
-    for &(_, bonus) in value.bonuses {
-        if let bota_core::Bonus::HeroLevels { add, every } = bonus
-            && every > 0
-        {
-            let steps = i32::from(hero_level / every);
-            out = Dec(out.0.saturating_add(add.0.saturating_mul(steps)));
-        }
-    }
-    out
 }
 
 /// Scale a mana drain before limiting it to the target's current mana.

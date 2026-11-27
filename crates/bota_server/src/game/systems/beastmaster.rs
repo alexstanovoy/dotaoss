@@ -2,8 +2,8 @@
 //! (Razorback, Raptor, Scepter Thunderhide), Inner Beast (innate), and Primal Roar.
 
 use bota_core::heroes::beastmaster::data::{
-    BEASTMASTER_INNER_BEAST, BEASTMASTER_PRIMAL_ROAR, BEASTMASTER_SUMMON_RAPTOR,
-    BEASTMASTER_SUMMON_RAZORBACK, BEASTMASTER_SUMMON_THUNDERHIDE, BEASTMASTER_WILD_AXES,
+    BEASTMASTER_INNER_BEAST_V, BEASTMASTER_PRIMAL_ROAR_V, BEASTMASTER_SUMMON_RAPTOR_V,
+    BEASTMASTER_SUMMON_RAZORBACK_V, BEASTMASTER_SUMMON_THUNDERHIDE_V, BEASTMASTER_WILD_AXES_V,
 };
 use bota_core::heroes::beastmaster::{RAPTOR_UNITS, RAZORBACK_UNITS, THUNDERHIDE_UNIT};
 use bota_core::{
@@ -168,23 +168,23 @@ impl World {
         else {
             return false;
         };
-        let radius = self.ab_int(caster, &BEASTMASTER_WILD_AXES, "radius", level);
-        let spread = self.ab_int(caster, &BEASTMASTER_WILD_AXES, "spread", level);
+        let radius = self.lv_int(caster, &BEASTMASTER_WILD_AXES_V.radius, level);
+        let spread = self.lv_int(caster, &BEASTMASTER_WILD_AXES_V.spread, level);
         let max_range = self
-            .ab_int(caster, &BEASTMASTER_WILD_AXES, "range", level)
+            .lv_int(caster, &BEASTMASTER_WILD_AXES_V.range, level)
             .max(1);
-        let damage = self.ab_int(caster, &BEASTMASTER_WILD_AXES, "axe_damage", level);
-        let debuff_ticks = self.ab_ticks(caster, &BEASTMASTER_WILD_AXES, "duration", level);
+        let damage = self.lv_int(caster, &BEASTMASTER_WILD_AXES_V.axe_damage, level);
+        let debuff_ticks = self.lv_ticks(caster, &BEASTMASTER_WILD_AXES_V.duration, level);
         // `damage_amp` can be fractional (e.g. +1.5% from L10L talent) -> store in tenths of %.
         let amp_tenths = (self
-            .ab_val(caster, &BEASTMASTER_WILD_AXES, "damage_amp", level)
+            .lv(caster, &BEASTMASTER_WILD_AXES_V.damage_amp, level)
             .0
             / 100) as i16;
         let min_ticks = self
-            .ab_ticks(caster, &BEASTMASTER_WILD_AXES, "min_throw_duration", level)
+            .lv_ticks(caster, &BEASTMASTER_WILD_AXES_V.min_throw_duration, level)
             .max(4);
         let max_ticks = self
-            .ab_ticks(caster, &BEASTMASTER_WILD_AXES, "max_throw_duration", level)
+            .lv_ticks(caster, &BEASTMASTER_WILD_AXES_V.max_throw_duration, level)
             .max(min_ticks);
         let dist = (isqrt64(origin.distance_squared(aim)) >> Fixed::FRAC_BITS) as i32;
         let half_ticks = (min_ticks
@@ -220,7 +220,7 @@ impl World {
             return false;
         };
         let lvl = level.min(RAZORBACK_UNITS.len() - 1);
-        let dur = self.ab_ticks(caster, &BEASTMASTER_SUMMON_RAZORBACK, "duration", lvl);
+        let dur = self.lv_ticks(caster, &BEASTMASTER_SUMMON_RAZORBACK_V.duration, lvl);
         let pos = clamp_to_map(Vec2 {
             x: origin.x + rules::units(120),
             y: origin.y,
@@ -241,12 +241,12 @@ impl World {
         if self.pos(caster).is_none() {
             return false;
         }
-        let data = &BEASTMASTER_SUMMON_RAPTOR;
+        let data = &BEASTMASTER_SUMMON_RAPTOR_V;
         let level = level.min(RAPTOR_UNITS.len() - 1);
         let count = self
-            .ab_int(caster, data, "hawk_count", level)
+            .lv_int(caster, &data.hawk_count, level)
             .clamp(1, MAX_RAPTORS_PER_OWNER as i32) as u16;
-        let interval = self.ab_ticks(caster, data, "hawk_spawn_interval", level);
+        let interval = self.lv_ticks(caster, &data.hawk_spawn_interval, level);
         self.beastmaster.eggs.retain(|egg| egg.owner != caster);
         for index in 0..count {
             let egg = RaptorEgg {
@@ -270,7 +270,7 @@ impl World {
             return;
         };
         let pos = self.raptor_orbit_point(egg.owner, level, egg.phase, origin);
-        let duration = self.ab_ticks(egg.owner, &BEASTMASTER_SUMMON_RAPTOR, "duration", level);
+        let duration = self.lv_ticks(egg.owner, &BEASTMASTER_SUMMON_RAPTOR_V.duration, level);
         let entity = self.spawn_timed_summon(
             egg.owner,
             AbilityId::SUMMON_RAPTOR,
@@ -307,10 +307,9 @@ impl World {
         else {
             return false;
         };
-        let cooldown = self.ab_ticks(
+        let cooldown = self.lv_ticks(
             caster,
-            &BEASTMASTER_SUMMON_THUNDERHIDE,
-            "thunderhide_slam_spawn_cooldown",
+            &BEASTMASTER_SUMMON_THUNDERHIDE_V.thunderhide_slam_spawn_cooldown,
             0,
         );
         let pos = clamp_to_map(Vec2 {
@@ -368,8 +367,8 @@ impl World {
         else {
             return false;
         };
-        let stun_ticks = self.ab_ticks(caster, &BEASTMASTER_PRIMAL_ROAR, "duration", level);
-        let damage = self.ab_int(caster, &BEASTMASTER_PRIMAL_ROAR, "damage", level);
+        let stun_ticks = self.lv_ticks(caster, &BEASTMASTER_PRIMAL_ROAR_V.duration, level);
+        let damage = self.lv_int(caster, &BEASTMASTER_PRIMAL_ROAR_V.damage, level);
         let amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         // Primary target: BKB-piercing stun and Magical damage.
@@ -404,23 +403,23 @@ impl World {
         cast: UnitCast,
         amp: i32,
     ) {
-        let data = &BEASTMASTER_PRIMAL_ROAR;
-        let damage = self.ab_int(caster, data, "side_damage", level);
-        let radius = self.ab_int(caster, data, "damage_radius", level);
+        let data = &BEASTMASTER_PRIMAL_ROAR_V;
+        let damage = self.lv_int(caster, &data.side_damage, level);
+        let radius = self.lv_int(caster, &data.damage_radius, level);
         let slow = ModifierKind::StatMod {
             effect: EffectId::PRIMAL_ROAR_SLOW,
             dispel: Dispel::Basic,
             delta: StatDelta {
-                move_speed_pct: self.ab_int(caster, data, "slow_movement_speed_pct", level) as i16,
-                attack_speed: self.ab_int(caster, data, "slow_attack_speed_pct", level) as i16,
+                move_speed_pct: self.lv_int(caster, &data.slow_movement_speed_pct, level) as i16,
+                attack_speed: self.lv_int(caster, &data.slow_attack_speed_pct, level) as i16,
                 ..StatDelta::ZERO
             },
             flags: ModFlags::NONE,
             stackable: false,
         };
-        let push_dist = self.ab_aoe(caster, data, "push_distance", level);
-        let slow_ticks = self.ab_ticks(caster, data, "slow_duration", level);
-        let push_ticks = self.ab_ticks(caster, data, "push_duration", level);
+        let push_dist = self.lv_aoe(caster, &data.push_distance, level);
+        let slow_ticks = self.lv_ticks(caster, &data.slow_duration, level);
+        let push_ticks = self.lv_ticks(caster, &data.push_duration, level);
         for enemy in self.enemies_in_line(caster, cast.from, cast.to, radius, true) {
             if enemy == cast.target {
                 continue;
@@ -507,11 +506,10 @@ impl World {
 
     fn primal_roar_haste_allies(&mut self, caster: Entity, level: usize) {
         let haste_pct =
-            self.ab_int(caster, &BEASTMASTER_PRIMAL_ROAR, "movement_speed", level) as i16;
-        let haste_ticks = self.ab_ticks(
+            self.lv_int(caster, &BEASTMASTER_PRIMAL_ROAR_V.movement_speed, level) as i16;
+        let haste_ticks = self.lv_ticks(
             caster,
-            &BEASTMASTER_PRIMAL_ROAR,
-            "movement_speed_duration",
+            &BEASTMASTER_PRIMAL_ROAR_V.movement_speed_duration,
             level,
         );
         let haste_mod = ModifierKind::StatMod {
@@ -569,10 +567,10 @@ impl World {
             return;
         }
         let index = usize::from(level - 1);
-        let data = &BEASTMASTER_WILD_AXES;
-        if self.ab_int(by, data, "apply_debuff_on_attack", index) > 0 {
-            let amp = (self.ab_val(by, data, "damage_amp", index).0 / 100) as i16;
-            let duration = self.ab_ticks(by, data, "duration", index);
+        let data = &BEASTMASTER_WILD_AXES_V;
+        if self.lv_int(by, &data.apply_debuff_on_attack, index) > 0 {
+            let amp = (self.lv(by, &data.damage_amp, index).0 / 100) as i16;
+            let duration = self.lv_ticks(by, &data.duration, index);
             if let Some(mods) = self.modifiers.get_mut(on) {
                 let modifier = wild_axes_stack(mods, by, amp, duration);
                 self.put_modifier(on, modifier);
@@ -594,16 +592,14 @@ impl World {
             self.carried_level(owner, AbilityId::SUMMON_RAZORBACK)
                 .saturating_sub(1),
         );
-        let slow = self.ab_int(
+        let slow = self.lv_int(
             owner,
-            &BEASTMASTER_SUMMON_RAZORBACK,
-            "boar_moveslow_tooltip",
+            &BEASTMASTER_SUMMON_RAZORBACK_V.boar_moveslow_tooltip,
             lvl,
         ) as i16;
-        let dur = self.ab_ticks(
+        let dur = self.lv_ticks(
             owner,
-            &BEASTMASTER_SUMMON_RAZORBACK,
-            "boar_poison_duration_tooltip",
+            &BEASTMASTER_SUMMON_RAZORBACK_V.boar_poison_duration_tooltip,
             lvl,
         );
         self.apply_ability_mod(
@@ -852,9 +848,9 @@ impl World {
 
     fn apply_inner_beast(&mut self, bearer: Entity) {
         let Some(pos) = self.pos(bearer) else { return };
-        let data = &BEASTMASTER_INNER_BEAST;
-        let speed = self.ab_int(bearer, data, "bonus_attack_speed", 0);
-        let radius = self.ab_int(bearer, data, "radius", 0);
+        let data = &BEASTMASTER_INNER_BEAST_V;
+        let speed = self.lv_int(bearer, &data.bonus_attack_speed, 0);
+        let radius = self.lv_int(bearer, &data.radius, 0);
         for ally in self.allies_in_radius(bearer, pos, radius, true) {
             if !self.controls_unit(bearer, ally) {
                 continue;
@@ -932,10 +928,9 @@ impl World {
         } else if raptor.dive_cd == 0 && raptor.diving.is_none() {
             raptor.diving = self.raptor_victim(raptor, at);
             if raptor.diving.is_some() {
-                let interval = self.ab_ticks(
+                let interval = self.lv_ticks(
                     raptor.owner,
-                    &BEASTMASTER_SUMMON_RAPTOR,
-                    "hawk_base_attack_interval",
+                    &BEASTMASTER_SUMMON_RAPTOR_V.hawk_base_attack_interval,
                     level,
                 );
                 let speed = self
@@ -964,7 +959,7 @@ impl World {
 
     fn raptor_orbit_point(&self, owner: Entity, level: usize, phase: u16, center: Vec2) -> Vec2 {
         let radius = i64::from(
-            rules::units(self.ab_int(owner, &BEASTMASTER_SUMMON_RAPTOR, "roaming_radius", level))
+            rules::units(self.lv_int(owner, &BEASTMASTER_SUMMON_RAPTOR_V.roaming_radius, level))
                 .raw,
         );
         let entry = usize::from(phase) * 16;
@@ -995,11 +990,11 @@ impl World {
         level: usize,
         speed_key: &'static str,
     ) -> bool {
-        let data = &BEASTMASTER_SUMMON_RAPTOR;
+        let data = &BEASTMASTER_SUMMON_RAPTOR_V;
         let speed = if speed_key == "min_move_speed" {
-            self.ab_int(owner, data, "min_move_speed", level)
+            self.lv_int(owner, &data.min_move_speed, level)
         } else {
-            self.ab_int(owner, data, "max_move_speed", level)
+            self.lv_int(owner, &data.max_move_speed, level)
         };
         let next = move_towards(at, aim, per_tick(rules::units(speed)));
         if let Some(transform) = self.transform.get_mut(entity) {
@@ -1009,10 +1004,9 @@ impl World {
     }
 
     fn raptor_victim(&self, raptor: &RaptorClock, at: Vec2) -> Option<Entity> {
-        let radius = self.ab_int(
+        let radius = self.lv_int(
             raptor.owner,
-            &BEASTMASTER_SUMMON_RAPTOR,
-            "attack_radius",
+            &BEASTMASTER_SUMMON_RAPTOR_V.attack_radius,
             usize::from(raptor.level),
         );
         let query = self.enemy_area_query(raptor.entity, at, radius, true)?;
@@ -1038,9 +1032,9 @@ impl World {
             return;
         }
         raptor.diving = None;
-        let data = &BEASTMASTER_SUMMON_RAPTOR;
-        let damage = self.ab_int(raptor.owner, data, "dive_damage", level);
-        let root = self.ab_ticks(raptor.owner, data, "dive_root_duration", level);
+        let data = &BEASTMASTER_SUMMON_RAPTOR_V;
+        let damage = self.lv_int(raptor.owner, &data.dive_damage, level);
+        let root = self.lv_ticks(raptor.owner, &data.dive_root_duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(raptor.owner), DamageKind::Magical);
         self.push_spell_hit(
             Some(raptor.entity),
@@ -1097,10 +1091,9 @@ impl World {
         let Some(pos) = self.pos(hide.entity) else {
             return false;
         };
-        let duration = self.ab_ticks(
+        let duration = self.lv_ticks(
             hide.owner,
-            &BEASTMASTER_SUMMON_THUNDERHIDE,
-            "thunderhide_slam_duration",
+            &BEASTMASTER_SUMMON_THUNDERHIDE_V.thunderhide_slam_duration,
             0,
         );
         let amp = self.outgoing_spell_amp_bp(Some(hide.entity), DamageKind::Magical);

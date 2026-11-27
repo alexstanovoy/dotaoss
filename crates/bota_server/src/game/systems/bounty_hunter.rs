@@ -1,10 +1,7 @@
 //! Bounty Hunter (`npc_dota_hero_bounty_hunter`) abilities: Shuriken Toss, Jinada,
 //! Shadow Walk, Friendly Shadow (Shard), Big Game Hunter (innate), and Track.
 
-use bota_core::heroes::bounty_hunter::{
-    BIG_GAME_HUNTER_DATA, JINADA_DATA, SHURIKEN_TOSS_DATA, TRACK_DATA, WIND_WALK_ALLY_DATA,
-    WIND_WALK_DATA,
-};
+use bota_core::heroes::bounty_hunter::WIND_WALK_ALLY_DATA;
 use bota_core::{
     Control, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, move_towards,
     per_tick, rules,
@@ -17,6 +14,11 @@ use crate::engine::Entity;
 use crate::game::{
     GoldPool, Hit, HitEffect, MAX_SHURIKEN_BOUNCES, MAX_SHURIKENS, MAX_WIND_WALKS, RemovalReason,
     ShurikenFlight, WindWalkState, World,
+};
+use bota_core::heroes::bounty_hunter::data::{
+    BOUNTY_HUNTER_BIG_GAME_HUNTER_V as BIG_GAME_HUNTER_V, BOUNTY_HUNTER_JINADA_V as JINADA_V,
+    BOUNTY_HUNTER_SHURIKEN_TOSS_V as SHURIKEN_TOSS_V, BOUNTY_HUNTER_TRACK_V as TRACK_V,
+    BOUNTY_HUNTER_WIND_WALK_ALLY_V as WIND_WALK_ALLY_V, BOUNTY_HUNTER_WIND_WALK_V as WIND_WALK_V,
 };
 
 impl World {
@@ -33,15 +35,13 @@ impl World {
         else {
             return false;
         };
-        let speed = self
-            .ab_int(caster, SHURIKEN_TOSS_DATA, "speed", level)
-            .max(1);
-        let damage = self.ab_int(caster, SHURIKEN_TOSS_DATA, "bonus_damage", level);
+        let speed = self.lv_int(caster, &SHURIKEN_TOSS_V.speed, level).max(1);
+        let damage = self.lv_int(caster, &SHURIKEN_TOSS_V.bonus_damage, level);
         let slow_pct = self
-            .ab_int(caster, SHURIKEN_TOSS_DATA, "slow", level)
+            .lv_int(caster, &SHURIKEN_TOSS_V.slow, level)
             .clamp(0, 100) as i16;
-        let slow_ticks = self.ab_ticks(caster, SHURIKEN_TOSS_DATA, "slow_duration", level);
-        let bounce_aoe = self.ab_int(caster, SHURIKEN_TOSS_DATA, "bounce_aoe", level);
+        let slow_ticks = self.lv_ticks(caster, &SHURIKEN_TOSS_V.slow_duration, level);
+        let bounce_aoe = self.lv_int(caster, &SHURIKEN_TOSS_V.bounce_aoe, level);
         let scepter_jinada = self.has_scepter(caster) && self.carried_level(caster, Ab::JINADA) > 0;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let reflected = self.item_wave_c.reflecting;
@@ -167,7 +167,7 @@ impl World {
         if !self.alive(on) || self.broken(by) {
             return;
         }
-        let bonus_dmg = self.ab_int(by, JINADA_DATA, "bonus_damage", level);
+        let bonus_dmg = self.lv_int(by, &JINADA_V.bonus_damage, level);
         if bonus_dmg > 0 {
             let amp = self.outgoing_damage_amp_bp(Some(by), Dk::Physical);
             let mut hit = Hit::spell(
@@ -185,7 +185,7 @@ impl World {
         if !self.is_real_hero(on) {
             return;
         }
-        let base_steal = self.ab_int(by, JINADA_DATA, "gold_steal", level).max(0);
+        let base_steal = self.lv_int(by, &JINADA_V.gold_steal, level).max(0);
         let extra_milli = self.track_gold_steal_milli(on);
         let total_steal =
             base_steal + (i64::from(base_steal) * i64::from(extra_milli) / 1000) as i32;
@@ -215,7 +215,7 @@ impl World {
             return 0;
         };
         let track_lvl = usize::from(self.carried_level(tracker, Ab::TRACK).max(1) - 1);
-        self.ab_val(tracker, TRACK_DATA, "gold_steal", track_lvl).0
+        self.lv(tracker, &TRACK_V.gold_steal, track_lvl).0
     }
 
     /// Hooks into `land_strikes`: applies Jinada and/or Shadow Walk invis-break stun on landed hit
@@ -258,7 +258,7 @@ impl World {
             return false;
         }
         let fade_ticks = self
-            .ab_ticks(caster, WIND_WALK_DATA, "fade_time", level)
+            .lv_ticks(caster, &WIND_WALK_V.fade_time, level)
             .min(u32::from(u16::MAX)) as u16;
         self.grant_wind_walk(caster, caster, level, fade_ticks, Ab::SHADOW_WALK);
         true
@@ -282,7 +282,7 @@ impl World {
         }
         let ww_level = usize::from(self.carried_level(caster, Ab::SHADOW_WALK).max(1) - 1);
         let fade_ticks = self
-            .ab_ticks(caster, WIND_WALK_ALLY_DATA, "fade_time", 0)
+            .lv_ticks(caster, &WIND_WALK_ALLY_V.fade_time, 0)
             .min(u32::from(u16::MAX)) as u16;
         self.grant_wind_walk(caster, on, ww_level, fade_ticks, Ab::FRIENDLY_SHADOW);
         true
@@ -297,15 +297,15 @@ impl World {
         ability: Ab,
     ) {
         let dur = self
-            .ab_ticks(caster, WIND_WALK_DATA, "duration", ww_level)
+            .lv_ticks(caster, &WIND_WALK_V.duration, ww_level)
             .max(1);
         let ms_pct = self
-            .ab_int(caster, WIND_WALK_DATA, "bonus_move_speed_pct", ww_level)
+            .lv_int(caster, &WIND_WALK_V.bonus_move_speed_pct, ww_level)
             .clamp(0, 200) as i16;
         let dr_pct = self
-            .ab_int(caster, WIND_WALK_DATA, "damage_reduction_pct", ww_level)
+            .lv_int(caster, &WIND_WALK_V.damage_reduction_pct, ww_level)
             .clamp(0, 100) as i16;
-        let stun_ticks = self.ab_ticks(caster, WIND_WALK_DATA, "stun_duration", ww_level);
+        let stun_ticks = self.lv_ticks(caster, &WIND_WALK_V.stun_duration, ww_level);
         let faded = fade_ticks == 0;
         let (flags, delta) = if faded {
             (
@@ -406,9 +406,9 @@ impl World {
         if !self.resolve_unit_spell_target(caster, on, Ab::TRACK, reflecting) {
             return true;
         }
-        let dur = self.ab_ticks(caster, TRACK_DATA, "duration", level).max(1);
+        let dur = self.lv_ticks(caster, &TRACK_V.duration, level).max(1);
         let dmg_amp = self
-            .ab_int(caster, TRACK_DATA, "target_damage_amp", level)
+            .lv_int(caster, &TRACK_V.target_damage_amp, level)
             .clamp(0, 200) as i16;
         self.apply_ability_mod(
             on,
@@ -469,12 +469,7 @@ impl World {
                     continue;
                 }
                 let pct = self
-                    .ab_int(
-                        hero,
-                        BIG_GAME_HUNTER_DATA,
-                        "kill_assist_gold_bonus_percent",
-                        0,
-                    )
+                    .lv_int(hero, &BIG_GAME_HUNTER_V.kill_assist_gold_bonus_percent, 0)
                     .max(0);
                 let bonus = (i64::from(earned) * i64::from(pct) / 100) as i32;
                 if bonus > 0 {
@@ -502,14 +497,12 @@ impl World {
         }
         let track_lvl = usize::from(self.carried_level(tracker, Ab::TRACK).max(1) - 1);
         let gold_self = self
-            .ab_int(tracker, TRACK_DATA, "bonus_gold_self", track_lvl)
+            .lv_int(tracker, &TRACK_V.bonus_gold_self, track_lvl)
             .max(0);
-        let gold_ally = self
-            .ab_int(tracker, TRACK_DATA, "bonus_gold", track_lvl)
-            .max(0);
+        let gold_ally = self.lv_int(tracker, &TRACK_V.bonus_gold, track_lvl).max(0);
         let radius = self.widened_of(
             tracker,
-            self.ab_int(tracker, TRACK_DATA, "bonus_gold_radius", track_lvl),
+            self.lv_int(tracker, &TRACK_V.bonus_gold_radius, track_lvl),
         );
         let tracker_seat = self.seat_of(tracker);
         if let Some(ts) = tracker_seat

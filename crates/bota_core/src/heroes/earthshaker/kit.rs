@@ -11,6 +11,7 @@ use super::numbers::{
     ECHO_SLAM_DAMAGE_RANGE, ECHO_SLAM_MANA, ENCHANT_TOTEM_CAST_POINT_MS, ENCHANT_TOTEM_COOLDOWN,
     ENCHANT_TOTEM_MANA, FISSURE_CAST_POINT_MS, FISSURE_COOLDOWN, FISSURE_MANA, FISSURE_RANGE,
 };
+use crate::CastRange;
 use crate::ability::BARE_ABILITY;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
@@ -119,7 +120,10 @@ pub const FISSURE: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
     ..BARE_ABILITY
-};
+}
+.with_cast_range(CastRange::Value(
+    &super::data::EARTHSHAKER_FISSURE_V.ability_cast_range,
+));
 
 pub const ENCHANT_TOTEM: AbilityDef = AbilityDef {
     id: AbilityId::ENCHANT_TOTEM,

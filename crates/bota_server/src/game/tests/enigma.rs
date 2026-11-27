@@ -9,6 +9,7 @@ use super::hero_harness::{
     HeroTestFixture, give_item, grant_scepter, grant_shard, push_attack_hit, spawn_creep, stats_of,
 };
 use crate::game::{Clearance, Entity, Modifier, World, wire_id};
+use bota_core::heroes::enigma::data::ENIGMA_EVENT_HORIZON_V;
 
 fn enigma_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::ENIGMA, enemy_offset)
@@ -332,12 +333,7 @@ fn enigma_event_horizon_innate_moving_away_slow_break_and_l15_radius() {
     assert_eq!(stats_of(&f.world, f.foe).move_speed.to_int(), ms_base);
     grant_talent(&mut f.world, f.hero, 2);
     assert_eq!(
-        f.world.ab_int(
-            f.hero,
-            &bota_core::heroes::enigma::data::ENIGMA_EVENT_HORIZON,
-            "radius",
-            0
-        ),
+        f.world.lv_int(f.hero, &ENIGMA_EVENT_HORIZON_V.radius, 0),
         700,
     );
     f.world.tick_enigma();

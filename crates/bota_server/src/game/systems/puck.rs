@@ -6,9 +6,6 @@
 //! - R — Dream Coil (`puck_dream_coil`)
 //! - Innate — Puckish (`puck_puckish`)
 
-use bota_core::heroes::puck::data::{
-    PUCK_DREAM_COIL, PUCK_ILLUSORY_ORB, PUCK_PUCKISH, PUCK_WANING_RIFT,
-};
 use bota_core::{
     Control, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, attack_gain, beats,
     facing_gap, facing_towards, move_towards, point_ahead, rules as r, turn_towards,
@@ -20,6 +17,9 @@ use bota_proto::{
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{CooldownAdjust, InstantAttackSpec, RemovalReason, World};
+use bota_core::heroes::puck::data::{
+    PUCK_DREAM_COIL_V, PUCK_ILLUSORY_ORB_V, PUCK_PHASE_SHIFT_V, PUCK_PUCKISH_V, PUCK_WANING_RIFT_V,
+};
 
 /// Hard cap on active Illusory Orbs globally.
 pub(crate) const MAX_ILLUSORY_ORBS: usize = 32;
@@ -139,9 +139,9 @@ impl World {
         {
             return;
         }
-        let d = &PUCK_PUCKISH;
-        let pct = self.ab_int(unit, d, "mana_and_health_restore_pct", 0);
-        let spell_mult = self.ab_int(unit, d, "dodged_spell_multiplier", 0).max(1) as u32;
+        let d = &PUCK_PUCKISH_V;
+        let pct = self.lv_int(unit, &d.mana_and_health_restore_pct, 0);
+        let spell_mult = self.lv_int(unit, &d.dodged_spell_multiplier, 0).max(1) as u32;
         let total_pct = i64::from(pct)
             * i64::from(dodged_attacks.saturating_add(dodged_spells.saturating_mul(spell_mult)));
         if total_pct <= 0 {
@@ -168,11 +168,11 @@ impl World {
         else {
             return false;
         };
-        let data = &PUCK_ILLUSORY_ORB;
-        let distance = self.ab_int(caster, data, "max_distance", lvl).max(1);
-        let speed = self.ab_int(caster, data, "orb_speed", lvl).max(1);
-        let damage = self.ab_int(caster, data, "damage", lvl);
-        let interval = self.ab_ticks(caster, data, "damage_interval", lvl).max(1);
+        let data = &PUCK_ILLUSORY_ORB_V;
+        let distance = self.lv_int(caster, &data.max_distance, lvl).max(1);
+        let speed = self.lv_int(caster, &data.orb_speed, lvl).max(1);
+        let damage = self.lv_int(caster, &data.damage, lvl);
+        let interval = self.lv_ticks(caster, &data.damage_interval, lvl).max(1);
         let (heading, end_heading) = self.orb_headings(caster, from, to, drag);
         let travel_ticks = (distance as u32 * r::TICKS_PER_SECOND)
             .div_ceil(speed as u32)
@@ -190,12 +190,12 @@ impl World {
             turn_rate,
             speed_per_tick: Fixed::from_ratio(speed, r::TICKS_PER_SECOND as i32),
             distance_left: Fixed::from_int(distance),
-            radius: self.ab_int(caster, data, "radius", lvl),
+            radius: self.lv_int(caster, &data.radius, lvl),
             damage,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
-            vision_radius: self.ab_aoe(caster, data, "orb_vision", lvl),
-            vision_ticks: self.ab_ticks(caster, data, "vision_duration", lvl),
-            pulse_damage: damage * self.ab_int(caster, data, "damage_over_time_pct", lvl) / 100,
+            vision_radius: self.lv_aoe(caster, &data.orb_vision, lvl),
+            vision_ticks: self.lv_ticks(caster, &data.vision_duration, lvl),
+            pulse_damage: damage * self.lv_int(caster, &data.damage_over_time_pct, lvl) / 100,
             pulse_interval: interval,
             next_pulse: self.tick + interval,
             hit: Vec::new(),
@@ -257,11 +257,11 @@ impl World {
         else {
             return false;
         };
-        let d = &PUCK_WANING_RIFT;
-        let max_dist = self.ab_int(caster, d, "max_distance", lvl);
-        let radius = self.ab_int(caster, d, "radius", lvl);
-        let dmg = self.ab_int(caster, d, "damage", lvl);
-        let silence_ticks = self.ab_ticks(caster, d, "silence_duration", lvl);
+        let d = &PUCK_WANING_RIFT_V;
+        let max_dist = self.lv_int(caster, &d.max_distance, lvl);
+        let radius = self.lv_int(caster, &d.radius, lvl);
+        let dmg = self.lv_int(caster, &d.damage, lvl);
+        let silence_ticks = self.lv_ticks(caster, &d.silence_duration, lvl);
 
         let landing = if self.rooted(caster) || self.leashed(caster) || max_dist <= 0 {
             from
@@ -353,10 +353,9 @@ impl World {
         {
             return;
         }
-        let damage = self.ab_int(
+        let damage = self.lv_int(
             caster,
-            &bota_core::heroes::puck::data::PUCK_PHASE_SHIFT,
-            "shard_bonus_damage",
+            &PUCK_PHASE_SHIFT_V.shard_bonus_damage,
             usize::from(level - 1),
         );
         riders.add(crate::game::Rider {
@@ -420,23 +419,23 @@ impl World {
         else {
             return false;
         };
-        let data = &PUCK_DREAM_COIL;
-        let radius = self.ab_int(caster, data, "coil_radius", lvl);
+        let data = &PUCK_DREAM_COIL_V;
+        let radius = self.lv_int(caster, &data.coil_radius, lvl);
         let tether = DreamCoilTether {
             owner: caster,
             target: caster,
             center,
-            break_radius: self.ab_int(caster, data, "coil_break_radius", lvl),
-            break_damage: self.ab_int(caster, data, "coil_break_damage", lvl),
-            break_stun_ticks: self.ab_ticks(caster, data, "coil_stun_duration", lvl) as u16,
+            break_radius: self.lv_int(caster, &data.coil_break_radius, lvl),
+            break_damage: self.lv_int(caster, &data.coil_break_damage, lvl),
+            break_stun_ticks: self.lv_ticks(caster, &data.coil_stun_duration, lvl) as u16,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             snapped: false,
-            attack_rate_pct: self.ab_int(caster, data, "attack_rate_pct", lvl).max(0) as u32,
+            attack_rate_pct: self.lv_int(caster, &data.attack_rate_pct, lvl).max(0) as u32,
             attack_progress: 0,
         };
-        let duration = self.ab_ticks(caster, data, "coil_duration", lvl);
-        let stun = self.ab_ticks(caster, data, "stun_duration", lvl);
-        let damage = self.ab_int(caster, data, "coil_initial_damage", lvl);
+        let duration = self.lv_ticks(caster, &data.coil_duration, lvl);
+        let stun = self.lv_ticks(caster, &data.stun_duration, lvl);
+        let damage = self.lv_int(caster, &data.coil_initial_damage, lvl);
         for victim in self.enemy_area_targets(caster, center, radius, true) {
             if self.kind.get(victim) != Some(&UnitKind::Hero) {
                 continue;

@@ -1,7 +1,6 @@
 //! Chaos Knight (`npc_dota_hero_chaos_knight`): Chaos Bolt, Reality Rift, Chaos Strike,
 //! Armageddon (innate + cancel sub-ability), and Phantasm.
 
-use bota_core::heroes::chaos_knight::{D_ARMA, D_BOLT, D_PHANTASM, D_RIFT, D_STRIKE};
 use bota_core::rules::{self, units};
 use bota_core::{
     Control, Dispel, ItemPotency, ModFlags, ModifierKind as Mk, Odds, StatDelta, clamp_to_map,
@@ -20,6 +19,11 @@ use crate::game::{
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use super::strike::{Boost, InstantAttackSpec};
+use bota_core::heroes::chaos_knight::data::{
+    CHAOS_KNIGHT_ARMAGEDDON_V as ARMA_V, CHAOS_KNIGHT_CHAOS_BOLT_V as BOLT_V,
+    CHAOS_KNIGHT_CHAOS_STRIKE_V as STRIKE_V, CHAOS_KNIGHT_PHANTASM_V as PHANTASM_V,
+    CHAOS_KNIGHT_REALITY_RIFT_V as RIFT_V,
+};
 
 /// Hard cap on active Phantasm / Shard Chaos Bolt illusions per owner.
 pub(crate) const MAX_PHANTASM_ILLUSIONS: usize = 12;
@@ -67,8 +71,8 @@ impl World {
     }
 
     fn phantasm_illusion_rates(&self, owner: Entity, lvl: usize) -> (i32, i32) {
-        let dealt_bp = (100 + self.ab_int(owner, D_PHANTASM, "outgoing_damage", lvl)).max(0) * 100;
-        let taken_bp = (100 + self.ab_int(owner, D_PHANTASM, "incoming_damage", lvl)).max(0) * 100;
+        let dealt_bp = (100 + self.lv_int(owner, &PHANTASM_V.outgoing_damage, lvl)).max(0) * 100;
+        let taken_bp = (100 + self.lv_int(owner, &PHANTASM_V.incoming_damage, lvl)).max(0) * 100;
         (dealt_bp, taken_bp)
     }
 
@@ -109,11 +113,11 @@ impl World {
         let Some(uc) = self.validate_unit_cast(caster, Ab::CHAOS_BOLT, target, None, false) else {
             return false;
         };
-        let speed = self.ab_int(caster, D_BOLT, "chaos_bolt_speed", lvl);
-        let stun_min = self.ab_ticks(caster, D_BOLT, "stun_min", lvl);
-        let stun_max = self.ab_ticks(caster, D_BOLT, "stun_max", lvl);
-        let dmg_min = self.ab_int(caster, D_BOLT, "damage_min", lvl);
-        let dmg_max = self.ab_int(caster, D_BOLT, "damage_max", lvl);
+        let speed = self.lv_int(caster, &BOLT_V.chaos_bolt_speed, lvl);
+        let stun_min = self.lv_ticks(caster, &BOLT_V.stun_min, lvl);
+        let stun_max = self.lv_ticks(caster, &BOLT_V.stun_max, lvl);
+        let dmg_min = self.lv_int(caster, &BOLT_V.damage_min, lvl);
+        let dmg_max = self.lv_int(caster, &BOLT_V.damage_max, lvl);
         let roll = self.rng.global(Purpose::DamageRoll).below(1001);
         let stun_ticks = stun_min + (stun_max.saturating_sub(stun_min) * roll) / 1000;
         let damage = dmg_max - ((dmg_max.saturating_sub(dmg_min) as u32) * roll / 1000) as i32;
@@ -185,7 +189,7 @@ impl World {
             self.refresh_stats_of(target);
         }
         let lvl = usize::from(self.carried_level(owner, Ab::CHAOS_BOLT).max(1) - 1);
-        let ill_dur = self.ab_ticks(owner, D_BOLT, "illusion_duration", lvl);
+        let ill_dur = self.lv_ticks(owner, &BOLT_V.illusion_duration, lvl);
         if ill_dur > 0 && self.alive(owner) && !self.wears_illusion(owner) {
             let ph_lvl = usize::from(self.carried_level(owner, Ab::PHANTASM).max(1) - 1);
             let target_pos = self.pos(target).unwrap_or(proj.last_pos);
@@ -220,13 +224,13 @@ impl World {
             return false;
         };
         let on = uc.target;
-        let pierces_bkb = self.ab_int(caster, D_RIFT, "pierces_immunity", lvl) > 0;
+        let pierces_bkb = self.lv_int(caster, &RIFT_V.pierces_immunity, lvl) > 0;
         let blocked_by_bkb = !pierces_bkb
             && (self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune));
         if blocked_by_bkb {
             return false;
         }
-        let pull = units(self.ab_int(caster, D_RIFT, "pull_distance", lvl));
+        let pull = units(self.lv_int(caster, &RIFT_V.pull_distance, lvl));
         let target_dest = clamp_to_map(move_towards(uc.to, uc.from, pull));
         let caster_dest = clamp_to_map(move_towards(target_dest, uc.from, units(64)));
         let facing_target = facing_towards(caster_dest, target_dest);
@@ -267,8 +271,8 @@ impl World {
             );
             self.set_target(ill, on);
         }
-        let armor_red = self.ab_int(caster, D_RIFT, "armor_reduction", lvl);
-        let dur = self.ab_ticks(caster, D_RIFT, "duration", lvl);
+        let armor_red = self.lv_int(caster, &RIFT_V.armor_reduction, lvl);
+        let dur = self.lv_ticks(caster, &RIFT_V.duration, lvl);
         if armor_red > 0 && dur > 0 {
             let delta = StatDelta {
                 armor_tenths: -(armor_red * 10).clamp(0, i32::from(i16::MAX)) as i16,
@@ -309,7 +313,7 @@ impl World {
         }
         let idx = usize::from(lvl - 1);
         let src = self.illusion.get(atk).map_or(atk, |i| i.owner());
-        let chance_parts = ((self.ab_val(src, D_STRIKE, "chance", idx).0.max(0) as u64) * 1000)
+        let chance_parts = ((self.lv(src, &STRIKE_V.chance, idx).0.max(0) as u64) * 1000)
             .min(u64::from(Odds::WHOLE)) as u32;
         let rng = &self.rng;
         let bank = self.prd.get_or_insert_with(atk, Default::default);
@@ -317,8 +321,8 @@ impl World {
             PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(atk), 4))
         });
         if prd.roll(Odds::parts(chance_parts)) {
-            let cmin = self.ab_int(src, D_STRIKE, "crit_min", idx);
-            let cmax = self.ab_int(src, D_STRIKE, "crit_max", idx).max(cmin);
+            let cmin = self.lv_int(src, &STRIKE_V.crit_min, idx);
+            let cmax = self.lv_int(src, &STRIKE_V.crit_max, idx).max(cmin);
             let span = (cmax - cmin + 1) as u32;
             let mult = cmin + self.rng.global(Purpose::Crit).below(span) as i32;
             if mult >= boost.crit_pct {
@@ -354,7 +358,7 @@ impl World {
             return;
         }
         let src = self.illusion.get(by).map_or(by, |i| i.owner());
-        let ls_pct = self.ab_int(src, D_STRIKE, "lifesteal", usize::from(lvl - 1));
+        let ls_pct = self.lv_int(src, &STRIKE_V.lifesteal, usize::from(lvl - 1));
         if ls_pct <= 0 {
             return;
         }
@@ -410,8 +414,8 @@ impl World {
             return false;
         }
         self.wave5a.armageddon_ready.retain(|&unit| unit != caster);
-        let dur = self.ab_ticks(caster, D_ARMA, "max_charge_time", lvl).max(1);
-        let ill_r = units(self.ab_int(caster, D_ARMA, "illusion_radius", lvl));
+        let dur = self.lv_ticks(caster, &ARMA_V.max_charge_time, lvl).max(1);
+        let ill_r = units(self.lv_int(caster, &ARMA_V.illusion_radius, lvl));
         let illusions: Vec<Entity> = self
             .entities
             .iter()
@@ -500,7 +504,7 @@ impl World {
         self.disjoint(caster);
         self.call_off_aims_at(caster);
         let invuln_ticks = self
-            .ab_ticks(caster, D_PHANTASM, "invuln_duration", lvl)
+            .lv_ticks(caster, &PHANTASM_V.invuln_duration, lvl)
             .max(1);
         let invuln = stat_mod(
             Ef::PHANTASM_INVULN,
@@ -534,11 +538,11 @@ impl World {
         let Some(from) = self.transform.get(caster).copied() else {
             return;
         };
-        let dur = self.ab_ticks(caster, D_PHANTASM, "illusion_duration", lvl);
-        let mut count = self.ab_int(caster, D_PHANTASM, "images_count", lvl).max(0) as usize;
-        let bonus_chance = self.ab_int(caster, D_PHANTASM, "bonus_illusion_chance", lvl);
+        let dur = self.lv_ticks(caster, &PHANTASM_V.illusion_duration, lvl);
+        let mut count = self.lv_int(caster, &PHANTASM_V.images_count, lvl).max(0) as usize;
+        let bonus_chance = self.lv_int(caster, &PHANTASM_V.bonus_illusion_chance, lvl);
         let bonus_count = self
-            .ab_int(caster, D_PHANTASM, "bonus_illusion_count", lvl)
+            .lv_int(caster, &PHANTASM_V.bonus_illusion_count, lvl)
             .max(0) as usize;
         if bonus_chance > 0
             && bonus_count > 0
@@ -546,7 +550,7 @@ impl World {
         {
             count += bonus_count;
         }
-        let vision_r = self.ab_aoe(caster, D_PHANTASM, "vision_radius", lvl);
+        let vision_r = self.lv_aoe(caster, &PHANTASM_V.vision_radius, lvl);
         if let Some(side) = self.team.get(caster).copied()
             && vision_r > 0
         {
@@ -648,10 +652,10 @@ impl World {
                 }
                 continue;
             }
-            let max_ms = self.ab_int(unit, D_ARMA, "max_bonus_speed", 0) * 1000;
-            let gain_per_tick = self.ab_int(unit, D_ARMA, "speed_per_second", 0) * 1000
+            let max_ms = self.lv_int(unit, &ARMA_V.max_bonus_speed, 0) * 1000;
+            let gain_per_tick = self.lv_int(unit, &ARMA_V.speed_per_second, 0) * 1000
                 / rules::TICKS_PER_SECOND as i32;
-            let drain_mult = self.ab_int(unit, D_ARMA, "drain_rate_multiplier", 0).max(1);
+            let drain_mult = self.lv_int(unit, &ARMA_V.drain_rate_multiplier, 0).max(1);
             let entry = if let Some(s) = self
                 .wave5a
                 .armageddon_speeds
@@ -709,9 +713,9 @@ impl World {
             .get(caster)
             .map_or(325, |s| s.move_speed.to_int());
         let mult = self
-            .ab_int(caster, D_ARMA, "charge_speed_multiplier", 0)
+            .lv_int(caster, &ARMA_V.charge_speed_multiplier, 0)
             .max(1);
-        let bonus = self.ab_int(caster, D_ARMA, "max_bonus_speed", 0);
+        let bonus = self.lv_int(caster, &ARMA_V.max_bonus_speed, 0);
         let step = bota_core::per_tick(units(base_ms + bonus * mult));
         let next = clamp_to_map(move_towards(from, from + charge.dir, step));
         if let Some(tf) = self.transform.get_mut(caster) {
@@ -733,7 +737,7 @@ impl World {
                 }
             }
         }
-        let hit_r = self.ab_int(caster, D_ARMA, "hit_radius", 0);
+        let hit_r = self.lv_int(caster, &ARMA_V.hit_radius, 0);
         for enemy in self.enemy_area_targets(caster, next, hit_r, true) {
             if !charge.hit_targets.contains(&enemy)
                 && charge.hit_targets.len() < MAX_ARMAGEDDON_HITS

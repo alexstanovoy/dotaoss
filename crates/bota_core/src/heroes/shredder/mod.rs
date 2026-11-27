@@ -5,6 +5,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::{
     AbilityDef, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data, unit_from_hero_data,
@@ -16,7 +17,9 @@ pub const WHIRLING_DEATH: AbilityDef =
     ability_from_data(AbilityId::WHIRLING_DEATH, &data::SHREDDER_WHIRLING_DEATH);
 
 pub const TIMBER_CHAIN: AbilityDef =
-    ability_from_data(AbilityId::TIMBER_CHAIN, &data::SHREDDER_TIMBER_CHAIN);
+    ability_from_data(AbilityId::TIMBER_CHAIN, &data::SHREDDER_TIMBER_CHAIN).with_cast_range(
+        CastRange::Value(&data::SHREDDER_TIMBER_CHAIN_V.ability_cast_range),
+    );
 
 pub const REACTIVE_ARMOR: AbilityDef = AbilityDef {
     passive: false,

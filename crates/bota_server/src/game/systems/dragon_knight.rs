@@ -6,10 +6,6 @@
 //! - Innate — Dragon Blood (`dragon_knight_dragon_blood`)
 //! - R — Elder Dragon Form (`dragon_knight_elder_dragon_form`)
 
-use bota_core::heroes::dragon_knight::data::{
-    DRAGON_KNIGHT_BREATHE_FIRE, DRAGON_KNIGHT_DRAGON_TAIL, DRAGON_KNIGHT_ELDER_DRAGON_FORM,
-    DRAGON_KNIGHT_FIREBALL, DRAGON_KNIGHT_WYRMS_WRATH,
-};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, point_ahead, rules as r,
 };
@@ -19,6 +15,10 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{Category, GroundZone, Landed, LinearWave, World};
+use bota_core::heroes::dragon_knight::data::{
+    DRAGON_KNIGHT_BREATHE_FIRE_V, DRAGON_KNIGHT_DRAGON_TAIL_V, DRAGON_KNIGHT_ELDER_DRAGON_FORM_V,
+    DRAGON_KNIGHT_FIREBALL_V, DRAGON_KNIGHT_WYRMS_WRATH_V,
+};
 
 impl World {
     /// Whether `u` is currently transformed by Elder Dragon Form.
@@ -42,14 +42,14 @@ impl World {
         else {
             return false;
         };
-        let d = &DRAGON_KNIGHT_BREATHE_FIRE;
-        let start_r = self.ab_int(dk, d, "start_radius", lvl);
-        let end_r = self.ab_int(dk, d, "end_radius", lvl);
-        let range = self.ab_int(dk, d, "range", lvl);
-        let speed = self.ab_int(dk, d, "speed", lvl).max(1);
-        let dmg = self.ab_int(dk, d, "damage", lvl);
-        let red = self.ab_int(dk, d, "reduction", lvl).abs();
-        let dur = self.ab_ticks(dk, d, "duration", lvl);
+        let d = &DRAGON_KNIGHT_BREATHE_FIRE_V;
+        let start_r = self.lv_int(dk, &d.start_radius, lvl);
+        let end_r = self.lv_int(dk, &d.end_radius, lvl);
+        let range = self.lv_int(dk, &d.range, lvl);
+        let speed = self.lv_int(dk, &d.speed, lvl).max(1);
+        let dmg = self.lv_int(dk, &d.damage, lvl);
+        let red = self.lv_int(dk, &d.reduction, lvl).abs();
+        let dur = self.lv_ticks(dk, &d.duration, lvl);
         let dir = if to == from {
             let facing = self
                 .transform
@@ -97,17 +97,17 @@ impl World {
 
     /// W — Dragon Tail: instant melee Magical stun, or 500-range homing projectile in Elder Dragon Form.
     pub(crate) fn cast_dragon_tail(&mut self, dk: Entity, lvl: usize, target: Target) -> bool {
-        let d = &DRAGON_KNIGHT_DRAGON_TAIL;
+        let d = &DRAGON_KNIGHT_DRAGON_TAIL_V;
         let range = self.ability_cast_range(dk, Ab::DRAGON_TAIL, (lvl + 1) as u8, false);
         let Some(uc) = self.validate_unit_cast(dk, Ab::DRAGON_TAIL, target, Some(range), false)
         else {
             return false;
         };
-        let dmg = self.ab_int(dk, d, "damage", lvl);
-        let stun = self.ab_ticks(dk, d, "stun_duration", lvl);
-        let aoe = self.ab_int(dk, d, "aoe", lvl);
+        let dmg = self.lv_int(dk, &d.damage, lvl);
+        let stun = self.lv_ticks(dk, &d.stun_duration, lvl);
+        let aoe = self.lv_int(dk, &d.aoe, lvl);
         if self.has_elder_dragon_form(dk) {
-            let speed = self.ab_int(dk, d, "projectile_speed", lvl).max(1);
+            let speed = self.lv_int(dk, &d.projectile_speed, lvl).max(1);
             let proj_aoe = if self.aoe_bonus_of(dk) > 0 { aoe } else { 0 };
             self.spawn_spell_projectile(
                 dk,
@@ -161,12 +161,12 @@ impl World {
         else {
             return false;
         };
-        let d = &DRAGON_KNIGHT_FIREBALL;
-        let radius = self.ab_int(dk, d, "radius", 0);
-        let dps = self.ab_int(dk, d, "damage", 0);
-        let duration = self.ab_ticks(dk, d, "duration", 0);
-        let interval = self.ab_ticks(dk, d, "burn_interval", 0).max(1);
-        let linger = self.ab_ticks(dk, d, "linger_duration", 0).max(interval);
+        let d = &DRAGON_KNIGHT_FIREBALL_V;
+        let radius = self.lv_int(dk, &d.radius, 0);
+        let dps = self.lv_int(dk, &d.damage, 0);
+        let duration = self.lv_ticks(dk, &d.duration, 0);
+        let interval = self.lv_ticks(dk, &d.burn_interval, 0).max(1);
+        let linger = self.lv_ticks(dk, &d.linger_duration, 0).max(interval);
         let tick_dmg = (dps * interval as i32) / r::TICKS_PER_SECOND as i32;
         while self
             .ground_zones
@@ -228,13 +228,13 @@ impl World {
         if !self.alive(dk) {
             return false;
         }
-        let d = &DRAGON_KNIGHT_ELDER_DRAGON_FORM;
+        let d = &DRAGON_KNIGHT_ELDER_DRAGON_FORM_V;
         let eff_lvl = self.elder_dragon_form_level(dk);
-        let dur = self.ab_ticks(dk, d, "duration", eff_lvl);
-        let bonus_ms = self.ab_int(dk, d, "bonus_movement_speed", eff_lvl);
-        let bonus_range = self.ab_int(dk, d, "bonus_attack_range", eff_lvl);
-        let mr_pct = self.ab_int(dk, d, "magic_resistance", eff_lvl);
-        let flying = self.ab_int(dk, d, "flying_movement", eff_lvl) > 0;
+        let dur = self.lv_ticks(dk, &d.duration, eff_lvl);
+        let bonus_ms = self.lv_int(dk, &d.bonus_movement_speed, eff_lvl);
+        let bonus_range = self.lv_int(dk, &d.bonus_attack_range, eff_lvl);
+        let mr_pct = self.lv_int(dk, &d.magic_resistance, eff_lvl);
+        let flying = self.lv_int(dk, &d.flying_movement, eff_lvl) > 0;
         let flags = if flying {
             ModFlags::FREE_PATHING
         } else {
@@ -270,7 +270,7 @@ impl World {
         let wyrm_lvl = self.carried_level(by, Ab::WYRMS_WRATH);
         let wyrm_dmg = if wyrm_lvl > 0 && !self.broken(by) && !is_structure && !is_ward_or_courier {
             let idx = usize::from(wyrm_lvl - 1).min(3);
-            self.ab_int(by, &DRAGON_KNIGHT_WYRMS_WRATH, "magic_damage", idx)
+            self.lv_int(by, &DRAGON_KNIGHT_WYRMS_WRATH_V.magic_damage, idx)
         } else {
             0
         };
@@ -302,10 +302,10 @@ impl World {
         wyrm_dmg: i32,
         wyrm_amp: i32,
     ) -> crate::game::area_scratch::AreaTargets {
-        let d = &DRAGON_KNIGHT_ELDER_DRAGON_FORM;
+        let d = &DRAGON_KNIGHT_ELDER_DRAGON_FORM_V;
         let eff_lvl = self.elder_dragon_form_level(by);
-        let splash_r = self.ab_int(by, d, "ranged_splash_radius", eff_lvl);
-        let splash_pct = self.ab_int(by, d, "ranged_splash_damage_pct", eff_lvl);
+        let splash_r = self.lv_int(by, &d.ranged_splash_radius, eff_lvl);
+        let splash_pct = self.lv_int(by, &d.ranged_splash_damage_pct, eff_lvl);
         let mut affected = self.area_targets_from([on]);
         if !is_structure && splash_r > 0 && splash_pct > 0 {
             let splash_dmg = (blow.dealt * splash_pct) / 100;
@@ -339,17 +339,15 @@ impl World {
     }
 
     fn apply_elder_dragon_breath(&mut self, by: Entity, affected: &[Entity]) {
-        let d = &DRAGON_KNIGHT_ELDER_DRAGON_FORM;
+        let d = &DRAGON_KNIGHT_ELDER_DRAGON_FORM_V;
         let eff_lvl = self.elder_dragon_form_level(by);
-        let corrosive_dps = self.ab_int(by, d, "corrosive_damage_per_second", eff_lvl);
-        let corrosive_dur = self.ab_ticks(by, d, "corrosive_duration", eff_lvl);
+        let corrosive_dps = self.lv_int(by, &d.corrosive_damage_per_second, eff_lvl);
+        let corrosive_dur = self.lv_ticks(by, &d.corrosive_duration, eff_lvl);
         let frost_ms = self
-            .ab_int(by, d, "frost_bonus_movement_speed", eff_lvl)
+            .lv_int(by, &d.frost_bonus_movement_speed, eff_lvl)
             .abs();
-        let frost_as = self
-            .ab_int(by, d, "frost_bonus_attack_speed", eff_lvl)
-            .abs();
-        let frost_dur = self.ab_ticks(by, d, "frost_duration", eff_lvl);
+        let frost_as = self.lv_int(by, &d.frost_bonus_attack_speed, eff_lvl).abs();
+        let frost_dur = self.lv_ticks(by, &d.frost_duration, eff_lvl);
 
         let corrosive = (corrosive_dps > 0 && corrosive_dur > 0).then_some(Mk::Periodic {
             effect: Ef::CORROSIVE_BREATH_DOT,

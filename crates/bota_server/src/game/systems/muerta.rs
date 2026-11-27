@@ -1,10 +1,6 @@
 //! Muerta (`npc_dota_hero_muerta`) abilities: Dead Shot, The Calling, Gunslinger,
 //! Spectral Slug (Shard), Pierce the Veil, and Supernatural (innate).
 
-use bota_core::heroes::muerta::data::{
-    MUERTA_DEAD_SHOT, MUERTA_GUNSLINGER, MUERTA_PIERCE_THE_VEIL, MUERTA_SPECTRAL_SLUG,
-    MUERTA_SUPERNATURAL, MUERTA_THE_CALLING,
-};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, point_ahead, rules,
     segment_distance_squared,
@@ -18,6 +14,10 @@ use super::strike::InstantAttackSpec;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Dispel, DispelPower, Purpose, RemovalReason, TrackingProjectile, World, wire_id,
+};
+use bota_core::heroes::muerta::data::{
+    MUERTA_DEAD_SHOT_V, MUERTA_GUNSLINGER_V, MUERTA_PIERCE_THE_VEIL_V, MUERTA_SPECTRAL_SLUG_V,
+    MUERTA_SUPERNATURAL_V, MUERTA_THE_CALLING_V,
 };
 
 const MAX_CALLING_ZONES: usize = 16;
@@ -175,7 +175,7 @@ impl World {
         lvl: usize,
         target: Target,
     ) -> Option<CooldownAdjust> {
-        let range = self.ab_int(caster, &MUERTA_DEAD_SHOT, "AbilityCastRange", lvl);
+        let range = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.ability_cast_range, lvl);
         // Proto-compatible tree ricochet: Target::Pos near a standing tree within 150u.
         if let Target::Pos(spot) = target {
             let (from, to, side) =
@@ -183,7 +183,7 @@ impl World {
             let tree = self.trees.nearest(to, rules::units(150))?;
             let tree_pos = self.trees.spot(tree)?;
             let adjust = self.spend_dead_shot_charge_if_any(caster, lvl)?;
-            let damage = self.ab_int(caster, &MUERTA_DEAD_SHOT, "damage", lvl);
+            let damage = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.damage, lvl);
             let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
             self.fell_tree(tree, caster);
             self.spawn_dead_shot_ricochet(caster, side, caster, from, tree_pos, lvl, damage, amp);
@@ -191,10 +191,10 @@ impl World {
         }
         let cast = self.validate_unit_cast(caster, Ab::DEAD_SHOT, target, Some(range), false)?;
         let adjust = self.spend_dead_shot_charge_if_any(caster, lvl)?;
-        let speed = self.ab_int(caster, &MUERTA_DEAD_SHOT, "speed", lvl);
-        let damage = self.ab_int(caster, &MUERTA_DEAD_SHOT, "damage", lvl);
-        let slow_pct = self.ab_int(caster, &MUERTA_DEAD_SHOT, "impact_slow_percent", lvl) as i16;
-        let slow_ticks = self.ab_ticks(caster, &MUERTA_DEAD_SHOT, "impact_slow_duration", lvl);
+        let speed = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.speed, lvl);
+        let damage = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.damage, lvl);
+        let slow_pct = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.impact_slow_percent, lvl) as i16;
+        let slow_ticks = self.lv_ticks(caster, &MUERTA_DEAD_SHOT_V.impact_slow_duration, lvl);
         let slow_mod = Mk::StatMod {
             effect: Ef::DEAD_SHOT_SLOW,
             dispel: CoreDispel::Basic,
@@ -229,7 +229,7 @@ impl World {
         caster: Entity,
         lvl: usize,
     ) -> Option<CooldownAdjust> {
-        let max_charges = self.ab_int(caster, &MUERTA_DEAD_SHOT, "AbilityCharges", lvl);
+        let max_charges = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.ability_charges, lvl);
         if max_charges > 0 {
             let max_c = max_charges.clamp(1, i32::from(u8::MAX)) as u8;
             let raw_cd = self.ability_cooldown(caster, Ab::DEAD_SHOT, (lvl + 1) as u8);
@@ -342,27 +342,21 @@ impl World {
             .get(owner)
             .map_or(Angle::default(), |t| t.facing);
         let (dx, dy, _) = unit_dir_milli(from, impact_pos, fallback);
-        let cast_range = self.ab_int(owner, &MUERTA_DEAD_SHOT, "AbilityCastRange", lvl);
-        let mult = self.ab_val(
-            owner,
-            &MUERTA_DEAD_SHOT,
-            "ricochet_distance_multiplier",
-            lvl,
-        );
+        let cast_range = self.lv_int(owner, &MUERTA_DEAD_SHOT_V.ability_cast_range, lvl);
+        let mult = self.lv(owner, &MUERTA_DEAD_SHOT_V.ricochet_distance_multiplier, lvl);
         let dist_int = ((i64::from(cast_range) * i64::from(mult.0)) / 1000).max(1) as i32;
-        let speed = self.ab_int(owner, &MUERTA_DEAD_SHOT, "speed", lvl).max(1);
-        let start_r = self.ab_int(owner, &MUERTA_DEAD_SHOT, "ricochet_radius_start", lvl);
-        let base_end_r = self.ab_int(owner, &MUERTA_DEAD_SHOT, "ricochet_radius_end", lvl);
-        let expand_per_sec = self.ab_int(
+        let speed = self.lv_int(owner, &MUERTA_DEAD_SHOT_V.speed, lvl).max(1);
+        let start_r = self.lv_int(owner, &MUERTA_DEAD_SHOT_V.ricochet_radius_start, lvl);
+        let base_end_r = self.lv_int(owner, &MUERTA_DEAD_SHOT_V.ricochet_radius_end, lvl);
+        let expand_per_sec = self.lv_int(
             owner,
-            &MUERTA_DEAD_SHOT,
-            "ricochet_radius_expansion_per_second",
+            &MUERTA_DEAD_SHOT_V.ricochet_radius_expansion_per_second,
             lvl,
         );
         let end_r = base_end_r
             + (i64::from(expand_per_sec) * i64::from(dist_int) / i64::from(speed)) as i32;
-        let fear_ticks = self.ab_ticks(owner, &MUERTA_DEAD_SHOT, "ricochet_fear_duration", lvl);
-        let pierces = self.ab_int(owner, &MUERTA_DEAD_SHOT, "scepter_pierces", lvl) > 0;
+        let fear_ticks = self.lv_ticks(owner, &MUERTA_DEAD_SHOT_V.ricochet_fear_duration, lvl);
+        let pierces = self.lv_int(owner, &MUERTA_DEAD_SHOT_V.scepter_pierces, lvl) > 0;
         let total_dist = rules::units(dist_int);
         let speed_per_tick = bota_core::per_tick(rules::units(speed));
         if self.muerta.ricochets.len() >= MAX_RICOCHETS {
@@ -395,28 +389,24 @@ impl World {
         else {
             return false;
         };
-        let duration = self.ab_ticks(caster, &MUERTA_THE_CALLING, "duration", lvl);
-        let damage = self.ab_int(caster, &MUERTA_THE_CALLING, "damage", lvl);
-        let orbit_radius = self.ab_int(caster, &MUERTA_THE_CALLING, "dead_zone_distance", lvl);
-        let hit_radius = self.ab_int(caster, &MUERTA_THE_CALLING, "hit_radius", lvl);
+        let duration = self.lv_ticks(caster, &MUERTA_THE_CALLING_V.duration, lvl);
+        let damage = self.lv_int(caster, &MUERTA_THE_CALLING_V.damage, lvl);
+        let orbit_radius = self.lv_int(caster, &MUERTA_THE_CALLING_V.dead_zone_distance, lvl);
+        let hit_radius = self.lv_int(caster, &MUERTA_THE_CALLING_V.hit_radius, lvl);
         let num_rev = self
-            .ab_int(caster, &MUERTA_THE_CALLING, "num_revenants", lvl)
+            .lv_int(caster, &MUERTA_THE_CALLING_V.num_revenants, lvl)
             .clamp(1, 16) as u8;
-        let slow_pct = self.ab_int(caster, &MUERTA_THE_CALLING, "aura_movespeed_slow", lvl) as i16;
-        let silence_ticks = self.ab_ticks(caster, &MUERTA_THE_CALLING, "silence_duration", lvl);
+        let slow_pct = self.lv_int(caster, &MUERTA_THE_CALLING_V.aura_movespeed_slow, lvl) as i16;
+        let silence_ticks = self.lv_ticks(caster, &MUERTA_THE_CALLING_V.silence_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         // Convert rad/s (milli-rad/s from Dec) to milli-brads/tick:
         // 1 rad = 65536 / (2 * pi) ~= 10430 brads; per tick (/30) -> * 10430 / 30 ~= 348.
         let rad_milli_to_milli_brads_per_tick = |milli_rad_per_sec: i32| -> i32 {
             (i64::from(milli_rad_per_sec) * 10430 / i64::from(rules::TICKS_PER_SECOND)) as i32
         };
-        let v_init = self
-            .ab_val(caster, &MUERTA_THE_CALLING, "speed_initial", lvl)
-            .0;
-        let v_max = self.ab_val(caster, &MUERTA_THE_CALLING, "speed_max", lvl).0;
-        let accel = self
-            .ab_val(caster, &MUERTA_THE_CALLING, "acceleration", lvl)
-            .0;
+        let v_init = self.lv(caster, &MUERTA_THE_CALLING_V.speed_initial, lvl).0;
+        let v_max = self.lv(caster, &MUERTA_THE_CALLING_V.speed_max, lvl).0;
+        let accel = self.lv(caster, &MUERTA_THE_CALLING_V.acceleration, lvl).0;
         let omega_init = rad_milli_to_milli_brads_per_tick(v_init);
         let omega_max = rad_milli_to_milli_brads_per_tick(v_max).max(omega_init);
         let accel_per_tick =
@@ -487,7 +477,7 @@ impl World {
         }
         let lvl = usize::from(lvl_u8 - 1);
         let chance = self
-            .ab_int(attacker, &MUERTA_GUNSLINGER, "double_shot_chance", lvl)
+            .lv_int(attacker, &MUERTA_GUNSLINGER_V.double_shot_chance, lvl)
             .clamp(0, 100) as u32;
         if chance == 0 {
             return;
@@ -500,13 +490,12 @@ impl World {
         if draw.below(100) >= chance {
             return;
         }
-        let bonus_range = self.ab_int(
+        let bonus_range = self.lv_int(
             attacker,
-            &MUERTA_GUNSLINGER,
-            "target_search_bonus_range",
+            &MUERTA_GUNSLINGER_V.target_search_bonus_range,
             lvl,
         );
-        let bonus_damage = self.ab_int(attacker, &MUERTA_GUNSLINGER, "bonus_damage", lvl);
+        let bonus_damage = self.lv_int(attacker, &MUERTA_GUNSLINGER_V.bonus_damage, lvl);
         let Some(stats) = self.stats.get(attacker).copied() else {
             return;
         };
@@ -572,21 +561,24 @@ impl World {
         }
         let cast = self.validate_unit_cast(caster, Ab::SPECTRAL_SLUG, target, None, false)?;
         let max_charges = self
-            .ab_int(caster, &MUERTA_SPECTRAL_SLUG, "AbilityCharges", 0)
+            .lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.ability_charges, 0)
             .clamp(1, i32::from(u8::MAX)) as u8;
-        let raw_restore =
-            self.ab_ticks(caster, &MUERTA_SPECTRAL_SLUG, "AbilityChargeRestoreTime", 0);
+        let raw_restore = self.lv_ticks(
+            caster,
+            &MUERTA_SPECTRAL_SLUG_V.ability_charge_restore_time,
+            0,
+        );
         let restore = self
             .cooldown_after_rate(caster, raw_restore)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let slot_cd =
             self.spend_muerta_charge(caster, Ab::SPECTRAL_SLUG, max_charges, restore, 1)?;
-        let speed = self.ab_int(caster, &MUERTA_SPECTRAL_SLUG, "projectile_speed", 0);
-        let damage = self.ab_int(caster, &MUERTA_SPECTRAL_SLUG, "damage", 0);
-        let dur = self.ab_ticks(caster, &MUERTA_SPECTRAL_SLUG, "duration", 0);
-        let slow_pct = self.ab_int(caster, &MUERTA_SPECTRAL_SLUG, "slow_pct", 0) as i16;
+        let speed = self.lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.projectile_speed, 0);
+        let damage = self.lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.damage, 0);
+        let dur = self.lv_ticks(caster, &MUERTA_SPECTRAL_SLUG_V.duration, 0);
+        let slow_pct = self.lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.slow_pct, 0) as i16;
         let mr_delta =
-            self.ab_int(caster, &MUERTA_SPECTRAL_SLUG, "bonus_spell_damage_pct", 0) as i16;
+            self.lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.bonus_spell_damage_pct, 0) as i16;
         let eth_mod = Mk::StatMod {
             effect: Ef::SPECTRAL_SLUG_ETHEREAL,
             dispel: CoreDispel::Basic,
@@ -663,10 +655,10 @@ impl World {
             return false;
         }
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
-        let dur = self.ab_ticks(caster, &MUERTA_PIERCE_THE_VEIL, "duration", lvl);
-        let transform = self.ab_ticks(caster, &MUERTA_PIERCE_THE_VEIL, "transform_duration", lvl);
+        let dur = self.lv_ticks(caster, &MUERTA_PIERCE_THE_VEIL_V.duration, lvl);
+        let transform = self.lv_ticks(caster, &MUERTA_PIERCE_THE_VEIL_V.transform_duration, lvl);
         let dmg_pct =
-            self.ab_int(caster, &MUERTA_PIERCE_THE_VEIL, "base_damage_percent", lvl) as i16;
+            self.lv_int(caster, &MUERTA_PIERCE_THE_VEIL_V.base_damage_percent, lvl) as i16;
         self.apply_ability_mod(
             caster,
             Mk::StatMod {
@@ -711,7 +703,7 @@ impl World {
             })
             .collect();
         for bearer in candidates {
-            let range = self.ab_int(bearer, &MUERTA_SUPERNATURAL, "stack_collection_range", 0);
+            let range = self.lv_int(bearer, &MUERTA_SUPERNATURAL_V.stack_collection_range, 0);
             let in_range = killer == Some(bearer)
                 || self
                     .pos(bearer)
@@ -720,10 +712,10 @@ impl World {
                 continue;
             }
             let max_stacks = self
-                .ab_int(bearer, &MUERTA_SUPERNATURAL, "max_stacks", 0)
+                .lv_int(bearer, &MUERTA_SUPERNATURAL_V.max_stacks, 0)
                 .clamp(1, i32::from(u16::MAX)) as u16;
             let amp_per = self
-                .ab_int(bearer, &MUERTA_SUPERNATURAL, "spell_amp_per_stack", 0)
+                .lv_int(bearer, &MUERTA_SUPERNATURAL_V.spell_amp_per_stack, 0)
                 .clamp(0, i32::from(i16::MAX)) as i16;
             let prev = self
                 .modifiers
@@ -773,7 +765,7 @@ impl World {
             .get(proj.target)
             .is_some_and(|s| s.forced_move_immune);
         if !self.is_debuff_immune(proj.target) && !forced_immune {
-            let raw_kb = self.ab_int(proj.owner, &MUERTA_SPECTRAL_SLUG, "knockback_distance", 0);
+            let raw_kb = self.lv_int(proj.owner, &MUERTA_SPECTRAL_SLUG_V.knockback_distance, 0);
             let kb_resist_bp = self
                 .stats
                 .get(proj.target)
@@ -857,12 +849,11 @@ impl World {
             }
             let (max_c, restore) = if entry.ability == Ab::SPECTRAL_SLUG {
                 let mc = self
-                    .ab_int(entry.unit, &MUERTA_SPECTRAL_SLUG, "AbilityCharges", 0)
+                    .lv_int(entry.unit, &MUERTA_SPECTRAL_SLUG_V.ability_charges, 0)
                     .clamp(1, i32::from(u8::MAX)) as u8;
-                let r = self.ab_ticks(
+                let r = self.lv_ticks(
                     entry.unit,
-                    &MUERTA_SPECTRAL_SLUG,
-                    "AbilityChargeRestoreTime",
+                    &MUERTA_SPECTRAL_SLUG_V.ability_charge_restore_time,
                     0,
                 );
                 (
@@ -876,10 +867,9 @@ impl World {
                     continue;
                 }
                 let mc = self
-                    .ab_int(
+                    .lv_int(
                         entry.unit,
-                        &MUERTA_DEAD_SHOT,
-                        "AbilityCharges",
+                        &MUERTA_DEAD_SHOT_V.ability_charges,
                         usize::from(lvl_u8 - 1),
                     )
                     .clamp(0, i32::from(u8::MAX)) as u8;
@@ -915,14 +905,13 @@ impl World {
                 continue;
             }
             let max_c = if entry.ability == Ab::SPECTRAL_SLUG {
-                self.ab_int(unit, &MUERTA_SPECTRAL_SLUG, "AbilityCharges", 0)
+                self.lv_int(unit, &MUERTA_SPECTRAL_SLUG_V.ability_charges, 0)
             } else {
                 let lvl = self.carried_level(unit, Ab::DEAD_SHOT);
                 if lvl > 0 {
-                    self.ab_int(
+                    self.lv_int(
                         unit,
-                        &MUERTA_DEAD_SHOT,
-                        "AbilityCharges",
+                        &MUERTA_DEAD_SHOT_V.ability_charges,
                         usize::from(lvl - 1),
                     )
                 } else {

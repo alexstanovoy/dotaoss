@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -16,7 +17,10 @@ pub const MIRROR_IMAGE: AbilityDef =
     ability_from_data(AbilityId::MIRROR_IMAGE, &data::NAGA_SIREN_MIRROR_IMAGE);
 
 pub const ENSNARE: AbilityDef = ability_from_data(AbilityId::ENSNARE, &data::NAGA_SIREN_ENSNARE)
-    .with_block(BlockTiming::Impact);
+    .with_block(BlockTiming::Impact)
+    .with_cast_range(CastRange::Value(
+        &data::NAGA_SIREN_ENSNARE_V.ability_cast_range,
+    ));
 
 pub const RIP_TIDE: AbilityDef = ability_from_data(AbilityId::RIP_TIDE, &data::NAGA_SIREN_RIP_TIDE);
 

@@ -11,6 +11,7 @@ use crate::game::{Dispel, DispelPower, wire_id};
 use super::hero_harness::{
     HeroTestFixture, give_item, grant_scepter, grant_shard, push_attack_hit, stats_of,
 };
+use bota_core::heroes::night_stalker::data::NIGHT_STALKER_CRIPPLING_FEAR_V;
 
 const VOID: u8 = 0;
 const CRIPPLING_FEAR: u8 = 1;
@@ -251,18 +252,12 @@ fn crippling_fear_aura_silence_bkb_magical_dps_and_talents() {
     // L10 Left talent (+15 DPS, slot 0) and L20 Right talent (+75 radius, slot 5).
     assert!(fx.world.learn_talent(fx.hero, TalentSlot(0)));
     assert!(fx.world.learn_talent(fx.hero, TalentSlot(5)));
-    let dps = fx.world.ab_int(
-        fx.hero,
-        &bota_core::heroes::night_stalker::data::NIGHT_STALKER_CRIPPLING_FEAR,
-        "dps",
-        3,
-    );
-    let rad = fx.world.ab_int(
-        fx.hero,
-        &bota_core::heroes::night_stalker::data::NIGHT_STALKER_CRIPPLING_FEAR,
-        "radius",
-        3,
-    );
+    let dps = fx
+        .world
+        .lv_int(fx.hero, &NIGHT_STALKER_CRIPPLING_FEAR_V.dps, 3);
+    let rad = fx
+        .world
+        .lv_int(fx.hero, &NIGHT_STALKER_CRIPPLING_FEAR_V.radius, 3);
     assert_eq!(dps, 55);
     assert_eq!(rad, 425);
 }

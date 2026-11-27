@@ -1,9 +1,6 @@
 //! Bloodseeker (`npc_dota_hero_bloodseeker`): Bloodrage, Blood Rite, Thirst,
 //! Sanguivore (innate), and Rupture.
 
-use bota_core::heroes::bloodseeker::{
-    BLOOD_RITE_DATA, BLOODRAGE_DATA, RUPTURE_DATA, SANGUIVORE_DATA, THIRST_DATA,
-};
 use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, kind_def};
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind,
@@ -15,6 +12,11 @@ use crate::game::carriers::Carrier;
 use crate::game::{
     BloodRite, CooldownAdjust, Hit, MAX_BLOOD_RITES, MAX_RUPTURES, MAX_THIRST_LINGERS,
     RemovalReason, RuptureTrack, ThirstLinger, World,
+};
+use bota_core::heroes::bloodseeker::data::{
+    BLOODSEEKER_BLOOD_BATH_V as BLOOD_RITE_V, BLOODSEEKER_BLOODRAGE_V as BLOODRAGE_V,
+    BLOODSEEKER_RUPTURE_V as RUPTURE_V, BLOODSEEKER_SANGUIVORE_V as SANGUIVORE_V,
+    BLOODSEEKER_THIRST_V as THIRST_V,
 };
 
 /// Maximum single-tick displacement (world units) that deals Rupture movement damage.
@@ -34,14 +36,12 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let duration = self
-            .ab_ticks(caster, BLOODRAGE_DATA, "duration", lvl)
-            .max(1);
+        let duration = self.lv_ticks(caster, &BLOODRAGE_V.duration, lvl).max(1);
         let attack_speed = self
-            .ab_int(caster, BLOODRAGE_DATA, "attack_speed", lvl)
+            .lv_int(caster, &BLOODRAGE_V.attack_speed, lvl)
             .clamp(0, i32::from(i16::MAX)) as i16;
         let spell_amp_pct = self
-            .ab_int(caster, BLOODRAGE_DATA, "spell_amp", lvl)
+            .lv_int(caster, &BLOODRAGE_V.spell_amp, lvl)
             .clamp(0, i32::from(i16::MAX)) as i16;
         let kind = Mk::StatMod {
             effect: Ef::BLOODRAGE,
@@ -66,10 +66,10 @@ impl World {
         else {
             return false;
         };
-        let radius = self.ab_int(caster, BLOOD_RITE_DATA, "radius", lvl);
-        let damage = self.ab_int(caster, BLOOD_RITE_DATA, "damage", lvl);
-        let silence_ticks = self.ab_ticks(caster, BLOOD_RITE_DATA, "silence_duration", lvl);
-        let delay_ticks = self.ab_ticks(caster, BLOOD_RITE_DATA, "delay", lvl).max(1);
+        let radius = self.lv_int(caster, &BLOOD_RITE_V.radius, lvl);
+        let damage = self.lv_int(caster, &BLOOD_RITE_V.damage, lvl);
+        let silence_ticks = self.lv_ticks(caster, &BLOOD_RITE_V.silence_duration, lvl);
+        let delay_ticks = self.lv_ticks(caster, &BLOOD_RITE_V.delay, lvl).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Pure);
 
         let vision_radius = self.widened_of(caster, radius).to_int();
@@ -100,14 +100,12 @@ impl World {
         if self.item_wave_c.reflecting {
             return Some(CooldownAdjust::None);
         }
-        let max_charges = self
-            .ab_int(caster, RUPTURE_DATA, "AbilityCharges", lvl)
-            .max(0) as u8;
+        let max_charges = self.lv_int(caster, &RUPTURE_V.ability_charges, lvl).max(0) as u8;
         if max_charges == 0 {
             return Some(CooldownAdjust::None);
         }
         let restore = self
-            .ab_ticks(caster, RUPTURE_DATA, "AbilityCooldown", lvl)
+            .lv_ticks(caster, &RUPTURE_V.ability_cooldown, lvl)
             .max(1);
         self.spend_ability_charge(caster, Ab::RUPTURE, max_charges, restore)
     }
@@ -133,11 +131,11 @@ impl World {
             return Some(adjust);
         }
 
-        let duration = self.ab_ticks(caster, RUPTURE_DATA, "duration", lvl).max(1);
+        let duration = self.lv_ticks(caster, &RUPTURE_V.duration, lvl).max(1);
         let move_dmg_pct = self
-            .ab_int(caster, RUPTURE_DATA, "movement_damage_pct", lvl)
+            .lv_int(caster, &RUPTURE_V.movement_damage_pct, lvl)
             .clamp(0, i32::from(u16::MAX)) as u16;
-        let hp_pct = self.ab_int(caster, RUPTURE_DATA, "hp_pct", lvl).max(0);
+        let hp_pct = self.lv_int(caster, &RUPTURE_V.hp_pct, lvl).max(0);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Pure);
 
         let cur_hp = self.health.get(on).map_or(0, |h| h.hp.to_int().max(0));
@@ -196,10 +194,7 @@ impl World {
             return;
         }
         let lvl = usize::from(self.carried_level(by, Ab::BLOODRAGE).saturating_sub(1));
-        let pct_milli = self
-            .ab_val(by, BLOODRAGE_DATA, "max_health_dmg_pct", lvl)
-            .0
-            .max(0);
+        let pct_milli = self.lv(by, &BLOODRAGE_V.max_health_dmg_pct, lvl).0.max(0);
         if pct_milli <= 0 {
             return;
         }
@@ -282,7 +277,7 @@ impl World {
                 && self.has_ability_or_innate(u, Ab::SANGUIVORE)
                 && let (Some(upos), Some(fpos)) = (self.pos(u), fallen_pos)
             {
-                let aoe = self.widened_of(u, self.ab_int(u, SANGUIVORE_DATA, "half_bonus_aoe", 0));
+                let aoe = self.widened_of(u, self.lv_int(u, &SANGUIVORE_V.half_bonus_aoe, 0));
                 if upos.within(fpos, aoe) {
                     let half = self.sanguivore_heal_amount(u, fallen_max_hp, true) / 2;
                     if half > 0 {
@@ -307,9 +302,9 @@ impl World {
         if thirst_lvl > 0 {
             let idx = usize::from(thirst_lvl - 1);
             let bonus_pct = self
-                .ab_int(u, THIRST_DATA, "bonus_movement_speed", idx)
+                .lv_int(u, &THIRST_V.bonus_movement_speed, idx)
                 .clamp(0, i32::from(u16::MAX)) as u16;
-            let linger_ticks = self.ab_ticks(u, THIRST_DATA, "linger_duration", idx);
+            let linger_ticks = self.lv_ticks(u, &THIRST_V.linger_duration, idx);
             if bonus_pct > 0 && linger_ticks > 0 {
                 if self.bloodseeker.thirst_lingers.len() >= MAX_THIRST_LINGERS {
                     self.bloodseeker.thirst_lingers.remove(0);
@@ -324,14 +319,14 @@ impl World {
     }
 
     fn sanguivore_heal_amount(&self, healer: Entity, fallen_max_hp: i32, is_hero: bool) -> i32 {
-        let base = self.ab_int(healer, SANGUIVORE_DATA, "base_heal", 0);
-        let hp_pct_milli = self.ab_val(healer, SANGUIVORE_DATA, "heal_hp_pct", 0).0;
+        let base = self.lv_int(healer, &SANGUIVORE_V.base_heal, 0);
+        let hp_pct_milli = self.lv(healer, &SANGUIVORE_V.heal_hp_pct, 0).0;
         let raw = base + ((i64::from(fallen_max_hp) * i64::from(hp_pct_milli)) / 100_000) as i32;
         if is_hero {
             raw.max(0)
         } else {
             let cut = self
-                .ab_int(healer, SANGUIVORE_DATA, "creep_lifesteal_reduction_pct", 0)
+                .lv_int(healer, &SANGUIVORE_V.creep_lifesteal_reduction_pct, 0)
                 .clamp(0, 100);
             (i64::from(raw.max(0)) * i64::from(100 - cut) / 100) as i32
         }
@@ -361,7 +356,7 @@ impl World {
                 continue;
             }
             let lvl = usize::from(self.carried_level(u, Ab::BLOODRAGE).saturating_sub(1));
-            let dmg_pct_milli = self.ab_val(u, BLOODRAGE_DATA, "damage_pct", lvl).0.max(0);
+            let dmg_pct_milli = self.lv(u, &BLOODRAGE_V.damage_pct, lvl).0.max(0);
             if dmg_pct_milli <= 0 {
                 continue;
             }
@@ -485,13 +480,11 @@ impl World {
                 continue;
             };
             let lvl = usize::from(l);
-            let mc = self.ab_int(e, RUPTURE_DATA, "AbilityCharges", lvl).max(0) as u8;
+            let mc = self.lv_int(e, &RUPTURE_V.ability_charges, lvl).max(0) as u8;
             if mc == 0 {
                 continue;
             }
-            let restore = self
-                .ab_ticks(e, RUPTURE_DATA, "AbilityCooldown", lvl)
-                .max(1);
+            let restore = self.lv_ticks(e, &RUPTURE_V.ability_cooldown, lvl).max(1);
             let rec = self.cooldown_after_rate(e, restore);
             if self.death_prophet.tick_charge(e, Ab::RUPTURE, mc, rec)
                 && let Some(book) = self.abilities.get_mut(e)
@@ -538,10 +531,10 @@ impl World {
             self.clear_broken_thirst(owner, candidates);
             return;
         }
-        let min_pct = i64::from(self.ab_int(owner, THIRST_DATA, "min_bonus_pct", lvl));
-        let max_pct = i64::from(self.ab_int(owner, THIRST_DATA, "max_bonus_pct", lvl));
-        let bonus_ms = i64::from(self.ab_int(owner, THIRST_DATA, "bonus_movement_speed", lvl));
-        let vis_pct = i64::from(self.ab_int(owner, THIRST_DATA, "visibility_threshold_pct", lvl));
+        let min_pct = i64::from(self.lv_int(owner, &THIRST_V.min_bonus_pct, lvl));
+        let max_pct = i64::from(self.lv_int(owner, &THIRST_V.max_bonus_pct, lvl));
+        let bonus_ms = i64::from(self.lv_int(owner, &THIRST_V.bonus_movement_speed, lvl));
+        let vis_pct = i64::from(self.lv_int(owner, &THIRST_V.visibility_threshold_pct, lvl));
         let span_milli = ((min_pct - max_pct) * 1000).max(1);
         let min_milli = min_pct * 1000;
         let vis_milli = vis_pct * 1000;

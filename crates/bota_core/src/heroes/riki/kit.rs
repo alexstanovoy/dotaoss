@@ -12,6 +12,7 @@ use super::numbers::{
     SMOKE_SCREEN_RANGE, TRICKS_OF_THE_TRADE_CAST_POINT_MS, TRICKS_OF_THE_TRADE_CHANNEL_TICKS,
     TRICKS_OF_THE_TRADE_COOLDOWN, TRICKS_OF_THE_TRADE_MANA, TRICKS_OF_THE_TRADE_RANGE,
 };
+use crate::CastRange;
 use crate::ability::BARE_ABILITY;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
@@ -137,7 +138,10 @@ pub const BLINK_STRIKE: AbilityDef = AbilityDef {
     root_disables: true,
     targets: TargetFilter::HEROES_AND_BASIC,
     ..BARE_ABILITY
-};
+}
+.with_cast_range(CastRange::Value(
+    &super::data::RIKI_BLINK_STRIKE_V.ability_cast_range,
+));
 
 pub const TRICKS_OF_THE_TRADE: AbilityDef = AbilityDef {
     id: AbilityId::TRICKS_OF_THE_TRADE,
@@ -155,7 +159,10 @@ pub const TRICKS_OF_THE_TRADE: AbilityDef = AbilityDef {
     block: BlockTiming::Never,
     targets: TargetFilter::HEROES_AND_BASIC,
     ..BARE_ABILITY
-};
+}
+.with_cast_range(CastRange::Value(
+    &super::data::RIKI_TRICKS_OF_THE_TRADE_V.ability_cast_range,
+));
 
 pub const CLOAK_AND_DAGGER: AbilityDef = AbilityDef {
     id: AbilityId::CLOAK_AND_DAGGER,

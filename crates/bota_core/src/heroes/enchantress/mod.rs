@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::ability::BlockTiming;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::hero_data::{ability_from_data, unit_from_hero_data};
@@ -14,8 +15,9 @@ pub const ENCHANTRESS: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_ENCHAN
 
 pub const IMPETUS: AbilityDef =
     ability_from_data(AbilityId::IMPETUS, &data::ENCHANTRESS_IMPETUS).with_attack_windup();
-pub const ENCHANT: AbilityDef =
-    ability_from_data(AbilityId::ENCHANT, &data::ENCHANTRESS_ENCHANT).with_block(BlockTiming::Cast);
+pub const ENCHANT: AbilityDef = ability_from_data(AbilityId::ENCHANT, &data::ENCHANTRESS_ENCHANT)
+    .with_block(BlockTiming::Cast)
+    .with_cast_range(CastRange::Levels(data::ENCHANTRESS_ENCHANT.cast_range));
 pub const NATURES_ATTENDANTS: AbilityDef = ability_from_data(
     AbilityId::NATURES_ATTENDANTS,
     &data::ENCHANTRESS_NATURES_ATTENDANTS,
@@ -28,7 +30,8 @@ pub const LITTLE_FRIENDS: AbilityDef =
     ability_from_data(AbilityId::LITTLE_FRIENDS, &data::ENCHANTRESS_LITTLE_FRIENDS)
         .with_scepter(true)
         .with_hidden(false)
-        .with_block(BlockTiming::Cast);
+        .with_block(BlockTiming::Cast)
+        .with_cast_range(CastRange::Levels(data::ENCHANTRESS_ENCHANT.cast_range));
 pub const UNTOUCHABLE: AbilityDef =
     ability_from_data(AbilityId::UNTOUCHABLE, &data::ENCHANTRESS_UNTOUCHABLE);
 pub const RABBLEROUSER: AbilityDef =

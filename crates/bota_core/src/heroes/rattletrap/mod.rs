@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff, fleeting, gathered};
 use crate::hero_data::{ability_from_data, unit_from_hero_data};
 use crate::heroes::HeroEntry;
@@ -42,7 +43,8 @@ pub const OVERCLOCKING: AbilityDef =
 pub const JETPACK: AbilityDef = ability_from_data(AbilityId::JETPACK, &data::RATTLETRAP_JETPACK)
     .with_shard(true)
     .with_hidden(false);
-pub const HOOKSHOT: AbilityDef = ability_from_data(AbilityId::HOOKSHOT, &data::RATTLETRAP_HOOKSHOT);
+pub const HOOKSHOT: AbilityDef = ability_from_data(AbilityId::HOOKSHOT, &data::RATTLETRAP_HOOKSHOT)
+    .with_cast_range(CastRange::Levels(data::RATTLETRAP_HOOKSHOT.cast_range));
 pub const ARMOR_POWER: AbilityDef =
     ability_from_data(AbilityId::ARMOR_POWER, &data::RATTLETRAP_ARMOR_POWER);
 pub const JETPACK_TOGGLE: AbilityDef =

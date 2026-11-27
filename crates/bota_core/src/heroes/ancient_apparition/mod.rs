@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{debuff, dispellable_debuff};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data,
@@ -15,7 +16,10 @@ pub const ANCIENT_APPARITION: UnitDef =
 
 pub const COLD_FEET: AbilityDef =
     ability_from_data(AbilityId::COLD_FEET, &data::ANCIENT_APPARITION_COLD_FEET)
-        .with_block(BlockTiming::Cast);
+        .with_block(BlockTiming::Cast)
+        .with_cast_range(CastRange::Levels(
+            data::ANCIENT_APPARITION_COLD_FEET.cast_range,
+        ));
 
 pub const ICE_VORTEX: AbilityDef =
     ability_from_data(AbilityId::ICE_VORTEX, &data::ANCIENT_APPARITION_ICE_VORTEX);

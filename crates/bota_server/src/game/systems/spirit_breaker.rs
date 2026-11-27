@@ -3,8 +3,7 @@
 //! and Nether Strike.
 
 use bota_core::heroes::spirit_breaker::data::{
-    SPIRIT_BREAKER_BULL_RUSH, SPIRIT_BREAKER_BULLDOZE, SPIRIT_BREAKER_CHARGE_OF_DARKNESS,
-    SPIRIT_BREAKER_GREATER_BASH, SPIRIT_BREAKER_NETHER_STRIKE, SPIRIT_BREAKER_PLANAR_POCKET,
+    SPIRIT_BREAKER_NETHER_STRIKE, SPIRIT_BREAKER_PLANAR_POCKET,
 };
 use bota_core::{
     BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, Odds, StatDelta, clamp_to_map,
@@ -15,6 +14,10 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Unit
 use crate::game::{
     ContactClock, CooldownAdjust, Entity, Hit, MAX_CONTACT_SOURCES, Modifier, PseudoRandom,
     Purpose, RemovalReason, UnitOrder, World, wire_id,
+};
+use bota_core::heroes::spirit_breaker::data::{
+    SPIRIT_BREAKER_BULL_RUSH_V, SPIRIT_BREAKER_BULLDOZE_V, SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V,
+    SPIRIT_BREAKER_GREATER_BASH_V, SPIRIT_BREAKER_NETHER_STRIKE_V, SPIRIT_BREAKER_PLANAR_POCKET_V,
 };
 
 const GREATER_BASH_PRD_PLACE: usize = 14;
@@ -59,9 +62,9 @@ impl World {
         }
         self.end_charge_of_darkness(caster);
 
-        let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS;
-        let max_bonus = self.ab_int(caster, data, "movement_speed", level);
-        let min_pct = self.ab_int(caster, data, "min_movespeed_bonus_pct", level);
+        let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V;
+        let max_bonus = self.lv_int(caster, &data.movement_speed, level);
+        let min_pct = self.lv_int(caster, &data.min_movespeed_bonus_pct, level);
         let init_bonus = (max_bonus * min_pct / 100) as i16;
 
         // Pre-bump active Empowering Haste (`BULL_RUSH`) durations by +1 tick so `tick_modifiers`
@@ -118,8 +121,8 @@ impl World {
         if let Some(pos) = self.pos(on)
             && let Some(side) = self.team.get(caster).copied()
         {
-            let vis_rad = self.ab_aoe(caster, data, "vision_radius", level);
-            let vis_ticks = self.ab_ticks(caster, data, "vision_duration", level).max(2);
+            let vis_rad = self.lv_aoe(caster, &data.vision_radius, level);
+            let vis_ticks = self.lv_ticks(caster, &data.vision_duration, level).max(2);
             self.add_fow_viewer(side, pos, vis_rad, vis_ticks);
         }
         self.refresh_stats_of(caster);
@@ -164,9 +167,9 @@ impl World {
                 && let Some(side) = self.team.get(caster).copied()
             {
                 let idx = usize::from(lvl.max(1) - 1);
-                let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS;
-                let vis_rad = self.ab_aoe(caster, data, "vision_radius", idx);
-                let vis_ticks = self.ab_ticks(caster, data, "vision_duration", idx).max(1);
+                let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V;
+                let vis_rad = self.lv_aoe(caster, &data.vision_radius, idx);
+                let vis_ticks = self.lv_ticks(caster, &data.vision_duration, idx).max(1);
                 self.add_fow_viewer(side, pos, vis_rad, vis_ticks);
             }
         }
@@ -238,9 +241,9 @@ impl World {
                 {
                     let lvl = self.carried_level(sb, AbilityId::CHARGE_OF_DARKNESS).max(1);
                     let idx = usize::from(lvl - 1);
-                    let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS;
-                    let vis_rad = self.ab_aoe(sb, data, "vision_radius", idx);
-                    let vis_ticks = self.ab_ticks(sb, data, "vision_duration", idx).max(2);
+                    let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V;
+                    let vis_rad = self.lv_aoe(sb, &data.vision_radius, idx);
+                    let vis_ticks = self.lv_ticks(sb, &data.vision_duration, idx).max(2);
                     self.add_fow_viewer(side, pos, vis_rad, vis_ticks);
                 }
                 self.refresh_stats_of(new_t);
@@ -286,11 +289,11 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let data = &SPIRIT_BREAKER_BULLDOZE;
-        let ms_pct = self.ab_int(caster, data, "movement_speed", level) as i16;
-        let sr_pct = self.ab_int(caster, data, "status_resistance", level) as i16;
-        let dur = self.ab_ticks(caster, data, "duration", level);
-        let barrier = self.ab_int(caster, data, "damage_barrier", level);
+        let data = &SPIRIT_BREAKER_BULLDOZE_V;
+        let ms_pct = self.lv_int(caster, &data.movement_speed, level) as i16;
+        let sr_pct = self.lv_int(caster, &data.status_resistance, level) as i16;
+        let dur = self.lv_ticks(caster, &data.duration, level);
+        let barrier = self.lv_int(caster, &data.damage_barrier, level);
 
         self.apply_ability_mod(
             caster,
@@ -352,8 +355,8 @@ impl World {
             return;
         }
         let idx = usize::from(lvl - 1);
-        let data = &SPIRIT_BREAKER_GREATER_BASH;
-        let chance = self.ab_int(atk, data, "chance_pct", idx).clamp(0, 100) as u8;
+        let data = &SPIRIT_BREAKER_GREATER_BASH_V;
+        let chance = self.lv_int(atk, &data.chance_pct, idx).clamp(0, 100) as u8;
         let odds = self.fortune_proc_odds(atk, def, Odds::percent(chance));
         let rng = &self.rng;
         let bank = self.prd.get_or_insert_with(atk, Default::default);
@@ -363,7 +366,7 @@ impl World {
         if !prd.roll(odds) {
             return;
         }
-        let cd_ticks = self.ab_ticks(atk, data, "AbilityCooldown", idx);
+        let cd_ticks = self.lv_ticks(atk, &data.ability_cooldown, idx);
         let cd = self.cooldown_after_rate(atk, cd_ticks);
         if let Some(book) = self.abilities.get_mut(atk)
             && let Some(slot) = book
@@ -389,17 +392,17 @@ impl World {
             return;
         }
         let idx = usize::from(gb_lvl.saturating_sub(1));
-        let data = &SPIRIT_BREAKER_GREATER_BASH;
+        let data = &SPIRIT_BREAKER_GREATER_BASH_V;
         let ms = self
             .stats
             .get(caster)
             .map_or(295, |s| s.move_speed.to_int());
-        let dmg_pct = self.ab_val(caster, data, "damage", idx);
+        let dmg_pct = self.lv(caster, &data.damage, idx);
         let dmg = (ms * dmg_pct.0 / 100_000).max(0);
-        let stun_ticks = self.ab_ticks(caster, data, "duration", idx).max(1);
-        let kb_dist = self.ab_int(caster, data, "knockback_distance", idx) * knockback_mult.max(1);
-        let speed_pct = self.ab_int(caster, data, "bonus_movespeed_pct", idx) as i16;
-        let speed_ticks = self.ab_ticks(caster, data, "movespeed_duration", idx);
+        let stun_ticks = self.lv_ticks(caster, &data.duration, idx).max(1);
+        let kb_dist = self.lv_int(caster, &data.knockback_distance, idx) * knockback_mult.max(1);
+        let speed_pct = self.lv_int(caster, &data.bonus_movespeed_pct, idx) as i16;
+        let speed_ticks = self.lv_ticks(caster, &data.movespeed_duration, idx);
 
         let mut kb_mod = Modifier::new(
             ModifierKind::StatMod {
@@ -464,17 +467,17 @@ impl World {
         {
             return;
         }
-        let data = &SPIRIT_BREAKER_BULL_RUSH;
+        let data = &SPIRIT_BREAKER_BULL_RUSH_V;
         let is_hero = self.kind.get(target) == Some(&UnitKind::Hero);
         let (pct, mut dur) = if is_hero {
             (
-                self.ab_int(caster, data, "hero_movespeed_percent", 0) as i16,
-                self.ab_ticks(caster, data, "hero_duration", 0),
+                self.lv_int(caster, &data.hero_movespeed_percent, 0) as i16,
+                self.lv_ticks(caster, &data.hero_duration, 0),
             )
         } else {
             (
-                self.ab_int(caster, data, "creep_movespeed_percent", 0) as i16,
-                self.ab_ticks(caster, data, "creep_duration", 0),
+                self.lv_int(caster, &data.creep_movespeed_percent, 0) as i16,
+                self.lv_ticks(caster, &data.creep_duration, 0),
             )
         };
         if pct > 0 && dur > 0 {
@@ -511,8 +514,11 @@ impl World {
         _level: usize,
         target: Target,
     ) -> bool {
-        let data = &SPIRIT_BREAKER_PLANAR_POCKET;
-        let range = data.cast_range.first().copied().unwrap_or(700);
+        let range = SPIRIT_BREAKER_PLANAR_POCKET
+            .cast_range
+            .first()
+            .copied()
+            .unwrap_or(700);
         let Some(uc) =
             self.validate_unit_cast(caster, AbilityId::PLANAR_POCKET, target, Some(range), false)
         else {
@@ -523,8 +529,9 @@ impl World {
         if on == caster || (!own && self.is_debuff_immune(on)) {
             return false;
         }
-        let dur = self.ab_ticks(caster, data, "duration", 0);
-        let mr_pct = self.ab_int(caster, data, "magic_resistance", 0) as i16;
+        let dur = self.lv_ticks(caster, &SPIRIT_BREAKER_PLANAR_POCKET_V.duration, 0);
+        let mr_pct =
+            self.lv_int(caster, &SPIRIT_BREAKER_PLANAR_POCKET_V.magic_resistance, 0) as i16;
 
         self.put_modifier(
             caster,
@@ -627,7 +634,7 @@ impl World {
             if !has_pocket_on_orig {
                 continue;
             }
-            let break_dist = self.ab_int(sb, &SPIRIT_BREAKER_PLANAR_POCKET, "break_distance", 0);
+            let break_dist = self.lv_int(sb, &SPIRIT_BREAKER_PLANAR_POCKET_V.break_distance, 0);
             if self
                 .pos(sb)
                 .zip(self.pos(orig))
@@ -648,8 +655,11 @@ impl World {
         target: Target,
     ) -> bool {
         let ab = AbilityId::NETHER_STRIKE;
-        let data = &SPIRIT_BREAKER_NETHER_STRIKE;
-        let range = data.cast_range.first().copied().unwrap_or(700);
+        let range = SPIRIT_BREAKER_NETHER_STRIKE
+            .cast_range
+            .first()
+            .copied()
+            .unwrap_or(700);
         let Some((on, false)) =
             self.resolve_ability_unit_target(caster, ab, target, Some(range), true)
         else {
@@ -676,10 +686,9 @@ impl World {
 
         let idx = level.min(2);
         let kb_mult = self
-            .ab_int(
+            .lv_int(
                 caster,
-                &SPIRIT_BREAKER_GREATER_BASH,
-                "bonus_knockback_multiplier",
+                &SPIRIT_BREAKER_GREATER_BASH_V.bonus_knockback_multiplier,
                 0,
             )
             .max(2);
@@ -688,7 +697,7 @@ impl World {
             self.apply_greater_bash(caster, on, gb_lvl, kb_mult);
         }
 
-        let bonus_dmg = self.ab_int(caster, data, "damage", idx);
+        let bonus_dmg = self.lv_int(caster, &SPIRIT_BREAKER_NETHER_STRIKE_V.damage, idx);
         if bonus_dmg > 0 {
             let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
             let hit = Hit::spell(
@@ -795,10 +804,10 @@ impl World {
             .carried_level(caster, AbilityId::CHARGE_OF_DARKNESS)
             .max(1);
         let idx = usize::from(lvl - 1);
-        let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS;
-        let max_bonus = self.ab_int(caster, data, "movement_speed", idx);
-        let min_pct = self.ab_int(caster, data, "min_movespeed_bonus_pct", idx);
-        let windup_ticks = self.ab_ticks(caster, data, "windup_time", idx).max(1);
+        let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V;
+        let max_bonus = self.lv_int(caster, &data.movement_speed, idx);
+        let min_pct = self.lv_int(caster, &data.min_movespeed_bonus_pct, idx);
+        let windup_ticks = self.lv_ticks(caster, &data.windup_time, idx).max(1);
         let elapsed = self.tick.saturating_sub(start_tick).min(windup_ticks) as i32;
         let cur_pct = min_pct + (100 - min_pct) * elapsed / (windup_ticks as i32);
         let cur_bonus = (max_bonus * cur_pct / 100) as i16;
@@ -817,13 +826,13 @@ impl World {
     }
 
     fn advance_charge_of_darkness(&mut self, caster: Entity, target: Entity, idx: usize) {
-        let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS;
+        let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V;
         let (Some(from), Some(to)) = (self.pos(caster), self.pos(target)) else {
             self.end_charge_of_darkness(caster);
             return;
         };
         if let Some(side) = self.team.get(caster).copied() {
-            let vis_rad = self.ab_aoe(caster, data, "vision_radius", idx);
+            let vis_rad = self.lv_aoe(caster, &data.vision_radius, idx);
             self.add_fow_viewer(side, to, vis_rad, 2);
         }
         let ms = self
@@ -842,7 +851,7 @@ impl World {
         // Pass-through Greater Bash on enemies within bash_radius (275, AoE-widened).
         let gb_lvl = self.carried_level(caster, AbilityId::GREATER_BASH);
         if gb_lvl > 0 {
-            let bash_radius = self.ab_int(caster, data, "bash_radius", idx);
+            let bash_radius = self.lv_int(caster, &data.bash_radius, idx);
             let near = self.enemy_area_targets(caster, new_pos, bash_radius, true);
             for enemy in near {
                 if enemy != target && !self.has_sb_effect(enemy, EffectId::GREATER_BASH_KNOCKBACK) {
@@ -857,7 +866,7 @@ impl World {
             if gb_lvl > 0 {
                 self.apply_greater_bash(caster, target, gb_lvl, 1);
             }
-            let stun_ticks = self.ab_ticks(caster, data, "stun_duration", idx);
+            let stun_ticks = self.lv_ticks(caster, &data.stun_duration, idx);
             if !self.is_debuff_immune(target) {
                 self.put_modifier(
                     target,
@@ -891,7 +900,7 @@ impl World {
         }) else {
             return;
         };
-        let break_dist = self.ab_int(caster, &SPIRIT_BREAKER_PLANAR_POCKET, "break_distance", 0);
+        let break_dist = self.lv_int(caster, &SPIRIT_BREAKER_PLANAR_POCKET_V.break_distance, 0);
         let broken_tether = !self.alive(anchor)
             || !self
                 .pos(caster)
@@ -992,9 +1001,9 @@ impl World {
             {
                 let gb_lvl = self.carried_level(caster, AbilityId::GREATER_BASH).max(1);
                 let idx = usize::from(gb_lvl - 1);
-                let data = &SPIRIT_BREAKER_GREATER_BASH;
-                let hero_hitbox = self.ab_int(caster, data, "cascading_bashes_hero_hitbox", idx);
-                let creep_hitbox = self.ab_int(caster, data, "cascading_bashes_creep_hitbox", idx);
+                let data = &SPIRIT_BREAKER_GREATER_BASH_V;
+                let hero_hitbox = self.lv_int(caster, &data.cascading_bashes_hero_hitbox, idx);
+                let creep_hitbox = self.lv_int(caster, &data.cascading_bashes_creep_hitbox, idx);
                 let collided = self.entities.iter().find(|&other| {
                     if other == victim
                         || !self.valid_area_enemy(side, other, true)
@@ -1013,7 +1022,7 @@ impl World {
                             .is_some_and(|p| p.within(clamped, rules::units(hitbox)))
                 });
                 if let Some(other) = collided {
-                    let cascade_cd = self.ab_ticks(caster, data, "cascading_bash_cooldown", idx);
+                    let cascade_cd = self.lv_ticks(caster, &data.cascading_bash_cooldown, idx);
                     self.record_cascading_bash_cd(victim, caster, cascade_cd);
                     self.record_cascading_bash_cd(other, caster, cascade_cd);
                     if let Some(mods) = self.modifiers.get_mut(victim)
@@ -1028,12 +1037,11 @@ impl World {
                         .stats
                         .get(caster)
                         .map_or(295, |s| s.move_speed.to_int());
-                    let dmg_pct = self.ab_val(caster, data, "damage", idx);
+                    let dmg_pct = self.lv(caster, &data.damage, idx);
                     let base_dmg = (ms * dmg_pct.0 / 100_000).max(0);
                     let self_mult =
-                        self.ab_int(caster, data, "cascading_bashes_damage_multiplier", idx);
-                    let creep_pen =
-                        self.ab_int(caster, data, "cascading_bashes_creep_penalty", idx);
+                        self.lv_int(caster, &data.cascading_bashes_damage_multiplier, idx);
+                    let creep_pen = self.lv_int(caster, &data.cascading_bashes_creep_penalty, idx);
                     let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
                     let repeat_dmg = base_dmg * self_mult / 100;
@@ -1070,8 +1078,8 @@ impl World {
                             .with_pierces_immunity(true),
                         );
                     }
-                    let stun_ticks = self.ab_ticks(caster, data, "duration", idx).max(1);
-                    let other_kb_dist = self.ab_int(caster, data, "knockback_distance", idx).max(1);
+                    let stun_ticks = self.lv_ticks(caster, &data.duration, idx).max(1);
+                    let other_kb_dist = self.lv_int(caster, &data.knockback_distance, idx).max(1);
                     let mut other_kb_mod = Modifier::new(
                         ModifierKind::StatMod {
                             effect: EffectId::GREATER_BASH_KNOCKBACK,

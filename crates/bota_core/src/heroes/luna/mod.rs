@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::buff;
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data,
@@ -25,7 +26,8 @@ pub const MOON_GLAIVE: AbilityDef =
 pub const LUNAR_BLESSING: AbilityDef =
     ability_from_data(AbilityId::LUNAR_BLESSING, &data::LUNA_LUNAR_BLESSING);
 
-pub const ECLIPSE: AbilityDef = ability_from_data(AbilityId::ECLIPSE, &data::LUNA_ECLIPSE);
+pub const ECLIPSE: AbilityDef = ability_from_data(AbilityId::ECLIPSE, &data::LUNA_ECLIPSE)
+    .with_cast_range(CastRange::Value(&data::LUNA_ECLIPSE_V.ability_cast_range));
 
 pub const ABILITIES: &[AbilityDef] = &[
     LUCENT_BEAM,

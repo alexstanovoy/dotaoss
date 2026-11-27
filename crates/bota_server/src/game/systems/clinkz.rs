@@ -8,10 +8,7 @@
 //! - Innate — Infernal Shred (`clinkz_infernal_shred`)
 
 use bota_core::heroes::clinkz::SKELETON_ARCHER_UNIT;
-use bota_core::heroes::clinkz::data::{
-    CLINKZ_BURNING_ARMY, CLINKZ_BURNING_BARRAGE, CLINKZ_DEATH_PACT, CLINKZ_INFERNAL_SHRED,
-    CLINKZ_SEARING_ARROWS, CLINKZ_STRAFE, CLINKZ_WIND_WALK,
-};
+use bota_core::heroes::clinkz::data::CLINKZ_BURNING_BARRAGE;
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, facing_towards, move_towards,
     per_tick, point_ahead, point_along, rules as r, segment_distance_squared,
@@ -23,6 +20,10 @@ use bota_proto::{
 use super::strike::InstantAttackSpec;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Def, HitEffect, Purpose, RemovalReason, StatBonus, World};
+use bota_core::heroes::clinkz::data::{
+    CLINKZ_BURNING_ARMY_V, CLINKZ_BURNING_BARRAGE_V, CLINKZ_DEATH_PACT_V, CLINKZ_INFERNAL_SHRED_V,
+    CLINKZ_SEARING_ARROWS_V, CLINKZ_STRAFE_V, CLINKZ_WIND_WALK_V,
+};
 
 const MAX_SKELETON_ARCHERS: usize = 12;
 pub(crate) const MAX_BARRAGE_WAVES: usize = 128;
@@ -144,7 +145,7 @@ impl World {
             MAX_SKELETON_ARCHERS,
         );
         let ww_lvl = usize::from(self.carried_level(owner, Ab::SKELETON_WALK).max(1) - 1).min(2);
-        let dmg_pct = self.ab_int(owner, &CLINKZ_WIND_WALK, "damage_percent", ww_lvl);
+        let dmg_pct = self.lv_int(owner, &CLINKZ_WIND_WALK_V.damage_percent, ww_lvl);
         let owner_dmg = self.stats.get(owner).map_or(50, |s| s.damage);
         let archer_dmg = (owner_dmg * dmg_pct / 100).max(1);
         let max_hp = self.stat_bonus.get(archer).map_or(0, |b| b.max_hp);
@@ -174,17 +175,17 @@ impl World {
     }
 
     pub(crate) fn cast_strafe(&mut self, caster: Entity, level: usize) -> bool {
-        let data = &CLINKZ_STRAFE;
+        let data = &CLINKZ_STRAFE_V;
         let Some(origin) = self.pos(caster).filter(|_| self.alive(caster)) else {
             return false;
         };
-        let speed = self.ab_int(caster, data, "attack_speed_bonus", level) as i16;
-        let range = self.ab_int(caster, data, "attack_range_bonus", level) as i16;
-        let duration = self.ab_ticks(caster, data, "duration", level);
+        let speed = self.lv_int(caster, &data.attack_speed_bonus, level) as i16;
+        let range = self.lv_int(caster, &data.attack_range_bonus, level) as i16;
+        let duration = self.lv_ticks(caster, &data.duration, level);
         self.apply_strafe(caster, caster, speed, range, duration);
         let radius = self.widened_of(
             caster,
-            self.ab_int(caster, data, "strafe_skeleton_radius", level),
+            self.lv_int(caster, &data.strafe_skeleton_radius, level),
         );
         for archer in self.skeleton_archers(caster) {
             if self
@@ -213,7 +214,7 @@ impl World {
             return;
         };
         if let (Mk::StatMod { delta, .. }, Some(duration)) = (buff.kind, buff.ticks_left) {
-            let pct = self.ab_int(owner, &CLINKZ_STRAFE, "archer_attack_speed_pct", 0);
+            let pct = self.lv_int(owner, &CLINKZ_STRAFE_V.archer_attack_speed_pct, 0);
             let speed = (i32::from(delta.attack_speed) * pct / 100) as i16;
             self.apply_strafe(owner, archer, speed, 0, duration);
         }
@@ -268,10 +269,10 @@ impl World {
     }
 
     fn searing_arrow_effect(&self, caster: Entity, level: usize) -> HitEffect {
-        let data = &CLINKZ_SEARING_ARROWS;
+        let data = &CLINKZ_SEARING_ARROWS_V;
         HitEffect::SearingArrows {
-            bonus_damage: self.ab_int(caster, data, "damage_bonus", level),
-            multishot: self.ab_int(caster, data, "has_multishot", level) > 0,
+            bonus_damage: self.lv_int(caster, &data.damage_bonus, level),
+            multishot: self.lv_int(caster, &data.has_multishot, level) > 0,
         }
     }
 
@@ -307,7 +308,7 @@ impl World {
         if friendly {
             return self.is_skeleton_archer(target);
         }
-        let cap = self.ab_int(caster, &CLINKZ_DEATH_PACT, "creep_level", level);
+        let cap = self.lv_int(caster, &CLINKZ_DEATH_PACT_V.creep_level, level);
         self.def.get(target).is_some_and(|Def(unit)| {
             bota_core::kind_def(unit.kind).creep
                 && !matches!(unit.kind, UnitKind::Roshan | UnitKind::Tormentor)
@@ -325,17 +326,17 @@ impl World {
         level: usize,
         target: Target,
     ) -> Option<CooldownAdjust> {
-        let data = &CLINKZ_DEATH_PACT;
+        let data = &CLINKZ_DEATH_PACT_V;
         let cast = self.validate_unit_cast(caster, Ab::DEATH_PACT, target, None, false)?;
         if !self.valid_death_pact_target(caster, cast.target, level) {
             return None;
         }
-        let charges = self.ab_int(caster, data, "AbilityCharges", level) as u8;
-        let restore = self.ab_ticks(caster, data, "AbilityChargeRestoreTime", level);
+        let charges = self.lv_int(caster, &data.ability_charges, level) as u8;
+        let restore = self.lv_ticks(caster, &data.ability_charge_restore_time, level);
         let adjust = self.spend_ability_charge(caster, Ab::DEATH_PACT, charges, restore)?;
         self.kill_by_hp_removal(caster, cast.target);
-        let gain = self.ab_int(caster, data, "health_gain", level);
-        let duration = self.ab_ticks(caster, data, "duration", level);
+        let gain = self.lv_int(caster, &data.health_gain, level);
+        let duration = self.lv_ticks(caster, &data.duration, level);
         self.apply_death_pact_health(caster, gain, duration);
         Some(adjust)
     }
@@ -394,7 +395,8 @@ impl World {
             return false;
         };
         let d = &CLINKZ_BURNING_BARRAGE;
-        let waves = self.ab_int(c, d, "wave_count", 0).clamp(1, 20) as u8;
+        let values = &CLINKZ_BURNING_BARRAGE_V;
+        let waves = self.lv_int(c, &values.wave_count, 0).clamp(1, 20) as u8;
         let bonus_range = self
             .stats
             .get(c)
@@ -402,9 +404,9 @@ impl World {
             .map_or(0, |(stats, Def(unit))| {
                 (stats.attack_range.to_int() - unit.attack_range).max(0)
             });
-        let range = self.ab_int(c, d, "range", 0) + bonus_range;
-        let width = self.ab_int(c, d, "projectile_width", 0).max(50);
-        let dmg_pct = self.ab_int(c, d, "damage_pct", 0).clamp(1, 200) as u16;
+        let range = self.lv_int(c, &values.range, 0) + bonus_range;
+        let width = self.lv_int(c, &values.projectile_width, 0).max(50);
+        let dmg_pct = self.lv_int(c, &values.damage_pct, 0).clamp(1, 200) as u16;
         let chan_ticks = bota_core::ticks_of_ms(d.channel[0].0 as i32);
         let interval = (chan_ticks / u32::from(waves)).max(1) as u16;
         let dir = if to == from {
@@ -418,10 +420,9 @@ impl World {
         }
         let searing_lvl = self.carried_level(c, Ab::SEARING_ARROWS);
         let searing_bonus = if searing_lvl > 0 {
-            self.ab_int(
+            self.lv_int(
                 c,
-                &CLINKZ_SEARING_ARROWS,
-                "damage_bonus",
+                &CLINKZ_SEARING_ARROWS_V.damage_bonus,
                 usize::from(searing_lvl - 1).min(3),
             )
         } else {
@@ -552,14 +553,14 @@ impl World {
         else {
             return false;
         };
-        let d = &CLINKZ_BURNING_ARMY;
-        let count = self.ab_int(c, d, "count", 0).clamp(1, 12) as u8;
-        let range = self.ab_int(c, d, "range", 0).max(100);
-        let interval = self.ab_ticks(c, d, "spawn_interval", 0).max(1) as u16;
+        let d = &CLINKZ_BURNING_ARMY_V;
+        let count = self.lv_int(c, &d.count, 0).clamp(1, 12) as u8;
+        let range = self.lv_int(c, &d.range, 0).max(100);
+        let interval = self.lv_ticks(c, &d.spawn_interval, 0).max(1) as u16;
         let ww_lvl = usize::from(self.carried_level(c, Ab::SKELETON_WALK).max(1) - 1).min(2);
-        let dur = self.ab_ticks(c, &CLINKZ_WIND_WALK, "skeleton_duration", ww_lvl);
+        let dur = self.lv_ticks(c, &CLINKZ_WIND_WALK_V.skeleton_duration, ww_lvl);
         let hits = self
-            .ab_int(c, &CLINKZ_WIND_WALK, "skeleton_health", ww_lvl)
+            .lv_int(c, &CLINKZ_WIND_WALK_V.skeleton_health, ww_lvl)
             .max(1) as u16;
         let dir = match tgt {
             Target::Vector { end, .. } if end != to => end - to,
@@ -589,12 +590,12 @@ impl World {
         if !self.alive(c) {
             return false;
         }
-        let d = &CLINKZ_WIND_WALK;
-        let dur = self.ab_ticks(c, d, "duration", lvl);
-        let fade = self.ab_ticks(c, d, "fade_time", lvl);
+        let d = &CLINKZ_WIND_WALK_V;
+        let dur = self.lv_ticks(c, &d.duration, lvl);
+        let fade = self.lv_ticks(c, &d.fade_time, lvl);
         self.clinkz.walk_fades.retain(|&(unit, _)| unit != c);
         self.clinkz.walk_fades.push((c, self.tick + fade));
-        let ms_pct = self.ab_int(c, d, "move_speed_bonus_pct", lvl);
+        let ms_pct = self.lv_int(c, &d.move_speed_bonus_pct, lvl);
         self.apply_ability_mod(
             c,
             Mk::StatMod {
@@ -634,11 +635,11 @@ impl World {
         self.refresh_stats_of(c);
         let Some(origin) = self.pos(c) else { return };
         let ww_lvl = usize::from(self.carried_level(c, Ab::SKELETON_WALK).max(1) - 1).min(2);
-        let d = &CLINKZ_WIND_WALK;
-        let count = self.ab_int(c, d, "skeleton_count", ww_lvl).clamp(1, 10) as usize;
-        let offset = self.ab_int(c, d, "skeleton_offset", ww_lvl).max(100);
-        let dur = self.ab_ticks(c, d, "skeleton_duration", ww_lvl);
-        let hits = self.ab_int(c, d, "skeleton_health", ww_lvl).max(1) as u16;
+        let d = &CLINKZ_WIND_WALK_V;
+        let count = self.lv_int(c, &d.skeleton_count, ww_lvl).clamp(1, 10) as usize;
+        let offset = self.lv_int(c, &d.skeleton_offset, ww_lvl).max(100);
+        let dur = self.lv_ticks(c, &d.skeleton_duration, ww_lvl);
+        let hits = self.lv_int(c, &d.skeleton_health, ww_lvl).max(1) as u16;
         for i in 0..count {
             let brad = ((i as u32) * 65536 / (count as u32)) as u16;
             let pos = point_ahead(origin, Angle { brads: brad }, r::units(offset));
@@ -685,9 +686,9 @@ impl World {
             .checked_sub(1)
             .map_or(0, |level| {
                 let level = usize::from(level);
-                let data = &CLINKZ_SEARING_ARROWS;
-                self.ab_int(owner, data, "damage_bonus", level)
-                    * self.ab_int(owner, data, "skeleton_damage_pct", level)
+                let data = &CLINKZ_SEARING_ARROWS_V;
+                self.lv_int(owner, &data.damage_bonus, level)
+                    * self.lv_int(owner, &data.skeleton_damage_pct, level)
                     / 100
             });
         let building = self
@@ -695,10 +696,9 @@ impl World {
             .get(on)
             .is_some_and(|&kind| bota_core::kind_def(kind).structure);
         let reduction = if building {
-            self.ab_int(
+            self.lv_int(
                 owner,
-                &CLINKZ_WIND_WALK,
-                "skeleton_building_damage_reduction",
+                &CLINKZ_WIND_WALK_V.skeleton_building_damage_reduction,
                 0,
             )
         } else {
@@ -720,20 +720,20 @@ impl World {
                 .get(on)
                 .is_some_and(|k| matches!(k, UnitKind::Ward | UnitKind::Courier))
         {
-            let key = if archer_owner.is_some() {
-                "skeleton_stacks"
+            let stack_count = if archer_owner.is_some() {
+                &CLINKZ_INFERNAL_SHRED_V.skeleton_stacks
             } else {
-                "hero_stacks"
+                &CLINKZ_INFERNAL_SHRED_V.hero_stacks
             };
-            let stacks = self.ab_int(source, &CLINKZ_INFERNAL_SHRED, key, 0);
+            let stacks = self.lv_int(source, stack_count, 0);
             self.apply_infernal_shred(source, on, stacks as u16);
         }
     }
 
     fn apply_infernal_shred(&mut self, caster: Entity, target: Entity, add: u16) {
-        let d = &CLINKZ_INFERNAL_SHRED;
-        let max_stacks = self.ab_int(caster, d, "max_armor_piercing_pct", 0).max(1) as u16;
-        let dur = self.ab_ticks(caster, d, "duration", 0);
+        let d = &CLINKZ_INFERNAL_SHRED_V;
+        let max_stacks = self.lv_int(caster, &d.max_armor_piercing_pct, 0).max(1) as u16;
+        let dur = self.lv_ticks(caster, &d.duration, 0);
         self.add_modifier_stacks(
             target,
             Some(caster),

@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff, fleeting, gathered};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data,
@@ -22,7 +23,9 @@ pub const SPLINTER_BLAST: AbilityDef = ability_from_data(
 .with_block(BlockTiming::Impact);
 
 pub const COLD_EMBRACE: AbilityDef =
-    ability_from_data(AbilityId::COLD_EMBRACE, &data::WINTER_WYVERN_COLD_EMBRACE);
+    ability_from_data(AbilityId::COLD_EMBRACE, &data::WINTER_WYVERN_COLD_EMBRACE).with_cast_range(
+        CastRange::EddaLevels(data::WINTER_WYVERN_COLD_EMBRACE.cast_range),
+    );
 
 pub const ELDWURMS_EDDA: AbilityDef =
     ability_from_data(AbilityId::ELDWURMS_EDDA, &data::WINTER_WYVERN_ELDWURMS_EDDA);

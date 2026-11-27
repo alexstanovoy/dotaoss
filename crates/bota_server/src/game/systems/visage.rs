@@ -2,12 +2,8 @@
 //! Stone Form (Shard self-cast), Silent as the Grave (innate / Scepter), Summon Familiars, and
 //! Familiar Stone Form.
 
-use bota_core::heroes::visage::data::{
-    VISAGE_GRAVE_CHILL, VISAGE_GRAVEKEEPERS_CLOAK, VISAGE_SILENT_AS_THE_GRAVE,
-    VISAGE_SOUL_ASSUMPTION, VISAGE_SUMMON_FAMILIARS, VISAGE_SUMMON_FAMILIARS_STONE_FORM,
-};
 use bota_core::heroes::visage::{
-    VISAGE_CLOAK_STONE_FORM, VISAGE_FAMILIAR_UNITS, VISAGE_SUMMON_FAMILIARS_RECALL,
+    VISAGE_CLOAK_STONE_FORM_V, VISAGE_FAMILIAR_UNITS, VISAGE_SUMMON_FAMILIARS_RECALL_DURATION,
 };
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
 use bota_proto::{AbilityId, AbilitySlot, DamageKind, EffectId, Inflictor, Target, UnitKind, Vec2};
@@ -18,6 +14,10 @@ use crate::game::{
     MAX_CLOAK_RECOVERIES_PER_OWNER, MAX_FAMILIARS_PER_OWNER, MAX_PENDING_STONE_FORMS,
     MAX_SOUL_ENTRIES_PER_OWNER, Modifier, PendingStoneForm, Purpose, RemovalReason,
     SoulDamageEntry, World, wire_id,
+};
+use bota_core::heroes::visage::data::{
+    VISAGE_GRAVE_CHILL_V, VISAGE_GRAVEKEEPERS_CLOAK_V, VISAGE_SILENT_AS_THE_GRAVE_V,
+    VISAGE_SOUL_ASSUMPTION_V, VISAGE_SUMMON_FAMILIARS_STONE_FORM_V, VISAGE_SUMMON_FAMILIARS_V,
 };
 
 impl World {
@@ -36,10 +36,10 @@ impl World {
     /// Returns the current Soul Assumption charge count for `caster` at 0-indexed `level`.
     pub(crate) fn soul_assumption_charges(&self, caster: Entity, level: usize) -> i32 {
         let limit = self
-            .ab_int(caster, &VISAGE_SOUL_ASSUMPTION, "damage_limit", level)
+            .lv_int(caster, &VISAGE_SOUL_ASSUMPTION_V.damage_limit, level)
             .max(1);
         let max_stacks = self
-            .ab_int(caster, &VISAGE_SOUL_ASSUMPTION, "stack_limit", level)
+            .lv_int(caster, &VISAGE_SOUL_ASSUMPTION_V.stack_limit, level)
             .max(0);
         let total: i32 = self
             .visage
@@ -68,10 +68,10 @@ impl World {
         {
             return true;
         }
-        let dur = self.ab_ticks(caster, &VISAGE_GRAVE_CHILL, "chill_duration", level);
-        let ms = self.ab_int(caster, &VISAGE_GRAVE_CHILL, "movespeed_bonus", level) as i16;
-        let aspd = self.ab_int(caster, &VISAGE_GRAVE_CHILL, "attackspeed_bonus", level) as i16;
-        let rad = self.ab_aoe(caster, &VISAGE_GRAVE_CHILL, "radius", level);
+        let dur = self.lv_ticks(caster, &VISAGE_GRAVE_CHILL_V.chill_duration, level);
+        let ms = self.lv_int(caster, &VISAGE_GRAVE_CHILL_V.movespeed_bonus, level) as i16;
+        let aspd = self.lv_int(caster, &VISAGE_GRAVE_CHILL_V.attackspeed_bonus, level) as i16;
+        let rad = self.lv_aoe(caster, &VISAGE_GRAVE_CHILL_V.radius, level);
 
         self.apply_ability_mod(
             uc.target,
@@ -153,14 +153,14 @@ impl World {
         }
         let charges = self.soul_assumption_charges(caster, level);
         self.visage.soul_damage.retain(|e| e.owner != caster);
-        let base = self.ab_int(caster, &VISAGE_SOUL_ASSUMPTION, "soul_base_damage", level);
-        let per_charge = self.ab_int(caster, &VISAGE_SOUL_ASSUMPTION, "soul_charge_damage", level);
+        let base = self.lv_int(caster, &VISAGE_SOUL_ASSUMPTION_V.soul_base_damage, level);
+        let per_charge = self.lv_int(caster, &VISAGE_SOUL_ASSUMPTION_V.soul_charge_damage, level);
         let dmg = base + charges * per_charge;
         let speed = self
-            .ab_int(caster, &VISAGE_SOUL_ASSUMPTION, "bolt_speed", level)
+            .lv_int(caster, &VISAGE_SOUL_ASSUMPTION_V.bolt_speed, level)
             .max(1);
         let target_count = self
-            .ab_int(caster, &VISAGE_SOUL_ASSUMPTION, "target_count", level)
+            .lv_int(caster, &VISAGE_SOUL_ASSUMPTION_V.target_count, level)
             .max(1) as usize;
         let targets = self.soul_assumption_targets(caster, uc, level, target_count);
         for victim in targets {
@@ -228,10 +228,9 @@ impl World {
         )
         .min(2);
         let mut form = self.stone_form(caster, caster, AbilityId::CLOAK_STONE_FORM, level);
-        let heal_pct = self.ab_int(
+        let heal_pct = self.lv_int(
             caster,
-            &VISAGE_GRAVEKEEPERS_CLOAK,
-            "shard_hp_restoration_pct",
+            &VISAGE_GRAVEKEEPERS_CLOAK_V.shard_hp_restoration_pct,
             0,
         );
         let max_hp = self.stats.get(caster).map_or(1, |s| s.max_hp.to_int());
@@ -250,22 +249,39 @@ impl World {
         ability: AbilityId,
         level: usize,
     ) -> PendingStoneForm {
-        let data = if ability == AbilityId::CLOAK_STONE_FORM {
-            &VISAGE_CLOAK_STONE_FORM
-        } else {
-            &VISAGE_SUMMON_FAMILIARS_STONE_FORM
-        };
-        let regen = self.ab_int(owner, data, "hp_regen", level);
+        let (radius, delay, damage, stun, stone, hp_regen) =
+            if ability == AbilityId::CLOAK_STONE_FORM {
+                let d = &VISAGE_CLOAK_STONE_FORM_V;
+                (
+                    &d.stun_radius,
+                    &d.stun_delay,
+                    &d.stun_damage,
+                    &d.stun_duration,
+                    &d.stone_duration,
+                    &d.hp_regen,
+                )
+            } else {
+                let d = &VISAGE_SUMMON_FAMILIARS_STONE_FORM_V;
+                (
+                    &d.stun_radius,
+                    &d.stun_delay,
+                    &d.stun_damage,
+                    &d.stun_duration,
+                    &d.stone_duration,
+                    &d.hp_regen,
+                )
+            };
+        let regen = self.lv_int(owner, hp_regen, level);
         PendingStoneForm {
             owner,
             unit,
             ability,
-            delay_left: self.ab_ticks(owner, data, "stun_delay", level).max(1) as u16,
-            stun_radius: self.ab_int(owner, data, "stun_radius", level),
-            stun_damage: self.ab_int(owner, data, "stun_damage", level),
+            delay_left: self.lv_ticks(owner, delay, level).max(1) as u16,
+            stun_radius: self.lv_int(owner, radius, level),
+            stun_damage: self.lv_int(owner, damage, level),
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical),
-            stun_ticks: self.ab_ticks(owner, data, "stun_duration", level),
-            stone_ticks: self.ab_ticks(owner, data, "stone_duration", level),
+            stun_ticks: self.lv_ticks(owner, stun, level),
+            stone_ticks: self.lv_ticks(owner, stone, level),
             hp_regen_tenths: (regen * 10).clamp(0, i32::from(i16::MAX)) as i16,
         }
     }
@@ -286,9 +302,9 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let dur = self.ab_ticks(caster, &VISAGE_SILENT_AS_THE_GRAVE, "flight_duration", 0);
-        let ms_pct = self.ab_int(caster, &VISAGE_SILENT_AS_THE_GRAVE, "movespeed_bonus", 0) as i16;
-        let invis = self.ab_int(caster, &VISAGE_SILENT_AS_THE_GRAVE, "invis", 0) > 0;
+        let dur = self.lv_ticks(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.flight_duration, 0);
+        let ms_pct = self.lv_int(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.movespeed_bonus, 0) as i16;
+        let invis = self.lv_int(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.invis, 0) > 0;
         let flags = if invis {
             ModFlags::FLYING.and(ModFlags::INVISIBLE)
         } else {
@@ -352,8 +368,8 @@ impl World {
     }
 
     fn grant_silent_as_the_grave_bonus(&mut self, caster: Entity) {
-        let bonus_dmg = self.ab_int(caster, &VISAGE_SILENT_AS_THE_GRAVE, "bonus_damage", 0) as i16;
-        let bonus_dur = self.ab_ticks(caster, &VISAGE_SILENT_AS_THE_GRAVE, "bonus_duration", 0);
+        let bonus_dmg = self.lv_int(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.bonus_damage, 0) as i16;
+        let bonus_dur = self.lv_ticks(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.bonus_duration, 0);
         if bonus_dmg <= 0 || bonus_dur == 0 {
             return;
         }
@@ -376,7 +392,7 @@ impl World {
         };
         self.remove_visage_familiars(caster);
         let count = self
-            .ab_int(caster, &VISAGE_SUMMON_FAMILIARS, "familiar_count", level)
+            .lv_int(caster, &VISAGE_SUMMON_FAMILIARS_V.familiar_count, level)
             .clamp(1, MAX_FAMILIARS_PER_OWNER as i32) as usize;
         let offsets = [(-80, 0), (80, 0), (0, -80)];
         for (x, y) in offsets.into_iter().take(count) {
@@ -574,7 +590,7 @@ impl World {
         if self.visage.recalls.iter().any(|r| r.unit == unit) {
             return false;
         }
-        let delay = self.ab_ticks(unit, &VISAGE_SUMMON_FAMILIARS_RECALL, "recall_duration", 0);
+        let delay = self.lv_ticks(unit, &VISAGE_SUMMON_FAMILIARS_RECALL_DURATION, 0);
         self.visage.recalls.push(FamiliarRecall {
             owner,
             unit,
@@ -633,10 +649,10 @@ impl World {
                 Some((
                     u,
                     pos,
-                    self.ab_aoe(u, &VISAGE_SOUL_ASSUMPTION, "radius", lvl),
-                    self.ab_int(u, &VISAGE_SOUL_ASSUMPTION, "damage_min", lvl),
-                    self.ab_int(u, &VISAGE_SOUL_ASSUMPTION, "damage_max", lvl),
-                    self.ab_ticks(u, &VISAGE_SOUL_ASSUMPTION, "stack_duration", lvl),
+                    self.lv_aoe(u, &VISAGE_SOUL_ASSUMPTION_V.radius, lvl),
+                    self.lv_int(u, &VISAGE_SOUL_ASSUMPTION_V.damage_min, lvl),
+                    self.lv_int(u, &VISAGE_SOUL_ASSUMPTION_V.damage_max, lvl),
+                    self.lv_ticks(u, &VISAGE_SOUL_ASSUMPTION_V.stack_duration, lvl),
                 ))
             })
             .collect()
@@ -702,14 +718,13 @@ impl World {
             return;
         }
         let lvl = usize::from(lvl);
-        let min_dmg = self.ab_int(
+        let min_dmg = self.lv_int(
             blow.target,
-            &VISAGE_GRAVEKEEPERS_CLOAK,
-            "minimum_damage",
+            &VISAGE_GRAVEKEEPERS_CLOAK_V.minimum_damage,
             lvl,
         );
         let max_layers = self
-            .ab_int(blow.target, &VISAGE_GRAVEKEEPERS_CLOAK, "max_layers", lvl)
+            .lv_int(blow.target, &VISAGE_GRAVEKEEPERS_CLOAK_V.max_layers, lvl)
             .clamp(1, MAX_CLOAK_RECOVERIES_PER_OWNER as i32) as usize;
         let lost = self
             .visage
@@ -719,12 +734,7 @@ impl World {
             .count();
         if blow.amount >= min_dmg && lost < max_layers {
             let rec = self
-                .ab_ticks(
-                    blow.target,
-                    &VISAGE_GRAVEKEEPERS_CLOAK,
-                    "recovery_time",
-                    lvl,
-                )
+                .lv_ticks(blow.target, &VISAGE_GRAVEKEEPERS_CLOAK_V.recovery_time, lvl)
                 .max(1);
             self.visage.cloak_recoveries.push(CloakRecovery {
                 owner: blow.target,
@@ -757,16 +767,14 @@ impl World {
             return;
         };
         let lvl = usize::from(lvl);
-        let red = self.ab_int(
+        let red = self.lv_int(
             owner,
-            &VISAGE_SUMMON_FAMILIARS,
-            "armor_reduction_per_hit",
+            &VISAGE_SUMMON_FAMILIARS_V.armor_reduction_per_hit,
             lvl,
         );
-        let dur = self.ab_ticks(
+        let dur = self.lv_ticks(
             owner,
-            &VISAGE_SUMMON_FAMILIARS,
-            "armor_reduction_duration",
+            &VISAGE_SUMMON_FAMILIARS_V.armor_reduction_duration,
             lvl,
         );
         if red <= 0 || dur == 0 {
@@ -871,18 +879,17 @@ impl World {
 
     fn sync_gravekeepers_cloak(&mut self, owner: Entity, lvl: usize) {
         let max_layers = self
-            .ab_int(owner, &VISAGE_GRAVEKEEPERS_CLOAK, "max_layers", lvl)
+            .lv_int(owner, &VISAGE_GRAVEKEEPERS_CLOAK_V.max_layers, lvl)
             .clamp(0, MAX_CLOAK_RECOVERIES_PER_OWNER as i32);
-        let dr_per_layer = self.ab_int(owner, &VISAGE_GRAVEKEEPERS_CLOAK, "damage_reduction", lvl);
+        let dr_per_layer = self.lv_int(owner, &VISAGE_GRAVEKEEPERS_CLOAK_V.damage_reduction, lvl);
         let max_dr = self
-            .ab_int(
+            .lv_int(
                 owner,
-                &VISAGE_GRAVEKEEPERS_CLOAK,
-                "max_damage_reduction",
+                &VISAGE_GRAVEKEEPERS_CLOAK_V.max_damage_reduction,
                 lvl,
             )
             .clamp(0, 99);
-        let rad = self.ab_aoe(owner, &VISAGE_GRAVEKEEPERS_CLOAK, "radius", lvl);
+        let rad = self.lv_aoe(owner, &VISAGE_GRAVEKEEPERS_CLOAK_V.radius, lvl);
         let lost = self
             .visage
             .cloak_recoveries

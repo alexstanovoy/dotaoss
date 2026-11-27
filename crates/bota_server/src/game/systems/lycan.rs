@@ -3,10 +3,9 @@
 
 use bota_core::heroes::lycan::LYCAN_WOLF_UNITS;
 use bota_core::heroes::lycan::data::{
-    LYCAN_FERAL_IMPULSE, LYCAN_HOWL, LYCAN_PACK_HUNTER, LYCAN_SHAPESHIFT, LYCAN_SUMMON_WOLVES,
-    LYCAN_SUMMON_WOLVES_CRITICAL_STRIKE as LYCAN_WOLF_CRIPPLE,
-    LYCAN_SUMMON_WOLVES_HIGHTAIL as LYCAN_WOLF_HIGHTAIL,
-    LYCAN_SUMMON_WOLVES_INVISIBILITY as LYCAN_WOLF_INVISIBILITY,
+    LYCAN_SUMMON_WOLVES_CRITICAL_STRIKE_V as LYCAN_WOLF_CRIPPLE_V,
+    LYCAN_SUMMON_WOLVES_HIGHTAIL_V as LYCAN_WOLF_HIGHTAIL_V,
+    LYCAN_SUMMON_WOLVES_INVISIBILITY_V as LYCAN_WOLF_INVISIBILITY_V,
 };
 use bota_core::{Dispel, ModFlags, ModifierKind, Odds, StatDelta, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
@@ -15,6 +14,10 @@ use crate::engine::Entity;
 use crate::game::{
     AbilityBook, AbilityState, Hit, Modifier, PseudoRandom, Purpose, RemovalReason, StatBonus,
     Stats, World, wire_id,
+};
+use bota_core::heroes::lycan::data::{
+    LYCAN_FERAL_IMPULSE_V, LYCAN_HOWL_V, LYCAN_PACK_HUNTER_V, LYCAN_SHAPESHIFT_V,
+    LYCAN_SUMMON_WOLVES_V, LYCAN_WOLF_BITE_V,
 };
 
 /// Hard per-owner cap on active Lycan Summon Wolves.
@@ -34,7 +37,7 @@ pub(super) fn apply_lycan_form<'a>(
         let effect = held.kind.effect_id();
         match effect {
             EffectId::LYCAN_WOLF_HIGHTAIL => {
-                let speed = LYCAN_WOLF_HIGHTAIL.value("min_movespeed").first().int();
+                let speed = LYCAN_WOLF_HIGHTAIL_V.min_movespeed.first().int();
                 stats.move_speed = stats.move_speed.max(rules::units(speed));
             }
             EffectId::SHAPESHIFT | EffectId::WOLF_BITE => form = Some(held),
@@ -45,24 +48,19 @@ pub(super) fn apply_lycan_form<'a>(
     let Some(form) = form else { return };
     let level = form.cached_radius.unwrap_or(0) as usize;
     let effect = form.kind.effect_id();
-    let speed = LYCAN_SHAPESHIFT.value("speed").at(level).int();
+    let speed = LYCAN_SHAPESHIFT_V.speed.at(level).int();
     stats.move_speed = stats
         .move_speed
         .max(Fixed::from_ratio(speed * pace_scale_bp, rules::NOMINAL_BP));
     if effect == EffectId::SHAPESHIFT_SPEED {
         return;
     }
-    stats.max_hp += rules::units(LYCAN_SHAPESHIFT.value("health_bonus").at(level).int());
+    stats.max_hp += rules::units(LYCAN_SHAPESHIFT_V.health_bonus.at(level).int());
     if night {
-        stats.vision += rules::units(LYCAN_SHAPESHIFT.value("bonus_night_vision").at(level).int());
+        stats.vision += rules::units(LYCAN_SHAPESHIFT_V.bonus_night_vision.at(level).int());
     }
     if effect == EffectId::WOLF_BITE {
-        stats.attack_range = rules::units(
-            bota_core::heroes::lycan::data::LYCAN_WOLF_BITE
-                .value("attack_range")
-                .first()
-                .int(),
-        );
+        stats.attack_range = rules::units(LYCAN_WOLF_BITE_V.attack_range.first().int());
         stats.projectile_speed = None;
     }
 }
@@ -84,9 +82,9 @@ impl World {
                 .then_some(h.cached_radius.unwrap_or(0).max(0) as usize)
             })
         }) {
-            let ss_data = &bota_core::heroes::lycan::data::LYCAN_SHAPESHIFT;
-            let chance = ss_data.value("crit_chance").at(ss_lvl).int().clamp(0, 100) as u8;
-            let mult = ss_data.value("crit_multiplier").at(ss_lvl).int();
+            let ss_data = &LYCAN_SHAPESHIFT_V;
+            let chance = ss_data.crit_chance.at(ss_lvl).int().clamp(0, 100) as u8;
+            let mult = ss_data.crit_multiplier.at(ss_lvl).int();
             if chance > 0 && mult > 100 {
                 let odds = Odds::percent(chance);
                 let rng = &self.rng;
@@ -228,7 +226,7 @@ impl World {
         let lvl = level.min(3);
         self.despawn_lycan_wolves(caster);
         let count = self
-            .ab_int(caster, &LYCAN_SUMMON_WOLVES, "wolf_count", lvl)
+            .lv_int(caster, &LYCAN_SUMMON_WOLVES_V.wolf_count, lvl)
             .clamp(1, MAX_LYCAN_WOLVES_PER_OWNER as i32) as usize;
         for i in 0..count {
             let offset_x = (i as i32 - (count as i32 - 1) / 2) * 80;
@@ -244,10 +242,10 @@ impl World {
 
     fn spawn_single_wolf(&mut self, caster: Entity, lvl: usize, pos: Vec2) {
         let dur = self
-            .ab_ticks(caster, &LYCAN_SUMMON_WOLVES, "wolf_duration", lvl)
+            .lv_ticks(caster, &LYCAN_SUMMON_WOLVES_V.wolf_duration, lvl)
             .max(1);
-        let target_hp = self.ab_int(caster, &LYCAN_SUMMON_WOLVES, "wolf_hp", lvl);
-        let target_dmg = self.ab_int(caster, &LYCAN_SUMMON_WOLVES, "wolf_damage", lvl);
+        let target_hp = self.lv_int(caster, &LYCAN_SUMMON_WOLVES_V.wolf_hp, lvl);
+        let target_dmg = self.lv_int(caster, &LYCAN_SUMMON_WOLVES_V.wolf_damage, lvl);
         let def = &LYCAN_WOLF_UNITS[lvl];
         let wolf = self.spawn_timed_summon(
             caster,
@@ -301,7 +299,7 @@ impl World {
     }
 
     pub(crate) fn cast_wolf_hightail(&mut self, wolf: Entity, _level: usize) -> bool {
-        let data = &LYCAN_WOLF_HIGHTAIL;
+        let data = &LYCAN_WOLF_HIGHTAIL_V;
         self.apply_ability_mod(
             wolf,
             ModifierKind::StatMod {
@@ -310,14 +308,14 @@ impl World {
                 flags: ModFlags::PHASED.and(ModFlags::UNBOUNDED_SPEED),
                 stackable: false,
                 delta: StatDelta {
-                    evasion_pct: data.value("evasion").first().int() as i16,
-                    attack_speed: data.value("bonus_attack_speed").first().int() as i16,
+                    evasion_pct: data.evasion.first().int() as i16,
+                    attack_speed: data.bonus_attack_speed.first().int() as i16,
                     ..StatDelta::ZERO
                 },
             },
             Some(wolf),
             AbilityId::LYCAN_WOLF_HIGHTAIL,
-            Some(data.value("duration").first().secs().ticks()),
+            Some(data.duration.first().secs().ticks()),
         );
         self.break_lycan_wolf_invisibility(wolf);
         self.refresh_stats_of(wolf);
@@ -344,11 +342,7 @@ impl World {
         self.remove_modifiers_where(wolf, RemovalReason::Consumed, |held| {
             held.kind.effect_id() == EffectId::LYCAN_WOLF_INVIS
         });
-        let fade = LYCAN_WOLF_INVISIBILITY
-            .value("fade_delay")
-            .first()
-            .secs()
-            .ticks();
+        let fade = LYCAN_WOLF_INVISIBILITY_V.fade_delay.first().secs().ticks();
         self.apply_ability_mod(
             wolf,
             lycan_buff(EffectId::LYCAN_WOLF_FADE, ModFlags::NONE),
@@ -375,12 +369,11 @@ impl World {
         let Some(pos) = self.pos(caster).filter(|_| self.alive(caster)) else {
             return false;
         };
-        let dur = self.ab_ticks(caster, &LYCAN_HOWL, "howl_duration", level);
-        let dmg_red = self.ab_int(caster, &LYCAN_HOWL, "attack_damage_reduction", level);
-        let total_red =
-            self.ab_int(caster, &LYCAN_HOWL, "total_attack_damage_reduction", level) > 0;
-        let armor = self.ab_int(caster, &LYCAN_HOWL, "armor", level);
-        let radius = self.ab_int(caster, &LYCAN_HOWL, "radius", level);
+        let dur = self.lv_ticks(caster, &LYCAN_HOWL_V.howl_duration, level);
+        let dmg_red = self.lv_int(caster, &LYCAN_HOWL_V.attack_damage_reduction, level);
+        let total_red = self.lv_int(caster, &LYCAN_HOWL_V.total_attack_damage_reduction, level) > 0;
+        let armor = self.lv_int(caster, &LYCAN_HOWL_V.armor, level);
+        let radius = self.lv_int(caster, &LYCAN_HOWL_V.radius, level);
         let delta = if total_red {
             StatDelta {
                 armor_tenths: -(armor * 10) as i16,
@@ -463,7 +456,7 @@ impl World {
                 .saturating_sub(1),
         )
         .min(2);
-        let dur = self.ab_ticks(caster, &LYCAN_SHAPESHIFT, "duration", ss_lvl);
+        let dur = self.lv_ticks(caster, &LYCAN_SHAPESHIFT_V.duration, ss_lvl);
         self.put_modifier(
             uc.target,
             Modifier {
@@ -493,7 +486,7 @@ impl World {
             return false;
         }
         let lvl = level.min(2);
-        let delay = self.ab_ticks(caster, &LYCAN_SHAPESHIFT, "transformation_time", lvl);
+        let delay = self.lv_ticks(caster, &LYCAN_SHAPESHIFT_V.transformation_time, lvl);
         self.put_modifier(
             caster,
             Modifier {
@@ -510,7 +503,7 @@ impl World {
     }
 
     fn finish_shapeshift(&mut self, caster: Entity, lvl: usize) {
-        let dur = self.ab_ticks(caster, &LYCAN_SHAPESHIFT, "duration", lvl);
+        let dur = self.lv_ticks(caster, &LYCAN_SHAPESHIFT_V.duration, lvl);
         self.put_modifier(
             caster,
             Modifier {
@@ -578,8 +571,8 @@ impl World {
             return;
         }
         let owner = self.lycan_controlled_owner(by);
-        let data = &LYCAN_WOLF_CRIPPLE;
-        let chance = data.value("maim_chance").first().int() as u8;
+        let data = &LYCAN_WOLF_CRIPPLE_V;
+        let chance = data.maim_chance.first().int() as u8;
         let rng = &self.rng;
         let bank = self.prd.get_or_insert_with(by, Default::default);
         let prd = bank.crit.at(8, || {
@@ -590,7 +583,7 @@ impl World {
         }
         let kind = ModifierKind::Periodic {
             interval_ticks: rules::TICKS_PER_SECOND as u16,
-            amount: data.value("maim_damage").first().int(),
+            amount: data.maim_damage.first().int(),
             kind: DamageKind::Physical,
             is_heal: false,
             lethal: true,
@@ -598,8 +591,8 @@ impl World {
             effect: EffectId::LYCAN_WOLF_CRIPPLE,
             dispel: Dispel::Basic,
             delta: StatDelta {
-                move_speed_pct: -self.ab_int(owner, data, "maim_movement_speed", 0) as i16,
-                attack_speed: -data.value("maim_attack_speed").first().int() as i16,
+                move_speed_pct: -self.lv_int(owner, &data.maim_movement_speed, 0) as i16,
+                attack_speed: -data.maim_attack_speed.first().int() as i16,
                 ..StatDelta::ZERO
             },
             flags: ModFlags::NONE,
@@ -609,7 +602,7 @@ impl World {
             kind,
             Some(by),
             AbilityId::LYCAN_WOLF_CRIPPLE,
-            Some(data.value("maim_duration").first().secs().ticks()),
+            Some(data.maim_duration.first().secs().ticks()),
         );
         self.refresh_stats_of(on);
     }
@@ -628,8 +621,8 @@ impl World {
         {
             return;
         }
-        let data = &LYCAN_PACK_HUNTER;
-        let range = rules::units(self.ab_int(owner, data, "mark_range", 0));
+        let data = &LYCAN_PACK_HUNTER_V;
+        let range = rules::units(self.lv_int(owner, &data.mark_range, 0));
         if self
             .pos(by)
             .zip(self.pos(owner))
@@ -644,7 +637,7 @@ impl World {
                 },
                 Some(by),
                 AbilityId::PACK_HUNTER,
-                Some(self.ab_ticks(owner, data, "mark_duration", 0)),
+                Some(self.lv_ticks(owner, &data.mark_duration, 0)),
             );
             self.refresh_stats_of(on);
         }
@@ -659,7 +652,7 @@ impl World {
         if stacks == 0 {
             return;
         }
-        let damage = self.ab_int(owner, data, "bonus_damage", 0) * stacks * blow.dealt / 100;
+        let damage = self.lv_int(owner, &data.bonus_damage, 0) * stacks * blow.dealt / 100;
         if damage > 0 {
             self.hits.push_back(Hit {
                 spell: false,
@@ -673,7 +666,7 @@ impl World {
                 )
             });
         }
-        let heal_pct = self.ab_int(owner, data, "lifesteal", 0);
+        let heal_pct = self.lv_int(owner, &data.lifesteal, 0);
         let heal = Fixed::from_ratio(blow.stolen * heal_pct * stacks, 100);
         self.lycan_heal_with_restoration(owner, AbilityId::PACK_HUNTER, by, heal);
     }
@@ -735,8 +728,8 @@ impl World {
 
     fn pulse_feral_impulse(&mut self, caster: Entity, level: usize) {
         let delta = StatDelta {
-            damage_pct: self.ab_int(caster, &LYCAN_FERAL_IMPULSE, "bonus_damage", level) as i16,
-            hp_regen_tenths: (self.ab_int(caster, &LYCAN_FERAL_IMPULSE, "bonus_hp_regen", level)
+            damage_pct: self.lv_int(caster, &LYCAN_FERAL_IMPULSE_V.bonus_damage, level) as i16,
+            hp_regen_tenths: (self.lv_int(caster, &LYCAN_FERAL_IMPULSE_V.bonus_hp_regen, level)
                 * 10) as i16,
             ..StatDelta::ZERO
         };

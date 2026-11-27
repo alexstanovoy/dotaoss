@@ -1,10 +1,6 @@
 //! Dawnbreaker (`npc_dota_hero_dawnbreaker`) abilities: Break of Dawn (innate),
 //! Starbreaker, Celestial Hammer & Converge, Luminosity, and Solar Guardian & Land.
 
-use bota_core::heroes::dawnbreaker::{
-    BREAK_OF_DAWN_DATA, CELESTIAL_HAMMER_DATA, LUMINOSITY_DATA, SOLAR_GUARDIAN_DATA,
-    STARBREAKER_DATA,
-};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
     isqrt64, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
@@ -19,6 +15,12 @@ use crate::game::{
     CelestialHammerFlight, CooldownAdjust, GroundZone, HammerPhase, InstantAttackSpec,
     MAX_CELESTIAL_HAMMERS, MAX_SOLAR_GUARDIANS, MAX_STARBREAKERS, RemovalReason,
     SolarGuardianFlight, StarbreakerCombo, World, level_of, plain,
+};
+use bota_core::heroes::dawnbreaker::data::{
+    DAWNBREAKER_BREAK_OF_DAWN_V as BREAK_OF_DAWN_V,
+    DAWNBREAKER_CELESTIAL_HAMMER_V as CELESTIAL_HAMMER_V,
+    DAWNBREAKER_FIRE_WREATH_V as STARBREAKER_V, DAWNBREAKER_LUMINOSITY_V as LUMINOSITY_V,
+    DAWNBREAKER_SOLAR_GUARDIAN_V as SOLAR_GUARDIAN_V,
 };
 
 /// Normalizes `to - from` into a unit `Vec2` direction vector (falling back to `facing`).
@@ -86,9 +88,9 @@ impl World {
         }
         let dir = unit_dir(from, to, aim_facing);
         let total_ticks = self
-            .ab_ticks(caster, STARBREAKER_DATA, "duration", level)
+            .lv_ticks(caster, &STARBREAKER_V.duration, level)
             .clamp(3, u32::from(u16::MAX)) as u16;
-        let move_speed = self.ab_int(caster, STARBREAKER_DATA, "movement_speed", level);
+        let move_speed = self.lv_int(caster, &STARBREAKER_V.movement_speed, level);
         let shard = self.has_shard(caster);
 
         self.dawnbreaker.starbreakers.retain(|s| s.caster != caster);
@@ -119,10 +121,10 @@ impl World {
         total_ticks: u16,
     ) {
         let shard_mr = self
-            .ab_int(caster, STARBREAKER_DATA, "immunity_resist", level)
+            .lv_int(caster, &STARBREAKER_V.immunity_resist, level)
             .clamp(0, 100) as i16;
         let shard_slow = self
-            .ab_int(caster, STARBREAKER_DATA, "shard_movement_penalty", level)
+            .lv_int(caster, &STARBREAKER_V.shard_movement_penalty, level)
             .clamp(0, 100) as i16;
         let (flags, delta) = if shard {
             (
@@ -178,31 +180,25 @@ impl World {
         };
         let dest = self.celestial_hammer_destination(caster, level, from, to);
         let speed = self
-            .ab_int(caster, CELESTIAL_HAMMER_DATA, "projectile_speed", level)
+            .lv_int(caster, &CELESTIAL_HAMMER_V.projectile_speed, level)
             .max(1);
-        let radius = self.ab_int(caster, CELESTIAL_HAMMER_DATA, "projectile_radius", level);
-        let damage = self.ab_int(caster, CELESTIAL_HAMMER_DATA, "hammer_damage", level);
+        let radius = self.lv_int(caster, &CELESTIAL_HAMMER_V.projectile_radius, level);
+        let damage = self.lv_int(caster, &CELESTIAL_HAMMER_V.hammer_damage, level);
         let pause_left = self
-            .ab_ticks(caster, CELESTIAL_HAMMER_DATA, "pause_duration", level)
+            .lv_ticks(caster, &CELESTIAL_HAMMER_V.pause_duration, level)
             .min(u32::from(u16::MAX)) as u16;
-        let burn_dps = self.ab_int(caster, CELESTIAL_HAMMER_DATA, "burn_damage", level);
+        let burn_dps = self.lv_int(caster, &CELESTIAL_HAMMER_V.burn_damage, level);
         let burn_interval = self
-            .ab_ticks(caster, CELESTIAL_HAMMER_DATA, "burn_interval", level)
+            .lv_ticks(caster, &CELESTIAL_HAMMER_V.burn_interval, level)
             .max(1) as u16;
         let burn_ticks = self
-            .ab_ticks(
-                caster,
-                CELESTIAL_HAMMER_DATA,
-                "flare_debuff_duration",
-                level,
-            )
+            .lv_ticks(caster, &CELESTIAL_HAMMER_V.flare_debuff_duration, level)
             .max(1);
-        let flare_radius = self.ab_int(caster, CELESTIAL_HAMMER_DATA, "flare_radius", level);
+        let flare_radius = self.lv_int(caster, &CELESTIAL_HAMMER_V.flare_radius, level);
         let move_slow_pct = self
-            .ab_int(caster, CELESTIAL_HAMMER_DATA, "move_slow", level)
+            .lv_int(caster, &CELESTIAL_HAMMER_V.move_slow, level)
             .clamp(0, 100) as i16;
-        let targets_allies =
-            self.ab_int(caster, CELESTIAL_HAMMER_DATA, "targets_allies", level) > 0;
+        let targets_allies = self.lv_int(caster, &CELESTIAL_HAMMER_V.targets_allies, level) > 0;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         self.dawnbreaker.hammers.retain(|h| h.owner != caster);
@@ -247,10 +243,7 @@ impl World {
             .get(caster)
             .map_or(bota_proto::Angle::default(), |t| t.facing);
         let dir = unit_dir(from, to, fallback);
-        let max_range = rules::units(
-            self.ab_int(caster, CELESTIAL_HAMMER_DATA, "range", level)
-                .max(1),
-        );
+        let max_range = rules::units(self.lv_int(caster, &CELESTIAL_HAMMER_V.range, level).max(1));
         if to == from {
             clamp_to_map(Vec2 {
                 x: Fixed {
@@ -315,11 +308,11 @@ impl World {
         }
         let idx = usize::from(lvl - 1);
         let needed = self
-            .ab_int(attacker, LUMINOSITY_DATA, "attack_count", idx)
+            .lv_int(attacker, &LUMINOSITY_V.attack_count, idx)
             .max(1) as u16;
         let stacks = self.luminosity_stacks(attacker);
         if stacks >= needed {
-            let mult = self.ab_int(attacker, LUMINOSITY_DATA, "bonus_damage", idx);
+            let mult = self.lv_int(attacker, &LUMINOSITY_V.bonus_damage, idx);
             if mult > boost.crit_pct {
                 boost.crit_pct = mult;
             }
@@ -387,7 +380,7 @@ impl World {
         }
         let idx = usize::from(lvl - 1);
         let needed = self
-            .ab_int(attacker, LUMINOSITY_DATA, "attack_count", idx)
+            .lv_int(attacker, &LUMINOSITY_V.attack_count, idx)
             .max(1) as u16;
         let stacks = self.luminosity_stacks(attacker);
 
@@ -420,10 +413,10 @@ impl World {
 
     fn heal_with_luminosity(&mut self, attacker: Entity, target: Entity, dealt: i32, idx: usize) {
         if dealt > 0 {
-            let heal_pct = self.ab_int(attacker, LUMINOSITY_DATA, "heal_pct", idx);
-            let creep_pct = self.ab_int(attacker, LUMINOSITY_DATA, "heal_from_creeps", idx);
-            let ally_pct = self.ab_int(attacker, LUMINOSITY_DATA, "allied_healing_pct", idx);
-            let heal_radius = self.ab_int(attacker, LUMINOSITY_DATA, "heal_radius", idx);
+            let heal_pct = self.lv_int(attacker, &LUMINOSITY_V.heal_pct, idx);
+            let creep_pct = self.lv_int(attacker, &LUMINOSITY_V.heal_from_creeps, idx);
+            let ally_pct = self.lv_int(attacker, &LUMINOSITY_V.allied_healing_pct, idx);
+            let heal_radius = self.lv_int(attacker, &LUMINOSITY_V.heal_radius, idx);
 
             let mut self_heal = (i64::from(dealt) * i64::from(heal_pct) / 100) as i32;
             if !self.is_hero(target) {
@@ -488,36 +481,35 @@ impl World {
         let (_, to, side) =
             self.validate_point_cast(caster, Ab::SOLAR_GUARDIAN, target, Some(0))?;
         let center = self.solar_guardian_center(caster, level, side, to)?;
-        let radius = self.ab_int(caster, SOLAR_GUARDIAN_DATA, "radius", level);
-        let pulse_damage = self.ab_int(caster, SOLAR_GUARDIAN_DATA, "base_damage", level);
-        let pulse_heal = self.ab_int(caster, SOLAR_GUARDIAN_DATA, "base_heal", level);
-        let land_damage = self.ab_int(caster, SOLAR_GUARDIAN_DATA, "land_damage", level);
+        let radius = self.lv_int(caster, &SOLAR_GUARDIAN_V.radius, level);
+        let pulse_damage = self.lv_int(caster, &SOLAR_GUARDIAN_V.base_damage, level);
+        let pulse_heal = self.lv_int(caster, &SOLAR_GUARDIAN_V.base_heal, level);
+        let land_damage = self.lv_int(caster, &SOLAR_GUARDIAN_V.land_damage, level);
         let land_stun_ticks = self
-            .ab_ticks(caster, SOLAR_GUARDIAN_DATA, "land_stun_duration", level)
+            .lv_ticks(caster, &SOLAR_GUARDIAN_V.land_stun_duration, level)
             .max(1);
         let pulse_interval = self
-            .ab_ticks(caster, SOLAR_GUARDIAN_DATA, "pulse_interval", level)
+            .lv_ticks(caster, &SOLAR_GUARDIAN_V.pulse_interval, level)
             .max(1) as u16;
         let base_air = self
-            .ab_ticks(caster, SOLAR_GUARDIAN_DATA, "airtime_duration", level)
+            .lv_ticks(caster, &SOLAR_GUARDIAN_V.airtime_duration, level)
             .max(1);
         let scepter = self.has_scepter(caster);
         let scepter_air = if scepter {
-            self.ab_ticks(caster, SOLAR_GUARDIAN_DATA, "airtime_scepter_bonus", level)
+            self.lv_ticks(caster, &SOLAR_GUARDIAN_V.airtime_scepter_bonus, level)
         } else {
             0
         };
         let airtime_left = base_air
             .saturating_add(scepter_air)
             .min(u32::from(u16::MAX)) as u16;
-        let scepter_speed = self.ab_int(
+        let scepter_speed = self.lv_int(
             caster,
-            SOLAR_GUARDIAN_DATA,
-            "airtime_scepter_movement_speed",
+            &SOLAR_GUARDIAN_V.airtime_scepter_movement_speed,
             level,
         );
         let scepter_aura_ticks = if scepter {
-            self.ab_ticks(caster, SOLAR_GUARDIAN_DATA, "scepter_aura_duration", level)
+            self.lv_ticks(caster, &SOLAR_GUARDIAN_V.scepter_aura_duration, level)
         } else {
             0
         };
@@ -551,7 +543,7 @@ impl World {
     }
 
     fn extend_solar_day(&mut self, caster: Entity, level: usize) {
-        let day_ticks = self.ab_ticks(caster, SOLAR_GUARDIAN_DATA, "daytime_duration", level);
+        let day_ticks = self.lv_ticks(caster, &SOLAR_GUARDIAN_V.daytime_duration, level);
         if day_ticks > 0 {
             let until = self.tick.saturating_add(day_ticks);
             self.dawnbreaker.solar_day_until = self.dawnbreaker.solar_day_until.max(until);
@@ -566,7 +558,7 @@ impl World {
         to: Vec2,
     ) -> Option<Vec2> {
         let max_offset =
-            rules::units(self.ab_int(caster, SOLAR_GUARDIAN_DATA, "max_offset_distance", level));
+            rules::units(self.lv_int(caster, &SOLAR_GUARDIAN_V.max_offset_distance, level));
         // Find nearest living allied hero (excluding caster).
         let nearest_ally = self
             .entities
@@ -874,13 +866,13 @@ impl World {
         let Some(pos) = self.pos(caster) else {
             return;
         };
-        let radius = self.ab_int(caster, STARBREAKER_DATA, "swipe_radius", level);
-        let bonus = self.ab_int(caster, STARBREAKER_DATA, "swipe_damage", level);
+        let radius = self.lv_int(caster, &STARBREAKER_V.swipe_radius, level);
+        let bonus = self.lv_int(caster, &STARBREAKER_V.swipe_damage, level);
         let slow_ticks = self
-            .ab_ticks(caster, STARBREAKER_DATA, "sweep_stun_duration", level)
+            .lv_ticks(caster, &STARBREAKER_V.sweep_stun_duration, level)
             .max(1);
         let slow_pct = self
-            .ab_int(caster, STARBREAKER_DATA, "swipe_slow", level)
+            .lv_int(caster, &STARBREAKER_V.swipe_slow, level)
             .abs()
             .clamp(0, 100) as i16;
         let victims = self.enemy_area_targets(caster, pos, radius, true);
@@ -920,12 +912,12 @@ impl World {
             return;
         };
         let dist =
-            rules::units(self.ab_int(caster, STARBREAKER_DATA, "smash_distance_from_hero", level));
+            rules::units(self.lv_int(caster, &STARBREAKER_V.smash_distance_from_hero, level));
         let smash_center = clamp_to_map(point_ahead(pos, facing, dist));
-        let radius = self.ab_int(caster, STARBREAKER_DATA, "smash_radius", level);
-        let bonus = self.ab_int(caster, STARBREAKER_DATA, "smash_damage", level);
+        let radius = self.lv_int(caster, &STARBREAKER_V.smash_radius, level);
+        let bonus = self.lv_int(caster, &STARBREAKER_V.smash_damage, level);
         let stun_ticks = self
-            .ab_ticks(caster, STARBREAKER_DATA, "smash_stun_duration", level)
+            .lv_ticks(caster, &STARBREAKER_V.smash_stun_duration, level)
             .max(1);
         let victims = self.enemy_area_targets(caster, smash_center, radius, true);
         for victim in victims {
@@ -1206,10 +1198,10 @@ impl World {
                 continue;
             }
             let dmg_pct = self
-                .ab_int(unit, BREAK_OF_DAWN_DATA, "max_dmg_pct", 0)
+                .lv_int(unit, &BREAK_OF_DAWN_V.max_dmg_pct, 0)
                 .clamp(0, 500) as i16;
             let heal_amp = self
-                .ab_int(unit, BREAK_OF_DAWN_DATA, "heal_amp", 0)
+                .lv_int(unit, &BREAK_OF_DAWN_V.heal_amp, 0)
                 .clamp(0, 100) as i16;
             self.apply_ability_mod(
                 unit,

@@ -6,10 +6,7 @@
 //! - Innate — Dying Light (`phoenix_dying_light`, breakable missing-HP aura)
 
 use bota_core::heroes::phoenix::PHOENIX_SUN_UNIT;
-use bota_core::heroes::phoenix::data::{
-    PHOENIX_DYING_LIGHT, PHOENIX_FIRE_SPIRITS, PHOENIX_ICARUS_DIVE, PHOENIX_LAUNCH_FIRE_SPIRIT,
-    PHOENIX_SUN_RAY, PHOENIX_SUPERNOVA,
-};
+use bota_core::heroes::phoenix::data::PHOENIX_SUN_RAY;
 use bota_core::{
     Control, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, facing_towards,
     move_towards, point_ahead, rules as r, turn_towards,
@@ -20,6 +17,10 @@ use bota_proto::{
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{Dispel, DispelPower, RemovalReason, UnitOrder, World};
+use bota_core::heroes::phoenix::data::{
+    PHOENIX_DYING_LIGHT_V, PHOENIX_FIRE_SPIRITS_V, PHOENIX_ICARUS_DIVE_V,
+    PHOENIX_LAUNCH_FIRE_SPIRIT_V, PHOENIX_SUN_RAY_V, PHOENIX_SUPERNOVA_V,
+};
 
 const MAX_DIVE_HITS: usize = 256;
 const PERCENT_MILLI: i64 = 100_000;
@@ -268,11 +269,11 @@ impl World {
         else {
             return false;
         };
-        let d = &PHOENIX_ICARUS_DIVE;
-        pay_current_hp_pct(self, u, self.ab_val(u, d, "hp_cost_perc", lvl).0, 1, 1);
-        let dash_len = self.ab_int(u, d, "dash_length", lvl).max(1);
-        let dash_width = self.ab_aoe(u, d, "dash_width", lvl).max(1);
-        let dur = self.ab_ticks(u, d, "dive_duration", lvl).max(2) as u16;
+        let d = &PHOENIX_ICARUS_DIVE_V;
+        pay_current_hp_pct(self, u, self.lv(u, &d.hp_cost_perc, lvl).0, 1, 1);
+        let dash_len = self.lv_int(u, &d.dash_length, lvl).max(1);
+        let dash_width = self.lv_aoe(u, &d.dash_width, lvl).max(1);
+        let dur = self.lv_ticks(u, &d.dive_duration, lvl).max(2) as u16;
         let facing = if to == from {
             self.facing_of(u)
         } else {
@@ -347,10 +348,10 @@ impl World {
         if self.is_phoenix_in_supernova(u) {
             return false;
         }
-        let d = &PHOENIX_FIRE_SPIRITS;
-        pay_current_hp_pct(self, u, self.ab_val(u, d, "hp_cost_perc", lvl).0, 1, 1);
-        let count = self.ab_int(u, d, "spirit_count", lvl).clamp(1, 10) as u8;
-        let dur = self.ab_ticks(u, d, "spirit_duration", lvl).max(1) as u16;
+        let d = &PHOENIX_FIRE_SPIRITS_V;
+        pay_current_hp_pct(self, u, self.lv(u, &d.hp_cost_perc, lvl).0, 1, 1);
+        let count = self.lv_int(u, &d.spirit_count, lvl).clamp(1, 10) as u8;
+        let dur = self.lv_ticks(u, &d.spirit_duration, lvl).max(1) as u16;
         self.end_fire_spirits(u, RemovalReason::Replaced);
         if self.phoenix.spirits.len() >= MAX_PHOENIX_SPIRIT_BUFFS {
             self.end_fire_spirits(self.phoenix.spirits[0].caster, RemovalReason::Replaced);
@@ -392,7 +393,7 @@ impl World {
             return false;
         };
         let speed = self
-            .ab_int(u, &PHOENIX_LAUNCH_FIRE_SPIRIT, "spirit_speed", lvl)
+            .lv_int(u, &PHOENIX_LAUNCH_FIRE_SPIRIT_V.spirit_speed, lvl)
             .max(1);
         let speed_per_tick = Fixed::from_ratio(speed, r::TICKS_PER_SECOND as i32);
         let buff_lvl = self.phoenix.spirits[idx].lvl;
@@ -467,7 +468,7 @@ impl World {
             return false;
         };
         let dur = self
-            .ab_ticks(u, &PHOENIX_SUN_RAY, "AbilityDuration", lvl)
+            .lv_ticks(u, &PHOENIX_SUN_RAY_V.ability_duration, lvl)
             .max(1) as u16;
         let facing = if to == from {
             self.facing_of(u)
@@ -568,12 +569,7 @@ impl World {
         if !self.supernova_ally_target(caster, ally) {
             return None;
         }
-        let range = self.ab_int(
-            caster,
-            &PHOENIX_SUPERNOVA,
-            "cast_range_tooltip_scepter",
-            lvl,
-        );
+        let range = self.lv_int(caster, &PHOENIX_SUPERNOVA_V.cast_range_tooltip_scepter, lvl);
         (ally == caster
             || self.within_reach(
                 caster,
@@ -657,14 +653,15 @@ impl World {
             let evicted = self.phoenix.novas.remove(0);
             self.release_supernova(evicted);
         }
-        let d = &PHOENIX_SUPERNOVA;
-        let dur = self.ab_ticks(u, d, "AbilityDuration", lvl).max(1) as u16;
-        let hits_key = if self.has_scepter(u) {
-            "max_hero_attacks_scepter"
+        let dur = self
+            .lv_ticks(u, &PHOENIX_SUPERNOVA_V.ability_duration, lvl)
+            .max(1) as u16;
+        let max_hits = if self.has_scepter(u) {
+            &PHOENIX_SUPERNOVA_V.max_hero_attacks_scepter
         } else {
-            "max_hero_attacks"
+            &PHOENIX_SUPERNOVA_V.max_hero_attacks
         };
-        let hits = self.ab_int(u, d, hits_key, lvl).max(1) as u16;
+        let hits = self.lv_int(u, max_hits, lvl).max(1) as u16;
         let life = u32::from(dur) + 5;
         let sun = self.spawn_timed_summon(
             u,
@@ -721,8 +718,8 @@ impl World {
     }
 
     fn tick_phoenix_dying_light(&mut self) {
-        let interval = PHOENIX_DYING_LIGHT
-            .value("tick_interval")
+        let interval = PHOENIX_DYING_LIGHT_V
+            .tick_interval
             .at(0)
             .secs()
             .ticks()
@@ -773,9 +770,9 @@ impl World {
         let missing = Fixed {
             raw: (i64::from(snapshot.missing_hp.raw) - regen).clamp(0, i64::from(i32::MAX)) as i32,
         };
-        let data = &PHOENIX_DYING_LIGHT;
-        let radius = self.ab_int(caster, data, "radius", 0);
-        let percent = self.ab_val(caster, data, "damage_pct", 0).0;
+        let data = &PHOENIX_DYING_LIGHT_V;
+        let radius = self.lv_int(caster, &data.radius, 0);
+        let percent = self.lv(caster, &data.damage_pct, 0).0;
         let damage = scale_hp(missing, percent, interval, r::TICKS_PER_SECOND);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         for victim in self.enemy_area_targets(caster, pos, radius, true) {
@@ -800,12 +797,12 @@ impl World {
     }
 
     fn apply_icarus_dive_burns(&mut self, i: usize, caster: Entity, lvl: usize, pos: Vec2) {
-        let d = &PHOENIX_ICARUS_DIVE;
-        let hit_r = self.ab_int(caster, d, "hit_radius", lvl);
-        let burn_dur = self.ab_ticks(caster, d, "burn_duration", lvl);
-        let dps = self.ab_int(caster, d, "damage_per_second", lvl);
-        let tick_iv = self.ab_ticks(caster, d, "burn_tick_interval", lvl).max(1) as u16;
-        let slow = self.ab_int(caster, d, "slow_movement_speed_pct", lvl).abs();
+        let d = &PHOENIX_ICARUS_DIVE_V;
+        let hit_r = self.lv_int(caster, &d.hit_radius, lvl);
+        let burn_dur = self.lv_ticks(caster, &d.burn_duration, lvl);
+        let dps = self.lv_int(caster, &d.damage_per_second, lvl);
+        let tick_iv = self.lv_ticks(caster, &d.burn_tick_interval, lvl).max(1) as u16;
+        let slow = self.lv_int(caster, &d.slow_movement_speed_pct, lvl).abs();
         let per_beat = (dps * i32::from(tick_iv)) / (r::TICKS_PER_SECOND as i32);
         let enemies = self.enemy_area_targets(caster, pos, hit_r, true);
         for v in enemies {
@@ -875,7 +872,7 @@ impl World {
                     tr.facing = facing_towards(prev_pos, next_pos);
                 }
             }
-            let hit_r = self.ab_int(caster, &PHOENIX_ICARUS_DIVE, "hit_radius", lvl);
+            let hit_r = self.lv_int(caster, &PHOENIX_ICARUS_DIVE_V.hit_radius, lvl);
             self.fell_trees_along(prev_pos, next_pos, hit_r, caster);
             self.apply_icarus_dive_burns(i, caster, lvl, next_pos);
             if elapsed >= total {
@@ -888,15 +885,15 @@ impl World {
     }
 
     fn explode_fire_spirit(&mut self, p: FireSpiritProjectile) {
-        let d = &PHOENIX_LAUNCH_FIRE_SPIRIT;
-        let radius = self.ab_int(p.caster, d, "radius", p.lvl);
+        let d = &PHOENIX_LAUNCH_FIRE_SPIRIT_V;
+        let radius = self.lv_int(p.caster, &d.radius, p.lvl);
         if let Some(side) = self.team.get(p.caster).copied() {
             self.add_fow_viewer(side, p.target, radius, r::TICKS_PER_SECOND);
         }
-        let dur = self.ab_ticks(p.caster, d, "duration", p.lvl);
-        let dps = self.ab_int(p.caster, d, "damage_per_second", p.lvl);
-        let as_slow = self.ab_int(p.caster, d, "attackspeed_slow", p.lvl);
-        let tick_iv = self.ab_ticks(p.caster, d, "tick_interval", p.lvl).max(1) as u16;
+        let dur = self.lv_ticks(p.caster, &d.duration, p.lvl);
+        let dps = self.lv_int(p.caster, &d.damage_per_second, p.lvl);
+        let as_slow = self.lv_int(p.caster, &d.attackspeed_slow, p.lvl);
+        let tick_iv = self.lv_ticks(p.caster, &d.tick_interval, p.lvl).max(1) as u16;
         let per_beat = (dps * i32::from(tick_iv)) / (r::TICKS_PER_SECOND as i32);
         let enemies = self.enemy_area_targets(p.caster, p.target, radius, true);
         for v in enemies {
@@ -993,13 +990,18 @@ impl World {
 
     fn sun_ray_dose(&self, ray: SunRayState, ally: bool, max_hp: Fixed, interval: u32) -> Fixed {
         let (base, pct) = if ally {
-            ("base_heal", "hp_perc_heal")
+            (
+                &PHOENIX_SUN_RAY_V.base_heal,
+                &PHOENIX_SUN_RAY_V.hp_perc_heal,
+            )
         } else {
-            ("base_damage", "hp_perc_damage")
+            (
+                &PHOENIX_SUN_RAY_V.base_damage,
+                &PHOENIX_SUN_RAY_V.hp_perc_damage,
+            )
         };
-        let data = &PHOENIX_SUN_RAY;
-        let base = self.ab_int(ray.caster, data, base, ray.lvl);
-        let pct = self.ab_val(ray.caster, data, pct, ray.lvl).0;
+        let base = self.lv_int(ray.caster, base, ray.lvl);
+        let pct = self.lv(ray.caster, pct, ray.lvl).0;
         let raw_per_second = i64::from(Fixed::from_int(base).raw) * PERCENT_MILLI
             + i64::from(max_hp.raw) * i64::from(pct);
         let total = i64::from(ray.total.max(1));
@@ -1012,15 +1014,21 @@ impl World {
         let Some(origin) = self.pos(ray.caster) else {
             return;
         };
-        let data = &PHOENIX_SUN_RAY;
         if !in_nova {
             let percent = self
-                .ab_val(ray.caster, data, "hp_cost_perc_per_second", ray.lvl)
+                .lv(
+                    ray.caster,
+                    &PHOENIX_SUN_RAY_V.hp_cost_perc_per_second,
+                    ray.lvl,
+                )
                 .0;
             pay_current_hp_pct(self, ray.caster, percent, interval, r::TICKS_PER_SECOND);
         }
-        let beam_len = data.cast_range.first().copied().unwrap_or(1200);
-        let radius = self.widened_of(ray.caster, self.ab_int(ray.caster, data, "radius", ray.lvl));
+        let beam_len = PHOENIX_SUN_RAY.cast_range.first().copied().unwrap_or(1200);
+        let radius = self.widened_of(
+            ray.caster,
+            self.lv_int(ray.caster, &PHOENIX_SUN_RAY_V.radius, ray.lvl),
+        );
         let end = point_ahead(origin, ray.facing, Fixed::from_int(beam_len));
         let amp = self.outgoing_spell_amp_bp(Some(ray.caster), Dk::Magical);
         for (target, ally, max_hp) in self.collect_sun_ray_targets(ray.caster, origin, end, radius)
@@ -1042,13 +1050,13 @@ impl World {
     }
 
     fn steer_and_move_sun_ray(&mut self, i: usize, ray: SunRayState, in_nova: bool) -> Angle {
-        let d = &PHOENIX_SUN_RAY;
+        let d = &PHOENIX_SUN_RAY_V;
         let mut cur_facing = ray.facing;
         if let Some(UnitOrder::Move { pos: aim }) = self.orders.get(ray.caster).map(|o| o.current)
             && let Some(pos) = self.pos(ray.caster)
             && aim != pos
         {
-            let turn_deg = self.ab_int(ray.caster, d, "turn_rate", ray.lvl).max(1);
+            let turn_deg = self.lv_int(ray.caster, &d.turn_rate, ray.lvl).max(1);
             let rate = ((turn_deg * 65536) / (360 * r::TICKS_PER_SECOND as i32)).max(1) as u16;
             cur_facing = turn_towards(cur_facing, facing_towards(pos, aim), rate);
             self.phoenix.rays[i].facing = cur_facing;
@@ -1062,7 +1070,7 @@ impl World {
             && self.carried_level(ray.caster, Ab::SUN_RAY_TOGGLE_MOVE) > 0
         {
             let speed = self
-                .ab_int(ray.caster, d, "forward_move_speed", ray.lvl)
+                .lv_int(ray.caster, &d.forward_move_speed, ray.lvl)
                 .max(1);
             let step = Fixed::from_ratio(speed, r::TICKS_PER_SECOND as i32);
             if let Some(pos) = self.pos(ray.caster) {
@@ -1091,7 +1099,7 @@ impl World {
             }
             let state = self.phoenix.rays[i];
             let interval = self
-                .ab_ticks(state.caster, &PHOENIX_SUN_RAY, "tick_interval", state.lvl)
+                .lv_ticks(state.caster, &PHOENIX_SUN_RAY_V.tick_interval, state.lvl)
                 .max(1);
             let (ray, fire_beat) = {
                 let r = &mut self.phoenix.rays[i];
@@ -1130,9 +1138,9 @@ impl World {
     }
 
     fn pulse_supernova_burn(&mut self, nova: SupernovaState, tick_iv: u16) {
-        let d = &PHOENIX_SUPERNOVA;
-        let radius = self.ab_int(nova.caster, d, "aura_radius", nova.lvl);
-        let dps = self.ab_int(nova.caster, d, "damage_per_sec", nova.lvl);
+        let d = &PHOENIX_SUPERNOVA_V;
+        let radius = self.lv_int(nova.caster, &d.aura_radius, nova.lvl);
+        let dps = self.lv_int(nova.caster, &d.damage_per_sec, nova.lvl);
         let beat_dmg = (dps * i32::from(tick_iv)) / (r::TICKS_PER_SECOND as i32);
         let amp = self.outgoing_spell_amp_bp(Some(nova.caster), Dk::Magical);
         let enemies = self.enemy_area_targets(nova.caster, nova.pos, radius, true);
@@ -1162,7 +1170,7 @@ impl World {
         if self.phoenix.novas.is_empty() {
             return;
         }
-        let d = &PHOENIX_SUPERNOVA;
+        let d = &PHOENIX_SUPERNOVA_V;
         let mut resolved = Vec::new();
         let mut i = 0;
         while i < self.phoenix.novas.len() {
@@ -1174,7 +1182,7 @@ impl World {
             self.phoenix.novas[i].ticks_left = nova.ticks_left.saturating_sub(1);
             self.phoenix.novas[i].pulse_acc = nova.pulse_acc.saturating_add(1);
             let tick_iv = self
-                .ab_ticks(nova.caster, d, "tick_interval", nova.lvl)
+                .lv_ticks(nova.caster, &d.tick_interval, nova.lvl)
                 .max(1) as u16;
             if self.phoenix.novas[i].pulse_acc >= tick_iv {
                 self.phoenix.novas[i].pulse_acc = 0;
@@ -1225,9 +1233,9 @@ impl World {
         for passenger in [Some(nova.caster), nova.ally].into_iter().flatten() {
             self.rebirth_supernova_passenger(passenger);
         }
-        let data = &PHOENIX_SUPERNOVA;
-        let radius = self.ab_int(nova.caster, data, "aura_radius", nova.lvl);
-        let stun_ticks = self.ab_ticks(nova.caster, data, "stun_duration", nova.lvl);
+        let data = &PHOENIX_SUPERNOVA_V;
+        let radius = self.lv_int(nova.caster, &data.aura_radius, nova.lvl);
+        let stun_ticks = self.lv_ticks(nova.caster, &data.stun_duration, nova.lvl);
         for victim in self.enemy_area_targets(nova.caster, nova.pos, radius, true) {
             self.apply_ability_mod(
                 victim,

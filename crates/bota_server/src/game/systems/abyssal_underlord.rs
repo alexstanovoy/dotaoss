@@ -5,10 +5,6 @@
 //! - R — Fiend's Gate (`abyssal_underlord_dark_portal`)
 //! - Innate — Invading Force / Raid Boss (`abyssal_underlord_raid_boss`)
 
-use bota_core::heroes::abyssal_underlord::data::{
-    ABYSSAL_UNDERLORD_ATROPHY_AURA, ABYSSAL_UNDERLORD_DARK_PORTAL, ABYSSAL_UNDERLORD_FIRESTORM,
-    ABYSSAL_UNDERLORD_PIT_OF_MALICE, ABYSSAL_UNDERLORD_RAID_BOSS,
-};
 use bota_core::{
     BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
     facing_towards, isqrt64, kind_def, point_ahead, point_along, rules as r,
@@ -19,6 +15,11 @@ use bota_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, RemovalReason, World};
+use bota_core::heroes::abyssal_underlord::data::{
+    ABYSSAL_UNDERLORD_ATROPHY_AURA_V, ABYSSAL_UNDERLORD_DARK_PORTAL_V,
+    ABYSSAL_UNDERLORD_FIRESTORM_V, ABYSSAL_UNDERLORD_PIT_OF_MALICE_V,
+    ABYSSAL_UNDERLORD_RAID_BOSS_V,
+};
 
 /// Bounded caps for Underlord runtime state.
 pub const MAX_FIRESTORMS_PER_OWNER: usize = 4;
@@ -119,8 +120,8 @@ fn dist_units(a: Vec2, b: Vec2) -> i32 {
 impl World {
     /// Q — Firestorm: multi-wave Magical AoE + max-HP% Magical burn (Shard allows allied unit target).
     pub(crate) fn cast_firestorm(&mut self, ul: Entity, lvl: usize, target: Target) -> bool {
-        let d = &ABYSSAL_UNDERLORD_FIRESTORM;
-        let can_target_units = self.ab_int(ul, d, "can_target_units", lvl) > 0;
+        let d = &ABYSSAL_UNDERLORD_FIRESTORM_V;
+        let can_target_units = self.lv_int(ul, &d.can_target_units, lvl) > 0;
         let follow = match target {
             Target::Unit(id) => {
                 if !can_target_units {
@@ -144,12 +145,12 @@ impl World {
             return false;
         };
 
-        let total_waves = (self.ab_int(ul, d, "wave_count", lvl).max(1)
-            + self.ab_int(ul, d, "shard_wave_count_bonus", lvl).max(0))
+        let total_waves = (self.lv_int(ul, &d.wave_count, lvl).max(1)
+            + self.lv_int(ul, &d.shard_wave_count_bonus, lvl).max(0))
             as u8;
-        let base_ms = self.ab_val(ul, d, "wave_interval", lvl).0;
+        let base_ms = self.lv(ul, &d.wave_interval, lvl).0;
         let red_pct = self
-            .ab_int(ul, d, "shard_wave_interval_reduction", lvl)
+            .lv_int(ul, &d.shard_wave_interval_reduction, lvl)
             .clamp(0, 90) as u32;
         let interval_ticks =
             bota_core::ticks_of_ms(base_ms * (100 - red_pct as i32) / 100).max(1) as u16;
@@ -200,12 +201,12 @@ impl World {
     }
 
     fn fire_firestorm_wave(&mut self, owner: Entity, lvl: usize, center: Vec2) {
-        let d = &ABYSSAL_UNDERLORD_FIRESTORM;
-        let radius = self.ab_int(owner, d, "radius", lvl);
-        let wave_dmg = self.ab_int(owner, d, "wave_damage", lvl);
-        let burn_milli = self.ab_val(owner, d, "burn_damage", lvl).0;
-        let burn_interval = self.ab_ticks(owner, d, "burn_interval", lvl).max(1) as u16;
-        let burn_dur = self.ab_ticks(owner, d, "burn_duration", lvl);
+        let d = &ABYSSAL_UNDERLORD_FIRESTORM_V;
+        let radius = self.lv_int(owner, &d.radius, lvl);
+        let wave_dmg = self.lv_int(owner, &d.wave_damage, lvl);
+        let burn_milli = self.lv(owner, &d.burn_damage, lvl).0;
+        let burn_interval = self.lv_ticks(owner, &d.burn_interval, lvl).max(1) as u16;
+        let burn_dur = self.lv_ticks(owner, &d.burn_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(owner), Dk::Magical);
 
         for enemy in self.enemy_area_targets(owner, center, radius, true) {
@@ -269,9 +270,9 @@ impl World {
     }
 
     fn spawn_pit_of_malice(&mut self, owner: Entity, team: Team, lvl: usize, center: Vec2) {
-        let d = &ABYSSAL_UNDERLORD_PIT_OF_MALICE;
-        let radius = self.ab_int(owner, d, "radius", lvl);
-        let duration = self.ab_ticks(owner, d, "pit_duration", lvl);
+        let d = &ABYSSAL_UNDERLORD_PIT_OF_MALICE_V;
+        let radius = self.lv_int(owner, &d.radius, lvl);
+        let duration = self.lv_ticks(owner, &d.pit_duration, lvl);
         for _ in 0..self.underlord.pits.len() {
             if self
                 .underlord
@@ -306,12 +307,12 @@ impl World {
     }
 
     fn pulse_pit_of_malice(&mut self, pit: &mut ActivePit) {
-        let d = &ABYSSAL_UNDERLORD_PIT_OF_MALICE;
+        let d = &ABYSSAL_UNDERLORD_PIT_OF_MALICE_V;
         let idx = usize::from(pit.level).min(3);
-        let interval = self.ab_ticks(pit.owner, d, "pit_interval", idx).max(1);
-        let dmg = self.ab_int(pit.owner, d, "pit_damage", idx);
-        let root_dur = self.ab_ticks(pit.owner, d, "ensnare_duration", idx);
-        let slow_pct = self.ab_int(pit.owner, d, "speed_bonus", idx).abs();
+        let interval = self.lv_ticks(pit.owner, &d.pit_interval, idx).max(1);
+        let dmg = self.lv_int(pit.owner, &d.pit_damage, idx);
+        let root_dur = self.lv_ticks(pit.owner, &d.ensnare_duration, idx);
+        let slow_pct = self.lv_int(pit.owner, &d.speed_bonus, idx).abs();
         let amp = self.outgoing_spell_amp_bp(Some(pit.owner), Dk::Magical);
 
         pit.root_ready
@@ -376,8 +377,8 @@ impl World {
         if !self.alive(ul) {
             return false;
         }
-        let d = &ABYSSAL_UNDERLORD_DARK_PORTAL;
-        let min_dist = self.ab_int(ul, d, "minimum_distance", lvl);
+        let d = &ABYSSAL_UNDERLORD_DARK_PORTAL_V;
+        let min_dist = self.lv_int(ul, &d.minimum_distance, lvl);
         let raw_to = match target {
             Target::Pos(at) => at,
             Target::None => self.fiends_gate_fountain(ul, side, lvl),
@@ -398,7 +399,7 @@ impl World {
             return false;
         }
         self.open_fiends_gate(ul, side, lvl, entry, exit);
-        if self.ab_int(ul, d, "spawn_pit_on_cast", lvl) > 0 {
+        if self.lv_int(ul, &d.spawn_pit_on_cast, lvl) > 0 {
             let pit_lvl = usize::from(self.carried_level(ul, Ab::PIT_OF_MALICE).saturating_sub(1));
             self.spawn_pit_of_malice(ul, side, pit_lvl, exit);
         }
@@ -407,10 +408,9 @@ impl World {
 
     fn fiends_gate_fountain(&self, caster: Entity, side: Team, level: usize) -> Vec2 {
         let fountain = bota_core::fountain_pos(self.map, side);
-        let distance = self.ab_int(
+        let distance = self.lv_int(
             caster,
-            &ABYSSAL_UNDERLORD_DARK_PORTAL,
-            "distance_from_fountain",
+            &ABYSSAL_UNDERLORD_DARK_PORTAL_V.distance_from_fountain,
             level,
         );
         point_along(
@@ -445,12 +445,7 @@ impl World {
             entry,
             exit,
             endpoints,
-            remaining_ticks: self.ab_ticks(
-                owner,
-                &ABYSSAL_UNDERLORD_DARK_PORTAL,
-                "duration",
-                level,
-            ),
+            remaining_ticks: self.lv_ticks(owner, &ABYSSAL_UNDERLORD_DARK_PORTAL_V.duration, level),
             dps_tick: r::TICKS_PER_SECOND as u16,
         });
     }
@@ -475,10 +470,9 @@ impl World {
         let gate = self.unit_aimed_at(target)?;
         let pair = self.fiends_gate_at(gate)?;
         self.can_use_fiends_gate(caster, pair).then(|| {
-            self.ab_ticks(
+            self.lv_ticks(
                 pair.owner,
-                &ABYSSAL_UNDERLORD_DARK_PORTAL,
-                "warp_channel_duration",
+                &ABYSSAL_UNDERLORD_DARK_PORTAL_V.warp_channel_duration,
                 usize::from(pair.level),
             )
         })
@@ -542,15 +536,15 @@ impl World {
         let Some(owner) = owner else {
             return;
         };
-        let d = &ABYSSAL_UNDERLORD_RAID_BOSS;
-        let barrier_pct_milli = self.ab_val(owner, d, "barrier_max_health_pct", 0).0;
-        let ms_milli = self.ab_val(owner, d, "bonus_ms", 0).0;
+        let d = &ABYSSAL_UNDERLORD_RAID_BOSS_V;
+        let barrier_pct_milli = self.lv(owner, &d.barrier_max_health_pct, 0).0;
+        let ms_milli = self.lv(owner, &d.bonus_ms, 0).0;
         let mult = if from_dark_portal {
-            self.ab_int(owner, d, "dark_portal_multiplier", 0).max(1)
+            self.lv_int(owner, &d.dark_portal_multiplier, 0).max(1)
         } else {
             1
         };
-        let dur = self.ab_ticks(owner, d, "buff_duration", 0);
+        let dur = self.lv_ticks(owner, &d.buff_duration, 0);
         let max_hp = self.stats.get(hero).map_or(0, |s| s.max_hp.to_int());
         let barrier_hp =
             ((i64::from(max_hp) * i64::from(barrier_pct_milli) * i64::from(mult)) / 100_000) as i32;
@@ -619,15 +613,18 @@ impl World {
     }
 
     fn grant_atrophy_stack(&mut self, owner: Entity, lvl: u8, is_hero: bool) {
-        let d = &ABYSSAL_UNDERLORD_ATROPHY_AURA;
         let idx = usize::from(lvl - 1).min(3);
-        let key = if is_hero {
-            "bonus_damage_from_hero"
+        let bonus_damage = if is_hero {
+            &ABYSSAL_UNDERLORD_ATROPHY_AURA_V.bonus_damage_from_hero
         } else {
-            "bonus_damage_from_creep"
+            &ABYSSAL_UNDERLORD_ATROPHY_AURA_V.bonus_damage_from_creep
         };
-        let bonus = self.ab_int(owner, d, key, idx);
-        let dur = self.ab_ticks(owner, d, "bonus_damage_duration", idx);
+        let bonus = self.lv_int(owner, bonus_damage, idx);
+        let dur = self.lv_ticks(
+            owner,
+            &ABYSSAL_UNDERLORD_ATROPHY_AURA_V.bonus_damage_duration,
+            idx,
+        );
         if bonus <= 0 || dur == 0 {
             return;
         }
@@ -723,12 +720,12 @@ impl World {
         if aura_holders.is_empty() {
             return;
         }
-        let aura_data = &ABYSSAL_UNDERLORD_ATROPHY_AURA;
+        let aura_data = &ABYSSAL_UNDERLORD_ATROPHY_AURA_V;
         for (owner, lvl, pos) in aura_holders {
             let idx = usize::from(lvl - 1).min(3);
-            let radius = self.ab_int(owner, aura_data, "radius", idx);
+            let radius = self.lv_int(owner, &aura_data.radius, idx);
             let red = self
-                .ab_int(owner, aura_data, "damage_reduction_pct", idx)
+                .lv_int(owner, &aura_data.damage_reduction_pct, idx)
                 .abs();
             let debuff = Mk::StatMod {
                 effect: Ef::ATROPHY_AURA_DEBUFF,
@@ -822,10 +819,10 @@ impl World {
     }
 
     fn pulse_dark_portal_dps(&mut self, portal: &mut DarkPortalPair) {
-        let dp_data = &ABYSSAL_UNDERLORD_DARK_PORTAL;
+        let dp_data = &ABYSSAL_UNDERLORD_DARK_PORTAL_V;
         let idx = usize::from(portal.level).min(2);
-        let dps = self.ab_int(portal.owner, dp_data, "dps", idx);
-        let dps_radius = self.ab_int(portal.owner, dp_data, "radius", idx);
+        let dps = self.lv_int(portal.owner, &dp_data.dps, idx);
+        let dps_radius = self.lv_int(portal.owner, &dp_data.radius, idx);
         if dps <= 0 || dps_radius <= 0 {
             return;
         }

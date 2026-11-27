@@ -1,10 +1,6 @@
 //! Naga Siren (`npc_dota_hero_naga_siren`) abilities: Mirror Image, Ensnare, Rip Tide,
 //! Reel In, Eelskin (innate), Song of the Siren, and Song of the Siren Cancel.
 
-use bota_core::heroes::naga_siren::data::{
-    NAGA_SIREN_EELSKIN, NAGA_SIREN_ENSNARE, NAGA_SIREN_MIRROR_IMAGE, NAGA_SIREN_REEL_IN,
-    NAGA_SIREN_RIP_TIDE, NAGA_SIREN_SONG_OF_THE_SIREN,
-};
 use bota_core::{
     Dispel, ItemPotency, ModFlags, ModifierKind, StatDelta, move_towards, per_tick, rules,
 };
@@ -13,6 +9,10 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Unit
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Modifier, RemovalReason, UnitOrder, World};
+use bota_core::heroes::naga_siren::data::{
+    NAGA_SIREN_EELSKIN_V, NAGA_SIREN_ENSNARE_V, NAGA_SIREN_MIRROR_IMAGE_V, NAGA_SIREN_REEL_IN_V,
+    NAGA_SIREN_RIP_TIDE_V, NAGA_SIREN_SONG_OF_THE_SIREN_V,
+};
 
 /// Hard per-owner cap on Mirror Image illusions.
 pub(crate) const MAX_MIRROR_IMAGE_ILLUSIONS_PER_OWNER: usize = 6;
@@ -151,7 +151,7 @@ impl World {
             return false;
         }
         let invuln_ticks = self
-            .ab_ticks(caster, &NAGA_SIREN_MIRROR_IMAGE, "invuln_duration", level)
+            .lv_ticks(caster, &NAGA_SIREN_MIRROR_IMAGE_V.invuln_duration, level)
             .max(1);
         self.dispel(
             caster,
@@ -197,13 +197,13 @@ impl World {
             return;
         };
         let count = self
-            .ab_int(caster, &NAGA_SIREN_MIRROR_IMAGE, "images_count", level)
+            .lv_int(caster, &NAGA_SIREN_MIRROR_IMAGE_V.images_count, level)
             .clamp(1, MAX_MIRROR_IMAGE_ILLUSIONS_PER_OWNER as i32) as usize;
         let duration_ticks = self
-            .ab_ticks(caster, &NAGA_SIREN_MIRROR_IMAGE, "illusion_duration", level)
+            .lv_ticks(caster, &NAGA_SIREN_MIRROR_IMAGE_V.illusion_duration, level)
             .max(1);
-        let outgoing = self.ab_int(caster, &NAGA_SIREN_MIRROR_IMAGE, "outgoing_damage", level);
-        let incoming = self.ab_int(caster, &NAGA_SIREN_MIRROR_IMAGE, "incoming_damage", level);
+        let outgoing = self.lv_int(caster, &NAGA_SIREN_MIRROR_IMAGE_V.outgoing_damage, level);
+        let incoming = self.lv_int(caster, &NAGA_SIREN_MIRROR_IMAGE_V.incoming_damage, level);
         let dealt_bp = (100 + outgoing).max(0) * rules::NOMINAL_BP / 100;
         let taken_bp = (100 + incoming).max(100) * rules::NOMINAL_BP / 100;
 
@@ -240,17 +240,13 @@ impl World {
         else {
             return false;
         };
-        let dur = self.ab_ticks(caster, &NAGA_SIREN_ENSNARE, "duration", level);
+        let dur = self.lv_ticks(caster, &NAGA_SIREN_ENSNARE_V.duration, level);
         let speed = self
-            .ab_int(caster, &NAGA_SIREN_ENSNARE, "net_speed", level)
+            .lv_int(caster, &NAGA_SIREN_ENSNARE_V.net_speed, level)
             .max(1);
-        let pierces_bkb = self.ab_int(
-            caster,
-            &NAGA_SIREN_ENSNARE,
-            "can_target_magic_immune",
-            level,
-        ) > 0;
-        let does_break = self.ab_int(caster, &NAGA_SIREN_ENSNARE, "does_break", level) > 0;
+        let pierces_bkb =
+            self.lv_int(caster, &NAGA_SIREN_ENSNARE_V.can_target_magic_immune, level) > 0;
+        let does_break = self.lv_int(caster, &NAGA_SIREN_ENSNARE_V.does_break, level) > 0;
         let flags = if does_break {
             ModFlags::ROOTED.and(ModFlags::BROKEN)
         } else {
@@ -401,12 +397,11 @@ impl World {
         let Some(pos) = self.pos(caster).filter(|_| self.alive(caster)) else {
             return Vec::new();
         };
-        let radius = rules::units(self.ab_aoe(caster, &NAGA_SIREN_REEL_IN, "radius", 0));
-        let stop = rules::units(self.ab_int(caster, &NAGA_SIREN_REEL_IN, "min_pull_distance", 0));
-        let step = per_tick(rules::units(self.ab_int(
+        let radius = rules::units(self.lv_aoe(caster, &NAGA_SIREN_REEL_IN_V.radius, 0));
+        let stop = rules::units(self.lv_int(caster, &NAGA_SIREN_REEL_IN_V.min_pull_distance, 0));
+        let step = per_tick(rules::units(self.lv_int(
             caster,
-            &NAGA_SIREN_REEL_IN,
-            "pull_strength",
+            &NAGA_SIREN_REEL_IN_V.pull_strength,
             0,
         )));
         let candidates = self.near(caster, pos, radius, &self.candidates);
@@ -462,7 +457,7 @@ impl World {
             return;
         }
         let idx = usize::from(lvl - 1);
-        let threshold = self.ab_int(owner, &NAGA_SIREN_RIP_TIDE, "hits", idx).max(1) as u8;
+        let threshold = self.lv_int(owner, &NAGA_SIREN_RIP_TIDE_V.hits, idx).max(1) as u8;
         if self.bump_rip_tide_counter(owner, threshold) {
             self.trigger_rip_tide(owner, idx);
         }
@@ -496,7 +491,7 @@ impl World {
     }
 
     fn trigger_rip_tide(&mut self, owner: Entity, idx: usize) {
-        let radius = self.ab_int(owner, &NAGA_SIREN_RIP_TIDE, "radius", idx);
+        let radius = self.lv_int(owner, &NAGA_SIREN_RIP_TIDE_V.radius, idx);
         let mut victims = Vec::new();
         for origin in self.illusion_family(owner) {
             if self.alive(origin)
@@ -507,10 +502,10 @@ impl World {
         }
         victims.sort_unstable_by_key(|&unit| unit);
         victims.dedup();
-        let dmg = self.ab_int(owner, &NAGA_SIREN_RIP_TIDE, "damage", idx);
-        let dur = self.ab_ticks(owner, &NAGA_SIREN_RIP_TIDE, "duration", idx);
+        let dmg = self.lv_int(owner, &NAGA_SIREN_RIP_TIDE_V.damage, idx);
+        let dur = self.lv_ticks(owner, &NAGA_SIREN_RIP_TIDE_V.duration, idx);
         let armor_milli = self
-            .ab_val(owner, &NAGA_SIREN_RIP_TIDE, "armor_reduction", idx)
+            .lv(owner, &NAGA_SIREN_RIP_TIDE_V.armor_reduction, idx)
             .0;
         let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
         let debuff = ModifierKind::StatMod {
@@ -543,7 +538,7 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let dur = self.ab_ticks(caster, &NAGA_SIREN_SONG_OF_THE_SIREN, "duration", level);
+        let dur = self.lv_ticks(caster, &NAGA_SIREN_SONG_OF_THE_SIREN_V.duration, level);
         self.put_modifier(
             caster,
             Modifier {
@@ -597,7 +592,7 @@ impl World {
         let Some(pos) = self.pos(caster).filter(|_| self.alive(caster)) else {
             return;
         };
-        let radius = self.ab_int(caster, &NAGA_SIREN_SONG_OF_THE_SIREN, "radius", level);
+        let radius = self.lv_int(caster, &NAGA_SIREN_SONG_OF_THE_SIREN_V.radius, level);
         let sleep = ModifierKind::StatMod {
             effect: EffectId::SONG_OF_THE_SIREN,
             dispel: Dispel::No,
@@ -651,8 +646,8 @@ impl World {
         level: usize,
         do_heal_beat: bool,
     ) {
-        let heal_pct = self.ab_int(caster, &NAGA_SIREN_SONG_OF_THE_SIREN, "heal_pct", level);
-        let mana_pct = self.ab_int(caster, &NAGA_SIREN_SONG_OF_THE_SIREN, "mana_pct", level);
+        let heal_pct = self.lv_int(caster, &NAGA_SIREN_SONG_OF_THE_SIREN_V.heal_pct, level);
+        let mana_pct = self.lv_int(caster, &NAGA_SIREN_SONG_OF_THE_SIREN_V.mana_pct, level);
         if heal_pct <= 0 && mana_pct <= 0 {
             return;
         }
@@ -720,10 +715,8 @@ impl World {
             .collect();
         for owner in owners {
             let family = self.illusion_family(owner);
-            let radius = rules::units(self.ab_aoe(owner, &NAGA_SIREN_EELSKIN, "radius", 0));
-            let per_unit = self
-                .ab_val(owner, &NAGA_SIREN_EELSKIN, "evasion_per_naga", 0)
-                .0;
+            let radius = rules::units(self.lv_aoe(owner, &NAGA_SIREN_EELSKIN_V.radius, 0));
+            let per_unit = self.lv(owner, &NAGA_SIREN_EELSKIN_V.evasion_per_naga, 0).0;
             for &unit in &family {
                 let count = self
                     .pos(unit)

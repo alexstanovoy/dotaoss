@@ -6,14 +6,9 @@
 //! - R — Rolling Thunder (`pangolier_gyroshell`) + Stop (`pangolier_gyroshell_stop`)
 //! - Innate — Fortune Favors the Bold (`pangolier_fortune_favors_the_bold`, breakable aura)
 
-use bota_core::heroes::pangolier::data::{
-    PANGOLIER_FORTUNE_FAVORS_THE_BOLD, PANGOLIER_GYROSHELL, PANGOLIER_LUCKY_SHOT, PANGOLIER_ROLLUP,
-    PANGOLIER_SHIELD_CRASH, PANGOLIER_SWASHBUCKLE,
-};
 use bota_core::{
-    AbilityData, BarrierKind, Control, Dispel as CoreDispel, ItemPotency, ModFlags,
-    ModifierKind as Mk, Odds, StatDelta, facing_towards, move_towards, point_ahead, rules as r,
-    turn_towards,
+    BarrierKind, Control, Dispel as CoreDispel, ItemPotency, Lv, ModFlags, ModifierKind as Mk,
+    Odds, StatDelta, facing_towards, move_towards, point_ahead, rules as r, turn_towards,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
@@ -23,6 +18,49 @@ use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Dispel, DispelPower, InstantAttackSpec, Landed, PseudoRandom, Purpose,
     RemovalReason, UnitOrder, World, wire_id,
+};
+use bota_core::heroes::pangolier::data::{
+    PANGOLIER_FORTUNE_FAVORS_THE_BOLD_V, PANGOLIER_GYROSHELL_V, PANGOLIER_LUCKY_SHOT_V,
+    PANGOLIER_ROLLUP_V, PANGOLIER_SHIELD_CRASH_V, PANGOLIER_SWASHBUCKLE_V,
+};
+
+/// What a roll reads: Gyroshell and Roll Up share a motion and carry the same numbers under
+/// different rows.
+struct RollValues {
+    hit_radius: &'static Lv,
+    knockback_radius: &'static Lv,
+    stun_duration: &'static Lv,
+    jump_recover_time: &'static Lv,
+    /// Only Gyroshell ramps its speed up.
+    ramp_up_time: Option<&'static Lv>,
+    turn_rate_boosted: &'static Lv,
+    turn_rate: &'static Lv,
+    forward_move_speed: &'static Lv,
+    bounce_duration: &'static Lv,
+}
+
+const GYROSHELL_ROLL: RollValues = RollValues {
+    hit_radius: &PANGOLIER_GYROSHELL_V.hit_radius,
+    knockback_radius: &PANGOLIER_GYROSHELL_V.knockback_radius,
+    stun_duration: &PANGOLIER_GYROSHELL_V.stun_duration,
+    jump_recover_time: &PANGOLIER_GYROSHELL_V.jump_recover_time,
+    ramp_up_time: Some(&PANGOLIER_GYROSHELL_V.move_speed_ramp_up_time),
+    turn_rate_boosted: &PANGOLIER_GYROSHELL_V.turn_rate_boosted,
+    turn_rate: &PANGOLIER_GYROSHELL_V.turn_rate,
+    forward_move_speed: &PANGOLIER_GYROSHELL_V.forward_move_speed,
+    bounce_duration: &PANGOLIER_GYROSHELL_V.bounce_duration,
+};
+
+const ROLLUP_ROLL: RollValues = RollValues {
+    hit_radius: &PANGOLIER_ROLLUP_V.hit_radius,
+    knockback_radius: &PANGOLIER_ROLLUP_V.knockback_radius,
+    stun_duration: &PANGOLIER_ROLLUP_V.stun_duration,
+    jump_recover_time: &PANGOLIER_ROLLUP_V.jump_recover_time,
+    ramp_up_time: None,
+    turn_rate_boosted: &PANGOLIER_ROLLUP_V.turn_rate_boosted,
+    turn_rate: &PANGOLIER_ROLLUP_V.turn_rate,
+    forward_move_speed: &PANGOLIER_ROLLUP_V.forward_move_speed,
+    bounce_duration: &PANGOLIER_ROLLUP_V.bounce_duration,
 };
 
 const MAX_PANGOLIER_SWASH: usize = 16;
@@ -193,8 +231,8 @@ impl World {
                 facing_towards(from, dash_target)
             }
         });
-        let d = &PANGOLIER_SWASHBUCKLE;
-        let strikes = self.ab_int(u, d, "strikes", lvl).clamp(1, 10) as u8;
+        let d = &PANGOLIER_SWASHBUCKLE_V;
+        let strikes = self.lv_int(u, &d.strikes, lvl).clamp(1, 10) as u8;
         if self.is_pangolier_rolling(u) {
             self.end_gyroshell(u);
         }
@@ -222,10 +260,9 @@ impl World {
             next_strike_ticks: 0,
         });
         self.forget_walk(u);
-        Some(CooldownAdjust::Set(self.ab_ticks(
+        Some(CooldownAdjust::Set(self.lv_ticks(
             u,
-            d,
-            "AbilityCooldown",
+            &d.ability_cooldown,
             lvl,
         )))
     }
@@ -234,17 +271,17 @@ impl World {
         let Some(origin) = self.pos(caster) else {
             return;
         };
-        let d = &PANGOLIER_SWASHBUCKLE;
-        let range = self.ab_int(caster, d, "range", lvl);
-        let radius = self.widened_of(caster, self.ab_int(caster, d, "start_radius", lvl));
-        let base_dmg = self.ab_int(caster, d, "damage", lvl);
-        let atk_pct = self.ab_int(caster, d, "attack_damage", lvl);
+        let d = &PANGOLIER_SWASHBUCKLE_V;
+        let range = self.lv_int(caster, &d.range, lvl);
+        let radius = self.widened_of(caster, self.lv_int(caster, &d.start_radius, lvl));
+        let base_dmg = self.lv_int(caster, &d.damage, lvl);
+        let atk_pct = self.lv_int(caster, &d.attack_damage, lvl);
         let hero_atk = self.stats.get(caster).map_or(0, |s| s.damage);
         let slash_dmg = (base_dmg + (hero_atk * atk_pct) / 100).max(1);
-        let slow_dur = self.ab_ticks(caster, d, "slow_duration", lvl);
-        let slow_pct = self.ab_int(caster, d, "slow_percent", lvl).abs();
+        let slow_dur = self.lv_ticks(caster, &d.slow_duration, lvl);
+        let slow_pct = self.lv_int(caster, &d.slow_percent, lvl).abs();
         let end = point_ahead(origin, dir, Fixed::from_int(range));
-        let potency = self.ab_int(caster, d, "potency", lvl).clamp(0, 100) as u8;
+        let potency = self.lv_int(caster, &d.potency, lvl).clamp(0, 100) as u8;
         let targets = self.enemy_area_targets(caster, origin, range + radius.to_int(), true);
         for enemy in targets {
             if !self.pos(enemy).is_some_and(|point| {
@@ -290,23 +327,22 @@ impl World {
             self.end_swashbuckle(index);
         }
         let start = self.pos(u)?;
-        let d = &PANGOLIER_SHIELD_CRASH;
         let dist = if self.is_pangolier_rolled_up(u) {
             0
         } else {
-            self.ab_int(u, d, "jump_horizontal_distance", lvl)
+            self.lv_int(u, &PANGOLIER_SHIELD_CRASH_V.jump_horizontal_distance, lvl)
         };
         let dest = if dist > 0 {
             point_ahead(start, self.facing_of(u), Fixed::from_int(dist))
         } else {
             start
         };
-        let dur_key = if self.is_pangolier_rolling(u) {
-            "jump_duration_gyroshell"
+        let jump_duration = if self.is_pangolier_rolling(u) {
+            &PANGOLIER_SHIELD_CRASH_V.jump_duration_gyroshell
         } else {
-            "jump_duration"
+            &PANGOLIER_SHIELD_CRASH_V.jump_duration
         };
-        let total = self.ab_ticks(u, d, dur_key, lvl).max(1) as u16;
+        let total = self.lv_ticks(u, jump_duration, lvl).max(1) as u16;
         if let Some(index) = self.pangolier.hops.iter().position(|hop| hop.caster == u) {
             self.cancel_shield_crash(index);
         }
@@ -338,10 +374,9 @@ impl World {
         self.push.remove(u);
         self.forget_walk(u);
         self.refresh_stats_of(u);
-        Some(CooldownAdjust::Set(self.ab_ticks(
+        Some(CooldownAdjust::Set(self.lv_ticks(
             u,
-            d,
-            "AbilityCooldown",
+            &PANGOLIER_SHIELD_CRASH_V.ability_cooldown,
             lvl,
         )))
     }
@@ -369,12 +404,12 @@ impl World {
         }
         self.refresh_stats_of(u);
         let landing = self.land_forced_move(u, hop.dest);
-        let d = &PANGOLIER_SHIELD_CRASH;
-        let radius = self.ab_int(u, d, "radius", hop.lvl);
-        let dmg = self.ab_int(u, d, "damage", hop.lvl);
-        let base_shield = self.ab_int(u, d, "base_shield", hop.lvl);
-        let hero_shield = self.ab_int(u, d, "hero_shield", hop.lvl);
-        let dur = self.ab_ticks(u, d, "duration", hop.lvl);
+        let d = &PANGOLIER_SHIELD_CRASH_V;
+        let radius = self.lv_int(u, &d.radius, hop.lvl);
+        let dmg = self.lv_int(u, &d.damage, hop.lvl);
+        let base_shield = self.lv_int(u, &d.base_shield, hop.lvl);
+        let hero_shield = self.lv_int(u, &d.hero_shield, hop.lvl);
+        let dur = self.lv_ticks(u, &d.duration, hop.lvl);
         let amp = self.outgoing_spell_amp_bp(Some(u), Dk::Physical);
         let enemies = self.enemy_area_targets(u, landing, radius, true);
         let mut hero_hits = 0i32;
@@ -396,7 +431,7 @@ impl World {
         }
         if self.has_scepter(u) {
             let swash_lvl = usize::from(self.carried_level(u, Ab::SWASHBUCKLE).max(1) - 1);
-            let out_pct = self.ab_int(u, d, "scepter_damage_outgoing_tooltip", hop.lvl);
+            let out_pct = self.lv_int(u, &d.scepter_damage_outgoing_tooltip, hop.lvl);
             let scale_bp = ((out_pct.clamp(1, 200) as u32) * 100) as u16;
             let base_facing = self.facing_of(u);
             for q in 0..4u16 {
@@ -448,8 +483,8 @@ impl World {
             return;
         }
         let idx = usize::from(lvl - 1);
-        let d = &PANGOLIER_LUCKY_SHOT;
-        let chance = self.ab_int(by, d, "chance_pct", idx).clamp(0, 100) as u8;
+        let d = &PANGOLIER_LUCKY_SHOT_V;
+        let chance = self.lv_int(by, &d.chance_pct, idx).clamp(0, 100) as u8;
         let odds = self.fortune_proc_odds(by, on, Odds::percent(chance));
         let rng = &self.rng;
         let bank = self.prd.get_or_insert_with(by, Default::default);
@@ -459,9 +494,9 @@ impl World {
         if !prd.roll(odds) {
             return;
         }
-        let dur = self.ab_ticks(by, d, "duration", idx);
-        let armor = self.ab_int(by, d, "armor", idx);
-        let attack_slow = self.ab_int(by, d, "attack_slow", idx).abs();
+        let dur = self.lv_ticks(by, &d.duration, idx);
+        let armor = self.lv_int(by, &d.armor, idx);
+        let attack_slow = self.lv_int(by, &d.attack_slow, idx).abs();
         let debuff = Mk::StatMod {
             effect: Ef::LUCKY_SHOT,
             dispel: CoreDispel::Basic,
@@ -482,9 +517,9 @@ impl World {
         if self.is_pangolier_rolled_up(u) {
             return false;
         }
-        let d = &PANGOLIER_ROLLUP;
-        let dur = self.ab_ticks(u, d, "duration", 0).max(1) as u16;
-        let mr = self.ab_int(u, d, "magic_resistance", 0);
+        let d = &PANGOLIER_ROLLUP_V;
+        let dur = self.lv_ticks(u, &d.duration, 0).max(1) as u16;
+        let mr = self.lv_int(u, &d.magic_resistance, 0);
         if self.pangolier.rollups.len() >= MAX_PANGOLIER_ROLLUPS {
             self.end_rollup(self.pangolier.rollups[0].caster);
         }
@@ -561,7 +596,7 @@ impl World {
             h.kind.effect_id() == Ef::ROLLUP
         });
         if let Some(roll) = self.pangolier.rolls.iter().find(|roll| roll.caster == u) {
-            let mr = self.ab_int(u, &PANGOLIER_GYROSHELL, "magic_resistance", roll.lvl);
+            let mr = self.lv_int(u, &PANGOLIER_GYROSHELL_V.magic_resistance, roll.lvl);
             self.apply_ability_mod(
                 u,
                 Self::gyroshell_mod(mr),
@@ -590,10 +625,10 @@ impl World {
 
     /// R — Rolling Thunder: basic dispel, debuff immunity, and steerable knockback/stun roll.
     pub(crate) fn cast_gyroshell(&mut self, u: Entity, lvl: usize) -> Option<CooldownAdjust> {
-        let d = &PANGOLIER_GYROSHELL;
+        let d = &PANGOLIER_GYROSHELL_V;
         self.dispel(u, Dispel::Debuffs, DispelPower::Basic);
-        let dur = self.ab_ticks(u, d, "duration", lvl).max(1) as u16;
-        let mr = self.ab_int(u, d, "magic_resistance", lvl);
+        let dur = self.lv_ticks(u, &d.duration, lvl).max(1) as u16;
+        let mr = self.lv_int(u, &d.magic_resistance, lvl);
         let facing = self.facing_of(u);
         if self.is_pangolier_rolling(u) {
             self.end_gyroshell(u);
@@ -618,10 +653,9 @@ impl World {
         );
         self.forget_walk(u);
         self.refresh_stats_of(u);
-        Some(CooldownAdjust::Set(self.ab_ticks(
+        Some(CooldownAdjust::Set(self.lv_ticks(
             u,
-            d,
-            "AbilityCooldown",
+            &d.ability_cooldown,
             lvl,
         )))
     }
@@ -663,7 +697,7 @@ impl World {
         if !self.tick.is_multiple_of(6) {
             return;
         }
-        let d = &PANGOLIER_FORTUNE_FAVORS_THE_BOLD;
+        let d = &PANGOLIER_FORTUNE_FAVORS_THE_BOLD_V;
         let bearers: Vec<(Entity, Vec2, i32)> = self
             .seats
             .iter()
@@ -677,7 +711,7 @@ impl World {
                     return None;
                 }
                 let pos = self.pos(u)?;
-                let radius = self.ab_int(u, d, "aura_radius", 0);
+                let radius = self.lv_int(u, &d.aura_radius, 0);
                 Some((u, pos, radius))
             })
             .collect();
@@ -708,8 +742,8 @@ impl World {
         {
             return odds;
         }
-        let data = &PANGOLIER_FORTUNE_FAVORS_THE_BOLD;
-        let radius = self.widened_of(on, self.ab_int(on, data, "aura_radius", 0));
+        let data = &PANGOLIER_FORTUNE_FAVORS_THE_BOLD_V;
+        let radius = self.widened_of(on, self.lv_int(on, &data.aura_radius, 0));
         let hull = self.hull.get(by).map_or(Fixed::ZERO, |hull| hull.bound);
         if !self
             .pos(by)
@@ -718,7 +752,7 @@ impl World {
         {
             return odds;
         }
-        let chance = self.ab_int(on, data, "chance_reduce", 0);
+        let chance = self.lv_int(on, &data.chance_reduce, 0);
         Odds::parts((u64::from(odds.get()) * (100 + chance).clamp(0, 100) as u64 / 100) as u32)
     }
 
@@ -753,7 +787,7 @@ impl World {
         if self.pangolier.swashbuckles.is_empty() {
             return;
         }
-        let d = &PANGOLIER_SWASHBUCKLE;
+        let d = &PANGOLIER_SWASHBUCKLE_V;
         let mut i = 0;
         while i < self.pangolier.swashbuckles.len() {
             let s = self.pangolier.swashbuckles[i];
@@ -767,7 +801,7 @@ impl World {
                 continue;
             }
             if s.dashing {
-                let speed = self.ab_int(s.caster, d, "dash_speed", s.lvl).max(1);
+                let speed = self.lv_int(s.caster, &d.dash_speed, s.lvl).max(1);
                 let step = Fixed::from_ratio(speed, r::TICKS_PER_SECOND as i32);
                 let cur = self.pos(s.caster).unwrap_or(s.dash_target);
                 let next = move_towards(cur, s.dash_target, step);
@@ -789,7 +823,7 @@ impl World {
                 continue;
             }
             self.fire_swashbuckle_slash(s.caster, s.lvl, s.slash_dir, r::NOMINAL_BP as u16);
-            let interval = self.ab_ticks(s.caster, d, "attack_interval", s.lvl).max(1) as u16;
+            let interval = self.lv_ticks(s.caster, &d.attack_interval, s.lvl).max(1) as u16;
             self.pangolier.swashbuckles[i].strikes_left = s.strikes_left.saturating_sub(1);
             self.pangolier.swashbuckles[i].next_strike_ticks = interval;
             if self.pangolier.swashbuckles[i].strikes_left == 0 {
@@ -854,7 +888,7 @@ impl World {
         } else {
             facing_towards(from, at)
         };
-        let duration = self.ab_ticks(caster, &PANGOLIER_ROLLUP, "rollup_bounce_duration", 0);
+        let duration = self.lv_ticks(caster, &PANGOLIER_ROLLUP_V.rollup_bounce_duration, 0);
         let state = &mut self.pangolier.rollups[index];
         state.rolling = Some(RollMotion::new(facing));
         state.roll_ticks = duration.max(1) as u16;
@@ -890,7 +924,7 @@ impl World {
         let Some(mut motion) = self.pangolier.rollups[index].rolling else {
             return;
         };
-        self.advance_roll(caster, Ab::ROLLUP, &PANGOLIER_ROLLUP, 0, &mut motion);
+        self.advance_roll(caster, Ab::ROLLUP, &ROLLUP_ROLL, 0, &mut motion);
         let state = &mut self.pangolier.rollups[index];
         state.roll_ticks = state.roll_ticks.saturating_sub(1);
         state.rolling = (state.roll_ticks > 0).then_some(motion);
@@ -905,12 +939,12 @@ impl World {
         &mut self,
         caster: Entity,
         ability: Ab,
-        data: &AbilityData,
+        values: &RollValues,
         lvl: usize,
         pos: Vec2,
     ) {
-        let radius = self.ab_int(caster, data, "hit_radius", lvl);
-        let knockback = self.ab_int(caster, data, "knockback_radius", lvl);
+        let radius = self.lv_int(caster, values.hit_radius, lvl);
+        let knockback = self.lv_int(caster, values.knockback_radius, lvl);
         let roll_level = self
             .carried_level(caster, Ab::GYROSHELL)
             .max(self.carried_level(caster, Ab::GYROSHELL_STOP));
@@ -919,7 +953,7 @@ impl World {
         } else {
             lvl
         };
-        let stun_ticks = self.ab_ticks(caster, data, "stun_duration", stun_level);
+        let stun_ticks = self.lv_ticks(caster, values.stun_duration, stun_level);
         let damage = self.roll_collision_damage(caster, roll_level, ability == Ab::GYROSHELL);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
         for victim in self.enemy_area_targets(caster, pos, radius, true) {
@@ -945,7 +979,7 @@ impl World {
             if self.is_debuff_immune(victim) {
                 continue;
             }
-            let knockback_ticks = self.ab_ticks(caster, data, "jump_recover_time", lvl).max(1);
+            let knockback_ticks = self.lv_ticks(caster, values.jump_recover_time, lvl).max(1);
             self.push_unit_away(caster, victim, ability, pos, knockback, knockback_ticks);
         }
     }
@@ -954,20 +988,20 @@ impl World {
         let Some(level) = roll_level.checked_sub(1).map(usize::from) else {
             return 0;
         };
-        let data = &PANGOLIER_GYROSHELL;
-        let base = self.ab_int(caster, data, "AbilityDamage", level);
+        let data = &PANGOLIER_GYROSHELL_V;
+        let base = self.lv_int(caster, &data.ability_damage, level);
         if !include_attack {
             return base;
         }
         let attack = self.stats.get(caster).map_or(0, |stats| stats.damage);
-        base + attack * self.ab_int(caster, data, "damage_pct", level) / 100
+        base + attack * self.lv_int(caster, &data.damage_pct, level) / 100
     }
 
     fn advance_roll(
         &mut self,
         caster: Entity,
         ability: Ab,
-        data: &AbilityData,
+        values: &RollValues,
         lvl: usize,
         motion: &mut RollMotion,
     ) {
@@ -976,28 +1010,25 @@ impl World {
             self.advance_roll_bounce(caster, motion);
             return;
         }
-        let ramp = if ability == Ab::GYROSHELL {
-            self.ab_ticks(caster, data, "move_speed_ramp_up_time", lvl)
-                .max(1) as u16
-        } else {
-            1
-        };
+        let ramp = values.ramp_up_time.map_or(1, |ramp_up_time| {
+            self.lv_ticks(caster, ramp_up_time, lvl).max(1) as u16
+        });
         motion.ramp_ticks = motion.ramp_ticks.saturating_add(1).min(ramp);
         let boosted = motion.ramp_ticks < ramp;
         if let Some(aim) = self
             .roll_steering_target(caster, ability)
             .filter(|&aim| aim != at)
         {
-            let key = if boosted {
-                "turn_rate_boosted"
+            let turn_rate = if boosted {
+                values.turn_rate_boosted
             } else {
-                "turn_rate"
+                values.turn_rate
             };
-            let rate = self.ab_int(caster, data, key, lvl).max(1);
+            let rate = self.lv_int(caster, turn_rate, lvl).max(1);
             let brads = ((rate * 65_536) / (360 * r::TICKS_PER_SECOND as i32)).max(1) as u16;
             motion.facing = turn_towards(motion.facing, facing_towards(at, aim), brads);
         }
-        let speed = self.ab_int(caster, data, "forward_move_speed", lvl).max(1);
+        let speed = self.lv_int(caster, values.forward_move_speed, lvl).max(1);
         let step = Fixed::from_ratio(
             speed * i32::from(motion.ramp_ticks),
             r::TICKS_PER_SECOND as i32 * i32::from(ramp),
@@ -1008,12 +1039,12 @@ impl World {
                 transform.pos = next;
                 transform.facing = motion.facing;
             }
-            let radius = self.ab_int(caster, data, "hit_radius", lvl);
+            let radius = self.lv_int(caster, values.hit_radius, lvl);
             self.fell_trees_along(at, next, radius, caster);
-            self.apply_roll_hits(caster, ability, data, lvl, next);
+            self.apply_roll_hits(caster, ability, values, lvl, next);
         } else {
             motion.bounce = Some(self.roll_bounce_direction(caster, at, next, motion.facing));
-            motion.bounce_ticks = self.ab_ticks(caster, data, "bounce_duration", lvl).max(1) as u16;
+            motion.bounce_ticks = self.lv_ticks(caster, values.bounce_duration, lvl).max(1) as u16;
         }
     }
 
@@ -1088,13 +1119,7 @@ impl World {
             }
             let (lvl, mut motion) = (roll.lvl, roll.motion);
             if !self.pangolier_has_hop(caster) && !self.is_out_of_world(caster) {
-                self.advance_roll(
-                    caster,
-                    Ab::GYROSHELL,
-                    &PANGOLIER_GYROSHELL,
-                    lvl,
-                    &mut motion,
-                );
+                self.advance_roll(caster, Ab::GYROSHELL, &GYROSHELL_ROLL, lvl, &mut motion);
                 self.pangolier.rolls[index].motion = motion;
             }
         }

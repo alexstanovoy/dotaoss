@@ -12,6 +12,7 @@ use super::numbers::{
     HEX_COOLDOWN, HEX_MANA, HEX_RANGE, LION_TURN_RATE_BRADS, MANA_DRAIN_CAST_POINT_MS,
     MANA_DRAIN_CHANNEL_TICKS, MANA_DRAIN_COOLDOWN, MANA_DRAIN_MANA, MANA_DRAIN_RANGE,
 };
+use crate::CastRange;
 use crate::ability::BARE_ABILITY;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
@@ -119,7 +120,10 @@ pub const EARTH_SPIKE: AbilityDef = AbilityDef {
     block: BlockTiming::Never,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
     ..BARE_ABILITY
-};
+}
+.with_cast_range(CastRange::Value(
+    &super::data::LION_IMPALE_V.ability_cast_range,
+));
 
 pub const HEX: AbilityDef = AbilityDef {
     id: AbilityId::HEX,
@@ -137,7 +141,8 @@ pub const HEX: AbilityDef = AbilityDef {
     block: BlockTiming::Cast,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
     ..BARE_ABILITY
-};
+}
+.with_cast_range(CastRange::EddaLevels(super::data::LION_VOODOO.cast_range));
 
 pub const MANA_DRAIN: AbilityDef = AbilityDef {
     id: AbilityId::MANA_DRAIN,

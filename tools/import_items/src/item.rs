@@ -351,6 +351,7 @@ pub fn read(key: &str, block: &Kv) -> Result<Item, String> {
     } else {
         Vec::new()
     };
+    let (target_team, target_types, target_flags) = targeting(block).map_err(fail)?;
     Ok(Item {
         key: key.to_owned(),
         cost: whole("ItemCost", 0)?,
@@ -386,23 +387,39 @@ pub fn read(key: &str, block: &Kv) -> Result<Item, String> {
         aoe: marked(block, AOE_FLAG).map_err(fail)?,
         potency: marked(block, POTENCY_FLAG).map_err(fail)?,
         shared_cooldown: text("AbilitySharedCooldown")?.map(str::to_owned),
-        target_team: text("AbilityUnitTargetTeam")?
-            .map(ability::team)
-            .transpose()
-            .map_err(|e| fail(format!("AbilityUnitTargetTeam: {e}")))?,
-        target_types: ability::flags(
-            text("AbilityUnitTargetType")?.unwrap_or(""),
-            "DOTA_UNIT_TARGET_",
-            &ability::TARGET_TYPES,
-        )
-        .map_err(|e| fail(format!("AbilityUnitTargetType: {e}")))?,
-        target_flags: ability::flags(
-            text("AbilityUnitTargetFlags")?.unwrap_or(""),
-            "DOTA_UNIT_TARGET_FLAG_",
-            &ability::TARGET_FLAGS,
-        )
-        .map_err(|e| fail(format!("AbilityUnitTargetFlags: {e}")))?,
+        target_team,
+        target_types,
+        target_flags,
     })
+}
+
+/// An item's aim: its `AbilityUnitTargetTeam`, `AbilityUnitTargetType` and
+/// `AbilityUnitTargetFlags`, each prefix dropped and each flag known.
+type Targeting = (Option<&'static str>, Vec<&'static str>, Vec<&'static str>);
+
+fn targeting(block: &Kv) -> Result<Targeting, String> {
+    let text = |name: &str| match block.get(name) {
+        None => Ok(""),
+        Some(Kv::Text(text)) => Ok(text.trim()),
+        Some(Kv::Block(_)) => Err(format!("{name} is a block")),
+    };
+    let team = match text("AbilityUnitTargetTeam")? {
+        "" => None,
+        team => Some(ability::team(team).map_err(|e| format!("AbilityUnitTargetTeam: {e}"))?),
+    };
+    let types = ability::flags(
+        text("AbilityUnitTargetType")?,
+        "DOTA_UNIT_TARGET_",
+        &ability::TARGET_TYPES,
+    )
+    .map_err(|e| format!("AbilityUnitTargetType: {e}"))?;
+    let flags = ability::flags(
+        text("AbilityUnitTargetFlags")?,
+        "DOTA_UNIT_TARGET_FLAG_",
+        &ability::TARGET_FLAGS,
+    )
+    .map_err(|e| format!("AbilityUnitTargetFlags: {e}"))?;
+    Ok((team, types, flags))
 }
 
 /// The flags of an `AbilityBehavior`, each one known.

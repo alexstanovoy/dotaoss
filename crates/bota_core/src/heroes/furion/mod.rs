@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, dispellable_debuff};
 use crate::hero_data::{ability_from_data, unit_from_hero_data};
 use crate::heroes::HeroEntry;
@@ -40,7 +41,8 @@ pub const TREANT_UNIT: UnitDef = UnitDef {
     ..BARE_UNIT
 };
 
-pub const SPROUT: AbilityDef = ability_from_data(AbilityId::SPROUT, &data::FURION_SPROUT);
+pub const SPROUT: AbilityDef = ability_from_data(AbilityId::SPROUT, &data::FURION_SPROUT)
+    .with_cast_range(CastRange::Levels(data::FURION_SPROUT.cast_range));
 
 pub const TELEPORTATION: AbilityDef =
     ability_from_data(AbilityId::TELEPORTATION, &data::FURION_TELEPORTATION);

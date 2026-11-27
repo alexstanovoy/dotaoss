@@ -1,12 +1,8 @@
 //! Windranger (`npc_dota_hero_windrunner`) abilities: Shackleshot, Powershot, Windrun,
 //! Gale Force (Shard), Focus Fire (+ Cancel), and Tailwind (innate).
 
-use bota_core::heroes::windrunner::data::{
-    WINDRUNNER_FOCUSFIRE, WINDRUNNER_GALE_FORCE, WINDRUNNER_POWERSHOT, WINDRUNNER_SHACKLESHOT,
-    WINDRUNNER_TAILWIND, WINDRUNNER_WINDRUN,
-};
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, rules,
+    Dispel as CoreDispel, Lv, ModFlags, ModifierKind as Mk, StatDelta, kind_def, rules,
     segment_distance_squared,
 };
 use bota_proto::{
@@ -16,6 +12,10 @@ use bota_proto::{
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{InstantAttackSpec, RemovalReason, TrackingPayload, TrackingProjectile, World};
+use bota_core::heroes::windrunner::data::{
+    WINDRUNNER_FOCUSFIRE_V, WINDRUNNER_GALE_FORCE_V, WINDRUNNER_POWERSHOT_V,
+    WINDRUNNER_SHACKLESHOT_V, WINDRUNNER_TAILWIND_V, WINDRUNNER_WINDRUN_V,
+};
 
 const MAX_SHACKLE_ORIGINS: usize = 64;
 const MAX_POWERSHOT_ARROWS: usize = 32;
@@ -149,7 +149,7 @@ impl World {
         {
             return false;
         }
-        let speed = self.ab_int(caster, &WINDRUNNER_SHACKLESHOT, "arrow_speed", lvl);
+        let speed = self.lv_int(caster, &WINDRUNNER_SHACKLESHOT_V.arrow_speed, lvl);
         let missile = self.spawn_spell_projectile(
             caster,
             uc.target,
@@ -283,7 +283,7 @@ impl World {
             .get(caster)
             .map_or(bota_proto::Angle::default(), |t| t.facing);
         let (dx, dy, _) = unit_dir_milli(entry.origin, target_pos, fallback);
-        let distance = self.ab_int(caster, &WINDRUNNER_SHACKLESHOT, "shackle_distance", level);
+        let distance = self.lv_int(caster, &WINDRUNNER_SHACKLESHOT_V.shackle_distance, level);
         let secondary =
             self.find_shackle_unit(caster, source_team, target, target_pos, (dx, dy), distance);
         let (modifier, duration) =
@@ -296,11 +296,11 @@ impl World {
                         delta: StatDelta::ZERO,
                         flags: ModFlags::STUNNED,
                     },
-                    self.ab_ticks(caster, &WINDRUNNER_SHACKLESHOT, "stun_duration", level),
+                    self.lv_ticks(caster, &WINDRUNNER_SHACKLESHOT_V.stun_duration, level),
                 )
             } else {
                 let duration =
-                    self.ab_ticks(caster, &WINDRUNNER_SHACKLESHOT, "fail_stun_duration", level);
+                    self.lv_ticks(caster, &WINDRUNNER_SHACKLESHOT_V.fail_stun_duration, level);
                 if duration == 0 {
                     return;
                 }
@@ -460,11 +460,12 @@ impl World {
             / i64::from(channel.max_ticks.max(1)))
         .clamp(1, nominal);
         let scale = |value: i64| value * charge / nominal;
-        let int = |key| self.ab_int(caster, &WINDRUNNER_POWERSHOT, key, level);
-        let ticks = |key| self.ab_ticks(caster, &WINDRUNNER_POWERSHOT, key, level);
-        let aoe = |key| self.ab_aoe(caster, &WINDRUNNER_POWERSHOT, key, level);
-        let min_execute = int("min_execute_threshold");
-        let max_execute = int("max_execute_threshold");
+        let shot = &WINDRUNNER_POWERSHOT_V;
+        let int = |value: &Lv| self.lv_int(caster, value, level);
+        let ticks = |value: &Lv| self.lv_ticks(caster, value, level);
+        let aoe = |value: &Lv| self.lv_aoe(caster, value, level);
+        let min_execute = int(&shot.min_execute_threshold);
+        let max_execute = int(&shot.max_execute_threshold);
         let execute_pct = if max_execute > 0 {
             min_execute + scale(i64::from(max_execute - min_execute)) as i32
         } else {
@@ -478,16 +479,16 @@ impl World {
             dir_x_milli,
             dir_y_milli,
             traveled: 0,
-            max_range: int("arrow_range"),
-            speed: int("arrow_speed"),
-            width: aoe("arrow_width"),
-            tree_width: aoe("tree_width"),
-            vision_radius: aoe("vision_radius"),
-            vision_ticks: ticks("vision_duration").min(u32::from(u16::MAX)) as u16,
-            base_damage: scale(i64::from(int("powershot_damage"))) as i32,
-            damage_reduction_pct: int("damage_reduction").clamp(0, 100),
-            slow_pct: int("slow") as i16,
-            slow_ticks: scale(i64::from(ticks("slow_duration"))) as u32,
+            max_range: int(&shot.arrow_range),
+            speed: int(&shot.arrow_speed),
+            width: aoe(&shot.arrow_width),
+            tree_width: aoe(&shot.tree_width),
+            vision_radius: aoe(&shot.vision_radius),
+            vision_ticks: ticks(&shot.vision_duration).min(u32::from(u16::MAX)) as u16,
+            base_damage: scale(i64::from(int(&shot.powershot_damage))) as i32,
+            damage_reduction_pct: int(&shot.damage_reduction).clamp(0, 100),
+            slow_pct: int(&shot.slow) as i16,
+            slow_ticks: scale(i64::from(ticks(&shot.slow_duration))) as u32,
             execute_pct,
             amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             hits: 0,
@@ -500,11 +501,10 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let ms_pct = self.ab_int(caster, &WINDRUNNER_WINDRUN, "movespeed_bonus_pct", lvl) as i16;
-        let evasion = self.ab_int(caster, &WINDRUNNER_WINDRUN, "evasion_pct_tooltip", lvl) as i16;
-        let undispellable =
-            self.ab_int(caster, &WINDRUNNER_WINDRUN, "cannot_be_dispelled", lvl) > 0;
-        let dur = self.ab_ticks(caster, &WINDRUNNER_WINDRUN, "AbilityDuration", lvl);
+        let ms_pct = self.lv_int(caster, &WINDRUNNER_WINDRUN_V.movespeed_bonus_pct, lvl) as i16;
+        let evasion = self.lv_int(caster, &WINDRUNNER_WINDRUN_V.evasion_pct_tooltip, lvl) as i16;
+        let undispellable = self.lv_int(caster, &WINDRUNNER_WINDRUN_V.cannot_be_dispelled, lvl) > 0;
+        let dur = self.lv_ticks(caster, &WINDRUNNER_WINDRUN_V.ability_duration, lvl);
         self.apply_ability_mod(
             caster,
             Mk::StatMod {
@@ -545,11 +545,11 @@ impl World {
             .get(caster)
             .map_or(bota_proto::Angle { brads: 0 }, |t| t.facing);
         let (dir_x_milli, dir_y_milli, _) = unit_dir_milli(origin, center, fallback);
-        let radius = self.ab_aoe(caster, &WINDRUNNER_GALE_FORCE, "radius", lvl);
-        let wind_strength = self.ab_int(caster, &WINDRUNNER_GALE_FORCE, "wind_strength", lvl);
+        let radius = self.lv_aoe(caster, &WINDRUNNER_GALE_FORCE_V.radius, lvl);
+        let wind_strength = self.lv_int(caster, &WINDRUNNER_GALE_FORCE_V.wind_strength, lvl);
         let push_per_tick = (wind_strength / rules::TICKS_PER_SECOND as i32).max(1);
         let ticks_left = self
-            .ab_ticks(caster, &WINDRUNNER_GALE_FORCE, "duration", lvl)
+            .lv_ticks(caster, &WINDRUNNER_GALE_FORCE_V.duration, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
         if self.windrunner.gale_zones.len() >= MAX_GALE_ZONES {
             self.windrunner.gale_zones.remove(0);
@@ -575,7 +575,7 @@ impl World {
         if !self.hostile(caster, uc.target) {
             return false;
         }
-        let dur = self.ab_ticks(caster, &WINDRUNNER_FOCUSFIRE, "AbilityDuration", lvl);
+        let dur = self.lv_ticks(caster, &WINDRUNNER_FOCUSFIRE_V.ability_duration, lvl);
         self.apply_ability_mod(
             caster,
             Mk::StatMod {
@@ -633,9 +633,9 @@ impl World {
         {
             return;
         }
-        let ms_bonus = self.ab_int(caster, &WINDRUNNER_TAILWIND, "movespeed_bonus", 0) as i16;
-        let dur = self.ab_ticks(caster, &WINDRUNNER_TAILWIND, "duration", 0);
-        let undispellable = self.ab_int(caster, &WINDRUNNER_TAILWIND, "undispellable", 0) > 0;
+        let ms_bonus = self.lv_int(caster, &WINDRUNNER_TAILWIND_V.movespeed_bonus, 0) as i16;
+        let dur = self.lv_ticks(caster, &WINDRUNNER_TAILWIND_V.duration, 0);
+        let undispellable = self.lv_int(caster, &WINDRUNNER_TAILWIND_V.undispellable, 0) > 0;
         let dispel = if undispellable {
             CoreDispel::No
         } else {
@@ -683,7 +683,7 @@ impl World {
     /// Hook from `strike.rs` when an attack lands: Scepter Tailwind grants a stack on attack.
     pub(crate) fn on_attack_landed_windrunner(&mut self, attacker: Entity) {
         if self.carried_level(attacker, Ab::TAILWIND) > 0
-            && self.ab_int(attacker, &WINDRUNNER_TAILWIND, "applies_on_attack", 0) > 0
+            && self.lv_int(attacker, &WINDRUNNER_TAILWIND_V.applies_on_attack, 0) > 0
         {
             self.grant_tailwind_stack(attacker);
         }
@@ -706,10 +706,9 @@ impl World {
         });
         for (caster, lvl) in ended {
             self.remove_focus_fire_effect(caster, RemovalReason::Teardown);
-            let cd_red = self.ab_ticks(
+            let cd_red = self.lv_ticks(
                 caster,
-                &WINDRUNNER_FOCUSFIRE,
-                "cooldown_reduction_per_kill",
+                &WINDRUNNER_FOCUSFIRE_V.cooldown_reduction_per_kill,
                 lvl,
             );
             if cd_red > 0
@@ -987,11 +986,10 @@ impl World {
             {
                 let lvl = usize::from(ff.level);
                 let bonus_as =
-                    self.ab_int(ff.caster, &WINDRUNNER_FOCUSFIRE, "bonus_attack_speed", lvl);
-                let dmg_red = self.ab_int(
+                    self.lv_int(ff.caster, &WINDRUNNER_FOCUSFIRE_V.bonus_attack_speed, lvl);
+                let dmg_red = self.lv_int(
                     ff.caster,
-                    &WINDRUNNER_FOCUSFIRE,
-                    "focusfire_damage_reduction",
+                    &WINDRUNNER_FOCUSFIRE_V.focusfire_damage_reduction,
                     lvl,
                 );
                 let damage_scale_bp = ((100 + dmg_red).clamp(1, 100) * 100) as u16;

@@ -110,6 +110,19 @@ pub enum BlockTiming {
     Impact,
 }
 
+/// How far a cast reaches at each level, as its script gives it.
+#[derive(Clone, Copy, Debug)]
+pub enum CastRange {
+    /// Reaches as far as [`AbilityDef::range`] and the upgrades the caster holds say.
+    Base,
+    /// The list, the last level held past its end.
+    Levels(&'static [i32]),
+    /// The list read with Edda's half-step at its extra level.
+    EddaLevels(&'static [i32]),
+    /// A typed value with the caster's bonuses.
+    Value(&'static crate::Lv),
+}
+
 /// One entry of the ability list.
 #[derive(Clone, Copy, Debug)]
 pub struct AbilityDef {
@@ -155,6 +168,8 @@ pub struct AbilityDef {
     pub cooldown_ms: &'static [crate::Ms],
     /// How far it reaches, in world units. Zero for one that reaches nowhere.
     pub range: i32,
+    /// How far a cast reaches at each level, where the script says so.
+    pub cast_range: CastRange,
     /// Milliseconds of cast point. Zero: the effect lands in the same tick.
     pub point: u32,
     /// Milliseconds of animation after. Zero: the body is not held.
@@ -262,6 +277,7 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     cooldown: &[],
     cooldown_ms: &[],
     range: 0,
+    cast_range: CastRange::Base,
     point: 0,
     backswing: 0,
     duration: 0,
@@ -657,6 +673,12 @@ impl AbilityDef {
     #[must_use]
     pub const fn with_range(mut self, range: i32) -> Self {
         self.range = range;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_cast_range(mut self, cast_range: CastRange) -> Self {
+        self.cast_range = cast_range;
         self
     }
 

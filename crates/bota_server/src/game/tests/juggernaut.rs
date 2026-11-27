@@ -7,6 +7,10 @@ use super::hero_harness::{
     HeroTestFixture, give_spell_block, grant_scepter, grant_shard, spawn_creep, stats_of,
 };
 use crate::game::{Entity, InstantAttackSpec, Modifier, World, wire_id};
+use bota_core::heroes::juggernaut::data::{
+    JUGGERNAUT_BLADE_DANCE_V as BLADE_DANCE_V, JUGGERNAUT_BLADEFORM_V as BLADEFORM_V,
+    JUGGERNAUT_HEALING_WARD_V as HEALING_WARD_V, JUGGERNAUT_OMNI_SLASH_V as OMNI_SLASH_V,
+};
 
 fn jugg_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::JUGGERNAUT, enemy_offset)
@@ -196,12 +200,7 @@ fn healing_ward_percentage_regen_linger_hits_to_kill_shard_and_talents() {
     );
     assert_eq!(
         f.world
-            .ab_val(
-                f.hero,
-                bota_core::heroes::juggernaut::HEALING_WARD_DATA,
-                "healing_ward_heal_amount",
-                3,
-            )
+            .lv(f.hero, &HEALING_WARD_V.healing_ward_heal_amount, 3)
             .0,
         6500 // 5.0% + 1.5% (Shard) = 6.5%
     );
@@ -245,12 +244,8 @@ fn blade_dance_prd_crit_l20_mult_l25_lifesteal_and_break() {
     learn_slot(&mut f.world, f.hero, 5);
     learn_slot(&mut f.world, f.hero, 6);
     assert_eq!(
-        f.world.ab_int(
-            f.hero,
-            bota_core::heroes::juggernaut::BLADE_DANCE_DATA,
-            "blade_dance_crit_mult",
-            3,
-        ),
+        f.world
+            .lv_int(f.hero, &BLADE_DANCE_V.blade_dance_crit_mult, 3),
         215
     );
 
@@ -374,12 +369,7 @@ fn bladeform_innate_stack_gain_agi_and_ms_scaling_damage_linger_and_l10_talent()
     // L10 left talent (slot 0: -1s Bladeform Stack Gain Time -> 1.0s = 30 ticks per stack).
     learn_slot(&mut f.world, f.hero, 0);
     assert_eq!(
-        f.world.ab_ticks(
-            f.hero,
-            bota_core::heroes::juggernaut::BLADEFORM_DATA,
-            "stack_gain_time",
-            0,
-        ),
+        f.world.lv_ticks(f.hero, &BLADEFORM_V.stack_gain_time, 0),
         30
     );
 }
@@ -460,15 +450,7 @@ fn omnislash_invulnerability_dispel_jumps_early_end_linkens_and_l25_duration_tal
 
     // L25 right talent (slot 7: +1.0s Omnislash Duration: 3.5s -> 4.5s = 135 ticks).
     learn_slot(&mut f.world, f.hero, 7);
-    assert_eq!(
-        f.world.ab_ticks(
-            f.hero,
-            bota_core::heroes::juggernaut::OMNI_SLASH_DATA,
-            "duration",
-            2,
-        ),
-        135
-    );
+    assert_eq!(f.world.lv_ticks(f.hero, &OMNI_SLASH_V.duration, 2), 135);
 }
 
 #[test]

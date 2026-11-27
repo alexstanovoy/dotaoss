@@ -1,13 +1,10 @@
 //! Snapfire (`npc_dota_hero_snapfire`) abilities: Scatterblast, Firesnap Cookie, Lil' Shredder,
 //! Gobble Up / Spit Out (Scepter), Mortimer Kisses, and Boomstick (innate).
 
-use bota_core::heroes::snapfire::{
-    BOOMSTICK_DATA, FIRESNAP_COOKIE_DATA, GOBBLE_UP_DATA, LIL_SHREDDER_DATA, MORTIMER_KISSES_DATA,
-    SCATTERBLAST_DATA, SPIT_CREEP_DATA,
-};
+use bota_core::heroes::snapfire::{MORTIMER_KISSES_DATA, SCATTERBLAST_DATA};
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
-    isqrt64, move_towards, point_ahead, rules,
+    Dispel as CoreDispel, Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
+    facing_towards, isqrt64, move_towards, point_ahead, rules,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -19,6 +16,31 @@ use crate::game::{
     CookieHop, CooldownAdjust, GobbleBelly, GroundZone, HitEffect, LilShredderState,
     MAX_COOKIE_HOPS, MAX_GOBBLES, MAX_KISSES_CHANNELS, MAX_MAGMA_GLOBS, MAX_SHREDDERS, MagmaGlob,
     MortimerChannel, RemovalReason, World,
+};
+use bota_core::heroes::snapfire::data::{
+    SNAPFIRE_BOOMSTICK_V as BOOMSTICK_V, SNAPFIRE_FIRESNAP_COOKIE_V as FIRESNAP_COOKIE_V,
+    SNAPFIRE_GOBBLE_UP_V as GOBBLE_UP_V, SNAPFIRE_LIL_SHREDDER_V as LIL_SHREDDER_V,
+    SNAPFIRE_MORTIMER_KISSES_V as MORTIMER_KISSES_V, SNAPFIRE_SCATTERBLAST_V as SCATTERBLAST_V,
+    SNAPFIRE_SPIT_CREEP_V as SPIT_CREEP_V,
+};
+
+/// The values a magma lob reads to fly: how fast it goes and how short or long a flight may be.
+struct LobTravel {
+    speed: &'static Lv,
+    min_time: &'static Lv,
+    max_time: &'static Lv,
+}
+
+const SPIT_CREEP_TRAVEL: LobTravel = LobTravel {
+    speed: &SPIT_CREEP_V.projectile_speed,
+    min_time: &SPIT_CREEP_V.min_lob_travel_time,
+    max_time: &SPIT_CREEP_V.max_lob_travel_time,
+};
+
+const MORTIMER_KISSES_TRAVEL: LobTravel = LobTravel {
+    speed: &MORTIMER_KISSES_V.projectile_speed,
+    min_time: &MORTIMER_KISSES_V.min_lob_travel_time,
+    max_time: &MORTIMER_KISSES_V.max_lob_travel_time,
 };
 
 impl World {
@@ -43,14 +65,14 @@ impl World {
         };
         let dist_raw = isqrt64((tpos - apos).length_squared());
         let min_d = i64::from(
-            rules::units(self.ab_int(attacker, BOOMSTICK_DATA, "distance_threshold_min", 0)).raw,
+            rules::units(self.lv_int(attacker, &BOOMSTICK_V.distance_threshold_min, 0)).raw,
         );
         let max_d = i64::from(
-            rules::units(self.ab_int(attacker, BOOMSTICK_DATA, "distance_threshold_max", 0)).raw,
+            rules::units(self.lv_int(attacker, &BOOMSTICK_V.distance_threshold_max, 0)).raw,
         )
         .max(min_d + 1);
-        let amp_min = i64::from(self.ab_int(attacker, BOOMSTICK_DATA, "damage_amp_min", 0));
-        let amp_max = i64::from(self.ab_int(attacker, BOOMSTICK_DATA, "damage_amp_max", 0));
+        let amp_min = i64::from(self.lv_int(attacker, &BOOMSTICK_V.damage_amp_min, 0));
+        let amp_max = i64::from(self.lv_int(attacker, &BOOMSTICK_V.damage_amp_max, 0));
         let amp_pct = if dist_raw <= min_d {
             amp_max
         } else if dist_raw >= max_d {
@@ -81,8 +103,8 @@ impl World {
             .map_or(Angle::default(), |t| t.facing);
         let dir = super::cast_helpers::unit_dir_or_facing(from, raw_to, fallback);
         let cast_range = self.reach_of(caster, SCATTERBLAST_DATA.cast_range[0]);
-        let start_r = self.ab_int(caster, SCATTERBLAST_DATA, "blast_width_initial", level);
-        let end_r = self.ab_int(caster, SCATTERBLAST_DATA, "blast_width_end", level);
+        let start_r = self.lv_int(caster, &SCATTERBLAST_V.blast_width_initial, level);
+        let end_r = self.lv_int(caster, &SCATTERBLAST_V.blast_width_end, level);
 
         let victims = self.enemies_in_cone(caster, from, dir, cast_range, start_r, end_r, true);
         self.scatterblast_targets(caster, level, from, victims);
@@ -96,28 +118,18 @@ impl World {
         from: Vec2,
         victims: Vec<Entity>,
     ) {
-        let base_dmg = self.ab_int(caster, SCATTERBLAST_DATA, "damage", level);
-        let pb_range =
-            rules::units(self.ab_int(caster, SCATTERBLAST_DATA, "point_blank_range", level));
-        let pb_dmg_pct = self.ab_int(
+        let base_dmg = self.lv_int(caster, &SCATTERBLAST_V.damage, level);
+        let pb_range = rules::units(self.lv_int(caster, &SCATTERBLAST_V.point_blank_range, level));
+        let pb_dmg_pct = self.lv_int(caster, &SCATTERBLAST_V.point_blank_dmg_bonus_pct, level);
+        let shard_pb_pct = self.lv_int(
             caster,
-            SCATTERBLAST_DATA,
-            "point_blank_dmg_bonus_pct",
+            &SCATTERBLAST_V.shard_bonus_point_blank_dmg_pct,
             level,
         );
-        let shard_pb_pct = self.ab_int(
-            caster,
-            SCATTERBLAST_DATA,
-            "shard_bonus_point_blank_dmg_pct",
-            level,
-        );
-        let shard_kb_dist =
-            self.ab_int(caster, SCATTERBLAST_DATA, "shard_knockback_distance", level);
-        let shard_kb_ticks =
-            self.ab_ticks(caster, SCATTERBLAST_DATA, "shard_knockback_duration", level);
-        let shard_stun_ticks =
-            self.ab_ticks(caster, SCATTERBLAST_DATA, "shard_stun_duration", level);
-        let talent_kb_ticks = self.ab_ticks(caster, SCATTERBLAST_DATA, "knockback_duration", level);
+        let shard_kb_dist = self.lv_int(caster, &SCATTERBLAST_V.shard_knockback_distance, level);
+        let shard_kb_ticks = self.lv_ticks(caster, &SCATTERBLAST_V.shard_knockback_duration, level);
+        let shard_stun_ticks = self.lv_ticks(caster, &SCATTERBLAST_V.shard_stun_duration, level);
+        let talent_kb_ticks = self.lv_ticks(caster, &SCATTERBLAST_V.knockback_duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         for v in victims {
             let point_blank = self.pos(v).is_some_and(|p| p.within(from, pb_range));
@@ -168,18 +180,17 @@ impl World {
         point_blank: bool,
     ) {
         let debuff_ticks = self
-            .ab_ticks(caster, SCATTERBLAST_DATA, "debuff_duration", level)
+            .lv_ticks(caster, &SCATTERBLAST_V.debuff_duration, level)
             .max(1);
         let ms_slow = self
-            .ab_int(caster, SCATTERBLAST_DATA, "movement_slow_pct", level)
+            .lv_int(caster, &SCATTERBLAST_V.movement_slow_pct, level)
             .clamp(0, 100) as i16;
         let as_slow = self
-            .ab_int(caster, SCATTERBLAST_DATA, "attack_slow_pct", level)
+            .lv_int(caster, &SCATTERBLAST_V.attack_slow_pct, level)
             .clamp(0, 500) as i16;
-        let pb_dur_pct = self.ab_int(
+        let pb_dur_pct = self.lv_int(
             caster,
-            SCATTERBLAST_DATA,
-            "point_blank_debuff_duration_pct",
+            &SCATTERBLAST_V.point_blank_debuff_duration_pct,
             level,
         );
         let slow_ticks = if point_blank {
@@ -228,19 +239,14 @@ impl World {
             .transform
             .get(jumper)
             .map_or(Angle::default(), |t| t.facing);
-        let jump_dist = self.ab_int(
-            caster,
-            FIRESNAP_COOKIE_DATA,
-            "jump_horizontal_distance",
-            level,
-        );
+        let jump_dist = self.lv_int(caster, &FIRESNAP_COOKIE_V.jump_horizontal_distance, level);
         let jump_ticks = self
-            .ab_ticks(caster, FIRESNAP_COOKIE_DATA, "jump_duration", level)
+            .lv_ticks(caster, &FIRESNAP_COOKIE_V.jump_duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let impact_radius = self.ab_int(caster, FIRESNAP_COOKIE_DATA, "impact_radius", level);
-        let impact_damage = self.ab_int(caster, FIRESNAP_COOKIE_DATA, "impact_damage", level);
+        let impact_radius = self.lv_int(caster, &FIRESNAP_COOKIE_V.impact_radius, level);
+        let impact_damage = self.lv_int(caster, &FIRESNAP_COOKIE_V.impact_damage, level);
         let stun_ticks = self
-            .ab_ticks(caster, FIRESNAP_COOKIE_DATA, "impact_stun_duration", level)
+            .lv_ticks(caster, &FIRESNAP_COOKIE_V.impact_stun_duration, level)
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
@@ -268,7 +274,7 @@ impl World {
     }
 
     fn heal_with_cookie(&mut self, caster: Entity, jumper: Entity, level: usize) {
-        let heal_amt = self.ab_int(caster, FIRESNAP_COOKIE_DATA, "target_heal", level);
+        let heal_amt = self.lv_int(caster, &FIRESNAP_COOKIE_V.target_heal, level);
         if heal_amt > 0 {
             let healed = super::restoration::heal(
                 jumper,
@@ -296,33 +302,28 @@ impl World {
             return false;
         }
         let dur = self
-            .ab_ticks(caster, LIL_SHREDDER_DATA, "AbilityDuration", level)
+            .lv_ticks(caster, &LIL_SHREDDER_V.ability_duration, level)
             .max(1);
         let attacks = self
-            .ab_int(caster, LIL_SHREDDER_DATA, "buffed_attacks", level)
+            .lv_int(caster, &LIL_SHREDDER_V.buffed_attacks, level)
             .clamp(1, 30) as u8;
-        let base_damage = self.ab_int(caster, LIL_SHREDDER_DATA, "damage", level);
-        let damage_pct = self.ab_int(caster, LIL_SHREDDER_DATA, "damage_pct", level);
+        let base_damage = self.lv_int(caster, &LIL_SHREDDER_V.damage, level);
+        let damage_pct = self.lv_int(caster, &LIL_SHREDDER_V.damage_pct, level);
         let as_bonus = self
-            .ab_int(caster, LIL_SHREDDER_DATA, "attack_speed_bonus", level)
+            .lv_int(caster, &LIL_SHREDDER_V.attack_speed_bonus, level)
             .clamp(0, 1000) as i16;
         let range_bonus = self
-            .ab_int(caster, LIL_SHREDDER_DATA, "attack_range_bonus", level)
+            .lv_int(caster, &LIL_SHREDDER_V.attack_range_bonus, level)
             .clamp(0, 2000) as i16;
         let armor_milli = self
-            .ab_val(
-                caster,
-                LIL_SHREDDER_DATA,
-                "armor_reduction_per_attack",
-                level,
-            )
+            .lv(caster, &LIL_SHREDDER_V.armor_reduction_per_attack, level)
             .0;
         let armor_tenths = -((armor_milli + 50) / 100).clamp(0, 100) as i16;
         let armor_ticks = self
-            .ab_ticks(caster, LIL_SHREDDER_DATA, "armor_duration", level)
+            .lv_ticks(caster, &LIL_SHREDDER_V.armor_duration, level)
             .max(1);
         let extra_targets = self
-            .ab_int(caster, LIL_SHREDDER_DATA, "extra_targets", level)
+            .lv_int(caster, &LIL_SHREDDER_V.extra_targets, level)
             .clamp(0, 8) as u8;
 
         self.apply_ability_mod(
@@ -513,7 +514,7 @@ impl World {
             return false;
         }
         let belly_ticks = self
-            .ab_ticks(caster, GOBBLE_UP_DATA, "max_time_in_belly", 0)
+            .lv_ticks(caster, &GOBBLE_UP_V.max_time_in_belly, 0)
             .max(1);
 
         self.apply_ability_mod(
@@ -573,24 +574,20 @@ impl World {
             h.kind.effect_id() == Ef::SNAPFIRE_GOBBLE_UP_BELLY
         });
 
-        let travel_ticks = self.magma_travel_ticks(caster, SPIT_CREEP_DATA, 0, from, to);
-        let impact_radius = self.ab_int(caster, SPIT_CREEP_DATA, "impact_radius", 0);
-        let burn_dps = self.ab_int(caster, SPIT_CREEP_DATA, "burn_damage", 0);
-        let burn_interval = self
-            .ab_ticks(caster, SPIT_CREEP_DATA, "burn_interval", 0)
-            .max(1) as u16;
+        let travel_ticks = self.magma_travel_ticks(caster, &SPIT_CREEP_TRAVEL, 0, from, to);
+        let impact_radius = self.lv_int(caster, &SPIT_CREEP_V.impact_radius, 0);
+        let burn_dps = self.lv_int(caster, &SPIT_CREEP_V.burn_damage, 0);
+        let burn_interval = self.lv_ticks(caster, &SPIT_CREEP_V.burn_interval, 0).max(1) as u16;
         let burn_ground_ticks = self
-            .ab_ticks(caster, SPIT_CREEP_DATA, "burn_ground_duration", 0)
+            .lv_ticks(caster, &SPIT_CREEP_V.burn_ground_duration, 0)
             .max(1);
         let burn_linger_ticks = self
-            .ab_ticks(caster, SPIT_CREEP_DATA, "burn_linger_duration", 0)
+            .lv_ticks(caster, &SPIT_CREEP_V.burn_linger_duration, 0)
             .max(1);
         let move_slow_pct = self
-            .ab_int(caster, SPIT_CREEP_DATA, "move_slow_pct", 0)
+            .lv_int(caster, &SPIT_CREEP_V.move_slow_pct, 0)
             .clamp(0, 100) as i16;
-        let stun_ticks = self
-            .ab_ticks(caster, SPIT_CREEP_DATA, "stun_duration", 0)
-            .max(1);
+        let stun_ticks = self.lv_ticks(caster, &SPIT_CREEP_V.stun_duration, 0).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.snapfire.globs.len() >= MAX_MAGMA_GLOBS {
@@ -636,7 +633,7 @@ impl World {
             self.validate_point_cast(caster, Ab::MORTIMER_KISSES, target, Some(0))?;
         self.mortimer_kisses_ends(caster, target);
 
-        let min_r = rules::units(self.ab_int(caster, MORTIMER_KISSES_DATA, "min_range", level));
+        let min_r = rules::units(self.lv_int(caster, &MORTIMER_KISSES_V.min_range, level));
         let max_r = rules::units(self.reach_of(caster, MORTIMER_KISSES_DATA.cast_range[0]));
         let aim = clamp_to_map(if raw_to == from {
             let facing = self
@@ -653,10 +650,10 @@ impl World {
         });
 
         let dur_ticks = self
-            .ab_ticks(caster, MORTIMER_KISSES_DATA, "AbilityDuration", level)
+            .lv_ticks(caster, &MORTIMER_KISSES_V.ability_duration, level)
             .max(1);
         let count = self
-            .ab_int(caster, MORTIMER_KISSES_DATA, "projectile_count", level)
+            .lv_int(caster, &MORTIMER_KISSES_V.projectile_count, level)
             .clamp(1, 32) as u8;
         let interval = (dur_ticks / u32::from(count)).clamp(1, u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
@@ -737,18 +734,14 @@ impl World {
     fn magma_travel_ticks(
         &self,
         caster: Entity,
-        data: &bota_core::AbilityData,
+        travel: &LobTravel,
         level: usize,
         from: Vec2,
         to: Vec2,
     ) -> u16 {
-        let speed = self.ab_int(caster, data, "projectile_speed", level).max(1);
-        let min_t = self
-            .ab_ticks(caster, data, "min_lob_travel_time", level)
-            .max(1);
-        let max_t = self
-            .ab_ticks(caster, data, "max_lob_travel_time", level)
-            .max(min_t);
+        let speed = self.lv_int(caster, travel.speed, level).max(1);
+        let min_t = self.lv_ticks(caster, travel.min_time, level).max(1);
+        let max_t = self.lv_ticks(caster, travel.max_time, level).max(min_t);
         let dist = Fixed {
             raw: isqrt64((to - from).length_squared()) as i32,
         }
@@ -765,40 +758,25 @@ impl World {
         let level = usize::from(chan.level);
         let travel_ticks = self.magma_travel_ticks(
             chan.caster,
-            MORTIMER_KISSES_DATA,
+            &MORTIMER_KISSES_TRAVEL,
             level,
             from,
             chan.target_pos,
         );
-        let impact_radius = self.ab_int(chan.caster, MORTIMER_KISSES_DATA, "impact_radius", level);
-        let impact_damage = self.ab_int(
-            chan.caster,
-            MORTIMER_KISSES_DATA,
-            "damage_per_impact",
-            level,
-        );
-        let burn_dps = self.ab_int(chan.caster, MORTIMER_KISSES_DATA, "burn_damage", level);
+        let impact_radius = self.lv_int(chan.caster, &MORTIMER_KISSES_V.impact_radius, level);
+        let impact_damage = self.lv_int(chan.caster, &MORTIMER_KISSES_V.damage_per_impact, level);
+        let burn_dps = self.lv_int(chan.caster, &MORTIMER_KISSES_V.burn_damage, level);
         let burn_interval = self
-            .ab_ticks(chan.caster, MORTIMER_KISSES_DATA, "burn_interval", level)
+            .lv_ticks(chan.caster, &MORTIMER_KISSES_V.burn_interval, level)
             .max(1) as u16;
         let burn_ground_ticks = self
-            .ab_ticks(
-                chan.caster,
-                MORTIMER_KISSES_DATA,
-                "burn_ground_duration",
-                level,
-            )
+            .lv_ticks(chan.caster, &MORTIMER_KISSES_V.burn_ground_duration, level)
             .max(1);
         let burn_linger_ticks = self
-            .ab_ticks(
-                chan.caster,
-                MORTIMER_KISSES_DATA,
-                "burn_linger_duration",
-                level,
-            )
+            .lv_ticks(chan.caster, &MORTIMER_KISSES_V.burn_linger_duration, level)
             .max(1);
         let move_slow_pct = self
-            .ab_int(chan.caster, MORTIMER_KISSES_DATA, "move_slow_pct", level)
+            .lv_int(chan.caster, &MORTIMER_KISSES_V.move_slow_pct, level)
             .clamp(0, 100) as i16;
 
         if self.snapfire.globs.len() >= MAX_MAGMA_GLOBS {
@@ -913,10 +891,9 @@ impl World {
 
     fn trigger_cookie_shard_glob(&mut self, hop: &CookieHop, land_pos: Vec2) {
         let mult_pct = self
-            .ab_int(
+            .lv_int(
                 hop.caster,
-                FIRESNAP_COOKIE_DATA,
-                "shard_damage_multiplier_tooltip",
+                &FIRESNAP_COOKIE_V.shard_damage_multiplier_tooltip,
                 0,
             )
             .clamp(0, 200);
@@ -925,37 +902,22 @@ impl World {
                 .clamp(1, 3)
                 - 1,
         );
-        let impact_radius = self.ab_int(hop.caster, MORTIMER_KISSES_DATA, "impact_radius", mk_lvl);
-        let impact_damage = self.ab_int(
-            hop.caster,
-            MORTIMER_KISSES_DATA,
-            "damage_per_impact",
-            mk_lvl,
-        ) * mult_pct
-            / 100;
+        let impact_radius = self.lv_int(hop.caster, &MORTIMER_KISSES_V.impact_radius, mk_lvl);
+        let impact_damage =
+            self.lv_int(hop.caster, &MORTIMER_KISSES_V.damage_per_impact, mk_lvl) * mult_pct / 100;
         let burn_dps =
-            self.ab_int(hop.caster, MORTIMER_KISSES_DATA, "burn_damage", mk_lvl) * mult_pct / 100;
+            self.lv_int(hop.caster, &MORTIMER_KISSES_V.burn_damage, mk_lvl) * mult_pct / 100;
         let burn_interval = self
-            .ab_ticks(hop.caster, MORTIMER_KISSES_DATA, "burn_interval", mk_lvl)
+            .lv_ticks(hop.caster, &MORTIMER_KISSES_V.burn_interval, mk_lvl)
             .max(1) as u16;
         let burn_ground_ticks = self
-            .ab_ticks(
-                hop.caster,
-                MORTIMER_KISSES_DATA,
-                "burn_ground_duration",
-                mk_lvl,
-            )
+            .lv_ticks(hop.caster, &MORTIMER_KISSES_V.burn_ground_duration, mk_lvl)
             .max(1);
         let burn_linger_ticks = self
-            .ab_ticks(
-                hop.caster,
-                MORTIMER_KISSES_DATA,
-                "burn_linger_duration",
-                mk_lvl,
-            )
+            .lv_ticks(hop.caster, &MORTIMER_KISSES_V.burn_linger_duration, mk_lvl)
             .max(1);
         let move_slow_pct = self
-            .ab_int(hop.caster, MORTIMER_KISSES_DATA, "move_slow_pct", mk_lvl)
+            .lv_int(hop.caster, &MORTIMER_KISSES_V.move_slow_pct, mk_lvl)
             .clamp(0, 100) as i16;
         if self.snapfire.globs.len() >= MAX_MAGMA_GLOBS {
             let evicted = self.snapfire.globs.remove(0);

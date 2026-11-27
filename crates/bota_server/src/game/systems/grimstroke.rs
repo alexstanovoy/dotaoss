@@ -7,12 +7,8 @@
 //! - Innate — Ink Trail (`grimstroke_ink_trail`)
 
 use bota_core::heroes::grimstroke::PHANTOM_UNIT;
-use bota_core::heroes::grimstroke::data::{
-    GRIMSTROKE_DARK_ARTISTRY, GRIMSTROKE_DARK_PORTRAIT, GRIMSTROKE_INK_CREATURE,
-    GRIMSTROKE_INK_TRAIL, GRIMSTROKE_SOUL_CHAIN, GRIMSTROKE_SPIRIT_WALK,
-};
 use bota_core::{
-    Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, isqrt64,
+    Dispel as CoreDispel, ItemPotency, Lv, ModFlags, ModifierKind as Mk, StatDelta, isqrt64,
     move_towards, point_ahead, point_along, rules as r,
 };
 use bota_proto::{
@@ -24,6 +20,10 @@ use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{
     Dispel, DispelPower, Entity, Landed, RemovalReason, UnitCast, UnitOrder, World, wire_id,
+};
+use bota_core::heroes::grimstroke::data::{
+    GRIMSTROKE_DARK_ARTISTRY_V, GRIMSTROKE_DARK_PORTRAIT_V, GRIMSTROKE_INK_CREATURE_V,
+    GRIMSTROKE_INK_TRAIL_V, GRIMSTROKE_SOUL_CHAIN_V, GRIMSTROKE_SPIRIT_WALK_V,
 };
 
 const MAX_GRIMSTROKE_WAVES: usize = 16;
@@ -192,7 +192,7 @@ impl World {
         {
             return;
         }
-        let dur = self.ab_ticks(caster, &GRIMSTROKE_INK_TRAIL, "debuff_duration", 0);
+        let dur = self.lv_ticks(caster, &GRIMSTROKE_INK_TRAIL_V.debuff_duration, 0);
         let trail = Mk::StatMod {
             effect: Ef::INK_TRAIL_DEBUFF,
             dispel: CoreDispel::Basic,
@@ -210,16 +210,16 @@ impl World {
         else {
             return false;
         };
-        let d = &GRIMSTROKE_DARK_ARTISTRY;
-        let range = self.ab_int(grim, d, "AbilityCastRange", lvl).max(1);
-        let speed = self.ab_int(grim, d, "projectile_speed", lvl).max(1);
-        let start_radius = self.ab_int(grim, d, "start_radius", lvl);
-        let end_radius = self.ab_int(grim, d, "end_radius", lvl);
-        let base_damage = self.ab_int(grim, d, "damage", lvl);
-        let bonus_hero = self.ab_int(grim, d, "bonus_damage_per_hero", lvl);
-        let bonus_creep = self.ab_int(grim, d, "bonus_damage_per_creep", lvl);
-        let slow_pct = self.ab_int(grim, d, "movement_slow_pct", lvl).abs();
-        let slow_ticks = self.ab_ticks(grim, d, "slow_duration", lvl);
+        let d = &GRIMSTROKE_DARK_ARTISTRY_V;
+        let range = self.lv_int(grim, &d.ability_cast_range, lvl).max(1);
+        let speed = self.lv_int(grim, &d.projectile_speed, lvl).max(1);
+        let start_radius = self.lv_int(grim, &d.start_radius, lvl);
+        let end_radius = self.lv_int(grim, &d.end_radius, lvl);
+        let base_damage = self.lv_int(grim, &d.damage, lvl);
+        let bonus_hero = self.lv_int(grim, &d.bonus_damage_per_hero, lvl);
+        let bonus_creep = self.lv_int(grim, &d.bonus_damage_per_creep, lvl);
+        let slow_pct = self.lv_int(grim, &d.movement_slow_pct, lvl).abs();
+        let slow_ticks = self.lv_ticks(grim, &d.slow_duration, lvl);
         let dir = if to == from {
             let facing = self
                 .transform
@@ -240,10 +240,10 @@ impl World {
             curve: if self.ability_auto_cast(grim, Ab::STROKE_OF_FATE) {
                 Fixed::ZERO
             } else {
-                let strength = d.value("vector_strength").at(lvl).0;
+                let strength = d.vector_strength.at(lvl).0;
                 Fixed::from_ratio(range * strength, 4000)
             },
-            vision_ticks: self.ab_ticks(grim, d, "vision_duration", lvl),
+            vision_ticks: self.lv_ticks(grim, &d.vision_duration, lvl),
             dir,
             speed_per_tick: Fixed::from_ratio(speed, r::TICKS_PER_SECOND as i32),
             distance_left: Fixed::from_int(range),
@@ -305,10 +305,10 @@ impl World {
             return false;
         }
         self.enforce_phantom_cap(grim);
-        let d = &GRIMSTROKE_INK_CREATURE;
-        let pips = self.ab_int(grim, d, "destroy_attacks", lvl).max(1) as u16;
-        let latch_ticks = self.ab_ticks(grim, d, "latch_duration", lvl).max(1);
-        let interval = self.ab_ticks(grim, d, "tick_interval", lvl).max(1) as u16;
+        let d = &GRIMSTROKE_INK_CREATURE_V;
+        let pips = self.lv_int(grim, &d.destroy_attacks, lvl).max(1) as u16;
+        let latch_ticks = self.lv_ticks(grim, &d.latch_duration, lvl).max(1);
+        let interval = self.lv_ticks(grim, &d.tick_interval, lvl).max(1) as u16;
         let phantom = self.spawn_timed_summon(
             grim,
             Ab::PHANTOMS_EMBRACE,
@@ -340,10 +340,10 @@ impl World {
         if self.team.get(uc.target) != Some(&uc.side) {
             return false;
         }
-        let d = &GRIMSTROKE_SPIRIT_WALK;
-        let dur = self.ab_ticks(grim, d, "buff_duration", lvl).max(1);
-        let ms_pct = self.ab_int(grim, d, "movespeed_bonus_pct", lvl);
-        let tick_rate = self.ab_ticks(grim, d, "tick_rate", lvl).max(1) as u16;
+        let d = &GRIMSTROKE_SPIRIT_WALK_V;
+        let dur = self.lv_ticks(grim, &d.buff_duration, lvl).max(1);
+        let ms_pct = self.lv_int(grim, &d.movespeed_bonus_pct, lvl);
+        let tick_rate = self.lv_ticks(grim, &d.tick_rate, lvl).max(1) as u16;
         if self.has_shard(grim) {
             self.dispel(uc.target, Dispel::Debuffs, DispelPower::Basic);
         }
@@ -470,12 +470,12 @@ impl World {
             return false;
         }
         self.enforce_portrait_cap(grim);
-        let d = &GRIMSTROKE_DARK_PORTRAIT;
-        let dur = self.ab_ticks(grim, d, "illusion_duration", 0).max(1);
-        let dealt_bp = (100 + self.ab_int(grim, d, "images_do_damage_percent", 0)) * 100;
-        let taken_bp = (100 + self.ab_int(grim, d, "images_take_damage_percent", 0)) * 100;
-        let ms_bonus = self.ab_int(grim, d, "images_movespeed_bonus", 0);
-        let mr_pct = self.ab_int(grim, d, "immunity_resist", 0);
+        let d = &GRIMSTROKE_DARK_PORTRAIT_V;
+        let dur = self.lv_ticks(grim, &d.illusion_duration, 0).max(1);
+        let dealt_bp = (100 + self.lv_int(grim, &d.images_do_damage_percent, 0)) * 100;
+        let taken_bp = (100 + self.lv_int(grim, &d.images_take_damage_percent, 0)) * 100;
+        let ms_bonus = self.lv_int(grim, &d.images_movespeed_bonus, 0);
+        let mr_pct = self.lv_int(grim, &d.immunity_resist, 0);
         let spawn_pos = self.resolve_landing_for(uc.target, uc.to).at;
         let facing = self
             .transform
@@ -509,10 +509,10 @@ impl World {
         if self.team.get(uc.target) == Some(&uc.side) || !self.is_hero(uc.target) {
             return false;
         }
-        let d = &GRIMSTROKE_SOUL_CHAIN;
-        let dur = self.ab_ticks(grim, d, "chain_duration", lvl).max(1);
-        let latch_r = self.ab_int(grim, d, "chain_latch_radius", lvl);
-        let bonus_reflect = self.ab_int(grim, d, "bonus_reflected_spell_damage", lvl);
+        let d = &GRIMSTROKE_SOUL_CHAIN_V;
+        let dur = self.lv_ticks(grim, &d.chain_duration, lvl).max(1);
+        let latch_r = self.lv_int(grim, &d.chain_latch_radius, lvl);
+        let bonus_reflect = self.lv_int(grim, &d.bonus_reflected_spell_damage, lvl);
         self.replace_soulbinds_touching(uc.target);
         let mut pair = SoulbindPair {
             caster: grim,
@@ -771,21 +771,21 @@ impl World {
 
     fn tick_latched_phantom(&mut self, ph: &mut EmbracePhantom, t_pos: Vec2) {
         let lvl = usize::from(ph.level);
-        let d = &GRIMSTROKE_INK_CREATURE;
+        let d = &GRIMSTROKE_INK_CREATURE_V;
         if let Some(tr) = self.transform.get_mut(ph.phantom) {
             tr.pos = t_pos;
         }
         ph.ticks_left = ph.ticks_left.saturating_sub(1);
         ph.next_tick_in = ph.next_tick_in.saturating_sub(1);
         if ph.next_tick_in == 0 {
-            let interval = self.ab_ticks(ph.owner, d, "tick_interval", lvl).max(1);
+            let interval = self.lv_ticks(ph.owner, &d.tick_interval, lvl).max(1);
             ph.next_tick_in = interval as u16;
-            let dps = self.ab_int(ph.owner, d, "damage_per_second", lvl);
+            let dps = self.lv_int(ph.owner, &d.damage_per_second, lvl);
             let damage = dps * interval as i32 / r::TICKS_PER_SECOND as i32;
             self.phantom_damage(*ph, damage);
         }
         if ph.ticks_left == 0 {
-            self.phantom_damage(*ph, self.ab_int(ph.owner, d, "pop_damage", lvl));
+            self.phantom_damage(*ph, self.lv_int(ph.owner, &d.pop_damage, lvl));
             self.return_phantom(ph, true);
         }
     }
@@ -840,7 +840,7 @@ impl World {
                 && !self.is_out_of_world(ph.owner)
                 && let Some(to) = self.pos(ph.owner)
             {
-                if !self.fly_phantom(*ph, to, "return_projectile_speed") {
+                if !self.fly_phantom(*ph, to, &GRIMSTROKE_INK_CREATURE_V.return_projectile_speed) {
                     return true;
                 }
                 if refresh && let Some(book) = self.abilities.get_mut(ph.owner) {
@@ -862,19 +862,14 @@ impl World {
         };
         if ph.phase == PhantomPhase::Latched {
             self.tick_latched_phantom(ph, to);
-        } else if self.fly_phantom(*ph, to, "speed") {
+        } else if self.fly_phantom(*ph, to, &GRIMSTROKE_INK_CREATURE_V.speed) {
             self.latch_phantom(ph);
         }
         true
     }
 
-    fn fly_phantom(&mut self, ph: EmbracePhantom, to: Vec2, speed_key: &str) -> bool {
-        let speed = self.ab_int(
-            ph.owner,
-            &GRIMSTROKE_INK_CREATURE,
-            speed_key,
-            usize::from(ph.level),
-        );
+    fn fly_phantom(&mut self, ph: EmbracePhantom, to: Vec2, speed: &Lv) -> bool {
+        let speed = self.lv_int(ph.owner, speed, usize::from(ph.level));
         let step = Fixed::from_ratio(speed, r::TICKS_PER_SECOND as i32);
         let Some(tr) = self.transform.get_mut(ph.phantom) else {
             return true;
@@ -929,16 +924,13 @@ impl World {
             return;
         }
         let lvl = usize::from(sw.level);
-        let d = &GRIMSTROKE_SPIRIT_WALK;
-        let bonus = self.ab_int(sw.caster, d, "shard_bonus_damage_pct", lvl);
-        let heal = self.ab_int(sw.caster, d, "shard_heal_pct", lvl);
+        let d = &GRIMSTROKE_SPIRIT_WALK_V;
+        let bonus = self.lv_int(sw.caster, &d.shard_bonus_damage_pct, lvl);
+        let heal = self.lv_int(sw.caster, &d.shard_heal_pct, lvl);
         let heal_bp = if self.is_hero(victim) {
             heal * 100
         } else {
-            heal * self
-                .talented(sw.caster, d.value("shard_creep_penalty"), lvl)
-                .0
-                / 10
+            heal * self.lv_talented(sw.caster, &d.shard_creep_penalty, lvl).0 / 10
         };
         let mut hit = crate::game::Hit::spell(
             Some(sw.caster),
@@ -976,24 +968,20 @@ impl World {
             return true;
         }
         let lvl = usize::from(sw.level);
-        let d = &GRIMSTROKE_SPIRIT_WALK;
-        let radius = self.ab_int(sw.caster, d, "radius", lvl);
+        let d = &GRIMSTROKE_SPIRIT_WALK_V;
+        let radius = self.lv_int(sw.caster, &d.radius, lvl);
         let enemies = self.enemy_area_targets(sw.caster, center, radius, true);
         let threshold = self
-            .ab_ticks(sw.caster, d, "max_threshold_duration", lvl)
+            .lv_ticks(sw.caster, &d.max_threshold_duration, lvl)
             .max(1);
         if sw.next_tick_in == 0 {
-            let interval = self.ab_ticks(sw.caster, d, "tick_rate", lvl).max(1);
+            let interval = self.lv_ticks(sw.caster, &d.tick_rate, lvl).max(1);
             sw.next_tick_in = interval as u16;
             if enemies.iter().any(|&victim| self.is_hero(victim)) {
                 sw.charge_ticks = (sw.charge_ticks + interval).min(threshold);
             }
             for &victim in &enemies {
-                self.ink_swell_damage(
-                    *sw,
-                    victim,
-                    self.ab_int(sw.caster, d, "damage_per_tick", lvl),
-                );
+                self.ink_swell_damage(*sw, victim, self.lv_int(sw.caster, &d.damage_per_tick, lvl));
             }
         }
         if sw.remaining_ticks == 0 {
@@ -1008,10 +996,10 @@ impl World {
 
     fn explode_ink_swell(&mut self, sw: InkSwellState, enemies: &[Entity], threshold: u32) {
         let lvl = usize::from(sw.level);
-        let d = &GRIMSTROKE_SPIRIT_WALK;
-        let damage = self.ab_int(sw.caster, d, "max_damage", lvl) * sw.charge_ticks as i32
-            / threshold as i32;
-        let stun = self.ab_ticks(sw.caster, d, "max_stun", lvl) * sw.charge_ticks / threshold;
+        let d = &GRIMSTROKE_SPIRIT_WALK_V;
+        let damage =
+            self.lv_int(sw.caster, &d.max_damage, lvl) * sw.charge_ticks as i32 / threshold as i32;
+        let stun = self.lv_ticks(sw.caster, &d.max_stun, lvl) * sw.charge_ticks / threshold;
         for &victim in enemies {
             if stun > 0 {
                 self.apply_ability_mod(
@@ -1051,10 +1039,10 @@ impl World {
         let Some(primary) = self.pos(pair.primary) else {
             return false;
         };
-        let d = &GRIMSTROKE_SOUL_CHAIN;
+        let d = &GRIMSTROKE_SOUL_CHAIN_V;
         let lvl = usize::from(pair.level);
-        let radius = self.ab_int(pair.caster, d, "chain_latch_radius", lvl);
-        let max_gap = self.ab_int(pair.caster, d, "chain_break_distance", lvl);
+        let radius = self.lv_int(pair.caster, &d.chain_latch_radius, lvl);
+        let max_gap = self.lv_int(pair.caster, &d.chain_break_distance, lvl);
         if let Some(secondary) = pair.secondary {
             if let Some(other) = self.pos(secondary).filter(|&other| {
                 self.alive(secondary)

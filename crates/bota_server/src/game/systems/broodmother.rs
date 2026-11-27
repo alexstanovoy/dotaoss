@@ -1,10 +1,6 @@
 //! Broodmother (`npc_dota_hero_broodmother`) abilities: Insatiable Hunger, Spin Web,
 //! Incapacitating Bite, Spinner's Snare (Scepter), Spider's Milk (innate), and Spawn Spiderlings.
 
-use bota_core::heroes::broodmother::data::{
-    BROODMOTHER_INCAPACITATING_BITE, BROODMOTHER_INSATIABLE_HUNGER, BROODMOTHER_SPAWN_SPIDERLINGS,
-    BROODMOTHER_SPIDERS_MILK, BROODMOTHER_SPIN_WEB, BROODMOTHER_STICKY_SNARE,
-};
 use bota_core::heroes::broodmother::{SPIDERITE_UNIT, SPIDERLING_UNITS, WEB_UNIT};
 use bota_core::{
     Dispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules, segment_distance_squared,
@@ -15,6 +11,11 @@ use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Entity, Hit, Modifier, Modifiers, StatBonus, Stats, Table, TrackingPayload,
     TrackingProjectile, World,
+};
+use bota_core::heroes::broodmother::data::{
+    BROODMOTHER_INCAPACITATING_BITE_V, BROODMOTHER_INSATIABLE_HUNGER_V,
+    BROODMOTHER_SPAWN_SPIDERLINGS_V, BROODMOTHER_SPIDERS_MILK_V, BROODMOTHER_SPIN_WEB_V,
+    BROODMOTHER_STICKY_SNARE_V,
 };
 
 /// Hard per-owner cap on combined Spiderlings + Spiderites.
@@ -117,10 +118,10 @@ pub struct BroodmotherState {
 
 impl World {
     pub(crate) fn cast_insatiable_hunger(&mut self, caster: Entity, level: usize) -> bool {
-        let data = &BROODMOTHER_INSATIABLE_HUNGER;
-        let damage_pct = self.ab_int(caster, data, "bonus_damage", level) as i16;
-        let lifesteal = self.ab_int(caster, data, "lifesteal_pct", level);
-        let duration = self.ab_ticks(caster, data, "duration", level);
+        let data = &BROODMOTHER_INSATIABLE_HUNGER_V;
+        let damage_pct = self.lv_int(caster, &data.bonus_damage, level) as i16;
+        let lifesteal = self.lv_int(caster, &data.lifesteal_pct, level);
+        let duration = self.lv_ticks(caster, &data.duration, level);
         self.put_modifier(
             caster,
             hunger_modifier(caster, damage_pct, lifesteal, duration),
@@ -141,7 +142,7 @@ impl World {
         let level = self
             .carried_level(caster, AbilityId::SPIN_WEB)
             .saturating_sub(1);
-        let radius = self.ab_aoe(caster, &BROODMOTHER_SPIN_WEB, "radius", usize::from(level));
+        let radius = self.lv_aoe(caster, &BROODMOTHER_SPIN_WEB_V.radius, usize::from(level));
         self.broodmother.webs.iter().any(|web| {
             web.owner == caster
                 && !web.destroyed
@@ -165,13 +166,12 @@ impl World {
         let (_, aim, team) =
             self.validate_point_cast(caster, AbilityId::SPIN_WEB, Target::Pos(aim), range)?;
         let max_charges = self
-            .ab_int(caster, &BROODMOTHER_SPIN_WEB, "AbilityCharges", level)
+            .lv_int(caster, &BROODMOTHER_SPIN_WEB_V.ability_charges, level)
             .clamp(1, i32::from(u8::MAX)) as u8;
         let restore_ticks = self
-            .ab_ticks(
+            .lv_ticks(
                 caster,
-                &BROODMOTHER_SPIN_WEB,
-                "AbilityChargeRestoreTime",
+                &BROODMOTHER_SPIN_WEB_V.ability_charge_restore_time,
                 level,
             )
             .clamp(1, u32::from(u16::MAX)) as u16;
@@ -179,9 +179,9 @@ impl World {
             self.spend_brood_charge(caster, AbilityId::SPIN_WEB, max_charges, restore_ticks)?;
 
         let max_webs = self
-            .ab_int(caster, &BROODMOTHER_SPIN_WEB, "count", level)
+            .lv_int(caster, &BROODMOTHER_SPIN_WEB_V.count, level)
             .clamp(1, MAX_WEBS_PER_OWNER as i32) as usize;
-        let radius = self.ab_aoe(caster, &BROODMOTHER_SPIN_WEB, "radius", level);
+        let radius = self.lv_aoe(caster, &BROODMOTHER_SPIN_WEB_V.radius, level);
 
         let entity = self.spawn_timed_summon(
             caster,
@@ -222,7 +222,7 @@ impl World {
             return None;
         };
         let (start, end) = (clamp_to_map(start), clamp_to_map(end));
-        let width = self.ab_aoe(caster, &BROODMOTHER_STICKY_SNARE, "width", 0);
+        let width = self.lv_aoe(caster, &BROODMOTHER_STICKY_SNARE_V.width, 0);
         if start == end || !start.within(end, rules::units(width)) {
             return None;
         }
@@ -247,13 +247,12 @@ impl World {
     ) -> Option<CooldownAdjust> {
         let (a, b, team) = self.snare_placement(caster, target)?;
         let max_charges = self
-            .ab_int(caster, &BROODMOTHER_STICKY_SNARE, "AbilityCharges", 0)
+            .lv_int(caster, &BROODMOTHER_STICKY_SNARE_V.ability_charges, 0)
             .clamp(1, i32::from(u8::MAX)) as u8;
         let restore_ticks = self
-            .ab_ticks(
+            .lv_ticks(
                 caster,
-                &BROODMOTHER_STICKY_SNARE,
-                "AbilityChargeRestoreTime",
+                &BROODMOTHER_STICKY_SNARE_V.ability_charge_restore_time,
                 0,
             )
             .clamp(1, u32::from(u16::MAX)) as u16;
@@ -261,13 +260,13 @@ impl World {
             self.spend_brood_charge(caster, AbilityId::STICKY_SNARE, max_charges, restore_ticks)?;
 
         let max_snares = self
-            .ab_int(caster, &BROODMOTHER_STICKY_SNARE, "count", 0)
+            .lv_int(caster, &BROODMOTHER_STICKY_SNARE_V.count, 0)
             .clamp(1, MAX_SNARES_PER_OWNER as i32) as usize;
         let arm_ticks = self
-            .ab_ticks(caster, &BROODMOTHER_STICKY_SNARE, "formation_delay", 0)
+            .lv_ticks(caster, &BROODMOTHER_STICKY_SNARE_V.formation_delay, 0)
             .min(u32::from(u16::MAX)) as u16;
-        let root_ticks = self.ab_ticks(caster, &BROODMOTHER_STICKY_SNARE, "root_duration", 0);
-        let dps = self.ab_int(caster, &BROODMOTHER_STICKY_SNARE, "damage_per_second", 0);
+        let root_ticks = self.lv_ticks(caster, &BROODMOTHER_STICKY_SNARE_V.root_duration, 0);
+        let dps = self.lv_int(caster, &BROODMOTHER_STICKY_SNARE_V.damage_per_second, 0);
 
         let existing = self
             .broodmother
@@ -311,19 +310,19 @@ impl World {
         else {
             return false;
         };
-        let data = &BROODMOTHER_SPAWN_SPIDERLINGS;
-        let speed = self.ab_int(caster, data, "projectile_speed", level).max(1);
+        let data = &BROODMOTHER_SPAWN_SPIDERLINGS_V;
+        let speed = self.lv_int(caster, &data.projectile_speed, level).max(1);
         let payload = SpiderlingPayload {
             level: level.min(2) as u8,
-            damage: self.ab_int(caster, data, "damage", level),
+            damage: self.lv_int(caster, &data.damage, level),
             reflected: self.item_wave_c.reflecting,
             amp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
-            count: self.ab_int(caster, data, "count", level).clamp(1, 8) as u8,
-            summon_ticks: self.ab_ticks(caster, data, "spiderling_duration", level),
-            health_bonus: self.ab_int(caster, data, "hp_bonus", level),
-            mark_ticks: self.ab_ticks(caster, data, "buff_duration", level),
-            slow_ticks: self.ab_ticks(caster, data, "slow_duration", level),
-            slow_pct: self.ab_int(caster, data, "movement_speed", level) as i16,
+            count: self.lv_int(caster, &data.count, level).clamp(1, 8) as u8,
+            summon_ticks: self.lv_ticks(caster, &data.spiderling_duration, level),
+            health_bonus: self.lv_int(caster, &data.hp_bonus, level),
+            mark_ticks: self.lv_ticks(caster, &data.buff_duration, level),
+            slow_ticks: self.lv_ticks(caster, &data.slow_duration, level),
+            slow_pct: self.lv_int(caster, &data.movement_speed, level) as i16,
         };
         self.spawn_tracking_projectile(
             uc.from,
@@ -429,10 +428,10 @@ impl World {
             return;
         }
         let idx = usize::from(bite_lvl - 1);
-        let miss = self.ab_int(by, &BROODMOTHER_INCAPACITATING_BITE, "miss_chance", idx) as i16;
-        let slow = self.ab_int(by, &BROODMOTHER_INCAPACITATING_BITE, "bonus_movespeed", idx) as i16;
-        let dur = self.ab_ticks(by, &BROODMOTHER_INCAPACITATING_BITE, "duration", idx);
-        let damage = self.ab_int(by, &BROODMOTHER_INCAPACITATING_BITE, "attack_damage", idx);
+        let miss = self.lv_int(by, &BROODMOTHER_INCAPACITATING_BITE_V.miss_chance, idx) as i16;
+        let slow = self.lv_int(by, &BROODMOTHER_INCAPACITATING_BITE_V.bonus_movespeed, idx) as i16;
+        let dur = self.lv_ticks(by, &BROODMOTHER_INCAPACITATING_BITE_V.duration, idx);
+        let damage = self.lv_int(by, &BROODMOTHER_INCAPACITATING_BITE_V.attack_damage, idx);
         let kind = brood_debuff(
             EffectId::INCAPACITATING_BITE,
             StatDelta {
@@ -598,8 +597,8 @@ impl World {
         {
             return;
         }
-        let data = &BROODMOTHER_SPIDERS_MILK;
-        let radius = self.ab_int(holder, data, "kill_heal_aoe", 0);
+        let data = &BROODMOTHER_SPIDERS_MILK_V;
+        let radius = self.lv_int(holder, &data.kill_heal_aoe, 0);
         let killer_near = killer == holder
             || self
                 .pos(holder)
@@ -611,15 +610,15 @@ impl World {
             return;
         }
         let hp = self.stats.get(fallen).map_or(0, |s| s.max_hp.to_int());
-        let tenths = self.ab_val(holder, data, "kill_heal_heroes", 0).0 / 100;
+        let tenths = self.lv(holder, &data.kill_heal_heroes, 0).0 / 100;
         let keep = if self.is_hero(fallen) {
             100
         } else {
-            100 - self.ab_int(holder, data, "kill_creeps_penalty", 0)
+            100 - self.lv_int(holder, &data.kill_creeps_penalty, 0)
         };
         let amount = (i64::from(hp) * i64::from(tenths) * i64::from(keep) / 100_000) as i32;
-        let duration = self.ab_ticks(holder, data, "kill_heal_duration", 0);
-        let interval = self.ab_ticks(holder, data, "tick_rate", 0) as u16;
+        let duration = self.lv_ticks(holder, &data.kill_heal_duration, 0);
+        let interval = self.lv_ticks(holder, &data.tick_rate, 0) as u16;
         if amount == 0 {
             return;
         }
@@ -687,10 +686,9 @@ impl World {
     pub(crate) fn refresh_broodmother_charges(&mut self, unit: Entity) {
         let web_lvl = self.carried_level(unit, AbilityId::SPIN_WEB);
         let max_webs = if web_lvl > 0 {
-            self.ab_int(
+            self.lv_int(
                 unit,
-                &BROODMOTHER_SPIN_WEB,
-                "AbilityCharges",
+                &BROODMOTHER_SPIN_WEB_V.ability_charges,
                 usize::from(web_lvl - 1),
             )
             .clamp(0, i32::from(u8::MAX)) as u8
@@ -698,7 +696,7 @@ impl World {
             0
         };
         let max_snares = if self.carried_level(unit, AbilityId::STICKY_SNARE) > 0 {
-            self.ab_int(unit, &BROODMOTHER_STICKY_SNARE, "AbilityCharges", 0)
+            self.lv_int(unit, &BROODMOTHER_STICKY_SNARE_V.ability_charges, 0)
                 .clamp(0, i32::from(u8::MAX)) as u8
         } else {
             0
@@ -734,12 +732,18 @@ impl World {
                 return self.has_ability_slot(entry.unit, entry.ability);
             }
             let index = usize::from(level - 1);
-            let data = if entry.ability == AbilityId::SPIN_WEB {
-                &BROODMOTHER_SPIN_WEB
+            let (charges, restore) = if entry.ability == AbilityId::SPIN_WEB {
+                (
+                    &BROODMOTHER_SPIN_WEB_V.ability_charges,
+                    &BROODMOTHER_SPIN_WEB_V.ability_charge_restore_time,
+                )
             } else {
-                &BROODMOTHER_STICKY_SNARE
+                (
+                    &BROODMOTHER_STICKY_SNARE_V.ability_charges,
+                    &BROODMOTHER_STICKY_SNARE_V.ability_charge_restore_time,
+                )
             };
-            let max_charges = self.ab_int(entry.unit, data, "AbilityCharges", index) as u8;
+            let max_charges = self.lv_int(entry.unit, charges, index) as u8;
             if entry.charges >= max_charges {
                 entry.restore_ticks = 0;
             } else if entry.restore_ticks > 1 {
@@ -747,7 +751,7 @@ impl World {
             } else {
                 entry.charges += 1;
                 entry.restore_ticks = if entry.charges < max_charges {
-                    self.ab_ticks(entry.unit, data, "AbilityChargeRestoreTime", index) as u16
+                    self.lv_ticks(entry.unit, restore, index) as u16
                 } else {
                     0
                 };
@@ -830,9 +834,9 @@ impl World {
             return;
         }
         let idx = usize::from(web_lvl - 1);
-        let base_ms = self.ab_int(owner, &BROODMOTHER_SPIN_WEB, "bonus_movespeed", idx);
-        let regen = self.ab_int(owner, &BROODMOTHER_SPIN_WEB, "health_regen", idx);
-        let break_cap = self.ab_int(owner, &BROODMOTHER_SPIN_WEB, "break_move_cap", idx) > 0;
+        let base_ms = self.lv_int(owner, &BROODMOTHER_SPIN_WEB_V.bonus_movespeed, idx);
+        let regen = self.lv_int(owner, &BROODMOTHER_SPIN_WEB_V.health_regen, idx);
+        let break_cap = self.lv_int(owner, &BROODMOTHER_SPIN_WEB_V.break_move_cap, idx) > 0;
         let mut flags = ModFlags::FREE_PATHING.and(ModFlags::PHASED);
         if break_cap {
             flags = flags.and(ModFlags::UNBOUNDED_SPEED);
@@ -882,9 +886,9 @@ impl World {
         let ModifierKind::StatMod { delta, .. } = held.kind else {
             return false;
         };
-        let data = &BROODMOTHER_INSATIABLE_HUNGER;
-        let interval = self.ab_ticks(caster, data, "shard_damage_tick_interval", level);
-        let step = self.ab_int(caster, data, "shard_damage_per_tick", level) as i16;
+        let data = &BROODMOTHER_INSATIABLE_HUNGER_V;
+        let interval = self.lv_ticks(caster, &data.shard_damage_tick_interval, level);
+        let step = self.lv_int(caster, &data.shard_damage_per_tick, level) as i16;
         if interval > 0
             && self.tick > clock.started
             && (self.tick - clock.started).is_multiple_of(interval)
@@ -903,7 +907,7 @@ impl World {
 
     fn share_hunger_with_spiders(&mut self, caster: Entity, level: usize, lifesteal: i32) {
         let Some(pos) = self.pos(caster) else { return };
-        let radius = self.ab_int(caster, &BROODMOTHER_INSATIABLE_HUNGER, "aura_radius", level);
+        let radius = self.lv_int(caster, &BROODMOTHER_INSATIABLE_HUNGER_V.aura_radius, level);
         let units: Vec<_> = self
             .broodmother
             .spiderlings
@@ -1105,7 +1109,7 @@ pub(super) fn apply_broodmother_stats<'a>(
                 effect: EffectId::SPIN_WEB,
                 ..
             } => {
-                let turn_rate = BROODMOTHER_SPIN_WEB.value("bonus_turn_rate").at(0);
+                let turn_rate = BROODMOTHER_SPIN_WEB_V.bonus_turn_rate.at(0);
                 now.turn_rate = now
                     .turn_rate
                     .saturating_add(bota_core::turn_rate_brads(turn_rate));
@@ -1122,7 +1126,7 @@ pub(super) fn apply_broodmother_stats<'a>(
                         .any(|slot| slot.id == AbilityId::INSATIABLE_HUNGER && slot.level > 0)
                 {
                     let bat = book
-                        .talented(BROODMOTHER_INSATIABLE_HUNGER.value("bat_bonus"), 0)
+                        .lv_talented(&BROODMOTHER_INSATIABLE_HUNGER_V.bat_bonus, 0)
                         .0
                         .max(0) as u32;
                     now.attack_time = now.attack_time.saturating_sub(bat).max(100);

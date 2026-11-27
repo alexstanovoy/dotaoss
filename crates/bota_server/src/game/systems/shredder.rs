@@ -2,10 +2,6 @@
 //! Reactive Armor (passive + Scepter barrier bomb), Flamethrower (Shard),
 //! Chakram / Return Chakram, and Exposure Therapy (innate).
 
-use bota_core::heroes::shredder::data::{
-    SHREDDER_CHAKRAM, SHREDDER_EXPOSURE_THERAPY, SHREDDER_FLAMETHROWER, SHREDDER_REACTIVE_ARMOR,
-    SHREDDER_TIMBER_CHAIN, SHREDDER_WHIRLING_DEATH,
-};
 use bota_core::{
     BarrierKind, Dispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, isqrt64,
     kind_def, move_towards, point_along, rules, segment_distance_squared,
@@ -14,6 +10,10 @@ use bota_proto::{AbilityId, Attribute, DamageKind, EffectId, Fixed, Inflictor, T
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, RemovalReason, Tree, World};
+use bota_core::heroes::shredder::data::{
+    SHREDDER_CHAKRAM_V, SHREDDER_EXPOSURE_THERAPY_V, SHREDDER_FLAMETHROWER_V,
+    SHREDDER_REACTIVE_ARMOR_V, SHREDDER_TIMBER_CHAIN_V, SHREDDER_WHIRLING_DEATH_V,
+};
 
 /// Bounded DoS caps on concurrent Timbersaw runtime objects.
 pub const MAX_TIMBER_CHAINS: usize = 16;
@@ -159,10 +159,7 @@ impl World {
             return;
         }
         let n = count.min(64) as i64;
-        let mana_milli = i64::from(
-            self.ab_val(by, &SHREDDER_EXPOSURE_THERAPY, "mana_restore", 0)
-                .0,
-        );
+        let mana_milli = i64::from(self.lv(by, &SHREDDER_EXPOSURE_THERAPY_V.mana_restore, 0).0);
         if mana_milli > 0
             && let Some(max_mana) = self.stats.get(by).map(|s| s.max_mana)
             && let Some(pool) = self.mana.get_mut(by)
@@ -170,7 +167,7 @@ impl World {
             let gain_raw = (mana_milli * n * i64::from(Fixed::ONE.raw) / 1000) as i32;
             pool.mana = (pool.mana + Fixed { raw: gain_raw }).min(max_mana);
         }
-        let hp_per_tree = self.ab_int(by, &SHREDDER_EXPOSURE_THERAPY, "health_restore", 0);
+        let hp_per_tree = self.lv_int(by, &SHREDDER_EXPOSURE_THERAPY_V.health_restore, 0);
         if hp_per_tree > 0 {
             let heal_amt = hp_per_tree.saturating_mul(n as i32);
             super::restoration::heal(
@@ -190,16 +187,16 @@ impl World {
         let Some(origin) = self.alive(caster).then(|| self.pos(caster)).flatten() else {
             return false;
         };
-        let radius = self.ab_int(caster, &SHREDDER_WHIRLING_DEATH, "whirling_radius", level);
+        let radius = self.lv_int(caster, &SHREDDER_WHIRLING_DEATH_V.whirling_radius, level);
         let widened_r = self.widened_of(caster, radius).to_int();
         let trees_felled = self.fell_trees_along(origin, origin, widened_r, caster);
 
-        let base_dmg = self.ab_int(caster, &SHREDDER_WHIRLING_DEATH, "whirling_damage", level);
-        let per_tree = self.ab_int(caster, &SHREDDER_WHIRLING_DEATH, "tree_damage_scale", level);
+        let base_dmg = self.lv_int(caster, &SHREDDER_WHIRLING_DEATH_V.whirling_damage, level);
+        let per_tree = self.lv_int(caster, &SHREDDER_WHIRLING_DEATH_V.tree_damage_scale, level);
         let total_dmg = base_dmg.saturating_add(per_tree.saturating_mul(trees_felled as i32));
-        let stat_pct = self.ab_int(caster, &SHREDDER_WHIRLING_DEATH, "stat_loss_pct", level);
-        let stat_univ = self.ab_int(caster, &SHREDDER_WHIRLING_DEATH, "stat_loss_univ", level);
-        let dur_ticks = self.ab_ticks(caster, &SHREDDER_WHIRLING_DEATH, "duration", level);
+        let stat_pct = self.lv_int(caster, &SHREDDER_WHIRLING_DEATH_V.stat_loss_pct, level);
+        let stat_univ = self.lv_int(caster, &SHREDDER_WHIRLING_DEATH_V.stat_loss_univ, level);
+        let dur_ticks = self.lv_ticks(caster, &SHREDDER_WHIRLING_DEATH_V.duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
 
         let enemies = self.enemy_area_targets(caster, origin, radius, true);
@@ -295,12 +292,12 @@ impl World {
         }
         let max_range = self.reach_of(
             caster,
-            self.ab_int(caster, &SHREDDER_TIMBER_CHAIN, "AbilityCastRange", level),
+            self.lv_int(caster, &SHREDDER_TIMBER_CHAIN_V.ability_cast_range, level),
         );
-        let speed = self.ab_int(caster, &SHREDDER_TIMBER_CHAIN, "speed", level);
-        let chain_radius = self.ab_int(caster, &SHREDDER_TIMBER_CHAIN, "chain_radius", level);
-        let damage_radius = self.ab_int(caster, &SHREDDER_TIMBER_CHAIN, "radius", level);
-        let damage = self.ab_int(caster, &SHREDDER_TIMBER_CHAIN, "damage", level);
+        let speed = self.lv_int(caster, &SHREDDER_TIMBER_CHAIN_V.speed, level);
+        let chain_radius = self.lv_int(caster, &SHREDDER_TIMBER_CHAIN_V.chain_radius, level);
+        let damage_radius = self.lv_int(caster, &SHREDDER_TIMBER_CHAIN_V.radius, level);
+        let damage = self.lv_int(caster, &SHREDDER_TIMBER_CHAIN_V.damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
         let end = clamp_to_map(point_along(origin, aim, rules::units(max_range)));
         if let Some(t) = self.transform.get_mut(caster) {
@@ -344,10 +341,9 @@ impl World {
         }
         let idx = usize::from(lvl - 1);
         let add = if self.is_hero(attacker) {
-            self.ab_int(
+            self.lv_int(
                 target,
-                &SHREDDER_REACTIVE_ARMOR,
-                "stacks_per_hero_attack",
+                &SHREDDER_REACTIVE_ARMOR_V.stacks_per_hero_attack,
                 idx,
             )
         } else {
@@ -358,15 +354,13 @@ impl World {
 
     fn grant_reactive_armor_stacks(&mut self, unit: Entity, idx: usize, add: i32) {
         let cap = self
-            .ab_int(unit, &SHREDDER_REACTIVE_ARMOR, "stack_limit", idx)
+            .lv_int(unit, &SHREDDER_REACTIVE_ARMOR_V.stack_limit, idx)
             .clamp(1, u16::MAX as i32) as u16;
-        let armor_milli = self
-            .ab_val(unit, &SHREDDER_REACTIVE_ARMOR, "bonus_armor", idx)
-            .0;
+        let armor_milli = self.lv(unit, &SHREDDER_REACTIVE_ARMOR_V.bonus_armor, idx).0;
         let regen_milli = self
-            .ab_val(unit, &SHREDDER_REACTIVE_ARMOR, "bonus_hp_regen", idx)
+            .lv(unit, &SHREDDER_REACTIVE_ARMOR_V.bonus_hp_regen, idx)
             .0;
-        let dur_ticks = self.ab_ticks(unit, &SHREDDER_REACTIVE_ARMOR, "stack_duration", idx);
+        let dur_ticks = self.lv_ticks(unit, &SHREDDER_REACTIVE_ARMOR_V.stack_duration, idx);
         let per_stack = StatDelta {
             armor_tenths: ((armor_milli + 50) / 100) as i16,
             hp_regen_tenths: (regen_milli / 100) as i16,
@@ -395,23 +389,22 @@ impl World {
         if self.shredder.bombs.len() >= MAX_REACTIVE_BOMBS {
             return false;
         }
-        let cap = self.ab_int(caster, &SHREDDER_REACTIVE_ARMOR, "stack_limit", level);
+        let cap = self.lv_int(caster, &SHREDDER_REACTIVE_ARMOR_V.stack_limit, level);
         self.grant_reactive_armor_stacks(caster, level, cap);
 
-        let initial_shield = self.ab_int(caster, &SHREDDER_REACTIVE_ARMOR, "initial_shield", level);
-        let max_shield = self.ab_int(caster, &SHREDDER_REACTIVE_ARMOR, "max_shield", level);
-        let shield_per_sec = self.ab_int(caster, &SHREDDER_REACTIVE_ARMOR, "shield_per_sec", level);
-        let shield_per_sec_per_enemy = self.ab_int(
+        let initial_shield = self.lv_int(caster, &SHREDDER_REACTIVE_ARMOR_V.initial_shield, level);
+        let max_shield = self.lv_int(caster, &SHREDDER_REACTIVE_ARMOR_V.max_shield, level);
+        let shield_per_sec = self.lv_int(caster, &SHREDDER_REACTIVE_ARMOR_V.shield_per_sec, level);
+        let shield_per_sec_per_enemy = self.lv_int(
             caster,
-            &SHREDDER_REACTIVE_ARMOR,
-            "shield_per_sec_per_enemy",
+            &SHREDDER_REACTIVE_ARMOR_V.shield_per_sec_per_enemy,
             level,
         );
-        let radius = self.ab_int(caster, &SHREDDER_REACTIVE_ARMOR, "radius", level);
+        let radius = self.lv_int(caster, &SHREDDER_REACTIVE_ARMOR_V.radius, level);
         let explosion_radius =
-            self.ab_int(caster, &SHREDDER_REACTIVE_ARMOR, "explosion_radius", level);
-        let base_explosion = self.ab_int(caster, &SHREDDER_REACTIVE_ARMOR, "base_explosion", level);
-        let dur_ticks = self.ab_ticks(caster, &SHREDDER_REACTIVE_ARMOR, "duration", level);
+            self.lv_int(caster, &SHREDDER_REACTIVE_ARMOR_V.explosion_radius, level);
+        let base_explosion = self.lv_int(caster, &SHREDDER_REACTIVE_ARMOR_V.base_explosion, level);
+        let dur_ticks = self.lv_ticks(caster, &SHREDDER_REACTIVE_ARMOR_V.duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         self.apply_ability_mod(
@@ -447,14 +440,14 @@ impl World {
         if !self.alive(caster) || self.shredder.flamethrowers.len() >= MAX_FLAMETHROWERS {
             return false;
         }
-        let dps = self.ab_int(caster, &SHREDDER_FLAMETHROWER, "damage_per_second", 0);
-        let dur_ticks = self.ab_ticks(caster, &SHREDDER_FLAMETHROWER, "duration", 0);
-        let width = self.ab_int(caster, &SHREDDER_FLAMETHROWER, "width", 0);
-        let length = self.ab_int(caster, &SHREDDER_FLAMETHROWER, "length", 0);
-        let slow_pct = self.ab_int(caster, &SHREDDER_FLAMETHROWER, "move_slow_pct", 0);
-        let building_dmg_pct = self.ab_int(caster, &SHREDDER_FLAMETHROWER, "building_dmg_pct", 0);
+        let dps = self.lv_int(caster, &SHREDDER_FLAMETHROWER_V.damage_per_second, 0);
+        let dur_ticks = self.lv_ticks(caster, &SHREDDER_FLAMETHROWER_V.duration, 0);
+        let width = self.lv_int(caster, &SHREDDER_FLAMETHROWER_V.width, 0);
+        let length = self.lv_int(caster, &SHREDDER_FLAMETHROWER_V.length, 0);
+        let slow_pct = self.lv_int(caster, &SHREDDER_FLAMETHROWER_V.move_slow_pct, 0);
+        let building_dmg_pct = self.lv_int(caster, &SHREDDER_FLAMETHROWER_V.building_dmg_pct, 0);
         let linger_ticks =
-            self.ab_ticks(caster, &SHREDDER_FLAMETHROWER, "debuff_linger_duration", 0);
+            self.lv_ticks(caster, &SHREDDER_FLAMETHROWER_V.debuff_linger_duration, 0);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         self.apply_ability_mod(
@@ -498,20 +491,20 @@ impl World {
         else {
             return false;
         };
-        let speed = self.ab_int(caster, &SHREDDER_CHAKRAM, "speed", level);
-        let radius = self.ab_int(caster, &SHREDDER_CHAKRAM, "radius", level);
-        let pass_damage = self.ab_int(caster, &SHREDDER_CHAKRAM, "pass_damage", level);
-        let dps = self.ab_int(caster, &SHREDDER_CHAKRAM, "damage_per_second", level);
-        let slow_per_step = self.ab_int(caster, &SHREDDER_CHAKRAM, "slow", level);
+        let speed = self.lv_int(caster, &SHREDDER_CHAKRAM_V.speed, level);
+        let radius = self.lv_int(caster, &SHREDDER_CHAKRAM_V.radius, level);
+        let pass_damage = self.lv_int(caster, &SHREDDER_CHAKRAM_V.pass_damage, level);
+        let dps = self.lv_int(caster, &SHREDDER_CHAKRAM_V.damage_per_second, level);
+        let slow_per_step = self.lv_int(caster, &SHREDDER_CHAKRAM_V.slow, level);
         let slow_hp_step = self
-            .ab_int(caster, &SHREDDER_CHAKRAM, "slow_health_percentage", level)
+            .lv_int(caster, &SHREDDER_CHAKRAM_V.slow_health_percentage, level)
             .max(1);
         let interval_ticks = self
-            .ab_ticks(caster, &SHREDDER_CHAKRAM, "damage_interval", level)
+            .lv_ticks(caster, &SHREDDER_CHAKRAM_V.damage_interval, level)
             .max(1) as u16;
-        let break_distance = self.ab_int(caster, &SHREDDER_CHAKRAM, "break_distance", level);
-        let mana_per_sec = self.ab_int(caster, &SHREDDER_CHAKRAM, "mana_per_second", level);
-        let pass_slow_ticks = self.ab_ticks(caster, &SHREDDER_CHAKRAM, "pass_slow_duration", level);
+        let break_distance = self.lv_int(caster, &SHREDDER_CHAKRAM_V.break_distance, level);
+        let mana_per_sec = self.lv_int(caster, &SHREDDER_CHAKRAM_V.mana_per_second, level);
+        let pass_slow_ticks = self.lv_ticks(caster, &SHREDDER_CHAKRAM_V.pass_slow_duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
 
         self.apply_ability_mod(

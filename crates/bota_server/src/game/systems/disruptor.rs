@@ -2,10 +2,6 @@
 //! Thunder Strike, Glimpse, Kinetic Field, Kinetic Fence (Shard),
 //! Electromagnetic Repulsion (innate), and Static Storm.
 
-use bota_core::heroes::disruptor::data::{
-    DISRUPTOR_ELECTROMAGNETIC_REPULSION, DISRUPTOR_GLIMPSE, DISRUPTOR_KINETIC_FENCE,
-    DISRUPTOR_KINETIC_FIELD, DISRUPTOR_STATIC_STORM, DISRUPTOR_THUNDER_STRIKE,
-};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64,
     point_along, rules, segment_distance_squared,
@@ -16,6 +12,10 @@ use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Landed, World, segment_segment_distance_squared};
 
 use super::cast_helpers::unit_dir_or_facing;
+use bota_core::heroes::disruptor::data::{
+    DISRUPTOR_ELECTROMAGNETIC_REPULSION_V, DISRUPTOR_GLIMPSE_V, DISRUPTOR_KINETIC_FENCE_V,
+    DISRUPTOR_KINETIC_FIELD_V, DISRUPTOR_STATIC_STORM_V, DISRUPTOR_THUNDER_STRIKE_V,
+};
 
 const MAX_GLIMPSES: usize = 16;
 const MAX_KINETIC_FIELDS: usize = 16;
@@ -226,16 +226,16 @@ impl World {
         };
         let on = cast.target;
         let pulse = self.initial_thunder_strike_pulse(caster, cast.to, lvl);
-        let strike = &DISRUPTOR_THUNDER_STRIKE;
+        let strike = &DISRUPTOR_THUNDER_STRIKE_V;
         let remaining = self
-            .ab_int(caster, strike, "strikes", lvl)
+            .lv_int(caster, &strike.strikes, lvl)
             .clamp(1, i32::from(u8::MAX)) as u8
             - 1;
         let interval = self
-            .ab_ticks(caster, strike, "strike_interval", lvl)
+            .lv_ticks(caster, &strike.strike_interval, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let bonus = self
-            .ab_int(caster, strike, "strike_damage_bonus", lvl)
+            .lv_int(caster, &strike.strike_damage_bonus, lvl)
             .clamp(0, i32::from(u16::MAX)) as u16;
 
         self.fire_thunder_strike_pulse(pulse);
@@ -270,16 +270,16 @@ impl World {
         center: Vec2,
         level: usize,
     ) -> ThunderStrikePulse {
-        let strike = &DISRUPTOR_THUNDER_STRIKE;
-        let number = |key| self.ab_int(caster, strike, key, level);
+        let strike = &DISRUPTOR_THUNDER_STRIKE_V;
+        let number = |value| self.lv_int(caster, value, level);
         ThunderStrikePulse {
             caster,
             center,
-            radius: number("radius").clamp(1, i32::from(u16::MAX)) as u16,
-            damage: number("strike_damage").clamp(0, i32::from(u16::MAX)),
-            slow_pct: number("slow_amount").clamp(0, 100) as u8,
+            radius: number(&strike.radius).clamp(1, i32::from(u16::MAX)) as u16,
+            damage: number(&strike.strike_damage).clamp(0, i32::from(u16::MAX)),
+            slow_pct: number(&strike.slow_amount).clamp(0, 100) as u8,
             slow_ticks: self
-                .ab_ticks(caster, strike, "slow_duration", level)
+                .lv_ticks(caster, &strike.slow_duration, level)
                 .clamp(1, u32::from(u16::MAX)) as u16,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
         }
@@ -348,7 +348,7 @@ impl World {
         let cast = self.validate_unit_cast(caster, Ab::GLIMPSE, target, Some(range), false)?;
         let on = cast.target;
 
-        let max_charges = self.ab_int(caster, &DISRUPTOR_GLIMPSE, "AbilityCharges", lvl);
+        let max_charges = self.lv_int(caster, &DISRUPTOR_GLIMPSE_V.ability_charges, lvl);
         let adjust = if max_charges > 0 && !self.item_wave_c.reflecting {
             let max_c = max_charges.clamp(1, i32::from(u8::MAX)) as u8;
             let raw_cd = self.ability_cooldown(caster, Ab::GLIMPSE, (lvl + 1) as u8);
@@ -363,9 +363,9 @@ impl World {
         let dest = self.glimpse_pos_4s_ago(on).unwrap_or(cur_pos);
         let dist = (isqrt64(cur_pos.distance_squared(dest)) >> Fixed::FRAC_BITS) as i32;
         let travel_ticks = (dist * rules::TICKS_PER_SECOND as i32 / 600).clamp(2, 54) as u16;
-        let min_damage = self.ab_int(caster, &DISRUPTOR_GLIMPSE, "min_damage", lvl);
-        let max_damage = self.ab_int(caster, &DISRUPTOR_GLIMPSE, "max_damage", lvl);
-        let dmg_pct = self.ab_int(caster, &DISRUPTOR_GLIMPSE, "damage_to_distance_pct", lvl);
+        let min_damage = self.lv_int(caster, &DISRUPTOR_GLIMPSE_V.min_damage, lvl);
+        let max_damage = self.lv_int(caster, &DISRUPTOR_GLIMPSE_V.max_damage, lvl);
+        let dmg_pct = self.lv_int(caster, &DISRUPTOR_GLIMPSE_V.damage_to_distance_pct, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.disruptor.glimpses.len() >= MAX_GLIMPSES {
@@ -440,16 +440,16 @@ impl World {
         };
         let radius = self.widened_of(
             caster,
-            self.ab_int(caster, &DISRUPTOR_KINETIC_FIELD, "radius", lvl),
+            self.lv_int(caster, &DISRUPTOR_KINETIC_FIELD_V.radius, lvl),
         );
         let formation = self
-            .ab_ticks(caster, &DISRUPTOR_KINETIC_FIELD, "formation_time", lvl)
+            .lv_ticks(caster, &DISRUPTOR_KINETIC_FIELD_V.formation_time, lvl)
             .min(u32::from(u16::MAX)) as u16;
         let duration = self
-            .ab_ticks(caster, &DISRUPTOR_KINETIC_FIELD, "duration", lvl)
+            .lv_ticks(caster, &DISRUPTOR_KINETIC_FIELD_V.duration, lvl)
             .max(1);
         let strike_on_touch =
-            self.ab_int(caster, &DISRUPTOR_KINETIC_FIELD, "strike_on_touch", lvl) > 0;
+            self.lv_int(caster, &DISRUPTOR_KINETIC_FIELD_V.strike_on_touch, lvl) > 0;
 
         if self.disruptor.fields.len() >= MAX_KINETIC_FIELDS {
             self.disruptor.fields.remove(0);
@@ -478,21 +478,21 @@ impl World {
         let normal = unit_dir_or_facing(from, to, self.facing_of(caster));
         let width = self.widened_of(
             caster,
-            self.ab_int(caster, &DISRUPTOR_KINETIC_FENCE, "wall_width", 0),
+            self.lv_int(caster, &DISRUPTOR_KINETIC_FENCE_V.wall_width, 0),
         );
         let (a, b) = kinetic_fence_endpoints(to, normal, width);
         let thickness = self
-            .ab_int(caster, &DISRUPTOR_KINETIC_FENCE, "wall_thickness", 0)
+            .lv_int(caster, &DISRUPTOR_KINETIC_FENCE_V.wall_thickness, 0)
             .max(16);
         let half_thickness = rules::units(thickness / 2);
         let formation = self
-            .ab_ticks(caster, &DISRUPTOR_KINETIC_FENCE, "formation_time", 0)
+            .lv_ticks(caster, &DISRUPTOR_KINETIC_FENCE_V.formation_time, 0)
             .min(u32::from(u16::MAX)) as u16;
         let duration = self
-            .ab_ticks(caster, &DISRUPTOR_KINETIC_FENCE, "duration", 0)
+            .lv_ticks(caster, &DISRUPTOR_KINETIC_FENCE_V.duration, 0)
             .max(1);
         let strike_on_touch =
-            self.ab_int(caster, &DISRUPTOR_KINETIC_FENCE, "strike_on_touch", 0) > 0;
+            self.lv_int(caster, &DISRUPTOR_KINETIC_FENCE_V.strike_on_touch, 0) > 0;
 
         if self.disruptor.fences.len() >= MAX_KINETIC_FENCES {
             self.disruptor.fences.remove(0);
@@ -519,13 +519,13 @@ impl World {
         else {
             return false;
         };
-        let radius = self.ab_int(caster, &DISRUPTOR_STATIC_STORM, "radius", lvl);
+        let radius = self.lv_int(caster, &DISRUPTOR_STATIC_STORM_V.radius, lvl);
         let pulses = self
-            .ab_int(caster, &DISRUPTOR_STATIC_STORM, "pulses", lvl)
+            .lv_int(caster, &DISRUPTOR_STATIC_STORM_V.pulses, lvl)
             .clamp(1, i32::from(u8::MAX)) as u8;
-        let damage_max = self.ab_int(caster, &DISRUPTOR_STATIC_STORM, "damage_max", lvl);
+        let damage_max = self.lv_int(caster, &DISRUPTOR_STATIC_STORM_V.damage_max, lvl);
         let duration = self
-            .ab_ticks(caster, &DISRUPTOR_STATIC_STORM, "duration", lvl)
+            .lv_ticks(caster, &DISRUPTOR_STATIC_STORM_V.duration, lvl)
             .max(1);
         let interval = (duration / u32::from(pulses)).max(1) as u16;
         let scepter = self.has_scepter(caster);
@@ -604,10 +604,9 @@ impl World {
                 continue;
             }
             let max_c = self
-                .ab_int(
+                .lv_int(
                     entry.unit,
-                    &DISRUPTOR_GLIMPSE,
-                    "AbilityCharges",
+                    &DISRUPTOR_GLIMPSE_V.ability_charges,
                     usize::from(lvl - 1),
                 )
                 .clamp(0, i32::from(u8::MAX)) as u8;
@@ -896,10 +895,9 @@ impl World {
             return false;
         }
         let interval = self
-            .ab_ticks(
+            .lv_ticks(
                 owner,
-                &DISRUPTOR_ELECTROMAGNETIC_REPULSION,
-                "shard_touch_interval",
+                &DISRUPTOR_ELECTROMAGNETIC_REPULSION_V.shard_touch_interval,
                 0,
             )
             .max(1);
@@ -1052,10 +1050,9 @@ impl World {
             .get(owner)
             .map_or(0, |s| s.attributes.intelligence.to_int());
         let dmg_per_int_milli = self
-            .ab_val(
+            .lv(
                 owner,
-                &DISRUPTOR_ELECTROMAGNETIC_REPULSION,
-                "damage_per_int",
+                &DISRUPTOR_ELECTROMAGNETIC_REPULSION_V.damage_per_int,
                 0,
             )
             .0;
@@ -1084,17 +1081,17 @@ impl World {
         if !self.alive(victim) || self.is_debuff_immune(victim) {
             return;
         }
-        let repulsion = &DISRUPTOR_ELECTROMAGNETIC_REPULSION;
-        let radius = self.widened_of(owner, self.ab_int(owner, repulsion, "effect_radius", 0));
+        let repulsion = &DISRUPTOR_ELECTROMAGNETIC_REPULSION_V;
+        let radius = self.widened_of(owner, self.lv_int(owner, &repulsion.effect_radius, 0));
         let duration = self
-            .ab_ticks(owner, repulsion, "knockback_duration", 0)
+            .lv_ticks(owner, &repulsion.knockback_duration, 0)
             .max(1);
         let distance = self.pos(victim).map_or(0, |p| {
             (isqrt64(p.distance_squared(origin)) >> Fixed::FRAC_BITS) as i32
         });
         let mut knockback = (radius.to_int() - distance).max(50);
         if shard_touch {
-            let percent = self.ab_int(owner, repulsion, "shard_touch_knockback_pct", 0);
+            let percent = self.lv_int(owner, &repulsion.shard_touch_knockback_pct, 0);
             knockback = (knockback * percent / 100).max(25);
         }
         self.push_unit_away(
@@ -1128,10 +1125,9 @@ impl World {
             if self.charge_repulsion(target, blow.amount)
                 && let Some(origin) = self.pos(target)
             {
-                let radius = self.ab_int(
+                let radius = self.lv_int(
                     target,
-                    &DISRUPTOR_ELECTROMAGNETIC_REPULSION,
-                    "effect_radius",
+                    &DISRUPTOR_ELECTROMAGNETIC_REPULSION_V.effect_radius,
                     0,
                 );
                 for victim in self.enemy_area_targets(target, origin, radius, true) {
@@ -1142,9 +1138,16 @@ impl World {
     }
 
     fn charge_repulsion(&mut self, target: Entity, damage: i32) -> bool {
-        let repulsion = &DISRUPTOR_ELECTROMAGNETIC_REPULSION;
-        let reset_ticks = self.ab_ticks(target, repulsion, "damage_reset_interval", 0);
-        let threshold = self.ab_int(target, repulsion, "damage_threshold", 0);
+        let reset_ticks = self.lv_ticks(
+            target,
+            &DISRUPTOR_ELECTROMAGNETIC_REPULSION_V.damage_reset_interval,
+            0,
+        );
+        let threshold = self.lv_int(
+            target,
+            &DISRUPTOR_ELECTROMAGNETIC_REPULSION_V.damage_threshold,
+            0,
+        );
         let entries = &mut self.disruptor.repulsion;
         let index = entries
             .iter()

@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, dispellable_debuff, gathered};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, TargetFilter, UnitDef,
@@ -16,7 +17,8 @@ pub const RAGE: AbilityDef = ability_from_data(AbilityId::RAGE, &data::LIFE_STEA
 
 pub const OPEN_WOUNDS: AbilityDef =
     ability_from_data(AbilityId::OPEN_WOUNDS, &data::LIFE_STEALER_OPEN_WOUNDS)
-        .with_block(BlockTiming::Cast);
+        .with_block(BlockTiming::Cast)
+        .with_cast_range(CastRange::Levels(data::LIFE_STEALER_OPEN_WOUNDS.cast_range));
 
 pub const FEAST: AbilityDef = ability_from_data(AbilityId::FEAST, &data::LIFE_STEALER_FEAST);
 
@@ -25,7 +27,10 @@ pub const GHOUL_FRENZY: AbilityDef =
 
 pub const INFEST: AbilityDef = ability_from_data(AbilityId::INFEST, &data::LIFE_STEALER_INFEST)
     .with_targets(TargetFilter::HEROES_AND_BASIC)
-    .with_at_an_enemy(false);
+    .with_at_an_enemy(false)
+    .with_cast_range(CastRange::Value(
+        &data::LIFE_STEALER_INFEST_V.ability_cast_range,
+    ));
 
 pub const CONSUME: AbilityDef = ability_from_data(AbilityId::CONSUME, &data::LIFE_STEALER_CONSUME)
     .with_hidden(false)

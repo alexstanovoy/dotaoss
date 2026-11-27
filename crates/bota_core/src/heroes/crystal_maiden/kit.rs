@@ -16,6 +16,7 @@ use super::numbers::{
     FREEZING_FIELD_STOP_COOLDOWN, FROSTBITE_CAST_POINT_MS, FROSTBITE_COOLDOWN, FROSTBITE_MANA,
     FROSTBITE_RANGE,
 };
+use crate::CastRange;
 use crate::ability::BARE_ABILITY;
 use crate::item_data::str_eq;
 use crate::unit::{BARE_UNIT, NO_GROWTH};
@@ -149,7 +150,10 @@ pub const FROSTBITE: AbilityDef = AbilityDef {
     block: BlockTiming::Cast,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
     ..BARE_ABILITY
-};
+}
+.with_cast_range(CastRange::Value(
+    &super::data::CRYSTAL_MAIDEN_FROSTBITE_V.ability_cast_range,
+));
 
 pub const BRILLIANCE_AURA: AbilityDef = AbilityDef {
     id: AbilityId::BRILLIANCE_AURA,

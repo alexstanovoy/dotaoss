@@ -2,9 +2,12 @@
 //! Magic Missile, Wave of Terror, Vengeance Aura (with Scepter Strong Illusion),
 //! Retribution (innate), and Nether Swap.
 
-use bota_core::heroes::vengefulspirit::{
-    MAGIC_MISSILE_DATA, NETHER_SWAP_DATA, RETRIBUTION_DATA, VENGEANCE_AURA_DATA,
-    WAVE_OF_TERROR_DATA,
+use bota_core::heroes::vengefulspirit::WAVE_OF_TERROR_DATA;
+use bota_core::heroes::vengefulspirit::data::{
+    VENGEFULSPIRIT_COMMAND_AURA_V as VENGEANCE_AURA_V,
+    VENGEFULSPIRIT_MAGIC_MISSILE_V as MAGIC_MISSILE_V,
+    VENGEFULSPIRIT_NETHER_SWAP_V as NETHER_SWAP_V, VENGEFULSPIRIT_RETRIBUTION_V as RETRIBUTION_V,
+    VENGEFULSPIRIT_WAVE_OF_TERROR_V as WAVE_OF_TERROR_V,
 };
 use bota_core::{
     BarrierKind, Dispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, per_tick,
@@ -43,10 +46,10 @@ impl World {
         else {
             return false;
         };
-        let speed = self.ab_int(caster, MAGIC_MISSILE_DATA, "magic_missile_speed", level);
-        let damage = self.ab_int(caster, MAGIC_MISSILE_DATA, "magic_missile_damage", level);
+        let speed = self.lv_int(caster, &MAGIC_MISSILE_V.magic_missile_speed, level);
+        let damage = self.lv_int(caster, &MAGIC_MISSILE_V.magic_missile_damage, level);
         let stun_ticks = self
-            .ab_ticks(caster, MAGIC_MISSILE_DATA, "magic_missile_stun", level)
+            .lv_ticks(caster, &MAGIC_MISSILE_V.magic_missile_stun, level)
             .min(u32::from(u16::MAX)) as u16;
         self.spawn_spell_projectile(
             caster,
@@ -123,8 +126,8 @@ impl World {
 
     fn bounce_magic_missile(&mut self, mut proj: TrackingProjectile, side: Team) {
         let level = usize::from(self.carried_level(proj.owner, Ab::MAGIC_MISSILE).max(1) - 1);
-        let range = self.ab_int(proj.owner, MAGIC_MISSILE_DATA, "AbilityCastRange", level);
-        let percent = self.ab_int(proj.owner, MAGIC_MISSILE_DATA, "bounce_range_pct", level);
+        let range = self.lv_int(proj.owner, &MAGIC_MISSILE_V.ability_cast_range, level);
+        let percent = self.lv_int(proj.owner, &MAGIC_MISSILE_V.bounce_range_pct, level);
         let radius = (i64::from(range) * i64::from(percent) / 100) as i32;
         let center = self.pos(proj.target).unwrap_or(proj.last_pos);
         let next = self
@@ -155,14 +158,14 @@ impl World {
             return false;
         };
         let speed = self
-            .ab_int(caster, WAVE_OF_TERROR_DATA, "wave_speed", level)
+            .lv_int(caster, &WAVE_OF_TERROR_V.wave_speed, level)
             .max(1);
-        let width = self.ab_int(caster, WAVE_OF_TERROR_DATA, "wave_width", level);
-        let damage = self.ab_int(caster, WAVE_OF_TERROR_DATA, "damage", level);
-        let armor_red = self.ab_int(caster, WAVE_OF_TERROR_DATA, "armor_reduction", level);
-        let atk_red = self.ab_int(caster, WAVE_OF_TERROR_DATA, "attack_reduction", level);
+        let width = self.lv_int(caster, &WAVE_OF_TERROR_V.wave_width, level);
+        let damage = self.lv_int(caster, &WAVE_OF_TERROR_V.damage, level);
+        let armor_red = self.lv_int(caster, &WAVE_OF_TERROR_V.armor_reduction, level);
+        let atk_red = self.lv_int(caster, &WAVE_OF_TERROR_V.attack_reduction, level);
         let dur_ticks = self
-            .ab_ticks(caster, WAVE_OF_TERROR_DATA, "AbilityDuration", level)
+            .lv_ticks(caster, &WAVE_OF_TERROR_V.ability_duration, level)
             .max(1);
         let base_range = WAVE_OF_TERROR_DATA
             .cast_range
@@ -214,8 +217,8 @@ impl World {
 
     /// Grants vision along a moving Wave of Terror projectile.
     pub(crate) fn on_wave_of_terror_step(&mut self, owner: Entity, side: Team, pos: Vec2) {
-        let radius = self.ab_aoe(owner, WAVE_OF_TERROR_DATA, "vision_aoe", 0);
-        let ticks = self.ab_ticks(owner, WAVE_OF_TERROR_DATA, "vision_duration", 0);
+        let radius = self.lv_aoe(owner, &WAVE_OF_TERROR_V.vision_aoe, 0);
+        let ticks = self.lv_ticks(owner, &WAVE_OF_TERROR_V.vision_duration, 0);
         if radius > 0 && ticks > 0 {
             self.add_fow_viewer(side, pos, radius, ticks);
         }
@@ -228,18 +231,18 @@ impl World {
             return;
         }
         let lvl = usize::from(self.carried_level(owner, Ab::WAVE_OF_TERROR).max(1) - 1);
-        let steal_pct = self.ab_int(owner, WAVE_OF_TERROR_DATA, "steal_pct", lvl);
+        let steal_pct = self.lv_int(owner, &WAVE_OF_TERROR_V.steal_pct, lvl);
         if steal_pct <= 0 {
             return;
         }
         let armor_red = self
-            .ab_int(owner, WAVE_OF_TERROR_DATA, "armor_reduction", lvl)
+            .lv_int(owner, &WAVE_OF_TERROR_V.armor_reduction, lvl)
             .abs();
         let atk_red = self
-            .ab_int(owner, WAVE_OF_TERROR_DATA, "attack_reduction", lvl)
+            .lv_int(owner, &WAVE_OF_TERROR_V.attack_reduction, lvl)
             .abs();
         let dur_ticks = self
-            .ab_ticks(owner, WAVE_OF_TERROR_DATA, "AbilityDuration", lvl)
+            .lv_ticks(owner, &WAVE_OF_TERROR_V.ability_duration, lvl)
             .max(1);
         let stolen_armor_tenths = (armor_red * 10 * steal_pct / 100) as i16;
         let stolen_dmg_pct = (atk_red * steal_pct / 100) as i16;
@@ -284,9 +287,9 @@ impl World {
         };
         self.swap_nether_positions(caster, uc.target, caster_pos, target_pos);
 
-        let amount = self.ab_int(caster, NETHER_SWAP_DATA, "damage", level);
+        let amount = self.lv_int(caster, &NETHER_SWAP_V.damage, level);
         let shield_ticks = self
-            .ab_ticks(caster, NETHER_SWAP_DATA, "damage_reduction_duration", level)
+            .lv_ticks(caster, &NETHER_SWAP_V.damage_reduction_duration, level)
             .max(1);
         let shield = Mk::Barrier {
             effect: Ef::NETHER_SWAP_SHIELD,
@@ -372,9 +375,9 @@ impl World {
             .collect();
         for (carrier, lvl_1, from, side) in carriers {
             let lvl = usize::from(lvl_1 - 1);
-            let radius = self.ab_int(carrier, VENGEANCE_AURA_DATA, "aura_radius", lvl);
-            let bonus = self.ab_int(carrier, VENGEANCE_AURA_DATA, "bonus_base_damage", lvl);
-            let self_mult = self.ab_int(carrier, VENGEANCE_AURA_DATA, "self_multiplier", lvl);
+            let radius = self.lv_int(carrier, &VENGEANCE_AURA_V.aura_radius, lvl);
+            let bonus = self.lv_int(carrier, &VENGEANCE_AURA_V.bonus_base_damage, lvl);
+            let self_mult = self.lv_int(carrier, &VENGEANCE_AURA_V.self_multiplier, lvl);
             let self_bonus = (bonus * (100 + self_mult)) / 100;
             let reach = self.widened_of(carrier, radius);
             let allies: Vec<Entity> = self
@@ -471,7 +474,7 @@ impl World {
         level: usize,
     ) {
         self.despawn_vengeance_illusions(fallen);
-        let damage_bp = |key| self.ab_int(fallen, VENGEANCE_AURA_DATA, key, level).max(1) * 100;
+        let damage_bp = |value| self.lv_int(fallen, value, level).max(1) * 100;
         let lifetime_ticks = self
             .seat_of(fallen)
             .map_or(3000, |index| {
@@ -483,8 +486,8 @@ impl World {
             template_unit: fallen,
             pos: at.pos,
             facing: at.facing,
-            dealt_bp: damage_bp("scepter_illusion_damage_out_pct"),
-            taken_bp: damage_bp("scepter_illusion_damage_in_pct"),
+            dealt_bp: damage_bp(&VENGEANCE_AURA_V.scepter_illusion_damage_out_pct),
+            taken_bp: damage_bp(&VENGEANCE_AURA_V.scepter_illusion_damage_in_pct),
             item_potency: ItemPotency::FULL,
             inflictor: Some(Inflictor::Ability(Ab::VENGEANCE_AURA)),
             lifetime: IllusionLifetime::OnIllusion(lifetime_ticks),
@@ -556,7 +559,7 @@ impl World {
             })
         });
         if marked {
-            RETRIBUTION_DATA.value("bonus_damage").at(0).int().max(0)
+            RETRIBUTION_V.bonus_damage.at(0).int().max(0)
         } else {
             0
         }

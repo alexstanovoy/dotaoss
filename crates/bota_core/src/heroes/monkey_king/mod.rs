@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff, fleeting};
 use crate::{
     AbilityDef, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data, unit_from_hero_data,
@@ -46,7 +47,10 @@ pub const UNTRANSFORM: AbilityDef =
 pub const WUKONGS_COMMAND: AbilityDef = ability_from_data(
     AbilityId::WUKONGS_COMMAND,
     &data::MONKEY_KING_WUKONGS_COMMAND,
-);
+)
+.with_cast_range(CastRange::Value(
+    &data::MONKEY_KING_WUKONGS_COMMAND_V.cast_range,
+));
 
 pub const TRANSFIGURATION: AbilityDef = ability_from_data(
     AbilityId::TRANSFIGURATION,

@@ -1,7 +1,6 @@
 //! End-to-end tests for Grimstroke (`npc_dota_hero_grimstroke`).
 
 use bota_core::ModifierKind as Mk;
-use bota_core::heroes::grimstroke::data::{GRIMSTROKE_DARK_ARTISTRY, GRIMSTROKE_DARK_PORTRAIT};
 use bota_proto::{
     AbilityId as Ab, AbilitySlot, EffectId as Ef, Fixed, HeroId, ItemId, Order, RejectReason,
     SlotId, TalentSlot, Target, Team, Vec2,
@@ -9,6 +8,7 @@ use bota_proto::{
 
 use super::hero_harness::{HeroTestFixture, give_item, grant_scepter, grant_shard};
 use crate::game::{Entity, World, wire_id};
+use bota_core::heroes::grimstroke::data::{GRIMSTROKE_DARK_ARTISTRY_V, GRIMSTROKE_DARK_PORTRAIT_V};
 
 fn set_grim_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r_lvl: u8) {
     let skills: Vec<u8> = f
@@ -49,12 +49,12 @@ fn reset_cds(world: &mut World, hero: Entity) {
 fn grimstroke_742a_uses_exact_damage_movement_bonus_and_cast_ranges() {
     let mut f = HeroTestFixture::new(HeroId::GRIMSTROKE, 400);
     assert_eq!(
-        std::array::from_fn(|rank| GRIMSTROKE_DARK_ARTISTRY.value("damage").at(rank).int()),
+        std::array::from_fn(|rank| GRIMSTROKE_DARK_ARTISTRY_V.damage.at(rank).int()),
         [110, 160, 210, 260],
     );
     assert_eq!(
-        GRIMSTROKE_DARK_PORTRAIT
-            .value("images_movespeed_bonus")
+        GRIMSTROKE_DARK_PORTRAIT_V
+            .images_movespeed_bonus
             .at(0)
             .int(),
         25

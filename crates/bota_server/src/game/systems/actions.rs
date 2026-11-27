@@ -22,6 +22,17 @@ use crate::game::{
     Projectile, PseudoRandom, Purpose, RefusedOrder, Rider, RiderKind, Riders, Stats,
     VendettaStrike, World, ability_hooks, wire_id,
 };
+use bota_core::heroes::dragon_knight::data::DRAGON_KNIGHT_ELDER_DRAGON_FORM_V;
+use bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_FIRE_REMNANT_V;
+use bota_core::heroes::huskar::data::HUSKAR_LIFE_BREAK_V as LIFE_BREAK_V;
+use bota_core::heroes::monkey_king::data::MONKEY_KING_TREE_DANCE_V;
+use bota_core::heroes::ogre_magi::data::OGRE_MAGI_FIREBLAST_V as FIREBLAST_V;
+use bota_core::heroes::omniknight::data::OMNIKNIGHT_HAMMER_OF_PURITY_V as HAMMER_OF_PURITY_V;
+use bota_core::heroes::techies::data::{
+    TECHIES_LAND_MINES_V, TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V,
+};
+use bota_core::heroes::tinker::data::TINKER_WARP_GRENADE_V;
+use bota_core::heroes::void_spirit::data::VOID_SPIRIT_ASTRAL_STEP_V;
 
 /// What one swing deals, rolled when it lands.
 #[derive(Clone)]
@@ -160,39 +171,40 @@ impl World {
         ability: bota_proto::AbilityId,
         level: usize,
     ) -> Option<i32> {
-        use bota_core::heroes::{pangolier::data as pangolier, phoenix::data as phoenix};
+        use bota_core::heroes::{
+            beastmaster::data::BEASTMASTER_PRIMAL_ROAR_V, pangolier::data::PANGOLIER_SWASHBUCKLE_V,
+            phoenix::data::PHOENIX_ICARUS_DIVE_V,
+        };
         use bota_proto::AbilityId as Ab;
-        let (data, key) = match ability {
-            Ab::ICARUS_DIVE => (&phoenix::PHOENIX_ICARUS_DIVE, "dash_length"),
-            Ab::FIRE_REMNANT if self.has_scepter(caster) => (
-                &bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_FIRE_REMNANT,
-                "scepter_range",
-            ),
-            Ab::ASTRAL_STEP => (
-                &bota_core::heroes::void_spirit::data::VOID_SPIRIT_ASTRAL_STEP,
-                "max_travel_distance",
-            ),
-            Ab::SWASHBUCKLE => (&pangolier::PANGOLIER_SWASHBUCKLE, "dash_range"),
-            Ab::PRIMAL_ROAR => (
-                &bota_core::heroes::beastmaster::data::BEASTMASTER_PRIMAL_ROAR,
-                "AbilityCastRange",
-            ),
+        let value = match ability {
+            Ab::ICARUS_DIVE => &PHOENIX_ICARUS_DIVE_V.dash_length,
+            Ab::FIRE_REMNANT if self.has_scepter(caster) => {
+                &EMBER_SPIRIT_FIRE_REMNANT_V.scepter_range
+            }
+            Ab::ASTRAL_STEP => &VOID_SPIRIT_ASTRAL_STEP_V.max_travel_distance,
+            Ab::SWASHBUCKLE => &PANGOLIER_SWASHBUCKLE_V.dash_range,
+            Ab::PRIMAL_ROAR => &BEASTMASTER_PRIMAL_ROAR_V.ability_cast_range,
             Ab::PROXIMITY_MINES => {
                 let data = &bota_core::heroes::techies::data::TECHIES_LAND_MINES;
                 let base = data.cast_range.first().copied().unwrap_or(450);
-                return Some(base + self.ab_int(caster, data, "cast_range_scepter_bonus", level));
+                return Some(
+                    base + self.lv_int(
+                        caster,
+                        &TECHIES_LAND_MINES_V.cast_range_scepter_bonus,
+                        level,
+                    ),
+                );
             }
             Ab::MUTUALLY_ASSURED_DESTRUCTION => {
-                return Some(self.ab_int(
+                return Some(self.lv_int(
                     caster,
-                    &bota_core::heroes::techies::data::TECHIES_MUTUALLY_ASSURED_DESTRUCTION,
-                    "AbilityCastRange",
+                    &TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V.ability_cast_range,
                     0,
                 ));
             }
             _ => return None,
         };
-        Some(self.ab_int(caster, data, key, level))
+        Some(self.lv_int(caster, value, level))
     }
 
     /// A cast range of `range` lengthened by what `entity` carries ([`bota_core::lengthened_reach`]),
@@ -215,8 +227,8 @@ impl World {
             })
         });
         if warped {
-            let red = bota_core::heroes::tinker::data::TINKER_WARP_GRENADE
-                .value("range_reduction")
+            let red = TINKER_WARP_GRENADE_V
+                .range_reduction
                 .first()
                 .int()
                 .clamp(0, 100);
@@ -236,542 +248,24 @@ impl World {
         allied: bool,
     ) -> i32 {
         let idx = usize::from(level.max(1) - 1);
-        if id == bota_proto::AbilityId::LIFE_BREAK {
-            let base = bota_core::ability_def(id).map_or(0, |d| d.range);
-            let bonus = self.ab_int(
-                entity,
-                bota_core::heroes::huskar::LIFE_BREAK_DATA,
-                "cast_range_bonus",
-                idx,
-            );
-            return base + bonus;
+        if let Some(range) = self.dynamic_cast_range(entity, id, level, allied) {
+            return range;
         }
-        if id == bota_proto::AbilityId::EARTH_SPIKE {
-            return self
-                .talented(entity, rules::EARTH_SPIKE_RANGE_VALUE, idx)
-                .trunc();
-        }
-        if id == bota_proto::AbilityId::HEX {
-            return bota_core::ability_rank_value(&rules::HEX_RANGE, idx);
-        }
-        if id == bota_proto::AbilityId::WHEEL_OF_WONDER {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::ringmaster::data::RINGMASTER_WHEEL,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::CATCHY_LICK {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::largo::data::LARGO_CATCHY_LICK,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::SHADOW_STRIKE {
-            return bota_core::ability_rank_value(&rules::SHADOW_STRIKE_RANGE, idx);
-        }
-        if id == bota_proto::AbilityId::BATTLE_HUNGER {
-            return bota_core::ability_rank_value(&rules::BATTLE_HUNGER_RANGE, idx);
-        }
-        if id == bota_proto::AbilityId::FISSURE {
-            return self
-                .talented(entity, rules::FISSURE_RANGE_VALUE, idx)
-                .trunc();
-        }
-        if id == bota_proto::AbilityId::ENCHANT_TOTEM {
-            return if self.has_scepter(entity) {
-                rules::ENCHANT_TOTEM_SCEPTER_DISTANCE
-            } else {
-                0
-            };
-        }
-        if id == bota_proto::AbilityId::BLINK_STRIKE {
-            return self
-                .talented(entity, rules::BLINK_STRIKE_RANGE_VALUE, idx)
-                .trunc();
-        }
-        if id == bota_proto::AbilityId::TRICKS_OF_THE_TRADE {
-            return self
-                .talented(entity, rules::TRICKS_OF_THE_TRADE_RANGE_VALUE, idx)
-                .trunc();
-        }
-        if id == bota_proto::AbilityId::SALTWATER_SHIV {
-            let atk = self
-                .stats
-                .get(entity)
-                .map_or(rules::SALTWATER_SHIV_RANGE, |s| s.attack_range.to_int());
-            return atk + rules::SALTWATER_SHIV_MELEE_BUFFER;
-        }
-        if id == bota_proto::AbilityId::FROSTBITE {
-            return self
-                .talented(entity, rules::FROSTBITE_RANGE_VALUE, idx)
-                .trunc();
-        }
-        if id == bota_proto::AbilityId::MAGIC_MISSILE {
-            return self.ab_int(
-                entity,
-                bota_core::heroes::vengefulspirit::MAGIC_MISSILE_DATA,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::NETHER_SWAP {
-            let ranges = bota_core::heroes::vengefulspirit::NETHER_SWAP_DATA.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::FALSE_PROMISE {
-            let ranges = bota_core::heroes::oracle::data::ORACLE_FALSE_PROMISE.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::ARCANE_BOLT {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::SHACKLES {
-            return self.ab_int(
-                entity,
-                bota_core::heroes::shadow_shaman::SHACKLES_DATA,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::MIST_COIL {
-            return self.ab_int(
-                entity,
-                bota_core::heroes::abaddon::MIST_COIL_DATA,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::FROST_ARROWS {
-            return self
-                .stats
-                .get(entity)
-                .map_or(625, |s| s.attack_range.to_int());
-        }
-        if id == bota_proto::AbilityId::VISCOUS_NASAL_GOO {
-            return self.ab_int(
-                entity,
-                bota_core::heroes::bristleback::VISCOUS_NASAL_GOO_DATA,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::ANCIENT_SEAL {
-            let ranges =
-                bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ANCIENT_SEAL.cast_range;
-            return bota_core::ability_rank_value(ranges, idx);
-        }
-        if id == bota_proto::AbilityId::ECLIPSE {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::luna::data::LUNA_ECLIPSE,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::STIFLING_DAGGER {
-            let ranges = bota_core::heroes::phantom_assassin::D_DAGGER.cast_range;
-            return bota_core::ability_rank_value(ranges, idx);
-        }
-        if id == bota_proto::AbilityId::ARCANE_ORB {
-            return self
-                .stats
-                .get(entity)
-                .map_or(0, |s| s.attack_range.to_int());
-        }
-        if id == bota_proto::AbilityId::ASTRAL_IMPRISONMENT {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::obsidian_destroyer::data::OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::COLD_EMBRACE {
-            let ranges =
-                bota_core::heroes::winter_wyvern::data::WINTER_WYVERN_COLD_EMBRACE.cast_range;
-            return bota_core::ability_rank_value(ranges, idx);
-        }
-        if id == bota_proto::AbilityId::BLINDING_LIGHT {
-            let r =
-                bota_core::heroes::keeper_of_the_light::data::KEEPER_OF_THE_LIGHT_BLINDING_LIGHT
-                    .cast_range;
-            return r[idx.min(r.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::OPEN_WOUNDS {
-            let ranges = bota_core::heroes::life_stealer::data::LIFE_STEALER_OPEN_WOUNDS.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::INFEST {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::life_stealer::data::LIFE_STEALER_INFEST,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::PHANTOM_STRIKE {
-            return self.ab_int(
-                entity,
-                bota_core::heroes::phantom_assassin::D_STRIKE,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::LIGHTNING_BOLT {
-            let r = bota_core::heroes::zeus::ZUUS_LIGHTNING_BOLT.cast_range;
-            return bota_core::ability_rank_value(r, idx);
-        }
-        if id == bota_proto::AbilityId::POISON_TOUCH {
-            let ranges = bota_core::heroes::dazzle::data::DAZZLE_POISON_TOUCH.cast_range;
-            return bota_core::ability_rank_value(ranges, idx);
-        }
-        if id == bota_proto::AbilityId::MALEFICE {
-            let ranges = bota_core::heroes::enigma::data::ENIGMA_MALEFICE.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::SHADOW_WAVE {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::dazzle::data::DAZZLE_SHADOW_WAVE,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::DEAD_SHOT {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::muerta::data::MUERTA_DEAD_SHOT,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::NOTHL_PROJECTION {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::dazzle::data::DAZZLE_NOTHL_PROJECTION,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::ENCHANT {
-            let ranges = bota_core::heroes::enchantress::data::ENCHANTRESS_ENCHANT.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::DRAGON_TAIL {
-            let base = bota_core::heroes::dragon_knight::data::DRAGON_KNIGHT_DRAGON_TAIL
-                .cast_range
-                .first()
-                .copied()
-                .unwrap_or(150);
-            return if self.has_elder_dragon_form(entity) {
-                let eff_lvl = self.elder_dragon_form_level(entity);
-                base + self.ab_int(
-                    entity,
-                    &bota_core::heroes::dragon_knight::data::DRAGON_KNIGHT_ELDER_DRAGON_FORM,
-                    "bonus_ability_cast_range",
-                    eff_lvl,
-                )
-            } else {
-                base
-            };
-        }
-        if id == bota_proto::AbilityId::SHADOW_WORD {
-            let r = bota_core::heroes::warlock::data::WARLOCK_SHADOW_WORD.cast_range;
-            return r[idx.min(r.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::REALITY_RIFT {
-            let r = bota_core::heroes::chaos_knight::D_RIFT.cast_range;
-            return r[idx.min(r.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::IGNITE {
-            let r = bota_core::heroes::ogre_magi::D_IGNITE.cast_range;
-            return r[idx.min(r.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::SHURIKEN_TOSS {
-            return self.ab_int(
-                entity,
-                bota_core::heroes::bounty_hunter::SHURIKEN_TOSS_DATA,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::VENOMOUS_GALE {
-            return self.ab_int(
-                entity,
-                bota_core::heroes::venomancer::VENOMOUS_GALE_DATA,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::SNAKEBITE {
-            let r = bota_core::heroes::venomancer::SNAKEBITE_DATA.cast_range;
-            return r[idx.min(r.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::LIGHT_STRIKE_ARRAY {
-            return self.ab_int(
-                entity,
-                bota_core::heroes::lina::LIGHT_STRIKE_ARRAY_DATA,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::REPEL {
-            return self.ab_int(
-                entity,
-                bota_core::heroes::omniknight::REPEL_DATA,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::HAMMER_OF_PURITY {
-            let atk = self
-                .stats
-                .get(entity)
-                .map_or(150, |s| s.attack_range.to_int());
-            let bonus = self.ab_int(
-                entity,
-                bota_core::heroes::omniknight::HAMMER_OF_PURITY_DATA,
-                "attack_range_bonus",
-                idx,
-            );
-            return atk + bonus;
-        }
-        if id == bota_proto::AbilityId::RUPTURE {
-            return self.ab_int(
-                entity,
-                bota_core::heroes::bloodseeker::RUPTURE_DATA,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if matches!(
-            id,
-            bota_proto::AbilityId::NYX_IMPALE | bota_proto::AbilityId::MIND_FLARE
-        ) {
-            if id == bota_proto::AbilityId::FIRE_REMNANT {
-                let data = &bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_FIRE_REMNANT;
-                let scepter = self.ab_int(entity, data, "scepter_range", idx);
-                return if scepter > 0 {
-                    scepter
-                } else {
-                    data.cast_range.first().copied().unwrap_or(1400)
-                };
+        let def = ability_def(id);
+        match def.map_or(bota_core::CastRange::Base, |def| def.cast_range) {
+            bota_core::CastRange::Value(value) => return self.lv_int(entity, value, idx),
+            bota_core::CastRange::Levels(ranges) => return ranges[idx.min(ranges.len() - 1)],
+            bota_core::CastRange::EddaLevels(ranges) => {
+                return bota_core::ability_rank_value(ranges, idx);
             }
-            if id == bota_proto::AbilityId::ASTRAL_STEP {
-                return self.ab_int(
-                    entity,
-                    &bota_core::heroes::void_spirit::data::VOID_SPIRIT_ASTRAL_STEP,
-                    "max_travel_distance",
-                    idx,
-                );
-            }
-            let base = bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied);
-            return base + self.burrow_cast_range_bonus(entity, id);
-        }
-        if id == bota_proto::AbilityId::COLD_FEET {
-            let r = bota_core::heroes::ancient_apparition::data::ANCIENT_APPARITION_COLD_FEET
-                .cast_range;
-            return r[idx.min(r.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::CHILLING_TOUCH {
-            let atk = self
-                .stats
-                .get(entity)
-                .map_or(0, |s| (s.attack_range - s.chilling_touch_range).to_int());
-            return atk
-                + super::ancient_apparition::chilling_touch_bonus_range(
-                    self.abilities.get(entity),
-                    level,
-                );
-        }
-        if id == bota_proto::AbilityId::GLIMPSE {
-            let r = bota_core::heroes::disruptor::data::DISRUPTOR_GLIMPSE.cast_range;
-            return r[idx.min(r.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::TINY_AVALANCHE {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::tiny::data::TINY_AVALANCHE,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::TINY_TOSS {
-            let ranges = bota_core::heroes::tiny::data::TINY_TOSS.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::HOODWINK_ACORN_SHOT {
-            let ranges = bota_core::heroes::hoodwink::data::HOODWINK_ACORN_SHOT.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::X_MARKS_THE_SPOT {
-            let ranges = bota_core::heroes::kunkka::data::KUNKKA_X_MARKS_THE_SPOT.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::TIDEBRINGER {
-            let atk = self
-                .stats
-                .get(entity)
-                .map_or(150, |s| s.attack_range.to_int());
-            return atk + rules::SALTWATER_SHIV_MELEE_BUFFER;
-        }
-        if id == bota_proto::AbilityId::BURROWSTRIKE {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::sand_king::data::SANDKING_BURROWSTRIKE,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::DECREPIFY {
-            let ranges = bota_core::heroes::pugna::data::PUGNA_DECREPIFY.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::NETHER_WARD {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::pugna::data::PUGNA_NETHER_WARD,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::BRAMBLE_MAZE {
-            let ranges = bota_core::heroes::dark_willow::data::DARK_WILLOW_BRAMBLE_MAZE.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::TIMBER_CHAIN {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::shredder::data::SHREDDER_TIMBER_CHAIN,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::GLAIVES_OF_WISDOM {
-            return self
-                .stats
-                .get(entity)
-                .map_or(600, |s| s.attack_range.to_int());
-        }
-        if id == bota_proto::AbilityId::GEMINATE_ATTACK {
-            return self
-                .stats
-                .get(entity)
-                .map_or(0, |stats| stats.attack_range.to_int());
-        }
-        if id == bota_proto::AbilityId::DISSEMINATE {
-            let ranges = bota_core::heroes::shadow_demon::data::SHADOW_DEMON_DISSEMINATE.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::SPROUT {
-            let ranges = bota_core::heroes::furion::data::FURION_SPROUT.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::HOOKSHOT {
-            let ranges = bota_core::heroes::rattletrap::data::RATTLETRAP_HOOKSHOT.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::ENFEEBLE {
-            let ranges = bota_core::heroes::bane::data::BANE_ENFEEBLE.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::BRAIN_SAP {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::bane::data::BANE_BRAIN_SAP,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::NIGHTMARE {
-            let ranges = bota_core::heroes::bane::data::BANE_NIGHTMARE.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::PSIONIC_TRAP {
-            let ranges =
-                bota_core::heroes::templar_assassin::data::TEMPLAR_ASSASSIN_PSIONIC_TRAP.cast_range;
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == AbilityId::MARCI_REBOUND {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::marci::data::MARCI_COMPANION_RUN,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == AbilityId::STROKE_OF_FATE {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::grimstroke::data::GRIMSTROKE_DARK_ARTISTRY,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if matches!(id, AbilityId::INK_SWELL | AbilityId::SOULBIND) {
-            let ranges = if id == AbilityId::INK_SWELL {
-                bota_core::heroes::grimstroke::data::GRIMSTROKE_SPIRIT_WALK.cast_range
-            } else {
-                bota_core::heroes::grimstroke::data::GRIMSTROKE_SOUL_CHAIN.cast_range
-            };
-            return ranges[idx.min(ranges.len() - 1)];
-        }
-        if id == AbilityId::TREE_DANCE {
-            let key = if self.is_tree_perched(entity) {
-                "perched_jump_distance"
-            } else {
-                "ground_jump_distance"
-            };
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::monkey_king::data::MONKEY_KING_TREE_DANCE,
-                key,
-                idx,
-            );
-        }
-        if id == bota_proto::AbilityId::SPIRIT_LANCE {
-            let r = bota_core::heroes::phantom_lancer::data::PHANTOM_LANCER_SPIRIT_LANCE.cast_range;
-            return r[idx.min(r.len() - 1)];
-        }
-        if id == bota_proto::AbilityId::DOPPELGANGER {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::phantom_lancer::data::PHANTOM_LANCER_DOPPELWALK,
-                "AbilityCastRange",
-                idx,
-            );
-        }
-        if id == AbilityId::WUKONGS_COMMAND {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::monkey_king::data::MONKEY_KING_WUKONGS_COMMAND,
-                "cast_range",
-                idx,
-            );
-        }
-        if id == AbilityId::ENSNARE {
-            return self.ab_int(
-                entity,
-                &bota_core::heroes::naga_siren::data::NAGA_SIREN_ENSNARE,
-                "AbilityCastRange",
-                idx,
-            );
+            bota_core::CastRange::Base => {}
         }
         if let Some(range) = self.wave_ability_cast_range(entity, id, idx) {
             return range;
         }
         let base = bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied);
         if idx == 4
-            && let Some(data) = ability_def(id).and_then(|def| bota_core::ability_data(def.key))
+            && let Some(data) = def.and_then(|def| bota_core::ability_data(def.key))
         {
             let ranges = data.cast_range;
             let read_range = |rank: usize| {
@@ -784,6 +278,89 @@ impl World {
             return base + bota_core::ability_rank_value(ranges, idx) - read_range(3);
         }
         base
+    }
+
+    /// The cast range of an ability whose reach follows the caster's attack range, stance or
+    /// upgrades rather than one script value. `None` for every other ability.
+    fn dynamic_cast_range(
+        &self,
+        entity: Entity,
+        id: bota_proto::AbilityId,
+        level: u8,
+        allied: bool,
+    ) -> Option<i32> {
+        use bota_proto::AbilityId as Ab;
+        let idx = usize::from(level.max(1) - 1);
+        let attack_range = |unarmed: i32| {
+            self.stats
+                .get(entity)
+                .map_or(unarmed, |stats| stats.attack_range.to_int())
+        };
+        let range = match id {
+            Ab::LIFE_BREAK => {
+                ability_def(id).map_or(0, |def| def.range)
+                    + self.lv_int(entity, &LIFE_BREAK_V.cast_range_bonus, idx)
+            }
+            Ab::ENCHANT_TOTEM => {
+                if self.has_scepter(entity) {
+                    rules::ENCHANT_TOTEM_SCEPTER_DISTANCE
+                } else {
+                    0
+                }
+            }
+            Ab::SALTWATER_SHIV => {
+                attack_range(rules::SALTWATER_SHIV_RANGE) + rules::SALTWATER_SHIV_MELEE_BUFFER
+            }
+            Ab::TIDEBRINGER => attack_range(150) + rules::SALTWATER_SHIV_MELEE_BUFFER,
+            Ab::FROST_ARROWS => attack_range(625),
+            Ab::GLAIVES_OF_WISDOM => attack_range(600),
+            Ab::ARCANE_ORB | Ab::GEMINATE_ATTACK => attack_range(0),
+            Ab::HAMMER_OF_PURITY => {
+                attack_range(150) + self.lv_int(entity, &HAMMER_OF_PURITY_V.attack_range_bonus, idx)
+            }
+            Ab::CHILLING_TOUCH => {
+                let base = self
+                    .stats
+                    .get(entity)
+                    .map_or(0, |s| (s.attack_range - s.chilling_touch_range).to_int());
+                let bonus = super::ancient_apparition::chilling_touch_bonus_range(
+                    self.abilities.get(entity),
+                    level,
+                );
+                base + bonus
+            }
+            Ab::NYX_IMPALE | Ab::MIND_FLARE => {
+                bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
+                    + self.burrow_cast_range_bonus(entity, id)
+            }
+            Ab::DRAGON_TAIL => self.dragon_tail_cast_range(entity),
+            Ab::TREE_DANCE => {
+                let jump = &MONKEY_KING_TREE_DANCE_V;
+                let distance = if self.is_tree_perched(entity) {
+                    &jump.perched_jump_distance
+                } else {
+                    &jump.ground_jump_distance
+                };
+                self.lv_int(entity, distance, idx)
+            }
+            _ => return None,
+        };
+        Some(range)
+    }
+
+    /// Dragon Tail's reach: its base, lengthened in Elder Dragon Form.
+    fn dragon_tail_cast_range(&self, entity: Entity) -> i32 {
+        let base = bota_core::heroes::dragon_knight::data::DRAGON_KNIGHT_DRAGON_TAIL
+            .cast_range
+            .first()
+            .copied()
+            .unwrap_or(150);
+        if !self.has_elder_dragon_form(entity) {
+            return base;
+        }
+        let form_level = self.elder_dragon_form_level(entity);
+        let bonus = &DRAGON_KNIGHT_ELDER_DRAGON_FORM_V.bonus_ability_cast_range;
+        base + self.lv_int(entity, bonus, form_level)
     }
 
     /// How far a pending cast reaches, including range bonuses. Zero for casts that never walk.
@@ -2049,12 +1626,7 @@ impl World {
             return rules::ASSASSINATE_SCEPTER_CAST_POINT_MS;
         }
         if ability == bota_proto::AbilityId::FIREBLAST {
-            let bonus_cs = self.ab_int(
-                entity,
-                bota_core::heroes::ogre_magi::D_FIREBLAST,
-                "bonus_cast_speed",
-                0,
-            );
+            let bonus_cs = self.lv_int(entity, &FIREBLAST_V.bonus_cast_speed, 0);
             if bonus_cs > 0 {
                 return ordinary * 100 / (100 + bonus_cs as u32);
             }

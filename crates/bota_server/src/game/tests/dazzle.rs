@@ -7,6 +7,7 @@ use bota_proto::{
 
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_creep, stats_of};
 use crate::game::{Dispel, DispelPower, Entity, Modifier, RemovalReason, World, wire_id};
+use bota_core::heroes::dazzle::data::DAZZLE_NOTHL_PROJECTION_V;
 
 fn reset_hero(world: &mut World, hero: Entity) {
     world.fill_pools(hero);
@@ -417,8 +418,6 @@ fn nothl_projection_spawns_attackable_physical_body_with_shared_hp_and_supports_
 
 #[test]
 fn patch_742a_shadow_wave_talent_and_projection_shard_ranges() {
-    use bota_core::heroes::dazzle::data::DAZZLE_NOTHL_PROJECTION;
-
     let mut f = HeroTestFixture::new(HeroId::DAZZLE, 500);
     f.set_level_and_skills(f.hero, 10, [0; 7]);
     assert!(f.world.learn_talent(f.hero, TalentSlot(0)));
@@ -436,7 +435,7 @@ fn patch_742a_shadow_wave_talent_and_projection_shard_ranges() {
     );
     assert_eq!(
         f.world
-            .ab_int(f.hero, &DAZZLE_NOTHL_PROJECTION, "leash_start", 0),
+            .lv_int(f.hero, &DAZZLE_NOTHL_PROJECTION_V.leash_start, 0),
         2050
     );
 }

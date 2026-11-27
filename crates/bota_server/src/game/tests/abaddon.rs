@@ -7,6 +7,9 @@ use bota_proto::{
 
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_creep, stats_of};
 use crate::game::{Entity, Hit, Modifier, World, wire_id};
+use bota_core::heroes::abaddon::data::{
+    ABADDON_FROSTMOURNE_V as CURSE_OF_AVERNUS_V, ABADDON_WITHERING_MIST_V as WITHERING_MIST_V,
+};
 
 fn abaddon_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::ABADDON, enemy_offset)
@@ -643,23 +646,17 @@ fn abaddon_projected_view_slot_order_allows_learning_and_casting_borrowed_time()
 
 #[test]
 fn patch_742a_withering_mist_and_curse_talent_scale_from_the_updated_values() {
-    use bota_core::heroes::abaddon::{CURSE_OF_AVERNUS_DATA, WITHERING_MIST_DATA};
-
     let mut f = abaddon_arena(200);
     for (level, cap) in [(1, 36), (10, 45)] {
         set_abaddon_skills(&mut f, level, 0, 0, 1, 0);
         assert_eq!(
             f.world
-                .ab_int(f.hero, WITHERING_MIST_DATA, "max_heal_reduction_pct", 0),
+                .lv_int(f.hero, &WITHERING_MIST_V.max_heal_reduction_pct, 0),
             cap,
         );
     }
     grant_talent(&mut f.world, f.hero, 1);
-    assert_eq!(
-        f.world
-            .ab_int(f.hero, CURSE_OF_AVERNUS_DATA, "curse_dps", 0),
-        32
-    );
+    assert_eq!(f.world.lv_int(f.hero, &CURSE_OF_AVERNUS_V.curse_dps, 0), 32);
 }
 
 #[test]

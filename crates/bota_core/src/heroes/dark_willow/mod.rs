@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, dispellable_debuff};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data,
@@ -13,7 +14,8 @@ use crate::{
 pub const DARK_WILLOW: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_DARK_WILLOW, 500);
 
 pub const BRAMBLE_MAZE: AbilityDef =
-    ability_from_data(AbilityId::BRAMBLE_MAZE, &data::DARK_WILLOW_BRAMBLE_MAZE);
+    ability_from_data(AbilityId::BRAMBLE_MAZE, &data::DARK_WILLOW_BRAMBLE_MAZE)
+        .with_cast_range(CastRange::Levels(data::DARK_WILLOW_BRAMBLE_MAZE.cast_range));
 
 pub const SHADOW_REALM: AbilityDef =
     ability_from_data(AbilityId::SHADOW_REALM, &data::DARK_WILLOW_SHADOW_REALM);

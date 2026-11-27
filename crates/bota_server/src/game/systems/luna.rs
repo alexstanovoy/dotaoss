@@ -1,15 +1,16 @@
 //! Luna (`npc_dota_hero_luna`) abilities: Lucent Beam, Lunar Orbit, Moon Glaives,
 //! Lunar Blessing (innate), and Eclipse.
 
-use bota_core::heroes::luna::data::{
-    LUNA_ECLIPSE, LUNA_LUCENT_BEAM, LUNA_LUNAR_BLESSING, LUNA_LUNAR_ORBIT, LUNA_MOON_GLAIVE,
-};
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Inflictor, Target, Team, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
     Chain, ChainLife, ContactClock, GroundZone, Hit, Modifier, Purpose, World, wire_id,
+};
+use bota_core::heroes::luna::data::{
+    LUNA_ECLIPSE_V, LUNA_LUCENT_BEAM_V, LUNA_LUNAR_BLESSING_V, LUNA_LUNAR_ORBIT_V,
+    LUNA_MOON_GLAIVE_V,
 };
 
 impl World {
@@ -23,7 +24,7 @@ impl World {
         beam_level: usize,
         stun: bool,
     ) {
-        let dmg = self.ab_int(caster, &LUNA_LUCENT_BEAM, "beam_damage", beam_level);
+        let dmg = self.lv_int(caster, &LUNA_LUCENT_BEAM_V.beam_damage, beam_level);
         self.push_hit(
             Some(caster),
             victim,
@@ -32,7 +33,7 @@ impl World {
             Some(Inflictor::Ability(ability)),
         );
         if stun {
-            let stun_ticks = self.ab_ticks(caster, &LUNA_LUCENT_BEAM, "stun_duration", beam_level);
+            let stun_ticks = self.lv_ticks(caster, &LUNA_LUCENT_BEAM_V.stun_duration, beam_level);
             self.apply_ability_mod(
                 victim,
                 ModifierKind::Stunned,
@@ -58,14 +59,13 @@ impl World {
         self.strike_lucent_beam(caster, AbilityId::LUCENT_BEAM, uc.target, level, true);
 
         let extra = self
-            .ab_int(
+            .lv_int(
                 caster,
-                &LUNA_LUCENT_BEAM,
-                "lucent_beam_additional_targets",
+                &LUNA_LUCENT_BEAM_V.lucent_beam_additional_targets,
                 level,
             )
             .max(0) as usize;
-        let bounce_r = self.ab_int(caster, &LUNA_LUCENT_BEAM, "lucent_beam_bounce_range", level);
+        let bounce_r = self.lv_int(caster, &LUNA_LUCENT_BEAM_V.lucent_beam_bounce_range, level);
         if extra > 0 && bounce_r > 0 {
             let mut candidates: Vec<(bool, i64, Entity)> = self
                 .enemy_area_targets(caster, uc.to, bounce_r, false)
@@ -90,19 +90,13 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let duration = self.ab_ticks(
+        let duration = self.lv_ticks(caster, &LUNA_LUNAR_ORBIT_V.rotating_glaives_duration, level);
+        let dmg_red = self.lv_int(
             caster,
-            &LUNA_LUNAR_ORBIT,
-            "rotating_glaives_duration",
+            &LUNA_LUNAR_ORBIT_V.rotating_glaives_damage_reduction,
             level,
         );
-        let dmg_red = self.ab_int(
-            caster,
-            &LUNA_LUNAR_ORBIT,
-            "rotating_glaives_damage_reduction",
-            level,
-        );
-        let bonus_ms = self.ab_int(caster, &LUNA_LUNAR_ORBIT, "bonus_movement_speed", level);
+        let bonus_ms = self.lv_int(caster, &LUNA_LUNAR_ORBIT_V.bonus_movement_speed, level);
         self.apply_ability_mod(
             caster,
             ModifierKind::StatMod {
@@ -129,22 +123,19 @@ impl World {
         let Some(at) = self.pos(caster).filter(|_| self.alive(caster)) else {
             return;
         };
-        let orbit_r = self.ab_int(
+        let orbit_r = self.lv_int(
             caster,
-            &LUNA_LUNAR_ORBIT,
-            "rotating_glaives_movement_radius",
+            &LUNA_LUNAR_ORBIT_V.rotating_glaives_movement_radius,
             level,
         );
-        let hit_r = self.ab_int(
+        let hit_r = self.lv_int(
             caster,
-            &LUNA_LUNAR_ORBIT,
-            "rotating_glaives_hit_radius",
+            &LUNA_LUNAR_ORBIT_V.rotating_glaives_hit_radius,
             level,
         );
-        let dmg_pct = self.ab_int(
+        let dmg_pct = self.lv_int(
             caster,
-            &LUNA_LUNAR_ORBIT,
-            "rotating_glaives_collision_damage",
+            &LUNA_LUNAR_ORBIT_V.rotating_glaives_collision_damage,
             level,
         );
         let atk_dmg = self
@@ -185,17 +176,17 @@ impl World {
         let idx = usize::from(lvl - 1);
         let owner = self.illusion.get(attacker).map_or(attacker, |i| i.owner());
         let bounces = self
-            .ab_int(owner, &LUNA_MOON_GLAIVE, "bounces", idx)
+            .lv_int(owner, &LUNA_MOON_GLAIVE_V.bounces, idx)
             .clamp(0, 32) as u8;
         let red_pct = self
-            .ab_int(owner, &LUNA_MOON_GLAIVE, "damage_reduction_percent", idx)
+            .lv_int(owner, &LUNA_MOON_GLAIVE_V.damage_reduction_percent, idx)
             .clamp(0, 100);
         let keep_pct = (100 - red_pct).max(0);
         let first_dmg = (i64::from(dealt) * i64::from(keep_pct) / 100) as i32;
         if bounces == 0 || first_dmg <= 0 {
             return;
         }
-        let reach = rules::units(self.ab_aoe(owner, &LUNA_MOON_GLAIVE, "range", idx));
+        let reach = rules::units(self.lv_aoe(owner, &LUNA_MOON_GLAIVE_V.range, idx));
         let marker = self.spawn_placed(at, Angle::default(), side);
         self.chain.insert(
             marker,
@@ -260,12 +251,12 @@ impl World {
             .0
             .retain(|z| !(z.owner == caster && z.ability == AbilityId::ECLIPSE));
 
-        let total_beams = self.ab_int(caster, &LUNA_ECLIPSE, "beams", level).max(1) as u32;
+        let total_beams = self.lv_int(caster, &LUNA_ECLIPSE_V.beams, level).max(1) as u32;
         let interval = self
-            .ab_ticks(caster, &LUNA_ECLIPSE, "beam_interval", level)
+            .lv_ticks(caster, &LUNA_ECLIPSE_V.beam_interval, level)
             .max(1);
-        let radius = self.ab_int(caster, &LUNA_ECLIPSE, "radius", level);
-        let night_ticks = self.ab_ticks(caster, &LUNA_ECLIPSE, "night_duration", level);
+        let radius = self.lv_int(caster, &LUNA_ECLIPSE_V.radius, level);
+        let night_ticks = self.lv_ticks(caster, &LUNA_ECLIPSE_V.night_duration, level);
         let eclipse_ticks = total_beams.saturating_sub(1) * interval + 1;
 
         self.put_modifier(
@@ -322,10 +313,8 @@ impl World {
 
     fn fire_eclipse_beam(&mut self, caster: Entity, level: usize, center: Vec2, step_seq: u8) {
         let beam_lvl = usize::from(self.carried_level(caster, AbilityId::LUCENT_BEAM).max(1) - 1);
-        let radius = self.ab_int(caster, &LUNA_ECLIPSE, "radius", level);
-        let max_hits = self
-            .ab_int(caster, &LUNA_ECLIPSE, "hit_count", level)
-            .max(1) as u32;
+        let radius = self.lv_int(caster, &LUNA_ECLIPSE_V.radius, level);
+        let max_hits = self.lv_int(caster, &LUNA_ECLIPSE_V.hit_count, level).max(1) as u32;
         let mut candidates = self.enemy_area_targets(caster, center, radius, false);
         candidates.retain(|&e| {
             let hits = self
@@ -394,10 +383,10 @@ impl World {
                 {
                     let lvl = usize::from(self.carried_level(e, AbilityId::LUNAR_ORBIT).max(1) - 1);
                     let count = self
-                        .ab_int(e, &LUNA_LUNAR_ORBIT, "rotating_glaives", lvl)
+                        .lv_int(e, &LUNA_LUNAR_ORBIT_V.rotating_glaives, lvl)
                         .max(1);
                     let speed = self
-                        .ab_int(e, &LUNA_LUNAR_ORBIT, "rotating_glaives_speed", lvl)
+                        .lv_int(e, &LUNA_LUNAR_ORBIT_V.rotating_glaives_speed, lvl)
                         .max(1);
                     let beat =
                         ((360 * rules::TICKS_PER_SECOND as i32) / (speed * count)).max(1) as u32;
@@ -412,7 +401,7 @@ impl World {
                 {
                     let lvl = held.cached_radius.unwrap_or(0).max(0) as usize;
                     let interval = self
-                        .ab_ticks(caster, &LUNA_ECLIPSE, "beam_interval", lvl)
+                        .lv_ticks(caster, &LUNA_ECLIPSE_V.beam_interval, lvl)
                         .max(1);
                     let elapsed = total.saturating_sub(left);
                     if elapsed > 0 && elapsed.is_multiple_of(interval) {
@@ -433,9 +422,9 @@ impl World {
 
     fn apply_lunar_blessing(&mut self, lunas: Vec<(Entity, Team, Vec2)>) {
         for (luna, side, from) in lunas {
-            let reach = rules::units(self.ab_aoe(luna, &LUNA_LUNAR_BLESSING, "radius", 0));
-            let ally_dmg = self.ab_int(luna, &LUNA_LUNAR_BLESSING, "bonus_damage", 0);
-            let self_dmg = self.ab_int(luna, &LUNA_LUNAR_BLESSING, "self_bonus_damage", 0);
+            let reach = rules::units(self.lv_aoe(luna, &LUNA_LUNAR_BLESSING_V.radius, 0));
+            let ally_dmg = self.lv_int(luna, &LUNA_LUNAR_BLESSING_V.bonus_damage, 0);
+            let self_dmg = self.lv_int(luna, &LUNA_LUNAR_BLESSING_V.self_bonus_damage, 0);
             let targets: Vec<Entity> = self
                 .entities
                 .iter()
@@ -490,9 +479,9 @@ impl World {
                 )
             };
             ground_eclipse_casters.push(caster);
-            let total_beams = self.ab_int(caster, &LUNA_ECLIPSE, "beams", lvl).max(1) as u32;
+            let total_beams = self.lv_int(caster, &LUNA_ECLIPSE_V.beams, lvl).max(1) as u32;
             let interval = self
-                .ab_ticks(caster, &LUNA_ECLIPSE, "beam_interval", lvl)
+                .lv_ticks(caster, &LUNA_ECLIPSE_V.beam_interval, lvl)
                 .max(1);
             let total = total_beams.saturating_sub(1) * interval + 1;
             let elapsed = total.saturating_sub(left);

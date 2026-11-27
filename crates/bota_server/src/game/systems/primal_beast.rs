@@ -2,9 +2,7 @@
 //! Onslaught & Release, Trample, Uproar (with Scepter breaking waves), Rock Throw (Shard),
 //! and Pulverize.
 
-use bota_core::heroes::primal_beast::{
-    COLOSSAL_DATA, ONSLAUGHT_DATA, PULVERIZE_DATA, ROCK_THROW_DATA, TRAMPLE_DATA, UPROAR_DATA,
-};
+use bota_core::heroes::primal_beast::ROCK_THROW_DATA;
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
     isqrt64, per_tick, point_ahead, rules,
@@ -17,6 +15,11 @@ use crate::game::{
     CooldownAdjust, LinearWave, MAX_ONSLAUGHTS, MAX_PULVERIZES, MAX_ROCK_THROWS, MAX_TRAMPLES,
     MAX_UPROAR_WAVES, OnslaughtPhase, OnslaughtState, PulverizeChannel, RemovalReason,
     RockThrowFlight, TrampleState, UproarScepterWave, World, level_of, plain,
+};
+use bota_core::heroes::primal_beast::data::{
+    PRIMAL_BEAST_COLOSSAL_V as COLOSSAL_V, PRIMAL_BEAST_ONSLAUGHT_V as ONSLAUGHT_V,
+    PRIMAL_BEAST_PULVERIZE_V as PULVERIZE_V, PRIMAL_BEAST_ROCK_THROW_V as ROCK_THROW_V,
+    PRIMAL_BEAST_TRAMPLE_V as TRAMPLE_V, PRIMAL_BEAST_UPROAR_V as UPROAR_V,
 };
 
 fn unit_dir(from: Vec2, to: Vec2, facing: Angle) -> Vec2 {
@@ -79,22 +82,20 @@ impl World {
         }
         let dir = unit_dir(from, to, aim_facing);
         let max_windup = self
-            .ab_ticks(caster, ONSLAUGHT_DATA, "chargeup_time", level)
+            .lv_ticks(caster, &ONSLAUGHT_V.chargeup_time, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let max_charge = self
-            .ab_ticks(caster, ONSLAUGHT_DATA, "max_charge_time", level)
+            .lv_ticks(caster, &ONSLAUGHT_V.max_charge_time, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let speed = self
-            .ab_int(caster, ONSLAUGHT_DATA, "charge_speed", level)
-            .max(1);
-        let kb_radius = self.ab_int(caster, ONSLAUGHT_DATA, "knockback_radius", level);
-        let kb_dist = self.ab_int(caster, ONSLAUGHT_DATA, "knockback_distance", level);
+        let speed = self.lv_int(caster, &ONSLAUGHT_V.charge_speed, level).max(1);
+        let kb_radius = self.lv_int(caster, &ONSLAUGHT_V.knockback_radius, level);
+        let kb_dist = self.lv_int(caster, &ONSLAUGHT_V.knockback_distance, level);
         let kb_ticks = self
-            .ab_ticks(caster, ONSLAUGHT_DATA, "knockback_duration", level)
+            .lv_ticks(caster, &ONSLAUGHT_V.knockback_duration, level)
             .max(1);
-        let damage = self.ab_int(caster, ONSLAUGHT_DATA, "knockback_damage", level);
+        let damage = self.lv_int(caster, &ONSLAUGHT_V.knockback_damage, level);
         let stun_ticks = self
-            .ab_ticks(caster, ONSLAUGHT_DATA, "stun_duration", level)
+            .lv_ticks(caster, &ONSLAUGHT_V.stun_duration, level)
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
 
@@ -180,13 +181,13 @@ impl World {
                 o.max_charge_ticks,
             )
         };
-        let base_power_bp =
-            ((i64::from(self.ab_fixed(caster, ONSLAUGHT_DATA, "base_power", lvl).raw) * 10_000)
-                >> Fixed::FRAC_BITS)
-                .clamp(500, 10_000) as i32;
+        let base_power_bp = ((i64::from(self.lv_fixed(caster, &ONSLAUGHT_V.base_power, lvl).raw)
+            * 10_000)
+            >> Fixed::FRAC_BITS)
+            .clamp(500, 10_000) as i32;
         let frac_bp = ((i64::from(elapsed) * 10_000) / i64::from(max_charge.max(1)))
             .clamp(i64::from(base_power_bp), 10_000) as i32;
-        let max_dist = self.ab_int(caster, ONSLAUGHT_DATA, "max_distance", lvl);
+        let max_dist = self.lv_int(caster, &ONSLAUGHT_V.max_distance, lvl);
         let dist = ((i64::from(max_dist) * i64::from(frac_bp)) / 10_000).max(1) as i32;
 
         let o = &mut self.primal_beast.onslaughts[idx];
@@ -239,12 +240,12 @@ impl World {
             return false;
         };
         let dur = self
-            .ab_ticks(caster, TRAMPLE_DATA, "duration", level)
+            .lv_ticks(caster, &TRAMPLE_V.duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let bonus_mr = self
-            .ab_int(caster, TRAMPLE_DATA, "bonus_magic_resistance", level)
+            .lv_int(caster, &TRAMPLE_V.bonus_magic_resistance, level)
             .clamp(0, 100) as i16;
-        let unslowable = self.ab_int(caster, TRAMPLE_DATA, "unslowable", level) > 0;
+        let unslowable = self.lv_int(caster, &TRAMPLE_V.unslowable, level) > 0;
         let mut flags = ModFlags::DISARMED.and(ModFlags::PHASED);
         if unslowable {
             flags = flags.and(ModFlags::UNSLOWABLE);
@@ -295,7 +296,7 @@ impl World {
             h.kind.effect_id() == Ef::UPROAR_STACKS
         });
 
-        let should_dispel = self.ab_int(caster, UPROAR_DATA, "should_dispell", level) > 0;
+        let should_dispel = self.lv_int(caster, &UPROAR_V.should_dispell, level) > 0;
         if should_dispel {
             self.dispel(
                 caster,
@@ -304,11 +305,9 @@ impl World {
             );
         }
 
-        let dmg_per = self.ab_int(caster, UPROAR_DATA, "bonus_damage_per_stack", level);
-        let armor_per = self.ab_int(caster, UPROAR_DATA, "roared_bonus_armor", level);
-        let roar_ticks = self
-            .ab_ticks(caster, UPROAR_DATA, "roar_duration", level)
-            .max(1);
+        let dmg_per = self.lv_int(caster, &UPROAR_V.bonus_damage_per_stack, level);
+        let armor_per = self.lv_int(caster, &UPROAR_V.roared_bonus_armor, level);
+        let roar_ticks = self.lv_ticks(caster, &UPROAR_V.roar_duration, level).max(1);
 
         let total_dmg = (i32::from(stacks) * dmg_per).clamp(0, i32::from(i16::MAX)) as i16;
         let total_armor_tenths =
@@ -341,11 +340,9 @@ impl World {
     }
 
     fn slow_with_uproar(&mut self, caster: Entity, level: usize, stacks: u16) {
-        let slow_per = self.ab_int(caster, UPROAR_DATA, "move_slow_per_stack", level);
-        let slow_ticks = self
-            .ab_ticks(caster, UPROAR_DATA, "slow_duration", level)
-            .max(1);
-        let radius = self.ab_int(caster, UPROAR_DATA, "radius", level);
+        let slow_per = self.lv_int(caster, &UPROAR_V.move_slow_per_stack, level);
+        let slow_ticks = self.lv_ticks(caster, &UPROAR_V.slow_duration, level).max(1);
+        let radius = self.lv_int(caster, &UPROAR_V.radius, level);
         let total_slow = (i32::from(stacks) * slow_per).clamp(0, 100) as i16;
 
         if let Some(pos) = self.pos(caster) {
@@ -376,25 +373,25 @@ impl World {
 
     fn schedule_uproar_waves(&mut self, caster: Entity, level: usize, stacks: u16) {
         // Scepter: schedules radial waves of breaking projectiles.
-        let waves = self.ab_int(caster, UPROAR_DATA, "projectile_waves", level);
-        let per_stack = self.ab_int(caster, UPROAR_DATA, "projectiles_per_stack", level);
+        let waves = self.lv_int(caster, &UPROAR_V.projectile_waves, level);
+        let per_stack = self.lv_int(caster, &UPROAR_V.projectiles_per_stack, level);
         if waves > 0 && per_stack > 0 {
             let team = self
                 .team
                 .get(caster)
                 .copied()
                 .unwrap_or(bota_proto::Team::Radiant);
-            let distance = self.ab_aoe(caster, UPROAR_DATA, "projectile_distance", level);
-            let width = self.ab_int(caster, UPROAR_DATA, "projectile_width", level);
+            let distance = self.lv_aoe(caster, &UPROAR_V.projectile_distance, level);
+            let width = self.lv_int(caster, &UPROAR_V.projectile_width, level);
             let speed = self
-                .ab_int(caster, UPROAR_DATA, "projectile_speed", level)
+                .lv_int(caster, &UPROAR_V.projectile_speed, level)
                 .max(1);
-            let damage = self.ab_int(caster, UPROAR_DATA, "projectile_damage", level);
+            let damage = self.lv_int(caster, &UPROAR_V.projectile_damage, level);
             let delay = self
-                .ab_ticks(caster, UPROAR_DATA, "split_delay", level)
+                .lv_ticks(caster, &UPROAR_V.split_delay, level)
                 .clamp(1, u32::from(u16::MAX)) as u16;
             let break_ticks = self
-                .ab_ticks(caster, UPROAR_DATA, "projectile_break_duration", level)
+                .lv_ticks(caster, &UPROAR_V.projectile_break_duration, level)
                 .max(1);
             let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
@@ -458,16 +455,12 @@ impl World {
                 continue;
             }
             let idx = usize::from(lvl - 1);
-            let limit = self.ab_int(target, UPROAR_DATA, "damage_limit", idx);
+            let limit = self.lv_int(target, &UPROAR_V.damage_limit, idx);
             if hit.amount < limit {
                 continue;
             }
-            let max_stacks = self
-                .ab_int(target, UPROAR_DATA, "stack_limit", idx)
-                .clamp(1, 20) as u16;
-            let dur = self
-                .ab_ticks(target, UPROAR_DATA, "stack_duration", idx)
-                .max(1);
+            let max_stacks = self.lv_int(target, &UPROAR_V.stack_limit, idx).clamp(1, 20) as u16;
+            let dur = self.lv_ticks(target, &UPROAR_V.stack_duration, idx).max(1);
             let cur = self.uproar_stacks(target);
             let next = (cur + 1).min(max_stacks);
             self.remove_modifiers_where(target, RemovalReason::Replaced, |h| {
@@ -497,7 +490,7 @@ impl World {
         else {
             return false;
         };
-        let min_range = self.ab_int(caster, ROCK_THROW_DATA, "min_range", 0);
+        let min_range = self.lv_int(caster, &ROCK_THROW_V.min_range, 0);
         let dist_sq = from.distance_squared(to);
         let min_fixed = rules::units(min_range);
         if dist_sq < min_fixed.squared_raw() {
@@ -505,8 +498,8 @@ impl World {
         }
         let max_range = ROCK_THROW_DATA.cast_range.first().copied().unwrap_or(1800);
         let dist_units = (isqrt64(dist_sq) / i64::from(Fixed::ONE.raw)) as i32;
-        let min_t = self.ab_ticks(caster, ROCK_THROW_DATA, "min_travel_time", 0);
-        let max_t = self.ab_ticks(caster, ROCK_THROW_DATA, "max_travel_time", 0);
+        let min_t = self.lv_ticks(caster, &ROCK_THROW_V.min_travel_time, 0);
+        let max_t = self.lv_ticks(caster, &ROCK_THROW_V.max_travel_time, 0);
         let span = (max_range - min_range).max(1);
         let frac_num = (dist_units - min_range).clamp(0, span);
         let travel_ticks = (min_t
@@ -514,21 +507,19 @@ impl World {
                 as u32)
             .clamp(1, u32::from(u16::MAX)) as u16;
 
-        let base_dmg = self.ab_int(caster, ROCK_THROW_DATA, "base_damage", 0);
-        let str_pct = self.ab_int(caster, ROCK_THROW_DATA, "damage_str_pct", 0);
+        let base_dmg = self.lv_int(caster, &ROCK_THROW_V.base_damage, 0);
+        let str_pct = self.lv_int(caster, &ROCK_THROW_V.damage_str_pct, 0);
         let caster_str = self
             .stats
             .get(caster)
             .map_or(0, |s| s.attributes.strength.to_int());
         let damage = base_dmg + (caster_str * str_pct) / 100;
-        let radius = self.ab_int(caster, ROCK_THROW_DATA, "impact_radius", 0);
-        let stun_ticks = self
-            .ab_ticks(caster, ROCK_THROW_DATA, "stun_duration", 0)
-            .max(1);
-        let frag_dist = self.ab_int(caster, ROCK_THROW_DATA, "fragment_impact_distance", 0);
-        let frag_radius = self.ab_int(caster, ROCK_THROW_DATA, "fragment_impact_radius", 0);
+        let radius = self.lv_int(caster, &ROCK_THROW_V.impact_radius, 0);
+        let stun_ticks = self.lv_ticks(caster, &ROCK_THROW_V.stun_duration, 0).max(1);
+        let frag_dist = self.lv_int(caster, &ROCK_THROW_V.fragment_impact_distance, 0);
+        let frag_radius = self.lv_int(caster, &ROCK_THROW_V.fragment_impact_radius, 0);
         let bounce_ticks = self
-            .ab_ticks(caster, ROCK_THROW_DATA, "bounce_travel_time", 0)
+            .lv_ticks(caster, &ROCK_THROW_V.bounce_travel_time, 0)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
 
@@ -568,7 +559,7 @@ impl World {
             .ability_duration(caster, Ab::PULVERIZE, (level + 1) as u8)
             .max(1);
         let interval = self
-            .ab_ticks(caster, PULVERIZE_DATA, "interval", level)
+            .lv_ticks(caster, &PULVERIZE_V.interval, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
 
         // When reflected by Lotus Orb, `reflect_ability_if_echo_shell` invokes `on_cast` directly
@@ -708,13 +699,11 @@ impl World {
         let Some(center) = self.pos(victim).or_else(|| self.pos(caster)) else {
             return;
         };
-        let radius = self.ab_int(caster, PULVERIZE_DATA, "splash_radius", level);
-        let base_dmg = self.ab_int(caster, PULVERIZE_DATA, "damage", level);
-        let bonus_per = self.ab_int(caster, PULVERIZE_DATA, "bonus_damage_per_hit", level);
+        let radius = self.lv_int(caster, &PULVERIZE_V.splash_radius, level);
+        let base_dmg = self.lv_int(caster, &PULVERIZE_V.damage, level);
+        let bonus_per = self.lv_int(caster, &PULVERIZE_V.bonus_damage_per_hit, level);
         let dmg = base_dmg + i32::from(slam_count) * bonus_per;
-        let ministun = self
-            .ab_ticks(caster, PULVERIZE_DATA, "ministun", level)
-            .max(1);
+        let ministun = self.lv_ticks(caster, &PULVERIZE_V.ministun, level).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let enemies = self.enemy_area_targets(caster, center, radius, true);
@@ -882,10 +871,8 @@ impl World {
                 tr.distance_accum += moved;
 
                 let lvl = usize::from(tr.level);
-                let step_dist = rules::units(
-                    self.ab_int(tr.caster, TRAMPLE_DATA, "step_distance", lvl)
-                        .max(1),
-                );
+                let step_dist =
+                    rules::units(self.lv_int(tr.caster, &TRAMPLE_V.step_distance, lvl).max(1));
                 while tr.distance_accum >= step_dist {
                     tr.distance_accum -= step_dist;
                     self.trample_stomp(tr.caster, lvl, pos);
@@ -899,17 +886,15 @@ impl World {
     }
 
     fn trample_stomp(&mut self, caster: Entity, level: usize, pos: Vec2) {
-        let radius = self.ab_int(caster, TRAMPLE_DATA, "effect_radius", level);
-        let base_dmg = self.ab_int(caster, TRAMPLE_DATA, "base_damage", level);
-        let atk_pct = self.ab_int(caster, TRAMPLE_DATA, "attack_damage", level);
+        let radius = self.lv_int(caster, &TRAMPLE_V.effect_radius, level);
+        let base_dmg = self.lv_int(caster, &TRAMPLE_V.base_damage, level);
+        let atk_pct = self.lv_int(caster, &TRAMPLE_V.attack_damage, level);
         let total_atk = self.stats.get(caster).map_or(0, |s| s.damage.max(0));
         let colossal_bonus = if !self.broken(caster) && self.carried_level(caster, Ab::COLOSSAL) > 0
         {
-            let bonus_per = self.ab_int(caster, COLOSSAL_DATA, "trample_bonus", 0);
+            let bonus_per = self.lv_int(caster, &COLOSSAL_V.trample_bonus, 0);
             if bonus_per > 0 {
-                let hp_thresh = self
-                    .ab_int(caster, COLOSSAL_DATA, "hp_per_threshold", 0)
-                    .max(1);
+                let hp_thresh = self.lv_int(caster, &COLOSSAL_V.hp_per_threshold, 0).max(1);
                 let max_hp = self.stats.get(caster).map_or(0, |s| s.max_hp.to_int());
                 (max_hp / hp_thresh) * bonus_per
             } else {
@@ -1083,9 +1068,7 @@ impl World {
                 }
                 continue;
             }
-            let hp_thresh = self
-                .ab_int(unit, COLOSSAL_DATA, "hp_per_threshold", 0)
-                .max(1);
+            let hp_thresh = self.lv_int(unit, &COLOSSAL_V.hp_per_threshold, 0).max(1);
             let max_hp = self.stats.get(unit).map_or(0, |s| s.max_hp.to_int());
             let stacks = (max_hp / hp_thresh).clamp(0, i32::from(u16::MAX)) as u16;
             self.apply_ability_mod(

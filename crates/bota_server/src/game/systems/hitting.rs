@@ -14,6 +14,14 @@ use crate::game::{
 
 use super::modifiers::resisted_with_amp;
 
+use bota_core::heroes::abaddon::data::ABADDON_BORROWED_TIME_V as BORROWED_TIME_V;
+use bota_core::heroes::bristleback::data::BRISTLEBACK_PRICKLY_V as PRICKLY_V;
+use bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_FLAME_GUARD_V;
+use bota_core::heroes::medusa::data::{
+    MEDUSA_MANA_SHIELD_V as MANA_SHIELD_V, MEDUSA_STONE_GAZE_V as STONE_GAZE_V,
+};
+use bota_core::heroes::ogre_magi::data::OGRE_MAGI_SMASH_V as SHIELD_V;
+use bota_core::heroes::shadow_shaman::data::SHADOW_SHAMAN_FOWL_PLAY_V as FOWL_PLAY_V;
 use std::collections::VecDeque;
 
 /// An attack whose target was dead before it reached it, with the item procs it carried: what
@@ -1060,12 +1068,7 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
                 cooldown_after(base_cd, stat.cooldown_rate_bp)
             };
             if let Some(on_it) = modifiers.get_mut(blow.target) {
-                let invuln_ticks = bota_core::heroes::shadow_shaman::FOWL_PLAY_DATA
-                    .value("invuln_duration")
-                    .at(0)
-                    .secs()
-                    .ticks()
-                    .max(1);
+                let invuln_ticks = FOWL_PLAY_V.invuln_duration.at(0).secs().ticks().max(1);
                 on_it.put(Modifier::new(
                     ModifierKind::StatMod {
                         effect: bota_proto::EffectId::FOWL_PLAY_INVULN,
@@ -1105,20 +1108,23 @@ pub fn hitting_system<const AMPLIFIED: bool>(cx: HitCx<'_>) {
             })
         {
             let lvl = usize::from(book.slots[slot_idx].level - 1);
-            let threshold = bota_core::heroes::abaddon::BORROWED_TIME_DATA
-                .value("hp_threshold")
+            let threshold = BORROWED_TIME_V
+                .hp_threshold
+                .value
                 .talented(lvl, |b| book.has_talent_key(b))
                 .int();
             let thresh_fixed = Fixed::from_int(threshold);
             let after_hp = hp - lost;
             if after_hp < thresh_fixed && (hp <= thresh_fixed || after_hp > Fixed::ZERO) {
-                let base_cd = bota_core::heroes::abaddon::BORROWED_TIME_DATA
-                    .value("AbilityCooldown")
+                let base_cd = BORROWED_TIME_V
+                    .ability_cooldown
+                    .value
                     .talented(lvl, |b| book.has_talent_key(b))
                     .secs()
                     .ticks();
-                let bt_ticks = bota_core::heroes::abaddon::BORROWED_TIME_DATA
-                    .value("duration")
+                let bt_ticks = BORROWED_TIME_V
+                    .duration
+                    .value
                     .talented(lvl, |b| book.has_talent_key(b))
                     .secs()
                     .ticks()
@@ -1360,7 +1366,7 @@ fn amplify_prickly(
                 bota_core::facing_towards(src_t.pos, tgt_pos),
             );
             if gap_from_rear <= super::bristleback::BRISTLEBACK_SIDE_HALF_BRADS {
-                let val = bota_core::heroes::bristleback::PRICKLY_DATA.value("amp_pct");
+                let val = PRICKLY_V.amp_pct.value;
                 let mut amp_milli = val.at(0).0;
                 let hero_lvl = level.get(src).map_or(1, |l| l.0);
                 for &(_, bonus) in val.bonuses {
@@ -1403,8 +1409,9 @@ fn stone_gaze_damage_amp(
                 .iter()
                 .find(|s| s.id == bota_proto::AbilityId::STONE_GAZE)
                 .map_or(0, |s| usize::from(s.level.max(1) - 1));
-            bota_core::heroes::medusa::STONE_GAZE_DATA
-                .value("bonus_physical_damage")
+            STONE_GAZE_V
+                .bonus_physical_damage
+                .value
                 .talented(lvl, |b| book.has_talent_key(b))
                 .int()
                 .clamp(0, 200)
@@ -1434,23 +1441,12 @@ fn soak_mana_shield<const AMPLIFIED: bool>(
         && mp.mana > Fixed::ZERO
     {
         let pre_shield = (self::dealt::<AMPLIFIED>(blow, on_it) - blocked_off).max(0);
-        let abs_pct = bota_core::heroes::medusa::MANA_SHIELD_DATA
-            .value("absorption_pct")
-            .at(0)
-            .int()
-            .clamp(0, 100);
-        let base_dpm_milli = bota_core::heroes::medusa::MANA_SHIELD_DATA
-            .value("damage_per_mana")
-            .at(0)
-            .0;
+        let abs_pct = MANA_SHIELD_V.absorption_pct.at(0).int().clamp(0, 100);
+        let base_dpm_milli = MANA_SHIELD_V.damage_per_mana.at(0).0;
         let hero_lvl = i32::from(level.get(blow.target).map_or(1, |l| l.0.max(1)));
         let mut dpm_milli = base_dpm_milli + 100 * (hero_lvl - 1);
         if is_illusion {
-            let ill_pct = bota_core::heroes::medusa::MANA_SHIELD_DATA
-                .value("illusion_percentage")
-                .at(0)
-                .int()
-                .clamp(1, 100);
+            let ill_pct = MANA_SHIELD_V.illusion_percentage.at(0).int().clamp(1, 100);
             dpm_milli = (dpm_milli * ill_pct / 100).max(1);
         }
         let wanted = (i64::from(pre_shield) * i64::from(abs_pct) / 100) as i32;
@@ -1634,10 +1630,7 @@ fn apply_attack_shield_reductions(mut taken: i32, blow: Hit, on_it: Option<&Modi
         } = held.kind
             && stacks > 0
         {
-            let absorb_pct = bota_core::heroes::ogre_magi::D_SHIELD
-                .value("damage_absorb_pct")
-                .at(0)
-                .int();
+            let absorb_pct = SHIELD_V.damage_absorb_pct.at(0).int();
             taken = (i64::from(taken) * i64::from((100 - absorb_pct).max(0)) / 100) as i32;
         }
     }
@@ -1896,10 +1889,7 @@ impl Struck<'_> {
 }
 
 fn absorb_flame_guard(modifiers: &mut Modifiers, amount: i32) -> i32 {
-    let pct = bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_FLAME_GUARD
-        .value("shield_pct_absorb")
-        .first()
-        .int();
+    let pct = EMBER_SPIRIT_FLAME_GUARD_V.shield_pct_absorb.first().int();
     for held in &mut modifiers.0 {
         if held.ticks_left != Some(0)
             && let ModifierKind::Barrier {

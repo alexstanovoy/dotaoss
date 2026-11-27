@@ -11,6 +11,7 @@ use super::hero_harness::{
     spawn_creep, stats_of,
 };
 use crate::game::{Entity, Modifier, World, wire_id};
+use bota_core::heroes::zeus::data::{ZUUS_ARC_LIGHTNING_V, ZUUS_THUNDERGODS_WRATH_V};
 
 fn zeus_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::ZEUS, enemy_offset)
@@ -121,20 +122,10 @@ fn arc_lightning_bounces_static_field_and_l15_l20_talents() {
     assert_eq!(tal_mana, 80);
 
     // L20 Right talent (slot 5): `special_bonus_unique_zeus_2` (+60 Arc Lightning damage).
-    let dmg_before = f.world.ab_int(
-        f.hero,
-        bota_core::heroes::zeus::ZUUS_ARC_LIGHTNING,
-        "arc_damage",
-        3,
-    );
+    let dmg_before = f.world.lv_int(f.hero, &ZUUS_ARC_LIGHTNING_V.arc_damage, 3);
     assert_eq!(dmg_before, 180);
     grant_talent_slot(&mut f.world, f.hero, 5);
-    let dmg_after = f.world.ab_int(
-        f.hero,
-        bota_core::heroes::zeus::ZUUS_ARC_LIGHTNING,
-        "arc_damage",
-        3,
-    );
+    let dmg_after = f.world.lv_int(f.hero, &ZUUS_ARC_LIGHTNING_V.arc_damage, 3);
     assert_eq!(dmg_after, 240);
 
     // Linken's / Spell Block absorbs Arc Lightning on cast without launching chain.
@@ -365,12 +356,7 @@ fn scepter_nimbus_and_shard_lightning_hands_and_thundergods_wrath() {
     // 3. Thundergod's Wrath (slot 5) + L15 Right talent (slot 3: +65 damage) + invis reveal rule.
     grant_talent_slot(&mut f.world, f.hero, 3);
     assert_eq!(
-        f.world.ab_int(
-            f.hero,
-            bota_core::heroes::zeus::ZUUS_THUNDERGODS_WRATH,
-            "damage",
-            2,
-        ),
+        f.world.lv_int(f.hero, &ZUUS_THUNDERGODS_WRATH_V.damage, 2),
         640
     );
     f.world.fill_pools(f.foe);

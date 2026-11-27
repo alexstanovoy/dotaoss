@@ -1,9 +1,6 @@
 //! Lifestealer (`npc_dota_hero_life_stealer`) abilities: Rage, Open Wounds, Feast,
 //! Ghoul Frenzy (innate), Infest, and Consume.
 
-use bota_core::heroes::life_stealer::data::{
-    LIFE_STEALER_FEAST, LIFE_STEALER_INFEST, LIFE_STEALER_OPEN_WOUNDS, LIFE_STEALER_RAGE,
-};
 use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, rules};
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
@@ -13,6 +10,9 @@ use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     ActionState, Dispel, DispelPower, Errand, InstantAttackSpec, Landed, RemovalReason, UnitOrder,
     World,
+};
+use bota_core::heroes::life_stealer::data::{
+    LIFE_STEALER_FEAST_V, LIFE_STEALER_INFEST_V, LIFE_STEALER_OPEN_WOUNDS_V, LIFE_STEALER_RAGE_V,
 };
 
 const MAX_INFESTS: usize = 16;
@@ -68,9 +68,9 @@ impl World {
             return false;
         }
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
-        let dur = self.ab_ticks(caster, &LIFE_STEALER_RAGE, "duration", lvl);
-        let mr = self.ab_int(caster, &LIFE_STEALER_RAGE, "magic_resist", lvl) as i16;
-        let ms = self.ab_int(caster, &LIFE_STEALER_RAGE, "movespeed_bonus", lvl) as i16;
+        let dur = self.lv_ticks(caster, &LIFE_STEALER_RAGE_V.duration, lvl);
+        let mr = self.lv_int(caster, &LIFE_STEALER_RAGE_V.magic_resist, lvl) as i16;
+        let ms = self.lv_int(caster, &LIFE_STEALER_RAGE_V.movespeed_bonus, lvl) as i16;
         self.apply_ability_mod(
             caster,
             Mk::StatMod {
@@ -100,8 +100,8 @@ impl World {
         if !self.hostile(caster, uc.target) {
             return false;
         }
-        let dur = self.ab_ticks(caster, &LIFE_STEALER_OPEN_WOUNDS, "duration", lvl);
-        let init_slow = LIFE_STEALER_OPEN_WOUNDS.value("slow_steps").at(0).int() as i16;
+        let dur = self.lv_ticks(caster, &LIFE_STEALER_OPEN_WOUNDS_V.duration, lvl);
+        let init_slow = LIFE_STEALER_OPEN_WOUNDS_V.slow_steps.at(0).int() as i16;
         self.apply_ability_mod(
             uc.target,
             Mk::StatMod {
@@ -141,10 +141,9 @@ impl World {
             return 0;
         };
         let lvl = usize::from(self.carried_level(ow_caster, Ab::OPEN_WOUNDS).max(1) - 1);
-        self.ab_int(
+        self.lv_int(
             ow_caster,
-            &LIFE_STEALER_OPEN_WOUNDS,
-            "attack_speed_on_target",
+            &LIFE_STEALER_OPEN_WOUNDS_V.attack_speed_on_target,
             lvl,
         )
     }
@@ -162,7 +161,7 @@ impl World {
                 continue;
             };
             let lvl = usize::from(self.carried_level(ow_caster, Ab::OPEN_WOUNDS).max(1) - 1);
-            let heal_pct = self.ab_int(ow_caster, &LIFE_STEALER_OPEN_WOUNDS, "heal_percent", lvl);
+            let heal_pct = self.lv_int(ow_caster, &LIFE_STEALER_OPEN_WOUNDS_V.heal_percent, lvl);
             if heal_pct > 0 {
                 let heal_raw = (i64::from(blow.amount) * i64::from(heal_pct) / 100) as i32;
                 if heal_raw > 0 {
@@ -182,7 +181,7 @@ impl World {
 
     pub(crate) fn feast_creep_deny_percent(&self, attacker: Entity) -> Option<i32> {
         let level = self.active_feast_level(attacker)?;
-        Some(self.ab_int(attacker, &LIFE_STEALER_FEAST, "creep_deny_percent", level))
+        Some(self.lv_int(attacker, &LIFE_STEALER_FEAST_V.creep_deny_percent, level))
     }
 
     fn feast_attack_target(&self, attacker: Entity, target: Entity) -> bool {
@@ -205,7 +204,7 @@ impl World {
             return 0;
         }
         let pct_milli = self
-            .ab_val(attacker, &LIFE_STEALER_FEAST, "hp_damage_percent", lvl)
+            .lv(attacker, &LIFE_STEALER_FEAST_V.hp_damage_percent, lvl)
             .0;
         ((i64::from(max_hp) * i64::from(pct_milli)) / 100_000).max(0) as i32
     }
@@ -233,7 +232,7 @@ impl World {
                 .get(target)
                 .is_some_and(|&kind| bota_core::kind_def(kind).lane_creep)
         {
-            let percent = self.ab_int(attacker, &LIFE_STEALER_FEAST, "creep_deny_percent", level);
+            let percent = self.lv_int(attacker, &LIFE_STEALER_FEAST_V.creep_deny_percent, level);
             if i64::from(target_hp_before.raw) * 100
                 >= i64::from(stats.max_hp.raw) * i64::from(percent)
             {
@@ -244,7 +243,7 @@ impl World {
             return;
         };
         let leech_milli = self
-            .ab_val(attacker, &LIFE_STEALER_FEAST, "hp_leech_percent", level)
+            .lv(attacker, &LIFE_STEALER_FEAST_V.hp_leech_percent, level)
             .0;
         let heal =
             i64::from(stats.max_hp.to_int()) * i64::from(leech_milli) * i64::from(heal_scale_pct)
@@ -274,7 +273,7 @@ impl World {
         }
         let same_team = self.team.get(host) == self.team.get(caster);
         let is_enemy_hero = !same_team && host_kind == UnitKind::Hero;
-        let enemy_dur = self.ab_ticks(caster, &LIFE_STEALER_INFEST, "infest_duration_enemy", lvl);
+        let enemy_dur = self.lv_ticks(caster, &LIFE_STEALER_INFEST_V.infest_duration_enemy, lvl);
         if is_enemy_hero && enemy_dur == 0 {
             return false;
         }
@@ -340,10 +339,10 @@ impl World {
         let (bonus_hp, bonus_ms_pct) = if same_team {
             let level = usize::from(level);
             let hp = self
-                .ab_int(caster, &LIFE_STEALER_INFEST, "bonus_health", level)
+                .lv_int(caster, &LIFE_STEALER_INFEST_V.bonus_health, level)
                 .clamp(0, i32::from(u16::MAX)) as u16;
             let ms = self
-                .ab_int(caster, &LIFE_STEALER_INFEST, "bonus_movement_speed", level)
+                .lv_int(caster, &LIFE_STEALER_INFEST_V.bonus_movement_speed, level)
                 .clamp(0, i32::from(u8::MAX)) as u8;
             (hp, ms)
         } else {
@@ -471,18 +470,17 @@ impl World {
     }
 
     fn damage_infest_exit(&mut self, caster: Entity, at: Vec2, level: usize) {
-        let radius = self.ab_int(caster, &LIFE_STEALER_INFEST, "radius", level);
-        let damage = self.ab_int(caster, &LIFE_STEALER_INFEST, "damage", level);
+        let radius = self.lv_int(caster, &LIFE_STEALER_INFEST_V.radius, level);
+        let damage = self.lv_int(caster, &LIFE_STEALER_INFEST_V.damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        let dot_pct = self.ab_int(
+        let dot_pct = self.lv_int(
             caster,
-            &LIFE_STEALER_INFEST,
-            "dot_damage_as_pct_of_damage_dealt",
+            &LIFE_STEALER_INFEST_V.dot_damage_as_pct_of_damage_dealt,
             level,
         );
-        let dot_duration = self.ab_ticks(caster, &LIFE_STEALER_INFEST, "dot_duration", level);
+        let dot_duration = self.lv_ticks(caster, &LIFE_STEALER_INFEST_V.dot_duration, level);
         let dot_interval = self
-            .ab_ticks(caster, &LIFE_STEALER_INFEST, "dot_tick_interval", level)
+            .lv_ticks(caster, &LIFE_STEALER_INFEST_V.dot_tick_interval, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let dot_damage = (i64::from(damage) * i64::from(dot_pct) / 100) as i32;
         let burn = Mk::Periodic {
@@ -529,11 +527,11 @@ impl World {
         {
             let enemy = self.foes(k, fallen);
             let gain = if enemy && self.is_real_hero(fallen) {
-                self.ab_int(k, &LIFE_STEALER_FEAST, "bonus_hp_per_hero", lvl)
+                self.lv_int(k, &LIFE_STEALER_FEAST_V.bonus_hp_per_hero, lvl)
             } else if self.kind.get(fallen).is_some_and(|&kind| {
                 is_creep_unit(kind) && (enemy || bota_core::kind_def(kind).lane_creep)
             }) {
-                self.ab_int(k, &LIFE_STEALER_FEAST, "bonus_hp_per_creep", lvl)
+                self.lv_int(k, &LIFE_STEALER_FEAST_V.bonus_hp_per_creep, lvl)
             } else {
                 0
             };
@@ -595,12 +593,8 @@ impl World {
     }
 
     fn tick_open_wounds_decay(&mut self) {
-        let steps = LIFE_STEALER_OPEN_WOUNDS.value("slow_steps");
-        let dur_ticks = LIFE_STEALER_OPEN_WOUNDS
-            .value("duration")
-            .at(0)
-            .secs()
-            .ticks();
+        let steps = LIFE_STEALER_OPEN_WOUNDS_V.slow_steps.value;
+        let dur_ticks = LIFE_STEALER_OPEN_WOUNDS_V.duration.at(0).secs().ticks();
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
             let mut changed = false;
@@ -671,10 +665,9 @@ impl World {
             return;
         }
         link.regen_timer = rules::TICKS_PER_SECOND as u8;
-        let regen_pct = self.ab_int(
+        let regen_pct = self.lv_int(
             link.caster,
-            &LIFE_STEALER_INFEST,
-            "self_regen",
+            &LIFE_STEALER_INFEST_V.self_regen,
             usize::from(link.level),
         );
         if regen_pct > 0
@@ -694,10 +687,9 @@ impl World {
         }
         link.drain_timer = rules::TICKS_PER_SECOND as u8;
         let drain_milli = self
-            .ab_val(
+            .lv(
                 link.caster,
-                &LIFE_STEALER_INFEST,
-                "creep_max_hp_drain_pct_per_second",
+                &LIFE_STEALER_INFEST_V.creep_max_hp_drain_pct_per_second,
                 usize::from(link.level),
             )
             .0;
@@ -718,7 +710,7 @@ impl World {
     }
 
     fn infest_attack_interval(&self, caster: Entity, level: usize) -> u8 {
-        self.ab_ticks(caster, &LIFE_STEALER_INFEST, "attack_rate_enemy", level)
+        self.lv_ticks(caster, &LIFE_STEALER_INFEST_V.attack_rate_enemy, level)
             .clamp(1, u32::from(u8::MAX)) as u8
     }
 

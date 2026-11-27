@@ -1,4 +1,4 @@
-use bota_core::AbilityData;
+use bota_core::Lv;
 use bota_core::heroes::{ember_spirit::data::*, void_spirit::data::*};
 use bota_proto::AbilityId;
 
@@ -25,27 +25,24 @@ impl StateHash for AbilityCharges {
     }
 }
 
-fn charge_data(ability: AbilityId) -> Option<(&'static AbilityData, &'static str, &'static str)> {
+/// How many charges an ability holds and how long one takes to come back.
+fn charge_data(ability: AbilityId) -> Option<(&'static Lv, &'static Lv)> {
     Some(match ability {
         AbilityId::FIRE_REMNANT => (
-            &EMBER_SPIRIT_FIRE_REMNANT,
-            "AbilityCharges",
-            "AbilityChargeRestoreTime",
+            &EMBER_SPIRIT_FIRE_REMNANT_V.ability_charges,
+            &EMBER_SPIRIT_FIRE_REMNANT_V.ability_charge_restore_time,
         ),
         AbilityId::SLEIGHT_OF_FIST => (
-            &EMBER_SPIRIT_SLEIGHT_OF_FIST,
-            "AbilityCharges",
-            "AbilityChargeRestoreTime",
+            &EMBER_SPIRIT_SLEIGHT_OF_FIST_V.ability_charges,
+            &EMBER_SPIRIT_SLEIGHT_OF_FIST_V.ability_charge_restore_time,
         ),
         AbilityId::ASTRAL_STEP => (
-            &VOID_SPIRIT_ASTRAL_STEP,
-            "AbilityCharges",
-            "AbilityChargeRestoreTime",
+            &VOID_SPIRIT_ASTRAL_STEP_V.ability_charges,
+            &VOID_SPIRIT_ASTRAL_STEP_V.ability_charge_restore_time,
         ),
         AbilityId::RESONANT_PULSE => (
-            &VOID_SPIRIT_RESONANT_PULSE,
-            "max_charges",
-            "charge_restore_time",
+            &VOID_SPIRIT_RESONANT_PULSE_V.max_charges,
+            &VOID_SPIRIT_RESONANT_PULSE_V.charge_restore_time,
         ),
         _ => return None,
     })
@@ -53,21 +50,25 @@ fn charge_data(ability: AbilityId) -> Option<(&'static AbilityData, &'static str
 
 impl World {
     fn charge_limit(&self, unit: Entity, ability: AbilityId) -> Option<u8> {
-        let (data, key, _) = charge_data(ability)?;
+        let (charges, _) = charge_data(ability)?;
         let level = usize::from(self.carried_level(unit, ability).checked_sub(1)?);
-        let mut max = self.ab_int(unit, data, key, level);
+        let mut max = self.lv_int(unit, charges, level);
         if ability == AbilityId::FIRE_REMNANT {
-            max = max.max(self.ab_int(unit, data, "scepter_max_charges", level));
+            max = max.max(self.lv_int(
+                unit,
+                &EMBER_SPIRIT_FIRE_REMNANT_V.scepter_max_charges,
+                level,
+            ));
         }
         u8::try_from(max).ok().filter(|&max| max > 0)
     }
 
     fn recharge_time(&self, unit: Entity, ability: AbilityId) -> u32 {
-        let Some((data, _, key)) = charge_data(ability) else {
+        let Some((_, restore)) = charge_data(ability) else {
             return 1;
         };
         let level = usize::from(self.carried_level(unit, ability).saturating_sub(1));
-        self.cooldown_after_rate(unit, self.ab_ticks(unit, data, key, level))
+        self.cooldown_after_rate(unit, self.lv_ticks(unit, restore, level))
             .max(1)
     }
 

@@ -1,10 +1,6 @@
 //! Legion Commander (`npc_dota_hero_legion_commander`) abilities: Overwhelming Odds,
 //! Press the Attack, Moment of Courage, Outfight Them! (innate), and Duel.
 
-use bota_core::heroes::legion_commander::data::{
-    LEGION_COMMANDER_DUEL, LEGION_COMMANDER_MOMENT_OF_COURAGE, LEGION_COMMANDER_OUTFIGHT_THEM,
-    LEGION_COMMANDER_OVERWHELMING_ODDS, LEGION_COMMANDER_PRESS_THE_ATTACK,
-};
 use bota_core::{
     BarrierKind, Control, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta,
     ability_def, kind_def, rules,
@@ -15,6 +11,11 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{Dispel, DispelPower, InstantAttackSpec, Landed, Modifier, RemovalReason, World};
+use bota_core::heroes::legion_commander::data::{
+    LEGION_COMMANDER_DUEL_V, LEGION_COMMANDER_MOMENT_OF_COURAGE_V,
+    LEGION_COMMANDER_OUTFIGHT_THEM_V, LEGION_COMMANDER_OVERWHELMING_ODDS_V,
+    LEGION_COMMANDER_PRESS_THE_ATTACK_V,
+};
 
 /// Maximum separation between duelists before Duel breaks early (Dota 2000u rule).
 const DUEL_BREAK_DISTANCE: i32 = 2000;
@@ -56,7 +57,7 @@ impl World {
         let Some(origin) = self.pos(caster).filter(|_| self.alive(caster)) else {
             return false;
         };
-        let radius = self.ab_int(caster, &LEGION_COMMANDER_OVERWHELMING_ODDS, "radius", lvl);
+        let radius = self.lv_int(caster, &LEGION_COMMANDER_OVERWHELMING_ODDS_V.radius, lvl);
         let enemies = self.enemy_area_targets(caster, origin, radius, true);
         if !enemies.is_empty() {
             let total_dmg = self.overwhelming_odds_damage(caster, lvl, &enemies);
@@ -76,17 +77,15 @@ impl World {
                 unit_count += 1;
             }
         }
-        let base_dmg = self.ab_int(caster, &LEGION_COMMANDER_OVERWHELMING_ODDS, "damage", lvl);
-        let per_hero = self.ab_int(
+        let base_dmg = self.lv_int(caster, &LEGION_COMMANDER_OVERWHELMING_ODDS_V.damage, lvl);
+        let per_hero = self.lv_int(
             caster,
-            &LEGION_COMMANDER_OVERWHELMING_ODDS,
-            "damage_per_hero",
+            &LEGION_COMMANDER_OVERWHELMING_ODDS_V.damage_per_hero,
             lvl,
         );
-        let per_unit = self.ab_int(
+        let per_unit = self.lv_int(
             caster,
-            &LEGION_COMMANDER_OVERWHELMING_ODDS,
-            "damage_per_unit",
+            &LEGION_COMMANDER_OVERWHELMING_ODDS_V.damage_per_unit,
             lvl,
         );
         base_dmg
@@ -102,22 +101,19 @@ impl World {
         enemies: &[Entity],
     ) -> i64 {
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        let slow_ticks = self.ab_ticks(
+        let slow_ticks = self.lv_ticks(
             caster,
-            &LEGION_COMMANDER_OVERWHELMING_ODDS,
-            "slow_duration",
+            &LEGION_COMMANDER_OVERWHELMING_ODDS_V.slow_duration,
             lvl,
         );
-        let slow_pct = self.ab_int(
+        let slow_pct = self.lv_int(
             caster,
-            &LEGION_COMMANDER_OVERWHELMING_ODDS,
-            "movement_slow",
+            &LEGION_COMMANDER_OVERWHELMING_ODDS_V.movement_slow,
             lvl,
         );
-        let count_non_hero = self.ab_int(
+        let count_non_hero = self.lv_int(
             caster,
-            &LEGION_COMMANDER_OVERWHELMING_ODDS,
-            "shield_counts_non_hero_damage",
+            &LEGION_COMMANDER_OVERWHELMING_ODDS_V.shield_counts_non_hero_damage,
             lvl,
         ) > 0;
         let amp_dmg = (i64::from(total_dmg) * i64::from(amp) / i64::from(rules::NOMINAL_BP)) as i32;
@@ -171,13 +167,12 @@ impl World {
         lvl: usize,
         eligible_post_mr: i64,
     ) {
-        let bonus_as = self.ab_int(
+        let bonus_as = self.lv_int(
             caster,
-            &LEGION_COMMANDER_OVERWHELMING_ODDS,
-            "bonus_attack_speed",
+            &LEGION_COMMANDER_OVERWHELMING_ODDS_V.bonus_attack_speed,
             lvl,
         );
-        let dur = self.ab_ticks(caster, &LEGION_COMMANDER_OVERWHELMING_ODDS, "duration", lvl);
+        let dur = self.lv_ticks(caster, &LEGION_COMMANDER_OVERWHELMING_ODDS_V.duration, lvl);
         if bonus_as > 0 && dur > 0 {
             self.apply_ability_mod(
                 caster,
@@ -196,16 +191,14 @@ impl World {
                 Some(dur),
             );
         }
-        let shield_pct = self.ab_int(
+        let shield_pct = self.lv_int(
             caster,
-            &LEGION_COMMANDER_OVERWHELMING_ODDS,
-            "shield_per_damage_pct",
+            &LEGION_COMMANDER_OVERWHELMING_ODDS_V.shield_per_damage_pct,
             lvl,
         );
-        let shield_dur = self.ab_ticks(
+        let shield_dur = self.lv_ticks(
             caster,
-            &LEGION_COMMANDER_OVERWHELMING_ODDS,
-            "shield_duration",
+            &LEGION_COMMANDER_OVERWHELMING_ODDS_V.shield_duration,
             lvl,
         );
         if shield_pct > 0 && shield_dur > 0 {
@@ -249,7 +242,7 @@ impl World {
     }
 
     fn apply_press_the_attack_at(&mut self, caster: Entity, lvl: usize, primary: Entity, at: Vec2) {
-        let radius = self.ab_int(caster, &LEGION_COMMANDER_PRESS_THE_ATTACK, "radius", lvl);
+        let radius = self.lv_int(caster, &LEGION_COMMANDER_PRESS_THE_ATTACK_V.radius, lvl);
         let mut allies = if radius > 0 {
             self.allies_in_radius(caster, at, radius, true)
         } else {
@@ -264,24 +257,18 @@ impl World {
         if radius > 0 && self.alive(caster) && !allies.contains(&caster) {
             allies.push(caster);
         }
-        let dur = self.ab_ticks(caster, &LEGION_COMMANDER_PRESS_THE_ATTACK, "duration", lvl);
-        let move_speed = self.ab_int(
+        let dur = self.lv_ticks(caster, &LEGION_COMMANDER_PRESS_THE_ATTACK_V.duration, lvl);
+        let move_speed =
+            self.lv_int(caster, &LEGION_COMMANDER_PRESS_THE_ATTACK_V.move_speed, lvl) as i16;
+        let hp_regen = self.lv_int(caster, &LEGION_COMMANDER_PRESS_THE_ATTACK_V.hp_regen, lvl);
+        let immunity_dur = self.lv_ticks(
             caster,
-            &LEGION_COMMANDER_PRESS_THE_ATTACK,
-            "move_speed",
-            lvl,
-        ) as i16;
-        let hp_regen = self.ab_int(caster, &LEGION_COMMANDER_PRESS_THE_ATTACK, "hp_regen", lvl);
-        let immunity_dur = self.ab_ticks(
-            caster,
-            &LEGION_COMMANDER_PRESS_THE_ATTACK,
-            "immunity_duration",
+            &LEGION_COMMANDER_PRESS_THE_ATTACK_V.immunity_duration,
             lvl,
         );
-        let immunity_resist = self.ab_int(
+        let immunity_resist = self.lv_int(
             caster,
-            &LEGION_COMMANDER_PRESS_THE_ATTACK,
-            "immunity_resist",
+            &LEGION_COMMANDER_PRESS_THE_ATTACK_V.immunity_resist,
             lvl,
         ) as i16;
         let buff = Mk::StatMod {
@@ -348,7 +335,7 @@ impl World {
                     && self.carried_level(u, Ab::OUTFIGHT_THEM) > 0
                 {
                     let pos = self.pos(u)?;
-                    let radius = self.ab_int(u, &LEGION_COMMANDER_OUTFIGHT_THEM, "radius", 0);
+                    let radius = self.lv_int(u, &LEGION_COMMANDER_OUTFIGHT_THEM_V.radius, 0);
                     pos.within(cast_pos, rules::units(radius))
                         .then_some((u, pos))
                 } else {
@@ -358,15 +345,14 @@ impl World {
             .collect();
         for (bearer, origin) in bearers {
             let armor_milli = self
-                .ab_val(bearer, &LEGION_COMMANDER_OUTFIGHT_THEM, "armor", 0)
+                .lv(bearer, &LEGION_COMMANDER_OUTFIGHT_THEM_V.armor, 0)
                 .0;
             let armor_tenths = (armor_milli / 100).clamp(0, i32::from(i16::MAX)) as i16;
-            let ally_factor =
-                self.ab_int(bearer, &LEGION_COMMANDER_OUTFIGHT_THEM, "ally_factor", 0);
+            let ally_factor = self.lv_int(bearer, &LEGION_COMMANDER_OUTFIGHT_THEM_V.ally_factor, 0);
             let ally_armor_tenths = ((i32::from(armor_tenths) * ally_factor) / 100)
                 .clamp(0, i32::from(i16::MAX)) as i16;
-            let radius = self.ab_int(bearer, &LEGION_COMMANDER_OUTFIGHT_THEM, "radius", 0);
-            let dur = self.ab_ticks(bearer, &LEGION_COMMANDER_OUTFIGHT_THEM, "duration", 0);
+            let radius = self.lv_int(bearer, &LEGION_COMMANDER_OUTFIGHT_THEM_V.radius, 0);
+            let dur = self.lv_ticks(bearer, &LEGION_COMMANDER_OUTFIGHT_THEM_V.duration, 0);
             if armor_tenths <= 0 || dur == 0 {
                 continue;
             }
@@ -436,10 +422,9 @@ impl World {
             let moc_lvl = self.carried_level(attacker, Ab::MOMENT_OF_COURAGE);
             let is_courier = self.kind.get(defender) == Some(&UnitKind::Courier);
             if moc_lvl > 0 && blow.stolen > 0 && self.alive(attacker) && !is_courier {
-                let leech_pct = self.ab_int(
+                let leech_pct = self.lv_int(
                     attacker,
-                    &LEGION_COMMANDER_MOMENT_OF_COURAGE,
-                    "hp_leech_percent",
+                    &LEGION_COMMANDER_MOMENT_OF_COURAGE_V.hp_leech_percent,
                     usize::from(moc_lvl - 1),
                 );
                 let target_pct = if self.is_hero(defender) {
@@ -497,10 +482,9 @@ impl World {
         };
         let lvl = usize::from(level - 1);
         let trigger = self
-            .ab_int(
+            .lv_int(
                 defender,
-                &LEGION_COMMANDER_MOMENT_OF_COURAGE,
-                "trigger_attacks",
+                &LEGION_COMMANDER_MOMENT_OF_COURAGE_V.trigger_attacks,
                 lvl,
             )
             .max(1) as u16;
@@ -544,10 +528,9 @@ impl World {
         {
             slot.cooldown = cd;
         }
-        let buff_dur = self.ab_ticks(
+        let buff_dur = self.lv_ticks(
             defender,
-            &LEGION_COMMANDER_MOMENT_OF_COURAGE,
-            "buff_duration",
+            &LEGION_COMMANDER_MOMENT_OF_COURAGE_V.buff_duration,
             lvl,
         );
         self.apply_ability_mod(
@@ -569,10 +552,9 @@ impl World {
             && self.open_to_attack_from(defender, attacker)
         {
             let sec_pct = self
-                .ab_int(
+                .lv_int(
                     defender,
-                    &LEGION_COMMANDER_MOMENT_OF_COURAGE,
-                    "secondary_attack_damage",
+                    &LEGION_COMMANDER_MOMENT_OF_COURAGE_V.secondary_attack_damage,
                     lvl,
                 )
                 .max(1);
@@ -596,9 +578,9 @@ impl World {
             return false;
         }
         let dur = self
-            .ab_ticks(caster, &LEGION_COMMANDER_DUEL, "duration", lvl)
+            .lv_ticks(caster, &LEGION_COMMANDER_DUEL_V.duration, lvl)
             .max(1);
-        let reward = self.ab_int(caster, &LEGION_COMMANDER_DUEL, "reward_damage", lvl);
+        let reward = self.lv_int(caster, &LEGION_COMMANDER_DUEL_V.reward_damage, lvl);
         let duel_kind = Mk::StatMod {
             effect: Ef::DUEL,
             dispel: CoreDispel::No,
@@ -685,10 +667,9 @@ impl World {
         let duel_lvl = self.carried_level(opponent, Ab::DUEL);
         if duel_lvl > 0 {
             let idx = usize::from(duel_lvl - 1);
-            if self.ab_int(
+            if self.lv_int(
                 opponent,
-                &LEGION_COMMANDER_DUEL,
-                "trigger_pta_on_victory",
+                &LEGION_COMMANDER_DUEL_V.trigger_pta_on_victory,
                 idx,
             ) > 0
             {
@@ -704,10 +685,9 @@ impl World {
                     );
                 }
             }
-            let refresh_ticks = self.ab_ticks(
+            let refresh_ticks = self.lv_ticks(
                 opponent,
-                &LEGION_COMMANDER_DUEL,
-                "duel_refresh_on_victory",
+                &LEGION_COMMANDER_DUEL_V.duel_refresh_on_victory,
                 idx,
             );
             if refresh_ticks > 0

@@ -8,12 +8,9 @@
 //! - Innate — Inner Peace (`templar_assassin_inner_peace`)
 
 use bota_core::heroes::templar_assassin::PSIONIC_TRAP_UNIT;
-use bota_core::heroes::templar_assassin::data::{
-    TEMPLAR_ASSASSIN_INNER_PEACE, TEMPLAR_ASSASSIN_MELD, TEMPLAR_ASSASSIN_PSI_BLADES,
-    TEMPLAR_ASSASSIN_PSIONIC_TRAP, TEMPLAR_ASSASSIN_REFRACTION, TEMPLAR_ASSASSIN_TRAP_TELEPORT,
-};
 use bota_core::{
-    BarrierKind, Control, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, rules as r,
+    BarrierKind, Control, Dispel as CoreDispel, Lv, ModFlags, ModifierKind as Mk, StatDelta,
+    rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
@@ -22,6 +19,11 @@ use bota_proto::{
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     AbilityBook, AbilityState, Dispel, DispelPower, HitEffect, Landed, RemovalReason, World,
+};
+use bota_core::heroes::templar_assassin::data::{
+    TEMPLAR_ASSASSIN_INNER_PEACE_V, TEMPLAR_ASSASSIN_MELD_V, TEMPLAR_ASSASSIN_PSI_BLADES_V,
+    TEMPLAR_ASSASSIN_PSIONIC_TRAP_V, TEMPLAR_ASSASSIN_REFRACTION_V,
+    TEMPLAR_ASSASSIN_TRAP_TELEPORT_V,
 };
 
 /// Hard global cap on active Psionic Traps across all owners.
@@ -138,10 +140,9 @@ impl World {
         if lvl == 0 {
             return false;
         }
-        self.ab_int(
+        self.lv_int(
             unit,
-            &TEMPLAR_ASSASSIN_REFRACTION,
-            "cast_while_disabled",
+            &TEMPLAR_ASSASSIN_REFRACTION_V.cast_while_disabled,
             usize::from(lvl - 1).min(3),
         ) > 0
     }
@@ -151,13 +152,13 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let d = &TEMPLAR_ASSASSIN_REFRACTION;
+        let d = &TEMPLAR_ASSASSIN_REFRACTION_V;
         let stacks = self
-            .ab_int(caster, d, "instances", lvl)
+            .lv_int(caster, &d.instances, lvl)
             .clamp(1, u16::MAX.into()) as u16;
-        let shield = self.ab_int(caster, d, "shield_per_instance", lvl);
-        let dur = self.ab_ticks(caster, d, "duration", lvl);
-        if self.ab_int(caster, d, "dispels", lvl) > 0 {
+        let shield = self.lv_int(caster, &d.shield_per_instance, lvl);
+        let dur = self.lv_ticks(caster, &d.duration, lvl);
+        if self.lv_int(caster, &d.dispels, lvl) > 0 {
             self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         }
         self.remove_modifiers_where(caster, RemovalReason::Replaced, |h| {
@@ -204,8 +205,8 @@ impl World {
         let Some(pos) = self.pos(caster) else {
             return false;
         };
-        let d = &TEMPLAR_ASSASSIN_MELD;
-        let range_bonus = self.ab_int(caster, d, "attack_range_bonus", lvl);
+        let d = &TEMPLAR_ASSASSIN_MELD_V;
+        let range_bonus = self.lv_int(caster, &d.attack_range_bonus, lvl);
         // Meld stops movement and attack orders (`DONT_RESUME_MOVEMENT | DONT_RESUME_ATTACK`).
         self.set_order(caster, crate::game::UnitOrder::Idle);
         self.apply_ability_mod(
@@ -268,14 +269,14 @@ impl World {
         }
         self.break_meld(attacker);
         let lvl = usize::from(self.carried_level(attacker, Ab::MELD).max(1) - 1).min(3);
-        let d = &TEMPLAR_ASSASSIN_MELD;
-        let bonus_damage = self.ab_int(attacker, d, "bonus_damage", lvl);
-        let armor_red = self.ab_int(attacker, d, "bonus_armor", lvl).abs();
+        let d = &TEMPLAR_ASSASSIN_MELD_V;
+        let bonus_damage = self.lv_int(attacker, &d.bonus_damage, lvl);
+        let armor_red = self.lv_int(attacker, &d.bonus_armor, lvl).abs();
         let debuff_ticks = self
-            .ab_ticks(attacker, d, "debuff_duration", lvl)
+            .lv_ticks(attacker, &d.debuff_duration, lvl)
             .min(u32::from(u16::MAX)) as u16;
         let bash_ticks = self
-            .ab_ticks(attacker, d, "bash_duration", lvl)
+            .lv_ticks(attacker, &d.bash_duration, lvl)
             .min(u32::from(u16::MAX)) as u16;
         Some(HitEffect::Meld {
             bonus_damage,
@@ -293,8 +294,8 @@ impl World {
         else {
             return false;
         };
-        let d = &TEMPLAR_ASSASSIN_PSIONIC_TRAP;
-        let max_traps = self.ab_int(caster, d, "max_traps", lvl).max(1) as usize;
+        let d = &TEMPLAR_ASSASSIN_PSIONIC_TRAP_V;
+        let max_traps = self.lv_int(caster, &d.max_traps, lvl).max(1) as usize;
 
         let unit = self.spawn_timed_summon(
             caster,
@@ -404,11 +405,11 @@ impl World {
         self.despawn(trap.unit);
         let owner = trap.owner;
         let lvl = usize::from(trap.level.saturating_sub(1)).min(2);
-        let d = &TEMPLAR_ASSASSIN_PSIONIC_TRAP;
-        let radius = self.ab_int(owner, d, "trap_radius", lvl);
+        let d = &TEMPLAR_ASSASSIN_PSIONIC_TRAP_V;
+        let radius = self.lv_int(owner, &d.trap_radius, lvl);
         let (slow_dot, duration, silence) = self.charged_trap_effect(trap, lvl, projection);
         let extra = if projection {
-            self.ab_int(owner, &TEMPLAR_ASSASSIN_TRAP_TELEPORT, "extra_damage", 0)
+            self.lv_int(owner, &TEMPLAR_ASSASSIN_TRAP_TELEPORT_V.extra_damage, 0)
         } else {
             0
         };
@@ -454,27 +455,27 @@ impl World {
         projection: bool,
     ) -> (Mk, u32, u32) {
         let owner = trap.owner;
-        let d = &TEMPLAR_ASSASSIN_PSIONIC_TRAP;
-        let duration = self.ab_ticks(owner, d, "trap_duration", lvl).max(1);
-        let interval = self.ab_ticks(owner, d, "damage_tick_rate", lvl).max(1);
+        let d = &TEMPLAR_ASSASSIN_PSIONIC_TRAP_V;
+        let duration = self.lv_ticks(owner, &d.trap_duration, lvl).max(1);
+        let interval = self.lv_ticks(owner, &d.damage_tick_rate, lvl).max(1);
         let max_charge = self
-            .ab_ticks(owner, d, "trap_max_charge_duration", lvl)
+            .lv_ticks(owner, &d.trap_max_charge_duration, lvl)
             .max(1);
         let charge = if projection {
             max_charge
         } else {
             u32::from(trap.age_ticks).min(max_charge)
         };
-        let slow_min = self.ab_int(owner, d, "movement_speed_min", lvl);
-        let slow_max = self.ab_int(owner, d, "movement_speed_max", lvl);
+        let slow_min = self.lv_int(owner, &d.movement_speed_min, lvl);
+        let slow_max = self.lv_int(owner, &d.movement_speed_max, lvl);
         let slow = slow_min + (slow_max - slow_min) * charge as i32 / max_charge as i32;
         let damage = if charge == max_charge {
-            self.ab_int(owner, d, "trap_bonus_damage", lvl) / (duration / interval).max(1) as i32
+            self.lv_int(owner, &d.trap_bonus_damage, lvl) / (duration / interval).max(1) as i32
         } else {
             0
         };
-        let min_silence = self.ab_ticks(owner, d, "min_silence_duration", lvl);
-        let max_silence = self.ab_ticks(owner, d, "max_silence_duration", lvl);
+        let min_silence = self.lv_ticks(owner, &d.min_silence_duration, lvl);
+        let max_silence = self.lv_ticks(owner, &d.max_silence_duration, lvl);
         let silence = min_silence + max_silence.saturating_sub(min_silence) * charge / max_charge;
         let slow_dot = Mk::Periodic {
             effect: Ef::PSIONIC_TRAP_SLOW,
@@ -612,11 +613,11 @@ impl World {
             return;
         };
         let idx = usize::from(level - 1).min(3);
-        let data = &TEMPLAR_ASSASSIN_PSI_BLADES;
-        let range = r::units(self.ab_int(by, data, "attack_spill_range", idx));
-        let width = Fixed::from_ratio(self.ab_aoe(by, data, "attack_spill_width", idx), 2);
-        let pct = self.ab_int(by, data, "attack_spill_pct", idx);
-        let meld = if self.foes(by, on) && self.ab_int(by, data, "meld_strike_spills", idx) > 0 {
+        let data = &TEMPLAR_ASSASSIN_PSI_BLADES_V;
+        let range = r::units(self.lv_int(by, &data.attack_spill_range, idx));
+        let width = Fixed::from_ratio(self.lv_aoe(by, &data.attack_spill_width, idx), 2);
+        let pct = self.lv_int(by, &data.attack_spill_pct, idx);
+        let meld = if self.foes(by, on) && self.lv_int(by, &data.meld_strike_spills, idx) > 0 {
             blow.effect
         } else {
             HitEffect::None
@@ -731,10 +732,9 @@ impl World {
             trap.age_ticks = trap.age_ticks.saturating_add(1);
             if !trap.faded
                 && u32::from(trap.age_ticks)
-                    >= self.ab_ticks(
+                    >= self.lv_ticks(
                         trap.owner,
-                        &TEMPLAR_ASSASSIN_PSIONIC_TRAP,
-                        "trap_fade_time",
+                        &TEMPLAR_ASSASSIN_PSIONIC_TRAP_V.trap_fade_time,
                         usize::from(trap.level.saturating_sub(1)).min(2),
                     )
             {
@@ -790,16 +790,25 @@ impl World {
     }
 
     fn update_inner_peace(&mut self, unit: Entity, still_ticks: u32) {
-        let data = &TEMPLAR_ASSASSIN_INNER_PEACE;
-        let delay = self.ab_ticks(unit, data, "time_until_meditation", 0);
+        let delay = self.lv_ticks(
+            unit,
+            &TEMPLAR_ASSASSIN_INNER_PEACE_V.time_until_meditation,
+            0,
+        );
         if still_ticks < delay {
             self.clear_inner_peace(unit);
             return;
         }
-        let ramp = self.ab_ticks(unit, data, "time_until_max_bonus", 0).max(1);
+        let ramp = self
+            .lv_ticks(
+                unit,
+                &TEMPLAR_ASSASSIN_INNER_PEACE_V.time_until_max_bonus,
+                0,
+            )
+            .max(1);
         let elapsed = (still_ticks - delay).min(ramp);
-        let regen_tenths = |key| {
-            let max = self.ab_val(unit, data, key, 0).0.max(0);
+        let regen_tenths = |regen: &Lv| {
+            let max = self.lv(unit, regen, 0).0.max(0);
             (i64::from(max) * i64::from(elapsed) / (i64::from(ramp) * 100)) as i16
         };
         self.apply_ability_mod(
@@ -809,8 +818,8 @@ impl World {
                 dispel: CoreDispel::No,
                 stackable: false,
                 delta: StatDelta {
-                    hp_regen_tenths: regen_tenths("max_hp_regen"),
-                    mana_regen_tenths: regen_tenths("max_mana_regen"),
+                    hp_regen_tenths: regen_tenths(&TEMPLAR_ASSASSIN_INNER_PEACE_V.max_hp_regen),
+                    mana_regen_tenths: regen_tenths(&TEMPLAR_ASSASSIN_INNER_PEACE_V.max_mana_regen),
                     ..StatDelta::ZERO
                 },
                 flags: ModFlags::NONE,

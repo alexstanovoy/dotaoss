@@ -2,9 +2,6 @@
 //! Repel (`omniknight_martyr`), Hammer of Purity, Degen Aura (innate), and Guardian Angel
 //! (with Scepter global + buildings + heal amp).
 
-use bota_core::heroes::omniknight::{
-    DEGEN_AURA_DATA, GUARDIAN_ANGEL_DATA, HAMMER_OF_PURITY_DATA, PURIFICATION_DATA, REPEL_DATA,
-};
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, StatTalent, stat_talent};
 use bota_proto::{
     AbilityId, Attribute, DamageKind, EffectId, Fixed, Inflictor, TalentSlot, Target, UnitKind,
@@ -12,6 +9,11 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{Hit, HitEffect, MAX_PENDING_PURIFICATIONS, PendingPurification, World};
+use bota_core::heroes::omniknight::data::{
+    OMNIKNIGHT_DEGEN_AURA_V as DEGEN_AURA_V, OMNIKNIGHT_GUARDIAN_ANGEL_V as GUARDIAN_ANGEL_V,
+    OMNIKNIGHT_HAMMER_OF_PURITY_V as HAMMER_OF_PURITY_V, OMNIKNIGHT_MARTYR_V as REPEL_V,
+    OMNIKNIGHT_PURIFICATION_V as PURIFICATION_V,
+};
 
 impl World {
     /// Casts Purification on a friendly unit: heals the target and deals Pure AoE damage to
@@ -31,13 +33,13 @@ impl World {
         if self.team.get(uc.target) != self.team.get(caster) {
             return false;
         }
-        let heal = self.ab_int(caster, PURIFICATION_DATA, "heal", level);
-        let radius = self.ab_int(caster, PURIFICATION_DATA, "radius", level);
+        let heal = self.lv_int(caster, &PURIFICATION_V.heal, level);
+        let radius = self.lv_int(caster, &PURIFICATION_V.radius, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
         self.execute_purification(caster, uc.target, heal, radius, amp);
 
-        let recast_delay = self.ab_ticks(caster, PURIFICATION_DATA, "recast_delay", level);
-        let recast_pct = self.ab_int(caster, PURIFICATION_DATA, "recast_effectiveness_pct", level);
+        let recast_delay = self.lv_ticks(caster, &PURIFICATION_V.recast_delay, level);
+        let recast_pct = self.lv_int(caster, &PURIFICATION_V.recast_effectiveness_pct, level);
         if recast_delay > 0 && recast_pct > 0 {
             let recast_heal = (i64::from(heal) * i64::from(recast_pct) / 100) as i32;
             if self.omniknight.pending_purifications.len() >= MAX_PENDING_PURIFICATIONS {
@@ -132,9 +134,9 @@ impl World {
             crate::game::Dispel::Debuffs,
             crate::game::DispelPower::Basic,
         );
-        let hp_regen = self.ab_int(caster, REPEL_DATA, "base_hpregen", level);
-        let duration = self.ab_ticks(caster, REPEL_DATA, "duration", level);
-        let mr = self.ab_int(caster, REPEL_DATA, "magic_resist", level);
+        let hp_regen = self.lv_int(caster, &REPEL_V.base_hpregen, level);
+        let duration = self.lv_ticks(caster, &REPEL_V.duration, level);
+        let mr = self.lv_int(caster, &REPEL_V.magic_resist, level);
         self.apply_ability_mod(
             uc.target,
             ModifierKind::StatMod {
@@ -275,8 +277,8 @@ impl World {
         if self.broken(caster) || !self.alive(target) || self.structure(target) {
             return;
         }
-        let base_dmg = self.ab_int(caster, HAMMER_OF_PURITY_DATA, "base_damage", level);
-        let bonus_pct = self.ab_int(caster, HAMMER_OF_PURITY_DATA, "bonus_damage", level);
+        let base_dmg = self.lv_int(caster, &HAMMER_OF_PURITY_V.base_damage, level);
+        let bonus_pct = self.lv_int(caster, &HAMMER_OF_PURITY_V.bonus_damage, level);
         let white_dmg = self.white_base_damage(caster);
         let pure_dmg = base_dmg + (white_dmg * bonus_pct) / 100;
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
@@ -292,8 +294,8 @@ impl World {
             .with_pierces_immunity(true),
         );
 
-        let slow_pct = self.ab_int(caster, HAMMER_OF_PURITY_DATA, "movement_slow", level);
-        let slow_ticks = self.ab_ticks(caster, HAMMER_OF_PURITY_DATA, "duration", level);
+        let slow_pct = self.lv_int(caster, &HAMMER_OF_PURITY_V.movement_slow, level);
+        let slow_ticks = self.lv_ticks(caster, &HAMMER_OF_PURITY_V.duration, level);
         if slow_ticks > 0
             && !self.is_debuff_immune(target)
             && !self.stats.get(target).is_some_and(|s| s.spell_immune)
@@ -317,10 +319,10 @@ impl World {
             self.refresh_stats_of(target);
         }
 
-        let heal_pct = self.ab_int(caster, HAMMER_OF_PURITY_DATA, "heal_pct", level);
-        let heal_dur = self.ab_ticks(caster, HAMMER_OF_PURITY_DATA, "heal_duration", level);
+        let heal_pct = self.lv_int(caster, &HAMMER_OF_PURITY_V.heal_pct, level);
+        let heal_dur = self.lv_ticks(caster, &HAMMER_OF_PURITY_V.heal_duration, level);
         let total_ticks = self
-            .ab_int(caster, HAMMER_OF_PURITY_DATA, "total_ticks", level)
+            .lv_int(caster, &HAMMER_OF_PURITY_V.total_ticks, level)
             .max(1);
         let total_heal = (pure_dmg * heal_pct) / 100;
         if total_heal > 0 && heal_dur > 0 && self.alive(caster) {
@@ -353,7 +355,7 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let duration = self.ab_ticks(caster, GUARDIAN_ANGEL_DATA, "duration", level);
+        let duration = self.lv_ticks(caster, &GUARDIAN_ANGEL_V.duration, level);
         self.apply_ability_mod(
             caster,
             ModifierKind::StatMod {
@@ -377,12 +379,11 @@ impl World {
         };
         let lvl = self.carried_level(caster, AbilityId::GUARDIAN_ANGEL);
         let idx = usize::from(lvl.max(1) - 1);
-        let radius = self.ab_int(caster, GUARDIAN_ANGEL_DATA, "radius", idx);
+        let radius = self.lv_int(caster, &GUARDIAN_ANGEL_V.radius, idx);
         let reach = self.widened_of(caster, radius);
-        let global = self.ab_int(caster, GUARDIAN_ANGEL_DATA, "is_global", idx) > 0;
-        let affects_buildings =
-            self.ab_int(caster, GUARDIAN_ANGEL_DATA, "affects_buildings", idx) > 0;
-        let heal_amp = self.ab_int(caster, GUARDIAN_ANGEL_DATA, "heal_and_regen_amp", idx);
+        let global = self.lv_int(caster, &GUARDIAN_ANGEL_V.is_global, idx) > 0;
+        let affects_buildings = self.lv_int(caster, &GUARDIAN_ANGEL_V.affects_buildings, idx) > 0;
+        let heal_amp = self.lv_int(caster, &GUARDIAN_ANGEL_V.heal_and_regen_amp, idx);
 
         let allies: Vec<Entity> = self
             .entities
@@ -462,10 +463,10 @@ impl World {
             let Some(pos) = self.pos(carrier) else {
                 continue;
             };
-            let radius = self.ab_int(carrier, DEGEN_AURA_DATA, "radius", 0);
-            let slow = self.ab_int(carrier, DEGEN_AURA_DATA, "speed_bonus", 0);
+            let radius = self.lv_int(carrier, &DEGEN_AURA_V.radius, 0);
+            let slow = self.lv_int(carrier, &DEGEN_AURA_V.speed_bonus, 0);
             let linger = self
-                .ab_ticks(carrier, DEGEN_AURA_DATA, "linger_duration", 0)
+                .lv_ticks(carrier, &DEGEN_AURA_V.linger_duration, 0)
                 .max(1);
             let enemies = self.enemy_area_targets(carrier, pos, radius, false);
             for enemy in enemies {

@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -26,7 +27,10 @@ pub const DRAGON_SLAVE: AbilityDef =
 pub const LIGHT_STRIKE_ARRAY: AbilityDef = ability_from_data(
     AbilityId::LIGHT_STRIKE_ARRAY,
     &data::LINA_LIGHT_STRIKE_ARRAY,
-);
+)
+.with_cast_range(CastRange::Value(
+    &data::LINA_LIGHT_STRIKE_ARRAY_V.ability_cast_range,
+));
 
 pub const FIERY_SOUL: AbilityDef = ability_from_data(AbilityId::FIERY_SOUL, &data::LINA_FIERY_SOUL);
 

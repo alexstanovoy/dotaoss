@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{debuff, dispellable_debuff, gathered};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -12,15 +13,18 @@ use crate::{
 
 pub const BANE: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_BANE, 700);
 
-pub const ENFEEBLE: AbilityDef =
-    ability_from_data(AbilityId::ENFEEBLE, &data::BANE_ENFEEBLE).with_block(BlockTiming::Cast);
+pub const ENFEEBLE: AbilityDef = ability_from_data(AbilityId::ENFEEBLE, &data::BANE_ENFEEBLE)
+    .with_block(BlockTiming::Cast)
+    .with_cast_range(CastRange::Levels(data::BANE_ENFEEBLE.cast_range));
 
-pub const BRAIN_SAP: AbilityDef =
-    ability_from_data(AbilityId::BRAIN_SAP, &data::BANE_BRAIN_SAP).with_block(BlockTiming::Cast);
+pub const BRAIN_SAP: AbilityDef = ability_from_data(AbilityId::BRAIN_SAP, &data::BANE_BRAIN_SAP)
+    .with_block(BlockTiming::Cast)
+    .with_cast_range(CastRange::Value(&data::BANE_BRAIN_SAP_V.ability_cast_range));
 
 pub const NIGHTMARE: AbilityDef = ability_from_data(AbilityId::NIGHTMARE, &data::BANE_NIGHTMARE)
     .with_block(BlockTiming::Cast)
-    .with_at_an_enemy(false);
+    .with_at_an_enemy(false)
+    .with_cast_range(CastRange::Levels(data::BANE_NIGHTMARE.cast_range));
 
 pub const NIGHTMARE_END: AbilityDef = AbilityDef {
     toggle: false,

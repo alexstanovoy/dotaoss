@@ -2,10 +2,7 @@
 //! Blast Off!, Proximity Mines, Minefield Sign (Scepter), and Mutually Assured Destruction
 //! (Innate + Shard + Focused Detonate).
 
-use bota_core::heroes::techies::data::{
-    TECHIES_LAND_MINES, TECHIES_MINEFIELD_SIGN, TECHIES_MUTUALLY_ASSURED_DESTRUCTION,
-    TECHIES_REACTIVE_TAZER, TECHIES_STICKY_BOMB, TECHIES_SUICIDE,
-};
+use bota_core::heroes::techies::data::TECHIES_LAND_MINES;
 use bota_core::heroes::techies::{MAD_BARREL_UNIT, PROXIMITY_MINE_UNIT};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, move_towards,
@@ -18,6 +15,10 @@ use bota_proto::{
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{CooldownAdjust, Dispel, DispelPower, Hit, Modifier, RemovalReason, World};
+use bota_core::heroes::techies::data::{
+    TECHIES_LAND_MINES_V, TECHIES_MINEFIELD_SIGN_V, TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V,
+    TECHIES_REACTIVE_TAZER_V, TECHIES_STICKY_BOMB_V, TECHIES_SUICIDE_V,
+};
 
 /// Hard per-owner cap on active Sticky Bombs in flight/countdown.
 pub(crate) const MAX_STICKY_BOMBS_PER_OWNER: usize = 8;
@@ -203,10 +204,10 @@ impl World {
             self.techies.sticky_bombs.remove(pos);
         }
         let flight = self
-            .ab_ticks(caster, &TECHIES_STICKY_BOMB, "duration", level)
+            .lv_ticks(caster, &TECHIES_STICKY_BOMB_V.duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let countdown = self
-            .ab_ticks(caster, &TECHIES_STICKY_BOMB, "countdown", level)
+            .lv_ticks(caster, &TECHIES_STICKY_BOMB_V.countdown, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         self.techies.sticky_bombs.push(StickyBombFlight {
             owner: caster,
@@ -214,7 +215,7 @@ impl World {
             destination: aim,
             victim: None,
             flight_ticks: flight,
-            pre_chase_ticks: self.ab_ticks(caster, &TECHIES_STICKY_BOMB, "pre_chase_time", level)
+            pre_chase_ticks: self.lv_ticks(caster, &TECHIES_STICKY_BOMB_V.pre_chase_time, level)
                 as u16,
             chase_ticks: 0,
             latched: false,
@@ -242,8 +243,8 @@ impl World {
         {
             return false;
         }
-        let dur = self.ab_ticks(caster, &TECHIES_REACTIVE_TAZER, "duration", level);
-        let bonus_ms = self.ab_int(caster, &TECHIES_REACTIVE_TAZER, "bonus_ms", level);
+        let dur = self.lv_ticks(caster, &TECHIES_REACTIVE_TAZER_V.duration, level);
+        let bonus_ms = self.lv_int(caster, &TECHIES_REACTIVE_TAZER_V.bonus_ms, level);
         if let Some(old) = self
             .techies
             .tazer_trackers
@@ -350,7 +351,7 @@ impl World {
     }
 
     fn retaliate_with_tazer(&mut self, attacker: Entity, caster: Entity, level: usize) {
-        let dmg = self.ab_int(caster, &TECHIES_REACTIVE_TAZER, "damage", level);
+        let dmg = self.lv_int(caster, &TECHIES_REACTIVE_TAZER_V.damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         self.push_spell_hit(
             Some(caster),
@@ -361,7 +362,7 @@ impl World {
             amp,
         );
 
-        let disarm_ticks = self.ab_ticks(caster, &TECHIES_REACTIVE_TAZER, "disarm_duration", level);
+        let disarm_ticks = self.lv_ticks(caster, &TECHIES_REACTIVE_TAZER_V.disarm_duration, level);
         self.apply_ability_mod(
             attacker,
             Mk::StatMod {
@@ -387,9 +388,9 @@ impl World {
         let Some(pos) = self.pos(bearer) else {
             return;
         };
-        let radius = self.ab_int(caster, &TECHIES_REACTIVE_TAZER, "explosion_radius", level);
-        let dmg = self.ab_int(caster, &TECHIES_REACTIVE_TAZER, "damage", level);
-        let disarm_ticks = self.ab_ticks(caster, &TECHIES_REACTIVE_TAZER, "disarm_duration", level);
+        let radius = self.lv_int(caster, &TECHIES_REACTIVE_TAZER_V.explosion_radius, level);
+        let dmg = self.lv_int(caster, &TECHIES_REACTIVE_TAZER_V.damage, level);
+        let disarm_ticks = self.lv_ticks(caster, &TECHIES_REACTIVE_TAZER_V.disarm_duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         for enemy in self.enemy_area_targets(caster, pos, radius, true) {
             self.push_spell_hit(
@@ -428,7 +429,7 @@ impl World {
             return false;
         };
         let total = self
-            .ab_ticks(caster, &TECHIES_SUICIDE, "duration", level)
+            .lv_ticks(caster, &TECHIES_SUICIDE_V.duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         self.techies.blast_offs.retain(|l| l.caster != caster);
         self.techies.blast_offs.push(BlastOffLeap {
@@ -467,7 +468,7 @@ impl World {
         target: Target,
     ) -> Option<CooldownAdjust> {
         let (_, aim, _) = self.validate_point_cast(caster, Ab::PROXIMITY_MINES, target, None)?;
-        let spacing = self.ab_int(caster, &TECHIES_LAND_MINES, "placement_radius", level);
+        let spacing = self.lv_int(caster, &TECHIES_LAND_MINES_V.placement_radius, level);
         let spacing_sq = i64::from(rules::units(spacing).raw).pow(2);
         let too_close = self.techies.proximity_mines.iter().any(|m| {
             m.owner == caster
@@ -480,12 +481,11 @@ impl World {
             return None;
         }
         let max_c = self
-            .ab_int(caster, &TECHIES_LAND_MINES, "AbilityCharges", level)
+            .lv_int(caster, &TECHIES_LAND_MINES_V.ability_charges, level)
             .clamp(1, i32::from(u8::MAX)) as u8;
-        let raw_restore = self.ab_ticks(
+        let raw_restore = self.lv_ticks(
             caster,
-            &TECHIES_LAND_MINES,
-            "AbilityChargeRestoreTime",
+            &TECHIES_LAND_MINES_V.ability_charge_restore_time,
             level,
         );
         let restore = self
@@ -500,7 +500,7 @@ impl World {
 
     fn spawn_proximity_mine(&mut self, caster: Entity, level: usize, aim: Vec2) {
         let arm_ticks = self
-            .ab_ticks(caster, &TECHIES_LAND_MINES, "activation_delay", level)
+            .lv_ticks(caster, &TECHIES_LAND_MINES_V.activation_delay, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let mine = self.spawn_timed_summon(
             caster,
@@ -568,7 +568,7 @@ impl World {
             return false;
         };
         self.techies.minefield_signs.retain(|s| s.owner != caster);
-        let lifetime = self.ab_ticks(caster, &TECHIES_MINEFIELD_SIGN, "lifetime", 0);
+        let lifetime = self.lv_ticks(caster, &TECHIES_MINEFIELD_SIGN_V.lifetime, 0);
         self.techies.minefield_signs.push(MinefieldSign {
             owner: caster,
             pos: clamp_to_map(aim),
@@ -681,10 +681,9 @@ impl World {
             self.techies.mad_barrels.remove(idx);
         }
         let delay = self
-            .ab_ticks(
+            .lv_ticks(
                 fallen,
-                &TECHIES_MUTUALLY_ASSURED_DESTRUCTION,
-                "explosion_delay",
+                &TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V.explosion_delay,
                 0,
             )
             .clamp(1, u32::from(u16::MAX)) as u16;
@@ -703,24 +702,22 @@ impl World {
     }
 
     fn explode_mad_barrel(&mut self, barrel: MadBarrel) {
-        let base = self.ab_int(
+        let base = self.lv_int(
             barrel.owner,
-            &TECHIES_MUTUALLY_ASSURED_DESTRUCTION,
-            "base_damage",
+            &TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V.base_damage,
             0,
         );
-        let mut pct = TECHIES_MUTUALLY_ASSURED_DESTRUCTION
-            .value("max_mana_pct_as_damage")
+        let mut pct = TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V
+            .max_mana_pct_as_damage
             .first()
             .int();
         if barrel.shard {
             pct += 15;
         }
         let dmg = base + (i64::from(barrel.max_mana_snapshot) * i64::from(pct) / 100) as i32;
-        let radius = self.ab_int(
+        let radius = self.lv_int(
             barrel.owner,
-            &TECHIES_MUTUALLY_ASSURED_DESTRUCTION,
-            "radius",
+            &TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V.radius,
             0,
         );
         let amp = self.outgoing_spell_amp_bp(Some(barrel.owner), Dk::Magical);
@@ -835,7 +832,7 @@ impl World {
     fn chase_sticky_bomb(&mut self, bomb: &mut StickyBombFlight) -> bool {
         let level = usize::from(bomb.level);
         if bomb.chase_ticks == 0 {
-            let radius = self.ab_int(bomb.owner, &TECHIES_STICKY_BOMB, "radius", level);
+            let radius = self.lv_int(bomb.owner, &TECHIES_STICKY_BOMB_V.radius, level);
             bomb.victim = self
                 .enemy_area_targets(bomb.owner, bomb.pos, radius, true)
                 .into_iter()
@@ -844,7 +841,7 @@ impl World {
                 .min_by_key(|&(distance, unit)| (distance, unit.index().0))
                 .map(|(_, unit)| unit);
         }
-        let chase_limit = self.ab_ticks(bomb.owner, &TECHIES_STICKY_BOMB, "max_chase_time", level);
+        let chase_limit = self.lv_ticks(bomb.owner, &TECHIES_STICKY_BOMB_V.max_chase_time, level);
         let Some((victim, pos)) = bomb
             .victim
             .filter(|&unit| self.alive(unit))
@@ -853,8 +850,8 @@ impl World {
         else {
             return false;
         };
-        let speed = self.ab_int(bomb.owner, &TECHIES_STICKY_BOMB, "speed", level);
-        let acceleration = self.ab_int(bomb.owner, &TECHIES_STICKY_BOMB, "acceleration", level);
+        let speed = self.lv_int(bomb.owner, &TECHIES_STICKY_BOMB_V.speed, level);
+        let acceleration = self.lv_int(bomb.owner, &TECHIES_STICKY_BOMB_V.acceleration, level);
         let tps = rules::TICKS_PER_SECOND as i32;
         let step = Fixed::from_ratio(
             speed * tps + acceleration * i32::from(bomb.chase_ticks),
@@ -871,7 +868,7 @@ impl World {
 
     fn latch_sticky_bomb(&mut self, b: &StickyBombFlight, victim: Entity) {
         let lvl = usize::from(b.level);
-        let slow = self.ab_int(b.owner, &TECHIES_STICKY_BOMB, "slow", lvl);
+        let slow = self.lv_int(b.owner, &TECHIES_STICKY_BOMB_V.slow, lvl);
         self.apply_ability_mod(
             victim,
             Mk::StatMod {
@@ -901,22 +898,13 @@ impl World {
                 h.kind.effect_id() == Ef::STICKY_BOMB_SLOW && h.source == Some(b.owner)
             });
         }
-        let exp_r = self.ab_int(b.owner, &TECHIES_STICKY_BOMB, "explosion_radius", lvl);
-        let dmg = self.ab_int(b.owner, &TECHIES_STICKY_BOMB, "damage", lvl);
-        let sec_slow = self.ab_int(b.owner, &TECHIES_STICKY_BOMB, "secondary_slow", lvl);
-        let sec_dur = self.ab_ticks(
-            b.owner,
-            &TECHIES_STICKY_BOMB,
-            "secondary_slow_duration",
-            lvl,
-        );
-        let do_stun = self.ab_int(b.owner, &TECHIES_STICKY_BOMB, "stun_on_explosion", lvl) > 0;
-        let stun_ticks = self.ab_ticks(
-            b.owner,
-            &TECHIES_STICKY_BOMB,
-            "explosion_stun_duration",
-            lvl,
-        );
+        let exp_r = self.lv_int(b.owner, &TECHIES_STICKY_BOMB_V.explosion_radius, lvl);
+        let dmg = self.lv_int(b.owner, &TECHIES_STICKY_BOMB_V.damage, lvl);
+        let sec_slow = self.lv_int(b.owner, &TECHIES_STICKY_BOMB_V.secondary_slow, lvl);
+        let sec_dur = self.lv_ticks(b.owner, &TECHIES_STICKY_BOMB_V.secondary_slow_duration, lvl);
+        let do_stun = self.lv_int(b.owner, &TECHIES_STICKY_BOMB_V.stun_on_explosion, lvl) > 0;
+        let stun_ticks =
+            self.lv_ticks(b.owner, &TECHIES_STICKY_BOMB_V.explosion_stun_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(b.owner), Dk::Magical);
         for enemy in self.enemy_area_targets(b.owner, b.pos, exp_r, true) {
             self.push_spell_hit(Some(b.owner), Ab::STICKY_BOMB, enemy, dmg, Dk::Magical, amp);
@@ -986,7 +974,7 @@ impl World {
             h.kind.effect_id() == Ef::BLAST_OFF_LEAP
         });
         self.refresh_stats_of(l.caster);
-        let radius = self.ab_aoe(l.caster, &TECHIES_SUICIDE, "radius", usize::from(l.level));
+        let radius = self.lv_aoe(l.caster, &TECHIES_SUICIDE_V.radius, usize::from(l.level));
         self.fell_trees_along(l.dest, l.dest, radius, l.caster);
         let landed = self.resolve_landing_for(l.caster, l.dest).at;
         if let Some(tr) = self.transform.get_mut(l.caster) {
@@ -994,20 +982,20 @@ impl World {
         }
         let lvl = usize::from(l.level);
         // Non-lethal self-damage = hp_cost% of current HP (leaves >= 1 HP).
-        let hp_cost_pct = self.ab_int(l.caster, &TECHIES_SUICIDE, "hp_cost", lvl);
+        let hp_cost_pct = self.lv_int(l.caster, &TECHIES_SUICIDE_V.hp_cost, lvl);
         if let Some(hp) = self.health.get_mut(l.caster) {
             let cur = hp.hp.raw;
             let cut = (i64::from(cur) * i64::from(hp_cost_pct) / 100) as i32;
             let one = Fixed::from_int(1).raw;
             hp.hp.raw = (cur - cut).max(one.min(cur));
         }
-        let dmg = self.ab_int(l.caster, &TECHIES_SUICIDE, "damage", lvl);
-        let stun_ticks = self.ab_ticks(l.caster, &TECHIES_SUICIDE, "stun_duration", lvl);
+        let dmg = self.lv_int(l.caster, &TECHIES_SUICIDE_V.damage, lvl);
+        let stun_ticks = self.lv_ticks(l.caster, &TECHIES_SUICIDE_V.stun_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(l.caster), Dk::Magical);
         for enemy in self.enemy_area_targets(
             l.caster,
             landed,
-            self.ab_int(l.caster, &TECHIES_SUICIDE, "radius", lvl),
+            self.lv_int(l.caster, &TECHIES_SUICIDE_V.radius, lvl),
             true,
         ) {
             self.push_spell_hit(Some(l.caster), Ab::BLAST_OFF, enemy, dmg, Dk::Magical, amp);
@@ -1034,7 +1022,7 @@ impl World {
             }
             let idx = usize::from(lvl - 1);
             let max_c = self
-                .ab_int(c.unit, &TECHIES_LAND_MINES, "AbilityCharges", idx)
+                .lv_int(c.unit, &TECHIES_LAND_MINES_V.ability_charges, idx)
                 .clamp(1, i32::from(u8::MAX)) as u8;
             if c.charges < max_c {
                 if c.restore_ticks > 1 {
@@ -1042,10 +1030,9 @@ impl World {
                 } else {
                     c.charges += 1;
                     if c.charges < max_c {
-                        let raw = self.ab_ticks(
+                        let raw = self.lv_ticks(
                             c.unit,
-                            &TECHIES_LAND_MINES,
-                            "AbilityChargeRestoreTime",
+                            &TECHIES_LAND_MINES_V.ability_charge_restore_time,
                             idx,
                         );
                         c.restore_ticks =
@@ -1076,7 +1063,7 @@ impl World {
     }
 
     fn mine_under_friendly_sign(&self, owner: Entity, pos: Vec2) -> bool {
-        let aura_r = TECHIES_MINEFIELD_SIGN.value("aura_radius").first().int();
+        let aura_r = TECHIES_MINEFIELD_SIGN_V.aura_radius.first().int();
         let aura_sq = i64::from(rules::units(aura_r).raw).pow(2);
         self.techies
             .minefield_signs
@@ -1105,7 +1092,7 @@ impl World {
                 kept.push(m);
                 continue;
             }
-            let radius = self.ab_int(m.owner, &TECHIES_LAND_MINES, "radius", lvl);
+            let radius = self.lv_int(m.owner, &TECHIES_LAND_MINES_V.radius, lvl);
             let enemies = self.proximity_mine_enemies(m.owner, mpos, radius);
             if enemies.is_empty() {
                 m.priming_ticks = 0;
@@ -1116,7 +1103,7 @@ impl World {
             self.sync_mine_flags(m.unit, m.owner, false, under_sign);
             m.priming_ticks += 1;
             let threshold = self
-                .ab_ticks(m.owner, &TECHIES_LAND_MINES, "proximity_threshold", lvl)
+                .lv_ticks(m.owner, &TECHIES_LAND_MINES_V.proximity_threshold, lvl)
                 .clamp(1, u32::from(u16::MAX)) as u16;
             if m.priming_ticks < threshold {
                 kept.push(m);
@@ -1155,19 +1142,16 @@ impl World {
         enemies: AreaTargets,
     ) {
         let lvl = usize::from(m.level);
-        let mut base_dmg = self.ab_int(m.owner, &TECHIES_LAND_MINES, "damage", lvl);
+        let mut base_dmg = self.lv_int(m.owner, &TECHIES_LAND_MINES_V.damage, lvl);
         if under_sign {
-            let bonus_pct = TECHIES_MINEFIELD_SIGN
-                .value("bonus_mine_damage_pct")
-                .first()
-                .int();
+            let bonus_pct = TECHIES_MINEFIELD_SIGN_V.bonus_mine_damage_pct.first().int();
             base_dmg = base_dmg * (100 + bonus_pct) / 100;
         }
-        let bldg_pct = self.ab_int(m.owner, &TECHIES_LAND_MINES, "building_damage_pct", lvl);
-        let min_dist = self.ab_int(m.owner, &TECHIES_LAND_MINES, "min_distance", lvl);
-        let outer_pct = self.ab_int(m.owner, &TECHIES_LAND_MINES, "outer_damage", lvl);
-        let mres_red = self.ab_int(m.owner, &TECHIES_LAND_MINES, "mres_reduction", lvl);
-        let burn_dur = self.ab_ticks(m.owner, &TECHIES_LAND_MINES, "burn_duration", lvl);
+        let bldg_pct = self.lv_int(m.owner, &TECHIES_LAND_MINES_V.building_damage_pct, lvl);
+        let min_dist = self.lv_int(m.owner, &TECHIES_LAND_MINES_V.min_distance, lvl);
+        let outer_pct = self.lv_int(m.owner, &TECHIES_LAND_MINES_V.outer_damage, lvl);
+        let mres_red = self.lv_int(m.owner, &TECHIES_LAND_MINES_V.mres_reduction, lvl);
+        let burn_dur = self.lv_ticks(m.owner, &TECHIES_LAND_MINES_V.burn_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(m.owner), Dk::Magical);
 
         for enemy in enemies {
@@ -1284,14 +1268,14 @@ impl World {
                 continue;
             }
             s.lifetime_ticks -= 1;
-            let trigger_r = self.ab_int(s.owner, &TECHIES_MINEFIELD_SIGN, "trigger_radius", 0);
+            let trigger_r = self.lv_int(s.owner, &TECHIES_MINEFIELD_SIGN_V.trigger_radius, 0);
             if s.active_ticks.is_none()
                 && self
                     .enemy_area_targets(s.owner, s.pos, trigger_r, true)
                     .into_iter()
                     .any(|e| self.kind.get(e) == Some(&UnitKind::Hero))
             {
-                let dur = self.ab_ticks(s.owner, &TECHIES_MINEFIELD_SIGN, "minefield_duration", 0);
+                let dur = self.lv_ticks(s.owner, &TECHIES_MINEFIELD_SIGN_V.minefield_duration, 0);
                 s.active_ticks = Some(dur);
             }
             if let Some(left) = s.active_ticks {
@@ -1307,11 +1291,11 @@ impl World {
     }
 
     fn tick_active_minefield_sign(&mut self, s: &mut MinefieldSign) {
-        let aura_r = self.ab_int(s.owner, &TECHIES_MINEFIELD_SIGN, "aura_radius", 0);
+        let aura_r = self.lv_int(s.owner, &TECHIES_MINEFIELD_SIGN_V.aura_radius, 0);
         let move_amt = self
-            .ab_int(s.owner, &TECHIES_MINEFIELD_SIGN, "scepter_move_amt", 0)
+            .lv_int(s.owner, &TECHIES_MINEFIELD_SIGN_V.scepter_move_amt, 0)
             .max(1);
-        let move_dmg = self.ab_int(s.owner, &TECHIES_MINEFIELD_SIGN, "scepter_move_damage", 0);
+        let move_dmg = self.lv_int(s.owner, &TECHIES_MINEFIELD_SIGN_V.scepter_move_damage, 0);
         let amp = self.outgoing_spell_amp_bp(Some(s.owner), Dk::Magical);
         let mut inside = self.enemy_area_targets(s.owner, s.pos, aura_r, true);
         inside.retain(|&e| self.kind.get(e) == Some(&UnitKind::Hero));

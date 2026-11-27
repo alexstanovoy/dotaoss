@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -23,8 +24,9 @@ pub const CHAOS_KNIGHT: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_CHAOS
 pub const CHAOS_BOLT: AbilityDef =
     ability_from_data(AbilityId::CHAOS_BOLT, D_BOLT).with_block(BlockTiming::Impact);
 
-pub const REALITY_RIFT: AbilityDef =
-    ability_from_data(AbilityId::REALITY_RIFT, D_RIFT).with_block(BlockTiming::Cast);
+pub const REALITY_RIFT: AbilityDef = ability_from_data(AbilityId::REALITY_RIFT, D_RIFT)
+    .with_block(BlockTiming::Cast)
+    .with_cast_range(CastRange::Levels(D_RIFT.cast_range));
 
 pub const CHAOS_STRIKE: AbilityDef = ability_from_data(AbilityId::CHAOS_STRIKE, D_STRIKE);
 

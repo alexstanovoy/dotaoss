@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, Aim, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, dispellable_debuff, fleeting};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -18,10 +19,15 @@ pub const PHANTOM_LANCER: UnitDef = UnitDef {
 
 pub const SPIRIT_LANCE: AbilityDef =
     ability_from_data(AbilityId::SPIRIT_LANCE, &data::PHANTOM_LANCER_SPIRIT_LANCE)
-        .with_block(BlockTiming::Impact);
+        .with_block(BlockTiming::Impact)
+        .with_cast_range(CastRange::Levels(
+            data::PHANTOM_LANCER_SPIRIT_LANCE.cast_range,
+        ));
 
 pub const DOPPELGANGER: AbilityDef =
-    ability_from_data(AbilityId::DOPPELGANGER, &data::PHANTOM_LANCER_DOPPELWALK);
+    ability_from_data(AbilityId::DOPPELGANGER, &data::PHANTOM_LANCER_DOPPELWALK).with_cast_range(
+        CastRange::Value(&data::PHANTOM_LANCER_DOPPELWALK_V.ability_cast_range),
+    );
 
 pub const PHANTOM_RUSH: AbilityDef =
     ability_from_data(AbilityId::PHANTOM_RUSH, &data::PHANTOM_LANCER_PHANTOM_EDGE);

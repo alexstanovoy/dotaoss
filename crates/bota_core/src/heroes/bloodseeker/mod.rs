@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, fleeting};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -31,8 +32,11 @@ pub const THIRST: AbilityDef = ability_from_data(AbilityId::THIRST, &data::BLOOD
 pub const SANGUIVORE: AbilityDef =
     ability_from_data(AbilityId::SANGUIVORE, &data::BLOODSEEKER_SANGUIVORE);
 
-pub const RUPTURE: AbilityDef =
-    ability_from_data(AbilityId::RUPTURE, &data::BLOODSEEKER_RUPTURE).with_block(BlockTiming::Cast);
+pub const RUPTURE: AbilityDef = ability_from_data(AbilityId::RUPTURE, &data::BLOODSEEKER_RUPTURE)
+    .with_block(BlockTiming::Cast)
+    .with_cast_range(CastRange::Value(
+        &data::BLOODSEEKER_RUPTURE_V.ability_cast_range,
+    ));
 
 // Hidden innate placed at the tail, after all shown abilities.
 const ABILITY_IDS: &[AbilityId] = &[

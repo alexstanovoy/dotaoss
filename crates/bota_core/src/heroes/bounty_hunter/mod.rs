@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -22,7 +23,10 @@ pub const BOUNTY_HUNTER: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_BOUN
 
 pub const SHURIKEN_TOSS: AbilityDef =
     ability_from_data(AbilityId::SHURIKEN_TOSS, &data::BOUNTY_HUNTER_SHURIKEN_TOSS)
-        .with_block(BlockTiming::Impact);
+        .with_block(BlockTiming::Impact)
+        .with_cast_range(CastRange::Value(
+            &data::BOUNTY_HUNTER_SHURIKEN_TOSS_V.ability_cast_range,
+        ));
 
 pub const JINADA: AbilityDef =
     ability_from_data(AbilityId::JINADA, &data::BOUNTY_HUNTER_JINADA).with_attack_windup();

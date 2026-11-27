@@ -2,8 +2,7 @@
 //! Geomagnetic Grip, Stone Remnant (innate), Enchant Remnant (Scepter), and Magnetize.
 
 use bota_core::heroes::earth_spirit::data::{
-    EARTH_SPIRIT_BOULDER_SMASH, EARTH_SPIRIT_GEOMAGNETIC_GRIP, EARTH_SPIRIT_MAGNETIZE,
-    EARTH_SPIRIT_PETRIFY, EARTH_SPIRIT_ROLLING_BOULDER, EARTH_SPIRIT_STONE_CALLER,
+    EARTH_SPIRIT_BOULDER_SMASH, EARTH_SPIRIT_GEOMAGNETIC_GRIP, EARTH_SPIRIT_PETRIFY,
 };
 use bota_core::{
     Dispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, per_tick, rules,
@@ -17,6 +16,10 @@ use crate::game::{
     MAX_EARTH_SPIRIT_PETRIFIES, MAX_EARTH_SPIRIT_PULLS, MAX_EARTH_SPIRIT_ROLLS, MAX_STONE_REMNANTS,
     MAX_STONE_REMNANTS_PER_OWNER, MagnetizeClock, Modifier, PetrifyState, RemovalReason,
     RollingBoulderState, StoneRemnant, World, wire_id,
+};
+use bota_core::heroes::earth_spirit::data::{
+    EARTH_SPIRIT_BOULDER_SMASH_V, EARTH_SPIRIT_GEOMAGNETIC_GRIP_V, EARTH_SPIRIT_MAGNETIZE_V,
+    EARTH_SPIRIT_PETRIFY_V, EARTH_SPIRIT_ROLLING_BOULDER_V, EARTH_SPIRIT_STONE_CALLER_V,
 };
 
 const PETRIFY_EFFECTS: [EffectId; 2] = [
@@ -76,12 +79,8 @@ impl World {
         let allied = mark.is_some_and(|on| self.team.get(on) == self.team.get(caster));
         let range = match ability {
             AbilityId::BOULDER_SMASH => {
-                let search = self.ab_aoe(
-                    caster,
-                    &EARTH_SPIRIT_BOULDER_SMASH,
-                    "rock_search_aoe",
-                    level,
-                );
+                let search =
+                    self.lv_aoe(caster, &EARTH_SPIRIT_BOULDER_SMASH_V.rock_search_aoe, level);
                 if mark.is_some_and(|on| self.earth_spirit_petrified(on)) {
                     search
                 } else if matches!(target, Target::Pos(_))
@@ -92,7 +91,7 @@ impl World {
                                 .is_some()
                     })
                 {
-                    self.ab_int(caster, &EARTH_SPIRIT_BOULDER_SMASH, "rock_distance", level)
+                    self.lv_int(caster, &EARTH_SPIRIT_BOULDER_SMASH_V.rock_distance, level)
                 } else {
                     EARTH_SPIRIT_BOULDER_SMASH.cast_range[0]
                 }
@@ -100,10 +99,9 @@ impl World {
             AbilityId::GEOMAGNETIC_GRIP
                 if allied && mark.is_some_and(|on| !self.earth_spirit_petrified(on)) =>
             {
-                self.ab_int(
+                self.lv_int(
                     caster,
-                    &EARTH_SPIRIT_GEOMAGNETIC_GRIP,
-                    "cast_range_heroes",
+                    &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.cast_range_heroes,
                     level,
                 )
             }
@@ -112,7 +110,7 @@ impl World {
                 ranges[level.min(ranges.len() - 1)]
             }
             AbilityId::PETRIFY if allied => {
-                self.ab_int(caster, &EARTH_SPIRIT_PETRIFY, "ally_cast_range", level)
+                self.lv_int(caster, &EARTH_SPIRIT_PETRIFY_V.ally_cast_range, level)
             }
             AbilityId::PETRIFY => EARTH_SPIRIT_PETRIFY.cast_range[0],
             _ => return None,
@@ -261,7 +259,7 @@ impl World {
         if self.carried_level(caster, AbilityId::STONE_CALLER) == 0 {
             return;
         }
-        let duration = self.ab_ticks(caster, &EARTH_SPIRIT_STONE_CALLER, "buff_duration", 0);
+        let duration = self.lv_ticks(caster, &EARTH_SPIRIT_STONE_CALLER_V.buff_duration, 0);
         self.apply_ability_mod(
             caster,
             ModifierKind::StatMod {
@@ -291,14 +289,13 @@ impl World {
             return false;
         };
         let max_charges = self
-            .ab_int(caster, &EARTH_SPIRIT_STONE_CALLER, "AbilityCharges", 0)
+            .lv_int(caster, &EARTH_SPIRIT_STONE_CALLER_V.ability_charges, 0)
             .clamp(1, 20) as u8;
         let restore = self.cooldown_after_rate(
             caster,
-            self.ab_ticks(
+            self.lv_ticks(
                 caster,
-                &EARTH_SPIRIT_STONE_CALLER,
-                "AbilityChargeRestoreTime",
+                &EARTH_SPIRIT_STONE_CALLER_V.ability_charge_restore_time,
                 0,
             ),
         );
@@ -314,7 +311,7 @@ impl World {
         self.earth_spirit.next_stone_id = self.earth_spirit.next_stone_id.saturating_add(1).max(1);
         let id = self.earth_spirit.next_stone_id;
         let dur = self
-            .ab_ticks(caster, &EARTH_SPIRIT_STONE_CALLER, "duration", 0)
+            .lv_ticks(caster, &EARTH_SPIRIT_STONE_CALLER_V.duration, 0)
             .max(1);
         self.earth_spirit.stones.push(StoneRemnant {
             id,
@@ -395,15 +392,15 @@ impl World {
         let Some(from) = self.pos(caster).filter(|_| self.alive(caster)) else {
             return false;
         };
-        let data = &EARTH_SPIRIT_BOULDER_SMASH;
+        let data = &EARTH_SPIRIT_BOULDER_SMASH_V;
         let params = KickParams {
-            radius: self.ab_int(caster, data, "radius", level),
-            damage: self.ab_int(caster, data, "rock_damage", level),
-            slow_pct: self.ab_int(caster, data, "move_slow", level) as i16,
-            slow_ticks: self.ab_ticks(caster, data, "duration", level),
-            speed: self.ab_int(caster, data, "speed", level).max(1),
-            rock_dist: self.ab_int(caster, data, "rock_distance", level),
-            unit_dist: self.ab_int(caster, data, "unit_distance", level),
+            radius: self.lv_int(caster, &data.radius, level),
+            damage: self.lv_int(caster, &data.rock_damage, level),
+            slow_pct: self.lv_int(caster, &data.move_slow, level) as i16,
+            slow_ticks: self.lv_ticks(caster, &data.duration, level),
+            speed: self.lv_int(caster, &data.speed, level).max(1),
+            rock_dist: self.lv_int(caster, &data.rock_distance, level),
+            unit_dist: self.lv_int(caster, &data.unit_distance, level),
             amp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
         };
         match target {
@@ -464,12 +461,7 @@ impl World {
         {
             return false;
         }
-        let search = self.ab_aoe(
-            caster,
-            &EARTH_SPIRIT_BOULDER_SMASH,
-            "rock_search_aoe",
-            level,
-        );
+        let search = self.lv_aoe(caster, &EARTH_SPIRIT_BOULDER_SMASH_V.rock_search_aoe, level);
         let dir = self.earth_spirit_direction(caster, from, aim);
         if let Some(index) = self.find_nearest_stone(from, search) {
             let stone = self.earth_spirit.stones[index];
@@ -664,20 +656,20 @@ impl World {
         else {
             return false;
         };
-        let d = &EARTH_SPIRIT_ROLLING_BOULDER;
+        let d = &EARTH_SPIRIT_ROLLING_BOULDER_V;
         let fallback = self
             .transform
             .get(caster)
             .map_or(Angle::default(), |t| t.facing);
         let (dir_x, dir_y, _) = unit_dir_milli(from, aim, fallback);
-        let speed = self.ab_int(caster, d, "speed", level).max(1);
-        let rock_speed = self.ab_int(caster, d, "rock_speed", level).max(speed);
+        let speed = self.lv_int(caster, &d.speed, level).max(1);
+        let rock_speed = self.lv_int(caster, &d.rock_speed, level).max(speed);
         let caster_str = self
             .stats
             .get(caster)
             .map_or(0, |s| s.attributes.strength.to_int().max(0));
-        let damage = self.ab_int(caster, d, "damage", level)
-            + (caster_str * self.ab_int(caster, d, "damage_str", level)) / 100;
+        let damage = self.lv_int(caster, &d.damage, level)
+            + (caster_str * self.lv_int(caster, &d.damage_str, level)) / 100;
 
         self.cancel_earth_spirit_roll(caster);
         if self.earth_spirit.rolls.len() >= MAX_EARTH_SPIRIT_ROLLS {
@@ -688,18 +680,18 @@ impl World {
             caster,
             dir_x,
             dir_y,
-            delay_left: self.ab_ticks(caster, d, "delay", level) as u16,
-            distance_left: rules::units(self.ab_int(caster, d, "distance", level)),
+            delay_left: self.lv_ticks(caster, &d.delay, level) as u16,
+            distance_left: rules::units(self.lv_int(caster, &d.distance, level)),
             speed_per_tick: per_tick(rules::units(speed)),
             rock_speed_per_tick: per_tick(rules::units(rock_speed)),
             rock_dist_mult: self
-                .ab_int(caster, d, "rock_distance_multiplier", level)
+                .lv_int(caster, &d.rock_distance_multiplier, level)
                 .max(1),
-            radius: self.ab_int(caster, d, "radius", level),
+            radius: self.lv_int(caster, &d.radius, level),
             damage,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
-            stun_ticks: self.ab_ticks(caster, d, "stun_duration", level),
-            rock_bonus_stun_ticks: self.ab_ticks(caster, d, "rock_bonus_duration", level),
+            stun_ticks: self.lv_ticks(caster, &d.stun_duration, level),
+            rock_bonus_stun_ticks: self.lv_ticks(caster, &d.rock_bonus_duration, level),
             boosted: false,
             hit: Vec::new(),
         });
@@ -722,11 +714,10 @@ impl World {
             let evicted = self.earth_spirit.pulls.remove(0);
             self.land_earth_spirit_unit(evicted.unit);
         }
-        let data = &EARTH_SPIRIT_GEOMAGNETIC_GRIP;
-        let speed_key = if remnant {
-            "pull_units_per_second"
+        let pull_speed = if remnant {
+            &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.pull_units_per_second
         } else {
-            "pull_units_per_second_heroes"
+            &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.pull_units_per_second_heroes
         };
         self.earth_spirit.pulls.push(GeomagneticPull {
             owner,
@@ -735,18 +726,20 @@ impl World {
             pos,
             target_pos,
             remnant,
-            distance_left: rules::units(self.ab_int(owner, data, "total_pull_distance", level)),
-            speed_per_tick: per_tick(rules::units(
-                self.ab_int(owner, data, speed_key, level).max(1),
+            distance_left: rules::units(self.lv_int(
+                owner,
+                &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.total_pull_distance,
+                level,
             )),
-            radius: self.ab_int(owner, data, "radius", level),
+            speed_per_tick: per_tick(rules::units(self.lv_int(owner, pull_speed, level).max(1))),
+            radius: self.lv_int(owner, &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.radius, level),
             damage: if remnant {
-                self.ab_int(owner, data, "rock_damage", level)
+                self.lv_int(owner, &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.rock_damage, level)
             } else {
                 0
             },
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical),
-            silence_ticks: self.ab_ticks(owner, data, "duration", level),
+            silence_ticks: self.lv_ticks(owner, &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.duration, level),
             hit: Vec::new(),
         });
         if remnant {
@@ -786,7 +779,7 @@ impl World {
         let Some((_, aim, _)) = self.validate_point_cast(caster, ability, target, range) else {
             return false;
         };
-        let search = self.ab_aoe(caster, &EARTH_SPIRIT_GEOMAGNETIC_GRIP, "radius", level);
+        let search = self.lv_aoe(caster, &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.radius, level);
         if let Some(index) = self.find_nearest_stone(aim, search) {
             let stone = self.earth_spirit.stones[index];
             self.push_pull(caster, Some(stone.id), None, stone.pos, from, level, true);
@@ -813,7 +806,7 @@ impl World {
     }
 
     fn nearby_enchant_stone(&self, caster: Entity, aim: Vec2) -> Option<usize> {
-        let radius = self.ab_aoe(caster, &EARTH_SPIRIT_BOULDER_SMASH, "rock_search_aoe", 0);
+        let radius = self.lv_aoe(caster, &EARTH_SPIRIT_BOULDER_SMASH_V.rock_search_aoe, 0);
         self.find_nearest_stone(clamp_to_map(aim), radius)
     }
 
@@ -858,9 +851,9 @@ impl World {
             caster,
             target,
             engaged: self.earth_spirit_petrified(target),
-            damage: self.ab_int(caster, &EARTH_SPIRIT_PETRIFY, "damage", 0),
+            damage: self.lv_int(caster, &EARTH_SPIRIT_PETRIFY_V.damage, 0),
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
-            aoe: self.ab_int(caster, &EARTH_SPIRIT_PETRIFY, "aoe", 0),
+            aoe: self.lv_int(caster, &EARTH_SPIRIT_PETRIFY_V.aoe, 0),
         }
     }
 
@@ -874,7 +867,7 @@ impl World {
         } else {
             PETRIFY_EFFECTS[1]
         };
-        let duration = self.ab_ticks(caster, &EARTH_SPIRIT_PETRIFY, "duration", 0);
+        let duration = self.lv_ticks(caster, &EARTH_SPIRIT_PETRIFY_V.duration, 0);
         self.apply_ability_mod(
             unit.entity,
             ModifierKind::StatMod {
@@ -942,27 +935,27 @@ impl World {
         let Some(from) = self.pos(caster) else {
             return false;
         };
-        let data = &EARTH_SPIRIT_MAGNETIZE;
-        let radius = self.ab_int(caster, data, "cast_radius", level);
+        let data = &EARTH_SPIRIT_MAGNETIZE_V;
+        let radius = self.lv_int(caster, &data.cast_radius, level);
         for enemy in self.enemy_area_targets(caster, from, radius, true) {
             self.apply_magnetize(caster, enemy, level, false);
         }
-        if self.ab_int(caster, data, "magnetize_self", level) > 0 {
+        if self.lv_int(caster, &data.magnetize_self, level) > 0 {
             self.apply_magnetize(caster, caster, level, true);
         }
         true
     }
 
     fn apply_magnetize(&mut self, source: Entity, unit: Entity, level: usize, aura: bool) {
-        let data = &EARTH_SPIRIT_MAGNETIZE;
+        let data = &EARTH_SPIRIT_MAGNETIZE_V;
         let effect = if aura {
             EffectId::EARTH_SPIRIT_MAGNETIZE_SELF
         } else {
             EffectId::EARTH_SPIRIT_MAGNETIZE
         };
-        let duration = self.ab_ticks(source, data, "damage_duration", level);
-        let interval = self.ab_ticks(source, data, "damage_interval", level).max(1);
-        let dps = self.ab_int(source, data, "damage_per_second", level);
+        let duration = self.lv_ticks(source, &data.damage_duration, level);
+        let interval = self.lv_ticks(source, &data.damage_interval, level).max(1);
+        let dps = self.lv_int(source, &data.damage_per_second, level);
         let prior = self
             .earth_spirit
             .magnetize
@@ -1112,11 +1105,15 @@ impl World {
                 continue;
             }
             let max_charges = self
-                .ab_int(e, &EARTH_SPIRIT_STONE_CALLER, "AbilityCharges", 0)
+                .lv_int(e, &EARTH_SPIRIT_STONE_CALLER_V.ability_charges, 0)
                 .clamp(1, 20) as u8;
             let restore = self.cooldown_after_rate(
                 e,
-                self.ab_ticks(e, &EARTH_SPIRIT_STONE_CALLER, "AbilityChargeRestoreTime", 0),
+                self.lv_ticks(
+                    e,
+                    &EARTH_SPIRIT_STONE_CALLER_V.ability_charge_restore_time,
+                    0,
+                ),
             );
             if self
                 .death_prophet
@@ -1356,10 +1353,9 @@ impl World {
             if !clock.aura && self.tick >= clock.next_beat {
                 self.hit_magnetize(clock);
                 let interval = self
-                    .ab_ticks(
+                    .lv_ticks(
                         clock.source,
-                        &EARTH_SPIRIT_MAGNETIZE,
-                        "damage_interval",
+                        &EARTH_SPIRIT_MAGNETIZE_V.damage_interval,
                         usize::from(clock.level),
                     )
                     .max(1);
@@ -1416,10 +1412,9 @@ impl World {
     }
 
     fn spread_magnetize_aura(&mut self, clock: MagnetizeClock, at: Vec2) {
-        let radius = self.ab_int(
+        let radius = self.lv_int(
             clock.source,
-            &EARTH_SPIRIT_MAGNETIZE,
-            "cast_radius",
+            &EARTH_SPIRIT_MAGNETIZE_V.cast_radius,
             usize::from(clock.level),
         );
         for enemy in self.enemy_area_targets(clock.source, at, radius, true) {
@@ -1430,13 +1425,13 @@ impl World {
     }
 
     fn trigger_magnetized_stones(&mut self, clock: MagnetizeClock, at: Vec2) {
-        let data = &EARTH_SPIRIT_MAGNETIZE;
+        let data = &EARTH_SPIRIT_MAGNETIZE_V;
         let level = usize::from(clock.level);
-        let search = rules::units(self.ab_aoe(clock.source, data, "rock_search_radius", level));
+        let search = rules::units(self.lv_aoe(clock.source, &data.rock_search_radius, level));
         let delay = self
-            .ab_ticks(clock.source, data, "rock_explosion_delay", level)
+            .lv_ticks(clock.source, &data.rock_explosion_delay, level)
             .max(1);
-        let radius = self.ab_int(clock.source, data, "rock_explosion_radius", level);
+        let radius = self.lv_int(clock.source, &data.rock_explosion_radius, level);
         let mut triggered = Vec::new();
         for stone in &mut self.earth_spirit.stones {
             if stone.owner == clock.source && !stone.magnetized && stone.pos.within(at, search) {

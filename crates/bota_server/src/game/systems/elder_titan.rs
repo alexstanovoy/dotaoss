@@ -2,12 +2,8 @@
 //! Echo Stomp, Astral Spirit / Move Spirit / Return Spirit,
 //! Natural Order, Earth Splitter, and Momentum (innate).
 
-use bota_core::heroes::elder_titan::ELDER_TITAN_ECHO_STOMP_SPIRIT;
-use bota_core::heroes::elder_titan::data::{
-    ELDER_TITAN_ANCESTRAL_SPIRIT, ELDER_TITAN_EARTH_SPLITTER, ELDER_TITAN_ECHO_STOMP,
-    ELDER_TITAN_NATURAL_ORDER,
-};
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, rules};
+use bota_core::heroes::elder_titan::ELDER_TITAN_ECHO_STOMP_SPIRIT_V;
+use bota_core::{Dispel, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, rules};
 use bota_proto::{
     AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
 };
@@ -15,6 +11,10 @@ use bota_proto::{
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{EchoStompSleep, Landed, Modifier, UnitOrder, World};
+use bota_core::heroes::elder_titan::data::{
+    ELDER_TITAN_ANCESTRAL_SPIRIT_V, ELDER_TITAN_EARTH_SPLITTER_V, ELDER_TITAN_ECHO_STOMP_V,
+    ELDER_TITAN_NATURAL_ORDER_V,
+};
 
 const MAX_ET_RECORDS: usize = 32;
 const MAX_SPIRIT_TOUCHED: usize = 64;
@@ -89,6 +89,35 @@ fn closest_point_on_segment(p: Vec2, start: Vec2, end: Vec2) -> Vec2 {
         y: Fixed {
             raw: (i128::from(start.y.raw) + dy * along / squared) as i32,
         },
+    }
+}
+
+/// What an Echo Stomp reads: the hero's own and the Astral Spirit's carry the same numbers
+/// under different rows.
+struct EchoStompNumbers {
+    radius: &'static Lv,
+    stomp_damage: &'static Lv,
+    sleep_duration: &'static Lv,
+    wake_damage_limit: &'static Lv,
+}
+
+impl EchoStompNumbers {
+    const fn physical() -> Self {
+        Self {
+            radius: &ELDER_TITAN_ECHO_STOMP_V.radius,
+            stomp_damage: &ELDER_TITAN_ECHO_STOMP_V.stomp_damage,
+            sleep_duration: &ELDER_TITAN_ECHO_STOMP_V.sleep_duration,
+            wake_damage_limit: &ELDER_TITAN_ECHO_STOMP_V.wake_damage_limit,
+        }
+    }
+
+    const fn spirit() -> Self {
+        Self {
+            radius: &ELDER_TITAN_ECHO_STOMP_SPIRIT_V.radius,
+            stomp_damage: &ELDER_TITAN_ECHO_STOMP_SPIRIT_V.stomp_damage,
+            sleep_duration: &ELDER_TITAN_ECHO_STOMP_SPIRIT_V.sleep_duration,
+            wake_damage_limit: &ELDER_TITAN_ECHO_STOMP_SPIRIT_V.wake_damage_limit,
+        }
     }
 }
 
@@ -183,7 +212,7 @@ impl World {
             caster,
             origin,
             level,
-            &ELDER_TITAN_ECHO_STOMP,
+            &EchoStompNumbers::physical(),
             DamageKind::Physical,
         );
         if let Some(at) = spirit_pos {
@@ -191,7 +220,7 @@ impl World {
                 caster,
                 at,
                 level,
-                &ELDER_TITAN_ECHO_STOMP_SPIRIT,
+                &EchoStompNumbers::spirit(),
                 DamageKind::Magical,
             );
             self.echo_stomp_swap(caster, at, level);
@@ -200,14 +229,14 @@ impl World {
                 caster,
                 origin,
                 level,
-                &ELDER_TITAN_ECHO_STOMP_SPIRIT,
+                &EchoStompNumbers::spirit(),
                 DamageKind::Magical,
             );
         }
     }
 
     fn echo_stomp_swap(&mut self, caster: Entity, at: Vec2, level: usize) {
-        let allowed = self.ab_int(caster, &ELDER_TITAN_ECHO_STOMP, "can_swap_places", level) > 0;
+        let allowed = self.lv_int(caster, &ELDER_TITAN_ECHO_STOMP_V.can_swap_places, level) > 0;
         let autocast = self.abilities.get(caster).is_some_and(|book| {
             book.slots
                 .iter()
@@ -226,19 +255,18 @@ impl World {
         caster: Entity,
         origin: Vec2,
         level: usize,
-        data: &bota_core::AbilityData,
+        numbers: &EchoStompNumbers,
         damage_kind: DamageKind,
     ) {
-        let radius = self.ab_int(caster, data, "radius", level);
-        let damage = self.ab_int(caster, data, "stomp_damage", level);
-        let duration = self.ab_ticks(caster, data, "sleep_duration", level);
-        let initial_stun = self.ab_ticks(
+        let radius = self.lv_int(caster, numbers.radius, level);
+        let damage = self.lv_int(caster, numbers.stomp_damage, level);
+        let duration = self.lv_ticks(caster, numbers.sleep_duration, level);
+        let initial_stun = self.lv_ticks(
             caster,
-            &ELDER_TITAN_ECHO_STOMP,
-            "initial_stun_duration",
+            &ELDER_TITAN_ECHO_STOMP_V.initial_stun_duration,
             level,
         );
-        let wake_damage = self.ab_int(caster, data, "wake_damage_limit", level).max(1);
+        let wake_damage = self.lv_int(caster, numbers.wake_damage_limit, level).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), damage_kind);
         let kind = ModifierKind::StatMod {
             effect: EffectId::ECHO_STOMP_SLEEP,
@@ -330,13 +358,13 @@ impl World {
             return false;
         };
         let idx = level.min(3);
-        let data = &ELDER_TITAN_ANCESTRAL_SPIRIT;
-        let radius = self.ab_int(caster, data, "radius", idx);
-        let pass_damage = self.ab_int(caster, data, "pass_damage", idx);
+        let data = &ELDER_TITAN_ANCESTRAL_SPIRIT_V;
+        let radius = self.lv_int(caster, &data.radius, idx);
+        let pass_damage = self.lv_int(caster, &data.pass_damage, idx);
         let duration = self
-            .ab_ticks(caster, data, "spirit_duration", idx)
+            .lv_ticks(caster, &data.spirit_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let speed = self.ab_int(caster, data, "speed", idx).max(1);
+        let speed = self.lv_int(caster, &data.speed, idx).max(1);
         if self.elder_titan.spirits.len() >= MAX_ET_RECORDS {
             let oldest = self.elder_titan.spirits.remove(0);
             self.despawn(oldest.unit);
@@ -496,24 +524,24 @@ impl World {
             return;
         }
         let idx = usize::from(sp.level).min(3);
-        let data = &ELDER_TITAN_ANCESTRAL_SPIRIT;
-        let buff_ticks = self.ab_ticks(sp.caster, data, "buff_duration", idx);
-        let dmg_creeps = self.ab_int(sp.caster, data, "damage_creeps", idx);
-        let dmg_heroes = self.ab_int(sp.caster, data, "damage_heroes", idx);
+        let data = &ELDER_TITAN_ANCESTRAL_SPIRIT_V;
+        let buff_ticks = self.lv_ticks(sp.caster, &data.buff_duration, idx);
+        let dmg_creeps = self.lv_int(sp.caster, &data.damage_creeps, idx);
+        let dmg_heroes = self.lv_int(sp.caster, &data.damage_heroes, idx);
         let bonus_dmg = (i32::from(sp.creeps_hit) * dmg_creeps
             + i32::from(sp.heroes_hit) * dmg_heroes)
             .clamp(0, i32::from(i16::MAX)) as i16;
 
-        let ms_creeps_milli = self.ab_val(sp.caster, data, "move_pct_creeps", idx).0;
-        let ms_heroes_milli = self.ab_val(sp.caster, data, "move_pct_heroes", idx).0;
-        let ms_cap = self.ab_int(sp.caster, data, "move_pct_cap", idx).max(0);
+        let ms_creeps_milli = self.lv(sp.caster, &data.move_pct_creeps, idx).0;
+        let ms_heroes_milli = self.lv(sp.caster, &data.move_pct_heroes, idx).0;
+        let ms_cap = self.lv_int(sp.caster, &data.move_pct_cap, idx).max(0);
         let bonus_ms_bp = ((i64::from(sp.creeps_hit) * i64::from(ms_creeps_milli)
             + i64::from(sp.heroes_hit) * i64::from(ms_heroes_milli))
             / 10)
             .clamp(0, i64::from(ms_cap) * 100) as i16;
 
-        let armor_creeps_milli = self.ab_val(sp.caster, data, "armor_creeps", idx).0;
-        let armor_heroes_milli = self.ab_val(sp.caster, data, "armor_heroes", idx).0;
+        let armor_creeps_milli = self.lv(sp.caster, &data.armor_creeps, idx).0;
+        let armor_heroes_milli = self.lv(sp.caster, &data.armor_heroes, idx).0;
         let armor_tenths = ((i64::from(sp.creeps_hit) * i64::from(armor_creeps_milli)
             + i64::from(sp.heroes_hit) * i64::from(armor_heroes_milli))
             / 100)
@@ -552,14 +580,14 @@ impl World {
         heroes_hit: u16,
         idx: usize,
     ) {
-        let data = &ELDER_TITAN_ANCESTRAL_SPIRIT;
-        let scepter_per_hero = self.ab_ticks(caster, data, "scepter_magic_immune_per_hero", idx);
+        let data = &ELDER_TITAN_ANCESTRAL_SPIRIT_V;
+        let scepter_per_hero = self.lv_ticks(caster, &data.scepter_magic_immune_per_hero, idx);
         if scepter_per_hero == 0 || heroes_hit == 0 {
             return;
         }
         let imm_ticks = scepter_per_hero.saturating_mul(u32::from(heroes_hit));
         let mr = self
-            .ab_int(caster, data, "immunity_resist", idx)
+            .lv_int(caster, &data.immunity_resist, idx)
             .clamp(0, 100) as i16;
         let imm_mod = ModifierKind::StatMod {
             effect: EffectId::ANCESTRAL_SPIRIT_IMMUNITY,
@@ -597,15 +625,15 @@ impl World {
             return false;
         };
         let idx = level.min(2);
-        let data = &ELDER_TITAN_EARTH_SPLITTER;
-        let dist = self.ab_int(caster, data, "crack_distance", idx).max(1);
-        let width = self.ab_int(caster, data, "crack_width", idx).max(1);
+        let data = &ELDER_TITAN_EARTH_SPLITTER_V;
+        let dist = self.lv_int(caster, &data.crack_distance, idx).max(1);
+        let width = self.lv_int(caster, &data.crack_width, idx).max(1);
         let crack_ticks = self
-            .ab_ticks(caster, data, "crack_time", idx)
+            .lv_ticks(caster, &data.crack_time, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let damage_pct = self.ab_int(caster, data, "damage_pct", idx);
-        let slow_pct = self.ab_int(caster, data, "slow_pct", idx).clamp(0, 100) as i16;
-        let slow_ticks = self.ab_ticks(caster, data, "slow_duration", idx);
+        let damage_pct = self.lv_int(caster, &data.damage_pct, idx);
+        let slow_pct = self.lv_int(caster, &data.slow_pct, idx).clamp(0, 100) as i16;
+        let slow_ticks = self.lv_ticks(caster, &data.slow_duration, idx);
         let fallback = self
             .transform
             .get(caster)
@@ -616,7 +644,7 @@ impl World {
         if self.elder_titan.splitters.len() >= MAX_ET_RECORDS {
             self.elder_titan.splitters.remove(0);
         }
-        let vision_step = self.ab_int(caster, data, "vision_step", idx);
+        let vision_step = self.lv_int(caster, &data.vision_step, idx);
         self.elder_titan.splitters.push(EarthSplitterCrack {
             caster,
             side,
@@ -626,10 +654,10 @@ impl World {
             ticks_left: crack_ticks,
             vision_step: offset_by_milli(Vec2::ZERO, dx, dy, vision_step),
             vision_steps: 0,
-            vision_total_steps: self.ab_int(caster, data, "total_steps", idx) as u16,
-            vision_interval: self.ab_ticks(caster, data, "vision_interval", idx).max(1) as u16,
-            vision_ticks: self.ab_ticks(caster, data, "vision_duration", idx),
-            vision_radius: self.ab_aoe(caster, data, "vision_width", idx),
+            vision_total_steps: self.lv_int(caster, &data.total_steps, idx) as u16,
+            vision_interval: self.lv_ticks(caster, &data.vision_interval, idx).max(1) as u16,
+            vision_ticks: self.lv_ticks(caster, &data.vision_duration, idx),
+            vision_radius: self.lv_aoe(caster, &data.vision_width, idx),
             width,
             damage_pct,
             slow_pct,
@@ -699,13 +727,13 @@ impl World {
 
     fn pulse_natural_order(&mut self, caster: Entity) {
         let idx = usize::from(self.carried_level(caster, AbilityId::NATURAL_ORDER) - 1).min(3);
-        let data = &ELDER_TITAN_NATURAL_ORDER;
-        let radius = self.ab_int(caster, data, "radius", idx);
+        let data = &ELDER_TITAN_NATURAL_ORDER_V;
+        let radius = self.lv_int(caster, &data.radius, idx);
         let body = self
             .pos(caster)
             .filter(|_| !self.broken(caster) && !self.is_out_of_world(caster));
         if let Some(at) = body {
-            let armor = self.ab_int(caster, data, "armor_reduction_pct", idx);
+            let armor = self.lv_int(caster, &data.armor_reduction_pct, idx);
             self.pulse_natural_order_aura(caster, at, radius, EffectId::NATURAL_ORDER_ARMOR, armor);
         }
         if self.has_ability_slot(caster, AbilityId::ANCESTRAL_SPIRIT) {
@@ -714,7 +742,7 @@ impl World {
                 .and_then(|unit| self.pos(unit).map(|at| (unit, at)))
                 .or_else(|| body.map(|at| (caster, at)));
             if let Some((source, at)) = source {
-                let resist = self.ab_int(caster, data, "magic_resistance_pct", idx);
+                let resist = self.lv_int(caster, &data.magic_resistance_pct, idx);
                 self.pulse_natural_order_aura(
                     source,
                     at,

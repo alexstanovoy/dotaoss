@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -47,7 +48,8 @@ pub const DIVINERS_DECK: AbilityDef =
 
 pub const FALSE_PROMISE: AbilityDef =
     ability_from_data(AbilityId::FALSE_PROMISE, &data::ORACLE_FALSE_PROMISE)
-        .with_targets(TargetFilter::of(&[UnitKind::Hero], true));
+        .with_targets(TargetFilter::of(&[UnitKind::Hero], true))
+        .with_cast_range(CastRange::Levels(data::ORACLE_FALSE_PROMISE.cast_range));
 
 pub const PROGNOSTICATE: AbilityDef =
     ability_from_data(AbilityId::PROGNOSTICATE, &data::ORACLE_PROGNOSTICATE).with_granted_at(1);

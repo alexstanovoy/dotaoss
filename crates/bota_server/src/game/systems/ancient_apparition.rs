@@ -1,13 +1,9 @@
 //! Ancient Apparition (`npc_dota_hero_ancient_apparition`) abilities:
 //! Cold Feet, Ice Vortex, Chilling Touch, Bone Chill (innate), Ice Blast, and Ice Blast Release.
 
-use bota_core::heroes::ancient_apparition::data::{
-    ANCIENT_APPARITION_BONE_CHILL, ANCIENT_APPARITION_CHILLING_TOUCH, ANCIENT_APPARITION_COLD_FEET,
-    ANCIENT_APPARITION_ICE_BLAST, ANCIENT_APPARITION_ICE_VORTEX,
-};
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, kind_def,
-    move_towards, per_tick, rules, segment_distance_squared,
+    Dispel as CoreDispel, Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64,
+    kind_def, move_towards, per_tick, rules, segment_distance_squared,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
@@ -17,6 +13,11 @@ use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{AbilityBook, Hit, HitEffect, Landed, Modifier, RemovalReason, World};
 
 use super::cast_helpers::unit_dir_or_facing;
+use bota_core::heroes::ancient_apparition::data::{
+    ANCIENT_APPARITION_BONE_CHILL_V, ANCIENT_APPARITION_CHILLING_TOUCH_V,
+    ANCIENT_APPARITION_COLD_FEET_V, ANCIENT_APPARITION_ICE_BLAST_V,
+    ANCIENT_APPARITION_ICE_VORTEX_V,
+};
 
 const MAX_ICE_VORTICES: usize = 16;
 const MAX_ICE_BLASTS: usize = 16;
@@ -106,7 +107,7 @@ impl AncientApparitionState {
     }
 }
 pub(super) fn chilling_touch_bonus_range(book: Option<&AbilityBook>, level: u8) -> i32 {
-    let value = ANCIENT_APPARITION_CHILLING_TOUCH.value("attack_range_bonus");
+    let value = ANCIENT_APPARITION_CHILLING_TOUCH_V.attack_range_bonus.value;
     let index = usize::from(level.saturating_sub(1));
     book.map_or_else(|| value.at(index), |book| book.talented(value, index))
         .int()
@@ -155,29 +156,27 @@ impl World {
         let on = cast.target;
 
         let dps = self
-            .ab_int(
+            .lv_int(
                 caster,
-                &ANCIENT_APPARITION_COLD_FEET,
-                "damage_per_second",
+                &ANCIENT_APPARITION_COLD_FEET_V.damage_per_second,
                 lvl,
             )
             .clamp(0, i32::from(u16::MAX)) as u16;
         let slow_pct = self
-            .ab_int(caster, &ANCIENT_APPARITION_COLD_FEET, "movement_slow", lvl)
+            .lv_int(caster, &ANCIENT_APPARITION_COLD_FEET_V.movement_slow, lvl)
             .clamp(0, 100) as u8;
         let break_dist = self
-            .ab_int(caster, &ANCIENT_APPARITION_COLD_FEET, "break_distance", lvl)
+            .lv_int(caster, &ANCIENT_APPARITION_COLD_FEET_V.break_distance, lvl)
             .clamp(1, i32::from(u16::MAX)) as u16;
         let stun_ticks = self
-            .ab_ticks(caster, &ANCIENT_APPARITION_COLD_FEET, "stun_duration", lvl)
+            .lv_ticks(caster, &ANCIENT_APPARITION_COLD_FEET_V.stun_duration, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let leashed = self.ab_int(caster, &ANCIENT_APPARITION_COLD_FEET, "leash", lvl) > 0;
-        let aoe = self.ab_int(caster, &ANCIENT_APPARITION_COLD_FEET, "area_of_effect", lvl);
+        let leashed = self.lv_int(caster, &ANCIENT_APPARITION_COLD_FEET_V.leash, lvl) > 0;
+        let aoe = self.lv_int(caster, &ANCIENT_APPARITION_COLD_FEET_V.area_of_effect, lvl);
         let duration = self
-            .ab_ticks(
+            .lv_ticks(
                 caster,
-                &ANCIENT_APPARITION_COLD_FEET,
-                "AbilityDuration",
+                &ANCIENT_APPARITION_COLD_FEET_V.ability_duration,
                 lvl,
             )
             .max(1);
@@ -222,40 +221,36 @@ impl World {
         else {
             return false;
         };
-        let radius = self.ab_int(caster, &ANCIENT_APPARITION_ICE_VORTEX, "radius", lvl);
+        let radius = self.lv_int(caster, &ANCIENT_APPARITION_ICE_VORTEX_V.radius, lvl);
         let drag_speed = self
-            .ab_int(caster, &ANCIENT_APPARITION_ICE_VORTEX, "drag_speed", lvl)
+            .lv_int(caster, &ANCIENT_APPARITION_ICE_VORTEX_V.drag_speed, lvl)
             .max(0);
         let slow_pct = self
-            .ab_int(
+            .lv_int(
                 caster,
-                &ANCIENT_APPARITION_ICE_VORTEX,
-                "movement_speed_pct",
+                &ANCIENT_APPARITION_ICE_VORTEX_V.movement_speed_pct,
                 lvl,
             )
             .clamp(-100, 0) as i16;
         let mr_pct = self
-            .ab_int(
+            .lv_int(
                 caster,
-                &ANCIENT_APPARITION_ICE_VORTEX,
-                "spell_resist_pct",
+                &ANCIENT_APPARITION_ICE_VORTEX_V.spell_resist_pct,
                 lvl,
             )
             .clamp(-100, 0) as i16;
-        let vision_radius = self.ab_int(caster, &ANCIENT_APPARITION_ICE_VORTEX, "vision_aoe", lvl);
+        let vision_radius = self.lv_int(caster, &ANCIENT_APPARITION_ICE_VORTEX_V.vision_aoe, lvl);
         let dps = self
-            .ab_int(
+            .lv_int(
                 caster,
-                &ANCIENT_APPARITION_ICE_VORTEX,
-                "damage_per_second",
+                &ANCIENT_APPARITION_ICE_VORTEX_V.damage_per_second,
                 lvl,
             )
             .max(0);
         let duration = self
-            .ab_ticks(
+            .lv_ticks(
                 caster,
-                &ANCIENT_APPARITION_ICE_VORTEX,
-                "vortex_duration",
+                &ANCIENT_APPARITION_ICE_VORTEX_V.vortex_duration,
                 lvl,
             )
             .max(1);
@@ -373,17 +368,17 @@ impl World {
             return;
         }
         let lvl = usize::from(level);
-        let dmg = self.ab_int(by, &ANCIENT_APPARITION_CHILLING_TOUCH, "damage", lvl);
+        let dmg = self.lv_int(by, &ANCIENT_APPARITION_CHILLING_TOUCH_V.damage, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
         if dmg > 0 {
             self.push_spell_hit(Some(by), Ab::CHILLING_TOUCH, on, dmg, Dk::Magical, amp);
         }
         if self.alive(on) && !self.is_debuff_immune(on) {
             let slow = self
-                .ab_int(by, &ANCIENT_APPARITION_CHILLING_TOUCH, "slow", lvl)
+                .lv_int(by, &ANCIENT_APPARITION_CHILLING_TOUCH_V.slow, lvl)
                 .clamp(0, 100) as i16;
             let slow_ticks = self
-                .ab_ticks(by, &ANCIENT_APPARITION_CHILLING_TOUCH, "slow_duration", lvl)
+                .lv_ticks(by, &ANCIENT_APPARITION_CHILLING_TOUCH_V.slow_duration, lvl)
                 .max(1);
             self.apply_ability_mod(
                 on,
@@ -413,28 +408,26 @@ impl World {
         else {
             return false;
         };
-        let blast = &ANCIENT_APPARITION_ICE_BLAST;
-        let number = |key| self.ab_int(caster, blast, key, lvl);
+        let blast = &ANCIENT_APPARITION_ICE_BLAST_V;
+        let number = |value: &Lv| self.lv_int(caster, value, lvl);
         let tracer = IceBlastTracer {
             owner: caster,
             team: side,
             origin: from,
             pos: from,
             dir: unit_dir_or_facing(from, to, self.facing_of(caster)),
-            speed_per_tick: per_tick(rules::units(number("speed").max(1))),
+            speed_per_tick: per_tick(rules::units(number(&blast.speed).max(1))),
             ticks_traveled: 0,
-            radius_min: number("radius_min"),
-            radius_grow: number("radius_grow"),
-            radius_max: number("radius_max"),
-            path_radius: number("path_radius"),
-            frostbite_ticks: self
-                .ab_ticks(caster, blast, "frostbite_duration", lvl)
-                .max(1),
-            kill_pct: number("kill_pct").clamp(0, 100) as u8,
-            dps: number("damage_per_second").clamp(0, i32::from(u16::MAX)) as u16,
-            impact_dmg: number("AbilityDamage"),
+            radius_min: number(&blast.radius_min),
+            radius_grow: number(&blast.radius_grow),
+            radius_max: number(&blast.radius_max),
+            path_radius: number(&blast.path_radius),
+            frostbite_ticks: self.lv_ticks(caster, &blast.frostbite_duration, lvl).max(1),
+            kill_pct: number(&blast.kill_pct).clamp(0, 100) as u8,
+            dps: number(&blast.damage_per_second).clamp(0, i32::from(u16::MAX)) as u16,
+            impact_dmg: number(&blast.ability_damage),
             shard_stun_ticks: self.ice_blast_shard_stun(caster, lvl),
-            sight_radius: number("target_sight_radius"),
+            sight_radius: number(&blast.target_sight_radius),
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
         };
         let tracers = &mut self.ancient_apparition.tracers;
@@ -447,20 +440,18 @@ impl World {
     }
 
     fn ice_blast_shard_stun(&self, caster: Entity, level: usize) -> u32 {
-        let percent = self.ab_int(
+        let percent = self.lv_int(
             caster,
-            &ANCIENT_APPARITION_ICE_BLAST,
-            "cold_feet_stun_duration_pct",
+            &ANCIENT_APPARITION_ICE_BLAST_V.cold_feet_stun_duration_pct,
             level,
         );
         let cold_feet_level = self.carried_level(caster, Ab::COLD_FEET);
         if percent <= 0 || cold_feet_level == 0 {
             return 0;
         }
-        let stun = self.ab_ticks(
+        let stun = self.lv_ticks(
             caster,
-            &ANCIENT_APPARITION_COLD_FEET,
-            "stun_duration",
+            &ANCIENT_APPARITION_COLD_FEET_V.stun_duration,
             usize::from(cold_feet_level - 1),
         );
         (i64::from(stun) * i64::from(percent) / 100).max(1) as u32
@@ -924,22 +915,20 @@ impl World {
                 continue;
             }
             let str_loss_milli = self
-                .ab_val(caster, &ANCIENT_APPARITION_BONE_CHILL, "str_reduction", 0)
+                .lv(caster, &ANCIENT_APPARITION_BONE_CHILL_V.str_reduction, 0)
                 .0
                 .clamp(0, i32::from(u16::MAX)) as u16;
             let dur = self
-                .ab_ticks(
+                .lv_ticks(
                     caster,
-                    &ANCIENT_APPARITION_BONE_CHILL,
-                    "str_reduction_duration",
+                    &ANCIENT_APPARITION_BONE_CHILL_V.str_reduction_duration,
                     0,
                 )
                 .max(1);
             let slow_pct = self
-                .ab_int(
+                .lv_int(
                     caster,
-                    &ANCIENT_APPARITION_BONE_CHILL,
-                    "movement_slow_pct",
+                    &ANCIENT_APPARITION_BONE_CHILL_V.movement_slow_pct,
                     0,
                 )
                 .clamp(0, 100) as u8;

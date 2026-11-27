@@ -3,6 +3,7 @@ use super::applied::cooldown_after;
 use crate::game::{
     AbilityBook, Entity, Event, EventVisibility, Modifiers, Stats, Table, World, wire_id,
 };
+use bota_core::heroes::chaos_knight::data::CHAOS_KNIGHT_REALITY_RIFT_V as RIFT_V;
 use bota_core::{NeutralAbility, Spell, ability_cooldown, ability_def, rules};
 use bota_proto::{AbilityId, EventKind, Target, Team};
 
@@ -159,12 +160,7 @@ impl World {
         let range =
             self.ability_cast_range(caster, ability, self.carried_level(caster, ability), own);
         let rift_pierces = ability == AbilityId::REALITY_RIFT
-            && self.ab_int(
-                caster,
-                bota_core::heroes::chaos_knight::D_RIFT,
-                "pierces_immunity",
-                0,
-            ) > 0;
+            && self.lv_int(caster, &RIFT_V.pierces_immunity, 0) > 0;
         let rift_blocked_by_bkb = ability == AbilityId::REALITY_RIFT
             && !rift_pierces
             && (self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune));

@@ -1,10 +1,6 @@
 //! Sand King's abilities: Burrowstrike, Sand Storm, Stinger (`sandking_scorpion_strike`),
 //! Epicenter, and Caustic Finale (innate).
 
-use bota_core::heroes::sand_king::data::{
-    SANDKING_BURROWSTRIKE, SANDKING_CAUSTIC_FINALE, SANDKING_EPICENTER, SANDKING_SAND_STORM,
-    SANDKING_SCORPION_STRIKE,
-};
 use bota_core::{
     Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind, StatDelta, clamp_to_map,
     facing_towards, move_towards, rules, segment_distance_squared,
@@ -13,6 +9,10 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, Hit, InstantAttackSpec, RemovalReason, World};
+use bota_core::heroes::sand_king::data::{
+    SANDKING_BURROWSTRIKE_V, SANDKING_CAUSTIC_FINALE_V, SANDKING_EPICENTER_V,
+    SANDKING_SAND_STORM_V, SANDKING_SCORPION_STRIKE_V,
+};
 
 const MAX_SAND_STORMS: usize = 16;
 const MAX_EPICENTERS: usize = 16;
@@ -117,8 +117,8 @@ impl World {
             return true;
         }
         let idx = level.min(3);
-        let data = &SANDKING_BURROWSTRIKE;
-        let max_range = self.reach_of(caster, self.ab_int(caster, data, "AbilityCastRange", idx));
+        let data = &SANDKING_BURROWSTRIKE_V;
+        let max_range = self.reach_of(caster, self.lv_int(caster, &data.ability_cast_range, idx));
         let clamped_to = if from.within(raw_to, rules::units(max_range)) {
             raw_to
         } else {
@@ -149,10 +149,10 @@ impl World {
         landing: Vec2,
     ) {
         let ab = AbilityId::BURROWSTRIKE;
-        let data = &SANDKING_BURROWSTRIKE;
-        let width = self.ab_int(caster, data, "burrow_width", idx);
-        let stun_ticks = self.ab_ticks(caster, data, "burrow_duration", idx).max(1);
-        let damage = self.ab_int(caster, data, "AbilityDamage", idx);
+        let data = &SANDKING_BURROWSTRIKE_V;
+        let width = self.lv_int(caster, &data.burrow_width, idx);
+        let stun_ticks = self.lv_ticks(caster, &data.burrow_duration, idx).max(1);
+        let damage = self.lv_int(caster, &data.ability_damage, idx);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let widened_w = self.widened_of(caster, width);
 
@@ -219,10 +219,10 @@ impl World {
         {
             return;
         }
-        let data = &SANDKING_BURROWSTRIKE;
-        let radius = self.ab_int(caster, data, "spine_radius", idx);
-        let delay = self.ab_ticks(caster, data, "spine_duration", idx);
-        let damage_pct = self.ab_int(caster, data, "spine_damage_pct", idx);
+        let data = &SANDKING_BURROWSTRIKE_V;
+        let radius = self.lv_int(caster, &data.spine_radius, idx);
+        let delay = self.lv_ticks(caster, &data.spine_duration, idx);
+        let damage_pct = self.lv_int(caster, &data.spine_damage_pct, idx);
         self.sand_king.trails.push(BurrowstrikeTrail {
             caster,
             team,
@@ -262,20 +262,20 @@ impl World {
             return false;
         };
         let idx = level.min(3);
-        let data = &SANDKING_SAND_STORM;
-        let duration = self.ab_ticks(caster, data, "AbilityDuration", idx).max(1);
-        let radius = self.ab_int(caster, data, "sand_storm_radius", idx);
-        let dps = self.ab_int(caster, data, "sand_storm_damage", idx);
+        let data = &SANDKING_SAND_STORM_V;
+        let duration = self.lv_ticks(caster, &data.ability_duration, idx).max(1);
+        let radius = self.lv_int(caster, &data.sand_storm_radius, idx);
+        let dps = self.lv_int(caster, &data.sand_storm_damage, idx);
         let tick_rate = self
-            .ab_ticks(caster, data, "damage_tick_rate", idx)
+            .lv_ticks(caster, &data.damage_tick_rate, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let fade_delay = self
-            .ab_ticks(caster, data, "fade_delay", idx)
+            .lv_ticks(caster, &data.fade_delay, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let slow_pct = self
-            .ab_int(caster, data, "sand_storm_slow", idx)
+            .lv_int(caster, &data.sand_storm_slow, idx)
             .clamp(0, 100) as i16;
-        let blind_pct = self.ab_int(caster, data, "blind_pct", idx).clamp(0, 100) as i16;
+        let blind_pct = self.lv_int(caster, &data.blind_pct, idx).clamp(0, 100) as i16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         self.end_sand_storm(caster);
@@ -389,9 +389,9 @@ impl World {
         self.reset_sand_storm_fade(caster);
 
         let idx = level.min(3);
-        let data = &SANDKING_SCORPION_STRIKE;
-        let radius = self.ab_int(caster, data, "radius", idx);
-        let inner_radius = self.ab_int(caster, data, "inner_radius", idx);
+        let data = &SANDKING_SCORPION_STRIKE_V;
+        let radius = self.lv_int(caster, &data.radius, idx);
+        let inner_radius = self.lv_int(caster, &data.inner_radius, idx);
         let widened_inner = self.widened_of(caster, inner_radius);
         for target in self.enemy_area_targets(caster, to, radius, true) {
             let hull = self.hull.get(target).map_or(Fixed::ZERO, |h| h.bound);
@@ -412,21 +412,21 @@ impl World {
         damage_pct: i32,
     ) {
         let ab = AbilityId::SCORPION_STRIKE;
-        let data = &SANDKING_SCORPION_STRIKE;
-        let inner_bonus_pct = self.ab_int(caster, data, "inner_radius_bonus_damage_pct", idx);
+        let data = &SANDKING_SCORPION_STRIKE_V;
+        let inner_bonus_pct = self.lv_int(caster, &data.inner_radius_bonus_damage_pct, idx);
         let damage_scale = (100 + inner_bonus_pct * i32::from(in_inner)) * damage_pct;
         self.perform_instant_attack(InstantAttackSpec {
             true_strike: true,
             can_miss: false,
             roll_damage: true,
-            bonus_flat_damage: self.ab_int(caster, data, "attack_damage", idx),
+            bonus_flat_damage: self.lv_int(caster, &data.attack_damage, idx),
             damage_scale_bp: damage_scale as u16,
             item_potency: Some(STINGER_ITEM_POTENCY),
             reveal_attacker: true,
             ..InstantAttackSpec::with_procs(caster, v)
         });
-        let slow_pct = self.ab_int(caster, data, "strike_slow", idx).clamp(0, 100) as i16;
-        let slow_ticks = self.ab_ticks(caster, data, "debuff_duration", idx);
+        let slow_pct = self.lv_int(caster, &data.strike_slow, idx).clamp(0, 100) as i16;
+        let slow_ticks = self.lv_ticks(caster, &data.debuff_duration, idx);
         if self.alive(v)
             && !self.is_debuff_immune(v)
             && !self.stats.get(v).is_some_and(|s| s.spell_immune)
@@ -473,7 +473,7 @@ impl World {
             return;
         }
         let dur = self
-            .ab_ticks(atk, &SANDKING_CAUSTIC_FINALE, "caustic_finale_duration", 0)
+            .lv_ticks(atk, &SANDKING_CAUSTIC_FINALE_V.caustic_finale_duration, 0)
             .max(1);
         self.apply_ability_mod(
             def,
@@ -504,10 +504,10 @@ impl World {
             return;
         };
         let max_hp = self.stats.get(fallen).map_or(0, |s| s.max_hp.to_int());
-        let data = &SANDKING_CAUSTIC_FINALE;
-        let radius = self.ab_int(caster, data, "caustic_finale_radius", 0);
-        let flat = self.ab_int(caster, data, "caustic_finale_damage_flat", 0);
-        let pct_milli = self.ab_val(caster, data, "caustic_finale_damage_pct", 0).0;
+        let data = &SANDKING_CAUSTIC_FINALE_V;
+        let radius = self.lv_int(caster, &data.caustic_finale_radius, 0);
+        let flat = self.lv_int(caster, &data.caustic_finale_damage_flat, 0);
+        let pct_milli = self.lv(caster, &data.caustic_finale_damage_pct, 0).0;
         let pct_dmg = (i64::from(max_hp) * i64::from(pct_milli) / 100_000) as i32;
         let dmg = flat.saturating_add(pct_dmg);
         if dmg <= 0 {
@@ -541,17 +541,17 @@ impl World {
         self.reset_sand_storm_fade(caster);
 
         let idx = level.min(2);
-        let data = &SANDKING_EPICENTER;
+        let data = &SANDKING_EPICENTER_V;
         let pulses = self
-            .ab_int(caster, data, "epicenter_pulses", idx)
+            .lv_int(caster, &data.epicenter_pulses, idx)
             .clamp(1, 64) as u16;
-        let damage = self.ab_int(caster, data, "epicenter_damage", idx);
-        let base_radius = self.ab_int(caster, data, "epicenter_radius_base", idx);
-        let radius_inc = self.ab_int(caster, data, "epicenter_radius_increment", idx);
-        let slow_ms = self.ab_int(caster, data, "epicenter_slow", idx) as i16;
-        let slow_as = self.ab_int(caster, data, "epicenter_slow_as", idx) as i16;
-        let slow_ticks = self.ab_ticks(caster, data, "linger_duration", idx).max(1);
-        let total_ticks = self.ab_ticks(caster, data, "AbilityDuration", idx).max(1);
+        let damage = self.lv_int(caster, &data.epicenter_damage, idx);
+        let base_radius = self.lv_int(caster, &data.epicenter_radius_base, idx);
+        let radius_inc = self.lv_int(caster, &data.epicenter_radius_increment, idx);
+        let slow_ms = self.lv_int(caster, &data.epicenter_slow, idx) as i16;
+        let slow_as = self.lv_int(caster, &data.epicenter_slow_as, idx) as i16;
+        let slow_ticks = self.lv_ticks(caster, &data.linger_duration, idx).max(1);
+        let total_ticks = self.lv_ticks(caster, &data.ability_duration, idx).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         if self.sand_king.epicenters.len() >= MAX_EPICENTERS {
@@ -793,12 +793,12 @@ impl World {
             .retain(|t| holders.iter().any(|(e, _)| *e == t.owner));
         for (owner, lvl) in holders {
             let idx = usize::from(lvl - 1).min(2);
-            let data = &SANDKING_EPICENTER;
-            if self.ab_int(owner, data, "proc_passively", idx) <= 0 {
+            let data = &SANDKING_EPICENTER_V;
+            if self.lv_int(owner, &data.proc_passively, idx) <= 0 {
                 continue;
             }
             let interval = self
-                .ab_ticks(owner, data, "shard_interval", idx)
+                .lv_ticks(owner, &data.shard_interval, idx)
                 .clamp(1, u32::from(u16::MAX)) as u16;
             let trigger = if let Some(timer) = self
                 .sand_king
@@ -823,11 +823,11 @@ impl World {
                 false
             };
             if trigger && let Some(pos) = self.pos(owner) {
-                let rad = self.ab_int(owner, data, "shard_radius", idx);
-                let dmg = self.ab_int(owner, data, "epicenter_damage", idx);
-                let slow_ms = self.ab_int(owner, data, "epicenter_slow", idx) as i16;
-                let slow_as = self.ab_int(owner, data, "epicenter_slow_as", idx) as i16;
-                let slow_ticks = self.ab_ticks(owner, data, "linger_duration", idx).max(1);
+                let rad = self.lv_int(owner, &data.shard_radius, idx);
+                let dmg = self.lv_int(owner, &data.epicenter_damage, idx);
+                let slow_ms = self.lv_int(owner, &data.epicenter_slow, idx) as i16;
+                let slow_as = self.lv_int(owner, &data.epicenter_slow_as, idx) as i16;
+                let slow_ticks = self.lv_ticks(owner, &data.linger_duration, idx).max(1);
                 let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
                 self.emit_epicenter_pulse(owner, pos, rad, dmg, amp, slow_ms, slow_as, slow_ticks);
             }

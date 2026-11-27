@@ -7,10 +7,6 @@
 //! - R — Sunder (`terrorblade_sunder`)
 //! - Innate — Dark Unity (`terrorblade_dark_unity`)
 
-use bota_core::heroes::terrorblade::data::{
-    TERRORBLADE_CONJURE_IMAGE, TERRORBLADE_DARK_UNITY, TERRORBLADE_DEMON_ZEAL,
-    TERRORBLADE_METAMORPHOSIS, TERRORBLADE_REFLECTION, TERRORBLADE_SUNDER, TERRORBLADE_TERROR_WAVE,
-};
 use bota_core::{
     Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, point_ahead,
     rules as r,
@@ -23,6 +19,11 @@ use bota_proto::{
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{Modifier, RemovalReason, UnitOrder, World};
+use bota_core::heroes::terrorblade::data::{
+    TERRORBLADE_CONJURE_IMAGE_V, TERRORBLADE_DARK_UNITY_V, TERRORBLADE_DEMON_ZEAL_V,
+    TERRORBLADE_METAMORPHOSIS_V, TERRORBLADE_REFLECTION_V, TERRORBLADE_SUNDER_V,
+    TERRORBLADE_TERROR_WAVE_V,
+};
 
 /// Bounded caps for Terrorblade illusions and rings.
 const MAX_REFLECTION_ILLUSIONS_PER_OWNER: usize = 10;
@@ -97,7 +98,7 @@ impl World {
         self.remove_modifiers_where(target, RemovalReason::Replaced, |held| {
             held.kind.effect_id() == Ef::DEMON_ZEAL
         });
-        let bonus_range = self.ab_int(source, &TERRORBLADE_METAMORPHOSIS, "bonus_range", lvl);
+        let bonus_range = self.lv_int(source, &TERRORBLADE_METAMORPHOSIS_V.bonus_range, lvl);
         let meta = Mk::StatMod {
             effect: Ef::METAMORPHOSIS,
             dispel: CoreDispel::No,
@@ -129,18 +130,18 @@ impl World {
         else {
             return false;
         };
-        let d = &TERRORBLADE_REFLECTION;
-        let radius = self.ab_int(caster, d, "range", lvl);
-        let dur = self.ab_ticks(caster, d, "illusion_duration", lvl).max(1);
-        let dealt_bp = (100 + self.ab_int(caster, d, "illusion_outgoing_damage", lvl)).max(0) * 100;
-        let potency_pct = self.ab_int(caster, d, "illusion_effectiveness", lvl) as u8;
+        let d = &TERRORBLADE_REFLECTION_V;
+        let radius = self.lv_int(caster, &d.range, lvl);
+        let dur = self.lv_ticks(caster, &d.illusion_duration, lvl).max(1);
+        let dealt_bp = (100 + self.lv_int(caster, &d.illusion_outgoing_damage, lvl)).max(0) * 100;
+        let potency_pct = self.lv_int(caster, &d.illusion_effectiveness, lvl) as u8;
         let slow_mod = Mk::StatMod {
             effect: Ef::REFLECTION_SLOW,
             dispel: CoreDispel::Basic,
             stackable: false,
             delta: StatDelta {
-                move_speed_pct: -(self.ab_int(caster, d, "move_slow", lvl) as i16),
-                attack_speed: -(self.ab_int(caster, d, "attack_slow", lvl) as i16),
+                move_speed_pct: -(self.lv_int(caster, &d.move_slow, lvl) as i16),
+                attack_speed: -(self.lv_int(caster, &d.attack_slow, lvl) as i16),
                 ..StatDelta::ZERO
             },
             flags: ModFlags::NONE,
@@ -308,10 +309,10 @@ impl World {
         let Some(from) = self.transform.get(caster).copied() else {
             return false;
         };
-        let d = &TERRORBLADE_CONJURE_IMAGE;
-        let dur = self.ab_ticks(caster, d, "illusion_duration", lvl).max(1);
-        let dealt_bp = (100 + self.ab_int(caster, d, "illusion_outgoing_damage", lvl)).max(0) * 100;
-        let taken_bp = (100 + self.ab_int(caster, d, "illusion_incoming_damage", lvl)).max(0) * 100;
+        let d = &TERRORBLADE_CONJURE_IMAGE_V;
+        let dur = self.lv_ticks(caster, &d.illusion_duration, lvl).max(1);
+        let dealt_bp = (100 + self.lv_int(caster, &d.illusion_outgoing_damage, lvl)).max(0) * 100;
+        let taken_bp = (100 + self.lv_int(caster, &d.illusion_incoming_damage, lvl)).max(0) * 100;
         self.cap_owned_illusions(caster, Ab::CONJURE_IMAGE, MAX_CONJURE_ILLUSIONS_PER_OWNER);
         let pos = self
             .resolve_landing_for(caster, point_ahead(from.pos, from.facing, r::units(108)))
@@ -363,9 +364,9 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let data = &TERRORBLADE_METAMORPHOSIS;
-        let delay = self.ab_ticks(caster, data, "transformation_time", lvl);
-        let duration = self.ab_ticks(caster, data, "duration", lvl).max(1);
+        let data = &TERRORBLADE_METAMORPHOSIS_V;
+        let delay = self.lv_ticks(caster, &data.transformation_time, lvl);
+        let duration = self.lv_ticks(caster, &data.duration, lvl).max(1);
         self.terrorblade
             .transformations
             .retain(|entry| entry.owner != caster);
@@ -405,10 +406,9 @@ impl World {
         let Some(pos) = self.pos(caster).filter(|_| self.alive(caster)) else {
             return;
         };
-        let radius = self.ab_int(
+        let radius = self.lv_int(
             caster,
-            &TERRORBLADE_METAMORPHOSIS,
-            "metamorph_aura_tooltip",
+            &TERRORBLADE_METAMORPHOSIS_V.metamorph_aura_tooltip,
             lvl,
         );
         let reach = self.widened_of(caster, radius);
@@ -433,8 +433,8 @@ impl World {
         let Some(pos) = self.pos(caster) else {
             return false;
         };
-        let d = &TERRORBLADE_DEMON_ZEAL;
-        let hp_cost_pct = self.ab_int(caster, d, "health_cost_pct", 0).clamp(0, 99);
+        let d = &TERRORBLADE_DEMON_ZEAL_V;
+        let hp_cost_pct = self.lv_int(caster, &d.health_cost_pct, 0).clamp(0, 99);
         if hp_cost_pct > 0
             && let Some(h) = self.health.get_mut(caster)
         {
@@ -443,22 +443,22 @@ impl World {
                 raw: (h.hp.raw - cost_raw).max(Fixed::ONE.raw),
             };
         }
-        let dur = self.ab_ticks(caster, d, "duration", 0).max(1);
+        let dur = self.lv_ticks(caster, &d.duration, 0).max(1);
         let buff = Mk::StatMod {
             effect: Ef::DEMON_ZEAL,
             dispel: CoreDispel::No,
             stackable: false,
             delta: StatDelta {
-                attack_speed: self.ab_int(caster, d, "berserk_bonus_attack_speed", 0) as i16,
-                move_speed: self.ab_int(caster, d, "berserk_bonus_movement_speed", 0) as i16,
-                hp_regen_tenths: (self.ab_int(caster, d, "hp_regen", 0) * 10) as i16,
+                attack_speed: self.lv_int(caster, &d.berserk_bonus_attack_speed, 0) as i16,
+                move_speed: self.lv_int(caster, &d.berserk_bonus_movement_speed, 0) as i16,
+                hp_regen_tenths: (self.lv_int(caster, &d.hp_regen, 0) * 10) as i16,
                 ..StatDelta::ZERO
             },
             flags: ModFlags::NONE,
         };
         self.apply_ability_mod(caster, buff, Some(caster), Ab::DEMON_ZEAL, Some(dur));
         self.refresh_stats_of(caster);
-        let reach = self.widened_of(caster, self.ab_int(caster, d, "radius", 0));
+        let reach = self.widened_of(caster, self.lv_int(caster, &d.radius, 0));
         let illusions: Vec<Entity> = self
             .owned_illusions(caster)
             .filter(|&e| {
@@ -482,8 +482,8 @@ impl World {
         let (Some(center), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
             return false;
         };
-        let d = &TERRORBLADE_TERROR_WAVE;
-        let meta_dur = self.ab_ticks(caster, d, "scepter_meta_duration", 0).max(1);
+        let d = &TERRORBLADE_TERROR_WAVE_V;
+        let meta_dur = self.lv_ticks(caster, &d.scepter_meta_duration, 0).max(1);
         let meta_lvl = usize::from(self.carried_level(caster, Ab::METAMORPHOSIS).max(1) - 1);
         self.apply_metamorphosis_buff(caster, caster, meta_lvl, meta_dur);
         if let Some(level) = self.active_metamorphosis_level(caster) {
@@ -509,13 +509,13 @@ impl World {
             owner: caster,
             team: side,
             center,
-            delay_ticks: self.ab_ticks(caster, d, "scepter_spawn_delay", 0),
+            delay_ticks: self.lv_ticks(caster, &d.scepter_spawn_delay, 0),
             elapsed_ticks: 0,
-            max_radius: self.ab_int(caster, d, "scepter_radius", 0),
-            speed: self.ab_int(caster, d, "scepter_speed", 0).max(1),
-            damage: self.ab_int(caster, d, "damage", 0),
+            max_radius: self.lv_int(caster, &d.scepter_radius, 0),
+            speed: self.lv_int(caster, &d.scepter_speed, 0).max(1),
+            damage: self.lv_int(caster, &d.damage, 0),
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
-            fear_ticks: self.ab_ticks(caster, d, "fear_duration", 0),
+            fear_ticks: self.lv_ticks(caster, &d.fear_duration, 0),
             hit: Vec::new(),
         });
         true
@@ -528,7 +528,7 @@ impl World {
     }
 
     pub(super) fn sunder_minimum(&self, caster: Entity, level: usize) -> i32 {
-        self.ab_int(caster, &TERRORBLADE_SUNDER, "hit_point_minimum_pct", level)
+        self.lv_int(caster, &TERRORBLADE_SUNDER_V.hit_point_minimum_pct, level)
             .clamp(0, 100)
     }
 
@@ -623,10 +623,10 @@ impl World {
         let Some(pos) = self.pos(caster) else {
             return;
         };
-        let d = &TERRORBLADE_DARK_UNITY;
-        let reach = self.widened_of(caster, self.ab_int(caster, d, "radius", 0));
-        let inside_pct = self.ab_int(caster, d, "inside_radius_bonus_damage_pct", 0);
-        let outside_pct = self.ab_int(caster, d, "outside_radius_bonus_damage_pct", 0);
+        let d = &TERRORBLADE_DARK_UNITY_V;
+        let reach = self.widened_of(caster, self.lv_int(caster, &d.radius, 0));
+        let inside_pct = self.lv_int(caster, &d.inside_radius_bonus_damage_pct, 0);
+        let outside_pct = self.lv_int(caster, &d.outside_radius_bonus_damage_pct, 0);
         let illusions: Vec<_> = self
             .owned_illusions(caster)
             .filter(|&unit| self.alive(unit))

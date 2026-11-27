@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, dispellable_debuff, fleeting};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -19,8 +20,11 @@ pub const BORROWED_TIME_DATA: &AbilityData = &data::ABADDON_BORROWED_TIME;
 
 pub const ABADDON: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_ABADDON, 410);
 
-pub const MIST_COIL: AbilityDef =
-    ability_from_data(AbilityId::MIST_COIL, MIST_COIL_DATA).with_block(BlockTiming::Impact);
+pub const MIST_COIL: AbilityDef = ability_from_data(AbilityId::MIST_COIL, MIST_COIL_DATA)
+    .with_block(BlockTiming::Impact)
+    .with_cast_range(CastRange::Value(
+        &data::ABADDON_DEATH_COIL_V.ability_cast_range,
+    ));
 
 pub const APHOTIC_SHIELD: AbilityDef =
     ability_from_data(AbilityId::APHOTIC_SHIELD, APHOTIC_SHIELD_DATA);

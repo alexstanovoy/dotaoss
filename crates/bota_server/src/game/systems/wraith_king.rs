@@ -1,9 +1,6 @@
 //! Wraith King's abilities: Wraithfire Blast, Bone Guard, Mortal Strike, Vampiric Spirit, and Reincarnation.
 
-use bota_core::heroes::wraith_king::{
-    BONE_GUARD_DATA, HELLFIRE_BLAST_DATA, MORTAL_STRIKE_DATA, REINCARNATION_DATA,
-    SKELETON_WARRIOR_UNIT, VAMPIRIC_SPIRIT_DATA,
-};
+use bota_core::heroes::wraith_king::SKELETON_WARRIOR_UNIT;
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, point_ahead, rules,
 };
@@ -15,6 +12,12 @@ use bota_proto::{
 use crate::engine::Entity;
 use crate::game::{
     Dispel, DispelPower, Landed, Level, RemovalReason, StatBonus, UnitOrder, World, wire_id,
+};
+use bota_core::heroes::wraith_king::data::{
+    SKELETON_KING_BONE_GUARD_V as BONE_GUARD_V, SKELETON_KING_HELLFIRE_BLAST_V as HELLFIRE_BLAST_V,
+    SKELETON_KING_MORTAL_STRIKE_V as MORTAL_STRIKE_V,
+    SKELETON_KING_REINCARNATION_V as REINCARNATION_V,
+    SKELETON_KING_VAMPIRIC_SPIRIT_V as VAMPIRIC_SPIRIT_V,
 };
 
 impl World {
@@ -30,12 +33,12 @@ impl World {
     }
 
     pub(crate) fn fire_wraithfire_blast(&mut self, wk: Entity, on: Entity, lvl: usize) {
-        let speed = self.ab_int(wk, HELLFIRE_BLAST_DATA, "blast_speed", lvl);
-        let dmg = self.ab_int(wk, HELLFIRE_BLAST_DATA, "damage", lvl);
-        let stun = self.ab_ticks(wk, HELLFIRE_BLAST_DATA, "blast_stun_duration", lvl) as u16;
-        let dot_ticks = self.ab_ticks(wk, HELLFIRE_BLAST_DATA, "blast_dot_duration", lvl);
-        let dot_dmg = self.ab_int(wk, HELLFIRE_BLAST_DATA, "blast_dot_damage", lvl);
-        let slow_pct = self.ab_int(wk, HELLFIRE_BLAST_DATA, "blast_slow", lvl) as i16;
+        let speed = self.lv_int(wk, &HELLFIRE_BLAST_V.blast_speed, lvl);
+        let dmg = self.lv_int(wk, &HELLFIRE_BLAST_V.damage, lvl);
+        let stun = self.lv_ticks(wk, &HELLFIRE_BLAST_V.blast_stun_duration, lvl) as u16;
+        let dot_ticks = self.lv_ticks(wk, &HELLFIRE_BLAST_V.blast_dot_duration, lvl);
+        let dot_dmg = self.lv_int(wk, &HELLFIRE_BLAST_V.blast_dot_damage, lvl);
+        let slow_pct = self.lv_int(wk, &HELLFIRE_BLAST_V.blast_slow, lvl) as i16;
         let dot_mod = Mk::Periodic {
             effect: Ef::WRAITHFIRE_BLAST_DOT,
             dispel: CoreDispel::Basic,
@@ -168,7 +171,7 @@ impl World {
             return false;
         };
         let charges = i32::from(self.bone_guard_charges(wk));
-        let min_spawn = self.ab_int(wk, BONE_GUARD_DATA, "min_skeleton_spawn", lvl);
+        let min_spawn = self.lv_int(wk, &BONE_GUARD_V.min_skeleton_spawn, lvl);
         let count = charges.saturating_add(min_spawn);
         if count <= 0 {
             return false;
@@ -189,10 +192,10 @@ impl World {
         if count == 0 {
             return;
         }
-        let dur = self.ab_ticks(wk, BONE_GUARD_DATA, "skeleton_duration", lvl);
-        let bonus_dmg = self.ab_int(wk, BONE_GUARD_DATA, "talent_skeleton_damage", lvl);
+        let dur = self.lv_ticks(wk, &BONE_GUARD_V.skeleton_duration, lvl);
+        let bonus_dmg = self.lv_int(wk, &BONE_GUARD_V.talent_skeleton_damage, lvl);
         let hero_dmg_pct = self
-            .ab_int(wk, BONE_GUARD_DATA, "skeleton_bonus_hero_damage", lvl)
+            .lv_int(wk, &BONE_GUARD_V.skeleton_bonus_hero_damage, lvl)
             .clamp(0, 255) as u8;
         let base_brads = self
             .transform
@@ -277,7 +280,7 @@ impl World {
         }
         let lvl = usize::from(bg_level - 1);
         let max_charges = self
-            .ab_int(wk, BONE_GUARD_DATA, "max_skeleton_charges", lvl)
+            .lv_int(wk, &BONE_GUARD_V.max_skeleton_charges, lvl)
             .clamp(0, i32::from(u16::MAX)) as u16;
         let (cur_charges, cur_half) = self
             .modifiers
@@ -341,10 +344,8 @@ impl World {
         }
         if self.has_shard(wk) && self.alive(on) && blow.amount > 0 {
             let lvl = usize::from(level - 1);
-            let delay_ticks = self
-                .ab_ticks(wk, MORTAL_STRIKE_DATA, "curse_delay", lvl)
-                .max(1);
-            let dmg_pct = self.ab_int(wk, MORTAL_STRIKE_DATA, "curse_damage_pct", lvl);
+            let delay_ticks = self.lv_ticks(wk, &MORTAL_STRIKE_V.curse_delay, lvl).max(1);
+            let dmg_pct = self.lv_int(wk, &MORTAL_STRIKE_V.curse_damage_pct, lvl);
             let curse_dmg = (i64::from(blow.amount) * i64::from(dmg_pct) / 100).max(1) as i32;
             let curse = Mk::Periodic {
                 effect: Ef::MORTAL_STRIKE_CURSE,
@@ -367,7 +368,7 @@ impl World {
         if self.broken(wk) || self.carried_level(wk, Ab::VAMPIRIC_SPIRIT) == 0 {
             return 0;
         }
-        let val = VAMPIRIC_SPIRIT_DATA.value("vampiric_aura");
+        let val = VAMPIRIC_SPIRIT_V.vampiric_aura.value;
         let base = self.talented(wk, val, 0);
         let hero_lvl = i32::from(self.level.get(wk).map_or(1, |Level(l)| *l));
         (base.0 + 500 * hero_lvl) / 1000
@@ -445,7 +446,7 @@ impl World {
         });
         if can_skel_respawn {
             let wait = self
-                .ab_ticks(entity, BONE_GUARD_DATA, "reincarnate_time", 0)
+                .lv_ticks(entity, &BONE_GUARD_V.reincarnate_time, 0)
                 .clamp(1, u32::from(u8::MAX)) as u8;
             self.cancel_action(entity);
             self.set_order(entity, UnitOrder::Idle);
@@ -496,7 +497,7 @@ impl World {
                     && self.carried_level(ally, Ab::VAMPIRIC_SPIRIT) > 0
                     && self.has_scepter(ally)
                     && {
-                        let r = self.ab_aoe(ally, VAMPIRIC_SPIRIT_DATA, "scepter_aura_radius", 0);
+                        let r = self.lv_aoe(ally, &VAMPIRIC_SPIRIT_V.scepter_aura_radius, 0);
                         self.pos(ally)
                             .is_some_and(|p| p.within(at, rules::units(r)))
                     }
@@ -505,12 +506,9 @@ impl World {
         let Some(wk) = wk_source else {
             return false;
         };
-        let dur_ticks = self
-            .ab_ticks(wk, VAMPIRIC_SPIRIT_DATA, "duration", 0)
-            .max(1);
-        let bonus_as = self.ab_int(wk, VAMPIRIC_SPIRIT_DATA, "scepter_attack_speed", 0) as i16;
-        let bonus_ms_pct =
-            self.ab_int(wk, VAMPIRIC_SPIRIT_DATA, "scepter_move_speed_pct", 0) as i16;
+        let dur_ticks = self.lv_ticks(wk, &VAMPIRIC_SPIRIT_V.duration, 0).max(1);
+        let bonus_as = self.lv_int(wk, &VAMPIRIC_SPIRIT_V.scepter_attack_speed, 0) as i16;
+        let bonus_ms_pct = self.lv_int(wk, &VAMPIRIC_SPIRIT_V.scepter_move_speed_pct, 0) as i16;
         if let Some(hp) = self.health.get_mut(entity) {
             hp.hp = Fixed::ONE;
         }
@@ -589,14 +587,14 @@ impl World {
     }
 
     fn trigger_wk_reincarnation_at(&mut self, wk: Entity, seat: usize, lvl: usize, at: Vec2) {
-        let radius = self.ab_int(wk, REINCARNATION_DATA, "slow_radius", lvl);
-        let ms_slow = self.ab_int(wk, REINCARNATION_DATA, "movespeed", lvl) as i16;
-        let as_slow = self.ab_int(wk, REINCARNATION_DATA, "attackslow", lvl) as i16;
-        let slow_ticks = self.ab_ticks(wk, REINCARNATION_DATA, "slow_duration", lvl);
+        let radius = self.lv_int(wk, &REINCARNATION_V.slow_radius, lvl);
+        let ms_slow = self.lv_int(wk, &REINCARNATION_V.movespeed, lvl) as i16;
+        let as_slow = self.lv_int(wk, &REINCARNATION_V.attackslow, lvl) as i16;
+        let slow_ticks = self.lv_ticks(wk, &REINCARNATION_V.slow_duration, lvl);
         let skel_per_hero = self
-            .ab_int(wk, REINCARNATION_DATA, "shard_skeleton_count", lvl)
+            .lv_int(wk, &REINCARNATION_V.shard_skeleton_count, lvl)
             .max(0) as usize;
-        let cast_blast = self.ab_int(wk, REINCARNATION_DATA, "trigger_wraithfire_blast", lvl) > 0;
+        let cast_blast = self.lv_int(wk, &REINCARNATION_V.trigger_wraithfire_blast, lvl) > 0;
         let bg_lvl = usize::from(self.carried_level(wk, Ab::BONE_GUARD).max(1) - 1);
         let wf_level = self.carried_level(wk, Ab::WRAITHFIRE_BLAST);
         let slow_mod = Mk::StatMod {
@@ -631,7 +629,7 @@ impl World {
             }
         }
         let delay = self
-            .ab_ticks(wk, REINCARNATION_DATA, "reincarnate_time", lvl)
+            .lv_ticks(wk, &REINCARNATION_V.reincarnate_time, lvl)
             .max(1);
         self.teardown_unit_combat_state(wk, crate::game::TeardownReason::Reincarnation);
         self.carry_fights_on(wk);

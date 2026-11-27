@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{debuff, dispellable_debuff};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data,
@@ -16,8 +17,9 @@ pub const THUNDER_STRIKE: AbilityDef =
     ability_from_data(AbilityId::THUNDER_STRIKE, &data::DISRUPTOR_THUNDER_STRIKE)
         .with_block(BlockTiming::Cast);
 
-pub const GLIMPSE: AbilityDef =
-    ability_from_data(AbilityId::GLIMPSE, &data::DISRUPTOR_GLIMPSE).with_block(BlockTiming::Cast);
+pub const GLIMPSE: AbilityDef = ability_from_data(AbilityId::GLIMPSE, &data::DISRUPTOR_GLIMPSE)
+    .with_block(BlockTiming::Cast)
+    .with_cast_range(CastRange::Levels(data::DISRUPTOR_GLIMPSE.cast_range));
 
 pub const KINETIC_FIELD: AbilityDef =
     ability_from_data(AbilityId::KINETIC_FIELD, &data::DISRUPTOR_KINETIC_FIELD);

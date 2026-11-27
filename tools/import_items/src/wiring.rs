@@ -215,13 +215,14 @@ fn mentions() -> Mentions {
     for path in hand_sources() {
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
         let tokens = tokens(&text);
+        let names = typed_names(&tokens);
         let mut idents = BTreeSet::new();
         let mut strings = BTreeSet::new();
         for (at, token) in tokens.iter().enumerate() {
             match token {
                 Token::Ident(name) => {
                     idents.insert(name.clone());
-                    note_typed(&tokens, at, name, &mut out.typed);
+                    note_typed(&tokens, at, name, &names, &mut out.typed);
                     note_generic(&tokens, at, name, &mut out.generic);
                     note_alias(&tokens, at, name, &mut out.aliases);
                 }
@@ -236,14 +237,65 @@ fn mentions() -> Mentions {
     out
 }
 
-/// `ROW_V . field` at `at`.
-fn note_typed(tokens: &[Token], at: usize, name: &str, typed: &mut BTreeSet<(String, String)>) {
-    if !name.ends_with("_V") {
-        return;
+/// The other names a file reads typed values by: an import renaming `ROW_V`
+/// (`use …::ROW_V as SHORT_V;`) and a binding of it (`let data = &ROW_V;`), each to the rows
+/// it may stand for.
+fn typed_names(tokens: &[Token]) -> BTreeMap<String, BTreeSet<String>> {
+    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (at, token) in tokens.iter().enumerate() {
+        match (token, tokens.get(at + 1), tokens.get(at + 2)) {
+            (Token::Ident(row), Some(Token::Ident(word)), Some(Token::Ident(name)))
+                if row.ends_with("_V") && word == "as" =>
+            {
+                out.entry(name.clone()).or_default().insert(row.clone());
+            }
+            (Token::Ident(word), Some(Token::Ident(name)), Some(Token::Punct('=')))
+                if word == "let" =>
+            {
+                if let (Some(Token::Punct('&')), Some(Token::Ident(row)), Some(Token::Punct(';'))) =
+                    (tokens.get(at + 3), tokens.get(at + 4), tokens.get(at + 5))
+                    && row.ends_with("_V")
+                {
+                    out.entry(name.clone()).or_default().insert(row.clone());
+                }
+            }
+            _ => {}
+        }
     }
-    if let (Some(Token::Punct('.')), Some(Token::Ident(field))) =
+    // A binding of a renamed import stands for the rows the import renames.
+    let renamed = out.clone();
+    for rows in out.values_mut() {
+        *rows = rows
+            .iter()
+            .flat_map(|row| {
+                renamed
+                    .get(row)
+                    .cloned()
+                    .unwrap_or_else(|| [row.clone()].into())
+            })
+            .collect();
+    }
+    out
+}
+
+/// `ROW_V . field` at `at`, or the same through another name of `names`.
+fn note_typed(
+    tokens: &[Token],
+    at: usize,
+    name: &str,
+    names: &BTreeMap<String, BTreeSet<String>>,
+    typed: &mut BTreeSet<(String, String)>,
+) {
+    let (Some(Token::Punct('.')), Some(Token::Ident(field))) =
         (tokens.get(at + 1), tokens.get(at + 2))
-    {
+    else {
+        return;
+    };
+    if let Some(rows) = names.get(name) {
+        for row in rows {
+            typed.insert((row.clone(), field.clone()));
+        }
+    } else if name.ends_with("_V") {
         typed.insert((name.to_owned(), field.clone()));
     }
 }
@@ -412,21 +464,27 @@ fn the_scanner_reads_fields_rows_and_generic_keys_but_not_comments() {
         let x = BAR_V
             .speed;
         let y = data.find("radius");
+        let d = &BAZ_V;
+        let z = d.slow;
         let c = '"';
         let s = r"raw";
     "#;
     let tokens = tokens(source);
+    let names = typed_names(&tokens);
     let mut typed = BTreeSet::new();
     let mut generic = BTreeSet::new();
     for (at, token) in tokens.iter().enumerate() {
         if let Token::Ident(name) = token {
-            note_typed(&tokens, at, name, &mut typed);
+            note_typed(&tokens, at, name, &names, &mut typed);
             note_generic(&tokens, at, name, &mut generic);
         }
     }
     assert_eq!(
         typed,
-        BTreeSet::from([("BAR_V".to_owned(), "speed".to_owned())])
+        BTreeSet::from([
+            ("BAR_V".to_owned(), "speed".to_owned()),
+            ("BAZ_V".to_owned(), "slow".to_owned()),
+        ])
     );
     assert_eq!(generic, BTreeSet::from(["radius".to_owned()]));
     assert!(tokens.contains(&Token::Str("raw".to_owned())));

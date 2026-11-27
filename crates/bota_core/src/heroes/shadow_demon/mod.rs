@@ -6,6 +6,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, TargetFilter, UnitDef,
@@ -39,7 +40,8 @@ pub const DISRUPTION: AbilityDef =
 pub const DISSEMINATE: AbilityDef =
     ability_from_data(AbilityId::DISSEMINATE, &data::SHADOW_DEMON_DISSEMINATE)
         .with_block(BlockTiming::Cast)
-        .with_targets(TargetFilter::HEROES_AND_BASIC);
+        .with_targets(TargetFilter::HEROES_AND_BASIC)
+        .with_cast_range(CastRange::Levels(data::SHADOW_DEMON_DISSEMINATE.cast_range));
 
 pub const SHADOW_POISON: AbilityDef =
     ability_from_data(AbilityId::SHADOW_POISON, &data::SHADOW_DEMON_SHADOW_POISON)

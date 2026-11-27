@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -48,11 +49,14 @@ pub const PLAGUE_WARD_UNIT: UnitDef = UnitDef {
 };
 
 pub const VENOMOUS_GALE: AbilityDef =
-    ability_from_data(AbilityId::VENOMOUS_GALE, &data::VENOMANCER_VENOMOUS_GALE);
+    ability_from_data(AbilityId::VENOMOUS_GALE, &data::VENOMANCER_VENOMOUS_GALE).with_cast_range(
+        CastRange::Value(&data::VENOMANCER_VENOMOUS_GALE_V.ability_cast_range),
+    );
 
 pub const SNAKEBITE: AbilityDef =
     ability_from_data(AbilityId::SNAKEBITE, &data::VENOMANCER_SNAKEBITE)
-        .with_block(BlockTiming::Cast);
+        .with_block(BlockTiming::Cast)
+        .with_cast_range(CastRange::Levels(SNAKEBITE_DATA.cast_range));
 
 pub const PLAGUE_WARD: AbilityDef =
     ability_from_data(AbilityId::PLAGUE_WARD, &data::VENOMANCER_PLAGUE_WARD);

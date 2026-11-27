@@ -3,10 +3,6 @@
 //! (Innate item CDR).
 
 use bota_core::heroes::tinker::TURRET_UNIT;
-use bota_core::heroes::tinker::data::{
-    TINKER_DEPLOY_TURRETS, TINKER_EUREKA, TINKER_KEEN_TELEPORT, TINKER_LASER,
-    TINKER_MARCH_OF_THE_MACHINES, TINKER_WARP_GRENADE,
-};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Scroll, StatDelta, clamp_to_map,
     point_along, rules,
@@ -19,17 +15,20 @@ use bota_proto::{
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{RemovalReason, StatBonus, TrackingPayload, TrackingProjectile, World, wire_id};
+use bota_core::heroes::tinker::data::{
+    TINKER_DEPLOY_TURRETS_V, TINKER_EUREKA_V, TINKER_KEEN_TELEPORT_V, TINKER_LASER_V,
+    TINKER_MARCH_OF_THE_MACHINES_V, TINKER_WARP_GRENADE_V,
+};
 
 /// Hard per-owner cap on active March of the Machines spawner zones.
 pub(crate) const MAX_MARCH_ZONES_PER_OWNER: usize = 6;
-const MARCH_RATE: usize = TINKER_MARCH_OF_THE_MACHINES
-    .value("machines_per_sec")
+const MARCH_RATE: usize = TINKER_MARCH_OF_THE_MACHINES_V
+    .machines_per_sec
     .first()
     .int() as usize;
-const MARCH_DISTANCE: Fixed =
-    rules::units(TINKER_MARCH_OF_THE_MACHINES.value("distance").first().int());
+const MARCH_DISTANCE: Fixed = rules::units(TINKER_MARCH_OF_THE_MACHINES_V.distance.first().int());
 const MARCH_STEP: Fixed = Fixed::from_ratio(
-    TINKER_MARCH_OF_THE_MACHINES.value("speed").first().int(),
+    TINKER_MARCH_OF_THE_MACHINES_V.speed.first().int(),
     rules::TICKS_PER_SECOND as i32,
 );
 const MARCH_FLIGHT_TICKS: usize = (MARCH_DISTANCE.raw as usize).div_ceil(MARCH_STEP.raw as usize);
@@ -180,9 +179,9 @@ const WARP_FLARE_PROJECTILE_SPEED: i32 = 1900;
 
 fn keen_scroll() -> Scroll {
     Scroll {
-        min_distance: TINKER_KEEN_TELEPORT.value("minimun_distance").first().int(),
-        max_distance: TINKER_KEEN_TELEPORT.value("maximum_distance").first().int(),
-        sight_radius: TINKER_KEEN_TELEPORT.value("vision_radius").first().int(),
+        min_distance: TINKER_KEEN_TELEPORT_V.minimun_distance.first().int(),
+        max_distance: TINKER_KEEN_TELEPORT_V.maximum_distance.first().int(),
+        sight_radius: TINKER_KEEN_TELEPORT_V.vision_radius.first().int(),
     }
 }
 
@@ -200,8 +199,8 @@ impl World {
             .stats
             .get(entity)
             .map_or(0, |s| s.attributes.intelligence.to_int().max(0));
-        let per = TINKER_EUREKA.value("int_per_one_cdr").first().int().max(1);
-        let cap = TINKER_EUREKA.value("max_cdr").first().int().clamp(0, 99);
+        let per = TINKER_EUREKA_V.int_per_one_cdr.first().int().max(1);
+        let cap = TINKER_EUREKA_V.max_cdr.first().int().clamp(0, 99);
         (int / per).min(cap)
     }
 
@@ -216,17 +215,17 @@ impl World {
         {
             return true;
         }
-        let dmg = self.ab_int(caster, &TINKER_LASER, "laser_damage", level);
-        let blind_ticks = self.ab_ticks(caster, &TINKER_LASER, "duration", level);
-        let miss = self.ab_int(caster, &TINKER_LASER, "miss_rate", level);
+        let dmg = self.lv_int(caster, &TINKER_LASER_V.laser_damage, level);
+        let blind_ticks = self.lv_ticks(caster, &TINKER_LASER_V.duration, level);
+        let miss = self.lv_int(caster, &TINKER_LASER_V.miss_rate, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Pure);
 
         self.apply_laser_hit(caster, uc.target, dmg, miss, blind_ticks, amp);
         self.apply_shrink_ray(caster, uc.target, level);
 
-        let aoe = self.ab_int(caster, &TINKER_LASER, "radius_explosion", level);
+        let aoe = self.lv_int(caster, &TINKER_LASER_V.radius_explosion, level);
         if aoe > 0 {
-            let splash_pct = self.ab_int(caster, &TINKER_LASER, "splash_pct", level);
+            let splash_pct = self.lv_int(caster, &TINKER_LASER_V.splash_pct, level);
             let splash_dmg = dmg * splash_pct / 100;
             for enemy in self.enemy_area_targets(caster, uc.to, aoe, true) {
                 if enemy != uc.target {
@@ -267,7 +266,7 @@ impl World {
     }
 
     fn apply_shrink_ray(&mut self, caster: Entity, target: Entity, level: usize) {
-        let shrink_pct = self.ab_int(caster, &TINKER_LASER, "scepter_reduction_pct", level);
+        let shrink_pct = self.lv_int(caster, &TINKER_LASER_V.scepter_reduction_pct, level);
         if shrink_pct <= 0 {
             return;
         }
@@ -318,7 +317,7 @@ impl World {
             .map_or(Angle::default(), |t| t.facing);
         let (dx, dy, _) = unit_dir_milli(origin, aim, facing);
         let dur = self
-            .ab_ticks(caster, &TINKER_MARCH_OF_THE_MACHINES, "duration", level)
+            .lv_ticks(caster, &TINKER_MARCH_OF_THE_MACHINES_V.duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         self.tinker.march_zones.push(MarchZone {
             owner: caster,
@@ -361,7 +360,7 @@ impl World {
             self.tinker.turret_drops.remove(idx);
         }
         let delay = self
-            .ab_ticks(caster, &TINKER_DEPLOY_TURRETS, "drop_delay", level)
+            .lv_ticks(caster, &TINKER_DEPLOY_TURRETS_V.drop_delay, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         self.tinker.turret_drops.push(TurretDrop {
             owner: caster,
@@ -390,9 +389,9 @@ impl World {
             origin: uc.from,
             range: self.reach_of(caster, range),
             level: level as u8,
-            damage: self.ab_int(caster, &TINKER_WARP_GRENADE, "damage", level),
+            damage: self.lv_int(caster, &TINKER_WARP_GRENADE_V.damage, level),
             amp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
-            duration: self.ab_ticks(caster, &TINKER_WARP_GRENADE, "debuff_duration", level),
+            duration: self.lv_ticks(caster, &TINKER_WARP_GRENADE_V.debuff_duration, level),
             reflected: self.item_wave_c.reflecting,
         };
         self.spawn_tracking_projectile(
@@ -461,10 +460,9 @@ impl World {
     }
 
     fn apply_warp_debuff(&mut self, owner: Entity, target: Entity, warp: WarpFlare) {
-        let slow = self.ab_int(
+        let slow = self.lv_int(
             owner,
-            &TINKER_WARP_GRENADE,
-            "movement_slow_pct",
+            &TINKER_WARP_GRENADE_V.movement_slow_pct,
             usize::from(warp.level),
         );
         self.apply_ability_mod(
@@ -487,8 +485,8 @@ impl World {
     }
 
     fn displace_warp_target(&mut self, target: Entity, at: Vec2, warp: WarpFlare) {
-        let factor = TINKER_WARP_GRENADE.value("warp_distance_factor").first().0;
-        let max = TINKER_WARP_GRENADE.value("max_distance").first().int();
+        let factor = TINKER_WARP_GRENADE_V.warp_distance_factor.first().0;
+        let max = TINKER_WARP_GRENADE_V.max_distance.first().int();
         let distance = warp.origin.distance_squared(at).isqrt();
         let remaining = i64::from(rules::units(warp.range).raw) - distance;
         let raw = (remaining.max(0) * i64::from(factor) / 1000)
@@ -595,12 +593,12 @@ impl World {
     }
 
     fn keen_channel_ticks_for(&self, caster: Entity, anchor: Entity, level: usize) -> u32 {
-        let key = if self.kind.get(anchor) == Some(&UnitKind::Outpost) {
-            "outpost_channel_time"
+        let channel_time = if self.kind.get(anchor) == Some(&UnitKind::Outpost) {
+            &TINKER_KEEN_TELEPORT_V.outpost_channel_time
         } else {
-            "AbilityChannelTime"
+            &TINKER_KEEN_TELEPORT_V.ability_channel_time
         };
-        self.ab_ticks(caster, &TINKER_KEEN_TELEPORT, key, level)
+        self.lv_ticks(caster, channel_time, level)
     }
 
     pub(super) fn keen_channel_ticks(&self, caster: Entity, base: u32) -> u32 {
@@ -777,24 +775,22 @@ impl World {
             self.tinker.march_bots.remove(idx);
         }
         let lvl = usize::from(z.level);
-        let radius = self.ab_aoe(z.owner, &TINKER_MARCH_OF_THE_MACHINES, "radius", lvl);
-        let dmg = self.ab_int(z.owner, &TINKER_MARCH_OF_THE_MACHINES, "damage", lvl);
-        let coll = self.ab_int(
+        let radius = self.lv_aoe(z.owner, &TINKER_MARCH_OF_THE_MACHINES_V.radius, lvl);
+        let dmg = self.lv_int(z.owner, &TINKER_MARCH_OF_THE_MACHINES_V.damage, lvl);
+        let coll = self.lv_int(
             z.owner,
-            &TINKER_MARCH_OF_THE_MACHINES,
-            "collision_radius",
+            &TINKER_MARCH_OF_THE_MACHINES_V.collision_radius,
             lvl,
         );
-        let splash = self.ab_int(z.owner, &TINKER_MARCH_OF_THE_MACHINES, "splash_radius", lvl);
+        let splash = self.lv_int(z.owner, &TINKER_MARCH_OF_THE_MACHINES_V.splash_radius, lvl);
         let (heal, heal_ticks) = if z.scepter {
             (
-                self.ab_int(
+                self.lv_int(
                     z.owner,
-                    &TINKER_MARCH_OF_THE_MACHINES,
-                    "heal_per_second",
+                    &TINKER_MARCH_OF_THE_MACHINES_V.heal_per_second,
                     lvl,
                 ),
-                self.ab_ticks(z.owner, &TINKER_MARCH_OF_THE_MACHINES, "heal_duration", lvl)
+                self.lv_ticks(z.owner, &TINKER_MARCH_OF_THE_MACHINES_V.heal_duration, lvl)
                     .min(u32::from(u16::MAX)) as u16,
             )
         } else {
@@ -974,30 +970,26 @@ impl World {
 
     fn impact_turret_drop(&mut self, d: TurretDrop) {
         let lvl = usize::from(d.level);
-        let aoe = self.ab_int(d.owner, &TINKER_DEPLOY_TURRETS, "drop_aoe_radius", lvl);
-        let dmg = self.ab_int(d.owner, &TINKER_DEPLOY_TURRETS, "drop_damage", lvl);
-        let kb_enemy = self.ab_int(
+        let aoe = self.lv_int(d.owner, &TINKER_DEPLOY_TURRETS_V.drop_aoe_radius, lvl);
+        let dmg = self.lv_int(d.owner, &TINKER_DEPLOY_TURRETS_V.drop_damage, lvl);
+        let kb_enemy = self.lv_int(
             d.owner,
-            &TINKER_DEPLOY_TURRETS,
-            "drop_knockback_distance",
+            &TINKER_DEPLOY_TURRETS_V.drop_knockback_distance,
             lvl,
         );
-        let kb_self = self.ab_int(
+        let kb_self = self.lv_int(
             d.owner,
-            &TINKER_DEPLOY_TURRETS,
-            "drop_knockback_distance_tinker",
+            &TINKER_DEPLOY_TURRETS_V.drop_knockback_distance_tinker,
             lvl,
         );
-        let foe_duration = self.ab_ticks(
+        let foe_duration = self.lv_ticks(
             d.owner,
-            &TINKER_DEPLOY_TURRETS,
-            "drop_knockback_duration",
+            &TINKER_DEPLOY_TURRETS_V.drop_knockback_duration,
             lvl,
         );
-        let self_duration = self.ab_ticks(
+        let self_duration = self.lv_ticks(
             d.owner,
-            &TINKER_DEPLOY_TURRETS,
-            "drop_knockback_duration_tinker",
+            &TINKER_DEPLOY_TURRETS_V.drop_knockback_duration_tinker,
             lvl,
         );
         let amp = self.outgoing_spell_amp_bp(Some(d.owner), Dk::Magical);
@@ -1030,16 +1022,15 @@ impl World {
     fn spawn_deployed_turrets(&mut self, d: TurretDrop) {
         let lvl = usize::from(d.level);
         let count = self
-            .ab_int(d.owner, &TINKER_DEPLOY_TURRETS, "turrets_per_drop", lvl)
+            .lv_int(d.owner, &TINKER_DEPLOY_TURRETS_V.turrets_per_drop, lvl)
             .clamp(1, 6);
-        let pr = self.ab_int(
+        let pr = self.lv_int(
             d.owner,
-            &TINKER_DEPLOY_TURRETS,
-            "turret_placement_radius",
+            &TINKER_DEPLOY_TURRETS_V.turret_placement_radius,
             lvl,
         );
-        let hp = self.ab_int(d.owner, &TINKER_DEPLOY_TURRETS, "turret_hp", lvl);
-        let dur = self.ab_ticks(d.owner, &TINKER_DEPLOY_TURRETS, "turret_duration", lvl);
+        let hp = self.lv_int(d.owner, &TINKER_DEPLOY_TURRETS_V.turret_hp, lvl);
+        let dur = self.lv_ticks(d.owner, &TINKER_DEPLOY_TURRETS_V.turret_duration, lvl);
         let one = i64::from(Fixed::ONE.raw);
         const OFFSETS: [(i32, i32); 3] = [(1000, 0), (-500, 866), (-500, -866)];
         for i in 0..count as usize {
@@ -1108,14 +1099,12 @@ impl World {
             return;
         };
         let lvl = usize::from(t.level);
-        let mut target_r =
-            self.ab_int(t.owner, &TINKER_DEPLOY_TURRETS, "missile_target_range", lvl);
-        let mut missile_r = self.ab_int(t.owner, &TINKER_DEPLOY_TURRETS, "missile_range", lvl);
-        let mut speed = self.ab_int(t.owner, &TINKER_DEPLOY_TURRETS, "missile_speed", lvl);
-        let mut interval = self.ab_ticks(
+        let mut target_r = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_target_range, lvl);
+        let mut missile_r = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_range, lvl);
+        let mut speed = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_speed, lvl);
+        let mut interval = self.lv_ticks(
             t.owner,
-            &TINKER_DEPLOY_TURRETS,
-            "missile_spawn_interval",
+            &TINKER_DEPLOY_TURRETS_V.missile_spawn_interval,
             lvl,
         );
         if t.scepter && !self.has_scepter(t.owner) {
@@ -1143,10 +1132,10 @@ impl World {
             self.tinker.turret_missiles.remove(idx);
         }
         let (dx, dy, _) = unit_dir_milli(tpos, aim, Angle::default());
-        let dmg = self.ab_int(t.owner, &TINKER_DEPLOY_TURRETS, "missile_damage", lvl);
-        let splash_pct = self.ab_int(t.owner, &TINKER_DEPLOY_TURRETS, "splash_pct", lvl);
-        let splash_r = self.ab_int(t.owner, &TINKER_DEPLOY_TURRETS, "radius_explosion", lvl);
-        let width = self.ab_int(t.owner, &TINKER_DEPLOY_TURRETS, "missile_width", lvl);
+        let dmg = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_damage, lvl);
+        let splash_pct = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.splash_pct, lvl);
+        let splash_r = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.radius_explosion, lvl);
+        let width = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_width, lvl);
         self.tinker.turret_missiles.push(TurretMissile {
             owner: t.owner,
             pos: tpos,

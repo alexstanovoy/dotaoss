@@ -2,10 +2,6 @@
 //! Decoy (Aghanim's Scepter), Hunter's Boomerang (Aghanim's Shard), Sharpshooter / Release,
 //! and Mistwoods Wayfarer (innate).
 
-use bota_core::heroes::hoodwink::data::{
-    HOODWINK_ACORN_SHOT, HOODWINK_BUSHWHACK, HOODWINK_DECOY, HOODWINK_HUNTERS_BOOMERANG,
-    HOODWINK_MISTWOODS_WAYFARER, HOODWINK_SCURRY, HOODWINK_SHARPSHOOTER,
-};
 use bota_core::{
     Buff, Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, Stat, StatDelta,
     clamp_to_map, isqrt64, kind_def, move_towards, per_tick, rules,
@@ -20,6 +16,10 @@ use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Hit, InstantAttackSpec, Landed, Missed, Purpose, RemovalReason, World, wire_id,
+};
+use bota_core::heroes::hoodwink::data::{
+    HOODWINK_ACORN_SHOT_V, HOODWINK_BUSHWHACK_V, HOODWINK_DECOY_V, HOODWINK_HUNTERS_BOOMERANG_V,
+    HOODWINK_MISTWOODS_WAYFARER_V, HOODWINK_SCURRY_V, HOODWINK_SHARPSHOOTER_V,
 };
 
 const MAX_ACORNS: usize = 32;
@@ -235,13 +235,13 @@ impl World {
                 i += 1;
                 continue;
             };
-            let radius = self.ab_aoe(victim, &HOODWINK_MISTWOODS_WAYFARER, "radius", 0);
+            let radius = self.lv_aoe(victim, &HOODWINK_MISTWOODS_WAYFARER_V.radius, 0);
             let Some(tree) = self.trees.nearest(vpos, rules::units(radius)) else {
                 i += 1;
                 continue;
             };
             let base_chance =
-                self.ab_int(victim, &HOODWINK_MISTWOODS_WAYFARER, "redirect_chance", 0);
+                self.lv_int(victim, &HOODWINK_MISTWOODS_WAYFARER_V.redirect_chance, 0);
             let hero_lvl = i32::from(self.level.get(victim).map_or(1, |l| l.0.max(1)));
             let chance = (base_chance + hero_lvl).clamp(0, 100) as u32;
             roll_idx += 1;
@@ -282,7 +282,7 @@ impl World {
         };
 
         // L25L `+2 Acorn Shot Charges`.
-        let max_charges = self.ab_int(caster, &HOODWINK_ACORN_SHOT, "AbilityCharges", idx);
+        let max_charges = self.lv_int(caster, &HOODWINK_ACORN_SHOT_V.ability_charges, idx);
         let adjust = if max_charges > 0 {
             let max_c = max_charges.clamp(1, i32::from(u8::MAX)) as u8;
             let raw_cd = self.ability_cooldown(caster, Ab::HOODWINK_ACORN_SHOT, (idx + 1) as u8);
@@ -306,10 +306,10 @@ impl World {
         }
 
         let speed = self
-            .ab_int(caster, &HOODWINK_ACORN_SHOT, "projectile_speed", idx)
+            .lv_int(caster, &HOODWINK_ACORN_SHOT_V.projectile_speed, idx)
             .max(1);
         let bounces = self
-            .ab_int(caster, &HOODWINK_ACORN_SHOT, "bounce_count", idx)
+            .lv_int(caster, &HOODWINK_ACORN_SHOT_V.bounce_count, idx)
             .clamp(0, i32::from(u8::MAX)) as u8;
         if self.hoodwink.acorns.len() >= MAX_ACORNS {
             self.hoodwink.acorns.remove(0);
@@ -388,7 +388,7 @@ impl World {
         if acorn.bounces_left == 0 {
             return None;
         }
-        let bounce_r = self.ab_int(acorn.caster, &HOODWINK_ACORN_SHOT, "bounce_range", lvl);
+        let bounce_r = self.lv_int(acorn.caster, &HOODWINK_ACORN_SHOT_V.bounce_range, lvl);
         let mut candidates = self.enemy_area_targets(acorn.caster, impact_pos, bounce_r, true);
         candidates.retain(|&e| Some(e) != hit_unit);
         if candidates.is_empty() {
@@ -407,7 +407,7 @@ impl World {
         let chosen = candidates[rng.below(candidates.len() as u32) as usize];
         let next_dest = self.pos(chosen).unwrap_or(impact_pos);
         let delay = self
-            .ab_ticks(acorn.caster, &HOODWINK_ACORN_SHOT, "bounce_delay", lvl)
+            .lv_ticks(acorn.caster, &HOODWINK_ACORN_SHOT_V.bounce_delay, lvl)
             .clamp(1, u32::from(u8::MAX)) as u8;
         Some(AcornProj {
             caster: acorn.caster,
@@ -425,8 +425,8 @@ impl World {
     }
 
     fn apply_acorn_hit(&mut self, caster: Entity, victim: Entity, lvl: usize) {
-        let bonus = self.ab_int(caster, &HOODWINK_ACORN_SHOT, "acorn_shot_damage", lvl);
-        let pct = self.ab_int(caster, &HOODWINK_ACORN_SHOT, "base_damage_pct", lvl);
+        let bonus = self.lv_int(caster, &HOODWINK_ACORN_SHOT_V.acorn_shot_damage, lvl);
+        let pct = self.lv_int(caster, &HOODWINK_ACORN_SHOT_V.base_damage_pct, lvl);
         let scale_bp = ((i64::from(pct) * i64::from(rules::NOMINAL_BP)) / 100)
             .clamp(0, i64::from(u16::MAX)) as u16;
         let mut spec = InstantAttackSpec::with_procs(caster, victim);
@@ -437,8 +437,8 @@ impl World {
         self.perform_instant_attack(spec);
 
         if !self.is_debuff_immune(victim) {
-            let slow = self.ab_int(caster, &HOODWINK_ACORN_SHOT, "slow", lvl) as i16;
-            let dur = self.ab_ticks(caster, &HOODWINK_ACORN_SHOT, "debuff_duration", lvl);
+            let slow = self.lv_int(caster, &HOODWINK_ACORN_SHOT_V.slow, lvl) as i16;
+            let dur = self.lv_ticks(caster, &HOODWINK_ACORN_SHOT_V.debuff_duration, lvl);
             let slow_mod = Mk::StatMod {
                 effect: Ef::HOODWINK_ACORN_SHOT_SLOW,
                 dispel: CoreDispel::Basic,
@@ -469,9 +469,9 @@ impl World {
             return false;
         };
         let speed = self
-            .ab_int(caster, &HOODWINK_BUSHWHACK, "projectile_speed", idx)
+            .lv_int(caster, &HOODWINK_BUSHWHACK_V.projectile_speed, idx)
             .max(1);
-        let radius = self.ab_int(caster, &HOODWINK_BUSHWHACK, "trap_radius", idx);
+        let radius = self.lv_int(caster, &HOODWINK_BUSHWHACK_V.trap_radius, idx);
         if self.hoodwink.nets.len() >= MAX_NETS {
             self.hoodwink.nets.remove(0);
         }
@@ -527,9 +527,9 @@ impl World {
         let Some(tree_pos) = self.trees.spot(tree) else {
             return;
         };
-        let total_dmg = self.ab_int(caster, &HOODWINK_BUSHWHACK, "total_damage", lvl);
+        let total_dmg = self.lv_int(caster, &HOODWINK_BUSHWHACK_V.total_damage, lvl);
         let base_dur = stun_override
-            .unwrap_or_else(|| self.ab_ticks(caster, &HOODWINK_BUSHWHACK, "debuff_duration", lvl));
+            .unwrap_or_else(|| self.lv_ticks(caster, &HOODWINK_BUSHWHACK_V.debuff_duration, lvl));
         let interval = 9u16; // 0.3s beats
         let beats = (base_dur / u32::from(interval)).max(1) as i32;
         let per_beat = (total_dmg / beats).max(1);
@@ -628,16 +628,17 @@ impl World {
         }
         let idx = lvl.min(3);
         let max_c = self
-            .ab_int(caster, &HOODWINK_SCURRY, "AbilityCharges", idx)
+            .lv_int(caster, &HOODWINK_SCURRY_V.ability_charges, idx)
             .clamp(1, i32::from(u8::MAX)) as u8;
-        let raw_restore = self.ab_ticks(caster, &HOODWINK_SCURRY, "AbilityChargeRestoreTime", idx);
+        let raw_restore =
+            self.lv_ticks(caster, &HOODWINK_SCURRY_V.ability_charge_restore_time, idx);
         let restore = self
             .cooldown_after_rate(caster, raw_restore)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let slot_cd = self.spend_hw_charge(true, caster, max_c, restore)?;
 
-        let ms_pct = self.ab_int(caster, &HOODWINK_SCURRY, "movement_speed_pct", idx) as i16;
-        let dur = self.ab_ticks(caster, &HOODWINK_SCURRY, "duration", idx);
+        let ms_pct = self.lv_int(caster, &HOODWINK_SCURRY_V.movement_speed_pct, idx) as i16;
+        let dur = self.lv_ticks(caster, &HOODWINK_SCURRY_V.duration, idx);
         self.apply_ability_mod(
             caster,
             Mk::StatMod {
@@ -708,13 +709,13 @@ impl World {
         let Some(tr) = self.transform.get(caster).copied() else {
             return false;
         };
-        let dur = self.ab_ticks(caster, &HOODWINK_DECOY, "duration", 0).max(1);
-        let ms = self.ab_int(caster, &HOODWINK_DECOY, "movement_speed", 0) as i16;
-        let radius = self.ab_int(caster, &HOODWINK_DECOY, "decoy_detonate_radius", 0);
+        let dur = self.lv_ticks(caster, &HOODWINK_DECOY_V.duration, 0).max(1);
+        let ms = self.lv_int(caster, &HOODWINK_DECOY_V.movement_speed, 0) as i16;
+        let radius = self.lv_int(caster, &HOODWINK_DECOY_V.decoy_detonate_radius, 0);
         let stun_ticks = self
-            .ab_ticks(caster, &HOODWINK_DECOY, "decoy_stun_duration", 0)
+            .lv_ticks(caster, &HOODWINK_DECOY_V.decoy_stun_duration, 0)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let taken_pct = self.ab_int(caster, &HOODWINK_DECOY, "images_take_damage_percent", 0);
+        let taken_pct = self.lv_int(caster, &HOODWINK_DECOY_V.images_take_damage_percent, 0);
         let taken_bp = ((i64::from(taken_pct) * i64::from(rules::NOMINAL_BP)) / 100) as i32;
 
         self.apply_ability_mod(
@@ -828,21 +829,21 @@ impl World {
             return false;
         };
         let speed = self
-            .ab_int(caster, &HOODWINK_HUNTERS_BOOMERANG, "speed", 0)
+            .lv_int(caster, &HOODWINK_HUNTERS_BOOMERANG_V.speed, 0)
             .max(1);
-        let radius = self.ab_int(caster, &HOODWINK_HUNTERS_BOOMERANG, "radius", 0);
-        let damage = self.ab_int(caster, &HOODWINK_HUNTERS_BOOMERANG, "damage", 0);
-        let slow_pct = self.ab_int(caster, &HOODWINK_HUNTERS_BOOMERANG, "slow_pct", 0) as i16;
-        let spell_amp = self.ab_int(caster, &HOODWINK_HUNTERS_BOOMERANG, "spell_amp", 0) as i16;
+        let radius = self.lv_int(caster, &HOODWINK_HUNTERS_BOOMERANG_V.radius, 0);
+        let damage = self.lv_int(caster, &HOODWINK_HUNTERS_BOOMERANG_V.damage, 0);
+        let slow_pct = self.lv_int(caster, &HOODWINK_HUNTERS_BOOMERANG_V.slow_pct, 0) as i16;
+        let spell_amp = self.lv_int(caster, &HOODWINK_HUNTERS_BOOMERANG_V.spell_amp, 0) as i16;
         let mark_ticks = self
-            .ab_ticks(caster, &HOODWINK_HUNTERS_BOOMERANG, "mark_duration", 0)
+            .lv_ticks(caster, &HOODWINK_HUNTERS_BOOMERANG_V.mark_duration, 0)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let spread = self.ab_aoe(caster, &HOODWINK_HUNTERS_BOOMERANG, "spread", 0);
+        let spread = self.lv_aoe(caster, &HOODWINK_HUNTERS_BOOMERANG_V.spread, 0);
         let min_t = self
-            .ab_ticks(caster, &HOODWINK_HUNTERS_BOOMERANG, "min_throw_duration", 0)
+            .lv_ticks(caster, &HOODWINK_HUNTERS_BOOMERANG_V.min_throw_duration, 0)
             .max(1);
         let max_t = self
-            .ab_ticks(caster, &HOODWINK_HUNTERS_BOOMERANG, "max_throw_duration", 0)
+            .lv_ticks(caster, &HOODWINK_HUNTERS_BOOMERANG_V.max_throw_duration, 0)
             .max(min_t);
         let dist = dist_units(from, to);
         let raw_t =
@@ -1023,10 +1024,10 @@ impl World {
             .map_or(Angle::default(), |t| t.facing);
         let (dx, dy, _) = unit_dir_milli(from, to, fallback);
         let max_charge = self
-            .ab_ticks(caster, &HOODWINK_SHARPSHOOTER, "max_charge_time", idx)
+            .lv_ticks(caster, &HOODWINK_SHARPSHOOTER_V.max_charge_time, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let misfire = self
-            .ab_ticks(caster, &HOODWINK_SHARPSHOOTER, "misfire_time", idx)
+            .lv_ticks(caster, &HOODWINK_SHARPSHOOTER_V.misfire_time, idx)
             .clamp(u32::from(max_charge), u32::from(u16::MAX)) as u16;
 
         if self.hoodwink.sharpshooters.len() >= MAX_SHARPSHOOTERS {
@@ -1089,30 +1090,29 @@ impl World {
             .saturating_sub(charge.started_tick)
             .min(u32::from(charge.max_charge_ticks));
         let base_power_milli = self
-            .ab_val(charge.caster, &HOODWINK_SHARPSHOOTER, "base_power", lvl)
+            .lv(charge.caster, &HOODWINK_SHARPSHOOTER_V.base_power, lvl)
             .0
             .clamp(0, 1000);
         let power_milli = base_power_milli
             + ((1000 - base_power_milli) * elapsed as i32
                 / i32::from(charge.max_charge_ticks.max(1)));
-        let max_dmg = self.ab_int(charge.caster, &HOODWINK_SHARPSHOOTER, "max_damage", lvl);
+        let max_dmg = self.lv_int(charge.caster, &HOODWINK_SHARPSHOOTER_V.max_damage, lvl);
         let damage = (i64::from(max_dmg) * i64::from(power_milli) / 1000).max(1) as i32;
-        let max_debuff = self.ab_ticks(
+        let max_debuff = self.lv_ticks(
             charge.caster,
-            &HOODWINK_SHARPSHOOTER,
-            "max_slow_debuff_duration",
+            &HOODWINK_SHARPSHOOTER_V.max_slow_debuff_duration,
             lvl,
         );
         let debuff_ticks = ((i64::from(max_debuff) * i64::from(power_milli)) / 1000)
             .clamp(1, i64::from(u16::MAX)) as u16;
         let speed = self
-            .ab_int(charge.caster, &HOODWINK_SHARPSHOOTER, "arrow_speed", lvl)
+            .lv_int(charge.caster, &HOODWINK_SHARPSHOOTER_V.arrow_speed, lvl)
             .max(1);
-        let width = self.ab_aoe(charge.caster, &HOODWINK_SHARPSHOOTER, "arrow_width", lvl);
-        let range = self.ab_int(charge.caster, &HOODWINK_SHARPSHOOTER, "arrow_range", lvl);
-        let vision = self.ab_aoe(charge.caster, &HOODWINK_SHARPSHOOTER, "arrow_vision", lvl);
+        let width = self.lv_aoe(charge.caster, &HOODWINK_SHARPSHOOTER_V.arrow_width, lvl);
+        let range = self.lv_int(charge.caster, &HOODWINK_SHARPSHOOTER_V.arrow_range, lvl);
+        let vision = self.lv_aoe(charge.caster, &HOODWINK_SHARPSHOOTER_V.arrow_vision, lvl);
         let slow_pct =
-            self.ab_int(charge.caster, &HOODWINK_SHARPSHOOTER, "slow_move_pct", lvl) as i16;
+            self.lv_int(charge.caster, &HOODWINK_SHARPSHOOTER_V.slow_move_pct, lvl) as i16;
 
         if self.hoodwink.bolts.len() >= MAX_BOLTS {
             self.hoodwink.bolts.remove(0);
@@ -1139,19 +1139,10 @@ impl World {
     fn recoil_from_sharpshooter(&mut self, charge: SharpshooterCharge, from: Vec2, lvl: usize) {
         // Backward recoil.
         if self.alive(charge.caster) && !self.rooted(charge.caster) {
-            let recoil_dist = self.ab_int(
-                charge.caster,
-                &HOODWINK_SHARPSHOOTER,
-                "recoil_distance",
-                lvl,
-            );
+            let recoil_dist =
+                self.lv_int(charge.caster, &HOODWINK_SHARPSHOOTER_V.recoil_distance, lvl);
             let recoil_ticks = self
-                .ab_ticks(
-                    charge.caster,
-                    &HOODWINK_SHARPSHOOTER,
-                    "recoil_duration",
-                    lvl,
-                )
+                .lv_ticks(charge.caster, &HOODWINK_SHARPSHOOTER_V.recoil_duration, lvl)
                 .clamp(1, u32::from(u16::MAX)) as u16;
             let raw_dist = i64::from(rules::units(recoil_dist).raw);
             let dest = clamp_to_map(Vec2 {
@@ -1354,10 +1345,9 @@ impl World {
             let unit = self.hoodwink.scurry_charges[i].unit;
             let lvl = self.carried_level(unit, Ab::HOODWINK_SCURRY);
             let max_c = if lvl > 0 {
-                self.ab_int(
+                self.lv_int(
                     unit,
-                    &HOODWINK_SCURRY,
-                    "AbilityCharges",
+                    &HOODWINK_SCURRY_V.ability_charges,
                     usize::from(lvl - 1),
                 )
                 .clamp(0, i32::from(u8::MAX)) as u8
@@ -1373,10 +1363,9 @@ impl World {
                 if entry.restore_ticks == 0 {
                     entry.charges += 1;
                     if entry.charges < max_c {
-                        let raw = self.ab_ticks(
+                        let raw = self.lv_ticks(
                             unit,
-                            &HOODWINK_SCURRY,
-                            "AbilityChargeRestoreTime",
+                            &HOODWINK_SCURRY_V.ability_charge_restore_time,
                             usize::from(lvl - 1),
                         );
                         self.hoodwink.scurry_charges[i].restore_ticks =
@@ -1390,10 +1379,9 @@ impl World {
             let unit = self.hoodwink.acorn_charges[i].unit;
             let lvl = self.carried_level(unit, Ab::HOODWINK_ACORN_SHOT);
             let max_c = if lvl > 0 {
-                self.ab_int(
+                self.lv_int(
                     unit,
-                    &HOODWINK_ACORN_SHOT,
-                    "AbilityCharges",
+                    &HOODWINK_ACORN_SHOT_V.ability_charges,
                     usize::from(lvl - 1),
                 )
                 .clamp(0, i32::from(u8::MAX)) as u8
@@ -1428,10 +1416,9 @@ impl World {
         }
         for charge in &self.hoodwink.sharpshooters {
             let lvl = usize::from(charge.level);
-            if self.ab_int(
+            if self.lv_int(
                 charge.caster,
-                &HOODWINK_SHARPSHOOTER,
-                "vision_along_indicator",
+                &HOODWINK_SHARPSHOOTER_V.vision_along_indicator,
                 lvl,
             ) > 0
                 && let (Some(team), Some(from)) = (
@@ -1439,11 +1426,10 @@ impl World {
                     self.pos(charge.caster),
                 )
             {
-                let vis = self.ab_aoe(charge.caster, &HOODWINK_SHARPSHOOTER, "arrow_vision", lvl)
-                    + self.ab_int(
+                let vis = self.lv_aoe(charge.caster, &HOODWINK_SHARPSHOOTER_V.arrow_vision, lvl)
+                    + self.lv_int(
                         charge.caster,
-                        &HOODWINK_SHARPSHOOTER,
-                        "vision_radius_buffer",
+                        &HOODWINK_SHARPSHOOTER_V.vision_radius_buffer,
                         lvl,
                     );
                 let step_raw = i64::from(rules::units(600).raw);
@@ -1501,10 +1487,9 @@ impl World {
     pub(crate) fn refresh_hoodwink_charges(&mut self, unit: Entity) {
         let sc_lvl = self.carried_level(unit, Ab::HOODWINK_SCURRY);
         let sc_max = if sc_lvl > 0 {
-            self.ab_int(
+            self.lv_int(
                 unit,
-                &HOODWINK_SCURRY,
-                "AbilityCharges",
+                &HOODWINK_SCURRY_V.ability_charges,
                 usize::from(sc_lvl - 1),
             )
             .clamp(0, i32::from(u8::MAX)) as u8
@@ -1519,10 +1504,9 @@ impl World {
         }
         let ac_lvl = self.carried_level(unit, Ab::HOODWINK_ACORN_SHOT);
         let ac_max = if ac_lvl > 0 {
-            self.ab_int(
+            self.lv_int(
                 unit,
-                &HOODWINK_ACORN_SHOT,
-                "AbilityCharges",
+                &HOODWINK_ACORN_SHOT_V.ability_charges,
                 usize::from(ac_lvl - 1),
             )
             .clamp(0, i32::from(u8::MAX)) as u8

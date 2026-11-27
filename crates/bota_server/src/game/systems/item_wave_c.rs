@@ -8,6 +8,7 @@ use bota_proto::{DamageKind, EffectId, Fixed, Inflictor, ItemId, Target, Team, V
 use crate::engine::{Fnv, StateHash};
 use crate::game::systems::applied::cooldown_after;
 use crate::game::{Dispel, DispelPower, Entity, Modifier, Push, PushPhase, World, wire_id};
+use bota_core::heroes::antimage::data::ANTIMAGE_COUNTERSPELL_V as CS_V;
 
 /// Tree-felling radius along a forced-movement path (Force Staff, Hurricane Pike, Harpoon).
 const FORCE_TREE_RADIUS: i32 = 100;
@@ -1150,12 +1151,7 @@ impl World {
                     .max(1)
                     - 1,
             );
-            self.ab_int(
-                on,
-                bota_core::heroes::antimage::D_CS,
-                "reflected_debuff_duration_pct",
-                cs_lvl,
-            ) as i16
+            self.lv_int(on, &CS_V.reflected_debuff_duration_pct, cs_lvl) as i16
         } else {
             0
         };

@@ -5,9 +5,6 @@
 //! - Innate — Special Delivery (`marci_special_delivery`)
 //! - R — Unleash (`marci_unleash`)
 
-use bota_core::heroes::marci::data::{
-    MARCI_BODYGUARD, MARCI_COMPANION_RUN, MARCI_GRAPPLE, MARCI_UNLEASH,
-};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64,
     move_towards, point_ahead, point_along, rules as r,
@@ -21,6 +18,9 @@ use crate::engine::{Specimen, StateHash};
 use crate::game::{
     Dispel, DispelPower, Entity, Errand, InstantAttackSpec, Landed, Landing, Push, PushPhase,
     RemovalReason, World,
+};
+use bota_core::heroes::marci::data::{
+    MARCI_BODYGUARD_V, MARCI_COMPANION_RUN_V, MARCI_GRAPPLE_V, MARCI_UNLEASH_V,
 };
 
 const MAX_MARCI_RECORDS: usize = 16;
@@ -156,9 +156,9 @@ impl World {
         if self.foes(marci, uc.target) && self.is_debuff_immune(uc.target) {
             return true;
         }
-        let d = &MARCI_GRAPPLE;
-        let dist = self.ab_int(marci, d, "throw_distance_behind", lvl).max(0);
-        let duration = self.ab_ticks(marci, d, "air_duration", lvl).max(1);
+        let d = &MARCI_GRAPPLE_V;
+        let dist = self.lv_int(marci, &d.throw_distance_behind, lvl).max(0);
+        let duration = self.lv_ticks(marci, &d.air_duration, lvl).max(1);
         let aim = self.dispose_landing_pos(marci, uc.from, uc.to, dist);
         let mut push = self.marci_arc(marci, Ab::MARCI_DISPOSE, uc.to, aim, duration, Some(lvl));
         push.effect = Some(Ef::MARCI_DISPOSE_MOTION);
@@ -181,7 +181,7 @@ impl World {
         {
             return true;
         }
-        let max_jump = r::units(self.ab_int(marci, &MARCI_COMPANION_RUN, "max_jump_distance", lvl));
+        let max_jump = r::units(self.lv_int(marci, &MARCI_COMPANION_RUN_V.max_jump_distance, lvl));
         let aim = match target {
             Target::VectorUnit { end, .. } => move_towards(uc.to, clamp_to_map(end), max_jump),
             _ if uc.from == uc.to => point_ahead(uc.to, self.facing_of(marci), max_jump),
@@ -197,7 +197,7 @@ impl World {
                 inflictor: Inflictor::Ability(Ab::MARCI_REBOUND),
                 team: uc.side,
                 aim: uc.to,
-                speed: r::units(self.ab_int(marci, &MARCI_COMPANION_RUN, "move_speed", lvl)),
+                speed: r::units(self.lv_int(marci, &MARCI_COMPANION_RUN_V.move_speed, lvl)),
                 clear: uc.from,
                 effect: None,
                 stuns: true,
@@ -262,7 +262,7 @@ impl World {
             unreachable!();
         };
         let lvl = usize::from(level);
-        let abort = self.ab_int(marci, &MARCI_COMPANION_RUN, "target_abort_distance", lvl);
+        let abort = self.lv_int(marci, &MARCI_COMPANION_RUN_V.target_abort_distance, lvl);
         let Some(to) = self.pos(anchor).filter(|&to| {
             self.alive(anchor)
                 && self
@@ -309,11 +309,11 @@ impl World {
     }
 
     fn rebound_lob_ticks(&self, marci: Entity, offset: Vec2, lvl: usize) -> u32 {
-        let d = &MARCI_COMPANION_RUN;
+        let d = &MARCI_COMPANION_RUN_V;
         let dist = isqrt64(offset.distance_squared(Vec2::ZERO));
-        let max_dist = i64::from(r::units(self.ab_int(marci, d, "max_jump_distance", lvl)).raw);
-        let min = self.ab_ticks(marci, d, "min_lob_travel_time", lvl).max(1);
-        let max = self.ab_ticks(marci, d, "max_lob_travel_time", lvl).max(min);
+        let max_dist = i64::from(r::units(self.lv_int(marci, &d.max_jump_distance, lvl)).raw);
+        let min = self.lv_ticks(marci, &d.min_lob_travel_time, lvl).max(1);
+        let max = self.lv_ticks(marci, &d.max_lob_travel_time, lvl).max(min);
         min + (i64::from(max - min) * dist.min(max_dist) / max_dist.max(1)) as u32
     }
 
@@ -329,11 +329,11 @@ impl World {
         else {
             return false;
         };
-        let d = &MARCI_BODYGUARD;
-        let dur = self.ab_ticks(marci, d, "bodyguard_duration", lvl);
-        let bonus_dmg = self.ab_int(marci, d, "bonus_damage", lvl);
-        let share_pct = self.ab_int(marci, d, "max_partner_penalty", lvl);
-        if self.ab_int(marci, d, "strong_dispel", lvl) > 0 {
+        let d = &MARCI_BODYGUARD_V;
+        let dur = self.lv_ticks(marci, &d.bodyguard_duration, lvl);
+        let bonus_dmg = self.lv_int(marci, &d.bonus_damage, lvl);
+        let share_pct = self.lv_int(marci, &d.max_partner_penalty, lvl);
+        if self.lv_int(marci, &d.strong_dispel, lvl) > 0 {
             self.dispel(uc.target, Dispel::Debuffs, DispelPower::Strong);
             self.dispel(marci, Dispel::Debuffs, DispelPower::Strong);
         }
@@ -368,14 +368,14 @@ impl World {
         if self.marci.barriers.len() == MAX_MARCI_RECORDS {
             self.remove_bodyguard_barrier(0);
         }
-        let d = &MARCI_BODYGUARD;
-        let capacity = self.ab_int(caster, d, "shared_barrier", lvl) * 100;
+        let d = &MARCI_BODYGUARD_V;
+        let capacity = self.lv_int(caster, &d.shared_barrier, lvl) * 100;
         self.marci.barriers.push(BodyguardBarrier {
             caster,
             ally,
             remaining: capacity,
             capacity,
-            replenish_pct: self.ab_int(caster, d, "shared_barrier_replenish_amount", lvl),
+            replenish_pct: self.lv_int(caster, &d.shared_barrier_replenish_amount, lvl),
         });
         for on in [caster, ally] {
             self.apply_ability_mod(
@@ -440,11 +440,11 @@ impl World {
         if !self.alive(marci) {
             return false;
         }
-        let d = &MARCI_UNLEASH;
-        let dur = self.ab_ticks(marci, d, "duration", lvl);
-        let bonus_ms = self.ab_int(marci, d, "bonus_movespeed", lvl);
-        let charges = self.ab_int(marci, d, "charges_per_flurry", lvl).max(1) as u8;
-        if self.ab_int(marci, d, "dispel", lvl) > 0 {
+        let d = &MARCI_UNLEASH_V;
+        let dur = self.lv_ticks(marci, &d.duration, lvl);
+        let bonus_ms = self.lv_int(marci, &d.bonus_movespeed, lvl);
+        let charges = self.lv_int(marci, &d.charges_per_flurry, lvl).max(1) as u8;
+        if self.lv_int(marci, &d.dispel, lvl) > 0 {
             self.dispel(marci, Dispel::Debuffs, DispelPower::Basic);
         }
         let unleash_mod = Mk::StatMod {
@@ -485,7 +485,7 @@ impl World {
     }
 
     fn apply_unleash_flurry(&mut self, unit: Entity, level: usize, duration: u32) {
-        let speed = self.ab_int(unit, &MARCI_UNLEASH, "flurry_bonus_attack_speed", level);
+        let speed = self.lv_int(unit, &MARCI_UNLEASH_V.flurry_bonus_attack_speed, level);
         let flurry = Mk::StatMod {
             effect: Ef::MARCI_UNLEASH_FLURRY,
             dispel: CoreDispel::No,
@@ -501,13 +501,13 @@ impl World {
     }
 
     fn emit_unleash_pulse(&mut self, marci: Entity, lvl: usize, center: Vec2) {
-        let d = &MARCI_UNLEASH;
-        let radius = self.ab_int(marci, d, "pulse_radius", lvl);
-        let dmg = self.ab_int(marci, d, "pulse_damage", lvl);
-        let debuff_dur = self.ab_ticks(marci, d, "pulse_debuff_duration", lvl);
-        let ms_slow = self.ab_int(marci, d, "pulse_move_slow_pct", lvl).abs();
-        let as_slow = self.ab_int(marci, d, "pulse_attack_slow_pct", lvl).abs();
-        let silence_dur = self.ab_ticks(marci, d, "pulse_silence_duration", lvl);
+        let d = &MARCI_UNLEASH_V;
+        let radius = self.lv_int(marci, &d.pulse_radius, lvl);
+        let dmg = self.lv_int(marci, &d.pulse_damage, lvl);
+        let debuff_dur = self.lv_ticks(marci, &d.pulse_debuff_duration, lvl);
+        let ms_slow = self.lv_int(marci, &d.pulse_move_slow_pct, lvl).abs();
+        let as_slow = self.lv_int(marci, &d.pulse_attack_slow_pct, lvl).abs();
+        let silence_dur = self.lv_ticks(marci, &d.pulse_silence_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(marci), Dk::Magical);
         let slow_mod = Mk::StatMod {
             effect: Ef::MARCI_UNLEASH_PULSE_DEBUFF,
@@ -545,7 +545,7 @@ impl World {
 
     fn start_unleash_flurry_cd(&mut self, unit: Entity, lvl: usize) -> u32 {
         let cd_ticks = self
-            .ab_ticks(unit, &MARCI_UNLEASH, "time_between_flurries", lvl)
+            .lv_ticks(unit, &MARCI_UNLEASH_V.time_between_flurries, lvl)
             .max(1);
         let cd_until = self.tick.saturating_add(cd_ticks);
         self.remove_modifiers_where(unit, RemovalReason::Replaced, |h| {
@@ -599,17 +599,19 @@ impl World {
             return;
         };
         let level = usize::from(data.level);
-        let d = if ability == Ab::MARCI_DISPOSE {
-            &MARCI_GRAPPLE
+        let (radius, damage, duration) = if ability == Ab::MARCI_DISPOSE {
+            let d = &MARCI_GRAPPLE_V;
+            (&d.landing_radius, &d.impact_damage, &d.debuff_duration)
         } else {
-            &MARCI_COMPANION_RUN
+            let d = &MARCI_COMPANION_RUN_V;
+            (&d.landing_radius, &d.impact_damage, &d.debuff_duration)
         };
-        let radius = self.ab_int(push.source, d, "landing_radius", level);
-        let damage = self.ab_int(push.source, d, "impact_damage", level);
-        let duration = self.ab_ticks(push.source, d, "debuff_duration", level);
+        let radius = self.lv_int(push.source, radius, level);
+        let damage = self.lv_int(push.source, damage, level);
+        let duration = self.lv_ticks(push.source, duration, level);
         let effect = if ability == Ab::MARCI_DISPOSE {
             let slow = self
-                .ab_int(push.source, d, "movement_slow_pct", level)
+                .lv_int(push.source, &MARCI_GRAPPLE_V.movement_slow_pct, level)
                 .abs();
             Mk::StatMod {
                 effect: Ef::MARCI_DISPOSE_SLOW,
@@ -646,9 +648,9 @@ impl World {
     }
 
     fn grant_rebound_speed(&mut self, caster: Entity, anchor: Entity, lvl: usize) {
-        let d = &MARCI_COMPANION_RUN;
-        let buff_dur = self.ab_ticks(caster, d, "ally_buff_duration", lvl);
-        let ms_pct = self.ab_int(caster, d, "ally_movespeed_pct", lvl);
+        let d = &MARCI_COMPANION_RUN_V;
+        let buff_dur = self.lv_ticks(caster, &d.ally_buff_duration, lvl);
+        let ms_pct = self.lv_int(caster, &d.ally_movespeed_pct, lvl);
         let ms_mod = Mk::StatMod {
             effect: Ef::MARCI_REBOUND_SPEED,
             dispel: CoreDispel::Basic,
@@ -703,8 +705,7 @@ impl World {
             return false;
         }
         let level = usize::from(state.level);
-        let max_charges =
-            self.ab_int(state.unit, &MARCI_UNLEASH, "charges_per_flurry", level) as u8;
+        let max_charges = self.lv_int(state.unit, &MARCI_UNLEASH_V.charges_per_flurry, level) as u8;
         if state.cd_until != 0 {
             if self.tick >= state.cd_until {
                 state.cd_until = 0;
@@ -713,8 +714,7 @@ impl World {
                 self.apply_unleash_flurry(state.unit, level, remaining);
             }
         } else if state.charges_left < max_charges {
-            let window =
-                self.ab_ticks(state.unit, &MARCI_UNLEASH, "max_time_window_per_hit", level);
+            let window = self.lv_ticks(state.unit, &MARCI_UNLEASH_V.max_time_window_per_hit, level);
             if self.tick >= state.last_hit_tick.saturating_add(window) {
                 state.charges_left = 0;
                 state.cd_until = self.start_unleash_flurry_cd(state.unit, level);
@@ -754,10 +754,10 @@ impl World {
             return;
         }
         let lvl = usize::from(st.level);
-        let d = &MARCI_UNLEASH;
-        let debuff_dur = self.ab_ticks(by, d, "pulse_debuff_duration", lvl);
-        let ms_slow = self.ab_int(by, d, "pulse_move_slow_pct", lvl).abs();
-        let as_slow = self.ab_int(by, d, "pulse_attack_slow_pct", lvl).abs();
+        let d = &MARCI_UNLEASH_V;
+        let debuff_dur = self.lv_ticks(by, &d.pulse_debuff_duration, lvl);
+        let ms_slow = self.lv_int(by, &d.pulse_move_slow_pct, lvl).abs();
+        let as_slow = self.lv_int(by, &d.pulse_attack_slow_pct, lvl).abs();
         if self.alive(on) && self.foes(by, on) {
             let slow_mod = Mk::StatMod {
                 effect: Ef::MARCI_UNLEASH_PULSE_DEBUFF,
@@ -814,14 +814,14 @@ impl World {
         else {
             return;
         };
-        let buf = self.ab_int(marci, &MARCI_BODYGUARD, "bodyguard_attack_range_buffer", 0);
+        let buf = self.lv_int(marci, &MARCI_BODYGUARD_V.bodyguard_attack_range_buffer, 0);
         let reach = st.attack_range.to_int() + buf;
         let dist = (isqrt64(mp.distance_squared(ap)) >> Fixed::FRAC_BITS) as i32;
         if dist > reach {
             return;
         }
         let cd_ticks = self
-            .ab_ticks(marci, &MARCI_BODYGUARD, "counter_cooldown", 0)
+            .lv_ticks(marci, &MARCI_BODYGUARD_V.counter_cooldown, 0)
             .max(1);
         self.marci.bodyguard_cds.retain(|c| c.unit != marci);
         if self.marci.bodyguard_cds.len() >= MAX_MARCI_RECORDS {
@@ -865,7 +865,7 @@ impl World {
         else {
             return;
         };
-        let extend = self.ab_ticks(killer, &MARCI_UNLEASH, "extend_duration", lvl);
+        let extend = self.lv_ticks(killer, &MARCI_UNLEASH_V.extend_duration, lvl);
         if extend == 0 {
             return;
         }

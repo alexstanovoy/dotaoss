@@ -2,12 +2,9 @@
 //! Shadow Poison (+ Release), Demonic Cleanse (Aghanim's Shard),
 //! Demonic Purge, and Menace innate.
 
-use bota_core::heroes::shadow_demon::data::{
-    SHADOW_DEMON_DEMONIC_CLEANSE, SHADOW_DEMON_DEMONIC_PURGE, SHADOW_DEMON_DISRUPTION,
-    SHADOW_DEMON_DISSEMINATE, SHADOW_DEMON_MENACE, SHADOW_DEMON_SHADOW_POISON,
-};
+use bota_core::heroes::shadow_demon::data::SHADOW_DEMON_SHADOW_POISON;
 use bota_core::{
-    Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, per_tick, rules,
+    Dispel as CoreDispel, ItemPotency, Lv, ModFlags, ModifierKind as Mk, StatDelta, per_tick, rules,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
@@ -17,6 +14,10 @@ use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Dispel, DispelPower, Landed, LinearWave, Modifier, RemovalReason, World,
+};
+use bota_core::heroes::shadow_demon::data::{
+    SHADOW_DEMON_DEMONIC_CLEANSE_V, SHADOW_DEMON_DEMONIC_PURGE_V, SHADOW_DEMON_DISRUPTION_V,
+    SHADOW_DEMON_DISSEMINATE_V, SHADOW_DEMON_MENACE_V, SHADOW_DEMON_SHADOW_POISON_V,
 };
 
 /// Bounded DoS cap on concurrent Disruption banishments.
@@ -205,11 +206,9 @@ impl World {
         ) {
             return;
         }
-        let raw = self.ab_val(by, &SHADOW_DEMON_MENACE, "stack", 0);
+        let raw = self.lv(by, &SHADOW_DEMON_MENACE_V.stack, 0);
         let basis_points = raw.0 / 10;
-        let dur = self
-            .ab_ticks(by, &SHADOW_DEMON_MENACE, "duration", 0)
-            .max(1);
+        let dur = self.lv_ticks(by, &SHADOW_DEMON_MENACE_V.duration, 0).max(1);
         self.add_modifier_stacks(
             on,
             Some(by),
@@ -293,7 +292,7 @@ impl World {
             delta: StatDelta::ZERO,
             flags: ModFlags::STUNNED.and(ModFlags::PHASED),
         };
-        let duration = self.ab_ticks(caster, &SHADOW_DEMON_DISRUPTION, "disruption_duration", idx);
+        let duration = self.lv_ticks(caster, &SHADOW_DEMON_DISRUPTION_V.disruption_duration, idx);
         let modifier = Modifier::new(
             kind,
             Some(caster),
@@ -340,15 +339,15 @@ impl World {
         if self.wtf {
             return Some(CooldownAdjust::None);
         }
-        let data = &SHADOW_DEMON_DISRUPTION;
-        let max_charges = self.ab_int(caster, data, "AbilityCharges", idx);
+        let data = &SHADOW_DEMON_DISRUPTION_V;
+        let max_charges = self.lv_int(caster, &data.ability_charges, idx);
         if max_charges > 0 {
             let max_c = max_charges.clamp(1, i32::from(u8::MAX)) as u8;
-            let raw_restore = self.ab_ticks(caster, data, "AbilityChargeRestoreTime", idx);
+            let raw_restore = self.lv_ticks(caster, &data.ability_charge_restore_time, idx);
             let restore = self
                 .cooldown_after_rate(caster, raw_restore)
                 .clamp(1, u32::from(u16::MAX)) as u16;
-            let raw_cd = self.ab_ticks(caster, data, "AbilityCooldown", idx);
+            let raw_cd = self.lv_ticks(caster, &data.ability_cooldown, idx);
             let cast_cd = self.cooldown_after_rate(caster, raw_cd);
             let slot_cd = spend_charge(
                 &mut self.shadow_demon.disruption_charges,
@@ -385,7 +384,7 @@ impl World {
             self.remove_disseminate(old, RemovalReason::Replaced);
         }
         let idx = level.min(3);
-        let data = &SHADOW_DEMON_DISSEMINATE;
+        let data = &SHADOW_DEMON_DISSEMINATE_V;
         self.apply_ability_mod(
             on,
             Mk::StatMod {
@@ -397,13 +396,13 @@ impl World {
             },
             Some(caster),
             Ab::DISSEMINATE,
-            Some(self.ab_ticks(caster, data, "duration", idx)),
+            Some(self.lv_ticks(caster, &data.duration, idx)),
         );
         self.shadow_demon.disseminates.push(DisseminateLink {
             caster,
             target: on,
-            reflect_pct: self.ab_int(caster, data, "damage_reflection_pct", idx),
-            radius: self.ab_int(caster, data, "radius", idx),
+            reflect_pct: self.lv_int(caster, &data.damage_reflection_pct, idx),
+            radius: self.lv_int(caster, &data.radius, idx),
         });
         true
     }
@@ -471,7 +470,7 @@ impl World {
         let idx = level.min(3);
         let data = &SHADOW_DEMON_SHADOW_POISON;
         let distance = rules::units(data.cast_range[0]);
-        let radius = self.ab_int(caster, data, "radius", idx);
+        let radius = self.lv_int(caster, &SHADOW_DEMON_SHADOW_POISON_V.radius, idx);
         let facing = self
             .transform
             .get(caster)
@@ -487,12 +486,16 @@ impl World {
                 x: Fixed::from_ratio(x, 1000),
                 y: Fixed::from_ratio(y, 1000),
             },
-            speed_per_tick: per_tick(rules::units(self.ab_int(caster, data, "speed", idx))),
+            speed_per_tick: per_tick(rules::units(self.lv_int(
+                caster,
+                &SHADOW_DEMON_SHADOW_POISON_V.speed,
+                idx,
+            ))),
             distance_left: distance,
             total_distance: distance,
             start_radius: radius,
             end_radius: radius,
-            damage: self.ab_int(caster, data, "hit_damage", idx),
+            damage: self.lv_int(caster, &SHADOW_DEMON_SHADOW_POISON_V.hit_damage, idx),
             damage_kind: Dk::Magical,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             pierces_bkb: false,
@@ -501,7 +504,7 @@ impl World {
             stun_ticks: 0,
             hit: Vec::new(),
             shadow_poison_level: Some(idx as u8),
-            vision_radius: self.ab_aoe(caster, data, "vision_radius", idx),
+            vision_radius: self.lv_aoe(caster, &SHADOW_DEMON_SHADOW_POISON_V.vision_radius, idx),
         });
         true
     }
@@ -530,8 +533,8 @@ impl World {
         level: usize,
     ) {
         let idx = level.min(3);
-        let data = &SHADOW_DEMON_SHADOW_POISON;
-        let duration = self.ab_ticks(caster, data, "AbilityDuration", idx);
+        let data = &SHADOW_DEMON_SHADOW_POISON_V;
+        let duration = self.lv_ticks(caster, &data.ability_duration, idx);
         let stacks = self.add_modifier_stacks(
             victim,
             Some(caster),
@@ -547,10 +550,10 @@ impl World {
             caster,
             victim,
             stacks: stacks as u8,
-            stack_damage: self.ab_int(caster, data, "stack_damage", idx),
-            bonus_stack_damage: self.ab_int(caster, data, "bonus_stack_damage", idx),
+            stack_damage: self.lv_int(caster, &data.stack_damage, idx),
+            bonus_stack_damage: self.lv_int(caster, &data.bonus_stack_damage, idx),
             max_multiply_stacks: self
-                .ab_int(caster, data, "max_multiply_stacks", idx)
+                .lv_int(caster, &data.max_multiply_stacks, idx)
                 .clamp(1, 10) as u8,
         };
         if let Some(existing) = self
@@ -620,15 +623,15 @@ impl World {
             return None;
         }
         let adjust = self.spend_purge_or_cleanse_charge(caster)?;
-        let data = &SHADOW_DEMON_DEMONIC_CLEANSE;
-        let duration = self.ab_ticks(caster, data, "AbilityDuration", 0) as u16;
+        let data = &SHADOW_DEMON_DEMONIC_CLEANSE_V;
+        let duration = self.lv_ticks(caster, &data.ability_duration, 0) as u16;
         self.start_demonic_purge(DemonicPurgeEntry {
             caster,
             target: on,
             is_cleanse: true,
             total_ticks: duration,
             ticks_left: duration,
-            end_amount: self.ab_int(caster, data, "purge_damage", 0),
+            end_amount: self.lv_int(caster, &data.purge_damage, 0),
             max_slow: 0,
             min_slow: 0,
             applies_break: false,
@@ -655,20 +658,20 @@ impl World {
             self.spend_purge_or_cleanse_charge(caster)?
         };
         let idx = level.min(2);
-        let data = &SHADOW_DEMON_DEMONIC_PURGE;
+        let data = &SHADOW_DEMON_DEMONIC_PURGE_V;
         let mut purge = DemonicPurgeEntry {
             caster,
             target: on,
             is_cleanse: false,
             total_ticks: 0,
             ticks_left: 0,
-            end_amount: self.ab_int(caster, data, "purge_damage", idx),
-            max_slow: self.ab_int(caster, data, "max_slow", idx) as i16,
-            min_slow: self.ab_int(caster, data, "min_slow", idx) as i16,
+            end_amount: self.lv_int(caster, &data.purge_damage, idx),
+            max_slow: self.lv_int(caster, &data.max_slow, idx) as i16,
+            min_slow: self.lv_int(caster, &data.min_slow, idx) as i16,
             applies_break: self.has_scepter(caster),
-            apply_poison: self.ab_int(caster, data, "apply_poison_stacks", idx) > 0,
+            apply_poison: self.lv_int(caster, &data.apply_poison_stacks, idx) > 0,
         };
-        let duration = self.ab_ticks(caster, data, "AbilityDuration", idx);
+        let duration = self.lv_ticks(caster, &data.ability_duration, idx);
         let amp = self.stats.get(caster).map_or(0, |s| s.debuff_amp_pct)
             + i32::from(self.item_wave_c.reflect_debuff_amp_pct);
         let resisted = super::modifiers::resisted_with_amp(
@@ -712,15 +715,15 @@ impl World {
                 .saturating_sub(1),
         )
         .min(2);
-        let data = &SHADOW_DEMON_DEMONIC_PURGE;
-        let max = self.ab_int(caster, data, "max_charges", idx) as u8;
+        let data = &SHADOW_DEMON_DEMONIC_PURGE_V;
+        let max = self.lv_int(caster, &data.max_charges, idx) as u8;
         if max == 0 {
             return Some(CooldownAdjust::None);
         }
         let restore = self
             .cooldown_after_rate(
                 caster,
-                self.ab_ticks(caster, data, "charge_restore_time", idx),
+                self.lv_ticks(caster, &data.charge_restore_time, idx),
             )
             .clamp(1, u32::from(u16::MAX)) as u16;
         let cooldown = spend_charge(
@@ -753,16 +756,14 @@ impl World {
         let purge_level = self
             .carried_level(unit, Ab::DEMONIC_PURGE)
             .saturating_sub(1);
-        let disruption = self.ab_int(
+        let disruption = self.lv_int(
             unit,
-            &SHADOW_DEMON_DISRUPTION,
-            "AbilityCharges",
+            &SHADOW_DEMON_DISRUPTION_V.ability_charges,
             usize::from(disruption_level),
         );
-        let purge = self.ab_int(
+        let purge = self.lv_int(
             unit,
-            &SHADOW_DEMON_DEMONIC_PURGE,
-            "max_charges",
+            &SHADOW_DEMON_DEMONIC_PURGE_V.max_charges,
             usize::from(purge_level),
         );
         for (pool, maximum) in [
@@ -782,16 +783,14 @@ impl World {
         self.tick_sd_charges(
             &mut disruption,
             Ab::DISRUPTION,
-            &SHADOW_DEMON_DISRUPTION,
-            "AbilityCharges",
-            "AbilityChargeRestoreTime",
+            &SHADOW_DEMON_DISRUPTION_V.ability_charges,
+            &SHADOW_DEMON_DISRUPTION_V.ability_charge_restore_time,
         );
         self.tick_sd_charges(
             &mut purge,
             Ab::DEMONIC_PURGE,
-            &SHADOW_DEMON_DEMONIC_PURGE,
-            "max_charges",
-            "charge_restore_time",
+            &SHADOW_DEMON_DEMONIC_PURGE_V.max_charges,
+            &SHADOW_DEMON_DEMONIC_PURGE_V.charge_restore_time,
         );
         self.shadow_demon.disruption_charges = disruption;
         self.shadow_demon.purge_charges = purge;
@@ -805,16 +804,15 @@ impl World {
         &self,
         table: &mut Vec<ShadowDemonCharges>,
         ability: Ab,
-        data: &bota_core::AbilityData,
-        charges: &str,
-        restore: &str,
+        charges: &Lv,
+        restore: &Lv,
     ) {
         table.retain_mut(|entry| {
             if !self.entities.contains(entry.unit) {
                 return false;
             }
             let idx = usize::from(self.carried_level(entry.unit, ability).saturating_sub(1));
-            let maximum = self.ab_int(entry.unit, data, charges, idx) as u8;
+            let maximum = self.lv_int(entry.unit, charges, idx) as u8;
             if maximum == 0 {
                 return false;
             }
@@ -823,7 +821,7 @@ impl World {
                 if entry.restore_ticks == 0 {
                     entry.charges += 1;
                     if entry.charges < maximum {
-                        let raw = self.ab_ticks(entry.unit, data, restore, idx);
+                        let raw = self.lv_ticks(entry.unit, restore, idx);
                         entry.restore_ticks =
                             self.cooldown_after_rate(entry.unit, raw)
                                 .clamp(1, u32::from(u16::MAX)) as u16;
@@ -881,11 +879,11 @@ impl World {
             return;
         };
         let idx = usize::from(entry.level);
-        let data = &SHADOW_DEMON_DISRUPTION;
-        let duration = self.ab_ticks(entry.caster, data, "illusion_duration", idx);
-        let out_pct = 100 + self.ab_int(entry.caster, data, "illusion_outgoing_damage", idx);
-        let in_pct = 100 + self.ab_int(entry.caster, data, "illusion_incoming_damage", idx);
-        let damage = self.ab_int(entry.caster, data, "illusion_flat_damage", idx) as i16;
+        let data = &SHADOW_DEMON_DISRUPTION_V;
+        let duration = self.lv_ticks(entry.caster, &data.illusion_duration, idx);
+        let out_pct = 100 + self.lv_int(entry.caster, &data.illusion_outgoing_damage, idx);
+        let in_pct = 100 + self.lv_int(entry.caster, &data.illusion_incoming_damage, idx);
+        let damage = self.lv_int(entry.caster, &data.illusion_flat_damage, idx) as i16;
         for nth in 0..2 {
             let pos = self.illusion_ring_pos(entry.target, tr, nth, 2);
             if let Some(illusion) = self.spawn_illusion(IllusionSpec {

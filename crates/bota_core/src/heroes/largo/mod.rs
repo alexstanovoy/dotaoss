@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, dispellable_debuff, fleeting};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, TargetFilter, UnitDef,
@@ -15,7 +16,10 @@ pub const LARGO: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_LARGO, 550);
 pub const CATCHY_LICK: AbilityDef =
     ability_from_data(AbilityId::CATCHY_LICK, &data::LARGO_CATCHY_LICK)
         .with_block(BlockTiming::Cast)
-        .with_targets(TargetFilter::HEROES_AND_BASIC);
+        .with_targets(TargetFilter::HEROES_AND_BASIC)
+        .with_cast_range(CastRange::Value(
+            &data::LARGO_CATCHY_LICK_V.ability_cast_range,
+        ));
 
 pub const FROGSTOMP: AbilityDef = ability_from_data(AbilityId::FROGSTOMP, &data::LARGO_FROGSTOMP);
 

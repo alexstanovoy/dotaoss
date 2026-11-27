@@ -1,17 +1,17 @@
 //! Alchemist (`npc_dota_hero_alchemist`) abilities: Acid Spray, Unstable Concoction & Throw,
 //! Corrosive Weaponry, Berserk Potion (Shard), Chemical Rage, and Greevil's Greed (innate).
 
-use bota_core::heroes::alchemist::data::{
-    ALCHEMIST_ACID_SPRAY, ALCHEMIST_BERSERK_POTION, ALCHEMIST_CHEMICAL_RAGE,
-    ALCHEMIST_CORROSIVE_WEAPONRY, ALCHEMIST_GOBLINS_GREED, ALCHEMIST_UNSTABLE_CONCOCTION,
-    ALCHEMIST_UNSTABLE_CONCOCTION_THROW,
-};
 use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def};
 use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Target, UnitKind};
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     Dispel, DispelPower, GoldPool, GroundZone, RemovalReason, TrackingProjectile, World,
+};
+use bota_core::heroes::alchemist::data::{
+    ALCHEMIST_ACID_SPRAY_V, ALCHEMIST_BERSERK_POTION_V, ALCHEMIST_CHEMICAL_RAGE_V,
+    ALCHEMIST_CORROSIVE_WEAPONRY_V, ALCHEMIST_GOBLINS_GREED_V,
+    ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V, ALCHEMIST_UNSTABLE_CONCOCTION_V,
 };
 
 const MAX_BREWS: usize = 16;
@@ -51,12 +51,12 @@ impl World {
         else {
             return false;
         };
-        let radius = self.ab_int(caster, &ALCHEMIST_ACID_SPRAY, "radius", lvl);
-        let duration = self.ab_ticks(caster, &ALCHEMIST_ACID_SPRAY, "duration", lvl);
-        let damage = self.ab_int(caster, &ALCHEMIST_ACID_SPRAY, "damage", lvl);
-        let armor_red = self.ab_int(caster, &ALCHEMIST_ACID_SPRAY, "armor_reduction", lvl);
+        let radius = self.lv_int(caster, &ALCHEMIST_ACID_SPRAY_V.radius, lvl);
+        let duration = self.lv_ticks(caster, &ALCHEMIST_ACID_SPRAY_V.duration, lvl);
+        let damage = self.lv_int(caster, &ALCHEMIST_ACID_SPRAY_V.damage, lvl);
+        let armor_red = self.lv_int(caster, &ALCHEMIST_ACID_SPRAY_V.armor_reduction, lvl);
         let tick_rate = self
-            .ab_ticks(caster, &ALCHEMIST_ACID_SPRAY, "tick_rate", lvl)
+            .lv_ticks(caster, &ALCHEMIST_ACID_SPRAY_V.tick_rate, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
         let armor_mod = Mk::StatMod {
@@ -99,17 +99,12 @@ impl World {
             return false;
         }
         let brew_time = self
-            .ab_ticks(caster, &ALCHEMIST_UNSTABLE_CONCOCTION, "brew_time", lvl)
+            .lv_ticks(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.brew_time, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let explosion = self
-            .ab_ticks(
-                caster,
-                &ALCHEMIST_UNSTABLE_CONCOCTION,
-                "brew_explosion",
-                lvl,
-            )
+            .lv_ticks(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.brew_explosion, lvl)
             .clamp(u32::from(brew_time), u32::from(u16::MAX)) as u16;
-        let ms_pct = self.ab_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION, "move_speed", lvl) as i16;
+        let ms_pct = self.lv_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.move_speed, lvl) as i16;
         if self.alchemist.brews.len() >= MAX_BREWS {
             self.alchemist.brews.remove(0);
         }
@@ -165,13 +160,12 @@ impl World {
 
         let lvl = usize::from(brew.level);
         let (damage, stun_ticks) = self.concoction_scaled_values(caster, brew);
-        let speed = self.ab_int(
+        let speed = self.lv_int(
             caster,
-            &ALCHEMIST_UNSTABLE_CONCOCTION_THROW,
-            "projectile_speed",
+            &ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V.projectile_speed,
             lvl,
         );
-        let radius = self.ab_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION, "radius", lvl);
+        let radius = self.lv_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.radius, lvl);
         self.spawn_spell_projectile(
             caster,
             cast.target,
@@ -192,10 +186,10 @@ impl World {
 
     fn concoction_scaled_values(&self, caster: Entity, brew: ConcoctionBrew) -> (i32, u32) {
         let lvl = usize::from(brew.level);
-        let min_dmg = self.ab_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION, "min_damage", lvl);
-        let max_dmg = self.ab_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION, "max_damage", lvl);
-        let min_stun = self.ab_ticks(caster, &ALCHEMIST_UNSTABLE_CONCOCTION, "min_stun", lvl);
-        let max_stun = self.ab_ticks(caster, &ALCHEMIST_UNSTABLE_CONCOCTION, "max_stun", lvl);
+        let min_dmg = self.lv_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.min_damage, lvl);
+        let max_dmg = self.lv_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.max_damage, lvl);
+        let min_stun = self.lv_ticks(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.min_stun, lvl);
+        let max_stun = self.lv_ticks(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.max_stun, lvl);
         let num = u64::from(brew.elapsed_ticks.min(brew.brew_time_ticks));
         let den = u64::from(brew.brew_time_ticks.max(1));
         let damage = min_dmg + ((i64::from(max_dmg - min_dmg) * num as i64) / den as i64) as i32;
@@ -241,7 +235,7 @@ impl World {
         };
         let lvl = usize::from(brew.level);
         let (damage, stun_ticks) = self.concoction_scaled_values(caster, brew);
-        let radius = self.ab_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION, "radius", lvl);
+        let radius = self.lv_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.radius, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
         // Self-damage and self-stun (if not invulnerable/debuff-immune).
         if !self.is_debuff_immune(caster) && !self.stats.get(caster).is_some_and(|s| s.invulnerable)
@@ -302,20 +296,18 @@ impl World {
         }
         let lvl = usize::from(lvl_u8 - 1);
         let max_stacks = self
-            .ab_int(attacker, &ALCHEMIST_CORROSIVE_WEAPONRY, "max_stacks", lvl)
+            .lv_int(attacker, &ALCHEMIST_CORROSIVE_WEAPONRY_V.max_stacks, lvl)
             .clamp(1, i32::from(u16::MAX)) as u16;
         let per_hit = self
-            .ab_int(
+            .lv_int(
                 attacker,
-                &ALCHEMIST_CORROSIVE_WEAPONRY,
-                "stacks_per_attack",
+                &ALCHEMIST_CORROSIVE_WEAPONRY_V.stacks_per_attack,
                 lvl,
             )
             .clamp(1, i32::from(u16::MAX)) as u16;
-        let dur = self.ab_ticks(
+        let dur = self.lv_ticks(
             attacker,
-            &ALCHEMIST_CORROSIVE_WEAPONRY,
-            "debuff_duration",
+            &ALCHEMIST_CORROSIVE_WEAPONRY_V.debuff_duration,
             lvl,
         );
         let prev = self
@@ -370,11 +362,11 @@ impl World {
         if !valid_kind {
             return false;
         }
-        let speed = self.ab_int(caster, &ALCHEMIST_BERSERK_POTION, "projectile_speed", 0);
-        let dur = self.ab_ticks(caster, &ALCHEMIST_BERSERK_POTION, "duration", 0);
-        let bonus_as = self.ab_int(caster, &ALCHEMIST_BERSERK_POTION, "attack_speed", 0) as i16;
-        let bonus_ms = self.ab_int(caster, &ALCHEMIST_BERSERK_POTION, "move_speed", 0) as i16;
-        let hp_regen = self.ab_int(caster, &ALCHEMIST_BERSERK_POTION, "hp_regen", 0);
+        let speed = self.lv_int(caster, &ALCHEMIST_BERSERK_POTION_V.projectile_speed, 0);
+        let dur = self.lv_ticks(caster, &ALCHEMIST_BERSERK_POTION_V.duration, 0);
+        let bonus_as = self.lv_int(caster, &ALCHEMIST_BERSERK_POTION_V.attack_speed, 0) as i16;
+        let bonus_ms = self.lv_int(caster, &ALCHEMIST_BERSERK_POTION_V.move_speed, 0) as i16;
+        let hp_regen = self.lv_int(caster, &ALCHEMIST_BERSERK_POTION_V.hp_regen, 0);
         let buff = Mk::StatMod {
             effect: Ef::BERSERK_POTION,
             dispel: CoreDispel::No,
@@ -447,9 +439,9 @@ impl World {
             return false;
         }
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
-        let dur = self.ab_ticks(caster, &ALCHEMIST_CHEMICAL_RAGE, "duration", lvl);
-        let regen = self.ab_int(caster, &ALCHEMIST_CHEMICAL_RAGE, "bonus_health_regen", lvl);
-        let ms = self.ab_int(caster, &ALCHEMIST_CHEMICAL_RAGE, "bonus_movespeed", lvl) as i16;
+        let dur = self.lv_ticks(caster, &ALCHEMIST_CHEMICAL_RAGE_V.duration, lvl);
+        let regen = self.lv_int(caster, &ALCHEMIST_CHEMICAL_RAGE_V.bonus_health_regen, lvl);
+        let ms = self.lv_int(caster, &ALCHEMIST_CHEMICAL_RAGE_V.bonus_movespeed, lvl) as i16;
         self.apply_ability_mod(
             caster,
             Mk::StatMod {
@@ -480,18 +472,13 @@ impl World {
         let Some(seat_idx) = self.seat_of(killer) else {
             return;
         };
-        let base_gold = self.ab_int(killer, &ALCHEMIST_GOBLINS_GREED, "bonus_gold", 0);
-        let step_gold = self.ab_int(killer, &ALCHEMIST_GOBLINS_GREED, "bonus_bonus_gold", 0);
-        let cap_gold = self.ab_int(killer, &ALCHEMIST_GOBLINS_GREED, "bonus_gold_cap", 0);
-        let dur = self.ab_ticks(killer, &ALCHEMIST_GOBLINS_GREED, "duration", 0);
-        let dmg_per_stack = self.ab_int(killer, &ALCHEMIST_GOBLINS_GREED, "damage", 0) as i16;
+        let base_gold = self.lv_int(killer, &ALCHEMIST_GOBLINS_GREED_V.bonus_gold, 0);
+        let step_gold = self.lv_int(killer, &ALCHEMIST_GOBLINS_GREED_V.bonus_bonus_gold, 0);
+        let cap_gold = self.lv_int(killer, &ALCHEMIST_GOBLINS_GREED_V.bonus_gold_cap, 0);
+        let dur = self.lv_ticks(killer, &ALCHEMIST_GOBLINS_GREED_V.duration, 0);
+        let dmg_per_stack = self.lv_int(killer, &ALCHEMIST_GOBLINS_GREED_V.damage, 0) as i16;
         let synth_count = self.scepter_synth_count(killer);
-        let per_scepter = self.ab_int(
-            killer,
-            &ALCHEMIST_GOBLINS_GREED,
-            "bonus_gold_per_scepter",
-            0,
-        );
+        let per_scepter = self.lv_int(killer, &ALCHEMIST_GOBLINS_GREED_V.bonus_gold_per_scepter, 0);
 
         let prev_stacks = self
             .modifiers
@@ -570,7 +557,7 @@ impl World {
             })
             .collect();
         for (seat_idx, bearer) in bearers {
-            let mult = self.ab_int(bearer, &ALCHEMIST_GOBLINS_GREED, "bounty_multiplier", 0);
+            let mult = self.lv_int(bearer, &ALCHEMIST_GOBLINS_GREED_V.bounty_multiplier, 0);
             if mult > 1 {
                 self.seats[seat_idx].earn_gold(gold * (mult - 1), GoldPool::Reliable);
             }

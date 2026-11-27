@@ -1,10 +1,7 @@
 //! Dark Willow (`npc_dota_hero_dark_willow`) abilities: Bramble Maze, Shadow Realm,
 //! Cursed Crown, Bedlam, Pixie Dust (innate), and Terrorize.
 
-use bota_core::heroes::dark_willow::data::{
-    DARK_WILLOW_BEDLAM, DARK_WILLOW_BRAMBLE_MAZE, DARK_WILLOW_CURSED_CROWN, DARK_WILLOW_PIXIE_DUST,
-    DARK_WILLOW_SHADOW_REALM, DARK_WILLOW_TERRORIZE,
-};
+use bota_core::heroes::dark_willow::data::DARK_WILLOW_PIXIE_DUST;
 use bota_core::{
     Control, Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards,
     point_ahead, rules,
@@ -13,6 +10,10 @@ use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Target, Team, Ve
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, RemovalReason, World};
+use bota_core::heroes::dark_willow::data::{
+    DARK_WILLOW_BEDLAM_V, DARK_WILLOW_BRAMBLE_MAZE_V, DARK_WILLOW_CURSED_CROWN_V,
+    DARK_WILLOW_SHADOW_REALM_V, DARK_WILLOW_TERRORIZE_V,
+};
 
 /// Bounded cap on concurrent Bramble Maze bushes across the match.
 pub const MAX_BRAMBLES: usize = 64;
@@ -183,19 +184,13 @@ impl World {
         let Some(side) = self.team.get(caster).copied() else {
             return;
         };
-        let latch_radius = self.ab_int(caster, &DARK_WILLOW_BRAMBLE_MAZE, "latch_range", bm_level);
+        let latch_radius = self.lv_int(caster, &DARK_WILLOW_BRAMBLE_MAZE_V.latch_range, bm_level);
         let latch_ticks = self
-            .ab_ticks(
-                caster,
-                &DARK_WILLOW_BRAMBLE_MAZE,
-                "latch_duration",
-                bm_level,
-            )
+            .lv_ticks(caster, &DARK_WILLOW_BRAMBLE_MAZE_V.latch_duration, bm_level)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let dmg_per_tick = self.ab_int(
+        let dmg_per_tick = self.lv_int(
             caster,
-            &DARK_WILLOW_BRAMBLE_MAZE,
-            "damage_per_tick",
+            &DARK_WILLOW_BRAMBLE_MAZE_V.damage_per_tick,
             bm_level,
         );
         let scaled_r = self.widened_of(caster, ring_radius);
@@ -239,19 +234,17 @@ impl World {
         else {
             return false;
         };
-        let placement_range =
-            self.ab_int(caster, &DARK_WILLOW_BRAMBLE_MAZE, "placement_range", idx);
+        let placement_range = self.lv_int(caster, &DARK_WILLOW_BRAMBLE_MAZE_V.placement_range, idx);
         let count = self
-            .ab_int(caster, &DARK_WILLOW_BRAMBLE_MAZE, "placement_count", idx)
+            .lv_int(caster, &DARK_WILLOW_BRAMBLE_MAZE_V.placement_count, idx)
             .clamp(1, 16) as usize;
         let duration = self
-            .ab_ticks(caster, &DARK_WILLOW_BRAMBLE_MAZE, "placement_duration", idx)
+            .lv_ticks(caster, &DARK_WILLOW_BRAMBLE_MAZE_V.placement_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let arm = self
-            .ab_ticks(
+            .lv_ticks(
                 caster,
-                &DARK_WILLOW_BRAMBLE_MAZE,
-                "initial_creation_delay",
+                &DARK_WILLOW_BRAMBLE_MAZE_V.initial_creation_delay,
                 idx,
             )
             .min(u32::from(u16::MAX)) as u16;
@@ -283,17 +276,12 @@ impl World {
         }
         let idx = level.min(3);
         let duration = self
-            .ab_ticks(caster, &DARK_WILLOW_SHADOW_REALM, "duration", idx)
+            .lv_ticks(caster, &DARK_WILLOW_SHADOW_REALM_V.duration, idx)
             .max(1);
-        let max_damage = self.ab_int(caster, &DARK_WILLOW_SHADOW_REALM, "damage", idx);
-        let range_bonus = self.ab_int(caster, &DARK_WILLOW_SHADOW_REALM, "attack_range_bonus", idx);
+        let max_damage = self.lv_int(caster, &DARK_WILLOW_SHADOW_REALM_V.damage, idx);
+        let range_bonus = self.lv_int(caster, &DARK_WILLOW_SHADOW_REALM_V.attack_range_bonus, idx);
         let max_dmg_ticks = self
-            .ab_ticks(
-                caster,
-                &DARK_WILLOW_SHADOW_REALM,
-                "max_damage_duration",
-                idx,
-            )
+            .lv_ticks(caster, &DARK_WILLOW_SHADOW_REALM_V.max_damage_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
@@ -371,22 +359,20 @@ impl World {
             return false;
         };
         let delay = self
-            .ab_ticks(caster, &DARK_WILLOW_CURSED_CROWN, "delay", idx)
+            .lv_ticks(caster, &DARK_WILLOW_CURSED_CROWN_V.delay, idx)
             .max(1);
         let stun_ticks = self
-            .ab_ticks(caster, &DARK_WILLOW_CURSED_CROWN, "stun_duration", idx)
+            .lv_ticks(caster, &DARK_WILLOW_CURSED_CROWN_V.stun_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let stun_radius = self.ab_int(caster, &DARK_WILLOW_CURSED_CROWN, "stun_radius", idx);
+        let stun_radius = self.lv_int(caster, &DARK_WILLOW_CURSED_CROWN_V.stun_radius, idx);
         let shard_brambles = self
-            .ab_int(
+            .lv_int(
                 caster,
-                &DARK_WILLOW_CURSED_CROWN,
-                "shard_bramble_amount",
+                &DARK_WILLOW_CURSED_CROWN_V.shard_bramble_amount,
                 idx,
             )
             .clamp(0, 16) as u8;
-        let shard_radius =
-            self.ab_int(caster, &DARK_WILLOW_CURSED_CROWN, "shard_spawn_radius", idx);
+        let shard_radius = self.lv_int(caster, &DARK_WILLOW_CURSED_CROWN_V.shard_spawn_radius, idx);
 
         self.apply_ability_mod(
             uc.target,
@@ -465,10 +451,9 @@ impl World {
                 .saturating_sub(1)
                 .min(3);
             let dur = self
-                .ab_ticks(
+                .lv_ticks(
                     crown.caster,
-                    &DARK_WILLOW_BRAMBLE_MAZE,
-                    "extra_brambles_placement_duration",
+                    &DARK_WILLOW_BRAMBLE_MAZE_V.extra_brambles_placement_duration,
                     bm_lvl,
                 )
                 .clamp(1, u32::from(u16::MAX)) as u16;
@@ -502,25 +487,24 @@ impl World {
         }
         let idx = level.min(2);
         let duration = self
-            .ab_ticks(caster, &DARK_WILLOW_BEDLAM, "roaming_duration", idx)
+            .lv_ticks(caster, &DARK_WILLOW_BEDLAM_V.roaming_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let interval = self
-            .ab_ticks(caster, &DARK_WILLOW_BEDLAM, "attack_interval", idx)
+            .lv_ticks(caster, &DARK_WILLOW_BEDLAM_V.attack_interval, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let damage = self.ab_int(caster, &DARK_WILLOW_BEDLAM, "attack_damage", idx);
-        let attack_radius = self.ab_int(caster, &DARK_WILLOW_BEDLAM, "attack_radius", idx);
-        let roaming_radius = self.ab_int(caster, &DARK_WILLOW_BEDLAM, "roaming_radius", idx);
+        let damage = self.lv_int(caster, &DARK_WILLOW_BEDLAM_V.attack_damage, idx);
+        let attack_radius = self.lv_int(caster, &DARK_WILLOW_BEDLAM_V.attack_radius, idx);
+        let roaming_radius = self.lv_int(caster, &DARK_WILLOW_BEDLAM_V.roaming_radius, idx);
         let rot_ticks = self
-            .ab_ticks(
+            .lv_ticks(
                 caster,
-                &DARK_WILLOW_BEDLAM,
-                "roaming_seconds_per_rotation",
+                &DARK_WILLOW_BEDLAM_V.roaming_seconds_per_rotation,
                 idx,
             )
             .max(1);
         let brads_per_tick = 65_536 / (rot_ticks as i32);
         let target_count = self
-            .ab_int(caster, &DARK_WILLOW_BEDLAM, "target_count", idx)
+            .lv_int(caster, &DARK_WILLOW_BEDLAM_V.target_count, idx)
             .clamp(1, 16) as u8;
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
@@ -570,26 +554,24 @@ impl World {
         else {
             return false;
         };
-        let radius = self.ab_int(caster, &DARK_WILLOW_TERRORIZE, "destination_radius", idx);
+        let radius = self.lv_int(caster, &DARK_WILLOW_TERRORIZE_V.destination_radius, idx);
         let fear_ticks = self
-            .ab_ticks(
+            .lv_ticks(
                 caster,
-                &DARK_WILLOW_TERRORIZE,
-                "destination_status_duration",
+                &DARK_WILLOW_TERRORIZE_V.destination_status_duration,
                 idx,
             )
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let impact_damage = self.ab_int(caster, &DARK_WILLOW_TERRORIZE, "impact_damage", idx);
+        let impact_damage = self.lv_int(caster, &DARK_WILLOW_TERRORIZE_V.impact_damage, idx);
         let out_speed = self
-            .ab_int(
+            .lv_int(
                 caster,
-                &DARK_WILLOW_TERRORIZE,
-                "destination_travel_speed",
+                &DARK_WILLOW_TERRORIZE_V.destination_travel_speed,
                 idx,
             )
             .max(1);
         let return_speed = self
-            .ab_int(caster, &DARK_WILLOW_TERRORIZE, "return_travel_speed", idx)
+            .lv_int(caster, &DARK_WILLOW_TERRORIZE_V.return_travel_speed, idx)
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 

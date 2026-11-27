@@ -2,16 +2,16 @@
 //! Objurgation (active + passive max mana + Scepter auto-barrier), Essence Flux (innate),
 //! and Sanity's Eclipse.
 
-use bota_core::heroes::obsidian_destroyer::data::{
-    OBSIDIAN_DESTROYER_ARCANE_ORB, OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT,
-    OBSIDIAN_DESTROYER_EQUILIBRIUM, OBSIDIAN_DESTROYER_OBJURGATION,
-    OBSIDIAN_DESTROYER_SANITY_ECLIPSE,
-};
 use bota_core::{BarrierKind, Dispel, ModFlags, ModifierKind, StatDelta, kind_def, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{Hit, HitEffect, Modifier, Purpose, RemovalReason, World, wire_id};
+use bota_core::heroes::obsidian_destroyer::data::{
+    OBSIDIAN_DESTROYER_ARCANE_ORB_V, OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT_V,
+    OBSIDIAN_DESTROYER_EQUILIBRIUM_V, OBSIDIAN_DESTROYER_OBJURGATION_V,
+    OBSIDIAN_DESTROYER_SANITY_ECLIPSE_V,
+};
 
 pub const MAX_OD_SCEPTER_CDS: usize = 32;
 pub const MAX_ASTRAL_STEALS: usize = 64;
@@ -66,9 +66,9 @@ impl World {
     }
 
     fn compute_arcane_orb_spend(&mut self, caster: Entity, lvl: usize) -> i32 {
-        let data = &OBSIDIAN_DESTROYER_ARCANE_ORB;
+        let data = &OBSIDIAN_DESTROYER_ARCANE_ORB_V;
         let cost_pct = self
-            .ab_int(caster, data, "mana_cost_percentage", lvl)
+            .lv_int(caster, &data.mana_cost_percentage, lvl)
             .clamp(0, 100);
         let cur_mana = self.mana.get(caster).map_or(Fixed::ZERO, |m| m.mana);
         let spend = Fixed {
@@ -78,7 +78,7 @@ impl World {
         if let Some(m) = self.mana.get_mut(caster) {
             m.mana = remaining;
         }
-        let dmg_pct_milli = self.ab_val(caster, data, "mana_pool_damage_pct", lvl).0;
+        let dmg_pct_milli = self.lv(caster, &data.mana_pool_damage_pct, lvl).0;
         let bonus = (i64::from(remaining.raw) * i64::from(dmg_pct_milli)
             / (100_000 * i64::from(Fixed::ONE.raw))) as i32;
         bonus.max(0)
@@ -244,8 +244,8 @@ impl World {
         if self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune) {
             return None;
         }
-        let data = &OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT;
-        let range = self.ab_int(caster, data, "AbilityCastRange", level);
+        let data = &OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT_V;
+        let range = self.lv_int(caster, &data.ability_cast_range, level);
         if caster != on
             && !self.item_wave_c.reflecting
             && !self.within_reach(
@@ -260,9 +260,9 @@ impl World {
     }
 
     fn steal_astral_mana(&mut self, caster: Entity, victim: Entity, level: usize) {
-        let data = &OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT;
-        let steal_pct = self.ab_int(caster, data, "mana_capacity_steal", level);
-        let duration = self.ab_ticks(caster, data, "mana_capacity_duration", level);
+        let data = &OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT_V;
+        let steal_pct = self.lv_int(caster, &data.mana_capacity_steal, level);
+        let duration = self.lv_ticks(caster, &data.mana_capacity_duration, level);
         let capacity = self.stats.get(victim).map_or(0, |s| s.max_mana.to_int());
         let amount = (capacity * steal_pct / 100).max(0);
         if amount == 0 || duration == 0 {
@@ -291,11 +291,11 @@ impl World {
         level: usize,
         same_team: bool,
     ) {
-        let data = &OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT;
-        let prison_ticks = self.ab_ticks(caster, data, "prison_duration", level).max(1);
-        let damage = self.ab_int(caster, data, "damage", level);
-        let damage_radius = self.ab_int(caster, data, "damage_radius", level);
-        let allied_ms_pct = self.ab_int(caster, data, "allied_movement_speed_pct", level);
+        let data = &OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT_V;
+        let prison_ticks = self.lv_ticks(caster, &data.prison_duration, level).max(1);
+        let damage = self.lv_int(caster, &data.damage, level);
+        let damage_radius = self.lv_int(caster, &data.damage_radius, level);
+        let allied_ms_pct = self.lv_int(caster, &data.allied_movement_speed_pct, level);
         // Shard allows banished allies to move at `allied_movement_speed_pct`% speed.
         let (flags, ms_delta) = if same_team && allied_ms_pct > 0 {
             let slow = -(100 - allied_ms_pct).clamp(0, 100) as i16;
@@ -399,9 +399,9 @@ impl World {
     }
 
     fn objurgation_barrier_amount(&self, caster: Entity, lvl: usize) -> i32 {
-        let data = &OBSIDIAN_DESTROYER_OBJURGATION;
-        let flat = self.ab_int(caster, data, "barrier_flat", lvl);
-        let pct = self.ab_int(caster, data, "mana_to_barrier", lvl);
+        let data = &OBSIDIAN_DESTROYER_OBJURGATION_V;
+        let flat = self.lv_int(caster, &data.barrier_flat, lvl);
+        let pct = self.lv_int(caster, &data.mana_to_barrier, lvl);
         let max_mp = self.stats.get(caster).map_or(0, |s| s.max_mana.to_int());
         flat.saturating_add(max_mp * pct / 100).max(0)
     }
@@ -412,10 +412,9 @@ impl World {
             return false;
         }
         let dur = self
-            .ab_ticks(
+            .lv_ticks(
                 caster,
-                &OBSIDIAN_DESTROYER_OBJURGATION,
-                "barrier_duration",
+                &OBSIDIAN_DESTROYER_OBJURGATION_V.barrier_duration,
                 lvl,
             )
             .max(1);
@@ -460,8 +459,9 @@ impl World {
         {
             return;
         }
-        let data = &OBSIDIAN_DESTROYER_EQUILIBRIUM;
-        let chance = self.ab_int(caster, data, "proc_chance", 0).clamp(0, 100) as u32;
+        let chance = self
+            .lv_int(caster, &OBSIDIAN_DESTROYER_EQUILIBRIUM_V.proc_chance, 0)
+            .clamp(0, 100) as u32;
         if chance == 0 {
             return;
         }
@@ -471,12 +471,12 @@ impl World {
         if draw.below(100) >= chance {
             return;
         }
-        let key = if ability == AbilityId::ARCANE_ORB {
-            "mana_restore_attack"
+        let restore = if ability == AbilityId::ARCANE_ORB {
+            &OBSIDIAN_DESTROYER_EQUILIBRIUM_V.mana_restore_attack
         } else {
-            "mana_restore"
+            &OBSIDIAN_DESTROYER_EQUILIBRIUM_V.mana_restore
         };
-        let restore_pct = self.ab_int(caster, data, key, 0).max(0);
+        let restore_pct = self.lv_int(caster, restore, 0).max(0);
         let max_mp = self.stats.get(caster).map_or(Fixed::ZERO, |s| s.max_mana);
         let gain = Fixed {
             raw: (i64::from(max_mp.raw) * i64::from(restore_pct) / 100) as i32,
@@ -502,10 +502,10 @@ impl World {
             return false;
         };
         let idx = lvl.min(2);
-        let data = &OBSIDIAN_DESTROYER_SANITY_ECLIPSE;
-        let radius = self.ab_int(caster, data, "radius", idx);
-        let base_damage = self.ab_int(caster, data, "base_damage", idx);
-        let mult_milli = self.ab_val(caster, data, "damage_multiplier", idx).0;
+        let data = &OBSIDIAN_DESTROYER_SANITY_ECLIPSE_V;
+        let radius = self.lv_int(caster, &data.radius, idx);
+        let base_damage = self.lv_int(caster, &data.base_damage, idx);
+        let mult_milli = self.lv(caster, &data.damage_multiplier, idx).0;
         let caster_max_mp = self.stats.get(caster).map_or(0, |s| s.max_mana.to_int());
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 

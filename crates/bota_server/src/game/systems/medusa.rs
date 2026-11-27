@@ -1,9 +1,6 @@
 //! Medusa (`npc_dota_hero_medusa`) abilities: Split Shot, Mystic Snake, Gorgon's Grasp,
 //! Cold Blooded (Shard), Mana Shield (innate), and Stone Gaze.
 
-use bota_core::heroes::medusa::{
-    GORGON_GRASP_DATA, MYSTIC_SNAKE_DATA, SPLIT_SHOT_DATA, STONE_GAZE_DATA,
-};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, ability_cooldown,
     cooldown_after, facing_gap, facing_towards, move_towards, per_tick, rules,
@@ -14,6 +11,10 @@ use crate::engine::Entity;
 use crate::game::{
     GorgonGraspVolley, InstantAttackSpec, MAX_GORGON_GRASPS, MAX_MYSTIC_SNAKES, MAX_STONE_GAZES,
     MysticSnakeFlight, RemovalReason, Stats, StoneGazeActive, StoneGazeWatcher, World,
+};
+use bota_core::heroes::medusa::data::{
+    MEDUSA_GORGON_GRASP_V as GORGON_GRASP_V, MEDUSA_MYSTIC_SNAKE_V as MYSTIC_SNAKE_V,
+    MEDUSA_SPLIT_SHOT_V as SPLIT_SHOT_V, MEDUSA_STONE_GAZE_V as STONE_GAZE_V,
 };
 
 /// Stone Gaze facing half-angle in brads (`arccos(0.087) ≈ 85°`, `85 * 65536 / 360`).
@@ -76,16 +77,16 @@ impl World {
             return;
         };
         let arrow_count = self
-            .ab_int(attacker, SPLIT_SHOT_DATA, "arrow_count", level)
+            .lv_int(attacker, &SPLIT_SHOT_V.arrow_count, level)
             .max(0) as usize;
         if arrow_count == 0 {
             return;
         }
-        let dmg_mod = self.ab_int(attacker, SPLIT_SHOT_DATA, "damage_modifier", level);
+        let dmg_mod = self.lv_int(attacker, &SPLIT_SHOT_V.damage_modifier, level);
         let dmg_pct = (100 + dmg_mod).clamp(1, 300);
-        let bonus_range = self.ab_int(attacker, SPLIT_SHOT_DATA, "split_shot_bonus_range", level);
+        let bonus_range = self.lv_int(attacker, &SPLIT_SHOT_V.split_shot_bonus_range, level);
         let reach = stats.attack_range + rules::units(bonus_range);
-        let proc_modifiers = self.ab_int(attacker, SPLIT_SHOT_DATA, "process_procs", level) > 0;
+        let proc_modifiers = self.lv_int(attacker, &SPLIT_SHOT_V.process_procs, level) > 0;
         let attacker_team = self.team.get(attacker);
 
         let mut candidates: Vec<(i64, u32, Entity)> = self
@@ -154,32 +155,28 @@ impl World {
             return;
         };
         let speed = self
-            .ab_int(caster, MYSTIC_SNAKE_DATA, "initial_speed", level)
+            .lv_int(caster, &MYSTIC_SNAKE_V.initial_speed, level)
             .max(1);
         let return_speed = self
-            .ab_int(caster, MYSTIC_SNAKE_DATA, "return_speed", level)
+            .lv_int(caster, &MYSTIC_SNAKE_V.return_speed, level)
             .max(1);
-        let bounce_radius = self.ab_int(caster, MYSTIC_SNAKE_DATA, "radius", level);
+        let bounce_radius = self.lv_int(caster, &MYSTIC_SNAKE_V.radius, level);
         let jump_delay = self
-            .ab_ticks(caster, MYSTIC_SNAKE_DATA, "jump_delay", level)
+            .lv_ticks(caster, &MYSTIC_SNAKE_V.jump_delay, level)
             .min(u32::from(u16::MAX)) as u16;
         let jumps_left = if from_cold_blooded {
             1
         } else {
-            self.ab_int(caster, MYSTIC_SNAKE_DATA, "snake_jumps", level)
+            self.lv_int(caster, &MYSTIC_SNAKE_V.snake_jumps, level)
                 .clamp(1, 32) as u8
         };
-        let base_damage = self.ab_int(caster, MYSTIC_SNAKE_DATA, "snake_damage", level);
-        let scale_pct = self.ab_int(caster, MYSTIC_SNAKE_DATA, "snake_scale", level);
-        let mana_steal_pct = self.ab_int(caster, MYSTIC_SNAKE_DATA, "snake_mana_steal", level);
+        let base_damage = self.lv_int(caster, &MYSTIC_SNAKE_V.snake_damage, level);
+        let scale_pct = self.lv_int(caster, &MYSTIC_SNAKE_V.snake_scale, level);
+        let mana_steal_pct = self.lv_int(caster, &MYSTIC_SNAKE_V.snake_mana_steal, level);
         let stone_base_ticks =
-            self.ab_ticks(caster, MYSTIC_SNAKE_DATA, "stone_form_scepter_base", level);
-        let stone_inc_ticks = self.ab_ticks(
-            caster,
-            MYSTIC_SNAKE_DATA,
-            "stone_form_scepter_increment",
-            level,
-        );
+            self.lv_ticks(caster, &MYSTIC_SNAKE_V.stone_form_scepter_base, level);
+        let stone_inc_ticks =
+            self.lv_ticks(caster, &MYSTIC_SNAKE_V.stone_form_scepter_increment, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.medusa.snakes.len() >= MAX_MYSTIC_SNAKES {
@@ -268,24 +265,24 @@ impl World {
         else {
             return false;
         };
-        let base_radius = self.ab_int(caster, GORGON_GRASP_DATA, "radius", level);
-        let radius_grow = self.ab_int(caster, GORGON_GRASP_DATA, "radius_grow", level);
+        let base_radius = self.lv_int(caster, &GORGON_GRASP_V.radius, level);
+        let radius_grow = self.lv_int(caster, &GORGON_GRASP_V.radius_grow, level);
         let delay = self
-            .ab_ticks(caster, GORGON_GRASP_DATA, "delay", level)
+            .lv_ticks(caster, &GORGON_GRASP_V.delay, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let volley_interval = self
-            .ab_ticks(caster, GORGON_GRASP_DATA, "volley_interval", level)
+            .lv_ticks(caster, &GORGON_GRASP_V.volley_interval, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let volley_count = self
-            .ab_int(caster, GORGON_GRASP_DATA, "volley_count", level)
+            .lv_int(caster, &GORGON_GRASP_V.volley_count, level)
             .clamp(1, 16) as u8;
         let root_ticks = self
-            .ab_ticks(caster, GORGON_GRASP_DATA, "duration", level)
+            .lv_ticks(caster, &GORGON_GRASP_V.duration, level)
             .max(1);
-        let burst_damage = self.ab_int(caster, GORGON_GRASP_DATA, "damage", level);
-        let dps = self.ab_int(caster, GORGON_GRASP_DATA, "damage_pers", level);
+        let burst_damage = self.lv_int(caster, &GORGON_GRASP_V.damage, level);
+        let dps = self.lv_int(caster, &GORGON_GRASP_V.damage_pers, level);
         let damage_interval = self
-            .ab_ticks(caster, GORGON_GRASP_DATA, "damage_interval", level)
+            .lv_ticks(caster, &GORGON_GRASP_V.damage_interval, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
@@ -320,21 +317,17 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let duration = self
-            .ab_ticks(caster, STONE_GAZE_DATA, "duration", level)
-            .max(1);
-        let radius = self.ab_int(caster, STONE_GAZE_DATA, "radius", level);
+        let duration = self.lv_ticks(caster, &STONE_GAZE_V.duration, level).max(1);
+        let radius = self.lv_int(caster, &STONE_GAZE_V.radius, level);
         let speed_boost = self
-            .ab_int(caster, STONE_GAZE_DATA, "speed_boost", level)
+            .lv_int(caster, &STONE_GAZE_V.speed_boost, level)
             .clamp(0, 300) as i16;
-        let slow_pct = self
-            .ab_int(caster, STONE_GAZE_DATA, "slow", level)
-            .clamp(0, 100) as i16;
+        let slow_pct = self.lv_int(caster, &STONE_GAZE_V.slow, level).clamp(0, 100) as i16;
         let face_ticks_needed = self
-            .ab_ticks(caster, STONE_GAZE_DATA, "face_duration", level)
+            .lv_ticks(caster, &STONE_GAZE_V.face_duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let stone_ticks = self
-            .ab_ticks(caster, STONE_GAZE_DATA, "stone_duration", level)
+            .lv_ticks(caster, &STONE_GAZE_V.stone_duration, level)
             .max(1);
 
         self.apply_ability_mod(

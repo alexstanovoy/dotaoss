@@ -1,13 +1,10 @@
 //! Kunkka's abilities: Torrent, Tidebringer, X Marks the Spot / Return,
 //! Admiral's Rum (innate), Tidal Wave (Aghanim's Shard), and Ghostship.
 
-use bota_core::heroes::kunkka::data::{
-    KUNKKA_ADMIRALS_RUM, KUNKKA_GHOSTSHIP, KUNKKA_TIDAL_WAVE, KUNKKA_TIDEBRINGER, KUNKKA_TORRENT,
-    KUNKKA_X_MARKS_THE_SPOT,
-};
+use bota_core::heroes::kunkka::data::KUNKKA_TIDAL_WAVE;
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, Strike, clamp_to_map, facing_towards,
-    isqrt64, per_tick, point_ahead, rules, segment_distance_squared,
+    Dispel as CoreDispel, Lv, ModFlags, ModifierKind, StatDelta, Strike, clamp_to_map,
+    facing_towards, isqrt64, per_tick, point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
@@ -15,6 +12,10 @@ use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Entity, Hit, Landed, Modifier, Push, PushPhase, RemovalReason,
     TidebringerStrike, World,
+};
+use bota_core::heroes::kunkka::data::{
+    KUNKKA_ADMIRALS_RUM_V, KUNKKA_GHOSTSHIP_V, KUNKKA_TIDAL_WAVE_V, KUNKKA_TIDEBRINGER_V,
+    KUNKKA_TORRENT_V, KUNKKA_X_MARKS_THE_SPOT_V,
 };
 
 const MAX_TORRENTS: usize = 64;
@@ -203,15 +204,15 @@ impl World {
             return false;
         };
         let idx = level.min(3);
-        let data = &KUNKKA_TORRENT;
-        let radius = self.ab_int(caster, data, "radius", idx);
-        let delay = self.ab_ticks(caster, data, "delay", idx).max(1);
-        let total_damage = self.ab_int(caster, data, "torrent_damage", idx);
-        let stun_ticks = self.ab_ticks(caster, data, "stun_duration", idx).max(1);
-        let slow_ticks = self.ab_ticks(caster, data, "slow_duration", idx);
-        let slow_pct = self.ab_int(caster, data, "movespeed_bonus", idx) as i16;
+        let data = &KUNKKA_TORRENT_V;
+        let radius = self.lv_int(caster, &data.radius, idx);
+        let delay = self.lv_ticks(caster, &data.delay, idx).max(1);
+        let total_damage = self.lv_int(caster, &data.torrent_damage, idx);
+        let stun_ticks = self.lv_ticks(caster, &data.stun_duration, idx).max(1);
+        let slow_ticks = self.lv_ticks(caster, &data.slow_duration, idx);
+        let slow_pct = self.lv_int(caster, &data.movespeed_bonus, idx) as i16;
         let tick_interval = self
-            .ab_ticks(caster, data, "damage_tick_interval", idx)
+            .lv_ticks(caster, &data.damage_tick_interval, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let total_beats = (stun_ticks / u32::from(tick_interval)).max(1) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
@@ -219,7 +220,7 @@ impl World {
         self.add_fow_viewer(
             side,
             to,
-            self.ab_aoe(caster, data, "radius", idx),
+            self.lv_aoe(caster, &data.radius, idx),
             delay + stun_ticks,
         );
         if self.kunkka.torrents.len() >= MAX_TORRENTS {
@@ -294,9 +295,9 @@ impl World {
         }
         let level = usize::from(slot.level - 1).min(3);
         Some(TidebringerStrike {
-            bonus_damage: self.ab_int(by, &KUNKKA_TIDEBRINGER, "damage_bonus", level),
+            bonus_damage: self.lv_int(by, &KUNKKA_TIDEBRINGER_V.damage_bonus, level),
             armor_pierce_pct: self
-                .ab_int(by, &KUNKKA_TIDEBRINGER, "pierces_armor", level)
+                .lv_int(by, &KUNKKA_TIDEBRINGER_V.pierces_armor, level)
                 .clamp(0, 100),
         })
     }
@@ -319,13 +320,13 @@ impl World {
         }
 
         let idx = usize::from(level.saturating_sub(1)).min(3);
-        let data = &KUNKKA_TIDEBRINGER;
-        let cleave_pct = self.ab_int(by, data, "cleave_damage", idx);
-        let start_w = self.ab_int(by, data, "cleave_starting_width", idx);
-        let end_w = self.ab_int(by, data, "cleave_ending_width", idx);
-        let dist = self.ab_int(by, data, "cleave_distance", idx);
-        let slow_pct = self.ab_int(by, data, "movespeed_slow", idx) as i16;
-        let slow_ticks = self.ab_ticks(by, data, "movespeed_slow_duration", idx);
+        let data = &KUNKKA_TIDEBRINGER_V;
+        let cleave_pct = self.lv_int(by, &data.cleave_damage, idx);
+        let start_w = self.lv_int(by, &data.cleave_starting_width, idx);
+        let end_w = self.lv_int(by, &data.cleave_ending_width, idx);
+        let dist = self.lv_int(by, &data.cleave_distance, idx);
+        let slow_pct = self.lv_int(by, &data.movespeed_slow, idx) as i16;
+        let slow_ticks = self.lv_ticks(by, &data.movespeed_slow_duration, idx);
         let cleaved = self.cleave(
             by,
             Inflictor::Ability(ab),
@@ -386,14 +387,14 @@ impl World {
         let on = uc.target;
         let is_ally = self.team.get(caster) == self.team.get(on);
         let idx = level.min(3);
-        let data = &KUNKKA_X_MARKS_THE_SPOT;
+        let data = &KUNKKA_X_MARKS_THE_SPOT_V;
         let dur = if is_ally {
-            self.ab_ticks(caster, data, "allied_duration", idx).max(1)
+            self.lv_ticks(caster, &data.allied_duration, idx).max(1)
         } else {
-            self.ab_ticks(caster, data, "duration", idx).max(1)
+            self.lv_ticks(caster, &data.duration, idx).max(1)
         };
-        let fow_range = self.ab_int(caster, data, "fow_range", idx);
-        let fow_ticks = self.ab_ticks(caster, data, "fow_duration", idx);
+        let fow_range = self.lv_int(caster, &data.fow_range, idx);
+        let fow_ticks = self.lv_ticks(caster, &data.fow_duration, idx);
         if fow_range > 0 && fow_ticks > 0 {
             self.add_fow_viewer(uc.side, uc.to, fow_range, fow_ticks);
         }
@@ -497,12 +498,16 @@ impl World {
             .map_or(Angle::default(), |t| t.facing);
         let dir = unit_dir(from, to, fallback);
         let data = &KUNKKA_TIDAL_WAVE;
-        let speed = self.ab_int(caster, data, "speed", 0).max(1);
-        let radius = self.ab_int(caster, data, "radius", 0);
-        let damage = self.ab_int(caster, data, "damage", 0);
-        let duration = self.ab_ticks(caster, data, "duration", 0).max(1);
-        let wave_dist = self.ab_int(caster, data, "wave_distance_tooltip", 0).max(1);
-        let kb_dist = self.ab_int(caster, data, "knockback_distance", 0);
+        let speed = self.lv_int(caster, &KUNKKA_TIDAL_WAVE_V.speed, 0).max(1);
+        let radius = self.lv_int(caster, &KUNKKA_TIDAL_WAVE_V.radius, 0);
+        let damage = self.lv_int(caster, &KUNKKA_TIDAL_WAVE_V.damage, 0);
+        let duration = self
+            .lv_ticks(caster, &KUNKKA_TIDAL_WAVE_V.duration, 0)
+            .max(1);
+        let wave_dist = self
+            .lv_int(caster, &KUNKKA_TIDAL_WAVE_V.wave_distance_tooltip, 0)
+            .max(1);
+        let kb_dist = self.lv_int(caster, &KUNKKA_TIDAL_WAVE_V.knockback_distance, 0);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         if self.kunkka.tidal_waves.len() >= MAX_TIDAL_WAVES {
@@ -536,9 +541,9 @@ impl World {
         let idx = level.min(2);
         let ship = self.ghostship_for_cast(caster, side, from, to, idx);
         let fleet_count = self
-            .ab_int(caster, &KUNKKA_GHOSTSHIP, "fleet_count", idx)
+            .lv_int(caster, &KUNKKA_GHOSTSHIP_V.fleet_count, idx)
             .max(1) as u32;
-        let fleet_interval = self.ab_ticks(caster, &KUNKKA_GHOSTSHIP, "fleet_interval", idx);
+        let fleet_interval = self.lv_ticks(caster, &KUNKKA_GHOSTSHIP_V.fleet_interval, idx);
         for i in 0..fleet_count {
             if self.kunkka.ghostships.len() >= MAX_GHOSTSHIPS {
                 self.kunkka.ghostships.remove(0);
@@ -558,29 +563,29 @@ impl World {
         to: Vec2,
         idx: usize,
     ) -> ActiveGhostship {
-        let int = |key| self.ab_int(caster, &KUNKKA_GHOSTSHIP, key, idx);
-        let ticks = |key| self.ab_ticks(caster, &KUNKKA_GHOSTSHIP, key, idx);
+        let ship = &KUNKKA_GHOSTSHIP_V;
+        let int = |value: &Lv| self.lv_int(caster, value, idx);
+        let ticks = |value: &Lv| self.lv_ticks(caster, value, idx);
         let dir = unit_dir(from, to, self.facing_of(caster));
-        let ship_dist = int("ghostship_distance").max(1);
-        let ship_speed = int("ghostship_speed").max(1);
-        let width = int("ghostship_width");
-        let stun_ticks = ticks("stun_duration").max(1);
-        let damage = int("AbilityDamage");
-        let rum_factor = int("rum_factor").max(1);
+        let ship_dist = int(&ship.ghostship_distance).max(1);
+        let ship_speed = int(&ship.ghostship_speed).max(1);
+        let width = int(&ship.ghostship_width);
+        let stun_ticks = ticks(&ship.stun_duration).max(1);
+        let damage = int(&ship.ability_damage);
+        let rum_factor = int(&ship.rum_factor).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-
         let (rum_duration, rum_absorb_pct, rum_ms_pct) =
             self.admirals_rum_values(caster, rum_factor);
-        let fire_cannons = int("fire_cannons") > 0;
-        let cannon_dmg_pct = int("cannon_ball_damage_pct");
+        let fire_cannons = int(&ship.fire_cannons) > 0;
+        let cannon_dmg_pct = int(&ship.cannon_ball_damage_pct);
         let cannon_damage = damage * cannon_dmg_pct / 100;
-        let cannon_dist = int("cannon_ball_distance").max(1);
-        let cannon_speed = int("cannon_ball_speed").max(1);
-        let cannon_radius = int("cannon_ball_radius").max(1);
-        let cannon_count = int("cannon_count").clamp(1, 8) as u8;
-        let cannon_volleys = int("num_cannon_volleys").clamp(1, 8) as u8;
-        let cannon_interval = ticks("cannon_fire_interval").clamp(1, u32::from(u16::MAX)) as u16;
-
+        let cannon_dist = int(&ship.cannon_ball_distance).max(1);
+        let cannon_speed = int(&ship.cannon_ball_speed).max(1);
+        let cannon_radius = int(&ship.cannon_ball_radius).max(1);
+        let cannon_count = int(&ship.cannon_count).clamp(1, 8) as u8;
+        let cannon_volleys = int(&ship.num_cannon_volleys).clamp(1, 8) as u8;
+        let cannon_interval =
+            ticks(&ship.cannon_fire_interval).clamp(1, u32::from(u16::MAX)) as u16;
         let neg_dir = Vec2 {
             x: Fixed { raw: -dir.x.raw },
             y: Fixed { raw: -dir.y.raw },
@@ -613,22 +618,19 @@ impl World {
             cannon_distance: rules::units(cannon_dist),
             cannon_radius,
             cannon_count,
-            base_cannon_rotation: int("base_cannon_rotation"),
-            rotation_per_cannon: int("rotation_per_cannon"),
-            initial_cannon_offset: int("initial_cannon_offset"),
-            distance_between_cannons: int("distance_between_cannons"),
+            base_cannon_rotation: int(&ship.base_cannon_rotation),
+            rotation_per_cannon: int(&ship.rotation_per_cannon),
+            initial_cannon_offset: int(&ship.initial_cannon_offset),
+            distance_between_cannons: int(&ship.distance_between_cannons),
         }
     }
 
     fn admirals_rum_values(&self, caster: Entity, rum_factor: i32) -> (u32, i16, i16) {
         let base_rum_dur = self
-            .ab_ticks(caster, &KUNKKA_ADMIRALS_RUM, "buff_duration", 0)
+            .lv_ticks(caster, &KUNKKA_ADMIRALS_RUM_V.buff_duration, 0)
             .max(1);
-        let base_rum_absorb = self.ab_int(caster, &KUNKKA_ADMIRALS_RUM, "ghostship_absorb", 0);
-        let base_rum_ms = self
-            .ab_val(caster, &KUNKKA_ADMIRALS_RUM, "movespeed_bonus", 0)
-            .0
-            / 1000;
+        let base_rum_absorb = self.lv_int(caster, &KUNKKA_ADMIRALS_RUM_V.ghostship_absorb, 0);
+        let base_rum_ms = self.lv(caster, &KUNKKA_ADMIRALS_RUM_V.movespeed_bonus, 0).0 / 1000;
         let rum_duration = base_rum_dur.saturating_mul(rum_factor as u32);
         let rum_absorb_pct = (base_rum_absorb * rum_factor).clamp(0, 80) as i16;
         let rum_ms_pct = (base_rum_ms * rum_factor).clamp(0, 100) as i16;
@@ -768,11 +770,11 @@ impl World {
         ) else {
             return;
         };
-        let threshold = self.ab_int(target, &KUNKKA_ADMIRALS_RUM, "damage_threshold", 0);
+        let threshold = self.lv_int(target, &KUNKKA_ADMIRALS_RUM_V.damage_threshold, 0);
         if max_hp <= 0 || hp * 100 > max_hp * threshold {
             return;
         }
-        let cd_ticks = self.ab_ticks(target, &KUNKKA_ADMIRALS_RUM, "AbilityCooldown", 0);
+        let cd_ticks = self.lv_ticks(target, &KUNKKA_ADMIRALS_RUM_V.ability_cooldown, 0);
         let cd = self.cooldown_after_rate(target, cd_ticks);
         if let Some(book) = self.abilities.get_mut(target)
             && let Some(slot) = book

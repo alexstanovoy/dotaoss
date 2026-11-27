@@ -399,10 +399,9 @@ fn bushwhack_resists_status_once() {
         f.world
             .begin_ability(f.hero, AbilitySlot(1), Target::Pos(aim))
     );
-    let base = f.world.ab_ticks(
+    let base = f.world.lv_ticks(
         f.hero,
-        &bota_core::heroes::hoodwink::data::HOODWINK_BUSHWHACK,
-        "debuff_duration",
+        &bota_core::heroes::hoodwink::data::HOODWINK_BUSHWHACK_V.debuff_duration,
         3,
     );
     assert!(base > 4);

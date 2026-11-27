@@ -1,10 +1,6 @@
 //! Nyx Assassin (`npc_dota_hero_nyx_assassin`) abilities: Impale, Mind Flare,
 //! Spiked Carapace, Burrow / Unburrow (Scepter), Vendetta, and Scarab Metabolism (innate).
 
-use bota_core::heroes::nyx_assassin::data::{
-    NYX_ASSASSIN_BURROW, NYX_ASSASSIN_IMPALE, NYX_ASSASSIN_JOLT, NYX_ASSASSIN_SCARAB_METABOLISM,
-    NYX_ASSASSIN_SPIKED_CARAPACE, NYX_ASSASSIN_VENDETTA,
-};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, per_tick, rules,
     segment_distance_squared,
@@ -17,6 +13,10 @@ use super::cast_helpers::{step_in_direction, unit_direction};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     Category, Hit, HitEffect, Laid, Landed, RemovalReason, Riders, VendettaStrike, World,
+};
+use bota_core::heroes::nyx_assassin::data::{
+    NYX_ASSASSIN_BURROW_V, NYX_ASSASSIN_IMPALE_V, NYX_ASSASSIN_JOLT_V,
+    NYX_ASSASSIN_SCARAB_METABOLISM_V, NYX_ASSASSIN_SPIKED_CARAPACE_V, NYX_ASSASSIN_VENDETTA_V,
 };
 
 const MAX_NYX_IMPALES: usize = 32;
@@ -120,7 +120,7 @@ impl World {
     /// Bonus cast range granted by Burrow to Impale and Mind Flare (`+400`).
     pub(crate) fn burrow_cast_range_bonus(&self, unit: Entity, id: Ab) -> i32 {
         if matches!(id, Ab::NYX_IMPALE | Ab::MIND_FLARE) && self.is_burrowed(unit) {
-            self.ab_int(unit, &NYX_ASSASSIN_BURROW, "cast_range", 0)
+            self.lv_int(unit, &NYX_ASSASSIN_BURROW_V.cast_range, 0)
         } else {
             0
         }
@@ -129,7 +129,7 @@ impl World {
     /// Cooldown reduction percentage granted by Burrow to Impale and Mind Flare (`25%`).
     pub(crate) fn burrow_cooldown_reduction_pct(&self, unit: Entity, id: Ab) -> i32 {
         if matches!(id, Ab::NYX_IMPALE | Ab::MIND_FLARE) && self.is_burrowed(unit) {
-            self.ab_int(unit, &NYX_ASSASSIN_BURROW, "cooldown_reduction", 0)
+            self.lv_int(unit, &NYX_ASSASSIN_BURROW_V.cooldown_reduction, 0)
                 .clamp(0, 99)
         } else {
             0
@@ -150,14 +150,14 @@ impl World {
             .map_or(Angle::default(), |t| t.facing);
         let dir = unit_direction(from, to, fallback);
         let speed = self
-            .ab_int(caster, &NYX_ASSASSIN_IMPALE, "speed", level)
+            .lv_int(caster, &NYX_ASSASSIN_IMPALE_V.speed, level)
             .max(1);
-        let width = self.ab_aoe(caster, &NYX_ASSASSIN_IMPALE, "width", level);
-        let base_length = self.ab_int(caster, &NYX_ASSASSIN_IMPALE, "length", level);
+        let width = self.lv_aoe(caster, &NYX_ASSASSIN_IMPALE_V.width, level);
+        let base_length = self.lv_int(caster, &NYX_ASSASSIN_IMPALE_V.length, level);
         let length = (base_length + self.burrow_cast_range_bonus(caster, Ab::NYX_IMPALE)).max(1);
-        let damage = self.ab_int(caster, &NYX_ASSASSIN_IMPALE, "impale_damage", level);
+        let damage = self.lv_int(caster, &NYX_ASSASSIN_IMPALE_V.impale_damage, level);
         let stun_ticks = self
-            .ab_ticks(caster, &NYX_ASSASSIN_IMPALE, "duration", level)
+            .lv_ticks(caster, &NYX_ASSASSIN_IMPALE_V.duration, level)
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
@@ -189,8 +189,8 @@ impl World {
         };
         let on = cast.target;
         let max_mana = self.stats.get(on).map_or(0, |s| s.max_mana.to_int());
-        let dmg_pct = self.ab_int(caster, &NYX_ASSASSIN_JOLT, "max_mana_as_damage_pct", level);
-        let burn_val = self.ab_val(caster, &NYX_ASSASSIN_JOLT, "mana_burn_pct", level);
+        let dmg_pct = self.lv_int(caster, &NYX_ASSASSIN_JOLT_V.max_mana_as_damage_pct, level);
+        let burn_val = self.lv(caster, &NYX_ASSASSIN_JOLT_V.mana_burn_pct, level);
         let damage =
             (i64::from(max_mana) * i64::from(dmg_pct) / 100).clamp(0, i64::from(i32::MAX)) as i32;
         // `burn_val.0` is in thousandths (e.g. 12.5% = 12_500).
@@ -223,10 +223,9 @@ impl World {
             return false;
         }
         let dur = self
-            .ab_ticks(
+            .lv_ticks(
                 caster,
-                &NYX_ASSASSIN_SPIKED_CARAPACE,
-                "reflect_duration",
+                &NYX_ASSASSIN_SPIKED_CARAPACE_V.reflect_duration,
                 level,
             )
             .max(1);
@@ -247,14 +246,9 @@ impl World {
         if self.is_burrowed(caster)
             && let Some(pos) = self.pos(caster)
         {
-            let radius = self.ab_int(caster, &NYX_ASSASSIN_BURROW, "carapace_radius", 0);
+            let radius = self.lv_int(caster, &NYX_ASSASSIN_BURROW_V.carapace_radius, 0);
             let stun_ticks = self
-                .ab_ticks(
-                    caster,
-                    &NYX_ASSASSIN_SPIKED_CARAPACE,
-                    "stun_duration",
-                    level,
-                )
+                .lv_ticks(caster, &NYX_ASSASSIN_SPIKED_CARAPACE_V.stun_duration, level)
                 .max(1);
             // Raw `radius` passed to `enemy_area_targets` (already widens by AoE bonus!).
             let victims = self.enemy_area_targets(caster, pos, radius, false);
@@ -284,17 +278,15 @@ impl World {
             return;
         }
         let lvl = usize::from(self.carried_level(trig.wearer, Ab::SPIKED_CARAPACE).max(1) - 1);
-        let reflect_pct = self.ab_int(
+        let reflect_pct = self.lv_int(
             trig.wearer,
-            &NYX_ASSASSIN_SPIKED_CARAPACE,
-            "damage_reflect_pct",
+            &NYX_ASSASSIN_SPIKED_CARAPACE_V.damage_reflect_pct,
             lvl,
         );
         let stun_ticks = self
-            .ab_ticks(
+            .lv_ticks(
                 trig.wearer,
-                &NYX_ASSASSIN_SPIKED_CARAPACE,
-                "stun_duration",
+                &NYX_ASSASSIN_SPIKED_CARAPACE_V.stun_duration,
                 lvl,
             )
             .max(1);
@@ -344,7 +336,7 @@ impl World {
         }
         self.break_vendetta(caster);
         let dmg_red = self
-            .ab_int(caster, &NYX_ASSASSIN_BURROW, "damage_reduction", 0)
+            .lv_int(caster, &NYX_ASSASSIN_BURROW_V.damage_reduction, 0)
             .clamp(0, 100) as i16;
         self.forget_walk(caster);
         self.apply_ability_mod(
@@ -394,13 +386,13 @@ impl World {
             });
         }
         let dur = self
-            .ab_ticks(caster, &NYX_ASSASSIN_VENDETTA, "duration", level)
+            .lv_ticks(caster, &NYX_ASSASSIN_VENDETTA_V.duration, level)
             .max(1);
         let ms_pct = self
-            .ab_int(caster, &NYX_ASSASSIN_VENDETTA, "movement_speed", level)
+            .lv_int(caster, &NYX_ASSASSIN_VENDETTA_V.movement_speed, level)
             .clamp(0, 100) as i16;
         let atk_range = self
-            .ab_int(caster, &NYX_ASSASSIN_VENDETTA, "attack_range_bonus", level)
+            .lv_int(caster, &NYX_ASSASSIN_VENDETTA_V.attack_range_bonus, level)
             .clamp(0, i32::from(i16::MAX)) as i16;
         self.apply_ability_mod(
             caster,
@@ -419,17 +411,15 @@ impl World {
             Ab::VENDETTA,
             Some(dur),
         );
-        let shard_dur = self.ab_ticks(
+        let shard_dur = self.lv_ticks(
             caster,
-            &NYX_ASSASSIN_VENDETTA,
-            "free_pathing_duration",
+            &NYX_ASSASSIN_VENDETTA_V.free_pathing_duration,
             level,
         );
         let shard_ms = self
-            .ab_int(
+            .lv_int(
                 caster,
-                &NYX_ASSASSIN_VENDETTA,
-                "free_pathing_movement_speed_bonus",
+                &NYX_ASSASSIN_VENDETTA_V.free_pathing_movement_speed_bonus,
                 level,
             )
             .clamp(0, i32::from(i16::MAX)) as i16;
@@ -477,10 +467,9 @@ impl World {
             return point;
         }
         let level = usize::from(self.carried_level(attacker, Ab::VENDETTA).saturating_sub(1));
-        let bonus = self.ab_int(
+        let bonus = self.lv_int(
             attacker,
-            &NYX_ASSASSIN_VENDETTA,
-            "attack_animation_bonus",
+            &NYX_ASSASSIN_VENDETTA_V.attack_animation_bonus,
             level,
         );
         point * (100 - bonus.clamp(0, 100) as u32) / 100
@@ -496,8 +485,8 @@ impl World {
         }
         self.break_vendetta(attacker);
         let lvl = usize::from(self.carried_level(attacker, Ab::VENDETTA).max(1) - 1);
-        let bonus_damage = self.ab_int(attacker, &NYX_ASSASSIN_VENDETTA, "bonus_damage", lvl);
-        let break_ticks = self.ab_ticks(attacker, &NYX_ASSASSIN_VENDETTA, "break_duration", lvl);
+        let bonus_damage = self.lv_int(attacker, &NYX_ASSASSIN_VENDETTA_V.bonus_damage, lvl);
+        let break_ticks = self.lv_ticks(attacker, &NYX_ASSASSIN_VENDETTA_V.break_duration, lvl);
         Some(VendettaStrike {
             bonus_damage,
             break_ticks,
@@ -624,11 +613,10 @@ impl World {
             let broken = self.broken(unit);
             let burrowed = self.is_burrowed(unit);
             let breaks_on_dmg =
-                self.ab_int(unit, &NYX_ASSASSIN_SCARAB_METABOLISM, "breaks_on_damage", 0) > 0;
-            let ooc_ticks = self.ab_ticks(
+                self.lv_int(unit, &NYX_ASSASSIN_SCARAB_METABOLISM_V.breaks_on_damage, 0) > 0;
+            let ooc_ticks = self.lv_ticks(
                 unit,
-                &NYX_ASSASSIN_SCARAB_METABOLISM,
-                "out_of_combat_time",
+                &NYX_ASSASSIN_SCARAB_METABOLISM_V.out_of_combat_time,
                 0,
             );
             let in_combat = breaks_on_dmg

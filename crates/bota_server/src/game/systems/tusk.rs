@@ -1,10 +1,7 @@
 //! Tusk (`npc_dota_hero_tusk`) abilities: Ice Shards, Snowball (+ Launch Snowball), Tag Team,
 //! Drinking Buddies (Shard), Walrus Kick (Scepter), Walrus PUNCH!, and Bitter Chill (innate).
 
-use bota_core::heroes::tusk::{
-    BITTER_CHILL_DATA, DRINKING_BUDDIES_DATA, ICE_SHARDS_DATA, SNOWBALL_DATA, TAG_TEAM_DATA,
-    WALRUS_KICK_DATA, WALRUS_PUNCH_DATA,
-};
+use bota_core::heroes::tusk::ICE_SHARDS_DATA;
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
     isqrt64, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
@@ -19,6 +16,12 @@ use crate::game::{
     CooldownAdjust, Fissure, GroundZone, Hit, HitEffect, IceShardsFlight, InstantAttackSpec,
     MAX_ACTIVE_FISSURES, MAX_ICE_SHARDS, MAX_SNOWBALL_PASSENGERS, MAX_SNOWBALLS, MAX_TAG_TEAMS,
     Purpose, RemovalReason, SnowballFlight, TagTeamAura, World,
+};
+use bota_core::heroes::tusk::data::{
+    TUSK_BITTER_CHILL_V as BITTER_CHILL_V, TUSK_DRINKING_BUDDIES_V as DRINKING_BUDDIES_V,
+    TUSK_ICE_SHARDS_V as ICE_SHARDS_V, TUSK_SNOWBALL_V as SNOWBALL_V,
+    TUSK_TAG_TEAM_V as TAG_TEAM_V, TUSK_WALRUS_KICK_V as WALRUS_KICK_V,
+    TUSK_WALRUS_PUNCH_V as WALRUS_PUNCH_V,
 };
 
 /// Collision radius of each semicircular Ice Shards barrier segment.
@@ -51,26 +54,24 @@ impl World {
             raw_to
         };
         let dir = super::cast_helpers::unit_dir_or_facing(from, to, fallback);
-        let speed = self
-            .ab_int(caster, ICE_SHARDS_DATA, "shard_speed", level)
-            .max(1);
-        let width = self.ab_int(caster, ICE_SHARDS_DATA, "shard_width", level);
-        let damage = self.ab_int(caster, ICE_SHARDS_DATA, "shard_damage", level);
+        let speed = self.lv_int(caster, &ICE_SHARDS_V.shard_speed, level).max(1);
+        let width = self.lv_int(caster, &ICE_SHARDS_V.shard_width, level);
+        let damage = self.lv_int(caster, &ICE_SHARDS_V.shard_damage, level);
         let wall_duration = self
-            .ab_ticks(caster, ICE_SHARDS_DATA, "shard_duration", level)
+            .lv_ticks(caster, &ICE_SHARDS_V.shard_duration, level)
             .max(1);
         let shard_count = self
-            .ab_int(caster, ICE_SHARDS_DATA, "shard_count", level)
+            .lv_int(caster, &ICE_SHARDS_V.shard_count, level)
             .clamp(3, 12) as u8;
         let shard_distance = self
-            .ab_int(caster, ICE_SHARDS_DATA, "shard_distance", level)
+            .lv_int(caster, &ICE_SHARDS_V.shard_distance, level)
             .max(50);
         let shard_angle_step = self
-            .ab_int(caster, ICE_SHARDS_DATA, "shard_angle_step", level)
+            .lv_int(caster, &ICE_SHARDS_V.shard_angle_step, level)
             .clamp(10, 90);
-        let dps_damage = self.ab_int(caster, ICE_SHARDS_DATA, "aghs_shard_damage", level);
+        let dps_damage = self.lv_int(caster, &ICE_SHARDS_V.aghs_shard_damage, level);
         let dps_slow_pct = self
-            .ab_int(caster, ICE_SHARDS_DATA, "aghs_shard_move_slow", level)
+            .lv_int(caster, &ICE_SHARDS_V.aghs_shard_move_slow, level)
             .clamp(0, 100) as i16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
@@ -109,24 +110,24 @@ impl World {
             return false;
         }
         let windup = self
-            .ab_ticks(caster, SNOWBALL_DATA, "snowball_windup", level)
+            .lv_ticks(caster, &SNOWBALL_V.snowball_windup, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let roll_dur = self
-            .ab_ticks(caster, SNOWBALL_DATA, "snowball_duration", level)
+            .lv_ticks(caster, &SNOWBALL_V.snowball_duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let base_speed = self
-            .ab_int(caster, SNOWBALL_DATA, "snowball_speed", level)
+            .lv_int(caster, &SNOWBALL_V.snowball_speed, level)
             .max(1);
-        let speed_bonus = self.ab_int(caster, SNOWBALL_DATA, "snowball_speed_bonus", level);
-        let base_damage = self.ab_int(caster, SNOWBALL_DATA, "snowball_damage", level);
-        let damage_bonus = self.ab_int(caster, SNOWBALL_DATA, "snowball_damage_bonus", level);
+        let speed_bonus = self.lv_int(caster, &SNOWBALL_V.snowball_speed_bonus, level);
+        let base_damage = self.lv_int(caster, &SNOWBALL_V.snowball_damage, level);
+        let damage_bonus = self.lv_int(caster, &SNOWBALL_V.snowball_damage_bonus, level);
         let base_stun_ticks = self
-            .ab_ticks(caster, SNOWBALL_DATA, "stun_duration", level)
+            .lv_ticks(caster, &SNOWBALL_V.stun_duration, level)
             .max(1);
-        let stun_bonus_ticks = self.ab_ticks(caster, SNOWBALL_DATA, "stun_duration_bonus", level);
-        let radius = self.ab_int(caster, SNOWBALL_DATA, "snowball_radius", level);
-        let grow_rate = self.ab_int(caster, SNOWBALL_DATA, "snowball_grow_rate", level);
-        let grab_radius = self.ab_int(caster, SNOWBALL_DATA, "snowball_grab_radius", level);
+        let stun_bonus_ticks = self.lv_ticks(caster, &SNOWBALL_V.stun_duration_bonus, level);
+        let radius = self.lv_int(caster, &SNOWBALL_V.snowball_radius, level);
+        let grow_rate = self.lv_int(caster, &SNOWBALL_V.snowball_grow_rate, level);
+        let grab_radius = self.lv_int(caster, &SNOWBALL_V.snowball_grab_radius, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         self.apply_snowball_hide(caster, caster, u32::from(windup) + u32::from(roll_dur) + 5);
@@ -195,15 +196,15 @@ impl World {
             return false;
         }
         let dur = self
-            .ab_ticks(caster, TAG_TEAM_DATA, "debuff_duration", level)
+            .lv_ticks(caster, &TAG_TEAM_V.debuff_duration, level)
             .max(1);
-        let radius = self.ab_int(caster, TAG_TEAM_DATA, "radius", level);
-        let bonus_damage = self.ab_int(caster, TAG_TEAM_DATA, "bonus_damage", level);
+        let radius = self.lv_int(caster, &TAG_TEAM_V.radius, level);
+        let bonus_damage = self.lv_int(caster, &TAG_TEAM_V.bonus_damage, level);
         let slow_pct = self
-            .ab_int(caster, TAG_TEAM_DATA, "movement_slow", level)
+            .lv_int(caster, &TAG_TEAM_V.movement_slow, level)
             .clamp(0, 100) as i16;
         let slow_ticks = self
-            .ab_ticks(caster, TAG_TEAM_DATA, "slow_duration", level)
+            .lv_ticks(caster, &TAG_TEAM_V.slow_duration, level)
             .max(1);
 
         self.tusk.tag_teams.retain(|t| t.owner != caster);
@@ -234,16 +235,16 @@ impl World {
             return false;
         }
         let buff_ticks = self
-            .ab_ticks(caster, DRINKING_BUDDIES_DATA, "buff_duration", 0)
+            .lv_ticks(caster, &DRINKING_BUDDIES_V.buff_duration, 0)
             .max(1);
         let pull_ticks = self
-            .ab_ticks(caster, DRINKING_BUDDIES_DATA, "pull_duration", 0)
+            .lv_ticks(caster, &DRINKING_BUDDIES_V.pull_duration, 0)
             .max(1);
-        let min_dist = self.ab_int(caster, DRINKING_BUDDIES_DATA, "min_distance", 0);
+        let min_dist = self.lv_int(caster, &DRINKING_BUDDIES_V.min_distance, 0);
         let ms_bonus = self
-            .ab_int(caster, DRINKING_BUDDIES_DATA, "movespeed_bonus", 0)
+            .lv_int(caster, &DRINKING_BUDDIES_V.movespeed_bonus, 0)
             .clamp(-1000, 1000) as i16;
-        let armor_tenths = (self.ab_int(caster, DRINKING_BUDDIES_DATA, "armor_bonus", 0) * 10)
+        let armor_tenths = (self.lv_int(caster, &DRINKING_BUDDIES_V.armor_bonus, 0) * 10)
             .clamp(-1000, 1000) as i16;
 
         self.pull_drinking_buddies(caster, on, uc.from, uc.to, min_dist, pull_ticks);
@@ -320,11 +321,9 @@ impl World {
     ) -> Option<CooldownAdjust> {
         let uc = self.validate_unit_cast(caster, Ab::WALRUS_KICK, target, None, false)?;
         let on = uc.target;
-        let damage = self.ab_int(caster, WALRUS_KICK_DATA, "damage", 0);
-        let air_ticks = self
-            .ab_ticks(caster, WALRUS_KICK_DATA, "air_time", 0)
-            .max(1);
-        let push_len = self.ab_int(caster, WALRUS_KICK_DATA, "push_length", 0);
+        let damage = self.lv_int(caster, &WALRUS_KICK_V.damage, 0);
+        let air_ticks = self.lv_ticks(caster, &WALRUS_KICK_V.air_time, 0).max(1);
+        let push_len = self.lv_int(caster, &WALRUS_KICK_V.push_length, 0);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let mut hit = Hit::spell(
@@ -356,10 +355,10 @@ impl World {
         air_ticks: u32,
     ) {
         let slow_pct = self
-            .ab_int(caster, WALRUS_KICK_DATA, "move_slow", 0)
+            .lv_int(caster, &WALRUS_KICK_V.move_slow, 0)
             .clamp(0, 100) as i16;
         let slow_ticks = self
-            .ab_ticks(caster, WALRUS_KICK_DATA, "slow_duration", 0)
+            .lv_ticks(caster, &WALRUS_KICK_V.slow_duration, 0)
             .max(1);
         if self.alive(on) {
             self.apply_ability_mod(
@@ -421,12 +420,12 @@ impl World {
         {
             return false;
         }
-        let bonus_dmg = self.ab_int(caster, WALRUS_PUNCH_DATA, "bonus_damage", level);
+        let bonus_dmg = self.lv_int(caster, &WALRUS_PUNCH_V.bonus_damage, level);
         let crit_mult = self
-            .ab_int(caster, WALRUS_PUNCH_DATA, "crit_multiplier", level)
+            .lv_int(caster, &WALRUS_PUNCH_V.crit_multiplier, level)
             .clamp(100, 1000) as u16;
         let air_ticks = self
-            .ab_ticks(caster, WALRUS_PUNCH_DATA, "air_time", level)
+            .lv_ticks(caster, &WALRUS_PUNCH_V.air_time, level)
             .max(1);
 
         self.perform_instant_attack(InstantAttackSpec {
@@ -492,7 +491,7 @@ impl World {
         // 2. L25 passive proc chance (`special_bonus_unique_tusk_4`, 12%, no mana/cooldown).
         if !triggered && !self.broken(attacker) {
             let proc_chance = self
-                .ab_int(attacker, WALRUS_PUNCH_DATA, "proc_chance", idx)
+                .lv_int(attacker, &WALRUS_PUNCH_V.proc_chance, idx)
                 .clamp(0, 100) as u32;
             if proc_chance > 0 && self.rng.global(Purpose::Accuracy).below(100) < proc_chance {
                 triggered = true;
@@ -502,12 +501,12 @@ impl World {
         if !triggered {
             return None;
         }
-        let bonus_dmg = self.ab_int(attacker, WALRUS_PUNCH_DATA, "bonus_damage", idx);
+        let bonus_dmg = self.lv_int(attacker, &WALRUS_PUNCH_V.bonus_damage, idx);
         let crit_mult = self
-            .ab_int(attacker, WALRUS_PUNCH_DATA, "crit_multiplier", idx)
+            .lv_int(attacker, &WALRUS_PUNCH_V.crit_multiplier, idx)
             .clamp(100, 1000);
         let air_ticks = self
-            .ab_ticks(attacker, WALRUS_PUNCH_DATA, "air_time", idx)
+            .lv_ticks(attacker, &WALRUS_PUNCH_V.air_time, idx)
             .max(1);
         Some((bonus_dmg, crit_mult, air_ticks))
     }
@@ -979,9 +978,9 @@ impl World {
             })
             .filter_map(|e| {
                 let pos = self.pos(e)?;
-                let radius = self.ab_int(e, BITTER_CHILL_DATA, "radius", 0);
+                let radius = self.lv_int(e, &BITTER_CHILL_V.radius, 0);
                 let slow = self
-                    .ab_int(e, BITTER_CHILL_DATA, "attack_speed_slow", 0)
+                    .lv_int(e, &BITTER_CHILL_V.attack_speed_slow, 0)
                     .clamp(0, 500) as i16;
                 (radius > 0 && slow > 0).then_some((e, pos, radius, slow))
             })

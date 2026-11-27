@@ -12,6 +12,7 @@ use super::numbers::{
     SHADOW_STRIKE_CAST_POINT_MS, SHADOW_STRIKE_COOLDOWN, SHADOW_STRIKE_MANA, SHADOW_STRIKE_RANGE,
     SONIC_WAVE_CAST_POINT_MS, SONIC_WAVE_COOLDOWN, SONIC_WAVE_MANA, SONIC_WAVE_RANGE,
 };
+use crate::CastRange;
 use crate::ability::BARE_ABILITY;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
@@ -121,7 +122,10 @@ pub const SHADOW_STRIKE: AbilityDef = AbilityDef {
     block: BlockTiming::Impact,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
     ..BARE_ABILITY
-};
+}
+.with_cast_range(CastRange::EddaLevels(
+    super::data::QUEENOFPAIN_SHADOW_STRIKE.cast_range,
+));
 
 /// Queen of Pain's Blink: `OVERSHOOT` means casting past max range blinks max range immediately
 /// without walking into range (`range: 0` for walk-in).

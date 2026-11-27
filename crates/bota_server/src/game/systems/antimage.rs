@@ -1,6 +1,5 @@
 //! Anti-Mage: Mana Break, Blink, Counterspell, Mana Void, and innate Persecutor.
 
-use bota_core::heroes::antimage::{D_BLINK, D_CS, D_MB, D_MV, D_PER};
 use bota_core::rules::units;
 use bota_core::{
     Control, Dispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
@@ -14,6 +13,10 @@ use crate::engine::Entity;
 use crate::game::{Hit, RemovalReason, UnitOrder, World};
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
+use bota_core::heroes::antimage::data::{
+    ANTIMAGE_BLINK_V as BLINK_V, ANTIMAGE_COUNTERSPELL_V as CS_V, ANTIMAGE_MANA_BREAK_V as MB_V,
+    ANTIMAGE_MANA_VOID_V as MV_V, ANTIMAGE_PERSECTUR_V as PER_V,
+};
 
 pub(crate) const MAX_COUNTERSPELL_ILLUSIONS: usize = 8;
 
@@ -39,10 +42,10 @@ impl World {
         else {
             return false;
         };
-        let min_r = units(self.ab_int(caster, D_BLINK, "min_blink_range", lvl));
+        let min_r = units(self.lv_int(caster, &BLINK_V.min_blink_range, lvl));
         let max_r = units(self.reach_of(
             caster,
-            self.ab_int(caster, D_BLINK, "AbilityCastRange", lvl),
+            self.lv_int(caster, &BLINK_V.ability_cast_range, lvl),
         ));
         let facing = self
             .transform
@@ -65,7 +68,7 @@ impl World {
             }
             tf.pos = dest;
         }
-        let emp_ticks = self.ab_ticks(caster, D_BLINK, "empowered_mana_break_duration", lvl);
+        let emp_ticks = self.lv_ticks(caster, &BLINK_V.empowered_mana_break_duration, lvl);
         if emp_ticks > 0 {
             let kind = stat_mod(Ef::EMPOWERED_MANA_BREAK, Dispel::Basic, StatDelta::ZERO);
             self.apply_ability_mod(
@@ -83,7 +86,7 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let dur = self.ab_ticks(caster, D_CS, "duration", lvl);
+        let dur = self.lv_ticks(caster, &CS_V.duration, lvl);
         let kind = stat_mod(Ef::COUNTERSPELL, Dispel::Basic, StatDelta::ZERO);
         self.apply_ability_mod(caster, kind, Some(caster), Ab::COUNTERSPELL, Some(dur));
         self.refresh_stats_of(caster);
@@ -94,7 +97,7 @@ impl World {
         if !self.has_shard(am) || !self.alive(am) || !self.alive(attacker) {
             return;
         }
-        let dur = self.ab_ticks(am, D_CS, "duration_illusion", 0);
+        let dur = self.lv_ticks(am, &CS_V.duration_illusion, 0);
         if dur == 0 {
             return;
         }
@@ -117,8 +120,8 @@ impl World {
                 self.despawn(old);
             }
         }
-        let dealt_bp = (100 + self.ab_int(am, D_CS, "outgoing_damage", 0)).max(0) * 100;
-        let taken_bp = (100 + self.ab_int(am, D_CS, "incoming_damage", 0)).max(0) * 100;
+        let dealt_bp = (100 + self.lv_int(am, &CS_V.outgoing_damage, 0)).max(0) * 100;
+        let taken_bp = (100 + self.lv_int(am, &CS_V.incoming_damage, 0)).max(0) * 100;
         let Some(attacker_tf) = self.transform.get(attacker).copied() else {
             return;
         };
@@ -157,7 +160,7 @@ impl World {
         if !self.resolve_unit_spell_target(caster, on, Ab::MANA_VOID, reflecting) {
             return true;
         }
-        let stun_ticks = self.ab_ticks(caster, D_MV, "mana_void_ministun", lvl);
+        let stun_ticks = self.lv_ticks(caster, &MV_V.mana_void_ministun, lvl);
         if stun_ticks > 0
             && !self.is_debuff_immune(on)
             && !self.stats.get(on).is_some_and(|s| s.spell_immune)
@@ -172,10 +175,9 @@ impl World {
         let max_mp = self.stats.get(on).map_or(Fixed::ZERO, |s| s.max_mana);
         let cur_mp = self.mana.get(on).map_or(Fixed::ZERO, |m| m.mana);
         let missing = (max_mp - cur_mp).max(Fixed::ZERO);
-        let dmg =
-            (missing * self.ab_fixed(caster, D_MV, "mana_void_damage_per_mana", lvl)).to_int();
+        let dmg = (missing * self.lv_fixed(caster, &MV_V.mana_void_damage_per_mana, lvl)).to_int();
         if dmg > 0 {
-            let radius = self.ab_int(caster, D_MV, "mana_void_aoe_radius", lvl);
+            let radius = self.lv_int(caster, &MV_V.mana_void_aoe_radius, lvl);
             let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
             for enemy in self.enemy_area_targets(caster, uc.to, radius, true) {
                 self.push_spell_hit(
@@ -214,15 +216,14 @@ impl World {
         let mb_lvl = self.carried_level(by, Ab::MANA_BREAK);
         if mb_lvl > 0 {
             let idx = usize::from(mb_lvl - 1);
-            let flat = Fixed::from_int(self.ab_int(src, D_MB, "mana_per_hit", idx));
-            let mut pct_milli = self.ab_val(src, D_MB, "mana_per_hit_pct", idx).0;
+            let flat = Fixed::from_int(self.lv_int(src, &MB_V.mana_per_hit, idx));
+            let mut pct_milli = self.lv(src, &MB_V.mana_per_hit_pct, idx).0;
             if self.has_effect(by, Ef::EMPOWERED_MANA_BREAK) {
-                pct_milli += self.ab_val(src, D_MB, "empowered_max_burn_pct", idx).0;
+                pct_milli += self.lv(src, &MB_V.empowered_max_burn_pct, idx).0;
                 self.remove_modifiers_where(by, RemovalReason::Consumed, |h| {
                     h.kind.effect_id() == Ef::EMPOWERED_MANA_BREAK
                 });
-                let debuff_t =
-                    self.ab_ticks(src, D_MB, "empowered_mana_break_debuff_duration", idx);
+                let debuff_t = self.lv_ticks(src, &MB_V.empowered_mana_break_debuff_duration, idx);
                 if debuff_t > 0 && self.alive(on) {
                     let lock =
                         stat_mod(Ef::EMPOWERED_MANA_BREAK_DEBUFF, Dispel::No, StatDelta::ZERO);
@@ -235,7 +236,7 @@ impl World {
             };
             let mut burn = flat + pct_burn;
             if self.wears_illusion(by) {
-                let ill_pct = i64::from(self.ab_int(src, D_MB, "illusion_percentage", idx));
+                let ill_pct = i64::from(self.lv_int(src, &MB_V.illusion_percentage, idx));
                 burn = Fixed {
                     raw: (i64::from(burn.raw) * ill_pct / 100) as i32,
                 };
@@ -246,7 +247,7 @@ impl World {
                 if let Some(m) = self.mana.get_mut(on) {
                     m.mana = (m.mana - actual).max(Fixed::ZERO);
                 }
-                let dmg_pct = self.ab_int(src, D_MB, "percent_damage_per_burn", idx);
+                let dmg_pct = self.lv_int(src, &MB_V.percent_damage_per_burn, idx);
                 let dmg = (actual * Fixed::from_int(dmg_pct) / Fixed::from_int(100)).to_int();
                 if dmg > 0 && self.alive(on) {
                     let amp = self.outgoing_damage_amp_bp(Some(by), DamageKind::Physical);
@@ -260,15 +261,15 @@ impl World {
 
         if self.has_ability_or_innate(src, Ab::PERSECUTOR) && self.alive(on) {
             let now_mana = self.mana.get(on).map_or(Fixed::ZERO, |m| m.mana);
-            let thresh_pct = i64::from(self.ab_int(src, D_PER, "mana_threshold", 0));
+            let thresh_pct = i64::from(self.lv_int(src, &PER_V.mana_threshold, 0));
             let thresh_raw = i64::from(max_mana.raw) * thresh_pct / 100;
             if thresh_raw > 0 && i64::from(now_mana.raw) < thresh_raw {
-                let min_milli = i64::from(self.ab_val(src, D_PER, "move_slow_min", 0).0);
-                let max_milli = i64::from(self.ab_val(src, D_PER, "move_slow_max", 0).0);
+                let min_milli = i64::from(self.lv(src, &PER_V.move_slow_min, 0).0);
+                let max_milli = i64::from(self.lv(src, &PER_V.move_slow_max, 0).0);
                 let below = thresh_raw - i64::from(now_mana.raw).max(0);
                 let slow_pct =
                     ((min_milli + (max_milli - min_milli) * below / thresh_raw) / 1000) as i16;
-                let dur = self.ab_ticks(src, D_PER, "slow_duration", 0);
+                let dur = self.lv_ticks(src, &PER_V.slow_duration, 0);
                 if slow_pct > 0 && dur > 0 {
                     let delta = StatDelta {
                         move_speed_pct: -slow_pct,

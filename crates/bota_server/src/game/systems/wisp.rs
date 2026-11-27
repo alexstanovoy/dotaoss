@@ -1,7 +1,7 @@
 //! Io (`npc_dota_hero_wisp`) abilities: Tether / Break Tether, Spirits / Spirits In /
 //! Spirits Out, Overcharge, Relocate, and Equilibrium (Innate).
 
-use bota_core::heroes::wisp::data::{WISP_OVERCHARGE, WISP_RELOCATE, WISP_SPIRITS, WISP_TETHER};
+use bota_core::heroes::wisp::data::WISP_TETHER;
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, isqrt64, move_towards, per_tick, rules,
 };
@@ -10,6 +10,9 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Unit
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
     Candidates, Entity, InstantAttackSpec, Landed, Modifier, ModifierRuntime, RemovalReason, World,
+};
+use bota_core::heroes::wisp::data::{
+    WISP_OVERCHARGE_V, WISP_RELOCATE_V, WISP_SPIRITS_V, WISP_TETHER_V,
 };
 
 /// Bounded DoS caps for Io runtime state.
@@ -196,7 +199,7 @@ impl World {
                 let level = usize::from(orbit.level.saturating_sub(1)).min(3);
                 orbit.direction < 0
                     || (orbit.direction == 0
-                        && orbit.radius <= self.ab_fixed(caster, &WISP_SPIRITS, "min_range", level))
+                        && orbit.radius <= self.lv_fixed(caster, &WISP_SPIRITS_V.min_range, level))
             })
     }
 
@@ -245,8 +248,8 @@ impl World {
         if self.wisp.tethers.len() >= MAX_WISP_TETHERS {
             self.break_wisp_tether(self.wisp.tethers[0].caster);
         }
-        let ms_bonus = self.ab_int(caster, &WISP_TETHER, "movespeed", idx) as i16;
-        let latch_dist = self.ab_int(caster, &WISP_TETHER, "latch_distance", idx);
+        let ms_bonus = self.lv_int(caster, &WISP_TETHER_V.movespeed, idx) as i16;
+        let latch_dist = self.lv_int(caster, &WISP_TETHER_V.latch_distance, idx);
         let latching = match (self.pos(caster), self.pos(ally)) {
             (Some(a), Some(b)) => dist_units(a, b) > latch_dist,
             _ => false,
@@ -362,7 +365,7 @@ impl World {
             return false;
         }
         let index = level.min(3);
-        let passive = self.ab_int(caster, &WISP_SPIRITS, "scepter_slow_pct", index) > 0;
+        let passive = self.lv_int(caster, &WISP_SPIRITS_V.scepter_slow_pct, index) > 0;
         if let Some(pos) = self.wisp.spirits.iter().position(|s| s.caster == caster) {
             let mut orbit = self.wisp.spirits.remove(pos);
             let wisps = std::mem::take(&mut orbit.wisps);
@@ -383,12 +386,10 @@ impl World {
     }
 
     fn start_timed_spirits(&mut self, caster: Entity, index: usize) {
-        let data = &WISP_SPIRITS;
-        let radius = self.ab_fixed(caster, data, "default_radius", index);
-        let duration = self.ab_ticks(caster, data, "spirit_duration", index).max(1);
-        let count = self
-            .ab_int(caster, data, "spirit_amount", index)
-            .clamp(1, 5) as u8;
+        let data = &WISP_SPIRITS_V;
+        let radius = self.lv_fixed(caster, &data.default_radius, index);
+        let duration = self.lv_ticks(caster, &data.spirit_duration, index).max(1);
+        let count = self.lv_int(caster, &data.spirit_amount, index).clamp(1, 5) as u8;
         let first = SpiritParticle {
             offset_mdeg: 0,
             creep_touches: Vec::new(),
@@ -465,11 +466,11 @@ impl World {
         pos: Vec2,
         candidates: &Candidates,
     ) {
-        let data = &WISP_SPIRITS;
-        let explode_r = self.ab_int(caster, data, "explode_radius", level_idx);
-        let hero_dmg = self.ab_int(caster, data, "hero_damage", level_idx);
-        let slow_pct = self.ab_int(caster, data, "scepter_slow_pct", level_idx) as i16;
-        let slow_dur = self.ab_ticks(caster, data, "scepter_slow_duration", level_idx);
+        let data = &WISP_SPIRITS_V;
+        let explode_r = self.lv_int(caster, &data.explode_radius, level_idx);
+        let hero_dmg = self.lv_int(caster, &data.hero_damage, level_idx);
+        let slow_pct = self.lv_int(caster, &data.scepter_slow_pct, level_idx) as i16;
+        let slow_dur = self.lv_ticks(caster, &data.scepter_slow_duration, level_idx);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for enemy in self.wisp_enemies_near(
             caster,
@@ -555,12 +556,12 @@ impl World {
             return false;
         }
         let idx = level.min(3);
-        let data = &WISP_OVERCHARGE;
-        let dur = self.ab_ticks(caster, data, "duration", idx);
-        let bonus_as = self.ab_int(caster, data, "bonus_attack_speed", idx) as i16;
-        let bonus_amp = self.ab_int(caster, data, "bonus_spell_amp", idx) as i16;
-        let hp_regen_milli_pct = self.ab_val(caster, data, "hp_regen", idx).0;
-        let flags = if self.ab_int(caster, data, "unslowable", idx) > 0 {
+        let data = &WISP_OVERCHARGE_V;
+        let dur = self.lv_ticks(caster, &data.duration, idx);
+        let bonus_as = self.lv_int(caster, &data.bonus_attack_speed, idx) as i16;
+        let bonus_amp = self.lv_int(caster, &data.bonus_spell_amp, idx) as i16;
+        let hp_regen_milli_pct = self.lv(caster, &data.hp_regen, idx).0;
+        let flags = if self.lv_int(caster, &data.unslowable, idx) > 0 {
             ModFlags::UNSLOWABLE
         } else {
             ModFlags::NONE
@@ -623,7 +624,7 @@ impl World {
         };
         let idx = level.min(2);
         let delay = self
-            .ab_ticks(caster, &WISP_RELOCATE, "cast_delay", idx)
+            .lv_ticks(caster, &WISP_RELOCATE_V.cast_delay, idx)
             .max(1);
         self.wisp.relocates.retain(|r| r.caster != caster);
         if self.wisp.relocates.len() >= MAX_WISP_RELOCATES {
@@ -665,7 +666,7 @@ impl World {
             if !self.alive(caster) || self.wears_illusion(caster) {
                 continue;
             }
-            let pct = self.ab_int(caster, &WISP_TETHER, "tether_attack_damage_pct", lvl_idx);
+            let pct = self.lv_int(caster, &WISP_TETHER_V.tether_attack_damage_pct, lvl_idx);
             if pct > 0 {
                 self.perform_instant_attack(InstantAttackSpec {
                     damage_scale_bp: (pct as u16).saturating_mul(100),
@@ -727,7 +728,7 @@ impl World {
                 link.latching = false;
             } else {
                 let speed =
-                    Fixed::from_int(self.ab_int(link.caster, &WISP_TETHER, "latch_speed", lvl_idx));
+                    Fixed::from_int(self.lv_int(link.caster, &WISP_TETHER_V.latch_speed, lvl_idx));
                 let step_pos = move_towards(c_pos, a_pos, per_tick(speed));
                 let landed = self.resolve_landing_for(link.caster, step_pos).at;
                 if let Some(t) = self.transform.get_mut(link.caster) {
@@ -739,7 +740,7 @@ impl World {
             }
             return true;
         }
-        let break_r = self.ab_aoe(link.caster, &WISP_TETHER, "radius", lvl_idx);
+        let break_r = self.lv_aoe(link.caster, &WISP_TETHER_V.radius, lvl_idx);
         dist_units(c_pos, a_pos) <= break_r
     }
 
@@ -762,7 +763,7 @@ impl World {
             .get_mut(link.caster)
             .and_then(|pool| pool.tether_restoration.as_mut().map(std::mem::take))
             .unwrap_or(Fixed::ZERO);
-        let mana_percent = self.ab_int(link.caster, &WISP_TETHER, "tether_mana_amp", level);
+        let mana_percent = self.lv_int(link.caster, &WISP_TETHER_V.tether_mana_amp, level);
         let mut mana_gained = Fixed::ZERO;
         if mana > Fixed::ZERO
             && let (Some(stats), Some(pool)) =
@@ -773,7 +774,7 @@ impl World {
         }
         let mut healed = Fixed::ZERO;
         if health > Fixed::ZERO {
-            let percent = self.ab_int(link.caster, &WISP_TETHER, "tether_heal_amp", level);
+            let percent = self.lv_int(link.caster, &WISP_TETHER_V.tether_heal_amp, level);
             let amount = super::restoration::outgoing_heal(
                 Some(link.caster),
                 link.ally,
@@ -804,13 +805,13 @@ impl World {
         let reach = Fixed::from_int(dist_units(start, end) / 2 + TETHER_BEAM_HALF_WIDTH as i32 + 2);
         let enemies = self.wisp_enemies_near(link.caster, middle, reach, candidates, false);
         let level = usize::from(link.level.saturating_sub(1)).min(3);
-        let slow = self.ab_int(link.caster, &WISP_TETHER, "slow", level) as i16;
+        let slow = self.lv_int(link.caster, &WISP_TETHER_V.slow, level) as i16;
         let slow_ticks = self
-            .ab_ticks(link.caster, &WISP_TETHER, "slow_duration", level)
+            .lv_ticks(link.caster, &WISP_TETHER_V.slow_duration, level)
             .max(1);
-        let dps = self.ab_int(link.caster, &WISP_TETHER, "damage", level);
+        let dps = self.lv_int(link.caster, &WISP_TETHER_V.damage, level);
         let rate = self
-            .ab_ticks(link.caster, &WISP_TETHER, "tick_rate", level)
+            .lv_ticks(link.caster, &WISP_TETHER_V.tick_rate, level)
             .max(1);
         let beat = if self.tick.saturating_sub(link.last_beam_dmg_tick) >= rate {
             (i64::from(dps) * i64::from(rate) / i64::from(rules::TICKS_PER_SECOND)) as i32
@@ -876,7 +877,7 @@ impl World {
                     .saturating_sub(1),
             )
             .min(3);
-            let percent = self.ab_int(caster, &WISP_TETHER, "damage_to_heal", level);
+            let percent = self.lv_int(caster, &WISP_TETHER_V.damage_to_heal, level);
             let amount = tether_share(Fixed::from_int(blow.amount), percent);
             self.heal_from_ability(caster, caster, AbilityId::WISP_TETHER, amount);
         }
@@ -889,10 +890,9 @@ impl World {
             if level > 0
                 && self.alive(hero)
                 && !self.wisp.spirits.iter().any(|orbit| orbit.caster == hero)
-                && self.ab_int(
+                && self.lv_int(
                     hero,
-                    &WISP_SPIRITS,
-                    "scepter_slow_pct",
+                    &WISP_SPIRITS_V.scepter_slow_pct,
                     usize::from(level - 1).min(3),
                 ) > 0
             {
@@ -905,10 +905,9 @@ impl World {
         if self.wisp.spirits.len() >= MAX_WISP_SPIRITS {
             return;
         }
-        let radius = self.ab_fixed(
+        let radius = self.lv_fixed(
             caster,
-            &WISP_SPIRITS,
-            "default_radius",
+            &WISP_SPIRITS_V.default_radius,
             usize::from(level - 1).min(3),
         );
         self.wisp.spirits.push(SpiritOrbit {
@@ -940,7 +939,7 @@ impl World {
             return false;
         }
         let index = usize::from(orbit.level - 1).min(3);
-        let passive = self.ab_int(orbit.caster, &WISP_SPIRITS, "scepter_slow_pct", index) > 0;
+        let passive = self.lv_int(orbit.caster, &WISP_SPIRITS_V.scepter_slow_pct, index) > 0;
         if passive && !orbit.scepter_passive {
             orbit.pending_spawns = 0;
             orbit.spawn_accum = 0;
@@ -980,7 +979,7 @@ impl World {
         pos: Vec2,
         candidates: &Candidates,
     ) -> bool {
-        let radius = self.ab_fixed(caster, &WISP_SPIRITS, "hero_hit_radius", level);
+        let radius = self.lv_fixed(caster, &WISP_SPIRITS_V.hero_hit_radius, level);
         self.wisp_enemies_near(caster, pos, radius, candidates, false)
             .into_iter()
             .any(|enemy| self.kind.get(enemy) == Some(&UnitKind::Hero))
@@ -994,8 +993,8 @@ impl World {
         particle: &mut SpiritParticle,
         candidates: &Candidates,
     ) {
-        let radius = self.ab_int(caster, &WISP_SPIRITS, "hit_radius", level);
-        let damage = self.ab_int(caster, &WISP_SPIRITS, "creep_damage", level);
+        let radius = self.lv_int(caster, &WISP_SPIRITS_V.hit_radius, level);
+        let damage = self.lv_int(caster, &WISP_SPIRITS_V.creep_damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         particle
             .creep_touches
@@ -1032,7 +1031,7 @@ impl World {
     }
 
     fn advance_spirit_spawns_and_radius(&self, orbit: &mut SpiritOrbit, idx: usize) {
-        let data = &WISP_SPIRITS;
+        let data = &WISP_SPIRITS_V;
         if orbit.pending_spawns > 0 {
             orbit.spawn_accum += 1;
             if orbit.spawn_accum >= 6 {
@@ -1047,7 +1046,7 @@ impl World {
             }
         } else if orbit.scepter_passive && orbit.wisps.iter().any(|w| w.is_none()) {
             let spawn_ticks = self
-                .ab_ticks(orbit.caster, data, "spirit_spawn_time", idx)
+                .lv_ticks(orbit.caster, &data.spirit_spawn_time, idx)
                 .max(1);
             orbit.spawn_accum += 1;
             if orbit.spawn_accum >= spawn_ticks {
@@ -1061,17 +1060,16 @@ impl World {
             }
         }
         let rev = self
-            .ab_ticks(orbit.caster, data, "revolution_time", idx)
+            .lv_ticks(orbit.caster, &data.revolution_time, idx)
             .max(1);
         orbit.angle_mdeg =
             (orbit.angle_mdeg + (360_000i64 / i64::from(rev)) as i32).rem_euclid(360_000);
         if orbit.direction != 0 {
-            let min_r = self.ab_fixed(orbit.caster, data, "min_range", idx);
-            let max_r = Fixed::from_int(self.ab_aoe(orbit.caster, data, "max_range", idx));
-            let rate = per_tick(Fixed::from_int(self.ab_int(
+            let min_r = self.lv_fixed(orbit.caster, &data.min_range, idx);
+            let max_r = Fixed::from_int(self.lv_aoe(orbit.caster, &data.max_range, idx));
+            let rate = per_tick(Fixed::from_int(self.lv_int(
                 orbit.caster,
-                data,
-                "spirit_movement_rate",
+                &data.spirit_movement_rate,
                 idx,
             )));
             if orbit.direction < 0 {
@@ -1123,7 +1121,7 @@ impl World {
         relocate.phase = 1;
         let level = usize::from(relocate.level.saturating_sub(1)).min(2);
         let duration = self
-            .ab_ticks(caster, &WISP_RELOCATE, "return_time", level)
+            .lv_ticks(caster, &WISP_RELOCATE_V.return_time, level)
             .max(1);
         relocate.ticks_left = duration;
         self.apply_ability_mod(

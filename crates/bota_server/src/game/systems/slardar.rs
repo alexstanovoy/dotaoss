@@ -1,10 +1,6 @@
 //! Slardar (`npc_dota_hero_slardar`): Guardian Sprint, Slithereen Crush, Bash of the Deep,
 //! Seaborn Sentinel (innate), and Corrosive Haze.
 
-use bota_core::heroes::slardar::{
-    BASH_OF_THE_DEEP_DATA, CORROSIVE_HAZE_DATA, GUARDIAN_SPRINT_DATA, SEABORN_SENTINEL_DATA,
-    SLITHEREEN_CRUSH_DATA,
-};
 use bota_core::{Control, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta};
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind,
@@ -16,6 +12,11 @@ use crate::game::carriers::Carrier;
 use crate::game::{
     HazeTrail, Hit, MAX_HAZE_TRAILS, MAX_SLARDAR_PUDDLES, MAX_SPRINT_BURSTS, RemovalReason,
     SprintBurst, WaterPuddle, World,
+};
+use bota_core::heroes::slardar::data::{
+    SLARDAR_AMPLIFY_DAMAGE_V as CORROSIVE_HAZE_V, SLARDAR_BASH_V as BASH_OF_THE_DEEP_V,
+    SLARDAR_SEABORN_SENTINEL_V as SEABORN_SENTINEL_V,
+    SLARDAR_SLITHEREEN_CRUSH_V as SLITHEREEN_CRUSH_V, SLARDAR_SPRINT_V as GUARDIAN_SPRINT_V,
 };
 
 /// Vision and True Sight radius granted on targets affected by Corrosive Haze.
@@ -54,18 +55,13 @@ impl World {
             return false;
         }
         let bonus_speed = self
-            .ab_int(caster, GUARDIAN_SPRINT_DATA, "bonus_speed", lvl)
+            .lv_int(caster, &GUARDIAN_SPRINT_V.bonus_speed, lvl)
             .clamp(0, i32::from(i16::MAX)) as i16;
         let duration = self
-            .ab_ticks(caster, GUARDIAN_SPRINT_DATA, "duration", lvl)
+            .lv_ticks(caster, &GUARDIAN_SPRINT_V.duration, lvl)
             .max(1);
         let burst_ticks = self
-            .ab_ticks(
-                caster,
-                GUARDIAN_SPRINT_DATA,
-                "speed_burst_max_duration",
-                lvl,
-            )
+            .lv_ticks(caster, &GUARDIAN_SPRINT_V.speed_burst_max_duration, lvl)
             .min(u32::from(u16::MAX)) as u16;
         let flags = if burst_ticks > 0 {
             ModFlags::PHASED.and(ModFlags::UNSLOWABLE)
@@ -109,15 +105,14 @@ impl World {
         let Some(pos) = self.alive(caster).then(|| self.pos(caster)).flatten() else {
             return false;
         };
-        let radius = self.ab_int(caster, SLITHEREEN_CRUSH_DATA, "crush_radius", lvl);
-        let damage = self.ab_int(caster, SLITHEREEN_CRUSH_DATA, "crush_damage", lvl);
-        let puddle_ticks = self.ab_ticks(caster, SLITHEREEN_CRUSH_DATA, "puddle_duration", lvl);
+        let radius = self.lv_int(caster, &SLITHEREEN_CRUSH_V.crush_radius, lvl);
+        let damage = self.lv_int(caster, &SLITHEREEN_CRUSH_V.crush_damage, lvl);
+        let puddle_ticks = self.lv_ticks(caster, &SLITHEREEN_CRUSH_V.puddle_duration, lvl);
         let puddle_radius = self.widened_of(
             caster,
-            self.ab_int(caster, SLITHEREEN_CRUSH_DATA, "puddle_radius", lvl),
+            self.lv_int(caster, &SLITHEREEN_CRUSH_V.puddle_radius, lvl),
         );
-        let shard_amp_ticks =
-            self.ab_ticks(caster, SLITHEREEN_CRUSH_DATA, "shard_amp_duration", lvl);
+        let shard_amp_ticks = self.lv_ticks(caster, &SLITHEREEN_CRUSH_V.shard_amp_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
 
         self.spawn_water_puddle(caster, pos, puddle_radius, puddle_ticks);
@@ -155,24 +150,15 @@ impl World {
     }
 
     fn stun_with_slithereen_crush(&mut self, caster: Entity, enemy: Entity, lvl: usize) {
-        let stun_ticks = self.ab_ticks(caster, SLITHEREEN_CRUSH_DATA, "stun_duration", lvl);
-        let extra_slow_ticks = self.ab_ticks(
-            caster,
-            SLITHEREEN_CRUSH_DATA,
-            "crush_extra_slow_duration",
-            lvl,
-        );
+        let stun_ticks = self.lv_ticks(caster, &SLITHEREEN_CRUSH_V.stun_duration, lvl);
+        let extra_slow_ticks =
+            self.lv_ticks(caster, &SLITHEREEN_CRUSH_V.crush_extra_slow_duration, lvl);
         let total_slow_ticks = stun_ticks.saturating_add(extra_slow_ticks);
         let move_slow = self
-            .ab_int(caster, SLITHEREEN_CRUSH_DATA, "crush_extra_slow", lvl)
+            .lv_int(caster, &SLITHEREEN_CRUSH_V.crush_extra_slow, lvl)
             .clamp(-100, 0) as i16;
         let attack_slow = self
-            .ab_int(
-                caster,
-                SLITHEREEN_CRUSH_DATA,
-                "crush_attack_slow_tooltip",
-                lvl,
-            )
+            .lv_int(caster, &SLITHEREEN_CRUSH_V.crush_attack_slow_tooltip, lvl)
             .clamp(-500, 0) as i16;
         let immune =
             self.is_debuff_immune(enemy) || self.stats.get(enemy).is_some_and(|s| s.spell_immune);
@@ -235,7 +221,7 @@ impl World {
             return true;
         }
         let duration = self
-            .ab_ticks(caster, CORROSIVE_HAZE_DATA, "duration", lvl)
+            .lv_ticks(caster, &CORROSIVE_HAZE_V.duration, lvl)
             .max(1);
         self.apply_corrosive_haze(caster, on, lvl, duration);
         true
@@ -245,9 +231,9 @@ impl World {
         if !self.alive(on) {
             return;
         }
-        let armor_red = self.ab_int(caster, CORROSIVE_HAZE_DATA, "armor_reduction", lvl);
+        let armor_red = self.lv_int(caster, &CORROSIVE_HAZE_V.armor_reduction, lvl);
         let armor_tenths = (armor_red * 10).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
-        let undispellable = self.ab_int(caster, CORROSIVE_HAZE_DATA, "undispellable", lvl) > 0;
+        let undispellable = self.lv_int(caster, &CORROSIVE_HAZE_V.undispellable, lvl) > 0;
         let dispel = if undispellable {
             CoreDispel::No
         } else {
@@ -268,9 +254,9 @@ impl World {
 
         let puddle_radius = self.widened_of(
             caster,
-            self.ab_int(caster, CORROSIVE_HAZE_DATA, "puddle_radius", lvl),
+            self.lv_int(caster, &CORROSIVE_HAZE_V.puddle_radius, lvl),
         );
-        let puddle_ticks = self.ab_ticks(caster, CORROSIVE_HAZE_DATA, "puddle_duration", lvl);
+        let puddle_ticks = self.lv_ticks(caster, &CORROSIVE_HAZE_V.puddle_duration, lvl);
         if let Some(pos) = self.pos(on) {
             self.spawn_water_puddle(caster, pos, puddle_radius, puddle_ticks);
             self.slardar.haze_trails.retain(|t| t.target != on);
@@ -306,7 +292,7 @@ impl World {
         }
         let idx = usize::from(bash_lvl - 1);
         let required = self
-            .ab_int(by, BASH_OF_THE_DEEP_DATA, "attack_count", idx)
+            .lv_int(by, &BASH_OF_THE_DEEP_V.attack_count, idx)
             .clamp(1, 255) as u16;
         let current = self
             .modifiers
@@ -342,7 +328,7 @@ impl World {
     }
 
     fn hit_with_bash(&mut self, by: Entity, on: Entity, idx: usize) {
-        let bonus_dmg = self.ab_int(by, BASH_OF_THE_DEEP_DATA, "bonus_damage", idx);
+        let bonus_dmg = self.lv_int(by, &BASH_OF_THE_DEEP_V.bonus_damage, idx);
         if bonus_dmg > 0 {
             let amp = self.outgoing_damage_amp_bp(Some(by), Dk::Physical);
             let mut hit = Hit::spell(
@@ -356,7 +342,7 @@ impl World {
             hit.spell = false;
             self.hits.push_back(hit);
         }
-        let stun_ticks = self.ab_ticks(by, BASH_OF_THE_DEEP_DATA, "duration", idx);
+        let stun_ticks = self.lv_ticks(by, &BASH_OF_THE_DEEP_V.duration, idx);
         if stun_ticks > 0 && self.alive(on) {
             let bash = Mk::Control {
                 control: Control::Stun,
@@ -448,21 +434,16 @@ impl World {
                 !self.broken(u) && self.pos(u).is_some_and(|pos| self.in_water_or_puddle(pos));
             if active {
                 let speed = self
-                    .ab_int(u, SEABORN_SENTINEL_DATA, "river_speed", 0)
+                    .lv_int(u, &SEABORN_SENTINEL_V.river_speed, 0)
                     .clamp(0, i32::from(i16::MAX)) as i16;
-                let regen_tenths = (self.ab_val(u, SEABORN_SENTINEL_DATA, "puddle_regen", 0).0
-                    / 100)
+                let regen_tenths = (self.lv(u, &SEABORN_SENTINEL_V.puddle_regen, 0).0 / 100)
                     .clamp(0, i32::from(i16::MAX)) as i16;
-                let armor_tenths = (self.ab_val(u, SEABORN_SENTINEL_DATA, "puddle_armor", 0).0
-                    / 100)
+                let armor_tenths = (self.lv(u, &SEABORN_SENTINEL_V.puddle_armor, 0).0 / 100)
                     .clamp(0, i32::from(i16::MAX)) as i16;
                 let status_resist = self
-                    .ab_int(u, SEABORN_SENTINEL_DATA, "puddle_status_resistance", 0)
+                    .lv_int(u, &SEABORN_SENTINEL_V.puddle_status_resistance, 0)
                     .clamp(0, 100) as i16;
-                let dmg_pct = (self
-                    .ab_val(u, SEABORN_SENTINEL_DATA, "river_damage_pct", 0)
-                    .0
-                    / 1000)
+                let dmg_pct = (self.lv(u, &SEABORN_SENTINEL_V.river_damage_pct, 0).0 / 1000)
                     .clamp(0, i32::from(i16::MAX)) as i16;
                 let buff = Mk::StatMod {
                     effect: Ef::SLARDAR_SEABORN_SENTINEL_RIVER,

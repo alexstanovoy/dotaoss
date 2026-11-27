@@ -2,12 +2,8 @@
 //! Whirling Axes (Ranged fan and Melee spin), Fervor, Berserker's Rage,
 //! and Battle Trance.
 
-use bota_core::heroes::troll_warlord::data::{
-    TROLL_WARLORD_BATTLE_TRANCE, TROLL_WARLORD_BERSERKERS_RAGE, TROLL_WARLORD_FERVOR,
-    TROLL_WARLORD_WHIRLING_AXES_MELEE, TROLL_WARLORD_WHIRLING_AXES_RANGED,
-};
 use bota_core::{
-    Dispel, ModFlags, ModifierKind, StatDelta, facing_towards, per_tick, point_ahead, rules,
+    Dispel, Lv, ModFlags, ModifierKind, StatDelta, facing_towards, per_tick, point_ahead, rules,
     segment_distance_squared,
 };
 use bota_proto::{
@@ -18,6 +14,11 @@ use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     Candidates, Hit, HitEffect, InstantAttackSpec, Modifier, Purpose, RemovalReason, UnitOrder,
     World,
+};
+use bota_core::heroes::troll_warlord::data::{
+    TROLL_WARLORD_BATTLE_TRANCE_V, TROLL_WARLORD_BERSERKERS_RAGE_V, TROLL_WARLORD_FERVOR_V,
+    TROLL_WARLORD_SWITCH_STANCE_V, TROLL_WARLORD_WHIRLING_AXES_MELEE_V,
+    TROLL_WARLORD_WHIRLING_AXES_RANGED_V,
 };
 
 /// Bounded caps for Troll Warlord runtime state.
@@ -83,7 +84,7 @@ impl World {
     }
 
     pub(crate) fn can_cast_battle_trance_while_stunned(&self, unit: Entity) -> bool {
-        self.ab_int(unit, &TROLL_WARLORD_BATTLE_TRANCE, "strong_dispel", 0) > 0
+        self.lv_int(unit, &TROLL_WARLORD_BATTLE_TRANCE_V.strong_dispel, 0) > 0
     }
 
     pub(crate) fn cleanup_troll_warlord(&mut self, entity: Entity, full: bool) {
@@ -153,7 +154,7 @@ impl World {
         else {
             return false;
         };
-        let data = &TROLL_WARLORD_WHIRLING_AXES_RANGED;
+        let data = &TROLL_WARLORD_WHIRLING_AXES_RANGED_V;
         let index = level.min(3);
         let ability = AbilityId::WHIRLING_AXES_RANGED;
         let heading = if to == origin {
@@ -161,9 +162,9 @@ impl World {
         } else {
             facing_towards(origin, to).brads
         };
-        let distance = rules::units(self.ab_int(caster, data, "axe_range", index));
-        let speed = per_tick(rules::units(self.ab_int(caster, data, "axe_speed", index)));
-        let slow = self.ab_int(caster, data, "movement_speed", index) as i16;
+        let distance = rules::units(self.lv_int(caster, &data.axe_range, index));
+        let speed = per_tick(rules::units(self.lv_int(caster, &data.axe_speed, index)));
+        let slow = self.lv_int(caster, &data.movement_speed, index) as i16;
         let duration = ((distance.raw + speed.raw - 1) / speed.raw) as u16;
         self.store_whirling_axes(WhirlingAxes {
             owner: caster,
@@ -175,9 +176,9 @@ impl World {
             duration,
             distance,
             speed,
-            spread: self.ab_int(caster, data, "axe_spread", index),
-            width: self.ab_aoe(caster, data, "axe_width", index),
-            damage: self.ab_int(caster, data, "axe_damage", index),
+            spread: self.lv_int(caster, &data.axe_spread, index),
+            width: self.lv_aoe(caster, &data.axe_width, index),
+            damage: self.lv_int(caster, &data.axe_damage, index),
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
             debuff: self.whirling_axes_debuff(
                 caster,
@@ -188,7 +189,7 @@ impl World {
                     move_speed_pct: -slow,
                     ..StatDelta::ZERO
                 },
-                "axe_slow_duration",
+                &TROLL_WARLORD_WHIRLING_AXES_RANGED_V.axe_slow_duration,
             ),
             dispel_enemy: self.has_scepter(caster),
             hit: Vec::new(),
@@ -210,10 +211,10 @@ impl World {
                 crate::game::DispelPower::Basic,
             );
         }
-        let data = &TROLL_WARLORD_WHIRLING_AXES_MELEE;
+        let data = &TROLL_WARLORD_WHIRLING_AXES_MELEE_V;
         let index = level.min(3);
         let ability = AbilityId::WHIRLING_AXES_MELEE;
-        let blind = self.ab_int(caster, data, "blind_pct", index) as i16;
+        let blind = self.lv_int(caster, &data.blind_pct, index) as i16;
         self.store_whirling_axes(WhirlingAxes {
             owner: caster,
             team,
@@ -222,16 +223,15 @@ impl World {
             age: 0,
             spread: 0,
             heading: self.transform.get(caster).map_or(0, |at| at.facing.brads),
-            duration: self.ab_ticks(caster, data, "whirl_duration", index) as u16,
-            distance: rules::units(self.ab_aoe(caster, data, "max_range", index)),
-            width: self.ab_aoe(caster, data, "hit_radius", index),
-            speed: per_tick(rules::units(self.ab_int(
+            duration: self.lv_ticks(caster, &data.whirl_duration, index) as u16,
+            distance: rules::units(self.lv_aoe(caster, &data.max_range, index)),
+            width: self.lv_aoe(caster, &data.hit_radius, index),
+            speed: per_tick(rules::units(self.lv_int(
                 caster,
-                data,
-                "axe_movement_speed",
+                &data.axe_movement_speed,
                 index,
             ))),
-            damage: self.ab_int(caster, data, "damage", index),
+            damage: self.lv_int(caster, &data.damage, index),
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
             debuff: self.whirling_axes_debuff(
                 caster,
@@ -242,7 +242,7 @@ impl World {
                     evasion_pct: -blind,
                     ..StatDelta::ZERO
                 },
-                "blind_duration",
+                &TROLL_WARLORD_WHIRLING_AXES_MELEE_V.blind_duration,
             ),
             dispel_enemy: false,
             hit: Vec::new(),
@@ -257,15 +257,15 @@ impl World {
         index: usize,
         effect: EffectId,
         delta: StatDelta,
-        duration_key: &'static str,
+        duration: &Lv,
     ) -> Modifier {
-        let data = if ability == AbilityId::WHIRLING_AXES_MELEE {
-            &TROLL_WARLORD_WHIRLING_AXES_MELEE
+        let pierces = if ability == AbilityId::WHIRLING_AXES_MELEE {
+            &TROLL_WARLORD_WHIRLING_AXES_MELEE_V.pierces_magic_immunity
         } else {
-            &TROLL_WARLORD_WHIRLING_AXES_RANGED
+            &TROLL_WARLORD_WHIRLING_AXES_RANGED_V.pierces_magic_immunity
         };
         Modifier {
-            pierces_immunity: self.ab_int(caster, data, "pierces_magic_immunity", index) > 0,
+            pierces_immunity: self.lv_int(caster, pierces, index) > 0,
             ..Modifier::new(
                 ModifierKind::StatMod {
                     effect,
@@ -276,7 +276,7 @@ impl World {
                 },
                 Some(caster),
                 Some(Inflictor::Ability(ability)),
-                Some(self.ab_ticks(caster, data, duration_key, index)),
+                Some(self.lv_ticks(caster, duration, index)),
             )
         }
     }
@@ -348,15 +348,15 @@ impl World {
     }
 
     fn proc_berserkers_rage(&mut self, by: Entity, on: Entity, idx: usize) {
-        let data = &TROLL_WARLORD_BERSERKERS_RAGE;
+        let data = &TROLL_WARLORD_BERSERKERS_RAGE_V;
         let melee = self
             .stats
             .get(by)
             .is_some_and(|s| s.projectile_speed.is_none());
         if melee {
-            let chance = self.ab_int(by, data, "ensnare_chance", idx).clamp(0, 100) as u32;
+            let chance = self.lv_int(by, &data.ensnare_chance, idx).clamp(0, 100) as u32;
             if chance > 0 && self.rng.global(Purpose::Accuracy).below(100) < chance {
-                let dur = self.ab_ticks(by, data, "ensnare_duration", idx).max(1);
+                let dur = self.lv_ticks(by, &data.ensnare_duration, idx).max(1);
                 self.apply_ability_mod(
                     on,
                     ModifierKind::StatMod {
@@ -374,14 +374,14 @@ impl World {
             }
             return;
         }
-        let chance = self.ab_int(by, data, "maim_chance", idx).clamp(0, 100) as u32;
+        let chance = self.lv_int(by, &data.maim_chance, idx).clamp(0, 100) as u32;
         if chance == 0 || self.rng.global(Purpose::Accuracy).below(100) >= chance {
             return;
         }
-        let dur = self.ab_ticks(by, data, "maim_duration", idx).max(1);
-        let ms_slow = self.ab_int(by, data, "maim_slow", idx).clamp(0, 100) as i16;
-        let as_slow = self.ab_int(by, data, "maim_attack_slow", idx).clamp(0, 200) as i16;
-        let dmg = self.ab_int(by, data, "maim_damage", idx);
+        let dur = self.lv_ticks(by, &data.maim_duration, idx).max(1);
+        let ms_slow = self.lv_int(by, &data.maim_slow, idx).clamp(0, 100) as i16;
+        let as_slow = self.lv_int(by, &data.maim_attack_slow, idx).clamp(0, 200) as i16;
+        let dmg = self.lv_int(by, &data.maim_damage, idx);
         if dmg > 0 {
             let amp = self.outgoing_damage_amp_bp(Some(by), DamageKind::Physical);
             self.push_spell_hit(
@@ -414,9 +414,9 @@ impl World {
     }
 
     fn proc_fervor(&mut self, by: Entity, on: Entity, idx: usize) {
-        let data = &TROLL_WARLORD_FERVOR;
-        let as_per = self.ab_int(by, data, "attack_speed", idx) as i16;
-        let max_stacks = self.ab_int(by, data, "max_stacks", idx).clamp(1, 100) as u16;
+        let data = &TROLL_WARLORD_FERVOR_V;
+        let as_per = self.lv_int(by, &data.attack_speed, idx) as i16;
+        let max_stacks = self.lv_int(by, &data.max_stacks, idx).clamp(1, 100) as u16;
         let same_target = self
             .troll_warlord
             .fervor_targets
@@ -458,9 +458,12 @@ impl World {
     }
 
     fn fire_fervor_shard(&mut self, by: Entity, on: Entity, index: usize, stacks: u16) {
-        let data = &TROLL_WARLORD_FERVOR;
-        let base = self.ab_int(by, data, "base_chance", index);
-        let per_stack = self.ab_int(by, data, "extra_attack_chance_per_stack", index);
+        let base = self.lv_int(by, &TROLL_WARLORD_FERVOR_V.base_chance, index);
+        let per_stack = self.lv_int(
+            by,
+            &TROLL_WARLORD_FERVOR_V.extra_attack_chance_per_stack,
+            index,
+        );
         let chance = (base + per_stack * i32::from(stacks)).clamp(0, 100) as u32;
         if chance == 0 || self.rng.global(Purpose::Accuracy).below(100) >= chance {
             return;
@@ -469,9 +472,9 @@ impl World {
         let Some(stats) = self.stats.get(by) else {
             return;
         };
-        let stance = &bota_core::heroes::troll_warlord::data::TROLL_WARLORD_SWITCH_STANCE;
+        let stance = &TROLL_WARLORD_SWITCH_STANCE_V;
         let stance_range = if self.is_troll_melee(by) {
-            stance.value("bonus_range").at(0).int()
+            stance.bonus_range.at(0).int()
         } else {
             0
         };
@@ -484,7 +487,7 @@ impl World {
                 bota_core::heroes::troll_warlord::data::NPC_DOTA_HERO_TROLL_WARLORD
                     .projectile_speed,
             );
-        let buffer = self.ab_int(by, data, "range_buffer", index);
+        let buffer = self.lv_int(by, &TROLL_WARLORD_FERVOR_V.range_buffer, index);
         let side = self.team.get(by).copied().unwrap_or(Team::Neutral);
         let enemies = self.enemy_area_targets(by, origin, attack_range + buffer, true);
         let mut visible = enemies
@@ -561,18 +564,18 @@ impl World {
             return false;
         }
         let idx = level.min(2);
-        let data = &TROLL_WARLORD_BATTLE_TRANCE;
-        let power = if self.ab_int(caster, data, "strong_dispel", idx) > 0 {
+        let data = &TROLL_WARLORD_BATTLE_TRANCE_V;
+        let power = if self.lv_int(caster, &data.strong_dispel, idx) > 0 {
             crate::game::DispelPower::Strong
         } else {
             crate::game::DispelPower::Basic
         };
         self.dispel(caster, crate::game::Dispel::Debuffs, power);
 
-        let dur = self.ab_ticks(caster, data, "trance_duration", idx).max(1);
-        let bonus_as = self.ab_int(caster, data, "attack_speed", idx) as i16;
-        let bonus_ms = self.ab_int(caster, data, "movement_speed", idx) as i16;
-        let status_res = self.ab_int(caster, data, "status_resistance", idx) as i16;
+        let dur = self.lv_ticks(caster, &data.trance_duration, idx).max(1);
+        let bonus_as = self.lv_int(caster, &data.attack_speed, idx) as i16;
+        let bonus_ms = self.lv_int(caster, &data.movement_speed, idx) as i16;
+        let status_res = self.lv_int(caster, &data.status_resistance, idx) as i16;
         self.apply_ability_mod(
             caster,
             ModifierKind::StatMod {
@@ -610,7 +613,7 @@ impl World {
         self.queue.remove(caster);
         self.waiting.remove(caster);
         self.set_order(caster, UnitOrder::Stand);
-        let share_pct = self.ab_int(caster, data, "attack_speed_share_percent", idx);
+        let share_pct = self.lv_int(caster, &data.attack_speed_share_percent, idx);
         if share_pct > 0 {
             let shared_as = ((i32::from(bonus_as) * share_pct) / 100) as i16;
             self.share_battle_trance_with_allies(caster, shared_as, dur);
@@ -648,7 +651,7 @@ impl World {
     fn trance_target(&self, lock: BattleTranceLock, candidates: &Candidates) -> Option<Entity> {
         let origin = self.pos(lock.unit)?;
         let side = *self.team.get(lock.unit)?;
-        let range = rules::units(self.ab_int(lock.unit, &TROLL_WARLORD_BATTLE_TRANCE, "range", 0));
+        let range = rules::units(self.lv_int(lock.unit, &TROLL_WARLORD_BATTLE_TRANCE_V.range, 0));
         let eligible = |enemy| {
             self.valid_area_enemy(side, enemy, true)
                 && self.pos(enemy).is_some_and(|at| at.within(origin, range))

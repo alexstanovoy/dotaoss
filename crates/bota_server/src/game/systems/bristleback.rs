@@ -1,10 +1,6 @@
 //! Bristleback (`npc_dota_hero_bristleback`) abilities: Viscous Nasal Goo, Quill Spray,
 //! Bristleback (passive + Scepter active), Hairball (Shard), Warpath, and Prickly (innate).
 
-use bota_core::heroes::bristleback::{
-    BRISTLEBACK_DATA, HAIRBALL_DATA, PRICKLY_DATA, QUILL_SPRAY_DATA, VISCOUS_NASAL_GOO_DATA,
-    WARPATH_DATA,
-};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, facing_gap, facing_towards,
     move_towards, per_tick, rules,
@@ -17,6 +13,11 @@ use crate::engine::Entity;
 use crate::game::{
     BristlebackBarrage, BristlebackCounter, BristlebackHairball, Landed, MAX_BB_BARRAGES,
     MAX_BB_COUNTERS, MAX_HAIRBALLS, RemovalReason, TrackingProjectile, World,
+};
+use bota_core::heroes::bristleback::data::{
+    BRISTLEBACK_BRISTLEBACK_V as BRISTLEBACK_V, BRISTLEBACK_HAIRBALL_V as HAIRBALL_V,
+    BRISTLEBACK_PRICKLY_V as PRICKLY_V, BRISTLEBACK_QUILL_SPRAY_V as QUILL_SPRAY_V,
+    BRISTLEBACK_VISCOUS_NASAL_GOO_V as VISCOUS_NASAL_GOO_V, BRISTLEBACK_WARPATH_V as WARPATH_V,
 };
 
 /// Half of Bristleback rear 140° cone in brads (`70 * 65536 / 360`).
@@ -75,7 +76,7 @@ impl World {
             facing_towards(att_t.pos, vic_pos),
         );
         if gap_from_rear <= BRISTLEBACK_SIDE_HALF_BRADS {
-            self.ab_val(attacker, PRICKLY_DATA, "amp_pct", 0).0.max(0)
+            self.lv(attacker, &PRICKLY_V.amp_pct, 0).0.max(0)
         } else {
             0
         }
@@ -93,7 +94,7 @@ impl World {
         else {
             return false;
         };
-        let speed = self.ab_int(caster, VISCOUS_NASAL_GOO_DATA, "goo_speed", level);
+        let speed = self.lv_int(caster, &VISCOUS_NASAL_GOO_V.goo_speed, level);
         self.spawn_spell_projectile(
             caster,
             uc.target,
@@ -138,14 +139,13 @@ impl World {
         if count == 0 || !self.alive(victim) || self.is_spell_blocked(victim, false) {
             return;
         }
-        let armor_per_stack = self.ab_int(caster, VISCOUS_NASAL_GOO_DATA, "armor_per_stack", level);
-        let slow_per_stack =
-            self.ab_int(caster, VISCOUS_NASAL_GOO_DATA, "move_slow_per_stack", level);
+        let armor_per_stack = self.lv_int(caster, &VISCOUS_NASAL_GOO_V.armor_per_stack, level);
+        let slow_per_stack = self.lv_int(caster, &VISCOUS_NASAL_GOO_V.move_slow_per_stack, level);
         let max_stacks = self
-            .ab_int(caster, VISCOUS_NASAL_GOO_DATA, "stack_limit", level)
+            .lv_int(caster, &VISCOUS_NASAL_GOO_V.stack_limit, level)
             .clamp(1, 255) as u16;
         let duration = self
-            .ab_ticks(caster, VISCOUS_NASAL_GOO_DATA, "goo_duration", level)
+            .lv_ticks(caster, &VISCOUS_NASAL_GOO_V.goo_duration, level)
             .max(1);
         self.add_modifier_stacks(
             victim,
@@ -187,13 +187,13 @@ impl World {
         cone_rear: Option<(Angle, u16)>,
         reflected: bool,
     ) {
-        let radius = radius_override
-            .unwrap_or_else(|| self.ab_int(caster, QUILL_SPRAY_DATA, "radius", level));
-        let base_dmg = self.ab_int(caster, QUILL_SPRAY_DATA, "quill_base_damage", level);
-        let stack_dmg = self.ab_int(caster, QUILL_SPRAY_DATA, "quill_stack_damage", level);
-        let max_dmg = self.ab_int(caster, QUILL_SPRAY_DATA, "max_damage", level);
+        let radius =
+            radius_override.unwrap_or_else(|| self.lv_int(caster, &QUILL_SPRAY_V.radius, level));
+        let base_dmg = self.lv_int(caster, &QUILL_SPRAY_V.quill_base_damage, level);
+        let stack_dmg = self.lv_int(caster, &QUILL_SPRAY_V.quill_stack_damage, level);
+        let max_dmg = self.lv_int(caster, &QUILL_SPRAY_V.max_damage, level);
         let stack_ticks = self
-            .ab_ticks(caster, QUILL_SPRAY_DATA, "quill_stack_duration", level)
+            .lv_ticks(caster, &QUILL_SPRAY_V.quill_stack_duration, level)
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
 
@@ -298,18 +298,13 @@ impl World {
             t.facing = opposite_facing(facing_towards(from, to));
         }
         let delay = self
-            .ab_ticks(caster, BRISTLEBACK_DATA, "activation_delay", level)
+            .lv_ticks(caster, &BRISTLEBACK_V.activation_delay, level)
             .max(1) as u16;
         let num_sprays = self
-            .ab_int(
-                caster,
-                BRISTLEBACK_DATA,
-                "activation_num_quill_sprays",
-                level,
-            )
+            .lv_int(caster, &BRISTLEBACK_V.activation_num_quill_sprays, level)
             .clamp(1, 20) as u8;
         let interval = self
-            .ab_ticks(caster, BRISTLEBACK_DATA, "activation_spray_interval", level)
+            .lv_ticks(caster, &BRISTLEBACK_V.activation_spray_interval, level)
             .max(1) as u16;
         let total_dur = u32::from(delay)
             .saturating_add(u32::from(num_sprays.saturating_sub(1)) * u32::from(interval))
@@ -334,12 +329,7 @@ impl World {
 
     fn begin_bristleback_barrage(&mut self, caster: Entity, level: usize, total_dur: u32) {
         let ms_pct = self
-            .ab_int(
-                caster,
-                BRISTLEBACK_DATA,
-                "activation_movement_speed_pct",
-                level,
-            )
+            .lv_int(caster, &BRISTLEBACK_V.activation_movement_speed_pct, level)
             .clamp(-100, 100) as i16;
         self.apply_ability_mod(
             caster,
@@ -367,15 +357,11 @@ impl World {
         else {
             return false;
         };
-        let speed = self
-            .ab_int(caster, HAIRBALL_DATA, "projectile_speed", 0)
-            .max(1);
-        let radius = self.ab_int(caster, HAIRBALL_DATA, "radius", 0);
-        let goo_stacks = self
-            .ab_int(caster, HAIRBALL_DATA, "goo_stacks", 0)
-            .clamp(0, 10) as u8;
+        let speed = self.lv_int(caster, &HAIRBALL_V.projectile_speed, 0).max(1);
+        let radius = self.lv_int(caster, &HAIRBALL_V.radius, 0);
+        let goo_stacks = self.lv_int(caster, &HAIRBALL_V.goo_stacks, 0).clamp(0, 10) as u8;
         let quill_stacks = self
-            .ab_int(caster, HAIRBALL_DATA, "quill_stacks", 0)
+            .lv_int(caster, &HAIRBALL_V.quill_stacks, 0)
             .clamp(0, 10) as u8;
 
         if self.bristleback.hairballs.len() >= MAX_HAIRBALLS {
@@ -405,14 +391,12 @@ impl World {
             return;
         }
         let idx = usize::from(lvl - 1);
-        let dmg_per_stack = self.ab_int(caster, WARPATH_DATA, "damage_per_stack", idx) as i16;
-        let ms_per_stack = self.ab_int(caster, WARPATH_DATA, "move_speed_per_stack", idx) as i16;
+        let dmg_per_stack = self.lv_int(caster, &WARPATH_V.damage_per_stack, idx) as i16;
+        let ms_per_stack = self.lv_int(caster, &WARPATH_V.move_speed_per_stack, idx) as i16;
         let max_stacks = self
-            .ab_int(caster, WARPATH_DATA, "max_stacks", idx)
+            .lv_int(caster, &WARPATH_V.max_stacks, idx)
             .clamp(1, 255) as u16;
-        let duration = self
-            .ab_ticks(caster, WARPATH_DATA, "stack_duration", idx)
-            .max(1);
+        let duration = self.lv_ticks(caster, &WARPATH_V.stack_duration, idx).max(1);
         self.add_modifier_stacks(
             caster,
             Some(caster),
@@ -470,10 +454,10 @@ impl World {
 
             let idx = usize::from(bb_lvl - 1);
             let threshold = self
-                .ab_int(victim, BRISTLEBACK_DATA, "quill_release_threshold", idx)
+                .lv_int(victim, &BRISTLEBACK_V.quill_release_threshold, idx)
                 .max(1);
             let interval = self
-                .ab_ticks(victim, BRISTLEBACK_DATA, "quill_release_interval", idx)
+                .lv_ticks(victim, &BRISTLEBACK_V.quill_release_interval, idx)
                 .max(1);
 
             let should_trigger =

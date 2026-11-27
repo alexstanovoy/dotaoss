@@ -1,10 +1,6 @@
 //! Void Spirit's abilities: Intrinsic Edge (innate, in `stats.rs`), Aether Remnant,
 //! Dissimilate, Resonant Pulse, and Astral Step.
 
-use bota_core::heroes::void_spirit::data::{
-    VOID_SPIRIT_AETHER_REMNANT, VOID_SPIRIT_ASTRAL_STEP, VOID_SPIRIT_DISSIMILATE,
-    VOID_SPIRIT_RESONANT_PULSE,
-};
 use bota_core::{
     BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, isqrt64,
     move_towards, per_tick, point_ahead, point_along, rules,
@@ -15,6 +11,10 @@ use bota_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{CooldownAdjust, Entity, Hit, InstantAttackSpec, Modifier, RemovalReason, World};
+use bota_core::heroes::void_spirit::data::{
+    VOID_SPIRIT_AETHER_REMNANT_V, VOID_SPIRIT_ASTRAL_STEP_V, VOID_SPIRIT_DISSIMILATE_V,
+    VOID_SPIRIT_RESONANT_PULSE_V,
+};
 
 /// Global bounded cap on active Aether Remnants.
 pub const MAX_AETHER_REMNANTS: usize = 24;
@@ -109,9 +109,9 @@ impl VoidSpiritState {
     }
 }
 fn dissimilate_portals(origin: Vec2, facing: Angle, radius: i32, outer: bool) -> Vec<Vec2> {
-    let data = &VOID_SPIRIT_DISSIMILATE;
-    let spokes = data.value("portals_per_ring").first().int().clamp(0, 6);
-    let degrees = data.value("angle_per_ring_portal").first().int();
+    let data = &VOID_SPIRIT_DISSIMILATE_V;
+    let spokes = data.portals_per_ring.first().int().clamp(0, 6);
+    let degrees = data.angle_per_ring_portal.first().int();
     let mut portals = vec![origin];
     // Both rings use the caster's facing and the same spokes. The outer ring doubles the radius.
     for distance in [radius, radius * 2]
@@ -173,15 +173,15 @@ impl World {
         };
         let gaze = bota_core::facing_towards(start, end);
         let idx = level.min(3);
-        let data = &VOID_SPIRIT_AETHER_REMNANT;
-        let speed = self.ab_int(caster, data, "projectile_speed", idx).max(100);
+        let data = &VOID_SPIRIT_AETHER_REMNANT_V;
+        let speed = self.lv_int(caster, &data.projectile_speed, idx).max(100);
         let act_ticks = self
-            .ab_ticks(caster, data, "activation_delay", idx)
+            .lv_ticks(caster, &data.activation_delay, idx)
             .clamp(0, u32::from(u16::MAX)) as u16;
         let dur = self
-            .ab_ticks(caster, data, "duration", idx)
+            .lv_ticks(caster, &data.duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let shard = self.ab_int(caster, data, "pierces_creeps", idx) > 0;
+        let shard = self.lv_int(caster, &data.pierces_creeps, idx) > 0;
 
         let owner_count = self
             .void_spirit
@@ -229,12 +229,12 @@ impl World {
             return false;
         };
         let idx = level.min(3);
-        let data = &VOID_SPIRIT_DISSIMILATE;
+        let data = &VOID_SPIRIT_DISSIMILATE_V;
         let phase_ticks = self
-            .ab_ticks(caster, data, "phase_duration", idx)
+            .lv_ticks(caster, &data.phase_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let ring_offset = self.ab_aoe(caster, data, "first_ring_distance_offset", idx);
-        let has_outer = self.ab_int(caster, data, "has_outer_ring", idx) > 0;
+        let ring_offset = self.lv_aoe(caster, &data.first_ring_distance_offset, idx);
+        let has_outer = self.lv_int(caster, &data.has_outer_ring, idx) > 0;
 
         let facing = self
             .transform
@@ -283,18 +283,18 @@ impl World {
         }
         let origin = self.pos(caster)?;
         let idx = level.min(3);
-        let data = &VOID_SPIRIT_RESONANT_PULSE;
-        let max_charges = self.ab_int(caster, data, "max_charges", idx);
+        let data = &VOID_SPIRIT_RESONANT_PULSE_V;
+        let max_charges = self.lv_int(caster, &data.max_charges, idx);
         let adjust = if max_charges > 0 {
             self.consume_ability_charge(caster, AbilityId::RESONANT_PULSE)?
         } else {
             CooldownAdjust::None
         };
 
-        let base_absorb = self.ab_int(caster, data, "base_absorb_amount", idx).max(1);
-        let buff_dur = self.ab_ticks(caster, data, "buff_duration", idx);
-        let radius = self.ab_int(caster, data, "radius", idx);
-        let speed = self.ab_int(caster, data, "speed", idx).max(300);
+        let base_absorb = self.lv_int(caster, &data.base_absorb_amount, idx).max(1);
+        let buff_dur = self.lv_ticks(caster, &data.buff_duration, idx);
+        let radius = self.lv_int(caster, &data.radius, idx);
+        let speed = self.lv_int(caster, &data.speed, idx).max(300);
 
         self.remove_modifiers_where(caster, RemovalReason::Replaced, |h| {
             h.kind.effect_id() == EffectId::RESONANT_PULSE_BARRIER
@@ -342,12 +342,9 @@ impl World {
     }
 
     fn astral_step_landing(&self, caster: Entity, start: Vec2, aim: Vec2, idx: usize) -> Vec2 {
-        let data = &VOID_SPIRIT_ASTRAL_STEP;
-        let min_dist = self.ab_int(caster, data, "min_travel_distance", idx);
-        let max_dist = self.reach_of(
-            caster,
-            self.ab_int(caster, data, "max_travel_distance", idx),
-        );
+        let data = &VOID_SPIRIT_ASTRAL_STEP_V;
+        let min_dist = self.lv_int(caster, &data.min_travel_distance, idx);
+        let max_dist = self.reach_of(caster, self.lv_int(caster, &data.max_travel_distance, idx));
         let raw_dist = (isqrt64(start.distance_squared(aim)) >> Fixed::FRAC_BITS) as i32;
         let travel = raw_dist.clamp(min_dist, max_dist.max(min_dist));
         let dest = if aim == start {
@@ -362,17 +359,17 @@ impl World {
     }
 
     fn apply_astral_step_hit(&mut self, caster: Entity, victim: Entity, idx: usize, amp: i32) {
-        let data = &VOID_SPIRIT_ASTRAL_STEP;
+        let data = &VOID_SPIRIT_ASTRAL_STEP_V;
         let pop_delay = self
-            .ab_ticks(caster, data, "pop_damage_delay", idx)
+            .lv_ticks(caster, &data.pop_damage_delay, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let pop_dmg = self.ab_int(caster, data, "pop_damage", idx);
-        let slow_pct = self.ab_int(caster, data, "movement_slow_pct", idx) as i16;
+        let pop_dmg = self.lv_int(caster, &data.pop_damage, idx);
+        let slow_pct = self.lv_int(caster, &data.movement_slow_pct, idx) as i16;
         let crit_pct = self
-            .ab_int(caster, data, "crit_damage", idx)
+            .lv_int(caster, &data.crit_damage, idx)
             .clamp(0, i32::from(u16::MAX)) as u16;
         let potency = self.backstab_potency(caster, victim, self.item_potency(caster));
-        let bonus = self.ab_int(caster, data, "bonus_potency", idx) as u16 * 100;
+        let bonus = self.lv_int(caster, &data.bonus_potency, idx) as u16 * 100;
         let potency = bota_core::ItemPotency::from_bp(potency.basis_points().saturating_add(bonus));
         self.perform_instant_attack(InstantAttackSpec {
             roll_damage: true,
@@ -426,7 +423,7 @@ impl World {
             tr.pos = land;
         }
 
-        let radius = self.ab_int(caster, &VOID_SPIRIT_ASTRAL_STEP, "radius", idx);
+        let radius = self.lv_int(caster, &VOID_SPIRIT_ASTRAL_STEP_V.radius, idx);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let victims = self.enemies_in_line(caster, start, land, radius, true);
         for victim in victims {
@@ -550,8 +547,9 @@ impl World {
         remnant: AetherRemnant,
         distance: i32,
     ) -> impl Iterator<Item = Vec2> {
-        let period = VOID_SPIRIT_AETHER_REMNANT
-            .value("rotation_speed")
+        let period = VOID_SPIRIT_AETHER_REMNANT_V
+            .rotation_speed
+            .value
             .talented(usize::from(remnant.level), |key| {
                 key == "special_bonus_shard"
             })
@@ -572,7 +570,7 @@ impl World {
     }
 
     pub(crate) fn aether_remnant_sights(&self) -> Vec<super::visibility::RemnantSight> {
-        let data = &VOID_SPIRIT_AETHER_REMNANT;
+        let data = &VOID_SPIRIT_AETHER_REMNANT_V;
         let mut sights = Vec::new();
         for &remnant in &self.void_spirit.remnants {
             let Some(side) = self
@@ -584,10 +582,10 @@ impl World {
                 continue;
             };
             let level = usize::from(remnant.level);
-            let distance = self.ab_aoe(remnant.owner, data, "remnant_watch_distance", level);
-            let radius = self.ab_aoe(remnant.owner, data, "watch_path_vision_radius", level);
+            let distance = self.lv_aoe(remnant.owner, &data.remnant_watch_distance, level);
+            let radius = self.lv_aoe(remnant.owner, &data.watch_path_vision_radius, level);
             let detection = if remnant.shard {
-                self.ab_int(remnant.owner, data, "truesight_range", level)
+                self.lv_int(remnant.owner, &data.truesight_range, level)
             } else {
                 0
             };
@@ -605,9 +603,9 @@ impl World {
     }
 
     fn aether_remnant_in_gaze(&self, r: AetherRemnant, lvl: usize) -> Vec<Entity> {
-        let data = &VOID_SPIRIT_AETHER_REMNANT;
-        let watch_dist = self.ab_aoe(r.owner, data, "remnant_watch_distance", lvl);
-        let watch_rad = self.ab_int(r.owner, data, "remnant_watch_radius", lvl);
+        let data = &VOID_SPIRIT_AETHER_REMNANT_V;
+        let watch_dist = self.lv_aoe(r.owner, &data.remnant_watch_distance, lvl);
+        let watch_rad = self.lv_int(r.owner, &data.remnant_watch_radius, lvl);
         let mut in_gaze: Vec<_> = self
             .aether_watch_ends(r, watch_dist)
             .flat_map(|end| self.enemies_in_line(r.owner, r.pos, end, watch_rad, false))
@@ -630,7 +628,7 @@ impl World {
         impact_dmg: i32,
         amp: i32,
     ) {
-        let data = &VOID_SPIRIT_AETHER_REMNANT;
+        let data = &VOID_SPIRIT_AETHER_REMNANT_V;
         self.hits.push_back(Hit::spell(
             Some(r.owner),
             Some(Inflictor::Ability(AbilityId::AETHER_REMNANT)),
@@ -642,9 +640,9 @@ impl World {
         let Some(start) = self.pos(victim).filter(|_| !self.is_debuff_immune(victim)) else {
             return;
         };
-        let pull_ticks = self.ab_ticks(r.owner, data, "pull_duration", lvl);
+        let pull_ticks = self.lv_ticks(r.owner, &data.pull_duration, lvl);
         let pull_pct = self
-            .ab_int(r.owner, data, "pull_destination", lvl)
+            .lv_int(r.owner, &data.pull_destination, lvl)
             .clamp(0, 100);
         if let Some(old) = self
             .void_spirit
@@ -720,13 +718,13 @@ impl World {
     ) {
         let r = self.void_spirit.remnants[idx];
         let lvl = usize::from(r.level).min(3);
-        let data = &VOID_SPIRIT_AETHER_REMNANT;
-        let creep_rate = self.ab_ticks(r.owner, data, "damage_tick_rate", lvl).max(1) as u16;
+        let data = &VOID_SPIRIT_AETHER_REMNANT_V;
+        let creep_rate = self.lv_ticks(r.owner, &data.damage_tick_rate, lvl).max(1) as u16;
         if r.creep_tick_acc < creep_rate {
             return;
         }
         self.void_spirit.remnants[idx].creep_tick_acc = 0;
-        let pct = self.ab_int(r.owner, data, "creep_damage_pct", lvl);
+        let pct = self.lv_int(r.owner, &data.creep_damage_pct, lvl);
         let creep_dmg = (impact_dmg * pct / 100).max(1);
         for &e in in_gaze {
             if self.kind.get(e) != Some(&UnitKind::Hero) {
@@ -746,8 +744,8 @@ impl World {
         if self.void_spirit.remnants.is_empty() {
             return;
         }
-        let data = &VOID_SPIRIT_AETHER_REMNANT;
-        let think_interval = data.value("think_interval").first().secs().ticks().max(1) as u16;
+        let data = &VOID_SPIRIT_AETHER_REMNANT_V;
+        let think_interval = data.think_interval.first().secs().ticks().max(1) as u16;
         let mut idx = 0;
         while idx < self.void_spirit.remnants.len() {
             let r = self.void_spirit.remnants[idx];
@@ -779,7 +777,7 @@ impl World {
             let r = *entry;
             let lvl = usize::from(r.level).min(3);
             let in_gaze = self.aether_remnant_in_gaze(r, lvl);
-            let impact_dmg = self.ab_int(r.owner, data, "impact_damage", lvl);
+            let impact_dmg = self.lv_int(r.owner, &data.impact_damage, lvl);
             let amp = self.outgoing_spell_amp_bp(Some(r.owner), DamageKind::Magical);
 
             if r.shard {
@@ -845,7 +843,7 @@ impl World {
                 idx += 1;
             }
         }
-        let data = &VOID_SPIRIT_DISSIMILATE;
+        let data = &VOID_SPIRIT_DISSIMILATE_V;
         for d in finished {
             self.remove_modifiers_where(d.caster, RemovalReason::Expired, |h| {
                 h.kind.effect_id() == EffectId::DISSIMILATE_PHASE
@@ -862,9 +860,9 @@ impl World {
             self.refresh_stats_of(d.caster);
 
             let lvl = usize::from(d.level).min(3);
-            let dmg_radius = self.ab_int(d.caster, data, "damage_radius", lvl);
-            let dmg = self.ab_int(d.caster, data, "AbilityDamage", lvl);
-            let root_ticks = self.ab_ticks(d.caster, data, "root_duration", lvl);
+            let dmg_radius = self.lv_int(d.caster, &data.damage_radius, lvl);
+            let dmg = self.lv_int(d.caster, &data.ability_damage, lvl);
+            let root_ticks = self.lv_ticks(d.caster, &data.root_duration, lvl);
             let amp = self.outgoing_spell_amp_bp(Some(d.caster), DamageKind::Magical);
             let enemies = self.enemy_area_targets(d.caster, land, dmg_radius, true);
             for victim in enemies {
@@ -979,12 +977,11 @@ impl World {
         if wave.returns.is_empty() {
             return;
         }
-        let data = &VOID_SPIRIT_RESONANT_PULSE;
+        let data = &VOID_SPIRIT_RESONANT_PULSE_V;
         let lvl = usize::from(wave.level);
-        let speed = per_tick(Fixed::from_int(self.ab_int(
+        let speed = per_tick(Fixed::from_int(self.lv_int(
             wave.caster,
-            data,
-            "return_projectile_speed",
+            &data.return_projectile_speed,
             lvl,
         )));
         let mut arrivals = 0;
@@ -994,7 +991,7 @@ impl World {
             *pos != caster_pos
         });
         if wave.barrier_open && arrivals > 0 {
-            let per_hero = self.ab_int(wave.caster, data, "absorb_per_hero_hit", lvl);
+            let per_hero = self.lv_int(wave.caster, &data.absorb_per_hero_hit, lvl);
             self.add_resonant_pulse_barrier(wave.caster, arrivals * per_hero);
         }
     }
@@ -1002,11 +999,11 @@ impl World {
     fn advance_pulse_wave(&mut self, wave: &mut ResonantPulseWave) {
         let caster = wave.caster;
         let lvl = usize::from(wave.level);
-        let data = &VOID_SPIRIT_RESONANT_PULSE;
+        let data = &VOID_SPIRIT_RESONANT_PULSE_V;
         let previous = wave.cur_radius;
         wave.cur_radius = (previous + wave.speed_per_tick).min(wave.max_radius);
-        let dmg = self.ab_int(caster, data, "damage", lvl);
-        let silence = self.ab_ticks(caster, data, "silence_duration_scepter", lvl);
+        let dmg = self.lv_int(caster, &data.damage, lvl);
+        let silence = self.lv_ticks(caster, &data.silence_duration_scepter, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for victim in self.enemy_area_targets(caster, wave.origin, wave.cur_radius, true) {
             if wave.hit.contains(&victim) {

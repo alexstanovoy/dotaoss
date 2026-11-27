@@ -1,16 +1,16 @@
 //! Silencer (`npc_dota_hero_silencer`) abilities: Arcane Curse, Glaives of Wisdom,
 //! Last Word, Brain Drain (innate), and Global Silence.
 
-use bota_core::heroes::silencer::data::{
-    SILENCER_BRAIN_DRAIN, SILENCER_CURSE_OF_THE_SILENT, SILENCER_GLAIVES_OF_WISDOM,
-    SILENCER_GLOBAL_SILENCE, SILENCER_LAST_WORD,
-};
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, kind_def, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
 
 use crate::game::{
     Entity, HitEffect, InstantAttackSpec, Modifier, Modifiers, RemovalReason, Table, World,
     has_debuff_immunity, wire_id,
+};
+use bota_core::heroes::silencer::data::{
+    SILENCER_BRAIN_DRAIN_V, SILENCER_CURSE_OF_THE_SILENT_V, SILENCER_GLAIVES_OF_WISDOM_V,
+    SILENCER_GLOBAL_SILENCE_V, SILENCER_LAST_WORD_V,
 };
 
 fn is_direct_curse(held: &Modifier) -> bool {
@@ -82,8 +82,8 @@ impl World {
         else {
             return false;
         };
-        let radius = self.ab_int(caster, &SILENCER_CURSE_OF_THE_SILENT, "radius", level);
-        let dur_ticks = self.ab_ticks(caster, &SILENCER_CURSE_OF_THE_SILENT, "duration", level);
+        let radius = self.lv_int(caster, &SILENCER_CURSE_OF_THE_SILENT_V.radius, level);
+        let dur_ticks = self.lv_ticks(caster, &SILENCER_CURSE_OF_THE_SILENT_V.duration, level);
         let enemies = self.enemy_area_targets(caster, aim, radius, true);
         for enemy in enemies {
             self.apply_arcane_curse_to(caster, enemy, level, dur_ticks, AbilityId::ARCANE_CURSE);
@@ -99,14 +99,13 @@ impl World {
         dur_ticks: u32,
         origin: AbilityId,
     ) {
-        let app_dmg = self.ab_int(
+        let app_dmg = self.lv_int(
             caster,
-            &SILENCER_CURSE_OF_THE_SILENT,
-            "application_damage",
+            &SILENCER_CURSE_OF_THE_SILENT_V.application_damage,
             level,
         );
-        let dps = self.ab_int(caster, &SILENCER_CURSE_OF_THE_SILENT, "damage", level);
-        let slow = self.ab_int(caster, &SILENCER_CURSE_OF_THE_SILENT, "movespeed", level);
+        let dps = self.lv_int(caster, &SILENCER_CURSE_OF_THE_SILENT_V.damage, level);
+        let slow = self.lv_int(caster, &SILENCER_CURSE_OF_THE_SILENT_V.movespeed, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         if app_dmg > 0 {
@@ -186,7 +185,7 @@ impl World {
             return false;
         }
         let bounce_left = self
-            .ab_int(caster, &SILENCER_GLAIVES_OF_WISDOM, "bounce_count", level)
+            .lv_int(caster, &SILENCER_GLAIVES_OF_WISDOM_V.bounce_count, level)
             .clamp(0, u8::MAX as i32) as u8;
         let fx = HitEffect::GlaivesOfWisdom {
             level: level as u8,
@@ -222,7 +221,7 @@ impl World {
         }
         let idx = usize::from(lvl - 1);
         let bounce_left = self
-            .ab_int(by, &SILENCER_GLAIVES_OF_WISDOM, "bounce_count", idx)
+            .lv_int(by, &SILENCER_GLAIVES_OF_WISDOM_V.bounce_count, idx)
             .clamp(0, u8::MAX as i32) as u8;
         HitEffect::GlaivesOfWisdom {
             level: idx as u8,
@@ -242,10 +241,9 @@ impl World {
         let level_index = usize::from(level);
         if self.alive(on) {
             self.steal_glaives_intelligence(by, on, level_index);
-            let int_pct = self.ab_int(
+            let int_pct = self.lv_int(
                 by,
-                &SILENCER_GLAIVES_OF_WISDOM,
-                "intellect_damage_pct",
+                &SILENCER_GLAIVES_OF_WISDOM_V.intellect_damage_pct,
                 level_index,
             );
             let caster_int = self
@@ -274,10 +272,9 @@ impl World {
         let Some(origin) = self.pos(on) else {
             return;
         };
-        let radius = self.ab_int(
+        let radius = self.lv_int(
             by,
-            &SILENCER_GLAIVES_OF_WISDOM,
-            "bounce_range",
+            &SILENCER_GLAIVES_OF_WISDOM_V.bounce_range,
             usize::from(level),
         );
         let mut candidates = self.enemy_area_targets(by, origin, radius, true);
@@ -311,12 +308,12 @@ impl World {
         if !self.is_hero(on) || self.wears_illusion(by) {
             return;
         }
-        let steal = self.ab_int(by, &SILENCER_GLAIVES_OF_WISDOM, "int_steal", level);
+        let steal = self.lv_int(by, &SILENCER_GLAIVES_OF_WISDOM_V.int_steal, level);
         let target_int = self
             .stats
             .get(on)
             .map_or(0, |s| s.attributes.intelligence.to_int());
-        let ticks = self.ab_ticks(by, &SILENCER_GLAIVES_OF_WISDOM, "int_steal_duration", level);
+        let ticks = self.lv_ticks(by, &SILENCER_GLAIVES_OF_WISDOM_V.int_steal_duration, level);
         let Some((victim, caster)) = self.modifiers.get(on).zip(self.modifiers.get(by)) else {
             return;
         };
@@ -411,8 +408,8 @@ impl World {
         {
             return true;
         }
-        let dur_ticks = self.ab_ticks(caster, &SILENCER_LAST_WORD, "debuff_duration", level);
-        let aoe_r = self.ab_int(caster, &SILENCER_LAST_WORD, "radius", level);
+        let dur_ticks = self.lv_ticks(caster, &SILENCER_LAST_WORD_V.debuff_duration, level);
+        let aoe_r = self.lv_int(caster, &SILENCER_LAST_WORD_V.radius, level);
         let targets = if aoe_r > 0 {
             let mut list = self.enemy_area_targets(caster, uc.to, aoe_r, true);
             if !list.contains(&uc.target) {
@@ -447,10 +444,8 @@ impl World {
             return;
         };
         let idx = usize::from(level);
-        let base_dmg = self.ab_int(caster, &SILENCER_LAST_WORD, "damage", idx);
-        let int_mult_milli = self
-            .ab_val(caster, &SILENCER_LAST_WORD, "int_multiplier", idx)
-            .0;
+        let base_dmg = self.lv_int(caster, &SILENCER_LAST_WORD_V.damage, idx);
+        let int_mult_milli = self.lv(caster, &SILENCER_LAST_WORD_V.int_multiplier, idx).0;
         let caster_int = self
             .stats
             .get(caster)
@@ -461,7 +456,7 @@ impl World {
             .map_or(0, |s| s.attributes.intelligence.to_int());
         let diff = (caster_int - target_int).max(0);
         let total_dmg = base_dmg.saturating_add(diff * int_mult_milli / 1000);
-        let silence_ticks = self.ab_ticks(caster, &SILENCER_LAST_WORD, "duration", idx);
+        let silence_ticks = self.lv_ticks(caster, &SILENCER_LAST_WORD_V.duration, idx);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         self.push_spell_hit(
@@ -494,9 +489,9 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let dur_ticks = self.ab_ticks(caster, &SILENCER_GLOBAL_SILENCE, "AbilityDuration", level);
+        let dur_ticks = self.lv_ticks(caster, &SILENCER_GLOBAL_SILENCE_V.ability_duration, level);
         let applies_curse =
-            self.ab_int(caster, &SILENCER_GLOBAL_SILENCE, "applies_curse", level) > 0;
+            self.lv_int(caster, &SILENCER_GLOBAL_SILENCE_V.applies_curse, level) > 0;
         let curse_lvl = usize::from(self.carried_level(caster, AbilityId::ARCANE_CURSE).max(1) - 1);
 
         let enemies: Vec<(Entity, bool)> = self
@@ -551,8 +546,7 @@ impl World {
         });
         if let Some(src) = curse_source {
             let lvl = usize::from(self.carried_level(src, AbilityId::ARCANE_CURSE).max(1) - 1);
-            let penalty =
-                self.ab_ticks(src, &SILENCER_CURSE_OF_THE_SILENT, "penalty_duration", lvl);
+            let penalty = self.lv_ticks(src, &SILENCER_CURSE_OF_THE_SILENT_V.penalty_duration, lvl);
             if let Some(mods) = self.modifiers.get_mut(caster) {
                 for h in &mut mods.0 {
                     if is_direct_curse(h)
@@ -633,17 +627,15 @@ impl World {
             .filter(|&stealer| self.can_steal_brain_drain(stealer, victim, victim_pos, killer))
             .collect();
         for stealer in stealers {
-            let base = self.ab_int(
+            let base = self.lv_int(
                 stealer,
-                &SILENCER_BRAIN_DRAIN,
-                "permanent_int_steal_amount",
+                &SILENCER_BRAIN_DRAIN_V.permanent_int_steal_amount,
                 0,
             );
             let bonus = if victim_silenced {
-                self.ab_int(
+                self.lv_int(
                     stealer,
-                    &SILENCER_BRAIN_DRAIN,
-                    "silenced_bonus_int_steal_amount",
+                    &SILENCER_BRAIN_DRAIN_V.silenced_bonus_int_steal_amount,
                     0,
                 )
             } else {
@@ -696,10 +688,9 @@ impl World {
         }
         let range = self.widened_of(
             stealer,
-            self.ab_int(
+            self.lv_int(
                 stealer,
-                &SILENCER_BRAIN_DRAIN,
-                "permanent_int_steal_range",
+                &SILENCER_BRAIN_DRAIN_V.permanent_int_steal_range,
                 0,
             ),
         );
@@ -749,6 +740,6 @@ impl World {
         {
             return 0;
         }
-        self.ab_val(unit, &SILENCER_BRAIN_DRAIN, "damage_pct", 0).0 / 10
+        self.lv(unit, &SILENCER_BRAIN_DRAIN_V.damage_pct, 0).0 / 10
     }
 }

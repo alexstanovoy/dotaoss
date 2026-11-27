@@ -8,6 +8,9 @@ use bota_proto::{AbilityId, Angle, Fixed, Target, Team, Vec2};
 use super::ground_wave::unit_dir_milli;
 use crate::engine::Entity;
 use crate::game::{World, wire_id};
+use bota_core::heroes::chaos_knight::data::CHAOS_KNIGHT_REALITY_RIFT_V as RIFT_V;
+use bota_core::heroes::naga_siren::data::NAGA_SIREN_ENSNARE_V;
+use bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT_V;
 
 /// Unit vector from `from` to `to`, or along `facing` when they coincide.
 pub(super) fn unit_dir_or_facing(from: Vec2, to: Vec2, facing: Angle) -> Vec2 {
@@ -113,12 +116,7 @@ impl World {
         }
         let pierces_talent = self.has_courier_piercing_upgrade(caster, ability)
             || (ability == AbilityId::REALITY_RIFT
-                && self.ab_int(
-                    caster,
-                    bota_core::heroes::chaos_knight::D_RIFT,
-                    "pierces_immunity",
-                    0,
-                ) > 0);
+                && self.lv_int(caster, &RIFT_V.pierces_immunity, 0) > 0);
         if !self.valid_disruption_target(caster, ability, on)
             || (!own && !pierces_talent && !self.spell_reaches(ability, on))
         {
@@ -147,20 +145,14 @@ impl World {
     fn has_courier_piercing_upgrade(&self, caster: Entity, ability: AbilityId) -> bool {
         match ability {
             AbilityId::ARCANE_BOLT => {
-                self.ab_int(
+                self.lv_int(
                     caster,
-                    &bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT,
-                    "pierce_spell_immunity",
+                    &SKYWRATH_MAGE_ARCANE_BOLT_V.pierce_spell_immunity,
                     0,
                 ) > 0
             }
             AbilityId::ENSNARE => {
-                self.ab_int(
-                    caster,
-                    &bota_core::heroes::naga_siren::data::NAGA_SIREN_ENSNARE,
-                    "can_target_magic_immune",
-                    0,
-                ) > 0
+                self.lv_int(caster, &NAGA_SIREN_ENSNARE_V.can_target_magic_immune, 0) > 0
             }
             _ => false,
         }

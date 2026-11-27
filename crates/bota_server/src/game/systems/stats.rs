@@ -1,6 +1,5 @@
 //! Working out what each entity fights by, from scratch, every tick.
 
-use bota_core::heroes::nyx_assassin::data::NYX_ASSASSIN_SCARAB_METABOLISM;
 use bota_core::{
     AMPLIFY_DAMAGE_PCT, AMPLIFY_SPELL_AMP_BP, ARCANE_COOLDOWN_CUT_BP, ARCANE_MANA_CUT_BP, Buff,
     Carried, Growth, HASTE_RUNE_SPEED, INVISIBILITY_FADE_TICKS, ModifierKind, NeutralAbility, Odds,
@@ -18,6 +17,64 @@ use crate::game::{
 
 use super::ancient_apparition::{chilling_touch_autocast_ready, chilling_touch_bonus_range};
 use super::grenade::grenade_of;
+use bota_core::heroes::alchemist::data::{
+    ALCHEMIST_CHEMICAL_RAGE_V, ALCHEMIST_CORROSIVE_WEAPONRY_V, ALCHEMIST_GOBLINS_GREED_V,
+};
+use bota_core::heroes::antimage::data::ANTIMAGE_COUNTERSPELL_V as CS_V;
+use bota_core::heroes::batrider::data::BATRIDER_STICKY_NAPALM_V;
+use bota_core::heroes::centaur::data::CENTAUR_HORSEPOWER_V as HORSEPOWER_V;
+use bota_core::heroes::dark_seer::data::{
+    DARK_SEER_AGGRANDIZE_V as AGGRANDIZE_V, DARK_SEER_SURGE_V as SURGE_V,
+};
+use bota_core::heroes::dragon_knight::data::{
+    DRAGON_KNIGHT_DRAGON_BLOOD_V, DRAGON_KNIGHT_WYRMS_WRATH_V,
+};
+use bota_core::heroes::earth_spirit::data::EARTH_SPIRIT_STONE_CALLER_V;
+use bota_core::heroes::elder_titan::data::ELDER_TITAN_MOMENTUM_V;
+use bota_core::heroes::enchantress::data::ENCHANTRESS_ENCHANT_V;
+use bota_core::heroes::huskar::data::HUSKAR_BERSERKERS_BLOOD_V as BERSERKERS_BLOOD_V;
+use bota_core::heroes::keeper_of_the_light::data::{
+    KEEPER_OF_THE_LIGHT_BRIGHT_SPEED_V, KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V,
+};
+use bota_core::heroes::largo::data::LARGO_SONG_DOUBLE_TIME_V;
+use bota_core::heroes::leshrac::data::LESHRAC_DEFILEMENT_V as DEFILEMENT_V;
+use bota_core::heroes::life_stealer::data::LIFE_STEALER_GHOUL_FRENZY_V;
+use bota_core::heroes::lina::data::LINA_FIERY_SOUL_V as FIERY_SOUL_V;
+use bota_core::heroes::luna::data::LUNA_LUNAR_BLESSING_V;
+use bota_core::heroes::magnataur::data::{MAGNATAUR_EMPOWER_V, MAGNATAUR_SOLID_CORE_V};
+use bota_core::heroes::marci::data::MARCI_BODYGUARD_V;
+use bota_core::heroes::nyx_assassin::data::{
+    NYX_ASSASSIN_BURROW_V, NYX_ASSASSIN_SCARAB_METABOLISM_V,
+};
+use bota_core::heroes::obsidian_destroyer::data::{
+    OBSIDIAN_DESTROYER_EQUILIBRIUM_V, OBSIDIAN_DESTROYER_OBJURGATION_V,
+};
+use bota_core::heroes::ogre_magi::data::OGRE_MAGI_DUMB_LUCK_V as DUMB_LUCK_V;
+use bota_core::heroes::oracle::data::ORACLE_DIVINERS_DECK_V;
+use bota_core::heroes::phantom_assassin::data::PHANTOM_ASSASSIN_IMMATERIAL_V as IMMAT_V;
+use bota_core::heroes::primal_beast::data::PRIMAL_BEAST_COLOSSAL_V as COLOSSAL_V;
+use bota_core::heroes::pugna::data::PUGNA_OBLIVION_SAVANT_V;
+use bota_core::heroes::rattletrap::data::{RATTLETRAP_JETPACK_V, RATTLETRAP_OVERCLOCKING_V};
+use bota_core::heroes::storm_spirit::data::STORM_SPIRIT_OVERLOAD_V;
+use bota_core::heroes::techies::data::TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V;
+use bota_core::heroes::templar_assassin::data::{
+    TEMPLAR_ASSASSIN_PSI_BLADES_V, TEMPLAR_ASSASSIN_REFRACTION_V,
+};
+use bota_core::heroes::terrorblade::data::TERRORBLADE_METAMORPHOSIS_V;
+use bota_core::heroes::tinker::data::{TINKER_LASER_V, TINKER_WARP_GRENADE_V};
+use bota_core::heroes::tiny::data::{TINY_GROW_V, TINY_INSURMOUNTABLE_V, TINY_TREE_GRAB_V};
+use bota_core::heroes::troll_warlord::data::{
+    TROLL_WARLORD_BATTLE_TRANCE_V, TROLL_WARLORD_BERSERKERS_RAGE_V, TROLL_WARLORD_SWITCH_STANCE_V,
+};
+use bota_core::heroes::undying::data::UNDYING_FLESH_GOLEM_V;
+use bota_core::heroes::ursa::data::{URSA_MAUL_V, URSA_OVERPOWER_V};
+use bota_core::heroes::visage::data::VISAGE_SUMMON_FAMILIARS_V;
+use bota_core::heroes::void_spirit::data::VOID_SPIRIT_INTRINSIC_EDGE_V;
+use bota_core::heroes::warlock::data::WARLOCK_RAIN_OF_CHAOS_V;
+use bota_core::heroes::weaver::data::{WEAVER_SHUKUCHI_V, WEAVER_THREADS_OF_FATE_V};
+use bota_core::heroes::windrunner::data::WINDRUNNER_TAILWIND_V;
+use bota_core::heroes::winter_wyvern::data::WINTER_WYVERN_ARCTIC_BURN_V;
+use bota_core::heroes::wraith_king::data::SKELETON_KING_VAMPIRIC_SPIRIT_V as VAMPIRIC_SPIRIT_V;
 
 /// What working out stats reads and writes.
 pub struct StatsCx<'a> {
@@ -167,12 +224,11 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .any(|h| h.kind.effect_id() == EffectId::TROLL_MELEE_STANCE)
         });
         if in_troll_melee {
-            let sw = &bota_core::heroes::troll_warlord::data::TROLL_WARLORD_SWITCH_STANCE;
+            let sw = &TROLL_WARLORD_SWITCH_STANCE_V;
             now.projectile_speed = None;
-            now.attack_range = (now.attack_range
-                - Fixed::from_int(sw.value("bonus_range").at(0).int()))
-            .max(Fixed::from_int(150));
-            now.attack_time = sw.value("base_attack_time").at(0).secs().0;
+            now.attack_range = (now.attack_range - Fixed::from_int(sw.bonus_range.at(0).int()))
+                .max(Fixed::from_int(150));
+            now.attack_time = sw.base_attack_time.at(0).secs().0;
         }
         let meta_level = modifiers.get(entity).and_then(|on_it| {
             on_it.active().find_map(|h| {
@@ -187,12 +243,12 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                         .projectile_speed,
                 ));
             }
-            let meta_data = &bota_core::heroes::terrorblade::data::TERRORBLADE_METAMORPHOSIS;
-            let meta_bat_ms = meta_data.value("base_attack_time").at(meta_lvl).0;
+            let meta_data = &TERRORBLADE_METAMORPHOSIS_V;
+            let meta_bat_ms = meta_data.base_attack_time.at(meta_lvl).0;
             if meta_bat_ms > 0 {
                 now.attack_time = meta_bat_ms as u32;
             }
-            now.damage += meta_data.value("bonus_damage").at(meta_lvl).int();
+            now.damage += meta_data.bonus_damage.at(meta_lvl).int();
         }
         let ranged = now.projectile_speed.is_some();
         let holder_slot = owner.get(entity).copied();
@@ -274,13 +330,12 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                     .any(|s| s.id == bota_proto::AbilityId::SOLID_CORE && s.level > 0)
             })
         {
-            let sc = &bota_core::heroes::magnataur::data::MAGNATAUR_SOLID_CORE;
-            let base = sc.value("slow_resistance").first().int();
+            let sc = &MAGNATAUR_SOLID_CORE_V;
+            let base = sc.slow_resistance.first().int();
             let pct = (base + levels + 1).clamp(0, 99);
             let keep = rules::NOMINAL_BP - pct * rules::NOMINAL_BP / 100;
             slow_keep = slow_keep * keep / rules::NOMINAL_BP;
-            let kb_bp = (sc.value("knockback_reduction").first().int().clamp(0, 100)
-                * rules::NOMINAL_BP
+            let kb_bp = (sc.knockback_reduction.first().int().clamp(0, 100) * rules::NOMINAL_BP
                 / 100)
                 .clamp(0, rules::NOMINAL_BP);
             now.knockback_resist_bp = bota_core::resist_both(now.knockback_resist_bp, kb_bp);
@@ -453,9 +508,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                     ..
                 } => {
                     if effect == bota_proto::EffectId::COLOSSAL {
-                        let row = bota_core::heroes::primal_beast::COLOSSAL_DATA;
-                        let base = row.value("base_slow_resist").at(0).0;
-                        let per_stack = row.value("slow_resistance_per_threshold").at(0).0;
+                        let row = &COLOSSAL_V;
+                        let base = row.base_slow_resist.at(0).0;
+                        let per_stack = row.slow_resistance_per_threshold.at(0).0;
                         let sr_bp = ((base + i32::from(stacks) * per_stack) / 10).clamp(0, 9900);
                         sums.pace.slow_keep_bp = sums.pace.slow_keep_bp
                             * (rules::NOMINAL_BP - sr_bp)
@@ -524,16 +579,16 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         }
         add_essence_shift(&mut now, modifiers.get(entity));
         if working().any(|h| h.kind.effect_id() == EffectId::FLESH_GOLEM) {
-            let fg_data = &bota_core::heroes::undying::data::UNDYING_FLESH_GOLEM;
+            let fg_data = &UNDYING_FLESH_GOLEM_V;
             let str_pct = if let Some(book) = book {
                 let idx = book
                     .slots
                     .iter()
                     .find(|s| s.id == bota_proto::AbilityId::FLESH_GOLEM && s.level > 0)
                     .map_or(0, |s| usize::from(s.level - 1).min(2));
-                book.talented(fg_data.value("str_percentage"), idx).int()
+                book.lv_talented(&fg_data.str_percentage, idx).int()
             } else {
-                fg_data.value("str_percentage").levels[0].int()
+                fg_data.str_percentage.value.levels[0].int()
             };
             if str_pct != 0 {
                 now.attributes.strength =
@@ -547,10 +602,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 * Fixed::from_ratio(100 + carried.intelligence_pct, 100);
         }
         if !illusion && working().any(|h| h.kind.effect_id() == EffectId::ORACLE_DECK_THE_WORLD) {
-            let percent = bota_core::heroes::oracle::data::ORACLE_DIVINERS_DECK
-                .value("int_bonus_pct")
-                .at(0)
-                .int();
+            let percent = ORACLE_DIVINERS_DECK_V.int_bonus_pct.at(0).int();
             now.attributes.intelligence =
                 now.attributes.intelligence * Fixed::from_ratio(100 + percent, 100);
         }
@@ -564,18 +616,8 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .any(|s| s.id == bota_proto::AbilityId::DUMB_LUCK && s.level > 0)
         {
             now.attributes.intelligence = Fixed::ZERO;
-            let mana_per_str = book
-                .talented(
-                    bota_core::heroes::ogre_magi::D_DUMB_LUCK.value("mana_per_str"),
-                    0,
-                )
-                .0;
-            let regen_per_str = book
-                .talented(
-                    bota_core::heroes::ogre_magi::D_DUMB_LUCK.value("mana_regen_per_str"),
-                    0,
-                )
-                .0;
+            let mana_per_str = book.lv_talented(&DUMB_LUCK_V.mana_per_str, 0).0;
+            let regen_per_str = book.lv_talented(&DUMB_LUCK_V.mana_regen_per_str, 0).0;
             let str_pts = now.attributes.strength.to_int().max(0);
             now.max_mana += Fixed::from_ratio(str_pts * mana_per_str, 1000);
             dumb_luck_mp_regen_milli = str_pts * regen_per_str;
@@ -664,14 +706,8 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .any(|s| s.id == bota_proto::AbilityId::TINY_INSURMOUNTABLE && s.level > 0)
         {
             let str_int = now.attributes.strength.to_int().max(0);
-            let slow_pct = bota_core::heroes::tiny::data::TINY_INSURMOUNTABLE
-                .value("str_to_slow_resist_pct")
-                .levels[0]
-                .int();
-            let status_pct = bota_core::heroes::tiny::data::TINY_INSURMOUNTABLE
-                .value("str_to_status_resist_pct")
-                .levels[0]
-                .int();
+            let slow_pct = TINY_INSURMOUNTABLE_V.str_to_slow_resist_pct.value.levels[0].int();
+            let status_pct = TINY_INSURMOUNTABLE_V.str_to_status_resist_pct.value.levels[0].int();
             let add_slow_bp = (str_int * slow_pct).clamp(0, rules::NOMINAL_BP);
             let add_status_bp = (str_int * status_pct).clamp(0, rules::NOMINAL_BP);
             sums.pace.slow_keep_bp = (i64::from(sums.pace.slow_keep_bp)
@@ -754,7 +790,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .iter()
                 .any(|s| s.id == bota_proto::AbilityId::VAMPIRIC_SPIRIT && s.level > 0)
         {
-            let val = bota_core::heroes::wraith_king::VAMPIRIC_SPIRIT_DATA.value("vampiric_aura");
+            let val = VAMPIRIC_SPIRIT_V.vampiric_aura.value;
             let base = book.talented(val, 0);
             now.lifesteal_pct += (base.0 + 500 * i32::from(wearer.hero_level)) / 1000;
         }
@@ -775,8 +811,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             });
             if !wk_broken {
                 let wk_lvl = i32::from(level.get(wk).map_or(1, |l| l.0.max(1)));
-                let val =
-                    bota_core::heroes::wraith_king::VAMPIRIC_SPIRIT_DATA.value("vampiric_aura");
+                let val = VAMPIRIC_SPIRIT_V.vampiric_aura.value;
                 let base = wk_book.talented(val, 0);
                 now.lifesteal_pct += (base.0 + 500 * wk_lvl) / 1000;
             }
@@ -791,9 +826,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .find(|s| s.id == bota_proto::AbilityId::MARCI_BODYGUARD && s.level > 0)
         {
             let idx = usize::from(slot.level - 1).min(3);
-            let bd = &bota_core::heroes::marci::data::MARCI_BODYGUARD;
-            now.lifesteal_pct += book.talented(bd.value("lifesteal_pct"), idx).int();
-            sums.damage_pct += book.talented(bd.value("bonus_damage"), idx).int();
+            let bd = &MARCI_BODYGUARD_V;
+            now.lifesteal_pct += book.lv_talented(&bd.lifesteal_pct, idx).int();
+            sums.damage_pct += book.lv_talented(&bd.bonus_damage, idx).int();
         }
         // Marci's Bodyguard allied lifesteal share (75% of Marci's passive lifesteal).
         if let Some(marci) = working().find_map(|h| {
@@ -807,9 +842,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .find(|s| s.id == bota_proto::AbilityId::MARCI_BODYGUARD && s.level > 0)
         {
             let idx = usize::from(slot.level - 1).min(3);
-            let bd = &bota_core::heroes::marci::data::MARCI_BODYGUARD;
-            let ls = m_book.talented(bd.value("lifesteal_pct"), idx).int();
-            let share = bd.value("max_partner_penalty").at(0).int().max(0);
+            let bd = &MARCI_BODYGUARD_V;
+            let ls = m_book.lv_talented(&bd.lifesteal_pct, idx).int();
+            let share = bd.max_partner_penalty.at(0).int().max(0);
             now.lifesteal_pct += (ls * share) / 100;
         }
         if !wearer.broken
@@ -821,10 +856,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .find(|s| s.id == bota_proto::AbilityId::COUNTERSPELL && s.level > 0)
         {
             let mr_pct = book
-                .talented(
-                    bota_core::heroes::antimage::D_CS.value("magic_resistance"),
-                    usize::from(slot.level - 1),
-                )
+                .lv_talented(&CS_V.magic_resistance, usize::from(slot.level - 1))
                 .int();
             let resist_bp = (mr_pct * rules::NOMINAL_BP / 100)
                 .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
@@ -839,8 +871,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                     .any(|s| s.id == bota_proto::AbilityId::AGGRANDIZE)
             })
         {
-            let ratio_milli = bota_core::heroes::dark_seer::AGGRANDIZE_DATA
-                .value("int_to_atkspd")
+            let ratio_milli = AGGRANDIZE_V
+                .int_to_atkspd
+                .value
                 .levels
                 .first()
                 .map_or(1000, |d| d.0);
@@ -862,28 +895,28 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             && now.max_hp > Fixed::ZERO
         {
             let idx = usize::from(slot.level - 1);
-            let bb = bota_core::heroes::huskar::BERSERKERS_BLOOD_DATA;
+            let bb = &BERSERKERS_BLOOD_V;
             let hp_now = health
                 .get(entity)
                 .map_or(now.max_hp, |h| h.hp.clamp(Fixed::ZERO, now.max_hp));
             let thresh_pct = book
-                .talented(bb.value("hp_threshold_max"), idx)
+                .lv_talented(&bb.hp_threshold_max, idx)
                 .int()
                 .clamp(0, 99);
             let missing_raw = (now.max_hp.raw - hp_now.raw).max(0);
             let denom_raw = (i64::from(now.max_hp.raw) * i64::from(100 - thresh_pct) / 100).max(1);
             let ratio_bp = (i64::from(missing_raw) * 10_000 / denom_raw).clamp(0, 10_000);
-            let max_as = book.talented(bb.value("maximum_attack_speed"), idx).int();
+            let max_as = book.lv_talented(&bb.maximum_attack_speed, idx).int();
             let bonus_as = (i64::from(max_as) * ratio_bp / 10_000) as i32;
             now.attack_speed += Fixed::from_int(bonus_as);
-            let max_mr_pct = book.talented(bb.value("maximum_magic_resist"), idx).int();
+            let max_mr_pct = book.lv_talented(&bb.maximum_magic_resist, idx).int();
             let mr_bp = (i64::from(max_mr_pct) * i64::from(rules::NOMINAL_BP) / 100 * ratio_bp
                 / 10_000)
                 .clamp(0, i64::from(rules::NOMINAL_BP)) as i32;
             if mr_bp > 0 {
                 now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, mr_bp);
             }
-            let max_regen_pct = book.talented(bb.value("maximum_health_regen"), idx).int();
+            let max_regen_pct = book.lv_talented(&bb.maximum_health_regen, idx).int();
             let per_sec_raw =
                 i64::from(now.attributes.strength.raw) * i64::from(max_regen_pct) / 100 * ratio_bp
                     / 10_000;
@@ -901,10 +934,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .find(|s| s.id == bota_proto::AbilityId::IMMATERIAL && s.level > 0)
         {
             let ev_pct = book
-                .talented(
-                    bota_core::heroes::phantom_assassin::D_IMMAT.value("evasion"),
-                    usize::from(slot.level - 1),
-                )
+                .lv_talented(&IMMAT_V.evasion, usize::from(slot.level - 1))
                 .int();
             let ev = u8::try_from(ev_pct.clamp(0, 100)).unwrap_or(0);
             now.evasion = now.evasion.or(Odds::percent(ev));
@@ -918,10 +948,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                     .any(|s| s.id == bota_proto::AbilityId::DEFILEMENT && s.level > 0)
             })
         {
-            let aoe_per_int_milli = bota_core::heroes::leshrac::DEFILEMENT_DATA
-                .value("aoe_per_int")
-                .at(0)
-                .0;
+            let aoe_per_int_milli = DEFILEMENT_V.aoe_per_int.at(0).0;
             let total_int = now.attributes.intelligence.to_int().max(0);
             let bonus = (i64::from(total_int) * i64::from(aoe_per_int_milli) / 1000) as i32;
             now.aoe_bonus = now.aoe_bonus.saturating_add(bonus);
@@ -939,8 +966,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .find(|s| s.id == bota_proto::AbilityId::WYRMS_WRATH && s.level > 0)
         {
             let idx = usize::from(slot.level - 1).min(3);
-            let val = bota_core::heroes::dragon_knight::data::DRAGON_KNIGHT_WYRMS_WRATH
-                .value("bonus_aoe");
+            let val = DRAGON_KNIGHT_WYRMS_WRATH_V.bonus_aoe.value;
             now.aoe_bonus += book.talented(val, idx).int();
         }
         // Dragon Knight's Dragon Blood innate passive armor and HP regen (1.5x during Elder Dragon Form).
@@ -953,27 +979,24 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .iter()
                 .any(|s| s.id == bota_proto::AbilityId::DRAGON_BLOOD && s.level > 0)
         {
-            let db_data = &bota_core::heroes::dragon_knight::data::DRAGON_KNIGHT_DRAGON_BLOOD;
+            let db_data = &DRAGON_KNIGHT_DRAGON_BLOOD_V;
             let mult_pct = if in_dragon_form {
                 100 + book
-                    .talented(
-                        db_data.value("regen_and_armor_multiplier_during_dragon_form"),
-                        0,
-                    )
+                    .lv_talented(&db_data.regen_and_armor_multiplier_during_dragon_form, 0)
                     .int()
             } else {
                 100
             };
             let lvl_milli = 500 * i32::from(wearer.hero_level);
-            let armor_base = book.talented(db_data.value("armor"), 0).0 + lvl_milli;
-            let regen_base = book.talented(db_data.value("health_regen"), 0).0 + lvl_milli;
+            let armor_base = book.lv_talented(&db_data.armor, 0).0 + lvl_milli;
+            let regen_base = book.lv_talented(&db_data.health_regen, 0).0 + lvl_milli;
             now.armor += Fixed::from_ratio(armor_base * mult_pct, 100_000);
             dragon_blood_regen_milli = regen_base * mult_pct / 100;
         }
         // Warlock Golem 60% slow resistance (from Chaotic Offering `bonus_slow_resistance`).
         if working().any(|h| h.kind.effect_id() == EffectId::WARLOCK_GOLEM_IMMOLATION) {
-            let sr = bota_core::heroes::warlock::data::WARLOCK_RAIN_OF_CHAOS
-                .value("bonus_slow_resistance")
+            let sr = WARLOCK_RAIN_OF_CHAOS_V
+                .bonus_slow_resistance
                 .at(0)
                 .int()
                 .clamp(0, 99);
@@ -1079,17 +1102,11 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         {
             let lvl = usize::from(slot.level - 1);
             let as_per = book
-                .talented(
-                    bota_core::heroes::lina::FIERY_SOUL_DATA.value("fiery_soul_attack_speed_bonus"),
-                    lvl,
-                )
+                .lv_talented(&FIERY_SOUL_V.fiery_soul_attack_speed_bonus, lvl)
                 .int();
             now.attack_speed += Fixed::from_int(as_per * i32::from(stacks));
             let ms_milli = book
-                .talented(
-                    bota_core::heroes::lina::FIERY_SOUL_DATA.value("fiery_soul_move_speed_bonus"),
-                    lvl,
-                )
+                .lv_talented(&FIERY_SOUL_V.fiery_soul_move_speed_bonus, lvl)
                 .0;
             // ms_milli is in thousandths of a percent; 1% = 100 bp, so bp = ms_milli * stacks / 10.
             sums.pace.change_bp(ms_milli * i32::from(stacks) / 10);
@@ -1105,7 +1122,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         {
             now.max_hp += Fixed::from_int(entry.bonus_hp);
         }
-        let overclocking = &bota_core::heroes::rattletrap::data::RATTLETRAP_OVERCLOCKING;
+        let overclocking = &RATTLETRAP_OVERCLOCKING_V;
         let cog_proximity = rattletrap.cog_rings.iter().any(|ring| {
             ring.owner == entity
                 && transform.get(entity).is_some_and(|at| {
@@ -1114,7 +1131,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                             && transform.get(cog.unit).is_some_and(|cog| {
                                 at.pos.within(
                                     cog.pos,
-                                    rules::units(overclocking.value("cogs_radius").first().int()),
+                                    rules::units(overclocking.cogs_radius.first().int()),
                                 )
                             })
                     })
@@ -1128,10 +1145,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             })
             && now.armor > Fixed::ZERO
         {
-            let pct = bota_core::heroes::rattletrap::data::RATTLETRAP_OVERCLOCKING
-                .value("bonus_armor_pct")
-                .first()
-                .int();
+            let pct = RATTLETRAP_OVERCLOCKING_V.bonus_armor_pct.first().int();
             if pct > 0 {
                 now.armor += Fixed {
                     raw: (i64::from(now.armor.raw) * i64::from(pct) / 100) as i32,
@@ -1160,10 +1174,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             } if flags.has(bota_core::ModFlags::FLYING))
             })
         }) {
-            let rate = bota_core::heroes::rattletrap::data::RATTLETRAP_JETPACK
-                .value("turn_rate")
-                .first()
-                .int();
+            let rate = RATTLETRAP_JETPACK_V.turn_rate.first().int();
             now.turn_rate = (i32::from(now.turn_rate) * (100 - rate) / 100).max(1) as u16;
         }
         // Templar Assassin's Psi Blades passive: bonus attack range (respects Break).
@@ -1176,11 +1187,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         {
             let idx = usize::from(slot.level - 1).min(3);
             let bonus_range = book
-                .talented(
-                    bota_core::heroes::templar_assassin::data::TEMPLAR_ASSASSIN_PSI_BLADES
-                        .value("bonus_attack_range"),
-                    idx,
-                )
+                .lv_talented(&TEMPLAR_ASSASSIN_PSI_BLADES_V.bonus_attack_range, idx)
                 .int();
             now.attack_range += Fixed::from_int(bonus_range);
         }
@@ -1208,8 +1215,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             let has_shard = seats
                 .iter()
                 .any(|seat| seat.unit == Some(entity) && seat.upgrades.shard);
-            let bonus_dmg = bota_core::heroes::templar_assassin::data::TEMPLAR_ASSASSIN_REFRACTION
-                .value("bonus_damage")
+            let bonus_dmg = TEMPLAR_ASSASSIN_REFRACTION_V
+                .bonus_damage
+                .value
                 .talented(idx, |k| {
                     (k == "special_bonus_shard" && has_shard)
                         || book.is_some_and(|b| b.has_talent_key(k))
@@ -1229,8 +1237,8 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .find(|s| s.id == bota_proto::AbilityId::BERSERKERS_RAGE && s.level > 0)
         {
             let idx = usize::from(slot.level - 1).min(3);
-            let br = &bota_core::heroes::troll_warlord::data::TROLL_WARLORD_BERSERKERS_RAGE;
-            let ms = book.talented(br.value("bonus_move_speed"), idx).int();
+            let br = &TROLL_WARLORD_BERSERKERS_RAGE_V;
+            let ms = book.lv_talented(&br.bonus_move_speed, idx).int();
             now.move_speed += Fixed::from_int(ms);
         }
         // Troll Warlord Battle Trance lifesteal (40/60/80%).
@@ -1245,10 +1253,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .unwrap_or(1)
                 .max(1);
             let idx = usize::from(lvl - 1).min(2);
-            let ls = bota_core::heroes::troll_warlord::data::TROLL_WARLORD_BATTLE_TRANCE
-                .value("lifesteal")
-                .at(idx)
-                .int();
+            let ls = TROLL_WARLORD_BATTLE_TRANCE_V.lifesteal.at(idx).int();
             now.lifesteal_pct += ls;
         }
         // Io's Equilibrium innate: outgoing damage amp at high HP, heal amp at low HP.
@@ -1320,12 +1325,11 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .find(|s| s.id == bota_proto::AbilityId::TINY_GROW && s.level > 0)
         {
             let idx = usize::from(slot.level - 1).min(2);
-            let grow = &bota_core::heroes::tiny::data::TINY_GROW;
-            now.armor += Fixed::from_int(grow.value("bonus_armor").levels[idx].int());
-            sums.bonus_damage += grow.value("bonus_damage").levels[idx].int();
-            now.attack_speed +=
-                Fixed::from_int(grow.value("attack_speed_reduction").levels[0].int());
-            now.move_speed += Fixed::from_int(grow.value("move_speed").levels[idx].int());
+            let grow = &TINY_GROW_V;
+            now.armor += Fixed::from_int(grow.bonus_armor.value.levels[idx].int());
+            sums.bonus_damage += grow.bonus_damage.value.levels[idx].int();
+            now.attack_speed += Fixed::from_int(grow.attack_speed_reduction.value.levels[0].int());
+            now.move_speed += Fixed::from_int(grow.move_speed.value.levels[idx].int());
         }
         // Tiny's Tree Grab held-tree bonus damage and melee attack range.
         if working().any(|h| h.kind.effect_id() == EffectId::TINY_TREE_GRAB)
@@ -1336,10 +1340,10 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .find(|s| s.id == bota_proto::AbilityId::TINY_TREE_GRAB && s.level > 0)
         {
             let idx = usize::from(slot.level - 1).min(3);
-            let tg = &bota_core::heroes::tiny::data::TINY_TREE_GRAB;
-            sums.bonus_damage += book.talented(tg.value("bonus_damage"), idx).int();
+            let tg = &TINY_TREE_GRAB_V;
+            sums.bonus_damage += book.lv_talented(&tg.bonus_damage, idx).int();
             if kind.projectile_speed.is_none() {
-                let tree_range = tg.value("attack_range").levels[0].int();
+                let tree_range = tg.attack_range.value.levels[0].int();
                 now.attack_range = now.attack_range.max(Fixed::from_int(tree_range));
             }
         }
@@ -1373,10 +1377,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         }
         now.outgoing_ally_heal_amp_bp = equilibrium_heal_amp_bp;
         if working().any(|h| h.kind.effect_id() == EffectId::ORACLE_DECK_THE_LOVERS) {
-            let percent = bota_core::heroes::oracle::data::ORACLE_DIVINERS_DECK
-                .value("heal_amplification")
-                .at(0)
-                .int();
+            let percent = ORACLE_DIVINERS_DECK_V.heal_amplification.at(0).int();
             now.outgoing_heal_bp =
                 scale_restoration(now.outgoing_heal_bp, percent * rules::NOMINAL_BP / 100);
         }
@@ -1416,14 +1417,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 }
                 total
             };
-            let ms_milli = eval_hero_levelup(
-                bota_core::heroes::life_stealer::data::LIFE_STEALER_GHOUL_FRENZY
-                    .value("movement_speed_bonus"),
-            );
-            let as_milli = eval_hero_levelup(
-                bota_core::heroes::life_stealer::data::LIFE_STEALER_GHOUL_FRENZY
-                    .value("attack_speed_bonus"),
-            );
+            let ms_milli =
+                eval_hero_levelup(LIFE_STEALER_GHOUL_FRENZY_V.movement_speed_bonus.value);
+            let as_milli = eval_hero_levelup(LIFE_STEALER_GHOUL_FRENZY_V.attack_speed_bonus.value);
             sums.pace.pct_bp += ms_milli / 10;
             now.attack_speed += Fixed::from_int(as_milli / 1000);
         }
@@ -1455,10 +1451,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .iter()
                 .any(|s| s.id == bota_proto::AbilityId::HORSEPOWER && s.level > 0)
         {
-            let pct = bota_core::heroes::centaur::HORSEPOWER_DATA
-                .value("strength_to_movement_pct")
-                .at(0)
-                .int();
+            let pct = HORSEPOWER_V.strength_to_movement_pct.at(0).int();
             if pct > 0 {
                 now.move_speed += now.attributes.strength * Fixed::from_ratio(pct, 100);
             }
@@ -1466,13 +1459,13 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         }
         // Nyx Assassin's Scarab Metabolism innate: dynamic `(5 + hero_level) * multiplier` flat MS
         // computed live so hero level-ups and L25R immediately update movement speed.
-        let scarab = &NYX_ASSASSIN_SCARAB_METABOLISM;
+        let scarab = &NYX_ASSASSIN_SCARAB_METABOLISM_V;
         let scarab_multiplier = (!broken
             && !illusion
             && working().any(|held| held.kind.effect_id() == EffectId::NYX_SCARAB_METABOLISM))
         .then(|| scarab_metabolism_multiplier(book));
         if let Some(mult) = scarab_multiplier {
-            let base_ms = scarab.value("bonus_movement_speed").first().int();
+            let base_ms = scarab.bonus_movement_speed.first().int();
             let bonus_ms = (base_ms + i32::from(wearer.hero_level)) * mult;
             now.move_speed += Fixed::from_int(bonus_ms);
         }
@@ -1501,12 +1494,14 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                     })
                 })
             };
-            let slow_milli = bota_core::heroes::alchemist::data::ALCHEMIST_CORROSIVE_WEAPONRY
-                .value("slow_per_stack")
+            let slow_milli = ALCHEMIST_CORROSIVE_WEAPONRY_V
+                .slow_per_stack
+                .value
                 .talented(usize::from(cw_lvl - 1), has_tal)
                 .0;
-            let dmg_milli = bota_core::heroes::alchemist::data::ALCHEMIST_CORROSIVE_WEAPONRY
-                .value("attack_dmg_per_stack")
+            let dmg_milli = ALCHEMIST_CORROSIVE_WEAPONRY_V
+                .attack_dmg_per_stack
+                .value
                 .talented(usize::from(cw_lvl - 1), has_tal)
                 .0;
             let slow_pct =
@@ -1566,8 +1561,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         }
         // Dark Seer's Surge enforces a 550 move speed floor (unslowable + phased).
         if working().any(|held| held.kind.effect_id() == bota_proto::EffectId::DARK_SEER_SURGE) {
-            let surge_speed = bota_core::heroes::dark_seer::SURGE_DATA
-                .value("speed_boost")
+            let surge_speed = SURGE_V
+                .speed_boost
+                .value
                 .levels
                 .first()
                 .map_or(550, |d| d.int());
@@ -1586,8 +1582,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         };
         // Weaver's Shukuchi enforces a minimum move speed floor (550, +50 with L10R talent).
         if working().any(|held| held.kind.effect_id() == bota_proto::EffectId::WEAVER_SHUKUCHI) {
-            let val =
-                bota_core::heroes::weaver::data::WEAVER_SHUKUCHI.value("min_movespeed_override");
+            let val = WEAVER_SHUKUCHI_V.min_movespeed_override.value;
             let floor = val.talented(0, has_talent_key).int();
             now.move_speed = now
                 .move_speed
@@ -1616,10 +1611,10 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .iter()
                 .any(|s| s.id == bota_proto::AbilityId::MOMENTUM && s.level > 0)
         {
-            let data = &bota_core::heroes::elder_titan::data::ELDER_TITAN_MOMENTUM;
+            let data = &ELDER_TITAN_MOMENTUM_V;
             let bonus_ms = (now.move_speed - Fixed::from_int(kind.move_speed)).max(Fixed::ZERO);
             if bonus_ms > Fixed::ZERO {
-                let armor_val = data.value("armor_from_movespeed");
+                let armor_val = data.armor_from_movespeed.value;
                 let mut armor_pct_milli = armor_val.at(0).0;
                 for &(_, bonus) in armor_val.bonuses {
                     if let bota_core::Bonus::HeroLevels { add, every } = bonus
@@ -1634,9 +1629,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 if armor_pct_milli > 0 {
                     now.armor += bonus_ms * Fixed::from_ratio(armor_pct_milli, 100_000);
                 }
-                let as_pct = book
-                    .talented(data.value("attack_speed_from_movespeed"), 0)
-                    .int();
+                let as_pct = book.lv_talented(&data.attack_speed_from_movespeed, 0).int();
                 if as_pct > 0 {
                     now.attack_speed += bonus_ms * Fixed::from_ratio(as_pct, 100);
                 }
@@ -1654,9 +1647,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .find(|s| s.id == bota_proto::AbilityId::EMPOWER && s.level > 0)
         {
             let lvl = usize::from(slot.level - 1);
-            let emp = &bota_core::heroes::magnataur::data::MAGNATAUR_EMPOWER;
-            let base_pct = emp.value("bonus_damage_pct").at(lvl).int();
-            let self_mult = emp.value("self_multiplier").at(lvl).int();
+            let emp = &MAGNATAUR_EMPOWER_V;
+            let base_pct = emp.bonus_damage_pct.at(lvl).int();
+            let self_mult = emp.self_multiplier.at(lvl).int();
             sums.damage_pct += base_pct * (100 + self_mult) / 100;
         }
         if !broken
@@ -1674,8 +1667,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .filter(|t| t.caster == entity && t.setup_left == 0)
                 .count() as i32;
             if count > 0 {
-                let val = bota_core::heroes::weaver::data::WEAVER_THREADS_OF_FATE
-                    .value("damage_per_thread_hero");
+                let val = WEAVER_THREADS_OF_FATE_V.damage_per_thread_hero.value;
                 let per_thread = val.talented(0, has_talent_key).int();
                 sums.damage_pct += count.saturating_mul(per_thread);
             }
@@ -1700,7 +1692,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .iter()
                 .any(|s| s.id == bota_proto::AbilityId::MAUL && s.level > 0)
         {
-            let val = bota_core::heroes::ursa::data::URSA_MAUL.value("health_as_damage_pct");
+            let val = URSA_MAUL_V.health_as_damage_pct.value;
             let pct_milli = val
                 .talented(0, |key| {
                     (0..TalentSlot::COUNT).any(|idx| {
@@ -1725,8 +1717,9 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .iter()
                 .find(|s| s.id == bota_proto::AbilityId::CHEMICAL_RAGE)
                 .map_or(1, |s| s.level.max(1));
-            let bat_ms = bota_core::heroes::alchemist::data::ALCHEMIST_CHEMICAL_RAGE
-                .value("base_attack_time")
+            let bat_ms = ALCHEMIST_CHEMICAL_RAGE_V
+                .base_attack_time
+                .value
                 .talented(usize::from(cr_lvl - 1), |key| {
                     (0..TalentSlot::COUNT).any(|idx| {
                         let slot = TalentSlot(idx);
@@ -1744,8 +1737,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
             })
         {
             let lvl = i32::from(level.get(entity).map_or(1, |l| l.0));
-            let val =
-                bota_core::heroes::luna::data::LUNA_LUNAR_BLESSING.value("bonus_night_vision");
+            let val = LUNA_LUNAR_BLESSING_V.bonus_night_vision.value;
             let base = val.levels.first().map_or(225, |d| d.int());
             let per_lvl = val
                 .bonuses
@@ -1775,11 +1767,11 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .find(|s| s.id == bota_proto::AbilityId::OBJURGATION && s.level > 0)
         {
             let rank = usize::from(slot.level - 1);
-            let bonus_mana =
-                bota_core::heroes::obsidian_destroyer::data::OBSIDIAN_DESTROYER_OBJURGATION
-                    .value("bonus_mana")
-                    .talented_at_rank(rank, |_| false)
-                    .trunc();
+            let bonus_mana = OBSIDIAN_DESTROYER_OBJURGATION_V
+                .bonus_mana
+                .value
+                .talented_at_rank(rank, |_| false)
+                .trunc();
             now.max_mana += Fixed::from_int(bonus_mana);
         }
         if !od_mana_steals.is_empty() {
@@ -1803,20 +1795,20 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 .iter()
                 .any(|s| s.id == bota_proto::AbilityId::EQUILIBRIUM && s.level > 0)
         {
-            let ms_milli =
-                bota_core::heroes::obsidian_destroyer::data::OBSIDIAN_DESTROYER_EQUILIBRIUM
-                    .value("mana_as_ms")
-                    .talented(0, |k| {
-                        if b.has_tree() {
-                            b.has_talent_key(k)
-                        } else {
-                            seats
-                                .iter()
-                                .find(|s| s.unit == Some(entity))
-                                .is_some_and(|s| bota_core::has_talent_key_of(s.hero, b.talents, k))
-                        }
-                    })
-                    .0;
+            let ms_milli = OBSIDIAN_DESTROYER_EQUILIBRIUM_V
+                .mana_as_ms
+                .value
+                .talented(0, |k| {
+                    if b.has_tree() {
+                        b.has_talent_key(k)
+                    } else {
+                        seats
+                            .iter()
+                            .find(|s| s.unit == Some(entity))
+                            .is_some_and(|s| bota_core::has_talent_key_of(s.hero, b.talents, k))
+                    }
+                })
+                .0;
             if ms_milli > 0 {
                 let cur_mp = mana
                     .get(entity)
@@ -1827,8 +1819,8 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         }
         // Winter Wyvern: Arctic Burn flight bonus projectile speed (+500) and faster attack point.
         if working().any(|h| h.kind.effect_id() == EffectId::ARCTIC_BURN_FLIGHT) {
-            let proj_bonus = bota_core::heroes::winter_wyvern::data::WINTER_WYVERN_ARCTIC_BURN
-                .value("projectile_speed_bonus")
+            let proj_bonus = WINTER_WYVERN_ARCTIC_BURN_V
+                .projectile_speed_bonus
                 .first()
                 .int();
             if let Some(speed) = &mut now.projectile_speed {
@@ -1886,9 +1878,7 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                     .any(|slot| slot.id == bota_proto::AbilityId::OBLIVION_SAVANT && slot.level > 0)
             })
         {
-            let rate = bota_core::heroes::pugna::data::PUGNA_OBLIVION_SAVANT
-                .value("tower_scale")
-                .at(0);
+            let rate = PUGNA_OBLIVION_SAVANT_V.tower_scale.at(0);
             now.spell_amp_bonus_bp = i32::from(destroyed_towers) * (rate.0 / 10);
         }
         let (pixie_hp_amp_pct, pixie_mp_amp_pct) = crate::game::World::pixie_dust_regen_amp(
@@ -1942,8 +1932,8 @@ pub fn derive_stats(cx: StatsCx<'_>) {
         // doubled by L25R talent and tripled while Burrowed.
         if let Some(mult) = scarab_multiplier {
             let burrow_mult = if working().any(|h| h.kind.effect_id() == EffectId::NYX_BURROW) {
-                bota_core::heroes::nyx_assassin::data::NYX_ASSASSIN_BURROW
-                    .value("scarab_metabolism_multiplier")
+                NYX_ASSASSIN_BURROW_V
+                    .scarab_metabolism_multiplier
                     .first()
                     .int()
                     .max(1)
@@ -1951,8 +1941,8 @@ pub fn derive_stats(cx: StatsCx<'_>) {
                 1
             };
             let total_mult = mult * burrow_mult;
-            let hp_pct_milli = scarab.value("health_regen_pct").first().0 * total_mult;
-            let mp_pct_milli = scarab.value("mana_regen_pct").first().0 * total_mult;
+            let hp_pct_milli = scarab.health_regen_pct.first().0 * total_mult;
+            let mp_pct_milli = scarab.mana_regen_pct.first().0 * total_mult;
             let denom = 100_000_i64 * i64::from(rules::TICKS_PER_SECOND);
             regen.hp += Fixed {
                 raw: (i64::from(now.max_hp.raw) * i64::from(hp_pct_milli) / denom) as i32,
@@ -2111,11 +2101,11 @@ fn apply_enchant_talents(now: &mut Stats, book: Option<&AbilityBook>) {
     }) else {
         return;
     };
-    let enchant = &bota_core::heroes::enchantress::data::ENCHANTRESS_ENCHANT;
-    now.armor += Fixed::from_int(book.talented(enchant.value("bonus_armor"), 0).int());
-    now.attack_speed += Fixed::from_int(book.talented(enchant.value("bonus_attackspeed"), 0).int());
-    now.max_hp += Fixed::from_int(book.talented(enchant.value("bonus_health"), 0).int());
-    now.damage += book.talented(enchant.value("bonus_damage"), 0).int();
+    let enchant = &ENCHANTRESS_ENCHANT_V;
+    now.armor += Fixed::from_int(book.lv_talented(&enchant.bonus_armor, 0).int());
+    now.attack_speed += Fixed::from_int(book.lv_talented(&enchant.bonus_attackspeed, 0).int());
+    now.max_hp += Fixed::from_int(book.lv_talented(&enchant.bonus_health, 0).int());
+    now.damage += book.lv_talented(&enchant.bonus_damage, 0).int();
 }
 
 /// The percent changes of a unit's pace, summed as Dota sums them. A unit
@@ -2170,8 +2160,9 @@ impl Pace {
 
 fn scarab_metabolism_multiplier(book: Option<&AbilityBook>) -> i32 {
     book.map_or(1, |book| {
-        NYX_ASSASSIN_SCARAB_METABOLISM
-            .value("multiplier")
+        NYX_ASSASSIN_SCARAB_METABOLISM_V
+            .multiplier
+            .value
             .talented(0, |key| book.has_talent_key(key))
             .int()
     })
@@ -2395,9 +2386,9 @@ fn visage_damage_bonus(
             .checked_sub(1)
             .map(usize::from)
     };
-    let data = &bota_core::heroes::visage::data::VISAGE_SUMMON_FAMILIARS;
+    let data = &VISAGE_SUMMON_FAMILIARS_V;
     if let Some(level) = level(book, AbilityId::SUMMON_FAMILIARS) {
-        return book.talented(data.value("visage_base_damage"), level).int();
+        return book.lv_talented(&data.visage_base_damage, level).int();
     }
     let Some(level) = level(book, AbilityId::SUMMON_FAMILIARS_STONE_FORM) else {
         return 0;
@@ -2407,7 +2398,7 @@ fn visage_damage_bonus(
         .iter()
         .find(|s| s.entity == entity && s.ability == AbilityId::SUMMON_FAMILIARS)
         .and_then(|s| abilities.get(s.owner));
-    let damage = data.value("familiar_attack_damage");
+    let damage = data.familiar_attack_damage.value;
     owner.map_or(0, |book| {
         book.talented(damage, level).int() - damage.at(level).int()
     })
@@ -2427,17 +2418,17 @@ fn stone_caller_damage_bp(
     }) {
         return 0;
     }
-    let data = &bota_core::heroes::earth_spirit::data::EARTH_SPIRIT_STONE_CALLER;
-    let limit = data.value("AbilityCharges").at(0).int() + i32::from(level / 5);
+    let data = &EARTH_SPIRIT_STONE_CALLER_V;
+    let limit = data.ability_charges.at(0).int() + i32::from(level / 5);
     let unused = charges
         .iter()
         .find(|c| c.owner == entity && c.ability == AbilityId::STONE_CALLER)
         .map_or(limit, |c| {
             (limit + i32::from(c.charges) - i32::from(c.max_charges)).clamp(0, limit)
         });
-    let per_stone = data.value("attack_damage_per_stone").at(0).0;
+    let per_stone = data.attack_damage_per_stone.at(0).0;
     let refreshed = if used {
-        data.value("attack_damage_per_stone_used").at(0).0
+        data.attack_damage_per_stone_used.at(0).0
     } else {
         0
     };
@@ -2615,9 +2606,6 @@ fn bright_speed_bonus(
     broken: bool,
     spirit_form: bool,
 ) -> Fixed {
-    use bota_core::heroes::keeper_of_the_light::data::{
-        KEEPER_OF_THE_LIGHT_BRIGHT_SPEED, KEEPER_OF_THE_LIGHT_SPIRIT_FORM,
-    };
     let Some(book) = book.filter(|book| {
         !broken
             && book
@@ -2627,14 +2615,14 @@ fn bright_speed_bonus(
     }) else {
         return Fixed::ZERO;
     };
-    let per_speed = KEEPER_OF_THE_LIGHT_BRIGHT_SPEED
-        .value("intelligence_per_speed")
+    let per_speed = KEEPER_OF_THE_LIGHT_BRIGHT_SPEED_V
+        .intelligence_per_speed
         .at(0)
         .int();
     let bonus = Fixed::from_ratio(intelligence.to_int().max(0) / per_speed, 1);
     if spirit_form {
         let amp = book
-            .talented(KEEPER_OF_THE_LIGHT_SPIRIT_FORM.value("movement_speed"), 0)
+            .lv_talented(&KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V.movement_speed, 0)
             .int();
         bonus * Fixed::from_ratio(100 + amp, 100)
     } else {
@@ -3014,10 +3002,7 @@ fn add_modifiers<'a>(
                 count,
             } => {
                 if !wearer.illusion && !wearer.broken {
-                    let per = bota_core::heroes::alchemist::data::ALCHEMIST_GOBLINS_GREED
-                        .value("scepter_bonus_damage")
-                        .first()
-                        .int();
+                    let per = ALCHEMIST_GOBLINS_GREED_V.scepter_bonus_damage.first().int();
                     sums.bonus_damage += per.saturating_mul(count.min(100) as i32);
                 }
             }
@@ -3361,15 +3346,13 @@ fn add_modifiers<'a>(
                     add_stat_delta(now, sums, scaled, bota_core::ModFlags::NONE, wearer);
                 }
                 if effect == EffectId::OVERPOWER && stacks > 0 {
-                    let bonus_as = bota_core::heroes::ursa::data::URSA_OVERPOWER
-                        .value("attack_speed_bonus_pct")
-                        .first()
-                        .int();
+                    let bonus_as = URSA_OVERPOWER_V.attack_speed_bonus_pct.first().int();
                     now.attack_speed += Fixed::from_int(bonus_as);
                 }
                 if effect == EffectId::ELECTRIC_RAVE && stacks > 0 {
-                    let bonus_as = bota_core::heroes::storm_spirit::data::STORM_SPIRIT_OVERLOAD
-                        .value("shard_attack_speed_bonus")
+                    let bonus_as = STORM_SPIRIT_OVERLOAD_V
+                        .shard_attack_speed_bonus
+                        .value
                         .talented(0, |k| k == "special_bonus_shard")
                         .int();
                     now.attack_speed += Fixed::from_int(bonus_as);
@@ -3910,10 +3893,10 @@ fn attribute_scales(book: Option<&AbilityBook>, broken: bool, illusion: bool) ->
                 .any(|s| s.id == bota_proto::AbilityId::INTRINSIC_EDGE && s.level > 0)
         })
     {
-        let data = &bota_core::heroes::void_spirit::data::VOID_SPIRIT_INTRINSIC_EDGE;
+        let data = &VOID_SPIRIT_INTRINSIC_EDGE_V;
         (
-            100 + data.value("secondary_stat_bonus_pct").first().int(),
-            100 + data.value("damage_stat_bonus_pct").first().int(),
+            100 + data.secondary_stat_bonus_pct.first().int(),
+            100 + data.damage_stat_bonus_pct.first().int(),
         )
     } else {
         (100, 100)
@@ -4141,12 +4124,10 @@ fn resistance_keep<'a>(working: impl Iterator<Item = &'a Modifier>, stat: Stat) 
             ModifierKind::StatMod {
                 effect: EffectId::LARGO_DOUBLE_TIME_SLOWRES,
                 ..
-            } if stat == Stat::SlowResistPct => {
-                bota_core::heroes::largo::data::LARGO_SONG_DOUBLE_TIME
-                    .value("slow_resistance")
-                    .at(held.cached_radius.unwrap_or(0).clamp(0, 2) as usize)
-                    .int()
-            }
+            } if stat == Stat::SlowResistPct => LARGO_SONG_DOUBLE_TIME_V
+                .slow_resistance
+                .at(held.cached_radius.unwrap_or(0).clamp(0, 2) as usize)
+                .int(),
             ModifierKind::Journey { ability, .. } if stat == Stat::SlowResistPct => {
                 bota_core::migration_of(ability).map_or(0, |p| p.slow_resist_pct)
             }
@@ -4160,10 +4141,7 @@ fn resistance_keep<'a>(working: impl Iterator<Item = &'a Modifier>, stat: Stat) 
                 stacks,
                 ..
             } if stat == Stat::SlowResistPct && stacks > 0 => {
-                bota_core::heroes::ursa::data::URSA_OVERPOWER
-                    .value("slow_resist")
-                    .first()
-                    .int()
+                URSA_OVERPOWER_V.slow_resist.first().int()
             }
             ModifierKind::Stacks {
                 stacks, per_stack, ..
@@ -4193,8 +4171,9 @@ fn tailwind_speed_cap<'a>(
     if !modifiers.any(|m| m.kind.effect_id() == EffectId::TAILWIND) {
         return rules::MAX_MOVE_SPEED;
     }
-    bota_core::heroes::windrunner::data::WINDRUNNER_TAILWIND
-        .value("max_movespeed")
+    WINDRUNNER_TAILWIND_V
+        .max_movespeed
+        .value
         .talented(0, |key| {
             book.is_some_and(|book| {
                 (0..TalentSlot::COUNT).any(|idx| {
@@ -4223,8 +4202,9 @@ fn napalm_turn_slow(held: &Modifier, abilities: &Table<AbilityBook>) -> i32 {
                 .find(|slot| slot.id == bota_proto::AbilityId::STICKY_NAPALM)
         })
         .map_or(0, |slot| usize::from(slot.level.saturating_sub(1)));
-    bota_core::heroes::batrider::data::BATRIDER_STICKY_NAPALM
-        .value("turn_rate_pct")
+    BATRIDER_STICKY_NAPALM_V
+        .turn_rate_pct
+        .value
         .talented(level, |_| false)
         .int()
 }
@@ -4251,8 +4231,9 @@ fn apply_shrink_ray_to_pool<'a>(now: &mut Stats, working: impl Iterator<Item = &
         })
         .sum();
     if stacks > 0 {
-        let per_stack = bota_core::heroes::tinker::data::TINKER_LASER
-            .value("scepter_reduction_pct")
+        let per_stack = TINKER_LASER_V
+            .scepter_reduction_pct
+            .value
             .talented(0, |key| key == "special_bonus_scepter")
             .int();
         now.max_hp = scaled(now.max_hp, 100 - (stacks * per_stack).clamp(0, 99)).max(Fixed::ONE);
@@ -4264,8 +4245,8 @@ fn apply_warp_flare_range_cut<'a>(
     mut working: impl Iterator<Item = &'a Modifier>,
 ) {
     if working.any(|h| h.kind.effect_id() == EffectId::TINKER_WARP_GRENADE) {
-        let red = bota_core::heroes::tinker::data::TINKER_WARP_GRENADE
-            .value("range_reduction")
+        let red = TINKER_WARP_GRENADE_V
+            .range_reduction
             .first()
             .int()
             .clamp(0, 100);
@@ -4286,8 +4267,9 @@ fn mad_mana_regen(wearer: &Wearer, book: Option<&AbilityBook>, max_mana: Fixed) 
     {
         return Fixed::ZERO;
     }
-    let value = bota_core::heroes::techies::data::TECHIES_MUTUALLY_ASSURED_DESTRUCTION
-        .value("bonus_mana_as_mana_regen");
+    let value = TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V
+        .bonus_mana_as_mana_regen
+        .value;
     let mut pct_milli = value.first().0;
     for &(_, bonus) in value.bonuses {
         if let bota_core::Bonus::HeroLevels { add, every } = bonus

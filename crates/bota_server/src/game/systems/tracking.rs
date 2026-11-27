@@ -5,6 +5,7 @@ use bota_proto::{EventKind, Inflictor, Team, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{Event, EventVisibility, TrackingPayload, TrackingProjectile, World, wire_id};
+use bota_core::heroes::antimage::data::ANTIMAGE_COUNTERSPELL_V as CS_V;
 
 impl World {
     /// Spawns a homing [`TrackingProjectile`] at `from` belonging to `side`.
@@ -432,10 +433,9 @@ impl World {
             0
         };
         let reflect_amp_pct = if cs_lvl > 0 {
-            self.ab_int(
+            self.lv_int(
                 proj.owner,
-                bota_core::heroes::antimage::D_CS,
-                "reflected_debuff_duration_pct",
+                &CS_V.reflected_debuff_duration_pct,
                 usize::from(cs_lvl - 1),
             ) as i16
         } else {

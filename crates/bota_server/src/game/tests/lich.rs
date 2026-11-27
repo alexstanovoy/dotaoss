@@ -11,6 +11,7 @@ use super::hero_harness::{
     stats_of,
 };
 use crate::game::{Entity, Hit, Modifier, World, wire_id};
+use bota_core::heroes::lich::data::LICH_CHAIN_FROST_V;
 
 fn lich_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::LICH, enemy_offset)
@@ -498,12 +499,8 @@ fn shard_ice_spire_and_chain_frost_bounces_unlimited_and_on_death_talents() {
     grant_talent_slot(&mut f.world, f.hero, 4);
     grant_talent_slot(&mut f.world, f.hero, 6);
     assert_eq!(
-        f.world.ab_int(
-            f.hero,
-            bota_core::heroes::lich::LICH_CHAIN_FROST,
-            "has_unlimited_jumps",
-            2,
-        ),
+        f.world
+            .lv_int(f.hero, &LICH_CHAIN_FROST_V.has_unlimited_jumps, 2),
         1
     );
 

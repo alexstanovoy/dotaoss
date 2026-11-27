@@ -1,10 +1,6 @@
 //! Abaddon (`npc_dota_hero_abaddon`) abilities: Mist Coil, Aphotic Shield, Curse of Avernus,
 //! Withering Mist (innate), and Borrowed Time.
 
-use bota_core::heroes::abaddon::{
-    APHOTIC_SHIELD_DATA, BORROWED_TIME_DATA, CURSE_OF_AVERNUS_DATA, MIST_COIL_DATA,
-    WITHERING_MIST_DATA,
-};
 use bota_core::{
     BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, rules,
 };
@@ -17,13 +13,18 @@ use crate::game::{
     AphoticShieldTrack, CooldownAdjust, Dispel, DispelPower, Hit, HitEffect, InstantAttackSpec,
     Landed, MAX_APHOTIC_SHIELDS, RemovalReason, TrackingProjectile, World,
 };
+use bota_core::heroes::abaddon::data::{
+    ABADDON_APHOTIC_SHIELD_V as APHOTIC_SHIELD_V, ABADDON_BORROWED_TIME_V as BORROWED_TIME_V,
+    ABADDON_DEATH_COIL_V as MIST_COIL_V, ABADDON_FROSTMOURNE_V as CURSE_OF_AVERNUS_V,
+    ABADDON_WITHERING_MIST_V as WITHERING_MIST_V,
+};
 
 impl World {
     fn aphotic_charge_params(&self, unit: Entity, lvl: usize) -> (u8, u32) {
         let max_c = self
-            .ab_int(unit, APHOTIC_SHIELD_DATA, "AbilityCharges", lvl)
+            .lv_int(unit, &APHOTIC_SHIELD_V.ability_charges, lvl)
             .max(1) as u8;
-        let base = self.ab_ticks(unit, APHOTIC_SHIELD_DATA, "AbilityChargeRestoreTime", lvl);
+        let base = self.lv_ticks(unit, &APHOTIC_SHIELD_V.ability_charge_restore_time, lvl);
         (max_c, self.cooldown_after_rate(unit, base).max(1))
     }
 
@@ -60,8 +61,8 @@ impl World {
         if on == caster {
             return false;
         }
-        let damage_heal = self.ab_int(caster, MIST_COIL_DATA, "damage_heal", level);
-        let self_pct = self.ab_int(caster, MIST_COIL_DATA, "self_damage_pct", level);
+        let damage_heal = self.lv_int(caster, &MIST_COIL_V.damage_heal, level);
+        let self_pct = self.lv_int(caster, &MIST_COIL_V.self_damage_pct, level);
         let self_damage = (i64::from(damage_heal) * i64::from(self_pct) / 100) as i32;
         if self_damage > 0 {
             let mut self_hit = Hit::spell(
@@ -77,7 +78,7 @@ impl World {
             self.hits.push_back(self_hit);
         }
         let speed = self
-            .ab_int(caster, MIST_COIL_DATA, "missile_speed", level)
+            .lv_int(caster, &MIST_COIL_V.missile_speed, level)
             .max(1);
         self.spawn_spell_projectile(
             caster,
@@ -107,19 +108,18 @@ impl World {
             return;
         }
         let level = usize::from(self.carried_level(caster, Ab::MIST_COIL).max(1) - 1);
-        let base_val = self.ab_int(caster, MIST_COIL_DATA, "damage_heal", level);
-        let effect_dur = self.ab_ticks(caster, MIST_COIL_DATA, "duration", level);
+        let base_val = self.lv_int(caster, &MIST_COIL_V.damage_heal, level);
+        let effect_dur = self.lv_ticks(caster, &MIST_COIL_V.duration, level);
         let ms_pct = self
-            .ab_int(caster, MIST_COIL_DATA, "movement_speed_pct", level)
+            .lv_int(caster, &MIST_COIL_V.movement_speed_pct, level)
             .clamp(0, 100) as i16;
-        let aoe_radius = self.ab_int(caster, MIST_COIL_DATA, "effect_radius", level);
-        let perform_attack = self.ab_int(caster, MIST_COIL_DATA, "perform_attack", level) > 0;
-        let potency = self.ab_int(caster, MIST_COIL_DATA, "potency", level);
+        let aoe_radius = self.lv_int(caster, &MIST_COIL_V.effect_radius, level);
+        let perform_attack = self.lv_int(caster, &MIST_COIL_V.perform_attack, level) > 0;
+        let potency = self.lv_int(caster, &MIST_COIL_V.potency, level);
         let attack_pct = self
-            .ab_int(
+            .lv_int(
                 caster,
-                MIST_COIL_DATA,
-                "damage_percentage_on_perform_attack",
+                &MIST_COIL_V.damage_percentage_on_perform_attack,
                 level,
             )
             .max(0);
@@ -318,16 +318,16 @@ impl World {
         self.dispel(on, Dispel::Debuffs, DispelPower::Strong);
 
         let absorb = self
-            .ab_int(caster, APHOTIC_SHIELD_DATA, "damage_absorb", level)
+            .lv_int(caster, &APHOTIC_SHIELD_V.damage_absorb, level)
             .max(1);
         let dur = self
-            .ab_ticks(caster, APHOTIC_SHIELD_DATA, "duration", level)
+            .lv_ticks(caster, &APHOTIC_SHIELD_V.duration, level)
             .max(1);
-        let radius = self.ab_int(caster, APHOTIC_SHIELD_DATA, "radius", level);
+        let radius = self.lv_int(caster, &APHOTIC_SHIELD_V.radius, level);
         let absorb_to_dmg = self
-            .ab_int(caster, APHOTIC_SHIELD_DATA, "absorb_to_damage", level)
+            .lv_int(caster, &APHOTIC_SHIELD_V.absorb_to_damage, level)
             .clamp(0, 500) as u16;
-        let absorb_aoe = self.ab_int(caster, APHOTIC_SHIELD_DATA, "absorb_damage_aoe", level);
+        let absorb_aoe = self.lv_int(caster, &APHOTIC_SHIELD_V.absorb_damage_aoe, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let side = self.team.get(caster).copied()?;
 
@@ -479,17 +479,16 @@ impl World {
         {
             let idx = usize::from(lvl - 1);
             let dur = self
-                .ab_ticks(by, CURSE_OF_AVERNUS_DATA, "curse_duration", idx)
+                .lv_ticks(by, &CURSE_OF_AVERNUS_V.curse_duration, idx)
                 .max(1);
             let slow_pct = self
-                .ab_int(by, CURSE_OF_AVERNUS_DATA, "curse_slow", idx)
+                .lv_int(by, &CURSE_OF_AVERNUS_V.curse_slow, idx)
                 .clamp(0, 100) as i16;
             let interval = self
-                .ab_ticks(by, CURSE_OF_AVERNUS_DATA, "curse_interval", idx)
+                .lv_ticks(by, &CURSE_OF_AVERNUS_V.curse_interval, idx)
                 .max(1) as u16;
-            let dps = self.ab_int(by, CURSE_OF_AVERNUS_DATA, "curse_dps", idx);
-            let tower_penalty =
-                self.ab_int(by, CURSE_OF_AVERNUS_DATA, "tower_dps_penalty_pct", idx);
+            let dps = self.lv_int(by, &CURSE_OF_AVERNUS_V.curse_dps, idx);
+            let tower_penalty = self.lv_int(by, &CURSE_OF_AVERNUS_V.tower_dps_penalty_pct, idx);
             let effective_dps = if self.structure(on) {
                 (i64::from(dps) * i64::from((100 - tower_penalty).max(0)) / 100) as i32
             } else {
@@ -539,14 +538,14 @@ impl World {
             let c_lvl = self.carried_level(owner, Ab::CURSE_OF_AVERNUS).max(1);
             let idx = usize::from(c_lvl - 1);
             let dur = self
-                .ab_ticks(owner, CURSE_OF_AVERNUS_DATA, "curse_duration", idx)
+                .lv_ticks(owner, &CURSE_OF_AVERNUS_V.curse_duration, idx)
                 .max(1);
             let bonus_as = if by == owner {
-                self.ab_val(owner, CURSE_OF_AVERNUS_DATA, "curse_self_attack_speed", idx)
+                self.lv(owner, &CURSE_OF_AVERNUS_V.curse_self_attack_speed, idx)
                     .0
                     / 1000
             } else {
-                self.ab_int(owner, CURSE_OF_AVERNUS_DATA, "curse_attack_speed", idx)
+                self.lv_int(owner, &CURSE_OF_AVERNUS_V.curse_attack_speed, idx)
             }
             .clamp(0, i32::from(i16::MAX)) as i16;
             if bonus_as > 0 {
@@ -613,10 +612,10 @@ impl World {
             let missing_pct = ((i64::from(max_hp.raw - cur_hp.raw).max(0) * 100)
                 / i64::from(max_hp.raw).max(1))
             .clamp(0, 100) as i32;
-            let min_red = self.ab_int(by, WITHERING_MIST_DATA, "min_heal_reduction_pct", 0);
-            let max_red = self.ab_int(by, WITHERING_MIST_DATA, "max_heal_reduction_pct", 0);
+            let min_red = self.lv_int(by, &WITHERING_MIST_V.min_heal_reduction_pct, 0);
+            let max_red = self.lv_int(by, &WITHERING_MIST_V.max_heal_reduction_pct, 0);
             let red = (min_red + (max_red - min_red) * missing_pct / 100).clamp(0, 100) as i16;
-            let dur = self.ab_ticks(by, WITHERING_MIST_DATA, "duration", 0).max(1);
+            let dur = self.lv_ticks(by, &WITHERING_MIST_V.duration, 0).max(1);
             if red > 0 {
                 self.apply_ability_mod(
                     blow.target,
@@ -653,7 +652,7 @@ impl World {
     pub(crate) fn activate_borrowed_time(&mut self, caster: Entity, level: usize) {
         self.dispel(caster, Dispel::Debuffs, DispelPower::Strong);
         let dur = self
-            .ab_ticks(caster, BORROWED_TIME_DATA, "duration", level)
+            .lv_ticks(caster, &BORROWED_TIME_V.duration, level)
             .max(1);
         self.apply_ability_mod(
             caster,

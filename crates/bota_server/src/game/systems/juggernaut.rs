@@ -1,9 +1,6 @@
 //! Juggernaut's abilities: Blade Fury, Healing Ward, Blade Dance, Bladeform, and Omnislash.
 
-use bota_core::heroes::juggernaut::{
-    BLADE_DANCE_DATA, BLADE_FURY_DATA, BLADEFORM_DATA, HEALING_WARD_DATA, HEALING_WARD_UNIT,
-    OMNI_SLASH_DATA,
-};
+use bota_core::heroes::juggernaut::HEALING_WARD_UNIT;
 use bota_core::{
     Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, attack_gain, beats,
     facing_towards, point_ahead, rules,
@@ -15,6 +12,11 @@ use bota_proto::{
 use crate::engine::Entity;
 use crate::game::{
     Dispel, DispelPower, InstantAttackSpec, Landed, Modifier, Purpose, RemovalReason, World,
+};
+use bota_core::heroes::juggernaut::data::{
+    JUGGERNAUT_BLADE_DANCE_V as BLADE_DANCE_V, JUGGERNAUT_BLADE_FURY_V as BLADE_FURY_V,
+    JUGGERNAUT_BLADEFORM_V as BLADEFORM_V, JUGGERNAUT_HEALING_WARD_V as HEALING_WARD_V,
+    JUGGERNAUT_OMNI_SLASH_V as OMNI_SLASH_V,
 };
 
 impl World {
@@ -44,17 +46,17 @@ impl World {
             action.attack_cooldown = 0;
         }
         self.dispel(jugg, Dispel::Debuffs, DispelPower::Basic);
-        let dur = self.ab_ticks(jugg, BLADE_FURY_DATA, "duration", lvl);
-        let radius = self.ab_int(jugg, BLADE_FURY_DATA, "blade_fury_radius", lvl) as u16;
-        let dps = self.ab_int(jugg, BLADE_FURY_DATA, "blade_fury_damage", lvl);
+        let dur = self.lv_ticks(jugg, &BLADE_FURY_V.duration, lvl);
+        let radius = self.lv_int(jugg, &BLADE_FURY_V.blade_fury_radius, lvl) as u16;
+        let dps = self.lv_int(jugg, &BLADE_FURY_V.blade_fury_damage, lvl);
         let interval = self
-            .ab_ticks(jugg, BLADE_FURY_DATA, "blade_fury_damage_tick", lvl)
+            .lv_ticks(jugg, &BLADE_FURY_V.blade_fury_damage_tick, lvl)
             .max(1) as u8;
         let tick_damage = (dps * i32::from(interval) / rules::TICKS_PER_SECOND as i32)
             .clamp(0, i32::from(u16::MAX)) as u16;
-        let move_speed = self.ab_int(jugg, BLADE_FURY_DATA, "bonus_movespeed", lvl) as i16;
+        let move_speed = self.lv_int(jugg, &BLADE_FURY_V.bonus_movespeed, lvl) as i16;
         let scepter_pct = self
-            .ab_int(jugg, BLADE_FURY_DATA, "scepter_attack_damage_pct", lvl)
+            .lv_int(jugg, &BLADE_FURY_V.scepter_attack_damage_pct, lvl)
             .clamp(0, 100) as u8;
         self.apply_ability_mod(
             jugg,
@@ -81,14 +83,9 @@ impl World {
             return false;
         };
         let hits = self
-            .ab_int(
-                jugg,
-                HEALING_WARD_DATA,
-                "healing_ward_hits_to_kill_tooltip",
-                lvl,
-            )
+            .lv_int(jugg, &HEALING_WARD_V.healing_ward_hits_to_kill_tooltip, lvl)
             .max(1) as u16;
-        let dur = self.ab_ticks(jugg, HEALING_WARD_DATA, "AbilityDuration", lvl);
+        let dur = self.lv_ticks(jugg, &HEALING_WARD_V.ability_duration, lvl);
         self.spawn_timed_summon(
             jugg,
             Ab::HEALING_WARD,
@@ -111,7 +108,7 @@ impl World {
         {
             return;
         }
-        let ls_pct = self.ab_int(jugg, BLADE_DANCE_DATA, "blade_dance_lifesteal", 0);
+        let ls_pct = self.lv_int(jugg, &BLADE_DANCE_V.blade_dance_lifesteal, 0);
         if ls_pct <= 0 {
             return;
         }
@@ -150,7 +147,7 @@ impl World {
                 && !self.wears_illusion(blow.target)
             {
                 let linger_ticks = self
-                    .ab_ticks(blow.target, BLADEFORM_DATA, "linger_duration", 0)
+                    .lv_ticks(blow.target, &BLADEFORM_V.linger_duration, 0)
                     .max(1);
                 let linger = Mk::StatMod {
                     effect: Ef::BLADEFORM_LINGER,
@@ -185,12 +182,12 @@ impl World {
         self.cancel_action(jugg);
         self.dispel(jugg, Dispel::Debuffs, DispelPower::Basic);
         self.disjoint_tracking_projectiles(jugg);
-        let dur = self.ab_ticks(jugg, OMNI_SLASH_DATA, "duration", lvl).max(1);
-        let bonus_damage = self.ab_int(jugg, OMNI_SLASH_DATA, "bonus_damage", lvl) as i16;
-        let bonus_as = self.ab_int(jugg, OMNI_SLASH_DATA, "bonus_attack_speed", lvl) as i16;
-        let radius = self.ab_int(jugg, OMNI_SLASH_DATA, "omni_slash_radius", lvl) as u16;
+        let dur = self.lv_ticks(jugg, &OMNI_SLASH_V.duration, lvl).max(1);
+        let bonus_damage = self.lv_int(jugg, &OMNI_SLASH_V.bonus_damage, lvl) as i16;
+        let bonus_as = self.lv_int(jugg, &OMNI_SLASH_V.bonus_attack_speed, lvl) as i16;
+        let radius = self.lv_int(jugg, &OMNI_SLASH_V.omni_slash_radius, lvl) as u16;
         let rate_milli = self
-            .ab_val(jugg, OMNI_SLASH_DATA, "attack_rate_multiplier", lvl)
+            .lv(jugg, &OMNI_SLASH_V.attack_rate_multiplier, lvl)
             .0
             .max(1000) as u32;
         self.apply_ability_mod(
@@ -292,9 +289,9 @@ impl World {
                 continue;
             };
             let lvl = usize::from(self.carried_level(jugg, Ab::HEALING_WARD).max(1) - 1);
-            let radius = self.ab_aoe(jugg, HEALING_WARD_DATA, "healing_ward_aura_radius", lvl);
+            let radius = self.lv_aoe(jugg, &HEALING_WARD_V.healing_ward_aura_radius, lvl);
             let heal_milli_pct = self
-                .ab_val(jugg, HEALING_WARD_DATA, "healing_ward_heal_amount", lvl)
+                .lv(jugg, &HEALING_WARD_V.healing_ward_heal_amount, lvl)
                 .0;
             for ally in self.allies_in_radius(ward, wpos, radius, true) {
                 let max_hp = self
@@ -452,7 +449,7 @@ impl World {
             self.perform_omnislash_step(unit, victim);
             let lvl = usize::from(self.carried_level(unit, Ab::OMNISLASH).max(1) - 1);
             let rate_milli = self
-                .ab_val(unit, OMNI_SLASH_DATA, "attack_rate_multiplier", lvl)
+                .lv(unit, &OMNI_SLASH_V.attack_rate_multiplier, lvl)
                 .0
                 .max(1000) as u32;
             let next_tick = self.tick + self.jugg_attack_interval_ticks(unit, rate_milli);
@@ -481,15 +478,12 @@ impl World {
                     .any(|h| h.kind.effect_id() == Ef::BLADEFORM_LINGER)
             });
             if !has_linger {
-                let gain_ticks = self
-                    .ab_ticks(unit, BLADEFORM_DATA, "stack_gain_time", 0)
-                    .max(1);
+                let gain_ticks = self.lv_ticks(unit, &BLADEFORM_V.stack_gain_time, 0).max(1);
                 if self.tick > 0 && self.tick.is_multiple_of(gain_ticks) {
-                    let max_stacks = self
-                        .ab_int(unit, BLADEFORM_DATA, "max_stacks", 0)
-                        .clamp(1, 100) as u16;
+                    let max_stacks =
+                        self.lv_int(unit, &BLADEFORM_V.max_stacks, 0).clamp(1, 100) as u16;
                     let ms_pct =
-                        self.ab_int(unit, BLADEFORM_DATA, "movement_speed_pct_per_stack", 0) as i16;
+                        self.lv_int(unit, &BLADEFORM_V.movement_speed_pct_per_stack, 0) as i16;
                     self.add_modifier_stacks(
                         unit,
                         Some(unit),

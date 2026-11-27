@@ -6,10 +6,6 @@
 //! - Innate — Ceaseless Dirge (`undying_ceaseless_dirge`)
 //! - R — Flesh Golem (`undying_flesh_golem`)
 
-use bota_core::heroes::undying::data::{
-    UNDYING_BITE, UNDYING_CEASELESS_DIRGE, UNDYING_DECAY, UNDYING_FLESH_GOLEM, UNDYING_SOUL_RIP,
-    UNDYING_TOMBSTONE,
-};
 use bota_core::heroes::undying::{TOMBSTONE_UNIT, TOMBSTONE_ZOMBIE_UNIT};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, QUARTERS_A_PIP, StatDelta, move_towards,
@@ -21,6 +17,10 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{Def, RemovalReason, StatBonus, UnitOrder, World};
+use bota_core::heroes::undying::data::{
+    UNDYING_BITE_V, UNDYING_CEASELESS_DIRGE_V, UNDYING_DECAY_V, UNDYING_FLESH_GOLEM_V,
+    UNDYING_SOUL_RIP_V, UNDYING_TOMBSTONE_V,
+};
 
 impl World {
     /// Whether `entity` is an Undying Tombstone summon.
@@ -42,12 +42,12 @@ impl World {
         let Some((_from, to, _side)) = self.validate_point_cast(u, Ab::DECAY, target, None) else {
             return false;
         };
-        let d = &UNDYING_DECAY;
-        let radius = self.ab_int(u, d, "radius", lvl);
-        let base_dmg = self.ab_int(u, d, "decay_damage", lvl);
-        let creep_mult = self.ab_int(u, d, "creep_damage_multiplier", lvl).max(1);
-        let str_steal = self.ab_int(u, d, "str_steal", lvl).max(0) as u16;
-        let dur = self.ab_ticks(u, d, "decay_duration", lvl);
+        let d = &UNDYING_DECAY_V;
+        let radius = self.lv_int(u, &d.radius, lvl);
+        let base_dmg = self.lv_int(u, &d.decay_damage, lvl);
+        let creep_mult = self.lv_int(u, &d.creep_damage_multiplier, lvl).max(1);
+        let str_steal = self.lv_int(u, &d.str_steal, lvl).max(0) as u16;
+        let dur = self.lv_ticks(u, &d.decay_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(u), Dk::Magical);
         let enemies = self.enemy_area_targets(u, to, radius, true);
         let mut total_stolen: u16 = 0;
@@ -103,7 +103,7 @@ impl World {
     /// W — Soul Rip: draws non-lethal Magical HP Removal from up to `max_units` units around
     /// the target to heal an allied unit (or restore pip health on Tombstone) or damage an enemy unit.
     pub(crate) fn cast_soul_rip(&mut self, u: Entity, lvl: usize, target: Target) -> bool {
-        let d = &UNDYING_SOUL_RIP;
+        let d = &UNDYING_SOUL_RIP_V;
         let Some(uc) = self.validate_unit_cast(u, Ab::SOUL_RIP, target, None, false) else {
             return false;
         };
@@ -128,9 +128,9 @@ impl World {
         {
             return true;
         }
-        let radius = self.widened_of(u, self.ab_int(u, d, "radius", lvl));
-        let max_units = self.ab_int(u, d, "max_units", lvl).max(0) as usize;
-        let dmg_per_unit = self.ab_int(u, d, "damage_per_unit", lvl).max(0);
+        let radius = self.widened_of(u, self.lv_int(u, &d.radius, lvl));
+        let max_units = self.lv_int(u, &d.max_units, lvl).max(0) as usize;
+        let dmg_per_unit = self.lv_int(u, &d.damage_per_unit, lvl).max(0);
         let inf = Inflictor::Ability(Ab::SOUL_RIP);
         let mut ripped = Vec::new();
         for e in self.entities.iter() {
@@ -161,7 +161,7 @@ impl World {
         }
         let total = count * dmg_per_unit;
         if is_ally && is_tomb {
-            let pips = self.ab_int(u, d, "tombstone_heal", lvl).max(0);
+            let pips = self.lv_int(u, &d.tombstone_heal, lvl).max(0);
             let add = Fixed::from_int(pips * QUARTERS_A_PIP);
             if let (Some(hp), Some(s)) = (self.health.get_mut(uc.target), self.stats.get(uc.target))
             {
@@ -277,7 +277,7 @@ impl World {
             self.forget_walk(ally);
         }
         let cd_ticks = self
-            .ab_ticks(ally, &UNDYING_TOMBSTONE, "tombstone_bunker_cd", 0)
+            .lv_ticks(ally, &UNDYING_TOMBSTONE_V.tombstone_bunker_cd, 0)
             .max(60);
         let cd_mod = Mk::StatMod {
             effect: Ef::TOMBSTONE_BUNKER_CD,
@@ -289,7 +289,7 @@ impl World {
         self.apply_ability_mod(ally, cd_mod, tomb, Ab::TOMBSTONE, Some(cd_ticks));
         if stun_penalty {
             let stun_ticks = self
-                .ab_ticks(ally, &UNDYING_TOMBSTONE, "tombstone_stun_penalty", 0)
+                .lv_ticks(ally, &UNDYING_TOMBSTONE_V.tombstone_stun_penalty, 0)
                 .max(60);
             self.apply_ability_mod(ally, Mk::Stunned, tomb, Ab::TOMBSTONE, Some(stun_ticks));
         }
@@ -297,9 +297,9 @@ impl World {
     }
 
     pub(crate) fn spawn_tombstone_at(&mut self, u: Entity, lvl: usize, at: Vec2) -> Entity {
-        let d = &UNDYING_TOMBSTONE;
-        let dur = self.ab_ticks(u, d, "duration", lvl);
-        let hits = self.ab_int(u, d, "tombstone_health", lvl).max(1) as u16;
+        let d = &UNDYING_TOMBSTONE_V;
+        let dur = self.lv_ticks(u, &d.duration, lvl);
+        let hits = self.lv_int(u, &d.tombstone_health, lvl).max(1) as u16;
         let tomb =
             self.spawn_timed_summon(u, Ab::TOMBSTONE, &TOMBSTONE_UNIT, at, dur, Some(hits), 4);
         self.spawn_tombstone_zombies(u, tomb, lvl);
@@ -313,9 +313,9 @@ impl World {
         let Some(side) = self.team.get(u).copied() else {
             return;
         };
-        let d = &UNDYING_TOMBSTONE;
-        let radius = self.ab_int(u, d, "radius", lvl);
-        let z_hits = self.ab_int(u, d, "zombie_health", lvl).max(1) as u16;
+        let d = &UNDYING_TOMBSTONE_V;
+        let radius = self.lv_int(u, &d.radius, lvl);
+        let z_hits = self.lv_int(u, &d.zombie_health, lvl).max(1) as u16;
         let rem = self
             .modifiers
             .get(tomb)
@@ -358,7 +358,7 @@ impl World {
             Some(hits.max(1)),
             24,
         );
-        let bonus_dmg = self.ab_int(u, &UNDYING_TOMBSTONE, "zombie_bonus_damage", 0);
+        let bonus_dmg = self.lv_int(u, &UNDYING_TOMBSTONE_V.zombie_bonus_damage, 0);
         if bonus_dmg > 0 {
             let max_hp = self.stat_bonus.get(z).map_or(0, |b| b.max_hp);
             self.stat_bonus.insert(
@@ -387,11 +387,11 @@ impl World {
         if !self.has_shard(u) {
             return false;
         }
-        let d = &UNDYING_BITE;
+        let d = &UNDYING_BITE_V;
         let Some(uc) = self.validate_unit_cast(u, Ab::UNDYING_BITE, target, None, false) else {
             return false;
         };
-        let dist = self.ab_int(u, d, "lunge_distance", lvl).max(0);
+        let dist = self.lv_int(u, &d.lunge_distance, lvl).max(0);
         if dist > 0 {
             let step = move_towards(uc.from, uc.to, r::units(dist));
             let landing = self.resolve_landing_for(u, step);
@@ -400,18 +400,18 @@ impl World {
             }
             self.forget_walk(u);
         }
-        let dmg = self.ab_int(u, d, "damage", lvl);
+        let dmg = self.lv_int(u, &d.damage, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(u), Dk::Physical);
         self.push_spell_hit(Some(u), Ab::UNDYING_BITE, uc.target, dmg, Dk::Physical, amp);
         let z_dur = if self.is_hero(uc.target) {
-            self.ab_ticks(u, d, "zombie_duration", lvl)
+            self.lv_ticks(u, &d.zombie_duration, lvl)
         } else {
-            self.ab_ticks(u, d, "creep_zombie_duration", lvl)
+            self.lv_ticks(u, &d.creep_zombie_duration, lvl)
         }
         .max(30);
-        let z_hits = self.ab_int(u, d, "zombie_health", lvl).max(1) as u16;
-        let z_slow = self.ab_int(u, d, "zombie_slow", lvl).abs();
-        let z_dmg_red = self.ab_int(u, d, "zombie_damage_reduction", lvl).abs();
+        let z_hits = self.lv_int(u, &d.zombie_health, lvl).max(1) as u16;
+        let z_slow = self.lv_int(u, &d.zombie_slow, lvl).abs();
+        let z_dmg_red = self.lv_int(u, &d.zombie_damage_reduction, lvl).abs();
         if z_slow > 0 || z_dmg_red > 0 {
             let bite_debuff = Mk::StatMod {
                 effect: Ef::TOMBSTONE_ZOMBIE_DEATHLUST,
@@ -442,9 +442,9 @@ impl World {
         if !self.alive(u) {
             return false;
         }
-        let d = &UNDYING_FLESH_GOLEM;
-        let dur = self.ab_ticks(u, d, "duration", lvl);
-        let ms = self.ab_int(u, d, "movement_bonus", lvl);
+        let d = &UNDYING_FLESH_GOLEM_V;
+        let dur = self.lv_ticks(u, &d.duration, lvl);
+        let ms = self.lv_int(u, &d.movement_bonus, lvl);
         let buff = Mk::StatMod {
             effect: Ef::FLESH_GOLEM,
             dispel: CoreDispel::No,
@@ -475,7 +475,7 @@ impl World {
                 let elapsed = total.saturating_sub(left);
                 let lvl = usize::from(self.carried_level(s.owner, Ab::TOMBSTONE).max(1) - 1).min(3);
                 let interval = self
-                    .ab_ticks(s.owner, &UNDYING_TOMBSTONE, "zombie_interval", lvl)
+                    .lv_ticks(s.owner, &UNDYING_TOMBSTONE_V.zombie_interval, lvl)
                     .max(1);
                 if elapsed > 0 && elapsed.is_multiple_of(interval) {
                     waves.push((s.owner, s.entity, lvl));
@@ -592,11 +592,11 @@ impl World {
 
     fn apply_flesh_golem_attack(&mut self, by: Entity, on: Entity) {
         let lvl = usize::from(self.carried_level(by, Ab::FLESH_GOLEM).max(1) - 1).min(2);
-        let d = &UNDYING_FLESH_GOLEM;
+        let d = &UNDYING_FLESH_GOLEM_V;
         if !self.is_debuff_immune(on) {
-            let slow = self.ab_int(by, d, "slow", lvl).abs();
-            let amp = self.ab_int(by, d, "damage_amp", lvl);
-            let dur = self.ab_ticks(by, d, "slow_duration", lvl);
+            let slow = self.lv_int(by, &d.slow, lvl).abs();
+            let amp = self.lv_int(by, &d.damage_amp, lvl);
+            let dur = self.lv_ticks(by, &d.slow_duration, lvl);
             let plague = Mk::StatMod {
                 effect: Ef::FLESH_GOLEM_PLAGUE,
                 dispel: CoreDispel::Basic,
@@ -611,8 +611,8 @@ impl World {
             self.apply_ability_mod(on, plague, Some(by), Ab::FLESH_GOLEM, Some(dur));
             self.refresh_stats_of(on);
         }
-        if self.ab_int(by, d, "spawn_zombie_on_attack", lvl) > 0 {
-            let z_dur = self.ab_ticks(by, d, "zombie_duration", lvl).max(30);
+        if self.lv_int(by, &d.spawn_zombie_on_attack, lvl) > 0 {
+            let z_dur = self.lv_ticks(by, &d.zombie_duration, lvl).max(30);
             self.spawn_zombie_for_target(by, on, z_dur, 1);
         }
     }
@@ -671,7 +671,7 @@ impl World {
             slot.cooldown = cd;
         }
         let delay = self
-            .ab_ticks(entity, &UNDYING_CEASELESS_DIRGE, "respawn_delay", 0)
+            .lv_ticks(entity, &UNDYING_CEASELESS_DIRGE_V.respawn_delay, 0)
             .max(1);
         self.seats[index].respawn_spot.at = None;
         (wait.min(delay), true)
@@ -680,7 +680,7 @@ impl World {
     /// Marks a dead hero (after `lay_hero_down`) as respawning via Ceaseless Dirge.
     pub(crate) fn mark_ceaseless_dirge_pending(&mut self, entity: Entity, wait: u32) {
         let delay = self
-            .ab_ticks(entity, &UNDYING_CEASELESS_DIRGE, "respawn_delay", 0)
+            .lv_ticks(entity, &UNDYING_CEASELESS_DIRGE_V.respawn_delay, 0)
             .max(60);
         let buff = Mk::StatMod {
             effect: Ef::CEASELESS_DIRGE_BUFF,
@@ -715,7 +715,7 @@ impl World {
             return;
         }
         let dur = self
-            .ab_ticks(hero, &UNDYING_CEASELESS_DIRGE, "respawn_delay", 0)
+            .lv_ticks(hero, &UNDYING_CEASELESS_DIRGE_V.respawn_delay, 0)
             .max(60);
         let buff = Mk::StatMod {
             effect: Ef::CEASELESS_DIRGE_BUFF,

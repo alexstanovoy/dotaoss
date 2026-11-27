@@ -7,8 +7,8 @@
 //! - R — Overgrowth (`treant_overgrowth`)
 
 use bota_core::heroes::treant::data::{
-    TREANT_EYES_IN_THE_FOREST, TREANT_LEECH_SEED, TREANT_LIVING_ARMOR, TREANT_NATURES_GRASP,
-    TREANT_NATURES_GUISE, TREANT_OVERGROWTH,
+    TREANT_EYES_IN_THE_FOREST_V, TREANT_LEECH_SEED_V, TREANT_LIVING_ARMOR_V,
+    TREANT_NATURES_GRASP_V, TREANT_NATURES_GUISE_V, TREANT_OVERGROWTH_V,
 };
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, kind_def,
@@ -247,8 +247,8 @@ impl World {
         if self.treant.vine_casts.len() >= MAX_VINE_CASTS {
             return false;
         }
-        let data = &TREANT_NATURES_GRASP;
-        let spacing = self.ab_int(caster, data, "vine_spawn_interval", lvl).max(1);
+        let data = &TREANT_NATURES_GRASP_V;
+        let spacing = self.lv_int(caster, &data.vine_spawn_interval, lvl).max(1);
         let distance = (bota_core::isqrt64(from.distance_squared(to)) >> Fixed::FRAC_BITS) as i32;
         let count = ((distance + spacing - 1) / spacing + 1) as usize;
         let centers = (0..count.min(MAX_VINE_PER_CAST))
@@ -259,15 +259,15 @@ impl World {
             team,
             centers,
             next_hits: Vec::new(),
-            radius: self.widened_of(caster, self.ab_int(caster, data, "latch_range", lvl)),
-            vision: self.ab_aoe(caster, data, "latch_vision", lvl),
-            damage: self.ab_int(caster, data, "damage_per_second", lvl) * VINE_PULSE_TICKS as i32
+            radius: self.widened_of(caster, self.lv_int(caster, &data.latch_range, lvl)),
+            vision: self.lv_aoe(caster, &data.latch_vision, lvl),
+            damage: self.lv_int(caster, &data.damage_per_second, lvl) * VINE_PULSE_TICKS as i32
                 / r::TICKS_PER_SECOND as i32,
-            slow_pct: self.ab_int(caster, data, "movement_slow", lvl) as i16,
+            slow_pct: self.lv_int(caster, &data.movement_slow, lvl) as i16,
             started: self.tick,
-            creation: self.ab_ticks(caster, data, "creation_interval", lvl),
-            latch: self.ab_ticks(caster, data, "initial_latch_delay", lvl),
-            duration: self.ab_ticks(caster, data, "vines_duration", lvl),
+            creation: self.lv_ticks(caster, &data.creation_interval, lvl),
+            latch: self.lv_ticks(caster, &data.initial_latch_delay, lvl),
+            duration: self.lv_ticks(caster, &data.vines_duration, lvl),
             amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
         });
         true
@@ -348,9 +348,9 @@ impl World {
         let Some(center) = self.pos(victim) else {
             return;
         };
-        let data = &TREANT_LEECH_SEED;
-        let duration = self.ab_ticks(caster, data, "duration", lvl).max(1);
-        let damage = self.ab_int(caster, data, "leech_damage", lvl);
+        let data = &TREANT_LEECH_SEED_V;
+        let duration = self.lv_ticks(caster, &data.duration, lvl).max(1);
+        let damage = self.lv_int(caster, &data.leech_damage, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         self.push_spell_hit(
             Some(caster),
@@ -375,21 +375,19 @@ impl World {
             Some(duration),
         );
         self.refresh_stats_of(victim);
-        let flat = self.ab_int(caster, data, "flat_heal", lvl);
-        let pct = self.ab_int(caster, data, "leech_heal", lvl);
+        let flat = self.lv_int(caster, &data.flat_heal, lvl);
+        let pct = self.lv_int(caster, &data.leech_heal, lvl);
         let pulses = self
-            .ab_int(caster, data, "healing_pulse_count", lvl)
+            .lv_int(caster, &data.healing_pulse_count, lvl)
             .clamp(1, 10) as u8;
         let interval = (duration / u32::from(pulses.saturating_sub(1).max(1))).max(1) as u16;
         let pulse = LeechPulse {
             owner: caster,
             target: victim,
             pos: center,
-            radius: self.ab_int(caster, data, "radius", lvl),
+            radius: self.lv_int(caster, &data.radius, lvl),
             heal_per_pulse: flat + attack * pct / 100,
-            max_units: self
-                .ab_int(caster, data, "max_heal_units", lvl)
-                .clamp(1, 20) as u8,
+            max_units: self.lv_int(caster, &data.max_heal_units, lvl).clamp(1, 20) as u8,
             pulses_left: pulses - 1,
             interval_ticks: interval,
             next_pulse_in: interval,
@@ -559,17 +557,17 @@ impl World {
         let Some(side) = self.team.get(caster).copied() else {
             return false;
         };
-        let d = &TREANT_LIVING_ARMOR;
-        let aoe_r = self.ab_int(caster, d, "aoe_radius", lvl);
+        let d = &TREANT_LIVING_ARMOR_V;
+        let aoe_r = self.lv_int(caster, &d.aoe_radius, lvl);
         let recipients = self.resolve_living_armor_targets(caster, side, target, aoe_r);
         if recipients.is_empty() {
             return false;
         }
-        let hps = self.ab_int(caster, d, "heal_per_second", lvl);
-        let dur = self.ab_ticks(caster, d, "duration", lvl);
-        let block_base = self.ab_int(caster, d, "damage_block_base", lvl);
-        let block_loss = self.ab_int(caster, d, "damage_block_loss", lvl).max(0);
-        let threshold = self.ab_int(caster, d, "damage_block_threshold", lvl).max(0);
+        let hps = self.lv_int(caster, &d.heal_per_second, lvl);
+        let dur = self.lv_ticks(caster, &d.duration, lvl);
+        let block_base = self.lv_int(caster, &d.damage_block_base, lvl);
+        let block_loss = self.lv_int(caster, &d.damage_block_loss, lvl).max(0);
+        let threshold = self.lv_int(caster, &d.damage_block_threshold, lvl).max(0);
         let buff = Mk::StatMod {
             effect: Ef::LIVING_ARMOR,
             dispel: CoreDispel::Basic,
@@ -653,15 +651,15 @@ impl World {
             Target::Unit(id) => self.pos(self.of_wire(id)?)?,
             _ => return None,
         };
-        let data = &TREANT_EYES_IN_THE_FOREST;
+        let data = &TREANT_EYES_IN_THE_FOREST_V;
         let range = self.ability_cast_range(caster, Ab::EYES_IN_THE_FOREST, 1, false);
         let reach = r::units(self.reach_of(caster, range) + r::CAST_RANGE_MOTION_BUFFER);
         let (tree, at) = self.nearest_standing_tree(from, reach, aim)?;
-        let max = self.ab_int(caster, data, "AbilityCharges", 0).clamp(1, 10) as u8;
+        let max = self.lv_int(caster, &data.ability_charges, 0).clamp(1, 10) as u8;
         let slot_cd = self.spend_eye_charge(caster, max, self.eye_restore_ticks(caster))?;
         self.remove_eyes_where(|_, eye| eye.owner == caster && eye.tree == tree);
-        let duration = self.ab_ticks(caster, data, "duration", 0);
-        let hits = self.ab_int(caster, data, "hits_to_kill", 0) as u16;
+        let duration = self.lv_ticks(caster, &data.duration, 0);
+        let hits = self.lv_int(caster, &data.hits_to_kill, 0) as u16;
         let unit = self.spawn_timed_summon(
             caster,
             Ab::EYES_IN_THE_FOREST,
@@ -677,17 +675,16 @@ impl World {
             team,
             tree,
             at,
-            vision_radius: self.ab_aoe(caster, data, "vision_aoe", 0),
+            vision_radius: self.lv_aoe(caster, &data.vision_aoe, 0),
             unit,
         });
         Some(CooldownAdjust::Set(slot_cd))
     }
 
     fn eye_restore_ticks(&self, unit: Entity) -> u16 {
-        let raw = self.ab_ticks(
+        let raw = self.lv_ticks(
             unit,
-            &TREANT_EYES_IN_THE_FOREST,
-            "AbilityChargeRestoreTime",
+            &TREANT_EYES_IN_THE_FOREST_V.ability_charge_restore_time,
             0,
         );
         self.cooldown_after_rate(unit, raw)
@@ -751,14 +748,14 @@ impl World {
         let Some(from) = self.pos(caster).filter(|_| self.alive(caster)) else {
             return false;
         };
-        let data = &TREANT_OVERGROWTH;
-        let duration = self.ab_ticks(caster, data, "duration", lvl).max(1);
-        let radius = self.ab_int(caster, data, "radius", lvl);
+        let data = &TREANT_OVERGROWTH_V;
+        let duration = self.lv_ticks(caster, &data.duration, lvl).max(1);
+        let radius = self.lv_int(caster, &data.radius, lvl);
         let debuff = Mk::Periodic {
             effect: Ef::OVERGROWTH,
             dispel: CoreDispel::Basic,
             interval_ticks: r::TICKS_PER_SECOND as u16,
-            amount: self.ab_int(caster, data, "damage", lvl),
+            amount: self.lv_int(caster, &data.damage, lvl),
             kind: Dk::Magical,
             is_heal: false,
             lethal: true,
@@ -772,7 +769,7 @@ impl World {
             self.apply_ability_mod(victim, debuff, Some(caster), Ab::OVERGROWTH, Some(duration));
             self.refresh_stats_of(victim);
         }
-        let bloom_duration = self.ab_ticks(caster, data, "bloom_duration", lvl);
+        let bloom_duration = self.lv_ticks(caster, &data.bloom_duration, lvl);
         if bloom_duration > 0 {
             let bloom = Mk::StatMod {
                 effect: Ef::SUPER_BLOOM,
@@ -860,9 +857,9 @@ impl World {
             return;
         }
         let og_lvl = usize::from(self.carried_level(by, Ab::OVERGROWTH).clamp(1, 3) - 1);
-        let d = &TREANT_OVERGROWTH;
-        let splash_pct = self.ab_int(by, d, "splash_pct", og_lvl);
-        let splash_r = self.ab_int(by, d, "splash_radius", og_lvl);
+        let d = &TREANT_OVERGROWTH_V;
+        let splash_pct = self.lv_int(by, &d.splash_pct, og_lvl);
+        let splash_r = self.lv_int(by, &d.splash_radius, og_lvl);
         let splash_dmg = (blow.dealt * splash_pct) / 100;
         if splash_r <= 0 || splash_dmg <= 0 {
             return;
@@ -898,7 +895,7 @@ impl World {
             {
                 continue;
             }
-            let cd = self.ab_ticks(unit, &TREANT_NATURES_GUISE, "cooldown_time", 0);
+            let cd = self.lv_ticks(unit, &TREANT_NATURES_GUISE_V.cooldown_time, 0);
             let lockout = Mk::StatMod {
                 effect: Ef::NATURES_GUISE_CD,
                 dispel: CoreDispel::No,
@@ -991,7 +988,7 @@ impl World {
                 return false;
             }
             let max = self
-                .ab_int(entry.unit, &TREANT_EYES_IN_THE_FOREST, "AbilityCharges", 0)
+                .lv_int(entry.unit, &TREANT_EYES_IN_THE_FOREST_V.ability_charges, 0)
                 .clamp(1, 10) as u8;
             if entry.charges < max {
                 entry.restore_ticks = entry.restore_ticks.saturating_sub(1);
@@ -1033,7 +1030,7 @@ impl World {
     }
 
     fn near_guise_tree(&self, unit: Entity) -> bool {
-        let reach = self.widened_of(unit, self.ab_int(unit, &TREANT_NATURES_GUISE, "radius", 0));
+        let reach = self.widened_of(unit, self.lv_int(unit, &TREANT_NATURES_GUISE_V.radius, 0));
         self.pos(unit).is_some_and(|at| {
             self.has_standing_tree_within(at, reach)
                 || self.treant.vine_casts.iter().any(|cast| {
@@ -1064,7 +1061,7 @@ impl World {
         let locked = self.has_guise_effect(unit, Ef::NATURES_GUISE_CD);
         if near {
             state.walking |= !locked;
-            state.ticks_left = self.ab_ticks(unit, &TREANT_NATURES_GUISE, "grace_time", 0) as u16;
+            state.ticks_left = self.lv_ticks(unit, &TREANT_NATURES_GUISE_V.grace_time, 0) as u16;
         } else {
             state.ticks_left = state.ticks_left.saturating_sub(1);
         }
@@ -1104,7 +1101,7 @@ impl World {
             flags
         };
         let speed = if near {
-            self.ab_int(unit, &TREANT_NATURES_GUISE, "movement_bonus", 0)
+            self.lv_int(unit, &TREANT_NATURES_GUISE_V.movement_bonus, 0)
         } else {
             0
         };

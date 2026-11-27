@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, dispellable_debuff, fleeting, gathered};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -40,7 +41,8 @@ pub const ARC_LIGHTNING: AbilityDef =
         .with_block(BlockTiming::Cast);
 
 pub const LIGHTNING_BOLT: AbilityDef =
-    ability_from_data(AbilityId::LIGHTNING_BOLT, &data::ZUUS_LIGHTNING_BOLT);
+    ability_from_data(AbilityId::LIGHTNING_BOLT, &data::ZUUS_LIGHTNING_BOLT)
+        .with_cast_range(CastRange::EddaLevels(data::ZUUS_LIGHTNING_BOLT.cast_range));
 
 pub const HEAVENLY_JUMP: AbilityDef =
     ability_from_data(AbilityId::HEAVENLY_JUMP, &data::ZUUS_HEAVENLY_JUMP);

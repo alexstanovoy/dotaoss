@@ -1,15 +1,11 @@
 //! Enigma (`npc_dota_hero_enigma`) abilities: Malefice, Demonic Summoning,
 //! Midnight Pulse, Event Horizon (innate), and Black Hole.
 
-use bota_core::heroes::enigma::data::{
-    ENIGMA_BLACK_HOLE, ENIGMA_DEMONIC_CONVERSION, ENIGMA_EVENT_HORIZON, ENIGMA_MALEFICE,
-    ENIGMA_MIDNIGHT_PULSE,
-};
 use bota_core::heroes::enigma::{
     DEMONIC_CONVERSION_HEALTH_COST, EIDOLON_UNIT, EVENT_HORIZON_VISION_CONE,
 };
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, heading_of, move_towards,
+    Dispel as CoreDispel, Lv, ModFlags, ModifierKind as Mk, StatDelta, heading_of, move_towards,
     per_tick, point_ahead, rules,
 };
 use bota_proto::{
@@ -18,6 +14,10 @@ use bota_proto::{
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, GroundZone, Hit, RemovalReason, StatBonus, World};
+use bota_core::heroes::enigma::data::{
+    ENIGMA_BLACK_HOLE_V, ENIGMA_DEMONIC_CONVERSION_V, ENIGMA_EVENT_HORIZON_V, ENIGMA_MALEFICE_V,
+    ENIGMA_MIDNIGHT_PULSE_V,
+};
 
 const MAX_MALEFICES: usize = 24;
 const MAX_EIDOLONS_PER_OWNER: usize = 18;
@@ -98,17 +98,17 @@ impl World {
             return false;
         };
         let tick_rate = self
-            .ab_ticks(caster, &ENIGMA_MALEFICE, "tick_rate", lvl)
+            .lv_ticks(caster, &ENIGMA_MALEFICE_V.tick_rate, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let stun_ticks = self
-            .ab_ticks(caster, &ENIGMA_MALEFICE, "stun_duration", lvl)
+            .lv_ticks(caster, &ENIGMA_MALEFICE_V.stun_duration, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let damage = self.ab_int(caster, &ENIGMA_MALEFICE, "damage", lvl);
+        let damage = self.lv_int(caster, &ENIGMA_MALEFICE_V.damage, lvl);
         let instances = self
-            .ab_int(caster, &ENIGMA_MALEFICE, "stun_instances", lvl)
+            .lv_int(caster, &ENIGMA_MALEFICE_V.stun_instances, lvl)
             .clamp(1, i32::from(u8::MAX)) as u8;
         let eidolon_spawns = self
-            .ab_int(caster, &ENIGMA_MALEFICE, "eidolon_spawns_per_tick", lvl)
+            .lv_int(caster, &ENIGMA_MALEFICE_V.eidolon_spawns_per_tick, lvl)
             .clamp(0, i32::from(u8::MAX)) as u8;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
@@ -186,10 +186,9 @@ impl World {
         {
             let dc_lvl = usize::from(self.carried_level(caster, Ab::DEMONIC_CONVERSION).max(1) - 1);
             let dur = self
-                .ab_ticks(
+                .lv_ticks(
                     caster,
-                    &ENIGMA_DEMONIC_CONVERSION,
-                    "AbilityDuration",
+                    &ENIGMA_DEMONIC_CONVERSION_V.ability_duration,
                     dc_lvl,
                 )
                 .max(1);
@@ -217,13 +216,13 @@ impl World {
             return false;
         };
         let count = self
-            .ab_int(caster, &ENIGMA_DEMONIC_CONVERSION, "spawn_count", lvl)
+            .lv_int(caster, &ENIGMA_DEMONIC_CONVERSION_V.spawn_count, lvl)
             .max(1) as usize;
         let offset = self
-            .ab_int(caster, &ENIGMA_DEMONIC_CONVERSION, "spawn_offset", lvl)
+            .lv_int(caster, &ENIGMA_DEMONIC_CONVERSION_V.spawn_offset, lvl)
             .max(1);
         let dur = self
-            .ab_ticks(caster, &ENIGMA_DEMONIC_CONVERSION, "AbilityDuration", lvl)
+            .lv_ticks(caster, &ENIGMA_DEMONIC_CONVERSION_V.ability_duration, lvl)
             .max(1);
 
         let cost =
@@ -263,10 +262,10 @@ impl World {
         self.fill_pools(eidolon);
 
         let split_at = self
-            .ab_int(owner, &ENIGMA_DEMONIC_CONVERSION, "split_attack_count", lvl)
+            .lv_int(owner, &ENIGMA_DEMONIC_CONVERSION_V.split_attack_count, lvl)
             .clamp(1, i32::from(u8::MAX)) as u8;
         let life_extension_ticks =
-            self.ab_ticks(owner, &ENIGMA_DEMONIC_CONVERSION, "life_extension", lvl);
+            self.lv_ticks(owner, &ENIGMA_DEMONIC_CONVERSION_V.life_extension, lvl);
         if self.enigma.eidolons.len() >= MAX_EIDOLONS_GLOBAL {
             self.enigma.eidolons.remove(0);
         }
@@ -282,25 +281,35 @@ impl World {
     }
 
     fn apply_eidolon_stats(&mut self, eidolon: Entity, owner: Entity, lvl: usize) {
-        let value = |key| self.ab_int(owner, &ENIGMA_DEMONIC_CONVERSION, key, lvl);
-        let hp_pct = value("current_health_pct");
+        let conversion = &ENIGMA_DEMONIC_CONVERSION_V;
+        let value = |value: &Lv| self.lv_int(owner, value, lvl);
+        let hp_pct = value(&conversion.current_health_pct);
         let owner_hp = self.health.get(owner).map_or(Fixed::ZERO, |pool| pool.hp);
         let bonus_hp = (i64::from(owner_hp.raw) * i64::from(hp_pct)
             / (100 * i64::from(Fixed::ONE.raw))) as i32;
-        let max_hp = (value("eidelon_max_health") + bonus_hp).max(1) - EIDOLON_UNIT.max_hp;
-        let damage =
-            value("eidelon_base_damage") + value("eidolon_bonus_damage") - EIDOLON_UNIT.damage;
+        let max_hp =
+            (value(&conversion.eidelon_max_health) + bonus_hp).max(1) - EIDOLON_UNIT.max_hp;
+        let damage = value(&conversion.eidelon_base_damage)
+            + value(&conversion.eidolon_bonus_damage)
+            - EIDOLON_UNIT.damage;
         let stat_delta = |level_value: i32, base: i32| {
             (level_value - base).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
         };
         let delta = StatDelta {
-            move_speed: stat_delta(value("eidelon_base_movespeed"), EIDOLON_UNIT.move_speed),
-            attack_speed: value("eidolon_bonus_attack_speed").clamp(0, i32::from(i16::MAX)) as i16,
+            move_speed: stat_delta(
+                value(&conversion.eidelon_base_movespeed),
+                EIDOLON_UNIT.move_speed,
+            ),
+            attack_speed: value(&conversion.eidolon_bonus_attack_speed)
+                .clamp(0, i32::from(i16::MAX)) as i16,
             magic_resist_pct: stat_delta(
-                value("eidolon_magic_resist"),
+                value(&conversion.eidolon_magic_resist),
                 EIDOLON_UNIT.magic_resist_pct,
             ),
-            attack_range: stat_delta(value("eidolon_attack_range"), EIDOLON_UNIT.attack_range),
+            attack_range: stat_delta(
+                value(&conversion.eidolon_attack_range),
+                EIDOLON_UNIT.attack_range,
+            ),
             ..StatDelta::ZERO
         };
         if max_hp != 0 || damage != 0 {
@@ -402,16 +411,16 @@ impl World {
         else {
             return false;
         };
-        let radius = self.ab_int(caster, &ENIGMA_MIDNIGHT_PULSE, "radius", lvl);
-        let base_damage = self.ab_int(caster, &ENIGMA_MIDNIGHT_PULSE, "base_damage", lvl);
+        let radius = self.lv_int(caster, &ENIGMA_MIDNIGHT_PULSE_V.radius, lvl);
+        let base_damage = self.lv_int(caster, &ENIGMA_MIDNIGHT_PULSE_V.base_damage, lvl);
         let dmg_pct = self
-            .ab_int(caster, &ENIGMA_MIDNIGHT_PULSE, "damage_percent", lvl)
+            .lv_int(caster, &ENIGMA_MIDNIGHT_PULSE_V.damage_percent, lvl)
             .max(0) as u32;
         let duration = self
-            .ab_ticks(caster, &ENIGMA_MIDNIGHT_PULSE, "duration", lvl)
+            .lv_ticks(caster, &ENIGMA_MIDNIGHT_PULSE_V.duration, lvl)
             .max(1);
         let tick_rate = self
-            .ab_ticks(caster, &ENIGMA_MIDNIGHT_PULSE, "tick_rate", lvl)
+            .lv_ticks(caster, &ENIGMA_MIDNIGHT_PULSE_V.tick_rate, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
@@ -459,24 +468,24 @@ impl World {
         let (_, center, side) = self.validate_point_cast(caster, Ab::BLACK_HOLE, target, None)?;
         self.black_hole_ends(caster, target);
 
-        let radius = self.ab_int(caster, &ENIGMA_BLACK_HOLE, "radius", lvl);
+        let radius = self.lv_int(caster, &ENIGMA_BLACK_HOLE_V.radius, lvl);
         let pull_speed = self
-            .ab_int(caster, &ENIGMA_BLACK_HOLE, "pull_speed", lvl)
+            .lv_int(caster, &ENIGMA_BLACK_HOLE_V.pull_speed, lvl)
             .max(0);
         let tick_interval = self
-            .ab_ticks(caster, &ENIGMA_BLACK_HOLE, "tick_rate", lvl)
+            .lv_ticks(caster, &ENIGMA_BLACK_HOLE_V.tick_rate, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let dps = self.ab_int(caster, &ENIGMA_BLACK_HOLE, "damage", lvl);
+        let dps = self.lv_int(caster, &ENIGMA_BLACK_HOLE_V.damage, lvl);
         let vision_radius = self
             .widened_of(
                 caster,
-                self.ab_int(caster, &ENIGMA_BLACK_HOLE, "vision_radius", lvl),
+                self.lv_int(caster, &ENIGMA_BLACK_HOLE_V.vision_radius, lvl),
             )
             .to_int();
-        let scepter_pct_damage = self.ab_int(caster, &ENIGMA_BLACK_HOLE, "scepter_pct_damage", lvl);
-        let scepter_radius = self.ab_int(caster, &ENIGMA_BLACK_HOLE, "scepter_radius", lvl);
+        let scepter_pct_damage = self.lv_int(caster, &ENIGMA_BLACK_HOLE_V.scepter_pct_damage, lvl);
+        let scepter_radius = self.lv_int(caster, &ENIGMA_BLACK_HOLE_V.scepter_radius, lvl);
         let scepter_drag = self
-            .ab_int(caster, &ENIGMA_BLACK_HOLE, "scepter_drag_speed", lvl)
+            .lv_int(caster, &ENIGMA_BLACK_HOLE_V.scepter_drag_speed, lvl)
             .max(0);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Pure);
 
@@ -745,9 +754,9 @@ impl World {
             let Some(bpos) = self.pos(bearer) else {
                 continue;
             };
-            let radius = self.ab_int(bearer, &ENIGMA_EVENT_HORIZON, "radius", 0);
+            let radius = self.lv_int(bearer, &ENIGMA_EVENT_HORIZON_V.radius, 0);
             let slow_pct = self
-                .ab_int(bearer, &ENIGMA_EVENT_HORIZON, "speed_bonus", 0)
+                .lv_int(bearer, &ENIGMA_EVENT_HORIZON_V.speed_bonus, 0)
                 .clamp(0, 100) as i16;
             if radius <= 0 || slow_pct <= 0 {
                 continue;

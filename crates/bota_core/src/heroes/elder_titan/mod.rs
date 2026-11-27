@@ -7,8 +7,8 @@ use bota_proto::{AbilityId, DamageKind, EffectId, HeroId, UnitKind};
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
-    AbilityData, AbilityDef, AbilityValue as V, Bonus, Dec as D, EffectDef, HeroDef, UnitDef,
-    ability_from_data, unit_from_hero_data,
+    AbilityData, AbilityDef, AbilityValue as V, Bonus, BonusRef as R, Dec as D, EffectDef, HeroDef,
+    Lv, UnitDef, ability_from_data, unit_from_hero_data,
 };
 
 pub const ELDER_TITAN: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_ELDER_TITAN, 970);
@@ -56,6 +56,30 @@ pub const ELDER_TITAN_ECHO_STOMP_SPIRIT: AbilityData = AbilityData {
         ),
     ],
     ..AbilityData::DEFAULT
+};
+
+/// The values of [`ELDER_TITAN_ECHO_STOMP_SPIRIT`] a stomp reads, which the generated tables do
+/// not carry.
+#[derive(Clone, Copy, Debug)]
+pub struct EchoStompSpiritValues {
+    pub radius: Lv,
+    pub sleep_duration: Lv,
+    pub stomp_damage: Lv,
+    pub wake_damage_limit: Lv,
+}
+
+/// The values of [`ELDER_TITAN_ECHO_STOMP_SPIRIT`].
+pub const ELDER_TITAN_ECHO_STOMP_SPIRIT_V: EchoStompSpiritValues = EchoStompSpiritValues {
+    radius: Lv::plain(ELDER_TITAN_ECHO_STOMP_SPIRIT.value("radius")),
+    sleep_duration: Lv::plain(ELDER_TITAN_ECHO_STOMP_SPIRIT.value("sleep_duration")),
+    stomp_damage: Lv::new(
+        ELDER_TITAN_ECHO_STOMP_SPIRIT.value("stomp_damage"),
+        &[R::talent(0, "special_bonus_unique_elder_titan_2")],
+    ),
+    wake_damage_limit: Lv::new(
+        ELDER_TITAN_ECHO_STOMP_SPIRIT.value("wake_damage_limit"),
+        &[R::talent(2, "special_bonus_unique_elder_titan_4")],
+    ),
 };
 
 pub const ECHO_STOMP: AbilityDef =

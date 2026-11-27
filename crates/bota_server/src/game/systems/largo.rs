@@ -2,15 +2,16 @@
 //! Encore (innate + Shard), and Amphibian Rhapsody (+ Bullbelly Blitz, Hotfeet Hustle,
 //! Island Elixir rhythm songs).
 
-use bota_core::heroes::largo::data::{
-    LARGO_AMPHIBIAN_RHAPSODY, LARGO_CATCHY_LICK, LARGO_CROAK_OF_GENIUS, LARGO_ENCORE,
-    LARGO_FROGSTOMP, LARGO_SONG_DOUBLE_TIME, LARGO_SONG_FIGHT_SONG, LARGO_SONG_GOOD_VIBRATIONS,
-};
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Dispel as DispelTarget, DispelPower, Modifier, World};
+use bota_core::heroes::largo::data::{
+    LARGO_AMPHIBIAN_RHAPSODY_V, LARGO_CATCHY_LICK_V, LARGO_CROAK_OF_GENIUS_V, LARGO_ENCORE_V,
+    LARGO_FROGSTOMP_V, LARGO_SONG_DOUBLE_TIME_V, LARGO_SONG_FIGHT_SONG_V,
+    LARGO_SONG_GOOD_VIBRATIONS_V,
+};
 
 pub const MAX_LARGO_FROGSTOMPS: usize = 32;
 pub const MAX_LARGO_RHAPSODIES: usize = 16;
@@ -104,14 +105,14 @@ impl World {
         {
             return 0;
         }
-        self.ab_int(source, &LARGO_ENCORE, "buff_amplification", 0)
+        self.lv_int(source, &LARGO_ENCORE_V.buff_amplification, 0)
     }
 
     fn encore_has_shard_repeat(&self, caster: Entity) -> bool {
         !self.broken(caster)
             && !self.wears_illusion(caster)
             && self.has_ability_or_innate(caster, AbilityId::ENCORE)
-            && self.ab_int(caster, &LARGO_ENCORE, "repeat_buff", 0) > 0
+            && self.lv_int(caster, &LARGO_ENCORE_V.repeat_buff, 0) > 0
     }
 
     pub(super) fn encore_repeat(&mut self, caster: Entity, ability: AbilityId, target: Target) {
@@ -334,14 +335,16 @@ impl World {
             return 0;
         }
         let idx = usize::from(level.clamp(1, 3) - 1);
-        let data = match id {
-            AbilityId::LARGO_SONG_FIGHT_SONG => &LARGO_SONG_FIGHT_SONG,
-            AbilityId::LARGO_SONG_DOUBLE_TIME => &LARGO_SONG_DOUBLE_TIME,
-            _ => &LARGO_SONG_GOOD_VIBRATIONS,
+        let reduction = match id {
+            AbilityId::LARGO_SONG_FIGHT_SONG => {
+                &LARGO_SONG_FIGHT_SONG_V.song_cost_reduction_per_stack
+            }
+            AbilityId::LARGO_SONG_DOUBLE_TIME => {
+                &LARGO_SONG_DOUBLE_TIME_V.song_cost_reduction_per_stack
+            }
+            _ => &LARGO_SONG_GOOD_VIBRATIONS_V.song_cost_reduction_per_stack,
         };
-        let per_milli = self
-            .ab_val(entity, data, "song_cost_reduction_per_stack", idx)
-            .0;
+        let per_milli = self.lv(entity, reduction, idx).0;
         (i64::from(per_milli) * i64::from(stacks) / 1000) as i32
     }
 
@@ -387,7 +390,7 @@ impl World {
             self.pull_catchy_lick_target(caster, on, uc.from, uc.to, is_ally, level);
         }
         if !is_ally {
-            let dmg = self.ab_int(caster, &LARGO_CATCHY_LICK, "damage", level);
+            let dmg = self.lv_int(caster, &LARGO_CATCHY_LICK_V.damage, level);
             let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
             self.hits.push_back(
                 crate::game::Hit::spell(
@@ -409,7 +412,7 @@ impl World {
         caster: Entity,
         level: usize,
     ) -> Option<CooldownAdjust> {
-        let max = self.ab_int(caster, &LARGO_CATCHY_LICK, "AbilityCharges", level) as u8;
+        let max = self.lv_int(caster, &LARGO_CATCHY_LICK_V.ability_charges, level) as u8;
         if max == 0 || self.item_wave_c.reflecting {
             return Some(CooldownAdjust::None);
         }
@@ -442,7 +445,7 @@ impl World {
 
     fn start_lick_rune_pull(&mut self, caster: Entity, rune: Entity, level: usize) -> Option<()> {
         let (start, end) = (self.pos(rune)?, self.pos(caster)?);
-        let duration = self.ab_ticks(caster, &LARGO_CATCHY_LICK, "pull_duration", level);
+        let duration = self.lv_ticks(caster, &LARGO_CATCHY_LICK_V.pull_duration, level);
         if self.largo.rune_pulls.len() == MAX_LARGO_LICK_CHARGES {
             self.largo.rune_pulls.remove(0);
         }
@@ -488,9 +491,9 @@ impl World {
 
     fn grant_catchy_lick_regen(&mut self, caster: Entity, level: usize) {
         let regen_milli = self
-            .ab_val(caster, &LARGO_CATCHY_LICK, "dispel_hp_regen", level)
+            .lv(caster, &LARGO_CATCHY_LICK_V.dispel_hp_regen, level)
             .0;
-        let dur = self.ab_ticks(caster, &LARGO_CATCHY_LICK, "buff_duration", level);
+        let dur = self.lv_ticks(caster, &LARGO_CATCHY_LICK_V.buff_duration, level);
         self.apply_ability_mod(
             caster,
             ModifierKind::StatMod {
@@ -519,12 +522,12 @@ impl World {
         is_ally: bool,
         level: usize,
     ) {
-        let key = if is_ally {
-            "pull_distance_ally"
+        let pull = if is_ally {
+            &LARGO_CATCHY_LICK_V.pull_distance_ally
         } else {
-            "pull_distance"
+            &LARGO_CATCHY_LICK_V.pull_distance
         };
-        let pull_dist = self.ab_int(caster, &LARGO_CATCHY_LICK, key, level);
+        let pull_dist = self.lv_int(caster, pull, level);
         let distance = rules::units(pull_dist);
         if from == to {
             return;
@@ -534,7 +537,7 @@ impl World {
         } else {
             bota_core::point_ahead(to, bota_core::facing_towards(to, from), distance)
         };
-        let duration = self.ab_ticks(caster, &LARGO_CATCHY_LICK, "pull_duration", level);
+        let duration = self.lv_ticks(caster, &LARGO_CATCHY_LICK_V.pull_duration, level);
         self.start_ability_motion(on, caster, AbilityId::CATCHY_LICK, aim, duration, 0);
     }
 
@@ -590,13 +593,13 @@ impl World {
         else {
             return false;
         };
-        let radius = self.ab_int(caster, &LARGO_FROGSTOMP, "radius", level);
-        let total = self.ab_int(caster, &LARGO_FROGSTOMP, "total_ticks", level) as u8;
+        let radius = self.lv_int(caster, &LARGO_FROGSTOMP_V.radius, level);
+        let total = self.lv_int(caster, &LARGO_FROGSTOMP_V.total_ticks, level) as u8;
         let interval = self
-            .ab_ticks(caster, &LARGO_FROGSTOMP, "stomp_interval", level)
+            .lv_ticks(caster, &LARGO_FROGSTOMP_V.stomp_interval, level)
             .max(1) as u16;
         let delay = self
-            .ab_ticks(caster, &LARGO_FROGSTOMP, "delay", level)
+            .lv_ticks(caster, &LARGO_FROGSTOMP_V.delay, level)
             .max(1) as u16;
         if self.largo.frogstomps.len() >= MAX_LARGO_FROGSTOMPS {
             self.largo.frogstomps.remove(0);
@@ -616,9 +619,9 @@ impl World {
 
     fn execute_frogstomp_pulse(&mut self, zone: FrogstompZone) {
         let lvl = usize::from(zone.level);
-        let dmg = self.ab_int(zone.caster, &LARGO_FROGSTOMP, "damage_per_stomp", lvl);
+        let dmg = self.lv_int(zone.caster, &LARGO_FROGSTOMP_V.damage_per_stomp, lvl);
         let stun_ticks = self
-            .ab_ticks(zone.caster, &LARGO_FROGSTOMP, "stun_duration", lvl)
+            .lv_ticks(zone.caster, &LARGO_FROGSTOMP_V.stun_duration, lvl)
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(zone.caster), DamageKind::Magical);
         for enemy in self.enemy_area_targets(zone.caster, zone.center, zone.radius, true) {
@@ -642,10 +645,9 @@ impl World {
     }
 
     fn refresh_frogstomp_slow(&mut self, zone: FrogstompZone) {
-        let slow = self.ab_int(
+        let slow = self.lv_int(
             zone.caster,
-            &LARGO_FROGSTOMP,
-            "slow",
+            &LARGO_FROGSTOMP_V.slow,
             usize::from(zone.level),
         );
         for enemy in self.enemy_area_targets(zone.caster, zone.center, zone.radius, true) {
@@ -695,7 +697,7 @@ impl World {
     }
 
     fn apply_croak_buff(&mut self, caster: Entity, recipient: Entity, level: usize) {
-        let dur = self.ab_ticks(caster, &LARGO_CROAK_OF_GENIUS, "duration", level);
+        let dur = self.lv_ticks(caster, &LARGO_CROAK_OF_GENIUS_V.duration, level);
         self.put_modifier(
             recipient,
             Modifier {
@@ -718,7 +720,7 @@ impl World {
     }
 
     pub(crate) fn on_mana_spent_largo(&mut self, spender: Entity, mana_spent: i32) {
-        let reduction = self.ab_ticks(spender, &LARGO_CROAK_OF_GENIUS, "duration_reduction", 0);
+        let reduction = self.lv_ticks(spender, &LARGO_CROAK_OF_GENIUS_V.duration_reduction, 0);
         if mana_spent <= 0 {
             return;
         }
@@ -791,18 +793,18 @@ impl World {
         }) else {
             return;
         };
-        let max_dist = self.ab_int(caster, &LARGO_CROAK_OF_GENIUS, "max_distance", level);
+        let max_dist = self.lv_int(caster, &LARGO_CROAK_OF_GENIUS_V.max_distance, level);
         if let (Some(ap), Some(vp)) = (self.pos(attacker), self.pos(victim))
             && !ap.within(vp, rules::units(max_dist))
         {
             return;
         }
-        let pct = self.ab_int(caster, &LARGO_CROAK_OF_GENIUS, "damage_portion_pct", level);
+        let pct = self.lv_int(caster, &LARGO_CROAK_OF_GENIUS_V.damage_portion_pct, level);
         let dur_secs = self
-            .ab_int(caster, &LARGO_CROAK_OF_GENIUS, "damage_duration", level)
+            .lv_int(caster, &LARGO_CROAK_OF_GENIUS_V.damage_duration, level)
             .max(1);
         let per_sec = ((i64::from(dealt) * i64::from(pct) / 100) as i32 / dur_secs).max(1);
-        let hp_pct = self.ab_int(caster, &LARGO_CROAK_OF_GENIUS, "damage_hp_pct", level);
+        let hp_pct = self.lv_int(caster, &LARGO_CROAK_OF_GENIUS_V.damage_hp_pct, level);
         let duration = dur_secs as u32 * rules::TICKS_PER_SECOND;
         self.put_modifier(
             victim,
@@ -842,13 +844,12 @@ impl World {
             return true;
         }
         let interval = self
-            .ab_ticks(caster, &LARGO_AMPHIBIAN_RHAPSODY, "rhythm_interval", level)
+            .lv_ticks(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.rhythm_interval, level)
             .max(1) as u16;
         let grace = self
-            .ab_ticks(
+            .lv_ticks(
                 caster,
-                &LARGO_AMPHIBIAN_RHAPSODY,
-                "rhythm_grace_period",
+                &LARGO_AMPHIBIAN_RHAPSODY_V.rhythm_grace_period,
                 level,
             )
             .max(1) as u16;
@@ -908,9 +909,9 @@ impl World {
             self.refresh_stats_of(caster);
             return;
         }
-        let max_stacks = self.ab_int(caster, &LARGO_AMPHIBIAN_RHAPSODY, "max_stacks", level) as u16;
-        let armor_per = self.ab_int(caster, &LARGO_AMPHIBIAN_RHAPSODY, "armor_per_stack", level);
-        let linger = self.ab_ticks(caster, &LARGO_AMPHIBIAN_RHAPSODY, "stack_duration", level);
+        let max_stacks = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.max_stacks, level) as u16;
+        let armor_per = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.armor_per_stack, level);
+        let linger = self.lv_ticks(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.stack_duration, level);
         self.apply_ability_mod(
             caster,
             ModifierKind::Stacks {
@@ -941,7 +942,7 @@ impl World {
         };
         let stance = self.largo.rhapsodies[r_idx];
         let lvl = usize::from(stance.level);
-        let double_song = self.ab_int(caster, &LARGO_AMPHIBIAN_RHAPSODY, "double_song", lvl) > 0;
+        let double_song = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.double_song, lvl) > 0;
         let max_per_beat = if double_song { 2 } else { 1 };
         let on_beat = stance.beat_timer <= stance.grace_ticks * 2;
         if !on_beat
@@ -964,7 +965,7 @@ impl World {
         let Some(pos) = self.pos(caster) else {
             return true;
         };
-        let radius = self.ab_int(caster, &LARGO_AMPHIBIAN_RHAPSODY, "radius", lvl);
+        let radius = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.radius, lvl);
         match song {
             AbilityId::LARGO_SONG_FIGHT_SONG => {
                 self.apply_fight_song(caster, pos, radius, lvl);
@@ -979,7 +980,7 @@ impl World {
             && (song == AbilityId::LARGO_SONG_FIGHT_SONG
                 || stance.first_song_this_beat == Some(AbilityId::LARGO_SONG_FIGHT_SONG))
         {
-            let bonus = self.ab_int(caster, &LARGO_SONG_FIGHT_SONG, "damage_per_stack", lvl)
+            let bonus = self.lv_int(caster, &LARGO_SONG_FIGHT_SONG_V.damage_per_stack, lvl)
                 * i32::from(stacks);
             self.fight_song_damage(caster, pos, radius, bonus);
         }
@@ -987,10 +988,10 @@ impl World {
     }
 
     fn apply_fight_song(&mut self, caster: Entity, pos: Vec2, radius: i32, lvl: usize) {
-        let burst = self.ab_int(caster, &LARGO_SONG_FIGHT_SONG, "burst_damage", lvl);
+        let burst = self.lv_int(caster, &LARGO_SONG_FIGHT_SONG_V.burst_damage, lvl);
         self.fight_song_damage(caster, pos, radius, burst);
-        let spell_amp = self.ab_int(caster, &LARGO_SONG_FIGHT_SONG, "spell_amp_bonus", lvl);
-        let dur = self.ab_ticks(caster, &LARGO_SONG_FIGHT_SONG, "battle_burst_duration", lvl);
+        let spell_amp = self.lv_int(caster, &LARGO_SONG_FIGHT_SONG_V.spell_amp_bonus, lvl);
+        let dur = self.lv_ticks(caster, &LARGO_SONG_FIGHT_SONG_V.battle_burst_duration, lvl);
         for ally in self.allies_in_radius(caster, pos, radius, true) {
             if self.kind.get(ally) != Some(&UnitKind::Hero) {
                 continue;
@@ -1038,22 +1039,15 @@ impl World {
     }
 
     fn apply_double_time(&mut self, caster: Entity, pos: Vec2, radius: i32, lvl: usize) {
-        let ms_pct = self.ab_int(
+        let ms_pct = self.lv_int(caster, &LARGO_SONG_DOUBLE_TIME_V.movespeed_bonus_burst, lvl);
+        let dur = self.lv_ticks(
             caster,
-            &LARGO_SONG_DOUBLE_TIME,
-            "movespeed_bonus_burst",
+            &LARGO_SONG_DOUBLE_TIME_V.movement_burst_duration,
             lvl,
         );
-        let dur = self.ab_ticks(
+        let sr_dur = self.lv_ticks(
             caster,
-            &LARGO_SONG_DOUBLE_TIME,
-            "movement_burst_duration",
-            lvl,
-        );
-        let sr_dur = self.ab_ticks(
-            caster,
-            &LARGO_SONG_DOUBLE_TIME,
-            "slow_resistance_burst_duration",
+            &LARGO_SONG_DOUBLE_TIME_V.slow_resistance_burst_duration,
             lvl,
         );
         for ally in self.allies_in_radius(caster, pos, radius, true) {
@@ -1096,7 +1090,7 @@ impl World {
     }
 
     fn apply_good_vibrations(&mut self, caster: Entity, pos: Vec2, radius: i32, lvl: usize) {
-        let heal_amt = self.ab_int(caster, &LARGO_SONG_GOOD_VIBRATIONS, "heal_burst", lvl);
+        let heal_amt = self.lv_int(caster, &LARGO_SONG_GOOD_VIBRATIONS_V.heal_burst, lvl);
         for ally in self.allies_in_radius(caster, pos, radius, true) {
             if self.kind.get(ally) != Some(&UnitKind::Hero) {
                 continue;
@@ -1139,7 +1133,7 @@ impl World {
         }) else {
             return;
         };
-        let bonus_pct = self.ab_int(caster, &LARGO_SONG_FIGHT_SONG, "magic_damage_bonus", level);
+        let bonus_pct = self.lv_int(caster, &LARGO_SONG_FIGHT_SONG_V.magic_damage_bonus, level);
         let extra = (i64::from(dealt) * i64::from(bonus_pct) / 100) as i32;
         if extra > 0 {
             let amp = self.outgoing_spell_amp_bp(Some(by), DamageKind::Magical);
@@ -1234,7 +1228,7 @@ impl World {
     }
 
     fn pulse_groovin_ally_armor(&mut self, caster: Entity, lvl: usize) {
-        let ally_pct = self.ab_int(caster, &LARGO_AMPHIBIAN_RHAPSODY, "armor_ally_pct", lvl);
+        let ally_pct = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.armor_ally_pct, lvl);
         let stacks = i32::from(self.groovin_stacks(caster));
         if ally_pct <= 0 || stacks <= 0 {
             return;
@@ -1242,9 +1236,9 @@ impl World {
         let Some(pos) = self.pos(caster) else {
             return;
         };
-        let armor_per = self.ab_int(caster, &LARGO_AMPHIBIAN_RHAPSODY, "armor_per_stack", lvl);
+        let armor_per = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.armor_per_stack, lvl);
         let ally_armor_tenths = (armor_per * stacks * 10 * ally_pct / 100) as i16;
-        let radius = self.ab_int(caster, &LARGO_AMPHIBIAN_RHAPSODY, "radius", lvl);
+        let radius = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.radius, lvl);
         for ally in self.allies_in_radius(caster, pos, radius, false) {
             self.apply_ability_mod(
                 ally,

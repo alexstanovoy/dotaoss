@@ -1,12 +1,12 @@
 //! Couriers: standing them up, sending them on errands, bringing them back.
 
-use bota_core::heroes::marci::data::MARCI_SPECIAL_DELIVERY;
 use bota_core::{ModifierKind, courier_home_pos, rules};
 use bota_proto::{AbilityId, Inflictor};
 
 use crate::game::{Errand, Inventory, Modifier, UnitOrder, World};
 
 use crate::engine::Entity;
+use bota_core::heroes::marci::data::MARCI_SPECIAL_DELIVERY_V;
 
 impl World {
     /// Stands a courier up for one seat by its own fountain, at its side's
@@ -49,11 +49,8 @@ impl World {
     fn courier_effective_level(&self, seat: usize) -> u8 {
         let seat = &self.seats[seat];
         if self.special_delivery_team(seat.team) {
-            let bonus = MARCI_SPECIAL_DELIVERY.value("bonus_levels").at(0).int() as u8;
-            let cap = MARCI_SPECIAL_DELIVERY
-                .value("courier_max_level")
-                .at(0)
-                .int() as u8;
+            let bonus = MARCI_SPECIAL_DELIVERY_V.bonus_levels.at(0).int() as u8;
+            let cap = MARCI_SPECIAL_DELIVERY_V.courier_max_level.at(0).int() as u8;
             seat.level.saturating_add(bonus).min(cap)
         } else {
             seat.level
@@ -70,7 +67,7 @@ impl World {
             self.set_level(courier, level);
         }
         let bonus_hp = if self.special_delivery_team(self.seats[seat].team) {
-            MARCI_SPECIAL_DELIVERY.value("bonus_hp").at(0).int()
+            MARCI_SPECIAL_DELIVERY_V.bonus_hp.at(0).int()
         } else {
             0
         };

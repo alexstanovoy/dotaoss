@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::ability::BlockTiming;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::hero_data::{ability_from_data, unit_from_hero_data};
@@ -29,14 +30,18 @@ pub const PHANTOM_UNIT: UnitDef = UnitDef {
 };
 
 pub const STROKE_OF_FATE: AbilityDef =
-    ability_from_data(AbilityId::STROKE_OF_FATE, &data::GRIMSTROKE_DARK_ARTISTRY);
+    ability_from_data(AbilityId::STROKE_OF_FATE, &data::GRIMSTROKE_DARK_ARTISTRY).with_cast_range(
+        CastRange::Value(&data::GRIMSTROKE_DARK_ARTISTRY_V.ability_cast_range),
+    );
 
 pub const PHANTOMS_EMBRACE: AbilityDef =
     ability_from_data(AbilityId::PHANTOMS_EMBRACE, &data::GRIMSTROKE_INK_CREATURE)
         .with_block(BlockTiming::Cast);
 
 pub const INK_SWELL: AbilityDef =
-    ability_from_data(AbilityId::INK_SWELL, &data::GRIMSTROKE_SPIRIT_WALK).with_at_an_enemy(false);
+    ability_from_data(AbilityId::INK_SWELL, &data::GRIMSTROKE_SPIRIT_WALK)
+        .with_at_an_enemy(false)
+        .with_cast_range(CastRange::Levels(data::GRIMSTROKE_SPIRIT_WALK.cast_range));
 
 pub const DARK_PORTRAIT: AbilityDef =
     ability_from_data(AbilityId::DARK_PORTRAIT, &data::GRIMSTROKE_DARK_PORTRAIT)
@@ -46,7 +51,8 @@ pub const DARK_PORTRAIT: AbilityDef =
 
 pub const SOULBIND: AbilityDef =
     ability_from_data(AbilityId::SOULBIND, &data::GRIMSTROKE_SOUL_CHAIN)
-        .with_block(BlockTiming::Cast);
+        .with_block(BlockTiming::Cast)
+        .with_cast_range(CastRange::Levels(data::GRIMSTROKE_SOUL_CHAIN.cast_range));
 
 pub const INK_TRAIL: AbilityDef =
     ability_from_data(AbilityId::INK_TRAIL, &data::GRIMSTROKE_INK_TRAIL)

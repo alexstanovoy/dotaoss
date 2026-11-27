@@ -2,10 +2,6 @@
 //! Purifying Flames, Rain of Destiny (Shard), Diviner's Deck (Scepter),
 //! False Promise, and Prognosticate (Innate).
 
-use bota_core::heroes::oracle::data::{
-    ORACLE_DIVINERS_DECK, ORACLE_FALSE_PROMISE, ORACLE_FATES_EDICT, ORACLE_FORTUNES_END,
-    ORACLE_PURIFYING_FLAMES, ORACLE_RAIN_OF_DESTINY,
-};
 use bota_core::{BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2};
 
@@ -15,6 +11,10 @@ use crate::game::{
     Stream, TrackingPayload, TrackingProjectile, World, wire_id,
 };
 use crate::game::{ModifierRuntime, PromiseLedger};
+use bota_core::heroes::oracle::data::{
+    ORACLE_DIVINERS_DECK_V, ORACLE_FALSE_PROMISE_V, ORACLE_FATES_EDICT_V, ORACLE_FORTUNES_END_V,
+    ORACLE_PURIFYING_FLAMES_V, ORACLE_RAIN_OF_DESTINY_V,
+};
 
 /// Bounded DoS caps for Oracle runtime state.
 pub const MAX_ORACLE_CHANNELS: usize = 16;
@@ -221,18 +221,18 @@ impl World {
         };
         let ch = self.oracle.channels.remove(idx);
         let lvl_idx = usize::from(ch.level.saturating_sub(1)).min(3);
-        let data = &ORACLE_FORTUNES_END;
-        let max_ch = self.ab_ticks(caster, data, "channel_time", lvl_idx).max(1);
-        let min_root = self.ab_ticks(caster, data, "minimum_purge_duration", lvl_idx);
-        let max_root = self.ab_ticks(caster, data, "maximum_purge_duration", lvl_idx);
+        let data = &ORACLE_FORTUNES_END_V;
+        let max_ch = self.lv_ticks(caster, &data.channel_time, lvl_idx).max(1);
+        let min_root = self.lv_ticks(caster, &data.minimum_purge_duration, lvl_idx);
+        let max_root = self.lv_ticks(caster, &data.maximum_purge_duration, lvl_idx);
         let elapsed = self.tick.saturating_sub(ch.started_tick).min(max_ch);
         let span = max_root.saturating_sub(min_root);
         let root_ticks =
             min_root + ((u64::from(span) * u64::from(elapsed)) / u64::from(max_ch)) as u32;
-        let speed = self.ab_int(caster, data, "bolt_speed", lvl_idx).max(1);
-        let dmg = self.ab_int(caster, data, "damage", lvl_idx);
-        let radius = self.ab_int(caster, data, "radius", lvl_idx);
-        let purge_constantly = self.ab_int(caster, data, "purge_constantly", lvl_idx) > 0;
+        let speed = self.lv_int(caster, &data.bolt_speed, lvl_idx).max(1);
+        let dmg = self.lv_int(caster, &data.damage, lvl_idx);
+        let radius = self.lv_int(caster, &data.radius, lvl_idx);
+        let purge_constantly = self.lv_int(caster, &data.purge_constantly, lvl_idx) > 0;
         let from = self.pos(caster).unwrap_or(Vec2::ZERO);
         let source_team = self.team.get(caster).copied().unwrap_or(Team::Neutral);
         self.spawn_tracking_projectile(
@@ -372,9 +372,9 @@ impl World {
             return false;
         };
         let idx = level.min(3);
-        let data = &ORACLE_FATES_EDICT;
-        let dur = self.ab_ticks(caster, data, "duration", idx);
-        let mr_pct = self.ab_int(caster, data, "magic_damage_resistance_pct_tooltip", idx) as i16;
+        let data = &ORACLE_FATES_EDICT_V;
+        let dur = self.lv_ticks(caster, &data.duration, idx);
+        let mr_pct = self.lv_int(caster, &data.magic_damage_resistance_pct_tooltip, idx) as i16;
         let mod_kind = if ally {
             ModifierKind::StatMod {
                 effect: EffectId::ORACLE_FATES_EDICT_RESISTANCE,
@@ -420,19 +420,16 @@ impl World {
             return false;
         };
         let idx = level.min(3);
-        let data = &ORACLE_PURIFYING_FLAMES;
-        let base_dmg = self.ab_int(caster, data, "damage", idx);
+        let data = &ORACLE_PURIFYING_FLAMES_V;
+        let base_dmg = self.lv_int(caster, &data.damage, idx);
         let dmg = if ally {
             base_dmg
         } else {
-            let mult_milli = self
-                .ab_val(caster, data, "damage_modifier", idx)
-                .0
-                .max(1000);
+            let mult_milli = self.lv(caster, &data.damage_modifier, idx).0.max(1000);
             ((i64::from(base_dmg) * i64::from(mult_milli)) / 1000) as i32
         };
-        let heal_per_sec = self.ab_int(caster, data, "heal_per_second", idx);
-        let dur = self.ab_ticks(caster, data, "duration", idx);
+        let heal_per_sec = self.lv_int(caster, &data.heal_per_second, idx);
+        let dur = self.lv_ticks(caster, &data.duration, idx);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         self.hits.push_back(Hit {
             spares: ally,
@@ -446,7 +443,7 @@ impl World {
                 amp,
             )
         });
-        let interval = self.ab_ticks(caster, data, "tick_rate", idx).max(1);
+        let interval = self.lv_ticks(caster, &data.tick_rate, idx).max(1);
         self.apply_ability_mod(
             on,
             ModifierKind::Periodic {
@@ -481,12 +478,12 @@ impl World {
         else {
             return false;
         };
-        let data = &ORACLE_RAIN_OF_DESTINY;
-        let radius = self.ab_int(caster, data, "radius", 0);
-        let duration = self.ab_ticks(caster, data, "duration", 0);
-        let tick_rate = self.ab_ticks(caster, data, "tick_rate", 0).max(1);
-        let dmg_per_sec = self.ab_int(caster, data, "damage", 0);
-        let heal_amp = self.ab_int(caster, data, "heal_amp", 0) as i16;
+        let data = &ORACLE_RAIN_OF_DESTINY_V;
+        let radius = self.lv_int(caster, &data.radius, 0);
+        let duration = self.lv_ticks(caster, &data.duration, 0);
+        let tick_rate = self.lv_ticks(caster, &data.tick_rate, 0).max(1);
+        let dmg_per_sec = self.lv_int(caster, &data.damage, 0);
+        let heal_amp = self.lv_int(caster, &data.heal_amp, 0) as i16;
         let team = self.team.get(caster).copied().unwrap_or(Team::Radiant);
         if self.oracle.rain_zones.len() >= MAX_RAIN_ZONES {
             self.oracle.rain_zones.remove(0);
@@ -594,10 +591,10 @@ impl World {
     }
 
     fn apply_false_promise_buff(&mut self, caster: Entity, on: Entity, idx: usize) {
-        let data = &ORACLE_FALSE_PROMISE;
-        let dur = self.ab_ticks(caster, data, "duration", idx);
-        let bonus_armor = self.ab_int(caster, data, "bonus_armor", idx);
-        let heal_amp_pct = self.ab_int(caster, data, "heal_amp_pct", idx);
+        let data = &ORACLE_FALSE_PROMISE_V;
+        let dur = self.lv_ticks(caster, &data.duration, idx);
+        let bonus_armor = self.lv_int(caster, &data.bonus_armor, idx);
+        let heal_amp_pct = self.lv_int(caster, &data.heal_amp_pct, idx);
         let mut ledger = self
             .modifiers
             .get_mut(on)
@@ -741,7 +738,7 @@ impl World {
     #[must_use]
     pub fn oracle_fool_gold_bonus_pct(&self, unit: Entity) -> i32 {
         if self.has_effect(unit, EffectId::ORACLE_DECK_THE_FOOL) {
-            self.ab_int(unit, &ORACLE_DIVINERS_DECK, "gold_bonus_pct", 0)
+            self.lv_int(unit, &ORACLE_DIVINERS_DECK_V.gold_bonus_pct, 0)
         } else {
             0
         }
@@ -761,13 +758,13 @@ impl World {
         self.remove_modifiers_where(unit, RemovalReason::Teardown, |h| {
             is_diviners_deck_effect(h.kind.effect_id())
         });
-        let data = &ORACLE_DIVINERS_DECK;
+        let data = &ORACLE_DIVINERS_DECK_V;
         let kind = match card {
             CARD_DEATH => ModifierKind::StatMod {
                 effect: EffectId::ORACLE_DECK_DEATH,
                 dispel: CoreDispel::No,
                 delta: StatDelta {
-                    spell_amp_pct: self.ab_int(unit, data, "spell_amplification", 0) as i16,
+                    spell_amp_pct: self.lv_int(unit, &data.spell_amplification, 0) as i16,
                     ..StatDelta::ZERO
                 },
                 flags: ModFlags::NONE,
@@ -791,14 +788,14 @@ impl World {
                 effect: EffectId::ORACLE_DECK_THE_LOVERS,
                 dispel: CoreDispel::No,
                 delta: StatDelta {
-                    heal_amp_pct: self.ab_int(unit, data, "heal_amplification", 0) as i16,
+                    heal_amp_pct: self.lv_int(unit, &data.heal_amplification, 0) as i16,
                     ..StatDelta::ZERO
                 },
                 flags: ModFlags::NONE,
                 stackable: false,
             },
             _ => {
-                let barrier = self.ab_int(unit, data, "barrier_amount", 0).max(1);
+                let barrier = self.lv_int(unit, &data.barrier_amount, 0).max(1);
                 ModifierKind::Barrier {
                     effect: EffectId::ORACLE_DECK_THE_TOWER,
                     kind: BarrierKind::All,
@@ -822,8 +819,8 @@ impl World {
         if self.oracle.decks.is_empty() {
             return;
         }
-        let restore_ticks = ORACLE_DIVINERS_DECK
-            .value("barrier_restore_time")
+        let restore_ticks = ORACLE_DIVINERS_DECK_V
+            .barrier_restore_time
             .at(0)
             .secs()
             .ticks();
@@ -970,7 +967,7 @@ impl World {
 
     fn tick_diviners_deck_for(&mut self, hero: Entity) {
         let active = self.carried_level(hero, AbilityId::DIVINERS_DECK) > 0
-            && self.ab_int(hero, &ORACLE_DIVINERS_DECK, "enabled", 0) > 0;
+            && self.lv_int(hero, &ORACLE_DIVINERS_DECK_V.enabled, 0) > 0;
         if !active {
             if let Some(pos) = self.oracle.decks.iter().position(|d| d.unit == hero) {
                 self.oracle.decks.remove(pos);
@@ -982,7 +979,7 @@ impl World {
             return;
         }
         let dur = self
-            .ab_ticks(hero, &ORACLE_DIVINERS_DECK, "duration", 0)
+            .lv_ticks(hero, &ORACLE_DIVINERS_DECK_V.duration, 0)
             .max(1);
         let Some(pos) = self.oracle.decks.iter().position(|d| d.unit == hero) else {
             let mut cards = self.diviners_deck_stream(hero);

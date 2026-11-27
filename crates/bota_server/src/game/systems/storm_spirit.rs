@@ -1,10 +1,7 @@
 //! Storm Spirit (`npc_dota_hero_storm_spirit`) abilities: Static Remnant, Electric Vortex,
 //! Overload (plus Aghanim's Shard Electric Rave), Ball Lightning, and Galvanized (innate).
 
-use bota_core::heroes::storm_spirit::data::{
-    STORM_SPIRIT_BALL_LIGHTNING, STORM_SPIRIT_ELECTRIC_VORTEX, STORM_SPIRIT_GALVANIZED,
-    STORM_SPIRIT_OVERLOAD, STORM_SPIRIT_STATIC_REMNANT,
-};
+use bota_core::heroes::storm_spirit::data::STORM_SPIRIT_STATIC_REMNANT;
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, isqrt64, move_towards,
     rules,
@@ -13,6 +10,10 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Unit
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{Modifier, RemovalReason, UnitOrder, World};
+use bota_core::heroes::storm_spirit::data::{
+    STORM_SPIRIT_BALL_LIGHTNING_V, STORM_SPIRIT_ELECTRIC_VORTEX_V, STORM_SPIRIT_GALVANIZED_V,
+    STORM_SPIRIT_OVERLOAD_V, STORM_SPIRIT_STATIC_REMNANT_V,
+};
 
 const MAX_STATIC_REMNANTS_PER_OWNER: usize = 16;
 
@@ -120,15 +121,10 @@ impl World {
     /// Initial mana cost of Ball Lightning: `ball_lightning_initial_mana_base +
     /// ball_lightning_initial_mana_percentage% * max_mana`.
     pub(crate) fn ball_lightning_initial_mana(&self, caster: Entity, level: usize) -> i32 {
-        let data = &STORM_SPIRIT_BALL_LIGHTNING;
-        let base = self.ab_int(caster, data, "ball_lightning_initial_mana_base", level);
+        let data = &STORM_SPIRIT_BALL_LIGHTNING_V;
+        let base = self.lv_int(caster, &data.ball_lightning_initial_mana_base, level);
         let pct_milli = self
-            .ab_val(
-                caster,
-                data,
-                "ball_lightning_initial_mana_percentage",
-                level,
-            )
+            .lv(caster, &data.ball_lightning_initial_mana_percentage, level)
             .0;
         let max_mana = self.stats.get(caster).map_or(0, |s| s.max_mana.to_int());
         let pct_cost = (i64::from(max_mana) * i64::from(pct_milli) / 100_000) as i32;
@@ -159,21 +155,21 @@ impl World {
 
     fn spawn_static_remnant(&mut self, caster: Entity, pos: Vec2, destination: Vec2, level: usize) {
         let idx = level.min(3);
-        let data = &STORM_SPIRIT_STATIC_REMNANT;
+        let data = &STORM_SPIRIT_STATIC_REMNANT_V;
         let speed_per_tick = Fixed::from_ratio(
-            self.ab_int(caster, data, "static_remnant_travel_speed", idx),
+            self.lv_int(caster, &data.static_remnant_travel_speed, idx),
             rules::TICKS_PER_SECOND as i32,
         );
-        let trigger_radius = self.ab_int(caster, data, "static_remnant_radius", idx);
-        let damage_radius = self.ab_int(caster, data, "static_remnant_damage_radius", idx);
+        let trigger_radius = self.lv_int(caster, &data.static_remnant_radius, idx);
+        let damage_radius = self.lv_int(caster, &data.static_remnant_damage_radius, idx);
         let arm_ticks = self
-            .ab_ticks(caster, data, "static_remnant_delay", idx)
+            .lv_ticks(caster, &data.static_remnant_delay, idx)
             .min(u32::from(u16::MAX)) as u16;
         let dur_ticks = self
-            .ab_ticks(caster, data, "AbilityDuration", idx)
+            .lv_ticks(caster, &data.ability_duration, idx)
             .max(1)
             .min(u32::from(u16::MAX)) as u16;
-        let damage = self.ab_int(caster, data, "static_remnant_damage", idx);
+        let damage = self.lv_int(caster, &data.static_remnant_damage, idx);
         let amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         // Enforce bounded per-owner cap by evicting the oldest remnant.
@@ -235,11 +231,11 @@ impl World {
             return false;
         };
         let idx = level.min(3);
-        let data = &STORM_SPIRIT_ELECTRIC_VORTEX;
-        let scepter_r = self.ab_int(caster, data, "radius_scepter", idx);
-        let pull_dist = self.ab_int(caster, data, "electric_vortex_pull_distance", idx);
-        let tether_r = self.ab_int(caster, data, "electric_vortex_pull_tether_range", idx);
-        let base_dur = self.ab_ticks(caster, data, "AbilityDuration", idx).max(1);
+        let data = &STORM_SPIRIT_ELECTRIC_VORTEX_V;
+        let scepter_r = self.lv_int(caster, &data.radius_scepter, idx);
+        let pull_dist = self.lv_int(caster, &data.electric_vortex_pull_distance, idx);
+        let tether_r = self.lv_int(caster, &data.electric_vortex_pull_tether_range, idx);
+        let base_dur = self.lv_ticks(caster, &data.ability_duration, idx).max(1);
 
         let victims = if scepter_r > 0 {
             let mut victims = self.enemy_area_targets(caster, origin, scepter_r, true);
@@ -304,14 +300,14 @@ impl World {
             return false;
         };
         let idx = level.min(3);
-        let data = &STORM_SPIRIT_OVERLOAD;
-        let radius = self.ab_int(caster, data, "shard_activation_radius", idx);
+        let data = &STORM_SPIRIT_OVERLOAD_V;
+        let radius = self.lv_int(caster, &data.shard_activation_radius, idx);
         let charges = self
-            .ab_int(caster, data, "shard_activation_charges", idx)
+            .lv_int(caster, &data.shard_activation_charges, idx)
             .clamp(1, i32::from(u16::MAX)) as u16;
-        let dur = self.ab_ticks(caster, data, "shard_activation_duration", idx);
+        let dur = self.lv_ticks(caster, &data.shard_activation_duration, idx);
         let bonus_as = self
-            .ab_int(caster, data, "shard_attack_speed_bonus", idx)
+            .lv_int(caster, &data.shard_attack_speed_bonus, idx)
             .clamp(0, i32::from(i16::MAX)) as i16;
 
         let allies = self.allies_in_radius(caster, origin, radius, true);
@@ -388,8 +384,8 @@ impl World {
         self.trigger_overload_splash(attacker, owner, hit_pos, lvl);
 
         // L25R talent (`overload_bounces = 2`, `overload_damage_pct = 50`): bounce Overload attack.
-        let bounces = self.ab_int(owner, &STORM_SPIRIT_OVERLOAD, "overload_bounces", lvl);
-        let bounce_pct = self.ab_int(owner, &STORM_SPIRIT_OVERLOAD, "overload_damage_pct", lvl);
+        let bounces = self.lv_int(owner, &STORM_SPIRIT_OVERLOAD_V.overload_bounces, lvl);
+        let bounce_pct = self.lv_int(owner, &STORM_SPIRIT_OVERLOAD_V.overload_damage_pct, lvl);
         if bounces > 0 && bounce_pct > 0 && owner == attacker {
             let bounce_range = self
                 .stats
@@ -466,12 +462,12 @@ impl World {
         center: Vec2,
         lvl: usize,
     ) {
-        let data = &STORM_SPIRIT_OVERLOAD;
-        let aoe = self.ab_int(owner, data, "overload_aoe", lvl);
-        let dmg = self.ab_int(owner, data, "overload_damage", lvl);
-        let move_slow = self.ab_int(owner, data, "overload_move_slow", lvl) as i16;
-        let atk_slow = self.ab_int(owner, data, "overload_attack_slow", lvl) as i16;
-        let slow_dur = self.ab_ticks(owner, data, "AbilityDuration", lvl).max(1);
+        let data = &STORM_SPIRIT_OVERLOAD_V;
+        let aoe = self.lv_int(owner, &data.overload_aoe, lvl);
+        let dmg = self.lv_int(owner, &data.overload_damage, lvl);
+        let move_slow = self.lv_int(owner, &data.overload_move_slow, lvl) as i16;
+        let atk_slow = self.lv_int(owner, &data.overload_attack_slow, lvl) as i16;
+        let slow_dur = self.lv_ticks(owner, &data.ability_duration, lvl).max(1);
         let amp_bp = self.outgoing_spell_amp_bp(Some(attacker), DamageKind::Magical);
 
         let enemies = self.enemy_area_targets(attacker, center, aoe, true);
@@ -526,16 +522,16 @@ impl World {
             return false;
         };
         let idx = level.min(2);
-        let data = &STORM_SPIRIT_BALL_LIGHTNING;
-        let speed = self.ab_int(caster, data, "ball_lightning_move_speed", idx);
+        let data = &STORM_SPIRIT_BALL_LIGHTNING_V;
+        let speed = self.lv_int(caster, &data.ball_lightning_move_speed, idx);
         let speed_per_tick = (speed / rules::TICKS_PER_SECOND as i32).max(1);
-        let aoe = self.ab_int(caster, data, "ball_lightning_aoe", idx);
-        let mana_base = self.ab_int(caster, data, "ball_lightning_travel_cost_base", idx);
+        let aoe = self.lv_int(caster, &data.ball_lightning_aoe, idx);
+        let mana_base = self.lv_int(caster, &data.ball_lightning_travel_cost_base, idx);
         let mana_pct_milli = self
-            .ab_val(caster, data, "ball_lightning_travel_cost_percent", idx)
+            .lv(caster, &data.ball_lightning_travel_cost_percent, idx)
             .0;
-        let dmg_per_100 = self.ab_int(caster, data, "AbilityDamage", idx);
-        let auto_remnant_interval = self.ab_int(caster, data, "auto_remnant_interval", idx);
+        let dmg_per_100 = self.lv_int(caster, &data.ability_damage, idx);
+        let auto_remnant_interval = self.lv_int(caster, &data.auto_remnant_interval, idx);
 
         self.apply_ability_mod(
             caster,
@@ -618,9 +614,9 @@ impl World {
         if !self.is_real_hero(fallen) {
             return;
         }
-        let data = &STORM_SPIRIT_GALVANIZED;
-        let aoe = self.ab_int(fallen, data, "aoe", 0);
-        let loss = self.ab_int(fallen, data, "charges_per_death", 0).max(0) as u16;
+        let data = &STORM_SPIRIT_GALVANIZED_V;
+        let aoe = self.lv_int(fallen, &data.aoe, 0);
+        let loss = self.lv_int(fallen, &data.charges_per_death, 0).max(0) as u16;
 
         // 1. Fallen hero loses temporary Galvanized charges if they own Galvanized.
         if self.has_ability_or_innate(fallen, AbilityId::GALVANIZED) {
@@ -671,7 +667,7 @@ impl World {
 
     pub(crate) fn on_level_up_galvanized(&mut self, hero: Entity, level: u8) {
         let divisor = self
-            .ab_int(hero, &STORM_SPIRIT_GALVANIZED, "level_divisor", 0)
+            .lv_int(hero, &STORM_SPIRIT_GALVANIZED_V.level_divisor, 0)
             .max(1);
         if i32::from(level) % divisor == 0
             && self.is_real_hero(hero)
@@ -711,9 +707,9 @@ impl World {
         else {
             return;
         };
-        let data = &STORM_SPIRIT_GALVANIZED;
-        let perma_milli = self.ab_val(unit, data, "perma_mp_per_kill", 0).0;
-        let temp_milli = self.ab_val(unit, data, "mp_per_kill", 0).0;
+        let data = &STORM_SPIRIT_GALVANIZED_V;
+        let perma_milli = self.lv(unit, &data.perma_mp_per_kill, 0).0;
+        let temp_milli = self.lv(unit, &data.mp_per_kill, 0).0;
         let total_milli = i64::from(rec.permanent) * i64::from(perma_milli)
             + i64::from(rec.temp) * i64::from(temp_milli);
         let regen_tenths = ((total_milli + 50) / 100).clamp(0, i64::from(i16::MAX)) as i16;

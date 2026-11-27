@@ -1,10 +1,7 @@
 //! Spectre (`npc_dota_hero_spectre`): Spectral Dagger, Shadow Step, Dispersion,
 //! Reality, Desolate (innate), and Haunt.
 
-use bota_core::heroes::spectre::data::{
-    SPECTRE_DESOLATE, SPECTRE_DISPERSION, SPECTRE_HAUNT, SPECTRE_REALITY, SPECTRE_SHADOW_STEP,
-    SPECTRE_SPECTRAL_DAGGER,
-};
+use bota_core::heroes::spectre::data::SPECTRE_SPECTRAL_DAGGER;
 use bota_core::{
     Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
     facing_towards, move_towards, point_ahead, rules,
@@ -18,6 +15,10 @@ use crate::engine::{Entity, Specimen, StateHash, Table};
 use crate::game::{AbilityBook, Hit, Landed, Modifiers, UnitOrder, World};
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
+use bota_core::heroes::spectre::data::{
+    SPECTRE_DESOLATE_V, SPECTRE_DISPERSION_V, SPECTRE_HAUNT_V, SPECTRE_REALITY_V,
+    SPECTRE_SHADOW_STEP_V, SPECTRE_SPECTRAL_DAGGER_V,
+};
 
 pub(crate) const MAX_SPECTRAL_DAGGERS: usize = 16;
 pub(crate) const MAX_SPECTRAL_PATHS: usize = 256;
@@ -129,8 +130,9 @@ pub(crate) fn dispersion_pct_of(
         return 0;
     }
     let lvl = usize::from(slot.level - 1);
-    let base = SPECTRE_DISPERSION
-        .value("damage_reflection_pct")
+    let base = SPECTRE_DISPERSION_V
+        .damage_reflection_pct
+        .value
         .talented(lvl, |k| book.has_talent_key(k))
         .int()
         .clamp(0, 100);
@@ -139,8 +141,9 @@ pub(crate) fn dispersion_pct_of(
             .any(|h| h.kind.effect_id() == Ef::DISPERSION_BOOST)
     });
     if boosted {
-        let bonus_pct = SPECTRE_DISPERSION
-            .value("activation_bonus_pct")
+        let bonus_pct = SPECTRE_DISPERSION_V
+            .activation_bonus_pct
+            .value
             .talented(lvl, |k| k == "special_bonus_shard")
             .int()
             .max(0);
@@ -227,21 +230,16 @@ impl World {
             return false;
         };
         let speed = self
-            .ab_int(caster, &SPECTRE_SPECTRAL_DAGGER, "speed", lvl)
+            .lv_int(caster, &SPECTRE_SPECTRAL_DAGGER_V.speed, lvl)
             .max(1);
-        let path_radius = self.ab_int(caster, &SPECTRE_SPECTRAL_DAGGER, "path_radius", lvl);
+        let path_radius = self.lv_int(caster, &SPECTRE_SPECTRAL_DAGGER_V.path_radius, lvl);
         let path_duration = self
-            .ab_ticks(
-                caster,
-                &SPECTRE_SPECTRAL_DAGGER,
-                "dagger_path_duration",
-                lvl,
-            )
+            .lv_ticks(caster, &SPECTRE_SPECTRAL_DAGGER_V.dagger_path_duration, lvl)
             .max(1);
         let bonus_ms_pct = self
-            .ab_int(caster, &SPECTRE_SPECTRAL_DAGGER, "bonus_movespeed", lvl)
+            .lv_int(caster, &SPECTRE_SPECTRAL_DAGGER_V.bonus_movespeed, lvl)
             .clamp(0, 100) as i16;
-        let vision_radius = self.ab_aoe(caster, &SPECTRE_SPECTRAL_DAGGER, "vision_radius", lvl);
+        let vision_radius = self.lv_aoe(caster, &SPECTRE_SPECTRAL_DAGGER_V.vision_radius, lvl);
         let flight = SpectralDaggerFlight {
             caster,
             team: side,
@@ -251,14 +249,14 @@ impl World {
             target_unit,
             dest,
             speed_per_tick: Fixed::from_ratio(speed, rules::TICKS_PER_SECOND as i32),
-            damage: self.ab_int(caster, &SPECTRE_SPECTRAL_DAGGER, "damage", lvl),
+            damage: self.lv_int(caster, &SPECTRE_SPECTRAL_DAGGER_V.damage, lvl),
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
-            dagger_radius: self.ab_int(caster, &SPECTRE_SPECTRAL_DAGGER, "dagger_radius", lvl),
+            dagger_radius: self.lv_int(caster, &SPECTRE_SPECTRAL_DAGGER_V.dagger_radius, lvl),
             path_radius,
             path_duration,
             vision_radius,
             hero_path_duration: self
-                .ab_ticks(caster, &SPECTRE_SPECTRAL_DAGGER, "hero_path_duration", lvl)
+                .lv_ticks(caster, &SPECTRE_SPECTRAL_DAGGER_V.hero_path_duration, lvl)
                 .max(1),
             bonus_ms_pct,
             hit: Vec::new(),
@@ -331,39 +329,43 @@ impl World {
         lvl: usize,
         haunt: Option<HauntCast>,
     ) {
-        let (ability, data, damage_key) = if haunt.is_some() {
-            (Ab::HAUNT, &SPECTRE_HAUNT, "tooltip_outgoing")
+        let (ability, duration, effectiveness, outgoing, incoming) = if haunt.is_some() {
+            let haunt = &SPECTRE_HAUNT_V;
+            (
+                Ab::HAUNT,
+                &haunt.duration,
+                &haunt.illusion_effectiveness,
+                &haunt.tooltip_outgoing,
+                &haunt.tooltip_illusion_total_damage_incoming,
+            )
         } else {
+            let step = &SPECTRE_SHADOW_STEP_V;
             (
                 Ab::SHADOW_STEP,
-                &SPECTRE_SHADOW_STEP,
-                "illusion_outgoing_damage",
+                &step.duration,
+                &step.illusion_effectiveness,
+                &step.illusion_outgoing_damage,
+                &step.tooltip_illusion_total_damage_incoming,
             )
         };
-        let duration = self.ab_ticks(owner, data, "duration", lvl).max(1);
-        let potency = self
-            .ab_int(owner, data, "illusion_effectiveness", lvl)
-            .clamp(0, 100) as u8;
+        let duration = self.lv_ticks(owner, duration, lvl).max(1);
+        let potency = self.lv_int(owner, effectiveness, lvl).clamp(0, 100) as u8;
         let Some(illusion) = self.spawn_spectre_illusion(SpectreIllusionSpawn {
             owner,
             target,
             haunt,
             duration,
             inflictor: ability,
-            dealt_bp: self.ab_int(owner, data, damage_key, lvl).max(0) * 100,
-            taken_bp: self
-                .ab_int(owner, data, "tooltip_illusion_total_damage_incoming", lvl)
-                .max(100)
-                * 100,
+            dealt_bp: self.lv_int(owner, outgoing, lvl).max(0) * 100,
+            taken_bp: self.lv_int(owner, incoming, lvl).max(100) * 100,
             item_potency: ItemPotency::from_percent(potency),
         }) else {
             return;
         };
         let speed = if haunt.is_none() {
-            self.ab_int(
+            self.lv_int(
                 owner,
-                &SPECTRE_SHADOW_STEP,
-                "bonus_move_speed_illusion_pct",
+                &SPECTRE_SHADOW_STEP_V.bonus_move_speed_illusion_pct,
                 lvl,
             ) as i16
         } else {
@@ -382,13 +384,13 @@ impl World {
     }
 
     fn apply_haunt_scepter_fear(&mut self, caster: Entity, center: Vec2, lvl: usize) {
-        let fear_ticks = self.ab_ticks(caster, &SPECTRE_HAUNT, "fear_duration", lvl);
-        let fear_aoe = self.ab_int(caster, &SPECTRE_HAUNT, "fear_aoe", lvl);
+        let fear_ticks = self.lv_ticks(caster, &SPECTRE_HAUNT_V.fear_duration, lvl);
+        let fear_aoe = self.lv_int(caster, &SPECTRE_HAUNT_V.fear_aoe, lvl);
         if fear_ticks == 0 || fear_aoe <= 0 {
             return;
         }
         let slow = self
-            .ab_int(caster, &SPECTRE_HAUNT, "fear_movespeed_slow", lvl)
+            .lv_int(caster, &SPECTRE_HAUNT_V.fear_movespeed_slow, lvl)
             .clamp(0, 100) as i16;
         for enemy in self.enemy_area_targets(caster, center, fear_aoe, true) {
             self.apply_ability_mod(
@@ -478,7 +480,7 @@ impl World {
         if let Some(cast) = entry.haunt.filter(|cast| !cast.used_reality) {
             self.finish_first_haunt_reality(caster, cast, ill_pos);
         }
-        if self.ab_int(caster, &SPECTRE_REALITY, "cast_dagger_on_target", 0) > 0
+        if self.lv_int(caster, &SPECTRE_REALITY_V.cast_dagger_on_target, 0) > 0
             && let Some(level) = self
                 .carried_level(caster, Ab::SPECTRAL_DAGGER)
                 .checked_sub(1)
@@ -527,7 +529,7 @@ impl World {
             return false;
         }
         let dur = self
-            .ab_ticks(caster, &SPECTRE_DISPERSION, "activation_duration", lvl)
+            .lv_ticks(caster, &SPECTRE_DISPERSION_V.activation_duration, lvl)
             .max(1);
         self.apply_ability_mod(
             caster,
@@ -662,27 +664,21 @@ impl World {
                     continue;
                 };
                 let lvl = usize::from(self.carried_level(caster, Ab::SPECTRAL_DAGGER).max(1) - 1);
-                let path_radius = self.ab_int(caster, &SPECTRE_SPECTRAL_DAGGER, "path_radius", lvl);
+                let path_radius = self.lv_int(caster, &SPECTRE_SPECTRAL_DAGGER_V.path_radius, lvl);
                 let path_duration = self
-                    .ab_ticks(
-                        caster,
-                        &SPECTRE_SPECTRAL_DAGGER,
-                        "dagger_path_duration",
-                        lvl,
-                    )
+                    .lv_ticks(caster, &SPECTRE_SPECTRAL_DAGGER_V.dagger_path_duration, lvl)
                     .max(1);
                 let bonus_ms_pct = self
-                    .ab_int(caster, &SPECTRE_SPECTRAL_DAGGER, "bonus_movespeed", lvl)
+                    .lv_int(caster, &SPECTRE_SPECTRAL_DAGGER_V.bonus_movespeed, lvl)
                     .clamp(0, 100) as i16;
                 self.push_spectral_path_node(SpectralPathNode {
                     caster,
                     team,
                     pos,
                     radius: path_radius,
-                    vision_radius: self.ab_aoe(
+                    vision_radius: self.lv_aoe(
                         caster,
-                        &SPECTRE_SPECTRAL_DAGGER,
-                        "vision_radius",
+                        &SPECTRE_SPECTRAL_DAGGER_V.vision_radius,
                         lvl,
                     ),
                     bonus_ms_pct,
@@ -733,9 +729,9 @@ impl World {
     }
 
     fn refresh_spectral_path_buffs(&mut self, caster: Entity, speed: i16) {
-        let data = &SPECTRE_SPECTRAL_DAGGER;
-        let haste = self.ab_ticks(caster, data, "buff_persistence", 0).max(1);
-        let grace = self.ab_ticks(caster, data, "dagger_grace_period", 0).max(1);
+        let data = &SPECTRE_SPECTRAL_DAGGER_V;
+        let haste = self.lv_ticks(caster, &data.buff_persistence, 0).max(1);
+        let grace = self.lv_ticks(caster, &data.dagger_grace_period, 0).max(1);
         self.apply_spectral_path_effect(
             caster,
             caster,
@@ -851,8 +847,8 @@ impl World {
     fn reflect_dispersion(&mut self, blow: &Landed) {
         let victim = blow.target;
         let lvl = usize::from(self.carried_level(victim, Ab::DISPERSION).max(1) - 1);
-        let min_radius = self.ab_int(victim, &SPECTRE_DISPERSION, "min_radius", lvl);
-        let max_radius = self.ab_int(victim, &SPECTRE_DISPERSION, "max_radius", lvl);
+        let min_radius = self.lv_int(victim, &SPECTRE_DISPERSION_V.min_radius, lvl);
+        let max_radius = self.lv_int(victim, &SPECTRE_DISPERSION_V.max_radius, lvl);
         let inner = self.widened_of(victim, min_radius);
         let outer = self.widened_of(victim, max_radius);
         for enemy in self.enemy_area_targets(victim, blow.at, max_radius, true) {
@@ -927,8 +923,9 @@ pub(super) fn spectre_illusion_vision(modifiers: Option<&Modifiers>) -> Option<F
 }
 
 pub(super) fn illusion_damage_bonus(book: Option<&AbilityBook>) -> i32 {
-    SPECTRE_DESOLATE
-        .value("illusion_damage_outgoing")
+    SPECTRE_DESOLATE_V
+        .illusion_damage_outgoing
+        .value
         .talented(0, |key| book.is_some_and(|book| book.has_talent_key(key)))
         .int()
         * 100
@@ -988,14 +985,15 @@ pub(super) fn desolate_hit(
     if !desolate_isolated(cx, blow.target, enemy_team, at) {
         return None;
     }
-    let value = SPECTRE_DESOLATE.value("bonus_damage");
-    let damage = super::applied::ability_value_at_hero_level(
-        value,
-        0,
-        level.get(owner).map_or(1, |level| level.0),
-        |key| book.has_talent_key(key),
-    )
-    .0 / 1000;
+    let hero_level = level.get(owner).map_or(1, |level| level.0);
+    let damage = SPECTRE_DESOLATE_V
+        .bonus_damage
+        .held_at_hero_level(0, hero_level, |bonus| match bonus {
+            bota_core::BonusRef::Talent { key, .. } => book.has_talent_key(key),
+            _ => false,
+        })
+        .0
+        / 1000;
     let mut hit = Hit::spell(
         Some(attacker),
         Some(Inflictor::Ability(Ab::DESOLATE)),
@@ -1019,7 +1017,7 @@ fn desolate_isolated(cx: &DesolateContext<'_>, target: Entity, side: Team, at: V
         stats,
         ..
     } = cx;
-    let radius = rules::units(SPECTRE_DESOLATE.value("radius").first().int());
+    let radius = rules::units(SPECTRE_DESOLATE_V.radius.first().int());
     let mut isolated = true;
     bodies.near(at, radius, |body| {
         let unit = body.entity;

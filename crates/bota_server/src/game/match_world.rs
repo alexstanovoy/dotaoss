@@ -8,6 +8,7 @@ use crate::game::{
     ActionPhase, ActionState, Command, Entity, Event, MatchConfig, MatchRng, PendingCast, Seat,
     UnitOrder, World, in_stash, wire_id,
 };
+use bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT_V;
 
 impl World {
     /// A world at tick zero for a match: the map standing, the setup's
@@ -1356,12 +1357,7 @@ impl World {
                         .get(mark)
                         .is_some_and(|&k| def.targets.takes(k, false));
                 let talent_arcane_bolt = ability.id == bota_proto::AbilityId::ARCANE_BOLT
-                    && self.ab_int(
-                        unit,
-                        &bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT,
-                        "pierce_spell_immunity",
-                        0,
-                    ) > 0
+                    && self.lv_int(unit, &SKYWRATH_MAGE_ARCANE_BOLT_V.pierce_spell_immunity, 0) > 0
                     && self
                         .kind
                         .get(mark)

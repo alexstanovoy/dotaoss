@@ -1,9 +1,6 @@
 //! Mars (`npc_dota_hero_mars`) abilities: Spear of Mars, God's Rebuke, Bulwark,
 //! Dauntless (innate), and Arena of Blood.
 
-use bota_core::heroes::mars::{
-    ARENA_OF_BLOOD_DATA, BULWARK_DATA, DAUNTLESS_DATA, GODS_REBUKE_DATA, MARS_SPEAR_DATA,
-};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, facing_gap, facing_towards,
     isqrt64, kind_def, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
@@ -17,6 +14,10 @@ use crate::game::{
     ArenaOfBlood, ArenaSpearCooldown, GroundZone, InstantAttackSpec, MAX_ARENAS,
     MAX_ARENAS_PER_OWNER, MAX_MARS_SPEARS, MarsSpear, Purpose, Push, PushPhase, RemovalReason,
     World,
+};
+use bota_core::heroes::mars::data::{
+    MARS_ARENA_OF_BLOOD_V as ARENA_OF_BLOOD_V, MARS_BULWARK_V as BULWARK_V,
+    MARS_DAUNTLESS_V as DAUNTLESS_V, MARS_GODS_REBUKE_V as GODS_REBUKE_V, MARS_SPEAR_V,
 };
 
 /// Half of God's Rebuke 140° cone in brads (`70 * 65536 / 360`).
@@ -68,41 +69,32 @@ impl World {
                 },
             }
         };
-        let damage = self.ab_int(caster, MARS_SPEAR_DATA, "damage", level);
-        let speed = self
-            .ab_int(caster, MARS_SPEAR_DATA, "spear_speed", level)
-            .max(1);
-        let width = self.ab_int(caster, MARS_SPEAR_DATA, "spear_width", level);
-        let vision_radius = self.ab_int(caster, MARS_SPEAR_DATA, "spear_vision", level);
+        let damage = self.lv_int(caster, &MARS_SPEAR_V.damage, level);
+        let speed = self.lv_int(caster, &MARS_SPEAR_V.spear_speed, level).max(1);
+        let width = self.lv_int(caster, &MARS_SPEAR_V.spear_width, level);
+        let vision_radius = self.lv_int(caster, &MARS_SPEAR_V.spear_vision, level);
         let max_impale = self
-            .ab_int(caster, MARS_SPEAR_DATA, "max_impale_targets", level)
+            .lv_int(caster, &MARS_SPEAR_V.max_impale_targets, level)
             .clamp(1, 8) as u8;
-        let range = self
-            .ab_int(caster, MARS_SPEAR_DATA, "spear_range", level)
-            .max(1);
+        let range = self.lv_int(caster, &MARS_SPEAR_V.spear_range, level).max(1);
         let stun_ticks = self
-            .ab_ticks(caster, MARS_SPEAR_DATA, "stun_duration", level)
+            .lv_ticks(caster, &MARS_SPEAR_V.stun_duration, level)
             .max(1);
-        let knockback_dist = self.ab_int(caster, MARS_SPEAR_DATA, "knockback_distance", level);
+        let knockback_dist = self.lv_int(caster, &MARS_SPEAR_V.knockback_distance, level);
         let knockback_ticks = self
-            .ab_ticks(caster, MARS_SPEAR_DATA, "knockback_duration", level)
+            .lv_ticks(caster, &MARS_SPEAR_V.knockback_duration, level)
             .max(1);
-        let shard_trail_ticks =
-            self.ab_ticks(caster, MARS_SPEAR_DATA, "shard_trail_duration", level);
+        let shard_trail_ticks = self.lv_ticks(caster, &MARS_SPEAR_V.shard_trail_duration, level);
         let shard_trail = shard_trail_ticks > 0;
-        let shard_trail_radius = self.ab_int(caster, MARS_SPEAR_DATA, "shard_trail_radius", level);
-        let shard_dps = self.ab_int(caster, MARS_SPEAR_DATA, "shard_dps", level);
+        let shard_trail_radius = self.lv_int(caster, &MARS_SPEAR_V.shard_trail_radius, level);
+        let shard_dps = self.lv_int(caster, &MARS_SPEAR_V.shard_dps, level);
         let shard_slow_pct = self
-            .ab_int(caster, MARS_SPEAR_DATA, "shard_move_slow_pct", level)
+            .lv_int(caster, &MARS_SPEAR_V.shard_move_slow_pct, level)
             .clamp(0, 100) as i16;
-        let shard_linger_ticks = self.ab_ticks(
-            caster,
-            MARS_SPEAR_DATA,
-            "shard_debuff_linger_duration",
-            level,
-        );
+        let shard_linger_ticks =
+            self.lv_ticks(caster, &MARS_SPEAR_V.shard_debuff_linger_duration, level);
         let shard_interval = self
-            .ab_ticks(caster, MARS_SPEAR_DATA, "shard_interval", level)
+            .lv_ticks(caster, &MARS_SPEAR_V.shard_interval, level)
             .max(1) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
@@ -174,20 +166,19 @@ impl World {
         from: Vec2,
         aim_facing: bota_proto::Angle,
     ) {
-        let radius = self.ab_int(caster, GODS_REBUKE_DATA, "radius", level);
+        let radius = self.lv_int(caster, &GODS_REBUKE_V.radius, level);
         let crit_mult = self
-            .ab_int(caster, GODS_REBUKE_DATA, "crit_mult", level)
+            .lv_int(caster, &GODS_REBUKE_V.crit_mult, level)
             .clamp(100, 655);
-        let bonus_vs_heroes =
-            self.ab_int(caster, GODS_REBUKE_DATA, "bonus_damage_vs_heroes", level);
-        let kb_dist = self.ab_int(caster, GODS_REBUKE_DATA, "knockback_distance", level);
+        let bonus_vs_heroes = self.lv_int(caster, &GODS_REBUKE_V.bonus_damage_vs_heroes, level);
+        let kb_dist = self.lv_int(caster, &GODS_REBUKE_V.knockback_distance, level);
         let kb_ticks = self
-            .ab_ticks(caster, GODS_REBUKE_DATA, "knockback_duration", level)
+            .lv_ticks(caster, &GODS_REBUKE_V.knockback_duration, level)
             .max(1);
         let slow_pct = self
-            .ab_int(caster, GODS_REBUKE_DATA, "knockback_slow", level)
+            .lv_int(caster, &GODS_REBUKE_V.knockback_slow, level)
             .clamp(0, 100) as i16;
-        let slow_ticks = self.ab_ticks(caster, GODS_REBUKE_DATA, "knockback_slow_duration", level);
+        let slow_ticks = self.lv_ticks(caster, &GODS_REBUKE_V.knockback_slow_duration, level);
 
         let mut victims = self.enemy_area_targets(caster, from, radius, true);
         victims.retain(|&unit| {
@@ -252,7 +243,7 @@ impl World {
             return true;
         }
         let slow_pct = self
-            .ab_int(caster, BULWARK_DATA, "redirect_speed_penatly", level)
+            .lv_int(caster, &BULWARK_V.redirect_speed_penatly, level)
             .clamp(0, 100) as i16;
         self.apply_ability_mod(
             caster,
@@ -311,7 +302,7 @@ impl World {
             })
             .filter_map(|e| {
                 let t = self.transform.get(e)?;
-                let range = rules::units(self.ab_int(e, BULWARK_DATA, "redirect_range", 0));
+                let range = rules::units(self.lv_int(e, &BULWARK_V.redirect_range, 0));
                 let in_front = t.pos == attacker_pos
                     || facing_gap(t.facing, facing_towards(t.pos, attacker_pos))
                         <= BULWARK_FRONT_HALF_BRADS;
@@ -325,7 +316,7 @@ impl World {
         guards.sort_by_key(|&(d2, idx, _)| (d2, idx));
         for (_, _, guard) in guards {
             let chance = self
-                .ab_int(guard, BULWARK_DATA, "redirect_chance", 0)
+                .lv_int(guard, &BULWARK_V.redirect_chance, 0)
                 .clamp(0, 100) as u32;
             if chance >= 100 || self.rng.global(Purpose::Accuracy).below(100) < chance {
                 return guard;
@@ -349,49 +340,28 @@ impl World {
             return false;
         };
         let duration = self
-            .ab_ticks(caster, ARENA_OF_BLOOD_DATA, "duration", level)
+            .lv_ticks(caster, &ARENA_OF_BLOOD_V.duration, level)
             .max(1);
-        let radius = self.widened_of(
-            caster,
-            self.ab_int(caster, ARENA_OF_BLOOD_DATA, "radius", level),
-        );
-        let spear_damage = self.ab_int(caster, ARENA_OF_BLOOD_DATA, "spear_damage", level);
+        let radius = self.widened_of(caster, self.lv_int(caster, &ARENA_OF_BLOOD_V.radius, level));
+        let spear_damage = self.lv_int(caster, &ARENA_OF_BLOOD_V.spear_damage, level);
         let formation = self
-            .ab_ticks(caster, ARENA_OF_BLOOD_DATA, "formation_time", level)
+            .lv_ticks(caster, &ARENA_OF_BLOOD_V.formation_time, level)
             .min(u32::from(u16::MAX)) as u16;
-        let wall_dist = rules::units(self.ab_int(
-            caster,
-            ARENA_OF_BLOOD_DATA,
-            "spear_distance_from_wall",
-            level,
-        ));
+        let wall_dist =
+            rules::units(self.lv_int(caster, &ARENA_OF_BLOOD_V.spear_distance_from_wall, level));
         let spear_interval = self
-            .ab_ticks(caster, ARENA_OF_BLOOD_DATA, "spear_attack_interval", level)
+            .lv_ticks(caster, &ARENA_OF_BLOOD_V.spear_attack_interval, level)
             .max(1) as u16;
-        let hp_regen = self.ab_int(caster, ARENA_OF_BLOOD_DATA, "health_regen", level);
+        let hp_regen = self.lv_int(caster, &ARENA_OF_BLOOD_V.health_regen, level);
         let health_regen_tenths = (hp_regen * 10).clamp(0, i32::from(i16::MAX)) as i16;
         let scepter = self.has_scepter(caster);
-        let kill_buff_ticks = self.ab_ticks(
-            caster,
-            ARENA_OF_BLOOD_DATA,
-            "arena_kill_buff_duration",
-            level,
-        );
+        let kill_buff_ticks =
+            self.lv_ticks(caster, &ARENA_OF_BLOOD_V.arena_kill_buff_duration, level);
         let kill_buff_dmg_pct = self
-            .ab_int(
-                caster,
-                ARENA_OF_BLOOD_DATA,
-                "arena_kill_buff_damage_pct",
-                level,
-            )
+            .lv_int(caster, &ARENA_OF_BLOOD_V.arena_kill_buff_damage_pct, level)
             .clamp(0, 500) as i16;
         let kill_buff_heal_pct = self
-            .ab_int(
-                caster,
-                ARENA_OF_BLOOD_DATA,
-                "arena_kill_buff_heal_pct",
-                level,
-            )
+            .lv_int(caster, &ARENA_OF_BLOOD_V.arena_kill_buff_heal_pct, level)
             .clamp(0, 500) as i16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
@@ -1003,7 +973,7 @@ impl World {
             let Some(pos) = self.pos(unit) else {
                 continue;
             };
-            let radius = self.ab_int(unit, DAUNTLESS_DATA, "radius", 0);
+            let radius = self.lv_int(unit, &DAUNTLESS_V.radius, 0);
             let enemies = self
                 .enemy_area_targets(unit, pos, radius, true)
                 .into_iter()
@@ -1027,7 +997,7 @@ impl World {
     }
 
     fn apply_dauntless_regen(&mut self, unit: Entity, excess: usize) {
-        let pct_per_enemy = self.ab_int(unit, DAUNTLESS_DATA, "health_regen_per_enemy", 0);
+        let pct_per_enemy = self.lv_int(unit, &DAUNTLESS_V.health_regen_per_enemy, 0);
         let cur_dauntless = self
             .modifiers
             .get(unit)

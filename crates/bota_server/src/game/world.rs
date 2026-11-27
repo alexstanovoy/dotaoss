@@ -17,6 +17,9 @@ use crate::game::{
     missile_system, regenerate, visibility_system,
 };
 use crate::profile::{Phase, ScopeGuard};
+use bota_core::heroes::skywrath_mage::data::{
+    SKYWRATH_MAGE_ARCANE_BOLT_V, SKYWRATH_MAGE_CONCUSSIVE_SHOT_V,
+};
 
 #[derive(Clone, Copy, Default, Specimen)]
 pub(super) struct HeroStartCursor(pub(super) [u8; 2]);
@@ -1927,18 +1930,12 @@ impl World {
                 } else if let crate::game::TrackingPayload::SpellHit { ability, .. } = proj.payload
                 {
                     let r = match ability {
-                        bota_proto::AbilityId::ARCANE_BOLT => self.ab_int(
-                            proj.owner,
-                            &bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT,
-                            "bolt_vision",
-                            0,
-                        ),
-                        bota_proto::AbilityId::CONCUSSIVE_SHOT => self.ab_aoe(
-                            proj.owner,
-                            &bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_CONCUSSIVE_SHOT,
-                            "shot_vision",
-                            0,
-                        ),
+                        bota_proto::AbilityId::ARCANE_BOLT => {
+                            self.lv_int(proj.owner, &SKYWRATH_MAGE_ARCANE_BOLT_V.bolt_vision, 0)
+                        }
+                        bota_proto::AbilityId::CONCUSSIVE_SHOT => {
+                            self.lv_aoe(proj.owner, &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.shot_vision, 0)
+                        }
                         _ => 0,
                     };
                     if r > 0 {

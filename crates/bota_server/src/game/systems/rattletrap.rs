@@ -8,10 +8,6 @@
 //! - Innate — Armor Power (`rattletrap_armor_power`)
 
 use bota_core::heroes::rattletrap::POWER_COG_UNIT;
-use bota_core::heroes::rattletrap::data::{
-    RATTLETRAP_BATTERY_ASSAULT, RATTLETRAP_HOOKSHOT, RATTLETRAP_JETPACK, RATTLETRAP_OVERCLOCKING,
-    RATTLETRAP_POWER_COGS, RATTLETRAP_ROCKET_FLARE,
-};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
     move_towards, per_tick, point_ahead, point_along, rules as r,
@@ -23,6 +19,11 @@ use bota_proto::{
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Def, Modifier, Purpose, RemovalReason, World};
+use bota_core::heroes::rattletrap::data::{
+    RATTLETRAP_ARMOR_POWER_V, RATTLETRAP_BATTERY_ASSAULT_V, RATTLETRAP_HOOKSHOT_V,
+    RATTLETRAP_JETPACK_V, RATTLETRAP_OVERCLOCKING_V, RATTLETRAP_POWER_COGS_V,
+    RATTLETRAP_ROCKET_FLARE_V,
+};
 
 const COG_COUNT: usize = 8;
 const MAX_COGS_PER_OWNER: usize = 16;
@@ -142,12 +143,7 @@ impl World {
     }
 
     pub(crate) fn consume_chainmail(&mut self, unit: Entity) {
-        let armor = self.ab_int(
-            unit,
-            &bota_core::heroes::rattletrap::data::RATTLETRAP_ARMOR_POWER,
-            "armor_per_chainmail",
-            0,
-        );
+        let armor = self.lv_int(unit, &RATTLETRAP_ARMOR_POWER_V.armor_per_chainmail, 0);
         self.add_modifier_stacks(
             unit,
             Some(unit),
@@ -169,8 +165,8 @@ impl World {
         if !self.alive(c) {
             return false;
         }
-        let d = &RATTLETRAP_BATTERY_ASSAULT;
-        let dur = self.ab_ticks(c, d, "duration", lvl);
+        let d = &RATTLETRAP_BATTERY_ASSAULT_V;
+        let dur = self.lv_ticks(c, &d.duration, lvl);
         self.apply_ability_mod(
             c,
             Mk::StatMod {
@@ -197,19 +193,19 @@ impl World {
         let Some(center) = self.pos(caster).filter(|_| self.alive(caster)) else {
             return false;
         };
-        let d = &RATTLETRAP_POWER_COGS;
-        let (radius_key, trigger_key, push_key) = if self.has_overclocking(caster) {
+        let d = &RATTLETRAP_POWER_COGS_V;
+        let (radius_value, trigger_value, push_value) = if self.has_overclocking(caster) {
             (
-                "cogs_radius_overclock",
-                "trigger_distance_overclock",
-                "push_duration_overclock",
+                &d.cogs_radius_overclock,
+                &d.trigger_distance_overclock,
+                &d.push_duration_overclock,
             )
         } else {
-            ("cogs_radius", "trigger_distance", "push_duration")
+            (&d.cogs_radius, &d.trigger_distance, &d.push_duration)
         };
-        let radius = self.ab_int(caster, d, radius_key, level);
-        let duration = self.ab_ticks(caster, d, "duration", level);
-        let hits = self.ab_int(caster, d, "attacks_to_destroy", level) as u16;
+        let radius = self.lv_int(caster, radius_value, level);
+        let duration = self.lv_ticks(caster, &RATTLETRAP_POWER_COGS_V.duration, level);
+        let hits = self.lv_int(caster, &RATTLETRAP_POWER_COGS_V.attacks_to_destroy, level) as u16;
         self.remove_cog_rings(caster);
         let cogs = (0..COG_COUNT)
             .map(|index| {
@@ -224,12 +220,16 @@ impl World {
             owner: caster,
             center,
             radius,
-            trigger_dist: self.ab_int(caster, d, trigger_key, level),
-            damage: self.ab_int(caster, d, "damage", level),
-            mana_burn: self.ab_int(caster, d, "mana_burn", level),
-            mana_burn_dmg_pct: self.ab_int(caster, d, "mana_burn_as_damage_pct", level),
-            push_len: self.ab_int(caster, d, "push_length", level),
-            push_ticks: self.ab_ticks(caster, d, push_key, level),
+            trigger_dist: self.lv_int(caster, trigger_value, level),
+            damage: self.lv_int(caster, &RATTLETRAP_POWER_COGS_V.damage, level),
+            mana_burn: self.lv_int(caster, &RATTLETRAP_POWER_COGS_V.mana_burn, level),
+            mana_burn_dmg_pct: self.lv_int(
+                caster,
+                &RATTLETRAP_POWER_COGS_V.mana_burn_as_damage_pct,
+                level,
+            ),
+            push_len: self.lv_int(caster, &RATTLETRAP_POWER_COGS_V.push_length, level),
+            push_ticks: self.lv_ticks(caster, push_value, level),
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             cogs,
             level: level as u8,
@@ -297,10 +297,10 @@ impl World {
         if self.rattletrap.rockets.len() > MAX_ROCKET_FLARES - rocket_count {
             return None;
         }
-        let d = &RATTLETRAP_ROCKET_FLARE;
-        let charges = self.ab_int(caster, d, "AbilityCharges", level) as u8;
+        let d = &RATTLETRAP_ROCKET_FLARE_V;
+        let charges = self.lv_int(caster, &d.ability_charges, level) as u8;
         let adjust = if charges > 0 {
-            let restore = self.ab_ticks(caster, d, "AbilityChargeRestoreTime", level);
+            let restore = self.lv_ticks(caster, &d.ability_charge_restore_time, level);
             match self.spend_ability_charge(caster, Ab::ROCKET_FLARE, charges, restore)? {
                 CooldownAdjust::Set(0) if !self.wtf => {
                     CooldownAdjust::Set(bota_core::ticks_of_ms(250))
@@ -315,16 +315,16 @@ impl World {
             team,
             pos: from,
             target: to,
-            speed_per_tick: per_tick(r::units(self.ab_int(caster, d, "speed", level))),
-            radius: self.ab_int(caster, d, "radius", level),
-            damage: self.ab_int(caster, d, "damage", level),
-            slow_pct: self.ab_int(caster, d, "slow_pct", level) as i16,
-            slow_ticks: self.ab_ticks(caster, d, "slow_duration", level),
-            vision_ticks: self.ab_ticks(caster, d, "duration", level),
-            flight_vision_radius: self.ab_int(caster, d, "projectile_vision_radius", level),
-            flight_vision_ticks: self.ab_ticks(caster, d, "projectile_vision_duration", level),
-            flight_vision_interval: self.ab_ticks(caster, d, "projectile_vision_tick_rate", level),
-            true_sight: self.ab_int(caster, d, "true_sight", level) > 0,
+            speed_per_tick: per_tick(r::units(self.lv_int(caster, &d.speed, level))),
+            radius: self.lv_int(caster, &d.radius, level),
+            damage: self.lv_int(caster, &d.damage, level),
+            slow_pct: self.lv_int(caster, &d.slow_pct, level) as i16,
+            slow_ticks: self.lv_ticks(caster, &d.slow_duration, level),
+            vision_ticks: self.lv_ticks(caster, &d.duration, level),
+            flight_vision_radius: self.lv_int(caster, &d.projectile_vision_radius, level),
+            flight_vision_ticks: self.lv_ticks(caster, &d.projectile_vision_duration, level),
+            flight_vision_interval: self.lv_ticks(caster, &d.projectile_vision_tick_rate, level),
+            true_sight: self.lv_int(caster, &d.true_sight, level) > 0,
             launch_at: self.tick,
             vision_at: self.tick,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
@@ -340,18 +340,18 @@ impl World {
     }
 
     fn supercharge_rocket(&self, rocket: &mut RocketProjectile) {
-        let d = &RATTLETRAP_OVERCLOCKING;
-        let damage = 100 + self.ab_int(rocket.owner, d, "rocket_flare_damage_pct", 0);
-        let duration = 100 + self.ab_int(rocket.owner, d, "rocket_flare_duration_pct", 0) as u32;
+        let d = &RATTLETRAP_OVERCLOCKING_V;
+        let damage = 100 + self.lv_int(rocket.owner, &d.rocket_flare_damage_pct, 0);
+        let duration = 100 + self.lv_int(rocket.owner, &d.rocket_flare_duration_pct, 0) as u32;
         rocket.damage = rocket.damage * damage / 100;
         rocket.vision_ticks = rocket.vision_ticks * duration / 100;
         rocket.slow_ticks = rocket.slow_ticks * duration / 100;
     }
 
     fn queue_overclocking_rockets(&mut self, rocket: RocketProjectile) {
-        let d = &RATTLETRAP_OVERCLOCKING;
-        let interval = self.ab_ticks(rocket.owner, d, "rocket_flare_interval", 0);
-        let offset_pct = self.ab_int(rocket.owner, d, "rocket_flare_offset_pct", 0);
+        let d = &RATTLETRAP_OVERCLOCKING_V;
+        let interval = self.lv_ticks(rocket.owner, &d.rocket_flare_interval, 0);
+        let offset_pct = self.lv_int(rocket.owner, &d.rocket_flare_offset_pct, 0);
         let offset = r::units(rocket.radius * offset_pct / 100);
         let heading = facing_towards(rocket.pos, rocket.target);
         for (index, turn) in OVERCLOCKED_ROCKET_OFFSETS.into_iter().enumerate() {
@@ -374,7 +374,7 @@ impl World {
         if !self.alive(c) || !self.has_scepter(c) {
             return false;
         }
-        let dur = self.ab_ticks(c, &RATTLETRAP_OVERCLOCKING, "buff_duration", 0);
+        let dur = self.lv_ticks(c, &RATTLETRAP_OVERCLOCKING_V.buff_duration, 0);
         self.apply_ability_mod(
             c,
             Mk::StatMod {
@@ -397,7 +397,7 @@ impl World {
         if !self.alive(unit) {
             return;
         }
-        let dur = self.ab_ticks(unit, &RATTLETRAP_OVERCLOCKING, "debuff_duration", 0);
+        let dur = self.lv_ticks(unit, &RATTLETRAP_OVERCLOCKING_V.debuff_duration, 0);
         if dur > 0 {
             self.apply_ability_mod(
                 unit,
@@ -424,7 +424,7 @@ impl World {
         if !self.alive(caster) || !self.has_shard(caster) {
             return false;
         }
-        let duration = self.ab_ticks(caster, &RATTLETRAP_JETPACK, "duration", 0);
+        let duration = self.lv_ticks(caster, &RATTLETRAP_JETPACK_V.duration, 0);
         let flight = self.jetpack_modifier(caster, true);
         self.apply_ability_mod(caster, flight, Some(caster), Ab::JETPACK, Some(duration));
         self.refresh_stats_of(caster);
@@ -433,9 +433,9 @@ impl World {
 
     fn jetpack_modifier(&self, unit: Entity, flying: bool) -> Mk {
         let speed = if self.has_overclocking(unit) {
-            self.ab_int(unit, &RATTLETRAP_OVERCLOCKING, "jetpack_bonus_speed", 0)
+            self.lv_int(unit, &RATTLETRAP_OVERCLOCKING_V.jetpack_bonus_speed, 0)
         } else {
-            self.ab_int(unit, &RATTLETRAP_JETPACK, "bonus_speed", 0)
+            self.lv_int(unit, &RATTLETRAP_JETPACK_V.bonus_speed, 0)
         };
         Mk::StatMod {
             effect: Ef::JETPACK,
@@ -498,16 +498,16 @@ impl World {
         else {
             return false;
         };
-        let d = &RATTLETRAP_HOOKSHOT;
-        let speed = self.ab_int(c, d, "speed", lvl).max(100);
-        let latch_radius = self.ab_int(c, d, "latch_radius", lvl);
-        let mut stun_radius = self.ab_int(c, d, "stun_radius", lvl);
-        let mut stun_ticks = self.ab_ticks(c, d, "duration", lvl);
-        let damage = self.ab_int(c, d, "damage", lvl);
+        let d = &RATTLETRAP_HOOKSHOT_V;
+        let speed = self.lv_int(c, &d.speed, lvl).max(100);
+        let latch_radius = self.lv_int(c, &d.latch_radius, lvl);
+        let mut stun_radius = self.lv_int(c, &d.stun_radius, lvl);
+        let mut stun_ticks = self.lv_ticks(c, &d.duration, lvl);
+        let damage = self.lv_int(c, &d.damage, lvl);
         if self.has_overclocking(c) {
-            let oc = &RATTLETRAP_OVERCLOCKING;
-            let r_pct = self.ab_int(c, oc, "hookshot_radius_bonus_pct", 0);
-            let d_pct = self.ab_int(c, oc, "hookshot_duration_bonus_pct", 0);
+            let oc = &RATTLETRAP_OVERCLOCKING_V;
+            let r_pct = self.lv_int(c, &oc.hookshot_radius_bonus_pct, 0);
+            let d_pct = self.lv_int(c, &oc.hookshot_duration_bonus_pct, 0);
             stun_radius = stun_radius * (100 + r_pct) / 100;
             stun_ticks = (u64::from(stun_ticks) * (100 + d_pct) as u64 / 100) as u32;
         }
@@ -563,10 +563,9 @@ impl World {
         else {
             return;
         };
-        let distance = self.ab_int(
+        let distance = self.lv_int(
             attacker,
-            &RATTLETRAP_POWER_COGS,
-            "projectile_distance",
+            &RATTLETRAP_POWER_COGS_V.projectile_distance,
             usize::from(ring.level),
         );
         let direction = if pos == from {
@@ -604,10 +603,9 @@ impl World {
             }
             pulse.next_pulse_in = pulse.next_pulse_in.saturating_sub(1);
             if pulse.next_pulse_in == 0 {
-                pulse.next_pulse_in = self.ab_ticks(
+                pulse.next_pulse_in = self.lv_ticks(
                     pulse.unit,
-                    &RATTLETRAP_BATTERY_ASSAULT,
-                    "interval",
+                    &RATTLETRAP_BATTERY_ASSAULT_V.interval,
                     usize::from(pulse.level),
                 ) as u16;
                 self.fire_battery_assault(*pulse);
@@ -623,14 +621,13 @@ impl World {
             return;
         };
         let level = usize::from(pulse.level);
-        let data = &RATTLETRAP_BATTERY_ASSAULT;
         let overclocked = self.has_overclocking(caster);
-        let radius_key = if overclocked {
-            "overclocking_radius"
+        let radius_value = if overclocked {
+            &RATTLETRAP_BATTERY_ASSAULT_V.overclocking_radius
         } else {
-            "radius"
+            &RATTLETRAP_BATTERY_ASSAULT_V.radius
         };
-        let radius = self.ab_int(caster, data, radius_key, level);
+        let radius = self.lv_int(caster, radius_value, level);
         let side = self.team.get(caster).copied().unwrap_or(Team::Neutral);
         let foes: Vec<_> = self
             .enemy_area_targets(caster, origin, radius, true)
@@ -651,12 +648,12 @@ impl World {
     }
 
     fn battery_assault_hit(&mut self, caster: Entity, target: Entity, level: usize) {
-        let data = &RATTLETRAP_BATTERY_ASSAULT;
-        let base = self.ab_int(caster, data, "damage", level);
+        let data = &RATTLETRAP_BATTERY_ASSAULT_V;
+        let base = self.lv_int(caster, &data.damage, level);
         let multiplier = if self.is_hero(target) {
             1
         } else {
-            self.ab_int(caster, data, "creep_damage_multiplier", level)
+            self.lv_int(caster, &data.creep_damage_multiplier, level)
                 .max(1)
         };
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
@@ -696,10 +693,9 @@ impl World {
             return;
         };
         let next = if let Some(destination) = cog.destination {
-            let speed = self.ab_int(
+            let speed = self.lv_int(
                 ring.owner,
-                &RATTLETRAP_POWER_COGS,
-                "projectile_speed",
+                &RATTLETRAP_POWER_COGS_V.projectile_speed,
                 usize::from(ring.level),
             );
             move_towards(pos, destination, per_tick(r::units(speed)))

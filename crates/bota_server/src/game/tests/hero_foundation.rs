@@ -1,9 +1,10 @@
 //! End-to-end simulation and unit tests for the Hero Foundation (Part 1: `bota_core` Data
-//! Constructors, Data-Driven Talents, `ab_*` Value Helpers, and Declarative Modifiers).
+//! Constructors, Data-Driven Talents, `lv*` Value Readers, and Declarative Modifiers).
 
 use bota_core::{
-    AbilityData, AbilityValue, BarrierKind, Bonus, Dec, Dispel as CoreDispel, ModFlags,
-    ModifierKind, StatDelta, ability_from_data, hero_talent_keys, rules, unit_from_hero_data,
+    AbilityData, AbilityValue, BarrierKind, Bonus, BonusRef, Dec, Dispel as CoreDispel, Lv,
+    ModFlags, ModifierKind, StatDelta, ability_from_data, hero_talent_keys, rules,
+    unit_from_hero_data,
 };
 use bota_proto::{
     AbilityId, Aim, DamageKind, EffectId, Fixed, HeroId, Inflictor, TalentSlot, Team,
@@ -13,7 +14,7 @@ use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, stats_of}
 use crate::game::{Dispel, DispelPower, Modifier};
 
 #[test]
-fn data_driven_talents_and_ab_helpers_work_without_enum_tree() {
+fn data_driven_talents_and_lv_readers_work_without_enum_tree() {
     let mut f = HeroTestFixture::new(HeroId::CRYSTAL_MAIDEN, 500);
     f.set_level_and_skills(f.hero, 30, [4, 4, 4, 3]);
 
@@ -49,7 +50,7 @@ fn data_driven_talents_and_ab_helpers_work_without_enum_tree() {
         "project_talents must include heroes using data-driven talent_keys"
     );
 
-    // Verify `has_bonus_key` and `ab_val`, `ab_int`, `ab_ticks`, `ab_fixed`, `ab_aoe`.
+    // Verify `has_bonus_key` and `lv`, `lv_int`, `lv_ticks`, `lv_fixed`, `lv_aoe`.
     assert!(
         f.world
             .has_bonus_key(f.hero, "special_bonus_intelligence_12")
@@ -110,26 +111,25 @@ fn data_driven_talents_and_ab_helpers_work_without_enum_tree() {
         ..AbilityData::DEFAULT
     };
 
+    static DAMAGE_GRANTORS: [BonusRef; 2] = [
+        BonusRef::talent(6, "special_bonus_unique_crystal_maiden_2"),
+        BonusRef::Scepter,
+    ];
+    let damage = Lv::new(&SYNTHETIC_ABILITY.values[0], &DAMAGE_GRANTORS);
+    let duration = Lv::new(&SYNTHETIC_ABILITY.values[1], &[BonusRef::Shard]);
+    let radius = Lv::new(&SYNTHETIC_ABILITY.values[2], &[BonusRef::HeroLevel]);
+
     // Level index 3 (L4): base 400 + 300 (talent) + 50 (scepter) = 750.
-    assert_eq!(
-        f.world.ab_val(f.hero, &SYNTHETIC_ABILITY, "damage", 3),
-        Dec::of("750")
-    );
-    assert_eq!(f.world.ab_int(f.hero, &SYNTHETIC_ABILITY, "damage", 3), 750);
-    assert_eq!(
-        f.world.ab_fixed(f.hero, &SYNTHETIC_ABILITY, "damage", 3),
-        Fixed::from_int(750)
-    );
+    assert_eq!(f.world.lv(f.hero, &damage, 3), Dec::of("750"));
+    assert_eq!(f.world.lv_int(f.hero, &damage, 3), 750);
+    assert_eq!(f.world.lv_fixed(f.hero, &damage, 3), Fixed::from_int(750));
 
     // Duration at index 3 (L4): 3.0s + 1.0s (shard) = 4.0s = 120 ticks.
-    assert_eq!(
-        f.world.ab_ticks(f.hero, &SYNTHETIC_ABILITY, "duration", 3),
-        120
-    );
+    assert_eq!(f.world.lv_ticks(f.hero, &duration, 3), 120);
 
     // AoE radius at hero level 30: base 400 + (30 / 10) * 5 = 415, plus unit's aoe_bonus.
     f.world.stats.get_mut(f.hero).expect("stats").aoe_bonus = 50;
-    assert_eq!(f.world.ab_aoe(f.hero, &SYNTHETIC_ABILITY, "radius", 0), 465);
+    assert_eq!(f.world.lv_aoe(f.hero, &radius, 0), 465);
 }
 
 #[test]

@@ -3,10 +3,7 @@
 //! End Projection.
 
 use bota_core::heroes::dazzle::NOTHL_PROJECTION_BODY_UNIT;
-use bota_core::heroes::dazzle::data::{
-    DAZZLE_INNATE_WEAVE, DAZZLE_NOTHL_PROJECTION, DAZZLE_POISON_TOUCH, DAZZLE_SHADOW_WAVE,
-    DAZZLE_SHALLOW_GRAVE,
-};
+use bota_core::heroes::dazzle::data::{DAZZLE_POISON_TOUCH, DAZZLE_SHALLOW_GRAVE};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, isqrt64, kind_def,
     move_towards, per_tick, point_along, rules,
@@ -17,6 +14,10 @@ use crate::engine::{Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
     CooldownAdjust, Entity, Hit, InstantAttackSpec, Landed, Modifier, RemovalReason, World,
+};
+use bota_core::heroes::dazzle::data::{
+    DAZZLE_INNATE_WEAVE_V, DAZZLE_NOTHL_PROJECTION_V, DAZZLE_POISON_TOUCH_V, DAZZLE_SHADOW_WAVE_V,
+    DAZZLE_SHALLOW_GRAVE_V,
 };
 
 const POISON_TOUCH_HEX_MOVESPEED: i32 = 140;
@@ -130,9 +131,9 @@ impl World {
         {
             return;
         }
-        let data = &DAZZLE_INNATE_WEAVE;
-        let armor_tenths = (self.ab_val(caster, data, "armor_change", 0).0 / 100) as i16;
-        let dur_ticks = self.ab_ticks(caster, data, "duration", 0);
+        let data = &DAZZLE_INNATE_WEAVE_V;
+        let armor_tenths = (self.lv(caster, &data.armor_change, 0).0 / 100) as i16;
+        let dur_ticks = self.lv_ticks(caster, &data.duration, 0);
         let ally = self.team.get(caster) == self.team.get(target);
         if !ally && self.is_debuff_immune(target) {
             return;
@@ -166,8 +167,7 @@ impl World {
         target: Target,
     ) -> bool {
         let ab = AbilityId::POISON_TOUCH;
-        let data = &DAZZLE_POISON_TOUCH;
-        let range = bota_core::ability_rank_value(data.cast_range, level);
+        let range = bota_core::ability_rank_value(DAZZLE_POISON_TOUCH.cast_range, level);
         let Some((primary, false)) =
             self.resolve_ability_unit_target(caster, ab, target, Some(range), false)
         else {
@@ -180,21 +180,21 @@ impl World {
             return false;
         };
 
-        let start_radius = self.ab_int(caster, data, "start_radius", level);
-        let end_radius = self.ab_int(caster, data, "end_radius", level);
-        let end_distance = self.ab_int(caster, data, "end_distance", level);
-        let max_targets = self.ab_int(caster, data, "targets", level).max(1) as usize;
-        let dps = self.ab_int(caster, data, "damage", level);
-        let slow = self.ab_int(caster, data, "slow", level) as i16;
-        let speed = self.ab_int(caster, data, "projectile_speed", level).max(1);
-        let dur = self.ab_ticks(caster, data, "duration", level);
-        let undispellable = self.ab_int(caster, data, "undispellable", level) > 0;
+        let values = &DAZZLE_POISON_TOUCH_V;
+        let start_radius = self.lv_int(caster, &values.start_radius, level);
+        let end_radius = self.lv_int(caster, &values.end_radius, level);
+        let end_distance = self.lv_int(caster, &values.end_distance, level);
+        let max_targets = self.lv_int(caster, &values.targets, level).max(1) as usize;
+        let dps = self.lv_int(caster, &values.damage, level);
+        let slow = self.lv_int(caster, &values.slow, level) as i16;
+        let speed = self.lv_int(caster, &values.projectile_speed, level).max(1);
+        let dur = self.lv_ticks(caster, &values.duration, level);
+        let undispellable = self.lv_int(caster, &values.undispellable, level) > 0;
         let dispel = if undispellable {
             CoreDispel::No
         } else {
             CoreDispel::Basic
         };
-
         let mut targets = vec![primary];
         let mut cone_enemies = self.enemies_in_cone(
             caster,
@@ -264,7 +264,7 @@ impl World {
                 .max(1);
             let np_idx = usize::from(np_lvl - 1).min(2);
             let hex_ticks =
-                self.ab_ticks(caster, &DAZZLE_NOTHL_PROJECTION, "poison_touch_hex", np_idx);
+                self.lv_ticks(caster, &DAZZLE_NOTHL_PROJECTION_V.poison_touch_hex, np_idx);
             if hex_ticks > 0 {
                 self.apply_hex(
                     caster,
@@ -293,9 +293,9 @@ impl World {
         }
         let lvl = self.carried_level(atk, AbilityId::POISON_TOUCH);
         let idx = usize::from(lvl.max(1) - 1);
-        let base_slow = self.ab_int(atk, &DAZZLE_POISON_TOUCH, "slow", idx) as i16;
+        let base_slow = self.lv_int(atk, &DAZZLE_POISON_TOUCH_V.slow, idx) as i16;
         let bonus_slow_milli = self
-            .ab_val(atk, &DAZZLE_POISON_TOUCH, "bonus_slow", idx)
+            .lv(atk, &DAZZLE_POISON_TOUCH_V.bonus_slow, idx)
             .0
             .min(-1000);
         let mut refreshed = false;
@@ -349,8 +349,11 @@ impl World {
         {
             return false;
         }
-        let data = &DAZZLE_SHALLOW_GRAVE;
-        let range = data.cast_range.first().copied().unwrap_or(900);
+        let range = DAZZLE_SHALLOW_GRAVE
+            .cast_range
+            .first()
+            .copied()
+            .unwrap_or(900);
         if caster != raw_on
             && !self.within_reach(
                 caster,
@@ -365,8 +368,8 @@ impl World {
             return false;
         }
 
-        let dur = self.ab_ticks(caster, data, "duration", level);
-        let heal_amp_per_10 = self.ab_int(caster, data, "heal_amplify", level);
+        let dur = self.lv_ticks(caster, &DAZZLE_SHALLOW_GRAVE_V.duration, level);
+        let heal_amp_per_10 = self.lv_int(caster, &DAZZLE_SHALLOW_GRAVE_V.heal_amplify, level);
         let missing_tens = self.missing_hp_tens(on);
         let init_heal_amp = (missing_tens * heal_amp_per_10) as i16;
         let projected_at_cast = i32::from(self.is_in_nothl_projection(caster));
@@ -413,10 +416,9 @@ impl World {
             return;
         }
         let np_idx = usize::from(np_lvl - 1).min(2);
-        let end_heal = self.ab_int(
+        let end_heal = self.lv_int(
             caster,
-            &DAZZLE_NOTHL_PROJECTION,
-            "shallow_grave_heal",
+            &DAZZLE_NOTHL_PROJECTION_V.shallow_grave_heal,
             np_idx,
         );
         if end_heal > 0 {
@@ -463,8 +465,8 @@ impl World {
             return None;
         }
 
-        let data = &DAZZLE_SHADOW_WAVE;
-        let range = self.ab_int(caster, data, "AbilityCastRange", level);
+        let data = &DAZZLE_SHADOW_WAVE_V;
+        let range = self.lv_int(caster, &data.ability_cast_range, level);
         if caster != on
             && !self.within_reach(
                 caster,
@@ -475,10 +477,10 @@ impl World {
             return None;
         }
 
-        let bounce_radius = self.ab_aoe(caster, data, "bounce_radius", level);
-        let damage_radius = self.ab_int(caster, data, "damage_radius", level);
-        let max_other_targets = self.ab_int(caster, data, "max_targets", level).max(1) as usize;
-        let amount = self.ab_int(caster, data, "damage", level);
+        let bounce_radius = self.lv_aoe(caster, &data.bounce_radius, level);
+        let damage_radius = self.lv_int(caster, &data.damage_radius, level);
+        let max_other_targets = self.lv_int(caster, &data.max_targets, level).max(1) as usize;
+        let amount = self.lv_int(caster, &data.damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Physical);
         let chain =
             self.shadow_wave_chain(caster, on, has_scepter, bounce_radius, max_other_targets);
@@ -489,7 +491,7 @@ impl World {
                 .max(1);
             let np_idx = usize::from(np_lvl - 1).min(2);
             let cdr_pct = self
-                .ab_int(caster, &DAZZLE_NOTHL_PROJECTION, "shadow_wave_cdr", np_idx)
+                .lv_int(caster, &DAZZLE_NOTHL_PROJECTION_V.shadow_wave_cdr, np_idx)
                 .clamp(0, 95);
             let base_cd = self.ability_cooldown(caster, AbilityId::SHADOW_WAVE, (level + 1) as u8);
             let reduced_cd = base_cd * ((100 - cdr_pct) as u32) / 100;
@@ -648,9 +650,9 @@ impl World {
             return false;
         };
         let idx = level.min(2);
-        let data = &DAZZLE_NOTHL_PROJECTION;
-        let max_range = self.ab_int(caster, data, "AbilityCastRange", idx);
-        let max_dur = self.ab_ticks(caster, data, "max_duration", idx);
+        let data = &DAZZLE_NOTHL_PROJECTION_V;
+        let max_range = self.lv_int(caster, &data.ability_cast_range, idx);
+        let max_dur = self.lv_ticks(caster, &data.max_duration, idx);
 
         if self.dazzle.projections.len() >= MAX_NOTHL_PROJECTIONS {
             let oldest = self.dazzle.projections[0].soul;
@@ -745,12 +747,12 @@ impl World {
             .carried_level(caster, AbilityId::NOTHL_PROJECTION)
             .max(1);
         let idx = usize::from(lvl - 1).min(2);
-        let data = &DAZZLE_NOTHL_PROJECTION;
-        let min_ticks = self.ab_ticks(caster, data, "min_duration", idx);
+        let data = &DAZZLE_NOTHL_PROJECTION_V;
+        let min_ticks = self.lv_ticks(caster, &data.min_duration, idx);
         if self.tick.saturating_sub(started) < min_ticks {
             return false;
         }
-        let return_ticks = self.ab_ticks(caster, data, "soul_return_time", idx).max(1) as i32;
+        let return_ticks = self.lv_ticks(caster, &data.soul_return_time, idx).max(1) as i32;
         let body = self.dazzle.projections[link_idx].body;
         if self.pos(caster) == self.pos(body) {
             self.finish_nothl_projection(caster, true);
@@ -785,10 +787,9 @@ impl World {
             .max(1);
         let idx = usize::from(lvl - 1).min(2);
         let speed = self
-            .ab_int(
+            .lv_int(
                 caster,
-                &DAZZLE_NOTHL_PROJECTION,
-                "soul_return_min_speed",
+                &DAZZLE_NOTHL_PROJECTION_V.soul_return_min_speed,
                 idx,
             )
             .max(500);
@@ -949,7 +950,7 @@ impl World {
         let heal_amp_per_10 = {
             let lvl = self.carried_level(caster, AbilityId::SHALLOW_GRAVE).max(1);
             let idx = usize::from(lvl - 1);
-            self.ab_int(caster, &DAZZLE_SHALLOW_GRAVE, "heal_amplify", idx)
+            self.lv_int(caster, &DAZZLE_SHALLOW_GRAVE_V.heal_amplify, idx)
         };
         let new_amp = (self.missing_hp_tens(unit) * heal_amp_per_10) as i16;
         if let Some(mods) = self.modifiers.get_mut(unit)
@@ -1039,9 +1040,9 @@ impl World {
 
             let lvl = self.carried_level(soul, AbilityId::NOTHL_PROJECTION).max(1);
             let idx = usize::from(lvl - 1).min(2);
-            let data = &DAZZLE_NOTHL_PROJECTION;
-            let leash_start = self.ab_int(soul, data, "leash_start", idx);
-            let base_pull = self.ab_int(soul, data, "base_leash_pull", idx);
+            let data = &DAZZLE_NOTHL_PROJECTION_V;
+            let leash_start = self.lv_int(soul, &data.leash_start, idx);
+            let base_pull = self.lv_int(soul, &data.base_leash_pull, idx);
             let dist = dist_units(soul_pos, body_pos);
             if dist > leash_start {
                 let over = dist - leash_start;
@@ -1058,7 +1059,7 @@ impl World {
             }
 
             if left == 1 {
-                let return_ticks = self.ab_ticks(soul, data, "soul_return_time", idx).max(1) as i32;
+                let return_ticks = self.lv_ticks(soul, &data.soul_return_time, idx).max(1) as i32;
                 if soul_pos == body_pos {
                     self.finish_nothl_projection(soul, true);
                 } else if let Some(l) = self.dazzle.projections.iter_mut().find(|l| l.soul == soul)

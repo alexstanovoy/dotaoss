@@ -5,6 +5,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, Aim, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff, fleeting};
 use crate::{
     AbilityDef, EffectDef, HeroDef, HeroEntry, TargetFilter, UnitDef, ability_from_data,
@@ -35,7 +36,8 @@ pub const HOODWINK_ACORN_SHOT: AbilityDef =
     ability_from_data(AbilityId::HOODWINK_ACORN_SHOT, &data::HOODWINK_ACORN_SHOT)
         .with_aim(Aim::Point)
         .with_point_or_unit(true)
-        .with_targets(TargetFilter::HEROES_AND_BASIC);
+        .with_targets(TargetFilter::HEROES_AND_BASIC)
+        .with_cast_range(CastRange::Levels(data::HOODWINK_ACORN_SHOT.cast_range));
 
 pub const HOODWINK_BUSHWHACK: AbilityDef =
     ability_from_data(AbilityId::HOODWINK_BUSHWHACK, &data::HOODWINK_BUSHWHACK);

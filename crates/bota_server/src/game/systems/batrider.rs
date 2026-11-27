@@ -6,8 +6,8 @@
 //! - R — Flaming Lasso (`batrider_flaming_lasso`)
 
 use bota_core::heroes::batrider::data::{
-    BATRIDER_FIREFLY, BATRIDER_FLAMEBREAK, BATRIDER_FLAMING_LASSO, BATRIDER_SMOLDERING_RESIN,
-    BATRIDER_STICKY_NAPALM,
+    BATRIDER_FIREFLY_V, BATRIDER_FLAMEBREAK_V, BATRIDER_FLAMING_LASSO_V,
+    BATRIDER_SMOLDERING_RESIN_V, BATRIDER_STICKY_NAPALM_V,
 };
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, kind_def,
@@ -120,11 +120,11 @@ impl World {
         if !self.alive(victim) || add_stacks == 0 {
             return;
         }
-        let d = &BATRIDER_STICKY_NAPALM;
-        let dur = self.ab_ticks(caster, d, "duration", lvl);
-        let slow = self.ab_int(caster, d, "movement_speed_pct", lvl).max(0);
-        let max_s = self.ab_int(caster, d, "max_stacks", lvl).max(1);
-        let unlimited = self.ab_int(caster, d, "unlimited_stacks", lvl) > 0;
+        let d = &BATRIDER_STICKY_NAPALM_V;
+        let dur = self.lv_ticks(caster, &d.duration, lvl);
+        let slow = self.lv_int(caster, &d.movement_speed_pct, lvl).max(0);
+        let max_s = self.lv_int(caster, &d.max_stacks, lvl).max(1);
+        let unlimited = self.lv_int(caster, &d.unlimited_stacks, lvl) > 0;
         let cap = if unlimited {
             u16::MAX
         } else {
@@ -154,15 +154,15 @@ impl World {
         lvl: usize,
         raw_damage: i32,
     ) -> i32 {
-        let d = &BATRIDER_STICKY_NAPALM;
+        let d = &BATRIDER_STICKY_NAPALM_V;
         let kind = self.kind.get(victim).copied();
         if kind == Some(UnitKind::Hero) {
             raw_damage
         } else if kind.is_some_and(|k| kind_def(k).structure) {
-            let pct = self.ab_int(caster, d, "building_damage_pct", lvl).max(0);
+            let pct = self.lv_int(caster, &d.building_damage_pct, lvl).max(0);
             (raw_damage * pct) / 100
         } else {
-            let pct = self.ab_int(caster, d, "creep_damage_pct", lvl).max(0);
+            let pct = self.lv_int(caster, &d.creep_damage_pct, lvl).max(0);
             (raw_damage * pct) / 100
         }
     }
@@ -180,11 +180,11 @@ impl World {
         else {
             return false;
         };
-        let d = &BATRIDER_STICKY_NAPALM;
-        let radius = self.ab_int(caster, d, "radius", lvl);
-        let stacks_per_cast = self.ab_int(caster, d, "stacks_per_cast", lvl).max(1) as u16;
-        let app_dmg = self.ab_int(caster, d, "application_damage", lvl);
-        let bldg_pct = self.ab_int(caster, d, "building_damage_pct", lvl);
+        let d = &BATRIDER_STICKY_NAPALM_V;
+        let radius = self.lv_int(caster, &d.radius, lvl);
+        let stacks_per_cast = self.lv_int(caster, &d.stacks_per_cast, lvl).max(1) as u16;
+        let app_dmg = self.lv_int(caster, &d.application_damage, lvl);
+        let bldg_pct = self.lv_int(caster, &d.building_damage_pct, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let mut victims = self.enemy_area_targets(caster, to, radius, true);
@@ -246,7 +246,7 @@ impl World {
             return false;
         };
         let speed = self
-            .ab_int(caster, &BATRIDER_FLAMEBREAK, "speed", lvl)
+            .lv_int(caster, &BATRIDER_FLAMEBREAK_V.speed, lvl)
             .max(1);
         if self.batrider.flamebreaks.len() >= MAX_FLAMEBREAKS {
             self.batrider.flamebreaks.remove(0);
@@ -269,13 +269,13 @@ impl World {
         }
         let Some(from) = self.pos(victim) else { return };
         let caster = shot.owner;
-        let data = &BATRIDER_FLAMEBREAK;
+        let data = &BATRIDER_FLAMEBREAK_V;
         let level = usize::from(shot.level);
         let duration = self
-            .ab_ticks(caster, data, "knockback_duration", level)
+            .lv_ticks(caster, &data.knockback_duration, level)
             .max(1);
-        let height = self.ab_int(caster, data, "knockback_height", level);
-        let distance = self.ab_aoe(caster, data, "knockback_distance", level);
+        let height = self.lv_int(caster, &data.knockback_height, level);
+        let distance = self.lv_aoe(caster, &data.knockback_distance, level);
         let resist = self.stats.get(victim).map_or(0, |s| s.knockback_resist_bp);
         let distance = distance * (r::NOMINAL_BP - resist).max(0) / r::NOMINAL_BP;
         let (dx, dy, _) = super::ground_wave::unit_dir_milli(shot.target, from, Angle::default());
@@ -315,15 +315,15 @@ impl World {
     }
 
     fn explode_flamebreak(&mut self, shot: FlamebreakShot) {
-        let d = &BATRIDER_FLAMEBREAK;
+        let d = &BATRIDER_FLAMEBREAK_V;
         let lvl = usize::from(shot.level);
         let caster = shot.owner;
-        let radius = self.ab_int(caster, d, "explosion_radius", lvl);
-        let dmg_impact = self.ab_int(caster, d, "damage_impact", lvl);
-        let dps = self.ab_int(caster, d, "damage_per_second", lvl);
-        let burn_dur = self.ab_ticks(caster, d, "damage_duration", lvl);
-        let slow = self.ab_int(caster, d, "slow", lvl).max(0);
-        let napalm_stacks = self.ab_int(caster, d, "napalm_stacks", lvl).max(0) as u16;
+        let radius = self.lv_int(caster, &d.explosion_radius, lvl);
+        let dmg_impact = self.lv_int(caster, &d.damage_impact, lvl);
+        let dps = self.lv_int(caster, &d.damage_per_second, lvl);
+        let burn_dur = self.lv_ticks(caster, &d.damage_duration, lvl);
+        let slow = self.lv_int(caster, &d.slow, lvl).max(0);
+        let napalm_stacks = self.lv_int(caster, &d.napalm_stacks, lvl).max(0) as u16;
         let napalm_lvl = usize::from(self.carried_level(caster, Ab::STICKY_NAPALM).clamp(1, 4) - 1);
 
         for v in self.walking_area_targets(AreaQuery::enemies(
@@ -375,18 +375,18 @@ impl World {
         if !self.alive(caster) || self.batrider.firefly_trails.len() >= MAX_FIREFLY_CASTS {
             return false;
         }
-        let data = &BATRIDER_FIREFLY;
-        let duration = self.ab_ticks(caster, data, "duration", lvl);
+        let data = &BATRIDER_FIREFLY_V;
+        let duration = self.lv_ticks(caster, &data.duration, lvl);
         assert!((duration as usize) < MAX_FIREFLY_PATH);
-        let interval = self.ab_ticks(caster, data, "tick_interval", lvl).max(1);
-        let tree_radius = self.ab_aoe(caster, data, "tree_radius", lvl);
+        let interval = self.lv_ticks(caster, &data.tick_interval, lvl).max(1);
+        let tree_radius = self.lv_aoe(caster, &data.tree_radius, lvl);
         let trail = FireflyTrail {
             owner: caster,
             team,
             path: vec![at],
-            radius: self.widened_of(caster, self.ab_int(caster, data, "radius", lvl)),
+            radius: self.widened_of(caster, self.lv_int(caster, &data.radius, lvl)),
             tree_radius,
-            damage: self.ab_int(caster, data, "damage_per_second", lvl) * interval as i32
+            damage: self.lv_int(caster, &data.damage_per_second, lvl) * interval as i32
                 / r::TICKS_PER_SECOND as i32,
             interval,
             started: self.tick,
@@ -406,7 +406,7 @@ impl World {
             dispel: CoreDispel::No,
             stackable: false,
             delta: StatDelta {
-                move_speed_pct: self.ab_int(caster, data, "movement_speed_pct_total", lvl) as i16,
+                move_speed_pct: self.lv_int(caster, &data.movement_speed_pct_total, lvl) as i16,
                 ..StatDelta::ZERO
             },
             flags: ModFlags::FLYING.and(ModFlags::FREE_PATHING),
@@ -461,15 +461,15 @@ impl World {
             let oldest = self.batrider.lassos.remove(0);
             self.release_lasso(oldest);
         }
-        let data = &BATRIDER_FLAMING_LASSO;
-        let duration = self.ab_ticks(caster, data, "duration", lvl).max(1);
-        let interval = self.ab_ticks(caster, data, "tick_rate", lvl).max(1);
+        let data = &BATRIDER_FLAMING_LASSO_V;
+        let duration = self.lv_ticks(caster, &data.duration, lvl).max(1);
+        let interval = self.lv_ticks(caster, &data.tick_rate, lvl).max(1);
         let secondary = self
             .find_scepter_lasso_secondary(
                 caster,
                 uc.target,
                 uc.to,
-                self.ab_int(caster, data, "grab_radius_scepter", lvl),
+                self.lv_int(caster, &data.grab_radius_scepter, lvl),
             )
             .filter(|&unit| {
                 self.batrider_can_drag(unit) && !self.lasso_already_holds(caster, unit)
@@ -495,9 +495,9 @@ impl World {
             primary: uc.target,
             secondary,
             caster_prev: uc.from,
-            drag_distance: self.ab_int(caster, data, "drag_distance", lvl),
-            break_distance: self.ab_int(caster, data, "break_distance", lvl),
-            damage_left: self.ab_int(caster, data, "damage", lvl),
+            drag_distance: self.lv_int(caster, &data.drag_distance, lvl),
+            break_distance: self.lv_int(caster, &data.break_distance, lvl),
+            damage_left: self.lv_int(caster, &data.damage, lvl),
             pulses_left: duration.div_ceil(interval),
             tick_interval: interval as u16,
             next_tick_in: 0,
@@ -620,10 +620,10 @@ impl World {
         }
         let is_structure = on_kind.is_some_and(|k| kind_def(k).structure);
         if !is_structure && self.carried_level(by, Ab::SMOLDERING_RESIN) > 0 && !self.broken(by) {
-            let d = &BATRIDER_SMOLDERING_RESIN;
-            let total_ticks = self.ab_int(by, d, "total_ticks", 0).max(1) as u32;
-            let tick_rate = self.ab_ticks(by, d, "tick_rate", 0).max(1);
-            let tick_dmg = (blow.dealt * self.ab_int(by, d, "tick_attack_damage_pct", 0)) / 100;
+            let d = &BATRIDER_SMOLDERING_RESIN_V;
+            let total_ticks = self.lv_int(by, &d.total_ticks, 0).max(1) as u32;
+            let tick_rate = self.lv_ticks(by, &d.tick_rate, 0).max(1);
+            let tick_dmg = (blow.dealt * self.lv_int(by, &d.tick_attack_damage_pct, 0)) / 100;
             if tick_dmg > 0 {
                 let burn = Mk::Periodic {
                     effect: Ef::SMOLDERING_RESIN,
@@ -649,9 +649,9 @@ impl World {
         let napalm_lvl = self.carried_level(by, Ab::STICKY_NAPALM);
         if napalm_lvl > 0 {
             let idx = usize::from(napalm_lvl - 1).min(3);
-            let d = &BATRIDER_STICKY_NAPALM;
-            let on_atk = self.ab_int(by, d, "napalm_stacks_on_attack", idx);
-            let bldg_pct = self.ab_int(by, d, "building_damage_pct", idx);
+            let d = &BATRIDER_STICKY_NAPALM_V;
+            let on_atk = self.lv_int(by, &d.napalm_stacks_on_attack, idx);
+            let bldg_pct = self.lv_int(by, &d.building_damage_pct, idx);
             if on_atk > 0 && (!is_structure || bldg_pct > 0) {
                 self.apply_sticky_napalm_stacks(by, on, idx, on_atk as u16);
             }
@@ -691,7 +691,7 @@ impl World {
                 continue;
             }
             let lvl = usize::from(self.carried_level(by, Ab::STICKY_NAPALM).clamp(1, 4) - 1);
-            let per_stack = self.ab_int(by, &BATRIDER_STICKY_NAPALM, "damage", lvl);
+            let per_stack = self.lv_int(by, &BATRIDER_STICKY_NAPALM_V.damage, lvl);
             let bonus = self.scale_napalm_damage(by, on, lvl, i32::from(stacks) * per_stack);
             if bonus > 0 {
                 let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);

@@ -8,7 +8,7 @@ use crate::effect::{buff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
     AbilityData, AbilityDef, AbilityValue as V, Behavior as B, BlockTiming, Dec as D, EffectDef,
-    GoldRange, HeroDef, Ms, UnitDef, ability_from_data, unit_from_hero_data,
+    GoldRange, HeroDef, Lv, Ms, UnitDef, ability_from_data, unit_from_hero_data,
 };
 
 pub const VISAGE: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_VISAGE, 540);
@@ -106,6 +106,21 @@ pub const VISAGE_SUMMON_FAMILIARS_RECALL: AbilityData = AbilityData {
     values: &[V::plain("recall_duration", &[D::of("4")])],
     ..AbilityData::DEFAULT
 };
+
+/// The values of [`VISAGE_CLOAK_STONE_FORM`], which the generated tables do not carry.
+pub const VISAGE_CLOAK_STONE_FORM_V: data::VisageStoneFormSelfCastValues =
+    data::VisageStoneFormSelfCastValues {
+        stun_radius: Lv::plain(VISAGE_CLOAK_STONE_FORM.value("stun_radius")),
+        stun_delay: Lv::plain(VISAGE_CLOAK_STONE_FORM.value("stun_delay")),
+        stun_damage: Lv::plain(VISAGE_CLOAK_STONE_FORM.value("stun_damage")),
+        stun_duration: Lv::plain(VISAGE_CLOAK_STONE_FORM.value("stun_duration")),
+        stone_duration: Lv::plain(VISAGE_CLOAK_STONE_FORM.value("stone_duration")),
+        hp_regen: Lv::plain(VISAGE_CLOAK_STONE_FORM.value("hp_regen")),
+    };
+
+/// How long a familiar takes to recall: the value of [`VISAGE_SUMMON_FAMILIARS_RECALL`].
+pub const VISAGE_SUMMON_FAMILIARS_RECALL_DURATION: Lv =
+    Lv::plain(VISAGE_SUMMON_FAMILIARS_RECALL.value("recall_duration"));
 
 pub const CLOAK_STONE_FORM: AbilityDef =
     ability_from_data(AbilityId::CLOAK_STONE_FORM, &VISAGE_CLOAK_STONE_FORM).with_shard(true);

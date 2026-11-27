@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::hero_data::{ability_from_data, unit_from_hero_data};
 use crate::heroes::HeroEntry;
@@ -45,7 +46,10 @@ pub const PSIONIC_PROJECTION: AbilityDef = ability_from_data(
 pub const PSIONIC_TRAP: AbilityDef = ability_from_data(
     AbilityId::PSIONIC_TRAP,
     &data::TEMPLAR_ASSASSIN_PSIONIC_TRAP,
-);
+)
+.with_cast_range(CastRange::Levels(
+    data::TEMPLAR_ASSASSIN_PSIONIC_TRAP.cast_range,
+));
 pub const INNER_PEACE: AbilityDef =
     ability_from_data(AbilityId::INNER_PEACE, &data::TEMPLAR_ASSASSIN_INNER_PEACE)
         .with_max_level(1)

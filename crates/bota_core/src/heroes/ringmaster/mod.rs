@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff, fleeting, gathered};
 use crate::{
     AbilityDef, EffectDef, HeroDef, HeroEntry, TargetFilter, UnitDef, ability_from_data,
@@ -35,7 +36,9 @@ pub const SPOTLIGHT: AbilityDef =
         .with_hidden(false);
 
 pub const WHEEL_OF_WONDER: AbilityDef =
-    ability_from_data(AbilityId::WHEEL_OF_WONDER, &data::RINGMASTER_WHEEL);
+    ability_from_data(AbilityId::WHEEL_OF_WONDER, &data::RINGMASTER_WHEEL).with_cast_range(
+        CastRange::Value(&data::RINGMASTER_WHEEL_V.ability_cast_range),
+    );
 
 pub const TAME_THE_BEASTS_CRACK: AbilityDef = ability_from_data(
     AbilityId::TAME_THE_BEASTS_CRACK,

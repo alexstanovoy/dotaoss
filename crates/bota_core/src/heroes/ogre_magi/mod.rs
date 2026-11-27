@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{dispellable_debuff, fleeting};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -24,8 +25,9 @@ pub const OGRE_MAGI: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_OGRE_MAG
 pub const FIREBLAST: AbilityDef =
     ability_from_data(AbilityId::FIREBLAST, D_FIREBLAST).with_block(BlockTiming::Cast);
 
-pub const IGNITE: AbilityDef =
-    ability_from_data(AbilityId::IGNITE, D_IGNITE).with_block(BlockTiming::Impact);
+pub const IGNITE: AbilityDef = ability_from_data(AbilityId::IGNITE, D_IGNITE)
+    .with_block(BlockTiming::Impact)
+    .with_cast_range(CastRange::Levels(D_IGNITE.cast_range));
 
 pub const BLOODLUST: AbilityDef = ability_from_data(AbilityId::BLOODLUST, D_BLOODLUST);
 

@@ -2,9 +2,7 @@
 //! Oblivion Savant (innate + Scepter recast charges), and Life Drain.
 
 use bota_core::heroes::pugna::NETHER_WARD_UNIT;
-use bota_core::heroes::pugna::data::{
-    PUGNA_DECREPIFY, PUGNA_LIFE_DRAIN, PUGNA_NETHER_BLAST, PUGNA_NETHER_WARD, PUGNA_OBLIVION_SAVANT,
-};
+use bota_core::heroes::pugna::data::PUGNA_LIFE_DRAIN;
 use bota_core::{
     Dispel as CoreDispel, GoldRange, ModFlags, ModifierKind, StatDelta, kind_def, rules,
 };
@@ -15,6 +13,10 @@ use bota_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{CooldownAdjust, Entity, Event, Hit, Landed, RemovalReason, World};
+use bota_core::heroes::pugna::data::{
+    PUGNA_DECREPIFY_V, PUGNA_LIFE_DRAIN_V, PUGNA_NETHER_BLAST_V, PUGNA_NETHER_WARD_V,
+    PUGNA_OBLIVION_SAVANT_V,
+};
 
 /// Bounded cap on concurrent pending Nether Blasts.
 pub const MAX_NETHER_BLASTS: usize = 32;
@@ -134,7 +136,7 @@ impl World {
         match ability {
             AbilityId::DECREPIFY => true,
             AbilityId::LIFE_DRAIN => {
-                self.ab_int(caster, &PUGNA_LIFE_DRAIN, "shard_damage_pct_from_ward", 0) > 0
+                self.lv_int(caster, &PUGNA_LIFE_DRAIN_V.shard_damage_pct_from_ward, 0) > 0
             }
             _ => false,
         }
@@ -208,7 +210,7 @@ impl World {
         {
             return;
         }
-        let buffer = self.ab_ticks(caster, &PUGNA_OBLIVION_SAVANT, "recast_min_cooldown", 0);
+        let buffer = self.lv_ticks(caster, &PUGNA_OBLIVION_SAVANT_V.recast_min_cooldown, 0);
         self.pugna
             .oblivion_recasts
             .retain(|cast| cast.caster != caster || cast.ability != ability);
@@ -223,10 +225,9 @@ impl World {
     pub(crate) fn consume_oblivion_savant_charge(&mut self, caster: Entity) {
         let charges = self.oblivion_savant_charges(caster);
         let restore_ticks = self
-            .ab_ticks(
+            .lv_ticks(
                 caster,
-                &PUGNA_OBLIVION_SAVANT,
-                "AbilityChargeRestoreTime",
+                &PUGNA_OBLIVION_SAVANT_V.ability_charge_restore_time,
                 0,
             )
             .min(u32::from(u16::MAX)) as u16;
@@ -256,7 +257,7 @@ impl World {
             return 0;
         }
         let max_charges = self
-            .ab_int(unit, &PUGNA_OBLIVION_SAVANT, "AbilityCharges", 0)
+            .lv_int(unit, &PUGNA_OBLIVION_SAVANT_V.ability_charges, 0)
             .max(0) as u8;
         if max_charges == 0 {
             return 0;
@@ -282,11 +283,11 @@ impl World {
         else {
             return false;
         };
-        let radius = self.ab_int(caster, &PUGNA_NETHER_BLAST, "radius", idx);
-        let damage = self.ab_int(caster, &PUGNA_NETHER_BLAST, "blast_damage", idx);
-        let structure_pct = self.ab_int(caster, &PUGNA_NETHER_BLAST, "structure_damage_mod", idx);
+        let radius = self.lv_int(caster, &PUGNA_NETHER_BLAST_V.radius, idx);
+        let damage = self.lv_int(caster, &PUGNA_NETHER_BLAST_V.blast_damage, idx);
+        let structure_pct = self.lv_int(caster, &PUGNA_NETHER_BLAST_V.structure_damage_mod, idx);
         let delay = self
-            .ab_ticks(caster, &PUGNA_NETHER_BLAST, "delay", idx)
+            .lv_ticks(caster, &PUGNA_NETHER_BLAST_V.delay, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
@@ -367,19 +368,19 @@ impl World {
         };
         let ally = self.team.get(uc.target) == Some(&uc.side);
         let duration = self
-            .ab_ticks(caster, &PUGNA_DECREPIFY, "AbilityDuration", idx)
+            .lv_ticks(caster, &PUGNA_DECREPIFY_V.ability_duration, idx)
             .max(1);
         let delta = if ally {
-            let heal_amp = self.ab_int(caster, &PUGNA_DECREPIFY, "bonus_heal_amp_pct_allies", idx);
-            let ally_ms = self.ab_int(caster, &PUGNA_DECREPIFY, "bonus_movement_speed_allies", idx);
+            let heal_amp = self.lv_int(caster, &PUGNA_DECREPIFY_V.bonus_heal_amp_pct_allies, idx);
+            let ally_ms = self.lv_int(caster, &PUGNA_DECREPIFY_V.bonus_movement_speed_allies, idx);
             StatDelta {
                 heal_amp_pct: heal_amp as i16,
                 move_speed_pct: ally_ms as i16,
                 ..StatDelta::ZERO
             }
         } else {
-            let mr_cut = self.ab_int(caster, &PUGNA_DECREPIFY, "bonus_spell_damage_pct", idx);
-            let slow = self.ab_int(caster, &PUGNA_DECREPIFY, "bonus_movement_speed", idx);
+            let mr_cut = self.lv_int(caster, &PUGNA_DECREPIFY_V.bonus_spell_damage_pct, idx);
+            let slow = self.lv_int(caster, &PUGNA_DECREPIFY_V.bonus_movement_speed, idx);
             StatDelta {
                 magic_resist_pct: mr_cut as i16,
                 move_speed_pct: slow as i16,
@@ -429,11 +430,9 @@ impl World {
             owner: caster,
             side,
             level: idx as u8,
-            radius: self.ab_int(caster, &PUGNA_NETHER_WARD, "radius", idx),
-            base_damage: self.ab_int(caster, &PUGNA_NETHER_WARD, "base_damage", idx),
-            mana_mult_milli: self
-                .ab_val(caster, &PUGNA_NETHER_WARD, "mana_multiplier", idx)
-                .0,
+            radius: self.lv_int(caster, &PUGNA_NETHER_WARD_V.radius, idx),
+            base_damage: self.lv_int(caster, &PUGNA_NETHER_WARD_V.base_damage, idx),
+            mana_mult_milli: self.lv(caster, &PUGNA_NETHER_WARD_V.mana_multiplier, idx).0,
             damage_amp_bp: amp,
         });
         true
@@ -441,10 +440,10 @@ impl World {
 
     fn spawn_nether_ward(&mut self, caster: Entity, spot: Vec2, idx: usize) -> Entity {
         let hits = self
-            .ab_int(caster, &PUGNA_NETHER_WARD, "attacks_to_destroy", idx)
+            .lv_int(caster, &PUGNA_NETHER_WARD_V.attacks_to_destroy, idx)
             .clamp(1, i32::from(u16::MAX)) as u16;
         let duration = self
-            .ab_ticks(caster, &PUGNA_NETHER_WARD, "AbilityDuration", idx)
+            .lv_ticks(caster, &PUGNA_NETHER_WARD_V.ability_duration, idx)
             .max(1);
         let ward = self.spawn_timed_summon(
             caster,
@@ -455,7 +454,7 @@ impl World {
             Some(hits),
             1,
         );
-        let gold = self.ab_int(caster, &PUGNA_NETHER_WARD, "nether_ward_gold_bounty", idx);
+        let gold = self.lv_int(caster, &PUGNA_NETHER_WARD_V.nether_ward_gold_bounty, idx);
         if let Some(bounty) = self.bounty.get_mut(ward) {
             bounty.gold = GoldRange::exactly(gold);
         }
@@ -539,22 +538,22 @@ impl World {
         }
         let ally = self.team.get(uc.target) == Some(&uc.side);
         let ward_refract = ally && self.is_allied_nether_ward(caster, uc.target);
-        let ward_pct = self.ab_int(caster, &PUGNA_LIFE_DRAIN, "shard_damage_pct_from_ward", idx);
+        let ward_pct = self.lv_int(caster, &PUGNA_LIFE_DRAIN_V.shard_damage_pct_from_ward, idx);
         if ward_refract && ward_pct <= 0 {
             return None;
         }
         let duration = self
-            .ab_ticks(caster, &PUGNA_LIFE_DRAIN, "AbilityDuration", idx)
+            .lv_ticks(caster, &PUGNA_LIFE_DRAIN_V.ability_duration, idx)
             .max(1);
-        let dps = self.ab_int(caster, &PUGNA_LIFE_DRAIN, "life_drain", idx);
+        let dps = self.lv_int(caster, &PUGNA_LIFE_DRAIN_V.life_drain, idx);
         let interval = self
-            .ab_ticks(caster, &PUGNA_LIFE_DRAIN, "tick_rate", idx)
+            .lv_ticks(caster, &PUGNA_LIFE_DRAIN_V.tick_rate, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let cast_range = self.reach_of(
             caster,
             self.ability_cast_range(caster, AbilityId::LIFE_DRAIN, level_1, ally),
         );
-        let buffer = self.ab_int(caster, &PUGNA_LIFE_DRAIN, "drain_buffer", idx);
+        let buffer = self.lv_int(caster, &PUGNA_LIFE_DRAIN_V.drain_buffer, idx);
         let break_distance = cast_range.saturating_add(buffer);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
@@ -877,7 +876,7 @@ impl World {
                 continue;
             }
             let max_charges = self
-                .ab_int(entry.owner, &PUGNA_OBLIVION_SAVANT, "AbilityCharges", 0)
+                .lv_int(entry.owner, &PUGNA_OBLIVION_SAVANT_V.ability_charges, 0)
                 .max(0) as u8;
             if entry.charges >= max_charges {
                 self.pugna.oblivion_charges.remove(index);
@@ -892,10 +891,9 @@ impl World {
                     continue;
                 }
                 entry.restore_left = self
-                    .ab_ticks(
+                    .lv_ticks(
                         entry.owner,
-                        &PUGNA_OBLIVION_SAVANT,
-                        "AbilityChargeRestoreTime",
+                        &PUGNA_OBLIVION_SAVANT_V.ability_charge_restore_time,
                         0,
                     )
                     .min(u32::from(u16::MAX)) as u16;

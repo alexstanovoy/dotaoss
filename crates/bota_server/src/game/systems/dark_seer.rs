@@ -1,10 +1,6 @@
 //! Dark Seer (`npc_dota_hero_dark_seer`) abilities: Vacuum, Ion Shell, Surge,
 //! Normal Punch (Scepter), Aggrandize (innate), and Wall of Replica.
 
-use bota_core::heroes::dark_seer::{
-    AGGRANDIZE_DATA, ION_SHELL_DATA, NORMAL_PUNCH_DATA, SURGE_DATA, VACUUM_DATA,
-    WALL_OF_REPLICA_DATA,
-};
 use bota_core::{
     Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
     isqrt64, move_towards, point_ahead, rules, segment_distance_squared,
@@ -19,6 +15,11 @@ use crate::game::{
     MAX_PENDING_PUNCH_ILLUSIONS, MAX_PUNCH_SAMPLES, MAX_PUNCH_TRAILS, MAX_SURGE_TRAILS,
     MAX_VACUUM_PULLS, MAX_WALLS, MAX_WALLS_PER_OWNER, PendingPunchIllusion, PunchSample,
     PunchTrail, RemovalReason, ReplicaWall, SurgeTrail, VacuumPull, World,
+};
+use bota_core::heroes::dark_seer::data::{
+    DARK_SEER_AGGRANDIZE_V as AGGRANDIZE_V, DARK_SEER_ION_SHELL_V as ION_SHELL_V,
+    DARK_SEER_NORMAL_PUNCH_V as NORMAL_PUNCH_V, DARK_SEER_SURGE_V as SURGE_V,
+    DARK_SEER_VACUUM_V as VACUUM_V, DARK_SEER_WALL_OF_REPLICA_V as WALL_OF_REPLICA_V,
 };
 
 /// Half-thickness of Wall of Replica collision band in world units.
@@ -39,7 +40,7 @@ impl World {
             return;
         }
         self.refresh_stats_of(unit);
-        let pct_milli = self.ab_val(unit, AGGRANDIZE_DATA, "heal_pct", 0).0;
+        let pct_milli = self.lv(unit, &AGGRANDIZE_V.heal_pct, 0).0;
         if pct_milli <= 0 {
             return;
         }
@@ -84,12 +85,12 @@ impl World {
         let Some((_, to, _)) = self.validate_point_cast(caster, Ab::VACUUM, target, None) else {
             return false;
         };
-        let radius = self.ab_int(caster, VACUUM_DATA, "radius", level);
+        let radius = self.lv_int(caster, &VACUUM_V.radius, level);
         let duration = self
-            .ab_ticks(caster, VACUUM_DATA, "duration", level)
+            .lv_ticks(caster, &VACUUM_V.duration, level)
             .clamp(1, u32::from(u16::MAX));
-        let damage = self.ab_int(caster, VACUUM_DATA, "damage", level);
-        let tree_r = self.ab_int(caster, VACUUM_DATA, "radius_tree", level);
+        let damage = self.lv_int(caster, &VACUUM_V.damage, level);
+        let tree_r = self.lv_int(caster, &VACUUM_V.radius_tree, level);
         if tree_r > 0 {
             self.fell_trees_along(to, to, tree_r, caster);
         }
@@ -143,13 +144,11 @@ impl World {
     ) -> Option<CooldownAdjust> {
         let uc = self.validate_unit_cast(caster, Ab::ION_SHELL, target, None, false)?;
         let cd = self.spend_ion_shell_charge(caster, level)?;
-        let dps = self.ab_int(caster, ION_SHELL_DATA, "damage_per_second", level);
+        let dps = self.lv_int(caster, &ION_SHELL_V.damage_per_second, level);
         let interval = self
-            .ab_ticks(caster, ION_SHELL_DATA, "tick_interval", level)
+            .lv_ticks(caster, &ION_SHELL_V.tick_interval, level)
             .max(1) as u16;
-        let dur = self
-            .ab_ticks(caster, ION_SHELL_DATA, "duration", level)
-            .max(1);
+        let dur = self.lv_ticks(caster, &ION_SHELL_V.duration, level).max(1);
         let pulse_dmg = (i64::from(dps) * i64::from(interval) / i64::from(rules::TICKS_PER_SECOND))
             .max(1) as i32;
         self.apply_ability_mod(
@@ -180,7 +179,7 @@ impl World {
         level: usize,
     ) -> Option<CooldownAdjust> {
         let charges = self
-            .ab_int(caster, ION_SHELL_DATA, "AbilityCharges", level)
+            .lv_int(caster, &ION_SHELL_V.ability_charges, level)
             .max(0) as u8;
         if charges == 0 {
             return Some(CooldownAdjust::None);
@@ -204,7 +203,7 @@ impl World {
             return;
         }
         let lvl = usize::from(self.carried_level(caster, Ab::ION_SHELL).max(1) - 1);
-        let radius = self.ab_int(caster, ION_SHELL_DATA, "radius", lvl);
+        let radius = self.lv_int(caster, &ION_SHELL_V.radius, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         for victim in self.enemy_area_targets(caster, center, radius, true) {
             if victim == bearer {
@@ -231,8 +230,8 @@ impl World {
         if self.team.get(uc.target) != self.team.get(caster) {
             return false;
         }
-        let dur = self.ab_ticks(caster, SURGE_DATA, "duration", level).max(1);
-        let aoe = self.ab_int(caster, SURGE_DATA, "aoe_radius", level);
+        let dur = self.lv_ticks(caster, &SURGE_V.duration, level).max(1);
+        let aoe = self.lv_int(caster, &SURGE_V.aoe_radius, level);
         let mut allies = if aoe > 0 {
             self.allies_in_radius(caster, uc.to, aoe, true)
         } else {
@@ -241,15 +240,15 @@ impl World {
         if !allies.contains(&uc.target) {
             allies.push(uc.target);
         }
-        let trail_r = self.ab_int(caster, SURGE_DATA, "trail_radius", level);
-        let trail_dur = self.ab_ticks(caster, SURGE_DATA, "trail_duration", level);
+        let trail_r = self.lv_int(caster, &SURGE_V.trail_radius, level);
+        let trail_dur = self.lv_ticks(caster, &SURGE_V.trail_duration, level);
         let trail_slow = self
-            .ab_int(caster, SURGE_DATA, "trail_move_slow", level)
+            .lv_int(caster, &SURGE_V.trail_move_slow, level)
             .abs()
             .clamp(0, 100) as i16;
-        let trail_dps = self.ab_int(caster, SURGE_DATA, "trail_damage", level);
+        let trail_dps = self.lv_int(caster, &SURGE_V.trail_damage, level);
         let trail_interval = self
-            .ab_ticks(caster, SURGE_DATA, "trail_damage_interval", level)
+            .lv_ticks(caster, &SURGE_V.trail_damage_interval, level)
             .max(1) as u16;
         let trail_pulse_dmg = (i64::from(trail_dps) * i64::from(trail_interval)
             / i64::from(rules::TICKS_PER_SECOND))
@@ -305,7 +304,7 @@ impl World {
     /// Returns recent travel distance (in `Fixed` world units) for Normal Punch charging.
     fn normal_punch_recent_distance(&self, unit: Entity) -> Fixed {
         let recent_ticks = self
-            .ab_ticks(unit, NORMAL_PUNCH_DATA, "recent_duration", 0)
+            .lv_ticks(unit, &NORMAL_PUNCH_V.recent_duration, 0)
             .max(1);
         let cutoff = self.tick.saturating_sub(recent_ticks);
         self.dark_seer
@@ -352,23 +351,23 @@ impl World {
             return;
         }
         let dist = self.normal_punch_recent_distance(by);
-        let max_dist = rules::units(self.ab_int(by, NORMAL_PUNCH_DATA, "max_distance", 0).max(1));
+        let max_dist = rules::units(self.lv_int(by, &NORMAL_PUNCH_V.max_distance, 0).max(1));
         let charge_bp = (i64::from(dist.min(max_dist).raw) * 10_000 / i64::from(max_dist.raw))
             .clamp(0, 10_000) as i32;
-        let max_dmg = self.ab_int(by, NORMAL_PUNCH_DATA, "max_damage", 0);
+        let max_dmg = self.lv_int(by, &NORMAL_PUNCH_V.max_damage, 0);
         let dmg = (i64::from(max_dmg) * i64::from(charge_bp) / 10_000).max(1) as i32;
-        let max_stun = self.ab_ticks(by, NORMAL_PUNCH_DATA, "max_stun", 0);
+        let max_stun = self.lv_ticks(by, &NORMAL_PUNCH_V.max_stun, 0);
         let stun_ticks = ((u64::from(max_stun) * charge_bp as u64) / 10_000).max(1) as u32;
-        let max_kb = self.ab_int(by, NORMAL_PUNCH_DATA, "knockback_distance", 0);
+        let max_kb = self.lv_int(by, &NORMAL_PUNCH_V.knockback_distance, 0);
         let kb_dist = (i64::from(max_kb) * i64::from(charge_bp) / 10_000).max(50) as i32;
         let ill_dur = self
-            .ab_ticks(by, NORMAL_PUNCH_DATA, "illusion_duration", 0)
+            .lv_ticks(by, &NORMAL_PUNCH_V.illusion_duration, 0)
             .max(1);
         let ill_delay = self
-            .ab_ticks(by, NORMAL_PUNCH_DATA, "normal_punch_illusion_delay", 0)
+            .lv_ticks(by, &NORMAL_PUNCH_V.normal_punch_illusion_delay, 0)
             .min(u32::from(u16::MAX)) as u16;
         let eff_pct = self
-            .ab_int(by, NORMAL_PUNCH_DATA, "replica_effectiveness", 0)
+            .lv_int(by, &NORMAL_PUNCH_V.replica_effectiveness, 0)
             .clamp(1, 200);
         let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
 
@@ -450,29 +449,17 @@ impl World {
         };
         let (start, end) = self.replica_wall_endpoints(caster, level, from, to);
         let duration = self
-            .ab_ticks(caster, WALL_OF_REPLICA_DATA, "duration", level)
+            .lv_ticks(caster, &WALL_OF_REPLICA_V.duration, level)
             .max(1);
-        let out_pct = 100
-            + self.ab_int(
-                caster,
-                WALL_OF_REPLICA_DATA,
-                "replica_damage_outgoing",
-                level,
-            );
-        let in_pct = 100
-            + self.ab_int(
-                caster,
-                WALL_OF_REPLICA_DATA,
-                "replica_damage_incoming",
-                level,
-            );
+        let out_pct = 100 + self.lv_int(caster, &WALL_OF_REPLICA_V.replica_damage_outgoing, level);
+        let in_pct = 100 + self.lv_int(caster, &WALL_OF_REPLICA_V.replica_damage_incoming, level);
         let slow_pct = self
-            .ab_int(caster, WALL_OF_REPLICA_DATA, "movement_slow", level)
+            .lv_int(caster, &WALL_OF_REPLICA_V.movement_slow, level)
             .clamp(0, 100) as i16;
         let slow_ticks = self
-            .ab_ticks(caster, WALL_OF_REPLICA_DATA, "slow_duration", level)
+            .lv_ticks(caster, &WALL_OF_REPLICA_V.slow_duration, level)
             .max(1);
-        let wall_damage = self.ab_int(caster, WALL_OF_REPLICA_DATA, "wall_damage", level);
+        let wall_damage = self.lv_int(caster, &WALL_OF_REPLICA_V.wall_damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let owned = self
@@ -536,13 +523,8 @@ impl World {
             x: Fixed { raw: -dir.y.raw },
             y: dir.x,
         };
-        let base_w = self.ab_int(caster, WALL_OF_REPLICA_DATA, "width", level);
-        let mult = self.ab_int(
-            caster,
-            WALL_OF_REPLICA_DATA,
-            "scepter_length_multiplier",
-            level,
-        );
+        let base_w = self.lv_int(caster, &WALL_OF_REPLICA_V.width, level);
+        let mult = self.lv_int(caster, &WALL_OF_REPLICA_V.scepter_length_multiplier, level);
         let full_w = if mult > 1 { base_w * mult } else { base_w };
         let half_len = self.widened_of(caster, full_w) / Fixed::from_int(2);
         let half_vec = Vec2 {

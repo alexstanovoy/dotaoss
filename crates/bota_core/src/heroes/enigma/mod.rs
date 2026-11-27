@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -40,8 +41,9 @@ pub const EIDOLON_UNIT: UnitDef = UnitDef {
     ..crate::unit::BARE_UNIT
 };
 
-pub const MALEFICE: AbilityDef =
-    ability_from_data(AbilityId::MALEFICE, &data::ENIGMA_MALEFICE).with_block(BlockTiming::Cast);
+pub const MALEFICE: AbilityDef = ability_from_data(AbilityId::MALEFICE, &data::ENIGMA_MALEFICE)
+    .with_block(BlockTiming::Cast)
+    .with_cast_range(CastRange::Levels(data::ENIGMA_MALEFICE.cast_range));
 
 /// Flat `AbilityHealthCost` by level.
 pub const DEMONIC_CONVERSION_HEALTH_COST: [i32; 4] = [75, 100, 125, 150];

@@ -1,10 +1,7 @@
 //! Venomancer (`npc_dota_hero_venomancer`) abilities: Venomous Gale, Snakebite,
 //! Plague Ward, Poison Sting (innate), and Noxious Plague.
 
-use bota_core::heroes::venomancer::{
-    NOXIOUS_PLAGUE_DATA, PLAGUE_WARD_DATA, PLAGUE_WARD_UNIT, POISON_STING_DATA, SNAKEBITE_DATA,
-    VENOMOUS_GALE_DATA,
-};
+use bota_core::heroes::venomancer::PLAGUE_WARD_UNIT;
 use bota_core::{
     Dispel as CoreDispel, GoldRange, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
     isqrt64, per_tick, point_ahead, rules, segment_distance_squared,
@@ -18,6 +15,11 @@ use crate::game::{
     Bounty, GaleSlowTrack, MAX_GALE_HITS, MAX_NOXIOUS_PLAGUES, MAX_PLAGUE_WARDS_PER_OWNER,
     MAX_VENOMOUS_GALES, NoxiousPlagueHost, RemovalReason, StatBonus, TrackingProjectile,
     VenomousGaleWave, World,
+};
+use bota_core::heroes::venomancer::data::{
+    VENOMANCER_NOXIOUS_PLAGUE_V as NOXIOUS_PLAGUE_V, VENOMANCER_PLAGUE_WARD_V as PLAGUE_WARD_V,
+    VENOMANCER_POISON_STING_V as POISON_STING_V, VENOMANCER_SNAKEBITE_V as SNAKEBITE_V,
+    VENOMANCER_VENOMOUS_GALE_V as VENOMOUS_GALE_V,
 };
 
 impl World {
@@ -46,31 +48,24 @@ impl World {
         };
         let range = self.reach_of(
             caster,
-            self.ab_int(caster, VENOMOUS_GALE_DATA, "AbilityCastRange", level),
+            self.lv_int(caster, &VENOMOUS_GALE_V.ability_cast_range, level),
         );
-        let speed = self
-            .ab_int(caster, VENOMOUS_GALE_DATA, "speed", level)
-            .max(1);
-        let radius = self.ab_int(caster, VENOMOUS_GALE_DATA, "radius", level);
-        let strike_damage = self.ab_int(caster, VENOMOUS_GALE_DATA, "strike_damage", level);
-        let tick_damage = self.ab_int(caster, VENOMOUS_GALE_DATA, "tick_damage", level);
+        let speed = self.lv_int(caster, &VENOMOUS_GALE_V.speed, level).max(1);
+        let radius = self.lv_int(caster, &VENOMOUS_GALE_V.radius, level);
+        let strike_damage = self.lv_int(caster, &VENOMOUS_GALE_V.strike_damage, level);
+        let tick_damage = self.lv_int(caster, &VENOMOUS_GALE_V.tick_damage, level);
         let tick_interval = self
-            .ab_ticks(caster, VENOMOUS_GALE_DATA, "tick_interval", level)
+            .lv_ticks(caster, &VENOMOUS_GALE_V.tick_interval, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let slow_pct = self
-            .ab_int(caster, VENOMOUS_GALE_DATA, "movement_slow", level)
+            .lv_int(caster, &VENOMOUS_GALE_V.movement_slow, level)
             .clamp(-100, 0) as i16;
         let duration = self
-            .ab_ticks(caster, VENOMOUS_GALE_DATA, "duration", level)
+            .lv_ticks(caster, &VENOMOUS_GALE_V.duration, level)
             .max(1);
-        let create_wards = if self.ab_int(caster, VENOMOUS_GALE_DATA, "create_wards", level) > 0 {
-            self.ab_int(
-                caster,
-                VENOMOUS_GALE_DATA,
-                "num_created_wards_tooltip",
-                level,
-            )
-            .clamp(0, 8) as u8
+        let create_wards = if self.lv_int(caster, &VENOMOUS_GALE_V.create_wards, level) > 0 {
+            self.lv_int(caster, &VENOMOUS_GALE_V.num_created_wards_tooltip, level)
+                .clamp(0, 8) as u8
         } else {
             0
         };
@@ -110,21 +105,19 @@ impl World {
         if !self.resolve_unit_spell_target(caster, on, Ab::SNAKEBITE, reflecting) {
             return true;
         }
-        let base_dmg = self.ab_int(caster, SNAKEBITE_DATA, "base_damage", level);
+        let base_dmg = self.lv_int(caster, &SNAKEBITE_V.base_damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         if base_dmg > 0 {
             self.push_spell_hit(Some(caster), Ab::SNAKEBITE, on, base_dmg, Dk::Magical, amp);
         }
-        let dur = self
-            .ab_ticks(caster, SNAKEBITE_DATA, "duration", level)
-            .max(1);
+        let dur = self.lv_ticks(caster, &SNAKEBITE_V.duration, level).max(1);
         let interval = self
-            .ab_ticks(caster, SNAKEBITE_DATA, "damage_interval", level)
+            .lv_ticks(caster, &SNAKEBITE_V.damage_interval, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let dps = self.ab_int(caster, SNAKEBITE_DATA, "tick_damage", level);
+        let dps = self.lv_int(caster, &SNAKEBITE_V.tick_damage, level);
         let beat_dmg = (i64::from(dps) * i64::from(interval) / i64::from(rules::TICKS_PER_SECOND))
             .max(0) as i32;
-        let undispellable = self.ab_int(caster, SNAKEBITE_DATA, "undispellable", level) > 0;
+        let undispellable = self.lv_int(caster, &SNAKEBITE_V.undispellable, level) > 0;
         let dispel = if undispellable {
             CoreDispel::No
         } else {
@@ -165,9 +158,7 @@ impl World {
         else {
             return false;
         };
-        let dur = self
-            .ab_ticks(caster, PLAGUE_WARD_DATA, "duration", level)
-            .max(1);
+        let dur = self.lv_ticks(caster, &PLAGUE_WARD_V.duration, level).max(1);
         self.spawn_plague_ward(caster, clamp_to_map(to), level, dur);
         true
     }
@@ -180,16 +171,16 @@ impl World {
         duration_ticks: u32,
     ) -> Entity {
         let max_hp = self
-            .ab_int(owner, PLAGUE_WARD_DATA, "ward_max_health", level)
+            .lv_int(owner, &PLAGUE_WARD_V.ward_max_health, level)
             .max(1);
         let dmg = self
-            .ab_int(owner, PLAGUE_WARD_DATA, "ward_base_damage", level)
+            .lv_int(owner, &PLAGUE_WARD_V.ward_base_damage, level)
             .max(1);
         let gold_min = self
-            .ab_int(owner, PLAGUE_WARD_DATA, "ward_gold_bounty_min", level)
+            .lv_int(owner, &PLAGUE_WARD_V.ward_gold_bounty_min, level)
             .max(0);
         let gold_max = self
-            .ab_int(owner, PLAGUE_WARD_DATA, "ward_gold_bounty_max", level)
+            .lv_int(owner, &PLAGUE_WARD_V.ward_gold_bounty_max, level)
             .max(gold_min);
 
         let ward = self.spawn_timed_summon(
@@ -220,7 +211,7 @@ impl World {
                 xp: PLAGUE_WARD_UNIT.bounty_xp,
             },
         );
-        let magic_immune = self.ab_int(owner, PLAGUE_WARD_DATA, "magic_immune", level) > 0;
+        let magic_immune = self.lv_int(owner, &PLAGUE_WARD_V.magic_immune, level) > 0;
         let flags = if magic_immune {
             ModFlags::DEBUFF_IMMUNE
         } else {
@@ -272,19 +263,17 @@ impl World {
             return;
         }
         let potency = if from_ward {
-            self.ab_int(owner, PLAGUE_WARD_DATA, "poison_sting_potency", 0)
+            self.lv_int(owner, &PLAGUE_WARD_V.poison_sting_potency, 0)
                 .clamp(0, 100)
         } else {
             100
         };
-        let dur = self
-            .ab_ticks(owner, POISON_STING_DATA, "duration", 0)
-            .max(1);
-        let raw_dps = self.ab_int(owner, POISON_STING_DATA, "damage", 0);
+        let dur = self.lv_ticks(owner, &POISON_STING_V.duration, 0).max(1);
+        let raw_dps = self.lv_int(owner, &POISON_STING_V.damage, 0);
         let dps = (i64::from(raw_dps) * i64::from(potency) / 100) as i32;
-        let raw_slow = self.ab_int(owner, POISON_STING_DATA, "movement_speed", 0);
+        let raw_slow = self.lv_int(owner, &POISON_STING_V.movement_speed, 0);
         let slow = ((i64::from(raw_slow) * i64::from(potency) / 100).clamp(0, 100)) as i16;
-        let raw_regen = self.ab_int(owner, POISON_STING_DATA, "hp_regen_reduction", 0);
+        let raw_regen = self.lv_int(owner, &POISON_STING_V.hp_regen_reduction, 0);
         let regen_cut = ((i64::from(raw_regen) * i64::from(potency) / 100).clamp(0, 100)) as i16;
 
         let effect = if from_ward {
@@ -337,9 +326,9 @@ impl World {
             return false;
         };
         let speed = self
-            .ab_int(caster, NOXIOUS_PLAGUE_DATA, "projectile_speed", level)
+            .lv_int(caster, &NOXIOUS_PLAGUE_V.projectile_speed, level)
             .max(1);
-        let impact_dmg = self.ab_int(caster, NOXIOUS_PLAGUE_DATA, "impact_damage", level);
+        let impact_dmg = self.lv_int(caster, &NOXIOUS_PLAGUE_V.impact_damage, level);
         self.spawn_spell_projectile(
             caster,
             uc.target,
@@ -376,7 +365,7 @@ impl World {
             }
             _ => usize::from(self.carried_level(caster, Ab::NOXIOUS_PLAGUE).max(1) - 1),
         };
-        let impact_dmg = self.ab_int(caster, NOXIOUS_PLAGUE_DATA, "impact_damage", lvl);
+        let impact_dmg = self.lv_int(caster, &NOXIOUS_PLAGUE_V.impact_damage, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         if impact_dmg > 0 {
             self.push_spell_hit(
@@ -389,26 +378,26 @@ impl World {
             );
         }
         let dur = self
-            .ab_ticks(caster, NOXIOUS_PLAGUE_DATA, "debuff_duration", lvl)
+            .lv_ticks(caster, &NOXIOUS_PLAGUE_V.debuff_duration, lvl)
             .max(1);
         let dps_pct = self
-            .ab_int(caster, NOXIOUS_PLAGUE_DATA, "damage_per_second", lvl)
+            .lv_int(caster, &NOXIOUS_PLAGUE_V.damage_per_second, lvl)
             .clamp(0, 100) as u8;
         let tick_interval = self
-            .ab_ticks(caster, NOXIOUS_PLAGUE_DATA, "damage_tick_rate", lvl)
+            .lv_ticks(caster, &NOXIOUS_PLAGUE_V.damage_tick_rate, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let radius = self.ab_int(caster, NOXIOUS_PLAGUE_DATA, "debuff_radius", lvl);
+        let radius = self.lv_int(caster, &NOXIOUS_PLAGUE_V.debuff_radius, lvl);
         let slow_pct = self
-            .ab_int(caster, NOXIOUS_PLAGUE_DATA, "movement_slow", lvl)
+            .lv_int(caster, &NOXIOUS_PLAGUE_V.movement_slow, lvl)
             .clamp(0, 100) as i16;
         let mres_reduce = self
-            .ab_int(caster, NOXIOUS_PLAGUE_DATA, "mres_reduce", lvl)
+            .lv_int(caster, &NOXIOUS_PLAGUE_V.mres_reduce, lvl)
             .clamp(0, 100) as i16;
         let spread_count = self
-            .ab_int(caster, NOXIOUS_PLAGUE_DATA, "spread_count", lvl)
+            .lv_int(caster, &NOXIOUS_PLAGUE_V.spread_count, lvl)
             .clamp(0, 8) as u8;
         let reduce_pct = self
-            .ab_int(caster, NOXIOUS_PLAGUE_DATA, "impact_damage_reduce", lvl)
+            .lv_int(caster, &NOXIOUS_PLAGUE_V.impact_damage_reduce, lvl)
             .clamp(0, 100);
         let spread_impact_damage =
             (i64::from(impact_dmg) * i64::from(100 - reduce_pct) / 100).max(0) as i32;
@@ -618,7 +607,7 @@ impl World {
                     let ward_lvl =
                         usize::from(self.carried_level(wave.owner, Ab::PLAGUE_WARD).max(1) - 1);
                     let ward_dur = self
-                        .ab_ticks(wave.owner, PLAGUE_WARD_DATA, "duration", ward_lvl)
+                        .lv_ticks(wave.owner, &PLAGUE_WARD_V.duration, ward_lvl)
                         .max(1);
                     for i in 0..wave.create_wards {
                         let brads = ((u32::from(i)) * 65_536 / u32::from(wave.create_wards)) as u16;

@@ -10,6 +10,7 @@ use super::hero_harness::{
     stats_of,
 };
 use crate::game::{Dispel, DispelPower, Entity, InstantAttackSpec, Modifier, World, wire_id};
+use bota_core::heroes::wraith_king::data::SKELETON_KING_HELLFIRE_BLAST_V as HELLFIRE_BLAST_V;
 
 fn wk_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::WRAITH_KING, enemy_offset)
@@ -117,21 +118,13 @@ fn wraithfire_blast_projectile_stun_dot_slow_skeleton_focus_and_talents() {
     learn_slot(&mut f.world, f.hero, 0);
     learn_slot(&mut f.world, f.hero, 3);
     assert_eq!(
-        f.world.ab_ticks(
-            f.hero,
-            bota_core::heroes::wraith_king::HELLFIRE_BLAST_DATA,
-            "blast_dot_duration",
-            3,
-        ),
+        f.world
+            .lv_ticks(f.hero, &HELLFIRE_BLAST_V.blast_dot_duration, 3),
         120
     );
     assert_eq!(
-        f.world.ab_ticks(
-            f.hero,
-            bota_core::heroes::wraith_king::HELLFIRE_BLAST_DATA,
-            "blast_stun_duration",
-            3,
-        ),
+        f.world
+            .lv_ticks(f.hero, &HELLFIRE_BLAST_V.blast_stun_duration, 3),
         66
     );
 

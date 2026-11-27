@@ -2,10 +2,7 @@
 //! Splinter Blast, Cold Embrace (including Shard damage buff), Eldwurm's Edda (innate),
 //! and Winter's Curse.
 
-use bota_core::heroes::winter_wyvern::data::{
-    WINTER_WYVERN_ARCTIC_BURN, WINTER_WYVERN_COLD_EMBRACE, WINTER_WYVERN_ELDWURMS_EDDA,
-    WINTER_WYVERN_SPLINTER_BLAST, WINTER_WYVERN_WINTERS_CURSE,
-};
+use bota_core::heroes::winter_wyvern::data::WINTER_WYVERN_SPLINTER_BLAST;
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, isqrt64, per_tick, rules};
 use bota_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId, RejectReason, Target, Team, UnitKind,
@@ -14,6 +11,10 @@ use bota_proto::{
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, ItemStack, Modifier, RemovalReason, TrackingPayload, TrackingProjectile, World,
+};
+use bota_core::heroes::winter_wyvern::data::{
+    WINTER_WYVERN_ARCTIC_BURN_V, WINTER_WYVERN_COLD_EMBRACE_V, WINTER_WYVERN_ELDWURMS_EDDA_V,
+    WINTER_WYVERN_SPLINTER_BLAST_V, WINTER_WYVERN_WINTERS_CURSE_V,
 };
 
 pub const MAX_ARCTIC_BURN_HITS: usize = 64;
@@ -66,7 +67,7 @@ impl World {
             return None;
         }
         let idx = lvl.min(4);
-        let data = &WINTER_WYVERN_ARCTIC_BURN;
+        let data = &WINTER_WYVERN_ARCTIC_BURN_V;
         let scepter = self.has_scepter(caster);
 
         if scepter && self.is_arctic_burn_active(caster) {
@@ -77,16 +78,16 @@ impl World {
         self.winter_wyvern
             .arctic_burn_hits
             .retain(|&(c, _)| c != caster);
-        let range_bonus = self.ab_int(caster, data, "attack_range_bonus", idx) as i16;
+        let range_bonus = self.lv_int(caster, &data.attack_range_bonus, idx) as i16;
         let ms_pct = if scepter {
-            self.ab_int(caster, data, "movement_scepter", idx) as i16
+            self.lv_int(caster, &data.movement_scepter, idx) as i16
         } else {
             0
         };
         let dur = if scepter {
             None
         } else {
-            Some(self.ab_ticks(caster, data, "duration", idx).max(1))
+            Some(self.lv_ticks(caster, &data.duration, idx).max(1))
         };
         self.apply_ability_mod(
             caster,
@@ -125,10 +126,9 @@ impl World {
             .retain(|&(c, _)| c != caster);
         self.refresh_stats_of(caster);
         if let Some(pos) = self.pos(caster) {
-            let r = self.ab_aoe(
+            let r = self.lv_aoe(
                 caster,
-                &WINTER_WYVERN_ARCTIC_BURN,
-                "tree_destruction_radius",
+                &WINTER_WYVERN_ARCTIC_BURN_V.tree_destruction_radius,
                 0,
             );
             if r > 0 {
@@ -164,11 +164,11 @@ impl World {
 
         let lvl = self.carried_level(by, AbilityId::ARCTIC_BURN).max(1);
         let idx = usize::from(lvl - 1).min(4);
-        let data = &WINTER_WYVERN_ARCTIC_BURN;
-        let pct_dmg = self.ab_int(by, data, "percent_damage", idx);
-        let tick_rate = self.ab_ticks(by, data, "tick_rate", idx).max(1) as u16;
-        let slow = self.ab_int(by, data, "move_slow", idx) as i16;
-        let dur = self.ab_ticks(by, data, "damage_duration", idx).max(1);
+        let data = &WINTER_WYVERN_ARCTIC_BURN_V;
+        let pct_dmg = self.lv_int(by, &data.percent_damage, idx);
+        let tick_rate = self.lv_ticks(by, &data.tick_rate, idx).max(1) as u16;
+        let slow = self.lv_int(by, &data.move_slow, idx) as i16;
+        let dur = self.lv_ticks(by, &data.damage_duration, idx).max(1);
 
         // Attach unconditionally: `modifier_suppressed_by_immunity` keeps slow dormant under BKB
         // while Magical periodic ticks still deal BKB-mitigated damage.
@@ -266,8 +266,9 @@ impl World {
         ) {
             return false;
         }
-        let base_speed = self.ab_int(caster, data, "projectile_speed", idx).max(1);
-        let max_time = self.ab_int(caster, data, "projectile_max_time", idx).max(1);
+        let values = &WINTER_WYVERN_SPLINTER_BLAST_V;
+        let base_speed = self.lv_int(caster, &values.projectile_speed, idx).max(1);
+        let max_time = self.lv_int(caster, &values.projectile_max_time, idx).max(1);
         let (Some(from), Some(to), Some(&source_team)) =
             (self.pos(caster), self.pos(on), self.team.get(caster))
         else {
@@ -388,14 +389,14 @@ impl World {
             return;
         }
         let idx = usize::from(level.saturating_sub(1));
-        let data = &WINTER_WYVERN_SPLINTER_BLAST;
-        let split_r = self.ab_int(caster, data, "split_radius", idx);
-        let damage = self.ab_int(caster, data, "damage", idx).max(1);
-        let slow = self.ab_int(caster, data, "bonus_movespeed", idx) as i16;
-        let slow_dur = self.ab_ticks(caster, data, "slow_duration", idx);
-        let stun_ticks = self.ab_ticks(caster, data, "stun_duration", idx) as u16;
+        let data = &WINTER_WYVERN_SPLINTER_BLAST_V;
+        let split_r = self.lv_int(caster, &data.split_radius, idx);
+        let damage = self.lv_int(caster, &data.damage, idx).max(1);
+        let slow = self.lv_int(caster, &data.bonus_movespeed, idx) as i16;
+        let slow_dur = self.lv_ticks(caster, &data.slow_duration, idx);
+        let stun_ticks = self.lv_ticks(caster, &data.stun_duration, idx) as u16;
         let sec_speed = self
-            .ab_int(caster, data, "secondary_projectile_speed", idx)
+            .lv_int(caster, &data.secondary_projectile_speed, idx)
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let slow_mod = Some(ModifierKind::StatMod {
@@ -449,11 +450,11 @@ impl World {
         let Some(on) = self.cold_embrace_target(caster, lvl, target) else {
             return false;
         };
-        let data = &WINTER_WYVERN_COLD_EMBRACE;
-        let dur = self.ab_ticks(caster, data, "duration", lvl).max(1);
-        let interval = self.ab_ticks(caster, data, "tick_interval", lvl).max(1) as u16;
-        let heal_add = self.ab_int(caster, data, "heal_additive", lvl);
-        let heal_pct_milli = self.ab_val(caster, data, "heal_percentage", lvl).0;
+        let data = &WINTER_WYVERN_COLD_EMBRACE_V;
+        let dur = self.lv_ticks(caster, &data.duration, lvl).max(1);
+        let interval = self.lv_ticks(caster, &data.tick_interval, lvl).max(1) as u16;
+        let heal_add = self.lv_int(caster, &data.heal_additive, lvl);
+        let heal_pct_milli = self.lv(caster, &data.heal_percentage, lvl).0;
         let max_hp = self.stats.get(on).map_or(0, |s| s.max_hp.to_int());
         let heal_per_sec = heal_add + (max_hp * heal_pct_milli / 100_000);
         let heal_per_beat = (i64::from(heal_per_sec) * i64::from(interval)
@@ -528,9 +529,9 @@ impl World {
         let Some(caster) = removed.source.filter(|&c| self.entities.contains(c)) else {
             return;
         };
-        let data = &WINTER_WYVERN_COLD_EMBRACE;
-        let dmg_pct = self.ab_int(caster, data, "damage_buff_pct", 0);
-        let dur = self.ab_ticks(caster, data, "damage_buff_duration", 0);
+        let data = &WINTER_WYVERN_COLD_EMBRACE_V;
+        let dmg_pct = self.lv_int(caster, &data.damage_buff_pct, 0);
+        let dur = self.lv_ticks(caster, &data.damage_buff_duration, 0);
         if dmg_pct > 0 && dur > 0 {
             self.apply_ability_mod(
                 unit,
@@ -574,7 +575,7 @@ impl World {
         }
         let idx = lvl.min(2);
         let base_ms = self
-            .ab_val(caster, &WINTER_WYVERN_WINTERS_CURSE, "duration", idx)
+            .lv(caster, &WINTER_WYVERN_WINTERS_CURSE_V.duration, idx)
             .0;
         let dur_ticks = bota_core::Dec(base_ms).secs().ticks().max(1);
         let durations = &mut self.winter_wyvern.curse_durations;
@@ -620,10 +621,10 @@ impl World {
         else {
             return;
         };
-        let data = &WINTER_WYVERN_WINTERS_CURSE;
-        let radius = self.ab_int(caster, data, "radius", idx);
+        let data = &WINTER_WYVERN_WINTERS_CURSE_V;
+        let radius = self.lv_int(caster, &data.radius, idx);
         let wide_r = self.widened_of(caster, radius);
-        let bonus_as = self.ab_int(caster, data, "bonus_attack_speed", idx) as i16;
+        let bonus_as = self.lv_int(caster, &data.bonus_attack_speed, idx) as i16;
 
         let allies: Vec<Entity> =
             self.entities
@@ -686,10 +687,10 @@ impl World {
         idx: usize,
         allies: &[Entity],
     ) {
-        let data = &WINTER_WYVERN_WINTERS_CURSE;
-        let limit = self.ab_val(caster, data, "max_duration", idx).0;
-        let hero_bonus = self.ab_val(caster, data, "bonus_duration_per_hero", idx).0;
-        let creep_bonus = self.ab_val(caster, data, "bonus_duration_per_creep", idx).0;
+        let data = &WINTER_WYVERN_WINTERS_CURSE_V;
+        let limit = self.lv(caster, &data.max_duration, idx).0;
+        let hero_bonus = self.lv(caster, &data.bonus_duration_per_hero, idx).0;
+        let creep_bonus = self.lv(caster, &data.bonus_duration_per_creep, idx).0;
         let debuff_amp = self
             .stats
             .get(caster)
@@ -777,7 +778,7 @@ impl World {
                 self.end_arctic_burn(u);
                 continue;
             }
-            let drain_ps = self.ab_int(u, &WINTER_WYVERN_ARCTIC_BURN, "mana_cost_scepter", 0);
+            let drain_ps = self.lv_int(u, &WINTER_WYVERN_ARCTIC_BURN_V.mana_cost_scepter, 0);
             if drain_ps > 0 {
                 let step = per_tick(Fixed::from_int(drain_ps));
                 let empty = self.mana.get_mut(u).is_none_or(|m| {
@@ -822,10 +823,7 @@ impl World {
     }
 
     fn tick_edda_delivery(&mut self) {
-        let edda_secs = WINTER_WYVERN_ELDWURMS_EDDA
-            .value("tooltip_seconds")
-            .first()
-            .int();
+        let edda_secs = WINTER_WYVERN_ELDWURMS_EDDA_V.tooltip_seconds.first().int();
         let edda_tick = self
             .schedule()
             .horn
@@ -906,7 +904,7 @@ impl World {
         let levels = i32::from(self.level.get(hero).map_or(1, |level| level.0.max(1)) - 1);
         let base_int = definition.0.attributes.intelligence
             + definition.0.per_level.attributes.intelligence * Fixed::from_int(levels);
-        let pct = self.ab_int(hero, &WINTER_WYVERN_ELDWURMS_EDDA, "tooltip_int_pct", 0);
+        let pct = self.lv_int(hero, &WINTER_WYVERN_ELDWURMS_EDDA_V.tooltip_int_pct, 0);
         let bonus_int = (base_int * Fixed::from_ratio(pct, 100)).to_int() as i16;
         let Some(book) = self.abilities.get_mut(hero) else {
             return;

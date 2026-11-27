@@ -1,10 +1,6 @@
 //! Lina (`npc_dota_hero_lina`) abilities: Dragon Slave, Light Strike Array, Fiery Soul,
 //! Flame Cloak (Scepter), Slow Burn (innate), and Laguna Blade (with Shard Supercharged).
 
-use bota_core::heroes::lina::{
-    DRAGON_SLAVE_DATA, FIERY_SOUL_DATA, FLAME_CLOAK_DATA, LAGUNA_BLADE_DATA,
-    LIGHT_STRIKE_ARRAY_DATA, SLOW_BURN_DATA,
-};
 use bota_core::rules;
 use bota_core::{Control, Dispel, ModFlags, ModifierKind, StatDelta};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
@@ -12,6 +8,11 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2
 use crate::engine::Entity;
 use crate::game::{
     Hit, Landed, LinearWave, MAX_PENDING_LAGUNA, MAX_PENDING_LSA, PendingLaguna, PendingLsa, World,
+};
+use bota_core::heroes::lina::data::{
+    LINA_DRAGON_SLAVE_V as DRAGON_SLAVE_V, LINA_FIERY_SOUL_V as FIERY_SOUL_V,
+    LINA_FLAME_CLOAK_V as FLAME_CLOAK_V, LINA_LAGUNA_BLADE_V as LAGUNA_BLADE_V,
+    LINA_LIGHT_STRIKE_ARRAY_V as LIGHT_STRIKE_ARRAY_V, LINA_SLOW_BURN_V as SLOW_BURN_V,
 };
 
 /// Maximum concurrent independent Slow Burn periodic debuffs per target (bounded DoS cap).
@@ -30,16 +31,11 @@ impl World {
         else {
             return false;
         };
-        let damage = self.ab_int(caster, DRAGON_SLAVE_DATA, "dragon_slave_damage", level);
-        let speed = self.ab_int(caster, DRAGON_SLAVE_DATA, "dragon_slave_speed", level);
-        let start_r = self.ab_int(
-            caster,
-            DRAGON_SLAVE_DATA,
-            "dragon_slave_width_initial",
-            level,
-        );
-        let end_r = self.ab_int(caster, DRAGON_SLAVE_DATA, "dragon_slave_width_end", level);
-        let distance = self.ab_int(caster, DRAGON_SLAVE_DATA, "dragon_slave_distance", level);
+        let damage = self.lv_int(caster, &DRAGON_SLAVE_V.dragon_slave_damage, level);
+        let speed = self.lv_int(caster, &DRAGON_SLAVE_V.dragon_slave_speed, level);
+        let start_r = self.lv_int(caster, &DRAGON_SLAVE_V.dragon_slave_width_initial, level);
+        let end_r = self.lv_int(caster, &DRAGON_SLAVE_V.dragon_slave_width_end, level);
+        let distance = self.lv_int(caster, &DRAGON_SLAVE_V.dragon_slave_distance, level);
         let dir = Vec2 {
             x: to.x - from.x,
             y: to.y - from.y,
@@ -98,30 +94,22 @@ impl World {
         else {
             return false;
         };
-        let radius = self.ab_int(
-            caster,
-            LIGHT_STRIKE_ARRAY_DATA,
-            "light_strike_array_aoe",
-            level,
-        );
+        let radius = self.lv_int(caster, &LIGHT_STRIKE_ARRAY_V.light_strike_array_aoe, level);
         let delay = self
-            .ab_ticks(
+            .lv_ticks(
                 caster,
-                LIGHT_STRIKE_ARRAY_DATA,
-                "light_strike_array_delay_time",
+                &LIGHT_STRIKE_ARRAY_V.light_strike_array_delay_time,
                 level,
             )
             .max(1);
-        let stun_ticks = self.ab_ticks(
+        let stun_ticks = self.lv_ticks(
             caster,
-            LIGHT_STRIKE_ARRAY_DATA,
-            "light_strike_array_stun_duration",
+            &LIGHT_STRIKE_ARRAY_V.light_strike_array_stun_duration,
             level,
         );
-        let damage = self.ab_int(
+        let damage = self.lv_int(
             caster,
-            LIGHT_STRIKE_ARRAY_DATA,
-            "light_strike_array_damage",
+            &LIGHT_STRIKE_ARRAY_V.light_strike_array_damage,
             level,
         );
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
@@ -148,9 +136,9 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let duration = self.ab_ticks(caster, FLAME_CLOAK_DATA, "flame_cloak_duration", 0);
-        let mr = self.ab_int(caster, FLAME_CLOAK_DATA, "magic_resistance", 0);
-        let spell_amp = self.ab_int(caster, FLAME_CLOAK_DATA, "spell_amp", 0);
+        let duration = self.lv_ticks(caster, &FLAME_CLOAK_V.flame_cloak_duration, 0);
+        let mr = self.lv_int(caster, &FLAME_CLOAK_V.magic_resistance, 0);
+        let spell_amp = self.lv_int(caster, &FLAME_CLOAK_V.spell_amp, 0);
         self.apply_ability_mod(
             caster,
             ModifierKind::StatMod {
@@ -190,9 +178,9 @@ impl World {
             return false;
         };
         let on = uc.target;
-        let damage = self.ab_int(caster, LAGUNA_BLADE_DATA, "damage", level);
+        let damage = self.lv_int(caster, &LAGUNA_BLADE_V.damage, level);
         let delay = self
-            .ab_ticks(caster, LAGUNA_BLADE_DATA, "damage_delay", level)
+            .lv_ticks(caster, &LAGUNA_BLADE_V.damage_delay, level)
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         self.apply_ability_mod(
@@ -219,8 +207,8 @@ impl World {
             damage_amp_bp: amp,
             fire_tick: self.tick.saturating_add(delay),
         });
-        let sc_dur = self.ab_ticks(caster, LAGUNA_BLADE_DATA, "supercharge_duration", level);
-        let sc_stacks = self.ab_int(caster, LAGUNA_BLADE_DATA, "supercharge_stacks", level);
+        let sc_dur = self.lv_ticks(caster, &LAGUNA_BLADE_V.supercharge_duration, level);
+        let sc_stacks = self.lv_int(caster, &LAGUNA_BLADE_V.supercharge_stacks, level);
         if sc_dur > 0 && sc_stacks > 0 {
             self.apply_ability_mod(
                 caster,
@@ -245,7 +233,7 @@ impl World {
     fn fiery_soul_base_cap(&self, caster: Entity) -> u16 {
         let lvl = self.carried_level(caster, AbilityId::FIERY_SOUL);
         let idx = usize::from(lvl.max(1) - 1);
-        self.ab_int(caster, FIERY_SOUL_DATA, "fiery_soul_max_stacks", idx)
+        self.lv_int(caster, &FIERY_SOUL_V.fiery_soul_max_stacks, idx)
             .max(1) as u16
     }
 
@@ -254,7 +242,7 @@ impl World {
         let mut cap = self.fiery_soul_base_cap(caster);
         if self.has_effect(caster, EffectId::LINA_SUPER_CHARGED) {
             let sc = self
-                .ab_int(caster, LAGUNA_BLADE_DATA, "supercharge_stacks", 0)
+                .lv_int(caster, &LAGUNA_BLADE_V.supercharge_stacks, 0)
                 .max(1) as u16;
             cap = cap.max(sc);
         }
@@ -272,7 +260,7 @@ impl World {
             return;
         }
         let idx = usize::from(lvl - 1);
-        let dur = self.ab_ticks(caster, FIERY_SOUL_DATA, "fiery_soul_stack_duration", idx);
+        let dur = self.lv_ticks(caster, &FIERY_SOUL_V.fiery_soul_stack_duration, idx);
         let cap = self.fiery_soul_max_stacks(caster);
         self.add_modifier_stacks(
             caster,
@@ -436,9 +424,9 @@ impl World {
                 self.grant_fiery_soul_stacks(by, 1);
             }
             if self.carried_level(by, AbilityId::SLOW_BURN) > 0 && self.alive(blow.target) {
-                let burn_pct = self.ab_int(by, SLOW_BURN_DATA, "burn_damage_pct", 0);
-                let burn_secs = self.ab_int(by, SLOW_BURN_DATA, "burn_duration", 0).max(1);
-                let burn_ticks = self.ab_ticks(by, SLOW_BURN_DATA, "burn_duration", 0);
+                let burn_pct = self.lv_int(by, &SLOW_BURN_V.burn_damage_pct, 0);
+                let burn_secs = self.lv_int(by, &SLOW_BURN_V.burn_duration, 0).max(1);
+                let burn_ticks = self.lv_ticks(by, &SLOW_BURN_V.burn_duration, 0);
                 let total_burn = (i64::from(blow.dealt) * i64::from(burn_pct) / 100) as i32;
                 let per_tick = (total_burn / burn_secs).max(1);
                 if let Some(mods) = self.modifiers.get_mut(blow.target) {

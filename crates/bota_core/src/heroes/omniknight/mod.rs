@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff, fleeting};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -21,7 +22,10 @@ pub const OMNIKNIGHT: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_OMNIKNI
 pub const PURIFICATION: AbilityDef =
     ability_from_data(AbilityId::PURIFICATION, &data::OMNIKNIGHT_PURIFICATION);
 
-pub const REPEL: AbilityDef = ability_from_data(AbilityId::REPEL, &data::OMNIKNIGHT_MARTYR);
+pub const REPEL: AbilityDef = ability_from_data(AbilityId::REPEL, &data::OMNIKNIGHT_MARTYR)
+    .with_cast_range(CastRange::Value(
+        &data::OMNIKNIGHT_MARTYR_V.ability_cast_range,
+    ));
 
 pub const HAMMER_OF_PURITY: AbilityDef = ability_from_data(
     AbilityId::HAMMER_OF_PURITY,

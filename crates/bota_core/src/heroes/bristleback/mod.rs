@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, Aim, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -24,7 +25,10 @@ pub const VISCOUS_NASAL_GOO: AbilityDef = ability_from_data(
     AbilityId::VISCOUS_NASAL_GOO,
     &data::BRISTLEBACK_VISCOUS_NASAL_GOO,
 )
-.with_block(BlockTiming::Impact);
+.with_block(BlockTiming::Impact)
+.with_cast_range(CastRange::Value(
+    &data::BRISTLEBACK_VISCOUS_NASAL_GOO_V.ability_cast_range,
+));
 
 pub const QUILL_SPRAY: AbilityDef =
     ability_from_data(AbilityId::QUILL_SPRAY, &data::BRISTLEBACK_QUILL_SPRAY);

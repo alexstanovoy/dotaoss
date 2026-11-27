@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff, fleeting};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -23,7 +24,10 @@ pub const MAGIC_MISSILE: AbilityDef = ability_from_data(
     AbilityId::MAGIC_MISSILE,
     &data::VENGEFULSPIRIT_MAGIC_MISSILE,
 )
-.with_block(BlockTiming::Impact);
+.with_block(BlockTiming::Impact)
+.with_cast_range(CastRange::Value(
+    &data::VENGEFULSPIRIT_MAGIC_MISSILE_V.ability_cast_range,
+));
 
 pub const WAVE_OF_TERROR: AbilityDef = AbilityDef {
     range: 0,
@@ -46,7 +50,8 @@ pub const NETHER_SWAP: AbilityDef = AbilityDef {
     ..ability_from_data(AbilityId::NETHER_SWAP, &data::VENGEFULSPIRIT_NETHER_SWAP)
         .with_targets(TargetFilter::of(&[UnitKind::Hero], true))
         .with_block(BlockTiming::Cast)
-};
+}
+.with_cast_range(CastRange::Levels(NETHER_SWAP_DATA.cast_range));
 
 const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::MAGIC_MISSILE,

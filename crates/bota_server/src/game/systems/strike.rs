@@ -15,6 +15,10 @@ use crate::game::{
 
 use super::actions::Swing;
 use super::modifiers::resisted_ticks;
+use bota_core::heroes::juggernaut::data::JUGGERNAUT_BLADE_DANCE_V as BLADE_DANCE_V;
+use bota_core::heroes::legion_commander::data::LEGION_COMMANDER_MOMENT_OF_COURAGE_V;
+use bota_core::heroes::lina::data::LINA_SLOW_BURN_V as SLOW_BURN_V;
+use bota_core::heroes::wraith_king::data::SKELETON_KING_MORTAL_STRIKE_V as MORTAL_STRIKE_V;
 
 /// Parameters for an instant or auxiliary attack routed through [`World::perform_instant_attack`].
 #[derive(Clone, Copy, Debug)]
@@ -920,12 +924,7 @@ impl World {
                 })
             })
         {
-            let mult = self.ab_int(
-                attacker,
-                bota_core::heroes::lina::SLOW_BURN_DATA,
-                "target_crit_multiplier",
-                0,
-            );
+            let mult = self.lv_int(attacker, &SLOW_BURN_V.target_crit_multiplier, 0);
             if mult > 100 && mult > boost.crit_pct {
                 boost.crit_pct = mult;
                 boost.critical = true;
@@ -949,12 +948,8 @@ impl World {
                         .map(|s| s.level)
                 })
             {
-                let mult = self.ab_int(
-                    attacker,
-                    bota_core::heroes::wraith_king::MORTAL_STRIKE_DATA,
-                    "crit_mult",
-                    usize::from(level - 1),
-                );
+                let mult =
+                    self.lv_int(attacker, &MORTAL_STRIKE_V.crit_mult, usize::from(level - 1));
                 if mult > boost.crit_pct {
                     boost.crit_pct = mult;
                 }
@@ -971,10 +966,9 @@ impl World {
                 let moc_lvl =
                     self.carried_level(attacker, bota_proto::AbilityId::MOMENT_OF_COURAGE);
                 if moc_lvl > 0 {
-                    let mult = self.ab_int(
+                    let mult = self.lv_int(
                         attacker,
-                        &bota_core::heroes::legion_commander::data::LEGION_COMMANDER_MOMENT_OF_COURAGE,
-                        "crit_mult",
+                        &LEGION_COMMANDER_MOMENT_OF_COURAGE_V.crit_mult,
                         usize::from(moc_lvl - 1),
                     );
                     if mult > 100 {
@@ -997,18 +991,8 @@ impl World {
                 .map(|(i, s)| (i, s.level))
         }) {
             let lvl = usize::from(level - 1);
-            let chance = self.ab_int(
-                attacker,
-                bota_core::heroes::juggernaut::BLADE_DANCE_DATA,
-                "blade_dance_crit_chance",
-                lvl,
-            );
-            let mult = self.ab_int(
-                attacker,
-                bota_core::heroes::juggernaut::BLADE_DANCE_DATA,
-                "blade_dance_crit_mult",
-                lvl,
-            );
+            let chance = self.lv_int(attacker, &BLADE_DANCE_V.blade_dance_crit_chance, lvl);
+            let mult = self.lv_int(attacker, &BLADE_DANCE_V.blade_dance_crit_mult, lvl);
             let odds = Odds::percent(u8::try_from(chance.clamp(0, 100)).unwrap_or(0));
             let odds = self.fortune_proc_odds(attacker, on, odds);
             let rng = &self.rng;

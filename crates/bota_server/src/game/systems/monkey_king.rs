@@ -2,11 +2,6 @@
 //! Primal Spring (+ Early), Jingu Mastery, Mischief (+ Untransform), Wukong's Command,
 //! and Transfiguration.
 
-use bota_core::heroes::monkey_king::data::{
-    MONKEY_KING_BOUNDLESS_STRIKE, MONKEY_KING_JINGU_MASTERY, MONKEY_KING_MISCHIEF,
-    MONKEY_KING_PRIMAL_SPRING, MONKEY_KING_TRANSFIGURATION, MONKEY_KING_TREE_DANCE,
-    MONKEY_KING_WUKONGS_COMMAND,
-};
 use bota_core::{
     Dispel, ModFlags, ModifierKind, StatDelta, facing_towards, per_tick, point_ahead, point_along,
     rules, segment_distance_squared,
@@ -20,6 +15,11 @@ use crate::game::area_scratch::AreaTargets;
 use crate::game::{
     Candidates, CooldownAdjust, HitEffect, InstantAttackSpec, Landed, Modifier, Push, PushPhase,
     RemovalReason, World,
+};
+use bota_core::heroes::monkey_king::data::{
+    MONKEY_KING_BOUNDLESS_STRIKE_V, MONKEY_KING_JINGU_MASTERY_V, MONKEY_KING_MISCHIEF_V,
+    MONKEY_KING_PRIMAL_SPRING_V, MONKEY_KING_TRANSFIGURATION_V, MONKEY_KING_TREE_DANCE_V,
+    MONKEY_KING_WUKONGS_COMMAND_V,
 };
 
 /// Bounded caps for Monkey King runtime state.
@@ -219,7 +219,7 @@ impl World {
         if !self.is_mischief_active(unit) {
             return false;
         }
-        let radius = self.ab_int(unit, &MONKEY_KING_MISCHIEF, "reveal_radius", 0);
+        let radius = self.lv_int(unit, &MONKEY_KING_MISCHIEF_V.reveal_radius, 0);
         self.pos(unit)
             .is_some_and(|at| !self.enemy_breaks_disguise(side, at, rules::units(radius)))
     }
@@ -308,10 +308,9 @@ impl World {
             }
         }
         if apply_stun && self.alive(unit) {
-            let stun_ticks = self.ab_ticks(
+            let stun_ticks = self.lv_ticks(
                 unit,
-                &MONKEY_KING_TREE_DANCE,
-                "unperched_stunned_duration",
+                &MONKEY_KING_TREE_DANCE_V.unperched_stunned_duration,
                 0,
             );
             self.apply_ability_mod(
@@ -428,14 +427,14 @@ impl World {
             return false;
         };
         let idx = level.min(3);
-        let data = &MONKEY_KING_BOUNDLESS_STRIKE;
-        let range = self.ab_int(caster, data, "strike_cast_range", idx).max(1);
-        let radius = self.ab_aoe(caster, data, "strike_radius", idx).max(1);
+        let data = &MONKEY_KING_BOUNDLESS_STRIKE_V;
+        let range = self.lv_int(caster, &data.strike_cast_range, idx).max(1);
+        let radius = self.lv_aoe(caster, &data.strike_radius, idx).max(1);
         let crit_mult = self
-            .ab_int(caster, data, "strike_crit_mult", idx)
+            .lv_int(caster, &data.strike_crit_mult, idx)
             .clamp(100, 1000) as u16;
-        let flat_dmg = self.ab_int(caster, data, "strike_flat_damage", idx);
-        let stun_ticks = self.ab_ticks(caster, data, "stun_duration", idx).max(1);
+        let flat_dmg = self.lv_int(caster, &data.strike_flat_damage, idx);
+        let stun_ticks = self.lv_ticks(caster, &data.stun_duration, idx).max(1);
 
         let end = if to == from {
             let facing = self
@@ -506,8 +505,8 @@ impl World {
         index: usize,
         mut victims: Vec<Entity>,
     ) {
-        let data = &MONKEY_KING_BOUNDLESS_STRIKE;
-        let scaling = self.ab_int(caster, data, "spring_channel_pct", index) as u16 * 100;
+        let data = &MONKEY_KING_BOUNDLESS_STRIKE_V;
+        let scaling = self.lv_int(caster, &data.spring_channel_pct, index) as u16 * 100;
         let level = self.carried_level(caster, AbilityId::PRIMAL_SPRING).max(1);
         let alt = self.abilities.get(caster).is_some_and(|book| {
             book.slots
@@ -515,7 +514,7 @@ impl World {
                 .any(|held| held.id == AbilityId::BOUNDLESS_STRIKE && held.auto_cast)
         });
         if alt {
-            let duration = self.ab_ticks(caster, data, "duration", index);
+            let duration = self.lv_ticks(caster, &data.duration, index);
             self.push_mk_leap(
                 caster,
                 aim,
@@ -561,7 +560,7 @@ impl World {
         {
             return None;
         }
-        let speed = self.ab_int(caster, &MONKEY_KING_TREE_DANCE, "leap_speed", 0);
+        let speed = self.lv_int(caster, &MONKEY_KING_TREE_DANCE_V.leap_speed, 0);
         let duration = self.mk_leap_duration(caster, tree_at, speed);
         let kind = MkLeapKind::TreeDance {
             tree_at,
@@ -636,7 +635,7 @@ impl World {
         if !self.is_tree_perched(caster) {
             return;
         }
-        let speed = self.ab_int(caster, &MONKEY_KING_TREE_DANCE, "spring_leap_speed", 0);
+        let speed = self.lv_int(caster, &MONKEY_KING_TREE_DANCE_V.spring_leap_speed, 0);
         let duration = self.mk_leap_duration(caster, ch.target_pos, speed);
         self.push_mk_leap(
             caster,
@@ -661,7 +660,7 @@ impl World {
 
     fn primal_spring_victims(&self, caster: Entity, at: Vec2, level: u8) -> AreaTargets {
         let index = usize::from(level.saturating_sub(1)).min(3);
-        let radius = self.ab_int(caster, &MONKEY_KING_PRIMAL_SPRING, "impact_radius", index);
+        let radius = self.lv_int(caster, &MONKEY_KING_PRIMAL_SPRING_V.impact_radius, index);
         self.enemy_area_targets(caster, at, radius, true)
     }
 
@@ -676,13 +675,13 @@ impl World {
             return;
         }
         let idx = usize::from(level.saturating_sub(1)).min(3);
-        let data = &MONKEY_KING_PRIMAL_SPRING;
-        let full_dmg = self.ab_int(caster, data, "impact_damage", idx);
+        let data = &MONKEY_KING_PRIMAL_SPRING_V;
+        let full_dmg = self.lv_int(caster, &data.impact_damage, idx);
         let dmg = ((i64::from(full_dmg) * i64::from(channel_bp)) / 10_000) as i32;
-        let full_slow = self.ab_int(caster, data, "impact_movement_slow", idx);
+        let full_slow = self.lv_int(caster, &data.impact_movement_slow, idx);
         let slow = ((i64::from(full_slow) * i64::from(channel_bp)) / 10_000).clamp(0, 100) as i16;
         let slow_ticks = self
-            .ab_ticks(caster, data, "impact_slow_duration", idx)
+            .lv_ticks(caster, &data.impact_slow_duration, idx)
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
@@ -729,7 +728,7 @@ impl World {
     ) {
         if let Some(factor) = self.attack_lifesteal_factor(by, on, dealt) {
             let ls_pct = self
-                .ab_int(by, &MONKEY_KING_JINGU_MASTERY, "lifesteal", idx)
+                .lv_int(by, &MONKEY_KING_JINGU_MASTERY_V.lifesteal, idx)
                 .max(0);
             let heal_raw =
                 ((i64::from(dealt) * i64::from(ls_pct) * i64::from(factor)) / 10_000) as i32;
@@ -768,9 +767,9 @@ impl World {
     }
 
     fn stack_jingu_counter(&mut self, by: Entity, on: Entity, idx: usize) {
-        let data = &MONKEY_KING_JINGU_MASTERY;
-        let req = self.ab_int(by, data, "required_hits", idx).max(1) as u16;
-        let counter_ticks = self.ab_ticks(by, data, "counter_duration", idx).max(1);
+        let data = &MONKEY_KING_JINGU_MASTERY_V;
+        let req = self.lv_int(by, &data.required_hits, idx).max(1) as u16;
+        let counter_ticks = self.lv_ticks(by, &data.counter_duration, idx).max(1);
         let stacks = self.add_modifier_stacks(
             on,
             Some(by),
@@ -788,10 +787,10 @@ impl World {
         self.remove_modifiers_where(on, RemovalReason::Consumed, |h| {
             h.source == Some(by) && h.kind.effect_id() == EffectId::JINGU_MASTERY_COUNTER
         });
-        let bonus_dmg = self.ab_int(by, data, "bonus_damage", idx) as i16;
-        let charges = self.ab_int(by, data, "charges", idx).max(1);
-        let max_dur = self.ab_ticks(by, data, "max_duration", idx).max(1);
-        let dispel = if self.ab_int(by, data, "buff_is_undispellable", idx) > 0 {
+        let bonus_dmg = self.lv_int(by, &data.bonus_damage, idx) as i16;
+        let charges = self.lv_int(by, &data.charges, idx).max(1);
+        let max_dur = self.lv_ticks(by, &data.max_duration, idx).max(1);
+        let dispel = if self.lv_int(by, &data.buff_is_undispellable, idx) > 0 {
             Dispel::No
         } else {
             Dispel::Basic
@@ -856,9 +855,9 @@ impl World {
             self.end_mischief(caster);
             return true;
         }
-        let data = &MONKEY_KING_MISCHIEF;
-        let ms_pct = self.ab_int(caster, data, "movespeed", 0).clamp(0, 100) as i16;
-        let invul_ticks = self.ab_ticks(caster, data, "invul_duration", 0).max(1);
+        let data = &MONKEY_KING_MISCHIEF_V;
+        let ms_pct = self.lv_int(caster, &data.movespeed, 0).clamp(0, 100) as i16;
+        let invul_ticks = self.lv_ticks(caster, &data.invul_duration, 0).max(1);
         self.disjoint(caster);
         self.apply_ability_mod(
             caster,
@@ -934,10 +933,9 @@ impl World {
             transform.pos = landing;
         }
         self.forget_walk(caster);
-        let duration = self.ab_ticks(
+        let duration = self.lv_ticks(
             caster,
-            &MONKEY_KING_TRANSFIGURATION,
-            "transfiguration_duration",
+            &MONKEY_KING_TRANSFIGURATION_V.transfiguration_duration,
             0,
         );
         self.apply_ability_mod(
@@ -975,14 +973,14 @@ impl World {
         };
         self.end_mischief(caster);
         let idx = level.min(2);
-        let data = &MONKEY_KING_WUKONGS_COMMAND;
-        let r1 = self.ab_aoe(caster, data, "first_radius", idx);
-        let r2 = self.ab_aoe(caster, data, "second_radius", idx);
-        let r3 = self.ab_aoe(caster, data, "third_radius", idx);
-        let n1 = self.ab_int(caster, data, "num_first_soldiers", idx).max(0) as usize;
-        let n2 = self.ab_int(caster, data, "num_second_soldiers", idx).max(0) as usize;
-        let n3 = self.ab_int(caster, data, "num_third_soldiers", idx).max(0) as usize;
-        let dur_ticks = self.ab_ticks(caster, data, "duration", idx).max(1);
+        let data = &MONKEY_KING_WUKONGS_COMMAND_V;
+        let r1 = self.lv_aoe(caster, &data.first_radius, idx);
+        let r2 = self.lv_aoe(caster, &data.second_radius, idx);
+        let r3 = self.lv_aoe(caster, &data.third_radius, idx);
+        let n1 = self.lv_int(caster, &data.num_first_soldiers, idx).max(0) as usize;
+        let n2 = self.lv_int(caster, &data.num_second_soldiers, idx).max(0) as usize;
+        let n3 = self.lv_int(caster, &data.num_third_soldiers, idx).max(0) as usize;
+        let dur_ticks = self.lv_ticks(caster, &data.duration, idx).max(1);
         let outer_radius = if r3 > 0 && n3 > 0 { r3 } else { r2 };
 
         let mut soldiers = Vec::with_capacity((n1 + n2 + n3).min(MAX_WUKONG_SOLDIERS));
@@ -1021,7 +1019,7 @@ impl World {
             soldiers,
         });
         self.sync_wukong_armor_buff(caster, idx, dur_ticks);
-        let initial = self.ab_ticks(caster, &MONKEY_KING_TRANSFIGURATION, "initial_cooldown", 0);
+        let initial = self.lv_ticks(caster, &MONKEY_KING_TRANSFIGURATION_V.initial_cooldown, 0);
         if let Some(book) = self.abilities.get_mut(caster)
             && let Some(held) = book
                 .slots
@@ -1034,7 +1032,7 @@ impl World {
     }
 
     fn sync_wukong_armor_buff(&mut self, caster: Entity, idx: usize, ticks: u32) {
-        let armor = self.ab_int(caster, &MONKEY_KING_WUKONGS_COMMAND, "bonus_armor", idx);
+        let armor = self.lv_int(caster, &MONKEY_KING_WUKONGS_COMMAND_V.bonus_armor, idx);
         self.apply_ability_mod(
             caster,
             ModifierKind::StatMod {
@@ -1067,7 +1065,7 @@ impl World {
                 && !self.is_tree_perched(victim)
                 && self.carried_level(victim, AbilityId::TREE_DANCE) > 0
             {
-                let cd = self.ab_ticks(victim, &MONKEY_KING_TREE_DANCE, "jump_damage_cooldown", 0);
+                let cd = self.lv_ticks(victim, &MONKEY_KING_TREE_DANCE_V.jump_damage_cooldown, 0);
                 if let Some(book) = self.abilities.get_mut(victim)
                     && let Some(slot) = book
                         .slots
@@ -1167,13 +1165,13 @@ impl World {
         if level == 0 {
             return;
         }
-        let data = &MONKEY_KING_JINGU_MASTERY;
+        let data = &MONKEY_KING_JINGU_MASTERY_V;
         let index_level = usize::from(level - 1);
         let is_jingu_target = self.is_hero(on) && !self.wears_illusion(on) && !self.broken(owner);
-        let required = self.ab_int(owner, data, "required_hits", index_level) as u16;
-        let until = self.tick + self.ab_ticks(owner, data, "counter_duration", index_level);
-        let charges = self.ab_int(owner, data, "charges", index_level) as u16;
-        let charged_until = self.tick + self.ab_ticks(owner, data, "max_duration", index_level);
+        let required = self.lv_int(owner, &data.required_hits, index_level) as u16;
+        let until = self.tick + self.lv_ticks(owner, &data.counter_duration, index_level);
+        let charges = self.lv_int(owner, &data.charges, index_level) as u16;
+        let charged_until = self.tick + self.lv_ticks(owner, &data.max_duration, index_level);
         let soldier = &mut self.monkey_king.scepter_soldiers[index];
         if soldier.charges > 0 && soldier.charged_until > self.tick {
             soldier.charges -= 1;
@@ -1313,10 +1311,9 @@ impl World {
             }
             arena.ticks_left -= 1;
             let atk_cd = self
-                .ab_ticks(
+                .lv_ticks(
                     arena.owner,
-                    &MONKEY_KING_WUKONGS_COMMAND,
-                    "attack_speed",
+                    &MONKEY_KING_WUKONGS_COMMAND_V.attack_speed,
                     usize::from(arena.level.saturating_sub(1)).min(2),
                 )
                 .clamp(1, u32::from(u16::MAX)) as u16;
@@ -1393,18 +1390,16 @@ impl World {
             .retain(|t| scepter_owners.iter().any(|(e, _, _, _)| *e == t.owner));
         for (owner, team, pos, idx) in scepter_owners {
             let interval = self
-                .ab_ticks(
+                .lv_ticks(
                     owner,
-                    &MONKEY_KING_WUKONGS_COMMAND,
-                    "scepter_spawn_interval",
+                    &MONKEY_KING_WUKONGS_COMMAND_V.scepter_spawn_interval,
                     idx,
                 )
                 .clamp(1, u32::from(u16::MAX)) as u16;
             let dur = self
-                .ab_ticks(
+                .lv_ticks(
                     owner,
-                    &MONKEY_KING_WUKONGS_COMMAND,
-                    "scepter_spawn_duration",
+                    &MONKEY_KING_WUKONGS_COMMAND_V.scepter_spawn_duration,
                     idx,
                 )
                 .clamp(1, u32::from(u16::MAX)) as u16;
@@ -1459,14 +1454,13 @@ impl World {
                 s.attack_cd -= 1;
             } else {
                 let atk_cd = self
-                    .ab_ticks(s.owner, &MONKEY_KING_WUKONGS_COMMAND, "attack_speed", 0)
+                    .lv_ticks(s.owner, &MONKEY_KING_WUKONGS_COMMAND_V.attack_speed, 0)
                     .clamp(1, u32::from(u16::MAX)) as u16;
                 let jingu = self.carried_level(s.owner, AbilityId::JINGU_MASTERY);
                 let bonus = if jingu > 0 && s.charges > 0 && s.charged_until > self.tick {
-                    self.ab_int(
+                    self.lv_int(
                         s.owner,
-                        &MONKEY_KING_JINGU_MASTERY,
-                        "bonus_damage",
+                        &MONKEY_KING_JINGU_MASTERY_V.bonus_damage,
                         usize::from(jingu - 1),
                     )
                 } else {

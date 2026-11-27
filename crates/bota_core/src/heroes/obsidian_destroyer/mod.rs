@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{debuff, fleeting, gathered};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data,
@@ -22,7 +23,10 @@ pub const ASTRAL_IMPRISONMENT: AbilityDef = ability_from_data(
     AbilityId::ASTRAL_IMPRISONMENT,
     &data::OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT,
 )
-.with_block(BlockTiming::Cast);
+.with_block(BlockTiming::Cast)
+.with_cast_range(CastRange::Value(
+    &data::OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT_V.ability_cast_range,
+));
 
 pub const OBJURGATION: AbilityDef = ability_from_data(
     AbilityId::OBJURGATION,

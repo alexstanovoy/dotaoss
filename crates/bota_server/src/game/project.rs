@@ -9,6 +9,8 @@ use bota_proto::{
 
 use crate::game::{ActionPhase, ActionState, Entity, Seat, Stats, World, item_view, item_views};
 use crate::profile::Phase;
+use bota_core::heroes::bristleback::data::BRISTLEBACK_BRISTLEBACK_V as BRISTLEBACK_V;
+use bota_core::heroes::terrorblade::data::TERRORBLADE_CONJURE_IMAGE_V;
 
 const _: () = assert!(rules::TOWN_PORTAL_SLOT < u32::BITS as usize);
 
@@ -675,11 +677,7 @@ impl World {
     pub(crate) fn shows_as(&self, entity: Entity) -> Entity {
         if self.is_reflection(entity)
             || (self.illusion_from(entity, AbilityId::CONJURE_IMAGE)
-                && bota_core::heroes::terrorblade::data::TERRORBLADE_CONJURE_IMAGE
-                    .value("appear_as_illusion")
-                    .first()
-                    .int()
-                    > 0)
+                && TERRORBLADE_CONJURE_IMAGE_V.appear_as_illusion.first().int() > 0)
         {
             return entity;
         }
@@ -1233,8 +1231,8 @@ fn ability_view(
     let scepter_only_passive =
         held.id == bota_proto::AbilityId::BRISTLEBACK && !upgrades.scepter_blessing;
     let raw_mana = if held.id == bota_proto::AbilityId::BRISTLEBACK && upgrades.scepter_blessing {
-        bota_core::heroes::bristleback::BRISTLEBACK_DATA
-            .value("activation_manacost")
+        BRISTLEBACK_V
+            .activation_manacost
             .at(usize::from(held.level.max(1) - 1))
             .int()
     } else {

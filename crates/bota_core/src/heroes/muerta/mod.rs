@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff, gathered};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data,
@@ -13,7 +14,10 @@ use crate::{
 pub const MUERTA: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_MUERTA, 350);
 
 pub const DEAD_SHOT: AbilityDef = ability_from_data(AbilityId::DEAD_SHOT, &data::MUERTA_DEAD_SHOT)
-    .with_block(BlockTiming::Impact);
+    .with_block(BlockTiming::Impact)
+    .with_cast_range(CastRange::Value(
+        &data::MUERTA_DEAD_SHOT_V.ability_cast_range,
+    ));
 
 pub const THE_CALLING: AbilityDef =
     ability_from_data(AbilityId::THE_CALLING, &data::MUERTA_THE_CALLING);

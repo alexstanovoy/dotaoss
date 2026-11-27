@@ -1,10 +1,7 @@
 //! Shadow Shaman (`npc_dota_hero_shadow_shaman`) abilities: Ether Shock, Hex (Voodoo),
 //! Shackles, Fowl Play (innate), Urnaconda (Shard), and Mass Serpent Ward.
 
-use bota_core::heroes::shadow_shaman::{
-    ETHER_SHOCK_DATA, FOWL_PLAY_DATA, MASS_SERPENT_WARD_DATA, SERPENT_WARD_UNIT, SHACKLES_DATA,
-    URNACONDA_DATA, VOODOO_DATA,
-};
+use bota_core::heroes::shadow_shaman::SERPENT_WARD_UNIT;
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, move_towards, per_tick,
     point_ahead, rules,
@@ -17,6 +14,12 @@ use crate::engine::Entity;
 use crate::game::{
     Dispel, DispelPower, Landed, MAX_SERPENT_WARDS_PER_OWNER, MAX_SHACKLES, MAX_URNACONDAS, Prefer,
     RemovalReason, ShacklesLink, StatBonus, UrnacondaFlight, World,
+};
+use bota_core::heroes::shadow_shaman::data::{
+    SHADOW_SHAMAN_ETHER_SHOCK_V as ETHER_SHOCK_V, SHADOW_SHAMAN_FOWL_PLAY_V as FOWL_PLAY_V,
+    SHADOW_SHAMAN_MASS_SERPENT_WARD_V as MASS_SERPENT_WARD_V,
+    SHADOW_SHAMAN_SHACKLES_V as SHACKLES_V, SHADOW_SHAMAN_URNACONDA_V as URNACONDA_V,
+    SHADOW_SHAMAN_VOODOO_V as VOODOO_V,
 };
 
 impl World {
@@ -49,23 +52,21 @@ impl World {
         ) else {
             return;
         };
-        let raw_dmg = self.ab_int(caster, ETHER_SHOCK_DATA, "damage", level);
+        let raw_dmg = self.lv_int(caster, &ETHER_SHOCK_V.damage, level);
         let dmg = (i64::from(raw_dmg) * i64::from(pct) / 100).max(0) as i32;
         if dmg <= 0 {
             return;
         }
-        let max_targets = self
-            .ab_int(caster, ETHER_SHOCK_DATA, "targets", level)
-            .max(1) as usize;
+        let max_targets = self.lv_int(caster, &ETHER_SHOCK_V.targets, level).max(1) as usize;
         let start_r = self.widened_of(
             caster,
-            self.ab_int(caster, ETHER_SHOCK_DATA, "start_radius", level),
+            self.lv_int(caster, &ETHER_SHOCK_V.start_radius, level),
         );
         let end_r = self.widened_of(
             caster,
-            self.ab_int(caster, ETHER_SHOCK_DATA, "end_radius", level),
+            self.lv_int(caster, &ETHER_SHOCK_V.end_radius, level),
         );
-        let end_dist = rules::units(self.ab_int(caster, ETHER_SHOCK_DATA, "end_distance", level));
+        let end_dist = rules::units(self.lv_int(caster, &ETHER_SHOCK_V.end_distance, level));
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         self.push_spell_hit(
@@ -140,8 +141,8 @@ impl World {
         else {
             return false;
         };
-        let ms = self.ab_int(caster, VOODOO_DATA, "movespeed", level);
-        let dur = self.ab_ticks(caster, VOODOO_DATA, "duration", level);
+        let ms = self.lv_int(caster, &VOODOO_V.movespeed, level);
+        let dur = self.lv_ticks(caster, &VOODOO_V.duration, level);
         let breaks = self
             .abilities
             .get(caster)
@@ -177,24 +178,23 @@ impl World {
         self.shackles_ends(caster, target);
 
         let channel_ticks = self
-            .ab_ticks(caster, SHACKLES_DATA, "channel_time", level)
+            .lv_ticks(caster, &SHACKLES_V.channel_time, level)
             .max(1);
         let interval = self
-            .ab_ticks(caster, SHACKLES_DATA, "tick_interval", level)
+            .lv_ticks(caster, &SHACKLES_V.tick_interval, level)
             .max(1) as u16;
-        let total_dmg = self.ab_int(caster, SHACKLES_DATA, "total_damage", level);
+        let total_dmg = self.lv_int(caster, &SHACKLES_V.total_damage, level);
         let total_beats = (channel_ticks / u32::from(interval)).max(1) as i32;
         let tick_damage = (total_dmg / total_beats).max(1);
         let heal_pct = self
-            .ab_int(caster, SHACKLES_DATA, "heal_percentage", level)
+            .lv_int(caster, &SHACKLES_V.heal_percentage, level)
             .clamp(0, 1000) as u16;
         let scepter_shock_pct = self
-            .ab_int(caster, SHACKLES_DATA, "scepter_shock_pct", level)
+            .lv_int(caster, &SHACKLES_V.scepter_shock_pct, level)
             .clamp(0, 1000) as u16;
-        let scepter_shock_radius =
-            self.ab_int(caster, SHACKLES_DATA, "scepter_shock_radius", level);
+        let scepter_shock_radius = self.lv_int(caster, &SHACKLES_V.scepter_shock_radius, level);
         let scepter_shock_interval = self
-            .ab_ticks(caster, SHACKLES_DATA, "scepter_shock_interval", level)
+            .lv_ticks(caster, &SHACKLES_V.scepter_shock_interval, level)
             .min(u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
@@ -361,17 +361,15 @@ impl World {
         }
         self.cancel_action(hero);
         self.dispel(hero, Dispel::Debuffs, DispelPower::Strong);
-        let hex_ticks = self
-            .ab_ticks(hero, FOWL_PLAY_DATA, "hex_duration", 0)
-            .max(1);
+        let hex_ticks = self.lv_ticks(hero, &FOWL_PLAY_V.hex_duration, 0).max(1);
         let ms_bonus = self
-            .ab_int(hero, FOWL_PLAY_DATA, "movespeed_bonus_pct", 0)
+            .lv_int(hero, &FOWL_PLAY_V.movespeed_bonus_pct, 0)
             .clamp(-100, 300) as i16;
         let dr_ticks = self
-            .ab_ticks(hero, FOWL_PLAY_DATA, "damage_reduction_duration", 0)
+            .lv_ticks(hero, &FOWL_PLAY_V.damage_reduction_duration, 0)
             .max(1);
         let dr_pct = self
-            .ab_int(hero, FOWL_PLAY_DATA, "damage_reduction_pct", 0)
+            .lv_int(hero, &FOWL_PLAY_V.damage_reduction_pct, 0)
             .clamp(0, 100) as i16;
         self.apply_ability_mod(
             hero,
@@ -418,12 +416,10 @@ impl World {
         else {
             return false;
         };
-        let speed = self.ab_int(caster, URNACONDA_DATA, "speed", 0).max(1);
-        let impact_radius = self.ab_int(caster, URNACONDA_DATA, "impact_radius", 0);
-        let impact_damage = self.ab_int(caster, URNACONDA_DATA, "impact_damage", 0);
-        let ward_duration = self
-            .ab_ticks(caster, URNACONDA_DATA, "ward_duration", 0)
-            .max(1);
+        let speed = self.lv_int(caster, &URNACONDA_V.speed, 0).max(1);
+        let impact_radius = self.lv_int(caster, &URNACONDA_V.impact_radius, 0);
+        let impact_damage = self.lv_int(caster, &URNACONDA_V.impact_damage, 0);
+        let ward_duration = self.lv_ticks(caster, &URNACONDA_V.ward_duration, 0).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let ward_level = self.carried_level(caster, Ab::MASS_SERPENT_WARD).max(1) - 1;
         if self.shadow_shaman.urnacondas.len() >= MAX_URNACONDAS {
@@ -458,11 +454,11 @@ impl World {
             return false;
         };
         let count = self
-            .ab_int(caster, MASS_SERPENT_WARD_DATA, "ward_count", level)
+            .lv_int(caster, &MASS_SERPENT_WARD_V.ward_count, level)
             .max(1) as usize;
-        let spawn_r = self.ab_int(caster, MASS_SERPENT_WARD_DATA, "spawn_radius", level);
+        let spawn_r = self.lv_int(caster, &MASS_SERPENT_WARD_V.spawn_radius, level);
         let dur = self
-            .ab_ticks(caster, MASS_SERPENT_WARD_DATA, "duration", level)
+            .lv_ticks(caster, &MASS_SERPENT_WARD_V.duration, level)
             .max(1);
         for i in 0..count {
             let brads = ((i as i32) * 65_536 / (count as i32)) as u16;
@@ -483,13 +479,13 @@ impl World {
         mega_mult: i32,
     ) -> Entity {
         let base_hp = self
-            .ab_int(owner, MASS_SERPENT_WARD_DATA, "ward_health", level)
+            .lv_int(owner, &MASS_SERPENT_WARD_V.ward_health, level)
             .max(1);
         let hits = (base_hp.saturating_mul(mega_mult)).clamp(1, i32::from(u16::MAX)) as u16;
-        let base_dmg = self.ab_int(owner, MASS_SERPENT_WARD_DATA, "ward_damage_tooltip", level);
+        let base_dmg = self.lv_int(owner, &MASS_SERPENT_WARD_V.ward_damage_tooltip, level);
         let total_dmg = base_dmg.saturating_mul(mega_mult);
         let bonus_range = self
-            .ab_int(owner, MASS_SERPENT_WARD_DATA, "bonus_attack_range", level)
+            .lv_int(owner, &MASS_SERPENT_WARD_V.bonus_attack_range, level)
             .clamp(0, i32::from(i16::MAX)) as i16;
 
         let ward = self.spawn_timed_summon(
@@ -552,7 +548,7 @@ impl World {
             return;
         };
         let extra = self
-            .ab_int(owner, MASS_SERPENT_WARD_DATA, "bonus_attack_targets", 0)
+            .lv_int(owner, &MASS_SERPENT_WARD_V.bonus_attack_targets, 0)
             .max(0) as usize;
         if extra == 0 {
             return;
@@ -625,12 +621,7 @@ impl World {
                     }
                     if self.entities.contains(f.owner) {
                         let mult = self
-                            .ab_int(
-                                f.owner,
-                                MASS_SERPENT_WARD_DATA,
-                                "mega_ward_multiplier_damage",
-                                0,
-                            )
+                            .lv_int(f.owner, &MASS_SERPENT_WARD_V.mega_ward_multiplier_damage, 0)
                             .max(1);
                         self.spawn_serpent_ward(
                             f.owner,

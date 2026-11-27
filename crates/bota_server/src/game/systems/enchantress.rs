@@ -7,10 +7,6 @@
 //! - R — Untouchable (`enchantress_untouchable`)
 //! - Innate — Rabble-Rouser (`enchantress_rabblerouser`)
 
-use bota_core::heroes::enchantress::data::{
-    ENCHANTRESS_BUNNY_HOP, ENCHANTRESS_ENCHANT, ENCHANTRESS_IMPETUS, ENCHANTRESS_LITTLE_FRIENDS,
-    ENCHANTRESS_NATURES_ATTENDANTS, ENCHANTRESS_RABBLEROUSER, ENCHANTRESS_UNTOUCHABLE,
-};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, beats, clamp_to_map, isqrt64,
     kind_def, point_ahead, rules as r,
@@ -24,6 +20,11 @@ use crate::engine::{Specimen, StateHash};
 use crate::game::{
     ActionPhase, ActionState, Dispel, DispelPower, Entity, HitEffect, Purpose, RemovalReason,
     TimedSummon, UnitOrder, World,
+};
+use bota_core::heroes::enchantress::data::{
+    ENCHANTRESS_BUNNY_HOP_V, ENCHANTRESS_ENCHANT_V, ENCHANTRESS_IMPETUS_V,
+    ENCHANTRESS_LITTLE_FRIENDS_V, ENCHANTRESS_NATURES_ATTENDANTS_V, ENCHANTRESS_RABBLEROUSER_V,
+    ENCHANTRESS_UNTOUCHABLE_V,
 };
 
 /// Bounded caps for Enchantress runtime state.
@@ -227,14 +228,14 @@ impl World {
         if !self.alive(on) {
             return;
         }
-        let d = &ENCHANTRESS_IMPETUS;
+        let d = &ENCHANTRESS_IMPETUS_V;
         let idx = usize::from(level).min(3);
-        let cap = self.ab_int(by, d, "distance_cap", idx).max(1);
+        let cap = self.lv_int(by, &d.distance_cap, idx).max(1);
         let dist = dist_units(self.pos(by).unwrap_or(from), self.pos(on).unwrap_or(from)).min(cap);
-        let pct_milli = self.ab_val(by, d, "distance_damage_pct", idx).0;
+        let pct_milli = self.lv(by, &d.distance_damage_pct, idx).0;
         let mut dmg = ((i64::from(dist) * i64::from(pct_milli)) / 100_000) as i32;
         if self.wears_illusion(on) {
-            let mult = self.ab_int(by, d, "illusion_damage_multiplier", idx).max(1);
+            let mult = self.lv_int(by, &d.illusion_damage_multiplier, idx).max(1);
             dmg = dmg.saturating_mul(mult);
         }
         if dmg > 0 {
@@ -287,18 +288,16 @@ impl World {
         );
         self.wears_illusion(on)
             || i32::from(creep_level)
-                <= self.ab_int(caster, &ENCHANTRESS_ENCHANT, "level_req", level)
+                <= self.lv_int(caster, &ENCHANTRESS_ENCHANT_V.level_req, level)
     }
 
     fn slow_enchanted_hero(&mut self, caster: Entity, on: Entity, level: usize) {
         if !self.is_debuff_immune(on) {
             self.dispel(on, Dispel::Buffs, DispelPower::Basic);
         }
-        let data = &ENCHANTRESS_ENCHANT;
-        let slow = self
-            .ab_int(caster, data, "slow_movement_speed", level)
-            .abs();
-        let duration = self.ab_ticks(caster, data, "slow_duration", level);
+        let data = &ENCHANTRESS_ENCHANT_V;
+        let slow = self.lv_int(caster, &data.slow_movement_speed, level).abs();
+        let duration = self.lv_ticks(caster, &data.slow_duration, level);
         let debuff = Mk::StatMod {
             effect: Ef::ENCHANT_SLOW,
             dispel: CoreDispel::Basic,
@@ -347,15 +346,15 @@ impl World {
     }
 
     fn dominate_enchant_creep(&mut self, c: Entity, creep: Entity, side: Team, lvl: usize) {
-        let d = &ENCHANTRESS_ENCHANT;
-        let max_creeps = self.ab_int(c, d, "max_creeps", lvl).max(1) as usize;
-        let dom_dur = self.ab_ticks(c, d, "dominate_duration", lvl);
+        let d = &ENCHANTRESS_ENCHANT_V;
+        let max_creeps = self.lv_int(c, &d.max_creeps, lvl).max(1) as usize;
+        let dom_dur = self.lv_ticks(c, &d.dominate_duration, lvl);
         let bonus_hp =
-            self.ab_int(c, d, "enchant_health", lvl) + self.ab_int(c, d, "bonus_health", lvl);
+            self.lv_int(c, &d.enchant_health, lvl) + self.lv_int(c, &d.bonus_health, lvl);
         let bonus_dmg =
-            self.ab_int(c, d, "enchant_damage", lvl) + self.ab_int(c, d, "bonus_damage", lvl);
-        let bonus_armor = self.ab_int(c, d, "bonus_armor", lvl);
-        let bonus_as = self.ab_int(c, d, "bonus_attackspeed", lvl);
+            self.lv_int(c, &d.enchant_damage, lvl) + self.lv_int(c, &d.bonus_damage, lvl);
+        let bonus_armor = self.lv_int(c, &d.bonus_armor, lvl);
+        let bonus_as = self.lv_int(c, &d.bonus_attackspeed, lvl);
         self.evict_excess_enchanted_creeps(c, creep, max_creeps);
 
         let hp_before = self.health.get(creep).map_or(Fixed::ZERO, |h| h.hp);
@@ -450,7 +449,7 @@ impl World {
             return;
         };
         let bounty = self.bounty.get(creep).map_or(0, |b| b.xp);
-        let pct = self.ab_int(caster, &ENCHANTRESS_ENCHANT, "xp_gain_pct", level);
+        let pct = self.lv_int(caster, &ENCHANTRESS_ENCHANT_V.xp_gain_pct, level);
         let mut events = Vec::new();
         self.grant_xp(seat, bounty * pct / 100, &mut events);
         self.events.extend(events);
@@ -461,10 +460,10 @@ impl World {
         if !self.alive(c) {
             return false;
         }
-        let d = &ENCHANTRESS_NATURES_ATTENDANTS;
-        let dur = self.ab_ticks(c, d, "heal_duration", lvl);
-        let interval = self.ab_ticks(c, d, "heal_interval", lvl).max(1);
-        let ms = self.ab_int(c, d, "movespeed", lvl);
+        let d = &ENCHANTRESS_NATURES_ATTENDANTS_V;
+        let dur = self.lv_ticks(c, &d.heal_duration, lvl);
+        let interval = self.lv_ticks(c, &d.heal_interval, lvl).max(1);
+        let ms = self.lv_int(c, &d.movespeed, lvl);
         let buff = Mk::StatMod {
             effect: Ef::NATURES_ATTENDANTS,
             dispel: CoreDispel::No,
@@ -502,11 +501,11 @@ impl World {
         ) else {
             return false;
         };
-        let d = &ENCHANTRESS_BUNNY_HOP;
-        let hop_dist = self.ab_int(c, d, "hop_distance", 0);
-        let hop_ticks = self.ab_ticks(c, d, "hop_duration", 0).max(1);
-        let attack_targets = self.ab_int(c, d, "attack_targets", 0).max(0) as usize;
-        let bonus_range = self.ab_int(c, d, "bonus_attack_range", 0);
+        let d = &ENCHANTRESS_BUNNY_HOP_V;
+        let hop_dist = self.lv_int(c, &d.hop_distance, 0);
+        let hop_ticks = self.lv_ticks(c, &d.hop_duration, 0).max(1);
+        let attack_targets = self.lv_int(c, &d.attack_targets, 0).max(0) as usize;
+        let bonus_range = self.lv_int(c, &d.bonus_attack_range, 0);
 
         let ahead = point_ahead(start, facing, Fixed::from_int(hop_dist));
         let back = clamp_to_map(Vec2 {
@@ -618,8 +617,8 @@ impl World {
         {
             return true;
         }
-        let d = &ENCHANTRESS_LITTLE_FRIENDS;
-        let radius = self.widened_of(c, self.ab_int(c, d, "radius", 0));
+        let d = &ENCHANTRESS_LITTLE_FRIENDS_V;
+        let radius = self.widened_of(c, self.lv_int(c, &d.radius, 0));
         let creeps: Vec<Entity> = self
             .entities
             .iter()
@@ -633,9 +632,9 @@ impl World {
             })
             .collect();
 
-        let root_base = self.ab_val(c, d, "root_base_duration", 0).0;
-        let root_per = self.ab_val(c, d, "root_per_target", 0).0;
-        let max_root = self.ab_val(c, d, "max_root", 0).0;
+        let root_base = self.lv(c, &d.root_base_duration, 0).0;
+        let root_per = self.lv(c, &d.root_per_target, 0).0;
+        let max_root = self.lv(c, &d.max_root, 0).0;
         let root_ticks =
             bota_core::ticks_of_ms((root_base + root_per * creeps.len() as i32).min(max_root))
                 .max(1);
@@ -659,15 +658,15 @@ impl World {
     }
 
     fn frenzy_little_friends_creeps(&mut self, c: Entity, target: Entity, creeps: Vec<Entity>) {
-        let d = &ENCHANTRESS_LITTLE_FRIENDS;
-        let dur = self.ab_ticks(c, d, "duration", 0);
+        let d = &ENCHANTRESS_LITTLE_FRIENDS_V;
+        let dur = self.lv_ticks(c, &d.duration, 0);
         let frenzy = Mk::StatMod {
             effect: Ef::LITTLE_FRIENDS,
             dispel: CoreDispel::No,
             stackable: false,
             delta: StatDelta {
-                attack_speed: self.ab_int(c, d, "bonus_attack_speed", 0) as i16,
-                move_speed: self.ab_int(c, d, "bonus_move_speed", 0) as i16,
+                attack_speed: self.lv_int(c, &d.bonus_attack_speed, 0) as i16,
+                move_speed: self.lv_int(c, &d.bonus_move_speed, 0) as i16,
                 ..StatDelta::ZERO
             },
             flags: ModFlags::NONE,
@@ -749,10 +748,10 @@ impl World {
         if lvl == 0 {
             return;
         }
-        let d = &ENCHANTRESS_UNTOUCHABLE;
+        let d = &ENCHANTRESS_UNTOUCHABLE_V;
         let idx = usize::from(lvl - 1).min(2);
-        let slow = self.ab_int(target, d, "slow_attack_speed", idx).abs();
-        let dur = self.ab_ticks(target, d, "slow_duration", idx);
+        let slow = self.lv_int(target, &d.slow_attack_speed, idx).abs();
+        let dur = self.lv_ticks(target, &d.slow_duration, idx);
         let debuff = Mk::StatMod {
             effect: Ef::UNTOUCHABLE_SLOW,
             dispel: CoreDispel::Basic,
@@ -789,10 +788,9 @@ impl World {
                         .any(|e| e.owner == source && e.creep == attacker);
                 let lvl = self.carried_level(source, Ab::ENCHANT);
                 (eligible && lvl > 0).then(|| {
-                    r::units(self.ab_int(
+                    r::units(self.lv_int(
                         source,
-                        &ENCHANTRESS_ENCHANT,
-                        "attack_range_bonus",
+                        &ENCHANTRESS_ENCHANT_V.attack_range_bonus,
                         usize::from(lvl - 1),
                     ))
                 })
@@ -817,7 +815,7 @@ impl World {
                     slot: seat.slot,
                     team: seat.team,
                     amp_bp: self
-                        .ab_int(hero, &ENCHANTRESS_RABBLEROUSER, "damage_amp", 0)
+                        .lv_int(hero, &ENCHANTRESS_RABBLEROUSER_V.damage_amp, 0)
                         .max(0)
                         * 100,
                 })
@@ -870,12 +868,12 @@ impl World {
     }
 
     fn pulse_natures_attendants(&mut self, cloud: &mut AttendantsCloud) {
-        let d = &ENCHANTRESS_NATURES_ATTENDANTS;
+        let d = &ENCHANTRESS_NATURES_ATTENDANTS_V;
         let idx = usize::from(cloud.level).min(3);
-        let interval = self.ab_ticks(cloud.owner, d, "heal_interval", idx).max(1);
-        let heal_ps = self.ab_int(cloud.owner, d, "heal", idx);
-        let radius = self.ab_int(cloud.owner, d, "radius", idx);
-        let wisps = self.ab_int(cloud.owner, d, "wisp_count", idx).max(0) as usize;
+        let interval = self.lv_ticks(cloud.owner, &d.heal_interval, idx).max(1);
+        let heal_ps = self.lv_int(cloud.owner, &d.heal, idx);
+        let radius = self.lv_int(cloud.owner, &d.radius, idx);
+        let wisps = self.lv_int(cloud.owner, &d.wisp_count, idx).max(0) as usize;
         cloud.next_tick = self.tick + interval;
 
         let Some(center) = self.pos(cloud.owner) else {

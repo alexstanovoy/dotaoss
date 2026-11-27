@@ -2,11 +2,7 @@
 //! Escape Act, Impalement Arts, Dark Carnival Barker (Souvenirs), Spotlight (Shard),
 //! and Wheel of Wonder.
 
-use bota_core::heroes::ringmaster::data::{
-    RINGMASTER_DARK_CARNIVAL_SOUVENIRS, RINGMASTER_FUNHOUSE_MIRROR, RINGMASTER_IMPALEMENT,
-    RINGMASTER_SPOTLIGHT, RINGMASTER_STRONGMAN_TONIC, RINGMASTER_SUMMON_UNICYCLE,
-    RINGMASTER_TAME_THE_BEASTS, RINGMASTER_THE_BOX, RINGMASTER_WHEEL, RINGMASTER_WHOOPEE_CUSHION,
-};
+use bota_core::heroes::ringmaster::data::RINGMASTER_IMPALEMENT;
 use bota_core::{
     Dispel, ItemPotency, ModFlags, ModifierKind, StatDelta, facing_gap, facing_towards, isqrt64,
     point_ahead, rules,
@@ -20,6 +16,12 @@ use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Dispel as DispelTarget, DispelPower, GroundZone, Purpose, World, wire_id,
+};
+use bota_core::heroes::ringmaster::data::{
+    RINGMASTER_DARK_CARNIVAL_SOUVENIRS_V, RINGMASTER_FUNHOUSE_MIRROR_V, RINGMASTER_IMPALEMENT_V,
+    RINGMASTER_SPOTLIGHT_V, RINGMASTER_STRONGMAN_TONIC_V, RINGMASTER_SUMMON_UNICYCLE_V,
+    RINGMASTER_TAME_THE_BEASTS_V, RINGMASTER_THE_BOX_V, RINGMASTER_WHEEL_V,
+    RINGMASTER_WHOOPEE_CUSHION_V,
 };
 
 pub const MAX_RINGMASTER_CHANNELS: usize = 16;
@@ -307,14 +309,13 @@ impl World {
             cracked: false,
         });
         let lvl = usize::from(level);
-        if self.ab_int(
+        if self.lv_int(
             caster,
-            &RINGMASTER_TAME_THE_BEASTS,
-            "has_debuff_immunity",
+            &RINGMASTER_TAME_THE_BEASTS_V.has_debuff_immunity,
             lvl,
         ) > 0
         {
-            let mr = self.ab_int(caster, &RINGMASTER_TAME_THE_BEASTS, "magic_resist", lvl);
+            let mr = self.lv_int(caster, &RINGMASTER_TAME_THE_BEASTS_V.magic_resist, lvl);
             self.apply_ability_mod(
                 caster,
                 ModifierKind::StatMod {
@@ -384,23 +385,15 @@ impl World {
         let lvl = usize::from(ch.level);
         let ratio =
             (i64::from(ch.elapsed_ticks) * 1000 / i64::from(ch.max_ticks.max(1))).clamp(0, 1000);
-        let start_r = self.ab_int(caster, &RINGMASTER_TAME_THE_BEASTS, "start_width", lvl);
-        let end_r = self.ab_int(caster, &RINGMASTER_TAME_THE_BEASTS, "end_width", lvl);
+        let start_r = self.lv_int(caster, &RINGMASTER_TAME_THE_BEASTS_V.start_width, lvl);
+        let end_r = self.lv_int(caster, &RINGMASTER_TAME_THE_BEASTS_V.end_width, lvl);
         let radius = (i64::from(start_r) - i64::from(start_r - end_r) * ratio / 1000) as i32;
-        let dmg_min = self.ab_int(caster, &RINGMASTER_TAME_THE_BEASTS, "damage_min", lvl);
+        let dmg_min = self.lv_int(caster, &RINGMASTER_TAME_THE_BEASTS_V.damage_min, lvl);
         let damage = whip_damage(dmg_min, ratio);
-        let fear_min = self.ab_ticks(
-            caster,
-            &RINGMASTER_TAME_THE_BEASTS,
-            "fear_duration_min",
-            lvl,
-        ) as i64;
-        let fear_max = self.ab_ticks(
-            caster,
-            &RINGMASTER_TAME_THE_BEASTS,
-            "fear_duration_max",
-            lvl,
-        ) as i64;
+        let fear_min =
+            self.lv_ticks(caster, &RINGMASTER_TAME_THE_BEASTS_V.fear_duration_min, lvl) as i64;
+        let fear_max =
+            self.lv_ticks(caster, &RINGMASTER_TAME_THE_BEASTS_V.fear_duration_max, lvl) as i64;
         let fear_ticks = ((fear_min + (fear_max - fear_min) * ratio / 1000).max(1)) as u32;
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for enemy in self.enemy_area_targets(caster, ch.center, radius, true) {
@@ -443,12 +436,11 @@ impl World {
         if self.team.get(uc.target) != self.team.get(caster) {
             return None;
         }
-        let max_charges = self.ab_int(caster, &RINGMASTER_THE_BOX, "max_charges", level) as u8;
+        let max_charges = self.lv_int(caster, &RINGMASTER_THE_BOX_V.max_charges, level) as u8;
         let cd_adjust = if max_charges > 0 {
-            let restore = self.ab_ticks(
+            let restore = self.lv_ticks(
                 caster,
-                &RINGMASTER_THE_BOX,
-                "AbilityChargeRestoreTime",
+                &RINGMASTER_THE_BOX_V.ability_charge_restore_time,
                 level,
             );
             self.consume_ringmaster_charge(caster, AbilityId::ESCAPE_ACT, max_charges, restore, 15)?
@@ -456,7 +448,7 @@ impl World {
             CooldownAdjust::None
         };
         let ally = uc.target;
-        if self.ab_int(caster, &RINGMASTER_THE_BOX, "strong_dispel", level) > 0 {
+        if self.lv_int(caster, &RINGMASTER_THE_BOX_V.strong_dispel, level) > 0 {
             self.dispel(ally, DispelTarget::Debuffs, DispelPower::Strong);
         }
         if self.ringmaster.boxes.len() == MAX_ESCAPE_BOXES {
@@ -468,24 +460,24 @@ impl World {
             caster,
             target: ally,
             origin: uc.to,
-            leash_radius: self.ab_int(caster, &RINGMASTER_THE_BOX, "leash_radius", level),
+            leash_radius: self.lv_int(caster, &RINGMASTER_THE_BOX_V.leash_radius, level),
             level: level as u8,
-            scepter: self.ab_int(caster, &RINGMASTER_THE_BOX, "explosion_damage", level) > 0,
-            flying: self.ab_int(caster, &RINGMASTER_THE_BOX, "grant_flying", level) > 0,
+            scepter: self.lv_int(caster, &RINGMASTER_THE_BOX_V.explosion_damage, level) > 0,
+            flying: self.lv_int(caster, &RINGMASTER_THE_BOX_V.grant_flying, level) > 0,
         });
         Some(cd_adjust)
     }
 
     fn apply_escape_act_buff(&mut self, caster: Entity, ally: Entity, level: usize) {
-        let dur = self.ab_ticks(caster, &RINGMASTER_THE_BOX, "invis_duration", level);
-        let ms_pct = self.ab_int(caster, &RINGMASTER_THE_BOX, "move_speed", level);
-        let mr_pct = self.ab_int(caster, &RINGMASTER_THE_BOX, "magic_resist", level);
+        let dur = self.lv_ticks(caster, &RINGMASTER_THE_BOX_V.invis_duration, level);
+        let ms_pct = self.lv_int(caster, &RINGMASTER_THE_BOX_V.move_speed, level);
+        let mr_pct = self.lv_int(caster, &RINGMASTER_THE_BOX_V.magic_resist, level);
         let mut flags = ModFlags::PHASED
             .and(ModFlags::UNSLOWABLE)
             .and(ModFlags::SILENCED)
             .and(ModFlags::MUTED)
             .and(ModFlags::DISARMED);
-        if self.ab_int(caster, &RINGMASTER_THE_BOX, "grant_flying", level) > 0 {
+        if self.lv_int(caster, &RINGMASTER_THE_BOX_V.grant_flying, level) > 0 {
             flags = flags.and(ModFlags::FLYING).and(ModFlags::FREE_PATHING);
         }
         self.apply_ability_mod(
@@ -543,8 +535,8 @@ impl World {
             return;
         };
         let lvl = usize::from(bx.level);
-        let exp_radius = self.ab_int(bx.caster, &RINGMASTER_THE_BOX, "explosion_radius", lvl);
-        let exp_dmg = self.ab_int(bx.caster, &RINGMASTER_THE_BOX, "explosion_damage", lvl);
+        let exp_radius = self.lv_int(bx.caster, &RINGMASTER_THE_BOX_V.explosion_radius, lvl);
+        let exp_dmg = self.lv_int(bx.caster, &RINGMASTER_THE_BOX_V.explosion_damage, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(bx.caster), DamageKind::Magical);
         for enemy in self.enemy_area_targets(bx.caster, pos, exp_radius, true) {
             self.push_spell_hit(
@@ -556,8 +548,8 @@ impl World {
                 amp,
             );
         }
-        let count = self.ab_int(bx.caster, &RINGMASTER_THE_BOX, "launch_daggers_count", lvl);
-        let range = self.ab_int(bx.caster, &RINGMASTER_THE_BOX, "launch_daggers_range", lvl);
+        let count = self.lv_int(bx.caster, &RINGMASTER_THE_BOX_V.launch_daggers_count, lvl);
+        let range = self.lv_int(bx.caster, &RINGMASTER_THE_BOX_V.launch_daggers_range, lvl);
         if count > 0 && range > 0 {
             let imp_lvl = self
                 .carried_level(bx.caster, AbilityId::IMPALEMENT_ARTS)
@@ -589,11 +581,10 @@ impl World {
         let (from, to, _) =
             self.validate_point_cast(caster, AbilityId::IMPALEMENT_ARTS, target, None)?;
         let max_charges =
-            self.ab_int(caster, &RINGMASTER_IMPALEMENT, "AbilityCharges", level) as u8;
-        let restore = self.ab_ticks(
+            self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.ability_charges, level) as u8;
+        let restore = self.lv_ticks(
             caster,
-            &RINGMASTER_IMPALEMENT,
-            "AbilityChargeRestoreTime",
+            &RINGMASTER_IMPALEMENT_V.ability_charge_restore_time,
             level,
         );
         let cast_cd = RINGMASTER_IMPALEMENT
@@ -630,9 +621,9 @@ impl World {
         if self.ringmaster.daggers.len() >= MAX_IMPALEMENT_DAGGERS {
             self.ringmaster.daggers.remove(0);
         }
-        let speed = self.ab_int(caster, &RINGMASTER_IMPALEMENT, "dagger_speed", level);
-        let width = self.ab_int(caster, &RINGMASTER_IMPALEMENT, "dagger_width", level);
-        let pass = self.ab_int(caster, &RINGMASTER_IMPALEMENT, "dagger_pass_through", level);
+        let speed = self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.dagger_speed, level);
+        let width = self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.dagger_width, level);
+        let pass = self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.dagger_pass_through, level);
         self.ringmaster.daggers.push(ImpalementDagger {
             caster,
             pos: origin,
@@ -648,7 +639,7 @@ impl World {
     }
 
     fn apply_impalement_hit(&mut self, caster: Entity, victim: Entity, level: usize) {
-        let impact = self.ab_int(caster, &RINGMASTER_IMPALEMENT, "damage_impact", level);
+        let impact = self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.damage_impact, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         self.push_spell_hit(
             Some(caster),
@@ -658,8 +649,8 @@ impl World {
             DamageKind::Magical,
             amp,
         );
-        let slow_pct = self.ab_int(caster, &RINGMASTER_IMPALEMENT, "slow_percent", level);
-        let slow_dur = self.ab_ticks(caster, &RINGMASTER_IMPALEMENT, "slow_duration", level);
+        let slow_pct = self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.slow_percent, level);
+        let slow_dur = self.lv_ticks(caster, &RINGMASTER_IMPALEMENT_V.slow_duration, level);
         self.apply_ability_mod(
             victim,
             ModifierKind::StatMod {
@@ -676,16 +667,16 @@ impl World {
             AbilityId::IMPALEMENT_ARTS,
             Some(slow_dur),
         );
-        let bleed_dur = self.ab_ticks(caster, &RINGMASTER_IMPALEMENT, "bleed_duration", level);
+        let bleed_dur = self.lv_ticks(caster, &RINGMASTER_IMPALEMENT_V.bleed_duration, level);
         let interval = self
-            .ab_ticks(caster, &RINGMASTER_IMPALEMENT, "tick_interval", level)
+            .lv_ticks(caster, &RINGMASTER_IMPALEMENT_V.tick_interval, level)
             .max(1) as u16;
         let tick_dmg = if self.kind.get(victim) == Some(&UnitKind::Hero) {
-            let pct = self.ab_int(caster, &RINGMASTER_IMPALEMENT, "bleed_health_pct", level);
+            let pct = self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.bleed_health_pct, level);
             let max_hp = self.stats.get(victim).map_or(0, |s| s.max_hp.to_int());
             (i64::from(max_hp) * i64::from(pct) / 100) as i32
         } else {
-            self.ab_int(caster, &RINGMASTER_IMPALEMENT, "bleed_creep_dps", level)
+            self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.bleed_creep_dps, level)
         };
         self.apply_ability_mod(
             victim,
@@ -718,7 +709,7 @@ impl World {
         else {
             return false;
         };
-        let duration = self.ab_ticks(caster, &RINGMASTER_SPOTLIGHT, "duration", 0);
+        let duration = self.lv_ticks(caster, &RINGMASTER_SPOTLIGHT_V.duration, 0);
         if self.ringmaster.spotlights.len() == MAX_SPOTLIGHTS {
             let evicted = self.ringmaster.spotlights.remove(0);
             self.end_spotlight(evicted);
@@ -737,17 +728,14 @@ impl World {
 
     fn spotlight_beams(&self, zone: &SpotlightZone) -> [Vec2; 3] {
         let caster = zone.caster;
-        let distance = rules::units(self.ab_int(caster, &RINGMASTER_SPOTLIGHT, "initial_speed", 0));
+        let distance = rules::units(self.lv_int(caster, &RINGMASTER_SPOTLIGHT_V.initial_speed, 0));
         let advance = Fixed {
             raw: (i64::from(distance.raw) * i64::from(zone.age)
                 / i64::from(rules::TICKS_PER_SECOND))
             .clamp(0, i64::from(i32::MAX)) as i32,
         };
-        let radius = rules::units(self.ab_int(caster, &RINGMASTER_SPOTLIGHT, "sweep_radius", 0));
-        let radians = i64::from(
-            self.ab_val(caster, &RINGMASTER_SPOTLIGHT, "sweep_speed", 0)
-                .0,
-        );
+        let radius = rules::units(self.lv_int(caster, &RINGMASTER_SPOTLIGHT_V.sweep_radius, 0));
+        let radians = i64::from(self.lv(caster, &RINGMASTER_SPOTLIGHT_V.sweep_speed, 0).0);
         let angle =
             radians * i64::from(zone.age) * 65_536 / (6_283 * i64::from(rules::TICKS_PER_SECOND));
         [0, 21_845, 43_691].map(|offset| {
@@ -764,9 +752,9 @@ impl World {
 
     fn illuminate_spotlight_targets(&mut self, zone: &mut SpotlightZone) {
         let beams = self.spotlight_beams(zone);
-        let radius = self.ab_int(zone.caster, &RINGMASTER_SPOTLIGHT, "radius", 0);
-        let linger = self.ab_ticks(zone.caster, &RINGMASTER_SPOTLIGHT, "linger_duration", 0);
-        let miss = self.ab_int(zone.caster, &RINGMASTER_SPOTLIGHT, "miss_chance", 0);
+        let radius = self.lv_int(zone.caster, &RINGMASTER_SPOTLIGHT_V.radius, 0);
+        let linger = self.lv_ticks(zone.caster, &RINGMASTER_SPOTLIGHT_V.linger_duration, 0);
+        let miss = self.lv_int(zone.caster, &RINGMASTER_SPOTLIGHT_V.miss_chance, 0);
         for beam in beams {
             for enemy in self.enemy_area_targets(zone.caster, beam, radius, true) {
                 if let Some((_, expiry)) = zone.contacts.iter_mut().find(|(unit, _)| *unit == enemy)
@@ -802,15 +790,14 @@ impl World {
         zone.contacts
             .retain(|&(unit, expiry)| self.tick < expiry && self.alive(unit));
         let interval = self
-            .ab_ticks(zone.caster, &RINGMASTER_SPOTLIGHT, "pulse_interval", 0)
+            .lv_ticks(zone.caster, &RINGMASTER_SPOTLIGHT_V.pulse_interval, 0)
             .max(1);
         if !u32::from(zone.age).is_multiple_of(interval) {
             return;
         }
-        let pct = self.ab_int(
+        let pct = self.lv_int(
             zone.caster,
-            &RINGMASTER_SPOTLIGHT,
-            "illusion_percent_damage",
+            &RINGMASTER_SPOTLIGHT_V.illusion_percent_damage,
             0,
         );
         for &(unit, _) in &zone.contacts {
@@ -864,7 +851,7 @@ impl World {
         else {
             return false;
         };
-        let minimum = rules::units(self.ab_int(caster, &RINGMASTER_WHEEL, "min_range", level));
+        let minimum = rules::units(self.lv_int(caster, &RINGMASTER_WHEEL_V.min_range, level));
         if from.within(to, minimum) {
             let facing = if from == to {
                 self.transform
@@ -875,9 +862,9 @@ impl World {
             };
             to = bota_core::clamp_to_map(point_ahead(from, facing, minimum));
         }
-        let speed = self.ab_int(caster, &RINGMASTER_WHEEL, "projectile_speed", level);
-        let radius = self.ab_int(caster, &RINGMASTER_WHEEL, "mesmerize_radius", level);
-        let trap_dur = self.ab_ticks(caster, &RINGMASTER_WHEEL, "trap_duration", level) as u16;
+        let speed = self.lv_int(caster, &RINGMASTER_WHEEL_V.projectile_speed, level);
+        let radius = self.lv_int(caster, &RINGMASTER_WHEEL_V.mesmerize_radius, level);
+        let trap_dur = self.lv_ticks(caster, &RINGMASTER_WHEEL_V.trap_duration, level) as u16;
         if self.ringmaster.wheels.len() >= MAX_WHEELS {
             let evicted = self.ringmaster.wheels.remove(0);
             self.end_wheel(&evicted);
@@ -912,7 +899,7 @@ impl World {
 
     fn explode_wheel(&mut self, wheel: &WheelBeacon) {
         let lvl = usize::from(wheel.level);
-        let dmg = self.ab_int(wheel.caster, &RINGMASTER_WHEEL, "explosion_damage", lvl);
+        let dmg = self.lv_int(wheel.caster, &RINGMASTER_WHEEL_V.explosion_damage, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(wheel.caster), DamageKind::Magical);
         for enemy in self.enemy_area_targets(wheel.caster, wheel.pos, wheel.radius, true) {
             self.push_spell_hit(
@@ -992,10 +979,9 @@ impl World {
             {
                 continue;
             }
-            let range = self.ab_int(
+            let range = self.lv_int(
                 u,
-                &RINGMASTER_DARK_CARNIVAL_SOUVENIRS,
-                "souvenir_collection_range",
+                &RINGMASTER_DARK_CARNIVAL_SOUVENIRS_V.souvenir_collection_range,
                 0,
             );
             if self
@@ -1125,7 +1111,7 @@ impl World {
             );
             self.refresh_stats_of(evicted.caster);
         }
-        let duration = self.ab_ticks(caster, &RINGMASTER_FUNHOUSE_MIRROR, "invuln_duration", 0);
+        let duration = self.lv_ticks(caster, &RINGMASTER_FUNHOUSE_MIRROR_V.invuln_duration, 0);
         self.disjoint_tracking_projectiles(caster);
         self.call_off_aims_at(caster);
         self.apply_ability_mod(
@@ -1150,21 +1136,20 @@ impl World {
         let Some(pos) = self.pos(caster) else {
             return;
         };
-        let dur = self.ab_ticks(caster, &RINGMASTER_FUNHOUSE_MIRROR, "illusion_duration", 0);
+        let dur = self.lv_ticks(caster, &RINGMASTER_FUNHOUSE_MIRROR_V.illusion_duration, 0);
         let melee = self
             .def
             .get(caster)
             .is_some_and(|d| d.0.attack_range <= 200);
-        let dealt_key = if melee {
-            "tooltip_damage_outgoing_melee"
+        let dealt = if melee {
+            &RINGMASTER_FUNHOUSE_MIRROR_V.tooltip_damage_outgoing_melee
         } else {
-            "tooltip_damage_outgoing_ranged"
+            &RINGMASTER_FUNHOUSE_MIRROR_V.tooltip_damage_outgoing_ranged
         };
-        let dealt_pct = self.ab_int(caster, &RINGMASTER_FUNHOUSE_MIRROR, dealt_key, 0);
-        let taken_pct = self.ab_int(
+        let dealt_pct = self.lv_int(caster, dealt, 0);
+        let taken_pct = self.lv_int(
             caster,
-            &RINGMASTER_FUNHOUSE_MIRROR,
-            "tooltip_damage_incoming_total_pct",
+            &RINGMASTER_FUNHOUSE_MIRROR_V.tooltip_damage_incoming_total_pct,
             0,
         );
         let spawn_pos = self
@@ -1199,21 +1184,15 @@ impl World {
         {
             return false;
         }
-        let base_str = self.ab_int(
+        let base_str = self.lv_int(caster, &RINGMASTER_STRONGMAN_TONIC_V.strength_bonus_base, 0);
+        let per_lvl = self.lv_int(
             caster,
-            &RINGMASTER_STRONGMAN_TONIC,
-            "strength_bonus_base",
-            0,
-        );
-        let per_lvl = self.ab_int(
-            caster,
-            &RINGMASTER_STRONGMAN_TONIC,
-            "strength_bonus_per_level",
+            &RINGMASTER_STRONGMAN_TONIC_V.strength_bonus_per_level,
             0,
         );
         let lvl = i32::from(self.level.get(caster).map_or(1, |l| l.0));
-        let dur = self.ab_ticks(caster, &RINGMASTER_STRONGMAN_TONIC, "duration", 0);
-        let speed = self.ab_int(caster, &RINGMASTER_STRONGMAN_TONIC, "projectile_speed", 0);
+        let dur = self.lv_ticks(caster, &RINGMASTER_STRONGMAN_TONIC_V.duration, 0);
+        let speed = self.lv_int(caster, &RINGMASTER_STRONGMAN_TONIC_V.projectile_speed, 0);
         let buff = ModifierKind::StatMod {
             effect: EffectId::RINGMASTER_STRONGMAN_TONIC,
             dispel: Dispel::Basic,
@@ -1246,13 +1225,12 @@ impl World {
         let ModifierKind::StatMod { delta, .. } = buff else {
             return;
         };
-        let full = self.ab_ticks(
+        let full = self.lv_ticks(
             source,
-            &RINGMASTER_STRONGMAN_TONIC,
-            "effect_strength_max_duration",
+            &RINGMASTER_STRONGMAN_TONIC_V.effect_strength_max_duration,
             0,
         );
-        let duration = self.ab_ticks(source, &RINGMASTER_STRONGMAN_TONIC, "duration", 0);
+        let duration = self.lv_ticks(source, &RINGMASTER_STRONGMAN_TONIC_V.duration, 0);
         self.ringmaster.tonics.retain(|dose| dose.target != on);
         if self.ringmaster.tonics.len() == MAX_RINGMASTER_CHARGES {
             let evicted = self.ringmaster.tonics.remove(0);
@@ -1311,24 +1289,18 @@ impl World {
             .transform
             .get(caster)
             .map_or(Angle::default(), |t| t.facing);
-        let dist = self.ab_int(caster, &RINGMASTER_WHOOPEE_CUSHION, "leap_distance", 0);
+        let dist = self.lv_int(caster, &RINGMASTER_WHOOPEE_CUSHION_V.leap_distance, 0);
         let aim = point_ahead(origin, facing, rules::units(dist));
         let landed = self.resolve_landing_for(caster, aim).at;
         if let Some(tr) = self.transform.get_mut(caster) {
             tr.pos = landed;
         }
-        let cloud_r = self.ab_int(caster, &RINGMASTER_WHOOPEE_CUSHION, "fart_cloud_radius", 0);
-        let cloud_dur = self.ab_ticks(
+        let cloud_r = self.lv_int(caster, &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_radius, 0);
+        let cloud_dur = self.lv_ticks(caster, &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_duration, 0);
+        let slow = self.lv_int(caster, &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_slow, 0);
+        let linger = self.lv_ticks(
             caster,
-            &RINGMASTER_WHOOPEE_CUSHION,
-            "fart_cloud_duration",
-            0,
-        );
-        let slow = self.ab_int(caster, &RINGMASTER_WHOOPEE_CUSHION, "fart_cloud_slow", 0);
-        let linger = self.ab_ticks(
-            caster,
-            &RINGMASTER_WHOOPEE_CUSHION,
-            "fart_cloud_aura_linger_duration",
+            &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_aura_linger_duration,
             0,
         );
         self.spawn_ground_zone(GroundZone {
@@ -1369,14 +1341,10 @@ impl World {
         {
             return false;
         }
-        let dur = self.ab_ticks(caster, &RINGMASTER_SUMMON_UNICYCLE, "mount_duration", 0);
-        let grace = self.ab_ticks(
-            caster,
-            &RINGMASTER_SUMMON_UNICYCLE,
-            "damage_grace_period",
-            0,
-        ) as u16;
-        let thresh = self.ab_int(caster, &RINGMASTER_SUMMON_UNICYCLE, "damage_threshold", 0);
+        let dur = self.lv_ticks(caster, &RINGMASTER_SUMMON_UNICYCLE_V.mount_duration, 0);
+        let grace =
+            self.lv_ticks(caster, &RINGMASTER_SUMMON_UNICYCLE_V.damage_grace_period, 0) as u16;
+        let thresh = self.lv_int(caster, &RINGMASTER_SUMMON_UNICYCLE_V.damage_threshold, 0);
         let base_ms = self
             .stats
             .get(caster)
@@ -1519,8 +1487,8 @@ impl World {
     }
 
     fn accelerate_unicycle(&mut self, ride: UnicycleRide) {
-        let maximum = self.ab_int(ride.unit, &RINGMASTER_SUMMON_UNICYCLE, "max_speed", 0);
-        let acceleration = self.ab_int(ride.unit, &RINGMASTER_SUMMON_UNICYCLE, "acceleration", 0);
+        let maximum = self.lv_int(ride.unit, &RINGMASTER_SUMMON_UNICYCLE_V.max_speed, 0);
+        let acceleration = self.lv_int(ride.unit, &RINGMASTER_SUMMON_UNICYCLE_V.acceleration, 0);
         let elapsed = (self.tick - ride.mounted_tick) as i32;
         let speed = (acceleration * elapsed / rules::TICKS_PER_SECOND as i32)
             .min((maximum - ride.base_speed).max(0));
@@ -1585,10 +1553,9 @@ impl World {
                     },
             };
             d.remaining_dist -= step;
-            let vision = self.ab_int(
+            let vision = self.lv_int(
                 d.caster,
-                &RINGMASTER_IMPALEMENT,
-                "dagger_vision",
+                &RINGMASTER_IMPALEMENT_V.dagger_vision,
                 usize::from(d.level),
             );
             if let Some(side) = self.team.get(d.caster).copied() {
@@ -1688,11 +1655,11 @@ impl World {
             };
         }
         let lvl = usize::from(w.level);
-        let radius = self.ab_int(w.caster, &RINGMASTER_WHEEL, "knockback_radius", lvl);
+        let radius = self.lv_int(w.caster, &RINGMASTER_WHEEL_V.knockback_radius, lvl);
         let distance =
-            rules::units(self.ab_int(w.caster, &RINGMASTER_WHEEL, "knockback_distance", lvl));
-        let duration = self.ab_ticks(w.caster, &RINGMASTER_WHEEL, "knockback_duration", lvl);
-        let height = self.ab_int(w.caster, &RINGMASTER_WHEEL, "knockback_height", lvl);
+            rules::units(self.lv_int(w.caster, &RINGMASTER_WHEEL_V.knockback_distance, lvl));
+        let duration = self.lv_ticks(w.caster, &RINGMASTER_WHEEL_V.knockback_duration, lvl);
+        let height = self.lv_int(w.caster, &RINGMASTER_WHEEL_V.knockback_height, lvl);
         for enemy in self.enemy_area_targets(w.caster, w.pos, radius, false) {
             if w.knocked.len() == MAX_WHEEL_CONTACTS || w.knocked.contains(&enemy) {
                 continue;
@@ -1716,15 +1683,15 @@ impl World {
     fn step_active_wheel(&mut self, w: &mut WheelBeacon) -> bool {
         let lvl = usize::from(w.level);
         let aura_int = self
-            .ab_ticks(w.caster, &RINGMASTER_WHEEL, "aura_tick_interval", lvl)
+            .lv_ticks(w.caster, &RINGMASTER_WHEEL_V.aura_tick_interval, lvl)
             .max(1) as u16;
-        let aura_dps = self.ab_int(w.caster, &RINGMASTER_WHEEL, "aura_damage", lvl);
-        let aura_slow = self.ab_int(w.caster, &RINGMASTER_WHEEL, "aura_slow", lvl);
+        let aura_dps = self.lv_int(w.caster, &RINGMASTER_WHEEL_V.aura_damage, lvl);
+        let aura_slow = self.lv_int(w.caster, &RINGMASTER_WHEEL_V.aura_slow, lvl);
         let face_req = self
-            .ab_ticks(w.caster, &RINGMASTER_WHEEL, "face_duration", lvl)
+            .lv_ticks(w.caster, &RINGMASTER_WHEEL_V.face_duration, lvl)
             .max(1) as u16;
         let wheel_stun = self
-            .ab_ticks(w.caster, &RINGMASTER_WHEEL, "wheel_stun", lvl)
+            .lv_ticks(w.caster, &RINGMASTER_WHEEL_V.wheel_stun, lvl)
             .max(1) as u16;
         w.aura_timer += 1;
         let do_dot = w.aura_timer >= aura_int;

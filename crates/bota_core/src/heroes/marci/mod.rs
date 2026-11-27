@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::ability::{BlockTiming, TargetFilter};
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::hero_data::{ability_from_data, unit_from_hero_data};
@@ -22,7 +23,10 @@ pub const MARCI_REBOUND: AbilityDef =
         .with_aim(bota_proto::Aim::Vector)
         .with_at_an_enemy(false)
         .with_targets(TargetFilter::ANY)
-        .with_alt_cast(true);
+        .with_alt_cast(true)
+        .with_cast_range(CastRange::Value(
+            &data::MARCI_COMPANION_RUN_V.ability_cast_range,
+        ));
 
 pub const MARCI_BODYGUARD: AbilityDef =
     ability_from_data(AbilityId::MARCI_BODYGUARD, &data::MARCI_BODYGUARD).with_at_an_enemy(false);

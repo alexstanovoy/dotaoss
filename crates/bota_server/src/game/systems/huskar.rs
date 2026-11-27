@@ -1,12 +1,9 @@
 //! Huskar (`npc_dota_hero_huskar`) abilities: Inner Fire, Burning Spear,
 //! Berserker's Blood, Blood Magic (innate), and Life Break.
 
-use bota_core::heroes::huskar::{
-    BERSERKERS_BLOOD_DATA, BURNING_SPEAR_DATA, INNER_FIRE_DATA, LIFE_BREAK_DATA,
-};
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, kind_def,
-    move_towards, per_tick, rules,
+    Dispel as CoreDispel, Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64,
+    kind_def, move_towards, per_tick, rules,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -17,6 +14,10 @@ use crate::game::{
     BerserkersShardPending, BurningSpearStack, CooldownAdjust, Dispel, DispelPower, Hit, HitEffect,
     LifeBreakLeap, MAX_BERSERKERS_SHARDS, MAX_BURNING_SPEARS, MAX_LIFE_BREAK_LEAPS, RemovalReason,
     World,
+};
+use bota_core::heroes::huskar::data::{
+    HUSKAR_BERSERKERS_BLOOD_V as BERSERKERS_BLOOD_V, HUSKAR_BURNING_SPEAR_V as BURNING_SPEAR_V,
+    HUSKAR_INNER_FIRE_V as INNER_FIRE_V, HUSKAR_LIFE_BREAK_V as LIFE_BREAK_V,
 };
 
 /// Maximum distance a Life Break target may move away before the leap aborts.
@@ -62,7 +63,7 @@ impl World {
         let Some(origin) = self.alive(caster).then(|| self.pos(caster)).flatten() else {
             return false;
         };
-        let hp_cost = self.ab_int(caster, INNER_FIRE_DATA, "health_cost", level);
+        let hp_cost = self.lv_int(caster, &INNER_FIRE_V.health_cost, level);
         if hp_cost > 0 && !self.wtf {
             self.push_sparing(
                 Some(caster),
@@ -73,16 +74,16 @@ impl World {
                 false,
             );
         }
-        let radius = self.ab_int(caster, INNER_FIRE_DATA, "radius", level);
-        let damage = self.ab_int(caster, INNER_FIRE_DATA, "damage", level);
+        let radius = self.lv_int(caster, &INNER_FIRE_V.radius, level);
+        let damage = self.lv_int(caster, &INNER_FIRE_V.damage, level);
         let disarm_ticks = self
-            .ab_ticks(caster, INNER_FIRE_DATA, "disarm_duration", level)
+            .lv_ticks(caster, &INNER_FIRE_V.disarm_duration, level)
             .max(1);
-        let max_kb = self.ab_int(caster, INNER_FIRE_DATA, "knockback_distance", level);
-        let min_kb = self.ab_int(caster, INNER_FIRE_DATA, "min_knockback_distance", level);
-        let knockback_ticks = |key| self.ab_ticks(caster, INNER_FIRE_DATA, key, level).max(1);
-        let max_kb_ticks = knockback_ticks("knockback_duration");
-        let min_kb_ticks = knockback_ticks("min_knockback_duration");
+        let max_kb = self.lv_int(caster, &INNER_FIRE_V.knockback_distance, level);
+        let min_kb = self.lv_int(caster, &INNER_FIRE_V.min_knockback_distance, level);
+        let knockback_ticks = |value: &Lv| self.lv_ticks(caster, value, level).max(1);
+        let max_kb_ticks = knockback_ticks(&INNER_FIRE_V.knockback_duration);
+        let min_kb_ticks = knockback_ticks(&INNER_FIRE_V.min_knockback_duration);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let wide_r = self.widened_of(caster, radius).to_int().max(1);
 
@@ -156,9 +157,7 @@ impl World {
         if self.wtf {
             return;
         }
-        let pct = self
-            .ab_val(caster, BURNING_SPEAR_DATA, "max_health_cost", level)
-            .0;
+        let pct = self.lv(caster, &BURNING_SPEAR_V.max_health_cost, level).0;
         let max_hp = self.stats.get(caster).map_or(0, |s| s.max_hp.to_int());
         let cost = (i64::from(max_hp) * i64::from(pct) / 100_000) as i32;
         if cost > 0 {
@@ -247,10 +246,8 @@ impl World {
             return;
         }
         let lvl = usize::from(level);
-        let flat_dps = self.ab_int(by, BURNING_SPEAR_DATA, "burn_damage", lvl);
-        let max_hp_pct_milli = self
-            .ab_val(by, BURNING_SPEAR_DATA, "burn_damage_max_pct", lvl)
-            .0;
+        let flat_dps = self.lv_int(by, &BURNING_SPEAR_V.burn_damage, lvl);
+        let max_hp_pct_milli = self.lv(by, &BURNING_SPEAR_V.burn_damage_max_pct, lvl).0;
         let pct_dps = if self.kind.get(on) == Some(&UnitKind::Roshan) {
             0
         } else {
@@ -259,7 +256,7 @@ impl World {
         };
         let tick_damage = (flat_dps + pct_dps).max(1);
         let dur = self
-            .ab_ticks(by, BURNING_SPEAR_DATA, "duration", lvl)
+            .lv_ticks(by, &BURNING_SPEAR_V.duration, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
 
@@ -319,9 +316,7 @@ impl World {
         caster: Entity,
         level: usize,
     ) -> Option<CooldownAdjust> {
-        if !self.alive(caster)
-            || self.ab_int(caster, BERSERKERS_BLOOD_DATA, "activatable", level) <= 0
-        {
+        if !self.alive(caster) || self.lv_int(caster, &BERSERKERS_BLOOD_V.activatable, level) <= 0 {
             return None;
         }
         let consumed_hp = self.pay_berserkers_blood_cost(caster, level);
@@ -339,19 +334,18 @@ impl World {
             .min(usize::from(u8::MAX)) as u8;
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         let delay = self
-            .ab_ticks(caster, BERSERKERS_BLOOD_DATA, "activation_delay", level)
+            .lv_ticks(caster, &BERSERKERS_BLOOD_V.activation_delay, level)
             .clamp(1, u32::from(u16::MAX));
         let heal_pct = self
-            .ab_int(
+            .lv_int(
                 caster,
-                BERSERKERS_BLOOD_DATA,
-                "activation_heal_pct_per_debuff",
+                &BERSERKERS_BLOOD_V.activation_heal_pct_per_debuff,
                 level,
             )
             .clamp(0, 100) as u8;
         let cd_ticks = self.cooldown_after_rate(
             caster,
-            self.ab_ticks(caster, BERSERKERS_BLOOD_DATA, "activation_cooldown", level),
+            self.lv_ticks(caster, &BERSERKERS_BLOOD_V.activation_cooldown, level),
         );
         self.apply_ability_mod(
             caster,
@@ -382,12 +376,7 @@ impl World {
     }
 
     fn pay_berserkers_blood_cost(&mut self, caster: Entity, level: usize) -> Fixed {
-        let cost_pct = self.ab_int(
-            caster,
-            BERSERKERS_BLOOD_DATA,
-            "activation_healthcost_pct",
-            level,
-        );
+        let cost_pct = self.lv_int(caster, &BERSERKERS_BLOOD_V.activation_healthcost_pct, level);
         let mut consumed_hp = Fixed::ZERO;
         if cost_pct > 0
             && !self.wtf
@@ -410,10 +399,10 @@ impl World {
             return false;
         };
         let speed = self
-            .ab_int(caster, LIFE_BREAK_DATA, "charge_speed", level)
+            .lv_int(caster, &LIFE_BREAK_V.charge_speed, level)
             .max(1);
         let imm_resist = self
-            .ab_int(caster, LIFE_BREAK_DATA, "immunity_resist", level)
+            .lv_int(caster, &LIFE_BREAK_V.immunity_resist, level)
             .clamp(0, 100) as i16;
         // Basic dispel on self at cast start.
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
@@ -608,17 +597,17 @@ impl World {
         }
         let lvl = usize::from(leap.level);
         let slow_pct = self
-            .ab_int(leap.caster, LIFE_BREAK_DATA, "movespeed", lvl)
+            .lv_int(leap.caster, &LIFE_BREAK_V.movespeed, lvl)
             .abs()
             .clamp(0, 100) as i16;
         let as_slow = self
-            .ab_int(leap.caster, LIFE_BREAK_DATA, "attack_speed", lvl)
+            .lv_int(leap.caster, &LIFE_BREAK_V.attack_speed, lvl)
             .abs()
             .clamp(0, 500) as i16;
         let slow_dur = self
-            .ab_ticks(leap.caster, LIFE_BREAK_DATA, "AbilityDuration", lvl)
+            .lv_ticks(leap.caster, &LIFE_BREAK_V.ability_duration, lvl)
             .max(1);
-        let taunt_dur = self.ab_ticks(leap.caster, LIFE_BREAK_DATA, "taunt_duration", lvl);
+        let taunt_dur = self.lv_ticks(leap.caster, &LIFE_BREAK_V.taunt_duration, lvl);
 
         self.deal_life_break_damage(&leap, lvl);
 
@@ -654,11 +643,9 @@ impl World {
     }
 
     fn deal_life_break_damage(&mut self, leap: &LifeBreakLeap, lvl: usize) {
-        let dmg_milli = self
-            .ab_val(leap.caster, LIFE_BREAK_DATA, "health_damage", lvl)
-            .0;
+        let dmg_milli = self.lv(leap.caster, &LIFE_BREAK_V.health_damage, lvl).0;
         let cost_milli = self
-            .ab_val(leap.caster, LIFE_BREAK_DATA, "health_cost_percent", lvl)
+            .lv(leap.caster, &LIFE_BREAK_V.health_cost_percent, lvl)
             .0;
 
         let target_hp = self.health.get(leap.target).map_or(0, |h| h.hp.to_int());

@@ -3,11 +3,11 @@
 
 use bota_core::heroes::mirana::CELESTIAL_QUIVER;
 use bota_core::heroes::mirana::data::{
-    MIRANA_ARROW, MIRANA_CELESTIAL_QUIVER, MIRANA_INVIS, MIRANA_LEAP, MIRANA_STARFALL,
+    MIRANA_ARROW_V, MIRANA_CELESTIAL_QUIVER_V, MIRANA_INVIS_V, MIRANA_LEAP_V, MIRANA_STARFALL_V,
 };
 use bota_core::{
-    AbilityData, Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta,
-    facing_towards, per_tick, point_ahead, rules, segment_distance_squared,
+    Dispel as CoreDispel, ItemPotency, Lv, ModFlags, ModifierKind as Mk, StatDelta, facing_towards,
+    per_tick, point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
@@ -141,13 +141,12 @@ impl World {
         let Some(origin) = self.pos(caster) else {
             return false;
         };
-        let damage = self.ab_int(caster, &MIRANA_STARFALL, "damage", lvl);
-        let primary_r = self.ab_int(caster, &MIRANA_STARFALL, "starfall_radius", lvl);
-        let secondary_r = self.ab_int(caster, &MIRANA_STARFALL, "starfall_secondary_radius", lvl);
-        let sec_pct = self.ab_int(
+        let damage = self.lv_int(caster, &MIRANA_STARFALL_V.damage, lvl);
+        let primary_r = self.lv_int(caster, &MIRANA_STARFALL_V.starfall_radius, lvl);
+        let secondary_r = self.lv_int(caster, &MIRANA_STARFALL_V.starfall_secondary_radius, lvl);
+        let sec_pct = self.lv_int(
             caster,
-            &MIRANA_STARFALL,
-            "secondary_starfall_damage_percent",
+            &MIRANA_STARFALL_V.secondary_starfall_damage_percent,
             lvl,
         );
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
@@ -198,8 +197,8 @@ impl World {
         } else {
             facing_towards(from, to)
         };
-        let extra_arrows = self.ab_int(caster, &MIRANA_ARROW, "extra_arrows", lvl);
-        let extra_deg = self.ab_int(caster, &MIRANA_ARROW, "extra_arrows_angle", lvl);
+        let extra_arrows = self.lv_int(caster, &MIRANA_ARROW_V.extra_arrows, lvl);
+        let extra_deg = self.lv_int(caster, &MIRANA_ARROW_V.extra_arrows_angle, lvl);
         let delta_brads = ((i64::from(extra_deg) * 65_536) / 360) as u16;
         let angles = [
             base_angle,
@@ -244,18 +243,18 @@ impl World {
         team: Team,
         pos: Vec2,
     ) -> SacredArrow {
-        let value = |key| self.ab_int(caster, &MIRANA_ARROW, key, lvl);
-        let ticks = |key| self.ab_ticks(caster, &MIRANA_ARROW, key, lvl);
-        let min_stun_ticks = ticks("arrow_min_stun").clamp(1, u32::from(u16::MAX)) as u16;
-        let scepter_radius = value("scepter_radius");
-        let scepter_starstorm_pct = value("scepter_starstorm_target_pct");
+        let arrow = &MIRANA_ARROW_V;
+        let value = |value: &Lv| self.lv_int(caster, value, lvl);
+        let ticks = |value: &Lv| self.lv_ticks(caster, value, lvl);
+        let min_stun_ticks = ticks(&arrow.arrow_min_stun).clamp(1, u32::from(u16::MAX)) as u16;
+        let scepter_radius = value(&arrow.scepter_radius);
+        let scepter_starstorm_pct = value(&arrow.scepter_starstorm_target_pct);
         let starstorm_level = self.carried_level(caster, Ab::STARFALL);
         let starstorm_dmg =
             if starstorm_level > 0 && (scepter_radius > 0 || scepter_starstorm_pct > 0) {
-                self.ab_int(
+                self.lv_int(
                     caster,
-                    &MIRANA_STARFALL,
-                    "damage",
+                    &MIRANA_STARFALL_V.damage,
                     usize::from(starstorm_level - 1),
                 )
             } else {
@@ -267,20 +266,20 @@ impl World {
             pos,
             dir_x_milli: 0,
             dir_y_milli: 0,
-            speed_per_tick: per_tick(rules::units(value("arrow_speed").max(1))),
-            width: value("arrow_width").max(1),
-            max_range: rules::units(value("arrow_range").max(1)),
+            speed_per_tick: per_tick(rules::units(value(&arrow.arrow_speed).max(1))),
+            width: value(&arrow.arrow_width).max(1),
+            max_range: rules::units(value(&arrow.arrow_range).max(1)),
             traveled: Fixed::ZERO,
-            max_stun_range: value("arrow_max_stunrange").max(1),
+            max_stun_range: value(&arrow.arrow_max_stunrange).max(1),
             min_stun_ticks,
-            max_stun_ticks: ticks("arrow_max_stun")
+            max_stun_ticks: ticks(&arrow.arrow_max_stun)
                 .clamp(u32::from(min_stun_ticks), u32::from(u16::MAX))
                 as u16,
-            base_damage: value("AbilityDamage"),
-            bonus_damage: value("arrow_bonus_damage"),
+            base_damage: value(&arrow.ability_damage),
+            bonus_damage: value(&arrow.arrow_bonus_damage),
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
-            vision_radius: self.widened_of(caster, value("arrow_vision")).to_int(),
-            impact_vision_ticks: ticks("AbilityDuration"),
+            vision_radius: self.widened_of(caster, value(&arrow.arrow_vision)).to_int(),
+            impact_vision_ticks: ticks(&arrow.ability_duration),
             scepter_radius,
             scepter_starstorm_pct,
             starstorm_dmg,
@@ -298,7 +297,8 @@ impl World {
         let facing = self.transform.get(caster)?.facing;
 
         let capacity = self.leap_capacity(caster, lvl);
-        let restore = self.mirana_charge_restore(caster, &MIRANA_LEAP, lvl);
+        let restore =
+            self.mirana_charge_restore(caster, &MIRANA_LEAP_V.ability_charge_restore_time, lvl);
         let entry =
             MiranaChargeSlot::get_or_insert(&mut self.mirana.leap_charges, caster, capacity);
         if entry.charges == 0 {
@@ -321,10 +321,10 @@ impl World {
 
     fn begin_leap_flight(&mut self, caster: Entity, lvl: usize, origin: Vec2, facing: Angle) {
         let distance = rules::units(
-            self.ab_int(caster, &MIRANA_LEAP, "leap_distance", lvl)
+            self.lv_int(caster, &MIRANA_LEAP_V.leap_distance, lvl)
                 .max(1),
         );
-        let speed = self.ab_int(caster, &MIRANA_LEAP, "leap_speed", lvl).max(1);
+        let speed = self.lv_int(caster, &MIRANA_LEAP_V.leap_speed, lvl).max(1);
         let ahead = point_ahead(origin, facing, rules::units(1000));
         let (dx, dy, _) = unit_dir_milli(origin, ahead, facing);
         let step_per_tick = per_tick(rules::units(speed)).max(Fixed::EPSILON);
@@ -359,13 +359,13 @@ impl World {
     fn apply_leap_buff(&mut self, caster: Entity, lvl: usize) {
         let already_buffed = self.has_leap_buff(caster);
         let move_speed_pct = self
-            .ab_int(caster, &MIRANA_LEAP, "leap_speedbonus", lvl)
+            .lv_int(caster, &MIRANA_LEAP_V.leap_speedbonus, lvl)
             .clamp(0, i32::from(i16::MAX)) as i16;
         let attack_speed = self
-            .ab_int(caster, &MIRANA_LEAP, "leap_speedbonus_as", lvl)
+            .lv_int(caster, &MIRANA_LEAP_V.leap_speedbonus_as, lvl)
             .clamp(0, i32::from(i16::MAX)) as i16;
         let duration = self
-            .ab_ticks(caster, &MIRANA_LEAP, "leap_bonus_duration", lvl)
+            .lv_ticks(caster, &MIRANA_LEAP_V.leap_bonus_duration, lvl)
             .max(1);
         self.apply_ability_mod(
             caster,
@@ -389,7 +389,7 @@ impl World {
 
         // Shard charges last as long as Leap's buff and are spent first.
         if self.carried_level(caster, Ab::CELESTIAL_QUIVER) > 0 {
-            let charges = self.ab_int(caster, &MIRANA_CELESTIAL_QUIVER, "quiver_restore", 0);
+            let charges = self.lv_int(caster, &MIRANA_CELESTIAL_QUIVER_V.quiver_restore, 0);
             if charges > 0 {
                 let entry = self.quiver_charge_slot(caster);
                 if !already_buffed {
@@ -401,8 +401,8 @@ impl World {
     }
 
     fn leap_capacity(&self, unit: Entity, lvl: usize) -> u8 {
-        let base = self.ab_int(unit, &MIRANA_LEAP, "AbilityCharges", lvl);
-        let extra = self.ab_int(unit, &MIRANA_LEAP, "additional_charges", lvl);
+        let base = self.lv_int(unit, &MIRANA_LEAP_V.ability_charges, lvl);
+        let extra = self.lv_int(unit, &MIRANA_LEAP_V.additional_charges, lvl);
         (base + extra).clamp(1, i32::from(u8::MAX)) as u8
     }
 
@@ -419,7 +419,7 @@ impl World {
     }
 
     fn quiver_capacity(&self, unit: Entity) -> u8 {
-        self.ab_int(unit, &MIRANA_CELESTIAL_QUIVER, "AbilityCharges", 0)
+        self.lv_int(unit, &MIRANA_CELESTIAL_QUIVER_V.ability_charges, 0)
             .clamp(1, i32::from(u8::MAX)) as u8
     }
 
@@ -467,7 +467,11 @@ impl World {
         {
             return None;
         }
-        let restore = self.mirana_charge_restore(attacker, &MIRANA_CELESTIAL_QUIVER, 0);
+        let restore = self.mirana_charge_restore(
+            attacker,
+            &MIRANA_CELESTIAL_QUIVER_V.ability_charge_restore_time,
+            0,
+        );
         let leap_buff = self.has_leap_buff(attacker);
         let entry = self.quiver_charge_slot(attacker);
         if !leap_buff {
@@ -485,7 +489,7 @@ impl World {
         }
 
         Some(HitEffect::CelestialQuiver {
-            damage: self.ab_int(attacker, &MIRANA_CELESTIAL_QUIVER, "bonus_damage", 0),
+            damage: self.lv_int(attacker, &MIRANA_CELESTIAL_QUIVER_V.bonus_damage, 0),
             amp_bp: self.outgoing_spell_amp_bp(Some(attacker), Dk::Magical),
         })
     }
@@ -497,7 +501,7 @@ impl World {
         base: ItemPotency,
     ) -> ItemPotency {
         if matches!(effect, HitEffect::CelestialQuiver { .. }) {
-            let bonus = self.ab_int(attacker, &MIRANA_CELESTIAL_QUIVER, "bonus_potency", 0);
+            let bonus = self.lv_int(attacker, &MIRANA_CELESTIAL_QUIVER_V.bonus_potency, 0);
             ItemPotency::from_bp(base.basis_points().saturating_add((bonus * 100) as u16))
         } else {
             base
@@ -527,19 +531,19 @@ impl World {
             return false;
         }
         let fade_delay = self
-            .ab_ticks(caster, &MIRANA_INVIS, "fade_delay", lvl)
+            .lv_ticks(caster, &MIRANA_INVIS_V.fade_delay, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let duration = self
-            .ab_ticks(caster, &MIRANA_INVIS, "duration", lvl)
+            .lv_ticks(caster, &MIRANA_INVIS_V.duration, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let move_pct = self
-            .ab_int(caster, &MIRANA_INVIS, "bonus_movement_speed", lvl)
+            .lv_int(caster, &MIRANA_INVIS_V.bonus_movement_speed, lvl)
             .clamp(0, i32::from(i16::MAX)) as i16;
         let evasion_pct = self
-            .ab_int(caster, &MIRANA_INVIS, "evasion", lvl)
+            .lv_int(caster, &MIRANA_INVIS_V.evasion, lvl)
             .clamp(0, 100) as i16;
         let outgoing_dmg_pct = self
-            .ab_int(caster, &MIRANA_INVIS, "bonus_outgoing_damage_pct", lvl)
+            .lv_int(caster, &MIRANA_INVIS_V.bonus_outgoing_damage_pct, lvl)
             .clamp(0, i32::from(i16::MAX)) as i16;
 
         let allies: Vec<Entity> = self
@@ -874,20 +878,23 @@ impl World {
 
     fn tick_mirana_charges(&mut self) {
         let mut leap = std::mem::take(&mut self.mirana.leap_charges);
-        self.recharge_mirana_slots(&mut leap, Ab::LEAP, &MIRANA_LEAP);
+        self.recharge_mirana_slots(
+            &mut leap,
+            Ab::LEAP,
+            &MIRANA_LEAP_V.ability_charge_restore_time,
+        );
         self.mirana.leap_charges = leap;
 
         let mut quiver = std::mem::take(&mut self.mirana.quiver_charges);
-        self.recharge_mirana_slots(&mut quiver, Ab::CELESTIAL_QUIVER, &MIRANA_CELESTIAL_QUIVER);
+        self.recharge_mirana_slots(
+            &mut quiver,
+            Ab::CELESTIAL_QUIVER,
+            &MIRANA_CELESTIAL_QUIVER_V.ability_charge_restore_time,
+        );
         self.mirana.quiver_charges = quiver;
     }
 
-    fn recharge_mirana_slots(
-        &self,
-        slots: &mut Vec<MiranaChargeSlot>,
-        ability: Ab,
-        data: &AbilityData,
-    ) {
+    fn recharge_mirana_slots(&self, slots: &mut Vec<MiranaChargeSlot>, ability: Ab, restore: &Lv) {
         slots.retain_mut(|entry| {
             let level = self.carried_level(entry.unit, ability);
             if level == 0 {
@@ -909,7 +916,7 @@ impl World {
             } else {
                 entry.charges += 1;
                 entry.restore_ticks = if entry.charges < capacity {
-                    self.mirana_charge_restore(entry.unit, data, lvl)
+                    self.mirana_charge_restore(entry.unit, restore, lvl)
                 } else {
                     0
                 };
@@ -918,8 +925,8 @@ impl World {
         });
     }
 
-    fn mirana_charge_restore(&self, unit: Entity, data: &AbilityData, lvl: usize) -> u16 {
-        let raw = self.ab_ticks(unit, data, "AbilityChargeRestoreTime", lvl);
+    fn mirana_charge_restore(&self, unit: Entity, restore: &Lv, lvl: usize) -> u16 {
+        let raw = self.lv_ticks(unit, restore, lvl);
         self.cooldown_after_rate(unit, raw)
             .clamp(1, u32::from(u16::MAX)) as u16
     }

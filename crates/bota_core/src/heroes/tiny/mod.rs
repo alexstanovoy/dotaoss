@@ -5,6 +5,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, Aim, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::{
     AbilityDef, EffectDef, HeroDef, HeroEntry, TargetFilter, UnitDef, ability_from_data,
@@ -31,13 +32,15 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 
 pub const TINY_AVALANCHE: AbilityDef =
-    ability_from_data(AbilityId::TINY_AVALANCHE, &data::TINY_AVALANCHE);
+    ability_from_data(AbilityId::TINY_AVALANCHE, &data::TINY_AVALANCHE)
+        .with_cast_range(CastRange::Value(&data::TINY_AVALANCHE_V.ability_cast_range));
 
 pub const TINY_TOSS: AbilityDef = ability_from_data(AbilityId::TINY_TOSS, &data::TINY_TOSS)
     .with_aim(Aim::Unit)
     .with_point_or_unit(true)
     .with_at_an_enemy(false)
-    .with_targets(TargetFilter::HEROES_AND_BASIC);
+    .with_targets(TargetFilter::HEROES_AND_BASIC)
+    .with_cast_range(CastRange::Levels(data::TINY_TOSS.cast_range));
 
 pub const TINY_TREE_GRAB: AbilityDef =
     ability_from_data(AbilityId::TINY_TREE_GRAB, &data::TINY_TREE_GRAB)

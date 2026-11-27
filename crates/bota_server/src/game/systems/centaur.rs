@@ -1,10 +1,6 @@
 //! Centaur Warrunner (`npc_dota_hero_centaur`) abilities: Hoof Stomp, Double Edge,
 //! Retaliate, Work Horse & Hitch a Ride (Scepter), Stampede, and Horsepower (innate).
 
-use bota_core::heroes::centaur::{
-    CENTAUR_MOUNT_DATA, DOUBLE_EDGE_DATA, HOOF_STOMP_DATA, RETALIATE_DATA, STAMPEDE_DATA,
-    WORK_HORSE_DATA,
-};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, point_ahead, rules,
 };
@@ -17,6 +13,11 @@ use crate::engine::Entity;
 use crate::game::{
     CentaurCart, Hit, HoofStompWindup, MAX_CENTAUR_CARTS, MAX_HOOF_STOMPS, MAX_STAMPEDES,
     RemovalReason, StampedeActive, World,
+};
+use bota_core::heroes::centaur::data::{
+    CENTAUR_DOUBLE_EDGE_V as DOUBLE_EDGE_V, CENTAUR_HOOF_STOMP_V as HOOF_STOMP_V, CENTAUR_MOUNT_V,
+    CENTAUR_RETURN_V as RETALIATE_V, CENTAUR_STAMPEDE_V as STAMPEDE_V,
+    CENTAUR_WORK_HORSE_V as WORK_HORSE_V,
 };
 
 /// Offset distance behind Centaur where a cart passenger sits.
@@ -38,12 +39,12 @@ impl World {
             return false;
         }
         let windup_ticks = self
-            .ab_ticks(caster, HOOF_STOMP_DATA, "windup_time", level)
+            .lv_ticks(caster, &HOOF_STOMP_V.windup_time, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let radius = self.ab_int(caster, HOOF_STOMP_DATA, "radius", level);
-        let damage = self.ab_int(caster, HOOF_STOMP_DATA, "stomp_damage", level);
+        let radius = self.lv_int(caster, &HOOF_STOMP_V.radius, level);
+        let damage = self.lv_int(caster, &HOOF_STOMP_V.stomp_damage, level);
         let stun_ticks = self
-            .ab_ticks(caster, HOOF_STOMP_DATA, "stun_duration", level)
+            .lv_ticks(caster, &HOOF_STOMP_V.stun_duration, level)
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
@@ -92,8 +93,8 @@ impl World {
         let Some(tpos) = self.pos(uc.target) else {
             return false;
         };
-        let base_dmg = self.ab_int(caster, DOUBLE_EDGE_DATA, "edge_damage", level);
-        let str_pct = self.ab_int(caster, DOUBLE_EDGE_DATA, "strength_damage", level);
+        let base_dmg = self.lv_int(caster, &DOUBLE_EDGE_V.edge_damage, level);
+        let str_pct = self.lv_int(caster, &DOUBLE_EDGE_V.strength_damage, level);
         let total_str = self
             .stats
             .get(caster)
@@ -125,10 +126,10 @@ impl World {
         total_str: i32,
         heroes_hit: u16,
     ) {
-        let shard_str_pct = self.ab_int(caster, DOUBLE_EDGE_DATA, "shard_str_pct", level);
-        let shard_str_ticks = self.ab_ticks(caster, DOUBLE_EDGE_DATA, "shard_str_duration", level);
+        let shard_str_pct = self.lv_int(caster, &DOUBLE_EDGE_V.shard_str_pct, level);
+        let shard_str_ticks = self.lv_ticks(caster, &DOUBLE_EDGE_V.shard_str_duration, level);
         let shard_max_stacks = self
-            .ab_int(caster, DOUBLE_EDGE_DATA, "shard_max_stacks", level)
+            .lv_int(caster, &DOUBLE_EDGE_V.shard_max_stacks, level)
             .clamp(0, 20) as u16;
         if shard_str_pct > 0 && shard_str_ticks > 0 && shard_max_stacks > 0 && heroes_hit > 0 {
             let existing_stacks = self
@@ -178,16 +179,12 @@ impl World {
         raw_dmg: i32,
         amp: i32,
     ) -> u16 {
-        let radius = self.ab_int(caster, DOUBLE_EDGE_DATA, "radius", level);
+        let radius = self.lv_int(caster, &DOUBLE_EDGE_V.radius, level);
         let shard_slow_pct = self
-            .ab_int(caster, DOUBLE_EDGE_DATA, "shard_movement_slow", level)
+            .lv_int(caster, &DOUBLE_EDGE_V.shard_movement_slow, level)
             .clamp(0, 100) as i16;
-        let shard_slow_ticks = self.ab_ticks(
-            caster,
-            DOUBLE_EDGE_DATA,
-            "shard_movement_slow_duration",
-            level,
-        );
+        let shard_slow_ticks =
+            self.lv_ticks(caster, &DOUBLE_EDGE_V.shard_movement_slow_duration, level);
 
         let victims = self.enemy_area_targets(caster, tpos, radius, true);
         let mut heroes_hit = 0u16;
@@ -251,15 +248,13 @@ impl World {
                     && !self.broken(e)
                     && !self.wears_illusion(e)
                     && self.carried_level(e, Ab::RETALIATE) > 0
-                    && self.ab_int(
+                    && self.lv_int(
                         e,
-                        RETALIATE_DATA,
-                        "aura_enabled",
+                        &RETALIATE_V.aura_enabled,
                         usize::from(self.carried_level(e, Ab::RETALIATE) - 1),
                     ) > 0
                     && self.pos(e).is_some_and(|p| {
-                        let r =
-                            self.widened_of(e, self.ab_int(e, RETALIATE_DATA, "aura_radius", 0));
+                        let r = self.widened_of(e, self.lv_int(e, &RETALIATE_V.aura_radius, 0));
                         p.within(dpos, r)
                     })
             })
@@ -270,8 +265,8 @@ impl World {
             return;
         };
         let lvl = usize::from(self.carried_level(holder, Ab::RETALIATE).max(1) - 1);
-        let base = self.ab_int(holder, RETALIATE_DATA, "return_damage", lvl);
-        let str_pct = self.ab_int(holder, RETALIATE_DATA, "return_damage_str", lvl);
+        let base = self.lv_int(holder, &RETALIATE_V.return_damage, lvl);
+        let str_pct = self.lv_int(holder, &RETALIATE_V.return_damage_str, lvl);
         let holder_str = self
             .stats
             .get(holder)
@@ -302,10 +297,8 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let base_dur = self
-            .ab_ticks(caster, STAMPEDE_DATA, "duration", level)
-            .max(1);
-        let scepter_bonus = self.ab_ticks(caster, STAMPEDE_DATA, "scepter_bonus_duration", level);
+        let base_dur = self.lv_ticks(caster, &STAMPEDE_V.duration, level).max(1);
+        let scepter_bonus = self.lv_ticks(caster, &STAMPEDE_V.scepter_bonus_duration, level);
         let duration = base_dur.saturating_add(scepter_bonus);
         self.start_stampede(caster, side, level, duration, false);
         true
@@ -319,7 +312,7 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let duration = self.ab_ticks(caster, WORK_HORSE_DATA, "duration", 0).max(1);
+        let duration = self.lv_ticks(caster, &WORK_HORSE_V.duration, 0).max(1);
         self.apply_ability_mod(
             caster,
             Mk::StatMod {
@@ -346,19 +339,19 @@ impl World {
         duration: u32,
         self_only: bool,
     ) {
-        let radius = self.ab_int(caster, STAMPEDE_DATA, "radius", level);
-        let base_dmg = self.ab_int(caster, STAMPEDE_DATA, "base_damage", level);
-        let str_mult = self.ab_val(caster, STAMPEDE_DATA, "strength_damage", level);
+        let radius = self.lv_int(caster, &STAMPEDE_V.radius, level);
+        let base_dmg = self.lv_int(caster, &STAMPEDE_V.base_damage, level);
+        let str_mult = self.lv(caster, &STAMPEDE_V.strength_damage, level);
         let caster_str = self
             .stats
             .get(caster)
             .map_or(0, |s| s.attributes.strength.to_int().max(0));
         let dmg = base_dmg + (i64::from(caster_str) * i64::from(str_mult.0) / 1000) as i32;
         let slow_pct = self
-            .ab_int(caster, STAMPEDE_DATA, "slow_movement_speed", level)
+            .lv_int(caster, &STAMPEDE_V.slow_movement_speed, level)
             .clamp(0, 100) as i16;
         let slow_ticks = self
-            .ab_ticks(caster, STAMPEDE_DATA, "slow_duration", level)
+            .lv_ticks(caster, &STAMPEDE_V.slow_duration, level)
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
@@ -435,12 +428,10 @@ impl World {
         let Some(driver_pos) = self.pos(caster) else {
             return false;
         };
-        let duration = self
-            .ab_ticks(caster, CENTAUR_MOUNT_DATA, "duration", 0)
-            .max(1);
-        let break_dist = rules::units(self.ab_int(caster, CENTAUR_MOUNT_DATA, "break_distance", 0));
+        let duration = self.lv_ticks(caster, &CENTAUR_MOUNT_V.duration, 0).max(1);
+        let break_dist = rules::units(self.lv_int(caster, &CENTAUR_MOUNT_V.break_distance, 0));
         let melee_range = self
-            .ab_int(caster, CENTAUR_MOUNT_DATA, "melee_attack_range", 0)
+            .lv_int(caster, &CENTAUR_MOUNT_V.melee_attack_range, 0)
             .clamp(0, i32::from(i16::MAX)) as i16;
         let is_melee = self
             .stats

@@ -1,10 +1,7 @@
 //! Magnus (`npc_dota_hero_magnataur`) abilities: Shockwave, Empower, Skewer,
 //! Horn Toss (Scepter), Reverse Polarity, and Solid Core (innate).
 
-use bota_core::heroes::magnataur::data::{
-    MAGNATAUR_EMPOWER, MAGNATAUR_HORN_TOSS, MAGNATAUR_REVERSE_POLARITY, MAGNATAUR_SHOCKWAVE,
-    MAGNATAUR_SKEWER,
-};
+use bota_core::heroes::magnataur::data::MAGNATAUR_SHOCKWAVE;
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, Strike, facing_gap,
     facing_towards, isqrt64, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
@@ -17,6 +14,10 @@ use bota_proto::{
 use super::cast_helpers::{step_in_direction, unit_direction};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{Landed, RemovalReason, World};
+use bota_core::heroes::magnataur::data::{
+    MAGNATAUR_EMPOWER_V, MAGNATAUR_HORN_TOSS_V, MAGNATAUR_REVERSE_POLARITY_V,
+    MAGNATAUR_SHOCKWAVE_V, MAGNATAUR_SKEWER_V,
+};
 
 const MAX_SHOCKWAVES: usize = 32;
 const MAX_SHOCKWAVE_PULLS: usize = 32;
@@ -155,26 +156,25 @@ impl World {
             .map_or(Angle::default(), |t| t.facing);
         let dir = unit_direction(from, to, fallback);
         let speed = self
-            .ab_int(caster, &MAGNATAUR_SHOCKWAVE, "shock_speed", level)
+            .lv_int(caster, &MAGNATAUR_SHOCKWAVE_V.shock_speed, level)
             .max(1);
-        let width = self.ab_aoe(caster, &MAGNATAUR_SHOCKWAVE, "shock_width", level);
-        let damage = self.ab_int(caster, &MAGNATAUR_SHOCKWAVE, "shock_damage", level);
+        let width = self.lv_aoe(caster, &MAGNATAUR_SHOCKWAVE_V.shock_width, level);
+        let damage = self.lv_int(caster, &MAGNATAUR_SHOCKWAVE_V.shock_damage, level);
         let slow_pct = self
-            .ab_int(caster, &MAGNATAUR_SHOCKWAVE, "movement_slow", level)
+            .lv_int(caster, &MAGNATAUR_SHOCKWAVE_V.movement_slow, level)
             .clamp(0, 100) as i16;
         let slow_ticks = self
-            .ab_ticks(caster, &MAGNATAUR_SHOCKWAVE, "basic_slow_duration", level)
+            .lv_ticks(caster, &MAGNATAUR_SHOCKWAVE_V.basic_slow_duration, level)
             .max(1);
-        let pull_distance = self.ab_int(caster, &MAGNATAUR_SHOCKWAVE, "pull_distance", level);
+        let pull_distance = self.lv_int(caster, &MAGNATAUR_SHOCKWAVE_V.pull_distance, level);
         let pull_ticks = self
-            .ab_ticks(caster, &MAGNATAUR_SHOCKWAVE, "pull_duration", level)
+            .lv_ticks(caster, &MAGNATAUR_SHOCKWAVE_V.pull_duration, level)
             .max(1);
         let return_damage_pct =
-            self.ab_int(caster, &MAGNATAUR_SHOCKWAVE, "return_damage_pct", level);
-        let bonus_dist = self.ab_int(
+            self.lv_int(caster, &MAGNATAUR_SHOCKWAVE_V.return_damage_pct, level);
+        let bonus_dist = self.lv_int(
             caster,
-            &MAGNATAUR_SHOCKWAVE,
-            "return_shockwave_bonus_distance",
+            &MAGNATAUR_SHOCKWAVE_V.return_shockwave_bonus_distance,
             level,
         );
         let base_range = MAGNATAUR_SHOCKWAVE
@@ -234,15 +234,15 @@ impl World {
         if !valid_kind {
             return false;
         }
-        let base_dmg_pct = self.ab_int(caster, &MAGNATAUR_EMPOWER, "bonus_damage_pct", level);
-        let self_mult = self.ab_int(caster, &MAGNATAUR_EMPOWER, "self_multiplier", level);
+        let base_dmg_pct = self.lv_int(caster, &MAGNATAUR_EMPOWER_V.bonus_damage_pct, level);
+        let self_mult = self.lv_int(caster, &MAGNATAUR_EMPOWER_V.self_multiplier, level);
         let effective_pct = if on == caster {
             base_dmg_pct * (100 + self_mult) / 100
         } else {
             base_dmg_pct
         };
         let dur = self
-            .ab_ticks(caster, &MAGNATAUR_EMPOWER, "empower_duration", level)
+            .lv_ticks(caster, &MAGNATAUR_EMPOWER_V.empower_duration, level)
             .max(1);
         self.apply_ability_mod(
             on,
@@ -294,8 +294,8 @@ impl World {
         } else {
             return;
         };
-        let base_cleave = self.ab_int(source, &MAGNATAUR_EMPOWER, "cleave_damage_pct", lvl);
-        let self_mult = self.ab_int(source, &MAGNATAUR_EMPOWER, "self_multiplier", lvl);
+        let base_cleave = self.lv_int(source, &MAGNATAUR_EMPOWER_V.cleave_damage_pct, lvl);
+        let self_mult = self.lv_int(source, &MAGNATAUR_EMPOWER_V.self_multiplier, lvl);
         let cleave_pct = if is_self {
             base_cleave * (100 + self_mult) / 100
         } else {
@@ -305,9 +305,9 @@ impl World {
             return;
         }
         // World::cleave widens the widths. Empower also scales its length with AoE bonuses.
-        let start_radius = self.ab_int(by, &MAGNATAUR_EMPOWER, "cleave_starting_width", lvl);
-        let end_radius = self.ab_int(by, &MAGNATAUR_EMPOWER, "cleave_ending_width", lvl);
-        let distance = self.ab_aoe(by, &MAGNATAUR_EMPOWER, "cleave_distance", lvl);
+        let start_radius = self.lv_int(by, &MAGNATAUR_EMPOWER_V.cleave_starting_width, lvl);
+        let end_radius = self.lv_int(by, &MAGNATAUR_EMPOWER_V.cleave_ending_width, lvl);
+        let distance = self.lv_aoe(by, &MAGNATAUR_EMPOWER_V.cleave_distance, lvl);
         self.cleave(
             by,
             Inflictor::Ability(Ab::EMPOWER),
@@ -345,9 +345,7 @@ impl World {
                 facing_towards(from, to)
             };
         }
-        let max_range = self
-            .ab_int(caster, &MAGNATAUR_SKEWER, "range", level)
-            .max(1);
+        let max_range = self.lv_int(caster, &MAGNATAUR_SKEWER_V.range, level).max(1);
         let req_dist = isqrt64((to - from).length_squared()) as i32;
         let max_raw = rules::units(max_range).raw;
         let actual_raw = if to == from {
@@ -375,24 +373,24 @@ impl World {
         dir: Vec2,
         distance_left: Fixed,
     ) -> Skewer {
-        let data = &MAGNATAUR_SKEWER;
-        let speed = self.ab_int(caster, data, "skewer_speed", level).max(1);
+        let data = &MAGNATAUR_SKEWER_V;
+        let speed = self.lv_int(caster, &data.skewer_speed, level).max(1);
         Skewer {
             owner: caster,
             team,
             dir,
             distance_left,
             speed_per_tick: per_tick(rules::units(speed)),
-            radius: self.ab_aoe(caster, data, "skewer_radius", level),
-            tree_radius: self.ab_aoe(caster, data, "tree_radius", level),
-            base_damage: self.ab_int(caster, data, "skewer_damage", level),
-            damage_distance_pct: self.ab_int(caster, data, "damage_distance_pct", level),
-            slow_pct: self.ab_int(caster, data, "slow_pct", level).clamp(0, 100) as i16,
-            slow_ticks: self.ab_ticks(caster, data, "slow_duration", level).max(1),
-            tree_hit_damage: self.ab_int(caster, data, "tree_hit_damage", level),
-            cliff_hit_damage: self.ab_int(caster, data, "cliff_hit_damage", level),
+            radius: self.lv_aoe(caster, &data.skewer_radius, level),
+            tree_radius: self.lv_aoe(caster, &data.tree_radius, level),
+            base_damage: self.lv_int(caster, &data.skewer_damage, level),
+            damage_distance_pct: self.lv_int(caster, &data.damage_distance_pct, level),
+            slow_pct: self.lv_int(caster, &data.slow_pct, level).clamp(0, 100) as i16,
+            slow_ticks: self.lv_ticks(caster, &data.slow_duration, level).max(1),
+            tree_hit_damage: self.lv_int(caster, &data.tree_hit_damage, level),
+            cliff_hit_damage: self.lv_int(caster, &data.cliff_hit_damage, level),
             terrain_cd_ticks: self
-                .ab_ticks(caster, data, "terrain_hit_cooldown", level)
+                .lv_ticks(caster, &data.terrain_hit_cooldown, level)
                 .min(u32::from(u16::MAX)) as u16,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             terrain_cd_left: 0,
@@ -424,20 +422,20 @@ impl World {
         ) else {
             return false;
         };
-        let data = &MAGNATAUR_HORN_TOSS;
-        let radius = self.ab_int(caster, data, "radius", level);
-        let damage = self.ab_int(caster, data, "damage", level);
+        let data = &MAGNATAUR_HORN_TOSS_V;
+        let radius = self.lv_int(caster, &data.radius, level);
+        let damage = self.lv_int(caster, &data.damage, level);
         let air_ticks = self
-            .ab_ticks(caster, data, "air_duration", level)
+            .lv_ticks(caster, &data.air_duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let stun_ticks = self.ab_ticks(caster, data, "stun_duration", level).max(1);
+        let stun_ticks = self.lv_ticks(caster, &data.stun_duration, level).max(1);
         let slow_pct = self
-            .ab_int(caster, data, "horn_toss_slow_pct", level)
+            .lv_int(caster, &data.horn_toss_slow_pct, level)
             .clamp(0, 100) as i16;
-        let slow_ticks = self.ab_ticks(caster, data, "slow_duration", level).max(1);
-        let pull_offset = rules::units(self.ab_int(caster, data, "pull_offset", level));
-        let dest_offset = rules::units(self.ab_int(caster, data, "destination_offset", level));
-        let pull_angle = self.ab_int(caster, data, "pull_angle", level);
+        let slow_ticks = self.lv_ticks(caster, &data.slow_duration, level).max(1);
+        let pull_offset = rules::units(self.lv_int(caster, &data.pull_offset, level));
+        let dest_offset = rules::units(self.lv_int(caster, &data.destination_offset, level));
+        let pull_angle = self.lv_int(caster, &data.pull_angle, level);
         let half_angle = ((i64::from(pull_angle) * 65536) / 720).clamp(0, 32768) as u16;
         let origin = point_ahead(t.pos, t.facing, pull_offset);
         let behind = Angle {
@@ -524,14 +522,14 @@ impl World {
         let Some(t) = self.transform.get(caster).copied() else {
             return false;
         };
-        let data = &MAGNATAUR_REVERSE_POLARITY;
-        let pull_radius = self.ab_int(caster, data, "pull_radius", level);
-        let damage = self.ab_int(caster, data, "polarity_damage", level);
+        let data = &MAGNATAUR_REVERSE_POLARITY_V;
+        let pull_radius = self.lv_int(caster, &data.pull_radius, level);
+        let damage = self.lv_int(caster, &data.polarity_damage, level);
         let stun_ticks = self
-            .ab_ticks(caster, data, "hero_stun_duration", level)
+            .lv_ticks(caster, &data.hero_stun_duration, level)
             .max(1);
-        let stat_dur = self.ab_ticks(caster, data, "stat_buff_duration", level);
-        let stats_per_stack = self.ab_int(caster, data, "stats_per_stack", level);
+        let stat_dur = self.lv_ticks(caster, &data.stat_buff_duration, level);
+        let stats_per_stack = self.lv_int(caster, &data.stats_per_stack, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let pull_spot = bota_core::clamp_to_map(point_ahead(
             t.pos,

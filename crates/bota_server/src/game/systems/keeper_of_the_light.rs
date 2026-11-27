@@ -3,12 +3,6 @@
 //! Will-O-Wisp (Scepter), Spirit Form, and Bright Speed (innate).
 
 use bota_core::heroes::keeper_of_the_light::WILL_O_WISP_UNIT;
-use bota_core::heroes::keeper_of_the_light::data::{
-    KEEPER_OF_THE_LIGHT_BLINDING_LIGHT, KEEPER_OF_THE_LIGHT_BRIGHT_SPEED,
-    KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC, KEEPER_OF_THE_LIGHT_ILLUMINATE,
-    KEEPER_OF_THE_LIGHT_RADIANT_BIND, KEEPER_OF_THE_LIGHT_SPIRIT_FORM,
-    KEEPER_OF_THE_LIGHT_WILL_O_WISP,
-};
 use bota_core::{
     Dispel, ModFlags, ModifierKind, StatDelta, ability_def, isqrt64, kind_def, rules,
     segment_distance_squared,
@@ -20,6 +14,12 @@ use bota_proto::{
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, MAX_WAVE_STRUCK, World};
+use bota_core::heroes::keeper_of_the_light::data::{
+    KEEPER_OF_THE_LIGHT_BLINDING_LIGHT_V, KEEPER_OF_THE_LIGHT_BRIGHT_SPEED_V,
+    KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC_V, KEEPER_OF_THE_LIGHT_ILLUMINATE_V,
+    KEEPER_OF_THE_LIGHT_RADIANT_BIND_V, KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V,
+    KEEPER_OF_THE_LIGHT_WILL_O_WISP_V,
+};
 
 const MAX_KOTL_RECORDS: usize = 32;
 const MAX_KOTL_WISPS: usize = 16;
@@ -241,10 +241,9 @@ impl World {
         let (dx, dy, _) = unit_dir_milli(origin, aim, fallback);
         let idx = level.min(3);
         let max_ticks = self
-            .ab_ticks(
+            .lv_ticks(
                 caster,
-                &KEEPER_OF_THE_LIGHT_ILLUMINATE,
-                "max_channel_time",
+                &KEEPER_OF_THE_LIGHT_ILLUMINATE_V.max_channel_time,
                 idx,
             )
             .clamp(1, u32::from(u16::MAX)) as u16;
@@ -252,10 +251,9 @@ impl World {
         let heal_pct = if is_ghost {
             let sf_lvl = self.carried_level(caster, AbilityId::SPIRIT_FORM).max(1);
             let sf_idx = usize::from(sf_lvl - 1).min(2);
-            self.ab_int(
+            self.lv_int(
                 caster,
-                &KEEPER_OF_THE_LIGHT_SPIRIT_FORM,
-                "illuminate_heal",
+                &KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V.illuminate_heal,
                 sf_idx,
             )
             .clamp(0, 500) as u16
@@ -303,24 +301,24 @@ impl World {
         let charge = &mut self.kotl.charges[index];
         charge.elapsed_ticks = (charge.elapsed_ticks.saturating_add(1)).min(charge.max_ticks);
         let charge = *charge;
-        let data = &KEEPER_OF_THE_LIGHT_ILLUMINATE;
+        let data = &KEEPER_OF_THE_LIGHT_ILLUMINATE_V;
         let level = usize::from(charge.level);
         let interval = self
-            .ab_ticks(charge.caster, data, "channel_vision_interval", level)
+            .lv_ticks(charge.caster, &data.channel_vision_interval, level)
             .max(1);
         let elapsed = u32::from(charge.elapsed_ticks);
         if elapsed != 1 && !elapsed.is_multiple_of(interval) {
             return;
         }
-        let step = self.ab_int(charge.caster, data, "channel_vision_step", level);
+        let step = self.lv_int(charge.caster, &data.channel_vision_step, level);
         let at = offset_by_milli(
             charge.origin,
             charge.dir_x_milli,
             charge.dir_y_milli,
             step * (elapsed / interval) as i32,
         );
-        let radius = self.ab_aoe(charge.caster, data, "channel_vision_radius", level);
-        let ticks = self.ab_ticks(charge.caster, data, "channel_vision_duration", level);
+        let radius = self.lv_aoe(charge.caster, &data.channel_vision_radius, level);
+        let ticks = self.lv_ticks(charge.caster, &data.channel_vision_duration, level);
         self.add_fow_viewer(charge.side, at, radius, ticks);
     }
 
@@ -360,8 +358,8 @@ impl World {
 
     fn launch_illuminate_wave(&mut self, charge: IlluminateCharge) {
         let idx = usize::from(charge.level).min(3);
-        let data = &KEEPER_OF_THE_LIGHT_ILLUMINATE;
-        let total_damage = self.ab_int(charge.caster, data, "total_damage", idx);
+        let data = &KEEPER_OF_THE_LIGHT_ILLUMINATE_V;
+        let total_damage = self.lv_int(charge.caster, &data.total_damage, idx);
         let elapsed = i64::from(charge.elapsed_ticks.max(1));
         let max_t = i64::from(charge.max_ticks.max(1));
         let damage = ((i64::from(total_damage) * elapsed) / max_t) as i32;
@@ -370,9 +368,9 @@ impl World {
         } else {
             0
         };
-        let max_distance = self.ab_int(charge.caster, data, "range", idx).max(1);
-        let speed = self.ab_int(charge.caster, data, "speed", idx).max(1);
-        let radius = self.ab_aoe(charge.caster, data, "radius", idx).max(1);
+        let max_distance = self.lv_int(charge.caster, &data.range, idx).max(1);
+        let speed = self.lv_int(charge.caster, &data.speed, idx).max(1);
+        let radius = self.lv_aoe(charge.caster, &data.radius, idx).max(1);
         let amp_bp = self.outgoing_spell_amp_bp(Some(charge.caster), DamageKind::Magical);
         if self.kotl.waves.len() >= MAX_KOTL_RECORDS {
             self.kotl.waves.remove(0);
@@ -390,8 +388,8 @@ impl World {
             damage,
             heal,
             amp_bp,
-            vision_radius: self.ab_aoe(charge.caster, data, "vision_radius", idx),
-            vision_ticks: self.ab_ticks(charge.caster, data, "vision_duration", idx),
+            vision_radius: self.lv_aoe(charge.caster, &data.vision_radius, idx),
+            vision_ticks: self.lv_ticks(charge.caster, &data.vision_duration, idx),
             struck: Vec::new(),
         });
     }
@@ -409,14 +407,14 @@ impl World {
             return false;
         };
         let idx = level.min(3);
-        let data = &KEEPER_OF_THE_LIGHT_BLINDING_LIGHT;
-        let radius = self.ab_int(caster, data, "radius", idx);
-        let damage = self.ab_int(caster, data, "damage", idx);
-        let miss_rate = self.ab_int(caster, data, "miss_rate", idx).clamp(0, 100) as i16;
-        let blind_ticks = self.ab_ticks(caster, data, "duration", idx);
-        let kb_dist = self.ab_aoe(caster, data, "knockback_distance", idx);
+        let data = &KEEPER_OF_THE_LIGHT_BLINDING_LIGHT_V;
+        let radius = self.lv_int(caster, &data.radius, idx);
+        let damage = self.lv_int(caster, &data.damage, idx);
+        let miss_rate = self.lv_int(caster, &data.miss_rate, idx).clamp(0, 100) as i16;
+        let blind_ticks = self.lv_ticks(caster, &data.duration, idx);
+        let kb_dist = self.lv_aoe(caster, &data.knockback_distance, idx);
         let kb_ticks = self
-            .ab_ticks(caster, data, "knockback_duration", idx)
+            .lv_ticks(caster, &data.knockback_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
@@ -544,10 +542,10 @@ impl World {
             return false;
         }
         let idx = level.min(3);
-        let data = &KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC;
-        let base_mana = self.ab_int(caster, data, "mana_restore", idx);
+        let data = &KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC_V;
+        let base_mana = self.lv_int(caster, &data.mana_restore, idx);
         let self_bonus = if uc.target == caster {
-            self.ab_int(caster, data, "self_bonus", idx)
+            self.lv_int(caster, &data.self_bonus, idx)
         } else {
             0
         };
@@ -559,7 +557,7 @@ impl World {
             m.mana = (m.mana + Fixed::from_int(mana_restore)).min(max_mp);
         }
 
-        let cooldown = self.ab_val(caster, data, "cooldown_reduction", idx).secs();
+        let cooldown = self.lv(caster, &data.cooldown_reduction, idx).secs();
         let cd_red = bota_core::Ms(cooldown.0 * (100 + self_bonus) as u32 / 100).ticks();
         if cd_red > 0
             && let Some(book) = self.abilities.get_mut(uc.target)
@@ -574,7 +572,7 @@ impl World {
             }
         }
 
-        if self.ab_int(caster, data, "strong_dispel", idx) > 0 {
+        if self.lv_int(caster, &data.strong_dispel, idx) > 0 {
             self.dispel(
                 uc.target,
                 crate::game::Dispel::Debuffs,
@@ -605,10 +603,9 @@ impl World {
     }
 
     fn solar_bind_max_charges(&self, caster: Entity) -> u8 {
-        self.ab_int(
+        self.lv_int(
             caster,
-            &KEEPER_OF_THE_LIGHT_RADIANT_BIND,
-            "AbilityCharges",
+            &KEEPER_OF_THE_LIGHT_RADIANT_BIND_V.ability_charges,
             0,
         )
         .clamp(0, i32::from(u8::MAX)) as u8
@@ -619,10 +616,9 @@ impl World {
         if max <= 1 {
             return Some(CooldownAdjust::None);
         }
-        let raw = self.ab_ticks(
+        let raw = self.lv_ticks(
             caster,
-            &KEEPER_OF_THE_LIGHT_RADIANT_BIND,
-            "AbilityChargeRestoreTime",
+            &KEEPER_OF_THE_LIGHT_RADIANT_BIND_V.ability_charge_restore_time,
             0,
         );
         let restore = self.cooldown_after_rate(caster, raw);
@@ -656,11 +652,11 @@ impl World {
 
     fn apply_solar_bind(&mut self, caster: Entity, victim: Entity, at: Vec2, rank: u8) {
         let index = usize::from(rank.saturating_sub(1)).min(2);
-        let data = &KEEPER_OF_THE_LIGHT_RADIANT_BIND;
-        let duration = self.ab_ticks(caster, data, "duration", index);
-        let slow_per_100 = self.ab_int(caster, data, "slow", index).clamp(0, 100) as i16;
+        let data = &KEEPER_OF_THE_LIGHT_RADIANT_BIND_V;
+        let duration = self.lv_ticks(caster, &data.duration, index);
+        let slow_per_100 = self.lv_int(caster, &data.slow, index).clamp(0, 100) as i16;
         let mr = self
-            .ab_int(caster, data, "magic_resistance", index)
+            .lv_int(caster, &data.magic_resistance, index)
             .clamp(0, 100) as i16;
         let bind = ModifierKind::StatMod {
             effect: EffectId::SOLAR_BIND,
@@ -708,17 +704,15 @@ impl World {
         else {
             return false;
         };
-        let data = &KEEPER_OF_THE_LIGHT_WILL_O_WISP;
-        let on_count = self.ab_int(caster, data, "on_count", 0).clamp(1, 20) as u8;
-        let radius = self.ab_int(caster, data, "radius", 0);
-        let hit_count = self.ab_int(caster, data, "hit_count", 0).max(1) as u16;
-        let damage = self.ab_int(caster, data, "wisp_damage", 0);
-        let on_ticks = self.ab_ticks(caster, data, "on_duration", 0).max(1) as u16;
-        let off_ticks = self.ab_ticks(caster, data, "off_duration", 0).max(1) as u16;
-        let init_off = self
-            .ab_ticks(caster, data, "off_duration_initial", 0)
-            .max(1) as u16;
-        let pull_step = (self.ab_int(caster, data, "fixed_movement_speed", 0)
+        let data = &KEEPER_OF_THE_LIGHT_WILL_O_WISP_V;
+        let on_count = self.lv_int(caster, &data.on_count, 0).clamp(1, 20) as u8;
+        let radius = self.lv_int(caster, &data.radius, 0);
+        let hit_count = self.lv_int(caster, &data.hit_count, 0).max(1) as u16;
+        let damage = self.lv_int(caster, &data.wisp_damage, 0);
+        let on_ticks = self.lv_ticks(caster, &data.on_duration, 0).max(1) as u16;
+        let off_ticks = self.lv_ticks(caster, &data.off_duration, 0).max(1) as u16;
+        let init_off = self.lv_ticks(caster, &data.off_duration_initial, 0).max(1) as u16;
+        let pull_step = (self.lv_int(caster, &data.fixed_movement_speed, 0)
             / rules::TICKS_PER_SECOND as i32)
             .max(1);
         let total_ticks = u32::from(init_off)
@@ -780,9 +774,9 @@ impl World {
             return false;
         }
         let idx = level.min(2);
-        let data = &KEEPER_OF_THE_LIGHT_SPIRIT_FORM;
-        let dur = self.ab_ticks(caster, data, "duration", idx);
-        let cast_range = self.ab_int(caster, data, "cast_range", idx) as i16;
+        let data = &KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V;
+        let dur = self.lv_ticks(caster, &data.duration, idx);
+        let cast_range = self.lv_int(caster, &data.cast_range, idx) as i16;
         self.apply_ability_mod(
             caster,
             ModifierKind::StatMod {
@@ -827,9 +821,9 @@ impl World {
             })
             .collect();
         for unit in units {
-            let data = &KEEPER_OF_THE_LIGHT_RADIANT_BIND;
+            let data = &KEEPER_OF_THE_LIGHT_RADIANT_BIND_V;
             let max_c = self.solar_bind_max_charges(unit);
-            let raw_restore = self.ab_ticks(unit, data, "AbilityChargeRestoreTime", 0);
+            let raw_restore = self.lv_ticks(unit, &data.ability_charge_restore_time, 0);
             let restore = self.cooldown_after_rate(unit, raw_restore);
             if self
                 .death_prophet
@@ -1189,11 +1183,11 @@ impl World {
         self.kotl
             .bright_tracks
             .retain(|t| carriers.iter().any(|(e, _, _)| *e == t.unit));
-        let data = &KEEPER_OF_THE_LIGHT_BRIGHT_SPEED;
+        let data = &KEEPER_OF_THE_LIGHT_BRIGHT_SPEED_V;
         for (unit, pos, side) in carriers {
-            let step_dist = self.ab_int(unit, data, "movement_per_vision", 0).max(1);
-            let vis_radius = self.ab_int(unit, data, "vision_radius", 0);
-            let vis_ticks = self.ab_ticks(unit, data, "vision_duration", 0).max(1);
+            let step_dist = self.lv_int(unit, &data.movement_per_vision, 0).max(1);
+            let vis_radius = self.lv_int(unit, &data.vision_radius, 0);
+            let vis_ticks = self.lv_ticks(unit, &data.vision_duration, 0).max(1);
             if let Some(track) = self.kotl.bright_tracks.iter_mut().find(|t| t.unit == unit) {
                 let moved = distance(track.last_pos, pos);
                 track.last_pos = pos;

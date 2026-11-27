@@ -1,10 +1,7 @@
 //! Drow Ranger (`npc_dota_hero_drow_ranger`) abilities: Frost Arrows, Gust, Multishot,
 //! Glacier (Shard), Precision Aura (innate), and Marksmanship.
 
-use bota_core::heroes::drow_ranger::{
-    FROST_ARROWS_DATA, GLACIER_DATA, GUST_DATA, MARKSMANSHIP_DATA, MULTISHOT_DATA,
-    PRECISION_AURA_DATA,
-};
+use bota_core::heroes::drow_ranger::MULTISHOT_DATA;
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Odds, StatDelta, facing_towards, isqrt64,
     kind_def, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
@@ -23,6 +20,11 @@ use crate::game::{
 };
 
 use super::strike::Boost;
+use bota_core::heroes::drow_ranger::data::{
+    DROW_RANGER_FROST_ARROWS_V as FROST_ARROWS_V, DROW_RANGER_GLACIER_V as GLACIER_V,
+    DROW_RANGER_MARKSMANSHIP_V as MARKSMANSHIP_V, DROW_RANGER_MULTISHOT_V as MULTISHOT_V,
+    DROW_RANGER_TRUESHOT_V as PRECISION_AURA_V, DROW_RANGER_WAVE_OF_SILENCE_V as GUST_V,
+};
 
 impl World {
     fn valid_frost_arrow_target(&self, on: Entity) -> bool {
@@ -97,10 +99,10 @@ impl World {
             return;
         };
         let lvl = usize::from(level);
-        let base_bonus = self.ab_int(by, FROST_ARROWS_DATA, "damage", lvl);
+        let base_bonus = self.lv_int(by, &FROST_ARROWS_V.damage, lvl);
         let hypo_stacks = self.hypothermia_stacks_of(on);
         let hypo_bonus_per = if scepter {
-            self.ab_int(by, FROST_ARROWS_DATA, "shard_bonus_damage_per_stack", lvl)
+            self.lv_int(by, &FROST_ARROWS_V.shard_bonus_damage_per_stack, lvl)
         } else {
             0
         };
@@ -151,15 +153,10 @@ impl World {
             return;
         }
         let slow_pct = self
-            .ab_int(
-                caster,
-                FROST_ARROWS_DATA,
-                "frost_arrows_movement_speed",
-                lvl,
-            )
+            .lv_int(caster, &FROST_ARROWS_V.frost_arrows_movement_speed, lvl)
             .clamp(-100, 0) as i16;
         let dur = self
-            .ab_ticks(caster, FROST_ARROWS_DATA, "AbilityDuration", lvl)
+            .lv_ticks(caster, &FROST_ARROWS_V.ability_duration, lvl)
             .max(1);
         self.apply_ability_mod(
             on,
@@ -179,18 +176,17 @@ impl World {
         );
         if scepter {
             let max_stacks = self
-                .ab_int(caster, FROST_ARROWS_DATA, "shard_max_stacks", lvl)
+                .lv_int(caster, &FROST_ARROWS_V.shard_max_stacks, lvl)
                 .clamp(0, 255) as u16;
             let regen_cut = self
-                .ab_int(
+                .lv_int(
                     caster,
-                    FROST_ARROWS_DATA,
-                    "shard_regen_reduction_pct_per_stack",
+                    &FROST_ARROWS_V.shard_regen_reduction_pct_per_stack,
                     lvl,
                 )
                 .clamp(0, 100) as i16;
             let stack_dur = self
-                .ab_ticks(caster, FROST_ARROWS_DATA, "shard_stack_duration", lvl)
+                .lv_ticks(caster, &FROST_ARROWS_V.shard_stack_duration, lvl)
                 .max(1);
             if max_stacks > 0 {
                 self.add_modifier_stacks(
@@ -221,18 +217,13 @@ impl World {
             return;
         };
         let lvl = usize::from(self.carried_level(caster, Ab::FROST_ARROWS).max(1) - 1);
-        let radius = self.ab_int(caster, FROST_ARROWS_DATA, "shard_burst_radius", lvl);
-        let dmg_per = self.ab_int(
-            caster,
-            FROST_ARROWS_DATA,
-            "shard_burst_damage_per_stack",
-            lvl,
-        );
+        let radius = self.lv_int(caster, &FROST_ARROWS_V.shard_burst_radius, lvl);
+        let dmg_per = self.lv_int(caster, &FROST_ARROWS_V.shard_burst_damage_per_stack, lvl);
         let burst_dmg = i32::from(stacks).saturating_mul(dmg_per);
         let slow_pct = self
-            .ab_int(caster, FROST_ARROWS_DATA, "shard_burst_move_slow_pct", lvl)
+            .lv_int(caster, &FROST_ARROWS_V.shard_burst_move_slow_pct, lvl)
             .clamp(0, 100) as i16;
-        let slow_dur = self.ab_ticks(caster, FROST_ARROWS_DATA, "shard_burst_slow_duration", lvl);
+        let slow_dur = self.lv_ticks(caster, &FROST_ARROWS_V.shard_burst_slow_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         for enemy in self.enemy_area_targets(caster, center, radius, true) {
@@ -301,22 +292,22 @@ impl World {
             return false;
         };
         let dir = self.unit_dir(caster, from, to);
-        let speed = self.ab_int(caster, GUST_DATA, "wave_speed", level).max(1);
-        let width = self.ab_int(caster, GUST_DATA, "wave_width", level);
-        let length = self.ab_int(caster, GUST_DATA, "wave_length", level).max(1);
+        let speed = self.lv_int(caster, &GUST_V.wave_speed, level).max(1);
+        let width = self.lv_int(caster, &GUST_V.wave_width, level);
+        let length = self.lv_int(caster, &GUST_V.wave_length, level).max(1);
         let silence_ticks = self
-            .ab_ticks(caster, GUST_DATA, "silence_duration", level)
+            .lv_ticks(caster, &GUST_V.silence_duration, level)
             .max(1);
-        let kb_dist_max = self.ab_int(caster, GUST_DATA, "knockback_distance_max", level);
+        let kb_dist_max = self.lv_int(caster, &GUST_V.knockback_distance_max, level);
         let kb_ticks_max = self
-            .ab_ticks(caster, GUST_DATA, "knockback_duration", level)
+            .lv_ticks(caster, &GUST_V.knockback_duration, level)
             .max(1);
         let kb_ticks_min = self
-            .ab_ticks(caster, GUST_DATA, "knockback_duration_min", level)
+            .lv_ticks(caster, &GUST_V.knockback_duration_min, level)
             .max(1);
-        let reveals_invis = self.ab_int(caster, GUST_DATA, "gust_reveals_invis", level) > 0;
+        let reveals_invis = self.lv_int(caster, &GUST_V.gust_reveals_invis, level) > 0;
         let bonus_ms = self
-            .ab_int(caster, GUST_DATA, "bonus_movespeed", level)
+            .lv_int(caster, &GUST_V.bonus_movespeed, level)
             .clamp(0, 200) as i16;
 
         if bonus_ms > 0 {
@@ -387,19 +378,17 @@ impl World {
         self.multishot_ends(caster, target);
 
         let wave_count = self
-            .ab_int(caster, MULTISHOT_DATA, "wave_count", level)
+            .lv_int(caster, &MULTISHOT_V.wave_count, level)
             .clamp(1, 16) as u8;
         let arrows_per_wave = self
-            .ab_int(caster, MULTISHOT_DATA, "arrow_count_per_wave", level)
+            .lv_int(caster, &MULTISHOT_V.arrow_count_per_wave, level)
             .clamp(1, 16) as u8;
-        let arrow_damage_pct = self.ab_int(caster, MULTISHOT_DATA, "arrow_damage_pct", level);
-        let arrow_width = self.ab_int(caster, MULTISHOT_DATA, "arrow_width", level);
-        let arrow_speed = self
-            .ab_int(caster, MULTISHOT_DATA, "arrow_speed", level)
-            .max(1);
-        let range_base = self.ab_int(caster, MULTISHOT_DATA, "arrow_range_base", level);
+        let arrow_damage_pct = self.lv_int(caster, &MULTISHOT_V.arrow_damage_pct, level);
+        let arrow_width = self.lv_int(caster, &MULTISHOT_V.arrow_width, level);
+        let arrow_speed = self.lv_int(caster, &MULTISHOT_V.arrow_speed, level).max(1);
+        let range_base = self.lv_int(caster, &MULTISHOT_V.arrow_range_base, level);
         let range_mult = self
-            .ab_val(caster, MULTISHOT_DATA, "arrow_range_multiplier", level)
+            .lv(caster, &MULTISHOT_V.arrow_range_multiplier, level)
             .0;
         let atk_range = self
             .stats
@@ -407,7 +396,7 @@ impl World {
             .map_or(625, |s| s.attack_range.to_int());
         let arrow_range = (range_base + (atk_range * range_mult) / 1000).max(1);
         let arrow_angle_deg = self
-            .ab_int(caster, MULTISHOT_DATA, "arrow_angle", level)
+            .lv_int(caster, &MULTISHOT_V.arrow_angle, level)
             .clamp(1, 180) as u16;
         let channel_ticks = MULTISHOT_DATA
             .channel
@@ -563,22 +552,20 @@ impl World {
         let Some(side) = self.team.get(caster).copied() else {
             return false;
         };
-        let dur = self
-            .ab_ticks(caster, GLACIER_DATA, "shard_duration", 0)
-            .max(1);
-        let ramp_r = self.ab_int(caster, GLACIER_DATA, "ramp_radius", 0);
+        let dur = self.lv_ticks(caster, &GLACIER_V.shard_duration, 0).max(1);
+        let ramp_r = self.lv_int(caster, &GLACIER_V.ramp_radius, 0);
         let atk_range_bonus = self
-            .ab_int(caster, GLACIER_DATA, "attack_range_bonus", 0)
+            .lv_int(caster, &GLACIER_V.attack_range_bonus, 0)
             .clamp(0, i32::from(i16::MAX)) as i16;
         let dmg_bonus = self
-            .ab_int(caster, GLACIER_DATA, "damage_bonus", 0)
+            .lv_int(caster, &GLACIER_V.damage_bonus, 0)
             .clamp(0, i32::from(i16::MAX)) as i16;
-        let kb_dist = self.ab_int(caster, GLACIER_DATA, "knockback_distance", 0);
+        let kb_dist = self.lv_int(caster, &GLACIER_V.knockback_distance, 0);
         let kb_ticks = self
-            .ab_ticks(caster, GLACIER_DATA, "knockback_duration", 0)
+            .lv_ticks(caster, &GLACIER_V.knockback_duration, 0)
             .max(1);
-        let wall_dist = self.ab_int(caster, GLACIER_DATA, "shard_distance", 0);
-        let wall_width = self.ab_int(caster, GLACIER_DATA, "shard_width", 0);
+        let wall_dist = self.lv_int(caster, &GLACIER_V.shard_distance, 0);
+        let wall_width = self.lv_int(caster, &GLACIER_V.shard_width, 0);
 
         // Knock back enemies standing on the glacier hill.
         for enemy in self.enemy_area_targets(caster, tf.pos, ramp_r, true) {
@@ -680,12 +667,8 @@ impl World {
         let Some((pos, side)) = self.pos(unit).zip(self.team.get(unit).copied()) else {
             return false;
         };
-        let disable_r = rules::units(self.ab_int(
-            unit,
-            MARKSMANSHIP_DATA,
-            "disable_range",
-            usize::from(lvl - 1),
-        ));
+        let disable_r =
+            rules::units(self.lv_int(unit, &MARKSMANSHIP_V.disable_range, usize::from(lvl - 1)));
         !self.entities.iter().any(|e| {
             e != unit
                 && self.alive(e)
@@ -716,9 +699,7 @@ impl World {
             return;
         }
         let idx = usize::from(lvl - 1);
-        let chance_pct = self
-            .ab_int(atk, MARKSMANSHIP_DATA, "chance", idx)
-            .clamp(0, 100) as u8;
+        let chance_pct = self.lv_int(atk, &MARKSMANSHIP_V.chance, idx).clamp(0, 100) as u8;
         let slot_idx = self
             .abilities
             .get(atk)
@@ -730,7 +711,7 @@ impl World {
             PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(atk), slot_idx as u8))
         });
         if prd.roll(Odds::percent(chance_pct)) {
-            let bonus_dmg = self.ab_int(atk, MARKSMANSHIP_DATA, "bonus_damage", idx);
+            let bonus_dmg = self.lv_int(atk, &MARKSMANSHIP_V.bonus_damage, idx);
             boost.accurate = true;
             boost.marksmanship_bonus = boost.marksmanship_bonus.saturating_add(bonus_dmg);
             boost.ignore_base_armor = true;
@@ -1034,7 +1015,7 @@ impl World {
                 continue;
             }
             if self.carried_level(hero, Ab::PRECISION_AURA) > 0 && !self.broken(hero) {
-                let agi_pct = self.ab_int(hero, PRECISION_AURA_DATA, "trueshot_agi_bonus", 0);
+                let agi_pct = self.lv_int(hero, &PRECISION_AURA_V.trueshot_agi_bonus, 0);
                 let cur_agi = self
                     .stats
                     .get(hero)
@@ -1059,18 +1040,14 @@ impl World {
                 if self_agi > 0 {
                     agi_grants.push((hero, hero, self_agi));
                 }
-                let allies_pct = self.ab_int(
-                    hero,
-                    PRECISION_AURA_DATA,
-                    "trueshot_agi_bonus_allies_pct",
-                    0,
-                );
+                let allies_pct =
+                    self.lv_int(hero, &PRECISION_AURA_V.trueshot_agi_bonus_allies_pct, 0);
                 let ally_agi =
                     (i32::from(self_agi) * allies_pct / 100).clamp(0, i32::from(i16::MAX)) as i16;
                 if ally_agi > 0
                     && let Some(pos) = self.pos(hero)
                 {
-                    let radius = self.ab_int(hero, PRECISION_AURA_DATA, "radius", 0);
+                    let radius = self.lv_int(hero, &PRECISION_AURA_V.radius, 0);
                     for ally in self.allies_in_radius(hero, pos, radius, false) {
                         if ally != hero
                             && self.is_hero(ally)

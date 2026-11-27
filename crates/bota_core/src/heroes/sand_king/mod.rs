@@ -5,6 +5,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::{
     AbilityDef, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data, unit_from_hero_data,
@@ -29,7 +30,10 @@ pub const HERO_DEF: HeroDef = HeroDef {
 
 pub const BURROWSTRIKE: AbilityDef =
     ability_from_data(AbilityId::BURROWSTRIKE, &data::SANDKING_BURROWSTRIKE)
-        .with_point_or_unit(true);
+        .with_point_or_unit(true)
+        .with_cast_range(CastRange::Value(
+            &data::SANDKING_BURROWSTRIKE_V.ability_cast_range,
+        ));
 
 pub const SAND_STORM: AbilityDef =
     ability_from_data(AbilityId::SAND_STORM, &data::SANDKING_SAND_STORM);

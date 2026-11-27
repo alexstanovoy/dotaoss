@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, GoldRange, HeroDef, HeroEntry, HitCount, TargetFilter,
@@ -47,10 +48,13 @@ pub const DECREPIFY: AbilityDef = AbilityDef {
     targets: TargetFilter::HEROES_AND_BASIC,
     at_an_enemy: false,
     ..ability_from_data(AbilityId::DECREPIFY, &data::PUGNA_DECREPIFY).with_block(BlockTiming::Cast)
-};
+}
+.with_cast_range(CastRange::Levels(data::PUGNA_DECREPIFY.cast_range));
 
 pub const NETHER_WARD: AbilityDef =
-    ability_from_data(AbilityId::NETHER_WARD, &data::PUGNA_NETHER_WARD);
+    ability_from_data(AbilityId::NETHER_WARD, &data::PUGNA_NETHER_WARD).with_cast_range(
+        CastRange::Value(&data::PUGNA_NETHER_WARD_V.ability_cast_range),
+    );
 
 pub const OBLIVION_SAVANT: AbilityDef =
     ability_from_data(AbilityId::OBLIVION_SAVANT, &data::PUGNA_OBLIVION_SAVANT);

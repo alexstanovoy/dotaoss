@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -60,7 +61,10 @@ pub const SHACKLES: AbilityDef = AbilityDef {
     resisted_channel: true,
     ..ability_from_data(AbilityId::SHACKLES, &data::SHADOW_SHAMAN_SHACKLES)
         .with_block(BlockTiming::Cast)
-};
+}
+.with_cast_range(CastRange::Value(
+    &data::SHADOW_SHAMAN_SHACKLES_V.ability_cast_range,
+));
 
 pub const FOWL_PLAY: AbilityDef =
     ability_from_data(AbilityId::FOWL_PLAY, &data::SHADOW_SHAMAN_FOWL_PLAY);

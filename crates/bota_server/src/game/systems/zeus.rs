@@ -1,15 +1,15 @@
 //! Zeus's abilities: Arc Lightning, Lightning Bolt, Heavenly Jump, Nimbus (Scepter),
 //! Lightning Hands (Shard), Thundergod's Wrath, and Static Field innate.
 
-use bota_core::heroes::zeus::{
-    ZUUS_ARC_LIGHTNING, ZUUS_CLOUD, ZUUS_HEAVENLY_JUMP, ZUUS_LIGHTNING_BOLT, ZUUS_LIGHTNING_HANDS,
-    ZUUS_STATIC_FIELD, ZUUS_THUNDERGODS_WRATH,
-};
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, kind_def, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Target, Team, UnitKind, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{ChainLife, CooldownAdjust, CrystalCloneHop, World};
+use bota_core::heroes::zeus::data::{
+    ZUUS_ARC_LIGHTNING_V, ZUUS_CLOUD_V, ZUUS_HEAVENLY_JUMP_V, ZUUS_LIGHTNING_BOLT_V,
+    ZUUS_LIGHTNING_HANDS_V, ZUUS_STATIC_FIELD_V, ZUUS_THUNDERGODS_WRATH_V,
+};
 
 impl World {
     pub(crate) fn wears_effect(&self, unit: Entity, effect: EffectId) -> bool {
@@ -49,9 +49,7 @@ impl World {
         {
             return;
         }
-        let pct_milli = self
-            .ab_val(caster, ZUUS_STATIC_FIELD, "damage_health_pct", 0)
-            .0;
+        let pct_milli = self.lv(caster, &ZUUS_STATIC_FIELD_V.damage_health_pct, 0).0;
         let cur_hp = self.health.get(target).map_or(0, |h| h.hp.to_int().max(0));
         let dmg = (i64::from(cur_hp) * i64::from(pct_milli) / 100_000) as i32;
         if dmg > 0 {
@@ -110,11 +108,11 @@ impl World {
         {
             return true;
         }
-        let dmg = self.ab_int(caster, ZUUS_ARC_LIGHTNING, "arc_damage", lvl);
-        let jumps = self.ab_int(caster, ZUUS_ARC_LIGHTNING, "jump_count", lvl);
-        let rad = self.ab_int(caster, ZUUS_ARC_LIGHTNING, "radius", lvl);
+        let dmg = self.lv_int(caster, &ZUUS_ARC_LIGHTNING_V.arc_damage, lvl);
+        let jumps = self.lv_int(caster, &ZUUS_ARC_LIGHTNING_V.jump_count, lvl);
+        let rad = self.lv_int(caster, &ZUUS_ARC_LIGHTNING_V.radius, lvl);
         let delay = self
-            .ab_ticks(caster, ZUUS_ARC_LIGHTNING, "jump_delay", lvl)
+            .lv_ticks(caster, &ZUUS_ARC_LIGHTNING_V.jump_delay, lvl)
             .max(1);
         let leaps = (jumps - 1).clamp(0, 255) as u8;
         self.launch_arc_chain(caster, uc.target, dmg, leaps, rad, delay);
@@ -131,11 +129,11 @@ impl World {
         let Some(side) = self.team.get(caster).copied() else {
             return;
         };
-        let sight_rad = self.ab_aoe(caster, ZUUS_LIGHTNING_BOLT, "sight_radius_day", lvl);
-        let ts_rad = self.ab_aoe(caster, ZUUS_LIGHTNING_BOLT, "true_sight_radius", lvl);
-        let sight_dur = self.ab_ticks(caster, ZUUS_LIGHTNING_BOLT, "sight_duration", lvl);
+        let sight_rad = self.lv_aoe(caster, &ZUUS_LIGHTNING_BOLT_V.sight_radius_day, lvl);
+        let ts_rad = self.lv_aoe(caster, &ZUUS_LIGHTNING_BOLT_V.true_sight_radius, lvl);
+        let sight_dur = self.lv_ticks(caster, &ZUUS_LIGHTNING_BOLT_V.sight_duration, lvl);
         self.add_fow_viewer_with_truesight(side, spot, sight_rad, rules::units(ts_rad), sight_dur);
-        let aoe = self.ab_int(caster, ZUUS_LIGHTNING_BOLT, "aoe_radius", lvl);
+        let aoe = self.lv_int(caster, &ZUUS_LIGHTNING_BOLT_V.aoe_radius, lvl);
         let victims = if aoe > 0 {
             let mut list = self.enemy_area_targets(caster, spot, aoe, true);
             if let Some(p) = primary
@@ -147,8 +145,8 @@ impl World {
         } else {
             self.area_targets_from(primary)
         };
-        let dmg = self.ab_int(caster, ZUUS_LIGHTNING_BOLT, "damage", lvl);
-        let stun = self.ab_ticks(caster, ZUUS_LIGHTNING_BOLT, "ministun_duration", lvl);
+        let dmg = self.lv_int(caster, &ZUUS_LIGHTNING_BOLT_V.damage, lvl);
+        let stun = self.lv_ticks(caster, &ZUUS_LIGHTNING_BOLT_V.ministun_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for v in victims {
             if self.alive(v) && !self.is_spell_blocked(v, false) {
@@ -203,7 +201,7 @@ impl World {
                 else {
                     return false;
                 };
-                let spread = self.ab_int(caster, ZUUS_LIGHTNING_BOLT, "spread_aoe", lvl);
+                let spread = self.lv_int(caster, &ZUUS_LIGHTNING_BOLT_V.spread_aoe, lvl);
                 let chosen = self
                     .enemy_area_targets(caster, spot, spread, true)
                     .into_iter()
@@ -226,25 +224,21 @@ impl World {
         caster: Entity,
         lvl: usize,
     ) -> Option<CooldownAdjust> {
+        let jump = &ZUUS_HEAVENLY_JUMP_V;
         if !self.alive(caster) {
             return None;
         }
         let (pos, side) = (self.pos(caster)?, *self.team.get(caster)?);
-        let mc = self
-            .ab_int(caster, ZUUS_HEAVENLY_JUMP, "AbilityCharges", lvl)
-            .max(0) as u8;
+        let mc = self.lv_int(caster, &jump.ability_charges, lvl).max(0) as u8;
         let cd = if mc > 0 {
-            let restore =
-                self.ab_ticks(caster, ZUUS_HEAVENLY_JUMP, "AbilityChargeRestoreTime", lvl);
+            let restore = self.lv_ticks(caster, &jump.ability_charge_restore_time, lvl);
             self.spend_ability_charge(caster, AbilityId::HEAVENLY_JUMP, mc, restore)?
         } else {
             CooldownAdjust::None
         };
         self.disjoint(caster);
-        let hop_dist = self.ab_int(caster, ZUUS_HEAVENLY_JUMP, "hop_distance", lvl);
-        let hop_ticks = self
-            .ab_ticks(caster, ZUUS_HEAVENLY_JUMP, "hop_duration", lvl)
-            .max(1);
+        let hop_dist = self.lv_int(caster, &jump.hop_distance, lvl);
+        let hop_ticks = self.lv_ticks(caster, &jump.hop_duration, lvl).max(1);
         let hop_mod = ModifierKind::StatMod {
             effect: EffectId::ZEUS_HEAVENLY_JUMP,
             dispel: Dispel::No,
@@ -269,8 +263,8 @@ impl World {
             hop_dist,
             hop_ticks as u16,
         ));
-        let vis_rad = self.ab_aoe(caster, ZUUS_HEAVENLY_JUMP, "vision_radius", lvl);
-        let vis_dur = self.ab_ticks(caster, ZUUS_HEAVENLY_JUMP, "vision_duration", lvl);
+        let vis_rad = self.lv_aoe(caster, &jump.vision_radius, lvl);
+        let vis_dur = self.lv_ticks(caster, &jump.vision_duration, lvl);
         self.add_fow_viewer(side, pos, vis_rad, vis_dur);
 
         self.shock_heavenly_jump_targets(caster, lvl, pos);
@@ -278,15 +272,14 @@ impl World {
     }
 
     fn shock_heavenly_jump_targets(&mut self, caster: Entity, lvl: usize, pos: Vec2) {
-        let range = self.ab_int(caster, ZUUS_HEAVENLY_JUMP, "range", lvl);
-        let max_targets = self
-            .ab_int(caster, ZUUS_HEAVENLY_JUMP, "targets", lvl)
-            .max(1) as usize;
-        let dmg = self.ab_int(caster, ZUUS_HEAVENLY_JUMP, "damage", lvl);
+        let jump = &ZUUS_HEAVENLY_JUMP_V;
+        let range = self.lv_int(caster, &jump.range, lvl);
+        let max_targets = self.lv_int(caster, &jump.targets, lvl).max(1) as usize;
+        let dmg = self.lv_int(caster, &jump.damage, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let ms_slow = self.ab_int(caster, ZUUS_HEAVENLY_JUMP, "move_slow", lvl);
-        let as_slow = self.ab_int(caster, ZUUS_HEAVENLY_JUMP, "aspd_slow", lvl);
-        let slow_dur = self.ab_ticks(caster, ZUUS_HEAVENLY_JUMP, "duration", lvl);
+        let ms_slow = self.lv_int(caster, &jump.move_slow, lvl);
+        let as_slow = self.lv_int(caster, &jump.aspd_slow, lvl);
+        let slow_dur = self.lv_ticks(caster, &jump.duration, lvl);
         let slow_mod = ModifierKind::StatMod {
             effect: EffectId::ZEUS_STATIC_FIELD_SLOW,
             dispel: Dispel::Basic,
@@ -334,13 +327,13 @@ impl World {
         else {
             return false;
         };
-        let dur = self.ab_ticks(caster, ZUUS_CLOUD, "cloud_duration", 0);
+        let dur = self.lv_ticks(caster, &ZUUS_CLOUD_V.cloud_duration, 0);
         let hits = self
-            .ab_int(caster, ZUUS_CLOUD, "tooltip_fragile_pips", 0)
+            .lv_int(caster, &ZUUS_CLOUD_V.tooltip_fragile_pips, 0)
             .max(1) as u16;
-        let rad = self.ab_int(caster, ZUUS_CLOUD, "cloud_radius", 0);
+        let rad = self.lv_int(caster, &ZUUS_CLOUD_V.cloud_radius, 0);
         let base_int = self
-            .ab_ticks(caster, ZUUS_CLOUD, "cloud_bolt_interval", 0)
+            .lv_ticks(caster, &ZUUS_CLOUD_V.cloud_bolt_interval, 0)
             .max(1);
         let interval = self.cooldown_after_rate(caster, base_int).max(1) as u16;
         let cloud = self.spawn_timed_summon(
@@ -393,7 +386,7 @@ impl World {
     }
 
     pub(crate) fn enable_lightning_hands(&mut self, caster: Entity) {
-        let as_bonus = self.ab_int(caster, ZUUS_LIGHTNING_HANDS, "attack_speed_bonus", 0) as i16;
+        let as_bonus = self.lv_int(caster, &ZUUS_LIGHTNING_HANDS_V.attack_speed_bonus, 0) as i16;
         let kind = ModifierKind::StatMod {
             effect: EffectId::ZEUS_LIGHTNING_HANDS,
             dispel: Dispel::No,
@@ -461,8 +454,8 @@ impl World {
             return;
         }
         let idx = usize::from(arc_lvl - 1);
-        let base_dmg = self.ab_int(real, ZUUS_ARC_LIGHTNING, "arc_damage", idx);
-        let pct = self.ab_int(real, ZUUS_LIGHTNING_HANDS, "arc_lightning_damage_pct", 0);
+        let base_dmg = self.lv_int(real, &ZUUS_ARC_LIGHTNING_V.arc_damage, idx);
+        let pct = self.lv_int(real, &ZUUS_LIGHTNING_HANDS_V.arc_lightning_damage_pct, 0);
         let mut dmg = base_dmg * pct / 100;
         if self.wears_illusion(attacker) {
             dmg = dmg * 20 / 100;
@@ -470,10 +463,10 @@ impl World {
         if dmg <= 0 {
             return;
         }
-        let jumps = self.ab_int(real, ZUUS_ARC_LIGHTNING, "jump_count", idx);
-        let rad = self.ab_int(real, ZUUS_ARC_LIGHTNING, "radius", idx);
+        let jumps = self.lv_int(real, &ZUUS_ARC_LIGHTNING_V.jump_count, idx);
+        let rad = self.lv_int(real, &ZUUS_ARC_LIGHTNING_V.radius, idx);
         let delay = self
-            .ab_ticks(real, ZUUS_ARC_LIGHTNING, "jump_delay", idx)
+            .lv_ticks(real, &ZUUS_ARC_LIGHTNING_V.jump_delay, idx)
             .max(1);
         let leaps = (jumps - 1).clamp(0, 255) as u8;
         self.launch_arc_chain(attacker, target, dmg, leaps, rad, delay);
@@ -487,9 +480,9 @@ impl World {
         let Some(side) = self.team.get(caster).copied() else {
             return false;
         };
-        let dmg = self.ab_int(caster, ZUUS_THUNDERGODS_WRATH, "damage", lvl);
-        let sight_rad = self.ab_aoe(caster, ZUUS_THUNDERGODS_WRATH, "sight_radius_day", lvl);
-        let sight_dur = self.ab_ticks(caster, ZUUS_THUNDERGODS_WRATH, "sight_duration", lvl);
+        let dmg = self.lv_int(caster, &ZUUS_THUNDERGODS_WRATH_V.damage, lvl);
+        let sight_rad = self.lv_aoe(caster, &ZUUS_THUNDERGODS_WRATH_V.sight_radius_day, lvl);
+        let sight_dur = self.lv_ticks(caster, &ZUUS_THUNDERGODS_WRATH_V.sight_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let enemies: Vec<Entity> = self
             .entities

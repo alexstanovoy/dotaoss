@@ -4,12 +4,9 @@
 use std::collections::VecDeque;
 
 use bota_core::heroes::weaver::SWARM_BEETLE_UNIT;
-use bota_core::heroes::weaver::data::{
-    WEAVER_GEMINATE_ATTACK, WEAVER_SHUKUCHI, WEAVER_THE_SWARM, WEAVER_THREADS_OF_FATE,
-    WEAVER_TIME_LAPSE_ALLY,
-};
+use bota_core::heroes::weaver::data::{WEAVER_THE_SWARM, WEAVER_TIME_LAPSE_ALLY};
 use bota_core::{
-    Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
+    Dispel as CoreDispel, ItemPotency, Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
     move_towards, per_tick, point_along, rules,
 };
 use bota_proto::{
@@ -19,6 +16,9 @@ use bota_proto::{
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Dispel, DispelPower, HitEffect, InstantAttackSpec, Landed, RemovalReason, World,
+};
+use bota_core::heroes::weaver::data::{
+    WEAVER_GEMINATE_ATTACK_V, WEAVER_SHUKUCHI_V, WEAVER_THE_SWARM_V, WEAVER_THREADS_OF_FATE_V,
 };
 
 /// Bounded 5-second Time Lapse history length (`5s * 30 ticks/s = 150` ticks).
@@ -157,8 +157,10 @@ impl World {
         } else {
             point_along(from, to, rules::units(range))
         };
-        let count = self.ab_int(caster, data, "count", idx).clamp(1, 24);
-        let radius = self.ab_int(caster, data, "spawn_radius", idx);
+        let count = self
+            .lv_int(caster, &WEAVER_THE_SWARM_V.count, idx)
+            .clamp(1, 24);
+        let radius = self.lv_int(caster, &WEAVER_THE_SWARM_V.spawn_radius, idx);
         let beetle = self.swarm_beetle(caster, idx);
         for index in 0..count {
             let lateral = (index * 2 + 1 - count) * radius / count;
@@ -181,23 +183,24 @@ impl World {
 
     fn swarm_beetle(&self, caster: Entity, idx: usize) -> SwarmBeetle {
         let data = &WEAVER_THE_SWARM;
-        let speed = self.ab_int(caster, data, "speed", idx).max(1);
+        let speed = self.lv_int(caster, &WEAVER_THE_SWARM_V.speed, idx).max(1);
         SwarmBeetle {
             caster,
             level: idx as u8,
             pos: Vec2::ZERO,
             dest: Vec2::ZERO,
             speed_per_tick: per_tick(rules::units(speed)),
-            radius: self.ab_int(caster, data, "radius", idx),
+            radius: self.lv_int(caster, &WEAVER_THE_SWARM_V.radius, idx),
             host: None,
             summon: None,
             ticks_left: ((data.cast_range[0] / speed + 2) as u32 * rules::TICKS_PER_SECOND) as u16,
             attack_cd: 0,
-            attack_interval: self.ab_ticks(caster, data, "attack_rate", idx) as u16,
-            damage: self.ab_int(caster, data, "damage", idx),
-            armor_tenths: (self.ab_val(caster, data, "armor_reduction", idx).0 / 100) as i16,
-            destroy_attacks: self.ab_int(caster, data, "destroy_attacks", idx) as u16,
-            duration_ticks: self.ab_ticks(caster, data, "duration", idx) as u16,
+            attack_interval: self.lv_ticks(caster, &WEAVER_THE_SWARM_V.attack_rate, idx) as u16,
+            damage: self.lv_int(caster, &WEAVER_THE_SWARM_V.damage, idx),
+            armor_tenths: (self.lv(caster, &WEAVER_THE_SWARM_V.armor_reduction, idx).0 / 100)
+                as i16,
+            destroy_attacks: self.lv_int(caster, &WEAVER_THE_SWARM_V.destroy_attacks, idx) as u16,
+            duration_ticks: self.lv_ticks(caster, &WEAVER_THE_SWARM_V.duration, idx) as u16,
         }
     }
 
@@ -207,8 +210,8 @@ impl World {
         }
         self.break_shukuchi(caster);
         let idx = level.min(3);
-        let duration = self.ab_ticks(caster, &WEAVER_SHUKUCHI, "duration", idx);
-        let fade = self.ab_ticks(caster, &WEAVER_SHUKUCHI, "fade_time", idx) as u8;
+        let duration = self.lv_ticks(caster, &WEAVER_SHUKUCHI_V.duration, idx);
+        let fade = self.lv_ticks(caster, &WEAVER_SHUKUCHI_V.fade_time, idx) as u8;
         if self.weaver.shukuchi.len() >= MAX_SHUKUCHI_CASTS {
             let old = self.weaver.shukuchi.remove(0);
             self.exit_shukuchi(&old, false);
@@ -230,7 +233,7 @@ impl World {
         if invisible {
             flags = flags.and(ModFlags::INVISIBLE);
         }
-        let speed = self.ab_int(caster, &WEAVER_SHUKUCHI, "speed", idx) as i16;
+        let speed = self.lv_int(caster, &WEAVER_SHUKUCHI_V.speed, idx) as i16;
         self.apply_ability_mod(
             caster,
             Mk::StatMod {
@@ -363,12 +366,12 @@ impl World {
     }
 
     fn strike_shukuchi_marks(&mut self, caster: Entity, idx: usize) {
-        let data = &WEAVER_SHUKUCHI;
-        let radius = self.ab_int(caster, data, "shukuchi_attack_mark_radius", idx);
+        let data = &WEAVER_SHUKUCHI_V;
+        let radius = self.lv_int(caster, &data.shukuchi_attack_mark_radius, idx);
         let Some(at) = self.pos(caster).filter(|_| radius > 0) else {
             return;
         };
-        let delay = self.ab_ticks(caster, data, "shukuchi_attack_delay", idx);
+        let delay = self.lv_ticks(caster, &data.shukuchi_attack_delay, idx);
         let level = self.carried_level(caster, Ab::GEMINATE_ATTACK);
         for target in self.enemy_area_targets(caster, at, radius, true) {
             let immune = self.is_debuff_immune(target);
@@ -443,9 +446,9 @@ impl World {
             slot.cooldown = cooldown;
         }
         let idx = usize::from(level - 1);
-        let data = &WEAVER_GEMINATE_ATTACK;
-        let delay = self.ab_ticks(caster, data, "delay", idx);
-        let extra = self.ab_int(caster, data, "extra_attack", idx).clamp(1, 4) as u32;
+        let data = &WEAVER_GEMINATE_ATTACK_V;
+        let delay = self.lv_ticks(caster, &data.delay, idx);
+        let extra = self.lv_int(caster, &data.extra_attack, idx).clamp(1, 4) as u32;
         for number in 1..=extra {
             self.queue_geminate_strike(caster, target, delay * number, level);
         }
@@ -454,10 +457,9 @@ impl World {
     }
 
     fn strike_swarm_hosts(&mut self, caster: Entity, target: Entity, delay: u32, level: u8) {
-        let radius = self.ab_int(
+        let radius = self.lv_int(
             caster,
-            &WEAVER_GEMINATE_ATTACK,
-            "shard_beetle_search_range",
+            &WEAVER_GEMINATE_ATTACK_V.shard_beetle_search_range,
             usize::from(level - 1),
         );
         let Some(at) = self.pos(target).filter(|_| radius > 0) else {
@@ -477,14 +479,14 @@ impl World {
     }
 
     fn queue_geminate_strike(&mut self, caster: Entity, target: Entity, delay: u32, level: u8) {
-        let data = &WEAVER_GEMINATE_ATTACK;
+        let data = &WEAVER_GEMINATE_ATTACK_V;
         let idx = usize::from(level.saturating_sub(1));
         let bonus_damage = if level > 0 {
-            self.ab_int(caster, data, "bonus_damage", idx)
+            self.lv_int(caster, &data.bonus_damage, idx)
         } else {
             0
         };
-        let bonus_potency_bp = (self.ab_int(caster, data, "bonus_potency", idx) * 100) as u16;
+        let bonus_potency_bp = (self.lv_int(caster, &data.bonus_potency, idx) * 100) as u16;
         if self.weaver.geminate_queue.len() >= MAX_GEMINATE_QUEUE {
             self.weaver.geminate_queue.remove(0);
         }
@@ -660,10 +662,9 @@ impl World {
                 m.kind.effect_id() == Ef::WEAVER_SWARM_DEBUFF && m.source == Some(b.caster)
             });
             if trigger_shard_cdr && self.alive(b.caster) {
-                let cdr_ticks = self.ab_ticks(
+                let cdr_ticks = self.lv_ticks(
                     b.caster,
-                    &WEAVER_THE_SWARM,
-                    "shard_cooldown_reduction",
+                    &WEAVER_THE_SWARM_V.shard_cooldown_reduction,
                     usize::from(b.level),
                 );
                 if cdr_ticks > 0
@@ -706,10 +707,10 @@ impl World {
             return;
         };
         let idx = usize::from(cast.level);
-        let data = &WEAVER_SHUKUCHI;
-        let radius = self.ab_int(cast.caster, data, "radius", idx);
-        let damage = self.ab_int(cast.caster, data, "damage", idx);
-        let mark = self.ab_ticks(cast.caster, data, "geminate_attack_mark_duration", idx);
+        let data = &WEAVER_SHUKUCHI_V;
+        let radius = self.lv_int(cast.caster, &data.radius, idx);
+        let damage = self.lv_int(cast.caster, &data.damage, idx);
+        let mark = self.lv_ticks(cast.caster, &data.geminate_attack_mark_duration, idx);
         let amp = self.outgoing_spell_amp_bp(Some(cast.caster), Dk::Magical);
         for enemy in self.enemy_area_targets(cast.caster, at, radius, true) {
             if cast.hit.len() >= MAX_SHUKUCHI_HITS {
@@ -807,7 +808,11 @@ impl World {
             || self.weaver.threads.iter().any(|thread| {
                 thread.caster == caster && thread.target == target && !thread.lingering
             })
-            || !self.within_fate_thread_range(caster, target, "thread_setup_distance")
+            || !self.within_fate_thread_range(
+                caster,
+                target,
+                &WEAVER_THREADS_OF_FATE_V.thread_setup_distance,
+            )
         {
             return;
         }
@@ -819,19 +824,19 @@ impl World {
         self.weaver.threads.push(FateThread {
             caster,
             target,
-            setup_left: self.fate_thread_ticks(caster, "thread_setup_time"),
+            setup_left: self.fate_thread_ticks(caster, &WEAVER_THREADS_OF_FATE_V.thread_setup_time),
             ticks_left: 0,
             lingering: false,
         });
     }
 
-    fn fate_thread_ticks(&self, caster: Entity, value: &str) -> u16 {
-        self.ab_ticks(caster, &WEAVER_THREADS_OF_FATE, value, 0)
+    fn fate_thread_ticks(&self, caster: Entity, value: &Lv) -> u16 {
+        self.lv_ticks(caster, value, 0)
             .clamp(1, u32::from(u16::MAX)) as u16
     }
 
-    fn within_fate_thread_range(&self, caster: Entity, target: Entity, value: &str) -> bool {
-        let distance = self.ab_int(caster, &WEAVER_THREADS_OF_FATE, value, 0);
+    fn within_fate_thread_range(&self, caster: Entity, target: Entity, value: &Lv) -> bool {
+        let distance = self.lv_int(caster, value, 0);
         self.pos(caster)
             .zip(self.pos(target))
             .is_some_and(|(from, to)| from.within(to, rules::units(distance)))
@@ -862,9 +867,9 @@ impl World {
         }
         let establishing = thread.setup_left > 0;
         let distance = if establishing {
-            "thread_setup_distance"
+            &WEAVER_THREADS_OF_FATE_V.thread_setup_distance
         } else {
-            "established_thread_break_distance"
+            &WEAVER_THREADS_OF_FATE_V.established_thread_break_distance
         };
         if !self.within_fate_thread_range(thread.caster, thread.target, distance) {
             return false;
@@ -880,8 +885,10 @@ impl World {
         }
         if thread.ticks_left == 0 {
             self.slow_fate_thread(*thread);
-            thread.ticks_left =
-                self.fate_thread_ticks(thread.caster, "established_thread_duration");
+            thread.ticks_left = self.fate_thread_ticks(
+                thread.caster,
+                &WEAVER_THREADS_OF_FATE_V.established_thread_duration,
+            );
         }
         true
     }
@@ -903,9 +910,9 @@ impl World {
     }
 
     fn slow_fate_thread(&mut self, thread: FateThread) {
-        let data = &WEAVER_THREADS_OF_FATE;
-        let slow = self.ab_int(thread.caster, data, "slow_percent", 0) as i16;
-        let duration = self.ab_ticks(thread.caster, data, "slow_duration", 0);
+        let data = &WEAVER_THREADS_OF_FATE_V;
+        let slow = self.lv_int(thread.caster, &data.slow_percent, 0) as i16;
+        let duration = self.lv_ticks(thread.caster, &data.slow_duration, 0);
         self.apply_ability_mod(
             thread.target,
             Mk::StatMod {
@@ -930,7 +937,10 @@ impl World {
         }
         self.remove_fate_thread(*thread, RemovalReason::Teardown);
         thread.lingering = true;
-        thread.ticks_left = self.fate_thread_ticks(thread.caster, "death_linger_duration");
+        thread.ticks_left = self.fate_thread_ticks(
+            thread.caster,
+            &WEAVER_THREADS_OF_FATE_V.death_linger_duration,
+        );
         true
     }
 

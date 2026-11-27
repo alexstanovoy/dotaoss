@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -47,7 +48,10 @@ pub const ILLUMINATE: AbilityDef =
 pub const BLINDING_LIGHT: AbilityDef = ability_from_data(
     AbilityId::BLINDING_LIGHT,
     &data::KEEPER_OF_THE_LIGHT_BLINDING_LIGHT,
-);
+)
+.with_cast_range(CastRange::Levels(
+    data::KEEPER_OF_THE_LIGHT_BLINDING_LIGHT.cast_range,
+));
 
 pub const CHAKRA_MAGIC: AbilityDef = ability_from_data(
     AbilityId::CHAKRA_MAGIC,

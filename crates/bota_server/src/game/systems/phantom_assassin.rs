@@ -1,6 +1,5 @@
 //! Phantom Assassin: Stifling Dagger, Phantom Strike, Immaterial, Coup de Grace, Blur, and Fan of Knives.
 
-use bota_core::heroes::phantom_assassin::{D_BLUR, D_COUP, D_DAGGER, D_FAN, D_STRIKE};
 use bota_core::rules::{self, units};
 use bota_core::{
     Dispel, ModFlags as Fl, ModifierKind as Mk, Odds, StatDelta as Sd, ability_def, facing_towards,
@@ -17,6 +16,11 @@ use crate::game::{
 };
 
 use super::strike::{Boost, InstantAttackSpec};
+use bota_core::heroes::phantom_assassin::data::{
+    PHANTOM_ASSASSIN_BLUR_V as BLUR_V, PHANTOM_ASSASSIN_COUP_DE_GRACE_V as COUP_V,
+    PHANTOM_ASSASSIN_FAN_OF_KNIVES_V as FAN_V, PHANTOM_ASSASSIN_PHANTOM_STRIKE_V as STRIKE_V,
+    PHANTOM_ASSASSIN_STIFLING_DAGGER_V as DAGGER_V,
+};
 
 const fn smod(effect: Ef, dispel: Dispel, delta: Sd, flags: Fl) -> Mk {
     Mk::StatMod {
@@ -51,9 +55,9 @@ impl World {
         let Some(uc) = self.validate_unit_cast(c, Ab::STIFLING_DAGGER, t, None, false) else {
             return false;
         };
-        let spd = self.ab_int(c, D_DAGGER, "dagger_speed", lvl);
+        let spd = self.lv_int(c, &DAGGER_V.dagger_speed, lvl);
         self.spawn_dagger(c, uc.target, spd, true);
-        let extra = self.ab_int(c, D_DAGGER, "extra_daggers", lvl);
+        let extra = self.lv_int(c, &DAGGER_V.extra_daggers, lvl);
         if extra > 0 {
             let base_r = self.ability_cast_range(c, Ab::STIFLING_DAGGER, (lvl + 1) as u8, false);
             let r = self.reach_of(c, base_r);
@@ -90,8 +94,8 @@ impl World {
             && !self.is_debuff_immune(on)
             && !self.stats.get(on).is_some_and(|s| s.spell_immune)
         {
-            let slow = self.ab_int(owner, D_DAGGER, "move_slow", lvl) as i16;
-            let dur = self.ab_ticks(owner, D_DAGGER, "duration", lvl);
+            let slow = self.lv_int(owner, &DAGGER_V.move_slow, lvl) as i16;
+            let dur = self.lv_ticks(owner, &DAGGER_V.duration, lvl);
             if dur > 0 {
                 let d = Sd {
                     move_speed_pct: slow,
@@ -102,8 +106,8 @@ impl World {
                 self.refresh_stats_of(on);
             }
         }
-        let factor = (100 + self.ab_int(owner, D_DAGGER, "attack_factor", lvl)).max(0);
-        let base_dmg = self.ab_int(owner, D_DAGGER, "base_damage", lvl);
+        let factor = (100 + self.lv_int(owner, &DAGGER_V.attack_factor, lvl)).max(0);
+        let base_dmg = self.lv_int(owner, &DAGGER_V.base_damage, lvl);
         let scaled = self.stats.get(owner).map_or(0, |s| s.damage) * factor / 100;
         self.perform_instant_attack(InstantAttackSpec {
             is_dagger: true,
@@ -115,8 +119,8 @@ impl World {
     }
 
     fn ps_params(&self, unit: Entity, lvl: usize) -> (u8, u32) {
-        let max_c = self.ab_int(unit, D_STRIKE, "AbilityCharges", lvl).max(1) as u8;
-        let base = self.ab_ticks(unit, D_STRIKE, "AbilityChargeRestoreTime", lvl);
+        let max_c = self.lv_int(unit, &STRIKE_V.ability_charges, lvl).max(1) as u8;
+        let base = self.lv_ticks(unit, &STRIKE_V.ability_charge_restore_time, lvl);
         (max_c, self.cooldown_after_rate(unit, base).max(1))
     }
 
@@ -196,9 +200,9 @@ impl World {
             }
         }
         if !ally {
-            let dur = self.ab_ticks(c, D_STRIKE, "duration", lvl);
+            let dur = self.lv_ticks(c, &STRIKE_V.duration, lvl);
             let d = Sd {
-                attack_speed: self.ab_int(c, D_STRIKE, "bonus_attack_speed", lvl) as i16,
+                attack_speed: self.lv_int(c, &STRIKE_V.bonus_attack_speed, lvl) as i16,
                 ..Sd::ZERO
             };
             let kind = smod(Ef::PHANTOM_STRIKE, Dispel::Basic, d, Fl::NONE);
@@ -223,9 +227,9 @@ impl World {
             return false;
         }
         self.disjoint(c);
-        let dur = self.ab_ticks(c, D_BLUR, "duration", 0);
+        let dur = self.lv_ticks(c, &BLUR_V.duration, 0);
         let d = Sd {
-            move_speed_pct: (self.ab_val(c, D_BLUR, "active_movespeed_bonus", 0).0 / 1000) as i16,
+            move_speed_pct: (self.lv(c, &BLUR_V.active_movespeed_bonus, 0).0 / 1000) as i16,
             ..Sd::ZERO
         };
         let active = smod(Ef::BLUR_ACTIVE, Dispel::No, d, Fl::INVISIBLE);
@@ -252,11 +256,11 @@ impl World {
         let Some(center) = self.pos(c) else {
             return false;
         };
-        let radius = self.ab_int(c, D_FAN, "radius", 0);
-        let pct_init = i64::from(self.ab_int(c, D_FAN, "pct_health_damage_initial", 0));
-        let pct_dot = i64::from(self.ab_int(c, D_FAN, "pct_health_damage", 0));
-        let degen = self.ab_int(c, D_FAN, "degen", 0) as i16;
-        let dur = self.ab_ticks(c, D_FAN, "duration", 0);
+        let radius = self.lv_int(c, &FAN_V.radius, 0);
+        let pct_init = i64::from(self.lv_int(c, &FAN_V.pct_health_damage_initial, 0));
+        let pct_dot = i64::from(self.lv_int(c, &FAN_V.pct_health_damage, 0));
+        let degen = self.lv_int(c, &FAN_V.degen, 0) as i16;
+        let dur = self.lv_ticks(c, &FAN_V.duration, 0);
         let amp = self.outgoing_spell_amp_bp(Some(c), DamageKind::Physical);
         for enemy in self.enemy_area_targets(c, center, radius, true) {
             let max_hp = self
@@ -313,7 +317,7 @@ impl World {
         let idx = usize::from(lvl - 1);
         let src = self.illusion.get(atk).map_or(atk, |i| i.owner());
         if self.has_effect(atk, Ef::MARK_OF_DEATH) {
-            let crit_bonus = self.ab_int(src, D_COUP, "crit_bonus", idx);
+            let crit_bonus = self.lv_int(src, &COUP_V.crit_bonus, idx);
             if crit_bonus >= boost.crit_pct {
                 self.remove_modifiers_where(atk, Rm::Consumed, |h| {
                     h.kind.effect_id() == Ef::MARK_OF_DEATH
@@ -323,12 +327,12 @@ impl World {
                 return;
             }
         }
-        let key = if dagger {
-            "dagger_crit_chance"
+        let chance = if dagger {
+            &COUP_V.dagger_crit_chance
         } else {
-            "crit_chance"
+            &COUP_V.crit_chance
         };
-        let chance_pct = self.ab_int(src, D_COUP, key, idx).clamp(0, 100) as u8;
+        let chance_pct = self.lv_int(src, chance, idx).clamp(0, 100) as u8;
         let odds = self.fortune_proc_odds(atk, on, Odds::percent(chance_pct));
         let rng = &self.rng;
         let bank = self.prd.get_or_insert_with(atk, Default::default);
@@ -336,7 +340,7 @@ impl World {
             PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(atk), 3))
         });
         if prd.roll(odds) {
-            let dur = self.ab_ticks(src, D_COUP, "duration", idx);
+            let dur = self.lv_ticks(src, &COUP_V.duration, idx);
             if dur > 0 {
                 let mark = smod(Ef::MARK_OF_DEATH, Dispel::No, Sd::ZERO, Fl::NONE);
                 self.apply_ability_mod(atk, mark, Some(atk), Ab::COUP_DE_GRACE, Some(dur));
@@ -375,7 +379,7 @@ impl World {
                 }
             }
         } else if self.has_shard(pa) {
-            let refund = self.ab_int(pa, D_BLUR, "cooldown_refund_pct", 0);
+            let refund = self.lv_int(pa, &BLUR_V.cooldown_refund_pct, 0);
             if refund <= 0 {
                 return;
             }
@@ -470,8 +474,8 @@ impl World {
                 continue;
             }
             let Some(at) = self.pos(hero) else { continue };
-            let radius = units(self.ab_int(hero, D_BLUR, "radius", 0));
-            let fade = self.ab_ticks(hero, D_BLUR, "fade_duration", 0);
+            let radius = units(self.lv_int(hero, &BLUR_V.radius, 0));
+            let fade = self.lv_ticks(hero, &BLUR_V.fade_duration, 0);
             let near = self.enemy_breaks_blur(self.seats[index].team, at, radius);
             if let Some(mods) = self.modifiers.get_mut(hero)
                 && let Some(b) = mods

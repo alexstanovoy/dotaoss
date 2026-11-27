@@ -1,9 +1,6 @@
 //! Bane (`npc_dota_hero_bane`): Enfeeble, Brain Sap, Nightmare / Nightmare End,
 //! Fiend's Grip, and Ichor of Nyctasha (innate).
 
-use bota_core::heroes::bane::data::{
-    BANE_BRAIN_SAP, BANE_ENFEEBLE, BANE_FIENDS_GRIP, BANE_ICHOR_OF_NYCTASHA, BANE_NIGHTMARE,
-};
 use bota_core::{
     Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
     facing_towards, point_ahead, rules,
@@ -16,6 +13,10 @@ use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Hit, Landed, Modifier, RemovalReason, UnitOrder, World};
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
+use bota_core::heroes::bane::data::{
+    BANE_BRAIN_SAP_V, BANE_ENFEEBLE_V, BANE_FIENDS_GRIP_V, BANE_ICHOR_OF_NYCTASHA_V,
+    BANE_NIGHTMARE_V,
+};
 
 pub(crate) const MAX_NIGHTMARES: usize = 16;
 pub(crate) const MAX_FIENDS_GRIPS: usize = 16;
@@ -96,7 +97,7 @@ impl World {
                 && self.carried_level(source, Ab::ICHOR_OF_NYCTASHA) > 0
                 && !self.broken(source)
             {
-                let cap = self.ab_int(source, &BANE_ICHOR_OF_NYCTASHA, "max_terrors", 0);
+                let cap = self.lv_int(source, &BANE_ICHOR_OF_NYCTASHA_V.max_terrors, 0);
                 self.add_modifier_stacks(
                     victim,
                     Some(source),
@@ -126,10 +127,7 @@ impl World {
             })
             .and_then(|held| held.kind.stacks())
             .unwrap_or(0);
-        let per_stack = BANE_ICHOR_OF_NYCTASHA
-            .value("status_resistance")
-            .first()
-            .int();
+        let per_stack = BANE_ICHOR_OF_NYCTASHA_V.status_resistance.first().int();
         i32::try_from(stacks).unwrap_or(0) * per_stack * 100
     }
 
@@ -146,10 +144,10 @@ impl World {
         }) else {
             return 0;
         };
-        let base = BANE_ENFEEBLE.value("cast_reduction").first().int();
+        let base = BANE_ENFEEBLE_V.cast_reduction.first().int();
         match source {
             Some(src) if self.entities.contains(src) => {
-                self.ab_int(src, &BANE_ENFEEBLE, "cast_reduction", 0)
+                self.lv_int(src, &BANE_ENFEEBLE_V.cast_reduction, 0)
             }
             _ => base,
         }
@@ -166,16 +164,14 @@ impl World {
         let victim = uc.target;
 
         let dmg_red = self
-            .ab_int(caster, &BANE_ENFEEBLE, "damage_reduction", lvl)
+            .lv_int(caster, &BANE_ENFEEBLE_V.damage_reduction, lvl)
             .clamp(0, 100) as i16;
-        let tick_dmg = self.ab_int(caster, &BANE_ENFEEBLE, "enfeeble_tick_damage", lvl);
+        let tick_dmg = self.lv_int(caster, &BANE_ENFEEBLE_V.enfeeble_tick_damage, lvl);
         let interval = self
-            .ab_ticks(caster, &BANE_ENFEEBLE, "damage_tick_rate", lvl)
+            .lv_ticks(caster, &BANE_ENFEEBLE_V.damage_tick_rate, lvl)
             .max(1)
             .min(u32::from(u16::MAX)) as u16;
-        let duration = self
-            .ab_ticks(caster, &BANE_ENFEEBLE, "duration", lvl)
-            .max(1);
+        let duration = self.lv_ticks(caster, &BANE_ENFEEBLE_V.duration, lvl).max(1);
         self.apply_ability_mod(
             victim,
             Mk::Periodic {
@@ -210,7 +206,7 @@ impl World {
             return false;
         };
         let primary = uc.target;
-        let dmg = self.ab_int(caster, &BANE_BRAIN_SAP, "brain_sap_damage", lvl);
+        let dmg = self.lv_int(caster, &BANE_BRAIN_SAP_V.brain_sap_damage, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Pure);
 
         self.bane.brain_sap_primaries.push((caster, primary));
@@ -225,7 +221,7 @@ impl World {
         hit.pierces_immunity = true;
         self.hits.push_back(hit);
 
-        let shard_radius = self.ab_int(caster, &BANE_BRAIN_SAP, "shard_radius", lvl);
+        let shard_radius = self.lv_int(caster, &BANE_BRAIN_SAP_V.shard_radius, lvl);
         if shard_radius > 0
             && let Some(pos) = self.pos(primary)
         {
@@ -306,12 +302,12 @@ impl World {
         direction: Option<Angle>,
     ) {
         self.end_nightmares(|n| n.caster == caster);
-        let spell = &BANE_NIGHTMARE;
+        let spell = &BANE_NIGHTMARE_V;
         let invuln = self
-            .ab_ticks(caster, spell, "nightmare_invuln_time", lvl)
+            .lv_ticks(caster, &spell.nightmare_invuln_time, lvl)
             .max(1);
-        let sleep = self.ab_ticks(caster, spell, "AbilityDuration", lvl).max(1);
-        let speed = self.ab_int(caster, spell, "walk_speed", lvl);
+        let sleep = self.lv_ticks(caster, &spell.ability_duration, lvl).max(1);
+        let speed = self.lv_int(caster, &spell.walk_speed, lvl);
         let entry = NightmareEntry {
             caster,
             victim,
@@ -470,9 +466,9 @@ impl World {
             let oldest = self.bane.grips.remove(0);
             self.release_grip(&oldest);
         }
-        let spell = &BANE_FIENDS_GRIP;
+        let spell = &BANE_FIENDS_GRIP_V;
         let duration = self
-            .ab_ticks(caster, spell, "AbilityChannelTime", level)
+            .lv_ticks(caster, &spell.ability_channel_time, level)
             .max(1);
         self.apply_ability_mod(
             victim,
@@ -498,12 +494,12 @@ impl World {
             self.spawn_fiends_grip_illusions(caster, victim, level, duration)
         };
         let interval = self
-            .ab_ticks(caster, spell, "fiend_grip_tick_interval", level)
+            .lv_ticks(caster, &spell.fiend_grip_tick_interval, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let beats = i64::from(interval);
         let ticks_per_sec = i64::from(rules::TICKS_PER_SECOND);
-        let damage = i64::from(self.ab_int(caster, spell, "fiend_grip_damage", level));
-        let mana = i64::from(self.ab_int(caster, spell, "fiend_grip_mana_drain", level));
+        let damage = i64::from(self.lv_int(caster, &spell.fiend_grip_damage, level));
+        let mana = i64::from(self.lv_int(caster, &spell.fiend_grip_mana_drain, level));
         self.bane.grips.push(FiendsGripEntry {
             caster,
             victim,
@@ -538,15 +534,14 @@ impl World {
     ) -> Vec<Entity> {
         let mut illusions = Vec::new();
         let ill_count = self
-            .ab_int(caster, &BANE_FIENDS_GRIP, "illusion_count", lvl)
+            .lv_int(caster, &BANE_FIENDS_GRIP_V.illusion_count, lvl)
             .clamp(0, MAX_FIENDS_GRIP_ILLUSIONS as i32) as usize;
         if ill_count == 0 {
             return illusions;
         }
-        let extra_in = self.ab_int(
+        let extra_in = self.lv_int(
             caster,
-            &BANE_FIENDS_GRIP,
-            "scepter_incoming_illusion_damage",
+            &BANE_FIENDS_GRIP_V.scepter_incoming_illusion_damage,
             lvl,
         );
         let taken_bp = extra_in.max(100) * 100;
@@ -786,12 +781,7 @@ impl World {
                 let heal_pct = if primaries.contains(&(caster, blow.target)) {
                     100
                 } else {
-                    self.ab_int(
-                        caster,
-                        &BANE_BRAIN_SAP,
-                        "shard_secondary_target_heal_pct",
-                        0,
-                    )
+                    self.lv_int(caster, &BANE_BRAIN_SAP_V.shard_secondary_target_heal_pct, 0)
                 };
                 let amount = (i64::from(blow.amount) * i64::from(heal_pct) / 100) as i32;
                 let healed = super::restoration::heal(

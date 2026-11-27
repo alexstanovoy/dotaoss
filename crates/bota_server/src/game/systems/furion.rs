@@ -7,10 +7,6 @@
 //! - R — Wrath of Nature (`furion_wrath_of_nature`)
 
 use bota_core::heroes::furion::TREANT_UNIT;
-use bota_core::heroes::furion::data::{
-    FURION_CURSE_OF_THE_FOREST, FURION_FORCE_OF_NATURE, FURION_SPIRIT_OF_THE_FOREST, FURION_SPROUT,
-    FURION_TELEPORTATION, FURION_WRATH_OF_NATURE,
-};
 use bota_core::{
     BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, rules as r,
 };
@@ -21,6 +17,10 @@ use bota_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Category, Entity, Event, GroundZone, StatBonus, Tree, World, wire_id};
+use bota_core::heroes::furion::data::{
+    FURION_CURSE_OF_THE_FOREST_V, FURION_FORCE_OF_NATURE_V, FURION_SPIRIT_OF_THE_FOREST_V,
+    FURION_SPROUT_V, FURION_TELEPORTATION_V, FURION_WRATH_OF_NATURE_V,
+};
 
 /// Radius of Sprout's 8-tree ring in world units.
 const SPROUT_RING_RADIUS: i32 = 150;
@@ -125,12 +125,12 @@ impl World {
             Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
 
-        let d = &FURION_SPROUT;
-        let dur = self.ab_ticks(np, d, "duration", lvl);
-        let dmg = self.ab_int(np, d, "sprout_damage", lvl);
-        let dmg_radius = self.ab_int(np, d, "sprout_damage_radius", lvl);
+        let d = &FURION_SPROUT_V;
+        let dur = self.lv_ticks(np, &d.duration, lvl);
+        let dmg = self.lv_int(np, &d.sprout_damage, lvl);
+        let dmg_radius = self.lv_int(np, &d.sprout_damage_radius, lvl);
         let vision_r = self
-            .widened_of(np, self.ab_int(np, d, "vision_range", lvl))
+            .widened_of(np, self.lv_int(np, &d.vision_range, lvl))
             .to_int();
 
         self.plant_sprout_ring(np, side, center, dur, vision_r);
@@ -196,9 +196,9 @@ impl World {
         }
         self.set_order(np, crate::game::UnitOrder::Idle);
 
-        let d = &FURION_TELEPORTATION;
-        let barrier = self.ab_int(np, d, "barrier", lvl);
-        let buff_dur = self.ab_ticks(np, d, "buff_duration", lvl);
+        let d = &FURION_TELEPORTATION_V;
+        let barrier = self.lv_int(np, &d.barrier, lvl);
+        let buff_dur = self.lv_ticks(np, &d.buff_duration, lvl);
         if barrier > 0 && buff_dur > 0 {
             let shield = Mk::Barrier {
                 effect: Ef::TELEPORTATION_SHIELD,
@@ -219,9 +219,9 @@ impl World {
         else {
             return false;
         };
-        let d = &FURION_FORCE_OF_NATURE;
-        let reach = self.widened_of(np, self.ab_int(np, d, "area_of_effect", lvl));
-        let max_treants = self.ab_int(np, d, "max_treants", lvl).max(1) as usize;
+        let d = &FURION_FORCE_OF_NATURE_V;
+        let reach = self.widened_of(np, self.lv_int(np, &d.area_of_effect, lvl));
+        let max_treants = self.lv_int(np, &d.max_treants, lvl).max(1) as usize;
         let (chosen_planted, chosen_rooted, spots) =
             self.collect_trees_in_aoe(to, reach, max_treants);
         if spots.is_empty() {
@@ -230,12 +230,11 @@ impl World {
         self.fell_chosen_trees(np, side, chosen_planted, &chosen_rooted);
 
         let spec = TreantSpawnSpec {
-            dur: self.ab_ticks(np, d, "treant_duration", lvl),
-            hp_delta: self.ab_int(np, d, "treant_health", lvl) - TREANT_UNIT.max_hp,
-            dmg_delta: self.ab_int(np, d, "treant_damage", lvl) - TREANT_UNIT.damage,
-            armor_delta: ((self.ab_int(np, d, "treant_armor", lvl) - TREANT_UNIT.armor) * 10)
-                as i16,
-            ms_delta: (self.ab_int(np, d, "treant_movespeed", lvl) - TREANT_UNIT.move_speed) as i16,
+            dur: self.lv_ticks(np, &d.treant_duration, lvl),
+            hp_delta: self.lv_int(np, &d.treant_health, lvl) - TREANT_UNIT.max_hp,
+            dmg_delta: self.lv_int(np, &d.treant_damage, lvl) - TREANT_UNIT.damage,
+            armor_delta: ((self.lv_int(np, &d.treant_armor, lvl) - TREANT_UNIT.armor) * 10) as i16,
+            ms_delta: (self.lv_int(np, &d.treant_movespeed, lvl) - TREANT_UNIT.move_speed) as i16,
         };
         for spot in spots {
             self.spawn_treant_at(np, spot, &spec);
@@ -401,20 +400,20 @@ impl World {
             Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
 
-        let d = &FURION_WRATH_OF_NATURE;
+        let d = &FURION_WRATH_OF_NATURE_V;
         let mut chain = WrathOfNatureChain {
             caster: np,
             team: side,
             pos: start_pos,
-            current_damage: self.ab_int(np, d, "damage", lvl),
-            pct_add: self.ab_int(np, d, "damage_percent_add", lvl).max(0),
+            current_damage: self.lv_int(np, &d.damage, lvl),
+            pct_add: self.lv_int(np, &d.damage_percent_add, lvl).max(0),
             bounces_done: 0,
-            max_targets: self.ab_int(np, d, "max_targets", lvl).clamp(1, 32) as u8,
-            jump_delay: self.ab_ticks(np, d, "jump_delay", lvl).max(1) as u16,
+            max_targets: self.lv_int(np, &d.max_targets, lvl).clamp(1, 32) as u8,
+            jump_delay: self.lv_ticks(np, &d.jump_delay, lvl).max(1) as u16,
             next_bounce_tick: self.tick,
             amp_bp: self.outgoing_spell_amp_bp(Some(np), Dk::Magical),
-            scepter_min_ticks: self.ab_ticks(np, d, "scepter_min_entangle_duration", lvl),
-            scepter_max_ticks: self.ab_ticks(np, d, "scepter_max_entangle_duration", lvl),
+            scepter_min_ticks: self.lv_ticks(np, &d.scepter_min_entangle_duration, lvl),
+            scepter_max_ticks: self.lv_ticks(np, &d.scepter_max_entangle_duration, lvl),
             hit: Vec::new(),
         };
 
@@ -540,10 +539,9 @@ impl World {
         if level == 0 {
             return;
         }
-        let bonus = self.ab_int(
+        let bonus = self.lv_int(
             owner,
-            &FURION_FORCE_OF_NATURE,
-            "treant_bonus_hero_damage",
+            &FURION_FORCE_OF_NATURE_V.treant_bonus_hero_damage,
             usize::from(level - 1),
         );
         if bonus > 0 {
@@ -558,15 +556,15 @@ impl World {
     }
 
     fn apply_curse_of_the_forest(&mut self, caster: Entity, attacker: Entity, target: Entity) {
-        let d = &FURION_CURSE_OF_THE_FOREST;
-        let dur = self.ab_ticks(caster, d, "duration", 0);
-        let (damage_key, slow_key) = if caster == attacker {
-            ("damage_per_second", "slow")
+        let d = &FURION_CURSE_OF_THE_FOREST_V;
+        let dur = self.lv_ticks(caster, &d.duration, 0);
+        let (damage, slow) = if caster == attacker {
+            (&d.damage_per_second, &d.slow)
         } else {
-            ("treant_damage_per_second", "treant_slow")
+            (&d.treant_damage_per_second, &d.treant_slow)
         };
-        let dps = self.ab_int(caster, d, damage_key, 0);
-        let slow = self.ab_int(caster, d, slow_key, 0);
+        let dps = self.lv_int(caster, damage, 0);
+        let slow = self.lv_int(caster, slow, 0);
         let since = self
             .modifiers
             .get(target)
@@ -646,8 +644,8 @@ impl World {
         let Some(pos) = self.pos(target) else {
             return 0;
         };
-        let data = &FURION_SPIRIT_OF_THE_FOREST;
-        let reach = self.widened_of(owner, self.ab_int(owner, data, "radius_base", 0));
+        let data = &FURION_SPIRIT_OF_THE_FOREST_V;
+        let reach = self.widened_of(owner, self.lv_int(owner, &data.radius_base, 0));
         let rooted = self
             .trees
             .rooted_near(pos, i64::from(reach.raw))
@@ -670,8 +668,8 @@ impl World {
                     && self.pos(s.entity).is_some_and(|p| p.within(pos, reach))
             })
             .count() as i32;
-        let weight = self.ab_int(owner, data, "multiplier", 0);
-        (rooted + planted + treants * weight) * self.ab_int(owner, data, "damage_per_tree_pct", 0)
+        let weight = self.lv_int(owner, &data.multiplier, 0);
+        (rooted + planted + treants * weight) * self.lv_int(owner, &data.damage_per_tree_pct, 0)
     }
 
     /// Cleans up Nature's Prophet state on ResetHero or despawn.

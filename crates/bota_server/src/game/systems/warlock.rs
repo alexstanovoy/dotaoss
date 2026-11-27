@@ -2,8 +2,8 @@
 //! Eldritch Summoning (innate), and Chaotic Offering.
 
 use bota_core::heroes::warlock::data::{
-    WARLOCK_ELDRITCH_SUMMONING, WARLOCK_FATAL_BONDS, WARLOCK_RAIN_OF_CHAOS, WARLOCK_SHADOW_WORD,
-    WARLOCK_UPHEAVAL,
+    WARLOCK_ELDRITCH_SUMMONING_V, WARLOCK_FATAL_BONDS_V, WARLOCK_RAIN_OF_CHAOS_V,
+    WARLOCK_SHADOW_WORD_V, WARLOCK_UPHEAVAL_V,
 };
 use bota_core::heroes::warlock::{
     WARLOCK_GOLEM_SCEPTER_UNITS, WARLOCK_GOLEM_UNITS, WARLOCK_IMP_UNIT,
@@ -48,18 +48,17 @@ impl World {
             return false;
         };
         let max_count = self
-            .ab_int(caster, &WARLOCK_FATAL_BONDS, "count", level)
+            .lv_int(caster, &WARLOCK_FATAL_BONDS_V.count, level)
             .max(1) as usize;
         let share_pct = self
-            .ab_int(
+            .lv_int(
                 caster,
-                &WARLOCK_FATAL_BONDS,
-                "damage_share_percentage",
+                &WARLOCK_FATAL_BONDS_V.damage_share_percentage,
                 level,
             )
             .clamp(0, 100);
-        let dur = self.ab_ticks(caster, &WARLOCK_FATAL_BONDS, "duration", level);
-        let search_aoe = self.ab_int(caster, &WARLOCK_FATAL_BONDS, "search_aoe", level);
+        let dur = self.lv_ticks(caster, &WARLOCK_FATAL_BONDS_V.duration, level);
+        let search_aoe = self.lv_int(caster, &WARLOCK_FATAL_BONDS_V.search_aoe, level);
 
         let mut linked = vec![uc.target];
         if max_count > 1 {
@@ -176,13 +175,12 @@ impl World {
         else {
             return false;
         };
-        let dps = self.ab_int(caster, &WARLOCK_SHADOW_WORD, "damage", level);
-        let dur = self.ab_ticks(caster, &WARLOCK_SHADOW_WORD, "duration", level);
-        let aoe = self.ab_int(caster, &WARLOCK_SHADOW_WORD, "spell_aoe", level);
-        let ms_pct = self.ab_int(
+        let dps = self.lv_int(caster, &WARLOCK_SHADOW_WORD_V.damage, level);
+        let dur = self.lv_ticks(caster, &WARLOCK_SHADOW_WORD_V.duration, level);
+        let aoe = self.lv_int(caster, &WARLOCK_SHADOW_WORD_V.spell_aoe, level);
+        let ms_pct = self.lv_int(
             caster,
-            &WARLOCK_SHADOW_WORD,
-            "shard_movement_speed_pct",
+            &WARLOCK_SHADOW_WORD_V.shard_movement_speed_pct,
             level,
         );
         let ally_mod = self.shadow_word_modifier(dps, ms_pct as i16, true);
@@ -254,7 +252,7 @@ impl World {
         self.ground_zones
             .0
             .retain(|z| !(z.owner == caster && z.ability == AbilityId::UPHEAVAL));
-        let radius = self.ab_int(caster, &WARLOCK_UPHEAVAL, "aoe", lvl);
+        let radius = self.lv_int(caster, &WARLOCK_UPHEAVAL_V.aoe, lvl);
         let channel_ticks = self
             .ability_duration(caster, AbilityId::UPHEAVAL, (lvl + 1) as u8)
             .max(1);
@@ -308,8 +306,8 @@ impl World {
         else {
             return false;
         };
-        let aoe = self.ab_int(caster, &WARLOCK_RAIN_OF_CHAOS, "aoe", level);
-        let stun_ticks = self.ab_ticks(caster, &WARLOCK_RAIN_OF_CHAOS, "stun_duration", level);
+        let aoe = self.lv_int(caster, &WARLOCK_RAIN_OF_CHAOS_V.aoe, level);
+        let stun_ticks = self.lv_ticks(caster, &WARLOCK_RAIN_OF_CHAOS_V.stun_duration, level);
         for enemy in self.enemy_area_targets(caster, aim, aoe, true) {
             self.apply_ability_mod(
                 enemy,
@@ -320,10 +318,9 @@ impl World {
             );
             self.refresh_stats_of(enemy);
         }
-        let scepter_count = self.ab_int(
+        let scepter_count = self.lv_int(
             caster,
-            &WARLOCK_RAIN_OF_CHAOS,
-            "number_of_golems_scepter",
+            &WARLOCK_RAIN_OF_CHAOS_V.number_of_golems_scepter,
             level,
         );
         let scepter = scepter_count > 0;
@@ -356,7 +353,7 @@ impl World {
         } else {
             &WARLOCK_GOLEM_UNITS[lvl]
         };
-        let dur = self.ab_ticks(owner, &WARLOCK_RAIN_OF_CHAOS, "golem_duration", lvl);
+        let dur = self.lv_ticks(owner, &WARLOCK_RAIN_OF_CHAOS_V.golem_duration, lvl);
         let golem = self.spawn_timed_summon(
             owner,
             AbilityId::CHAOTIC_OFFERING,
@@ -366,8 +363,8 @@ impl World {
             None,
             MAX_WARLOCK_GOLEMS_PER_OWNER,
         );
-        let bonus_armor = self.ab_int(owner, &WARLOCK_RAIN_OF_CHAOS, "bonus_armor", lvl);
-        let bonus_resist = self.ab_int(owner, &WARLOCK_RAIN_OF_CHAOS, "bonus_damage_resist", lvl);
+        let bonus_armor = self.lv_int(owner, &WARLOCK_RAIN_OF_CHAOS_V.bonus_armor, lvl);
+        let bonus_resist = self.lv_int(owner, &WARLOCK_RAIN_OF_CHAOS_V.bonus_damage_resist, lvl);
         self.put_modifier(
             golem,
             Modifier {
@@ -396,9 +393,9 @@ impl World {
 
     /// Spawns a bounded Eldritch Summoning Minor Imp owned by `owner` at `pos`.
     pub(crate) fn spawn_warlock_imp(&mut self, owner: Entity, pos: Vec2) -> Entity {
-        let dur = self.ab_ticks(owner, &WARLOCK_ELDRITCH_SUMMONING, "minor_imp_duration", 0);
-        let hp = self.ab_int(owner, &WARLOCK_ELDRITCH_SUMMONING, "imp_health", 0);
-        let speed = self.ab_int(owner, &WARLOCK_ELDRITCH_SUMMONING, "imp_speed", 0);
+        let dur = self.lv_ticks(owner, &WARLOCK_ELDRITCH_SUMMONING_V.minor_imp_duration, 0);
+        let hp = self.lv_int(owner, &WARLOCK_ELDRITCH_SUMMONING_V.imp_health, 0);
+        let speed = self.lv_int(owner, &WARLOCK_ELDRITCH_SUMMONING_V.imp_speed, 0);
         let imp = self.spawn_timed_summon(
             owner,
             AbilityId::ELDRITCH_SUMMONING,
@@ -476,11 +473,10 @@ impl World {
     }
 
     fn explode_warlock_imp(&mut self, owner: Entity, pos: Vec2) {
-        let dmg = self.ab_int(owner, &WARLOCK_ELDRITCH_SUMMONING, "imp_explode", 0);
-        let rad = self.ab_int(
+        let dmg = self.lv_int(owner, &WARLOCK_ELDRITCH_SUMMONING_V.imp_explode, 0);
+        let rad = self.lv_int(
             owner,
-            &WARLOCK_ELDRITCH_SUMMONING,
-            "tooltip_imp_explode_radius",
+            &WARLOCK_ELDRITCH_SUMMONING_V.tooltip_imp_explode_radius,
             0,
         );
         if dmg <= 0 || rad <= 0 {
@@ -536,7 +532,7 @@ impl World {
         let ult_lvl = self.carried_level(fallen, AbilityId::CHAOTIC_OFFERING);
         if ult_lvl > 0 && !self.wears_illusion(fallen) {
             let idx = usize::from(ult_lvl - 1);
-            if self.ab_int(fallen, &WARLOCK_RAIN_OF_CHAOS, "golem_on_death", idx) > 0 {
+            if self.lv_int(fallen, &WARLOCK_RAIN_OF_CHAOS_V.golem_on_death, idx) > 0 {
                 let scepter = self.has_scepter(fallen);
                 self.spawn_warlock_golem(fallen, idx, pos, scepter);
             }
@@ -623,10 +619,10 @@ impl World {
         radius: i32,
         elapsed: u32,
     ) {
-        let slow_per_sec = self.ab_int(owner, &WARLOCK_UPHEAVAL, "slow_per_second", lvl);
-        let max_slow = self.ab_int(owner, &WARLOCK_UPHEAVAL, "max_slow", lvl);
+        let slow_per_sec = self.lv_int(owner, &WARLOCK_UPHEAVAL_V.slow_per_second, lvl);
+        let max_slow = self.lv_int(owner, &WARLOCK_UPHEAVAL_V.max_slow, lvl);
         let linger = self
-            .ab_ticks(owner, &WARLOCK_UPHEAVAL, "duration", lvl)
+            .lv_ticks(owner, &WARLOCK_UPHEAVAL_V.duration, lvl)
             .max(1);
         let slow_pct = (((elapsed as i64 * i64::from(slow_per_sec))
             / i64::from(rules::TICKS_PER_SECOND)) as i32)
@@ -656,7 +652,7 @@ impl World {
             );
         }
 
-        let aspd_per_sec = self.ab_int(owner, &WARLOCK_UPHEAVAL, "aspd_per_second", lvl);
+        let aspd_per_sec = self.lv_int(owner, &WARLOCK_UPHEAVAL_V.aspd_per_second, lvl);
         if aspd_per_sec > 0 {
             let aspd = (((elapsed as i64 * i64::from(aspd_per_sec))
                 / i64::from(rules::TICKS_PER_SECOND)) as i32)
@@ -693,13 +689,13 @@ impl World {
         elapsed: u32,
     ) {
         let dmg_interval = self
-            .ab_ticks(owner, &WARLOCK_UPHEAVAL, "damage_tick_interval", lvl)
+            .lv_ticks(owner, &WARLOCK_UPHEAVAL_V.damage_tick_interval, lvl)
             .max(1);
         if elapsed.is_multiple_of(dmg_interval) {
             let elapsed_secs = (elapsed / rules::TICKS_PER_SECOND) as i32;
-            let base_dmg = self.ab_int(owner, &WARLOCK_UPHEAVAL, "base_damage", lvl);
-            let dps = self.ab_int(owner, &WARLOCK_UPHEAVAL, "damage_per_second", lvl);
-            let max_dmg = self.ab_int(owner, &WARLOCK_UPHEAVAL, "max_damage", lvl);
+            let base_dmg = self.lv_int(owner, &WARLOCK_UPHEAVAL_V.base_damage, lvl);
+            let dps = self.lv_int(owner, &WARLOCK_UPHEAVAL_V.damage_per_second, lvl);
+            let max_dmg = self.lv_int(owner, &WARLOCK_UPHEAVAL_V.max_damage, lvl);
             let dmg = (base_dmg + elapsed_secs * dps).min(max_dmg);
             if dmg > 0 {
                 let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
@@ -717,7 +713,7 @@ impl World {
         }
 
         let imps_interval = self
-            .ab_ticks(owner, &WARLOCK_UPHEAVAL, "imps_interval", lvl)
+            .lv_ticks(owner, &WARLOCK_UPHEAVAL_V.imps_interval, lvl)
             .max(1);
         if self.has_shard(owner) && elapsed.is_multiple_of(imps_interval) {
             self.spawn_warlock_imp(owner, center);

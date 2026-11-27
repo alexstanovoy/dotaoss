@@ -10,6 +10,7 @@ use crate::game::wire_id;
 use super::hero_harness::{
     HeroTestFixture, give_item, grant_scepter, grant_shard, push_attack_hit, stats_of,
 };
+use bota_core::heroes::largo::data::LARGO_AMPHIBIAN_RHAPSODY_V;
 
 const CATCHY_LICK: u8 = 0;
 const FROGSTOMP: u8 = 1;
@@ -367,11 +368,10 @@ fn bar(fixture: &HeroTestFixture) -> Vec<AbilityId> {
 
 #[test]
 fn groovin_caps_at_four_five_and_six_by_ultimate_rank() {
-    use bota_core::heroes::largo::data::LARGO_AMPHIBIAN_RHAPSODY;
     let fx = largo_fixture(300);
     let caps = [0, 1, 2].map(|rank| {
         fx.world
-            .ab_int(fx.hero, &LARGO_AMPHIBIAN_RHAPSODY, "max_stacks", rank)
+            .lv_int(fx.hero, &LARGO_AMPHIBIAN_RHAPSODY_V.max_stacks, rank)
     });
     assert_eq!(caps, [4, 5, 6]);
 }

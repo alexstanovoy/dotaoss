@@ -5,10 +5,6 @@
 //! - Innate — Distortion Field (`faceless_void_distortion_field`)
 //! - R — Chronosphere (`faceless_void_chronosphere`)
 
-use bota_core::heroes::faceless_void::data::{
-    FACELESS_VOID_CHRONOSPHERE, FACELESS_VOID_DISTORTION_FIELD, FACELESS_VOID_TIME_DILATION,
-    FACELESS_VOID_TIME_LOCK, FACELESS_VOID_TIME_WALK, FACELESS_VOID_TIME_WALK_REVERSE,
-};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Odds, StatDelta, move_towards, point_ahead,
     point_along, rules as r,
@@ -21,6 +17,10 @@ use bota_proto::{
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
     Entity, InstantAttackSpec, Landed, PseudoRandom, Purpose, RemovalReason, World, wire_id,
+};
+use bota_core::heroes::faceless_void::data::{
+    FACELESS_VOID_CHRONOSPHERE_V, FACELESS_VOID_DISTORTION_FIELD_V, FACELESS_VOID_TIME_DILATION_V,
+    FACELESS_VOID_TIME_LOCK_V, FACELESS_VOID_TIME_WALK_REVERSE_V, FACELESS_VOID_TIME_WALK_V,
 };
 
 /// PRD slot index for Time Lock (disjoint from Spirit Breaker's 241).
@@ -163,11 +163,11 @@ impl World {
         else {
             return false;
         };
-        let d = &FACELESS_VOID_TIME_WALK;
-        let max_range = self.reach_of(fv, self.ab_int(fv, d, "range", lvl));
-        let speed = self.ab_int(fv, d, "speed", lvl).max(1);
-        let backtrack_ticks = self.ab_ticks(fv, d, "backtrack_duration", lvl);
-        let scepter_aoe = self.ab_int(fv, d, "radius", lvl);
+        let d = &FACELESS_VOID_TIME_WALK_V;
+        let max_range = self.reach_of(fv, self.lv_int(fv, &d.range, lvl));
+        let speed = self.lv_int(fv, &d.speed, lvl).max(1);
+        let backtrack_ticks = self.lv_ticks(fv, &d.backtrack_duration, lvl);
+        let scepter_aoe = self.lv_int(fv, &d.radius, lvl);
         let grant_reverse = self.has_scepter(fv);
 
         let aim = if to == from {
@@ -244,7 +244,7 @@ impl World {
             return false;
         };
         let speed = self
-            .ab_int(fv, &FACELESS_VOID_TIME_WALK_REVERSE, "speed", 0)
+            .lv_int(fv, &FACELESS_VOID_TIME_WALK_REVERSE_V.speed, 0)
             .max(1);
         let dest = self.resolve_landing_for(fv, anchor.origin).at;
         self.start_time_walk_dash(fv, from, dest, speed, 0, false, true, Ab::TIME_WALK_REVERSE);
@@ -314,22 +314,22 @@ impl World {
         if !self.alive(fv) {
             return false;
         }
-        let d = &FACELESS_VOID_TIME_DILATION;
-        let radius = self.ab_int(fv, d, "radius", lvl);
+        let d = &FACELESS_VOID_TIME_DILATION_V;
+        let radius = self.lv_int(fv, &d.radius, lvl);
         let params = TimeDilationParams {
-            dur: self.ab_ticks(fv, d, "duration", lvl),
-            ms_slow_per: self.ab_int(fv, d, "slow", lvl).max(0),
-            as_slow_per: self.ab_int(fv, d, "attack_slow", lvl).max(0),
-            cd_slow_pct: self.ab_int(fv, d, "cooldown_percentage", lvl).clamp(0, 99) as u8,
-            dps_per: self.ab_int(fv, d, "damage_per_stack", lvl).max(0),
+            dur: self.lv_ticks(fv, &d.duration, lvl),
+            ms_slow_per: self.lv_int(fv, &d.slow, lvl).max(0),
+            as_slow_per: self.lv_int(fv, &d.attack_slow, lvl).max(0),
+            cd_slow_pct: self.lv_int(fv, &d.cooldown_percentage, lvl).clamp(0, 99) as u8,
+            dps_per: self.lv_int(fv, &d.damage_per_stack, lvl).max(0),
         };
         let mut stacks = 0i32;
         for target in self.enemy_area_targets(fv, origin, radius, true) {
             stacks += self.apply_time_dilation_target(fv, target, params);
         }
-        if self.ab_int(fv, d, "self_buff", lvl) > 0 && stacks > 0 {
-            let self_ms = self.ab_int(fv, d, "self_movespeed_tooltip", lvl);
-            let self_as = self.ab_int(fv, d, "self_attackspeed_tooltip", lvl);
+        if self.lv_int(fv, &d.self_buff, lvl) > 0 && stacks > 0 {
+            let self_ms = self.lv_int(fv, &d.self_movespeed_tooltip, lvl);
+            let self_as = self.lv_int(fv, &d.self_attackspeed_tooltip, lvl);
             let self_buff = Mk::StatMod {
                 effect: Ef::TIME_DILATION_SELFBUFF,
                 dispel: CoreDispel::Basic,
@@ -454,15 +454,15 @@ impl World {
         else {
             return false;
         };
-        let d = &FACELESS_VOID_CHRONOSPHERE;
+        let d = &FACELESS_VOID_CHRONOSPHERE_V;
         let radius = self
-            .widened_of(fv, self.ab_int(fv, d, "radius", lvl))
+            .widened_of(fv, self.lv_int(fv, &d.radius, lvl))
             .to_int();
         let vision_r = self
-            .widened_of(fv, self.ab_int(fv, d, "vision_radius", lvl))
+            .widened_of(fv, self.lv_int(fv, &d.vision_radius, lvl))
             .to_int();
-        let dur = self.ab_ticks(fv, d, "duration", lvl);
-        let bonus_as = self.ab_int(fv, d, "bonus_attack_speed", lvl) as i16;
+        let dur = self.lv_ticks(fv, &d.duration, lvl);
+        let bonus_as = self.lv_int(fv, &d.bonus_attack_speed, lvl) as i16;
         let owner_slot = self.owner.get(fv).copied();
 
         if self.faceless_void.chronospheres.len() >= MAX_CHRONOSPHERES {
@@ -576,7 +576,7 @@ impl World {
         }
         let idx = usize::from(lvl - 1).min(3);
         let chance = self
-            .ab_int(by, &FACELESS_VOID_TIME_LOCK, "chance_pct", idx)
+            .lv_int(by, &FACELESS_VOID_TIME_LOCK_V.chance_pct, idx)
             .clamp(0, 100) as u8;
         let odds = Odds::percent(chance);
         let rng = &self.rng;
@@ -593,10 +593,10 @@ impl World {
         if !self.alive(on) {
             return;
         }
-        let d = &FACELESS_VOID_TIME_LOCK;
-        let stun_ticks = self.ab_ticks(by, d, "duration", idx);
-        let bonus_dmg = self.ab_int(by, d, "bonus_damage", idx);
-        let delay_ticks = self.ab_ticks(by, d, "delay", idx).max(1);
+        let d = &FACELESS_VOID_TIME_LOCK_V;
+        let stun_ticks = self.lv_ticks(by, &d.duration, idx);
+        let bonus_dmg = self.lv_int(by, &d.bonus_damage, idx);
+        let delay_ticks = self.lv_ticks(by, &d.delay, idx).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
 
         let stun = Mk::StatMod {
@@ -660,13 +660,13 @@ impl World {
             let (Some(pos), Some(&team)) = (self.pos(e), self.team.get(e)) else {
                 continue;
             };
-            let d = &FACELESS_VOID_DISTORTION_FIELD;
+            let d = &FACELESS_VOID_DISTORTION_FIELD_V;
             out.push(super::missile::DistortionField {
                 center: pos,
                 team,
-                ally_radius: r::units(self.ab_int(e, d, "friendly_hero_distance", 0)),
-                target_radius: self.widened_of(e, self.ab_int(e, d, "slow_distance_max", 0)),
-                speed_pct: 100 - self.ab_int(e, d, "attack_projectile_slow", 0),
+                ally_radius: r::units(self.lv_int(e, &d.friendly_hero_distance, 0)),
+                target_radius: self.widened_of(e, self.lv_int(e, &d.slow_distance_max, 0)),
+                speed_pct: 100 - self.lv_int(e, &d.attack_projectile_slow, 0),
             });
         }
         out

@@ -1,10 +1,6 @@
 //! Ember Spirit's abilities: Immolation (innate), Searing Chains, Sleight of Fist,
 //! Flame Guard, Fire Remnant, and Activate Fire Remnant.
 
-use bota_core::heroes::ember_spirit::data::{
-    EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT, EMBER_SPIRIT_FIRE_REMNANT, EMBER_SPIRIT_FLAME_GUARD,
-    EMBER_SPIRIT_IMMOLATION, EMBER_SPIRIT_SEARING_CHAINS, EMBER_SPIRIT_SLEIGHT_OF_FIST,
-};
 use bota_core::{
     BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, clamp_to_map,
     move_towards, per_tick, point_along, rules,
@@ -14,6 +10,10 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Unit
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Entity, Hit, InstantAttackSpec, Modifier, Purpose, RemovalReason, World,
+};
+use bota_core::heroes::ember_spirit::data::{
+    EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V, EMBER_SPIRIT_FIRE_REMNANT_V, EMBER_SPIRIT_FLAME_GUARD_V,
+    EMBER_SPIRIT_IMMOLATION_V, EMBER_SPIRIT_SEARING_CHAINS_V, EMBER_SPIRIT_SLEIGHT_OF_FIST_V,
 };
 
 /// Global bounded cap on active Fire Remnants.
@@ -98,12 +98,12 @@ impl World {
             return false;
         };
         let idx = level.min(3);
-        let data = &EMBER_SPIRIT_SEARING_CHAINS;
-        let radius = self.ab_int(caster, data, "radius", idx);
-        let max_units = self.ab_int(caster, data, "unit_count", idx).max(1) as usize;
-        let dur = self.ab_ticks(caster, data, "duration", idx);
-        let dps = self.ab_int(caster, data, "damage_per_second", idx);
-        let interval = self.ab_ticks(caster, data, "tick_interval", idx).max(1);
+        let data = &EMBER_SPIRIT_SEARING_CHAINS_V;
+        let radius = self.lv_int(caster, &data.radius, idx);
+        let max_units = self.lv_int(caster, &data.unit_count, idx).max(1) as usize;
+        let dur = self.lv_ticks(caster, &data.duration, idx);
+        let dps = self.lv_int(caster, &data.damage_per_second, idx);
+        let interval = self.lv_ticks(caster, &data.tick_interval, idx).max(1);
         let beat_dmg = (dps * interval as i32) / rules::TICKS_PER_SECOND as i32;
 
         let mut candidates = self.enemy_area_targets(caster, origin, radius, true);
@@ -167,21 +167,21 @@ impl World {
             self.ability_cast_range(caster, AbilityId::SLEIGHT_OF_FIST, idx as u8 + 1, false);
         let (start_pos, aim, _) =
             self.validate_point_cast(caster, AbilityId::SLEIGHT_OF_FIST, target, Some(range))?;
-        let data = &EMBER_SPIRIT_SLEIGHT_OF_FIST;
-        let max_charges = self.ab_int(caster, data, "AbilityCharges", idx);
+        let data = &EMBER_SPIRIT_SLEIGHT_OF_FIST_V;
+        let max_charges = self.lv_int(caster, &data.ability_charges, idx);
         let adjust = if max_charges > 0 {
             self.consume_ability_charge(caster, AbilityId::SLEIGHT_OF_FIST)?
         } else {
             CooldownAdjust::None
         };
 
-        let radius = self.ab_int(caster, data, "radius", idx);
+        let radius = self.lv_int(caster, &data.radius, idx);
         let targets = self.enemy_area_targets(caster, aim, radius, true);
         if targets.is_empty() {
             return Some(adjust);
         }
 
-        let interval = self.ab_ticks(caster, data, "attack_interval", idx).max(1);
+        let interval = self.lv_ticks(caster, &data.attack_interval, idx).max(1);
         let total_dur = (targets.len() as u32) * interval + 10;
         self.put_modifier(
             caster,
@@ -224,11 +224,11 @@ impl World {
         else {
             return;
         };
-        let data = &EMBER_SPIRIT_SLEIGHT_OF_FIST;
+        let data = &EMBER_SPIRIT_SLEIGHT_OF_FIST_V;
         let lvl = usize::from(self.ember_spirit.sleights[pos_idx].level).min(3);
-        let interval = self.ab_ticks(caster, data, "attack_interval", lvl).max(1);
-        let effectiveness = self.ab_int(caster, data, "attack_effectiveness", lvl);
-        let bonus_hero = self.ab_int(caster, data, "bonus_hero_damage", lvl);
+        let interval = self.lv_ticks(caster, &data.attack_interval, lvl).max(1);
+        let effectiveness = self.lv_int(caster, &data.attack_effectiveness, lvl);
+        let bonus_hero = self.lv_int(caster, &data.bonus_hero_damage, lvl);
 
         let sleight = &self.ember_spirit.sleights[pos_idx];
         let target = sleight
@@ -293,9 +293,9 @@ impl World {
             return false;
         }
         let idx = level.min(3);
-        let data = &EMBER_SPIRIT_FLAME_GUARD;
-        let dur = self.ab_ticks(caster, data, "duration", idx);
-        let absorb = self.ab_int(caster, data, "absorb_amount", idx).max(1);
+        let data = &EMBER_SPIRIT_FLAME_GUARD_V;
+        let dur = self.lv_ticks(caster, &data.duration, idx);
+        let absorb = self.lv_int(caster, &data.absorb_amount, idx).max(1);
         self.remove_modifiers_where(caster, RemovalReason::Replaced, |h| {
             h.kind.effect_id() == EffectId::FLAME_GUARD
         });
@@ -350,18 +350,18 @@ impl World {
     }
 
     fn spawn_fire_remnant(&mut self, caster: Entity, origin: Vec2, target_pos: Vec2, idx: usize) {
-        let data = &EMBER_SPIRIT_FIRE_REMNANT;
+        let data = &EMBER_SPIRIT_FIRE_REMNANT_V;
         let caster_ms = self
             .stats
             .get(caster)
             .map_or(295, |s| s.move_speed.to_int().max(100));
-        let speed_mult = self.ab_int(caster, data, "speed_multiplier", idx).max(100);
+        let speed_mult = self.lv_int(caster, &data.speed_multiplier, idx).max(100);
         let scepter_mult = self
-            .ab_int(caster, data, "scepter_speed_multiplier", idx)
+            .lv_int(caster, &data.scepter_speed_multiplier, idx)
             .max(1);
         let speed = caster_ms * speed_mult * scepter_mult / 100;
         let dur = self
-            .ab_ticks(caster, data, "duration", idx)
+            .lv_ticks(caster, &data.duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
 
         let owned = self
@@ -468,7 +468,7 @@ impl World {
 
     fn start_fire_remnant_dash(&mut self, caster: Entity, idx: usize, waypoints: Vec<Vec2>) {
         let speed = self
-            .ab_int(caster, &EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT, "speed", idx)
+            .lv_int(caster, &EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V.speed, idx)
             .max(1300);
         self.put_modifier(
             caster,
@@ -524,7 +524,7 @@ impl World {
             {
                 continue;
             }
-            let radius = self.ab_int(owner, &EMBER_SPIRIT_FIRE_REMNANT, "shard_charge_radius", 0);
+            let radius = self.lv_int(owner, &EMBER_SPIRIT_FIRE_REMNANT_V.shard_charge_radius, 0);
             if radius > 0
                 && (killer == Some(owner)
                     || self
@@ -617,9 +617,9 @@ impl World {
             }
             if next_pos == target_wp {
                 let lvl = usize::from(self.ember_spirit.dashes[pos_idx].level).min(2);
-                let data = &EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT;
-                let radius = self.ab_int(caster, data, "radius", lvl);
-                let dmg = self.ab_int(caster, data, "damage", lvl);
+                let data = &EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V;
+                let radius = self.lv_int(caster, &data.radius, lvl);
+                let dmg = self.lv_int(caster, &data.damage, lvl);
                 let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
                 let enemies = self.enemy_area_targets(caster, target_wp, radius, true);
                 for victim in enemies {
@@ -664,8 +664,8 @@ impl World {
     }
 
     fn tick_flame_guard_burn(&mut self) {
-        let interval = EMBER_SPIRIT_FLAME_GUARD
-            .value("tick_interval")
+        let interval = EMBER_SPIRIT_FLAME_GUARD_V
+            .tick_interval
             .first()
             .secs()
             .ticks();
@@ -686,10 +686,9 @@ impl World {
                     self.carried_level(burn.caster, AbilityId::FLAME_GUARD)
                         .saturating_sub(1),
                 );
-                let dps = self.ab_int(
+                let dps = self.lv_int(
                     burn.caster,
-                    &EMBER_SPIRIT_FLAME_GUARD,
-                    "damage_per_second",
+                    &EMBER_SPIRIT_FLAME_GUARD_V.damage_per_second,
                     level,
                 );
                 self.push_spirit_burn(
@@ -715,9 +714,9 @@ impl World {
         let Some(origin) = self.pos(caster).filter(|_| !self.is_out_of_world(caster)) else {
             return;
         };
-        let data = &EMBER_SPIRIT_FLAME_GUARD;
-        let radius = self.ab_int(caster, data, "radius", 0);
-        let until = self.tick + self.ab_ticks(caster, data, "linger_duration", 0);
+        let data = &EMBER_SPIRIT_FLAME_GUARD_V;
+        let radius = self.lv_int(caster, &data.radius, 0);
+        let until = self.tick + self.lv_ticks(caster, &data.linger_duration, 0);
         for victim in self.enemy_area_targets(caster, origin, radius, true) {
             if let Some(burn) = self
                 .ember_spirit
@@ -757,8 +756,8 @@ impl World {
     }
 
     fn tick_immolation(&mut self) {
-        let interval = EMBER_SPIRIT_IMMOLATION
-            .value("tick_interval")
+        let interval = EMBER_SPIRIT_IMMOLATION_V
+            .tick_interval
             .first()
             .secs()
             .ticks();
@@ -788,9 +787,9 @@ impl World {
     }
 
     fn burn_immolation(&mut self, caster: Entity, interval: u32) {
-        let data = &EMBER_SPIRIT_IMMOLATION;
-        let radius = self.ab_int(caster, data, "radius", 0);
-        let damage = self.ab_int(caster, data, "damage", 0);
+        let data = &EMBER_SPIRIT_IMMOLATION_V;
+        let radius = self.lv_int(caster, &data.radius, 0);
+        let damage = self.lv_int(caster, &data.damage, 0);
         let caster_origin = self.pos(caster).filter(|_| {
             self.alive(caster)
                 && !self.is_out_of_world(caster)

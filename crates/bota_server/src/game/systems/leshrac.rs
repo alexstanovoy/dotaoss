@@ -1,10 +1,6 @@
 //! Leshrac (`npc_dota_hero_leshrac`) abilities: Split Earth, Diabolic Edict, Lightning Storm,
 //! Nihilism (Scepter), Defilement (innate), and Pulse Nova.
 
-use bota_core::heroes::leshrac::{
-    DIABOLIC_EDICT_DATA, GREATER_LIGHTNING_STORM_DATA, LIGHTNING_STORM_DATA, PULSE_NOVA_DATA,
-    SPLIT_EARTH_DATA,
-};
 use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, rules};
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
@@ -15,6 +11,12 @@ use crate::game::{
     CooldownAdjust, DiabolicEdict, Dispel, DispelPower, LightningStormChain, MAX_EDICTS,
     MAX_LIGHTNING_CHAINS, MAX_PULSE_NOVAS, MAX_SPLIT_EARTHS, PulseNovaState, Purpose,
     RemovalReason, SplitEarthPulse, World,
+};
+use bota_core::heroes::leshrac::data::{
+    LESHRAC_DIABOLIC_EDICT_V as DIABOLIC_EDICT_V,
+    LESHRAC_GREATER_LIGHTNING_STORM_V as GREATER_LIGHTNING_STORM_V,
+    LESHRAC_LIGHTNING_STORM_V as LIGHTNING_STORM_V, LESHRAC_PULSE_NOVA_V as PULSE_NOVA_V,
+    LESHRAC_SPLIT_EARTH_V as SPLIT_EARTH_V,
 };
 
 impl World {
@@ -39,19 +41,17 @@ impl World {
         else {
             return false;
         };
-        let delay = self
-            .ab_ticks(caster, SPLIT_EARTH_DATA, "delay", level)
-            .max(1);
-        let radius = self.ab_int(caster, SPLIT_EARTH_DATA, "radius", level);
-        let damage = self.ab_int(caster, SPLIT_EARTH_DATA, "AbilityDamage", level);
+        let delay = self.lv_ticks(caster, &SPLIT_EARTH_V.delay, level).max(1);
+        let radius = self.lv_int(caster, &SPLIT_EARTH_V.radius, level);
+        let damage = self.lv_int(caster, &SPLIT_EARTH_V.ability_damage, level);
         let stun_ticks = self
-            .ab_ticks(caster, SPLIT_EARTH_DATA, "AbilityDuration", level)
+            .lv_ticks(caster, &SPLIT_EARTH_V.ability_duration, level)
             .max(1);
         let repeats = self
-            .ab_int(caster, SPLIT_EARTH_DATA, "shard_max_count", level)
+            .lv_int(caster, &SPLIT_EARTH_V.shard_max_count, level)
             .clamp(0, 8) as u8;
-        let repeat_delay = self.ab_ticks(caster, SPLIT_EARTH_DATA, "shard_secondary_delay", level);
-        let radius_increase = self.ab_int(caster, SPLIT_EARTH_DATA, "shard_radius_increase", level);
+        let repeat_delay = self.lv_ticks(caster, &SPLIT_EARTH_V.shard_secondary_delay, level);
+        let radius_increase = self.lv_int(caster, &SPLIT_EARTH_V.shard_radius_increase, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.leshrac.split_earths.len() >= MAX_SPLIT_EARTHS {
@@ -84,15 +84,15 @@ impl World {
             return false;
         };
         let total_ticks = self
-            .ab_ticks(caster, DIABOLIC_EDICT_DATA, "AbilityDuration", level)
+            .lv_ticks(caster, &DIABOLIC_EDICT_V.ability_duration, level)
             .max(1);
         let num_explosions = self
-            .ab_int(caster, DIABOLIC_EDICT_DATA, "num_explosions", level)
+            .lv_int(caster, &DIABOLIC_EDICT_V.num_explosions, level)
             .clamp(1, 200) as u16;
-        let radius = self.ab_int(caster, DIABOLIC_EDICT_DATA, "radius", level);
-        let damage = self.ab_int(caster, DIABOLIC_EDICT_DATA, "damage", level);
+        let radius = self.lv_int(caster, &DIABOLIC_EDICT_V.radius, level);
+        let damage = self.lv_int(caster, &DIABOLIC_EDICT_V.damage, level);
         let targets = self
-            .ab_int(caster, DIABOLIC_EDICT_DATA, "targets", level)
+            .lv_int(caster, &DIABOLIC_EDICT_V.targets, level)
             .clamp(1, 8) as u8;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Pure);
 
@@ -142,18 +142,18 @@ impl World {
         else {
             return false;
         };
-        let damage = self.ab_int(caster, LIGHTNING_STORM_DATA, "damage", level);
+        let damage = self.lv_int(caster, &LIGHTNING_STORM_V.damage, level);
         let jump_count = self
-            .ab_int(caster, LIGHTNING_STORM_DATA, "jump_count", level)
+            .lv_int(caster, &LIGHTNING_STORM_V.jump_count, level)
             .clamp(1, 32) as u8;
-        let radius = self.ab_int(caster, LIGHTNING_STORM_DATA, "radius", level);
+        let radius = self.lv_int(caster, &LIGHTNING_STORM_V.radius, level);
         let jump_delay = self
-            .ab_ticks(caster, LIGHTNING_STORM_DATA, "jump_delay", level)
+            .lv_ticks(caster, &LIGHTNING_STORM_V.jump_delay, level)
             .max(1);
         let slow_pct = self
-            .ab_int(caster, LIGHTNING_STORM_DATA, "movespeed_slow", level)
+            .lv_int(caster, &LIGHTNING_STORM_V.movespeed_slow, level)
             .clamp(0, 100) as i16;
-        let slow_ticks = self.ab_ticks(caster, LIGHTNING_STORM_DATA, "slow_duration", level);
+        let slow_ticks = self.lv_ticks(caster, &LIGHTNING_STORM_V.slow_duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         self.strike_lightning_storm_unit(caster, uc.target, damage, amp, slow_pct, slow_ticks);
@@ -228,13 +228,12 @@ impl World {
             return false;
         }
         let duration = self
-            .ab_ticks(caster, GREATER_LIGHTNING_STORM_DATA, "duration", 0)
+            .lv_ticks(caster, &GREATER_LIGHTNING_STORM_V.duration, 0)
             .max(1);
         let self_ms = self
-            .ab_int(
+            .lv_int(
                 caster,
-                GREATER_LIGHTNING_STORM_DATA,
-                "self_movement_speed_bonus_pct",
+                &GREATER_LIGHTNING_STORM_V.self_movement_speed_bonus_pct,
                 0,
             )
             .clamp(-100, 100) as i16;
@@ -274,7 +273,7 @@ impl World {
             return Some(CooldownAdjust::None);
         }
         let dmg_res = self
-            .ab_int(caster, PULSE_NOVA_DATA, "damage_resistance", level)
+            .lv_int(caster, &PULSE_NOVA_V.damage_resistance, level)
             .clamp(0, 100) as i16;
         self.apply_ability_mod(
             caster,
@@ -295,12 +294,8 @@ impl World {
         self.refresh_stats_of(caster);
         self.emit_pulse_nova_wave(caster, level);
 
-        let lightning_interval = self.ab_ticks(
-            caster,
-            LIGHTNING_STORM_DATA,
-            "pulse_nova_lightning_interval",
-            0,
-        );
+        let lightning_interval =
+            self.lv_ticks(caster, &LIGHTNING_STORM_V.pulse_nova_lightning_interval, 0);
         let next_lightning = if lightning_interval > 0 {
             self.tick.saturating_add(lightning_interval)
         } else {
@@ -331,8 +326,8 @@ impl World {
         let Some(pos) = self.pos(caster) else {
             return;
         };
-        let radius = self.ab_int(caster, PULSE_NOVA_DATA, "radius", level);
-        let damage = self.ab_int(caster, PULSE_NOVA_DATA, "damage", level);
+        let radius = self.lv_int(caster, &PULSE_NOVA_V.radius, level);
+        let damage = self.lv_int(caster, &PULSE_NOVA_V.damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         for victim in self.enemy_area_targets(caster, pos, radius, true) {
             self.push_spell_hit(
@@ -535,7 +530,7 @@ impl World {
         for (caster, pos) in carriers {
             // Continuous Basic Dispel on caster and nearby non-invulnerable enemies.
             self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
-            let radius = self.ab_int(caster, GREATER_LIGHTNING_STORM_DATA, "radius", 0);
+            let radius = self.lv_int(caster, &GREATER_LIGHTNING_STORM_V.radius, 0);
             for victim in self.enemy_area_targets(caster, pos, radius, false) {
                 self.dispel(victim, Dispel::Buffs, DispelPower::Basic);
                 self.apply_ability_mod(
@@ -581,7 +576,7 @@ impl World {
                 } else {
                     self.cost_after_rate(
                         nova.owner,
-                        self.ab_int(nova.owner, PULSE_NOVA_DATA, "mana_cost_per_second", lvl),
+                        self.lv_int(nova.owner, &PULSE_NOVA_V.mana_cost_per_second, lvl),
                     )
                 };
                 let cur_mana = self.mana.get(nova.owner).map_or(0, |m| m.mana.to_int());
@@ -607,10 +602,9 @@ impl World {
     }
 
     fn tick_pulse_nova_lightning(&mut self, nova: &mut PulseNovaState, lvl: usize) {
-        let lightning_interval = self.ab_ticks(
+        let lightning_interval = self.lv_ticks(
             nova.owner,
-            LIGHTNING_STORM_DATA,
-            "pulse_nova_lightning_interval",
+            &LIGHTNING_STORM_V.pulse_nova_lightning_interval,
             0,
         );
         if lightning_interval > 0 {
@@ -621,7 +615,7 @@ impl World {
                 if ls_carried > 0
                     && let Some(pos) = self.pos(nova.owner)
                 {
-                    let radius = self.ab_int(nova.owner, PULSE_NOVA_DATA, "radius", lvl);
+                    let radius = self.lv_int(nova.owner, &PULSE_NOVA_V.radius, lvl);
                     let mut candidates = self.enemy_area_targets(nova.owner, pos, radius, true);
                     let hero = |e: &Entity| self.kind.get(*e) == Some(&UnitKind::Hero);
                     if candidates.iter().any(hero) {
@@ -635,16 +629,12 @@ impl World {
                             as usize;
                         let victim = candidates[idx];
                         let ls_lvl = usize::from(ls_carried - 1);
-                        let dmg = self.ab_int(nova.owner, LIGHTNING_STORM_DATA, "damage", ls_lvl);
+                        let dmg = self.lv_int(nova.owner, &LIGHTNING_STORM_V.damage, ls_lvl);
                         let slow_pct = self
-                            .ab_int(nova.owner, LIGHTNING_STORM_DATA, "movespeed_slow", ls_lvl)
+                            .lv_int(nova.owner, &LIGHTNING_STORM_V.movespeed_slow, ls_lvl)
                             .clamp(0, 100) as i16;
-                        let slow_ticks = self.ab_ticks(
-                            nova.owner,
-                            LIGHTNING_STORM_DATA,
-                            "slow_duration",
-                            ls_lvl,
-                        );
+                        let slow_ticks =
+                            self.lv_ticks(nova.owner, &LIGHTNING_STORM_V.slow_duration, ls_lvl);
                         let amp = self.outgoing_spell_amp_bp(Some(nova.owner), Dk::Magical);
                         self.strike_lightning_storm_unit(
                             nova.owner, victim, dmg, amp, slow_pct, slow_ticks,

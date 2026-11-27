@@ -1,13 +1,11 @@
 //! Lich's abilities: Frost Blast, Frost Shield, Sinister Gaze, Ice Spire (Shard),
 //! Chain Frost, and Death Charge innate.
 
-use bota_core::heroes::lich::{
-    LICH_CHAIN_FROST, LICH_DEATH_CHARGE, LICH_FROST_NOVA, LICH_FROST_SHIELD, LICH_ICE_SPIRE,
-    LICH_SINISTER_GAZE,
-};
-use bota_core::heroes::zeus::ZUUS_HEAVENLY_JUMP;
+use bota_core::heroes::clinkz::data::CLINKZ_DEATH_PACT_V;
+use bota_core::heroes::rattletrap::data::RATTLETRAP_ROCKET_FLARE_V;
+use bota_core::heroes::zeus::data::ZUUS_HEAVENLY_JUMP_V;
 use bota_core::{
-    Dispel, ModFlags, ModifierKind, StatDelta, facing_towards, isqrt64, move_towards, rules,
+    Dispel, Lv, ModFlags, ModifierKind, StatDelta, facing_towards, isqrt64, move_towards, rules,
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
@@ -15,6 +13,10 @@ use crate::engine::Entity;
 use crate::game::{
     ActionPhase, ActionState, CooldownAdjust, Def, Event, Purpose, TrackingPayload,
     TrackingProjectile, World, wire_id,
+};
+use bota_core::heroes::lich::data::{
+    LICH_CHAIN_FROST_V, LICH_DEATH_CHARGE_V, LICH_FROST_NOVA_V, LICH_FROST_SHIELD_V,
+    LICH_ICE_SPIRE_V, LICH_SINISTER_GAZE_V,
 };
 
 impl World {
@@ -91,12 +93,12 @@ impl World {
         }
         let primary = uc.target;
         let center = uc.to;
-        let dmg = self.ab_int(caster, LICH_FROST_NOVA, "damage", lvl);
-        let aoe_dmg = self.ab_int(caster, LICH_FROST_NOVA, "aoe_damage", lvl);
-        let rad = self.ab_int(caster, LICH_FROST_NOVA, "radius", lvl);
-        let dur = self.ab_ticks(caster, LICH_FROST_NOVA, "AbilityDuration", lvl);
-        let ms_slow = self.ab_int(caster, LICH_FROST_NOVA, "slow_movement_speed", lvl);
-        let as_slow = self.ab_int(caster, LICH_FROST_NOVA, "slow_attack_speed_primary", lvl);
+        let dmg = self.lv_int(caster, &LICH_FROST_NOVA_V.damage, lvl);
+        let aoe_dmg = self.lv_int(caster, &LICH_FROST_NOVA_V.aoe_damage, lvl);
+        let rad = self.lv_int(caster, &LICH_FROST_NOVA_V.radius, lvl);
+        let dur = self.lv_ticks(caster, &LICH_FROST_NOVA_V.ability_duration, lvl);
+        let ms_slow = self.lv_int(caster, &LICH_FROST_NOVA_V.slow_movement_speed, lvl);
+        let as_slow = self.lv_int(caster, &LICH_FROST_NOVA_V.slow_attack_speed_primary, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let slow_mod = ModifierKind::StatMod {
             effect: EffectId::LICH_FROSTNOVA_SLOW,
@@ -148,21 +150,25 @@ impl World {
         let uc = self.validate_unit_cast(caster, AbilityId::FROST_SHIELD, target, None, true)?;
         let on = uc.target;
         let mc = self
-            .ab_int(caster, LICH_FROST_SHIELD, "AbilityCharges", lvl)
+            .lv_int(caster, &LICH_FROST_SHIELD_V.ability_charges, lvl)
             .max(0) as u8;
         let cd = if mc > 0 {
-            let restore = self.ab_ticks(caster, LICH_FROST_SHIELD, "AbilityChargeRestoreTime", lvl);
+            let restore = self.lv_ticks(
+                caster,
+                &LICH_FROST_SHIELD_V.ability_charge_restore_time,
+                lvl,
+            );
             self.spend_ability_charge(caster, AbilityId::FROST_SHIELD, mc, restore)?
         } else {
             CooldownAdjust::None
         };
-        let red = self.ab_int(caster, LICH_FROST_SHIELD, "damage_reduction", lvl);
-        let regen = self.ab_int(caster, LICH_FROST_SHIELD, "health_regen", lvl);
-        let pulse_dmg = self.ab_int(caster, LICH_FROST_SHIELD, "damage", lvl);
+        let red = self.lv_int(caster, &LICH_FROST_SHIELD_V.damage_reduction, lvl);
+        let regen = self.lv_int(caster, &LICH_FROST_SHIELD_V.health_regen, lvl);
+        let pulse_dmg = self.lv_int(caster, &LICH_FROST_SHIELD_V.damage, lvl);
         let interval = self
-            .ab_ticks(caster, LICH_FROST_SHIELD, "interval", lvl)
+            .lv_ticks(caster, &LICH_FROST_SHIELD_V.interval, lvl)
             .max(1) as u16;
-        let dur = self.ab_ticks(caster, LICH_FROST_SHIELD, "duration", lvl);
+        let dur = self.lv_ticks(caster, &LICH_FROST_SHIELD_V.duration, lvl);
         let kind = ModifierKind::Periodic {
             effect: EffectId::LICH_FROST_SHIELD,
             dispel: Dispel::Basic,
@@ -197,9 +203,9 @@ impl World {
             return;
         }
         let lvl = usize::from(self.carried_level(lich, AbilityId::FROST_SHIELD).max(1) - 1);
-        let rad = self.ab_int(lich, LICH_FROST_SHIELD, "radius", lvl);
-        let ms_slow = self.ab_int(lich, LICH_FROST_SHIELD, "movement_slow", lvl);
-        let slow_dur = self.ab_ticks(lich, LICH_FROST_SHIELD, "slow_duration", lvl);
+        let rad = self.lv_int(lich, &LICH_FROST_SHIELD_V.radius, lvl);
+        let ms_slow = self.lv_int(lich, &LICH_FROST_SHIELD_V.movement_slow, lvl);
+        let slow_dur = self.lv_ticks(lich, &LICH_FROST_SHIELD_V.slow_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(lich), DamageKind::Magical);
         let slow_mod = ModifierKind::StatMod {
             effect: EffectId::LICH_FROST_SHIELD_SLOW,
@@ -244,7 +250,7 @@ impl World {
         let victims = if self.has_scepter(caster) {
             let (_, spot, _) =
                 self.validate_point_cast(caster, AbilityId::SINISTER_GAZE, target, None)?;
-            let aoe = self.ab_int(caster, LICH_SINISTER_GAZE, "aoe_scepter", lvl);
+            let aoe = self.lv_int(caster, &LICH_SINISTER_GAZE_V.aoe_scepter, lvl);
             self.enemy_area_targets(caster, spot, aoe, true)
         } else {
             let uc =
@@ -258,9 +264,9 @@ impl World {
             }
         };
         let dur = self
-            .ab_ticks(caster, LICH_SINISTER_GAZE, "channel_duration", lvl)
+            .lv_ticks(caster, &LICH_SINISTER_GAZE_V.channel_duration, lvl)
             .max(1);
-        let dest_pct = self.ab_int(caster, LICH_SINISTER_GAZE, "destination", lvl);
+        let dest_pct = self.lv_int(caster, &LICH_SINISTER_GAZE_V.destination, lvl);
         for v in victims {
             if !self.alive(v) || self.is_spell_blocked(v, false) {
                 continue;
@@ -293,7 +299,7 @@ impl World {
             return false;
         };
         let lvl = usize::from(self.carried_level(caster, AbilityId::SINISTER_GAZE).max(1) - 1);
-        let drain_pct = self.ab_int(caster, LICH_SINISTER_GAZE, "mana_drain", lvl);
+        let drain_pct = self.lv_int(caster, &LICH_SINISTER_GAZE_V.mana_drain, lvl);
         let tps = rules::TICKS_PER_SECOND as i32;
         let mut active_any = false;
         let entities: Vec<Entity> = self.entities.iter().collect();
@@ -374,11 +380,11 @@ impl World {
         else {
             return false;
         };
-        let dur = self.ab_ticks(caster, LICH_ICE_SPIRE, "duration", 0);
+        let dur = self.lv_ticks(caster, &LICH_ICE_SPIRE_V.duration, 0);
         let hits = self
-            .ab_int(caster, LICH_ICE_SPIRE, "max_hero_attacks", 0)
+            .lv_int(caster, &LICH_ICE_SPIRE_V.max_hero_attacks, 0)
             .max(1) as u16;
-        let rad = self.ab_int(caster, LICH_ICE_SPIRE, "aura_radius", 0);
+        let rad = self.lv_int(caster, &LICH_ICE_SPIRE_V.aura_radius, 0);
         let spire = self.spawn_timed_summon(
             caster,
             AbilityId::ICE_SPIRE,
@@ -412,7 +418,7 @@ impl World {
         if !self.alive(spire) {
             return;
         }
-        let ms_slow = self.ab_int(lich, LICH_ICE_SPIRE, "bonus_movespeed", 0);
+        let ms_slow = self.lv_int(lich, &LICH_ICE_SPIRE_V.bonus_movespeed, 0);
         let debuff = ModifierKind::StatMod {
             effect: EffectId::LICH_ICE_SPIRE_DEBUFF,
             dispel: Dispel::Basic,
@@ -447,15 +453,14 @@ impl World {
             return None;
         }
         let mc = self
-            .ab_int(caster, LICH_DEATH_CHARGE, "AbilityCharges", 0)
+            .lv_int(caster, &LICH_DEATH_CHARGE_V.ability_charges, 0)
             .max(1) as u8;
-        let restore = self.ab_ticks(caster, LICH_DEATH_CHARGE, "AbilityChargeRestoreTime", 0);
+        let restore = self.lv_ticks(caster, &LICH_DEATH_CHARGE_V.ability_charge_restore_time, 0);
         let cd = self.spend_ability_charge(caster, AbilityId::DEATH_CHARGE, mc, restore)?;
         let cur_hp = self.health.get(on).map_or(0, |h| h.hp.to_int().max(0));
-        let mana_pct = self.ab_int(
+        let mana_pct = self.lv_int(
             caster,
-            LICH_DEATH_CHARGE,
-            "active_mana_restore_pct_of_health",
+            &LICH_DEATH_CHARGE_V.active_mana_restore_pct_of_health,
             0,
         );
         let mana_gain = cur_hp * mana_pct / 100;
@@ -470,7 +475,7 @@ impl World {
                 );
             }
         }
-        let xp_pct = self.ab_int(caster, LICH_DEATH_CHARGE, "xp_pct", 0);
+        let xp_pct = self.lv_int(caster, &LICH_DEATH_CHARGE_V.xp_pct, 0);
         let base_xp = self.bounty.get(on).map_or(0, |b| b.xp);
         let xp_gain = base_xp * xp_pct / 100;
         if xp_gain > 0
@@ -512,17 +517,17 @@ impl World {
         ) else {
             return false;
         };
-        let dmg = self.ab_int(caster, LICH_CHAIN_FROST, "damage", lvl);
-        let jumps = self.ab_int(caster, LICH_CHAIN_FROST, "jumps", lvl).max(0) as u16;
-        let unlimited = self.ab_int(caster, LICH_CHAIN_FROST, "has_unlimited_jumps", lvl) > 0;
+        let dmg = self.lv_int(caster, &LICH_CHAIN_FROST_V.damage, lvl);
+        let jumps = self.lv_int(caster, &LICH_CHAIN_FROST_V.jumps, lvl).max(0) as u16;
+        let unlimited = self.lv_int(caster, &LICH_CHAIN_FROST_V.has_unlimited_jumps, lvl) > 0;
         let bounces_left = if unlimited { 255 } else { jumps };
-        let jump_range = self.ab_int(caster, LICH_CHAIN_FROST, "jump_range", lvl);
+        let jump_range = self.lv_int(caster, &LICH_CHAIN_FROST_V.jump_range, lvl);
         let speed = self
-            .ab_int(caster, LICH_CHAIN_FROST, "initial_projectile_speed", lvl)
+            .lv_int(caster, &LICH_CHAIN_FROST_V.initial_projectile_speed, lvl)
             .max(100);
-        let ms_slow = self.ab_int(caster, LICH_CHAIN_FROST, "slow_movement_speed", lvl);
-        let as_slow = self.ab_int(caster, LICH_CHAIN_FROST, "slow_attack_speed", lvl);
-        let slow_dur = self.ab_ticks(caster, LICH_CHAIN_FROST, "slow_duration", lvl);
+        let ms_slow = self.lv_int(caster, &LICH_CHAIN_FROST_V.slow_movement_speed, lvl);
+        let as_slow = self.lv_int(caster, &LICH_CHAIN_FROST_V.slow_attack_speed, lvl);
+        let slow_dur = self.lv_ticks(caster, &LICH_CHAIN_FROST_V.slow_duration, lvl);
         let slow_mod = ModifierKind::StatMod {
             effect: EffectId::LICH_CHAINFROST_SLOW,
             dispel: Dispel::Basic,
@@ -582,7 +587,7 @@ impl World {
         self.emit_projectile_landed(missile, Inflictor::Ability(ab), proj.owner, proj.target, at);
         let lvl_u8 = self.carried_level(proj.owner, ab).max(1);
         let lvl = usize::from(lvl_u8 - 1);
-        let vis_rad = self.ab_int(proj.owner, LICH_CHAIN_FROST, "vision_radius", lvl);
+        let vis_rad = self.lv_int(proj.owner, &LICH_CHAIN_FROST_V.vision_radius, lvl);
         if vis_rad > 0 {
             self.add_fow_viewer(source_team, at, vis_rad, rules::TICKS_PER_SECOND);
         }
@@ -606,7 +611,7 @@ impl World {
                         .max(1)
                         - 1,
                 );
-                let fs_dmg = self.ab_int(proj.owner, LICH_FROST_SHIELD, "damage", fs_lvl);
+                let fs_dmg = self.lv_int(proj.owner, &LICH_FROST_SHIELD_V.damage, fs_lvl);
                 self.pulse_frost_shield(proj.target, Some(proj.owner), fs_dmg);
             }
         } else if self.alive(proj.target) && !self.is_spell_blocked(proj.target, false) {
@@ -663,9 +668,9 @@ impl World {
         let Some(next_pos) = self.pos(next) else {
             return;
         };
-        let bonus_dmg = self.ab_int(proj.owner, LICH_CHAIN_FROST, "bonus_jump_damage", lvl);
+        let bonus_dmg = self.lv_int(proj.owner, &LICH_CHAIN_FROST_V.bonus_jump_damage, lvl);
         let bounce_spd = self
-            .ab_int(proj.owner, LICH_CHAIN_FROST, "projectile_speed", lvl)
+            .lv_int(proj.owner, &LICH_CHAIN_FROST_V.projectile_speed, lvl)
             .max(100);
         let next_bounces = bounces_left - 1;
         let bounce_proj = TrackingProjectile {
@@ -747,10 +752,9 @@ impl World {
             let cf_lvl = self.carried_level(fallen, AbilityId::CHAIN_FROST);
             if cf_lvl > 0 {
                 let idx = usize::from(cf_lvl - 1);
-                if self.ab_int(
+                if self.lv_int(
                     fallen,
-                    LICH_CHAIN_FROST,
-                    "should_fire_chain_frost_on_death",
+                    &LICH_CHAIN_FROST_V.should_fire_chain_frost_on_death,
                     idx,
                 ) > 0
                     && let Some(pos) = self.pos(fallen)
@@ -793,37 +797,49 @@ impl World {
             let Some(e) = self.seats[idx].unit else {
                 continue;
             };
-            self.tick_data_ability_charge(e, AbilityId::HEAVENLY_JUMP, ZUUS_HEAVENLY_JUMP);
-            self.tick_data_ability_charge(e, AbilityId::FROST_SHIELD, LICH_FROST_SHIELD);
-            self.tick_data_ability_charge(e, AbilityId::DEATH_CHARGE, LICH_DEATH_CHARGE);
-            self.tick_data_ability_charge(
-                e,
-                AbilityId::DEATH_PACT,
-                &bota_core::heroes::clinkz::data::CLINKZ_DEATH_PACT,
-            );
-            self.tick_data_ability_charge(
-                e,
-                AbilityId::ROCKET_FLARE,
-                &bota_core::heroes::rattletrap::data::RATTLETRAP_ROCKET_FLARE,
-            );
+            let charged = [
+                (
+                    AbilityId::HEAVENLY_JUMP,
+                    &ZUUS_HEAVENLY_JUMP_V.ability_charges,
+                    &ZUUS_HEAVENLY_JUMP_V.ability_charge_restore_time,
+                ),
+                (
+                    AbilityId::FROST_SHIELD,
+                    &LICH_FROST_SHIELD_V.ability_charges,
+                    &LICH_FROST_SHIELD_V.ability_charge_restore_time,
+                ),
+                (
+                    AbilityId::DEATH_CHARGE,
+                    &LICH_DEATH_CHARGE_V.ability_charges,
+                    &LICH_DEATH_CHARGE_V.ability_charge_restore_time,
+                ),
+                (
+                    AbilityId::DEATH_PACT,
+                    &CLINKZ_DEATH_PACT_V.ability_charges,
+                    &CLINKZ_DEATH_PACT_V.ability_charge_restore_time,
+                ),
+                (
+                    AbilityId::ROCKET_FLARE,
+                    &RATTLETRAP_ROCKET_FLARE_V.ability_charges,
+                    &RATTLETRAP_ROCKET_FLARE_V.ability_charge_restore_time,
+                ),
+            ];
+            for (ability, charges, restore) in charged {
+                self.tick_data_ability_charge(e, ability, charges, restore);
+            }
         }
     }
 
-    fn tick_data_ability_charge(
-        &mut self,
-        e: Entity,
-        ab: AbilityId,
-        data: &bota_core::AbilityData,
-    ) {
+    fn tick_data_ability_charge(&mut self, e: Entity, ab: AbilityId, charges: &Lv, restore: &Lv) {
         let Some(l) = self.carried_level(e, ab).checked_sub(1) else {
             return;
         };
         let lvl = usize::from(l);
-        let mc = self.ab_int(e, data, "AbilityCharges", lvl).max(0) as u8;
+        let mc = self.lv_int(e, charges, lvl).max(0) as u8;
         if mc == 0 {
             return;
         }
-        let restore = self.ab_ticks(e, data, "AbilityChargeRestoreTime", lvl);
+        let restore = self.lv_ticks(e, restore, lvl);
         let rec = self.cooldown_after_rate(e, restore);
         if self.death_prophet.tick_charge(e, ab, mc, rec)
             && let Some(book) = self.abilities.get_mut(e)

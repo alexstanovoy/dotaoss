@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff, fleeting};
 use crate::heroes::HeroEntry;
 use crate::{
@@ -23,11 +24,15 @@ pub const PHANTOM_ASSASSIN: UnitDef = unit_from_hero_data(&DATA, 700);
 
 pub const STIFLING_DAGGER: AbilityDef = ability_from_data(AbilityId::STIFLING_DAGGER, D_DAGGER)
     .with_pierces(Pierces::Yes)
-    .with_block(BlockTiming::Impact);
+    .with_block(BlockTiming::Impact)
+    .with_cast_range(CastRange::EddaLevels(D_DAGGER.cast_range));
 
 pub const PHANTOM_STRIKE: AbilityDef = ability_from_data(AbilityId::PHANTOM_STRIKE, D_STRIKE)
     .with_targets(TargetFilter::HEROES_AND_BASIC)
-    .with_block(BlockTiming::Cast);
+    .with_block(BlockTiming::Cast)
+    .with_cast_range(CastRange::Value(
+        &data::PHANTOM_ASSASSIN_PHANTOM_STRIKE_V.ability_cast_range,
+    ));
 
 pub const BLUR: AbilityDef = ability_from_data(AbilityId::BLUR, D_BLUR).with_range(0);
 

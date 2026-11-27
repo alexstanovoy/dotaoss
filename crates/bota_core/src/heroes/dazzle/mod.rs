@@ -6,6 +6,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, TargetFilter, UnitDef,
@@ -42,7 +43,8 @@ pub const HERO_DEF: HeroDef = HeroDef {
 
 pub const POISON_TOUCH: AbilityDef =
     ability_from_data(AbilityId::POISON_TOUCH, &data::DAZZLE_POISON_TOUCH)
-        .with_block(BlockTiming::Cast);
+        .with_block(BlockTiming::Cast)
+        .with_cast_range(CastRange::EddaLevels(data::DAZZLE_POISON_TOUCH.cast_range));
 
 pub const SHALLOW_GRAVE: AbilityDef =
     ability_from_data(AbilityId::SHALLOW_GRAVE, &data::DAZZLE_SHALLOW_GRAVE)
@@ -50,7 +52,10 @@ pub const SHALLOW_GRAVE: AbilityDef =
 
 pub const SHADOW_WAVE: AbilityDef =
     ability_from_data(AbilityId::SHADOW_WAVE, &data::DAZZLE_SHADOW_WAVE)
-        .with_targets(TargetFilter::HEROES_AND_BASIC);
+        .with_targets(TargetFilter::HEROES_AND_BASIC)
+        .with_cast_range(CastRange::Value(
+            &data::DAZZLE_SHADOW_WAVE_V.ability_cast_range,
+        ));
 
 pub const THROUGH_THE_REALM: AbilityDef = ability_from_data(
     AbilityId::THROUGH_THE_REALM,
@@ -65,7 +70,9 @@ pub const INNATE_WEAVE: AbilityDef =
     ability_from_data(AbilityId::INNATE_WEAVE, &data::DAZZLE_INNATE_WEAVE).with_hidden(false);
 
 pub const NOTHL_PROJECTION: AbilityDef =
-    ability_from_data(AbilityId::NOTHL_PROJECTION, &data::DAZZLE_NOTHL_PROJECTION);
+    ability_from_data(AbilityId::NOTHL_PROJECTION, &data::DAZZLE_NOTHL_PROJECTION).with_cast_range(
+        CastRange::Value(&data::DAZZLE_NOTHL_PROJECTION_V.ability_cast_range),
+    );
 
 pub const NOTHL_PROJECTION_END: AbilityDef = ability_from_data(
     AbilityId::NOTHL_PROJECTION_END,

@@ -11,6 +11,8 @@ use bota_proto::{Angle, Fixed, MapId, Team, UnitKind, Vec2};
 use crate::game::{Level, UnitOrder, World};
 
 use super::support::*;
+use bota_core::heroes::earth_spirit::data::EARTH_SPIRIT_STONE_CALLER_V;
+use bota_core::heroes::void_spirit::data::VOID_SPIRIT_INTRINSIC_EDGE_V;
 
 #[test]
 fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_level() {
@@ -41,8 +43,8 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
                 bota_proto::HeroId::URSA => shown.hp * 175 / 10_000,
                 bota_proto::HeroId::EARTH_SPIRIT => stone_caller_bonus(level, least_damage),
                 bota_proto::HeroId::VOID_SPIRIT => {
-                    let data = &bota_core::heroes::void_spirit::data::VOID_SPIRIT_INTRINSIC_EDGE;
-                    let pct = data.value("damage_stat_bonus_pct").first().int();
+                    let data = &VOID_SPIRIT_INTRINSIC_EDGE_V;
+                    let pct = data.damage_stat_bonus_pct.first().int();
                     bota_core::scaled_primary_damage(
                         shown.attributes,
                         hero_def.unit.primary,
@@ -78,9 +80,9 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
 }
 
 fn stone_caller_bonus(level: u8, least_damage: i32) -> i32 {
-    let data = &bota_core::heroes::earth_spirit::data::EARTH_SPIRIT_STONE_CALLER;
-    let full_charges = data.value("AbilityCharges").first().int() + i32::from(level / 5);
-    let percent_per_charge = data.value("attack_damage_per_stone").first().int();
+    let data = &EARTH_SPIRIT_STONE_CALLER_V;
+    let full_charges = data.ability_charges.first().int() + i32::from(level / 5);
+    let percent_per_charge = data.attack_damage_per_stone.first().int();
     least_damage * full_charges * percent_per_charge / 100
 }
 

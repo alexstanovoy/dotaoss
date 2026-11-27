@@ -2,12 +2,11 @@
 //! Doom, and Lvl? Pain (innate).
 
 use bota_core::heroes::doom_bringer::data::{
-    DOOM_BRINGER_DEVOUR, DOOM_BRINGER_DOOM, DOOM_BRINGER_INFERNAL_BLADE, DOOM_BRINGER_LVL_PAIN,
-    DOOM_BRINGER_SCORCHED_EARTH,
+    DOOM_BRINGER_DEVOUR, DOOM_BRINGER_DOOM, DOOM_BRINGER_INFERNAL_BLADE,
 };
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind, NeutralAbility, StatDelta, ability_def, beats,
-    kind_def, rules, ticks_of_ms,
+    Dispel as CoreDispel, Lv, ModFlags, ModifierKind, NeutralAbility, StatDelta, ability_def,
+    beats, kind_def, rules, ticks_of_ms,
 };
 use bota_proto::game_limits::MAX_ABILITY_SLOTS;
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
@@ -15,6 +14,10 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Unit
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     AbilityState, CooldownAdjust, HitEffect, Landed, Modifier, RemovalReason, World,
+};
+use bota_core::heroes::doom_bringer::data::{
+    DOOM_BRINGER_DEVOUR_V, DOOM_BRINGER_DOOM_V, DOOM_BRINGER_INFERNAL_BLADE_V,
+    DOOM_BRINGER_LVL_PAIN_V, DOOM_BRINGER_SCORCHED_EARTH_V,
 };
 
 const MAX_DEVOUR_STOLEN_SLOTS: usize = 2;
@@ -115,13 +118,13 @@ impl World {
         if !is_creep {
             return false;
         }
-        let data = &DOOM_BRINGER_DEVOUR;
-        let can_ancient = self.ab_int(caster, data, "can_target_ancient", lvl) > 0;
+        let data = &DOOM_BRINGER_DEVOUR_V;
+        let can_ancient = self.lv_int(caster, &data.can_target_ancient, lvl) > 0;
         let is_ancient = self.def.get(target).is_some_and(|d| d.0.ancient);
         if is_ancient && !can_ancient {
             return false;
         }
-        let max_level = self.ab_int(caster, data, "creep_level", lvl);
+        let max_level = self.lv_int(caster, &data.creep_level, lvl);
         let creep_lvl = i32::from(self.level.get(target).map_or(1, |l| l.0));
         can_ancient || creep_lvl <= max_level
     }
@@ -152,11 +155,11 @@ impl World {
             return None;
         }
 
-        let data = &DOOM_BRINGER_DEVOUR;
-        let max_charges = self.ab_int(caster, data, "AbilityCharges", idx);
+        let data = &DOOM_BRINGER_DEVOUR_V;
+        let max_charges = self.lv_int(caster, &data.ability_charges, idx);
         let adjust = if max_charges > 0 {
             let max_c = max_charges.clamp(1, i32::from(u8::MAX)) as u8;
-            let raw_restore = self.ab_ticks(caster, data, "AbilityChargeRestoreTime", idx);
+            let raw_restore = self.lv_ticks(caster, &data.ability_charge_restore_time, idx);
             let restore = self
                 .cooldown_after_rate(caster, raw_restore)
                 .clamp(1, u32::from(u16::MAX)) as u16;
@@ -193,7 +196,7 @@ impl World {
     fn schedule_devour_payout(&mut self, caster: Entity, idx: usize) {
         // Apply digestion buff (`modifier_doom_bringer_devour`, 66s = 1980 ticks) and schedule bonus gold.
         let digest_ticks = ticks_of_ms(66_000);
-        let bonus_gold = self.ab_int(caster, &DOOM_BRINGER_DEVOUR, "bonus_gold", idx);
+        let bonus_gold = self.lv_int(caster, &DOOM_BRINGER_DEVOUR_V.bonus_gold, idx);
         self.apply_ability_mod(
             caster,
             ModifierKind::StatMod {
@@ -256,7 +259,7 @@ impl World {
             .splice(insert_at..insert_at, stolen.into_iter().take(room));
     }
 
-    fn devour_shard_bonus(&self, caster: Entity, inflictor: Option<Inflictor>, key: &str) -> i32 {
+    fn devour_shard_bonus(&self, caster: Entity, inflictor: Option<Inflictor>, bonus: &Lv) -> i32 {
         let Some(Inflictor::Ability(ability)) = inflictor else {
             return 0;
         };
@@ -267,7 +270,7 @@ impl World {
         if level == 0 || self.carried_level(caster, ability) == 0 {
             return 0;
         }
-        self.ab_int(caster, &DOOM_BRINGER_DEVOUR, key, usize::from(level - 1))
+        self.lv_int(caster, bonus, usize::from(level - 1))
     }
 
     pub(super) fn devour_ability_radius(
@@ -276,7 +279,8 @@ impl World {
         inflictor: Option<Inflictor>,
         radius: i32,
     ) -> i32 {
-        let bonus = self.devour_shard_bonus(caster, inflictor, "bonus_aoe_pct");
+        let bonus =
+            self.devour_shard_bonus(caster, inflictor, &DOOM_BRINGER_DEVOUR_V.bonus_aoe_pct);
         (radius * (100 + bonus) + 50) / 100
     }
 
@@ -286,7 +290,11 @@ impl World {
         inflictor: Option<Inflictor>,
     ) -> i32 {
         source.map_or(0, |caster| {
-            self.devour_shard_bonus(caster, inflictor, "bonus_spell_amp_pct") * 100
+            self.devour_shard_bonus(
+                caster,
+                inflictor,
+                &DOOM_BRINGER_DEVOUR_V.bonus_spell_amp_pct,
+            ) * 100
         })
     }
 
@@ -326,8 +334,8 @@ impl World {
             return false;
         }
         let idx = level.min(3);
-        let data = &DOOM_BRINGER_SCORCHED_EARTH;
-        let is_perm = self.ab_int(caster, data, "is_permanent", idx) > 0;
+        let data = &DOOM_BRINGER_SCORCHED_EARTH_V;
+        let is_perm = self.lv_int(caster, &data.is_permanent, idx) > 0;
         let already_on = self.modifiers.get(caster).is_some_and(|m| {
             m.active()
                 .any(|h| h.kind.effect_id() == EffectId::SCORCHED_EARTH)
@@ -339,13 +347,13 @@ impl World {
             self.refresh_stats_of(caster);
             return true;
         }
-        let ms_pct = self.ab_int(caster, data, "bonus_movement_speed_pct", idx) as i16;
-        let hp_regen_milli = self.ab_val(caster, data, "bonus_health_regen", idx).0;
+        let ms_pct = self.lv_int(caster, &data.bonus_movement_speed_pct, idx) as i16;
+        let hp_regen_milli = self.lv(caster, &data.bonus_health_regen, idx).0;
         let hp_regen_tenths = ((hp_regen_milli + 50) / 100) as i16;
         let dur = if is_perm {
             None
         } else {
-            Some(self.ab_ticks(caster, data, "duration", idx).max(1))
+            Some(self.lv_ticks(caster, &data.duration, idx).max(1))
         };
         let mut m = Modifier::new(
             ModifierKind::StatMod {
@@ -375,9 +383,9 @@ impl World {
         let Some(pos) = self.pos(caster) else {
             return;
         };
-        let data = &DOOM_BRINGER_SCORCHED_EARTH;
-        let radius = self.ab_int(caster, data, "radius", lvl);
-        let dps = self.ab_int(caster, data, "damage_per_second", lvl);
+        let data = &DOOM_BRINGER_SCORCHED_EARTH_V;
+        let radius = self.lv_int(caster, &data.radius, lvl);
+        let dps = self.lv_int(caster, &data.damage_per_second, lvl);
         let amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let enemies = self.enemy_area_targets(caster, pos, radius, true);
         for enemy in enemies {
@@ -494,8 +502,8 @@ impl World {
             && self.kind.get(on) != Some(&UnitKind::Courier)
         {
             let idx = usize::from(level).min(3);
-            let data = &DOOM_BRINGER_INFERNAL_BLADE;
-            let stun = self.ab_ticks(by, data, "ministun_duration", idx).max(1);
+            let data = &DOOM_BRINGER_INFERNAL_BLADE_V;
+            let stun = self.lv_ticks(by, &data.ministun_duration, idx).max(1);
             self.apply_ability_mod(
                 on,
                 ModifierKind::Stunned,
@@ -503,11 +511,11 @@ impl World {
                 AbilityId::INFERNAL_BLADE,
                 Some(stun),
             );
-            let flat_dps = self.ab_int(by, data, "burn_damage", idx);
-            let pct_milli = self.ab_val(by, data, "burn_damage_pct", idx).0;
+            let flat_dps = self.lv_int(by, &data.burn_damage, idx);
+            let pct_milli = self.lv(by, &data.burn_damage_pct, idx).0;
             let max_hp = self.stats.get(on).map_or(0, |s| s.max_hp.to_int());
             let pct_dps = (i64::from(max_hp) * i64::from(pct_milli) / 100_000) as i32;
-            let burn_dur = self.ab_ticks(by, data, "burn_duration", idx).max(1);
+            let burn_dur = self.lv_ticks(by, &data.burn_duration, idx).max(1);
             self.apply_ability_mod(
                 on,
                 ModifierKind::Periodic {
@@ -565,7 +573,7 @@ impl World {
     }
 
     fn start_lvl_pain_curse(&mut self, caster: Entity, target: Entity, damage: i32) {
-        let duration = self.ab_ticks(caster, &DOOM_BRINGER_LVL_PAIN, "damage_debuff_duration", 0);
+        let duration = self.lv_ticks(caster, &DOOM_BRINGER_LVL_PAIN_V.damage_debuff_duration, 0);
         self.store_modifier(
             target,
             Modifier::new(
@@ -609,20 +617,20 @@ impl World {
         let Some(center) = self.pos(target) else {
             return;
         };
-        let data = &DOOM_BRINGER_LVL_PAIN;
-        let divisor = self.ab_int(caster, data, "level_multiplier", 0).max(1);
+        let data = &DOOM_BRINGER_LVL_PAIN_V;
+        let divisor = self.lv_int(caster, &data.level_multiplier, 0).max(1);
         let level = self.level.get(target).map_or(1, |level| i32::from(level.0));
         let scale = if level % divisor == 0 {
-            100 + self.ab_int(caster, data, "bonus_at_level_pct", 0)
+            100 + self.lv_int(caster, &data.bonus_at_level_pct, 0)
         } else {
             100
         };
-        let bonus = self.ab_int(caster, data, "bonus_damage_pct_base", 0);
+        let bonus = self.lv_int(caster, &data.bonus_damage_pct_base, 0);
         let damage = (i64::from(curse.damage) * i64::from(bonus * scale) / 10_000) as i32;
         if damage == 0 {
             return;
         }
-        let radius = (self.ab_int(caster, data, "spread_radius", 0) * scale + 50) / 100;
+        let radius = (self.lv_int(caster, &data.spread_radius, 0) * scale + 50) / 100;
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for enemy in self.enemy_area_targets(caster, center, radius, true) {
             self.push_spell_hit(
@@ -647,8 +655,8 @@ impl World {
             return false;
         };
         let idx = level.min(2);
-        let data = &DOOM_BRINGER_DOOM;
-        let scepter_r = self.ab_int(caster, data, "scepter_aura_radius", idx);
+        let data = &DOOM_BRINGER_DOOM_V;
+        let scepter_r = self.lv_int(caster, &data.scepter_aura_radius, idx);
         let self_cast = on == caster;
         if self_cast && scepter_r <= 0 {
             return false;
@@ -672,9 +680,9 @@ impl World {
         {
             return false;
         }
-        let dur = self.ab_ticks(caster, data, "duration", idx).max(1);
-        let does_mute = self.ab_int(caster, data, "does_mute", idx) > 0;
-        let does_break = self.ab_int(caster, data, "does_break", idx) > 0;
+        let dur = self.lv_ticks(caster, &data.duration, idx).max(1);
+        let does_mute = self.lv_int(caster, &data.does_mute, idx) > 0;
+        let does_break = self.lv_int(caster, &data.does_break, idx) > 0;
 
         if self_cast {
             self.apply_ability_mod(
@@ -719,7 +727,7 @@ impl World {
         does_mute: bool,
         does_break: bool,
     ) {
-        let dps = self.ab_int(caster, &DOOM_BRINGER_DOOM, "damage", lvl);
+        let dps = self.lv_int(caster, &DOOM_BRINGER_DOOM_V.damage, lvl);
         let mut flags = ModFlags::SILENCED;
         if does_mute {
             flags = flags.and(ModFlags::MUTED);
@@ -769,7 +777,7 @@ impl World {
                 }
                 let idx = usize::from(lvl.clamp(1, 4) - 1);
                 let max_c = self
-                    .ab_int(c.unit, &DOOM_BRINGER_DEVOUR, "AbilityCharges", idx)
+                    .lv_int(c.unit, &DOOM_BRINGER_DEVOUR_V.ability_charges, idx)
                     .clamp(0, i32::from(u8::MAX)) as u8;
                 if max_c == 0 {
                     return false;
@@ -780,10 +788,9 @@ impl World {
                     } else {
                         c.charges += 1;
                         if c.charges < max_c {
-                            let raw = self.ab_ticks(
+                            let raw = self.lv_ticks(
                                 c.unit,
-                                &DOOM_BRINGER_DEVOUR,
-                                "AbilityChargeRestoreTime",
+                                &DOOM_BRINGER_DEVOUR_V.ability_charge_restore_time,
                                 idx,
                             );
                             c.restore_ticks = self

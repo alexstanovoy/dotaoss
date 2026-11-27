@@ -2,8 +2,8 @@
 //! Ancient Seal, Shield of the Scion (innate), and Mystic Flare.
 
 use bota_core::heroes::skywrath_mage::data::{
-    SKYWRATH_MAGE_ANCIENT_SEAL, SKYWRATH_MAGE_ARCANE_BOLT, SKYWRATH_MAGE_CONCUSSIVE_SHOT,
-    SKYWRATH_MAGE_MYSTIC_FLARE, SKYWRATH_MAGE_SHIELD_OF_THE_SCION,
+    SKYWRATH_MAGE_ANCIENT_SEAL_V, SKYWRATH_MAGE_ARCANE_BOLT_V, SKYWRATH_MAGE_CONCUSSIVE_SHOT_V,
+    SKYWRATH_MAGE_MYSTIC_FLARE_V, SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V,
 };
 use bota_core::{BarrierKind, Dispel, ModFlags, ModifierKind, StatDelta};
 use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, Vec2};
@@ -52,20 +52,19 @@ impl World {
         else {
             return false;
         };
-        let speed = self.ab_int(caster, &SKYWRATH_MAGE_ARCANE_BOLT, "bolt_speed", level);
-        let base_dmg = self.ab_int(caster, &SKYWRATH_MAGE_ARCANE_BOLT, "bolt_damage", level);
+        let speed = self.lv_int(caster, &SKYWRATH_MAGE_ARCANE_BOLT_V.bolt_speed, level);
+        let base_dmg = self.lv_int(caster, &SKYWRATH_MAGE_ARCANE_BOLT_V.bolt_damage, level);
         let int_mult = self
-            .ab_val(caster, &SKYWRATH_MAGE_ARCANE_BOLT, "int_multiplier", level)
+            .lv(caster, &SKYWRATH_MAGE_ARCANE_BOLT_V.int_multiplier, level)
             .0;
         let caster_int = self
             .stats
             .get(caster)
             .map_or(0, |s| s.attributes.intelligence.to_int());
         let damage = base_dmg + (caster_int * int_mult) / 1000;
-        let pierces_bkb = self.ab_int(
+        let pierces_bkb = self.lv_int(
             caster,
-            &SKYWRATH_MAGE_ARCANE_BOLT,
-            "pierce_spell_immunity",
+            &SKYWRATH_MAGE_ARCANE_BOLT_V.pierce_spell_immunity,
             level,
         ) > 0;
 
@@ -85,19 +84,14 @@ impl World {
             true,
         );
 
-        let shard_extra = (self.ab_int(
-            caster,
-            &SKYWRATH_MAGE_ARCANE_BOLT,
-            "total_bolt_count",
-            level,
-        ) - 1)
-            .max(0) as usize;
+        let shard_extra =
+            (self.lv_int(caster, &SKYWRATH_MAGE_ARCANE_BOLT_V.total_bolt_count, level) - 1).max(0)
+                as usize;
         let extra_count = shard_extra + usize::from(self.has_scepter(caster));
         if extra_count > 0 {
-            let search_r = self.ab_int(
+            let search_r = self.lv_int(
                 caster,
-                &SKYWRATH_MAGE_ARCANE_BOLT,
-                "extra_bolt_search_radius",
+                &SKYWRATH_MAGE_ARCANE_BOLT_V.extra_bolt_search_radius,
                 level,
             );
             for extra in self.skywrath_secondary_targets(
@@ -140,19 +134,17 @@ impl World {
         else {
             return false;
         };
-        let global = self.ab_int(
+        let global = self.lv_int(
             caster,
-            &SKYWRATH_MAGE_CONCUSSIVE_SHOT,
-            "launch_global",
+            &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.launch_global,
             level,
         ) > 0;
         let launch_r = if global {
             30_000
         } else {
-            self.ab_int(
+            self.lv_int(
                 caster,
-                &SKYWRATH_MAGE_CONCUSSIVE_SHOT,
-                "launch_radius",
+                &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.launch_radius,
                 level,
             )
         };
@@ -162,19 +154,17 @@ impl World {
         else {
             return true;
         };
-        let speed = self.ab_int(caster, &SKYWRATH_MAGE_CONCUSSIVE_SHOT, "speed", level);
-        let damage = self.ab_int(caster, &SKYWRATH_MAGE_CONCUSSIVE_SHOT, "damage", level);
-        let slow_r = self.ab_int(caster, &SKYWRATH_MAGE_CONCUSSIVE_SHOT, "slow_radius", level);
-        let slow_pct = self.ab_int(
+        let speed = self.lv_int(caster, &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.speed, level);
+        let damage = self.lv_int(caster, &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.damage, level);
+        let slow_r = self.lv_int(caster, &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.slow_radius, level);
+        let slow_pct = self.lv_int(
             caster,
-            &SKYWRATH_MAGE_CONCUSSIVE_SHOT,
-            "movement_speed_pct",
+            &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.movement_speed_pct,
             level,
         );
-        let slow_ticks = self.ab_ticks(
+        let slow_ticks = self.lv_ticks(
             caster,
-            &SKYWRATH_MAGE_CONCUSSIVE_SHOT,
-            "slow_duration",
+            &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.slow_duration,
             level,
         );
         let slow_mod = Some(ModifierKind::StatMod {
@@ -207,10 +197,9 @@ impl World {
         if self.has_scepter(caster)
             && let Some(p_pos) = self.pos(primary)
         {
-            let scepter_r = self.ab_int(
+            let scepter_r = self.lv_int(
                 caster,
-                &SKYWRATH_MAGE_CONCUSSIVE_SHOT,
-                "scepter_radius",
+                &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.scepter_radius,
                 level,
             );
             let second = self
@@ -248,18 +237,18 @@ impl World {
         let Some(side) = self.team.get(owner).copied() else {
             return;
         };
-        let (data, radius) = match ability {
+        let (vision_duration, radius) = match ability {
             AbilityId::ARCANE_BOLT => (
-                &SKYWRATH_MAGE_ARCANE_BOLT,
-                self.ab_int(owner, &SKYWRATH_MAGE_ARCANE_BOLT, "bolt_vision", 0),
+                &SKYWRATH_MAGE_ARCANE_BOLT_V.vision_duration,
+                self.lv_int(owner, &SKYWRATH_MAGE_ARCANE_BOLT_V.bolt_vision, 0),
             ),
             AbilityId::CONCUSSIVE_SHOT => (
-                &SKYWRATH_MAGE_CONCUSSIVE_SHOT,
-                self.ab_aoe(owner, &SKYWRATH_MAGE_CONCUSSIVE_SHOT, "shot_vision", 0),
+                &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.vision_duration,
+                self.lv_aoe(owner, &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.shot_vision, 0),
             ),
             _ => return,
         };
-        let ticks = self.ab_ticks(owner, data, "vision_duration", 0);
+        let ticks = self.lv_ticks(owner, vision_duration, 0);
         if radius > 0 && ticks > 0 {
             self.add_fow_viewer(side, at, radius, ticks);
         }
@@ -278,9 +267,8 @@ impl World {
         else {
             return false;
         };
-        let resist_debuff =
-            self.ab_int(caster, &SKYWRATH_MAGE_ANCIENT_SEAL, "resist_debuff", level);
-        let duration = self.ab_ticks(caster, &SKYWRATH_MAGE_ANCIENT_SEAL, "seal_duration", level);
+        let resist_debuff = self.lv_int(caster, &SKYWRATH_MAGE_ANCIENT_SEAL_V.resist_debuff, level);
+        let duration = self.lv_ticks(caster, &SKYWRATH_MAGE_ANCIENT_SEAL_V.seal_duration, level);
         let seal = ModifierKind::StatMod {
             effect: EffectId::ANCIENT_SEAL,
             dispel: Dispel::Basic,
@@ -302,7 +290,7 @@ impl World {
 
         if self.has_scepter(caster) {
             let scepter_r =
-                self.ab_int(caster, &SKYWRATH_MAGE_ANCIENT_SEAL, "scepter_radius", level);
+                self.lv_int(caster, &SKYWRATH_MAGE_ANCIENT_SEAL_V.scepter_radius, level);
             for extra in self.skywrath_secondary_targets(
                 caster,
                 uc.to,
@@ -345,15 +333,11 @@ impl World {
                 continue;
             }
             let barrier_add = self
-                .ab_val(by, &SKYWRATH_MAGE_SHIELD_OF_THE_SCION, "damage_barrier", 0)
+                .lv(by, &SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V.damage_barrier, 0)
                 .0
                 / 1000;
-            let barrier_ticks = self.ab_ticks(
-                by,
-                &SKYWRATH_MAGE_SHIELD_OF_THE_SCION,
-                "barrier_duration",
-                0,
-            );
+            let barrier_ticks =
+                self.lv_ticks(by, &SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V.barrier_duration, 0);
             let prev_barrier = self
                 .modifiers
                 .get(by)
@@ -381,14 +365,13 @@ impl World {
                 Some(barrier_ticks),
             );
 
-            let bonus_int = self.ab_int(
+            let bonus_int = self.lv_int(
                 by,
-                &SKYWRATH_MAGE_SHIELD_OF_THE_SCION,
-                "bonus_intelligence",
+                &SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V.bonus_intelligence,
                 0,
             );
             let stack_ticks =
-                self.ab_ticks(by, &SKYWRATH_MAGE_SHIELD_OF_THE_SCION, "stack_duration", 0);
+                self.lv_ticks(by, &SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V.stack_duration, 0);
             self.add_modifier_stacks(
                 by,
                 Some(by),
@@ -419,17 +402,12 @@ impl World {
         else {
             return false;
         };
-        let radius = self.ab_int(caster, &SKYWRATH_MAGE_MYSTIC_FLARE, "radius", level);
-        let duration = self.ab_ticks(caster, &SKYWRATH_MAGE_MYSTIC_FLARE, "duration", level);
+        let radius = self.lv_int(caster, &SKYWRATH_MAGE_MYSTIC_FLARE_V.radius, level);
+        let duration = self.lv_ticks(caster, &SKYWRATH_MAGE_MYSTIC_FLARE_V.duration, level);
         let interval = self
-            .ab_ticks(
-                caster,
-                &SKYWRATH_MAGE_MYSTIC_FLARE,
-                "damage_interval",
-                level,
-            )
+            .lv_ticks(caster, &SKYWRATH_MAGE_MYSTIC_FLARE_V.damage_interval, level)
             .max(1) as u16;
-        let total_damage = self.ab_int(caster, &SKYWRATH_MAGE_MYSTIC_FLARE, "damage", level);
+        let total_damage = self.lv_int(caster, &SKYWRATH_MAGE_MYSTIC_FLARE_V.damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let make_zone = |center: Vec2| GroundZone {
             owner: caster,
@@ -456,7 +434,7 @@ impl World {
 
         if self.has_scepter(caster) {
             let scepter_r =
-                self.ab_int(caster, &SKYWRATH_MAGE_MYSTIC_FLARE, "scepter_radius", level);
+                self.lv_int(caster, &SKYWRATH_MAGE_MYSTIC_FLARE_V.scepter_radius, level);
             let primary_r = self.widened_of(caster, radius);
             let candidates =
                 self.skywrath_secondary_targets(caster, aim, scepter_r, None, false, false, 8);

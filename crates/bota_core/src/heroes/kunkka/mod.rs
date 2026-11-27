@@ -5,6 +5,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::CastRange;
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, TargetFilter, UnitDef,
@@ -38,7 +39,8 @@ pub const TIDEBRINGER: AbilityDef =
 pub const X_MARKS_THE_SPOT: AbilityDef =
     ability_from_data(AbilityId::X_MARKS_THE_SPOT, &data::KUNKKA_X_MARKS_THE_SPOT)
         .with_targets(TargetFilter::of(&[UnitKind::Hero], true))
-        .with_block(BlockTiming::Cast);
+        .with_block(BlockTiming::Cast)
+        .with_cast_range(CastRange::Levels(data::KUNKKA_X_MARKS_THE_SPOT.cast_range));
 
 pub const ADMIRALS_RUM: AbilityDef =
     ability_from_data(AbilityId::ADMIRALS_RUM, &data::KUNKKA_ADMIRALS_RUM).with_hidden(false);

@@ -12,6 +12,7 @@ use super::numbers::{
     BERSERKERS_CALL_MANA, BERSERKERS_CALL_RADIUS, CULLING_BLADE_CAST_POINT_MS,
     CULLING_BLADE_COOLDOWN, CULLING_BLADE_MANA, CULLING_BLADE_RANGE, ONE_MAN_ARMY_LINGER_TICKS,
 };
+use crate::CastRange;
 use crate::ability::BARE_ABILITY;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
@@ -134,7 +135,10 @@ pub const BATTLE_HUNGER: AbilityDef = AbilityDef {
     block: BlockTiming::Cast,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
     ..BARE_ABILITY
-};
+}
+.with_cast_range(CastRange::EddaLevels(
+    super::data::AXE_BATTLE_HUNGER.cast_range,
+));
 
 pub const COUNTER_HELIX: AbilityDef = AbilityDef {
     id: AbilityId::COUNTER_HELIX,

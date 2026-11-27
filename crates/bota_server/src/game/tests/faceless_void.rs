@@ -8,6 +8,7 @@ use bota_proto::{
 
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard};
 use crate::game::{Entity, UnitOrder, World};
+use bota_core::heroes::faceless_void::data::FACELESS_VOID_TIME_DILATION_V;
 
 fn set_fv_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r_lvl: u8) {
     let skills: Vec<u8> = f
@@ -475,9 +476,9 @@ fn dilation_on(world: &World, unit: Entity) -> (i32, u32) {
 #[test]
 fn time_dilation_uses_742a_damage_and_live_cooldowns_and_pauses_in_chronosphere() {
     let mut f = HeroTestFixture::new(HeroId::FACELESS_VOID, 300);
-    let data = &bota_core::heroes::faceless_void::data::FACELESS_VOID_TIME_DILATION;
+    let data = &FACELESS_VOID_TIME_DILATION_V;
     assert_eq!(
-        [0, 1, 2, 3].map(|level| f.world.ab_int(f.hero, data, "damage_per_stack", level)),
+        [0, 1, 2, 3].map(|level| f.world.lv_int(f.hero, &data.damage_per_stack, level)),
         [9, 10, 11, 12],
     );
 

@@ -5,10 +5,6 @@
 //! - R — Juxtapose (`phantom_lancer_juxtapose`, Shard invisibility active)
 //! - Innate — Illusory Armaments (`phantom_lancer_illusory_armaments`)
 
-use bota_core::heroes::phantom_lancer::data::{
-    PHANTOM_LANCER_DOPPELWALK, PHANTOM_LANCER_ILLUSORY_ARMAMENTS, PHANTOM_LANCER_JUXTAPOSE,
-    PHANTOM_LANCER_PHANTOM_EDGE, PHANTOM_LANCER_SPIRIT_LANCE,
-};
 use bota_core::{
     Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, isqrt64,
     point_ahead, rules as r,
@@ -21,6 +17,10 @@ use bota_proto::{
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{Dispel, DispelPower, Modifier, Purpose, RemovalReason, UnitOrder, World};
+use bota_core::heroes::phantom_lancer::data::{
+    PHANTOM_LANCER_DOPPELWALK_V, PHANTOM_LANCER_ILLUSORY_ARMAMENTS_V, PHANTOM_LANCER_JUXTAPOSE_V,
+    PHANTOM_LANCER_PHANTOM_EDGE_V, PHANTOM_LANCER_SPIRIT_LANCE_V,
+};
 
 /// Maximum duration of Phantom Rush speed/evasion boost (5.0s = 150 ticks, per 7.42 replays).
 const PHANTOM_RUSH_BOOST_TICKS: u32 = 5 * r::TICKS_PER_SECOND;
@@ -111,10 +111,10 @@ impl World {
         let Some(stats) = self.stats.get(source) else {
             return;
         };
-        let data = &PHANTOM_LANCER_ILLUSORY_ARMAMENTS;
-        let percent = self.ab_int(source, data, "outgoing_floor", 0);
+        let data = &PHANTOM_LANCER_ILLUSORY_ARMAMENTS_V;
+        let percent = self.lv_int(source, &data.outgoing_floor, 0);
         let floor = (i64::from(stats.damage) * i64::from(percent) / 100) as i32;
-        let duration = self.ab_ticks(source, data, "duration", 0);
+        let duration = self.lv_ticks(source, &data.duration, 0);
         self.put_modifier(
             illusion,
             Modifier {
@@ -146,18 +146,33 @@ impl World {
         if !self.alive(owner) {
             return None;
         }
-        let d = &PHANTOM_LANCER_JUXTAPOSE;
-        let max_ill = self.ab_int(owner, d, "max_illusions", level).max(1) as usize;
+        let max_ill = self
+            .lv_int(owner, &PHANTOM_LANCER_JUXTAPOSE_V.max_illusions, level)
+            .max(1) as usize;
         self.cap_owned_illusions(owner, Ab::JUXTAPOSE, max_ill);
 
-        let dur_key = if from_illusion {
-            "illusion_from_illusion_duration"
+        let duration = if from_illusion {
+            &PHANTOM_LANCER_JUXTAPOSE_V.illusion_from_illusion_duration
         } else {
-            "illusion_duration"
+            &PHANTOM_LANCER_JUXTAPOSE_V.illusion_duration
         };
-        let dur = self.ab_ticks(owner, d, dur_key, level).max(1);
-        let dealt_bp = (100 + self.ab_int(owner, d, "illusion_damage_out_pct", level)).max(0) * 100;
-        let taken_bp = (100 + self.ab_int(owner, d, "illusion_damage_in_pct", level)).max(0) * 100;
+        let dur = self.lv_ticks(owner, duration, level).max(1);
+        let dealt_bp = (100
+            + self.lv_int(
+                owner,
+                &PHANTOM_LANCER_JUXTAPOSE_V.illusion_damage_out_pct,
+                level,
+            ))
+        .max(0)
+            * 100;
+        let taken_bp = (100
+            + self.lv_int(
+                owner,
+                &PHANTOM_LANCER_JUXTAPOSE_V.illusion_damage_in_pct,
+                level,
+            ))
+        .max(0)
+            * 100;
         let facing = self
             .transform
             .get(owner)
@@ -198,11 +213,11 @@ impl World {
         else {
             return false;
         };
-        let d = &PHANTOM_LANCER_SPIRIT_LANCE;
-        let dmg = self.ab_int(caster, d, "lance_damage", lvl);
-        let speed = self.ab_int(caster, d, "lance_speed", lvl).max(1);
-        let slow_pct = self.ab_int(caster, d, "movement_speed_pct", lvl);
-        let slow_dur = self.ab_ticks(caster, d, "duration", lvl);
+        let d = &PHANTOM_LANCER_SPIRIT_LANCE_V;
+        let dmg = self.lv_int(caster, &d.lance_damage, lvl);
+        let speed = self.lv_int(caster, &d.lance_speed, lvl).max(1);
+        let slow_pct = self.lv_int(caster, &d.movement_speed_pct, lvl);
+        let slow_dur = self.lv_ticks(caster, &d.duration, lvl);
         let slow_mod = Mk::StatMod {
             effect: Ef::SPIRIT_LANCE_SLOW,
             dispel: CoreDispel::Basic,
@@ -248,12 +263,12 @@ impl World {
         base_dmg: i32,
         speed: i32,
     ) {
-        let d = &PHANTOM_LANCER_SPIRIT_LANCE;
-        let ill_pct = self.ab_int(caster, d, "illusion_lance_damage_pct", lvl);
+        let d = &PHANTOM_LANCER_SPIRIT_LANCE_V;
+        let ill_pct = self.lv_int(caster, &d.illusion_lance_damage_pct, lvl);
         if ill_pct <= 0 || self.item_wave_c.reflecting {
             return;
         }
-        let fake_dist = r::units(self.ab_int(caster, d, "fake_lance_distance", lvl));
+        let fake_dist = r::units(self.lv_int(caster, &d.fake_lance_distance, lvl));
         let illusions: Vec<Entity> = self
             .owned_illusions(caster)
             .filter(|&unit| {
@@ -288,16 +303,13 @@ impl World {
     }
 
     fn spirit_lance_summon(&self, caster: Entity, level: usize) -> crate::game::SpiritLanceSummon {
-        let data = &PHANTOM_LANCER_SPIRIT_LANCE;
+        let data = &PHANTOM_LANCER_SPIRIT_LANCE_V;
         crate::game::SpiritLanceSummon {
             level: level as u8 + 1,
-            duration: self
-                .ab_ticks(caster, data, "illusion_duration", level)
-                .max(1),
-            dealt_bp: (100 + self.ab_int(caster, data, "illusion_damage_out_pct", level)).max(0)
+            duration: self.lv_ticks(caster, &data.illusion_duration, level).max(1),
+            dealt_bp: (100 + self.lv_int(caster, &data.illusion_damage_out_pct, level)).max(0)
                 * 100,
-            taken_bp: (100 + self.ab_int(caster, data, "illusion_damage_in_pct", level)).max(0)
-                * 100,
+            taken_bp: (100 + self.lv_int(caster, &data.illusion_damage_in_pct, level)).max(0) * 100,
         }
     }
 
@@ -354,11 +366,11 @@ impl World {
         else {
             return false;
         };
-        let d = &PHANTOM_LANCER_DOPPELWALK;
-        let search_r = self.ab_int(caster, d, "search_radius", lvl);
-        let target_aoe = self.widened_of(caster, self.ab_int(caster, d, "target_aoe", lvl));
-        let delay = self.ab_ticks(caster, d, "delay", lvl).max(1);
-        let ext_dur = self.ab_ticks(caster, d, "illusion_extended_duration", lvl);
+        let d = &PHANTOM_LANCER_DOPPELWALK_V;
+        let search_r = self.lv_int(caster, &d.search_radius, lvl);
+        let target_aoe = self.widened_of(caster, self.lv_int(caster, &d.target_aoe, lvl));
+        let delay = self.lv_ticks(caster, &d.delay, lvl).max(1);
+        let ext_dur = self.lv_ticks(caster, &d.illusion_extended_duration, lvl);
 
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         self.disjoint(caster);
@@ -490,16 +502,15 @@ impl World {
         lvl: usize,
         units: &mut Vec<Entity>,
     ) {
-        let d = &PHANTOM_LANCER_DOPPELWALK;
-        let dur = self.ab_ticks(caster, d, "illusion_duration", lvl).max(1);
+        let d = &PHANTOM_LANCER_DOPPELWALK_V;
+        let dur = self.lv_ticks(caster, &d.illusion_duration, lvl).max(1);
         let facing = self
             .transform
             .get(caster)
             .map_or(Angle::default(), |t| t.facing);
         let ill1_dealt =
-            (100 + self.ab_int(caster, d, "illusion_1_damage_out_pct", lvl)).max(0) * 100;
-        let ill1_taken =
-            (100 + self.ab_int(caster, d, "illusion_1_damage_in_pct", lvl)).max(0) * 100;
+            (100 + self.lv_int(caster, &d.illusion_1_damage_out_pct, lvl)).max(0) * 100;
+        let ill1_taken = (100 + self.lv_int(caster, &d.illusion_1_damage_in_pct, lvl)).max(0) * 100;
         if let Some(i1) = self.spawn_illusion(IllusionSpec {
             owner: caster,
             template_unit: caster,
@@ -515,11 +526,10 @@ impl World {
         }) {
             units.push(i1);
         }
-        let ill2_count = self.ab_int(caster, d, "illusion_2_amount", lvl).max(0) as usize;
+        let ill2_count = self.lv_int(caster, &d.illusion_2_amount, lvl).max(0) as usize;
         let ill2_dealt =
-            (100 + self.ab_int(caster, d, "illusion_2_damage_out_pct", lvl)).max(0) * 100;
-        let ill2_taken =
-            (100 + self.ab_int(caster, d, "illusion_2_damage_in_pct", lvl)).max(0) * 100;
+            (100 + self.lv_int(caster, &d.illusion_2_damage_out_pct, lvl)).max(0) * 100;
+        let ill2_taken = (100 + self.lv_int(caster, &d.illusion_2_damage_in_pct, lvl)).max(0) * 100;
         for _ in 0..ill2_count {
             if let Some(i2) = self.spawn_illusion(IllusionSpec {
                 owner: caster,
@@ -598,9 +608,9 @@ impl World {
         let Some(pos) = self.pos(caster) else {
             return false;
         };
-        let d = &PHANTOM_LANCER_JUXTAPOSE;
-        let invis_dur = self.ab_ticks(caster, d, "invis_duration", lvl);
-        let invis_ms = self.ab_int(caster, d, "invis_movespeed", lvl);
+        let d = &PHANTOM_LANCER_JUXTAPOSE_V;
+        let invis_dur = self.lv_ticks(caster, &d.invis_duration, lvl);
+        let invis_ms = self.lv_int(caster, &d.invis_movespeed, lvl);
         if invis_dur == 0 {
             return false;
         }
@@ -638,11 +648,11 @@ impl World {
             return;
         }
         let idx = usize::from(jux_lvl - 1);
-        let d = &PHANTOM_LANCER_JUXTAPOSE;
+        let d = &PHANTOM_LANCER_JUXTAPOSE_V;
         let chance = if is_ill {
-            self.ab_int(owner, d, "illusion_proc_chance_pct", idx)
+            self.lv_int(owner, &d.illusion_proc_chance_pct, idx)
         } else {
-            self.ab_int(owner, d, "proc_chance_pct", idx)
+            self.lv_int(owner, &d.proc_chance_pct, idx)
         };
         if chance > 0
             && (self.rng.global(Purpose::HitOrder).below(100) as i32) < chance
@@ -741,10 +751,10 @@ impl World {
         spawns: &mut Vec<(Entity, Vec2, Entity)>,
     ) {
         let from = std::mem::replace(&mut tracker.last_pos, pos);
-        let data = &PHANTOM_LANCER_PHANTOM_EDGE;
+        let data = &PHANTOM_LANCER_PHANTOM_EDGE_V;
         let (owner, level) = (tracker.owner, tracker.level);
-        let travel = self.ab_int(owner, data, "illusion_spawn_travel_distance", level);
-        let radius = self.ab_int(owner, data, "illusion_spawn_radius", level);
+        let travel = self.lv_int(owner, &data.illusion_spawn_travel_distance, level);
+        let radius = self.lv_int(owner, &data.illusion_spawn_radius, level);
         if travel > 0 {
             let step = isqrt64(pos.distance_squared(from).max(0));
             let threshold = i64::from(r::units(travel).raw);
@@ -831,12 +841,12 @@ impl World {
         }
         let owner = self.pl_owner(u);
         let lvl = usize::from(slot.level - 1);
-        let d = &PHANTOM_LANCER_PHANTOM_EDGE;
+        let d = &PHANTOM_LANCER_PHANTOM_EDGE_V;
         let (Some(u_pos), Some(t_pos)) = (self.pos(u), self.pos(target)) else {
             return;
         };
-        let min_d = r::units(self.ab_int(owner, d, "min_distance", lvl));
-        let max_d = r::units(self.ab_int(owner, d, "max_distance", lvl));
+        let min_d = r::units(self.lv_int(owner, &d.min_distance, lvl));
+        let max_d = r::units(self.lv_int(owner, &d.max_distance, lvl));
         if u_pos.within(t_pos, min_d) || !u_pos.within(t_pos, max_d) {
             return;
         }
@@ -858,14 +868,14 @@ impl World {
         {
             s.cooldown = cd;
         }
-        let d = &PHANTOM_LANCER_PHANTOM_EDGE;
+        let d = &PHANTOM_LANCER_PHANTOM_EDGE_V;
         let boost = Mk::StatMod {
             effect: Ef::PHANTOM_RUSH_BOOST,
             dispel: CoreDispel::Basic,
             stackable: false,
             delta: StatDelta {
-                agi_delta: self.ab_int(owner, d, "bonus_agility", lvl) as i16,
-                evasion_pct: self.ab_int(owner, d, "evasion", lvl) as i16,
+                agi_delta: self.lv_int(owner, &d.bonus_agility, lvl) as i16,
+                evasion_pct: self.lv_int(owner, &d.evasion, lvl) as i16,
                 ..StatDelta::ZERO
             },
             flags: ModFlags::PHASED,
@@ -873,7 +883,7 @@ impl World {
         self.put_modifier(
             u,
             Modifier {
-                cached_radius: Some(self.ab_int(owner, d, "bonus_speed", lvl)),
+                cached_radius: Some(self.lv_int(owner, &d.bonus_speed, lvl)),
                 ..Modifier::new(
                     boost,
                     Some(owner),

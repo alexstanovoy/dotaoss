@@ -1,9 +1,6 @@
 //! Ursa (`npc_dota_hero_ursa`) abilities: Earthshock, Overpower, Fury Swipes,
 //! Maul (innate), and Enrage.
 
-use bota_core::heroes::ursa::data::{
-    URSA_EARTHSHOCK, URSA_ENRAGE, URSA_FURY_SWIPES, URSA_OVERPOWER,
-};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, point_ahead, rules,
 };
@@ -13,6 +10,9 @@ use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{CooldownAdjust, Dispel, DispelPower, Missed, RemovalReason, World};
+use bota_core::heroes::ursa::data::{
+    URSA_EARTHSHOCK_V, URSA_ENRAGE_V, URSA_FURY_SWIPES_V, URSA_OVERPOWER_V,
+};
 
 /// Per-unit Earthshock charge tracker (active only when L25R `+2 Earthshock Charges` is learned).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -50,15 +50,15 @@ impl World {
         }
         let origin = self.pos(caster)?;
         let facing = self.transform.get(caster)?.facing;
-        let max_charges = self.ab_int(caster, &URSA_EARTHSHOCK, "AbilityCharges", lvl);
+        let max_charges = self.lv_int(caster, &URSA_EARTHSHOCK_V.ability_charges, lvl);
         let adjust = if max_charges > 0 {
             let max_c = max_charges.clamp(1, i32::from(u8::MAX)) as u8;
             let raw_restore =
-                self.ab_ticks(caster, &URSA_EARTHSHOCK, "AbilityChargeRestoreTime", lvl);
+                self.lv_ticks(caster, &URSA_EARTHSHOCK_V.ability_charge_restore_time, lvl);
             let restore = self
                 .cooldown_after_rate(caster, raw_restore)
                 .clamp(1, u32::from(u16::MAX)) as u16;
-            let raw_cast_cd = self.ab_ticks(caster, &URSA_EARTHSHOCK, "AbilityCooldown", lvl);
+            let raw_cast_cd = self.lv_ticks(caster, &URSA_EARTHSHOCK_V.ability_cooldown, lvl);
             let cast_cd = self.cooldown_after_rate(caster, raw_cast_cd);
             let slot_cd = self.spend_earthshock_charge(caster, max_c, restore, cast_cd)?;
             CooldownAdjust::Set(slot_cd)
@@ -66,10 +66,10 @@ impl World {
             CooldownAdjust::None
         };
         let hop_dist = self
-            .ab_int(caster, &URSA_EARTHSHOCK, "hop_distance", lvl)
+            .lv_int(caster, &URSA_EARTHSHOCK_V.hop_distance, lvl)
             .clamp(0, i32::from(u16::MAX)) as u16;
         let hop_ticks = self
-            .ab_ticks(caster, &URSA_EARTHSHOCK, "hop_duration", lvl)
+            .lv_ticks(caster, &URSA_EARTHSHOCK_V.hop_duration, lvl)
             .clamp(1, u32::from(u8::MAX)) as u8;
         let ahead = point_ahead(origin, facing, rules::units(1000));
         let (dir_x_milli, dir_y_milli, _) = unit_dir_milli(origin, ahead, facing);
@@ -130,10 +130,9 @@ impl World {
     pub(crate) fn refresh_earthshock_charges(&mut self, unit: Entity) {
         let es_lvl = self.carried_level(unit, Ab::EARTHSHOCK);
         let max_c = if es_lvl > 0 {
-            self.ab_int(
+            self.lv_int(
                 unit,
-                &URSA_EARTHSHOCK,
-                "AbilityCharges",
+                &URSA_EARTHSHOCK_V.ability_charges,
                 usize::from(es_lvl - 1),
             )
             .clamp(0, i32::from(u8::MAX)) as u8
@@ -152,11 +151,11 @@ impl World {
         let Some(origin) = self.pos(caster).filter(|_| self.alive(caster)) else {
             return;
         };
-        let radius = self.ab_int(caster, &URSA_EARTHSHOCK, "shock_radius", lvl);
-        let damage = self.ab_int(caster, &URSA_EARTHSHOCK, "AbilityDamage", lvl);
-        let slow_pct = self.ab_int(caster, &URSA_EARTHSHOCK, "movement_slow", lvl);
-        let slow_ticks = self.ab_ticks(caster, &URSA_EARTHSHOCK, "AbilityDuration", lvl);
-        let shard_swipes = self.ab_int(caster, &URSA_EARTHSHOCK, "fury_swipe_stacks_on_hit", lvl);
+        let radius = self.lv_int(caster, &URSA_EARTHSHOCK_V.shock_radius, lvl);
+        let damage = self.lv_int(caster, &URSA_EARTHSHOCK_V.ability_damage, lvl);
+        let slow_pct = self.lv_int(caster, &URSA_EARTHSHOCK_V.movement_slow, lvl);
+        let slow_ticks = self.lv_ticks(caster, &URSA_EARTHSHOCK_V.ability_duration, lvl);
+        let shard_swipes = self.lv_int(caster, &URSA_EARTHSHOCK_V.fury_swipe_stacks_on_hit, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let slow_mod = Mk::StatMod {
             effect: Ef::EARTHSHOCK_SLOW,
@@ -200,9 +199,9 @@ impl World {
             return false;
         }
         let max_attacks = self
-            .ab_int(caster, &URSA_OVERPOWER, "max_attacks", lvl)
+            .lv_int(caster, &URSA_OVERPOWER_V.max_attacks, lvl)
             .clamp(1, i32::from(u16::MAX)) as u16;
-        let dur = self.ab_ticks(caster, &URSA_OVERPOWER, "AbilityDuration", lvl);
+        let dur = self.lv_ticks(caster, &URSA_OVERPOWER_V.ability_duration, lvl);
         self.apply_ability_mod(
             caster,
             Mk::Stacks {
@@ -284,10 +283,9 @@ impl World {
         if effective == 0 {
             return 0;
         }
-        let per_stack = self.ab_int(
+        let per_stack = self.lv_int(
             attacker,
-            &URSA_FURY_SWIPES,
-            "damage_per_stack",
+            &URSA_FURY_SWIPES_V.damage_per_stack,
             usize::from(fs_level - 1),
         );
         (i64::from(effective) * i64::from(per_stack)).clamp(0, i64::from(i32::MAX)) as i32
@@ -308,9 +306,9 @@ impl World {
         }
         let lvl = usize::from(fs_level - 1);
         let dur = if self.kind.get(target) == Some(&UnitKind::Roshan) {
-            self.ab_ticks(caster, &URSA_FURY_SWIPES, "bonus_reset_time_roshan", lvl)
+            self.lv_ticks(caster, &URSA_FURY_SWIPES_V.bonus_reset_time_roshan, lvl)
         } else {
-            self.ab_ticks(caster, &URSA_FURY_SWIPES, "bonus_reset_time", lvl)
+            self.lv_ticks(caster, &URSA_FURY_SWIPES_V.bonus_reset_time, lvl)
         };
         let prev = self
             .modifiers
@@ -365,9 +363,9 @@ impl World {
             return false;
         }
         self.dispel(caster, Dispel::Debuffs, DispelPower::Strong);
-        let dmg_red = self.ab_int(caster, &URSA_ENRAGE, "damage_reduction", lvl);
-        let status_res = self.ab_int(caster, &URSA_ENRAGE, "status_resistance", lvl);
-        let dur = self.ab_ticks(caster, &URSA_ENRAGE, "duration", lvl);
+        let dmg_red = self.lv_int(caster, &URSA_ENRAGE_V.damage_reduction, lvl);
+        let status_res = self.lv_int(caster, &URSA_ENRAGE_V.status_resistance, lvl);
+        let dur = self.lv_ticks(caster, &URSA_ENRAGE_V.duration, lvl);
         self.apply_ability_mod(
             caster,
             Mk::StatMod {
@@ -483,10 +481,9 @@ impl World {
             }
             let es_lvl = self.carried_level(unit, Ab::EARTHSHOCK);
             let max_c = if es_lvl > 0 {
-                self.ab_int(
+                self.lv_int(
                     unit,
-                    &URSA_EARTHSHOCK,
-                    "AbilityCharges",
+                    &URSA_EARTHSHOCK_V.ability_charges,
                     usize::from(es_lvl - 1),
                 )
                 .clamp(0, i32::from(u8::MAX)) as u8
@@ -497,10 +494,9 @@ impl World {
                 self.earthshock_charges.0.swap_remove(idx);
                 continue;
             }
-            let raw_restore = self.ab_ticks(
+            let raw_restore = self.lv_ticks(
                 unit,
-                &URSA_EARTHSHOCK,
-                "AbilityChargeRestoreTime",
+                &URSA_EARTHSHOCK_V.ability_charge_restore_time,
                 usize::from(es_lvl - 1),
             );
             let restore = self

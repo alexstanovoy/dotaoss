@@ -4,6 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 
+use crate::CastRange;
 use crate::effect::{buff, dispellable_debuff, fleeting};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data,
@@ -14,7 +15,10 @@ pub const SKYWRATH_MAGE: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_SKYW
 
 pub const ARCANE_BOLT: AbilityDef =
     ability_from_data(AbilityId::ARCANE_BOLT, &data::SKYWRATH_MAGE_ARCANE_BOLT)
-        .with_block(BlockTiming::Impact);
+        .with_block(BlockTiming::Impact)
+        .with_cast_range(CastRange::Value(
+            &data::SKYWRATH_MAGE_ARCANE_BOLT_V.ability_cast_range,
+        ));
 
 pub const CONCUSSIVE_SHOT: AbilityDef = ability_from_data(
     AbilityId::CONCUSSIVE_SHOT,
@@ -23,7 +27,10 @@ pub const CONCUSSIVE_SHOT: AbilityDef = ability_from_data(
 
 pub const ANCIENT_SEAL: AbilityDef =
     ability_from_data(AbilityId::ANCIENT_SEAL, &data::SKYWRATH_MAGE_ANCIENT_SEAL)
-        .with_block(BlockTiming::Cast);
+        .with_block(BlockTiming::Cast)
+        .with_cast_range(CastRange::EddaLevels(
+            data::SKYWRATH_MAGE_ANCIENT_SEAL.cast_range,
+        ));
 
 pub const SHIELD_OF_THE_SCION: AbilityDef = ability_from_data(
     AbilityId::SHIELD_OF_THE_SCION,
