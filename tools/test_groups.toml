@@ -237,6 +237,7 @@ groups = ["game_combat", "game_lanes", "game_neutrals", "game_match"]
 [[route]]
 paths = [
     "crates/bota_server/src/game/systems/gear.rs",
+    "crates/bota_server/src/game/systems/gear_clock.rs",
     "crates/bota_server/src/game/components/items.rs",
     "crates/bota_server/src/game/systems/regen.rs",
 ]

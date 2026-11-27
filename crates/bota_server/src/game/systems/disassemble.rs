@@ -7,21 +7,26 @@
 use bota_core::{fountain_pos, item_def};
 use bota_proto::{ItemId, RejectReason, SlotId};
 
-use crate::game::{BAG_SLOTS, Entity, Inventory, ItemStack, Seat, World, in_stash};
-
-/// A slot's number in the bag it belongs to: the stash numbers its own from
-/// zero.
-fn local(at: usize) -> usize {
-    if in_stash(at) { at - BAG_SLOTS } else { at }
-}
+use crate::game::{Entity, ItemStack, Seat, World, in_stash};
 
 impl World {
-    /// The bag a slot belongs to, as [`World::stack_at`] reads it.
-    fn bag_in(&mut self, seat: usize, unit: Entity, at: usize) -> Option<&mut Inventory> {
-        if in_stash(at) {
-            return Some(&mut self.seats[seat].stash);
+    fn owned_recipe_stack(
+        &self,
+        unit: Entity,
+        seat: &Seat,
+        at: usize,
+    ) -> Result<ItemStack, RejectReason> {
+        if at == bota_proto::NEUTRAL_SLOT {
+            return Err(RejectReason::ItemRestricted);
         }
-        self.inventory.get_mut(unit)
+        let stack = self.stack_at(unit, seat, at);
+        bota_core::owned_item(
+            at,
+            self.copied_inventory(unit),
+            stack.map(Into::into),
+            seat.slot,
+        )?;
+        stack.ok_or(RejectReason::EmptySlot)
     }
 
     /// Why a seat may not take apart what one of its slots holds, or nothing
@@ -33,19 +38,10 @@ impl World {
         seat: &Seat,
         at: usize,
     ) -> Result<(), RejectReason> {
-        if at == bota_proto::NEUTRAL_SLOT {
-            return Err(RejectReason::ItemRestricted);
-        }
-        let held = bota_core::owned_item(
-            at,
-            self.copied_inventory(unit),
-            self.stack_at(unit, seat, at).map(Into::into),
-            seat.slot,
-        )?;
-        let eligible = self.stack_at(unit, seat, at).is_some_and(|stack| {
-            bota_core::disassembly(held.id, stack.disassemble_until.saturating_sub(self.tick))
-                .is_some()
-        });
+        let stack = self.owned_recipe_stack(unit, seat, at)?;
+        let eligible =
+            bota_core::disassembly(stack.id, stack.disassemble_until.saturating_sub(self.tick))
+                .is_some();
         bota_core::disassembly_refusal(in_stash(at), seat.dead(), self.at_shop(unit), eligible)
     }
 
@@ -57,16 +53,7 @@ impl World {
         seat: &Seat,
         at: usize,
     ) -> Result<(), RejectReason> {
-        if at == bota_proto::NEUTRAL_SLOT {
-            return Err(RejectReason::ItemRestricted);
-        }
-        let held = bota_core::owned_item(
-            at,
-            self.copied_inventory(unit),
-            self.stack_at(unit, seat, at).map(Into::into),
-            seat.slot,
-        )?;
-        bota_core::lock_refusal(held.id)
+        bota_core::lock_refusal(self.owned_recipe_stack(unit, seat, at)?.id)
     }
 
     /// Takes the build in a slot apart into its parts, every one locked. The
@@ -97,10 +84,12 @@ impl World {
                 .max(bota_core::cooldown_after(passive.ticks, rate));
         }
         let mut parts = self.parts_of_build(&built).into_iter();
-        let (Some(first), Some(bag)) = (parts.next(), self.bag_in(seat, unit, at)) else {
+        let (Some(first), Some((bag, local))) =
+            (parts.next(), self.container_for_slot(unit, seat, at))
+        else {
             return false;
         };
-        let Some(held) = bag.slot_mut(local(at)) else {
+        let Some(held) = bag.slot_mut(local) else {
             return false;
         };
         *held = Some(first);
@@ -150,27 +139,12 @@ impl World {
         built: &ItemStack,
     ) -> ItemStack {
         ItemStack {
-            active: true,
             passive_wait: built.passive_wait,
-            level: 1,
-            id,
-            charges,
-            cooldown: 0,
-            mute: 0,
             mode,
-            bought_tick: built.bought_tick,
-            touched: true,
-            owner: built.owner,
-            for_sale: false,
-            free_charges: 0,
-            sentries: 0,
-            sentry_active: false,
             locked: true,
-            disassemble_until: 0,
             life: 0,
-            rune: None,
             backpack: built.backpack,
-            recharge_left: 0,
+            ..ItemStack::granted(id, built.owner, built.bought_tick, charges)
         }
     }
 

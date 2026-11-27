@@ -258,18 +258,16 @@ impl World {
         if !self.courier_reaches_own_stash(seat, courier) {
             return false;
         }
+        let Some(bag) = self.inventory.get_mut(courier) else {
+            return false;
+        };
         let mut moved = false;
-        for at in 0..self.seats[seat].stash.slots.len() {
-            let Some(stack) = self.seats[seat].stash.slots[at] else {
-                continue;
-            };
-            let Some(bag) = self.inventory.get_mut(courier) else {
-                break;
-            };
+        for held in &mut self.seats[seat].stash.slots {
+            let Some(stack) = *held else { continue };
             if !bag.receive(stack) {
                 break;
             }
-            self.seats[seat].stash.slots[at] = None;
+            *held = None;
             moved = true;
         }
         moved

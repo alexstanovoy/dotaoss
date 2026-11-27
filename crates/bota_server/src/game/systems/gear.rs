@@ -3,8 +3,8 @@
 use bota_core::{
     AllyUse, Berth, Carried, CarriedItem, Catalogue, DisassembleRule, ITEMS, ItemDef,
     MAX_COMPONENTS, Mend, ModifierKind, Pool, PurchaseCarrier, PurchaseContext, Spends,
-    clamp_to_map, effect_def, hero_def, item_def, move_towards, place_shop_purchase, purchase_pool,
-    rules, shop_access,
+    clamp_to_map, hero_def, item_def, move_towards, place_shop_purchase, purchase_pool, rules,
+    shop_access,
 };
 use bota_proto::{
     AbilityId, Aim, Attribute, EventKind, Fixed, HeroId, Inflictor, ItemId, RejectReason, SlotId,
@@ -13,7 +13,7 @@ use bota_proto::{
 
 use crate::game::{
     AbilityBook, AbilityState, BAG_SLOTS, Entity, Event, EventVisibility, Inventory, ItemStack,
-    Modifier, Tree, World, in_backpack, in_inventory, in_stash, in_town_portal, wire_id,
+    Modifier, Tree, World, in_backpack, in_stash, in_town_portal, wire_id,
 };
 
 /// Missing parts, their total price and an atomic placement or refusal.
@@ -23,165 +23,118 @@ pub(crate) struct PurchasePlan {
     pub(crate) berths: Result<Vec<Berth>, RejectReason>,
 }
 
-/// The slots held that cover a list of parts, one slot to each part.
 #[derive(Clone, Copy)]
-struct Spent {
-    slots: [usize; MAX_COMPONENTS],
+enum SaleShelf {
+    Stash(usize),
+    Bag(Entity),
+}
+
+/// Slot and quantity for each stack a recipe will consume.
+struct RecipeParts {
+    slots: [(usize, u8); MAX_COMPONENTS],
     len: usize,
 }
 
-impl Spent {
-    fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+impl RecipeParts {
+    fn iter(&self) -> impl Iterator<Item = (usize, u8)> + '_ {
         self.slots[..self.len].iter().copied()
     }
 
-    fn contains(&self, slot: usize) -> bool {
-        self.slots[..self.len].contains(&slot)
+    fn count(&self, slot: usize) -> u8 {
+        self.iter()
+            .find(|&(at, _)| at == slot)
+            .map_or(0, |(_, count)| count)
     }
 
-    fn min(&self) -> Option<usize> {
-        self.iter().min()
+    fn lowest(&self) -> Option<usize> {
+        self.iter().map(|(at, _)| at).min()
     }
 }
 
-/// Which of the slots held cover a list of parts, one slot to each part.
-///
-/// Nothing at all when any part is missing: a build takes every part or none.
-/// A recipe of more parts than [`MAX_COMPONENTS`] builds nothing (the
-/// catalog's build-time checks keep any row from asking for them).
-fn parts_in(held: &[(usize, ItemStack)], parts: &[ItemId]) -> Option<Spent> {
+fn parts_in(
+    held: &[(usize, ItemStack)],
+    parts: &[ItemId],
+    by_charges: bool,
+) -> Option<RecipeParts> {
     if parts.len() > MAX_COMPONENTS {
         return None;
     }
-    let mut spent = Spent {
-        slots: [0; MAX_COMPONENTS],
+    let mut taken = RecipeParts {
+        slots: [(0, 0); MAX_COMPONENTS],
         len: 0,
     };
-    for part in parts {
-        let at = held
-            .iter()
-            .find(|(at, stack)| stack.id == *part && !spent.contains(*at))
-            .map(|(at, _)| *at)?;
-        spent.slots[spent.len] = at;
-        spent.len += 1;
-    }
-    Some(spent)
-}
-
-/// The charges a build takes: a slot, and how many charges of its stack.
-#[derive(Clone, Copy)]
-struct Taken {
-    from: [(usize, u8); MAX_COMPONENTS],
-    len: usize,
-}
-
-impl Taken {
-    fn iter(&self) -> impl Iterator<Item = (usize, u8)> + '_ {
-        self.from[..self.len].iter().copied()
-    }
-}
-
-/// Which charges of the stacks held cover a list of parts, one charge to each
-/// part, taken from the lowest slots first.
-///
-/// Nothing at all when any part is missing: a build takes every part or none.
-fn charges_in(held: &[(usize, ItemStack)], parts: &[ItemId]) -> Option<Taken> {
-    if parts.len() > MAX_COMPONENTS {
-        return None;
-    }
-    let mut taken = Taken {
-        from: [(0, 0); MAX_COMPONENTS],
-        len: 0,
-    };
-    for part in parts {
+    for &part in parts {
         let (at, _) = held.iter().find(|(at, stack)| {
-            let spent = taken
-                .iter()
-                .find(|(slot, _)| slot == at)
-                .map_or(0, |(_, n)| n);
-            stack.id == *part && stack.charges > spent
+            let available = if by_charges { stack.charges } else { 1 };
+            stack.id == part && available > taken.count(*at)
         })?;
-        match taken.from[..taken.len]
+        if let Some((_, count)) = taken.slots[..taken.len]
             .iter_mut()
             .find(|(slot, _)| slot == at)
         {
-            Some((_, spent)) => *spent += 1,
-            None => {
-                taken.from[taken.len] = (*at, 1);
-                taken.len += 1;
-            }
+            *count += 1;
+        } else {
+            taken.slots[taken.len] = (*at, 1);
+            taken.len += 1;
         }
     }
     Some(taken)
 }
 
-/// Builds one charge of `built` out of the charges the pool holds, by the
-/// first of its recipes by charges they cover (Dota's
-/// `ItemRecipeConsumesCharges`; the lotuses and Royale with Cheese). The
-/// charge joins a stack of `built` that has room, or takes the lowest slot
-/// the build emptied, or else the first free slot of the container the
-/// lowest part sat in; with no room anywhere the build waits. A part that
-/// `assemble_once` left out of `held` (somebody else's, for sale, locked
-/// against combining) takes no part. True when it built.
+fn pool_slot<'a>(pool: &'a mut [&mut Inventory], at: usize) -> &'a mut Option<ItemStack> {
+    &mut pool[at / POOL_STRIDE].slots[at % POOL_STRIDE]
+}
+
+fn build_history<'a>(
+    landing: ItemStack,
+    parts: impl Iterator<Item = &'a ItemStack>,
+) -> (crate::game::BackpackHistory, u32) {
+    let (mut backpack, mut bought_tick) = (landing.backpack, landing.bought_tick);
+    for part in parts {
+        backpack.inherit_build(part.backpack);
+        bought_tick = bought_tick.min(part.bought_tick);
+    }
+    (backpack, bought_tick)
+}
+
+/// Charge recipes join a compatible stack, then prefer a freed slot, then
+/// use an empty slot in the first ingredient's bag.
 fn build_by_charges(
     owner: SlotId,
-    tick: u32,
     pool: &mut [&mut Inventory],
     held: &[(usize, ItemStack)],
-    built: ItemId,
     def: &ItemDef,
 ) -> bool {
     for &parts in def.charge_recipes {
-        let Some(taken) = charges_in(held, parts) else {
+        let Some(taken) = parts_in(held, parts, true) else {
             continue;
         };
-        let emptied = |at: usize, count: u8| {
-            held.iter()
-                .any(|(slot, stack)| *slot == at && stack.charges == count)
-        };
-        let joins = held
-            .iter()
-            .find(|(at, stack)| {
-                stack.id == built
-                    && stack.charges < def.stack_limit
-                    && !taken.iter().any(|(slot, _)| slot == *at)
-            })
-            .map(|(at, _)| *at);
-        let freed = taken
-            .iter()
-            .filter(|&(at, count)| emptied(at, count))
-            .map(|(at, _)| at)
-            .min();
-        let lowest = taken
-            .iter()
-            .map(|(at, _)| at)
-            .min()
-            .expect("a build takes a part");
-        let free = || {
-            let bag = &*pool[lowest / POOL_STRIDE];
-            (0..bag.slots.len())
-                .find(|&slot| bag.slots[slot].is_none())
-                .map(|slot| lowest / POOL_STRIDE * POOL_STRIDE + slot)
-        };
-        let Some(landing) = joins.or(freed).or_else(free) else {
-            continue;
-        };
-        let mut backpack = pool[lowest / POOL_STRIDE].slots[lowest % POOL_STRIDE]
-            .expect("a consumed part")
-            .backpack;
-        let min_bought = taken
-            .iter()
-            .filter_map(|(at, _)| pool[at / POOL_STRIDE].slots[at % POOL_STRIDE])
-            .map(|part| part.bought_tick)
-            .min()
-            .unwrap_or(tick);
-        for (at, _) in taken.iter() {
-            if let Some(part) = pool[at / POOL_STRIDE].slots[at % POOL_STRIDE] {
-                backpack.inherit_build(part.backpack);
-            }
-        }
+        let lowest = taken.lowest().expect("a build takes a part");
+        let joins = held.iter().find(|(at, stack)| {
+            stack.id == def.id && stack.charges < def.stack_limit && taken.count(*at) == 0
+        });
+        let freed = held.iter().find(|(at, stack)| {
+            let count = taken.count(*at);
+            count != 0 && stack.charges == count
+        });
+        let bag = lowest / POOL_STRIDE;
+        let landing = joins.or(freed).map(|(at, _)| *at).or_else(|| {
+            pool[bag]
+                .slots
+                .iter()
+                .position(Option::is_none)
+                .map(|at| bag * POOL_STRIDE + at)
+        });
+        let Some(landing) = landing else { continue };
+        let first = pool_slot(pool, lowest).expect("a consumed part");
+        let (backpack, bought_tick) = build_history(
+            first,
+            taken
+                .iter()
+                .filter_map(|(at, _)| pool[at / POOL_STRIDE].slots[at % POOL_STRIDE].as_ref()),
+        );
         for (at, count) in taken.iter() {
-            let cell = &mut pool[at / POOL_STRIDE].slots[at % POOL_STRIDE];
+            let cell = pool_slot(pool, at);
             if let Some(stack) = cell {
                 stack.charges -= count;
                 if stack.charges == 0 {
@@ -189,18 +142,16 @@ fn build_by_charges(
                 }
             }
         }
-        let cell = &mut pool[landing / POOL_STRIDE].slots[landing % POOL_STRIDE];
-        match cell {
-            Some(stack) => {
-                stack.charges += 1;
-                stack.bought_tick = stack.bought_tick.min(min_bought);
-                stack.backpack.inherit(backpack);
-            }
-            None => {
-                let mut stack = ItemStack::granted(built, owner, min_bought, 1);
-                stack.backpack = backpack;
-                *cell = Some(stack);
-            }
+        let cell = pool_slot(pool, landing);
+        if let Some(stack) = cell {
+            stack.charges += 1;
+            stack.bought_tick = stack.bought_tick.min(bought_tick);
+            stack.backpack.inherit(backpack);
+        } else {
+            *cell = Some(ItemStack {
+                backpack,
+                ..ItemStack::granted(def.id, owner, bought_tick, 1)
+            });
         }
         return true;
     }
@@ -257,17 +208,15 @@ fn assemble_once(
         })
         .filter(|(_, stack)| stack.owner == owner && !stack.for_sale && !stack.locked)
         .collect();
-    for (index, def) in ITEMS
-        .iter()
-        .enumerate()
-        .take(usize::from(catalogue.items()))
-    {
-        let Some((spent, mode)) = def
-            .recipes()
-            .filter(|recipe| !recipe.by_charges)
-            .find_map(|recipe| parts_in(&held, recipe.parts).map(|spent| (spent, recipe.mode)))
+    for def in &ITEMS[..usize::from(catalogue.items()).min(ITEMS.len())] {
+        let Some((spent, mode)) =
+            def.recipes()
+                .filter(|recipe| !recipe.by_charges)
+                .find_map(|recipe| {
+                    parts_in(&held, recipe.parts, false).map(|spent| (spent, recipe.mode))
+                })
         else {
-            if build_by_charges(owner, tick, pool, &held, ItemId(index as u16), def) {
+            if build_by_charges(owner, pool, &held, def) {
                 return true;
             }
             continue;
@@ -282,111 +231,89 @@ fn assemble_once(
             {
                 continue;
             }
-            for at in spent.iter() {
-                pool[at / POOL_STRIDE].slots[at % POOL_STRIDE] = None;
+            for (at, _) in spent.iter() {
+                *pool_slot(pool, at) = None;
             }
             return true;
         }
-        let Some(landing) = spent.min() else {
-            continue;
-        };
-        // A build that holds charges takes over whatever its parts held.
-        let cast_charges = held
-            .iter()
-            .filter(|(at, _)| spent.contains(*at))
-            .filter(|(_, stack)| item_def(stack.id).is_some_and(|part| part.cast_charges > 0))
-            .map(|(_, stack)| stack.charges)
-            .sum::<u8>()
-            .max(def.charges)
-            .min(def.cast_charges);
-        let death_charges = held
-            .iter()
-            .filter(|(at, _)| spent.contains(*at))
-            .filter(|(_, stack)| item_def(stack.id).is_some_and(|part| part.death_charge.is_some()))
-            .map(|(_, stack)| stack.charges)
-            .fold(0u8, u8::saturating_add);
-        let mut backpack = held
-            .iter()
-            .find(|(at, _)| *at == landing)
-            .expect("a consumed part lands the build")
-            .1
-            .backpack;
-        for (_, part) in held.iter().filter(|(at, _)| spent.contains(*at)) {
-            backpack.inherit_build(part.backpack);
+        if let Some(landing) = spent.lowest() {
+            let parts = || {
+                held.iter()
+                    .filter(|(at, _)| spent.count(*at) != 0)
+                    .map(|(_, stack)| stack)
+            };
+            let first = pool_slot(pool, landing).expect("a consumed part lands the build");
+            let mut built = recipe_stack(def, owner, tick, fell, first, parts);
+            built.mode = mode;
+            land_recipe(pool, &spent, landing, built);
+            return true;
         }
-        let passive_wait = held
-            .iter()
-            .filter(|(at, _)| spent.contains(*at))
-            .map(|(_, part)| part.passive_wait)
-            .max()
-            .unwrap_or(0);
-        let bought_tick = held
-            .iter()
-            .filter(|(at, _)| spent.contains(*at))
-            .map(|(_, part)| part.bought_tick)
-            .min()
-            .unwrap_or(tick);
-        let built = ItemStack {
-            active: true,
-            passive_wait,
-            level: 1,
-            id: ItemId(index as u16),
-            charges: if def.cast_charges > 0 {
-                cast_charges
-            } else if def.death_charge.is_some() {
-                death_charges
-            } else {
-                def.charges
-            },
-            cooldown: if def.attack_break.is_some() {
-                passive_wait
-            } else {
-                0
-            },
-            mute: 0,
-            mode,
-            bought_tick,
-            touched: true,
-            owner,
-            for_sale: false,
-            free_charges: 0,
-            sentries: 0,
-            sentry_active: false,
-            locked: false,
-            disassemble_until: match def.disassemble {
-                DisassembleRule::Window if fell.is_none_or(|fell| bought_tick >= fell) => {
-                    tick + rules::DISASSEMBLY_WINDOW_TICKS
-                }
-                DisassembleRule::Window | DisassembleRule::Always | DisassembleRule::Never => 0,
-            },
-            life: 0,
-            rune: None,
-            backpack,
-            recharge_left: 0,
-        };
-        let mut empty_landing: Option<usize> = None;
-        for at in spent.iter() {
-            let slot = &mut pool[at / POOL_STRIDE].slots[at % POOL_STRIDE];
-            let keep_stack = slot.as_ref().is_some_and(|st| {
-                item_def(st.id).is_some_and(|p| p.stack_limit > 0) && st.charges > 1
-            });
-            if keep_stack && let Some(st) = slot.as_mut() {
-                st.charges -= 1;
-                st.free_charges = st.free_charges.min(st.charges);
-            } else {
-                *slot = None;
-                empty_landing = Some(empty_landing.map_or(at, |best| best.min(at)));
-            }
-        }
-        let target_slot = if pool[landing / POOL_STRIDE].slots[landing % POOL_STRIDE].is_none() {
-            landing
-        } else {
-            empty_landing.unwrap_or(landing)
-        };
-        pool[target_slot / POOL_STRIDE].slots[target_slot % POOL_STRIDE] = Some(built);
-        return true;
     }
     false
+}
+
+fn recipe_stack<'a, Parts: Iterator<Item = &'a ItemStack>>(
+    def: &ItemDef,
+    owner: SlotId,
+    tick: u32,
+    fell: Option<u32>,
+    first: ItemStack,
+    parts: impl Fn() -> Parts,
+) -> ItemStack {
+    let (backpack, bought_tick) = build_history(first, parts());
+    let passive_wait = parts().map(|part| part.passive_wait).max().unwrap_or(0);
+    let cast_charges = parts()
+        .filter(|stack| item_def(stack.id).is_some_and(|part| part.cast_charges > 0))
+        .map(|stack| stack.charges)
+        .sum::<u8>()
+        .max(def.charges)
+        .min(def.cast_charges);
+    let death_charges = parts()
+        .filter(|stack| item_def(stack.id).is_some_and(|part| part.death_charge.is_some()))
+        .map(|stack| stack.charges)
+        .fold(0u8, u8::saturating_add);
+    let charges = if def.cast_charges > 0 {
+        cast_charges
+    } else if def.death_charge.is_some() {
+        death_charges
+    } else {
+        def.charges
+    };
+    ItemStack {
+        passive_wait,
+        cooldown: if def.attack_break.is_some() {
+            passive_wait
+        } else {
+            0
+        },
+        disassemble_until: match def.disassemble {
+            DisassembleRule::Window if fell.is_none_or(|fell| bought_tick >= fell) => {
+                tick + rules::DISASSEMBLY_WINDOW_TICKS
+            }
+            DisassembleRule::Window | DisassembleRule::Always | DisassembleRule::Never => 0,
+        },
+        life: 0,
+        backpack,
+        ..ItemStack::granted(def.id, owner, bought_tick, charges)
+    }
+}
+
+fn land_recipe(pool: &mut [&mut Inventory], spent: &RecipeParts, landing: usize, built: ItemStack) {
+    let mut empty_landing: Option<usize> = None;
+    for (at, _) in spent.iter() {
+        let slot = pool_slot(pool, at);
+        if let Some(stack) = slot
+            && item_def(stack.id).is_some_and(|part| part.stack_limit > 0)
+            && stack.charges > 1
+        {
+            stack.charges -= 1;
+            stack.free_charges = stack.free_charges.min(stack.charges);
+        } else {
+            *slot = None;
+            empty_landing = Some(empty_landing.map_or(at, |best| best.min(at)));
+        }
+    }
+    *pool_slot(pool, empty_landing.unwrap_or(landing)) = Some(built);
 }
 
 /// The slots a hero of this kind carries, all unlearned.
@@ -515,75 +442,56 @@ pub(crate) fn carried_bonus_for_holder_neutral(
     {
         let raw = *def.carried_at(ranged, n.enchantment.level);
         let scaled = scale_enchantment_carried(raw, art_lvl, ench_lvl);
-        // Merge scaled enchantment stats on top of base carried total.
-        total.attributes += scaled.attributes;
-        total.move_speed = total.move_speed.max(scaled.move_speed);
-        total.flat_move_speed += scaled.flat_move_speed;
-        total.move_speed_pct += scaled.move_speed_pct;
-        total.damage += scaled.damage;
-        total.base_damage_pct += scaled.base_damage_pct;
-        total.attack_speed += scaled.attack_speed;
-        total.armor += scaled.armor;
-        total.hp += scaled.hp;
-        total.hp_pct += scaled.hp_pct;
-        total.mana += scaled.mana;
-        total.mana_pct += scaled.mana_pct;
-        total.hp_regen += scaled.hp_regen;
-        total.mana_regen += scaled.mana_regen;
-        total.evasion = total.evasion.or(scaled.evasion);
-        total.magic_resist_bp =
-            bota_core::resist_both(total.magic_resist_bp, scaled.magic_resist_bp);
-        total.lifesteal_pct += scaled.lifesteal_pct;
-        total.spell_lifesteal_pct += scaled.spell_lifesteal_pct;
-        total.restoration_amp_bp =
-            bota_core::amp_both(total.restoration_amp_bp, scaled.restoration_amp_bp);
-        total.spell_amp_pct += scaled.spell_amp_pct;
-        total.status_resist_bp =
-            bota_core::resist_both(total.status_resist_bp, scaled.status_resist_bp);
-        total.mana_cost_cut_bp =
-            bota_core::resist_both(total.mana_cost_cut_bp, scaled.mana_cost_cut_bp);
-        total.cast_speed_pct += scaled.cast_speed_pct;
-        total.cast_range_bonus += scaled.cast_range_bonus;
-        total.cooldown_cut_bp =
-            bota_core::resist_both(total.cooldown_cut_bp, scaled.cooldown_cut_bp);
-        total.melee_range += scaled.melee_range;
-        total.ranged_range += scaled.ranged_range;
-        total.night_vision += scaled.night_vision;
-        total.max_hp_regen_bp += scaled.max_hp_regen_bp;
-        total.bonus_gpm += scaled.bonus_gpm;
-        total.primary_stat += scaled.primary_stat;
-        total.primary_stat_universal += scaled.primary_stat_universal;
-        total.bonus_potency_pct += scaled.bonus_potency_pct;
-        total.debuff_amp_pct += scaled.debuff_amp_pct;
-        total.attack_magic_damage += scaled.attack_magic_damage;
-        total.incoming_damage_pct += scaled.incoming_damage_pct;
-        total.bat_reduce_pct += scaled.bat_reduce_pct;
-        total.intelligence_pct += scaled.intelligence_pct;
-        total.vision_reduce_pct += scaled.vision_reduce_pct;
-        total.knockback_resist_bp =
-            bota_core::resist_both(total.knockback_resist_bp, scaled.knockback_resist_bp);
+        merge_scaled_enchantment(&mut total, scaled);
     }
     total
 }
 
-/// Advances a slot's passive charge recharge by one tick. Returns `true` when a charge was gained.
-fn tick_slot_charge(stack: &mut ItemStack, max_charges: u8, period: u16) -> bool {
-    if stack.charges >= max_charges {
-        stack.recharge_left = 0;
-        return false;
-    }
-    if stack.recharge_left == 0 {
-        stack.recharge_left = period;
-    }
-    stack.recharge_left -= 1;
-    if stack.recharge_left == 0 {
-        stack.charges = stack.charges.saturating_add(1).min(max_charges);
-        if stack.charges < max_charges {
-            stack.recharge_left = period;
-        }
-        return true;
-    }
-    false
+fn merge_scaled_enchantment(total: &mut Carried, scaled: Carried) {
+    total.attributes += scaled.attributes;
+    total.move_speed = total.move_speed.max(scaled.move_speed);
+    total.flat_move_speed += scaled.flat_move_speed;
+    total.move_speed_pct += scaled.move_speed_pct;
+    total.damage += scaled.damage;
+    total.base_damage_pct += scaled.base_damage_pct;
+    total.attack_speed += scaled.attack_speed;
+    total.armor += scaled.armor;
+    total.hp += scaled.hp;
+    total.hp_pct += scaled.hp_pct;
+    total.mana += scaled.mana;
+    total.mana_pct += scaled.mana_pct;
+    total.hp_regen += scaled.hp_regen;
+    total.mana_regen += scaled.mana_regen;
+    total.evasion = total.evasion.or(scaled.evasion);
+    total.magic_resist_bp = bota_core::resist_both(total.magic_resist_bp, scaled.magic_resist_bp);
+    total.lifesteal_pct += scaled.lifesteal_pct;
+    total.spell_lifesteal_pct += scaled.spell_lifesteal_pct;
+    total.restoration_amp_bp =
+        bota_core::amp_both(total.restoration_amp_bp, scaled.restoration_amp_bp);
+    total.spell_amp_pct += scaled.spell_amp_pct;
+    total.status_resist_bp =
+        bota_core::resist_both(total.status_resist_bp, scaled.status_resist_bp);
+    total.mana_cost_cut_bp =
+        bota_core::resist_both(total.mana_cost_cut_bp, scaled.mana_cost_cut_bp);
+    total.cast_speed_pct += scaled.cast_speed_pct;
+    total.cast_range_bonus += scaled.cast_range_bonus;
+    total.cooldown_cut_bp = bota_core::resist_both(total.cooldown_cut_bp, scaled.cooldown_cut_bp);
+    total.melee_range += scaled.melee_range;
+    total.ranged_range += scaled.ranged_range;
+    total.night_vision += scaled.night_vision;
+    total.max_hp_regen_bp += scaled.max_hp_regen_bp;
+    total.bonus_gpm += scaled.bonus_gpm;
+    total.primary_stat += scaled.primary_stat;
+    total.primary_stat_universal += scaled.primary_stat_universal;
+    total.bonus_potency_pct += scaled.bonus_potency_pct;
+    total.debuff_amp_pct += scaled.debuff_amp_pct;
+    total.attack_magic_damage += scaled.attack_magic_damage;
+    total.incoming_damage_pct += scaled.incoming_damage_pct;
+    total.bat_reduce_pct += scaled.bat_reduce_pct;
+    total.intelligence_pct += scaled.intelligence_pct;
+    total.vision_reduce_pct += scaled.vision_reduce_pct;
+    total.knockback_resist_bp =
+        bota_core::resist_both(total.knockback_resist_bp, scaled.knockback_resist_bp);
 }
 
 impl World {
@@ -605,238 +513,6 @@ impl World {
                 stack.backpack.enter(hero, self.tick);
             } else {
                 stack.backpack.leave();
-            }
-        }
-    }
-
-    /// Runs down ability and item cooldowns, inactivity, and timed modifiers,
-    /// including the waits of dead heroes.
-    pub fn tick_gear(&mut self) {
-        let half_rate_tick = (self.tick & 1) == 0;
-        for seat in self.seats.iter_mut() {
-            seat.item_clocks.retain_mut(|(_, left)| {
-                *left = left.saturating_sub(1);
-                *left > 0
-            });
-            for stack in seat.stash.slots.iter_mut().flatten() {
-                let paused = item_def(stack.id).is_some_and(|def| def.cooldown_in_inventory);
-                if !paused && half_rate_tick {
-                    stack.cooldown = stack.cooldown.saturating_sub(1);
-                }
-            }
-            seat.stash.lapse();
-        }
-        self.lapse_loot();
-        let mut expired = Vec::new();
-        let mut delayed = Vec::new();
-        let mut consecrated_speed: Vec<(Entity, u8, u32)> = Vec::new();
-        let entities = self.take_entity_snapshot();
-        for entity in entities.iter().copied() {
-            self.tick_expiring_item_intervals(entity);
-            let at_shop = self.at_any_shop(entity);
-            let allow_cd_tick = self.time_dilation_allows_cd_tick(entity);
-            if allow_cd_tick && let Some(book) = self.abilities.get_mut(entity) {
-                for slot in book.slots.iter_mut() {
-                    slot.cooldown = slot.cooldown.saturating_sub(1);
-                }
-            }
-            let hero = self.kind.get(entity) == Some(&bota_proto::UnitKind::Hero);
-            let real_hero = self.is_real_hero(entity);
-            let alive = self.alive(entity);
-            let cd_rate = self
-                .stats
-                .get(entity)
-                .map_or(rules::NOMINAL_BP, |s| s.cooldown_rate_bp);
-            let entity_pos = self.pos(entity);
-            let entity_team = self.team.get(entity).copied();
-            // Pre-check if any active inventory item has proximity cooldown acceleration.
-            let prox_info: Option<(i32, i32)> = self.inventory.get(entity).and_then(|bag| {
-                bag.slots
-                    .iter()
-                    .take(rules::INVENTORY_SLOTS)
-                    .flatten()
-                    .find_map(|stack| {
-                        (stack.cooldown > 0 && stack.mute == 0)
-                            .then(|| item_def(stack.id)?.proximity_cooldown)
-                            .flatten()
-                            .map(|p| (p.radius, p.accel_pct))
-                    })
-            });
-            let enemy_hero_close = prox_info.is_some_and(|(radius, _)| {
-                let (Some(at), Some(side)) = (entity_pos, entity_team) else {
-                    return false;
-                };
-                let reach = rules::units(radius);
-                entities.iter().copied().any(|other| {
-                    other != entity
-                        && self.alive(other)
-                        && self.kind.get(other) == Some(&bota_proto::UnitKind::Hero)
-                        && self.team.get(other).is_some_and(|&t| t != side)
-                        && self.pos(other).is_some_and(|p| p.within(at, reach))
-                })
-            });
-            if let Some(bag) = self.inventory.get_mut(entity) {
-                let tp_slot = bag.slots.len();
-                for (slot, held) in bag
-                    .slots
-                    .iter_mut()
-                    .chain(bag.town_portal.iter_mut())
-                    .enumerate()
-                {
-                    let Some(stack) = held else {
-                        continue;
-                    };
-                    let def = item_def(stack.id);
-                    let active_slot = hero && (in_inventory(slot) || slot == tp_slot);
-                    let paused = def.is_some_and(|def| def.cooldown_in_inventory)
-                        && !(hero && in_inventory(slot));
-                    if !paused && (active_slot || half_rate_tick) {
-                        let extra = if enemy_hero_close
-                            && in_inventory(slot)
-                            && stack.mute == 0
-                            && let Some(prox) = def.and_then(|d| d.proximity_cooldown)
-                        {
-                            let a = u64::from(prox.accel_pct.max(0) as u32);
-                            let now = u64::from(self.tick) * a / 100;
-                            let prev = u64::from(self.tick.saturating_sub(1)) * a / 100;
-                            now.saturating_sub(prev) as u32
-                        } else {
-                            0
-                        };
-                        stack.cooldown = stack.cooldown.saturating_sub(1 + extra);
-                    }
-                    // Slot-owned passive charge recharge (Hand of Midas, Holy Locket, Consecrated Wraps):
-                    // 1x in active inventory slots, 0.5x in backpack slots (never reset on swap).
-                    if real_hero
-                        && (in_inventory(slot) || (in_backpack(slot) && half_rate_tick))
-                        && let Some(def) = def
-                    {
-                        if let bota_core::UseSpec::HolyLocket(spec) = def.effect {
-                            if alive && spec.recharge_ticks > 0 {
-                                let period =
-                                    spec.recharge_ticks.clamp(1, u32::from(u16::MAX)) as u16;
-                                tick_slot_charge(stack, def.cast_charges, period);
-                            }
-                        } else if let Some(cb) = def.charge_barrier {
-                            if alive && cb.recharge_ticks > 0 {
-                                let period = cb.recharge_ticks.clamp(1, u32::from(u16::MAX)) as u16;
-                                if tick_slot_charge(stack, cb.max_charges, period)
-                                    && in_inventory(slot)
-                                    && stack.mute == 0
-                                {
-                                    consecrated_speed.push((
-                                        entity,
-                                        cb.move_speed_pct,
-                                        cb.duration_ticks,
-                                    ));
-                                }
-                            }
-                        } else if def.max_charges > 0 && def.charge_restore_ticks > 0 {
-                            let period =
-                                bota_core::cooldown_after(def.charge_restore_ticks, cd_rate)
-                                    .clamp(1, u32::from(u16::MAX))
-                                    as u16;
-                            tick_slot_charge(stack, def.max_charges, period);
-                        }
-                    }
-                    stack.mute = if at_shop {
-                        0
-                    } else {
-                        stack.mute.saturating_sub(1)
-                    };
-                }
-                if let Some(neutral) = bag.neutral.as_mut() {
-                    let water_extra = if neutral.artifact.id
-                        == super::neutral_items_rt::MANA_DRAUGHT
-                        && neutral.artifact.cooldown > 0
-                        && entity_pos.is_some_and(|p| self.ground.water(p))
-                        && let Some(def) = item_def(neutral.artifact.id)
-                    {
-                        let accel = u64::from(def.value_int("water_acceleration").max(0) as u32);
-                        let now = u64::from(self.tick) * accel / 100;
-                        let prev = u64::from(self.tick.saturating_sub(1)) * accel / 100;
-                        now.saturating_sub(prev) as u32
-                    } else {
-                        0
-                    };
-                    neutral.artifact.cooldown =
-                        neutral.artifact.cooldown.saturating_sub(1 + water_extra);
-                    neutral.enchantment.cooldown = neutral.enchantment.cooldown.saturating_sub(1);
-                }
-                bag.lapse_with(|stack| expired.push((entity, stack)));
-            }
-            let mut lapsed = false;
-            let pause_dilation =
-                !self.faceless_void.chronospheres.is_empty() && self.time_dilation_paused(entity);
-            if let Some(on_it) = self.modifiers.get_mut(entity) {
-                for held in &mut on_it.0 {
-                    if pause_dilation
-                        && held.kind.effect_id() == bota_proto::EffectId::TIME_DILATION_SLOW
-                    {
-                        continue;
-                    }
-                    held.ticks_left = held.ticks_left.map(|left| left.saturating_sub(1));
-                    let over = held.ticks_left == Some(0);
-                    if over
-                        && let bota_core::ModifierKind::DelayedSpell { ability, level } = held.kind
-                    {
-                        delayed.push((entity, ability, level));
-                    }
-                    lapsed |= over
-                        && effect_def(held.kind.effect_id()).is_some_and(|def| def.ends_its_wearer);
-                }
-            }
-            self.remove_modifiers_where(entity, crate::game::RemovalReason::Expired, |held| {
-                held.ticks_left == Some(0)
-            });
-            if lapsed {
-                self.lapsed_lives.push(entity);
-            }
-        }
-        self.recycle_entity_snapshot(entities);
-        for (entity, move_pct, duration_ticks) in consecrated_speed {
-            self.put_modifier(
-                entity,
-                Modifier::new(
-                    ModifierKind::ConsecratedSpeed { move_pct },
-                    Some(entity),
-                    Some(Inflictor::Item(ItemId::CONSECRATED_WRAPS)),
-                    Some(duration_ticks),
-                ),
-            );
-        }
-        for (entity, ability, level) in delayed {
-            self.finish_delayed_spell(entity, ability, level);
-        }
-        for (entity, stack) in expired {
-            self.recover_expired_item(entity, stack.id);
-        }
-        self.tick_teleports();
-    }
-
-    /// Runs down the life of an item lying on the ground, and takes away one that has run out.
-    fn lapse_loot(&mut self) {
-        let lying: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|entity| {
-                self.loot
-                    .get(*entity)
-                    .is_some_and(|loot| loot.0.life > 0 || loot.0.passive_wait > 0)
-            })
-            .collect();
-        for entity in lying {
-            let gone = self.loot.get_mut(entity).is_some_and(|loot| {
-                loot.0.passive_wait = loot.0.passive_wait.saturating_sub(1);
-                if loot.0.life == 0 {
-                    return false;
-                }
-                loot.0.life -= 1;
-                loot.0.life == 0
-            });
-            if gone {
-                self.loot.remove(entity);
-                self.despawn(entity);
             }
         }
     }
@@ -986,13 +662,12 @@ impl World {
         let Some(index) = self.seats.iter().position(|s| s.slot == slot) else {
             return false;
         };
-        let unit = self.seats[index].unit;
         if self.catalogue.sold(item).is_none()
             || self.upgrade_purchase_restricted(&self.seats[index], item)
         {
             return false;
         }
-        let Some(plan) = self.purchase_plan(slot, item) else {
+        let Some(plan) = self.plan_purchase(index, item) else {
             return false;
         };
         if !self.purchase_in_stock(self.seats[index].team, &plan.parts) {
@@ -1013,53 +688,54 @@ impl World {
             return false;
         };
         for (bought, berth) in stacks.into_iter().zip(berths) {
-            match berth {
-                Berth::Consumed => {
-                    let upgrade = item_def(bought.id)
-                        .and_then(|def| def.permanent)
-                        .expect("an immediately consumed purchase has an upgrade");
-                    assert!(upgrade.upgrade.grant(&mut self.seats[index].upgrades));
-                }
-                Berth::Bag(at) => self
-                    .inventory
-                    .get_mut(unit.expect("a bag berth is the hero's"))
-                    .expect("a bag berth is a bag")
-                    .put_in(at, bought),
-                Berth::Stash(at) => self.seats[index].stash.put_in(at, bought),
-                Berth::Courier(at) => self
-                    .inventory
-                    .get_mut(
-                        self.seats[index]
-                            .courier
-                            .expect("a courier berth has a courier"),
-                    )
-                    .expect("a courier berth has a bag")
-                    .put_in(at, bought),
-            }
+            self.place_purchase(index, berth, bought);
         }
         self.finish_purchase(index, item, plan.cost, &plan.parts, events);
         true
     }
 
+    fn place_purchase(&mut self, index: usize, berth: Berth, bought: ItemStack) {
+        let seat = &mut self.seats[index];
+        let (unit, at) = match berth {
+            Berth::Consumed => {
+                let upgrade = item_def(bought.id)
+                    .and_then(|def| def.permanent)
+                    .expect("an immediately consumed purchase has an upgrade");
+                assert!(upgrade.upgrade.grant(&mut seat.upgrades));
+                return;
+            }
+            Berth::Stash(at) => return seat.stash.put_in(at, bought),
+            Berth::Bag(at) => (seat.unit, at),
+            Berth::Courier(at) => (seat.courier, at),
+        };
+        unit.and_then(|unit| self.inventory.get_mut(unit))
+            .expect("a carrier berth has a bag")
+            .put_in(at, bought);
+    }
+
     /// Resolves each part's shop access and storage before changing the world.
     pub(crate) fn purchase_plan(&self, slot: SlotId, item: ItemId) -> Option<PurchasePlan> {
         let seat = self.seats.iter().position(|seat| seat.slot == slot)?;
-        let unit = self.seats[seat].unit;
+        self.plan_purchase(seat, item)
+    }
+
+    fn plan_purchase(&self, index: usize, item: ItemId) -> Option<PurchasePlan> {
+        let seat = &self.seats[index];
         item_def(item)?;
-        let parts = self.missing_parts(seat, unit, item);
+        let parts = self.missing_parts(seat, item);
         let cost = parts
             .iter()
             .map(|part| item_def(*part).map(|def| def.cost))
             .sum::<Option<i32>>()?;
         let cost = if self.map.free_purchases { 0 } else { cost };
         let context = PurchaseContext {
-            hero: self.purchase_carrier(unit),
-            courier: self.purchase_carrier(self.seats[seat].courier),
-            stash: self.seats[seat].stash.shelf(),
+            hero: self.purchase_carrier(seat.unit),
+            courier: self.purchase_carrier(seat.courier),
+            stash: seat.stash.shelf(),
             universal_shop: self.map.universal_shop,
-            respawning: self.seats[seat].dead() && self.seats[seat].reincarnating_at.is_none(),
+            respawning: seat.dead() && seat.reincarnating_at.is_none(),
         };
-        let berths = place_shop_purchase(slot, &parts, &context);
+        let berths = place_shop_purchase(seat.slot, &parts, &context);
         Some(PurchasePlan {
             parts,
             cost,
@@ -1124,24 +800,19 @@ impl World {
     /// bought no second time. Of several recipes the cheapest is bought, and parts waiting
     /// apart that already make a copy are that copy, see [`bota_core::purchase_parts`].
     /// While the hero lies dead, what it carries counts as held, as in Dota.
-    fn missing_parts(&self, seat: usize, unit: Option<Entity>, item: ItemId) -> Vec<ItemId> {
-        let bag = unit.and_then(|unit| self.inventory.get(unit));
+    fn missing_parts(&self, seat: &crate::game::Seat, item: ItemId) -> Vec<ItemId> {
+        let bag = |unit: Option<Entity>| unit.and_then(|unit| self.inventory.get(unit));
         let held = purchase_pool(
-            self.seats[seat].slot,
-            bag.into_iter()
+            seat.slot,
+            bag(seat.unit)
+                .into_iter()
                 .flat_map(|bag| bag.slots.iter().take(BAG_SLOTS).flatten())
-                .chain(self.seats[seat].stash.slots.iter().flatten())
-                .chain(
-                    self.seats[seat]
-                        .courier
-                        .and_then(|courier| self.inventory.get(courier))
-                        .into_iter()
-                        .flat_map(|bag| bag.slots.iter().flatten()),
-                ),
+                .chain(seat.stash.held())
+                .chain(bag(seat.courier).into_iter().flat_map(Inventory::held)),
         );
-        let primary = match unit {
+        let primary = match seat.unit {
             Some(unit) => self.def.get(unit).and_then(|kind| kind.0.primary),
-            None => bota_core::hero_def(self.seats[seat].hero).and_then(|hero| hero.unit.primary),
+            None => hero_def(seat.hero).and_then(|hero| hero.unit.primary),
         };
         bota_core::purchase_parts(item, &held, primary)
     }
@@ -1233,20 +904,7 @@ impl World {
         def: &ItemDef,
         cost: i32,
     ) {
-        if cost > 0
-            && !self.pay_blood_magic_cost(entity, cost)
-            && let Some(pool) = self.mana.get_mut(entity)
-        {
-            pool.mana -= Fixed::from_int(cost);
-            self.consume_temp_mana(entity, cost);
-            self.on_mana_spent_nether_ward(entity, cost);
-            self.on_mana_spent_largo(entity, cost);
-        }
-        if def.health_cost > 0
-            && let Some(pool) = self.health.get_mut(entity)
-        {
-            pool.hp = (pool.hp - Fixed::from_int(def.health_cost)).max(Fixed::ONE);
-        }
+        self.pay_item_pools(entity, cost, def.health_cost);
         let cooldown = self.item_cooldown(entity, used.id);
         let waits_as = def.wait_key.unwrap_or(used.id);
         if def.shared_wait {
@@ -1292,6 +950,23 @@ impl World {
                     self.refresh_stats_of(entity);
                 }
             }
+        }
+    }
+
+    fn pay_item_pools(&mut self, entity: Entity, cost: i32, health_cost: i32) {
+        if cost > 0
+            && !self.pay_blood_magic_cost(entity, cost)
+            && let Some(pool) = self.mana.get_mut(entity)
+        {
+            pool.mana -= Fixed::from_int(cost);
+            self.consume_temp_mana(entity, cost);
+            self.on_mana_spent_nether_ward(entity, cost);
+            self.on_mana_spent_largo(entity, cost);
+        }
+        if health_cost > 0
+            && let Some(pool) = self.health.get_mut(entity)
+        {
+            pool.hp = (pool.hp - Fixed::from_int(health_cost)).max(Fixed::ONE);
         }
     }
 
@@ -1748,25 +1423,22 @@ impl World {
         let Some(mut moved) = self.take_slot(unit, seat, from) else {
             return false;
         };
-        let displaced = self.take_slot(unit, seat, to);
-        if let Some(mut target) = displaced
-            && target.merge_from(&mut moved, !in_stash(to))
-        {
-            target.touched = true;
-            moved.touched = true;
-            self.put_slot(unit, seat, to, Some(target));
-            self.put_slot(unit, seat, from, (moved.charges > 0).then_some(moved));
-            self.track_backpack(unit);
-            return true;
+        let mut displaced = self.take_slot(unit, seat, to);
+        let merged = displaced
+            .as_mut()
+            .is_some_and(|target| target.merge_from(&mut moved, !in_stash(to)));
+        moved.touched = true;
+        if let Some(stack) = &mut displaced {
+            stack.touched = true;
         }
-        self.put_slot(unit, seat, to, Some(moved));
-        self.put_slot(unit, seat, from, displaced);
+        let (source, target) = if merged {
+            ((moved.charges > 0).then_some(moved), displaced)
+        } else {
+            (displaced, Some(moved))
+        };
+        self.put_slot(unit, seat, to, target);
+        self.put_slot(unit, seat, from, source);
         self.track_backpack(unit);
-        for landed in [from, to] {
-            if let Some(stack) = self.slot_mut(unit, seat, landed) {
-                stack.touched = true;
-            }
-        }
         true
     }
 
@@ -1852,33 +1524,25 @@ impl World {
     /// An untouched stack sold within [`rules::SELL_REFUND_TICKS`] of its
     /// purchase pays back what it cost; anything else pays back
     /// [`rules::SELL_PCT`] of it.
-    /// Whether `unit` stands at a shop where items may be sold or auto-settled.
-    fn can_sell_at(&self, unit: Entity) -> bool {
-        self.at_any_shop(unit)
-    }
-
     pub fn sell_item(&mut self, slot: SlotId, unit: Entity, at: usize) -> bool {
-        if !in_stash(at) && self.copied_inventory(unit) {
-            return false;
-        }
         let Some(seat) = self.seats.iter().position(|s| s.slot == slot) else {
             return false;
         };
-        let Some(held) = self.stack_at(unit, &self.seats[seat], at) else {
+        let held = self.stack_at(unit, &self.seats[seat], at);
+        let Ok(held) =
+            bota_core::owned_item(at, self.copied_inventory(unit), held.map(Into::into), slot)
+        else {
             return false;
         };
-        if held.owner != slot || held.free_charges > 0 || held.rune.is_some() {
+        if held.free_charges > 0 || held.rune {
             return false;
         }
-        if in_town_portal(at) && !self.can_sell_at(unit) {
-            return false;
-        }
-        if !in_stash(at) && !self.can_sell_at(unit) {
-            if let Some(stack) = self.slot_mut(unit, seat, at) {
-                stack.for_sale = !stack.for_sale;
-                return true;
-            }
-            return false;
+        if !in_stash(at) && !self.at_any_shop(unit) {
+            return !in_town_portal(at)
+                && self.slot_mut(unit, seat, at).is_some_and(|stack| {
+                    stack.for_sale = !stack.for_sale;
+                    true
+                });
         }
         let Some(stack) = self.take_slot(unit, seat, at) else {
             return false;
@@ -1887,8 +1551,7 @@ impl World {
             self.put_slot(unit, seat, at, Some(stack));
             return false;
         }
-        let back = self.sale_price(&stack);
-        self.seats[seat].adjust_gold(back);
+        self.credit_sale(seat, &stack);
         true
     }
 
@@ -1953,11 +1616,14 @@ impl World {
         let Some(hero) = self.seats[seat].unit else {
             return;
         };
-        let Some(stack) = self.take_slot(hero, seat, at) else {
-            return;
-        };
-        let back = self.sale_price(&stack);
-        self.seats[seat].adjust_gold(back);
+        if let Some(stack) = self.take_slot(hero, seat, at) {
+            self.credit_sale(seat, &stack);
+        }
+    }
+
+    fn credit_sale(&mut self, owner: usize, stack: &ItemStack) {
+        let back = self.sale_price(stack);
+        self.seats[owner].adjust_gold(back);
     }
 
     fn sale_price(&self, stack: &ItemStack) -> i32 {
@@ -1978,65 +1644,57 @@ impl World {
     /// the gold goes to its owner.
     pub fn settle_sales(&mut self) {
         for seat in 0..self.seats.len() {
-            for at in 0..self.seats[seat].stash.slots.len() {
-                let Some(stack) = self.seats[seat].stash.slots[at] else {
-                    continue;
-                };
-                if !stack.for_sale {
-                    continue;
-                }
-                let owner = self.seats.iter().position(|s| s.slot == stack.owner);
-                if let Some(owner) = owner
-                    && self.seats[owner].dead()
-                    && stack.bought_tick < self.seats[owner].fell
-                {
-                    if let Some(held) = self.seats[seat].stash.slots[at].as_mut() {
-                        held.for_sale = false;
-                    }
-                    continue;
-                }
-                let back = self.sale_price(&stack);
-                self.seats[seat].stash.slots[at] = None;
-                if let Some(owner) = owner {
-                    self.seats[owner].adjust_gold(back);
-                }
-            }
+            self.settle_marked_sales(SaleShelf::Stash(seat));
         }
         let entities = self.take_entity_snapshot();
         for holder in entities.iter().copied() {
-            if !self.physical_inventory(holder) || !self.can_sell_at(holder) {
-                continue;
-            }
-            let Some(bag) = self.inventory.get(holder) else {
-                continue;
-            };
-            let marked: Vec<(usize, ItemStack)> = bag
-                .slots
-                .iter()
-                .enumerate()
-                .filter_map(|(at, held)| held.filter(|stack| stack.for_sale).map(|s| (at, s)))
-                .collect();
-            for (at, stack) in marked {
-                let Some(owner) = self.seats.iter().position(|s| s.slot == stack.owner) else {
-                    continue;
-                };
-                if self.seats[owner].dead() && stack.bought_tick < self.seats[owner].fell {
-                    if let Some(held) = self
-                        .inventory
-                        .get_mut(holder)
-                        .and_then(|bag| bag.slots.get_mut(at))
-                        .and_then(Option::as_mut)
-                    {
-                        held.for_sale = false;
-                    }
-                    continue;
-                }
-                let back = self.sale_price(&stack);
-                self.take_from_bag(holder, at);
-                self.seats[owner].adjust_gold(back);
+            if self.physical_inventory(holder) && self.at_any_shop(holder) {
+                self.settle_marked_sales(SaleShelf::Bag(holder));
             }
         }
         self.recycle_entity_snapshot(entities);
+    }
+
+    fn settle_marked_sales(&mut self, shelf: SaleShelf) {
+        let len = match shelf {
+            SaleShelf::Stash(seat) => self.seats[seat].stash.slots.len(),
+            SaleShelf::Bag(holder) => self.inventory.get(holder).map_or(0, |bag| bag.slots.len()),
+        };
+        for at in 0..len {
+            let held = match shelf {
+                SaleShelf::Stash(seat) => self.seats[seat].stash.slots[at],
+                SaleShelf::Bag(holder) => self.inventory.get(holder).and_then(|bag| bag.slots[at]),
+            };
+            let Some(stack) = held.filter(|stack| stack.for_sale) else {
+                continue;
+            };
+            let owner = self.seats.iter().position(|s| s.slot == stack.owner);
+            if owner.is_some_and(|owner| {
+                self.seats[owner].dead() && stack.bought_tick < self.seats[owner].fell
+            }) {
+                let held = match shelf {
+                    SaleShelf::Stash(seat) => self.seats[seat].stash.slots[at].as_mut(),
+                    SaleShelf::Bag(holder) => self
+                        .inventory
+                        .get_mut(holder)
+                        .and_then(|bag| bag.slots[at].as_mut()),
+                };
+                if let Some(held) = held {
+                    held.for_sale = false;
+                }
+                continue;
+            }
+            match shelf {
+                SaleShelf::Stash(seat) => self.seats[seat].stash.slots[at] = None,
+                SaleShelf::Bag(holder) if owner.is_some() => {
+                    self.take_from_bag(holder, at);
+                }
+                SaleShelf::Bag(_) => continue,
+            }
+            if let Some(owner) = owner {
+                self.credit_sale(owner, &stack);
+            }
+        }
     }
 
     fn take_slot(&mut self, unit: Entity, seat: usize, slot: usize) -> Option<ItemStack> {
@@ -2071,10 +1729,24 @@ impl World {
         seat: usize,
         slot: usize,
     ) -> Option<&mut Option<ItemStack>> {
+        let (bag, local) = self.container_for_slot(unit, seat, slot)?;
         if in_stash(slot) {
-            self.seats[seat].stash.slots.get_mut(slot - BAG_SLOTS)
+            bag.slots.get_mut(local)
         } else {
-            self.inventory.get_mut(unit)?.slot_mut(slot)
+            bag.slot_mut(local)
+        }
+    }
+
+    pub(super) fn container_for_slot(
+        &mut self,
+        unit: Entity,
+        seat: usize,
+        at: usize,
+    ) -> Option<(&mut Inventory, usize)> {
+        if in_stash(at) {
+            Some((&mut self.seats[seat].stash, at - BAG_SLOTS))
+        } else {
+            Some((self.inventory.get_mut(unit)?, at))
         }
     }
 
