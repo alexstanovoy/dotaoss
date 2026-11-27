@@ -40,6 +40,8 @@ pub enum LocalError {
 /// Upper bound on structured chat lines accepted from one seat in one tick.
 pub const MAX_LINES_PER_TICK: usize = bota_proto::limits::MAX_ORDERS_PER_TICK;
 
+const RECYCLED_MESSAGES_PER_SEAT: usize = 64;
+
 impl fmt::Display for LocalError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -87,6 +89,7 @@ pub struct LocalMatch {
     /// Snapshot storage returned by the consumer, indexed by viewer.
     snapshots: [WorldView; 2],
     projection: ProjectScratch,
+    streams: Vec<Vec<LocalMessage>>,
     /// The records of every tick so far that a server's replay would hold, until
     /// [`Self::take_records`]; absent unless the match was made by
     /// [`Self::new_recorded`].
@@ -102,6 +105,7 @@ pub struct LocalStep {
 }
 
 /// A message for a local seat. Teammates receive the same immutable snapshot allocation.
+#[derive(Clone)]
 pub enum LocalMessage {
     /// The immutable snapshot shared by the seats of one team.
     Snapshot(Arc<WorldView>),
@@ -251,6 +255,7 @@ impl LocalMatch {
             handles,
             snapshots: Default::default(),
             projection: ProjectScratch::default(),
+            streams: Vec::new(),
             tape: recorded.then(Vec::new),
         };
         local.record_tick(before, &[], &events);
@@ -349,8 +354,10 @@ impl LocalMatch {
                 len: batch.len(),
             });
         }
-        let mut streams: Vec<Vec<LocalMessage>> =
-            orders.iter().map(|_| Vec::with_capacity(4)).collect();
+        let mut streams = std::mem::take(&mut self.streams);
+        if streams.is_empty() {
+            streams = orders.iter().map(|_| Vec::with_capacity(4)).collect();
+        }
         self.publish_lines(&mut streams, lines);
         self.give_orders(&mut streams, orders);
         let before = self.world.tick;
@@ -394,6 +401,19 @@ impl LocalMatch {
             {
                 self.snapshots[side] = view;
             }
+        }
+    }
+
+    /// Returns finished seat buffers and any unshared snapshots to the match.
+    pub fn recycle_streams(&mut self, mut streams: Vec<Vec<LocalMessage>>) {
+        self.recycle_snapshots(streams.iter_mut().map(|stream| stream.drain(..)));
+        if streams.len() == self.seats.len()
+            && streams.capacity() <= bota_proto::game_limits::MAX_SEATS
+            && streams
+                .iter()
+                .all(|stream| stream.capacity() <= RECYCLED_MESSAGES_PER_SEAT)
+        {
+            self.streams = streams;
         }
     }
 
@@ -809,6 +829,25 @@ mod tests {
         let step = game.step_shared(&orders, &[]).unwrap();
         assert_eq!(first_snapshot(&step.streams).units.as_ptr(), units);
         assert_eq!(*held, original);
+    }
+
+    #[test]
+    fn recycling_streams_reuses_empty_seat_buffers_and_discards_oversized_ones() {
+        let cfg = crate::game::tests::support::config();
+        let (mut game, _) = LocalMatch::new_shared(&cfg, &[], false).expect("shared match");
+        let orders = vec![&[][..]; cfg.picks.len()];
+        let step = game.step_shared(&orders, &[]).unwrap();
+        let seats = step.streams.as_ptr();
+        let messages = step.streams[0].as_ptr();
+        game.recycle_streams(step.streams);
+        assert!(game.streams.iter().all(Vec::is_empty));
+
+        let mut step = game.step_shared(&orders, &[]).unwrap();
+        assert_eq!(step.streams.as_ptr(), seats);
+        assert_eq!(step.streams[0].as_ptr(), messages);
+        step.streams[0].reserve_exact(RECYCLED_MESSAGES_PER_SEAT + 1);
+        game.recycle_streams(step.streams);
+        assert!(game.streams.is_empty());
     }
 
     #[test]

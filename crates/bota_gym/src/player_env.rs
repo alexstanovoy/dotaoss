@@ -205,7 +205,7 @@ impl<P: Clone + Send, A: Access, Act: SeatActions> Episode for PlayerEnv<P, A, A
         for stream in &mut opening {
             stream.remove(0);
         }
-        fold_local(&mut sessions, opening)?;
+        fold_local(&mut sessions, &mut opening)?;
         let outgoing = Vec::with_capacity(sessions.len() * Act::PER_SEAT);
         Ok(Self {
             id,
@@ -276,7 +276,7 @@ impl<P: Clone + Send, A: Access, Act: SeatActions> Episode for PlayerEnv<P, A, A
 
 fn fold_tick(
     sessions: &mut [ClientSession],
-    streams: Vec<Vec<LocalMessage>>,
+    mut streams: Vec<Vec<LocalMessage>>,
     local: &mut LocalMatch,
 ) -> Result<(), GymError> {
     // Once the seats accept a new view, their previous views can be returned.
@@ -286,18 +286,19 @@ fn fold_tick(
             retired[side].get_or_insert_with(|| Arc::clone(view));
         }
     }
-    fold_local(sessions, streams)?;
+    fold_local(sessions, &mut streams)?;
+    local.recycle_streams(streams);
     local.recycle_snapshots(retired.map(|view| view.map(LocalMessage::Snapshot)));
     Ok(())
 }
 
 fn fold_local(
     sessions: &mut [ClientSession],
-    streams: Vec<Vec<LocalMessage>>,
+    streams: &mut [Vec<LocalMessage>],
 ) -> Result<(), GymError> {
     let mut frames = Vec::new();
     for (seat, (session, stream)) in sessions.iter_mut().zip(streams).enumerate() {
-        for message in stream {
+        for message in stream.drain(..) {
             match message {
                 LocalMessage::Snapshot(view) => {
                     let identity = Arc::as_ptr(&view);
