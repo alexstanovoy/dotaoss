@@ -85,6 +85,10 @@ impl World {
             self.assert_ensured_stats(entity);
             return;
         }
+        self.settle_entity_stats(entity);
+    }
+
+    pub(super) fn settle_entity_stats(&mut self, entity: Entity) {
         let outside = self.is_lane_creep_out_of_lane(entity).then_some(entity);
         let was_immune = self
             .stats
@@ -418,6 +422,8 @@ impl World {
         let cx = self.stat_context(Some(&only), outside.as_slice());
         let mut expected = recompute(&cx, cx.only);
         settle_summon_stats(&self.timed_summons, Some(&only), &mut expected.stats);
+        self.specialist
+            .settle_substitution_stats(Some(&only), &mut expected.stats);
         super::match_tether_speeds(&self.wisp.tethers, &mut expected.stats);
         self.assert_entity_stats_equal(entity, &expected);
     }
@@ -468,9 +474,13 @@ impl World {
         let expected = verify.then(|| recompute(&cx, None));
         derive_stats(cx);
         settle_summon_stats(&self.timed_summons, only, &mut self.stats);
+        self.specialist
+            .settle_substitution_stats(only, &mut self.stats);
         super::match_tether_speeds(&self.wisp.tethers, &mut self.stats);
         if let Some(mut expected) = expected {
             settle_summon_stats(&self.timed_summons, None, &mut expected.stats);
+            self.specialist
+                .settle_substitution_stats(None, &mut expected.stats);
             super::match_tether_speeds(&self.wisp.tethers, &mut expected.stats);
             self.assert_stats_equal(&expected);
         }

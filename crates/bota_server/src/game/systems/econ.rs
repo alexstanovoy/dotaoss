@@ -152,7 +152,7 @@ impl World {
         } else {
             reward_source
         };
-        let striker_seat = reward_source.and_then(|unit| self.seat_of(unit));
+        let striker_seat = reward_source.and_then(|unit| self.combat_seat_of(unit));
         let (mut paid, awards) =
             self.pay_death_components(fallen, reward_source, bounty, credit.as_ref(), worths);
         if bounty.team > 0 {
@@ -166,27 +166,36 @@ impl World {
             paid += self.pay_team_bounty(earners, denied, bounty.team, striker_seat);
         }
         if denied {
-            if self
-                .kind
-                .get(fallen)
-                .copied()
-                .is_some_and(|kind| kind_def(kind).lane_creep)
-            {
-                let xp = denied_xp(bounty.xp);
-                self.grant_xp_around(at, other_side(side), xp, None, events);
-            }
+            self.award_denial_xp(fallen, at, side, bounty.xp, events);
             return (paid, awards);
         }
         let Some(earners) = killer_side else {
             return (paid, awards);
         };
         let killer_seat =
-            fallen_seat.and_then(|_| reward_source.and_then(|entity| self.seat_of(entity)));
+            fallen_seat.and_then(|_| reward_source.and_then(|entity| self.combat_seat_of(entity)));
         self.grant_xp_around(at, earners, bounty.xp, killer_seat, events);
         if let Some(fallen_seat) = fallen_seat {
             self.award_cloak_and_dagger_xp(fallen_seat, earners, killer_seat, events);
         }
         (paid, awards)
+    }
+
+    fn award_denial_xp(
+        &mut self,
+        fallen: Entity,
+        at: Vec2,
+        side: Team,
+        xp: i32,
+        events: &mut Vec<Event>,
+    ) {
+        if self
+            .kind
+            .get(fallen)
+            .is_some_and(|&kind| kind_def(kind).lane_creep)
+        {
+            self.grant_xp_around(at, other_side(side), denied_xp(xp), None, events);
+        }
     }
 
     /// Credits the bounty and each additional gold component before the
@@ -202,7 +211,7 @@ impl World {
         let side = *self.team.get(fallen).expect("a priced fall has a side");
         let at = self.pos(fallen).unwrap_or(Vec2::ZERO);
         let denied = killer.and_then(|unit| self.team.get(unit).copied()) == Some(side);
-        let striker_seat = killer.and_then(|unit| self.seat_of(unit));
+        let striker_seat = killer.and_then(|unit| self.combat_seat_of(unit));
         let detailed = !denied && (credit.is_some() || bounty.bonus > 0);
         let before = detailed.then(|| self.gold_balances());
         let bh_before = (!denied && worths.is_some()).then(|| self.gold_balances());
@@ -338,7 +347,20 @@ impl World {
         let held = seat
             .gold
             .saturating_add(bota_core::consumed_upgrade_value(seat.upgrades));
+        let specialist_bags = self.inventory_role.iter().filter_map(|(unit, role)| {
+            (role.counts_in_net_worth()
+                && self.team.get(unit) == Some(&seat.team)
+                && !self
+                    .seats
+                    .iter()
+                    .any(|member| member.unit == Some(unit) || member.courier == Some(unit)))
+            .then(|| self.inventory.get(unit))
+            .flatten()
+        });
         carried
+            .chain(
+                specialist_bags.flat_map(|bag| bag.held().chain(bag.town_portal.iter().flatten())),
+            )
             .chain(ground)
             .filter(|item| item.owner == seat.slot)
             .fold(held, |worth, item| {
@@ -388,8 +410,7 @@ impl World {
         self.pay_seats(paid_seats, share, killer_seat)
     }
 
-    /// Every seat of a side whose living hero stands within `radius` of a
-    /// spot, and the killer's seat wherever it stands.
+    /// Includes the killer's seat and counts each seat's living hero or substitutes once for proximity XP, assist gold and flagbearer gold.
     fn seats_near(
         &self,
         at: Vec2,
@@ -398,6 +419,7 @@ impl World {
         killer_seat: Option<usize>,
     ) -> Vec<usize> {
         let radius = rules::units(radius);
+        let near = |unit| self.pos(unit).is_some_and(|pos| pos.within(at, radius));
         (0..self.seats.len())
             .filter(|&index| {
                 let seat = &self.seats[index];
@@ -405,7 +427,7 @@ impl World {
                     && (killer_seat == Some(index)
                         || seat.unit.is_some_and(|unit| {
                             self.alive(unit)
-                                && self.pos(unit).is_some_and(|pos| pos.within(at, radius))
+                                && (near(unit) || self.living_substitutes(unit).any(near))
                         }))
             })
             .collect()
@@ -440,7 +462,7 @@ impl World {
         fallen_was_hero: bool,
         gold: GoldRange,
     ) -> i32 {
-        let Some(index) = killer.and_then(|k| self.seat_of(k)) else {
+        let Some(index) = killer.and_then(|k| self.combat_seat_of(k)) else {
             return 0;
         };
         if denied {
@@ -576,7 +598,7 @@ impl World {
     /// that seat's damage totals.
     pub fn credit_damage(&mut self, felt: &[Landed]) {
         for blow in felt {
-            let Some(index) = blow.source.and_then(|source| self.seat_of(source)) else {
+            let Some(index) = blow.source.and_then(|source| self.combat_seat_of(source)) else {
                 continue;
             };
             if self.seats[index].team == blow.side {
@@ -608,8 +630,10 @@ impl World {
     }
 
     fn note_hero_contribution(&mut self, source: Option<Entity>, target: Entity, damage: bool) {
-        let (Some(by), Some(hurt)) = (source.and_then(|s| self.seat_of(s)), self.seat_of(target))
-        else {
+        let hurt = self
+            .seat_of(target)
+            .or_else(|| self.specialist_linked_seat(target));
+        let (Some(by), Some(hurt)) = (source.and_then(|s| self.combat_seat_of(s)), hurt) else {
             return;
         };
         if self.seats[by].team != self.seats[hurt].team {
@@ -643,7 +667,7 @@ impl World {
         if side == Team::Neutral || side == self.seats[victim].team {
             return None;
         }
-        if let Some(index) = self.seat_of(source) {
+        if let Some(index) = self.combat_seat_of(source) {
             return Some(HeroCredit {
                 credited: Some(index),
                 earners: vec![index],

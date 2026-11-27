@@ -568,7 +568,7 @@ pub enum UseSpec {
     Manta,
     /// Armlet of Mordiggian / Berserker's Sabatons Unholy Strength toggle.
     UnholyToggle,
-    /// Hand of Midas Transmute: instant non-ancient creep kill for reliable gold + bonus XP.
+    /// Hand of Midas Transmute: instant non-ancient creep kill for 160 unreliable gold and solo creep XP.
     Transmute,
     /// Helm of the Dominator / Overlord Dominate: take over a creep.
     Dominate { overlord: bool },

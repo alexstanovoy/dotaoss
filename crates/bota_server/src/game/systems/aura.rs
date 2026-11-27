@@ -92,7 +92,10 @@ impl World {
             });
         }
         self.gather_modifier_auras(carrier, into);
-        self.gather_item_auras(carrier, into);
+        self.gather_item_auras(carrier, carrier, into);
+        if let Some(source) = self.substitution_aura_source(carrier) {
+            self.gather_item_auras(carrier, source, into);
+        }
         let Some(book) = self.abilities.get(carrier) else {
             return;
         };
@@ -146,11 +149,11 @@ impl World {
         }
     }
 
-    fn gather_item_auras(&self, carrier: Entity, into: &mut Vec<Source>) {
+    fn gather_item_auras(&self, carrier: Entity, source: Entity, into: &mut Vec<Source>) {
         if self.def.get(carrier).is_some_and(|Def(def)| def.porter) {
             return;
         }
-        let Some(bag) = self.inventory.get(carrier) else {
+        let Some(bag) = self.inventory.get(source) else {
             return;
         };
         for stack in bag
@@ -170,7 +173,7 @@ impl World {
             for spec in def.auras {
                 if let Some(threshold) = spec.health_below_pct {
                     let (Some(health), Some(stats)) =
-                        (self.health.get(carrier), self.stats.get(carrier))
+                        (self.health.get(source), self.stats.get(source))
                     else {
                         continue;
                     };

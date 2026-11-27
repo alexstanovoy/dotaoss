@@ -361,7 +361,7 @@ fn aeon_disk_cooldown_escalates_on_a_second_proc() {
 }
 
 #[test]
-fn hand_of_midas_transmutes_creep_for_reliable_gold_bonus_xp_and_rejects_ancients() {
+fn hand_of_midas_pays_unreliable_gold_and_native_xp_and_rejects_ancients() {
     let mut fx = HeroTestFixture::new(HeroId::SVEN, 800);
     let hero = fx.hero;
     let slot = give_item(&mut fx.world, hero, ItemId::HAND_OF_MIDAS);
@@ -385,7 +385,8 @@ fn hand_of_midas_transmutes_creep_for_reliable_gold_bonus_xp_and_rejects_ancient
     assert!(fx.world.alive(ancient));
 
     let seat = seat_idx(&fx.world, hero);
-    let reliable_before = fx.world.seats[seat].gold - fx.world.seats[seat].unreliable_gold();
+    let gold_before = fx.world.seats[seat].gold;
+    let unreliable_before = fx.world.seats[seat].unreliable_gold();
     let xp_before = fx.world.seats[seat].xp;
     let creep_xp = fx.world.bounty.get(normal).expect("bounty").xp;
 
@@ -398,16 +399,12 @@ fn hand_of_midas_transmutes_creep_for_reliable_gold_bonus_xp_and_rejects_ancient
         "Transmute instantly kills the creep"
     );
 
-    let reliable_after = fx.world.seats[seat].gold - fx.world.seats[seat].unreliable_gold();
+    assert_eq!(fx.world.seats[seat].gold - gold_before, 160);
     assert_eq!(
-        reliable_after - reliable_before,
-        160,
-        "Midas grants 160 reliable gold"
+        fx.world.seats[seat].unreliable_gold() - unreliable_before,
+        160
     );
-    assert!(
-        fx.world.seats[seat].xp >= xp_before + creep_xp * 2,
-        "Midas grants bonus XP (2.1x)"
-    );
+    assert_eq!(fx.world.seats[seat].xp - xp_before, creep_xp);
     let stack = fx
         .world
         .inventory

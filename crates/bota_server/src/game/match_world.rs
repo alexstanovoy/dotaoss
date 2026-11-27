@@ -718,11 +718,13 @@ impl World {
     pub fn driven_by(&self, slot: SlotId, named: Option<bota_proto::EntityId>) -> Option<Entity> {
         let seat = self.seat(slot)?;
         let Some(named) = named else {
-            return seat.unit;
+            return seat.unit.filter(|&unit| !self.specialist_substituted(unit));
         };
         let unit = self.of_wire(named)?;
         (!self.is_scripted_illusion(unit)
-            && (self.owner.get(unit) == Some(&slot) || self.controlled_seat(slot, named).is_some()))
+            && !self.specialist_substituted(unit)
+            && (self.owner_seat_of(unit) == Some(slot)
+                || self.controlled_seat(slot, named).is_some()))
         .then_some(unit)
     }
 

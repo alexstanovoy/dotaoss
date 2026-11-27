@@ -201,6 +201,13 @@ impl MatchRng {
         stream
     }
 
+    pub(crate) fn for_specialist_prd(&self, stream: u64, offset: u64) -> Stream {
+        let mut stream = open_stream(self.seed, (1 << 60) | stream);
+        // Reserve 2^35 draws per origin and purpose on each logical body's stream.
+        stream.inner.set_word_pos(u128::from(offset) << 35);
+        stream
+    }
+
     /// The root seed every stream is derived from.
     pub fn seed(&self) -> &[u8; 32] {
         &self.seed

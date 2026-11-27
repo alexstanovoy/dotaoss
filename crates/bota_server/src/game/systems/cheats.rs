@@ -830,31 +830,7 @@ impl World {
         let Some(at) = self.open_landing_as(body, aim) else {
             return;
         };
-        let mut fresh = Seat::new(slot, team, hero, rules::STARTING_GOLD, rules::STASH_SLOTS);
-        let old = &self.seats[seat];
-        fresh.unit = old.unit;
-        fresh.created = old.created;
-        fresh.invulnerable = old.invulnerable;
-        fresh.courier = old.courier;
-        fresh.courier_left = old.courier_left;
-        fresh.kills = old.kills;
-        fresh.deaths = old.deaths;
-        fresh.assists = old.assists;
-        fresh.last_hits = old.last_hits;
-        fresh.denies = old.denies;
-        fresh.hero_damage = old.hero_damage;
-        fresh.structure_damage = old.structure_damage;
-        self.seats[seat] = fresh;
-        self.drafted_kits.clear_talent_gold(slot);
-        self.recent_teleports.0.retain(|entry| entry.seat != slot);
-        if self.neutral_crafting.enabled
-            && let Some(nc) = self.neutral_crafting.seats.get_mut(seat)
-        {
-            let emitted = nc.emitted;
-            *nc = crate::game::NeutralCraftingSeat::default();
-            nc.emitted = emitted;
-            self.ensure_neutral_offers();
-        }
+        self.reset_seat_progress(seat, slot, team, hero);
         // The same hero starts over: nothing learned, carried or worn.
         let Some(unit) = self.seats[seat].unit else {
             self.clear_neutral_items_rt_slot(slot);
@@ -866,6 +842,7 @@ impl World {
             self.settle();
             return;
         };
+        self.teardown_specialist(unit, crate::game::TeardownReason::Reset);
         self.detach_body(unit);
         self.teardown_unit_combat_state(unit, crate::game::TeardownReason::Reset);
         let mut changes = super::restoration::Changes::of(self.modifiers.get(unit));
@@ -906,6 +883,34 @@ impl World {
         self.raise_fallen_hero(seat, at);
     }
 
+    fn reset_seat_progress(&mut self, seat: usize, slot: SlotId, team: Team, hero: HeroId) {
+        let mut fresh = Seat::new(slot, team, hero, rules::STARTING_GOLD, rules::STASH_SLOTS);
+        let old = &self.seats[seat];
+        fresh.unit = old.unit;
+        fresh.created = old.created;
+        fresh.invulnerable = old.invulnerable;
+        fresh.courier = old.courier;
+        fresh.courier_left = old.courier_left;
+        fresh.kills = old.kills;
+        fresh.deaths = old.deaths;
+        fresh.assists = old.assists;
+        fresh.last_hits = old.last_hits;
+        fresh.denies = old.denies;
+        fresh.hero_damage = old.hero_damage;
+        fresh.structure_damage = old.structure_damage;
+        self.seats[seat] = fresh;
+        self.drafted_kits.clear_talent_gold(slot);
+        self.recent_teleports.0.retain(|entry| entry.seat != slot);
+        if self.neutral_crafting.enabled
+            && let Some(nc) = self.neutral_crafting.seats.get_mut(seat)
+        {
+            let emitted = nc.emitted;
+            *nc = crate::game::NeutralCraftingSeat::default();
+            nc.emitted = emitted;
+            self.ensure_neutral_offers();
+        }
+    }
+
     /// Dota's Hero Demo's Remove: a seat a cheat created leaves the match, its hero and every
     /// unit it drives taken off the map with nothing done on their death. The seats after it
     /// close up, and what remembered it by place forgets it.
@@ -923,6 +928,9 @@ impl World {
             driven.push(hero);
         }
         for unit in driven {
+            if !self.entities.contains(unit) {
+                continue;
+            }
             self.detach_body(unit);
             self.teardown_unit_combat_state(unit, crate::game::TeardownReason::Reset);
             self.despawn(unit);

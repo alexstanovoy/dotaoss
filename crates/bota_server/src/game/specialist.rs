@@ -1,0 +1,1137 @@
+//! Shared state and lifecycle operations for heroes with dynamic bodies.
+
+use bota_core::{Odds, item_def, kind_def, rules, ticks_of_ms};
+use bota_proto::{AbilityId, Fixed, Inflictor, ItemId, SlotId, Team, UnitKind};
+
+use crate::engine::{Specimen, StateHash};
+
+const MAX_SUBSTITUTION_TICKS: u32 = 60 * rules::TICKS_PER_SECOND;
+use crate::game::{
+    BAG_SLOTS, Entity, Event, Inventory, ItemStack, PseudoRandom, TeardownReason, Transform, World,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[specimen(low = MainHero, high = TempestDouble)]
+pub enum HeroBodyRole {
+    #[state_hash(tag = 0)]
+    MainHero,
+    #[state_hash(tag = 1)]
+    TempestDouble { main: Entity, spawned_at: u32 },
+    #[state_hash(tag = 2)]
+    SpiritBear { main: Entity, attack_leash: i32 },
+    #[state_hash(tag = 3)]
+    MeepoClone { main: Entity, clone_index: u8 },
+    #[state_hash(tag = 4)]
+    PrimalSplitSpirit {
+        main: Entity,
+        priority: u8,
+        carries_auras: bool,
+    },
+    #[state_hash(tag = 5)]
+    Illusion {
+        source_ability: AbilityId,
+        strong: bool,
+    },
+}
+
+impl HeroBodyRole {
+    fn main(self) -> Option<Entity> {
+        match self {
+            Self::TempestDouble { main, .. }
+            | Self::SpiritBear { main, .. }
+            | Self::MeepoClone { main, .. }
+            | Self::PrimalSplitSpirit { main, .. } => Some(main),
+            Self::MainHero | Self::Illusion { .. } => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[state_hash(as_u8)]
+pub enum InventoryRole {
+    FullWealth,
+    BearWealth,
+    DoubleClonedCDs,
+    CloneMirroredCDs,
+    Courier,
+    None,
+}
+
+impl InventoryRole {
+    pub fn counts_in_net_worth(self) -> bool {
+        matches!(self, Self::FullWealth | Self::BearWealth | Self::Courier)
+    }
+
+    pub fn accepts_ground_pickup(self) -> bool {
+        matches!(self, Self::FullWealth | Self::BearWealth | Self::Courier)
+    }
+
+    pub fn drops_on_death(self) -> bool {
+        matches!(self, Self::FullWealth | Self::BearWealth)
+    }
+
+    pub fn owns_items(self) -> bool {
+        self.accepts_ground_pickup()
+    }
+
+    pub fn mirrors_slot(self, slot: usize) -> bool {
+        match self {
+            Self::DoubleClonedCDs => slot < BAG_SLOTS,
+            // Oracle B18, build 6997: Phase Boots, Dagon, Midas and Energy Booster
+            // mirrored. Dagon retained a separate handle in backpack slot 6.
+            Self::CloneMirroredCDs => slot <= rules::INVENTORY_SLOTS,
+            _ => false,
+        }
+    }
+
+    fn copy_stack(self, mut stack: ItemStack) -> Option<ItemStack> {
+        if self == Self::DoubleClonedCDs
+            && (stack.id == ItemId::RAPIER
+                || item_def(stack.id).is_some_and(|def| def.drops_on_death))
+        {
+            return None;
+        }
+        stack.cooldown = if self == Self::DoubleClonedCDs
+            && item_def(stack.id).is_some_and(|def| def.key == "item_refresher")
+        {
+            ticks_of_ms(180_000)
+        } else {
+            0
+        };
+        stack.for_sale = false;
+        stack.disassemble_until = 0;
+        stack.recharge_left = 0;
+        stack.passive_wait = 0;
+        Some(stack)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct DeathGroup {
+    pub main: Entity,
+    pub members: Vec<Entity>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct SubstitutionGroup {
+    pub original: Entity,
+    pub alternatives: Vec<Entity>,
+    pub priority_order: Vec<Entity>,
+    pub expires_at: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
+struct ActiveSubstitution {
+    group: SubstitutionGroup,
+    original_transform: Transform,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct PersuasionRecord {
+    pub seat: SlotId,
+    pub unit: Entity,
+    pub original_team: Team,
+    pub hp_floor: Option<i32>,
+    pub family: AbilityId,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PersuasionSpec {
+    pub family: AbilityId,
+    pub quota: usize,
+    pub hp_floor: Option<i32>,
+    pub max_hp: Option<i32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, StateHash, Specimen)]
+#[specimen(low = Entity, high = ItemInstance)]
+pub enum PrdScope {
+    #[state_hash(tag = 0)]
+    Entity(Entity),
+    /// A registered logical group ID, stable across entity allocation.
+    #[state_hash(tag = 1)]
+    LinkedGroup(u32),
+    /// A registered physical item ID that follows the item when it moves.
+    #[state_hash(tag = 2)]
+    ItemInstance(u32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, StateHash, Specimen)]
+pub struct PrdKey {
+    pub scope: PrdScope,
+    pub origin: Inflictor,
+    pub purpose: u16,
+}
+
+#[derive(Clone, Debug, StateHash, Specimen)]
+struct PrdRoll {
+    key: PrdKey,
+    stream: u64,
+    roll: PseudoRandom,
+}
+
+impl PartialEq for PrdRoll {
+    fn eq(&self, other: &Self) -> bool {
+        (self.key, self.stream, self.roll.state()) == (other.key, other.stream, other.roll.state())
+    }
+}
+
+impl Eq for PrdRoll {}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[state_hash(ext = 0x9c)]
+pub struct SpecialistState {
+    death_groups: Vec<(u32, DeathGroup)>,
+    substitutions: Vec<ActiveSubstitution>,
+    persuaded: Vec<PersuasionRecord>,
+    prd: Vec<PrdRoll>,
+    prd_items: Vec<(u32, Entity)>,
+    illusion_serials: Vec<((SlotId, AbilityId), u32)>,
+}
+
+impl SpecialistState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            death_groups,
+            substitutions,
+            persuaded,
+            prd,
+            prd_items,
+            illusion_serials,
+        } = self;
+        death_groups.is_empty()
+            && substitutions.is_empty()
+            && persuaded.is_empty()
+            && prd.is_empty()
+            && prd_items.is_empty()
+            && illusion_serials.is_empty()
+    }
+
+    pub(super) fn settle_substitution_stats(
+        &self,
+        only: Option<&[Entity]>,
+        stats: &mut crate::engine::Table<crate::game::Stats>,
+    ) {
+        for active in &self.substitutions {
+            let original = active.group.original;
+            if only.is_none_or(|entities| entities.binary_search(&original).is_ok())
+                && let Some(stats) = stats.get_mut_untracked(original)
+            {
+                stats.hides = true;
+                stats.true_sight_immune = true;
+                stats.invulnerable = true;
+                stats.out_of_world = true;
+                stats.phased = true;
+            }
+        }
+    }
+}
+
+pub(crate) struct PreparedDeaths {
+    pub reports: Vec<(Entity, Option<Entity>)>,
+    pub retired: Vec<Entity>,
+}
+
+impl World {
+    pub fn set_hero_body_role(&mut self, unit: Entity, role: HeroBodyRole) -> bool {
+        if !self.entities.contains(unit)
+            || (role == HeroBodyRole::MainHero
+                && !self.seats.iter().any(|seat| seat.unit == Some(unit)))
+        {
+            return false;
+        }
+        if self.hero_body_role.get(unit) == Some(&role) {
+            return true;
+        }
+        if matches!(
+            role,
+            HeroBodyRole::PrimalSplitSpirit {
+                carries_auras: true,
+                ..
+            }
+        ) && self.has_other_substitution_aura_donor(unit)
+        {
+            return false;
+        }
+        if let HeroBodyRole::Illusion { source_ability, .. } = role {
+            let Some(seat) = self.owner_seat_of(unit) else {
+                return false;
+            };
+            if self.main_hero_of(unit) == Some(unit) || self.has_linked_death(unit) {
+                return false;
+            }
+            let Some(serial) = self.next_illusion_serial(seat, source_ability) else {
+                return false;
+            };
+            self.illusion_prd_serial.insert(unit, serial);
+        }
+        if let Some(main) = role.main() {
+            let Some(seat) = self.seats.iter().find(|seat| seat.unit == Some(main)) else {
+                return false;
+            };
+            if main == unit
+                || !self.entities.contains(main)
+                || self.team.get(unit) != Some(&seat.team)
+                || self
+                    .owner
+                    .get(unit)
+                    .is_some_and(|owner| *owner != seat.slot)
+            {
+                return false;
+            }
+            self.owner.insert(unit, seat.slot);
+        }
+        if !matches!(role, HeroBodyRole::Illusion { .. }) {
+            self.illusion_prd_serial.remove(unit);
+        }
+        self.clear_specialist_prd(PrdScope::Entity(unit));
+        self.hero_body_role.insert(unit, role);
+        true
+    }
+
+    fn has_other_substitution_aura_donor(&self, unit: Entity) -> bool {
+        self.specialist.substitutions.iter().any(|active| {
+            active.group.alternatives.contains(&unit)
+                && active
+                    .group
+                    .alternatives
+                    .iter()
+                    .any(|&body| body != unit && self.carries_substitution_auras(body))
+        })
+    }
+
+    fn next_illusion_serial(&mut self, seat: SlotId, source: AbilityId) -> Option<u32> {
+        let counters = &mut self.specialist.illusion_serials;
+        let key = (seat, source);
+        match counters.binary_search_by_key(&key, |&(key, _)| key) {
+            Ok(at) => {
+                counters[at].1 = counters[at].1.checked_add(1)?;
+                Some(counters[at].1)
+            }
+            Err(at) => {
+                counters.insert(at, (key, 1));
+                Some(1)
+            }
+        }
+    }
+
+    pub fn owner_seat_of(&self, entity: Entity) -> Option<SlotId> {
+        self.entities.contains(entity).then_some(())?;
+        if let Some(main) = self.hero_body_role.get(entity).and_then(|role| role.main()) {
+            return self
+                .seats
+                .iter()
+                .find(|seat| seat.unit == Some(main))
+                .map(|seat| seat.slot);
+        }
+        self.owner.get(entity).copied().or_else(|| {
+            self.seats
+                .iter()
+                .find(|seat| seat.unit == Some(entity))
+                .map(|seat| seat.slot)
+        })
+    }
+
+    pub fn main_hero_of(&self, entity: Entity) -> Option<Entity> {
+        self.seat(self.owner_seat_of(entity)?)?
+            .unit
+            .filter(|&main| self.entities.contains(main))
+    }
+
+    pub fn is_real_hero_or_clone_body(&self, entity: Entity) -> bool {
+        self.entities.contains(entity)
+            && match self.hero_body_role.get(entity) {
+                Some(
+                    HeroBodyRole::MainHero
+                    | HeroBodyRole::TempestDouble { .. }
+                    | HeroBodyRole::MeepoClone { .. },
+                ) => true,
+                Some(_) => false,
+                None => self.is_real_hero(entity),
+            }
+    }
+
+    pub(crate) fn specialist_credit_body(&self, entity: Entity) -> Option<Entity> {
+        match self.hero_body_role.get(entity)? {
+            HeroBodyRole::TempestDouble { .. }
+            | HeroBodyRole::SpiritBear { .. }
+            | HeroBodyRole::MeepoClone { .. }
+            | HeroBodyRole::PrimalSplitSpirit { .. } => self.main_hero_of(entity),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn combat_seat_of(&self, unit: Entity) -> Option<usize> {
+        let main = self.specialist_credit_body(unit).unwrap_or(unit);
+        self.seats
+            .iter()
+            .position(|seat| seat.unit == Some(main))
+            .or_else(|| {
+                let slot = self
+                    .specialist
+                    .persuaded
+                    .iter()
+                    .find(|record| record.unit == unit)?
+                    .seat;
+                self.seats.iter().position(|seat| seat.slot == slot)
+            })
+    }
+
+    pub(crate) fn specialist_linked_seat(&self, unit: Entity) -> Option<usize> {
+        let root = self
+            .specialist
+            .death_groups
+            .iter()
+            .find_map(|(_, group)| group.members.contains(&unit).then_some(group.main))?;
+        self.seats.iter().position(|seat| seat.unit == Some(root))
+    }
+
+    pub(crate) fn substitution_aura_source(&self, carrier: Entity) -> Option<Entity> {
+        let HeroBodyRole::PrimalSplitSpirit {
+            main,
+            carries_auras: true,
+            ..
+        } = *self.hero_body_role.get(carrier)?
+        else {
+            return None;
+        };
+        self.specialist
+            .substitutions
+            .iter()
+            .any(|active| {
+                active.group.original == main && active.group.alternatives.contains(&carrier)
+            })
+            .then_some(main)
+    }
+
+    /// Registers a bag policy. Put physical stacks elsewhere before replacing a bag.
+    pub fn set_inventory_role(&mut self, unit: Entity, role: InventoryRole) -> bool {
+        if !self.entities.contains(unit) {
+            return false;
+        }
+        if self.inventory_role.get(unit) == Some(&role) {
+            return true;
+        }
+        let mirror = matches!(
+            role,
+            InventoryRole::DoubleClonedCDs | InventoryRole::CloneMirroredCDs
+        );
+        let replaces = mirror || role == InventoryRole::None;
+        let physical = self.owns_physical_items(unit);
+        if replaces
+            && physical
+            && self.inventory.get(unit).is_some_and(|bag| {
+                bag.held().next().is_some()
+                    || bag.town_portal.flatten().is_some()
+                    || bag.neutral.is_some()
+            })
+        {
+            return false;
+        }
+        if mirror {
+            let Some(bag) = self.copy_inventory(unit, role) else {
+                return false;
+            };
+            self.inventory.insert(unit, bag);
+        } else if role == InventoryRole::None || !physical {
+            self.inventory.remove(unit);
+        }
+        self.inventory_role.insert(unit, role);
+        true
+    }
+
+    fn copy_inventory(&self, unit: Entity, role: InventoryRole) -> Option<Inventory> {
+        let main = self.main_hero_of(unit).filter(|&main| main != unit)?;
+        let source = self.inventory.get(main)?;
+        let mut bag = Inventory::empty(BAG_SLOTS);
+        for (at, stack) in source.slots.iter().take(BAG_SLOTS).enumerate() {
+            if role.mirrors_slot(at) {
+                bag.slots[at] = stack.and_then(|stack| role.copy_stack(stack));
+            }
+        }
+        bag.town_portal = source
+            .town_portal
+            .map(|stack| stack.and_then(|stack| role.copy_stack(stack)));
+        if role == InventoryRole::DoubleClonedCDs {
+            bag.neutral = source.neutral.map(|mut neutral| {
+                neutral.artifact.cooldown = 0;
+                neutral.enchantment.cooldown = 0;
+                neutral
+            });
+        }
+        Some(bag)
+    }
+
+    pub(crate) fn item_charge_holder(&self, unit: Entity, slot: usize) -> Entity {
+        let role = InventoryRole::CloneMirroredCDs;
+        if self.inventory_role.get(unit) == Some(&role)
+            && (role.mirrors_slot(slot) || crate::game::in_town_portal(slot))
+        {
+            return self.main_hero_of(unit).unwrap_or(unit);
+        }
+        unit
+    }
+
+    pub(crate) fn owns_physical_items(&self, unit: Entity) -> bool {
+        self.inventory_role
+            .get(unit)
+            .is_none_or(|role| role.owns_items())
+    }
+
+    pub(crate) fn drops_owned_items(&self, unit: Entity) -> bool {
+        self.inventory_role
+            .get(unit)
+            .map_or_else(|| self.is_real_hero(unit), |role| role.drops_on_death())
+    }
+
+    pub(crate) fn sync_mirrored_inventories(&mut self) {
+        for (unit, &role) in self.inventory_role.iter() {
+            if role == InventoryRole::CloneMirroredCDs
+                && let Some(main) = self.main_hero_of(unit)
+            {
+                sync_mirrored_inventory(&mut self.inventory, unit, main);
+            }
+        }
+    }
+
+    pub(crate) fn sync_mirrored_inventory(&mut self, unit: Entity) {
+        if self.inventory_role.get(unit) == Some(&InventoryRole::CloneMirroredCDs)
+            && let Some(main) = self.main_hero_of(unit)
+        {
+            sync_mirrored_inventory(&mut self.inventory, unit, main);
+        }
+    }
+
+    pub fn register_linked_death(&mut self, id: u32, group: DeathGroup) -> bool {
+        let valid = self.seats.iter().any(|seat| seat.unit == Some(group.main))
+            && self.alive(group.main)
+            && !group.members.is_empty()
+            && group.members.iter().enumerate().all(|(at, &member)| {
+                self.alive(member)
+                    && member != group.main
+                    && !group.members[..at].contains(&member)
+                    && !matches!(
+                        self.hero_body_role.get(member),
+                        Some(HeroBodyRole::Illusion { .. })
+                    )
+                    && !self.wears_illusion(member)
+                    && !self.is_substitution_alternative(member)
+                    && self.main_hero_of(member) == Some(group.main)
+            });
+        if !valid
+            || self.specialist.death_groups.iter().any(|(held, old)| {
+                *held == id
+                    || old.main == group.main
+                    || group.members.iter().any(|e| old.members.contains(e))
+            })
+        {
+            return false;
+        }
+        self.specialist.death_groups.push((id, group));
+        true
+    }
+
+    /// Settles one linked death through the ordinary bounty and respawn path.
+    pub fn resolve_linked_death(
+        &mut self,
+        victim: Entity,
+        killer: Option<Entity>,
+        events: &mut Vec<Event>,
+    ) -> bool {
+        if !self.entities.contains(victim)
+            || !self
+                .specialist
+                .death_groups
+                .iter()
+                .any(|(_, group)| group.main == victim || group.members.contains(&victim))
+        {
+            return false;
+        }
+        self.mark_specialist_fallen(victim);
+        self.bury(vec![(victim, killer)], events);
+        true
+    }
+
+    pub(crate) fn prepare_specialist_deaths(
+        &mut self,
+        fallen: Vec<(Entity, Option<Entity>)>,
+    ) -> PreparedDeaths {
+        if self.specialist.death_groups.is_empty() && self.specialist.substitutions.is_empty() {
+            return PreparedDeaths {
+                reports: fallen,
+                retired: Vec::new(),
+            };
+        }
+        let mut prepared = PreparedDeaths {
+            reports: Vec::with_capacity(fallen.len()),
+            retired: Vec::new(),
+        };
+        let mut settled_roots = Vec::new();
+        for (unit, killer) in fallen {
+            if prepared.retired.contains(&unit) || settled_roots.contains(&unit) {
+                continue;
+            }
+            let Some(victim) = self.substitution_casualty(unit, &mut prepared.retired) else {
+                continue;
+            };
+            let main = self.prepare_linked_death(victim, &mut prepared.retired);
+            if let Some(main) = main.filter(|&main| main != victim) {
+                self.substitution_casualty(main, &mut prepared.retired);
+            }
+            if let Some(root) = main.or((victim != unit).then_some(victim)) {
+                settled_roots.push(root);
+            }
+            prepared.reports.push((main.unwrap_or(victim), killer));
+        }
+        prepared
+    }
+
+    /// A lethal clone hit dissolves the group and despawns the clones even when Aegis revives the main. The hero kit can recreate them.
+    fn prepare_linked_death(
+        &mut self,
+        victim: Entity,
+        retired: &mut Vec<Entity>,
+    ) -> Option<Entity> {
+        let at = self
+            .specialist
+            .death_groups
+            .iter()
+            .position(|(_, group)| group.main == victim || group.members.contains(&victim))?;
+        let (id, group) = self.specialist.death_groups.remove(at);
+        self.clear_specialist_prd(PrdScope::LinkedGroup(id));
+        self.mark_specialist_fallen(group.main);
+        for member in group.members {
+            self.mark_specialist_fallen(member);
+            retired.push(member);
+        }
+        Some(group.main)
+    }
+
+    fn mark_specialist_fallen(&mut self, unit: Entity) {
+        if let Some(health) = self.health.get_mut(unit) {
+            health.hp = Fixed::ZERO;
+        }
+    }
+
+    fn is_substitution_alternative(&self, unit: Entity) -> bool {
+        self.specialist
+            .substitutions
+            .iter()
+            .any(|active| active.group.alternatives.contains(&unit))
+    }
+
+    fn has_linked_death(&self, unit: Entity) -> bool {
+        self.specialist
+            .death_groups
+            .iter()
+            .any(|(_, group)| group.main == unit || group.members.contains(&unit))
+    }
+
+    fn carries_substitution_auras(&self, unit: Entity) -> bool {
+        matches!(
+            self.hero_body_role.get(unit),
+            Some(HeroBodyRole::PrimalSplitSpirit {
+                carries_auras: true,
+                ..
+            })
+        )
+    }
+
+    pub fn substitute_entity(&mut self, group: SubstitutionGroup) -> bool {
+        let Some(slot) = self.owner_seat_of(group.original) else {
+            return false;
+        };
+        let Some(team) = self.team.get(group.original).copied() else {
+            return false;
+        };
+        if !self.alive(group.original)
+            || self.specialist_substituted(group.original)
+            || self.is_out_of_world(group.original)
+            || !(1..=MAX_SUBSTITUTION_TICKS).contains(&group.expires_at.saturating_sub(self.tick))
+            || group.alternatives.is_empty()
+            || group.alternatives.len() != group.priority_order.len()
+        {
+            return false;
+        }
+        if !self.valid_substitutes(&group, team, slot) {
+            return false;
+        }
+        let original = group.original;
+        let Some(original_transform) = self.transform.get(original).copied() else {
+            return false;
+        };
+        self.clear_displaced_orders(original);
+        self.call_off_aims_at(original);
+        self.transform.remove(original);
+        for &unit in &group.alternatives {
+            self.owner.insert(unit, slot);
+        }
+        self.specialist.substitutions.push(ActiveSubstitution {
+            group,
+            original_transform,
+        });
+        self.settle_entity_stats(original);
+        self.refresh_sight();
+        true
+    }
+
+    fn valid_substitutes(&self, group: &SubstitutionGroup, team: Team, slot: SlotId) -> bool {
+        if group
+            .alternatives
+            .iter()
+            .copied()
+            .filter(|&unit| self.carries_substitution_auras(unit))
+            .take(2)
+            .count()
+            > 1
+        {
+            return false;
+        }
+        for (at, &unit) in group.alternatives.iter().enumerate() {
+            if unit == group.original
+                || !self.alive(unit)
+                || self.pos(unit).is_none()
+                || self.team.get(unit) != Some(&team)
+                || self.owner_seat_of(unit).is_some_and(|owner| owner != slot)
+                || self.has_linked_death(unit)
+                || group.alternatives[..at].contains(&unit)
+                || !group.priority_order.contains(&unit)
+                || self.specialist.substitutions.iter().any(|active| {
+                    active.group.original == unit
+                        || active.group.alternatives.contains(&unit)
+                        || active.group.alternatives.contains(&group.original)
+                })
+            {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub(crate) fn living_substitutes(&self, original: Entity) -> impl Iterator<Item = Entity> + '_ {
+        self.specialist
+            .substitutions
+            .iter()
+            .find(|active| active.group.original == original)
+            .into_iter()
+            .flat_map(|active| active.group.priority_order.iter().copied())
+            .filter(|&unit| self.alive(unit))
+    }
+
+    pub(crate) fn specialist_substituted(&self, unit: Entity) -> bool {
+        self.specialist
+            .substitutions
+            .iter()
+            .any(|active| active.group.original == unit)
+    }
+
+    pub(crate) fn tick_substitutions(&mut self) {
+        for at in (0..self.specialist.substitutions.len()).rev() {
+            let active = &self.specialist.substitutions[at];
+            if active.group.expires_at > self.tick {
+                continue;
+            }
+            let aim = self
+                .living_substitutes(active.group.original)
+                .find_map(|unit| self.pos(unit));
+            let active = self.specialist.substitutions.remove(at);
+            self.land_substitution(active, aim);
+            self.refresh_sight();
+        }
+    }
+
+    fn land_substitution(&mut self, mut active: ActiveSubstitution, aim: Option<bota_proto::Vec2>) {
+        let original = active.group.original;
+        // Search near the surviving body and the saved origin once, then use the
+        // hull-inset map clamp when both searches exhaust their bounds.
+        active.original_transform.pos = aim
+            .and_then(|aim| self.open_landing_for(original, aim))
+            .unwrap_or_else(|| {
+                self.resolve_landing_for(original, active.original_transform.pos)
+                    .at
+            });
+        self.restore_substitution(&active);
+        for unit in active.group.alternatives {
+            self.despawn(unit);
+        }
+    }
+
+    fn restore_substitution(&mut self, active: &ActiveSubstitution) {
+        let original = active.group.original;
+        self.transform.insert(original, active.original_transform);
+        self.settle_entity_stats(original);
+    }
+
+    fn substitution_casualty(&mut self, unit: Entity, retired: &mut Vec<Entity>) -> Option<Entity> {
+        let Some(at) = self.specialist.substitutions.iter().position(|active| {
+            active.group.original == unit || active.group.alternatives.contains(&unit)
+        }) else {
+            return Some(unit);
+        };
+        let group = &mut self.specialist.substitutions[at].group;
+        if group.original != unit {
+            retired.push(unit);
+            group.alternatives.retain(|&body| body != unit);
+            group.priority_order.retain(|&body| body != unit);
+            if !group.alternatives.is_empty() {
+                return None;
+            }
+        }
+        let mut active = self.specialist.substitutions.remove(at);
+        let original = active.group.original;
+        if let Some(at) = self.pos(unit) {
+            active.original_transform.pos = at;
+        }
+        self.mark_specialist_fallen(original);
+        self.restore_substitution(&active);
+        for &alternative in &active.group.alternatives {
+            self.mark_specialist_fallen(alternative);
+        }
+        retired.extend(active.group.alternatives);
+        Some(original)
+    }
+
+    pub fn persuade_unit(&mut self, caster: Entity, target: Entity, spec: PersuasionSpec) -> bool {
+        let Some(seat) = self.owner_seat_of(caster) else {
+            return false;
+        };
+        let Some(&team) = self.team.get(caster) else {
+            return false;
+        };
+        let Some(&former) = self.team.get(target).filter(|&&side| side != team) else {
+            return false;
+        };
+        let Some(old_max) = self.stats.get(target).map(|stats| stats.max_hp) else {
+            return false;
+        };
+        if team == Team::Neutral
+            || !self.alive(caster)
+            || !self.alive(target)
+            || self.is_out_of_world(target)
+            || spec.quota == 0
+            || self.kind.get(target).is_none_or(|&kind| {
+                !kind_def(kind).creep || matches!(kind, UnitKind::Roshan | UnitKind::Tormentor)
+            })
+            || spec
+                .hp_floor
+                .is_some_and(|hp| !(1..=Fixed::MAX.to_int()).contains(&hp))
+            || spec.max_hp.is_some_and(|hp| {
+                !(1..=Fixed::MAX.to_int()).contains(&hp)
+                    || spec.hp_floor.is_some_and(|floor| floor > hp)
+            })
+        {
+            return false;
+        }
+        let original_team = self
+            .specialist
+            .persuaded
+            .iter()
+            .find(|record| record.unit == target)
+            .map_or(former, |record| record.original_team);
+        self.specialist
+            .persuaded
+            .retain(|record| record.unit != target);
+        self.evict_persuasion(seat, spec.family, spec.quota);
+        self.transfer_persuaded_unit(target, team, seat);
+        self.specialist.persuaded.push(PersuasionRecord {
+            seat,
+            unit: target,
+            original_team,
+            hp_floor: spec.hp_floor,
+            family: spec.family,
+        });
+        self.apply_persuasion_health(target, old_max, spec);
+        self.refresh_sight();
+        true
+    }
+
+    fn transfer_persuaded_unit(&mut self, target: Entity, team: Team, seat: SlotId) {
+        self.visibility.remove(target);
+        self.set_team(target, team);
+        self.owner.insert(target, seat);
+        self.march.remove(target);
+        self.lane.remove(target);
+        self.lane_ai.remove(target);
+        self.neutral_ai.remove(target);
+        self.camp_home.remove(target);
+        self.neutral_cast_wait.remove(target);
+        self.clear_displaced_orders(target);
+        self.route.remove(target);
+        self.call_off_aims(target, |side| side == team);
+    }
+
+    fn evict_persuasion(&mut self, seat: SlotId, family: AbilityId, quota: usize) {
+        let matching = |record: &PersuasionRecord| record.seat == seat && record.family == family;
+        let count = self
+            .specialist
+            .persuaded
+            .iter()
+            .filter(|record| matching(record))
+            .count();
+        for _ in quota.saturating_sub(1)..count {
+            let oldest = self
+                .specialist
+                .persuaded
+                .iter()
+                .find(|record| matching(record))
+                .expect("persuasion quota has an older unit")
+                .unit;
+            self.despawn(oldest);
+        }
+    }
+
+    fn apply_persuasion_health(&mut self, unit: Entity, old_max: Fixed, spec: PersuasionSpec) {
+        let before = self.health.get(unit).expect("a living creep has health").hp;
+        let cap = spec
+            .max_hp
+            .or_else(|| spec.hp_floor.filter(|&hp| Fixed::from_int(hp) > old_max));
+        if let Some(max) = cap {
+            let bonus = self.stat_bonus.get_or_insert_with(unit, Default::default);
+            bonus.max_hp = bonus
+                .max_hp
+                .saturating_add(max.saturating_sub(old_max.to_int()));
+        }
+        self.ensure_stats(unit);
+        if let (Some(h), Some(stats)) = (self.health.get_mut(unit), self.stats.get(unit)) {
+            h.hp = before
+                .max(Fixed::from_int(spec.hp_floor.unwrap_or(1)))
+                .min(stats.max_hp);
+        }
+    }
+}
+
+fn sync_mirrored_inventory(
+    inventory: &mut crate::engine::Table<Inventory>,
+    unit: Entity,
+    main: Entity,
+) {
+    let Some(source) = inventory.get(main) else {
+        return;
+    };
+    let desired = std::array::from_fn(|at| source.slots.get(at).copied().flatten());
+    let scroll = source.town_portal;
+    if let Some(bag) = inventory.get_mut(unit) {
+        sync_mirrored_slots(&mut bag.slots, desired);
+        bag.town_portal =
+            scroll.map(|source| sync_mirrored_stack(bag.town_portal.flatten(), source));
+    }
+}
+
+fn same_stack(old: ItemStack, new: ItemStack) -> bool {
+    (old.id, old.owner, old.bought_tick) == (new.id, new.owner, new.bought_tick)
+}
+
+fn sync_mirrored_stack(old: Option<ItemStack>, source: Option<ItemStack>) -> Option<ItemStack> {
+    let source = source?;
+    let mut stack = old
+        .filter(|&stack| same_stack(stack, source))
+        .or_else(|| InventoryRole::CloneMirroredCDs.copy_stack(source))?;
+    stack.level = source.level;
+    stack.mode = source.mode;
+    stack.charges = source.charges;
+    stack.free_charges = source.free_charges;
+    stack.sentries = source.sentries;
+    stack.sentry_active = source.sentry_active;
+    stack.rune = source.rune;
+    stack.recharge_left = source.recharge_left;
+    stack.life = source.life;
+    Some(stack)
+}
+
+fn sync_mirrored_slots(
+    slots: &mut [Option<ItemStack>],
+    desired: [Option<ItemStack>; rules::INVENTORY_SLOTS + 1],
+) {
+    let mut old: [Option<ItemStack>; rules::INVENTORY_SLOTS + 1] =
+        std::array::from_fn(|at| slots[at]);
+    // Match unchanged positions first, so identical purchases in two slots keep their own waits.
+    for (at, source) in desired.into_iter().enumerate() {
+        slots[at] = source.and_then(|source| {
+            old[at]
+                .filter(|&stack| same_stack(stack, source))
+                .and_then(|_| old[at].take())
+        });
+    }
+    for (at, source) in desired.into_iter().enumerate() {
+        let Some(source) = source else { continue };
+        let previous = slots[at].or_else(|| {
+            old.iter_mut()
+                .find(|slot| slot.is_some_and(|stack| same_stack(stack, source)))
+                .and_then(Option::take)
+        });
+        slots[at] = sync_mirrored_stack(previous, Some(source));
+    }
+}
+
+impl World {
+    /// Registers the current bearer of an item instance. Moving it keeps its streak.
+    pub fn bind_prd_item(&mut self, instance: u32, unit: Entity) -> bool {
+        if !self.entities.contains(unit) {
+            return false;
+        }
+        let bindings = &mut self.specialist.prd_items;
+        match bindings.binary_search_by_key(&instance, |binding| binding.0) {
+            Ok(at) => bindings[at].1 = unit,
+            Err(at) => bindings.insert(at, (instance, unit)),
+        }
+        true
+    }
+
+    pub fn clear_specialist_prd(&mut self, scope: PrdScope) {
+        self.specialist.prd.retain(|roll| roll.key.scope != scope);
+        if let PrdScope::ItemInstance(instance) = scope {
+            self.specialist.prd_items.retain(|&(id, _)| id != instance);
+        }
+    }
+
+    pub fn roll_specialist_prd(&mut self, key: PrdKey, odds: Odds) -> Option<bool> {
+        let stream = self.specialist_prd_stream(key.scope)?;
+        if odds == Odds::NEVER {
+            return Some(false);
+        }
+        let origin = match key.origin {
+            Inflictor::Ability(id) => u32::from(id.0),
+            Inflictor::Item(id) => (1 << 16) | u32::from(id.0),
+        };
+        let offset = (u64::from(origin) << 16) | u64::from(key.purpose);
+        let bank = &mut self.specialist.prd;
+        let at = match bank.binary_search_by_key(&key, |entry| entry.key) {
+            Ok(at) => at,
+            Err(at) => {
+                let roll = PseudoRandom::new(self.rng.for_specialist_prd(stream, offset));
+                bank.insert(at, PrdRoll { key, stream, roll });
+                at
+            }
+        };
+        Some(bank[at].roll.roll(odds))
+    }
+
+    fn specialist_prd_stream(&self, scope: PrdScope) -> Option<u64> {
+        match scope {
+            PrdScope::Entity(body) => self.prd_body_identity(body),
+            PrdScope::LinkedGroup(id) => self
+                .specialist
+                .death_groups
+                .iter()
+                .any(|&(held, _)| held == id)
+                .then_some((1 << 48) | u64::from(id)),
+            PrdScope::ItemInstance(id) => self
+                .specialist
+                .prd_items
+                .binary_search_by_key(&id, |binding| binding.0)
+                .ok()
+                .map(|_| (2 << 48) | u64::from(id)),
+        }
+    }
+
+    fn prd_body_identity(&self, body: Entity) -> Option<u64> {
+        let seat = self.owner_seat_of(body)?;
+        let (role, instance) = match self.hero_body_role.get(body) {
+            Some(HeroBodyRole::MainHero) => (0, 0),
+            Some(HeroBodyRole::TempestDouble { spawned_at, .. }) => (1, *spawned_at),
+            Some(HeroBodyRole::SpiritBear { .. }) => (2, 0),
+            Some(HeroBodyRole::MeepoClone { clone_index, .. }) => (3, u32::from(*clone_index)),
+            Some(HeroBodyRole::PrimalSplitSpirit { priority, .. }) => (4, u32::from(*priority)),
+            Some(HeroBodyRole::Illusion { source_ability, .. }) => {
+                let serial = u64::from(*self.illusion_prd_serial.get(body)?);
+                return Some(
+                    (1 << 59)
+                        | (u64::from(seat.0) << 48)
+                        | (u64::from(source_ability.0) << 32)
+                        | serial,
+                );
+            }
+            None if self.main_hero_of(body) == Some(body) => (0, 0),
+            None => return None,
+        };
+        Some((role << 40) | (u64::from(seat.0) << 32) | u64::from(instance))
+    }
+
+    pub(crate) fn teardown_specialist(&mut self, unit: Entity, reason: TeardownReason) -> bool {
+        if !matches!(reason, TeardownReason::Despawn | TeardownReason::Reset) {
+            return false;
+        }
+        self.hero_body_role.remove(unit);
+        self.illusion_prd_serial.remove(unit);
+        self.inventory_role.remove(unit);
+        let seat = self
+            .seats
+            .iter()
+            .find(|seat| seat.unit == Some(unit))
+            .map(|seat| seat.slot);
+        let mut retire: Vec<_> = self
+            .hero_body_role
+            .iter()
+            .filter_map(|(body, role)| {
+                let owned_illusion = matches!(role, HeroBodyRole::Illusion { .. })
+                    && seat.is_some_and(|seat| self.owner.get(body) == Some(&seat));
+                (owned_illusion || role.main() == Some(unit)).then_some(body)
+            })
+            .collect();
+        if let Some(seat) = seat {
+            self.specialist
+                .illusion_serials
+                .retain(|&((owner, _), _)| owner != seat);
+        }
+        let restored = self.detach_specialist_groups(unit, &mut retire);
+        self.specialist.persuaded.retain(|record| {
+            if Some(record.seat) == seat && record.unit != unit {
+                retire.push(record.unit);
+                false
+            } else {
+                record.unit != unit
+            }
+        });
+        self.specialist
+            .prd_items
+            .retain(|&(_, holder)| holder != unit);
+        self.specialist.prd.retain(|roll| match roll.key.scope {
+            PrdScope::Entity(body) => body != unit,
+            PrdScope::LinkedGroup(id) => self
+                .specialist
+                .death_groups
+                .iter()
+                .any(|&(held, _)| held == id),
+            PrdScope::ItemInstance(id) => self
+                .specialist
+                .prd_items
+                .binary_search_by_key(&id, |binding| binding.0)
+                .is_ok(),
+        });
+        retire.sort_unstable();
+        retire.dedup();
+        for body in retire {
+            self.despawn(body);
+        }
+        restored
+    }
+
+    fn detach_specialist_groups(&mut self, unit: Entity, retire: &mut Vec<Entity>) -> bool {
+        self.specialist.death_groups.retain_mut(|(_, group)| {
+            if group.main == unit {
+                retire.extend(&group.members);
+                return false;
+            }
+            group.members.retain(|&member| member != unit);
+            !group.members.is_empty()
+        });
+        let mut restored = false;
+        for at in (0..self.specialist.substitutions.len()).rev() {
+            let group = &mut self.specialist.substitutions[at].group;
+            if group.original == unit {
+                retire.extend(&group.alternatives);
+                self.specialist.substitutions.remove(at);
+            } else if group.alternatives.contains(&unit) {
+                group.alternatives.retain(|&member| member != unit);
+                group.priority_order.retain(|&member| member != unit);
+                if group.alternatives.is_empty() {
+                    let active = self.specialist.substitutions.remove(at);
+                    let aim = Some(active.original_transform.pos);
+                    self.land_substitution(active, aim);
+                    restored = true;
+                }
+            }
+        }
+        restored
+    }
+}

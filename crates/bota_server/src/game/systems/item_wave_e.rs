@@ -14,8 +14,6 @@ use super::illusion::{IllusionLifetime, IllusionSpec};
 
 /// Armlet / Berserker's Sabatons strength ramp duration: `0.6s` = `18` ticks at 30 Hz.
 pub(crate) const UNHOLY_RAMP_TICKS: u8 = 18;
-/// Hand of Midas total XP multiplier in Dota 7.42: `2.1x` (`+110%` on top of normal death XP).
-const MIDAS_BONUS_XP_PCT: i32 = 110;
 /// Minimum non-removal damage instance that can trigger Mjollnir Static Charge.
 const STATIC_CHARGE_MIN_DAMAGE: i32 = 5;
 
@@ -361,19 +359,29 @@ impl World {
         else {
             return false;
         };
-        let bonus_gold = item_def(ItemId::HAND_OF_MIDAS).map_or(160, |d| d.value_int("bonus_gold"));
-        let creep_xp = self.bounty.get(on).map_or(0, |b| b.xp);
-        let extra_xp = creep_xp * MIDAS_BONUS_XP_PCT / 100;
-        self.kill_by_hp_removal(user, on);
-        if let Some(seat) = self.seat_of(user) {
-            self.award_gold(seat, bonus_gold, GoldPool::Reliable);
-            let mut xp_events = Vec::new();
-            if extra_xp > 0 {
-                self.grant_xp(seat, extra_xp, &mut xp_events);
-            }
-            self.events.extend(xp_events);
-        }
+        self.settle_transmute(user, on);
         true
+    }
+
+    /// Dota 7.42a build 6997 oracle: Batch 16 Hand of Midas (B16:36–41), B17:214 / B17:225.
+    fn settle_transmute(&mut self, user: Entity, victim: Entity) {
+        let creep_xp = self.bounty.get_mut(victim).map_or(0, |bounty| {
+            bounty.gold = GoldRange::ZERO;
+            bounty.team = 0;
+            bounty.bonus = 0;
+            std::mem::take(&mut bounty.xp)
+        });
+        self.kill_by_hp_removal(user, victim);
+        if let Some(seat) = self.combat_seat_of(user) {
+            let gold =
+                item_def(ItemId::HAND_OF_MIDAS).map_or(160, |def| def.value_int("bonus_gold"));
+            self.award_gold(seat, gold, GoldPool::Unreliable);
+            if creep_xp > 0 {
+                let mut events = Vec::new();
+                self.grant_xp(seat, creep_xp, &mut events);
+                self.events.extend(events);
+            }
+        }
     }
 
     fn is_ancient_neutral(&self, entity: Entity) -> bool {
@@ -705,7 +713,7 @@ impl World {
     }
 
     pub(crate) fn drop_rapiers_on_death(&mut self, entity: Entity) {
-        if !self.is_real_hero(entity) {
+        if !self.drops_owned_items(entity) {
             return;
         }
         let Some(pos) = self.pos(entity) else {

@@ -149,6 +149,15 @@ impl World {
 
     /// Clears away what has fallen and tells who may know.
     pub fn bury(&mut self, fallen: Vec<(Entity, Option<Entity>)>, events: &mut Vec<Event>) {
+        let prepared = self.prepare_specialist_deaths(fallen);
+        self.bury_reported(prepared.reports, events);
+        // Keep the retired bodies available as credited damage sources until settlement ends.
+        for body in prepared.retired {
+            self.despawn(body);
+        }
+    }
+
+    fn bury_reported(&mut self, fallen: Vec<(Entity, Option<Entity>)>, events: &mut Vec<Event>) {
         // Who learns of each fall is worked out before anything is cleared
         // away: what falls beside another still saw it fall.
         let told: Vec<Told> = fallen
@@ -167,10 +176,9 @@ impl World {
             if self.bury_ground_item(entity, killer, events) {
                 continue;
             }
-            if self.begin_reincarnation(entity) {
-                continue;
-            }
-            if self.try_skeleton_respawn_or_wraith_delay(entity, killer) {
+            if self.begin_reincarnation(entity)
+                || self.try_skeleton_respawn_or_wraith_delay(entity, killer)
+            {
                 continue;
             }
             if self.neutral_crafting.enabled

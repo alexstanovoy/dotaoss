@@ -78,7 +78,7 @@ impl World {
         &self,
         unit: crate::game::Entity,
     ) -> Option<crate::game::Entity> {
-        self.seat(*self.owner.get(unit)?)?.unit
+        self.main_hero_of(unit)
     }
 
     pub(super) fn controls_unit(
@@ -103,7 +103,7 @@ impl World {
             .map(|seat| seat.slot)
             .or_else(|| {
                 self.of_wire(named)
-                    .and_then(|unit| self.owner.get(unit).copied())
+                    .and_then(|unit| self.owner_seat_of(unit))
             })?;
         self.seat(owner)
             .filter(|seat| seat.created && seat.slot != slot)

@@ -601,6 +601,31 @@ impl World {
                 }
             }
         }
+        self.assemble_specialist_bags();
+        self.sync_mirrored_inventories();
+    }
+
+    fn assemble_specialist_bags(&mut self) {
+        if self.inventory_role.is_empty() {
+            return;
+        }
+        let bears: Vec<_> = self
+            .inventory_role
+            .iter()
+            .filter_map(|(unit, &role)| {
+                (role == crate::game::InventoryRole::BearWealth).then_some(unit)
+            })
+            .collect();
+        for unit in bears {
+            let Some(seat) = self.owner_seat_of(unit) else {
+                continue;
+            };
+            self.track_backpack(unit);
+            if let Some(bag) = self.inventory.get_mut(unit) {
+                bag.combine_wards();
+                assemble_pool(self.catalogue, seat, self.tick, None, &mut [bag], None);
+            }
+        }
     }
 
     /// Whether the seat already holds the upgrade the item grants, so that buying it again is refused.
@@ -854,6 +879,7 @@ impl World {
     /// A use that does nothing spends nothing: the charge, the cooldown and
     /// the slot are only touched once whatever the item does has been done.
     pub fn begin_item(&mut self, entity: Entity, slot: usize, target: Target) -> bool {
+        self.sync_mirrored_inventory(entity);
         let Some(bag) = self.inventory.get(entity) else {
             return false;
         };
@@ -947,31 +973,39 @@ impl World {
             stack.cooldown = if def.shared_wait { 0 } else { cooldown };
             stack.touched = true;
             stack.disassemble_until = 0;
-            // A use that lets a rune out spent nothing: the rune refilled it.
-            let spends = if used.rune.is_some() {
-                Spends::Nothing
-            } else {
-                def.spends
-            };
-            stack.charges = match spends {
-                Spends::Nothing => stack.charges,
-                Spends::One => stack.charges.saturating_sub(1),
-                Spends::All => 0,
-            };
-            // What gains charges again is kept when the last one goes;
-            // what does not is gone with it (never empties the neutral slot).
-            if stack.charges == 0
-                && def.cast_charges == 0
-                && !def.kept_empty
-                && spends != Spends::Nothing
-                && let Some(held) = bag.slot_mut(slot)
-            {
-                *held = None;
-                if def.permanent.is_some() {
-                    self.ensure_stats(entity);
-                }
+        }
+        if used.rune.is_none() && def.spends != Spends::Nothing {
+            self.spend_item_use(entity, slot, used.id, def);
+        }
+    }
+
+    fn spend_item_use(&mut self, entity: Entity, slot: usize, used: ItemId, def: &ItemDef) {
+        let holder = self.item_charge_holder(entity, slot);
+        let Some(bag) = self.inventory.get_mut(holder) else {
+            return;
+        };
+        let Some(stack) = bag.usable_stack_mut(slot).filter(|stack| stack.id == used) else {
+            return;
+        };
+        stack.touched = true;
+        stack.disassemble_until = 0;
+        stack.charges = match def.spends {
+            Spends::Nothing => stack.charges,
+            Spends::One => stack.charges.saturating_sub(1),
+            Spends::All => 0,
+        };
+        // Rechargeable items and the dedicated neutral slot retain their stacks.
+        if stack.charges == 0
+            && def.cast_charges == 0
+            && !def.kept_empty
+            && let Some(held) = bag.slot_mut(slot)
+        {
+            *held = None;
+            if def.permanent.is_some() {
+                self.ensure_stats(holder);
             }
         }
+        self.sync_mirrored_inventories();
     }
 
     fn pay_item_pools(&mut self, entity: Entity, cost: i32, health_cost: i32) {
@@ -1389,7 +1423,8 @@ impl World {
     /// Burns one charge of what sits in a slot, clearing the slot when the
     /// last one goes.
     pub fn spend_charge(&mut self, entity: Entity, slot: usize) {
-        if let Some(bag) = self.inventory.get_mut(entity)
+        let holder = self.item_charge_holder(entity, slot);
+        if let Some(bag) = self.inventory.get_mut(holder)
             && let Some(held) = bag.slot_mut(slot)
             && let Some(stack) = held
         {
@@ -1400,6 +1435,7 @@ impl World {
                 *held = None;
             }
         }
+        self.sync_mirrored_inventories();
     }
 
     /// Moves a stack to another slot, merging compatible charges up to the cap

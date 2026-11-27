@@ -353,17 +353,21 @@ impl World {
         if !from_enemy_player_or_roshan || !self.is_real_hero(blow.target) {
             return;
         }
-        let found = self
-            .active_item_stacks(blow.target)
-            .find_map(|(slot, stack)| {
-                let barrier = item_def(stack.id)?.charge_barrier?;
-                Some((slot, stack.id, stack.charges, barrier))
-            });
+        self.apply_consecrated_wraps_burst(blow.target);
+    }
+
+    fn apply_consecrated_wraps_burst(&mut self, target: Entity) {
+        self.sync_mirrored_inventory(target);
+        let found = self.active_item_stacks(target).find_map(|(slot, stack)| {
+            let barrier = item_def(stack.id)?.charge_barrier?;
+            Some((slot, stack.id, stack.charges, barrier))
+        });
         let Some((slot, item, charges, cb)) = found else {
             return;
         };
         // Reset recharge countdown on player/Roshan damage (Note0).
-        if let Some(bag) = self.inventory.get_mut(blow.target)
+        let holder = self.item_charge_holder(target, slot);
+        if let Some(bag) = self.inventory.get_mut(holder)
             && let Some(stack) = bag.slots[slot].as_mut()
         {
             stack.recharge_left = cb.recharge_ticks.min(u32::from(u16::MAX)) as u16;
@@ -371,13 +375,14 @@ impl World {
                 stack.charges = 0;
             }
         }
+        self.sync_mirrored_inventories();
         if charges == 0 {
             return;
         }
         let added = i32::from(charges) * cb.barrier_per_stack;
         let existing_left = self
             .modifiers
-            .get(blow.target)
+            .get(target)
             .and_then(|on_it| {
                 on_it.active().find_map(|h| match h.kind {
                     ModifierKind::ConsecratedBarrier { left, .. } => Some(left),
@@ -387,9 +392,9 @@ impl World {
             .unwrap_or(0);
         let new_left = (existing_left + added).min(cb.max_barrier);
         self.put_item_modifier(
-            blow.target,
+            target,
             item,
-            blow.target,
+            target,
             ModifierKind::ConsecratedBarrier {
                 left: new_left,
                 stacks: charges,

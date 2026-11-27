@@ -12,13 +12,15 @@ use crate::game::{
 impl World {
     /// Illusion bags are copies for stats and display, never physical inventories.
     pub(crate) fn copied_inventory(&self, unit: Entity) -> bool {
-        self.illusion.contains(unit) || self.wears_illusion(unit)
+        !self.owns_physical_items(unit) || self.illusion.contains(unit) || self.wears_illusion(unit)
     }
     pub(crate) fn physical_inventory(&self, unit: Entity) -> bool {
         self.inventory.contains(unit) && !self.copied_inventory(unit)
     }
     pub(crate) fn may_receive_item(&self, unit: Entity, item: bota_proto::ItemId) -> bool {
-        bota_core::may_receive_item(self.physical_inventory(unit), self.is_real_hero(unit), item)
+        let hero_bag = self.is_real_hero(unit)
+            || self.inventory_role.get(unit) == Some(&crate::game::InventoryRole::BearWealth);
+        bota_core::may_receive_item(self.physical_inventory(unit), hero_bag, item)
     }
 
     /// Starts walking an item out of one of a unit's bag slots.
@@ -133,6 +135,7 @@ impl World {
             }
         }
         self.recycle_entity_snapshot(entities);
+        self.sync_mirrored_inventories();
     }
 
     /// Walks a unit within reach of a spot and lays the stack there.

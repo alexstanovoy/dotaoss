@@ -915,6 +915,9 @@ impl World {
     /// sight, wherever it came from, and never a unit where its side could
     /// not see it.
     pub fn shows(&self, team: Team, entity: Entity) -> bool {
+        if self.specialist_substituted(entity) {
+            return false;
+        }
         if self.trance_reveals(team, entity) {
             return true;
         }

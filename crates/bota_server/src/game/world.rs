@@ -69,6 +69,7 @@ world_tables! {
     pub struct World;
 
     state {
+        pub specialist: crate::game::SpecialistState = crate::game::SpecialistState::default();
         /// Ticks since the match began.
         pub tick: u32 = 0;
         /// Active effect entities, contributing no bytes to the fingerprint when idle.
@@ -590,6 +591,9 @@ world_tables! {
         pub mana_drain: crate::game::ManaDrainState;
         /// Dead enemy heroes tracked by Lion's To Hell innate.
         pub to_hell_victims: crate::game::ToHellVictims;
+        pub(crate) hero_body_role: crate::game::HeroBodyRole;
+        pub(crate) inventory_role: crate::game::InventoryRole;
+        pub(crate) illusion_prd_serial: u32;
     }
 
     derived {
@@ -1406,11 +1410,14 @@ impl World {
         self.visibility.remove(entity);
         self.applied.remove(entity);
         self.prd.remove(entity);
-        if self.entities.contains(entity) {
+        let restored = if self.entities.contains(entity) {
+            let restored = self.teardown_specialist(entity, TeardownReason::Despawn);
             self.teardown_unit_combat_state(entity, TeardownReason::Despawn);
+            restored
         } else {
             self.clear_neutral_items_rt_for(entity, None, false);
-        }
+            false
+        };
         let hooks: Vec<Entity> = self
             .entities
             .iter()
@@ -1425,6 +1432,9 @@ impl World {
         }
         let freed = self.entities.free(entity);
         self.refresh_restoration(entity, changes);
+        if restored {
+            self.refresh_sight();
+        }
         freed
     }
 
@@ -1613,6 +1623,7 @@ impl World {
     /// Pools follow their maxima as [`derive_stats`] moves them.
     pub fn settle(&mut self) {
         let _profile = self.scope(Phase::Settle);
+        self.sync_mirrored_inventories();
         self.refresh_stats();
         self.refresh_sight();
         self.note_what_is_shown();
@@ -1688,6 +1699,7 @@ impl World {
         self.tick_couriers();
         self.tick_handling();
         self.settle_sales();
+        self.tick_substitutions();
         self.tick_expiries();
         self.ensure_neutral_offers();
     }

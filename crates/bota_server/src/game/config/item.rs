@@ -21,8 +21,24 @@ impl World {
         if !self.use_effect_of(user, slot, used, target) {
             return false;
         }
+        if used.0 == ItemId::CHAINMAIL {
+            self.spend_mirrored_chainmail(user, slot);
+        }
         self.tell_item_used(user, used.0, target, before);
         true
+    }
+
+    fn spend_mirrored_chainmail(&mut self, user: Entity, slot: usize) {
+        let holder = self.item_charge_holder(user, slot);
+        if holder != user
+            && let Some(held) = self
+                .inventory
+                .get_mut(holder)
+                .and_then(|bag| bag.slot_mut(slot))
+        {
+            *held = None;
+            self.sync_mirrored_inventories();
+        }
     }
 
     /// Tells a use that took effect to the sides that see the user where it stood or where it

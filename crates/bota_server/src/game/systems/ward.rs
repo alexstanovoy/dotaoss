@@ -96,14 +96,16 @@ impl World {
         if !self.stand_ward(user, target, (ward, units[0].unit()), ticks, range) {
             return false;
         }
+        let holder = self.item_charge_holder(user, slot);
         if let Some(held) = self
             .inventory
-            .get_mut(user)
+            .get_mut(holder)
             .and_then(|bag| bag.slot_mut(slot))
             .and_then(Option::as_mut)
         {
             held.spend_ward();
         }
+        self.sync_mirrored_inventories();
         true
     }
 
@@ -115,14 +117,16 @@ impl World {
         {
             return;
         }
+        let holder = self.item_charge_holder(user, slot);
         if let Some(held) = self
             .inventory
-            .get_mut(user)
+            .get_mut(holder)
             .and_then(|bag| bag.slot_mut(slot))
             .and_then(Option::as_mut)
             .filter(|held| held.id == ItemId::WARD_DISPENSER)
         {
             held.switch_ward();
         }
+        self.sync_mirrored_inventories();
     }
 }

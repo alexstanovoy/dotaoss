@@ -161,6 +161,7 @@ impl AbilityBook {
         self.layout.hud.as_ref()
     }
 
+    /// Invoked, stance-bound and morphed entries can be dormant. Native entries stay active off the HUD.
     pub fn is_entry_active(&self, index: usize) -> bool {
         self.slots.get(index).is_some()
             && match self.provenance(index) {

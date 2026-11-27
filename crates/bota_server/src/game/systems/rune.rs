@@ -416,9 +416,10 @@ impl World {
     /// was full when the rune was stored, two charges more otherwise [LOC
     /// DOTA_Tooltip_ability_item_bottle_Description and _Note1].
     fn let_out_rune(&mut self, user: Entity, slot: usize, rune: HeldRune) {
+        let holder = self.item_charge_holder(user, slot);
         if let Some(stack) = self
             .inventory
-            .get_mut(user)
+            .get_mut(holder)
             .and_then(|bag| bag.slot_mut(slot))
             .and_then(Option::as_mut)
         {
@@ -433,6 +434,7 @@ impl World {
                 _ => full,
             };
         }
+        self.sync_mirrored_inventories();
         self.activate_rune(user, rune.kind, rune.gold, true);
     }
 
