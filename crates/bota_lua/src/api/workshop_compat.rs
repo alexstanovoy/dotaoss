@@ -272,11 +272,10 @@ fn unit_check(
 ) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
-    vm.charge_fuel(super::CALL_FUEL + snapshot.units.len() as u64)?;
+    if state.snapshot.is_none() {
+        return Err(vm.error("a current view is required"));
+    }
+    vm.charge_fuel(super::CALL_FUEL + crate::state::HANDLE_FUEL)?;
     let known = state.visible_unit(id);
     vm.charge_fuel(known.map_or(0, |known| known.unit.effects.len()) as u64)?;
     vm.results(&[Value::Boolean(
@@ -291,11 +290,10 @@ fn unit_check(
 fn power(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
-    vm.charge_fuel(super::CALL_FUEL + snapshot.units.len() as u64)?;
+    if state.snapshot.is_none() {
+        return Err(vm.error("a current view is required"));
+    }
+    vm.charge_fuel(super::CALL_FUEL + crate::state::HANDLE_FUEL)?;
     let rate = state.visible_unit(id).map_or(0.0, |known| {
         1000.0 * f64::from(known.unit.attack_damage) / f64::from(known.unit.attack_time.max(1))
     });

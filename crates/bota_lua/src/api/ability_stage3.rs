@@ -44,7 +44,7 @@ fn toggle_autocast(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
         .snapshot
         .as_ref()
         .map_or(0, |snapshot| snapshot.units.len() + snapshot.players.len());
-    vm.charge_fuel(16 + state.abilities.len() as u64 / 8 + scans as u64)?;
+    vm.charge_fuel(16 + crate::state::HANDLE_FUEL + scans as u64)?;
     let identity = abilities::identity(&state, vm.arg(args, 0))
         .ok_or_else(|| vm.arg_error(args, 0, "ability handle expected"))?;
     if !abilities::valid(&state, identity) {
@@ -84,7 +84,7 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
     vm.charge_fuel(
-        64 + (state.abilities.len() + snapshot.units.len() + snapshot.players.len()) as u64,
+        64 + crate::state::HANDLE_FUEL + (snapshot.units.len() + snapshot.players.len()) as u64,
     )?;
     let identity = abilities::identity(&state, vm.arg(args, 0))
         .ok_or_else(|| vm.arg_error(args, 0, "ability or item handle expected"))?;

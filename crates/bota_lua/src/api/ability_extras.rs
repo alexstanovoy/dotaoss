@@ -30,7 +30,7 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
         .ok_or_else(|| vm.error("a current view is required"))?;
     vm.charge_fuel(
         16 + bota_core::ABILITIES.len() as u64
-            + state.abilities.len() as u64
+            + crate::state::HANDLE_FUEL
             + snapshot.units.len() as u64
             + snapshot.players.len() as u64,
     )?;

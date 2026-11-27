@@ -11,13 +11,13 @@ const FIRST_EMPTY_THINK: u64 = 16;
 /// A hundred additions in a loop: no global, no allocation.
 const FIRST_HUNDRED_ADDITIONS: u64 = 221;
 /// 100 reads of a name the game does not define, then one move order.
-const FIRST_HUNDRED_MISSES: u64 = 727;
+const FIRST_HUNDRED_MISSES: u64 = 721;
 /// 100 reads of a defined name, then one move order.
-const FIRST_HUNDRED_HITS: u64 = 727;
+const FIRST_HUNDRED_HITS: u64 = 721;
 /// The least fuel per tick for the ticks 2 to 6 of the additions script.
 const STEADY_HUNDRED_ADDITIONS: u64 = 207;
 const STEADY_EMPTY_THINK: u64 = 13;
-const STEADY_HUNDRED_READS: u64 = 674;
+const STEADY_HUNDRED_READS: u64 = 668;
 
 const EMPTY: &[u8] = b"function Think() end";
 const ADDITIONS: &[u8] = b"function Think() local n = 0 for i = 1, 100 do n = n + i end end";

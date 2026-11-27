@@ -113,6 +113,68 @@ impl<I: Copy + Eq + Hash + 'static> Identities<I> {
     }
 }
 
+/// The handles the host keeps pinned, in the order they were pinned, with indexes both ways so
+/// that resolving a handle or its table costs the same however many are pinned. Only the ordered
+/// entries are ever iterated, so retirement stays independent of hashing.
+pub(crate) struct Pinned<I: Copy + Eq + Hash> {
+    entries: Vec<(I, TableId)>,
+    by_value: HashMap<I, TableId>,
+    by_table: HashMap<TableId, I>,
+}
+impl<I: Copy + Eq + Hash> Pinned<I> {
+    pub fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+            by_value: HashMap::new(),
+            by_table: HashMap::new(),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn table(&self, value: I) -> Option<TableId> {
+        self.by_value.get(&value).copied()
+    }
+
+    pub fn value(&self, table: Value) -> Option<I> {
+        let Value::Table(table) = table else {
+            return None;
+        };
+        self.by_table.get(&table).copied()
+    }
+
+    pub fn push(&mut self, value: I, table: TableId) {
+        assert!(self.by_value.insert(value, table).is_none(), "pinned twice");
+        assert!(
+            self.by_table.insert(table, value).is_none(),
+            "table pinned twice"
+        );
+        self.entries.push((value, table));
+        debug_assert_eq!(self.by_value.len(), self.entries.len());
+    }
+
+    /// Drops the entries `keep` refuses, as `swap_remove` would, and returns their tables.
+    pub fn retire(&mut self, mut keep: impl FnMut(I) -> bool) -> Vec<TableId> {
+        let mut retired = Vec::new();
+        let mut index = 0;
+        while index < self.entries.len() {
+            let (value, table) = self.entries[index];
+            if keep(value) {
+                index += 1;
+                continue;
+            }
+            self.entries.swap_remove(index);
+            self.by_value.remove(&value);
+            self.by_table.remove(&table);
+            retired.push(table);
+        }
+        debug_assert_eq!(self.by_table.len(), self.entries.len());
+        retired
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,6 +182,37 @@ mod tests {
 
     mod support {
         include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
+    }
+
+    #[test]
+    fn pinned_handles_resolve_both_ways_and_retire_in_pinning_order() {
+        let mut lua = Lua::new(
+            Limits::DEFAULT,
+            Keys {
+                hash: [17, 19],
+                random: 23,
+            },
+        )
+        .expect("vm");
+        let tables: Vec<TableId> = (0..4)
+            .map(|_| lua.vm().new_table().expect("table"))
+            .collect();
+        let mut pinned = Pinned::new();
+        for (value, &table) in tables.iter().enumerate() {
+            pinned.push(value as u32, table);
+        }
+        assert_eq!(pinned.len(), 4);
+        assert_eq!(pinned.table(2), Some(tables[2]));
+        assert_eq!(pinned.value(Value::Table(tables[3])), Some(3));
+        assert_eq!(pinned.value(Value::Nil), None);
+        let retired = pinned.retire(|value| value % 2 == 1);
+        assert_eq!(retired, vec![tables[0], tables[2]]);
+        assert_eq!(pinned.len(), 2);
+        assert_eq!(pinned.table(0), None);
+        assert_eq!(pinned.value(Value::Table(tables[2])), None);
+        assert_eq!(pinned.table(3), Some(tables[3]));
+        pinned.push(0, tables[0]);
+        assert_eq!(pinned.value(Value::Table(tables[0])), Some(0));
     }
 
     #[test]

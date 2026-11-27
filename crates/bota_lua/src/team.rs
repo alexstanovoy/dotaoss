@@ -145,7 +145,8 @@ pub struct SelectionTurn {
 struct Schedule {
     modes_loaded: bool,
     active: Option<ActiveMode>,
-    evaluated: Option<u32>,
+    /// The first tick its modes are weighed again ([`arbitration_wait`]).
+    next_arbitration: Option<u32>,
     fuel_exhaustions: u64,
     last_warning: Option<u32>,
 }
@@ -606,6 +607,7 @@ impl LuaTeam {
         if let Some(stats) = &statistics {
             let mut data = stats.borrow_mut();
             data.tick = snapshot.tick;
+            data.capture_ns = 0;
             data.handles_ns = 0;
             data.api_handles_ns = 0;
             data.api_cpu_ns = 0;
@@ -622,11 +624,14 @@ impl LuaTeam {
             let mut data = stats.borrow_mut();
             data.capture_ns = data.capture_ns.saturating_add(elapsed);
         }
-        let began = statistics.as_ref().map(|_| crate::statistics::cpu_now());
+        let began = statistics
+            .as_ref()
+            .map(|_| (crate::statistics::cpu_now(), crate::statistics::wall_now()));
         let mut result = self.think_snapshot_inner(snapshot)?;
-        if let (Some(stats), Some(began)) = (statistics, began) {
+        if let (Some(stats), Some((cpu, wall))) = (statistics, began) {
             let mut data = stats.borrow_mut();
-            data.cpu_ns = crate::statistics::cpu_now().saturating_sub(began);
+            data.cpu_ns = crate::statistics::cpu_now().saturating_sub(cpu);
+            data.scale_to_cpu_time(crate::statistics::wall_now().saturating_sub(wall));
             data.fuel = self.tick_fuel_spent();
             result.statistics = Some(data.clone());
         }
@@ -1232,8 +1237,8 @@ impl LuaTeam {
     fn run_mode(&mut self, seat: usize, slot: SlotId, tick: u32) -> Result<(), Error> {
         let clamp_desire = self.state.borrow().workshop_layout;
         if self.schedules[seat]
-            .evaluated
-            .is_none_or(|last| tick.saturating_sub(last) >= MODE_INTERVAL)
+            .next_arbitration
+            .is_none_or(|next| tick >= next)
         {
             let mut best = None;
             let mut desire = 0.0;
@@ -1265,7 +1270,9 @@ impl LuaTeam {
                 }
             }
             self.transition(seat, best, desire)?;
-            self.schedules[seat].evaluated = Some(tick);
+            let schedule = &self.schedules[seat];
+            let wait = arbitration_wait(seat, self.schedules.len(), schedule.next_arbitration);
+            self.schedules[seat].next_arbitration = Some(tick.saturating_add(wait));
         }
         if let Some(active) = self.schedules[seat].active {
             if let Some(index) = active.script
@@ -1670,6 +1677,18 @@ fn truncate_error(error: &mut Error) {
     }
 }
 
+/// Ticks until a seat weighs its modes again: every [`MODE_INTERVAL`] ticks, but after its first
+/// arbitration each seat but the first waits less, so that the team's seats weigh their modes on
+/// ticks spread over the interval instead of all on one tick, which would spend the tick's fuel.
+fn arbitration_wait(seat: usize, seats: usize, next: Option<u32>) -> u32 {
+    if next.is_some() || seats <= 1 {
+        return MODE_INTERVAL;
+    }
+    let offset = (seat * MODE_INTERVAL as usize / seats) as u32;
+    assert!(offset < MODE_INTERVAL);
+    MODE_INTERVAL - offset
+}
+
 /// A mode's `GetDesire` result: none (nil or nothing) asks for the native desire. Workshop packs
 /// clamp a finite number into [0, 1] and, as the reference engine reads the result as a Lua
 /// number, a boolean as zero.
@@ -1797,3 +1816,7 @@ mod desire_tests;
 #[cfg(test)]
 #[path = "team/default_fuel_tests.rs"]
 mod default_fuel_tests;
+
+#[cfg(test)]
+#[path = "team/schedule_tests.rs"]
+mod schedule_tests;

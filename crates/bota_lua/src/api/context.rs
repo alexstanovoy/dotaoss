@@ -21,14 +21,7 @@ impl ApiContext {
     /// Resolve a table by its host-maintained identity, never by script fields or a copied metatable.
     pub fn unit_id(&self, vm: &mut Vm, args: Args, index: usize) -> Result<EntityId, LuaError> {
         let state = self.state.borrow();
-        vm.charge_fuel(
-            1 + state.units.len() as u64 / 8
-                + state
-                    .snapshot
-                    .as_ref()
-                    .map_or(0, |snapshot| snapshot.units.len()) as u64
-                    / 8,
-        )?;
+        vm.charge_fuel(crate::state::HANDLE_FUEL)?;
         state
             .id(vm.arg(args, index))
             .ok_or_else(|| vm.arg_error(args, index, "unit handle expected"))

@@ -529,8 +529,8 @@ the host's setup. Minimum fuel per tick is identical with measurement enabled or
 | --- | ---: | ---: |
 | Empty `Think` | 16 | 13 |
 | 100 additions | 221 | 207 |
-| 100 undefined global reads, then a controller move request | 727 | 674 |
-| 100 defined global reads, then a controller move request | 727 | 674 |
+| 100 undefined global reads, then a controller move request | 721 | 668 |
+| 100 defined global reads, then a controller move request | 721 | 668 |
 
 The move requests include the bounded controller price. `tests/fixed_script_fuel.rs` pins each minimum and its
 one-less failure, with measurement enabled and disabled. A collector schedule or price change requires updating

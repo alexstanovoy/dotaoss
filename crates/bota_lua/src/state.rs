@@ -9,6 +9,9 @@ use crate::{BindingError, BotSeat};
 
 pub(crate) const MAX_ORDERS: usize = 64;
 const MAX_HANDLES: usize = 8192;
+/// Resolving a handle or a tracked unit is an indexed lookup: its price does not grow with the
+/// handles pinned or the units tracked.
+pub(crate) const HANDLE_FUEL: u64 = 1;
 const MAX_SNAPSHOT_BYTES: usize = 4 << 20;
 // Covers two snapshots during replacement, handle storage, callback captures and bounded seat bookkeeping.
 pub(crate) const HOST_STORAGE_BYTES: usize = 16 << 20;
@@ -139,6 +142,15 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
+    /// The tracked unit of this id. Units are in id order, as the session tracks them.
+    pub(crate) fn known_unit(&self, id: EntityId) -> Option<&KnownUnit> {
+        let at = self
+            .units
+            .binary_search_by_key(&id, |known| known.unit.id)
+            .ok()?;
+        Some(&self.units[at])
+    }
+
     pub(crate) fn capture(session: &ClientSession) -> Result<Self, BindingError> {
         let view = session
             .current()
@@ -186,11 +198,7 @@ impl Snapshot {
             runes: visible_runes(session.team(), view),
             loot: visible_loot(session.team(), view),
             lairs: view.lairs.clone(),
-            units: session
-                .entities()
-                .iter()
-                .map(|track| capture_unit(view, track))
-                .collect(),
+            units: capture_units(session, view),
         })
     }
 }
@@ -275,6 +283,19 @@ fn capture_player(session: &ClientSession, tick: u32, player: &bota_proto::Playe
         scepter_active: own.then_some(player.scepter_active).flatten(),
         upgrades: own.then_some(player.upgrades).flatten(),
     }
+}
+
+fn capture_units(session: &ClientSession, view: &bota_proto::WorldView) -> Vec<KnownUnit> {
+    let units: Vec<KnownUnit> = session
+        .entities()
+        .iter()
+        .map(|track| capture_unit(view, track))
+        .collect();
+    assert!(
+        units.is_sorted_by_key(|known| known.unit.id),
+        "tracked units are in id order"
+    );
+    units
 }
 
 fn capture_unit(view: &bota_proto::WorldView, track: &bota_client_core::EntityTrack) -> KnownUnit {
@@ -485,14 +506,14 @@ pub(crate) struct State {
     pub orders: Vec<IssuedOrder>,
     pub chat: Vec<bota_proto::Line>,
     pub chat_callbacks: Option<TableId>,
-    pub units: Vec<(EntityId, TableId)>,
+    pub units: crate::handles::Pinned<EntityId>,
     unit_identities: crate::handles::Identities<EntityId>,
     pub unit_methods: Option<TableId>,
     pub vectors: Option<crate::vector::Vectors>,
     pub host_purchase: Option<Value>,
     pub ability_methods: Option<TableId>,
     pub ability_index: Option<Value>,
-    pub abilities: Vec<(super::api::abilities::Identity, TableId)>,
+    pub abilities: crate::handles::Pinned<super::api::abilities::Identity>,
     pub ability_identities: crate::handles::Identities<super::api::abilities::Identity>,
     pub bots: Vec<BotState>,
     pub selecting: bool,
@@ -523,14 +544,14 @@ impl State {
             orders: Vec::with_capacity(MAX_ORDERS),
             chat: Vec::new(),
             chat_callbacks: None,
-            units: Vec::new(),
+            units: crate::handles::Pinned::new(),
             unit_identities: crate::handles::Identities::new(),
             unit_methods: None,
             vectors: None,
             host_purchase: None,
             ability_methods: None,
             ability_index: None,
-            abilities: Vec::new(),
+            abilities: crate::handles::Pinned::new(),
             ability_identities: crate::handles::Identities::new(),
             bots: (0..seats.len()).map(|_| BotState::default()).collect(),
             selecting: false,
@@ -573,11 +594,7 @@ impl State {
     }
 
     pub fn known_unit(&self, id: EntityId) -> Option<&KnownUnit> {
-        self.snapshot
-            .as_ref()?
-            .units
-            .iter()
-            .find(|known| known.unit.id == id)
+        self.snapshot.as_ref()?.known_unit(id)
     }
 
     pub fn visible_unit(&self, id: EntityId) -> Option<&KnownUnit> {
@@ -657,18 +674,16 @@ impl State {
 
     pub fn id(&self, table: Value) -> Option<EntityId> {
         self.units
-            .iter()
-            .find(|(_, handle)| table == Value::Table(*handle))
-            .map(|(id, _)| *id)
+            .value(table)
             .or_else(|| self.unit_identities.value(table))
     }
 
     pub fn handle(&mut self, vm: &mut Vm, id: Option<EntityId>) -> Result<Value, LuaError> {
         let _timer = crate::statistics::HandleTimer::new(&self.statistics);
         let Some(id) = id else { return Ok(Value::Nil) };
-        vm.charge_fuel(1 + self.units.len() as u64 / 8)?;
-        if let Some((_, table)) = self.units.iter().find(|(unit, _)| *unit == id) {
-            return Ok(Value::Table(*table));
+        vm.charge_fuel(HANDLE_FUEL)?;
+        if let Some(table) = self.units.table(id) {
+            return Ok(Value::Table(table));
         }
         let tracked = self.tracked(id);
         if let Some(table) = self.unit_identities.table(vm, id)? {
@@ -677,7 +692,7 @@ impl State {
                     return Err(vm.error("unit handle limit exceeded"));
                 }
                 vm.pin(Value::Table(table))?;
-                self.units.push((id, table));
+                self.units.push(id, table);
             }
             return Ok(Value::Table(table));
         }
@@ -700,7 +715,7 @@ impl State {
         vm.set_metatable(table, Some(meta))?;
         self.unit_identities.remember(vm, table, meta, id)?;
         vm.pin(Value::Table(table))?;
-        self.units.push((id, table));
+        self.units.push(id, table);
         Ok(Value::Table(table))
     }
 
@@ -718,37 +733,28 @@ impl State {
     }
 
     pub fn retire_handles(&mut self) -> Vec<TableId> {
-        let mut retired = Vec::new();
-        let mut index = 0;
-        while index < self.units.len() {
-            if self.tracked(self.units[index].0) {
-                index += 1;
-            } else {
-                retired.push(self.units.swap_remove(index).1);
-            }
-        }
-        let mut index = 0;
-        while index < self.abilities.len() {
-            let identity = self.abilities[index].0;
-            let keep = match identity {
-                super::api::abilities::Identity::GroundItem { id, item } => {
-                    self.snapshot.as_ref().is_some_and(|snapshot| {
-                        snapshot
-                            .loot
-                            .binary_search_by_key(&id, |loot| loot.id)
-                            .ok()
-                            .is_some_and(|at| snapshot.loot[at].item == item)
-                    })
-                }
-                _ => self.tracked(identity.owner()) && super::api::abilities::valid(self, identity),
-            };
-            if keep {
-                index += 1;
-            } else {
-                retired.push(self.abilities.swap_remove(index).1);
-            }
-        }
+        let mut units = std::mem::replace(&mut self.units, crate::handles::Pinned::new());
+        let mut retired = units.retire(|id| self.tracked(id));
+        self.units = units;
+        let mut abilities = std::mem::replace(&mut self.abilities, crate::handles::Pinned::new());
+        retired.extend(abilities.retire(|identity| self.keeps_ability(identity)));
+        self.abilities = abilities;
         retired
+    }
+
+    fn keeps_ability(&self, identity: super::api::abilities::Identity) -> bool {
+        match identity {
+            super::api::abilities::Identity::GroundItem { id, item } => {
+                self.snapshot.as_ref().is_some_and(|snapshot| {
+                    snapshot
+                        .loot
+                        .binary_search_by_key(&id, |loot| loot.id)
+                        .ok()
+                        .is_some_and(|at| snapshot.loot[at].item == item)
+                })
+            }
+            _ => self.tracked(identity.owner()) && super::api::abilities::valid(self, identity),
+        }
     }
 
     pub fn order(&mut self, vm: &mut Vm, order: IssuedOrder) -> Result<(), LuaError> {
@@ -826,16 +832,12 @@ impl bota_client_core::bot_actions::BotActionView for Snapshot {
         self.tick
     }
     fn visible_unit(&self, id: EntityId) -> Option<&UnitView> {
-        self.units
-            .iter()
-            .find(|known| known.visible && known.unit.id == id)
+        self.known_unit(id)
+            .filter(|known| known.visible)
             .map(|known| &known.unit)
     }
     fn damage_dealt_at(&self, id: EntityId) -> Option<u32> {
-        self.units
-            .iter()
-            .find(|known| known.unit.id == id)
-            .and_then(|known| known.damage_dealt_at)
+        self.known_unit(id).and_then(|known| known.damage_dealt_at)
     }
     fn impacts(&self) -> impl Iterator<Item = bota_client_core::bot_actions::BotActionImpact> {
         self.action_impacts.iter().copied()

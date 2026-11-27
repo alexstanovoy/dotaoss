@@ -1,6 +1,9 @@
 use super::guard_tests::Rig;
 use super::*;
-use crate::{Keys, Limits, state::Snapshot};
+use crate::{
+    Keys, Limits,
+    state::{HANDLE_FUEL, Snapshot},
+};
 use bota_proto::{EffectId, EffectView, HeroId, SlotId};
 
 mod support {
@@ -488,11 +491,11 @@ fn environment_queries_pay_exact_native_and_host_prices() {
         ("IsItemPurchasedFromSideShop", 9),
         ("GetNumCouriers", 8 + units),
         ("GetCourier", 9 + units),
-        ("DistanceFromSideShop", 9 + units / 8),
-        ("ActionImmediate_Chat", 14 + units / 8),
-        ("Action_Chat", 14 + units / 8),
-        ("GetNearbyTrees", 13 + units + units / 8 + tree_work),
-        ("NumQueuedActions", 9 + units / 8 + units),
+        ("DistanceFromSideShop", 8 + HANDLE_FUEL),
+        ("ActionImmediate_Chat", 13 + HANDLE_FUEL),
+        ("Action_Chat", 13 + HANDLE_FUEL),
+        ("GetNearbyTrees", 12 + HANDLE_FUEL + units + tree_work),
+        ("NumQueuedActions", 8 + HANDLE_FUEL + units),
         ("GetLaneFrontAmount", front_price),
     ] {
         let minimum = support::bare_native_call_fuel() + work;
@@ -625,7 +628,7 @@ fn nonempty_tree_rows_pay_fuel_above_the_interpreters_table_storage_work() {
         + bota_proto::limits::MAX_STATIC_TREES.div_ceil(64) as u64
         + candidates * (4 + u64::from(snapshot.felled_trees.len().max(1).ilog2()));
     let host =
-        1 + units / 8 + 8 + units + index_work + snapshot.planted_trees.len() as u64 + rows as u64;
+        HANDLE_FUEL + 8 + units + index_work + snapshot.planted_trees.len() as u64 + rows as u64;
     let minimum = support::bare_native_call_fuel() + storage(rows) + host;
     assert!(call(minimum).is_ok(), "exact populated minimum {minimum}");
     assert!(matches!(
@@ -951,16 +954,12 @@ fn workshop_unit_queries_and_the_courier_command_pay_before_access() {
     let bot = rig.lua.global("bot").unwrap();
     let courier = rig.lua.global("courier").unwrap();
     let position = rig.lua.global("position").unwrap();
-    let (units, players, handles) = {
+    let (units, players) = {
         let state = rig.state.borrow();
         let view = state.snapshot.as_ref().unwrap();
-        (
-            view.units.len() as u64,
-            view.players.len() as u64,
-            state.units.len() as u64,
-        )
+        (view.units.len() as u64, view.players.len() as u64)
     };
-    let receiver = 1 + handles / 8 + units / 8;
+    let receiver = HANDLE_FUEL;
     let two = Value::Number(2.0);
     pin_workshop_calls(
         &mut rig,

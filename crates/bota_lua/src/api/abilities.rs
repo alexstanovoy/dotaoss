@@ -320,9 +320,7 @@ pub(crate) fn valid(state: &State, identity: Identity) -> bool {
 pub(super) fn identity(state: &State, value: Value) -> Option<Identity> {
     state
         .abilities
-        .iter()
-        .find(|(_, table)| value == Value::Table(*table))
-        .map(|(identity, _)| *identity)
+        .value(value)
         .or_else(|| state.ability_identities.value(value))
 }
 
@@ -335,16 +333,16 @@ pub(super) fn handle(
     let Some(identity) = identity else {
         return Ok(Value::Nil);
     };
-    vm.charge_fuel(1 + state.abilities.len() as u64 / 8)?;
-    if let Some((_, table)) = state.abilities.iter().find(|(known, _)| *known == identity) {
-        return Ok(Value::Table(*table));
+    vm.charge_fuel(crate::state::HANDLE_FUEL)?;
+    if let Some(table) = state.abilities.table(identity) {
+        return Ok(Value::Table(table));
     }
     if state.abilities.len() >= 8192 {
         return Err(vm.error("ability handle limit exceeded"));
     }
     if let Some(table) = state.ability_identities.table(vm, identity)? {
         vm.pin(Value::Table(table))?;
-        state.abilities.push((identity, table));
+        state.abilities.push(identity, table);
         return Ok(Value::Table(table));
     }
     let table = vm.new_table()?;
@@ -364,7 +362,7 @@ pub(super) fn handle(
         .ability_identities
         .remember(vm, table, meta, identity)?;
     vm.pin(Value::Table(table))?;
-    state.abilities.push((identity, table));
+    state.abilities.push(identity, table);
     Ok(Value::Table(table))
 }
 
@@ -422,14 +420,7 @@ fn read_ability(vm: &mut Vm, args: Args, state: &State, name: &str) -> Result<us
     if matches!(name, "IsTrained" | "IsTalent" | "IsUltimate") {
         vm.charge_fuel(super::CALL_FUEL)?;
     }
-    vm.charge_fuel(
-        1 + state.abilities.len() as u64 / 8
-            + state
-                .snapshot
-                .as_ref()
-                .map_or(0, |snapshot| snapshot.units.len()) as u64
-                / 8,
-    )?;
+    vm.charge_fuel(crate::state::HANDLE_FUEL)?;
     let identity =
         identity(state, vm.arg(args, 0)).ok_or_else(|| vm.error("ability handle expected"))?;
     let view = view(state, identity);

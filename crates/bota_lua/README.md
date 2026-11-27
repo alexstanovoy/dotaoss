@@ -6,7 +6,8 @@ The binding issues ordinary `IssuedOrder`s; it changes no simulation rules.
 
 One `LuaTeam` owns a team's state. Each override has its own environment, while
 `require` shares the team's module cache. Takeovers run every tick; otherwise modes
-arbitrate every nine ticks with transition hooks. Team, ability/item, purchase and
+arbitrate every nine ticks with transition hooks, the team's seats on ticks spread over the
+nine so that their arbitrations do not share one tick's fuel. Team, ability/item, purchase and
 courier hooks use the same scheduler. Errors end only their callback: previously issued
 orders and chat stay committed, and later callbacks run within the remaining fuel budget.
 Repeated fuel diagnostics are eligible once per thirty ticks.
@@ -211,7 +212,10 @@ catalogue API counters. Histograms report exact min/max and base-two bucket uppe
 median/p99. No timing measurements or API wrappers are installed for ordinary play.
 CPU splitting distinguishes snapshot capture, unit/ability handle construction, API work
 (excluding that construction), and other script execution. Fuel includes interpreter and host
-charges; it is not a count of bytecodes. On Linux CPU samples use the monotonic thread CPU clock.
+charges; it is not a count of bytecodes. On Linux a turn's CPU time uses the thread CPU clock; API
+and handle calls are timed on the monotonic clock, which is read without a system call, and each
+turn scales them by its CPU share of its wall time. Handle and unit lookups are indexed and charge
+one fuel however many handles are pinned or units are tracked.
 `--record-views PATH` records the first joined seat's filtered message stream using the existing
 replay framing. `--replay-in PATH --seat N --hash-keys A,B --rng-seed N` re-feeds it synchronously
 without a server, networking or wall deadlines. Use the same selection policy, source and binary.
@@ -221,7 +225,7 @@ API names are limited to 512 installed names including one other bucket. The fir
 at most 1024 Unicode characters and JSON encoding escapes control characters. Summary output is
 written beside its requested destination then atomically renamed; paths never come from scripts.
 
-Summary measurement costs about half a microsecond per API call in a small local measurement.
+Summary measurement costs under a tenth of a microsecond per API call (Ranked Matchmaking AI's 5,000 calls per tick: 0.4 ms).
 It can change wall-deadline discard timing: measured live games are not strength-comparable with
 unmeasured games. Supplying both keys and seed selects deterministic fuel-only execution in either
 case. Recorded views are atomically published only on success, capped at 1 GiB and 1,048,576 frames;

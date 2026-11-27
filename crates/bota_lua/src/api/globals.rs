@@ -124,15 +124,7 @@ pub(super) fn install(lua: &mut Lua, state: Shared, _vectors: Vectors) -> Result
                         state.handle(vm, id)?
                     }
                     "GetUnitToUnitDistance" => {
-                        vm.charge_fuel(
-                            1 + (state.units.len()
-                                + state
-                                    .snapshot
-                                    .as_ref()
-                                    .map_or(0, |snapshot| snapshot.units.len()))
-                                as u64
-                                / 4,
-                        )?;
+                        vm.charge_fuel(1 + 2 * crate::state::HANDLE_FUEL)?;
                         let first = state
                             .id(vm.arg(args, 0))
                             .and_then(|id| state.unit(id))

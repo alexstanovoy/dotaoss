@@ -502,7 +502,7 @@ fn owned_item_slot(
     index: usize,
 ) -> Result<bota_proto::ItemSlot, LuaError> {
     let state = context.state.borrow();
-    vm.charge_fuel(16 + state.abilities.len() as u64 / 8)?;
+    vm.charge_fuel(16 + crate::state::HANDLE_FUEL)?;
     let identity = abilities::identity(&state, vm.arg(args, index))
         .ok_or_else(|| vm.arg_error(args, index, "item handle expected"))?;
     if !abilities::valid(&state, identity) {
@@ -530,7 +530,7 @@ fn pickup_item(
 ) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let mut state = context.state.borrow_mut();
-    vm.charge_fuel(16 + state.abilities.len() as u64 / 8)?;
+    vm.charge_fuel(16 + crate::state::HANDLE_FUEL)?;
     if Some(id) != state.own_id() {
         return Err(vm.error("action requires the active bot"));
     }

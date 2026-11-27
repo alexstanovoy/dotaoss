@@ -171,9 +171,9 @@ pub(crate) fn instrument(
             data.api_depth += 1;
             (data.handles_ns, outer)
         };
-        let start = cpu_now();
+        let start = wall_now();
         let result = function(vm, args);
-        let elapsed = cpu_now().saturating_sub(start);
+        let elapsed = wall_now().saturating_sub(start);
         let mut data = stats.borrow_mut();
         data.api_depth -= 1;
         if outer {
@@ -216,16 +216,37 @@ pub(crate) fn cpu_now() -> u64 {
         0
     }
 }
+/// The monotonic clock of the per-call timers. The thread's CPU clock is a system call on Linux,
+/// as dear as a cheap API call itself; this one is read in user space. A turn's call and handle
+/// times are brought back to CPU time by [`TurnStatistics::scale_to_cpu_time`].
+pub(crate) fn wall_now() -> u64 {
+    #[cfg(test)]
+    if let Some(now) = INJECTED_CPU.with(std::cell::Cell::get) {
+        return now;
+    }
+    #[cfg(all(feature = "native", target_os = "linux"))]
+    {
+        let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+        (time.tv_sec as u64)
+            .saturating_mul(1_000_000_000)
+            .saturating_add(time.tv_nsec as u64)
+    }
+    #[cfg(not(all(feature = "native", target_os = "linux")))]
+    {
+        0
+    }
+}
+
 pub(crate) struct HandleTimer(Option<(SharedStatistics, u64)>);
 impl HandleTimer {
     pub fn new(stats: &Option<SharedStatistics>) -> Self {
-        Self(stats.as_ref().map(|stats| (stats.clone(), cpu_now())))
+        Self(stats.as_ref().map(|stats| (stats.clone(), wall_now())))
     }
 }
 impl Drop for HandleTimer {
     fn drop(&mut self) {
         if let Some((stats, start)) = &self.0 {
-            let elapsed = cpu_now().saturating_sub(*start);
+            let elapsed = wall_now().saturating_sub(*start);
             let mut data = stats.borrow_mut();
             data.handles_ns = data.handles_ns.saturating_add(elapsed);
         }
@@ -240,6 +261,26 @@ pub struct TickList {
     #[serde(skip)]
     next: usize,
 }
+impl TurnStatistics {
+    /// Scales the call and handle times, read on the monotonic clock, by the share of the turn's
+    /// wall time its thread spent on the CPU: time it was descheduled is spread evenly over the
+    /// script and the calls, so the parts still add up to the turn's CPU time.
+    pub(crate) fn scale_to_cpu_time(&mut self, wall_ns: u64) {
+        if wall_ns <= self.cpu_ns {
+            return;
+        }
+        let scale =
+            |ns: u64| (u128::from(ns) * u128::from(self.cpu_ns) / u128::from(wall_ns)) as u64;
+        self.api_cpu_ns = scale(self.api_cpu_ns);
+        self.api_handles_ns = scale(self.api_handles_ns);
+        self.handles_ns = scale(self.handles_ns);
+        for entry in &mut self.api {
+            entry.cpu_ns = scale(entry.cpu_ns);
+        }
+        debug_assert!(self.api_cpu_ns <= self.cpu_ns);
+    }
+}
+
 impl TickList {
     /// Coalesce late and script-failure discards for the bounded outstanding worker replies.
     pub fn record_once_recent(&mut self, tick: u32) {
@@ -348,6 +389,31 @@ impl RunStatistics {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_turns_call_times_are_scaled_to_its_share_of_cpu_time() {
+        let mut data = collector().borrow().clone();
+        data.cpu_ns = 600;
+        data.api_cpu_ns = 400;
+        data.api_handles_ns = 100;
+        data.handles_ns = 200;
+        data.api[0].cpu_ns = 400;
+        data.scale_to_cpu_time(800);
+        assert_eq!(
+            [
+                data.api_cpu_ns,
+                data.api_handles_ns,
+                data.handles_ns,
+                data.api[0].cpu_ns
+            ],
+            [300, 75, 150, 300]
+        );
+        data.scale_to_cpu_time(600);
+        assert_eq!(
+            data.api_cpu_ns, 300,
+            "a turn never off the CPU keeps its times"
+        );
+    }
+
     #[test]
     fn api_timers_use_the_injected_thread_cpu_clock() {
         let stats = collector();

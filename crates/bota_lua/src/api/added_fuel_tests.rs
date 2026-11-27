@@ -65,7 +65,7 @@ fn scalar_observation_queries_charge_their_nonempty_view_work_before_results() {
     let n = s.entities().len() as u64;
     let p = s.current().unwrap().players.len() as u64;
     let t = s.current().unwrap().talents.len() as u64;
-    let receiver = 1 + n / 8;
+    let receiver = crate::state::HANDLE_FUEL;
     let shared = receiver + 16 + n + p + t + 64;
     for (name, work) in [
         ("GetAbilityPoints", shared),
@@ -124,7 +124,7 @@ mod pins {
 
     #[test]
     fn a_controller_request_prices_one_roster_scan_and_two_bounded_queue_copies() {
-        for (roster, expected_work) in [(1usize, 83u64), (60, 149)] {
+        for (roster, expected_work) in [(1usize, 83u64), (60, 142)] {
             let mut rig = Rig::new(|snapshot, own| {
                 snapshot.units.retain(|known| known.unit.id == own);
                 for index in 1..roster {
@@ -216,7 +216,7 @@ mod pins {
         ));
         let error_call = before - rig.lua.tick_fuel_left();
         for (name, arg, work) in [
-            ("Action_MoveDirectly", pt, 149u64),
+            ("Action_MoveDirectly", pt, 142u64),
             ("State::clear_actions", Value::Boolean(false), 108),
         ] {
             // The public clear binding rejects non-hero receivers before it reaches this
@@ -290,13 +290,13 @@ mod pins {
         let mut rig = Rig::new(|_, _| {});
         rig.run("me = GetBot(); ab = me:GetAbilityByName('nevermore_shadowraze1'); pt = Vector(0, 0, 0); path = {pt, pt, pt}")
             .expect("setup");
-        let (n, p, ability_count, stock, corners, felled, planted, blockers) = {
+        let (n, p, ability_lookup, stock, corners, felled, planted, blockers) = {
             let state = rig.state.borrow();
             let snapshot = state.snapshot.as_ref().unwrap();
             (
                 snapshot.units.len() as u64,
                 snapshot.players.len() as u64,
-                state.abilities.len() as u64,
+                crate::state::HANDLE_FUEL,
                 snapshot.stock.len() as u64,
                 snapshot
                     .map
@@ -309,8 +309,7 @@ mod pins {
                 snapshot.map.base_blockers.len() as u64,
             )
         };
-        let units = rig.state.borrow().units.len() as u64;
-        let receiver = 1 + units / 8 + n / 8;
+        let receiver = crate::state::HANDLE_FUEL;
         let me = global(&mut rig, "me");
         let ab = global(&mut rig, "ab");
         let pt = global(&mut rig, "pt");
@@ -346,7 +345,7 @@ mod pins {
             spent(&mut rig, function, &[])
         };
         let key = rig.lua.string(b"item_branches").unwrap();
-        let ability_work = 16 + bota_core::ABILITIES.len() as u64 + ability_count + n + p;
+        let ability_work = 16 + bota_core::ABILITIES.len() as u64 + ability_lookup + n + p;
         let scan = 16 + n + p;
         let creeps = receiver + 16 + p + n * (8 + u64::from(n.max(1).ilog2())) + table;
         let seconds = Value::Number(5.0);
@@ -449,7 +448,7 @@ mod pins {
                 "Action_UseAbilityOnTree",
                 method(&mut rig, false, "Action_UseAbilityOnTree"),
                 vec![me, ab, Value::Number(0.0)],
-                receiver + 1 + ability_count / 8 + n + p + 16 + n + 2 * 32 + 1,
+                receiver + crate::state::HANDLE_FUEL + n + p + 16 + n + 2 * 32 + 1,
             ),
         ];
         for (label, function, args, work) in cases {
@@ -673,18 +672,17 @@ mod pins {
     #[test]
     fn every_declined_branch_charges_the_price_of_the_answering_branch() {
         let mut rig = declined_rig();
-        let (n, p, t, ability_count) = {
+        let (n, p, t, ability_lookup) = {
             let state = rig.state.borrow();
             let snapshot = state.snapshot.as_ref().unwrap();
             (
                 snapshot.units.len() as u64,
                 snapshot.players.len() as u64,
                 snapshot.talents.len() as u64,
-                state.abilities.len() as u64,
+                crate::state::HANDLE_FUEL,
             )
         };
-        let units = rig.state.borrow().units.len() as u64;
-        let receiver = 1 + units / 8 + n / 8;
+        let receiver = crate::state::HANDLE_FUEL;
         let table = {
             let function = rig
                 .lua
@@ -698,7 +696,7 @@ mod pins {
                 .unwrap();
             spent(&mut rig, function, &[])
         };
-        let ability_work = 16 + bota_core::ABILITIES.len() as u64 + ability_count + n + p;
+        let ability_work = 16 + bota_core::ABILITIES.len() as u64 + ability_lookup + n + p;
         let scan = 16 + n + p;
         let shared = receiver + scan + t + 64;
         let creeps = receiver + 16 + p + n * (8 + u64::from(n.max(1).ilog2())) + table;
@@ -728,7 +726,7 @@ mod pins {
 fn direction_history_queries_pay_for_the_full_window_before_answer_or_decline() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let units = sessions[0].entities().len() as u64;
-    let host = 1 + units / 8 + 8 + units + 31 * 32;
+    let host = crate::state::HANDLE_FUEL + 8 + units + 31 * 32;
     let minimum = support::bare_native_call_fuel() + host;
     for name in ["GetMovementDirectionStability", "StabilityComplete"] {
         let result = call(name, minimum);

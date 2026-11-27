@@ -95,14 +95,7 @@ fn method(
 }
 
 fn identity(vm: &mut Vm, state: &State, args: Args) -> Result<bota_proto::EntityId, LuaError> {
-    vm.charge_fuel(
-        1 + state.units.len() as u64 / 8
-            + state
-                .snapshot
-                .as_ref()
-                .map_or(0, |snapshot| snapshot.units.len()) as u64
-                / 8,
-    )?;
+    vm.charge_fuel(crate::state::HANDLE_FUEL)?;
     state
         .id(vm.arg(args, 0))
         .ok_or_else(|| vm.arg_error(args, 0, "unit handle expected"))
@@ -308,12 +301,11 @@ fn install_unit_reads(lua: &mut Lua, methods: TableId, state: Shared) -> Result<
                         || unit.map_or(4.0, |unit| team_number(unit.team)),
                         |player| team_number(player.team),
                     )),
-                    "CanBeSeen" => Value::Boolean(snapshot.is_some_and(|snapshot| {
+                    "CanBeSeen" => Value::Boolean(
                         snapshot
-                            .units
-                            .iter()
-                            .any(|known| known.unit.id == id && known.visible)
-                    })),
+                            .and_then(|snapshot| snapshot.known_unit(id))
+                            .is_some_and(|known| known.visible),
+                    ),
                     "GetUnitName" => {
                         vm.charge_fuel(32)?;
                         let key = unit_names::key(&state, id).unwrap_or_default();
@@ -421,7 +413,7 @@ fn cast_order(
         .snapshot
         .as_ref()
         .map_or(0, |snapshot| snapshot.units.len() + snapshot.players.len());
-    vm.charge_fuel(1 + state.abilities.len() as u64 / 8 + scans as u64)?;
+    vm.charge_fuel(crate::state::HANDLE_FUEL + scans as u64)?;
     let ability = abilities::identity(state, vm.arg(args, 1))
         .ok_or_else(|| vm.error("ability handle expected"))?;
     if !abilities::valid(state, ability) {
