@@ -57,10 +57,7 @@ impl World {
             ticks_left: bota_core::ability_rank_value(&SMOKE_SCREEN_DURATION_TICKS, lvl) as u16,
         };
         self.apply_smoke_cloud(cloud);
-        if self.riki.smoke_clouds.len() >= crate::game::MAX_SMOKE_CLOUDS {
-            self.riki.smoke_clouds.remove(0);
-        }
-        self.riki.smoke_clouds.push(cloud);
+        self.register_owned_record(cloud);
         true
     }
 
@@ -398,15 +395,14 @@ impl World {
     }
 
     pub(crate) fn tick_riki(&mut self) {
-        let mut clouds = std::mem::take(&mut self.riki.smoke_clouds);
-        clouds.retain_mut(|c| {
-            c.ticks_left = c.ticks_left.saturating_sub(1);
-            c.ticks_left > 0
+        self.advance_owned_records(|world, cloud: &mut SmokeCloud| {
+            cloud.ticks_left = cloud.ticks_left.saturating_sub(1);
+            if cloud.ticks_left == 0 {
+                return false;
+            }
+            world.apply_smoke_cloud(*cloud);
+            true
         });
-        for &c in &clouds {
-            self.apply_smoke_cloud(c);
-        }
-        self.riki.smoke_clouds = clouds;
         for i in 0..self.seats.len() {
             let Some(hero) = self.seats[i].unit.filter(|&u| self.alive(u)) else {
                 continue;

@@ -139,6 +139,10 @@ fn split_earth_delayed_damage_stun_bkb_and_shard_repeats() {
         "Dormant Split Earth stun must activate once BKB expires early"
     );
 
+    assert_shard_split_earth_repeats(&mut f, q_slot, foe_pos);
+}
+
+fn assert_shard_split_earth_repeats(f: &mut HeroTestFixture, q_slot: u8, foe_pos: Vec2) {
     // Aghanim's Shard: repeats 2 additional expanding rings at 5s intervals.
     f.world
         .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |_| true);
@@ -150,7 +154,7 @@ fn split_earth_delayed_damage_stun_bkb_and_shard_repeats() {
     f.step(35);
     let hp_after_first = f.hp(f.foe);
     assert!(
-        !f.world.leshrac.split_earths.is_empty(),
+        !f.world.owned_effects.records.split_earths.is_empty(),
         "Shard Split Earth must queue expanding repeat pulses"
     );
     f.step(155);

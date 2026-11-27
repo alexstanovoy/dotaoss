@@ -154,7 +154,7 @@ fn firesnap_cookie_friendly_only_self_hop_bkb_damage_and_shard_heal() {
         "Cookie landing magical damage must hit BKB enemy in 7.42"
     );
     assert!(
-        !f.world.ground_zones.is_empty(),
+        !f.world.owned_effects.records.ground_zones.is_empty(),
         "Shard Firesnap Cookie must spawn a Mortimer Kisses burning magma GroundZone on landing"
     );
 }
@@ -274,7 +274,7 @@ fn mortimer_kisses_channeled_barrage_hits_bkb_leaves_burn_zones_and_l25_globs() 
         "Mortimer Kisses magical impact + magma burn must hit BKB enemy in 7.42"
     );
     assert!(
-        !f.world.ground_zones.is_empty(),
+        !f.world.owned_effects.records.ground_zones.is_empty(),
         "Mortimer Kisses globs should leave burning magma GroundZones"
     );
 }

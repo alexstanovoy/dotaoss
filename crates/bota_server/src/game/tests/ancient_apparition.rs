@@ -408,6 +408,10 @@ fn ice_blast_tracer_release_no_heal_shatter_bkb_pierce_shard_and_teardown() {
         "Ice Blast must pierce BKB and shatter enemies below kill_pct threshold"
     );
 
+    assert_reset_clears_ice_blast_and_vortex();
+}
+
+fn assert_reset_clears_ice_blast_and_vortex() {
     // ResetHero cleans up active tracers and vortices.
     let mut f = aa_arena(600);
     set_aa_skills(&mut f, 25, 4, 4, 0, 3);
@@ -416,7 +420,7 @@ fn ice_blast_tracer_release_no_heal_shatter_bkb_pierce_shard_and_teardown() {
     f.cast(0, 3, Target::Pos(foe_pos));
     f.step(2);
     assert!(!f.world.ancient_apparition.tracers.is_empty());
-    assert!(!f.world.ancient_apparition.vortices.is_empty());
+    assert!(!f.world.owned_effects.records.vortices.is_empty());
     f.order(
         0,
         Order::Cheat {
@@ -425,7 +429,7 @@ fn ice_blast_tracer_release_no_heal_shatter_bkb_pierce_shard_and_teardown() {
     );
     f.step(2);
     assert!(f.world.ancient_apparition.tracers.is_empty());
-    assert!(f.world.ancient_apparition.vortices.is_empty());
+    assert!(f.world.owned_effects.records.vortices.is_empty());
 }
 
 #[test]

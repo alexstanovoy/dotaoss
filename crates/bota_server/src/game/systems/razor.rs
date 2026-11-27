@@ -59,17 +59,11 @@ impl World {
         let rad = bota_core::widened(r::PLASMA_FIELD_RADIUS, self.aoe_bonus_of(caster));
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let base = DelayedPlasmaField::primary(caster, side, at, lvl as u8, rad, slow_dt, amp);
-        if self.razor.rings.len() >= crate::game::MAX_PLASMA_RINGS {
-            self.razor.rings.remove(0);
-        }
-        self.razor.rings.push(PlasmaFieldRing::from_delayed(base));
+        self.register_owned_record(PlasmaFieldRing::from_delayed(base));
         let delay = self.rz_ticks(caster, r::PLASMA_FIELD_SECOND_RING_DELAY_VALUE, lvl);
         if delay > 0 {
             let cut = self.rz_int(caster, r::PLASMA_FIELD_SECOND_RING_REDUCTION_VALUE, lvl);
-            if self.razor.delayed_rings.len() >= crate::game::MAX_PLASMA_RINGS {
-                self.razor.delayed_rings.remove(0);
-            }
-            self.razor.delayed_rings.push(base.second_ring(cut, delay));
+            self.register_owned_record(base.second_ring(cut, delay));
         }
         true
     }
@@ -244,34 +238,27 @@ impl World {
     }
 
     fn tick_plasma_fields(&mut self) {
-        let mut delayed = std::mem::take(&mut self.razor.delayed_rings);
-        delayed.retain_mut(|d| {
-            d.last_pos = self.pos(d.owner).unwrap_or(d.last_pos);
-            d.wait_ticks = d.wait_ticks.saturating_sub(1);
-            if d.wait_ticks == 0 {
-                if self.razor.rings.len() >= crate::game::MAX_PLASMA_RINGS {
-                    self.razor.rings.remove(0);
-                }
-                self.razor.rings.push(PlasmaFieldRing::from_delayed(*d));
-                false
-            } else {
-                true
+        self.advance_owned_records(|world, ring: &mut DelayedPlasmaField| {
+            ring.last_pos = world.pos(ring.owner).unwrap_or(ring.last_pos);
+            ring.wait_ticks = ring.wait_ticks.saturating_sub(1);
+            if ring.wait_ticks > 0 {
+                return true;
             }
+            world.register_owned_record(PlasmaFieldRing::from_delayed(*ring));
+            false
         });
-        self.razor.delayed_rings = delayed;
         let half = r::PLASMA_FIELD_TOTAL_TICKS / 2;
-        let mut rings = std::mem::take(&mut self.razor.rings);
-        rings.retain_mut(|ring| {
-            ring.last_pos = self.pos(ring.owner).unwrap_or(ring.last_pos);
+        self.advance_owned_records(|world, ring: &mut PlasmaFieldRing| {
+            ring.last_pos = world.pos(ring.owner).unwrap_or(ring.last_pos);
             ring.elapsed_ticks = ring.elapsed_ticks.saturating_add(1);
             let cur = bota_core::plasma_field_radius_at(ring.elapsed_ticks, ring.max_radius);
             let out = ring.elapsed_ticks <= half;
             let outer = (if out { cur } else { ring.max_radius }) + r::PLASMA_FIELD_RING_WIDTH;
             let sr = r::units(outer + 64);
-            for foe in self.area_enemies(ring.last_pos, ring.team, sr, false) {
-                let Some(fp) = self.pos(foe) else { continue };
+            for foe in world.area_enemies(ring.last_pos, ring.team, sr, false) {
+                let Some(fp) = world.pos(foe) else { continue };
                 let dist = (isqrt64(dist_sq(ring.last_pos, fp).max(0)) >> Fixed::FRAC_BITS) as i32;
-                let hull = self.hull.get(foe).map_or(0, |h| h.bound.to_int());
+                let hull = world.hull.get(foe).map_or(0, |h| h.bound.to_int());
                 if !ring.try_mark_hit(out, dist, hull, cur, r::PLASMA_FIELD_RING_WIDTH, foe) {
                     continue;
                 }
@@ -284,7 +271,7 @@ impl World {
                 );
                 let pct = bota_core::plasma_field_slow_pct(lvl, dist, ring.max_radius);
                 let ab = AbilityId::PLASMA_FIELD;
-                self.push_spell_hit(
+                world.push_spell_hit(
                     Some(ring.owner),
                     ab,
                     foe,
@@ -292,7 +279,7 @@ impl World {
                     DamageKind::Magical,
                     ring.damage_amp_bp,
                 );
-                self.slow(
+                world.slow(
                     foe,
                     ring.owner,
                     ab,
@@ -303,7 +290,6 @@ impl World {
             }
             ring.elapsed_ticks < r::PLASMA_FIELD_TOTAL_TICKS
         });
-        self.razor.rings = rings;
     }
 
     fn tick_static_links(&mut self) {

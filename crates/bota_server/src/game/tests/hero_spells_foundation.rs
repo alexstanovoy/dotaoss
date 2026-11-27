@@ -546,11 +546,52 @@ fn ground_zone_periodic_damage_ally_heal_modifiers_vision_pool_cap_and_reset_her
     );
     f.world.refresh_stats();
 
+    let foe_pos = f.pos(f.foe);
+    assert_ground_zone_damage_modifiers_and_vision(&mut f);
+    assert_ground_zone_heals(&mut f, foe_pos);
+    assert_ground_zone_fifo_and_reset(&mut f);
+}
+
+fn assert_ground_zone_heals(f: &mut HeroTestFixture, foe_pos: Vec2) {
+    // 2. Ally-healing GroundZone (`is_heal: true`, `affect_allies: true`).
+    if let Some(t) = f.world.transform.get_mut(f.foe) {
+        t.pos = foe_pos;
+    }
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(100);
+    let low_hp = f.hp(f.hero);
+    f.world.spawn_ground_zone(GroundZone {
+        owner: f.hero,
+        team: Team::Radiant,
+        ability: AbilityId::VOODOO_RESTORATION,
+        center: f.mid,
+        radius: 300,
+        remaining_ticks: 30,
+        interval_ticks: 10,
+        next_tick_in: 10,
+        damage: 50,
+        damage_kind: DamageKind::Magical,
+        damage_amp_bp: rules::NOMINAL_BP,
+        is_heal: true,
+        affect_enemies: false,
+        affect_allies: true,
+        pierces_bkb: false,
+        heroes_only: true,
+        modifier: None,
+        modifier_ticks: 0,
+        vision_radius: 0,
+    });
+    f.step(30);
+    assert!(
+        f.hp(f.hero) >= low_hp + Fixed::from_int(150),
+        "Ally-healing GroundZone must heal 3 pulses of 50 HP"
+    );
+}
+
+fn assert_ground_zone_damage_modifiers_and_vision(f: &mut HeroTestFixture) {
     // Verify empty `ground_zones` contributes zero bytes to world hash.
     let empty_hash = f.world.hash();
 
     // 1. Enemy-damaging GroundZone with modifier application and ground vision.
-    let foe_pos = f.pos(f.foe);
     f.world.all_vision = false;
     // Move foe outside hero's vision (day vision 1800) to (12000, 9000) to test zone ground vision.
     let far_spot = Vec2::from_ints(12000, 9000);
@@ -603,7 +644,7 @@ fn ground_zone_periodic_damage_ally_heal_modifiers_vision_pool_cap_and_reset_her
     // Step through remaining 44 ticks (total 45 ticks -> 3 pulses at ticks 15, 30, 45 = 180 Pure damage).
     f.step(44);
     assert!(
-        f.world.ground_zones.is_empty(),
+        f.world.owned_effects.records.ground_zones.is_empty(),
         "GroundZone must expire when remaining_ticks reaches 0"
     );
     assert!(
@@ -611,40 +652,9 @@ fn ground_zone_periodic_damage_ally_heal_modifiers_vision_pool_cap_and_reset_her
         "foe must take 3 pulses of 60 Pure damage from GroundZone"
     );
     assert!(f.has_effect(f.foe, EffectId::CRYSTAL_NOVA));
+}
 
-    // 2. Ally-healing GroundZone (`is_heal: true`, `affect_allies: true`).
-    if let Some(t) = f.world.transform.get_mut(f.foe) {
-        t.pos = foe_pos;
-    }
-    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(100);
-    let low_hp = f.hp(f.hero);
-    f.world.spawn_ground_zone(GroundZone {
-        owner: f.hero,
-        team: Team::Radiant,
-        ability: AbilityId::VOODOO_RESTORATION,
-        center: f.mid,
-        radius: 300,
-        remaining_ticks: 30,
-        interval_ticks: 10,
-        next_tick_in: 10,
-        damage: 50,
-        damage_kind: DamageKind::Magical,
-        damage_amp_bp: rules::NOMINAL_BP,
-        is_heal: true,
-        affect_enemies: false,
-        affect_allies: true,
-        pierces_bkb: false,
-        heroes_only: true,
-        modifier: None,
-        modifier_ticks: 0,
-        vision_radius: 0,
-    });
-    f.step(30);
-    assert!(
-        f.hp(f.hero) >= low_hp + Fixed::from_int(150),
-        "Ally-healing GroundZone must heal 3 pulses of 50 HP"
-    );
-
+fn assert_ground_zone_fifo_and_reset(f: &mut HeroTestFixture) {
     // 3. Pool cap `MAX_GROUND_ZONES = 128` FIFO eviction and `ResetHero` cleanup.
     for i in 0..(MAX_GROUND_ZONES + 5) {
         f.world.spawn_ground_zone(GroundZone {
@@ -669,9 +679,19 @@ fn ground_zone_periodic_damage_ally_heal_modifiers_vision_pool_cap_and_reset_her
             vision_radius: 0,
         });
     }
-    assert_eq!(f.world.ground_zones.len(), MAX_GROUND_ZONES);
     assert_eq!(
-        f.world.ground_zones[0].center,
+        f.world.owned_effects.records.ground_zones.len(),
+        MAX_GROUND_ZONES
+    );
+    assert_eq!(
+        f.world
+            .owned_effects
+            .records
+            .ground_zones
+            .iter()
+            .next()
+            .unwrap()
+            .center,
         Vec2::from_ints(5, 0),
         "FIFO eviction must drop the oldest 5 zones"
     );
@@ -684,7 +704,7 @@ fn ground_zone_periodic_damage_ally_heal_modifiers_vision_pool_cap_and_reset_her
         },
     );
     assert!(
-        f.world.ground_zones.is_empty(),
+        f.world.owned_effects.records.ground_zones.is_empty(),
         "ResetHero must clean up all GroundZones owned by the hero"
     );
 }
@@ -745,10 +765,23 @@ fn linear_wave_expanding_cone_single_hit_dedup_stun_modifier_and_reset_hero_clea
         vision_radius: 0,
     });
 
+    let foe = f.foe;
+    assert_linear_wave_contacts(
+        &mut f,
+        [(foe, foe_hp0), (near_miss, near_hp0), (far_hit, far_hp0)],
+    );
+    assert_linear_wave_cap_and_reset(&mut f);
+}
+
+fn assert_linear_wave_contacts(
+    f: &mut HeroTestFixture,
+    targets: [(crate::game::Entity, Fixed); 3],
+) {
+    let [(_, foe_hp0), (near_miss, near_hp0), (far_hit, far_hp0)] = targets;
     // Wave travels 600u at 60u/tick = 10 ticks, overlapping each enemy across multiple ticks.
     f.step(12);
     assert!(
-        f.world.linear_waves.is_empty(),
+        f.world.owned_effects.records.linear_waves.is_empty(),
         "LinearWave must finish once distance_left reaches 0"
     );
     assert_eq!(
@@ -766,7 +799,9 @@ fn linear_wave_expanding_cone_single_hit_dedup_stun_modifier_and_reset_hero_clea
         near_hp0.to_int(),
         "near off-axis enemy outside start_radius must not be hit"
     );
+}
 
+fn assert_linear_wave_cap_and_reset(f: &mut HeroTestFixture) {
     // Pool cap `MAX_LINEAR_WAVES = 128` and `ResetHero` cleanup.
     for _ in 0..(MAX_LINEAR_WAVES + 3) {
         f.world.spawn_linear_wave(LinearWave {
@@ -793,7 +828,10 @@ fn linear_wave_expanding_cone_single_hit_dedup_stun_modifier_and_reset_hero_clea
             vision_radius: 0,
         });
     }
-    assert_eq!(f.world.linear_waves.len(), MAX_LINEAR_WAVES);
+    assert_eq!(
+        f.world.owned_effects.records.linear_waves.len(),
+        MAX_LINEAR_WAVES
+    );
 
     f.world.cheats = true;
     f.order(
@@ -803,7 +841,7 @@ fn linear_wave_expanding_cone_single_hit_dedup_stun_modifier_and_reset_hero_clea
         },
     );
     assert!(
-        f.world.linear_waves.is_empty(),
+        f.world.owned_effects.records.linear_waves.is_empty(),
         "ResetHero must clean up all active LinearWaves owned by the hero"
     );
 }

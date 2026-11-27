@@ -53,7 +53,6 @@ pub struct ThirstLinger {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0xfa)]
 pub struct BloodseekerState {
-    pub rites: Vec<BloodRite>,
     pub ruptures: Vec<RuptureTrack>,
     pub thirst_lingers: Vec<ThirstLinger>,
 }
@@ -61,10 +60,9 @@ pub struct BloodseekerState {
 impl BloodseekerState {
     pub fn is_idle(&self) -> bool {
         let Self {
-            rites,
             ruptures,
             thirst_lingers,
         } = self;
-        rites.is_empty() && ruptures.is_empty() && thirst_lingers.is_empty()
+        ruptures.is_empty() && thirst_lingers.is_empty()
     }
 }

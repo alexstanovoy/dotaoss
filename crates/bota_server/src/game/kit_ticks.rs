@@ -80,14 +80,20 @@ impl World {
         self.tick_item_wave_d();
         self.tick_item_wave_e();
         tick!(self, tick_necrophos, ; Ability(Ab::HEARTSTOPPER_AURA), Effect(Ef::NECROPHOS_GHOST_SHROUD));
-        tick!(self, tick_sniper, !self.sniper.is_idle(); Effect(Ef::ASSASSINATE_TARGET));
+        tick!(self, tick_sniper, !self.sniper.is_idle(), !self.owned_effects.records.shrapnel_zones.is_empty(); Effect(Ef::ASSASSINATE_TARGET));
         tick!(self, tick_tidehunter, !self.tidehunter.is_idle(); Ability(Ab::LEVIATHANS_CATCH), Effect(Ef::TIDEHUNTER_LEVIATHANS_CATCH));
-        tick!(self, tick_viper, !self.viper.is_idle());
+        tick!(
+            self,
+            tick_viper,
+            !self.viper.is_idle(),
+            !self.owned_effects.records.nethertoxin_shots.is_empty(),
+            !self.owned_effects.records.nethertoxin_pools.is_empty()
+        );
         tick!(self, tick_death_prophet, !self.death_prophet.is_idle(); Ability(Ab::SPIRIT_SIPHON), Ability(Ab::CRYPT_SWARM));
-        tick!(self, tick_riki, !self.riki.is_idle(); Ability(Ab::CLOAK_AND_DAGGER));
-        tick!(self, tick_slark, !self.slark.is_idle(); Ability(Ab::SHADOW_DANCE), Effect(Ef::DARK_PACT), Effect(Ef::POUNCE));
-        tick!(self, tick_gyrocopter, !self.gyrocopter.is_idle(); Ability(Ab::SIDE_GUNNER), Ability(Ab::FLAK_CANNON));
-        tick!(self, tick_razor, !self.razor.is_idle(); Effect(Ef::EYE_OF_THE_STORM));
+        tick!(self, tick_riki, !self.riki.is_idle(), !self.owned_effects.records.smoke_clouds.is_empty(); Ability(Ab::CLOAK_AND_DAGGER));
+        tick!(self, tick_slark, !self.slark.is_idle(), !self.owned_effects.records.shrouds.is_empty(); Ability(Ab::SHADOW_DANCE), Effect(Ef::DARK_PACT), Effect(Ef::POUNCE));
+        tick!(self, tick_gyrocopter, !self.gyrocopter.is_idle(), !self.owned_effects.records.call_downs.is_empty(); Ability(Ab::SIDE_GUNNER), Ability(Ab::FLAK_CANNON));
+        tick!(self, tick_razor, !self.razor.is_idle(), !self.owned_effects.records.plasma_rings.is_empty(), !self.owned_effects.records.delayed_plasma_rings.is_empty(); Effect(Ef::EYE_OF_THE_STORM));
         tick!(self, tick_crystal_maiden, !self.crystal_maiden.is_idle(); Ability(Ab::BRILLIANCE_AURA));
         tick!(self, tick_luna, self.has_ground_zone(Ab::ECLIPSE); Ability(Ab::LUNAR_BLESSING), Effect(Ef::LUNAR_ORBIT), Effect(Ef::ECLIPSE));
         tick!(
@@ -124,7 +130,13 @@ impl World {
         tick!(self, tick_lina, !self.lina.is_idle(); Effect(Ef::LINA_FIERY_SOUL));
         tick!(self, tick_omniknight, !self.omniknight.is_idle(); Ability(Ab::DEGEN_AURA), Effect(Ef::GUARDIAN_ANGEL_SELF));
         tick!(self, tick_vengefulspirit, ; Ability(Ab::VENGEANCE_AURA));
-        tick!(self, tick_jakiro, !self.jakiro.is_idle());
+        tick!(
+            self,
+            tick_jakiro,
+            !self.jakiro.is_idle(),
+            !self.owned_effects.records.dual_breath_fires.is_empty(),
+            !self.owned_effects.records.macropyres.is_empty()
+        );
         tick!(self, tick_tusk, !self.tusk.is_idle(); Ability(Ab::BITTER_CHILL));
         tick!(self, tick_snapfire, !self.snapfire.is_idle());
         tick!(self, tick_dawnbreaker, !self.dawnbreaker.is_idle(); Ability(Ab::BREAK_OF_DAWN));
@@ -136,17 +148,23 @@ impl World {
     }
 
     fn step_bloodseeker_to_disruptor(&mut self) {
-        tick!(self, tick_bloodseeker, !self.bloodseeker.is_idle(); Ability(Ab::THIRST), Ability(Ab::RUPTURE), Effect(Ef::BLOODRAGE));
+        tick!(self, tick_bloodseeker, !self.bloodseeker.is_idle(), !self.owned_effects.records.blood_rites.is_empty(); Ability(Ab::THIRST), Ability(Ab::RUPTURE), Effect(Ef::BLOODRAGE));
         tick!(self, tick_slardar, !self.slardar.is_idle(); Ability(Ab::SEABORN_SENTINEL));
-        tick!(self, tick_leshrac, !self.leshrac.is_idle(); Effect(Ef::LESHRAC_NIHILISM), Effect(Ef::LESHRAC_NIHILISM_DEBUFF));
+        tick!(self, tick_leshrac, !self.leshrac.is_idle(), !self.owned_effects.records.split_earths.is_empty(); Effect(Ef::LESHRAC_NIHILISM), Effect(Ef::LESHRAC_NIHILISM_DEBUFF));
         tick!(self, tick_bristleback, !self.bristleback.is_idle());
         tick!(self, tick_muerta, !self.muerta.is_idle());
         tick!(self, tick_alchemist, !self.alchemist.is_idle());
-        tick!(self, tick_windrunner, !self.windrunner.is_idle());
+        tick!(
+            self,
+            tick_windrunner,
+            !self.windrunner.is_idle(),
+            !self.owned_effects.records.powershot_arrows.is_empty(),
+            !self.owned_effects.records.gale_zones.is_empty()
+        );
         tick!(self, tick_life_stealer, !self.life_stealer.is_idle(); Effect(Ef::OPEN_WOUNDS));
         tick!(self, tick_magnataur, !self.magnataur.is_idle());
         tick!(self, tick_nyx_assassin, !self.nyx.is_idle(); Ability(Ab::SCARAB_METABOLISM), Effect(Ef::NYX_BURROW));
-        tick!(self, tick_ancient_apparition, !self.ancient_apparition.is_idle(); Effect(Ef::COLD_FEET), Effect(Ef::ICE_BLAST));
+        tick!(self, tick_ancient_apparition, !self.ancient_apparition.is_idle(), !self.owned_effects.records.vortices.is_empty(); Effect(Ef::COLD_FEET), Effect(Ef::ICE_BLAST));
         tick!(self, tick_disruptor, !self.disruptor.is_idle(); Ability(Ab::GLIMPSE), Effect(Ef::THUNDER_STRIKE));
     }
 
@@ -210,7 +228,7 @@ impl World {
         tick!(self, tick_elder_titan, !self.elder_titan.is_idle(); Ability(Ab::NATURAL_ORDER));
         tick!(self, tick_ringmaster, !self.ringmaster.is_idle());
         tick!(self, tick_largo, !self.largo.is_idle());
-        tick!(self, tick_oracle, !self.oracle.is_idle(); Ability(Ab::PROGNOSTICATE), Ability(Ab::DIVINERS_DECK), Effect(Ef::ORACLE_FORTUNES_END));
+        tick!(self, tick_oracle, !self.oracle.is_idle(), !self.owned_effects.records.rain_zones.is_empty(); Ability(Ab::PROGNOSTICATE), Ability(Ab::DIVINERS_DECK), Effect(Ef::ORACLE_FORTUNES_END));
         tick!(self, tick_wisp, !self.wisp.is_idle(); Ability(Ab::WISP_SPIRITS));
     }
 
@@ -222,8 +240,9 @@ impl World {
     }
 
     fn has_ground_zone(&self, ability: Ab) -> bool {
-        self.ground_zones
-            .0
+        self.owned_effects
+            .records
+            .ground_zones
             .iter()
             .any(|zone| zone.ability == ability)
     }

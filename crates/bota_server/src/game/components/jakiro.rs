@@ -87,23 +87,16 @@ pub struct PendingDoubleTrouble {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0xf1)]
 pub struct JakiroState {
-    pub dual_breath_fires: Vec<PendingDualBreathFire>,
     pub ice_paths: Vec<IcePathZone>,
-    pub macropyres: Vec<MacropyreZone>,
     pub double_troubles: Vec<PendingDoubleTrouble>,
 }
 
 impl JakiroState {
     pub fn is_idle(&self) -> bool {
         let Self {
-            dual_breath_fires,
             ice_paths,
-            macropyres,
             double_troubles,
         } = self;
-        dual_breath_fires.is_empty()
-            && ice_paths.is_empty()
-            && macropyres.is_empty()
-            && double_troubles.is_empty()
+        ice_paths.is_empty() && double_troubles.is_empty()
     }
 }

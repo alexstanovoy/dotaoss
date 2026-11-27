@@ -341,7 +341,7 @@ fn nose_dive_scepter_dive_spawns_nethertoxin_and_corrosive_skin_through_break() 
         "Viper lands at Nose Dive destination"
     );
     assert!(
-        !f.world.viper.pools.is_empty(),
+        !f.world.owned_effects.records.nethertoxin_pools.is_empty(),
         "Nose Dive releases a Nethertoxin pool on landing"
     );
     assert!(

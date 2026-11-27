@@ -1,10 +1,14 @@
-use bota_proto::{AbilityId, Angle, DamageKind, Fixed, HeroId, ItemId, Team, Vec2};
+use bota_core::ModifierKind;
+use bota_proto::{
+    AbilityId, Angle, Cheat, DamageKind, Fixed, HeroId, ItemId, ItemSlot, Order, ServerMsg, SlotId,
+    Target, Team, Vec2, encode_frame_to_vec,
+};
 
 use crate::engine::{OwnerBoundedVec, Specimen, StateHash, TeardownPolicy};
 use crate::game::owned_effect::MAX_CONTACTS;
 use crate::game::{
-    Entity, Fnv, Hit, OwnedEffect, OwnedEffectRuntime, OwnedLifetime, OwnedMover, OwnedMoverKind,
-    OwnedZone, TeardownReason, World,
+    Command, Entity, Fnv, Hit, Modifier, OwnedEffect, OwnedEffectRuntime, OwnedLifetime,
+    OwnedMover, OwnedMoverKind, OwnedZone, TeardownReason, World,
 };
 
 use super::{hero_harness::HeroTestFixture, support::hand_item};
@@ -441,6 +445,152 @@ fn world_teardown_applies_spell_loss_and_reset_to_linked_entities() {
     assert!(!world.visibility.contains(reset_effect));
     assert!(!world.entities.contains(reset_effect));
     assert!(world.owned_effects.is_idle());
+}
+
+#[test]
+fn blood_rite_survives_death_and_aegis_until_reset_or_despawn() {
+    for has_aegis in [false, true] {
+        let mut fixture = HeroTestFixture::new(HeroId::BLOODSEEKER, 300);
+        let (owner, foe) = (fixture.hero, fixture.foe);
+        let at = fixture.pos(foe);
+        if has_aegis {
+            hand_item(&mut fixture.world, owner, ItemId::AEGIS, 1);
+        }
+        assert!(fixture.world.cast_blood_rite(owner, 0, Target::Pos(at)));
+        assert_eq!(fixture.world.owned_effects.records.blood_rites.len(), 1);
+
+        fixture
+            .world
+            .push_hit(Some(foe), owner, 10_000, DamageKind::Pure, None);
+        fixture.step(1);
+        assert!(!fixture.world.alive(owner));
+        assert_eq!(fixture.world.seats[0].reincarnating_at.is_some(), has_aegis);
+        assert_eq!(fixture.world.owned_effects.records.blood_rites.len(), 1);
+
+        if has_aegis {
+            assert!(fixture.world.despawn(owner));
+        } else {
+            fixture.world.cheats = true;
+            fixture.order(
+                0,
+                Order::Cheat {
+                    cheat: Cheat::ResetHero,
+                },
+            );
+            assert!(fixture.world.alive(owner));
+        }
+        assert!(fixture.world.owned_effects.records.blood_rites.is_empty());
+    }
+}
+
+#[test]
+fn migrated_effects_replay_to_pinned_gameplay_streams() {
+    let cases = [
+        (
+            HeroId::JAKIRO,
+            Some(AbilityId::MACROPYRE),
+            0x8346_4f4c_19b6_25fa,
+        ),
+        (
+            HeroId::BLOODSEEKER,
+            Some(AbilityId::BLOOD_RITE),
+            0x7303_e0a6_0666_e112,
+        ),
+        (
+            HeroId::LESHRAC,
+            Some(AbilityId::SPLIT_EARTH),
+            0x8162_8b4d_035d_3efa,
+        ),
+        (
+            HeroId::ANCIENT_APPARITION,
+            Some(AbilityId::ICE_VORTEX),
+            0x8f0c_4ab0_3c80_8841,
+        ),
+        (HeroId::SVEN, None, 0xc989_bbea_ab36_fed6),
+    ];
+    for (hero, ability, expected) in cases {
+        assert_eq!(
+            migrated_effect_stream(hero, ability),
+            expected,
+            "gameplay stream changed for {hero:?} {ability:?}",
+        );
+    }
+}
+
+fn migrated_effect_stream(hero: HeroId, ability: Option<AbilityId>) -> u64 {
+    let mut fixture = HeroTestFixture::new(hero, 300);
+    for unit in [fixture.hero, fixture.foe] {
+        fixture.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(200)),
+        );
+    }
+    let target = Target::Pos(fixture.pos(fixture.foe));
+    let order = if let Some(ability) = ability {
+        let skills: Vec<_> = fixture
+            .world
+            .abilities
+            .get(fixture.hero)
+            .unwrap()
+            .slots
+            .iter()
+            .map(|slot| if slot.id == ability { 1 } else { slot.level })
+            .collect();
+        fixture.set_level_and_skills(fixture.hero, 18, skills);
+        Order::Cast {
+            slot: fixture.projected_slot(ability),
+            target,
+        }
+    } else {
+        hand_item(&mut fixture.world, fixture.hero, ItemId::METEOR_HAMMER, 1);
+        Order::Use {
+            slot: ItemSlot(0),
+            target,
+        }
+    };
+    fixture.world.settle();
+
+    let hp = fixture.hp(fixture.foe);
+    let mut digest = Fnv::new();
+    let mut saw_record = false;
+    let mut commands = &[Command {
+        slot: SlotId(0),
+        unit: None,
+        order,
+        queue: false,
+        seq: 0,
+    }][..];
+    for _ in 0..120 {
+        let events = fixture.world.advance_trusted(commands);
+        assert!(fixture.world.refused.is_empty(), "{order:?} was refused");
+        commands = &[];
+        saw_record |= !fixture.world.owned_effects.is_idle();
+        fold_gameplay_frame(
+            &mut digest,
+            &ServerMsg::Snapshot {
+                view: fixture.world.view(Team::Radiant),
+            },
+        );
+        fold_gameplay_frame(
+            &mut digest,
+            &ServerMsg::Events {
+                tick: fixture.world.tick,
+                events: crate::game::perspective::visible_events(&events, Some(Team::Radiant)),
+            },
+        );
+    }
+    assert!(saw_record, "{hero:?} {order:?} must register an effect");
+    assert!(
+        fixture.hp(fixture.foe) < hp,
+        "{hero:?} {order:?} must damage its target"
+    );
+    digest.done()
+}
+
+fn fold_gameplay_frame(digest: &mut Fnv, message: &ServerMsg) {
+    for byte in encode_frame_to_vec(message).expect("test message fits a frame") {
+        digest.u8(byte);
+    }
 }
 
 fn units(value: i32) -> Fixed {

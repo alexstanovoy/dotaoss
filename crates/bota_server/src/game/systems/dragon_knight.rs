@@ -168,25 +168,10 @@ impl World {
         let interval = self.lv_ticks(dk, &d.burn_interval, 0).max(1);
         let linger = self.lv_ticks(dk, &d.linger_duration, 0).max(interval);
         let tick_dmg = (dps * interval as i32) / r::TICKS_PER_SECOND as i32;
-        while self
+        self.owned_effects
+            .records
             .ground_zones
-            .0
-            .iter()
-            .filter(|z| z.owner == dk && z.ability == Ab::FIREBALL)
-            .count()
-            >= 4
-        {
-            if let Some(pos) = self
-                .ground_zones
-                .0
-                .iter()
-                .position(|z| z.owner == dk && z.ability == Ab::FIREBALL)
-            {
-                self.ground_zones.0.remove(pos);
-            } else {
-                break;
-            }
-        }
+            .trim_matches(3, |zone| zone.owner == dk && zone.ability == Ab::FIREBALL);
         let burn = Mk::Periodic {
             effect: Ef::FIREBALL_BURN,
             dispel: CoreDispel::Basic,

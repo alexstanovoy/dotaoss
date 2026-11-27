@@ -1,10 +1,7 @@
 //! Extra sight from effects and transient objects.
 
-use bota_core::heroes::skywrath_mage::data::{
-    SKYWRATH_MAGE_ARCANE_BOLT_V, SKYWRATH_MAGE_CONCUSSIVE_SHOT_V,
-};
 use bota_core::{ModifierKind, rules};
-use bota_proto::{AbilityId, EffectId, Team, Vec2};
+use bota_proto::{EffectId, Team, Vec2};
 
 use crate::game::{Entity, TrackingPayload, WavePayload, World};
 
@@ -53,25 +50,9 @@ impl SightSources {
                     true,
                 ))
             }));
-        self.ordinary
-            .extend(world.sniper.shrapnel_zones.iter().filter_map(|zone| {
-                (world.tick >= zone.active_at && world.tick <= zone.expires_at).then_some((
-                    zone.team,
-                    zone.center,
-                    zone.radius,
-                    true,
-                ))
-            }));
+        self.ordinary.extend(world.shrapnel_sights());
         self.ordinary.extend(world.linear_wave_sights());
-        self.ordinary
-            .extend(world.ground_zones.iter().filter_map(|zone| {
-                (zone.vision_radius > 0 && zone.remaining_ticks > 0).then_some((
-                    zone.team,
-                    zone.center,
-                    zone.vision_radius,
-                    false,
-                ))
-            }));
+        self.ordinary.extend(world.ground_zone_sights());
         self.ordinary.extend(world.vine_sights());
         self.ordinary
             .extend(world.treant.eyes.iter().filter_map(|eye| {
@@ -118,14 +99,9 @@ impl World {
                             true,
                         ));
                     }
-                    TrackingPayload::SpellHit {
-                        ability: AbilityId::ARCANE_BOLT,
-                        ..
-                    } => self.lv_int(proj.owner, &SKYWRATH_MAGE_ARCANE_BOLT_V.bolt_vision, 0),
-                    TrackingPayload::SpellHit {
-                        ability: AbilityId::CONCUSSIVE_SHOT,
-                        ..
-                    } => self.lv_aoe(proj.owner, &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.shot_vision, 0),
+                    TrackingPayload::SpellHit { ability, .. } => {
+                        self.skywrath_projectile_vision(proj.owner, ability)
+                    }
                     _ => 0,
                 };
                 (radius > 0).then_some((side, at, radius, true))

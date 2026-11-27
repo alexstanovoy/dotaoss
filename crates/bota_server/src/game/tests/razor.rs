@@ -190,7 +190,7 @@ fn razor_plasma_field_ring_width_76_tick_round_trip_and_storm_hull_reach() {
     fx.step(27); // dt = 66
     let close_at_66 = fx.hp(close);
     assert!(
-        !fx.world.razor.rings.is_empty(),
+        !fx.world.owned_effects.records.plasma_rings.is_empty(),
         "Plasma Field ring must still be active past tick 66"
     );
     fx.step(10); // dt = 76
@@ -199,10 +199,14 @@ fn razor_plasma_field_ring_width_76_tick_round_trip_and_storm_hull_reach() {
         "close hero must be struck by inward pass between ticks 67..=76"
     );
     assert!(
-        fx.world.razor.rings.is_empty(),
+        fx.world.owned_effects.records.plasma_rings.is_empty(),
         "Plasma Field ring must finish after 76 ticks"
     );
 
+    assert_eye_of_the_storm_uses_hull_radius();
+}
+
+fn assert_eye_of_the_storm_uses_hull_radius() {
     // [C2] Eye of the Storm includes victim hull radius (+24u for heroes -> 524u reach).
     let mut fx2 = razor_fixture(515);
     fx2.set_level_and_skills(fx2.hero, 18, [0, 0, 0, 3]);

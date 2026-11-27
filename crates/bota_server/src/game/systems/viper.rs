@@ -171,7 +171,7 @@ impl World {
         };
         let aim = self.clamp_cast(c, from, pos, r::NETHERTOXIN_RANGE);
         let pool = self.build_nethertoxin_pool(c, side, aim, lvl);
-        self.viper.push_shot(NethertoxinShot { pos: from, pool });
+        self.register_owned_record(NethertoxinShot { pos: from, pool });
         true
     }
 
@@ -370,48 +370,53 @@ impl World {
 
     /// Advances Viper's Nethertoxin shots, ground pools, Scepter ramp, and Nose Dive flights.
     pub(crate) fn tick_viper(&mut self) {
-        self.viper
-            .advance_shots(per_tick(r::units(r::NETHERTOXIN_PROJECTILE_SPEED)));
+        let step = per_tick(r::units(r::NETHERTOXIN_PROJECTILE_SPEED));
+        self.advance_owned_records(|world, shot: &mut NethertoxinShot| {
+            shot.pos = bota_core::move_towards(shot.pos, shot.pool.pos, step);
+            if shot.pos != shot.pool.pos {
+                return true;
+            }
+            world.register_owned_record(shot.pool);
+            false
+        });
         self.tick_nethertoxin_pools();
         self.tick_nose_dives();
     }
 
     fn tick_nethertoxin_pools(&mut self) {
-        if self.viper.pools.is_empty() {
+        if self.owned_effects.records.nethertoxin_pools.is_empty() {
             self.viper.corrosive_boosts.clear();
             return;
         }
-        let mut pools = std::mem::take(&mut self.viper.pools);
         let (mut affected, mut vipers_in) = (Vec::new(), Vec::new());
-        for pool in &mut pools {
+        self.advance_owned_records(|world, pool: &mut NethertoxinPool| {
             pool.step_expand();
             let rad = r::units(pool.radius);
-            let owner_in = self.alive(pool.owner)
-                && self.has_scepter(pool.owner)
-                && self
+            let owner_in = world.alive(pool.owner)
+                && world.has_scepter(pool.owner)
+                && world
                     .pos(pool.owner)
                     .is_some_and(|p| p.within(pool.pos, rad));
             if owner_in && !vipers_in.contains(&pool.owner) {
                 vipers_in.push(pool.owner);
             }
-            for on in self.area_enemies(pool.pos, pool.team, rad, false) {
+            for on in world.area_enemies(pool.pos, pool.team, rad, false) {
                 if affected.contains(&on) {
                     continue;
                 }
                 affected.push(on);
-                let prev = ViperState::nethertoxin_state(self.modifiers.get(on));
+                let prev = ViperState::nethertoxin_state(world.modifiers.get(on));
                 let (kind, dmg) = pool.step_victim(prev);
                 let ab = AbilityId::NETHERTOXIN;
                 if dmg > 0 {
                     let amp = pool.damage_amp_bp;
-                    self.push_spell_hit(Some(pool.owner), ab, on, dmg, DamageKind::Magical, amp);
+                    world.push_spell_hit(Some(pool.owner), ab, on, dmg, DamageKind::Magical, amp);
                 }
-                self.apply_ability_mod(on, kind, Some(pool.owner), ab, Some(2));
+                world.apply_ability_mod(on, kind, Some(pool.owner), ab, Some(2));
             }
             pool.ticks_left = pool.ticks_left.saturating_sub(1);
-        }
-        pools.retain(|p| p.ticks_left > 0);
-        self.viper.pools = pools;
+            pool.ticks_left > 0
+        });
         self.viper
             .sync_boosts(&vipers_in, r::NETHERTOXIN_MAX_DURATION_TICKS);
     }
@@ -445,7 +450,7 @@ impl World {
             let nt = self.carried_level(d.owner, AbilityId::NETHERTOXIN);
             if nt > 0 {
                 let p = self.build_nethertoxin_pool(d.owner, d.team, d.target, usize::from(nt - 1));
-                self.viper.push_pool(p);
+                self.register_owned_record(p);
             }
             let cs = self.carried_level(d.owner, AbilityId::CORROSIVE_SKIN);
             if cs > 0 {

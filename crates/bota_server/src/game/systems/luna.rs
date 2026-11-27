@@ -236,20 +236,19 @@ impl World {
             _ => return false,
         };
 
-        let entities = self.take_entity_snapshot();
-        for e in entities.iter().copied() {
-            if let Some(c) = self.contacts.get_mut(e) {
-                c.0.retain(|k| !(k.source == caster && k.ability == AbilityId::ECLIPSE));
-            }
-            self.remove_modifiers_where(e, crate::game::RemovalReason::Replaced, |h| {
-                h.kind.effect_id() == EffectId::ECLIPSE && h.source == Some(caster)
-            });
-        }
-        self.recycle_entity_snapshot(entities);
-        self.ground_zones
-            .0
-            .retain(|z| !(z.owner == caster && z.ability == AbilityId::ECLIPSE));
+        self.clear_previous_eclipse(caster);
+        self.start_eclipse(caster, team, host, ground_pos, level);
+        true
+    }
 
+    fn start_eclipse(
+        &mut self,
+        caster: Entity,
+        team: Team,
+        host: Entity,
+        ground_pos: Option<Vec2>,
+        level: usize,
+    ) {
         let total_beams = self.lv_int(caster, &LUNA_ECLIPSE_V.beams, level).max(1) as u32;
         let interval = self
             .lv_ticks(caster, &LUNA_ECLIPSE_V.beam_interval, level)
@@ -307,7 +306,31 @@ impl World {
         if let Some(at) = center {
             self.fire_eclipse_beam(caster, level, at, 0);
         }
-        true
+    }
+
+    fn clear_previous_eclipse(&mut self, caster: Entity) {
+        let entities = self.take_entity_snapshot();
+        for e in entities.iter().copied() {
+            if let Some(c) = self.contacts.get_mut(e) {
+                c.0.retain(|k| !(k.source == caster && k.ability == AbilityId::ECLIPSE));
+            }
+            self.remove_modifiers_where(e, crate::game::RemovalReason::Replaced, |h| {
+                h.kind.effect_id() == EffectId::ECLIPSE && h.source == Some(caster)
+            });
+        }
+        self.recycle_entity_snapshot(entities);
+        self.owned_effects
+            .records
+            .ground_zones
+            .retain(|z| !(z.owner == caster && z.ability == AbilityId::ECLIPSE));
+    }
+
+    pub(in crate::game) fn has_eclipse_night(&self) -> bool {
+        self.owned_effects
+            .records
+            .ground_zones
+            .iter()
+            .any(|zone| zone.ability == AbilityId::ECLIPSE && zone.remaining_ticks > 0)
     }
 
     fn fire_eclipse_beam(&mut self, caster: Entity, level: usize, center: Vec2, step_seq: u8) {
@@ -463,20 +486,28 @@ impl World {
     fn tick_eclipse_beams(&mut self, eclipses: Vec<(Entity, Entity, usize, u32)>) {
         let mut ground_eclipse_casters: Vec<Entity> = Vec::new();
         let mut ground_beams: Vec<(Entity, usize, Vec2, u32)> = Vec::new();
-        for idx in 0..self.ground_zones.0.len() {
-            let (caster, lvl, center, left) = {
-                let z = &mut self.ground_zones.0[idx];
-                if z.ability != AbilityId::ECLIPSE || !z.heroes_only || z.modifier_ticks == 0 {
-                    continue;
+        let ground_zones = self
+            .owned_effects
+            .records
+            .ground_zones
+            .iter_mut()
+            .filter_map(|zone| {
+                if zone.ability != AbilityId::ECLIPSE
+                    || !zone.heroes_only
+                    || zone.modifier_ticks == 0
+                {
+                    return None;
                 }
-                z.modifier_ticks -= 1;
-                (
-                    z.owner,
-                    z.damage.max(0) as usize,
-                    z.center,
-                    z.modifier_ticks,
-                )
-            };
+                zone.modifier_ticks -= 1;
+                Some((
+                    zone.owner,
+                    zone.damage.max(0) as usize,
+                    zone.center,
+                    zone.modifier_ticks,
+                ))
+            })
+            .collect::<Vec<_>>();
+        for (caster, lvl, center, left) in ground_zones {
             ground_eclipse_casters.push(caster);
             let total_beams = self.lv_int(caster, &LUNA_ECLIPSE_V.beams, lvl).max(1) as u32;
             let interval = self

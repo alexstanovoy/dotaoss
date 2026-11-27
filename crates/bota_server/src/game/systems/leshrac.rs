@@ -9,8 +9,8 @@ use bota_proto::{
 use crate::engine::Entity;
 use crate::game::{
     CooldownAdjust, DiabolicEdict, Dispel, DispelPower, LightningStormChain, MAX_EDICTS,
-    MAX_LIGHTNING_CHAINS, MAX_PULSE_NOVAS, MAX_SPLIT_EARTHS, PulseNovaState, Purpose,
-    RemovalReason, SplitEarthPulse, World,
+    MAX_LIGHTNING_CHAINS, MAX_PULSE_NOVAS, PulseNovaState, Purpose, RemovalReason, SplitEarthPulse,
+    World,
 };
 use bota_core::heroes::leshrac::data::{
     LESHRAC_DIABOLIC_EDICT_V as DIABOLIC_EDICT_V,
@@ -54,10 +54,7 @@ impl World {
         let radius_increase = self.lv_int(caster, &SPLIT_EARTH_V.shard_radius_increase, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        if self.leshrac.split_earths.len() >= MAX_SPLIT_EARTHS {
-            self.leshrac.split_earths.remove(0);
-        }
-        self.leshrac.split_earths.push(SplitEarthPulse {
+        self.register_owned_record(SplitEarthPulse {
             owner: caster,
             team: side,
             center: to,
@@ -349,48 +346,44 @@ impl World {
     }
 
     fn tick_split_earths(&mut self) {
-        if self.leshrac.split_earths.is_empty() {
-            return;
+        self.advance_owned_records(Self::advance_split_earth);
+    }
+
+    fn advance_split_earth(&mut self, pulse: &mut SplitEarthPulse) -> bool {
+        if pulse.delay_left > 1 {
+            pulse.delay_left -= 1;
+            return true;
         }
-        let pulses = std::mem::take(&mut self.leshrac.split_earths);
-        let mut kept = Vec::with_capacity(pulses.len());
-        for mut pulse in pulses {
-            if pulse.delay_left > 1 {
-                pulse.delay_left -= 1;
-                kept.push(pulse);
-                continue;
-            }
-            let tree_r = self.widened_of(pulse.owner, pulse.radius).to_int();
-            self.fell_trees_along(pulse.center, pulse.center, tree_r, pulse.owner);
-            let victims = self.enemy_area_targets(pulse.owner, pulse.center, pulse.radius, true);
-            for victim in victims {
-                self.push_spell_hit(
+        let tree_r = self.widened_of(pulse.owner, pulse.radius).to_int();
+        self.fell_trees_along(pulse.center, pulse.center, tree_r, pulse.owner);
+        let victims = self.enemy_area_targets(pulse.owner, pulse.center, pulse.radius, true);
+        for victim in victims {
+            self.push_spell_hit(
+                Some(pulse.owner),
+                Ab::SPLIT_EARTH,
+                victim,
+                pulse.damage,
+                Dk::Magical,
+                pulse.damage_amp_bp,
+            );
+            // Dota 7.42: attach Stunned dormantly through BKB (excluding spell-immune couriers).
+            if self.alive(victim) && !self.is_spell_blocked(victim, false) {
+                self.apply_ability_mod(
+                    victim,
+                    Mk::Stunned,
                     Some(pulse.owner),
                     Ab::SPLIT_EARTH,
-                    victim,
-                    pulse.damage,
-                    Dk::Magical,
-                    pulse.damage_amp_bp,
+                    Some(pulse.stun_ticks),
                 );
-                // Dota 7.42: attach Stunned dormantly through BKB (excluding spell-immune couriers).
-                if self.alive(victim) && !self.is_spell_blocked(victim, false) {
-                    self.apply_ability_mod(
-                        victim,
-                        Mk::Stunned,
-                        Some(pulse.owner),
-                        Ab::SPLIT_EARTH,
-                        Some(pulse.stun_ticks),
-                    );
-                }
-            }
-            if pulse.repeats_left > 0 && pulse.repeat_delay > 0 {
-                pulse.repeats_left -= 1;
-                pulse.radius = pulse.radius.saturating_add(pulse.radius_increase);
-                pulse.delay_left = pulse.repeat_delay;
-                kept.push(pulse);
             }
         }
-        self.leshrac.split_earths = kept;
+        if pulse.repeats_left > 0 && pulse.repeat_delay > 0 {
+            pulse.repeats_left -= 1;
+            pulse.radius = pulse.radius.saturating_add(pulse.radius_increase);
+            pulse.delay_left = pulse.repeat_delay;
+            return true;
+        }
+        false
     }
 
     fn tick_diabolic_edicts(&mut self) {
@@ -658,7 +651,6 @@ impl World {
                 h.kind.effect_id() == Ef::LESHRAC_DIABOLIC_EDICT
             });
             self.leshrac.edicts.retain(|e| e.owner != entity);
-            self.leshrac.split_earths.retain(|p| p.owner != entity);
             self.leshrac.chains.retain(|c| c.owner != entity);
         }
     }

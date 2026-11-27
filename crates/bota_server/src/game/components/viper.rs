@@ -4,7 +4,7 @@
 
 use bota_proto::{Team, Vec2};
 
-use crate::engine::{Fnv, Specimen, StateHash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
 
 /// Maximum in-flight Nethertoxin projectiles across a match (bounded DoS cap).
@@ -54,11 +54,11 @@ pub struct CorrosiveBoost {
 
 /// Match-scoped Viper runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Viper preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 pub struct ViperState {
-    pub shots: Vec<NethertoxinShot>,
-    pub pools: Vec<NethertoxinPool>,
+    #[state_hash(ext = 0xa9)]
     pub dives: Vec<NoseDiveFlight>,
+    #[state_hash(ext = 0xaa)]
     pub corrosive_boosts: Vec<CorrosiveBoost>,
 }
 
@@ -102,12 +102,10 @@ impl NethertoxinPool {
 impl ViperState {
     pub fn is_idle(&self) -> bool {
         let Self {
-            shots,
-            pools,
             dives,
             corrosive_boosts,
         } = self;
-        shots.is_empty() && pools.is_empty() && dives.is_empty() && corrosive_boosts.is_empty()
+        dives.is_empty() && corrosive_boosts.is_empty()
     }
 
     /// Current Scepter Corrosive Skin ramp ticks (`0..=120`) for `viper`.
@@ -140,34 +138,6 @@ impl ViperState {
             } else {
                 self.corrosive_boosts
                     .push(CorrosiveBoost { viper, ticks: 1 });
-            }
-        }
-    }
-
-    /// Pushes an in-flight Nethertoxin shot, evicting the oldest if at [`MAX_NETHERTOXIN_SHOTS`].
-    pub fn push_shot(&mut self, shot: NethertoxinShot) {
-        if self.shots.len() >= MAX_NETHERTOXIN_SHOTS {
-            self.shots.remove(0);
-        }
-        self.shots.push(shot);
-    }
-
-    /// Pushes an active Nethertoxin ground pool, evicting the oldest if at [`MAX_NETHERTOXIN_POOLS`].
-    pub fn push_pool(&mut self, pool: NethertoxinPool) {
-        if self.pools.len() >= MAX_NETHERTOXIN_POOLS {
-            self.pools.remove(0);
-        }
-        self.pools.push(pool);
-    }
-
-    /// Advances all in-flight Nethertoxin shots by `step`, promoting arrivals to ground pools.
-    pub fn advance_shots(&mut self, step: bota_proto::Fixed) {
-        for mut shot in std::mem::take(&mut self.shots) {
-            shot.pos = bota_core::move_towards(shot.pos, shot.pool.pos, step);
-            if shot.pos == shot.pool.pos {
-                self.push_pool(shot.pool);
-            } else {
-                self.shots.push(shot);
             }
         }
     }
@@ -244,26 +214,5 @@ impl ViperState {
             } => Some((elapsed_ticks, beat_ticks)),
             _ => None,
         })
-    }
-}
-
-impl StateHash for ViperState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.shots.is_empty() {
-            fnv.u8(0xa6);
-            self.shots.state_hash(fnv);
-        }
-        if !self.pools.is_empty() {
-            fnv.u8(0xa8);
-            self.pools.state_hash(fnv);
-        }
-        if !self.dives.is_empty() {
-            fnv.u8(0xa9);
-            self.dives.state_hash(fnv);
-        }
-        if !self.corrosive_boosts.is_empty() {
-            fnv.u8(0xaa);
-            self.corrosive_boosts.state_hash(fnv);
-        }
     }
 }

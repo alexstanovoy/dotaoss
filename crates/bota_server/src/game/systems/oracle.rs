@@ -84,7 +84,6 @@ pub struct DivinersDeckState {
 #[state_hash(ext = 0x7f)]
 pub struct OracleState {
     pub channels: Vec<FortunesEndChannel>,
-    pub rain_zones: Vec<RainOfDestinyZone>,
     pub false_promises: Vec<PromiseSettlement>,
     pub decks: Vec<DivinersDeckState>,
     pub constant_purge_targets: Vec<Entity>,
@@ -94,13 +93,11 @@ impl OracleState {
     pub fn is_idle(&self) -> bool {
         let Self {
             channels,
-            rain_zones,
             false_promises,
             decks,
             constant_purge_targets,
         } = self;
         channels.is_empty()
-            && rain_zones.is_empty()
             && false_promises.is_empty()
             && decks.is_empty()
             && constant_purge_targets.is_empty()
@@ -483,10 +480,7 @@ impl World {
         let dmg_per_sec = self.lv_int(caster, &data.damage, 0);
         let heal_amp = self.lv_int(caster, &data.heal_amp, 0) as i16;
         let team = self.team.get(caster).copied().unwrap_or(Team::Radiant);
-        if self.oracle.rain_zones.len() >= MAX_RAIN_ZONES {
-            self.oracle.rain_zones.remove(0);
-        }
-        self.oracle.rain_zones.push(RainOfDestinyZone {
+        self.register_owned_record(RainOfDestinyZone {
             caster,
             team,
             center: aim,
@@ -864,21 +858,16 @@ impl World {
     }
 
     fn tick_oracle_rain_zones(&mut self) {
-        if self.oracle.rain_zones.is_empty() {
-            return;
-        }
-        let mut zones = std::mem::take(&mut self.oracle.rain_zones);
         let mut pulses = Vec::new();
-        zones.retain_mut(|z| {
-            if z.remaining_ticks == 0 {
+        self.advance_owned_records(|_, zone: &mut RainOfDestinyZone| {
+            if zone.remaining_ticks == 0 {
                 return false;
             }
-            z.remaining_ticks -= 1;
-            z.elapsed_ticks += 1;
-            pulses.push((*z, z.elapsed_ticks.is_multiple_of(z.tick_rate)));
-            z.remaining_ticks > 0
+            zone.remaining_ticks -= 1;
+            zone.elapsed_ticks += 1;
+            pulses.push((*zone, zone.elapsed_ticks.is_multiple_of(zone.tick_rate)));
+            zone.remaining_ticks > 0
         });
-        self.oracle.rain_zones = zones;
         for (z, do_dmg) in pulses {
             self.pulse_rain_of_destiny_auras(z.caster, z.center, z.radius, z.heal_amp);
             if do_dmg && z.dmg_per_sec > 0 {
@@ -1020,7 +1009,6 @@ impl World {
         self.oracle.false_promises.retain(|fp| fp.target != entity);
         self.oracle.constant_purge_targets.retain(|&e| e != entity);
         if full {
-            self.oracle.rain_zones.retain(|z| z.caster != entity);
             self.oracle.decks.retain(|d| d.unit != entity);
         }
     }

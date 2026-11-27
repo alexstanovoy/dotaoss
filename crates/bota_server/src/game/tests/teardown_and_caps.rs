@@ -398,6 +398,119 @@ fn unlearn_all_turns_off_voodoo_restoration_and_clears_charges() {
 
 #[test]
 fn wtf_spam_respects_hard_capacity_caps() {
+    assert_dust_and_fow_viewer_caps();
+    // 2. Riki Smoke Screen clouds.
+    let mut fx = HeroTestFixture::new(HeroId::RIKI, 350);
+    fx.world.wtf = true;
+    fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
+    for _ in 0..(MAX_SMOKE_CLOUDS + 16) {
+        fx.world
+            .cast_smoke_screen(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(100, 0)));
+    }
+    assert!(
+        fx.world.owned_effects.records.smoke_clouds.len() <= MAX_SMOKE_CLOUDS,
+        "smoke_clouds must be capped at {MAX_SMOKE_CLOUDS}"
+    );
+
+    // 3. Slark Depth Shroud clouds.
+    let mut fx = HeroTestFixture::new(HeroId::SLARK, 350);
+    fx.world.wtf = true;
+    grant_shard(&mut fx.world, fx.hero);
+    for _ in 0..(MAX_DEPTH_SHROUDS + 16) {
+        fx.world
+            .cast_depth_shroud(fx.hero, Target::Pos(fx.mid + Vec2::from_ints(100, 0)));
+    }
+    assert!(
+        fx.world.owned_effects.records.shrouds.len() <= MAX_DEPTH_SHROUDS,
+        "shrouds must be capped at {MAX_DEPTH_SHROUDS}"
+    );
+
+    // 4. Razor Plasma Field rings.
+    let mut fx = HeroTestFixture::new(HeroId::RAZOR, 350);
+    fx.world.wtf = true;
+    fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
+    for _ in 0..(MAX_PLASMA_RINGS + 16) {
+        fx.world.cast_plasma_field(fx.hero, 0);
+    }
+    assert!(
+        fx.world.owned_effects.records.plasma_rings.len() <= MAX_PLASMA_RINGS,
+        "rings must be capped at {MAX_PLASMA_RINGS}"
+    );
+
+    // 5. Gyrocopter Call Downs & Homing Missiles.
+    let mut fx = HeroTestFixture::new(HeroId::GYROCOPTER, 350);
+    fx.world.wtf = true;
+    fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
+    let foe_id = wire_id(fx.foe);
+    for _ in 0..(MAX_CALL_DOWNS + 10) {
+        assert!(
+            fx.world
+                .cast_call_down(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(200, 0)))
+        );
+    }
+    assert!(
+        fx.world.owned_effects.records.call_downs.len() <= MAX_CALL_DOWNS,
+        "call_downs must be capped at {MAX_CALL_DOWNS}"
+    );
+    for _ in 0..(MAX_HOMING_MISSILES + 10) {
+        fx.world
+            .cast_homing_missile(fx.hero, 0, Target::Unit(foe_id));
+    }
+    assert!(
+        fx.world.gyrocopter.missiles.len() <= MAX_HOMING_MISSILES,
+        "missiles must be capped at {MAX_HOMING_MISSILES}"
+    );
+
+    assert_silence_orb_death_ward_and_seeds_caps();
+}
+
+fn assert_silence_orb_death_ward_and_seeds_caps() {
+    // 6. Death Prophet Silence orbs & Witch Doctor Death Wards.
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 350);
+    for _ in 0..(MAX_SILENCE_ORBS + 10) {
+        fx.world.death_prophet.push_silence_orb(
+            fx.hero,
+            Team::Radiant,
+            fx.mid,
+            fx.mid + Vec2::from_ints(300, 0),
+            450,
+            105,
+        );
+    }
+    assert!(
+        fx.world.death_prophet.silence_orbs.len() <= MAX_SILENCE_ORBS,
+        "silence_orbs must be capped at {MAX_SILENCE_ORBS}"
+    );
+
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 350);
+    fx.world.wtf = true;
+    grant_shard(&mut fx.world, fx.hero);
+    for _ in 0..(MAX_DEATH_WARDS + 10) {
+        fx.world.cast_voodoo_switcheroo(fx.hero);
+    }
+    assert!(
+        fx.world.witch_doctor.death_wards.len() <= MAX_DEATH_WARDS,
+        "death_wards must be capped at {MAX_DEATH_WARDS}"
+    );
+
+    // 7. Neutral Seeds of Serenity zones.
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 350);
+    fx.world.wtf = true;
+    for _ in 0..(MAX_SEEDS_ZONES + 10) {
+        fx.world.use_neutral_active(
+            fx.hero,
+            ItemId(171), // Seeds of Serenity
+            Target::Pos(fx.mid + Vec2::from_ints(100, 0)),
+            600,
+        );
+    }
+    assert!(
+        fx.world.neutral_items_rt.seeds_zones.len() <= MAX_SEEDS_ZONES,
+        "seeds_zones must be capped at {MAX_SEEDS_ZONES}"
+    );
+}
+
+fn assert_dust_and_fow_viewer_caps() {
     // 1. Dust of Appearance & Gem of True Sight scans.
     let mut fx = HeroTestFixture::new(HeroId::SVEN, 350);
     fx.world.wtf = true;
@@ -446,117 +559,6 @@ fn wtf_spam_respects_hard_capacity_caps() {
         fx.world.fow_viewers[0].at,
         fx.mid + Vec2::from_ints(20, 0),
         "fow_viewers must evict oldest-first when exceeding MAX_FOW_VIEWERS"
-    );
-
-    // 2. Riki Smoke Screen clouds.
-    let mut fx = HeroTestFixture::new(HeroId::RIKI, 350);
-    fx.world.wtf = true;
-    fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
-    for _ in 0..(MAX_SMOKE_CLOUDS + 16) {
-        fx.world
-            .cast_smoke_screen(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(100, 0)));
-    }
-    assert!(
-        fx.world.riki.smoke_clouds.len() <= MAX_SMOKE_CLOUDS,
-        "smoke_clouds must be capped at {MAX_SMOKE_CLOUDS}"
-    );
-
-    // 3. Slark Depth Shroud clouds.
-    let mut fx = HeroTestFixture::new(HeroId::SLARK, 350);
-    fx.world.wtf = true;
-    grant_shard(&mut fx.world, fx.hero);
-    for _ in 0..(MAX_DEPTH_SHROUDS + 16) {
-        fx.world
-            .cast_depth_shroud(fx.hero, Target::Pos(fx.mid + Vec2::from_ints(100, 0)));
-    }
-    assert!(
-        fx.world.slark.shrouds.len() <= MAX_DEPTH_SHROUDS,
-        "shrouds must be capped at {MAX_DEPTH_SHROUDS}"
-    );
-
-    // 4. Razor Plasma Field rings.
-    let mut fx = HeroTestFixture::new(HeroId::RAZOR, 350);
-    fx.world.wtf = true;
-    fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
-    for _ in 0..(MAX_PLASMA_RINGS + 16) {
-        fx.world.cast_plasma_field(fx.hero, 0);
-    }
-    assert!(
-        fx.world.razor.rings.len() <= MAX_PLASMA_RINGS,
-        "rings must be capped at {MAX_PLASMA_RINGS}"
-    );
-
-    // 5. Gyrocopter Call Downs & Homing Missiles.
-    let mut fx = HeroTestFixture::new(HeroId::GYROCOPTER, 350);
-    fx.world.wtf = true;
-    fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
-    let foe_id = wire_id(fx.foe);
-    for _ in 0..(MAX_CALL_DOWNS + 10) {
-        fx.world.gyrocopter.push_call_down(
-            fx.hero,
-            Team::Radiant,
-            fx.mid,
-            fx.mid + Vec2::from_ints(200, 0),
-            425,
-            200,
-            rules::NOMINAL_BP,
-        );
-    }
-    assert!(
-        fx.world.gyrocopter.call_downs.len() <= MAX_CALL_DOWNS,
-        "call_downs must be capped at {MAX_CALL_DOWNS}"
-    );
-    for _ in 0..(MAX_HOMING_MISSILES + 10) {
-        fx.world
-            .cast_homing_missile(fx.hero, 0, Target::Unit(foe_id));
-    }
-    assert!(
-        fx.world.gyrocopter.missiles.len() <= MAX_HOMING_MISSILES,
-        "missiles must be capped at {MAX_HOMING_MISSILES}"
-    );
-
-    // 6. Death Prophet Silence orbs & Witch Doctor Death Wards.
-    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 350);
-    for _ in 0..(MAX_SILENCE_ORBS + 10) {
-        fx.world.death_prophet.push_silence_orb(
-            fx.hero,
-            Team::Radiant,
-            fx.mid,
-            fx.mid + Vec2::from_ints(300, 0),
-            450,
-            105,
-        );
-    }
-    assert!(
-        fx.world.death_prophet.silence_orbs.len() <= MAX_SILENCE_ORBS,
-        "silence_orbs must be capped at {MAX_SILENCE_ORBS}"
-    );
-
-    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 350);
-    fx.world.wtf = true;
-    grant_shard(&mut fx.world, fx.hero);
-    for _ in 0..(MAX_DEATH_WARDS + 10) {
-        fx.world.cast_voodoo_switcheroo(fx.hero);
-    }
-    assert!(
-        fx.world.witch_doctor.death_wards.len() <= MAX_DEATH_WARDS,
-        "death_wards must be capped at {MAX_DEATH_WARDS}"
-    );
-
-    // 7. Neutral Seeds of Serenity zones.
-    let mut fx = HeroTestFixture::new(HeroId::SVEN, 350);
-    fx.world.wtf = true;
-    for _ in 0..(MAX_SEEDS_ZONES + 10) {
-        fx.world.use_neutral_active(
-            fx.hero,
-            ItemId(171), // Seeds of Serenity
-            Target::Pos(fx.mid + Vec2::from_ints(100, 0)),
-            600,
-        );
-    }
-    assert!(
-        fx.world.neutral_items_rt.seeds_zones.len() <= MAX_SEEDS_ZONES,
-        "seeds_zones must be capped at {MAX_SEEDS_ZONES}"
     );
 }
 
@@ -632,6 +634,10 @@ fn reset_hero_cleans_up_tidehunter_even_levels_and_viper_nethertoxin() {
         "Re-leveling Tidehunter to L2 after ResetHero must award Leviathan's Catch again"
     );
 
+    assert_reset_clears_nethertoxin();
+}
+
+fn assert_reset_clears_nethertoxin() {
     // 2. Viper: ResetHero clears active Nethertoxin shots and pools.
     let mut fx = HeroTestFixture::new(HeroId::VIPER, 350);
     fx.set_level_and_skills(fx.hero, 6, [1, 1, 1, 1]);
@@ -645,12 +651,14 @@ fn reset_hero_cleans_up_tidehunter_even_levels_and_viper_nethertoxin() {
             .cast_nethertoxin(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(800, 0)))
     ); // leaves an in-flight shot
     assert!(
-        !fx.world.viper.pools.is_empty() && !fx.world.viper.shots.is_empty(),
+        !fx.world.owned_effects.records.nethertoxin_pools.is_empty()
+            && !fx.world.owned_effects.records.nethertoxin_shots.is_empty(),
         "Viper must have active Nethertoxin pool and in-flight shot before ResetHero"
     );
     issue_cheat(&mut fx, 0, Cheat::ResetHero);
     assert!(
-        fx.world.viper.shots.is_empty() && fx.world.viper.pools.is_empty(),
+        fx.world.owned_effects.records.nethertoxin_shots.is_empty()
+            && fx.world.owned_effects.records.nethertoxin_pools.is_empty(),
         "ResetHero must clear Viper Nethertoxin shots and pools"
     );
 }
@@ -667,8 +675,8 @@ fn wtf_spam_respects_viper_nethertoxin_caps() {
             .cast_nethertoxin(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(600, 0)));
     }
     assert!(
-        fx.world.viper.shots.len() <= MAX_NETHERTOXIN_SHOTS,
-        "viper.shots must be capped at {MAX_NETHERTOXIN_SHOTS}"
+        fx.world.owned_effects.records.nethertoxin_shots.len() <= MAX_NETHERTOXIN_SHOTS,
+        "Nethertoxin shots must be capped at {MAX_NETHERTOXIN_SHOTS}"
     );
 
     // Spam close-range Nethertoxin casts across ticks so > MAX_NETHERTOXIN_POOLS arrive and persist.
@@ -678,7 +686,7 @@ fn wtf_spam_respects_viper_nethertoxin_caps() {
         fx.step(1);
     }
     assert!(
-        fx.world.viper.pools.len() <= MAX_NETHERTOXIN_POOLS,
-        "viper.pools must be capped at {MAX_NETHERTOXIN_POOLS}"
+        fx.world.owned_effects.records.nethertoxin_pools.len() <= MAX_NETHERTOXIN_POOLS,
+        "Nethertoxin pools must be capped at {MAX_NETHERTOXIN_POOLS}"
     );
 }

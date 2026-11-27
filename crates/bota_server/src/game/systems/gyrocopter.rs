@@ -10,7 +10,8 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    HomingMissile, Landed, Purpose, Stats, TrackingPayload, TrackingProjectile, World,
+    CallDownStrike, HomingMissile, Landed, Purpose, Stats, TrackingPayload, TrackingProjectile,
+    World,
 };
 
 const MAX_AFTERBURNER: usize = 256;
@@ -263,8 +264,23 @@ impl World {
         let radius = bota_core::widened(r::CALL_DOWN_RADIUS, self.aoe_bonus_of(src));
         let damage = r::CALL_DOWN_DAMAGE[lvl.min(r::CALL_DOWN_DAMAGE.len() - 1)];
         let amp = self.outgoing_spell_amp_bp(Some(src), Dk::Magical);
-        self.gyrocopter
-            .push_call_down(src, side, from, c, radius, damage, amp);
+        for index in 0..r::CALL_DOWN_TOTAL_STRIKES {
+            self.register_owned_record(CallDownStrike {
+                owner: src,
+                team: side,
+                pos: bota_core::call_down_strike_pos(
+                    from,
+                    c,
+                    index,
+                    r::CALL_DOWN_STRIKE_SEPARATION,
+                ),
+                radius,
+                damage,
+                damage_amp_bp: amp,
+                wait_ticks: r::CALL_DOWN_FIRST_DELAY_TICKS
+                    + u16::from(index) * r::CALL_DOWN_STRIKE_DELAY_TICKS,
+            });
+        }
         true
     }
 
@@ -362,26 +378,23 @@ impl World {
     }
 
     fn tick_call_downs(&mut self) {
-        let mut strikes = std::mem::take(&mut self.gyrocopter.call_downs);
-        let mut kept = Vec::with_capacity(strikes.len());
         let slow = Mk::StatBuff {
             effect: Ef::CALL_DOWN_SLOW,
             buff: SLOW_BUFF,
             undispellable: false,
         };
-        for mut s in strikes.drain(..) {
+        self.advance_owned_records(|world, s: &mut CallDownStrike| {
             if s.wait_ticks > 1 {
                 s.wait_ticks -= 1;
-                kept.push(s);
-                continue;
+                return true;
             }
             let dur = Some(r::CALL_DOWN_SLOW_TICKS);
-            for v in self.area_enemies(s.pos, s.team, r::units(s.radius), false) {
-                self.ghit(s.owner, Ab::CALL_DOWN, v, s.damage, s.damage_amp_bp);
-                self.gmod(v, slow, s.owner, Ab::CALL_DOWN, dur);
+            for v in world.area_enemies(s.pos, s.team, r::units(s.radius), false) {
+                world.ghit(s.owner, Ab::CALL_DOWN, v, s.damage, s.damage_amp_bp);
+                world.gmod(v, slow, s.owner, Ab::CALL_DOWN, dur);
             }
-        }
-        self.gyrocopter.call_downs = kept;
+            false
+        });
     }
 
     /// Grants Afterburner stacks when Gyrocopter deals attack or ability damage to an enemy.

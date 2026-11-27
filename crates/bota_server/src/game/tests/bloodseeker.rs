@@ -313,6 +313,10 @@ fn bloodseeker_rupture_initial_movement_cap_bkb_linkens_scepter_talent_and_teard
         "Rupture >1300u teleport must deal zero damage"
     );
 
+    assert_rupture_linkens_scepter_and_reset();
+}
+
+fn assert_rupture_linkens_scepter_and_reset() {
     // Linken's Sphere blocks Rupture.
     let mut fx2 = bs_fixture(600);
     fx2.set_level_and_skills(fx2.hero, 18, [0, 0, 0, 3]);
@@ -345,7 +349,7 @@ fn bloodseeker_rupture_initial_movement_cap_bkb_linkens_scepter_talent_and_teard
     let mut events = Vec::new();
     fx3.world
         .cheat(SlotId(0), Some(fx3.hero), Cheat::ResetHero, &mut events);
-    assert!(fx3.world.bloodseeker.rites.is_empty());
+    assert!(fx3.world.owned_effects.records.blood_rites.is_empty());
     assert!(fx3.world.bloodseeker.ruptures.is_empty());
     assert!(fx3.world.bloodseeker.thirst_lingers.is_empty());
 }

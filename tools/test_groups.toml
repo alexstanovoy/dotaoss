@@ -281,6 +281,7 @@ name = "game_world"
 about = "the world's frame: the entity tables, the fingerprint and its derives, handles and ids, order delay, the core rules"
 paths = [
     "crates/bota_server/src/game/owned_effect.rs",
+    "crates/bota_server/src/game/owned_effect_records.rs",
     "crates/bota_server/src/game/tests/owned_effects.rs",
     "crates/bota_server/src/game/tests/kit_leak_ratchet.rs",
     "crates/bota_server/src/game/tests/hash.rs",

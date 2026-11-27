@@ -627,16 +627,11 @@ impl World {
     }
 
     /// Cleans up Alchemist runtime state on death, reincarnation, or ResetHero.
-    pub(crate) fn teardown_alchemist(&mut self, entity: Entity, full: bool, reset: bool) {
+    pub(crate) fn teardown_alchemist(&mut self, entity: Entity, reset: bool) {
         self.alchemist.brews.retain(|b| b.caster != entity);
         self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
             h.kind.effect_id() == Ef::UNSTABLE_CONCOCTION_BREW
         });
-        if full {
-            self.ground_zones
-                .0
-                .retain(|z| !(z.owner == entity && z.ability == Ab::ACID_SPRAY));
-        }
         if reset {
             self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
                 matches!(

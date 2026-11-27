@@ -19,11 +19,11 @@ const CEILINGS: [(&str, usize, usize); 11] = [
     ("systems/cast.rs", 54, 0),
     ("systems/hitting.rs", 21, 27),
     ("systems/modifiers.rs", 9, 47),
-    ("systems/spell_zone.rs", 5, 2),
+    ("systems/spell_zone.rs", 5, 0),
     ("systems/stats.rs", 53, 96),
-    ("systems/visibility/sources.rs", 2, 4),
+    ("systems/visibility/sources.rs", 0, 4),
     ("systems/walk.rs", 0, 0),
-    ("world.rs", 3, 11),
+    ("world.rs", 2, 11),
 ];
 
 fn game_root() -> PathBuf {

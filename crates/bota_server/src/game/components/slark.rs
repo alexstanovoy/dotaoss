@@ -4,7 +4,7 @@
 
 use bota_proto::{Team, Vec2};
 
-use crate::engine::{Fnv, Specimen, StateHash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
 
 /// Maximum concurrent Depth Shroud clouds across a match (bounded DoS cap).
@@ -39,21 +39,21 @@ pub struct PounceCharges {
 
 /// Match-scoped Slark runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Slark preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 pub struct SlarkState {
-    pub shrouds: Vec<DepthShroudCloud>,
+    #[state_hash(ext = 0xdc)]
     pub barracudas: Vec<BarracudaTracker>,
+    #[state_hash(ext = 0xdd)]
     pub pounce_charges: Vec<PounceCharges>,
 }
 
 impl SlarkState {
     pub fn is_idle(&self) -> bool {
         let Self {
-            shrouds,
             barracudas,
             pounce_charges,
         } = self;
-        shrouds.is_empty() && barracudas.is_empty() && pounce_charges.is_empty()
+        barracudas.is_empty() && pounce_charges.is_empty()
     }
 
     pub fn barracuda_mut(&mut self, unit: Entity) -> &mut BarracudaTracker {
@@ -338,22 +338,5 @@ impl SlarkState {
             matches!(h.kind, bota_core::ModifierKind::ShadowDance { .. })
                 && h.ticks_left.unwrap_or(0) > 2
         })
-    }
-}
-
-impl StateHash for SlarkState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.shrouds.is_empty() {
-            fnv.u8(0xdb);
-            self.shrouds.state_hash(fnv);
-        }
-        if !self.barracudas.is_empty() {
-            fnv.u8(0xdc);
-            self.barracudas.state_hash(fnv);
-        }
-        if !self.pounce_charges.is_empty() {
-            fnv.u8(0xdd);
-            self.pounce_charges.state_hash(fnv);
-        }
     }
 }

@@ -25,8 +25,8 @@ use crate::game::tests::hero_harness::{
 };
 use crate::game::{
     AbilityDraftConfig, AbilityDraftError, AbilityDraftSession, Command, DelayLine, DraftError,
-    DraftKitError, ItemStack, Level, MatchConfig, MatchConfigError, MatchRng, OrderDelay, World,
-    wire_id,
+    DraftKitError, Entity, ItemStack, Level, MatchConfig, MatchConfigError, MatchRng, OrderDelay,
+    World, wire_id,
 };
 use crate::local::LocalMatch;
 
@@ -669,276 +669,312 @@ fn all_heroes_cross_kit_torture_matrix_and_determinism() {
     // `(i + 1)`, `(i + 5)`, `(i + 11)`, and ultimate from `(i + 17)` so no hero receives any
     // ability from its own native kit and every draftable ability is exercised on foreign bodies.
     for i in 0..HEROES.len() {
-        let hero_a = HEROES[i].id;
-        let hero_b = HEROES[(i + 7) % HEROES.len()].id;
+        exercise_cross_kit(&pools, i);
+    }
+}
 
-        let picks = vec![
-            Pick {
-                slot: SlotId(0),
-                team: Team::Radiant,
-                hero: hero_a,
-            },
-            Pick {
-                slot: SlotId(1),
-                team: Team::Dire,
-                hero: hero_b,
-            },
-        ];
-        let cfg = ad_match_config(picks, true);
-        let kit_a = fitting_cross_kit(&cfg.picks[0], &pools, [i + 1, i + 5, i + 11, i + 17]);
-        let kit_b = fitting_cross_kit(&cfg.picks[1], &pools, [i + 2, i + 8, i + 14, i + 19]);
-        let kits = [kit_a.clone(), kit_b.clone()];
+fn exercise_cross_kit(pools: &[bota_core::HeroDraftPool], i: usize) {
+    let hero_a = HEROES[i].id;
+    let hero_b = HEROES[(i + 7) % HEROES.len()].id;
 
-        let mut world = World::new_ability_draft(&cfg, &kits).expect("AD world");
-        world.all_vision = true;
-        let unit_a = world.seats[0].unit.expect("unit_a");
-        let unit_b = world.seats[1].unit.expect("unit_b");
-        let ally_a = world.spawn_hero(
-            Team::Radiant,
-            Vec2::from_ints(8850, 9000),
-            SlotId(0),
-            HeroId::SVEN,
+    let picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: hero_a,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Dire,
+            hero: hero_b,
+        },
+    ];
+    let cfg = ad_match_config(picks, true);
+    let kit_a = fitting_cross_kit(&cfg.picks[0], pools, [i + 1, i + 5, i + 11, i + 17]);
+    let kit_b = fitting_cross_kit(&cfg.picks[1], pools, [i + 2, i + 8, i + 14, i + 19]);
+    let kits = [kit_a.clone(), kit_b.clone()];
+
+    let mut world = World::new_ability_draft(&cfg, &kits).expect("AD world");
+    world.all_vision = true;
+    let unit_a = world.seats[0].unit.expect("unit_a");
+    let unit_b = world.seats[1].unit.expect("unit_b");
+    let ally_a = world.spawn_hero(
+        Team::Radiant,
+        Vec2::from_ints(8850, 9000),
+        SlotId(0),
+        HeroId::SVEN,
+    );
+
+    // Place heroes near each other in an open arena spot
+    let mid = Vec2::from_ints(9000, 9000);
+    let foe_pos = Vec2::from_ints(9220, 9000);
+    if let Some(t) = world.transform.get_mut(unit_a) {
+        t.pos = mid;
+    }
+    if let Some(t) = world.transform.get_mut(unit_b) {
+        t.pos = foe_pos;
+    }
+
+    // Verify innate is present at level 1 on spawn
+    if let Some(innate) = hero_def(hero_a).and_then(|d| d.innate) {
+        assert!(
+            world.has_ability_or_innate(unit_a, innate),
+            "hero {} missing innate {:?} at spawn",
+            HEROES[i].key,
+            innate
         );
+        assert_eq!(world.carried_level(unit_a, innate), 1);
+    }
 
-        // Place heroes near each other in an open arena spot
-        let mid = Vec2::from_ints(9000, 9000);
-        let foe_pos = Vec2::from_ints(9220, 9000);
-        if let Some(t) = world.transform.get_mut(unit_a) {
-            t.pos = mid;
-        }
-        if let Some(t) = world.transform.get_mut(unit_b) {
-            t.pos = foe_pos;
-        }
+    prepare_cross_kit_combat(&mut world, unit_a, unit_b, ally_a);
 
-        // Verify innate is present at level 1 on spawn
-        if let Some(innate) = hero_def(hero_a).and_then(|d| d.innate) {
-            assert!(
-                world.has_ability_or_innate(unit_a, innate),
-                "hero {} missing innate {:?} at spawn",
-                HEROES[i].key,
-                innate
-            );
-            assert_eq!(world.carried_level(unit_a, innate), 1);
-        }
+    // Clone the world before combat to prove deterministic StateHash equality across all 22 kits!
+    let mut twin = world.clone();
+    assert_eq!(world.hash(), twin.hash());
 
-        // Level both heroes to 30, max all drafted abilities, grant Scepter + Shard + Manta + BKB + Silver Edge
-        order_for(
-            &mut world,
+    run_cross_kit_barrage(&mut world, unit_a, unit_b, ally_a, foe_pos);
+    run_cross_kit_barrage(&mut twin, unit_a, unit_b, ally_a, foe_pos);
+    assert_eq!(
+        world.hash(),
+        twin.hash(),
+        "StateHash diverged on hero {} cross-kit torture run",
+        HEROES[i].key
+    );
+    assert_cross_kit_reset(&mut world, &kit_a, i);
+}
+
+fn prepare_cross_kit_combat(world: &mut World, unit_a: Entity, unit_b: Entity, ally_a: Entity) {
+    // Level both heroes to 30, max all drafted abilities, grant Scepter + Shard + Manta + BKB + Silver Edge
+    order_for(
+        world,
+        0,
+        Order::Cheat {
+            cheat: Cheat::Levels { count: 29 },
+        },
+    );
+    order_for(
+        world,
+        0,
+        Order::Cheat {
+            cheat: Cheat::MaxAbilities,
+        },
+    );
+    order_for(
+        world,
+        1,
+        Order::Cheat {
+            cheat: Cheat::Levels { count: 29 },
+        },
+    );
+    order_for(
+        world,
+        1,
+        Order::Cheat {
+            cheat: Cheat::MaxAbilities,
+        },
+    );
+    world.seats[0].upgrades.scepter_blessing = true;
+    world.seats[0].upgrades.shard = true;
+    world.seats[1].upgrades.scepter_blessing = true;
+    world.seats[1].upgrades.shard = true;
+    if let Some(bag) = world.inventory.get_mut(unit_a) {
+        bag.slots[0] = Some(ItemStack::granted(ItemId::MANTA, SlotId(0), 0, 1));
+        bag.slots[1] = Some(ItemStack::granted(ItemId::LOTUS_ORB, SlotId(0), 0, 1));
+        bag.slots[2] = Some(ItemStack::granted(ItemId::SILVER_EDGE, SlotId(0), 0, 1));
+    }
+    world.sync_shard_abilities();
+    world.settle();
+
+    // Give high HP/Mana and enable immortal_heroes + wtf so every spell in the kit can fire
+    world.immortal_heroes = true;
+    world.wtf = true;
+    for &u in &[unit_a, unit_b, ally_a] {
+        if let Some(st) = world.stats.get_mut(u) {
+            st.max_hp = bota_proto::Fixed::from_int(20_000);
+            st.max_mana = bota_proto::Fixed::from_int(20_000);
+        }
+        if let Some(h) = world.health.get_mut(u) {
+            h.hp = bota_proto::Fixed::from_int(20_000);
+        }
+        if let Some(m) = world.mana.get_mut(u) {
+            m.mana = bota_proto::Fixed::from_int(20_000);
+        }
+    }
+}
+
+fn issue_cross_kit_order(w: &mut World, slot: u8, order: Order) {
+    w.advance_trusted(&[Command {
+        slot: SlotId(slot),
+        unit: None,
+        order,
+        queue: false,
+        seq: 0,
+    }]);
+}
+
+fn run_cross_kit_barrage(
+    w: &mut World,
+    unit_a: Entity,
+    unit_b: Entity,
+    ally_a: Entity,
+    foe_pos: Vec2,
+) {
+    cast_cross_kit_abilities(w, unit_a, unit_b, ally_a, foe_pos);
+    // Use Manta Style (spawns illusions with drafted kit), Lotus Orb, and Silver Edge, then attack!
+    issue_cross_kit_order(
+        w,
+        0,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::None,
+        },
+    );
+    step_ticks(w, 5);
+    issue_cross_kit_order(
+        w,
+        0,
+        Order::Use {
+            slot: ItemSlot(1),
+            target: Target::Unit(wire_id(unit_a)),
+        },
+    );
+    issue_cross_kit_order(
+        w,
+        0,
+        Order::Use {
+            slot: ItemSlot(2),
+            target: Target::None,
+        },
+    );
+    issue_cross_kit_order(
+        w,
+        0,
+        Order::Attack {
+            target: Target::Unit(wire_id(unit_b)),
+        },
+    );
+    issue_cross_kit_order(
+        w,
+        1,
+        Order::Attack {
+            target: Target::Unit(wire_id(unit_a)),
+        },
+    );
+    // Step 150 ticks (5.0s) so all DoTs, zones, projectiles, summons, and return waves resolve
+    step_ticks(w, 150);
+}
+
+fn cast_cross_kit_abilities(
+    w: &mut World,
+    unit_a: Entity,
+    unit_b: Entity,
+    ally_a: Entity,
+    foe_pos: Vec2,
+) {
+    for id in projected_abilities(w, unit_a) {
+        let Some(def) = ability_def(id) else {
+            continue;
+        };
+        if def.passive || def.innate || w.carried_level(unit_a, id) == 0 {
+            continue;
+        }
+        let slot = projected_slot(w, unit_a, id);
+
+        issue_cross_kit_order(
+            w,
             0,
             Order::Cheat {
-                cheat: Cheat::Levels { count: 29 },
+                cheat: Cheat::Refresh,
             },
         );
-        order_for(
-            &mut world,
-            0,
-            Order::Cheat {
-                cheat: Cheat::MaxAbilities,
+        let target = match def.aim {
+            Aim::Own | Aim::Building => Target::None,
+            Aim::Point | Aim::Tree => Target::Pos(foe_pos),
+            Aim::Unit => Target::Unit(wire_id(unit_b)),
+            Aim::Vector => Target::Vector {
+                start: foe_pos,
+                end: foe_pos + Vec2::from_ints(100, 0),
             },
-        );
-        order_for(
-            &mut world,
-            1,
-            Order::Cheat {
-                cheat: Cheat::Levels { count: 29 },
-            },
-        );
-        order_for(
-            &mut world,
-            1,
-            Order::Cheat {
-                cheat: Cheat::MaxAbilities,
-            },
-        );
-        world.seats[0].upgrades.scepter_blessing = true;
-        world.seats[0].upgrades.shard = true;
-        world.seats[1].upgrades.scepter_blessing = true;
-        world.seats[1].upgrades.shard = true;
-        if let Some(bag) = world.inventory.get_mut(unit_a) {
-            bag.slots[0] = Some(ItemStack::granted(ItemId::MANTA, SlotId(0), 0, 1));
-            bag.slots[1] = Some(ItemStack::granted(ItemId::LOTUS_ORB, SlotId(0), 0, 1));
-            bag.slots[2] = Some(ItemStack::granted(ItemId::SILVER_EDGE, SlotId(0), 0, 1));
-        }
-        world.sync_shard_abilities();
-        world.settle();
-
-        // Give high HP/Mana and enable immortal_heroes + wtf so every spell in the kit can fire
-        world.immortal_heroes = true;
-        world.wtf = true;
-        for &u in &[unit_a, unit_b, ally_a] {
-            if let Some(st) = world.stats.get_mut(u) {
-                st.max_hp = bota_proto::Fixed::from_int(20_000);
-                st.max_mana = bota_proto::Fixed::from_int(20_000);
-            }
-            if let Some(h) = world.health.get_mut(u) {
-                h.hp = bota_proto::Fixed::from_int(20_000);
-            }
-            if let Some(m) = world.mana.get_mut(u) {
-                m.mana = bota_proto::Fixed::from_int(20_000);
-            }
-        }
-
-        // Clone the world before combat to prove deterministic StateHash equality across all 22 kits!
-        let mut twin = world.clone();
-        assert_eq!(world.hash(), twin.hash());
-
-        let issue = |w: &mut World, slot: u8, order: Order| {
-            w.advance_trusted(&[Command {
-                slot: SlotId(slot),
-                unit: None,
-                order,
-                queue: false,
-                seq: 0,
-            }]);
         };
+        issue_cross_kit_order(w, 0, Order::Cast { slot, target });
+        step_ticks(w, 6);
 
-        let run_barrage = |w: &mut World| {
-            for id in projected_abilities(w, unit_a) {
-                let Some(def) = ability_def(id) else {
-                    continue;
-                };
-                if def.passive || def.innate || w.carried_level(unit_a, id) == 0 {
-                    continue;
-                }
-                let slot = projected_slot(w, unit_a, id);
-
-                issue(
-                    w,
-                    0,
-                    Order::Cheat {
-                        cheat: Cheat::Refresh,
-                    },
-                );
-                let target = match def.aim {
-                    Aim::Own | Aim::Building => Target::None,
-                    Aim::Point | Aim::Tree => Target::Pos(foe_pos),
-                    Aim::Unit => Target::Unit(wire_id(unit_b)),
-                    Aim::Vector => Target::Vector {
-                        start: foe_pos,
-                        end: foe_pos + Vec2::from_ints(100, 0),
-                    },
-                };
-                issue(w, 0, Order::Cast { slot, target });
-                step_ticks(w, 6);
-
-                // Also try ally-targeted or point-targeted cast for flexible spells
-                if matches!(def.aim, Aim::Unit | Aim::Point) {
-                    issue(
-                        w,
-                        0,
-                        Order::Cheat {
-                            cheat: Cheat::Refresh,
-                        },
-                    );
-                    issue(
-                        w,
-                        0,
-                        Order::Cast {
-                            slot,
-                            target: Target::Unit(wire_id(ally_a)),
-                        },
-                    );
-                    step_ticks(w, 4);
-                }
-            }
-
-            // Use Manta Style (spawns illusions with drafted kit), Lotus Orb, and Silver Edge, then attack!
-            issue(
+        // Also try ally-targeted or point-targeted cast for flexible spells
+        if matches!(def.aim, Aim::Unit | Aim::Point) {
+            issue_cross_kit_order(
                 w,
                 0,
-                Order::Use {
-                    slot: ItemSlot(0),
-                    target: Target::None,
+                Order::Cheat {
+                    cheat: Cheat::Refresh,
                 },
             );
-            step_ticks(w, 5);
-            issue(
+            issue_cross_kit_order(
                 w,
                 0,
-                Order::Use {
-                    slot: ItemSlot(1),
-                    target: Target::Unit(wire_id(unit_a)),
+                Order::Cast {
+                    slot,
+                    target: Target::Unit(wire_id(ally_a)),
                 },
             );
-            issue(
-                w,
-                0,
-                Order::Use {
-                    slot: ItemSlot(2),
-                    target: Target::None,
-                },
-            );
-            issue(
-                w,
-                0,
-                Order::Attack {
-                    target: Target::Unit(wire_id(unit_b)),
-                },
-            );
-            issue(
-                w,
-                1,
-                Order::Attack {
-                    target: Target::Unit(wire_id(unit_a)),
-                },
-            );
-            // Step 150 ticks (5.0s) so all DoTs, zones, projectiles, summons, and return waves resolve
-            step_ticks(w, 150);
-        };
+            step_ticks(w, 4);
+        }
+    }
+}
 
-        run_barrage(&mut world);
-        run_barrage(&mut twin);
+fn assert_cross_kit_reset(world: &mut World, kit_a: &DraftedKit, i: usize) {
+    // Execute Cheat::ResetHero on seat 0 and verify the DraftedKit + innate are preserved
+    // and all active combat state owned by unit_a is torn down cleanly!
+    issue_cross_kit_order(
+        world,
+        0,
+        Order::Cheat {
+            cheat: Cheat::ResetHero,
+        },
+    );
+    let reset_unit = world.seats[0].unit.expect("reset unit");
+    let reset_book = world.abilities.get(reset_unit).expect("reset book");
+    for (slot_idx, &expected_ab) in kit_a.abilities.iter().enumerate() {
         assert_eq!(
-            world.hash(),
-            twin.hash(),
-            "StateHash diverged on hero {} cross-kit torture run",
+            reset_book.slots[slot_idx].id, expected_ab,
+            "ResetHero lost drafted ability at slot {slot_idx} for {}",
             HEROES[i].key
         );
-
-        // Execute Cheat::ResetHero on seat 0 and verify the DraftedKit + innate are preserved
-        // and all active combat state owned by unit_a is torn down cleanly!
-        issue(
-            &mut world,
-            0,
-            Order::Cheat {
-                cheat: Cheat::ResetHero,
-            },
-        );
-        let reset_unit = world.seats[0].unit.expect("reset unit");
-        let reset_book = world.abilities.get(reset_unit).expect("reset book");
-        for (slot_idx, &expected_ab) in kit_a.abilities.iter().enumerate() {
-            assert_eq!(
-                reset_book.slots[slot_idx].id, expected_ab,
-                "ResetHero lost drafted ability at slot {slot_idx} for {}",
-                HEROES[i].key
-            );
-            assert_eq!(reset_book.slots[slot_idx].level, 0);
-        }
-        if let Some(innate) = hero_def(hero_a).and_then(|d| d.innate) {
-            assert_eq!(
-                world.carried_level(reset_unit, innate),
-                1,
-                "ResetHero must keep hero body innate {:?} at level 1 for {}",
-                innate,
-                HEROES[i].key
-            );
-        }
-        assert!(
-            !world.ground_zones.0.iter().any(|z| z.owner == reset_unit),
-            "ResetHero leaked ground_zones for {}",
-            HEROES[i].key
-        );
-        assert!(
-            !world.linear_waves.0.iter().any(|w| w.owner == reset_unit),
-            "ResetHero leaked linear_waves for {}",
-            HEROES[i].key
-        );
-        assert!(
-            !world.timed_summons.0.iter().any(|s| s.owner == reset_unit),
-            "ResetHero leaked timed_summons for {}",
+        assert_eq!(reset_book.slots[slot_idx].level, 0);
+    }
+    if let Some(innate) = hero_def(HEROES[i].id).and_then(|d| d.innate) {
+        assert_eq!(
+            world.carried_level(reset_unit, innate),
+            1,
+            "ResetHero must keep hero body innate {:?} at level 1 for {}",
+            innate,
             HEROES[i].key
         );
     }
+    assert!(
+        !world
+            .owned_effects
+            .records
+            .ground_zones
+            .iter()
+            .any(|z| z.owner == reset_unit),
+        "ResetHero leaked ground_zones for {}",
+        HEROES[i].key
+    );
+    assert!(
+        !world
+            .owned_effects
+            .records
+            .linear_waves
+            .iter()
+            .any(|w| w.owner == reset_unit),
+        "ResetHero leaked linear_waves for {}",
+        HEROES[i].key
+    );
+    assert!(
+        !world.timed_summons.0.iter().any(|s| s.owner == reset_unit),
+        "ResetHero leaked timed_summons for {}",
+        HEROES[i].key
+    );
 }
 
 #[test]
@@ -1064,6 +1100,35 @@ fn dota_742_ad_talent_gold_fallback_vs_applicable_talents() {
 
 #[test]
 fn dota_742_ad_scepter_and_shard_sub_abilities_follow_drafted_parent() {
+    let mut world = draft_with_upgrade_abilities();
+    let axe = world.seats[0].unit.unwrap();
+    let sven = world.seats[1].unit.unwrap();
+    let lion = world.seats[2].unit.unwrap();
+
+    // Before Scepter/Shard, sub-abilities are at level 0.
+    assert_eq!(world.carried_level(axe, AbilityId::NOSE_DIVE), 0);
+    assert_eq!(world.carried_level(axe, AbilityId::SIDE_GUNNER), 0);
+    assert_eq!(world.carried_level(sven, AbilityId::DEPTH_SHROUD), 0);
+    assert_eq!(world.carried_level(lion, AbilityId::CRYSTAL_CLONE), 0);
+
+    // Grant Scepter to Axe -> NOSE_DIVE (from VIPER_STRIKE) and SIDE_GUNNER (from FLAK_CANNON) become level 1!
+    world.seats[0].upgrades.scepter_blessing = true;
+    // Grant Shard to Sven -> DEPTH_SHROUD (from SHADOW_DANCE) becomes level 1!
+    world.seats[1].upgrades.shard = true;
+    // Grant Shard to Lion -> CRYSTAL_CLONE (from FREEZING_FIELD) and DEATH_SEEKER (from DEATH_PULSE) become level 1!
+    world.seats[2].upgrades.shard = true;
+    world.sync_shard_abilities();
+
+    assert_eq!(world.carried_level(axe, AbilityId::NOSE_DIVE), 1);
+    assert_eq!(world.carried_level(axe, AbilityId::SIDE_GUNNER), 1);
+    assert_eq!(world.carried_level(sven, AbilityId::DEPTH_SHROUD), 1);
+    assert_eq!(world.carried_level(lion, AbilityId::CRYSTAL_CLONE), 1);
+    assert_eq!(world.carried_level(lion, AbilityId::DEATH_SEEKER), 1);
+
+    cast_drafted_sub_abilities(&mut world, axe, sven, lion);
+}
+
+fn draft_with_upgrade_abilities() -> World {
     // Seat 0 (Axe body) drafts:
     // - Basics: FROSTBITE, FLAK_CANNON, EARTH_SPIKE
     // - Ultimate: VIPER_STRIKE
@@ -1116,31 +1181,10 @@ fn dota_742_ad_scepter_and_shard_sub_abilities_follow_drafted_parent() {
         ),
     ];
     let cfg = ad_match_config(picks, true);
-    let mut world = World::new_ability_draft(&cfg, &kits).expect("AD world");
-    let axe = world.seats[0].unit.unwrap();
-    let sven = world.seats[1].unit.unwrap();
-    let lion = world.seats[2].unit.unwrap();
+    World::new_ability_draft(&cfg, &kits).expect("AD world")
+}
 
-    // Before Scepter/Shard, sub-abilities are at level 0.
-    assert_eq!(world.carried_level(axe, AbilityId::NOSE_DIVE), 0);
-    assert_eq!(world.carried_level(axe, AbilityId::SIDE_GUNNER), 0);
-    assert_eq!(world.carried_level(sven, AbilityId::DEPTH_SHROUD), 0);
-    assert_eq!(world.carried_level(lion, AbilityId::CRYSTAL_CLONE), 0);
-
-    // Grant Scepter to Axe -> NOSE_DIVE (from VIPER_STRIKE) and SIDE_GUNNER (from FLAK_CANNON) become level 1!
-    world.seats[0].upgrades.scepter_blessing = true;
-    // Grant Shard to Sven -> DEPTH_SHROUD (from SHADOW_DANCE) becomes level 1!
-    world.seats[1].upgrades.shard = true;
-    // Grant Shard to Lion -> CRYSTAL_CLONE (from FREEZING_FIELD) and DEATH_SEEKER (from DEATH_PULSE) become level 1!
-    world.seats[2].upgrades.shard = true;
-    world.sync_shard_abilities();
-
-    assert_eq!(world.carried_level(axe, AbilityId::NOSE_DIVE), 1);
-    assert_eq!(world.carried_level(axe, AbilityId::SIDE_GUNNER), 1);
-    assert_eq!(world.carried_level(sven, AbilityId::DEPTH_SHROUD), 1);
-    assert_eq!(world.carried_level(lion, AbilityId::CRYSTAL_CLONE), 1);
-    assert_eq!(world.carried_level(lion, AbilityId::DEATH_SEEKER), 1);
-
+fn cast_drafted_sub_abilities(world: &mut World, axe: Entity, sven: Entity, lion: Entity) {
     // Cast Nose Dive on Axe, Depth Shroud on Sven, and Crystal Clone on Lion!
     let mid = Vec2::from_ints(9000, 9000);
     world.transform.get_mut(axe).unwrap().pos = mid;
@@ -1148,9 +1192,9 @@ fn dota_742_ad_scepter_and_shard_sub_abilities_follow_drafted_parent() {
     world.transform.get_mut(lion).unwrap().pos = mid + Vec2::from_ints(400, 0);
     world.settle();
 
-    let nose_dive_slot = wire_ability_slot(&world, Team::Radiant, axe, AbilityId::NOSE_DIVE);
+    let nose_dive_slot = wire_ability_slot(world, Team::Radiant, axe, AbilityId::NOSE_DIVE);
     order_for(
-        &mut world,
+        world,
         0,
         Order::Cast {
             slot: nose_dive_slot,
@@ -1158,9 +1202,9 @@ fn dota_742_ad_scepter_and_shard_sub_abilities_follow_drafted_parent() {
         },
     );
 
-    let depth_shroud_slot = wire_ability_slot(&world, Team::Radiant, sven, AbilityId::DEPTH_SHROUD);
+    let depth_shroud_slot = wire_ability_slot(world, Team::Radiant, sven, AbilityId::DEPTH_SHROUD);
     order_for(
-        &mut world,
+        world,
         1,
         Order::Cast {
             slot: depth_shroud_slot,
@@ -1168,9 +1212,9 @@ fn dota_742_ad_scepter_and_shard_sub_abilities_follow_drafted_parent() {
         },
     );
 
-    let crystal_clone_slot = wire_ability_slot(&world, Team::Dire, lion, AbilityId::CRYSTAL_CLONE);
+    let crystal_clone_slot = wire_ability_slot(world, Team::Dire, lion, AbilityId::CRYSTAL_CLONE);
     order_for(
-        &mut world,
+        world,
         2,
         Order::Cast {
             slot: crystal_clone_slot,
@@ -1178,9 +1222,9 @@ fn dota_742_ad_scepter_and_shard_sub_abilities_follow_drafted_parent() {
         },
     );
 
-    step_ticks(&mut world, 25);
+    step_ticks(world, 25);
     assert!(
-        !world.slark.shrouds.is_empty(),
+        !world.owned_effects.records.shrouds.is_empty(),
         "Sven casting Shard Depth Shroud must spawn a Depth Shroud cloud"
     );
 }

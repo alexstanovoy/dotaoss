@@ -236,10 +236,7 @@ impl World {
                 .tal_i32(c, rules::SHADOW_DANCE_ATTACK_SPEED_VALUE, 0)
                 .max(0) as u16,
         };
-        if self.slark.shrouds.len() >= crate::game::MAX_DEPTH_SHROUDS {
-            self.slark.shrouds.remove(0);
-        }
-        self.slark.shrouds.push(cloud);
+        self.register_owned_record(cloud);
         self.apply_shroud_aura(cloud);
         true
     }
@@ -325,16 +322,14 @@ impl World {
             }
             i += 1;
         }
-        let mut shrouds = std::mem::take(&mut self.slark.shrouds);
-        shrouds.retain_mut(|c| {
+        self.advance_owned_records(|world, c: &mut DepthShroudCloud| {
             if c.ticks_left == 0 {
                 return false;
             }
             c.ticks_left -= 1;
-            self.apply_shroud_aura(*c);
+            world.apply_shroud_aura(*c);
             c.ticks_left > 0
         });
-        self.slark.shrouds = shrouds;
         self.tick_barracudas();
     }
 

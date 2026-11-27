@@ -19,7 +19,7 @@ use bota_core::heroes::ancient_apparition::data::{
     ANCIENT_APPARITION_ICE_VORTEX_V,
 };
 
-const MAX_ICE_VORTICES: usize = 16;
+pub(crate) const MAX_ICE_VORTICES: usize = 16;
 const MAX_ICE_BLASTS: usize = 16;
 const COLD_FEET_TICK_INTERVAL: u32 = 15; // 0.5s
 const ICE_VORTEX_TICK_INTERVAL: u16 = 15; // 0.5s
@@ -93,17 +93,12 @@ pub struct IceVortexZone {
 pub struct AncientApparitionState {
     pub tracers: Vec<IceBlastTracer>,
     pub hails: Vec<IceBlastHail>,
-    pub vortices: Vec<IceVortexZone>,
 }
 
 impl AncientApparitionState {
     pub fn is_idle(&self) -> bool {
-        let Self {
-            tracers,
-            hails,
-            vortices,
-        } = self;
-        tracers.is_empty() && hails.is_empty() && vortices.is_empty()
+        let Self { tracers, hails } = self;
+        tracers.is_empty() && hails.is_empty()
     }
 }
 pub(super) fn chilling_touch_bonus_range(book: Option<&AbilityBook>, level: u8) -> i32 {
@@ -255,10 +250,7 @@ impl World {
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        if self.ancient_apparition.vortices.len() >= MAX_ICE_VORTICES {
-            self.ancient_apparition.vortices.remove(0);
-        }
-        self.ancient_apparition.vortices.push(IceVortexZone {
+        self.register_owned_record(IceVortexZone {
             owner: caster,
             team: side,
             center: to,
@@ -650,49 +642,43 @@ impl World {
     }
 
     fn tick_ice_vortices(&mut self) {
-        if self.ancient_apparition.vortices.is_empty() {
-            return;
+        self.advance_owned_records(Self::advance_ice_vortex);
+    }
+
+    fn advance_ice_vortex(&mut self, vz: &mut IceVortexZone) -> bool {
+        if vz.remaining_ticks == 0 {
+            return false;
         }
-        let mut vortices = std::mem::take(&mut self.ancient_apparition.vortices);
-        let mut kept = Vec::with_capacity(vortices.len());
-        for mut vz in vortices.drain(..) {
-            if vz.remaining_ticks == 0 {
-                continue;
-            }
-            let vis_r = self.widened_of(vz.owner, vz.vision_radius).to_int();
-            if vis_r > 0 {
-                self.add_fow_viewer(vz.team, vz.center, vis_r, 2);
-            }
-            let do_dmg = if vz.next_dmg_in <= 1 {
-                vz.next_dmg_in = ICE_VORTEX_TICK_INTERVAL;
-                true
-            } else {
-                vz.next_dmg_in -= 1;
-                false
-            };
-            let victims = self.enemy_area_targets(vz.owner, vz.center, vz.radius, true);
-            let pulse_dmg = (vz.dps * i32::from(ICE_VORTEX_TICK_INTERVAL)
-                / rules::TICKS_PER_SECOND as i32)
-                .max(i32::from(vz.dps > 0));
-            for victim in victims {
-                if do_dmg && pulse_dmg > 0 {
-                    self.push_spell_hit(
-                        Some(vz.owner),
-                        Ab::ICE_VORTEX,
-                        victim,
-                        pulse_dmg,
-                        Dk::Magical,
-                        vz.damage_amp_bp,
-                    );
-                }
-                self.apply_ice_vortex_debuff(victim, &vz);
-            }
-            vz.remaining_ticks -= 1;
-            if vz.remaining_ticks > 0 {
-                kept.push(vz);
-            }
+        let vis_r = self.widened_of(vz.owner, vz.vision_radius).to_int();
+        if vis_r > 0 {
+            self.add_fow_viewer(vz.team, vz.center, vis_r, 2);
         }
-        self.ancient_apparition.vortices = kept;
+        let do_dmg = if vz.next_dmg_in <= 1 {
+            vz.next_dmg_in = ICE_VORTEX_TICK_INTERVAL;
+            true
+        } else {
+            vz.next_dmg_in -= 1;
+            false
+        };
+        let victims = self.enemy_area_targets(vz.owner, vz.center, vz.radius, true);
+        let pulse_dmg = (vz.dps * i32::from(ICE_VORTEX_TICK_INTERVAL)
+            / rules::TICKS_PER_SECOND as i32)
+            .max(i32::from(vz.dps > 0));
+        for victim in victims {
+            if do_dmg && pulse_dmg > 0 {
+                self.push_spell_hit(
+                    Some(vz.owner),
+                    Ab::ICE_VORTEX,
+                    victim,
+                    pulse_dmg,
+                    Dk::Magical,
+                    vz.damage_amp_bp,
+                );
+            }
+            self.apply_ice_vortex_debuff(victim, vz);
+        }
+        vz.remaining_ticks -= 1;
+        vz.remaining_ticks > 0
     }
 
     fn apply_ice_vortex_debuff(&mut self, victim: Entity, vortex: &IceVortexZone) {
@@ -961,9 +947,6 @@ impl World {
                 .tracers
                 .retain(|t| t.owner != entity);
             self.ancient_apparition.hails.retain(|h| h.owner != entity);
-            self.ancient_apparition
-                .vortices
-                .retain(|v| v.owner != entity);
         }
     }
 }

@@ -43,33 +43,6 @@ pub struct GroundZone {
     pub vision_radius: i32,
 }
 
-/// Match-wide pool of active [`GroundZone`]s. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
-pub struct GroundZones(pub Vec<GroundZone>);
-
-impl std::ops::Deref for GroundZones {
-    type Target = Vec<GroundZone>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl std::ops::DerefMut for GroundZones {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
-    }
-}
-
-impl StateHash for GroundZones {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.0.is_empty() {
-            fnv.u8(0xd1);
-            self.0.state_hash(fnv);
-        }
-    }
-}
-
 /// A directional linear or expanding-cone wave travelling across the map and hitting each
 /// eligible enemy at most once.
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -97,33 +70,6 @@ pub struct LinearWave {
     pub shadow_poison_level: Option<u8>,
     #[state_hash(ext = 0x6d)]
     pub vision_radius: i32,
-}
-
-/// Match-wide pool of active [`LinearWave`]s. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
-pub struct LinearWaves(pub Vec<LinearWave>);
-
-impl std::ops::Deref for LinearWaves {
-    type Target = Vec<LinearWave>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl std::ops::DerefMut for LinearWaves {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
-    }
-}
-
-impl StateHash for LinearWaves {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.0.is_empty() {
-            fnv.u8(0xd2);
-            self.0.state_hash(fnv);
-        }
-    }
 }
 
 /// Active hero timed summon or ward tracked for FIFO per-owner caps, hit-count health, and

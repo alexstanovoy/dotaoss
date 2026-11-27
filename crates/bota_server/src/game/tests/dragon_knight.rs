@@ -247,8 +247,9 @@ fn fireball_shard_unlock_order_cast_ground_zone_lingering_burn_and_zone_cap() {
     }
     let count = f
         .world
+        .owned_effects
+        .records
         .ground_zones
-        .0
         .iter()
         .filter(|z| z.owner == f.hero && z.ability == Ab::FIREBALL)
         .count();

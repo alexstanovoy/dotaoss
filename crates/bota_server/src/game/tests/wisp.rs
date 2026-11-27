@@ -348,7 +348,7 @@ fn crowded_draft_keeps_tether_and_both_spirit_directions_castable() {
     let at = ad.pos(ad.hero);
     ad.cast_hero_projected(AbilityId::RAIN_OF_DESTINY, Target::Pos(at));
     ad.step(15);
-    assert!(!ad.world.oracle.rain_zones.is_empty());
+    assert!(!ad.world.owned_effects.records.rain_zones.is_empty());
 }
 
 #[test]

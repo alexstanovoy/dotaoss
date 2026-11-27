@@ -4,7 +4,7 @@
 
 use bota_proto::{Team, Vec2};
 
-use crate::engine::{Fnv, Specimen, StateHash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
 
 /// Maximum concurrent Plasma Field rings (active or delayed) across a match (bounded DoS cap).
@@ -63,11 +63,11 @@ pub struct StormSurgeCooldown {
 
 /// Match-scoped Razor runtime state. Emits zero bytes to `StateHash` when empty so matches
 /// without Razor preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 pub struct RazorState {
-    pub rings: Vec<PlasmaFieldRing>,
-    pub delayed_rings: Vec<DelayedPlasmaField>,
+    #[state_hash(ext = 0xe6)]
     pub links: Vec<StaticLink>,
+    #[state_hash(ext = 0xe7)]
     pub storm_surge_cds: Vec<StormSurgeCooldown>,
 }
 
@@ -190,15 +190,10 @@ impl PlasmaFieldRing {
 impl RazorState {
     pub fn is_idle(&self) -> bool {
         let Self {
-            rings,
-            delayed_rings,
             links,
             storm_surge_cds,
         } = self;
-        rings.is_empty()
-            && delayed_rings.is_empty()
-            && links.is_empty()
-            && storm_surge_cds.is_empty()
+        links.is_empty() && storm_surge_cds.is_empty()
     }
 
     pub fn active_link_target(&self, owner: Entity) -> Option<Entity> {
@@ -235,26 +230,5 @@ impl RazorState {
             }
         });
         out
-    }
-}
-
-impl StateHash for RazorState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.rings.is_empty() {
-            fnv.u8(0xe4);
-            self.rings.state_hash(fnv);
-        }
-        if !self.delayed_rings.is_empty() {
-            fnv.u8(0xe5);
-            self.delayed_rings.state_hash(fnv);
-        }
-        if !self.links.is_empty() {
-            fnv.u8(0xe6);
-            self.links.state_hash(fnv);
-        }
-        if !self.storm_surge_cds.is_empty() {
-            fnv.u8(0xe7);
-            self.storm_surge_cds.state_hash(fnv);
-        }
     }
 }

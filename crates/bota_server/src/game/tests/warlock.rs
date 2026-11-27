@@ -232,8 +232,9 @@ fn upheaval_channel_ramping_slow_bkb_magical_dot_shard_imps_and_teardown() {
         .cheat(SlotId(0), Some(fx.hero), Cheat::ResetHero, &mut events);
     assert!(
         !fx.world
+            .owned_effects
+            .records
             .ground_zones
-            .0
             .iter()
             .any(|z| z.ability == AbilityId::UPHEAVAL),
         "ResetHero must remove Upheaval GroundZone"

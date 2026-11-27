@@ -9,8 +9,8 @@ use bota_proto::{
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    BloodRite, CooldownAdjust, Hit, MAX_BLOOD_RITES, MAX_RUPTURES, MAX_THIRST_LINGERS,
-    RemovalReason, RuptureTrack, ThirstLinger, World,
+    BloodRite, CooldownAdjust, Hit, MAX_RUPTURES, MAX_THIRST_LINGERS, RemovalReason, RuptureTrack,
+    ThirstLinger, World,
 };
 use bota_core::heroes::bloodseeker::data::{
     BLOODSEEKER_BLOOD_BATH_V as BLOOD_RITE_V, BLOODSEEKER_BLOODRAGE_V as BLOODRAGE_V,
@@ -72,10 +72,7 @@ impl World {
 
         let vision_radius = self.widened_of(caster, radius).to_int();
         self.add_fow_viewer(side, to, vision_radius, delay_ticks + 1);
-        if self.bloodseeker.rites.len() >= MAX_BLOOD_RITES {
-            self.bloodseeker.rites.remove(0);
-        }
-        self.bloodseeker.rites.push(BloodRite {
+        self.register_owned_record(BloodRite {
             owner: caster,
             team: side,
             center: to,
@@ -373,52 +370,50 @@ impl World {
     }
 
     fn tick_blood_rites(&mut self) {
-        if self.bloodseeker.rites.is_empty() {
-            return;
-        }
-        let rites = std::mem::take(&mut self.bloodseeker.rites);
-        let mut kept = Vec::with_capacity(rites.len());
-        for mut rite in rites {
+        self.advance_owned_records(|world, rite: &mut BloodRite| {
             if rite.remaining_ticks > 1 {
                 rite.remaining_ticks -= 1;
-                kept.push(rite);
-                continue;
+                return true;
             }
-            // Detonate: non-piercing Pure damage + Basic-dispellable Silence.
-            for enemy in self.enemy_area_targets(rite.owner, rite.center, rite.radius, false) {
-                if rite.damage > 0 {
-                    self.push_spell_hit(
-                        Some(rite.owner),
-                        Ab::BLOOD_RITE,
-                        enemy,
-                        rite.damage,
-                        Dk::Pure,
-                        rite.damage_amp_bp,
-                    );
-                }
-                if rite.silence_ticks > 0
-                    && self.alive(enemy)
-                    && !self.is_debuff_immune(enemy)
-                    && !self.stats.get(enemy).is_some_and(|s| s.spell_immune)
-                {
-                    let silence = Mk::StatMod {
-                        effect: Ef::SILENCED,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::SILENCED,
-                    };
-                    self.apply_ability_stat_mod(
-                        enemy,
-                        silence,
-                        Some(rite.owner),
-                        Ab::BLOOD_RITE,
-                        Some(rite.silence_ticks),
-                    );
-                }
+            world.detonate_blood_rite(rite);
+            false
+        });
+    }
+
+    fn detonate_blood_rite(&mut self, rite: &BloodRite) {
+        // Detonate: non-piercing Pure damage + Basic-dispellable Silence.
+        for enemy in self.enemy_area_targets(rite.owner, rite.center, rite.radius, false) {
+            if rite.damage > 0 {
+                self.push_spell_hit(
+                    Some(rite.owner),
+                    Ab::BLOOD_RITE,
+                    enemy,
+                    rite.damage,
+                    Dk::Pure,
+                    rite.damage_amp_bp,
+                );
+            }
+            if rite.silence_ticks > 0
+                && self.alive(enemy)
+                && !self.is_debuff_immune(enemy)
+                && !self.stats.get(enemy).is_some_and(|s| s.spell_immune)
+            {
+                let silence = Mk::StatMod {
+                    effect: Ef::SILENCED,
+                    dispel: CoreDispel::Basic,
+                    stackable: false,
+                    delta: StatDelta::ZERO,
+                    flags: ModFlags::SILENCED,
+                };
+                self.apply_ability_stat_mod(
+                    enemy,
+                    silence,
+                    Some(rite.owner),
+                    Ab::BLOOD_RITE,
+                    Some(rite.silence_ticks),
+                );
             }
         }
-        self.bloodseeker.rites = kept;
     }
 
     fn tick_ruptures(&mut self) {
@@ -615,7 +610,6 @@ impl World {
             .thirst_lingers
             .retain(|l| l.owner != entity);
         if full {
-            self.bloodseeker.rites.retain(|r| r.owner != entity);
             self.bloodseeker.ruptures.retain(|r| r.caster != entity);
         }
     }

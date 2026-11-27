@@ -370,37 +370,11 @@ fn mystic_flare_even_damage_split_scepter_and_l25_talent() {
         "expected ~520 split damage each, got {split_a} and {split_b}"
     );
 
-    // 3. With Scepter, a solo enemy inside Mystic Flare must ONLY spawn 1 flare (never 2x overlapping damage).
-    let mut f_solo_scepter = sky_arena(500);
-    set_sky_skills(&mut f_solo_scepter, 18, 0, 0, 0, 3);
-    f_solo_scepter.set_level_and_skills(f_solo_scepter.foe, 25, [0, 0, 0, 0]);
-    f_solo_scepter.world.put_modifier(
-        f_solo_scepter.foe,
-        Modifier::new(ModifierKind::Rooted, None, None, Some(200)),
-    );
-    grant_scepter(&mut f_solo_scepter.world, f_solo_scepter.hero);
-    let hp_solo_scepter_before = f_solo_scepter.hp(f_solo_scepter.foe);
-    f_solo_scepter.cast(0, 4, Target::Pos(foe_pos));
-    f_solo_scepter.step(10);
-    let active_solo_flares = f_solo_scepter
-        .world
-        .ground_zones
-        .0
-        .iter()
-        .filter(|z| z.ability == AbilityId::MYSTIC_FLARE)
-        .count();
-    assert_eq!(
-        active_solo_flares, 1,
-        "Scepter Mystic Flare on a solo enemy must not spawn a duplicate overlapping flare"
-    );
-    f_solo_scepter.step(60);
-    let solo_scepter_dealt =
-        (hp_solo_scepter_before - f_solo_scepter.hp(f_solo_scepter.foe)).to_int();
-    assert_eq!(
-        solo_scepter_dealt, solo_dealt,
-        "solo enemy with Scepter must take 1x Mystic Flare damage ({solo_scepter_dealt} vs {solo_dealt})"
-    );
+    assert_mystic_flare_scepter_skips_overlaps(foe_pos, solo_dealt);
+    assert_mystic_flare_scepter_uses_other_enemy(foe_pos, solo_dealt);
+}
 
+fn assert_mystic_flare_scepter_uses_other_enemy(foe_pos: Vec2, solo_dealt: i32) {
     // 4. Scepter spawns a second Mystic Flare when a valid enemy exists outside primary_r within scepter_radius (500u), and L25 Left talent adds +350 damage.
     let mut f3 = sky_arena(500);
     set_sky_skills(&mut f3, 25, 0, 0, 0, 3);
@@ -428,5 +402,39 @@ fn mystic_flare_even_damage_split_scepter_and_l25_talent() {
     assert!(
         dealt_second > 900,
         "Scepter secondary Mystic Flare must bombard the second hero at 850u, dealt {dealt_second}"
+    );
+}
+
+fn assert_mystic_flare_scepter_skips_overlaps(foe_pos: Vec2, solo_dealt: i32) {
+    // 3. With Scepter, a solo enemy inside Mystic Flare must ONLY spawn 1 flare (never 2x overlapping damage).
+    let mut f_solo_scepter = sky_arena(500);
+    set_sky_skills(&mut f_solo_scepter, 18, 0, 0, 0, 3);
+    f_solo_scepter.set_level_and_skills(f_solo_scepter.foe, 25, [0, 0, 0, 0]);
+    f_solo_scepter.world.put_modifier(
+        f_solo_scepter.foe,
+        Modifier::new(ModifierKind::Rooted, None, None, Some(200)),
+    );
+    grant_scepter(&mut f_solo_scepter.world, f_solo_scepter.hero);
+    let hp_solo_scepter_before = f_solo_scepter.hp(f_solo_scepter.foe);
+    f_solo_scepter.cast(0, 4, Target::Pos(foe_pos));
+    f_solo_scepter.step(10);
+    let active_solo_flares = f_solo_scepter
+        .world
+        .owned_effects
+        .records
+        .ground_zones
+        .iter()
+        .filter(|z| z.ability == AbilityId::MYSTIC_FLARE)
+        .count();
+    assert_eq!(
+        active_solo_flares, 1,
+        "Scepter Mystic Flare on a solo enemy must not spawn a duplicate overlapping flare"
+    );
+    f_solo_scepter.step(60);
+    let solo_scepter_dealt =
+        (hp_solo_scepter_before - f_solo_scepter.hp(f_solo_scepter.foe)).to_int();
+    assert_eq!(
+        solo_scepter_dealt, solo_dealt,
+        "solo enemy with Scepter must take 1x Mystic Flare damage ({solo_scepter_dealt} vs {solo_dealt})"
     );
 }

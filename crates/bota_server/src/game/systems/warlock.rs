@@ -247,8 +247,9 @@ impl World {
                 .saturating_sub(1),
         );
         let (_, aim, team) = self.validate_point_cast(caster, AbilityId::UPHEAVAL, target, None)?;
-        self.ground_zones
-            .0
+        self.owned_effects
+            .records
+            .ground_zones
             .retain(|z| !(z.owner == caster && z.ability == AbilityId::UPHEAVAL));
         let radius = self.lv_int(caster, &WARLOCK_UPHEAVAL_V.aoe, lvl);
         let channel_ticks = self
@@ -280,14 +281,15 @@ impl World {
 
     pub(crate) fn upheaval_holds(&mut self, caster: Entity, _target: Target) -> bool {
         self.alive(caster)
-            && self.ground_zones.0.iter().any(|z| {
+            && self.owned_effects.records.ground_zones.iter().any(|z| {
                 z.owner == caster && z.ability == AbilityId::UPHEAVAL && z.remaining_ticks > 0
             })
     }
 
     pub(crate) fn upheaval_ends(&mut self, caster: Entity, _target: Target) {
-        self.ground_zones
-            .0
+        self.owned_effects
+            .records
+            .ground_zones
             .retain(|z| !(z.owner == caster && z.ability == AbilityId::UPHEAVAL));
     }
 
@@ -586,7 +588,7 @@ impl World {
     fn tick_upheavals(&mut self) {
         // 1. Upheaval zones.
         let mut upheavals: Vec<(Entity, usize, Vec2, i32, u32)> = Vec::new();
-        for z in &mut self.ground_zones.0 {
+        for z in self.owned_effects.records.ground_zones.iter_mut() {
             if z.ability != AbilityId::UPHEAVAL || z.remaining_ticks == 0 {
                 continue;
             }

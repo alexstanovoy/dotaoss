@@ -74,7 +74,6 @@ pub struct PulseNovaState {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0xfc)]
 pub struct LeshracState {
-    pub split_earths: Vec<SplitEarthPulse>,
     pub edicts: Vec<DiabolicEdict>,
     pub chains: Vec<LightningStormChain>,
     pub pulse_novas: Vec<PulseNovaState>,
@@ -87,11 +86,10 @@ impl LeshracState {
 
     pub fn is_idle(&self) -> bool {
         let Self {
-            split_earths,
             edicts,
             chains,
             pulse_novas,
         } = self;
-        split_earths.is_empty() && edicts.is_empty() && chains.is_empty() && pulse_novas.is_empty()
+        edicts.is_empty() && chains.is_empty() && pulse_novas.is_empty()
     }
 }

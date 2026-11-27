@@ -11,7 +11,6 @@ use crate::game::{
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
-use super::item_cast::push_bounded;
 
 /// Armlet / Berserker's Sabatons strength ramp duration: `0.6s` = `18` ticks at 30 Hz.
 pub(crate) const UNHOLY_RAMP_TICKS: u8 = 18;
@@ -542,33 +541,25 @@ impl World {
             .map_or(15, |d| d.value_ticks("land_time"))
             .max(1);
         let damage_amp_bp = self.item_magic_amp(user);
-        push_bounded(
-            &mut self.item_wave_e.pending_meteors,
-            crate::game::MAX_PENDING_METEORS,
-            PendingMeteor {
-                caster: user,
-                team,
-                item: chan.item,
-                at: chan.at,
-                radius: chan.radius,
-                impact_hp_pct: chan.impact_hp_pct,
-                land_tick: self.tick + land_ticks,
-                damage_amp_bp,
-            },
-        );
+        self.register_owned_record(PendingMeteor {
+            caster: user,
+            team,
+            item: chan.item,
+            at: chan.at,
+            radius: chan.radius,
+            impact_hp_pct: chan.impact_hp_pct,
+            land_tick: self.tick + land_ticks,
+            damage_amp_bp,
+        });
     }
 
     fn land_pending_meteors(&mut self) {
-        let mut landed = Vec::new();
         let now = self.tick;
-        self.item_wave_e.pending_meteors.retain(|m| {
-            if now >= m.land_tick {
-                landed.push(*m);
-                false
-            } else {
-                true
-            }
-        });
+        let landed = self
+            .owned_effects
+            .records
+            .pending_meteors
+            .extract(|meteor| now >= meteor.land_tick);
         for meteor in landed {
             self.land_meteor(meteor);
         }

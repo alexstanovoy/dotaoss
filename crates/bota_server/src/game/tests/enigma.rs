@@ -273,7 +273,7 @@ fn enigma_midnight_pulse_current_hp_dot_bkb_and_l20_radius() {
 
     // L20R (+200 radius -> 800 total) hits enemy at 720u away (placed 420u behind Enigma, inside 700 cast range).
     grant_talent(&mut f.world, f.hero, 5); // L20R: +200 Midnight Pulse radius
-    f.world.ground_zones.0.clear();
+    f.world.owned_effects.records.ground_zones.retain(|_| false);
     let hero_pos = f.world.pos(f.hero).unwrap();
     let far_pos = Vec2 {
         x: hero_pos.x - rules::units(420),

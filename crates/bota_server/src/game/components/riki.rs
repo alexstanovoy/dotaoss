@@ -3,7 +3,7 @@
 
 use bota_proto::{Fixed, Team, Vec2};
 
-use crate::engine::{Fnv, Specimen, StateHash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
 
 /// Maximum concurrent Smoke Screen clouds across a match (bounded DoS cap).
@@ -39,31 +39,15 @@ pub struct TricksChannel {
 
 /// Match-scoped Riki runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Riki preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 pub struct RikiState {
-    pub smoke_clouds: Vec<SmokeCloud>,
+    #[state_hash(ext = 0xda)]
     pub tricks: Vec<TricksChannel>,
 }
 
 impl RikiState {
     pub fn is_idle(&self) -> bool {
-        let Self {
-            smoke_clouds,
-            tricks,
-        } = self;
-        smoke_clouds.is_empty() && tricks.is_empty()
-    }
-}
-
-impl StateHash for RikiState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.smoke_clouds.is_empty() {
-            fnv.u8(0xd9);
-            self.smoke_clouds.state_hash(fnv);
-        }
-        if !self.tricks.is_empty() {
-            fnv.u8(0xda);
-            self.tricks.state_hash(fnv);
-        }
+        let Self { tricks } = self;
+        tricks.is_empty()
     }
 }

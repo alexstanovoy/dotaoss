@@ -196,12 +196,6 @@ world_tables! {
         /// Recent non-fountain teleport starts for the 25s / 1100u multi-TP channel penalty.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub recent_teleports: crate::game::RecentTeleports = crate::game::RecentTeleports::default();
-        /// Active generic circular ground zones (DoT/HoT/modifiers/vision).
-        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub ground_zones: crate::game::GroundZones = crate::game::GroundZones::default();
-        /// Active generic directional linear/cone spell waves.
-        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub linear_waves: crate::game::LinearWaves = crate::game::LinearWaves::default();
         /// Active tracked hero timed summons/wards (FIFO owner caps, hit-count health, ResetHero).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub timed_summons: crate::game::TimedSummons = crate::game::TimedSummons::default();
@@ -1127,7 +1121,7 @@ impl World {
         self.teardown_leshrac(entity, full);
         self.teardown_bristleback(entity, full);
         self.teardown_muerta(entity, full, reset);
-        self.teardown_alchemist(entity, full, reset);
+        self.teardown_alchemist(entity, reset);
         self.teardown_windrunner(entity, full);
         self.teardown_life_stealer(entity, reset);
         self.teardown_magnataur(entity, full);
@@ -1166,8 +1160,6 @@ impl World {
 
     fn teardown_persistent_hero_effects(&mut self, entity: Entity, reset: bool) {
         self.viper.clear_unit(entity);
-        self.viper.shots.retain(|s| s.pool.owner != entity);
-        self.viper.pools.retain(|p| p.owner != entity);
         self.fissures.0.retain(|f| f.caster != entity);
         self.to_hell_victims.remove(entity);
         self.tidehunter.even_levels.retain(|m| m.hero != entity);
@@ -1210,7 +1202,6 @@ impl World {
             .silence_orbs
             .retain(|o| o.owner != entity);
         self.death_prophet.charges.retain(|c| c.owner != entity);
-        self.slark.shrouds.retain(|s| s.owner != entity);
         self.slark.barracudas.retain(|b| b.unit != entity);
         self.slark.pounce_charges.retain(|c| c.unit != entity);
     }
@@ -1267,17 +1258,12 @@ impl World {
         reset: bool,
         slot: Option<SlotId>,
     ) {
-        self.gyrocopter.call_downs.retain(|s| s.owner != entity);
         self.gyrocopter.afterburner.retain(|s| s.owner != entity);
         self.gyrocopter.side_gunners.retain(|c| c.owner != entity);
         self.gyrocopter
             .shard_rocket_skips
             .retain(|&(o, t)| o != entity && t != entity);
-        self.razor.rings.retain(|r| r.owner != entity);
-        self.razor.delayed_rings.retain(|r| r.owner != entity);
         self.razor.storm_surge_cds.retain(|c| c.owner != entity);
-        self.riki.smoke_clouds.retain(|c| c.owner != entity);
-        self.sniper.shrapnel_zones.retain(|z| z.owner != entity);
         self.sniper.shrapnel_charges.retain(|c| c.owner != entity);
         self.sniper
             .assassinate_pending
@@ -1297,16 +1283,11 @@ impl World {
             .retain(|d| d.owner != entity);
         self.item_wave_d.bloodslingers.retain(|b| b.owner != entity);
         self.item_wave_e
-            .pending_meteors
-            .retain(|m| m.caster != entity);
-        self.item_wave_e
             .manta_illusions
             .retain(|m| m.owner != entity && m.illusion != entity);
         if let Some(s) = slot {
             self.item_wave_e.aeon_procs.retain(|p| p.slot != s);
         }
-        self.ground_zones.0.retain(|z| z.owner != entity);
-        self.linear_waves.0.retain(|w| w.owner != entity);
         self.wave5a.clear_for(entity);
         if reset {
             let owned_illusions: Vec<Entity> = self
@@ -1754,11 +1735,7 @@ impl World {
             self.clock().saturating_add(self.clock_shift.day),
             self.schedule(),
         );
-        if self
-            .ground_zones
-            .0
-            .iter()
-            .any(|z| z.ability == bota_proto::AbilityId::ECLIPSE && z.remaining_ticks > 0)
+        if self.has_eclipse_night()
             || self
                 .entities
                 .iter()

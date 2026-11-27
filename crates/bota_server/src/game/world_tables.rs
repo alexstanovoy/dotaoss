@@ -147,6 +147,7 @@ macro_rules! world_tables {
                         stringify!($tname)
                     );
                 })*
+                $crate::game::owned_effect_records::OwnedEffectRecords::assert_pool_fingerprints();
             }
         }
     };

@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use bota_core::{facing_towards, move_towards, per_tick, point_ahead, segment_distance_squared};
 use bota_proto::{Angle, Fixed, Team, Vec2};
 
+use super::owned_effect_records::OwnedEffectRecords;
 use crate::engine::{Fnv, OwnerBoundedVec, Specimen, StateHash, TeardownPolicy, TeardownReason};
 use crate::game::{AreaQuery, Entity, Hit, Transform, World};
 
@@ -77,6 +78,7 @@ impl OwnedEffect {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct OwnedEffectRuntime {
+    pub(super) records: OwnedEffectRecords,
     movers: OwnerBoundedVec<OwnedMover, 16, 128>,
     zones: OwnerBoundedVec<OwnedZone, 16, 128>,
     lifetimes: OwnerBoundedVec<OwnedLifetime, 16, 128>,
@@ -88,22 +90,32 @@ impl StateHash for OwnedEffectRuntime {
             movers,
             zones,
             lifetimes,
+            ..
         } = self;
-        if !self.is_idle() {
+        if !self.entities_are_idle() {
             fnv.u8(0xff);
             movers.state_hash(fnv);
             zones.state_hash(fnv);
             lifetimes.state_hash(fnv);
+        }
+        if !self.records.is_idle() {
+            fnv.u8(0xfe);
+            self.records.state_hash(fnv);
         }
     }
 }
 
 impl OwnedEffectRuntime {
     pub fn is_idle(&self) -> bool {
+        self.entities_are_idle() && self.records.is_idle()
+    }
+
+    fn entities_are_idle(&self) -> bool {
         let Self {
             movers,
             zones,
             lifetimes,
+            ..
         } = self;
         movers.is_idle() && zones.is_idle() && lifetimes.is_idle()
     }
@@ -206,7 +218,8 @@ impl World {
     }
 
     pub fn teardown_owned_effects(&mut self, entity: Entity, reason: TeardownReason) {
-        if self.owned_effects.is_idle() {
+        self.owned_effects.records.teardown(entity, reason);
+        if self.owned_effects.entities_are_idle() {
             return;
         }
         if reason == TeardownReason::Despawn {
@@ -230,12 +243,14 @@ impl World {
     /// Movers, zones, then timers, each in insertion order. Queue their hits before
     /// processing expiry, so despawn cannot invalidate the iteration.
     pub fn tick_owned_effects(&mut self) {
-        if self.owned_effects.is_idle() {
+        if self.owned_effects.entities_are_idle() {
             return;
         }
-        let mut runtime = std::mem::take(&mut self.owned_effects);
+        let mut movers = std::mem::take(&mut self.owned_effects.movers);
+        let mut zones = std::mem::take(&mut self.owned_effects.zones);
+        let mut lifetimes = std::mem::take(&mut self.owned_effects.lifetimes);
         let mut expired = Vec::new();
-        runtime.movers.extract_if(
+        movers.extract_if(
             |entry, data| {
                 !self.entities.contains(entry.owner)
                     || !self.entities.contains(data.entity)
@@ -243,7 +258,7 @@ impl World {
             },
             |entry| expired.push(entry.data.entity),
         );
-        runtime.zones.extract_if(
+        zones.extract_if(
             |entry, data| {
                 !self.entities.contains(entry.owner)
                     || !self.entities.contains(data.entity)
@@ -251,7 +266,7 @@ impl World {
             },
             |entry| expired.push(entry.data.entity),
         );
-        runtime.lifetimes.extract_if(
+        lifetimes.extract_if(
             |entry, timer| {
                 if !self.entities.contains(entry.owner) || !self.entities.contains(timer.entity) {
                     return true;
@@ -264,7 +279,9 @@ impl World {
             },
             |entry| expired.push(entry.data.entity),
         );
-        self.owned_effects = runtime;
+        self.owned_effects.movers = movers;
+        self.owned_effects.zones = zones;
+        self.owned_effects.lifetimes = lifetimes;
         for entity in expired {
             self.despawn(entity);
         }

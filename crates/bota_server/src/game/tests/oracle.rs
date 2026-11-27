@@ -480,7 +480,7 @@ fn oracle_reset_hero_clears_runtime_state() {
     fx.cast(0, RAIN_OF_DESTINY, Target::Pos(pos));
     fx.cast(0, FALSE_PROMISE, Target::Unit(wire_id(fx.hero)));
     fx.step(15);
-    assert!(!fx.world.oracle.rain_zones.is_empty());
+    assert!(!fx.world.owned_effects.records.rain_zones.is_empty());
     assert!(fx.has_effect(fx.hero, EffectId::ORACLE_FALSE_PROMISE));
 
     fx.order(
@@ -490,7 +490,7 @@ fn oracle_reset_hero_clears_runtime_state() {
         },
     );
     fx.step(2);
-    assert!(fx.world.oracle.rain_zones.is_empty());
+    assert!(fx.world.owned_effects.records.rain_zones.is_empty());
     assert!(fx.world.oracle.false_promises.is_empty());
     assert!(fx.world.oracle.decks.is_empty());
 }

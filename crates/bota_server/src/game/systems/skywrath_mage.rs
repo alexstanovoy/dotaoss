@@ -6,12 +6,68 @@ use bota_core::heroes::skywrath_mage::data::{
     SKYWRATH_MAGE_MYSTIC_FLARE_V, SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V,
 };
 use bota_core::{BarrierKind, Dispel, ModFlags, ModifierKind, StatDelta};
-use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, Vec2};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
 
 use crate::engine::Entity;
-use crate::game::{GroundZone, Landed, World, area_scratch::AreaTargets};
+use crate::game::{GroundZone, Hit, Landed, World, area_scratch::AreaTargets};
 
 impl World {
+    pub(in crate::game) fn pulse_mystic_flare(&mut self, zone: &GroundZone, reach: Fixed) {
+        let with = Inflictor::Ability(zone.ability);
+        let mut heroes = Vec::new();
+        let mut creeps = Vec::new();
+        for unit in self.entities.iter() {
+            if !self.valid_area_enemy(zone.team, unit, zone.pierces_bkb) {
+                continue;
+            }
+            let hull = self.hull.get(unit).map_or(Fixed::ZERO, |h| h.bound);
+            if self
+                .pos(unit)
+                .is_some_and(|p| p.within(zone.center, reach + hull))
+            {
+                if self.is_real_hero(unit) {
+                    heroes.push(unit);
+                } else {
+                    creeps.push(unit);
+                }
+            }
+        }
+        let victims = if !heroes.is_empty() { heroes } else { creeps };
+        if !victims.is_empty() && zone.damage > 0 {
+            let p = (60u32.saturating_sub(zone.remaining_ticks)
+                / u32::from(zone.interval_ticks.max(1)))
+            .min(19) as i32;
+            let pulse_dmg = (zone.damage * (p + 1)) / 20 - (zone.damage * p) / 20;
+            let each = (pulse_dmg / victims.len() as i32).max(1);
+            for unit in victims {
+                self.hits.push_back(Hit::spell(
+                    Some(zone.owner),
+                    Some(with),
+                    unit,
+                    each,
+                    zone.damage_kind,
+                    zone.damage_amp_bp,
+                ));
+            }
+        }
+    }
+
+    pub(in crate::game) fn skywrath_projectile_vision(
+        &self,
+        owner: Entity,
+        ability: AbilityId,
+    ) -> i32 {
+        match ability {
+            AbilityId::ARCANE_BOLT => {
+                self.lv_int(owner, &SKYWRATH_MAGE_ARCANE_BOLT_V.bolt_vision, 0)
+            }
+            AbilityId::CONCUSSIVE_SHOT => {
+                self.lv_aoe(owner, &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.shot_vision, 0)
+            }
+            _ => 0,
+        }
+    }
+
     /// Selects up to `limit` secondary enemy targets within `radius` (widened by AoE bonuses) of
     /// `center`, excluding `exclude`, prioritizing enemy heroes first and nearest first.
     #[allow(clippy::too_many_arguments)]

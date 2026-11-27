@@ -4,7 +4,7 @@
 
 use bota_proto::{Team, Vec2};
 
-use crate::engine::{Fnv, Specimen, StateHash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
 
 /// Maximum concurrent Homing Missiles across a match (bounded DoS cap).
@@ -98,13 +98,16 @@ pub struct SideGunnerClock {
 
 /// Match-scoped Gyrocopter runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Gyrocopter preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 pub struct GyrocopterState {
+    #[state_hash(ext = 0xde)]
     pub missiles: Vec<HomingMissile>,
-    pub call_downs: Vec<CallDownStrike>,
+    #[state_hash(ext = 0xe0)]
     pub afterburner: Vec<AfterburnerStack>,
+    #[state_hash(ext = 0xe2)]
     pub side_gunners: Vec<SideGunnerClock>,
     /// Intra-tick `(owner, target)` Shard Homing Missile rocket hits excluded from Afterburner.
+    #[state_hash(ext = 0xe3)]
     pub shard_rocket_skips: Vec<(Entity, Entity)>,
 }
 
@@ -112,48 +115,14 @@ impl GyrocopterState {
     pub fn is_idle(&self) -> bool {
         let Self {
             missiles,
-            call_downs,
             afterburner,
             side_gunners,
             shard_rocket_skips,
         } = self;
         missiles.is_empty()
-            && call_downs.is_empty()
             && afterburner.is_empty()
             && side_gunners.is_empty()
             && shard_rocket_skips.is_empty()
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn push_call_down(
-        &mut self,
-        owner: Entity,
-        team: Team,
-        from: Vec2,
-        center: Vec2,
-        radius: i32,
-        damage: i32,
-        damage_amp_bp: i32,
-    ) {
-        use bota_core::rules as r;
-        for i in 0..r::CALL_DOWN_TOTAL_STRIKES {
-            let pos =
-                bota_core::call_down_strike_pos(from, center, i, r::CALL_DOWN_STRIKE_SEPARATION);
-            let wait_ticks =
-                r::CALL_DOWN_FIRST_DELAY_TICKS + u16::from(i) * r::CALL_DOWN_STRIKE_DELAY_TICKS;
-            if self.call_downs.len() >= MAX_CALL_DOWNS {
-                self.call_downs.remove(0);
-            }
-            self.call_downs.push(CallDownStrike {
-                owner,
-                team,
-                pos,
-                radius,
-                damage,
-                damage_amp_bp,
-                wait_ticks,
-            });
-        }
     }
 
     pub fn push_afterburner(
@@ -211,31 +180,6 @@ impl GyrocopterState {
             None
         } else {
             Some(idx)
-        }
-    }
-}
-
-impl StateHash for GyrocopterState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.missiles.is_empty() {
-            fnv.u8(0xde);
-            self.missiles.state_hash(fnv);
-        }
-        if !self.call_downs.is_empty() {
-            fnv.u8(0xdf);
-            self.call_downs.state_hash(fnv);
-        }
-        if !self.afterburner.is_empty() {
-            fnv.u8(0xe0);
-            self.afterburner.state_hash(fnv);
-        }
-        if !self.side_gunners.is_empty() {
-            fnv.u8(0xe2);
-            self.side_gunners.state_hash(fnv);
-        }
-        if !self.shard_rocket_skips.is_empty() {
-            fnv.u8(0xe3);
-            self.shard_rocket_skips.state_hash(fnv);
         }
     }
 }

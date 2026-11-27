@@ -4,7 +4,7 @@
 
 use bota_proto::{ItemId, SlotId, Team, Vec2};
 
-use crate::engine::{Fnv, Specimen, StateHash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
 
 /// Maximum pending Meteor Hammer / Starforge drops across a match (bounded DoS cap).
@@ -56,36 +56,14 @@ pub struct AeonProcCount {
 
 /// Match-scoped Item Wave E runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Wave E items preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 pub struct ItemWaveEState {
+    #[state_hash(ext = 0xbe)]
     pub manta_splits: Vec<MantaSplit>,
+    #[state_hash(ext = 0xbf)]
     pub manta_illusions: Vec<MantaIllusion>,
+    #[state_hash(ext = 0xc0)]
     pub channeling_meteors: Vec<ChannelingMeteor>,
-    pub pending_meteors: Vec<PendingMeteor>,
+    #[state_hash(ext = 0xc3)]
     pub aeon_procs: Vec<AeonProcCount>,
-}
-
-impl StateHash for ItemWaveEState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.manta_splits.is_empty() {
-            fnv.u8(0xbe);
-            self.manta_splits.state_hash(fnv);
-        }
-        if !self.manta_illusions.is_empty() {
-            fnv.u8(0xbf);
-            self.manta_illusions.state_hash(fnv);
-        }
-        if !self.channeling_meteors.is_empty() {
-            fnv.u8(0xc0);
-            self.channeling_meteors.state_hash(fnv);
-        }
-        if !self.pending_meteors.is_empty() {
-            fnv.u8(0xc1);
-            self.pending_meteors.state_hash(fnv);
-        }
-        if !self.aeon_procs.is_empty() {
-            fnv.u8(0xc3);
-            self.aeon_procs.state_hash(fnv);
-        }
-    }
 }

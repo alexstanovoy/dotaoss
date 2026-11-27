@@ -584,6 +584,8 @@ fn shadow_poison_wave_vision_follows_the_wave_for_its_side() {
     f.cast(0, 2, Target::Pos(destination));
     for _ in 0..48 {
         if f.world
+            .owned_effects
+            .records
             .linear_waves
             .iter()
             .any(|wave| wave.pos.within(at, Fixed::from_int(175)))
@@ -594,6 +596,8 @@ fn shadow_poison_wave_vision_follows_the_wave_for_its_side() {
     }
     assert!(
         f.world
+            .owned_effects
+            .records
             .linear_waves
             .iter()
             .any(|wave| wave.pos.within(at, Fixed::from_int(175)))

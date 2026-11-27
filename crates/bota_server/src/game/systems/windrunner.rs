@@ -10,7 +10,7 @@ use bota_proto::{
 };
 
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
-use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{InstantAttackSpec, RemovalReason, TrackingPayload, TrackingProjectile, World};
 use bota_core::heroes::windrunner::data::{
     WINDRUNNER_FOCUSFIRE_V, WINDRUNNER_GALE_FORCE_V, WINDRUNNER_POWERSHOT_V,
@@ -18,8 +18,8 @@ use bota_core::heroes::windrunner::data::{
 };
 
 const MAX_SHACKLE_ORIGINS: usize = 64;
-const MAX_POWERSHOT_ARROWS: usize = 32;
-const MAX_GALE_ZONES: usize = 16;
+pub(crate) const MAX_POWERSHOT_ARROWS: usize = 32;
+pub(crate) const MAX_GALE_ZONES: usize = 16;
 const MAX_FOCUS_FIRES: usize = 16;
 const MAX_TAILWIND_STACKS: u16 = 10;
 /// `cos(23°) * 1000` for Shackleshot's 23-degree half-angle latch cone.
@@ -87,12 +87,13 @@ pub struct FocusFireState {
 }
 
 /// Match-scoped Windranger runtime state; contributes zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 pub struct WindrunnerState {
+    #[state_hash(ext = 0x82)]
     pub shackles: Vec<ShackleOrigin>,
+    #[state_hash(ext = 0x83)]
     pub powershot_channels: Vec<PowershotChannel>,
-    pub powershot_arrows: Vec<PowershotArrow>,
-    pub gale_zones: Vec<GaleZone>,
+    #[state_hash(ext = 0x86)]
     pub focus_fires: Vec<FocusFireState>,
 }
 
@@ -101,40 +102,9 @@ impl WindrunnerState {
         let Self {
             shackles,
             powershot_channels,
-            powershot_arrows,
-            gale_zones,
             focus_fires,
         } = self;
-        shackles.is_empty()
-            && powershot_channels.is_empty()
-            && powershot_arrows.is_empty()
-            && gale_zones.is_empty()
-            && focus_fires.is_empty()
-    }
-}
-
-impl StateHash for WindrunnerState {
-    fn state_hash(&self, h: &mut Fnv) {
-        if !self.shackles.is_empty() {
-            h.u8(0x82);
-            self.shackles.state_hash(h);
-        }
-        if !self.powershot_channels.is_empty() {
-            h.u8(0x83);
-            self.powershot_channels.state_hash(h);
-        }
-        if !self.powershot_arrows.is_empty() {
-            h.u8(0x84);
-            self.powershot_arrows.state_hash(h);
-        }
-        if !self.gale_zones.is_empty() {
-            h.u8(0x85);
-            self.gale_zones.state_hash(h);
-        }
-        if !self.focus_fires.is_empty() {
-            h.u8(0x86);
-            self.focus_fires.state_hash(h);
-        }
+        shackles.is_empty() && powershot_channels.is_empty() && focus_fires.is_empty()
     }
 }
 
@@ -443,10 +413,7 @@ impl World {
         let Some(arrow) = self.charged_powershot_arrow(channel) else {
             return;
         };
-        if self.windrunner.powershot_arrows.len() >= MAX_POWERSHOT_ARROWS {
-            self.windrunner.powershot_arrows.remove(0);
-        }
-        self.windrunner.powershot_arrows.push(arrow);
+        self.register_owned_record(arrow);
     }
 
     fn charged_powershot_arrow(&self, channel: PowershotChannel) -> Option<PowershotArrow> {
@@ -555,10 +522,7 @@ impl World {
         let ticks_left = self
             .lv_ticks(caster, &WINDRUNNER_GALE_FORCE_V.duration, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        if self.windrunner.gale_zones.len() >= MAX_GALE_ZONES {
-            self.windrunner.gale_zones.remove(0);
-        }
-        self.windrunner.gale_zones.push(GaleZone {
+        self.register_owned_record(GaleZone {
             caster,
             team,
             center,
@@ -748,10 +712,6 @@ impl World {
             self.windrunner
                 .shackles
                 .retain(|s| s.caster != entity && s.missile != entity);
-            self.windrunner
-                .powershot_arrows
-                .retain(|a| a.caster != entity);
-            self.windrunner.gale_zones.retain(|z| z.caster != entity);
         }
     }
 
@@ -763,12 +723,10 @@ impl World {
     }
 
     fn tick_powershot_arrows(&mut self) {
-        let mut arrows = std::mem::take(&mut self.windrunner.powershot_arrows);
-        arrows.retain_mut(|arrow| {
-            self.advance_powershot(arrow);
+        self.advance_owned_records(|world, arrow: &mut PowershotArrow| {
+            world.advance_powershot(arrow);
             arrow.traveled < arrow.max_range
         });
-        self.windrunner.powershot_arrows = arrows;
     }
 
     fn advance_powershot(&mut self, arrow: &mut PowershotArrow) {
@@ -886,56 +844,46 @@ impl World {
     }
 
     fn tick_gale_zones(&mut self) {
-        if self.windrunner.gale_zones.is_empty() {
-            return;
-        }
-        let mut zones = std::mem::take(&mut self.windrunner.gale_zones);
-        let mut kept = Vec::with_capacity(zones.len());
-        for mut zone in zones.drain(..) {
-            let rad_raw = i64::from(rules::units(zone.radius).raw);
-            let rad_sq = rad_raw.saturating_mul(rad_raw);
-            let candidates = self.take_entity_snapshot();
-            for other in candidates.iter().copied() {
-                if !self.alive(other)
-                    || self.team.get(other).is_none_or(|&t| t == zone.team)
-                    || !self.kind.get(other).is_some_and(|&kind| {
-                        kind != UnitKind::Courier && kind_def(kind).struck_by_area_spells
-                    })
-                    || self.is_debuff_immune(other)
-                    || self.stats.get(other).is_some_and(|s| {
-                        s.invulnerable || s.out_of_world || s.spell_immune || s.forced_move_immune
-                    })
-                {
-                    continue;
-                }
-                let Some(pos) = self.pos(other) else {
-                    continue;
-                };
-                let dx = i64::from(pos.x.raw) - i64::from(zone.center.x.raw);
-                let dy = i64::from(pos.y.raw) - i64::from(zone.center.y.raw);
-                if dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy)) <= rad_sq {
-                    let next = offset_by_milli(
-                        pos,
-                        zone.dir_x_milli,
-                        zone.dir_y_milli,
-                        zone.push_per_tick,
-                    );
-                    let landing = self.resolve_landing_for(other, next);
-                    if landing.cleared
-                        && let Some(t) = self.transform.get_mut(other)
-                    {
-                        t.pos = landing.at;
-                    }
-                }
-            }
-            self.recycle_entity_snapshot(candidates);
+        self.advance_owned_records(Self::advance_gale_zone);
+    }
 
-            zone.ticks_left = zone.ticks_left.saturating_sub(1);
-            if zone.ticks_left > 0 {
-                kept.push(zone);
+    fn advance_gale_zone(&mut self, zone: &mut GaleZone) -> bool {
+        let rad_raw = i64::from(rules::units(zone.radius).raw);
+        let rad_sq = rad_raw.saturating_mul(rad_raw);
+        let candidates = self.take_entity_snapshot();
+        for other in candidates.iter().copied() {
+            if !self.alive(other)
+                || self.team.get(other).is_none_or(|&t| t == zone.team)
+                || !self.kind.get(other).is_some_and(|&kind| {
+                    kind != UnitKind::Courier && kind_def(kind).struck_by_area_spells
+                })
+                || self.is_debuff_immune(other)
+                || self.stats.get(other).is_some_and(|s| {
+                    s.invulnerable || s.out_of_world || s.spell_immune || s.forced_move_immune
+                })
+            {
+                continue;
+            }
+            let Some(pos) = self.pos(other) else {
+                continue;
+            };
+            let dx = i64::from(pos.x.raw) - i64::from(zone.center.x.raw);
+            let dy = i64::from(pos.y.raw) - i64::from(zone.center.y.raw);
+            if dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy)) <= rad_sq {
+                let next =
+                    offset_by_milli(pos, zone.dir_x_milli, zone.dir_y_milli, zone.push_per_tick);
+                let landing = self.resolve_landing_for(other, next);
+                if landing.cleared
+                    && let Some(t) = self.transform.get_mut(other)
+                {
+                    t.pos = landing.at;
+                }
             }
         }
-        self.windrunner.gale_zones = kept;
+        self.recycle_entity_snapshot(candidates);
+
+        zone.ticks_left = zone.ticks_left.saturating_sub(1);
+        zone.ticks_left > 0
     }
 
     fn can_focus_fire_at(&self, caster: Entity, target: Entity) -> bool {

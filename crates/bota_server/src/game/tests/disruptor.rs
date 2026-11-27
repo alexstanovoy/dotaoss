@@ -448,8 +448,9 @@ fn glimpse_arrival_cancels_upheaval_and_removes_its_zone() {
     f.step(16);
     let has_upheaval = |world: &World| {
         world
+            .owned_effects
+            .records
             .ground_zones
-            .0
             .iter()
             .any(|zone| zone.owner == warlock && zone.ability == AbilityId::UPHEAVAL)
     };

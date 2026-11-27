@@ -142,7 +142,7 @@ impl World {
             at,
             r::SHRAPNEL_DURATION_TICKS,
         );
-        self.sniper.push_zone(zone);
+        self.register_owned_record(zone);
         if cd > 0 {
             self.set_slot_cd(c, A::SHRAPNEL, cd);
         }
@@ -487,30 +487,49 @@ impl World {
             let cd = self.sniper.shrapnel_charges[idx].tick(r::SHRAPNEL_CHARGES, max_r);
             self.set_slot_cd(o, A::SHRAPNEL, cd);
         }
-        self.sniper.shrapnel_zones.retain(|z| now <= z.expires_at);
-        for i in 0..self.sniper.shrapnel_zones.len() {
-            let z = self.sniper.shrapnel_zones[i];
-            if now < z.active_at {
-                continue;
-            }
-            let beat = now >= z.next_tick_at;
-            if beat {
-                self.sniper.shrapnel_zones[i].next_tick_at =
-                    z.next_tick_at.saturating_add(r::TICKS_PER_SECOND);
-            }
-            let (slow, src) = ([(S::MovePct, -z.slow_pct)], (z.owner, A::SHRAPNEL));
-            for v in self.area_enemies(z.center, z.team, r::units(z.radius), false) {
-                self.put_sb(
-                    v,
-                    src,
-                    E::SHRAPNEL_SLOW,
-                    &slow,
-                    Some(r::SHRAPNEL_SLOW_LINGER_TICKS),
-                );
-                if beat && self.sniper.claim_shrapnel_hit(v, now, r::TICKS_PER_SECOND) {
-                    self.hit(src, v, z.dps, D::Magical, z.damage_amp_bp);
-                }
+        self.advance_owned_records(Self::advance_shrapnel);
+    }
+
+    pub(in crate::game) fn shrapnel_sights(
+        &self,
+    ) -> impl Iterator<Item = (Team, Vec2, i32, bool)> + '_ {
+        self.owned_effects
+            .records
+            .shrapnel_zones
+            .iter()
+            .filter(|zone| self.tick >= zone.active_at && self.tick <= zone.expires_at)
+            .map(|zone| (zone.team, zone.center, zone.radius, true))
+    }
+
+    fn advance_shrapnel(&mut self, zone: &mut crate::game::ShrapnelZone) -> bool {
+        let now = self.tick;
+        if now > zone.expires_at {
+            return false;
+        }
+        if now < zone.active_at {
+            return true;
+        }
+        let beat = now >= zone.next_tick_at;
+        if beat {
+            zone.next_tick_at = zone.next_tick_at.saturating_add(r::TICKS_PER_SECOND);
+        }
+        let (slow, src) = ([(S::MovePct, -zone.slow_pct)], (zone.owner, A::SHRAPNEL));
+        for victim in self.area_enemies(zone.center, zone.team, r::units(zone.radius), false) {
+            self.put_sb(
+                victim,
+                src,
+                E::SHRAPNEL_SLOW,
+                &slow,
+                Some(r::SHRAPNEL_SLOW_LINGER_TICKS),
+            );
+            if beat
+                && self
+                    .sniper
+                    .claim_shrapnel_hit(victim, now, r::TICKS_PER_SECOND)
+            {
+                self.hit(src, victim, zone.dps, D::Magical, zone.damage_amp_bp);
             }
         }
+        true
     }
 }

@@ -447,6 +447,10 @@ fn macropyre_scepter_pure_bkb_pierce_ice_edge_slow_and_teardown() {
         "Scepter Macropyre ice-edge slow must pierce BKB"
     );
 
+    assert_reset_clears_macropyre(&mut f);
+}
+
+fn assert_reset_clears_macropyre(f: &mut HeroTestFixture) {
     // ResetHero cleans up active Macropyre zones.
     f.world.cheats = true;
     f.world.advance_trusted(&[Command {
@@ -460,7 +464,7 @@ fn macropyre_scepter_pure_bkb_pierce_ice_edge_slow_and_teardown() {
     }]);
     f.step(1);
     assert!(
-        f.world.jakiro.macropyres.is_empty(),
+        f.world.owned_effects.records.macropyres.is_empty(),
         "ResetHero must clear active Macropyre zones"
     );
 }

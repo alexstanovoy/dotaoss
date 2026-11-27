@@ -170,7 +170,7 @@ fn spear_of_mars_shard_double_skewer_and_burning_trail() {
     f.step(35);
 
     assert!(
-        !f.world.ground_zones.is_empty(),
+        !f.world.owned_effects.records.ground_zones.is_empty(),
         "Shard Spear of Mars must spawn burning trail GroundZones"
     );
     assert!(
@@ -182,6 +182,10 @@ fn spear_of_mars_shard_double_skewer_and_burning_trail() {
         "Shard burning trail must apply slow debuff"
     );
 
+    assert_mars_trail_damages_debuff_immune_enemy(&mut f, mars_pos);
+}
+
+fn assert_mars_trail_damages_debuff_immune_enemy(f: &mut HeroTestFixture, mars_pos: Vec2) {
     // P0 regression: Shard burning trail Magical damage MUST hit Debuff-Immune (BKB) enemies
     // (mitigated by BKB +60% MR), while the non-piercing slow debuff is suppressed.
     let bkb_foe = f.world.spawn_hero(

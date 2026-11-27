@@ -15,9 +15,8 @@ use super::vengefulspirit::direction_or_facing;
 use crate::engine::Entity;
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    HitEffect, IcePathZone, Landed, LinearWave, MAX_DOUBLE_TROUBLE_SHOTS, MAX_DUAL_BREATH_FIRES,
-    MAX_ICE_PATH_HITS, MAX_ICE_PATHS, MAX_MACROPYRES, MacropyreZone, PendingDoubleTrouble,
-    PendingDualBreathFire, World,
+    HitEffect, IcePathZone, Landed, LinearWave, MAX_DOUBLE_TROUBLE_SHOTS, MAX_ICE_PATH_HITS,
+    MAX_ICE_PATHS, MacropyreZone, PendingDoubleTrouble, PendingDualBreathFire, World,
 };
 use bota_core::heroes::jakiro::data::{
     JAKIRO_DOUBLE_TROUBLE_V as DOUBLE_TROUBLE_V, JAKIRO_DUAL_BREATH_V as DUAL_BREATH_V,
@@ -60,10 +59,7 @@ impl World {
                 .max(1),
         };
         self.launch_dual_breath_ice(&fire, level);
-        if self.jakiro.dual_breath_fires.len() >= MAX_DUAL_BREATH_FIRES {
-            self.jakiro.dual_breath_fires.remove(0);
-        }
-        self.jakiro.dual_breath_fires.push(fire);
+        self.register_owned_record(fire);
         true
     }
 
@@ -551,10 +547,7 @@ impl World {
         let ice_edge_slow_pct =
             -(self.lv_int(caster, &MACROPYRE_V.ice_edge_movement_slow, level) as i16);
 
-        if self.jakiro.macropyres.len() >= MAX_MACROPYRES {
-            self.jakiro.macropyres.remove(0);
-        }
-        self.jakiro.macropyres.push(MacropyreZone {
+        self.register_owned_record(MacropyreZone {
             owner: caster,
             team: side,
             start: from,
@@ -584,55 +577,51 @@ impl World {
     }
 
     fn tick_dual_breath_fires(&mut self) {
-        if self.jakiro.dual_breath_fires.is_empty() {
-            return;
+        self.advance_owned_records(Self::launch_dual_breath_fire);
+    }
+
+    fn launch_dual_breath_fire(&mut self, f: &mut PendingDualBreathFire) -> bool {
+        if f.ticks_left > 1 {
+            f.ticks_left -= 1;
+            return true;
         }
-        let pending = std::mem::take(&mut self.jakiro.dual_breath_fires);
-        let mut kept = Vec::with_capacity(pending.len());
-        for mut f in pending {
-            if f.ticks_left <= 1 {
-                let tick_dmg = (f.burn_dps / 2).max(1);
-                let amp = self.outgoing_spell_amp_bp(Some(f.owner), Dk::Magical);
-                self.spawn_linear_wave(LinearWave {
-                    owner: f.owner,
-                    team: f.team,
-                    ability: Ab::DUAL_BREATH,
-                    origin: f.origin,
-                    pos: f.origin,
-                    dir: f.dir,
-                    speed_per_tick: f.speed_per_tick,
-                    distance_left: f.total_distance,
-                    start_radius: f.start_radius,
-                    end_radius: f.end_radius,
-                    total_distance: f.total_distance,
-                    damage: 0,
-                    damage_kind: Dk::Magical,
-                    damage_amp_bp: amp,
-                    pierces_bkb: true,
-                    modifier: Some(Mk::Periodic {
-                        effect: Ef::DUAL_BREATH_BURN,
-                        dispel: Dispel::Basic,
-                        interval_ticks: 15,
-                        amount: tick_dmg,
-                        kind: Dk::Magical,
-                        is_heal: false,
-                        lethal: true,
-                        since: self.tick,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::NONE,
-                    }),
-                    modifier_ticks: f.duration_ticks,
-                    stun_ticks: 0,
-                    hit: Vec::new(),
-                    shadow_poison_level: None,
-                    vision_radius: 0,
-                });
-            } else {
-                f.ticks_left -= 1;
-                kept.push(f);
-            }
-        }
-        self.jakiro.dual_breath_fires = kept;
+        let tick_dmg = (f.burn_dps / 2).max(1);
+        let amp = self.outgoing_spell_amp_bp(Some(f.owner), Dk::Magical);
+        self.spawn_linear_wave(LinearWave {
+            owner: f.owner,
+            team: f.team,
+            ability: Ab::DUAL_BREATH,
+            origin: f.origin,
+            pos: f.origin,
+            dir: f.dir,
+            speed_per_tick: f.speed_per_tick,
+            distance_left: f.total_distance,
+            start_radius: f.start_radius,
+            end_radius: f.end_radius,
+            total_distance: f.total_distance,
+            damage: 0,
+            damage_kind: Dk::Magical,
+            damage_amp_bp: amp,
+            pierces_bkb: true,
+            modifier: Some(Mk::Periodic {
+                effect: Ef::DUAL_BREATH_BURN,
+                dispel: Dispel::Basic,
+                interval_ticks: 15,
+                amount: tick_dmg,
+                kind: Dk::Magical,
+                is_heal: false,
+                lethal: true,
+                since: self.tick,
+                delta: StatDelta::ZERO,
+                flags: ModFlags::NONE,
+            }),
+            modifier_ticks: f.duration_ticks,
+            stun_ticks: 0,
+            hit: Vec::new(),
+            shadow_poison_level: None,
+            vision_radius: 0,
+        });
+        false
     }
 
     fn tick_double_troubles(&mut self) {
@@ -734,19 +723,14 @@ impl World {
     }
 
     fn tick_macropyres(&mut self) {
-        if self.jakiro.macropyres.is_empty() {
-            return;
-        }
-        let mut zones = std::mem::take(&mut self.jakiro.macropyres);
-        zones.retain_mut(|zone| {
+        self.advance_owned_records(|world, zone: &mut MacropyreZone| {
             if zone.remaining_ticks == 0 {
                 return false;
             }
-            self.apply_macropyre_zone(zone);
+            world.apply_macropyre_zone(zone);
             zone.remaining_ticks -= 1;
             zone.remaining_ticks > 0
         });
-        self.jakiro.macropyres = zones;
     }
 
     fn apply_macropyre_zone(&mut self, zone: &MacropyreZone) {
@@ -832,9 +816,7 @@ impl World {
             .double_troubles
             .retain(|s| s.attacker != entity && s.target != entity);
         if full {
-            self.jakiro.dual_breath_fires.retain(|f| f.owner != entity);
             self.jakiro.ice_paths.retain(|p| p.owner != entity);
-            self.jakiro.macropyres.retain(|z| z.owner != entity);
         }
     }
 }

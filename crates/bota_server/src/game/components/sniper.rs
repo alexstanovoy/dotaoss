@@ -3,7 +3,7 @@
 
 use bota_proto::{AbilityId, Fixed, Inflictor, Team, Vec2};
 
-use crate::engine::{Fnv, Specimen, StateHash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, Push, PushPhase};
 
 /// Constructs a Sniper forced-movement `Push` (ground slide or airborne arc).
@@ -104,13 +104,15 @@ pub struct ShrapnelCharges {
 
 /// Match-scoped Sniper runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Sniper preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 pub struct SniperState {
-    pub shrapnel_zones: Vec<ShrapnelZone>,
+    #[state_hash(ext = 0xc9)]
     pub shrapnel_charges: Vec<ShrapnelCharges>,
     /// `(victim, last_tick)` guarding non-stacking Shrapnel DoT across overlapping zones.
+    #[state_hash(ext = 0xca)]
     pub shrapnel_last_hit: Vec<(Entity, u32)>,
     /// `(target, sniper)` impacts that landed this tick, for Assassinate hero-kill refresh.
+    #[state_hash(ext = 0xcb)]
     pub assassinate_pending: Vec<(Entity, Entity)>,
 }
 
@@ -137,13 +139,11 @@ impl ShrapnelCharges {
 impl SniperState {
     pub fn is_idle(&self) -> bool {
         let Self {
-            shrapnel_zones,
             shrapnel_charges,
             shrapnel_last_hit,
             assassinate_pending,
         } = self;
-        shrapnel_zones.is_empty()
-            && shrapnel_charges.is_empty()
+        shrapnel_charges.is_empty()
             && shrapnel_last_hit.is_empty()
             && assassinate_pending.is_empty()
     }
@@ -180,14 +180,6 @@ impl SniperState {
         })
     }
 
-    /// Appends a bounded Shrapnel zone, evicting the oldest if at `MAX_SHRAPNEL_ZONES`.
-    pub fn push_zone(&mut self, zone: ShrapnelZone) {
-        if self.shrapnel_zones.len() >= MAX_SHRAPNEL_ZONES {
-            self.shrapnel_zones.remove(0);
-        }
-        self.shrapnel_zones.push(zone);
-    }
-
     /// Records a Shrapnel DoT hit if `victim` has not been hit within `interval` ticks.
     pub fn claim_shrapnel_hit(&mut self, victim: Entity, now: u32, interval: u32) -> bool {
         if self
@@ -207,26 +199,5 @@ impl SniperState {
             .iter()
             .find(|c| c.owner == owner)
             .map_or(default_charges, |c| c.charges)
-    }
-}
-
-impl StateHash for SniperState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.shrapnel_zones.is_empty() {
-            fnv.u8(0xc8);
-            self.shrapnel_zones.state_hash(fnv);
-        }
-        if !self.shrapnel_charges.is_empty() {
-            fnv.u8(0xc9);
-            self.shrapnel_charges.state_hash(fnv);
-        }
-        if !self.shrapnel_last_hit.is_empty() {
-            fnv.u8(0xca);
-            self.shrapnel_last_hit.state_hash(fnv);
-        }
-        if !self.assassinate_pending.is_empty() {
-            fnv.u8(0xcb);
-            self.assassinate_pending.state_hash(fnv);
-        }
     }
 }

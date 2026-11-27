@@ -247,7 +247,7 @@ fn gale_force_shard_pushes_non_bkb_enemies_and_respects_bkb() {
     assert!(
         pushed_pos.x > start_pos.x + rules::units(150),
         "Gale Force must push non-BKB enemy along wind direction: start={start_pos:?}, pushed={pushed_pos:?}, zones={}",
-        f.world.windrunner.gale_zones.len()
+        f.world.owned_effects.records.gale_zones.len()
     );
 
     // BKB prevents Gale Force push (spawn at 1000u, outside enemy auto-acquisition range).
@@ -321,7 +321,7 @@ fn focusfire_rapid_attacks_cancel_l25_cd_reduction_and_reset_teardown() {
     f.step(2);
     assert!(f.world.windrunner.focus_fires.is_empty());
     assert!(f.world.windrunner.powershot_channels.is_empty());
-    assert!(f.world.windrunner.gale_zones.is_empty());
+    assert!(f.world.owned_effects.records.gale_zones.is_empty());
 }
 
 #[test]
