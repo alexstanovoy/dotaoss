@@ -61,16 +61,8 @@ pub(super) fn mana_for_costs(unit: &UnitView) -> i32 {
     }
 }
 
-fn hidden_control(unit: &UnitView) -> bool {
-    unit.abilities
-        .iter()
-        .take(bota_proto::limits::MAX_ABILITY_SLOTS)
-        .filter_map(|ability| bota_core::ability_def(ability.id))
-        .any(|def| def.hidden_caster_control())
-}
-
-/// Admission readiness of an ability, before checking a target. Read from the caster's
-/// own side (or a full view): another side is not told which units are illusions.
+/// Admission readiness of an ability, before checking a target. Use the caster's live
+/// seat snapshot, which includes admission evidence for the caster's side.
 /// A visible root or leash can refuse a root-sensitive cast. Effects that may apply
 /// control under conditions the view does not expose can leave readiness unknown.
 /// Channeling and silence do not bar admission. This does not promise an effect will occur.
@@ -113,9 +105,7 @@ pub(super) fn ability_readiness_with_scepter(
     if def.root_disables && possible_control(unit, ModFlags::LEASHED) {
         ready = ready.and(Verdict::Unknown(UnknownReason::RootState));
     }
-    if hidden_control(unit)
-        || (!def.cast_while_stunned
-            && possible_control(unit, ModFlags::STUNNED.and(ModFlags::FEARED)))
+    if (!def.cast_while_stunned && possible_control(unit, ModFlags::STUNNED.and(ModFlags::FEARED)))
         || possible_control(unit, ModFlags::TAUNTED)
     {
         ready.and(Verdict::Unknown(UnknownReason::HiddenState))
@@ -181,7 +171,7 @@ pub(super) fn item_control(unit: &UnitView) -> Verdict {
         .and(ModFlags::STUNNED)
         .and(ModFlags::FEARED)
         .and(ModFlags::TAUNTED);
-    if hidden_control(unit) || possible_control(unit, flags) {
+    if possible_control(unit, flags) {
         Verdict::Unknown(UnknownReason::HiddenState)
     } else {
         Verdict::Legal
@@ -258,5 +248,80 @@ fn item_resource_check(item: &ItemView, mana: i32, gives: bool) -> Verdict {
         Verdict::Legal
     } else {
         mana_affordability(mana, item.mana_cost)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::order_legality::pseudo_queue::tests::dummy_body;
+    use bota_proto::{HeroId, ItemId, SlotId, StatusFlags};
+
+    fn ready_item(id: ItemId) -> ItemView {
+        let def = item_def(id).expect("item definition");
+        ItemView {
+            id,
+            charges: (def.charges > 0).then_some(def.charges),
+            cooldown_left: 0,
+            mute_left: 0,
+            mode: None,
+            mana_cost: def.mana_cost,
+            range: def.cast_range,
+            aim: def.aim,
+            for_sale: false,
+            owner: SlotId(0),
+            selling: Some(false),
+            dispenser: None,
+            locked: Some(false),
+            disassembly: None,
+            rune: None,
+            expires_in: None,
+            level: 1,
+        }
+    }
+
+    #[test]
+    fn learned_meat_hook_only_blocks_readiness_during_the_hold() {
+        let mut unit = dummy_body(500, false);
+        unit.hero = Some(HeroId::PUDGE);
+        let hook = bota_core::ability_def(AbilityId::MEAT_HOOK).expect("Meat Hook");
+        unit.abilities.push(AbilityView {
+            id: hook.id,
+            level: 1,
+            max_level: hook.max_level,
+            cooldown_left: 0,
+            mana_cost: bota_core::ability_mana_cost(hook.id, 1),
+            range: hook.range,
+            aim: hook.aim,
+            passive: false,
+            on: false,
+            can_level: false,
+            learnable: Some(false),
+            charges: 0,
+            charge_restore_left: 0,
+        });
+        let bkb = bota_core::item_by_key("item_black_king_bar").expect("Black King Bar");
+        for (bits, expected) in [
+            (0, Verdict::Legal),
+            (
+                StatusFlags::STUNNED,
+                Verdict::Illegal(RejectReason::Disabled),
+            ),
+            (StatusFlags::CHANNELLING, Verdict::Legal),
+        ] {
+            unit.statuses.bits = bits;
+            assert_eq!(ability_readiness(&unit, &unit.abilities[0]), expected);
+            for (slot, id) in [
+                (ItemSlot::TOWN_PORTAL, ItemId::TOWN_PORTAL_SCROLL),
+                (ItemSlot(0), bkb),
+                (ItemSlot(1), ItemId::BLINK_DAGGER),
+            ] {
+                assert_eq!(
+                    item_readiness(&unit, slot, &ready_item(id)),
+                    expected,
+                    "{id:?}"
+                );
+            }
+        }
     }
 }

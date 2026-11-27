@@ -3,11 +3,13 @@
 use super::local::mid_config;
 use crate::game::{ActionPhase, ActionState, Entity, Modifier, OrderDelay};
 use crate::local::LocalMatch;
-use bota_client_core::order_legality::{OrderContext, UnknownReason, Verdict, mana_affordability};
+use bota_client_core::order_legality::{
+    OrderContext, UnknownReason, Verdict, item_readiness, mana_affordability,
+};
 use bota_core::{Catalogue, Control, ModifierKind, map_of};
 use bota_proto::{
     AbilitySlot, Cheat, EffectId, EntityId, Fixed, HeroId, ItemId, ItemSlot, Order, OutgoingOrder,
-    ServerMsg, SlotId, TalentSlot, Target, Vec2, WorldView,
+    RejectReason, ServerMsg, SlotId, TalentSlot, Target, Vec2, WorldView,
 };
 
 const SEED: u64 = 0x194b_70d3_18ff_2105;
@@ -423,24 +425,120 @@ fn order_legality_fixed_seed_matches_local_match_in_disabled_and_resource_states
 }
 
 #[test]
-fn order_legality_reports_rounded_mana_and_hidden_hook_control_as_unknown() {
+fn order_legality_reports_rounded_mana_as_unknown() {
     assert_eq!(
         mana_affordability(1, 1),
         Verdict::Unknown(UnknownReason::RoundedMana)
     );
+}
+
+fn pudge_with_items() -> (LocalMatch, Entity, [Order; 4]) {
     let (mut local, hero) = base(HeroId::PUDGE);
-    arrange(&mut local, hero, 3);
-    assert_eq!(
-        compare(
-            local,
-            Order::Cast {
-                slot: AbilitySlot(1),
-                target: Target::None
-            },
-            false
-        ),
-        Verdict::Unknown(UnknownReason::HiddenState)
+    let world = local.world_mut();
+    let bkb = bota_core::item_by_key("item_black_king_bar").expect("Black King Bar");
+    let tick = world.tick;
+    let bag = world.inventory.get_mut(hero).expect("Pudge's inventory");
+    bag.slots[0] = crate::game::ItemStack::bought(bkb, SlotId(0), tick);
+    bag.slots[1] = crate::game::ItemStack::bought(ItemId::BLINK_DAGGER, SlotId(0), tick);
+    let home = world.pos(hero).expect("Pudge's position");
+    let fountain = bota_core::fountain_landing_aim(world.map, bota_proto::Team::Radiant);
+    let orders = [
+        Order::Cast {
+            slot: AbilitySlot(0),
+            target: Target::Pos(home),
+        },
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::None,
+        },
+        Order::Use {
+            slot: ItemSlot(1),
+            target: Target::Pos(home),
+        },
+        Order::Use {
+            slot: ItemSlot::TOWN_PORTAL,
+            target: Target::Pos(fountain),
+        },
+    ];
+    (local, hero, orders)
+}
+
+fn assert_pudge_admission(local: &mut LocalMatch, orders: [Order; 4], held: bool) {
+    let view = snapshot(local);
+    let pudge = view
+        .units
+        .iter()
+        .find(|unit| Some(unit.id) == view.players[0].unit)
+        .expect("Pudge in own view");
+    let scroll = pudge.town_portal.as_ref().expect("TP scroll");
+    let ready = if held {
+        Verdict::Illegal(RejectReason::Disabled)
+    } else {
+        Verdict::Legal
+    };
+    assert_eq!(item_readiness(pudge, ItemSlot::TOWN_PORTAL, scroll), ready);
+    for order in orders {
+        let expected = if !held
+            && matches!(
+                order,
+                Order::Use {
+                    slot: ItemSlot::TOWN_PORTAL,
+                    ..
+                }
+            ) {
+            Verdict::Unknown(UnknownReason::DynamicGround)
+        } else {
+            ready
+        };
+        let stream = send(&mut local.clone(), order, 1000);
+        let refusal = stream.iter().find_map(|msg| match msg {
+            ServerMsg::OrderRejected { seq: 1000, reason } => Some(*reason),
+            _ => None,
+        });
+        assert_eq!(refusal, held.then_some(RejectReason::Disabled), "{order:?}");
+        assert_eq!(
+            ctx(local, &view, &view.players[0], true).check(None, order, false),
+            expected,
+            "{order:?}"
+        );
+    }
+}
+
+#[test]
+fn order_legality_idle_pudge_can_cast_meat_hook_and_use_items() {
+    let (mut local, _, orders) = pudge_with_items();
+    assert_pudge_admission(&mut local, orders, false);
+}
+
+#[test]
+fn order_legality_pudge_followthrough_blocks_ready_casts_and_items_until_it_ends() {
+    let (mut local, hero, orders) = pudge_with_items();
+    assert!(!is_rejected(&send(&mut local, orders[0], 1000)));
+    for _ in 0..bota_core::rules::TICKS_PER_SECOND {
+        if local.world().muted(hero) {
+            break;
+        }
+        local.step(&[&[], &[]]).expect("advance the cast");
+    }
+    assert!(local.world().muted(hero), "the hook applies followthrough");
+    assert!(!is_rejected(&send(
+        &mut local,
+        Order::Cheat {
+            cheat: Cheat::Refresh
+        },
+        1001
+    )));
+    assert!(
+        local.world().muted(hero),
+        "refresh leaves followthrough active"
     );
+    assert_pudge_admission(&mut local, orders, true);
+
+    for _ in 0..bota_core::rules::HOOK_FOLLOWTHROUGH_TICKS {
+        local.step(&[&[], &[]]).expect("advance followthrough");
+    }
+    assert!(!local.world().muted(hero));
+    assert_pudge_admission(&mut local, orders, false);
 }
 
 #[test]

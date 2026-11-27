@@ -1,6 +1,6 @@
 //! The facts each side may learn, shared by served and local matches.
 
-use bota_proto::{EventKind, SlotId, SlotOrder, Team, WorldView};
+use bota_proto::{EffectId, EventKind, SlotId, SlotOrder, StatusFlags, Team, WorldView};
 
 use crate::game::{DelayLine, Event, Handles, World};
 
@@ -14,6 +14,16 @@ pub(crate) fn side_view(
 ) -> WorldView {
     let mut view = world.view(team);
     view.order_delays = line.views(Some(team));
+    // Live seats need the self-stun for admission. The canonical replay projection
+    // omits the hidden modifier.
+    for unit in view.units.iter_mut().filter(|unit| unit.team == team) {
+        if world
+            .of_wire(unit.id)
+            .is_some_and(|entity| world.wears_effect(entity, EffectId::HOOK_FOLLOWTHROUGH))
+        {
+            unit.statuses.bits |= StatusFlags::STUNNED;
+        }
+    }
     handles.tell_view(world, &mut view);
     view
 }
