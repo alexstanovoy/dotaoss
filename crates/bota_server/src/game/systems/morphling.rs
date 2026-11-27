@@ -49,6 +49,55 @@ pub(crate) fn lay_out_shifts(book: &mut AbilityBook) {
     debug_assert!(laid, "the shift HUD names held entries once each");
 }
 
+/// HUD slots a form's companion actions take, in order, beside its three copied spells at 0, 1
+/// and 2 and the toggle at 5.
+const FORM_COMPANION_HUD: [usize; 4] = [3, 4, 6, 7];
+
+/// Lays a Morph form into `book`: each copied entry (`copied`, with its HUD slot) and the
+/// companion actions of each, all of one grant, then the toggle where `own_hud` holds it. Gives
+/// the form's HUD.
+fn lay_morph_form(
+    book: &mut AbilityBook,
+    copied: &[(AbilityState, Option<u8>)],
+    own_hud: &HudSlots,
+) -> HudSlots {
+    let mut hud: HudSlots = [None; bota_proto::game_limits::MAX_ABILITY_SLOTS];
+    // The toggle keeps the slot Morph had: 5 on Morphling, anywhere on a drafted body.
+    let toggle = book
+        .slots
+        .iter()
+        .position(|held| held.id == Ab::MORPH_REPLICATE)
+        .and_then(|at| u8::try_from(at).ok());
+    let toggle_at = own_hud
+        .iter()
+        .position(|&entry| entry.is_some() && entry == toggle);
+    let mut companion_slots = FORM_COMPANION_HUD
+        .into_iter()
+        .filter(|&place| Some(place) != toggle_at);
+    for (original_slot, (held, shown)) in copied.iter().enumerate() {
+        let source = SlotProvenance::MorphedOverlay {
+            original_slot: u8::try_from(original_slot).unwrap_or(u8::MAX),
+        };
+        let Some(entry) = book.push_entry(*held, source) else {
+            continue;
+        };
+        let Some(at) = shown else {
+            continue;
+        };
+        hud[usize::from(*at)] = Some(entry);
+        let pushed = book.push_companions(*held, source, std::iter::empty());
+        for companion in pushed.into_iter().flatten() {
+            if let Some(place) = companion_slots.next() {
+                hud[place] = u8::try_from(companion).ok();
+            }
+        }
+    }
+    if let Some(at) = toggle_at {
+        hud[at] = toggle;
+    }
+    hud
+}
+
 /// A self buff of Morphling's.
 fn own_mod(effect: Ef, delta: StatDelta, flags: ModFlags) -> ModifierKind {
     ModifierKind::StatMod {
@@ -244,35 +293,13 @@ impl World {
         if self.morphling.forms.len() >= MAX_MORPHLINGS {
             return false;
         }
-        let copied = self.morph_copies(uc.target);
+        let copied = self.morph_copies(caster, uc.target);
         let Some(own_hud) = self.own_hud_with_toggle(caster) else {
             return false;
         };
         let mut form_hud: HudSlots = [None; bota_proto::game_limits::MAX_ABILITY_SLOTS];
         let laid = self.edit_ability_book(caster, |book| {
-            for (original_slot, (held, shown)) in copied.iter().enumerate() {
-                let source = SlotProvenance::MorphedOverlay {
-                    original_slot: u8::try_from(original_slot).unwrap_or(u8::MAX),
-                };
-                let Some(entry) = book.push_entry(*held, source) else {
-                    continue;
-                };
-                if let Some(at) = shown {
-                    form_hud[usize::from(*at)] = Some(entry);
-                }
-            }
-            // The toggle keeps the slot Morph had: 5 on Morphling, anywhere on a drafted body.
-            let toggle = book
-                .slots
-                .iter()
-                .position(|held| held.id == Ab::MORPH_REPLICATE);
-            let toggle = toggle.and_then(|at| u8::try_from(at).ok());
-            if let Some(at) = own_hud
-                .iter()
-                .position(|&entry| entry.is_some() && entry == toggle)
-            {
-                form_hud[at] = toggle;
-            }
+            form_hud = lay_morph_form(book, &copied, &own_hud);
             book.set_hud_slots(form_hud)
         });
         if !laid {
@@ -293,14 +320,22 @@ impl World {
         true
     }
 
-    /// What Morph copies from `hero`: its first three shown non-ultimate abilities at their
-    /// ranks, each with its HUD slot, and its innate with none.
-    fn morph_copies(&self, hero: Entity) -> Vec<(AbilityState, Option<u8>)> {
+    /// What Morph copies from `hero` onto `caster`: its first three shown non-ultimate spells at
+    /// their ranks, each with its HUD slot, and its innate with none. A companion action comes
+    /// with its spell, never as a spell of its own, and a Shard or Scepter ability only to a
+    /// `caster` holding that item (`morphling_replicate_Note1`).
+    fn morph_copies(&self, caster: Entity, hero: Entity) -> Vec<(AbilityState, Option<u8>)> {
         let mut copies = Vec::new();
         let Some(book) = self.abilities.get(hero) else {
             return copies;
         };
         let innate = self.hero_innate(hero);
+        let (shard, scepter) = (self.has_shard(caster), self.has_scepter(caster));
+        let companion = |id: Ab| {
+            book.slots
+                .iter()
+                .any(|spell| bota_core::companion_actions(spell.id).contains(&id))
+        };
         let mut slot = 0u8;
         for index in self.visible_ability_slots(hero, book) {
             let held = &book.slots[index];
@@ -311,7 +346,10 @@ impl World {
                 || def.innate
                 || Some(held.id) == innate
                 || slot > 2
-                || book.slots[index].level == 0
+                || held.level == 0
+                || (def.granted_by_shard && !shard)
+                || (def.granted_by_scepter && !scepter)
+                || companion(held.id)
             {
                 continue;
             }

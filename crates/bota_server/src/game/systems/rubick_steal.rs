@@ -153,7 +153,8 @@ pub(crate) fn restock_stolen(
 ///
 /// A stolen spell shows in its slot (3, or 4 for the Scepter's second), and a companion of it
 /// that can act takes its place there. Slot 7 holds the other of the pair: the first stolen
-/// spell's when it has companions, else the second's, so a companion of either stays reachable.
+/// spell's when it has companions, unless only the second's can act, so every companion and
+/// every spell of a companion acting stays reachable.
 pub(crate) fn spell_steal_layout(
     book: &AbilityBook,
     ready: impl Fn(Ab) -> bool,
@@ -168,6 +169,8 @@ pub(crate) fn spell_steal_layout(
     hud[usize::from(INNATE_HUD_SLOT)] = (0..book.slots.len())
         .find(|&at| is_hero_innate(book.slots[at].id))
         .map(to_entry);
+    // The other of each stolen spell's pair, and whether a companion of the spell acts.
+    let mut others = [None; 2];
     for (second, place) in [(false, STOLEN_HUD_SLOT), (true, STOLEN_HUD_SLOT + 1)] {
         let Some((spell, _)) = held_grant(book, second) else {
             continue;
@@ -177,22 +180,26 @@ pub(crate) fn spell_steal_layout(
             .iter()
             .position(|held| held.id == spell.ability)
             .map(to_entry);
-        let mut companions = companion_entries(book, spell.ability);
-        let Some(first) = companions.next() else {
+        let Some(first) = companion_entries(book, spell.ability).next() else {
             hud[usize::from(place)] = primary;
             continue;
         };
         let acting = companion_entries(book, spell.ability).find(|&at| ready(book.slots[at].id));
         hud[usize::from(place)] = acting.map(to_entry).or(primary);
-        let companion_slot = &mut hud[usize::from(COMPANION_HUD_SLOT)];
-        if companion_slot.is_none() {
-            *companion_slot = if acting.is_some() {
-                primary
-            } else {
-                Some(to_entry(first))
-            };
-        }
+        let other = if acting.is_some() {
+            primary
+        } else {
+            Some(to_entry(first))
+        };
+        others[usize::from(second)] = Some((other, acting.is_some()));
     }
+    let [first, second] = others;
+    let shown = match (first, second) {
+        (Some((_, false)), Some((other, true))) | (None, Some((other, _))) => other,
+        (Some((other, _)), _) => other,
+        (None, None) => None,
+    };
+    hud[usize::from(COMPANION_HUD_SLOT)] = shown;
     Some(hud)
 }
 
@@ -473,13 +480,40 @@ impl World {
         }
     }
 
-    /// Whether a companion sub-ability can act: Ethereal Jaunt while its caster's Illusory Orb
-    /// flies, Telekinesis Land while its caster holds a unit aloft.
+    /// Whether a companion action can act now, by the state its spell left running: Ethereal
+    /// Jaunt while its caster's Illusory Orb flies, Activate Fire Remnant while a remnant
+    /// stands, Release while an Ice Blast tracer flies, and so on. One the kit keeps no running
+    /// state for is never acting, and stays reachable from the companion slot.
     fn companion_ready(&self, unit: Entity, companion: Ab) -> bool {
         match companion {
             Ab::ETHEREAL_JAUNT => self.puck.orbs.iter().any(|orb| orb.owner == unit),
             Ab::TELEKINESIS_LAND => self.rubick_lifts(unit, false),
             Ab::TELEKINESIS_LAND_SELF => self.rubick_lifts(unit, true),
+            Ab::ACTIVATE_FIRE_REMNANT => {
+                let remnants = &self.ember_spirit.remnants;
+                remnants.iter().any(|remnant| remnant.owner == unit)
+            }
+            Ab::ICE_BLAST_RELEASE => self.has_ice_blast_tracer(unit),
+            Ab::KUNKKA_RETURN => self.has_active_x_mark(unit),
+            Ab::UNSTABLE_CONCOCTION_THROW => self.is_brewing_concoction(unit),
+            Ab::FREEZING_FIELD_STOP => self.has_freezing_field(unit),
+            Ab::NOTHL_PROJECTION_END => self.is_in_nothl_projection(unit),
+            Ab::NIGHTMARE_END => self.has_live_nightmare(unit),
+            Ab::ONSLAUGHT_RELEASE => self.is_onslaught_active(unit),
+            Ab::CONSUME => self.is_infesting(unit),
+            Ab::UNBURROW => self.is_burrowed(unit),
+            Ab::RETURN_CHAKRAM => self.can_recall_chakram(unit),
+            Ab::SUN_RAY_TOGGLE_MOVE => self.is_phoenix_sun_raying(unit),
+            Ab::PRIMAL_SPRING_EARLY => self.is_channeling_primal_spring(unit),
+            Ab::UNTRANSFORM => self.is_mischief_active(unit),
+            Ab::TRANSFIGURATION => self.has_wukong_arena(unit),
+            Ab::SONG_OF_THE_SIREN_CANCEL => self.song_cancel_slot(unit).is_some(),
+            Ab::REACTIVE_TAZER_STOP => self.has_active_reactive_tazer(unit),
+            Ab::ILLUMINATE_END => self.has_active_illuminate_charge(unit),
+            Ab::SOLAR_BIND => self.has_spirit_form(unit),
+            Ab::MOVE_SPIRIT | Ab::RETURN_SPIRIT => self.has_active_astral_spirit(unit),
+            Ab::TAME_THE_BEASTS_CRACK => self.is_channeling_tame_the_beasts(unit),
+            Ab::WISP_TETHER_BREAK => self.is_wisp_tethered(unit),
             _ => false,
         }
     }

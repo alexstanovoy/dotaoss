@@ -362,34 +362,40 @@ impl AbilityBook {
                 _ => None,
             })
             .collect();
-        for (spell, source) in spells {
-            for &companion in bota_core::companion_actions(spell.id) {
-                if self.slots.iter().any(|held| held.id == companion) {
-                    continue;
-                }
-                let max_level = ability_def(companion).map_or(1, |def| def.max_level);
-                let child =
-                    kept.clone()
-                        .find(|held| held.id == companion)
-                        .unwrap_or(AbilityState {
-                            id: companion,
-                            level: 0,
-                            cooldown: 0,
-                            auto_cast: false,
-                        });
-                let child = AbilityState {
-                    level: spell.level.min(max_level),
-                    ..child
-                };
-                if self
-                    .push_entry(child, source.as_companion_of(spell.id))
-                    .is_none()
-                {
-                    return false;
-                }
+        spells
+            .into_iter()
+            .all(|(spell, source)| self.push_companions(spell, source, kept.clone()).is_some())
+    }
+
+    /// Gives the granted `spell` the companion actions it lacks: the one grant path of a stolen
+    /// spell's and a morphed one's. Each is an entry of the spell's own grant (`source`, its
+    /// companion's form) at no more than the spell's rank, with the state of one in `kept` where
+    /// it is there. Gives the entries it pushed, `None` when the book has no room.
+    pub(crate) fn push_companions(
+        &mut self,
+        spell: AbilityState,
+        source: SlotProvenance,
+        kept: impl Iterator<Item = AbilityState> + Clone,
+    ) -> Option<std::ops::Range<usize>> {
+        let first = self.slots.len();
+        for &companion in bota_core::companion_actions(spell.id) {
+            if self.slots.iter().any(|held| held.id == companion) {
+                continue;
             }
+            let max_level = ability_def(companion).map_or(1, |def| def.max_level);
+            let held = kept.clone().find(|held| held.id == companion);
+            let child = AbilityState {
+                level: spell.level.min(max_level),
+                ..held.unwrap_or(AbilityState {
+                    id: companion,
+                    level: 0,
+                    cooldown: 0,
+                    auto_cast: false,
+                })
+            };
+            self.push_entry(child, source.as_companion_of(spell.id))?;
         }
-        true
+        Some(first..self.slots.len())
     }
 
     pub(crate) fn has_expired_grants(&self, tick: u32) -> bool {

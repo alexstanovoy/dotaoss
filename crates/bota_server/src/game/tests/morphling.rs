@@ -685,3 +685,133 @@ fn morph_into_a_katana_kez_stands_in_the_katana() {
     assert!(hud(&fx.world, fx.hero).contains(&Ab::ECHO_SLASH));
     assert!(!fx.world.kez_in_sai(fx.hero));
 }
+
+/// A Dire `hero` at level 12 with every ability at rank one.
+fn donor(fx: &mut HeroTestFixture, hero: HeroId) -> Entity {
+    let unit = fx.spawn_seated(2, Team::Dire, hero, (500, 200));
+    fx.set_level_and_skills(unit, 12, [1; 8]);
+    unit
+}
+
+fn morphed(world: &World, hero: Entity, id: Ab) -> bool {
+    let book = world.abilities.get(hero).unwrap();
+    book.slots.iter().enumerate().any(|(at, held)| {
+        held.id == id && matches!(book.provenance(at), SlotProvenance::MorphedOverlay { .. })
+    })
+}
+
+/// Morph copies three basics, never a companion action as one, and with each copied basic
+/// the companion actions it is cast through: Ethereal Jaunt, Concoction's Throw, X Marks' Return.
+#[test]
+fn morph_copies_each_basic_with_its_companion_actions_on_the_form() {
+    for (hero, basics, companion) in [
+        (
+            HeroId::PUCK,
+            [Ab::ILLUSORY_ORB, Ab::WANING_RIFT, Ab::PHASE_SHIFT],
+            Ab::ETHEREAL_JAUNT,
+        ),
+        (
+            HeroId::ALCHEMIST,
+            [
+                Ab::ACID_SPRAY,
+                Ab::UNSTABLE_CONCOCTION,
+                Ab::CORROSIVE_WEAPONRY,
+            ],
+            Ab::UNSTABLE_CONCOCTION_THROW,
+        ),
+        (
+            HeroId::KUNKKA,
+            [Ab::TORRENT, Ab::TIDEBRINGER, Ab::X_MARKS_THE_SPOT],
+            Ab::KUNKKA_RETURN,
+        ),
+    ] {
+        let mut fx = morphling(3000);
+        let target = donor(&mut fx, hero);
+        morph_into(&mut fx, target);
+        let shown = hud(&fx.world, fx.hero);
+        assert_eq!(shown[..3], basics, "{hero:?}");
+        assert!(morphed(&fx.world, fx.hero, companion), "{companion:?}");
+        assert!(shown.contains(&companion), "{companion:?} on {shown:?}");
+        assert_eq!(fx.world.carried_level(fx.hero, companion), 1);
+        fx.world.revert_morph(fx.hero);
+        assert_eq!(
+            fx.world.carried_level(fx.hero, companion),
+            0,
+            "{companion:?}"
+        );
+    }
+}
+
+/// A copied Illusory Orb's Jaunt works on the form: Morphling jaunts to his own orb.
+#[test]
+fn a_morphed_jaunt_moves_morphling_to_his_orb() {
+    let mut fx = morphling(3000);
+    let puck = donor(&mut fx, HeroId::PUCK);
+    morph_into(&mut fx, puck);
+    let start = fx.pos(fx.hero);
+    press(
+        &mut fx,
+        0,
+        Target::Pos(start + bota_proto::Vec2::from_ints(1500, 0)),
+    );
+    fx.step(12);
+    assert_eq!(fx.world.puck.orbs.len(), 1, "the copied orb flies");
+    let orb = fx.world.puck.orbs[0].pos;
+    assert!(!fx.pos(fx.hero).within(orb, bota_core::rules::units(100)));
+    let jaunt = hud(&fx.world, fx.hero)
+        .iter()
+        .position(|&id| id == Ab::ETHEREAL_JAUNT)
+        .expect("Jaunt on the form");
+    press(&mut fx, jaunt as u8, Target::None);
+    fx.step(2);
+    assert!(fx.world.refused.is_empty(), "{:?}", fx.world.refused);
+    assert!(fx.pos(fx.hero).within(orb, bota_core::rules::units(100)));
+}
+
+/// "Morph won't copy Shard/Scepter abilities unless Morphling owns the respective item": a
+/// Shard Crystal Maiden's Crystal Clone comes only to a Shard Morphling.
+#[test]
+fn morph_copies_a_shard_ability_only_for_a_shard_morphling() {
+    for shard in [false, true] {
+        let mut fx = morphling(3000);
+        if shard {
+            grant_shard(&mut fx.world, fx.hero);
+        }
+        let maiden = fx.spawn_seated(2, Team::Dire, HeroId::CRYSTAL_MAIDEN, (500, 200));
+        fx.set_level_and_skills(maiden, 12, [1, 1, 0]);
+        grant_shard(&mut fx.world, maiden);
+        fx.step(1);
+        assert!(fx.world.carried_level(maiden, Ab::CRYSTAL_CLONE) > 0);
+        morph_into(&mut fx, maiden);
+        assert_eq!(
+            morphed(&fx.world, fx.hero, Ab::CRYSTAL_CLONE),
+            shard,
+            "shard {shard}"
+        );
+        let shown = hud(&fx.world, fx.hero);
+        assert_eq!(shown[..2], [Ab::CRYSTAL_NOVA, Ab::FROSTBITE]);
+    }
+}
+
+/// The form is Morphling's once cast: its donor dying, or learning, changes nothing of it.
+#[test]
+fn a_morph_outlives_its_donors_death_and_keeps_the_ranks_it_copied() {
+    let mut fx = morphling(2000);
+    let target = sven(&mut fx);
+    morph_into(&mut fx, target);
+    fx.set_level_and_skills(target, 12, [1, 1, 1, 1]);
+    fx.world
+        .push_hit(None, target, 100_000, bota_proto::DamageKind::Pure, None);
+    fx.step(3);
+    assert!(!fx.world.alive(target));
+    assert_eq!(fx.world.morphling.forms.len(), 1, "the form runs on");
+    assert_eq!(
+        hud(&fx.world, fx.hero)[..3],
+        [Ab::STORM_BOLT, Ab::GREAT_CLEAVE, Ab::WARCRY]
+    );
+    assert_eq!(fx.world.carried_level(fx.hero, Ab::STORM_BOLT), 4);
+    assert_eq!(fx.world.carried_level(fx.hero, Ab::WARCRY), 2);
+    fx.step(30 * 25);
+    assert!(fx.world.morphling.forms.is_empty());
+    assert_eq!(fx.world.carried_level(fx.hero, Ab::STORM_BOLT), 0);
+}
