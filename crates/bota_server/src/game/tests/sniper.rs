@@ -244,6 +244,8 @@ fn assassinate_windup_reveal_scepter_stun_linkens_and_kill_refresh() {
     f.world.all_vision = false;
     set_sniper_skills(&mut f, 18, 0, 0, 0, 3);
     grant_talent(&mut f.world, f.hero, Talent::AssassinateDamage);
+    f.world.add_fow_viewer(Team::Radiant, f.pos(f.foe), 200, 5);
+    f.world.refresh_sight();
     f.cast(0, SLOT_R, Target::Unit(wire_id(f.foe)));
     f.step(5);
     assert!(f.has_modifier(f.foe, |m| m.kind.effect_id()
@@ -264,6 +266,8 @@ fn assassinate_windup_reveal_scepter_stun_linkens_and_kill_refresh() {
     f.world.abilities.get_mut(f.hero).expect("b").slots[usize::from(SLOT_R)].cooldown = 0;
     f.world.transform.get_mut(f.foe).expect("t").pos = f.mid + Vec2::from_ints(800, 0);
     f.world.health.get_mut(f.foe).expect("h").hp = Fixed::from_int(2000);
+    f.world.add_fow_viewer(Team::Radiant, f.pos(f.foe), 200, 5);
+    f.world.refresh_sight();
     f.cast(0, SLOT_R, Target::Unit(wire_id(f.foe)));
     f.step(30);
     assert!(f.world.held(f.foe), "Scepter Assassinate stuns target");
@@ -271,6 +275,8 @@ fn assassinate_windup_reveal_scepter_stun_linkens_and_kill_refresh() {
     // Kill refresh: low-HP foe killed by Assassinate resets cooldown to 0.
     f.step(350);
     f.world.health.get_mut(f.foe).expect("h").hp = Fixed::from_int(150);
+    f.world.add_fow_viewer(Team::Radiant, f.pos(f.foe), 200, 5);
+    f.world.refresh_sight();
     f.cast(0, SLOT_R, Target::Unit(wire_id(f.foe)));
     f.step(35);
     assert!(!f.world.alive(f.foe));
@@ -282,6 +288,8 @@ fn assassinate_windup_reveal_scepter_stun_linkens_and_kill_refresh() {
     // Linken's Sphere blocks Assassinate on impact (place outside 950 acquisition range).
     let foe2 = f.spawn_seated(2, Team::Dire, HeroId::PUDGE, (1500, 0));
     give_spell_block(&mut f.world, foe2);
+    f.world.add_fow_viewer(Team::Radiant, f.pos(foe2), 200, 5);
+    f.world.refresh_sight();
     let hp2 = f.hp(foe2);
     f.cast(0, SLOT_R, Target::Unit(wire_id(foe2)));
     f.step(45);
@@ -295,6 +303,8 @@ fn assassinate_mark_cleared_on_caster_death_or_interrupt_during_windup() {
     set_sniper_skills(&mut f, 6, 0, 0, 0, 1);
 
     // (i) Stun/interrupt Sniper during Assassinate windup clears mark and fog reveal.
+    f.world.add_fow_viewer(Team::Radiant, f.pos(f.foe), 200, 5);
+    f.world.refresh_sight();
     f.cast(0, SLOT_R, Target::Unit(wire_id(f.foe)));
     f.step(5);
     assert!(f.has_modifier(f.foe, |m| m.kind.effect_id()
@@ -314,6 +324,7 @@ fn assassinate_mark_cleared_on_caster_death_or_interrupt_during_windup() {
     // (ii) Sniper dying during Assassinate windup clears mark and fog reveal (no permanent leak).
     f.step(20);
     f.world.transform.get_mut(f.foe).expect("t").pos = f.mid + Vec2::from_ints(1200, 0);
+    f.world.add_fow_viewer(Team::Radiant, f.pos(f.foe), 200, 5);
     f.world.refresh_sight();
     f.cast(0, SLOT_R, Target::Unit(wire_id(f.foe)));
     f.step(5);

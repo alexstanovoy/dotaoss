@@ -160,6 +160,38 @@ impl World {
         if let Some(orders) = self.orders.get_mut(entity) {
             orders.pending = Some(pending);
         }
+        self.clear_cast_last_seen(entity);
+        if let Some(on) = self.unit_aimed_at(pending.target())
+            && let Some(at) = self.visible_cast_target_pos(entity, pending, on)
+        {
+            self.record_cast_last_seen(entity, at);
+        }
+    }
+
+    fn record_cast_last_seen(&mut self, caster: Entity, at: Vec2) {
+        if let Some(entry) = self
+            .item_wave_c
+            .cast_last_seen
+            .iter_mut()
+            .find(|(unit, _)| *unit == caster)
+        {
+            entry.1 = at;
+        } else {
+            self.item_wave_c.cast_last_seen.push((caster, at));
+        }
+    }
+
+    fn clear_cast_last_seen(&mut self, caster: Entity) {
+        self.item_wave_c
+            .cast_last_seen
+            .retain(|(unit, _)| *unit != caster);
+    }
+
+    fn cast_last_seen(&self, caster: Entity) -> Option<Vec2> {
+        self.item_wave_c
+            .cast_last_seen
+            .iter()
+            .find_map(|&(unit, at)| (unit == caster).then_some(at))
     }
 
     /// The cast an entity has been ordered to make and has not begun.
@@ -214,16 +246,13 @@ impl World {
         {
             return self.pos(on);
         }
-        let Some(side) = self.team.get(caster).copied() else {
-            return self.pos(on);
-        };
-        if self.seen_as_the_walk_began(side, on) {
+        if self.cast_target_visible(caster, pending, on) {
             return self.pos(on);
         }
-        if self.slipped_out_of_sight(side, on) {
-            return self.seen_at_last_pass(side, on);
-        }
-        None
+        self.cast_last_seen(caster).or_else(|| {
+            let side = self.team.get(caster).copied()?;
+            self.seen_at_last_pass(side, on)
+        })
     }
 
     fn cast_target_visible(&self, caster: Entity, pending: PendingCast, on: Entity) -> bool {
@@ -525,12 +554,7 @@ impl World {
             return false;
         }
         if let Some(on) = self.unit_aimed_at(pending.target()) {
-            if self
-                .team
-                .get(entity)
-                .copied()
-                .is_some_and(|side| !self.seen_as_the_walk_began(side, on))
-            {
+            if !self.cast_target_visible(entity, pending, on) {
                 if let Some(spot) = self.cast_spot(entity, pending)
                     && let Some(at) = self.pos(entity)
                 {
@@ -1466,20 +1490,44 @@ impl World {
             return false;
         }
         if !self.cast_target_visible(entity, pending, on) {
-            let hidden = self
-                .stats
-                .get(on)
-                .is_some_and(|s| s.hides || s.true_sight_immune);
-            if hidden || !self.cast_out_of_reach(entity) {
+            let vanished_in_sight = self
+                .team
+                .get(entity)
+                .copied()
+                .zip(self.cast_last_seen(entity))
+                .is_some_and(|(side, at)| self.can_see_point(side, at));
+            if vanished_in_sight || !self.cast_out_of_reach(entity) {
                 self.order_cast_off(entity);
             }
             return false;
         }
+        if let Some(at) = self.pos(on) {
+            self.record_cast_last_seen(entity, at);
+        }
         true
+    }
+
+    fn pending_cast_blocked(&self, entity: Entity, pending: PendingCast) -> bool {
+        let oo_in_duel = matches!(
+            pending,
+            PendingCast::Ability { slot, .. }
+                if self.can_cast_overwhelming_odds_in_duel(entity, self.ability_in(entity, slot))
+        );
+        let self_smash = matches!(
+            pending,
+            PendingCast::Ability { slot, .. }
+                if self.can_smash_while_petrified(entity, self.ability_in(entity, slot))
+        );
+        self.cast_out_of_reach(entity)
+            || (self.is_tidebringer_cast(entity, pending) && !self.attack_ready(entity))
+            || (self.held(entity) && !self_smash)
+            || self.feared(entity)
+            || (self.taunted(entity) && !oo_in_duel)
     }
 
     fn try_pending(&mut self, entity: Entity) -> bool {
         let Some(pending) = self.pending_cast(entity) else {
+            self.clear_cast_last_seen(entity);
             return false;
         };
         if self.little_friend(entity).is_some() {
@@ -1500,31 +1548,18 @@ impl World {
             self.order_cast_off(entity);
             return false;
         }
-        if self.pending_manual_orb(entity).is_some() {
-            return false;
-        }
-        let oo_in_duel = matches!(
-            pending,
-            PendingCast::Ability { slot, .. }
-                if self.can_cast_overwhelming_odds_in_duel(entity, self.ability_in(entity, slot))
-        );
-        let self_smash = matches!(
-            pending,
-            PendingCast::Ability { slot, .. }
-                if self.can_smash_while_petrified(entity, self.ability_in(entity, slot))
-        );
-        if self.cast_out_of_reach(entity)
-            || (self.is_tidebringer_cast(entity, pending) && !self.attack_ready(entity))
-            || (self.held(entity) && !self_smash)
-            || self.feared(entity)
-            || (self.taunted(entity) && !oo_in_duel)
-        {
+        if self.pending_manual_orb(entity).is_some() || self.pending_cast_blocked(entity, pending) {
             return false;
         }
         let Some(timing) = self.timing_of(entity, pending) else {
             self.order_cast_off(entity);
             return false;
         };
+        let self_smash = matches!(
+            pending,
+            PendingCast::Ability { slot, .. }
+                if self.can_smash_while_petrified(entity, self.ability_in(entity, slot))
+        );
         let ignore_cast_angle = matches!(
             pending,
             PendingCast::Ability { slot, .. }
@@ -1623,6 +1658,7 @@ impl World {
         if let Some(orders) = self.orders.get_mut(entity) {
             orders.pending = None;
         }
+        self.clear_cast_last_seen(entity);
     }
 
     /// The moment a cast goes off: the ability's or item's own work, and its

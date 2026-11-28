@@ -140,6 +140,40 @@ impl World {
         }
     }
 
+    pub(crate) fn record_mark_sight(&mut self, target: Entity, modifier: &crate::game::Modifier) {
+        let Some((is_track, _)) = Self::classify_marked_sight(modifier.kind) else {
+            return;
+        };
+        let Some(source) = modifier.source else {
+            return;
+        };
+        let effect = modifier.kind.effect_id();
+        let Some((side, full_track_vision)) =
+            self.mark_reveal_info(target, effect, source, is_track)
+        else {
+            return;
+        };
+        if let Some(rec) = self
+            .item_wave_c
+            .mark_sights
+            .iter_mut()
+            .find(|r| r.target == target && r.effect == effect && r.source == source)
+        {
+            rec.side = side;
+            rec.full_track_vision = full_track_vision;
+        } else {
+            self.item_wave_c
+                .mark_sights
+                .push(crate::game::systems::item_wave_c::MarkSightRecord {
+                    target,
+                    effect,
+                    source,
+                    side,
+                    full_track_vision,
+                });
+        }
+    }
+
     pub(crate) fn sync_mark_sights(&mut self) {
         let mut live = Vec::new();
         for entity in self.entities.iter() {

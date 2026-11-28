@@ -264,22 +264,77 @@ pub(crate) fn modifier_is_harmful(kind: ModifierKind) -> bool {
     }
 }
 
+fn inflictor_suppressed_by_immunity(inflictor: Option<bota_proto::Inflictor>) -> bool {
+    match inflictor {
+        Some(bota_proto::Inflictor::Ability(ab)) => {
+            !bota_core::ability_def(ab).is_some_and(|d| d.pierces != bota_core::Pierces::No)
+        }
+        Some(bota_proto::Inflictor::Item(item)) => {
+            let pierces = bota_core::item_def(item).is_some_and(|def| {
+                matches!(
+                    def.effect,
+                    bota_core::UseSpec::TargetEffect(bota_core::TargetEffectSpec {
+                        pierces_immunity: true,
+                        ..
+                    }) | bota_core::UseSpec::AreaEffect(bota_core::AreaEffectSpec {
+                        pierces_immunity: true,
+                        ..
+                    })
+                ) || def
+                    .carried
+                    .strikes
+                    .iter()
+                    .any(|s| matches!(s, bota_core::Strike::Bash { .. }))
+            });
+            !pierces
+        }
+        None => true,
+    }
+}
+
+fn is_immunity_piercing_kind(kind: ModifierKind) -> bool {
+    matches!(
+        kind,
+        ModifierKind::Dismembered { .. }
+            | ModifierKind::SonicWaveDamage { .. }
+            | ModifierKind::SonicWaveKnockback { .. }
+            | ModifierKind::CounterHelixDamageReduction { .. }
+            | ModifierKind::IceBlast { .. }
+            | ModifierKind::ViperStrike { .. }
+            | ModifierKind::EssenceShiftDebuff
+            | ModifierKind::HeartstopperAura { .. }
+            | ModifierKind::StatBuff {
+                effect: bota_proto::EffectId::STATIC_LINK_DEBUFF,
+                ..
+            }
+            | ModifierKind::Stacks {
+                effect: bota_proto::EffectId::TOMBSTONE_ZOMBIE_DEATHLUST,
+                ..
+            }
+            | ModifierKind::StatMod {
+                effect: bota_proto::EffectId::MACROPYRE_ICE_SLOW,
+                ..
+            }
+            | ModifierKind::FountainDamage { .. }
+    )
+}
+
 /// Whether `held` is a non-piercing harmful debuff currently suppressed (dormant) by
 /// Dota 7.33+ Debuff Immunity. Its timer and Magical DoT ticks still run, and any
 /// remaining duration takes effect immediately when Debuff Immunity expires.
 pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> bool {
-    if !spell_immune {
+    if !spell_immune || !held.is_hostile() {
         return false;
     }
-    if !held.is_hostile() {
-        return false;
-    }
-    if held.kind.effect_id() == bota_proto::EffectId::PRIMAL_ROAR_SLOW
-        || held.kind.effect_id() == bota_proto::EffectId::WISP_TETHER_SLOW
-    {
+    if matches!(
+        held.kind.effect_id(),
+        bota_proto::EffectId::PRIMAL_ROAR_SLOW
+            | bota_proto::EffectId::WISP_TETHER_SLOW
+            | bota_proto::EffectId::STIFLING_DAGGER_SLOW
+    ) {
         return true;
     }
-    if held.pierces_immunity {
+    if held.pierces_immunity || is_immunity_piercing_kind(held.kind) {
         return false;
     }
     match held.kind {
@@ -289,27 +344,6 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
         ModifierKind::Laid { item, .. } => !bota_core::item_def(item)
             .and_then(|d| d.on_attack)
             .is_some_and(|l| l.pierces_immunity),
-        ModifierKind::Dismembered { .. }
-        | ModifierKind::SonicWaveDamage { .. }
-        | ModifierKind::SonicWaveKnockback { .. }
-        | ModifierKind::CounterHelixDamageReduction { .. }
-        | ModifierKind::IceBlast { .. }
-        | ModifierKind::ViperStrike { .. }
-        | ModifierKind::EssenceShiftDebuff
-        | ModifierKind::HeartstopperAura { .. }
-        | ModifierKind::StatBuff {
-            effect: bota_proto::EffectId::STATIC_LINK_DEBUFF,
-            ..
-        }
-        | ModifierKind::Stacks {
-            effect: bota_proto::EffectId::TOMBSTONE_ZOMBIE_DEATHLUST,
-            ..
-        }
-        | ModifierKind::StatMod {
-            effect: bota_proto::EffectId::MACROPYRE_ICE_SLOW,
-            ..
-        }
-        | ModifierKind::FountainDamage { .. } => false,
         ModifierKind::StatMod {
             effect: bota_proto::EffectId::ENSNARE,
             flags,
@@ -318,23 +352,18 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
         ModifierKind::StatMod {
             effect: bota_proto::EffectId::WINTERS_CURSE_TAUNT,
             ..
-        } => true,
+        }
+        | ModifierKind::Periodic {
+            effect: bota_proto::EffectId::INFEST_DOT | bota_proto::EffectId::ARCANE_CURSE,
+            ..
+        }
+        | ModifierKind::LastWord { .. } => true,
         ModifierKind::Taunted { effect } => !matches!(
             effect,
             bota_proto::EffectId::BERSERKERS_CALL | bota_proto::EffectId::HUSKAR_LIFE_BREAK_TAUNT
         ),
         ModifierKind::Spell { ability, .. } => !bota_core::ability_def(ability.id())
             .is_some_and(|d| d.pierces != bota_core::Pierces::No),
-        // Infest itself pierces Debuff Immunity, but its Shard debuff does not.
-        ModifierKind::Periodic {
-            effect: bota_proto::EffectId::INFEST_DOT,
-            ..
-        } => true,
-        ModifierKind::LastWord { .. } => true,
-        ModifierKind::Periodic {
-            effect: bota_proto::EffectId::ARCANE_CURSE,
-            ..
-        } => true,
         ModifierKind::Stunned
         | ModifierKind::Rooted
         | ModifierKind::Disarmed
@@ -342,31 +371,7 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
         | ModifierKind::AstralStepMark { .. }
         | ModifierKind::StatMod { .. }
         | ModifierKind::Periodic { .. }
-        | ModifierKind::Stacks { .. } => match held.inflictor {
-            Some(bota_proto::Inflictor::Ability(ab)) => {
-                !bota_core::ability_def(ab).is_some_and(|d| d.pierces != bota_core::Pierces::No)
-            }
-            Some(bota_proto::Inflictor::Item(item)) => {
-                let pierces = bota_core::item_def(item).is_some_and(|def| {
-                    matches!(
-                        def.effect,
-                        bota_core::UseSpec::TargetEffect(bota_core::TargetEffectSpec {
-                            pierces_immunity: true,
-                            ..
-                        }) | bota_core::UseSpec::AreaEffect(bota_core::AreaEffectSpec {
-                            pierces_immunity: true,
-                            ..
-                        })
-                    ) || def
-                        .carried
-                        .strikes
-                        .iter()
-                        .any(|s| matches!(s, bota_core::Strike::Bash { .. }))
-                });
-                !pierces
-            }
-            None => true,
-        },
+        | ModifierKind::Stacks { .. } => inflictor_suppressed_by_immunity(held.inflictor),
         _ => true,
     }
 }

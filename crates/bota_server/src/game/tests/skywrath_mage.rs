@@ -339,7 +339,7 @@ fn mystic_flare_even_damage_split_scepter_and_l25_talent() {
     );
     let foe_pos = f1.pos(f1.foe);
     let hp_before1 = f1.hp(f1.foe);
-    f1.cast(0, 4, Target::Pos(foe_pos));
+    f1.cast(0, 3, Target::Pos(foe_pos));
     f1.step(70);
     let solo_dealt = (hp_before1 - f1.hp(f1.foe)).to_int();
     assert!(
@@ -361,7 +361,7 @@ fn mystic_flare_even_damage_split_scepter_and_l25_talent() {
     }
     let hp_a = f2.hp(f2.foe);
     let hp_b = f2.hp(foe2);
-    f2.cast(0, 4, Target::Pos(foe_pos));
+    f2.cast(0, 3, Target::Pos(foe_pos));
     f2.step(70);
     let split_a = (hp_a - f2.hp(f2.foe)).to_int();
     let split_b = (hp_b - f2.hp(foe2)).to_int();
@@ -391,7 +391,7 @@ fn assert_mystic_flare_scepter_uses_other_enemy(foe_pos: Vec2, solo_dealt: i32) 
     grant_sky_talent(&mut f3.world, f3.hero, 6);
     let hp_main = f3.hp(f3.foe);
     let hp_second = f3.hp(far_foe);
-    f3.cast(0, 4, Target::Pos(foe_pos));
+    f3.cast(0, 3, Target::Pos(foe_pos));
     f3.step(70);
     let dealt_main = (hp_main - f3.hp(f3.foe)).to_int();
     let dealt_second = (hp_second - f3.hp(far_foe)).to_int();
@@ -416,7 +416,7 @@ fn assert_mystic_flare_scepter_skips_overlaps(foe_pos: Vec2, solo_dealt: i32) {
     );
     grant_scepter(&mut f_solo_scepter.world, f_solo_scepter.hero);
     let hp_solo_scepter_before = f_solo_scepter.hp(f_solo_scepter.foe);
-    f_solo_scepter.cast(0, 4, Target::Pos(foe_pos));
+    f_solo_scepter.cast(0, 3, Target::Pos(foe_pos));
     f_solo_scepter.step(10);
     let active_solo_flares = f_solo_scepter
         .world

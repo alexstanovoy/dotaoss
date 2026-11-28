@@ -169,6 +169,7 @@ fn void_day_vs_night_ministun_slow_bkb_linkens_shard_aoe_and_talent() {
 
     let foe_pos = fx.pos(fx.foe);
     let hp_bkb = fx.hp(fx.foe);
+    let ms_bkb = stats_of(&fx.world, fx.foe).move_speed;
     assert!(
         fx.world
             .begin_ability(fx.hero, AbilitySlot(VOID), Target::Pos(foe_pos))
@@ -178,14 +179,12 @@ fn void_day_vs_night_ministun_slow_bkb_linkens_shard_aoe_and_talent() {
         fx.hp(fx.foe) < hp_bkb,
         "7.42 BKB: Shard AoE Void magical damage must hit BKB'd enemy"
     );
-    assert!(
-        !fx.has_effect(fx.foe, EffectId::NIGHT_STALKER_VOID),
-        "BKB must block Void slow debuff"
+    assert_eq!(
+        stats_of(&fx.world, fx.foe).move_speed,
+        ms_bkb,
+        "BKB must suppress Void slow debuff"
     );
-    assert!(
-        !fx.has_effect(fx.foe, EffectId::STUNNED),
-        "BKB must block Void ministun"
-    );
+    assert!(!fx.world.held(fx.foe), "BKB must suppress Void ministun");
 
     // P1 #6: Shard AoE Void cast on a unit with Lotus Orb must NOT reflect back onto Night Stalker.
     fx.world.abilities.get_mut(fx.hero).unwrap().slots[VOID as usize].cooldown = 0;

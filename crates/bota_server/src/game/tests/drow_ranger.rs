@@ -257,8 +257,8 @@ fn gust_silences_knocks_back_reveals_respects_bkb_and_l20_self_speed() {
     f.cast(0, w_slot, Target::Pos(bkb_pos));
     f.step(25);
     assert!(
-        !f.world.has_effect(f.foe, EffectId::GUST_SILENCE),
-        "Gust must not silence BKB'd enemy"
+        !f.world.silenced(f.foe),
+        "Gust silence must be suppressed on BKB'd enemy"
     );
     assert!(
         f.pos(f.foe).x <= bkb_pos.x,

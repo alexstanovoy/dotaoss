@@ -617,6 +617,7 @@ fn hidden_and_pathing_transition_history_moves_the_world_fingerprint() {
             entity: puck,
             caps: 1,
             tree_radius: 0,
+            last_valid: None,
         });
     assert_ne!(
         world.hash(),
@@ -661,5 +662,139 @@ fn corrosive_haze_on_neutral_creep_retains_radiant_sight_after_source_despawn() 
     assert!(
         !world.can_see(Team::Dire, bystander),
         "mark reveal must stay attributed only to the granting side"
+    );
+}
+
+#[test]
+fn pending_unit_cast_does_not_reveal_hidden_range_without_sight_pass() {
+    use bota_proto::{AbilitySlot, Angle, HeroId, SlotId};
+
+    let mut base = World::new();
+    let origin = Vec2::from_ints(5000, 5000);
+    let sniper = seated_hero(&mut base, origin, HeroId::SNIPER);
+    let foe = base.spawn_hero(
+        Team::Dire,
+        origin + Vec2::from_ints(700, 0),
+        SlotId(1),
+        HeroId::PUDGE,
+    );
+    base.transform.get_mut(sniper).expect("sniper").facing = Angle { brads: 32768 };
+    if let Some(book) = base.abilities.get_mut(sniper) {
+        book.slots[4].level = 3;
+    }
+    if let Some(pool) = base.mana.get_mut(sniper) {
+        pool.mana = bota_proto::Fixed::from_int(500);
+    }
+    base.settle();
+    advance_validated(
+        &mut base,
+        None,
+        Order::Cast {
+            slot: AbilitySlot(4),
+            target: Target::Unit(crate::game::wire_id(foe)),
+        },
+    );
+    let probe = |offset: i32| {
+        let mut world = base.clone();
+        world.transform.get_mut(foe).expect("foe").pos = origin + Vec2::from_ints(offset, 0);
+        let out_of_reach = world.cast_out_of_reach(sniper);
+        world.step();
+        (out_of_reach, world.pending_cast(sniper).is_some())
+    };
+    assert_eq!(
+        probe(2400),
+        probe(4100),
+        "unseen target positions without an intervening sight pass must produce identical cast state"
+    );
+}
+
+#[test]
+fn pending_unit_cast_treats_ordinary_fog_and_invisible_fog_identically() {
+    use bota_proto::{AbilitySlot, HeroId, SlotId};
+
+    let mut base = World::new();
+    let origin = Vec2::from_ints(5000, 5000);
+    let caster = seated_hero(&mut base, origin, HeroId::SVEN);
+    let foe = base.spawn_hero(
+        Team::Dire,
+        origin + Vec2::from_ints(700, 0),
+        SlotId(1),
+        HeroId::PUDGE,
+    );
+    if let Some(book) = base.abilities.get_mut(caster) {
+        book.slots[0].level = 1;
+    }
+    base.settle();
+    advance_validated(
+        &mut base,
+        None,
+        Order::Cast {
+            slot: AbilitySlot(0),
+            target: Target::Unit(crate::game::wire_id(foe)),
+        },
+    );
+    base.transform.get_mut(foe).expect("foe").pos = origin + Vec2::from_ints(2200, 0);
+    base.refresh_sight();
+    assert!(!base.can_see(Team::Radiant, foe));
+
+    let mut plain_fog = base.clone();
+    plain_fog.step();
+
+    let mut invis_fog = base;
+    apply_faded_invis(&mut invis_fog, foe);
+    invis_fog.refresh_stats();
+    invis_fog.step();
+
+    assert_eq!(
+        plain_fog.pending_cast(caster).is_some(),
+        invis_fog.pending_cast(caster).is_some(),
+        "invisibility on an already-fogged target must not diverge from ordinary fog"
+    );
+}
+
+#[test]
+fn corrosive_haze_on_neutral_retains_sight_when_source_slot_recycled_before_first_pass() {
+    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_proto::{EffectId, HeroId, SlotId};
+
+    let mut world = World::new();
+    let far_radiant = Vec2::from_ints(1000, 1000);
+    let creep_pos = Vec2::from_ints(9000, 9000);
+    let probe_pos = creep_pos + Vec2::from_ints(150, 0);
+    let slardar = world.spawn_hero(Team::Radiant, far_radiant, SlotId(0), HeroId::SLARDAR);
+    let neutral = world.spawn_unit(&bota_core::MELEE_CREEP, Team::Neutral, creep_pos);
+    let bystander = world.spawn_unit(&bota_core::MELEE_CREEP, Team::Neutral, probe_pos);
+    let haze = ModifierKind::StatMod {
+        effect: EffectId::SLARDAR_AMPLIFY_DAMAGE,
+        dispel: Dispel::Basic,
+        stackable: false,
+        delta: StatDelta::ZERO,
+        flags: ModFlags::NONE,
+    };
+    world.put_modifier(
+        neutral,
+        crate::game::Modifier::new(haze, Some(slardar), None, Some(300)),
+    );
+    let old_index = slardar.index();
+    world.despawn(slardar);
+    let recycled = world.spawn_unit(
+        &bota_core::MELEE_CREEP,
+        Team::Dire,
+        Vec2::from_ints(1500, 1500),
+    );
+    assert_eq!(
+        recycled.index(),
+        old_index,
+        "source entity slot was recycled"
+    );
+
+    world.settle();
+    assert!(
+        world.can_see(Team::Radiant, bystander),
+        "Radiant must retain mark vision even if source despawned and its slot was recycled before first sight pass"
+    );
+    assert!(
+        !world.can_see(Team::Dire, bystander),
+        "recycled Dire tenant must not steal the mark reveal"
     );
 }

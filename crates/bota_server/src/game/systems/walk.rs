@@ -84,7 +84,7 @@ impl World {
         flight | (tree_walk << 1)
     }
 
-    fn landing_deferred(&self, unit: Entity) -> bool {
+    pub(crate) fn landing_deferred(&self, unit: Entity) -> bool {
         self.is_out_of_world(unit)
             || self.push.contains(unit)
             || self.held_by_hook(unit)
@@ -95,12 +95,19 @@ impl World {
             || self.is_infesting(unit)
     }
 
-    fn record_pending_landing(&mut self, unit: Entity, now_caps: u8, tree_radius: i32) {
+    pub(crate) fn record_pending_landing(
+        &mut self,
+        unit: Entity,
+        now_caps: u8,
+        tree_radius: i32,
+        last_valid: Option<Vec2>,
+    ) {
         const PENDING: u8 = 1 << 2;
         let state = crate::game::systems::item_wave_c::PathingCapState {
             entity: unit,
             caps: now_caps | PENDING,
             tree_radius,
+            last_valid,
         };
         match self
             .item_wave_c
@@ -111,6 +118,9 @@ impl World {
                 let slot = &mut self.item_wave_c.pathing_caps[idx];
                 slot.caps = now_caps | PENDING;
                 slot.tree_radius = slot.tree_radius.max(tree_radius);
+                if last_valid.is_some() {
+                    slot.last_valid = last_valid;
+                }
             }
             Err(idx) => self.item_wave_c.pathing_caps.insert(idx, state),
         }
@@ -136,12 +146,17 @@ impl World {
             let prev_caps = old.map_or(0, |s| s.caps & !PENDING);
             let was_pending = old.is_some_and(|s| (s.caps & PENDING) != 0);
             let prev_radius = old.map_or(0, |s| s.tree_radius);
+            let last_valid = self
+                .pos(entity)
+                .filter(|&at| self.landing_clear(entity, at))
+                .or_else(|| old.and_then(|s| s.last_valid));
             let lost_cap = (prev_caps & !now_caps) != 0;
-            if (now_caps & FLIGHT) != 0 {
+            if (now_caps & FLIGHT) != 0 || (now_caps != 0 && !(was_pending || lost_cap)) {
                 next.push(crate::game::systems::item_wave_c::PathingCapState {
                     entity,
                     caps: now_caps,
                     tree_radius: 0,
+                    last_valid,
                 });
             } else if was_pending || lost_cap {
                 if now_caps != 0 {
@@ -149,20 +164,19 @@ impl World {
                         entity,
                         caps: now_caps,
                         tree_radius: 0,
+                        last_valid,
                     });
                 }
-                to_settle.push((entity, prev_radius));
-            } else if now_caps != 0 {
-                next.push(crate::game::systems::item_wave_c::PathingCapState {
-                    entity,
-                    caps: now_caps,
-                    tree_radius: 0,
-                });
+                to_settle.push((entity, prev_radius, last_valid));
             }
         }
         self.item_wave_c.pathing_caps = next;
-        for (entity, radius) in to_settle {
-            self.settle_free_pathing_end(entity, (radius > 0).then_some(radius));
+        for (entity, radius, last_valid) in to_settle {
+            self.settle_free_pathing_with_fallback(
+                entity,
+                (radius > 0).then_some(radius),
+                last_valid,
+            );
         }
     }
 
@@ -178,6 +192,21 @@ impl World {
         unit: Entity,
         tree_radius_override: Option<i32>,
     ) {
+        let last_valid = self
+            .item_wave_c
+            .pathing_caps
+            .binary_search_by_key(&unit, |s| s.entity)
+            .ok()
+            .and_then(|idx| self.item_wave_c.pathing_caps[idx].last_valid);
+        self.settle_free_pathing_with_fallback(unit, tree_radius_override, last_valid);
+    }
+
+    fn settle_free_pathing_with_fallback(
+        &mut self,
+        unit: Entity,
+        tree_radius_override: Option<i32>,
+        last_valid: Option<Vec2>,
+    ) {
         const FLIGHT: u8 = 1 << 0;
         const TREE_WALK: u8 = 1 << 1;
         if !self.alive(unit)
@@ -192,15 +221,19 @@ impl World {
         }
         let radius = tree_radius_override.unwrap_or(0);
         if self.landing_deferred(unit) {
-            self.record_pending_landing(unit, now_caps, radius);
+            self.record_pending_landing(unit, now_caps, radius, last_valid);
             return;
         }
         let Some(pos) = self.pos(unit) else {
             return;
         };
         if (now_caps & TREE_WALK) != 0 {
-            if !self.tree_walk_landing_clear(unit, pos) {
-                self.land_forced_move_safe(unit, pos, true);
+            if !self.tree_walk_landing_clear(unit, pos)
+                && self
+                    .land_forced_move_safe(unit, pos, true, last_valid)
+                    .is_none()
+            {
+                self.record_pending_landing(unit, now_caps, radius, last_valid);
             }
             return;
         }
@@ -213,18 +246,32 @@ impl World {
                 .map_or(rules::HERO_COLLISION, |h| h.collision.to_int().max(1));
             self.fell_trees_along(pos, pos, collision + rules::TREE_RADIUS + 16, unit);
         }
-        if !self.landing_clear(unit, pos) {
-            self.land_forced_move_safe(unit, pos, false);
+        if !self.landing_clear(unit, pos)
+            && self
+                .land_forced_move_safe(unit, pos, false, last_valid)
+                .is_none()
+        {
+            self.record_pending_landing(unit, now_caps, radius, last_valid);
         }
     }
 
-    fn land_forced_move_safe(&mut self, entity: Entity, desired: Vec2, tree_walk: bool) -> Vec2 {
-        let landing = self.resolve_safe_landing_for(entity, desired, tree_walk);
+    pub(crate) fn land_forced_move_safe(
+        &mut self,
+        entity: Entity,
+        desired: Vec2,
+        tree_walk: bool,
+        fallback: Option<Vec2>,
+    ) -> Option<Vec2> {
+        let landing = self
+            .resolve_safe_landing_for(entity, desired, tree_walk)
+            .or_else(|| {
+                fallback.and_then(|at| self.resolve_safe_landing_for(entity, at, tree_walk))
+            })?;
         if let Some(transform) = self.transform.get_mut(entity) {
             transform.pos = landing;
         }
         self.forget_walk(entity);
-        landing
+        Some(landing)
     }
 
     pub(crate) fn land_forced_move(&mut self, entity: Entity, desired: Vec2) -> Vec2 {

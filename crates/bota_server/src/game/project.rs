@@ -266,10 +266,9 @@ impl World {
         own: bool,
     ) -> crate::game::Sighting {
         if own
-            || seat
-                .unit
-                .zip(viewer)
-                .is_some_and(|(unit, team)| self.shows(team, unit))
+            || seat.unit.zip(viewer).is_some_and(|(unit, team)| {
+                self.shows(team, unit) && !self.mischief_disguises(viewer, unit)
+            })
         {
             crate::game::Sighting {
                 level: seat.level,
@@ -491,7 +490,7 @@ impl World {
             let source = if own {
                 seat.unit?
             } else {
-                self.talent_source_body(seat.team, seat.unit?, units)?
+                self.talent_source_body(viewer, seat.team, seat.unit?, units)?
             };
             let book = self.abilities.get(source)?;
             if !book.has_tree() {
@@ -518,7 +517,13 @@ impl World {
         })
     }
 
-    fn talent_source_body(&self, team: Team, hero: Entity, units: &[UnitView]) -> Option<Entity> {
+    fn talent_source_body(
+        &self,
+        viewer: Option<Team>,
+        team: Team,
+        hero: Entity,
+        units: &[UnitView],
+    ) -> Option<Entity> {
         let carried = |entity| {
             self.team.get(entity) == Some(&team)
                 && self.shows_as(entity) == hero
@@ -526,7 +531,7 @@ impl World {
                     .binary_search_by_key(&wire_id(entity), |shown| shown.id)
                     .is_ok()
         };
-        if carried(hero) {
+        if !self.mischief_disguises(viewer, hero) && carried(hero) {
             return Some(hero);
         }
         self.illusion
@@ -564,6 +569,9 @@ impl World {
         entity: Entity,
         kind: UnitKind,
     ) -> Option<AggroView> {
+        if self.mischief_disguises(viewer, entity) {
+            return None;
+        }
         let held = self.target_of(entity);
         let swing = self.swing_of(entity);
         let lane = kind_def(kind)
@@ -867,7 +875,9 @@ impl World {
         // shows its own sheet, copied from the hero when it was made.
         let shown = self.shows_as(entity);
         if shown != entity
-            && viewer.is_some_and(|team| self.shows(team, shown))
+            && viewer.is_some_and(|team| {
+                self.shows(team, shown) && !self.mischief_disguises(viewer, shown)
+            })
             && let Some(hero) = self.project_unit(viewer, shown, None, scratch)
         {
             unit.action_phase = self.worn_attack_phase(entity, shown, unit.action_phase);
@@ -1849,6 +1859,13 @@ fn ability_view(
     }
 }
 
+fn has_hidden_before_shown(book: &crate::game::AbilityBook) -> bool {
+    book.slots
+        .iter()
+        .skip_while(|held| slot_shown(held))
+        .any(slot_shown)
+}
+
 fn has_contextual_hud(book: &crate::game::AbilityBook) -> bool {
     book.slots.iter().any(|held| {
         matches!(
@@ -2137,6 +2154,7 @@ impl World {
                 .is_some_and(|held| held.auto_cast);
         let learnable = self.may_learn_directly(entity)
             && ability.id != AbilityId::SONG_OF_THE_SIREN_CANCEL
+            && bota_core::ability_def(ability.id).is_some_and(|def| !def.hidden)
             && book.can_raise_with_points(index, level, || {
                 *points_spent.get_or_init(|| book.points_spent())
             });
@@ -2363,7 +2381,10 @@ impl World {
             } else {
                 hud.iter().position(|&entry| entry == Some(slot.0))?
             }
-        } else if self.drafted_kits.enabled || has_contextual_hud(book) {
+        } else if self.drafted_kits.enabled
+            || has_contextual_hud(book)
+            || has_hidden_before_shown(book)
+        {
             self.map_contextual_hud(entity, book, index, casting, to_book)?
         } else {
             return Some(order);

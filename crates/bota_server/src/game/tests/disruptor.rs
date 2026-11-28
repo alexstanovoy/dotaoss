@@ -129,15 +129,17 @@ fn thunder_strike_strikes_talents_dispel_linkens_lotus_and_bkb() {
     );
     f.world.refresh_stats();
     let bkb_hp = f.hp(f.foe);
+    let bkb_ms = f.world.stats.get(f.foe).unwrap().move_speed;
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
     f.step(10);
     assert!(
         f.hp(f.foe) < bkb_hp,
         "7.42 BKB enemy must still take Thunder Strike Magical damage"
     );
-    assert!(
-        !f.has_effect(f.foe, EffectId::THUNDER_STRIKE_SLOW),
-        "Thunder Strike slow must not apply to BKB'd enemy"
+    assert_eq!(
+        f.world.stats.get(f.foe).unwrap().move_speed,
+        bkb_ms,
+        "Thunder Strike slow must be suppressed on BKB'd enemy"
     );
 }
 

@@ -630,3 +630,86 @@ fn mischief_grants_damage_only_immunity_while_hex_and_ravage_stun_apply() {
             .controlled(ravage_fx.hero, bota_core::Control::Stun)
     );
 }
+
+#[test]
+fn mischief_conceals_identity_talents_sighting_stats_and_aggro() {
+    use crate::game::Handles;
+
+    let mut fx = mk_fixture(450);
+    fx.set_level_and_skills(fx.hero, 10, [4, 4, 0, 0, 1, 1]);
+    assert!(fx.world.learn_talent(fx.hero, TalentSlot(0)));
+    fx.step(1);
+
+    let cfg = super::local::mid_config();
+    let mut handles = Handles::new(&cfg, &fx.world);
+    let mut before = fx.world.view(Team::Dire);
+    handles.tell_view(&fx.world, &mut before);
+    let founding_id = before
+        .players
+        .iter()
+        .find(|p| p.slot == SlotId(0))
+        .and_then(|p| p.unit)
+        .expect("Monkey King visible before Mischief");
+    let before_seen_at = before.players[0].seen_at;
+    let before_level = before.players[0].level;
+    assert!(before.talents.iter().any(|t| t.slot == SlotId(0)));
+
+    fx.world.seats[0].level = 12;
+    fx.world.level.insert(fx.hero, crate::game::Level(12));
+    fx.world.target.insert(fx.hero, crate::game::Target(fx.foe));
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(MISCHIEF), Target::None)
+    );
+    fx.step(2);
+    fx.world.target.insert(fx.hero, crate::game::Target(fx.foe));
+
+    let mut disguised = fx.world.view(Team::Dire);
+    handles.tell_view(&fx.world, &mut disguised);
+    let unit = disguised
+        .units
+        .iter()
+        .find(|u| u.team == Team::Radiant && u.kind == bota_proto::UnitKind::CreepMelee)
+        .expect("disguised Monkey King projected as melee creep");
+    assert_ne!(
+        unit.id, founding_id,
+        "Mischief must allocate an alias EntityId"
+    );
+    assert!(disguised.players[0].unit.is_none());
+    assert!(
+        !disguised.talents.iter().any(|t| t.slot == SlotId(0)),
+        "WorldView::talents must not disclose Monkey King while disguised"
+    );
+    assert_eq!(
+        (disguised.players[0].seen_at, disguised.players[0].level),
+        (before_seen_at, before_level),
+        "PlayerView::seen_at and level must not update while disguised"
+    );
+    assert!(
+        !disguised.aggro.iter().any(|a| a.unit == unit.id),
+        "AggroView must not disclose Monkey King target while disguised"
+    );
+    let creep = &bota_core::MELEE_CREEP;
+    assert_eq!(
+        (
+            unit.hp,
+            unit.max_hp,
+            unit.mana,
+            unit.max_mana,
+            unit.move_speed,
+            unit.armor,
+            unit.collision,
+            unit.bound
+        ),
+        (
+            creep.max_hp,
+            creep.max_hp,
+            creep.max_mana,
+            creep.max_mana,
+            Fixed::from_int(creep.move_speed),
+            Fixed::from_int(creep.armor),
+            Fixed::from_int(creep.collision),
+            Fixed::from_int(creep.bound),
+        )
+    );
+}

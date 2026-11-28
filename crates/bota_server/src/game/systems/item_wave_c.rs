@@ -85,6 +85,7 @@ pub(crate) struct PathingCapState {
     pub entity: Entity,
     pub caps: u8,
     pub tree_radius: i32,
+    pub last_valid: Option<Vec2>,
 }
 
 /// Active unit-targeted Grappling Claw pull metadata owned by `Push` arbitration.
@@ -118,6 +119,8 @@ pub struct ItemWaveCState {
     pub(crate) mark_sights: Vec<MarkSightRecord>,
     /// Unit-targeted Grappling Claw pulls owned by forced-motion `Push`.
     pub(crate) grapple_pulls: Vec<GrapplePull>,
+    /// Last legally observed target positions for pending unit-targeted casts.
+    pub(crate) cast_last_seen: Vec<(Entity, Vec2)>,
     /// Re-entrancy guard preventing Lotus Orb infinite reflection loops.
     pub reflecting: bool,
     /// True only while an Echo Shell or Counterspell ability copy runs.
@@ -213,6 +216,7 @@ impl ItemWaveCState {
                 state.entity.state_hash(fnv);
                 fnv.u8(state.caps);
                 fnv.i32(state.tree_radius);
+                state.last_valid.state_hash(fnv);
             }
         }
         if !self.mark_sights.is_empty() {
@@ -236,6 +240,14 @@ impl ItemWaveCState {
                 fnv.i32(pull.break_distance);
                 fnv.i32(pull.slow_pct);
                 fnv.u32(pull.slow_ticks);
+            }
+        }
+        if !self.cast_last_seen.is_empty() {
+            fnv.u8(0x73);
+            fnv.u32(self.cast_last_seen.len() as u32);
+            for &(caster, at) in &self.cast_last_seen {
+                caster.state_hash(fnv);
+                at.state_hash(fnv);
             }
         }
     }
@@ -280,6 +292,7 @@ impl crate::engine::Specimen for ItemWaveCState {
                 entity: crate::engine::Specimen::high(),
                 caps: 1,
                 tree_radius: 200,
+                last_valid: Some(Vec2::from_ints(100, 200)),
             }],
             mark_sights: vec![MarkSightRecord {
                 target: crate::engine::Specimen::high(),
@@ -296,6 +309,7 @@ impl crate::engine::Specimen for ItemWaveCState {
                 slow_pct: 70,
                 slow_ticks: 21,
             }],
+            cast_last_seen: vec![(crate::engine::Specimen::high(), Vec2::from_ints(100, 200))],
             reflecting: false,
             echo_cast: false,
             reflect_debuff_amp_pct: 0,

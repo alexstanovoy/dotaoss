@@ -51,15 +51,7 @@ fn mirana_slot_index(world: &World, hero: Entity, id: AbilityId) -> u8 {
 }
 
 fn is_stunned(world: &World, unit: Entity) -> bool {
-    world.modifiers.get(unit).is_some_and(|m| {
-        m.active().any(|h| {
-            matches!(h.kind, ModifierKind::Stunned)
-                || matches!(
-                    h.kind,
-                    ModifierKind::StatMod { flags, .. } if flags.has(bota_core::ModFlags::STUNNED)
-                )
-        })
-    })
+    world.controlled(unit, bota_core::Control::Stun)
 }
 
 #[test]

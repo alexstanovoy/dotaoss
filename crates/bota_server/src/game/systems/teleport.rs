@@ -236,13 +236,14 @@ impl World {
 
     /// Relocates a stranded unit to a guaranteed valid point for its remaining terrain
     /// permissions, expanding deterministically past the tight scroll ring before falling back to
-    /// its team fountain.
+    /// its team fountain. Returns `None` if every candidate, including the fountain search, is
+    /// blocked.
     pub(crate) fn resolve_safe_landing_for(
         &self,
         unit: Entity,
         aim: Vec2,
         tree_walk: bool,
-    ) -> Vec2 {
+    ) -> Option<Vec2> {
         let body = self.landing_body(unit);
         let clear = |at: Vec2| {
             if tree_walk {
@@ -252,7 +253,7 @@ impl World {
             }
         };
         if let Some(at) = self.search_landing(aim, clear) {
-            return at;
+            return Some(at);
         }
         for step_ring in 3..=32 {
             let out = i64::from(rules::units(step_ring * 128).raw);
@@ -280,13 +281,13 @@ impl World {
                     },
                 });
                 if clear(spot) {
-                    return spot;
+                    return Some(spot);
                 }
             }
         }
         let side = self.team.get(unit).copied().unwrap_or(Team::Radiant);
         let home = bota_core::fountain_landing_aim(self.map, side);
-        self.search_landing(home, clear).unwrap_or(home)
+        self.search_landing(home, clear)
     }
 
     /// Resolve near the desired point in a bounded deterministic order.

@@ -213,14 +213,15 @@ fn slardar_slithereen_crush_damage_stun_slow_puddle_bkb_shard_and_talents() {
     );
     fx.world.refresh_stats();
     let hp_bkb = hp(&fx, fx.foe).to_int();
+    let ms_bkb = fx.world.stats.get(fx.foe).unwrap().move_speed;
     fx.cast(0, SLITHEREEN_CRUSH, Target::None);
     fx.step(12);
     assert!(
         hp(&fx, fx.foe).to_int() < hp_bkb,
         "Slithereen Crush Physical damage must hit BKB'd enemy"
     );
-    assert!(!fx.has_effect(fx.foe, EffectId::STUNNED));
-    assert!(!fx.has_effect(fx.foe, EffectId::SLITHEREEN_CRUSH_SLOW));
+    assert!(!fx.world.held(fx.foe));
+    assert_eq!(fx.world.stats.get(fx.foe).unwrap().move_speed, ms_bkb);
     assert!(
         fx.has_effect(fx.foe, EffectId::SLARDAR_AMPLIFY_DAMAGE),
         "Shard Slithereen Crush must apply Corrosive Haze through BKB"

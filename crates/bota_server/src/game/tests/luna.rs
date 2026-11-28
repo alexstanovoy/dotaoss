@@ -303,7 +303,7 @@ fn eclipse_requires_lucent_beam_temporary_night_hit_cap_scepter_and_l20_talent()
     // 1. Without Lucent Beam learned, Eclipse cannot be cast.
     set_luna_skills(&mut f, 18, 0, 0, 0, 3);
     let cast_order = Order::Cast {
-        slot: bota_proto::AbilitySlot(4),
+        slot: bota_proto::AbilitySlot(3),
         target: Target::None,
     };
     assert_eq!(
@@ -315,7 +315,7 @@ fn eclipse_requires_lucent_beam_temporary_night_hit_cap_scepter_and_l20_talent()
     set_luna_skills(&mut f, 18, 4, 0, 0, 2);
     f.set_level_and_skills(f.foe, 25, [0, 0, 0, 0]);
     let hp_before = f.hp(f.foe);
-    f.cast(0, 4, Target::None);
+    f.cast(0, 3, Target::None);
     f.step(20); // past 0.5s cast point
     assert!(
         f.world.time_of_day().night,
@@ -360,7 +360,7 @@ fn eclipse_requires_lucent_beam_temporary_night_hit_cap_scepter_and_l20_talent()
     let far_creep2 = spawn_creep(&mut f.world, Team::Dire, far_spot + Vec2::from_ints(50, 0));
     f.world.abilities.get_mut(f.hero).unwrap().slots[4].cooldown = 0;
     f.world.mana.get_mut(f.hero).unwrap().mana = f.world.stats.get(f.hero).unwrap().max_mana;
-    f.cast(0, 4, Target::Pos(far_spot));
+    f.cast(0, 3, Target::Pos(far_spot));
     f.step(18); // cast finishes + first beam fires
     // Kill Luna mid-Eclipse; ground-targeted Scepter Eclipse must keep firing at far_spot!
     f.world
@@ -389,7 +389,7 @@ fn eclipse_requires_lucent_beam_temporary_night_hit_cap_scepter_and_l20_talent()
             Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
         );
     }
-    f2.cast(0, 4, Target::Unit(wire_id(ally)));
+    f2.cast(0, 3, Target::Unit(wire_id(ally)));
     f2.step(25);
     assert!(
         f2.has_effect(ally, EffectId::ECLIPSE),

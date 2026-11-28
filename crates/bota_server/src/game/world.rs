@@ -1924,7 +1924,7 @@ impl World {
                 let Some(side) = bota_core::side_index(team) else {
                     continue;
                 };
-                if self.shows(team, unit) {
+                if self.shows(team, unit) && !self.mischief_disguises(Some(team), unit) {
                     let seat = &mut self.seats[index];
                     seat.sighted[side] = crate::game::Sighting {
                         level: seat.level,

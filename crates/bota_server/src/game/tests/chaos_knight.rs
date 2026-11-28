@@ -156,14 +156,14 @@ fn chaos_knight_chaos_bolt_inverse_scaling_bkb_linkens_shard_and_talents() {
         "7.42 Chaos Bolt Magical damage must hit BKB'd target"
     );
     assert!(
-        !fx.has_effect(foe, EffectId::STUNNED),
-        "Chaos Bolt stun must not pierce BKB"
+        !fx.world.held(foe),
+        "Chaos Bolt stun must be suppressed while BKB is active"
     );
 
     // Linken's Sphere blocks Chaos Bolt on impact.
     fx.world
         .remove_modifiers_where(foe, crate::game::RemovalReason::Expired, |h| {
-            h.kind == ModifierKind::SpellImmunity
+            h.kind == ModifierKind::SpellImmunity || h.kind.effect_id() == EffectId::STUNNED
         });
     give_item(&mut fx.world, foe, SlotId(1), ItemId::LINKENS_SPHERE);
     fx.world.set_order(hero, crate::game::UnitOrder::Stand);

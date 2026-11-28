@@ -616,7 +616,7 @@ fn relocate_transports_tethered_allied_non_hero_units_and_refuses_duelists() {
     fx.step(3);
     fx.cast_hero_projected(AbilityId::WISP_RELOCATE, Target::Pos(dest));
     fx.step(5);
-    fx.cast(3, 4, Target::Unit(wire_id(ally)));
+    fx.cast(3, 3, Target::Unit(wire_id(ally)));
     fx.step(35);
 
     assert!(fx.world.in_duel(ally), "ally must remain locked in Duel");

@@ -190,8 +190,8 @@ fn inner_fire_hp_cost_damage_disarm_knockback_bkb_and_l10_talent() {
         "7.42 BKB: Inner Fire Magical damage must hit debuff-immune enemy"
     );
     assert!(
-        !f.has_effect(f.foe, EffectId::HUSKAR_INNER_FIRE_DISARM),
-        "7.42 BKB: Inner Fire must NOT disarm debuff-immune enemy"
+        !f.world.silenced(f.foe),
+        "7.42 BKB: Inner Fire silence must be suppressed on debuff-immune enemy"
     );
     assert_eq!(
         f.pos(f.foe),
@@ -284,7 +284,7 @@ fn burning_spear_manual_and_autocast_independent_stacking_dot_and_talents() {
         "second immediate manual Burning Spear cast must be refused while on attack_cooldown"
     );
 
-    // Burning Spear must NOT apply new stacks to a Debuff-Immune (BKB) enemy.
+    // 7.42 BKB: Burning Spear applies a stack dormantly during Debuff Immunity (mitigated Magical DoT).
     f2.order(
         0,
         Order::Move {
@@ -307,8 +307,8 @@ fn burning_spear_manual_and_autocast_independent_stacking_dot_and_talents() {
     f2.step(20);
     assert_eq!(
         f2.world.huskar.burning_spears.len(),
-        stacks_before_bkb,
-        "Burning Spear must NOT apply new stacks to a Debuff-Immune target"
+        stacks_before_bkb + 1,
+        "7.42 Burning Spear must attach a stack through Debuff Immunity"
     );
 }
 

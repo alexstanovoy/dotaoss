@@ -1083,6 +1083,7 @@ impl World {
         {
             self.note_hurt_by(modifier.source, on);
         }
+        self.record_mark_sight(on, &modifier);
         let mut changes = super::restoration::Changes::of(self.modifiers.get(on));
         changes.note(modifier.kind);
         let displaced = self

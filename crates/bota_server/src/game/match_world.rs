@@ -528,9 +528,7 @@ impl World {
         self.cancel_action(unit);
         self.break_swing_off(unit, order);
         self.handling.remove(unit);
-        if let Some(orders) = self.orders.get_mut(unit) {
-            orders.pending = None;
-        }
+        self.order_cast_off(unit);
         if let Some(errand) = self.errand.get_mut(unit) {
             *errand = crate::game::Errand::None;
         }
@@ -1080,7 +1078,10 @@ impl World {
         if held.id == bota_proto::AbilityId::SONG_OF_THE_SIREN_CANCEL {
             return Err(RejectReason::CannotLearn);
         }
-        if bota_core::ability_def(held.id).is_none_or(|def| def.hidden) {
+        let explicit = book
+            .explicit_hud()
+            .is_some_and(|hud| hud.contains(&Some(slot.0)));
+        if bota_core::ability_def(held.id).is_none_or(|def| def.hidden && !explicit) {
             return Err(RejectReason::EmptySlot);
         }
         let level = self.level.get(unit).map_or(1, |level| level.0);

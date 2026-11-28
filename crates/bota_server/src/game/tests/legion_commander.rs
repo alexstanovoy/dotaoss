@@ -101,18 +101,17 @@ fn overwhelming_odds_scaling_bkb_damage_post_mr_shard_barrier_and_talents() {
     );
     f.world.refresh_stats();
     let hp_bkb = f.hp(f.foe);
+    let ms_bkb = stats_of(&f.world, f.foe).move_speed;
     f.cast(0, 0, Target::None);
     f.step(12);
     assert!(
         f.hp(f.foe) < hp_bkb,
         "7.42 Overwhelming Odds magical damage must hit BKB'd enemy"
     );
-    assert!(
-        !f.world.modifiers.get(f.foe).is_some_and(|m| {
-            m.active()
-                .any(|h| h.kind.effect_id() == EffectId::OVERWHELMING_ODDS_SLOW)
-        }),
-        "Overwhelming Odds slow must NOT apply to Debuff-Immune enemy"
+    assert_eq!(
+        stats_of(&f.world, f.foe).move_speed,
+        ms_bkb,
+        "Overwhelming Odds slow must be suppressed on Debuff-Immune enemy"
     );
 
     // Shard grants +100 radius (700u) and 50% of POST-MR hero damage as All-damage barrier,
@@ -312,7 +311,7 @@ fn duel_taunt_overwhelming_odds_l25_flat_cd_sr_sync_and_linkens() {
 
     // Linken's Sphere blocks Duel at cast.
     give_spell_block(&mut f.world, f.foe);
-    f.cast(0, 4, Target::Unit(wire_id(f.foe)));
+    f.cast(0, 3, Target::Unit(wire_id(f.foe)));
     f.step(12);
     assert!(!f.world.in_duel(f.hero), "SpellBlock must absorb Duel");
 
@@ -324,7 +323,7 @@ fn duel_taunt_overwhelming_odds_l25_flat_cd_sr_sync_and_linkens() {
         Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(300)),
     );
     f.world.refresh_stats();
-    f.cast(0, 4, Target::Unit(wire_id(f.foe)));
+    f.cast(0, 3, Target::Unit(wire_id(f.foe)));
     f.step(12);
     assert!(f.world.in_duel(f.hero) && f.world.in_duel(f.foe));
     assert!(f.world.taunted(f.hero) && f.world.taunted(f.foe));
@@ -383,7 +382,7 @@ fn duel_taunt_overwhelming_odds_l25_flat_cd_sr_sync_and_linkens() {
     let foe2 = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (150, 0));
     f.world.abilities.get_mut(f.hero).unwrap().slots[4].cooldown = 0;
     f.world.mana.get_mut(f.hero).unwrap().mana = stats_of(&f.world, f.hero).max_mana;
-    f.cast(0, 4, Target::Unit(wire_id(foe2)));
+    f.cast(0, 3, Target::Unit(wire_id(foe2)));
     f.step(12);
     assert!(f.world.in_duel(f.hero) && f.world.in_duel(foe2));
     // Simulate foe2's Duel expiring early via Status Resistance.
@@ -480,7 +479,7 @@ fn duel_ticks_left(world: &World, unit: Entity) -> u32 {
 /// Casts a rank-one Duel (4 s) on the fixture's foe.
 fn cast_rank_one_duel(f: &mut HeroTestFixture) {
     set_lc_skills(f, 6, 0, 0, 0, 1);
-    f.cast(0, 4, Target::Unit(wire_id(f.foe)));
+    f.cast(0, 3, Target::Unit(wire_id(f.foe)));
     f.step(12);
     assert!(f.world.in_duel(f.hero) && f.world.in_duel(f.foe));
 }

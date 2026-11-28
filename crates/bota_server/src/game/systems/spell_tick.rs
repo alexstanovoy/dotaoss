@@ -211,7 +211,18 @@ impl World {
 
     fn tick_push(&mut self, on: Entity) {
         if self.is_supernova_passenger(on) || self.pangolier_has_hop(on) {
-            self.push.remove(on);
+            if let Some(push) = self.push.get(on).copied()
+                && self
+                    .item_wave_c
+                    .grapple_pulls
+                    .iter()
+                    .any(|pull| pull.owner == on)
+            {
+                let at = self.pos(on).unwrap_or(push.clear);
+                self.finish_grapple_pull(on, at, push);
+            } else {
+                self.push.remove(on);
+            }
             return;
         }
         let current = self.push.get(on).copied();
@@ -278,7 +289,7 @@ impl World {
         };
         let pull = self.item_wave_c.grapple_pulls[idx];
         let Some(to) = self.pos(pull.target) else {
-            self.clear_grapple_pull(on);
+            self.finish_grapple_pull(on, at, push);
             return true;
         };
         if !self.alive(pull.target)
@@ -286,13 +297,13 @@ impl World {
             || self.is_out_of_world(pull.target)
             || !at.within(to, bota_core::rules::units(pull.break_distance))
         {
-            self.clear_grapple_pull(on);
+            self.finish_grapple_pull(on, at, push);
             return true;
         }
         let step = per_tick(push.speed);
         let land = bota_core::rules::units(pull.land_distance);
         if at.within(to, land + step) {
-            self.clear_grapple_pull(on);
+            self.finish_grapple_pull(on, at, push);
             self.apply_grapple_arrival(on, pull);
             return true;
         }
@@ -304,6 +315,38 @@ impl World {
         self.push.insert(on, push);
         self.move_pushed_unit(on, next);
         true
+    }
+
+    fn finish_grapple_pull(&mut self, on: Entity, at: bota_proto::Vec2, push: crate::game::Push) {
+        self.clear_grapple_pull(on);
+        if !self.alive(on) {
+            return;
+        }
+        let fallback = self.landing_clear(on, push.clear).then_some(push.clear);
+        if self.landing_deferred(on) {
+            self.record_pending_landing(on, self.pathing_capabilities(on), 0, fallback);
+            return;
+        }
+        if self.pathing_flight(on) {
+            self.forget_walk(on);
+            return;
+        }
+        let tree_walk = self.stats.get(on).is_some_and(|stats| stats.tree_walking);
+        let clear = if tree_walk {
+            self.tree_walk_landing_clear(on, at)
+        } else {
+            self.landing_clear(on, at)
+        };
+        if clear {
+            self.forget_walk(on);
+            return;
+        }
+        if self
+            .land_forced_move_safe(on, at, tree_walk, fallback)
+            .is_none()
+        {
+            self.record_pending_landing(on, self.pathing_capabilities(on), 0, fallback);
+        }
     }
 
     fn clear_grapple_pull(&mut self, on: Entity) {

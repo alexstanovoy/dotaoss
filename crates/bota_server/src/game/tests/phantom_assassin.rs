@@ -111,12 +111,13 @@ fn phantom_assassin_stifling_dagger_slow_instant_attack_evasion_bkb_linkens_and_
     );
     fx.world.refresh_stats();
     let hp1 = fx.hp(fx.foe);
+    let ms_bkb = stats_of(&fx.world, fx.foe).move_speed;
     fx.cast(0, DAGGER, Target::Unit(wire_id(fx.foe)));
     fx.step(12);
     let cd = fx.world.abilities.get(fx.hero).unwrap().slots[usize::from(DAGGER)].cooldown;
     assert!(cd <= 105, "Stifling Dagger CD reduced to <= 105t, got {cd}");
     fx.step(10);
-    assert!(!fx.has_effect(fx.foe, EffectId::STIFLING_DAGGER_SLOW));
+    assert_eq!(stats_of(&fx.world, fx.foe).move_speed, ms_bkb);
     let dmg2 = (hp1 - fx.hp(fx.foe)).to_int();
     assert!(
         dmg2 > dmg1,

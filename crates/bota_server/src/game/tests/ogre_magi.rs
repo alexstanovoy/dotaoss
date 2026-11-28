@@ -150,7 +150,7 @@ fn ogre_magi_fireblast_unrefined_scepter_bkb_and_linkens() {
     ));
     fx.step(1);
     assert!(fx.hp(foe) < hp_bkb, "7.42 Fireblast damage must hit BKB");
-    assert!(!fx.has_effect(foe, EffectId::STUNNED));
+    assert!(!fx.world.held(foe));
 
     // Scepter Unrefined Fireblast costs 35% of current mana and deals 150 + 1.5*STR damage.
     fx.world
