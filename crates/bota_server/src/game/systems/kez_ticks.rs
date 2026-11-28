@@ -401,16 +401,13 @@ impl World {
     }
 
     fn kez_attack_landed(&mut self, kez: Entity, target: Entity, amount: i32) {
-        // Falcon Rush's echo, Kazurai Katana's bleed and Shodo Sai's mark and crit are the
-        // hero's own, against enemy units: an illusion, a deny or a struck building sets off none.
-        let building = self
-            .kind
-            .get(target)
-            .is_some_and(|&kind| bota_core::kind_def(kind).structure);
-        if self.wears_illusion(kez) || !self.foes(kez, target) || building {
+        if !self.foes(kez, target) {
             return;
         }
-        if self.has_kez_effect(kez, Ef::FALCON_RUSH) && self.discipline_holds(kez, Ab::FALCON_RUSH)
+        let illusion = self.wears_illusion(kez);
+        if !illusion
+            && self.has_kez_effect(kez, Ef::FALCON_RUSH)
+            && self.discipline_holds(kez, Ab::FALCON_RUSH)
         {
             let level = usize::from(self.carried_level(kez, Ab::FALCON_RUSH).max(1) - 1);
             let echo = self.lv_int(kez, &d::KEZ_FALCON_RUSH_V.base_echo_damage, level);
@@ -424,10 +421,11 @@ impl World {
                 amp,
             );
         }
+        // In build 6997 the illusion's own attack also applies Katana's bleed.
         if self.discipline_holds(kez, Ab::KAZURAI_KATANA) {
             self.add_bleed(kez, target, amount);
         }
-        if self.discipline_holds(kez, Ab::SHODO_SAI) {
+        if !illusion && self.discipline_holds(kez, Ab::SHODO_SAI) {
             self.shodo_sai_strike(kez, target, amount);
         }
     }

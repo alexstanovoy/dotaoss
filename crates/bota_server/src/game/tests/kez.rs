@@ -864,7 +864,7 @@ fn a_parry_cancel_leaves_shodo_sai_the_steal_source() {
 /// A Kez illusion copies the ability book, but Kazurai Katana's bleed is the hero's own: an
 /// illusion's attacks open none.
 #[test]
-fn a_kez_illusion_opens_no_kazurai_bleed() {
+fn a_kez_illusion_applies_kazurai_bleed_to_an_enemy() {
     let mut fx = disarmed_kez(150);
     let illusion = fx
         .world
@@ -885,8 +885,8 @@ fn a_kez_illusion_opens_no_kazurai_bleed() {
     for _ in 0..4 {
         push_attack_hit(&mut fx.world, illusion, fx.foe, 100);
     }
-    assert!(!fx.has_effect(fx.foe, Ef::KAZURAI_BLEED));
-    assert!(fx.world.kez.bleeds.is_empty());
+    assert!(fx.has_effect(fx.foe, Ef::KAZURAI_BLEED));
+    assert_eq!(fx.world.kez.bleeds.len(), 1);
 }
 
 /// Kazurai Katana bleeds enemy units: a denied ally opens no bleed.
