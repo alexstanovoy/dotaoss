@@ -536,7 +536,7 @@ impl World {
                 {
                     return !at.within(spot, rules::units(reach) + self.hulls(entity, on));
                 }
-                return !self.within_reach(entity, on, rules::units(reach));
+                return true;
             }
             return !self.within_reach(entity, on, rules::units(reach));
         }
@@ -651,7 +651,7 @@ impl World {
     /// Triggers side-aware disjoint for any living entity that just entered invisibility or
     /// True Sight immunity since the previous check.
     pub(crate) fn disjoint_newly_hidden(&mut self) {
-        let prev = std::mem::take(&mut self.sight_scratch.hidden_entities);
+        let prev = std::mem::take(&mut self.item_wave_c.hidden_entities);
         let mut now = Vec::with_capacity(prev.len());
         let mut entered = Vec::new();
         for entity in self.entities.iter() {
@@ -667,7 +667,7 @@ impl World {
                 }
             }
         }
-        self.sight_scratch.hidden_entities = now;
+        self.item_wave_c.hidden_entities = now;
         for entity in entered {
             self.disjoint_undetected(entity);
         }
@@ -680,7 +680,7 @@ impl World {
             .get(entity)
             .is_none_or(|s| !s.hides && !s.true_sight_immune)
         {
-            self.sight_scratch.hidden_entities.retain(|&e| e != entity);
+            self.item_wave_c.hidden_entities.retain(|&e| e != entity);
         }
     }
 
@@ -1470,17 +1470,10 @@ impl World {
                 .stats
                 .get(on)
                 .is_some_and(|s| s.hides || s.true_sight_immune);
-            if hidden {
+            if hidden || !self.cast_out_of_reach(entity) {
                 self.order_cast_off(entity);
-                return false;
             }
-            if self.cast_out_of_reach(entity) {
-                return false;
-            }
-            if !self.allows_fog_cast_windup(entity, pending) {
-                self.order_cast_off(entity);
-                return false;
-            }
+            return false;
         }
         true
     }

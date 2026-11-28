@@ -525,6 +525,91 @@ fn astral_banish_preserves_gem_sight_and_radiance_aura() {
     ));
     od.step(35);
     assert!(od.world.is_out_of_world(od_hero));
+    assert!(!od.world.action_allows_teleport(od_hero));
     assert!(od.world.can_see(bota_proto::Team::Radiant, od.foe));
     assert!(od.hp(od.foe) < foe_hp);
+}
+
+#[test]
+fn grappling_claw_tree_rejection_spends_nothing() {
+    use crate::game::{PushKind, PushPhase};
+
+    let mut fx = HeroTestFixture::new(HeroId::KEZ, 600);
+    fx.set_level_and_skills(fx.hero, 7, [1, 4, 4, 1]);
+    let tree_pos = fx.mid + Vec2::from_ints(0, 350);
+    fx.world.trees.plant(tree_pos, fx.world.tick + 600);
+    fx.world.lay_passability();
+    fx.step(1);
+    let arc = PushPhase::Arc {
+        from: fx.pos(fx.hero),
+        started: fx.world.tick,
+        duration: 20,
+        height: 250,
+        tree_radius: 0,
+        landing: None,
+    };
+    let high = test_push(
+        fx.foe,
+        fx.pos(fx.hero),
+        Inflictor::Ability(AbilityId::MARCI_DISPOSE),
+        PushKind::Carry,
+        arc,
+        300,
+    );
+    assert!(fx.world.start_forced_motion(fx.hero, high));
+    let mana_before = fx.world.mana.get(fx.hero).expect("mana").mana;
+    let slot = fx.projected_slot(AbilityId::GRAPPLING_CLAW);
+    assert!(
+        !fx.world.begin_ability(fx.hero, slot, Target::Pos(tree_pos)),
+        "tree Grappling Claw rejected by higher-priority motion must return false"
+    );
+    assert_eq!(fx.world.mana.get(fx.hero).expect("mana").mana, mana_before);
+    assert_eq!(
+        fx.world.abilities.get(fx.hero).expect("book").slots[1].cooldown,
+        0
+    );
+}
+
+#[test]
+fn grappling_claw_unit_pull_is_arbitrated_and_cancels_on_banish() {
+    use crate::game::{PushKind, PushPhase};
+
+    let mut fx = HeroTestFixture::new(HeroId::KEZ, 600);
+    fx.set_level_and_skills(fx.hero, 7, [1, 4, 4, 1]);
+    fx.step(1);
+    let slot = fx.projected_slot(AbilityId::GRAPPLING_CLAW);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, slot, Target::Unit(wire_id(fx.foe)))
+    );
+    assert!(!fx.world.kez.grapples.is_empty() && fx.world.push.contains(fx.hero));
+    let force = test_push(
+        fx.foe,
+        fx.pos(fx.hero),
+        Inflictor::Item(ItemId::FORCE_STAFF),
+        PushKind::Displace,
+        PushPhase::Ground,
+        -600,
+    );
+    assert!(fx.world.start_forced_motion(fx.hero, force));
+    assert!(
+        fx.world.kez.grapples.is_empty(),
+        "Force Staff arbitration must cancel active unit Grappling Claw pull"
+    );
+
+    fx.world.push.remove(fx.hero);
+    fx.world.abilities.get_mut(fx.hero).expect("book").slots[1].cooldown = 0;
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, slot, Target::Unit(wire_id(fx.foe)))
+    );
+    fx.world.put_modifier(
+        fx.foe,
+        Modifier::new(ModifierKind::MantaPhase, Some(fx.foe), None, Some(20)),
+    );
+    fx.step(2);
+    assert!(
+        fx.world.kez.grapples.is_empty() && !fx.world.push.contains(fx.hero),
+        "banishing Grappling Claw target must cancel the pull immediately"
+    );
 }

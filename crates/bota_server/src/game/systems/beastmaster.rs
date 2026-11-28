@@ -379,7 +379,7 @@ impl World {
             AbilityId::PRIMAL_ROAR,
             Some(stun_ticks),
         );
-        let mut primary_hit = Hit::spell(
+        let primary_hit = Hit::spell(
             Some(caster),
             Some(Inflictor::Ability(AbilityId::PRIMAL_ROAR)),
             uc.target,
@@ -387,7 +387,6 @@ impl World {
             DamageKind::Magical,
             amp_bp,
         );
-        primary_hit.pierces_immunity = true;
         self.hits.push_back(primary_hit);
 
         self.primal_roar_push_secondaries(caster, level, uc, amp_bp);

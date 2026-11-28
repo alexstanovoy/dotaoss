@@ -358,7 +358,6 @@ impl World {
             bota_core::clamp_to_map(bota_core::move_towards(tree_at, from, land_dist))
         };
         let speed = Fixed::from_int(self.lv_int(caster, &data.grapple_speed, level).max(1));
-        self.kez.grapples.retain(|held| held.owner != caster);
         let push = crate::game::Push {
             source: caster,
             inflictor: bota_proto::Inflictor::Ability(Ab::GRAPPLING_CLAW),
@@ -370,8 +369,7 @@ impl World {
             kind: crate::game::PushKind::Carry,
             phase: crate::game::PushPhase::Ground,
         };
-        let _ = self.start_forced_motion(caster, push);
-        true
+        self.start_forced_motion(caster, push)
     }
 
     /// Grappling Claw: Kez flies to an enemy or tree; on an enemy he slows and attacks on arrival.
@@ -389,6 +387,22 @@ impl World {
         else {
             return false;
         };
+        let data = &d::KEZ_GRAPPLING_CLAW_V;
+        let speed = Fixed::from_int(self.lv_int(caster, &data.grapple_speed, level).max(1));
+        let push = crate::game::Push {
+            source: caster,
+            inflictor: bota_proto::Inflictor::Ability(Ab::GRAPPLING_CLAW),
+            team: uc.side,
+            aim: uc.to,
+            speed,
+            clear: uc.from,
+            effect: None,
+            kind: crate::game::PushKind::Carry,
+            phase: crate::game::PushPhase::Ground,
+        };
+        if !self.can_start_forced_motion(caster, &push) {
+            return false;
+        }
         if !self.resolve_unit_spell_target(
             caster,
             uc.target,
@@ -397,21 +411,35 @@ impl World {
         ) {
             return true;
         }
-        let data = &d::KEZ_GRAPPLING_CLAW_V;
-        let grapple = Grapple {
+        if !self.start_forced_motion(caster, push) {
+            return false;
+        }
+        let pull = crate::game::systems::item_wave_c::GrapplePull {
             owner: caster,
             target: uc.target,
-            speed_per_tick: Self::invoker_step(self.lv_int(caster, &data.grapple_speed, level)),
             land_distance: self.lv_int(caster, &data.land_distance, level),
             break_distance: self.lv_int(caster, &data.max_distance_break, level),
             slow_pct: self.lv_int(caster, &data.katana_ms_slow_pct, level),
             slow_ticks: self.lv_ticks(caster, &data.debuff_duration, level),
         };
-        self.kez.grapples.retain(|held| held.owner != caster);
+        if self.item_wave_c.grapple_pulls.len() >= MAX_GRAPPLES {
+            self.item_wave_c.grapple_pulls.remove(0);
+        }
+        self.item_wave_c.grapple_pulls.push(pull);
+        // Passive mirror record so inspection queries see the active pull without dual movement.
+        let mirror = Grapple {
+            owner: caster,
+            target: uc.target,
+            speed_per_tick: Fixed::ZERO,
+            land_distance: -1,
+            break_distance: pull.break_distance,
+            slow_pct: pull.slow_pct,
+            slow_ticks: pull.slow_ticks,
+        };
         if self.kez.grapples.len() >= MAX_GRAPPLES {
             self.kez.grapples.remove(0);
         }
-        self.kez.grapples.push(grapple);
+        self.kez.grapples.push(mirror);
         true
     }
 

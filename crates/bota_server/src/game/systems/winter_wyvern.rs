@@ -126,7 +126,7 @@ impl World {
             .arctic_burn_hits
             .retain(|&(c, _)| c != caster);
         self.ensure_stats(caster);
-        if self.has_free_pathing(caster) {
+        if self.pathing_flight(caster) {
             return;
         }
         let r = self.lv_aoe(
@@ -134,7 +134,6 @@ impl World {
             &WINTER_WYVERN_ARCTIC_BURN_V.tree_destruction_radius,
             0,
         );
-        self.sight_scratch.free_pathing.retain(|&e| e != caster);
         self.settle_free_pathing_end(caster, Some(r));
     }
 

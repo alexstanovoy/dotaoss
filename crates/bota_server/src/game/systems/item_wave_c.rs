@@ -69,6 +69,35 @@ fn is_smoke(held: &Modifier) -> bool {
     matches!(held.kind, ModifierKind::SmokeOfDeceit { .. })
 }
 
+/// Recorded visibility mark ownership surviving source entity despawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MarkSightRecord {
+    pub target: Entity,
+    pub effect: EffectId,
+    pub source: Entity,
+    pub side: Team,
+    pub full_track_vision: bool,
+}
+
+/// Per-entity pathing capability and deferred landing state (covered by world fingerprint).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PathingCapState {
+    pub entity: Entity,
+    pub caps: u8,
+    pub tree_radius: i32,
+}
+
+/// Active unit-targeted Grappling Claw pull metadata owned by `Push` arbitration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct GrapplePull {
+    pub owner: Entity,
+    pub target: Entity,
+    pub land_distance: i32,
+    pub break_distance: i32,
+    pub slow_pct: i32,
+    pub slow_ticks: u32,
+}
+
 /// World-level state for Item Wave C mechanics.
 /// Empty by default, contributing zero bytes to the world fingerprint when unused.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -81,6 +110,14 @@ pub struct ItemWaveCState {
     pub echo_cooldowns: Vec<(Entity, u32)>,
     /// Per-entity passive Phylactery / Caduceus cooldowns: `(entity, enemy_cd, ally_cd)`.
     pub spell_proc_cooldowns: Vec<(Entity, u32, u32)>,
+    /// Sorted list of living entities hidden/invis at the previous disjoint check.
+    pub(crate) hidden_entities: Vec<Entity>,
+    /// Sorted per-entity flight/tree-walk capability and pending landing state.
+    pub(crate) pathing_caps: Vec<PathingCapState>,
+    /// Recorded mark-sight source attribution surviving source despawn.
+    pub(crate) mark_sights: Vec<MarkSightRecord>,
+    /// Unit-targeted Grappling Claw pulls owned by forced-motion `Push`.
+    pub(crate) grapple_pulls: Vec<GrapplePull>,
     /// Re-entrancy guard preventing Lotus Orb infinite reflection loops.
     pub reflecting: bool,
     /// True only while an Echo Shell or Counterspell ability copy runs.
@@ -110,6 +147,7 @@ impl StateHash for ItemWaveCState {
             fnv.u8(0x6D);
             self.gem_scans.state_hash(fnv);
         }
+        self.hash_transition_state(fnv);
         if self.dust_zones.is_empty()
             && self.smoke_spreads.is_empty()
             && self.echo_cooldowns.is_empty()
@@ -159,6 +197,50 @@ impl StateHash for ItemWaveCState {
     }
 }
 
+impl ItemWaveCState {
+    fn hash_transition_state(&self, fnv: &mut Fnv) {
+        if !self.hidden_entities.is_empty() {
+            fnv.u8(0x6F);
+            fnv.u32(self.hidden_entities.len() as u32);
+            for &entity in &self.hidden_entities {
+                entity.state_hash(fnv);
+            }
+        }
+        if !self.pathing_caps.is_empty() {
+            fnv.u8(0x70);
+            fnv.u32(self.pathing_caps.len() as u32);
+            for state in &self.pathing_caps {
+                state.entity.state_hash(fnv);
+                fnv.u8(state.caps);
+                fnv.i32(state.tree_radius);
+            }
+        }
+        if !self.mark_sights.is_empty() {
+            fnv.u8(0x71);
+            fnv.u32(self.mark_sights.len() as u32);
+            for rec in &self.mark_sights {
+                rec.target.state_hash(fnv);
+                rec.effect.0.state_hash(fnv);
+                rec.source.state_hash(fnv);
+                fnv.team(rec.side);
+                fnv.u8(u8::from(rec.full_track_vision));
+            }
+        }
+        if !self.grapple_pulls.is_empty() {
+            fnv.u8(0x72);
+            fnv.u32(self.grapple_pulls.len() as u32);
+            for pull in &self.grapple_pulls {
+                pull.owner.state_hash(fnv);
+                pull.target.state_hash(fnv);
+                fnv.i32(pull.land_distance);
+                fnv.i32(pull.break_distance);
+                fnv.i32(pull.slow_pct);
+                fnv.u32(pull.slow_ticks);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 impl crate::engine::Specimen for ItemWaveCState {
     fn low() -> Self {
@@ -193,6 +275,27 @@ impl crate::engine::Specimen for ItemWaveCState {
             gem_scans: vec![(crate::engine::Specimen::high(), SlotId(1))],
             echo_cooldowns: vec![(crate::engine::Specimen::high(), 150)],
             spell_proc_cooldowns: vec![(crate::engine::Specimen::high(), 240, 120)],
+            hidden_entities: vec![crate::engine::Specimen::high()],
+            pathing_caps: vec![PathingCapState {
+                entity: crate::engine::Specimen::high(),
+                caps: 1,
+                tree_radius: 200,
+            }],
+            mark_sights: vec![MarkSightRecord {
+                target: crate::engine::Specimen::high(),
+                effect: EffectId::BOUNTY_HUNTER_TRACK,
+                source: crate::engine::Specimen::high(),
+                side: Team::Radiant,
+                full_track_vision: true,
+            }],
+            grapple_pulls: vec![GrapplePull {
+                owner: crate::engine::Specimen::high(),
+                target: crate::engine::Specimen::high(),
+                land_distance: 75,
+                break_distance: 2000,
+                slow_pct: 70,
+                slow_ticks: 21,
+            }],
             reflecting: false,
             echo_cast: false,
             reflect_debuff_amp_pct: 0,

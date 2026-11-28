@@ -221,3 +221,91 @@ fn item_use_after_attack_launch_does_not_roll_back_projectile() {
         "Order::Use after AttackLaunched must not cancel the already-launched attack"
     );
 }
+
+fn fire_accurate_shot(
+    world: &mut World,
+    attacker: Entity,
+    low: Vec2,
+    high: Vec2,
+    target: Entity,
+) -> bool {
+    use crate::game::{MissileCx, missile_system};
+
+    world.hits.clear();
+    let missile = world.spawn();
+    world.transform.insert(
+        missile,
+        crate::game::Transform {
+            pos: high - Vec2::from_ints(1, 0),
+            facing: bota_proto::Angle::default(),
+        },
+    );
+    world.set_team(missile, Team::Radiant);
+    world.projectile.insert(
+        missile,
+        crate::game::Projectile {
+            proc: None,
+            speed: bota_proto::Fixed::from_int(3000),
+            source: Some(attacker),
+            inflictor: None,
+            model: Some(bota_proto::ProjectileModel::Hero(HeroId::SHADOW_FIEND)),
+            target,
+            damage: 50,
+            kind: bota_proto::DamageKind::Physical,
+            damage_amp_bp: bota_core::rules::NOMINAL_BP,
+            striker: Some(bota_core::Striker::of(bota_proto::UnitKind::Hero, true)),
+            pierces: true,
+            pierced: Vec::new(),
+            pierce_amp_bp: bota_core::rules::NOMINAL_BP,
+            effect: crate::game::HitEffect::None,
+            laid: crate::game::Laid::NONE,
+            riders: crate::game::Riders::NONE,
+            category: crate::game::Category::Plain,
+            no_lifesteal: false,
+            chaos_strike: false,
+            vendetta: None,
+            tidebringer: None,
+            launch_tier: world.ground.tier(low),
+            can_miss_uphill: true,
+        },
+    );
+    let mut orphans = Vec::new();
+    missile_system(MissileCx {
+        entities: &mut world.entities,
+        projectile: &mut world.projectile,
+        transform: &mut world.transform,
+        team: &mut world.team,
+        visibility: &mut world.visibility,
+        health: &world.health,
+        stats: &world.stats,
+        kind: &world.kind,
+        ground: &world.ground,
+        hits: &mut world.hits,
+        orphans: &mut orphans,
+        distortion_fields: &[],
+    });
+    world
+        .hits
+        .iter()
+        .find(|h| h.target == target)
+        .expect("hit")
+        .uphill
+}
+
+#[test]
+fn accurate_ranged_shot_preserves_uphill_flag_against_buildings_only() {
+    let mut world = World::new();
+    let (low, _level, high) = super::support::nearby_elevations(&world.ground);
+    let attacker = seated_hero(&mut world, low, HeroId::SHADOW_FIEND);
+    let tower = world.spawn_unit(&bota_core::TOWERS[0], Team::Dire, high);
+    let hero_foe = world.spawn_hero(Team::Dire, high, bota_proto::SlotId(1), HeroId::PUDGE);
+    world.settle();
+    assert!(
+        fire_accurate_shot(&mut world, attacker, low, high, tower),
+        "accurate shot on uphill building keeps uphill=true"
+    );
+    assert!(
+        !fire_accurate_shot(&mut world, attacker, low, high, hero_foe),
+        "accurate shot on uphill hero clears uphill"
+    );
+}

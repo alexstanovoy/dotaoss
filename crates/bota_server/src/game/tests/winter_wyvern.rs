@@ -490,3 +490,85 @@ fn overlapping_free_pathing_defers_tree_felling_until_all_sources_end() {
     );
     assert!(f.world.landing_clear(f.hero, f.pos(f.hero)));
 }
+
+#[test]
+fn losing_flight_while_tree_walking_relocates_off_impassable_cliff() {
+    use bota_core::{Dispel, ModFlags, StatDelta};
+
+    let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 1000);
+    f.world.clearance = crate::game::Clearance::of_map(f.world.map);
+    f.world.tree_clearance = f.world.clearance.terrain_only();
+    f.set_level_and_skills(f.hero, 1, [1, 0, 0, 0, 1]);
+    // Find a terrain-blocked cliff spot on the map where tree-walking alone cannot stand.
+    let cliff = (0..120)
+        .flat_map(|ix| (0..120).map(move |iy| Vec2::from_ints(2000 + ix * 128, 2000 + iy * 128)))
+        .find(|&p| !f.world.tree_clearance.stands_clear(p))
+        .expect("impassable terrain cell on map");
+    assert!(f.world.begin_ability(f.hero, AbilitySlot(0), Target::None));
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::NATURES_GUISE,
+                dispel: Dispel::No,
+                stackable: false,
+                delta: StatDelta::ZERO,
+                flags: ModFlags::TREE_WALKING,
+            },
+            Some(f.hero),
+            None,
+            Some(600),
+        ),
+    );
+    f.world.transform.get_mut(f.hero).expect("pos").pos = cliff;
+    f.world.refresh_stats();
+    f.step(1);
+
+    // Expire Arctic Burn flight while retaining TREE_WALKING -> must relocate off cliff!
+    f.world
+        .remove_modifiers_where(f.hero, RemovalReason::Expired, |m| {
+            m.kind.effect_id() == EffectId::ARCTIC_BURN_FLIGHT
+        });
+    f.step(1);
+    assert!(stats_of(&f.world, f.hero).tree_walking);
+    assert!(!stats_of(&f.world, f.hero).flies);
+    assert!(
+        f.world.tree_walk_landing_clear(f.hero, f.pos(f.hero)),
+        "losing flight while retaining tree-walking must relocate off impassable cliff"
+    );
+}
+
+#[test]
+fn losing_flight_during_banish_defers_and_settles_when_banish_ends() {
+    let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 1000);
+    f.set_level_and_skills(f.hero, 1, [1, 0, 0, 0, 1]);
+    assert!(f.world.begin_ability(f.hero, AbilitySlot(0), Target::None));
+    let pos = f.pos(f.hero);
+    f.world.trees.plant(pos, f.world.tick + 600);
+    f.world.lay_passability();
+    f.step(1);
+
+    // Banish for 12 ticks, end flight while banished: tree stays until banish finishes.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::MantaPhase, Some(f.hero), None, Some(12)),
+    );
+    f.world.refresh_stats();
+    f.world
+        .remove_modifiers_where(f.hero, RemovalReason::Expired, |m| {
+            m.kind.effect_id() == EffectId::ARCTIC_BURN_FLIGHT
+        });
+    f.step(3);
+    assert!(f.world.is_out_of_world(f.hero));
+    assert!(
+        !f.world.trees.planted().is_empty(),
+        "landing settlement must defer while banished"
+    );
+    f.step(12);
+    assert!(!f.world.is_out_of_world(f.hero));
+    assert!(
+        f.world.trees.planted().is_empty(),
+        "deferred landing must fell overlapping tree as soon as banish ends"
+    );
+    assert!(f.world.landing_clear(f.hero, f.pos(f.hero)));
+}

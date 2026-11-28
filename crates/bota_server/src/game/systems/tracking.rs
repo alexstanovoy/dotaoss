@@ -174,12 +174,9 @@ impl World {
         self.recycle_entity_snapshot(entities);
     }
 
-    /// Disjoints all in-flight disjointable [`TrackingProjectile`]s targeting `unit`.
+    /// Disjoints all incoming disjointable projectiles targeting `unit`.
     pub(crate) fn disjoint_tracking_projectiles(&mut self, unit: Entity) {
-        let dodged_spells = self.disjoint_tracking_projectiles_for(unit, false);
-        if dodged_spells > 0 {
-            self.on_disjoint_puckish(unit, 0, dodged_spells);
-        }
+        self.disjoint(unit);
     }
 
     /// Disjoints in-flight disjointable [`TrackingProjectile`]s targeting `unit`, returning the
@@ -558,12 +555,7 @@ impl World {
             }
             return;
         }
-        let victims = self.spell_hit_victims(
-            proj,
-            source_team,
-            aoe_radius,
-            pierces_bkb || damage_kind == bota_proto::DamageKind::Magical,
-        );
+        let victims = self.spell_hit_victims(proj, source_team, aoe_radius, pierces_bkb);
 
         for victim in victims {
             if damage > 0 {
@@ -617,7 +609,7 @@ impl World {
         proj: TrackingProjectile,
         source_team: Team,
         aoe_radius: i32,
-        eligible_through_immunity: bool,
+        pierces_bkb: bool,
     ) -> Vec<Entity> {
         if aoe_radius > 0 {
             let reach = self.widened_of(proj.owner, aoe_radius);
@@ -628,13 +620,13 @@ impl World {
                         .hull
                         .get(other)
                         .map_or(bota_proto::Fixed::ZERO, |h| h.bound);
-                    self.valid_area_enemy(source_team, other, eligible_through_immunity)
+                    self.valid_spell_hit_enemy(source_team, other, pierces_bkb)
                         && self
                             .pos(other)
                             .is_some_and(|pos| pos.within(proj.last_pos, reach + hull))
                 })
                 .collect()
-        } else if self.valid_area_enemy(source_team, proj.target, eligible_through_immunity) {
+        } else if self.valid_spell_hit_enemy(source_team, proj.target, pierces_bkb) {
             vec![proj.target]
         } else {
             Vec::new()

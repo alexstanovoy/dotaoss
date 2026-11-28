@@ -134,7 +134,10 @@ impl Push {
             }
             Inflictor::Item(ItemId::FORCE_STAFF | ItemId::HURRICANE_PIKE | ItemId::CADUCEUS)
             | Inflictor::Ability(
-                AbilityId::CATCHY_LICK | AbilityId::CONCUSSIVE_GRENADE | AbilityId::ESCAPE_ACT,
+                AbilityId::CATCHY_LICK
+                | AbilityId::CONCUSSIVE_GRENADE
+                | AbilityId::ESCAPE_ACT
+                | AbilityId::GRAPPLING_CLAW,
             ) => MotionPriority::Medium,
             _ => match self.phase {
                 PushPhase::Grip { .. } | PushPhase::ReboundDash { .. } => MotionPriority::Medium,

@@ -1393,3 +1393,61 @@ fn kez_grappling_claw_pulls_to_tree_and_shard_katana_lifesteals_only_on_impale()
         fx.hp(fx.hero) - hp_before_impale
     );
 }
+
+#[test]
+fn flaming_lasso_primal_roar_and_nether_strike_emit_non_piercing_magical_hits() {
+    let cases = [
+        (HeroId::BATRIDER, AbilityId::FLAMING_LASSO, [0, 0, 0, 0, 3]),
+        (HeroId::BEASTMASTER, AbilityId::PRIMAL_ROAR, [0, 0, 0, 0, 3]),
+        (
+            HeroId::SPIRIT_BREAKER,
+            AbilityId::NETHER_STRIKE,
+            [0, 0, 0, 0, 3],
+        ),
+    ];
+    for (hero_id, ability, skills) in cases {
+        let mut fx = HeroTestFixture::new(hero_id, 200);
+        fx.set_level_and_skills(fx.hero, 18, skills);
+        if hero_id == HeroId::SPIRIT_BREAKER {
+            fx.set_level_and_skills(fx.hero, 18, [0, 0, 4, 0, 1, 3]);
+        }
+        fx.world.put_modifier(
+            fx.foe,
+            Modifier::new(ModifierKind::SpellImmunity, Some(fx.foe), None, Some(300)),
+        );
+        fx.world.refresh_stats();
+        let slot = fx.projected_slot(ability);
+        assert!(
+            fx.world
+                .begin_ability(fx.hero, slot, Target::Unit(wire_id(fx.foe)))
+        );
+        if ability == AbilityId::FLAMING_LASSO {
+            // Advance until the first periodic lasso pulse queues a hit.
+            for _ in 0..40 {
+                if !fx.world.hits.is_empty() {
+                    break;
+                }
+                fx.world.tick += 1;
+                fx.world.tick_batrider();
+            }
+        }
+        let matching: Vec<_> = fx
+            .world
+            .hits
+            .iter()
+            .filter(|h| h.target == fx.foe && h.inflictor == Some(Inflictor::Ability(ability)))
+            .copied()
+            .collect();
+        assert!(!matching.is_empty(), "{ability:?} must queue a damage hit");
+        assert!(
+            matching
+                .iter()
+                .all(|h| h.kind == DamageKind::Magical && !h.pierces_immunity),
+            "{ability:?} Magical hit must respect Debuff Immunity MR (pierces_immunity=false)"
+        );
+        assert!(
+            fx.world.held(fx.foe),
+            "{ability:?} must still land its piercing disable on a BKB target"
+        );
+    }
+}

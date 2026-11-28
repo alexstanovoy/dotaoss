@@ -824,7 +824,7 @@ impl World {
         lasso.pulses_left -= 1;
         lasso.next_tick_in = lasso.tick_interval;
         for victim in [Some(lasso.primary), lasso.secondary].into_iter().flatten() {
-            self.push_piercing_spell_hit(
+            self.push_spell_hit(
                 Some(lasso.caster),
                 Ab::FLAMING_LASSO,
                 victim,

@@ -227,6 +227,68 @@ impl World {
         self.clearance.stands_clear(at) && self.field_placement_clear(body, at)
     }
 
+    /// Whether `unit` can stand at `at` while retaining tree-walking (ignoring trees, but still
+    /// rejecting cliffs, walls, structures, and kinetic barriers).
+    pub(crate) fn tree_walk_landing_clear(&self, unit: Entity, at: Vec2) -> bool {
+        let body = self.landing_body(unit);
+        self.tree_clearance.stands_clear(at) && self.field_placement_clear(body, at)
+    }
+
+    /// Relocates a stranded unit to a guaranteed valid point for its remaining terrain
+    /// permissions, expanding deterministically past the tight scroll ring before falling back to
+    /// its team fountain.
+    pub(crate) fn resolve_safe_landing_for(
+        &self,
+        unit: Entity,
+        aim: Vec2,
+        tree_walk: bool,
+    ) -> Vec2 {
+        let body = self.landing_body(unit);
+        let clear = |at: Vec2| {
+            if tree_walk {
+                self.tree_clearance.stands_clear(at) && self.field_placement_clear(body, at)
+            } else {
+                self.landing_clear_as(body, at)
+            }
+        };
+        if let Some(at) = self.search_landing(aim, clear) {
+            return at;
+        }
+        for step_ring in 3..=32 {
+            let out = i64::from(rules::units(step_ring * 128).raw);
+            let slant = (out * DIAGONAL_RAW) >> 16;
+            for (dx, dy) in [
+                (out, 0),
+                (slant, slant),
+                (0, out),
+                (-slant, slant),
+                (-out, 0),
+                (-slant, -slant),
+                (0, -out),
+                (slant, -slant),
+            ] {
+                let spot = clamp_to_map(Vec2 {
+                    x: Fixed {
+                        raw: (i64::from(aim.x.raw) + dx)
+                            .clamp(i64::from(i32::MIN), i64::from(i32::MAX))
+                            as i32,
+                    },
+                    y: Fixed {
+                        raw: (i64::from(aim.y.raw) + dy)
+                            .clamp(i64::from(i32::MIN), i64::from(i32::MAX))
+                            as i32,
+                    },
+                });
+                if clear(spot) {
+                    return spot;
+                }
+            }
+        }
+        let side = self.team.get(unit).copied().unwrap_or(Team::Radiant);
+        let home = bota_core::fountain_landing_aim(self.map, side);
+        self.search_landing(home, clear).unwrap_or(home)
+    }
+
     /// Resolve near the desired point in a bounded deterministic order.
     /// Both sides of a field are eligible; incoming travel does not restrict it.
     pub(crate) fn open_landing_for(&self, unit: Entity, aim: Vec2) -> Option<Vec2> {

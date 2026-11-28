@@ -704,8 +704,7 @@ impl World {
                 bonus_dmg,
                 DamageKind::Magical,
                 amp,
-            )
-            .with_pierces_immunity(true);
+            );
             self.hits.push_back(hit);
         }
 

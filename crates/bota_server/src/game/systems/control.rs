@@ -38,7 +38,7 @@ impl World {
     /// Whether `unit`'s resolved control state permits starting a teleport.
     #[must_use]
     pub fn action_allows_teleport(&self, unit: Entity) -> bool {
-        self.action_control(unit).allows_teleport()
+        !self.is_out_of_world(unit) && self.action_control(unit).allows_teleport()
     }
 
     /// Whether `unit`'s resolved control state permits an active teleport channel to continue

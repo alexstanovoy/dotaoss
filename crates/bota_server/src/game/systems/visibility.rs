@@ -73,10 +73,6 @@ pub struct SightScratch {
     /// What every entity whose row no longer holds as the tick's walk begins
     /// was judged to be seen by then, by entity slot; empty outside the walk.
     walk_start: Vec<Option<Judged>>,
-    /// Sorted list of living entities that currently have free pathing, for transition settling.
-    pub(crate) free_pathing: Vec<Entity>,
-    /// Sorted list of living entities that were hidden/invis at the last disjoint check.
-    pub(crate) hidden_entities: Vec<Entity>,
     lines: SightLines,
     #[cfg(test)]
     verify_trace: bool,
@@ -732,6 +728,7 @@ impl World {
         let tick = self.tick;
         self.fow_viewers.retain(|viewer| viewer.until > tick);
         self.prune_gem_scans();
+        self.sync_mark_sights();
     }
 }
 

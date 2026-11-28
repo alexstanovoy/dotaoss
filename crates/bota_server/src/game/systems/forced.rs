@@ -153,10 +153,8 @@ impl World {
                 })
     }
 
-    /// Starts forced movement through one checked priority gate: higher priority preempts,
-    /// equal priority uses newest-wins, lower priority is rejected, and displaced leaps,
-    /// pounces, hops, or grabs are cleanly cancelled.
-    pub(crate) fn start_forced_motion(&mut self, on: Entity, push: Push) -> bool {
+    /// Whether `push` would be admitted by [`Self::start_forced_motion`] on `on`.
+    pub(crate) fn can_start_forced_motion(&self, on: Entity, push: &Push) -> bool {
         if !self.alive(on) || self.held_by_hook(on) || self.is_out_of_world(on) {
             return false;
         }
@@ -164,9 +162,17 @@ impl World {
         if !self_cast_carry && self.forced_move_immune(on) {
             return false;
         }
-        if let Some(existing) = self.push.get(on).copied()
-            && push.priority() < existing.priority()
-        {
+        self.push
+            .get(on)
+            .copied()
+            .is_none_or(|existing| push.priority() >= existing.priority())
+    }
+
+    /// Starts forced movement through one checked priority gate: higher priority preempts,
+    /// equal priority uses newest-wins, lower priority is rejected, and displaced leaps,
+    /// pounces, hops, or grabs are cleanly cancelled.
+    pub(crate) fn start_forced_motion(&mut self, on: Entity, push: Push) -> bool {
+        if !self.can_start_forced_motion(on, &push) {
             return false;
         }
         self.cancel_displaced_motion(on);
@@ -178,8 +184,8 @@ impl World {
         true
     }
 
-    /// Cleans up owner state when an active forced motion, leap, pounce, clone hop, or grab
-    /// is preempted by a new forced movement.
+    /// Cleans up owner state when an active forced motion, leap, pounce, clone hop, grapple,
+    /// or grab is preempted by a new forced movement.
     pub(crate) fn cancel_displaced_motion(&mut self, on: Entity) {
         if let Some(existing) = self.push.remove(on) {
             if existing.inflictor == Inflictor::Ability(bota_proto::AbilityId::POWER_COGS) {
@@ -190,6 +196,10 @@ impl World {
             }
             self.monkey_king.leaps.retain(|leap| leap.unit != on);
         }
+        self.kez.grapples.retain(|grapple| grapple.owner != on);
+        self.item_wave_c
+            .grapple_pulls
+            .retain(|pull| pull.owner != on);
         if self.modifiers.get(on).is_some_and(|mods| {
             mods.active()
                 .any(|held| matches!(held.kind, bota_core::ModifierKind::Pounce { .. }))

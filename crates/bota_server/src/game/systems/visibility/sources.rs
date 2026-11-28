@@ -121,6 +121,59 @@ impl World {
         tracking.into_iter().chain(wave)
     }
 
+    fn classify_marked_sight(kind: ModifierKind) -> Option<(bool, i32)> {
+        if matches!(
+            kind,
+            ModifierKind::SoulDamage {
+                true_sight_and_vision: true,
+                ..
+            }
+        ) {
+            return Some((false, 200));
+        }
+        match kind.effect_id() {
+            EffectId::BLOODSEEKER_THIRST_VISION => Some((false, THIRST_VISION_RADIUS)),
+            EffectId::SLARDAR_AMPLIFY_DAMAGE => Some((false, CORROSIVE_HAZE_VISION_RADIUS)),
+            EffectId::ASSASSINATE_TARGET => Some((false, rules::ASSASSINATE_VISION_RADIUS)),
+            EffectId::BOUNTY_HUNTER_TRACK => Some((true, 400)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn sync_mark_sights(&mut self) {
+        let mut live = Vec::new();
+        for entity in self.entities.iter() {
+            if !self.alive(entity) {
+                continue;
+            }
+            let Some(modifiers) = self.modifiers.get(entity) else {
+                continue;
+            };
+            for held in modifiers.active() {
+                let Some((is_track, _)) = Self::classify_marked_sight(held.kind) else {
+                    continue;
+                };
+                let Some(source) = held.source else {
+                    continue;
+                };
+                let effect = held.kind.effect_id();
+                let Some((side, full_track_vision)) =
+                    self.mark_reveal_info(entity, effect, source, is_track)
+                else {
+                    continue;
+                };
+                live.push(crate::game::systems::item_wave_c::MarkSightRecord {
+                    target: entity,
+                    effect,
+                    source,
+                    side,
+                    full_track_vision,
+                });
+            }
+        }
+        self.item_wave_c.mark_sights = live;
+    }
+
     fn gather_marked_sights(&self, entity: Entity, at: Vec2, out: &mut SightSources) {
         if !self.alive(entity)
             || self
@@ -140,47 +193,51 @@ impl World {
             {
                 continue;
             }
-            let Some(side) = self.mark_reveal_side(entity, held.source) else {
+            let Some((is_track, base_vision)) = Self::classify_marked_sight(held.kind) else {
+                continue;
+            };
+            let Some(source) = held.source else {
                 continue;
             };
             let effect = held.kind.effect_id();
-            let vision = match held.kind {
-                ModifierKind::SoulDamage {
-                    true_sight_and_vision: true,
-                    ..
-                } => 200,
-                _ => match effect {
-                    EffectId::BLOODSEEKER_THIRST_VISION => THIRST_VISION_RADIUS,
-                    EffectId::SLARDAR_AMPLIFY_DAMAGE => CORROSIVE_HAZE_VISION_RADIUS,
-                    EffectId::ASSASSINATE_TARGET => rules::ASSASSINATE_VISION_RADIUS,
-                    EffectId::BOUNTY_HUNTER_TRACK => {
-                        let full = held.source.is_some_and(|source| {
-                            self.has_bonus_key(source, "special_bonus_unique_bounty_hunter_8")
-                        });
-                        if full {
-                            self.stats
-                                .get(entity)
-                                .map_or(400, |stats| stats.vision.to_int().max(400))
-                        } else {
-                            400
-                        }
-                    }
-                    _ => continue,
-                },
+            let Some((side, full_track)) = self.mark_reveal_info(entity, effect, source, is_track)
+            else {
+                continue;
+            };
+            let vision = if is_track && full_track {
+                self.stats
+                    .get(entity)
+                    .map_or(base_vision, |stats| stats.vision.to_int().max(base_vision))
+            } else {
+                base_vision
             };
             out.ordinary.push((side, at, vision, true));
         }
     }
 
-    fn mark_reveal_side(&self, target: Entity, source: Option<Entity>) -> Option<Team> {
-        if let Some(side) = source.and_then(|caster| self.team.get(caster).copied()) {
-            return Some(side);
+    fn mark_reveal_info(
+        &self,
+        target: Entity,
+        effect: EffectId,
+        source: Entity,
+        is_track: bool,
+    ) -> Option<(Team, bool)> {
+        if let Some(side) = self.team.get(source).copied() {
+            let full =
+                is_track && self.has_bonus_key(source, "special_bonus_unique_bounty_hunter_8");
+            return Some((side, full));
         }
-        source?;
-        match self.team.get(target).copied()? {
-            Team::Radiant => Some(Team::Dire),
-            Team::Dire => Some(Team::Radiant),
-            Team::Neutral => None,
+        if let Some(rec) = self
+            .item_wave_c
+            .mark_sights
+            .iter()
+            .find(|r| r.target == target && r.effect == effect && r.source == source)
+        {
+            return Some((rec.side, rec.full_track_vision));
         }
+        self.entities
+            .death_attribution(source)
+            .and_then(|attr| attr.team)
+            .map(|side| (side, false))
     }
 }

@@ -285,20 +285,6 @@ impl World {
         )
     }
 
-    /// Whether `pending` is an Assassinate cast that starts its windup reveal without prior
-    /// ordinary ground vision (while still refusing hidden/invisible targets).
-    pub(crate) fn allows_fog_cast_windup(
-        &self,
-        caster: Entity,
-        pending: crate::game::PendingCast,
-    ) -> bool {
-        matches!(
-            pending,
-            crate::game::PendingCast::Ability { slot, .. }
-                if self.ability_in(caster, slot) == A::ASSASSINATE
-        )
-    }
-
     /// R — Assassinate: crosshair reveal during windup, tracking shot, Scepter stun, kill refresh.
     pub(crate) fn begin_assassinate_windup(&mut self, c: Entity, target: Target) {
         if let Some(on) = self.unit_aimed_at(target)

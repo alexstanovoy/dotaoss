@@ -270,6 +270,19 @@ impl World {
         other: Entity,
         pierces_bkb: bool,
     ) -> bool {
+        self.valid_spell_hit_enemy(caster_side, other, pierces_bkb)
+            && !self.blocks_instant_effect(other, pierces_bkb)
+    }
+
+    /// Whether `other` can receive a spell hit or timed modifier from `caster_side`, enforcing
+    /// invulnerability, banish, and courier spell-protection without pre-filtering Debuff Immune
+    /// heroes whose damage resistance and dormant debuffs resolve downstream.
+    pub(crate) fn valid_spell_hit_enemy(
+        &self,
+        caster_side: Team,
+        other: Entity,
+        pierces_bkb: bool,
+    ) -> bool {
         self.alive(other)
             && self.team.get(other).is_some_and(|&t| t != caster_side)
             && self
@@ -277,7 +290,6 @@ impl World {
                 .get(other)
                 .is_some_and(|&k| kind_def(k).struck_by_area_spells && kind_def(k).selectable)
             && !self.is_spell_blocked(other, pierces_bkb)
-            && !self.blocks_instant_effect(other, pierces_bkb)
     }
 
     /// Deterministic entity-order spatial query returning all living, non-invulnerable allied
