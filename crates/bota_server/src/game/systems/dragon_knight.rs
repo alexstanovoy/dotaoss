@@ -121,7 +121,7 @@ impl World {
                 None,
                 0,
                 proj_aoe,
-                true,
+                true, // Immunity admission only. The resolved hit uses the spell’s resistance rule.
                 true,
             );
             return true;
@@ -146,7 +146,7 @@ impl World {
         }
         for v in targets {
             self.apply_ability_mod(v, Mk::Stunned, Some(dk), Ab::DRAGON_TAIL, Some(stun));
-            self.push_piercing_spell_hit(Some(dk), Ab::DRAGON_TAIL, v, dmg, Dk::Magical, amp);
+            self.push_spell_hit(Some(dk), Ab::DRAGON_TAIL, v, dmg, Dk::Magical, amp);
             self.ensure_stats(v);
         }
         true

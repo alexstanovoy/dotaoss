@@ -1707,3 +1707,61 @@ fn tempest_double_recharges_its_own_shrapnel_pool() {
     };
     assert!(restore(hero) < restore(double));
 }
+
+#[test]
+fn tempest_double_projects_scepter_enabled_cast_and_uses_its_own_helm_clock() {
+    let mut fx = fixture(1, 0, 0, 1);
+    let hero = fx.hero;
+    grant_scepter(&mut fx.world, hero);
+    let spell = AbilityId::BRISTLEBACK;
+    assert!(
+        fx.world
+            .abilities
+            .get_mut(hero)
+            .unwrap()
+            .push_entry(
+                crate::game::AbilityState {
+                    id: spell,
+                    level: 1,
+                    cooldown: 0,
+                    auto_cast: false
+                },
+                crate::game::SlotProvenance::NativeFixed,
+            )
+            .is_some()
+    );
+    let body = summon_double(&mut fx);
+    let view = fx.world.view(Team::Radiant);
+    let ability = view
+        .unit(wire_id(body))
+        .unwrap()
+        .abilities
+        .iter()
+        .find(|held| held.id == spell)
+        .unwrap();
+    assert!(!ability.passive);
+    let at = fx.pos(body);
+    let creep = spawn_creep(&mut fx.world, Team::Dire, at + Vec2::from_ints(120, 0));
+    let helm = bota_proto::ItemId::HELM_OF_THE_DOMINATOR;
+    super::hero_harness::give_item(&mut fx.world, body, SlotId(0), helm);
+    fx.world.settle();
+    order_double(
+        &mut fx,
+        body,
+        Order::Use {
+            slot: bota_proto::ItemSlot(0),
+            target: Target::Unit(wire_id(creep)),
+        },
+    );
+    fx.step(3);
+    assert_eq!(fx.world.team.get(creep), Some(&Team::Radiant));
+    fx.world.inventory.get_mut(body).unwrap().slots[0]
+        .as_mut()
+        .unwrap()
+        .cooldown = 0;
+    fx.world
+        .push_hit(Some(fx.foe), creep, 25, DamageKind::Pure, None);
+    fx.step(1);
+    assert!(fx.world.owes_wait(body, helm));
+    assert!(!fx.world.owes_wait(hero, helm));
+}

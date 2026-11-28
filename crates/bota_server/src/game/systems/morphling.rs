@@ -287,9 +287,12 @@ impl World {
         if uc.target == caster || !self.is_primary_hero(uc.target) {
             return false;
         }
-        let Some(shape) = self.stats.get(uc.target).copied() else {
+        let (Some(shape), Some(def)) =
+            (self.stats.get(uc.target).copied(), self.def.get(uc.target))
+        else {
             return false;
         };
+        let base_range = Fixed::from_int(def.0.attack_range);
         self.revert_morph(caster);
         // A form the match has no room to remember could never be reverted: refuse it before
         // the book or the HUD changes.
@@ -326,7 +329,7 @@ impl World {
             form_hud,
             primary_attribute: shape.primary.map(|attribute| attribute as u8),
             projectile_speed: shape.projectile_speed,
-            attack_range: shape.attack_range,
+            attack_range: base_range,
         });
         self.ensure_stats(caster);
         true

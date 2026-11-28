@@ -252,12 +252,20 @@ impl World {
             Some(Inflictor::Ability(Ab::DISRUPTION)),
             Some(duration),
         );
-        if self.foes(caster, on) {
-            self.put_modifier(on, modifier);
+        let allegiance = self.spell_target_allegiance(caster, on);
+        let hostile = allegiance == crate::game::ModifierAllegiance::Hostile;
+        if hostile {
+            self.put_modifier_allegiant(on, modifier, allegiance);
         } else {
-            self.apply_modifier(super::modifiers::ApplyCtx::fixed(on), modifier);
+            self.apply_modifier(
+                super::modifiers::ApplyCtx::fixed(on),
+                Modifier {
+                    allegiance: Some(allegiance),
+                    ..modifier
+                },
+            );
         }
-        let active = !self.blocks_instant_effect(on, false);
+        let active = !hostile || !self.blocks_instant_effect(on, false);
         if active {
             self.activate_disruption(on);
         }
@@ -311,11 +319,7 @@ impl World {
             Some(Inflictor::Ability(Ab::DISSEMINATE)),
             Some(self.lv_ticks(caster, &data.duration, idx)),
         );
-        let allegiance = if self.foes(caster, on) {
-            crate::game::ModifierAllegiance::Hostile
-        } else {
-            crate::game::ModifierAllegiance::Friendly
-        };
+        let allegiance = self.spell_target_allegiance(caster, on);
         self.put_modifier_allegiant(on, modifier, allegiance);
         self.shadow_demon.disseminates.push(DisseminateLink {
             caster,

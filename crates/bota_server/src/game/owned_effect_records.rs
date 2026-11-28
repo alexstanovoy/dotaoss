@@ -1,6 +1,6 @@
 //! Bounded records for effects that run in their existing kit or world phase.
 
-use bota_proto::{AbilityId as Ab, Team};
+use bota_proto::{AbilityId, Team};
 
 use crate::engine::{OwnerBoundedVec, Specimen, StateHash, TeardownPolicy, TeardownReason};
 use crate::game::{
@@ -17,7 +17,6 @@ use crate::game::{
 pub(in crate::game) trait OwnedRecord<const CAPACITY: usize>: Sized {
     fn pool(records: &mut OwnedEffectRecords) -> &mut OwnedEffectPool<Self, CAPACITY>;
     fn owner_and_team(&self) -> (Entity, Team);
-    fn teardown_policy(&self) -> TeardownPolicy;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,12 +105,12 @@ impl<T: OwnedRecord<CAPACITY>, const CAPACITY: usize> OwnedEffectPool<T, CAPACIT
         let (owner, team) = data.owner_and_team();
         let _ = self
             .0
-            .push_owned_fifo(owner, team, data.teardown_policy(), data);
+            .push_owned_fifo(owner, team, TeardownPolicy::UNTIL_DESPAWN, data);
     }
 }
 
 macro_rules! owned_record_pools {
-    ($($tag:literal, $name:ident: $record:ty, $cap:ident, $($owner:ident).+, $($team:ident).+, $policy:expr;)*) => {
+    ($($tag:literal, $name:ident: $record:ty, $cap:ident, $($owner:ident).+, $($team:ident).+;)*) => {
         #[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
         pub(in crate::game) struct OwnedEffectRecords {
             $(
@@ -151,38 +150,55 @@ macro_rules! owned_record_pools {
             fn owner_and_team(&self) -> (Entity, Team) {
                 (self.$($owner).+, self.$($team).+)
             }
-
-            fn teardown_policy(&self) -> TeardownPolicy {
-                ($policy)(self)
-            }
         })*
     };
 }
 
 owned_record_pools! {
-    1, smoke_clouds: SmokeCloud, MAX_SMOKE_CLOUDS, owner, team, |_| TeardownPolicy::until_spell_lost(Ab::SMOKE_SCREEN);
-    2, shrouds: DepthShroudCloud, MAX_DEPTH_SHROUDS, owner, team, |_| TeardownPolicy::until_spell_lost(Ab::DEPTH_SHROUD);
-    3, shrapnel_zones: ShrapnelZone, MAX_SHRAPNEL_ZONES, owner, team, |_| TeardownPolicy::until_spell_lost(Ab::SHRAPNEL);
-    4, nethertoxin_shots: NethertoxinShot, MAX_NETHERTOXIN_SHOTS, pool.owner, pool.team, |_| TeardownPolicy::until_spell_lost(Ab::NETHERTOXIN);
-    5, nethertoxin_pools: NethertoxinPool, MAX_NETHERTOXIN_POOLS, owner, team, |_| TeardownPolicy::until_spell_lost(Ab::NETHERTOXIN);
-    6, plasma_rings: PlasmaFieldRing, MAX_PLASMA_RINGS, owner, team, |_| TeardownPolicy::until_spell_lost(Ab::PLASMA_FIELD);
-    7, delayed_plasma_rings: DelayedPlasmaField, MAX_PLASMA_RINGS, owner, team, |_| TeardownPolicy::until_spell_lost(Ab::PLASMA_FIELD);
-    8, call_downs: CallDownStrike, MAX_CALL_DOWNS, owner, team, |_| TeardownPolicy::until_spell_lost(Ab::CALL_DOWN);
-    9, blood_rites: BloodRite, MAX_BLOOD_RITES, owner, team, |_| TeardownPolicy::until_spell_lost(Ab::BLOOD_RITE);
-    10, dual_breath_fires: PendingDualBreathFire, MAX_DUAL_BREATH_FIRES, owner, team, |_| TeardownPolicy::until_spell_lost(Ab::DUAL_BREATH);
-    11, macropyres: MacropyreZone, MAX_MACROPYRES, owner, team, |_| TeardownPolicy::until_spell_lost(Ab::MACROPYRE);
-    12, split_earths: SplitEarthPulse, MAX_SPLIT_EARTHS, owner, team, |_| TeardownPolicy::until_spell_lost(Ab::SPLIT_EARTH);
-    13, pending_meteors: PendingMeteor, MAX_PENDING_METEORS, caster, team, |_| TeardownPolicy::UNTIL_DESPAWN;
-    14, powershot_arrows: PowershotArrow, MAX_POWERSHOT_ARROWS, caster, team, |_| TeardownPolicy::until_spell_lost(Ab::POWERSHOT);
-    15, gale_zones: GaleZone, MAX_GALE_ZONES, caster, team, |_| TeardownPolicy::until_spell_lost(Ab::GALE_FORCE);
-    16, rain_zones: RainOfDestinyZone, MAX_RAIN_ZONES, caster, team, |_| TeardownPolicy::until_spell_lost(Ab::RAIN_OF_DESTINY);
-    17, vortices: IceVortexZone, MAX_ICE_VORTICES, owner, team, |_| TeardownPolicy::until_spell_lost(Ab::ICE_VORTEX);
-    18, ground_zones: GroundZone, MAX_GROUND_ZONES, owner, team, |record: &GroundZone| TeardownPolicy::until_spell_lost(record.ability);
-    19, linear_waves: LinearWave, MAX_LINEAR_WAVES, owner, team, |record: &LinearWave| TeardownPolicy::until_spell_lost(record.ability);
-    20, searing_swoops: SearingSwoop, MAX_SEARING_SWOOPS, caster, team, |record: &SearingSwoop| TeardownPolicy::until_spell_lost(record.ability);
+    1, smoke_clouds: SmokeCloud, MAX_SMOKE_CLOUDS, owner, team;
+    2, shrouds: DepthShroudCloud, MAX_DEPTH_SHROUDS, owner, team;
+    3, shrapnel_zones: ShrapnelZone, MAX_SHRAPNEL_ZONES, owner, team;
+    4, nethertoxin_shots: NethertoxinShot, MAX_NETHERTOXIN_SHOTS, pool.owner, pool.team;
+    5, nethertoxin_pools: NethertoxinPool, MAX_NETHERTOXIN_POOLS, owner, team;
+    6, plasma_rings: PlasmaFieldRing, MAX_PLASMA_RINGS, owner, team;
+    7, delayed_plasma_rings: DelayedPlasmaField, MAX_PLASMA_RINGS, owner, team;
+    8, call_downs: CallDownStrike, MAX_CALL_DOWNS, owner, team;
+    9, blood_rites: BloodRite, MAX_BLOOD_RITES, owner, team;
+    10, dual_breath_fires: PendingDualBreathFire, MAX_DUAL_BREATH_FIRES, owner, team;
+    11, macropyres: MacropyreZone, MAX_MACROPYRES, owner, team;
+    12, split_earths: SplitEarthPulse, MAX_SPLIT_EARTHS, owner, team;
+    13, pending_meteors: PendingMeteor, MAX_PENDING_METEORS, caster, team;
+    14, powershot_arrows: PowershotArrow, MAX_POWERSHOT_ARROWS, caster, team;
+    15, gale_zones: GaleZone, MAX_GALE_ZONES, caster, team;
+    16, rain_zones: RainOfDestinyZone, MAX_RAIN_ZONES, caster, team;
+    17, vortices: IceVortexZone, MAX_ICE_VORTICES, owner, team;
+    18, ground_zones: GroundZone, MAX_GROUND_ZONES, owner, team;
+    19, linear_waves: LinearWave, MAX_LINEAR_WAVES, owner, team;
+    20, searing_swoops: SearingSwoop, MAX_SEARING_SWOOPS, caster, team;
 }
 
 impl World {
+    /// Swoop's flight depends on its grant. The fires already dropped continue independently.
+    pub(super) fn end_searing_swoop_flight(&mut self, caster: Entity, ability: AbilityId) {
+        let swoops = &mut self.owned_effects.records.searing_swoops;
+        let mut landed = false;
+        for flight in swoops
+            .iter_mut()
+            .filter(|flight| flight.caster == caster && flight.ability == ability && flight.flying)
+        {
+            flight.flying = false;
+            landed = true;
+        }
+        if landed {
+            let now = self.tick;
+            swoops
+                .retain(|flight| flight.flying || flight.fires.iter().any(|fire| fire.until > now));
+            if let Some(at) = self.pos(caster).filter(|_| self.alive(caster)) {
+                self.land_forced_move(caster, at);
+            }
+        }
+    }
+
     pub(in crate::game) fn register_owned_record<
         T: OwnedRecord<CAPACITY>,
         const CAPACITY: usize,

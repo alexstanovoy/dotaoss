@@ -2790,3 +2790,129 @@ fn the_innate_block_follows_a_heros_attack_form() {
     dragon.step(1);
     assert!(!blocks_some(&mut dragon), "a dragon attacks from range");
 }
+
+#[test]
+fn napalm_and_liquid_ice_bonus_damage_procs_each_resolve_once() {
+    use bota_proto::EventKind;
+
+    let mut fx = napalm_and_ice_caster();
+    let (caster, foe) = (fx.hero, fx.foe);
+    fx.world.refresh_stats();
+    fx.world
+        .push_hit(Some(caster), foe, 100, bota_proto::DamageKind::Pure, None);
+    let mut damage: Vec<_> = fx
+        .world
+        .step()
+        .into_iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged { target, amount, .. } if target == wire_id(foe) => Some(amount),
+            _ => None,
+        })
+        .collect();
+    let resist = fx.world.stats.get(foe).unwrap().magic_resist_bp;
+    let napalm = bota_core::heroes::batrider::data::BATRIDER_STICKY_NAPALM_V.damage;
+    let ice = bota_core::heroes::jakiro::data::JAKIRO_LIQUID_ICE_V
+        .bonus_instance_damage_from_other_abilities;
+    let mitigated = |v| {
+        bota_core::mitigate(
+            v,
+            bota_proto::DamageKind::Magical,
+            bota_proto::Fixed::ZERO,
+            resist,
+        )
+    };
+    let mut expected = [
+        100,
+        mitigated(fx.world.lv_int(caster, &napalm, 0)),
+        mitigated(fx.world.lv_int(caster, &ice, 0)),
+    ];
+    damage.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(damage, expected);
+    assert!(fx.world.hits.is_empty());
+}
+
+fn napalm_and_ice_caster() -> super::hero_harness::HeroTestFixture {
+    use super::hero_harness::HeroTestFixture;
+    use bota_core::{Dispel, ModFlags, StatDelta};
+    use bota_proto::{AbilityId as Ab, EffectId};
+
+    let mut fx = HeroTestFixture::draft(
+        HeroId::JAKIRO,
+        [Ab::STICKY_NAPALM, Ab::DUAL_BREATH, Ab::DRAGON_SLAVE],
+        Ab::MACROPYRE,
+    );
+    let (caster, foe) = (fx.hero, fx.foe);
+    let book = fx.world.abilities.get_mut(caster).unwrap();
+    book.slots
+        .iter_mut()
+        .find(|slot| slot.id == Ab::STICKY_NAPALM)
+        .unwrap()
+        .level = 1;
+    assert!(
+        book.push_entry(
+            crate::game::AbilityState {
+                id: Ab::LIQUID_ICE,
+                level: 1,
+                cooldown: 0,
+                auto_cast: false,
+            },
+            crate::game::SlotProvenance::NativeFixed
+        )
+        .is_some()
+    );
+    fx.world.apply_sticky_napalm_stacks(caster, foe, 0, 1);
+    fx.world.apply_ability_mod(
+        foe,
+        bota_core::ModifierKind::StatMod {
+            effect: EffectId::LIQUID_ICE_DEBUFF,
+            dispel: Dispel::Basic,
+            stackable: false,
+            delta: StatDelta::ZERO,
+            flags: ModFlags::NONE,
+        },
+        Some(caster),
+        Ab::LIQUID_ICE,
+        Some(100),
+    );
+    fx
+}
+
+#[test]
+fn cleave_can_feed_fatal_bonds_in_a_third_damage_wave() {
+    use super::hero_harness::{HeroTestFixture, give_item};
+    use bota_proto::AbilityId as Ab;
+    let mut fx = HeroTestFixture::with_foe(HeroId::SVEN, HeroId::LION, 150);
+    let (attacker, victim) = (fx.hero, fx.foe);
+    give_item(&mut fx.world, attacker, SlotId(0), ItemId::BATTLE_FURY);
+    let cleaved = fx.spawn_seated(2, Team::Dire, HeroId::LINA, (320, 0));
+    let distant = fx.spawn_seated(3, Team::Dire, HeroId::SNIPER, (1200, 0));
+    for target in [cleaved, distant] {
+        put_fatal_bond(&mut fx.world, attacker, target);
+    }
+    fx.world.settle();
+    fx.world
+        .perform_instant_attack(crate::game::InstantAttackSpec {
+            damage_override: Some(100),
+            ..crate::game::InstantAttackSpec::with_procs(attacker, victim)
+        });
+    let events = fx.world.step();
+    let damage = |who, origin| {
+        events.iter().find_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target,
+                amount,
+                inflictor,
+                ..
+            } if target == wire_id(who) && inflictor == origin => Some(amount),
+            _ => None,
+        })
+    };
+    let splash = damage(cleaved, Some(Inflictor::Item(ItemId::BATTLE_FURY))).unwrap();
+    assert!(splash > 0);
+    assert_eq!(
+        damage(distant, Some(Inflictor::Ability(Ab::FATAL_BONDS))),
+        Some(splash / 2)
+    );
+    assert!(fx.world.hits.is_empty());
+}

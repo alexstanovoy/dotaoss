@@ -303,26 +303,19 @@ impl World {
             hit.no_lifesteal = true;
             self.hits.push_back(hit);
         }
-        if !self.is_debuff_immune(trig.attacker)
-            && !self
-                .stats
-                .get(trig.attacker)
-                .is_some_and(|s| s.spell_immune)
-        {
-            self.apply_ability_stat_mod(
-                trig.attacker,
-                Mk::StatMod {
-                    effect: Ef::STUNNED,
-                    dispel: CoreDispel::Strong,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::STUNNED,
-                },
-                Some(trig.wearer),
-                Ab::SPIKED_CARAPACE,
-                Some(stun_ticks),
-            );
-        }
+        self.apply_ability_stat_mod(
+            trig.attacker,
+            Mk::StatMod {
+                effect: Ef::STUNNED,
+                dispel: CoreDispel::Strong,
+                stackable: false,
+                delta: StatDelta::ZERO,
+                flags: ModFlags::STUNNED,
+            },
+            Some(trig.wearer),
+            Ab::SPIKED_CARAPACE,
+            Some(stun_ticks),
+        );
     }
 
     /// D — Burrow (Scepter): roots, disarms, turns invisible, grants 40% damage reduction,

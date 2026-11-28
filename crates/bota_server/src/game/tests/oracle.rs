@@ -730,3 +730,79 @@ fn the_lovers_increases_healing_given_to_another_hero() {
     assert!(healed > 100);
     assert!(stats_of(&fx.world, fx.hero).restoration_bp > rules::NOMINAL_BP);
 }
+
+#[test]
+fn promise_banked_healing_cannot_settle_through_ice_blast() {
+    let mut fx = oracle_fixture(1500);
+    fx.set_level_and_skills(fx.hero, 8, [0, 0, 0, 0, 0, 1, 1]);
+    let hero = fx.hero;
+    assert!(
+        fx.world
+            .cast_false_promise(hero, 0, Target::Unit(wire_id(hero)))
+    );
+    let hp = Fixed::from_int(300);
+    fx.world.health.get_mut(hero).unwrap().hp = hp;
+    crate::game::systems::restoration::heal(
+        hero,
+        Fixed::from_int(200),
+        None,
+        &fx.world.stats,
+        &mut fx.world.health,
+        &mut fx.world.modifiers,
+    );
+    let promise = fx
+        .world
+        .modifiers
+        .get_mut(hero)
+        .unwrap()
+        .0
+        .iter_mut()
+        .find(|m| m.kind.effect_id() == EffectId::ORACLE_FALSE_PROMISE)
+        .unwrap();
+    promise.ticks_left = Some(1);
+    let since = fx.world.tick;
+    super::support::put_on(
+        &mut fx.world,
+        hero,
+        ModifierKind::IceBlast {
+            kill_pct: 0,
+            dps: 0,
+            since,
+            damage_amp_bp: rules::NOMINAL_BP,
+        },
+        30,
+    );
+    fx.step(1);
+    assert_eq!(fx.hp(hero), hp);
+    assert!(!fx.has_effect(hero, EffectId::ORACLE_FALSE_PROMISE));
+}
+
+#[test]
+fn reapers_scythe_during_borrowed_time_banks_promise_healing_and_keeps_aeon_ready() {
+    let mut fx = HeroTestFixture::with_foe(HeroId::ORACLE, HeroId::NECROPHOS, 500);
+    fx.set_level_and_skills(fx.hero, 8, [0, 0, 0, 0, 0, 1, 1]);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::ABADDON, (250, 0));
+    give_item(&mut fx.world, ally, SlotId(2), ItemId::AEON_DISK);
+    fx.world.settle();
+    fx.world.inventory.get_mut(ally).unwrap().slots[0]
+        .as_mut()
+        .unwrap()
+        .touched = false;
+    fx.world.health.get_mut(ally).unwrap().hp = Fixed::from_int(300);
+    let aim = Target::Unit(wire_id(ally));
+    assert!(fx.world.cast_false_promise(fx.hero, 0, aim));
+    assert!(fx.world.cast_borrowed_time(ally, 2));
+    assert!(fx.world.cast_reapers_scythe(fx.foe, 0, aim));
+    fx.step(70);
+    let ledger = *fx
+        .world
+        .modifiers
+        .get_mut(ally)
+        .unwrap()
+        .promise_ledger()
+        .unwrap();
+    assert!(ledger.healing > i64::from(Fixed::ONE.raw) * 100);
+    assert_eq!(ledger.lethal_damage, 0);
+    assert!(!super::support::slot_of(&fx.world, ally, 0).unwrap().touched);
+    assert_eq!(fx.hp(ally), Fixed::from_int(300));
+}

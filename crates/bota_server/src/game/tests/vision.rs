@@ -3176,3 +3176,25 @@ fn gem_active_scan_and_dropped_gem_sight_operate_independently_with_provenance()
         "dropped Gem must not grant True Sight while lying on the ground"
     );
 }
+
+#[test]
+fn a_mischief_creep_projection_uses_only_the_disguise_definition() {
+    use bota_proto::{HeroId, Team};
+    let mut fx = super::hero_harness::HeroTestFixture::new(HeroId::MONKEY_KING, 1000);
+    assert!(fx.world.cast_mischief(fx.hero));
+    fx.world.refresh_stats();
+    let view = fx.world.view(Team::Dire);
+    let unit = view
+        .unit(crate::game::wire_id(fx.hero))
+        .expect("visible disguise");
+    let disguise = &bota_core::MELEE_CREEP;
+    assert_eq!(unit.kind, disguise.kind);
+    assert_eq!((unit.hp, unit.max_hp), (disguise.max_hp, disguise.max_hp));
+    assert_eq!(
+        (unit.mana, unit.max_mana),
+        (disguise.max_mana, disguise.max_mana)
+    );
+    assert_eq!(unit.bound, bota_proto::Fixed::from_int(disguise.bound));
+    assert_eq!(unit.creep_tier, disguise.tier);
+    assert!(unit.items.is_empty() && unit.abilities.is_empty() && unit.owner.is_none());
+}

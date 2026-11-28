@@ -1150,7 +1150,7 @@ fn timed_summon_cap_never_evicts_opposing_team_summon() {
 }
 
 #[test]
-fn spell_loss_and_despawn_remove_only_the_owned_smoke_clouds() {
+fn smoke_clouds_survive_spell_loss_and_leave_on_caster_despawn() {
     use crate::game::TeardownReason;
     let mut fx = HeroTestFixture::new(HeroId::RIKI, 350);
     let aim = Target::Pos(fx.mid);
@@ -1161,7 +1161,96 @@ fn spell_loss_and_despawn_remove_only_the_owned_smoke_clouds() {
     assert_eq!(fx.world.owned_effects.records.smoke_clouds.len(), 2);
     fx.world
         .teardown_unit_combat_state(fx.hero, TeardownReason::SpellLost(AbilityId::SMOKE_SCREEN));
+    assert_eq!(fx.world.owned_effects.records.smoke_clouds.len(), 2);
+    assert!(fx.world.despawn(fx.hero));
     assert_eq!(fx.world.owned_effects.records.smoke_clouds.len(), 1);
     assert!(fx.world.despawn(fx.foe));
     assert!(fx.world.owned_effects.records.smoke_clouds.is_empty());
+}
+
+#[test]
+fn spell_loss_ends_searing_swoop_flight_and_leaves_its_trail() {
+    let mut fx = HeroTestFixture::new(HeroId::RUBICK, 900);
+    let hero = fx.hero;
+    let ability = bota_core::NeutralAbility::SearingSwoop.id();
+    fx.world.register_owned_record(crate::game::SearingSwoop {
+        caster: hero,
+        ability,
+        team: Team::Radiant,
+        flying: true,
+        fires: vec![crate::game::SwoopFire {
+            at: fx.mid,
+            until: fx.world.tick + 120,
+        }],
+        ..Specimen::high()
+    });
+    assert!(fx.world.is_searing_swooping(hero));
+    fx.world
+        .teardown_unit_combat_state(hero, crate::game::TeardownReason::SpellLost(ability));
+    assert!(!fx.world.is_searing_swooping(hero));
+    assert_eq!(fx.world.owned_effects.records.searing_swoops.len(), 1);
+}
+
+#[test]
+fn wraith_delay_expiry_can_finish_a_map_two_match_at_the_death_limit() {
+    let mut fx = HeroTestFixture::new(HeroId::WRAITH_KING, 500);
+    fx.world.map = bota_core::map_of(bota_proto::MapId(2));
+    fx.world.rule_overrides.death_limit = Some(1);
+    fx.world.bury_wraith_expired(fx.hero, Some(fx.foe));
+    assert_eq!(fx.world.seats[0].deaths, 1);
+    assert_eq!(fx.world.winner, Some(Team::Dire));
+}
+
+#[test]
+fn despawning_a_tricks_host_ends_rikis_channel_immediately() {
+    let mut fx = HeroTestFixture::new(HeroId::RIKI, 700);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::LION, (100, 0));
+    fx.world.refresh_stats();
+    fx.world.riki.tricks.push(crate::game::TricksChannel {
+        caster: fx.hero,
+        ally: Some(ally),
+        ..Specimen::high()
+    });
+    super::support::put_on(
+        &mut fx.world,
+        fx.hero,
+        ModifierKind::TricksOfTheTradePhase,
+        100,
+    );
+    assert!(fx.world.despawn(ally));
+    assert!(fx.world.riki.tricks.is_empty());
+    assert!(!fx.world.wears(fx.hero, ModifierKind::TricksOfTheTradePhase));
+}
+
+#[test]
+fn viper_boost_survives_body_detachment_and_is_removed_at_despawn() {
+    let mut fx = HeroTestFixture::new(HeroId::VIPER, 600);
+    fx.world.viper.sync_boosts(&[fx.hero], 120);
+    fx.world.detach_body(fx.hero);
+    assert_eq!(fx.world.viper.boost_ticks(fx.hero), 1);
+    assert!(fx.world.despawn(fx.hero));
+    assert!(fx.world.viper.is_idle());
+}
+
+#[test]
+fn despawn_clears_concoction_and_releases_infest_passengers() {
+    let mut fx = HeroTestFixture::new(HeroId::ALCHEMIST, 700);
+    assert!(fx.world.cast_unstable_concoction(fx.hero, 0));
+    let parasite = fx.spawn_seated(2, Team::Radiant, HeroId::LIFE_STEALER, (120, 0));
+    let host = super::hero_harness::spawn_creep(
+        &mut fx.world,
+        Team::Radiant,
+        fx.mid + Vec2::from_ints(170, 0),
+    );
+    fx.world.refresh_stats();
+    assert!(
+        fx.world
+            .cast_infest(parasite, 0, Target::Unit(wire_id(host)))
+    );
+    assert!(fx.world.is_infesting(parasite));
+    assert!(fx.world.despawn(host));
+    assert!(!fx.world.is_infesting(parasite));
+    assert!(fx.world.life_stealer.is_idle());
+    assert!(fx.world.despawn(fx.hero));
+    assert!(fx.world.alchemist.is_idle());
 }

@@ -630,3 +630,11 @@ fn cloak_and_dagger_grants_fifty_bonus_xp_for_an_assist() {
         .award_cloak_and_dagger_xp(1, Team::Radiant, None, &mut Vec::new());
     assert_eq!(fx.world.seats[0].xp - before, 50);
 }
+
+#[test]
+fn cloak_fade_accepts_an_untrained_rank() {
+    assert_eq!(
+        crate::game::World::cloak_fade(0),
+        crate::game::World::cloak_fade(1)
+    );
+}

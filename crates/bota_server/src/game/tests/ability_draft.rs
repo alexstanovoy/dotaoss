@@ -4935,3 +4935,32 @@ fn kezs_sai_actions_show_on_a_foreign_ability_draft_body() {
         );
     }
 }
+
+#[test]
+fn planar_pocket_redirect_spends_a_charge_on_the_original_caster() {
+    use super::hero_harness::{HeroTestFixture, grant_scepter};
+    use bota_proto::{AbilityId as Ab, HeroId, Team};
+    let mut fx = HeroTestFixture::with_foe(HeroId::BLOODSEEKER, HeroId::SPIRIT_BREAKER, 350);
+    fx.set_level_and_skills(fx.hero, 12, [0, 0, 0, 2]);
+    grant_scepter(&mut fx.world, fx.hero);
+    let ally = fx.spawn_seated(2, Team::Dire, HeroId::SVEN, (400, 0));
+    fx.world.settle();
+    let aim = bota_proto::Target::Unit(crate::game::wire_id(ally));
+    assert!(fx.world.cast_planar_pocket(fx.foe, 0, aim));
+    assert_eq!(
+        fx.world.redirect_planar_pocket(fx.hero, Ab::RUPTURE, aim),
+        Some(bota_proto::Target::Unit(crate::game::wire_id(fx.foe)))
+    );
+    let before = fx
+        .world
+        .remaining_charges(fx.hero, Ab::RUPTURE)
+        .expect("charge pool");
+    fx.cast_hero_projected(Ab::RUPTURE, aim);
+    fx.step(20);
+    assert_eq!(
+        fx.world.remaining_charges(fx.hero, Ab::RUPTURE),
+        Some(before - 1)
+    );
+    assert!(fx.has_effect(fx.foe, bota_proto::EffectId::BLOODSEEKER_RUPTURE));
+    assert!(!fx.has_effect(ally, bota_proto::EffectId::BLOODSEEKER_RUPTURE));
+}

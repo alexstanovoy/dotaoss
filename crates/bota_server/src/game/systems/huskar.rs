@@ -231,7 +231,7 @@ impl World {
     }
 
     /// Applies an independent stacking Burning Spear burn when an orb attack lands.
-    /// Does not apply new stacks to Debuff-Immune targets; excludes Roshan from % max-HP bonus.
+    /// Includes dormant application during Debuff Immunity. Roshan is excluded from the max-HP bonus.
     pub(crate) fn on_attack_landed_huskar(&mut self, by: Entity, on: Entity, fx: HitEffect) {
         let HitEffect::BurningSpear { level } = fx else {
             return;

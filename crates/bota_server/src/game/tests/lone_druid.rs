@@ -1559,3 +1559,71 @@ fn stashed_bear_bag_respects_backpack_pause_half_rate_and_bottle_rune_expiry() {
         "ordinary backpack item ticked at half rate, got {bkb_after}"
     );
 }
+
+#[test]
+fn bear_helm_use_transfers_custody_and_locks_the_bears_item_clock() {
+    let mut fx = druid(600);
+    let bear = cast_bear(&mut fx);
+    let facing = fx.world.transform.get(bear).unwrap().facing;
+    let at = bota_core::point_ahead(fx.pos(bear), facing, Fixed::from_int(120));
+    let creep = spawn_creep(&mut fx.world, Team::Dire, at);
+    give_item(
+        &mut fx.world,
+        bear,
+        SlotId(0),
+        ItemId::HELM_OF_THE_DOMINATOR,
+    );
+    give_item(&mut fx.world, bear, SlotId(0), ItemId::ENERGY_BOOSTER);
+    fx.world.settle();
+    full_mana(&mut fx.world, bear);
+    let use_helm = Order::Use {
+        slot: ItemSlot(0),
+        target: Target::Unit(wire_id(creep)),
+    };
+    fx.world
+        .validate_order(SlotId(0), Some(wire_id(bear)), &use_helm)
+        .unwrap();
+    order_bear(&mut fx.world, bear, use_helm);
+    fx.step(30);
+    assert_eq!(
+        fx.world.team.get(creep),
+        Some(&Team::Radiant),
+        "{:?}",
+        fx.world.refused
+    );
+    assert!(fx.has_modifier(creep, |held| {
+        matches!(held.kind, ModifierKind::Dominated { .. }) && held.source == Some(bear)
+    }));
+    fx.world.inventory.get_mut(bear).unwrap().slots[0]
+        .as_mut()
+        .unwrap()
+        .cooldown = 0;
+    fx.world
+        .push_hit(Some(fx.foe), creep, 25, bota_proto::DamageKind::Pure, None);
+    fx.step(1);
+    assert!(fx.world.owes_wait(bear, ItemId::HELM_OF_THE_DOMINATOR));
+    assert!(!fx.world.owes_wait(fx.hero, ItemId::HELM_OF_THE_DOMINATOR));
+}
+
+#[test]
+fn bear_carries_passive_gem_sight_and_loses_sale_windows_when_druid_dies() {
+    let mut fx = druid(600);
+    let bear = cast_bear(&mut fx);
+    give_item(&mut fx.world, bear, SlotId(0), ItemId::GEM_OF_TRUE_SIGHT);
+    give_item(&mut fx.world, bear, SlotId(0), ItemId::POWER_TREADS);
+    fx.world.refresh_stats();
+    let gem = bota_core::item_def(ItemId::GEM_OF_TRUE_SIGHT)
+        .unwrap()
+        .passive_true_sight;
+    assert!(gem > 0);
+    assert_eq!(stats_of(&fx.world, bear).true_sight, Fixed::from_int(gem));
+    let stack = fx.world.inventory.get_mut(bear).unwrap().slots[1]
+        .as_mut()
+        .unwrap();
+    stack.for_sale = true;
+    stack.disassemble_until = fx.world.tick + 100;
+    fx.world.kill_by_hp_removal(fx.foe, fx.hero);
+    let stack = super::support::slot_of(&fx.world, bear, 1).expect("living bear keeps the item");
+    assert!(!stack.for_sale);
+    assert_eq!(stack.disassemble_until, 0);
+}

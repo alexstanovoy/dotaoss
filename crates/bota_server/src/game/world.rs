@@ -1030,7 +1030,8 @@ impl World {
 impl World {
     pub(crate) fn teardown_unit_combat_state(&mut self, entity: Entity, reason: TeardownReason) {
         self.teardown_owned_effects(entity, reason);
-        if matches!(reason, TeardownReason::SpellLost(_)) {
+        if let TeardownReason::SpellLost(ability) = reason {
+            self.end_searing_swoop_flight(entity, ability);
             return;
         }
         let full = matches!(reason, TeardownReason::Reset | TeardownReason::Despawn);
@@ -2072,7 +2073,7 @@ impl World {
         self.record_lvl_pain_damage(felt);
         self.land_strikes(felt);
         self.finish_depleted_reactive_bombs();
-        self.on_damage_batrider(felt);
+        self.run_damage_bonus(felt, Self::on_damage_batrider);
         self.on_damage_treant(felt);
         self.return_active_damage(felt);
         self.on_damage_tormentor(felt);
@@ -2092,6 +2093,31 @@ impl World {
         self.on_damage_spectre(felt);
         self.on_damage_shadow_demon(felt);
         self.react_to_kit_damage(felt);
+    }
+
+    fn run_damage_bonus(&mut self, felt: &[Landed], observe: fn(&mut Self, &[Landed])) {
+        // Bonus packets can trigger ordinary reactions, such as Blink damage lock
+        // and Borrowed Time. They cannot feed another on-damage amplifier.
+        let eligible;
+        let inputs = if felt.iter().any(|hit| hit.damage_bonus) {
+            eligible = felt
+                .iter()
+                .copied()
+                .filter(|hit| !hit.damage_bonus)
+                .collect::<Vec<_>>();
+            eligible.as_slice()
+        } else {
+            felt
+        };
+        if inputs.is_empty() {
+            return;
+        }
+        let first_bonus = self.hits.len();
+        observe(self, inputs);
+        for hit in self.hits.iter_mut().skip(first_bonus) {
+            debug_assert_eq!(hit.category, crate::game::Category::Plain);
+            hit.category = crate::game::Category::DamageBonus;
+        }
     }
 
     /// What each kit does about the blows felt this tick, in its fixed order.
@@ -2132,7 +2158,7 @@ impl World {
         self.on_damage_ogre_magi(felt);
         self.on_damage_abaddon(felt);
         self.on_damage_lina(felt);
-        self.on_damage_jakiro(felt);
+        self.run_damage_bonus(felt, Self::on_damage_jakiro);
         self.on_damage_primal_beast(felt);
         self.on_damage_nyx_assassin(felt);
         self.on_damage_hoodwink(felt);

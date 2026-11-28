@@ -685,6 +685,18 @@ impl World {
         self.modifier_allegiance(target, held) == crate::game::ModifierAllegiance::Hostile
     }
 
+    pub(super) fn spell_target_allegiance(
+        &self,
+        source: Entity,
+        target: Entity,
+    ) -> ModifierAllegiance {
+        if self.foes(source, target) {
+            ModifierAllegiance::Hostile
+        } else {
+            ModifierAllegiance::Friendly
+        }
+    }
+
     /// Applies a modifier with explicit per-instance allegiance metadata.
     pub fn put_modifier_allegiant(
         &mut self,

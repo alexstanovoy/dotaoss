@@ -131,38 +131,8 @@ impl World {
         {
             return true;
         }
-        let radius = self.widened_of(u, self.lv_int(u, &d.radius, lvl));
-        let max_units = self.lv_int(u, &d.max_units, lvl).max(0) as usize;
-        let dmg_per_unit = self.lv_int(u, &d.damage_per_unit, lvl).max(0);
         let inf = Inflictor::Ability(Ab::SOUL_RIP);
-        let mut ripped = Vec::new();
-        for e in self.entities.iter() {
-            if ripped.len() >= max_units {
-                break;
-            }
-            if e == u || e == uc.target || !self.alive(e) || self.is_out_of_world(e) {
-                continue;
-            }
-            if self.stats.get(e).is_some_and(|s| s.invulnerable) {
-                continue;
-            }
-            let Some(&k) = self.kind.get(e) else {
-                continue;
-            };
-            if !(k == UnitKind::Hero || bota_core::kind_def(k).creep) {
-                continue;
-            }
-            if self.pos(e).is_some_and(|p| uc.to.within(p, radius)) {
-                ripped.push(e);
-            }
-        }
-        let count = ripped.len() as i32;
-        for e in ripped {
-            if dmg_per_unit > 0 {
-                self.push_sparing(Some(u), e, dmg_per_unit, Dk::Magical, Some(inf), true);
-            }
-        }
-        let total = count * dmg_per_unit;
+        let total = self.rip_soul_sources(u, uc.target, uc.to, lvl);
         if is_ally && is_tomb {
             let pips = self.lv_int(u, &d.tombstone_heal, lvl).max(0);
             let add = Fixed::from_int(pips * QUARTERS_A_PIP);
@@ -193,9 +163,45 @@ impl World {
             }
         } else if total > 0 {
             let amp = self.outgoing_spell_amp_bp(Some(u), Dk::Magical);
-            self.push_piercing_spell_hit(Some(u), Ab::SOUL_RIP, uc.target, total, Dk::Magical, amp);
+            self.push_spell_hit(Some(u), Ab::SOUL_RIP, uc.target, total, Dk::Magical, amp);
         }
         true
+    }
+
+    fn rip_soul_sources(&mut self, u: Entity, target: Entity, center: Vec2, lvl: usize) -> i32 {
+        let d = &UNDYING_SOUL_RIP_V;
+        let radius = self.widened_of(u, self.lv_int(u, &d.radius, lvl));
+        let max_units = self.lv_int(u, &d.max_units, lvl).max(0) as usize;
+        let dmg_per_unit = self.lv_int(u, &d.damage_per_unit, lvl).max(0);
+        let inf = Inflictor::Ability(Ab::SOUL_RIP);
+        let mut ripped = Vec::new();
+        for e in self.entities.iter() {
+            if ripped.len() >= max_units {
+                break;
+            }
+            if e == u || e == target || !self.alive(e) || self.is_out_of_world(e) {
+                continue;
+            }
+            if self.stats.get(e).is_some_and(|s| s.invulnerable) {
+                continue;
+            }
+            let Some(&k) = self.kind.get(e) else {
+                continue;
+            };
+            if !(k == UnitKind::Hero || bota_core::kind_def(k).creep) {
+                continue;
+            }
+            if self.pos(e).is_some_and(|p| center.within(p, radius)) {
+                ripped.push(e);
+            }
+        }
+        let count = ripped.len() as i32;
+        for e in ripped {
+            if dmg_per_unit > 0 {
+                self.push_sparing(Some(u), e, dmg_per_unit, Dk::Magical, Some(inf), true);
+            }
+        }
+        count * dmg_per_unit
     }
 
     /// E — Tombstone: summons a Tombstone at target point (or bunkers an allied hero with Shard).

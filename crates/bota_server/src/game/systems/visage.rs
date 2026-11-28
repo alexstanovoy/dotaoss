@@ -174,7 +174,7 @@ impl World {
                 None,
                 0,
                 0,
-                true,
+                true, // Immunity admission only. The resolved hit uses the spell’s resistance rule.
                 false,
             );
         }

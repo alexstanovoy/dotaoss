@@ -12,11 +12,11 @@ use bota_proto::{
 use crate::engine::Entity;
 use crate::game::{CooldownAdjust, Event, Hit, Purpose, SmokeCloud, TricksChannel, World};
 
-fn cloak_fade(level: u8) -> u16 {
-    CLOAK_AND_DAGGER_FADE_TICKS[usize::from(level.saturating_sub(1)).min(2)] as u16
-}
-
 impl World {
+    pub(in crate::game) fn cloak_fade(level: u8) -> u16 {
+        CLOAK_AND_DAGGER_FADE_TICKS[usize::from(level.saturating_sub(1)).min(2)] as u16
+    }
+
     pub(crate) fn blocks_ally_targeting(&self, target: Entity) -> bool {
         let blk = |k| {
             matches!(
@@ -361,7 +361,7 @@ impl World {
         if lvl == 0 {
             return;
         }
-        let fade = cloak_fade(lvl);
+        let fade = Self::cloak_fade(lvl);
         if let Some(m) = self.modifiers.get_mut(unit) {
             for h in &mut m.0 {
                 if let Mk::CloakAndDagger {
@@ -458,7 +458,7 @@ impl World {
             if !found {
                 let k = Mk::CloakAndDagger {
                     faded: false,
-                    fade_left: cloak_fade(lvl),
+                    fade_left: Self::cloak_fade(lvl),
                     bonus_ms_pct: ms,
                 };
                 self.apply_ability_mod(hero, k, Some(hero), Ab::CLOAK_AND_DAGGER, None);

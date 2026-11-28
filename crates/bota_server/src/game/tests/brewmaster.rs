@@ -541,3 +541,25 @@ fn cinder_dash_drags_its_target_toward_the_fire_brewling() {
         "pulled toward the Fire Brewling, never away"
     );
 }
+
+#[test]
+fn toggling_a_drafted_spell_does_not_brew_up() {
+    use AbilityId as Ab;
+    let mut fx = HeroTestFixture::draft(
+        HeroId::BREWMASTER,
+        [Ab::DRUNKEN_BRAWLER, Ab::ROT, Ab::THUNDER_CLAP],
+        Ab::PRIMAL_SPLIT,
+    );
+    for slot in &mut fx.world.abilities.get_mut(fx.hero).unwrap().slots {
+        if matches!(slot.id, Ab::DRUNKEN_BRAWLER | Ab::ROT | Ab::THUNDER_CLAP) {
+            slot.level = 1;
+        }
+    }
+    fx.cast_hero_projected(Ab::ROT, Target::None);
+    fx.step(1);
+    assert!(fx.has_effect(fx.hero, EffectId::ROT));
+    assert_eq!(fx.world.brawler_stance(fx.hero), Some((0, false)));
+    fx.cast_hero_projected(Ab::THUNDER_CLAP, Target::None);
+    fx.step(15);
+    assert_eq!(fx.world.brawler_stance(fx.hero), Some((0, true)));
+}

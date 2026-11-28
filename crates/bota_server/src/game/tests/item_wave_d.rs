@@ -449,6 +449,10 @@ fn essence_distiller_ground_latch_vision_and_15s_expiry() {
 fn consecrated_wraps_barrier_absorption_ms_burst_and_recharge() {
     let (mut world, r, d) = two_heroes(HeroId::SHADOW_FIEND, HeroId::PUDGE, 400);
     give_item(&mut world, r, 0, ItemId::CONSECRATED_WRAPS, 3);
+    world.inventory.get_mut(r).unwrap().slots[0]
+        .as_mut()
+        .unwrap()
+        .touched = false;
 
     let ms_base = world.stats.get(r).expect("r stats").move_speed.to_int();
 
@@ -458,6 +462,7 @@ fn consecrated_wraps_barrier_absorption_ms_burst_and_recharge() {
     world.step();
 
     assert_eq!(charges_at(&world, r, 0), 0, "all 3 charges consumed on hit");
+    assert!(slot_of(&world, r, 0).unwrap().touched);
     assert!(has_effect(&world, r, EffectId::CONSECRATED_WRAPS_BARRIER));
     assert!(
         !has_effect(&world, r, EffectId::CONSECRATED_WRAPS_SPEED_BUFF),
@@ -753,7 +758,7 @@ fn spirit_vessel_gains_charges_on_its_bearers_death() {
 }
 
 #[test]
-fn soul_release_spends_linkens_without_attaching_the_debuff() {
+fn soul_release_leaves_linkens_sphere_ready() {
     for (item, effect) in [
         (ItemId::URN_OF_SHADOWS, EffectId::URN_DAMAGE),
         (ItemId::SPIRIT_VESSEL, EffectId::SPIRIT_VESSEL_DAMAGE),
@@ -762,8 +767,8 @@ fn soul_release_spends_linkens_without_attaching_the_debuff() {
         give_item(&mut world, user, 0, item, 2);
         give_item(&mut world, enemy, 0, ItemId::LINKENS_SPHERE, 0);
         assert!(world.use_item(user, 0, Target::Unit(wire_id(enemy)), &mut Vec::new()));
-        assert!(!has_effect(&world, enemy, effect));
-        assert!(slot_of(&world, enemy, 0).unwrap().cooldown > 0);
+        assert!(has_effect(&world, enemy, effect));
+        assert_eq!(slot_of(&world, enemy, 0).unwrap().cooldown, 0);
         assert_eq!(charges_at(&world, user, 0), 1);
     }
 }
@@ -779,4 +784,22 @@ fn equal_distance_empty_urns_award_the_earlier_holder() {
     world.kill_by_hp_removal(later, victim);
     assert_eq!(charges_at(&world, earlier, 0), 2);
     assert_eq!(charges_at(&world, later, 0), 0);
+}
+
+#[test]
+fn soul_release_refuses_an_undetected_enemy_at_execution() {
+    let (mut world, user, enemy) = two_heroes(HeroId::LION, HeroId::SVEN, 200);
+    let item = ItemId::SPIRIT_VESSEL;
+    give_item(&mut world, user, 0, item, 2);
+    world.all_vision = false;
+    put_on(&mut world, enemy, ModifierKind::RuneDisguise, 120);
+    world.settle();
+    assert!(!world.can_see_of(user, enemy));
+    assert!(!world.use_effect(
+        user,
+        0,
+        (item, bota_core::item_def(item).unwrap()),
+        Target::Unit(wire_id(enemy))
+    ));
+    assert_eq!(charges_at(&world, user, 0), 2);
 }

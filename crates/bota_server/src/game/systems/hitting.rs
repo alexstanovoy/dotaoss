@@ -74,6 +74,7 @@ pub struct Landed {
     pub reflected: bool,
     /// Whether it was an attack's critical strike, see [`Category::Critical`].
     pub critical: bool,
+    pub(crate) damage_bonus: bool,
     /// True only when Chaos Knight's Chaos Strike was the winning critical strike on this blow.
     pub chaos_strike: bool,
     /// Item potency at the attack point.
@@ -423,6 +424,7 @@ impl Landed {
             removal: blow.removal,
             reflected: blow.reflected,
             critical: blow.category == Category::Critical,
+            damage_bonus: blow.category == Category::DamageBonus,
             chaos_strike: blow.chaos_strike,
             item_potency: blow.laid.potency,
             riders: blow.riders,
@@ -595,7 +597,10 @@ impl HitCx<'_> {
             && (!(stat.out_of_world || stat.invulnerable) || bypasses_banish)
             && !shielded
             && !source_combo_breaker
-            && !(blow.reflected && !blow.pierces_immunity && stat.spell_immune)
+            && !(blow.reflected
+                && blow.effect != HitEffect::FlingShare
+                && !blow.pierces_immunity
+                && stat.spell_immune)
             && !self.damage_passes_by(blow, stat)
     }
 
@@ -1510,7 +1515,7 @@ impl HitCx<'_> {
                     .source
                     .is_some_and(|source| self.kind.get(source) == Some(&UnitKind::Roshan)))
         {
-            let shared = self.share_fling_damage(blow, landed, applied);
+            let shared = self.share_fling_damage(blow, applied);
             applied -= shared;
             lost -= Fixed::from_int(shared);
         }
@@ -1540,7 +1545,7 @@ impl HitCx<'_> {
         delay_promise_damage(self.modifiers, blow, loss.raw)
     }
 
-    fn share_fling_damage(&mut self, blow: Hit, landed: &Landed, applied: i32) -> i32 {
+    fn share_fling_damage(&mut self, blow: Hit, applied: i32) -> i32 {
         let Some(partner) = self.fling_holds.iter().find_map(|hold| {
             if hold.carrier == blow.target {
                 Some(hold.carried)
@@ -1550,10 +1555,10 @@ impl HitCx<'_> {
         }) else {
             return 0;
         };
-        let Some(pool) = self.health.get(partner) else {
-            return 0;
-        };
-        if pool.hp <= Fixed::ZERO
+        if self
+            .health
+            .get(partner)
+            .is_none_or(|pool| pool.hp <= Fixed::ZERO)
             || self
                 .stats
                 .get(partner)
@@ -1561,31 +1566,23 @@ impl HitCx<'_> {
         {
             return 0;
         }
-        let partner_blow = Hit {
-            target: partner,
-            attack: false,
-            spell: false,
-            category: Category::Plain,
-            riders: Riders::NONE,
-            ..blow.with_effect(HitEffect::FlingShare)
-        };
-        let shared = bite(pool.hp, applied / 2, self.hit_spares(partner_blow));
-        if shared <= 0 {
-            return 0;
+        let shared = applied / 2;
+        if shared > 0 {
+            self.hits.push_back(Hit {
+                spell: false,
+                ..Hit::spell(
+                    blow.source,
+                    blow.inflictor,
+                    partner,
+                    shared,
+                    blow.kind,
+                    rules::NOMINAL_BP,
+                )
+                .with_effect(HitEffect::FlingShare)
+                .with_reactive()
+                .with_spares(blow.spares)
+            });
         }
-        let hp = self
-            .health
-            .get(partner)
-            .expect("Fling partner has a pool")
-            .hp;
-        let at = self
-            .transform
-            .get(partner)
-            .map_or(landed.at, |transform| transform.pos);
-        let side = self.team.get(partner).copied().unwrap_or(landed.side);
-        let mut loss = Landed::from_hit(partner_blow, hp, at, side, (shared, 0), 0, false);
-        self.pay_health(&mut loss, Fixed::from_int(shared), shared, 0);
-        self.landed.push_back(loss);
         shared
     }
 
@@ -1714,27 +1711,12 @@ impl HitCx<'_> {
             })
         {
             let lvl = usize::from(book.slots[slot_idx].level - 1);
-            let threshold = BORROWED_TIME_V
-                .hp_threshold
-                .value
-                .talented(lvl, |b| book.has_talent_key(b))
-                .int();
-            let thresh_fixed = Fixed::from_int(threshold);
+            let value = |base: &bota_core::Lv| book.lv_talented(base, lvl);
+            let threshold = Fixed::from_int(value(&BORROWED_TIME_V.hp_threshold).int());
             let after_hp = hp - lost;
-            if after_hp < thresh_fixed && (hp <= thresh_fixed || after_hp > Fixed::ZERO) {
-                let base_cd = BORROWED_TIME_V
-                    .ability_cooldown
-                    .value
-                    .talented(lvl, |b| book.has_talent_key(b))
-                    .secs()
-                    .ticks();
-                let bt_ticks = BORROWED_TIME_V
-                    .duration
-                    .value
-                    .talented(lvl, |b| book.has_talent_key(b))
-                    .secs()
-                    .ticks()
-                    .max(1);
+            if after_hp < threshold && (hp <= threshold || after_hp > Fixed::ZERO) {
+                let base_cd = value(&BORROWED_TIME_V.ability_cooldown).secs().ticks();
+                let bt_ticks = value(&BORROWED_TIME_V.duration).secs().ticks().max(1);
                 book.slots[slot_idx].cooldown = if wtf {
                     0
                 } else {
@@ -2206,17 +2188,20 @@ fn mitigated_damage<const AMPLIFIED: bool>(
     } else {
         amount
     };
-    let resist = if blow.pierces_immunity {
+    let resist = if blow.pierces_immunity_resistance() {
         stat.magic_resist_without_immunity_bp
             .unwrap_or(stat.magic_resist_bp)
     } else {
         stat.magic_resist_bp
     };
-    (
-        amount,
-        unshielded.mitigate(blow.kind, armor, resist),
-        protected,
-    )
+    // The primary victim already settled armor and resistance before splitting.
+    // The partner still resolves its own shields and save effects.
+    let taken = if blow.effect == HitEffect::FlingShare {
+        unshielded
+    } else {
+        unshielded.mitigate(blow.kind, armor, resist)
+    };
+    (amount, taken, protected)
 }
 
 fn apply_attack_shield_reductions(

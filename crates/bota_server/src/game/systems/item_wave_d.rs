@@ -171,9 +171,6 @@ impl World {
                 spec.duration_ticks,
             )
         } else {
-            if self.check_item_spell_shield(user, mark, item) {
-                return true;
-            }
             (
                 ModifierKind::SoulDamage {
                     effect: spec.damage_effect,

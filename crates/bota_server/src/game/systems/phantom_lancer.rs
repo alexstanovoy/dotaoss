@@ -240,7 +240,7 @@ impl World {
             Some(slow_mod),
             slow_dur,
             0,
-            true,
+            true, // Immunity admission only. The resolved hit uses the spell’s resistance rule.
             true,
         );
         let summon = self.spirit_lance_summon(caster, lvl);

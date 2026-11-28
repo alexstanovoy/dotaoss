@@ -1664,3 +1664,26 @@ pub(crate) fn next_innate_block(world: &World, unit: Entity) -> i32 {
         0
     }
 }
+
+pub(crate) fn put_fatal_bond(world: &mut World, source: Entity, target: Entity) {
+    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_proto::{AbilityId, EffectId, Inflictor};
+    world.put_modifier(
+        target,
+        crate::game::Modifier {
+            cached_radius: Some(50),
+            ..crate::game::Modifier::new(
+                ModifierKind::StatMod {
+                    effect: EffectId::FATAL_BONDS,
+                    dispel: Dispel::Basic,
+                    stackable: false,
+                    delta: StatDelta::ZERO,
+                    flags: ModFlags::NONE,
+                },
+                Some(source),
+                Some(Inflictor::Ability(AbilityId::FATAL_BONDS)),
+                Some(100),
+            )
+        },
+    );
+}

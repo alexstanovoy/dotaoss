@@ -473,12 +473,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let spell_immune = now.spell_immune;
         let broken =
             modifiers.is_some_and(|row| crate::game::break_with_immunity(row, spell_immune));
-        let has_item_debuff_immunity = modifiers.is_some_and(|row| {
-            row.active().any(|held| {
-                crate::game::checked_item_modifier(held.kind)
-                    .is_some_and(|template| template.debuff_immune)
-            })
-        });
+        let has_item_debuff_immunity = modifiers.is_some_and(has_item_debuff_immunity);
         let working = WorkingModifiers::new(
             cx.modifiers,
             modifiers,
@@ -2739,6 +2734,12 @@ fn stat_talent_learned(
                 .iter()
                 .find(|seat| seat.unit == Some(entity))
                 .is_some_and(|seat| bota_core::has_talent_key_of(seat.hero, book.talents, key))
+    })
+}
+
+fn has_item_debuff_immunity(modifiers: &Modifiers) -> bool {
+    modifiers.active().any(|held| {
+        crate::game::checked_item_modifier(held.kind).is_some_and(|template| template.debuff_immune)
     })
 }
 

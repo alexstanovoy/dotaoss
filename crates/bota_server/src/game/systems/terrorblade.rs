@@ -765,7 +765,7 @@ impl World {
 
     fn terror_wave_hit(&mut self, owner: Entity, victim: Entity, damage: i32, amp: i32, fear: u32) {
         if damage > 0 {
-            self.push_piercing_spell_hit(
+            self.push_spell_hit(
                 Some(owner),
                 Ab::TERROR_WAVE,
                 victim,

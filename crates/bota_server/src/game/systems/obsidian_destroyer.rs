@@ -323,7 +323,7 @@ impl World {
             is_enemy: !same_team,
         });
 
-        self.put_stat_modifier(
+        self.put_modifier_allegiant(
             on,
             Modifier::new(
                 ModifierKind::StatMod {
@@ -340,7 +340,9 @@ impl World {
                 Some(Inflictor::Ability(AbilityId::ASTRAL_IMPRISONMENT)),
                 Some(prison_ticks),
             ),
+            self.spell_target_allegiance(caster, on),
         );
+        self.ensure_stats(on);
     }
 
     /// Resolves Astral Imprisonment expiry: deals Magical damage to the imprisoned enemy (or

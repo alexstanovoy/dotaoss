@@ -1745,3 +1745,14 @@ fn only_flagged_artifact_values_receive_curio_potency() {
     );
     assert_eq!(mana.curio_value("mana_restore_pct", 100, 130), 130);
 }
+
+#[test]
+fn curio_scales_helm_of_the_hiveminds_carried_cast_range() {
+    let cast_range = |curio| {
+        let (world, hero, _, _) = armed_duel("item_helm_of_the_hivemind", curio);
+        world.stats.get(hero).unwrap().cast_range_bonus
+    };
+    let helm = bota_core::item_def(item_by_key("item_helm_of_the_hivemind").unwrap()).unwrap();
+    let carried = helm.carried_at(false, 1).cast_range_bonus;
+    assert_eq!(cast_range(true) - cast_range(false), carried * 30 / 100);
+}

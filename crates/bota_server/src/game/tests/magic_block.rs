@@ -291,3 +291,63 @@ fn positive_hostile_damage_mutes_blink_for_ninety_ticks_with_octarine() {
     world.step();
     assert_eq!(slot_of(world, fx.hero, 0).unwrap().cooldown, 90);
 }
+
+#[test]
+fn magical_projectiles_and_unit_spells_pay_immunity_resistance() {
+    use super::hero_harness::HeroTestFixture;
+    use bota_core::ModifierKind;
+    use bota_proto::{AbilityId as Ab, HeroId, Inflictor, Target};
+
+    for (hero, ability, dragon_form) in [
+        (HeroId::DRAGON_KNIGHT, Ab::DRAGON_TAIL, false),
+        (HeroId::DRAGON_KNIGHT, Ab::DRAGON_TAIL, true),
+        (HeroId::UNDYING, Ab::SOUL_RIP, false),
+        (HeroId::PHANTOM_LANCER, Ab::SPIRIT_LANCE, false),
+        (HeroId::VISAGE, Ab::SOUL_ASSUMPTION, false),
+    ] {
+        let damage = |immune| {
+            let mut fx = HeroTestFixture::new(hero, 130);
+            let (by, on) = (fx.hero, fx.foe);
+            if dragon_form {
+                assert!(fx.world.cast_elder_dragon_form(by, 0));
+            }
+            if ability == Ab::SOUL_RIP {
+                fx.spawn_seated(2, Team::Radiant, HeroId::LION, (130, 50));
+            }
+            if immune {
+                put_on(&mut fx.world, on, ModifierKind::SpellImmunity, 100);
+            }
+            fx.world.refresh_stats();
+            let target = Target::Unit(wire_id(on));
+            assert!(
+                match ability {
+                    Ab::DRAGON_TAIL => fx.world.cast_dragon_tail(by, 0, target),
+                    Ab::SOUL_RIP => fx.world.cast_soul_rip(by, 0, target),
+                    Ab::SPIRIT_LANCE => fx.world.cast_spirit_lance(by, 0, target),
+                    Ab::SOUL_ASSUMPTION => fx.world.cast_soul_assumption(by, 0, target),
+                    _ => unreachable!(),
+                },
+                "{ability:?}"
+            );
+            (0..25)
+                .flat_map(|_| fx.world.step())
+                .find_map(|event| match event.kind() {
+                    EventKind::Damaged {
+                        target,
+                        amount,
+                        inflictor: Some(Inflictor::Ability(id)),
+                        ..
+                    } if target == wire_id(on) && id == ability => Some(amount),
+                    _ => None,
+                })
+                .expect("magic spell lands")
+        };
+        let ordinary = damage(false);
+        let protected = damage(true);
+        assert!(ordinary > 0);
+        assert!(
+            (protected * 5 - ordinary * 2).abs() <= 4,
+            "{ability:?} {dragon_form} {ordinary} {protected}"
+        );
+    }
+}

@@ -865,3 +865,51 @@ fn morphling_revert_and_recast_preserve_spent_copied_charges() {
     morph_into(&mut fx, sniper);
     assert_eq!(fx.world.remaining_charges(fx.hero, Ab::SHRAPNEL), Some(3));
 }
+
+#[test]
+fn adaptive_strike_stun_attaches_under_immunity_without_knockback() {
+    let mut fx = morphling(150);
+    let (by, on) = (fx.hero, fx.foe);
+    super::support::put_on(&mut fx.world, on, ModifierKind::SpellImmunity, 100);
+    fx.world.refresh_stats();
+    assert!(
+        fx.world
+            .cast_adaptive_strike(by, 3, Target::Unit(wire_id(on)))
+    );
+    let end = fx.world.morphling.strikes[0].land_in;
+    let before = fx.pos(on);
+    fx.step(end + 2);
+    assert!(fx.has_effect(on, Ef::STUNNED));
+    assert!(!fx.world.controlled(on, bota_core::Control::Stun));
+    assert_eq!(fx.pos(on), before);
+}
+
+#[test]
+fn morph_copies_base_range_and_applies_take_aim_once() {
+    let mut fx = morphling(1500);
+    let target = fx.spawn_seated(2, Team::Dire, HeroId::SNIPER, (350, 0));
+    fx.set_level_and_skills(target, 10, [2, 2, 1, 0]);
+    assert_eq!(fx.world.carried_level(target, Ab::TAKE_AIM), 1);
+    fx.world.refresh_stats();
+    let without_lance = stats_of(&fx.world, target).attack_range;
+    super::hero_harness::give_item(
+        &mut fx.world,
+        target,
+        SlotId(2),
+        bota_proto::ItemId::DRAGON_LANCE,
+    );
+    fx.world.refresh_stats();
+    assert!(stats_of(&fx.world, target).attack_range > without_lance);
+    morph_into(&mut fx, target);
+    assert!(fx.has_effect(fx.hero, Ef::MORPH));
+    assert_eq!(fx.world.carried_level(fx.hero, Ab::TAKE_AIM), 1);
+    let form = stats_of(&fx.world, fx.hero);
+    let ebb = bota_core::heroes::morphling::data::MORPHLING_EBB_AND_FLOW_V
+        .attack_range_per_agi
+        .first()
+        .int();
+    assert_eq!(
+        form.attack_range,
+        without_lance + form.attributes.agility.scale_pct(ebb)
+    );
+}

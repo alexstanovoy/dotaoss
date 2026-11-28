@@ -114,6 +114,22 @@ impl Hit {
         }
     }
 
+    pub(crate) fn pierces_immunity_resistance(self) -> bool {
+        // The tracking payload uses one flag for impact admission and resistance.
+        // These magical projectiles use it to reach debuff-immune units.
+        self.pierces_immunity
+            && !(self.spell
+                && self.kind == DamageKind::Magical
+                && matches!(
+                    self.inflictor,
+                    Some(Inflictor::Ability(
+                        bota_proto::AbilityId::DRAGON_TAIL
+                            | bota_proto::AbilityId::SPIRIT_LANCE
+                            | bota_proto::AbilityId::SOUL_ASSUMPTION
+                    ))
+                ))
+    }
+
     pub const fn structure_class_pct(self) -> Option<i32> {
         match self.effect {
             HitEffect::CreepBuildingAttack { class_pct } => Some(class_pct),
@@ -244,6 +260,8 @@ pub enum Category {
     Cleave,
     /// An attack's own blow when it struck critically.
     Critical,
+    /// Bonus damage emitted by an on-damage amplifier.
+    DamageBonus,
 }
 
 /// A plain blow hashes as one before the field was.
@@ -253,6 +271,7 @@ impl StateHash for Category {
             Category::Plain => {}
             Category::Cleave => fnv.u8(1),
             Category::Critical => fnv.u8(2),
+            Category::DamageBonus => fnv.u8(3),
         }
     }
 }

@@ -361,18 +361,22 @@ impl World {
             duration_ticks: dur,
             level: idx as u8,
         });
-        self.apply_ability_mod(
+        let allegiance = self.spell_target_allegiance(caster, grabbed);
+        self.put_modifier_allegiant(
             grabbed,
-            Mk::StatMod {
-                effect: Ef::TINY_TOSS,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED.and(ModFlags::FLIES),
-            },
-            Some(caster),
-            Ab::TINY_TOSS,
-            Some(u32::from(dur).saturating_add(1)),
+            Modifier::new(
+                Mk::StatMod {
+                    effect: Ef::TINY_TOSS,
+                    dispel: CoreDispel::No,
+                    stackable: false,
+                    delta: StatDelta::ZERO,
+                    flags: ModFlags::STUNNED.and(ModFlags::FLIES),
+                },
+                Some(caster),
+                Some(Inflictor::Ability(Ab::TINY_TOSS)),
+                Some(u32::from(dur).saturating_add(1)),
+            ),
+            allegiance,
         );
         self.forget_walk(grabbed);
     }

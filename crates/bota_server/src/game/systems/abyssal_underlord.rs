@@ -837,7 +837,7 @@ impl World {
             for enemy in self.enemy_area_targets(portal.owner, spot, dps_radius, true) {
                 if !hit_units.contains(&enemy) {
                     hit_units.push(enemy);
-                    self.push_piercing_spell_hit(
+                    self.push_spell_hit(
                         Some(portal.owner),
                         Ab::DARK_PORTAL,
                         enemy,

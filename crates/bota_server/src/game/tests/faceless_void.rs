@@ -792,3 +792,31 @@ fn time_dilation_advances_the_charge_clock_on_the_same_ticks_as_cooldowns() {
         initial - 4
     );
 }
+
+#[test]
+fn chronosphere_freezes_owned_courier_and_ward_without_hastening_them() {
+    let mut fx = HeroTestFixture::new(HeroId::FACELESS_VOID, 700);
+    let caster = fx.hero;
+    let center = fx.pos(caster);
+    let bodies = [
+        fx.world.spawn_unit(
+            &bota_core::COURIER,
+            bota_proto::Team::Radiant,
+            center + bota_proto::Vec2::from_ints(100, 0),
+        ),
+        fx.world.spawn_unit(
+            &bota_core::OBSERVER_WARD,
+            bota_proto::Team::Radiant,
+            center + bota_proto::Vec2::from_ints(0, 100),
+        ),
+    ];
+    for body in bodies {
+        fx.world.owner.insert(body, bota_proto::SlotId(0));
+    }
+    fx.world.settle();
+    assert!(fx.world.cast_chronosphere(caster, 0, Target::Pos(center)));
+    for body in bodies {
+        assert!(fx.has_effect(body, Ef::CHRONOSPHERE_FREEZE));
+        assert!(!fx.has_effect(body, Ef::CHRONOSPHERE_SELFBUFF));
+    }
+}

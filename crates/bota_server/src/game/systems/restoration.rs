@@ -203,6 +203,12 @@ pub(super) fn settle_promise_healing(
     health: &mut Table<Health>,
     modifiers: &mut Table<Modifiers>,
 ) -> Fixed {
+    if stats
+        .get(target)
+        .is_none_or(|stat| stat.restoration_bp == 0)
+    {
+        return Fixed::ZERO;
+    }
     heal_scaled_inner(
         target,
         Gain {

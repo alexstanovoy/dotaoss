@@ -255,20 +255,7 @@ impl World {
         self.pay_for_ability(entity, at, ability.id, cost, cooldown, target);
         self.on_visible_cast(entity, ability.id, def);
         if !blocked {
-            self.brew_up_on_cast(entity);
-            self.finish_phoenix_slot_cast(entity, ability.id);
-            self.finish_pangolier_slot_cast(entity, ability.id);
-            match ability.id {
-                AbilityId::TIME_LAPSE => self.apply_time_lapse_to(entity),
-                AbilityId::TIME_LAPSE_ALLY => {
-                    if let Target::Unit(id) = target
-                        && let Some(unit) = self.of_wire(id)
-                    {
-                        self.apply_time_lapse_to(unit);
-                    }
-                }
-                _ => {}
-            }
+            self.finish_successful_slot_cast(entity, ability.id, target);
         }
         if def.procs_magic_stick
             && !def.toggle
@@ -292,6 +279,25 @@ impl World {
         } else {
             self.encore_repeat(entity, ability.id, target);
             CastOutcome::Applied
+        }
+    }
+
+    fn finish_successful_slot_cast(&mut self, entity: Entity, ability: AbilityId, target: Target) {
+        if !self.ability_is_toggle(entity, ability) {
+            self.brew_up_on_cast(entity);
+        }
+        self.finish_phoenix_slot_cast(entity, ability);
+        self.finish_pangolier_slot_cast(entity, ability);
+        match ability {
+            AbilityId::TIME_LAPSE => self.apply_time_lapse_to(entity),
+            AbilityId::TIME_LAPSE_ALLY => {
+                if let Target::Unit(id) = target
+                    && let Some(unit) = self.of_wire(id)
+                {
+                    self.apply_time_lapse_to(unit);
+                }
+            }
+            _ => {}
         }
     }
 

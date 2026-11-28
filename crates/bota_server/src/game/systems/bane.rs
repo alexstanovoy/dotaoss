@@ -329,7 +329,7 @@ impl World {
             let oldest = self.bane.nightmares.remove(0);
             self.clear_nightmare(oldest);
         }
-        let ally = self.team.get(entry.caster) == self.team.get(entry.victim);
+        let allegiance = self.spell_target_allegiance(entry.caster, entry.victim);
         for (effect, flags, ticks) in [
             (Ef::BANE_NIGHTMARE_INVULN, ModFlags::INVULNERABLE, invuln),
             (Ef::BANE_NIGHTMARE, ModFlags::STUNNED, Some(sleep)),
@@ -347,10 +347,16 @@ impl World {
                 Some(Inflictor::Ability(Ab::NIGHTMARE)),
                 Some(ticks),
             );
-            if resist && !ally {
-                self.put_modifier(entry.victim, modifier);
+            if resist && allegiance == crate::game::ModifierAllegiance::Hostile {
+                self.put_modifier_allegiant(entry.victim, modifier, allegiance);
             } else {
-                self.apply_modifier(super::modifiers::ApplyCtx::fixed(entry.victim), modifier);
+                self.apply_modifier(
+                    super::modifiers::ApplyCtx::fixed(entry.victim),
+                    Modifier {
+                        allegiance: Some(allegiance),
+                        ..modifier
+                    },
+                );
             }
         }
         self.ensure_stats(entry.victim);

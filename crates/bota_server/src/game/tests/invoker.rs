@@ -887,14 +887,32 @@ fn level_25_talents_send_more_meteors_and_a_radial_blast() {
     fx.world.invoker.fronts.clear();
     refill(&mut fx);
     invoke(&mut fx, [QUAS, WEX, EXORT]);
+    let foe = fx.foe;
+    fx.world.transform.get_mut(foe).unwrap().pos = fx.mid + Vec2::from_ints(100, 0);
     let target = at_foe(&fx);
-    press(&mut fx, FRONT, target);
-    fx.step(2);
+    let command = crate::game::Command {
+        slot: SlotId(0),
+        unit: None,
+        seq: 0,
+        queue: false,
+        order: Order::Cast {
+            slot: AbilitySlot(FRONT),
+            target,
+        },
+    };
+    let mut early = fx.world.advance_trusted(&[command]);
+    early.extend((0..3).flat_map(|_| fx.world.step()));
     assert_eq!(
         fx.world.invoker.fronts.len(),
         12,
         "Deafening Blast all around"
     );
+    let hits = early.into_iter().chain((0..40).flat_map(|_| fx.world.step()))
+        .filter(|event| matches!(event.kind(),
+        bota_proto::EventKind::Damaged { target, inflictor: Some(bota_proto::Inflictor::Ability(Ab::DEAFENING_BLAST)), .. }
+            if target == wire_id(foe)
+    )).count();
+    assert_eq!(hits, 1, "overlapping radial fronts share a single hit");
 }
 
 #[test]

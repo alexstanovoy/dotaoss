@@ -272,6 +272,10 @@ fn aeon_disk_clamps_a_lethal_blow_at_70_pct_and_prevents_damage_during_combo_bre
     let mut fx = HeroTestFixture::new(HeroId::SVEN, 200);
     let (hero, enemy) = (fx.hero, fx.foe);
     let slot = give_item(&mut fx.world, hero, ItemId::AEON_DISK);
+    fx.world.inventory.get_mut(hero).unwrap().slots[slot]
+        .as_mut()
+        .unwrap()
+        .touched = false;
     let max_hp = fx.world.stats.get(hero).expect("stats").max_hp;
     // Apply a strong-dispellable stun.
     fx.world.put_modifier(
@@ -291,6 +295,11 @@ fn aeon_disk_clamps_a_lethal_blow_at_70_pct_and_prevents_damage_during_combo_bre
         "Aeon Disk triggers Combo Breaker"
     );
     assert!(
+        super::support::slot_of(&fx.world, hero, slot)
+            .unwrap()
+            .touched
+    );
+    assert!(
         !fx.world.wears(hero, ModifierKind::Stunned),
         "Combo Breaker applies a strong dispel"
     );
@@ -304,19 +313,8 @@ fn aeon_disk_clamps_a_lethal_blow_at_70_pct_and_prevents_damage_during_combo_bre
         7500,
         "Combo Breaker grants 75% status resist"
     );
-    let first_cd = fx
-        .world
-        .inventory
-        .get(hero)
-        .and_then(|b| b.slots[slot])
-        .expect("aeon disk")
-        .cooldown;
-    assert_eq!(
-        first_cd,
-        105 * rules::TICKS_PER_SECOND,
-        "first Aeon Disk cooldown is 105s"
-    );
-
+    let disk = super::support::slot_of(&fx.world, hero, slot).unwrap();
+    assert_eq!(disk.cooldown, 105 * rules::TICKS_PER_SECOND);
     // While Combo Breaker is active: 0 incoming AND 0 outgoing damage!
     let hero_before = fx.world.health.get(hero).expect("hp").hp;
     let enemy_hp_before = fx.world.health.get(enemy).expect("enemy hp").hp;

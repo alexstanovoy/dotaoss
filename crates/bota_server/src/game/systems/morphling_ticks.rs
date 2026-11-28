@@ -89,15 +89,17 @@ impl World {
                 Ab::ADAPTIVE_STRIKE,
                 Some(strike.stun_ticks.max(1)),
             );
-            let from = self.pos(owner).unwrap_or_default();
-            self.push_unit_away(
-                owner,
-                target,
-                Ab::ADAPTIVE_STRIKE,
-                from,
-                strike.knockback,
-                strike.knockback_ticks.max(1),
-            );
+            if !self.blocks_instant_effect(target, false) {
+                let from = self.pos(owner).unwrap_or_default();
+                self.push_unit_away(
+                    owner,
+                    target,
+                    Ab::ADAPTIVE_STRIKE,
+                    from,
+                    strike.knockback,
+                    strike.knockback_ticks.max(1),
+                );
+            }
             self.ensure_stats(target);
             false
         });
