@@ -99,6 +99,7 @@ impl World {
                 self.track_backpack(hero);
             }
         }
+        self.settle_all_lost_unholy_strength();
         self.flush_dirty_stats();
         self.guard_structures();
         self.guard_cheated_heroes();
@@ -115,6 +116,7 @@ impl World {
         if !self.def.contains(entity) {
             return;
         }
+        let _ = self.settle_lost_unholy_strength(entity);
         if !self.needs_stat_settlement(entity, night) {
             #[cfg(test)]
             self.assert_ensured_stats(entity);

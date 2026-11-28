@@ -1752,3 +1752,44 @@ fn item_slot_active_reads_the_rapiers_spell_mode() {
         assert_eq!(fx.world.item_slot_active(hero, slot), spell, "level {mode}");
     }
 }
+
+#[test]
+fn backpacking_or_losing_an_unholy_item_takes_back_its_lent_health() {
+    for (item, ramp_steps) in [
+        (ItemId::ARMLET, 9),
+        (ItemId::ARMLET, bota_core::UNHOLY_RAMP_TICKS),
+        (ItemId::BERSERKERS_SABATONS, 9),
+        (ItemId::BERSERKERS_SABATONS, bota_core::UNHOLY_RAMP_TICKS),
+    ] {
+        for via_backpack in [true, false] {
+            let mut fx = HeroTestFixture::new(HeroId::SVEN, 2000);
+            let hero = fx.hero;
+            let owner = fx.world.seats[seat_idx(&fx.world, hero)].slot;
+            let base_max = fx.world.stats.get(hero).expect("stats").max_hp;
+            fx.world.health.get_mut(hero).expect("hp").hp = Fixed::ONE;
+            let slot = give_item(&mut fx.world, hero, item);
+            let mut events = Vec::new();
+            assert!(fx.world.use_item(hero, slot, Target::None, &mut events));
+            fx.step(u32::from(ramp_steps));
+            assert!(fx.world.unholy_borrowed_hp(hero) > Fixed::ZERO);
+            if via_backpack {
+                assert!(
+                    fx.world
+                        .move_item(owner, hero, slot, rules::INVENTORY_SLOTS)
+                );
+                fx.step(1);
+            } else {
+                fx.world.inventory.get_mut(hero).expect("bag").slots[slot] = None;
+                fx.world.ensure_stats(hero);
+            }
+            assert_eq!(fx.world.unholy_borrowed_hp(hero), Fixed::ZERO);
+            assert_eq!(unholy_stacks(&fx.world, hero), None);
+            assert_eq!(fx.world.stats.get(hero).expect("stats").max_hp, base_max);
+            let hp_after = fx.world.health.get(hero).expect("hp").hp;
+            assert!(
+                hp_after <= Fixed::from_int(5),
+                "{item:?} ramp={ramp_steps} backpack={via_backpack} converted borrowed HP into {hp_after:?}"
+            );
+        }
+    }
+}

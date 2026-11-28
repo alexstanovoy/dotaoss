@@ -173,23 +173,8 @@ impl World {
             })
         });
         if let Some((held_item, ramp_ticks)) = existing {
-            let hp_before = self.health.get(user).map_or(Fixed::ONE, |h| h.hp);
-            self.remove_modifiers_where(user, crate::game::RemovalReason::Replaced, |h| {
-                matches!(h.kind, ModifierKind::UnholyStrength { .. })
-            });
-            if let Some(stack) = self
-                .inventory
-                .get_mut(user)
-                .and_then(|bag| bag.usable_stack_mut(slot))
-            {
-                stack.active = false;
-            }
-            let hp_lost = unholy_borrowed_hp(held_item, ramp_ticks);
+            self.close_unholy_strength(user, held_item, ramp_ticks);
             self.ensure_stats(user);
-            if let Some(pool) = self.health.get_mut(user) {
-                let max_hp = self.stats.get(user).map_or(Fixed::ONE, |s| s.max_hp);
-                pool.hp = (hp_before - hp_lost).max(Fixed::ONE).min(max_hp);
-            }
             return true;
         }
         if let Some(stack) = self
@@ -245,14 +230,8 @@ impl World {
             })
             .collect();
         for (entity, item, ramp_ticks) in bearers {
-            let still_held = self.alive(entity)
-                && self
-                    .active_item_stacks(entity)
-                    .any(|(_, stack)| stack.id == item);
-            if !still_held {
-                self.remove_modifiers_where(entity, crate::game::RemovalReason::Replaced, |h| {
-                    matches!(h.kind, ModifierKind::UnholyStrength { .. })
-                });
+            if self.settle_lost_unholy_strength(entity) {
+                self.ensure_stats(entity);
                 continue;
             }
             if ramp_ticks < UNHOLY_RAMP_TICKS {
@@ -1021,5 +1000,63 @@ impl World {
                 } => Some((item, ramp_ticks)),
                 _ => None,
             })
+    }
+
+    fn close_unholy_strength(&mut self, entity: Entity, held_item: ItemId, ramp_ticks: u8) {
+        let hp_before = self.health.get(entity).map_or(Fixed::ONE, |h| h.hp);
+        let hp_lost = unholy_borrowed_hp(held_item, ramp_ticks);
+        let bonus_str = bota_core::unholy_strength_bonus_str(held_item, ramp_ticks);
+        self.remove_modifiers_where(entity, crate::game::RemovalReason::Replaced, |h| {
+            matches!(h.kind, ModifierKind::UnholyStrength { .. })
+        });
+        if let Some(bag) = self.inventory.get_mut(entity) {
+            for stack in bag.every_stack_mut() {
+                if stack.id == held_item {
+                    stack.active = false;
+                }
+            }
+        }
+        if let Some(stats) = self.stats.get_mut_untracked(entity) {
+            let str_with = stats.attributes.strength;
+            let str_without = (str_with - bonus_str).max(Fixed::ZERO);
+            let max_hp_loan = Fixed::from_int(
+                (str_with.to_int() - str_without.to_int()).max(0) * rules::HP_PER_STRENGTH,
+            );
+            stats.max_hp = (stats.max_hp - max_hp_loan).max(Fixed::ONE);
+        }
+        if let Some(pool) = self.health.get_mut(entity) {
+            let cap = self.stats.get(entity).map_or(hp_before, |s| s.max_hp);
+            pool.hp = (hp_before - hp_lost).max(Fixed::ONE).min(cap);
+        }
+    }
+
+    pub(crate) fn settle_lost_unholy_strength(&mut self, entity: Entity) -> bool {
+        let Some((item, ramp_ticks)) = self.unholy_strength(entity) else {
+            return false;
+        };
+        let still_held = self.alive(entity)
+            && self
+                .active_item_stacks(entity)
+                .any(|(_, stack)| stack.id == item);
+        if still_held {
+            return false;
+        }
+        if self.alive(entity) {
+            self.close_unholy_strength(entity, item, ramp_ticks);
+        } else {
+            self.unholy_strength_off_on_death(entity);
+        }
+        true
+    }
+
+    pub(crate) fn settle_all_lost_unholy_strength(&mut self) {
+        let bearers: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&entity| self.unholy_strength(entity).is_some())
+            .collect();
+        for entity in bearers {
+            let _ = self.settle_lost_unholy_strength(entity);
+        }
     }
 }
