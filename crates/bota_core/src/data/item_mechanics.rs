@@ -66,6 +66,9 @@ const fn from_with_charges(d: &ItemData, charges: u8) -> ItemDef {
             None => None,
         },
         cast_range: d.cast_range,
+        target_team: d.target_team,
+        target_types: d.target_types,
+        target_flags: d.target_flags,
         behavior: d.behavior,
         values: d.values,
         point: d.cast_point.0,
@@ -82,6 +85,7 @@ const fn from_with_charges(d: &ItemData, charges: u8) -> ItemDef {
         } else {
             d.builds[0]
         },
+        recipe_starred_parts: d.recipe_starred_parts,
         ..PLAIN
     }
 }

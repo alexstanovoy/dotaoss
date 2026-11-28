@@ -91,7 +91,12 @@ fn header(build: &str) -> String {
 
 /// The ways `result` is built, each a list of item ids: a recipe's requirements, and the recipe
 /// scroll itself where it costs gold. Every part must be registered.
-fn builds(items: &Kv, registered: &[Registered], result: &str) -> Result<Vec<Vec<u16>>, String> {
+struct Build {
+    parts: Vec<u16>,
+    starred: u8,
+}
+
+fn builds(items: &Kv, registered: &[Registered], result: &str) -> Result<Vec<Build>, String> {
     let id_of = |key: &str| {
         registered
             .iter()
@@ -119,12 +124,21 @@ fn builds(items: &Kv, registered: &[Registered], result: &str) -> Result<Vec<Vec
             continue;
         }
         for parts in requirements {
-            let mut way: Vec<u16> = parts
-                .iter()
-                .map(|part| id_of(part))
-                .collect::<Result<_, _>>()?;
+            let mut way = Build {
+                parts: Vec::new(),
+                starred: 0,
+            };
+            for (index, part) in parts.iter().enumerate() {
+                let key = part.trim_end_matches('*');
+                if key != part {
+                    way.starred |= 1u8.checked_shl(index as u32).ok_or_else(|| {
+                        format!("{result} has a starred part past the eighth slot")
+                    })?;
+                }
+                way.parts.push(id_of(key)?);
+            }
             if recipe.cost > 0 {
-                way.push(id_of(key)?);
+                way.parts.push(id_of(key)?);
             }
             ways.push(way);
         }
@@ -146,13 +160,16 @@ fn builds(items: &Kv, registered: &[Registered], result: &str) -> Result<Vec<Vec
             && let Some(Kv::Text(recipe_key)) = prev_block.get("UpgradeRecipe")
         {
             let recipe_key = recipe_key.trim();
-            ways.push(vec![id_of(&prev)?, id_of(recipe_key)?]);
+            ways.push(Build {
+                parts: vec![id_of(&prev)?, id_of(recipe_key)?],
+                starred: 0,
+            });
         }
     }
     Ok(ways)
 }
 
-fn write_row(out: &mut String, entry: &Registered, row: &Item, builds: &[Vec<u16>]) {
+fn write_row(out: &mut String, entry: &Registered, row: &Item, builds: &[Build]) {
     let _ = writeln!(
         out,
         "\npub(crate) const {}: ItemData = ItemData {{\n    id: ItemId({}),\n    key: \"{}\",",
@@ -323,16 +340,20 @@ fn write_limits(out: &mut String, row: &Item) {
 }
 
 /// What it is built of, the values bonuses scale, its aim and its numbers.
-fn write_lists(out: &mut String, row: &Item, builds: &[Vec<u16>]) {
+fn write_lists(out: &mut String, row: &Item, builds: &[Build]) {
     if !builds.is_empty() {
         let ways: Vec<String> = builds
             .iter()
             .map(|way| {
-                let ids: Vec<String> = way.iter().map(|id| format!("ItemId({id})")).collect();
+                let ids: Vec<String> = way.parts.iter().map(|id| format!("ItemId({id})")).collect();
                 format!("&[{}]", ids.join(", "))
             })
             .collect();
         let _ = writeln!(out, "    builds: &[{}],", ways.join(", "));
+    }
+    if builds.iter().any(|way| way.starred != 0) {
+        let masks: Vec<u8> = builds.iter().map(|way| way.starred).collect();
+        let _ = writeln!(out, "    recipe_starred_parts: &{masks:?},");
     }
     if !row.aoe.is_empty() {
         let aoe: Vec<String> = row.aoe.iter().map(|key| format!("\"{key}\"")).collect();

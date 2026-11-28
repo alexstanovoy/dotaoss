@@ -130,6 +130,10 @@ pub enum TargetTeam {
 pub struct UnitTargets(u32);
 
 impl UnitTargets {
+    pub(crate) const fn bits(self) -> u32 {
+        self.0
+    }
+
     pub const NONE: UnitTargets = UnitTargets(0);
     pub const HERO: UnitTargets = UnitTargets(1 << 0);
     pub const CREEP: UnitTargets = UnitTargets(1 << 1);
@@ -164,6 +168,10 @@ impl UnitTargets {
 pub struct TargetFlags(u32);
 
 impl TargetFlags {
+    pub(crate) const fn bits(self) -> u32 {
+        self.0
+    }
+
     pub const NONE: TargetFlags = TargetFlags(0);
     pub const MAGIC_IMMUNE_ENEMIES: TargetFlags = TargetFlags(1 << 0);
     pub const FOW_VISIBLE: TargetFlags = TargetFlags(1 << 1);

@@ -890,6 +890,8 @@ pub struct ItemDef {
     /// Other sets of parts it is built from as well, each setting the build
     /// to an attribute of its own. Empty for one with a single recipe.
     pub alternatives: &'static [Recipe<'static>],
+    /// One bit per part position in each native recipe, set on starred requirements.
+    pub recipe_starred_parts: &'static [u8],
     /// What it adds to whoever carries it; health regeneration is per charge when mergeable.
     pub carried: Carried,
     /// What it adds to a carrier with a ranged attack instead. Absent for
@@ -903,6 +905,10 @@ pub struct ItemDef {
     pub retired: bool,
     /// How a use of it is aimed. Absent for one that cannot be used.
     pub aim: Option<Aim>,
+    /// Targeting fields from the item script. Some item effects refine these at runtime.
+    pub target_team: Option<crate::TargetTeam>,
+    pub target_types: crate::UnitTargets,
+    pub target_flags: crate::TargetFlags,
     /// How far one use reaches, in world units: Dota's `AbilityCastRange`.
     /// Zero for one that reaches nowhere of its own.
     pub cast_range: i32,
@@ -1598,11 +1604,15 @@ pub(crate) const PLAIN: ItemDef = ItemDef {
     mode_bonus: 0,
     components: &[],
     alternatives: &[],
+    recipe_starred_parts: &[],
     carried: NOTHING,
     ranged: None,
     carried_levels: &[],
     retired: false,
     aim: None,
+    target_team: None,
+    target_types: crate::UnitTargets::NONE,
+    target_flags: crate::TargetFlags::NONE,
     cast_range: 0,
     behavior: Behavior::NONE,
     pierce_uses_potency: false,

@@ -521,8 +521,7 @@ fn behavior(text: &str) -> Result<Vec<&'static str>, String> {
         .collect()
 }
 
-/// A recipe's ways to build, in file order: `"item_boots*;item_gloves"` is two parts (the
-/// star, which part's state the build keeps, is not modelled). One semicolon may end the list
+/// A recipe's ways to build, in file order, with native asterisks intact. One semicolon may end the list
 /// (7.41f's Octarine Core: `"item_soul_booster;item_tiara_of_selemene;"`); an empty list or an
 /// empty part anywhere else is refused.
 fn requirements(block: &Kv) -> Result<Vec<Vec<String>>, String> {
@@ -542,11 +541,11 @@ fn requirements(block: &Kv) -> Result<Vec<Vec<String>>, String> {
 fn parts_of(list: &str) -> Result<Vec<String>, String> {
     let list = list.trim();
     let list = list.strip_suffix(';').unwrap_or(list);
-    let parts: Vec<String> = list
-        .split(';')
-        .map(|part| part.trim().trim_end_matches('*').to_owned())
-        .collect();
-    if parts.iter().any(String::is_empty) {
+    let parts: Vec<String> = list.split(';').map(|part| part.trim().to_owned()).collect();
+    if parts
+        .iter()
+        .any(|part| part.trim_end_matches('*').is_empty())
+    {
         return Err(format!("{list:?} names an empty part"));
     }
     Ok(parts)
@@ -739,7 +738,10 @@ mod tests {
             requirements(source.items().get("item_recipe_x").expect("a recipe"))
         };
         let both = Ok(vec![vec!["item_a".to_owned(), "item_b".to_owned()]]);
-        assert_eq!(parse("item_a;item_b*;"), both);
+        assert_eq!(
+            parse("item_a;item_b*;"),
+            Ok(vec![vec!["item_a".to_owned(), "item_b*".to_owned()]])
+        );
         assert_eq!(parse("item_a;item_b"), both);
         for (list, empty) in [
             ("item_a;;item_b", "item_a;;item_b"),

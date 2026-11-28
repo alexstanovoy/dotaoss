@@ -220,7 +220,11 @@ pub const fn item_target(def: &crate::ItemDef, ally: Option<crate::AllyUse>) -> 
 /// alone (`DOTA_UNIT_TARGET_HERO`: "you or a target allied hero", Build 6997), where Glimmer
 /// Cape also takes allied creeps.
 pub const fn item_reaches_kind(item: bota_proto::ItemId, kind: bota_proto::UnitKind) -> bool {
-    item.0 != bota_proto::ItemId::SHADOW_AMULET.0 || matches!(kind, bota_proto::UnitKind::Hero)
+    item.0 != bota_proto::ItemId::SHADOW_AMULET.0
+        || matches!(kind, bota_proto::UnitKind::Hero)
+        || !crate::ITEMS[item.0 as usize]
+            .target_types
+            .is(crate::UnitTargets::HERO)
 }
 
 /// Whether an allied target of `target_kind` (with `has_bag`) may receive an `AllyUse` item action.

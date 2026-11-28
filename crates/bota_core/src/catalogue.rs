@@ -669,6 +669,19 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
         shared_wait: flag, int [mana_cost, health_cost],
         stock: stock, breaks_on_damage: u64, mode: attribute, mode_bonus: int,
         components: ids, alternatives: recipes, carried: carried,
+        slice 0xFB => recipe_starred_parts |h, mask| h.u64(*mask as u64),
+        group [target_team, target_types, target_flags] => |h| {
+            let team = match target_team {
+                None => 0,
+                Some(crate::TargetTeam::Enemy) => 1,
+                Some(crate::TargetTeam::Friendly) => 2,
+                Some(crate::TargetTeam::Both) => 3,
+                Some(crate::TargetTeam::Custom) => 4,
+            };
+            let types = target_types.bits() as u64;
+            let flags = target_flags.bits() as u64;
+            digest_if_any!(h, 0xFC, [u64 team, u64 types, u64 flags])
+        },
         disassemble => |h| h.u64(match disassemble { DisassembleRule::Window => 0, DisassembleRule::Always => 1, DisassembleRule::Never => 2 }),
         opt ranged |h, r| h.carried(r),
         retired: flag, aim: aim, cast_range: int,
@@ -735,18 +748,17 @@ mod digest_pin_tests {
     #[test]
     fn pinned_catalogue_digests_are_bit_identical() {
         assert_eq!(
-            Catalogue::first(55).expect("55 items").prefix().digest,
-            0x2cf1_6c66_a28d_0e2e,
+            [55, 361, 362, Catalogue::FULL.items()].map(|count| Catalogue::first(count)
+                .expect("valid prefix")
+                .prefix()
+                .digest),
+            [
+                0xbdfd_7cea_434f_abd6,
+                0xda39_0a1f_5a1f_e972,
+                0xb4f6_918d_b0a2_d999,
+                0xd795_320f_bb9b_4666,
+            ]
         );
-        assert_eq!(
-            Catalogue::first(361).expect("361 items").prefix().digest,
-            0x7e59_87c3_5644_00f4,
-        );
-        assert_eq!(
-            Catalogue::first(362).expect("362 items").prefix().digest,
-            0x5fc7_18d7_9c4a_a37f,
-        );
-        assert_eq!(Catalogue::FULL.prefix().digest, 0x4ecc_ba17_5e88_0aa4);
     }
 }
 

@@ -302,6 +302,8 @@ pub struct ItemData {
     /// The ways it is built, each the parts a recipe asks for and the recipe scroll where that
     /// costs gold. Empty for one bought whole.
     pub builds: &'static [&'static [ItemId]],
+    /// Per-build position masks for the native asterisks in `ItemRequirements`.
+    pub recipe_starred_parts: &'static [u8],
     /// The keys of the values an AoE bonus widens (`affected_by_aoe_increase`).
     pub aoe: &'static [&'static str],
     /// The keys of the values the Item Potency of the attack that carries them scales
@@ -374,6 +376,7 @@ impl ItemData {
         dispel: Dispel::Unstated,
         immunity: Immunity::Unstated,
         builds: &[],
+        recipe_starred_parts: &[],
         aoe: &[],
         potency: &[],
         shared_cooldown: None,
