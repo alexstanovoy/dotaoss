@@ -40,7 +40,6 @@ pub(crate) fn stats() -> Stats {
         glacier_high_ground: false,
         magic_resist_bp: 0,
         immunity_magic_resist_bp: 0,
-        magic_resist_without_immunity_bp: None,
         status_resist_bp: 0,
         debuff_amp_pct: 0,
         physical_amp_bp: rules::NOMINAL_BP,
@@ -110,6 +109,7 @@ pub(crate) fn stats() -> Stats {
         restoration_redirect_bp: 0,
         outgoing_heal_bp: rules::NOMINAL_BP,
         outgoing_ally_heal_amp_bp: 0,
+        incoming_heal_bp: rules::NOMINAL_BP,
         illusion_attack_taken_bp: rules::NOMINAL_BP,
         slow_resist_bp: 0,
         accuracy: Odds::NEVER,
@@ -778,8 +778,11 @@ pub(crate) fn created_enemy(world: &World) -> Entity {
 
 /// Lays one item in a hero's first slot.
 pub(crate) fn hand_item(world: &mut World, hero: Entity, item: ItemId, charges: u8) {
+    let owner = world.owner.get(hero).copied().unwrap_or(SlotId(0));
+    let mut stack = fresh_stack(item, charges);
+    stack.owner = owner;
     if let Some(bag) = world.inventory.get_mut(hero) {
-        bag.slots[0] = Some(fresh_stack(item, charges));
+        bag.slots[0] = Some(stack);
     }
 }
 

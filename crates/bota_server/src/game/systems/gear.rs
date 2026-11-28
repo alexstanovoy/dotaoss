@@ -255,13 +255,14 @@ fn assemble_once(
             }
             return true;
         }
-        if let Some(landing) = spent.lowest() {
+        if let Some(landing) = resolve_recipe_landing(pool, &spent, def) {
             let parts = || {
                 held.iter()
                     .filter(|(at, _)| spent.count(*at) != 0)
                     .map(|(_, stack)| stack)
             };
-            let first = pool_slot(pool, landing).expect("a consumed part lands the build");
+            let first = pool_slot(pool, spent.lowest().expect("recipe has parts"))
+                .expect("a consumed part lands the build");
             let mut built = recipe_stack(def, owner, tick, fell, first, parts);
             built.mode = mode;
             land_recipe(pool, &spent, landing, built);
@@ -269,6 +270,28 @@ fn assemble_once(
         }
     }
     false
+}
+
+fn resolve_recipe_landing(
+    pool: &[&mut Inventory],
+    spent: &RecipeParts,
+    def: &ItemDef,
+) -> Option<usize> {
+    let lowest = spent.lowest()?;
+    if def.limits.backpack {
+        return Some(lowest);
+    }
+    let in_hero_backpack = pool
+        .first()
+        .is_some_and(|bag| bag.slots.len() > rules::INVENTORY_SLOTS)
+        && (rules::INVENTORY_SLOTS..POOL_STRIDE).contains(&lowest);
+    if !in_hero_backpack {
+        return Some(lowest);
+    }
+    // Non-backpackable items (e.g. Divine Rapier) need a main-inventory slot to assemble.
+    pool[0].slots[..rules::INVENTORY_SLOTS]
+        .iter()
+        .position(Option::is_none)
 }
 
 fn recipe_stack<'a, Parts: Iterator<Item = &'a ItemStack>>(
@@ -321,7 +344,7 @@ fn recipe_stack<'a, Parts: Iterator<Item = &'a ItemStack>>(
 }
 
 fn land_recipe(pool: &mut [&mut Inventory], spent: &RecipeParts, landing: usize, built: ItemStack) {
-    let mut empty_landing: Option<usize> = None;
+    let mut landing_slot = landing;
     for (at, _) in spent.iter() {
         let slot = pool_slot(pool, at);
         if let Some(stack) = slot
@@ -332,10 +355,12 @@ fn land_recipe(pool: &mut [&mut Inventory], spent: &RecipeParts, landing: usize,
             stack.free_charges = stack.free_charges.min(stack.charges);
         } else {
             *slot = None;
-            empty_landing = Some(empty_landing.map_or(at, |best| best.min(at)));
+            if at < landing_slot {
+                landing_slot = at;
+            }
         }
     }
-    *pool_slot(pool, empty_landing.unwrap_or(landing)) = Some(built);
+    *pool_slot(pool, landing_slot) = Some(built);
 }
 
 /// The slots a hero of this kind carries, all unlearned.
@@ -466,8 +491,8 @@ pub(super) fn carried_bonus_with_inventory_potency(
             .take(rules::INVENTORY_SLOTS)
             .flatten()
             .filter(|stack| stack.mute == 0)
+            .filter(|stack| !item_muted_for_foreign_owner(holder, stack))
             .inspect(|stack| observe_stack(stack))
-            .filter(|stack| !super::item_wave_e::rapier_muted_for(holder, stack))
             .chain(neutral)
             .map(|stack| CarriedItem {
                 id: stack.id,
@@ -487,6 +512,19 @@ pub(super) fn carried_bonus_with_inventory_potency(
     );
     tweak_neutral_carried(&mut total, inventory, ranged, stonefeather, bauble, potency);
     total
+}
+
+pub(crate) fn item_muted_for_foreign_owner(holder: Option<SlotId>, stack: &ItemStack) -> bool {
+    if stack.owner == SlotId(u8::MAX) {
+        return false;
+    }
+    if stack.id == ItemId::RAPIER {
+        return super::item_wave_e::rapier_muted_for(holder, stack);
+    }
+    if holder.is_none_or(|h| h == stack.owner) {
+        return false;
+    }
+    !item_def(stack.id).is_some_and(ItemDef::shareable_with_allies)
 }
 
 fn curio_carried(def: &ItemDef, mut carried: Carried, potency: i32) -> Carried {
@@ -550,7 +588,7 @@ fn merge_scaled_enchantment(total: &mut Carried, scaled: Carried) {
     total.lifesteal_pct += scaled.lifesteal_pct;
     total.spell_lifesteal_pct += scaled.spell_lifesteal_pct;
     total.restoration_amp_bp =
-        bota_core::amp_both(total.restoration_amp_bp, scaled.restoration_amp_bp);
+        bota_core::diminishing_both(total.restoration_amp_bp, scaled.restoration_amp_bp);
     total.spell_amp_pct += scaled.spell_amp_pct;
     total.status_resist_bp =
         bota_core::resist_both(total.status_resist_bp, scaled.status_resist_bp);
@@ -1118,6 +1156,9 @@ impl World {
         stack: &ItemStack,
         def: &ItemDef,
     ) -> Result<Aim, RejectReason> {
+        if item_muted_for_foreign_owner(self.owner.get(unit).copied(), stack) {
+            return Err(RejectReason::ItemRestricted);
+        }
         if def.permanent.is_some_and(|grant| {
             grant.on == bota_core::UpgradeOn::Use
                 && grant.upgrade != bota_core::HeroUpgrade::MoonShard

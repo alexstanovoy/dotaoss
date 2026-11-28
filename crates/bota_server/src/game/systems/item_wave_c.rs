@@ -598,6 +598,24 @@ impl World {
         self.start_linear_displacement(source, Inflictor::Item(item), on, dir, distance, duration)
     }
 
+    fn nullifier_force_reduction_pct(&self, on: Entity) -> i32 {
+        let Some(mods) = self.modifiers.get(on) else {
+            return 0;
+        };
+        let mut best = 0;
+        for held in mods.active() {
+            if let ModifierKind::ItemBuff { item, index, .. } = held.kind
+                && let Some(def) = item_def(item)
+                && let Some(template) = def.modifiers.get(usize::from(index))
+                && template.continuous_dispel
+                && !self.blocks_instant_effect(on, template.pierces_immunity)
+            {
+                best = best.max(def.value_int("knockback_reduction").clamp(0, 100));
+            }
+        }
+        best
+    }
+
     pub(super) fn start_linear_displacement(
         &mut self,
         source: Entity,
@@ -613,7 +631,8 @@ impl World {
             (i64::from(distance) * i64::from((rules::NOMINAL_BP - kb_resist).max(0))
                 / i64::from(rules::NOMINAL_BP)) as i32
         } else {
-            distance
+            let nullifier_cut = self.nullifier_force_reduction_pct(on);
+            (i64::from(distance) * i64::from((100 - nullifier_cut).clamp(0, 100)) / 100) as i32
         };
         let Some(tf) = self.transform.get(on).copied() else {
             return false;

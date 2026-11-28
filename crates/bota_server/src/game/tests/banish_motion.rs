@@ -171,39 +171,53 @@ fn cyclone_projects_forced_view_height_and_is_dispellable_by_enemy_nullifier() {
         forced.height
     );
 
-    // Enemy Nullifier CAN target and dispel the Cycloned foe early!
-    assert!(
-        fx.world.use_item(
-            hero,
-            nullifier_slot,
-            Target::Unit(wire_id(foe)),
-            &mut events
-        ),
-        "enemy Nullifier must be allowed to target a Cycloned enemy"
-    );
-    // Nullifier projectile travels at 1100 u/s over 300u (~9 ticks), well before 75t Cyclone ends.
+    // New enemy Nullifier cast must NOT acquire an already-airborne self-Cyclone (7.42a);
+    // an already-launched Nullifier missile or existing Nullify still strips Cyclone.
+    assert!(!fx.world.use_item(
+        hero,
+        nullifier_slot,
+        Target::Unit(wire_id(foe)),
+        &mut events
+    ));
+    assert_in_flight_nullifier_and_wind_waker_dispel(&mut fx, hero, foe, nullifier_slot, euls_slot);
+}
+
+fn assert_in_flight_nullifier_and_wind_waker_dispel(
+    fx: &mut HeroTestFixture,
+    hero: crate::game::Entity,
+    foe: crate::game::Entity,
+    nullifier_slot: usize,
+    euls_slot: usize,
+) {
+    let mut events = Vec::new();
+    fx.step(75);
+    assert!(!fx.world.is_cycloned(foe));
+    fx.world.inventory.get_mut(foe).unwrap().slots[euls_slot]
+        .as_mut()
+        .unwrap()
+        .cooldown = 0;
+    assert!(fx.world.use_item(
+        hero,
+        nullifier_slot,
+        Target::Unit(wire_id(foe)),
+        &mut events
+    ));
+    fx.step(1);
+    assert!(fx.world.use_item(foe, euls_slot, Target::None, &mut events));
+    assert!(fx.world.is_cycloned(foe));
     fx.step(15);
-    assert!(
-        !fx.world.is_cycloned(foe),
-        "Nullifier must dispel Cyclone early"
-    );
-    assert!(
-        !fx.world.stats.get(foe).expect("stats").invulnerable,
-        "dispelling Cyclone must end invulnerability early"
-    );
+    assert!(!fx.world.is_cycloned(foe));
+    assert!(!fx.world.stats.get(foe).expect("stats").invulnerable);
     let after_view = fx.world.view_full();
     let after_foe = after_view
         .units
         .iter()
         .find(|u| u.id == wire_id(foe))
-        .expect("foe in snapshot");
-    assert!(
-        after_foe.forced.is_none(),
-        "ForcedView must clear once Cyclone is dispelled"
-    );
+        .expect("foe");
+    assert!(after_foe.forced.is_none());
 
-    // Also verify direct basic enemy dispel (`dispel_enemy`) strips Wind Waker Cyclone.
-    let ww_slot = give_item(&mut fx, foe, ItemId::WIND_WAKER);
+    let ww_slot = give_item(fx, foe, ItemId::WIND_WAKER);
+    fx.world.mana.get_mut(foe).expect("mana").mana = Fixed::from_int(500);
     assert!(fx.world.use_item(foe, ww_slot, Target::None, &mut events));
     assert!(fx.world.is_cycloned(foe));
     assert!(fx.world.dispel_enemy(foe));

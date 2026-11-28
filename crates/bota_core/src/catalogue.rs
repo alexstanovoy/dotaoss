@@ -402,6 +402,7 @@ impl Fnv {
             nz 0x102 => knockback_resist_bp,
             group [outgoing_damage_pct, aoe_pct, unobstructed] => |h|
                 digest_if_any!(h, 0x103, [int outgoing_damage_pct, int aoe_pct, flag unobstructed]),
+            nz 0x104 => outgoing_heal_amp_bp,
         })
     }
 
@@ -732,12 +733,12 @@ mod digest_pin_tests {
         );
         assert_eq!(
             Catalogue::first(361).expect("361 items").prefix().digest,
-            0x1746_16bb_1234_9a9b,
+            0x7e59_87c3_5644_00f4,
         );
         assert_eq!(
             Catalogue::first(362).expect("362 items").prefix().digest,
-            0xd103_2245_87bf_adf4,
+            0x5fc7_18d7_9c4a_a37f,
         );
-        assert_eq!(Catalogue::FULL.prefix().digest, 0x95bd_8384_b084_d41b);
+        assert_eq!(Catalogue::FULL.prefix().digest, 0x4ecc_ba17_5e88_0aa4);
     }
 }

@@ -427,3 +427,42 @@ fn eclipse_requires_lucent_beam_temporary_night_hit_cap_scepter_and_l20_talent()
         "ally must stop firing Eclipse beams after Luna ResetHero"
     );
 }
+
+#[test]
+fn pipe_barrier_absorbs_before_lunar_orbit_incoming_damage_reduction() {
+    let mut f = luna_arena(400);
+    f.set_level_and_skills(f.hero, 10, [0, 4, 0, 0, 0]);
+    let pipe = bota_core::item_by_key("item_pipe").unwrap();
+    let pipe_eff = bota_core::item_def(pipe).unwrap().modifiers[0].effect;
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            ModifierKind::Barrier {
+                effect: pipe_eff,
+                dispel: bota_core::Dispel::Basic,
+                kind: bota_core::BarrierKind::Magical,
+                remaining: 200,
+            },
+            Some(f.hero),
+            None,
+            Some(300),
+        ),
+    );
+    assert!(
+        f.world
+            .begin_ability(f.hero, bota_proto::AbilitySlot(1), Target::None)
+    );
+    f.world.refresh_stats();
+    let mr = stats_of(&f.world, f.hero).magic_resist_bp;
+    let after_mr = (400_i64 * i64::from(rules::NOMINAL_BP - mr)) / i64::from(rules::NOMINAL_BP);
+    let expected = ((after_mr - 200) * 80 / 100) as i32;
+    let hp_before = f.hp(f.hero);
+    f.world
+        .push_hit(Some(f.foe), f.hero, 400, DamageKind::Magical, None);
+    f.step(1);
+    let lost = (hp_before - f.hp(f.hero)).to_int();
+    assert!(
+        (lost - expected).abs() <= 2,
+        "Pipe must absorb before Lunar Orbit reduction: expected ~{expected}, got {lost}"
+    );
+}

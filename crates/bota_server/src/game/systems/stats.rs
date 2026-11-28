@@ -169,8 +169,6 @@ fn derive_one(cx: &mut StatsCx<'_>, entity: Entity, kind: &'static UnitDef) {
     state.settle_combat();
     state.settle_pools();
     state.now.attack_time = state.bat.resolve();
-    state.now.magic_resist_without_immunity_bp =
-        (state.now.immunity_magic_resist_bp != 0).then_some(state.now.magic_resist_bp);
     state.now.magic_resist_bp = bota_core::resist_both(
         state.now.magic_resist_bp,
         state.now.immunity_magic_resist_bp,
@@ -1714,21 +1712,24 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let carried = self.carried;
         let sums = &mut self.sums;
         let equilibrium_heal_amp_bp = self.intermediate.equilibrium_heal_amp_bp;
-        // Dota 7.42: all Health Restoration amplifications and reductions stack multiplicatively.
-        let mut restoration_factor_bp = sums.restoration_factor_bp;
-        if let Some(carried) = &carried
-            && carried.restoration_amp_bp != 0
-        {
-            restoration_factor_bp =
-                scale_restoration(restoration_factor_bp, carried.restoration_amp_bp);
+        // Dota 7.42: positive and negative restoration modifiers stack diminishingly within their
+        // own sign (`1 - prod(1 - x_i)`), then add together against nominal.
+        let mut pos_bp = sums.restoration_amp_bp;
+        let mut neg_bp = sums.restoration_neg_bp;
+        if let Some(carried) = &carried {
+            if carried.restoration_amp_bp > 0 {
+                pos_bp = bota_core::diminishing_both(pos_bp, carried.restoration_amp_bp);
+            }
+            if carried.outgoing_heal_amp_bp > 0 {
+                now.outgoing_heal_bp =
+                    scale_restoration(now.outgoing_heal_bp, carried.outgoing_heal_amp_bp);
+            }
         }
         if sums.restoration_cut_bp > 0 {
-            restoration_factor_bp =
-                scale_restoration(restoration_factor_bp, -sums.restoration_cut_bp);
+            neg_bp = bota_core::diminishing_both(neg_bp, sums.restoration_cut_bp);
         }
         if equilibrium_heal_amp_bp > 0 {
-            restoration_factor_bp =
-                scale_restoration(restoration_factor_bp, equilibrium_heal_amp_bp);
+            pos_bp = bota_core::diminishing_both(pos_bp, equilibrium_heal_amp_bp);
         }
         now.outgoing_ally_heal_amp_bp = equilibrium_heal_amp_bp;
         if self.working.has(EffectId::ORACLE_DECK_THE_LOVERS) {
@@ -1736,7 +1737,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
             now.outgoing_heal_bp =
                 scale_restoration(now.outgoing_heal_bp, percent * rules::NOMINAL_BP / 100);
         }
-        let before_redirect = restoration_factor_bp.clamp(0, 2 * rules::NOMINAL_BP);
+        let before_redirect = if sums.restoration_blocked {
+            0
+        } else {
+            (rules::NOMINAL_BP + pos_bp - neg_bp).clamp(0, 2 * rules::NOMINAL_BP)
+        };
         let redirect_pct = sums.restoration_redirect_pct.clamp(0, 100);
         now.restoration_bp = (i64::from(before_redirect) * i64::from(100 - redirect_pct) / 100)
             .clamp(0, i64::from(2 * rules::NOMINAL_BP)) as i32;
@@ -2661,8 +2666,8 @@ fn base_stat_block(
     let steps = i32::try_from(upgrades).unwrap_or(i32::MAX);
     let mut now = raised(kind, levels, steps, cx.night);
     if let Some(bonus) = cx.bonus.get(entity) {
-        now.max_hp += Fixed::from_int(bonus.max_hp);
-        now.damage += bonus.damage;
+        now.max_hp = sat_fixed_add(now.max_hp, sat_fixed_int(bonus.max_hp));
+        now.damage = now.damage.saturating_add(bonus.damage);
     }
     (now, levels, steps)
 }
@@ -2708,7 +2713,7 @@ fn inventory_stats(
         }
         None
     } else {
-        Some(super::gear::carried_bonus_with_inventory_potency(
+        let mut bonus = super::gear::carried_bonus_with_inventory_potency(
             bag,
             now.projectile_speed.is_some(),
             illusion,
@@ -2717,7 +2722,11 @@ fn inventory_stats(
             bag.neutral
                 .map_or(0, |slot| cx.neutral_items.curio_bonus(slot.artifact.owner)),
             |stack| items.observe(stack),
-        ))
+        );
+        if !illusion {
+            super::meepo::apportion_carried_items(&mut bonus, cx.abilities.get(entity));
+        }
+        Some(bonus)
     };
     (carried, items)
 }
@@ -3235,9 +3244,12 @@ struct Sums {
     /// attacks laid: Dota's Frost-based items do not stack, "the highest
     /// values take priority" (7.39).
     restoration_cut_bp: i32,
-    /// Multiplicative Health Restoration factor accumulated from active modifiers,
-    /// in basis points (`rules::NOMINAL_BP` = 100%).
-    restoration_factor_bp: i32,
+    /// Diminishing positive Health Restoration amplification accumulated from active modifiers.
+    restoration_amp_bp: i32,
+    /// Diminishing negative Health Restoration reduction accumulated from active modifiers.
+    restoration_neg_bp: i32,
+    /// Absolute restoration block (Ice Blast, Wraith Delay).
+    restoration_blocked: bool,
     restoration_redirect_pct: i32,
     mana_regen_amp_pct: i32,
     /// Basis points of pace lost to the strongest of what attacks laid, added to other slows.
@@ -3264,7 +3276,9 @@ impl Sums {
             bonus_damage: 0,
             bonus_spread: 0,
             restoration_cut_bp: 0,
-            restoration_factor_bp: rules::NOMINAL_BP,
+            restoration_amp_bp: 0,
+            restoration_neg_bp: 0,
+            restoration_blocked: false,
             restoration_redirect_pct: 0,
             mana_regen_amp_pct: 0,
             laid_slow_bp: 0,
@@ -3272,6 +3286,14 @@ impl Sums {
             kill_stack_cap: 0,
             ethereal_pct: None,
             dust_slow_pct: 0,
+        }
+    }
+
+    fn add_restoration_mod(&mut self, mod_bp: i32) {
+        if mod_bp > 0 {
+            self.restoration_amp_bp = bota_core::diminishing_both(self.restoration_amp_bp, mod_bp);
+        } else if mod_bp < 0 {
+            self.restoration_neg_bp = bota_core::diminishing_both(self.restoration_neg_bp, -mod_bp);
         }
     }
 }
@@ -3462,8 +3484,8 @@ fn add_carried_combat(
         now.tree_walking = true;
         now.phased = true;
     }
-    now.max_hp += Fixed::from_int(carried.hp);
-    now.max_mana += Fixed::from_int(carried.mana);
+    now.max_hp = sat_fixed_add(now.max_hp, sat_fixed_int(carried.hp));
+    now.max_mana = sat_fixed_add(now.max_mana, sat_fixed_int(carried.mana));
     sums.bonus_damage += kept(illusion, carried.damage);
     sums.damage_pct += carried.base_damage_pct;
     now.damage_to_creeps += kept(illusion, carried.damage_to_creeps);
@@ -3510,7 +3532,8 @@ fn add_heap(now: &mut Stats, kept: u32, book: Option<&AbilityBook>) {
         fixed(book.talented(rules::FLESH_HEAP_STRENGTH_VALUE, 0))
     });
     let kept = i32::try_from(kept).unwrap_or(i32::MAX);
-    now.attributes.strength += per_stack * Fixed::from_int(kept);
+    now.attributes.strength =
+        sat_fixed_add(now.attributes.strength, sat_fixed_mul_int(per_stack, kept));
 }
 
 /// Adds what every working modifier on a unit is worth to its stats, each
@@ -3650,8 +3673,7 @@ impl ModifierFold<'_> {
                 match super::restoration::effect(held, modifiers) {
                     Some(super::restoration::Effect::Cut(pct)) => {
                         let cut_bp = pct.clamp(0, 100) * rules::NOMINAL_BP / 100;
-                        sums.restoration_factor_bp =
-                            scale_restoration(sums.restoration_factor_bp, -cut_bp);
+                        sums.add_restoration_mod(-cut_bp);
                     }
                     Some(super::restoration::Effect::Redirect { pct, .. }) => {
                         sums.restoration_redirect_pct =
@@ -3685,8 +3707,7 @@ impl ModifierFold<'_> {
                 sums.pace.change(-i32::from(slow_pct).clamp(0, 100));
                 if regen_cut_pct > 0 {
                     let cut_bp = i32::from(regen_cut_pct).clamp(0, 100) * rules::NOMINAL_BP / 100;
-                    sums.restoration_factor_bp =
-                        scale_restoration(sums.restoration_factor_bp, -cut_bp);
+                    sums.add_restoration_mod(-cut_bp);
                 }
             }
             ModifierKind::Swallowed { .. }
@@ -3902,15 +3923,14 @@ impl ModifierFold<'_> {
             } => {
                 let cut = i32::from(magic_resist_cut_pct);
                 sums.ethereal_pct = Some(sums.ethereal_pct.map_or(cut, |had| had.max(cut)));
-                sums.restoration_factor_bp =
-                    scale_restoration(sums.restoration_factor_bp, i32::from(heal_bonus_pct) * 100);
+                sums.add_restoration_mod(i32::from(heal_bonus_pct) * 100);
                 sums.mana_regen_amp_pct += i32::from(heal_bonus_pct);
             }
             ModifierKind::HeartstopperAura {
                 heal_reduction_pct, ..
             } if heal_reduction_pct > 0 => {
                 let cut_bp = i32::from(heal_reduction_pct).clamp(0, 100) * rules::NOMINAL_BP / 100;
-                sums.restoration_factor_bp = scale_restoration(sums.restoration_factor_bp, -cut_bp);
+                sums.add_restoration_mod(-cut_bp);
             }
             _ => return false,
         }
@@ -4143,13 +4163,11 @@ impl ModifierFold<'_> {
             } => {
                 if restoration_cut_pct > 0 {
                     let cut = i32::from(restoration_cut_pct).clamp(0, 100) * 100;
-                    sums.restoration_factor_bp =
-                        scale_restoration(sums.restoration_factor_bp, -cut);
+                    sums.add_restoration_mod(-cut);
                 }
             }
             ModifierKind::HealAmpBuff { amp_pct, .. } => {
-                sums.restoration_factor_bp =
-                    scale_restoration(sums.restoration_factor_bp, amp_pct * 100);
+                now.incoming_heal_bp = scale_restoration(now.incoming_heal_bp, amp_pct * 100);
             }
             ModifierKind::BloodslingerDebuff {
                 slow_min_pct,
@@ -4424,7 +4442,7 @@ impl ModifierFold<'_> {
             } => {
                 now.attack_speed += Fixed::from_int(i32::from(attack_speed));
                 sums.pace.change(i32::from(move_speed_pct));
-                sums.restoration_factor_bp = 0;
+                sums.restoration_blocked = true;
                 now.phased = true;
                 now.unobstructed_movement = true;
             }
@@ -4470,7 +4488,7 @@ impl ModifierFold<'_> {
                 }
             }
             ModifierKind::IceBlast { .. } => {
-                sums.restoration_factor_bp = 0;
+                sums.restoration_blocked = true;
             }
             ModifierKind::ThunderStrike { .. } => {}
             ModifierKind::InfestHost {
@@ -4641,17 +4659,11 @@ fn add_buff(
     now.move_speed += Fixed::from_int(of(Stat::MoveFlat));
     let restoration_cut = of(Stat::RestorationCutPct).clamp(0, 100);
     if restoration_cut != 0 {
-        sums.restoration_factor_bp = scale_restoration(
-            sums.restoration_factor_bp,
-            -(restoration_cut * rules::NOMINAL_BP / 100),
-        );
+        sums.add_restoration_mod(-(restoration_cut * rules::NOMINAL_BP / 100));
     }
     let restoration_amp = of(Stat::RestorationAmpPct);
     if restoration_amp != 0 {
-        sums.restoration_factor_bp = scale_restoration(
-            sums.restoration_factor_bp,
-            restoration_amp * rules::NOMINAL_BP / 100,
-        );
+        sums.add_restoration_mod(restoration_amp * rules::NOMINAL_BP / 100);
     }
     now.armor += kept(wearer.illusion, Fixed::from_int(of(Stat::Armor)));
     now.armor += kept(
@@ -4871,10 +4883,7 @@ fn add_damage_and_healing_delta(now: &mut Stats, sums: &mut Sums, delta: bota_co
     }
     sums.outgoing_attack_pct += i32::from(delta.outgoing_damage_pct);
     if delta.heal_amp_pct != 0 {
-        sums.restoration_factor_bp = scale_restoration(
-            sums.restoration_factor_bp,
-            i32::from(delta.heal_amp_pct) * rules::NOMINAL_BP / 100,
-        );
+        sums.add_restoration_mod(i32::from(delta.heal_amp_pct) * rules::NOMINAL_BP / 100);
     }
 }
 
@@ -5028,62 +5037,129 @@ fn attribute_scales(book: Option<&AbilityBook>, broken: bool, illusion: bool) ->
     }
 }
 
+fn sat_fixed_int(value: i32) -> Fixed {
+    let raw = (i64::from(value) << Fixed::FRAC_BITS).clamp(i64::from(i32::MIN), i64::from(i32::MAX))
+        as i32;
+    Fixed { raw }
+}
+
+fn sat_fixed_add(a: Fixed, b: Fixed) -> Fixed {
+    Fixed {
+        raw: a.raw.saturating_add(b.raw),
+    }
+}
+
+fn sat_fixed_mul_int(value: Fixed, factor: i32) -> Fixed {
+    let raw = i64::from(value.raw)
+        .saturating_mul(i64::from(factor))
+        .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+    Fixed { raw }
+}
+
+fn sat_fixed_ratio(num: i64, den: i64) -> Fixed {
+    let raw = (num.saturating_mul(i64::from(Fixed::ONE.raw)) / den)
+        .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+    Fixed { raw }
+}
+
+fn sat_scale_attributes(attr: Attributes, factor: i32) -> Attributes {
+    Attributes {
+        strength: sat_fixed_mul_int(attr.strength, factor),
+        agility: sat_fixed_mul_int(attr.agility, factor),
+        intelligence: sat_fixed_mul_int(attr.intelligence, factor),
+    }
+}
+
+fn sat_add_attributes(a: Attributes, b: Attributes) -> Attributes {
+    Attributes {
+        strength: sat_fixed_add(a.strength, b.strength),
+        agility: sat_fixed_add(a.agility, b.agility),
+        intelligence: sat_fixed_add(a.intelligence, b.intelligence),
+    }
+}
+
 /// What the three attributes are worth, added to whatever already stands.
 ///
 /// Read after everything that adds attributes and before anything that reads
 /// what they pay for.
 fn from_attributes(now: &mut Stats, secondary_pct: i32, damage_pct: i32) {
     let has = now.attributes;
-    now.max_hp += Fixed::from_int(bota_core::strength_health(has.strength));
-    now.max_mana += Fixed::from_int(bota_core::intelligence_mana(has.intelligence));
+    now.max_hp = sat_fixed_add(
+        now.max_hp,
+        sat_fixed_int(bota_core::strength_health(has.strength)),
+    );
+    now.max_mana = sat_fixed_add(
+        now.max_mana,
+        sat_fixed_int(bota_core::intelligence_mana(has.intelligence)),
+    );
     // Into the base resistance, which what multiplies resistance reads; the
     // base with what is applied to it is held between none and all.
     now.magic_resist_bp = now
         .magic_resist_bp
         .saturating_add(intelligence_magic_resist_bp(has))
         .clamp(0, rules::NOMINAL_BP);
-    now.armor += agility_armor(has);
-    now.attack_speed += scaled(agility_attack_speed(has), secondary_pct);
-    now.damage += scaled_primary_damage(has, now.primary, damage_pct);
+    now.armor = sat_fixed_add(now.armor, agility_armor(has));
+    now.attack_speed = sat_fixed_add(
+        now.attack_speed,
+        scaled(agility_attack_speed(has), secondary_pct),
+    );
+    now.damage = now
+        .damage
+        .saturating_add(scaled_primary_damage(has, now.primary, damage_pct));
+}
+
+fn combine_growth(g: &Growth, per: &Growth, levels: i32, steps: i32) -> Growth {
+    let mix = |a: i32, b: i32| {
+        a.saturating_mul(levels)
+            .saturating_add(b.saturating_mul(steps))
+    };
+    Growth {
+        attributes: sat_add_attributes(
+            sat_scale_attributes(g.attributes, levels),
+            sat_scale_attributes(per.attributes, steps),
+        ),
+        hp: mix(g.hp, per.hp),
+        mana: mix(g.mana, per.mana),
+        damage: mix(g.damage, per.damage),
+        armor_halves: mix(g.armor_halves, per.armor_halves),
+        attack_speed: mix(g.attack_speed, per.attack_speed),
+        gold_halves: mix(g.gold_halves, per.gold_halves),
+        gold_alternates: g.gold_alternates || per.gold_alternates,
+        xp: mix(g.xp, per.xp),
+        move_speed: mix(g.move_speed, per.move_speed),
+        team_gold: mix(g.team_gold, per.team_gold),
+    }
 }
 
 /// The plain form of a kind raised by `levels` levels and `steps` upgrades,
 /// seeing by night or by day.
 fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
-    let gained = |g: &Growth, per: &Growth| Growth {
-        attributes: g.attributes.scaled(Fixed::from_int(levels))
-            + per.attributes.scaled(Fixed::from_int(steps)),
-        hp: g.hp * levels + per.hp * steps,
-        mana: g.mana * levels + per.mana * steps,
-        damage: g.damage * levels + per.damage * steps,
-        armor_halves: g.armor_halves * levels + per.armor_halves * steps,
-        attack_speed: g.attack_speed * levels + per.attack_speed * steps,
-        gold_halves: g.gold_halves * levels + per.gold_halves * steps,
-        gold_alternates: g.gold_alternates || per.gold_alternates,
-        xp: g.xp * levels + per.xp * steps,
-        move_speed: g.move_speed * levels + per.move_speed * steps,
-        team_gold: g.team_gold * levels + per.team_gold * steps,
-    };
-    let up = gained(&kind.per_level, &kind.per_upgrade);
+    let up = combine_growth(&kind.per_level, &kind.per_upgrade, levels, steps);
+    let armor = sat_fixed_ratio(
+        i64::from(kind.armor)
+            .saturating_mul(2)
+            .saturating_add(i64::from(up.armor_halves)),
+        2,
+    );
     Stats {
-        attributes: kind.attributes + up.attributes,
+        attributes: sat_add_attributes(kind.attributes, up.attributes),
         primary: kind.primary,
-        max_hp: Fixed::from_int(kind.max_hp + up.hp),
-        max_mana: Fixed::from_int(kind.max_mana + up.mana),
-        damage: kind.damage + up.damage,
+        max_hp: sat_fixed_int(kind.max_hp.saturating_add(up.hp)),
+        max_mana: sat_fixed_int(kind.max_mana.saturating_add(up.mana)),
+        damage: kind.damage.saturating_add(up.damage),
         damage_spread: kind.damage_spread,
         attack_range: Fixed::from_int(kind.attack_range),
         acquisition: Fixed::from_int(kind.acquisition),
         attack_time: kind.attack_time,
-        attack_speed: Fixed::from_int(kind.attack_speed + up.attack_speed),
+        attack_speed: sat_fixed_int(kind.attack_speed.saturating_add(up.attack_speed)),
         attack_point: kind.attack_point,
         attack_backswing: kind.attack_backswing,
         projectile_speed: kind.projectile_speed.map(Fixed::from_int),
-        armor: Fixed::from_ratio(kind.armor * 2 + up.armor_halves, 2),
-        base_armor: Fixed::from_ratio(kind.armor * 2 + up.armor_halves, 2),
+        armor,
+        base_armor: armor,
         min_armor: kind.min_armor.map(Fixed::from_int),
         magic_resist_bp: kind.magic_resist_pct * 100,
-        move_speed: Fixed::from_int(kind.move_speed + up.move_speed),
+        move_speed: sat_fixed_int(kind.move_speed.saturating_add(up.move_speed)),
         turn_rate: kind.turn_rate,
         vision: Fixed::from_int(if night {
             kind.night_vision
@@ -5132,7 +5208,6 @@ const BASE_STATS: Stats = Stats {
     glacier_high_ground: false,
     magic_resist_bp: 0,
     immunity_magic_resist_bp: 0,
-    magic_resist_without_immunity_bp: None,
     status_resist_bp: 0,
     debuff_amp_pct: 0,
     physical_amp_bp: rules::NOMINAL_BP,
@@ -5163,6 +5238,7 @@ const BASE_STATS: Stats = Stats {
     restoration_bp: rules::NOMINAL_BP,
     outgoing_heal_bp: rules::NOMINAL_BP,
     outgoing_ally_heal_amp_bp: 0,
+    incoming_heal_bp: rules::NOMINAL_BP,
     restoration_redirect_bp: 0,
     illusion_attack_taken_bp: rules::NOMINAL_BP,
     slow_resist_bp: 0,

@@ -784,9 +784,16 @@ fn an_evaded_poison_attack_lays_nothing_and_still_starts_the_wait() {
     // Six Butterflies: an evasion of 1 - 0.65^6, so that a poisoning swing is soon evaded. Their
     // damage would bring the carrier down: no hero falls.
     world.immortal_heroes = true;
+    let mark_owner = world
+        .owner
+        .get(mark)
+        .copied()
+        .unwrap_or(bota_proto::SlotId(0));
     if let Some(bag) = world.inventory.get_mut(mark) {
         for slot in bag.slots.iter_mut().take(rules::INVENTORY_SLOTS) {
-            *slot = Some(fresh_stack(ItemId::BUTTERFLY, 0));
+            let mut stack = fresh_stack(ItemId::BUTTERFLY, 0);
+            stack.owner = mark_owner;
+            *slot = Some(stack);
         }
     }
     world.step();
@@ -956,9 +963,15 @@ fn frost_on_a_sange_and_yasha_carrier_lasts_its_resisted_share() {
     let left = |items: &'static [ItemId]| {
         let (world, _, mark, _) = first_landing(&[ItemId::ORB_OF_FROST], move |world, at| {
             let foe = foe_hero(world, at);
+            let foe_owner = world
+                .owner
+                .get(foe)
+                .copied()
+                .unwrap_or(bota_proto::SlotId(0));
             for (slot, &item) in items.iter().enumerate() {
-                world.inventory.get_mut(foe).expect("a bag").slots[slot] =
-                    Some(fresh_stack(item, 0));
+                let mut stack = fresh_stack(item, 0);
+                stack.owner = foe_owner;
+                world.inventory.get_mut(foe).expect("a bag").slots[slot] = Some(stack);
             }
             foe
         });
@@ -971,14 +984,21 @@ fn frost_on_a_sange_and_yasha_carrier_lasts_its_resisted_share() {
     assert_eq!(bare - carrier, 90 - 75, "{bare} and {carrier} ticks left");
 }
 
-/// Amplifications and cuts of Health Restoration stack multiplicatively (Dota 7.42): Frost's 15%
-/// cut on a Sange carrier's 16% amplification leaves `1.16 * 0.85 = 98.6%` (`9860 bp`), and a
-/// heal of 200 comes through as 197.
+/// Positive and negative Health Restoration net changes add together (Dota 7.42a): Frost's 15%
+/// cut on a Sange carrier's 16% amplification leaves `100% + 16% - 15% = 101%` (`10100 bp`), and a
+/// heal of 200 comes through as 202.
 #[test]
 fn frost_on_a_sange_carrier_leaves_the_difference_of_its_cut_and_amplification() {
     let (mut world, hero, mark, _) = first_landing(&[ItemId::ORB_OF_FROST], |world, at| {
         let foe = foe_hero(world, at);
-        world.inventory.get_mut(foe).expect("a bag").slots[0] = Some(fresh_stack(ItemId::SANGE, 0));
+        let foe_owner = world
+            .owner
+            .get(foe)
+            .copied()
+            .unwrap_or(bota_proto::SlotId(0));
+        let mut stack = fresh_stack(ItemId::SANGE, 0);
+        stack.owner = foe_owner;
+        world.inventory.get_mut(foe).expect("a bag").slots[0] = Some(stack);
         foe
     });
     world.set_order(hero, crate::game::UnitOrder::Stand);
@@ -986,11 +1006,11 @@ fn frost_on_a_sange_carrier_leaves_the_difference_of_its_cut_and_amplification()
     assert_eq!(laid_on(&world, mark, ItemId::ORB_OF_FROST).0, 1, "frosted");
     assert_eq!(
         world.stats.get(mark).expect("derived").restoration_bp,
-        9_860
+        10_100
     );
     world.health.get_mut(mark).expect("alive").hp = Fixed::from_int(100);
     let (restored, _) = world.refill_pools(mark, mark, 200, 0);
-    assert_eq!(restored, 197);
+    assert_eq!(restored, 202);
 }
 
 /// Frost lands on enemy units alone (Liquipedia, Orb of Frost: not "Buildings", "Ward-type units",

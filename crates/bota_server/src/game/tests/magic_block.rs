@@ -241,16 +241,14 @@ fn infused_raindrops_add_their_mana_regeneration() {
 }
 
 #[test]
-fn piercing_magic_skips_immunity_resistance_and_keeps_carried_resistance() {
+fn piercing_magic_pays_combined_immunity_and_carried_resistance() {
     let (mut world, hero, enemy, _) = carrier(0);
     world.inventory.get_mut(hero).unwrap().slots[0] = None;
     hand_item(&mut world, hero, ItemId::CLOAK, 0);
-    world.refresh_stats();
-    let ordinary = world.stats.get(hero).unwrap().magic_resist_bp;
     put_on(&mut world, hero, bota_core::ModifierKind::SpellImmunity, 90);
     world.refresh_stats();
     let combined = world.stats.get(hero).unwrap().magic_resist_bp;
-    for (pierces, resistance) in [(false, combined), (true, ordinary)] {
+    for pierces in [false, true] {
         world.hits.push_back(
             crate::game::Hit::spell(
                 Some(enemy),
@@ -273,7 +271,7 @@ fn piercing_magic_skips_immunity_resistance_and_keeps_carried_resistance() {
             });
         assert_eq!(
             taken,
-            Some(mitigate(100, DamageKind::Magical, Fixed::ZERO, resistance))
+            Some(mitigate(100, DamageKind::Magical, Fixed::ZERO, combined))
         );
     }
 }
@@ -350,4 +348,38 @@ fn magical_projectiles_and_unit_spells_pay_immunity_resistance() {
             "{ability:?} {dragon_form} {ordinary} {protected}"
         );
     }
+}
+
+#[test]
+fn piercing_magical_damage_still_pays_debuff_immunity_magic_resistance() {
+    let (mut world, hero, enemy, _) = carrier(0);
+    world.inventory.get_mut(hero).unwrap().slots[0] = None;
+    hand_item(&mut world, hero, ItemId::CLOAK, 0);
+    put_on(&mut world, hero, bota_core::ModifierKind::SpellImmunity, 90);
+    world.refresh_stats();
+    let combined = world.stats.get(hero).unwrap().magic_resist_bp;
+    world.hits.push_back(
+        crate::game::Hit::spell(
+            Some(enemy),
+            Some(bota_proto::Inflictor::Ability(
+                bota_proto::AbilityId::HOOKSHOT,
+            )),
+            hero,
+            100,
+            DamageKind::Magical,
+            rules::NOMINAL_BP,
+        )
+        .with_pierces_immunity(true),
+    );
+    let taken = world
+        .step()
+        .into_iter()
+        .find_map(|event| match event.kind() {
+            EventKind::Damaged { target, amount, .. } if target == wire_id(hero) => Some(amount),
+            _ => None,
+        });
+    assert_eq!(
+        taken,
+        Some(mitigate(100, DamageKind::Magical, Fixed::ZERO, combined))
+    );
 }

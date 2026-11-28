@@ -519,3 +519,55 @@ fn refresher_restores_ability_charges_and_keeps_shared_item_cooldowns() {
     }
     assert!(f.world.owes_wait(f.hero, ItemId::TOWN_PORTAL_SCROLL));
 }
+
+#[test]
+fn headshot_bonus_damage_does_not_add_extra_fury_swipes_stack() {
+    let mut ad = HeroTestFixture::draft(
+        HeroId::SNIPER,
+        [
+            AbilityId::HEADSHOT,
+            AbilityId::FURY_SWIPES,
+            AbilityId::TAKE_AIM,
+        ],
+        AbilityId::ASSASSINATE,
+    );
+    ad.world.transform.get_mut(ad.foe).unwrap().pos = ad.mid + Vec2::from_ints(300, 0);
+    ad.order(
+        0,
+        Order::Cheat {
+            cheat: bota_proto::Cheat::Levels { count: 10 },
+        },
+    );
+    for id in [
+        AbilityId::HEADSHOT,
+        AbilityId::FURY_SWIPES,
+        AbilityId::TAKE_AIM,
+    ] {
+        let slot = ad.projected_slot(id);
+        ad.order(0, Order::Learn { slot });
+    }
+    ad.cast_hero_projected(AbilityId::TAKE_AIM, Target::None);
+    ad.step(2);
+    ad.world
+        .perform_instant_attack(crate::game::InstantAttackSpec::with_procs(ad.hero, ad.foe));
+    ad.step(2);
+    let stacks = ad
+        .world
+        .modifiers
+        .get(ad.foe)
+        .and_then(|m| {
+            m.active().find_map(|h| match h.kind {
+                ModifierKind::Stacks {
+                    effect: EffectId::FURY_SWIPES,
+                    stacks,
+                    ..
+                } => Some(stacks),
+                _ => None,
+            })
+        })
+        .unwrap_or(0);
+    assert_eq!(
+        stacks, 1,
+        "a single Take Aim + Headshot attack must add exactly 1 Fury Swipes stack, not 2"
+    );
+}

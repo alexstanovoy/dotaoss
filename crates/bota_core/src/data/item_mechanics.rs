@@ -3269,7 +3269,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_NULLIFIER, "mute_duration"),
-            pierces_immunity: true,
+            pierces_immunity: false,
             continuous_dispel: true,
             ..ItemModifier::buff(
                 EffectId(191),
@@ -3541,8 +3541,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ally_speed_pct: int(&ITEM_DISPERSER, "phase_movement_speed"),
             ally_rate: byte(&ITEM_DISPERSER, "movement_speed_buff_rate"),
             allow_ally: true,
-            // Dota 7.42 Suppress AoE radius (items.txt marks DOTA_ABILITY_BEHAVIOR_AOE).
-            radius: 350,
+            radius: 0,
         },
         on_attack: Some(OnAttack {
             effect: EffectId::DIFFUSAL_BLADE_SLOW,
@@ -4004,7 +4003,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         cooldown: ticks(&ITEM_HOLY_LOCKET, "use_cooldown"),
         carried: Carried {
             attributes: Attributes::all(int(&ITEM_HOLY_LOCKET, "bonus_all_stats")),
-            restoration_amp_bp: bp(&ITEM_HOLY_LOCKET, "heal_increase_passive"),
+            outgoing_heal_amp_bp: bp(&ITEM_HOLY_LOCKET, "heal_increase_passive"),
             ..NOTHING
         },
         aim: Some(Aim::Unit),

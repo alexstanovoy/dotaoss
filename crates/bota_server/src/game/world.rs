@@ -2279,6 +2279,11 @@ impl World {
                 HitTrigger::Objurgation(hero) => {
                     self.complete_objurgation_scepter_triggers(&[hero])
                 }
+                HitTrigger::FireShield {
+                    target,
+                    caster,
+                    attacker,
+                } => self.launch_fire_shield_retaliation(target, caster, attacker),
             }
         }
         self.sync_aphotic_shields_after_hits();

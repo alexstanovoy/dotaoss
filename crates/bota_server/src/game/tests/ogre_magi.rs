@@ -493,3 +493,53 @@ fn ogre_magi_p0_p1_order_cast_learn_multicast_item_multicast_and_cast_speed() {
         "Item Multicast must NOT hit the same single target again"
     );
 }
+
+#[test]
+fn fire_shield_consumes_one_charge_per_hero_attack_within_same_wave_and_ignores_creeps() {
+    let mut fx = HeroTestFixture::new(HeroId::OGRE_MAGI, 200);
+    let hero = fx.hero;
+    let foe = fx.foe;
+    let creep = super::hero_harness::spawn_creep(
+        &mut fx.world,
+        Team::Dire,
+        fx.mid + Vec2::from_ints(150, 0),
+    );
+    fx.world.put_modifier(
+        hero,
+        crate::game::Modifier::new(
+            ModifierKind::Stacks {
+                effect: EffectId::FIRE_SHIELD,
+                stacks: 1,
+                max_stacks: 3,
+                per_stack: bota_core::StatDelta::ZERO,
+                dispel: bota_core::Dispel::Basic,
+            },
+            Some(hero),
+            None,
+            Some(300),
+        ),
+    );
+    fx.world.refresh_stats();
+
+    // A lane creep attack must NOT spend Fire Shield's charge or receive its 85% reduction.
+    let hp0 = fx.hp(hero);
+    super::hero_harness::push_attack_hit(&mut fx.world, creep, hero, 100);
+    fx.step(1);
+    let creep_loss = (hp0 - fx.hp(hero)).to_int();
+    assert!(
+        fx.has_effect(hero, EffectId::FIRE_SHIELD),
+        "lane creep attack must leave Fire Shield untouched"
+    );
+
+    // Two simultaneous enemy hero attacks in the same wave: only the first gets 85% reduction.
+    let hp1 = fx.hp(hero);
+    super::hero_harness::push_attack_hit(&mut fx.world, foe, hero, 100);
+    super::hero_harness::push_attack_hit(&mut fx.world, foe, hero, 100);
+    fx.step(1);
+    let same_wave_loss = (hp1 - fx.hp(hero)).to_int();
+    assert!(!fx.has_effect(hero, EffectId::FIRE_SHIELD));
+    assert!(
+        same_wave_loss > creep_loss,
+        "only one hero attack in the wave may consume the last charge (creep={creep_loss}, two_hero={same_wave_loss})"
+    );
+}

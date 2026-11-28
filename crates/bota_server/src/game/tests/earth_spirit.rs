@@ -136,7 +136,7 @@ fn boulder_smash_kicks_stone_and_unit_with_bkb_and_linkens_lotus() {
         x: pos.x + rules::units(100),
         y: pos.y,
     };
-    give_item(&mut fx.world, fx.foe, SlotId(0), bkb_id());
+    give_item(&mut fx.world, fx.foe, SlotId(1), bkb_id());
     fx.world.refresh_stats();
     fx.use_item(1, 0, Target::None);
     fx.step(1);

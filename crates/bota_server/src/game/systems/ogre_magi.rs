@@ -499,76 +499,51 @@ impl World {
         candidates.first().map(|&(_, _, _, e)| e)
     }
 
-    /// Fire Shield retaliation on landed enemy attacks: decrements 1 charge (removing at 0) and
-    /// launches a 1400-speed Magical fireball at the attacker.
-    pub(crate) fn on_damage_ogre_magi(&mut self, felt: &[Landed]) {
-        for blow in felt {
-            if !blow.attack || blow.removal {
-                continue;
-            }
-            let shield_src = self.modifiers.get_mut(blow.target).and_then(|mods| {
-                let idx = mods.0.iter().position(|h| {
-                    matches!(
-                        h.kind,
-                        Mk::Stacks {
-                            effect: Ef::FIRE_SHIELD,
-                            stacks,
-                            ..
-                        } if stacks > 0
-                    ) && h.ticks_left != Some(0)
-                })?;
-                let source = mods.0[idx].source;
-                if let Mk::Stacks { ref mut stacks, .. } = mods.0[idx].kind {
-                    *stacks = stacks.saturating_sub(1);
-                    if *stacks == 0 {
-                        mods.0.remove(idx);
-                    }
-                }
-                Some(source.unwrap_or(blow.target))
-            });
-            let Some(shield_caster) = shield_src else {
-                continue;
-            };
-            let Some(attacker) = blow
-                .source
-                .filter(|&a| self.alive(a) && self.foes(blow.target, a))
-            else {
-                continue;
-            };
-            let dmg = self.lv_int(shield_caster, &SHIELD_V.damage, 0);
-            let speed = self.lv_int(shield_caster, &SHIELD_V.projectile_speed, 0);
-            let from = self.pos(blow.target).unwrap_or(Vec2::ZERO);
-            let to = self.pos(attacker).unwrap_or(from);
-            let side = self.team.get(blow.target).copied().unwrap_or(Team::Neutral);
-            let amp = self.outgoing_spell_amp_bp(Some(shield_caster), DamageKind::Magical);
-            self.spawn_tracking_projectile(
-                from,
-                side,
-                TrackingProjectile {
-                    owner: shield_caster,
-                    target: attacker,
-                    last_pos: to,
-                    speed: speed.max(1),
-                    disjointable: true,
-                    payload: TrackingPayload::SpellHit {
-                        lance_summon: None,
-                        ability: Ab::FIRE_SHIELD,
-                        damage: dmg,
-                        damage_kind: DamageKind::Magical,
-                        damage_amp_bp: amp,
-                        stun_ticks: 0,
-                        modifier: None,
-                        modifier_ticks: 0,
-                        aoe_radius: 0,
-                        pierces_bkb: true,
-                        blockable: false,
-                        reflected: false,
-                        source_team: side,
-                    },
-                },
-            );
+    /// Fire Shield retaliation launched when a qualifying enemy hero attack spends a charge.
+    pub(crate) fn launch_fire_shield_retaliation(
+        &mut self,
+        target: Entity,
+        shield_caster: Entity,
+        attacker: Entity,
+    ) {
+        if !self.alive(attacker) || !self.foes(target, attacker) {
+            return;
         }
+        let dmg = self.lv_int(shield_caster, &SHIELD_V.damage, 0);
+        let speed = self.lv_int(shield_caster, &SHIELD_V.projectile_speed, 0);
+        let from = self.pos(target).unwrap_or(Vec2::ZERO);
+        let to = self.pos(attacker).unwrap_or(from);
+        let side = self.team.get(target).copied().unwrap_or(Team::Neutral);
+        let amp = self.outgoing_spell_amp_bp(Some(shield_caster), DamageKind::Magical);
+        self.spawn_tracking_projectile(
+            from,
+            side,
+            TrackingProjectile {
+                owner: shield_caster,
+                target: attacker,
+                last_pos: to,
+                speed: speed.max(1),
+                disjointable: true,
+                payload: TrackingPayload::SpellHit {
+                    lance_summon: None,
+                    ability: Ab::FIRE_SHIELD,
+                    damage: dmg,
+                    damage_kind: DamageKind::Magical,
+                    damage_amp_bp: amp,
+                    stun_ticks: 0,
+                    modifier: None,
+                    modifier_ticks: 0,
+                    aoe_radius: 0,
+                    pierces_bkb: true,
+                    blockable: false,
+                    reflected: false,
+                    source_team: side,
+                },
+            },
+        );
     }
+
+    pub(crate) fn on_damage_ogre_magi(&mut self, _felt: &[Landed]) {}
 
     /// L25 talent (`special_bonus_unique_ogre_magi_3`): 17% chance on attack to cast Fireblast on
     /// the attacked enemy.

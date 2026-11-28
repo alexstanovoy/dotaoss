@@ -69,7 +69,6 @@ pub struct Stats {
     /// damage lands amplified.
     pub magic_resist_bp: i32,
     pub(crate) immunity_magic_resist_bp: i32,
-    pub(crate) magic_resist_without_immunity_bp: Option<i32>,
     /// Share taken off the durations of stuns, fears and slows, in basis
     /// points where 10_000 is everything and zero is nothing.
     pub status_resist_bp: i32,
@@ -159,6 +158,8 @@ pub struct Stats {
     pub outgoing_heal_bp: i32,
     /// Extra healing amplification when healing another unit, in basis points.
     pub outgoing_ally_heal_amp_bp: i32,
+    /// Incoming heal amplification applied to immediate heals (not HP regeneration), in basis points.
+    pub incoming_heal_bp: i32,
     pub illusion_attack_taken_bp: i32,
     pub slow_resist_bp: i32,
     /// Chance an attack of its goes through evasion: every source of it

@@ -1068,3 +1068,50 @@ fn swapping_a_fresh_gem_keeps_its_full_refund() {
         price_of(ItemId::GEM_OF_TRUE_SIGHT)
     );
 }
+
+#[test]
+fn gem_and_rapier_cannot_purchase_or_assemble_into_backpack() {
+    let (mut world, hero) = match_hero();
+    world.seats[0].gold = 20_000;
+    for slot in 0..rules::INVENTORY_SLOTS {
+        world.inventory.get_mut(hero).unwrap().slots[slot] =
+            Some(ItemStack::bought(ItemId::QUELLING_BLADE, SlotId(0), 0).unwrap());
+    }
+    let mut events = Vec::new();
+    assert!(world.buy(SlotId(0), ItemId::GEM_OF_TRUE_SIGHT, &mut events));
+    assert!(
+        world.inventory.get(hero).unwrap().slots[rules::INVENTORY_SLOTS].is_none(),
+        "Gem must not land in backpack slot 6 when main inventory is full"
+    );
+    assert!(
+        world.seats[0]
+            .stash
+            .slots
+            .iter()
+            .flatten()
+            .any(|s| s.id == ItemId::GEM_OF_TRUE_SIGHT),
+        "Gem should fall back to stash when main inventory is full"
+    );
+
+    // Unlocked Demon Edge + Sacred Relic in backpack slots 6..7 with main inventory full must not
+    // assemble Divine Rapier into a backpack slot.
+    let (mut world2, hero2) = match_hero();
+    for slot in 0..rules::INVENTORY_SLOTS {
+        world2.inventory.get_mut(hero2).unwrap().slots[slot] =
+            Some(ItemStack::bought(ItemId::QUELLING_BLADE, SlotId(0), 0).unwrap());
+    }
+    let demon_edge = bota_core::item_by_key("item_demon_edge").unwrap();
+    let sacred_relic = bota_core::item_by_key("item_relic").unwrap();
+    let bag = world2.inventory.get_mut(hero2).unwrap();
+    bag.slots[6] = Some(ItemStack::bought(demon_edge, SlotId(0), 0).unwrap());
+    bag.slots[7] = Some(ItemStack::bought(sacred_relic, SlotId(0), 0).unwrap());
+    world2.step();
+    let bag = world2.inventory.get(hero2).unwrap();
+    assert!(
+        bag.slots[rules::INVENTORY_SLOTS..]
+            .iter()
+            .flatten()
+            .all(|s| s.id != ItemId::RAPIER),
+        "Divine Rapier must never assemble into a backpack slot"
+    );
+}

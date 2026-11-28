@@ -972,3 +972,67 @@ fn first_hit_on(events: &[Event], unit: Entity) -> Option<i32> {
         _ => None,
     })
 }
+
+#[test]
+fn area_earthbind_and_poof_leave_dormant_root_and_damage_through_bkb() {
+    let mut f = meepo(200, 10, [4, 4, 0], 1);
+    let foe = f.foe;
+    let hero = f.hero;
+    f.world.put_modifier(
+        foe,
+        Modifier::new(
+            bota_core::ModifierKind::SpellImmunity,
+            Some(foe),
+            None,
+            Some(25),
+        ),
+    );
+    f.world.refresh_stats();
+    let foe_pos = f.pos(foe);
+    assert!(cast(&mut f, hero, EARTHBIND, Target::Pos(foe_pos)));
+    f.step(12);
+    assert!(
+        f.has_effect(foe, EffectId::EARTHBIND),
+        "Earthbind must attach dormantly during Debuff Immunity"
+    );
+    assert!(
+        !f.world.rooted(foe),
+        "Earthbind root must stay dormant while Debuff Immune"
+    );
+    f.step(18);
+    assert!(
+        f.world.rooted(foe),
+        "Earthbind root must activate once Debuff Immunity expires"
+    );
+    f.world.put_modifier(
+        foe,
+        Modifier::new(
+            bota_core::ModifierKind::SpellImmunity,
+            Some(foe),
+            None,
+            Some(60),
+        ),
+    );
+    f.world.refresh_stats();
+    let hp_before = f.hp(foe);
+    assert!(cast(&mut f, hero, POOF, Target::Unit(wire_id(hero))));
+    f.step(40);
+    assert!(
+        f.hp(foe) < hp_before,
+        "Poof must still deal reduced magical damage to Debuff-Immune targets"
+    );
+}
+
+#[test]
+fn divided_we_stand_apportions_flat_item_bonuses_across_meepo_bodies() {
+    let mut f = meepo(400, 10, [0, 0, 0], 1);
+    let clone = clones(&f.world, f.hero)[0];
+    let main_as_before = stats_of(&f.world, f.hero).attack_speed;
+    let clone_as_before = stats_of(&f.world, clone).attack_speed;
+    give_item_key(&mut f.world, f.hero, 0, "item_hyperstone");
+    f.step(2);
+    let main_gain = stats_of(&f.world, f.hero).attack_speed - main_as_before;
+    let clone_gain = stats_of(&f.world, clone).attack_speed - clone_as_before;
+    assert_eq!(main_gain, Fixed::from_int(30));
+    assert_eq!(clone_gain, Fixed::from_int(30));
+}

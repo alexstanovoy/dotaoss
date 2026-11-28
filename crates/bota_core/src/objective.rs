@@ -537,25 +537,50 @@ pub const fn tormentor_intervals(clock: u32, schedule: rules::Schedule) -> u32 {
 /// Clock-continuous Unyielding Shield capacity `4000 + 50 * elapsed_ticks / (60 * 30)`.
 pub const fn tormentor_shield_cap_fixed(clock: u32, schedule: rules::Schedule) -> Fixed {
     let elapsed = clock.saturating_sub(schedule.horn) as i64;
-    let bonus_raw = (elapsed * TORMENTOR_SHIELD_PER_INTERVAL as i64 * Fixed::ONE.raw as i64)
+    let base_raw = Fixed::from_int(TORMENTOR_SHIELD_BASE).raw as i64;
+    let bonus_raw = (elapsed
+        .saturating_mul(TORMENTOR_SHIELD_PER_INTERVAL as i64)
+        .saturating_mul(Fixed::ONE.raw as i64))
         / TORMENTOR_UPGRADE_PERIOD_TICKS as i64;
-    Fixed {
-        raw: Fixed::from_int(TORMENTOR_SHIELD_BASE).raw + bonus_raw as i32,
-    }
+    let total = base_raw.saturating_add(bonus_raw);
+    let raw = if total > i32::MAX as i64 {
+        i32::MAX
+    } else if total < 0 {
+        0
+    } else {
+        total as i32
+    };
+    Fixed { raw }
 }
 
 /// Unyielding Shield regeneration per second after `intervals` completed minutes from the horn.
 pub const fn tormentor_shield_regen_per_sec(intervals: u32) -> i32 {
-    TORMENTOR_SHIELD_REGEN_BASE + TORMENTOR_SHIELD_REGEN_PER_INTERVAL * intervals as i32
+    let scaled = (intervals as i64).saturating_mul(TORMENTOR_SHIELD_REGEN_PER_INTERVAL as i64);
+    let total = (TORMENTOR_SHIELD_REGEN_BASE as i64).saturating_add(scaled);
+    if total > i32::MAX as i64 {
+        i32::MAX
+    } else {
+        total as i32
+    }
 }
 
 /// Raw magical damage pool emitted per 0.2 s pulse of The Shining after `intervals` completed minutes.
 pub const fn tormentor_shining_pulse_pool(intervals: u32) -> Fixed {
-    let dps = TORMENTOR_SHINING_BASE_DPS + TORMENTOR_SHINING_DPS_PER_INTERVAL * intervals as i32;
-    Fixed::from_ratio(
-        dps * TORMENTOR_SHINING_INTERVAL_TICKS as i32,
-        rules::TICKS_PER_SECOND as i32,
-    )
+    let dps = (TORMENTOR_SHINING_BASE_DPS as i64).saturating_add(
+        (intervals as i64).saturating_mul(TORMENTOR_SHINING_DPS_PER_INTERVAL as i64),
+    );
+    let raw = dps
+        .saturating_mul(TORMENTOR_SHINING_INTERVAL_TICKS as i64)
+        .saturating_mul(Fixed::ONE.raw as i64)
+        / rules::TICKS_PER_SECOND as i64;
+    let clamped = if raw > i32::MAX as i64 {
+        i32::MAX
+    } else if raw < 0 {
+        0
+    } else {
+        raw as i32
+    };
+    Fixed { raw: clamped }
 }
 
 /// Passive reflection share in per-mille (`1000` = `100%`) at `intervals` minutes and `prior_kills`.

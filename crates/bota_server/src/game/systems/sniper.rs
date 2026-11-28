@@ -46,6 +46,7 @@ impl World {
             attack: true,
             spell: false,
             pierces: true,
+            category: crate::game::Category::DamageBonus,
             striker: Some(Striker::of(UnitKind::Hero, true)),
             ..base
         });

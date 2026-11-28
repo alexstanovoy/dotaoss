@@ -220,11 +220,15 @@ impl World {
             return false;
         }
         if target_side == side {
-            if !params.allow_ally || unit_kind != UnitKind::Hero {
+            if !params.allow_ally
+                || unit_kind == UnitKind::Courier
+                || !kind_def(unit_kind).struck_by_area_spells
+            {
                 return false;
             }
-            for ally in self.purge_area(user, on, params, |t| t == side, false) {
-                self.suppress_ally(user, ally, item, params);
+            self.suppress_ally(user, on, item, params);
+            if on != user {
+                self.suppress_ally(user, user, item, params);
             }
             return true;
         }

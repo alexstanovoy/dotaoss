@@ -145,6 +145,11 @@ pub(crate) fn heal(
     let Some(stat) = stats.get(target) else {
         return Fixed::ZERO;
     };
+    let requested = if requested > Fixed::ZERO {
+        super::bubble::restored(requested, stat.incoming_heal_bp)
+    } else {
+        requested
+    };
     heal_scaled(
         target,
         gain(requested, stat),
@@ -164,6 +169,11 @@ pub(crate) fn heal_no_tether(
 ) -> Fixed {
     let Some(stat) = stats.get(target) else {
         return Fixed::ZERO;
+    };
+    let requested = if requested > Fixed::ZERO {
+        super::bubble::restored(requested, stat.incoming_heal_bp)
+    } else {
+        requested
     };
     heal_scaled_inner(
         target,

@@ -67,7 +67,9 @@ impl World {
                 let ability = AbilityId::EARTHBIND;
                 self.apply_ability_mod(victim, root, Some(net.caster), ability, Some(duration));
                 self.earthbind_true_strike(net.caster, victim, level, duration);
-                self.break_teleport(victim);
+                if !self.blocks_instant_effect(victim, false) {
+                    self.break_teleport(victim);
+                }
                 self.ensure_stats(victim);
             }
         }
@@ -570,4 +572,33 @@ impl World {
             .holds
             .retain(|hold| hold.carrier != entity && hold.carried != entity);
     }
+}
+
+/// Scales flat carried combat bonuses on Meepo bodies by Divided We Stand's `dps_penalty_pct`
+/// so shared item stats are apportioned across Meepo and his clones rather than multiplied.
+pub(crate) fn apportion_carried_items(
+    carried: &mut bota_core::Carried,
+    book: Option<&crate::game::AbilityBook>,
+) {
+    let Some(level) = book.and_then(|b| {
+        b.slots
+            .iter()
+            .find(|s| s.id == AbilityId::DIVIDED_WE_STAND && s.level > 0)
+            .map(|s| usize::from(s.level - 1))
+    }) else {
+        return;
+    };
+    let penalty_pct = bota_core::heroes::meepo::data::MEEPO_DIVIDED_WE_STAND
+        .values
+        .iter()
+        .find(|v| v.name == "dps_penalty_pct")
+        .map_or(0, |v| {
+            let at = level.min(v.levels.len().saturating_sub(1));
+            v.levels[at].int()
+        });
+    let share_pct = (100 - penalty_pct).clamp(0, 100);
+    carried.damage = carried.damage * share_pct / 100;
+    carried.attack_speed = carried.attack_speed * share_pct / 100;
+    carried.hp = carried.hp * share_pct / 100;
+    carried.mana = carried.mana * share_pct / 100;
 }

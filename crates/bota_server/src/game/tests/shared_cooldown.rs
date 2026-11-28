@@ -168,8 +168,10 @@ fn dropped_refresher_shard_still_waits_for_orb_and_refresh_clears_other_item_clo
     full_mana(&mut fx.world, void);
     full_mana(&mut fx.world, victim);
 
-    let orb = fresh_stack(bota_core::item_by_key("item_refresher").unwrap(), 1);
-    let shard = fresh_stack(ItemId::REFRESHER_SHARD, 1);
+    let mut orb = fresh_stack(bota_core::item_by_key("item_refresher").unwrap(), 1);
+    orb.owner = bota_proto::SlotId(1);
+    let mut shard = fresh_stack(ItemId::REFRESHER_SHARD, 1);
+    shard.owner = bota_proto::SlotId(1);
     let bag = fx.world.inventory.get_mut(victim).unwrap();
     bag.slots[0] = Some(orb);
     bag.slots[1] = Some(shard);

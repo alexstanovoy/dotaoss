@@ -1479,3 +1479,52 @@ fn two_quelling_blades_quell_as_one() {
         assert!(swings > 0, "{count} carried: no swing landed");
     }
 }
+
+#[test]
+fn positive_restoration_sources_stack_diminishingly_and_add_against_cuts() {
+    let mut world = World::new();
+    let mid = Vec2::from_ints(7500, 7500);
+    let hero = super::hero_harness::spawn_seated(&mut world, 0, Team::Radiant, HeroId::SVEN, mid);
+    let crude = bota_core::item_by_key("item_enhancement_crude").expect("crude");
+    let bag = world.inventory.get_mut(hero).unwrap();
+    bag.slots[0] = Some(crate::game::ItemStack::bought(ItemId::SANGE, SlotId(0), 0).unwrap());
+    bag.neutral = Some(crate::game::NeutralSlot {
+        artifact: crate::game::ItemStack::granted(
+            bota_core::item_by_key("item_chipped_vest").unwrap(),
+            SlotId(0),
+            0,
+            0,
+        ),
+        enchantment: crate::game::ItemStack::granted(crude, SlotId(0), 0, 0),
+        tier: 2,
+    });
+    world.refresh_stats();
+    assert_eq!(
+        world.stats.get(hero).unwrap().restoration_bp,
+        12_440,
+        "Sange (16%) + Crude L1 (10%) must combine to 124.40% (1 - 0.84 * 0.90)"
+    );
+    world.put_modifier(
+        hero,
+        crate::game::Modifier::new(
+            ModifierKind::SoulDamage {
+                effect: bota_proto::EffectId::SPIRIT_VESSEL_DAMAGE,
+                dps: 0,
+                current_hp_pct: 0,
+                restoration_cut_pct: 35,
+                true_sight_and_vision: false,
+                since: world.tick,
+                damage_amp_bp: rules::NOMINAL_BP,
+            },
+            None,
+            None,
+            Some(90),
+        ),
+    );
+    world.refresh_stats();
+    assert_eq!(
+        world.stats.get(hero).unwrap().restoration_bp,
+        8_940,
+        "signed-source rule: +24.40% positive and -35% cut must combine to 89.40%"
+    );
+}

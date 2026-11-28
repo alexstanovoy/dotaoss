@@ -138,8 +138,10 @@ neutral_row! {
     /// Delayed damage pool for Prophet's Pendulum.
     pub struct PendulumPool {
         pub entity: Entity,
+        pub source: Option<Entity>,
         pub remaining: i32,
         pub per_pulse: i32,
+        pub spares: bool,
         clock: PulseClock,
     }
 
@@ -1261,14 +1263,17 @@ impl World {
                     };
                     p.remaining -= dmg;
                     if dmg > 0 {
-                        world.push_sparing(
-                            Some(p.entity),
+                        let hit = Hit::spell(
+                            p.source.or(Some(p.entity)),
+                            Some(Inflictor::Item(PROPHETS_PENDULUM)),
                             p.entity,
                             dmg,
                             DamageKind::Pure,
-                            Some(Inflictor::Item(PROPHETS_PENDULUM)),
-                            true,
-                        );
+                            rules::NOMINAL_BP,
+                        )
+                        .with_removal(true)
+                        .with_spares(p.spares);
+                        world.hits.push_back(hit);
                     }
                 }
                 p.clock.running() && p.remaining > 0
@@ -1932,8 +1937,10 @@ impl World {
         inventory: &crate::game::Table<crate::game::Inventory>,
         illusion: &crate::game::Table<Illusion>,
         target: Entity,
+        source: Option<Entity>,
         mut taken: i32,
         removal: bool,
+        spared: bool,
         enemy: bool,
         tick: u32,
     ) -> i32 {
@@ -1977,8 +1984,10 @@ impl World {
                     );
                     let entry = PendulumPool {
                         entity: target,
+                        source,
                         remaining: delayed,
                         per_pulse: (delayed / i32::from(clock.pulses_left)).max(1),
+                        spares: spared,
                         clock,
                     };
                     push_bounded(&mut rt.pendulums, MAX_PENDULUMS, entry);

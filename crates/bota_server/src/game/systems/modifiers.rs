@@ -1610,7 +1610,10 @@ impl World {
         {
             self.steal_movement(entity, item, steal, radius);
         }
-        if template.continuous_dispel && elapsed.is_multiple_of(6) {
+        if template.continuous_dispel
+            && elapsed.is_multiple_of(6)
+            && !self.blocks_instant_effect(entity, template.pierces_immunity)
+        {
             self.dispel(
                 entity,
                 crate::game::Dispel::Buffs,
@@ -1619,62 +1622,82 @@ impl World {
             self.ensure_stats(entity);
         }
         if modifier.ticks_left == Some(1) && template.damage_burn_end_pct > 0 && amount > 0 {
-            if let Some(on_it) = self.modifiers.get_mut(entity) {
-                for held in &mut on_it.0 {
-                    if let ModifierKind::ItemBuff {
-                        item: held_item,
-                        index: held_index,
-                        amount: ref mut stored,
-                        ..
-                    } = held.kind
-                        && held_item == item
-                        && held_index == index
-                    {
-                        *stored = 0;
-                    }
-                }
-            }
-            if self.alive(entity) && !self.is_spell_blocked(entity, template.pierces_immunity) {
-                let burst = (i64::from(amount) * i64::from(template.damage_burn_end_pct) / 100)
-                    .clamp(0, i64::from(i32::MAX)) as i32;
-                if burst > 0 {
-                    let amp_bp = modifier
-                        .source
-                        .and_then(|s| self.stats.get(s))
-                        .map_or(rules::NOMINAL_BP, |st| {
-                            st.magic_amp_bp.saturating_add(st.spell_amp_bp())
-                        });
-                    self.push_hit_with_amp(
-                        modifier.source,
-                        entity,
-                        burst,
-                        DamageKind::Magical,
-                        amp_bp,
-                        Some(Inflictor::Item(item)),
-                    );
-                }
-            }
+            self.tick_item_burn_end(entity, item, index, amount, modifier, template);
         }
         if let Some(pulse) = template.pulse
             && elapsed.is_multiple_of(pulse.period)
         {
-            let immune = self
-                .stats
-                .get(entity)
-                .is_some_and(|stats| stats.spell_immune);
-            if pulse.kind == DamageKind::Magical
-                || super::support::item_works(modifier.kind, immune)
-            {
-                let damage = i64::from(amount) * i64::from(pulse.period)
-                    / i64::from(rules::TICKS_PER_SECOND);
-                self.push_hit(
+            self.tick_item_pulse(entity, amount, modifier, pulse);
+        }
+    }
+
+    fn tick_item_burn_end(
+        &mut self,
+        entity: Entity,
+        item: bota_proto::ItemId,
+        index: u8,
+        amount: i32,
+        modifier: crate::game::Modifier,
+        template: bota_core::ItemModifier,
+    ) {
+        if let Some(on_it) = self.modifiers.get_mut(entity) {
+            for held in &mut on_it.0 {
+                if let ModifierKind::ItemBuff {
+                    item: held_item,
+                    index: held_index,
+                    amount: ref mut stored,
+                    ..
+                } = held.kind
+                    && held_item == item
+                    && held_index == index
+                {
+                    *stored = 0;
+                }
+            }
+        }
+        if self.alive(entity) && !self.is_spell_blocked(entity, template.pierces_immunity) {
+            let burst = (i64::from(amount) * i64::from(template.damage_burn_end_pct) / 100)
+                .clamp(0, i64::from(i32::MAX)) as i32;
+            if burst > 0 {
+                let amp_bp = modifier
+                    .source
+                    .and_then(|s| self.stats.get(s))
+                    .map_or(rules::NOMINAL_BP, |st| {
+                        st.magic_amp_bp.saturating_add(st.spell_amp_bp())
+                    });
+                self.push_hit_with_amp(
                     modifier.source,
                     entity,
-                    damage as i32,
-                    pulse.kind,
-                    modifier.inflictor,
+                    burst,
+                    DamageKind::Magical,
+                    amp_bp,
+                    Some(Inflictor::Item(item)),
                 );
             }
+        }
+    }
+
+    fn tick_item_pulse(
+        &mut self,
+        entity: Entity,
+        amount: i32,
+        modifier: crate::game::Modifier,
+        pulse: bota_core::DamagePulse,
+    ) {
+        let immune = self
+            .stats
+            .get(entity)
+            .is_some_and(|stats| stats.spell_immune);
+        if pulse.kind == DamageKind::Magical || super::support::item_works(modifier.kind, immune) {
+            let damage =
+                i64::from(amount) * i64::from(pulse.period) / i64::from(rules::TICKS_PER_SECOND);
+            self.push_hit(
+                modifier.source,
+                entity,
+                damage as i32,
+                pulse.kind,
+                modifier.inflictor,
+            );
         }
     }
 

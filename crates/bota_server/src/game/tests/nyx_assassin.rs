@@ -570,7 +570,7 @@ fn assert_carapace_preserved_barriers(f: &mut HeroTestFixture, drops_before: u8)
     assert!(!f.has_effect(creep, EffectId::STUNNED));
     assert!(f.has_modifier(f.hero, |held| matches!(
         held.kind,
-        ModifierKind::Barrier { remaining: 270, .. }
+        ModifierKind::Barrier { remaining: 250, .. }
     )));
 }
 

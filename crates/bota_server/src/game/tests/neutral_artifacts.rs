@@ -1756,3 +1756,25 @@ fn curio_scales_helm_of_the_hiveminds_carried_cast_range() {
     let carried = helm.carried_at(false, 1).cast_range_bonus;
     assert_eq!(cast_range(true) - cast_range(false), carried * 30 / 100);
 }
+
+#[test]
+fn prophets_pendulum_lethal_delayed_debt_kills_carrier() {
+    let (mut world, hero, foe, _) = armed_duel("item_prophets_pendulum", false);
+    world.set_order(foe, crate::game::UnitOrder::Stand);
+    world.set_order(hero, crate::game::UnitOrder::Stand);
+    world.transform.get_mut(foe).unwrap().pos = MID + Vec2::from_ints(1200, 0);
+    world.health.get_mut(hero).unwrap().hp = Fixed::from_int(500);
+    world.push_hit(Some(foe), hero, 700, DamageKind::Pure, None);
+    world.step();
+    assert!(
+        world.alive(hero),
+        "Pendulum must initially delay part of the 700 hit so carrier survives the initial tick"
+    );
+    for _ in 0..270 {
+        world.step();
+    }
+    assert!(
+        !world.alive(hero),
+        "lethal damage delayed by Prophet's Pendulum must kill the carrier"
+    );
+}

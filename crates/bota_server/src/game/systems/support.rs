@@ -185,7 +185,9 @@ impl World {
         {
             *amount = self.active_block_amount(user, target, block);
         }
-        if template.continuous_dispel {
+        if template.continuous_dispel
+            && !self.blocks_instant_effect(target, template.pierces_immunity)
+        {
             self.dispel(target, Dispel::Buffs, DispelPower::Basic);
         }
         if template.temp_mana > 0
@@ -248,13 +250,7 @@ impl World {
         {
             return false;
         }
-        let dispels_cyclone = !ally
-            && spec.enemy_grants.iter().any(|&i| {
-                def.modifiers
-                    .get(usize::from(i))
-                    .is_some_and(|m| m.continuous_dispel)
-            });
-        if self.is_spell_blocked_ext(on, spec.pierces_immunity || ally, dispels_cyclone) {
+        if self.is_spell_blocked(on, spec.pierces_immunity || ally) {
             return false;
         }
         let reach =

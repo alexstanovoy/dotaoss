@@ -154,6 +154,11 @@ pub(crate) enum HitTrigger {
     BorrowedTimeHeal(Entity, i32),
     Carapace(crate::game::CarapaceTrigger),
     Objurgation(Entity),
+    FireShield {
+        target: Entity,
+        caster: Entity,
+        attacker: Entity,
+    },
 }
 
 /// What resolving blows reads and writes.
@@ -513,7 +518,7 @@ impl HitCx<'_> {
                 blocked_off,
                 ink_cut,
             )?;
-            let taken = self.soak_special_defenses(blow, result.taken, borrowed_pre);
+            let taken = self.soak_special_defenses(blow, result.taken, borrowed_pre, spared);
             let stolen = result
                 .non_illusion
                 .remaining_share(taken, result.pre_barrier);
@@ -1351,7 +1356,11 @@ impl HitCx<'_> {
                 .filter(|_| enemy && carapace.is_none() && !self.illusion.contains(blow.target)),
             wtf: self.wtf,
         };
-        let (taken, pre_barrier, non_illusion) = damage_taken::<AMPLIFIED>(
+        let hero_attacker = enemy
+            && blow
+                .source
+                .is_some_and(|src| self.kind.get(src) == Some(&UnitKind::Hero));
+        let (taken, pre_barrier, non_illusion, fire_shield) = damage_taken::<AMPLIFIED>(
             (*blow, shred_source),
             stat,
             self.modifiers.get_mut(blow.target),
@@ -1366,7 +1375,33 @@ impl HitCx<'_> {
             wild_axes,
             self.bodyguard_barriers,
             self.illusion.get(blow.target).map(|il| il.taken_bp),
+            hero_attacker,
         );
+        if self.emit_damage_triggers(*blow, fire_shield, carapace, taken) {
+            return None;
+        }
+        Some(MitigatedHit {
+            taken,
+            pre_barrier,
+            non_illusion,
+            dispersed,
+        })
+    }
+
+    fn emit_damage_triggers(
+        &mut self,
+        blow: Hit,
+        fire_shield: Option<Entity>,
+        carapace: Option<Entity>,
+        taken: Damage,
+    ) -> bool {
+        if let (Some(caster), Some(attacker)) = (fire_shield, blow.source) {
+            self.triggers.push(HitTrigger::FireShield {
+                target: blow.target,
+                caster,
+                attacker,
+            });
+        }
         if let Some(attacker) = carapace.filter(|_| taken > Damage::ZERO) {
             self.nyx.record_reflection(blow.target, attacker);
             self.triggers
@@ -1376,14 +1411,9 @@ impl HitCx<'_> {
                     amount: taken.floor(),
                     kind: blow.kind,
                 }));
-            return None;
+            return true;
         }
-        Some(MitigatedHit {
-            taken,
-            pre_barrier,
-            non_illusion,
-            dispersed,
-        })
+        false
     }
 
     fn shred_source(&self, source: Option<Entity>) -> Option<Entity> {
@@ -1410,7 +1440,13 @@ impl HitCx<'_> {
             .floor()
     }
 
-    fn soak_special_defenses(&mut self, blow: Hit, taken: Damage, borrowed_pre: bool) -> Damage {
+    fn soak_special_defenses(
+        &mut self,
+        blow: Hit,
+        taken: Damage,
+        borrowed_pre: bool,
+        spared: bool,
+    ) -> Damage {
         let enemy = blow
             .source
             .is_none_or(|source| self.team.get(source) != self.team.get(blow.target));
@@ -1433,8 +1469,10 @@ impl HitCx<'_> {
                 inventory,
                 illusion,
                 blow.target,
+                blow.source,
                 rounded,
                 blow.removal,
+                spared,
                 enemy,
                 tick,
             )
@@ -2188,12 +2226,9 @@ fn mitigated_damage<const AMPLIFIED: bool>(
     } else {
         amount
     };
-    let resist = if blow.pierces_immunity_resistance() {
-        stat.magic_resist_without_immunity_bp
-            .unwrap_or(stat.magic_resist_bp)
-    } else {
-        stat.magic_resist_bp
-    };
+    // Dota 7.42: Debuff Immunity's magic resistance applies to all magical damage, including
+    // spells whose control or delivery pierces Debuff Immunity.
+    let resist = stat.magic_resist_bp;
     // The primary victim already settled armor and resistance before splitting.
     // The partner still resolves its own shields and save effects.
     let taken = if blow.effect == HitEffect::FlingShare {
@@ -2207,13 +2242,14 @@ fn mitigated_damage<const AMPLIFIED: bool>(
 fn apply_attack_shield_reductions(
     mut taken: Damage,
     blow: Hit,
-    on_it: Option<&Modifiers>,
-) -> Damage {
+    on_it: Option<&mut Modifiers>,
+    hero_attacker: bool,
+) -> (Damage, Option<Entity>) {
     if !blow.attack {
-        return taken;
+        return (taken, None);
     }
     let Some(mods) = on_it else {
-        return taken;
+        return (taken, None);
     };
     for held in mods.active() {
         if let ModifierKind::Periodic {
@@ -2224,18 +2260,58 @@ fn apply_attack_shield_reductions(
             && delta.incoming_damage_pct != 0
         {
             taken = taken.percent(100 + i32::from(delta.incoming_damage_pct));
-        } else if let ModifierKind::Stacks {
-            effect: bota_proto::EffectId::FIRE_SHIELD,
-            stacks,
-            ..
-        } = held.kind
-            && stacks > 0
-        {
-            let absorb_pct = SHIELD_V.damage_absorb_pct.at(0).int();
-            taken = taken.percent(100 - absorb_pct);
         }
     }
-    taken
+    let mut fire_shield_caster = None;
+    if hero_attacker
+        && !blow.removal
+        && let Some(idx) = mods.0.iter().position(|h| {
+            matches!(
+                h.kind,
+                ModifierKind::Stacks {
+                    effect: bota_proto::EffectId::FIRE_SHIELD,
+                    stacks,
+                    ..
+                } if stacks > 0
+            ) && h.ticks_left != Some(0)
+        })
+    {
+        let absorb_pct = SHIELD_V.damage_absorb_pct.at(0).int();
+        taken = taken.percent(100 - absorb_pct);
+        fire_shield_caster = Some(mods.0[idx].source.unwrap_or(blow.target));
+        if let ModifierKind::Stacks { ref mut stacks, .. } = mods.0[idx].kind {
+            *stacks = stacks.saturating_sub(1);
+            if *stacks == 0 {
+                mods.0.remove(idx);
+            }
+        }
+    }
+    (taken, fire_shield_caster)
+}
+
+fn apply_barriers_then_incoming(
+    taken: Damage,
+    blow: Hit,
+    damage_taken_bp: i32,
+    illusion_taken_bp: Option<i32>,
+    on_it: Option<&mut Modifiers>,
+    skip_barriers: bool,
+    bodyguard_barriers: &mut [super::marci::BodyguardBarrier],
+) -> (Damage, Damage, Damage) {
+    let illusion_bp = illusion_taken_bp
+        .filter(|&bp| bp > 0)
+        .unwrap_or(rules::NOMINAL_BP);
+    let non_illusion_taken = taken.ratio(i64::from(damage_taken_bp), i64::from(illusion_bp));
+    let pre_barrier = taken.basis_points(damage_taken_bp);
+    let into_barriers = taken.basis_points(illusion_bp);
+    let after_barriers = match on_it {
+        Some(on_it) if !blow.removal && !skip_barriers => {
+            absorb_barriers(on_it, into_barriers, blow, bodyguard_barriers)
+        }
+        _ => into_barriers,
+    };
+    let final_taken = after_barriers.ratio(i64::from(damage_taken_bp), i64::from(illusion_bp));
+    (final_taken, pre_barrier, non_illusion_taken)
 }
 
 /// The health a blow takes of a target whose health damage takes: the blow
@@ -2260,7 +2336,8 @@ fn damage_taken<const AMPLIFIED: bool>(
     wild_axes_amp_tenths: i32,
     bodyguard_barriers: &mut [super::marci::BodyguardBarrier],
     illusion_taken_bp: Option<i32>,
-) -> (Damage, Damage, Damage) {
+    hero_attacker: bool,
+) -> (Damage, Damage, Damage, Option<Entity>) {
     let (amount, mut taken, protected) = mitigated_damage::<AMPLIFIED>(
         (blow, shred_source),
         stat,
@@ -2294,24 +2371,19 @@ fn damage_taken<const AMPLIFIED: bool>(
         taken = taken.percent(100 + retribution_pct);
     }
     taken = taken.percent(100 + stone_phys_amp_pct);
-    taken = apply_attack_shield_reductions(taken, blow, on_it.as_deref());
-    taken = taken.ratio(1000 + i64::from(wild_axes_amp_tenths), 1000);
-    let non_illusion_taken = taken.ratio(
-        i64::from(stat.damage_taken_bp),
-        i64::from(
-            illusion_taken_bp
-                .filter(|&bp| bp > 0)
-                .unwrap_or(rules::NOMINAL_BP),
-        ),
+    let (taken, fire_shield) =
+        apply_attack_shield_reductions(taken, blow, on_it.as_deref_mut(), hero_attacker);
+    let taken = taken.ratio(1000 + i64::from(wild_axes_amp_tenths), 1000);
+    let (final_taken, pre_barrier, non_illusion_taken) = apply_barriers_then_incoming(
+        taken,
+        blow,
+        stat.damage_taken_bp,
+        illusion_taken_bp,
+        on_it,
+        skip_barriers,
+        bodyguard_barriers,
     );
-    let taken = taken.basis_points(stat.damage_taken_bp);
-    let after_barriers = match on_it {
-        Some(on_it) if !blow.removal && !skip_barriers => {
-            absorb_barriers(on_it, taken, blow, bodyguard_barriers)
-        }
-        _ => taken,
-    };
-    (after_barriers, taken, non_illusion_taken)
+    (final_taken, pre_barrier, non_illusion_taken, fire_shield)
 }
 
 fn landed_health_loss(

@@ -95,6 +95,8 @@ pub struct Carried {
     /// 7.39: "the final value will be calculated as: 1 - (1 - n0) * (1 - n1)"); an item and what
     /// is built of it count once: Dota's Sange-based items.
     pub restoration_amp_bp: i32,
+    /// Outgoing heal amplification in basis points (Holy Locket's Holy Blessing passive).
+    pub outgoing_heal_amp_bp: i32,
     /// Percent added to the damage of the carrier's spells, summed with every other spell
     /// amplification; an item and what is built of it count once ([`lineage`]): Dota's
     /// Kaya-based items.
@@ -296,6 +298,7 @@ pub(crate) const NOTHING: Carried = Carried {
     move_speed_pct: 0,
     slow_resist_bp: 0,
     restoration_amp_bp: 0,
+    outgoing_heal_amp_bp: 0,
     spell_amp_pct: 0,
     mana_regen_amp_pct: 0,
     status_resist_bp: 0,
@@ -1275,6 +1278,38 @@ pub enum DisassembleRule {
 }
 
 impl ItemDef {
+    /// Whether an item purchased by one seat still grants passive/active effects when carried by
+    /// another seat (Dota 7.42a fully/partially shareable consumables, wards, Gem, Aegis, Bottle).
+    pub fn shareable_with_allies(&self) -> bool {
+        matches!(
+            self.key,
+            "item_clarity"
+                | "item_flask"
+                | "item_tango"
+                | "item_tango_single"
+                | "item_enchanted_mango"
+                | "item_tpscroll"
+                | "item_ward_observer"
+                | "item_ward_sentry"
+                | "item_ward_dispenser"
+                | "item_smoke_of_deceit"
+                | "item_dust"
+                | "item_cheese"
+                | "item_royale_with_cheese"
+                | "item_refresher_shard"
+                | "item_blood_grenade"
+                | "item_famango"
+                | "item_great_famango"
+                | "item_greater_famango"
+                | "item_aegis"
+                | "item_gem"
+                | "item_bottle"
+                | "item_aghanims_shard_roshan"
+                | "item_ultimate_scepter_roshan"
+                | "item_roshans_banner"
+        )
+    }
+
     /// Whether a Tempest Double's bag gets a copy of it: never for what the script keeps from
     /// the double, nor for what would spill or hand over a real item or upgrade from a copy (a
     /// drop on death, a permanent upgrade, a reincarnation).
@@ -1724,6 +1759,27 @@ pub const fn resist_both(first_bp: i32, second_bp: i32) -> i32 {
     (nominal - through) as i32
 }
 
+/// Two positive diminishing-return modifiers in basis points as one:
+/// `1 - (1 - first) * (1 - second)`.
+pub const fn diminishing_both(first_bp: i32, second_bp: i32) -> i32 {
+    let nominal = rules::NOMINAL_BP as i64;
+    let a = if first_bp < 0 {
+        0
+    } else if first_bp > rules::NOMINAL_BP {
+        nominal
+    } else {
+        first_bp as i64
+    };
+    let b = if second_bp < 0 {
+        0
+    } else if second_bp > rules::NOMINAL_BP {
+        nominal
+    } else {
+        second_bp as i64
+    };
+    (nominal - (nominal - a) * (nominal - b) / nominal) as i32
+}
+
 /// Two multiplicative amplification/reduction modifiers in basis points as one:
 /// `(1 + first) * (1 + second) - 1`.
 pub const fn amp_both(first_bp: i32, second_bp: i32) -> i32 {
@@ -1890,7 +1946,7 @@ const fn add(first: i32, second: i32) -> i32 {
 }
 
 /// Every carried stat whose sources do not all stack, and how its sources combine.
-pub(crate) const STACKING_STATS: [StackingStat; 17] = [
+pub(crate) const STACKING_STATS: [StackingStat; 18] = [
     StackingStat {
         get: |carried| carried.move_speed_pct,
         set: |carried, value| carried.move_speed_pct = value,
@@ -1908,7 +1964,14 @@ pub(crate) const STACKING_STATS: [StackingStat; 17] = [
     StackingStat {
         get: |carried| carried.restoration_amp_bp,
         set: |carried, value| carried.restoration_amp_bp = value,
-        stack: amp_both,
+        stack: diminishing_both,
+        groups: &[],
+        by: By::Lineage,
+    },
+    StackingStat {
+        get: |carried| carried.outgoing_heal_amp_bp,
+        set: |carried, value| carried.outgoing_heal_amp_bp = value,
+        stack: diminishing_both,
         groups: &[],
         by: By::Lineage,
     },

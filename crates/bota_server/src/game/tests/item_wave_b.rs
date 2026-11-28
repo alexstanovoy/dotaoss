@@ -738,7 +738,7 @@ fn dagon_and_purge_reject_couriers_and_disperser_applies_aoe_and_desolator_illus
         "Diffusal Blade must reject Couriers"
     );
 
-    // 2. Disperser 350r AoE Suppress slows multiple enemies in radius and spares enemies outside.
+    // 2. Disperser hostile Suppress slows only primary enemy and buffs wearer without touching bystanders.
     let (mut disp_world, disp_hero) = out_of_fountain_after_buying(&[ItemId::DISPERSER]);
     disp_world.transform.get_mut(disp_hero).expect("pos").pos = mid;
     let foe_a = foe_hero(&mut disp_world, mid + Vec2::from_ints(200, 0));
@@ -752,47 +752,41 @@ fn dagon_and_purge_reject_couriers_and_disperser_applies_aoe_and_desolator_illus
     disp_world.settle();
     use_item_slot_on(&mut disp_world, 0, Target::Unit(wire_id(foe_a)));
     run(&mut disp_world, 15);
-    assert!(
-        has_effect(&disp_world, foe_a, EffectId::DIFFUSAL_BLADE_SLOW),
-        "primary enemy slowed by Disperser"
-    );
-    assert!(
-        has_effect(&disp_world, foe_b, EffectId::DIFFUSAL_BLADE_SLOW),
-        "nearby enemy within 350r slowed by Disperser AoE"
-    );
-    assert!(
-        !has_effect(&disp_world, foe_far, EffectId::DIFFUSAL_BLADE_SLOW),
-        "distant enemy outside 350r unaffected by Disperser AoE"
-    );
-
-    // Ally AoE Suppress dispels and hastes both caster and nearby ally within 350r.
-    disp_world.inventory.get_mut(disp_hero).expect("bag").slots[0]
-        .as_mut()
-        .expect("disperser")
-        .cooldown = 0;
-    disp_world.put_modifier(
-        ally_near,
-        Modifier::new(
-            ModifierKind::Laid {
-                item: ItemId::BLIGHT_STONE,
-                since: disp_world.tick,
-                potency: bota_core::ItemPotency::FULL,
-            },
-            None,
-            None,
-            Some(200),
-        ),
-    );
+    assert!(has_effect(
+        &disp_world,
+        foe_a,
+        EffectId::DIFFUSAL_BLADE_SLOW
+    ));
+    assert!(!has_effect(
+        &disp_world,
+        foe_b,
+        EffectId::DIFFUSAL_BLADE_SLOW
+    ));
+    assert!(!has_effect(
+        &disp_world,
+        foe_far,
+        EffectId::DIFFUSAL_BLADE_SLOW
+    ));
+    clear_slot_cooldown(&mut disp_world, disp_hero, 0);
+    let blight = ModifierKind::Laid {
+        item: ItemId::BLIGHT_STONE,
+        since: disp_world.tick,
+        potency: bota_core::ItemPotency::FULL,
+    };
+    disp_world.put_modifier(ally_near, Modifier::new(blight, None, None, Some(200)));
     disp_world.step();
-    use_item_slot_on(&mut disp_world, 0, Target::Unit(wire_id(disp_hero)));
-    assert!(
-        !has_effect(&disp_world, ally_near, EffectId::CORRUPTION),
-        "nearby ally basic-dispelled by Disperser AoE"
-    );
-    assert!(
-        has_effect(&disp_world, ally_near, EffectId::DISPERSER_MOVESPEED_BUFF),
-        "nearby ally hasted by Disperser AoE"
-    );
+    use_item_slot_on(&mut disp_world, 0, Target::Unit(wire_id(ally_near)));
+    assert!(!has_effect(&disp_world, ally_near, EffectId::CORRUPTION));
+    assert!(has_effect(
+        &disp_world,
+        ally_near,
+        EffectId::DISPERSER_MOVESPEED_BUFF
+    ));
+    assert!(has_effect(
+        &disp_world,
+        disp_hero,
+        EffectId::DISPERSER_MOVESPEED_BUFF
+    ));
 
     // 3. Desolator Soul Stealer credits real hero when its illusion applied Corruption.
     let (mut deso_world, deso_hero) = out_of_fountain_after_buying(&[ItemId::DESOLATOR]);
@@ -1055,4 +1049,90 @@ fn ether_blast_adds_the_casters_attributes_amplified_by_its_ethereal_vulnerabili
         ether_blast_on_a_creep(100, 0) - ether_blast_on_a_creep(0, 0),
         100 * vulnerability / 100
     );
+}
+
+fn has_blight(world: &World, u: Entity) -> bool {
+    world.modifiers.get(u).is_some_and(|m| {
+        m.active().any(|h| {
+            matches!(
+                h.kind,
+                ModifierKind::Laid {
+                    item: ItemId::BLIGHT_STONE,
+                    ..
+                }
+            )
+        })
+    })
+}
+
+fn clear_slot_cooldown(world: &mut World, unit: Entity, slot: usize) {
+    world.inventory.get_mut(unit).unwrap().slots[slot]
+        .as_mut()
+        .unwrap()
+        .cooldown = 0;
+}
+
+#[test]
+fn disperser_friendly_and_hostile_casts_skip_bystanders_and_buff_wearer() {
+    let (mut world, wearer) = out_of_fountain_after_buying(&[ItemId::DISPERSER]);
+    let mid = Vec2::from_ints(7500, 7500);
+    world.transform.get_mut(wearer).unwrap().pos = mid;
+    let ally_hero = super::hero_harness::spawn_seated(
+        &mut world,
+        2,
+        Team::Radiant,
+        HeroId::SVEN,
+        mid + Vec2::from_ints(500, 0),
+    );
+    let ally_creep = world.spawn_unit(
+        &bota_core::MELEE_CREEP,
+        Team::Radiant,
+        mid + Vec2::from_ints(560, 0),
+    );
+    let foe_a = foe_hero(&mut world, mid + Vec2::from_ints(200, 0));
+    let foe_b = foe_hero(&mut world, mid + Vec2::from_ints(260, 0));
+    let debuff = Modifier::new(
+        ModifierKind::Laid {
+            item: ItemId::BLIGHT_STONE,
+            since: world.tick,
+            potency: bota_core::ItemPotency::FULL,
+        },
+        Some(foe_a),
+        None,
+        Some(180),
+    );
+    for u in [wearer, ally_hero, ally_creep] {
+        world.put_modifier(u, debuff);
+    }
+    world.settle();
+    use_item_slot_on(&mut world, 0, Target::Unit(wire_id(ally_hero)));
+    run(&mut world, 2);
+    assert!(!has_blight(&world, wearer) && !has_blight(&world, ally_hero));
+    assert!(has_blight(&world, ally_creep));
+    assert!(has_effect(
+        &world,
+        wearer,
+        EffectId::DISPERSER_MOVESPEED_BUFF
+    ));
+    assert!(has_effect(
+        &world,
+        ally_hero,
+        EffectId::DISPERSER_MOVESPEED_BUFF
+    ));
+
+    clear_slot_cooldown(&mut world, wearer, 0);
+    use_item_slot_on(&mut world, 0, Target::Unit(wire_id(ally_creep)));
+    run(&mut world, 2);
+    assert!(!has_blight(&world, ally_creep));
+    assert!(has_effect(
+        &world,
+        ally_creep,
+        EffectId::DISPERSER_MOVESPEED_BUFF
+    ));
+
+    clear_slot_cooldown(&mut world, wearer, 0);
+    use_item_slot_on(&mut world, 0, Target::Unit(wire_id(foe_a)));
+    run(&mut world, 2);
+    assert!(has_effect(&world, foe_a, EffectId::DIFFUSAL_BLADE_SLOW));
+    assert!(!has_effect(&world, foe_b, EffectId::DIFFUSAL_BLADE_SLOW));
 }

@@ -1278,6 +1278,37 @@ impl World {
         }
     }
 
+    fn handle_special_bonus_strike(&mut self, by: Entity, on: Entity, blow: &Landed) -> bool {
+        if blow.damage_bonus
+            && blow.inflictor == Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT))
+        {
+            if self.foes(by, on) {
+                self.lifesteal(by, on, blow.stolen);
+            }
+            return true;
+        }
+        if let HitEffect::WukongSoldier { spawned_at, .. } = blow.effect {
+            self.on_wukong_soldier_hit(by, spawned_at, on);
+            for rider in blow
+                .riders
+                .iter()
+                .filter(|rider| rider.kind == RiderKind::Chain)
+            {
+                self.let_loose_chain(
+                    by,
+                    match rider.inflictor {
+                        Inflictor::Item(item) => item,
+                        Inflictor::Ability(_) => continue,
+                    },
+                    on,
+                    blow.at,
+                );
+            }
+            return true;
+        }
+        false
+    }
+
     /// Answers to the blows that landed this tick: what their attackers'
     /// lifesteal mends, the chain lightning they let loose, and what their
     /// strikes lay on the struck. A swing that missed is not among them; a
@@ -1289,23 +1320,7 @@ impl World {
                 continue;
             };
             let on = blow.target;
-            if let HitEffect::WukongSoldier { spawned_at, .. } = blow.effect {
-                self.on_wukong_soldier_hit(by, spawned_at, on);
-                for rider in blow
-                    .riders
-                    .iter()
-                    .filter(|rider| rider.kind == RiderKind::Chain)
-                {
-                    self.let_loose_chain(
-                        by,
-                        match rider.inflictor {
-                            Inflictor::Item(item) => item,
-                            Inflictor::Ability(_) => continue,
-                        },
-                        on,
-                        blow.at,
-                    );
-                }
+            if self.handle_special_bonus_strike(by, on, blow) {
                 continue;
             }
             let totem_cleave = self.modifiers.get(by).and_then(|mods| {

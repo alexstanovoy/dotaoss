@@ -210,11 +210,10 @@ fn holy_locket_periodic_recharge_and_ally_cast_with_heal_amp() {
     let (mut world, r1, r2, _d) = three_heroes(300, 1800);
     give_item(&mut world, r1, 0, ItemId::HOLY_LOCKET, 1);
 
-    // Passive +10% restoration amp on carrier.
-    assert_eq!(
-        world.stats.get(r1).expect("r1 stats").restoration_bp,
-        rules::NOMINAL_BP + 1000
-    );
+    // Passive +10% outgoing heal amp on carrier (does not alter self restoration/regen).
+    let r1_stats = *world.stats.get(r1).expect("r1 stats");
+    assert_eq!(r1_stats.outgoing_heal_bp, rules::NOMINAL_BP + 1000);
+    assert_eq!(r1_stats.restoration_bp, rules::NOMINAL_BP);
 
     // Step 10 seconds (300 ticks) -> periodic +1 charge (1 -> 2).
     for _ in 0..(10 * rules::TICKS_PER_SECOND) {
@@ -802,4 +801,62 @@ fn soul_release_refuses_an_undetected_enemy_at_execution() {
         Target::Unit(wire_id(enemy))
     ));
     assert_eq!(charges_at(&world, user, 0), 2);
+}
+
+#[test]
+fn holy_locket_passive_amplifies_outgoing_heals_and_active_amplifies_incoming_heals_only() {
+    let mut world = World::new();
+    world.all_vision = true;
+    let mid = Vec2::from_ints(7500, 7500);
+    let holder = super::hero_harness::spawn_seated(&mut world, 0, Team::Radiant, HeroId::LION, mid);
+    let ally = super::hero_harness::spawn_seated(
+        &mut world,
+        2,
+        Team::Radiant,
+        HeroId::SVEN,
+        mid + Vec2::from_ints(200, 0),
+    );
+    give_item(&mut world, holder, 0, ItemId::HOLY_LOCKET, 16);
+    world.refresh_stats();
+    let regen_before = world.stats.get(ally).unwrap().hp_regen;
+
+    world.health.get_mut(ally).unwrap().hp = Fixed::from_int(100);
+    world.heal_from_ability(
+        holder,
+        ally,
+        bota_proto::AbilityId::PURIFICATION,
+        Fixed::from_int(100),
+    );
+    let healed_ally = (world.health.get(ally).unwrap().hp - Fixed::from_int(100)).to_int();
+    assert_eq!(
+        healed_ally, 110,
+        "Holy Blessing passive must amplify outgoing heals provided to allies by 10%"
+    );
+
+    world.health.get_mut(holder).unwrap().hp = Fixed::from_int(100);
+    world.heal_from_ability(
+        ally,
+        holder,
+        bota_proto::AbilityId::PURIFICATION,
+        Fixed::from_int(100),
+    );
+    let healed_holder = (world.health.get(holder).unwrap().hp - Fixed::from_int(100)).to_int();
+    assert_eq!(
+        healed_holder, 100,
+        "Holy Blessing passive must NOT amplify heals received from another ally"
+    );
+
+    world.health.get_mut(ally).unwrap().hp = Fixed::from_int(100);
+    let mut events = Vec::new();
+    assert!(world.use_item(holder, 0, Target::Unit(wire_id(ally)), &mut events));
+    let gained = (world.health.get(ally).unwrap().hp - Fixed::from_int(100)).to_int();
+    assert_eq!(
+        gained, 344,
+        "16-charge Locket on ally must heal 16 * 17 * 1.10 * 1.15 = 344 HP"
+    );
+    assert_eq!(
+        world.stats.get(ally).unwrap().hp_regen,
+        regen_before,
+        "Holy Locket active buff must amplify incoming heals only, not HP regeneration"
+    );
 }

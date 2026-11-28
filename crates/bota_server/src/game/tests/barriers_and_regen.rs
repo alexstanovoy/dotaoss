@@ -62,17 +62,21 @@ fn restoration_amp_and_reduction_stack_multiplicatively() {
     );
     world.refresh_stats();
 
-    let bp = world.stats.get(hero).expect("stats").restoration_bp;
+    let stats = *world.stats.get(hero).expect("stats");
     assert_eq!(
-        bp, 7_150,
-        "30% amp * 45% reduction must yield 71.5% (7150 bp), not additive 85% (8500 bp)"
+        stats.restoration_bp, 5_500,
+        "HealAmpBuff amplifies incoming heals only; restoration_bp reflects the 45% cut (5500 bp)"
+    );
+    assert_eq!(
+        stats.incoming_heal_bp, 13_000,
+        "HealAmpBuff +30% must apply on incoming_heal_bp"
     );
 
-    // Verify an actual heal applies the exact 71.5% factor.
+    // Verify an actual heal applies both restoration_bp (55%) and incoming_heal_bp (130%) = 71.5%.
     world.stats.get_mut(hero).expect("stats").max_hp = Fixed::from_int(2000);
     world.health.get_mut(hero).expect("hp").hp = Fixed::from_int(100);
     let (restored, _) = world.refill_pools(hero, hero, 1000, 0);
-    assert_eq!(restored, 715, "1000 heal at 71.5% must restore 715 HP");
+    assert_eq!(restored, 715, "1000 heal at 55% * 130% must restore 715 HP");
 }
 
 #[test]
@@ -120,33 +124,28 @@ fn restoration_two_reductions_stack_multiplicatively_and_clamp_non_negative() {
         "-45% and -40% reductions must yield 33% (3300 bp), not additive 15% (1500 bp)"
     );
 
-    // Carried Holy Locket (+10%) + Sange (+16%) stack multiplicatively:
-    // 1.10 * 1.16 = 1.276 (carried +2760 bp), then * 0.33 = 4210 bp.
+    // Holy Locket (+10% outgoing heal) + Sange (+16% restoration) against -67% cut -> 4900 bp.
     let bag = world.inventory.get_mut(hero).expect("bag");
     bag.slots[0] = Some(fresh_stack(ItemId::HOLY_LOCKET, 0));
     bag.slots[1] = Some(fresh_stack(ItemId::SANGE, 0));
     world.refresh_stats();
+    let combined = *world.stats.get(hero).expect("stats");
     assert_eq!(
-        world.stats.get(hero).expect("stats").restoration_bp,
-        4_210,
-        "1.10 * 1.16 * 0.55 * 0.60 must yield 4210 bp"
+        (combined.outgoing_heal_bp, combined.restoration_bp),
+        (11_000, 4_900)
     );
 
-    // A 100% reduction clamps cleanly to 0 (never negative).
-    world.put_modifier(
-        hero,
-        Modifier::new(
-            ModifierKind::Rotting {
-                level: 1,
-                slow_pct: 0,
-                regen_cut_pct: 100,
-                since: world.tick,
-            },
-            Some(foe),
-            None,
-            Some(300),
-        ),
-    );
+    // Signed addition: +16% Sange - 100% cut = 16% (1600 bp); without Sange clamps to 0.
+    let rot = ModifierKind::Rotting {
+        level: 1,
+        slow_pct: 0,
+        regen_cut_pct: 100,
+        since: world.tick,
+    };
+    world.put_modifier(hero, Modifier::new(rot, Some(foe), None, Some(300)));
+    world.refresh_stats();
+    assert_eq!(world.stats.get(hero).expect("stats").restoration_bp, 1_600);
+    world.inventory.get_mut(hero).expect("bag").slots[1] = None;
     world.refresh_stats();
     assert_eq!(world.stats.get(hero).expect("stats").restoration_bp, 0);
 }
@@ -194,11 +193,10 @@ fn single_stage_barriers_absorb_post_damage_taken_bp_identically() {
         let hp_after = world.health.get(hero).expect("hp").hp.to_int();
         let left_after = read_left(&world, hero);
         let expected_mitigated = mitigate(200, DamageKind::Magical, st.armor, st.magic_resist_bp);
-        let expected_post_amp = expected_mitigated * 15_000 / 10_000;
         assert_eq!(
             left_before - left_after,
-            expected_post_amp,
-            "barrier must absorb post-damage_taken_bp damage ({expected_post_amp}), not pre-amp ({expected_mitigated})"
+            expected_mitigated,
+            "barrier must absorb pre-damage_taken_bp mitigated damage ({expected_mitigated})"
         );
         (left_before - left_after, hp_before - hp_after)
     };

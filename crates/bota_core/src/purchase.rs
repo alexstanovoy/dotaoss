@@ -340,7 +340,11 @@ fn purchase_slot<P: HeldItem>(
         }
     }
     let mut empty = None;
+    let is_hero_bag = berth(0) == Berth::Bag(0);
     for (at, held) in shelf.slots.iter().enumerate() {
+        if is_hero_bag && !def.limits.backpack && at >= rules::INVENTORY_SLOTS {
+            continue;
+        }
         let at = berth(at);
         match contents(at, held.as_ref(), shelf.combines) {
             Some(held)

@@ -139,12 +139,12 @@ pub const fn whole_points(attribute: Fixed) -> i32 {
 
 /// The health strength pays: [`rules::HP_PER_STRENGTH`] for each of its whole points.
 pub const fn strength_health(strength: Fixed) -> i32 {
-    rules::HP_PER_STRENGTH * whole_points(strength)
+    rules::HP_PER_STRENGTH.saturating_mul(whole_points(strength))
 }
 
 /// The mana intelligence pays: [`rules::MANA_PER_INTELLIGENCE`] for each of its whole points.
 pub const fn intelligence_mana(intelligence: Fixed) -> i32 {
-    rules::MANA_PER_INTELLIGENCE * whole_points(intelligence)
+    rules::MANA_PER_INTELLIGENCE.saturating_mul(whole_points(intelligence))
 }
 
 /// The hundredth a point that [`whole_points`] adds before it floors.

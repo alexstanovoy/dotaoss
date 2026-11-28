@@ -2141,3 +2141,115 @@ fn debuff_immune_targets_take_reduced_magic_and_dormant_item_debuffs() {
     assert!(world2.dispel_enemy(caster));
     assert!(!world2.is_cycloned(caster));
 }
+
+#[test]
+fn nullifier_does_not_purge_during_bkb_and_cuts_friendly_force_staff() {
+    use super::hero_harness::give_item_slot;
+    let nullifier = bota_core::item_by_key("item_nullifier").unwrap();
+    let bkb = bota_core::item_by_key("item_black_king_bar").unwrap();
+    let glimmer = bota_core::item_by_key("item_glimmer_cape").unwrap();
+    let mut world = World::new();
+    world.all_vision = true;
+    let mid = Vec2::from_ints(8000, 8000);
+    let caster = spawn_hero(&mut world, Team::Radiant, HeroId::LION, mid);
+    let victim = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        mid + Vec2::from_ints(350, 0),
+    );
+    let n_slot = give_item_slot(&mut world, caster, nullifier);
+    let b_slot = give_item_slot(&mut world, victim, bkb);
+    let g_slot = give_item_slot(&mut world, victim, glimmer);
+    world.refresh_stats();
+    world.refresh_sight();
+
+    let mut events = Vec::new();
+    assert!(world.use_item(victim, b_slot, Target::None, &mut events));
+    assert!(world.use_item(victim, g_slot, Target::Unit(wire_id(victim)), &mut events));
+    assert!(world.has_effect(victim, EffectId::GLIMMER_CAPE_FADE));
+    assert!(world.use_item(caster, n_slot, Target::Unit(wire_id(victim)), &mut events));
+    step_ticks(&mut world, 15);
+    assert!(
+        world.has_effect(victim, EffectId::GLIMMER_CAPE_FADE),
+        "Nullifier must not purge buffs while target is Debuff Immune"
+    );
+
+    // Without BKB, friendly Force Staff on a Nullified ally moves 240 instead of 600.
+    let mut world2 = World::new();
+    world2.all_vision = true;
+    let c2 = spawn_hero(&mut world2, Team::Radiant, HeroId::LION, mid);
+    let v2 = spawn_hero(
+        &mut world2,
+        Team::Dire,
+        HeroId::PUDGE,
+        mid + Vec2::from_ints(300, 0),
+    );
+    let a2 = spawn_hero(
+        &mut world2,
+        Team::Dire,
+        HeroId::SVEN,
+        mid + Vec2::from_ints(400, 0),
+    );
+    let n2 = give_item_slot(&mut world2, c2, nullifier);
+    let f2 = give_item_slot(&mut world2, a2, ItemId::FORCE_STAFF);
+    world2.transform.get_mut(v2).unwrap().facing = Angle::default();
+    world2.refresh_stats();
+    world2.refresh_sight();
+    assert!(world2.use_item(c2, n2, Target::Unit(wire_id(v2)), &mut events));
+    step_ticks(&mut world2, 12);
+    let before = world2.pos(v2).unwrap();
+    assert!(world2.use_item(a2, f2, Target::Unit(wire_id(v2)), &mut events));
+    step_ticks(&mut world2, 20);
+    let moved = (world2.pos(v2).unwrap().x - before.x).to_int().abs();
+    assert!(
+        (220..=260).contains(&moved),
+        "friendly Force Staff under Nullifier must move ~240 units (got {moved})"
+    );
+}
+
+#[test]
+fn nullifier_cannot_acquire_airborne_self_cyclone_but_in_flight_missile_strips_it() {
+    use super::hero_harness::give_item_slot;
+    let nullifier = bota_core::item_by_key("item_nullifier").unwrap();
+    let mut world = World::new();
+    world.all_vision = true;
+    let mid = Vec2::from_ints(8000, 8000);
+    let caster = spawn_hero(&mut world, Team::Radiant, HeroId::LION, mid);
+    let victim = spawn_hero(
+        &mut world,
+        Team::Dire,
+        HeroId::PUDGE,
+        mid + Vec2::from_ints(600, 0),
+    );
+    let n_slot = give_item_slot(&mut world, caster, nullifier);
+    let c_slot = give_item_slot(&mut world, victim, ItemId::CYCLONE);
+    world.mana.get_mut(victim).unwrap().mana = Fixed::from_int(1000);
+    world.refresh_stats();
+    world.refresh_sight();
+    let mut events = Vec::new();
+    assert!(world.use_item(victim, c_slot, Target::None, &mut events));
+    step_ticks(&mut world, 5);
+    assert!(world.is_cycloned(victim));
+    assert!(
+        !world.use_item(caster, n_slot, Target::Unit(wire_id(victim)), &mut events),
+        "new Nullifier cast must not acquire an already-airborne self-Cyclone"
+    );
+
+    // Wait for Cyclone to end, launch Nullifier, then self-Cyclone while missile is in flight.
+    step_ticks(&mut world, 80);
+    assert!(!world.is_cycloned(victim));
+    world.inventory.get_mut(victim).unwrap().slots[c_slot]
+        .as_mut()
+        .unwrap()
+        .cooldown = 0;
+    assert!(world.use_item(caster, n_slot, Target::Unit(wire_id(victim)), &mut events));
+    step_ticks(&mut world, 2);
+    assert!(world.use_item(victim, c_slot, Target::None, &mut events));
+    assert!(world.is_cycloned(victim));
+    step_ticks(&mut world, 20);
+    assert!(
+        !world.is_cycloned(victim),
+        "already-launched Nullifier projectile must still strip self-Cyclone on impact"
+    );
+}
