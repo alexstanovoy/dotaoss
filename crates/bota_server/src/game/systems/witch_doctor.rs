@@ -85,6 +85,7 @@ fn sync_ability_levels(
             .any(|s| matches!(s.id, AbilityId::SHADOW_STEP | AbilityId::HAUNT) && s.level > 0),
     );
     let realm = through_the_realm_level(book, ad, has_shard);
+    let edda = book.edda_skill;
     let parent_level = |id| {
         linked_levels
             .iter()
@@ -122,7 +123,7 @@ fn sync_ability_levels(
                 .unwrap_or(0)
                 .min(def.max_level);
         } else if let Some(parent) = parent_level(slot.id) {
-            let next = parent.min(def.max_level);
+            let next = parent.min(def.max_level + u8::from(edda_rank(edda, slot.id, def)));
             if slot.id == AbilityId::KEEN_TELEPORT && slot.level == 0 && next > 0 {
                 slot.cooldown = bota_core::heroes::tinker::KEEN_STARTING_COOLDOWN;
             }
@@ -131,6 +132,14 @@ fn sync_ability_levels(
         changed |= *slot != before;
     }
     (changed, enable_lh)
+}
+
+/// Whether a linked companion holds Eldwurm's Edda rank: it shares the enhanced learn group
+/// and has as many ranks as the parent of that group, so its ranks follow the parent's.
+fn edda_rank(edda: Option<AbilityId>, companion: AbilityId, def: &bota_core::AbilityDef) -> bool {
+    let group = bota_core::learn_group(companion);
+    edda == Some(group)
+        && ability_def(group).is_some_and(|parent| parent.max_level == def.max_level)
 }
 
 fn through_the_realm_level(book: &AbilityBook, ad: bool, has_shard: bool) -> u8 {

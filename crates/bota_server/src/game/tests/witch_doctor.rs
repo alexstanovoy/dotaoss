@@ -854,3 +854,29 @@ fn voodoo_restoration_upkeep_reads_eldwurms_edda_fifth_rank() {
         "ten seconds of 1.5 more mana a second"
     );
 }
+
+/// The linked-rank sync every kit runs lives beside Witch Doctor's upgrade sync: a companion
+/// whose ranks mirror its parent's follows the parent into Eldwurm's Edda rank too.
+#[test]
+fn edda_rank_carries_to_a_companion_with_mirrored_ranks() {
+    let book_level = |world: &World, hero: Entity, id: AbilityId| {
+        let book = world.abilities.get(hero).expect("a book");
+        book.slots
+            .iter()
+            .find(|held| held.id == id)
+            .map(|held| held.level)
+    };
+    let mut fx = HeroTestFixture::new(HeroId::KEZ, 900);
+    fx.set_level_and_skills(fx.hero, 12, [0, 4]);
+    fx.step(1);
+    assert_eq!(
+        book_level(&fx.world, fx.hero, AbilityId::TALON_TOSS),
+        Some(4)
+    );
+    super::hero_harness::consume_edda(&mut fx.world, fx.hero, AbilityId::GRAPPLING_CLAW);
+    fx.step(1);
+    assert_eq!(
+        book_level(&fx.world, fx.hero, AbilityId::TALON_TOSS),
+        Some(5)
+    );
+}
