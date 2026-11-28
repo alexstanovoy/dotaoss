@@ -13,8 +13,8 @@ use bota_proto::{
 
 use crate::engine::{Fnv, Specimen, StateHash, state_hash};
 use crate::game::{
-    Dispel, DispelPower, Entity, GoldPool, Hit, Illusion, ItemStack, Landed, Modifier,
-    PseudoRandom, Purpose, Push, PushPhase, RemovalReason, World, wire_id,
+    Dispel, DispelPower, Entity, GoldPool, Hit, ItemStack, Landed, Modifier, PseudoRandom, Purpose,
+    Push, PushPhase, RemovalReason, World, wire_id,
 };
 
 use super::hitting::DamageSourceClass;
@@ -283,14 +283,10 @@ impl NeutralItemsState {
             .find_map(|&(owner, bonus)| (owner == slot).then_some(bonus))
             .unwrap_or(0)
     }
+}
 
-    fn equipped_potency(&self, equipped: crate::game::NeutralSlot) -> i32 {
-        let evolved = item_def(equipped.enchantment.id).map_or(0, |def| {
-            def.carried_at(false, equipped.enchantment.level)
-                .bonus_potency_pct
-        });
-        100 + self.curio_bonus(equipped.artifact.owner) + evolved
-    }
+pub(super) fn artifact_potency(curio: i32, bonus: i32) -> i32 {
+    100 + curio + bonus.max(0)
 }
 
 // The neutral extension predates the general Vec hash and uses 32-bit counts.
@@ -609,11 +605,10 @@ impl World {
     /// Neutral artifact potency multiplier in percent (`100` = nominal, `120` with Evolved,
     /// `130` with Dormant Curio next-craft boost, additive).
     pub(crate) fn neutral_potency_mult(&self, entity: Entity) -> i32 {
-        100 + self.curio_artifact_bonus_pct(entity)
-            + self
-                .stats
-                .get(entity)
-                .map_or(0, |s| s.bonus_potency_pct.max(0))
+        artifact_potency(
+            self.curio_artifact_bonus_pct(entity),
+            self.stats.get(entity).map_or(0, |s| s.bonus_potency_pct),
+        )
     }
 
     fn neutral_value(&self, carrier: Entity, def: &ItemDef, key: &str) -> i32 {
@@ -666,7 +661,9 @@ impl World {
             PSYCHIC_HEADBAND => self
                 .neutral_push_target(user, target, reach)
                 .is_some_and(|on| self.push_headband_target(user, on, def)),
-            BRICK => self.cast_on_neutral_enemy(user, def, target, reach, Self::toss_brick),
+            BRICK => {
+                self.cast_on_neutral_enemy(user, def, target, reach, Self::launch_neutral_missile)
+            }
             JIDI_POLLEN_BAG => self.use_jidi_pollen_bag(user, def).is_some(),
             FLICKER => self.use_flicker(user, def).is_some(),
             FALLEN_SKY => self.use_fallen_sky(user, def, target, reach).is_some(),
@@ -1032,7 +1029,7 @@ impl World {
 
     /// Throws the Brick: a disjointable missile at its `projectile_speed`, landing in
     /// [`Self::land_brick`].
-    fn toss_brick(&mut self, user: Entity, on: Entity, def: &ItemDef) -> bool {
+    fn launch_neutral_missile(&mut self, user: Entity, on: Entity, def: &ItemDef) -> bool {
         let (Some(from), Some(to), Some(&side)) =
             (self.pos(user), self.pos(on), self.team.get(user))
         else {
@@ -1063,9 +1060,16 @@ impl World {
     /// physical packet apart (build 6997: 150 at 0 armor, 94 at 10, whatever the magic
     /// resistance).
     pub(crate) fn land_neutral_missile(&mut self, user: Entity, on: Entity, item: ItemId) {
-        let Some(def) = item_def(item).filter(|def| def.id == BRICK) else {
+        let Some(def) = item_def(item) else {
             return;
         };
+        if item == RATTLECAGE {
+            self.land_rattlecage(user, on, def);
+            return;
+        }
+        if item != BRICK {
+            return;
+        }
         if self.is_spell_blocked(on, false) {
             return;
         }
@@ -1138,7 +1142,7 @@ impl World {
         let span = (max_r - min_r + 1) as u32;
         let mut roll = self
             .rng
-            .for_unit_at_tick(Purpose::ItemProc, wire_id(user), self.tick);
+            .for_unit_at_tick(Purpose::Flicker, wire_id(user), self.tick);
         let dist = min_r + (roll.below(span) as i32);
         // Strictly ahead: from just past a quarter turn left to just short of one right.
         let swing = 1 + roll.below(u32::from(QUARTER_TURN) * 2 - 1) as u16;
@@ -1413,7 +1417,13 @@ impl World {
         self.retain_neutral(
             |rt| &mut rt.pendulums,
             |world, p| {
-                if !world.alive(p.entity) {
+                if !world.alive(p.entity)
+                    || world
+                        .inventory
+                        .get(p.entity)
+                        .and_then(|bag| bag.neutral)
+                        .is_none_or(|slot| slot.artifact.id != PROPHETS_PENDULUM)
+                {
                     return false;
                 }
                 if p.remaining > 0 && p.clock.advance(world.tick) {
@@ -1537,9 +1547,22 @@ impl World {
         let (Some(at), Some(side)) = (self.pos(source), self.team.get(source).copied()) else {
             return;
         };
-        let damage = self.neutral_value(source, def, "projectile_damage").max(0);
         let reach = self.widened_of(source, def.value_int("radius"));
         let count = def.value_int("target_count").max(1) as usize;
+        let mut foes = self.area_enemies(at, side, reach, false);
+        let mut roll = self
+            .rng
+            .for_unit_at_tick(Purpose::Rattlecage, wire_id(source), self.tick);
+        for index in (1..foes.len()).rev() {
+            foes.swap(index, roll.below(index as u32 + 1) as usize);
+        }
+        foes.sort_by_key(|&foe| self.kind.get(foe) != Some(&UnitKind::Hero));
+        for &foe in foes.iter().take(count) {
+            self.launch_neutral_missile(source, foe, def);
+        }
+    }
+
+    fn land_rattlecage(&mut self, source: Entity, target: Entity, def: &ItemDef) {
         let slow = i16::try_from(def.value_int("slow").clamp(0, 100)).unwrap_or(0);
         let kind = ModifierKind::StatMod {
             effect: EffectId::SLOWED,
@@ -1553,26 +1576,15 @@ impl World {
             flags: bota_core::ModFlags::NONE,
         };
         let duration = def.value_ticks("slow_duration").max(1);
-        let mut foes = self.area_enemies(at, side, reach, false);
-        let mut roll = self
-            .rng
-            .for_unit_at_tick(Purpose::ItemProc, wire_id(source), self.tick);
-        // A random order, then heroes ahead of the rest; the sort keeps the drawn order within
-        // each kind.
-        for index in (1..foes.len()).rev() {
-            foes.swap(index, roll.below(index as u32 + 1) as usize);
-        }
-        foes.sort_by_key(|&foe| self.kind.get(foe) != Some(&UnitKind::Hero));
-        for &foe in foes.iter().take(count) {
-            self.push_reflected_hit(
-                Some(source),
-                foe,
-                damage,
-                DamageKind::Physical,
-                Some(Inflictor::Item(RATTLECAGE)),
-            );
-            self.neutral_modifier(source, foe, RATTLECAGE, kind, duration);
-        }
+        let damage = self.neutral_value(source, def, "projectile_damage").max(0);
+        self.push_reflected_hit(
+            Some(source),
+            target,
+            damage,
+            DamageKind::Physical,
+            Some(Inflictor::Item(RATTLECAGE)),
+        );
+        self.neutral_modifier(source, target, RATTLECAGE, kind, duration);
     }
 
     fn tick_giants_ring(&mut self, carriers: &[Entity]) {
@@ -1979,14 +1991,11 @@ impl World {
                 struck.retain(|&(unit, _)| unit != blow.target);
                 struck.push((blow.target, self.tick));
             }
-            // Bottoms Up (build 6997): "If the hero is attacked by an enemy hero or Roshan, the
-            // effect is lost"; spells and other sources leave it.
-            if blow.attack
-                && matches!(
-                    class,
-                    DamageSourceClass::HostileHero | DamageSourceClass::Roshan
-                )
-            {
+            // Build 6997 ends Bottoms Up on both hero attacks and hero spells.
+            if matches!(
+                class,
+                DamageSourceClass::HostileHero | DamageSourceClass::Roshan
+            ) {
                 self.remove_modifiers_where(blow.target, RemovalReason::Consumed, |held| {
                     matches!(held.kind, ModifierKind::Clarity { .. })
                         && held.inflictor == Some(Inflictor::Item(MANA_DRAUGHT))
@@ -2229,8 +2238,9 @@ impl World {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn soak_neutral_defenses(
         rt: &mut NeutralItemsState,
-        inventory: &crate::game::Table<crate::game::Inventory>,
-        illusion: &crate::game::Table<Illusion>,
+        def: &ItemDef,
+        potency: i32,
+        illusion: bool,
         target: Entity,
         source: Option<Entity>,
         mut taken: i32,
@@ -2242,15 +2252,8 @@ impl World {
         if taken <= 0 || removal {
             return taken;
         }
-        let Some(equipped) = inventory.get(target).and_then(|bag| bag.neutral) else {
-            return taken;
-        };
-        let Some(def) = item_def(equipped.artifact.id) else {
-            return taken;
-        };
         match def.id {
             SAFETY_BUBBLE if enemy => {
-                let potency = rt.equipped_potency(equipped);
                 let unarmed = def.curio_value(
                     "shield",
                     def.value_int("shield").max(0) * BUBBLE_SCALE,
@@ -2262,8 +2265,7 @@ impl World {
                 entry.restore_at = tick + def.value_ticks("restore_time").max(1);
                 taken -= soak / BUBBLE_SCALE;
             }
-            PROPHETS_PENDULUM if illusion.get(target).is_none() => {
-                let potency = rt.equipped_potency(equipped);
+            PROPHETS_PENDULUM if !illusion => {
                 let delay_pct = i64::from(
                     def.curio_value("delay_pct", def.value_int("delay_pct"), potency)
                         .clamp(0, 99),

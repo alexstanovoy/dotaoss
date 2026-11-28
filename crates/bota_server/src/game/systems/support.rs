@@ -410,7 +410,11 @@ impl World {
                 }
                 self.ensure_stats(target);
             }
-            bota_core::UseSpec::NeutralActive if !ally => {
+            effect
+                if !ally
+                    && (matches!(effect, bota_core::UseSpec::NeutralActive)
+                        || item == super::neutral_items_rt::RATTLECAGE) =>
+            {
                 self.land_neutral_missile(proj.owner, target, item);
             }
             _ => {}

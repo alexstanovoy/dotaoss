@@ -616,7 +616,7 @@ fn orchid_silences_and_bursts_30pct_damage_at_expiry() {
 }
 
 #[test]
-fn bloodthorn_grants_true_strike_bonus_magic_proc_spell_amp_and_60pct_end_burn() {
+fn bloodthorn_grants_true_strike_and_bonus_magic_without_amplifying_spell_damage() {
     let mut fx = HeroTestFixture::new(HeroId::SVEN, 120);
     give_item(&mut fx.world, fx.hero, 0, "item_bloodthorn");
     give_item(&mut fx.world, fx.foe, 0, "item_butterfly");
@@ -630,7 +630,7 @@ fn bloodthorn_grants_true_strike_bonus_magic_proc_spell_amp_and_60pct_end_burn()
         st.true_strike_taken,
         "Bloodthorn grants True Strike against target"
     );
-    assert_eq!(st.spell_amp_taken_pct, 35);
+    assert_eq!(st.spell_amp_taken_pct, 0);
     assert_eq!(st.attack_proc_hero_magic, 50);
 
     // Attack foe with Butterfly evasion -> must hit (True Strike) and deal bonus magic damage.
@@ -825,8 +825,7 @@ fn a_voodoo_mask_mends_nothing_of_a_pure_spell_but_for_a_succubus() {
     assert_eq!(with - without, 30, "15% of a pure 200 through the Mask");
 }
 
-/// What Soul Burn's end burst lands: `recorded` pure damage dealt during a silence of `key`,
-/// then the magical burst the silence's end lets out, after the target's magic resistance.
+/// Compare the damage landed during the silence with its eventual magical burst.
 fn soul_burn_burst(key: &str, recorded: i32) -> (i32, Vec<i32>) {
     let mut fx = HeroTestFixture::new(HeroId::LION, 400);
     give_item(&mut fx.world, fx.hero, 0, key);
@@ -848,14 +847,23 @@ fn soul_burn_burst(key: &str, recorded: i32) -> (i32, Vec<i32>) {
         DamageKind::Pure,
         rules::NOMINAL_BP,
     ));
+    let item = item_by_key(key).expect("catalogued");
+    if key == "item_bloodthorn" {
+        // The attack's magical rider carries the same item ID as the expiry hit.
+        let mut rider = Hit::spell(
+            Some(fx.hero),
+            Some(bota_proto::Inflictor::Item(item)),
+            foe,
+            50,
+            DamageKind::Magical,
+            rules::NOMINAL_BP,
+        );
+        rider.spell = false;
+        fx.world.hits.push_back(rider);
+    }
     let mut landed = 0;
     for event in fx.world.step() {
-        if let bota_proto::EventKind::Damaged {
-            target,
-            amount,
-            kind: DamageKind::Pure,
-            ..
-        } = event.kind()
+        if let bota_proto::EventKind::Damaged { target, amount, .. } = event.kind()
             && target == wire_id(foe)
         {
             landed += amount;
@@ -863,7 +871,6 @@ fn soul_burn_burst(key: &str, recorded: i32) -> (i32, Vec<i32>) {
     }
     assert!(landed > 0, "the pure blow landed during the silence");
     let recorded = landed;
-    let item = item_by_key(key).expect("catalogued");
     let pct = bota_core::item_def(item)
         .expect("def")
         .value_int("silence_damage_percent");
@@ -907,12 +914,13 @@ fn orchid_end_burst_is_exactly_thirty_percent_after_magic_resistance() {
     );
 }
 
-/// Bloodthorn's end burst lands once, as magic damage from Bloodthorn; the old test never
-/// watched it. Its size against the 60% of what was recorded is an open question: the burst
-/// lands short of it after magic resistance, so only its presence and uniqueness are pinned.
+/// The Build 6997 probe dealt 40 spell damage and one 24-damage expiry burst at zero resistance.
 #[test]
-fn bloodthorn_end_burst_lands_once() {
-    let (_, bursts) = soul_burn_burst("item_bloodthorn", 400);
+fn bloodthorn_end_burst_lands_once_at_sixty_percent() {
+    let (expected, bursts) = soul_burn_burst("item_bloodthorn", 400);
     assert_eq!(bursts.len(), 1, "one burst: {bursts:?}");
-    assert!(bursts[0] > 0);
+    assert!(
+        (bursts[0] - expected).abs() <= 1,
+        "{bursts:?} vs {expected}"
+    );
 }

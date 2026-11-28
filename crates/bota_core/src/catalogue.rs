@@ -754,9 +754,9 @@ mod digest_pin_tests {
                 .digest),
             [
                 0xbdfd_7cea_434f_abd6,
-                0xda39_0a1f_5a1f_e972,
-                0xb4f6_918d_b0a2_d999,
-                0xd795_320f_bb9b_4666,
+                0x26bf_1508_b1dc_f962,
+                0x4bee_95b3_1770_7b49,
+                0xb7eb_daf7_65d0_46f6,
             ]
         );
     }

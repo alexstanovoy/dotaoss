@@ -3201,10 +3201,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..ItemModifier::buff(
                 EffectId(189),
                 Buff::many(&[
-                    (
-                        Stat::SpellAmpTakenPct,
-                        [int(&ITEM_BLOODTHORN, "spell_amp_debuff"); 4],
-                    ),
                     (Stat::TrueStrikeTaken, [1; 4]),
                     (
                         Stat::AttackProcHeroMagic,

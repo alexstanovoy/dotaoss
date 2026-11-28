@@ -1942,6 +1942,23 @@ fn prophets_pendulum_repays_every_share_one_carrier_delays_past_sixty_four_pools
     assert_eq!(repaid, 30 + 90);
 }
 
+#[test]
+fn prophets_pendulum_stops_repaying_when_the_artifact_is_replaced() {
+    let (mut world, hero, foe, pendulum) = armed_duel("item_prophets_pendulum", false);
+    hold_still(&mut world, &[hero, foe]);
+    world.push_hit(Some(foe), hero, 200, DamageKind::Pure, None);
+    world.step();
+    let (paid, _) = collect_pendulum_repayment(&mut world, hero, pendulum, 60);
+    assert!(paid > 0, "the equipped Pendulum is repaying");
+
+    arm(&mut world, hero, RADIANT, "item_safety_bubble");
+    let (paid, _) = collect_pendulum_repayment(&mut world, hero, pendulum, 270);
+    assert_eq!(
+        paid, 0,
+        "replacing the Pendulum cancels its remaining damage"
+    );
+}
+
 /// Where one cast of Flicker takes `hero` from `home`, after a few ticks standing there.
 fn flicker_offset(world: &mut World, hero: Entity, home: crate::game::Transform) -> Vec2 {
     *world.transform.get_mut(hero).expect("standing") = home;
@@ -2066,7 +2083,7 @@ fn mana_draught_restores_a_share_of_the_casters_mana_not_the_recipients() {
 }
 
 #[test]
-fn mana_draught_is_lost_to_an_enemy_heros_attack_but_not_to_its_spell() {
+fn mana_draught_is_lost_to_an_enemy_heros_spell_or_attack() {
     let (mut world, hero, foe, item) = armed_duel("item_mana_draught", false);
     hold_still(&mut world, &[hero, foe]);
     assert!(world.use_neutral_active(hero, item, Target::None, 0));
@@ -2078,10 +2095,8 @@ fn mana_draught_is_lost_to_an_enemy_heros_attack_but_not_to_its_spell() {
         Some(Inflictor::Item(item)),
     );
     run_ticks(&mut world, 2);
-    assert!(
-        draught_on(&world, hero, item).is_some(),
-        "a spell leaves it"
-    );
+    assert_eq!(draught_on(&world, hero, item), None, "a spell ends it");
+    assert!(world.use_neutral_active(hero, item, Target::None, 0));
     dire_attacks_radiant(&mut world);
     let mut struck = false;
     for _ in 0..150 {
@@ -2216,7 +2231,8 @@ fn rattlecage_fires_reflected_physical_bolts_at_heroes_first_slowing_attacks() {
         world.push_hit(Some(foe), hero, 230, DamageKind::Pure, None);
         let mut kinds = Vec::new();
         let mut slowest = attack_speed;
-        for _ in 0..3 {
+        let delay = 2;
+        for tick in 0..12 {
             for event in world.step() {
                 if let EventKind::Damaged {
                     target,
@@ -2226,6 +2242,7 @@ fn rattlecage_fires_reflected_physical_bolts_at_heroes_first_slowing_attacks() {
                 } = event.kind()
                     && by == item
                 {
+                    assert!(tick >= delay, "a bolt has to travel before dealing damage");
                     kinds.push(kind);
                     if let Some(&creep) = creeps.iter().find(|&&c| wire_id(c) == target) {
                         struck_creeps.push(creep);

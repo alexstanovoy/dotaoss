@@ -85,6 +85,9 @@ pub enum Purpose {
     /// Whether a blow on a Mjollnir Static Charge holder discharges it, drawn from the
     /// holder's stream at the tick of the blow, one draw after another within the tick.
     StaticCharge = 34,
+    /// Neutral artifact relocation and projectile targets use independent tick streams.
+    Flicker = 35,
+    Rattlecage = 36,
 }
 
 /// The purposes with a stream of the match as a whole, whose draws the

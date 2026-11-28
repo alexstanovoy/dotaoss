@@ -483,7 +483,7 @@ pub(super) fn carried_bonus_with_inventory_potency(
             def.carried_at(ranged, slot.enchantment.level)
                 .bonus_potency_pct
         });
-        100 + curio_bonus_pct + evolved
+        super::neutral_items_rt::artifact_potency(curio_bonus_pct, evolved)
     });
     let bauble = inventory
         .neutral

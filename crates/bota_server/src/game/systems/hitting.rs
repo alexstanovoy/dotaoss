@@ -811,8 +811,8 @@ impl HitCx<'_> {
         let evolved = self
             .stats
             .get(unit)
-            .map_or(0, |stats| stats.bonus_potency_pct.max(0));
-        100 + curio + evolved
+            .map_or(0, |stats| stats.bonus_potency_pct);
+        super::neutral_items_rt::artifact_potency(curio, evolved)
     }
 
     fn attack_misses(&mut self, blow: Hit, stat: &Stats, confirmed: bool) -> bool {
@@ -1524,9 +1524,21 @@ impl HitCx<'_> {
         let enemy = blow
             .source
             .is_none_or(|source| self.team.get(source) != self.team.get(blow.target));
+        let rounded = taken.ceil();
+        let defense = (!borrowed_pre && rounded > 0 && !blow.removal)
+            .then(|| self.inventory.get(blow.target).and_then(|bag| bag.neutral))
+            .flatten()
+            .and_then(|slot| item_def(slot.artifact.id))
+            .filter(|def| {
+                matches!(
+                    def.id,
+                    super::neutral_items_rt::SAFETY_BUBBLE
+                        | super::neutral_items_rt::PROPHETS_PENDULUM
+                )
+            })
+            .map(|def| (def, self.artifact_potency(blow.target)));
         let Self {
             neutral_items_rt,
-            inventory,
             illusion,
             owner,
             living_armor_blocks,
@@ -1534,14 +1546,12 @@ impl HitCx<'_> {
             ..
         } = self;
         let tick = self.tick;
-        let rounded = taken.ceil();
-        let after_neutral = if borrowed_pre {
-            rounded
-        } else {
+        let after_neutral = if let Some((def, potency)) = defense {
             crate::game::World::soak_neutral_defenses(
                 neutral_items_rt,
-                inventory,
-                illusion,
+                def,
+                potency,
+                illusion.contains(blow.target),
                 blow.target,
                 blow.source,
                 rounded,
@@ -1550,6 +1560,8 @@ impl HitCx<'_> {
                 enemy,
                 tick,
             )
+        } else {
+            rounded
         };
         let after_armor =
             if !blow.removal && blow.source.is_some_and(|source| owner.contains(source)) {
@@ -1977,7 +1989,7 @@ impl HitCx<'_> {
                         ..
                     } = held.kind
                     && burns
-                    && blow.inflictor != Some(Inflictor::Item(item))
+                    && (!blow.spell || blow.inflictor != Some(Inflictor::Item(item)))
                 {
                     *amount = amount.saturating_add(applied);
                 }
