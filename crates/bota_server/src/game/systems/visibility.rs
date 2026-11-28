@@ -75,6 +75,14 @@ pub struct SightScratch {
     /// What every entity whose row no longer holds as the tick's walk begins
     /// was judged to be seen by then, by entity slot; empty outside the walk.
     walk_start: Vec<Option<Judged>>,
+    /// The sight block the last pass traced against: a later felled or planted tree lays
+    /// another before the views are judged, and an audit replays the pass on this one.
+    pass_block: Option<SightBlock>,
+    /// The sight block [`SightScratch::judged`] was judged against.
+    judged_block: Option<SightBlock>,
+    /// Whether the last pass shared each side's sight with the other (`-allvision`), as the
+    /// table it wrote holds it: the cheat may be turned off or on after the pass.
+    pub(crate) pass_shared: bool,
     lines: SightLines,
     #[cfg(test)]
     verify_trace: bool,
@@ -145,6 +153,10 @@ struct Judged {
     at: Option<Vec2>,
     team: Option<Team>,
     seen: Visibility,
+    /// How it hid as it was judged, for an audit to judge it alike later.
+    hides: bool,
+    true_sight_immune: bool,
+    pack_hunter_reveal: Visibility,
 }
 
 impl SightScratch {
@@ -212,6 +224,9 @@ struct SightViewer {
     path_end: Option<Vec2>,
     /// The entity whose sight it is, for trusted audits that credit sources.
     origin: ViewerOrigin,
+    /// The credited source it was as the pass gathered it, an audit's to read: a ward
+    /// killed or a Watcher put out later in the tick keeps its credit for that pass.
+    credit: Option<VisionCreditSource>,
 }
 
 /// Where a viewer's sight comes from. Read by audits alone: no sight depends on it.
@@ -289,6 +304,7 @@ pub fn visibility_system(mut cx: SightCx<'_>) {
         cx.ground,
     );
     sight.reset_rows();
+    sight.pass_block = Some(cx.sight_block.clone());
     sight.trace(cx.sight_block);
     for row in &mut sight.rows {
         hide_row(row, &sight.true_viewers);
@@ -432,6 +448,7 @@ impl SightScratch {
                 flying: row.flying,
                 path_end: None,
                 origin: ViewerOrigin::Unit(row.entity),
+                credit: None,
             };
             if row.vision > Fixed::ZERO {
                 self.viewers.push(viewer);
@@ -451,6 +468,7 @@ impl SightScratch {
                     flying: false,
                     path_end: None,
                     origin: ViewerOrigin::Grant(row.entity),
+                    credit: None,
                 });
             }
         }
@@ -700,6 +718,7 @@ fn reveal(side: Team, at: Vec2, radius: i32, flying: bool, ground: &Ground) -> S
         flying,
         path_end: None,
         origin: ViewerOrigin::Shown,
+        credit: None,
     }
 }
 
@@ -1007,10 +1026,14 @@ impl World {
     /// The sides that see an entity standing at `at`, judged against the
     /// eyes of the last pass, see [`World::shows`].
     fn judge(&self, entity: Entity, at: Option<Vec2>, side: Option<Team>) -> Visibility {
-        let row = self.judged_row(entity, at, side);
+        self.judge_row(&self.judged_row(entity, at, side))
+    }
+
+    /// The sides that see a judged row, see [`World::judge`].
+    fn judge_row(&self, row: &SightRow) -> Visibility {
         let mut seen = Visibility::NONE;
         for team in [Team::Radiant, Team::Dire, Team::Neutral] {
-            if self.sight_scratch.sees_row(team, &row, &self.sight_block) {
+            if self.sight_scratch.sees_row(team, row, &self.sight_block) {
                 seen.add(team);
             }
         }
@@ -1061,6 +1084,7 @@ impl World {
             self.judge_into(&mut judged, entity, at, side);
         }
         self.sight_scratch.judged = judged;
+        self.sight_scratch.judged_block = Some(self.sight_block.clone());
     }
 
     /// Judges one entity standing at `at` into its slot of `judged`.
@@ -1075,11 +1099,15 @@ impl World {
         if judged.len() <= slot {
             judged.resize(slot + 1, None);
         }
+        let row = self.judged_row(entity, at, side);
         judged[slot] = Some(Judged {
             entity,
             at,
             team: side,
-            seen: self.judge(entity, at, side),
+            seen: self.judge_row(&row),
+            hides: row.hides,
+            true_sight_immune: row.true_sight_immune,
+            pack_hunter_reveal: row.pack_hunter_reveal,
         });
     }
 

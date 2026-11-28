@@ -661,6 +661,10 @@ impl World {
         if def.collision > 0 {
             self.give_hull(entity, def);
         }
+        if by.1 == Some(Inflictor::Item(bota_proto::ItemId::OBSERVER_WARD)) {
+            let planter = by.0.and_then(|planter| self.owner_seat_of(planter));
+            self.observer_planters.insert(entity, planter);
+        }
         self.give_timed_life(entity, ticks, by);
         entity
     }

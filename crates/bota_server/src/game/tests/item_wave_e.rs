@@ -1638,3 +1638,117 @@ fn item_slot_active_tracks_radiance_and_the_stonefeather_satchel_toggles() {
         "an empty slot is never on"
     );
 }
+
+/// Moves the stack of `from` into the first backpack slot.
+fn backpack(world: &mut World, hero: Entity, from: usize) -> usize {
+    let bag = world.inventory.get_mut(hero).expect("bag");
+    let stack = bag.slots[from].take();
+    let at = rules::INVENTORY_SLOTS;
+    bag.slots[at] = stack;
+    world.settle();
+    at
+}
+
+#[test]
+fn item_slot_active_is_off_in_the_backpack_and_for_items_without_a_toggle() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 2000);
+    let hero = fx.hero;
+    let radiance = bota_core::item_by_key("item_radiance").expect("Radiance");
+    let slot = give_item(&mut fx.world, hero, radiance);
+    assert!(
+        fx.world.item_slot_active(hero, slot),
+        "Radiance burns from the start"
+    );
+    let packed = backpack(&mut fx.world, hero, slot);
+    assert!(
+        !fx.world.item_slot_active(hero, packed),
+        "a backpacked Radiance burns nothing"
+    );
+    let armlet = give_item(&mut fx.world, hero, ItemId::ARMLET);
+    let mut events = Vec::new();
+    assert!(fx.world.use_item(hero, armlet, Target::None, &mut events));
+    assert!(fx.world.item_slot_active(hero, armlet));
+    let second = give_item(&mut fx.world, hero, ItemId::ARMLET);
+    let second = backpack(&mut fx.world, hero, second);
+    assert!(
+        !fx.world.item_slot_active(hero, second),
+        "the backpacked Armlet is off"
+    );
+    for item in [ItemId::BLINK_DAGGER, ItemId::TANGO] {
+        let at = give_item(&mut fx.world, hero, item);
+        assert!(
+            !fx.world.item_slot_active(hero, at),
+            "{item:?} has no toggle"
+        );
+    }
+    assert!(!fx.world.item_slot_active(hero, rules::TOWN_PORTAL_SLOT));
+}
+
+#[test]
+fn item_slot_active_is_off_for_a_muted_a_foreign_or_a_fallen_bearers_item() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 2000);
+    let hero = fx.hero;
+    let radiance = bota_core::item_by_key("item_radiance").expect("Radiance");
+    let slot = give_item(&mut fx.world, hero, radiance);
+    let stack = |world: &mut World| {
+        world.inventory.get_mut(hero).expect("bag").slots[slot]
+            .as_mut()
+            .copied()
+            .expect("Radiance")
+    };
+    assert!(fx.world.item_slot_active(hero, slot));
+    let fresh = stack(&mut fx.world);
+    let set = |world: &mut World, held: crate::game::ItemStack| {
+        world.inventory.get_mut(hero).expect("bag").slots[slot] = Some(held);
+    };
+    set(&mut fx.world, crate::game::ItemStack { mute: 90, ..fresh });
+    assert!(!fx.world.item_slot_active(hero, slot), "muted");
+    assert!(
+        !bota_core::item_def(radiance)
+            .expect("Radiance")
+            .shareable_with_allies()
+    );
+    set(
+        &mut fx.world,
+        crate::game::ItemStack {
+            owner: SlotId(7),
+            ..fresh
+        },
+    );
+    assert!(
+        !fx.world.item_slot_active(hero, slot),
+        "another seat's Radiance"
+    );
+    set(&mut fx.world, fresh);
+    assert!(fx.world.item_slot_active(hero, slot));
+    fx.world.kill_by_hp_removal_from(None, hero);
+    assert!(!fx.world.alive(hero));
+    assert!(
+        !fx.world.item_slot_active(hero, slot),
+        "a fallen bearer burns nothing"
+    );
+}
+
+#[test]
+fn item_slot_active_reads_the_rapiers_spell_mode() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 2000);
+    let hero = fx.hero;
+    let slot = give_item(&mut fx.world, hero, ItemId::RAPIER);
+    let level = |world: &World| {
+        world.inventory.get(hero).expect("bag").slots[slot]
+            .as_ref()
+            .expect("Rapier")
+            .level
+    };
+    assert_eq!(level(&fx.world), 1);
+    assert!(!fx.world.item_slot_active(hero, slot), "attack mode");
+    let mut events = Vec::new();
+    for (mode, spell) in [(2, true), (1, false)] {
+        // The toggle cools down for six seconds.
+        fx.step(6 * rules::TICKS_PER_SECOND + 1);
+        assert!(fx.world.use_item(hero, slot, Target::None, &mut events));
+        fx.step(1);
+        assert_eq!(level(&fx.world), mode);
+        assert_eq!(fx.world.item_slot_active(hero, slot), spell, "level {mode}");
+    }
+}

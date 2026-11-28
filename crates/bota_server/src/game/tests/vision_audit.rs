@@ -496,3 +496,188 @@ fn audits_agree_with_the_views_while_ten_heroes_walk_to_the_middle() {
     }
     assert!(seen > 0, "the sides meet in the middle");
 }
+
+/// A seat's order, validated as a client's is, and one tick on.
+fn ordered(world: &mut World, slot: u8, order: Order) {
+    let slot = SlotId(slot);
+    assert_eq!(
+        world.validate_order(slot, None, &order),
+        Ok(()),
+        "{order:?}"
+    );
+    world.advance_trusted(&[Command {
+        slot,
+        unit: None,
+        order,
+        queue: false,
+        seq: 0,
+    }]);
+}
+
+/// Steps until `done`, at most `limit` ticks; the audit of `slot` on the tick it came.
+fn audit_when(
+    world: &mut World,
+    slot: u8,
+    limit: u32,
+    done: impl Fn(&World) -> bool,
+) -> HeroVisionAudit {
+    for _ in 0..limit {
+        if done(world) {
+            return audit_of(world, slot);
+        }
+        world.step();
+    }
+    panic!("the awaited tick never came");
+}
+
+#[test]
+fn a_tree_felled_by_a_quelling_blade_after_the_pass_is_audited_as_the_pass_saw_it() {
+    let (mut world, _, middle) = super::vision::a_hero_below_the_row();
+    let behind = seat_hero(&mut world, 1, Team::Dire, middle + Vec2::from_ints(0, 320));
+    put_on(&mut world, behind, ModifierKind::Stunned, 3000);
+    world.settle();
+    assert!(
+        !audit_of(&world, 1).seen_by_enemy,
+        "the tree stands between"
+    );
+    let blade = Order::Use {
+        slot: bota_proto::ItemSlot(0),
+        target: Target::Pos(middle),
+    };
+    world.sight_scratch.verify_fresh_trace();
+    ordered(&mut world, 0, blade);
+    let felled = audit_when(&mut world, 1, rules::TICKS_PER_SECOND, |world| {
+        world.trees.felled().count() == 1
+    });
+    // The pass of the felling tick ran before the blade: it still saw the tree.
+    assert!(!felled.seen_by_enemy);
+    assert!(!felled.seen_without_wards_or_watchers);
+    world.step();
+    let next = audit_of(&world, 1);
+    assert!(next.seen_by_enemy, "the next pass sees through the gap");
+    assert!(next.seen_without_wards_or_watchers);
+}
+
+/// A melee Radiant hero sat in seat `slot` at a spot.
+fn sven(world: &mut World, slot: u8, at: Vec2) -> Entity {
+    let hero = world.spawn_hero(Team::Radiant, at, SlotId(slot), bota_proto::HeroId::SVEN);
+    let mut seat = crate::game::Seat::new(
+        SlotId(slot),
+        Team::Radiant,
+        bota_proto::HeroId::SVEN,
+        0,
+        rules::STASH_SLOTS,
+    );
+    seat.unit = Some(hero);
+    world.seats.push(seat);
+    hero
+}
+
+#[test]
+fn an_observer_killed_on_the_tick_keeps_its_credit_for_that_ticks_pass() {
+    let (mut world, _, dire, at) = two_seats(6000);
+    let ward_at = at + Vec2::from_ints(900, 0);
+    let ward = observer(&mut world, Some(dire), Team::Dire, ward_at);
+    let striker = sven(&mut world, 2, ward_at + Vec2::from_ints(100, 0));
+    sentry(
+        &mut world,
+        Some(striker),
+        Team::Radiant,
+        ward_at + Vec2::from_ints(200, 0),
+    );
+    world.settle();
+    let credit = vec![ward_source(ward, Some(SlotId(1)))];
+    assert_eq!(audit_of(&world, 0).marginal_sources, credit);
+    ordered(
+        &mut world,
+        2,
+        Order::Attack {
+            target: Target::Unit(wire_id(ward)),
+        },
+    );
+    let killed = audit_when(&mut world, 0, 30 * rules::TICKS_PER_SECOND, |world| {
+        !world.alive(ward)
+    });
+    assert!(killed.seen_by_enemy, "the pass ran while the ward stood");
+    assert!(!killed.seen_without_wards_or_watchers);
+    assert_eq!(
+        killed.marginal_sources, credit,
+        "still the ward's, and its planter's"
+    );
+    world.step();
+    assert!(
+        !audit_of(&world, 0).seen_by_enemy,
+        "gone with the next pass"
+    );
+}
+
+#[test]
+fn a_watcher_put_out_on_the_tick_keeps_its_lighters_credit_for_that_ticks_pass() {
+    let (mut world, watcher, at) = a_watcher_match();
+    light(&mut world, 1, watcher, at);
+    place_seat(&mut world, 1, map_of(MapId(0)).fountains[1]);
+    place_seat(&mut world, 0, at + Vec2::from_ints(100, 0));
+    let credit = vec![VisionCreditSource {
+        kind: VisionSourceKind::Watcher,
+        entity: watcher,
+        owner_seat: Some(SlotId(1)),
+    }];
+    assert_eq!(audit_of(&world, 0).marginal_sources, credit);
+    ordered(
+        &mut world,
+        0,
+        Order::Attack {
+            target: Target::Unit(wire_id(watcher)),
+        },
+    );
+    let out = audit_when(&mut world, 0, 3 * rules::TICKS_PER_SECOND, |world| {
+        world.lit_for(watcher).is_none()
+    });
+    assert_eq!(world.watcher_lighter(watcher), None, "the lighting is over");
+    assert!(out.seen_by_enemy, "the pass ran while it was lit");
+    assert!(!out.seen_without_wards_or_watchers);
+    assert_eq!(
+        out.marginal_sources, credit,
+        "credited to the seat that lit it"
+    );
+}
+
+#[test]
+fn an_observer_planted_by_a_tempest_double_keeps_its_seat_after_the_double_expires() {
+    use super::hero_harness::HeroTestFixture;
+    let mut fx = HeroTestFixture::new(bota_proto::HeroId::ARC_WARDEN, 1500);
+    fx.world.all_vision = false;
+    fx.set_level_and_skills(fx.hero, 25, [1, 1, 1, 1, 1]);
+    let target = Target::Pos(fx.mid + Vec2::from_ints(300, 0));
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, bota_proto::AbilitySlot(4), target)
+    );
+    let double = audit_when(&mut fx.world, 0, 3 * rules::TICKS_PER_SECOND, |world| {
+        !world.arc_warden.doubles.is_empty()
+    });
+    assert_eq!(double.seat, SlotId(0));
+    let double = fx.world.arc_warden.doubles[0].body;
+    let pudge = fx.foe;
+    put_on(&mut fx.world, pudge, ModifierKind::Stunned, 6000);
+    let spot = fx.mid + Vec2::from_ints(1200, 0);
+    let observer = (ItemId::OBSERVER_WARD, &OBSERVER_WARD);
+    assert!(
+        fx.world
+            .stand_ward(double, Target::Pos(spot), observer, 6000, 2000),
+        "planted"
+    );
+    let ward = the_ward(&fx.world);
+    let main = fx.hero;
+    fx.world.transform.get_mut(main).expect("standing").pos = fx.mid - Vec2::from_ints(4000, 0);
+    fx.world.set_order(main, crate::game::UnitOrder::Stand);
+    let after = audit_when(&mut fx.world, 1, 120 * rules::TICKS_PER_SECOND, |world| {
+        world.arc_warden.doubles.is_empty() && !world.entities.contains(double)
+    });
+    assert!(after.seen_by_enemy, "the double's ward still sees Pudge");
+    assert!(!after.seen_without_wards_or_watchers);
+    assert_eq!(
+        after.marginal_sources,
+        vec![ward_source(ward, Some(SlotId(0)))]
+    );
+}

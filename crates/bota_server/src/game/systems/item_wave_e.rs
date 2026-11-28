@@ -966,28 +966,43 @@ impl World {
             })
     }
 
-    /// Whether the item a unit's slot holds is toggled on (Armlet, Berserker's Sabatons,
-    /// Radiance, Divine Rapier, a neutral artifact), the slot read as a toggle reads it:
-    /// the main inventory, the backpack, the town portal slot, or
-    /// [`bota_proto::NEUTRAL_SLOT`]. False for an empty slot or a unit with no bag.
+    /// Whether the item in one of a living unit's working slots is toggled on, as what the
+    /// toggle does reads it. Working slots are the main inventory (`0..INVENTORY_SLOTS`) and
+    /// [`bota_proto::NEUTRAL_SLOT`]; the backpack and the stash work nothing. A muted stack,
+    /// or one its holder may not use (another seat's unshareable item, a Rapier muted for
+    /// its holder), is never on. By the item's use:
     ///
-    /// A stack starts out marked on, yet an Armlet or Sabatons never used grants nothing:
-    /// theirs is on only while their Unholy Strength stands.
+    /// - Unholy toggle (Armlet of Mordiggian, Berserker's Sabatons): on while its Unholy
+    ///   Strength stands. A stack starts marked on, yet an unused one grants nothing.
+    /// - Plain toggle (Radiance's burn, Stonefeather Satchel): the stack's own mark. For
+    ///   the Satchel on is Feathers (`stonefeather_bonus`), off is Stones.
+    /// - Divine Rapier: on is its Spell Amplification mode (stack level 2), off its attack
+    ///   damage mode (level 1).
+    /// - Any other item: never on; it has no toggle.
     pub fn item_slot_active(&self, entity: Entity, slot: usize) -> bool {
+        let working = slot < rules::INVENTORY_SLOTS || slot == bota_proto::NEUTRAL_SLOT;
+        if !working || !self.alive(entity) {
+            return false;
+        }
         let Some(stack) = self
             .inventory
             .get(entity)
-            .and_then(|bag| bag.usable_stack(slot))
+            .and_then(|bag| bag.carried_stack(slot))
         else {
             return false;
         };
-        if matches!(stack.id, ItemId::ARMLET | ItemId::BERSERKERS_SABATONS) {
-            return stack.active
-                && self
-                    .unholy_strength(entity)
-                    .is_some_and(|(item, _)| item == stack.id);
+        let holder = self.owner.get(entity).copied();
+        if stack.mute > 0 || super::gear::item_muted_for_foreign_owner(holder, stack) {
+            return false;
         }
-        stack.active
+        match item_def(stack.id).map(|def| def.effect) {
+            Some(bota_core::UseSpec::UnholyToggle) => self
+                .unholy_strength(entity)
+                .is_some_and(|(item, _)| item == stack.id),
+            Some(bota_core::UseSpec::Toggle) => stack.active,
+            Some(bota_core::UseSpec::RapierToggle) => stack.level >= 2,
+            _ => false,
+        }
     }
 
     /// Whether a unit's neutral artifact is toggled on (Stonefeather Satchel's Feathers).

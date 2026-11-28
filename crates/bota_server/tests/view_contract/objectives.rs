@@ -297,44 +297,100 @@ fn twin_gate_clicks_match_server_on_mana_root_leash_silence_and_stun() {
     assert_clicks(&h, RADIANT, gate, Verdict::Illegal(RejectReason::Disabled));
 }
 
-#[test]
-fn twin_gate_refuses_a_leashed_hero_by_dream_coil() {
-    let mut h = vulnerable_arena();
-    let gate = the_gate(&mut h, RADIANT, 1);
-    let spot = own_hero(&h, RADIANT).pos;
-    place(&mut h, DIRE, spot + Vec2::from_ints(300, 0));
-    let view = h.seat_view(DIRE);
-    let puck = view
-        .unit(view.player(SlotId(1)).unwrap().unit.unwrap())
-        .unwrap();
-    let coil = puck
+/// Puck in `puck` coils the hero of `seat` where it stands, and the latch's stun runs out
+/// while the leash holds; parity of a click of `seat` at `gate` is kept every tick.
+fn dream_coil(h: &mut ContractHarness, puck: usize, seat: usize, gate: EntityId) {
+    let spot = own_hero(h, seat).pos;
+    let coil = own_hero(h, puck)
         .abilities
         .iter()
         .position(|ability| ability.id == AbilityId::DREAM_COIL)
         .expect("Dream Coil");
     h.step_orders(&[(
-        DIRE,
+        puck,
         None,
         Order::Cast {
             slot: bota_proto::AbilitySlot(coil as u8),
             target: Target::Pos(spot),
         },
     )]);
-    let mut leashed = false;
     for _ in 0..rules::TICKS_PER_SECOND * 3 {
         h.step_idle(1);
         for order in click(gate) {
-            let _ = h.assert_order_parity(RADIANT, None, order);
+            let _ = h.assert_order_parity(seat, None, order);
         }
-        let hero = own_hero(&h, RADIANT);
+        let hero = own_hero(h, seat);
         if has_effect(hero, EffectId::DREAM_COIL) && hero.statuses.bits & StatusFlags::STUNNED == 0
         {
-            leashed = true;
-            break;
+            return;
         }
     }
-    assert!(leashed, "Dream Coil leashes Sven");
+    panic!("Dream Coil never leashed seat {seat}");
+}
+
+/// The hero of `seat` turns on a Black King Bar: Debuff Immunity, under which a Dream
+/// Coil's leash lies dormant.
+fn black_king_bar(h: &mut ContractHarness, seat: usize) {
+    let bkb = bota_core::item_by_key("item_black_king_bar").expect("Black King Bar");
+    h.cheat(seat, Cheat::Item { item: bkb });
+    h.step_idle(1);
+    let slot = own_hero(h, seat)
+        .items
+        .iter()
+        .position(|held| held.is_some_and(|held| held.id == bkb))
+        .expect("carried");
+    h.step_orders(&[(
+        seat,
+        None,
+        Order::Use {
+            slot: bota_proto::ItemSlot(slot as u8),
+            target: Target::None,
+        },
+    )]);
+    h.step_idle(1);
+    let hero = own_hero(h, seat);
+    assert!(
+        hero.statuses.bits & StatusFlags::MAGIC_IMMUNE != 0,
+        "debuff immune"
+    );
+    assert!(
+        has_effect(hero, EffectId::DREAM_COIL),
+        "the coil stays, dormant"
+    );
+}
+
+/// A coiled hero under a Black King Bar: the server admits the gate, the client cannot
+/// tell a dormant coil from a Scepter's piercing one, and never refuses it.
+fn assert_dormant_leash_never_refused(h: &ContractHarness, seat: usize, gate: EntityId) {
+    for order in click(gate) {
+        assert_eq!(h.server_admission(seat, None, order), Ok(()), "{order:?}");
+        assert_eq!(
+            h.assert_order_parity(seat, None, order),
+            Verdict::Unknown(bota_client_core::order_legality::UnknownReason::RootState),
+            "{order:?}"
+        );
+    }
+}
+
+#[test]
+fn twin_gate_refuses_a_leashed_hero_by_dream_coil() {
+    let mut h = vulnerable_arena();
+    let gate = the_gate(&mut h, RADIANT, 1);
+    let spot = own_hero(&h, RADIANT).pos;
+    place(&mut h, DIRE, spot + Vec2::from_ints(300, 0));
+    dream_coil(&mut h, DIRE, RADIANT, gate);
     assert_clicks(&h, RADIANT, gate, Verdict::Illegal(RejectReason::Disabled));
+}
+
+#[test]
+fn a_dream_coil_dormant_under_black_king_bar_never_refuses_a_twin_gate() {
+    let mut h = vulnerable_arena();
+    let gate = the_gate(&mut h, RADIANT, 1);
+    let spot = own_hero(&h, RADIANT).pos;
+    place(&mut h, DIRE, spot + Vec2::from_ints(300, 0));
+    dream_coil(&mut h, DIRE, RADIANT, gate);
+    black_king_bar(&mut h, RADIANT);
+    assert_dormant_leash_never_refused(&h, RADIANT, gate);
 }
 
 #[test]
@@ -475,35 +531,19 @@ fn an_allied_hero_takes_a_fiends_gate_for_no_mana_unless_rooted_or_stunned() {
 fn an_allied_hero_leashed_by_dream_coil_is_refused_a_fiends_gate() {
     let mut h = fiends_gate_arena();
     let gates = fiends_gates(&h, ALLY);
-    let spot = own_hero(&h, ALLY).pos;
-    let coil = own_hero(&h, FOE)
-        .abilities
-        .iter()
-        .position(|ability| ability.id == AbilityId::DREAM_COIL)
-        .expect("Dream Coil");
-    h.step_orders(&[(
-        FOE,
-        None,
-        Order::Cast {
-            slot: bota_proto::AbilitySlot(coil as u8),
-            target: Target::Pos(spot),
-        },
-    )]);
-    let mut leashed = false;
-    for _ in 0..rules::TICKS_PER_SECOND * 3 {
-        h.step_idle(1);
-        for order in click(gates[0]) {
-            let _ = h.assert_order_parity(ALLY, None, order);
-        }
-        let hero = own_hero(&h, ALLY);
-        if has_effect(hero, EffectId::DREAM_COIL) && hero.statuses.bits & StatusFlags::STUNNED == 0
-        {
-            leashed = true;
-            break;
-        }
-    }
-    assert!(leashed, "Dream Coil leashes Sven");
+    dream_coil(&mut h, FOE, ALLY, gates[0]);
     assert_clicks(&h, ALLY, gates[0], Verdict::Illegal(RejectReason::Disabled));
+}
+
+#[test]
+fn a_dream_coil_dormant_under_black_king_bar_never_refuses_a_fiends_gate() {
+    let mut h = fiends_gate_arena();
+    let gates = fiends_gates(&h, ALLY);
+    dream_coil(&mut h, FOE, ALLY, gates[0]);
+    black_king_bar(&mut h, ALLY);
+    for &gate in &gates {
+        assert_dormant_leash_never_refused(&h, ALLY, gate);
+    }
 }
 
 #[test]

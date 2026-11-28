@@ -112,7 +112,21 @@ pub const fn is_taunt_effect(effect: EffectId) -> bool {
     )
 }
 
-/// Control facts visible in the current unit projection.
+/// Whether a leash effect proves its bearer leashed. Soulbind pierces Debuff Immunity
+/// (`pierces_immunity` in its data). Pounce and Dream Coil do not, and lie dormant under
+/// it: they prove a leash only while `MAGIC_IMMUNE`, which every Debuff Immunity sets, is
+/// clear. Under it the leash may or may not hold (a Scepter's Dream Coil can pierce), which
+/// callers read as a possible leash through [`crate::projected_order_controls`].
+pub const fn proves_leash(effect: EffectId, immune: bool) -> bool {
+    match effect {
+        EffectId::SOULBIND => true,
+        EffectId::POUNCE_LEASH | EffectId::DREAM_COIL => !immune,
+        _ => false,
+    }
+}
+
+/// Control facts visible in the current unit projection: each one proven, never one an
+/// immunity the view shows might suppress.
 pub fn observed_control(unit: &UnitView) -> ActionControl {
     let has = |flag| unit.statuses.bits & flag != 0;
     let mut control = ActionControl {
@@ -126,10 +140,7 @@ pub fn observed_control(unit: &UnitView) -> ActionControl {
     };
     for effect in unit.effects.iter().take(MAX_EFFECTS_PER_UNIT) {
         control.taunted |= is_taunt_effect(effect.id);
-        control.leashed |= matches!(
-            effect.id,
-            EffectId::POUNCE_LEASH | EffectId::DREAM_COIL | EffectId::SOULBIND
-        );
+        control.leashed |= proves_leash(effect.id, has(StatusFlags::MAGIC_IMMUNE));
     }
     control
 }
@@ -348,5 +359,24 @@ mod tests {
         assert!(silenced.allows_running_teleport());
         assert!(!silenced.allows_relocate_delay());
         assert!(!silenced.interrupts_channel());
+    }
+
+    #[test]
+    fn only_soulbind_proves_a_leash_under_debuff_immunity() {
+        for (effect, immune, leashed) in [
+            (EffectId::SOULBIND, false, true),
+            (EffectId::SOULBIND, true, true),
+            (EffectId::DREAM_COIL, false, true),
+            (EffectId::DREAM_COIL, true, false),
+            (EffectId::POUNCE_LEASH, false, true),
+            (EffectId::POUNCE_LEASH, true, false),
+            (EffectId::DUEL, false, false),
+        ] {
+            assert_eq!(
+                proves_leash(effect, immune),
+                leashed,
+                "{effect:?} immune {immune}"
+            );
+        }
     }
 }

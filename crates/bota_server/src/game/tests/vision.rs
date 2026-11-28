@@ -462,7 +462,7 @@ fn row_terrain() -> &'static crate::game::MapTerrain {
 
 /// A world on the demo map and [`row_terrain`] with a Radiant hero a quelling blade in hand
 /// south of the row's middle tree, and that tree.
-fn a_hero_below_the_row() -> (World, crate::game::Entity, Vec2) {
+pub(crate) fn a_hero_below_the_row() -> (World, crate::game::Entity, Vec2) {
     let mut world = World::on_terrain(&MAPS[1], row_terrain());
     let middle = Vec2::from_ints(2560, 2048);
     let hero = seated_hero(

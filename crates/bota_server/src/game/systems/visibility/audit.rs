@@ -4,12 +4,18 @@
 //! and terrain, invisibility and True Sight, Smoke), and asks what the opposing side would
 //! still see with its Observer Wards and lit Watchers left out of ordinary sight. Sentry
 //! True Sight, Dust, strikes and every other reveal stay as they are.
+//!
+//! The pass comes before the tick's actions and damage, which may fell a tree, kill a ward
+//! or put a Watcher out. An audit after the tick reads the pass as the pass was: each
+//! viewer's credit is taken as the pass gathers it, a unit where the pass found it is
+//! judged on that pass's sight block, and a moved one as [`World::shows`] judged it.
 
 use std::borrow::Cow;
 
-use bota_proto::{Inflictor, ItemId, SlotId, Team, UnitKind};
+use bota_core::SightBlock;
+use bota_proto::{SlotId, Team, UnitKind};
 
-use super::{SightRow, SightViewer, ViewerOrigin};
+use super::{SightRow, ViewerOrigin, Visibility};
 use crate::game::{Entity, World};
 
 /// The kind of sight source an audit credits.
@@ -80,6 +86,10 @@ impl World {
         out.marginal_sources.clear();
         out.seen_by_enemy = self.shows_in(enemy, hero, false);
         out.seen_without_wards_or_watchers = self.shows_without_credited(enemy, hero);
+        debug_assert!(
+            !out.seen_without_wards_or_watchers || out.seen_by_enemy,
+            "leaving sources out never shows more: {out:?}"
+        );
         if out.seen_by_enemy {
             self.credited_sources(enemy, hero, &mut out.marginal_sources);
         }
@@ -97,48 +107,87 @@ impl World {
         let Some(seen) = self.visibility.get(entity) else {
             return false;
         };
-        let row = self.audit_row(entity);
+        let audit = self.audit_row(entity);
         let sight = &self.sight_scratch;
-        if let Cow::Borrowed(passed) = row {
-            if self.all_vision && team != Team::Neutral {
-                // Shared sight: its own side, which always sees it, shows it to both.
-                return seen.by(team);
+        let shown = match audit.judged {
+            Some(judged) => judged,
+            None if matches!(audit.row, Cow::Borrowed(_)) => {
+                if sight.pass_shared && team != Team::Neutral {
+                    // Shared sight: its own side, which always sees it, shows it to both.
+                    return seen.by(team);
+                }
+                *seen
             }
-            debug_assert_eq!(
-                sight.sees_row(team, passed, &self.sight_block),
-                seen.by(team),
-                "the audit reads the pass as the pass wrote it"
-            );
-        }
-        sight.sees_row_where(team, &row, &self.sight_block, |viewer| {
-            self.credited(viewer).is_none()
+            None => self.judge_row(&audit.row),
+        };
+        debug_assert_eq!(
+            sight.sees_row(team, &audit.row, audit.block),
+            shown.by(team),
+            "the audit judges {entity:?} as its view was judged"
+        );
+        sight.sees_row_where(team, &audit.row, audit.block, |viewer| {
+            viewer.credit.is_none()
         })
     }
 
-    /// The row an entity is judged by, as [`World::shows`] judges it: the last pass's when
-    /// it still stands where that pass found it, else one judged where it stands now.
-    fn audit_row(&self, entity: Entity) -> Cow<'_, SightRow> {
+    /// The row an entity is judged by and the sight block of that judgement, as
+    /// [`World::shows`] judges it: the pass's row on the pass's block while it stands where
+    /// the pass found it; else the row and block the tick's end judged it on, while that
+    /// still holds; else one judged where it stands now.
+    fn audit_row(&self, entity: Entity) -> AuditRow<'_> {
         let at = self.pos(entity);
         let side = self.team.get(entity).copied();
-        match self.sight_scratch.row_of(entity) {
-            Some(row) if row.at == at && row.team == side => Cow::Borrowed(row),
-            _ => Cow::Owned(self.judged_row(entity, at, side)),
+        let sight = &self.sight_scratch;
+        if let Some(row) = sight
+            .row_of(entity)
+            .filter(|row| row.at == at && row.team == side)
+        {
+            let block = sight.pass_block.as_ref().unwrap_or(&self.sight_block);
+            return AuditRow {
+                row: Cow::Borrowed(row),
+                block,
+                judged: None,
+            };
+        }
+        let mut row = self.judged_row(entity, at, side);
+        let cached = sight
+            .judged
+            .get(entity.index().0 as usize)
+            .copied()
+            .flatten()
+            .filter(|judged| judged.entity == entity && judged.at == at && judged.team == side);
+        let Some(judged) = cached else {
+            return AuditRow {
+                row: Cow::Owned(row),
+                block: &self.sight_block,
+                judged: None,
+            };
+        };
+        row.hides = judged.hides;
+        row.true_sight_immune = judged.true_sight_immune;
+        row.pack_hunter_reveal = judged.pack_hunter_reveal;
+        let block = sight.judged_block.as_ref().unwrap_or(&self.sight_block);
+        AuditRow {
+            row: Cow::Owned(row),
+            block,
+            judged: Some(judged.seen),
         }
     }
 
-    /// Every credited source of a side whose ordinary sight reaches an entity now.
+    /// Every credited source of a side whose ordinary sight reaches an entity, judged as
+    /// [`World::shows`] judges it.
     fn credited_sources(&self, team: Team, entity: Entity, out: &mut Vec<VisionCreditSource>) {
-        let row = self.audit_row(entity);
-        let Some(at) = row.at else {
+        let audit = self.audit_row(entity);
+        let Some(at) = audit.row.at else {
             return;
         };
         let sight = &self.sight_scratch;
-        let cx = (sight.pits, &self.sight_block);
+        let cx = (sight.pits, audit.block);
         for viewer in &sight.viewers {
-            let Some(source) = self.credited(viewer) else {
+            let Some(source) = viewer.credit else {
                 continue;
             };
-            if viewer.sees_spot(team, at, row.tier, cx)
+            if viewer.sees_spot(team, at, audit.row.tier, cx)
                 && !out.iter().any(|held| held.entity == source.entity)
             {
                 out.push(source);
@@ -147,13 +196,24 @@ impl World {
         debug_assert!(out.len() <= sight.viewers.len());
     }
 
-    /// The credited source a viewer's ordinary sight is, if it is one: an Observer Ward's
-    /// own sight, or a Watcher's grant.
-    fn credited(&self, viewer: &SightViewer) -> Option<VisionCreditSource> {
-        match viewer.origin {
+    /// Takes each viewer's credit as the pass gathers it, while the wards and Watchers it
+    /// stands for are as the pass found them. Part of the sight phase; read by audits alone.
+    pub(crate) fn credit_viewers(&mut self) {
+        let mut viewers = std::mem::take(&mut self.sight_scratch.viewers);
+        for viewer in &mut viewers {
+            viewer.credit = self.credit_of(viewer.origin);
+        }
+        self.sight_scratch.viewers = viewers;
+    }
+
+    /// The credited source a viewer's sight is, if it is one: an Observer Ward's own sight,
+    /// credited to the seat that planted it, or a Watcher's grant, to the seat that lit it.
+    fn credit_of(&self, origin: ViewerOrigin) -> Option<VisionCreditSource> {
+        match origin {
             ViewerOrigin::Unit(ward) => {
-                self.observer_planter(ward)
-                    .map(|owner_seat| VisionCreditSource {
+                self.observer_planters
+                    .get(ward)
+                    .map(|&owner_seat| VisionCreditSource {
                         kind: VisionSourceKind::ObserverWard,
                         entity: ward,
                         owner_seat,
@@ -169,22 +229,14 @@ impl World {
             ViewerOrigin::Grant(_) | ViewerOrigin::Shown => None,
         }
     }
+}
 
-    /// For an Observer Ward, the seat whose unit planted it (none for a unit of no seat);
-    /// nothing for any other unit. A ward is told apart by the item that stood it, which its
-    /// timed life remembers with its planter: a Sentry shares its kind.
-    fn observer_planter(&self, ward: Entity) -> Option<Option<SlotId>> {
-        if self.kind.get(ward) != Some(&UnitKind::Ward) {
-            return None;
-        }
-        let life = self
-            .modifiers
-            .get(ward)?
-            .active()
-            .find(|held| matches!(held.kind, bota_core::ModifierKind::TimedLife))?;
-        (life.inflictor == Some(Inflictor::Item(ItemId::OBSERVER_WARD)))
-            .then(|| life.source.and_then(|planter| self.owner_seat_of(planter)))
-    }
+/// The row an audit judges an entity by, the sight block it judges it on, and what that
+/// judgement found when the tick's end cached it.
+struct AuditRow<'a> {
+    row: Cow<'a, SightRow>,
+    block: &'a SightBlock,
+    judged: Option<Visibility>,
 }
 
 const fn opposing(team: Team) -> Option<Team> {

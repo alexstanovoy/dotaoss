@@ -48,7 +48,8 @@ impl OrderContext<'_> {
         if holder == Holder::Absent || !interaction_aims_at(body, mark, def) {
             return Verdict::Legal;
         }
-        let verdict = interaction_verdict(body, def, self.cheats);
+        let rates_shown = body.team == self.player.team;
+        let verdict = interaction_verdict(body, def, self.cheats, rates_shown);
         match (holder, verdict) {
             // A body without the interaction follows the objective instead, which is admitted.
             (Holder::Possible, Verdict::Illegal(_)) => Verdict::Unknown(UnknownReason::HiddenState),
@@ -116,8 +117,27 @@ fn interaction_aims_at(body: &UnitView, mark: &UnitView, def: &AbilityDef) -> bo
 
 /// The server's `check_interaction`, in its order: the caster's control for an
 /// interaction (and for a gate's teleport), what bars the cast at all, then its mana.
-fn interaction_verdict(body: &UnitView, def: &AbilityDef, cheats: bool) -> Verdict {
-    cast_verdict(body, def).and(interaction_mana(body, def, cheats))
+/// `rates_shown` says whether the body's own side's view is read, which alone is shown its
+/// mana cost rate.
+fn interaction_verdict(
+    body: &UnitView,
+    def: &AbilityDef,
+    cheats: bool,
+    rates_shown: bool,
+) -> Verdict {
+    first_refusal(cast_verdict(body, def), || {
+        interaction_mana(body, def, cheats, rates_shown)
+    })
+}
+
+/// Checks in the server's order: the first that refuses names the refusal. An earlier check
+/// the view cannot decide leaves every later one's reason unproven, as the server may refuse
+/// for the earlier one first.
+fn first_refusal(earlier: Verdict, later: impl FnOnce() -> Verdict) -> Verdict {
+    match earlier {
+        Verdict::Legal => later(),
+        undecided_or_refused => undecided_or_refused,
+    }
 }
 
 /// `check_interaction` short of mana: the caster's control for an interaction (and for a
@@ -129,12 +149,12 @@ fn cast_verdict(body: &UnitView, def: &AbilityDef) -> Verdict {
     if !control.allows(Act::Interact) || (warp && !control.allows_teleport()) {
         return Verdict::Illegal(RejectReason::Disabled);
     }
-    let hidden = hidden_control(body, def);
-    if illusion(body) && !has_effect(body, EffectId::VENGEANCE_HYBRID) {
-        hidden.and(Verdict::Illegal(RejectReason::NotCastable))
-    } else {
-        hidden
-    }
+    first_refusal(hidden_control(body, def), || {
+        Verdict::from_check(
+            !illusion(body) || has_effect(body, EffectId::VENGEANCE_HYBRID),
+            RejectReason::NotCastable,
+        )
+    })
 }
 
 /// What the view cannot prove about the caster's control: a hex has no status flag, and
@@ -154,12 +174,16 @@ fn hidden_control(body: &UnitView, def: &AbilityDef) -> Verdict {
 /// The server's `short_of_mana_for_cast` for an interaction at level one: Blood Magic
 /// pays anything, a body with no pool warps for free, and the cost follows the body's
 /// mana cost rate, which its own side is shown when it is not the table's. Under `-wtf`
-/// every cost is nothing, which a cost shown above nothing disproves.
-fn interaction_mana(body: &UnitView, def: &AbilityDef, cheats: bool) -> Verdict {
+/// every cost is nothing, which a cost shown above nothing disproves. A unit of another
+/// side (one a cheat lets a seat drive) is shown no rate, and its cost stays unknown.
+fn interaction_mana(body: &UnitView, def: &AbilityDef, cheats: bool, rates_shown: bool) -> Verdict {
     let base = bota_core::ability_mana_cost(def.id, 1);
     let mana = mana_for_costs(body);
     if base == 0 || mana == i32::MAX {
         return Verdict::Legal;
+    }
+    if !rates_shown {
+        return Verdict::Unknown(UnknownReason::HiddenState);
     }
     if body.max_mana <= 0 && def.free_without_mana {
         // A floored zero cannot tell no pool (free) from a fractional one (not free).
@@ -225,14 +249,17 @@ mod tests {
             bota_core::WARP_MANA
         );
         assert_eq!(
-            interaction_verdict(&body(bota_core::WARP_MANA), warp(), false),
+            interaction_verdict(&body(bota_core::WARP_MANA), warp(), false, true),
             Verdict::Legal
         );
         assert_eq!(
-            interaction_verdict(&body(bota_core::WARP_MANA - 1), warp(), false),
+            interaction_verdict(&body(bota_core::WARP_MANA - 1), warp(), false, true),
             Verdict::Illegal(RejectReason::NotEnoughMana)
         );
-        assert_eq!(interaction_verdict(&body(0), lamp(), false), Verdict::Legal);
+        assert_eq!(
+            interaction_verdict(&body(0), lamp(), false, true),
+            Verdict::Legal
+        );
     }
 
     #[test]
@@ -242,14 +269,17 @@ mod tests {
             bota_core::rules::NOMINAL_BP,
             bota_core::rules::NOMINAL_BP / 2,
         ));
-        assert_eq!(interaction_verdict(&unit, warp(), false), Verdict::Legal);
+        assert_eq!(
+            interaction_verdict(&unit, warp(), false, true),
+            Verdict::Legal
+        );
         unit.cast_rates = Some((
             bota_core::rules::NOMINAL_BP,
             bota_core::rules::NOMINAL_BP * 2,
         ));
         unit.mana = 59;
         assert_eq!(
-            interaction_verdict(&unit, warp(), false),
+            interaction_verdict(&unit, warp(), false, true),
             Verdict::Illegal(RejectReason::NotEnoughMana)
         );
     }
@@ -258,7 +288,7 @@ mod tests {
     fn short_warp_mana_is_unknown_with_cheats_unless_a_cost_is_shown() {
         let unit = body(10);
         assert_eq!(
-            interaction_verdict(&unit, warp(), true),
+            interaction_verdict(&unit, warp(), true, true),
             Verdict::Unknown(UnknownReason::HiddenState)
         );
         let mut costed = unit.clone();
@@ -278,7 +308,7 @@ mod tests {
             charge_restore_left: 0,
         });
         assert_eq!(
-            interaction_verdict(&costed, warp(), true),
+            interaction_verdict(&costed, warp(), true, true),
             Verdict::Illegal(RejectReason::NotEnoughMana)
         );
     }
@@ -288,7 +318,7 @@ mod tests {
         let mut unit = body(0);
         unit.max_mana = 0;
         assert_eq!(
-            interaction_verdict(&unit, warp(), false),
+            interaction_verdict(&unit, warp(), false, true),
             Verdict::Unknown(UnknownReason::RoundedMana)
         );
     }
@@ -310,19 +340,22 @@ mod tests {
             let mut unit = body(100);
             unit.statuses.bits = bits;
             assert_eq!(
-                interaction_verdict(&unit, lamp(), false),
+                interaction_verdict(&unit, lamp(), false, true),
                 Verdict::Illegal(lamp_verdict)
             );
             assert_eq!(
-                interaction_verdict(&unit, warp(), false),
+                interaction_verdict(&unit, warp(), false, true),
                 Verdict::Illegal(warp_verdict)
             );
         }
         let mut rooted = body(100);
         rooted.statuses.bits = StatusFlags::ROOTED;
-        assert_eq!(interaction_verdict(&rooted, lamp(), false), Verdict::Legal);
         assert_eq!(
-            interaction_verdict(&rooted, warp(), false),
+            interaction_verdict(&rooted, lamp(), false, true),
+            Verdict::Legal
+        );
+        assert_eq!(
+            interaction_verdict(&rooted, warp(), false, true),
             Verdict::Illegal(RejectReason::Disabled)
         );
     }
@@ -331,8 +364,14 @@ mod tests {
     fn silence_bars_no_interaction() {
         let mut unit = body(100);
         unit.statuses.bits = StatusFlags::SILENCED;
-        assert_eq!(interaction_verdict(&unit, lamp(), false), Verdict::Legal);
-        assert_eq!(interaction_verdict(&unit, warp(), false), Verdict::Legal);
+        assert_eq!(
+            interaction_verdict(&unit, lamp(), false, true),
+            Verdict::Legal
+        );
+        assert_eq!(
+            interaction_verdict(&unit, warp(), false, true),
+            Verdict::Legal
+        );
     }
 
     #[test]
@@ -347,8 +386,57 @@ mod tests {
             ticks_total: None,
         });
         assert_eq!(
-            interaction_verdict(&unit, lamp(), false),
+            interaction_verdict(&unit, lamp(), false, true),
             Verdict::Illegal(RejectReason::NotCastable)
+        );
+    }
+
+    fn effect(id: EffectId) -> bota_proto::EffectView {
+        bota_proto::EffectView {
+            id,
+            ticks_left: None,
+            stacks: None,
+            caster: None,
+            inflictor: None,
+            ticks_total: None,
+        }
+    }
+
+    #[test]
+    fn a_possibly_hexed_or_supernova_illusion_leaves_its_refusal_unnamed() {
+        for hidden in [EffectId::LION_VOODOO, EffectId::SUPERNOVA_HIDING] {
+            let mut unit = body(100);
+            unit.effects.push(effect(EffectId::ILLUSION));
+            unit.effects.push(effect(hidden));
+            assert_eq!(
+                cast_verdict(&unit, warp()),
+                Verdict::Unknown(UnknownReason::HiddenState),
+                "{hidden:?}: the server may say Disabled before NotCastable"
+            );
+        }
+        let mut possibly_hexed_short = body(0);
+        possibly_hexed_short
+            .effects
+            .push(effect(EffectId::LION_VOODOO));
+        assert_eq!(
+            interaction_verdict(&possibly_hexed_short, warp(), false, true),
+            Verdict::Unknown(UnknownReason::HiddenState),
+            "nor does a later mana check name it"
+        );
+    }
+
+    #[test]
+    fn a_unit_of_another_side_has_no_shown_rate_so_its_warp_cost_is_unknown() {
+        for mana in [0, bota_core::WARP_MANA, 10_000] {
+            assert_eq!(
+                interaction_verdict(&body(mana), warp(), true, false),
+                Verdict::Unknown(UnknownReason::HiddenState),
+                "mana {mana}"
+            );
+        }
+        assert_eq!(
+            interaction_verdict(&body(0), lamp(), true, false),
+            Verdict::Legal
         );
     }
 }

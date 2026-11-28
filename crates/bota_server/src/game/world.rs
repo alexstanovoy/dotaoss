@@ -685,6 +685,10 @@ world_tables! {
         /// Who lit each lit Watcher, for trusted read-only audits. The simulation never
         /// reads it, so it is no part of the state.
         pub(crate) watcher_lightings: crate::engine::Table<crate::game::WatcherLighting> = crate::engine::Table::new();
+        /// The seat whose unit planted each standing Observer Ward, taken as it was planted
+        /// (a Tempest Double gone since still credits its seat), for trusted read-only audits.
+        /// The simulation never reads it, so it is no part of the state.
+        pub(crate) observer_planters: crate::engine::Table<Option<SlotId>> = crate::engine::Table::new();
         pub(crate) smoke_scratch: crate::game::SmokeScratch = crate::game::SmokeScratch::default();
         /// Reused room targets are chosen among.
         pub(crate) candidates: Candidates = Candidates::default();
@@ -1483,6 +1487,8 @@ impl World {
             }
         }
         self.visibility.remove(entity);
+        self.observer_planters.remove(entity);
+        self.watcher_lightings.remove(entity);
         self.applied.remove(entity);
         self.prd.remove(entity);
         let restored = if self.entities.contains(entity) {
@@ -1879,6 +1885,8 @@ impl World {
             sight: &mut self.sight_scratch,
         });
         self.sight_sources = sources;
+        self.credit_viewers();
+        self.sight_scratch.pass_shared = self.all_vision;
         if self.all_vision {
             self.share_vision();
         }
