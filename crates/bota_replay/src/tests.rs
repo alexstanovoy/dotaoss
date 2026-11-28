@@ -14,6 +14,40 @@ use crate::trailer;
 /// The layout as committed: one line a struct field or enum variant, with its position.
 const META: &str = include_str!("../registry/meta.txt");
 
+/// The layout schema 1 was released with, which files were written in: frozen, so that neither a
+/// change to the registry nor to the code moves what a released container holds.
+const RELEASED_SCHEMA_1: &str = include_str!("../registry/meta-schema-1.txt");
+
+/// The FNV-1a hash of [`RELEASED_SCHEMA_1`]: an edit of the released layout is no edit to make.
+const RELEASED_SCHEMA_1_HASH: u64 = 0xe00a_eb85_c464_77ea;
+
+fn positions(layout: &str) -> Vec<&str> {
+    layout
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect()
+}
+
+#[test]
+fn the_released_schema_1_layout_is_frozen() {
+    let hash = RELEASED_SCHEMA_1
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+    assert_eq!(hash, RELEASED_SCHEMA_1_HASH);
+    assert_eq!(
+        MetaHeader::SCHEMA,
+        1,
+        "a new schema releases a layout of its own"
+    );
+    let (released, registered) = (positions(RELEASED_SCHEMA_1), positions(META));
+    assert!(
+        registered.starts_with(&released),
+        "the registry keeps the released layout first and only appends to it"
+    );
+}
+
 #[test]
 fn the_meta_layout_only_grows() {
     // The validating deserializers need real samples: a public URI and account, a valid version.
@@ -44,11 +78,7 @@ fn the_meta_layout_only_grows() {
     };
     assert_eq!(kinds.keys().max().copied(), Some(MetaRecord::LAST_KIND));
     let live = layout_lines(&registry);
-    let committed: Vec<&str> = META
-        .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect();
-    let drift = layout_drift(&committed, &live);
+    let drift = layout_drift(&positions(RELEASED_SCHEMA_1), &positions(META), &live);
     assert!(
         drift.changed.is_empty(),
         "these positions changed or disappeared; keep them and retire them instead:\n{}",
@@ -67,38 +97,46 @@ fn the_meta_layout_only_grows() {
     );
 }
 
-/// How the live layout differs from the committed one.
+/// How the live layout differs from the released one, and what of it the registry lacks.
 #[derive(Debug, Default, PartialEq)]
 struct LayoutDrift<'a> {
-    /// Committed positions the live layout lacks: changed or removed.
+    /// Released positions the live layout lacks: changed or removed.
     changed: Vec<&'a str>,
     /// New fields or elements of a container already released: postcard is positional and a
     /// reader refuses bytes it did not read, so every earlier file would stop reading.
     grown: Vec<&'a str>,
-    /// New containers and new variants: the growth the format allows, to be registered.
+    /// New containers and new variants the registry does not hold yet: the growth the format
+    /// allows, to be registered.
     unregistered: Vec<&'a str>,
 }
 
-fn layout_drift<'a>(committed: &[&'a str], live: &'a [String]) -> LayoutDrift<'a> {
+/// Compares the live layout with the `released` one, whatever the `registry` says of released
+/// containers: registering a position does not make a released file hold it.
+fn layout_drift<'a>(
+    released: &[&'a str],
+    registry: &[&str],
+    live: &'a [String],
+) -> LayoutDrift<'a> {
     let live: Vec<&str> = live.iter().map(String::as_str).collect();
-    let released: HashSet<String> = committed.iter().flat_map(|line| containers(line)).collect();
+    let containers_released: HashSet<String> =
+        released.iter().flat_map(|line| containers(line)).collect();
     let mut drift = LayoutDrift {
-        changed: committed
+        changed: released
             .iter()
             .copied()
             .filter(|line| !live.contains(line))
             .collect(),
         ..LayoutDrift::default()
     };
-    for line in live.into_iter().filter(|line| !committed.contains(line)) {
+    for line in live.into_iter().filter(|line| !released.contains(line)) {
         let member = line.starts_with("field ") || line.starts_with("element ");
         if member
             && containers(line)
                 .iter()
-                .any(|owner| released.contains(owner))
+                .any(|owner| containers_released.contains(owner))
         {
             drift.grown.push(line);
-        } else {
+        } else if !registry.contains(&line) {
             drift.unregistered.push(line);
         }
     }
@@ -275,11 +313,22 @@ const RELEASED: [&str; 6] = [
     "variant Record 3 Pair()",
 ];
 
+/// Registering a field of a released container does not make it compatible: the release, not
+/// the editable registry, says which containers files were written with.
+#[test]
+fn a_field_appended_to_a_released_container_is_refused_even_once_registered() {
+    let released = positions(RELEASED_SCHEMA_1);
+    let extra = "field SeatIdentity 4 team: u8";
+    let live = lines(&[&released[..], &[extra]].concat());
+    let registered: Vec<&str> = [&released[..], &[extra]].concat();
+    assert_eq!(layout_drift(&released, &registered, &live).grown, [extra]);
+}
+
 #[test]
 fn the_layout_gate_refuses_a_field_appended_to_a_released_struct() {
     let live = lines(&[&RELEASED[..], &["field Head 1 more: u8"]].concat());
     assert_eq!(
-        layout_drift(&RELEASED, &live).grown,
+        layout_drift(&RELEASED, &RELEASED, &live).grown,
         ["field Head 1 more: u8"]
     );
 }
@@ -288,7 +337,7 @@ fn the_layout_gate_refuses_a_field_appended_to_a_released_struct() {
 fn the_layout_gate_refuses_a_field_appended_to_a_released_struct_variant() {
     let live = lines(&[&RELEASED[..], &["field Record::Seat 1 team: u8"]].concat());
     assert_eq!(
-        layout_drift(&RELEASED, &live).grown,
+        layout_drift(&RELEASED, &RELEASED, &live).grown,
         ["field Record::Seat 1 team: u8"]
     );
 }
@@ -306,7 +355,7 @@ fn the_layout_gate_refuses_a_first_field_of_a_variant_released_without_any() {
         .concat(),
     );
     assert_eq!(
-        layout_drift(&RELEASED, &live).grown,
+        layout_drift(&RELEASED, &RELEASED, &live).grown,
         [
             "field Record::Empty 0 tick: u32",
             "element Record::Pair 0 u8"
@@ -325,11 +374,17 @@ fn the_layout_gate_takes_new_variants_and_new_containers_to_register() {
     ];
     let live = lines(&[&RELEASED[..], &added].concat());
     assert_eq!(
-        layout_drift(&RELEASED, &live),
+        layout_drift(&RELEASED, &RELEASED, &live),
         LayoutDrift {
             unregistered: added.to_vec(),
             ..LayoutDrift::default()
         }
+    );
+    let registered = [&RELEASED[..], &added].concat();
+    assert_eq!(
+        layout_drift(&RELEASED, &registered, &live),
+        LayoutDrift::default(),
+        "registered growth passes"
     );
 }
 
@@ -337,7 +392,7 @@ fn the_layout_gate_takes_new_variants_and_new_containers_to_register() {
 fn the_layout_gate_refuses_changed_and_removed_positions() {
     let live = lines(&[&["field Head 0 magic: u32"], &RELEASED[1..5]].concat());
     assert_eq!(
-        layout_drift(&RELEASED, &live).changed,
+        layout_drift(&RELEASED, &RELEASED, &live).changed,
         [RELEASED[0], RELEASED[5]]
     );
 }
