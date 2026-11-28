@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use bota_proto::{
     LEN_PREFIX, MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, WorldView, encode_frame_to_vec,
 };
+use bota_replay::limits::{DEFAULT_REPLAY_MAX_BYTES, DEFAULT_REPLAY_MAX_UNPACKED_BYTES};
 use bota_replay::meta::{Profiles, Recorder, with_profiles};
 use zstd::stream::write::Encoder;
 
@@ -54,8 +55,7 @@ const TRAILER_RESERVE: u64 = (bota_replay::limits::MAX_META_BYTES
     + bota_replay::limits::END_RESERVE_BYTES
     + bota_replay::trailer::OVERHEAD) as u64;
 
-const _: () =
-    assert!(bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES >= CLOSE_MARGIN + TRAILER_RESERVE);
+const _: () = assert!(DEFAULT_REPLAY_MAX_BYTES >= CLOSE_MARGIN + TRAILER_RESERVE);
 
 /// Appends [`ReplayRecord`] frames to a `.brp` file, as one Zstandard stream, and runs the
 /// metadata recorder over the same records: its file is written at the end to `--meta`, and
@@ -72,13 +72,13 @@ pub struct ReplayWriter {
     written: Arc<AtomicU64>,
     /// Unpacked frame bytes written into the stream so far.
     unpacked: u64,
-    /// The file's size cap in bytes; absent for none.
-    max_bytes: Option<u64>,
-    /// The unpacked stream's byte cap; set alongside a size cap so even a highly compressible
-    /// match never writes past what a reader unpacks.
-    max_unpacked_bytes: Option<u64>,
-    /// The original whole-file cap, including its optional trailer.
-    file_max_bytes: Option<u64>,
+    /// The stream's size cap in bytes: the file's, less the room its trailer may take.
+    max_bytes: u64,
+    /// The unpacked stream's byte cap, so even a highly compressible match never writes past
+    /// what a reader unpacks.
+    max_unpacked_bytes: u64,
+    /// The whole-file cap, including its optional trailer.
+    file_max_bytes: u64,
     truncated: bool,
     meta: Option<Meta>,
     trailer: bool,
@@ -88,7 +88,8 @@ pub struct ReplayWriter {
 impl ReplayWriter {
     /// Creates or truncates the file and starts it with this build's
     /// [`ReplayHeader`]; an error names the path. The file is closed before it grows past
-    /// `max_bytes`, when given.
+    /// `max_bytes`, or past [`DEFAULT_REPLAY_MAX_BYTES`] when none is given: every replay stays
+    /// within what a player reads.
     pub fn create(path: &Path, max_bytes: Option<u64>) -> std::io::Result<ReplayWriter> {
         ReplayWriter::open(Some(path), max_bytes, None, false)
     }
@@ -135,16 +136,13 @@ impl ReplayWriter {
             writer.out = Some(encoder);
             writer.written = written;
             // The trailer is written after the stream, inside the cap.
-            writer.file_max_bytes = max_bytes;
-            writer.max_unpacked_bytes =
-                max_bytes.map(|_| bota_replay::limits::DEFAULT_REPLAY_MAX_UNPACKED_BYTES);
-            writer.max_bytes = max_bytes.map(|max| {
-                if trailer {
-                    max.saturating_sub(TRAILER_RESERVE).max(max / 2)
-                } else {
-                    max
-                }
-            });
+            let max = max_bytes.unwrap_or(DEFAULT_REPLAY_MAX_BYTES);
+            writer.file_max_bytes = max;
+            writer.max_bytes = if trailer {
+                max.saturating_sub(TRAILER_RESERVE).max(max / 2)
+            } else {
+                max
+            };
             writer.record(&ReplayRecord::Header(ReplayHeader::new(
                 bota_core::WIRE_FINGERPRINT,
             )));
@@ -165,9 +163,9 @@ impl ReplayWriter {
             out: None,
             written: Arc::new(AtomicU64::new(0)),
             unpacked: 0,
-            max_bytes: None,
-            max_unpacked_bytes: None,
-            file_max_bytes: None,
+            max_bytes: DEFAULT_REPLAY_MAX_BYTES,
+            max_unpacked_bytes: DEFAULT_REPLAY_MAX_UNPACKED_BYTES,
+            file_max_bytes: DEFAULT_REPLAY_MAX_BYTES,
             truncated: false,
             meta: None,
             trailer: false,
@@ -251,9 +249,7 @@ impl ReplayWriter {
     /// Closes the stream whole before writing `next_bytes` if doing so would pass the unpacked
     /// cap; whether the stream closed.
     fn stops_at_unpacked_cap(&mut self, next_bytes: u64) -> bool {
-        let Some(max) = self.max_unpacked_bytes else {
-            return false;
-        };
+        let max = self.max_unpacked_bytes;
         if self.unpacked.saturating_add(next_bytes) <= max {
             return false;
         }
@@ -273,9 +269,7 @@ impl ReplayWriter {
             self.truncated = true;
             return;
         }
-        let Some(max) = self.max_bytes else {
-            return;
-        };
+        let max = self.max_bytes;
         let margin = CLOSE_MARGIN.min(max / 4);
         if self.written.load(Ordering::Relaxed) + margin >= max {
             eprintln!("bota_server: the replay is closed here, at its size cap of {max} bytes");
@@ -339,7 +333,7 @@ impl ReplayWriter {
             counted.flush()?;
             if let Some(trailer) = trailer {
                 let size = self.written.load(Ordering::Relaxed).saturating_add(trailer.len() as u64);
-                if self.file_max_bytes.is_none_or(|max| size <= max) {
+                if size <= self.file_max_bytes {
                     counted.write_all(&trailer)?;
                 } else {
                     eprintln!("bota_server: the replay trailer does not fit its file size cap; keeping the recorded stream only");
@@ -421,6 +415,30 @@ mod tests {
         assert!(trailer.len() as u64 <= super::TRAILER_RESERVE);
     }
 
+    /// A writer given no size cap still keeps the replay within what every player reads.
+    #[test]
+    fn a_replay_without_a_size_cap_is_held_to_the_default_bounds() {
+        use super::{DEFAULT_REPLAY_MAX_BYTES, DEFAULT_REPLAY_MAX_UNPACKED_BYTES};
+        let path =
+            std::env::temp_dir().join(format!("bota-default-caps-{}.brp", std::process::id()));
+        let writer = super::ReplayWriter::create(&path, None).expect("writer");
+        let bounds = (
+            writer.max_bytes,
+            writer.max_unpacked_bytes,
+            writer.file_max_bytes,
+        );
+        writer.finish();
+        std::fs::remove_file(&path).expect("remove fixture");
+        assert_eq!(
+            bounds,
+            (
+                DEFAULT_REPLAY_MAX_BYTES,
+                DEFAULT_REPLAY_MAX_UNPACKED_BYTES,
+                DEFAULT_REPLAY_MAX_BYTES
+            )
+        );
+    }
+
     #[test]
     fn a_replay_past_its_unpacked_cap_closes_whole() {
         let path =
@@ -433,7 +451,7 @@ mod tests {
         });
         let event_len = encode_frame_to_vec(&event).expect("encodes").len() as u64;
         // Room for the header and one event, not two.
-        writer.max_unpacked_bytes = Some(header_bytes + event_len);
+        writer.max_unpacked_bytes = header_bytes + event_len;
         writer.record(&event);
         assert!(!writer.truncated, "exact cap still fits");
         writer.record(&event);
@@ -493,7 +511,7 @@ mod provenance_policy_tests {
             universal_shop: false,
             neutral_items: false,
         });
-        writer.max_bytes = Some(0);
+        writer.max_bytes = 0;
         writer.after_write(Ok(()));
         assert!(writer.truncated);
         assert!(writer.out.is_none(), "the capped-prefix close path ran");
