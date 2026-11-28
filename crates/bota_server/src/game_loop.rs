@@ -1039,6 +1039,11 @@ impl Server {
             .min()
     }
 
+    /// Reserves the next unique connection id, returning `None` instead of wrapping.
+    fn allocate_player_id(&mut self) -> Option<PlayerId> {
+        next_player_id(&mut self.next_player)
+    }
+
     /// Accepts a fresh stream and hands out a `PlayerId`, unless its source
     /// already holds as many connections that have not said Hello as its bounds
     /// allow ([`groups`](crate::net::groups)). A server that holds as many
@@ -1062,8 +1067,10 @@ impl Server {
                 return;
             }
         }
-        let id = PlayerId(self.next_player);
-        self.next_player += 1;
+        let Some(id) = self.allocate_player_id() else {
+            eprintln!("bota_server: player id space exhausted; refusing connection");
+            return;
+        };
         let terms = Terms {
             inbound: &self.inbound,
             events: &self.tx,
@@ -2923,6 +2930,14 @@ fn has_open_eyes(
     })
 }
 
+/// Allocates the next unique `PlayerId`, refusing to wrap past `u32::MAX`.
+fn next_player_id(next_player: &mut u32) -> Option<PlayerId> {
+    let next = next_player.checked_add(1)?;
+    let id = PlayerId(*next_player);
+    *next_player = next;
+    Some(id)
+}
+
 #[cfg(test)]
 mod tests {
     use bota_proto::limits::{MAX_EFFECTS_PER_UNIT, MAX_PAYLOAD_LEN, MAX_VIEW_UNITS};
@@ -3035,5 +3050,19 @@ mod tests {
         ledger.note_sent(slot, 4);
         assert!(ledger.record(slot, 4));
         assert_eq!(ledger.acked(slot), 4);
+    }
+
+    #[test]
+    fn player_id_allocation_refuses_overflow_instead_of_wrapping() {
+        use bota_proto::PlayerId;
+
+        let mut next = u32::MAX - 1;
+        assert_eq!(
+            super::next_player_id(&mut next),
+            Some(PlayerId(u32::MAX - 1))
+        );
+        assert_eq!(next, u32::MAX);
+        assert_eq!(super::next_player_id(&mut next), None);
+        assert_eq!(next, u32::MAX);
     }
 }
