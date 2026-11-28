@@ -9,8 +9,8 @@ use bota_core::{
     objective_unit, rules,
 };
 use bota_proto::{
-    AbilityId, AbilitySlot, EntityId, EventKind, Inflictor, ObjectiveKind, ObjectiveSet, Target,
-    Team, UnitKind,
+    AbilityId, AbilitySlot, EntityId, EventKind, Inflictor, ObjectiveKind, ObjectiveSet, SlotId,
+    Target, Team, UnitKind,
 };
 
 use crate::game::{
@@ -308,13 +308,60 @@ impl World {
                     watcher,
                     Modifier::new(ModifierKind::LampOff, None, inflictor, Some(LAMP_OFF_TICKS)),
                 );
+                self.watcher_lightings.remove(watcher);
             }
-            None => self.put_modifier(
-                watcher,
-                Modifier::new(lit_by(side), None, inflictor, Some(LAMP_LIT_TICKS)),
-            ),
+            None => {
+                self.put_modifier(
+                    watcher,
+                    Modifier::new(lit_by(side), None, inflictor, Some(LAMP_LIT_TICKS)),
+                );
+                let lighting = WatcherLighting {
+                    side,
+                    seat: self.owner_seat_of(caster),
+                    until: self.tick.saturating_add(LAMP_LIT_TICKS),
+                };
+                self.watcher_lightings.insert(watcher, lighting);
+            }
         }
     }
+
+    /// How a Watcher came to be lit, while that lighting lasts: kept past the lighter's
+    /// death, gone once the Watcher is put out or its light runs out, and nothing for one
+    /// at rest or lit other than by a channel. Read only by trusted audits (marginal
+    /// vision credit), never by the simulation.
+    pub fn watcher_lighting(&self, watcher: Entity) -> Option<WatcherLighting> {
+        let lighting = *self.watcher_lightings.get(watcher)?;
+        // Inclusive: the grant may still stand on the tick its count runs out.
+        (self.tick <= lighting.until && self.lit_for(watcher) == Some(lighting.side))
+            .then_some(lighting)
+    }
+
+    /// The seat whose unit lit a Watcher, while that lighting lasts; nothing for a
+    /// Watcher lit by no seat's unit or by no channel.
+    pub fn watcher_lighter(&self, watcher: Entity) -> Option<SlotId> {
+        self.watcher_lighting(watcher)?.seat
+    }
+
+    /// Every Watcher whose channelled lighting still lasts, with its lighter's seat.
+    pub fn watcher_lighters(&self) -> impl Iterator<Item = (Entity, Option<SlotId>)> + '_ {
+        self.entities.iter().filter_map(|watcher| {
+            self.watcher_lighting(watcher)
+                .map(|lighting| (watcher, lighting.seat))
+        })
+    }
+}
+
+/// Who lit a Watcher for its side, and until when that light lasts. Audit-only provenance:
+/// a lighting the simulation never reads, kept apart from the Watcher's grant so the grant
+/// stays without a caster as Dota has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WatcherLighting {
+    /// The side it is lit for.
+    pub side: Team,
+    /// The seat whose unit lit it; none for a unit of no seat.
+    pub seat: Option<SlotId>,
+    /// The tick its light runs out at.
+    pub until: u32,
 }
 
 /// The sight a Watcher lit for a side gives it.

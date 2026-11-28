@@ -217,6 +217,7 @@ mod view_bounds;
 mod viper;
 mod visage;
 mod vision;
+mod vision_audit;
 mod void_spirit;
 mod ward_stacks;
 mod wards;

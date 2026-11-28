@@ -133,6 +133,7 @@ mod puck;
 #[cfg(test)]
 pub(crate) use chen::LANE_ZEALOTS;
 pub(crate) use objective::FIENDS_GATE_SLOT;
+pub use objective::WatcherLighting;
 mod arc_warden;
 mod invoker;
 mod invoker_spells;

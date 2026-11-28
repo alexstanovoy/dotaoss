@@ -2,8 +2,8 @@ use bota_client_core::order_legality::{OrderContext, Verdict};
 use bota_client_core::{AckPolicy, ClientSession, MatchStatic, SessionOptions};
 use bota_core::{Catalogue, map_of};
 use bota_proto::{
-    AbilitySlot, Cheat, EntityId, HeroId, MapId, Order, OutgoingOrder, Pick, ServerMsg, SlotId,
-    Team, TickMode, WorldView, encode_frame_to_vec,
+    AbilitySlot, Cheat, EntityId, HeroId, MapId, Order, OutgoingOrder, Pick, RejectReason,
+    ServerMsg, SlotId, Team, TickMode, WorldView, encode_frame_to_vec,
 };
 use bota_server::game::{MatchConfig, OrderDelay};
 use bota_server::local::LocalMatch;
@@ -165,13 +165,7 @@ impl ContractHarness {
             self.local.world().cheats,
         );
         let verdict = ctx.check(unit, order, false);
-        let sim_unit = unit.map(|id| self.translate_id(seat, id));
-        let mut sim_order = order;
-        sim_order.visit_ids(&mut |id| *id = self.translate_id(seat, *id));
-        let admitted = self
-            .local
-            .world()
-            .validate_order(slot, sim_unit, &sim_order);
+        let admitted = self.server_admission(seat, unit, order);
         match verdict {
             Verdict::Legal => assert!(
                 admitted.is_ok(),
@@ -183,6 +177,44 @@ impl ContractHarness {
             ),
             Verdict::Unknown(_) => {}
         }
+        verdict
+    }
+
+    /// What the server's admission says of a seat's order named in that seat's handles.
+    pub fn server_admission(
+        &self,
+        seat: usize,
+        unit: Option<EntityId>,
+        order: Order,
+    ) -> Result<(), RejectReason> {
+        let sim_unit = unit.map(|id| self.translate_id(seat, id));
+        let mut sim_order = order;
+        sim_order.visit_ids(&mut |id| *id = self.translate_id(seat, *id));
+        self.local
+            .world()
+            .validate_order(SlotId(seat as u8), sim_unit, &sim_order)
+    }
+
+    /// As [`Self::assert_order_parity`], and the verdict is the server's own answer: never
+    /// Unknown, and Illegal for the very reason the server refuses it.
+    pub fn assert_exact_parity(&self, seat: usize, order: Order) -> Verdict {
+        self.assert_exact_parity_for(seat, None, order)
+    }
+
+    /// [`Self::assert_exact_parity`] for an order to one of the seat's units.
+    pub fn assert_exact_parity_for(
+        &self,
+        seat: usize,
+        unit: Option<EntityId>,
+        order: Order,
+    ) -> Verdict {
+        let verdict = self.assert_order_parity(seat, unit, order);
+        let admitted = self.server_admission(seat, unit, order);
+        assert_eq!(
+            verdict,
+            Verdict::from(admitted),
+            "seat {seat} unit {unit:?} order {order:?}: client {verdict:?}, server {admitted:?}"
+        );
         verdict
     }
 

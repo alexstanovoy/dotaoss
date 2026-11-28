@@ -43,6 +43,7 @@
 //! ```
 
 mod inventory;
+mod objective;
 mod purchase;
 mod readiness;
 pub use inventory::InventoryContext;
@@ -522,15 +523,8 @@ impl OrderContext<'_> {
         if !self.seen(id) {
             return Verdict::Illegal(RejectReason::UnknownTarget);
         }
-        // Objective interactions use hidden ability slots that the public book omits.
-        if self
-            .unit(id)
-            .is_some_and(|unit| kind_def(unit.kind).interact.is_some())
-        {
-            Verdict::Unknown(UnknownReason::HiddenState)
-        } else {
-            Verdict::Legal
-        }
+        self.unit(id)
+            .map_or(Verdict::Legal, |mark| self.objective_navigation(body, mark))
     }
 
     fn cast(&self, body: &UnitView, slot: AbilitySlot, target: Target) -> Verdict {

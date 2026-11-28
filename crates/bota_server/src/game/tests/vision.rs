@@ -1545,7 +1545,7 @@ fn every_kind_of_unit_sees_within_the_farthest_sight_there_is() {
 
 /// A walkable cell crossed by a sloping installed pit edge: its center is on the
 /// requested side and a nearby viewer is on the other, without a terrain-height change.
-fn pit_boundary_pair(
+pub(crate) fn pit_boundary_pair(
     world: &World,
     zone: &bota_core::PitZone,
     target_inside: bool,

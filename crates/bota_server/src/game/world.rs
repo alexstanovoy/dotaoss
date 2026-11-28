@@ -682,6 +682,9 @@ world_tables! {
         /// Reused buffers the sight system reads the world into.
         pub(crate) sight_scratch: SightScratch = SightScratch::new();
         sight_sources: crate::game::SightSources = crate::game::SightSources::default();
+        /// Who lit each lit Watcher, for trusted read-only audits. The simulation never
+        /// reads it, so it is no part of the state.
+        pub(crate) watcher_lightings: crate::engine::Table<crate::game::WatcherLighting> = crate::engine::Table::new();
         pub(crate) smoke_scratch: crate::game::SmokeScratch = crate::game::SmokeScratch::default();
         /// Reused room targets are chosen among.
         pub(crate) candidates: Candidates = Candidates::default();

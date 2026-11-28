@@ -1027,9 +1027,11 @@ about = "who sees what: fog, blockers, wards"
 paths = [
     "crates/bota_server/src/game/systems/visibility.rs",
     "crates/bota_server/src/game/systems/visibility/sources.rs",
+    "crates/bota_server/src/game/systems/visibility/audit.rs",
     "crates/bota_server/src/game/components/vision.rs",
     "crates/bota_server/src/game/vision.rs",
     "crates/bota_server/src/game/tests/vision.rs",
+    "crates/bota_server/src/game/tests/vision_audit.rs",
     "crates/bota_server/src/game/tests/wards.rs",
     "crates/bota_server/src/game/tests/ward_stacks.rs",
     "crates/bota_server/src/game/tests/view_bounds.rs",
@@ -1039,6 +1041,7 @@ paths = [
 tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::project::tether_tests::",
     "game::tests::vision::",
+    "game::tests::vision_audit::",
     "game::tests::wards::",
     "game::tests::ward_stacks::",
     "game::tests::view_bounds::",

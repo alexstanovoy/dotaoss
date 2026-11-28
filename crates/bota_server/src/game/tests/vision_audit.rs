@@ -1,0 +1,498 @@
+//! The trusted vision audit: who sees each seat's hero, what the other side would still
+//! see with its Observer Wards and lit Watchers left out, and whom each is credited to.
+//! Every audit agrees with [`World::shows`], and none of it moves the fingerprint.
+
+use bota_core::{
+    LAMP_CHANNEL_TICKS, ModFlags, ModifierKind, OBJECTIVES_OPEN_AFTER_HORN, OBSERVER_WARD,
+    SENTRY_WARD, StatDelta, map_of, rules,
+};
+use bota_proto::{
+    EffectId, Inflictor, ItemId, MapId, Order, Pick, SlotId, Target, Team, UnitKind, Vec2,
+};
+
+use crate::game::{
+    Command, Entity, HeroVisionAudit, Modifier, VisionCreditSource, VisionSourceKind, World,
+    wire_id,
+};
+
+use super::support::*;
+
+/// The audit row of a seat, checked against what the views show.
+fn audit_of(world: &World, slot: u8) -> HeroVisionAudit {
+    let mut rows = Vec::new();
+    world.audit_hero_vision(&mut rows);
+    for row in &rows {
+        let enemy = if row.team == Team::Radiant {
+            Team::Dire
+        } else {
+            Team::Radiant
+        };
+        assert_eq!(row.seen_by_enemy, world.shows(enemy, row.hero), "{row:?}");
+        if row.seen_without_wards_or_watchers {
+            assert!(
+                row.seen_by_enemy,
+                "leaving sources out shows no more: {row:?}"
+            );
+        }
+        if !row.seen_by_enemy {
+            assert!(row.marginal_sources.is_empty(), "{row:?}");
+        }
+    }
+    rows.into_iter()
+        .find(|row| row.seat == SlotId(slot))
+        .expect("an audit row for the seat")
+}
+
+fn observer(world: &mut World, planter: Option<Entity>, team: Team, at: Vec2) -> Entity {
+    let by = (planter, Some(Inflictor::Item(ItemId::OBSERVER_WARD)));
+    world.spawn_ward(&OBSERVER_WARD, (team, at), 6000, by)
+}
+
+fn sentry(world: &mut World, planter: Option<Entity>, team: Team, at: Vec2) -> Entity {
+    let by = (planter, Some(Inflictor::Item(ItemId::SENTRY_WARD)));
+    world.spawn_ward(&SENTRY_WARD, (team, at), 6000, by)
+}
+
+fn ward_source(ward: Entity, owner_seat: Option<SlotId>) -> VisionCreditSource {
+    VisionCreditSource {
+        kind: VisionSourceKind::ObserverWard,
+        entity: ward,
+        owner_seat,
+    }
+}
+
+fn hidden_by(world: &mut World, hero: Entity, flags: ModFlags) {
+    let cloak = ModifierKind::StatMod {
+        effect: EffectId::SHADOW_DANCE,
+        dispel: bota_core::Dispel::No,
+        stackable: false,
+        delta: StatDelta::ZERO,
+        flags,
+    };
+    world.put_modifier(hero, Modifier::new(cloak, None, None, Some(3000)));
+}
+
+/// Where the fixtures stand east and west of the spot they are about.
+const FIELD: [i32; 6] = [-600, 100, 400, 500, 600, 900];
+
+/// A spot on level, open ground where every [`FIELD`] spot east or west of it stands clear
+/// and sees it over an open line.
+fn open_field(world: &World) -> Vec2 {
+    let tier = |at: Vec2| world.ground.tier(at);
+    (0..40)
+        .flat_map(|row| {
+            (0..40).map(move |column| Vec2::from_ints(2000 + 300 * column, 2000 + 300 * row))
+        })
+        .find(|&at| {
+            FIELD.iter().all(|&dx| {
+                let spot = at + Vec2::from_ints(dx, 0);
+                world.clearance.stands_clear(spot)
+                    && tier(spot) == tier(at)
+                    && world.sight_block.clear(spot, tier(spot), at)
+            })
+        })
+        .expect("open level ground somewhere on the map")
+}
+
+/// A Radiant hero in seat 0 and a Dire one in seat 1 on open ground, `apart` east.
+fn two_seats(apart: i32) -> (World, Entity, Entity, Vec2) {
+    let mut world = World::new();
+    let at = open_field(&world);
+    let radiant = seat_hero(&mut world, 0, Team::Radiant, at);
+    let dire = seat_hero(&mut world, 1, Team::Dire, at + Vec2::from_ints(apart, 0));
+    world.settle();
+    (world, radiant, dire, at)
+}
+
+#[test]
+fn plain_hero_sight_is_seen_without_wards_and_credits_nobody() {
+    let (world, _, _, _) = two_seats(600);
+    for slot in [0, 1] {
+        let audit = audit_of(&world, slot);
+        assert!(audit.seen_by_enemy);
+        assert!(audit.seen_without_wards_or_watchers);
+        assert!(audit.marginal_sources.is_empty());
+    }
+    let (far, _, _, _) = two_seats(6000);
+    let audit = audit_of(&far, 0);
+    assert!(!audit.seen_by_enemy);
+    assert!(!audit.seen_without_wards_or_watchers);
+}
+
+#[test]
+fn an_observer_on_the_cliff_alone_sees_the_hero_a_low_viewer_misses_uphill() {
+    let (mut world, fiend, high, _) = fiend_across_a_cliff(true);
+    assert_eq!(world.team.get(fiend), Some(&Team::Dire));
+    let radiant = seat_hero(&mut world, 1, Team::Radiant, high);
+    world.settle();
+    let audit = audit_of(&world, 1);
+    assert_eq!(audit.hero, radiant);
+    assert!(!audit.seen_by_enemy, "no sight uphill");
+    let ward = observer(&mut world, Some(fiend), Team::Dire, high);
+    world.settle();
+    let audit = audit_of(&world, 1);
+    assert!(audit.seen_by_enemy, "the ward on the cliff sees it");
+    assert!(!audit.seen_without_wards_or_watchers);
+    assert_eq!(
+        audit.marginal_sources,
+        vec![ward_source(ward, Some(SlotId(0)))]
+    );
+}
+
+#[test]
+fn an_observer_outside_the_roshan_pit_does_not_see_into_it() {
+    let map = map_of(MapId(0));
+    let zone = map.boss_zones.first().expect("a pit");
+    let mut world = World::on_map(map);
+    for unit in world.entities.iter().collect::<Vec<_>>() {
+        world.despawn(unit);
+    }
+    let (outside, inside, _) = super::vision::pit_boundary_pair(&world, zone, true);
+    let radiant = seat_hero(&mut world, 0, Team::Radiant, inside);
+    let outer = observer(&mut world, None, Team::Dire, outside);
+    world.settle();
+    let audit = audit_of(&world, 0);
+    assert_eq!(audit.hero, radiant);
+    assert!(!audit.seen_by_enemy, "the pit's rim hides it");
+    world.despawn(outer);
+    let inner = observer(&mut world, None, Team::Dire, inside);
+    world.settle();
+    let audit = audit_of(&world, 0);
+    assert!(audit.seen_by_enemy);
+    assert!(!audit.seen_without_wards_or_watchers);
+    assert_eq!(audit.marginal_sources, vec![ward_source(inner, None)]);
+}
+
+#[test]
+fn an_invisible_hero_needs_both_an_observer_and_a_sentry_and_an_ally_frees_the_ward() {
+    let (mut world, radiant, dire, at) = two_seats(6000);
+    hidden_by(&mut world, radiant, ModFlags::INVISIBLE);
+    let ward = observer(
+        &mut world,
+        Some(dire),
+        Team::Dire,
+        at + Vec2::from_ints(900, 0),
+    );
+    world.settle();
+    let audit = audit_of(&world, 0);
+    assert!(!audit.seen_by_enemy, "no True Sight");
+    assert!(!audit.seen_without_wards_or_watchers);
+    sentry(
+        &mut world,
+        Some(dire),
+        Team::Dire,
+        at + Vec2::from_ints(-600, 0),
+    );
+    world.settle();
+    let audit = audit_of(&world, 0);
+    assert!(audit.seen_by_enemy, "the Observer sees, the Sentry detects");
+    assert!(
+        !audit.seen_without_wards_or_watchers,
+        "a Sentry gives no ordinary sight"
+    );
+    assert_eq!(
+        audit.marginal_sources,
+        vec![ward_source(ward, Some(SlotId(1)))]
+    );
+    world.transform.get_mut(dire).expect("standing").pos = at + Vec2::from_ints(500, 0);
+    world.settle();
+    let audit = audit_of(&world, 0);
+    assert!(audit.seen_by_enemy);
+    assert!(
+        audit.seen_without_wards_or_watchers,
+        "the Dire hero sees it too"
+    );
+    assert_eq!(
+        audit.marginal_sources,
+        vec![ward_source(ward, Some(SlotId(1)))]
+    );
+}
+
+#[test]
+fn a_planted_sentrys_placement_sight_lasts_twelve_seconds_and_is_never_credited() {
+    let (mut world, radiant, dire, at) = two_seats(6000);
+    hidden_by(&mut world, radiant, ModFlags::INVISIBLE);
+    let ward = observer(
+        &mut world,
+        Some(dire),
+        Team::Dire,
+        at + Vec2::from_ints(900, 0),
+    );
+    world.transform.get_mut(dire).expect("standing").pos = at + Vec2::from_ints(400, 0);
+    hand_item(&mut world, dire, ItemId::SENTRY_WARD, 1);
+    world.settle();
+    let mut events = Vec::new();
+    let spot = at + Vec2::from_ints(100, 0);
+    assert!(
+        world.use_item(dire, 0, Target::Pos(spot), &mut events),
+        "planted"
+    );
+    world.transform.get_mut(dire).expect("standing").pos = at + Vec2::from_ints(6000, 0);
+    world.settle();
+    let audit = audit_of(&world, 0);
+    assert!(audit.seen_by_enemy);
+    assert!(audit.seen_without_wards_or_watchers, "150 placement sight");
+    assert_eq!(
+        audit.marginal_sources,
+        vec![ward_source(ward, Some(SlotId(1)))]
+    );
+    run(&mut world, rules::SENTRY_PLACEMENT_VISION_TICKS + 1);
+    world.transform.get_mut(radiant).expect("standing").pos = at;
+    world.settle();
+    let audit = audit_of(&world, 0);
+    assert!(audit.seen_by_enemy, "still detected under the Observer");
+    assert!(
+        !audit.seen_without_wards_or_watchers,
+        "placement sight is gone"
+    );
+}
+
+#[test]
+fn a_smoked_hero_under_an_observer_and_a_sentry_is_seen_by_nobody() {
+    let (mut world, radiant, dire, at) = two_seats(6000);
+    hand_item(&mut world, radiant, ItemId::SMOKE_OF_DECEIT, 1);
+    world.settle();
+    let mut events = Vec::new();
+    assert!(
+        world.use_item(radiant, 0, Target::None, &mut events),
+        "smoked"
+    );
+    observer(
+        &mut world,
+        Some(dire),
+        Team::Dire,
+        at + Vec2::from_ints(900, 0),
+    );
+    sentry(
+        &mut world,
+        Some(dire),
+        Team::Dire,
+        at + Vec2::from_ints(-600, 0),
+    );
+    world.settle();
+    assert!(world.stats.get(radiant).expect("stats").true_sight_immune);
+    let audit = audit_of(&world, 0);
+    assert!(!audit.seen_by_enemy);
+    assert!(!audit.seen_without_wards_or_watchers);
+    assert!(audit.marginal_sources.is_empty());
+}
+
+/// The Dota map with its objectives, Radiant in seat 0 and Dire in seat 1, past the horn,
+/// and the Watcher of the Radiant jungle above the bounty rune.
+fn a_watcher_match() -> (World, Entity, Vec2) {
+    let mut cfg = config_on(MapId(0));
+    cfg.picks = [Team::Radiant, Team::Dire]
+        .into_iter()
+        .enumerate()
+        .map(|(slot, team)| Pick {
+            slot: SlotId(slot as u8),
+            team,
+            hero: bota_proto::HeroId::SHADOW_FIEND,
+        })
+        .collect();
+    let mut world = World::for_match(&cfg, cfg.rng());
+    world.clock_shift.game = world.schedule().horn + OBJECTIVES_OPEN_AFTER_HORN;
+    let at = map_of(MapId(0)).watchers[4];
+    let watcher = world
+        .entities
+        .iter()
+        .find(|&e| {
+            world.kind.get(e) == Some(&UnitKind::Watcher)
+                && world.transform.get(e).is_some_and(|t| t.pos == at)
+        })
+        .expect("the Watcher");
+    world.step();
+    (world, watcher, at)
+}
+
+/// A spot by the Watcher that Dire's sight takes in with its hero gone home: the Watcher's.
+fn lit_spot(world: &World, at: Vec2) -> Vec2 {
+    let ring = [
+        (350, 0),
+        (250, 250),
+        (0, 350),
+        (-250, 250),
+        (-350, 0),
+        (-250, -250),
+        (0, -350),
+        (250, -250),
+    ];
+    ring.into_iter()
+        .map(|(dx, dy)| at + Vec2::from_ints(dx, dy))
+        .find(|spot| world.clearance.stands_clear(*spot) && world.can_see_point(Team::Dire, *spot))
+        .expect("the lit Watcher sees round it")
+}
+
+fn place_seat(world: &mut World, slot: usize, at: Vec2) {
+    let hero = world.seats[slot].unit.expect("standing");
+    world.transform.get_mut(hero).expect("standing").pos = at;
+    world.set_order(hero, crate::game::UnitOrder::Stand);
+    world.settle();
+}
+
+/// Seat `slot` channels at the Watcher from beside it until the channel runs out.
+fn light(world: &mut World, slot: usize, watcher: Entity, at: Vec2) {
+    place_seat(world, slot, at + Vec2::from_ints(100, 0));
+    let order = Order::Attack {
+        target: Target::Unit(wire_id(watcher)),
+    };
+    let seat = world.seats[slot].slot;
+    assert_eq!(world.validate_order(seat, None, &order), Ok(()));
+    let command = Command {
+        slot: seat,
+        unit: None,
+        order,
+        queue: false,
+        seq: 0,
+    };
+    world.advance_trusted(&[command]);
+    run(world, LAMP_CHANNEL_TICKS + rules::TICKS_PER_SECOND);
+}
+
+#[test]
+fn a_lit_watcher_credits_its_lighter_past_death_until_it_is_put_out() {
+    let (mut world, watcher, at) = a_watcher_match();
+    light(&mut world, 1, watcher, at);
+    assert_eq!(world.lit_for(watcher), Some(Team::Dire));
+    assert_eq!(world.watcher_lighter(watcher), Some(SlotId(1)));
+    place_seat(&mut world, 1, map_of(MapId(0)).fountains[1]);
+    place_seat(&mut world, 0, map_of(MapId(0)).fountains[0]);
+    let spot = lit_spot(&world, at);
+    place_seat(&mut world, 0, spot);
+    let source = VisionCreditSource {
+        kind: VisionSourceKind::Watcher,
+        entity: watcher,
+        owner_seat: Some(SlotId(1)),
+    };
+    let audit = audit_of(&world, 0);
+    assert!(audit.seen_by_enemy, "the lit Watcher sees it for Dire");
+    assert!(!audit.seen_without_wards_or_watchers);
+    assert_eq!(audit.marginal_sources, vec![source]);
+    let lighter = world.seats[1].unit.expect("standing");
+    world.kill_by_hp_removal_from(None, lighter);
+    world.settle();
+    assert!(!world.alive(lighter));
+    assert_eq!(
+        world.watcher_lighter(watcher),
+        Some(SlotId(1)),
+        "kept past death"
+    );
+    assert_eq!(audit_of(&world, 0).marginal_sources, vec![source]);
+    light(&mut world, 0, watcher, at);
+    assert_eq!(world.lit_for(watcher), None, "put out");
+    assert_eq!(world.watcher_lighter(watcher), None);
+    assert_eq!(world.watcher_lighters().count(), 0);
+}
+
+#[test]
+fn a_watcher_lit_by_no_channel_is_credited_to_no_seat() {
+    let (mut world, watcher, at) = a_watcher_match();
+    let grant = ModifierKind::VisionGrant {
+        side: Team::Dire,
+        day: bota_core::WATCHER_DAY_VISION,
+        night: bota_core::WATCHER_NIGHT_VISION,
+    };
+    world.put_modifier(watcher, Modifier::new(grant, None, None, Some(600)));
+    place_seat(&mut world, 1, map_of(MapId(0)).fountains[1]);
+    place_seat(&mut world, 0, map_of(MapId(0)).fountains[0]);
+    let spot = lit_spot(&world, at);
+    place_seat(&mut world, 0, spot);
+    assert_eq!(world.watcher_lighter(watcher), None);
+    let audit = audit_of(&world, 0);
+    assert!(audit.seen_by_enemy);
+    assert_eq!(
+        audit.marginal_sources,
+        vec![VisionCreditSource {
+            kind: VisionSourceKind::Watcher,
+            entity: watcher,
+            owner_seat: None,
+        }]
+    );
+}
+
+#[test]
+fn watcher_provenance_and_audits_move_no_fingerprint_and_no_simulation() {
+    let (mut world, watcher, at) = a_watcher_match();
+    light(&mut world, 1, watcher, at);
+    assert!(world.watcher_lighter(watcher).is_some());
+    let mut forgotten = world.clone();
+    forgotten.watcher_lightings = crate::engine::Table::new();
+    assert_eq!(
+        world.hash(),
+        forgotten.hash(),
+        "provenance is no part of the state"
+    );
+    let mut rows = Vec::new();
+    for _ in 0..60 {
+        world.audit_hero_vision(&mut rows);
+        world.step();
+        forgotten.step();
+        assert_eq!(world.hash(), forgotten.hash());
+    }
+}
+
+#[test]
+fn audit_rows_are_reused_without_reallocating_their_sources() {
+    let (mut world, radiant, dire, at) = two_seats(6000);
+    hidden_by(&mut world, radiant, ModFlags::INVISIBLE);
+    observer(
+        &mut world,
+        Some(dire),
+        Team::Dire,
+        at + Vec2::from_ints(900, 0),
+    );
+    sentry(
+        &mut world,
+        Some(dire),
+        Team::Dire,
+        at + Vec2::from_ints(-600, 0),
+    );
+    world.settle();
+    let mut rows = Vec::new();
+    world.audit_hero_vision(&mut rows);
+    assert_eq!(rows.len(), 2);
+    let (outer, inner) = (rows.as_ptr(), rows[0].marginal_sources.as_ptr());
+    assert_eq!(rows[0].marginal_sources.len(), 1);
+    world.audit_hero_vision(&mut rows);
+    assert_eq!(rows.as_ptr(), outer);
+    assert_eq!(rows[0].marginal_sources.as_ptr(), inner);
+}
+
+#[test]
+fn audits_agree_with_the_views_while_ten_heroes_walk_to_the_middle() {
+    let mut cfg = config_on(MapId(0));
+    cfg.picks = (0..10)
+        .map(|slot| Pick {
+            slot: SlotId(slot),
+            team: if slot < 5 { Team::Radiant } else { Team::Dire },
+            hero: bota_proto::HeroId::SHADOW_FIEND,
+        })
+        .collect();
+    let mut world = World::for_match(&cfg, cfg.rng());
+    world.clock_shift.game = world.schedule().horn;
+    let middle = Vec2::from_ints(9200, 9200);
+    let commands: Vec<Command> = world
+        .seats
+        .iter()
+        .map(|seat| Command {
+            slot: seat.slot,
+            unit: None,
+            order: Order::Move {
+                target: Target::Pos(middle),
+            },
+            queue: false,
+            seq: 0,
+        })
+        .collect();
+    world.advance_trusted(&commands);
+    let mut rows = Vec::new();
+    let mut seen = 0;
+    for _ in 0..40 * rules::TICKS_PER_SECOND {
+        world.step();
+        let _ = audit_of(&world, 0);
+        world.audit_hero_vision(&mut rows);
+        assert_eq!(rows.len(), 10);
+        seen += rows.iter().filter(|row| row.seen_by_enemy).count();
+    }
+    assert!(seen > 0, "the sides meet in the middle");
+}
