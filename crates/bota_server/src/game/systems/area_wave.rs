@@ -78,7 +78,7 @@ impl World {
 
     /// Every body that may stand within `reach` of `at` edge to edge, in slot order: the body
     /// buckets near the spot, the bodies left out of them and those moved since they were laid.
-    fn wave_candidates(&self, at: Vec2, reach: Fixed) -> AreaTargets {
+    pub(super) fn bodies_within(&self, at: Vec2, reach: Fixed) -> AreaTargets {
         let mut targets = self.area_scratch.take();
         self.bodies
             .near_area(at, reach, |body| targets.push_unique(body.entity));
@@ -102,7 +102,7 @@ impl World {
         let def = item_def(wave.item).expect("a wave's item remains registered");
         let template = def.modifiers[usize::from(spec.debuff)];
         let with = Inflictor::Item(wave.item);
-        for target in self.wave_candidates(wave.at, radius) {
+        for target in self.bodies_within(wave.at, radius) {
             if wave.struck.len() >= MAX_AREA_WAVE_TARGETS {
                 break;
             }

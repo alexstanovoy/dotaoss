@@ -26,9 +26,14 @@ impl World {
             .get(user)
             .map_or(rules::NOMINAL_BP, |stats| stats.cooldown_rate_bp);
         let interval = cooldown_after(def.cooldown, rate).saturating_sub(support.lockout_margin);
-        // Uses run inside the action pass, which already owns the shared snapshot.
-        let entities: Vec<_> = self.entities.iter().collect();
-        for target in entities {
+        // A bearer-only use (Black King Bar, Blade Mail) has its user alone to visit; an area
+        // one the bodies near it, in slot order as the entity walk had them.
+        let targets = if support.reaches == bota_core::Reach::Bearer {
+            self.area_targets_from([user])
+        } else {
+            self.bodies_within(at, reach)
+        };
+        for target in targets {
             if !self.support_reaches(user, target, support.reaches, (at, reach), side) {
                 continue;
             }
