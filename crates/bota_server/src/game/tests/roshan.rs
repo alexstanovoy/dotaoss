@@ -3337,3 +3337,18 @@ fn silencing_roshan_during_grab_releases_the_victim() {
     assert!(!world.push.contains(hero));
     assert!(!world.is_channelling(boss));
 }
+
+#[test]
+fn roshan_minute_206_growth_saturates_without_fixed_overflow() {
+    let mut world = World::new();
+    world.tick = world.schedule().horn + 206 * 60 * bota_core::rules::TICKS_PER_SECOND;
+    let roshan = world.spawn_neutral(
+        bota_core::NeutralKind::Roshan,
+        bota_proto::Vec2::from_ints(7500, 7500),
+        0,
+        0,
+    );
+    world.refresh_stats();
+    let max_hp = world.stats.get(roshan).expect("Roshan stats").max_hp;
+    assert!(max_hp > bota_proto::Fixed::from_int(32_000));
+}

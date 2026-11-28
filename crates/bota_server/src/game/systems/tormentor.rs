@@ -254,10 +254,20 @@ impl World {
 
     fn regen_tormentor_shield(&mut self, unit: Entity, clock: u32, schedule: rules::Schedule) {
         let new_cap = tormentor_shield_cap_fixed(clock, schedule);
-        let cap_growth = (new_cap - self.tormentor.last_cap).max(Fixed::ZERO);
+        let cap_growth = Fixed {
+            raw: new_cap
+                .raw
+                .saturating_sub(self.tormentor.last_cap.raw)
+                .max(0),
+        };
         self.tormentor.last_cap = new_cap;
         let per_sec = tormentor_shield_regen_per_sec(tormentor_intervals(clock, schedule));
-        let step = cap_growth + Fixed::from_ratio(per_sec, rules::TICKS_PER_SECOND as i32);
+        let step_raw = (i64::from(per_sec).saturating_mul(i64::from(Fixed::ONE.raw))
+            / i64::from(rules::TICKS_PER_SECOND))
+        .clamp(0, i64::from(i32::MAX)) as i32;
+        let step = Fixed {
+            raw: cap_growth.raw.saturating_add(step_raw),
+        };
         let frac = self.tormentor.shield_frac;
         if let Some(mods) = self.modifiers.get_mut(unit)
             && let Some(remaining) = mods.0.iter_mut().find_map(|held| {
@@ -274,15 +284,13 @@ impl World {
                 }
             })
         {
-            let next = (Fixed::from_int(*remaining) + frac + step).min(new_cap);
-            let whole = next.to_int().max(0);
+            let (whole, next_frac) = advance_shield_fixed(*remaining, frac, step, new_cap);
             *remaining = whole;
-            self.tormentor.shield_frac = next - Fixed::from_int(whole);
+            self.tormentor.shield_frac = next_frac;
             return;
         }
-        let next = (frac + step).min(new_cap);
-        let whole = next.to_int().max(0);
-        self.tormentor.shield_frac = next - Fixed::from_int(whole);
+        let (whole, next_frac) = advance_shield_fixed(0, frac, step, new_cap);
+        self.tormentor.shield_frac = next_frac;
         if whole > 0 {
             self.put_modifier(
                 unit,
@@ -628,4 +636,21 @@ impl World {
             self.tormentor.respawn_at = self.clock().saturating_add(TORMENTOR_RESPAWN_TICKS);
         }
     }
+}
+
+fn advance_shield_fixed(remaining: i32, frac: Fixed, step: Fixed, cap: Fixed) -> (i32, Fixed) {
+    let rem_raw = (i64::from(remaining) << Fixed::FRAC_BITS).clamp(0, i64::from(i32::MAX)) as i32;
+    let next = Fixed {
+        raw: rem_raw
+            .saturating_add(frac.raw)
+            .saturating_add(step.raw)
+            .min(cap.raw),
+    };
+    let whole = next.to_int().max(0);
+    let next_frac = Fixed {
+        raw: next
+            .raw
+            .saturating_sub((i64::from(whole) << Fixed::FRAC_BITS).min(i64::from(i32::MAX)) as i32),
+    };
+    (whole, next_frac)
 }

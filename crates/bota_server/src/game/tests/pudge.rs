@@ -2577,3 +2577,19 @@ fn rot_can_only_burn_once_when_toggled_multiple_times_in_one_tick() {
     assert_eq!(rot_blows(&events, pudge).len(), 1);
     assert_eq!(rot_blows(&events, mark).len(), 1);
 }
+
+#[test]
+fn flesh_heap_802_stacks_saturates_without_fixed_overflow() {
+    let (mut world, pudge, _) = pudge_and_a_mark(400);
+    world
+        .modifiers
+        .get_or_insert_with(pudge, Default::default)
+        .set_count(
+            ModifierKind::flesh_heap,
+            802,
+            (pudge, AbilityId::FLESH_HEAP),
+        );
+    world.refresh_stats();
+    let max_hp = world.stats.get(pudge).expect("Pudge stats").max_hp;
+    assert!(max_hp > Fixed::from_int(32_000));
+}

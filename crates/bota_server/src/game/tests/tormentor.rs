@@ -1255,3 +1255,10 @@ fn state_hash_uses_0xb0_zero_default_and_covers_all_fields() {
     check(|s| s.alleviations[0].at = TORMENTOR_DAY_CHASM);
     check(|s| s.alleviations[0].ticks_left = 449);
 }
+
+#[test]
+fn tormentor_shield_cap_minute_575_saturates_without_fixed_overflow() {
+    let schedule = crate::game::World::new().schedule();
+    let cap = tormentor_shield_cap_fixed(schedule.horn + 1_035_648, schedule);
+    assert!(cap > Fixed::from_int(32_000));
+}
