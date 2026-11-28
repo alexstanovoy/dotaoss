@@ -325,6 +325,7 @@ fn harpoon_pulls_caster_and_enemy_together_and_procs_echo_double_strike() {
     world.transform.get_mut(melee).expect("tf").pos = Vec2::from_ints(5300, 5000);
     world.transform.get_mut(foe).expect("tf").pos = Vec2::from_ints(5400, 5000);
     world.settle();
+    let attack_speed = world.stats.get(foe).expect("stats").attack_speed;
     order_attack(&mut world, melee, foe);
     step_ticks(&mut world, 25);
     assert!(
@@ -333,10 +334,15 @@ fn harpoon_pulls_caster_and_enemy_together_and_procs_echo_double_strike() {
             foe,
             ModifierKind::EchoSabreSlow {
                 slow_pct: 100,
-                attack_slow: 100,
+                attack_slow: 0,
             },
         ),
         "Harpoon passive Echo Strike applied 100% slow"
+    );
+    // Echo Strike slows movement alone; it once took 100 attack speed too.
+    assert_eq!(
+        world.stats.get(foe).expect("stats").attack_speed,
+        attack_speed
     );
 }
 

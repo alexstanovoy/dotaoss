@@ -675,10 +675,12 @@ fn echo_sabre_melee_double_strike_and_slow_vs_ranged_noop() {
         has_effect(&melee_world, m_victim, EffectId::ECHO_SABRE_SLOW),
         "melee hero applies Echo Sabre 100% slow"
     );
+    // Echo Strike names a movement slow alone [LOC item_echo_sabre]; it once took 100 attack
+    // speed as well.
     assert_eq!(
         m_victim_as_before - melee_world.stats.get(m_victim).expect("stats").attack_speed,
-        Fixed::from_int(100),
-        "Echo Sabre reduces target attack speed by 100"
+        Fixed::ZERO,
+        "Echo Sabre leaves the target's attack speed alone"
     );
     assert!(
         melee_world.inventory.get(melee_hero).expect("bag").slots[0]

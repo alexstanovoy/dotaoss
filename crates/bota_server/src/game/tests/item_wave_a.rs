@@ -268,10 +268,8 @@ fn bloodstone_aura_amplifies_spell_damage_and_active_boosts_spell_lifesteal() {
 
     use_item(&mut fx, 0, 0, Target::None);
     assert!(has_effect(&fx.world, fx.hero, EffectId(175)));
-    assert_eq!(
-        fx.world.stats.get(fx.hero).unwrap().spell_lifesteal_pct,
-        20 + 70
-    );
+    // Bloodpact raises Bloodstone's spell lifesteal to 70% in all; it once added 70 to the 20.
+    assert_eq!(fx.world.stats.get(fx.hero).unwrap().spell_lifesteal_pct, 70);
 }
 
 #[test]

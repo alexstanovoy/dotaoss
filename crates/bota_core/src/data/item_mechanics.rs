@@ -1046,8 +1046,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_INFUSED_RAINDROP)
     },
     // Ghost Scepter: its attributes, and Ghost Form, ethereal for a while at once and breaking no
-    // order (`DOTA_ABILITY_BEHAVIOR_IMMEDIATE`). The ethereal cooldown it shares with Ethereal
-    // Blade and Crella's Crozier (`AbilitySharedCooldown`) waits on neither: bota sells neither.
+    // order (`DOTA_ABILITY_BEHAVIOR_IMMEDIATE`). It shares its ethereal cooldown
+    // (`AbilitySharedCooldown`) with Ethereal Blade and Crella's Crozier through the catalogue's
+    // wait groups: using one puts the others carried on the same wait.
     ItemDef {
         carried: Carried {
             attributes: Attributes::all(int(&ITEM_GHOST, "bonus_all_stats")),
@@ -1241,10 +1242,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
     ),
     from(&ITEM_RECIPE_REVENANTS_BROOCH),
-    // Revenant's Brooch: a neutral artifact since 7.42 (`ItemPurchasable 0`, a neutral camp's
-    // drop), offered nowhere until neutral items are simulated. Its Ghastly Strike is the same
-    // magical critical strike, at the artifact's numbers; the shop item's damage and spell
-    // lifesteal are gone from the script.
+    // Revenant's Brooch: a neutral artifact since 7.42 (`ItemPurchasable 0`), offered by neutral
+    // crafting. Its Ghastly Strike is the same magical critical strike, at the artifact's
+    // numbers; the shop item's damage and spell lifesteal are gone from the script.
     carried_neutral(
         &ITEM_REVENANTS_BROOCH,
         Carried {
@@ -2640,9 +2640,13 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ticks: ticks(&ITEM_BLOODSTONE, "buff_duration"),
                 ..ItemModifier::buff(
                     EffectId(175),
+                    // 70% spell lifesteal while active in all [LOC
+                    // DOTA_Tooltip_ability_item_bloodstone_Description]: the active tops the
+                    // carried 20% up to it rather than adding 70 more.
                     Buff::of(
                         Stat::SpellLifestealPct,
-                        [int(&ITEM_BLOODSTONE, "spell_lifesteal_while_active"); 4],
+                        [int(&ITEM_BLOODSTONE, "spell_lifesteal_while_active")
+                            - int(&ITEM_BLOODSTONE, "spell_lifesteal"); 4],
                     ),
                 )
             },
@@ -3576,7 +3580,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         echo_strike: Some(EchoStrike {
             cooldown_ticks: ITEM_ECHO_SABRE.cooldown.ticks(),
             slow_pct: int(&ITEM_ECHO_SABRE, "movement_slow"),
-            attack_slow: int(&ITEM_ECHO_SABRE, "movement_slow"),
+            // Echo Strike slows movement alone [LOC item_echo_sabre/item_harpoon].
+            attack_slow: 0,
             slow_ticks: ticks(&ITEM_ECHO_SABRE, "slow_duration"),
         }),
         ..from(&ITEM_ECHO_SABRE)
@@ -3699,7 +3704,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         echo_strike: Some(EchoStrike {
             cooldown_ticks: ticks(&ITEM_HARPOON, "passive_cooldown"),
             slow_pct: int(&ITEM_HARPOON, "movement_slow"),
-            attack_slow: int(&ITEM_HARPOON, "movement_slow"),
+            // Echo Strike slows movement alone [LOC item_echo_sabre/item_harpoon].
+            attack_slow: 0,
             slow_ticks: ticks(&ITEM_HARPOON, "slow_duration"),
         }),
         effect: UseSpec::ForcePush(ForceKind::Harpoon {
