@@ -250,6 +250,12 @@ impl World {
         {
             pool.mana = (pool.mana - Fixed::from_int(amount)).max(Fixed::ZERO);
         }
+        if checked_item_modifier(removed.kind).is_some_and(|template| template.temp_mana > 0) {
+            let fractions = &mut self.item_wave_c.temp_mana_fractions;
+            if let Ok(index) = fractions.binary_search_by_key(&unit, |&(held, _)| held) {
+                fractions.remove(index);
+            }
+        }
         if reason != RemovalReason::Replaced
             && removed.kind.controls(bota_core::Control::Stun)
             && !self.controlled(unit, bota_core::Control::Stun)
@@ -1570,30 +1576,66 @@ impl World {
             .collect()
     }
 
-    /// Reduces any active temporary bonus mana (Soul Ring) by `spent` when mana is consumed.
-    pub(crate) fn consume_temp_mana(&mut self, entity: Entity, mut spent: i32) {
-        if spent <= 0 {
+    /// Spends up to `amount` of a unit's own mana and answers what it paid: never more than the
+    /// pool holds. Temporary mana goes first, so what was paid comes off any Soul Ring grant
+    /// and the grant's lapse takes back only what is left of it. Every voluntary cost and
+    /// upkeep pays through here; a hostile drain does not ([`World::drain_mana`]).
+    pub(crate) fn spend_mana(&mut self, entity: Entity, amount: Fixed) -> Fixed {
+        let Some(pool) = self.mana.get_mut(entity) else {
+            return Fixed::ZERO;
+        };
+        let paid = amount.min(pool.mana).max(Fixed::ZERO);
+        pool.mana -= paid;
+        self.spend_temp_mana(entity, paid);
+        paid
+    }
+
+    /// Takes `spent` off a unit's temporary mana grants, whole units at a time: a fraction of
+    /// one waits for the next payment, so a fractional upkeep paid every tick consumes the
+    /// grant at its true rate.
+    fn spend_temp_mana(&mut self, entity: Entity, spent: Fixed) {
+        if spent <= Fixed::ZERO {
             return;
         }
+        let fractions = &mut self.item_wave_c.temp_mana_fractions;
+        let at = fractions.binary_search_by_key(&entity, |&(unit, _)| unit);
+        let total = spent + at.map_or(Fixed::ZERO, |index| fractions[index].1);
+        let whole = total.to_int();
+        let rest = total - Fixed::from_int(whole);
+        let granted = self.consume_temp_mana(entity, whole);
+        let fractions = &mut self.item_wave_c.temp_mana_fractions;
+        match at {
+            Ok(index) if granted && rest > Fixed::ZERO => fractions[index].1 = rest,
+            Ok(index) => {
+                fractions.remove(index);
+            }
+            Err(index) if granted && rest > Fixed::ZERO => fractions.insert(index, (entity, rest)),
+            Err(_) => {}
+        }
+    }
+
+    /// Reduces any active temporary bonus mana (Soul Ring) by `spent` whole units of mana
+    /// consumed; answers whether any of a grant is left.
+    pub(crate) fn consume_temp_mana(&mut self, entity: Entity, mut spent: i32) -> bool {
         let Some(on_it) = self.modifiers.get_mut(entity) else {
-            return;
+            return false;
         };
+        let mut left = false;
         for held in on_it.0.iter_mut() {
             let temporary =
                 checked_item_modifier(held.kind).is_some_and(|template| template.temp_mana > 0);
-            if spent == 0 {
-                break;
-            }
             if held.ticks_left != Some(0)
                 && let ModifierKind::ItemBuff { ref mut amount, .. } = held.kind
                 && temporary
                 && *amount > 0
             {
-                let used = spent.min(*amount);
+                let used = spent.clamp(0, *amount);
                 *amount -= used;
                 spent -= used;
+                left |= *amount > 0;
             }
         }
+        left
     }
 
     /// New item callbacks due at natural expiry run before their records are removed.

@@ -843,14 +843,11 @@ impl World {
             let per_100 = zip.mana_per_100_base
                 + (i64::from(max_mp) * i64::from(zip.mana_per_100_pct_milli) / 100_000) as i32;
             let drain = Fixed::from_int(per_100.saturating_mul(hundreds));
-            if let Some(pool) = self.mana.get_mut(zip.caster) {
-                if pool.mana <= drain {
-                    pool.mana = Fixed::ZERO;
-                    out_of_mana = true;
-                } else {
-                    pool.mana -= drain;
-                }
-            }
+            out_of_mana = self
+                .mana
+                .get(zip.caster)
+                .is_some_and(|pool| pool.mana <= drain);
+            self.spend_mana(zip.caster, drain);
         }
         out_of_mana
     }

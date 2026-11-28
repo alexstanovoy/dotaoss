@@ -124,6 +124,9 @@ pub struct ItemWaveCState {
     pub(crate) grapple_pulls: Vec<GrapplePull>,
     /// Last legally observed target positions for pending unit-targeted casts.
     pub(crate) cast_last_seen: Vec<(Entity, Vec2)>,
+    /// Sorted per-unit share of a whole unit of temporary mana spent but not yet taken off its
+    /// grant, kept only while a grant lasts.
+    pub(crate) temp_mana_fractions: Vec<(Entity, Fixed)>,
     /// Re-entrancy guard preventing Lotus Orb infinite reflection loops.
     pub reflecting: bool,
     /// True only while an Echo Shell or Counterspell ability copy runs.
@@ -253,6 +256,14 @@ impl ItemWaveCState {
                 at.state_hash(fnv);
             }
         }
+        if !self.temp_mana_fractions.is_empty() {
+            fnv.u8(0x74);
+            fnv.u32(self.temp_mana_fractions.len() as u32);
+            for &(unit, fraction) in &self.temp_mana_fractions {
+                unit.state_hash(fnv);
+                fraction.state_hash(fnv);
+            }
+        }
     }
 }
 
@@ -313,6 +324,7 @@ impl crate::engine::Specimen for ItemWaveCState {
                 slow_ticks: 21,
             }],
             cast_last_seen: vec![(crate::engine::Specimen::high(), Vec2::from_ints(100, 200))],
+            temp_mana_fractions: vec![(crate::engine::Specimen::high(), Fixed::from_ratio(1, 3))],
             reflecting: false,
             echo_cast: false,
             reflect_debuff_amp_pct: 0,

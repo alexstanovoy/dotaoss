@@ -237,12 +237,8 @@ impl World {
             if !ready {
                 continue;
             }
-            let cost = self.ability_mana_cost(by, ab, lvl);
-            if self.mana.get(by).is_none_or(|m| m.mana.to_int() < cost) {
+            if !self.pay_attack_modifier_cost(by, ab, lvl) {
                 continue;
-            }
-            if let Some(m) = self.mana.get_mut(by) {
-                m.mana = (m.mana - Fixed::from_int(cost)).max(Fixed::ZERO);
             }
             let cd = self.ability_cooldown(by, ab, lvl);
             if let Some(book) = self.abilities.get_mut(by)

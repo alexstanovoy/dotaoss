@@ -573,10 +573,7 @@ impl World {
             return false;
         };
         let cd = self.ability_cooldown(unit, Ab::REINCARNATION, level);
-        if let Some(mana) = self.mana.get_mut(unit) {
-            mana.mana = (mana.mana - Fixed::from_int(cost)).max(Fixed::ZERO);
-        }
-        self.consume_temp_mana(unit, cost);
+        self.spend_mana(unit, Fixed::from_int(cost));
         if let Some(book) = self.abilities.get_mut(unit)
             && let Some(slot) = book.slots.get_mut(slot_idx)
         {

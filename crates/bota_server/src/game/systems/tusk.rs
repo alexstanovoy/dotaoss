@@ -468,15 +468,7 @@ impl World {
                     .iter()
                     .any(|s| s.id == Ab::WALRUS_PUNCH && s.level > 0 && s.cooldown == 0)
             });
-            let cost = self.ability_mana_cost(attacker, Ab::WALRUS_PUNCH, lvl);
-            let has_mp = self
-                .mana
-                .get(attacker)
-                .is_some_and(|m| m.mana.to_int() >= cost);
-            if ready && has_mp {
-                if let Some(m) = self.mana.get_mut(attacker) {
-                    m.mana -= Fixed::from_int(cost);
-                }
+            if ready && self.pay_attack_modifier_cost(attacker, Ab::WALRUS_PUNCH, lvl) {
                 let cd = self.ability_cooldown(attacker, Ab::WALRUS_PUNCH, lvl);
                 if let Some(book) = self.abilities.get_mut(attacker)
                     && let Some(slot) = book.slots.iter_mut().find(|s| s.id == Ab::WALRUS_PUNCH)

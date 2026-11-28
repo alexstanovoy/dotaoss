@@ -512,3 +512,58 @@ fn manual_jinada_waits_for_the_previous_attack_cycle() {
     }
     panic!("the normal attack did not launch");
 }
+
+/// Gold Bounty Hunter steals with one attack on the foe, its Jinada's autocast as `auto`.
+fn jinada_gold_stolen_by_an_attack(auto: bool, silenced: bool) -> i32 {
+    let mut f = bh_arena(120);
+    set_bh_skills(&mut f, 25, 0, 4, 0, 0);
+    f.world.seats[1].earn_gold(500, GoldPool::Unreliable);
+    let jinada = slot_of(&f.world, f.hero, AbilityId::JINADA);
+    if !auto {
+        f.order(
+            0,
+            Order::ToggleAuto {
+                slot: bota_proto::AbilitySlot(jinada),
+            },
+        );
+    }
+    if silenced {
+        f.world.put_modifier(
+            f.hero,
+            Modifier::new(
+                ModifierKind::Control {
+                    control: bota_core::Control::Silence,
+                    effect: EffectId::SILENCED,
+                },
+                None,
+                None,
+                Some(120),
+            ),
+        );
+        f.world.refresh_stats();
+    }
+    let before = f.world.seats[0].gold;
+    f.order(
+        0,
+        Order::Attack {
+            target: Target::Unit(wire_id(f.foe)),
+        },
+    );
+    f.step(30);
+    f.world.seats[0].gold - before
+}
+
+#[test]
+fn jinada_procs_only_while_its_autocast_is_on_and_a_silence_does_not_stop_it() {
+    assert_eq!(jinada_gold_stolen_by_an_attack(true, false), 36);
+    assert_eq!(
+        jinada_gold_stolen_by_an_attack(false, false),
+        0,
+        "with its autocast off Jinada waits for a manual cast"
+    );
+    assert_eq!(
+        jinada_gold_stolen_by_an_attack(true, true),
+        36,
+        "a silence does not stop an autocast Jinada"
+    );
+}

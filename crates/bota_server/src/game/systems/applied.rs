@@ -511,6 +511,18 @@ impl World {
         self.rate_of(Some(entity), |stats| stats.mana_loss_rate_bp)
     }
 
+    /// Takes up to `amount` of a unit's mana as a hostile loss, scaled by its mana loss rate
+    /// first, and answers what it actually lost: all a transfer may hand on.
+    pub(crate) fn drain_mana(&mut self, target: Entity, amount: Fixed) -> Fixed {
+        let amount = mana_loss_after(amount, self.mana_loss_rate(target));
+        let Some(pool) = self.mana.get_mut(target) else {
+            return Fixed::ZERO;
+        };
+        let lost = amount.min(pool.mana).max(Fixed::ZERO);
+        pool.mana -= lost;
+        lost
+    }
+
     /// A base mana cost after the entity's mana cost rate.
     pub fn cost_after_rate(&self, entity: Entity, base: i32) -> i32 {
         let rate = self.mana_cost_rate_of(Some(entity));

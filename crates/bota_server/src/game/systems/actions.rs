@@ -2662,6 +2662,30 @@ impl World {
         }
     }
 
+    /// Pays an autocast attack modifier's cost on the swing it rides: in health under Blood
+    /// Magic, otherwise in mana, temporary mana first. Pays nothing and answers `false` when
+    /// the unit cannot afford it.
+    pub(crate) fn pay_attack_modifier_cost(
+        &mut self,
+        by: Entity,
+        ability: AbilityId,
+        level: u8,
+    ) -> bool {
+        let cost = self.ability_mana_cost(by, ability, level);
+        if self.pay_blood_magic_cost(by, cost) {
+            return true;
+        }
+        if self
+            .mana
+            .get(by)
+            .is_none_or(|pool| pool.mana < Fixed::from_int(cost))
+        {
+            return false;
+        }
+        self.spend_mana(by, Fixed::from_int(cost));
+        true
+    }
+
     /// Whether an entity wears the fountain's Fountain Damage.
     pub(super) fn wears_fountain_passive(&self, entity: Entity) -> bool {
         self.modifiers.get(entity).is_some_and(|on_it| {

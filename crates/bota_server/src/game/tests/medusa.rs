@@ -641,3 +641,37 @@ fn stone_gaze_facing_applies_both_slows_before_the_global_stats_pass() {
     assert!(slowed.move_speed < base.move_speed);
     assert!(slowed.attack_speed < base.attack_speed);
 }
+
+/// Mana a lone Tinker loses to one Mystic Snake, holding its mana loss reduction talent or not.
+fn mana_tinker_loses_to_a_snake(reduced: bool) -> i32 {
+    let mut f = HeroTestFixture::with_foe(HeroId::MEDUSA, HeroId::TINKER, 350);
+    set_medusa_skills(&mut f, 20, 0, 4, 0, 0);
+    for unit in [f.hero, f.foe] {
+        f.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+        );
+    }
+    if reduced {
+        grant_talent(&mut f.world, f.foe, 0);
+    }
+    f.world.refresh_stats();
+    f.world.fill_pools(f.hero);
+    f.world.fill_pools(f.foe);
+    let before = mana_of(&f.world, f.foe);
+    let w_slot = slot_of(&f.world, f.hero, AbilityId::MYSTIC_SNAKE);
+    f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
+    f.step(30);
+    before - mana_of(&f.world, f.foe)
+}
+
+#[test]
+fn mystic_snake_mana_steal_is_cut_by_the_victims_mana_loss_reduction() {
+    let full = mana_tinker_loses_to_a_snake(false);
+    let reduced = mana_tinker_loses_to_a_snake(true);
+    assert!(full > 0, "the snake steals mana");
+    assert!(
+        reduced < full,
+        "a 10% mana loss reduction cuts the steal ({reduced} of {full})"
+    );
+}

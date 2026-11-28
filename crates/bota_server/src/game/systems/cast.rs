@@ -252,7 +252,10 @@ impl World {
         if !def.toggle {
             self.record_oblivion_cast(entity, ability.id);
         }
-        self.pay_for_ability(entity, at, ability.id, cost, cooldown, target);
+        let paid = self.pay_for_ability(entity, at, ability.id, cost, cooldown, target);
+        if ability.id == AbilityId::TWIN_GATE_WARP {
+            self.record_warp_payment(entity, paid);
+        }
         self.on_visible_cast(entity, ability.id, def);
         if !blocked {
             self.finish_successful_slot_cast(entity, ability.id, target);
@@ -357,7 +360,7 @@ impl World {
         }
         let cost = self.ability_mana_cost(caster, held.id, held.level);
         let cooldown = self.ability_cooldown(caster, held.id, held.level);
-        self.pay_for_ability(
+        _ = self.pay_for_ability(
             caster,
             at,
             held.id,
@@ -447,6 +450,7 @@ impl World {
         }
     }
 
+    /// Pays a cast's cost and runs what a cast sets off; answers the mana it actually paid.
     fn pay_for_ability(
         &mut self,
         entity: Entity,
@@ -455,7 +459,7 @@ impl World {
         cost: i32,
         cooldown: Option<u32>,
         target: Target,
-    ) {
+    ) -> Fixed {
         if ability != AbilityId::MISCHIEF {
             self.end_mischief(entity);
         }
@@ -479,11 +483,9 @@ impl World {
             self.on_ability_cast_marci(entity, ability);
         }
         let paid_in_blood = self.pay_blood_magic_cost(entity, cost);
+        let mut paid = Fixed::ZERO;
         if !paid_in_blood {
-            if let Some(mana) = self.mana.get_mut(entity) {
-                mana.mana = (mana.mana - Fixed::from_int(cost)).max(Fixed::ZERO);
-            }
-            self.consume_temp_mana(entity, cost);
+            paid = self.spend_mana(entity, Fixed::from_int(cost));
             if cost > 0 {
                 self.on_ability_mana_spent_glacial_guard(entity, cost);
                 self.on_mana_spent_nether_ward(entity, cost);
@@ -518,6 +520,7 @@ impl World {
         }
         self.on_ability_cast_rubick(entity, at, ability);
         self.tell_ability_triggered(entity, ability);
+        paid
     }
 
     /// What keeps an ability in a slot from going off at all right now,

@@ -1159,12 +1159,8 @@ impl World {
     }
 
     fn pay_item_pools(&mut self, entity: Entity, cost: i32, health_cost: i32) {
-        if cost > 0
-            && !self.pay_blood_magic_cost(entity, cost)
-            && let Some(pool) = self.mana.get_mut(entity)
-        {
-            pool.mana -= Fixed::from_int(cost);
-            self.consume_temp_mana(entity, cost);
+        if cost > 0 && !self.pay_blood_magic_cost(entity, cost) {
+            self.spend_mana(entity, Fixed::from_int(cost));
             self.on_mana_spent_nether_ward(entity, cost);
             self.on_mana_spent_largo(entity, cost);
         }

@@ -873,3 +873,43 @@ fn an_overlord_rank_at_its_cap_comes_back_at_its_cap_when_the_domination_ends() 
     );
     assert!(f.world.specialist.is_idle());
 }
+
+/// What is left of a unit's Soul Ring grant, if it wears one.
+fn soul_ring_grant_left(world: &World, unit: Entity) -> Option<i32> {
+    world.modifiers.get(unit)?.active().find_map(|held| {
+        match (held.kind, crate::game::checked_item_modifier(held.kind)) {
+            (ModifierKind::ItemBuff { amount, .. }, Some(template)) if template.temp_mana > 0 => {
+                Some(amount)
+            }
+            _ => None,
+        }
+    })
+}
+
+#[test]
+fn a_fractional_upkeep_spends_a_soul_ring_grant_at_its_true_rate() {
+    let mut world = World::new();
+    let hero = hero_at(&mut world, Vec2::from_ints(5000, 5000));
+    world.step();
+    let soul_ring = bota_core::item_by_key("item_soul_ring").expect("Soul Ring");
+    hand_item(&mut world, hero, soul_ring, 0);
+    let mut events = Vec::new();
+    assert!(world.use_item(hero, 0, Target::None, &mut events));
+    assert_eq!(soul_ring_grant_left(&world, hero), Some(170));
+
+    let third = Fixed::from_ratio(1, 3);
+    let before = world.mana.get(hero).expect("mana").mana;
+    for _ in 0..30 {
+        assert_eq!(world.spend_mana(hero, third), third);
+    }
+    assert_eq!(
+        (before - world.mana.get(hero).expect("mana").mana).to_int(),
+        9,
+        "thirty thirds of a mana, short of the last raw step"
+    );
+    assert_eq!(
+        soul_ring_grant_left(&world, hero),
+        Some(161),
+        "the grant shrinks by what was spent, not by nothing or a whole unit per payment"
+    );
+}
