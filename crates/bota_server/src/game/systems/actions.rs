@@ -526,9 +526,15 @@ impl World {
                 let Some(def) = self.item_def_in(entity, usize::from(slot.0)) else {
                     return 0;
                 };
+                if matches!(def.effect, bota_core::UseSpec::ForcePush(_))
+                    && let Some(on) = self.unit_aimed_at(target)
+                    && on != entity
+                {
+                    return self.reach_of(entity, self.item_range_at(entity, def, on));
+                }
                 // Aimed at another unit, a use that has something to do for an ally goes as far
                 // as the item reaches.
-                let at_an_ally = def.ally.is_some()
+                let at_an_ally = (def.ally.is_some() || def.ally_target)
                     && matches!(target, bota_proto::Target::Unit(id) if id != crate::game::wire_id(entity));
                 if at_an_ally
                     || (matches!(def.aim, Some(Aim::Unit | Aim::Tree | Aim::Point))
@@ -546,9 +552,12 @@ impl World {
     /// for: one aimed somewhere further off than the cast reaches.
     /// Unit-targeted casts include caster + target hull radii (`within_reach`).
     pub fn cast_out_of_reach(&self, entity: Entity) -> bool {
-        let Some(pending) = self.pending_cast(entity) else {
-            return false;
-        };
+        self.pending_cast(entity)
+            .is_some_and(|pending| self.out_of_reach_for(entity, pending))
+    }
+
+    /// Whether `pending`, cast by `entity`, is aimed further off than it reaches.
+    fn out_of_reach_for(&self, entity: Entity, pending: PendingCast) -> bool {
         let reach = self.cast_reach(entity, pending);
         if reach <= 0 {
             return false;
@@ -1629,6 +1638,16 @@ impl World {
         else {
             return;
         };
+        // An immediate item aimed at another unit out of its reach (a Bottle at a distant ally)
+        // walks in like any other use, and goes off once it reaches.
+        if let PendingCast::Item { target, .. } = immediate
+            && self.unit_aimed_at(target).is_some_and(|on| on != entity)
+            && self.out_of_reach_for(entity, immediate)
+        {
+            self.cancel_action(entity);
+            self.order_cast(entity, immediate);
+            return;
+        }
         let ignores_stun = match immediate {
             PendingCast::Ability { slot, .. } => self
                 .abilities

@@ -1539,3 +1539,99 @@ fn crozier_recast_phase_and_expiry_boundary_behavior() {
     let ((c1, _), (h1, act1)) = (expiry_trial(false, true), expiry_trial(true, true));
     assert!(!act1 && h1 == c1);
 }
+
+/// Two allied Shadow Fiends far from either fountain, the second hurt and drained.
+fn allies_apart(apart: i32) -> (World, Entity, Entity) {
+    use super::runes::{hero, place, rune_match};
+    let mut world = rune_match(&[Team::Radiant, Team::Radiant, Team::Dire]);
+    let (one, ally) = (hero(&world, 0), hero(&world, 1));
+    place(&mut world, one, Vec2::from_ints(7000, 9000));
+    place(&mut world, ally, Vec2::from_ints(7000 + apart, 9000));
+    super::support::run(&mut world, 3);
+    world.health.get_mut(ally).expect("hp").hp = Fixed::from_int(10);
+    world.mana.get_mut(ally).expect("mana").mana = Fixed::ZERO;
+    (world, one, ally)
+}
+
+fn use_first_slot_on(world: &mut World, on: Entity) {
+    super::support::advance_validated(
+        world,
+        None,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Unit(wire_id(on)),
+        },
+    );
+}
+
+/// A lotus aimed at an ally edge to edge within its 400 reach, its centre farther, is eaten:
+/// the walk-in measured hulls and the eating once measured centres, so it stood and refused.
+#[test]
+fn a_great_lotus_reaches_an_ally_whose_hull_is_within_400() {
+    let (mut world, one, ally) = allies_apart(430);
+    assert!(
+        world.within_reach(one, ally, rules::units(400)),
+        "the ally's hull is within the lotus' 400"
+    );
+    world.inventory.get_mut(one).expect("a bag").slots[0] =
+        Some(super::support::fresh_stack(ItemId::GREAT_HEALING_LOTUS, 1));
+    use_first_slot_on(&mut world, ally);
+    super::support::run(&mut world, 2);
+    let hp = world.health.get(ally).expect("hp").hp.to_int();
+    assert!(hp >= 400, "the ally ate the lotus: {hp} health");
+    assert!(
+        world.inventory.get(one).expect("a bag").slots[0].is_none(),
+        "the lotus' one charge is spent"
+    );
+}
+
+fn drinks_bottle(world: &World, on: Entity) -> bool {
+    super::support::carries(
+        world,
+        on,
+        bota_core::ModifierKind::BottleRegeneration {
+            hp_per_tick: 0,
+            mana_per_tick: 0,
+        },
+    )
+}
+
+/// A Bottle aimed at an ally out of its 350 reach walks in and is drunk; it once went off on
+/// the spot and was refused.
+#[test]
+fn a_bottle_aimed_at_a_distant_ally_walks_in_and_is_drunk() {
+    let (mut world, one, ally) = allies_apart(600);
+    super::support::hand_item(&mut world, one, ItemId::BOTTLE, 3);
+    use_first_slot_on(&mut world, ally);
+    let mut drunk = false;
+    for _ in 0..90 {
+        super::support::run(&mut world, 1);
+        if drinks_bottle(&world, ally) {
+            drunk = true;
+            break;
+        }
+    }
+    assert!(drunk, "the ally drinks after the walk-in");
+    assert_eq!(
+        super::support::slot_of(&world, one, 0)
+            .expect("the bottle stays")
+            .charges,
+        2,
+        "one charge spent"
+    );
+}
+
+/// The Bottle's 350 is measured edge to edge, as every walk-in is.
+#[test]
+fn a_bottle_reaches_an_ally_whose_hull_is_within_350() {
+    let (mut world, one, ally) = allies_apart(380);
+    assert!(world.within_reach(one, ally, rules::units(350)));
+    super::support::hand_item(&mut world, one, ItemId::BOTTLE, 3);
+    use_first_slot_on(&mut world, ally);
+    super::support::run(&mut world, 1);
+    assert!(
+        drinks_bottle(&world, ally),
+        "drunk from 380 centre to centre"
+    );
+    assert_eq!(world.pos(one), Some(Vec2::from_ints(7000, 9000)), "no walk");
+}

@@ -236,6 +236,72 @@ fn hurricane_pike_ally_pushes_and_enemy_pushes_both_apart_with_unlimited_range()
     );
 }
 
+fn use_order_on(world: &mut World, seat: u8, on: Entity) {
+    super::hero_harness::order_for(
+        world,
+        seat,
+        bota_proto::Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Unit(wire_id(on)),
+        },
+    );
+}
+
+/// Hurricane Pike reaches an enemy by its 425 enemy range, short of its 650 ally range. The
+/// walk-in once stopped at 650, where the effect then refused the cast.
+#[test]
+fn hurricane_pike_ordered_on_an_enemy_walks_into_its_enemy_range_and_lands() {
+    let (mut world, ranged, foe) = two_heroes(HeroId::SHADOW_FIEND, Team::Dire, HeroId::PUDGE, 550);
+    hand_item(&mut world, ranged, ItemId::HURRICANE_PIKE, 0);
+    give_mana(&mut world, ranged, 500);
+    world.all_vision = true;
+    world.settle();
+
+    use_order_on(&mut world, 0, foe);
+    let mut landed = false;
+    for _ in 0..60 {
+        step_ticks(&mut world, 1);
+        if world.has_pike_unlimited_range(ranged, foe) {
+            landed = true;
+            break;
+        }
+    }
+    assert!(
+        landed,
+        "Pike walked in and landed on the enemy (caster at {:?}, foe at {:?})",
+        world.pos(ranged),
+        world.pos(foe)
+    );
+}
+
+/// Force Staff reaches an enemy by its 850 enemy range, past its 550 ally range. The walk-in
+/// once closed to 550 before pushing.
+#[test]
+fn force_staff_ordered_on_an_enemy_within_its_enemy_range_casts_without_walking() {
+    let (mut world, hero, foe) = two_heroes(HeroId::LION, Team::Dire, HeroId::PUDGE, 800);
+    hand_item(&mut world, hero, ItemId::FORCE_STAFF, 0);
+    give_mana(&mut world, hero, 500);
+    world.all_vision = true;
+    world.settle();
+    let start = world.pos(hero).expect("caster pos");
+    let foe_start = world.pos(foe).expect("foe pos");
+
+    use_order_on(&mut world, 0, foe);
+    step_ticks(&mut world, 30);
+    // Closing to the 550 ally range would have walked some 200.
+    let walked = start.distance_squared(world.pos(hero).expect("caster pos"));
+    assert!(
+        walked < Vec2::from_ints(100, 0).distance_squared(Vec2::ZERO),
+        "caster cast from 800 without closing in, ended at {:?}",
+        world.pos(hero)
+    );
+    assert_ne!(
+        world.pos(foe).expect("foe pos"),
+        foe_start,
+        "Force Staff pushed the enemy from 800"
+    );
+}
+
 #[test]
 fn harpoon_pulls_caster_and_enemy_together_and_procs_echo_double_strike() {
     let (mut world, melee, foe) = two_heroes(HeroId::SVEN, Team::Dire, HeroId::LION, 600);

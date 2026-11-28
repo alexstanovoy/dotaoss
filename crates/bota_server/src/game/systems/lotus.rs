@@ -219,10 +219,8 @@ impl World {
         if !self.is_hero(on) || !self.alive(on) || self.team.get(on) != self.team.get(user) {
             return false;
         }
-        let (Some(from), Some(at)) = (self.pos(user), self.pos(on)) else {
-            return false;
-        };
-        if !from.within(at, bota_core::rules::units(reach)) {
+        // Edge to edge, as the walk-in measured it.
+        if user != on && !self.within_reach(user, on, bota_core::rules::units(reach)) {
             return false;
         }
         let (hp, mana) = self.refill_pools(user, on, restore.0, restore.1);

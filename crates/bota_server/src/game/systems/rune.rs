@@ -525,10 +525,9 @@ impl World {
         if !self.is_hero(on) || !self.alive(on) || self.team.get(on) != self.team.get(user) {
             return false;
         }
-        let (Some(from), Some(at)) = (self.pos(user), self.pos(on)) else {
-            return false;
-        };
-        if !from.within(at, bota_core::rules::units(drink.range)) {
+        // Edge to edge and lengthened by what the user carries, as the walk-in measured it.
+        let reach = bota_core::rules::units(self.reach_of(user, drink.range));
+        if user != on && !self.within_reach(user, on, reach) {
             return false;
         }
         let per_tick = |total: i32| total * 100 / drink.ticks.max(1) as i32;

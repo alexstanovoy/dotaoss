@@ -457,15 +457,11 @@ impl World {
             return false;
         }
         let effective_reach = match kind {
-            ForceKind::Force { enemy_range, .. } | ForceKind::Pike { enemy_range, .. } if enemy => {
-                self.reach_of(user, enemy_range)
-            }
-            ForceKind::Harpoon { .. } => {
-                if !enemy {
-                    return false;
-                }
-                reach
-            }
+            ForceKind::Harpoon { .. } if !enemy => return false,
+            ForceKind::Force { .. } | ForceKind::Pike { .. } if enemy => item_def(item)
+                .map_or(reach, |def| {
+                    self.reach_of(user, self.item_range_at(user, def, on))
+                }),
             _ => reach,
         };
         if !self.item_wave_c.reflecting && !self.item_in_reach(user, on, effective_reach) {
