@@ -1812,10 +1812,20 @@ impl World {
         self.recycle_entity_snapshot(entities);
 
         for (source, inflictor, target, dmg, amp_bp) in dot_hits.into_iter().chain(drop_hits) {
-            if let Some(Inflictor::Item(item)) = inflictor
-                && let Some(caster) = source
-            {
-                self.push_item_magic_hit(caster, item, target, dmg, amp_bp);
+            match (inflictor, source) {
+                (Some(Inflictor::Item(item)), Some(caster)) => {
+                    self.push_item_magic_hit(caster, item, target, dmg, amp_bp);
+                }
+                // A spell's landing, as Storm Brewling's Cyclone: amplified as it was cast.
+                (Some(Inflictor::Ability(_)), _) => self.hits.push_back(crate::game::Hit::spell(
+                    source,
+                    inflictor,
+                    target,
+                    dmg,
+                    bota_proto::DamageKind::Magical,
+                    amp_bp,
+                )),
+                _ => {}
             }
         }
     }

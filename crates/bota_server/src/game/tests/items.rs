@@ -1094,3 +1094,41 @@ fn a_mage_slayer_cut_on_the_orchid_user_weakens_its_end_burst() {
         "the cut user's burst is weaker ({cut} of {full})"
     );
 }
+
+#[test]
+fn a_storm_brewling_cyclone_deals_its_landing_damage_as_its_target_touches_down() {
+    let mut f = super::hero_harness::HeroTestFixture::new(HeroId::BREWMASTER, 400);
+    let cyclone = Some(Inflictor::Ability(bota_proto::AbilityId::STORM_CYCLONE));
+    let foe = f.foe;
+    assert!(
+        f.world
+            .cast_storm_cyclone(f.hero, 0, Target::Unit(wire_id(foe)))
+    );
+    assert!(f.has_effect(foe, EffectId::STORM_CYCLONE));
+    let mut landed = None;
+    for _ in 0..rules::TICKS_PER_SECOND * 6 {
+        let events = f.world.step();
+        landed = landed.or_else(|| {
+            events.iter().find_map(|event| match event.kind() {
+                EventKind::Damaged {
+                    target,
+                    inflictor,
+                    amount,
+                    ..
+                } if target == wire_id(foe) && inflictor == cyclone => Some(amount),
+                _ => None,
+            })
+        });
+        if landed.is_some() {
+            assert!(
+                !f.has_effect(foe, EffectId::STORM_CYCLONE),
+                "the damage lands as the lift ends"
+            );
+            break;
+        }
+    }
+    assert!(
+        landed.is_some_and(|amount| amount > 0),
+        "the landing damage is dealt"
+    );
+}
