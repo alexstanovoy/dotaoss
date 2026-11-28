@@ -150,10 +150,6 @@ impl World {
         }
         let mut events = Vec::new();
         self.economy_events_due(&mut events);
-        // Seats whose craft consumed their offer in this tick. An order names its choice by index
-        // alone, so a second craft given for the same tick (a double click) would spend again on
-        // the offer that replaced the one its sender saw: it is refused before anything is spent.
-        let mut crafted: Vec<SlotId> = Vec::new();
         for (given, stamp) in cmds {
             if let Err(reason) = self.check_ability_stamp(given.order, stamp) {
                 self.refused.push(crate::game::RefusedOrder {
@@ -184,20 +180,7 @@ impl World {
                 });
                 continue;
             }
-            let crafting = matches!(cmd.order, Order::CraftNeutral { .. });
-            if crafting && crafted.contains(&cmd.slot) {
-                self.refused.push(crate::game::RefusedOrder {
-                    slot: given.slot,
-                    seq: cmd.seq,
-                    reason: RejectReason::NotReady,
-                });
-                continue;
-            }
-            let progress = crafting.then(|| self.craft_progress(cmd.slot)).flatten();
             self.take_order(given.slot, cmd, &mut events, from_view);
-            if progress.is_some() && self.craft_progress(cmd.slot) != progress {
-                crafted.push(cmd.slot);
-            }
             if inventory_transaction(cmd.order) {
                 // Stat-dependent uses and casts must see this transaction too,
                 // including pools rescaled by a changed attribute bonus.
@@ -1160,15 +1143,6 @@ impl World {
         }
         self.driven_by(self.acting_seat(slot, named, order), named)
             .map(wire_id)
-    }
-
-    /// How far a seat's crafting has gone: what each craft that consumes an offer moves.
-    fn craft_progress(&self, slot: SlotId) -> Option<(u8, u16)> {
-        let at = self.seats.iter().position(|seat| seat.slot == slot)?;
-        self.neutral_crafting
-            .seats
-            .get(at)
-            .map(|crafting| (crafting.crafted_tier, crafting.recrafts))
     }
 
     /// Whether a seat may buy an item: one that exists, with gold enough

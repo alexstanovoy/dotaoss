@@ -35,6 +35,28 @@ pub(super) struct CampKillCredit {
 }
 
 impl World {
+    /// An index selected from the view at or before a craft belongs to the consumed offer.
+    pub(in crate::game) fn check_craft_view(
+        &self,
+        cmd: crate::game::Command,
+        seen: u32,
+    ) -> Result<(), RejectReason> {
+        if !matches!(cmd.order, bota_proto::Order::CraftNeutral { .. }) {
+            return Ok(());
+        }
+        let slot = self.acting_seat(cmd.slot, cmd.unit, &cmd.order);
+        let consumed = self
+            .seats
+            .iter()
+            .position(|seat| seat.slot == slot)
+            .and_then(|index| self.neutral_crafting.seats.get(index))
+            .and_then(|crafting| crafting.crafted_at);
+        if consumed.is_some_and(|tick| seen <= tick) {
+            return Err(RejectReason::NotReady);
+        }
+        Ok(())
+    }
+
     /// Initializes neutral crafting state for a match according to its knob.
     pub(crate) fn init_neutral_crafting(&mut self, enabled: bool) {
         if !enabled {
@@ -286,7 +308,7 @@ impl World {
             .unwrap_or_default();
         // The offer this order was chosen from was consumed earlier on this very tick.
         if nc.crafted_at == Some(self.tick) {
-            return Err(RejectReason::InvalidNeutralChoice);
+            return Err(RejectReason::NotReady);
         }
         let seconds = neutral_game_seconds(self.clock(), self.schedule());
         let (art_count, ench_count) = nc

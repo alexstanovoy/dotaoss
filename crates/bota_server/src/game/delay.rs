@@ -95,6 +95,7 @@ struct HeldOrder {
     key: Option<EntityId>,
     cmd: Command,
     ability: Option<AbilityOrderStamp>,
+    admitted_at: u32,
     /// The tick of the view it was given on, as its sender said.
     seen: Option<u32>,
     connection: Option<bota_proto::PlayerId>,
@@ -187,6 +188,7 @@ impl DelayLine {
         if seen.is_some_and(|seen| seen > world.tick) {
             return Err(RejectReason::NotReady);
         }
+        world.check_craft_view(cmd, seen.unwrap_or(world.tick))?;
         let ability = world.stamp_ability_order(cmd, seen)?;
         cmd.order =
             world.resolve_order_slots(cmd.slot, cmd.unit, bota_core::order_on_map(cmd.order))?;
@@ -222,6 +224,7 @@ impl DelayLine {
             key,
             cmd,
             ability,
+            admitted_at: world.tick,
             seen,
             connection,
         });
@@ -287,6 +290,9 @@ impl DelayLine {
                 });
                 let valid = world
                     .check_ability_stamp(cmd.order, held.ability)
+                    .and_then(|()| {
+                        world.check_craft_view(cmd, held.seen.unwrap_or(held.admitted_at))
+                    })
                     .and_then(|()| {
                         world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue, true)
                     });

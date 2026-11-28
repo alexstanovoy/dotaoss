@@ -1202,3 +1202,47 @@ fn a_second_craft_in_the_tick_that_consumed_the_offer_is_refused_before_spending
         );
     }
 }
+
+#[test]
+fn a_craft_from_a_view_before_the_last_craft_cannot_spend_the_next_offer() {
+    let mut local = parity_match(HeroId::LION);
+    let setup = [
+        seat_order(
+            &local,
+            10,
+            Order::Cheat {
+                cheat: Cheat::SetGameTime { seconds: 900 },
+            },
+        ),
+        seat_order(
+            &local,
+            11,
+            Order::Cheat {
+                cheat: Cheat::Madstone { amount: 16 },
+            },
+        ),
+    ];
+    local.step(&[&setup, &[], &[]]).expect("setup");
+    let craft = Order::CraftNeutral {
+        artifact: 0,
+        enchantment: 0,
+    };
+    let first = seat_order(&local, 12, craft);
+    let stale = seat_order(&local, 13, craft);
+    local.step(&[&[first], &[], &[]]).expect("first craft");
+    let after_first = local.world().neutral_crafting.seats[0];
+    assert_eq!(local.world().validate_order(SEAT, None, &craft), Ok(()));
+    let streams = local.step(&[&[stale], &[], &[]]).expect("stale craft");
+    assert!(streams[0].iter().any(|msg| matches!(
+        msg,
+        ServerMsg::OrderRejected {
+            seq: 13,
+            reason: bota_proto::RejectReason::NotReady,
+            ..
+        }
+    )));
+    assert_eq!(
+        local.world().neutral_crafting.seats[0].madstone,
+        after_first.madstone
+    );
+}
