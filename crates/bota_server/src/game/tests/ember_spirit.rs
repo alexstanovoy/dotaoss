@@ -303,6 +303,64 @@ fn sleight_of_fist_skips_a_victim_that_turns_invisible_mid_sleight() {
     assert_eq!(f.hp(fading), fading_hp);
 }
 
+/// Ember dashing east to a remnant 900 units away, the foe moved `foe_at` off his start.
+fn ember_mid_dash(foe_at: (i32, i32)) -> HeroTestFixture {
+    let mut f = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 900);
+    set_ember_skills(&mut f, 18, 0, 0, 0, 3);
+    let remnant = f.pos(f.foe);
+    f.cast(0, 5, Target::Pos(remnant));
+    f.step(25);
+    assert_eq!(f.world.ember_spirit.remnants.len(), 1);
+    f.world.transform.get_mut(f.foe).unwrap().pos = f.mid + Vec2::from_ints(foe_at.0, foe_at.1);
+    f.world.settle();
+    f.cast(0, 3, Target::Pos(remnant));
+    for _ in 0..10 {
+        if f.world.is_fire_remnant_dashing(f.hero) {
+            return f;
+        }
+        f.step(1);
+    }
+    panic!("Activate Fire Remnant never began its dash");
+}
+
+#[test]
+fn a_move_order_mid_dash_adds_no_walking_to_activate_fire_remnant() {
+    let mut f = ember_mid_dash((-900, 0));
+    let line = f.pos(f.hero).y;
+    let north = f.pos(f.hero) + Vec2::from_ints(0, 2000);
+    f.order(
+        0,
+        bota_proto::Order::Move {
+            target: Target::Pos(north),
+        },
+    );
+    while f.world.is_fire_remnant_dashing(f.hero) {
+        assert_eq!(f.pos(f.hero).y, line, "Ember walked during the dash");
+        f.step(1);
+    }
+}
+
+#[test]
+fn ember_starts_no_attack_mid_dash() {
+    let mut f = ember_mid_dash((450, 60));
+    f.order(
+        0,
+        bota_proto::Order::Attack {
+            target: Target::Unit(crate::game::wire_id(f.foe)),
+        },
+    );
+    while f.world.is_fire_remnant_dashing(f.hero) {
+        assert!(
+            !matches!(
+                f.world.action.get(f.hero).map(|action| action.state),
+                Some(crate::game::ActionState::Attack { .. })
+            ),
+            "Ember swung during the dash"
+        );
+        f.step(1);
+    }
+}
+
 #[test]
 fn flame_guard_magical_barrier_burn_and_talents() {
     let mut f = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 250);

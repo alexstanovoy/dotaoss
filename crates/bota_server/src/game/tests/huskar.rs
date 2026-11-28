@@ -526,3 +526,92 @@ fn life_break_dispel_leap_bkb_pierce_scepter_taunt_talents_and_teardown() {
     assert!(f.world.huskar.burning_spears.is_empty());
     assert!(f.world.huskar.shard_cleanses.is_empty());
 }
+
+/// Huskar mid-leap toward a foe `offset` units east, every other ability unlearned.
+fn huskar_mid_leap(offset: i32) -> HeroTestFixture {
+    let mut f = huskar_arena(offset);
+    set_huskar_skills(&mut f, 18, 0, 0, 0, 3);
+    f.world.fill_pools(f.hero);
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::LIFE_BREAK);
+    f.cast(0, r_slot, Target::Unit(wire_id(f.foe)));
+    for _ in 0..30 {
+        if leaping(&f) {
+            return f;
+        }
+        f.step(1);
+    }
+    panic!("Life Break never began its leap");
+}
+
+fn leaping(f: &HeroTestFixture) -> bool {
+    f.world.huskar.leaps.iter().any(|leap| leap.caster == f.hero)
+}
+
+fn stun(f: &mut HeroTestFixture, pierces_immunity: bool) {
+    let mut stun = Modifier::new(ModifierKind::Stunned, Some(f.foe), None, Some(60));
+    stun.pierces_immunity = pierces_immunity;
+    f.world.put_modifier(f.hero, stun);
+    f.world.refresh_stats();
+}
+
+/// A disable that pierces Life Break's debuff immunity holds Huskar where he is: the leap ends
+/// and its blow never lands.
+#[test]
+fn life_break_leap_ends_when_an_immunity_piercing_stun_lands_mid_leap() {
+    let mut f = huskar_mid_leap(540);
+    stun(&mut f, true);
+    assert!(f.world.held(f.hero));
+    f.step(40);
+    assert!(!leaping(&f));
+    assert!(!f.has_effect(f.hero, EffectId::HUSKAR_LIFE_BREAK_CHARGE));
+    assert!(!f.has_effect(f.foe, EffectId::HUSKAR_LIFE_BREAK_SLOW));
+}
+
+#[test]
+fn life_break_leap_carries_on_through_a_stun_its_immunity_blocks() {
+    let mut f = huskar_mid_leap(540);
+    stun(&mut f, false);
+    assert!(!f.world.held(f.hero));
+    f.step(40);
+    assert!(f.has_effect(f.foe, EffectId::HUSKAR_LIFE_BREAK_SLOW));
+}
+
+/// The leap owns Huskar's movement: an order to walk north must not add his move speed to it.
+#[test]
+fn a_move_order_mid_leap_adds_no_walking_to_life_break() {
+    let mut f = huskar_mid_leap(540);
+    let line = f.pos(f.hero).y;
+    let north = f.pos(f.hero) + Vec2::from_ints(0, 2000);
+    f.order(
+        0,
+        Order::Move {
+            target: Target::Pos(north),
+        },
+    );
+    while leaping(&f) {
+        assert_eq!(f.pos(f.hero).y, line, "Huskar walked during the leap");
+        f.step(1);
+    }
+    assert!(f.has_effect(f.foe, EffectId::HUSKAR_LIFE_BREAK_SLOW));
+}
+
+#[test]
+fn huskar_starts_no_attack_mid_leap() {
+    let mut f = huskar_mid_leap(540);
+    f.order(
+        0,
+        Order::Attack {
+            target: Target::Unit(wire_id(f.foe)),
+        },
+    );
+    while leaping(&f) {
+        assert!(
+            !matches!(
+                f.world.action.get(f.hero).map(|action| action.state),
+                Some(crate::game::ActionState::Attack { .. })
+            ),
+            "Huskar swung during the leap"
+        );
+        f.step(1);
+    }
+}

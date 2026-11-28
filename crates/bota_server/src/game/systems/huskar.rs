@@ -536,7 +536,10 @@ impl World {
         let break_r = rules::units(LIFE_BREAK_BREAK_DISTANCE);
         let impact_r = rules::units(LIFE_BREAK_IMPACT_DISTANCE);
         for mut leap in leaps {
-            if leap.remaining_ticks == 0 || !self.alive(leap.caster) {
+            if leap.remaining_ticks == 0
+                || !self.alive(leap.caster)
+                || self.life_break_interrupted(leap.caster)
+            {
                 self.end_life_break_charge(leap.caster);
                 continue;
             }
@@ -572,6 +575,20 @@ impl World {
             }
         }
         self.huskar.leaps = kept;
+    }
+
+    /// Whether Huskar is leaping at a Life Break target: the leap owns his movement and swings.
+    pub(crate) fn is_life_breaking(&self, caster: Entity) -> bool {
+        self.huskar.leaps.iter().any(|leap| leap.caster == caster)
+    }
+
+    /// A disable that reaches past the leap's debuff immunity stops the motion, as any Dota
+    /// motion controller is stopped: a stun, a hex, a cyclone or leaving the world.
+    fn life_break_interrupted(&self, caster: Entity) -> bool {
+        self.held(caster)
+            || self.hexed(caster)
+            || self.is_cycloned(caster)
+            || self.is_out_of_world(caster)
     }
 
     fn end_life_break_charge(&mut self, caster: Entity) {

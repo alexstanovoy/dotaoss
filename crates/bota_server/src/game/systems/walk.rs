@@ -366,6 +366,8 @@ impl World {
             || self.is_infesting(entity)
             || self.is_skewering(entity)
             || self.is_ball_lightning_active(entity)
+            || self.is_life_breaking(entity)
+            || self.is_fire_remnant_dashing(entity)
             || self.blocks_normal_walk_dawnbreaker(entity)
             || self.is_onslaught_active(entity)
             || self.is_cart_passenger(entity)

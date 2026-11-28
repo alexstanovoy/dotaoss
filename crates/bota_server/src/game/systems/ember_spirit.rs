@@ -155,6 +155,11 @@ impl World {
             .any(|s| s.caster == caster)
     }
 
+    /// Whether Ember is dashing through his Fire Remnants: the dash owns his movement and swings.
+    pub(crate) fn is_fire_remnant_dashing(&self, caster: Entity) -> bool {
+        self.ember_spirit.dashes.iter().any(|d| d.caster == caster)
+    }
+
     pub(crate) fn cast_sleight_of_fist(
         &mut self,
         caster: Entity,

@@ -1206,7 +1206,7 @@ impl World {
                         && !self.unleash_recovering(entity)
                         && !held
                         && !self.disarmed(entity)
-                        && !self.is_sleight_of_fisting(entity)
+                        && !self.dash_bars_swings(entity)
                         && stats.damage > 0
                         && let Some(on) = attack_target
                         && self.may_swing(entity, on, stats)
@@ -2939,6 +2939,15 @@ impl World {
 
     /// Whether a swing may begin: the target is standing, seen, in reach, and
     /// looked at by an attacker that turns.
+    /// The dashes that carry a hero along their own path: no swing starts until they end,
+    /// though casts and items still may.
+    fn dash_bars_swings(&self, entity: Entity) -> bool {
+        self.is_sleight_of_fisting(entity)
+            || self.is_ball_lightning_active(entity)
+            || self.is_life_breaking(entity)
+            || self.is_fire_remnant_dashing(entity)
+    }
+
     pub(super) fn may_swing(&self, attacker: Entity, on: Entity, stats: &Stats) -> bool {
         if !self.worth_swinging_at(attacker, on, self.swing_range(attacker, on, stats)) {
             return false;
