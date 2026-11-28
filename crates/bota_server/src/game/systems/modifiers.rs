@@ -1752,12 +1752,7 @@ impl World {
             let burst = (i64::from(amount) * i64::from(template.damage_burn_end_pct) / 100)
                 .clamp(0, i64::from(i32::MAX)) as i32;
             if burst > 0 {
-                let amp_bp = modifier
-                    .source
-                    .and_then(|s| self.stats.get(s))
-                    .map_or(rules::NOMINAL_BP, |st| {
-                        st.magic_amp_bp.saturating_add(st.spell_amp_bp())
-                    });
+                let amp_bp = self.outgoing_spell_amp_bp(modifier.source, DamageKind::Magical);
                 self.push_hit_with_amp(
                     modifier.source,
                     entity,

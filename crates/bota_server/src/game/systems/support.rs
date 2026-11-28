@@ -456,14 +456,7 @@ impl World {
                 (i64::from(caster_attributes) * i64::from(dmg.caster_attributes_pct) / 100) as i32;
             let total = dmg.base.saturating_add(stat_bonus).max(0);
             if total > 0 {
-                let amp_bp = self.stats.get(user).map_or(rules::NOMINAL_BP, |st| {
-                    let base = match dmg.kind {
-                        bota_proto::DamageKind::Physical => st.physical_amp_bp,
-                        bota_proto::DamageKind::Magical => st.magic_amp_bp,
-                        bota_proto::DamageKind::Pure => st.pure_amp_bp,
-                    };
-                    base.saturating_add(st.spell_amp_bp())
-                });
+                let amp_bp = self.outgoing_spell_amp_bp(Some(user), dmg.kind);
                 self.hits.push_back(crate::game::Hit::spell(
                     Some(user),
                     Some(Inflictor::Item(item)),

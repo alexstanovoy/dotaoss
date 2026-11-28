@@ -1001,3 +1001,96 @@ fn a_lotus_orb_on_an_anti_mage_does_not_borrow_counterspells_reflected_debuff_du
         "a Counterspell reflection carries its talent's debuff duration"
     );
 }
+
+/// Puts a Mage Slayer's spell amplification cut from `by` on `unit`, for ten seconds.
+fn mage_slayer_cut(world: &mut World, unit: Entity, by: Entity) {
+    world.put_modifier(
+        unit,
+        crate::game::Modifier::new(
+            ModifierKind::Laid {
+                item: ItemId::MAGE_SLAYER,
+                since: world.tick,
+                potency: bota_core::ItemPotency::FULL,
+            },
+            Some(by),
+            Some(Inflictor::Item(ItemId::MAGE_SLAYER)),
+            Some(300),
+        ),
+    );
+    world.refresh_stats();
+    assert!(world.stats.get(unit).expect("stats").spell_amp_debuff_bp > 0);
+}
+
+/// Damage a foe takes from `key` used on it by a Lion under a Mage Slayer's cut or not, over
+/// `ticks` after the use; `soul_burn` lays 400 pure damage for an Orchid's end burst to repeat.
+fn item_damage_from_lion(key: &str, cut: bool, soul_burn: bool, ticks: u32) -> i32 {
+    let mut f = super::hero_harness::HeroTestFixture::new(HeroId::LION, 400);
+    let item = super::hero_harness::give_item_key(&mut f.world, f.hero, 0, key);
+    super::hero_harness::full_mana(&mut f.world, f.hero);
+    let disarmed = ModifierKind::Control {
+        control: bota_core::Control::Disarm,
+        effect: EffectId::DISARMED,
+    };
+    put_on(&mut f.world, f.hero, disarmed, ticks + 30);
+    if cut {
+        mage_slayer_cut(&mut f.world, f.hero, f.foe);
+    }
+    let foe = f.foe;
+    f.use_item_on(0, 0, foe);
+    if soul_burn {
+        f.world.hits.push_back(crate::game::Hit::spell(
+            Some(f.hero),
+            None,
+            f.foe,
+            400,
+            DamageKind::Pure,
+            rules::NOMINAL_BP,
+        ));
+    }
+    let mut dealt = 0;
+    for tick in 0..ticks {
+        if cut && tick + 5 == ticks {
+            // Laid anew, as a Mage Slayer's next blow lays it, for the end of the use.
+            mage_slayer_cut(&mut f.world, f.hero, f.foe);
+        }
+        dealt += f
+            .world
+            .step()
+            .iter()
+            .filter_map(|event| match event.kind() {
+                EventKind::Damaged {
+                    target,
+                    inflictor,
+                    amount,
+                    ..
+                } if target == wire_id(foe) && inflictor == Some(Inflictor::Item(item)) => {
+                    Some(amount)
+                }
+                _ => None,
+            })
+            .sum::<i32>();
+    }
+    dealt
+}
+
+#[test]
+fn a_mage_slayer_cut_on_the_user_weakens_an_ethereal_blade_blast() {
+    let full = item_damage_from_lion("item_ethereal_blade", false, false, 45);
+    let cut = item_damage_from_lion("item_ethereal_blade", true, false, 45);
+    assert!(full > 0, "the blast lands");
+    assert!(
+        cut < full,
+        "the cut user's blast is weaker ({cut} of {full})"
+    );
+}
+
+#[test]
+fn a_mage_slayer_cut_on_the_orchid_user_weakens_its_end_burst() {
+    let full = item_damage_from_lion("item_orchid", false, true, 165);
+    let cut = item_damage_from_lion("item_orchid", true, true, 165);
+    assert!(full > 0, "the burst lands");
+    assert!(
+        cut < full,
+        "the cut user's burst is weaker ({cut} of {full})"
+    );
+}
