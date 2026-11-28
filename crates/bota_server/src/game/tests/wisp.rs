@@ -725,3 +725,54 @@ fn mutual_tether_with_tempest_double_does_not_loop_damage_waves() {
         "tethered Double follow-up attack must land once without looping"
     );
 }
+
+#[test]
+fn tether_relays_multiple_genuine_same_tick_attacks() {
+    let mut fx = HeroTestFixture::new(HeroId::WISP, 400);
+    fx.set_level_and_skills(fx.hero, 25, [4, 0, 0, 0, 0]);
+    assert!(fx.world.learn_talent(fx.hero, TalentSlot(6)));
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (150, 0));
+    fx.world.transform.get_mut(fx.foe).unwrap().pos = fx.pos(fx.hero) + Vec2::from_ints(250, 0);
+    fx.world.refresh_stats();
+    fx.world.refresh_sight();
+    assert!(fx.world.begin_ability(
+        fx.hero,
+        bota_proto::AbilitySlot(0),
+        Target::Unit(wire_id(ally))
+    ));
+    fx.step(3);
+    assert_eq!(fx.world.wisp_tether_ally(fx.hero), Some(ally));
+
+    let mut attack = crate::game::Hit::spell(
+        Some(ally),
+        None,
+        fx.foe,
+        80,
+        bota_proto::DamageKind::Physical,
+        rules::NOMINAL_BP,
+    );
+    attack.attack = true;
+    attack.spell = false;
+    fx.world.hits.push_back(attack);
+    fx.world.hits.push_back(attack);
+    let io_followups = fx
+        .world
+        .step()
+        .into_iter()
+        .filter(|event| {
+            matches!(
+                event.kind(),
+                bota_proto::EventKind::Damaged {
+                    source: Some(src),
+                    target,
+                    inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::WISP_TETHER)),
+                    ..
+                } if src == wire_id(fx.hero) && target == wire_id(fx.foe)
+            )
+        })
+        .count();
+    assert_eq!(
+        io_followups, 2,
+        "two genuine same-tick ally attacks must each trigger an Io Tether follow-up"
+    );
+}

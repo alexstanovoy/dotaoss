@@ -1136,3 +1136,39 @@ fn disperser_friendly_and_hostile_casts_skip_bystanders_and_buff_wearer() {
     assert!(has_effect(&world, foe_a, EffectId::DIFFUSAL_BLADE_SLOW));
     assert!(!has_effect(&world, foe_b, EffectId::DIFFUSAL_BLADE_SLOW));
 }
+
+#[test]
+fn disperser_enemy_cast_does_not_dispel_through_bkb_and_grants_wearer_slow_resist() {
+    let (mut world, wearer, foe) = disperser_against_a_buffed_foe();
+    world.put_modifier(
+        foe,
+        Modifier::new(ModifierKind::SpellImmunity, Some(foe), None, Some(180)),
+    );
+    world.settle();
+    use_item_slot_on(&mut world, 0, Target::Unit(wire_id(foe)));
+    run(&mut world, 2);
+    assert!(
+        has_effect(&world, foe, EffectId::RUNE_HASTE),
+        "Disperser must not dispel buffs through Debuff Immunity"
+    );
+    assert!(has_effect(
+        &world,
+        wearer,
+        EffectId::DISPERSER_MOVESPEED_BUFF
+    ));
+    assert_eq!(
+        world.stats.get(wearer).unwrap().slow_resist_bp,
+        4000,
+        "Disperser Suppress buff must grant wearer 40% slow resistance"
+    );
+    let without_slow = world.stats.get(wearer).unwrap().move_speed;
+    let slow = bota_core::StatDelta {
+        move_speed_pct: -50,
+        ..bota_core::StatDelta::ZERO
+    };
+    put_delta(&mut world, wearer, EffectId::SLOWED, slow);
+    world.settle();
+    let with_slow = world.stats.get(wearer).unwrap().move_speed;
+    // 40% slow resist turns -50% slow into -30% slow (still much faster than unresisted -50%).
+    assert!(with_slow > without_slow * Fixed::from_ratio(60, 100));
+}

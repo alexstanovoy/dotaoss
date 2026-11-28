@@ -522,7 +522,9 @@ impl World {
             self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
             let radius = self.lv_int(caster, &GREATER_LIGHTNING_STORM_V.radius, 0);
             for victim in self.enemy_area_targets(caster, pos, radius, false) {
-                self.dispel(victim, Dispel::Buffs, DispelPower::Basic);
+                if !self.blocks_instant_effect(victim, false) {
+                    self.dispel(victim, Dispel::Buffs, DispelPower::Basic);
+                }
                 self.apply_ability_mod(
                     victim,
                     Mk::StatMod {

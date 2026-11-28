@@ -523,6 +523,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
                         ModifierKind::SuppressBuff { .. },
                         Some(bota_proto::Inflictor::Item(item)),
                     ) => (item, "slow_resist"),
+                    (ModifierKind::SuppressBuff { .. }, _) => {
+                        (bota_proto::ItemId::DISPERSER, "slow_resist")
+                    }
                     _ => return None,
                 };
                 let pct = item_def(item).map_or(0, |d| d.value_int(key)).clamp(0, 99);

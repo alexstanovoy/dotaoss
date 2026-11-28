@@ -492,3 +492,40 @@ fn leshrac_teardown_cleans_all_state() {
         "ResetHero must clear all Leshrac runtime state"
     );
 }
+
+#[test]
+fn nihilism_aura_does_not_dispel_buffs_through_bkb() {
+    let mut f = leshrac_arena(200);
+    set_leshrac_skills(&mut f, 18, 4, 4, 4, 3);
+    grant_scepter(&mut f.world, f.hero);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(180)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::HASTENED,
+                dispel: bota_core::Dispel::Basic,
+                stackable: false,
+                delta: bota_core::StatDelta {
+                    move_speed_pct: 25,
+                    ..bota_core::StatDelta::ZERO
+                },
+                flags: bota_core::ModFlags::NONE,
+            },
+            Some(f.foe),
+            None,
+            Some(180),
+        ),
+    );
+    f.world.refresh_stats();
+    let nihilism = slot_of(&f.world, f.hero, AbilityId::GREATER_LIGHTNING_STORM);
+    f.cast(0, nihilism, Target::None);
+    f.step(5);
+    assert!(
+        f.has_effect(f.foe, EffectId::HASTENED),
+        "Leshrac Nihilism aura must not dispel buffs on a Debuff-Immune enemy"
+    );
+}

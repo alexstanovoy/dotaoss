@@ -673,15 +673,11 @@ impl World {
         }
         self.wisp.tether_attacking = true;
         for (caster, lvl_idx) in linked {
-            if !self.alive(caster)
-                || self.wears_illusion(caster)
-                || self.wave_tether_relays.contains(&(caster, target))
-            {
+            if !self.alive(caster) || self.wears_illusion(caster) {
                 continue;
             }
             let pct = self.lv_int(caster, &WISP_TETHER_V.tether_attack_damage_pct, lvl_idx);
             if pct > 0 {
-                self.wave_tether_relays.push((caster, target));
                 self.perform_instant_attack(InstantAttackSpec {
                     damage_scale_bp: (pct as u16).saturating_mul(100),
                     attack_ability: Some(AbilityId::WISP_TETHER),

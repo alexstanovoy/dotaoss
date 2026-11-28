@@ -502,3 +502,41 @@ fn walrus_punch_rejects_ethereal_target_and_respects_attack_cooldown() {
         "Walrus PUNCH! must not stun ethereal/attack-immune target"
     );
 }
+
+#[test]
+fn tag_team_aura_does_not_add_bonus_damage_through_bkb() {
+    let mut f = tusk_arena(150);
+    set_tusk_skills(&mut f, 12, 0, 0, 4, 0);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(180)),
+    );
+    f.world.refresh_stats();
+    let tag_slot = slot_of(&f.world, f.hero, AbilityId::TAG_TEAM);
+    f.cast(0, tag_slot, Target::None);
+    f.step(3);
+
+    super::hero_harness::push_attack_hit(&mut f.world, f.hero, f.foe, 100);
+    let mut tag_bonus_landed = false;
+    for _ in 0..3 {
+        for event in f.world.step() {
+            if let bota_proto::EventKind::Damaged {
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::TAG_TEAM)),
+                target,
+                ..
+            } = event.kind()
+                && target == wire_id(f.foe)
+            {
+                tag_bonus_landed = true;
+            }
+        }
+    }
+    assert!(
+        !tag_bonus_landed,
+        "Tag Team must not deal bonus physical damage against a Debuff-Immune enemy"
+    );
+    assert!(
+        !has_effect(&f.world, f.foe, EffectId::TUSK_TAG_TEAM_SLOW),
+        "Tag Team must not apply slow against a Debuff-Immune enemy"
+    );
+}

@@ -556,7 +556,11 @@ impl World {
         if let HitEffect::WalrusPunch { air_ticks } = fx {
             self.apply_walrus_punch_control(by, on, air_ticks);
         }
-        if !self.alive(on) || self.structure(on) || self.kind.get(on) == Some(&UnitKind::Ward) {
+        if !self.alive(on)
+            || self.structure(on)
+            || self.kind.get(on) == Some(&UnitKind::Ward)
+            || self.blocks_instant_effect(on, false)
+        {
             return;
         }
         let Some(atk_team) = self.team.get(by).copied() else {
@@ -942,6 +946,9 @@ impl World {
             if let Some(pos) = self.pos(aura.owner) {
                 let victims = self.enemy_area_targets(aura.owner, pos, aura.radius, false);
                 for v in victims {
+                    if self.blocks_instant_effect(v, false) {
+                        continue;
+                    }
                     self.apply_ability_mod(
                         v,
                         Mk::StatMod {

@@ -305,7 +305,7 @@ impl World {
     ) {
         let suppress = params.allow_ally;
         for foe in self.purge_area(user, on, params, |t| t != side, true) {
-            if suppress {
+            if suppress && !self.blocks_instant_effect(foe, false) {
                 self.dispel(foe, Dispel::Buffs, DispelPower::Basic);
             }
             self.put_stat_modifier(
