@@ -179,7 +179,7 @@ const MAX_LOBBY_DRAIN: usize = 4096;
 
 /// Minimum interval between consecutive `LobbyState` broadcasts in the lobby phase (at most 20/s),
 /// while the first change after an idle span flushes immediately with zero latency.
-const LOBBY_BROADCAST_INTERVAL: Duration = Duration::from_millis(50);
+pub(crate) const LOBBY_BROADCAST_INTERVAL: Duration = Duration::from_millis(50);
 
 /// How a match ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -301,13 +301,57 @@ pub fn run_ability_draft(
 #[derive(Default)]
 pub(crate) struct TestHooks {
     pub hello_deadline: Option<Duration>,
-    /// The lobby's clock (the time to start the match, the time to give up on nobody coming)
-    /// runs only once this is sent to: a test admits the connections it is about first.
-    pub start_gate: Option<Receiver<()>>,
+    /// The lobby's time: the time to start the match, to give up on nobody coming, to broadcast
+    /// the lobby again and of the picks. A [`Clock::manual`] one moves only when the test says.
+    pub clock: Clock,
     /// A peer let go is read on until this fires, not for [`Linger::SERVED`]'s span.
     pub linger: Option<crate::net::LingerSwitch>,
     /// The lobby reads no event while this is held: a test queues several before it hears any.
     pub hold: Option<std::sync::Arc<Hold>>,
+}
+
+/// Where the lobby's time comes from: the wall clock, or a test's that moves only when told.
+#[derive(Clone, Debug, Default)]
+pub(crate) enum Clock {
+    #[default]
+    Wall,
+    #[cfg(test)]
+    Manual(std::sync::Arc<std::sync::Mutex<Instant>>),
+}
+
+impl Clock {
+    fn now(&self) -> Instant {
+        match self {
+            Clock::Wall => Instant::now(),
+            #[cfg(test)]
+            Clock::Manual(now) => *now.lock().expect("the test clock"),
+        }
+    }
+
+    /// The longest a wait for an event may last: a manual clock moves without telling the lobby,
+    /// which therefore looks at it again soon.
+    fn poll(&self) -> Option<Duration> {
+        match self {
+            Clock::Wall => None,
+            #[cfg(test)]
+            Clock::Manual(_) => Some(Duration::from_millis(2)),
+        }
+    }
+
+    /// A clock standing still at the time it is made.
+    #[cfg(test)]
+    pub(crate) fn manual() -> Clock {
+        Clock::Manual(std::sync::Arc::new(std::sync::Mutex::new(Instant::now())))
+    }
+
+    /// Moves a manual clock on by `by`.
+    #[cfg(test)]
+    pub(crate) fn advance(&self, by: Duration) {
+        let Clock::Manual(now) = self else {
+            panic!("only a manual clock is moved by hand");
+        };
+        *now.lock().expect("the test clock") += by;
+    }
 }
 
 /// The lobby's hold ([`TestHooks::hold`]): the test sets `held`, and the lobby says it stopped
@@ -338,6 +382,10 @@ fn run_inner(
     #[cfg(test)] hooks: TestHooks,
 ) -> std::io::Result<MatchEnd> {
     check_opts(&opts).map_err(std::io::Error::other)?;
+    #[cfg(test)]
+    let clock = hooks.clock;
+    #[cfg(not(test))]
+    let clock = Clock::Wall;
     let secrets = draw_secrets(opts.seed, opts.match_id)?;
     let replay = ReplayWriter::open_with_profiles(
         opts.replay.as_deref(),
@@ -396,15 +444,14 @@ fn run_inner(
         roster,
         next_player: 1,
         told: participants::Told::default(),
-        started: Instant::now(),
+        started: clock.now(),
+        clock,
         outside,
         delayed,
         pick_clock: PickClock::Waiting,
         left: Vec::new(),
         world_tick: Arc::new(AtomicU32::new(0)),
         ability_draft,
-        #[cfg(test)]
-        start_gate: hooks.start_gate,
         #[cfg(test)]
         hold: hooks.hold,
         #[cfg(test)]
@@ -706,13 +753,12 @@ struct Server {
     /// The map and its trees, told to whoever joins before the match starts.
     scenery: ServerMsg,
     secrets: MatchSecrets,
+    /// When the lobby opened, by [`Server::clock`].
     started: Instant,
+    /// The lobby's time.
+    clock: Clock,
     /// What the service that runs the server asks of it: a time limit, a request to stop.
     outside: Outside,
-    /// Tests only: the lobby's clock (the time to start the match, the time to give up on
-    /// nobody coming) does not run until this is sent to.
-    #[cfg(test)]
-    start_gate: Option<Receiver<()>>,
     /// Tests only: the lobby reads no event while this is held.
     #[cfg(test)]
     hold: Option<std::sync::Arc<Hold>>,
@@ -865,7 +911,7 @@ impl Server {
         if !self.lobby_dirty {
             return;
         }
-        let now = Instant::now();
+        let now = self.clock.now();
         if self
             .last_lobby_flush
             .is_some_and(|last| now < last + LOBBY_BROADCAST_INTERVAL)
@@ -879,7 +925,7 @@ impl Server {
         if !std::mem::take(&mut self.lobby_dirty) {
             return;
         }
-        self.last_lobby_flush = Some(Instant::now());
+        self.last_lobby_flush = Some(self.clock.now());
         let msg = self.lobby_state_for(clock);
         for conn in self.conns.iter().filter(|c| self.greeted(c.id)) {
             conn.send_lobby(&msg);
@@ -901,7 +947,7 @@ impl Server {
         ServerMsg::LobbyState {
             slots: self.roster.lobby_slots(),
             same_heroes: self.opts.same_heroes,
-            pick: clock.phase(Instant::now()),
+            pick: clock.phase(self.clock.now()),
             heroes: self.allowed_heroes(),
             catalogue: self.shared_catalogue().prefix(),
         }
@@ -1532,10 +1578,7 @@ impl Server {
     /// set for it runs out. Abandoned when the time ran out with no seat held
     /// and such a match is to be abandoned; aborted when the service ends it.
     fn lobby_phase(&mut self) -> Lobby {
-        #[cfg(test)]
-        let mut gated = self.start_gate.take();
-        #[allow(unused_mut)] // the gate (tests) moves them
-        let (mut start_by, mut abandon_by) = self.lobby_deadlines(self.started);
+        let (start_by, mut abandon_by) = self.lobby_deadlines(self.started);
         loop {
             #[cfg(test)]
             if let Some(hold) = &self.hold {
@@ -1547,30 +1590,10 @@ impl Server {
                     continue;
                 }
             }
-            #[cfg(test)]
-            let polled = {
-                if gated.as_ref().is_some_and(|gate| gate.try_recv().is_ok()) {
-                    gated = None;
-                    (start_by, abandon_by) = self.lobby_deadlines(Instant::now());
-                }
-                // Held: no deadline of the lobby's own, only a look at the gate now and then.
-                gated
-                    .as_ref()
-                    .map(|_| {
-                        (start_by, abandon_by) = (None, None);
-                        Instant::now() + Duration::from_millis(5)
-                    })
-                    // A hold is looked at as often: no wait for an event outlasts it.
-                    .or_else(|| {
-                        self.hold
-                            .as_ref()
-                            .map(|_| Instant::now() + Duration::from_millis(5))
-                    })
-            };
             if let Some(reason) = self.outside_ends() {
                 return Lobby::Aborted(reason);
             }
-            if self.run_pick_clock(Instant::now()) {
+            if self.run_pick_clock(self.clock.now()) {
                 return self.close_lobby();
             }
             self.flush_lobby();
@@ -1580,19 +1603,9 @@ impl Server {
                 .chain(self.pick_clock.due())
                 .chain(self.next_lobby_flush_due())
                 .chain(self.outside_looks_again())
-                .chain({
-                    #[cfg(test)]
-                    {
-                        polled
-                    }
-                    #[cfg(not(test))]
-                    {
-                        None
-                    }
-                })
                 .min();
             let Some(event) = self.lobby_event(deadline) else {
-                let now = Instant::now();
+                let now = self.clock.now();
                 if abandon_by.is_some_and(|by| now >= by) {
                     if !self.roster.anyone_seated() {
                         eprintln!("bota_server: no seat was held when the lobby ran out of time");
@@ -1618,7 +1631,7 @@ impl Server {
             return Some(Lobby::Abandoned);
         }
         for _ in 0..MAX_LOBBY_DRAIN {
-            if self.run_pick_clock(Instant::now()) {
+            if self.run_pick_clock(self.clock.now()) {
                 return Some(self.close_lobby());
             }
             let Ok(next) = self.rx.try_recv() else {
@@ -1698,7 +1711,7 @@ impl Server {
     /// When the lobby has to look at what the service asks again, if it watches anything.
     fn outside_looks_again(&self) -> Option<Instant> {
         let after = self.outside.look_again_in(self.outside.elapsed())?;
-        Instant::now().checked_add(after)
+        self.clock.now().checked_add(after)
     }
 
     /// One message in the lobby.
@@ -1729,7 +1742,7 @@ impl Server {
                         id,
                         hero,
                         self.opts.same_heroes,
-                        clock.late_secs(Instant::now()),
+                        clock.late_secs(self.clock.now()),
                         clock.is_past_selection(),
                     )
                 {
@@ -1777,25 +1790,41 @@ impl Server {
     fn lobby_event(&mut self, deadline: Option<Instant>) -> Option<NetEvent> {
         loop {
             self.drop_strangers();
-            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            let now = self.clock.now();
+            if deadline.is_some_and(|deadline| now >= deadline) {
                 return None;
             }
-            let wake = deadline
+            // A stranger's deadline is the wall clock's, as its connection's opening is.
+            let wait = deadline
+                .map(|deadline| deadline.saturating_duration_since(now))
                 .into_iter()
-                .chain(self.next_stranger_deadline())
+                .chain(
+                    self.next_stranger_deadline()
+                        .map(|due| due.saturating_duration_since(Instant::now())),
+                )
+                .chain(self.poll())
                 .min();
-            let Some(wake) = wake else {
+            let Some(wait) = wait else {
                 return self.rx.recv().ok();
             };
-            match self
-                .rx
-                .recv_timeout(wake.saturating_duration_since(Instant::now()))
-            {
+            match self.rx.recv_timeout(wait) {
                 Ok(event) => return Some(event),
+                // What a test holds changed without an event: the lobby looks at it again.
+                Err(RecvTimeoutError::Timeout) if self.poll().is_some() => return None,
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return None,
             }
         }
+    }
+
+    /// The longest a wait for an event may last: what a test holds, a manual clock or the lobby's
+    /// hold, changes without an event, and the lobby looks at it again this soon.
+    fn poll(&self) -> Option<Duration> {
+        #[cfg(test)]
+        if self.hold.is_some() {
+            return Some(Duration::from_millis(2));
+        }
+        self.clock.poll()
     }
 
     /// Starts, advances and ends the clock before the match as the time

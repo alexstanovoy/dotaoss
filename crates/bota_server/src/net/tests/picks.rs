@@ -2,6 +2,7 @@
 //! ready with it.
 
 use super::*;
+use bota_core::Catalogue;
 use bota_proto::{MapId, SeatKey};
 
 use crate::lobby::ReservedSeat;
@@ -111,11 +112,11 @@ fn heroes_given(map: MapId, seed: u64, allowed: Vec<HeroId>) -> Vec<HeroId> {
     opts.start_after = Some(Duration::from_millis(300));
     opts.map = map;
     opts.heroes = Some(allowed);
-    let (addr, start) = start_gated_server(opts);
+    let (addr, clock) = start_clocked_server(opts);
     let mut referee = TestClient::connect(addr);
     referee.hello(Role::Referee, Some(SeatKey([9; 32])));
     referee.welcome();
-    start.send(()).expect("the server runs");
+    clock.advance(Duration::from_millis(300));
     referee
         .match_start()
         .picks
@@ -308,12 +309,20 @@ fn lobby_toggle_spam_burst_coalesces_without_overflowing_peer_outbox() {
     assert_eq!(bystander.welcome(), Some(SlotId(1)));
     let _ = first_seat_until(&mut bystander, |slot| !slot.name.is_empty());
 
-    // Send 1,500 alternating SetReady(true)/SetReady(false) frames in bursts of 32 (respecting
-    // MAX_QUEUED_MESSAGES_PER_PEER = 64 via Probe/Echo synchronization) while bystander does
-    // not read from its socket at all (> Outbox::QUEUE_LIMIT = 1024 total state changes).
+    // Send 1,500 alternating SetReady(true)/SetReady(false) frames in bursts of 32 while the
+    // bystander does not read from its socket at all (> Outbox::QUEUE_LIMIT = 1024 total state
+    // changes). A Probe is answered before the lobby reads what came ahead of it, so each burst
+    // ends with a catalogue change the attacker waits to see broadcast: the lobby has then read
+    // the whole burst, and no more than one is ever queued (MAX_QUEUED_MESSAGES_PER_PEER = 64).
+    let catalogues = [
+        Catalogue::first(Catalogue::FULL.items() - 1).expect("a smaller catalogue"),
+        Catalogue::FULL,
+    ];
     let mut sent = 0usize;
-    let mut probe_id = 1u32;
-    while sent < 1500 {
+    for burst in 0usize.. {
+        if sent == 1500 {
+            break;
+        }
         let batch = (1500 - sent).min(32);
         let mut payload = Vec::new();
         for i in 0..batch {
@@ -322,18 +331,17 @@ fn lobby_toggle_spam_burst_coalesces_without_overflowing_peer_outbox() {
                     .expect("encode SetReady"),
             );
         }
-        payload
-            .extend(encode_frame_to_vec(&ClientMsg::Probe { id: probe_id }).expect("encode Probe"));
+        let told = catalogues[burst % 2].prefix();
+        payload.extend(encode_frame_to_vec(&ClientMsg::Catalogue(told)).expect("encode Catalogue"));
         attacker
             .stream
             .write_all(&payload)
             .expect("send toggle batch");
-        let expected_id = probe_id;
         attacker.recv_until(|msg| {
-            matches!(msg, ServerMsg::Echo { id } if id == expected_id).then_some(())
+            matches!(msg, ServerMsg::LobbyState { catalogue, .. } if catalogue == told)
+                .then_some(())
         });
         sent += batch;
-        probe_id += 1;
     }
     attacker.send(&ClientMsg::PickHero {
         hero: HeroId::SHADOW_FIEND,
@@ -353,11 +361,14 @@ fn lobby_toggle_spam_burst_coalesces_without_overflowing_peer_outbox() {
     assert!(!seen.last().expect("final slot").ready);
 }
 
+/// Toggle spam is broadcast at most once a throttle interval, so a continuously reading seat is
+/// told a bounded number of lobby states however many toggles come in.
 #[test]
-fn paced_toggle_spam_against_continuously_reading_client_seat_is_throttled() {
+fn toggle_spam_is_broadcast_at_most_once_a_throttle_interval() {
+    use crate::game_loop::LOBBY_BROADCAST_INTERVAL;
     use bota_client_core::{Seat, Seated, SessionOptions};
 
-    let addr = start_server(realtime(42));
+    let (addr, clock) = start_clocked_server(realtime(42));
     let mut attacker = TestClient::connect(addr);
     attacker.hello(Role::Bot, None);
     assert_eq!(attacker.welcome(), Some(SlotId(0)));
@@ -397,40 +408,46 @@ fn paced_toggle_spam_against_continuously_reading_client_seat_is_throttled() {
         (lobby_count, final_slot0)
     });
 
-    let started = std::time::Instant::now();
-    // Attacker paces 400 alternating SetReady(true)/SetReady(false) toggles across ~400ms
-    // (20 batches of 20 toggles, syncing via Probe/Echo per batch so MAX_QUEUED_MESSAGES_PER_PEER = 64
-    // is never exceeded even under heavy CPU contention) while bystander continuously drains its socket.
-    for batch in 0usize..20 {
-        let mut payload = Vec::new();
-        for i in 0usize..20 {
-            let ready = (batch * 20 + i).is_multiple_of(2);
-            payload
-                .extend(encode_frame_to_vec(&ClientMsg::SetReady(ready)).expect("encode SetReady"));
-        }
-        let probe_id = (batch + 1) as u32;
-        payload
-            .extend(encode_frame_to_vec(&ClientMsg::Probe { id: probe_id }).expect("encode Probe"));
-        attacker
-            .stream
-            .write_all(&payload)
-            .expect("send toggle batch");
-        attacker.recv_until(|msg| {
-            matches!(msg, ServerMsg::Echo { id } if id == probe_id).then_some(())
-        });
-        std::thread::sleep(Duration::from_millis(20));
+    // 60 alternating SetReady toggles in one write, fewer than MAX_QUEUED_MESSAGES_PER_PEER, in
+    // one instant of the lobby's time. The lobby echoes a chat line at once, so hearing it back
+    // says the lobby read every toggle ahead of it.
+    let mut payload = Vec::new();
+    for i in 0usize..60 {
+        payload.extend(
+            encode_frame_to_vec(&ClientMsg::SetReady(i.is_multiple_of(2)))
+                .expect("encode SetReady"),
+        );
     }
+    payload.extend(encode_frame_to_vec(&say(Audience::All, "toggled")).expect("encode Say"));
+    attacker.stream.write_all(&payload).expect("send toggles");
+    heard_back(&mut attacker, "toggled");
+    // One interval later the toggles go out as one state, which the attacker is told too.
+    clock.advance(LOBBY_BROADCAST_INTERVAL);
+    attacker.recv_until(|msg| {
+        matches!(msg, ServerMsg::LobbyState { ref slots, .. } if slots[1].role.is_some())
+            .then_some(())
+    });
     attacker.send(&ClientMsg::PickHero {
         hero: HeroId::SHADOW_FIEND,
     });
+    attacker.send(&say(Audience::All, "picked"));
+    heard_back(&mut attacker, "picked");
+    clock.advance(LOBBY_BROADCAST_INTERVAL);
 
     let (lobby_count, final_slot0) = reader.join().expect("bystander reader thread");
-    let elapsed = started.elapsed();
-    let bound = ((elapsed.as_millis() / 50) as usize + 4).min(399);
     assert_eq!(final_slot0.hero, Some(HeroId::SHADOW_FIEND));
     assert!(!final_slot0.ready);
-    assert!(
-        lobby_count <= bound,
-        "50ms broadcast throttle must bound LobbyState count for a continuously reading Seat (<= {bound} in {elapsed:?} for 400 toggles), got {lobby_count}"
+    assert_eq!(
+        lobby_count, 2,
+        "one lobby state per throttle interval for 60 toggles and a pick"
     );
+}
+
+/// Waits until `client` hears its own all-chat line `text` back.
+fn heard_back(client: &mut TestClient, text: &str) {
+    client.recv_until(|msg| {
+        matches!(msg, ServerMsg::Heard(ref heard)
+            if matches!(&heard.line.body, Body::Text(said) if said == text))
+        .then_some(())
+    });
 }

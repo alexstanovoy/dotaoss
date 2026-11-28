@@ -588,7 +588,7 @@ fn a_referee_hears_the_lobby_and_the_end_but_no_ticks_of_a_match_nobody_joined()
     opts.map = MapId(2);
     // The lobby ends this long after the referee has been welcomed: the clock is held until then.
     opts.start_after = Some(Duration::from_millis(300));
-    let (addr, start) = start_gated_server(opts);
+    let (addr, clock) = start_clocked_server(opts);
     let mut referee = TestClient::connect(addr);
     referee
         .stream
@@ -596,7 +596,7 @@ fn a_referee_hears_the_lobby_and_the_end_but_no_ticks_of_a_match_nobody_joined()
         .expect("timeout");
     referee.hello(Role::Referee, Some(REFEREE));
     assert_eq!(referee.welcome(), None);
-    start.send(()).expect("the server runs");
+    clock.advance(Duration::from_millis(300));
 
     let mut started = false;
     let (winner, stats) = loop {
