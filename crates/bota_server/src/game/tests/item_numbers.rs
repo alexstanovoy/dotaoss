@@ -1,5 +1,5 @@
-//! The catalog at Dota 7.41f's numbers (`scripts/npc/items.txt`, client
-//! 6972): what the shop charges, what an item carries, and how it builds.
+//! The catalog at Dota 7.42a's numbers (`scripts/npc/items.txt`, client
+//! 6997): what the shop charges, what an item carries, and how it builds.
 
 use bota_core::{
     ModifierKind, agility_armor, agility_attack_speed, attribute_regen,

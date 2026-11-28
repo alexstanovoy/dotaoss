@@ -176,7 +176,7 @@ pub(crate) fn purchase_availability_for_team(
     {
         return InsufficientGold;
     }
-    if parts.iter().any(|part| catalogue.sold(*part).is_none()) {
+    if !catalogue.sells_every(&parts) {
         return NotOffered;
     }
     if !purchase_stock_available(&parts, |part| {

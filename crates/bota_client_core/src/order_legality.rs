@@ -61,7 +61,9 @@ pub use reservations::{
 };
 
 use bota_core::control::{Act, ActionControl, observed_control};
-use bota_core::{Catalogue, MapDef, PurchaseContext, ability_aimed_right, item_def, kind_def};
+use bota_core::{
+    Catalogue, ItemTarget, MapDef, PurchaseContext, ability_aimed_right, item_def, kind_def,
+};
 use bota_proto::*;
 use std::sync::OnceLock;
 
@@ -927,39 +929,28 @@ impl OrderContext<'_> {
         {
             return Verdict::Illegal(RejectReason::UnknownTarget);
         }
-        if def.is_allied_unit_mend() {
-            let fits = match target {
-                Target::Unit(id) => self.unit(id).is_some_and(|mark| {
-                    mark.team == body.team && mark.hp > 0 && bota_core::is_mendable_unit(mark.kind)
-                }),
-                _ => false,
-            };
-            if !fits {
-                return Verdict::Illegal(RejectReason::WrongTargetKind);
-            }
-        } else if let Some(ally) = ally.filter(|_| aim != Aim::Unit) {
-            let mark = match target {
-                Target::Unit(id) => self.unit(id),
-                _ => None,
-            };
-            let fits = mark.is_some_and(|mark| {
+        let mark = match target {
+            Target::Unit(id) => self.unit(id),
+            _ => None,
+        };
+        let fits = match bota_core::item_target(def, ally) {
+            ItemTarget::AlliedCombatant => mark.is_some_and(|mark| {
+                mark.team == body.team && mark.hp > 0 && bota_core::is_mendable_unit(mark.kind)
+            }),
+            ItemTarget::Ally(ally) => mark.is_some_and(|mark| {
                 mark.id != body.id
                     && mark.team == body.team
                     && mark.hp > 0
                     && bota_core::takes_ally_use(ally, mark.kind, readiness::has_bag(mark))
-            });
-            if !fits {
-                return Verdict::Illegal(RejectReason::WrongTargetKind);
-            }
-        } else {
-            let fits = if def.mana_deficit {
-                target == Target::None || target == Target::Unit(body.id)
-            } else {
+            }),
+            ItemTarget::OwnPools => target == Target::None || target == Target::Unit(body.id),
+            ItemTarget::Shape => {
                 bota_core::item_aimed_right(def, aim, &target)
-            };
-            if !fits {
-                return Verdict::Illegal(RejectReason::WrongTargetKind);
+                    && mark.is_none_or(|mark| bota_core::item_reaches_kind(def.id, mark.kind))
             }
+        };
+        if !fits {
+            return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
         let ready = if def.mana_deficit {
             let receiver = match target {

@@ -11,3 +11,4 @@ mod shared_unit_queries;
 mod shop;
 mod unit_lists;
 mod unit_statistics;
+mod upgrade_estimates;

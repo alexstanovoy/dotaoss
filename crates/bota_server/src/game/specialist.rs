@@ -187,6 +187,16 @@ pub struct SpecialistState {
     prd: Vec<PrdRoll>,
     prd_items: Vec<(u32, Entity)>,
     illusion_serials: Vec<((SlotId, AbilityId), u32)>,
+    overlord: OverlordRanks,
+}
+
+/// The neutral ability ranks Helm of the Overlord raised on the creeps it dominates, slot by slot
+/// as each raise landed: a rank already at its cap rose less, and loses no more when the
+/// domination ends. Its own extension group, so an empty record adds nothing to the hash.
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[state_hash(ext = 0x01)]
+struct OverlordRanks {
+    raised: Vec<(Entity, Vec<(AbilityId, u8)>)>,
 }
 
 impl SpecialistState {
@@ -198,6 +208,7 @@ impl SpecialistState {
             prd,
             prd_items,
             illusion_serials,
+            overlord,
         } = self;
         death_groups.is_empty()
             && substitutions.is_empty()
@@ -205,6 +216,7 @@ impl SpecialistState {
             && prd.is_empty()
             && prd_items.is_empty()
             && illusion_serials.is_empty()
+            && overlord.raised.is_empty()
     }
 
     pub(super) fn settle_substitution_stats(
@@ -1017,21 +1029,19 @@ impl World {
                 )
             })
         });
+        let ranks = &mut self.specialist.overlord.raised;
+        let Some(at) = ranks.iter().position(|(creep, _)| *creep == target) else {
+            return;
+        };
+        let (_, raised) = ranks.swap_remove(at);
         if !has_overlord {
             return;
         }
-        let dec = bota_core::item_def(bota_proto::ItemId::HELM_OF_THE_OVERLORD).map_or(1, |d| {
-            d.value_int("creep_ability_level_increase").clamp(0, 4)
-        }) as u8;
-        if dec == 0 {
-            return;
-        }
         if let Some(book) = self.abilities.get_mut(target) {
-            for held in &mut book.slots {
-                if held.id == AbilityId::ANOINT || held.level <= 1 {
-                    continue;
+            for (id, by) in raised {
+                if let Some(held) = book.slots.iter_mut().find(|held| held.id == id) {
+                    held.level = held.level.saturating_sub(by);
                 }
-                held.level = held.level.saturating_sub(dec).max(1);
             }
         }
     }
@@ -1177,17 +1187,30 @@ impl World {
         }
     }
 
-    /// Raises all ability slots on `unit` by `delta` levels, capped at each ability's `max_level`.
+    /// Raises all ability slots on `unit` by `delta` levels, capped at each ability's `max_level`,
+    /// and remembers what each rose so the end of the domination takes back exactly that.
     pub(crate) fn raise_creep_ability_levels(&mut self, unit: Entity, delta: u8) {
         let Some(book) = self.abilities.get_mut(unit) else {
             return;
         };
+        let mut raised = Vec::new();
         for held in &mut book.slots {
             if held.id == AbilityId::ANOINT {
                 continue;
             }
             let cap = bota_core::ability_def(held.id).map_or(4, |def| def.max_level);
-            held.level = held.level.saturating_add(delta).min(cap);
+            let level = held.level.saturating_add(delta).min(cap).max(held.level);
+            if level > held.level {
+                raised.push((held.id, level - held.level));
+                held.level = level;
+            }
+        }
+        let entities = &self.entities;
+        let ranks = &mut self.specialist.overlord.raised;
+        // A record outlives no creep: one per living dominated creep.
+        ranks.retain(|(creep, _)| *creep != unit && entities.contains(*creep));
+        if !raised.is_empty() {
+            ranks.push((unit, raised));
         }
     }
 
@@ -1403,13 +1426,15 @@ fn same_stack(old: ItemStack, new: ItemStack) -> bool {
     (old.id, old.owner, old.bought_tick) == (new.id, new.owner, new.bought_tick)
 }
 
+/// A mirrored copy follows its source's shared state: charges, level, wards, a bottled rune. Its
+/// cooldown and attribute are the body's own, as each Meepo switches its own Power Treads; a fresh
+/// copy starts on the source's attribute.
 fn sync_mirrored_stack(old: Option<ItemStack>, source: Option<ItemStack>) -> Option<ItemStack> {
     let source = source?;
     let mut stack = old
         .filter(|&stack| same_stack(stack, source))
         .or_else(|| InventoryRole::CloneMirroredCDs.copy_stack(source))?;
     stack.level = source.level;
-    stack.mode = source.mode;
     stack.charges = source.charges;
     stack.free_charges = source.free_charges;
     stack.sentries = source.sentries;

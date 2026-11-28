@@ -278,47 +278,10 @@ impl App {
         &self,
         unit: &UnitView,
     ) -> crate::ability_read::AbilityEvalContext<'static> {
-        let mut ctx = crate::ability_read::AbilityEvalContext::from_unit(unit);
-        ctx.scepter = self.scepter_active_for_slot_unit();
-        ctx.shard = self.shard_active_for_slot_unit();
-        if let Some(view) = self.view()
-            && let Some(owner) = unit.owner
-            && let Some(talent_view) = view.talents.iter().find(|t| t.slot == owner)
-        {
-            ctx.learned_talents = talent_view.learned;
+        match self.view() {
+            Some(view) => crate::ability_read::AbilityEvalContext::observed(unit, view),
+            None => crate::ability_read::AbilityEvalContext::from_unit(unit),
         }
-        ctx
-    }
-
-    fn shard_active_for_slot_unit(&self) -> bool {
-        let Some(unit) = self.slot_unit() else {
-            return false;
-        };
-        self.view()
-            .and_then(|view| {
-                let owner = unit.owner?;
-                view.players.iter().find(|p| p.slot == owner)
-            })
-            .and_then(|seat| seat.upgrades)
-            .is_some_and(|upgrades| upgrades.shard)
-    }
-
-    fn scepter_active_for_slot_unit(&self) -> bool {
-        let Some(unit) = self.slot_unit() else {
-            return false;
-        };
-        if let Some(view) = self.view()
-            && let Some(owner) = unit.owner
-            && let Some(seat) = view.players.iter().find(|p| p.slot == owner)
-            && let Some(active) = seat.scepter_active
-        {
-            return active;
-        }
-        unit.items
-            .iter()
-            .take(bota_core::rules::INVENTORY_SLOTS)
-            .flatten()
-            .any(|item| item.id == bota_core::SCEPTER_ITEM && item.mute_left == 0)
     }
 }
 

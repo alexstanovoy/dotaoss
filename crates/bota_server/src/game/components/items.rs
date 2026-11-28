@@ -550,7 +550,11 @@ impl Inventory {
     pub fn receiving_slot(&self, incoming: &ItemStack) -> Option<usize> {
         self.shelf().receiving_slot(incoming).filter(|at| {
             item_def(incoming.id).is_none_or(|def| {
-                def.limits.backpack || (!self.stash && *at < rules::INVENTORY_SLOTS)
+                if self.stash {
+                    def.limits.stash()
+                } else {
+                    def.limits.backpack || *at < rules::INVENTORY_SLOTS
+                }
             })
         })
     }

@@ -262,13 +262,14 @@ impl World {
             return false;
         };
         let mut moved = false;
+        // A stack the full bag cannot take stays behind; a later one may still join a stack.
         for held in &mut self.seats[seat].stash.slots {
-            let Some(stack) = *held else { continue };
-            if !bag.receive(stack) {
-                break;
+            if let Some(stack) = *held
+                && bag.receive(stack)
+            {
+                *held = None;
+                moved = true;
             }
-            *held = None;
-            moved = true;
         }
         moved
     }
@@ -293,11 +294,11 @@ impl World {
             let Some(stack) = self.held_in_bag(courier, at) else {
                 continue;
             };
-            // Return Items keeps combine-locked cargo, teammates' items, and items barred from
-            // backpack/stash storage (such as Divine Rapier, Gem, or Aegis) aboard.
+            // Return Items keeps combine-locked cargo, teammates' items, and items the stash does
+            // not keep (such as the Aegis) aboard.
             if stack.locked
                 || stack.owner != owner_slot
-                || bota_core::item_def(stack.id).is_some_and(|def| !def.limits.backpack)
+                || bota_core::item_def(stack.id).is_some_and(|def| !def.limits.stash())
             {
                 continue;
             }

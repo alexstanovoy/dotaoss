@@ -145,6 +145,34 @@ fn an_order_goes_to_the_unit_it_names_and_only_to_ones_this_seat_drives() {
 }
 
 #[test]
+fn a_full_courier_takes_a_later_stash_stack_that_merges_past_one_that_does_not_fit() {
+    let (mut world, _, courier) = a_match();
+    let slots = world.inventory.get(courier).expect("bag").slots.len();
+    let bag = world.inventory.get_mut(courier).expect("bag");
+    for slot in 0..slots {
+        bag.slots[slot] = Some(fresh_stack(ItemId::IRON_BRANCH, 0));
+    }
+    bag.slots[0] = Some(fresh_stack(ItemId::TANGO, 1));
+    world.seats[0].stash.slots[0] = Some(fresh_stack(ItemId::BOOTS, 0));
+    world.seats[0].stash.slots[1] = Some(fresh_stack(ItemId::TANGO, 1));
+    assert!(world.courier_take_stash(courier));
+    world.step();
+    assert_eq!(
+        world.seats[0].stash.slots[0].map(|held| held.id),
+        Some(ItemId::BOOTS),
+        "what finds no room stays behind"
+    );
+    assert!(
+        world.seats[0].stash.slots[1].is_none(),
+        "and the Tango after it still joins the courier's stack"
+    );
+    assert_eq!(
+        slot_of(&world, courier, 0).map(|held| held.charges),
+        Some(2)
+    );
+}
+
+#[test]
 fn a_courier_told_to_go_at_a_unit_follows_it() {
     let (mut world, _, courier) = a_match();
     let home = courier_home_pos(world.map, Team::Radiant, 0);
@@ -1485,7 +1513,7 @@ fn marked_bottle_holding_rune_is_not_collected_by_courier_or_sold() {
 }
 
 #[test]
-fn courier_return_items_refuses_to_stash_gem_or_rapier_and_death_drops_them() {
+fn courier_return_items_stashes_gem_and_rapier_but_keeps_the_aegis_and_death_drops_cargo() {
     let (mut world, _, courier) = a_match();
     world.settle();
     world.transform.get_mut(courier).unwrap().pos = fountain_pos(world.map, Team::Radiant);
@@ -1493,25 +1521,28 @@ fn courier_return_items_refuses_to_stash_gem_or_rapier_and_death_drops_them() {
     let gem = ItemStack::bought(gem_id, SlotId(0), world.tick).unwrap();
     let rapier = ItemStack::bought(ItemId::RAPIER, SlotId(0), world.tick).unwrap();
     let boots = ItemStack::bought(ItemId::BOOTS, SlotId(0), world.tick).unwrap();
-    assert!(!world.seats[0].stash.receive(gem));
-    assert!(!world.seats[0].stash.receive(rapier));
+    let aegis = ItemStack::granted(ItemId::AEGIS, SlotId(0), world.tick, 0);
+    assert!(
+        !world.seats[0].stash.clone().receive(aegis),
+        "the Aegis never leaves its holder"
+    );
     let bag = world.inventory.get_mut(courier).unwrap();
     bag.slots[0] = Some(gem);
     bag.slots[1] = Some(rapier);
     bag.slots[2] = Some(boots);
+    bag.slots[3] = Some(aegis);
     world.errand.insert(courier, Errand::PutBack);
     world.step();
+    let stashed: Vec<_> = world.seats[0].stash.held().map(|s| s.id).collect();
+    assert_eq!(stashed, [gem_id, ItemId::RAPIER, ItemId::BOOTS]);
     assert_eq!(
-        world.seats[0].stash.slots[0].map(|s| s.id),
-        Some(ItemId::BOOTS),
-        "ordinary cargo still returns to stash"
-    );
-    assert_eq!(slot_of(&world, courier, 0).map(|s| s.id), Some(gem_id));
-    assert_eq!(
-        slot_of(&world, courier, 1).map(|s| s.id),
-        Some(ItemId::RAPIER)
+        slot_of(&world, courier, 3).map(|s| s.id),
+        Some(ItemId::AEGIS)
     );
 
+    let bag = world.inventory.get_mut(courier).unwrap();
+    bag.slots[0] = Some(gem);
+    bag.slots[1] = Some(rapier);
     world.bury(vec![(courier, None)], &mut Vec::new());
     assert!(slot_of(&world, courier, 0).is_none());
     assert!(slot_of(&world, courier, 1).is_none());

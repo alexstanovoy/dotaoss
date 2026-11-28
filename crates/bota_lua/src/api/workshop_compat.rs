@@ -165,10 +165,14 @@ fn classify_courier_state(
     0.0
 }
 
+/// Whether a unit shows an effect that keeps it from its items, by the table of known controls
+/// a client's order checks read ([`bota_core::projected_order_controls`]): a Hex, Doom, Duel, a
+/// Cyclone. Nullifier's continuous dispel is no mute. A control an unseen upgrade decides (Static
+/// Storm's, with its caster's Scepter) counts, as the client's checks count it possible.
 fn muted(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     unit_check(context, vm, args, |unit| {
         unit.effects.iter().any(|effect| {
-            super::workshop_queries::hex_effect(effect.id) || effect.id == EffectId(191)
+            bota_core::projected_order_controls(effect.id).has(bota_core::ModFlags::MUTED)
         })
     })
 }

@@ -449,23 +449,7 @@ fn arrange(world: &mut World, hero: Entity, foe: Entity, state: State, bits: u64
         State::Dead => {
             world.kill_by_hp_removal(foe, hero);
         }
-        State::SecretShop => {
-            let center = world.map.secret_shops.first().unwrap().corners;
-            let x = center
-                .iter()
-                .map(|point| i64::from(point.x.raw))
-                .sum::<i64>()
-                / center.len() as i64;
-            let y = center
-                .iter()
-                .map(|point| i64::from(point.y.raw))
-                .sum::<i64>()
-                / center.len() as i64;
-            world.transform.get_mut(hero).unwrap().pos = Vec2 {
-                x: Fixed { raw: x as i32 },
-                y: Fixed { raw: y as i32 },
-            };
-        }
+        State::SecretShop => stand_in_secret_shop(world, hero),
         State::Poor => {
             world.seats[0].gold = 0;
             world.transform.get_mut(hero).unwrap().pos = pos;
@@ -479,6 +463,24 @@ fn arrange(world: &mut World, hero: Entity, foe: Entity, state: State, bits: u64
         _ => (),
     }
     world.refresh_stats();
+}
+
+fn stand_in_secret_shop(world: &mut World, hero: Entity) {
+    let center = world.map.secret_shops.first().unwrap().corners;
+    let x = center
+        .iter()
+        .map(|point| i64::from(point.x.raw))
+        .sum::<i64>()
+        / center.len() as i64;
+    let y = center
+        .iter()
+        .map(|point| i64::from(point.y.raw))
+        .sum::<i64>()
+        / center.len() as i64;
+    world.transform.get_mut(hero).unwrap().pos = Vec2 {
+        x: Fixed { raw: x as i32 },
+        y: Fixed { raw: y as i32 },
+    };
 }
 
 fn combat_modifier(state: State, pos: Vec2) -> ModifierKind {
@@ -635,8 +637,12 @@ fn session_of(local: &mut LocalMatch) -> ClientSession {
         })
         .clone();
     info.picks[0].hero = local.world().seats[0].hero;
+    session_from(local, &info)
+}
+
+fn session_from(local: &mut LocalMatch, info: &bota_proto::MatchInfo) -> ClientSession {
     let mut session = ClientSession::seat(
-        MatchStatic::new(&info).expect("statics"),
+        MatchStatic::new(info).expect("statics"),
         SEAT,
         None,
         SessionOptions::default(),
@@ -822,5 +828,377 @@ fn check_body(
                 None,
             );
         }
+    }
+}
+
+/// A started mid match for the seat's hero beside an allied Axe, seen by everyone, with gold to
+/// spend, and the match's statics for the seat's client.
+struct Parity {
+    local: LocalMatch,
+    info: bota_proto::MatchInfo,
+}
+
+impl std::ops::Deref for Parity {
+    type Target = LocalMatch;
+    fn deref(&self) -> &LocalMatch {
+        &self.local
+    }
+}
+
+impl std::ops::DerefMut for Parity {
+    fn deref_mut(&mut self) -> &mut LocalMatch {
+        &mut self.local
+    }
+}
+
+fn parity_match(hero: HeroId) -> Parity {
+    parity_match_on(hero, bota_core::Catalogue::FULL)
+}
+
+fn parity_match_on(hero: HeroId, catalogue: bota_core::Catalogue) -> Parity {
+    let mut config = mid_config();
+    config.picks[0].hero = hero;
+    let mut ally = config.picks[0];
+    ally.slot = SlotId(2);
+    ally.hero = HeroId::AXE;
+    config.picks.push(ally);
+    config.catalogue = catalogue;
+    config.cheats = true;
+    config.neutral_items = true;
+    let info = config.info();
+    let (mut local, _) = LocalMatch::new(&config, &[]).expect("local match");
+    let cheats = [
+        Cheat::StartGame,
+        Cheat::AllVision { on: true },
+        Cheat::Gold { amount: 20_000 },
+    ];
+    let orders: Vec<_> = cheats
+        .into_iter()
+        .enumerate()
+        .map(|(index, cheat)| OutgoingOrder {
+            seq: index as u32 + 1,
+            unit: None,
+            order: Order::Cheat { cheat },
+            queue: false,
+            seen: local.tick(),
+        })
+        .collect();
+    local.step(&[&orders, &[], &[]]).expect("setup");
+    Parity { local, info }
+}
+
+/// The seat client's verdict on an order, and the server's admission of the same order.
+fn client_and_server(
+    parity: &mut Parity,
+    order: Order,
+) -> (
+    bota_client_core::order_legality::Verdict,
+    Result<(), bota_proto::RejectReason>,
+) {
+    let local = &mut parity.local;
+    let session = session_from(local, &parity.info);
+    let client = session
+        .order_context()
+        .expect("seat context")
+        .check(None, order, false);
+    let mut server_order = order;
+    server_order.visit_ids(&mut |id| *id = wire_id(local.entity_named(0, *id).expect("handle")));
+    (
+        client,
+        local.world().validate_order(SEAT, None, &server_order),
+    )
+}
+
+#[test]
+fn a_second_moon_shard_is_buyable_after_consuming_one_on_client_and_server() {
+    let mut local = parity_match(HeroId::LION);
+    let hero = local.hero_of(0).expect("hero");
+    stand_in_secret_shop(local.world_mut(), hero);
+    local.world_mut().seats[0].upgrades.moon_shard = true;
+    let moon = bota_core::item_by_key("item_moon_shard").expect("moon shard");
+    let (client, server) = client_and_server(&mut local, Order::Buy { item: moon });
+    assert_eq!(server, Ok(()));
+    assert_eq!(client, bota_client_core::order_legality::Verdict::Legal);
+}
+
+#[test]
+fn a_gem_bought_into_the_stash_moves_out_and_back_in_at_the_shop() {
+    let mut local = parity_match(HeroId::LION);
+    let hero = local.hero_of(0).expect("hero");
+    let gem = bota_core::item_by_key("item_gem").expect("gem");
+    let world = local.world_mut();
+    for slot in 0..bota_core::rules::INVENTORY_SLOTS {
+        world.inventory.get_mut(hero).unwrap().slots[slot] =
+            Some(ItemStack::bought(ItemId::IRON_BRANCH, SEAT, 0).unwrap());
+    }
+    world.seats[0].stash.slots.fill(None);
+    assert!(world.buy(SEAT, gem, &mut Vec::new()));
+    assert_eq!(world.seats[0].stash.slots[0].map(|s| s.id), Some(gem));
+    let stash = ItemSlot(bota_core::BAG_SLOTS as u8);
+    let out = Order::Swap {
+        from: stash,
+        to: ItemSlot(0),
+    };
+    let (client, server) = client_and_server(&mut local, out);
+    assert_eq!(server, Ok(()));
+    assert_eq!(client, bota_client_core::order_legality::Verdict::Legal);
+    let world = local.world_mut();
+    assert!(world.move_item(SEAT, hero, bota_core::BAG_SLOTS, 0));
+    assert_eq!(world.held_in_bag(hero, 0).map(|s| s.id), Some(gem));
+    let back = Order::Swap {
+        from: ItemSlot(0),
+        to: stash,
+    };
+    let (client, server) = client_and_server(&mut local, back);
+    assert_eq!(
+        server,
+        Ok(()),
+        "the stash that took the bought Gem takes it back"
+    );
+    assert_eq!(client, bota_client_core::order_legality::Verdict::Legal);
+    let world = local.world_mut();
+    assert!(world.move_item(SEAT, hero, 0, bota_core::BAG_SLOTS));
+    assert_eq!(world.seats[0].stash.slots[0].map(|s| s.id), Some(gem));
+}
+
+#[test]
+fn the_backpack_still_refuses_a_gem_on_client_and_server() {
+    let mut local = parity_match(HeroId::LION);
+    let hero = local.hero_of(0).expect("hero");
+    let gem = bota_core::item_by_key("item_gem").expect("gem");
+    local.world_mut().inventory.get_mut(hero).unwrap().slots[0] =
+        Some(ItemStack::bought(gem, SEAT, 0).unwrap());
+    let order = Order::Swap {
+        from: ItemSlot(0),
+        to: ItemSlot(bota_core::rules::INVENTORY_SLOTS as u8),
+    };
+    let (client, server) = client_and_server(&mut local, order);
+    assert_eq!(server, Err(bota_proto::RejectReason::ItemRestricted));
+    assert_eq!(
+        client,
+        bota_client_core::order_legality::Verdict::Illegal(
+            bota_proto::RejectReason::ItemRestricted
+        )
+    );
+}
+
+#[test]
+fn an_item_whose_recipe_lies_past_the_catalogue_is_refused_before_anything_is_spent() {
+    let catalogue = bota_core::Catalogue::first(ItemId::FALCON_BLADE.0 + 1).expect("prefix");
+    let recipe = bota_core::item_by_key("item_recipe_falcon_blade").expect("recipe");
+    assert!(catalogue.sold(ItemId::FALCON_BLADE).is_some());
+    assert!(!catalogue.holds(recipe), "the recipe is past the prefix");
+    let mut local = parity_match_on(HeroId::LION, catalogue);
+    // A client refuses such a shop at the door ("names a part it does not sell"); the server
+    // still plays the prefix it was given, and must not sell past it.
+    assert!(MatchStatic::new(&local.info).is_err());
+    let order = Order::Buy {
+        item: ItemId::FALCON_BLADE,
+    };
+    assert_eq!(
+        local.world().validate_order(SEAT, None, &order),
+        Err(bota_proto::RejectReason::UnknownItem)
+    );
+    let world = local.world_mut();
+    let hero = world.seats[0].unit.expect("hero");
+    let gold = world.seats[0].gold;
+    let mut events = Vec::new();
+    assert!(!world.buy(SEAT, ItemId::FALCON_BLADE, &mut events));
+    assert!(events.is_empty());
+    assert_eq!(world.seats[0].gold, gold);
+    assert_eq!(world.seats[0].stash.held().count(), 0);
+    assert!(
+        world
+            .inventory
+            .get(hero)
+            .expect("bag")
+            .held()
+            .all(|held| catalogue.holds(held.id)),
+        "no part past the catalogue is ever held"
+    );
+}
+
+/// A seat hero holding `item` in slot 0 beside an allied hero, lane creep and its own courier.
+fn beside_allies(item: ItemId) -> (Parity, [Entity; 4]) {
+    let mut local = parity_match(HeroId::LION);
+    let hero = local.hero_of(0).expect("hero");
+    let ally = local.hero_of(2).expect("allied hero");
+    let world = local.world_mut();
+    let at = world.pos(hero).expect("standing");
+    world.transform.get_mut(ally).unwrap().pos = at + Vec2::from_ints(120, 0);
+    let creep = world.spawn_unit(
+        &bota_core::MELEE_CREEP,
+        Team::Radiant,
+        at + Vec2::from_ints(0, 120),
+    );
+    let courier = world.seats[0].courier.expect("courier");
+    world.transform.get_mut(courier).unwrap().pos = at + Vec2::from_ints(-120, 0);
+    world.inventory.get_mut(hero).unwrap().slots[0] =
+        Some(ItemStack::bought(item, SEAT, 0).unwrap());
+    world.health.get_mut(ally).unwrap().hp -= Fixed::from_int(100);
+    world.settle();
+    (local, [hero, ally, creep, courier])
+}
+
+fn use_on(
+    local: &mut Parity,
+    on: Entity,
+) -> (
+    bota_client_core::order_legality::Verdict,
+    Result<(), bota_proto::RejectReason>,
+) {
+    // The seat is told of everything first, so each body has its handle.
+    local.restate();
+    let target = local.handle_of(0, on).expect("seen");
+    client_and_server(
+        local,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: bota_proto::Target::Unit(target),
+        },
+    )
+}
+
+#[test]
+fn salve_and_clarity_reach_allied_heroes_alone_on_client_and_server() {
+    use bota_client_core::order_legality::Verdict;
+    use bota_proto::RejectReason::WrongTargetKind;
+    for item in [ItemId::HEALING_SALVE, ItemId::CLARITY] {
+        let (mut local, [hero, ally, creep, courier]) = beside_allies(item);
+        for on in [creep, courier] {
+            let (client, server) = use_on(&mut local, on);
+            assert_eq!(server, Err(WrongTargetKind), "{item:?} on a non-hero ally");
+            assert_eq!(client, Verdict::Illegal(WrongTargetKind), "{item:?}");
+            let charges = local.world().charges_in(hero, 0);
+            assert!(
+                !local
+                    .world_mut()
+                    .begin_item(hero, 0, bota_proto::Target::Unit(wire_id(on)))
+            );
+            assert_eq!(
+                local.world().charges_in(hero, 0),
+                charges,
+                "nothing is spent"
+            );
+        }
+        for on in [ally, hero] {
+            let (client, server) = use_on(&mut local, on);
+            assert_eq!(server, Ok(()), "{item:?} on a hero of the side");
+            assert_ne!(client, Verdict::Illegal(WrongTargetKind), "{item:?}");
+        }
+    }
+}
+
+#[test]
+fn shadow_amulet_fades_allied_heroes_alone_on_client_and_server() {
+    use bota_client_core::order_legality::Verdict;
+    use bota_proto::RejectReason::WrongTargetKind;
+    let (mut local, [hero, ally, creep, courier]) = beside_allies(ItemId::SHADOW_AMULET);
+    for on in [creep, courier] {
+        let (client, server) = use_on(&mut local, on);
+        assert_eq!(server, Err(WrongTargetKind));
+        assert_eq!(client, Verdict::Illegal(WrongTargetKind));
+        assert!(
+            !local
+                .world_mut()
+                .begin_item(hero, 0, bota_proto::Target::Unit(wire_id(on)))
+        );
+        assert!(!local.world().has_effect(on, EffectId::SHADOW_AMULET_FADE));
+    }
+    let (client, server) = use_on(&mut local, ally);
+    assert_eq!(server, Ok(()));
+    assert_eq!(client, Verdict::Legal);
+    assert!(
+        local
+            .world_mut()
+            .begin_item(hero, 0, bota_proto::Target::Unit(wire_id(ally)))
+    );
+}
+
+fn seat_order(local: &LocalMatch, seq: u32, order: Order) -> OutgoingOrder {
+    OutgoingOrder {
+        seq,
+        unit: None,
+        order,
+        queue: false,
+        seen: local.tick(),
+    }
+}
+
+#[test]
+fn a_second_craft_in_the_tick_that_consumed_the_offer_is_refused_before_spending() {
+    use bota_proto::RejectReason;
+    const CRAFT: Order = Order::CraftNeutral {
+        artifact: 0,
+        enchantment: 0,
+    };
+    for dead in [false, true] {
+        let mut local = parity_match(HeroId::LION);
+        let setup = [
+            seat_order(
+                &local,
+                10,
+                Order::Cheat {
+                    cheat: Cheat::SetGameTime { seconds: 900 },
+                },
+            ),
+            seat_order(
+                &local,
+                11,
+                Order::Cheat {
+                    cheat: Cheat::Madstone { amount: 16 },
+                },
+            ),
+        ];
+        local.step(&[&setup, &[], &[]]).expect("setup");
+        if dead {
+            let (hero, foe) = (local.hero_of(0).unwrap(), local.hero_of(1).unwrap());
+            local.world_mut().kill_by_hp_removal(foe, hero);
+            local.step(&[&[], &[], &[]]).expect("fall");
+            assert!(local.world().seats[0].dead());
+        }
+        let before = local.world().neutral_crafting.seats[0];
+        let offer = before.offer.expect("an offer");
+        let cost = bota_core::neutral_craft_cost(before.crafted_tier, before.recrafts).unwrap();
+        assert!(
+            before.madstone >= 2 * cost,
+            "both could pay: only the offer stops the second"
+        );
+        let twice = [seat_order(&local, 12, CRAFT), seat_order(&local, 13, CRAFT)];
+        let streams = local.step(&[&twice, &[], &[]]).expect("crafts");
+        let refused: Vec<_> = streams[0]
+            .iter()
+            .filter_map(|msg| match msg {
+                ServerMsg::OrderRejected { seq, reason, .. } => Some((*seq, *reason)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(refused, [(13, RejectReason::NotReady)], "dead: {dead}");
+        let after = local.world().neutral_crafting.seats[0];
+        assert_eq!(
+            after.madstone,
+            before.madstone - cost,
+            "one offer, one payment"
+        );
+        assert_eq!(after.crafted_tier, offer.tier.max(before.crafted_tier));
+        let hero = local.hero_of(0).unwrap();
+        let slot = local
+            .world()
+            .inventory
+            .get(hero)
+            .unwrap()
+            .neutral
+            .expect("crafted");
+        assert_eq!(
+            Some(slot.artifact.id),
+            offer.artifact(0),
+            "the first offer's choice"
+        );
+        local.step(&[&[], &[], &[]]).expect("next tick");
+        assert_ne!(
+            local.world().validate_order(SEAT, None, &CRAFT),
+            Err(RejectReason::NotReady),
+            "the next tick's offer is open again"
+        );
     }
 }

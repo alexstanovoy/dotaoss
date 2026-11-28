@@ -150,3 +150,54 @@ fn an_absent_modifier_stack_sentinel_does_not_cancel_the_body_order() {
     .expect("script");
     assert_script_ran(&lua.think(&sessions[0]).expect("think"));
 }
+
+fn effect(id: EffectId) -> EffectView {
+    EffectView {
+        id,
+        ticks_left: Some(90),
+        stacks: None,
+        caster: None,
+        inflictor: None,
+        ticks_total: Some(90),
+    }
+}
+
+/// `IsMuted` as the server's control reads the effects a unit shows: Nullifier's dispel is no
+/// mute, while Doom, Duel and a Hex are.
+#[test]
+fn is_muted_follows_the_effects_that_keep_a_unit_from_its_items() {
+    for (shown, muted) in [
+        (vec![], false),
+        (vec![effect(EffectId(191))], false),
+        (vec![effect(EffectId::DOOM)], true),
+        (vec![effect(EffectId::DUEL)], true),
+        (vec![effect(EffectId::LION_VOODOO)], true),
+        (vec![effect(EffectId::STUNNED)], false),
+    ] {
+        let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+        let own = sessions[0].own_hero().expect("hero").id;
+        support::advance(&mut sessions[0], |view| {
+            let unit = view
+                .units
+                .iter_mut()
+                .find(|unit| unit.id == own)
+                .expect("hero");
+            unit.effects = shown.clone();
+        });
+        let mut lua = team();
+        let script = format!(
+            "function Think()
+                assert(GetBot():IsMuted() == {muted})
+                GetBot():Action_MoveToLocation(Vector(123,456,0))
+            end"
+        );
+        lua.add_script(
+            SlotId(0),
+            ScriptKind::Takeover,
+            "is_muted",
+            script.as_bytes(),
+        )
+        .expect("script");
+        assert_script_ran(&lua.think(&sessions[0]).expect("think"));
+    }
+}

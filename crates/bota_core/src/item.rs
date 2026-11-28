@@ -1851,7 +1851,11 @@ pub fn carried_bonus_with(
         };
         sum_carried(&mut total, carried, regen_charges);
         for (stat, best) in STACKING_STATS.iter().zip(&mut lineages) {
-            best.add(stat.source(stack.id, ranged), (stat.get)(carried));
+            // Most stacks carry few of these stats: only a bonus that counts walks the build tree.
+            let value = (stat.get)(carried);
+            if value > 0 {
+                best.add(stat.source(stack.id, ranged), value);
+            }
         }
         // What an item is set to is worth points of that attribute alone.
         if let Some(mode) = stack.mode {

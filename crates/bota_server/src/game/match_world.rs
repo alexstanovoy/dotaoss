@@ -2,7 +2,9 @@
 
 use bota_core::control::{Act, ActionControl};
 use bota_core::order_halts as is_halt;
-use bota_core::{AllyUse, ItemDef, clamp_to_map, hero_start_for_slot, item_def, map_of, rules};
+use bota_core::{
+    AllyUse, ItemDef, ItemTarget, clamp_to_map, hero_start_for_slot, item_def, map_of, rules,
+};
 use bota_proto::{Aim, MatchStats, Order, RejectReason, SlotId, SlotStats, Target, Team};
 
 use crate::game::{
@@ -148,6 +150,10 @@ impl World {
         }
         let mut events = Vec::new();
         self.economy_events_due(&mut events);
+        // Seats whose craft consumed their offer in this tick. An order names its choice by index
+        // alone, so a second craft given for the same tick (a double click) would spend again on
+        // the offer that replaced the one its sender saw: it is refused before anything is spent.
+        let mut crafted: Vec<SlotId> = Vec::new();
         for (given, stamp) in cmds {
             if let Err(reason) = self.check_ability_stamp(given.order, stamp) {
                 self.refused.push(crate::game::RefusedOrder {
@@ -178,7 +184,20 @@ impl World {
                 });
                 continue;
             }
+            let crafting = matches!(cmd.order, Order::CraftNeutral { .. });
+            if crafting && crafted.contains(&cmd.slot) {
+                self.refused.push(crate::game::RefusedOrder {
+                    slot: given.slot,
+                    seq: cmd.seq,
+                    reason: RejectReason::NotReady,
+                });
+                continue;
+            }
+            let progress = crafting.then(|| self.craft_progress(cmd.slot)).flatten();
             self.take_order(given.slot, cmd, &mut events, from_view);
+            if progress.is_some() && self.craft_progress(cmd.slot) != progress {
+                crafted.push(cmd.slot);
+            }
             if inventory_transaction(cmd.order) {
                 // Stat-dependent uses and casts must see this transaction too,
                 // including pools rescaled by a changed attribute bonus.
@@ -1143,6 +1162,15 @@ impl World {
             .map(wire_id)
     }
 
+    /// How far a seat's crafting has gone: what each craft that consumes an offer moves.
+    fn craft_progress(&self, slot: SlotId) -> Option<(u8, u16)> {
+        let at = self.seats.iter().position(|seat| seat.slot == slot)?;
+        self.neutral_crafting
+            .seats
+            .get(at)
+            .map(|crafting| (crafting.crafted_tier, crafting.recrafts))
+    }
+
     /// Whether a seat may buy an item: one that exists, with gold enough
     /// for what it lacks of it, room for what it buys, and some left on its
     /// side's shelf.
@@ -1867,19 +1895,24 @@ impl World {
         {
             self.seen_by(seat, *id)?;
         }
-        // An item aimed at a unit with AllyUse already takes any unit (and does nothing for one
-        // that is not an ally); an allied-only unit mend checks living allied combatants; one that
-        // is aimed at nothing or the ground takes an ally as a different use.
         let aimed = if def.id == bota_proto::ItemId::CHAINMAIL {
             *target == Target::Unit(wire_id(unit))
-        } else if allied_mend {
-            matches!(target, Target::Unit(id) if self.takes_allied_mend(seat, *id))
-        } else if let Some(ally) = ally.filter(|_| aim != Aim::Unit) {
-            matches!(target, Target::Unit(id) if self.takes_ally_use(unit, seat, *id, ally))
-        } else if def.mana_deficit {
-            matches!(target, Target::None) || *target == Target::Unit(crate::game::wire_id(unit))
         } else {
-            bota_core::item_aimed_right(def, aim, target)
+            match bota_core::item_target(def, ally) {
+                ItemTarget::AlliedCombatant => {
+                    matches!(target, Target::Unit(id) if self.takes_allied_mend(seat, *id))
+                }
+                ItemTarget::Ally(ally) => {
+                    matches!(target, Target::Unit(id) if self.takes_ally_use(unit, seat, *id, ally))
+                }
+                ItemTarget::OwnPools => {
+                    matches!(target, Target::None) || *target == Target::Unit(wire_id(unit))
+                }
+                ItemTarget::Shape => {
+                    bota_core::item_aimed_right(def, aim, target)
+                        && self.item_reaches(seat, def, target)
+                }
+            }
         };
         if !aimed {
             return Err(RejectReason::WrongTargetKind);
@@ -1894,6 +1927,18 @@ impl World {
             }
         }
         Ok(())
+    }
+
+    /// Whether a use aimed by its shape reaches the kind of unit it names, as far as the side sees.
+    fn item_reaches(&self, seat: &Seat, def: &ItemDef, target: &Target) -> bool {
+        let Target::Unit(id) = target else {
+            return true;
+        };
+        self.seen_by(seat, *id).map_or(true, |mark| {
+            self.kind
+                .get(mark)
+                .is_none_or(|kind| bota_core::item_reaches_kind(def.id, *kind))
+        })
     }
 
     /// What a use of `def` aimed at `target` does for an ally, when the target is another unit
