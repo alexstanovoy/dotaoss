@@ -646,8 +646,14 @@ impl World {
     }
 
     /// L25L talent (`special_bonus_unique_wisp_4`): Io attacks tethered ally's target at 50% dmg.
-    pub(crate) fn on_attack_landed_wisp(&mut self, attacker: Entity, target: Entity) {
+    pub(crate) fn on_attack_landed_wisp(
+        &mut self,
+        attacker: Entity,
+        target: Entity,
+        inflictor: Option<Inflictor>,
+    ) {
         if self.wisp.tether_attacking
+            || inflictor == Some(Inflictor::Ability(AbilityId::WISP_TETHER))
             || self.wisp.tethers.is_empty()
             || !self.alive(attacker)
             || !self.alive(target)
@@ -667,13 +673,18 @@ impl World {
         }
         self.wisp.tether_attacking = true;
         for (caster, lvl_idx) in linked {
-            if !self.alive(caster) || self.wears_illusion(caster) {
+            if !self.alive(caster)
+                || self.wears_illusion(caster)
+                || self.wave_tether_relays.contains(&(caster, target))
+            {
                 continue;
             }
             let pct = self.lv_int(caster, &WISP_TETHER_V.tether_attack_damage_pct, lvl_idx);
             if pct > 0 {
+                self.wave_tether_relays.push((caster, target));
                 self.perform_instant_attack(InstantAttackSpec {
                     damage_scale_bp: (pct as u16).saturating_mul(100),
+                    attack_ability: Some(AbilityId::WISP_TETHER),
                     ..InstantAttackSpec::with_procs(caster, target)
                 });
             }
@@ -856,6 +867,7 @@ impl World {
         for blow in blows {
             if blow.amount <= 0
                 || blow.removal
+                || !blow.spell
                 || blow.inflictor != Some(Inflictor::Ability(AbilityId::WISP_TETHER))
             {
                 continue;

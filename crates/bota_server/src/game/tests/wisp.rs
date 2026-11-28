@@ -629,3 +629,99 @@ fn relocate_transports_tethered_allied_non_hero_units_and_refuses_duelists() {
         "Duel-locked ally must not be relocated out of Duel"
     );
 }
+
+fn setup_mutual_tether_double() -> (HeroTestFixture, crate::game::Entity) {
+    use crate::game::Command;
+    use bota_proto::SlotId;
+    let mut ad = HeroTestFixture::draft(
+        HeroId::WISP,
+        [
+            AbilityId::WISP_TETHER,
+            AbilityId::FIREBLAST,
+            AbilityId::FADE_BOLT,
+        ],
+        AbilityId::TEMPEST_DOUBLE,
+    );
+    ad.world.transform.get_mut(ad.foe).unwrap().pos = ad.mid + Vec2::from_ints(350, 0);
+    for seat in [0, 1] {
+        ad.order(
+            seat,
+            Order::Cheat {
+                cheat: Cheat::Levels { count: 29 },
+            },
+        );
+    }
+    for id in [AbilityId::WISP_TETHER, AbilityId::TEMPEST_DOUBLE] {
+        let slot = ad.projected_slot(id);
+        ad.order(0, Order::Learn { slot });
+    }
+    ad.order(
+        0,
+        Order::LearnTalent {
+            talent: TalentSlot(6),
+        },
+    );
+    ad.cast_hero_projected(
+        AbilityId::TEMPEST_DOUBLE,
+        Target::Pos(ad.mid + Vec2::from_ints(150, 0)),
+    );
+    ad.step(10);
+    let double = ad
+        .world
+        .arc_warden
+        .doubles
+        .iter()
+        .find(|d| d.main == ad.hero)
+        .expect("Tempest Double spawned")
+        .body;
+    ad.world.set_order(double, crate::game::UnitOrder::Stand);
+    ad.cast_hero_projected(AbilityId::WISP_TETHER, Target::Unit(wire_id(double)));
+    ad.step(10);
+    let slot = super::hero_harness::projected_slot(&ad.world, double, AbilityId::WISP_TETHER);
+    ad.world.advance_checked(&[Command {
+        slot: SlotId(0),
+        unit: Some(wire_id(double)),
+        order: Order::Cast {
+            slot,
+            target: Target::Unit(wire_id(ad.hero)),
+        },
+        queue: false,
+        seq: 0,
+    }]);
+    ad.step(10);
+    (ad, double)
+}
+
+#[test]
+fn mutual_tether_with_tempest_double_does_not_loop_damage_waves() {
+    let (mut ad, double) = setup_mutual_tether_double();
+    assert_eq!(ad.world.wisp_tether_ally(ad.hero), Some(double));
+    assert_eq!(ad.world.wisp_tether_ally(double), Some(ad.hero));
+
+    ad.world.transform.get_mut(ad.foe).unwrap().pos = ad.pos(ad.hero) + Vec2::from_ints(250, 0);
+    ad.world.refresh_sight();
+    ad.draft_order(Order::Attack {
+        target: Target::Unit(wire_id(ad.foe)),
+    });
+    let mut hits = Vec::new();
+    for _ in 0..30 {
+        for event in ad.world.step() {
+            if let bota_proto::EventKind::Damaged {
+                source: Some(src),
+                target,
+                amount,
+                ..
+            } = event.kind()
+                && target == wire_id(ad.foe)
+                && amount > 0
+            {
+                hits.push(src);
+            }
+        }
+    }
+    assert!(hits.contains(&wire_id(ad.hero)), "Io attack must land");
+    assert!(
+        hits.contains(&wire_id(double)),
+        "tethered Double follow-up attack must land once without looping"
+    );
+}

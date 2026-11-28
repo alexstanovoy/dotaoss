@@ -691,6 +691,9 @@ world_tables! {
         pub(crate) jungle_spots: Spots<Entity> = Spots::default();
         /// A landing stays still until the damage phase applies its damage-first disable.
         pub(crate) landing_hold:Vec<Entity>=Vec::new();
+        /// `(caster, target)` pairs that already relayed a Tether follow-up attack in the active
+        /// damage-wave drain, preventing mutual-Tether or multi-hop relay cycles.
+        pub(crate) wave_tether_relays: Vec<(Entity, Entity)> = Vec::new();
         /// Where every body stood at the start of this tick's walking.
         pub bodies: crate::game::BodyIndex = crate::game::BodyIndex::empty();
         pub(super) area_scratch: crate::game::area_scratch::AreaScratch = crate::game::area_scratch::AreaScratch::new();
@@ -2049,15 +2052,18 @@ impl World {
     }
 
     fn drain_damage_waves(&mut self) -> Vec<Landed> {
+        self.wave_tether_relays.clear();
         let mut felt = Vec::new();
         for _ in 0..MAX_DAMAGE_WAVES {
             if self.hits.is_empty() && self.landed.is_empty() {
+                self.wave_tether_relays.clear();
                 return felt;
             }
             let wave = self.feel_hits();
             self.react_to_damage_wave(&wave);
             felt.extend(wave);
         }
+        self.wave_tether_relays.clear();
         if !self.hits.is_empty() {
             debug_assert!(
                 false,
