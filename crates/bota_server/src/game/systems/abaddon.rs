@@ -161,22 +161,7 @@ impl World {
         }
         if ally {
             if amount > 0 {
-                let healed = super::restoration::heal(
-                    target,
-                    Fixed::from_int(amount),
-                    None,
-                    &self.stats,
-                    &mut self.health,
-                    &mut self.modifiers,
-                );
-                if healed > Fixed::ZERO {
-                    self.tell_healed(
-                        (caster, Inflictor::Ability(Ab::MIST_COIL)),
-                        target,
-                        healed.to_int(),
-                        0,
-                    );
-                }
+                self.heal_from_ability(caster, target, Ab::MIST_COIL, Fixed::from_int(amount));
             }
             if effect_dur > 0 && ms_pct > 0 {
                 self.apply_ability_stat_mod(

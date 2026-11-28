@@ -875,22 +875,12 @@ impl World {
             });
             if wave.heal > 0 && healable {
                 wave.struck.push(other);
-                let healed = super::restoration::heal(
+                self.heal_from_ability(
+                    wave.caster,
                     other,
+                    AbilityId::ILLUMINATE,
                     Fixed::from_int(wave.heal),
-                    None,
-                    &self.stats,
-                    &mut self.health,
-                    &mut self.modifiers,
                 );
-                if healed > Fixed::ZERO {
-                    self.tell_healed(
-                        (wave.caster, Inflictor::Ability(AbilityId::ILLUMINATE)),
-                        other,
-                        healed.to_int(),
-                        0,
-                    );
-                }
             }
         } else if self
             .kind

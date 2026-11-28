@@ -2,11 +2,13 @@
 
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
 use bota_proto::{
-    AbilityId, AbilitySlot, Cheat, DamageKind, EffectId, Fixed, HeroId, Order, TalentSlot, Target,
-    Team, Vec2,
+    AbilityId, AbilitySlot, Cheat, DamageKind, EffectId, Fixed, HeroId, ItemId, Order, SlotId,
+    TalentSlot, Target, Team, Vec2,
 };
 
-use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_creep, stats_of};
+use super::hero_harness::{
+    HeroTestFixture, give_item, grant_scepter, grant_shard, spawn_creep, stats_of,
+};
 use crate::game::{Entity, Hit, Modifier, World, wire_id};
 
 fn omni_arena(enemy_offset: i32) -> HeroTestFixture {
@@ -46,6 +48,38 @@ fn grant_talent(world: &mut World, hero: Entity, slot: u8) {
     let book = world.abilities.get_mut(hero).expect("book");
     book.talents = book.talents.with(TalentSlot(slot));
     world.refresh_stats();
+}
+
+/// Health a caster restores to itself with one level-1 cast, with and without a Holy Locket.
+fn self_heal_with_and_without_locket(
+    hero: HeroId,
+    cast: fn(&mut World, Entity, Target) -> bool,
+) -> [i32; 2] {
+    [false, true].map(|locket| {
+        let mut f = HeroTestFixture::new(hero, 1500);
+        if locket {
+            give_item(&mut f.world, f.hero, SlotId(0), ItemId::HOLY_LOCKET);
+        }
+        f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(100);
+        let before = f.hp(f.hero);
+        assert!(cast(&mut f.world, f.hero, Target::Unit(wire_id(f.hero))));
+        (f.hp(f.hero) - before).to_int()
+    })
+}
+
+#[test]
+fn holy_locket_amplifies_direct_spell_heals_by_ten_percent() {
+    let purification = self_heal_with_and_without_locket(HeroId::OMNIKNIGHT, |w, c, t| {
+        w.cast_purification(c, 0, t)
+    });
+    assert_eq!(purification, [90, 99]);
+    // The Cookie heals only with Aghanim's Shard.
+    let cookie = self_heal_with_and_without_locket(HeroId::SNAPFIRE, |w, c, t| {
+        grant_shard(w, c);
+        w.cast_firesnap_cookie(c, 0, t)
+    });
+    assert!(cookie[0] > 0);
+    assert_eq!(cookie[1], cookie[0] + cookie[0] / 10);
 }
 
 #[test]
@@ -621,4 +655,46 @@ fn hammer_of_purity_pure_damage_scales_with_white_damage_only() {
         (140..=180).contains(&pure_dealt),
         "Hammer of Purity must scale only off white base damage, got Pure={pure_dealt}"
     );
+}
+
+#[test]
+fn hammer_of_purity_pays_universal_attribute_damage_on_a_drafted_universal_hero() {
+    use bota_core::heroes::omniknight::data::OMNIKNIGHT_HAMMER_OF_PURITY_V as HAMMER;
+
+    let mut f = HeroTestFixture::draft(
+        HeroId::DAZZLE,
+        [
+            AbilityId::PURIFICATION,
+            AbilityId::REPEL,
+            AbilityId::HAMMER_OF_PURITY,
+        ],
+        AbilityId::GUARDIAN_ANGEL,
+    );
+    let slot = slot_of(&f.world, f.hero, AbilityId::HAMMER_OF_PURITY);
+    f.world.abilities.get_mut(f.hero).expect("book").slots[usize::from(slot)].level = 1;
+    f.world.transform.get_mut(f.foe).expect("foe").pos = f.mid + Vec2::from_ints(150, 0);
+    f.world.refresh_stats();
+    let stats = stats_of(&f.world, f.hero);
+    assert_eq!(stats.primary, None);
+    let white = f.world.def.get(f.hero).expect("def").0.damage
+        + bota_core::primary_damage(stats.attributes, None);
+    let expected = HAMMER.base_damage.at(0).int() + white * HAMMER.bonus_damage.at(0).int() / 100;
+
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(slot), Target::Unit(wire_id(f.foe)))
+    );
+    let mut pure_hits = Vec::new();
+    for _ in 0..30 {
+        pure_hits.extend(f.world.step().iter().filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                amount,
+                target,
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::HAMMER_OF_PURITY)),
+                ..
+            } if target == wire_id(f.foe) => Some(amount),
+            _ => None,
+        }));
+    }
+    assert_eq!(pure_hits, [expected]);
 }

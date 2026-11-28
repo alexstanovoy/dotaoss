@@ -5,9 +5,7 @@ use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
     isqrt64, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
 };
-use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
-};
+use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, Vec2};
 
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
@@ -421,22 +419,12 @@ impl World {
                 self_heal = (i64::from(self_heal) * i64::from(creep_pct) / 100) as i32;
             }
             if self_heal > 0 {
-                let healed = super::restoration::heal(
+                self.heal_from_ability(
                     attacker,
+                    attacker,
+                    Ab::LUMINOSITY,
                     Fixed::from_int(self_heal),
-                    None,
-                    &self.stats,
-                    &mut self.health,
-                    &mut self.modifiers,
                 );
-                if healed > Fixed::ZERO {
-                    self.tell_healed(
-                        (attacker, Inflictor::Ability(Ab::LUMINOSITY)),
-                        attacker,
-                        healed.to_int(),
-                        0,
-                    );
-                }
                 let ally_heal = (i64::from(self_heal) * i64::from(ally_pct) / 100) as i32;
                 if ally_heal > 0
                     && let Some(pos) = self.pos(attacker)
@@ -446,22 +434,12 @@ impl World {
                         if ally == attacker || !self.is_hero(ally) {
                             continue;
                         }
-                        let a_healed = super::restoration::heal(
+                        self.heal_from_ability(
+                            attacker,
                             ally,
+                            Ab::LUMINOSITY,
                             Fixed::from_int(ally_heal),
-                            None,
-                            &self.stats,
-                            &mut self.health,
-                            &mut self.modifiers,
                         );
-                        if a_healed > Fixed::ZERO {
-                            self.tell_healed(
-                                (attacker, Inflictor::Ability(Ab::LUMINOSITY)),
-                                ally,
-                                a_healed.to_int(),
-                                0,
-                            );
-                        }
                     }
                 }
             }
@@ -689,22 +667,12 @@ impl World {
             if !self.is_hero(ally) {
                 continue;
             }
-            let healed = super::restoration::heal(
+            self.heal_from_ability(
+                g.owner,
                 ally,
+                Ab::SOLAR_GUARDIAN,
                 Fixed::from_int(g.pulse_heal),
-                None,
-                &self.stats,
-                &mut self.health,
-                &mut self.modifiers,
             );
-            if healed > Fixed::ZERO {
-                self.tell_healed(
-                    (g.owner, Inflictor::Ability(Ab::SOLAR_GUARDIAN)),
-                    ally,
-                    healed.to_int(),
-                    0,
-                );
-            }
         }
     }
 
@@ -1180,7 +1148,6 @@ impl World {
     }
 
     fn tick_break_of_dawn(&mut self) {
-        let is_day = !self.time_of_day().night;
         let candidates = self.snapshot_carrier(Carrier::Ability(Ab::BREAK_OF_DAWN), self.backwards);
         for unit in candidates.iter().copied() {
             if !self.alive(unit)
@@ -1189,24 +1156,35 @@ impl World {
             {
                 continue;
             }
-            let had = self
-                .modifiers
-                .get(unit)
-                .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == Ef::BREAK_OF_DAWN));
-            if !is_day || self.broken(unit) {
-                if had {
+            let held_pct = self.modifiers.get(unit).and_then(|m| {
+                m.active().find_map(|h| match h.kind {
+                    Mk::StatMod {
+                        effect: Ef::BREAK_OF_DAWN,
+                        delta,
+                        ..
+                    } => Some(delta.damage_pct),
+                    _ => None,
+                })
+            });
+            let Some(day_share) = self.break_of_dawn_day_share(unit) else {
+                if held_pct.is_some() {
                     self.remove_stat_modifiers_where(unit, RemovalReason::Expired, |h| {
                         h.kind.effect_id() == Ef::BREAK_OF_DAWN
                     });
                 }
                 continue;
-            }
-            let dmg_pct = self
+            };
+            let max_pct = self
                 .lv_int(unit, &BREAK_OF_DAWN_V.max_dmg_pct, 0)
-                .clamp(0, 500) as i16;
-            let heal_amp = self
-                .lv_int(unit, &BREAK_OF_DAWN_V.heal_amp, 0)
-                .clamp(0, 100) as i16;
+                .clamp(0, 500);
+            let (left, length) = (i64::from(day_share.0), i64::from(day_share.1));
+            let dmg_pct = ((i64::from(max_pct) * left + length - 1) / length) as i16;
+            // The Scepter turns the bonus into healing amplification of the same size.
+            let heal_amp_pct = if self.lv_int(unit, &BREAK_OF_DAWN_V.heal_amp, 0) > 0 {
+                dmg_pct
+            } else {
+                0
+            };
             self.apply_ability_mod(
                 unit,
                 Mk::StatMod {
@@ -1215,7 +1193,7 @@ impl World {
                     stackable: false,
                     delta: StatDelta {
                         damage_pct: dmg_pct,
-                        heal_amp_pct: heal_amp,
+                        heal_amp_pct,
                         ..StatDelta::ZERO
                     },
                     flags: ModFlags::NONE,
@@ -1224,11 +1202,34 @@ impl World {
                 Ab::BREAK_OF_DAWN,
                 Some(2),
             );
-            if !had {
+            if held_pct != Some(dmg_pct) {
                 self.ensure_stats(unit);
             }
         }
         self.recycle_entity_snapshot(candidates);
+    }
+
+    /// The share of Break of Dawn's full bonus `unit` holds now, as `(numerator, denominator)`,
+    /// or `None` without daylight or while broken. A natural day wears the bonus down from full
+    /// at dawn to nothing at dusk; a day Dawnbreaker forces herself, or any forced day over the
+    /// natural night, holds it at full.
+    fn break_of_dawn_day_share(&self, unit: Entity) -> Option<(u32, u32)> {
+        if self.time_of_day().night || self.broken(unit) {
+            return None;
+        }
+        let own_day = self
+            .dawnbreaker
+            .solar_days
+            .iter()
+            .any(|day| day.owner == unit && day.until > self.tick);
+        let natural = bota_core::time_of_day(
+            self.clock().saturating_add(self.clock_shift.day),
+            self.schedule(),
+        );
+        if own_day || natural.night {
+            return Some((1, 1));
+        }
+        Some((natural.ticks_left, rules::HALF_DAY_TICKS))
     }
 
     /// Clean teardown of all Dawnbreaker state on death, reincarnation, or ResetHero.
