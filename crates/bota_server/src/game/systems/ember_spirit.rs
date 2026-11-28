@@ -8,6 +8,8 @@ use bota_core::{
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::{Specimen, StateHash};
+use crate::game::area::{AreaQuery, Sight};
+use crate::game::area_scratch::AreaTargets;
 use crate::game::{
     CooldownAdjust, Entity, Hit, InstantAttackSpec, Modifier, Purpose, RemovalReason, World,
 };
@@ -176,7 +178,7 @@ impl World {
         };
 
         let radius = self.lv_int(caster, &data.radius, idx);
-        let targets = self.enemy_area_targets(caster, aim, radius, true);
+        let targets = self.sleight_targets(caster, aim, radius);
         if targets.is_empty() {
             return Some(adjust);
         }
@@ -214,6 +216,18 @@ impl World {
         Some(adjust)
     }
 
+    /// Dota's Sleight takes only what Ember's team sees (`FOW_VISIBLE | NO_INVIS`): a slash on a
+    /// fogged or invisible unit would both hurt it and put Ember beside it.
+    fn sleight_targets(&self, caster: Entity, aim: Vec2, radius: i32) -> AreaTargets {
+        let Some(query) = self.enemy_area_query(caster, aim, radius, true) else {
+            return self.area_scratch.take();
+        };
+        self.area_targets(AreaQuery {
+            sight: Sight::Require(query.side),
+            ..query
+        })
+    }
+
     fn step_sleight_for(&mut self, caster: Entity) {
         let Some(pos_idx) = self
             .ember_spirit
@@ -236,7 +250,11 @@ impl World {
             .copied()
             .enumerate()
             .skip(sleight.next_index)
-            .find(|&(_, victim)| self.alive(victim) && !self.is_out_of_world(victim));
+            .find(|&(_, victim)| {
+                self.alive(victim)
+                    && !self.is_out_of_world(victim)
+                    && self.can_see_of(caster, victim)
+            });
         if let Some((index, victim)) = target {
             self.ember_spirit.sleights[pos_idx].next_index = index + 1;
             if let (Some(vpos), Some(tr)) = (self.pos(victim), self.transform.get_mut(caster)) {

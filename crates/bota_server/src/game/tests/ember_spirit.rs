@@ -2,11 +2,12 @@
 
 use bota_core::ModifierKind as Mk;
 use bota_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, TalentSlot, Target, Team, Vec2,
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId, TalentSlot,
+    Target, Team, Vec2,
 };
 
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard};
-use crate::game::{Entity, Hit, World};
+use crate::game::{Entity, Hit, Modifier, World};
 
 fn set_ember_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
     let skills: Vec<u8> = f
@@ -228,6 +229,78 @@ fn sleight_of_fist_slashes_invulnerably_returns_and_supports_l25r_charges() {
             .unwrap_or(0),
         1
     );
+}
+
+/// An Ember fixture that sees only what its own team's eyes show.
+fn ember_with_own_sight() -> HeroTestFixture {
+    let mut f = HeroTestFixture::new(HeroId::EMBER_SPIRIT, 400);
+    f.world.all_vision = false;
+    set_ember_skills(&mut f, 7, 0, 4, 0, 0);
+    f
+}
+
+fn turn_invisible(f: &mut HeroTestFixture, unit: Entity) {
+    f.world.put_modifier(
+        unit,
+        Modifier::new(
+            Mk::ItemInvis {
+                effect: Ef::SHADOW_BLADE_INVIS,
+                fade_left: 0,
+                move_pct: 0,
+                backstab_damage: 0,
+                break_ticks: 0,
+                magic_barrier_left: 0,
+                phased: false,
+            },
+            Some(unit),
+            Some(Inflictor::Item(ItemId::SHADOW_BLADE)),
+            Some(300),
+        ),
+    );
+    f.world.refresh_stats();
+    f.world.refresh_sight();
+    assert!(!f.world.can_see(Team::Radiant, unit));
+}
+
+/// Steps through a whole Sleight, failing if Ember ever stands beside `hidden`: a slash on an
+/// unseen unit both damages it and tells Ember where it is.
+fn sleight_never_reaches(f: &mut HeroTestFixture, hidden: Entity) {
+    for _ in 0..60 {
+        assert!(
+            !f.pos(f.hero).within(f.pos(hidden), Fixed::from_int(50)),
+            "Sleight of Fist slashed a unit its team cannot see"
+        );
+        f.step(1);
+    }
+    assert!(!f.has_effect(f.hero, Ef::SLEIGHT_OF_FIST_CASTER));
+}
+
+#[test]
+fn sleight_of_fist_ignores_an_enemy_its_team_cannot_see() {
+    let mut f = ember_with_own_sight();
+    let hidden = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (450, 80));
+    turn_invisible(&mut f, hidden);
+    let hidden_hp = f.hp(hidden);
+    let foe_hp = f.hp(f.foe);
+
+    f.cast(0, 1, Target::Pos(f.pos(f.foe)));
+    sleight_never_reaches(&mut f, hidden);
+    assert_eq!(f.hp(hidden), hidden_hp);
+    assert!(f.hp(f.foe) < foe_hp, "the seen foe is still slashed");
+}
+
+#[test]
+fn sleight_of_fist_skips_a_victim_that_turns_invisible_mid_sleight() {
+    let mut f = ember_with_own_sight();
+    let fading = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (450, 80));
+    let fading_hp = f.hp(fading);
+
+    f.cast(0, 1, Target::Pos(f.pos(f.foe)));
+    f.step(1);
+    assert!(f.has_effect(f.hero, Ef::SLEIGHT_OF_FIST_CASTER));
+    turn_invisible(&mut f, fading);
+    sleight_never_reaches(&mut f, fading);
+    assert_eq!(f.hp(fading), fading_hp);
 }
 
 #[test]
