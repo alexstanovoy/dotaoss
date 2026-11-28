@@ -60,6 +60,21 @@ fn step(local: &mut bota_server::local::LocalMatch, sessions: &mut [ClientSessio
     super::support::step_sessions(local, sessions, &no_orders);
 }
 
+/// Thinks the ticks that retire a team when each misses its deadline.
+fn miss_late_ticks(
+    native: &mut NativeTeam,
+    local: &mut bota_server::local::LocalMatch,
+    sessions: &mut [ClientSession],
+) {
+    for _ in 0..MAX_CONSECUTIVE_LATE_TICKS {
+        assert_eq!(
+            native.think(&sessions[0]).err(),
+            Some(NativeError::Deadline)
+        );
+        step(local, sessions);
+    }
+}
+
 #[test]
 fn ticks_spent_initializing_a_heavy_pack_do_not_retire_the_team() {
     let (mut local, mut sessions) = five_against_five();
@@ -96,13 +111,7 @@ fn ticks_spent_initializing_a_heavy_pack_do_not_retire_the_team() {
             .expect("the initializing turn reaches the reply barrier");
         *timeout = Duration::ZERO;
     }));
-    for _ in 0..MAX_CONSECUTIVE_LATE_TICKS {
-        assert_eq!(
-            native.think(&sessions[0]).err(),
-            Some(NativeError::Deadline)
-        );
-        step(&mut local, &mut sessions);
-    }
+    miss_late_ticks(&mut native, &mut local, &mut sessions);
     assert_eq!(
         native.deadline_ticks(),
         u64::from(MAX_CONSECUTIVE_LATE_TICKS)
@@ -121,13 +130,7 @@ fn ticks_spent_initializing_a_heavy_pack_do_not_retire_the_team() {
     step(&mut local, &mut sessions);
     // Once initialized, late ticks count again.
     native.timeout = Duration::ZERO;
-    for _ in 0..MAX_CONSECUTIVE_LATE_TICKS {
-        assert_eq!(
-            native.think(&sessions[0]).err(),
-            Some(NativeError::Deadline)
-        );
-        step(&mut local, &mut sessions);
-    }
+    miss_late_ticks(&mut native, &mut local, &mut sessions);
     assert!(native.retired(), "gameplay deadlines still retire the team");
     let worker = native.worker.take().expect("worker");
     drop(native);

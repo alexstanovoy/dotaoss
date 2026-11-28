@@ -213,27 +213,14 @@ impl NativeTeam {
             })
             .map_err(|_| NativeError::Setup("could not create Lua team worker".to_owned()))?;
         match startup.recv_timeout(startup_timeout) {
-            Ok(Ok((seats, initializing))) => Ok(Self {
-                requests: Some(requests),
-                replies: Some(replies),
-                worker: Some(worker),
-                team,
-                seats,
-                timeout,
-                deterministic,
-                last_tick: None,
-                last_ended: false,
-                in_flight: false,
-                late_ticks: 0,
-                deadline_ticks: 0,
-                #[cfg(test)]
-                after_send: None,
-                discard_previous: false,
-                initializing,
-                failures: FailureLedger::default(),
-                statistics: measured.then(Default::default),
-                draft,
-            }),
+            Ok(Ok((seats, initializing))) => {
+                let mut native = Self::running(requests, replies, worker, team, seats, timeout);
+                native.deterministic = deterministic;
+                native.initializing = initializing;
+                native.statistics = measured.then(Default::default);
+                native.draft = draft;
+                Ok(native)
+            }
             result => {
                 drop(requests);
                 drop(replies);
@@ -245,6 +232,39 @@ impl NativeTeam {
             }
         }
     }
+    /// A team whose worker answers behind `requests` and `replies`, before its first turn:
+    /// unmeasured, live, and not replaying a draft.
+    fn running(
+        requests: SyncSender<Request>,
+        replies: Receiver<Reply>,
+        worker: JoinHandle<()>,
+        team: Team,
+        seats: Vec<BotSeat>,
+        timeout: Duration,
+    ) -> Self {
+        Self {
+            requests: Some(requests),
+            replies: Some(replies),
+            worker: Some(worker),
+            team,
+            seats,
+            timeout,
+            deterministic: false,
+            last_tick: None,
+            last_ended: false,
+            in_flight: false,
+            late_ticks: 0,
+            deadline_ticks: 0,
+            #[cfg(test)]
+            after_send: None,
+            discard_previous: false,
+            initializing: Arc::default(),
+            failures: FailureLedger::default(),
+            statistics: None,
+            draft: None,
+        }
+    }
+
     pub(super) fn draft_frames(&self) -> &[ServerMsg] {
         self.draft.as_ref().map_or(&[], |draft| &draft.frames)
     }
@@ -319,6 +339,12 @@ impl NativeTeam {
         if let Some(after_send) = self.after_send.take() {
             after_send(&mut self.timeout);
         }
+        self.answer(began, waited_on_initialization)
+    }
+
+    /// The reply to the request just sent: its turn when it came within the deadline, else a
+    /// late tick whose turn, if any, is discarded.
+    fn answer(&mut self, began: Instant, waited_on_initialization: bool) -> Reply {
         match self.receive(began) {
             Ok(turn) if began.elapsed() <= self.timeout => {
                 self.late_ticks = 0;

@@ -658,7 +658,6 @@ impl LuaTeam {
         let tick = snapshot.tick;
         let assign_lanes = snapshot.map.id == MapId(0);
         let activity_before = self.hook_activity;
-        self.initializing.store(false, Ordering::Release);
         self.last_tick = Some(tick);
         self.replace_snapshot(snapshot)?;
         self.begin_host_tick()?;
@@ -727,6 +726,8 @@ impl LuaTeam {
     }
 
     fn replace_snapshot(&mut self, snapshot: Snapshot) -> Result<(), BindingError> {
+        // A think starts with this snapshot: it has not spent initialization fuel yet.
+        self.initializing.store(false, Ordering::Release);
         let retired = {
             let mut state = self.state.borrow_mut();
             api::runes::observe(&mut state, &snapshot);

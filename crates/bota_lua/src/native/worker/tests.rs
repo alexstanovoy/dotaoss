@@ -8,26 +8,14 @@ fn native_team(
     worker: JoinHandle<()>,
     timeout: Duration,
 ) -> NativeTeam {
-    NativeTeam {
-        after_send: None,
-        requests: Some(requests),
-        replies: Some(replies),
-        worker: Some(worker),
-        team: Team::Radiant,
-        seats: Vec::new(),
-        deterministic: false,
+    NativeTeam::running(
+        requests,
+        replies,
+        worker,
+        Team::Radiant,
+        Vec::new(),
         timeout,
-        last_tick: None,
-        last_ended: false,
-        in_flight: false,
-        late_ticks: 0,
-        deadline_ticks: 0,
-        discard_previous: false,
-        initializing: Arc::default(),
-        failures: FailureLedger::default(),
-        statistics: None,
-        draft: None,
-    }
+    )
 }
 
 #[test]
