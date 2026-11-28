@@ -11,8 +11,8 @@ use crate::heroes::shared_talents_data::SHARED_TALENT_ROWS;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
-    AbilityDef, Behavior, BlockTiming, Dec, Dispel, Growth, HERO, Ms, Pierces, TargetFilter,
-    UnitDef, rules,
+    AbilityDef, Behavior, BlockTiming, CastRange, Dec, Dispel, Growth, HERO, Ms, Pierces,
+    TargetFilter, UnitDef, rules,
 };
 
 /// One hero as its script has it, over `npc_dota_hero_base`'s defaults.
@@ -701,6 +701,18 @@ pub const fn target_filter_from_data(data: &'static AbilityData) -> TargetFilter
     }
 }
 
+/// Whether a per-rank table holds more than one value.
+const fn ranks_differ(values: &[i32]) -> bool {
+    let mut i = 1;
+    while i < values.len() {
+        if values[i] != values[0] {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
 const fn cast_point_ms_from_data(data: &'static AbilityData) -> u32 {
     if !data.cast_point.is_empty() && data.cast_point[0].0 != 0 {
         return data.cast_point[0].0;
@@ -773,6 +785,11 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
     } else {
         0
     };
+    let cast_range = if ranks_differ(data.cast_range) {
+        CastRange::EddaLevels(data.cast_range)
+    } else {
+        CastRange::Base
+    };
 
     let pierces = if matches!(data.pierces_immunity, Some(true))
         || data.target_flags.has(TargetFlags::MAGIC_IMMUNE_ENEMIES)
@@ -828,6 +845,7 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
         cooldown,
         cooldown_ms,
         range,
+        cast_range,
         point,
         duration,
         toggle,
@@ -926,6 +944,38 @@ mod tests {
     use super::*;
     use crate::heroes::{crystal_maiden, pudge, sven};
     use crate::{ModifierKind, ability_cooldown};
+
+    #[test]
+    fn imported_cast_ranges_follow_rank() {
+        for (id, ranges) in [
+            (AbilityId::VACUUM, &[450, 500, 550, 600][..]),
+            (AbilityId::EARTHBIND, &[750, 900, 1050, 1200]),
+            (AbilityId::TELEKINESIS, &[550, 575, 600, 625]),
+            (AbilityId::ADAPTIVE_STRIKE, &[600, 675, 750, 825]),
+            (AbilityId::MORPH, &[700, 850, 1000]),
+            (AbilityId::GRAPPLING_CLAW, &[650, 750, 850, 950]),
+            (AbilityId::TALON_TOSS, &[650, 750, 850, 950]),
+        ] {
+            for (rank, &range) in ranges.iter().enumerate() {
+                let level = u8::try_from(rank + 1).expect("a rank");
+                assert_eq!(
+                    crate::ability_cast_range(id, level),
+                    range,
+                    "{id:?} level {level}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn little_friends_reaches_its_own_imported_range() {
+        assert_eq!(crate::ability_cast_range(AbilityId::LITTLE_FRIENDS, 1), 750);
+    }
+
+    #[test]
+    fn an_explicit_range_overrides_the_script_table() {
+        assert_eq!(crate::ability_cast_range(AbilityId::ANTIMAGE_BLINK, 4), 0);
+    }
 
     fn assert_ability_def_eq(a: &AbilityDef, b: &AbilityDef) {
         assert_eq!(a.id, b.id, "id mismatch for {}", a.key);

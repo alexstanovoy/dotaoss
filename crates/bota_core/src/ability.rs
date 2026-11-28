@@ -505,6 +505,21 @@ pub fn ability_cooldown_ranks(id: AbilityId) -> usize {
     ability_def(id).map_or(0, |def| def.cooldown.len().max(def.cooldown_ms.len()))
 }
 
+/// How far a cast reaches at a level (from one), as its script gives it: what the caster's
+/// upgrades and talents add is the world's to know.
+#[inline]
+pub fn ability_cast_range(id: AbilityId, level: u8) -> i32 {
+    ability_def(id).map_or(0, |def| {
+        let rank = usize::from(level.max(1) - 1);
+        match def.cast_range {
+            CastRange::Base => def.range,
+            CastRange::Levels(ranges) => ranges[rank.min(ranges.len() - 1)],
+            CastRange::EddaLevels(ranges) => ability_rank_value(ranges, rank),
+            CastRange::Value(value) => value.at(rank).int(),
+        }
+    })
+}
+
 /// Read a numeric ability table at a zero-based rank, including Edda's extra rank.
 pub fn ability_rank_value<T>(values: &[T], level: usize) -> T
 where
@@ -728,9 +743,11 @@ impl AbilityDef {
         self
     }
 
+    /// One reach at every level, in place of the script's.
     #[must_use]
     pub const fn with_range(mut self, range: i32) -> Self {
         self.range = range;
+        self.cast_range = CastRange::Base;
         self
     }
 

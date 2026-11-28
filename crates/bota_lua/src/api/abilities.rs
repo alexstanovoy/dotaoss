@@ -203,7 +203,7 @@ fn innate_view(state: &State, owner: EntityId, id: AbilityId) -> Option<View> {
     Some(View {
         key: definition.key,
         level: 1,
-        range: definition.range,
+        range: bota_core::ability_cast_range(id, 1),
         castable: Some(false),
         learnable: false,
         mana_cost: bota_core::ability_mana_cost(id, 1),
@@ -258,7 +258,7 @@ fn ability_view(
     Some(View {
         key: definition.key,
         level,
-        range: definition.range,
+        range: bota_core::ability_cast_range(id, level),
         castable: Some(false),
         learnable: false,
         mana_cost: bota_core::ability_mana_cost(id, level.max(1)),
