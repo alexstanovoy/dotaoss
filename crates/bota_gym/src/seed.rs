@@ -1,14 +1,33 @@
 //! The seeding scheme: every random choice of a run is a pure function of one run seed.
 //!
-//! A run seed fans out by *stream* and *domain*: [`derive_seed`]`(base, stream, domain)` mixes
-//! the three with the SplitMix64 finaliser, so seeds of different streams (games, seats) and
-//! of different domains (the match, an opponent draw, a policy's sampling) never repeat one
-//! another however they are combined. A game's stream is its [`GameId::key`], unique per
-//! `(slot, game ordinal)` for up to [`MAX_SLOTS`] slots, so the `n`th game of slot `s` meets the
-//! same world and draws in every run with the same seed, whatever ran beside it.
+//! A run seed fans out by *stream* (games, seats) and *domain* (the match, an opponent draw, a
+//! policy's sampling): [`derive_seed`]`(base, stream, domain)` is the SplitMix64 finaliser, a
+//! bijection of `u64`, applied to `base ^ domain ^ stream·φ` (φ the odd 64-bit golden ratio). A
+//! game's stream is its [`GameId::key`], unique per `(slot, game ordinal)` for up to
+//! [`MAX_SLOTS`] slots, so the `n`th game of slot `s` meets the same world and draws in every
+//! run with the same seed, whatever ran beside it.
 //!
-//! Domains are the caller's: any distinct 64-bit constants (an ASCII tag reads well). The gym
-//! itself uses none except [`seat_seed`]'s.
+//! Sixty-four bits cannot tell every `(base, stream, domain)` apart. What the scheme does keep:
+//!
+//! - **One run, one domain: distinct streams never share a seed.** Nor do distinct domains of
+//!   one run and stream: each input alone maps to the seed one to one.
+//! - **Across streams and domains of one run**, two seeds coincide exactly when
+//!   `domain ^ domain' == stream·φ ^ stream'·φ`: for game keys and distinct domains, a 64-bit
+//!   accident, as rare as between independent random seeds.
+//! - **Neighbours are unrelated**: streams `n` and `n + 1`, consecutive games of a slot and
+//!   consecutive run seeds give seeds about half of whose bits differ.
+//! - **The base and the domain enter alike**: `derive_seed(base ^ x, stream, domain ^ x)` is
+//!   `derive_seed(base, stream, domain)` for every `x`. Runs `b` and `b'` draw each other's
+//!   numbers in domains `d` and `d'` whenever `b ^ b' == d ^ d'`. Run seeds are usually small
+//!   counters, so keep every two domains' XOR far from small: eight-byte ASCII tags differing in
+//!   their last bytes (the high bits of `u64::from_le_bytes`) are; small integers are not (run 0's
+//!   domain 3 is run 1's domain 2), nor are tags differing only in their first byte.
+//!
+//! Recorded runs replay only while the scheme's outputs hold, so its known limits are documented
+//! and pinned rather than traded for others.
+//!
+//! Domains are the caller's: any 64-bit constants apart as above. The gym itself uses none
+//! except [`seat_seed`]'s.
 //!
 //! [`paired_games`] plans evaluations that cancel the side advantage: every opponent meets the
 //! evaluated bot on the same seed once from each side, so a seed's world and randomness are
@@ -24,7 +43,8 @@ pub const MAX_PLANS: usize = 1 << 20;
 /// Domain of [`seat_seed`].
 const SEAT_DOMAIN: u64 = 0x7374_796c_655f_6472;
 
-/// A seed for `stream` in `domain`, derived from `base`.
+/// A seed for `stream` in `domain`, derived from `base`: one to one in each argument alone; see
+/// the [module docs](self) for what keeps seeds of different arguments apart and what does not.
 pub const fn derive_seed(base: u64, stream: u64, domain: u64) -> u64 {
     let mut value = base ^ stream.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ domain;
     value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -42,7 +62,8 @@ pub const fn splitmix64(state: &mut u64) -> u64 {
 }
 
 /// The seed of one seat of a match: what that seat's own randomness (a bot's style, its
-/// sampling) starts from, distinct per seat of the same match seed.
+/// sampling) starts from. Seats of one match seed never share it; seats of different match seeds
+/// share it only by a 64-bit accident, since `(seat + 1)·domain` spreads small seats far apart.
 pub const fn seat_seed(match_seed: u64, seat: usize) -> u64 {
     let mut state = match_seed ^ (seat as u64).wrapping_add(1).wrapping_mul(SEAT_DOMAIN);
     splitmix64(&mut state)
@@ -182,6 +203,106 @@ mod tests {
         let mut random = SplitMix64::new(42);
         assert_eq!(random.next_u64(), Ok(0xbdd7_3226_2feb_6e95));
         assert_eq!(random.checkpoint().1, 1);
+    }
+
+    const PHI: u64 = 0x9e37_79b9_7f4a_7c15;
+    /// Domains as callers write them: tags, and the small integers the docs warn about.
+    const DOMAINS: [u64; 6] = [
+        u64::from_le_bytes(*b"testgame"),
+        u64::from_le_bytes(*b"test_bot"),
+        u64::from_le_bytes(*b"opponent"),
+        0,
+        1,
+        2,
+    ];
+
+    fn distinct(seeds: impl IntoIterator<Item = u64>) -> (usize, usize) {
+        let mut seen = std::collections::HashSet::new();
+        let mut count = 0;
+        for seed in seeds {
+            seen.insert(seed);
+            count += 1;
+        }
+        (seen.len(), count)
+    }
+
+    /// The fewest and the mean (in thousandths) differing bits between consecutive seeds.
+    fn avalanche(seed_of: impl Fn(u64) -> u64) -> (u32, u64) {
+        const PAIRS: u64 = 1 << 14;
+        let (mut fewest, mut total) = (u64::BITS, 0);
+        for index in 0..PAIRS {
+            let differing = (seed_of(index) ^ seed_of(index + 1)).count_ones();
+            fewest = fewest.min(differing);
+            total += u64::from(differing);
+        }
+        (fewest, total * 1000 / PAIRS)
+    }
+
+    #[test]
+    fn no_two_streams_or_domains_of_a_run_share_a_seed_over_a_large_sweep() {
+        for base in [0, 1, 20_261_113] {
+            let seeds = DOMAINS.into_iter().flat_map(|domain| {
+                (0..1 << 15).map(move |stream| derive_seed(base, stream, domain))
+            });
+            let (unique, count) = distinct(seeds);
+            assert_eq!(unique, count, "run {base}");
+        }
+    }
+
+    #[test]
+    fn every_game_of_every_slot_has_a_seed_of_its_own_in_each_domain() {
+        let seeds = DOMAINS[..3].iter().flat_map(|&domain| {
+            (0..MAX_SLOTS).flat_map(move |slot| {
+                (0..64).map(move |game| GameId { slot, game }.seed(7, domain).expect("a seed"))
+            })
+        });
+        let (unique, count) = distinct(seeds);
+        assert_eq!(unique, count);
+    }
+
+    #[test]
+    fn neighbouring_streams_games_and_runs_give_unrelated_seeds() {
+        let domain = DOMAINS[2];
+        let streams = avalanche(|stream| derive_seed(7, stream, domain));
+        let games = avalanche(|game| GameId { slot: 3, game }.seed(7, domain).expect("a seed"));
+        let runs = avalanche(|base| derive_seed(base, 3, domain));
+        let seats = avalanche(|seat| seat_seed(7, seat as usize));
+        for (fewest, mean) in [streams, games, runs, seats] {
+            // Independent seeds differ in 32 bits on average; 16 standard errors of slack.
+            assert!((31_500..=32_500).contains(&mean), "mean {mean}/1000 bits");
+            assert!(fewest >= 8, "only {fewest} bits apart");
+        }
+    }
+
+    #[test]
+    fn seats_of_consecutive_matches_never_share_a_seat_seed() {
+        let seeds = (0..1 << 12).flat_map(|seed| {
+            (0..bota_proto::limits::MAX_SEATS).map(move |seat| seat_seed(seed, seat))
+        });
+        let (unique, count) = distinct(seeds);
+        assert_eq!(unique, count);
+    }
+
+    /// The documented limits, pinned so a change of scheme is a deliberate one.
+    #[test]
+    fn base_and_domain_enter_alike_so_runs_apart_by_two_domains_xor_share_seeds() {
+        for stream in [0, 1, 515] {
+            let x = 0x1234_5678_9abc_def0;
+            assert_eq!(
+                derive_seed(9 ^ x, stream, DOMAINS[0] ^ x),
+                derive_seed(9, stream, DOMAINS[0])
+            );
+            // Small integer domains beside small run seeds: run 0's domain 3 is run 1's domain 2.
+            assert_eq!(derive_seed(0, stream, 3), derive_seed(1, stream, 2));
+        }
+        // Different streams and domains of one run meet exactly where the docs say.
+        let (stream, other): (u64, u64) = (4, 5);
+        let domain = DOMAINS[1];
+        let meeting = domain ^ stream.wrapping_mul(PHI) ^ other.wrapping_mul(PHI);
+        assert_eq!(
+            derive_seed(9, stream, domain),
+            derive_seed(9, other, meeting)
+        );
     }
 
     #[test]

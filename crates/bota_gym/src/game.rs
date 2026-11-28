@@ -139,6 +139,12 @@ struct CompletedTick {
 }
 
 /// One in-process lockstep match.
+///
+/// Every way to step comes twice. [`Self::step`], [`Self::advance`] and their kin hand each seat
+/// its stream as the wire carries it, a snapshot of its own included: all seats of a side but one
+/// get a deep copy of the side's view, every tick. [`Self::step_shared`], [`Self::advance_shared`]
+/// and [`Self::advance_shared_with_facts`] tell the same, with one immutable snapshot per side
+/// that the side's seats share: the way to step in process.
 pub struct Game<A: Access = Player> {
     local: LocalMatch,
     seats: usize,
@@ -314,21 +320,37 @@ impl<A: Access> Game<A> {
 
     /// Advances one tick with orders and structured team chat, both in slot order.
     /// Supply one line batch per seat, or an empty outer slice to send no lines.
+    ///
+    /// Every seat gets a snapshot of its own, as over the wire: all but one seat of a side get a
+    /// deep copy of the side's view. In process, [`Self::step_shared`] tells the same without
+    /// the copies.
     pub fn step_with_lines(
         &mut self,
         orders: &[&[OutgoingOrder]],
         lines: &[&[Line]],
     ) -> Result<Vec<Vec<ServerMsg>>, GymError> {
-        self.step_shared(orders, lines).map(wire_streams)
+        let streams = self.step_shared(orders, lines)?;
+        Ok(on_the_wire(&mut self.local, streams))
     }
 
-    /// Like [`Self::step_with_lines`], with shared team snapshots and slot-ordered messages.
+    /// Like [`Self::step_with_lines`], with one immutable snapshot per side that every seat of
+    /// the side shares, in slot-ordered messages: the in-process way to step, with nothing copied.
+    /// Hand the streams back with [`Self::recycle_streams`] once read, and the next ticks reuse
+    /// their storage.
     pub fn step_shared(
         &mut self,
         orders: &[&[OutgoingOrder]],
         lines: &[&[Line]],
     ) -> Result<Vec<Vec<LocalMessage>>, GymError> {
         self.step_told(orders, lines).map(|tick| tick.step.streams)
+    }
+
+    /// Returns a tick's streams from [`Self::step_shared`] or [`Self::advance_shared`] once
+    /// read: their buffers, and every snapshot nobody else still holds, are reused for the next
+    /// ticks instead of allocated anew. A snapshot still held elsewhere stays as it is; whatever
+    /// a reused one held is overwritten before any seat sees it.
+    pub fn recycle_streams(&mut self, streams: Vec<Vec<LocalMessage>>) {
+        self.local.recycle_streams(streams);
     }
 
     fn step_told(
@@ -400,12 +422,14 @@ impl<A: Access> Game<A> {
         ticks: u32,
         mut each_tick: impl FnMut(Vec<Vec<ServerMsg>>) -> Result<(), E>,
     ) -> Result<Advance, E> {
-        self.advance_shared(orders, lines, ticks, |streams| {
-            each_tick(wire_streams(streams))
+        self.advance_ticks(orders, lines, ticks, |step, local| {
+            each_tick(on_the_wire(local, step.streams))
         })
     }
 
     /// Like [`Self::advance_with_lines`], passing immutable team snapshots through to the caller.
+    /// The streams are the caller's to keep; [`Self::step_shared`] and
+    /// [`Self::recycle_streams`] step with storage reused instead.
     pub fn advance_shared<E: From<GymError>>(
         &mut self,
         orders: &[&[OutgoingOrder]],
@@ -523,12 +547,36 @@ impl Game<Privileged> {
         mut each_tick: impl FnMut(Vec<Vec<ServerMsg>>, Truth<'_>, &[Event], &[Command]) -> Result<(), E>,
     ) -> Result<Advance, E> {
         self.advance_ticks(orders, &[], ticks, |step, local| {
-            each_tick(
-                wire_streams(step.streams),
+            let streams = on_the_wire(local, step.streams);
+            each_tick(streams, Truth { local }, &step.events, &step.orders)
+        })
+    }
+
+    /// Like [`Self::advance_with_facts`], with each tick's streams as [`Self::step_shared`] tells
+    /// them, and each seat's lines on the first tick. The streams are lent: what `each_tick`
+    /// leaves in them goes back to the match to be reused, so clone a message (a snapshot's is
+    /// one reference count) or take it out to keep it.
+    pub fn advance_shared_with_facts<E: From<GymError>>(
+        &mut self,
+        orders: &[&[OutgoingOrder]],
+        lines: &[&[Line]],
+        ticks: u32,
+        mut each_tick: impl FnMut(
+            &mut [Vec<LocalMessage>],
+            Truth<'_>,
+            &[Event],
+            &[Command],
+        ) -> Result<(), E>,
+    ) -> Result<Advance, E> {
+        self.advance_ticks(orders, lines, ticks, |mut step, local| {
+            let told = each_tick(
+                &mut step.streams,
                 Truth { local },
                 &step.events,
                 &step.orders,
-            )
+            );
+            local.recycle_streams(step.streams);
+            told
         })
     }
 
@@ -591,6 +639,17 @@ impl<'a> Truth<'a> {
     pub fn full_view(self) -> WorldView {
         self.local.world().view_full()
     }
+}
+
+/// Each seat's stream as the wire carries it, every seat with a snapshot of its own; the emptied
+/// stream buffers go back to the match.
+fn on_the_wire(local: &mut LocalMatch, mut streams: Vec<Vec<LocalMessage>>) -> Vec<Vec<ServerMsg>> {
+    let told = streams
+        .iter_mut()
+        .map(|stream| stream.drain(..).map(LocalMessage::into_wire).collect())
+        .collect();
+    local.recycle_streams(streams);
+    told
 }
 
 /// One-order-per-seat orders (as many as a match has seats) as batches of one or none.
@@ -764,6 +823,158 @@ mod tests {
             })
             .collect();
         validate_tick(&local.iter().map(Vec::as_slice).collect::<Vec<_>>())
+    }
+
+    const NONE: [&[OutgoingOrder]; 10] = [&[]; 10];
+
+    /// Five seats a side on `map`, cut long after any test ends.
+    fn five_on_five(map: bota_proto::MapId, seed: u64) -> MatchSpec {
+        let picks = (0..10)
+            .map(|slot| bota_proto::Pick {
+                slot: bota_proto::SlotId(slot),
+                team: if slot < 5 { Team::Radiant } else { Team::Dire },
+                hero: bota_proto::HeroId(u16::from(slot)),
+            })
+            .collect();
+        MatchSpec::new(map, picks, seed, 1 << 20)
+    }
+
+    fn wired(streams: &[Vec<LocalMessage>]) -> Vec<Vec<ServerMsg>> {
+        streams
+            .iter()
+            .map(|stream| {
+                stream
+                    .iter()
+                    .cloned()
+                    .map(LocalMessage::into_wire)
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn snapshot(stream: &[LocalMessage]) -> &std::sync::Arc<WorldView> {
+        match stream.first() {
+            Some(LocalMessage::Snapshot(view)) => view,
+            _ => panic!("an idle seat's tick begins with its snapshot"),
+        }
+    }
+
+    #[test]
+    fn stepping_shared_and_recycled_tells_every_seat_what_stepping_owned_does() {
+        let spec = five_on_five(bota_core::MAP2_ID, 17);
+        let (mut owned, _) = Game::<Player>::new(&spec).expect("a game");
+        let (mut shared, _) = Game::<Player>::new_shared(&spec).expect("a game");
+        // Past the horn, so units come into the views that reused storage once held fewer of.
+        let until = bota_core::map_of(spec.map).pregame_ticks + 20 * 30;
+        while owned.tick() < until {
+            let told = owned.step_batches(&NONE).expect("a tick");
+            let streams = shared.step_shared(&NONE, &[]).expect("a tick");
+            assert_eq!(wired(&streams), told, "tick {}", owned.tick());
+            shared.recycle_streams(streams);
+        }
+    }
+
+    #[test]
+    fn a_sides_seats_share_one_snapshot_of_their_own_side() {
+        let (mut game, _) =
+            Game::<Player>::new_shared(&five_on_five(bota_core::MAP2_ID, 5)).expect("a game");
+        let streams = game.step_shared(&NONE, &[]).expect("a tick");
+        for (seat, stream) in streams.iter().enumerate() {
+            let (side, first) = if seat < 5 {
+                (Team::Radiant, 0)
+            } else {
+                (Team::Dire, 5)
+            };
+            assert_eq!(snapshot(stream).viewer, Some(side));
+            assert!(std::sync::Arc::ptr_eq(
+                snapshot(stream),
+                snapshot(&streams[first])
+            ));
+        }
+        assert!(
+            !std::sync::Arc::ptr_eq(snapshot(&streams[0]), snapshot(&streams[5])),
+            "each side is told its own view"
+        );
+    }
+
+    #[test]
+    fn recycled_streams_lend_their_snapshot_storage_to_the_next_tick() {
+        let (mut game, _) =
+            Game::<Player>::new_shared(&five_on_five(bota_core::MAP2_ID, 5)).expect("a game");
+        let players = |streams: &[Vec<LocalMessage>]| {
+            [0, 5].map(|seat| snapshot(&streams[seat]).players.as_ptr())
+        };
+        let first = game.step_shared(&NONE, &[]).expect("a tick");
+        let storage = players(&first);
+        game.recycle_streams(first);
+        let second = game.step_shared(&NONE, &[]).expect("a tick");
+        assert_eq!(players(&second), storage);
+    }
+
+    #[test]
+    fn advancing_shared_with_facts_tells_what_advancing_owned_with_facts_does() {
+        let spec = five_on_five(bota_core::MAP2_ID, 29);
+        let (mut owned, _) = Game::<Privileged>::new(&spec).expect("a game");
+        let (mut shared, _) = Game::<Privileged>::new(&spec).expect("a game");
+        let mut told = Vec::new();
+        let owned_end = owned
+            .advance_with_facts(&NONE, 90, |streams, truth, events, orders| {
+                told.push((
+                    streams,
+                    truth.stats(),
+                    format!("{events:?}"),
+                    orders.to_vec(),
+                ));
+                Ok::<_, GymError>(())
+            })
+            .expect("ticks");
+        let mut ticks = told.into_iter();
+        let shared_end = shared
+            .advance_shared_with_facts(&NONE, &[], 90, |streams, truth, events, orders| {
+                let tick = (wired(streams), truth.stats(), format!("{events:?}"));
+                let (streams, stats, events, expected) = ticks.next().expect("as many ticks");
+                assert_eq!(tick, (streams, stats, events));
+                assert_eq!(orders, expected);
+                Ok::<_, GymError>(())
+            })
+            .expect("ticks");
+        assert_eq!(shared_end, owned_end);
+        assert!(ticks.next().is_none(), "as many ticks");
+    }
+
+    /// The time of one tick of an idle five-on-five once the lanes meet, for each way of stepping
+    /// a game: `cargo test --profile test-release -p bota_gym --lib -- --ignored --nocapture
+    /// step_cost`.
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn step_cost_of_a_five_on_five() {
+        const MEASURED: u32 = 900;
+        type Stepper = fn(&mut Game<Player>, &[&[OutgoingOrder]]);
+        let ways: [(&str, Stepper); 3] = [
+            ("owned", |game, none| {
+                drop(game.step_batches(none).expect("a tick"))
+            }),
+            ("shared, dropped", |game, none| {
+                drop(game.step_shared(none, &[]).expect("a tick"))
+            }),
+            ("shared, recycled", |game, none| {
+                let streams = game.step_shared(none, &[]).expect("a tick");
+                game.recycle_streams(streams);
+            }),
+        ];
+        for (name, step) in ways {
+            let spec = five_on_five(bota_proto::MapId(0), 11);
+            let (mut game, _) = Game::<Player>::new(&spec).expect("a game");
+            let lanes_meet = bota_core::map_of(spec.map).pregame_ticks + 30 * 30;
+            while game.tick() < lanes_meet {
+                step(&mut game, &NONE);
+            }
+            let started = std::time::Instant::now();
+            for _ in 0..MEASURED {
+                step(&mut game, &NONE);
+            }
+            println!("{name}: {:?} a tick", started.elapsed() / MEASURED);
+        }
     }
 
     fn tick_of(game: &mut Game<Privileged>) -> Vec<ServerMsg> {
