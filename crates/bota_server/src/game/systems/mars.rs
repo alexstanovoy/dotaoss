@@ -10,6 +10,7 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
+use crate::game::carriers::Carrier;
 use crate::game::{
     ArenaOfBlood, ArenaSpearCooldown, GroundZone, InstantAttackSpec, MAX_ARENAS,
     MAX_ARENAS_PER_OWNER, MAX_MARS_SPEARS, MarsSpear, Purpose, Push, PushPhase, RemovalReason,
@@ -100,7 +101,7 @@ impl World {
 
         if self.mars.spears.len() >= MAX_MARS_SPEARS {
             let evicted = self.mars.spears.remove(0);
-            self.release_spear_skewered(&evicted, false);
+            self.release_spear_skewered(&evicted, false, evicted.pos);
         }
         self.mars.spears.push(MarsSpear {
             owner: caster,
@@ -267,6 +268,10 @@ impl World {
         if !self.is_hero(target) || !self.foes(attacker, target) {
             return target;
         }
+        // No active Bulwark anywhere: skip the scan of every entity.
+        if !self.has_carriers(&[Carrier::Effect(Ef::MARS_BULWARK_ACTIVE)]) {
+            return target;
+        }
         if self
             .kind
             .get(attacker)
@@ -413,7 +418,7 @@ impl World {
         let mut kept = Vec::with_capacity(spears.len());
         for mut sp in spears {
             if sp.distance_left <= Fixed::ZERO {
-                self.release_spear_skewered(&sp, false);
+                self.release_spear_skewered(&sp, false, sp.pos);
                 continue;
             }
             let prev = sp.pos;
@@ -567,11 +572,12 @@ impl World {
             }
 
             if !sp.skewered.is_empty() && self.spear_hits_obstacle(&sp, prev, next) {
-                self.release_spear_skewered(&sp, true);
+                // Pinned against the obstacle, at the last tip short of it.
+                self.release_spear_skewered(&sp, true, prev);
                 continue;
             }
             if sp.distance_left <= Fixed::ZERO {
-                self.release_spear_skewered(&sp, false);
+                self.release_spear_skewered(&sp, false, next);
                 continue;
             }
             kept.push(sp);
@@ -616,11 +622,15 @@ impl World {
         false
     }
 
-    fn release_spear_skewered(&mut self, sp: &MarsSpear, impale: bool) {
+    /// Lets the skewered go at `at`, each settled on ground it can stand on.
+    fn release_spear_skewered(&mut self, sp: &MarsSpear, impale: bool, at: Vec2) {
         for &v in &sp.skewered {
             self.remove_modifiers_where(v, RemovalReason::Teardown, |h| {
                 h.kind.effect_id() == Ef::MARS_SPEAR_IMPALE && h.source == Some(sp.owner)
             });
+            if self.alive(v) {
+                self.land_forced_move(v, at);
+            }
             if impale && self.alive(v) {
                 self.apply_ability_mod(
                     v,
@@ -1116,7 +1126,7 @@ impl World {
                 }
             });
             for sp in dropped {
-                self.release_spear_skewered(&sp, false);
+                self.release_spear_skewered(&sp, false, sp.pos);
             }
             self.mars.arenas.retain(|a| a.owner != entity);
             self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
