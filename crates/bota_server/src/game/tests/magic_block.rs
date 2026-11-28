@@ -283,9 +283,11 @@ fn positive_hostile_damage_mutes_blink_for_ninety_ticks_with_octarine() {
     let mut fx = super::hero_harness::HeroTestFixture::new(bota_proto::HeroId::LION, 600);
     let world = &mut fx.world;
     hand_item(world, fx.hero, ItemId::BLINK_DAGGER, 0);
-    hand_item(world, fx.hero, ItemId::OCTARINE_CORE, 0);
+    world.inventory.get_mut(fx.hero).unwrap().slots[1] =
+        Some(fresh_stack(ItemId::OCTARINE_CORE, 0));
     world.refresh_stats();
+    assert!(world.stats.get(fx.hero).unwrap().cooldown_rate_bp < rules::NOMINAL_BP);
     world.push_hit(Some(fx.foe), fx.hero, 40, DamageKind::Pure, None);
     world.step();
-    assert_eq!(world.item_cooldown(fx.hero, ItemId::BLINK_DAGGER), Some(90));
+    assert_eq!(slot_of(world, fx.hero, 0).unwrap().cooldown, 90);
 }
