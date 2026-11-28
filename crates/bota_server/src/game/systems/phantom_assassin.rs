@@ -2,8 +2,7 @@
 
 use bota_core::rules::{self, units};
 use bota_core::{
-    Dispel, ModFlags as Fl, ModifierKind as Mk, Odds, StatDelta as Sd, ability_def, facing_towards,
-    move_towards,
+    Dispel, ModFlags as Fl, ModifierKind as Mk, Odds, StatDelta as Sd, facing_towards, move_towards,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
@@ -195,7 +194,7 @@ impl World {
     }
 
     pub(crate) fn cast_fan_of_knives(&mut self, c: Entity, _lvl: usize) -> bool {
-        if !self.alive(c) || (!self.has_shard(c) && !self.has_scepter(c)) {
+        if !self.alive(c) || !self.has_scepter(c) {
             return false;
         }
         let Some(center) = self.pos(c) else {
@@ -307,35 +306,32 @@ impl World {
         if self.carried_level(pa, Ab::BLUR) == 0 {
             return;
         }
-        if self.has_scepter(pa) {
-            self.refresh_allowed_cooldowns(pa, false, |id| {
-                !ability_def(id).is_some_and(|def| def.ultimate)
-            });
-        } else if self.has_shard(pa) {
-            let refund = self.lv_int(pa, &BLUR_V.cooldown_refund_pct, 0);
-            if refund <= 0 {
-                return;
-            }
-            let slots: Vec<(Ab, u8)> = self
-                .abilities
-                .get(pa)
-                .map(|b| b.slots.iter().map(|s| (s.id, s.level)).collect())
-                .unwrap_or_default();
-            for (id, level) in slots {
-                if level > 0 {
-                    let cut = (u64::from(self.ability_cooldown(pa, id, level)) * refund as u64
-                        / 100) as u32;
-                    if let Some(b) = self.abilities.get_mut(pa)
-                        && let Some(s) = b.slots.iter_mut().find(|s| s.id == id)
-                    {
-                        s.cooldown = s.cooldown.saturating_sub(cut);
-                    }
+        if !self.has_shard(pa) {
+            return;
+        }
+        let refund = self.lv_int(pa, &BLUR_V.cooldown_refund_pct, 0);
+        if refund <= 0 {
+            return;
+        }
+        let slots: Vec<(Ab, u8)> = self
+            .abilities
+            .get(pa)
+            .map(|b| b.slots.iter().map(|s| (s.id, s.level)).collect())
+            .unwrap_or_default();
+        for (id, level) in slots {
+            if level > 0 {
+                let cut =
+                    (u64::from(self.ability_cooldown(pa, id, level)) * refund as u64 / 100) as u32;
+                if let Some(b) = self.abilities.get_mut(pa)
+                    && let Some(s) = b.slots.iter_mut().find(|s| s.id == id)
+                {
+                    s.cooldown = s.cooldown.saturating_sub(cut);
                 }
             }
-            let period = self.ability_recharge_period(pa, Ab::PHANTOM_STRIKE);
-            let cut = (u64::from(period) * refund as u64 / 100) as u32;
-            self.advance_ability_recharge(pa, Ab::PHANTOM_STRIKE, cut);
         }
+        let period = self.ability_recharge_period(pa, Ab::PHANTOM_STRIKE);
+        let cut = (u64::from(period) * refund as u64 / 100) as u32;
+        self.advance_ability_recharge(pa, Ab::PHANTOM_STRIKE, cut);
     }
 
     fn enemy_breaks_blur(&self, side: Team, at: Vec2, range: Fixed) -> bool {

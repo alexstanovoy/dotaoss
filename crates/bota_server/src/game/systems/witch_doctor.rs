@@ -98,9 +98,7 @@ fn sync_ability_levels(
             continue;
         };
         let before = *slot;
-        if ad && slot.id == AbilityId::FAN_OF_KNIVES {
-            slot.level = u8::from(has_scepter);
-        } else if def.granted_by_shard && def.granted_by_scepter && ad {
+        if def.granted_by_shard && def.granted_by_scepter && ad {
             slot.level = u8::from(has_shard || has_scepter);
         } else if def.granted_by_shard {
             enable_lh |= slot.id == AbilityId::LIGHTNING_HANDS && slot.level == 0 && has_shard;

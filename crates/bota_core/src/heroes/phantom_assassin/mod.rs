@@ -38,7 +38,6 @@ pub const BLUR: AbilityDef = ability_from_data(AbilityId::BLUR, D_BLUR).with_ran
 
 pub const FAN_OF_KNIVES: AbilityDef = ability_from_data(AbilityId::FAN_OF_KNIVES, D_FAN)
     .with_hidden(false)
-    .with_shard(true)
     .with_scepter(true);
 
 pub const IMMATERIAL: AbilityDef = ability_from_data(AbilityId::IMMATERIAL, D_IMMAT);
