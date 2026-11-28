@@ -338,10 +338,7 @@ fn fervor_stacking_target_switch_reset_l15_talent_and_shard_extra_attack() {
 
     let other_foe = fx.spawn_seated(2, Team::Dire, HeroId::AXE, (420, 0));
     fx.world.on_attack_landed_troll_warlord(fx.hero, other_foe);
-    assert_eq!(
-        stats_of(&fx.world, fx.hero).attack_speed,
-        base_as + Fixed::from_int(34)
-    );
+    assert_eq!(stats_of(&fx.world, fx.hero).attack_speed, base_as);
 
     fx.cast(0, SWITCH_STANCE, Target::None);
     grant_shard(&mut fx.world, fx.hero);
@@ -554,7 +551,7 @@ fn fervor_stacks_on_attacks_that_land_on_a_building() {
         })
         .unwrap_or(0);
     assert_eq!(
-        stacks, 3,
-        "each attack landing on a tower adds a Fervor stack"
+        stacks, 2,
+        "repeat attacks on a tower add Fervor stacks after the target switch"
     );
 }

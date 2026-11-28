@@ -431,6 +431,11 @@ impl World {
             self.remove_modifiers_where(by, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == EffectId::FERVOR_STACKS
             });
+            self.ensure_stats(by);
+            if self.has_shard(by) {
+                self.fire_fervor_shard(by, on, idx, 0);
+            }
+            return;
         }
         let stacks = self.add_modifier_stacks(
             by,
@@ -506,26 +511,15 @@ impl World {
     }
 
     pub(crate) fn on_attack_landed_troll_warlord(&mut self, by: Entity, on: Entity) {
-        if !self.alive(by) || !self.alive(on) || self.wears_illusion(by) || self.broken(by) {
+        if !self.alive(by) || self.wears_illusion(by) || self.broken(by) {
             return;
         }
         let br_lvl = self.carried_level(by, AbilityId::BERSERKERS_RAGE);
-        if br_lvl > 0
-            && !self.structure(on)
-            && self.kind.get(on) != Some(&UnitKind::Ward)
-            && self.foes(by, on)
-        {
+        if br_lvl > 0 && self.alive(on) && self.foes(by, on) {
             self.proc_berserkers_rage(by, on, usize::from(br_lvl - 1).min(3));
         }
-        self.on_attack_landed_fervor(by, on);
-    }
-
-    /// Fervor counts every attack that lands, whatever it hit: a structure, a
-    /// ward or a denied ally as well as a foe.
-    pub(crate) fn on_attack_landed_fervor(&mut self, by: Entity, on: Entity) {
-        if !self.alive(by) || !self.alive(on) || self.wears_illusion(by) || self.broken(by) {
-            return;
-        }
+        // The first hit on any target resets Fervor. Repeat hits build stacks,
+        // including on a structure, a ward or a denied ally.
         let fv_lvl = self.carried_level(by, AbilityId::FERVOR);
         if fv_lvl > 0 {
             self.proc_fervor(by, on, usize::from(fv_lvl - 1).min(3));

@@ -1389,14 +1389,13 @@ impl World {
             let force_behind = self.wears(by, ModifierKind::TricksOfTheTradePhase);
             self.apply_backstab_hit(by, on, force_behind);
             self.on_attack_landed_life_stealer(by, on, blow.target_hp_before);
+            if blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT))
+                && blow.effect != HitEffect::FervorShard
+            {
+                self.on_attack_landed_troll_warlord(by, on);
+            }
             if !self.foes(by, on) {
-                // Overpower and Fervor count an attack that lands on anything.
                 self.consume_overpower_charge(by);
-                if blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT))
-                    && blow.effect != HitEffect::FervorShard
-                {
-                    self.on_attack_landed_fervor(by, on);
-                }
                 if self.structure(on)
                     && self.team.get(by) != self.team.get(on)
                     && self.team.get(on).is_some()
@@ -1451,9 +1450,6 @@ impl World {
                 self.on_attack_landed_wisp(by, on, blow.inflictor);
                 self.on_attack_landed_ogre_magi(by, on);
                 self.on_attack_landed_monkey_king(by, on, blow.stolen);
-                if blow.effect != HitEffect::FervorShard {
-                    self.on_attack_landed_troll_warlord(by, on);
-                }
                 self.on_attack_landed_abaddon(by, on);
                 self.on_attack_landed_omniknight(by, on, blow.effect);
                 self.on_attack_landed_dawnbreaker(by, on, blow.dealt);
