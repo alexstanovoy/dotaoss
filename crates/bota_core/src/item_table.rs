@@ -1,5 +1,5 @@
 //! The catalog itself: the rows of `data/item_mechanics.rs` placed by id, and
-//! what every row must hold. The numbers are Dota 7.41f's, generated from the
+//! what every row must hold. The numbers are Dota 7.42a's (client 6997), generated from the
 //! game's `scripts/npc/items.txt` into `data/items.rs`.
 
 use bota_proto::ItemId;
@@ -103,7 +103,8 @@ const _: () = {
 };
 
 const _: () = {
-    // A stocked item is bought whole, and is no part of a build.
+    // A stocked item is bought whole: it is built of no parts. It may itself be a part (Blood
+    // Grenade goes into Bloodslinger).
     let mut at = 0;
     while at < ITEMS.len() {
         let def = &ITEMS[at];

@@ -81,6 +81,13 @@ impl HeroUpgrade {
         }
     }
 
+    /// Whether a hero that already holds this upgrade is refused another item granting it, to buy
+    /// or to use. A consumed Moon Shard leaves the item an ordinary one: a second is bought, held
+    /// for its carried bonus, or given to an ally who lacks it.
+    pub const fn refuses_another(self, upgrades: HeroUpgrades) -> bool {
+        !matches!(self, Self::MoonShard) && self.held(upgrades)
+    }
+
     pub fn grant(self, upgrades: &mut HeroUpgrades) -> bool {
         let held = match self {
             Self::Shard => &mut upgrades.shard,

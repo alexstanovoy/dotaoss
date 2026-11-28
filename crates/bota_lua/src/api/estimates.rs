@@ -5,7 +5,7 @@
     reason = "the API projects damage over a finite fractional duration"
 )]
 
-use bota_client_core::{AbilityObservation, DamageCadence};
+use bota_client_core::{AbilityEvalContext, AbilityObservation, DamageCadence, OwnerUpgrades};
 use bota_core::{ITEM_DEBUFF_IMMUNITY_EFFECT, UseSpec, rules};
 use bota_proto::{AbilityView, DamageKind, EntityId, StatusFlags, UnitKind, UnitView};
 
@@ -53,6 +53,8 @@ fn estimate(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
         } else {
             0.0
         };
+        let upgrades =
+            AbilityEvalContext::from_unit(actor).with_owner(owner_upgrades(snapshot, actor));
         let (spells, mana) = spell_damage(
             AbilityObservation {
                 actor,
@@ -60,6 +62,7 @@ fn estimate(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
                 clock: snapshot.game_tick,
                 schedule: rules::Schedule::of(snapshot.horn),
             },
+            &upgrades,
             seconds,
             mask,
             available,
@@ -144,8 +147,33 @@ fn mitigated(amount: f64, kind: DamageKind, target: &UnitView) -> f64 {
     amount * f64::from(reference) / 1_000_000.0
 }
 
+/// What the script's side is told of the upgrades and talents of the hero `actor` is: its own
+/// side's consumed Shard and active Scepter, every side's learned talents.
+fn owner_upgrades(snapshot: &crate::state::Snapshot, actor: &UnitView) -> OwnerUpgrades {
+    let Some(owner) = actor.owner else {
+        return OwnerUpgrades::default();
+    };
+    let Some(player) = snapshot
+        .players
+        .iter()
+        .find(|player| player.slot == owner && actor.hero == Some(player.hero))
+    else {
+        return OwnerUpgrades::default();
+    };
+    OwnerUpgrades {
+        scepter_active: player.scepter_active,
+        upgrades: player.upgrades,
+        talents: snapshot
+            .talents
+            .iter()
+            .find(|talent| talent.slot == owner)
+            .map(|talent| talent.learned),
+    }
+}
+
 fn spell_damage(
     observation: AbilityObservation<'_>,
+    upgrades: &AbilityEvalContext<'_>,
     seconds: f64,
     mask: i64,
     available: bool,
@@ -169,11 +197,12 @@ fn spell_damage(
         if duration == 0.0 {
             continue;
         }
-        let Some(projection) = bota_client_core::ability_damage_projection(
+        let Some(projection) = bota_client_core::ability_damage_projection_with(
             ability.id,
             ability.level,
             duration,
             observation,
+            upgrades,
         ) else {
             continue;
         };
@@ -310,6 +339,7 @@ mod tests {
                 clock: 0,
                 schedule: rules::Schedule::of(0),
             },
+            &AbilityEvalContext::from_unit(&actor),
             3.0,
             7,
             false,

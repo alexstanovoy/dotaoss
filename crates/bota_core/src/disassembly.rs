@@ -1,8 +1,8 @@
 //! Taking a combined item apart and locking its parts against combining, as
-//! Dota 7.41f does. The rules, with their sources:
+//! Dota 7.42a does. The rules, with their sources:
 //!
 //! - Which items: only one built of parts. Its `ItemDisassembleRule` in the
-//!   game's `scripts/npc/items.txt` (client 6957) decides when: `NEVER` never
+//!   game's `scripts/npc/items.txt` (client 6997) decides when: `NEVER` never
 //!   (Ward Dispenser, Hand of Midas, the Rapiers, Aghanim's Scepter, ...),
 //!   `ALWAYS` at any time (Echo Sabre, Radiance, Vanguard, ...), and an item
 //!   that names none within ten seconds of being combined (Liquipedia, *Item
@@ -68,11 +68,64 @@ pub fn parts_of(id: ItemId, mode: Option<Attribute>) -> &'static [ItemId] {
 }
 
 /// Whether an item is a part of some recipe, which is what a lock on it does
-/// anything to.
+/// anything to, and without which a pool holding it builds nothing.
 pub fn is_part_of_a_recipe(id: ItemId) -> bool {
-    ITEMS
-        .iter()
-        .filter(|def| !def.retired)
-        .flat_map(|def| def.recipes())
-        .any(|recipe| recipe.parts.contains(&id))
+    RECIPE_PARTS
+        .get(usize::from(id.0))
+        .copied()
+        .unwrap_or(false)
+}
+
+/// [`is_part_of_a_recipe`] by id: every part a live item's recipes name, its charge recipes
+/// included, worked out once at build time instead of a scan of the table per question.
+const RECIPE_PARTS: [bool; crate::ITEM_COUNT] = {
+    let mut parts = [false; crate::ITEM_COUNT];
+    let mut at = 0;
+    while at < ITEMS.len() {
+        let def = &ITEMS[at];
+        if !def.retired {
+            mark_parts(&mut parts, def.components);
+            let mut alternative = 0;
+            while alternative < def.alternatives.len() {
+                mark_parts(&mut parts, def.alternatives[alternative].parts);
+                alternative += 1;
+            }
+            let mut by_charges = 0;
+            while by_charges < def.charge_recipes.len() {
+                mark_parts(&mut parts, def.charge_recipes[by_charges]);
+                by_charges += 1;
+            }
+        }
+        at += 1;
+    }
+    parts
+};
+
+const fn mark_parts(parts: &mut [bool; crate::ITEM_COUNT], recipe: &[ItemId]) {
+    let mut at = 0;
+    while at < recipe.len() {
+        parts[recipe[at].0 as usize] = true;
+        at += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_recipe_part_index_answers_as_a_scan_of_every_recipe_does() {
+        let scan = |id: ItemId| {
+            ITEMS
+                .iter()
+                .filter(|def| !def.retired)
+                .flat_map(|def| def.recipes())
+                .any(|recipe| recipe.parts.contains(&id))
+        };
+        for id in (0..=crate::ITEM_COUNT as u16 + 1).map(ItemId) {
+            assert_eq!(is_part_of_a_recipe(id), scan(id), "{id:?}");
+        }
+        assert!(is_part_of_a_recipe(ItemId::BOOTS));
+        assert!(!is_part_of_a_recipe(ItemId::RAPIER));
+    }
 }

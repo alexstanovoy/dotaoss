@@ -73,7 +73,7 @@ impl OrderContext<'_> {
         if def
             .permanent
             .zip(self.player.upgrades)
-            .is_some_and(|(grant, upgrades)| grant.upgrade.held(upgrades))
+            .is_some_and(|(grant, upgrades)| grant.upgrade.refuses_another(upgrades))
         {
             return Verdict::Illegal(RejectReason::ItemRestricted);
         }
@@ -131,6 +131,10 @@ impl OrderContext<'_> {
         };
         if self.player.gold.is_some_and(|gold| gold < price) {
             return Verdict::Illegal(RejectReason::NotEnoughGold);
+        }
+        // The server's plan refuses a part past the catalogue before it places anything.
+        if !self.catalogue.sells_every(parts) {
+            return Verdict::Illegal(RejectReason::UnknownItem);
         }
         let mut berths = [Berth::Bag(0); bota_core::MAX_PURCHASE_TREE];
         if let Err(reason) = place_shop_purchase_into(self.player.slot, parts, context, &mut berths)

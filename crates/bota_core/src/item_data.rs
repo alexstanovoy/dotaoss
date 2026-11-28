@@ -492,4 +492,12 @@ impl ItemLimits {
         sellable: false,
         ..Self::UNRESTRICTED
     };
+
+    /// Whether the stash keeps the item, whichever way it arrives: bought, built there, swapped
+    /// in at the shop or returned by a courier. `AllowedInBackpack 0` bars the hero's backpack
+    /// alone, so a Gem or a Divine Rapier waits in the stash like any purchase. An item that never
+    /// leaves its holder (`ItemDroppable 0`, the Aegis) is kept out unless the backpack takes it.
+    pub const fn stash(self) -> bool {
+        self.backpack || self.droppable
+    }
 }

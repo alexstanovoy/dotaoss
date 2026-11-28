@@ -758,3 +758,118 @@ fn moon_shard_consumption_is_immediate_on_self_and_a_distant_ally() {
     f.use_item_on(0, 0, f.hero);
     assert!(f.world.upgrades_of(f.hero).moon_shard);
 }
+
+#[test]
+fn a_treads_switch_shows_in_the_stats_before_the_tick_ends() {
+    let (mut world, hero) = a_hero_with_gold(0);
+    world.inventory.get_mut(hero).expect("has a bag").slots[0] = Some(ItemStack {
+        mode: Some(Attribute::Strength),
+        ..fresh_stack(ItemId::POWER_TREADS, 0)
+    });
+    world.step();
+    let before = world.stats.get(hero).expect("settled").attributes;
+    assert!(world.use_item(hero, 0, Target::None, &mut Vec::new()));
+    let in_phase = world.stats.get(hero).expect("settled").attributes;
+    world.refresh_stats();
+    let settled = world.stats.get(hero).expect("settled").attributes;
+    assert_ne!(settled, before, "the switch moves the bonus");
+    assert_eq!(in_phase, settled, "a reader later in the same pass sees it");
+}
+
+#[test]
+fn a_meepo_clone_keeps_the_treads_mode_it_switched_to() {
+    use super::hero_harness::HeroTestFixture;
+    use crate::game::{HeroBodyRole, InventoryRole, UnitOrder};
+
+    let mut f = HeroTestFixture::new(HeroId::AXE, 300);
+    f.world.inventory.get_mut(f.hero).expect("bag").slots[0] = Some(ItemStack {
+        mode: Some(Attribute::Strength),
+        ..fresh_stack(ItemId::POWER_TREADS, 0)
+    });
+    let clone = f
+        .world
+        .spawn_hero(Team::Radiant, f.mid, SlotId(0), HeroId::AXE);
+    assert!(f.world.set_hero_body_role(
+        clone,
+        HeroBodyRole::MeepoClone {
+            main: f.hero,
+            clone_index: 0
+        }
+    ));
+    f.world.inventory.remove(clone);
+    f.world.set_order(clone, UnitOrder::Stand);
+    f.world.settle();
+    assert!(
+        f.world
+            .set_inventory_role(clone, InventoryRole::CloneMirroredCDs)
+    );
+    let mode = |world: &World, unit| slot_of(world, unit, 0).and_then(|stack| stack.mode);
+    assert_eq!(mode(&f.world, clone), Some(Attribute::Strength));
+    assert!(f.world.use_item(clone, 0, Target::None, &mut Vec::new()));
+    f.world.sync_mirrored_inventories();
+    f.world.step();
+    assert_eq!(mode(&f.world, clone), Some(Attribute::Intelligence));
+    assert_eq!(
+        mode(&f.world, f.hero),
+        Some(Attribute::Strength),
+        "each body's treads are its own"
+    );
+    for _ in 0..2 {
+        assert!(f.world.use_item(f.hero, 0, Target::None, &mut Vec::new()));
+        f.world.step();
+    }
+    assert_eq!(mode(&f.world, f.hero), Some(Attribute::Agility));
+    assert_eq!(mode(&f.world, clone), Some(Attribute::Intelligence));
+}
+
+#[test]
+fn an_overlord_rank_at_its_cap_comes_back_at_its_cap_when_the_domination_ends() {
+    use super::hero_harness::HeroTestFixture;
+    use bota_core::NeutralKind;
+
+    let mut f = HeroTestFixture::new(HeroId::AXE, 3000);
+    let creep = f
+        .world
+        .spawn_neutral(NeutralKind::Wildkin, f.mid + Vec2::from_ints(200, 0), 0, 0);
+    f.world.settle();
+    let caps: Vec<_> = {
+        let book = f.world.abilities.get_mut(creep).expect("kit");
+        book.slots[0].level = bota_core::ability_def(book.slots[0].id)
+            .expect("ability")
+            .max_level;
+        book.slots.iter().map(|held| held.level).collect()
+    };
+    let levels = |world: &World| -> Vec<u8> {
+        world
+            .abilities
+            .get(creep)
+            .expect("kit")
+            .slots
+            .iter()
+            .map(|held| held.level)
+            .collect()
+    };
+    assert!(
+        f.world
+            .dominate_unit(f.hero, ItemId::HELM_OF_THE_OVERLORD, true, creep)
+    );
+    assert_eq!(
+        levels(&f.world)[0],
+        caps[0],
+        "a capped rank rises no further"
+    );
+    assert!(
+        levels(&f.world)[1..]
+            .iter()
+            .zip(&caps[1..])
+            .all(|(now, was)| now > was)
+    );
+    // Every recapture (a Helm, Persuasion, Enchant) first clears the prior control this way.
+    f.world.clear_prior_creep_control(creep, Team::Dire);
+    assert_eq!(
+        levels(&f.world),
+        caps,
+        "the end takes back what rose, no more"
+    );
+    assert!(f.world.specialist.is_idle());
+}

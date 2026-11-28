@@ -224,7 +224,12 @@ fn assemble_once(
             })
             .filter(|(_, stack)| stack.owner == owner && !stack.for_sale && !stack.locked),
     );
-    if held.is_empty() {
+    // A pool of finished items (the common case once a match is under way) builds nothing:
+    // it is not worth a pass over the catalogue every tick.
+    if !held
+        .iter()
+        .any(|(_, stack)| bota_core::is_part_of_a_recipe(stack.id))
+    {
         return false;
     }
     for def in &ITEMS[..usize::from(catalogue.items()).min(ITEMS.len())] {
@@ -773,10 +778,7 @@ impl World {
     ) -> bool {
         item_def(item)
             .and_then(|def| def.permanent)
-            .is_some_and(|grant| {
-                grant.upgrade != bota_core::HeroUpgrade::MoonShard
-                    && grant.upgrade.held(seat.upgrades)
-            })
+            .is_some_and(|grant| grant.upgrade.refuses_another(seat.upgrades))
     }
 
     /// The consumed upgrades of the seat [`World::upgrade_holder`] names for this body; none for
@@ -851,12 +853,12 @@ impl World {
         let Some(plan) = self.plan_purchase(index, item) else {
             return false;
         };
-        if !self.purchase_in_stock(self.seats[index].team, &plan.parts) {
-            return false;
-        }
         let Ok(berths) = plan.berths else {
             return false;
         };
+        if !self.purchase_in_stock(self.seats[index].team, &plan.parts) {
+            return false;
+        }
         if self.seats[index].gold < plan.cost {
             return false;
         }
@@ -916,7 +918,11 @@ impl World {
             universal_shop: self.map.universal_shop,
             respawning: seat.dead() && seat.reincarnating_at.is_none(),
         };
-        let berths = place_shop_purchase(seat.slot, &parts, &context);
+        let berths = if self.catalogue.sells_every(&parts) {
+            place_shop_purchase(seat.slot, &parts, &context)
+        } else {
+            Err(RejectReason::UnknownItem)
+        };
         Some(PurchasePlan {
             parts,
             cost,
@@ -1055,6 +1061,7 @@ impl World {
         if self.ready(entity, &stack, def, false).is_err()
             || self.short_of_mana_for(entity, stack.id)
             || self.selects_escape_box(target)
+            || !self.item_reaches_target(entity, def, target)
         {
             return false;
         }
@@ -1419,6 +1426,8 @@ impl World {
             Attribute::Intelligence => Attribute::Agility,
             Attribute::Agility => Attribute::Strength,
         });
+        // As a toggle does, so a reader later in this pass sees the attribute moved.
+        self.ensure_stats(user);
         true
     }
 
@@ -1463,6 +1472,27 @@ impl World {
             .is_some_and(|clocks| clocks.0.is_empty())
         {
             self.body_item_clocks.remove(entity);
+        }
+    }
+
+    /// Whether the other unit a use names is of a kind its [`bota_core::ItemTarget`] reaches, as
+    /// admission checked it: a queued or walked-in use goes off on nothing else.
+    fn item_reaches_target(&self, user: Entity, def: &ItemDef, target: Target) -> bool {
+        let Some(on) = (match target {
+            Target::Unit(id) => self.of_wire(id).filter(|&on| on != user),
+            _ => None,
+        }) else {
+            return true;
+        };
+        let Some(&kind) = self.kind.get(on) else {
+            return true;
+        };
+        match bota_core::item_target(def, self.ally_use_on(user, def, &target)) {
+            bota_core::ItemTarget::Ally(ally) => {
+                bota_core::takes_ally_use(ally, kind, self.inventory.get(on).is_some())
+            }
+            bota_core::ItemTarget::Shape => bota_core::item_reaches_kind(def.id, kind),
+            bota_core::ItemTarget::AlliedCombatant | bota_core::ItemTarget::OwnPools => true,
         }
     }
 

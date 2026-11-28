@@ -8,7 +8,10 @@ use bota_core::{
     AbilityData, AbilityValue, Act, Afflicts, Bonus, Buff, Dec, NeutralAbility, Spell, Stat,
     Strike, TalentTree, Throe, at_level, rules,
 };
-use bota_proto::{AbilityId, DamageKind, EffectId, Talents, UnitKind, UnitView};
+use bota_proto::{
+    AbilityId, DamageKind, EffectId, HeroUpgrades, PlayerView, TalentView, Talents, UnitKind,
+    UnitView, WorldView,
+};
 
 /// Hero context for evaluating ability bonuses (hero level, Aghanim's Scepter/Shard, talents,
 /// and Area of Effect bonus).
@@ -51,6 +54,34 @@ impl AbilityEvalContext<'_> {
         }
     }
 
+    /// The context of `actor` with what a seat's view tells of the hero that owns it: its own
+    /// side's [`PlayerView`] says whether a Scepter is in effect (a consumed Blessing included) and
+    /// whether a Shard was consumed, and every side is told learned talents. An enemy's consumed
+    /// upgrades stay unknown: only what its unit shows (a carried Scepter) counts.
+    pub fn observed(actor: &UnitView, view: &WorldView) -> Self {
+        Self::from_unit(actor).with_owner(OwnerUpgrades::of(actor, &view.players, &view.talents))
+    }
+
+    /// Applies what is known of the owner's upgrades and talents.
+    #[must_use]
+    pub fn with_owner(mut self, owner: OwnerUpgrades) -> Self {
+        if let Some(active) = owner.scepter_active {
+            self.scepter = active;
+        } else if owner
+            .upgrades
+            .is_some_and(|upgrades| upgrades.scepter_blessing)
+        {
+            self.scepter = true;
+        }
+        if let Some(upgrades) = owner.upgrades {
+            self.shard = upgrades.shard;
+        }
+        if let Some(talents) = owner.talents {
+            self.learned_talents = talents;
+        }
+        self
+    }
+
     fn has_bonus(&self, key: &str) -> bool {
         (key == "special_bonus_scepter" && self.scepter)
             || (key == "special_bonus_shard" && self.shard)
@@ -61,6 +92,41 @@ impl AbilityEvalContext<'_> {
                 .talent_keys
                 .is_some_and(|keys| bota_core::has_talent_key_in(keys, self.learned_talents, key))
             || self.extra_bonus_keys.contains(&key)
+    }
+}
+
+/// What a view tells of the upgrades of the hero a unit is (its illusions and clones included),
+/// read from the seat it belongs to. Each fact is absent where the view withholds it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OwnerUpgrades {
+    /// Whether a Scepter is in effect: [`PlayerView::scepter_active`], own side only.
+    pub scepter_active: Option<bool>,
+    /// The consumed upgrades: [`PlayerView::upgrades`], own side only.
+    pub upgrades: Option<HeroUpgrades>,
+    /// The learned talents, from the view's talent table.
+    pub talents: Option<Talents>,
+}
+
+impl OwnerUpgrades {
+    /// The facts of the seat whose hero `actor` is; none for a summon, a creep or a ward.
+    pub fn of(actor: &UnitView, players: &[PlayerView], talents: &[TalentView]) -> Self {
+        let Some(owner) = actor.owner else {
+            return Self::default();
+        };
+        let Some(player) = players
+            .iter()
+            .find(|player| player.slot == owner && actor.hero == Some(player.hero))
+        else {
+            return Self::default();
+        };
+        Self {
+            scepter_active: player.scepter_active,
+            upgrades: player.upgrades,
+            talents: talents
+                .iter()
+                .find(|talent| talent.slot == owner)
+                .map(|talent| talent.learned),
+        }
     }
 }
 
@@ -132,11 +198,25 @@ fn continuous(amount: f64) -> Option<AbilityDamage> {
 
 /// Damage of one application during `seconds`, before mitigation. The supplied views and
 /// clock are observations; no world or hidden state is read. Non-damaging abilities return None.
+/// Its actor's upgrades are what its unit shows; see [`ability_damage_projection_with`].
 pub fn ability_damage_projection(
     id: AbilityId,
     level: u8,
     seconds: f64,
     observation: AbilityObservation<'_>,
+) -> Option<AbilityDamage> {
+    let ctx = AbilityEvalContext::from_unit(observation.actor);
+    ability_damage_projection_with(id, level, seconds, observation, &ctx)
+}
+
+/// [`ability_damage_projection`] under a context that knows more of the actor's upgrades and
+/// talents, such as [`AbilityEvalContext::observed`].
+pub fn ability_damage_projection_with(
+    id: AbilityId,
+    level: u8,
+    seconds: f64,
+    observation: AbilityObservation<'_>,
+    ctx: &AbilityEvalContext<'_>,
 ) -> Option<AbilityDamage> {
     let AbilityObservation {
         actor,
@@ -202,8 +282,7 @@ pub fn ability_damage_projection(
 
     let data = bota_core::ability_data(def.key)?;
     let kind = data.damage?;
-    let ctx = AbilityEvalContext::from_unit(actor);
-    let dec_f64 = |val: &AbilityValue| f64::from(eval_ability_value(val, rank, &ctx).0) / 1000.0;
+    let dec_f64 = |val: &AbilityValue| f64::from(eval_ability_value(val, rank, ctx).0) / 1000.0;
 
     // Initial hit + periodic tick DoT (e.g. Queen of Pain Shadow Strike).
     if let (Some(strike), Some(tick_dmg)) =

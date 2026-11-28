@@ -184,6 +184,45 @@ pub const fn valid_item_slot(slot: usize) -> bool {
     slot <= bota_proto::NEUTRAL_SLOT
 }
 
+/// What the unit an item use names must be: the one rule the server's admission, its use and a
+/// client's verdict read. The Chainmail's consumption is its own case.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemTarget {
+    /// A living allied combatant, never a structure, ward or courier (Polliwog Charm).
+    AlliedCombatant,
+    /// Another living unit of the user's side that [`takes_ally_use`] takes: a hero for an
+    /// effect, any unit with a bag for a give. For one aimed at a unit (Healing Salve, Clarity:
+    /// `DOTA_UNIT_TARGET_HERO`, friendly) it is the only other unit the use reaches: never an
+    /// allied creep, building or courier, nor an enemy.
+    Ally(crate::AllyUse),
+    /// Its user's own pools: aimed at nothing or at the user itself.
+    OwnPools,
+    /// Whatever its aim's shape takes ([`item_aimed_right`]), a unit of a kind
+    /// [`item_reaches_kind`] allows.
+    Shape,
+}
+
+/// The [`ItemTarget`] of a use of `def`, whose target gives it `ally` when that target is another
+/// unit and the item does something for one.
+pub const fn item_target(def: &crate::ItemDef, ally: Option<crate::AllyUse>) -> ItemTarget {
+    if def.is_allied_unit_mend() {
+        ItemTarget::AlliedCombatant
+    } else if let Some(ally) = ally {
+        ItemTarget::Ally(ally)
+    } else if def.mana_deficit {
+        ItemTarget::OwnPools
+    } else {
+        ItemTarget::Shape
+    }
+}
+
+/// Whether a use aimed at a unit by its shape may name one of `kind`. Shadow Amulet takes heroes
+/// alone (`DOTA_UNIT_TARGET_HERO`: "you or a target allied hero", Build 6997), where Glimmer
+/// Cape also takes allied creeps.
+pub const fn item_reaches_kind(item: bota_proto::ItemId, kind: bota_proto::UnitKind) -> bool {
+    item.0 != bota_proto::ItemId::SHADOW_AMULET.0 || matches!(kind, bota_proto::UnitKind::Hero)
+}
+
 /// Whether an allied target of `target_kind` (with `has_bag`) may receive an `AllyUse` item action.
 pub const fn takes_ally_use(
     kind: crate::AllyUse,
@@ -314,7 +353,9 @@ pub fn swap_refusal(
     }
     if leaving.iter().any(|(held, at)| {
         held.and_then(|held| crate::item_def(held.id))
-            .is_some_and(|def| !def.limits.backpack && !in_inventory(*at))
+            .is_some_and(|def| {
+                (!def.limits.backpack && in_backpack(*at)) || (!def.limits.stash() && in_stash(*at))
+            })
     }) {
         return Err(RejectReason::ItemRestricted);
     }

@@ -195,7 +195,7 @@ fn dropped_refresher_shard_still_waits_for_orb_and_refresh_clears_other_item_clo
     assert!(!fx.world.owes_wait(victim, ItemId::TOWN_PORTAL_SCROLL));
     assert!(fx.world.owes_wait(victim, ItemId::REFRESHER_SHARD));
 
-    // Time Dilation slows shared item_clocks decay as well as ability cooldowns.
+    // Time Dilation slows ability cooldowns alone: shared item waits run at full rate.
     let wait = |w: &World| {
         w.seats[1]
             .item_clocks
@@ -207,9 +207,9 @@ fn dropped_refresher_shard_still_waits_for_orb_and_refresh_clears_other_item_clo
     let before = wait(&fx.world);
     assert!(fx.world.begin_ability(void, AbilitySlot(1), Target::None));
     fx.step(60);
-    let dropped_ticks = before - wait(&fx.world);
     assert!(
-        dropped_ticks < 55,
-        "Time Dilation must slow shared item_clocks (dropped {dropped_ticks} in 60 ticks)"
+        fx.world
+            .has_effect(victim, bota_proto::EffectId::TIME_DILATION_SLOW)
     );
+    assert_eq!(before - wait(&fx.world), 60);
 }
