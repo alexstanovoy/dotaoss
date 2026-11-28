@@ -303,7 +303,10 @@ fn failing(key: &str) -> impl Fn(String) -> String + Copy {
 
 /// Admits every key of the hero but its ability slots to [`POLICY`], refusing unknown ones.
 fn check_keys(hero: &Kv, key: &str) -> Result<(), String> {
-    for (name, _) in hero.block().ok_or_else(|| failing(key)("no block".into()))? {
+    for (name, _) in hero
+        .block()
+        .ok_or_else(|| failing(key)("no block".into()))?
+    {
         let slot = name
             .strip_prefix("Ability")
             .and_then(|n| n.parse::<u32>().ok());

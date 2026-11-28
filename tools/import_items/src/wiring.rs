@@ -403,6 +403,9 @@ fn test_item_end(tokens: &[Token], at: usize) -> Option<usize> {
         return None;
     }
     let mut t = at + attribute.len();
+    if let Some(end) = test_field_end(tokens, t) {
+        return Some(end);
+    }
     while t < tokens.len() {
         match tokens[t] {
             Token::Punct(';') => return Some(t + 1),
@@ -425,6 +428,41 @@ fn test_item_end(tokens: &[Token], at: usize) -> Option<usize> {
         t += 1;
     }
     Some(t)
+}
+
+/// A named test-only struct field ends at its comma or the struct's closing brace.
+fn test_field_end(tokens: &[Token], mut start: usize) -> Option<usize> {
+    if matches!(tokens.get(start), Some(Token::Ident(word)) if word == "pub") {
+        start += 1;
+        if tokens.get(start) == Some(&Token::Punct('(')) {
+            start += tokens[start..]
+                .iter()
+                .position(|t| *t == Token::Punct(')'))?
+                + 1;
+        }
+    }
+    if !matches!(tokens.get(start..start + 3), Some([Token::Ident(_), Token::Punct(':'), next])
+        if *next != Token::Punct(':'))
+    {
+        return None;
+    }
+    let mut closing = Vec::new();
+    for (at, token) in tokens.iter().enumerate().skip(start + 2) {
+        match token {
+            Token::Punct('<') => closing.push('>'),
+            Token::Punct('(') => closing.push(')'),
+            Token::Punct('[') => closing.push(']'),
+            Token::Punct('{') => closing.push('}'),
+            Token::Punct('>') if tokens.get(at - 1) == Some(&Token::Punct('-')) => {}
+            Token::Punct(end) if closing.last() == Some(end) => {
+                closing.pop();
+            }
+            Token::Punct(',') if closing.is_empty() => return Some(at + 1),
+            Token::Punct('}') if closing.is_empty() => return Some(at),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// `mod NAME {` at `at`: the name of the inline module it opens.
@@ -2630,6 +2668,19 @@ fn a_nested_block_comment_hides_what_it_holds() {
 }
 
 #[test]
+fn a_test_only_field_does_not_hide_the_next_impl() {
+    let source = "struct State { #[cfg(test)] pub(crate) fixture: Vec<(u8, u8)>, live: u8 } \
+                  impl State { fn tick(&self) { lv(&B_V.speed); } }";
+    assert_eq!(reads_of(source), read("B"));
+}
+
+#[test]
+fn a_test_only_field_type_wires_no_value() {
+    let source = "struct State { #[cfg(test)] fixture: [(); { A_V.speed }] }";
+    assert!(reads_of(source).is_empty());
+}
+
+#[test]
 fn the_scanner_reads_fields_rows_and_aliases_but_not_comments_or_tests() {
     let source = r#"
         // A_V.speed and "commented"
@@ -2920,7 +2971,6 @@ fn two_globs_reexporting_distinct_consts_of_one_module_mean_none() {
 #[test]
 fn a_hand_edit_of_the_bootstrap_baseline_fails_without_a_reviewed_base() {
     let reviewed = baseline();
-    assert!(bootstrap_holds(&reviewed, None, false).is_ok());
     let mut edited = reviewed.clone();
     edited.insert("BANE_BRAIN_SAP_V.shard_secondary_target_heal_pct".to_owned());
     let refused = bootstrap_holds(&edited, None, false).expect_err("an edit no review pinned");

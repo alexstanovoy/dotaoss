@@ -222,7 +222,10 @@ pub const POLICY: Policy = Policy {
             Fate::LeftOut(Reason::Presentation),
         ),
         // Kez's Raven's Veil misspells `AbilityUnitDamageType`, the key the damage is read from.
-        ("AbilityDamageType", Fate::LeftOut(Reason::ModelledElsewhere)),
+        (
+            "AbilityDamageType",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
         (
             "AbilityDraftExtraAbilities",
             Fate::LeftOut(Reason::ModelledElsewhere),
@@ -407,10 +410,16 @@ fn validate_draft_extras(block: &Kv) -> Result<(), String> {
     let Some(extras) = block.get("AbilityDraftExtraAbilities") else {
         return Ok(());
     };
-    for (key, grant) in extras.block().ok_or("AbilityDraftExtraAbilities is not a block")? {
+    for (key, grant) in extras
+        .block()
+        .ok_or("AbilityDraftExtraAbilities is not a block")?
+    {
         name::checked(key)?;
         if !matches!(grant.as_str(), Some("" | "hidden" | "scepter" | "shard")) {
-            return Err(format!("unknown Ability Draft grant for {key}: {:?}", grant.as_str()));
+            return Err(format!(
+                "unknown Ability Draft grant for {key}: {:?}",
+                grant.as_str()
+            ));
         }
     }
     Ok(())
@@ -903,7 +912,9 @@ mod tests {
         ] {
             assert!(ability(row).is_ok(), "{row}");
         }
-        assert!(ability(r#""AbilityDraftExtraAbilities" { "snapfire_gobble_up" "talent" }"#).is_err());
+        assert!(
+            ability(r#""AbilityDraftExtraAbilities" { "snapfire_gobble_up" "talent" }"#).is_err()
+        );
     }
 
     /// Every way a script writes a talent's or an upgrade's bonus reads as what it does.

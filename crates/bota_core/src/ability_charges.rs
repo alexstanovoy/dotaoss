@@ -64,66 +64,139 @@ pub const fn charged_cast_interval(ability: A) -> Option<u32> {
 }
 
 pub fn ability_charge_spec(ability: A) -> Option<AbilityChargeSpec> {
-    macro_rules! pool {
-        ($data:ident) => {
-            (
-                &$data.ability_charges,
-                Some(&$data.ability_charge_restore_time),
-            )
-        };
-        ($data:ident, cooldown) => {
-            (&$data.ability_charges, None)
-        };
-    }
     let (capacity, restore) = match ability {
-        A::APHOTIC_SHIELD => pool!(APHOTIC_SHIELD),
+        A::APHOTIC_SHIELD => (
+            &APHOTIC_SHIELD.ability_charges,
+            Some(&APHOTIC_SHIELD.ability_charge_restore_time),
+        ),
         A::RUPTURE => (&RUPTURE.ability_charges, Some(&RUPTURE.ability_cooldown)),
-        A::SPIN_WEB => pool!(SPIN_WEB),
-        A::STICKY_SNARE => pool!(STICKY_SNARE),
-        A::DEATH_PACT => pool!(DEATH_PACT),
-        A::ION_SHELL => pool!(ION_SHELL, cooldown),
-        A::CRYPT_SWARM => pool!(CRYPT_SWARM),
-        A::SPIRIT_SIPHON => pool!(SPIRIT_SIPHON),
-        A::GLIMPSE => pool!(GLIMPSE, cooldown),
-        A::DEVOUR => pool!(DEVOUR),
-        A::STONE_CALLER => pool!(STONE_CALLER),
-        A::FIRE_REMNANT => pool!(FIRE_REMNANT),
-        A::SLEIGHT_OF_FIST => pool!(SLEIGHT_OF_FIST),
-        A::HOODWINK_ACORN_SHOT => pool!(HOODWINK_ACORN_SHOT, cooldown),
-        A::HOODWINK_SCURRY => pool!(HOODWINK_SCURRY),
-        A::SOLAR_BIND => pool!(SOLAR_BIND),
-        A::CATCHY_LICK => pool!(CATCHY_LICK, cooldown),
-        A::DEATH_CHARGE => pool!(DEATH_CHARGE),
-        A::FROST_SHIELD => pool!(FROST_SHIELD),
-        A::CELESTIAL_QUIVER => pool!(CELESTIAL_QUIVER),
-        A::LEAP => pool!(LEAP),
-        A::DEAD_SHOT => pool!(DEAD_SHOT, cooldown),
-        A::SPECTRAL_SLUG => pool!(SPECTRAL_SLUG),
-        A::PHANTOM_STRIKE => pool!(PHANTOM_STRIKE),
-        A::OBLIVION_SAVANT => pool!(OBLIVION_SAVANT),
-        A::ROCKET_FLARE => pool!(ROCKET_FLARE),
+        A::SPIN_WEB => (
+            &SPIN_WEB.ability_charges,
+            Some(&SPIN_WEB.ability_charge_restore_time),
+        ),
+        A::STICKY_SNARE => (
+            &STICKY_SNARE.ability_charges,
+            Some(&STICKY_SNARE.ability_charge_restore_time),
+        ),
+        A::DEATH_PACT => (
+            &DEATH_PACT.ability_charges,
+            Some(&DEATH_PACT.ability_charge_restore_time),
+        ),
+        A::ION_SHELL => (&ION_SHELL.ability_charges, None),
+        A::CRYPT_SWARM => (
+            &CRYPT_SWARM.ability_charges,
+            Some(&CRYPT_SWARM.ability_charge_restore_time),
+        ),
+        A::SPIRIT_SIPHON => (
+            &SPIRIT_SIPHON.ability_charges,
+            Some(&SPIRIT_SIPHON.ability_charge_restore_time),
+        ),
+        A::GLIMPSE => (&GLIMPSE.ability_charges, None),
+        A::DEVOUR => (
+            &DEVOUR.ability_charges,
+            Some(&DEVOUR.ability_charge_restore_time),
+        ),
+        A::STONE_CALLER => (
+            &STONE_CALLER.ability_charges,
+            Some(&STONE_CALLER.ability_charge_restore_time),
+        ),
+        A::FIRE_REMNANT => (
+            &FIRE_REMNANT.ability_charges,
+            Some(&FIRE_REMNANT.ability_charge_restore_time),
+        ),
+        A::SLEIGHT_OF_FIST => (
+            &SLEIGHT_OF_FIST.ability_charges,
+            Some(&SLEIGHT_OF_FIST.ability_charge_restore_time),
+        ),
+        A::HOODWINK_ACORN_SHOT => (&HOODWINK_ACORN_SHOT.ability_charges, None),
+        A::HOODWINK_SCURRY => (
+            &HOODWINK_SCURRY.ability_charges,
+            Some(&HOODWINK_SCURRY.ability_charge_restore_time),
+        ),
+        A::SOLAR_BIND => (
+            &SOLAR_BIND.ability_charges,
+            Some(&SOLAR_BIND.ability_charge_restore_time),
+        ),
+        A::CATCHY_LICK => (&CATCHY_LICK.ability_charges, None),
+        A::DEATH_CHARGE => (
+            &DEATH_CHARGE.ability_charges,
+            Some(&DEATH_CHARGE.ability_charge_restore_time),
+        ),
+        A::FROST_SHIELD => (
+            &FROST_SHIELD.ability_charges,
+            Some(&FROST_SHIELD.ability_charge_restore_time),
+        ),
+        A::CELESTIAL_QUIVER => (
+            &CELESTIAL_QUIVER.ability_charges,
+            Some(&CELESTIAL_QUIVER.ability_charge_restore_time),
+        ),
+        A::LEAP => (
+            &LEAP.ability_charges,
+            Some(&LEAP.ability_charge_restore_time),
+        ),
+        A::DEAD_SHOT => (&DEAD_SHOT.ability_charges, None),
+        A::SPECTRAL_SLUG => (
+            &SPECTRAL_SLUG.ability_charges,
+            Some(&SPECTRAL_SLUG.ability_charge_restore_time),
+        ),
+        A::PHANTOM_STRIKE => (
+            &PHANTOM_STRIKE.ability_charges,
+            Some(&PHANTOM_STRIKE.ability_charge_restore_time),
+        ),
+        A::OBLIVION_SAVANT => (
+            &OBLIVION_SAVANT.ability_charges,
+            Some(&OBLIVION_SAVANT.ability_charge_restore_time),
+        ),
+        A::ROCKET_FLARE => (
+            &ROCKET_FLARE.ability_charges,
+            Some(&ROCKET_FLARE.ability_charge_restore_time),
+        ),
         A::ESCAPE_ACT => (
             &ESCAPE_ACT.max_charges,
             Some(&ESCAPE_ACT.ability_charge_restore_time),
         ),
-        A::IMPALEMENT_ARTS => pool!(IMPALEMENT_ARTS),
+        A::IMPALEMENT_ARTS => (
+            &IMPALEMENT_ARTS.ability_charges,
+            Some(&IMPALEMENT_ARTS.ability_charge_restore_time),
+        ),
         A::DEMONIC_PURGE | A::DEMONIC_CLEANSE => (
             &DEMONIC_PURGE.max_charges,
             Some(&DEMONIC_PURGE.charge_restore_time),
         ),
-        A::DISRUPTION => pool!(DISRUPTION),
+        A::DISRUPTION => (
+            &DISRUPTION.ability_charges,
+            Some(&DISRUPTION.ability_charge_restore_time),
+        ),
         A::POUNCE => (&POUNCE.max_charges, Some(&POUNCE.charge_restore_time)),
-        A::SHRAPNEL => pool!(SHRAPNEL),
-        A::PROXIMITY_MINES => pool!(PROXIMITY_MINES),
-        A::TINY_TOSS => pool!(TINY_TOSS, cooldown),
-        A::EYES_IN_THE_FOREST => pool!(EYES_IN_THE_FOREST),
-        A::EARTHSHOCK => pool!(EARTHSHOCK),
-        A::ASTRAL_STEP => pool!(ASTRAL_STEP),
+        A::SHRAPNEL => (
+            &SHRAPNEL.ability_charges,
+            Some(&SHRAPNEL.ability_charge_restore_time),
+        ),
+        A::PROXIMITY_MINES => (
+            &PROXIMITY_MINES.ability_charges,
+            Some(&PROXIMITY_MINES.ability_charge_restore_time),
+        ),
+        A::TINY_TOSS => (&TINY_TOSS.ability_charges, None),
+        A::EYES_IN_THE_FOREST => (
+            &EYES_IN_THE_FOREST.ability_charges,
+            Some(&EYES_IN_THE_FOREST.ability_charge_restore_time),
+        ),
+        A::EARTHSHOCK => (
+            &EARTHSHOCK.ability_charges,
+            Some(&EARTHSHOCK.ability_charge_restore_time),
+        ),
+        A::ASTRAL_STEP => (
+            &ASTRAL_STEP.ability_charges,
+            Some(&ASTRAL_STEP.ability_charge_restore_time),
+        ),
         A::RESONANT_PULSE => (
             &RESONANT_PULSE.max_charges,
             Some(&RESONANT_PULSE.charge_restore_time),
         ),
-        A::HEAVENLY_JUMP => pool!(HEAVENLY_JUMP),
+        A::HEAVENLY_JUMP => (
+            &HEAVENLY_JUMP.ability_charges,
+            Some(&HEAVENLY_JUMP.ability_charge_restore_time),
+        ),
         _ => return None,
     };
     Some(AbilityChargeSpec { capacity, restore })

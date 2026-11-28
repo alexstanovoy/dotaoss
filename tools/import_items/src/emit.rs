@@ -488,6 +488,8 @@ mod tests {
                 }
                 "item_gem" { "ItemCost" "900" "ItemStockMax" "1" "ItemStockTime" "600" }
                 "item_smoke_of_deceit" { "ItemCost" "50" "AbilityCooldown" "1.0" }
+                "item_refresher" { "ItemCost" "5000" }
+                "item_refresher_shard" { "ItemCost" "0" }
             }"#,
         )
         .expect("KV");
@@ -525,6 +527,16 @@ mod tests {
             Registered {
                 id: 6,
                 key: "item_smoke_of_deceit".into(),
+                retired: false,
+            },
+            Registered {
+                id: 7,
+                key: "item_refresher".into(),
+                retired: false,
+            },
+            Registered {
+                id: 8,
+                key: "item_refresher_shard".into(),
                 retired: false,
             },
         ];

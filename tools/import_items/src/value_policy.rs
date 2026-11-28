@@ -74,15 +74,33 @@ pub const POLICY: Policy = Policy {
         ("morphling_ebb_and_flow.swell_down_duration", UNMODELLED),
         ("morphling_ebb_and_flow.swell_duration", UNMODELLED),
         ("morphling_ebb_and_flow.swell_up_duration", UNMODELLED),
-        ("morphling_replicate.scepter_echo_appear_distance", UNMODELLED),
+        (
+            "morphling_replicate.scepter_echo_appear_distance",
+            UNMODELLED,
+        ),
         ("morphling_replicate.scepter_echo_cast_delay", UNMODELLED),
         ("morphling_replicate.scepter_echo_count", UNMODELLED),
-        ("morphling_replicate.scepter_echo_damage_falloff_pct", UNMODELLED),
-        ("morphling_replicate.scepter_echo_damage_outgoing_pct", UNMODELLED),
-        ("morphling_replicate.scepter_echo_damage_second_tooltip_only", TOOLTIP),
+        (
+            "morphling_replicate.scepter_echo_damage_falloff_pct",
+            UNMODELLED,
+        ),
+        (
+            "morphling_replicate.scepter_echo_damage_outgoing_pct",
+            UNMODELLED,
+        ),
+        (
+            "morphling_replicate.scepter_echo_damage_second_tooltip_only",
+            TOOLTIP,
+        ),
         ("morphling_replicate.scepter_echo_min_model_scale", TOOLTIP),
-        ("morphling_replicate.scepter_echo_retarget_radius", UNMODELLED),
-        ("morphling_replicate.scepter_echo_visible_duration", UNMODELLED),
+        (
+            "morphling_replicate.scepter_echo_retarget_radius",
+            UNMODELLED,
+        ),
+        (
+            "morphling_replicate.scepter_echo_visible_duration",
+            UNMODELLED,
+        ),
         ("morphling_waveform.AbilityCharges", UNMODELLED),
         // Rubick: Telekinesis's fall and the zero numbers of Fade Bolt's and Spell Steal's
         // unmodelled bonuses are left out; the landing radius is Telekinesis's own, and the
@@ -90,8 +108,14 @@ pub const POLICY: Policy = Policy {
         ("rubick_fade_bolt.steals_damage", UNMODELLED),
         ("rubick_spell_steal.stolen_debuff_amp", UNMODELLED),
         ("rubick_telekinesis.fall_duration", UNMODELLED),
-        ("rubick_telekinesis.shard_cooldown_reduction_pct", UNMODELLED),
-        ("rubick_telekinesis.shard_max_land_distance_bonus_pct", ELSEWHERE),
+        (
+            "rubick_telekinesis.shard_cooldown_reduction_pct",
+            UNMODELLED,
+        ),
+        (
+            "rubick_telekinesis.shard_max_land_distance_bonus_pct",
+            ELSEWHERE,
+        ),
         ("rubick_telekinesis_land.radius", ELSEWHERE),
         ("rubick_telekinesis_land_self.radius", ELSEWHERE),
         // Arc Warden: Magnetic Field's rune pull and knockback, Runic Infusion's regeneration
@@ -101,40 +125,70 @@ pub const POLICY: Policy = Policy {
         ("arc_warden_magnetic_field.affects_buildings", ELSEWHERE),
         ("arc_warden_magnetic_field.evasion_chance", ELSEWHERE),
         ("arc_warden_magnetic_field.knockback_enemies", UNMODELLED),
-        ("arc_warden_magnetic_field.rune_activate_radius_buffer", UNMODELLED),
-        ("arc_warden_magnetic_field.rune_pull_falloff_multiplier", UNMODELLED),
+        (
+            "arc_warden_magnetic_field.rune_activate_radius_buffer",
+            UNMODELLED,
+        ),
+        (
+            "arc_warden_magnetic_field.rune_pull_falloff_multiplier",
+            UNMODELLED,
+        ),
         (
             "arc_warden_magnetic_field.rune_pull_max_speed_as_multiplier_of_pull_strength",
             UNMODELLED,
         ),
         ("arc_warden_magnetic_field.rune_pull_radius", UNMODELLED),
         ("arc_warden_magnetic_field.rune_pull_strength", UNMODELLED),
-        ("arc_warden_runic_infusion.bonus_stacks_per_rune_pickup", ELSEWHERE),
+        (
+            "arc_warden_runic_infusion.bonus_stacks_per_rune_pickup",
+            ELSEWHERE,
+        ),
         ("arc_warden_runic_infusion.duration", UNMODELLED),
         ("arc_warden_runic_infusion.regeneration_effect", UNMODELLED),
-        ("arc_warden_runic_infusion.water_bounty_rune_duration_pct", UNMODELLED),
+        (
+            "arc_warden_runic_infusion.water_bounty_rune_duration_pct",
+            UNMODELLED,
+        ),
         ("arc_warden_spark_wraith.creep_damage_bonus_pct", UNMODELLED),
         ("arc_warden_spark_wraith.maximum_targets", ELSEWHERE),
-        ("arc_warden_spark_wraith.second_wraith_damage_pct", UNMODELLED),
-        ("arc_warden_spark_wraith.second_wraith_speed_pct", UNMODELLED),
+        (
+            "arc_warden_spark_wraith.second_wraith_damage_pct",
+            UNMODELLED,
+        ),
+        (
+            "arc_warden_spark_wraith.second_wraith_speed_pct",
+            UNMODELLED,
+        ),
         ("arc_warden_tempest_double.has_debuff", ELSEWHERE),
         ("arc_warden_tempest_double.max_blind_chance", ELSEWHERE),
         // Lone Druid: Savage Roar's Shard, Entangle's Scepter root on cast, the bear's Scepter
         // cooldown, Spirit Link's active, True Form's slow resistance talent and the zero numbers
         // the script keeps for the bear are not modelled; the bear's gains are its unit's, the
         // tooltips are the client's, and the player-unit roar and two-way link are the rules'.
-        ("lone_druid_entangle.lone_druid_counters_applied_tooltip", TOOLTIP),
+        (
+            "lone_druid_entangle.lone_druid_counters_applied_tooltip",
+            TOOLTIP,
+        ),
         ("lone_druid_entangle.root_heroes_on_cast", UNMODELLED),
-        ("lone_druid_savage_roar.only_affects_player_units", ELSEWHERE),
+        (
+            "lone_druid_savage_roar.only_affects_player_units",
+            ELSEWHERE,
+        ),
         ("lone_druid_savage_roar.shard_attack_speed", UNMODELLED),
         ("lone_druid_savage_roar.shard_duration", UNMODELLED),
-        ("lone_druid_savage_roar.shard_movement_speed_pct", UNMODELLED),
+        (
+            "lone_druid_savage_roar.shard_movement_speed_pct",
+            UNMODELLED,
+        ),
         ("lone_druid_savage_roar.shard_radius", UNMODELLED),
         ("lone_druid_spirit_bear.agility_gain_tooltip", TOOLTIP),
         ("lone_druid_spirit_bear.bear_regen_tooltip", TOOLTIP),
         ("lone_druid_spirit_bear.bonus_bear_armor", UNMODELLED),
         ("lone_druid_spirit_bear.bonus_bear_hp", UNMODELLED),
-        ("lone_druid_spirit_bear.damage_gain_per_druid_level", UNMODELLED),
+        (
+            "lone_druid_spirit_bear.damage_gain_per_druid_level",
+            UNMODELLED,
+        ),
         ("lone_druid_spirit_bear.hp_gain_per_druid_level", UNMODELLED),
         ("lone_druid_spirit_bear.intelligence_gain_tooltip", TOOLTIP),
         ("lone_druid_spirit_bear.scepter_gained_cooldown", UNMODELLED),
@@ -175,11 +229,20 @@ pub const POLICY: Policy = Policy {
         ("brewmaster_primal_split.current_hp_agi", TOOLTIP),
         ("brewmaster_primal_split.give_brawler_passive", UNMODELLED),
         ("brewmaster_primal_split.scepter_brewling_items", UNMODELLED),
-        ("brewmaster_primal_split.tooltip_earth_brewling_damage", TOOLTIP),
+        (
+            "brewmaster_primal_split.tooltip_earth_brewling_damage",
+            TOOLTIP,
+        ),
         ("brewmaster_primal_split.tooltip_earth_brewling_hp", TOOLTIP),
-        ("brewmaster_primal_split.tooltip_fire_brewling_damage", TOOLTIP),
+        (
+            "brewmaster_primal_split.tooltip_fire_brewling_damage",
+            TOOLTIP,
+        ),
         ("brewmaster_primal_split.tooltip_fire_brewling_hp", TOOLTIP),
-        ("brewmaster_primal_split.tooltip_storm_brewling_damage", TOOLTIP),
+        (
+            "brewmaster_primal_split.tooltip_storm_brewling_damage",
+            TOOLTIP,
+        ),
         ("brewmaster_primal_split.tooltip_storm_brewling_hp", TOOLTIP),
         // Meepo: the clones' damage and experience penalties, the zero numbers kept for them,
         // Earthbind's Megameepo offset, Fling's flight and vision, and Geomancy's terrain bonuses
@@ -225,7 +288,10 @@ mod tests {
             super::left_out("invoker_tornado", "vision_distance"),
             Ok(true)
         );
-        assert_eq!(super::left_out("invoker_tornado", "lift_duration"), Ok(false));
+        assert_eq!(
+            super::left_out("invoker_tornado", "lift_duration"),
+            Ok(false)
+        );
         assert_eq!(super::left_out("invoker_wex", "vision_distance"), Ok(false));
     }
 }
