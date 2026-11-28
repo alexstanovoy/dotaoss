@@ -371,13 +371,18 @@ fn toggle_spam_is_broadcast_at_most_once_a_throttle_interval() {
     let mut attacker = TestClient::connect(addr);
     attacker.hello(Role::Bot, None);
     assert_eq!(attacker.welcome(), Some(SlotId(0)));
-
     let mut bystander = TestClient::connect(addr);
     bystander.hello(Role::Bot, None);
     let slot1 = bystander.welcome().expect("seat 1");
     assert_eq!(slot1, SlotId(1));
+    let (told, states) = mpsc::channel();
+    let reader = read_lobby_until_picked(bystander, slot1, told);
+    let next_state = || states.recv_timeout(HANG_GUARD).expect("a lobby state");
 
-    let reader = read_lobby_until_picked(bystander, slot1);
+    // Baseline: the bystander is told the lobby with both seats held, whatever states the two
+    // welcomes went out in; nothing is left to broadcast after it.
+    clock.advance(LOBBY_BROADCAST_INTERVAL);
+    while next_state()[1].role.is_none() {}
 
     // 60 alternating SetReady toggles in one write, fewer than MAX_QUEUED_MESSAGES_PER_PEER, in
     // one instant of the lobby's time. The lobby echoes a chat line at once, so hearing it back
@@ -392,34 +397,33 @@ fn toggle_spam_is_broadcast_at_most_once_a_throttle_interval() {
     payload.extend(encode_frame_to_vec(&say(Audience::All, "toggled")).expect("encode Say"));
     attacker.stream.write_all(&payload).expect("send toggles");
     heard_back(&mut attacker, "toggled");
-    // One interval later the toggles go out as one state, which the attacker is told too.
+    // One interval later the toggles go out as one state, the bystander's next.
     clock.advance(LOBBY_BROADCAST_INTERVAL);
-    attacker.recv_until(|msg| {
-        matches!(msg, ServerMsg::LobbyState { ref slots, .. } if slots[1].role.is_some())
-            .then_some(())
-    });
+    let toggled = next_state();
+    assert_eq!((toggled[0].ready, toggled[0].hero), (false, None));
+
     attacker.send(&ClientMsg::PickHero {
         hero: HeroId::SHADOW_FIEND,
     });
     attacker.send(&say(Audience::All, "picked"));
     heard_back(&mut attacker, "picked");
     clock.advance(LOBBY_BROADCAST_INTERVAL);
-
-    let (lobby_count, final_slot0) = reader.join().expect("bystander reader thread");
-    assert_eq!(final_slot0.hero, Some(HeroId::SHADOW_FIEND));
-    assert!(!final_slot0.ready);
+    let picked = next_state();
     assert_eq!(
-        lobby_count, 2,
+        (picked[0].ready, picked[0].hero),
+        (false, Some(HeroId::SHADOW_FIEND)),
         "one lobby state per throttle interval for 60 toggles and a pick"
     );
+    reader.join().expect("bystander reader thread");
 }
 
-/// Reads `bystander`'s lobby states on a thread of its own through a real
-/// bota_client_core::Seat until slot 0 picked Shadow Fiend: how many it read, and that slot.
+/// Reads `bystander`'s messages on a thread of its own through a real bota_client_core::Seat,
+/// telling `told` the slots of each lobby state, until slot 0 picked Shadow Fiend.
 fn read_lobby_until_picked(
     mut bystander: TestClient,
     slot1: SlotId,
-) -> std::thread::JoinHandle<(usize, bota_proto::LobbySlot)> {
+    told: mpsc::Sender<Vec<bota_proto::LobbySlot>>,
+) -> std::thread::JoinHandle<()> {
     use bota_client_core::{Seat, Seated, SessionOptions};
     std::thread::spawn(move || {
         let mut seat = Seat::new(
@@ -432,22 +436,21 @@ fn read_lobby_until_picked(
             },
             SessionOptions::default(),
         );
-        let mut lobby_count = 0usize;
-        let final_slot0 = loop {
+        loop {
             let msg = bystander.recv();
-            if let ServerMsg::LobbyState { ref slots, .. } = msg {
-                lobby_count += 1;
-                if slots[0].hero == Some(HeroId::SHADOW_FIEND) {
-                    let slot0 = slots[0].clone();
-                    seat.ingest(msg, &mut ())
-                        .expect("Seat must never trip MAX_MESSAGES_BEFORE_MATCH_START");
-                    break slot0;
+            let picked = match &msg {
+                ServerMsg::LobbyState { slots, .. } => {
+                    told.send(slots.clone()).expect("the test reads on");
+                    slots[0].hero == Some(HeroId::SHADOW_FIEND)
                 }
-            }
+                _ => false,
+            };
             seat.ingest(msg, &mut ())
                 .expect("Seat must never trip MAX_MESSAGES_BEFORE_MATCH_START");
-        };
-        (lobby_count, final_slot0)
+            if picked {
+                break;
+            }
+        }
     })
 }
 
