@@ -1132,3 +1132,44 @@ fn a_storm_brewling_cyclone_deals_its_landing_damage_as_its_target_touches_down(
         "the landing damage is dealt"
     );
 }
+
+#[test]
+fn an_aeon_disk_starts_its_six_second_cooldown_once_as_it_is_assembled() {
+    let mut world = World::new();
+    let hero = seated_hero(&mut world, Vec2::from_ints(5000, 5000), HeroId::SVEN);
+    world.step();
+    let parts = [ItemId(27), ItemId(28), ItemId(353)];
+    let bag = world.inventory.get_mut(hero).expect("bag");
+    for (slot, part) in parts.into_iter().enumerate() {
+        bag.slots[slot] = ItemStack::bought(part, SlotId(0), world.tick);
+    }
+    world.assemble_bags();
+    let disk = |world: &World| {
+        world
+            .inventory
+            .get(hero)
+            .expect("bag")
+            .slots
+            .iter()
+            .flatten()
+            .find(|stack| stack.id == ItemId::AEON_DISK)
+            .copied()
+            .expect("an assembled Aeon Disk")
+    };
+    assert_eq!(disk(&world).cooldown, 6 * rules::TICKS_PER_SECOND);
+
+    for _ in 0..6 * rules::TICKS_PER_SECOND {
+        world.step();
+    }
+    assert_eq!(disk(&world).cooldown, 0, "the first wait runs out");
+    let at = world
+        .inventory
+        .get(hero)
+        .expect("bag")
+        .slots
+        .iter()
+        .position(|stack| stack.is_some_and(|stack| stack.id == ItemId::AEON_DISK))
+        .expect("held");
+    assert!(world.move_item(SlotId(0), hero, at, 5));
+    assert_eq!(disk(&world).cooldown, 0, "moving it starts no wait again");
+}

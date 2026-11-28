@@ -329,7 +329,13 @@ fn recipe_stack<'a, Parts: Iterator<Item = &'a ItemStack>>(
 ) -> ItemStack {
     let (backpack, bought_tick) = build_history(first, parts());
     let passive_wait = parts().map(|part| part.passive_wait).max().unwrap_or(0);
-    let cooldown = parts().map(|part| part.cooldown).max().unwrap_or(0);
+    // A build waits out its parts' cooldowns, and an item that starts on a cooldown of its own
+    // when first assembled (Aeon Disk) that one too; a later move or transfer starts none.
+    let cooldown = parts()
+        .map(|part| part.cooldown)
+        .max()
+        .unwrap_or(0)
+        .max(def.value_ticks("initial_cooldown"));
     let cast_charges = parts()
         .filter(|stack| item_def(stack.id).is_some_and(|part| part.cast_charges > 0))
         .map(|stack| stack.charges)
