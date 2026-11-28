@@ -614,12 +614,14 @@ pub struct PlayerView {
     pub team: Team,
     /// Which hero was picked. Set even while the hero is dead.
     pub hero: HeroId,
-    /// The hero's unit: one id from the hero's first standing to the end of
-    /// the match, dead or alive, as Dota's hero is one entity. Dead (while
-    /// [`respawn_left`](Self::respawn_left) is above zero) it stands
-    /// nowhere and is in no view's units. Absent for the other side while
-    /// illusions of the hero stand, so that it cannot tell the hero from
-    /// them (see the [`contract`](crate::contract)).
+    /// The hero's unit. For the seat's own side and full spectator views this
+    /// names the hero's one id from its first standing to the end of the match,
+    /// dead or alive (as Dota's hero is one entity; while
+    /// [`respawn_left`](Self::respawn_left) is above zero it stands nowhere and
+    /// is in no view's units). For the opposing side it is present only while
+    /// that viewer currently sees the hero alive with no same-side illusions
+    /// and no Mischief disguise, and absent while the hero is unseen in fog,
+    /// dead, or disguised/illusion-masked (see the [`contract`](crate::contract)).
     pub unit: Option<EntityId>,
     /// Hero level, as of [`seen_at`](Self::seen_at): for a seat of the other
     /// side the level its hero had when the viewing side last saw it, as

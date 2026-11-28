@@ -62,6 +62,8 @@ struct Node {
 }
 
 const _: () = assert!(std::mem::size_of::<Node>() == 8);
+// Worst-case path cost across every lattice node plus seed leg fits in the 28-bit `g` field.
+const _: () = assert!((NODES * NODES) as u64 * (DIAGONAL as u64) + 10_000 < (1u64 << 28));
 
 impl Node {
     /// A node no search has written. All-zero so fresh allocations stay zero-paged.

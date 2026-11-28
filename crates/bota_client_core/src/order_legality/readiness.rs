@@ -132,13 +132,7 @@ pub(super) fn ability_readiness_with_scepter(
     };
     let enrage_while_held = ability.id == AbilityId::URSA_ENRAGE
         && (has_blessing || active_items(unit).any(|item| item.id == bota_core::SCEPTER_ITEM));
-    let oo_in_duel = ability.id == AbilityId::OVERWHELMING_ODDS
-        && has_effect(unit, EffectId::DUEL)
-        && unit
-            .effects
-            .iter()
-            .take(bota_proto::limits::MAX_EFFECTS_PER_UNIT)
-            .all(|e| !bota_core::control::is_taunt_effect(e.id) || e.id == EffectId::DUEL);
+    let oo_in_duel = ability.id == AbilityId::OVERWHELMING_ODDS && has_effect(unit, EffectId::DUEL);
     let control = observed_control(unit);
     if let Some(reason) = cast_refusal(
         &effective,

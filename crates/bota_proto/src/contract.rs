@@ -118,10 +118,14 @@
 //! default it could take for a value: an `Option` that is `None` there and
 //! `Some` in the side's own view and in a view of everything.
 //!
-//! A hero is one unit for the whole match, as Dota's: its
-//! [`PlayerView::unit`](crate::PlayerView::unit) names the same id from its
-//! first standing to the end, dead or alive, and events, picks and control
-//! groups keep naming it. Dead, while its seat's `respawn_left` is above
+//! A hero is one unit for the whole match, as Dota's: for its own side and
+//! full views, [`PlayerView::unit`](crate::PlayerView::unit) names the same
+//! id from its first standing to the end, dead or alive, and events, picks
+//! and control groups keep naming it. For the opposing side,
+//! [`PlayerView::unit`](crate::PlayerView::unit) is present only while that
+//! side currently sees the hero alive with no same-side illusions and no
+//! Mischief disguise, and absent while the hero is unseen in fog, dead, or
+//! disguised/illusion-masked. Dead, while its seat's `respawn_left` is above
 //! zero, it stands nowhere: no view carries it among its units, and its own
 //! side reads what it carries and has learned in
 //! [`PlayerView::kit`](crate::PlayerView::kit). A dead courier is in no
@@ -341,7 +345,9 @@
 //! cannot tell a hero from its illusions by anything the protocol says:
 //!
 //! - [`PlayerView::unit`](crate::PlayerView::unit) of the other side's seat
-//!   is absent while illusions of its hero stand. Each of them is a unit of
+//!   is present only while the viewing side sees the hero alive without
+//!   same-side illusions or a Mischief disguise, and absent while unseen in
+//!   fog, dead, masked by illusions, or disguised. Each illusion is a unit of
 //!   kind [`Hero`](crate::UnitKind::Hero) whose `owner` is the seat, as the
 //!   hero is.
 //! - An illusion shows the other side its hero's sheet: kind, hero, owner,
@@ -351,14 +357,14 @@
 //!   marker, which is told to its own side alone), cast, forced movement,
 //!   channel and aggro. What the bodies do (the damage an illusion takes and
 //!   deals, the buffs on it) may give it away, as in Dota.
-//! - Handles: once an illusion of a hero is made, the other side's names for
-//!   the hero and for its illusions made before name nothing any more, and
-//!   they are all named afresh in one batch, so no name the hero was known
-//!   by follows it. While illusions of it stand, names given on one tick to
-//!   the hero and to them are ordered by the hidden stream, never by the
-//!   setup. Once the last of them is gone, the hero is named afresh again
-//!   before `PlayerView::unit` names it, so that name says nothing of which
-//!   body it was.
+//! - Handles: enemy handles rotate only when the viewer is first shown a body
+//!   of an illusion group or Mischief disguise, and again when an exposed
+//!   disguise ends. Once exposed, the other side's prior names for the hero
+//!   and its earlier illusions name nothing any more and are reissued in one
+//!   batch, ordered by the hidden stream while illusions stand. Once an
+//!   exposed disguise ends, the hero is named afresh again before
+//!   `PlayerView::unit` names it, so that name says nothing of which body it
+//!   was; a disguise that starts and ends unseen in fog rotates nothing.
 //! - The other side's seat's [`TalentView`](crate::TalentView) is told while
 //!   the hero or any illusion of it is in the view, and a
 //!   [`LevelUp`](crate::EventKind::LevelUp) of a hero with illusions is told

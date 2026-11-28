@@ -117,12 +117,23 @@ fn repeating_a_snapshot_cannot_refill_the_team_fuel_budget() {
 #[test]
 fn nan_randomseed_is_canonical_and_pcall_catches_stack_overflow() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut lua = team();
+    let mut lua = support::seat_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
+        Limits::DEFAULT.with_call_depth(2),
+        support::DEFAULT_KEYS,
+    );
     lua.add_script(
         SlotId(0),
         ScriptKind::Takeover,
         "nan_and_pcall_overflow",
         br#"
+        local function hit_boundary()
+            local ok, err = pcall(function() end)
+            assert(not ok and err == "stack overflow", "ordinary pcall must catch boundary overflow")
+            return pcall(function() end)
+        end
         function Think()
             math.randomseed(0/0)
             local a, b = math.random(), math.random()
@@ -130,11 +141,8 @@ fn nan_randomseed_is_canonical_and_pcall_catches_stack_overflow() {
             local c, d = math.random(), math.random()
             assert(a == c and b == d, "NaN seeds must canonicalize deterministically")
 
-            local function dive(n)
-                return 1 + dive(n + 1)
-            end
-            local ok, err = pcall(dive, 0)
-            assert(not ok and type(err) == "string", "pcall must catch stack overflow")
+            local ok, err = hit_boundary()
+            assert(not ok and err == "stack overflow", "tail pcall must catch boundary overflow")
 
             GetBot():Action_MoveToLocation(Vector(0, 0, 0))
         end

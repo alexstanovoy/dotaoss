@@ -1,7 +1,7 @@
-use bota_client_core::order_legality::Verdict;
+use bota_client_core::order_legality::{UnknownReason, Verdict};
 use bota_proto::{
-    AbilityId, AbilitySlot, Cheat, HeroId, ItemId, ItemSlot, Order, RejectReason, SlotId, Target,
-    Team, Vec2,
+    AbilityId, AbilitySlot, Cheat, EffectId, HeroId, ItemId, ItemSlot, Order, RejectReason, SlotId,
+    Target, Team, Vec2,
 };
 
 use crate::harness::{ContractHarness, MAP0, MAP2, config_for, pick};
@@ -211,6 +211,11 @@ fn infest_returns_disabled_except_consume_and_matches_server() {
     );
 }
 
+fn cast_slot(h: &mut ContractHarness, seat: usize, ability: AbilityId, target: Target) {
+    let slot = ability_slot(h, seat, ability);
+    h.step_orders(&[(seat, None, Order::Cast { slot, target })]);
+}
+
 #[test]
 fn swallow_and_astral_spirit_never_report_false_legal() {
     let (mut h, mid) = setup_lock_arena(&[
@@ -219,54 +224,119 @@ fn swallow_and_astral_spirit_never_report_false_legal() {
         (2, Team::Dire, HeroId::AXE),
     ]);
     h.cheat(0, Cheat::ToggleUpgrade { scepter: false });
-    let spirit_cast = ability_slot(&h, 1, AbilityId::ANCESTRAL_SPIRIT);
-    h.step_orders(&[(
+    cast_slot(
+        &mut h,
         1,
-        None,
-        Order::Cast {
-            slot: spirit_cast,
-            target: Target::Pos(mid + Vec2::from_ints(500, 0)),
-        },
-    )]);
+        AbilityId::ANCESTRAL_SPIRIT,
+        Target::Pos(mid + Vec2::from_ints(500, 0)),
+    );
     h.step_idle(15);
-    let return_slot = ability_slot(&h, 1, AbilityId::RETURN_SPIRIT);
-    h.step_orders(&[(
-        1,
-        None,
-        Order::Cast {
-            slot: return_slot,
-            target: Target::None,
-        },
-    )]);
+    cast_slot(&mut h, 1, AbilityId::RETURN_SPIRIT, Target::None);
     h.step_idle(2);
-    let spirit = h
+    let spirit_id = h
         .seat_view(1)
         .units
         .iter()
         .find(|u| u.owner == Some(SlotId(1)) && u.kind == bota_proto::UnitKind::CreepNeutral)
-        .map(|u| u.id);
-    if let Some(spirit_id) = spirit {
-        let v = h.assert_order_parity(
-            1,
-            Some(spirit_id),
-            Order::Move {
-                target: Target::Pos(mid),
-            },
-        );
-        assert!(!v.is_legal(), "returning Astral Spirit must not be Legal");
-    }
+        .expect("returning Astral Spirit must be present in seat 1 view")
+        .id;
+    let v = h.assert_order_parity(
+        1,
+        Some(spirit_id),
+        Order::Move {
+            target: Target::Pos(mid),
+        },
+    );
+    assert!(!v.is_legal(), "returning Astral Spirit must not be Legal");
     let et_id = h.handle_of(0, h.local.hero_of(1).unwrap()).unwrap();
-    let dismember = ability_slot(&h, 0, AbilityId::DISMEMBER);
+    cast_slot(&mut h, 0, AbilityId::DISMEMBER, Target::Unit(et_id));
+    h.step_idle(12);
+    let et_view_id = h.seat_view(1).player(SlotId(1)).unwrap().unit.unwrap();
+    let et_unit = h.seat_view(1).unit(et_view_id).expect("swallowed ET");
+    assert!(
+        et_unit
+            .effects
+            .iter()
+            .any(|e| e.id == EffectId::PUDGE_SWALLOW_HIDE),
+        "swallowed Elder Titan must carry PUDGE_SWALLOW_HIDE"
+    );
+    assert_eq!(
+        h.assert_order_parity(
+            1,
+            None,
+            Order::Move {
+                target: Target::Pos(mid)
+            }
+        ),
+        Verdict::Unknown(UnknownReason::HiddenState)
+    );
+    check_command_batch(&h, 1, None, mid, None);
+}
+
+#[test]
+fn overwhelming_odds_in_duel_with_overlapping_taunt_matches_server() {
+    let (mut h, _) = setup_lock_arena(&[
+        (0, Team::Radiant, HeroId::LEGION_COMMANDER),
+        (1, Team::Dire, HeroId::PUDGE),
+        (2, Team::Dire, HeroId::AXE),
+    ]);
+    let pudge_id = h.handle_of(0, h.local.hero_of(1).unwrap()).unwrap();
+    let duel = ability_slot(&h, 0, AbilityId::DUEL);
     h.step_orders(&[(
         0,
         None,
         Order::Cast {
-            slot: dismember,
-            target: Target::Unit(et_id),
+            slot: duel,
+            target: Target::Unit(pudge_id),
+        },
+    )]);
+    h.step_idle(14);
+    let call = ability_slot(&h, 2, AbilityId::BERSERKERS_CALL);
+    h.step_orders(&[(
+        2,
+        None,
+        Order::Cast {
+            slot: call,
+            target: Target::None,
+        },
+    )]);
+    h.step_idle(14);
+    let lc_id = h.seat_view(0).player(SlotId(0)).unwrap().unit.unwrap();
+    let lc = h.seat_view(0).unit(lc_id).expect("duelling LC");
+    assert!(
+        lc.effects.iter().any(|e| e.id == EffectId::DUEL)
+            && lc.effects.iter().any(|e| e.id == EffectId::BERSERKERS_CALL),
+        "LC must hold both DUEL and BERSERKERS_CALL: {:?}",
+        lc.effects
+    );
+    let oo = ability_slot(&h, 0, AbilityId::OVERWHELMING_ODDS);
+    let verdict = h.assert_order_parity(
+        0,
+        None,
+        Order::Cast {
+            slot: oo,
+            target: Target::None,
+        },
+    );
+    assert!(
+        !matches!(verdict, Verdict::Illegal(_)),
+        "Overwhelming Odds in Duel + Berserker's Call must not be Illegal: {verdict:?}"
+    );
+    // Confirm the server actually executes the cast (Overwhelming Odds has a 0.3s cast point).
+    h.step_orders(&[(
+        0,
+        None,
+        Order::Cast {
+            slot: oo,
+            target: Target::None,
         },
     )]);
     h.step_idle(12);
-    check_command_batch(&h, 1, None, mid, None);
+    let lc_after = h.seat_view(0).unit(lc_id).expect("LC after OO");
+    assert!(
+        lc_after.abilities[usize::from(oo.0)].cooldown_left > 0,
+        "server must cast Overwhelming Odds during Duel + Berserker's Call"
+    );
 }
 
 #[test]

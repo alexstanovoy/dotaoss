@@ -180,11 +180,13 @@ impl World {
         players.truncate(self.seats.len());
     }
 
-    /// One seat as a viewer is told of it. Which unit is the hero is kept
-    /// from the other side while illusions of it stand. As Dota's scoreboard
-    /// has it, the other side is told the hero's level as it last saw it, and
-    /// neither its experience, its gold nor its last hits and denies; its
-    /// kills, deaths, assists and respawn wait are public.
+    /// One seat as a viewer is told of it. For the seat's own side and full
+    /// views, `unit` names the hero dead or alive; for the other side, `unit`
+    /// is sent only while the viewer sees the hero alive with no same-side
+    /// illusions and no Mischief disguise. As Dota's scoreboard has it, the
+    /// other side is told the hero's level as it last saw it, and neither its
+    /// experience, its gold nor its last hits and denies; its kills, deaths,
+    /// assists and respawn wait are public.
     fn project_player(
         &self,
         viewer: Option<Team>,
@@ -2742,10 +2744,14 @@ impl World {
         else {
             return None;
         };
-        Some(bota_proto::ChannelView {
-            ability: self.ability_in(entity, slot),
-            elapsed: progress / bota_core::BEATS_PER_TICK,
-        })
+        let ability = self.ability_in(entity, slot);
+        let elapsed = progress / bota_core::BEATS_PER_TICK;
+        debug_assert!(
+            elapsed <= bota_core::max_channel_ticks(ability),
+            "channel {ability:?} elapsed {elapsed} exceeds max_channel_ticks {}",
+            bota_core::max_channel_ticks(ability)
+        );
+        Some(bota_proto::ChannelView { ability, elapsed })
     }
 
     fn forced_view(&self, entity: Entity) -> Option<bota_proto::ForcedView> {

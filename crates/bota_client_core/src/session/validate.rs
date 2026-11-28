@@ -594,12 +594,14 @@ fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
         }) {
             return Err(SessionError::ActionPhaseOutOfRange(unit.id));
         }
-        if let Some(channel) = unit.channel
-            && (bota_core::ability_def(channel.ability)
-                .is_none_or(|d| d.duration == 0 || channel.elapsed > d.duration)
-                || unit.statuses.bits & StatusFlags::CHANNELLING == 0)
-        {
-            return Err(SessionError::ChannelOutOfRange(unit.id));
+        if let Some(channel) = unit.channel {
+            let max_ticks = bota_core::max_channel_ticks(channel.ability);
+            if max_ticks == 0
+                || channel.elapsed > max_ticks
+                || unit.statuses.bits & StatusFlags::CHANNELLING == 0
+            {
+                return Err(SessionError::ChannelOutOfRange(unit.id));
+            }
         }
         forced_movement(unit)?;
         if let Some(slot) = unit.owner

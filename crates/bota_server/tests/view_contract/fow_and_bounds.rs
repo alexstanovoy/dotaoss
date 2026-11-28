@@ -18,7 +18,22 @@ fn ability_slot(h: &ContractHarness, seat: usize, ability: AbilityId) -> Ability
     AbilitySlot(idx as u8)
 }
 
-fn fog_scenario_bytes(hero: HeroId, action: impl FnOnce(&mut ContractHarness)) -> Vec<Vec<u8>> {
+fn seat0_hero_count(h: &ContractHarness) -> usize {
+    h.local
+        .world()
+        .view_full()
+        .units
+        .iter()
+        .filter(|u| u.owner == Some(SlotId(0)) && u.kind == bota_proto::UnitKind::Hero)
+        .count()
+}
+
+fn fog_scenario_bytes(
+    hero: HeroId,
+    frames_count: usize,
+    expect_illusions: bool,
+    action: impl FnOnce(&mut ContractHarness),
+) -> Vec<Vec<u8>> {
     let picks = vec![
         pick(0, Team::Radiant, hero),
         pick(1, Team::Dire, HeroId::AXE),
@@ -47,12 +62,31 @@ fn fog_scenario_bytes(hero: HeroId, action: impl FnOnce(&mut ContractHarness)) -
 
     action(&mut h);
 
-    let mut frames = Vec::new();
-    for _ in 0..10 {
+    let mut frames = Vec::with_capacity(frames_count);
+    for _ in 0..frames_count {
         h.step_idle(1);
         frames.push(h.seat_snapshot_bytes(1));
     }
+    let heroes = seat0_hero_count(&h);
+    if expect_illusions {
+        assert!(
+            heroes > 1,
+            "{hero:?} active fog scenario must spawn illusions in full view (got {heroes})"
+        );
+    } else {
+        assert_eq!(heroes, 1, "{hero:?} quiet run must have only 1 hero body");
+    }
     frames
+}
+
+fn has_mischief(h: &ContractHarness) -> bool {
+    let full = h.local.world().view_full();
+    let uid = full.player(SlotId(0)).unwrap().unit.unwrap();
+    full.unit(uid)
+        .unwrap()
+        .effects
+        .iter()
+        .any(|e| e.id == bota_proto::EffectId::MISCHIEF_TRANSFORM)
 }
 
 fn mischief_fog_and_reentry_views(
@@ -93,7 +127,12 @@ fn mischief_fog_and_reentry_views(
                 target: Target::None,
             },
         )]);
-        h.step_idle(10);
+        h.step_idle(5);
+        assert!(
+            has_mischief(&h),
+            "Mischief must apply MISCHIEF_TRANSFORM in fog"
+        );
+        h.step_idle(5);
         h.step_orders(&[(
             0,
             None,
@@ -102,6 +141,7 @@ fn mischief_fog_and_reentry_views(
                 target: Target::None,
             },
         )]);
+        assert!(!has_mischief(&h), "Mischief must clear before re-entry");
     } else {
         h.step_idle(12);
     }
@@ -160,12 +200,21 @@ fn illusion_rune_fog_bytes(pick_up: bool) -> Vec<Vec<u8>> {
         h.step_idle(1);
         frames.push(h.seat_snapshot_bytes(1));
     }
+    let heroes = seat0_hero_count(&h);
+    if pick_up {
+        assert!(
+            heroes > 1,
+            "Illusion Rune must spawn illusions in full view"
+        );
+    } else {
+        assert_eq!(heroes, 1, "quiet Illusion Rune run must have 1 hero body");
+    }
     frames
 }
 
 #[test]
 fn fogged_illusions_leave_enemy_world_view_byte_identical() {
-    let quiet_manta = fog_scenario_bytes(HeroId::ANTIMAGE, |h| {
+    let quiet_manta = fog_scenario_bytes(HeroId::ANTIMAGE, 10, false, |h| {
         h.cheat(
             0,
             Cheat::Item {
@@ -174,7 +223,7 @@ fn fogged_illusions_leave_enemy_world_view_byte_identical() {
         );
         h.step_idle(2);
     });
-    let active_manta = fog_scenario_bytes(HeroId::ANTIMAGE, |h| {
+    let active_manta = fog_scenario_bytes(HeroId::ANTIMAGE, 10, true, |h| {
         h.cheat(
             0,
             Cheat::Item {
@@ -199,8 +248,9 @@ fn fogged_illusions_leave_enemy_world_view_byte_identical() {
         "fogged Illusion Rune must not leak"
     );
 
-    let quiet_naga = fog_scenario_bytes(HeroId::NAGA_SIREN, |h| h.step_idle(2));
-    let active_naga = fog_scenario_bytes(HeroId::NAGA_SIREN, |h| {
+    // Mirror Image has 0.4s cast point (12t) + 0.5s invuln split (15t) = 27t.
+    let quiet_naga = fog_scenario_bytes(HeroId::NAGA_SIREN, 35, false, |h| h.step_idle(2));
+    let active_naga = fog_scenario_bytes(HeroId::NAGA_SIREN, 35, true, |h| {
         let slot = ability_slot(h, 0, AbilityId::MIRROR_IMAGE);
         h.step_orders(&[(
             0,

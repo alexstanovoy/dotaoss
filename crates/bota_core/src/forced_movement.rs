@@ -17,16 +17,40 @@ pub const CRYSTAL_CLONE_FORCED_HEIGHT: i32 = 50;
 pub const MARCI_FORCED_HEIGHT: i32 = 250;
 /// Peak visual arc height for Monkey King leap arcs.
 pub const MONKEY_KING_LEAP_HEIGHT: i32 = 192;
+const fn max_rank_int(value: &crate::AbilityValue) -> i32 {
+    let mut best = 0;
+    let mut i = 0;
+    while i < value.levels.len() {
+        let v = value.levels[i].int();
+        if v > best {
+            best = v;
+        }
+        i += 1;
+    }
+    best
+}
+
 /// Peak knockback arc height for Batrider Flamebreak, from imported ability data.
-pub const FLAMEBREAK_KNOCKBACK_HEIGHT: i32 = heroes::batrider::data::BATRIDER_FLAMEBREAK
-    .value("knockback_height")
-    .first()
-    .int();
+pub const FLAMEBREAK_KNOCKBACK_HEIGHT: i32 =
+    max_rank_int(heroes::batrider::data::BATRIDER_FLAMEBREAK.value("knockback_height"));
 /// Peak knockback arc height for Ringmaster Wheel of Wonder, from imported ability data.
-pub const WHEEL_OF_WONDER_KNOCKBACK_HEIGHT: i32 = heroes::ringmaster::data::RINGMASTER_WHEEL
-    .value("knockback_height")
-    .first()
-    .int();
+pub const WHEEL_OF_WONDER_KNOCKBACK_HEIGHT: i32 =
+    max_rank_int(heroes::ringmaster::data::RINGMASTER_WHEEL.value("knockback_height"));
+
+const _: () = {
+    let fb = heroes::batrider::data::BATRIDER_FLAMEBREAK.value("knockback_height");
+    let mut i = 0;
+    while i < fb.levels.len() {
+        assert!(fb.levels[i].int() <= FLAMEBREAK_KNOCKBACK_HEIGHT);
+        i += 1;
+    }
+    let ww = heroes::ringmaster::data::RINGMASTER_WHEEL.value("knockback_height");
+    let mut j = 0;
+    while j < ww.levels.len() {
+        assert!(ww.levels[j].int() <= WHEEL_OF_WONDER_KNOCKBACK_HEIGHT);
+        j += 1;
+    }
+};
 
 /// Maximum allowed wire height and stun requirement for a [`bota_proto::ForcedView`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
