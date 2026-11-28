@@ -588,6 +588,7 @@ impl LocalMatch {
     /// projected once in that side's names.
     fn publish(&mut self, streams: &mut [Vec<LocalMessage>], events: &[Event]) {
         let tick = self.world.tick;
+        self.handles.learn_disguises(&self.world);
         let mut told = [None, None, None];
         for (stream, &team) in streams.iter_mut().zip(&self.teams) {
             let side = bota_core::side_index(team);

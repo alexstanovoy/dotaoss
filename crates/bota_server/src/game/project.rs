@@ -131,6 +131,7 @@ impl World {
         view.runes.clear();
         view.aggro.clear();
         view.tethers.clear();
+        debug_assert!(scratch.sheets.is_empty(), "sheets of an earlier projection");
         let mut written = 0;
         for entity in self.entities.iter() {
             if let (Some(hook), Some(at)) = (self.hook.get(entity), self.pos(entity)) {
@@ -166,6 +167,7 @@ impl World {
         for mut unused in view.units.drain(written..) {
             scratch.save(&mut unused);
         }
+        scratch.forget_sheets();
         bound_entities(viewer, view);
     }
 
@@ -878,17 +880,13 @@ impl World {
         // shows its own sheet, copied from the hero when it was made.
         let shown = self.shows_as(entity);
         if shown != entity
-            && viewer.is_some_and(|team| {
-                self.shows(team, shown) && !self.mischief_disguises(viewer, shown)
-            })
-            && let Some(hero) = self.project_unit(viewer, shown, None, scratch)
+            && let Some(team) = viewer
+            && let Some(sheet) = self.sheet_of(team, shown, scratch)
         {
             unit.action_phase = self.worn_attack_phase(entity, shown, unit.action_phase);
-            let mut hero = hero;
-            let abilities = core::mem::take(&mut hero.abilities);
-            core::mem::swap(&mut unit.abilities, &mut hero.abilities);
-            scratch.save(&mut hero);
-            hero.abilities = abilities;
+            let mut hero = sheet.body.clone();
+            hero.abilities = core::mem::take(&mut unit.abilities);
+            hero.abilities.clone_from(&sheet.abilities);
             wear_sheet(&mut unit, hero);
         }
         unit.effects.retain(|effect| {
@@ -924,6 +922,35 @@ impl World {
         unit.vision_grant = unit.vision_grant.filter(|(side, _)| Some(*side) == viewer);
         keep_to_its_side(&mut unit);
         Some(unit)
+    }
+
+    /// The sheet a hero lends its illusions in one side's view, projected once for every
+    /// illusion of it in the view: none while the side does not see the hero, or sees it
+    /// disguised by Mischief.
+    fn sheet_of<'a>(
+        &self,
+        viewer: Team,
+        hero: Entity,
+        scratch: &'a mut ProjectScratch,
+    ) -> Option<&'a Sheet> {
+        let at = match scratch.sheets.iter().position(|(of, _)| *of == hero) {
+            Some(at) => at,
+            None => {
+                let sheet = (self.shows(viewer, hero)
+                    && !self.mischief_disguises(Some(viewer), hero))
+                .then(|| self.project_unit(Some(viewer), hero, None, scratch))
+                .flatten()
+                .map(|mut body| {
+                    let abilities = core::mem::take(&mut body.abilities);
+                    // What the illusion shows of its own: the hero's are not worn.
+                    scratch.save(&mut body);
+                    Sheet { body, abilities }
+                });
+                scratch.sheets.push((hero, sheet));
+                scratch.sheets.len() - 1
+            }
+        };
+        scratch.sheets[at].1.as_ref()
     }
 
     /// Keep an illusion's displayed attack progress consistent with its worn stats,
@@ -1439,12 +1466,39 @@ type ProjectileFacts = (
 pub(crate) struct ProjectScratch {
     units: Vec<UnitBuffers>,
     ability_slots: Vec<usize>,
+    /// The sheet each hero lends its illusions in the view being projected, by hero, in
+    /// the order first asked for; empty between projections.
+    sheets: Vec<(Entity, Option<Sheet>)>,
+}
+
+/// A hero as one side's view shows it, for its illusions to wear: its abilities apart,
+/// and nothing of what an illusion shows of its own (items, effects, queue).
+#[derive(Clone)]
+struct Sheet {
+    body: UnitView,
+    abilities: Vec<AbilityView>,
 }
 
 impl ProjectScratch {
     #[cfg(test)]
     pub(crate) fn pooled_units(&self) -> usize {
         self.units.len()
+    }
+
+    /// Lets go of the sheets of a finished projection, keeping their storage.
+    fn forget_sheets(&mut self) {
+        let mut sheets = core::mem::take(&mut self.sheets);
+        for (_, sheet) in sheets.drain(..) {
+            if let Some(Sheet {
+                mut body,
+                abilities,
+            }) = sheet
+            {
+                body.abilities = abilities;
+                self.save(&mut body);
+            }
+        }
+        self.sheets = sheets;
     }
 
     fn save(&mut self, unit: &mut UnitView) {
@@ -3112,5 +3166,109 @@ mod tether_tests {
             invisible.is_empty(),
             "do not disclose an invisible source on lit ground"
         );
+    }
+}
+
+/// A view tells of the ground the side sees as the view is projected, worked out live:
+/// the witnesses of the tick's sight pass (`World::sight_reaches_point`) are older and
+/// fewer. These pin where the two part, for a zone of the other side.
+#[cfg(test)]
+mod ground_sight_tests {
+    use super::*;
+    use crate::game::GroundZone;
+    use crate::game::tests::support::{match_hero, run, thinking_creep_of};
+
+    use bota_proto::{DamageKind, Vec2};
+
+    /// A world just past its tick's sight pass, with a Dire zone in Radiant's fog by a Dire
+    /// creep, the Radiant hero, and where the zone lies.
+    fn a_zone_in_the_fog() -> (World, Entity, Vec2) {
+        let (mut world, hero) = match_hero();
+        let at = world.map.fountains[1];
+        let creep = thinking_creep_of(&mut world, Team::Dire, at);
+        world.spawn_ground_zone(GroundZone {
+            owner: creep,
+            team: Team::Dire,
+            ability: AbilityId::MACROPYRE,
+            center: at,
+            radius: 300,
+            remaining_ticks: 600,
+            interval_ticks: 30,
+            next_tick_in: 30,
+            damage: 0,
+            damage_kind: DamageKind::Magical,
+            damage_amp_bp: rules::NOMINAL_BP,
+            is_heal: false,
+            affect_enemies: false,
+            affect_allies: false,
+            pierces_bkb: false,
+            heroes_only: true,
+            modifier: None,
+            modifier_ticks: 0,
+            vision_radius: 0,
+        });
+        run(&mut world, 1);
+        let home = world.pos(hero).expect("a hero stands");
+        assert!(
+            world.sight_reaches_point(Team::Radiant, home),
+            "the pass saw what stood in sight"
+        );
+        assert!(
+            !radiant_shown_the_zone(&world),
+            "the zone starts in Radiant's fog"
+        );
+        (world, hero, at)
+    }
+
+    fn radiant_shown_the_zone(world: &World) -> bool {
+        world
+            .view(Team::Radiant)
+            .ground_zones
+            .iter()
+            .any(|zone| zone.team == Team::Dire)
+    }
+
+    #[test]
+    fn a_zone_lit_by_sight_given_after_the_sight_pass_is_shown() {
+        let (mut world, _, at) = a_zone_in_the_fog();
+        world.add_fow_viewer(Team::Radiant, at, 500, 30);
+        assert!(
+            !world.sight_reaches_point(Team::Radiant, at),
+            "the pass never saw it"
+        );
+        assert!(radiant_shown_the_zone(&world));
+    }
+
+    #[test]
+    fn a_zone_beside_a_hero_moved_after_the_sight_pass_is_shown() {
+        let (mut world, hero, at) = a_zone_in_the_fog();
+        world.transform.get_mut(hero).expect("a hero stands").pos = at;
+        assert!(
+            !world.sight_reaches_point(Team::Radiant, at),
+            "the pass never saw it"
+        );
+        assert!(radiant_shown_the_zone(&world));
+    }
+
+    #[test]
+    fn a_zone_in_the_fog_is_shown_once_a_win_lifts_it() {
+        let (mut world, _, at) = a_zone_in_the_fog();
+        world.winner = Some(Team::Radiant);
+        assert!(
+            !world.sight_reaches_point(Team::Radiant, at),
+            "the pass never saw it"
+        );
+        assert!(radiant_shown_the_zone(&world));
+    }
+
+    #[test]
+    fn a_zone_the_other_side_sees_is_shown_under_all_vision() {
+        let (mut world, _, at) = a_zone_in_the_fog();
+        world.all_vision = true;
+        assert!(
+            !world.sight_reaches_point(Team::Radiant, at),
+            "Radiant's eyes miss it"
+        );
+        assert!(radiant_shown_the_zone(&world));
     }
 }

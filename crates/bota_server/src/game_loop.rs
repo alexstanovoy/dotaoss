@@ -19,7 +19,8 @@ use rand_chacha::rand_core::Rng as _;
 use self::chat::Rates;
 use crate::chat::ChatOpts;
 use crate::game::{
-    Command, DelayLine, Event, Handles, MatchConfig, MatchSecrets, OrderDelay, RefusedOrder, World,
+    Command, DelayLine, Event, Handles, MatchConfig, MatchSecrets, OrderDelay, ProjectScratch,
+    RefusedOrder, World,
 };
 use crate::lobby::{ReservedSeat, Roster, RosterSeat};
 use crate::net::{Connection, FrameStream, Linger, Listeners, LiveConnections, NetEvent, Terms};
@@ -29,7 +30,8 @@ use crate::replay::ReplayWriter;
 use crate::spectators::{DelayedFeed, HeldTick, MAX_DELAY_SECS, Spectators, sight};
 
 use crate::game::perspective::seat_orders;
-pub(crate) use crate::game::perspective::{side_events, side_view, visible_events};
+use crate::game::perspective::write_side_view;
+pub(crate) use crate::game::perspective::{side_events, visible_events};
 
 mod chat;
 mod participants;
@@ -891,6 +893,8 @@ struct Inbox {
     /// claimant may still depart; holding a greeted seat authorizes its LeaveGame.
     seated: Vec<bool>,
     pause: pause::MatchPause,
+    /// The storage every tick's views are projected into.
+    views: TickViews,
 }
 
 /// What a finished tick tells beyond the world itself.
@@ -900,6 +904,7 @@ struct Told<'a> {
     acks: &'a mut AckLedger,
     events: &'a [Event],
     taken: &'a [SlotOrder],
+    views: &'a mut TickViews,
 }
 
 /// The wall-clock timing of the tick loop.
@@ -2075,6 +2080,7 @@ impl Server {
                 .iter()
                 .map(|s| s.player.is_some())
                 .collect(),
+            views: TickViews::default(),
         };
         self.run_ticks(cfg, world, replay, &mut pace, &mut inbox)
     }
@@ -2156,6 +2162,7 @@ impl Server {
                 acks: &mut inbox.acks,
                 events: &events,
                 taken: &taken,
+                views: &mut inbox.views,
             };
             if let Some(held) = self.publish_tick(world, told, replay) {
                 self.feed_late(held);
@@ -2392,37 +2399,16 @@ impl Server {
             acks,
             events,
             taken,
+            views,
         } = told;
-        let mut full = world.view_full();
-        full.order_delays = line.views(None);
-        let full_frame = snapshot_frame(&full);
         let open_eyes = |team| {
             self.delayed.is_some() || has_open_eyes(&self.spectators, team, |id| self.sight_of(id))
         };
-        let open_full_frame = open_eyes(None)
-            .then(|| open_snapshot_frame(full.clone()))
-            .flatten();
-        let full_events = visible_events(events, None);
-        let sides = [Team::Radiant, Team::Dire].map(|team| {
-            let view = side_view(world, line, handles, team);
-            let open_frame = open_eyes(Some(team))
-                .then(|| open_snapshot_frame(view.clone()))
-                .flatten();
-            let frame = snapshot_frame(&view);
-            (
-                team,
-                frame,
-                side_events(events, handles, team, world.tick),
-                open_frame,
-            )
-        });
-        if let Some(frame) = &full_frame {
-            replay.record_snapshot(&full, frame);
-        }
+        let told = views.tell(world, (line, handles, events), open_eyes, replay);
         self.send_live_ticks(
             world,
-            (&full_frame, &open_full_frame, &full_events),
-            &sides,
+            (&told.full_frame, &told.open_full_frame, &told.full_events),
+            &told.sides,
             handles,
             acks,
             taken,
@@ -2439,9 +2425,9 @@ impl Server {
         self.delayed.as_ref()?;
         Some(build_held_tick(
             world,
-            open_full_frame,
-            full_events,
-            sides,
+            told.open_full_frame,
+            told.full_events,
+            told.sides,
             taken,
         ))
     }
@@ -2948,12 +2934,81 @@ fn with_truncated(end: MatchEnd, truncated: bool) -> MatchEnd {
     }
 }
 
-/// Open spectators borrow sight, never input identities or acknowledgements.
-fn open_snapshot_frame(mut view: WorldView) -> Option<Vec<u8>> {
+/// Open spectators borrow sight, never input identities or acknowledgements. Takes them
+/// out of `view` itself, so the view is told to nobody else after this.
+fn open_snapshot_frame(view: &mut WorldView) -> Option<Vec<u8>> {
     for delay in &mut view.order_delays {
         delay.settled = None;
     }
-    snapshot_frame(&view)
+    snapshot_frame(view)
+}
+
+/// The views a served match tells, kept from tick to tick so that each projection writes
+/// over the storage of the last instead of allocating its own. A view outlives its tick in
+/// the frames encoded from it alone.
+#[derive(Default)]
+struct TickViews {
+    /// The view of everything, for the replay and full-map spectators.
+    full: WorldView,
+    /// Each side's view, Radiant first.
+    sides: [WorldView; 2],
+    scratch: ProjectScratch,
+}
+
+/// A finished tick as each audience is sent it.
+struct ToldTick {
+    full_frame: Option<Vec<u8>>,
+    /// The view of everything for open-eyed spectators, when any may watch.
+    open_full_frame: Option<Vec<u8>>,
+    full_events: Vec<bota_proto::EventKind>,
+    sides: [SideProjection; 2],
+}
+
+impl TickViews {
+    /// Projects a finished tick through every pair of eyes, in the order each side's
+    /// names are given, and records the view of everything in the replay. `open_eyes`
+    /// says which views open-eyed spectators may watch.
+    fn tell(
+        &mut self,
+        world: &World,
+        (line, handles, events): (&DelayLine, &mut Handles, &[Event]),
+        open_eyes: impl Fn(Option<Team>) -> bool,
+        replay: &mut ReplayWriter,
+    ) -> ToldTick {
+        let Self {
+            full,
+            sides: [radiant, dire],
+            scratch,
+        } = self;
+        world.project_into(None, full, scratch);
+        full.order_delays.extend(line.delay_views(None));
+        let full_frame = snapshot_frame(full);
+        let full_events = visible_events(events, None);
+        handles.learn_disguises(world);
+        let sides = [(Team::Radiant, radiant), (Team::Dire, dire)].map(|(team, view)| {
+            write_side_view(world, line, handles, team, view, scratch);
+            let frame = snapshot_frame(view);
+            let open_frame = open_eyes(Some(team))
+                .then(|| open_snapshot_frame(view))
+                .flatten();
+            (
+                team,
+                frame,
+                side_events(events, handles, team, world.tick),
+                open_frame,
+            )
+        });
+        if let Some(frame) = &full_frame {
+            replay.record_snapshot(full, frame);
+        }
+        let open_full_frame = open_eyes(None).then(|| open_snapshot_frame(full)).flatten();
+        ToldTick {
+            full_frame,
+            open_full_frame,
+            full_events,
+            sides,
+        }
+    }
 }
 
 /// The variant number of [`ServerMsg::Snapshot`]: a struct variant goes on the wire as its number
@@ -2999,7 +3054,8 @@ fn next_player_id(next_player: &mut u32) -> Option<PlayerId> {
 #[cfg(test)]
 mod tests {
     use bota_proto::limits::{MAX_EFFECTS_PER_UNIT, MAX_PAYLOAD_LEN, MAX_VIEW_UNITS};
-    use bota_proto::{EffectId, EffectView, EntityId, ServerMsg, payload_len};
+    use bota_proto::{EffectId, EffectView, EntityId, HeroId, ServerMsg, payload_len};
+    use std::time::{Duration, Instant};
 
     use super::{draw_secrets, snapshot_frame};
     use crate::game::tests::support::match_hero;
@@ -3115,6 +3171,326 @@ mod tests {
         ledger.note_sent(slot, 4);
         assert!(ledger.record(slot, 4));
         assert_eq!(ledger.acked(slot), 4);
+    }
+
+    /// A Map2 5v5 driven to the middle by a seeded stream of attack-moves and casts, with
+    /// illusion heroes on both sides: what the served loop projects every tick.
+    struct Skirmish5v5 {
+        world: crate::game::World,
+        line: crate::game::DelayLine,
+        handles: crate::game::Handles,
+        state: u64,
+    }
+
+    impl Skirmish5v5 {
+        fn new() -> Self {
+            use bota_proto::{Pick, SlotId, Team};
+            let heroes = [
+                HeroId::PHANTOM_LANCER,
+                HeroId::NAGA_SIREN,
+                HeroId::CRYSTAL_MAIDEN,
+                HeroId::TERRORBLADE,
+                HeroId::LINA,
+                HeroId::CHAOS_KNIGHT,
+                HeroId::AXE,
+                HeroId::SNIPER,
+                HeroId::PUDGE,
+                HeroId::LION,
+            ];
+            let cfg = crate::game::MatchConfig {
+                picks: heroes
+                    .iter()
+                    .enumerate()
+                    .map(|(slot, &hero)| Pick {
+                        slot: SlotId(slot as u8),
+                        team: if slot % 2 == 0 {
+                            Team::Radiant
+                        } else {
+                            Team::Dire
+                        },
+                        hero,
+                    })
+                    .collect(),
+                ..crate::game::tests::support::config_on(bota_core::MAP2_ID)
+            };
+            let mut world = crate::game::World::for_match(&cfg, cfg.rng());
+            // Every ability learned from the start, so illusions stand from the first fights.
+            for hero in world
+                .seats
+                .iter()
+                .filter_map(|seat| seat.unit)
+                .collect::<Vec<_>>()
+            {
+                for slot in 0..4 {
+                    crate::game::tests::support::set_level(&mut world, hero, slot, 1);
+                }
+            }
+            let handles = crate::game::Handles::new(&cfg, &world);
+            let line = crate::game::DelayLine::new(&cfg, &[]).expect("no delays");
+            Self {
+                world,
+                line,
+                handles,
+                state: 0x5eed_5555_0000_0001,
+            }
+        }
+
+        fn draw(&mut self) -> u64 {
+            self.state ^= self.state << 13;
+            self.state ^= self.state >> 7;
+            self.state ^= self.state << 17;
+            self.state
+        }
+
+        fn step(&mut self) -> Vec<crate::game::Event> {
+            use bota_proto::{AbilitySlot, Order, Target, Vec2};
+            let mut commands = Vec::new();
+            if self.world.tick.is_multiple_of(3) {
+                for seat in 0..self.world.seats.len() {
+                    let slot = self.world.seats[seat].slot;
+                    let [radiant, dire] = self.world.map.fountains;
+                    let middle = Vec2::from_ints(
+                        (radiant.x.to_int() + dire.x.to_int()) / 2,
+                        (radiant.y.to_int() + dire.y.to_int()) / 2,
+                    );
+                    let near = |skirmish: &mut Self, from: Vec2| {
+                        let dx = (skirmish.draw() % 1601) as i32 - 800;
+                        let dy = (skirmish.draw() % 1601) as i32 - 800;
+                        Vec2::from_ints(from.x.to_int() + dx, from.y.to_int() + dy)
+                    };
+                    let order = match self.draw() % 8 {
+                        0 => Order::Cast {
+                            slot: AbilitySlot((self.draw() % 4) as u8),
+                            target: Target::None,
+                        },
+                        1 => Order::Cast {
+                            slot: AbilitySlot((self.draw() % 4) as u8),
+                            target: Target::Pos(near(self, middle)),
+                        },
+                        _ => Order::Attack {
+                            target: Target::Pos(near(self, middle)),
+                        },
+                    };
+                    if self.world.validate_order(slot, None, &order).is_ok() {
+                        commands.push(crate::game::Command {
+                            slot,
+                            unit: None,
+                            order,
+                            queue: false,
+                            seq: 0,
+                        });
+                    }
+                }
+            }
+            self.world.advance_trusted(&commands)
+        }
+    }
+
+    /// A tick told as the served loop told it before it kept its views: each view
+    /// projected into fresh storage, each side learning the disguises anew.
+    fn told_afresh(
+        world: &crate::game::World,
+        (line, handles, events): (
+            &crate::game::DelayLine,
+            &mut crate::game::Handles,
+            &[crate::game::Event],
+        ),
+        open: bool,
+    ) -> super::ToldTick {
+        use bota_proto::{Team, WorldView};
+        let mut full = world.view_full();
+        full.order_delays = line.views(None);
+        let full_frame = snapshot_frame(&full);
+        let open_full_frame = open
+            .then(|| super::open_snapshot_frame(&mut full.clone()))
+            .flatten();
+        let full_events = super::visible_events(events, None);
+        let sides = [Team::Radiant, Team::Dire].map(|team| {
+            let mut view = WorldView::default();
+            handles.learn_disguises(world);
+            super::write_side_view(
+                world,
+                line,
+                handles,
+                team,
+                &mut view,
+                &mut crate::game::ProjectScratch::default(),
+            );
+            let open_frame = open
+                .then(|| super::open_snapshot_frame(&mut view.clone()))
+                .flatten();
+            let frame = snapshot_frame(&view);
+            (
+                team,
+                frame,
+                super::side_events(events, handles, team, world.tick),
+                open_frame,
+            )
+        });
+        super::ToldTick {
+            full_frame,
+            open_full_frame,
+            full_events,
+            sides,
+        }
+    }
+
+    fn told_bytes(told: &super::ToldTick) -> Vec<(Option<&[u8]>, String)> {
+        let mut bytes = vec![
+            (
+                told.full_frame.as_deref(),
+                format!("{:?}", told.full_events),
+            ),
+            (told.open_full_frame.as_deref(), String::new()),
+        ];
+        for (team, frame, events, open_frame) in &told.sides {
+            bytes.push((frame.as_deref(), format!("{team:?} {events:?}")));
+            bytes.push((open_frame.as_deref(), String::new()));
+        }
+        bytes
+    }
+
+    /// Views kept from tick to tick, with open-eyed spectators on and off, tell a 5v5 with
+    /// illusions byte for byte as views projected afresh every tick.
+    #[test]
+    fn kept_tick_views_tell_a_5v5_as_fresh_views_do() {
+        let mut skirmish = Skirmish5v5::new();
+        let mut afresh = skirmish.handles.clone();
+        let mut views = super::TickViews::default();
+        let mut replay = crate::replay::ReplayWriter::disabled();
+        let mut disguised_ticks = 0;
+        for tick in 0..2_400u32 {
+            let events = skirmish.step();
+            let open = tick % 7 < 3;
+            let Skirmish5v5 {
+                world,
+                line,
+                handles,
+                ..
+            } = &mut skirmish;
+            let kept = views.tell(world, (line, handles, &events), |_| open, &mut replay);
+            let fresh = told_afresh(world, (line, &mut afresh, &events), open);
+            assert_eq!(told_bytes(&kept), told_bytes(&fresh), "tick {}", world.tick);
+            // The ticks an illusion wears its hero's sheet: a side sees both.
+            disguised_ticks += usize::from(world.illusion.iter().any(|(body, illusion)| {
+                let enemy = match world.team.get(illusion.of) {
+                    Some(bota_proto::Team::Radiant) => bota_proto::Team::Dire,
+                    _ => bota_proto::Team::Radiant,
+                };
+                world.shows(enemy, body) && world.shows(enemy, illusion.of)
+            }));
+        }
+        assert!(
+            disguised_ticks > 100,
+            "illusions wore their heroes' sheets on {disguised_ticks} ticks"
+        );
+    }
+
+    /// The illusions of one hero all wear the sheet the other side's view shows of that
+    /// hero, projected once for them all, while the hero's own side sees each illusion as
+    /// it is.
+    #[test]
+    fn illusions_in_a_5v5_wear_their_seen_heros_sheet_and_their_side_sees_their_own() {
+        use bota_proto::{EffectId, Team, UnitView};
+        let sheet = |unit: &UnitView| {
+            (
+                unit.level,
+                unit.max_mana,
+                unit.attributes,
+                unit.abilities.clone(),
+            )
+        };
+        let mut skirmish = Skirmish5v5::new();
+        let mut crowded_ticks = 0;
+        for _ in 0..2_400 {
+            skirmish.step();
+            let world = &skirmish.world;
+            let views = [Team::Radiant, Team::Dire].map(|team| world.view(team));
+            let shown = |view: &bota_proto::WorldView, entity| {
+                view.unit(crate::game::wire_id(entity)).cloned()
+            };
+            let mut worn = Vec::new();
+            for (body, illusion) in world.illusion.iter() {
+                let Some(&side) = world.team.get(illusion.of) else {
+                    continue;
+                };
+                if world.shows_as(body) != illusion.of {
+                    continue;
+                }
+                let [own, other] = match side {
+                    Team::Radiant => [&views[0], &views[1]],
+                    _ => [&views[1], &views[0]],
+                };
+                let own_body = shown(own, body).expect("its side sees its own");
+                assert!(
+                    own_body.effects.iter().any(|e| e.id == EffectId::ILLUSION),
+                    "its own side knows the illusion for one"
+                );
+                if let (Some(hero), Some(body_seen)) =
+                    (shown(other, illusion.of), shown(other, body))
+                {
+                    assert_eq!(sheet(&body_seen), sheet(&hero), "tick {}", world.tick);
+                    assert!(body_seen.effects.iter().all(|e| e.id != EffectId::ILLUSION));
+                    worn.push(illusion.of);
+                }
+            }
+            worn.sort_unstable();
+            crowded_ticks += usize::from(worn.windows(2).any(|pair| pair[0] == pair[1]));
+        }
+        assert!(
+            crowded_ticks > 100,
+            "two illusions of one hero wore its sheet on {crowded_ticks} ticks"
+        );
+    }
+
+    /// Prints the wall time the served loop spends telling a 5v5 tick to open-eyed
+    /// spectators too, kept views against fresh ones. Run with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "timing probe, not a check"]
+    fn a_5v5_publication_timing_probe() {
+        let mut skirmish = Skirmish5v5::new();
+        for _ in 0..3_600 {
+            skirmish.step();
+        }
+        let mut afresh = skirmish.handles.clone();
+        let mut views = super::TickViews::default();
+        let mut replay = crate::replay::ReplayWriter::disabled();
+        const MEASURED: u32 = 3_000;
+        let (mut fresh_time, mut kept_time) = (Duration::ZERO, Duration::ZERO);
+        let mut units = 0;
+        for tick in 0..MEASURED {
+            let events = skirmish.step();
+            let Skirmish5v5 {
+                world,
+                line,
+                handles,
+                ..
+            } = &mut skirmish;
+            units += world.view_full().units.len();
+            // Alternate which goes first, so neither always finds the caches warm.
+            for kept in [tick % 2 == 0, tick % 2 == 1] {
+                let started = Instant::now();
+                let told = if kept {
+                    views.tell(world, (line, handles, &events), |_| true, &mut replay)
+                } else {
+                    told_afresh(world, (line, &mut afresh, &events), true)
+                };
+                let spent = started.elapsed();
+                drop(told);
+                if kept {
+                    kept_time += spent;
+                } else {
+                    fresh_time += spent;
+                }
+            }
+        }
+        let per_tick = |spent: Duration| spent.as_secs_f64() * 1e6 / f64::from(MEASURED);
+        eprintln!(
+            "5v5 publication over {MEASURED} ticks, {} units/tick: fresh {:.1} us/tick, kept {:.1} us/tick",
+            units / MEASURED as usize,
+            per_tick(fresh_time),
+            per_tick(kept_time),
+        );
     }
 
     #[test]
