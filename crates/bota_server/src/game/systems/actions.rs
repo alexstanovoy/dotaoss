@@ -2938,8 +2938,6 @@ impl World {
         })
     }
 
-    /// Whether a swing may begin: the target is standing, seen, in reach, and
-    /// looked at by an attacker that turns.
     /// The dashes that carry a hero along their own path without swings (Storm's Ball
     /// Lightning still allows mid-zip right-clicks in Dota 7.42a).
     fn dash_bars_swings(&self, entity: Entity) -> bool {
@@ -2948,6 +2946,8 @@ impl World {
             || self.is_fire_remnant_dashing(entity)
     }
 
+    /// Whether a swing may begin: the target is standing, seen, in reach, and
+    /// looked at by an attacker that turns.
     pub(super) fn may_swing(&self, attacker: Entity, on: Entity, stats: &Stats) -> bool {
         if !self.worth_swinging_at(attacker, on, self.swing_range(attacker, on, stats)) {
             return false;
