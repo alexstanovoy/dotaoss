@@ -701,6 +701,90 @@ fn glimmer_cape_fades_into_invis_with_ms_and_absorbs_375_magic_barrier() {
     );
 }
 
+fn item_invis_count(world: &World, unit: Entity) -> usize {
+    world.modifiers.get(unit).map_or(0, |on| {
+        on.active()
+            .filter(|held| matches!(held.kind, ModifierKind::ItemInvis { .. }))
+            .count()
+    })
+}
+
+/// Shadow Blade put on over Glimmer Cape once replaced it as "the same kind", dropping the
+/// Cape's magic barrier.
+#[test]
+fn glimmer_cape_keeps_its_barrier_under_a_later_shadow_blade() {
+    let (mut world, hero, foe) = two_heroes(HeroId::LION, Team::Dire, HeroId::PUDGE, 200);
+    hand_item(&mut world, hero, ItemId::SHADOW_BLADE, 0);
+    world.inventory.get_mut(hero).expect("bag").slots.swap(0, 1);
+    hand_item(&mut world, hero, ItemId::GLIMMER_CAPE, 0);
+    give_mana(&mut world, hero, 500);
+    world.settle();
+
+    let mut events = Vec::new();
+    assert!(world.use_item(hero, 0, Target::Unit(wire_id(hero)), &mut events));
+    step_ticks(&mut world, 16);
+    assert!(world.use_item(hero, 1, Target::None, &mut events));
+    assert_eq!(
+        item_invis_count(&world, hero),
+        2,
+        "both invisibilities held"
+    );
+    step_ticks(&mut world, 10);
+
+    let hp_before = world.health.get(hero).expect("hp").hp.to_int();
+    world.push_hit(
+        Some(foe),
+        hero,
+        200,
+        DamageKind::Magical,
+        Some(Inflictor::Ability(AbilityId::ROT)),
+    );
+    world.step();
+    assert!(
+        world.health.get(hero).expect("hp").hp.to_int() >= hp_before,
+        "the Cape's barrier still soaks 200 magical damage"
+    );
+}
+
+/// An ally's Glimmer Cape put on a hero under Shadow Blade once replaced the blade's
+/// invisibility, and with it the backstab of the attack that ends it.
+#[test]
+fn shadow_blade_keeps_its_backstab_under_an_allys_glimmer_cape() {
+    let (mut world, hero, ally) = two_heroes(HeroId::SVEN, Team::Radiant, HeroId::LION, 100);
+    hand_item(&mut world, hero, ItemId::SHADOW_BLADE, 0);
+    hand_item(&mut world, ally, ItemId::GLIMMER_CAPE, 0);
+    give_mana(&mut world, hero, 500);
+    give_mana(&mut world, ally, 500);
+    world.settle();
+    let mut events = Vec::new();
+    assert!(world.use_item(hero, 0, Target::None, &mut events));
+    step_ticks(&mut world, 10);
+    assert!(world.use_item(ally, 0, Target::Unit(wire_id(hero)), &mut events));
+    assert_eq!(
+        item_invis_count(&world, hero),
+        2,
+        "both invisibilities held"
+    );
+    step_ticks(&mut world, 16);
+
+    let backstab = world.consume_invis_on_attack(hero);
+    assert_eq!(
+        backstab.map(|(damage, _, item)| (damage, item)),
+        Some((
+            item_def(ItemId::SHADOW_BLADE)
+                .expect("blade")
+                .value_int("windwalk_bonus_damage"),
+            Some(ItemId::SHADOW_BLADE)
+        )),
+        "the attack out of the blade's invisibility backstabs"
+    );
+    assert_eq!(
+        item_invis_count(&world, hero),
+        1,
+        "the attack ends the blade's invisibility and leaves the Cape's"
+    );
+}
+
 #[test]
 fn shadow_blade_grants_phased_invis_and_175_backstab_damage() {
     let (mut world, hero, foe) = two_heroes(HeroId::SVEN, Team::Dire, HeroId::PUDGE, 100);

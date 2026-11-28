@@ -561,7 +561,10 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
                 ..
             },
         ) => false,
+        // Each invisibility is its own: Glimmer Cape's barrier and secondary fade outlast a
+        // Shadow Amulet or Shadow Blade put on over it, and either keeps its backstab.
         (ModifierKind::StatBuff { effect: had, .. }, ModifierKind::StatBuff { effect, .. })
+        | (ModifierKind::ItemInvis { effect: had, .. }, ModifierKind::ItemInvis { effect, .. })
         | (ModifierKind::Barrier { effect: had, .. }, ModifierKind::Barrier { effect, .. })
         | (ModifierKind::Counter { effect: had, .. }, ModifierKind::Counter { effect, .. })
         | (ModifierKind::Stacks { effect: had, .. }, ModifierKind::Stacks { effect, .. }) => {
