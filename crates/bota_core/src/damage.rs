@@ -24,7 +24,7 @@ fn saturate(wide: i64) -> i32 {
 #[inline]
 pub fn bite_share(hp: Fixed, share: Fixed, spared: bool) -> Fixed {
     let floor = if spared { Fixed::ONE } else { Fixed::ZERO };
-    share.min((hp - floor).max(Fixed::ZERO))
+    share.min(hp.max(floor) - floor)
 }
 
 /// Health `taken` comes off `hp` as: at most one past what is left, or down to
@@ -32,7 +32,7 @@ pub fn bite_share(hp: Fixed, share: Fixed, spared: bool) -> Fixed {
 #[inline]
 pub fn bite(hp: Fixed, taken: i32, spared: bool) -> i32 {
     if spared {
-        taken.min((hp - Fixed::from_int(1)).to_int().max(0))
+        taken.min((hp.max(Fixed::ONE) - Fixed::ONE).to_int())
     } else {
         taken.min(hp.to_int().max(0) + 1)
     }

@@ -22,7 +22,7 @@ pub fn deniable(kind: UnitKind, hp: Fixed, max_hp: Fixed) -> bool {
 #[inline]
 pub fn respawn_wait(level: u8, penalty: u32, by_neutrals: bool) -> u32 {
     let at = usize::from(level.max(1) - 1).min(rules::RESPAWN_SECONDS.len() - 1);
-    let wait = rules::RESPAWN_SECONDS[at] * rules::TICKS_PER_SECOND + penalty;
+    let wait = (rules::RESPAWN_SECONDS[at] * rules::TICKS_PER_SECOND).saturating_add(penalty);
     if by_neutrals {
         wait.max(rules::NEUTRAL_KILL_RESPAWN_SECONDS * rules::TICKS_PER_SECOND)
     } else {
@@ -52,10 +52,13 @@ pub fn hero_kill_xp(victim_xp: i32, streak: i32, level: i32) -> i32 {
     let streak_bonus = if streak < rules::STREAK_XP_FROM {
         0
     } else {
-        (5 * streak * streak - 10 * streak + 32) / 4 * level
+        i64::from((5 * streak * streak - 10 * streak + 32) / 4) * i64::from(level)
     };
-    let counted = victim_xp.min(rules::HERO_KILL_XP_COUNTED_MAX);
-    rules::HERO_KILL_XP_BASE + counted * rules::HERO_KILL_XP_SHARE_PCT / 100 + streak_bonus
+    let counted = i64::from(victim_xp.min(rules::HERO_KILL_XP_COUNTED_MAX));
+    let total = i64::from(rules::HERO_KILL_XP_BASE)
+        + counted * i64::from(rules::HERO_KILL_XP_SHARE_PCT) / 100
+        + streak_bonus;
+    total.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 /// What the killer of a hero of `level` on a streak of `streak` is paid
@@ -64,14 +67,22 @@ pub fn hero_kill_xp(victim_xp: i32, streak: i32, level: i32) -> i32 {
 /// kill.
 #[inline]
 pub fn hero_bounty(level: i32, streak: i32, first_blood: bool) -> i32 {
-    let ended = streak.min(rules::STREAK_XP_CAP) - rules::STREAK_GOLD_FROM;
-    let streak_gold = usize::try_from(ended).map_or(0, |at| rules::STREAK_GOLD[at]);
+    let ended = streak
+        .min(rules::STREAK_XP_CAP)
+        .saturating_sub(rules::STREAK_GOLD_FROM);
+    let streak_gold = usize::try_from(ended)
+        .ok()
+        .and_then(|at| rules::STREAK_GOLD.get(at))
+        .copied()
+        .unwrap_or(0);
     let first = if first_blood {
         rules::FIRST_BLOOD_GOLD
     } else {
         0
     };
-    rules::HERO_KILL_GOLD_BASE + rules::HERO_KILL_GOLD_PER_LEVEL * level + streak_gold + first
+    let total = i64::from(rules::HERO_KILL_GOLD_PER_LEVEL) * i64::from(level)
+        + i64::from(rules::HERO_KILL_GOLD_BASE + streak_gold + first);
+    total.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 /// Assist gold per eligible hero. The installed 7.42 rules round the shared component, add the

@@ -614,7 +614,7 @@ pub fn level_floor(def: &AbilityDef, level: u8) -> u8 {
             .copied()
             .unwrap_or(u8::MAX)
     } else {
-        2 * (level + 1) - 1
+        level.saturating_mul(2).saturating_add(1)
     }
 }
 

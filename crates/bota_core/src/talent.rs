@@ -469,9 +469,12 @@ pub type TalentTree = [Talent; TalentSlot::COUNT as usize];
 
 /// The hero level a talent opens at, given what is learned already: its
 /// tier's level, or, once the other talent of its tier is taken,
-/// [`rules::TALENT_SECOND_LEVELS`].
+/// [`rules::TALENT_SECOND_LEVELS`]. Invalid slots have an unreachable floor.
 #[inline]
 pub fn talent_floor(slot: TalentSlot, learned: Talents) -> u8 {
+    if slot.0 >= TalentSlot::COUNT {
+        return u8::MAX;
+    }
     let tier = usize::from(slot.tier());
     if learned.has(slot.other()) {
         rules::TALENT_SECOND_LEVELS[tier]
@@ -484,7 +487,7 @@ pub fn talent_floor(slot: TalentSlot, learned: Talents) -> u8 {
 /// above `level`.
 #[inline]
 pub const fn attribute_bonus_floor(level: u8) -> u8 {
-    rules::ATTRIBUTE_BONUS_LEVELS_APART * (level + 1)
+    rules::ATTRIBUTE_BONUS_LEVELS_APART.saturating_mul(level.saturating_add(1))
 }
 
 /// A stat granted unconditionally by a generic `special_bonus_*` talent, read from its imported

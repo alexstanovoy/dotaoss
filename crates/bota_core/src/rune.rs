@@ -59,8 +59,10 @@ impl Cadence {
     /// Which firing falls on `clock` of a match with schedule `schedule`,
     /// counted from zero, if one does.
     pub const fn firing_at(self, clock: u32, schedule: Schedule) -> Option<u32> {
-        let first = schedule.horn + self.first;
-        if clock < first || !(clock - first).is_multiple_of(self.period) {
+        let Some(first) = schedule.horn.checked_add(self.first) else {
+            return None;
+        };
+        if self.period == 0 || clock < first || !(clock - first).is_multiple_of(self.period) {
             return None;
         }
         Some((clock - first) / self.period)
@@ -185,7 +187,11 @@ impl RunesDue {
 /// its water comes at 4:00 alone.
 pub const fn runes_due(clock: u32, schedule: Schedule, opening: bool) -> RunesDue {
     RunesDue {
-        opening_bounty: opening && clock == schedule.horn + OPENING_BOUNTY_AFTER_HORN,
+        opening_bounty: opening
+            && matches!(
+                schedule.horn.checked_add(OPENING_BOUNTY_AFTER_HORN),
+                Some(first) if clock == first
+            ),
         jungle_bounty: BOUNTY_RUNES.firing_at(clock, schedule).is_some(),
         water: match WATER_RUNES.firing_at(clock, schedule) {
             Some(n) => n < WATER_RUNE_SPAWNS && (opening || n > 0),
@@ -229,12 +235,15 @@ pub fn rune_spot(origin: Vec2, phase: Angle, attempt: u32) -> Vec2 {
     let turns = past % RUNE_RING_SPOTS;
     // Eight turns make the full circle, which a u16 wraps to zero: widen first.
     let turned = (u32::from(phase.brads) + turns * u32::from(RUNE_RING_TURN.brads)) & 0xffff;
+    let distance = i64::from(ring) * i64::from(RUNE_RING_STEP) * i64::from(Fixed::ONE.raw);
     crate::point_ahead(
         origin,
         Angle {
             brads: turned as u16,
         },
-        Fixed::from_int((ring as i32) * RUNE_RING_STEP),
+        Fixed {
+            raw: distance.min(i64::from(i32::MAX)) as i32,
+        },
     )
 }
 
@@ -245,6 +254,7 @@ pub fn rune_spot(origin: Vec2, phase: Angle, attempt: u32) -> Vec2 {
 pub const fn bounty_rune_gold(created: u32, schedule: Schedule) -> i32 {
     let since = created.saturating_sub(schedule.horn);
     let intervals = since / (240 * TICKS_PER_SECOND);
+    // Even at `u32::MAX` ticks the intervals are only counted in whole minutes.
     40 + 6 * intervals as i32
 }
 

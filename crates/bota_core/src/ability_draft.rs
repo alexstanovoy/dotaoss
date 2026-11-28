@@ -68,88 +68,70 @@ pub fn is_hero_innate(ability: AbilityId) -> bool {
         .unwrap_or(false)
 }
 
-/// Every sub-ability that is drafted, levelled and shown with its parent rather than on its own.
-const LINKED_SUB_ABILITIES: &[AbilityId] = &[
-    AbilityId::RAZE_MID,
-    AbilityId::RAZE_FAR,
-    AbilityId::FREEZING_FIELD_STOP,
-    AbilityId::NOTHL_PROJECTION_END,
-    AbilityId::ARMAGEDDON_END,
-    AbilityId::LIQUID_ICE,
-    AbilityId::LAUNCH_SNOWBALL,
-    AbilityId::SPIT_CREEP,
-    AbilityId::CONVERGE,
-    AbilityId::DAWNBREAKER_LAND,
-    AbilityId::ONSLAUGHT_RELEASE,
-    AbilityId::CENTAUR_MOUNT,
-    AbilityId::UNSTABLE_CONCOCTION_THROW,
-    AbilityId::FOCUSFIRE_CANCEL,
-    AbilityId::CONSUME,
-    AbilityId::UNBURROW,
-    AbilityId::ICE_BLAST_RELEASE,
-    AbilityId::TINY_TOSS_TREE,
-    AbilityId::HOODWINK_SHARPSHOOTER_RELEASE,
-    AbilityId::KUNKKA_RETURN,
-    AbilityId::BEDLAM,
-    AbilityId::RETURN_CHAKRAM,
-    AbilityId::SHADOW_POISON_RELEASE,
-    AbilityId::JETPACK_TOGGLE,
-    AbilityId::NIGHTMARE_END,
-    AbilityId::REALITY,
-    AbilityId::PSIONIC_TRAP_SPRING,
-    AbilityId::ETHEREAL_JAUNT,
-    AbilityId::ACTIVATE_FIRE_REMNANT,
-    AbilityId::LAUNCH_FIRE_SPIRIT,
-    AbilityId::SUN_RAY_TOGGLE_MOVE,
-    AbilityId::ICARUS_DIVE_STOP,
-    AbilityId::SUN_RAY_STOP,
-    AbilityId::GYROSHELL_STOP,
-    AbilityId::ROLLUP_STOP,
-    AbilityId::PRIMAL_SPRING,
-    AbilityId::PRIMAL_SPRING_EARLY,
-    AbilityId::UNTRANSFORM,
-    AbilityId::TRANSFIGURATION,
-    AbilityId::WHIRLING_AXES_MELEE,
-    AbilityId::REEL_IN,
-    AbilityId::REEL_IN_AD,
-    AbilityId::SONG_OF_THE_SIREN_CANCEL,
-    AbilityId::DESTROY_SPIN_WEB,
-    AbilityId::REACTIVE_TAZER_STOP,
-    AbilityId::KEEN_TELEPORT,
-    AbilityId::ILLUMINATE_END,
-    AbilityId::SOLAR_BIND,
-    AbilityId::MOVE_SPIRIT,
-    AbilityId::RETURN_SPIRIT,
-    AbilityId::TAME_THE_BEASTS_CRACK,
-    AbilityId::EMPTY_SOUVENIR,
-    AbilityId::FUNHOUSE_MIRROR,
-    AbilityId::STRONGMAN_TONIC,
-    AbilityId::WHOOPEE_CUSHION,
-    AbilityId::SUMMON_UNICYCLE,
-    AbilityId::LARGO_SONG_FIGHT_SONG,
-    AbilityId::LARGO_SONG_DOUBLE_TIME,
-    AbilityId::LARGO_SONG_GOOD_VIBRATIONS,
-    AbilityId::WISP_TETHER_BREAK,
-    AbilityId::WISP_SPIRITS_IN,
-    AbilityId::WISP_SPIRITS_OUT,
-    AbilityId::STONE_FORM_SELF_CAST,
-    AbilityId::STONE_CALLER,
-    AbilityId::TELEKINESIS_LAND,
-    AbilityId::TELEKINESIS_LAND_SELF,
-    AbilityId::SHODO_SAI_PARRY_CANCEL,
-];
-
-/// Returns whether `ability` is a linked sub-ability granted automatically with a parent ability.
-#[must_use]
-pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
-    let mut at = 0;
-    while at < LINKED_SUB_ABILITIES.len() {
-        if LINKED_SUB_ABILITIES[at].0 == ability.0 {
-            return true;
+const LINKED_SUB_ABILITIES: [bool; ABILITY_COUNT] = {
+    let mut linked = [false; ABILITY_COUNT];
+    let mut index = 0;
+    while index < ABILITY_COUNT {
+        let parent = AbilityId(index as u16);
+        if let Some(action) = replacement_action(parent) {
+            linked[action.0 as usize] = true;
         }
+        let actions = companion_actions(parent);
+        let mut at = 0;
+        while at < actions.len() {
+            let action = actions[at];
+            // Strength Shift is a companion with its own base-kit eligibility.
+            if action.0 != AbilityId::ATTRIBUTE_SHIFT_STR.0 {
+                linked[action.0 as usize] = true;
+            }
+            at += 1;
+        }
+        if matches!(
+            parent,
+            AbilityId::RAZE_NEAR
+                | AbilityId::LIQUID_FIRE
+                | AbilityId::TERRORIZE
+                | AbilityId::WHIRLING_AXES_RANGED
+                | AbilityId::ENSNARE
+                | AbilityId::REARM
+        ) {
+            let bundle = draft_bundle(parent);
+            let mut at = 0;
+            while at < bundle.len() {
+                linked[bundle[at].0 as usize] = true;
+                at += 1;
+            }
+        }
+        index += 1;
+    }
+    // These linked actions are installed by their hero's runtime code.
+    let runtime_actions = [
+        AbilityId::DESTROY_SPIN_WEB,
+        AbilityId::FUNHOUSE_MIRROR,
+        AbilityId::GYROSHELL_STOP,
+        AbilityId::ICARUS_DIVE_STOP,
+        AbilityId::LAUNCH_FIRE_SPIRIT,
+        AbilityId::REEL_IN,
+        AbilityId::ROLLUP_STOP,
+        AbilityId::SHADOW_POISON_RELEASE,
+        AbilityId::STRONGMAN_TONIC,
+        AbilityId::SUMMON_UNICYCLE,
+        AbilityId::SUN_RAY_STOP,
+        AbilityId::WHOOPEE_CUSHION,
+    ];
+    let mut at = 0;
+    while at < runtime_actions.len() {
+        linked[runtime_actions[at].0 as usize] = true;
         at += 1;
     }
-    false
+    linked
+};
+
+/// Returns whether `ability` is excluded from standalone drafts as a linked sub-ability.
+#[must_use]
+pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
+    let index = ability.0 as usize;
+    index < ABILITY_COUNT && LINKED_SUB_ABILITIES[index]
 }
 
 /// Bota's Ability Draft pool for a registered hero: the 3 basic abilities and 1 ultimate of

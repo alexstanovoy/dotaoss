@@ -90,7 +90,7 @@ impl SightBlock {
     /// Whether a cell stops the line of a viewer standing on `viewer_tier`.
     #[inline]
     pub fn stops(&self, cell: (usize, usize), viewer_tier: u8) -> bool {
-        self.floor[cell.1 * rules::GRID_CELLS + cell.0] > viewer_tier
+        CellGrid::index(cell.0, cell.1).is_none_or(|idx| self.floor[idx] > viewer_tier)
     }
 
     /// Whether the ground sight line from a viewer on `viewer_tier` to a
@@ -152,10 +152,14 @@ impl SightBlock {
 /// within the tree blocker radius of it. A side sees the tree when it sees
 /// one of them.
 pub fn tree_cells(at: Vec2) -> impl Iterator<Item = (usize, usize)> {
-    let reach = Fixed::from_int(rules::GRID_CELL_SIZE * 2);
+    let reach = Fixed::from_int(rules::GRID_CELL_SIZE * 2).raw;
     let low = CellGrid::cell_of(Vec2 {
-        x: (at.x - reach).max(Fixed::ZERO),
-        y: (at.y - reach).max(Fixed::ZERO),
+        x: Fixed {
+            raw: at.x.raw.saturating_sub(reach).max(0),
+        },
+        y: Fixed {
+            raw: at.y.raw.saturating_sub(reach).max(0),
+        },
     });
     let (x0, y0) = low.unwrap_or((rules::GRID_CELLS, rules::GRID_CELLS));
     let x1 = (x0 + 4).min(rules::GRID_CELLS - 1);

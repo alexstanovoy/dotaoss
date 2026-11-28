@@ -134,7 +134,7 @@ pub fn scaled_primary_damage(has: Attributes, primary: Option<Attribute>, pct: i
 /// it multiplies them (read from the game's server code). Health and mana are the only two
 /// derived stats that floor; the others take the attribute as it is held, or truncate it.
 pub const fn whole_points(attribute: Fixed) -> i32 {
-    (attribute.raw + WHOLE_POINT_MARGIN.raw) >> Fixed::FRAC_BITS
+    ((attribute.raw as i64 + WHOLE_POINT_MARGIN.raw as i64) >> Fixed::FRAC_BITS) as i32
 }
 
 /// The health strength pays: [`rules::HP_PER_STRENGTH`] for each of its whole points.

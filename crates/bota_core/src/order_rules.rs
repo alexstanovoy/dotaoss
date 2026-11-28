@@ -384,7 +384,7 @@ pub fn switch_refusal(
     held: Option<bota_proto::ItemId>,
     copied: bool,
 ) -> Result<(), RejectReason> {
-    if in_stash(at) {
+    if at >= BAG_SLOTS {
         return Err(RejectReason::NotInBag);
     }
     if held.ok_or(RejectReason::EmptySlot)? != bota_proto::ItemId::WARD_DISPENSER {
@@ -461,9 +461,9 @@ pub fn cheat_refusal(
         Cheat::ApplyModifier { spec, ticks, .. } => {
             spec.is_bounded() && bota_proto::modifier_ticks_bounded(ticks)
         }
-        Cheat::Stun { ticks, .. } | Cheat::Control { ticks, .. } => {
-            bota_proto::modifier_ticks_bounded(ticks)
-        }
+        Cheat::Stun { ticks, .. }
+        | Cheat::Control { ticks, .. }
+        | Cheat::SpellImmunity { ticks, .. } => bota_proto::modifier_ticks_bounded(ticks),
         Cheat::Item { item } => catalogue.item(item).is_some(),
         Cheat::CreateHero { hero, .. } => crate::hero_def(hero).is_some(),
         Cheat::SpawnRune { .. } => has_rune_spots,
@@ -481,7 +481,35 @@ pub fn cheat_refusal(
                 && health_bp.max(mana_bp) > 0
                 && bota_proto::modifier_ticks_bounded(ticks)
         }
-        _ => true,
+        Cheat::SetPools { health, mana } => (1..=100).contains(&health) && mana <= 100,
+        Cheat::Damage { amount, .. } => (1..=1000).contains(&amount),
+        // This indexes the server's full 32-entry ability book, including hidden entries.
+        Cheat::LearnAbility { slot } => slot < 32,
+        Cheat::Gold { .. }
+        | Cheat::Levels { .. }
+        | Cheat::Refresh
+        | Cheat::ClearModifiers { .. }
+        | Cheat::LevelBots { .. }
+        | Cheat::Wtf { .. }
+        | Cheat::Respawn
+        | Cheat::SpawnCreeps
+        | Cheat::CreepSpawning { .. }
+        | Cheat::SpawnNeutrals
+        | Cheat::KillCreeps { .. }
+        | Cheat::StartGame
+        | Cheat::AllVision { .. }
+        | Cheat::Invulnerable { .. }
+        | Cheat::Teleport { .. }
+        | Cheat::ResetHero
+        | Cheat::TimeOfDay { .. }
+        | Cheat::CreateCreeps { .. }
+        | Cheat::Suicide
+        | Cheat::ResetBuyback
+        | Cheat::RemoveHero
+        | Cheat::MaxAbilities
+        | Cheat::UnlearnAbilities
+        | Cheat::Destroy { .. }
+        | Cheat::ToggleUpgrade { .. } => true,
     };
     if valid {
         Ok(())

@@ -44,7 +44,7 @@ impl Charges {
         // very most.
         while let Some(due) = self.next_charge.filter(|due| clock >= *due) {
             self.charges += 1;
-            self.next_charge = (self.charges < rule.max).then(|| due + rule.recharge);
+            self.next_charge = (self.charges < rule.max).then(|| due.saturating_add(rule.recharge));
         }
     }
 
@@ -56,7 +56,8 @@ impl Charges {
             return false;
         }
         self.charges -= 1;
-        self.next_charge.get_or_insert(clock + rule.recharge);
+        self.next_charge
+            .get_or_insert_with(|| clock.saturating_add(rule.recharge));
         true
     }
 

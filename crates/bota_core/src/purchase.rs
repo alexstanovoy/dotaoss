@@ -170,24 +170,51 @@ impl HeldItem for bota_proto::ItemView {
     }
 }
 
-/// A part as it is when bought: whole, for nobody to sell, set to the attribute its item is set
-/// to.
-struct Bought {
-    id: ItemId,
-    charges: u8,
+/// The stack facts needed to simulate a purchase, including any parts already placed.
+struct PlannedStack {
+    counts: Counts,
     owner: SlotId,
     mode: Option<Attribute>,
+    for_sale: bool,
 }
 
-impl HeldItem for Bought {
+impl PlannedStack {
+    fn bought(buyer: SlotId, def: &crate::ItemDef) -> Self {
+        Self {
+            counts: Counts {
+                id: def.id,
+                charges: def.charges,
+                sentries: 0,
+            },
+            owner: buyer,
+            mode: def.mode,
+            for_sale: false,
+        }
+    }
+
+    fn held(item: &impl HeldItem) -> Self {
+        Self {
+            counts: Counts {
+                id: item.id(),
+                charges: item.charges(),
+                sentries: item.sentries(),
+            },
+            owner: item.owner(),
+            mode: item.mode(),
+            for_sale: item.for_sale(),
+        }
+    }
+}
+
+impl HeldItem for PlannedStack {
     fn id(&self) -> ItemId {
-        self.id
+        self.counts.id
     }
     fn charges(&self) -> u8 {
-        self.charges
+        self.counts.charges
     }
     fn sentries(&self) -> u8 {
-        0
+        self.counts.sentries
     }
     fn owner(&self) -> SlotId {
         self.owner
@@ -196,7 +223,7 @@ impl HeldItem for Bought {
         self.mode
     }
     fn for_sale(&self) -> bool {
-        false
+        self.for_sale
     }
     fn locked(&self) -> bool {
         false
@@ -232,6 +259,7 @@ pub fn place_shop_purchase_into<P: HeldItem>(
     let mut count = 0;
     for part in parts {
         let item = sold(*part).ok_or(RejectReason::UnknownItem)?;
+        let reserved = parts.iter().copied().zip(output[..count].iter().copied());
         let berth = if item
             .permanent
             .is_some_and(|grant| grant.on == crate::UpgradeOn::Purchase)
@@ -250,11 +278,11 @@ pub fn place_shop_purchase_into<P: HeldItem>(
                 return Err(RejectReason::NotAtShop);
             }
             hero.and_then(|carrier| {
-                purchase_slot(buyer, item, &carrier.bag, Berth::Bag, &output[..count])
+                purchase_slot(buyer, item, &carrier.bag, Berth::Bag, reserved.clone())
             })
             .or_else(|| {
                 courier.and_then(|carrier| {
-                    purchase_slot(buyer, item, &carrier.bag, Berth::Courier, &output[..count])
+                    purchase_slot(buyer, item, &carrier.bag, Berth::Courier, reserved.clone())
                 })
             })
         } else {
@@ -263,10 +291,10 @@ pub fn place_shop_purchase_into<P: HeldItem>(
                 .as_ref()
                 .filter(|carrier| carrier.shops.base || context.respawning)
                 .and_then(|carrier| {
-                    purchase_slot(buyer, item, &carrier.bag, Berth::Bag, &output[..count])
+                    purchase_slot(buyer, item, &carrier.bag, Berth::Bag, reserved.clone())
                 })
                 .or_else(|| {
-                    purchase_slot(buyer, item, &context.stash, Berth::Stash, &output[..count])
+                    purchase_slot(buyer, item, &context.stash, Berth::Stash, reserved.clone())
                 })
         }
         .ok_or(RejectReason::InventoryFull)?;
@@ -281,32 +309,53 @@ fn purchase_slot<P: HeldItem>(
     def: &crate::ItemDef,
     shelf: &Shelf<'_, P>,
     berth: fn(usize) -> Berth,
-    reserved: &[Berth],
+    reserved: impl Iterator<Item = (ItemId, Berth)> + Clone,
 ) -> Option<Berth> {
-    if def.stack_limit > 0 {
-        let bought = Bought {
-            id: def.id,
-            charges: def.charges,
-            owner: buyer,
-            mode: def.mode,
-        };
-        if let Some(slot) = shelf.receiving_slot(&bought) {
-            let candidate = berth(slot);
-            if slot == rules::TOWN_PORTAL_SLOT
-                || shelf.slots.get(slot).is_some_and(Option::is_some)
-                || !reserved.contains(&candidate)
-            {
-                return Some(candidate);
+    let incoming = PlannedStack::bought(buyer, def);
+    let contents = |at, held: Option<&P>, combine| {
+        let mut stack = held.map(PlannedStack::held);
+        for (item, prior) in reserved.clone() {
+            if prior != at {
+                continue;
+            }
+            let bought = PlannedStack::bought(buyer, sold(item).expect("a planned part is sold"));
+            if let Some(held) = &mut stack {
+                let room = merge_room(held, &bought, combine);
+                held.counts = merge_counts(held.counts, bought.counts, room).0;
+            } else {
+                stack = Some(bought);
             }
         }
+        stack
+    };
+    let portal = shelf
+        .town_portal
+        .filter(|_| def.id == ItemId::TOWN_PORTAL_SCROLL);
+    if let Some(held) = portal {
+        let at = berth(rules::TOWN_PORTAL_SLOT);
+        if contents(at, held.as_ref(), false)
+            .is_none_or(|held| merge_room(&held, &incoming, false) >= incoming.charges())
+        {
+            return Some(at);
+        }
     }
-    shelf
-        .slots
-        .iter()
-        .enumerate()
-        .filter(|(_, held)| held.is_none())
-        .map(|(at, _)| berth(at))
-        .find(|at| !reserved.contains(at))
+    let mut empty = None;
+    for (at, held) in shelf.slots.iter().enumerate() {
+        let at = berth(at);
+        match contents(at, held.as_ref(), shelf.combines) {
+            Some(held)
+                if portal.is_none()
+                    && def.stack_limit > 0
+                    && incoming.charges() > 0
+                    && merge_room(&held, &incoming, shelf.combines) >= incoming.charges() =>
+            {
+                return Some(at);
+            }
+            None if empty.is_none() => empty = Some(at),
+            _ => {}
+        }
+    }
+    empty
 }
 
 /// A stack's counts: what the rules of stacking move between two stacks. A Ward Dispenser's

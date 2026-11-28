@@ -22,10 +22,10 @@ pub fn per_tick(speed: Fixed) -> Fixed {
 /// One movement step from `pos` towards `target`, no further than `step`.
 #[inline]
 pub fn move_towards(pos: Vec2, target: Vec2, step: Fixed) -> Vec2 {
-    let dx = i64::from(target.x.raw) - i64::from(pos.x.raw);
-    let dy = i64::from(target.y.raw) - i64::from(pos.y.raw);
-    let dist = isqrt64(dx * dx + dy * dy);
-    if dist <= i64::from(step.raw) {
+    let dx = i128::from(target.x.raw) - i128::from(pos.x.raw);
+    let dy = i128::from(target.y.raw) - i128::from(pos.y.raw);
+    let dist = (dx * dx + dy * dy).isqrt();
+    if dist <= i128::from(step.raw) {
         return target;
     }
     offset_along(pos, dx, dy, dist, step)
@@ -36,27 +36,25 @@ pub fn move_towards(pos: Vec2, target: Vec2, step: Fixed) -> Vec2 {
 /// `from` itself when the two stand on the same spot.
 #[inline]
 pub fn point_along(from: Vec2, towards: Vec2, distance: Fixed) -> Vec2 {
-    let dx = i64::from(towards.x.raw) - i64::from(from.x.raw);
-    let dy = i64::from(towards.y.raw) - i64::from(from.y.raw);
-    let span = isqrt64(dx * dx + dy * dy);
+    let dx = i128::from(towards.x.raw) - i128::from(from.x.raw);
+    let dy = i128::from(towards.y.raw) - i128::from(from.y.raw);
+    offset_along(from, dx, dy, (dx * dx + dy * dy).isqrt(), distance)
+}
+
+#[inline]
+fn offset_along(from: Vec2, dx: i128, dy: i128, span: i128, distance: Fixed) -> Vec2 {
     if span == 0 {
         return from;
     }
-    offset_along(from, dx, dy, span, distance)
-}
-
-/// `from` moved `distance` along `(dx, dy)`, whose length is `span > 0`.
-#[inline]
-fn offset_along(from: Vec2, dx: i64, dy: i64, span: i64, distance: Fixed) -> Vec2 {
-    let sx = dx * i64::from(distance.raw) / span;
-    let sy = dy * i64::from(distance.raw) / span;
+    let coordinate = |origin: Fixed, delta: i128| {
+        let raw = i128::from(origin.raw) + delta * i128::from(distance.raw) / span;
+        Fixed {
+            raw: raw.clamp(i128::from(i32::MIN), i128::from(i32::MAX)) as i32,
+        }
+    };
     Vec2 {
-        x: Fixed {
-            raw: from.x.raw.saturating_add(sx as i32),
-        },
-        y: Fixed {
-            raw: from.y.raw.saturating_add(sy as i32),
-        },
+        x: coordinate(from.x, dx),
+        y: coordinate(from.y, dy),
     }
 }
 
@@ -185,7 +183,10 @@ pub fn heading_of(facing: Angle) -> Vec2 {
 /// The point `distance` from `from` along the heading `facing`.
 #[inline]
 pub fn point_ahead(from: Vec2, facing: Angle, distance: Fixed) -> Vec2 {
-    point_along(from, from + heading_of(facing), distance)
+    let heading = heading_of(facing);
+    let dx = i128::from(heading.x.raw);
+    let dy = i128::from(heading.y.raw);
+    offset_along(from, dx, dy, (dx * dx + dy * dy).isqrt(), distance)
 }
 
 /// Keeps a position on the map.
@@ -308,18 +309,16 @@ pub fn segment_distance_below(p: Vec2, a: Vec2, b: Vec2, limit: i64) -> bool {
 
 /// Squared distance from a point to an axis-aligned box given by its low
 /// and high corners, in the raw units of [`Vec2::distance_squared`]. Zero
-/// inside the box.
+/// inside the box, saturated at `i64::MAX` for out-of-map inputs.
 #[inline]
 pub fn point_box_distance_squared(p: Vec2, lo: Vec2, hi: Vec2) -> i64 {
-    let px = i64::from(p.x.raw);
-    let py = i64::from(p.y.raw);
-    let dx = (i64::from(lo.x.raw) - px)
-        .max(px - i64::from(hi.x.raw))
-        .max(0);
-    let dy = (i64::from(lo.y.raw) - py)
-        .max(py - i64::from(hi.y.raw))
-        .max(0);
-    dx * dx + dy * dy
+    let axis = |p: Fixed, lo: Fixed, hi: Fixed| {
+        let p = i128::from(p.raw);
+        (i128::from(lo.raw) - p).max(p - i128::from(hi.raw)).max(0)
+    };
+    let dx = axis(p.x, lo.x, hi.x);
+    let dy = axis(p.y, lo.y, hi.y);
+    (dx * dx + dy * dy).min(i128::from(i64::MAX)) as i64
 }
 
 /// Whether a segment touches an axis-aligned box.

@@ -145,15 +145,19 @@ pub fn barracks_ranged_at(map: &MapDef, team: Team, pos: Vec2) -> Option<bool> {
 /// lane's towers too on a map whose lanes run through them.
 ///
 /// A side with no Ancient anchors its end at its own wave spawner instead.
+/// An invalid lane has no centerline.
 pub fn lane_polyline(map: &MapDef, lane: u8) -> Vec<Vec2> {
+    let index = usize::from(lane);
+    if index >= map.creep_spawns[0].len() {
+        return Vec::new();
+    }
     let tower_of = |table: &[(u8, u8, Vec2)], tier: u8| {
         table
             .iter()
             .find(|&&(tl, tt, _)| tl == lane && tt == tier)
             .map(|&(_, _, pos)| pos)
     };
-    let anchor =
-        |side: usize| map.ancients[side].unwrap_or(map.creep_spawns[side][usize::from(lane)]);
+    let anchor = |side: usize| map.ancients[side].unwrap_or(map.creep_spawns[side][index]);
     let mut line = vec![anchor(0)];
     if map.lane_through_towers {
         for tier in [3u8, 2, 1] {
@@ -162,7 +166,7 @@ pub fn lane_polyline(map: &MapDef, lane: u8) -> Vec<Vec2> {
             }
         }
     }
-    if let Some(corners) = map.lane_corners.get(usize::from(lane)) {
+    if let Some(corners) = map.lane_corners.get(index) {
         line.extend_from_slice(corners);
     }
     if map.lane_through_towers {
@@ -193,17 +197,16 @@ pub fn lane_route(map: &MapDef, team: Team, lane: u8) -> Vec<Vec2> {
             nearest = (at, d);
         }
     }
-    line.split_off(nearest.0 + 1)
+    line.split_off((nearest.0 + 1).min(line.len()))
 }
 
-/// The creep spawn position of a team on a lane. The jungle runs no lanes.
+/// The creep spawn position of a team on a lane, or the map center without a lane.
 #[inline]
 pub fn creep_spawn_pos(map: &MapDef, team: Team, lane: u8) -> Vec2 {
-    match team {
-        Team::Radiant => map.creep_spawns[0][usize::from(lane)],
-        Team::Dire => map.creep_spawns[1][usize::from(lane)],
-        Team::Neutral => Vec2::from_ints(rules::MAP_SIZE / 2, rules::MAP_SIZE / 2),
-    }
+    side_index(team)
+        .and_then(|side| map.creep_spawns[side].get(usize::from(lane)))
+        .copied()
+        .unwrap_or(Vec2::from_ints(rules::MAP_SIZE / 2, rules::MAP_SIZE / 2))
 }
 
 /// Where a team sits in the per-team route tables. The jungle marches

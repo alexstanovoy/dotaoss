@@ -1,6 +1,6 @@
 //! One bit per terrain cell.
 
-use bota_proto::Vec2;
+use bota_proto::{Fixed, Vec2};
 
 use crate::rules;
 
@@ -18,18 +18,23 @@ impl CellGrid {
         }
     }
 
-    /// The cell a position falls into, if it is on the map.
+    /// The cell a position falls into. The outer map edge belongs to the last cell.
     #[inline]
     pub fn cell_of(pos: Vec2) -> Option<(usize, usize)> {
-        if pos.x.raw < 0 || pos.y.raw < 0 {
+        let bounds = 0..=Fixed::from_int(rules::MAP_SIZE).raw;
+        if !bounds.contains(&pos.x.raw) || !bounds.contains(&pos.y.raw) {
             return None;
         }
-        let cx = pos.x.to_int() / rules::GRID_CELL_SIZE;
-        let cy = pos.y.to_int() / rules::GRID_CELL_SIZE;
-        if cx >= rules::GRID_CELLS as i32 || cy >= rules::GRID_CELLS as i32 {
-            return None;
-        }
-        Some((cx as usize, cy as usize))
+        let axis = |coordinate: Fixed| {
+            (coordinate.to_int() as usize / rules::GRID_CELL_SIZE as usize)
+                .min(rules::GRID_CELLS - 1)
+        };
+        Some((axis(pos.x), axis(pos.y)))
+    }
+
+    #[inline]
+    pub(crate) fn index(cx: usize, cy: usize) -> Option<usize> {
+        (cx < rules::GRID_CELLS && cy < rules::GRID_CELLS).then(|| cy * rules::GRID_CELLS + cx)
     }
 
     /// The centre of a cell.
@@ -41,11 +46,10 @@ impl CellGrid {
         )
     }
 
-    /// Whether a cell is open.
+    /// Whether a cell is on the map and open.
     #[inline]
     pub fn cell_open(&self, cx: usize, cy: usize) -> bool {
-        let idx = cy * rules::GRID_CELLS + cx;
-        self.bits[idx / 64] & (1 << (idx % 64)) != 0
+        Self::index(cx, cy).is_some_and(|idx| self.bits[idx / 64] & (1 << (idx % 64)) != 0)
     }
 
     /// Whether a position is on the map and in an open cell.
@@ -54,10 +58,11 @@ impl CellGrid {
         CellGrid::cell_of(pos).is_some_and(|(cx, cy)| self.cell_open(cx, cy))
     }
 
-    /// Closes one cell.
+    /// Closes one cell on the map.
     #[inline]
     pub fn close_cell(&mut self, cx: usize, cy: usize) {
-        let idx = cy * rules::GRID_CELLS + cx;
-        self.bits[idx / 64] &= !(1 << (idx % 64));
+        if let Some(idx) = Self::index(cx, cy) {
+            self.bits[idx / 64] &= !(1 << (idx % 64));
+        }
     }
 }

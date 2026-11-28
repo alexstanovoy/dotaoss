@@ -479,25 +479,62 @@ impl Fnv {
         })
     }
 
-    const fn on_attack(self, laid: crate::OnAttack) -> Fnv {
+    const fn on_attack(self, on_attack: crate::OnAttack) -> Fnv {
+        let crate::OnAttack {
+            effect,
+            ticks,
+            armor,
+            dps,
+            beat_ticks,
+            slow_pct,
+            ranged_slow_pct,
+            restoration_cut_pct,
+            affects,
+            pierces_immunity,
+            by_illusions,
+            armor_uses_potency,
+            melee_slow_uses_potency,
+            ranged_slow_uses_potency,
+            restoration_uses_potency,
+            attack_slow,
+            ranged_attack_slow,
+            attack_slow_uses_potency,
+            spell_amp_debuff_pct,
+            spell_amp_debuff_uses_potency,
+            int_dps_milli,
+            max_hp_dps_milli,
+            lethal_dps,
+            physical_dps,
+            true_strike_on_proc,
+            magic_resist_cut_pct,
+            magic_resist_cut_ticks,
+            magic_resist_cut_effect,
+            magic_resist_cut_uses_potency,
+            mana_burn,
+            mana_burn_uses_potency,
+            damage_per_burn_milli,
+            kill_stack_damage,
+            assist_stack_damage,
+            max_stack_damage,
+        } = on_attack;
         let h = digest_fields!(
-            self, u64 0xB1, id laid.effect, u64 laid.ticks, fixed laid.armor,
-            int laid.dps, u64 laid.beat_ticks, int laid.slow_pct, int laid.ranged_slow_pct,
-            int laid.restoration_cut_pct, u64 laid.affects, flag laid.pierces_immunity
+            self, u64 0xB1, id effect, u64 ticks, fixed armor,
+            int dps, u64 beat_ticks, int slow_pct, int ranged_slow_pct,
+            int restoration_cut_pct, u64 affects, flag pierces_immunity
         );
         let h = digest_if_any!(h, 0xD1, [
-            flag laid.by_illusions, flag laid.armor_uses_potency, flag laid.melee_slow_uses_potency,
-            flag laid.ranged_slow_uses_potency, flag laid.restoration_uses_potency,
+            flag by_illusions, flag armor_uses_potency, flag melee_slow_uses_potency,
+            flag ranged_slow_uses_potency, flag restoration_uses_potency,
         ]);
         digest_if_any!(h, 0xD2, [
-            int laid.attack_slow, int laid.ranged_attack_slow, flag laid.attack_slow_uses_potency,
-            int laid.spell_amp_debuff_pct, flag laid.spell_amp_debuff_uses_potency,
-            int laid.int_dps_milli, int laid.max_hp_dps_milli, flag laid.lethal_dps, flag laid.physical_dps,
-            flag laid.true_strike_on_proc, int laid.magic_resist_cut_pct,
-            u64 laid.magic_resist_cut_ticks, opt_id laid.magic_resist_cut_effect,
-            flag laid.magic_resist_cut_uses_potency, int laid.mana_burn,
-            flag laid.mana_burn_uses_potency, int laid.damage_per_burn_milli,
-            int laid.kill_stack_damage, int laid.assist_stack_damage, int laid.max_stack_damage,
+            int attack_slow, int ranged_attack_slow, flag attack_slow_uses_potency,
+            int spell_amp_debuff_pct, flag spell_amp_debuff_uses_potency,
+            int int_dps_milli, int max_hp_dps_milli, flag lethal_dps, flag physical_dps,
+            flag true_strike_on_proc, int magic_resist_cut_pct,
+            u64 magic_resist_cut_ticks, opt_id magic_resist_cut_effect,
+            flag magic_resist_cut_uses_potency, int mana_burn,
+            flag mana_burn_uses_potency, int damage_per_burn_milli,
+            int kill_stack_damage, int assist_stack_damage, int max_stack_damage,
         ])
     }
 
