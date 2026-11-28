@@ -458,3 +458,48 @@ fn dream_coil_recast_replaces_its_tether_and_expires_with_resisted_leash() {
     assert!(!f.world.leashed(f.foe));
     assert!(f.world.puck.coils.is_empty());
 }
+
+/// A Scepter Puck whose Dream Coil holds the foe, its first blow landed.
+fn scepter_coil_on_the_foe() -> HeroTestFixture {
+    let mut f = HeroTestFixture::new(HeroId::PUCK, 300);
+    set_puck_skills(&mut f, 18, 0, 0, 0, 3);
+    f.set_level_and_skills(f.foe, 18, []);
+    grant_scepter(&mut f.world, f.hero);
+    let r_slot = slot_of(&f.world, f.hero, Ab::DREAM_COIL);
+    let foe_pos = f.pos(f.foe);
+    f.cast(0, r_slot, Target::Pos(foe_pos));
+    f.step(6);
+    assert!(f.has_effect(f.foe, Ef::DREAM_COIL));
+    f
+}
+
+/// What the foe loses over two seconds while Puck wears `kind`: its regeneration only, if
+/// the coil holds its fire.
+fn coil_hp_after(f: &mut HeroTestFixture, kind: Mk) -> Fixed {
+    f.world.put_modifier(
+        f.hero,
+        crate::game::Modifier::new(kind, Some(f.foe), None, Some(200)),
+    );
+    f.world.refresh_stats();
+    // A plain attack already flying lands first; the coil's own attacks are instant.
+    f.step(30);
+    let before = f.hp(f.foe);
+    f.step(60);
+    assert!(f.has_effect(f.foe, Ef::DREAM_COIL), "the coil still holds");
+    before - f.hp(f.foe)
+}
+
+/// Rapid fire is Puck's own attack: what keeps Puck from attacking keeps the coil from it.
+#[test]
+fn scepter_dream_coil_fires_no_attack_while_puck_is_disarmed() {
+    let mut f = scepter_coil_on_the_foe();
+    let lost = coil_hp_after(&mut f, Mk::Disarmed);
+    assert!(lost <= Fixed::ZERO, "the coil attacked for {lost:?}");
+}
+
+#[test]
+fn scepter_dream_coil_fires_no_attack_while_puck_is_stunned() {
+    let mut f = scepter_coil_on_the_foe();
+    let lost = coil_hp_after(&mut f, Mk::Stunned);
+    assert!(lost <= Fixed::ZERO, "the coil attacked for {lost:?}");
+}

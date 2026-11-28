@@ -608,8 +608,12 @@ impl World {
         self.ensure_stats(coil.target);
     }
 
+    /// Scepter rapid fire is Puck's own attack, so what bars Puck from attacking (a disarm,
+    /// ethereal form, a hex, a stun, leaving the world) also holds the coil's fire; the
+    /// cadence does not build up meanwhile, so no burst follows the disable.
     fn fire_dream_coil(&mut self, coil: &mut DreamCoilTether) {
-        if coil.attack_rate_pct == 0 || !self.alive(coil.owner) {
+        if coil.attack_rate_pct == 0 || !self.alive(coil.owner) || !self.coil_owner_attacks(coil)
+        {
             return;
         }
         let Some(stats) = self.stats.get(coil.owner) else {
@@ -622,6 +626,13 @@ impl World {
             coil.attack_progress %= interval;
             self.perform_instant_attack(InstantAttackSpec::with_procs(coil.owner, coil.target));
         }
+    }
+
+    fn coil_owner_attacks(&self, coil: &DreamCoilTether) -> bool {
+        !(self.disarmed(coil.owner)
+            || self.hexed(coil.owner)
+            || self.held(coil.owner)
+            || self.is_out_of_world(coil.owner))
     }
 
     /// Lifecycle teardown for Puck state on death, reset, and despawn.
