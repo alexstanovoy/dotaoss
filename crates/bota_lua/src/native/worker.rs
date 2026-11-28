@@ -6,7 +6,7 @@ use bota_client_core::ClientSession;
 use bota_proto::{MapId, ServerMsg, SlotId, Team};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -117,7 +117,8 @@ impl DraftReplay {
 }
 
 /// One request at a time on a dedicated stack. Late outputs are discarded; three consecutive
-/// missed ticks retire the worker. A successful timely reply resets that streak.
+/// missed ticks retire the worker. A successful timely reply resets that streak, and a tick spent on one-time script
+/// initialization, which its own fuel bounds, does not extend it.
 /// Cleanup never waits on the caller. Retired workers finish bounded fuel asynchronously; a process-wide
 /// permit bounds active and retiring workers together to 32. Native limits cannot exceed the script host's.
 pub struct NativeTeam {
@@ -137,6 +138,8 @@ pub struct NativeTeam {
     late_ticks: u8,
     deadline_ticks: u64,
     discard_previous: bool,
+    /// The worker's [`LuaTeam::initialization_signal`].
+    initializing: Arc<AtomicBool>,
     statistics: Option<crate::statistics::RunStatistics>,
     draft: Option<DraftReplay>,
 }
@@ -179,7 +182,7 @@ impl NativeTeam {
                     build_from_sources(config, sources, Some(&input), replay.as_ref())
                 })) {
                     Ok(Ok((mut lua, seats))) => {
-                        if ready.send(Ok(seats)).is_ok() {
+                        if ready.send(Ok((seats, lua.initialization_signal()))).is_ok() {
                             run(&mut lua, input, output);
                         }
                     }
@@ -193,7 +196,7 @@ impl NativeTeam {
             })
             .map_err(|_| NativeError::Setup("could not create Lua team worker".to_owned()))?;
         match startup.recv_timeout(startup_timeout) {
-            Ok(Ok(seats)) => Ok(Self {
+            Ok(Ok((seats, initializing))) => Ok(Self {
                 requests: Some(requests),
                 replies: Some(replies),
                 worker: Some(worker),
@@ -209,6 +212,7 @@ impl NativeTeam {
                 #[cfg(test)]
                 after_send: None,
                 discard_previous: false,
+                initializing,
                 statistics: measured.then(Default::default),
                 draft,
             }),
@@ -263,15 +267,17 @@ impl NativeTeam {
         }
         self.last_ended = snapshot.ended.is_some();
         self.last_tick = Some(snapshot.tick);
+        // A tick that waits for an initializing turn spends its wall time on that turn.
+        let waited_on_initialization = self.in_flight && self.initializing();
         if self.in_flight {
             match self.receive(began) {
                 Ok(_) => {} // This reply belongs to the previously missed tick, never the new one.
-                Err(NativeError::Deadline) => return self.late(),
+                Err(NativeError::Deadline) => return self.late(waited_on_initialization),
                 Err(error) => return Err(error),
             }
         }
         if self.remaining(began).is_none() {
-            return self.late();
+            return self.late(waited_on_initialization);
         }
         let request = Request {
             capture_ns,
@@ -301,7 +307,8 @@ impl NativeTeam {
             }
             Ok(_) | Err(NativeError::Deadline) => {
                 self.discard_previous = true;
-                self.late()
+                let initializing = waited_on_initialization || self.initializing();
+                self.late(initializing)
             }
             Err(error) => Err(error),
         }
@@ -397,12 +404,21 @@ impl NativeTeam {
         self.deadline_ticks
     }
 
-    fn late(&mut self) -> Reply {
+    fn initializing(&self) -> bool {
+        self.initializing.load(Ordering::Acquire)
+    }
+
+    /// Discards a late turn. One-time initialization is bounded by its own fuel, not by the tick deadline, so a tick
+    /// spent on it is counted as late but does not move the team toward retirement.
+    fn late(&mut self, initializing: bool) -> Reply {
         if let (Some(summary), Some(tick)) = (&mut self.statistics, self.last_tick) {
             summary.late.record(tick);
             summary.discarded.record_once_recent(tick);
         }
         self.deadline_ticks = self.deadline_ticks.saturating_add(1);
+        if initializing {
+            return Err(NativeError::Deadline);
+        }
         self.late_ticks = self.late_ticks.saturating_add(1);
         if self.late_ticks >= MAX_CONSECUTIVE_LATE_TICKS {
             self.retire();

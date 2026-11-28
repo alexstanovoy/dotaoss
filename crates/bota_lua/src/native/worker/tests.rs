@@ -62,6 +62,7 @@ fn a_discarded_courier_turn_retries_its_unpublished_request() {
         late_ticks: 0,
         deadline_ticks: 0,
         discard_previous: false,
+        initializing: Arc::default(),
         statistics: None,
         draft: None,
     };
@@ -128,6 +129,7 @@ fn lifecycle_drop_returns_before_an_inflight_worker_is_released() {
         late_ticks: 0,
         deadline_ticks: 0,
         discard_previous: false,
+        initializing: Arc::default(),
         statistics: None,
         draft: None,
     };
@@ -203,6 +205,8 @@ fn native_limits_cannot_disable_fuel_enforcement() {
     ));
 }
 
+mod initialization;
+
 use crate::test_support as support;
 
 #[test]
@@ -238,6 +242,7 @@ fn one_late_reply_is_discarded_without_retiring_the_worker() {
         late_ticks: 0,
         deadline_ticks: 0,
         discard_previous: false,
+        initializing: Arc::default(),
         statistics: None,
         draft: None,
     };
@@ -326,6 +331,7 @@ fn consecutive_late_ticks_retire_a_still_busy_worker_without_queueing_more_work(
         late_ticks: 0,
         deadline_ticks: 0,
         discard_previous: false,
+        initializing: Arc::default(),
         statistics: None,
         draft: None,
     };
@@ -426,6 +432,7 @@ fn a_discarded_completion_turn_requeues_stop_until_a_turn_is_accepted() {
         late_ticks: 0,
         deadline_ticks: 0,
         discard_previous: false,
+        initializing: Arc::default(),
         statistics: None,
         draft: None,
     };

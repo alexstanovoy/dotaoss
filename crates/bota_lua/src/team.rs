@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bota_client_core::{ClientSession, IssuedOrder};
 use bota_proto::{HeroId, MapId, SlotId, Team};
@@ -192,6 +193,9 @@ pub struct LuaTeam {
     collect_callback_errors: bool,
     callback_errors: Vec<(SlotId, Error)>,
     failed_initializations: Vec<bool>,
+    /// Whether the current think has spent a script's one-time initialization fuel, which a tick's wall deadline is
+    /// not sized for. Shared so that the native worker's caller can read it while the think runs.
+    initializing: Arc<AtomicBool>,
     #[cfg(feature = "local-arena")]
     arena_fuel_exhaustions: u64,
 }
@@ -412,6 +416,7 @@ impl LuaTeam {
             collect_callback_errors: false,
             callback_errors: Vec::with_capacity(MAX_CALLBACK_FAILURES),
             failed_initializations: vec![false; MAX_SCRIPTS],
+            initializing: Arc::default(),
             #[cfg(feature = "local-arena")]
             arena_fuel_exhaustions: 0,
         })
@@ -643,6 +648,7 @@ impl LuaTeam {
         let tick = snapshot.tick;
         let assign_lanes = snapshot.map.id == MapId(0);
         let activity_before = self.hook_activity;
+        self.initializing.store(false, Ordering::Release);
         self.last_tick = Some(tick);
         self.replace_snapshot(snapshot)?;
         self.begin_host_tick()?;
@@ -827,6 +833,12 @@ impl LuaTeam {
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     pub(crate) fn mark_selection_finished(&mut self) {
         self.state.borrow_mut().selection_finished = true;
+    }
+
+    /// Set while a think spends one-time initialization fuel, and kept until the next think starts.
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    pub(crate) fn initialization_signal(&self) -> Arc<AtomicBool> {
+        self.initializing.clone()
     }
 
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
@@ -1375,6 +1387,7 @@ impl LuaTeam {
         if self.initialization_fuel == 0 {
             return Err(Error::Limit(Limit::FuelPerCall));
         }
+        self.initializing.store(true, Ordering::Release);
         self.set_vm_budget(self.initialization_fuel)?;
         let result = self.lua.call(function, args);
         self.set_vm_budget(
