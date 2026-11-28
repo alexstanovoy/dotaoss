@@ -96,14 +96,9 @@ impl TeamHost {
                 }
                 let mut orders = Vec::new();
                 for order in bot.orders {
-                    if session.ledger().repeats(order)
-                        || (session.own_hero().is_none()
-                            && order.unit.is_none()
-                            && bota_core::order_needs_body(order.order))
-                    {
-                        continue;
+                    if crate::native::delivery(session, order) == crate::native::Delivery::Send {
+                        orders.push(session.issue(order)?);
                     }
-                    orders.push(session.issue(order)?);
                 }
                 if session.end_turn() != Some(view.tick()) {
                     return Err("local session did not acknowledge its turn".into());

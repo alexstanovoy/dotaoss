@@ -197,15 +197,13 @@ fn send_turn<T: Transport>(
             connection.transport.send(&ClientMsg::Say(line.clone()))?;
         }
         for &order in &bot.orders {
-            if session.own_hero().is_none()
-                && order.unit.is_none()
-                && bota_core::order_needs_body(order.order)
-            {
-                connection.unsent = connection.unsent.saturating_add(1);
-                continue;
-            }
-            if session.ledger().repeats(order) {
-                continue;
+            match super::delivery(session, order) {
+                super::Delivery::Send => {}
+                super::Delivery::Bodiless => {
+                    connection.unsent = connection.unsent.saturating_add(1);
+                    continue;
+                }
+                super::Delivery::Repeat => continue,
             }
             let outgoing = session
                 .issue(order)

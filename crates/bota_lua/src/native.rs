@@ -19,6 +19,31 @@ pub use worker::{
 };
 
 use crate::{BindingError, Limits, ModuleBank};
+use bota_client_core::{ClientSession, IssuedOrder};
+
+/// What a seat does with an order its script issued. Every host filters through this one rule, so a live match, its
+/// re-feed and a local arena keep the same request ledger and predictions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Delivery {
+    Send,
+    /// The order needs the seat's hero, which the seat does not have now.
+    Bodiless,
+    /// The ledger already holds this request, so sending it again changes nothing.
+    Repeat,
+}
+
+fn delivery(session: &ClientSession, order: IssuedOrder) -> Delivery {
+    if session.own_hero().is_none()
+        && order.unit.is_none()
+        && bota_core::order_needs_body(order.order)
+    {
+        Delivery::Bodiless
+    } else if session.ledger().repeats(order) {
+        Delivery::Repeat
+    } else {
+        Delivery::Send
+    }
+}
 
 #[cfg(target_os = "linux")]
 mod files;
@@ -64,4 +89,37 @@ pub fn random_keys() -> Result<crate::Keys, NativeError> {
         hash: [word(0), word(8)],
         random: word(16),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Delivery, delivery};
+    use crate::test_support as support;
+    use bota_client_core::IssuedOrder;
+    use bota_proto::{Order, Target, Team, Vec2};
+
+    #[test]
+    fn every_host_sends_an_order_once_and_holds_back_body_orders_without_a_hero() {
+        let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+        let session = &mut sessions[0];
+        let walk = IssuedOrder::hero(Order::Move {
+            target: Target::Pos(Vec2::from_ints(100, 0)),
+        });
+        assert_eq!(delivery(session, walk), Delivery::Send);
+        session.issue(walk).expect("issue");
+        assert_eq!(delivery(session, walk), Delivery::Repeat);
+        let hero = session.own_hero().expect("hero").id;
+        // The hero dies: its body leaves the view and the seat's player has none.
+        support::advance(session, |view| {
+            view.units.retain(|unit| unit.id != hero);
+            for player in &mut view.players {
+                player.unit = player.unit.filter(|&unit| unit != hero);
+            }
+        });
+        assert!(session.own_hero().is_none());
+        let elsewhere = IssuedOrder::hero(Order::Move {
+            target: Target::Pos(Vec2::from_ints(0, 100)),
+        });
+        assert_eq!(delivery(session, elsewhere), Delivery::Bodiless);
+    }
 }
