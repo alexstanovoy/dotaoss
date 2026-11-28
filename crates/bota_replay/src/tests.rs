@@ -44,31 +44,74 @@ fn the_meta_layout_only_grows() {
     };
     assert_eq!(kinds.keys().max().copied(), Some(MetaRecord::LAST_KIND));
     let live = layout_lines(&registry);
-    let live_set: HashSet<&str> = live.iter().map(String::as_str).collect();
     let committed: Vec<&str> = META
         .lines()
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .collect();
-    let changed: Vec<&str> = committed
-        .iter()
-        .copied()
-        .filter(|line| !live_set.contains(line))
-        .collect();
+    let drift = layout_drift(&committed, &live);
     assert!(
-        changed.is_empty(),
+        drift.changed.is_empty(),
         "these positions changed or disappeared; keep them and retire them instead:\n{}",
-        changed.join("\n")
+        drift.changed.join("\n")
     );
-    let unregistered: Vec<&str> = live
-        .iter()
-        .map(String::as_str)
-        .filter(|line| !committed.contains(line))
-        .collect();
     assert!(
-        unregistered.is_empty(),
-        "append these to crates/bota_replay/registry/meta.txt:\n{}",
-        unregistered.join("\n")
+        drift.grown.is_empty(),
+        "these positions grow a released container, which every file written before cannot \
+         hold; add a new variant or a new record instead:\n{}",
+        drift.grown.join("\n")
     );
+    assert!(
+        drift.unregistered.is_empty(),
+        "append these to crates/bota_replay/registry/meta.txt:\n{}",
+        drift.unregistered.join("\n")
+    );
+}
+
+/// How the live layout differs from the committed one.
+#[derive(Debug, Default, PartialEq)]
+struct LayoutDrift<'a> {
+    /// Committed positions the live layout lacks: changed or removed.
+    changed: Vec<&'a str>,
+    /// New fields or elements of a container already released: postcard is positional and a
+    /// reader refuses bytes it did not read, so every earlier file would stop reading.
+    grown: Vec<&'a str>,
+    /// New containers and new variants: the growth the format allows, to be registered.
+    unregistered: Vec<&'a str>,
+}
+
+fn layout_drift<'a>(committed: &[&'a str], live: &'a [String]) -> LayoutDrift<'a> {
+    let live: Vec<&str> = live.iter().map(String::as_str).collect();
+    let released: HashSet<String> = committed.iter().flat_map(|line| containers(line)).collect();
+    let mut drift = LayoutDrift {
+        changed: committed
+            .iter()
+            .copied()
+            .filter(|line| !live.contains(line))
+            .collect(),
+        ..LayoutDrift::default()
+    };
+    for line in live.into_iter().filter(|line| !committed.contains(line)) {
+        let member = line.starts_with("field ") || line.starts_with("element ");
+        if member && containers(line).iter().any(|owner| released.contains(owner)) {
+            drift.grown.push(line);
+        } else {
+            drift.unregistered.push(line);
+        }
+    }
+    drift
+}
+
+/// The containers a line is a position of, and the one a struct or tuple variant opens for its
+/// own fields, so a variant released with none still counts as released.
+fn containers(line: &str) -> Vec<String> {
+    let words: Vec<&str> = line.split(' ').collect();
+    let mut containers: Vec<String> = words.get(1).map(|owner| owner.to_string()).into_iter().collect();
+    if let ["variant", owner, _, name, ..] = words[..]
+        && (line.ends_with("{}") || line.ends_with("()"))
+    {
+        containers.push(format!("{owner}::{}", name.trim_end_matches("()")));
+    }
+    containers
 }
 
 fn seat_identity() -> SeatIdentity {
@@ -210,6 +253,68 @@ fn render(format: &Format) -> String {
         Format::TupleArray { content, size } => format!("[{}; {size}]", render(content)),
         Format::Variable(_) => panic!("a type traced incompletely"),
     }
+}
+
+fn lines(lines: &[&str]) -> Vec<String> {
+    lines.iter().map(|line| line.to_string()).collect()
+}
+
+const RELEASED: [&str; 6] = [
+    "field Head 0 magic: u16",
+    "variant Record 0 Head(Head)",
+    "variant Record 1 Seat {}",
+    "field Record::Seat 0 slot: u8",
+    "variant Record 2 Empty {}",
+    "variant Record 3 Pair()",
+];
+
+#[test]
+fn the_layout_gate_refuses_a_field_appended_to_a_released_struct() {
+    let live = lines(&[&RELEASED[..], &["field Head 1 more: u8"]].concat());
+    assert_eq!(layout_drift(&RELEASED, &live).grown, ["field Head 1 more: u8"]);
+}
+
+#[test]
+fn the_layout_gate_refuses_a_field_appended_to_a_released_struct_variant() {
+    let live = lines(&[&RELEASED[..], &["field Record::Seat 1 team: u8"]].concat());
+    assert_eq!(layout_drift(&RELEASED, &live).grown, ["field Record::Seat 1 team: u8"]);
+}
+
+#[test]
+fn the_layout_gate_refuses_a_first_field_of_a_variant_released_without_any() {
+    let live = lines(&[&RELEASED[..], &["field Record::Empty 0 tick: u32", "element Record::Pair 0 u8"]].concat());
+    assert_eq!(
+        layout_drift(&RELEASED, &live).grown,
+        ["field Record::Empty 0 tick: u32", "element Record::Pair 0 u8"]
+    );
+}
+
+#[test]
+fn the_layout_gate_takes_new_variants_and_new_containers_to_register() {
+    let added = [
+        "variant Record 4 Later {}",
+        "field Record::Later 0 tick: u32",
+        "variant Record 5 Wrapped(Inner)",
+        "field Inner 0 value: u64",
+        "newtype Id u8",
+    ];
+    let live = lines(&[&RELEASED[..], &added].concat());
+    assert_eq!(
+        layout_drift(&RELEASED, &live),
+        LayoutDrift {
+            unregistered: added.to_vec(),
+            ..LayoutDrift::default()
+        }
+    );
+}
+
+#[test]
+fn the_layout_gate_refuses_changed_and_removed_positions() {
+    let live = lines(&[&["field Head 0 magic: u32"], &RELEASED[1..5]].concat());
+    assert_eq!(
+        layout_drift(&RELEASED, &live).changed,
+        [RELEASED[0], RELEASED[5]]
+    );
 }
 
 /// The stat ids are part of the format: a retired one stays reserved.
