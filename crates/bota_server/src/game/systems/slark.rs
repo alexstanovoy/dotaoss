@@ -5,6 +5,7 @@ use bota_core::{AbilityValue, ModifierKind, kind_def, move_towards, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 use crate::engine::Entity;
+use crate::game::carriers::Carrier;
 use crate::game::{
     CooldownAdjust, DepthShroudCloud, Dispel, DispelPower, Landed, SlarkState, World,
 };
@@ -260,6 +261,10 @@ impl World {
         enum LeashAction {
             Clamp(Entity, Vec2, Fixed),
             Break(Entity),
+        }
+        // No leash anywhere, as in every match without a Slark: nothing to scan.
+        if !self.has_carriers(&[Carrier::Effect(EffectId::POUNCE_LEASH)]) {
+            return;
         }
         let margin = rules::units(Self::POUNCE_LEASH_BREAK_MARGIN);
         let actions: Vec<LeashAction> = self
