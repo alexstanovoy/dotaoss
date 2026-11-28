@@ -860,3 +860,54 @@ fn a_parry_cancel_leaves_shodo_sai_the_steal_source() {
     let source = fx.world.rubick.source_of(fx.hero).map(|held| held.ability);
     assert_eq!(source, Some(Ab::SHODO_SAI));
 }
+
+/// A Kez illusion copies the ability book, but Kazurai Katana's bleed is the hero's own: an
+/// illusion's attacks open none.
+#[test]
+fn a_kez_illusion_opens_no_kazurai_bleed() {
+    let mut fx = disarmed_kez(150);
+    let illusion = fx
+        .world
+        .spawn_illusion(crate::game::IllusionSpec {
+            owner: fx.hero,
+            template_unit: fx.hero,
+            pos: fx.pos(fx.hero),
+            facing: bota_proto::Angle::default(),
+            dealt_bp: 10_000,
+            taken_bp: 10_000,
+            item_potency: bota_core::ItemPotency::FULL,
+            inflictor: None,
+            lifetime: crate::game::IllusionLifetime::OnIllusion(600),
+            bounty_override: None,
+            copy_hp_mana: false,
+        })
+        .expect("spawned illusion");
+    for _ in 0..4 {
+        push_attack_hit(&mut fx.world, illusion, fx.foe, 100);
+    }
+    assert!(!fx.has_effect(fx.foe, Ef::KAZURAI_BLEED));
+    assert!(fx.world.kez.bleeds.is_empty());
+}
+
+/// Kazurai Katana bleeds enemy units: a denied ally opens no bleed.
+#[test]
+fn kez_attacks_on_an_ally_open_no_kazurai_bleed() {
+    let mut fx = disarmed_kez(150);
+    let at = fx.pos(fx.hero) + bota_proto::Vec2::from_ints(0, 120);
+    let ally = super::hero_harness::spawn_creep(&mut fx.world, Team::Radiant, at);
+    push_attack_hit(&mut fx.world, fx.hero, ally, 100);
+    assert!(!fx.has_effect(ally, Ef::KAZURAI_BLEED));
+    assert!(fx.world.kez.bleeds.is_empty());
+}
+
+/// Kazurai Katana bleeds units, not buildings: a struck tower opens no bleed.
+#[test]
+fn kez_attacks_on_a_tower_open_no_kazurai_bleed() {
+    let mut fx = disarmed_kez(150);
+    let at = fx.pos(fx.hero) + bota_proto::Vec2::from_ints(0, 200);
+    let tower = fx.world.spawn_unit(&bota_core::TOWERS[0], Team::Dire, at);
+    fx.world.refresh_stats();
+    push_attack_hit(&mut fx.world, fx.hero, tower, 100);
+    assert!(!fx.has_effect(tower, Ef::KAZURAI_BLEED));
+    assert!(fx.world.kez.bleeds.is_empty());
+}

@@ -533,3 +533,19 @@ fn warpath_stacks_on_casts_and_prickly_amps_rear_damage_and_debuffs() {
         .teardown_unit_combat_state(f.hero, TeardownReason::Reset);
     assert!(f.world.bristleback.is_empty());
 }
+
+/// Rank two Warpath's `move_speed_per_stack` is `2.5`: two stacks are a whole 5%, not twice a
+/// truncated 2%.
+#[test]
+fn rank_two_warpath_keeps_its_half_percent_move_speed_per_stack() {
+    let mut f = bristleback_arena(3000);
+    set_bb_skills(&mut f, 12, 0, 0, 0, 2);
+    let before = stats_of(&f.world, f.hero).move_speed;
+    f.world.on_ability_cast_warpath(f.hero);
+    f.world.on_ability_cast_warpath(f.hero);
+    f.world.refresh_stats();
+    assert_eq!(
+        stats_of(&f.world, f.hero).move_speed,
+        before * bota_proto::Fixed::from_int(105) / bota_proto::Fixed::from_int(100)
+    );
+}

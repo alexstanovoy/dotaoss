@@ -16,7 +16,7 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
-use crate::game::{Def, RemovalReason, StatBonus, UnitOrder, World};
+use crate::game::{Def, Modifier, RemovalReason, StatBonus, UnitOrder, World};
 use bota_core::heroes::undying::data::{
     UNDYING_BITE_V, UNDYING_CEASELESS_DIRGE_V, UNDYING_DECAY_V, UNDYING_FLESH_GOLEM_V,
     UNDYING_SOUL_RIP_V, UNDYING_TOMBSTONE_V,
@@ -51,46 +51,17 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(u), Dk::Magical);
         let enemies = self.enemy_area_targets(u, to, radius, true);
         let mut total_stolen: u16 = 0;
-        let inf = Some(Inflictor::Ability(Ab::DECAY));
         for &v in &enemies {
             if self.is_non_illusion_hero(v)
                 && !self.blocks_instant_effect(v, false)
                 && str_steal > 0
             {
-                self.add_modifier_stacks(
-                    v,
-                    Some(u),
-                    inf,
-                    Ef::DECAY_DEBUFF,
-                    CoreDispel::No,
-                    str_steal,
-                    1000,
-                    StatDelta {
-                        str_delta: -1,
-                        ..StatDelta::ZERO
-                    },
-                    Some(dur),
-                );
-                self.ensure_stats(v);
+                self.put_decay_steal(v, u, Ef::DECAY_DEBUFF, -i32::from(str_steal), dur);
                 total_stolen = total_stolen.saturating_add(str_steal);
             }
         }
         if total_stolen > 0 {
-            self.add_modifier_stacks(
-                u,
-                Some(u),
-                inf,
-                Ef::DECAY_BUFF,
-                CoreDispel::No,
-                total_stolen,
-                1000,
-                StatDelta {
-                    str_delta: 1,
-                    ..StatDelta::ZERO
-                },
-                Some(dur),
-            );
-            self.ensure_stats(u);
+            self.put_decay_steal(u, u, Ef::DECAY_BUFF, i32::from(total_stolen), dur);
         }
         for v in enemies {
             let dmg = if self.is_hero(v) {
@@ -101,6 +72,32 @@ impl World {
             self.push_spell_hit(Some(u), Ab::DECAY, v, dmg, Dk::Magical, amp);
         }
         true
+    }
+
+    /// One Decay's Strength steal on `unit`, `strength` up or down for `ticks`. Every cast's steal
+    /// runs out on its own clock, as each of Dota's Decay instances does: a recast refreshes none
+    /// of the earlier ones.
+    fn put_decay_steal(
+        &mut self,
+        unit: Entity,
+        undying: Entity,
+        effect: Ef,
+        strength: i32,
+        ticks: u32,
+    ) {
+        let kind = Mk::StatMod {
+            effect,
+            dispel: CoreDispel::No,
+            stackable: true,
+            delta: StatDelta {
+                str_delta: strength.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+        };
+        let decay = Some(Inflictor::Ability(Ab::DECAY));
+        let steal = Modifier::new(kind, Some(undying), decay, Some(ticks));
+        self.put_stat_modifier(unit, steal);
     }
 
     /// W — Soul Rip: draws non-lethal Magical HP Removal from up to `max_units` units around

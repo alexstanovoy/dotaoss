@@ -525,3 +525,40 @@ fn basic_dispel_removes_flesh_golem_plague() {
     );
     assert!(!f.has_effect(f.foe, Ef::FLESH_GOLEM_PLAGUE));
 }
+
+/// Each Decay's Strength steal runs out on its own clock (`decay_duration`, 35 s): a second
+/// Decay 20 s after the first does not hold the first one's 4 Strength past its 35 s.
+#[test]
+fn each_decay_steal_expires_on_its_own_clock() {
+    let mut f = HeroTestFixture::new(HeroId::UNDYING, 300);
+    set_undying_skills(&mut f, 7, 4, 0, 0, 0, 0);
+    for unit in [f.hero, f.foe] {
+        for kind in [Mk::Disarmed, Mk::Rooted] {
+            let held = crate::game::Modifier::new(kind, None, None, Some(60 * 30));
+            f.world.put_modifier(unit, held);
+        }
+    }
+    let strength = |f: &HeroTestFixture, unit| f.world.stats.get(unit).unwrap().attributes.strength;
+    let (undying_before, foe_before) = (strength(&f, f.hero), strength(&f, f.foe));
+
+    assert!(f.world.cast_decay(f.hero, 3, Target::Pos(f.pos(f.foe))));
+    f.step(20 * 30);
+    assert!(f.world.cast_decay(f.hero, 3, Target::Pos(f.pos(f.foe))));
+    f.step(1);
+    assert_eq!(strength(&f, f.hero), undying_before + Fixed::from_int(8));
+    assert_eq!(strength(&f, f.foe), foe_before - Fixed::from_int(8));
+
+    f.step(16 * 30);
+    assert_eq!(
+        strength(&f, f.hero),
+        undying_before + Fixed::from_int(4),
+        "the first Decay's Strength is gone at its 35 s"
+    );
+    assert_eq!(strength(&f, f.foe), foe_before - Fixed::from_int(4));
+
+    f.step(20 * 30);
+    assert_eq!(strength(&f, f.hero), undying_before);
+    assert_eq!(strength(&f, f.foe), foe_before);
+    assert!(!f.has_effect(f.hero, Ef::DECAY_BUFF));
+    assert!(!f.has_effect(f.foe, Ef::DECAY_DEBUFF));
+}

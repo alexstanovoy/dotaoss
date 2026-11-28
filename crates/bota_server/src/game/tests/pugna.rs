@@ -749,3 +749,36 @@ fn life_drain_keeps_draining_strong_illusions() {
     assert!(f.hp(image) < before);
     assert!(f.hp(f.hero) > Fixed::from_int(330));
 }
+
+/// Eldwurm's Edda's fifth rank reaches Nether Blast's damage: half the step past rank four's
+/// `320` is `357`, not the fourth rank's number again.
+#[test]
+fn nether_blast_reads_eldwurms_edda_fifth_rank_damage() {
+    let mut f = HeroTestFixture::new(HeroId::PUGNA, 350);
+    f.set_level_and_skills(f.hero, 7, [4, 1, 1, 1, 1]);
+    super::hero_harness::consume_edda(&mut f.world, f.hero, AbilityId::NETHER_BLAST);
+    let foe_pos = f.world.pos(f.foe).expect("foe pos");
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(0), Target::Pos(foe_pos))
+    );
+    f.step(1);
+    let blast = f.world.pugna.blasts.last().expect("a pending Nether Blast");
+    assert_eq!(blast.damage, 357);
+}
+
+/// Eldwurm's Edda's fifth rank reaches Nether Ward's zap: `110` at rank four, `120` at Edda's.
+#[test]
+fn nether_ward_reads_eldwurms_edda_fifth_rank_base_damage() {
+    let mut f = HeroTestFixture::new(HeroId::PUGNA, 350);
+    f.set_level_and_skills(f.hero, 7, [1, 1, 4, 1, 1]);
+    super::hero_harness::consume_edda(&mut f.world, f.hero, AbilityId::NETHER_WARD);
+    let spot = f.mid + Vec2::from_ints(150, 0);
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(2), Target::Pos(spot))
+    );
+    f.step(1);
+    let ward = f.world.pugna.wards.last().expect("a Nether Ward");
+    assert_eq!(ward.base_damage, 120);
+}

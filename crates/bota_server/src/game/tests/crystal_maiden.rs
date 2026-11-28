@@ -615,3 +615,16 @@ fn drafted_scepter_freezing_field_requires_learned_frostbite() {
         );
     }
 }
+
+/// Eldwurm's Edda lifts Crystal Nova to a fifth rank, the zero-based rank `4` its guard admits:
+/// the nova still goes out at that rank.
+#[test]
+fn crystal_nova_casts_at_eldwurms_edda_rank() {
+    let mut f = cm_arena(500);
+    set_cm_skills(&mut f, 15, 4, 0, 0, 0);
+    super::hero_harness::consume_edda(&mut f.world, f.hero, AbilityId::CRYSTAL_NOVA);
+    let foe_pos = f.world.pos(f.foe).expect("foe pos");
+    f.cast(0, 0, Target::Pos(foe_pos));
+    f.step(12);
+    assert!(f.has_modifier(f.foe, |m| m.kind.effect_id() == EffectId::CRYSTAL_NOVA));
+}

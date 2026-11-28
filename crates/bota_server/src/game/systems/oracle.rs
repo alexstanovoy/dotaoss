@@ -991,6 +991,22 @@ impl World {
                     self.apply_diviners_card(hero, CARD_THE_TOWER, left);
                 }
             }
+            self.restore_stripped_diviners_card(hero, pos);
+        }
+    }
+
+    /// Death strips the drawn card's buff while the deck keeps the draw and its clock: the card
+    /// goes back on for the time it still has. The Tower's barrier, broken and waiting on its
+    /// restore timer, stays off until that timer brings it back.
+    fn restore_stripped_diviners_card(&mut self, hero: Entity, pos: usize) {
+        let deck = self.oracle.decks[pos];
+        let restoring_tower = deck.current_card == CARD_THE_TOWER && deck.tower_cd_ticks > 0;
+        let held = self.modifiers.get(hero).is_some_and(|on| {
+            on.active()
+                .any(|h| is_diviners_deck_effect(h.kind.effect_id()))
+        });
+        if !held && !restoring_tower {
+            self.apply_diviners_card(hero, deck.current_card, deck.ticks_left);
         }
     }
 

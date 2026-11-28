@@ -806,3 +806,41 @@ fn reapers_scythe_during_borrowed_time_banks_promise_healing_and_keeps_aeon_read
     assert!(!super::support::slot_of(&fx.world, ally, 0).unwrap().touched);
     assert_eq!(fx.hp(ally), Fixed::from_int(300));
 }
+
+/// Death strips the drawn card's buff but the deck keeps its draw: on respawn the card is back
+/// on Oracle for the time it still has, not missing until the next rotation.
+#[test]
+fn diviners_deck_card_returns_when_oracle_respawns() {
+    use crate::game::systems::{CARD_DEATH, deck_card_effect};
+    let mut fx = oracle_with_card(CARD_DEATH);
+    let card = deck_card_effect(CARD_DEATH);
+    assert!(fx.has_effect(fx.hero, card));
+    let left = fx.world.oracle.decks[0].ticks_left;
+    assert!(left > 300, "plenty of the card's time is left");
+
+    fx.world.seats[0].gold = 10_000;
+    fx.world.kill_by_hp_removal(fx.foe, fx.hero);
+    assert!(!fx.world.alive(fx.hero));
+    assert!(
+        !fx.has_effect(fx.hero, card),
+        "death strips the card's buff"
+    );
+    fx.order(0, Order::Buyback);
+    fx.step(2);
+    assert!(fx.world.alive(fx.hero), "Oracle bought back");
+    assert!(fx.has_effect(fx.hero, card), "the drawn card is on again");
+    let deck = fx.world.oracle.decks[0];
+    assert_eq!(deck.current_card, CARD_DEATH, "the draw is the same");
+    let held = fx
+        .world
+        .modifiers
+        .get(fx.hero)
+        .and_then(|on| on.active().find(|h| h.kind.effect_id() == card))
+        .and_then(|h| h.ticks_left)
+        .expect("a timed card");
+    assert!(
+        held.abs_diff(deck.ticks_left) <= 1,
+        "for the time the card still has: {held} vs {}",
+        deck.ticks_left
+    );
+}

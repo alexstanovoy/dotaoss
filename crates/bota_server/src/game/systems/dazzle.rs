@@ -228,6 +228,8 @@ impl World {
             flags: ModFlags::NONE,
         };
 
+        // The poison deals its damage on its one-second beats alone; the projectile strikes
+        // with nothing of its own.
         for victim in targets {
             self.spawn_spell_projectile(
                 caster,
@@ -235,7 +237,7 @@ impl World {
                 ab,
                 speed,
                 true,
-                dps,
+                0,
                 DamageKind::Physical,
                 0,
                 Some(mod_kind),

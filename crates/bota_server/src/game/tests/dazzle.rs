@@ -439,3 +439,43 @@ fn patch_742a_shadow_wave_talent_and_projection_shard_ranges() {
         2050
     );
 }
+
+/// Poison Touch's projectile carries no hit of its own: the poison's damage comes on its one
+/// second beats, so the target loses nothing on impact and its first damage a second later.
+#[test]
+fn poison_touch_impact_deals_no_instant_damage() {
+    let mut f = HeroTestFixture::new(HeroId::DAZZLE, 400);
+    f.set_level_and_skills(f.hero, 7, [4, 0, 0, 0, 1, 1, 1]);
+    for unit in [f.hero, f.foe] {
+        f.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+        );
+    }
+    let hp_before = f.hp(f.foe);
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(0), Target::Unit(wire_id(f.foe)))
+    );
+    let mut landed = false;
+    for _ in 0..60 {
+        f.step(1);
+        if f.has_effect(f.foe, EffectId::POISON_TOUCH) {
+            landed = true;
+            break;
+        }
+    }
+    assert!(landed, "the projectile lands");
+    f.step(2);
+    assert!(
+        f.hp(f.foe) >= hp_before,
+        "no damage on impact: {:?} -> {:?}",
+        hp_before,
+        f.hp(f.foe)
+    );
+    f.step(30);
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "the first beat lands a second later"
+    );
+}

@@ -401,6 +401,15 @@ impl World {
     }
 
     fn kez_attack_landed(&mut self, kez: Entity, target: Entity, amount: i32) {
+        // Falcon Rush's echo, Kazurai Katana's bleed and Shodo Sai's mark and crit are the
+        // hero's own, against enemy units: an illusion, a deny or a struck building sets off none.
+        let building = self
+            .kind
+            .get(target)
+            .is_some_and(|&kind| bota_core::kind_def(kind).structure);
+        if self.wears_illusion(kez) || !self.foes(kez, target) || building {
+            return;
+        }
         if self.has_kez_effect(kez, Ef::FALCON_RUSH) && self.discipline_holds(kez, Ab::FALCON_RUSH)
         {
             let level = usize::from(self.carried_level(kez, Ab::FALCON_RUSH).max(1) - 1);

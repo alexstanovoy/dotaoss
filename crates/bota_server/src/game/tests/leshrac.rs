@@ -529,3 +529,58 @@ fn nihilism_aura_does_not_dispel_buffs_through_bkb() {
         "Leshrac Nihilism aura must not dispel buffs on a Debuff-Immune enemy"
     );
 }
+
+/// Raises Pulse Nova's rank in place, the way a skill point does, without refilling pools.
+fn raise_pulse_nova(f: &mut HeroTestFixture, rank: u8) {
+    let slot = usize::from(slot_of(&f.world, f.hero, AbilityId::PULSE_NOVA));
+    f.world.abilities.get_mut(f.hero).expect("book").slots[slot].level = rank;
+    f.world.refresh_stats();
+}
+
+/// What one second of Pulse Nova pulses drain from Leshrac and deal to the foe, toggled on at
+/// rank one and raised to rank two while it stays on (`raise_while_on`), or toggled at rank two.
+fn pulse_nova_second(raise_while_on: bool) -> (Fixed, Fixed) {
+    let mut f = leshrac_arena(250);
+    set_leshrac_skills(&mut f, 6, 0, 0, 0, if raise_while_on { 1 } else { 2 });
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::PULSE_NOVA);
+    f.cast(0, r_slot, Target::None);
+    f.step(5);
+    if raise_while_on {
+        raise_pulse_nova(&mut f, 2);
+    }
+    let (mana, hp) = (f.world.mana.get(f.hero).expect("m").mana, f.hp(f.foe));
+    f.step(30);
+    (
+        mana - f.world.mana.get(f.hero).expect("m").mana,
+        hp - f.hp(f.foe),
+    )
+}
+
+/// Pulse Nova reads its rank on every pulse: one raised while it is on drains and strikes like
+/// one toggled on at the new rank.
+#[test]
+fn pulse_nova_raised_while_on_pulses_at_its_new_rank() {
+    assert_eq!(pulse_nova_second(true), pulse_nova_second(false));
+}
+
+/// The L15 damage resistance talent learned while Pulse Nova is on reaches it by the next
+/// pulse, as it would have at the toggle.
+#[test]
+fn pulse_nova_resistance_follows_a_talent_learned_while_on() {
+    let mut f = leshrac_arena(2000);
+    set_leshrac_skills(&mut f, 25, 0, 0, 0, 3);
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::PULSE_NOVA);
+    f.cast(0, r_slot, Target::None);
+    f.step(2);
+    let untalented = stats_of(&f.world, f.hero).damage_taken_bp;
+    grant_talent(&mut f.world, f.hero, 2);
+    f.step(31);
+    assert!(
+        stats_of(&f.world, f.hero).damage_taken_bp < untalented,
+        "the talent's extra resistance applies while Pulse Nova stays on"
+    );
+}

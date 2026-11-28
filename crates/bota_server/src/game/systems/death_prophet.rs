@@ -33,7 +33,7 @@ impl World {
         target: Target,
     ) -> Option<CooldownAdjust> {
         let ab = Ab::CRYPT_SWARM;
-        if lvl >= r::CRYPT_SWARM_MANA.len() {
+        if lvl > r::CRYPT_SWARM_MANA.len() {
             return None;
         }
         let (from, spot, side) = self.validate_point_cast(c, ab, target, None)?;

@@ -97,13 +97,14 @@ impl World {
         let ms_slow = self.lv_int(caster, &LICH_FROST_NOVA_V.slow_movement_speed, lvl);
         let as_slow = self.lv_int(caster, &LICH_FROST_NOVA_V.slow_attack_speed_primary, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let slow_mod = ModifierKind::StatMod {
+        // Every unit the blast bursts on is slowed; only the primary target's attacks are.
+        let slow_mod = |attack_speed: i32| ModifierKind::StatMod {
             effect: EffectId::LICH_FROSTNOVA_SLOW,
             dispel: Dispel::Basic,
             stackable: false,
             delta: StatDelta {
                 move_speed_pct: ms_slow.clamp(-100, 100) as i16,
-                attack_speed: as_slow.clamp(-1000, 1000) as i16,
+                attack_speed: attack_speed.clamp(-1000, 1000) as i16,
                 ..StatDelta::ZERO
             },
             flags: ModFlags::NONE,
@@ -132,7 +133,8 @@ impl World {
                 DamageKind::Magical,
                 amp,
             );
-            self.apply_ability_mod(v, slow_mod, Some(caster), AbilityId::FROST_BLAST, Some(dur));
+            let slow = slow_mod(if v == primary { as_slow } else { 0 });
+            self.apply_ability_mod(v, slow, Some(caster), AbilityId::FROST_BLAST, Some(dur));
         }
         true
     }

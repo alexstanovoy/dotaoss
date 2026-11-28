@@ -223,13 +223,7 @@ impl World {
 
     /// Q — Nether Blast (`pugna_nether_blast`): schedules a delayed AoE Magical explosion
     /// that deals `structure_damage_mod`% damage to enemy structures and full damage to units.
-    pub(crate) fn cast_nether_blast(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let idx = level.min(3);
+    pub(crate) fn cast_nether_blast(&mut self, caster: Entity, idx: usize, target: Target) -> bool {
         let Some((_from, center, side)) =
             self.validate_point_cast(caster, AbilityId::NETHER_BLAST, target, None)
         else {
@@ -312,8 +306,7 @@ impl World {
     /// W — Decrepify (`pugna_decrepify`): banishes an ally (or allied Nether Ward) or enemy
     /// into Ethereal form (attack immune + disarmed). Allies gain heal amp (and MS with L15R);
     /// enemies are slowed and take bonus Magical damage (`bonus_spell_damage_pct`).
-    pub(crate) fn cast_decrepify(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let idx = level.min(3);
+    pub(crate) fn cast_decrepify(&mut self, caster: Entity, idx: usize, target: Target) -> bool {
         let Some(uc) = self.validate_unit_cast(caster, AbilityId::DECREPIFY, target, None, false)
         else {
             return false;
@@ -361,13 +354,7 @@ impl World {
 
     /// E — Nether Ward (`pugna_nether_ward`): places an immobile hit-count ward that zaps
     /// enemy casters for Magical damage scaled by mana spent.
-    pub(crate) fn cast_nether_ward(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> bool {
-        let idx = level.min(3);
+    pub(crate) fn cast_nether_ward(&mut self, caster: Entity, idx: usize, target: Target) -> bool {
         let Some((_from, spot, side)) =
             self.validate_point_cast(caster, AbilityId::NETHER_WARD, target, None)
         else {

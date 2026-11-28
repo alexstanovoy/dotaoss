@@ -543,3 +543,38 @@ fn shard_ice_spire_and_chain_frost_bounces_unlimited_and_on_death_talents() {
         "Spell Block must absorb primary Chain Frost impact"
     );
 }
+
+/// Frost Blast slows every unit it bursts on by `slow_movement_speed`, but its attack slow is
+/// `slow_attack_speed_primary`: the primary target's alone.
+#[test]
+fn frost_blast_attack_slow_hits_only_the_primary_target() {
+    let mut f = lich_arena(400);
+    set_lich_skills(&mut f, 15, 4, 0, 0, 0);
+    let foe_pos = f.pos(f.foe);
+    let near_creep = spawn_creep(&mut f.world, Team::Dire, foe_pos + Vec2::from_ints(0, 100));
+    f.world.refresh_stats();
+    let (foe_as, creep_as, creep_ms) = (
+        stats_of(&f.world, f.foe).attack_speed,
+        stats_of(&f.world, near_creep).attack_speed,
+        stats_of(&f.world, near_creep).move_speed,
+    );
+
+    f.cast(0, 0, Target::Unit(wire_id(f.foe)));
+    f.step(12);
+
+    assert!(f.has_effect(near_creep, EffectId::LICH_FROSTNOVA_SLOW));
+    assert!(
+        stats_of(&f.world, near_creep).move_speed < creep_ms,
+        "the burst slows the creep's movement"
+    );
+    assert_eq!(
+        stats_of(&f.world, near_creep).attack_speed,
+        creep_as,
+        "a secondary target keeps its attack speed"
+    );
+    assert_eq!(
+        stats_of(&f.world, f.foe).attack_speed,
+        foe_as - Fixed::from_int(60),
+        "the primary target loses rank four's 60 attack speed"
+    );
+}

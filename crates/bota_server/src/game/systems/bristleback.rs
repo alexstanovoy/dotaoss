@@ -391,7 +391,10 @@ impl World {
         }
         let idx = usize::from(lvl - 1);
         let dmg_per_stack = self.lv_int(caster, &WARPATH_V.damage_per_stack, idx) as i16;
-        let ms_per_stack = self.lv_int(caster, &WARPATH_V.move_speed_per_stack, idx) as i16;
+        // `move_speed_per_stack` is `2 / 2.5 / 3`: held in basis points (the value's thousandths
+        // over ten) so rank two's half percent survives.
+        let ms_bp_per_stack = (self.lv(caster, &WARPATH_V.move_speed_per_stack, idx).0 / 10)
+            .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         let max_stacks = self
             .lv_int(caster, &WARPATH_V.max_stacks, idx)
             .clamp(1, 255) as u16;
@@ -406,7 +409,7 @@ impl World {
             max_stacks,
             StatDelta {
                 damage: dmg_per_stack,
-                move_speed_pct: ms_per_stack,
+                move_speed_bp: ms_bp_per_stack,
                 ..StatDelta::ZERO
             },
             Some(duration),
