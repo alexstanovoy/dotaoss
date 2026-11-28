@@ -356,6 +356,10 @@ pub enum HitEffect {
     PendulumRepayment,
     /// The partner's share of one paid Fling hit.
     FlingShare,
+    /// Finishes a target below the health threshold after the ordinary hit resolves.
+    ExecuteBelowHealth {
+        percent: i32,
+    },
     /// Unscaled attack damage against a structure, rounded after mitigation.
     CreepBuildingAttack {
         class_pct: i32,
@@ -573,6 +577,10 @@ impl StateHash for HitEffect {
             HitEffect::PromiseSettlement => fnv.u8(0xB2),
             HitEffect::FlingShare => fnv.u8(0xB3),
             HitEffect::PendulumRepayment => fnv.u8(0xB4),
+            HitEffect::ExecuteBelowHealth { percent } => {
+                fnv.u8(0xB5);
+                percent.state_hash(fnv);
+            }
             HitEffect::CreepBuildingAttack { class_pct } => {
                 fnv.u8(0xF0);
                 class_pct.state_hash(fnv);

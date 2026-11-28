@@ -453,7 +453,7 @@ fn powershot_execute_kills_without_a_giant_blow_for_dispersion_to_return() {
         .expect("Dispersion slot")
         .level = 4;
     f.world.refresh_stats();
-    f.world.health.get_mut(spectre).expect("health").hp = Fixed::from_int(380);
+    f.world.health.get_mut(spectre).expect("health").hp = Fixed::from_int(300);
     let wr_hp = f.hp(f.hero);
     let at = f.pos(spectre);
     let w = slot_of(&f.world, f.hero, AbilityId::POWERSHOT);
@@ -461,9 +461,69 @@ fn powershot_execute_kills_without_a_giant_blow_for_dispersion_to_return() {
     f.step(45);
     assert!(!f.world.alive(spectre), "Powershot executes the low hero");
     assert!(
+        f.hp(f.hero) < wr_hp,
+        "Dispersion returns the arrow's damage"
+    );
+    assert!(
         f.hp(f.hero) + Fixed::from_int(150) > wr_hp,
         "Dispersion must not return a share of an inflated execute blow ({} -> {})",
         wr_hp.to_int(),
         f.hp(f.hero).to_int()
+    );
+}
+
+#[test]
+fn powershot_kill_shot_respects_grave_and_battle_trance() {
+    for protection in [EffectId::SHALLOW_GRAVE, EffectId::BATTLE_TRANCE] {
+        let mut f = wr_arena(350);
+        set_wr_skills(&mut f, 25, 0, 4, 0, 0);
+        grant_talent(&mut f.world, f.hero, 7);
+        f.world.health.get_mut(f.foe).expect("health").hp = Fixed::from_int(130);
+        f.world.put_modifier(
+            f.foe,
+            Modifier::new(
+                ModifierKind::StatMod {
+                    effect: protection,
+                    dispel: Dispel::No,
+                    stackable: false,
+                    delta: StatDelta::ZERO,
+                    flags: ModFlags::NONE,
+                },
+                Some(f.foe),
+                None,
+                Some(180),
+            ),
+        );
+        let at = f.pos(f.foe);
+        let slot = slot_of(&f.world, f.hero, AbilityId::POWERSHOT);
+        f.cast(0, slot, Target::Pos(at));
+        f.step(45);
+        assert!(f.world.alive(f.foe), "Kill Shot respects {protection:?}");
+        assert!(
+            f.hp(f.foe) < Fixed::from_int(100),
+            "ordinary damage still lands"
+        );
+    }
+}
+
+#[test]
+fn powershot_kill_shot_reads_health_after_mana_shield() {
+    let mut f = wr_arena(3000);
+    set_wr_skills(&mut f, 25, 0, 1, 0, 0);
+    grant_talent(&mut f.world, f.hero, 7);
+    let medusa = f.spawn_seated(2, Team::Dire, HeroId::MEDUSA, (450, 0));
+    f.world.refresh_stats();
+    f.world.health.get_mut(medusa).expect("health").hp = Fixed::from_int(44);
+    let at = f.pos(medusa);
+    let slot = slot_of(&f.world, f.hero, AbilityId::POWERSHOT);
+    f.cast(0, slot, Target::Pos(at));
+    f.step(45);
+    assert!(
+        f.world.alive(medusa),
+        "the shield keeps Medusa above 16% health"
+    );
+    assert!(
+        f.hp(medusa) < Fixed::from_int(44),
+        "ordinary damage still lands"
     );
 }

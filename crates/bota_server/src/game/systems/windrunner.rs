@@ -11,7 +11,9 @@ use bota_proto::{
 
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{InstantAttackSpec, RemovalReason, TrackingPayload, TrackingProjectile, World};
+use crate::game::{
+    Hit, HitEffect, InstantAttackSpec, RemovalReason, TrackingPayload, TrackingProjectile, World,
+};
 use bota_core::heroes::windrunner::data::{
     WINDRUNNER_FOCUSFIRE_V, WINDRUNNER_GALE_FORCE_V, WINDRUNNER_POWERSHOT_V,
     WINDRUNNER_SHACKLESHOT_V, WINDRUNNER_TAILWIND_V, WINDRUNNER_WINDRUN_V,
@@ -787,14 +789,7 @@ impl World {
         }
         arrow.hits = arrow.hits.saturating_add(1);
         let damage = damage.max(0) as i32;
-        self.push_spell_hit(
-            Some(arrow.caster),
-            Ab::POWERSHOT,
-            target,
-            damage,
-            Dk::Magical,
-            arrow.amp_bp,
-        );
+        self.queue_powershot_hit(arrow, target, damage);
         if arrow.slow_ticks > 0 && arrow.slow_pct > 0 {
             self.apply_ability_stat_mod(
                 target,
@@ -813,31 +808,26 @@ impl World {
                 Some(arrow.slow_ticks),
             );
         }
-        self.execute_powershot_target(arrow, target, damage);
     }
 
-    fn execute_powershot_target(&mut self, arrow: &PowershotArrow, target: Entity, damage: i32) {
-        if arrow.execute_pct <= 0
-            || !self.is_non_illusion_hero(target)
-            || self.blocks_instant_effect(target, false)
+    fn queue_powershot_hit(&mut self, arrow: &PowershotArrow, target: Entity, damage: i32) {
+        let source = Some(arrow.caster);
+        let ability = Ab::POWERSHOT;
+        if arrow.execute_pct > 0
+            && self.is_non_illusion_hero(target)
+            && !self.blocks_instant_effect(target, false)
         {
-            return;
-        }
-        let (Some(health), Some(stats)) = (self.health.get(target), self.stats.get(target)) else {
-            return;
-        };
-        let nominal = i64::from(rules::NOMINAL_BP);
-        let amplified = (i64::from(damage) * i64::from(arrow.amp_bp) / nominal) as i32;
-        let post_resist =
-            (i64::from(amplified) * i64::from(rules::NOMINAL_BP - stats.magic_resist_bp) / nominal)
-                .max(0) as i32;
-        let remaining_hp = health.hp.to_int().saturating_sub(post_resist);
-        let threshold =
-            (i64::from(stats.max_hp.to_int()) * i64::from(arrow.execute_pct) / 100) as i32;
-        if remaining_hp <= threshold {
-            // An execute is a kill, not a blow: no shield soaks it and no
-            // Dispersion returns it.
-            self.kill_by_hp_removal(arrow.caster, target);
+            let inflictor = Some(Inflictor::Ability(ability));
+            let amp = (arrow.amp_bp + self.stolen_spell_amp_bp(source, ability))
+                .saturating_add(self.devour_spell_amp_bp(source, inflictor));
+            let effect = HitEffect::ExecuteBelowHealth {
+                percent: arrow.execute_pct,
+            };
+            self.hits.push_back(
+                Hit::spell(source, inflictor, target, damage, Dk::Magical, amp).with_effect(effect),
+            );
+        } else {
+            self.push_spell_hit(source, ability, target, damage, Dk::Magical, arrow.amp_bp);
         }
     }
 

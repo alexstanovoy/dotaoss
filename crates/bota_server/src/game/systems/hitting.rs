@@ -1565,6 +1565,18 @@ impl HitCx<'_> {
             lost -= Fixed::from_int(shared);
         }
         self.pay_health(landed, lost, applied, stolen);
+        if let HitEffect::ExecuteBelowHealth { percent } = blow.effect
+            && !spared
+            && !negated
+            && !landed.fatal
+            && i64::from((hp - lost).raw) * 100 <= i64::from(stat.max_hp.raw) * i64::from(percent)
+        {
+            self.health
+                .get_mut(landed.target)
+                .expect("target health")
+                .hp = Fixed::ZERO;
+            landed.fatal = true;
+        }
     }
 
     fn defer_health_loss(
@@ -3137,6 +3149,7 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         | HitEffect::PromiseSettlement
         | HitEffect::PendulumRepayment
         | HitEffect::FlingShare
+        | HitEffect::ExecuteBelowHealth { .. }
         | HitEffect::CreepBuildingAttack { .. }
         | HitEffect::Dismember
         | HitEffect::InkSwellHeal { .. }
