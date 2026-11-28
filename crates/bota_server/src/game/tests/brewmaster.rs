@@ -563,3 +563,71 @@ fn toggling_a_drafted_spell_does_not_brew_up() {
     fx.step(15);
     assert_eq!(fx.world.brawler_stance(fx.hero), Some((0, true)));
 }
+
+fn held_ticks(f: &HeroTestFixture, unit: Entity, effect: EffectId) -> u32 {
+    f.world
+        .modifiers
+        .get(unit)
+        .and_then(|held| held.active().find(|h| h.kind.effect_id() == effect))
+        .and_then(|h| h.ticks_left)
+        .expect("the effect is on")
+}
+
+fn hold_still(f: &mut HeroTestFixture, unit: Entity) {
+    for kind in [
+        bota_core::ModifierKind::Rooted,
+        bota_core::ModifierKind::Disarmed,
+    ] {
+        f.world.put_modifier(
+            unit,
+            crate::game::Modifier::new(kind, None, None, Some(600)),
+        );
+    }
+}
+
+/// The 6997 barrel rolls to its spot: an enemy on its path takes `barrel_impact_damage` (130
+/// Magical at rank four) and is doused; one only in the spill is doused but not struck.
+#[test]
+fn the_cinder_brew_barrel_strikes_enemies_on_its_path_and_douses_the_spill() {
+    let mut f = brewmaster(3000, 7, [0, 4, 0, 1, 0]);
+    let from = f.pos(f.hero);
+    let on_path = spawn_creep(&mut f.world, Team::Dire, from + Vec2::from_ints(300, 0));
+    let in_spill = spawn_creep(&mut f.world, Team::Dire, from + Vec2::from_ints(900, 300));
+    for unit in [f.hero, on_path, in_spill] {
+        hold_still(&mut f, unit);
+    }
+    let (path_hp, spill_hp) = (f.hp(on_path), f.hp(in_spill));
+    let aim = Target::Pos(from + Vec2::from_ints(900, 0));
+    assert!(cast_hero(&mut f, CINDER_BREW, aim));
+    f.step(45);
+    assert!(f.has_effect(on_path, EffectId::CINDER_BREW));
+    assert!(f.has_effect(in_spill, EffectId::CINDER_BREW));
+    let struck = path_hp - f.hp(on_path);
+    assert!(
+        (Fixed::from_int(125)..=Fixed::from_int(130)).contains(&struck),
+        "the barrel's 130 Magical: {struck:?}"
+    );
+    assert!(f.hp(in_spill) >= spill_hp, "the spill only douses");
+}
+
+/// Igniting a doused enemy extends the douse by `extra_duration` (3 s), and the burn lasts as
+/// long as the douse does.
+#[test]
+fn igniting_cinder_brew_extends_the_douse_by_its_extra_duration() {
+    let mut f = brewmaster(300, 7, [1, 4, 0, 1, 0]);
+    let at = Target::Pos(f.pos(f.foe));
+    assert!(cast_hero(&mut f, CINDER_BREW, at));
+    f.step(15);
+    let (douse_left, read_at) = (held_ticks(&f, f.foe, EffectId::CINDER_BREW), f.world.tick);
+    assert!(cast_hero(&mut f, THUNDER_CLAP, Target::None));
+    f.step(1);
+    assert!(f.has_effect(f.foe, EffectId::CINDER_BREW_IGNITE));
+    let passed = f.world.tick - read_at;
+    let extended = held_ticks(&f, f.foe, EffectId::CINDER_BREW);
+    assert_eq!(extended, douse_left - passed + 90);
+    let burn = held_ticks(&f, f.foe, EffectId::CINDER_BREW_IGNITE);
+    assert!(
+        burn.abs_diff(extended) <= 1,
+        "the burn ends with the douse: {burn} vs {extended}"
+    );
+}
