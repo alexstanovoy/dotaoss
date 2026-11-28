@@ -13,12 +13,13 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::io;
 use std::net::{IpAddr, Shutdown, TcpStream as StdTcpStream};
+use std::num::NonZeroU32;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc as std_mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bota_proto::{LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, MAX_PAYLOAD_LEN, PlayerId};
 use futures_util::future::{Either, select};
@@ -29,7 +30,8 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Handle;
-use tokio::sync::{Semaphore, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::AbortHandle;
 use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::error::CapacityError;
@@ -39,10 +41,12 @@ use tokio_tungstenite::tungstenite::protocol::{
 use tokio_tungstenite::tungstenite::{Bytes, Error as WsError, Message};
 
 use crate::net::{
-    ACCEPT_RETRY, Breach, FrameSink, FrameSource, FrameStream, NetEvent, ReadEnd,
+    ACCEPT_RETRY, Allowance, Breach, FrameSink, FrameSource, FrameStream, Group, NetEvent, ReadEnd,
     SEND_BUFFER_BYTES, Split,
 };
 
+/// How long a peer has to send its first byte (TLS ClientHello or HTTP upgrade request).
+const HANDSHAKE_FIRST_BYTE: Duration = Duration::from_secs(2);
 /// How long a peer has for its TLS handshake and WebSocket upgrade together.
 const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(10);
 /// Give the writer time to send the reason before disconnect handling can
@@ -53,6 +57,13 @@ const CLOSE_GRACE: Duration = Duration::from_secs(1);
 const IDLE_HANDOFF: Duration = Duration::from_millis(20);
 /// Handshakes do not consume the adoption slots used by the TCP listener.
 const MAX_HANDSHAKES: usize = 64;
+/// Concurrent pre-auth handshakes one IPv4 address or IPv6 /64 may hold.
+const MAX_HANDSHAKES_PER_SOURCE: usize = 4;
+/// Concurrent pre-auth handshakes one IPv6 /48 may hold.
+const MAX_HANDSHAKES_PER_IPV6_48: usize = 16;
+/// Control frames (`Ping`, `Pong`, raw `Frame`) a WebSocket peer may send per second
+/// before tripping [`Breach::Flood`]; comfortably above the 10 ms heartbeat floor.
+const MAX_CONTROL_FRAMES_PER_SEC: NonZeroU32 = NonZeroU32::new(128).expect("nonzero");
 
 /// Bound source tracking even when each upgrade comes from a different IP.
 const MAX_LOG_SOURCES: usize = 64;
@@ -165,10 +176,145 @@ impl WsListener {
     }
 }
 
+fn handshake_groups(ip: IpAddr) -> Vec<(Group, usize)> {
+    let mut groups = super::groups(ip);
+    for (index, (_, bound)) in groups.iter_mut().enumerate() {
+        *bound = if index == 0 {
+            MAX_HANDSHAKES_PER_SOURCE
+        } else {
+            MAX_HANDSHAKES_PER_IPV6_48
+        };
+    }
+    groups
+}
+
+struct ActiveHandshake {
+    id: u64,
+    source: Group,
+    groups: Vec<Group>,
+    abort: Option<AbortHandle>,
+}
+
+#[derive(Default)]
+struct HandshakeTable {
+    next_id: u64,
+    active: Vec<ActiveHandshake>,
+    by_group: HashMap<Group, usize>,
+}
+
+impl HandshakeTable {
+    fn reserve(&mut self, ip: IpAddr) -> Option<u64> {
+        let groups = handshake_groups(ip);
+        let source = groups[0].0;
+        if groups
+            .iter()
+            .any(|(group, bound)| self.by_group.get(group).is_some_and(|count| count >= bound))
+        {
+            return None;
+        }
+        if self.active.len() >= MAX_HANDSHAKES && !self.evict_for(source) {
+            return None;
+        }
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1);
+        let group_keys: Vec<_> = groups.into_iter().map(|(group, _)| group).collect();
+        for group in &group_keys {
+            *self.by_group.entry(*group).or_insert(0) += 1;
+        }
+        self.active.push(ActiveHandshake {
+            id,
+            source,
+            groups: group_keys,
+            abort: None,
+        });
+        Some(id)
+    }
+
+    fn evict_for(&mut self, newcomer: Group) -> bool {
+        let victim = self
+            .active
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, entry)| {
+                let count = self.by_group.get(&entry.source).copied().unwrap_or(0);
+                let other = entry.source != newcomer;
+                (count, other, std::cmp::Reverse(entry.id))
+            })
+            .map(|(index, entry)| (index, entry.source));
+        let Some((index, source)) = victim else {
+            return false;
+        };
+        if source == newcomer {
+            return false;
+        }
+        let evicted = self.active.swap_remove(index);
+        self.decrement(&evicted.groups);
+        if let Some(abort) = evicted.abort {
+            abort.abort();
+        }
+        true
+    }
+
+    fn decrement(&mut self, groups: &[Group]) {
+        for group in groups {
+            if let Some(count) = self.by_group.get_mut(group) {
+                *count -= 1;
+                if *count == 0 {
+                    self.by_group.remove(group);
+                }
+            }
+        }
+    }
+
+    fn release(&mut self, id: u64) {
+        if let Some(index) = self.active.iter().position(|entry| entry.id == id) {
+            let entry = self.active.swap_remove(index);
+            self.decrement(&entry.groups);
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+struct HandshakePool(Arc<Mutex<HandshakeTable>>);
+
+impl HandshakePool {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HandshakeTable> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn admit(&self, ip: IpAddr) -> Option<HandshakeGuard> {
+        let id = self.lock().reserve(ip)?;
+        Some(HandshakeGuard {
+            pool: self.clone(),
+            id,
+        })
+    }
+
+    fn attach_abort(&self, id: u64, abort: AbortHandle) {
+        if let Some(entry) = self.lock().active.iter_mut().find(|entry| entry.id == id) {
+            entry.abort = Some(abort);
+        }
+    }
+}
+
+struct HandshakeGuard {
+    pool: HandshakePool,
+    id: u64,
+}
+
+impl Drop for HandshakeGuard {
+    fn drop(&mut self) {
+        self.pool.lock().release(self.id);
+    }
+}
+
 /// Accepts every peer as it comes, so that the kernel's backlog never fills, and hands each whose
-/// handshake completes in time to the server thread. A peer is let go at once when
-/// the handshake pool or its source's share is full. A completed handshake takes a separate
-/// adoption reservation; stalled upgrades therefore cannot reserve the TCP listener's room.
+/// handshake completes in time to the server thread. A peer past its source's share is let go at
+/// once; when the global handshake pool is full, the oldest handshake from the busiest source is
+/// evicted to make room. A completed handshake takes a separate adoption reservation; stalled
+/// upgrades therefore cannot reserve the TCP listener's room.
 async fn accept_all(
     listener: TcpListener,
     tls: Option<TlsAcceptor>,
@@ -176,8 +322,7 @@ async fn accept_all(
     pending: super::pending::PendingAdmissions,
     #[cfg(test)] held_handshakes: Option<std_mpsc::Sender<()>>,
 ) {
-    let handshakes = Arc::new(Semaphore::new(MAX_HANDSHAKES));
-    let sources = super::Places::default();
+    let handshakes = HandshakePool::default();
     let server_gone = Arc::new(AtomicBool::new(false));
     let logs = Arc::new(Mutex::new(LogWindow::default()));
     let mut log_tick =
@@ -203,18 +348,16 @@ async fn accept_all(
                 continue;
             }
         };
-        let Some(source) = sources.take(peer.ip()) else {
+        let Some(guard) = handshakes.admit(peer.ip()) else {
             continue;
         };
-        let Ok(handshake) = Arc::clone(&handshakes).try_acquire_owned() else {
-            continue;
-        };
+        let handshake_id = guard.id;
         let (tls, events, server_gone) = (tls.clone(), events.clone(), Arc::clone(&server_gone));
         let pending = pending.clone();
         let logs = Arc::clone(&logs);
         #[cfg(test)]
         let held_handshakes = held_handshakes.clone();
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             let opened = open_timed(
                 tcp,
                 tls,
@@ -223,7 +366,7 @@ async fn accept_all(
                 held_handshakes,
             )
             .await;
-            drop((handshake, source));
+            drop(guard);
             if let Ok(stream) = opened
                 && let Some(admission) = pending.take(Some(peer.ip()))
                 && events
@@ -233,7 +376,16 @@ async fn accept_all(
                 server_gone.store(true, Ordering::Relaxed);
             }
         });
+        handshakes.attach_abort(handshake_id, task.abort_handle());
     }
+}
+
+async fn wait_first_byte(tcp: &TcpStream) -> io::Result<()> {
+    let mut byte = [0u8; 1];
+    if tcp.peek(&mut byte).await? == 0 {
+        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+    }
+    Ok(())
 }
 
 async fn open_timed(
@@ -247,9 +399,19 @@ async fn open_timed(
         let _ = started.send(());
         return open(tcp, tls, logs).await;
     }
-    tokio::time::timeout(HANDSHAKE_DEADLINE, open(tcp, tls, logs))
-        .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "WebSocket handshake deadline"))?
+    tokio::time::timeout(HANDSHAKE_DEADLINE, async {
+        tokio::time::timeout(HANDSHAKE_FIRST_BYTE, wait_first_byte(&tcp))
+            .await
+            .map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "WebSocket handshake first-byte deadline",
+                )
+            })??;
+        open(tcp, tls, logs).await
+    })
+    .await
+    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "WebSocket handshake deadline"))?
 }
 
 /// The TLS handshake when there is TLS, then the WebSocket upgrade.
@@ -564,6 +726,11 @@ async fn read_side<S>(
 ) where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    let mut control_allowance = Allowance::new(
+        MAX_CONTROL_FRAMES_PER_SEC,
+        Arc::new(AtomicU32::new(0)),
+        Instant::now(),
+    );
     loop {
         let read = match within(idle_timeout, stream.next()).await {
             None => {
@@ -575,7 +742,12 @@ async fn read_side<S>(
                 Err(ReadEnd::Gone)
             }
             Some(next) => match frame_of(next, &log) {
-                Ok(None) => continue,
+                Ok(None) => {
+                    if control_allowance.take(Instant::now()) {
+                        continue;
+                    }
+                    Err(ReadEnd::Breach(Breach::Flood))
+                }
                 Ok(Some(frame)) => Ok(frame),
                 Err(end) => Err(end),
             },
@@ -870,4 +1042,58 @@ fn a_websocket_writer_ends_after_the_socket_is_aborted_without_an_idle_timer() {
     });
     assert!(matches!(source.next_frame(), Err(ReadEnd::Gone)));
     drop(peer);
+}
+
+#[cfg(test)]
+#[test]
+fn excessive_websocket_ping_flood_trips_flood_breach() {
+    use tokio_tungstenite::tungstenite::client;
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+    let address = listener.local_addr().expect("address");
+    let (done_tx, done_rx) = std_mpsc::channel();
+    let peer = thread::spawn(move || {
+        let socket = StdTcpStream::connect(address).expect("socket");
+        let (mut ws, _) = client(format!("ws://{address}"), socket).expect("upgrade");
+        for _ in 0..512 {
+            if ws.send(Message::Ping(Bytes::new())).is_err() {
+                break;
+            }
+        }
+        // Keep the socket open until the server reports the Flood breach so automatic Pong
+        // writes do not fail with BrokenPipe before the ping burst is read.
+        let _ = done_rx.recv();
+        drop(ws);
+    });
+    let (socket, _) = listener.accept().expect("connected");
+    socket.set_nonblocking(true).expect("asynchronous socket");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()
+        .expect("runtime");
+    let (mut source, _sink, _socket) = runtime.block_on(async {
+        let tcp = TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
+        let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
+        WsStream {
+            ws,
+            socket,
+            runtime: Handle::current(),
+            logs: Arc::new(Mutex::new(LogWindow::default())),
+        }
+        .spawn_tasks(PlayerId(1), None)
+        .expect("transport tasks")
+    });
+    let result = thread::scope(|scope| {
+        let (tx, rx) = oneshot::channel();
+        let reader = scope.spawn(move || {
+            let _ = tx.send(source.next_frame());
+        });
+        let outcome = runtime.block_on(rx).expect("reader outcome");
+        reader.join().expect("reader finished");
+        outcome
+    });
+    let _ = done_tx.send(());
+    peer.join().expect("peer finished");
+    assert_eq!(result, Err(ReadEnd::Breach(Breach::Flood)));
 }

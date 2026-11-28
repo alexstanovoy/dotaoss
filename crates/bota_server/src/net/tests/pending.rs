@@ -127,7 +127,7 @@ fn stalled_websocket_handshakes_leave_tcp_adoption_capacity() {
         .start(&events)
         .expect("listeners start");
     let stalled: Vec<_> = (0..64)
-        .map(|n| connect_from(n / 16 + 1, ws_port, false))
+        .map(|n| connect_from(n / 4 + 1, ws_port, false))
         .collect();
     for _ in 0..64 {
         handshakes
@@ -137,4 +137,53 @@ fn stalled_websocket_handshakes_leave_tcp_adoption_capacity() {
     let client = connect_from(200, tcp_port, false);
     drop(take_pending(&incoming));
     drop((stalled, client));
+}
+
+#[test]
+fn idle_websocket_sockets_from_four_sources_cannot_block_an_honest_upgrade() {
+    let tcp = TcpListener::bind("127.0.0.1:0").expect("TCP listener");
+    let ws = TcpListener::bind("127.0.0.1:0").expect("WebSocket listener");
+    let ws_port = ws.local_addr().unwrap().port();
+    let (started, handshakes) = mpsc::channel();
+    let ws = crate::net::WsListener::new(ws, None).hold_handshakes(started);
+    let (events, incoming) = mpsc::channel();
+    Listeners::with_websocket(tcp, ws)
+        .start(&events)
+        .expect("listeners start");
+    let stalled: Vec<_> = (0..64)
+        .map(|n| connect_from(n / 16 + 1, ws_port, false))
+        .collect();
+    // Each of the 4 sources fills its per-source cap (4), occupying 16 slots in total.
+    for _ in 0..16 {
+        handshakes
+            .recv_timeout(WAIT)
+            .expect("per-source stalled upgrades entered the pool");
+    }
+    let honest = connect_from(5, ws_port, true);
+    drop(take_pending(&incoming));
+    drop((stalled, honest));
+}
+
+#[test]
+fn full_websocket_handshake_pool_evicts_busiest_source_for_newcomer() {
+    let tcp = TcpListener::bind("127.0.0.1:0").expect("TCP listener");
+    let ws = TcpListener::bind("127.0.0.1:0").expect("WebSocket listener");
+    let ws_port = ws.local_addr().unwrap().port();
+    let (started, handshakes) = mpsc::channel();
+    let ws = crate::net::WsListener::new(ws, None).hold_handshakes(started);
+    let (events, incoming) = mpsc::channel();
+    Listeners::with_websocket(tcp, ws)
+        .start(&events)
+        .expect("listeners start");
+    let stalled: Vec<_> = (0..64)
+        .map(|n| connect_from(n / 4 + 1, ws_port, false))
+        .collect();
+    for _ in 0..64 {
+        handshakes
+            .recv_timeout(WAIT)
+            .expect("all 64 handshake slots filled");
+    }
+    let honest = connect_from(200, ws_port, true);
+    drop(take_pending(&incoming));
+    drop((stalled, honest));
 }
