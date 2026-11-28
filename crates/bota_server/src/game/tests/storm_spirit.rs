@@ -251,11 +251,10 @@ fn ball_lightning_zips_invulnerably_drains_mana_and_damages_enemies() {
 }
 
 #[test]
-fn storm_starts_no_attack_mid_zip() {
+fn storm_can_attack_mid_zip() {
     let mut f = HeroTestFixture::new(HeroId::STORM_SPIRIT, 300);
     f.set_level_and_skills(f.hero, 18, [4, 4, 4, 3, 1]);
     f.world.fill_pools(f.hero);
-    // Facing down the zip, at the foe on its path, any swing has its front.
     let east = bota_core::facing_towards(f.pos(f.hero), f.pos(f.foe));
     f.world.transform.get_mut(f.hero).unwrap().facing = east;
     let dest = f.pos(f.hero) + Vec2::from_ints(1500, 0);
@@ -269,16 +268,17 @@ fn storm_starts_no_attack_mid_zip() {
             target: Target::Unit(wire_id(f.foe)),
         },
     );
+    let mut swung = false;
     while f.world.is_ball_lightning_active(f.hero) {
-        assert!(
-            !matches!(
-                f.world.action.get(f.hero).map(|action| action.state),
-                Some(crate::game::ActionState::Attack { .. })
-            ),
-            "Storm swung during the zip"
-        );
+        if matches!(
+            f.world.action.get(f.hero).map(|action| action.state),
+            Some(crate::game::ActionState::Attack { .. })
+        ) {
+            swung = true;
+        }
         f.step(1);
     }
+    assert!(swung, "Storm must still be able to start a swing mid-zip");
 }
 
 #[test]
