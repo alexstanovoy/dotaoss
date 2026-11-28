@@ -192,7 +192,7 @@ impl ReplayWriter {
                 return;
             }
         };
-        if self.stops_at_unpacked_cap(frame.len() as u64) {
+        if self.stops_at_cap(frame.len() as u64) {
             return;
         }
         let written = self
@@ -230,7 +230,7 @@ impl ReplayWriter {
             return;
         };
         let bytes = (head.len() + payload.len()) as u64;
-        if self.stops_at_unpacked_cap(bytes) {
+        if self.stops_at_cap(bytes) {
             return;
         }
         let written = self
@@ -246,18 +246,43 @@ impl ReplayWriter {
         self.after_write(written);
     }
 
-    /// Closes the stream whole before writing `next_bytes` if doing so would pass the unpacked
-    /// cap; whether the stream closed.
-    fn stops_at_unpacked_cap(&mut self, next_bytes: u64) -> bool {
+    /// Closes the stream whole before writing `next_bytes` if doing so could pass the unpacked
+    /// cap or the file's; whether the stream closed.
+    fn stops_at_cap(&mut self, next_bytes: u64) -> bool {
         let max = self.max_unpacked_bytes;
-        if self.unpacked.saturating_add(next_bytes) <= max {
+        if self.unpacked.saturating_add(next_bytes) > max {
+            eprintln!(
+                "bota_server: the replay is closed here, at its unpacked size cap of {max} bytes"
+            );
+            self.close_at_cap();
+            return true;
+        }
+        if self.fits_in_file(next_bytes) {
             return false;
         }
-        eprintln!(
-            "bota_server: the replay is closed here, at its unpacked size cap of {max} bytes"
-        );
+        let max = self.max_bytes;
+        eprintln!("bota_server: the replay is closed here, at its size cap of {max} bytes");
         self.close_at_cap();
         true
+    }
+
+    /// Whether `next_bytes` more of the stream, however little they compress, still leave room
+    /// in the file to close the stream after them. The encoder holds at most a block in and a
+    /// block out that are not in the file yet, [`CLOSE_MARGIN`] together; near the cap it is
+    /// flushed, so the bytes in the file are all there is.
+    fn fits_in_file(&mut self, next_bytes: u64) -> bool {
+        let max = self.max_bytes;
+        let margin = CLOSE_MARGIN.min(max / 4);
+        let bound = usize::try_from(next_bytes).map_or(u64::MAX, |bytes| {
+            zstd::zstd_safe::compress_bound(bytes) as u64
+        });
+        let needed = bound.saturating_add(margin);
+        let held = || self.written.load(Ordering::Relaxed);
+        if held().saturating_add(margin).saturating_add(needed) <= max {
+            return true;
+        }
+        let flushed = self.out.as_mut().is_some_and(|out| out.flush().is_ok());
+        flushed && held().saturating_add(needed) <= max
     }
 
     /// Stops recording when a write failed (the stream cannot be closed then) and closes the
@@ -413,6 +438,81 @@ mod tests {
         let trailer =
             bota_replay::trailer::frame(&longest).expect("the longest file a trailer takes");
         assert!(trailer.len() as u64 <= super::TRAILER_RESERVE);
+    }
+
+    /// A full-map view of about 2.7 MiB that a compressor cannot shrink: every unit carries
+    /// the most effects a unit may, their fields drawn from a fixed xorshift sequence.
+    fn incompressible_view() -> bota_proto::WorldView {
+        use bota_proto::limits::{MAX_EFFECTS_PER_UNIT, MAX_VIEW_UNITS};
+        let (world, _) = crate::game::tests::support::match_hero();
+        let mut view = world.view_full();
+        let template = view.units[0].clone();
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut draw = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 32) as u32 | 0x1000_0000
+        };
+        view.units = (0..MAX_VIEW_UNITS as u32 / 6)
+            .map(|idx| {
+                let mut unit = template.clone();
+                unit.id = bota_proto::EntityId { idx, generation: 1 };
+                unit.effects = (0..MAX_EFFECTS_PER_UNIT)
+                    .map(|_| bota_proto::EffectView {
+                        id: bota_proto::EffectId::SHADOWRAZE,
+                        ticks_left: Some(draw()),
+                        stacks: Some(draw()),
+                        caster: Some(bota_proto::EntityId {
+                            idx: draw(),
+                            generation: draw(),
+                        }),
+                        inflictor: None,
+                        ticks_total: Some(draw()),
+                    })
+                    .collect();
+                unit
+            })
+            .collect();
+        view
+    }
+
+    /// Frames of almost a payload's size each still leave the file within what a player reads:
+    /// the cap is checked before a frame is written, not after.
+    #[test]
+    fn a_default_replay_of_large_incompressible_frames_stays_within_what_a_player_reads() {
+        use bota_proto::ServerMsg;
+        let path =
+            std::env::temp_dir().join(format!("bota-compressed-cap-{}.brp", std::process::id()));
+        let mut writer = super::ReplayWriter::create(&path, None).expect("writer");
+        let mut view = incompressible_view();
+        for tick in 0..400 {
+            if writer.truncated {
+                break;
+            }
+            view.tick = tick;
+            let frame =
+                encode_frame_to_vec(&ServerMsg::Snapshot { view: view.clone() }).expect("a frame");
+            assert!((2 << 20..4 << 20).contains(&frame.len()), "{}", frame.len());
+            writer.record_snapshot(&view, &frame);
+        }
+        assert!(writer.finish(), "the size cap closed the replay");
+        let size = std::fs::metadata(&path).expect("the replay").len();
+        let mut player = bota_client_core::ReplayPlayer::load(&path).expect("a player");
+        for _ in 0..100_000 {
+            if player.finished() || player.error().is_some() {
+                break;
+            }
+            let _ = player.poll(1_000.0);
+        }
+        let read = (player.finished(), player.error().map(ToString::to_string));
+        std::fs::remove_file(&path).expect("remove fixture");
+        assert!(
+            size <= super::DEFAULT_REPLAY_MAX_BYTES,
+            "{size} bytes, past {}",
+            super::DEFAULT_REPLAY_MAX_BYTES
+        );
+        assert_eq!(read, (true, None), "a player reads the whole replay");
     }
 
     /// A writer given no size cap still keeps the replay within what every player reads.
