@@ -318,7 +318,8 @@ impl World {
         let end_r = self.lv_int(caster, &RINGMASTER_TAME_THE_BEASTS_V.end_width, lvl);
         let radius = (i64::from(start_r) - i64::from(start_r - end_r) * ratio / 1000) as i32;
         let dmg_min = self.lv_int(caster, &RINGMASTER_TAME_THE_BEASTS_V.damage_min, lvl);
-        let damage = whip_damage(dmg_min, ratio);
+        let dmg_max = self.lv_int(caster, &RINGMASTER_TAME_THE_BEASTS_V.damage_max, lvl);
+        let damage = whip_damage(dmg_min, dmg_max, ratio);
         let fear_min =
             self.lv_ticks(caster, &RINGMASTER_TAME_THE_BEASTS_V.fear_duration_min, lvl) as i64;
         let fear_max =
@@ -899,9 +900,9 @@ impl World {
     }
 
     fn pick_random_souvenir(&mut self, unit: Entity) -> AbilityId {
-        let mut stream =
-            self.rng
-                .for_unit(Purpose::ItemProc, wire_id(unit), (self.tick & 0xff) as u8);
+        let mut stream = self
+            .rng
+            .for_unit_at_tick(Purpose::Souvenir, wire_id(unit), self.tick);
         let idx = stream.below(SOUVENIR_POOL.len() as u32) as usize;
         SOUVENIR_POOL[idx]
     }
@@ -1780,14 +1781,20 @@ impl World {
     }
 }
 
+/// The data's `max_multiplier`, which [`whip_damage`]'s table encodes.
+pub(crate) const WHIP_MAX_MULTIPLIER: i64 = 4;
+
+/// Tame the Beasts damage after `ratio` (per mille) of the channel: the
+/// minimum grown by `max_multiplier^t`, capped at the maximum.
 // 4^t = 2^(2t). Interpolate an integer table at eighths of the channel.
-fn whip_damage(minimum: i32, ratio: i64) -> i32 {
+pub(crate) fn whip_damage(minimum: i32, maximum: i32, ratio: i64) -> i32 {
     const SCALE: [i64; 9] = [1000, 1189, 1414, 1682, 2000, 2378, 2828, 3364, 4000];
+    const _: () = assert!(SCALE[8] == WHIP_MAX_MULTIPLIER * SCALE[0]);
     let at = ratio.clamp(0, 1000) * 8;
     let index = (at / 1000).min(7) as usize;
     let factor =
         SCALE[index] + (SCALE[index + 1] - SCALE[index]) * (at - index as i64 * 1000) / 1000;
-    (i64::from(minimum) * factor / 1000) as i32
+    ((i64::from(minimum) * factor / 1000) as i32).min(maximum.max(minimum))
 }
 
 fn mirror_phase(held: &crate::game::Modifier) -> bool {

@@ -274,7 +274,11 @@ impl World {
     ) -> bool {
         let aim = match target {
             Target::Pos(p) => Some(p),
-            Target::Unit(id) => self.of_wire(id).and_then(|u| self.pos(u)),
+            // A unit aim is only as good as the caster's sight of it.
+            Target::Unit(id) => self
+                .of_wire(id)
+                .filter(|&u| self.alive(u) && self.can_see_of(caster, u))
+                .and_then(|u| self.pos(u)),
             Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
         };
         let Some((origin, aim)) = self

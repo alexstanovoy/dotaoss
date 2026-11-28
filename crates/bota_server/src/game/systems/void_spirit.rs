@@ -409,7 +409,11 @@ impl World {
         }
         let aim = match target {
             Target::Pos(p) => clamp_to_map(p),
-            Target::Unit(id) => self.of_wire(id).and_then(|u| self.pos(u))?,
+            // A unit aim is only as good as the caster's sight of it.
+            Target::Unit(id) => self
+                .of_wire(id)
+                .filter(|&u| self.alive(u) && self.can_see_of(caster, u))
+                .and_then(|u| self.pos(u))?,
             Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return None,
         };
         let start = self.pos(caster)?;

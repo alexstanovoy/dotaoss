@@ -824,14 +824,17 @@ impl World {
                     Ab::ONSLAUGHT,
                     Some(o.stun_ticks),
                 );
-                self.push_unit_away(
-                    o.caster,
-                    enemy,
-                    Ab::ONSLAUGHT,
-                    next,
-                    o.knockback_dist,
-                    o.knockback_ticks,
-                );
+                // Onslaught does not pierce debuff immunity: no knockback through it.
+                if !self.blocks_instant_effect(enemy, false) {
+                    self.push_unit_away(
+                        o.caster,
+                        enemy,
+                        Ab::ONSLAUGHT,
+                        next,
+                        o.knockback_dist,
+                        o.knockback_ticks,
+                    );
+                }
             }
         }
     }

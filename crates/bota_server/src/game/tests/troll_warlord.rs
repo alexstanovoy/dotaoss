@@ -519,3 +519,42 @@ fn allied_battle_trance_survives_enemy_dispel() {
     );
     assert!(f.has_effect(ally, EffectId::BATTLE_TRANCE_ALLY));
 }
+
+#[test]
+fn fervor_stacks_on_attacks_that_land_on_a_building() {
+    let mut fx = troll_fixture(1500);
+    fx.set_level_and_skills(fx.hero, 18, [1, 0, 0, 4, 0, 0]);
+    let tower = fx.world.spawn_unit(
+        &bota_core::TOWERS[0],
+        Team::Dire,
+        fx.mid + bota_proto::Vec2::from_ints(150, 0),
+    );
+    fx.world.refresh_stats();
+    for _ in 0..3 {
+        fx.world
+            .perform_instant_attack(crate::game::InstantAttackSpec {
+                can_miss: false,
+                ..crate::game::InstantAttackSpec::with_procs(fx.hero, tower)
+            });
+        fx.step(1);
+    }
+    let stacks = fx
+        .world
+        .modifiers
+        .get(fx.hero)
+        .and_then(|m| {
+            m.active().find_map(|h| match h.kind {
+                bota_core::ModifierKind::Stacks {
+                    effect: EffectId::FERVOR_STACKS,
+                    stacks,
+                    ..
+                } => Some(stacks),
+                _ => None,
+            })
+        })
+        .unwrap_or(0);
+    assert_eq!(
+        stacks, 3,
+        "each attack landing on a tower adds a Fervor stack"
+    );
+}

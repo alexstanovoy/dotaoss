@@ -605,3 +605,37 @@ fn gods_rebuke_pushes_without_stunning() {
     assert_ne!(f.pos(f.foe), at);
     assert!(!f.world.held(f.foe));
 }
+
+#[test]
+fn spear_of_mars_pins_a_hero_short_of_the_trees_it_impales_on() {
+    let mut f = mars_arena(250);
+    set_mars_skills(&mut f, 18, 4, 0, 0, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+    let foe_pos = f.pos(f.foe);
+    let tree = Vec2 {
+        x: foe_pos.x + Fixed::from_int(300),
+        y: foe_pos.y,
+    };
+    for dy in [-100, 0, 100] {
+        f.world.trees.plant(tree + Vec2::from_ints(0, dy), 6000);
+    }
+    f.world.lay_passability();
+    let q_slot = slot_of(&f.world, f.hero, AbilityId::MARS_SPEAR);
+    f.cast(0, q_slot, Target::Pos(tree));
+    f.step(30);
+    assert!(
+        f.has_effect(f.foe, EffectId::MARS_SPEAR_STUN),
+        "the hero is impaled on the trees"
+    );
+    let pinned = f.pos(f.foe);
+    assert_eq!(
+        f.world.resolve_landing_for(f.foe, pinned).at,
+        pinned,
+        "the impaled hero stands on clear ground, not inside the tree line"
+    );
+    assert!(pinned.x < tree.x, "the hero is pinned short of the trees");
+}

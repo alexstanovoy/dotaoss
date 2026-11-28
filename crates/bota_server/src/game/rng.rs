@@ -73,6 +73,15 @@ pub enum Purpose {
     GreaterHorn = 29,
     /// Shodo Sai marks an attacked unit.
     ShodoSai = 30,
+    /// Whether Muerta's Gunslinger fires a second shot, drawn from the stream
+    /// of the attacker at the tick of the attack.
+    Gunslinger = 31,
+    /// Which souvenir a Ringmaster souvenir charge rolls, drawn from the stream
+    /// of the earner at the tick of the grant.
+    Souvenir = 32,
+    /// Whether Essence Flux restores mana, drawn from the stream of the caster
+    /// at the tick of the cast.
+    EssenceFlux = 33,
 }
 
 /// The purposes with a stream of the match as a whole, whose draws the

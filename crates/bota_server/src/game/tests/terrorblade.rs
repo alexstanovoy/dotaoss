@@ -76,9 +76,10 @@ fn terrorblade_l1_stats_and_dark_unity_innate_distance_and_break() {
         "Distant illusion must lose Dark Unity aura"
     );
     let dmg_far = stats_of(&fx.world, ill).damage;
-    assert!(
-        dmg_near > dmg_far,
-        "Dark Unity must boost nearby illusion damage ({dmg_near} > {dmg_far})"
+    assert_eq!(
+        dmg_near,
+        dmg_far * 160 / 100,
+        "Dark Unity's +60% applies to a nearby illusion's damage exactly once"
     );
 
     // A source Break disables a Dark Unity modifier that is still present.
@@ -762,4 +763,80 @@ fn sunder_refuses_debuff_immune_ally_before_windup() {
     );
     assert_eq!(f.world.mana.get(f.hero).unwrap().mana, mana);
     assert_eq!(f.world.ability_state(f.hero, slot).unwrap().cooldown, 0);
+}
+
+#[test]
+fn dark_unity_renews_a_held_aura_without_rederiving_the_illusion() {
+    let mut fx = tb_fixture(500);
+    fx.set_level_and_skills(fx.hero, 7, [0, 4, 0, 0, 0, 0, 1]);
+    fx.cast(0, CONJURE_IMAGE, Target::None);
+    fx.step(8);
+    let ill = owned_illusions(&fx)[0];
+    let held = *fx
+        .world
+        .modifiers
+        .get(ill)
+        .expect("illusion modifiers")
+        .active()
+        .find(|held| held.kind.effect_id() == EffectId::DARK_UNITY)
+        .expect("Dark Unity on the nearby illusion");
+    let full = held.ticks_left.expect("an aura's modifier lingers");
+    let damage = stats_of(&fx.world, ill).damage;
+    fx.world.flush_dirty_stats();
+
+    // Unchanged but for its timer: only the timer is renewed.
+    let fresh = held;
+    fx.world
+        .modifiers
+        .get_mut_untracked(ill)
+        .expect("illusion modifiers")
+        .0
+        .iter_mut()
+        .filter(|on| on.kind.effect_id() == EffectId::DARK_UNITY)
+        .for_each(|on| on.ticks_left = Some(1));
+    fx.world.renew_or_put_stat_modifier(ill, fresh);
+    assert!(
+        !fx.world.modifiers.stat_changed(ill.index()),
+        "renewing an unchanged aura must not mark the illusion's stats dirty"
+    );
+    let renewed: Vec<_> = fx
+        .world
+        .modifiers
+        .get(ill)
+        .unwrap()
+        .active()
+        .copied()
+        .collect();
+    let renewed: Vec<_> = renewed
+        .iter()
+        .filter(|on| on.kind.effect_id() == EffectId::DARK_UNITY)
+        .collect();
+    assert_eq!(renewed.len(), 1);
+    assert_eq!(renewed[0].ticks_left, Some(full));
+    assert_eq!(renewed[0].ticks_total, Some(full));
+
+    // A changed bonus is put on again and re-derived.
+    let ModifierKind::StatMod {
+        effect,
+        dispel,
+        stackable,
+        mut delta,
+        flags,
+    } = held.kind
+    else {
+        panic!("Dark Unity is a stat modifier");
+    };
+    delta.outgoing_damage_pct = 0;
+    let weaker = crate::game::Modifier {
+        kind: ModifierKind::StatMod {
+            effect,
+            dispel,
+            stackable,
+            delta,
+            flags,
+        },
+        ..held
+    };
+    fx.world.renew_or_put_stat_modifier(ill, weaker);
+    assert_eq!(stats_of(&fx.world, ill).damage * 160 / 100, damage);
 }

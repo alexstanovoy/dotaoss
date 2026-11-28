@@ -4762,13 +4762,6 @@ fn apply_wave_modifiers<'a>(
                     now.pack_hunter_reveal.add(side);
                 }
             }
-            EffectId::DARK_UNITY => {
-                if let ModifierKind::StatMod { delta, .. } = held.kind {
-                    now.damage = (i64::from(now.damage)
-                        * i64::from(100 + delta.outgoing_damage_pct)
-                        / 100) as i32;
-                }
-            }
             EffectId::PACK_HUNTER_MARKED => {
                 if let ModifierKind::PackHunterMark { side, .. } = held.kind {
                     now.pack_hunter_reveal.add(side);

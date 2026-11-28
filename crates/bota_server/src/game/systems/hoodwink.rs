@@ -195,6 +195,13 @@ fn quad_bezier(p0: Vec2, p1: Vec2, p2: Vec2, num: i64, den: i64) -> Vec2 {
 }
 
 impl World {
+    /// Mistwoods Wayfarer's redirect chance in percent. The data's
+    /// `hero_levelup` bonus already adds one percent a hero level.
+    pub(crate) fn mistwoods_redirect_chance(&self, victim: Entity) -> u32 {
+        self.lv_int(victim, &HOODWINK_MISTWOODS_WAYFARER_V.redirect_chance, 0)
+            .clamp(0, 100) as u32
+    }
+
     /// Innate — Mistwoods Wayfarer: deterministically redirects enemy attacks onto nearby trees
     /// when the defender owns `HOODWINK_MISTWOODS_WAYFARER` (not broken, not illusion).
     pub(crate) fn filter_mistwoods_wayfarer_hits(&mut self) {
@@ -227,10 +234,7 @@ impl World {
                 i += 1;
                 continue;
             };
-            let base_chance =
-                self.lv_int(victim, &HOODWINK_MISTWOODS_WAYFARER_V.redirect_chance, 0);
-            let hero_lvl = i32::from(self.level.get(victim).map_or(1, |l| l.0.max(1)));
-            let chance = (base_chance + hero_lvl).clamp(0, 100) as u32;
+            let chance = self.mistwoods_redirect_chance(victim);
             roll_idx += 1;
             let mut rng = self.rng.for_unit(
                 Purpose::Evasion,
@@ -622,7 +626,7 @@ impl World {
                     move_speed_pct: ms_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::PHASED.and(ModFlags::FREE_PATHING),
+                flags: ModFlags::PHASED.and(ModFlags::TREE_WALKING),
             },
             Some(caster),
             Ab::HOODWINK_SCURRY,

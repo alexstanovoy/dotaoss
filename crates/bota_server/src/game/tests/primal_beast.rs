@@ -502,3 +502,42 @@ fn uproar_counts_allied_enemy_and_reflected_hero_damage() {
         assert_eq!(stacks.unwrap_or(0), expected_stacks);
     }
 }
+
+#[test]
+fn onslaught_does_not_knock_back_a_debuff_immune_enemy() {
+    let mut f = pb_arena(450);
+    set_pb_skills(&mut f, 15, 4, 0, 0, 0);
+    f.set_level_and_skills(f.foe, 15, [0, 0, 0, 0]);
+    f.order(
+        1,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    f.world.put_modifier(
+        f.foe,
+        crate::game::Modifier::new(ModifierKind::SpellImmunity, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+    assert!(f.world.is_debuff_immune(f.foe));
+    let q = slot_of(&f.world, f.hero, AbilityId::ONSLAUGHT);
+    let rel = slot_of(&f.world, f.hero, AbilityId::ONSLAUGHT_RELEASE);
+    let foe_pos = f.pos(f.foe);
+    f.cast(
+        0,
+        q,
+        Target::Pos(Vec2 {
+            x: foe_pos.x + Fixed::from_int(500),
+            y: foe_pos.y,
+        }),
+    );
+    f.step(30);
+    f.cast(0, rel, Target::None);
+    f.step(15);
+    assert!(
+        f.pos(f.foe).within(foe_pos, Fixed::from_int(40)),
+        "Onslaught must not displace a BKB'd enemy ({:?} -> {:?})",
+        foe_pos,
+        f.pos(f.foe)
+    );
+}

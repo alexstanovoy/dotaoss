@@ -152,7 +152,7 @@ mod regen;
 mod reincarnation;
 pub(super) mod restoration;
 mod riki;
-mod ringmaster;
+pub(crate) mod ringmaster;
 mod rouse;
 mod rubick;
 mod rubick_curiosity;

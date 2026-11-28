@@ -359,3 +359,38 @@ fn linked_sub_abilities_not_point_learnable_and_starbreaker_blocks_walk() {
         "Non-Shard Starbreaker must block Order::Move walk stacking (moved {dx} units)"
     );
 }
+
+#[test]
+fn solar_guardian_day_survives_unrelated_despawns_and_ends_with_its_owners_teardown() {
+    let mut f = db_arena(2000);
+    set_db_skills(&mut f, 18, 0, 0, 0, 3);
+    f.step(2);
+    assert!(f.world.time_of_day().night, "pregame starts at night");
+    let foe_pos = f.pos(f.foe);
+    // Solar Guardian lands beside an allied hero.
+    f.spawn_seated(2, Team::Radiant, HeroId::SVEN, (2080, 0));
+    let r = slot_of(&f.world, f.hero, AbilityId::SOLAR_GUARDIAN);
+    f.cast(0, r, Target::Pos(foe_pos));
+    f.step(62);
+    assert!(
+        !f.world.time_of_day().night,
+        "Solar Guardian forces daytime"
+    );
+
+    // Neither a creep's despawn nor another unit's full teardown lifts the day.
+    let creep =
+        super::hero_harness::spawn_creep(&mut f.world, Team::Dire, Vec2::from_ints(900, 900));
+    assert!(f.world.despawn(creep));
+    f.world.teardown_dawnbreaker(f.foe, true);
+    f.step(1);
+    assert!(
+        !f.world.time_of_day().night,
+        "a despawn that is not Dawnbreaker's own must keep the forced day"
+    );
+
+    f.world.teardown_dawnbreaker(f.hero, true);
+    assert!(
+        f.world.time_of_day().night,
+        "Dawnbreaker's own reset ends the day it forced"
+    );
+}

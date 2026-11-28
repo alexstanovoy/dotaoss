@@ -1845,7 +1845,7 @@ impl World {
             self.clock().saturating_add(self.clock_shift.day),
             self.schedule(),
         );
-        if self.dawnbreaker.solar_day_until > self.tick {
+        if self.dawnbreaker.forces_day(self.tick) {
             tod.night = false;
         } else if !tod.night {
             tod.night = self.has_eclipse_night()

@@ -17,6 +17,7 @@ use bota_proto::{
 };
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::game::carriers::Carrier;
 use crate::game::{
     AbilityBook, AbilityState, Dispel, DispelPower, HitEffect, Landed, RemovalReason, World,
 };
@@ -744,15 +745,17 @@ impl World {
     }
 
     fn tick_inner_peace(&mut self) {
-        let units: Vec<_> = self
-            .entities
+        let carriers = self.snapshot_carrier(Carrier::Ability(Ab::INNER_PEACE), false);
+        let units: Vec<_> = carriers
             .iter()
+            .copied()
             .filter(|&unit| {
                 self.alive(unit)
                     && !self.wears_illusion(unit)
                     && self.carried_level(unit, Ab::INNER_PEACE) > 0
             })
             .collect();
+        self.recycle_entity_snapshot(carriers);
         self.templar_assassin
             .meditations
             .retain(|m| units.contains(&m.unit));
@@ -809,23 +812,27 @@ impl World {
             let max = self.lv(unit, regen, 0).0.max(0);
             (i64::from(max) * i64::from(elapsed) / (i64::from(ramp) * 100)) as i16
         };
-        self.apply_ability_mod(
-            unit,
-            Mk::StatMod {
-                effect: Ef::INNER_PEACE,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
-                    hp_regen_tenths: regen_tenths(&TEMPLAR_ASSASSIN_INNER_PEACE_V.max_hp_regen),
-                    mana_regen_tenths: regen_tenths(&TEMPLAR_ASSASSIN_INNER_PEACE_V.max_mana_regen),
-                    ..StatDelta::ZERO
-                },
-                flags: ModFlags::NONE,
+        let peace = Mk::StatMod {
+            effect: Ef::INNER_PEACE,
+            dispel: CoreDispel::No,
+            stackable: false,
+            delta: StatDelta {
+                hp_regen_tenths: regen_tenths(&TEMPLAR_ASSASSIN_INNER_PEACE_V.max_hp_regen),
+                mana_regen_tenths: regen_tenths(&TEMPLAR_ASSASSIN_INNER_PEACE_V.max_mana_regen),
+                ..StatDelta::ZERO
             },
-            Some(unit),
-            Ab::INNER_PEACE,
-            None,
-        );
+            flags: ModFlags::NONE,
+        };
+        // The regen is the same tick after tick once ramped: putting it on
+        // again would only re-derive the meditating unit.
+        let held = self.modifiers.get(unit).is_some_and(|on_it| {
+            on_it
+                .active()
+                .any(|h| h.kind == peace && h.source == Some(unit) && h.ticks_left.is_none())
+        });
+        if !held {
+            self.apply_ability_mod(unit, peace, Some(unit), Ab::INNER_PEACE, None);
+        }
     }
 
     pub(crate) fn reset_inner_peace(&mut self, unit: Entity) {
@@ -841,9 +848,11 @@ impl World {
     }
 
     fn clear_inner_peace(&mut self, unit: Entity) {
-        if self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == Ef::INNER_PEACE
-        }) > 0
+        // Removing marks the unit's stats changed even when nothing goes.
+        if self.has_effect(unit, Ef::INNER_PEACE)
+            && self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
+                h.kind.effect_id() == Ef::INNER_PEACE
+            }) > 0
         {
             self.ensure_stats(unit);
         }

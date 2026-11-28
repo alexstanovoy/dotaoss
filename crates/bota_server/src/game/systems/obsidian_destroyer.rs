@@ -467,9 +467,9 @@ impl World {
         if chance == 0 {
             return;
         }
-        let mut draw =
-            self.rng
-                .for_unit(Purpose::ItemProc, wire_id(caster), (self.tick & 0xff) as u8);
+        let mut draw = self
+            .rng
+            .for_unit_at_tick(Purpose::EssenceFlux, wire_id(caster), self.tick);
         if draw.below(100) >= chance {
             return;
         }

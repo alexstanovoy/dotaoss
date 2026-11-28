@@ -4,6 +4,7 @@
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, kind_def, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
 
+use crate::game::carriers::Carrier;
 use crate::game::{
     Entity, HitEffect, InstantAttackSpec, Modifier, Modifiers, RemovalReason, Table, World,
     has_debuff_immunity, wire_id,
@@ -580,9 +581,14 @@ impl World {
 
     /// Per-tick Silencer maintenance: pauses Arcane Curse timer while the target is Silenced.
     pub(crate) fn tick_silencer(&mut self) {
-        let paused: Vec<Entity> = self
-            .entities
+        // Only a unit wearing Arcane Curse can have its curse paused.
+        if !self.has_carriers(&[Carrier::Effect(EffectId::ARCANE_CURSE)]) {
+            return;
+        }
+        let cursed = self.snapshot_carrier(Carrier::Effect(EffectId::ARCANE_CURSE), false);
+        let paused: Vec<Entity> = cursed
             .iter()
+            .copied()
             .filter(|&e| {
                 self.alive(e)
                     && self.silenced(e)
@@ -592,6 +598,7 @@ impl World {
                         .is_some_and(|m| m.active().any(is_direct_curse))
             })
             .collect();
+        self.recycle_entity_snapshot(cursed);
         for e in paused {
             if let Some(mods) = self.modifiers.get_mut(e) {
                 for h in &mut mods.0 {

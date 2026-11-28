@@ -603,3 +603,17 @@ fn psi_blades_spill_hits_every_victim_alike_and_carries_meld_without_bash() {
         assert!(!f.has_effect(victim, Ef::STUNNED));
     }
 }
+
+#[test]
+fn ramped_inner_peace_does_not_rederive_a_meditating_templar_each_tick() {
+    let mut f = HeroTestFixture::new(HeroId::TEMPLAR_ASSASSIN, 2000);
+    f.step(80);
+    assert!(f.has_effect(f.hero, Ef::INNER_PEACE));
+    let ramped = f.world.stats.get(f.hero).copied().unwrap().hp_regen;
+    f.step(1);
+    assert!(
+        !f.world.stats_were_flushed(f.hero),
+        "a fully ramped Inner Peace changes no stat input"
+    );
+    assert_eq!(f.world.stats.get(f.hero).unwrap().hp_regen, ramped);
+}

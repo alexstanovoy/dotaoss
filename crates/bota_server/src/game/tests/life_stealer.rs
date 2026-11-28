@@ -514,3 +514,46 @@ fn feast_heals_at_half_strength_when_an_allied_creep_is_denied() {
         "gained {gained} HP, expected {expected} plus regeneration"
     );
 }
+
+#[test]
+fn open_wounds_starts_at_its_first_slow_step_through_status_resistance() {
+    let mut f = ls_arena(500);
+    set_ls_skills(&mut f, 12, 0, 4, 0, 0);
+    let resist = ModifierKind::StatMod {
+        effect: EffectId::WARCRY,
+        dispel: bota_core::Dispel::No,
+        stackable: false,
+        delta: bota_core::StatDelta {
+            status_resist_pct: 50,
+            ..bota_core::StatDelta::ZERO
+        },
+        flags: bota_core::ModFlags::NONE,
+    };
+    f.world
+        .put_modifier(f.foe, Modifier::new(resist, None, None, Some(600)));
+    f.world.refresh_stats();
+    assert!(
+        f.world
+            .cast_open_wounds(f.hero, 3, Target::Unit(wire_id(f.foe)))
+    );
+    f.step(1);
+    let slow = f
+        .world
+        .modifiers
+        .get(f.foe)
+        .expect("foe modifiers")
+        .active()
+        .find_map(|held| match held.kind {
+            ModifierKind::StatMod {
+                effect: EffectId::OPEN_WOUNDS,
+                delta,
+                ..
+            } => Some(delta.move_speed_pct),
+            _ => None,
+        })
+        .expect("Open Wounds on the foe");
+    assert_eq!(
+        slow, -50,
+        "a shortened Open Wounds still starts at its first step"
+    );
+}

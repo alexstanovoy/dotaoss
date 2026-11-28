@@ -13,7 +13,7 @@ use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
     CelestialHammerFlight, CooldownAdjust, GroundZone, HammerPhase, InstantAttackSpec,
-    MAX_CELESTIAL_HAMMERS, MAX_SOLAR_GUARDIANS, MAX_STARBREAKERS, RemovalReason,
+    MAX_CELESTIAL_HAMMERS, MAX_SOLAR_GUARDIANS, MAX_STARBREAKERS, RemovalReason, SolarDay,
     SolarGuardianFlight, StarbreakerCombo, World, level_of, plain,
 };
 use bota_core::heroes::dawnbreaker::data::{
@@ -544,7 +544,17 @@ impl World {
         let day_ticks = self.lv_ticks(caster, &SOLAR_GUARDIAN_V.daytime_duration, level);
         if day_ticks > 0 {
             let until = self.tick.saturating_add(day_ticks);
-            self.dawnbreaker.solar_day_until = self.dawnbreaker.solar_day_until.max(until);
+            let days = &mut self.dawnbreaker.solar_days;
+            match days.iter_mut().find(|day| day.owner == caster) {
+                Some(day) => day.until = day.until.max(until),
+                None => {
+                    assert!(days.len() < bota_proto::limits::MAX_SEATS);
+                    days.push(SolarDay {
+                        owner: caster,
+                        until,
+                    });
+                }
+            }
         }
     }
 
@@ -789,9 +799,8 @@ impl World {
     /// Per-tick Dawnbreaker update: advances Starbreaker combos, Celestial Hammer flights,
     /// Solar Guardian airborne flights, and Break of Dawn daytime passive.
     pub(crate) fn tick_dawnbreaker(&mut self) {
-        if self.dawnbreaker.solar_day_until > 0 && self.tick >= self.dawnbreaker.solar_day_until {
-            self.dawnbreaker.solar_day_until = 0;
-        }
+        let now = self.tick;
+        self.dawnbreaker.solar_days.retain(|day| day.until > now);
         self.tick_starbreakers();
         self.tick_celestial_hammers();
         self.tick_solar_guardians();
@@ -1228,7 +1237,9 @@ impl World {
         self.dawnbreaker.hammers.retain(|h| h.owner != entity);
         self.dawnbreaker.guardians.retain(|g| g.owner != entity);
         if full {
-            self.dawnbreaker.solar_day_until = 0;
+            self.dawnbreaker
+                .solar_days
+                .retain(|day| day.owner != entity);
         }
         self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
             matches!(

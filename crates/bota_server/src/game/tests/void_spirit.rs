@@ -584,3 +584,46 @@ fn dissimilate_disjoints_storm_hammer() {
             .any(|unit| f.world.tracking.contains(unit))
     );
 }
+
+#[test]
+fn astral_step_aimed_at_an_unseen_unit_does_not_dash() {
+    let mut f = HeroTestFixture::new(HeroId::VOID_SPIRIT, 400);
+    set_void_skills(&mut f, 25, 0, 0, 0, 3);
+    f.world.all_vision = false;
+    let invis = Mk::StatMod {
+        effect: Ef::SHADOW_BLADE_INVIS,
+        dispel: bota_core::Dispel::No,
+        stackable: false,
+        delta: bota_core::StatDelta::ZERO,
+        flags: bota_core::ModFlags::INVISIBLE,
+    };
+    f.world.put_modifier(
+        f.foe,
+        crate::game::Modifier::new(invis, None, None, Some(60)),
+    );
+    f.world.refresh_stats();
+    f.world.refresh_sight();
+    let start = f.pos(f.hero);
+    let at_foe = Target::Unit(crate::game::wire_id(f.foe));
+    assert!(
+        f.world.cast_astral_step(f.hero, 2, at_foe).is_none(),
+        "Astral Step must not aim at a unit the caster cannot see"
+    );
+    assert_eq!(f.pos(f.hero), start);
+    assert_eq!(
+        f.world
+            .remaining_charges(f.hero, Ab::ASTRAL_STEP)
+            .unwrap_or(0),
+        2,
+        "a refused aim spends no charge"
+    );
+
+    f.world
+        .remove_modifiers_where(f.foe, crate::game::RemovalReason::Expired, |held| {
+            held.kind.effect_id() == Ef::SHADOW_BLADE_INVIS
+        });
+    f.world.refresh_stats();
+    f.world.refresh_sight();
+    assert!(f.world.cast_astral_step(f.hero, 2, at_foe).is_some());
+    assert_ne!(f.pos(f.hero), start, "a seen unit can be aimed at");
+}

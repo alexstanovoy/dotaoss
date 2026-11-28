@@ -752,3 +752,35 @@ fn flamethrower_refresh_on_a_resistant_foe_keeps_the_resisted_length_within_its_
         "a refresh is resisted as the first burn was: {lengths:?}"
     );
 }
+
+#[test]
+fn timber_chain_aimed_at_an_unseen_unit_is_refused() {
+    let mut f = HeroTestFixture::new(HeroId::SHREDDER, 300);
+    f.set_level_and_skills(f.hero, 7, [1, 4, 1, 0, 1, 1, 1]);
+    f.world.all_vision = false;
+    let invis = ModifierKind::StatMod {
+        effect: EffectId::SHADOW_BLADE_INVIS,
+        dispel: bota_core::Dispel::No,
+        stackable: false,
+        delta: StatDelta::ZERO,
+        flags: ModFlags::INVISIBLE,
+    };
+    f.world
+        .put_modifier(f.foe, Modifier::new(invis, None, None, Some(60)));
+    f.world.refresh_stats();
+    f.world.refresh_sight();
+    let at_foe = Target::Unit(wire_id(f.foe));
+    assert!(
+        !f.world.cast_timber_chain(f.hero, 3, at_foe),
+        "Timber Chain must not aim at a unit the caster cannot see"
+    );
+    assert!(f.world.shredder.chains.is_empty());
+
+    f.world
+        .remove_modifiers_where(f.foe, RemovalReason::Expired, |held| {
+            held.kind.effect_id() == EffectId::SHADOW_BLADE_INVIS
+        });
+    f.world.refresh_stats();
+    f.world.refresh_sight();
+    assert!(f.world.cast_timber_chain(f.hero, 3, at_foe));
+}

@@ -10,6 +10,7 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
+use crate::game::carriers::Carrier;
 use crate::game::{
     CentaurCart, Hit, HoofStompWindup, MAX_CENTAUR_CARTS, MAX_HOOF_STOMPS, MAX_STAMPEDES,
     RemovalReason, StampedeActive, World,
@@ -222,11 +223,40 @@ impl World {
         heroes_hit
     }
 
+    /// The first allied L25 Retaliate Aura holder, in slot order, whose aura reaches `defender`.
+    fn retaliate_aura_holder(&mut self, defender: Entity) -> Option<Entity> {
+        let (dpos, dteam) = (self.pos(defender)?, *self.team.get(defender)?);
+        let holders = self.snapshot_carrier(Carrier::Ability(Ab::RETALIATE), false);
+        let holder = holders.iter().copied().find(|&e| {
+            e != defender
+                && self.alive(e)
+                && self.team.get(e) == Some(&dteam)
+                && !self.broken(e)
+                && !self.wears_illusion(e)
+                && self.carried_level(e, Ab::RETALIATE) > 0
+                && self.lv_int(
+                    e,
+                    &RETALIATE_V.aura_enabled,
+                    usize::from(self.carried_level(e, Ab::RETALIATE) - 1),
+                ) > 0
+                && self.pos(e).is_some_and(|p| {
+                    let r = self.widened_of(e, self.lv_int(e, &RETALIATE_V.aura_radius, 0));
+                    p.within(dpos, r)
+                })
+        });
+        self.recycle_entity_snapshot(holders);
+        holder
+    }
+
     /// E — Retaliate passive: deals Strength-scaled Physical return damage to any enemy
     /// (including towers) that launches an attack against the Retaliate holder (or an allied hero
     /// within the L25 Retaliate Aura radius).
     pub(crate) fn trigger_retaliate(&mut self, attacker: Entity, defender: Entity) {
         if !self.alive(attacker) || !self.alive(defender) || !self.foes(attacker, defender) {
+            return;
+        }
+        // Most matches have no Retaliate at all, and every attack on a hero asks.
+        if !self.has_carriers(&[Carrier::Ability(Ab::RETALIATE)]) {
             return;
         }
         // Check defender's own Retaliate first, else nearest allied L25 Retaliate Aura owner.
@@ -235,26 +265,8 @@ impl World {
             && self.carried_level(defender, Ab::RETALIATE) > 0
         {
             Some(defender)
-        } else if self.is_hero(defender)
-            && let (Some(dpos), Some(dteam)) = (self.pos(defender), self.team.get(defender))
-        {
-            self.entities.iter().find(|&e| {
-                e != defender
-                    && self.alive(e)
-                    && self.team.get(e) == Some(dteam)
-                    && !self.broken(e)
-                    && !self.wears_illusion(e)
-                    && self.carried_level(e, Ab::RETALIATE) > 0
-                    && self.lv_int(
-                        e,
-                        &RETALIATE_V.aura_enabled,
-                        usize::from(self.carried_level(e, Ab::RETALIATE) - 1),
-                    ) > 0
-                    && self.pos(e).is_some_and(|p| {
-                        let r = self.widened_of(e, self.lv_int(e, &RETALIATE_V.aura_radius, 0));
-                        p.within(dpos, r)
-                    })
-            })
+        } else if self.is_hero(defender) {
+            self.retaliate_aura_holder(defender)
         } else {
             None
         };

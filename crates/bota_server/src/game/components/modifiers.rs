@@ -663,6 +663,37 @@ impl Modifiers {
         }
     }
 
+    /// The one held instance a [`put`](Self::put) of `fresh` would replace,
+    /// when it already equals `fresh` in everything but its timer: an aura
+    /// renewing what it holds. Kinds a put admits beside, or carries state
+    /// over into, are never renewable, nor are those whose clock is a stat
+    /// input.
+    pub(crate) fn renewable(&mut self, fresh: &Modifier) -> Option<&mut Modifier> {
+        if matches!(
+            fresh.kind,
+            ModifierKind::ItemBuff { .. } | ModifierKind::Periodic { .. }
+        ) || fresh.kind.effect_id() == bota_proto::EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF
+            || fresh.clock_affects_stats()
+        {
+            return None;
+        }
+        let only = {
+            let mut replaced =
+                (0..self.0.len()).filter(|&at| replaces_instance(fresh, &self.0[at]));
+            let only = replaced.next()?;
+            replaced.next().is_none().then_some(only)?
+        };
+        let held = &mut self.0[only];
+        let same = held.ticks_left.is_some_and(|left| left > 0)
+            && *held
+                == Modifier {
+                    ticks_left: held.ticks_left,
+                    ticks_total: held.ticks_total,
+                    ..*fresh
+                };
+        same.then_some(held)
+    }
+
     /// Replaces the same kind; Shadowraze replaces only the same source's
     /// record, and a neutral's spell the same spell (the same source's, for
     /// those [`per_source`](bota_core::NeutralAbility::per_source) keeps
