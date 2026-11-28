@@ -574,10 +574,7 @@ impl World {
             .item_foes_at(meteor.team, meteor.at, rules::units(meteor.radius))
             .filter_map(|on| {
                 let kind = kind_def(*self.kind.get(on)?);
-                let stats = self.stats.get(on)?;
-                (!stats.invulnerable
-                    && !stats.out_of_world
-                    && (kind.structure || kind.struck_by_area_spells))
+                (self.item_area_admits(on) && (kind.structure || kind.struck_by_area_spells))
                     .then_some((on, kind.structure))
             })
             .collect();
