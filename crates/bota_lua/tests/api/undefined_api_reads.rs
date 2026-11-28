@@ -1,5 +1,5 @@
 use crate::support;
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind, statistics::RunStatistics};
+use bota_lua::{BotSeat, Limits, LuaTeam, ScriptKind, statistics::RunStatistics};
 use bota_proto::{HeroId, SlotId, Team};
 
 fn run(measured: bool, source: &[u8]) -> bota_lua::TeamTurn {
@@ -11,10 +11,7 @@ fn run(measured: bool, source: &[u8]) -> bota_lua::TeamTurn {
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
         measured,
     )
     .unwrap();
@@ -95,12 +92,37 @@ fn hostile_undefined_names_have_bounded_storage_and_escaped_summary_output() {
       for i=1,150 do local value=_G['BOT_MISSING_'..i]; assert(value==nil) end
     end"#,
     );
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     let names = &turn.statistics.as_ref().unwrap().undefined_api_reads;
     assert_eq!(names.names.len(), 128);
     assert_eq!(names.other_reads, 24);
     assert!(names.names.iter().all(|entry| entry.name.len() <= 64));
     assert!(serde_json::to_vec(names).unwrap().len() < 16384);
+}
+
+#[test]
+fn undefined_api_names_are_kept_sorted_with_each_name_counted_once() {
+    let turn = run(
+        true,
+        b"function Think() local _ = BOT_C, BOT_A, BOT_B, BOT_A, BOT_C, BOT_A end",
+    );
+    support::assert_ran_clean(&turn);
+    let names: Vec<(String, u64)> = turn
+        .statistics
+        .expect("measured")
+        .undefined_api_reads
+        .names
+        .into_iter()
+        .map(|entry| (entry.name, entry.reads))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("BOT_A".to_owned(), 3),
+            ("BOT_B".to_owned(), 1),
+            ("BOT_C".to_owned(), 2)
+        ]
+    );
 }
 
 #[test]
@@ -142,8 +164,8 @@ fn scripts_keep_their_own_global_metatable_and_identical_orders_when_measured() 
         end"#;
     let plain = run(false, source);
     let measured = run(true, source);
-    assert!(plain.failures.is_empty(), "{:?}", plain.failures);
-    assert!(measured.failures.is_empty(), "{:?}", measured.failures);
+    support::assert_ran_clean(&plain);
+    support::assert_ran_clean(&measured);
     assert_eq!(plain.bots[0].orders, measured.bots[0].orders);
     let names = measured.statistics.unwrap().undefined_api_reads.names;
     assert!(!names.iter().any(|entry| entry.name == "GetLazyValue"));

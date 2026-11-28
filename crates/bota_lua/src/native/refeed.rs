@@ -260,7 +260,11 @@ impl Refeed {
         if let Some(data) = &mut turn.statistics {
             data.capture_ns = capture;
         }
-        super::worker::record_turn(&mut self.outcome.statistics, &turn);
+        super::worker::record_turn(
+            &mut self.outcome.statistics,
+            &turn,
+            super::worker::Verdict::Accepted,
+        );
         self.outcome.ticks = tick;
         self.outcome.orders = self.outcome.orders.saturating_add(
             turn.bots
@@ -268,18 +272,14 @@ impl Refeed {
                 .map(|bot| bot.orders.len() as u64)
                 .sum::<u64>(),
         );
-        // Keep the same local request ledger and predictions as the live sender.
-        for issued in turn
+        for &issued in turn
             .bots
             .iter()
             .filter(|bot| bot.slot == self.slot)
             .flat_map(|bot| &bot.orders)
         {
-            let missing_body = session.own_hero().is_none()
-                && issued.unit.is_none()
-                && bota_core::order_needs_body(issued.order);
-            if !missing_body && !session.ledger().repeats(*issued) {
-                session.issue(*issued).map_err(failed)?;
+            if super::delivery(session, issued) == super::Delivery::Send {
+                session.issue(issued).map_err(failed)?;
             }
         }
         orders(tick, &turn);

@@ -1,6 +1,6 @@
 use crate::support;
 
-use bota_lua::{Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{Limits, LuaTeam, ScriptKind};
 use bota_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
 
 #[test]
@@ -11,10 +11,7 @@ fn creep_aoe_search_excludes_allied_buildings_during_a_solo_mid_tick_loop() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(
         SlotId(0),
@@ -32,7 +29,7 @@ fn creep_aoe_search_excludes_allied_buildings_during_a_solo_mid_tick_loop() {
     .expect("script");
     for _ in 0..30 {
         let turn = lua.think(&sessions[0]).expect("think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
@@ -107,10 +104,7 @@ fn aoe_future_delay_projects_only_the_observed_enemy_motion() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(
         SlotId(0),
@@ -120,7 +114,7 @@ fn aoe_future_delay_projects_only_the_observed_enemy_motion() {
     )
     .expect("script");
     let turn = lua.think(&session).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]
@@ -131,59 +125,43 @@ fn nearby_enemy_hero_queries_ignore_the_allied_mode_filter() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "enemy_modes", b"function Think() local b=GetBot() assert(#b:GetNearbyHeroes(1600,true,99)==1,'enemy mode is not known or filtered') end").expect("script");
     let turn = lua.think(&session).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 fn creep_crowd_session(count: usize) -> bota_client_core::ClientSession {
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut session = sessions.remove(0);
-    let mut view = session.current().expect("view").clone();
-    view.tick += 1;
     let template = session.own_hero().expect("hero").clone();
-    for index in 0..count {
-        let mut creep = template.clone();
-        creep.id = bota_proto::EntityId {
-            idx: 100_000 + u32::try_from(index).expect("bounded crowd"),
-            generation: 0,
-        };
-        assert!(
-            !view.units.iter().any(|unit| unit.id == creep.id),
-            "fixture ids are distinct"
-        );
-        creep.kind = bota_proto::UnitKind::CreepMelee;
-        creep.team = Team::Dire;
-        creep.hero = None;
-        creep.owner = None;
-        creep.abilities.clear();
-        creep.items.clear();
-        creep.town_portal = None;
-        creep.effects.clear();
-        creep.queue.clear();
-        creep.pos.x.raw += i32::try_from(index % 7).expect("column") * 40 * 65536;
-        creep.pos.y.raw += i32::try_from(index / 7).expect("row") * 40 * 65536;
-        view.units.push(creep);
-    }
-    view.units.sort_by_key(|unit| unit.id);
-    let tick = view.tick;
-    session
-        .ingest(bota_proto::ServerMsg::Snapshot { view }, &mut ())
-        .expect("visible crowd");
-    session
-        .ingest(
-            bota_proto::ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::advance(&mut session, |view| {
+        for index in 0..count {
+            let mut creep = template.clone();
+            creep.id = bota_proto::EntityId {
+                idx: 100_000 + u32::try_from(index).expect("bounded crowd"),
+                generation: 0,
+            };
+            assert!(
+                !view.units.iter().any(|unit| unit.id == creep.id),
+                "fixture ids are distinct"
+            );
+            creep.kind = bota_proto::UnitKind::CreepMelee;
+            creep.team = Team::Dire;
+            creep.hero = None;
+            creep.owner = None;
+            creep.abilities.clear();
+            creep.items.clear();
+            creep.town_portal = None;
+            creep.effects.clear();
+            creep.queue.clear();
+            creep.pos.x.raw += i32::try_from(index % 7).expect("column") * 40 * 65536;
+            creep.pos.y.raw += i32::try_from(index / 7).expect("row") * 40 * 65536;
+            view.units.push(creep);
+        }
+        view.units.sort_by_key(|unit| unit.id);
+    });
     session
 }
 
@@ -193,10 +171,7 @@ fn crowd_query(limits: Limits) -> LuaTeam {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         limits,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "crowd_area", br#"
         function Think()
@@ -220,7 +195,7 @@ fn forty_creeps_allow_an_aoe_query_and_following_orders_with_native_fuel() {
             .with_fuel_per_tick(500_000),
     );
     let turn = lua.think(&session).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(
         turn.bots[0].orders.len(),
         2,

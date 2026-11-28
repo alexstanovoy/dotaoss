@@ -71,6 +71,7 @@ pub struct ApiCounter {
 /// Distinct undefined API-looking names; full tables and malformed names share one overflow count.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct UndefinedApiReads {
+    /// Sorted by name, so a read finds its entry by binary search: the scan is not charged as fuel.
     pub names: Vec<UndefinedApiName>,
     pub other_reads: u64,
 }
@@ -86,20 +87,21 @@ impl UndefinedApiReads {
         if name.len() <= Self::NAME_BYTES
             && name.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
         {
-            if let Some(entry) = self
+            match self
                 .names
-                .iter_mut()
-                .find(|entry| entry.name.as_bytes() == name)
+                .binary_search_by(|entry| entry.name.as_bytes().cmp(name))
             {
-                entry.reads = entry.reads.saturating_add(1);
-                return;
-            }
-            if self.names.len() < Self::CAPACITY {
-                self.names.push(UndefinedApiName {
-                    name: String::from_utf8(name.to_vec()).expect("ASCII"),
-                    reads: 1,
-                });
-                return;
+                Ok(found) => {
+                    let entry = &mut self.names[found];
+                    entry.reads = entry.reads.saturating_add(1);
+                    return;
+                }
+                Err(at) if self.names.len() < Self::CAPACITY => {
+                    let name = String::from_utf8(name.to_vec()).expect("ASCII");
+                    self.names.insert(at, UndefinedApiName { name, reads: 1 });
+                    return;
+                }
+                Err(_) => {}
             }
         }
         self.other_reads = self.other_reads.saturating_add(1);
@@ -313,7 +315,10 @@ pub struct RunStatistics {
     pub late: TickList,
     pub discarded: TickList,
     pub fuel_exhaustions: TickList,
+    /// Failures of the turns whose orders were returned, as the match result counts them.
     pub script_failures: u64,
+    /// Failures of the turns discarded because they finished past their deadline.
+    pub discarded_script_failures: u64,
     pub first_error: Option<String>,
 }
 impl RunStatistics {

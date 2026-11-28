@@ -57,7 +57,11 @@ through collection. All numeric arguments crossing into protocol coordinates are
 finite; coordinate conversion uses nearest-even Q16.16 rounding and a 9,216 offset.
 
 The default crate uses no filesystem or threads. Embedders of `LuaTeam`, including
-Wasm hosts, must supply an execution deadline boundary. Feature `native` supplies
+Wasm hosts, must supply an execution deadline boundary. `LuaTeam` runs scripts on the
+caller's thread, which needs at least 512 KiB of stack in a release build (a recursion
+bomb aborts the process at 256 KiB); run it on a 16 MiB thread, as every host here does.
+Unoptimized builds need more than the 2 MiB libtest gives a test thread, so run this
+crate's tests with `--profile test-release` or with `RUST_MIN_STACK=16777216`. Feature `native` supplies
 `NativeTeam`: a 16 MiB worker stack, one outstanding request, a 33 ms think deadline,
 and retirement after three consecutive missed ticks or a host panic.
 Late replies are discarded before submitting another snapshot; a timely reply
@@ -66,8 +70,9 @@ turn was accepted; discarded host continuations, including attack-once completio
 are restored before computing that request. Lua script globals are not rewound.
 Native defaults are 250,000 fuel per call, 800,000 per team tick and a one-time
 4,000,000 initialization fuel ceiling per script chunk (`DEFAULT_INITIALIZATION_FUEL`,
-capped at `MAX_INITIALIZATION_FUEL` = 10,000,000), leaving margin inside the 33 ms
-deadline under load while allowing large Workshop module trees to initialize once.
+capped at `MAX_INITIALIZATION_FUEL` = 10,000,000), which lets large Workshop module
+trees initialize once. Initialization runs in the first gameplay ticks and its fuel, not
+the 33 ms deadline, bounds it: a tick spent on it is counted late but never toward retirement.
 Each script chunk consumes its initialization allowance at most once; any later callback
 or retry runs under the ordinary per-call and per-tick budgets. A chunk whose load failed is
 loaded again after 1, 2, 4, … ticks, at most 900 apart, so a pack missing a module costs a few
@@ -103,6 +108,9 @@ version it was built against), the keys and seed, the selection policy (`--selec
 game the bot is shown (the match seed and what the other seats order). Pinned by
 `explicit_keys_reproduce_live_orders_and_two_offline_refeeds` and `measured_native_turn_reports_exhaustion_on_its_exact_tick`
 in `tests/embedding_statistics.rs`, which play a local match and compare the orders of a live run with two re-feeds.
+The host is not among those inputs: script `math` and `^` use the interpreter's portable algorithms
+(`MathMode::Deterministic`, forced for every `LuaTeam`), never the platform's libm, so a re-feed on another machine,
+libc or Wasm gives the same bits (`tests/runtime_sandbox/deterministic_math.rs`).
 
 What each flag is for. The seed is the one that changes what a script sees: `math.random` follows it, and other seeds give
 other orders (`orders_follow_the_random_seed_and_ignore_the_hash_key`). The hash key does not: the interpreter's output,

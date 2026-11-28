@@ -55,7 +55,7 @@ fn teleport(local: &mut LocalMatch, sessions: &mut [ClientSession], seat: usize,
 
 fn orders(team: &mut LuaTeam, session: &ClientSession) -> Vec<IssuedOrder> {
     let turn = team.think(session).expect("turn");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     turn.bots.into_iter().next().expect("seat").orders
 }
 
@@ -350,7 +350,7 @@ fn an_invoked_laning_think_consumes_native_actions_even_when_returning_false() {
         let turn = laning(Team::Radiant, SlotId(0), think)
             .think(&sessions[0])
             .expect("override");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert!(
             turn.bots[0].orders.is_empty(),
             "existing Think consumes the native pass"

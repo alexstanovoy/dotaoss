@@ -155,7 +155,9 @@ zero to positive zero.
 
 Every team hook is attempted even after another fails; the first error is
 reported. Later errors increment `HookActivity::suppressed_team_errors`; native
-warnings include that count and match `script_failures` counts all errors.
+warnings include that count and match `script_failures` counts all errors of the turns whose orders were sent. The
+summary's `script_failures` is that same count; errors of turns discarded past their deadline are
+`discarded_script_failures`.
 A team-hook error is attributed to the first configured Lua seat, which need not have
 wire slot zero. Its Think and the other seats still run, and issued orders remain. The desire cache
 is script decision state and is not rewound with rejected or late command
@@ -539,7 +541,7 @@ tick in the 2–6 window of this repeated-script fixture; the first tick may exh
 is 2,000,000 per tick.
 
 Only when summary measurement is requested, `undefined_api_reads` retains up to 128 distinct
-API-looking names (64 ASCII identifier bytes each), with saturating counts and one overflow counter.
+API-looking names (64 ASCII identifier bytes each), sorted by name, with saturating counts and one overflow counter.
 The interpreter observes nil results in the selected global/unit/ability namespaces, including
 standard `rawget`, initializations and caught or uncaught missing-call errors. It neither installs
 metatables nor replaces any script-visible function. A script's own global metatable, its index

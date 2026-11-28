@@ -12,14 +12,22 @@ pub enum MetaError {
     TooLong,
     /// The first record is no header of this format.
     NotMeta,
+    /// A header of this format, of a schema this build does not read: its records may be laid
+    /// out differently, so none is read.
+    Schema(u16),
 }
 
 impl std::fmt::Display for MetaError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            MetaError::TooLong => "a metadata file longer than a file may be",
-            MetaError::NotMeta => "not a bota metadata file",
-        })
+        match self {
+            MetaError::TooLong => f.write_str("a metadata file longer than a file may be"),
+            MetaError::NotMeta => f.write_str("not a bota metadata file"),
+            MetaError::Schema(schema) => write!(
+                f,
+                "a metadata file of schema {schema}, and this build reads schema {}",
+                MetaHeader::SCHEMA
+            ),
+        }
     }
 }
 
@@ -52,6 +60,9 @@ pub fn decode(bytes: &[u8]) -> Result<Meta, MetaError> {
         },
         _ => return Err(MetaError::NotMeta),
     };
+    if header.schema != MetaHeader::SCHEMA {
+        return Err(MetaError::Schema(header.schema));
+    }
     let mut meta = Meta {
         header,
         records: Vec::new(),

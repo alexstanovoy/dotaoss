@@ -13,7 +13,7 @@ use bota_proto::{
     UnitKind, WorldView,
 };
 
-use super::record::{MetaHeader, MetaRecord, Who, stat};
+use super::record::{self, MetaHeader, MetaRecord, SeatIdentity, Who, stat};
 use super::write::Writer;
 use crate::limits::{MAX_MINUTES, MAX_TRACKED};
 
@@ -39,6 +39,16 @@ struct Held {
     items: Vec<Option<u16>>,
 }
 
+/// Where the recorder is in the match: only a running match is recorded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    /// No `MatchStart` yet.
+    Waiting,
+    Running,
+    /// Decided, ended from outside, or finished: nothing more is recorded.
+    Ended,
+}
+
 #[derive(Clone)]
 pub struct Recorder {
     out: Writer,
@@ -56,11 +66,10 @@ pub struct Recorder {
     structure_records: u32,
     recorded_leaves: [bool; bota_proto::limits::MAX_SEATS],
     recorded_names: [bool; bota_proto::limits::MAX_SEATS],
-    identities: [Option<bota_proto::SeatIdentity>; bota_proto::limits::MAX_SEATS],
+    identities: [Option<SeatIdentity>; bota_proto::limits::MAX_SEATS],
     tick: u32,
     next_minute: u32,
-    started: bool,
-    ended: bool,
+    phase: Phase,
 }
 
 impl Default for Recorder {
@@ -79,8 +88,7 @@ impl Default for Recorder {
             identities: std::array::from_fn(|_| None),
             tick: 0,
             next_minute: 0,
-            started: false,
-            ended: false,
+            phase: Phase::Waiting,
         }
     }
 }
@@ -104,11 +112,13 @@ impl Recorder {
             ReplayRecord::Msg(ServerMsg::MatchStart { info }) => self.start(info),
             ReplayRecord::Msg(ServerMsg::Snapshot { view }) => self.view(view),
             ReplayRecord::Msg(ServerMsg::Events { tick, events }) => self.events(*tick, events),
-            ReplayRecord::Msg(ServerMsg::MatchOver { winner, stats }) => self.over(*winner, stats),
+            ReplayRecord::Msg(ServerMsg::MatchOver { winner, stats }) => {
+                self.conclude(Some(stats), Some(*winner));
+            }
             // Ended from outside: the numbers up to the end count, and the match was not decided.
             ReplayRecord::Msg(ServerMsg::MatchAborted {
                 stats: Some(stats), ..
-            }) => self.aborted(stats),
+            }) => self.conclude(Some(stats), None),
             ReplayRecord::Leave { tick, slot } => self.leave(*tick, slot.0),
             ReplayRecord::SeatName { slot, name, bot } => self.name(slot.0, name, *bot),
             ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)) => self.identity(identity),
@@ -116,11 +126,18 @@ impl Recorder {
         }
     }
 
+    fn running(&self) -> bool {
+        self.phase == Phase::Running
+    }
+
     fn leave(&mut self, tick: u32, slot: u8) {
+        if !self.running() {
+            return;
+        }
         let Some(recorded) = self.recorded_leaves.get_mut(usize::from(slot)) else {
             return;
         };
-        if self.started && !self.ended && !*recorded {
+        if !*recorded {
             // A permanent departure must survive a full normal budget, including in an
             // abandoned match with no result. At most MAX_SEATS facts use the end reserve.
             *recorded = self.out.push(&MetaRecord::Leave { tick, slot }, true);
@@ -128,30 +145,36 @@ impl Recorder {
     }
 
     fn identity(&mut self, identity: &bota_proto::SeatIdentity) {
+        if !self.running() {
+            return;
+        }
         let Some(previous) = self.identities.get_mut(usize::from(identity.slot.0)) else {
             return;
         };
-        if self.started
-            && !self.ended
-            && previous.as_ref() != Some(identity)
+        let identity = SeatIdentity::from(identity);
+        let holds = identity.name.len() <= record::MAX_SEAT_NAME_BYTES
+            && identity
+                .version
+                .as_deref()
+                .is_none_or(record::valid_seat_version);
+        if holds
+            && previous.as_ref() != Some(&identity)
             && self
                 .out
                 .push(&MetaRecord::SeatIdentity(identity.clone()), false)
         {
-            *previous = Some(identity.clone());
+            *previous = Some(identity);
         }
     }
 
     fn name(&mut self, slot: u8, name: &str, bot: bool) {
+        if !self.running() {
+            return;
+        }
         let Some(recorded) = self.recorded_names.get_mut(usize::from(slot)) else {
             return;
         };
-        if self.started
-            && !self.ended
-            && !*recorded
-            && !name.is_empty()
-            && name.len() <= bota_proto::MAX_SHOWN_NAME_BYTES
-        {
+        if !*recorded && !name.is_empty() && name.len() <= record::MAX_SEAT_NAME_BYTES {
             *recorded = self.out.push(
                 &MetaRecord::SeatName {
                     slot,
@@ -165,10 +188,10 @@ impl Recorder {
 
     /// The match begins.
     pub fn start(&mut self, info: &MatchInfo) {
-        if self.started {
+        if self.phase != Phase::Waiting {
             return;
         }
-        self.started = true;
+        self.phase = Phase::Running;
         self.pregame = info.pregame_ticks;
         let header = MetaHeader {
             magic: MetaHeader::MAGIC,
@@ -193,7 +216,7 @@ impl Recorder {
 
     /// The whole-map view of a tick.
     pub fn view(&mut self, view: &WorldView) {
-        if !self.started || self.ended {
+        if !self.running() {
             return;
         }
         self.tick = view.tick;
@@ -314,8 +337,8 @@ impl Recorder {
     }
 
     /// A batch of events.
-    pub fn events(&mut self, tick: u32, events: &[EventKind]) {
-        if !self.started || self.ended {
+    fn events(&mut self, tick: u32, events: &[EventKind]) {
+        if !self.running() {
             return;
         }
         for event in events {
@@ -450,30 +473,18 @@ impl Recorder {
         );
     }
 
-    /// The match was decided: the final samples, what each hero carried, and the end.
-    pub fn over(&mut self, winner: Team, stats: &MatchStats) {
-        if !self.started || self.ended {
-            return;
-        }
-        self.conclude(Some(stats), Some(winner));
-    }
-
-    /// The match was ended from outside: its numbers count, and it was decided for nobody, as a
-    /// match that ends without an `End` record.
-    pub fn aborted(&mut self, stats: &MatchStats) {
-        if !self.started || self.ended {
-            return;
-        }
-        self.conclude(Some(stats), None);
-    }
-
+    /// The running match ends: the final samples, what each hero carried, and, for a match decided
+    /// for `winner`, the end. One ended from outside or never decided has no `End` record.
     fn conclude(&mut self, stats: Option<&MatchStats>, winner: Option<Team>) {
+        if !self.running() {
+            return;
+        }
         if let Some(stats) = stats {
             for left in &stats.leaves {
                 self.leave(left.tick, left.slot.0);
             }
         }
-        self.ended = true;
+        self.phase = Phase::Ended;
         if let Some(stats) = stats {
             for earned in &stats.slots {
                 if let Some(at) = self.seat_of(earned.slot) {
@@ -508,10 +519,19 @@ impl Recorder {
 
     /// The file. A match that was not decided is ended without an `End` record.
     pub fn finish(mut self) -> Vec<u8> {
-        if self.started && !self.ended {
-            self.conclude(None, None);
-        }
+        self.conclude(None, None);
         self.out.into_bytes()
+    }
+}
+
+impl From<&bota_proto::SeatIdentity> for SeatIdentity {
+    fn from(identity: &bota_proto::SeatIdentity) -> SeatIdentity {
+        SeatIdentity {
+            slot: record::SlotId(identity.slot.0),
+            name: identity.name.clone(),
+            bot: identity.bot,
+            version: identity.version.clone(),
+        }
     }
 }
 

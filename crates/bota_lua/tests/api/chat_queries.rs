@@ -27,7 +27,7 @@ fn rate(name: &str) {
     ));
     for turn in 0..31 {
         let result = lua.think(&sessions[0]).unwrap();
-        assert!(result.failures.is_empty(), "{:?}", result.failures);
+        support::assert_ran_clean(&result);
         assert_eq!(
             result.bots[0].chat.len(),
             usize::from(turn == 0 || turn == 30)
@@ -68,7 +68,7 @@ fn hostile_text_is_rejected_and_a_callback_error_keeps_the_consumed_chat_slot() 
         support::fold(session, stream);
     }
     let result = lua.think(&sessions[0]).unwrap();
-    assert!(result.failures.is_empty(), "{:?}", result.failures);
+    support::assert_ran_clean(&result);
     assert!(
         result.bots[0].chat.is_empty(),
         "the committed line still consumes its rate slot"
@@ -109,7 +109,7 @@ fn assert_team_ping(lua: &mut LuaTeam) {
     use bota_proto::{Ping, PingAt, PingKind, ServerMsg, Vec2};
     let (mut local, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let result = lua.think(&sessions[0]).unwrap();
-    assert!(result.failures.is_empty(), "{:?}", result.failures);
+    support::assert_ran_clean(&result);
     let step = local
         .step_with_lines(&[&[], &[]], &[&result.bots[0].chat, &[]])
         .unwrap();

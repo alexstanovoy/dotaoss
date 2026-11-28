@@ -17,7 +17,7 @@ fn run(source: &[u8]) {
         lua.add_script(SlotId(index as u8), ScriptKind::Takeover, "classes", source)
             .unwrap();
         let turn = lua.think(session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
     }
 }
 #[test]
@@ -67,7 +67,7 @@ fn class_overrides_are_team_wide_but_never_cross_vm_boundaries() {
     team.add_script(SlotId(0),ScriptKind::Takeover,"writer",b"function Think() CDOTA_Bot_Script.GetTeam=function() return 99 end; CDOTABaseAbility_BotScript.GetLevel=function() return 77 end end").unwrap();
     team.add_script(SlotId(1),ScriptKind::Takeover,"reader",b"function Think() assert(GetBot():GetTeam()==99); assert(GetBot():GetAbilityByName('nevermore_shadowraze1'):GetLevel()==77) end").unwrap();
     let turn = team.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     for (session, slot) in [(&sessions[0], SlotId(0)), (&sessions[2], SlotId(2))] {
         let mut separate = crate::support::seat_team(
             session.team(),
@@ -102,7 +102,7 @@ fn replacing_every_script_method_cannot_replace_host_fallback_dispatch() {
     let plain = execute(false);
     let patched = execute(true);
     assert!(plain.failures.is_empty());
-    assert!(patched.failures.is_empty(), "{:?}", patched.failures);
+    support::assert_ran_clean(&patched);
     assert!(!plain.bots[0].orders.is_empty());
     assert_eq!(plain.bots[0].orders, patched.bots[0].orders);
 }

@@ -89,7 +89,7 @@ fn lane_desire_queries_map_engine_lanes_and_reset_nil_values_without_crossing_si
     for frame in 1..=3 {
         for (index, lua) in teams.iter_mut().enumerate() {
             let turn = lua.think(&sessions[index]).expect("think");
-            assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+            support::assert_ran_clean(&turn);
             assert_move(&turn, 0, 100 + frame);
         }
         advance(&mut local, &mut sessions);
@@ -179,7 +179,7 @@ fn lane_desire_queries_without_script_overrides_use_zero_baselines() {
         end
     "#).expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_move(&turn, 0, 101);
 }
 
@@ -197,7 +197,7 @@ fn assert_rejected_lane_ids(cases: &str) {
     )
     .expect("script");
     let turn = lua.think(&sessions[0]).expect("strict lane ids");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_move(&turn, 0, 79);
 }
 

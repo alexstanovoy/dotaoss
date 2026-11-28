@@ -331,10 +331,7 @@ impl Client {
                 activities,
                 ..
             } => {
-                if self.session.is_some_and(|known| known != *session) {
-                    self.searches = Searches::default();
-                }
-                self.session = Some(*session);
+                self.switch_session(*session);
                 self.searches.start(activities);
                 self.send(ClientMsg::Rulesets, true)?;
                 self.send(ClientMsg::Limits { ruleset: None }, true)?;
@@ -440,8 +437,76 @@ impl Client {
         self.backend.is_none()
     }
 
+    /// A login of another session is another account's: its searches and limits start over.
+    fn switch_session(&mut self, session: SessionToken) {
+        if self.session.is_some_and(|known| known != session) {
+            self.searches = Searches::default();
+            self.limits.clear();
+        }
+        self.session = Some(session);
+    }
+
     /// The token of the last login, to [`Client::resume`] with.
     pub fn session(&self) -> Option<SessionToken> {
         self.session
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use radovid_client::proto::{AccountGameLimit, RatingWindow};
+
+    fn limits() -> Limits {
+        let window = RatingWindow {
+            initial: 100,
+            widen_per_minute: 10,
+            maximum: 400,
+        };
+        Limits {
+            retired_games_per_account: 0,
+            accept_timeout_ms: 30_000,
+            decline_cooldown_ms: 60_000,
+            queue_capacity: 100,
+            game_capacity: 10,
+            lobby_games_max: 5,
+            games_per_source: 4,
+            games_per_account: AccountGameLimit::Limited(2),
+            custom_match_capacity: 5,
+            games_per_ipv6_48: 8,
+            ranked_window: window,
+            unranked_window: window,
+            leaderboard_size: 100,
+        }
+    }
+
+    fn offline() -> Client {
+        Client {
+            backend: None,
+            kept: None,
+            searches: Searches::default(),
+            limits: vec![(None, limits())],
+            filed: Vec::new(),
+            session: None,
+            auto_accept: None,
+        }
+    }
+
+    /// The limits a service told one account never stand for the next one logged in on the same
+    /// client; a resumed session keeps them.
+    #[test]
+    fn a_login_of_another_session_forgets_the_previous_accounts_limits() {
+        let mut client = offline();
+        client.switch_session(SessionToken([1; 32]));
+        assert_eq!(client.limits(None), Some(limits()), "the first login");
+        client.switch_session(SessionToken([1; 32]));
+        assert_eq!(
+            client.limits(None),
+            Some(limits()),
+            "the same session resumed"
+        );
+        client.switch_session(SessionToken([2; 32]));
+        assert_eq!(client.limits(None), None, "another account");
+        assert_eq!(client.session(), Some(SessionToken([2; 32])));
     }
 }

@@ -3,10 +3,7 @@ use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
 use bota_proto::{HeroId, SlotId, Team};
 use luagee::{Error, Limit};
 
-const KEYS: Keys = Keys {
-    hash: [17, 19],
-    random: 23,
-};
+const KEYS: Keys = support::DEFAULT_KEYS;
 
 #[test]
 fn intermediate_initialization_fuel_preserves_think_call_and_tick_limits() {
@@ -92,7 +89,7 @@ fn initialization_fuel_covers_one_time_load_without_raising_per_tick_budget() {
     )
     .expect("script");
     let first = lua.think(&sessions[0]).expect("first turn");
-    assert!(first.failures.is_empty(), "{:?}", first.failures);
+    support::assert_ran_clean(&first);
     assert_eq!(first.bots[0].orders.len(), 1);
     for (session, stream) in sessions
         .iter_mut()
@@ -215,7 +212,7 @@ fn out_of_range_finite_mode_desires_clamp_in_workshop_packs_while_nan_errors() {
     let _ = std::fs::remove_dir_all(&dir);
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let first = lua.think(&sessions[0]).expect("clamped turn");
-    assert!(first.failures.is_empty(), "{:?}", first.failures);
+    support::assert_ran_clean(&first);
     assert!(!first.bots[0].orders.is_empty());
     for _ in 0..9 {
         for (session, stream) in sessions
@@ -279,7 +276,7 @@ fn boolean_mode_desires_read_as_zero_in_workshop_packs_as_the_reference_reads_a_
     std::fs::remove_dir_all(&dir).unwrap();
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let turn = lua.think(&sessions[0]).expect("turn");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(
         !turn.bots[0].orders.is_empty(),
         "farm, the one wanted, runs"
@@ -336,7 +333,7 @@ fn prepared_seat_modules_share_bot_independent_tables_and_isolate_bot_captures()
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire, Team::Radiant]);
     let turn = team.think(&sessions[0]).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots.len(), 2);
     assert!(turn.bots.iter().all(|b| b.orders.len() == 1));
 }

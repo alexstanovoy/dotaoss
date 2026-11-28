@@ -1,6 +1,6 @@
 use crate::support;
 use bota_lua::{GcStress, ScriptKind};
-use bota_proto::{Cheat, HeroId, Order, ServerMsg, SlotId, Target, Team, Vec2};
+use bota_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
 
 #[test]
 fn distance_queries_use_engine_xy_and_reject_forged_or_forgotten_units() {
@@ -80,7 +80,7 @@ fn distance_queries_use_engine_xy_and_reject_forged_or_forgotten_units() {
         .expect("script");
         for phase in 1..=3 {
             let turn = lua.think(&sessions[index]).expect("think");
-            assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+            support::assert_ran_clean(&turn);
             assert_eq!(
                 turn.bots[0].orders[0].order,
                 Order::Move {
@@ -94,19 +94,7 @@ fn distance_queries_use_engine_xy_and_reject_forged_or_forgotten_units() {
                 view.units.retain(|unit| unit.id != enemy);
                 view.aggro.clear();
                 view.projectiles.clear();
-                let tick = view.tick;
-                sessions[index]
-                    .ingest(ServerMsg::Snapshot { view }, &mut ())
-                    .expect("filtered view");
-                sessions[index]
-                    .ingest(
-                        ServerMsg::Events {
-                            tick,
-                            events: Vec::new(),
-                        },
-                        &mut (),
-                    )
-                    .expect("events");
+                support::ingest_tick(&mut sessions[index], view, Vec::new());
             }
         }
     }

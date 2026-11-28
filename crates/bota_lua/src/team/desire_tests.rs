@@ -9,9 +9,7 @@ fn values(desires: Option<LaneDesires>) -> Option<[f64; 3]> {
         ]
     })
 }
-mod support {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-}
+use crate::test_support as support;
 
 fn team(source: &str) -> LuaTeam {
     team_with_limits(source, Limits::DEFAULT)
@@ -24,10 +22,7 @@ fn team_with_limits(source: &str, limits: Limits) -> LuaTeam {
             hero: HeroId::SHADOW_FIEND,
         }],
         limits,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     )
     .expect("team");
     lua.add_script(
@@ -274,10 +269,7 @@ fn malformed_team_desires_preserve_each_configured_seats_callback_orders() {
         Team::Radiant,
         &seats,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     )
     .expect("two seats");
     lua.add_script(SlotId(1),ScriptKind::TeamDesires,"=bad_team_desires",b"function UpdatePushLaneDesires() return {0,0.5,1} end function UpdateDefendLaneDesires() return false end").expect("team hooks");
@@ -351,10 +343,7 @@ fn restarted_teams_query_empty_desires_after_the_previous_interpreter_published(
                 hero: HeroId::SHADOW_FIEND,
             }],
             Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
+            support::DEFAULT_KEYS,
         )
         .expect("restarted team");
         restarted.add_script(slot,ScriptKind::Takeover,"=restart_reader",b"function Think() for lane=1,3 do assert(GetPushLaneDesire(lane)==0 and GetDefendLaneDesire(lane)==0) end GetBot():Action_MoveToLocation(Vector(61,0,0)) end").expect("restart reader");
@@ -501,10 +490,7 @@ fn lane_getters_require_exactly_the_bare_call_and_a_two_fuel_read_charge() {
                     hero: HeroId::SHADOW_FIEND,
                 }],
                 Limits::DEFAULT.with_fuel_per_tick(budget),
-                Keys {
-                    hash: [17, 19],
-                    random: 23,
-                },
+                support::DEFAULT_KEYS,
             )
             .expect("team");
             let desires = Some(LaneDesires::from_engine_order([0.125, 0.5, 1.0]));

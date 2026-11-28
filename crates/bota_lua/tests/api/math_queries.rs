@@ -1,6 +1,6 @@
 use crate::support;
 
-use bota_lua::{Keys, Limits, ScriptKind};
+use bota_lua::{Limits, ScriptKind};
 use bota_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
 
 #[test]
@@ -11,10 +11,7 @@ fn min_and_max_compare_two_finite_engine_floats_and_reject_invalid_operands() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "math_queries", br#"
         function Think()
@@ -43,7 +40,7 @@ fn min_and_max_compare_two_finite_engine_floats_and_reject_invalid_operands() {
         end
     "#).expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 1);
     assert_eq!(
         turn.bots[0].orders[0].order,

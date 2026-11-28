@@ -49,6 +49,8 @@ pub fn play_team_recorded<T: Transport>(
     }
     let mut connections = prepare_connections(connections, worker)?;
     let mut result = TeamOutcome::default();
+    // The worker counts every turn it settled; this call reports those of its own turns.
+    let failures_before = worker.failures().accepted;
     let mut last = None;
     let mut warned = false;
     for _ in 0..u32::MAX {
@@ -88,7 +90,7 @@ pub fn play_team_recorded<T: Transport>(
         result.last_tick = Some(tick);
         let turn = if last.is_none_or(|last| tick > last) {
             last = Some(tick);
-            decide(worker, newest, &mut result, &mut warned)
+            decide(worker, newest, (&mut result, failures_before), &mut warned)
         } else {
             None
         };
@@ -146,13 +148,14 @@ fn newest_session<T>(connections: &[Connection<T>]) -> io::Result<&ClientSession
 fn decide(
     worker: &mut NativeTeam,
     session: &ClientSession,
-    result: &mut TeamOutcome,
+    (result, failures_before): (&mut TeamOutcome, u64),
     warned: &mut bool,
 ) -> Option<TeamTurn> {
     let tick = session.current().expect("a complete tick").tick;
     match worker.think(session) {
         Ok(turn) => {
-            accumulate_turn(result, &turn);
+            result.hook_activity += turn.hook_activity;
+            result.script_failures = worker.failures().accepted - failures_before;
             for failure in &turn.failures {
                 if failure.report {
                     eprintln!(
@@ -196,15 +199,13 @@ fn send_turn<T: Transport>(
             connection.transport.send(&ClientMsg::Say(line.clone()))?;
         }
         for &order in &bot.orders {
-            if session.own_hero().is_none()
-                && order.unit.is_none()
-                && bota_core::order_needs_body(order.order)
-            {
-                connection.unsent = connection.unsent.saturating_add(1);
-                continue;
-            }
-            if session.ledger().repeats(order) {
-                continue;
+            match super::delivery(session, order) {
+                super::Delivery::Send => {}
+                super::Delivery::Bodiless => {
+                    connection.unsent = connection.unsent.saturating_add(1);
+                    continue;
+                }
+                super::Delivery::Repeat => continue,
             }
             let outgoing = session
                 .issue(order)
@@ -336,11 +337,6 @@ impl<'a> Recording<'a> {
         Ok(())
     }
 }
-fn accumulate_turn(result: &mut TeamOutcome, turn: &TeamTurn) {
-    result.hook_activity += turn.hook_activity;
-    result.script_failures = result.script_failures.saturating_add(turn.failure_count());
-}
-
 #[cfg(test)]
 mod recording_tests {
     use super::*;
@@ -373,37 +369,5 @@ mod recording_tests {
             };
             assert_eq!(bytes.len() as u64, size);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn standalone_and_worker_failure_totals_include_omitted_callback_diagnostics() {
-        let mut turn = TeamTurn {
-            statistics: Some(crate::statistics::TurnStatistics::default()),
-            hook_activity: HookActivity {
-                suppressed_team_errors: 3,
-                suppressed_callback_errors: 7,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        for _ in 0..2 {
-            turn.failures.push(crate::ScriptFailure {
-                slot: bota_proto::SlotId(0),
-                error: luagee::Error::Limit(luagee::Limit::FuelPerCall),
-                fuel_exhaustions: 0,
-                report: false,
-            });
-        }
-        let mut result = TeamOutcome::default();
-        accumulate_turn(&mut result, &turn);
-        let mut summary = crate::statistics::RunStatistics::default();
-        crate::native::worker::record_turn(&mut summary, &turn);
-        assert_eq!(turn.failure_count(), 12);
-        assert_eq!(summary.script_failures, 12);
-        assert_eq!(result.script_failures, 12);
     }
 }

@@ -39,7 +39,7 @@ fn step(local: &mut LocalMatch, sessions: &mut [ClientSession], index: usize, or
 }
 
 fn assert_slot_marker(turn: &bota_lua::TeamTurn, slot: i32) {
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(turn);
     assert_eq!(
         turn.bots[0].orders,
         vec![IssuedOrder::hero(Order::Swap {
@@ -129,19 +129,7 @@ fn named_item_slots_follow_real_swaps_sales_and_the_owned_dead_kit() {
         player.respawn_left = 600;
         view.units.retain(|unit| unit.id != own);
         view.aggro.clear();
-        let tick = view.tick;
-        sessions[index]
-            .ingest(ServerMsg::Snapshot { view }, &mut ())
-            .expect("received dead kit");
-        sessions[index]
-            .ingest(
-                ServerMsg::Events {
-                    tick,
-                    events: Vec::new(),
-                },
-                &mut (),
-            )
-            .expect("events");
+        support::ingest_tick(&mut sessions[index], view, Vec::new());
         assert!(sessions[index].entity(own).is_none());
         assert_slot_marker(&lua.think(&sessions[index]).expect("dead kit view"), 9);
     }
@@ -214,19 +202,7 @@ fn item_slot_queries_do_not_discover_a_hidden_enemy_purchase_or_use_an_expired_t
     assert_slot_marker(&lua.think(&sessions[0]).expect("hidden purchase"), 2);
     let mut view = sessions[0].current().expect("view").clone();
     view.tick += 481;
-    let tick = view.tick;
-    sessions[0]
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("expired view");
-    sessions[0]
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::ingest_tick(&mut sessions[0], view, Vec::new());
     assert!(sessions[0].entity(enemy).is_none());
     assert_slot_marker(&lua.think(&sessions[0]).expect("expired enemy"), 3);
 }
@@ -240,23 +216,14 @@ fn equipped_neutral_is_found_in_slot_sixteen() {
     let enchantment = bota_core::item_by_key("item_enhancement_quickened").unwrap();
     let mut view = session.current().unwrap().clone();
     view.tick += 1;
-    let tick = view.tick;
-    support::fold(
-        session,
-        vec![
-            ServerMsg::Snapshot { view },
-            ServerMsg::Events {
-                tick,
-                events: vec![bota_proto::EventKind::NeutralEquipped {
-                    slot,
-                    artifact,
-                    enchantment,
-                    enchantment_level: 1,
-                    tier: 1,
-                }],
-            },
-        ],
-    );
+    let events = vec![bota_proto::EventKind::NeutralEquipped {
+        slot,
+        artifact,
+        enchantment,
+        enchantment_level: 1,
+        tier: 1,
+    }];
+    support::ingest_tick(session, view, events);
     assert_eq!(session.neutral_item_view(slot).unwrap().id, artifact);
     let mut lua = team(
         Team::Radiant,
@@ -270,7 +237,7 @@ fn equipped_neutral_is_found_in_slot_sixteen() {
     "#,
     );
     let turn = lua.think(session).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]
@@ -311,7 +278,6 @@ fn neutral_slot_exposes_received_allied_equipment_and_withholds_the_enemy_item()
     for slot in [enemy, ally] {
         let mut view = session.current().unwrap().clone();
         view.tick += 1;
-        let tick = view.tick;
         let events = vec![bota_proto::EventKind::NeutralEquipped {
             slot,
             artifact,
@@ -319,15 +285,9 @@ fn neutral_slot_exposes_received_allied_equipment_and_withholds_the_enemy_item()
             enchantment_level: 1,
             tier: 1,
         }];
-        support::fold(
-            session,
-            [
-                ServerMsg::Snapshot { view },
-                ServerMsg::Events { tick, events },
-            ],
-        );
+        support::ingest_tick(session, view, events);
         assert_eq!(session.neutral_item_view(slot).unwrap().id, artifact);
         let turn = lua.think(session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
     }
 }

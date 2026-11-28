@@ -60,7 +60,7 @@ fn query(
     )
     .expect("script");
     let turn = team.think(session).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 1);
     let Order::Move {
         target: Target::Pos(at),
@@ -627,6 +627,6 @@ fn missing_activity_profiles_return_sentinels_without_discarding_orders() {
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"no_profiles",b"function Think() local b=GetBot(); assert(b:GetAnimActivity()==-1); assert(b:GetAnimCycle()==-1); b:Action_MoveToLocation(Vector(0,0,0)) end").expect("script");
     let turn = lua.think(&sessions[0]).expect("turn");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 1);
 }

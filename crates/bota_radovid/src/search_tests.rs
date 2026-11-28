@@ -2,7 +2,7 @@
 //! The `server_sequence_*` tests follow radovid's real emission order: ProposalUpdate with
 //! accepted == of, then QueueLeft(Matched) for each matched entry, then MatchQueued.
 
-use super::Searches;
+use super::{MAX_SEARCHES, Searches};
 use radovid_client::proto::{
     Activities, Event, MatchId, Proposal, ProposalId, QueueEntry, QueueEntryId, QueueLeftReason,
     RulesetId,
@@ -90,33 +90,24 @@ fn server_sequence_matched_entry_leaves_and_the_other_search_stays() {
     assert_eq!(open_proposals(&searches), vec![20]);
 }
 
+/// Whether this client accepted live or reconnected after accepting, the matched search leaves.
 #[test]
 fn server_sequence_single_search_leaves_no_entry_after_match() {
-    let mut searches = Searches::default();
-    searches.start(&Activities {
-        queued: vec![entry(1, "solo_mid")],
-        proposals: vec![proposal(10, 1, 0)],
-        ..Default::default()
-    });
-    searches.answered(ProposalId(10));
-    searches.fold_event(&completed(10));
-    searches.fold_event(&matched(1));
-    searches.fold_event(&match_queued(0, false));
-    assert_eq!(entry_ids(&searches), Vec::<u32>::new());
-}
-
-#[test]
-fn server_sequence_reconnect_then_match_leaves_no_entry() {
-    let mut searches = Searches::default();
-    searches.start(&Activities {
-        queued: vec![entry(1, "solo_mid")],
-        proposals: vec![proposal(10, 1, 1)],
-        ..Default::default()
-    });
-    searches.fold_event(&completed(10));
-    searches.fold_event(&matched(1));
-    searches.fold_event(&match_queued(0, false));
-    assert_eq!(entry_ids(&searches), Vec::<u32>::new());
+    for reconnected in [false, true] {
+        let mut searches = Searches::default();
+        searches.start(&Activities {
+            queued: vec![entry(1, "solo_mid")],
+            proposals: vec![proposal(10, 1, u8::from(reconnected))],
+            ..Default::default()
+        });
+        if !reconnected {
+            searches.answered(ProposalId(10));
+        }
+        searches.fold_event(&completed(10));
+        searches.fold_event(&matched(1));
+        searches.fold_event(&match_queued(0, false));
+        assert_eq!(entry_ids(&searches), Vec::<u32>::new(), "{reconnected}");
+    }
 }
 
 #[test]
@@ -135,7 +126,7 @@ fn server_sequence_repeated_match_queued_keeps_the_second_proposal_open() {
 }
 
 #[test]
-fn completion_then_failed_match_formation_keeps_the_entry_queued() {
+fn completion_then_failed_match_formation_keeps_the_entry_queued_for_a_new_offer() {
     let mut searches = two_accepted_queues();
     searches.fold_event(&completed(10));
     searches.fold_event(&Event::ProposalFailed {
@@ -143,16 +134,7 @@ fn completion_then_failed_match_formation_keeps_the_entry_queued() {
         back_in_queue: true,
     });
     assert_eq!(entry_ids(&searches), vec![1, 2]);
-}
-
-#[test]
-fn completion_then_failed_match_formation_then_new_offer_restores_the_entry() {
-    let mut searches = two_accepted_queues();
-    searches.fold_event(&completed(10));
-    searches.fold_event(&Event::ProposalFailed {
-        proposal: ProposalId(10),
-        back_in_queue: true,
-    });
+    assert_eq!(open_proposals(&searches), vec![20]);
     searches.fold_event(&Event::MatchProposed {
         proposal: proposal(11, 1, 0),
     });
@@ -198,4 +180,46 @@ fn a_fresh_snapshot_does_not_treat_another_players_accept_as_ours() {
         ..Default::default()
     });
     assert!(!searches.offers().next().expect("offer").1.answered);
+}
+
+/// A service that keeps announcing new entries, proposals or slot waits cannot grow the state, or
+/// the scan of each update, past the cap; what is known still updates.
+#[test]
+fn searches_and_slot_waits_stop_growing_at_their_cap() {
+    let mut searches = Searches::default();
+    let cap = u32::try_from(MAX_SEARCHES).expect("a small cap");
+    for id in 0..cap + 8 {
+        searches.fold_reply(&radovid_client::proto::Reply::Queued {
+            entry: entry(id, "solo_mid"),
+        });
+    }
+    for id in 0..8 {
+        searches.fold_event(&Event::MatchProposed {
+            proposal: proposal(1_000 + id, 2_000 + id, 0),
+        });
+    }
+    for id in 0..cap + 8 {
+        searches.fold_event(&Event::MatchQueued {
+            match_id: MatchId(u64::from(id)),
+            ahead: id,
+            overloaded: false,
+        });
+    }
+    assert_eq!(entry_ids(&searches), (0..cap).collect::<Vec<_>>());
+    assert_eq!(searches.slot_waits().len(), MAX_SEARCHES);
+    searches.fold_event(&Event::MatchProposed {
+        proposal: proposal(7, 3, 0),
+    });
+    assert_eq!(
+        open_proposals(&searches),
+        vec![7],
+        "a known entry still takes its offer"
+    );
+    searches.fold_event(&match_queued(0, true));
+    assert!(
+        searches
+            .slot_waits()
+            .iter()
+            .any(|wait| wait.match_id == MatchId(7) && wait.overloaded)
+    );
 }

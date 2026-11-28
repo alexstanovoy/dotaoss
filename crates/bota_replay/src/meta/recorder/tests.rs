@@ -9,7 +9,7 @@ fn frames(bytes: &[u8]) -> Vec<MetaRecord> {
 #[test]
 fn permanent_departures_survive_the_normal_budget_in_a_match_without_a_result() {
     let mut recorder = Recorder {
-        started: true,
+        phase: Phase::Running,
         ..Recorder::default()
     };
     let sample = MetaRecord::Sample {
@@ -48,7 +48,7 @@ fn permanent_departures_survive_the_normal_budget_in_a_match_without_a_result() 
 #[test]
 fn simultaneous_same_kind_building_falls_have_distinct_location_companions() {
     let mut recorder = Recorder {
-        started: true,
+        phase: Phase::Running,
         ..Recorder::default()
     };
     let unit = |idx| EntityId { idx, generation: 1 };
@@ -97,4 +97,41 @@ fn simultaneous_same_kind_building_falls_have_distinct_location_companions() {
             (1, Some(bota_core::rules::LANE_TOP), Some(2))
         ]
     );
+}
+
+/// What the wire may tell later that schema 1 cannot hold is left out, never written as a
+/// record every reader of the file refuses.
+#[test]
+fn an_identity_schema_1_cannot_hold_is_not_recorded() {
+    let mut recorder = Recorder {
+        phase: Phase::Running,
+        ..Recorder::default()
+    };
+    let identity = |name: &str, version: &str| {
+        ReplayRecord::Msg(bota_proto::ServerMsg::SeatIdentity(
+            bota_proto::SeatIdentity {
+                slot: SlotId(0),
+                name: name.to_owned(),
+                bot: true,
+                version: Some(version.to_owned()),
+            },
+        ))
+    };
+    recorder.push(&identity(
+        &"n".repeat(record::MAX_SEAT_NAME_BYTES + 1),
+        "v1",
+    ));
+    recorder.push(&identity(
+        "engine",
+        &"v".repeat(record::MAX_SEAT_VERSION_BYTES + 1),
+    ));
+    recorder.push(&identity("engine", "v1"));
+    let names: Vec<_> = frames(&recorder.finish())
+        .into_iter()
+        .filter_map(|record| match record {
+            MetaRecord::SeatIdentity(identity) => Some(identity.name),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(names, ["engine"]);
 }

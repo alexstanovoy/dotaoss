@@ -3,10 +3,9 @@
 //! the scenario (edited views folded through the session, as a server would send them).
 use crate::support;
 use bota_client_core::ClientSession;
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind, TeamTurn};
+use bota_lua::{BotSeat, Limits, LuaTeam, ScriptKind, TeamTurn};
 use bota_proto::{
-    DamageKind, EntityId, EventKind, HeroId, ServerMsg, SlotId, Team, UnitKind, UnitView, Vec2,
-    WorldView,
+    DamageKind, EntityId, EventKind, HeroId, SlotId, Team, UnitKind, UnitView, Vec2, WorldView,
 };
 
 /// Seat 0 is the bot; seat 1 is an ally; seat 2 is the enemy. All start at their fountains.
@@ -27,10 +26,7 @@ fn run(session: &ClientSession, declared: &[SlotId], source: &[u8]) -> TeamTurn 
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
         true,
     )
     .unwrap();
@@ -42,7 +38,7 @@ fn run(session: &ClientSession, declared: &[SlotId], source: &[u8]) -> TeamTurn 
 
 fn passes(session: &ClientSession, declared: &[SlotId], source: &[u8]) -> TeamTurn {
     let turn = run(session, declared, source);
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     turn
 }
 
@@ -63,13 +59,7 @@ fn tick(session: &mut ClientSession, edit: impl FnOnce(&mut WorldView), events: 
     view.tick += 1;
     edit(&mut view);
     view.units.sort_by_key(|unit| unit.id);
-    let tick = view.tick;
-    session
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("snapshot");
-    session
-        .ingest(ServerMsg::Events { tick, events }, &mut ())
-        .expect("events");
+    support::ingest_tick(session, view, events);
 }
 
 fn body_like(model: &UnitView, id: u32, kind: UnitKind, team: Team, at: Vec2) -> UnitView {
@@ -357,10 +347,7 @@ fn a_hero_whose_body_was_forgotten_still_counts_through_its_player_record() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     team.add_script(
         SlotId(0),
@@ -374,7 +361,7 @@ end",
     )
     .unwrap();
     let first = team.think(session).unwrap();
-    assert!(first.failures.is_empty(), "{:?}", first.failures);
+    support::assert_ran_clean(&first);
     tick(
         session,
         |view| view.units.retain(|unit| unit.id != scoreboard),
@@ -388,5 +375,5 @@ end",
         "the enemy's track expired after 480 ticks in the fog"
     );
     let later = team.think(session).unwrap();
-    assert!(later.failures.is_empty(), "{:?}", later.failures);
+    support::assert_ran_clean(&later);
 }

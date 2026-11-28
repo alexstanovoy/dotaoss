@@ -175,7 +175,7 @@ fn assert_lua(session: &ClientSession, hero: HeroId, source: &[u8]) {
     lua.add_script(SlotId(0), ScriptKind::Takeover, "castability", source)
         .expect("script");
     let turn = lua.think(session).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 fn session_with_view(mut change: impl FnMut(&mut bota_proto::UnitView)) -> ClientSession {

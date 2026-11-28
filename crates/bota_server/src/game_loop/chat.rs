@@ -112,7 +112,10 @@ impl Server {
             return Some((Speaker::Seat(seat.slot), false));
         }
         let watcher = self.spectators.iter().find(|w| w.id == id)?;
-        Some((Speaker::Spectator(watcher.name.clone()), watcher.late))
+        Some((
+            Speaker::Spectator(watcher.name.clone()),
+            watcher.watch.late(),
+        ))
     }
 
     /// Sends a line to everyone who hears it now, and holds it back with the
@@ -130,7 +133,7 @@ impl Server {
         }
         let holds = held && self.delayed.as_mut().is_some_and(|feed| feed.hold(heard));
         if held && !holds {
-            for watcher in self.spectators.iter().filter(|w| w.late) {
+            for watcher in self.spectators.iter().filter(|w| w.watch.late()) {
                 if self.hearing(watcher.id, heard, speaker_late) == Hearing::Late
                     && let Some(conn) = self.conn(watcher.id)
                 {
@@ -159,14 +162,14 @@ impl Server {
         let Some(watcher) = self.spectators.iter().find(|w| w.id == id) else {
             return Hearing::Never;
         };
-        let watcher_team = watcher.eyes.and_then(|eyes| self.team_of(eyes));
+        let watcher_team = watcher.watch.eyes().and_then(|eyes| self.team_of(eyes));
         let from_team = match &heard.from {
             Speaker::Seat(from) => self.team_of(*from),
             Speaker::Spectator(_) => None,
         };
         watcher_hearing(
-            watcher.locked,
-            watcher.late,
+            watcher.watch.locked(),
+            watcher.watch.late(),
             watcher_team,
             heard,
             from_team,

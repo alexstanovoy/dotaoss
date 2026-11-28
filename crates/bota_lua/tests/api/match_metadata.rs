@@ -31,7 +31,7 @@ fn solo_mid_reports_its_engine_mode_and_assigned_mid_lane_on_both_sides() {
         )
         .expect("script");
         let turn = lua.think(&sessions[index]).expect("think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert_eq!(turn.bots[0].orders.len(), 1);
         assert_eq!(
             turn.bots[0].orders[0].order,
@@ -57,7 +57,7 @@ fn a_non_solo_mid_map_rejects_an_unmapped_engine_mode_and_has_no_lane_assignment
             end
         "#).expect("script");
         let turn = lua.think(&sessions[index]).expect("think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert_eq!(turn.bots[0].orders.len(), 1);
         assert_eq!(
             turn.bots[0].orders[0].order,

@@ -543,7 +543,7 @@ fn delayed_spectator_chat_defense_keeps_team_lines_private_after_view_as() {
     opts.mode = bota_proto::TickMode::Lockstep;
     opts.ack_timeout_ticks = 6000;
     opts.spectators = Spectators::Delayed { secs: 1 };
-    let delay = u32::from(opts.tick_rate);
+    let delay = bota_core::rules::TICKS_PER_SECOND;
     let server = start_ending_server(opts);
     let [mut radiant, mut dire, mut keyed, mut open] = connect_delayed_party(server.addr);
     let step = |r: &mut TestClient, d: &mut TestClient| {

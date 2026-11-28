@@ -148,11 +148,9 @@ fn components(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use luagee::{Error, Keys, Limit, Limits, Lua};
+    use crate::test_support as support;
+    use luagee::{Error, Limit, Limits, Lua};
     use std::rc::Rc;
-    mod support {
-        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-    }
     #[test]
     fn each_equipment_component_visit_costs_one_fuel_beyond_the_call() {
         let (mut local, mut sessions) =
@@ -180,10 +178,7 @@ mod tests {
         for budget in [call, call + 1] {
             let mut lua = Lua::new(
                 Limits::DEFAULT.with_fuel_per_tick(budget),
-                Keys {
-                    hash: [17, 19],
-                    random: 23,
-                },
+                support::DEFAULT_KEYS,
             )
             .expect("vm");
             let function = lua
@@ -228,14 +223,7 @@ mod tests {
             .flatten()
             .find(|item| item.id == ItemId::IRON_BRANCH)
             .expect("owned branch");
-        let mut lua = Lua::new(
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .expect("vm");
+        let mut lua = Lua::new(Limits::DEFAULT, support::DEFAULT_KEYS).expect("vm");
         let function = lua
             .function(
                 "bounded_projection",

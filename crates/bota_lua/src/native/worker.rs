@@ -6,7 +6,7 @@ use bota_client_core::ClientSession;
 use bota_proto::{MapId, ServerMsg, SlotId, Team};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -117,13 +117,17 @@ impl DraftReplay {
 }
 
 /// One request at a time on a dedicated stack. Late outputs are discarded; three consecutive
-/// missed ticks retire the worker. A successful timely reply resets that streak.
+/// missed ticks retire the worker. A successful timely reply resets that streak, and a tick spent on one-time script
+/// initialization, which its own fuel bounds, does not extend it.
 /// Cleanup never waits on the caller. Retired workers finish bounded fuel asynchronously; a process-wide
 /// permit bounds active and retiring workers together to 32. Native limits cannot exceed the script host's.
 pub struct NativeTeam {
     #[cfg(test)]
     // Allows a test to expire a sent request after the worker reaches its reply barrier.
     after_send: Option<AfterSendDeadline>,
+    #[cfg(test)]
+    // Lets a test act while the caller waits for a reply, before the wait can end.
+    before_wait: Option<Box<dyn FnOnce() + Send>>,
     requests: Option<SyncSender<Request>>,
     replies: Option<Receiver<Reply>>,
     worker: Option<JoinHandle<()>>,
@@ -137,9 +141,28 @@ pub struct NativeTeam {
     late_ticks: u8,
     deadline_ticks: u64,
     discard_previous: bool,
+    /// The worker's [`LuaTeam::initialization_signal`].
+    initializing: Arc<AtomicBool>,
+    failures: FailureLedger,
     statistics: Option<crate::statistics::RunStatistics>,
     draft: Option<DraftReplay>,
 }
+
+/// The script failures of every turn a team settled, split by whether its orders were returned or discarded late.
+/// The match result and the summary both read this one ledger, so they never disagree.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FailureLedger {
+    pub accepted: u64,
+    pub discarded: u64,
+}
+
+/// Whether a finished turn's orders were returned to the caller or discarded because they came too late.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Verdict {
+    Accepted,
+    Discarded,
+}
+
 impl NativeTeam {
     pub fn new(config: NativeConfig, modules: ModuleBank) -> Result<Self, NativeError> {
         Self::start(config, modules, || {})
@@ -179,7 +202,7 @@ impl NativeTeam {
                     build_from_sources(config, sources, Some(&input), replay.as_ref())
                 })) {
                     Ok(Ok((mut lua, seats))) => {
-                        if ready.send(Ok(seats)).is_ok() {
+                        if ready.send(Ok((seats, lua.initialization_signal()))).is_ok() {
                             run(&mut lua, input, output);
                         }
                     }
@@ -193,25 +216,14 @@ impl NativeTeam {
             })
             .map_err(|_| NativeError::Setup("could not create Lua team worker".to_owned()))?;
         match startup.recv_timeout(startup_timeout) {
-            Ok(Ok(seats)) => Ok(Self {
-                requests: Some(requests),
-                replies: Some(replies),
-                worker: Some(worker),
-                team,
-                seats,
-                timeout,
-                deterministic,
-                last_tick: None,
-                last_ended: false,
-                in_flight: false,
-                late_ticks: 0,
-                deadline_ticks: 0,
-                #[cfg(test)]
-                after_send: None,
-                discard_previous: false,
-                statistics: measured.then(Default::default),
-                draft,
-            }),
+            Ok(Ok((seats, initializing))) => {
+                let mut native = Self::running(requests, replies, worker, team, seats, timeout);
+                native.deterministic = deterministic;
+                native.initializing = initializing;
+                native.statistics = measured.then(Default::default);
+                native.draft = draft;
+                Ok(native)
+            }
             result => {
                 drop(requests);
                 drop(replies);
@@ -223,6 +235,41 @@ impl NativeTeam {
             }
         }
     }
+    /// A team whose worker answers behind `requests` and `replies`, before its first turn:
+    /// unmeasured, live, and not replaying a draft.
+    fn running(
+        requests: SyncSender<Request>,
+        replies: Receiver<Reply>,
+        worker: JoinHandle<()>,
+        team: Team,
+        seats: Vec<BotSeat>,
+        timeout: Duration,
+    ) -> Self {
+        Self {
+            requests: Some(requests),
+            replies: Some(replies),
+            worker: Some(worker),
+            team,
+            seats,
+            timeout,
+            deterministic: false,
+            last_tick: None,
+            last_ended: false,
+            in_flight: false,
+            late_ticks: 0,
+            deadline_ticks: 0,
+            #[cfg(test)]
+            after_send: None,
+            #[cfg(test)]
+            before_wait: None,
+            discard_previous: false,
+            initializing: Arc::default(),
+            failures: FailureLedger::default(),
+            statistics: None,
+            draft: None,
+        }
+    }
+
     pub(super) fn draft_frames(&self) -> &[ServerMsg] {
         self.draft.as_ref().map_or(&[], |draft| &draft.frames)
     }
@@ -263,15 +310,21 @@ impl NativeTeam {
         }
         self.last_ended = snapshot.ended.is_some();
         self.last_tick = Some(snapshot.tick);
+        // A tick that waits for an initializing turn spends its wall time on that turn. The turn
+        // may start initializing during the wait, so the flag is read when the wait ends.
+        let mut waited_on_initialization = false;
         if self.in_flight {
-            match self.receive(began) {
-                Ok(_) => {} // This reply belongs to the previously missed tick, never the new one.
-                Err(NativeError::Deadline) => return self.late(),
+            let previous = self.receive(began);
+            waited_on_initialization = self.initializing();
+            match previous {
+                // This reply belongs to the previously missed tick, never the new one.
+                Ok(turn) => self.settle(&turn, Verdict::Discarded),
+                Err(NativeError::Deadline) => return self.late(waited_on_initialization),
                 Err(error) => return Err(error),
             }
         }
         if self.remaining(began).is_none() {
-            return self.late();
+            return self.late(waited_on_initialization);
         }
         let request = Request {
             capture_ns,
@@ -294,14 +347,25 @@ impl NativeTeam {
         if let Some(after_send) = self.after_send.take() {
             after_send(&mut self.timeout);
         }
+        self.answer(began, waited_on_initialization)
+    }
+
+    /// The reply to the request just sent: its turn when it came within the deadline, else a
+    /// late tick whose turn, if any, is discarded.
+    fn answer(&mut self, began: Instant, waited_on_initialization: bool) -> Reply {
         match self.receive(began) {
             Ok(turn) if began.elapsed() <= self.timeout => {
                 self.late_ticks = 0;
+                self.settle(&turn, Verdict::Accepted);
                 Ok(turn)
             }
-            Ok(_) | Err(NativeError::Deadline) => {
+            late @ (Ok(_) | Err(NativeError::Deadline)) => {
+                if let Ok(turn) = &late {
+                    self.settle(turn, Verdict::Discarded);
+                }
                 self.discard_previous = true;
-                self.late()
+                let initializing = waited_on_initialization || self.initializing();
+                self.late(initializing)
             }
             Err(error) => Err(error),
         }
@@ -345,8 +409,8 @@ impl NativeTeam {
             .expect("active worker")
             .recv()
             .map_err(|_| NativeError::Closed)?;
-        if let (Some(summary), Ok(turn)) = (&mut self.statistics, &reply) {
-            record_turn(summary, turn);
+        if let Ok(turn) = &reply {
+            self.settle(turn, Verdict::Accepted);
         }
         if reply.is_err() {
             self.retire();
@@ -358,6 +422,22 @@ impl NativeTeam {
         self.statistics.as_ref()
     }
 
+    pub fn failures(&self) -> FailureLedger {
+        self.failures
+    }
+
+    /// Counts a finished turn's failures once, in the ledger and, when measured, in the summary.
+    fn settle(&mut self, turn: &TeamTurn, verdict: Verdict) {
+        let count = match verdict {
+            Verdict::Accepted => &mut self.failures.accepted,
+            Verdict::Discarded => &mut self.failures.discarded,
+        };
+        *count = count.saturating_add(turn.failure_count());
+        if let Some(summary) = &mut self.statistics {
+            record_turn(summary, turn, verdict);
+        }
+    }
+
     fn remaining(&self, began: Instant) -> Option<Duration> {
         self.timeout
             .checked_sub(began.elapsed())
@@ -365,6 +445,10 @@ impl NativeTeam {
     }
 
     fn receive(&mut self, began: Instant) -> Reply {
+        #[cfg(test)]
+        if let Some(before_wait) = self.before_wait.take() {
+            before_wait();
+        }
         let Some(remaining) = self.remaining(began) else {
             return Err(NativeError::Deadline);
         };
@@ -376,9 +460,6 @@ impl NativeTeam {
         {
             Ok(result) => {
                 self.in_flight = false;
-                if let (Some(summary), Ok(turn)) = (&mut self.statistics, &result) {
-                    record_turn(summary, turn);
-                }
                 if result.is_err() {
                     self.retire();
                 }
@@ -397,12 +478,21 @@ impl NativeTeam {
         self.deadline_ticks
     }
 
-    fn late(&mut self) -> Reply {
+    fn initializing(&self) -> bool {
+        self.initializing.load(Ordering::Acquire)
+    }
+
+    /// Discards a late turn. One-time initialization is bounded by its own fuel, not by the tick deadline, so a tick
+    /// spent on it is counted as late but does not move the team toward retirement.
+    fn late(&mut self, initializing: bool) -> Reply {
         if let (Some(summary), Some(tick)) = (&mut self.statistics, self.last_tick) {
             summary.late.record(tick);
             summary.discarded.record_once_recent(tick);
         }
         self.deadline_ticks = self.deadline_ticks.saturating_add(1);
+        if initializing {
+            return Err(NativeError::Deadline);
+        }
         self.late_ticks = self.late_ticks.saturating_add(1);
         if self.late_ticks >= MAX_CONSECUTIVE_LATE_TICKS {
             self.retire();
@@ -482,7 +572,8 @@ fn replay_live_draft(
             .map_err(setup)?;
         draft_frame(&mut lua, index as u32 * 2)?;
     }
-    lua.mark_selection_finished();
+    lua.finish_selection(crate::Picks::Recorded)
+        .map_err(setup)?;
     lua.load_pack().map_err(setup)?;
     Ok((lua, config.seats.clone()))
 }
@@ -510,7 +601,7 @@ fn offline_picks(
             break;
         }
     }
-    let seats = lua.finish_selection().map_err(setup)?;
+    let seats = lua.finish_selection(crate::Picks::Decide).map_err(setup)?;
     Ok((lua, seats))
 }
 
@@ -662,20 +753,34 @@ fn bounded_limits(limits: Limits) -> bool {
         && limits.module_size <= cap.module_size
         && limits.scripts_size <= cap.scripts_size
         && limits.module_count <= cap.module_count
+        && limits.math_mode == cap.math_mode
 }
 
 #[cfg(test)]
 mod tests;
 
-pub(super) fn record_turn(summary: &mut crate::statistics::RunStatistics, turn: &TeamTurn) {
+/// Records a turn's measurements; only an accepted turn's failures count as the summary's script failures.
+pub(super) fn record_turn(
+    summary: &mut crate::statistics::RunStatistics,
+    turn: &TeamTurn,
+    verdict: Verdict,
+) {
     if let Some(data) = &turn.statistics {
         summary.record(data);
-        summary.script_failures = summary
-            .script_failures
-            .saturating_add(turn.hook_activity.suppressed_team_errors)
-            .saturating_add(turn.hook_activity.suppressed_callback_errors);
+        if verdict == Verdict::Discarded {
+            summary.discarded_script_failures = summary
+                .discarded_script_failures
+                .saturating_add(turn.failure_count());
+        } else {
+            summary.script_failures = summary
+                .script_failures
+                .saturating_add(turn.hook_activity.suppressed_team_errors)
+                .saturating_add(turn.hook_activity.suppressed_callback_errors);
+        }
         for failure in &turn.failures {
-            summary.failure(&failure.error.to_string());
+            if verdict == Verdict::Accepted {
+                summary.failure(&failure.error.to_string());
+            }
             if matches!(
                 failure.error,
                 luagee::Error::Limit(luagee::Limit::FuelPerCall | luagee::Limit::FuelPerTick)

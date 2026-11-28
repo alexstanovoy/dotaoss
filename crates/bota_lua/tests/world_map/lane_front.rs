@@ -30,7 +30,7 @@ fn lane_front_empty_creeps_and_tower_fronts_are_viewer_relative_on_both_sides() 
         )
         .unwrap();
         let result = lua.think(session).unwrap();
-        assert!(result.failures.is_empty(), "{:?}", result.failures);
+        support::assert_ran_clean(&result);
     }
 }
 
@@ -69,7 +69,7 @@ fn observed_creeps_advance_the_front_without_waiting_for_waves() {
         );
         lua.add_script(SlotId(index as u8),ScriptKind::Takeover,"front_wave",b"function Think() local front=GetLaneFrontAmount(GetTeam(),LANE_MID,true); assert(front>0 and front<1) end").unwrap();
         let turn = lua.think(&sessions[index]).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
     }
 }
 
@@ -97,6 +97,6 @@ fn full_map_pregame_fronts_start_at_each_sides_living_lane_towers() {
         )
         .unwrap();
         let turn = lua.think(session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
     }
 }

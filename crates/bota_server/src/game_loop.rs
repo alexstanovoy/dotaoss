@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 
 use bota_core::{Catalogue, WIRE_FINGERPRINT, rules};
 use bota_proto::{
-    AbortReason, CataloguePrefix, ClientMsg, Heard, HeroId, MapId, MatchLeave, MatchReport,
-    PlayerId, RejectReason, ReplayRecord, Role, SeatKey, ServerMsg, SlotId, SlotOrder, Team,
-    TickMode, WorldView, encode_frame_to_vec,
+    AbortReason, CataloguePrefix, ClientMsg, Heard, HeroId, MAX_SEATS, MapId, MatchLeave,
+    MatchReport, PlayerId, RejectReason, ReplayRecord, Role, SeatKey, ServerMsg, SlotId, SlotOrder,
+    Team, TickMode, WorldView, encode_frame_to_vec,
 };
 use rand_chacha::rand_core::Rng as _;
 
@@ -26,7 +26,7 @@ use crate::net::{Connection, FrameStream, Linger, Listeners, LiveConnections, Ne
 use crate::outside::{Ask, Outside, wire_seconds};
 use crate::pick_clock::PickClock;
 use crate::replay::ReplayWriter;
-use crate::spectators::{DelayedFeed, HeldTick, MAX_DELAYED_TICKS, Spectators, sight};
+use crate::spectators::{DelayedFeed, HeldTick, MAX_DELAY_SECS, Spectators, sight};
 
 use crate::game::perspective::seat_orders;
 pub(crate) use crate::game::perspective::{side_events, side_view, visible_events};
@@ -179,7 +179,7 @@ const MAX_LOBBY_DRAIN: usize = 4096;
 
 /// Minimum interval between consecutive `LobbyState` broadcasts in the lobby phase (at most 20/s),
 /// while the first change after an idle span flushes immediately with zero latency.
-const LOBBY_BROADCAST_INTERVAL: Duration = Duration::from_millis(50);
+pub(crate) const LOBBY_BROADCAST_INTERVAL: Duration = Duration::from_millis(50);
 
 /// How a match ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -301,13 +301,57 @@ pub fn run_ability_draft(
 #[derive(Default)]
 pub(crate) struct TestHooks {
     pub hello_deadline: Option<Duration>,
-    /// The lobby's clock (the time to start the match, the time to give up on nobody coming)
-    /// runs only once this is sent to: a test admits the connections it is about first.
-    pub start_gate: Option<Receiver<()>>,
+    /// The lobby's time: the time to start the match, to give up on nobody coming, to broadcast
+    /// the lobby again and of the picks. A [`Clock::manual`] one moves only when the test says.
+    pub clock: Clock,
     /// A peer let go is read on until this fires, not for [`Linger::SERVED`]'s span.
     pub linger: Option<crate::net::LingerSwitch>,
     /// The lobby reads no event while this is held: a test queues several before it hears any.
     pub hold: Option<std::sync::Arc<Hold>>,
+}
+
+/// Where the lobby's time comes from: the wall clock, or a test's that moves only when told.
+#[derive(Clone, Debug, Default)]
+pub(crate) enum Clock {
+    #[default]
+    Wall,
+    #[cfg(test)]
+    Manual(std::sync::Arc<std::sync::Mutex<Instant>>),
+}
+
+impl Clock {
+    fn now(&self) -> Instant {
+        match self {
+            Clock::Wall => Instant::now(),
+            #[cfg(test)]
+            Clock::Manual(now) => *now.lock().expect("the test clock"),
+        }
+    }
+
+    /// The longest a wait for an event may last: a manual clock moves without telling the lobby,
+    /// which therefore looks at it again soon.
+    fn poll(&self) -> Option<Duration> {
+        match self {
+            Clock::Wall => None,
+            #[cfg(test)]
+            Clock::Manual(_) => Some(Duration::from_millis(2)),
+        }
+    }
+
+    /// A clock standing still at the time it is made.
+    #[cfg(test)]
+    pub(crate) fn manual() -> Clock {
+        Clock::Manual(std::sync::Arc::new(std::sync::Mutex::new(Instant::now())))
+    }
+
+    /// Moves a manual clock on by `by`.
+    #[cfg(test)]
+    pub(crate) fn advance(&self, by: Duration) {
+        let Clock::Manual(now) = self else {
+            panic!("only a manual clock is moved by hand");
+        };
+        *now.lock().expect("the test clock") += by;
+    }
 }
 
 /// The lobby's hold ([`TestHooks::hold`]): the test sets `held`, and the lobby says it stopped
@@ -338,6 +382,10 @@ fn run_inner(
     #[cfg(test)] hooks: TestHooks,
 ) -> std::io::Result<MatchEnd> {
     check_opts(&opts).map_err(std::io::Error::other)?;
+    #[cfg(test)]
+    let clock = hooks.clock;
+    #[cfg(not(test))]
+    let clock = Clock::Wall;
     let secrets = draw_secrets(opts.seed, opts.match_id)?;
     let replay = ReplayWriter::open_with_profiles(
         opts.replay.as_deref(),
@@ -348,35 +396,15 @@ fn run_inner(
     )?;
     let (tx, rx) = channel();
     listeners.into().start(&tx)?;
-    let roster = match opts.reserved.len() {
-        0 => Roster::new(opts.players, opts.dummy_seat),
-        _ => Roster::reserved(&opts.reserved),
-    };
-    let delayed = opts
-        .spectators
-        .delay_ticks(opts.tick_rate)
-        .map(DelayedFeed::new);
+    let roster = match_roster(&opts);
+    let delayed = opts.spectators.delay_ticks().map(DelayedFeed::new);
     if opts.spectators == Spectators::Open {
         eprintln!(
             "bota_server: --spectators open: anyone may watch the whole map live; for local use only"
         );
     }
-    let trees = crate::game::tree_positions(
-        bota_core::map_of(opts.map),
-        crate::game::terrain_of(bota_core::map_of(opts.map)),
-    );
-    assert!(
-        trees.len() <= bota_proto::limits::MAX_STATIC_TREES,
-        "the map holds {} trees, more than the wire carries ({})",
-        trees.len(),
-        bota_proto::limits::MAX_STATIC_TREES
-    );
-    let scenery = ServerMsg::Scenery {
-        map: opts.map,
-        trees,
-    };
     let mut server = Server {
-        scenery,
+        scenery: scenery(opts.map),
         rates: Rates::new(Instant::now()),
         heard: Vec::new(),
         lobby_dirty: false,
@@ -399,7 +427,8 @@ fn run_inner(
         roster,
         next_player: 1,
         told: participants::Told::default(),
-        started: Instant::now(),
+        started: clock.now(),
+        clock,
         outside,
         delayed,
         pick_clock: PickClock::Waiting,
@@ -407,37 +436,66 @@ fn run_inner(
         world_tick: Arc::new(AtomicU32::new(0)),
         ability_draft,
         #[cfg(test)]
-        start_gate: hooks.start_gate,
-        #[cfg(test)]
         hold: hooks.hold,
         #[cfg(test)]
         hello_deadline: hooks.hello_deadline.unwrap_or(HELLO_DEADLINE),
     };
-    match server.lobby_phase() {
-        Lobby::Match(cfg) => server.match_phase(*cfg),
-        Lobby::Abandoned => {
-            let end = MatchEnd::Abandoned {
-                leaves: server.left.clone(),
-            };
-            server.outside.tell(&end);
-            server.close_all();
-            Ok(end)
-        }
-        Lobby::Aborted(reason) => {
-            server.broadcast(&ServerMsg::MatchAborted {
-                reason,
-                stats: None,
-            });
-            let replay = std::mem::replace(&mut server.replay, ReplayWriter::disabled());
-            let replay_truncated = replay.finish();
-            let end = MatchEnd::Aborted {
-                reason,
-                report: None,
-                replay_truncated,
-            };
-            server.outside.tell(&end);
-            server.close_all();
-            Ok(end)
+    let lobby = server.lobby_phase();
+    server.after_lobby(lobby)
+}
+
+/// The seats of a match: its reservations when it has any, else open ones.
+fn match_roster(opts: &ServerOpts) -> Roster {
+    match opts.reserved.len() {
+        0 => Roster::new(opts.players, opts.dummy_seat),
+        _ => Roster::reserved(&opts.reserved),
+    }
+}
+
+/// The map and its trees, as whoever joins before the match starts is told them.
+fn scenery(map: MapId) -> ServerMsg {
+    let trees = crate::game::tree_positions(
+        bota_core::map_of(map),
+        crate::game::terrain_of(bota_core::map_of(map)),
+    );
+    assert!(
+        trees.len() <= bota_proto::limits::MAX_STATIC_TREES,
+        "the map holds {} trees, more than the wire carries ({})",
+        trees.len(),
+        bota_proto::limits::MAX_STATIC_TREES
+    );
+    ServerMsg::Scenery { map, trees }
+}
+
+impl Server {
+    /// Plays the match the lobby set up, or ends the server as the lobby ended.
+    fn after_lobby(&mut self, lobby: Lobby) -> std::io::Result<MatchEnd> {
+        match lobby {
+            Lobby::Match(cfg) => self.match_phase(*cfg),
+            Lobby::Abandoned => {
+                let end = MatchEnd::Abandoned {
+                    leaves: self.left.clone(),
+                };
+                self.outside.tell(&end);
+                self.close_all();
+                Ok(end)
+            }
+            Lobby::Aborted(reason) => {
+                self.broadcast(&ServerMsg::MatchAborted {
+                    reason,
+                    stats: None,
+                });
+                let replay = std::mem::replace(&mut self.replay, ReplayWriter::disabled());
+                let replay_truncated = replay.finish();
+                let end = MatchEnd::Aborted {
+                    reason,
+                    report: None,
+                    replay_truncated,
+                };
+                self.outside.tell(&end);
+                self.close_all();
+                Ok(end)
+            }
         }
     }
 }
@@ -455,40 +513,12 @@ enum Lobby {
 /// Seats a side holds at most: a Dota lobby's team has five slots.
 pub const MAX_SIDE_SEATS: usize = 5;
 
+const _: () = assert!(2 * MAX_SIDE_SEATS == MAX_SEATS);
+
 /// What the options must agree on beyond what their types hold; [`run`]
 /// checks it before anything else.
 pub fn check_opts(opts: &ServerOpts) -> Result<(), String> {
-    if opts.reserved.len() > usize::from(u8::MAX) {
-        return Err("at most 255 reserved seats".to_owned());
-    }
-    for seat in &opts.reserved {
-        if let crate::lobby::VersionSource::Fixed(Some(version)) = &seat.version {
-            if !bota_proto::valid_version(version) {
-                return Err("invalid reserved version".to_owned());
-            }
-            if seat.kind != Some(Role::Bot) {
-                return Err("only a bot reservation may have a version".to_owned());
-            }
-        }
-    }
-    let sides = match opts.reserved.len() {
-        // Unreserved seats alternate, Radiant first.
-        0 => {
-            let seats = usize::from(opts.players);
-            [seats.div_ceil(2), seats / 2]
-        }
-        _ => [Team::Radiant, Team::Dire].map(|side| {
-            opts.reserved
-                .iter()
-                .filter(|seat| seat.team == side)
-                .count()
-        }),
-    };
-    if sides.iter().any(|seats| *seats > MAX_SIDE_SEATS) {
-        return Err(format!(
-            "a side holds at most {MAX_SIDE_SEATS} seats, as a Dota lobby's team does"
-        ));
-    }
+    let seats = check_seats(opts)?;
     // Cheats are for a match with nobody to cheat against: one its host starts for itself, or
     // one reserved seat (a service's Demo Hero). Two or more reserved seats are what a
     // matchmaking service launches for people playing each other, whose matches never cheat,
@@ -530,12 +560,21 @@ pub fn check_opts(opts: &ServerOpts) -> Result<(), String> {
             MAX_PICK_TIME.as_secs()
         ));
     }
-    let seats = match opts.reserved.len() {
-        0 => usize::from(opts.players),
-        n => n,
-    };
     crate::game::check_order_delays(&opts.order_delays, seats)
         .map_err(|error| error.to_string())?;
+    check_heroes(opts, seats)?;
+    match opts.spectators {
+        Spectators::Delayed { secs } if !(1..=MAX_DELAY_SECS).contains(&secs) => Err(format!(
+            "spectators {}: a delay is 1 to {MAX_DELAY_SECS} seconds of game time",
+            opts.spectators
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The heroes a match offers: each one that exists, once, enough for every seat to pick its own
+/// unless seats may share one.
+fn check_heroes(opts: &ServerOpts, seats: usize) -> Result<(), String> {
     let offered = opts
         .heroes
         .as_ref()
@@ -562,13 +601,53 @@ pub fn check_opts(opts: &ServerOpts) -> Result<(), String> {
             return Err(format!("the allowed heroes name hero {} twice", hero.0));
         }
     }
-    match opts.spectators.delay_ticks(opts.tick_rate) {
-        Some(ticks) if ticks > MAX_DELAYED_TICKS => Err(format!(
-            "spectators {} at {} ticks a second holds back more than {MAX_DELAYED_TICKS} ticks",
-            opts.spectators, opts.tick_rate
-        )),
-        _ => Ok(()),
+    Ok(())
+}
+
+/// The seats of the match, which every per-seat table of the match is sized for: at most
+/// [`MAX_SEATS`], each on Radiant or Dire, at most [`MAX_SIDE_SEATS`] a side.
+fn check_seats(opts: &ServerOpts) -> Result<usize, String> {
+    let seats = match opts.reserved.len() {
+        0 => usize::from(opts.players),
+        reserved => reserved,
+    };
+    if seats > MAX_SEATS {
+        return Err(format!(
+            "a match holds at most {MAX_SEATS} seats, not {seats}"
+        ));
     }
+    for (slot, seat) in opts.reserved.iter().enumerate() {
+        if !matches!(seat.team, Team::Radiant | Team::Dire) {
+            return Err(format!(
+                "reserved seat {slot} plays for {:?}: a seat plays for Radiant or Dire",
+                seat.team
+            ));
+        }
+        if let crate::lobby::VersionSource::Fixed(Some(version)) = &seat.version {
+            if !bota_proto::valid_version(version) {
+                return Err("invalid reserved version".to_owned());
+            }
+            if seat.kind != Some(Role::Bot) {
+                return Err("only a bot reservation may have a version".to_owned());
+            }
+        }
+    }
+    let sides = match opts.reserved.len() {
+        // Unreserved seats alternate, Radiant first.
+        0 => [seats.div_ceil(2), seats / 2],
+        _ => [Team::Radiant, Team::Dire].map(|side| {
+            opts.reserved
+                .iter()
+                .filter(|seat| seat.team == side)
+                .count()
+        }),
+    };
+    if sides.iter().any(|seats| *seats > MAX_SIDE_SEATS) {
+        return Err(format!(
+            "a side holds at most {MAX_SIDE_SEATS} seats, as a Dota lobby's team does"
+        ));
+    }
+    Ok(seats)
 }
 
 /// The secrets of the match: from the seed when one was given, else from a
@@ -598,13 +677,7 @@ type SideProjection = (
 /// A connection that said Hello as a spectator.
 struct Watcher {
     id: PlayerId,
-    /// The seat whose eyes it watches through. Absent watches everything.
-    eyes: Option<SlotId>,
-    /// Whether the key it came with fixed its eyes: then it watches live and
-    /// is told that seat's orders.
-    locked: bool,
-    /// Whether it watches from the delayed feed.
-    late: bool,
+    watch: Watch,
     /// The name it announced, as a seat's is shown.
     name: String,
     /// Whether this spectator needs a one-shot catch-up of neutral crafting & equipped facts
@@ -612,15 +685,36 @@ struct Watcher {
     needs_neutral_sync: bool,
 }
 
-/// How a spectator may watch.
+/// How a spectator watches. Only a keyless one chooses its eyes (`ViewAs`); absent eyes watch
+/// the whole map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Watch {
     /// Through the eyes of the seat its key opens, live, with its orders.
     Seat(SlotId),
     /// Live, without orders ([`Spectators::Open`]).
-    Live,
+    Live { eyes: Option<SlotId> },
     /// From the delayed feed ([`Spectators::Delayed`]).
-    Late,
+    Late { eyes: Option<SlotId> },
+}
+
+impl Watch {
+    /// The seat whose eyes it watches through.
+    fn eyes(self) -> Option<SlotId> {
+        match self {
+            Watch::Seat(slot) => Some(slot),
+            Watch::Live { eyes } | Watch::Late { eyes } => eyes,
+        }
+    }
+
+    /// Whether a seat's key fixed its eyes.
+    fn locked(self) -> bool {
+        matches!(self, Watch::Seat(_))
+    }
+
+    /// Whether it watches from the delayed feed.
+    fn late(self) -> bool {
+        matches!(self, Watch::Late { .. })
+    }
 }
 
 /// What a Hello entitles its connection to.
@@ -680,13 +774,12 @@ struct Server {
     /// The map and its trees, told to whoever joins before the match starts.
     scenery: ServerMsg,
     secrets: MatchSecrets,
+    /// When the lobby opened, by [`Server::clock`].
     started: Instant,
+    /// The lobby's time.
+    clock: Clock,
     /// What the service that runs the server asks of it: a time limit, a request to stop.
     outside: Outside,
-    /// Tests only: the lobby's clock (the time to start the match, the time to give up on
-    /// nobody coming) does not run until this is sent to.
-    #[cfg(test)]
-    start_gate: Option<Receiver<()>>,
     /// Tests only: the lobby reads no event while this is held.
     #[cfg(test)]
     hold: Option<std::sync::Arc<Hold>>,
@@ -839,7 +932,7 @@ impl Server {
         if !self.lobby_dirty {
             return;
         }
-        let now = Instant::now();
+        let now = self.clock.now();
         if self
             .last_lobby_flush
             .is_some_and(|last| now < last + LOBBY_BROADCAST_INTERVAL)
@@ -853,7 +946,7 @@ impl Server {
         if !std::mem::take(&mut self.lobby_dirty) {
             return;
         }
-        self.last_lobby_flush = Some(Instant::now());
+        self.last_lobby_flush = Some(self.clock.now());
         let msg = self.lobby_state_for(clock);
         for conn in self.conns.iter().filter(|c| self.greeted(c.id)) {
             conn.send_lobby(&msg);
@@ -875,7 +968,7 @@ impl Server {
         ServerMsg::LobbyState {
             slots: self.roster.lobby_slots(),
             same_heroes: self.opts.same_heroes,
-            pick: clock.phase(Instant::now()),
+            pick: clock.phase(self.clock.now()),
             heroes: self.allowed_heroes(),
             catalogue: self.shared_catalogue().prefix(),
         }
@@ -1183,8 +1276,8 @@ impl Server {
         }
         match self.opts.spectators {
             Spectators::Off => None,
-            Spectators::Open => Some(Watch::Live),
-            Spectators::Delayed { .. } => Some(Watch::Late),
+            Spectators::Open => Some(Watch::Live { eyes: None }),
+            Spectators::Delayed { .. } => Some(Watch::Late { eyes: None }),
         }
     }
 
@@ -1412,19 +1505,11 @@ impl Server {
     /// Registers a spectator, unless the seat its key opens already admitted
     /// as many as it may.
     fn watch(&mut self, id: PlayerId, watch: Watch, name: &str) -> Result<(), RejectReason> {
-        let eyes = match watch {
-            Watch::Seat(slot) => Some(slot),
-            Watch::Live | Watch::Late => None,
-        };
-        if let Some(slot) = eyes {
+        if let Watch::Seat(slot) = watch {
             if self.has_left(slot) {
                 return Err(RejectReason::NotAdmitted);
             }
-            let watching = self
-                .spectators
-                .iter()
-                .filter(|w| w.locked && w.eyes == Some(slot))
-                .count();
+            let watching = self.spectators.iter().filter(|w| w.watch == watch).count();
             if watching >= self.opts.max_spectators_per_seat {
                 return Err(RejectReason::NotAdmitted);
             }
@@ -1434,9 +1519,7 @@ impl Server {
         }
         self.spectators.push(Watcher {
             id,
-            eyes,
-            locked: eyes.is_some(),
-            late: watch == Watch::Late,
+            watch,
             name: bota_core::clean_name(name),
             needs_neutral_sync: true,
         });
@@ -1453,7 +1536,7 @@ impl Server {
         let keyless = || {
             self.spectators
                 .iter()
-                .filter(|w| !w.locked)
+                .filter(|w| !w.watch.locked())
                 .filter_map(|w| self.conn(w.id))
         };
         if let Some(most) = self.opts.max_connections
@@ -1516,10 +1599,7 @@ impl Server {
     /// set for it runs out. Abandoned when the time ran out with no seat held
     /// and such a match is to be abandoned; aborted when the service ends it.
     fn lobby_phase(&mut self) -> Lobby {
-        #[cfg(test)]
-        let mut gated = self.start_gate.take();
-        #[allow(unused_mut)] // the gate (tests) moves them
-        let (mut start_by, mut abandon_by) = self.lobby_deadlines(self.started);
+        let (start_by, mut abandon_by) = self.lobby_deadlines(self.started);
         loop {
             #[cfg(test)]
             if let Some(hold) = &self.hold {
@@ -1531,30 +1611,10 @@ impl Server {
                     continue;
                 }
             }
-            #[cfg(test)]
-            let polled = {
-                if gated.as_ref().is_some_and(|gate| gate.try_recv().is_ok()) {
-                    gated = None;
-                    (start_by, abandon_by) = self.lobby_deadlines(Instant::now());
-                }
-                // Held: no deadline of the lobby's own, only a look at the gate now and then.
-                gated
-                    .as_ref()
-                    .map(|_| {
-                        (start_by, abandon_by) = (None, None);
-                        Instant::now() + Duration::from_millis(5)
-                    })
-                    // A hold is looked at as often: no wait for an event outlasts it.
-                    .or_else(|| {
-                        self.hold
-                            .as_ref()
-                            .map(|_| Instant::now() + Duration::from_millis(5))
-                    })
-            };
             if let Some(reason) = self.outside_ends() {
                 return Lobby::Aborted(reason);
             }
-            if self.run_pick_clock(Instant::now()) {
+            if self.run_pick_clock(self.clock.now()) {
                 return self.close_lobby();
             }
             self.flush_lobby();
@@ -1563,20 +1623,10 @@ impl Server {
                 .chain(abandon_by)
                 .chain(self.pick_clock.due())
                 .chain(self.next_lobby_flush_due())
-                .chain(self.outside_looks_again())
-                .chain({
-                    #[cfg(test)]
-                    {
-                        polled
-                    }
-                    #[cfg(not(test))]
-                    {
-                        None
-                    }
-                })
+                .chain(self.outside_looks_again(self.clock.now()))
                 .min();
             let Some(event) = self.lobby_event(deadline) else {
-                let now = Instant::now();
+                let now = self.clock.now();
                 if abandon_by.is_some_and(|by| now >= by) {
                     if !self.roster.anyone_seated() {
                         eprintln!("bota_server: no seat was held when the lobby ran out of time");
@@ -1602,7 +1652,7 @@ impl Server {
             return Some(Lobby::Abandoned);
         }
         for _ in 0..MAX_LOBBY_DRAIN {
-            if self.run_pick_clock(Instant::now()) {
+            if self.run_pick_clock(self.clock.now()) {
                 return Some(self.close_lobby());
             }
             let Ok(next) = self.rx.try_recv() else {
@@ -1680,9 +1730,11 @@ impl Server {
     }
 
     /// When the lobby has to look at what the service asks again, if it watches anything.
-    fn outside_looks_again(&self) -> Option<Instant> {
+    /// The time given as `now` is the caller's own: the lobby's clock in the lobby, the wall
+    /// clock for the match's waits.
+    fn outside_looks_again(&self, now: Instant) -> Option<Instant> {
         let after = self.outside.look_again_in(self.outside.elapsed())?;
-        Instant::now().checked_add(after)
+        now.checked_add(after)
     }
 
     /// One message in the lobby.
@@ -1713,7 +1765,7 @@ impl Server {
                         id,
                         hero,
                         self.opts.same_heroes,
-                        clock.late_secs(Instant::now()),
+                        clock.late_secs(self.clock.now()),
                         clock.is_past_selection(),
                     )
                 {
@@ -1761,25 +1813,41 @@ impl Server {
     fn lobby_event(&mut self, deadline: Option<Instant>) -> Option<NetEvent> {
         loop {
             self.drop_strangers();
-            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            let now = self.clock.now();
+            if deadline.is_some_and(|deadline| now >= deadline) {
                 return None;
             }
-            let wake = deadline
+            // A stranger's deadline is the wall clock's, as its connection's opening is.
+            let wait = deadline
+                .map(|deadline| deadline.saturating_duration_since(now))
                 .into_iter()
-                .chain(self.next_stranger_deadline())
+                .chain(
+                    self.next_stranger_deadline()
+                        .map(|due| due.saturating_duration_since(Instant::now())),
+                )
+                .chain(self.poll())
                 .min();
-            let Some(wake) = wake else {
+            let Some(wait) = wait else {
                 return self.rx.recv().ok();
             };
-            match self
-                .rx
-                .recv_timeout(wake.saturating_duration_since(Instant::now()))
-            {
+            match self.rx.recv_timeout(wait) {
                 Ok(event) => return Some(event),
+                // What a test holds changed without an event: the lobby looks at it again.
+                Err(RecvTimeoutError::Timeout) if self.poll().is_some() => return None,
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return None,
             }
         }
+    }
+
+    /// The longest a wait for an event may last: what a test holds, a manual clock or the lobby's
+    /// hold, changes without an event, and the lobby looks at it again this soon.
+    fn poll(&self) -> Option<Duration> {
+        #[cfg(test)]
+        if self.hold.is_some() {
+            return Some(Duration::from_millis(2));
+        }
+        self.clock.poll()
     }
 
     /// Starts, advances and ends the clock before the match as the time
@@ -2132,7 +2200,7 @@ impl Server {
             let now = Instant::now();
             let linger_due = now + until.saturating_sub(self.outside.elapsed());
             let wake = self
-                .outside_looks_again()
+                .outside_looks_again(now)
                 .map_or(linger_due, |look| look.min(linger_due));
             match self.rx.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(NetEvent::Connected(stream)) => drop(stream),
@@ -2257,7 +2325,7 @@ impl Server {
     /// chose; one watching the whole map is told both seats' orders too.
     fn show_late(&mut self, held: &HeldTick) {
         let mut synced = Vec::new();
-        for watcher in self.spectators.iter().filter(|w| w.late) {
+        for watcher in self.spectators.iter().filter(|w| w.watch.late()) {
             let Some(conn) = self.conn(watcher.id) else {
                 continue;
             };
@@ -2327,12 +2395,12 @@ impl Server {
         } = told;
         let mut full = world.view_full();
         full.order_delays = line.views(None);
-        let (full_frame, full_view) = snapshot_frame_and_view(full);
+        let full_frame = snapshot_frame(&full);
         let open_eyes = |team| {
             self.delayed.is_some() || has_open_eyes(&self.spectators, team, |id| self.sight_of(id))
         };
         let open_full_frame = open_eyes(None)
-            .then(|| open_snapshot_frame(full_view.clone()))
+            .then(|| open_snapshot_frame(full.clone()))
             .flatten();
         let full_events = visible_events(events, None);
         let sides = [Team::Radiant, Team::Dire].map(|team| {
@@ -2340,7 +2408,7 @@ impl Server {
             let open_frame = open_eyes(Some(team))
                 .then(|| open_snapshot_frame(view.clone()))
                 .flatten();
-            let frame = snapshot_frame(view);
+            let frame = snapshot_frame(&view);
             (
                 team,
                 frame,
@@ -2349,7 +2417,7 @@ impl Server {
             )
         });
         if let Some(frame) = &full_frame {
-            replay.record_snapshot(&full_view, frame);
+            replay.record_snapshot(&full, frame);
         }
         self.send_live_ticks(
             world,
@@ -2392,10 +2460,9 @@ impl Server {
         taken: &[SlotOrder],
     ) {
         let watching = |id: PlayerId| {
-            self.roster.seat_of(id).is_some()
-                || self.spectators.iter().any(|w| w.id == id && !w.late)
+            self.roster.seat_of(id).is_some() || self.watcher(id).is_some_and(|w| !w.watch.late())
         };
-        let locked = |id: PlayerId| self.spectators.iter().any(|w| w.id == id && w.locked);
+        let locked = |id: PlayerId| self.watcher(id).is_some_and(|w| w.watch.locked());
         let mut synced_peers = Vec::new();
         for conn in self.conns.iter().filter(|c| watching(c.id)) {
             let Some((eyes, viewing)) = self.sight_of(conn.id) else {
@@ -2411,10 +2478,7 @@ impl Server {
                 None => (if open { open_full_frame } else { full_frame }, full_events),
             };
             let needs_sync = seat.is_some_and(|seat| seat.needs_neutral_sync)
-                || self
-                    .spectators
-                    .iter()
-                    .any(|w| w.id == conn.id && !w.late && w.needs_neutral_sync);
+                || (self.watcher(conn.id)).is_some_and(|w| !w.watch.late() && w.needs_neutral_sync);
             if let Some(frame) = frame {
                 if needs_sync {
                     let mut catchup = world.neutral_crafting_catchup_events(viewing);
@@ -2445,6 +2509,11 @@ impl Server {
         self.clear_synced_peers(&synced_peers);
     }
 
+    /// The spectator connection `id` is, if it is one.
+    fn watcher(&self, id: PlayerId) -> Option<&Watcher> {
+        self.spectators.iter().find(|watcher| watcher.id == id)
+    }
+
     fn clear_synced_peers(&mut self, synced_peers: &[PlayerId]) {
         for &id in synced_peers {
             if let Some(seat) = self.roster.seat_of_mut(id) {
@@ -2468,10 +2537,12 @@ impl Server {
         let watcher = self.spectators.iter().find(|watcher| watcher.id == id)?;
         // Missing or revoked private eyes grant no feed, rather than falling back to
         // the unrestricted view represented by a spectator's absent public eyes.
-        if watcher.locked && watcher.eyes.is_none_or(|slot| self.has_left(slot)) {
+        if let Watch::Seat(slot) = watcher.watch
+            && self.has_left(slot)
+        {
             return None;
         }
-        let eyes = watcher.eyes;
+        let eyes = watcher.watch.eyes();
         let team = eyes
             .and_then(|slot| self.roster.seats.get(usize::from(slot.0)))
             .map(|seat| seat.team);
@@ -2496,7 +2567,7 @@ impl Server {
             || self
                 .spectators
                 .iter()
-                .any(|watcher| watcher.id == id && !watcher.late)
+                .any(|watcher| watcher.id == id && !watcher.watch.late())
     }
 
     /// An active pause can wait indefinitely for an unpause request. The wall clock still
@@ -2592,7 +2663,7 @@ impl Server {
             if now >= deadline {
                 return None;
             }
-            let wake = deadline.min(self.outside_looks_again().unwrap_or(deadline));
+            let wake = deadline.min(self.outside_looks_again(now).unwrap_or(deadline));
             match self.rx.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(event) => {
                     if let Some((id, msg)) = self.hear(event, true) {
@@ -2655,7 +2726,7 @@ impl Server {
         let watchers: Vec<_> = self
             .spectators
             .iter()
-            .filter(|watcher| watcher.locked && watcher.eyes == Some(slot))
+            .filter(|watcher| watcher.watch == Watch::Seat(slot))
             .map(|watcher| watcher.id)
             .collect();
         for watcher in watchers {
@@ -2704,11 +2775,12 @@ impl Server {
                 // Public spectators may choose the team view of any match seat, including
                 // one that departed. Its key-locked access is revoked separately.
                 let eyes = seat.filter(|seat| self.roster.seats.iter().any(|s| s.slot == *seat));
-                if let Some(spectator) =
-                    self.spectators.iter_mut().find(|w| w.id == id && !w.locked)
-                    && spectator.eyes != eyes
+                if let Some(spectator) = self.spectators.iter_mut().find(|w| w.id == id)
+                    && let Watch::Live { eyes: chosen } | Watch::Late { eyes: chosen } =
+                        &mut spectator.watch
+                    && *chosen != eyes
                 {
-                    spectator.eyes = eyes;
+                    *chosen = eyes;
                     spectator.needs_neutral_sync = true;
                 }
             }
@@ -2876,37 +2948,24 @@ fn with_truncated(end: MatchEnd, truncated: bool) -> MatchEnd {
     }
 }
 
-/// A snapshot as a frame ready to queue, and the view back for whoever reads it too; no frame
-/// when the view does not encode (see [`snapshot_frame`]).
-fn snapshot_frame_and_view(view: WorldView) -> (Option<Vec<u8>>, WorldView) {
-    let message = ServerMsg::Snapshot { view };
-    let frame = encoded_snapshot(&message);
-    let ServerMsg::Snapshot { view } = message else {
-        unreachable!("a snapshot was built");
-    };
-    (frame, view)
-}
-
 /// Open spectators borrow sight, never input identities or acknowledgements.
 fn open_snapshot_frame(mut view: WorldView) -> Option<Vec<u8>> {
     for delay in &mut view.order_delays {
         delay.settled = None;
     }
-    snapshot_frame(view)
+    snapshot_frame(&view)
 }
+
+/// The variant number of [`ServerMsg::Snapshot`]: a struct variant goes on the wire as its number
+/// and then its fields, so this and a view are the message's bytes without moving the view into
+/// one (pinned by a test).
+const SNAPSHOT_VARIANT: u8 = 3;
 
 /// A snapshot as a frame ready to queue. None, told on stderr as an error, when the view does
 /// not encode: within every bound of the protocol, a view may still be larger than a frame.
 /// The tick then goes out without it, rather than the match ending.
-fn snapshot_frame(view: WorldView) -> Option<Vec<u8>> {
-    encoded_snapshot(&ServerMsg::Snapshot { view })
-}
-
-fn encoded_snapshot(message: &ServerMsg) -> Option<Vec<u8>> {
-    let ServerMsg::Snapshot { view } = message else {
-        unreachable!("a snapshot is encoded");
-    };
-    encode_frame_to_vec(message)
+fn snapshot_frame(view: &WorldView) -> Option<Vec<u8>> {
+    encode_frame_to_vec(&(SNAPSHOT_VARIANT, view))
         .inspect_err(|error| {
             let viewer = view.viewer.map_or("everything".to_owned(), |team| format!("{team:?}"));
             eprintln!(
@@ -2924,8 +2983,7 @@ fn has_open_eyes(
     sight_of: impl Fn(PlayerId) -> Option<(Option<SlotId>, Option<Team>)>,
 ) -> bool {
     watchers.iter().any(|watcher| {
-        !watcher.late
-            && !watcher.locked
+        matches!(watcher.watch, Watch::Live { .. })
             && sight_of(watcher.id).is_some_and(|(_, viewed)| viewed == team)
     })
 }
@@ -2952,9 +3010,7 @@ mod tests {
         use bota_proto::{PlayerId, Team};
         let watchers = [Watcher {
             id: PlayerId(7),
-            eyes: None,
-            locked: false,
-            late: false,
+            watch: super::Watch::Live { eyes: None },
             name: String::new(),
             needs_neutral_sync: false,
         }];
@@ -2976,6 +3032,16 @@ mod tests {
             None,
             Some(Team::Radiant)
         ))));
+    }
+
+    /// The frame encoded from a borrowed view is the snapshot message's, byte for byte.
+    #[test]
+    fn a_snapshot_frame_is_the_snapshot_messages_bytes() {
+        let (world, _) = match_hero();
+        let view = world.view_full();
+        let message = bota_proto::encode_frame_to_vec(&ServerMsg::Snapshot { view: view.clone() })
+            .expect("a frame");
+        assert_eq!(snapshot_frame(&view), Some(message));
     }
 
     /// Per-field bounds do not guarantee that the aggregate snapshot fits a frame.
@@ -3005,12 +3071,11 @@ mod tests {
                 unit
             })
             .collect();
-        let message = ServerMsg::Snapshot { view };
-        assert!(payload_len(&message).expect("a size") > MAX_PAYLOAD_LEN);
-        let ServerMsg::Snapshot { view } = message else {
-            unreachable!("a snapshot was built");
-        };
-        let sent = std::panic::catch_unwind(move || snapshot_frame(view));
+        assert!(
+            payload_len(&ServerMsg::Snapshot { view: view.clone() }).expect("a size")
+                > MAX_PAYLOAD_LEN
+        );
+        let sent = std::panic::catch_unwind(move || snapshot_frame(&view));
         assert!(sent.is_ok(), "snapshot_frame panicked on an oversized view");
         assert_eq!(sent.ok().flatten(), None, "a frame past the bound is sent");
     }

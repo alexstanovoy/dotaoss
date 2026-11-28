@@ -8,11 +8,45 @@ use serde_reflection::{
     ContainerFormat, Format, Named, Registry, Tracer, TracerConfig, VariantFormat,
 };
 
-use crate::meta::{MetaHeader, MetaRecord, Writer, decode, stat};
+use crate::meta::{MetaHeader, MetaRecord, SeatIdentity, SlotId, Writer, decode, stat};
 use crate::trailer;
 
 /// The layout as committed: one line a struct field or enum variant, with its position.
 const META: &str = include_str!("../registry/meta.txt");
+
+/// The layout schema 1 was released with, which files were written in: frozen, so that neither a
+/// change to the registry nor to the code moves what a released container holds.
+const RELEASED_SCHEMA_1: &str = include_str!("../registry/meta-schema-1.txt");
+
+/// The FNV-1a hash of [`RELEASED_SCHEMA_1`]: an edit of the released layout is no edit to make.
+const RELEASED_SCHEMA_1_HASH: u64 = 0xe00a_eb85_c464_77ea;
+
+fn positions(layout: &str) -> Vec<&str> {
+    layout
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect()
+}
+
+#[test]
+fn the_released_schema_1_layout_is_frozen() {
+    let hash = RELEASED_SCHEMA_1
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+    assert_eq!(hash, RELEASED_SCHEMA_1_HASH);
+    assert_eq!(
+        MetaHeader::SCHEMA,
+        1,
+        "a new schema releases a layout of its own"
+    );
+    let (released, registered) = (positions(RELEASED_SCHEMA_1), positions(META));
+    assert!(
+        registered.starts_with(&released),
+        "the registry keeps the released layout first and only appends to it"
+    );
+}
 
 #[test]
 fn the_meta_layout_only_grows() {
@@ -30,12 +64,7 @@ fn the_meta_layout_only_grows() {
     tracer
         .trace_value(
             &mut serde_reflection::Samples::new(),
-            &MetaRecord::SeatIdentity(bota_proto::SeatIdentity {
-                slot: bota_proto::SlotId(0),
-                name: "engine".into(),
-                bot: true,
-                version: Some("v1".into()),
-            }),
+            &MetaRecord::SeatIdentity(seat_identity()),
         )
         .expect("traces a seat identity");
     tracer.trace_simple_type::<MetaRecord>().expect("traces");
@@ -49,31 +78,192 @@ fn the_meta_layout_only_grows() {
     };
     assert_eq!(kinds.keys().max().copied(), Some(MetaRecord::LAST_KIND));
     let live = layout_lines(&registry);
-    let live_set: HashSet<&str> = live.iter().map(String::as_str).collect();
-    let committed: Vec<&str> = META
-        .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect();
-    let changed: Vec<&str> = committed
-        .iter()
-        .copied()
-        .filter(|line| !live_set.contains(line))
-        .collect();
+    let drift = layout_drift(&positions(RELEASED_SCHEMA_1), &positions(META), &live);
     assert!(
-        changed.is_empty(),
+        drift.changed.is_empty(),
         "these positions changed or disappeared; keep them and retire them instead:\n{}",
-        changed.join("\n")
+        drift.changed.join("\n")
     );
-    let unregistered: Vec<&str> = live
-        .iter()
-        .map(String::as_str)
-        .filter(|line| !committed.contains(line))
-        .collect();
     assert!(
-        unregistered.is_empty(),
-        "append these to crates/bota_replay/registry/meta.txt:\n{}",
-        unregistered.join("\n")
+        drift.grown.is_empty(),
+        "these positions grow a released container, which every file written before cannot \
+         hold; add a new variant or a new record instead:\n{}",
+        drift.grown.join("\n")
     );
+    assert!(
+        drift.unregistered.is_empty(),
+        "append these to crates/bota_replay/registry/meta.txt:\n{}",
+        drift.unregistered.join("\n")
+    );
+    assert!(
+        drift.stale.is_empty(),
+        "the code no longer writes these registered positions; keep them:\n{}",
+        drift.stale.join("\n")
+    );
+    assert!(
+        drift.unpublished.is_empty(),
+        "publish these registered positions in registry/meta-schema-1.txt and its hash, once \
+         nothing may change them:\n{}",
+        drift.unpublished.join("\n")
+    );
+}
+
+/// How the live layout differs from the released one, and what of it the registry lacks.
+#[derive(Debug, Default, PartialEq)]
+struct LayoutDrift<'a> {
+    /// Released positions the live layout lacks: changed or removed.
+    changed: Vec<&'a str>,
+    /// New fields or elements of a container already released: postcard is positional and a
+    /// reader refuses bytes it did not read, so every earlier file would stop reading.
+    grown: Vec<&'a str>,
+    /// New containers and new variants the registry does not hold yet: the growth the format
+    /// allows, to be registered.
+    unregistered: Vec<&'a str>,
+    /// Registered positions the live layout lacks: the registry holds what the code writes,
+    /// no more.
+    stale: Vec<&'a str>,
+    /// Registered positions beyond the released layout. Until growth is published there (an
+    /// edit of the frozen file and its hash, made on purpose), a field appended to a container
+    /// only registered would pass for one released with it.
+    unpublished: Vec<&'a str>,
+}
+
+/// Compares the live layout with the `released` one, whatever the `registry` says of released
+/// containers: registering a position does not make a released file hold it.
+fn layout_drift<'a>(
+    released: &[&'a str],
+    registry: &[&'a str],
+    live: &'a [String],
+) -> LayoutDrift<'a> {
+    let live: Vec<&str> = live.iter().map(String::as_str).collect();
+    let containers_released: HashSet<String> =
+        released.iter().flat_map(|line| containers(line)).collect();
+    let absent = |lines: &[&'a str], from: &[&str]| -> Vec<&'a str> {
+        lines
+            .iter()
+            .copied()
+            .filter(|line| !from.contains(line))
+            .collect()
+    };
+    let mut drift = LayoutDrift {
+        changed: absent(released, &live),
+        stale: absent(registry, &live),
+        unpublished: absent(registry, released),
+        ..LayoutDrift::default()
+    };
+    for line in live.into_iter().filter(|line| !released.contains(line)) {
+        let member = line.starts_with("field ") || line.starts_with("element ");
+        if member
+            && containers(line)
+                .iter()
+                .any(|owner| containers_released.contains(owner))
+        {
+            drift.grown.push(line);
+        } else if !registry.contains(&line) {
+            drift.unregistered.push(line);
+        }
+    }
+    drift
+}
+
+/// The containers a line is a position of, and the one a struct or tuple variant opens for its
+/// own fields, so a variant released with none still counts as released.
+fn containers(line: &str) -> Vec<String> {
+    let words: Vec<&str> = line.split(' ').collect();
+    let mut containers: Vec<String> = words
+        .get(1)
+        .map(|owner| owner.to_string())
+        .into_iter()
+        .collect();
+    if let ["variant", owner, _, name, ..] = words[..]
+        && (line.ends_with("{}") || line.ends_with("()"))
+    {
+        containers.push(format!("{owner}::{}", name.trim_end_matches("()")));
+    }
+    containers
+}
+
+fn seat_identity() -> SeatIdentity {
+    SeatIdentity {
+        slot: SlotId(0),
+        name: "engine".into(),
+        bot: true,
+        version: Some("v1".into()),
+    }
+}
+
+/// The bytes schema 1 released a seat identity with: the frame of record kind 14, slot 0, the
+/// name "engine", a bot, version "v1". Pinned as bytes, so neither the code nor the wire's own
+/// types can move them.
+const RELEASED_IDENTITY_FRAME: [u8; 18] = [
+    14, 0, 0, 0, 14, 0, 6, b'e', b'n', b'g', b'i', b'n', b'e', 1, 1, 2, b'v', b'1',
+];
+
+/// Files written with the released identity read as it, and the format still writes those bytes.
+#[test]
+fn a_seat_identity_keeps_its_released_bytes() {
+    let written = bota_proto::encode_frame_to_vec(&MetaRecord::SeatIdentity(seat_identity()))
+        .expect("an identity frame");
+    assert_eq!(written, RELEASED_IDENTITY_FRAME);
+    let meta = decode(
+        &[
+            file(&[MetaRecord::Header(header())]),
+            RELEASED_IDENTITY_FRAME.to_vec(),
+        ]
+        .concat(),
+    )
+    .expect("a file");
+    assert_eq!(meta.records, [MetaRecord::SeatIdentity(seat_identity())]);
+    assert!(!meta.damaged);
+}
+
+fn damaged(record: MetaRecord) -> bool {
+    let frame = bota_proto::encode_frame_to_vec(&record).expect("a frame");
+    let meta = decode(&[file(&[MetaRecord::Header(header())]), frame].concat()).expect("a file");
+    meta.damaged
+}
+
+/// Schema 1 reads the names and versions it was released with, by limits of its own: what the
+/// wire takes later neither widens nor narrows them.
+#[test]
+fn seat_names_and_versions_read_by_schema_1_limits() {
+    use crate::meta::{MAX_SEAT_NAME_BYTES, MAX_SEAT_VERSION_BYTES};
+    assert_eq!((MAX_SEAT_NAME_BYTES, MAX_SEAT_VERSION_BYTES), (32, 32));
+    for (name, refused) in [("n".repeat(32), false), ("n".repeat(33), true)] {
+        let identity = SeatIdentity {
+            name: name.clone(),
+            ..seat_identity()
+        };
+        assert_eq!(
+            damaged(MetaRecord::SeatIdentity(identity)),
+            refused,
+            "{name}"
+        );
+        let seat = MetaRecord::SeatName {
+            slot: 0,
+            name: name.clone(),
+            bot: true,
+        };
+        assert_eq!(damaged(seat), refused, "{name}");
+    }
+    for (version, refused) in [
+        ("x".repeat(32), false),
+        ("v1 (x:y)".to_owned(), false),
+        (String::new(), true),
+        (" v1".to_owned(), true),
+        ("v1\n".to_owned(), true),
+        ("x".repeat(33), true),
+    ] {
+        let identity = SeatIdentity {
+            version: Some(version.clone()),
+            ..seat_identity()
+        };
+        assert_eq!(
+            damaged(MetaRecord::SeatIdentity(identity)),
+            refused,
+            "{version:?}"
+        );
+    }
 }
 
 /// The registry as lines, each naming one position on the wire.
@@ -163,6 +353,133 @@ fn render(format: &Format) -> String {
         Format::TupleArray { content, size } => format!("[{}; {size}]", render(content)),
         Format::Variable(_) => panic!("a type traced incompletely"),
     }
+}
+
+fn lines(lines: &[&str]) -> Vec<String> {
+    lines.iter().map(|line| line.to_string()).collect()
+}
+
+const RELEASED: [&str; 6] = [
+    "field Head 0 magic: u16",
+    "variant Record 0 Head(Head)",
+    "variant Record 1 Seat {}",
+    "field Record::Seat 0 slot: u8",
+    "variant Record 2 Empty {}",
+    "variant Record 3 Pair()",
+];
+
+/// Registering a field of a released container does not make it compatible: the release, not
+/// the editable registry, says which containers files were written with.
+#[test]
+fn a_field_appended_to_a_released_container_is_refused_even_once_registered() {
+    let released = positions(RELEASED_SCHEMA_1);
+    let extra = "field SeatIdentity 4 team: u8";
+    let live = lines(&[&released[..], &[extra]].concat());
+    let registered: Vec<&str> = [&released[..], &[extra]].concat();
+    assert_eq!(layout_drift(&released, &registered, &live).grown, [extra]);
+}
+
+#[test]
+fn the_layout_gate_refuses_a_field_appended_to_a_released_struct() {
+    let live = lines(&[&RELEASED[..], &["field Head 1 more: u8"]].concat());
+    assert_eq!(
+        layout_drift(&RELEASED, &RELEASED, &live).grown,
+        ["field Head 1 more: u8"]
+    );
+}
+
+#[test]
+fn the_layout_gate_refuses_a_field_appended_to_a_released_struct_variant() {
+    let live = lines(&[&RELEASED[..], &["field Record::Seat 1 team: u8"]].concat());
+    assert_eq!(
+        layout_drift(&RELEASED, &RELEASED, &live).grown,
+        ["field Record::Seat 1 team: u8"]
+    );
+}
+
+#[test]
+fn the_layout_gate_refuses_a_first_field_of_a_variant_released_without_any() {
+    let live = lines(
+        &[
+            &RELEASED[..],
+            &[
+                "field Record::Empty 0 tick: u32",
+                "element Record::Pair 0 u8",
+            ],
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        layout_drift(&RELEASED, &RELEASED, &live).grown,
+        [
+            "field Record::Empty 0 tick: u32",
+            "element Record::Pair 0 u8"
+        ]
+    );
+}
+
+#[test]
+fn the_layout_gate_takes_new_variants_and_new_containers_to_register() {
+    let added = [
+        "variant Record 4 Later {}",
+        "field Record::Later 0 tick: u32",
+        "variant Record 5 Wrapped(Inner)",
+        "field Inner 0 value: u64",
+        "newtype Id u8",
+    ];
+    let live = lines(&[&RELEASED[..], &added].concat());
+    assert_eq!(
+        layout_drift(&RELEASED, &RELEASED, &live),
+        LayoutDrift {
+            unregistered: added.to_vec(),
+            ..LayoutDrift::default()
+        }
+    );
+    let published = [&RELEASED[..], &added].concat();
+    assert_eq!(
+        layout_drift(&published, &published, &live),
+        LayoutDrift::default(),
+        "growth registered and published passes"
+    );
+}
+
+const ADDED: [&str; 2] = [
+    "variant Record 4 Later {}",
+    "field Record::Later 0 tick: u32",
+];
+
+/// A registered position the live layout dropped is a change like any other: the registry says
+/// what files hold, so it never keeps a position the code no longer writes.
+#[test]
+fn the_layout_gate_refuses_a_registered_variant_the_live_layout_dropped() {
+    let registered = [&RELEASED[..], &ADDED].concat();
+    let live = lines(&RELEASED);
+    assert_eq!(layout_drift(&RELEASED, &registered, &live).stale, ADDED);
+}
+
+/// A field appended to a registered container is refused whether or not it is registered too:
+/// until the registry is published as the released layout, it is the released layout.
+#[test]
+fn the_layout_gate_refuses_a_field_appended_to_a_registered_container() {
+    let extra = "field Record::Later 1 more: u8";
+    let registered = [&RELEASED[..], &ADDED].concat();
+    let live = lines(&[&registered[..], &[extra]].concat());
+    assert_eq!(
+        layout_drift(&RELEASED, &registered, &live).unregistered,
+        [extra]
+    );
+    let with_extra = [&registered[..], &[extra]].concat();
+    let drift = layout_drift(&RELEASED, &with_extra, &live);
+    assert_eq!(drift.unpublished, [ADDED[0], ADDED[1], extra]);
+}
+
+#[test]
+fn the_layout_gate_refuses_changed_and_removed_positions() {
+    let live = lines(&[&["field Head 0 magic: u32"], &RELEASED[1..5]].concat());
+    assert_eq!(
+        layout_drift(&RELEASED, &RELEASED, &live).changed,
+        [RELEASED[0], RELEASED[5]]
+    );
 }
 
 /// The stat ids are part of the format: a retired one stays reserved.
@@ -274,6 +591,30 @@ fn a_file_cut_short_gives_what_came_before_and_what_is_no_file_is_refused() {
 }
 
 #[test]
+fn a_file_of_another_schema_is_refused() {
+    let other = MetaHeader {
+        schema: MetaHeader::SCHEMA + 1,
+        ..header()
+    };
+    let bytes = file(&[
+        MetaRecord::Header(other),
+        MetaRecord::End {
+            tick: 1,
+            winner: Some(0),
+        },
+    ]);
+    let refused = decode(&bytes).expect_err("another schema");
+    assert_eq!(
+        refused,
+        crate::meta::MetaError::Schema(MetaHeader::SCHEMA + 1)
+    );
+    assert_eq!(
+        refused.to_string(),
+        "a metadata file of schema 2, and this build reads schema 1"
+    );
+}
+
+#[test]
 fn the_writer_stops_at_its_bound_and_keeps_room_to_close() {
     let mut out = Writer::default();
     let record = MetaRecord::Sample {
@@ -299,7 +640,7 @@ fn an_oversized_optional_name_does_not_hide_the_legacy_match_end() {
         MetaRecord::Header(header()),
         MetaRecord::SeatName {
             slot: 0,
-            name: "x".repeat(bota_proto::MAX_SHOWN_NAME_BYTES + 1),
+            name: "x".repeat(crate::meta::MAX_SEAT_NAME_BYTES + 1),
             bot: false,
         },
         MetaRecord::End {
@@ -522,17 +863,27 @@ fn unknown_future_records_preserve_profile_links_but_broken_records_do_not() {
     let rewritten = crate::meta::with_profiles(&bytes, &meta.profiles().expect("known context"))
         .expect("unknown records survive enrichment");
     assert!(rewritten.windows(future.len()).any(|frame| frame == future));
-    bytes.extend([4, 0]);
-    assert!(
-        decode(&bytes)
-            .expect("known facts survive")
-            .profiles()
-            .is_none()
+    assert!(!meta.damaged);
+    bytes.extend(
+        bota_proto::encode_frame_to_vec(&12_u8).expect("a known kind without its required fields"),
     );
+    let meta = decode(&bytes).expect("known facts survive");
+    assert!(
+        meta.damaged,
+        "a malformed known record is damage, not a future unknown kind"
+    );
+    assert!(meta.complete);
+    assert!(meta.profiles().is_none());
 }
 
+/// A matchmaker the protocol would not share, a local address or one it refuses, never names
+/// profile links: neither when written nor when read.
 #[test]
-fn local_addresses_cannot_be_serialized_as_shareable_profile_provenance() {
+fn a_matchmaker_the_protocol_would_not_share_gives_no_profile_links() {
+    let profile =
+        crate::meta::Profiles::new(Some("WSS://MATCH.example:443/".into()), vec![(0, Some(42))])
+            .expect("canonical public identity");
+    assert_eq!(profile.matchmaker(), Some("wss://match.example/control"));
     for uri in [
         "ws://127.0.0.1:7000",
         "ws://127.1",
@@ -548,26 +899,6 @@ fn local_addresses_cannot_be_serialized_as_shareable_profile_provenance() {
         "ws://[::ffff:127.0.0.1]",
         "ws://control",
         "ws://mm.local",
-    ] {
-        assert!(crate::meta::Profiles::new(Some(uri.into()), vec![(0, Some(42))]).is_none());
-        let mut bytes = file(&[MetaRecord::Header(header())]);
-        bytes.extend(profile_frame(Some(uri), &[(0, Some(42))]));
-        assert!(
-            decode(&bytes)
-                .expect("read known facts")
-                .profiles()
-                .is_none()
-        );
-    }
-}
-
-#[test]
-fn a_profile_location_uses_the_protocols_canonical_identity_and_port_validation() {
-    let profile =
-        crate::meta::Profiles::new(Some("WSS://MATCH.example:443/".into()), vec![(0, Some(42))])
-            .expect("canonical public identity");
-    assert_eq!(profile.matchmaker(), Some("wss://match.example/control"));
-    for uri in [
         "wss://match.example:99999",
         "https://match.example",
         "wss://[::127.0.0.1]",
@@ -584,36 +915,7 @@ fn a_profile_location_uses_the_protocols_canonical_identity_and_port_validation(
             profile_frame(Some(uri), &[(0, Some(42))]),
         ]
         .concat();
-        assert!(
-            decode(&bytes)
-                .expect("statistics remain readable")
-                .profiles()
-                .is_none(),
-            "{uri}"
-        );
+        let meta = decode(&bytes).expect("statistics remain readable");
+        assert!(meta.profiles().is_none(), "{uri}");
     }
-}
-#[test]
-fn a_malformed_known_record_marks_metadata_damaged_and_disables_its_profile_links() {
-    let mut bytes = file(&[
-        MetaRecord::Header(header()),
-        MetaRecord::End {
-            tick: 30,
-            winner: Some(0),
-        },
-    ]);
-    bytes.extend(profile_frame(
-        Some("wss://match.example/control"),
-        &[(0, Some(42))],
-    ));
-    bytes.extend(
-        bota_proto::encode_frame_to_vec(&12_u8).expect("a known kind without its required fields"),
-    );
-    let meta = decode(&bytes).expect("known statistics read");
-    assert!(
-        meta.damaged,
-        "a malformed known record is damage, not a future unknown kind"
-    );
-    assert!(meta.complete);
-    assert!(meta.profiles().is_none());
 }

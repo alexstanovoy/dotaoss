@@ -3,7 +3,7 @@ use crate::support;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use bota_lua::{Keys, Limits, ScriptKind};
+use bota_lua::{Limits, ScriptKind};
 use bota_proto::{HeroId, SlotId, Team};
 
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(1);
@@ -46,15 +46,12 @@ fn preloaded_modules_use_distinct_roots_and_need_no_files_during_think() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.set_modules(modules).expect("modules");
     lua.add_script(SlotId(0), ScriptKind::Takeover, "preloaded", b"function Think() assert(require('bots/game/shared') == 17) assert(require('game/shared') == 29) assert(dofile('game/shared') == 29) end").expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]
@@ -187,15 +184,12 @@ fn invalid_auxiliary_lua_filename_is_skipped_without_opening_its_source() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         limits,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.set_modules(modules).unwrap();
     lua.load_pack().unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]
@@ -232,15 +226,12 @@ fn file_pack_runs_metered_chunk_factories_and_delegates_missing_full_map_laning(
         SlotId(0),
         HeroId::SHADOW_FIEND,
         limits,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.set_modules(modules).unwrap();
     lua.load_pack().unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(
         turn.bots[0]
             .orders

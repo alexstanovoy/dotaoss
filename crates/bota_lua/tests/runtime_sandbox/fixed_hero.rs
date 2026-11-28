@@ -1,7 +1,7 @@
 use crate::support;
 
 use bota_lua::{
-    BotSeat, Keys, Limits, ModuleBank,
+    BotSeat, Limits, ModuleBank,
     native::{HeroSelection, NativeConfig, NativeTeam},
 };
 use bota_proto::{HeroId, SlotId, Team};
@@ -23,20 +23,13 @@ fn a_fixed_hero_runs_its_pack_without_executing_the_draft_or_foreign_hero() {
         slot: SlotId(0),
         hero: HeroId::SHADOW_FIEND,
     };
-    let mut config = NativeConfig::new(
-        Team::Radiant,
-        vec![seat],
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    );
+    let mut config = NativeConfig::new(Team::Radiant, vec![seat], support::DEFAULT_KEYS);
     config.hero_selection = HeroSelection::Fixed;
     config.think_timeout = std::time::Duration::from_secs(10);
     let mut worker = NativeTeam::new(config, modules).expect("fixed setup bypasses the draft");
     assert_eq!(worker.seats(), &[seat]);
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let turn = worker.think(&sessions[0]).expect("turn");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 1);
 }

@@ -1,5 +1,5 @@
 use crate::support;
-use bota_lua::{BotSeat, Keys, LuaTeam, ScriptKind};
+use bota_lua::{BotSeat, LuaTeam, ScriptKind};
 use bota_proto::{HeroId, SlotId, Team};
 #[test]
 fn the_observation_history_query_does_not_replace_the_scripts_movement_intent() {
@@ -16,16 +16,10 @@ fn the_observation_history_query_does_not_replace_the_scripts_movement_intent() 
                 slot: SlotId(0),
                 hero: HeroId::SHADOW_FIEND,
             }],
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
+            support::DEFAULT_KEYS,
         )
         .limits,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
         true,
     )
     .unwrap();
@@ -33,7 +27,7 @@ fn the_observation_history_query_does_not_replace_the_scripts_movement_intent() 
     let start = sessions[0].own_hero().unwrap().pos;
     for _ in 0..90 {
         let turn = lua.think(&sessions[0]).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert_eq!(turn.hook_activity.native, 0);
         assert_eq!(turn.bots[0].orders.len(), 1);
         assert!(
@@ -82,10 +76,7 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
         {
             support::fold(session, stream);
         }
-        let keys = Keys {
-            hash: [17, 19],
-            random: 23,
-        };
+        let keys = support::DEFAULT_KEYS;
         let seats = [BotSeat {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
@@ -103,8 +94,8 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
     for _ in 0..40 {
         let aa = la.think(&sa[0]).unwrap();
         let bb = lb.think(&sb[0]).unwrap();
-        assert!(aa.failures.is_empty(), "{:?}", aa.failures);
-        assert!(bb.failures.is_empty(), "{:?}", bb.failures);
+        support::assert_ran_clean(&aa);
+        support::assert_ran_clean(&bb);
         let oa: Vec<_> = aa.bots[0]
             .orders
             .iter()
@@ -140,8 +131,8 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
     for tick in 0..40 {
         let aa = la.think(&sa[0]).unwrap();
         let bb = lb.think(&sb[0]).unwrap();
-        assert!(aa.failures.is_empty(), "{:?}", aa.failures);
-        assert!(bb.failures.is_empty(), "{:?}", bb.failures);
+        support::assert_ran_clean(&aa);
+        support::assert_ran_clean(&bb);
         assert_eq!(aa.bots[0].orders, bb.bots[0].orders);
         let own_a: Vec<_> = aa.bots[0]
             .orders
@@ -188,7 +179,7 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
         }
         assert!(sessions[0].current().unwrap().unit(enemy).is_some());
         let turn = lua.think(&sessions[0]).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
     }
 }
 

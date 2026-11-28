@@ -1,5 +1,5 @@
 use crate::support;
-use bota_lua::{Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{Limits, LuaTeam, ScriptKind};
 use bota_proto::{EffectId, HeroId, SlotId, Team};
 #[test]
 fn control_queries_read_the_visible_rule_facts() {
@@ -9,14 +9,11 @@ fn control_queries_read_the_visible_rule_facts() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"controls",b"function Think() local bot=GetBot(); assert(not bot:IsSilenced()); assert(not bot:IsRooted()); assert(not bot:IsDisarmed()) end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 #[test]
 fn projected_control_bits_equal_the_authoritative_predicates_instead_of_effect_icons() {
@@ -274,8 +271,8 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
         ));
         let aa = la.think(&sa[observer]).unwrap();
         let bb = lb.think(&sb[observer]).unwrap();
-        assert!(aa.failures.is_empty(), "{:?}", aa.failures);
-        assert!(bb.failures.is_empty(), "{:?}", bb.failures);
+        support::assert_ran_clean(&aa);
+        support::assert_ran_clean(&bb);
         assert_eq!(aa.bots[0].orders, bb.bots[0].orders);
     }
 }
@@ -312,10 +309,7 @@ fn ethereal_item_use_sets_the_cannot_attack_fact_for_every_client() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(
         SlotId(0),

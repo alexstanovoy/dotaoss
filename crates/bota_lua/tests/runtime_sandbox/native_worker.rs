@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bota_client_core::IssuedOrder;
 use bota_lua::native::{NativeConfig, NativeError, NativeTeam};
-use bota_lua::{BotSeat, Keys, Limits, ModuleBank};
+use bota_lua::{BotSeat, Limits, ModuleBank};
 use bota_proto::{HeroId, Order, SlotId, Target, Team};
 
 fn config() -> NativeConfig {
@@ -14,10 +14,7 @@ fn config() -> NativeConfig {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     config.think_timeout = Duration::from_secs(10);
     config
@@ -39,7 +36,7 @@ fn native_worker_plays_shadow_fiend_to_match_over_through_real_orders() {
     let mut winner = None;
     for _ in 0..bota_core::MAP2_TICK_CAP {
         let turn = lua.think(&sessions[0]).expect("think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
@@ -124,7 +121,7 @@ fn a_pack_without_a_takeover_loads_its_generic_mode_override() {
     let mut lua = NativeTeam::new(config(), modules).expect("worker");
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(
         turn.bots[0].orders,
         vec![
@@ -150,14 +147,7 @@ fn default_deadline_keeps_four_fuel_exhausting_bots_available() {
             hero: HeroId::SHADOW_FIEND,
         })
         .collect();
-    let config = NativeConfig::new(
-        Team::Radiant,
-        seats,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    );
+    let config = NativeConfig::new(Team::Radiant, seats, support::DEFAULT_KEYS);
     assert!(
         u128::from(config.limits.fuel_per_tick) * 40 < config.think_timeout.as_nanos(),
         "fuel must leave margin beyond measured13ns per quantum"

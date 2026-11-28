@@ -1,6 +1,23 @@
 use super::*;
 const HANG_GUARD: Duration = Duration::from_secs(30);
 
+/// A Radiant team around a hand-driven worker thread, as `start_sources` builds one.
+fn native_team(
+    requests: SyncSender<Request>,
+    replies: Receiver<Reply>,
+    worker: JoinHandle<()>,
+    timeout: Duration,
+) -> NativeTeam {
+    NativeTeam::running(
+        requests,
+        replies,
+        worker,
+        Team::Radiant,
+        Vec::new(),
+        timeout,
+    )
+}
+
 #[test]
 fn a_discarded_courier_turn_retries_its_unpublished_request() {
     use bota_proto::{HeroId, Order, SlotId};
@@ -16,10 +33,7 @@ fn a_discarded_courier_turn_retries_its_unpublished_request() {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     config.hero_selection = HeroSelection::Fixed;
     let worker = thread::Builder::new()
@@ -47,24 +61,7 @@ fn a_discarded_courier_turn_retries_its_unpublished_request() {
         })
         .expect("worker");
     startup.recv_timeout(HANG_GUARD).expect("startup");
-    let mut native = NativeTeam {
-        after_send: None,
-        requests: Some(requests),
-        replies: Some(replies),
-        worker: Some(worker),
-        team: Team::Radiant,
-        seats: Vec::new(),
-        deterministic: false,
-        timeout: Duration::from_millis(33),
-        last_tick: None,
-        last_ended: false,
-        in_flight: false,
-        late_ticks: 0,
-        deadline_ticks: 0,
-        discard_previous: false,
-        statistics: None,
-        draft: None,
-    };
+    let mut native = native_team(requests, replies, worker, Duration::from_millis(33));
     assert!(matches!(
         native.think(&sessions[0]),
         Err(NativeError::Deadline)
@@ -113,24 +110,7 @@ fn lifecycle_drop_returns_before_an_inflight_worker_is_released() {
     waiting.recv_timeout(HANG_GUARD).expect("worker blocked");
     let (requests, _) = mpsc::sync_channel(1);
     let (_, replies) = mpsc::sync_channel(1);
-    let native = NativeTeam {
-        after_send: None,
-        requests: Some(requests),
-        replies: Some(replies),
-        worker: Some(worker),
-        team: Team::Radiant,
-        seats: Vec::new(),
-        deterministic: false,
-        timeout: Duration::ZERO,
-        last_tick: None,
-        last_ended: false,
-        in_flight: false,
-        late_ticks: 0,
-        deadline_ticks: 0,
-        discard_previous: false,
-        statistics: None,
-        draft: None,
-    };
+    let native = native_team(requests, replies, worker, Duration::ZERO);
     let (returned, dropped) = mpsc::channel();
     let caller = thread::spawn(move || {
         drop(native);
@@ -158,10 +138,7 @@ fn lifecycle_startup_deadline_returns_before_setup_is_released() {
                 slot: bota_proto::SlotId(0),
                 hero: bota_proto::HeroId::SHADOW_FIEND,
             }],
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
+            support::DEFAULT_KEYS,
         );
         config.startup_timeout = Duration::from_millis(1);
         let outcome = NativeTeam::start(config, ModuleBank::new(Limits::DEFAULT), move || {
@@ -191,10 +168,7 @@ fn native_limits_cannot_disable_fuel_enforcement() {
             slot: bota_proto::SlotId(0),
             hero: bota_proto::HeroId::SHADOW_FIEND,
         }],
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     config.limits.fuel_per_call = u64::MAX;
     assert!(matches!(
@@ -203,9 +177,9 @@ fn native_limits_cannot_disable_fuel_enforcement() {
     ));
 }
 
-mod support {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-}
+mod initialization;
+
+use crate::test_support as support;
 
 #[test]
 fn one_late_reply_is_discarded_without_retiring_the_worker() {
@@ -225,42 +199,12 @@ fn one_late_reply_is_discarded_without_retiring_the_worker() {
             let _ = output.send(Ok(marker_turn(fresh.snapshot.tick)));
         }
     });
-    let mut native = NativeTeam {
-        after_send: None,
-        requests: Some(requests),
-        replies: Some(replies),
-        worker: Some(worker),
-        team: Team::Radiant,
-        seats: Vec::new(),
-        deterministic: false,
-        timeout: Duration::from_millis(33),
-        last_tick: None,
-        last_ended: false,
-        in_flight: false,
-        late_ticks: 0,
-        deadline_ticks: 0,
-        discard_previous: false,
-        statistics: None,
-        draft: None,
-    };
+    let mut native = native_team(requests, replies, worker, Duration::from_millis(33));
     let first = native.think(&sessions[0]);
     let active = !native.retired();
     release.send(()).expect("release");
-    let mut view = sessions[0].current().expect("view").clone();
-    view.tick += 1;
-    let tick = view.tick;
-    sessions[0]
-        .ingest(bota_proto::ServerMsg::Snapshot { view }, &mut ())
-        .expect("snapshot");
-    sessions[0]
-        .ingest(
-            bota_proto::ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::advance(&mut sessions[0], |_| {});
+    let tick = sessions[0].current().expect("view").tick;
     let fresh = native.think(&sessions[0]);
     let recovered_streak = native.late_ticks;
     let worker = native.worker.take().expect("worker");
@@ -313,24 +257,7 @@ fn consecutive_late_ticks_retire_a_still_busy_worker_without_queueing_more_work(
             "only one request may be in flight"
         );
     });
-    let mut native = NativeTeam {
-        after_send: None,
-        requests: Some(requests),
-        replies: Some(replies),
-        worker: Some(worker),
-        team: Team::Radiant,
-        seats: Vec::new(),
-        deterministic: false,
-        timeout: Duration::from_millis(33),
-        last_tick: None,
-        last_ended: false,
-        in_flight: false,
-        late_ticks: 0,
-        deadline_ticks: 0,
-        discard_previous: false,
-        statistics: None,
-        draft: None,
-    };
+    let mut native = native_team(requests, replies, worker, Duration::from_millis(33));
     let mut retired = Vec::new();
     for _ in 0..3 {
         assert!(matches!(
@@ -338,21 +265,7 @@ fn consecutive_late_ticks_retire_a_still_busy_worker_without_queueing_more_work(
             Err(NativeError::Deadline)
         ));
         retired.push(native.retired());
-        let mut view = sessions[0].current().expect("view").clone();
-        view.tick += 1;
-        let tick = view.tick;
-        sessions[0]
-            .ingest(bota_proto::ServerMsg::Snapshot { view }, &mut ())
-            .expect("snapshot");
-        sessions[0]
-            .ingest(
-                bota_proto::ServerMsg::Events {
-                    tick,
-                    events: Vec::new(),
-                },
-                &mut (),
-            )
-            .expect("events");
+        support::advance(&mut sessions[0], |_| {});
     }
     release.send(()).expect("release");
     let worker = native.worker.take().expect("worker");
@@ -379,10 +292,7 @@ fn a_discarded_completion_turn_requeues_stop_until_a_turn_is_accepted() {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     let worker = thread::Builder::new()
         .stack_size(16 << 20)
@@ -413,24 +323,7 @@ fn a_discarded_completion_turn_requeues_stop_until_a_turn_is_accepted() {
         })
         .expect("thread");
     startup.recv_timeout(HANG_GUARD).expect("ready");
-    let mut native = NativeTeam {
-        after_send: None,
-        requests: Some(requests),
-        replies: Some(replies),
-        worker: Some(worker),
-        team: Team::Radiant,
-        seats: Vec::new(),
-        deterministic: false,
-        timeout: HANG_GUARD,
-        last_tick: None,
-        last_ended: false,
-        in_flight: false,
-        late_ticks: 0,
-        deadline_ticks: 0,
-        discard_previous: false,
-        statistics: None,
-        draft: None,
-    };
+    let mut native = native_team(requests, replies, worker, HANG_GUARD);
     let mut waiting = Some(waiting);
     let mut late_completion = false;
     let mut stops = 0;
@@ -533,10 +426,7 @@ fn callback_failures_with_committed_orders_are_not_reported_as_discarded_turns()
             hero: bota_proto::HeroId::SHADOW_FIEND,
         }],
         SCRIPT_LIMITS,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
         true,
     )
     .unwrap();
@@ -545,7 +435,7 @@ fn callback_failures_with_committed_orders_are_not_reported_as_discarded_turns()
     assert_eq!(turn.failures.len(), 1);
     assert_eq!(turn.bots[0].orders.len(), 1);
     let mut summary = crate::statistics::RunStatistics::default();
-    record_turn(&mut summary, &turn);
+    record_turn(&mut summary, &turn, Verdict::Accepted);
     assert_eq!(summary.script_failures, 1);
     assert_eq!(summary.discarded.total, 0);
 }
@@ -561,10 +451,49 @@ fn request_capture_does_not_overwrite_worker_view_preparation_cost() {
     };
     account_request_capture(&mut turn, 11);
     let mut summary = crate::statistics::RunStatistics::default();
-    record_turn(&mut summary, &turn);
+    record_turn(&mut summary, &turn, Verdict::Accepted);
     assert_eq!(turn.statistics.as_ref().unwrap().capture_ns, 18);
     assert_eq!(
         serde_json::to_value(&summary).unwrap()["capture_ns"]["max"].as_u64(),
         Some(18)
+    );
+}
+
+#[test]
+fn the_match_result_and_the_summary_count_one_ledger_and_keep_discarded_turns_apart() {
+    let (requests, _input) = mpsc::sync_channel(1);
+    let (_output, replies) = mpsc::sync_channel(1);
+    let mut native = native_team(requests, replies, thread::spawn(|| {}), HANG_GUARD);
+    native.statistics = Some(Default::default());
+    let failure = || crate::ScriptFailure {
+        slot: SlotId(0),
+        error: luagee::Error::Limit(luagee::Limit::FuelPerCall),
+        fuel_exhaustions: 0,
+        report: false,
+    };
+    let turn = TeamTurn {
+        statistics: Some(crate::statistics::TurnStatistics::default()),
+        hook_activity: crate::HookActivity {
+            suppressed_team_errors: 3,
+            suppressed_callback_errors: 7,
+            ..Default::default()
+        },
+        failures: vec![failure(), failure()],
+        ..Default::default()
+    };
+    native.settle(&turn, Verdict::Accepted);
+    native.settle(&turn, Verdict::Discarded);
+    native.settle(&turn, Verdict::Discarded);
+    assert_eq!(
+        native.failures(),
+        FailureLedger {
+            accepted: 12,
+            discarded: 24
+        }
+    );
+    let summary = native.statistics().expect("measured");
+    assert_eq!(
+        (summary.script_failures, summary.discarded_script_failures),
+        (12, 24)
     );
 }

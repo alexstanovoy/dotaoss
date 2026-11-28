@@ -1,5 +1,5 @@
 use crate::support;
-use bota_lua::{Keys, Limits, ScriptKind};
+use bota_lua::{Limits, ScriptKind};
 use bota_proto::{Cheat, HeroId, ItemId, SlotId, Team};
 fn run(source: &[u8]) {
     let (mut local, mut sessions) =
@@ -23,7 +23,7 @@ fn run(source: &[u8]) {
         lua.add_script(slot, ScriptKind::Takeover, "ability_extra", source)
             .unwrap();
         let turn = lua.think(session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
     }
 }
 #[test]
@@ -60,10 +60,7 @@ fn power_treads_attribute_changes_after_real_item_uses() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"treads_modes",b"local n=0 function Think() local expected={ATTRIBUTE_STRENGTH,ATTRIBUTE_INTELLECT,ATTRIBUTE_AGILITY}; n=n+1; assert(GetBot():GetItemInSlot(0):GetPowerTreadsStat()==expected[n]) end").unwrap();
     for phase in 0..3 {
@@ -91,43 +88,27 @@ fn power_treads_attribute_changes_after_real_item_uses() {
 }
 #[test]
 fn the_specific_spell_in_a_received_cast_point_is_in_ability_phase() {
-    use bota_proto::{AbilityId, CastView, ServerMsg};
+    use bota_proto::{AbilityId, CastView};
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut view = sessions[0].current().unwrap().clone();
-    view.tick += 1;
     let own = sessions[0].own_hero().unwrap().id;
-    let unit = view.units.iter_mut().find(|unit| unit.id == own).unwrap();
-    unit.cast = Some(CastView {
-        ability: Some(AbilityId::RAZE_NEAR),
-        goes_off_in: 2,
+    support::advance(&mut sessions[0], |view| {
+        let unit = view.units.iter_mut().find(|unit| unit.id == own).unwrap();
+        unit.cast = Some(CastView {
+            ability: Some(AbilityId::RAZE_NEAR),
+            goes_off_in: 2,
+        });
+        unit.statuses.bits |= bota_proto::StatusFlags::CASTING;
     });
-    unit.statuses.bits |= bota_proto::StatusFlags::CASTING;
-    let tick = view.tick;
-    sessions[0]
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .unwrap();
-    sessions[0]
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .unwrap();
     let mut lua = support::seat_team(
         Team::Radiant,
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"cast_phase",b"function Think() local bot=GetBot(); assert(bot:GetAbilityByName('nevermore_shadowraze1'):IsInAbilityPhase()); assert(not bot:GetAbilityByName('nevermore_shadowraze2'):IsInAbilityPhase()) end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]
@@ -144,12 +125,9 @@ fn a_channelled_spell_reports_its_nonzero_base_channel() {
         SlotId(0),
         HeroId::PUDGE,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"channel_base",b"function Think() assert(GetBot():GetAbilityByName('pudge_dismember'):GetChannelTime()==2.75) end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }

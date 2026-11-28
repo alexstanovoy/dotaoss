@@ -48,7 +48,7 @@ fn nearby_trees_use_real_forest_ids_and_do_not_query_a_foreign_body_in_fog() {
       end
     "#).unwrap();
         let turn = lua.think(&sessions[index]).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert_eq!(turn.bots[0].orders.len(), 1);
         let map = sessions[index].map();
         // Use the opposite base's walkable hero start below the fountain.
@@ -89,7 +89,7 @@ fn nearby_trees_use_real_forest_ids_and_do_not_query_a_foreign_body_in_fog() {
                 .collect::<Vec<_>>()
         );
         let turn = lua.think(&sessions[index]).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert_eq!(turn.bots[0].orders.len(), 1);
     }
 }
@@ -130,17 +130,8 @@ fn an_expired_planted_tree_id_stays_retired_when_its_location_is_replanted() {
     for planted in [true, false, true] {
         view.tick += 1;
         view.planted_trees = if planted { vec![at] } else { Vec::new() };
-        support::fold(
-            session,
-            vec![
-                bota_proto::ServerMsg::Snapshot { view: view.clone() },
-                bota_proto::ServerMsg::Events {
-                    tick: view.tick,
-                    events: Vec::new(),
-                },
-            ],
-        );
+        support::ingest_tick(session, view.clone(), Vec::new());
         let turn = lua.think(session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
     }
 }

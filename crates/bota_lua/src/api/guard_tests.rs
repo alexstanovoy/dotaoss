@@ -3,14 +3,12 @@
 //! over what the seat was told, not simulation scenarios.
 use super::*;
 use crate::{
-    BotSeat, Keys, Limits,
+    BotSeat, Limits,
     state::{KnownUnit, Snapshot},
 };
 use bota_proto::{EntityId, HeroId, SlotId, UnitKind, Vec2};
 
-pub(super) mod support {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-}
+pub(super) use crate::test_support as support;
 
 pub(super) struct Rig {
     pub(super) lua: Lua,
@@ -37,10 +35,7 @@ impl Rig {
         state.borrow_mut().snapshot = Some(snapshot);
         let mut lua = Lua::new(
             Limits::DEFAULT.with_fuel_per_call(Limits::DEFAULT.fuel_per_tick),
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
+            support::DEFAULT_KEYS,
         )
         .expect("interpreter");
         let vectors = vector::install(&mut lua).expect("vectors");

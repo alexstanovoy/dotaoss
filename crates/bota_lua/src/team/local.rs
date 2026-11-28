@@ -144,11 +144,9 @@ mod tests {
     use bota_server::local::LocalMessage;
 
     use super::LocalSeatTick;
-    use crate::{BotSeat, Keys, Limits, LuaTeam, ScriptKind, TeamTurn};
+    use crate::{BotSeat, Limits, LuaTeam, ScriptKind, TeamTurn};
 
-    mod support {
-        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-    }
+    use crate::test_support as support;
 
     fn host(team: Team, seats: &[ClientSession]) -> LuaTeam {
         let bots: Vec<_> = seats
@@ -158,16 +156,7 @@ mod tests {
                 hero: session.own_player().unwrap().hero,
             })
             .collect();
-        let mut lua = LuaTeam::new(
-            team,
-            &bots,
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .unwrap();
+        let mut lua = LuaTeam::new(team, &bots, Limits::DEFAULT, support::DEFAULT_KEYS).unwrap();
         for bot in bots {
             lua.add_script(
                 bot.slot,

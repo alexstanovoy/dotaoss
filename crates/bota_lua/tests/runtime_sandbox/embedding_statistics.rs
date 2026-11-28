@@ -4,10 +4,7 @@ use bota_lua::{BotSeat, Keys, LuaTeam, ModuleBank, SCRIPT_LIMITS, native::refeed
 use bota_proto::{HeroId, ReplayHeader, ReplayRecord, SlotId, Team};
 use std::io::Cursor;
 fn keys() -> Keys {
-    Keys {
-        hash: [17, 19],
-        random: 23,
-    }
+    support::DEFAULT_KEYS
 }
 fn modules() -> ModuleBank {
     let mut bank = ModuleBank::new(SCRIPT_LIMITS);
@@ -365,7 +362,7 @@ fn item_refusal_reproduces_the_live_controller_queue_in_an_offline_refeed() {
     let mut refusals = 0;
     for _ in 0..4 {
         let turn = host.think(&session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         live.push((session.current().unwrap().tick, turn.bots[0].orders.clone()));
         let outgoing: Vec<_> = turn.bots[0]
             .orders

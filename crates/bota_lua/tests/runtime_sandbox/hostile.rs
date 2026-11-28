@@ -1,6 +1,6 @@
 use crate::support;
 
-use bota_lua::{GcStress, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{GcStress, Limits, LuaTeam, ScriptKind};
 use bota_proto::{HeroId, SlotId, Team};
 
 fn team() -> LuaTeam {
@@ -9,10 +9,7 @@ fn team() -> LuaTeam {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     )
 }
 
@@ -58,7 +55,7 @@ fn copied_tables_and_bad_numeric_arguments_cannot_forge_engine_objects() {
     )
     .expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 1);
 }
 
@@ -89,7 +86,7 @@ fn cached_unit_and_ability_handles_survive_both_gc_stress_modes() {
         lua.set_gc_stress(stress);
         for _ in 0..3 {
             let turn = lua.think(&sessions[0]).expect("think");
-            assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+            support::assert_ran_clean(&turn);
             let streams = local.step(&[&[], &[]]).expect("step");
             for (session, stream) in sessions.iter_mut().zip(streams) {
                 support::fold(session, stream);

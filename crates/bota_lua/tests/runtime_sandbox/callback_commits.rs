@@ -1,6 +1,6 @@
 use crate::support;
 use bota_client_core::IssuedOrder;
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{BotSeat, Limits, LuaTeam, ScriptKind};
 use bota_proto::{HeroId, ItemId, Order, SlotId, Target, Team, Vec2};
 fn host() -> LuaTeam {
     LuaTeam::new_measured(
@@ -10,10 +10,7 @@ fn host() -> LuaTeam {
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
         true,
     )
     .unwrap()
@@ -120,10 +117,7 @@ fn callback_error_summaries_are_bounded_without_losing_the_failure_count() {
         Team::Radiant,
         &seats,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     )
     .unwrap();
     for slot in 0..5 {
@@ -231,7 +225,7 @@ fn a_direct_move_uses_unit_pathfinding_around_a_tree_and_arrives() {
     )
     .unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(
         turn.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
@@ -273,10 +267,7 @@ fn the_first_visibility_query_fits_the_production_callback_budget() {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     )
     .limits;
     let mut lua = support::seat_team(
@@ -284,13 +275,10 @@ fn the_first_visibility_query_fits_the_production_callback_budget() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         limits,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"first_visibility",b"function Think() assert(IsLocationVisible(GetBot():GetLocation())); GetBot():Action_MoveDirectly(Vector(1,0,0)) end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders, vec![movement(1)]);
 }

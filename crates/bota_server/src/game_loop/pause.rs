@@ -28,7 +28,10 @@ fn team_slot(team: Team) -> usize {
 
 impl MatchPause {
     pub(super) fn start(&mut self, slot: SlotId, team: Team, tick: u32, now: Instant) -> bool {
-        let ready_at = &mut self.next_pause[usize::from(slot.0)];
+        // A slot past the seats a match may hold never pauses: check_opts bounds the seats.
+        let Some(ready_at) = self.next_pause.get_mut(usize::from(slot.0)) else {
+            return false;
+        };
         if self.active.is_some() || tick < *ready_at {
             return false;
         }
@@ -134,6 +137,14 @@ mod tests {
         assert!(pause.start(SlotId(1), Team::Dire, 9000, now));
         pause.active = None;
         assert!(pause.start(SlotId(0), Team::Radiant, 9001, now));
+    }
+
+    #[test]
+    fn a_slot_past_the_seats_a_match_holds_never_pauses() {
+        let mut pause = MatchPause::default();
+        let slot = SlotId(u8::try_from(MAX_SEATS).expect("the seats fit a slot"));
+        assert!(!pause.start(slot, Team::Radiant, 1, Instant::now()));
+        assert!(pause.active.is_none());
     }
 
     #[test]

@@ -588,7 +588,7 @@ fn a_referee_hears_the_lobby_and_the_end_but_no_ticks_of_a_match_nobody_joined()
     opts.map = MapId(2);
     // The lobby ends this long after the referee has been welcomed: the clock is held until then.
     opts.start_after = Some(Duration::from_millis(300));
-    let (addr, start) = start_gated_server(opts);
+    let (addr, clock) = start_clocked_server(opts);
     let mut referee = TestClient::connect(addr);
     referee
         .stream
@@ -596,7 +596,7 @@ fn a_referee_hears_the_lobby_and_the_end_but_no_ticks_of_a_match_nobody_joined()
         .expect("timeout");
     referee.hello(Role::Referee, Some(REFEREE));
     assert_eq!(referee.welcome(), None);
-    start.send(()).expect("the server runs");
+    clock.advance(Duration::from_millis(300));
 
     let mut started = false;
     let (winner, stats) = loop {
@@ -712,4 +712,75 @@ fn a_keyed_watcher_from_the_lobby_is_sent_the_first_tick_however_slowly_it_reads
         (1, 0),
         "the watcher starts from the first tick"
     );
+}
+
+/// A reserved seat for `team`, opened by a key of its own.
+fn seat_for(slot: u8, team: Team) -> ReservedSeat {
+    ReservedSeat {
+        version: crate::lobby::VersionSource::Client,
+        kind: None,
+        key: SeatKey([slot + 1; 32]),
+        name: format!("seat {slot}"),
+        team,
+    }
+}
+
+/// A seat plays for a side: one reserved for the jungle would be counted on neither, so the
+/// sides' bounds would let a library caller past the seats a match holds.
+#[test]
+fn a_reserved_seat_for_neither_side_is_refused_with_the_options() {
+    let mut opts = reserved(92);
+    opts.reserved = vec![
+        seat_for(0, Team::Radiant),
+        seat_for(1, Team::Neutral),
+        seat_for(2, Team::Dire),
+    ];
+    assert_eq!(
+        crate::game_loop::check_opts(&opts),
+        Err("reserved seat 1 plays for Neutral: a seat plays for Radiant or Dire".to_owned())
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let refused = run(listener, opts).expect_err("the server never opens the lobby");
+    assert_eq!(
+        refused.to_string(),
+        "reserved seat 1 plays for Neutral: a seat plays for Radiant or Dire"
+    );
+}
+
+#[test]
+fn more_seats_than_a_match_holds_are_refused_with_the_options() {
+    let mut opts = reserved(93);
+    opts.reserved = (0..11)
+        .map(|slot| seat_for(slot, [Team::Radiant, Team::Dire][usize::from(slot % 2)]))
+        .collect();
+    assert_eq!(
+        crate::game_loop::check_opts(&opts),
+        Err("a match holds at most 10 seats, not 11".to_owned())
+    );
+    opts.reserved = (0..12).map(|slot| seat_for(slot, Team::Neutral)).collect();
+    assert_eq!(
+        crate::game_loop::check_opts(&opts),
+        Err("a match holds at most 10 seats, not 12".to_owned())
+    );
+    let mut unreserved = realtime(94);
+    unreserved.players = 11;
+    assert_eq!(
+        crate::game_loop::check_opts(&unreserved),
+        Err("a match holds at most 10 seats, not 11".to_owned())
+    );
+}
+
+/// A match started with a seat its holder left plays with this server's items, never with
+/// those of the client that left.
+#[test]
+fn a_released_seat_forgets_its_holders_catalogue_and_keeps_its_pick() {
+    let mut roster = crate::lobby::Roster::new(2, false);
+    let holder = bota_proto::PlayerId(7);
+    roster.seats[0].hold(holder, "alpha".to_owned(), Role::Player, None);
+    roster.seats[0].hero = Some(HeroId::SHADOW_FIEND);
+    roster.seats[0].catalogue = bota_core::Catalogue::first(1).expect("a smaller catalogue");
+    roster.release(holder);
+    assert_eq!(roster.seats[0].catalogue, bota_core::Catalogue::FULL);
+    assert_eq!(roster.seats[0].player, None);
+    assert_eq!(roster.seats[0].hero, Some(HeroId::SHADOW_FIEND));
 }

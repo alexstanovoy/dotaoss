@@ -19,7 +19,7 @@ fn minion_think_moves_its_courier_through_the_real_order_path() {
     )
     .expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     let hero: Vec<_> = turn.bots[0]
         .orders
         .iter()
@@ -116,7 +116,7 @@ fn a_bot_cannot_move_another_seats_cached_courier() {
     )
     .expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(turn.bots.iter().all(|bot| bot.orders.is_empty()));
 }
 
@@ -153,27 +153,14 @@ fn a_cached_courier_absent_from_the_current_view_cannot_be_moved() {
             .failures
             .is_empty()
     );
-    let mut view = sessions[0].current().expect("view").clone();
-    view.units.retain(|unit| unit.id != courier);
-    view.tick += 1;
-    let tick = view.tick;
-    sessions[0]
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("view without courier");
-    sessions[0]
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::advance(&mut sessions[0], |view| {
+        view.units.retain(|unit| unit.id != courier);
+    });
     assert!(
         sessions[0].entity(courier).is_some(),
         "the remembered handle still exists"
     );
     let turn = lua.think(&sessions[0]).expect("second think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(turn.bots[0].orders.is_empty());
 }

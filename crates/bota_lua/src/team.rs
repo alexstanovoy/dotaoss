@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bota_client_core::{ClientSession, IssuedOrder};
 use bota_proto::{HeroId, MapId, SlotId, Team};
@@ -141,6 +142,16 @@ pub struct SelectionTurn {
     pub failures: Vec<ScriptFailure>,
 }
 
+/// Where the seats' heroes come from when hero selection ends.
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Picks {
+    /// Decided now from the draft's picks and the lobby.
+    Decide,
+    /// Already chosen by the recorded draft being replayed.
+    Recorded,
+}
+
 #[derive(Default)]
 struct Schedule {
     modes_loaded: bool,
@@ -192,6 +203,9 @@ pub struct LuaTeam {
     collect_callback_errors: bool,
     callback_errors: Vec<(SlotId, Error)>,
     failed_initializations: Vec<bool>,
+    /// Whether the current think has spent a script's one-time initialization fuel, which a tick's wall deadline is
+    /// not sized for. Shared so that the native worker's caller can read it while the think runs.
+    initializing: Arc<AtomicBool>,
     #[cfg(feature = "local-arena")]
     arena_fuel_exhaustions: u64,
 }
@@ -358,6 +372,8 @@ impl LuaTeam {
         separate_initialization: bool,
     ) -> Result<Self, BindingError> {
         validate_seats(team, seats)?;
+        // Platform math would make a script's orders depend on the host's libm, so no embedder may select it.
+        let limits = limits.with_math_mode(crate::MathMode::Deterministic);
         let (vm_limits, vm_tick_fuel) = vm_fuel_limits(
             limits,
             separate_initialization.then_some(initialization_fuel),
@@ -410,6 +426,7 @@ impl LuaTeam {
             collect_callback_errors: false,
             callback_errors: Vec::with_capacity(MAX_CALLBACK_FAILURES),
             failed_initializations: vec![false; MAX_SCRIPTS],
+            initializing: Arc::default(),
             #[cfg(feature = "local-arena")]
             arena_fuel_exhaustions: 0,
         })
@@ -709,6 +726,8 @@ impl LuaTeam {
     }
 
     fn replace_snapshot(&mut self, snapshot: Snapshot) -> Result<(), BindingError> {
+        // A think starts with this snapshot: it has not spent initialization fuel yet.
+        self.initializing.store(false, Ordering::Release);
         let retired = {
             let mut state = self.state.borrow_mut();
             api::runes::observe(&mut state, &snapshot);
@@ -811,10 +830,14 @@ impl LuaTeam {
         })
     }
 
+    /// Ends hero selection: later thinks are gameplay turns, and no fuel warning of the draft silences the first one
+    /// of gameplay. The seats' heroes are those `picks` says.
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-    pub(crate) fn finish_selection(&mut self) -> Result<Vec<BotSeat>, BindingError> {
+    pub(crate) fn finish_selection(&mut self, picks: Picks) -> Result<Vec<BotSeat>, BindingError> {
         let mut state = self.state.borrow_mut();
-        crate::api::players::complete_selection(&mut state)?;
+        if picks == Picks::Decide {
+            crate::api::players::complete_selection(&mut state)?;
+        }
         state.selection_finished = true;
         for schedule in &mut self.schedules {
             schedule.last_warning = None;
@@ -822,9 +845,10 @@ impl LuaTeam {
         Ok(state.seats.clone())
     }
 
+    /// Set while a think spends one-time initialization fuel, and kept until the next think starts.
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-    pub(crate) fn mark_selection_finished(&mut self) {
-        self.state.borrow_mut().selection_finished = true;
+    pub(crate) fn initialization_signal(&self) -> Arc<AtomicBool> {
+        self.initializing.clone()
     }
 
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
@@ -1373,6 +1397,7 @@ impl LuaTeam {
         if self.initialization_fuel == 0 {
             return Err(Error::Limit(Limit::FuelPerCall));
         }
+        self.initializing.store(true, Ordering::Release);
         self.set_vm_budget(self.initialization_fuel)?;
         let result = self.lua.call(function, args);
         self.set_vm_budget(

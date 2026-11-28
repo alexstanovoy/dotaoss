@@ -253,16 +253,16 @@ fn start_server(opts: ServerOpts) -> std::net::SocketAddr {
     start_ending_server(opts).addr
 }
 
-/// Like [`start_server`], but the lobby's clock ([`ServerOpts::start_after`]) runs only once the
-/// returned sender is sent to: the test sends it when the connections it is about have been
-/// admitted, so the lobby cannot end before they are in.
-fn start_gated_server(opts: ServerOpts) -> (std::net::SocketAddr, mpsc::Sender<()>) {
-    let (open, gate) = mpsc::channel();
+/// Like [`start_server`], but the lobby's time stands still until the test moves the returned
+/// clock: the lobby cannot end ([`ServerOpts::start_after`]) before the connections a test is
+/// about are in, nor broadcast again before the test says the throttle's time passed.
+fn start_clocked_server(opts: ServerOpts) -> (std::net::SocketAddr, crate::game_loop::Clock) {
+    let clock = crate::game_loop::Clock::manual();
     let hooks = crate::game_loop::TestHooks {
-        start_gate: Some(gate),
+        clock: clock.clone(),
         ..Default::default()
     };
-    (start_hooked_server(opts, hooks), open)
+    (start_hooked_server(opts, hooks), clock)
 }
 
 /// Like [`start_server`], with clocks the test holds.

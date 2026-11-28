@@ -1015,9 +1015,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    mod support {
-        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-    }
+    use crate::test_support as support;
 
     #[test]
     fn the_opposing_snapshot_never_captures_private_inventory_or_gold() {

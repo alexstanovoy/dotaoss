@@ -119,7 +119,7 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
         assert!(found, "real attack missile");
         let mut reader = reader(observer, actor);
         let turn = reader.think(&sessions[observer]).expect("seen think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert_eq!(turn.bots[0].orders.len(), 1, "query-derived move");
         {
             let world = local.world_mut();
@@ -150,14 +150,14 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
         let turn = reader
             .think(&sessions[observer])
             .expect("unseen caster think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert_eq!(turn.bots[0].orders.len(), 1, "missile remains observed");
     }
 }
 
 #[test]
 fn tracking_spell_disjointability_is_independent_of_attack_classification() {
-    use bota_proto::{AbilityId, Angle, EntityId, Inflictor, ProjectileView, ServerMsg};
+    use bota_proto::{AbilityId, Angle, EntityId, Inflictor, ProjectileView};
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let session = &mut sessions[0];
     let mut view = session.current().unwrap().clone();
@@ -183,17 +183,7 @@ fn tracking_spell_disjointability_is_independent_of_attack_classification() {
             disjointable,
         })
         .collect();
-    let tick = view.tick;
-    support::fold(
-        session,
-        vec![
-            ServerMsg::Snapshot { view },
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-        ],
-    );
+    support::ingest_tick(session, view, Vec::new());
     let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
     lua.add_script(
         SlotId(0),
@@ -209,5 +199,5 @@ fn tracking_spell_disjointability_is_independent_of_attack_classification() {
     )
     .unwrap();
     let turn = lua.think(session).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }

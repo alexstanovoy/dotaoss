@@ -1,7 +1,7 @@
 use crate::support;
 
 use bota_client_core::{ClientSession, IssuedOrder};
-use bota_lua::{Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{Limits, LuaTeam, ScriptKind};
 use bota_proto::{EntityId, EventKind, HeroId, Order, SlotId, Target, Team};
 use bota_server::local::LocalMatch;
 use std::collections::BTreeSet;
@@ -22,7 +22,7 @@ fn attack_one_creep_then_stop(hero: HeroId, ranged: bool) {
     let mut last_tick = sessions[0].current().expect("view").tick;
     for _ in 0..600 {
         let turn = lua.think(&sessions[0]).expect("think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         for issued in &turn.bots[0].orders {
             if issued.order
                 == (Order::Move {
@@ -104,10 +104,7 @@ fn once_script() -> LuaTeam {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "gap_once", b"local issued=false function Think() if not issued then local b=GetBot() local c=b:GetNearbyCreeps(1600,true) assert(#c>0) b:Action_AttackUnit(c[1],true) issued=true end end").expect("script");
     lua
@@ -125,7 +122,7 @@ fn step(
 }
 
 fn issued(session: &mut ClientSession, turn: bota_lua::TeamTurn) -> Vec<bota_proto::OutgoingOrder> {
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     turn.bots[0]
         .orders
         .iter()
@@ -215,19 +212,7 @@ fn attack_once_think_gap(evict: bool) {
     let mut view = sessions[0].current().expect("view").clone();
     view.tick += 1;
     view.skipped_ticks = skipped;
-    let tick = view.tick;
-    delayed
-        .ingest(bota_proto::ServerMsg::Snapshot { view }, &mut ())
-        .expect("missed snapshots with retained events");
-    delayed
-        .ingest(
-            bota_proto::ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("completed current tick");
+    support::ingest_tick(&mut delayed, view, Vec::new());
     assert!(delayed.skipped_ticks() > 0);
     assert!(
         delayed
@@ -248,24 +233,16 @@ fn attack_once_think_gap(evict: bool) {
         let mut view = delayed.current().expect("view").clone();
         view.tick += 1;
         view.skipped_ticks.clear();
-        let tick = view.tick;
-        delayed
-            .ingest(bota_proto::ServerMsg::Snapshot { view }, &mut ())
-            .expect("snapshot");
-        delayed
-            .ingest(
-                bota_proto::ServerMsg::Events {
-                    tick,
-                    events: vec![
-                        EventKind::TreeGrew {
-                            at: bota_proto::Vec2::from_ints(9216, 9216)
-                        };
-                        bota_client_core::MAX_RECENT_EVENTS
-                    ],
-                },
-                &mut (),
-            )
-            .expect("unrelated events");
+        support::ingest_tick(
+            &mut delayed,
+            view,
+            vec![
+                EventKind::TreeGrew {
+                    at: bota_proto::Vec2::from_ints(9216, 9216)
+                };
+                bota_client_core::MAX_RECENT_EVENTS
+            ],
+        );
         assert!(
             !delayed
                 .recent_events()
@@ -275,7 +252,7 @@ fn attack_once_think_gap(evict: bool) {
         );
     }
     let turn = lua.think(&delayed).expect("resume");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(
         turn.bots[0].orders.iter().any(|order| order.order
             == (Order::Move {
@@ -328,7 +305,7 @@ fn an_older_inflight_shot_can_complete_the_current_once_action_on_impact() {
     }
     assert!(an_attack_arrived(&sessions[0], source, target, requested));
     let turn = lua.think(&sessions[0]).expect("older impact");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(
         turn.bots[0].orders.iter().any(|order| order.order
             == Order::Move {
@@ -364,10 +341,7 @@ fn a_same_target_attack_is_a_noop_even_when_the_once_argument_changes() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(
         SlotId(0),
@@ -393,7 +367,7 @@ fn a_same_target_attack_is_a_noop_even_when_the_once_argument_changes() {
     let mut stops = 0;
     for _ in 0..180 {
         let turn = lua.think(&sessions[0]).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         stops += turn.bots[0]
             .orders
             .iter()

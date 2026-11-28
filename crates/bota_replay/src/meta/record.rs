@@ -122,7 +122,7 @@ pub enum MetaRecord {
     /// An optional public seat identity; absent in older files or when unknown.
     SeatName {
         slot: u8,
-        #[serde(deserialize_with = "bota_proto::deserialize_seat_name")]
+        #[serde(deserialize_with = "read_seat_name")]
         name: String,
         bot: bool,
     },
@@ -143,7 +143,105 @@ pub enum MetaRecord {
         seats: Vec<(u8, Option<u64>)>,
     },
     /// The same public seat fact stored in the game recording.
-    SeatIdentity(bota_proto::SeatIdentity),
+    SeatIdentity(SeatIdentity),
+}
+
+/// A seat's public identity: the fact the wire's `SeatIdentity` tells, in this format's own
+/// layout, so a field the wire appends later never shifts a file's bytes.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SeatIdentity {
+    pub slot: SlotId,
+    #[serde(deserialize_with = "read_seat_name")]
+    pub name: String,
+    pub bot: bool,
+    #[serde(deserialize_with = "read_version")]
+    pub version: Option<String>,
+}
+
+/// A seat, by its slot: a [`SeatIdentity`]'s, laid out as the wire's slot was when the record was
+/// released.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SlotId(pub u8);
+
+/// The longest seat name schema 1 holds, in bytes. The format's own, as the next: a wire that
+/// later takes other names does not change what a released file holds.
+pub const MAX_SEAT_NAME_BYTES: usize = 32;
+/// The longest seat version schema 1 holds, in bytes.
+pub const MAX_SEAT_VERSION_BYTES: usize = 32;
+
+/// Whether schema 1 holds `version`: 1 to [`MAX_SEAT_VERSION_BYTES`] printable ASCII bytes and
+/// spaces, none of them leading or trailing.
+pub fn valid_seat_version(version: &str) -> bool {
+    (1..=MAX_SEAT_VERSION_BYTES).contains(&version.len())
+        && version == version.trim()
+        && version
+            .bytes()
+            .all(|byte| byte.is_ascii_graphic() || byte == b' ')
+}
+
+/// A seat name, refused by its length before its bytes are copied.
+fn read_seat_name<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    use serde::de::{Error, Visitor};
+    use std::fmt;
+    struct Name;
+    impl Visitor<'_> for Name {
+        type Value = String;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "a seat name of at most {MAX_SEAT_NAME_BYTES} bytes")
+        }
+        fn visit_str<E: Error>(self, value: &str) -> Result<String, E> {
+            if value.len() > MAX_SEAT_NAME_BYTES {
+                return Err(E::invalid_length(value.len(), &self));
+            }
+            Ok(value.to_owned())
+        }
+    }
+    deserializer.deserialize_str(Name)
+}
+
+/// An optional version, refused by its length before its bytes are copied, and refused unless
+/// schema 1 holds it.
+fn read_version<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    use serde::de::{Error, Visitor};
+    use std::fmt;
+    struct Optional;
+    struct Version;
+    impl Visitor<'_> for Version {
+        type Value = String;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(
+                f,
+                "a valid version of at most {MAX_SEAT_VERSION_BYTES} bytes"
+            )
+        }
+        fn visit_str<E: Error>(self, value: &str) -> Result<String, E> {
+            if value.len() > MAX_SEAT_VERSION_BYTES {
+                return Err(E::invalid_length(value.len(), &self));
+            }
+            if !valid_seat_version(value) {
+                return Err(E::custom("invalid version"));
+            }
+            Ok(value.to_owned())
+        }
+    }
+    impl<'de> Visitor<'de> for Optional {
+        type Value = Option<String>;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("an optional version")
+        }
+        fn visit_none<E: Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_some<D: serde::Deserializer<'de>>(
+            self,
+            deserializer: D,
+        ) -> Result<Self::Value, D::Error> {
+            deserializer.deserialize_str(Version).map(Some)
+        }
+    }
+    deserializer.deserialize_option(Optional)
 }
 
 impl MetaRecord {

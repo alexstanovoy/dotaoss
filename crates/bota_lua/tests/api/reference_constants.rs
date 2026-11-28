@@ -1,6 +1,6 @@
 // Numeric bot-API constant contract. Names are sorted; desires retain promoted f32 values.
 use crate::support;
-use bota_lua::{Keys, Limits, ScriptKind};
+use bota_lua::{Limits, ScriptKind};
 use bota_proto::{HeroId, SlotId, Team};
 
 #[test]
@@ -30,7 +30,7 @@ fn every_reference_constant_is_defined_with_its_exact_value() {
         )
         .unwrap();
         let turn = team.think(session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
     }
 }
 
@@ -74,10 +74,7 @@ fn every_private_mode_index_reports_the_reference_public_mode_id() {
             SlotId(0),
             HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
+            support::DEFAULT_KEYS,
         );
         let script = format!(
             "function GetDesire() return 1 end; function Think() assert(GetBot():GetActiveMode()=={public}, 'BOT_MODE_{name}') end"
@@ -102,14 +99,11 @@ fn public_mode_ids_are_not_private_scheduler_indices() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     team.add_script(SlotId(0), ScriptKind::Mode(8), "mid_push", b"function GetDesire() return 1 end; function Think() assert(GetBot():GetActiveMode()==BOT_MODE_PUSH_TOWER_MID and BOT_MODE_PUSH_TOWER_MID==9) end").unwrap();
     let turn = team.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]
@@ -132,6 +126,6 @@ fn reference_constants_are_writable_globals_without_changing_host_facts() {
         )
         .unwrap();
         let turn = team.think(session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
     }
 }

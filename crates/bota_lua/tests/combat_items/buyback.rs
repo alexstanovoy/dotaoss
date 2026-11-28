@@ -5,7 +5,7 @@ use crate::support;
 
 use bota_client_core::{ClientSession, IssuedOrder};
 use bota_core::DEMO_ID;
-use bota_lua::{Keys, Limits, ScriptKind, TeamTurn};
+use bota_lua::{Limits, ScriptKind, TeamTurn};
 use bota_proto::{Cheat, HeroId, ItemId, Order, ServerMsg, SlotId, Team};
 use bota_server::local::LocalMatch;
 
@@ -74,10 +74,7 @@ impl Duel {
             SlotId(seat as u8),
             HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
+            support::DEFAULT_KEYS,
         );
         lua.add_script(
             SlotId(seat as u8),
@@ -87,7 +84,7 @@ impl Duel {
         )
         .expect("script");
         let turn = lua.think(&self.sessions[seat]).expect("think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         turn
     }
 

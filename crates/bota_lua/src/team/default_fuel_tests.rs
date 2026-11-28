@@ -1,7 +1,5 @@
 use super::*;
-mod support {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-}
+use crate::test_support as support;
 
 fn fixture(budget: u64) -> LuaTeam {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
@@ -12,10 +10,7 @@ fn fixture(budget: u64) -> LuaTeam {
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT.with_fuel_per_tick(budget),
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     )
     .expect("team");
     lua.state.borrow_mut().snapshot =
@@ -289,22 +284,7 @@ fn a_native_launch_observed_at_lease_expiry_still_emits_its_completion_stop() {
 
 fn receive_promotion_tick(session: &mut ClientSession, view: &mut bota_proto::WorldView) {
     view.tick = session.current().expect("previous view").tick + 1;
-    let tick = view.tick;
-    session
-        .ingest(
-            bota_proto::ServerMsg::Snapshot { view: view.clone() },
-            &mut (),
-        )
-        .expect("snapshot");
-    session
-        .ingest(
-            bota_proto::ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::ingest_tick(session, view.clone(), Vec::new());
 }
 
 fn native_promotion_observation() -> (ClientSession, bota_proto::WorldView, bota_proto::EntityId) {
@@ -446,22 +426,14 @@ fn a_same_target_script_attack_does_not_replace_or_promote_the_native_request() 
     );
     assert!(view.tick > deadline);
     view.tick += 1;
-    let tick = view.tick;
-    session
-        .ingest(bota_proto::ServerMsg::Snapshot { view }, &mut ())
-        .expect("launch snapshot");
-    session
-        .ingest(
-            bota_proto::ServerMsg::Events {
-                tick,
-                events: vec![bota_proto::EventKind::AttackLaunched {
-                    attacker: native.source,
-                    target: Some(target),
-                }],
-            },
-            &mut (),
-        )
-        .expect("delayed launch fact");
+    support::ingest_tick(
+        &mut session,
+        view,
+        vec![bota_proto::EventKind::AttackLaunched {
+            attacker: native.source,
+            target: Some(target),
+        }],
+    );
     let completed = lua
         .think(&session)
         .expect("script once completion after native expiry");

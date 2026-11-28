@@ -6,9 +6,7 @@ use crate::{
 };
 use bota_proto::{EffectId, EffectView, HeroId, SlotId};
 
-mod support {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-}
+use crate::test_support as support;
 
 fn run(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
     let (name, active, unrelated, populated) = match name {
@@ -24,13 +22,7 @@ fn run(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
     } else {
         fuel
     });
-    let mut lua = Lua::new(
-        limits,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )?;
+    let mut lua = Lua::new(limits, support::DEFAULT_KEYS)?;
     let state = Rc::new(RefCell::new(State::new(
         Team::Radiant,
         &[crate::BotSeat {
@@ -783,14 +775,7 @@ fn missing_lookup_fixture(
     measured: bool,
 ) -> (Lua, Value, Option<crate::statistics::SharedStatistics>) {
     let limits = Limits::DEFAULT.with_fuel_per_call(Limits::DEFAULT.fuel_per_tick);
-    let mut lua = Lua::new(
-        limits,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    )
-    .unwrap();
+    let mut lua = Lua::new(limits, support::DEFAULT_KEYS).unwrap();
     let program=lua.load("lookup",b"local n=0; for i=1,100 do if BOT_OBSERVER_MISSING == nil then n=n+1 end end; return n").unwrap();
     lua.pin(program).unwrap();
     let environment = lua.vm().new_table().unwrap();
