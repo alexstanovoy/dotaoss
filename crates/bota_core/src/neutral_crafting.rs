@@ -256,9 +256,9 @@ pub fn is_neutral_item(item: ItemId) -> bool {
 
 /// Whether [`draw_neutral_offer`] tops up remaining artifact slots to `tier.artifact_options` from
 /// unpicked pool entries when no keep-current artifact fills the final slot (Tier 1 sets
-/// `trinket_options = 5` across 4 pools × 1 draw). Changing this one constant switches Tier 1
-/// between 5 offered artifacts (matching `artifact_options`) and 4 (pool draws only).
-pub const TOP_UP_ARTIFACT_OPTIONS: bool = true;
+/// `trinket_options = 5` across 4 pools × 1 draw). Off: Valve's 7.42 Artifact Pools rule gives one
+/// choice per pool, and a top-up would offer a second artifact of an already drawn pool.
+pub const TOP_UP_ARTIFACT_OPTIONS: bool = false;
 
 /// Draws a deterministic neutral crafting offer for 1-based `tier` and hero `primary` attribute.
 ///
@@ -570,9 +570,7 @@ mod tests {
             seed % n
         };
         // Tier 1 has `trinket_options = 5` across 4 pools × 1 draw and no prior artifact to keep:
-        // with `TOP_UP_ARTIFACT_OPTIONS == true`, Tier 1 offers all 5 distinct artifacts (4
-        // stratified pool draws + 1 weighted top-up from the remaining unpicked Tier 1 pool
-        // entries). Flipping `TOP_UP_ARTIFACT_OPTIONS` to `false` changes Tier 1 to 4 in one line.
+        // one choice per pool (Valve's 7.42 Artifact Pools rule) leaves 4.
         let t1_str = draw_neutral_offer(1, Some(Attribute::Strength), None, &mut roll).expect("t1");
         let expected_t1 = if TOP_UP_ARTIFACT_OPTIONS {
             usize::from(NEUTRAL_CRAFTING.tiers[0].artifact_options)
@@ -584,7 +582,7 @@ mod tests {
                 .sum()
         };
         assert_eq!(t1_str.artifacts().len(), expected_t1);
-        assert_eq!(t1_str.artifacts().len(), 5);
+        assert_eq!(t1_str.artifacts().len(), 4);
         for (i, id) in t1_str.artifacts().iter().enumerate() {
             assert!(
                 !t1_str.artifacts()[i + 1..].contains(id),
@@ -634,5 +632,47 @@ mod tests {
             !t4_uni.enchantments().iter().any(|e| e.item == hulking),
             "Universal Tier 4 offer must not fall back to Strength-only Hulking"
         );
+    }
+
+    /// Valve's 7.42 Artifact Pools rule: one choice from each pool, besides the kept artifact.
+    #[test]
+    fn every_offer_draws_one_artifact_from_each_pool_besides_the_kept_one() {
+        let tiers = NEUTRAL_CRAFTING.tiers;
+        for tier in 1..=tiers.len() as u8 {
+            let pools = tiers[usize::from(tier - 1)].artifact_pools;
+            let own = pools[0].artifacts[0].item;
+            let foreign =
+                tiers[usize::from(tier) % tiers.len()].artifact_pools[0].artifacts[0].item;
+            for current in [None, Some(foreign), Some(own)] {
+                for start in 0..64u32 {
+                    let mut seed = start;
+                    let roll = |n: u32| {
+                        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                        (seed >> 8) % n
+                    };
+                    let offer = draw_neutral_offer(tier, None, current, roll).expect("offer");
+                    for pool in pools {
+                        let holds = |id: ItemId| pool.artifacts.iter().any(|a| a.item == id);
+                        let drawn = offer
+                            .artifacts()
+                            .iter()
+                            .filter(|&&id| Some(id) != current && holds(id))
+                            .count();
+                        if current.is_some_and(holds) {
+                            assert!(drawn <= usize::from(pool.draws), "tier {tier}: {offer:?}");
+                        } else {
+                            assert_eq!(drawn, usize::from(pool.draws), "tier {tier}: {offer:?}");
+                        }
+                    }
+                    let extra = offer.artifacts().len().checked_sub(pools.len());
+                    let kept = match current {
+                        None => Some(0),
+                        Some(id) if id == foreign => Some(1),
+                        Some(_) => extra.filter(|&kept| kept <= 1),
+                    };
+                    assert_eq!(extra, kept, "tier {tier}: {offer:?}");
+                }
+            }
+        }
     }
 }

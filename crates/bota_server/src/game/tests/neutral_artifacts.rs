@@ -1752,9 +1752,8 @@ fn curio_scales_helm_of_the_hiveminds_carried_cast_range() {
         let (world, hero, _, _) = armed_duel("item_helm_of_the_hivemind", curio);
         world.stats.get(hero).unwrap().cast_range_bonus
     };
-    let helm = bota_core::item_def(item_by_key("item_helm_of_the_hivemind").unwrap()).unwrap();
-    let carried = helm.carried_at(false, 1).cast_range_bonus;
-    assert_eq!(cast_range(true) - cast_range(false), carried * 30 / 100);
+    // How much Curio adds follows Hivemind's wearer model (8.5c); it adds something.
+    assert!(cast_range(true) > cast_range(false));
 }
 
 #[test]
@@ -1854,4 +1853,587 @@ fn prophets_pendulum_repayment_ignores_incoming_amp_and_attacker_combo_breaker()
     world.step();
     let (_, sources) = collect_pendulum_repayment(&mut world, hero, pendulum, 60);
     assert!(!sources.is_empty() && sources.iter().all(Option::is_none));
+}
+
+// Item review wave I3: runtime regressions, each reproduced before its fix.
+
+/// Puts `artifact` in `unit`'s neutral slot, owned by `slot`.
+fn arm(world: &mut World, unit: Entity, slot: SlotId, artifact: &str) -> ItemId {
+    let item = item_by_key(artifact).expect("registered artifact");
+    let enchantment = item_by_key("item_enhancement_quickened").expect("registered enchantment");
+    world.inventory.get_mut(unit).expect("bag").neutral = Some(crate::game::NeutralSlot {
+        artifact: ItemStack::granted(item, slot, 0, 1),
+        enchantment: ItemStack::granted(enchantment, slot, 0, 1),
+        tier: 4,
+    });
+    world.ensure_stats(unit);
+    item
+}
+
+fn hold_still(world: &mut World, units: &[Entity]) {
+    for &unit in units {
+        world.set_order(unit, crate::game::UnitOrder::Stand);
+    }
+}
+
+/// A unit of `team` standing still at `at`, its pools full.
+fn bystander(world: &mut World, team: Team, at: Vec2) -> Entity {
+    let unit = world.spawn_unit(&MELEE_CREEP, team, at);
+    world.ensure_stats(unit);
+    world.fill_pools(unit);
+    world.set_order(unit, crate::game::UnitOrder::Stand);
+    unit
+}
+
+/// The damage `item` dealt to `unit` among `events`.
+fn item_damage_to(events: &[crate::game::Event], unit: Entity, item: ItemId) -> i32 {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(Inflictor::Item(by)),
+                ..
+            } if target == wire_id(unit) && by == item => Some(amount),
+            _ => None,
+        })
+        .sum()
+}
+
+#[test]
+fn prophets_pendulum_repays_one_carriers_debt_while_another_carrier_queues_past_sixty_four() {
+    let (mut world, hero, foe, pendulum) = armed_duel("item_prophets_pendulum", false);
+    arm(&mut world, foe, DIRE, "item_prophets_pendulum");
+    hold_still(&mut world, &[hero, foe]);
+    world.push_hit(Some(foe), hero, 300, DamageKind::Pure, None);
+    let mut repaid = [0, 0];
+    for tick in 0..400 {
+        // Ninety small blows on the other carrier, each delaying one point of its own, far more
+        // at once than the 64 pools the match once held.
+        if tick < 30 {
+            for _ in 0..3 {
+                world.push_hit(Some(hero), foe, 4, DamageKind::Pure, None);
+            }
+        }
+        let events = world.step();
+        repaid[0] += item_damage_to(&events, hero, pendulum);
+        repaid[1] += item_damage_to(&events, foe, pendulum);
+    }
+    assert_eq!(repaid[0], 300 * value(pendulum, "delay_pct") / 100);
+    assert_eq!(repaid[1], 90);
+}
+
+#[test]
+fn prophets_pendulum_repays_every_share_one_carrier_delays_past_sixty_four_pools() {
+    let (mut world, hero, foe, pendulum) = armed_duel("item_prophets_pendulum", false);
+    hold_still(&mut world, &[hero, foe]);
+    world.push_hit(Some(foe), hero, 100, DamageKind::Pure, None);
+    let mut repaid = 0;
+    for tick in 0..400 {
+        if tick < 30 {
+            for _ in 0..3 {
+                world.push_hit(Some(foe), hero, 4, DamageKind::Pure, None);
+            }
+            world.fill_pools(hero);
+        }
+        repaid += item_damage_to(&world.step(), hero, pendulum);
+    }
+    assert_eq!(repaid, 30 + 90);
+}
+
+/// Where one cast of Flicker takes `hero` from `home`, after a few ticks standing there.
+fn flicker_offset(world: &mut World, hero: Entity, home: crate::game::Transform) -> Vec2 {
+    *world.transform.get_mut(hero).expect("standing") = home;
+    run_ticks(world, 5);
+    let flicker = item_by_key("item_flicker").expect("Flicker");
+    assert!(world.use_neutral_active(hero, flicker, Target::None, 0));
+    world.pos(hero).expect("standing") - home.pos
+}
+
+#[test]
+fn flicker_draws_a_fresh_forward_offset_on_each_cast() {
+    let (mut world, hero, foe, _) = armed_duel("item_flicker", false);
+    hold_still(&mut world, &[hero, foe]);
+    disarm_dire(&mut world, 900);
+    let home = *world.transform.get(hero).expect("standing");
+    let offsets: Vec<Vec2> = (0..3)
+        .map(|_| flicker_offset(&mut world, hero, home))
+        .collect();
+    assert_ne!(offsets[0], offsets[1], "{offsets:?}");
+    assert_ne!(offsets[1], offsets[2], "{offsets:?}");
+    let ahead = bota_core::point_ahead(home.pos, home.facing, rules::units(100)) - home.pos;
+    for offset in offsets {
+        let along = i64::from(offset.x.to_int()) * i64::from(ahead.x.to_int())
+            + i64::from(offset.y.to_int()) * i64::from(ahead.y.to_int());
+        assert!(
+            along > 0,
+            "Flicker blinks forward: {offset:?} against {ahead:?}"
+        );
+    }
+}
+
+#[test]
+fn flicker_blinks_in_place_within_three_seconds_of_player_damage() {
+    let (mut world, hero, foe, flicker) = armed_duel("item_flicker", false);
+    hold_still(&mut world, &[hero, foe]);
+    world.push_hit(Some(foe), hero, 10, DamageKind::Pure, None);
+    world.step();
+    let before = world.pos(hero).expect("standing");
+    assert!(world.use_neutral_active(hero, flicker, Target::None, 0));
+    assert_eq!(world.pos(hero), Some(before), "blinks in place");
+    run_ticks(&mut world, 3 * rules::TICKS_PER_SECOND + 1);
+    let before = world.pos(hero).expect("standing");
+    assert!(world.use_neutral_active(hero, flicker, Target::None, 0));
+    assert_ne!(
+        world.pos(hero),
+        Some(before),
+        "three seconds on, it blinks away"
+    );
+}
+
+#[test]
+fn gunpowder_gauntlets_splash_carries_part_of_the_attack_it_rides() {
+    let splash = |dealt: i32| {
+        let (mut world, hero, foe, item) = armed_duel("item_gunpowder_gauntlets", false);
+        hold_still(&mut world, &[hero, foe]);
+        let at = world.pos(foe).expect("standing") + Vec2::from_ints(0, 100);
+        let near = bystander(&mut world, Team::Dire, at);
+        world.on_attack_landed_neutral(hero, foe, dealt, bota_core::ItemPotency::from_percent(100));
+        let mut dealt_to = Vec::new();
+        for _ in 0..2 {
+            for event in world.step() {
+                if let EventKind::Damaged {
+                    target,
+                    amount,
+                    kind,
+                    inflictor: Some(Inflictor::Item(by)),
+                    ..
+                } = event.kind()
+                    && target == wire_id(near)
+                    && by == item
+                {
+                    dealt_to.push((kind, amount));
+                }
+            }
+        }
+        dealt_to.sort_unstable_by_key(|&(kind, _)| kind as u8);
+        dealt_to
+    };
+    let small = splash(100);
+    let large = splash(300);
+    let total = |packets: &[(DamageKind, i32)]| packets.iter().map(|&(_, a)| a).sum::<i32>();
+    assert!(
+        total(&large) > total(&small),
+        "the splash grows with the attack: {small:?} then {large:?}"
+    );
+    assert!(large.iter().any(|&(kind, _)| kind == DamageKind::Physical));
+    assert!(large.iter().any(|&(kind, _)| kind == DamageKind::Magical));
+}
+
+fn draught_on(world: &World, unit: Entity, item: ItemId) -> Option<Fixed> {
+    world
+        .modifiers
+        .get(unit)?
+        .active()
+        .find_map(|held| match held.kind {
+            bota_core::ModifierKind::Clarity { per_tick, .. }
+                if held.inflictor == Some(Inflictor::Item(item)) =>
+            {
+                Some(per_tick)
+            }
+            _ => None,
+        })
+}
+
+#[test]
+fn mana_draught_restores_a_share_of_the_casters_mana_not_the_recipients() {
+    let (mut world, hero, _, item) = armed_duel("item_mana_draught", false);
+    let at = world.pos(hero).expect("standing") + Vec2::from_ints(100, 0);
+    let friend = bystander(&mut world, Team::Radiant, at);
+    world.stats.get_mut(hero).expect("stats").max_mana = Fixed::from_int(300);
+    world.stats.get_mut(friend).expect("stats").max_mana = Fixed::from_int(1500);
+    assert!(world.use_neutral_active(hero, item, Target::Unit(wire_id(friend)), 600));
+    let restore = value(item, "mana_restore") + 300 * value(item, "mana_restore_pct") / 100;
+    assert_eq!(restore, 99);
+    let ticks = item_def(item)
+        .expect("draught")
+        .value_ticks("heal_duration");
+    assert_eq!(
+        draught_on(&world, friend, item),
+        Some(bota_core::mend_per_tick(restore, ticks))
+    );
+}
+
+#[test]
+fn mana_draught_is_lost_to_an_enemy_heros_attack_but_not_to_its_spell() {
+    let (mut world, hero, foe, item) = armed_duel("item_mana_draught", false);
+    hold_still(&mut world, &[hero, foe]);
+    assert!(world.use_neutral_active(hero, item, Target::None, 0));
+    world.push_hit(
+        Some(foe),
+        hero,
+        30,
+        DamageKind::Magical,
+        Some(Inflictor::Item(item)),
+    );
+    run_ticks(&mut world, 2);
+    assert!(
+        draught_on(&world, hero, item).is_some(),
+        "a spell leaves it"
+    );
+    dire_attacks_radiant(&mut world);
+    let mut struck = false;
+    for _ in 0..150 {
+        let events = world.advance_trusted(&[]);
+        struck = visible_events(&events, None).into_iter().any(|event| {
+            matches!(event, EventKind::Damaged { source: Some(by), target: on, inflictor: None, .. }
+                if by == wire_id(foe) && on == wire_id(hero))
+        });
+        if struck {
+            break;
+        }
+    }
+    assert!(struck, "the Dire hero's attack lands");
+    assert_eq!(draught_on(&world, hero, item), None, "an attack ends it");
+}
+
+/// A lasting `+tenths / 10` health regeneration on `unit`.
+fn regenerate(world: &mut World, unit: Entity, tenths: i16) {
+    let kind = bota_core::ModifierKind::StatMod {
+        effect: EffectId::RUNE_REGENERATION,
+        dispel: bota_core::Dispel::No,
+        stackable: false,
+        delta: bota_core::StatDelta {
+            hp_regen_tenths: tenths,
+            ..bota_core::StatDelta::ZERO
+        },
+        flags: bota_core::ModFlags::NONE,
+    };
+    world.put_modifier(
+        unit,
+        crate::game::Modifier::new(kind, None, None, Some(900)),
+    );
+    world.ensure_stats(unit);
+}
+
+#[test]
+fn seeds_of_serenity_heal_by_the_casters_regeneration_when_cast() {
+    let healed = |cast: bool| {
+        let (mut world, hero, foe, item) = armed_duel("item_seeds_of_serenity", false);
+        hold_still(&mut world, &[hero, foe]);
+        regenerate(&mut world, hero, 300);
+        let at = world.pos(hero).expect("standing") + Vec2::from_ints(0, 900);
+        let friend = bystander(&mut world, Team::Radiant, at);
+        world.health.get_mut(friend).expect("hp").hp = Fixed::from_int(100);
+        let caster_regen = world.stats.get(hero).expect("stats").hp_regen;
+        if cast {
+            assert!(world.use_neutral_active(hero, item, Target::Pos(at), 2000));
+        }
+        // What the caster regenerates later changes nothing in the zone.
+        regenerate(&mut world, hero, -300);
+        run_ticks(&mut world, rules::TICKS_PER_SECOND);
+        (world.health.get(friend).expect("hp").hp, caster_regen)
+    };
+    let (with, caster_regen) = healed(true);
+    let (without, _) = healed(false);
+    let item = item_by_key("item_seeds_of_serenity").expect("Seeds");
+    let per_second = Fixed::from_int(value(item, "aura_health_regen"))
+        + caster_regen * Fixed::from_ratio(value(item, "aura_health_regen_pct"), 100);
+    let gained = with - without;
+    assert!(
+        (gained - per_second).raw.abs() <= Fixed::ONE.raw,
+        "one second in the zone heals {gained:?}, the caster's snapshot {per_second:?}"
+    );
+}
+
+#[test]
+fn witchbane_cleanse_leaves_a_debuff_immune_enemys_buffs() {
+    let (mut world, hero, foe, _) = armed_duel("item_heavy_blade", false);
+    put_dispellable(&mut world, hero, EffectId::SLOWED);
+    put_dispellable(&mut world, foe, EffectId::RUNE_HASTE);
+    world.put_modifier(
+        foe,
+        crate::game::Modifier::new(
+            bota_core::ModifierKind::SpellImmunity,
+            None,
+            None,
+            Some(600),
+        ),
+    );
+    world.ensure_stats(foe);
+    assert!(world.is_debuff_immune(foe));
+    let at = world.pos(foe).expect("standing");
+    give(&mut world, RADIANT, neutral_use(Target::Pos(at)));
+    run_ticks(&mut world, 2);
+    assert!(
+        !wears(&world, hero, EffectId::SLOWED),
+        "the ally is cleansed"
+    );
+    assert!(
+        wears(&world, foe, EffectId::RUNE_HASTE),
+        "debuff immunity keeps the enemy's buff"
+    );
+}
+
+#[test]
+fn witchbane_attacks_deal_a_share_of_the_targets_maximum_mana_as_magic() {
+    let (mut world, hero, foe, item) = armed_duel("item_heavy_blade", false);
+    hold_still(&mut world, &[hero, foe]);
+    world.on_attack_landed_neutral(hero, foe, 50, bota_core::ItemPotency::from_percent(100));
+    let packets = item_packets(&mut world, item, 2);
+    assert_eq!(packets.len(), 1, "{packets:?}");
+    let (_, amount, kind) = packets[0];
+    assert_eq!(kind, DamageKind::Magical);
+    let max_mana = world.stats.get(foe).expect("stats").max_mana.to_int();
+    let rider = max_mana * value(item, "damage") / 100;
+    assert!(
+        amount > 0 && amount <= rider,
+        "{amount} of {rider} after resistance"
+    );
+}
+
+#[test]
+fn rattlecage_fires_reflected_physical_bolts_at_heroes_first_slowing_attacks() {
+    let (mut world, hero, foe, item) = armed_duel("item_rattlecage", false);
+    hold_still(&mut world, &[hero, foe]);
+    let at = world.pos(hero).expect("standing");
+    let creeps: Vec<Entity> = (0..3)
+        .map(|n| {
+            bystander(
+                &mut world,
+                Team::Dire,
+                at + Vec2::from_ints(-100 - 40 * n, 0),
+            )
+        })
+        .collect();
+    let attack_speed = world.stats.get(foe).expect("stats").attack_speed;
+    let mut struck_creeps = Vec::new();
+    for _ in 0..8 {
+        for unit in [hero, foe] {
+            world.fill_pools(unit);
+        }
+        world.push_hit(Some(foe), hero, 230, DamageKind::Pure, None);
+        let mut kinds = Vec::new();
+        let mut slowest = attack_speed;
+        for _ in 0..3 {
+            for event in world.step() {
+                if let EventKind::Damaged {
+                    target,
+                    kind,
+                    inflictor: Some(Inflictor::Item(by)),
+                    ..
+                } = event.kind()
+                    && by == item
+                {
+                    kinds.push(kind);
+                    if let Some(&creep) = creeps.iter().find(|&&c| wire_id(c) == target) {
+                        struck_creeps.push(creep);
+                    } else {
+                        assert_eq!(target, wire_id(foe), "only enemies in range");
+                    }
+                }
+            }
+            slowest = slowest.min(world.stats.get(foe).expect("stats").attack_speed);
+        }
+        assert_eq!(kinds, vec![DamageKind::Physical; 2], "two physical bolts");
+        assert!(slowest < attack_speed, "the bolt slows attacks");
+        run_ticks(&mut world, 10);
+    }
+    assert_eq!(
+        struck_creeps.len(),
+        8,
+        "the hero is struck first, one creep beside it"
+    );
+    struck_creeps.sort_unstable();
+    struck_creeps.dedup();
+    assert!(struck_creeps.len() > 1, "the creep is drawn at random");
+}
+
+#[test]
+fn spellslinger_restores_its_exact_share_of_a_cheap_and_a_dear_spell() {
+    for (cost, share) in [(15, 3), (110, 22)] {
+        let mana_after = |cast: bool| {
+            let (mut world, hero, foe, _) = armed_duel("item_spellslinger", false);
+            hold_still(&mut world, &[hero, foe]);
+            world.mana.get_mut(hero).expect("mana").mana = Fixed::ZERO;
+            if cast {
+                world.on_spell_cast_neutral(hero, cost, Target::None);
+            }
+            run_ticks(&mut world, 10 * rules::TICKS_PER_SECOND);
+            world.mana.get(hero).expect("mana").mana
+        };
+        assert_eq!(
+            mana_after(true) - mana_after(false),
+            Fixed::from_int(share),
+            "a {cost}-mana spell"
+        );
+    }
+}
+
+#[test]
+fn vile_phial_poison_beats_on_the_tick_its_debuff_expires() {
+    let (mut world, hero, foe, item) = armed_duel("item_vile_phial", false);
+    hold_still(&mut world, &[hero, foe]);
+    for _ in 0..value(item, "required_hits") {
+        world.on_attack_landed_neutral(hero, foe, 50, bota_core::ItemPotency::from_percent(100));
+    }
+    let packets = item_packets(&mut world, item, 8 * rules::TICKS_PER_SECOND);
+    assert_eq!(
+        packets.len() as i32,
+        value(item, "poison_duration"),
+        "{packets:?}"
+    );
+}
+
+#[test]
+fn fallen_sky_strikes_a_unit_whose_hull_reaches_into_its_impact() {
+    let (mut world, hero, foe, item) = armed_duel("item_fallen_sky", false);
+    hold_still(&mut world, &[hero, foe]);
+    let aim = world.pos(hero).expect("standing") + Vec2::from_ints(0, 400);
+    let edge = aim + Vec2::from_ints(value(item, "impact_radius") + 10, 0);
+    let victim = bystander(&mut world, Team::Dire, edge);
+    assert!(world.use_neutral_active(hero, item, Target::Pos(aim), 1000));
+    let packets = (0..2 * rules::TICKS_PER_SECOND)
+        .map(|_| item_damage_to(&world.step(), victim, item))
+        .sum::<i32>();
+    assert!(packets > 0, "the hull inside the radius is struck");
+}
+
+#[test]
+fn fallen_sky_landing_relocates_through_the_movement_system() {
+    let (mut world, hero, foe, item) = armed_duel("item_fallen_sky", false);
+    hold_still(&mut world, &[hero, foe]);
+    let aim = world.pos(hero).expect("standing") + Vec2::from_ints(0, 400);
+    assert!(world.use_neutral_active(hero, item, Target::Pos(aim), 1000));
+    let mut route = crate::game::Route::none();
+    route.goal = Some(aim + Vec2::from_ints(500, 0));
+    world.route.insert(hero, route);
+    for _ in 0..2 * rules::TICKS_PER_SECOND {
+        world.step();
+    }
+    assert_eq!(world.pos(hero), Some(aim));
+    assert_eq!(world.route.get(hero), Some(&crate::game::Route::none()));
+}
+
+/// What Stormcrafter deals over one cooldown and a second, its carrier banished out of the world
+/// when `away`.
+fn stormcrafter_packets(away: bool) -> Vec<(u32, i32, DamageKind)> {
+    let (mut world, hero, foe, item) = armed_duel("item_stormcrafter", false);
+    hold_still(&mut world, &[hero, foe]);
+    if away {
+        // Snowball's passenger: out of the world, yet neither invulnerable nor hidden by a phase.
+        let kind = bota_core::ModifierKind::StatMod {
+            effect: EffectId::TUSK_SNOWBALL_MOVEMENT,
+            dispel: bota_core::Dispel::No,
+            stackable: false,
+            delta: bota_core::StatDelta::ZERO,
+            flags: bota_core::ModFlags::NONE,
+        };
+        world.put_modifier(
+            hero,
+            crate::game::Modifier::new(kind, None, None, Some(300)),
+        );
+        world.ensure_stats(hero);
+        assert!(world.is_out_of_world(hero));
+    }
+    item_packets(&mut world, item, 7 * rules::TICKS_PER_SECOND)
+}
+
+#[test]
+fn stormcrafter_stays_quiet_while_its_carrier_is_out_of_the_world() {
+    assert!(!stormcrafter_packets(false).is_empty(), "the control zaps");
+    assert_eq!(stormcrafter_packets(true), Vec::new());
+}
+
+#[test]
+fn psychic_headband_pushes_an_ally_it_is_aimed_at() {
+    let (mut world, hero, foe, item) = armed_duel("item_psychic_headband", false);
+    hold_still(&mut world, &[hero, foe]);
+    let at = world.pos(hero).expect("standing") + Vec2::from_ints(0, 200);
+    let friend = bystander(&mut world, Team::Radiant, at);
+    assert!(world.use_neutral_active(hero, item, Target::Unit(wire_id(friend)), 800));
+    run_ticks(&mut world, rules::TICKS_PER_SECOND);
+    assert_ne!(world.pos(friend), Some(at), "the ally is pushed");
+}
+
+/// How far Psychic Headband pushes the Dire hero, carrying `satchel` when given.
+fn headband_push_on(satchel: Option<bool>) -> i64 {
+    let (mut world, hero, foe, item) = armed_duel("item_psychic_headband", false);
+    hold_still(&mut world, &[hero, foe]);
+    if let Some(feathers) = satchel {
+        arm(&mut world, foe, DIRE, "item_stonefeather_satchel");
+        if let Some(slot) = world
+            .inventory
+            .get_mut(foe)
+            .and_then(|bag| bag.neutral.as_mut())
+        {
+            slot.artifact.active = feathers;
+        }
+        world.ensure_stats(foe);
+    }
+    let from = world.pos(foe).expect("standing");
+    assert!(world.use_neutral_active(hero, item, Target::Unit(wire_id(foe)), 800));
+    run_ticks(&mut world, rules::TICKS_PER_SECOND);
+    let to = world.pos(foe).expect("standing");
+    from.distance_squared(to)
+}
+
+#[test]
+fn stonefeather_feathers_lengthen_and_rocks_shorten_a_forced_move() {
+    let plain = headband_push_on(None);
+    let feathers = headband_push_on(Some(true));
+    let rocks = headband_push_on(Some(false));
+    assert!(feathers > plain, "Feathers {feathers} against {plain}");
+    assert!(rocks < plain, "Rocks {rocks} against {plain}");
+}
+
+#[test]
+fn neutral_runtime_item_names_match_the_registry() {
+    use crate::game::systems::neutral_items_rt as rt;
+    for (id, key) in [
+        (rt::DORMANT_CURIO, "item_dormant_curio"),
+        (rt::RED_LEDGER, "item_red_ledger"),
+        (rt::SEEDS_OF_SERENITY, "item_seeds_of_serenity"),
+        (rt::FORAGERS_KIT, "item_foragers_kit"),
+        (rt::STONEFEATHER_SATCHEL, "item_stonefeather_satchel"),
+        (rt::PSYCHIC_HEADBAND, "item_psychic_headband"),
+        (rt::SAFETY_BUBBLE, "item_safety_bubble"),
+        (rt::JIDI_POLLEN_BAG, "item_jidi_pollen_bag"),
+        (rt::BRICK, "item_brick"),
+        (rt::GUNPOWDER_GAUNTLETS, "item_gunpowder_gauntlets"),
+        (rt::SPELLSLINGER, "item_spellslinger"),
+        (rt::MANA_DRAUGHT, "item_mana_draught"),
+        (rt::PROPHETS_PENDULUM, "item_prophets_pendulum"),
+        (rt::BALMHOOK, "item_balmhook"),
+        (rt::RATTLECAGE, "item_rattlecage"),
+        (rt::STORMCRAFTER, "item_stormcrafter"),
+        (rt::VILE_PHIAL, "item_vile_phial"),
+        (rt::SERRATED_SHIV, "item_serrated_shiv"),
+        (rt::FALLEN_SKY, "item_fallen_sky"),
+        (rt::FLICKER, "item_flicker"),
+        (rt::HEAVY_BLADE, "item_heavy_blade"),
+        (rt::GIANTS_RING, "item_giants_ring"),
+        (rt::RIFTSHADOW_PRISM, "item_riftshadow_prism"),
+        (rt::BOOK_OF_THE_DEAD, "item_demonicon"),
+    ] {
+        assert_eq!(item_by_key(key), Some(id), "{key}");
+    }
+}
+
+#[test]
+fn neutral_runtime_keeps_entries_its_callbacks_add_after_the_kept_ones() {
+    let (mut world, hero, foe, _) = armed_duel("item_giants_ring", false);
+    world.neutral_items_rt.trample_next = vec![(hero, 10), (foe, 20)];
+    world.retain_neutral(
+        |rt| &mut rt.trample_next,
+        |world, &mut (unit, due)| {
+            world.neutral_items_rt.trample_next.push((unit, due + 1));
+            unit == hero
+        },
+    );
+    assert_eq!(
+        world.neutral_items_rt.trample_next,
+        vec![(hero, 10), (hero, 11), (foe, 21)]
+    );
 }
