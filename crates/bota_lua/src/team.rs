@@ -142,6 +142,16 @@ pub struct SelectionTurn {
     pub failures: Vec<ScriptFailure>,
 }
 
+/// Where the seats' heroes come from when hero selection ends.
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Picks {
+    /// Decided now from the draft's picks and the lobby.
+    Decide,
+    /// Already chosen by the recorded draft being replayed.
+    Recorded,
+}
+
 #[derive(Default)]
 struct Schedule {
     modes_loaded: bool,
@@ -819,20 +829,19 @@ impl LuaTeam {
         })
     }
 
+    /// Ends hero selection: later thinks are gameplay turns, and no fuel warning of the draft silences the first one
+    /// of gameplay. The seats' heroes are those `picks` says.
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-    pub(crate) fn finish_selection(&mut self) -> Result<Vec<BotSeat>, BindingError> {
+    pub(crate) fn finish_selection(&mut self, picks: Picks) -> Result<Vec<BotSeat>, BindingError> {
         let mut state = self.state.borrow_mut();
-        crate::api::players::complete_selection(&mut state)?;
+        if picks == Picks::Decide {
+            crate::api::players::complete_selection(&mut state)?;
+        }
         state.selection_finished = true;
         for schedule in &mut self.schedules {
             schedule.last_warning = None;
         }
         Ok(state.seats.clone())
-    }
-
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-    pub(crate) fn mark_selection_finished(&mut self) {
-        self.state.borrow_mut().selection_finished = true;
     }
 
     /// Set while a think spends one-time initialization fuel, and kept until the next think starts.

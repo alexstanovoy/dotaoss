@@ -42,3 +42,16 @@ fn a_turns_capture_time_is_its_own_not_the_sum_of_every_turn_before() {
         "{capture} carries an earlier turn's time"
     );
 }
+
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[test]
+fn a_replayed_draft_ends_like_a_live_one_and_never_silences_the_first_gameplay_fuel_warning() {
+    for picks in [Picks::Decide, Picks::Recorded] {
+        let mut lua = support::sf_team();
+        lua.schedules[0].last_warning = Some(1);
+        let seats = lua.finish_selection(picks).expect("finished");
+        assert_eq!(seats, lua.state.borrow().seats, "{picks:?}");
+        assert!(lua.state.borrow().selection_finished, "{picks:?}");
+        assert_eq!(lua.schedules[0].last_warning, None, "{picks:?}");
+    }
+}

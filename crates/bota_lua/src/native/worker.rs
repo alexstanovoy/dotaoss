@@ -534,7 +534,7 @@ fn replay_live_draft(
             .map_err(setup)?;
         draft_frame(&mut lua, index as u32 * 2)?;
     }
-    lua.mark_selection_finished();
+    lua.finish_selection(crate::Picks::Recorded).map_err(setup)?;
     lua.load_pack().map_err(setup)?;
     Ok((lua, config.seats.clone()))
 }
@@ -562,7 +562,7 @@ fn offline_picks(
             break;
         }
     }
-    let seats = lua.finish_selection().map_err(setup)?;
+    let seats = lua.finish_selection(crate::Picks::Decide).map_err(setup)?;
     Ok((lua, seats))
 }
 

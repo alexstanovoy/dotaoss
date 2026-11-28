@@ -63,7 +63,8 @@ impl Pack {
                     .map_err(binding)?;
                 draft_frame(&mut lua, frame as u32 * 2)?;
             }
-            lua.mark_selection_finished();
+            lua.finish_selection(crate::Picks::Recorded)
+                .map_err(binding)?;
         }
         lua.load_pack().map_err(binding)?;
         Ok(lua)
