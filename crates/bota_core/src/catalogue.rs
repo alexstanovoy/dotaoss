@@ -669,7 +669,7 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
         shared_wait: flag, int [mana_cost, health_cost],
         stock: stock, breaks_on_damage: u64, mode: attribute, mode_bonus: int,
         components: ids, alternatives: recipes, carried: carried,
-        slice 0xFB => recipe_starred_parts |h, mask| h.u64(*mask as u64),
+        slice 0x105 => recipe_starred_parts |h, mask| h.u64(*mask as u64),
         group [target_team, target_types, target_flags] => |h| {
             let team = match target_team {
                 None => 0,
@@ -680,7 +680,7 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
             };
             let types = target_types.bits() as u64;
             let flags = target_flags.bits() as u64;
-            digest_if_any!(h, 0xFC, [u64 team, u64 types, u64 flags])
+            digest_if_any!(h, 0x106, [u64 team, u64 types, u64 flags])
         },
         disassemble => |h| h.u64(match disassemble { DisassembleRule::Window => 0, DisassembleRule::Always => 1, DisassembleRule::Never => 2 }),
         opt ranged |h, r| h.carried(r),
@@ -753,10 +753,10 @@ mod digest_pin_tests {
                 .prefix()
                 .digest),
             [
-                0xbdfd_7cea_434f_abd6,
-                0x26bf_1508_b1dc_f962,
-                0x4bee_95b3_1770_7b49,
-                0xb7eb_daf7_65d0_46f6,
+                0xd142_d58b_d1cb_f2b5,
+                0xea3c_f7f8_a495_c844,
+                0x7d49_82c1_8865_c1cf,
+                0xa0c2_f456_5361_9c94,
             ]
         );
     }

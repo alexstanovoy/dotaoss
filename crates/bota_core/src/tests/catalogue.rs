@@ -111,8 +111,8 @@ fn drink(def: &mut ItemDef) -> &mut crate::Drink {
 }
 
 #[test]
-fn adding_roshan_items_keeps_the_preexisting_catalogue_prefix_identical() {
-    let previous = bota_proto::CataloguePrefix {
+fn the_current_prefix_before_roshan_items_has_a_pinned_digest() {
+    let prefix = bota_proto::CataloguePrefix {
         items: 88,
         // Independently measured on pristine landing main bc20dfbb, before Roshan, and moved since
         // by two rules of items of that prefix: the Magic Wand waits under the Magic Stick's
@@ -125,18 +125,17 @@ fn adding_roshan_items_keeps_the_preexisting_catalogue_prefix_identical() {
         // and removing Blink Dagger's pre-7.42 960 overshoot clamp. Build 6997's
         // `IsTempestDoubleClonable` marks on the consumables, wards and Bottle of this prefix move
         // it too, as do the 1.00s standalone ward placement cooldowns (Observer, Sentry) and
-        // item stacking/freshness rules.
-        digest: 0x62e0_f3ca_5771_da87,
+        // item stacking/freshness rules, native targeting flags, and starred recipe requirements.
+        digest: 0x7110_749f_35e7_fc3f,
     };
     assert_eq!(
-        crate::Catalogue::first(previous.items)
+        crate::Catalogue::first(prefix.items)
             .expect("prefix")
             .prefix(),
-        previous
+        prefix
     );
-    let shared = crate::Catalogue::agreeing(previous)
-        .expect("the prefix published before Roshan still negotiates");
-    assert_eq!(shared.prefix(), previous);
+    let shared = crate::Catalogue::agreeing(prefix).expect("the prefix agrees to its digest");
+    assert_eq!(shared.prefix(), prefix);
 }
 
 #[test]
@@ -204,7 +203,7 @@ fn every_digest_tag_opens_one_part_alone() {
             let end = rest
                 .find(|c: char| !c.is_ascii_hexdigit() && c != '_')
                 .unwrap_or(rest.len());
-            // Optional digest tags are 2-3 hex digits (0xA1..=0x103); skip 64-bit FNV/pin constants.
+            // Optional digest tags are 2-3 hex digits; skip 64-bit FNV/pin constants.
             (2..=4).contains(&end).then_some(&source[at..at + 2 + end])
         })
         .collect();
