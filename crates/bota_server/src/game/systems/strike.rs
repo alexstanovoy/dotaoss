@@ -1476,7 +1476,9 @@ impl World {
                     self.let_loose_chain(by, item, blow.target, blow.at);
                 }
             }
-            let allow_cleave = blow.effect != HitEffect::MistCoilAttack;
+            // Mist Coil's attack and Kez's Echo Slash never cleave.
+            let allow_cleave = blow.effect != HitEffect::MistCoilAttack
+                && blow.inflictor != Some(Inflictor::Ability(AbilityId::ECHO_SLASH));
             if allow_cleave && !self.broken(by) && !self.wears_illusion(by) {
                 let cleave_level = self.carried_level(by, bota_proto::AbilityId::GREAT_CLEAVE);
                 if cleave_level > 0 {
