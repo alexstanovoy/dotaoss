@@ -1,7 +1,6 @@
 use super::*;
 const HANG_GUARD: Duration = Duration::from_secs(30);
 
-
 /// A Radiant team around a hand-driven worker thread, as `start_sources` builds one.
 fn native_team(
     requests: SyncSender<Request>,
@@ -46,10 +45,7 @@ fn a_discarded_courier_turn_retries_its_unpublished_request() {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     config.hero_selection = HeroSelection::Fixed;
     let worker = thread::Builder::new()
@@ -154,10 +150,7 @@ fn lifecycle_startup_deadline_returns_before_setup_is_released() {
                 slot: bota_proto::SlotId(0),
                 hero: bota_proto::HeroId::SHADOW_FIEND,
             }],
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
+            support::DEFAULT_KEYS,
         );
         config.startup_timeout = Duration::from_millis(1);
         let outcome = NativeTeam::start(config, ModuleBank::new(Limits::DEFAULT), move || {
@@ -187,10 +180,7 @@ fn native_limits_cannot_disable_fuel_enforcement() {
             slot: bota_proto::SlotId(0),
             hero: bota_proto::HeroId::SHADOW_FIEND,
         }],
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     config.limits.fuel_per_call = u64::MAX;
     assert!(matches!(
@@ -314,10 +304,7 @@ fn a_discarded_completion_turn_requeues_stop_until_a_turn_is_accepted() {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     let worker = thread::Builder::new()
         .stack_size(16 << 20)
@@ -451,10 +438,7 @@ fn callback_failures_with_committed_orders_are_not_reported_as_discarded_turns()
             hero: bota_proto::HeroId::SHADOW_FIEND,
         }],
         SCRIPT_LIMITS,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
         true,
     )
     .unwrap();

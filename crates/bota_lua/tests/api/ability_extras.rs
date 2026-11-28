@@ -1,5 +1,5 @@
 use crate::support;
-use bota_lua::{Keys, Limits, ScriptKind};
+use bota_lua::{Limits, ScriptKind};
 use bota_proto::{Cheat, HeroId, ItemId, SlotId, Team};
 fn run(source: &[u8]) {
     let (mut local, mut sessions) =
@@ -60,10 +60,7 @@ fn power_treads_attribute_changes_after_real_item_uses() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"treads_modes",b"local n=0 function Think() local expected={ATTRIBUTE_STRENGTH,ATTRIBUTE_INTELLECT,ATTRIBUTE_AGILITY}; n=n+1; assert(GetBot():GetItemInSlot(0):GetPowerTreadsStat()==expected[n]) end").unwrap();
     for phase in 0..3 {
@@ -107,10 +104,7 @@ fn the_specific_spell_in_a_received_cast_point_is_in_ability_phase() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"cast_phase",b"function Think() local bot=GetBot(); assert(bot:GetAbilityByName('nevermore_shadowraze1'):IsInAbilityPhase()); assert(not bot:GetAbilityByName('nevermore_shadowraze2'):IsInAbilityPhase()) end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
@@ -131,10 +125,7 @@ fn a_channelled_spell_reports_its_nonzero_base_channel() {
         SlotId(0),
         HeroId::PUDGE,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"channel_base",b"function Think() assert(GetBot():GetAbilityByName('pudge_dismember'):GetChannelTime()==2.75) end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();

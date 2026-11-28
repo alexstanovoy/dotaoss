@@ -1,16 +1,13 @@
 use crate::support;
 use bota_client_core::IssuedOrder;
-use bota_lua::{BotSeat, Keys, LuaTeam, ScriptKind};
+use bota_lua::{BotSeat, LuaTeam, ScriptKind};
 use bota_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
 fn host() -> LuaTeam {
     let seats = [BotSeat {
         slot: SlotId(0),
         hero: HeroId::SHADOW_FIEND,
     }];
-    let keys = Keys {
-        hash: [17, 19],
-        random: 23,
-    };
+    let keys = support::DEFAULT_KEYS;
     let limits = bota_lua::native::NativeConfig::new(Team::Radiant, seats.to_vec(), keys).limits;
     LuaTeam::new_measured(Team::Radiant, &seats, limits, keys, true).unwrap()
 }

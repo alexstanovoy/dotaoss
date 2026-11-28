@@ -534,7 +534,8 @@ fn replay_live_draft(
             .map_err(setup)?;
         draft_frame(&mut lua, index as u32 * 2)?;
     }
-    lua.finish_selection(crate::Picks::Recorded).map_err(setup)?;
+    lua.finish_selection(crate::Picks::Recorded)
+        .map_err(setup)?;
     lua.load_pack().map_err(setup)?;
     Ok((lua, config.seats.clone()))
 }

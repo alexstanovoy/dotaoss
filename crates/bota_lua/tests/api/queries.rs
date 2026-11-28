@@ -1,6 +1,6 @@
 use crate::support;
 
-use bota_lua::{Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{Limits, LuaTeam, ScriptKind};
 use bota_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
 
 #[test]
@@ -11,10 +11,7 @@ fn creep_aoe_search_excludes_allied_buildings_during_a_solo_mid_tick_loop() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(
         SlotId(0),
@@ -107,10 +104,7 @@ fn aoe_future_delay_projects_only_the_observed_enemy_motion() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(
         SlotId(0),
@@ -131,10 +125,7 @@ fn nearby_enemy_hero_queries_ignore_the_allied_mode_filter() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "enemy_modes", b"function Think() local b=GetBot() assert(#b:GetNearbyHeroes(1600,true,99)==1,'enemy mode is not known or filtered') end").expect("script");
     let turn = lua.think(&session).expect("think");
@@ -180,10 +171,7 @@ fn crowd_query(limits: Limits) -> LuaTeam {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         limits,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "crowd_area", br#"
         function Think()

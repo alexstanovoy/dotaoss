@@ -11,10 +11,7 @@ use bota_proto::{
 };
 
 const MAP: MapId = MapId(0);
-const KEYS: Keys = Keys {
-    hash: [17, 19],
-    random: 23,
-};
+const KEYS: Keys = crate::support::DEFAULT_KEYS;
 const LAST_FRAME: usize = 40;
 
 fn roster() -> [(Team, HeroId); 10] {

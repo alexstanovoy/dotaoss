@@ -10,10 +10,7 @@ fn fixture(budget: u64) -> LuaTeam {
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT.with_fuel_per_tick(budget),
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     )
     .expect("team");
     lua.state.borrow_mut().snapshot =

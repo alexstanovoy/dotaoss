@@ -1,7 +1,7 @@
 use crate::support;
 
 use bota_client_core::{ClientSession, DEFAULT_FORGET_AFTER_TICKS};
-use bota_lua::{GcStress, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{GcStress, Limits, LuaTeam, ScriptKind};
 use bota_proto::{EntityId, HeroId, SlotId, Team};
 
 fn team(source: &[u8], stress: GcStress) -> LuaTeam {
@@ -10,10 +10,7 @@ fn team(source: &[u8], stress: GcStress) -> LuaTeam {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "lifetimes", source)
         .expect("script");

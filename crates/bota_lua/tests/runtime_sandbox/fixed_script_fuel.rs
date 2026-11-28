@@ -3,7 +3,7 @@
 //! host's catalogue: these numbers do not depend on how many names the API publishes. If one moves, the collector's
 //! schedule or a price changed; re-pin it here and in API.md, "Fuel and the catalogue".
 use crate::support;
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{BotSeat, Limits, LuaTeam, ScriptKind};
 use bota_proto::{HeroId, SlotId, Team};
 
 /// The least fuel per tick on the first `Think` of an empty `Think`.
@@ -46,10 +46,7 @@ fn verdicts(measured: bool, fuel_per_tick: u64, ticks: usize, source: &[u8]) -> 
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT.with_fuel_per_tick(fuel_per_tick),
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
         measured,
     )
     .unwrap();

@@ -1,6 +1,6 @@
 use crate::support;
 
-use bota_lua::{BotSeat, GcStress, Keys, Limits, LuaTeam, ModuleBank, ScriptKind};
+use bota_lua::{BotSeat, GcStress, Limits, LuaTeam, ModuleBank, ScriptKind};
 use bota_proto::{HeroId, Order, SlotId, Target, Team};
 
 #[test]
@@ -34,10 +34,7 @@ fn modules_share_one_team_cache_while_dofile_is_uncached_and_scopes_survive_gc()
             Team::Radiant,
             &seats,
             Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
+            support::DEFAULT_KEYS,
         )
         .expect("team");
         lua.set_modules(modules).expect("bounded modules");
@@ -133,10 +130,7 @@ fn importing_a_bot_transitively_binds_the_module_to_the_active_seat() {
         Team::Radiant,
         &seats,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     )
     .unwrap();
     let mut bank = ModuleBank::new(Limits::DEFAULT);
@@ -177,10 +171,7 @@ fn module_scope_rejects_traversal_before_resolving_dotted_names() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     let mut bank = ModuleBank::new(Limits::DEFAULT);
     bank.insert("sub/value", b"return 17").unwrap();
@@ -207,10 +198,7 @@ fn chat_delivery_replaces_a_seat_callback_and_bounds_its_filtered_input() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     let keys = [HeroId::SHADOW_FIEND, HeroId::AXE];
     let lobby = Lobby {

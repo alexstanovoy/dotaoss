@@ -1,5 +1,5 @@
 use crate::support;
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{BotSeat, Limits, LuaTeam, ScriptKind};
 use bota_proto::{HeroId, Order, ServerMsg, SlotId, Team};
 
 #[test]
@@ -34,10 +34,7 @@ fn purchase_failures_report_missing_names_gold_and_received_stock_without_orders
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(
         SlotId(0),
@@ -92,10 +89,7 @@ fn town_portal_and_stash_slots_resolve_without_becoming_active_bag_slots() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "scroll_slot", b"function Think() local b=GetBot() local s=b:GetItemInSlot(15) assert(s~=nil and s:GetName()=='item_tpscroll') local stash=b:GetItemInSlot(9) assert(stash~=nil and stash:GetName()=='item_branches' and not stash:IsFullyCastable()) assert(b:GetItemInSlot(-1)==nil and b:GetItemInSlot(16)==nil) end").expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
@@ -232,10 +226,7 @@ fn a_callback_error_keeps_its_purchase_reserved_for_the_allied_bot() {
             },
         ],
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     )
     .expect("team");
     let failing = format!(
@@ -276,10 +267,7 @@ fn run_script(session: &bota_client_core::ClientSession, source: &[u8]) -> bota_
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "shop", source)
         .expect("script");
@@ -437,10 +425,7 @@ fn an_item_no_shop_sells_returns_the_disallowed_item_id_and_issues_no_order() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     let source = format!(
         "function Think() assert(GetBot():ActionImmediate_PurchaseItem('{}')==PURCHASE_ITEM_DISALLOWED_ITEM) end",

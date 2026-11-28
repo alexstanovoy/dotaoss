@@ -133,10 +133,7 @@ fn first_order_proof(require_controller: bool, require_stability: bool) {
                 slot: SlotId(index as u8),
                 hero: HeroId::SHADOW_FIEND,
             }],
-            bota_lua::Keys {
-                hash: [17, 19],
-                random: 23,
-            },
+            support::DEFAULT_KEYS,
         )
         .limits;
         let modules = load_modules(std::path::Path::new(&directory), runtime.as_deref(), limits)
@@ -148,10 +145,7 @@ fn first_order_proof(require_controller: bool, require_stability: bool) {
                 hero: HeroId::SHADOW_FIEND,
             }],
             limits,
-            bota_lua::Keys {
-                hash: [17, 19],
-                random: 23,
-            },
+            support::DEFAULT_KEYS,
             true,
         )
         .unwrap();

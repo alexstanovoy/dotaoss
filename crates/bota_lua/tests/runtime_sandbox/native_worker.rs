@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bota_client_core::IssuedOrder;
 use bota_lua::native::{NativeConfig, NativeError, NativeTeam};
-use bota_lua::{BotSeat, Keys, Limits, ModuleBank};
+use bota_lua::{BotSeat, Limits, ModuleBank};
 use bota_proto::{HeroId, Order, SlotId, Target, Team};
 
 fn config() -> NativeConfig {
@@ -14,10 +14,7 @@ fn config() -> NativeConfig {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     config.think_timeout = Duration::from_secs(10);
     config
@@ -150,14 +147,7 @@ fn default_deadline_keeps_four_fuel_exhausting_bots_available() {
             hero: HeroId::SHADOW_FIEND,
         })
         .collect();
-    let config = NativeConfig::new(
-        Team::Radiant,
-        seats,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    );
+    let config = NativeConfig::new(Team::Radiant, seats, support::DEFAULT_KEYS);
     assert!(
         u128::from(config.limits.fuel_per_tick) * 40 < config.think_timeout.as_nanos(),
         "fuel must leave margin beyond measured13ns per quantum"

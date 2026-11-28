@@ -1,6 +1,6 @@
 use crate::support;
 use bota_client_core::IssuedOrder;
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{BotSeat, Limits, LuaTeam, ScriptKind};
 use bota_proto::{HeroId, ItemSlot, Kit, Order, SlotId, Team};
 
 #[test]
@@ -83,10 +83,7 @@ fn team(slots: &[u8]) -> LuaTeam {
             })
             .collect::<Vec<_>>(),
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     )
     .expect("team")
 }

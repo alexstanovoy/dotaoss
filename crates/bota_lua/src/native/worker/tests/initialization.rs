@@ -10,8 +10,14 @@ fn heavy_pack() -> ModuleBank {
     let mut modules = ModuleBank::new(Limits::DEFAULT);
     for (name, body) in [
         ("bots/bot_generic", "function Think() end"),
-        ("bots/ability_item_usage_generic", "function AbilityUsageThink() end"),
-        ("bots/item_purchase_generic", "function ItemPurchaseThink() end"),
+        (
+            "bots/ability_item_usage_generic",
+            "function AbilityUsageThink() end",
+        ),
+        (
+            "bots/item_purchase_generic",
+            "function ItemPurchaseThink() end",
+        ),
     ] {
         modules
             .insert(name, format!("{HEAVY_TOP_LEVEL}{body}").as_bytes())
@@ -67,9 +73,7 @@ fn ticks_spent_initializing_a_heavy_pack_do_not_retire_the_team() {
         .stack_size(16 << 20)
         .spawn(move || {
             let (mut lua, _) = build(config, heavy_pack(), Some(&input)).expect("setup");
-            ready
-                .send(lua.initialization_signal())
-                .expect("ready");
+            ready.send(lua.initialization_signal()).expect("ready");
             let mut held = false;
             run_with_reply_hook(&mut lua, input, output, |reply| {
                 assert!(reply.is_ok(), "{reply:?}");
@@ -93,24 +97,35 @@ fn ticks_spent_initializing_a_heavy_pack_do_not_retire_the_team() {
         *timeout = Duration::ZERO;
     }));
     for _ in 0..MAX_CONSECUTIVE_LATE_TICKS {
-        assert_eq!(native.think(&sessions[0]).err(), Some(NativeError::Deadline));
+        assert_eq!(
+            native.think(&sessions[0]).err(),
+            Some(NativeError::Deadline)
+        );
         step(&mut local, &mut sessions);
     }
-    assert_eq!(native.deadline_ticks(), u64::from(MAX_CONSECUTIVE_LATE_TICKS));
+    assert_eq!(
+        native.deadline_ticks(),
+        u64::from(MAX_CONSECUTIVE_LATE_TICKS)
+    );
     assert!(
         !native.retired(),
         "ticks spent initializing must not count toward retirement"
     );
     release.send(()).expect("release");
     native.timeout = HANG_GUARD;
-    let turn = native.think(&sessions[0]).expect("a timely turn after initialization");
+    let turn = native
+        .think(&sessions[0])
+        .expect("a timely turn after initialization");
     assert!(turn.failures.is_empty(), "{:?}", turn.failures);
     assert_eq!(turn.bots.len(), SEATS);
     step(&mut local, &mut sessions);
     // Once initialized, late ticks count again.
     native.timeout = Duration::ZERO;
     for _ in 0..MAX_CONSECUTIVE_LATE_TICKS {
-        assert_eq!(native.think(&sessions[0]).err(), Some(NativeError::Deadline));
+        assert_eq!(
+            native.think(&sessions[0]).err(),
+            Some(NativeError::Deadline)
+        );
         step(&mut local, &mut sessions);
     }
     assert!(native.retired(), "gameplay deadlines still retire the team");

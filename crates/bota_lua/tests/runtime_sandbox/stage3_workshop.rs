@@ -3,10 +3,7 @@ use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
 use bota_proto::{HeroId, SlotId, Team};
 use luagee::{Error, Limit};
 
-const KEYS: Keys = Keys {
-    hash: [17, 19],
-    random: 23,
-};
+const KEYS: Keys = support::DEFAULT_KEYS;
 
 #[test]
 fn intermediate_initialization_fuel_preserves_think_call_and_tick_limits() {

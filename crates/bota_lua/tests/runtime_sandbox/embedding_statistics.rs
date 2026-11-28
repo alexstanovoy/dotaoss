@@ -4,10 +4,7 @@ use bota_lua::{BotSeat, Keys, LuaTeam, ModuleBank, SCRIPT_LIMITS, native::refeed
 use bota_proto::{HeroId, ReplayHeader, ReplayRecord, SlotId, Team};
 use std::io::Cursor;
 fn keys() -> Keys {
-    Keys {
-        hash: [17, 19],
-        random: 23,
-    }
+    support::DEFAULT_KEYS
 }
 fn modules() -> ModuleBank {
     let mut bank = ModuleBank::new(SCRIPT_LIMITS);

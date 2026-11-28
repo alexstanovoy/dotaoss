@@ -3,7 +3,7 @@ use bota_client_core::{
     ClientSession, IssuedOrder, MatchStatic, Seated, SessionOptions, Transport,
 };
 use bota_lua::native::{NativeConfig, NativeTeam, play_team};
-use bota_lua::{BotSeat, Keys, Limits, ModuleBank};
+use bota_lua::{BotSeat, Limits, ModuleBank};
 use bota_proto::{
     ClientMsg, HeroId, Order, OutgoingOrder, PlayerId, ServerMsg, SlotId, Target, Team, TickMode,
     Vec2,
@@ -82,10 +82,7 @@ fn process_driver_folds_real_streams_and_sends_orders_and_acknowledgements_to_ma
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     config.think_timeout = std::time::Duration::from_secs(10);
     let mut worker = NativeTeam::new(config, modules).expect("worker");
@@ -147,10 +144,7 @@ fn a_retired_team_stands_through_ordinary_stop_orders() {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     config.think_timeout = std::time::Duration::ZERO;
     let mut worker = NativeTeam::new(config, modules).expect("worker");
@@ -183,10 +177,7 @@ fn process_driver_counts_all_team_hook_errors_while_reporting_the_first() {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     config.think_timeout = std::time::Duration::from_secs(10);
     let mut worker = NativeTeam::new(config, modules).expect("worker");

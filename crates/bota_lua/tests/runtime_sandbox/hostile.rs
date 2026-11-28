@@ -1,6 +1,6 @@
 use crate::support;
 
-use bota_lua::{GcStress, Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{GcStress, Limits, LuaTeam, ScriptKind};
 use bota_proto::{HeroId, SlotId, Team};
 
 fn team() -> LuaTeam {
@@ -9,10 +9,7 @@ fn team() -> LuaTeam {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     )
 }
 

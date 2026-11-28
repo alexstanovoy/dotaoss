@@ -1,5 +1,5 @@
 use crate::support;
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind, statistics::RunStatistics};
+use bota_lua::{BotSeat, Limits, LuaTeam, ScriptKind, statistics::RunStatistics};
 use bota_proto::{HeroId, SlotId, Team};
 
 fn run(measured: bool, source: &[u8]) -> bota_lua::TeamTurn {
@@ -11,10 +11,7 @@ fn run(measured: bool, source: &[u8]) -> bota_lua::TeamTurn {
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
         measured,
     )
     .unwrap();
@@ -110,13 +107,21 @@ fn undefined_api_names_are_kept_sorted_with_each_name_counted_once() {
         b"function Think() local _ = BOT_C, BOT_A, BOT_B, BOT_A, BOT_C, BOT_A end",
     );
     assert!(turn.failures.is_empty(), "{:?}", turn.failures);
-    let names: Vec<(String, u64)> = turn.statistics.expect("measured").undefined_api_reads.names
+    let names: Vec<(String, u64)> = turn
+        .statistics
+        .expect("measured")
+        .undefined_api_reads
+        .names
         .into_iter()
         .map(|entry| (entry.name, entry.reads))
         .collect();
     assert_eq!(
         names,
-        [("BOT_A".to_owned(), 3), ("BOT_B".to_owned(), 1), ("BOT_C".to_owned(), 2)]
+        [
+            ("BOT_A".to_owned(), 3),
+            ("BOT_B".to_owned(), 1),
+            ("BOT_C".to_owned(), 2)
+        ]
     );
 }
 

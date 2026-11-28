@@ -25,10 +25,7 @@ fn a_turns_capture_time_is_its_own_not_the_sum_of_every_turn_before() {
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
         true,
     )
     .expect("team");

@@ -1,7 +1,7 @@
 use crate::support;
 
 use bota_client_core::{ClientSession, IssuedOrder};
-use bota_lua::{Keys, Limits, ScriptKind};
+use bota_lua::{Limits, ScriptKind};
 use bota_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
 
 fn assert_query_move(turn: &bota_lua::TeamTurn, attack_speed: i32) {
@@ -42,10 +42,7 @@ fn attack_timing_uses_base_point_seconds_and_a_speed_multiplier_after_a_real_pur
             SlotId(index as u8),
             HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
+            support::DEFAULT_KEYS,
         );
         lua.add_script(SlotId(index as u8),ScriptKind::Takeover,"=attack_timing_units",br#"
             function Think()

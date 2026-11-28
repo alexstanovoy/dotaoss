@@ -1,6 +1,6 @@
 use crate::support;
 use bota_client_core::ClientSession;
-use bota_lua::{Keys, Limits, LuaTeam};
+use bota_lua::{Limits, LuaTeam};
 use bota_proto::{AbilityId, HeroId, ItemId, Order, SlotId, Team};
 
 fn team(fail: bool) -> LuaTeam {
@@ -9,10 +9,7 @@ fn team(fail: bool) -> LuaTeam {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.set_modules(support::courier_modules(fail))
         .expect("modules");
@@ -135,10 +132,7 @@ fn an_explicit_minion_hook_exclusively_controls_the_courier() {
             SlotId(0),
             HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
+            support::DEFAULT_KEYS,
         );
         let modules = support::courier_modules(false);
 

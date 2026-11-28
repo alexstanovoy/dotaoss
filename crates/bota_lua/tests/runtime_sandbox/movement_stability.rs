@@ -1,5 +1,5 @@
 use crate::support;
-use bota_lua::{BotSeat, Keys, LuaTeam, ScriptKind};
+use bota_lua::{BotSeat, LuaTeam, ScriptKind};
 use bota_proto::{HeroId, SlotId, Team};
 #[test]
 fn the_observation_history_query_does_not_replace_the_scripts_movement_intent() {
@@ -16,16 +16,10 @@ fn the_observation_history_query_does_not_replace_the_scripts_movement_intent() 
                 slot: SlotId(0),
                 hero: HeroId::SHADOW_FIEND,
             }],
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
+            support::DEFAULT_KEYS,
         )
         .limits,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
         true,
     )
     .unwrap();
@@ -82,10 +76,7 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
         {
             support::fold(session, stream);
         }
-        let keys = Keys {
-            hash: [17, 19],
-            random: 23,
-        };
+        let keys = support::DEFAULT_KEYS;
         let seats = [BotSeat {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,

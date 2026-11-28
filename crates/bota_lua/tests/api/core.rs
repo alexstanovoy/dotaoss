@@ -1,6 +1,6 @@
 use crate::support;
 
-use bota_lua::{Keys, Limits, ScriptKind};
+use bota_lua::{Limits, ScriptKind};
 use bota_proto::{HeroId, Order, SlotId, Team};
 
 #[test]
@@ -11,10 +11,7 @@ fn engine_api_reads_filtered_state_and_issues_purchase_and_learning_orders() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     let cost = bota_core::item_by_key("item_branches")
         .and_then(bota_core::item_def)
@@ -65,10 +62,7 @@ fn vectors_are_typed_immutable_and_round_trip_through_an_order() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(
         SlotId(0),
@@ -114,10 +108,7 @@ fn visible_queries_and_casts_use_the_filtered_session_and_real_order_path() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(
         SlotId(0),
@@ -182,10 +173,7 @@ fn estimated_attack_damage_uses_visible_mitigation_and_rejects_nonfinite_time() 
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"estimate",b"function Think() local b=GetBot() assert(b:GetEstimatedDamageToTarget(true,b,0,DAMAGE_TYPE_ALL)==0) local d=b:GetEstimatedDamageToTarget(true,b,1,DAMAGE_TYPE_PHYSICAL) assert(d>0 and d<math.huge) assert(not pcall(b.GetEstimatedDamageToTarget,b,true,b,math.huge,DAMAGE_TYPE_ALL)) end").expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
@@ -200,10 +188,7 @@ fn innate_ability_lookup_is_stable_and_never_creates_a_cast_or_learning_slot() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(
         SlotId(0),
@@ -297,10 +282,7 @@ fn valve_lane_and_tower_ids_select_the_corresponding_core_locations() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(
         SlotId(0),
@@ -340,10 +322,7 @@ fn legacy_immediate_action_names_issue_the_same_purchase_and_learning_orders() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(
         SlotId(0),
@@ -410,10 +389,7 @@ fn owned_talents_resolve_by_core_names_and_learning_uses_a_talent_order() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(
         SlotId(0),
@@ -440,10 +416,7 @@ fn damage_estimate_availability_flag_does_not_disable_ordinary_attacks() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "damage_availability", br#"
         function Think()
@@ -465,10 +438,7 @@ fn learned_spells_contribute_to_estimates_and_availability_excludes_cooldowns() 
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "spell_estimate", br#"
         local turn=0

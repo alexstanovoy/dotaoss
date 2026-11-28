@@ -201,10 +201,7 @@ fn native_host_bot_declarations_reach_scripts_and_invalid_slots_are_rejected() {
                 slot: SlotId(0),
                 hero: HeroId::SHADOW_FIEND,
             }],
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
+            support::DEFAULT_KEYS,
         );
         config.hero_selection = HeroSelection::Fixed;
         config.think_timeout = std::time::Duration::from_secs(10);
@@ -313,10 +310,7 @@ fn player_queries_keep_roster_ranks_with_interleaved_wire_seats_and_distinct_val
         SlotId(9),
         HeroId::PUDGE,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.set_bot_declarations(&[SlotId(1)])
         .expect("declared foreign bot");
@@ -399,10 +393,7 @@ fn selection_queries_and_picks_share_proven_engine_ids_on_both_sides() {
                 },
             ],
             Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
+            support::DEFAULT_KEYS,
         )
         .expect("team");
         let source = r#"
@@ -543,18 +534,7 @@ fn configurations_reject_more_than_five_scripted_or_roster_players_per_side() {
                 hero: HeroId::SHADOW_FIEND,
             })
             .collect();
-        assert!(
-            LuaTeam::new(
-                side,
-                &seats[..5],
-                Limits::DEFAULT,
-                Keys {
-                    hash: [17, 19],
-                    random: 23
-                }
-            )
-            .is_ok()
-        );
+        assert!(LuaTeam::new(side, &seats[..5], Limits::DEFAULT, support::DEFAULT_KEYS).is_ok());
         assert!(
             matches!(LuaTeam::new(side, &seats, Limits::DEFAULT, Keys { hash: [17,19], random: 23 }), Err(bota_lua::BindingError::Configuration(reason)) if reason == REASON)
         );
@@ -586,14 +566,7 @@ fn native_configuration_rejects_six_scripted_seats_before_starting_a_worker() {
             hero: HeroId::SHADOW_FIEND,
         })
         .collect();
-    let config = NativeConfig::new(
-        Team::Radiant,
-        seats,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    );
+    let config = NativeConfig::new(Team::Radiant, seats, support::DEFAULT_KEYS);
     assert!(
         matches!(NativeTeam::new(config, ModuleBank::new(Limits::DEFAULT)), Err(NativeError::Setup(reason)) if reason == "bot API supports at most five players per side")
     );

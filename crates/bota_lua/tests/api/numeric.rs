@@ -1,6 +1,6 @@
 use crate::support;
 
-use bota_lua::{Keys, Limits, ScriptKind};
+use bota_lua::{Limits, ScriptKind};
 use bota_proto::{Fixed, HeroId, SlotId, Team};
 
 #[test]
@@ -25,10 +25,7 @@ fn attack_estimates_reject_out_of_range_observations_and_recover() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "projection", b"function Think() local b=GetBot() b:Action_MoveToLocation(Vector(10,20,0)) assert(b:GetEstimatedDamageToTarget(false,b,1,DAMAGE_TYPE_PHYSICAL)>=0) end").expect("script");
     let rejected = lua.think(session).expect("bounded projection failure");

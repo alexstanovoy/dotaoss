@@ -1,6 +1,6 @@
 use super::*;
 use crate::test_support as support;
-use crate::{BotSeat, Keys, Limits, state::Snapshot};
+use crate::{BotSeat, Limits, state::Snapshot};
 use bota_proto::{HeroId, SlotId};
 fn call(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
     let full_history = name == "StabilityComplete";
@@ -33,10 +33,7 @@ fn call(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
     state.borrow_mut().snapshot = Some(snapshot);
     let mut lua = Lua::new(
         Limits::DEFAULT.with_fuel_per_tick(fuel),
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     )?;
     let vectors = vector::install(&mut lua).unwrap();
     install(&mut lua, state.clone(), vectors).unwrap();

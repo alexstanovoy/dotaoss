@@ -1,6 +1,6 @@
 use crate::support;
 use bota_client_core::IssuedOrder;
-use bota_lua::{Keys, Limits, LuaTeam, ScriptKind};
+use bota_lua::{Limits, LuaTeam, ScriptKind};
 use bota_proto::{Cheat, EventKind, Fixed, HeroId, Order, SlotId, Team, Vec2};
 fn host(source: &[u8]) -> LuaTeam {
     let mut lua = support::seat_team(
@@ -8,10 +8,7 @@ fn host(source: &[u8]) -> LuaTeam {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "controller", source)
         .unwrap();

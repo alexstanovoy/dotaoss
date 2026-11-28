@@ -1,7 +1,7 @@
 use crate::support;
 
 use bota_client_core::IssuedOrder;
-use bota_lua::{Keys, Limits, LuaTeam, ModuleBank};
+use bota_lua::{Limits, LuaTeam, ModuleBank};
 use bota_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
 
 fn team(usage: Option<&[u8]>) -> LuaTeam {
@@ -16,10 +16,7 @@ fn team(usage: Option<&[u8]>) -> LuaTeam {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.set_modules(modules).expect("modules");
     lua.load_pack().expect("pack");

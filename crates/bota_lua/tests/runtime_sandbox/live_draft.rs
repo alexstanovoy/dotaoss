@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bota_client_core::{Ingested, Net, Seat, Transport, greet};
 use bota_lua::{
-    BotSeat, Keys, ModuleBank, SCRIPT_LIMITS,
+    BotSeat, ModuleBank, SCRIPT_LIMITS,
     native::{NativeConfig, prepare_team_lobby},
 };
 use bota_proto::{HeroId, MapId, Role, SeatKey, Team, TickMode};
@@ -163,14 +163,7 @@ fn first_team_turn(address: &str, side: Team, reservations: &[ReservedSeat]) -> 
             hero: HeroId::SHADOW_FIEND,
         })
         .collect();
-    let mut config = NativeConfig::new(
-        side,
-        seats,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
-    );
+    let mut config = NativeConfig::new(side, seats, crate::support::DEFAULT_KEYS);
     config.deterministic = true;
     let (mut links, mut worker) = prepare_team_lobby(config, pack(), connections, Some(MapId(0)))
         .expect("both teams draft before the server deadline");

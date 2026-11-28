@@ -178,20 +178,13 @@ impl<I: Copy + Eq + Hash> Pinned<I> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use luagee::{Error, Keys, Limit, Limits, Lua};
+    use luagee::{Error, Limit, Limits, Lua};
 
     use crate::test_support as support;
 
     #[test]
     fn pinned_handles_resolve_both_ways_and_retire_in_pinning_order() {
-        let mut lua = Lua::new(
-            Limits::DEFAULT,
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .expect("vm");
+        let mut lua = Lua::new(Limits::DEFAULT, support::DEFAULT_KEYS).expect("vm");
         let tables: Vec<TableId> = (0..4)
             .map(|_| lua.vm().new_table().expect("table"))
             .collect();
@@ -233,14 +226,7 @@ mod tests {
                 )));
                 state.borrow_mut().snapshot =
                     Some(Snapshot::capture(&sessions[0]).expect("snapshot"));
-                let mut lua = Lua::new(
-                    Limits::DEFAULT,
-                    Keys {
-                        hash: [17, 19],
-                        random: 23,
-                    },
-                )
-                .expect("vm");
+                let mut lua = Lua::new(Limits::DEFAULT, support::DEFAULT_KEYS).expect("vm");
                 let vectors = vector::install(&mut lua).expect("vectors");
                 api::install(&mut lua, state, vectors).expect("API");
                 let drain = lua
@@ -292,14 +278,8 @@ mod tests {
 
     #[test]
     fn witness_allocation_failure_drops_host_data_without_borrowing_an_index() {
-        let mut lua = Lua::new(
-            Limits::DEFAULT.with_memory(1 << 20),
-            Keys {
-                hash: [17, 19],
-                random: 23,
-            },
-        )
-        .expect("vm");
+        let mut lua =
+            Lua::new(Limits::DEFAULT.with_memory(1 << 20), support::DEFAULT_KEYS).expect("vm");
         let table = lua.vm().new_table().expect("table");
         let meta = lua.vm().new_table().expect("metatable");
         lua.pin(Value::Table(table)).expect("root table");

@@ -1,6 +1,6 @@
 use crate::support;
 
-use bota_lua::{Keys, Limits, ScriptKind};
+use bota_lua::{Limits, ScriptKind};
 use bota_proto::{Attribute, Fixed, HeroId, Order, SlotId, Target, Team, Vec2};
 
 fn assert_script_ran(turn: &bota_lua::TeamTurn) {
@@ -71,10 +71,7 @@ fn unit_statistics_reject_forged_receivers_and_invalid_attribute_indices() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "statistic_boundaries", br#"
         function Think()
@@ -129,10 +126,7 @@ fn owned_statistics_remain_available_after_a_dead_body_track_expires() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(
         SlotId(0),

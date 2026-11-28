@@ -1,7 +1,7 @@
 use crate::support;
 
 use bota_client_core::ClientSession;
-use bota_lua::{Keys, Limits, ScriptKind};
+use bota_lua::{Limits, ScriptKind};
 use bota_proto::{AbilityId, EntityId, HeroId, SlotId, Team};
 use std::sync::LazyLock;
 
@@ -70,10 +70,7 @@ fn assert_script(session: &ClientSession, source: &str) {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(
         SlotId(0),

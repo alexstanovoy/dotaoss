@@ -1,5 +1,5 @@
 use crate::support;
-use bota_lua::{Keys, Limits, ScriptKind};
+use bota_lua::{Limits, ScriptKind};
 use bota_proto::{HeroId, ItemSlot, Order, SlotId, Team};
 #[test]
 fn swapping_two_slots_issues_an_ordinary_inventory_order() {
@@ -35,10 +35,7 @@ fn a_finite_path_has_an_interrupting_first_move_and_a_queued_tail() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"path",b"function Think() GetBot():Action_MovePath({Vector(1,2,0),Vector(3,4,0)}); GetBot():ActionQueue_MoveToLocation(Vector(5,6,0)); assert(GetBot():NumQueuedActions()==3); assert(GetBot():GetQueuedActionType(0)==BOT_ACTION_TYPE_MOVE_TO); assert(GetBot():GetQueuedActionType(2)==BOT_ACTION_TYPE_MOVE_TO); assert(GetBot():GetQueuedActionType(3)==-1) end").unwrap();
     let turn = lua.think(session).unwrap();
@@ -68,10 +65,7 @@ fn oversized_paths_fail_without_publishing_a_partial_path() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"path_limit",b"function Think() local p={} for i=1,100 do p[i]=Vector(i,1,0) end GetBot():Action_MovePath(p) end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
@@ -100,10 +94,7 @@ fn a_tree_cast_maps_the_host_owned_tree_id_to_an_ordinary_item_target() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(
         SlotId(0),
@@ -130,10 +121,7 @@ fn catching_a_path_order_limit_error_cannot_publish_its_partial_prefix() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"path_capacity",b"function Think() local bot=GetBot(); for i=1,64 do bot:ActionImmediate_SwapItems(0,1) end local ok,why=pcall(bot.Action_MovePath,bot,{Vector(1,2,0),Vector(3,4,0)}); assert(not ok and string.find(tostring(why),'order limit exceeded',1,true)) end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();

@@ -372,10 +372,7 @@ mod tests {
                 slot: ours,
                 hero: HeroId::PUDGE,
             }],
-            crate::Keys {
-                hash: [17, 19],
-                random: 23,
-            },
+            crate::test_support::DEFAULT_KEYS,
         );
         draft.pending[0] = Some(HeroId::PUDGE);
         assert!(!draft.confirm_pick(ours).unwrap());

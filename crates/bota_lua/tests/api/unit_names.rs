@@ -1,5 +1,5 @@
 use crate::support;
-use bota_lua::{Keys, Limits, ScriptKind};
+use bota_lua::{Limits, ScriptKind};
 use bota_proto::{HeroId, SlotId, Team};
 
 #[test]
@@ -10,10 +10,7 @@ fn visible_towers_report_their_engine_unit_names() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "tower_names", br#"
         function Think()
@@ -54,10 +51,7 @@ fn the_first_solo_mid_wave_reports_canonical_creep_names() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "creep_names", br#"
         function Think()

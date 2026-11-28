@@ -3,7 +3,7 @@
 //! the scenario (edited views folded through the session, as a server would send them).
 use crate::support;
 use bota_client_core::ClientSession;
-use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind, TeamTurn};
+use bota_lua::{BotSeat, Limits, LuaTeam, ScriptKind, TeamTurn};
 use bota_proto::{
     DamageKind, EntityId, EventKind, HeroId, SlotId, Team, UnitKind, UnitView, Vec2, WorldView,
 };
@@ -26,10 +26,7 @@ fn run(session: &ClientSession, declared: &[SlotId], source: &[u8]) -> TeamTurn 
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
         true,
     )
     .unwrap();
@@ -350,10 +347,7 @@ fn a_hero_whose_body_was_forgotten_still_counts_through_its_player_record() {
         SlotId(0),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
-        Keys {
-            hash: [17, 19],
-            random: 23,
-        },
+        support::DEFAULT_KEYS,
     );
     team.add_script(
         SlotId(0),
