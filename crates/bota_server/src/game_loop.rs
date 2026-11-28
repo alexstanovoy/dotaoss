@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use bota_core::{Catalogue, WIRE_FINGERPRINT, rules};
 use bota_proto::{
     AbortReason, CataloguePrefix, ClientMsg, Heard, HeroId, MAX_SEATS, MapId, MatchLeave,
-    MatchReport, PlayerId, RejectReason, ReplayRecord, Role, SeatKey, ServerMsg, SlotId, SlotOrder, Team,
-    TickMode, WorldView, encode_frame_to_vec,
+    MatchReport, PlayerId, RejectReason, ReplayRecord, Role, SeatKey, ServerMsg, SlotId, SlotOrder,
+    Team, TickMode, WorldView, encode_frame_to_vec,
 };
 use rand_chacha::rand_core::Rng as _;
 
@@ -544,7 +544,9 @@ fn check_seats(opts: &ServerOpts) -> Result<usize, String> {
         reserved => reserved,
     };
     if seats > MAX_SEATS {
-        return Err(format!("a match holds at most {MAX_SEATS} seats, not {seats}"));
+        return Err(format!(
+            "a match holds at most {MAX_SEATS} seats, not {seats}"
+        ));
     }
     for (slot, seat) in opts.reserved.iter().enumerate() {
         if !matches!(seat.team, Team::Radiant | Team::Dire) {
@@ -607,13 +609,7 @@ type SideProjection = (
 /// A connection that said Hello as a spectator.
 struct Watcher {
     id: PlayerId,
-    /// The seat whose eyes it watches through. Absent watches everything.
-    eyes: Option<SlotId>,
-    /// Whether the key it came with fixed its eyes: then it watches live and
-    /// is told that seat's orders.
-    locked: bool,
-    /// Whether it watches from the delayed feed.
-    late: bool,
+    watch: Watch,
     /// The name it announced, as a seat's is shown.
     name: String,
     /// Whether this spectator needs a one-shot catch-up of neutral crafting & equipped facts
@@ -621,15 +617,36 @@ struct Watcher {
     needs_neutral_sync: bool,
 }
 
-/// How a spectator may watch.
+/// How a spectator watches. Only a keyless one chooses its eyes (`ViewAs`); absent eyes watch
+/// the whole map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Watch {
     /// Through the eyes of the seat its key opens, live, with its orders.
     Seat(SlotId),
     /// Live, without orders ([`Spectators::Open`]).
-    Live,
+    Live { eyes: Option<SlotId> },
     /// From the delayed feed ([`Spectators::Delayed`]).
-    Late,
+    Late { eyes: Option<SlotId> },
+}
+
+impl Watch {
+    /// The seat whose eyes it watches through.
+    fn eyes(self) -> Option<SlotId> {
+        match self {
+            Watch::Seat(slot) => Some(slot),
+            Watch::Live { eyes } | Watch::Late { eyes } => eyes,
+        }
+    }
+
+    /// Whether a seat's key fixed its eyes.
+    fn locked(self) -> bool {
+        matches!(self, Watch::Seat(_))
+    }
+
+    /// Whether it watches from the delayed feed.
+    fn late(self) -> bool {
+        matches!(self, Watch::Late { .. })
+    }
 }
 
 /// What a Hello entitles its connection to.
@@ -1192,8 +1209,8 @@ impl Server {
         }
         match self.opts.spectators {
             Spectators::Off => None,
-            Spectators::Open => Some(Watch::Live),
-            Spectators::Delayed { .. } => Some(Watch::Late),
+            Spectators::Open => Some(Watch::Live { eyes: None }),
+            Spectators::Delayed { .. } => Some(Watch::Late { eyes: None }),
         }
     }
 
@@ -1421,19 +1438,11 @@ impl Server {
     /// Registers a spectator, unless the seat its key opens already admitted
     /// as many as it may.
     fn watch(&mut self, id: PlayerId, watch: Watch, name: &str) -> Result<(), RejectReason> {
-        let eyes = match watch {
-            Watch::Seat(slot) => Some(slot),
-            Watch::Live | Watch::Late => None,
-        };
-        if let Some(slot) = eyes {
+        if let Watch::Seat(slot) = watch {
             if self.has_left(slot) {
                 return Err(RejectReason::NotAdmitted);
             }
-            let watching = self
-                .spectators
-                .iter()
-                .filter(|w| w.locked && w.eyes == Some(slot))
-                .count();
+            let watching = self.spectators.iter().filter(|w| w.watch == watch).count();
             if watching >= self.opts.max_spectators_per_seat {
                 return Err(RejectReason::NotAdmitted);
             }
@@ -1443,9 +1452,7 @@ impl Server {
         }
         self.spectators.push(Watcher {
             id,
-            eyes,
-            locked: eyes.is_some(),
-            late: watch == Watch::Late,
+            watch,
             name: bota_core::clean_name(name),
             needs_neutral_sync: true,
         });
@@ -1462,7 +1469,7 @@ impl Server {
         let keyless = || {
             self.spectators
                 .iter()
-                .filter(|w| !w.locked)
+                .filter(|w| !w.watch.locked())
                 .filter_map(|w| self.conn(w.id))
         };
         if let Some(most) = self.opts.max_connections
@@ -2266,7 +2273,7 @@ impl Server {
     /// chose; one watching the whole map is told both seats' orders too.
     fn show_late(&mut self, held: &HeldTick) {
         let mut synced = Vec::new();
-        for watcher in self.spectators.iter().filter(|w| w.late) {
+        for watcher in self.spectators.iter().filter(|w| w.watch.late()) {
             let Some(conn) = self.conn(watcher.id) else {
                 continue;
             };
@@ -2402,9 +2409,16 @@ impl Server {
     ) {
         let watching = |id: PlayerId| {
             self.roster.seat_of(id).is_some()
-                || self.spectators.iter().any(|w| w.id == id && !w.late)
+                || self
+                    .spectators
+                    .iter()
+                    .any(|w| w.id == id && !w.watch.late())
         };
-        let locked = |id: PlayerId| self.spectators.iter().any(|w| w.id == id && w.locked);
+        let locked = |id: PlayerId| {
+            self.spectators
+                .iter()
+                .any(|w| w.id == id && w.watch.locked())
+        };
         let mut synced_peers = Vec::new();
         for conn in self.conns.iter().filter(|c| watching(c.id)) {
             let Some((eyes, viewing)) = self.sight_of(conn.id) else {
@@ -2423,7 +2437,7 @@ impl Server {
                 || self
                     .spectators
                     .iter()
-                    .any(|w| w.id == conn.id && !w.late && w.needs_neutral_sync);
+                    .any(|w| w.id == conn.id && !w.watch.late() && w.needs_neutral_sync);
             if let Some(frame) = frame {
                 if needs_sync {
                     let mut catchup = world.neutral_crafting_catchup_events(viewing);
@@ -2477,10 +2491,12 @@ impl Server {
         let watcher = self.spectators.iter().find(|watcher| watcher.id == id)?;
         // Missing or revoked private eyes grant no feed, rather than falling back to
         // the unrestricted view represented by a spectator's absent public eyes.
-        if watcher.locked && watcher.eyes.is_none_or(|slot| self.has_left(slot)) {
+        if let Watch::Seat(slot) = watcher.watch
+            && self.has_left(slot)
+        {
             return None;
         }
-        let eyes = watcher.eyes;
+        let eyes = watcher.watch.eyes();
         let team = eyes
             .and_then(|slot| self.roster.seats.get(usize::from(slot.0)))
             .map(|seat| seat.team);
@@ -2505,7 +2521,7 @@ impl Server {
             || self
                 .spectators
                 .iter()
-                .any(|watcher| watcher.id == id && !watcher.late)
+                .any(|watcher| watcher.id == id && !watcher.watch.late())
     }
 
     /// An active pause can wait indefinitely for an unpause request. The wall clock still
@@ -2664,7 +2680,7 @@ impl Server {
         let watchers: Vec<_> = self
             .spectators
             .iter()
-            .filter(|watcher| watcher.locked && watcher.eyes == Some(slot))
+            .filter(|watcher| watcher.watch == Watch::Seat(slot))
             .map(|watcher| watcher.id)
             .collect();
         for watcher in watchers {
@@ -2713,11 +2729,12 @@ impl Server {
                 // Public spectators may choose the team view of any match seat, including
                 // one that departed. Its key-locked access is revoked separately.
                 let eyes = seat.filter(|seat| self.roster.seats.iter().any(|s| s.slot == *seat));
-                if let Some(spectator) =
-                    self.spectators.iter_mut().find(|w| w.id == id && !w.locked)
-                    && spectator.eyes != eyes
+                if let Some(spectator) = self.spectators.iter_mut().find(|w| w.id == id)
+                    && let Watch::Live { eyes: chosen } | Watch::Late { eyes: chosen } =
+                        &mut spectator.watch
+                    && *chosen != eyes
                 {
-                    spectator.eyes = eyes;
+                    *chosen = eyes;
                     spectator.needs_neutral_sync = true;
                 }
             }
@@ -2933,8 +2950,7 @@ fn has_open_eyes(
     sight_of: impl Fn(PlayerId) -> Option<(Option<SlotId>, Option<Team>)>,
 ) -> bool {
     watchers.iter().any(|watcher| {
-        !watcher.late
-            && !watcher.locked
+        matches!(watcher.watch, Watch::Live { .. })
             && sight_of(watcher.id).is_some_and(|(_, viewed)| viewed == team)
     })
 }
@@ -2961,9 +2977,7 @@ mod tests {
         use bota_proto::{PlayerId, Team};
         let watchers = [Watcher {
             id: PlayerId(7),
-            eyes: None,
-            locked: false,
-            late: false,
+            watch: super::Watch::Live { eyes: None },
             name: String::new(),
             needs_neutral_sync: false,
         }];
