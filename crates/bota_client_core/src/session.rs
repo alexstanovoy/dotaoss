@@ -329,23 +329,11 @@ impl ClientSession {
             ServerMsg::Events { tick, events } => self.ingest_events(tick, &events, obs),
             ServerMsg::OrderRejected { seq, reason } => Ok(self.ingest_rejection(seq, reason)),
             ServerMsg::MatchOver { winner, stats } => {
-                if self.strict() && self.stream.pending_tick.is_some() {
-                    return Err(SessionError::Stream(
-                        "server ended the match before completing the snapshot tick",
-                    )
-                    .into());
-                }
-                self.ended = Some(SessionEnd::Completed);
+                self.finish_match(SessionEnd::Completed, Some(&stats))?;
                 Ok(Ingested::Over { winner, stats })
             }
             ServerMsg::MatchAborted { reason, stats } => {
-                if self.strict() && self.stream.pending_tick.is_some() {
-                    return Err(SessionError::Stream(
-                        "server ended the match before completing the snapshot tick",
-                    )
-                    .into());
-                }
-                self.ended = Some(SessionEnd::Aborted);
+                self.finish_match(SessionEnd::Aborted, stats.as_ref())?;
                 Ok(Ingested::Aborted { reason, stats })
             }
             ServerMsg::MatchStart { .. } => {
@@ -367,16 +355,41 @@ impl ClientSession {
                 validate::lobby(slots, heroes)?;
                 Ok(Ingested::Passed(Box::new(msg)))
             }
+            ServerMsg::SeatIdentity(ref identity) => {
+                validate::seat_identity(&self.statics, identity)?;
+                Ok(Ingested::Passed(Box::new(msg)))
+            }
+            ServerMsg::ParticipantLeft { slot, .. } => {
+                if let Some(slot) = slot {
+                    validate::roster_slot(&self.statics, slot)?;
+                }
+                Ok(Ingested::Passed(Box::new(msg)))
+            }
             other @ (ServerMsg::Welcome { .. }
-            | ServerMsg::SeatIdentity(_)
             | ServerMsg::Orders { .. }
-            | ServerMsg::ParticipantLeft { .. }
             | ServerMsg::SayRefused { .. }
             | ServerMsg::Echo { .. }
             | ServerMsg::OrderReceived { .. }
             | ServerMsg::TimeLimitNear { .. }
             | ServerMsg::Ping) => Ok(Ingested::Passed(Box::new(other))),
         }
+    }
+
+    fn finish_match(
+        &mut self,
+        end: SessionEnd,
+        stats: Option<&MatchStats>,
+    ) -> Result<(), SessionError> {
+        if self.strict() && self.stream.pending_tick.is_some() {
+            return Err(SessionError::Stream(
+                "server ended the match before completing the snapshot tick",
+            ));
+        }
+        if let Some(stats) = stats {
+            validate::match_stats(&self.statics, stats)?;
+        }
+        self.ended = Some(end);
+        Ok(())
     }
 
     fn update_pause(

@@ -232,17 +232,91 @@ fn withheld(view: &WorldView) -> Result<(), SessionError> {
     }
 }
 
-/// A lobby as a server tells it: a row per seat at most, each name within
-/// what a server shows, and a pool of heroes no longer than the heroes there are.
+/// A lobby as a server tells it: a row per seat at most, each slot in bounds,
+/// each name within what a server shows, and a pool of heroes no longer than
+/// the heroes there are.
 pub(crate) fn lobby(slots: &[LobbySlot], heroes: &[HeroId]) -> Result<(), SessionError> {
     check_limit("LobbyState.slots", slots.len(), MAX_SEATS)?;
     check_limit("LobbyState.heroes", heroes.len(), bota_core::HEROES.len())?;
     for slot in slots {
+        if usize::from(slot.slot.0) >= MAX_SEATS {
+            return Err(SessionError::Stream(
+                "lobby slot is outside the supported seat range",
+            ));
+        }
         check_limit(
             "LobbySlot.name",
             slot.name.len(),
             rules::MAX_SHOWN_NAME_BYTES,
         )?;
+    }
+    Ok(())
+}
+
+/// Validates that `slot` is within [`MAX_SEATS`] and present in the match roster.
+pub(crate) fn roster_slot(
+    statics: &MatchStatic,
+    slot: bota_proto::SlotId,
+) -> Result<(), SessionError> {
+    if usize::from(slot.0) >= MAX_SEATS || statics.pick(slot).is_none() {
+        return Err(SessionError::Stream("slot is outside the match roster"));
+    }
+    Ok(())
+}
+
+/// Validates that a seat identity names a seat of this match's roster.
+pub(crate) fn seat_identity(
+    statics: &MatchStatic,
+    identity: &bota_proto::SeatIdentity,
+) -> Result<(), SessionError> {
+    if usize::from(identity.slot.0) >= MAX_SEATS || statics.pick(identity.slot).is_none() {
+        return Err(SessionError::Stream("seat identity names an unknown slot"));
+    }
+    Ok(())
+}
+
+/// Validates final match stats: slots within [`MAX_SEATS`] and the roster (or created
+/// cheat seats), unique and strictly ascending by [`SlotId`]; leaves within the roster
+/// and unique.
+pub(crate) fn match_stats(
+    statics: &MatchStatic,
+    stats: &bota_proto::MatchStats,
+) -> Result<(), SessionError> {
+    if stats.slots.len() > MAX_SEATS {
+        return Err(SessionError::Stream("match stats exceed the seat limit"));
+    }
+    if stats.leaves.len() > MAX_SEATS {
+        return Err(SessionError::Stream("match leaves exceed the seat limit"));
+    }
+    let mut previous = None;
+    for entry in &stats.slots {
+        if usize::from(entry.slot.0) >= MAX_SEATS
+            || (statics.pick(entry.slot).is_none() && !statics.metadata().cheats)
+        {
+            return Err(SessionError::Stream("match stats name an unknown slot"));
+        }
+        if let Some(prev) = previous {
+            if prev == entry.slot {
+                return Err(SessionError::Stream("match stats repeat a slot"));
+            }
+            if prev > entry.slot {
+                return Err(SessionError::Stream(
+                    "match stats are not sorted strictly by slot",
+                ));
+            }
+        }
+        previous = Some(entry.slot);
+    }
+    for (index, leave) in stats.leaves.iter().enumerate() {
+        if usize::from(leave.slot.0) >= MAX_SEATS || statics.pick(leave.slot).is_none() {
+            return Err(SessionError::Stream("match leave names an unknown slot"));
+        }
+        if stats.leaves[..index]
+            .iter()
+            .any(|other| other.slot == leave.slot)
+        {
+            return Err(SessionError::Stream("match leaves repeat a slot"));
+        }
     }
     Ok(())
 }
@@ -1341,5 +1415,266 @@ mod leak_tests {
             mutate(&mut bad);
             assert_eq!(validate_snapshot(&bad), expected, "case {label}");
         }
+    }
+
+    fn two_seat_session() -> crate::session::ClientSession {
+        use bota_proto::{MapId, MatchInfo, ObjectiveSet, Pick, RuneSet, TickMode};
+        let info = MatchInfo {
+            match_id: 1,
+            map: MapId(2),
+            tick_rate: 30,
+            pregame_ticks: 0,
+            trees: Vec::new(),
+            terrain_cells: 128,
+            terrain_rle: vec![(16_384, 0x80)],
+            opaque_cells: Vec::new(),
+            mode: TickMode::Lockstep,
+            picks: vec![
+                Pick {
+                    slot: SlotId(0),
+                    team: Team::Radiant,
+                    hero: HeroId::PUDGE,
+                },
+                Pick {
+                    slot: SlotId(1),
+                    team: Team::Dire,
+                    hero: HeroId::SHADOW_FIEND,
+                },
+            ],
+            shop: Vec::new(),
+            fountains: [Vec2::ZERO; 2],
+            shop_range: 0,
+            secret_shops: Vec::new(),
+            universal_shop: false,
+            neutral_items: false,
+            cheats: false,
+            objectives: ObjectiveSet::NONE,
+            runes: RuneSet::NONE,
+            catalogue: bota_core::Catalogue::FULL.prefix(),
+        };
+        let statics = MatchStatic::new(&info).expect("valid match");
+        crate::session::ClientSession::seat(
+            statics,
+            SlotId(0),
+            Some(HeroId::PUDGE),
+            crate::session::SessionOptions::default(),
+        )
+        .expect("valid session")
+    }
+
+    fn slot_stats(slot: SlotId) -> bota_proto::SlotStats {
+        bota_proto::SlotStats {
+            slot,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
+            last_hits: 0,
+            denies: 0,
+            net_worth: 0,
+            hero_damage: 0,
+            structure_damage: 0,
+            current_net_worth: 0,
+        }
+    }
+
+    #[test]
+    fn seat_identity_rejects_out_of_range_and_out_of_roster_slots() {
+        use crate::session::IngestError;
+        use bota_proto::{SeatIdentity, ServerMsg};
+
+        for bad_slot in [SlotId(255), SlotId(5)] {
+            let mut session = two_seat_session();
+            let err = session
+                .ingest(
+                    ServerMsg::SeatIdentity(SeatIdentity {
+                        slot: bad_slot,
+                        name: "rogue".into(),
+                        bot: false,
+                        version: None,
+                    }),
+                    &mut (),
+                )
+                .unwrap_err();
+            assert!(
+                matches!(err, IngestError::Session(SessionError::Stream(_))),
+                "expected Stream error for {bad_slot:?}, got {err:?}"
+            );
+        }
+        let mut session = two_seat_session();
+        assert!(
+            session
+                .ingest(
+                    ServerMsg::SeatIdentity(SeatIdentity {
+                        slot: SlotId(0),
+                        name: "pudge".into(),
+                        bot: false,
+                        version: None,
+                    }),
+                    &mut (),
+                )
+                .is_ok()
+        );
+    }
+
+    fn assert_bad_stats(label: &str, stats: bota_proto::MatchStats) {
+        use crate::session::IngestError;
+        use bota_proto::{AbortReason, ServerMsg};
+
+        let mut over = two_seat_session();
+        let err = over
+            .ingest(
+                ServerMsg::MatchOver {
+                    winner: Team::Radiant,
+                    stats: stats.clone(),
+                },
+                &mut (),
+            )
+            .unwrap_err();
+        assert!(
+            matches!(err, IngestError::Session(SessionError::Stream(_))),
+            "MatchOver {label}: expected Stream error, got {err:?}"
+        );
+        let mut aborted = two_seat_session();
+        let err = aborted
+            .ingest(
+                ServerMsg::MatchAborted {
+                    reason: AbortReason::Stopped,
+                    stats: Some(stats),
+                },
+                &mut (),
+            )
+            .unwrap_err();
+        assert!(
+            matches!(err, IngestError::Session(SessionError::Stream(_))),
+            "MatchAborted {label}: expected Stream error, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn match_stats_rejects_invalid_duplicate_and_out_of_order_slots() {
+        use bota_proto::{MatchLeave, MatchStats, ServerMsg};
+
+        let bad_cases = [
+            ("slot 255", vec![slot_stats(SlotId(255))]),
+            ("out-of-roster slot", vec![slot_stats(SlotId(5))]),
+            (
+                "duplicate slot",
+                vec![slot_stats(SlotId(0)), slot_stats(SlotId(0))],
+            ),
+            (
+                "out-of-order slots",
+                vec![slot_stats(SlotId(1)), slot_stats(SlotId(0))],
+            ),
+        ];
+        for (label, slots) in bad_cases {
+            assert_bad_stats(
+                label,
+                MatchStats {
+                    duration: 10,
+                    slots,
+                    leaves: Vec::new(),
+                },
+            );
+        }
+        let mut ok_session = two_seat_session();
+        assert!(
+            ok_session
+                .ingest(
+                    ServerMsg::MatchOver {
+                        winner: Team::Radiant,
+                        stats: MatchStats {
+                            duration: 10,
+                            slots: vec![slot_stats(SlotId(0)), slot_stats(SlotId(1))],
+                            leaves: vec![
+                                MatchLeave {
+                                    slot: SlotId(1),
+                                    tick: 3
+                                },
+                                MatchLeave {
+                                    slot: SlotId(0),
+                                    tick: 8
+                                },
+                            ],
+                        },
+                    },
+                    &mut (),
+                )
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn match_leaves_rejects_invalid_and_duplicate_slots() {
+        use bota_proto::{MatchLeave, MatchStats};
+
+        let valid_slots = vec![slot_stats(SlotId(0)), slot_stats(SlotId(1))];
+        let bad_cases = [
+            (
+                "slot 255 in leaves",
+                vec![MatchLeave {
+                    slot: SlotId(255),
+                    tick: 5,
+                }],
+            ),
+            (
+                "out-of-roster leave",
+                vec![MatchLeave {
+                    slot: SlotId(5),
+                    tick: 5,
+                }],
+            ),
+            (
+                "duplicate leave",
+                vec![
+                    MatchLeave {
+                        slot: SlotId(0),
+                        tick: 5,
+                    },
+                    MatchLeave {
+                        slot: SlotId(0),
+                        tick: 6,
+                    },
+                ],
+            ),
+        ];
+        for (label, leaves) in bad_cases {
+            assert_bad_stats(
+                label,
+                MatchStats {
+                    duration: 10,
+                    slots: valid_slots.clone(),
+                    leaves,
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn participant_left_rejects_out_of_roster_slot() {
+        use crate::session::IngestError;
+        use bota_proto::{PlayerId, ServerMsg};
+
+        let mut session = two_seat_session();
+        let err = session
+            .ingest(
+                ServerMsg::ParticipantLeft {
+                    player_id: PlayerId(1),
+                    slot: Some(SlotId(255)),
+                },
+                &mut (),
+            )
+            .unwrap_err();
+        assert!(matches!(err, IngestError::Session(SessionError::Stream(_))));
+        assert!(
+            session
+                .ingest(
+                    ServerMsg::ParticipantLeft {
+                        player_id: PlayerId(1),
+                        slot: Some(SlotId(0)),
+                    },
+                    &mut (),
+                )
+                .is_ok()
+        );
     }
 }
