@@ -8,7 +8,7 @@ use bota_client_core::{
 use bota_proto::{HeroId, Role};
 use radovid_client::proto::Handoff;
 
-use crate::game::{check_handoff, seat_key, seat_name};
+use crate::game::{check_handoff, own_seat, seat_key, seat_name};
 use crate::tls::Tls;
 
 fn endpoint(handoff: &Handoff, tls: &Tls) -> Result<Endpoint> {
@@ -45,11 +45,7 @@ pub fn take_seat(handoff: &Handoff, hero: HeroId, tls: &Tls) -> Result<(Link, Se
         &mut link,
         handoff.game_fingerprint,
         &seat_name(handoff)?,
-        handoff
-            .seats
-            .iter()
-            .find(|seat| seat.slot == handoff.slot)
-            .and_then(|seat| seat.version.as_deref()),
+        own_seat(handoff).and_then(|seat| seat.version.as_deref()),
         hero,
         Some(seat_key(handoff)),
     )?;
