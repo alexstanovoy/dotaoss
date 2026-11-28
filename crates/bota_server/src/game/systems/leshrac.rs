@@ -10,7 +10,7 @@ use crate::engine::Entity;
 use crate::game::{
     CooldownAdjust, DiabolicEdict, Dispel, DispelPower, LightningStormChain, MAX_EDICTS,
     MAX_LIGHTNING_CHAINS, MAX_PULSE_NOVAS, PulseNovaState, Purpose, RemovalReason, SplitEarthPulse,
-    World,
+    World, level_of,
 };
 use bota_core::heroes::leshrac::data::{
     LESHRAC_DIABOLIC_EDICT_V as DIABOLIC_EDICT_V,
@@ -267,25 +267,8 @@ impl World {
             self.turn_off_pulse_nova(caster);
             return Some(CooldownAdjust::None);
         }
-        let dmg_res = self
-            .lv_int(caster, &PULSE_NOVA_V.damage_resistance, level)
-            .clamp(0, 100) as i16;
-        self.apply_ability_stat_mod(
-            caster,
-            Mk::StatMod {
-                effect: Ef::LESHRAC_PULSE_NOVA,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
-                    incoming_damage_pct: -dmg_res,
-                    ..StatDelta::ZERO
-                },
-                flags: ModFlags::NONE,
-            },
-            Some(caster),
-            Ab::PULSE_NOVA,
-            None,
-        );
+        let resistance = self.pulse_nova_resistance(caster, level);
+        self.apply_ability_stat_mod(caster, resistance, Some(caster), Ab::PULSE_NOVA, None);
         self.emit_pulse_nova_wave(caster, level);
 
         let lightning_interval =
@@ -306,6 +289,36 @@ impl World {
             next_lightning_tick: next_lightning,
         });
         Some(CooldownAdjust::None)
+    }
+
+    /// Pulse Nova's damage resistance at `level` with the talents `caster` holds now.
+    fn pulse_nova_resistance(&self, caster: Entity, level: usize) -> Mk {
+        let resisted = self
+            .lv_int(caster, &PULSE_NOVA_V.damage_resistance, level)
+            .clamp(0, 100) as i16;
+        Mk::StatMod {
+            effect: Ef::LESHRAC_PULSE_NOVA,
+            dispel: CoreDispel::No,
+            stackable: false,
+            delta: StatDelta {
+                incoming_damage_pct: -resisted,
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+        }
+    }
+
+    /// Re-applies Pulse Nova's resistance when its rank or a talent learned while it is on has
+    /// changed it since the toggle.
+    fn refresh_pulse_nova_resistance(&mut self, caster: Entity, level: usize) {
+        let resistance = self.pulse_nova_resistance(caster, level);
+        let current = self.modifiers.get(caster).is_some_and(|on| {
+            on.active()
+                .any(|h| h.kind == resistance && h.source == Some(caster))
+        });
+        if !current {
+            self.apply_ability_stat_mod(caster, resistance, Some(caster), Ab::PULSE_NOVA, None);
+        }
     }
 
     fn turn_off_pulse_nova(&mut self, caster: Entity) {
@@ -561,7 +574,10 @@ impl World {
                 });
                 continue;
             }
-            let lvl = usize::from(nova.level);
+            // The rank and talents are read live: a Pulse Nova raised or talented while on pulses
+            // at what it is now, not at what it was when toggled.
+            let lvl = level_of(self, nova.owner, Ab::PULSE_NOVA);
+            nova.level = u8::try_from(lvl).unwrap_or(u8::MAX);
             if self.tick >= nova.next_pulse_tick {
                 let drain = if self.wtf {
                     0
@@ -583,6 +599,7 @@ impl World {
                 {
                     m.mana = (m.mana - Fixed::from_int(drain)).max(Fixed::ZERO);
                 }
+                self.refresh_pulse_nova_resistance(nova.owner, lvl);
                 self.emit_pulse_nova_wave(nova.owner, lvl);
                 nova.next_pulse_tick = self.tick.saturating_add(rules::TICKS_PER_SECOND);
             }
