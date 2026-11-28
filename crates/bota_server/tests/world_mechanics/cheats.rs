@@ -697,6 +697,7 @@ fn probe_departed_hero_orders(
     key: u8,
     orders: &[Order],
     departed_rx: std::sync::mpsc::Receiver<bota_proto::EntityId>,
+    done_tx: std::sync::mpsc::Sender<()>,
 ) -> Vec<RejectReason> {
     use bota_proto::{ClientMsg, SeatKey};
     let (mut link, seated) = Link::join(
@@ -717,6 +718,9 @@ fn probe_departed_hero_orders(
             Ingested::Rejected { reason, .. } => {
                 refusals.push(reason);
                 waiting = false;
+                if refusals.len() == orders.len() {
+                    let _ = done_tx.send(());
+                }
             }
             Ingested::TickComplete { .. } => {
                 if target.is_none()
@@ -797,6 +801,7 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
     });
 
     let (departed_tx, departed_rx) = std::sync::mpsc::channel();
+    let (enemy_done_tx, enemy_done_rx) = std::sync::mpsc::channel();
     let addr_enemy = address.clone();
     let enemy = thread::spawn(move || {
         let enemy_orders = [
@@ -810,7 +815,14 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
                 cheat: Cheat::Suicide,
             },
         ];
-        probe_departed_hero_orders(&addr_enemy, "enemy", 3, &enemy_orders, departed_rx)
+        probe_departed_hero_orders(
+            &addr_enemy,
+            "enemy",
+            3,
+            &enemy_orders,
+            departed_rx,
+            enemy_done_tx,
+        )
     });
 
     let (mut link, seated) = Link::join(
@@ -836,12 +848,16 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
     ];
     let mut leaver_gone = false;
     let mut forwarded = false;
+    let mut enemy_done = false;
     let mut sent = 0usize;
     let mut waiting = false;
     let mut refusals = Vec::new();
     let mut last_view = None;
     for _ in 0..2_000 {
-        if refusals.len() == orders.len() {
+        if !enemy_done && enemy_done_rx.try_recv().is_ok() {
+            enemy_done = true;
+        }
+        if refusals.len() == orders.len() && enemy_done {
             break;
         }
         let msg = link.recv().expect("recv").expect("open");
