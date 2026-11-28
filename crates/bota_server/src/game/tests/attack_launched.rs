@@ -142,3 +142,82 @@ fn attacker_visibility_does_not_reveal_a_target_hidden_from_the_viewer() {
         }]
     );
 }
+
+#[test]
+fn item_use_cancels_attack_windup_before_launch() {
+    use bota_proto::{ItemId, ItemSlot};
+
+    let mut world = World::new();
+    let attacker = seated_hero(
+        &mut world,
+        Vec2::from_ints(1000, 1000),
+        HeroId::SHADOW_FIEND,
+    );
+    let target = world.spawn_unit(&VICTIM, Team::Neutral, Vec2::from_ints(1400, 1000));
+    super::support::hand_item(&mut world, attacker, ItemId::BLOOD_GRENADE, 1);
+    world.settle();
+    advance_validated(
+        &mut world,
+        None,
+        Order::Attack {
+            target: Target::Unit(wire_id(target)),
+        },
+    );
+    for _ in 0..8 {
+        world.step();
+    }
+    assert!(matches!(
+        world.action.get(attacker).map(|a| a.state),
+        Some(crate::game::ActionState::Attack {
+            phase: crate::game::ActionPhase::Before { .. },
+            ..
+        })
+    ));
+    let mut events = advance_validated(
+        &mut world,
+        None,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Pos(Vec2::from_ints(1200, 1000)),
+        },
+    );
+    assert!(
+        !matches!(
+            world.action.get(attacker).map(|a| a.state),
+            Some(crate::game::ActionState::Attack { .. })
+        ),
+        "Order::Use must immediately clear active pre-launch attack windup"
+    );
+    for _ in 0..8 {
+        events.extend(world.step());
+    }
+    assert!(
+        !events.iter().any(|e| is_launch(&e.kind())),
+        "cancelled windup must not launch at its original attack point"
+    );
+}
+
+#[test]
+fn item_use_after_attack_launch_does_not_roll_back_projectile() {
+    use bota_proto::{ItemId, ItemSlot};
+
+    let (mut world, attacker, target, _) =
+        launched(HeroId::SHADOW_FIEND, Vec2::from_ints(5000, 5000));
+    super::support::hand_item(&mut world, attacker, ItemId::BLOOD_GRENADE, 1);
+    let hp_before = world.health.get(target).expect("hp").hp;
+    advance_validated(
+        &mut world,
+        None,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Pos(Vec2::from_ints(1200, 1000)),
+        },
+    );
+    for _ in 0..30 {
+        world.step();
+    }
+    assert!(
+        world.health.get(target).expect("hp").hp < hp_before,
+        "Order::Use after AttackLaunched must not cancel the already-launched attack"
+    );
+}

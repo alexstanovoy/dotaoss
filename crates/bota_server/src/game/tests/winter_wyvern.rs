@@ -437,3 +437,56 @@ fn basic_dispel_removes_arctic_burn_slow() {
     );
     assert!(!f.has_effect(f.foe, EffectId::ARCTIC_BURN_SLOW));
 }
+
+#[test]
+fn overlapping_free_pathing_defers_tree_felling_until_all_sources_end() {
+    use bota_core::{Dispel, ModFlags, StatDelta};
+
+    let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 1000);
+    f.set_level_and_skills(f.hero, 1, [1, 0, 0, 0, 1]);
+    assert!(f.world.begin_ability(f.hero, AbilitySlot(0), Target::None));
+    let pos = f.pos(f.hero);
+    f.world.trees.plant(pos, f.world.tick + 600);
+    f.world.lay_passability();
+    // Add a second overlapping free-pathing source (e.g., unobstructed flight) lasting longer.
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::FIREFLY,
+                dispel: Dispel::Basic,
+                stackable: false,
+                delta: StatDelta::ZERO,
+                flags: ModFlags::FREE_PATHING,
+            },
+            Some(f.hero),
+            None,
+            Some(300),
+        ),
+    );
+    f.world.refresh_stats();
+
+    // Arctic Burn expires at ~210 ticks; tree must remain standing while second source holds.
+    f.step(220);
+    assert!(
+        !f.has_effect(f.hero, EffectId::ARCTIC_BURN_FLIGHT),
+        "Arctic Burn expired"
+    );
+    assert!(
+        !f.world.trees.planted().is_empty(),
+        "overlapping free-pathing source must defer tree felling"
+    );
+
+    // Dispelling the final free-pathing source triggers landing and fells the tree once.
+    f.world.dispel(
+        f.hero,
+        crate::game::Dispel::Buffs,
+        crate::game::DispelPower::Basic,
+    );
+    f.step(1);
+    assert!(
+        f.world.trees.planted().is_empty(),
+        "ending the final free-pathing source must fell overlapping tree"
+    );
+    assert!(f.world.landing_clear(f.hero, f.pos(f.hero)));
+}

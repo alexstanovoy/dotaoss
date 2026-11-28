@@ -219,7 +219,7 @@ impl World {
             push.inflictor == bota_proto::Inflictor::Ability(bota_proto::AbilityId::POWER_COGS)
         });
         if self.wears_effect(on, bota_proto::EffectId::POWER_COG_PUSH)
-            && (!cog_push || self.is_debuff_immune(on))
+            && (!cog_push || self.blocks_instant_effect(on, false))
         {
             self.clear_cog_push(on);
             if cog_push {
@@ -238,7 +238,7 @@ impl World {
         if push.is_marci_motion()
             && (self.is_out_of_world(on)
                 || !self.entities.contains(push.source)
-                || (self.foes(push.source, on) && self.is_debuff_immune(on)))
+                || (self.foes(push.source, on) && self.blocks_instant_effect(on, false)))
         {
             self.interrupt_marci_motion(on);
             return;
@@ -291,7 +291,7 @@ impl World {
             }
         } else if push.kind == crate::game::PushKind::Carry
             && !self.is_spell_blocked(on, false)
-            && !self.is_debuff_immune(on)
+            && !self.blocks_instant_effect(on, false)
         {
             self.put_modifier(
                 on,

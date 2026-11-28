@@ -126,20 +126,16 @@ impl World {
             .arctic_burn_hits
             .retain(|&(c, _)| c != caster);
         self.ensure_stats(caster);
-        if let Some(pos) = self.pos(caster) {
-            let r = self.lv_aoe(
-                caster,
-                &WINTER_WYVERN_ARCTIC_BURN_V.tree_destruction_radius,
-                0,
-            );
-            if r > 0 {
-                self.fell_trees_along(pos, pos, r, caster);
-            }
-            let landing = self.resolve_landing_for(caster, pos);
-            if let Some(transform) = self.transform.get_mut(caster) {
-                transform.pos = landing.at;
-            }
+        if self.has_free_pathing(caster) {
+            return;
         }
+        let r = self.lv_aoe(
+            caster,
+            &WINTER_WYVERN_ARCTIC_BURN_V.tree_destruction_radius,
+            0,
+        );
+        self.sight_scratch.free_pathing.retain(|&e| e != caster);
+        self.settle_free_pathing_end(caster, Some(r));
     }
 
     /// Applies Arctic Burn slow + current-HP% Magical DoT when an attack lands while flying.
@@ -629,7 +625,7 @@ impl World {
                 .filter(|&u| {
                     u != cursed
                         && self.alive(u)
-                        && !self.is_debuff_immune(u)
+                        && !self.blocks_instant_effect(u, false)
                         && self.team.get(u).copied() == Some(cursed_team)
                         && self.kind.get(u).is_some_and(|&k| {
                             bota_core::TargetFilter::HEROES_AND_BASIC.takes(k, true)

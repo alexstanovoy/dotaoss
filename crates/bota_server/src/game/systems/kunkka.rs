@@ -347,26 +347,22 @@ impl World {
                 slow_targets.push(on);
             }
             for victim in slow_targets {
-                if !self.is_debuff_immune(victim)
-                    && !self.stats.get(victim).is_some_and(|s| s.spell_immune)
-                {
-                    self.apply_ability_stat_mod(
-                        victim,
-                        ModifierKind::StatMod {
-                            effect: EffectId::TIDEBRINGER_SLOW,
-                            dispel: CoreDispel::Basic,
-                            stackable: false,
-                            delta: StatDelta {
-                                move_speed_pct: slow_pct,
-                                ..StatDelta::ZERO
-                            },
-                            flags: ModFlags::NONE,
+                self.apply_ability_stat_mod(
+                    victim,
+                    ModifierKind::StatMod {
+                        effect: EffectId::TIDEBRINGER_SLOW,
+                        dispel: CoreDispel::Basic,
+                        stackable: false,
+                        delta: StatDelta {
+                            move_speed_pct: slow_pct,
+                            ..StatDelta::ZERO
                         },
-                        Some(by),
-                        ab,
-                        Some(slow_ticks),
-                    );
-                }
+                        flags: ModFlags::NONE,
+                    },
+                    Some(by),
+                    ab,
+                    Some(slow_ticks),
+                );
             }
         }
     }
@@ -409,19 +405,28 @@ impl World {
             mark_pos: uc.to,
             is_ally,
         });
-        self.apply_ability_stat_mod(
+        let allegiance = if is_ally {
+            crate::game::ModifierAllegiance::Friendly
+        } else {
+            crate::game::ModifierAllegiance::Hostile
+        };
+        self.put_modifier_allegiant(
             on,
-            ModifierKind::StatMod {
-                effect: EffectId::X_MARKS_THE_SPOT,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
-            Some(caster),
-            ab,
-            Some(dur),
+            Modifier::new(
+                ModifierKind::StatMod {
+                    effect: EffectId::X_MARKS_THE_SPOT,
+                    dispel: CoreDispel::No,
+                    stackable: false,
+                    delta: StatDelta::ZERO,
+                    flags: ModFlags::NONE,
+                },
+                Some(caster),
+                Some(Inflictor::Ability(ab)),
+                Some(dur),
+            ),
+            allegiance,
         );
+        self.ensure_stats(on);
         true
     }
 
@@ -469,10 +474,7 @@ impl World {
             return;
         }
         // Enemy return respects Debuff Immunity / Spell Immunity.
-        if !rec.is_ally
-            && (self.is_debuff_immune(rec.target)
-                || self.stats.get(rec.target).is_some_and(|s| s.spell_immune))
-        {
+        if !rec.is_ally && self.blocks_instant_effect(rec.target, false) {
             return;
         }
         let landing = self.resolve_landing_for(rec.target, rec.mark_pos).at;
@@ -907,9 +909,7 @@ impl World {
         tor.victims.clear();
         tor.victims.extend_from_slice(&enemies);
         for e in enemies {
-            let immune =
-                self.is_debuff_immune(e) || self.stats.get(e).is_some_and(|s| s.spell_immune);
-            if !immune {
+            if !self.blocks_instant_effect(e, false) {
                 self.apply_ability_mod(
                     e,
                     ModifierKind::StatMod {
@@ -998,8 +998,7 @@ impl World {
                 w.damage_amp_bp,
             ));
         }
-        let immune = self.is_debuff_immune(e) || self.stats.get(e).is_some_and(|s| s.spell_immune);
-        if !immune
+        if !self.blocks_instant_effect(e, false)
             && !self.stats.get(e).is_some_and(|s| s.forced_move_immune)
             && let Some(epos) = self.pos(e)
         {
@@ -1009,7 +1008,7 @@ impl World {
                     / i64::from(w.knockback_ticks.max(1)))
                 .max(1) as i32,
             );
-            self.push.insert(
+            let _ = self.start_forced_motion(
                 e,
                 Push {
                     source: w.owner,
@@ -1132,20 +1131,16 @@ impl World {
                     ship.damage_amp_bp,
                 ));
             }
-            let immune =
-                self.is_debuff_immune(e) || self.stats.get(e).is_some_and(|s| s.spell_immune);
-            if !immune {
-                self.apply_ability_stat_mod(
-                    e,
-                    ModifierKind::Control {
-                        control: bota_core::Control::Stun,
-                        effect: EffectId::STUNNED,
-                    },
-                    Some(ship.owner),
-                    AbilityId::GHOSTSHIP,
-                    Some(ship.stun_ticks),
-                );
-            }
+            self.apply_ability_stat_mod(
+                e,
+                ModifierKind::Control {
+                    control: bota_core::Control::Stun,
+                    effect: EffectId::STUNNED,
+                },
+                Some(ship.owner),
+                AbilityId::GHOSTSHIP,
+                Some(ship.stun_ticks),
+            );
         }
     }
 

@@ -774,3 +774,44 @@ fn queued_blink_executes_after_town_portal_lands() {
     );
     assert!(!world.has_queued(hero));
 }
+
+#[test]
+fn root_interrupts_running_town_portal_while_leash_allows_it_to_land() {
+    // 1. Root interrupts a running Town Portal channel.
+    let (mut world, hero) = a_hero_with_a_scroll();
+    let from = pos(&world, hero);
+    let to = beside_own_tower(&world);
+    read_at(&mut world, Target::Pos(to));
+    run(&mut world, 5);
+    world.put_modifier(
+        hero,
+        crate::game::Modifier::new(ModifierKind::Rooted, None, None, Some(60)),
+    );
+    world.step();
+    assert!(
+        !world.is_channelling(hero),
+        "Root must interrupt a running Town Portal channel"
+    );
+    assert_eq!(pos(&world, hero), from);
+
+    // 2. Leash does NOT interrupt or block landing of a running Town Portal channel.
+    let (mut world2, hero2) = a_hero_with_a_scroll();
+    let from2 = pos(&world2, hero2);
+    let to2 = beside_own_tower(&world2);
+    read_at(&mut world2, Target::Pos(to2));
+    run(&mut world2, 5);
+    let leash = crate::game::SlarkState::pounce_leash_mod(from2);
+    world2.put_modifier(
+        hero2,
+        crate::game::Modifier::new(leash, None, None, Some(CHANNEL + 30)),
+    );
+    run(&mut world2, CHANNEL);
+    assert!(
+        pos(&world2, hero2).within(to2, rules::units(200)),
+        "Leash must allow an already-running Town Portal channel to complete and land"
+    );
+    assert!(
+        scrolls(&world2, hero2).is_none(),
+        "Town Portal scroll is consumed on landing"
+    );
+}

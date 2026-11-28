@@ -300,11 +300,7 @@ impl World {
         let reach = rules::units(bota_core::widened(radius, self.aoe_bonus_of(user)));
         let foes = self.foes_within(user, at, reach);
         for foe in foes {
-            if self
-                .stats
-                .get(foe)
-                .is_none_or(|s| s.invulnerable || s.spell_immune)
-            {
+            if self.is_spell_blocked(foe, false) {
                 continue;
             }
             self.push_item_magic_hit(user, item, foe, instant, amp_bp);
@@ -448,11 +444,7 @@ impl World {
         if accepted
             && item == ItemId::CADUCEUS
             && let Some(spec) = item_def(item).and_then(|def| def.spell_cast_proc)
-            && (!enemy
-                || !self
-                    .stats
-                    .get(on)
-                    .is_some_and(|s| s.invulnerable || s.spell_immune))
+            && (!enemy || !self.is_spell_blocked(on, false))
         {
             self.apply_spell_proc(user, item, on, spec, enemy);
         }
@@ -498,12 +490,6 @@ impl World {
         distance: i32,
         duration: u32,
     ) -> bool {
-        if self.push.contains(on)
-            || self.held_by_hook(on)
-            || self.stats.get(on).is_some_and(|s| s.forced_move_immune)
-        {
-            return false;
-        }
         let enemy_push = self.team.get(source) != self.team.get(on);
         let distance = if enemy_push {
             let kb_resist = self.stats.get(on).map_or(0, |s| s.knockback_resist_bp);
@@ -527,33 +513,29 @@ impl World {
             None => bota_core::point_ahead(tf.pos, tf.facing, distance),
         });
         let team = self.team.get(source).copied().unwrap_or(Team::Neutral);
-        self.push.insert(
-            on,
-            Push {
-                source,
-                inflictor,
-                team,
-                aim,
-                speed: Fixed::ZERO,
-                clear: tf.pos,
-                effect: None,
-                kind: crate::game::PushKind::Displace,
-                phase: PushPhase::Arc {
-                    from: tf.pos,
-                    started: self.tick,
-                    duration: duration.max(1),
-                    height: 0,
-                    tree_radius: if matches!(inflictor, Inflictor::Item(_)) {
-                        FORCE_TREE_RADIUS
-                    } else {
-                        0
-                    },
-                    landing: None,
+        let push = Push {
+            source,
+            inflictor,
+            team,
+            aim,
+            speed: Fixed::ZERO,
+            clear: tf.pos,
+            effect: None,
+            kind: crate::game::PushKind::Displace,
+            phase: PushPhase::Arc {
+                from: tf.pos,
+                started: self.tick,
+                duration: duration.max(1),
+                height: 0,
+                tree_radius: if matches!(inflictor, Inflictor::Item(_)) {
+                    FORCE_TREE_RADIUS
+                } else {
+                    0
                 },
+                landing: None,
             },
-        );
-        self.forget_walk(on);
-        true
+        };
+        self.start_forced_motion(on, push)
     }
 
     /// Whether `attacker` currently has Hurricane Pike's unlimited-range buff against enemy `target`.
@@ -645,7 +627,7 @@ impl World {
             self.item_wave_c.echo_cooldowns.push((attacker, cd));
         }
         self.mirror_passive_item_cooldown(attacker, cd, |def| def.echo_strike.is_some());
-        if self.stats.get(target).is_some_and(|s| !s.spell_immune) {
+        if !self.is_spell_blocked(target, false) {
             let kind = ModifierKind::EchoSabreSlow {
                 slow_pct: spec.slow_pct,
                 attack_slow: spec.attack_slow,
@@ -699,13 +681,7 @@ impl World {
             .find(|&&(entity, _, _)| entity == caster)
             .map_or((0, 0), |&(_, enemy, ally)| (enemy, ally));
         if enemy {
-            if enemy_cd > 0
-                || spec.enemy_damage <= 0
-                || self
-                    .stats
-                    .get(on)
-                    .is_none_or(|s| s.invulnerable || s.spell_immune)
-            {
+            if enemy_cd > 0 || spec.enemy_damage <= 0 || self.is_spell_blocked(on, false) {
                 return;
             }
             let cd = self.cooldown_after_rate(caster, spec.enemy_cooldown);
@@ -840,15 +816,12 @@ impl World {
         }
 
         // Basic dispel: debuffs on self/ally, buffs on enemy.
-        self.dispel(
-            on,
-            if enemy {
-                Dispel::Buffs
-            } else {
-                Dispel::Debuffs
-            },
-            DispelPower::Basic,
-        );
+        let dispel_kind = if enemy {
+            Dispel::Buffs
+        } else {
+            Dispel::Debuffs
+        };
+        self.dispel(on, dispel_kind, DispelPower::Basic);
         self.cancel_action(on);
         self.disjoint(on);
         let effect = if ally_castable {
@@ -856,19 +829,23 @@ impl World {
         } else {
             EffectId::CYCLONE
         };
-        let amp_bp = self.item_magic_amp(user);
-        self.put_item_modifier(
-            user,
-            item,
-            on,
+        let allegiance = if enemy {
+            crate::game::ModifierAllegiance::Hostile
+        } else {
+            crate::game::ModifierAllegiance::Friendly
+        };
+        let modifier = Modifier::new(
             ModifierKind::Cyclone {
                 effect,
                 drop_damage: if enemy { drop_damage } else { 0 },
                 movable_speed: if on == user { movable_speed } else { 0 },
-                damage_amp_bp: amp_bp,
+                damage_amp_bp: self.item_magic_amp(user),
             },
-            ticks,
+            Some(user),
+            Some(Inflictor::Item(item)),
+            Some(ticks),
         );
+        self.put_modifier_allegiant(on, modifier, allegiance);
         self.ensure_stats(on);
         true
     }
@@ -1367,25 +1344,38 @@ impl World {
         true
     }
 
-    fn prune_gem_scans(&mut self) {
+    pub(super) fn evict_gem_scan_for_viewer(&mut self, evicted: crate::game::FowViewer) {
+        if let Some(pos) = self
+            .item_wave_c
+            .gem_scans
+            .iter()
+            .position(|(viewer, _)| *viewer == evicted)
+        {
+            self.item_wave_c.gem_scans.remove(pos);
+        }
+    }
+
+    pub(super) fn prune_gem_scans(&mut self) {
         self.item_wave_c
             .gem_scans
             .retain(|(viewer, _)| viewer.until > self.tick && self.fow_viewers.contains(viewer));
     }
 
-    /// Seats whose active Gem scan reveals this specific position to their side.
+    /// Seats whose active Gem scan reveals a ward at this position to their side
+    /// (matching [`super::visibility::SightViewer::detects`] with `WARD_TRUE_SIGHT_BOUND`).
     pub(super) fn gem_scan_providers(
         &self,
         side: Team,
         at: Vec2,
     ) -> impl Iterator<Item = SlotId> + '_ {
+        let bound = rules::units(rules::WARD_TRUE_SIGHT_BOUND);
         self.item_wave_c
             .gem_scans
             .iter()
             .filter_map(move |(viewer, owner)| {
                 (viewer.side == side
                     && viewer.until > self.tick
-                    && at.within(viewer.at, viewer.true_sight_radius)
+                    && at.within(viewer.at, viewer.true_sight_radius + bound)
                     && self.fow_viewers.contains(viewer))
                 .then_some(*owner)
             })

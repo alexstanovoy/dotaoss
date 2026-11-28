@@ -56,15 +56,19 @@ impl World {
         true
     }
 
-    /// Fires secondary Split Shot projectiles on a ranged attack when Split Shot is toggled on
-    /// and the attacker is not broken.
+    /// Fires secondary Split Shot projectiles on an attack when Split Shot is toggled on
+    /// and the attacker is not broken (supports melee Ability Draft carriers via Medusa's
+    /// default projectile speed).
     pub(crate) fn trigger_medusa_split_shot(
         &mut self,
         attacker: Entity,
         primary: Entity,
         stats: Stats,
-        speed: Fixed,
+        speed: Option<Fixed>,
     ) {
+        let speed = speed.unwrap_or_else(|| {
+            Fixed::from_int(bota_core::heroes::medusa::data::NPC_DOTA_HERO_MEDUSA.projectile_speed)
+        });
         if self.broken(attacker) || !self.is_split_shot_active(attacker) {
             return;
         }
@@ -461,7 +465,7 @@ impl World {
             snake.damage_amp_bp,
         );
 
-        if self.alive(target) && !self.is_debuff_immune(target) {
+        if self.alive(target) && !self.blocks_instant_effect(target, false) {
             if let (Some(mp), Some(st)) = (self.mana.get_mut(target), self.stats.get(target))
                 && st.max_mana > Fixed::ZERO
                 && snake.mana_steal_pct > 0
@@ -573,7 +577,7 @@ impl World {
                         Ab::GORGON_GRASP,
                         Some(g.root_ticks),
                     );
-                    if !self.is_debuff_immune(enemy) {
+                    if !self.blocks_instant_effect(enemy, false) {
                         self.forget_walk(enemy);
                     }
                     self.ensure_stats(enemy);

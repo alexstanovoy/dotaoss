@@ -2088,3 +2088,56 @@ fn quelling_blade_and_battle_fury_use_one_quell_bonus() {
         .expect("at least one Quell bonus");
     assert_eq!(total.damage_to_creeps, best);
 }
+
+#[test]
+fn debuff_immune_targets_take_reduced_magic_and_dormant_item_debuffs() {
+    // 1. Overwhelming Blink deals reduced magic damage and leaves dormant slow under BKB.
+    let (mut world, hero, foe) = two_heroes(HeroId::LION, Team::Dire, HeroId::SVEN, 300);
+    hand_item(&mut world, hero, ItemId::OVERWHELMING_BLINK, 0);
+    world.put_modifier(
+        foe,
+        Modifier::new(ModifierKind::SpellImmunity, Some(foe), None, Some(30)),
+    );
+    world.settle();
+    let hp_before = world.health.get(foe).expect("hp").hp;
+    let speed_under_bkb = world.stats.get(foe).expect("stats").move_speed;
+    let dest = world.pos(foe).expect("foe") - Vec2::from_ints(50, 0);
+    assert!(world.use_item(hero, 0, Target::Pos(dest), &mut Vec::new()));
+    world.step();
+    assert!(
+        world.health.get(foe).expect("hp").hp < hp_before,
+        "Overwhelming Blink must deal reduced magic damage through Debuff Immunity"
+    );
+    assert_eq!(
+        world.stats.get(foe).expect("stats").move_speed,
+        speed_under_bkb,
+        "Overwhelming Blink slow stays dormant while Debuff Immunity is active"
+    );
+    // Once BKB expires after 30 ticks, the dormant slow activates!
+    step_ticks(&mut world, 32);
+    assert!(
+        world.stats.get(foe).expect("stats").move_speed < speed_under_bkb,
+        "dormant Overwhelming Blink slow must activate after Debuff Immunity ends"
+    );
+
+    // 2. Eul's Scepter records friendly vs enemy allegiance cleanly.
+    let (mut world2, caster, ally) = two_heroes(HeroId::LION, Team::Radiant, HeroId::SVEN, 200);
+    hand_item(&mut world2, caster, ItemId::CYCLONE, 0);
+    give_mana(&mut world2, caster, 500);
+    world2.settle();
+    assert!(world2.use_item(caster, 0, Target::None, &mut Vec::new()));
+    assert!(world2.is_cycloned(caster));
+    assert_ne!(caster, ally);
+    // Friendly self-Cyclone is not a debuff, so ally debuff dispel keeps it while enemy dispel lifts it.
+    world2.dispel(
+        caster,
+        crate::game::Dispel::Debuffs,
+        crate::game::DispelPower::Basic,
+    );
+    assert!(
+        world2.is_cycloned(caster),
+        "self-cast Eul's Scepter Cyclone must be treated as friendly buff, not debuff"
+    );
+    assert!(world2.dispel_enemy(caster));
+    assert!(!world2.is_cycloned(caster));
+}

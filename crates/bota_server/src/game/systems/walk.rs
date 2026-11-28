@@ -72,11 +72,84 @@ impl World {
         }
     }
 
+    /// Whether `entity` currently enjoys any form of free pathing (flight, unobstructed movement,
+    /// or tree walking).
+    pub(crate) fn has_free_pathing(&self, entity: Entity) -> bool {
+        self.pathing_flight(entity)
+            || self
+                .stats
+                .get(entity)
+                .is_some_and(|stats| stats.tree_walking)
+    }
+
     /// Resolves free-pathing true-to-false transitions after stats and movement settle.
-    pub fn resolve_free_pathing_transitions(&mut self) {}
+    pub fn resolve_free_pathing_transitions(&mut self) {
+        let prev = std::mem::take(&mut self.sight_scratch.free_pathing);
+        let mut now = Vec::with_capacity(prev.len());
+        for entity in self.entities.iter() {
+            if self.alive(entity) && self.has_free_pathing(entity) {
+                now.push(entity);
+            }
+        }
+        self.sight_scratch.free_pathing = now;
+        for entity in prev {
+            if self
+                .sight_scratch
+                .free_pathing
+                .binary_search(&entity)
+                .is_err()
+            {
+                self.settle_free_pathing_end(entity, None);
+            }
+        }
+    }
 
     /// Hook called when a single unit's free-pathing state ends outside the tick sweep.
-    pub fn on_free_pathing_ended(&mut self, _unit: Entity) {}
+    pub fn on_free_pathing_ended(&mut self, unit: Entity) {
+        self.sight_scratch.free_pathing.retain(|&e| e != unit);
+        self.settle_free_pathing_end(unit, None);
+    }
+
+    /// Fells overlapping trees and resolves invalid cliff/obstacle placement when all
+    /// free-pathing sources on `unit` have ended.
+    pub(crate) fn settle_free_pathing_end(
+        &mut self,
+        unit: Entity,
+        tree_radius_override: Option<i32>,
+    ) {
+        if !self.alive(unit)
+            || self.is_out_of_world(unit)
+            || self.has_free_pathing(unit)
+            || self.push.contains(unit)
+            || self.held_by_hook(unit)
+            || self.is_tree_perched(unit)
+            || self.is_cart_passenger(unit)
+            || self.is_supernova_passenger(unit)
+            || self.is_swallowed(unit)
+            || self.is_infesting(unit)
+            || self.structure(unit)
+            || self.kind.get(unit) == Some(&bota_proto::UnitKind::Ward)
+        {
+            return;
+        }
+        let Some(pos) = self.pos(unit) else {
+            return;
+        };
+        if let Some(radius) = tree_radius_override {
+            if radius > 0 {
+                self.fell_trees_along(pos, pos, radius, unit);
+            }
+        } else if !self.landing_clear(unit, pos) {
+            let collision = self
+                .hull
+                .get(unit)
+                .map_or(rules::HERO_COLLISION, |h| h.collision.to_int().max(1));
+            self.fell_trees_along(pos, pos, collision + rules::TREE_RADIUS + 16, unit);
+        }
+        if !self.landing_clear(unit, pos) {
+            self.land_forced_move(unit, pos);
+        }
+    }
 
     pub(crate) fn land_forced_move(&mut self, entity: Entity, desired: Vec2) -> Vec2 {
         let landing = self.resolve_landing_for(entity, desired).at;
@@ -114,7 +187,9 @@ impl World {
             Goal::Flee(from) => self.flee(entity, from, scratch),
             Goal::Stand => self.stand(entity),
             Goal::Face(at) => {
-                self.turn_to(entity, at);
+                if !self.acts_without_turning(entity) {
+                    self.turn_to(entity, at);
+                }
                 self.stand(entity);
             }
             Goal::Walk(dest, arrive) => self.walk_toward(entity, dest, arrive, scratch),
@@ -344,7 +419,12 @@ impl World {
             Some(ActionState::CastAbility { target, .. } | ActionState::UseItem { target, .. }) => {
                 Some(match target {
                     Target::Unit(target) | Target::VectorUnit { unit: target, .. } => {
-                        self.of_wire(target)
+                        self.of_wire(target).filter(|&on| {
+                            self.team
+                                .get(entity)
+                                .copied()
+                                .is_none_or(|side| self.seen_as_the_walk_began(side, on))
+                        })
                     }
                     _ => None,
                 })
@@ -431,6 +511,7 @@ impl World {
                 Some(ActionState::CastAbility { .. } | ActionState::UseItem { .. })
             );
         if self.is_bristleback_scepter_active(entity)
+            || self.is_kez_parrying(entity)
             || (self.is_bulwark_active(entity) && !casting)
         {
             return;
@@ -570,7 +651,10 @@ impl World {
     /// push of the bodies against each other, not a way the walker turns to:
     /// it keeps facing where it walks.
     fn step_heading(&mut self, entity: Entity, from: Vec2, heading: Vec2, to: Vec2) {
-        if self.is_bulwark_active(entity) || self.is_bristleback_scepter_active(entity) {
+        if self.is_bulwark_active(entity)
+            || self.is_bristleback_scepter_active(entity)
+            || self.is_kez_parrying(entity)
+        {
             self.moved(entity, from, to);
             return;
         }
@@ -703,7 +787,9 @@ impl World {
         let from = self.pos(entity)?;
         let stats = self.stats.get(entity).copied()?;
         if from == dest || (arrive > Fixed::ZERO && from.within(dest, arrive)) {
-            self.turn_to(entity, dest);
+            if !self.acts_without_turning(entity) {
+                self.turn_to(entity, dest);
+            }
             self.stand(entity);
             return None;
         }

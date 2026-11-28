@@ -554,8 +554,10 @@ impl OrderContext<'_> {
         if ability.id == bota_proto::AbilityId::KEEN_TELEPORT {
             return self.keen_conveyance(body, ability.level, target, ready);
         }
-        if matches!(ability.id, AbilityId::DEAD_SHOT | AbilityId::TREE_DANCE)
-            && matches!(target, Target::Pos(_))
+        if matches!(
+            ability.id,
+            AbilityId::DEAD_SHOT | AbilityId::TREE_DANCE | AbilityId::GRAPPLING_CLAW
+        ) && matches!(target, Target::Pos(_))
         {
             return ready.and(Verdict::Unknown(UnknownReason::DynamicGround));
         }

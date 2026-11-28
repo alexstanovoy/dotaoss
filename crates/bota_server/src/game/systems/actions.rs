@@ -194,12 +194,50 @@ impl World {
             bota_proto::Target::Unit(target)
             | bota_proto::Target::VectorUnit { unit: target, .. } => {
                 let on = self.of_wire(target)?;
-                (self.alive(on) || self.rune.contains(on))
-                    .then(|| self.pos(on))
-                    .flatten()
+                self.visible_cast_target_pos(entity, pending, on)
             }
             bota_proto::Target::None => None,
         }
+    }
+
+    fn visible_cast_target_pos(
+        &self,
+        caster: Entity,
+        pending: PendingCast,
+        on: Entity,
+    ) -> Option<Vec2> {
+        if !(self.alive(on) || self.rune.contains(on)) {
+            return None;
+        }
+        if let PendingCast::Ability { slot, .. } = pending
+            && self.knows_disrupted_target(caster, self.ability_in(caster, slot), on)
+        {
+            return self.pos(on);
+        }
+        let Some(side) = self.team.get(caster).copied() else {
+            return self.pos(on);
+        };
+        if self.seen_as_the_walk_began(side, on) {
+            return self.pos(on);
+        }
+        if self.slipped_out_of_sight(side, on) {
+            return self.seen_at_last_pass(side, on);
+        }
+        None
+    }
+
+    fn cast_target_visible(&self, caster: Entity, pending: PendingCast, on: Entity) -> bool {
+        if let PendingCast::Ability { slot, .. } = pending
+            && self.knows_disrupted_target(caster, self.ability_in(caster, slot), on)
+        {
+            return true;
+        }
+        self.can_see_of(caster, on)
+            && self
+                .team
+                .get(caster)
+                .copied()
+                .is_none_or(|side| self.target_visible_to_side(on, side))
     }
 
     fn wave_ability_cast_range(
@@ -487,6 +525,19 @@ impl World {
             return false;
         }
         if let Some(on) = self.unit_aimed_at(pending.target()) {
+            if self
+                .team
+                .get(entity)
+                .copied()
+                .is_some_and(|side| !self.seen_as_the_walk_began(side, on))
+            {
+                if let Some(spot) = self.cast_spot(entity, pending)
+                    && let Some(at) = self.pos(entity)
+                {
+                    return !at.within(spot, rules::units(reach) + self.hulls(entity, on));
+                }
+                return !self.within_reach(entity, on, rules::units(reach));
+            }
             return !self.within_reach(entity, on, rules::units(reach));
         }
         let (Some(spot), Some(at)) = (self.cast_spot(entity, pending), self.pos(entity)) else {
@@ -505,10 +556,38 @@ impl World {
     /// still in its windup is broken off before it lands. Disjointable
     /// tracking spell missiles are dropped as well.
     pub fn disjoint(&mut self, unit: Entity) {
-        self.disjoint_tracking_projectiles(unit);
-        self.death_prophet
-            .spirits
-            .retain(|sp| sp.exorcism || sp.returning || sp.target != Some(unit));
+        self.disjoint_inner(unit, false);
+    }
+
+    /// Side-aware disjoint hook for invisibility transitions where only undetected sides drop
+    /// incoming projectiles.
+    pub fn disjoint_undetected(&mut self, unit: Entity) {
+        self.disjoint_inner(unit, true);
+    }
+
+    fn disjoint_inner(&mut self, unit: Entity, undetected_only: bool) {
+        let dodged_spells = self.disjoint_tracking_projectiles_for(unit, undetected_only);
+        let seen_by = [
+            undetected_only && self.target_visible_to_side(unit, Team::Radiant),
+            undetected_only && self.target_visible_to_side(unit, Team::Dire),
+            undetected_only && self.target_visible_to_side(unit, Team::Neutral),
+        ];
+        let team_table = &self.team;
+        self.death_prophet.spirits.retain(|sp| {
+            sp.exorcism
+                || sp.returning
+                || sp.target != Some(unit)
+                || team_table
+                    .get(sp.owner)
+                    .is_some_and(|&side| seen_by[side as usize])
+        });
+        let dodged_attacks = self.disjoint_attack_projectiles_for(unit, undetected_only);
+        if dodged_attacks > 0 || dodged_spells > 0 {
+            self.on_disjoint_puckish(unit, dodged_attacks, dodged_spells);
+        }
+    }
+
+    fn disjoint_attack_projectiles_for(&mut self, unit: Entity, undetected_only: bool) -> u32 {
         let my_team = self.team.get(unit).copied();
         let mut dodged_attacks = 0u32;
         let entities = self.take_entity_snapshot();
@@ -517,8 +596,18 @@ impl World {
                 .projectile
                 .get(entity)
                 .filter(|shot| shot.target == unit && shot.striker.is_some())
-                .and_then(|shot| shot.striker);
-            if let Some(striker) = aimed {
+                .map(|shot| (shot.striker, shot.source));
+            if let Some((Some(striker), source)) = aimed {
+                let source_side = self
+                    .team
+                    .get(entity)
+                    .copied()
+                    .or_else(|| source.and_then(|s| self.team.get(s).copied()));
+                if undetected_only
+                    && source_side.is_some_and(|side| self.target_visible_to_side(unit, side))
+                {
+                    continue;
+                }
                 if self.team.get(entity).copied() != my_team && striker != Striker::Structure {
                     dodged_attacks = dodged_attacks.saturating_add(1);
                 }
@@ -526,12 +615,21 @@ impl World {
                 self.discard(entity);
                 continue;
             }
-            if self.push.get(entity).is_some_and(|push| {
-                matches!(push.phase, crate::game::PushPhase::ReboundDash { anchor, .. } if anchor == unit)
-            }) {
+            if !undetected_only
+                && self.push.get(entity).is_some_and(|push| {
+                    matches!(push.phase, crate::game::PushPhase::ReboundDash { anchor, .. } if anchor == unit)
+                })
+            {
                 self.interrupt_marci_motion(entity);
             }
-            if let Some(action) = self.action.get_mut(entity)
+            let break_windup = !undetected_only
+                || self
+                    .team
+                    .get(entity)
+                    .copied()
+                    .is_none_or(|side| !self.target_visible_to_side(unit, side));
+            if break_windup
+                && let Some(action) = self.action.get_mut(entity)
                 && matches!(
                     action.state,
                     ActionState::Attack {
@@ -547,14 +645,44 @@ impl World {
             }
         }
         self.recycle_entity_snapshot(entities);
-        if dodged_attacks > 0 {
-            self.on_disjoint_puckish(unit, dodged_attacks, 0);
+        dodged_attacks
+    }
+
+    /// Triggers side-aware disjoint for any living entity that just entered invisibility or
+    /// True Sight immunity since the previous check.
+    pub(crate) fn disjoint_newly_hidden(&mut self) {
+        let prev = std::mem::take(&mut self.sight_scratch.hidden_entities);
+        let mut now = Vec::with_capacity(prev.len());
+        let mut entered = Vec::new();
+        for entity in self.entities.iter() {
+            if self.alive(entity)
+                && self
+                    .stats
+                    .get(entity)
+                    .is_some_and(|s| s.hides || s.true_sight_immune)
+            {
+                now.push(entity);
+                if prev.binary_search(&entity).is_err() {
+                    entered.push(entity);
+                }
+            }
+        }
+        self.sight_scratch.hidden_entities = now;
+        for entity in entered {
+            self.disjoint_undetected(entity);
         }
     }
 
-    /// Side-aware disjoint hook for invisibility transitions where only undetected sides drop
-    /// incoming projectiles.
-    pub fn disjoint_undetected(&mut self, _unit: Entity) {}
+    /// Records that `entity` broke invisibility so a same-tick re-entry triggers disjoint.
+    pub(crate) fn note_invis_broken(&mut self, entity: Entity) {
+        if self
+            .stats
+            .get(entity)
+            .is_none_or(|s| !s.hides && !s.true_sight_immune)
+        {
+            self.sight_scratch.hidden_entities.retain(|&e| e != entity);
+        }
+    }
 
     pub fn cancel_action(&mut self, entity: Entity) {
         if self.holds_reflected_grip(entity) {
@@ -619,11 +747,13 @@ impl World {
     /// something behind: a blow where the target stands, or a missile on its
     /// way to it.
     pub fn run_actions(&mut self) {
+        self.disjoint_newly_hidden();
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
             self.run_action(entity);
         }
         self.recycle_entity_snapshot(entities);
+        self.disjoint_newly_hidden();
     }
 
     pub(crate) fn reset_attack_cooldown(&mut self, entity: Entity) {
@@ -734,13 +864,14 @@ impl World {
             && self.supernova_allows_cast(entity, self.ability_in(entity, slot))
         {
             let gain = if took { 0 } else { BEATS_PER_TICK };
-            let interrupted = self.feared(entity) || self.hexed(entity);
+            let control = self.action_control(entity);
+            let interrupted = control.feared || control.hexed;
             let broken = self.carry_cast_on(
                 entity,
                 &mut action,
                 phase,
                 gain,
-                interrupted || self.held(entity) || self.silenced(entity),
+                interrupted || control.held || control.silenced,
                 interrupted,
             );
             if !broken {
@@ -766,7 +897,8 @@ impl World {
             0
         };
         action.attack_cooldown = action.attack_cooldown.saturating_sub(gain);
-        let held = self.held(entity) || self.feared(entity);
+        let control = self.action_control(entity);
+        let held = control.held || control.feared;
         // A cast that took the body this tick has run for none of it.
         let cast_gain = if took { 0 } else { BEATS_PER_TICK };
         let broken = match action.state {
@@ -783,9 +915,12 @@ impl World {
                 };
                 let oo_in_duel = self.can_cast_overwhelming_odds_in_duel(entity, ab_id);
                 let silenced = !oo_in_duel && self.cast_silence_blocks(entity, ab_id);
-                let interrupt_channel = self.feared(entity)
-                    || (self.taunted(entity) && !oo_in_duel)
-                    || self.hexed(entity);
+                let mut channel_ctrl = control;
+                channel_ctrl.held = self.channel_held(entity);
+                if oo_in_duel {
+                    channel_ctrl.taunted = false;
+                }
+                let interrupt_channel = channel_ctrl.interrupts_channel();
                 self.carry_cast_on(
                     entity,
                     &mut action,
@@ -796,7 +931,7 @@ impl World {
                 )
             }
             ActionState::UseItem { phase, .. } => {
-                let interrupt = self.feared(entity) || self.taunted(entity) || self.hexed(entity);
+                let interrupt = self.channel_interrupted(entity);
                 self.carry_cast_on(
                     entity,
                     &mut action,
@@ -1322,6 +1457,34 @@ impl World {
     /// caster is held waits.
     ///
     /// True when the body was taken over this tick.
+    fn pending_unit_target_ready(&mut self, entity: Entity, pending: PendingCast) -> bool {
+        let Some(on) = self.unit_aimed_at(pending.target()) else {
+            return true;
+        };
+        if !(self.alive(on) || self.rune.contains(on)) {
+            self.order_cast_off(entity);
+            return false;
+        }
+        if !self.cast_target_visible(entity, pending, on) {
+            let hidden = self
+                .stats
+                .get(on)
+                .is_some_and(|s| s.hides || s.true_sight_immune);
+            if hidden {
+                self.order_cast_off(entity);
+                return false;
+            }
+            if self.cast_out_of_reach(entity) {
+                return false;
+            }
+            if !self.allows_fog_cast_windup(entity, pending) {
+                self.order_cast_off(entity);
+                return false;
+            }
+        }
+        true
+    }
+
     fn try_pending(&mut self, entity: Entity) -> bool {
         let Some(pending) = self.pending_cast(entity) else {
             return false;
@@ -1329,16 +1492,18 @@ impl World {
         if self.little_friend(entity).is_some() {
             return false;
         }
-        // A caster with no health left casts nothing. The live tick never
-        // gets here with one: the damage step buries the dead and their
-        // orders go with them. This keeps any other path that leaves a dead
-        // caster with a cast pending from casting it.
         if !self.alive(entity) || self.pending_refuses_immune_target(entity, pending) {
             self.order_cast_off(entity);
             return false;
         }
+        if !self.pending_unit_target_ready(entity, pending) {
+            return false;
+        }
         let spot = self.cast_spot(entity, pending);
-        if pending.target() != bota_proto::Target::None && spot.is_none() {
+        if pending.target() != bota_proto::Target::None
+            && self.unit_aimed_at(pending.target()).is_none()
+            && spot.is_none()
+        {
             self.order_cast_off(entity);
             return false;
         }
@@ -1367,11 +1532,6 @@ impl World {
             self.order_cast_off(entity);
             return false;
         };
-        // A cast at a spot or a unit goes off, or starts its cast point,
-        // only once the caster looks at its aim (Liquipedia, *Turn Rate*);
-        // the walk comes round to it meanwhile. That holds for one with no
-        // cast point too: a Blink Dagger turns its hero first. Only an
-        // immediate cast, which never waits here, goes off unturned.
         let ignore_cast_angle = matches!(
             pending,
             PendingCast::Ability { slot, .. }
@@ -1417,6 +1577,9 @@ impl World {
     /// 11.5 degrees before an attack or a cast). What cannot turn faces
     /// every way, and a spot underfoot is faced from any side.
     fn faces(&self, entity: Entity, spot: Option<Vec2>) -> bool {
+        if self.acts_without_turning(entity) || self.is_kez_parrying(entity) {
+            return true;
+        }
         let (Some(spot), Some(at), Some(stats)) =
             (spot, self.transform.get(entity), self.stats.get(entity))
         else {
@@ -1531,6 +1694,7 @@ impl World {
                     self.reveal(entity, false);
                 }
             }
+            self.note_invis_broken(entity);
         }
         went
     }
@@ -1832,7 +1996,8 @@ impl World {
         let Some(stats) = self.stats.get(attacker).copied() else {
             return;
         };
-        if let Some(at) = self.pos(on)
+        if !self.acts_without_turning(attacker)
+            && let Some(at) = self.pos(on)
             && let Some(t) = self.transform.get_mut(attacker)
         {
             t.facing = facing_towards(t.pos, at);
@@ -1894,6 +2059,7 @@ impl World {
         let shadow_realm = self.take_shadow_realm_damage(attacker);
         self.break_guise_on_attack(attacker);
         self.reveal_from_attack(attacker);
+        self.note_invis_broken(attacker);
         self.on_attack_launched_weaver(attacker, on);
         self.consume_pike_attack(attacker, on);
         self.events.push(Event::AttackLaunched {
@@ -2168,8 +2334,10 @@ impl World {
             ..
         } = &main;
         let damage = *damage;
+        let shredder_extra = *shredder_extra;
         match stats.projectile_speed {
             None => {
+                let extra_swing = swing.clone();
                 let echo_second = self.trigger_echo_strike(attacker, on);
                 self.strike_home(attacker, on, main.swing);
                 if echo_second {
@@ -2178,20 +2346,29 @@ impl World {
                         ..super::strike::InstantAttackSpec::with_procs(attacker, on)
                     });
                 }
+                self.fire_lil_shredder_extra_targets(
+                    attacker,
+                    on,
+                    shredder_extra,
+                    extra_swing,
+                    None,
+                );
                 self.maybe_trigger_gunslinger(attacker, on);
+                self.trigger_flak_cannon(attacker, on, damage, stats);
+                self.trigger_medusa_split_shot(attacker, on, *stats, None);
             }
             Some(speed) => {
                 self.throw_at(attacker, on, swing.clone(), speed);
                 self.fire_lil_shredder_extra_targets(
                     attacker,
                     on,
-                    *shredder_extra,
+                    shredder_extra,
                     swing.clone(),
-                    speed,
+                    Some(speed),
                 );
                 self.maybe_trigger_gunslinger(attacker, on);
                 self.trigger_flak_cannon(attacker, on, damage, stats);
-                self.trigger_medusa_split_shot(attacker, on, *stats, speed);
+                self.trigger_medusa_split_shot(attacker, on, *stats, Some(speed));
                 self.fire_extra_swings(attacker, on, stats, main, speed);
             }
         }

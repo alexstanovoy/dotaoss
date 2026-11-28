@@ -92,7 +92,7 @@ impl World {
         {
             return None;
         }
-        if own && ability == AbilityId::NIGHTMARE && self.is_debuff_immune(on) {
+        if own && ability == AbilityId::NIGHTMARE && self.blocks_instant_effect(on, false) {
             return None;
         }
         if !own
@@ -277,9 +277,7 @@ impl World {
                 .get(other)
                 .is_some_and(|&k| kind_def(k).struck_by_area_spells && kind_def(k).selectable)
             && !self.is_spell_blocked(other, pierces_bkb)
-            && (pierces_bkb
-                || (!self.is_debuff_immune(other)
-                    && !self.stats.get(other).is_some_and(|s| s.spell_immune)))
+            && !self.blocks_instant_effect(other, pierces_bkb)
     }
 
     /// Deterministic entity-order spatial query returning all living, non-invulnerable allied

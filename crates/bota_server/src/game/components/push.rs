@@ -17,6 +17,14 @@ pub struct Push {
     pub kind: PushKind,
 }
 
+/// Relative precedence of concurrent forced-movement effects on the same unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MotionPriority {
+    Low = 0,
+    Medium = 1,
+    High = 2,
+}
+
 /// Whether forced movement interrupts an active channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub enum PushKind {
@@ -114,6 +122,30 @@ pub struct Leaping {
     pub leaps_left: u8,
 }
 impl Push {
+    /// Precedence tier used when resolving concurrent forced-movement starts.
+    pub const fn priority(self) -> MotionPriority {
+        use bota_proto::{AbilityId, ItemId};
+        match self.inflictor {
+            Inflictor::Ability(AbilityId::MARCI_DISPOSE | AbilityId::MARCI_REBOUND) => {
+                match self.phase {
+                    PushPhase::ReboundDash { .. } => MotionPriority::Medium,
+                    _ => MotionPriority::High,
+                }
+            }
+            Inflictor::Item(ItemId::FORCE_STAFF | ItemId::HURRICANE_PIKE | ItemId::CADUCEUS)
+            | Inflictor::Ability(
+                AbilityId::CATCHY_LICK | AbilityId::CONCUSSIVE_GRENADE | AbilityId::ESCAPE_ACT,
+            ) => MotionPriority::Medium,
+            _ => match self.phase {
+                PushPhase::Grip { .. } | PushPhase::ReboundDash { .. } => MotionPriority::Medium,
+                PushPhase::Ground | PushPhase::Arc { .. } => match self.kind {
+                    PushKind::Displace => MotionPriority::Medium,
+                    PushKind::Carry => MotionPriority::Low,
+                },
+            },
+        }
+    }
+
     pub fn is_marci_motion(self) -> bool {
         use bota_proto::AbilityId;
         matches!(

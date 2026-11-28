@@ -185,8 +185,7 @@ impl World {
                 t.facing = facing_towards(origin, aim);
             }
             let leap = Fissure::totem_leap(caster, side, origin, aim, self.tick, (level + 1) as u8);
-            self.push.insert(caster, leap);
-            self.forget_walk(caster);
+            let _ = self.start_forced_motion(caster, leap);
         } else {
             self.trigger_aftershock(caster);
         }

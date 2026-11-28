@@ -369,3 +369,162 @@ fn stun_and_meat_hook_interrupt_pounce_leap_and_crystal_clone_hop() {
         "Meat Hook must interrupt active Pounce leap"
     );
 }
+
+fn test_push(
+    source: crate::game::Entity,
+    from: Vec2,
+    inflictor: Inflictor,
+    kind: crate::game::PushKind,
+    phase: crate::game::PushPhase,
+    aim_dx: i32,
+) -> crate::game::Push {
+    crate::game::Push {
+        source,
+        inflictor,
+        team: bota_proto::Team::Dire,
+        aim: from + Vec2::from_ints(aim_dx, 0),
+        speed: Fixed::from_int(1200),
+        clear: from,
+        effect: None,
+        kind,
+        phase,
+    }
+}
+
+#[test]
+fn forced_motion_priority_arbitrates_displacement_and_keeps_channels() {
+    use crate::game::{Push, PushKind, PushPhase};
+
+    let mut fx = HeroTestFixture::new(HeroId::BANE, 400);
+    let (hero, foe) = (fx.hero, fx.foe);
+    fx.set_level_and_skills(hero, 6, [1, 1, 1, 1, 1]);
+    let from = fx.pos(hero);
+    let med = test_push(
+        foe,
+        from,
+        Inflictor::Item(ItemId::FORCE_STAFF),
+        PushKind::Displace,
+        PushPhase::Ground,
+        600,
+    );
+    let low = test_push(
+        foe,
+        from,
+        Inflictor::Ability(AbilityId::DEAFENING_BLAST),
+        PushKind::Carry,
+        PushPhase::Ground,
+        -300,
+    );
+    assert!(fx.world.start_forced_motion(hero, med));
+    assert!(!fx.world.start_forced_motion(hero, low));
+    let med2 = Push {
+        aim: from + Vec2::from_ints(-600, 0),
+        ..med
+    };
+    assert!(fx.world.start_forced_motion(hero, med2));
+    assert_eq!(fx.world.push.get(hero).expect("push").aim, med2.aim);
+    let arc = PushPhase::Arc {
+        from,
+        started: fx.world.tick,
+        duration: 10,
+        height: 250,
+        tree_radius: 0,
+        landing: None,
+    };
+    let high = test_push(
+        foe,
+        from,
+        Inflictor::Ability(AbilityId::MARCI_DISPOSE),
+        PushKind::Carry,
+        arc,
+        300,
+    );
+    assert!(fx.world.start_forced_motion(hero, high));
+    assert_eq!(
+        fx.world.push.get(hero).expect("push").inflictor,
+        Inflictor::Ability(AbilityId::MARCI_DISPOSE)
+    );
+    fx.world.push.remove(hero);
+
+    fx.cast_hero_projected(AbilityId::FIENDS_GRIP, Target::Unit(wire_id(foe)));
+    fx.step(12);
+    assert!(fx.world.is_channelling(hero));
+    assert!(fx.world.start_forced_motion(hero, med));
+    fx.step(2);
+    assert!(fx.world.is_channelling(hero));
+}
+
+#[test]
+fn silence_interrupts_relocate_delay_but_not_fiends_grip_channel() {
+    let silence = ModifierKind::StatMod {
+        effect: EffectId::SILENCED,
+        dispel: bota_core::Dispel::Basic,
+        stackable: false,
+        delta: bota_core::StatDelta::ZERO,
+        flags: bota_core::ModFlags::SILENCED,
+    };
+
+    let mut bane = HeroTestFixture::new(HeroId::BANE, 400);
+    bane.set_level_and_skills(bane.hero, 6, [1, 1, 1, 1, 1]);
+    bane.cast_hero_projected(AbilityId::FIENDS_GRIP, Target::Unit(wire_id(bane.foe)));
+    bane.step(12);
+    assert!(bane.world.is_channelling(bane.hero));
+    bane.world.put_modifier(
+        bane.hero,
+        Modifier::new(silence, Some(bane.foe), None, Some(60)),
+    );
+    bane.step(4);
+    assert!(bane.world.is_channelling(bane.hero));
+
+    let mut io = HeroTestFixture::new(HeroId::WISP, 1500);
+    io.set_level_and_skills(io.hero, 6, [0, 0, 0, 0, 0, 1, 0, 1]);
+    let dest = io.pos(io.hero) + Vec2::from_ints(1200, 0);
+    io.cast_hero_projected(AbilityId::WISP_RELOCATE, Target::Pos(dest));
+    io.step(5);
+    assert!(!io.world.wisp.relocates.is_empty());
+    io.world.put_modifier(
+        io.hero,
+        Modifier::new(silence, Some(io.foe), None, Some(60)),
+    );
+    io.step(2);
+    assert!(io.world.wisp.relocates.is_empty());
+}
+
+#[test]
+fn astral_banish_preserves_gem_sight_and_radiance_aura() {
+    let mut od = HeroTestFixture::new(HeroId::OBSIDIAN_DESTROYER, 250);
+    od.world.all_vision = false;
+    let od_hero = od.hero;
+    od.set_level_and_skills(od_hero, 6, [1, 4, 1, 1]);
+    give_item(&mut od, od_hero, ItemId::GEM_OF_TRUE_SIGHT);
+    give_item(
+        &mut od,
+        od_hero,
+        bota_core::item_by_key("item_radiance").expect("item_radiance"),
+    );
+    od.world.put_modifier(
+        od.foe,
+        Modifier::new(
+            ModifierKind::RuneInvisibility,
+            Some(od.foe),
+            None,
+            Some(300),
+        ),
+    );
+    for held in &mut od.world.modifiers.get_mut(od.foe).expect("mods").0 {
+        if held.kind == ModifierKind::RuneInvisibility {
+            held.ticks_left = Some(300 - bota_core::INVISIBILITY_FADE_TICKS);
+        }
+    }
+    od.world.settle();
+    let foe_hp = od.hp(od.foe);
+    assert!(od.world.begin_ability(
+        od_hero,
+        bota_proto::AbilitySlot(1),
+        Target::Unit(wire_id(od_hero))
+    ));
+    od.step(35);
+    assert!(od.world.is_out_of_world(od_hero));
+    assert!(od.world.can_see(bota_proto::Team::Radiant, od.foe));
+    assert!(od.hp(od.foe) < foe_hp);
+}

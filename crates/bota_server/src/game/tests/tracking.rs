@@ -228,3 +228,56 @@ fn aoe_gleipnir_on_invisible_enemy_projects_zero_projectiles_to_caster_team() {
         radiant_view.projectiles
     );
 }
+
+#[test]
+fn non_piercing_magical_spell_projectile_hits_bkb_with_dormant_debuff_and_non_piercing_hit() {
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 300);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(30)),
+    );
+    f.world.refresh_stats();
+    let hp_before = f.hp(f.foe);
+    let from = f.pos(f.hero);
+    let to = f.pos(f.foe);
+    f.world.spawn_tracking_projectile(
+        from,
+        Team::Radiant,
+        TrackingProjectile {
+            owner: f.hero,
+            target: f.foe,
+            last_pos: to,
+            speed: 3000,
+            disjointable: true,
+            payload: TrackingPayload::SpellHit {
+                ability: AbilityId::DRAGON_TAIL,
+                damage: 200,
+                damage_kind: bota_proto::DamageKind::Magical,
+                damage_amp_bp: rules::NOMINAL_BP,
+                stun_ticks: 90,
+                modifier: None,
+                modifier_ticks: 0,
+                aoe_radius: 0,
+                pierces_bkb: false,
+                blockable: false,
+                reflected: false,
+                source_team: Team::Radiant,
+                lance_summon: None,
+            },
+        },
+    );
+    f.step(5);
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "non-piercing Magical projectile must still deal Magical damage through Debuff Immunity"
+    );
+    assert!(
+        !f.world.held(f.foe),
+        "stun debuff must remain dormant while Debuff Immunity is active"
+    );
+    f.step(30);
+    assert!(
+        f.world.held(f.foe),
+        "dormant stun must activate once Debuff Immunity expires"
+    );
+}

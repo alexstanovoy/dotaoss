@@ -311,7 +311,15 @@ impl World {
         {
             return false;
         }
-        if self.is_debuff_immune(on) {
+        if self.blocks_instant_effect(on, false) {
+            return false;
+        }
+        if !self.wears_illusion(on)
+            && self
+                .neutral
+                .get(on)
+                .is_some_and(|kind| kind.neutral().def.ancient)
+        {
             return false;
         }
         let creep_level = self.neutral.get(on).map_or_else(
@@ -324,7 +332,7 @@ impl World {
     }
 
     fn slow_enchanted_hero(&mut self, caster: Entity, on: Entity, level: usize) {
-        if !self.is_debuff_immune(on) {
+        if !self.blocks_instant_effect(on, false) {
             self.dispel(on, Dispel::Buffs, DispelPower::Basic);
         }
         let data = &ENCHANTRESS_ENCHANT_V;
@@ -432,6 +440,7 @@ impl World {
             h.hp = (hp_before + Fixed::from_int(bonus_hp - previous_bonus))
                 .clamp(Fixed::from_int(1), s.max_hp);
         }
+        self.refresh_sight();
     }
 
     fn transfer_enchanted_unit(&mut self, caster: Entity, creep: Entity, side: Team) {
@@ -440,13 +449,13 @@ impl World {
         }
         self.depart_camp_on_capture(caster, creep);
         self.remove_persuaded_record(creep);
+        self.visibility.remove(creep);
         self.set_team(creep, side);
         if let Some(slot) = self.owner.get(caster).copied() {
             self.owner.insert(creep, slot);
         } else {
             self.owner.remove(creep);
         }
-        self.neutral_ai.remove(creep);
         self.lane_ai.remove(creep);
         self.march.remove(creep);
         self.lane.remove(creep);
@@ -577,13 +586,10 @@ impl World {
     ) -> bool {
         use crate::game::{Push, PushPhase};
 
-        if self.push.contains(caster) || self.held_by_hook(caster) || self.is_out_of_world(caster) {
-            return false;
-        }
         let Some(team) = self.team.get(caster).copied() else {
             return false;
         };
-        self.push.insert(
+        self.start_forced_motion(
             caster,
             Push {
                 source: caster,
@@ -603,9 +609,7 @@ impl World {
                     landing: None,
                 },
             },
-        );
-        self.forget_walk(caster);
-        true
+        )
     }
 
     fn fire_bunny_hop_impetus(

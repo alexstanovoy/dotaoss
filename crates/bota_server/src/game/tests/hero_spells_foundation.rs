@@ -1306,3 +1306,90 @@ fn ground_zone_views_bound_only_the_authorized_zones() {
     assert_eq!(full.len(), cap);
     assert_eq!((full[0].team, full[0].center), (Team::Dire, near));
 }
+
+#[test]
+fn enchantress_enchant_rejects_ancient_creeps_and_refreshes_vision_on_capture() {
+    use bota_core::NeutralKind;
+    use bota_proto::AbilitySlot;
+
+    let mut world = crate::game::World::new();
+    let origin = Vec2::from_ints(5000, 5000);
+    let hero = world.spawn_hero(Team::Radiant, origin, SlotId(0), HeroId::ENCHANTRESS);
+    if let Some(book) = world.abilities.get_mut(hero) {
+        book.slots[1].level = 4;
+    }
+    if let Some(pool) = world.mana.get_mut(hero) {
+        pool.mana = Fixed::from_int(500);
+    }
+    let dragon = world.spawn_neutral(
+        NeutralKind::BlackDragon,
+        origin + Vec2::from_ints(300, 0),
+        0,
+        0,
+    );
+    let kobold_pos = origin + Vec2::from_ints(450, 0);
+    let kobold = world.spawn_neutral(NeutralKind::Kobold, kobold_pos, 0, 0);
+    world.settle();
+
+    assert!(
+        !world.begin_ability(hero, AbilitySlot(1), Target::Unit(wire_id(dragon))),
+        "Enchant must refuse Ancient neutral creeps"
+    );
+    assert_eq!(world.team.get(dragon), Some(&Team::Neutral));
+
+    let beyond_hero_vision = kobold_pos + Vec2::from_ints(650, 0);
+    assert!(!world.can_see_point(Team::Radiant, beyond_hero_vision));
+    assert!(
+        world.begin_ability(hero, AbilitySlot(1), Target::Unit(wire_id(kobold))),
+        "Enchant must capture eligible non-ancient neutral creep"
+    );
+    assert_eq!(world.team.get(kobold), Some(&Team::Radiant));
+    assert!(
+        world.can_see_point(Team::Radiant, beyond_hero_vision),
+        "capturing a neutral creep must immediately refresh team visibility"
+    );
+}
+
+#[test]
+fn kez_grappling_claw_pulls_to_tree_and_shard_katana_lifesteals_only_on_impale() {
+    let mut fx = HeroTestFixture::new(HeroId::KEZ, 250);
+    fx.set_level_and_skills(fx.hero, 7, [1, 4, 4, 1]);
+    super::hero_harness::grant_shard(&mut fx.world, fx.hero);
+    let tree_pos = fx.mid + Vec2::from_ints(0, 350);
+    fx.world.trees.plant(tree_pos, fx.world.tick + 600);
+    fx.world.lay_passability();
+    fx.step(1);
+
+    // 1. Grappling Claw ground-targeted onto a known tree pulls Kez toward the tree.
+    let start_y = fx.pos(fx.hero).y;
+    fx.cast_hero_projected(AbilityId::GRAPPLING_CLAW, Target::Pos(tree_pos));
+    fx.step(20);
+    assert!(
+        fx.pos(fx.hero).y > start_y + Fixed::from_int(150),
+        "Grappling Claw must pull Kez to a known tree (start={start_y:?}, now={:?})",
+        fx.pos(fx.hero).y
+    );
+
+    // 2. Shard Kazurai Katana heals on active impale, NOT on periodic passive bleed ticks.
+    fx.world.set_order(fx.hero, crate::game::UnitOrder::Hold);
+    fx.world.set_order(fx.foe, crate::game::UnitOrder::Hold);
+    fx.world.transform.get_mut(fx.foe).expect("foe").pos =
+        fx.pos(fx.hero) + Vec2::from_ints(150, 0);
+    fx.world.health.get_mut(fx.hero).expect("hp").hp = Fixed::from_int(250);
+    push_attack_hit(&mut fx.world, fx.hero, fx.foe, 400);
+    let hp_after_hit = fx.hp(fx.hero);
+    fx.step(35);
+    assert!(
+        fx.hp(fx.hero) - hp_after_hit < Fixed::from_int(15),
+        "passive Katana bleed ticks must not trigger Shard lifesteal (gained {:?})",
+        fx.hp(fx.hero) - hp_after_hit
+    );
+    let hp_before_impale = fx.hp(fx.hero);
+    fx.cast_hero_projected(AbilityId::KAZURAI_KATANA, Target::Unit(wire_id(fx.foe)));
+    fx.step(12);
+    assert!(
+        fx.hp(fx.hero) - hp_before_impale > Fixed::from_int(40),
+        "active Kazurai Katana impale must heal Kez via Shard lifesteal (gained {:?})",
+        fx.hp(fx.hero) - hp_before_impale
+    );
+}

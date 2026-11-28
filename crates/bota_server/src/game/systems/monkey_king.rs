@@ -235,42 +235,37 @@ impl World {
         let (Some(from), Some(team)) = (self.pos(unit), self.team.get(unit).copied()) else {
             return false;
         };
-        if self.push.contains(unit)
-            || self.held_by_hook(unit)
-            || self.is_out_of_world(unit)
-            || self.monkey_king.leaps.len() >= MAX_MONKEY_KING_LEAPS
-        {
+        if self.monkey_king.leaps.len() >= MAX_MONKEY_KING_LEAPS {
+            return false;
+        }
+        let push = Push {
+            source: unit,
+            inflictor: Inflictor::Ability(ability),
+            team,
+            aim,
+            speed: Fixed::ZERO,
+            clear: from,
+            effect: None,
+            kind: crate::game::PushKind::Carry,
+            phase: PushPhase::Arc {
+                from,
+                started: self.tick,
+                duration: duration.max(1),
+                height: 192,
+                tree_radius: 0,
+                landing: None,
+            },
+        };
+        if !self.start_forced_motion(unit, push) {
             return false;
         }
         self.leave_mk_perch(unit);
-        self.forget_walk(unit);
         self.monkey_king.leaps.retain(|leap| leap.unit != unit);
         self.monkey_king.leaps.push(MonkeyKingLeap {
             unit,
             ability,
             kind,
         });
-        self.push.insert(
-            unit,
-            Push {
-                source: unit,
-                inflictor: Inflictor::Ability(ability),
-                team,
-                aim,
-                speed: Fixed::ZERO,
-                clear: from,
-                effect: None,
-                kind: crate::game::PushKind::Carry,
-                phase: PushPhase::Arc {
-                    from,
-                    started: self.tick,
-                    duration: duration.max(1),
-                    height: 192,
-                    tree_radius: 0,
-                    landing: None,
-                },
-            },
-        );
         true
     }
 

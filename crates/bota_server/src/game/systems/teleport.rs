@@ -467,10 +467,13 @@ impl World {
     }
 
     /// Whether the channel still has somewhere to carry to: the building it
-    /// was aimed at stands and the caster is neither rooted nor leashed.
+    /// was aimed at stands and the caster is neither dead, banished, nor rooted
+    /// (leash prevents starting a TP but does not interrupt a running TP).
     pub fn teleport_holds(&self, user: Entity) -> bool {
         self.teleport_of(user).is_some_and(|teleport| {
-            teleport.live && self.alive(teleport.building) && self.can_teleport(user)
+            teleport.live
+                && self.alive(teleport.building)
+                && self.action_allows_running_teleport(user)
         })
     }
 
@@ -492,6 +495,14 @@ impl World {
                 .relocate_unit(user, aim, crate::game::RelocateSpec::TELEPORT)
                 .landing()
                 .is_some()
+    }
+
+    pub(crate) fn land_unleashed_teleport(&mut self, user: Entity, aim: Vec2) -> bool {
+        let spec = crate::game::RelocateSpec {
+            blocked_by_root_or_leash: false,
+            ..crate::game::RelocateSpec::TELEPORT
+        };
+        !self.is_out_of_world(user) && self.relocate_unit(user, aim, spec).landing().is_some()
     }
 
     /// Ends a channel without carrying: the sight where it would have landed
@@ -527,7 +538,8 @@ impl World {
     }
 
     pub(super) fn finish_teleport_at(&mut self, user: Entity, aim: Vec2) -> bool {
-        let landed = self.land_teleport(user, aim);
+        let landed =
+            self.action_allows_running_teleport(user) && self.land_unleashed_teleport(user, aim);
         self.end_teleport(user, landed);
         if landed {
             self.set_order(user, UnitOrder::Idle);

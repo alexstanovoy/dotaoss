@@ -195,7 +195,7 @@ impl World {
             self.apply_sticky_napalm_stacks(caster, v, lvl, stacks_per_cast);
             let dmg = self.scale_napalm_damage(caster, v, lvl, app_dmg);
             if dmg > 0 {
-                self.push_piercing_spell_hit(
+                self.push_spell_hit(
                     Some(caster),
                     Ab::STICKY_NAPALM_APPLICATION_DAMAGE,
                     v,
@@ -264,7 +264,7 @@ impl World {
     }
 
     fn apply_flamebreak_knockback(&mut self, shot: FlamebreakShot, victim: Entity) {
-        if self.is_debuff_immune(victim) || !self.batrider_can_drag(victim) {
+        if self.blocks_instant_effect(victim, false) || !self.batrider_can_drag(victim) {
             return;
         }
         let Some(from) = self.pos(victim) else { return };
@@ -283,35 +283,33 @@ impl World {
             x: from.x + Fixed::from_ratio(dx * distance, 1000),
             y: from.y + Fixed::from_ratio(dy * distance, 1000),
         });
-        self.push.insert(
-            victim,
-            crate::game::Push {
-                source: caster,
-                inflictor: Inflictor::Ability(Ab::FLAMEBREAK),
-                team: shot.team,
-                aim,
-                speed: Fixed::ZERO,
-                clear: from,
-                effect: None,
-                kind: crate::game::PushKind::Carry,
-                phase: crate::game::PushPhase::Arc {
-                    from,
-                    started: self.tick,
-                    duration,
-                    height,
-                    tree_radius: 0,
-                    landing: None,
-                },
+        let push = crate::game::Push {
+            source: caster,
+            inflictor: Inflictor::Ability(Ab::FLAMEBREAK),
+            team: shot.team,
+            aim,
+            speed: Fixed::ZERO,
+            clear: from,
+            effect: None,
+            kind: crate::game::PushKind::Carry,
+            phase: crate::game::PushPhase::Arc {
+                from,
+                started: self.tick,
+                duration,
+                height,
+                tree_radius: 0,
+                landing: None,
             },
-        );
-        self.apply_ability_mod(
-            victim,
-            Mk::Stunned,
-            Some(caster),
-            Ab::FLAMEBREAK,
-            Some(duration),
-        );
-        self.forget_walk(victim);
+        };
+        if self.start_forced_motion(victim, push) {
+            self.apply_ability_mod(
+                victim,
+                Mk::Stunned,
+                Some(caster),
+                Ab::FLAMEBREAK,
+                Some(duration),
+            );
+        }
     }
 
     fn explode_flamebreak(&mut self, shot: FlamebreakShot) {
@@ -333,7 +331,7 @@ impl World {
             Pierce::Bkb,
         )) {
             if dmg_impact > 0 {
-                self.push_piercing_spell_hit(
+                self.push_spell_hit(
                     Some(caster),
                     Ab::FLAMEBREAK,
                     v,
@@ -668,7 +666,7 @@ impl World {
                 continue;
             };
             let on = blow.target;
-            if !self.alive(on) || self.is_debuff_immune(on) {
+            if !self.alive(on) || self.blocks_instant_effect(on, false) {
                 continue;
             }
             let stacks = self
@@ -693,14 +691,7 @@ impl World {
             let bonus = self.scale_napalm_damage(by, on, lvl, i32::from(stacks) * per_stack);
             if bonus > 0 {
                 let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
-                self.push_piercing_spell_hit(
-                    Some(by),
-                    Ab::STICKY_NAPALM,
-                    on,
-                    bonus,
-                    Dk::Magical,
-                    amp,
-                );
+                self.push_spell_hit(Some(by), Ab::STICKY_NAPALM, on, bonus, Dk::Magical, amp);
             }
         }
     }
@@ -767,7 +758,7 @@ impl World {
         victims.sort_unstable();
         victims.dedup();
         for victim in victims {
-            self.push_piercing_spell_hit(
+            self.push_spell_hit(
                 Some(trail.owner),
                 Ab::FIREFLY,
                 victim,

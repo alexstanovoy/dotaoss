@@ -167,7 +167,7 @@ impl World {
             at + (at - from)
         };
         let aim = clamp_to_map(point_along(at, away, rules::units(distance)));
-        self.push.insert(
+        let _ = self.start_forced_motion(
             on,
             Push {
                 effect: None,

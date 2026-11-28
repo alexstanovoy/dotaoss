@@ -315,19 +315,86 @@ impl World {
         true
     }
 
-    /// Grappling Claw: Kez flies to an enemy, slows it and attacks it on arrival. The claw's own
-    /// flight is not modelled (see [`bota_core::heroes::kez::GRAPPLING_CLAW`]).
+    /// Whether `unit` currently holds an active Shodo Sai parry orientation lock.
+    pub(crate) fn is_kez_parrying(&self, unit: Entity) -> bool {
+        self.has_effect(unit, Ef::SHODO_SAI_PARRY)
+            && self.kez.parries.iter().any(|parry| parry.owner == unit)
+    }
+
+    /// Known tree within Grappling Claw's snap radius for a ground-point cast.
+    pub(crate) fn grappling_claw_tree_target(
+        &self,
+        caster: Entity,
+        target: Target,
+    ) -> Option<Vec2> {
+        let Target::Pos(at) = target else {
+            return None;
+        };
+        let side = *self.team.get(caster)?;
+        self.trees
+            .nearest_known(side, at, rules::units(150))
+            .map(|(tree_at, _)| tree_at)
+    }
+
+    fn cast_grappling_claw_tree(&mut self, caster: Entity, level: usize, tree_at: Vec2) -> bool {
+        let (Some(from), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
+            return false;
+        };
+        if !self.alive(caster) {
+            return false;
+        }
+        let range = self.ability_cast_range(caster, Ab::GRAPPLING_CLAW, (level + 1) as u8, false);
+        if !from.within(
+            tree_at,
+            rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
+        ) {
+            return false;
+        }
+        let data = &d::KEZ_GRAPPLING_CLAW_V;
+        let land_dist = rules::units(self.lv_int(caster, &data.land_distance, level).max(0));
+        let dest = if from.within(tree_at, land_dist) {
+            from
+        } else {
+            bota_core::clamp_to_map(bota_core::move_towards(tree_at, from, land_dist))
+        };
+        let speed = Fixed::from_int(self.lv_int(caster, &data.grapple_speed, level).max(1));
+        self.kez.grapples.retain(|held| held.owner != caster);
+        let push = crate::game::Push {
+            source: caster,
+            inflictor: bota_proto::Inflictor::Ability(Ab::GRAPPLING_CLAW),
+            team: side,
+            aim: dest,
+            speed,
+            clear: from,
+            effect: None,
+            kind: crate::game::PushKind::Carry,
+            phase: crate::game::PushPhase::Ground,
+        };
+        let _ = self.start_forced_motion(caster, push);
+        true
+    }
+
+    /// Grappling Claw: Kez flies to an enemy or tree; on an enemy he slows and attacks on arrival.
+    /// The claw's own flight is not modelled (see [`bota_core::heroes::kez::GRAPPLING_CLAW`]).
     pub(crate) fn cast_grappling_claw(
         &mut self,
         caster: Entity,
         level: usize,
         target: Target,
     ) -> bool {
+        if let Some(tree_at) = self.grappling_claw_tree_target(caster, target) {
+            return self.cast_grappling_claw_tree(caster, level, tree_at);
+        }
         let Some(uc) = self.validate_unit_cast(caster, Ab::GRAPPLING_CLAW, target, None, false)
         else {
             return false;
         };
-        if !self.resolve_unit_spell_target(caster, uc.target, Ab::GRAPPLING_CLAW, true) {
+        if !self.resolve_unit_spell_target(
+            caster,
+            uc.target,
+            Ab::GRAPPLING_CLAW,
+            self.item_wave_c.reflecting,
+        ) {
             return true;
         }
         let data = &d::KEZ_GRAPPLING_CLAW_V;
@@ -382,6 +449,15 @@ impl World {
             let opened = bleed.pool * share / 100;
             bleed.pool -= opened.min(bleed.pool);
             self.bleed_hit(caster, uc.target, opened);
+            if opened > 0 {
+                let mut pct = self.lv_int(caster, &data.lifesteal_pct, level);
+                if !self.is_hero(uc.target) {
+                    pct = pct
+                        * (100 - self.lv_int(caster, &data.creep_lifesteal_reduction_pct, level))
+                        / 100;
+                }
+                self.kez_heal(caster, opened * pct / 100);
+            }
         }
         true
     }
@@ -645,7 +721,8 @@ impl World {
         }
     }
 
-    /// Physical bleed damage from Kazurai Katana; Aghanim's Shard heals Kez for a share of it.
+    /// Physical bleed damage from Kazurai Katana. Aghanim's Shard lifesteal applies only on the
+    /// active impale burst in [`World::cast_kazurai_katana`].
     pub(crate) fn bleed_hit(&mut self, owner: Entity, target: Entity, damage: i32) {
         if damage <= 0 || !self.alive(target) {
             return;
@@ -659,14 +736,6 @@ impl World {
             DamageKind::Physical,
             amp,
         );
-        let data = &d::KEZ_KAZURAI_KATANA_V;
-        let level = usize::from(self.carried_level(owner, Ab::KAZURAI_KATANA).max(1) - 1);
-        let mut pct = self.lv_int(owner, &data.lifesteal_pct, level);
-        if !self.is_hero(target) {
-            pct =
-                pct * (100 - self.lv_int(owner, &data.creep_lifesteal_reduction_pct, level)) / 100;
-        }
-        self.kez_heal(owner, damage * pct / 100);
     }
 
     pub(crate) fn kez_heal(&mut self, unit: Entity, amount: i32) {

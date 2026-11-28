@@ -122,17 +122,25 @@ impl World {
     }
 
     fn gather_marked_sights(&self, entity: Entity, at: Vec2, out: &mut SightSources) {
-        if !self.alive(entity) {
+        if !self.alive(entity)
+            || self
+                .stats
+                .get(entity)
+                .is_some_and(|stats| stats.true_sight_immune || stats.out_of_world)
+        {
             return;
         }
         let Some(modifiers) = self.modifiers.get(entity) else {
             return;
         };
+        let debuff_immune = crate::game::has_debuff_immunity(modifiers);
         for held in modifiers.active() {
-            let Some(source) = held.source else {
+            if crate::game::disabled_in(&self.modifiers, held)
+                || crate::game::modifier_suppressed_by_immunity(held, debuff_immune)
+            {
                 continue;
-            };
-            let Some(&side) = self.team.get(source) else {
+            }
+            let Some(side) = self.mark_reveal_side(entity, held.source) else {
                 continue;
             };
             let effect = held.kind.effect_id();
@@ -146,7 +154,10 @@ impl World {
                     EffectId::SLARDAR_AMPLIFY_DAMAGE => CORROSIVE_HAZE_VISION_RADIUS,
                     EffectId::ASSASSINATE_TARGET => rules::ASSASSINATE_VISION_RADIUS,
                     EffectId::BOUNTY_HUNTER_TRACK => {
-                        if self.has_bonus_key(source, "special_bonus_unique_bounty_hunter_8") {
+                        let full = held.source.is_some_and(|source| {
+                            self.has_bonus_key(source, "special_bonus_unique_bounty_hunter_8")
+                        });
+                        if full {
                             self.stats
                                 .get(entity)
                                 .map_or(400, |stats| stats.vision.to_int().max(400))
@@ -158,6 +169,18 @@ impl World {
                 },
             };
             out.ordinary.push((side, at, vision, true));
+        }
+    }
+
+    fn mark_reveal_side(&self, target: Entity, source: Option<Entity>) -> Option<Team> {
+        if let Some(side) = source.and_then(|caster| self.team.get(caster).copied()) {
+            return Some(side);
+        }
+        source?;
+        match self.team.get(target).copied()? {
+            Team::Radiant => Some(Team::Dire),
+            Team::Dire => Some(Team::Radiant),
+            Team::Neutral => None,
         }
     }
 }

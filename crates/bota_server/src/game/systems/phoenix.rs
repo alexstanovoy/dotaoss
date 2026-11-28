@@ -547,6 +547,10 @@ impl World {
             && self.team.get(caster) == self.team.get(target)
             && self.can_see_of(caster, target)
             && !self.is_out_of_world(target)
+            && !self.in_duel(target)
+            && !self.is_swallowed(target)
+            && !self.is_infesting(target)
+            && !self.is_cart_passenger(target)
             && !self
                 .stats
                 .get(target)
