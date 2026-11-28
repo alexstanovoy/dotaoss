@@ -104,6 +104,23 @@ fn hostile_undefined_names_have_bounded_storage_and_escaped_summary_output() {
 }
 
 #[test]
+fn undefined_api_names_are_kept_sorted_with_each_name_counted_once() {
+    let turn = run(
+        true,
+        b"function Think() local _ = BOT_C, BOT_A, BOT_B, BOT_A, BOT_C, BOT_A end",
+    );
+    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    let names: Vec<(String, u64)> = turn.statistics.expect("measured").undefined_api_reads.names
+        .into_iter()
+        .map(|entry| (entry.name, entry.reads))
+        .collect();
+    assert_eq!(
+        names,
+        [("BOT_A".to_owned(), 3), ("BOT_B".to_owned(), 1), ("BOT_C".to_owned(), 2)]
+    );
+}
+
+#[test]
 fn an_uncaught_missing_call_is_reported_without_replacing_the_nil_error() {
     let turn = run(true, b"function Think() GetUncaughtMissing() end");
     assert_eq!(turn.failures.len(), 1);

@@ -539,7 +539,7 @@ tick in the 2–6 window of this repeated-script fixture; the first tick may exh
 is 2,000,000 per tick.
 
 Only when summary measurement is requested, `undefined_api_reads` retains up to 128 distinct
-API-looking names (64 ASCII identifier bytes each), with saturating counts and one overflow counter.
+API-looking names (64 ASCII identifier bytes each), sorted by name, with saturating counts and one overflow counter.
 The interpreter observes nil results in the selected global/unit/ability namespaces, including
 standard `rawget`, initializations and caught or uncaught missing-call errors. It neither installs
 metatables nor replaces any script-visible function. A script's own global metatable, its index
