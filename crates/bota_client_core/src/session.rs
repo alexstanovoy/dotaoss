@@ -42,8 +42,12 @@ pub use tracks::{
     EntityTrack, HealObservation, ManaRestorationObservation, ObservedEvent, PossibleAttackLanded,
     VelocityEstimate,
 };
-pub(crate) use validate::lobby as validate_lobby;
 pub use validate::validate_snapshot;
+pub(crate) use validate::{
+    lobby as validate_lobby, match_stats_bounds as validate_match_stats_bounds,
+    seat_identity_before_start as validate_seat_identity_before_start,
+    slot_in_bounds as validate_slot_in_bounds,
+};
 
 use crate::chat::{Hearer, heard_fits};
 use crate::handshake::{Seated, check_match};

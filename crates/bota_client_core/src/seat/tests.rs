@@ -354,3 +354,107 @@ fn a_spectator_cannot_ingest_a_shared_team_view() {
         SessionError::Stream("a shared team view requires a seat"),
     );
 }
+
+#[test]
+fn pre_match_start_rejects_duplicate_lobby_and_invalid_seat_slots() {
+    use bota_proto::{LobbySlot, PickPhase, PlayerId, SeatIdentity};
+
+    let lobby = |slots: Vec<SlotId>| ServerMsg::LobbyState {
+        slots: slots
+            .into_iter()
+            .map(|slot| LobbySlot {
+                slot,
+                team: Team::Radiant,
+                name: "p".into(),
+                role: None,
+                hero: None,
+                ready: false,
+            })
+            .collect(),
+        same_heroes: false,
+        pick: PickPhase::Waiting,
+        heroes: Vec::new(),
+        catalogue: bota_core::Catalogue::FULL.prefix(),
+    };
+    let mut seat = Seat::watching(SessionOptions::default());
+    assert_eq!(
+        refusal(&mut seat, lobby(vec![SlotId(0), SlotId(0)])),
+        "lobby repeats a slot"
+    );
+    seat.ingest(lobby(vec![SlotId(0)]), &mut ())
+        .expect("valid lobby");
+    for bad in [SlotId(255), SlotId(3)] {
+        assert_eq!(
+            refusal(
+                &mut seat,
+                ServerMsg::SeatIdentity(SeatIdentity {
+                    slot: bad,
+                    name: "rogue".into(),
+                    bot: false,
+                    version: None,
+                })
+            ),
+            "seat identity names an unknown slot"
+        );
+    }
+    assert_eq!(
+        refusal(
+            &mut seat,
+            ServerMsg::ParticipantLeft {
+                player_id: PlayerId(1),
+                slot: Some(SlotId(255)),
+            }
+        ),
+        "slot is outside the supported seat range"
+    );
+}
+
+#[test]
+fn pre_match_start_match_aborted_rejects_invalid_stats() {
+    use bota_proto::{AbortReason, MatchLeave, MatchStats, SlotStats};
+
+    let stat = |slot| SlotStats {
+        slot,
+        kills: 0,
+        deaths: 0,
+        assists: 0,
+        last_hits: 0,
+        denies: 0,
+        net_worth: 0,
+        hero_damage: 0,
+        structure_damage: 0,
+        current_net_worth: 0,
+    };
+    for stats in [
+        MatchStats {
+            duration: 0,
+            slots: vec![stat(SlotId(255))],
+            leaves: Vec::new(),
+        },
+        MatchStats {
+            duration: 0,
+            slots: vec![stat(SlotId(1)), stat(SlotId(0))],
+            leaves: Vec::new(),
+        },
+        MatchStats {
+            duration: 0,
+            slots: Vec::new(),
+            leaves: vec![MatchLeave {
+                slot: SlotId(255),
+                tick: 0,
+            }],
+        },
+    ] {
+        let mut aborted = Seat::watching(SessionOptions::default());
+        assert!(matches!(
+            aborted.ingest(
+                ServerMsg::MatchAborted {
+                    reason: AbortReason::Stopped,
+                    stats: Some(stats),
+                },
+                &mut (),
+            ),
+            Err(IngestError::Session(SessionError::Stream(_)))
+        ));
+    }
+}

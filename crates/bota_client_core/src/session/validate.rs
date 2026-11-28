@@ -232,23 +232,36 @@ fn withheld(view: &WorldView) -> Result<(), SessionError> {
     }
 }
 
-/// A lobby as a server tells it: a row per seat at most, each slot in bounds,
-/// each name within what a server shows, and a pool of heroes no longer than
-/// the heroes there are.
+/// A lobby as a server tells it: a row per seat at most, each slot in bounds
+/// and unique, each name within what a server shows, and a pool of heroes no
+/// longer than the heroes there are.
 pub(crate) fn lobby(slots: &[LobbySlot], heroes: &[HeroId]) -> Result<(), SessionError> {
     check_limit("LobbyState.slots", slots.len(), MAX_SEATS)?;
     check_limit("LobbyState.heroes", heroes.len(), bota_core::HEROES.len())?;
-    for slot in slots {
+    for (index, slot) in slots.iter().enumerate() {
         if usize::from(slot.slot.0) >= MAX_SEATS {
             return Err(SessionError::Stream(
                 "lobby slot is outside the supported seat range",
             ));
+        }
+        if slots[..index].iter().any(|other| other.slot == slot.slot) {
+            return Err(SessionError::Stream("lobby repeats a slot"));
         }
         check_limit(
             "LobbySlot.name",
             slot.name.len(),
             rules::MAX_SHOWN_NAME_BYTES,
         )?;
+    }
+    Ok(())
+}
+
+/// Validates that `slot` lies within [`MAX_SEATS`].
+pub(crate) fn slot_in_bounds(slot: bota_proto::SlotId) -> Result<(), SessionError> {
+    if usize::from(slot.0) >= MAX_SEATS {
+        return Err(SessionError::Stream(
+            "slot is outside the supported seat range",
+        ));
     }
     Ok(())
 }
@@ -264,6 +277,20 @@ pub(crate) fn roster_slot(
     Ok(())
 }
 
+/// Validates a seat identity before `MatchStart`: its slot is within [`MAX_SEATS`]
+/// and, once a lobby snapshot has been seen, matches a known lobby slot.
+pub(crate) fn seat_identity_before_start(
+    lobby_seats: &[(bota_proto::SlotId, Team)],
+    identity: &bota_proto::SeatIdentity,
+) -> Result<(), SessionError> {
+    if usize::from(identity.slot.0) >= MAX_SEATS
+        || (!lobby_seats.is_empty() && !lobby_seats.iter().any(|(slot, _)| *slot == identity.slot))
+    {
+        return Err(SessionError::Stream("seat identity names an unknown slot"));
+    }
+    Ok(())
+}
+
 /// Validates that a seat identity names a seat of this match's roster.
 pub(crate) fn seat_identity(
     statics: &MatchStatic,
@@ -275,13 +302,9 @@ pub(crate) fn seat_identity(
     Ok(())
 }
 
-/// Validates final match stats: slots within [`MAX_SEATS`] and the roster (or created
-/// cheat seats), unique and strictly ascending by [`SlotId`]; leaves within the roster
-/// and unique.
-pub(crate) fn match_stats(
-    statics: &MatchStatic,
-    stats: &bota_proto::MatchStats,
-) -> Result<(), SessionError> {
+/// Validates final match stats without a match roster: every slot and leave is within
+/// [`MAX_SEATS`], slots are unique and strictly ascending, and leaves are unique.
+pub(crate) fn match_stats_bounds(stats: &bota_proto::MatchStats) -> Result<(), SessionError> {
     if stats.slots.len() > MAX_SEATS {
         return Err(SessionError::Stream("match stats exceed the seat limit"));
     }
@@ -290,9 +313,7 @@ pub(crate) fn match_stats(
     }
     let mut previous = None;
     for entry in &stats.slots {
-        if usize::from(entry.slot.0) >= MAX_SEATS
-            || (statics.pick(entry.slot).is_none() && !statics.metadata().cheats)
-        {
+        if usize::from(entry.slot.0) >= MAX_SEATS {
             return Err(SessionError::Stream("match stats name an unknown slot"));
         }
         if let Some(prev) = previous {
@@ -308,7 +329,7 @@ pub(crate) fn match_stats(
         previous = Some(entry.slot);
     }
     for (index, leave) in stats.leaves.iter().enumerate() {
-        if usize::from(leave.slot.0) >= MAX_SEATS || statics.pick(leave.slot).is_none() {
+        if usize::from(leave.slot.0) >= MAX_SEATS {
             return Err(SessionError::Stream("match leave names an unknown slot"));
         }
         if stats.leaves[..index]
@@ -317,6 +338,32 @@ pub(crate) fn match_stats(
         {
             return Err(SessionError::Stream("match leaves repeat a slot"));
         }
+    }
+    Ok(())
+}
+
+/// Validates final match stats against the match roster: slots within [`MAX_SEATS`] and the
+/// roster (or created cheat seats), unique and strictly ascending by [`SlotId`]; leaves within
+/// the roster and unique.
+pub(crate) fn match_stats(
+    statics: &MatchStatic,
+    stats: &bota_proto::MatchStats,
+) -> Result<(), SessionError> {
+    match_stats_bounds(stats)?;
+    if !statics.metadata().cheats
+        && stats
+            .slots
+            .iter()
+            .any(|entry| statics.pick(entry.slot).is_none())
+    {
+        return Err(SessionError::Stream("match stats name an unknown slot"));
+    }
+    if stats
+        .leaves
+        .iter()
+        .any(|leave| statics.pick(leave.slot).is_none())
+    {
+        return Err(SessionError::Stream("match leave names an unknown slot"));
     }
     Ok(())
 }

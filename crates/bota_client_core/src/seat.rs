@@ -115,6 +115,9 @@ impl Seat {
             ServerMsg::MatchStart { info } => return Ok(self.start(&info)?),
             // Ended before it began: no numbers, nobody dialled again.
             ServerMsg::MatchAborted { reason, stats } => {
+                if let Some(stats) = &stats {
+                    crate::session::validate_match_stats_bounds(stats)?;
+                }
                 return Ok(Ingested::Aborted { reason, stats });
             }
             ServerMsg::Snapshot { .. } => "server sent Snapshot before MatchStart",
@@ -129,22 +132,29 @@ impl Seat {
                 .into());
             }
             ServerMsg::Refused { reason } => return Err(SessionError::Refused(reason).into()),
+            ServerMsg::Compressed(_) => {
+                "a compressed part reached the seat: the transport did not unpack it"
+            }
+            ServerMsg::Heard(_) | ServerMsg::SayRefused { .. } => {
+                unreachable!("chat was passed on above")
+            }
+            other => return Ok(self.pass_before_start(other)?),
+        };
+        Err(SessionError::Stream(refused).into())
+    }
+
+    fn pass_before_start(&mut self, msg: ServerMsg) -> Result<Ingested, SessionError> {
+        match msg {
             ServerMsg::Welcome {
                 player_id, slot, ..
             } => {
                 self.scenery_on_connection = false;
-                // A welcome on a fresh connection before the start: the seat
-                // it names is the one the match will be checked against.
                 if let (Some(seated), Some(slot)) = (&mut self.seated, slot) {
                     seated.player = player_id;
                     seated.slot = slot;
                 }
-                return Ok(Ingested::Passed(Box::new(msg)));
             }
-            ServerMsg::Scenery { map, ref trees } => {
-                self.remember_scenery(map, trees)?;
-                return Ok(Ingested::Passed(Box::new(msg)));
-            }
+            ServerMsg::Scenery { map, ref trees } => self.remember_scenery(map, trees)?,
             ServerMsg::LobbyState {
                 ref slots,
                 ref heroes,
@@ -152,23 +162,24 @@ impl Seat {
             } => {
                 crate::session::validate_lobby(slots, heroes)?;
                 self.lobby_seats = slots.iter().map(|seat| (seat.slot, seat.team)).collect();
-                return Ok(Ingested::Passed(Box::new(msg)));
             }
-            ServerMsg::Compressed(_) => {
-                "a compressed part reached the seat: the transport did not unpack it"
+            ServerMsg::SeatIdentity(ref identity) => {
+                crate::session::validate_seat_identity_before_start(&self.lobby_seats, identity)?;
             }
-            ServerMsg::Heard(_) | ServerMsg::SayRefused { .. } => {
-                unreachable!("chat was passed on above")
+            ServerMsg::ParticipantLeft {
+                slot: Some(slot), ..
+            } => {
+                crate::session::validate_slot_in_bounds(slot)?;
             }
-            other @ (ServerMsg::SeatIdentity(_)
+            ServerMsg::ParticipantLeft { slot: None, .. }
             | ServerMsg::Orders { .. }
-            | ServerMsg::ParticipantLeft { .. }
             | ServerMsg::Echo { .. }
             | ServerMsg::OrderReceived { .. }
             | ServerMsg::TimeLimitNear { .. }
-            | ServerMsg::Ping) => return Ok(Ingested::Passed(Box::new(other))),
-        };
-        Err(SessionError::Stream(refused).into())
+            | ServerMsg::Ping => {}
+            _ => unreachable!("handled by ingest_before_start"),
+        }
+        Ok(Ingested::Passed(Box::new(msg)))
     }
 
     /// A message after the start: a fresh connection's welcome and match

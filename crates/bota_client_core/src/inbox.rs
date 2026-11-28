@@ -25,14 +25,9 @@
 
 use std::collections::VecDeque;
 
-use bota_proto::{
-    AbilityView, AggroView, Body, EffectView, EntityId, EventKind, GlyphView, GoldAward,
-    GroundZoneView, HeroId, ItemId, ItemView, LairView, LobbySlot, LootView, MAX_SKIPPED_TICKS,
-    MatchInfo, MatchLeave, MatchStats, NeutralCraftingView, NeutralEnchantmentView, Order,
-    OrderDelayView, Pick, PlayerView, PoolView, ProjectileView, RadarView, RelocateWarning,
-    RuneView, ServerMsg, ShopEntry, SkippedTick, SlotOrder, SlotStats, StockView, TalentView,
-    TeleportView, TetherView, UnitView, Vec2, WorldView, payload_len,
-};
+use bota_proto::{MAX_SKIPPED_TICKS, ServerMsg, SkippedTick, WorldView};
+
+use crate::weight::{message_weight, skipped_cost};
 
 /// Messages held for the app at most; past them the link closes.
 const MAX_INBOX: usize = 1024;
@@ -42,8 +37,6 @@ const MAX_INBOX_BYTES: usize = 16 * 1024 * 1024;
 /// Messages held from which a new snapshot takes the previous one in. A page that draws every
 /// frame never holds this many, so its ticks arrive whole as they were sent.
 const FOLD_FROM: usize = 64;
-/// What a skipped tick is counted as besides its events.
-const SKIPPED_TICK_COST: usize = 32;
 
 /// The inbox is past its caps with messages that cannot be folded.
 #[derive(Debug, PartialEq, Eq)]
@@ -224,142 +217,12 @@ impl Inbox {
     }
 }
 
-/// What a held message is counted as: the larger of its wire length and decoded heap weight.
-fn message_weight(message: &ServerMsg) -> usize {
-    let wire = payload_len(message).unwrap_or(bota_proto::MAX_PAYLOAD_LEN);
-    wire.max(decoded_weight(message))
-}
-
-fn decoded_weight(message: &ServerMsg) -> usize {
-    use std::mem::size_of;
-    let heap = match message {
-        ServerMsg::Events { events, .. } => events.iter().map(event_cost).sum(),
-        ServerMsg::Snapshot { view } => snapshot_weight(view),
-        ServerMsg::Orders { orders, .. } => orders.len() * size_of::<SlotOrder>(),
-        ServerMsg::Scenery { trees, .. } => trees.len() * size_of::<Vec2>(),
-        ServerMsg::LobbyState { slots, heroes, .. } => {
-            slots
-                .iter()
-                .map(|slot| size_of::<LobbySlot>() + slot.name.len())
-                .sum::<usize>()
-                + heroes.len() * size_of::<HeroId>()
-        }
-        ServerMsg::MatchStart { info } => match_info_weight(info),
-        ServerMsg::MatchOver { stats, .. } => match_stats_weight(stats),
-        ServerMsg::MatchAborted { stats, .. } => stats.as_ref().map_or(0, match_stats_weight),
-        ServerMsg::Compressed(bytes) => bytes.len(),
-        ServerMsg::SeatIdentity(id) => id.name.len() + id.version.as_ref().map_or(0, String::len),
-        ServerMsg::Heard(heard) => match &heard.line.body {
-            Body::Text(text) => text.len(),
-            _ => 0,
-        },
-        _ => 0,
-    };
-    size_of::<ServerMsg>() + heap
-}
-
-fn match_info_weight(info: &MatchInfo) -> usize {
-    use std::mem::size_of;
-    size_of::<MatchInfo>()
-        + info.trees.len() * size_of::<Vec2>()
-        + info.terrain_rle.len() * size_of::<(u16, u8)>()
-        + info.opaque_cells.len() * size_of::<(u16, u16)>()
-        + info.picks.len() * size_of::<Pick>()
-        + info.shop.len() * size_of::<ShopEntry>()
-}
-
-fn match_stats_weight(stats: &MatchStats) -> usize {
-    use std::mem::size_of;
-    stats.slots.len() * size_of::<SlotStats>() + stats.leaves.len() * size_of::<MatchLeave>()
-}
-
-fn snapshot_weight(view: &WorldView) -> usize {
-    use std::mem::size_of;
-    let units: usize = view.units.iter().map(unit_weight).sum();
-    let players: usize = view.players.iter().map(player_weight).sum();
-    let skipped: usize = view.skipped_ticks.iter().map(skipped_cost).sum();
-    units
-        + players
-        + skipped
-        + view.projectiles.len() * size_of::<ProjectileView>()
-        + view.felled_trees.len() * size_of::<u32>()
-        + view.planted_trees.len() * size_of::<Vec2>()
-        + view.loot.len() * size_of::<LootView>()
-        + view.aggro.len() * size_of::<AggroView>()
-        + view.order_delays.len() * size_of::<OrderDelayView>()
-        + view.stock.len() * size_of::<StockView>()
-        + view.talents.len() * size_of::<TalentView>()
-        + view.teleports.len() * size_of::<TeleportView>()
-        + view.glyphs.len() * size_of::<GlyphView>()
-        + view.runes.len() * size_of::<RuneView>()
-        + view.pools.len() * size_of::<PoolView>()
-        + view.lairs.len() * size_of::<LairView>()
-        + view.tethers.len() * size_of::<TetherView>()
-        + view.relocate_warnings.len() * size_of::<RelocateWarning>()
-        + view.ground_zones.len() * size_of::<GroundZoneView>()
-}
-
-fn unit_weight(unit: &UnitView) -> usize {
-    use std::mem::size_of;
-    size_of::<UnitView>()
-        + unit.abilities.len() * size_of::<AbilityView>()
-        + unit.items.len() * size_of::<Option<ItemView>>()
-        + unit.effects.len() * size_of::<EffectView>()
-        + unit.queue.len() * size_of::<Order>()
-}
-
-fn player_weight(player: &PlayerView) -> usize {
-    use std::mem::size_of;
-    size_of::<PlayerView>()
-        + player
-            .stash
-            .as_ref()
-            .map_or(0, |stash| stash.len() * size_of::<Option<ItemView>>())
-        + player
-            .courier_bag
-            .as_ref()
-            .map_or(0, |bag| bag.len() * size_of::<Option<ItemView>>())
-        + player.kit.as_ref().map_or(0, |kit| {
-            kit.abilities.len() * size_of::<AbilityView>()
-                + kit.items.len() * size_of::<Option<ItemView>>()
-        })
-}
-
-/// What a skipped tick's events are counted as: what they take decoded, not what they were on the wire.
-fn skipped_cost(skipped: &SkippedTick) -> usize {
-    SKIPPED_TICK_COST + skipped.events.iter().map(event_cost).sum::<usize>()
-}
-
-/// What one event takes: itself and the heap data of the few variants that own some (a death's gold
-/// awards and credited hero, a scan's radars; the rest are plain values).
-fn event_cost(event: &EventKind) -> usize {
-    use std::mem::size_of;
-    let heap = match event {
-        EventKind::Died {
-            awards,
-            credited_hero,
-            ..
-        } => {
-            awards.as_ref().map_or(0, |awards| {
-                size_of::<Vec<GoldAward>>() + awards.len() * size_of::<GoldAward>()
-            }) + credited_hero.as_ref().map_or(0, |_| size_of::<EntityId>())
-        }
-        EventKind::Scan { radars, .. } => radars.len() * size_of::<RadarView>(),
-        EventKind::NeutralCrafting(view) => {
-            size_of::<NeutralCraftingView>()
-                + view.artifacts.len() * size_of::<ItemId>()
-                + view.enchantments.len() * size_of::<NeutralEnchantmentView>()
-        }
-        _ => 0,
-    };
-    size_of::<EventKind>() + heap
-}
-
 #[cfg(test)]
 mod tests {
-    use bota_proto::ItemId;
+    use bota_proto::{EventKind, ItemId, RadarView};
 
     use super::*;
+    use crate::weight::event_cost;
 
     fn snapshot(tick: u32) -> ServerMsg {
         ServerMsg::Snapshot {

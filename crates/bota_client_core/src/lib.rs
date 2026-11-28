@@ -95,6 +95,11 @@ mod transport;
 pub mod ui;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 mod web;
+#[cfg_attr(
+    all(target_arch = "wasm32", not(feature = "transport")),
+    allow(dead_code)
+)]
+mod weight;
 #[cfg(any(
     all(not(target_arch = "wasm32"), feature = "websocket"),
     all(target_arch = "wasm32", feature = "web")
