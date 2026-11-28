@@ -108,7 +108,8 @@ impl World {
 
         let mut candidates = self.enemy_area_targets(caster, origin, radius, true);
         candidates.retain(|&unit| {
-            !self.is_debuff_immune(unit) && !self.stats.get(unit).is_some_and(|stats| stats.hides)
+            !self.blocks_instant_effect(unit, false)
+                && !self.stats.get(unit).is_some_and(|stats| stats.hides)
         });
         // Deterministic Fisher-Yates partial shuffle using world.rng.
         let count = candidates.len().min(max_units);

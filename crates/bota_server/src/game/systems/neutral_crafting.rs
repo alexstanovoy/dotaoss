@@ -119,15 +119,6 @@ impl World {
         })
     }
 
-    /// Capture removes the camp link and settles the award when this was its last member.
-    pub(super) fn capture_camp_member(&mut self, unit: Entity, captor: Entity) {
-        let Some(camp) = self.camp_home.remove(unit).and_then(|home| home.camp) else {
-            return;
-        };
-        let credit = self.camp_kill_credit(self.killer(captor));
-        self.award_cleared_camps(&[(camp, credit)]);
-    }
-
     /// Settles a transmuted neutral's bundle after its death effects. The ordinary
     /// death path already paid when the camp was cleared.
     pub(super) fn award_transmute_madstone(&mut self, caster: Entity, camp: Option<u8>) {
@@ -355,9 +346,24 @@ impl World {
                     bota_core::item_def(DORMANT_CURIO).map_or(30, |d| d.value_int("item_potency"));
                 self.neutral_items_rt.curio_boost.push((slot, bonus));
             }
+            self.invalidate_curio_carriers(slot);
             self.ensure_stats(hero);
         }
         self.ensure_neutral_offers();
+    }
+
+    fn invalidate_curio_carriers(&mut self, slot: SlotId) {
+        let mut carriers = self.take_entity_snapshot();
+        carriers.retain(|&unit| {
+            self.inventory
+                .get(unit)
+                .and_then(|bag| bag.neutral)
+                .is_some_and(|equipped| equipped.artifact.owner == slot)
+        });
+        for &carrier in &carriers {
+            self.inventory.mark_changed(carrier);
+        }
+        self.recycle_entity_snapshot(carriers);
     }
 
     /// Emits neutral crafting (own side + full spectator/replay) and equipped neutral slot

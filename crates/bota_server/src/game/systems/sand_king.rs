@@ -168,24 +168,20 @@ impl World {
                     amp,
                 ));
             }
-            let immune =
-                self.is_debuff_immune(e) || self.stats.get(e).is_some_and(|s| s.spell_immune);
-            if !immune {
-                self.apply_ability_stat_mod(
-                    e,
-                    ModifierKind::StatMod {
-                        effect: EffectId::BURROWSTRIKE_STUN,
-                        dispel: CoreDispel::Strong,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::STUNNED,
-                    },
-                    Some(caster),
-                    ab,
-                    Some(stun_ticks),
-                );
-                self.apply_caustic_finale(caster, e);
-            }
+            self.apply_ability_stat_mod(
+                e,
+                ModifierKind::StatMod {
+                    effect: EffectId::BURROWSTRIKE_STUN,
+                    dispel: CoreDispel::Strong,
+                    stackable: false,
+                    delta: StatDelta::ZERO,
+                    flags: ModFlags::STUNNED,
+                },
+                Some(caster),
+                ab,
+                Some(stun_ticks),
+            );
+            self.apply_caustic_finale(caster, e);
         }
     }
 
@@ -424,12 +420,7 @@ impl World {
         });
         let slow_pct = self.lv_int(caster, &data.strike_slow, idx).clamp(0, 100) as i16;
         let slow_ticks = self.lv_ticks(caster, &data.debuff_duration, idx);
-        if self.alive(v)
-            && !self.is_debuff_immune(v)
-            && !self.stats.get(v).is_some_and(|s| s.spell_immune)
-            && slow_pct > 0
-            && slow_ticks > 0
-        {
+        if self.alive(v) && slow_pct > 0 && slow_ticks > 0 {
             self.apply_ability_stat_mod(
                 v,
                 ModifierKind::StatMod {
@@ -463,8 +454,6 @@ impl World {
             || self.broken(atk)
             || !self.has_ability_or_innate(atk, AbilityId::CAUSTIC_FINALE)
             || !self.proc_target(atk, def)
-            || self.is_debuff_immune(def)
-            || self.stats.get(def).is_some_and(|s| s.spell_immune)
         {
             return;
         }
@@ -610,27 +599,23 @@ impl World {
                     amp_bp,
                 ));
             }
-            let immune =
-                self.is_debuff_immune(e) || self.stats.get(e).is_some_and(|s| s.spell_immune);
-            if !immune {
-                self.apply_ability_stat_mod(
-                    e,
-                    ModifierKind::StatMod {
-                        effect: EffectId::EPICENTER_SLOW,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta {
-                            move_speed_pct: slow_ms,
-                            attack_speed: slow_as,
-                            ..StatDelta::ZERO
-                        },
-                        flags: ModFlags::NONE,
+            self.apply_ability_stat_mod(
+                e,
+                ModifierKind::StatMod {
+                    effect: EffectId::EPICENTER_SLOW,
+                    dispel: CoreDispel::Basic,
+                    stackable: false,
+                    delta: StatDelta {
+                        move_speed_pct: slow_ms,
+                        attack_speed: slow_as,
+                        ..StatDelta::ZERO
                     },
-                    Some(caster),
-                    AbilityId::EPICENTER,
-                    Some(slow_ticks),
-                );
-            }
+                    flags: ModFlags::NONE,
+                },
+                Some(caster),
+                AbilityId::EPICENTER,
+                Some(slow_ticks),
+            );
         }
     }
 
@@ -705,10 +690,7 @@ impl World {
                     st.damage_amp_bp,
                 ));
             }
-            if (st.slow_pct > 0 || st.blind_pct > 0)
-                && !self.is_debuff_immune(e)
-                && !self.stats.get(e).is_some_and(|s| s.spell_immune)
-            {
+            if st.slow_pct > 0 || st.blind_pct > 0 {
                 self.apply_ability_stat_mod(
                     e,
                     ModifierKind::StatMod {

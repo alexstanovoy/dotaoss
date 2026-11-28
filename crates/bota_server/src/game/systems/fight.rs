@@ -121,7 +121,6 @@ impl World {
     /// Tells each side of the blows on what it sees, and on its own; who
     /// dealt one only to a side that sees the dealer.
     pub fn tell_of(&mut self, felt: &[Landed], events: &mut Vec<Event>) {
-        self.apply_dominate_damage_cooldown(felt);
         for blow in felt {
             // Loot has attack health internally, but is not a unit on the wire.
             if self.loot.get(blow.target).is_some() {
@@ -688,6 +687,7 @@ impl World {
                         bag.receive(ItemStack::free_scroll(self.seats[index].slot, self.tick));
                     }
                 }
+                self.clear_bear_sale_marks(entity);
                 let owner_slot = self.seats[index].slot;
                 for stack in self.seats[index].stash.slots.iter_mut().flatten() {
                     if stack.owner == owner_slot {
@@ -837,10 +837,11 @@ impl World {
             self.refresh_glyph_for(fallen.root);
             self.bury_entity(&fallen, killer, told, &mut events);
         }
-        self.events.extend(events);
         for body in prepared.retired {
             self.despawn(body);
         }
+        self.finish_falls([false; 2], [false; 2], false, &mut events);
+        self.events.extend(events);
     }
 
     /// Settles a body whose time ran out ([`DeathCause::Expired`]): no bounty, no kill credit

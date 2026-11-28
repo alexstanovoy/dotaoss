@@ -1289,12 +1289,12 @@ fn dirty_stats_match_a_full_recompute_for_illusions_neutrals_and_tormentor() {
 }
 
 #[test]
-fn cross_owner_spectre_illusion_refreshes_from_its_template_in_phase() {
+fn cross_owner_spectre_illusion_ignores_template_talents_in_phase() {
     assert_cross_owner_spectre_illusion_tracks_template(World::ensure_stats);
 }
 
 #[test]
-fn cross_owner_spectre_illusion_refreshes_from_its_template_at_flush() {
+fn cross_owner_spectre_illusion_ignores_template_talents_at_flush() {
     assert_cross_owner_spectre_illusion_tracks_template(|world, _| world.flush_dirty_stats());
 }
 
@@ -1336,10 +1336,9 @@ fn assert_cross_owner_spectre_illusion_tracks_template(
         Some("special_bonus_unique_spectre_4")
     );
     assert!(world.learn_talent(spectre, talent));
-    // Settling the template consumes its local dirty inputs before the illusion reads them.
     world.ensure_stats(spectre);
     settle(world, illusion);
-    assert_eq!(amps(world), before.map(|amp| amp + 1_200));
+    assert_eq!(amps(world), before);
     world.assert_dirty_complete();
 
     world.flush_dirty_stats();

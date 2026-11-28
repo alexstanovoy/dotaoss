@@ -135,9 +135,6 @@ impl World {
         let armor_tenths = (self.lv(caster, &data.armor_change, 0).0 / 100) as i16;
         let dur_ticks = self.lv_ticks(caster, &data.duration, 0);
         let ally = self.team.get(caster) == self.team.get(target);
-        if !ally && self.is_debuff_immune(target) {
-            return;
-        }
         let signed_armor = if ally { armor_tenths } else { -armor_tenths };
         self.add_modifier_stacks(
             target,
@@ -258,7 +255,7 @@ impl World {
             return;
         }
         self.apply_dazzle_weave(caster, victim);
-        if self.is_in_nothl_projection(caster) && !self.is_debuff_immune(victim) {
+        if self.is_in_nothl_projection(caster) {
             let np_lvl = self
                 .carried_level(caster, AbilityId::NOTHL_PROJECTION)
                 .max(1);
@@ -927,17 +924,22 @@ impl World {
             if !self.alive(entity) {
                 continue;
             }
-            self.tick_shallow_grave_unit(entity);
+            self.refresh_shallow_grave_amp(entity);
         }
         self.recycle_entity_snapshot(entities);
         self.tick_nothl_projections();
     }
 
-    fn tick_shallow_grave_unit(&mut self, unit: Entity) {
-        let Some(caster) = self.modifiers.get(unit).and_then(|m| {
-            m.active()
-                .find(|h| h.kind.effect_id() == EffectId::SHALLOW_GRAVE)
-                .and_then(|h| h.source)
+    pub(crate) fn refresh_shallow_grave_amp(&mut self, unit: Entity) {
+        let Some((caster, old_amp)) = self.modifiers.get(unit).and_then(|m| {
+            m.active().find_map(|held| match held.kind {
+                ModifierKind::StatMod {
+                    effect: EffectId::SHALLOW_GRAVE,
+                    delta,
+                    ..
+                } => Some((held.source?, delta.heal_amp_pct)),
+                _ => None,
+            })
         }) else {
             return;
         };
@@ -948,7 +950,8 @@ impl World {
             self.lv_int(caster, &DAZZLE_SHALLOW_GRAVE_V.heal_amplify, idx)
         };
         let new_amp = (self.missing_hp_tens(unit) * heal_amp_per_10) as i16;
-        if let Some(mods) = self.modifiers.get_mut(unit)
+        if old_amp != new_amp
+            && let Some(mods) = self.modifiers.get_mut(unit)
             && let Some(h) = mods
                 .0
                 .iter_mut()
@@ -956,6 +959,7 @@ impl World {
             && let ModifierKind::StatMod { ref mut delta, .. } = h.kind
         {
             delta.heal_amp_pct = new_amp;
+            self.ensure_stats(unit);
         }
     }
 

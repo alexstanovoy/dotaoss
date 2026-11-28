@@ -171,10 +171,7 @@ impl World {
                 damage_amp_bp,
             ));
         }
-        if stun_ticks > 0
-            && !self.is_debuff_immune(target)
-            && !self.stats.get(target).is_some_and(|s| s.spell_immune)
-        {
+        if stun_ticks > 0 {
             let stun = Mk::Control {
                 control: Control::Stun,
                 effect: Ef::STUNNED,
@@ -224,9 +221,7 @@ impl World {
         };
         let on = uc.target;
         let pierces_bkb = self.lv_int(caster, &RIFT_V.pierces_immunity, lvl) > 0;
-        let blocked_by_bkb = !pierces_bkb
-            && (self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune));
-        if blocked_by_bkb {
+        if self.blocks_instant_effect(on, pierces_bkb) {
             return false;
         }
         let pull = units(self.lv_int(caster, &RIFT_V.pull_distance, lvl));

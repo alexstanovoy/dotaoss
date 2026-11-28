@@ -526,6 +526,7 @@ fn persuasion_on_chen_himself_recalls_the_converts_on_a_three_second_cooldown() 
         !cast(&mut f, HOLY_PERSUASION, Target::Unit(wire_id(ally))),
         "only Chen himself"
     );
+    super::support::put_on(&mut f.world, f.foe, bota_core::ModifierKind::Disarmed, 200);
     f.world.transform.get_mut(kobold).unwrap().pos = f.mid + Vec2::from_ints(2500, 0);
     let me = Target::Unit(wire_id(f.hero));
     assert!(
@@ -640,6 +641,7 @@ fn chen_dominated_creep_gets_zealot_anoint_recall_and_hand_of_god() {
     assert!(cast(&mut f, HAND_OF_GOD, Target::None));
     assert!(f.hp(creep) > Fixed::from_int(10), "Hand of God");
 
+    super::support::put_on(&mut f.world, f.foe, bota_core::ModifierKind::Disarmed, 200);
     f.world.transform.get_mut(creep).unwrap().pos = f.mid + Vec2::from_ints(2500, 0);
     f.world.mana.get_mut(f.hero).unwrap().mana = Fixed::from_int(1000);
     f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(HOLY_PERSUASION)].cooldown = 0;

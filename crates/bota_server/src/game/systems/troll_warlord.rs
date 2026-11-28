@@ -329,7 +329,7 @@ impl World {
     }
 
     fn land_whirling_axe(&mut self, cast: &WhirlingAxes, enemy: Entity) {
-        if cast.dispel_enemy && (cast.debuff.pierces_immunity || !self.is_debuff_immune(enemy)) {
+        if cast.dispel_enemy && !self.blocks_instant_effect(enemy, cast.debuff.pierces_immunity) {
             self.dispel_enemy(enemy);
         }
         let hit = Hit::spell(

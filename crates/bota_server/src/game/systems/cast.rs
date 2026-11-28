@@ -150,10 +150,7 @@ impl World {
     ) -> bool {
         if self.drafted_kits.enabled
             && ability.id == AbilityId::POOF
-            && let Target::Unit(id) = target
-            && self
-                .of_wire(id)
-                .is_none_or(|unit| !self.ad_poof_target(entity, unit))
+            && self.poof_destination(entity, target).is_none()
         {
             return false;
         }
@@ -178,9 +175,9 @@ impl World {
         target: Target,
     ) -> bool {
         def.refuses_debuff_immune
-            && self.unit_aimed_at(target).is_some_and(|on| {
-                self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune)
-            })
+            && self
+                .unit_aimed_at(target)
+                .is_some_and(|on| self.blocks_instant_effect(on, false))
     }
 
     pub(crate) fn pending_refuses_immune_target(
@@ -240,11 +237,7 @@ impl World {
         let adjust = if blocked {
             self.spend_blocked_cast(entity, ability)
         } else {
-            let previous = self.item_wave_c.reflecting;
-            self.item_wave_c.reflecting |= redirected;
-            let result = self.apply_ability_cast(entity, ability.id, ability.level, target);
-            self.item_wave_c.reflecting = previous;
-            result
+            self.apply_redirectable_cast(entity, ability, target, redirected)
         };
         let Some(cooldown_adjust) = adjust else {
             return CastOutcome::Refused;
@@ -260,14 +253,9 @@ impl World {
             self.record_oblivion_cast(entity, ability.id);
         }
         self.pay_for_ability(entity, at, ability.id, cost, cooldown, target);
-        if !bota_core::ability_data(def.key)
-            .is_some_and(|data| data.behavior.has(bota_core::Behavior::IGNORE_INVISIBLE))
-            && ability.id != AbilityId::SILENT_AS_THE_GRAVE
-            && !self.ability_is_toggle(entity, ability.id)
-        {
-            self.break_silent_as_the_grave(entity);
-        }
+        self.on_visible_cast(entity, ability.id, def);
         if !blocked {
+            self.brew_up_on_cast(entity);
             self.finish_phoenix_slot_cast(entity, ability.id);
             self.finish_pangolier_slot_cast(entity, ability.id);
             match ability.id {
@@ -305,6 +293,36 @@ impl World {
             self.encore_repeat(entity, ability.id, target);
             CastOutcome::Applied
         }
+    }
+
+    fn on_visible_cast(&mut self, entity: Entity, ability: AbilityId, def: &bota_core::AbilityDef) {
+        if !bota_core::ability_data(def.key)
+            .is_some_and(|data| data.behavior.has(bota_core::Behavior::IGNORE_INVISIBLE))
+            && ability != AbilityId::SILENT_AS_THE_GRAVE
+            && !self.ability_is_toggle(entity, ability)
+        {
+            self.break_silent_as_the_grave(entity);
+        }
+    }
+
+    fn apply_redirectable_cast(
+        &mut self,
+        entity: Entity,
+        ability: crate::game::AbilityState,
+        target: Target,
+        redirected: bool,
+    ) -> Option<crate::game::CooldownAdjust> {
+        if !redirected || self.item_wave_c.reflecting {
+            return self.apply_ability_cast(entity, ability.id, ability.level, target);
+        }
+        // Handlers validate their specific targets before spending a charge.
+        // Keep the redirect's targeting rules active during that validation.
+        self.planar_redirect = Some((entity, ability.id));
+        self.item_wave_c.reflecting = true;
+        let result = self.apply_ability_cast(entity, ability.id, ability.level, target);
+        self.item_wave_c.reflecting = false;
+        self.planar_redirect = None;
+        result
     }
 
     fn spend_blocked_cast(

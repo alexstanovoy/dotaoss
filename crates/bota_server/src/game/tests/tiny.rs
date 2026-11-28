@@ -167,8 +167,8 @@ fn tiny_avalanche_deals_multi_wave_damage_stuns_and_respects_742_bkb() {
     );
     f.step(10);
     assert!(
-        !f.has_effect(f.foe, EffectId::TINY_AVALANCHE_STUN),
-        "BKB must prevent Avalanche stun"
+        f.has_effect(f.foe, EffectId::TINY_AVALANCHE_STUN),
+        "the debuff attaches while immunity is active"
     );
     f.step(50);
     assert!(

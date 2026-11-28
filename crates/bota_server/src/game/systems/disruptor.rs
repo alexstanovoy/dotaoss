@@ -302,7 +302,7 @@ impl World {
                     damage_amp_bp,
                 );
             }
-            if self.alive(victim) && !self.is_debuff_immune(victim) && slow_pct > 0 {
+            if self.alive(victim) && slow_pct > 0 {
                 self.apply_ability_stat_mod(
                     victim,
                     Mk::StatMod {
@@ -556,7 +556,7 @@ impl World {
                 kept.push(g);
                 continue;
             }
-            if self.is_debuff_immune(g.target)
+            if self.blocks_instant_effect(g.target, false)
                 || self
                     .stats
                     .get(g.target)
@@ -650,11 +650,7 @@ impl World {
     }
 
     fn ignores_kinetic_barrier(&self, unit: Entity) -> bool {
-        self.is_debuff_immune(unit)
-            || self
-                .stats
-                .get(unit)
-                .is_some_and(|s| s.spell_immune || s.flies)
+        self.blocks_instant_effect(unit, false) || self.stats.get(unit).is_some_and(|s| s.flies)
     }
 
     fn enforce_kinetic_field(&mut self, field: &mut KineticField, starts: &[(Entity, Vec2)]) {
@@ -864,21 +860,19 @@ impl World {
                         storm.damage_amp_bp,
                     );
                 }
-                if !self.is_debuff_immune(victim) {
-                    self.apply_ability_mod(
-                        victim,
-                        Mk::StatMod {
-                            effect: Ef::STATIC_STORM,
-                            dispel: CoreDispel::No,
-                            stackable: false,
-                            delta: StatDelta::ZERO,
-                            flags,
-                        },
-                        Some(storm.owner),
-                        Ab::STATIC_STORM,
-                        Some(2),
-                    );
-                }
+                self.apply_ability_mod(
+                    victim,
+                    Mk::StatMod {
+                        effect: Ef::STATIC_STORM,
+                        dispel: CoreDispel::No,
+                        stackable: false,
+                        delta: StatDelta::ZERO,
+                        flags,
+                    },
+                    Some(storm.owner),
+                    Ab::STATIC_STORM,
+                    Some(2),
+                );
             }
             storm.remaining_ticks -= 1;
             if storm.remaining_ticks > 0 {
@@ -988,7 +982,7 @@ impl World {
         origin: Vec2,
         shard_touch: bool,
     ) {
-        if !self.alive(victim) || self.is_debuff_immune(victim) {
+        if !self.alive(victim) || self.blocks_instant_effect(victim, false) {
             return;
         }
         let repulsion = &DISRUPTOR_ELECTROMAGNETIC_REPULSION_V;

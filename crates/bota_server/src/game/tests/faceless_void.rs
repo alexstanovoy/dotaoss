@@ -288,7 +288,8 @@ fn time_lock_prng_bash_pierces_bkb_delayed_attack_and_break() {
     let proc_tick = f.world.tick;
     let attacker = f.world.stats.get(f.hero).unwrap();
     let target = f.world.stats.get(f.foe).unwrap();
-    let magic = bota_core::mitigate(65, Dk::Magical, target.armor, target.magic_resist_bp);
+    let ordinary_resistance = target.magic_resist_without_immunity_bp.unwrap();
+    let magic = bota_core::mitigate(65, Dk::Magical, target.armor, ordinary_resistance);
     let physical = bota_core::mitigate(
         attacker.damage,
         Dk::Physical,

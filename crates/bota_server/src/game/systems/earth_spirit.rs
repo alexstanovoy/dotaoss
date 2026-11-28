@@ -510,9 +510,7 @@ impl World {
                 p.amp,
             );
             hit.push(unit.entity);
-            if self.is_debuff_immune(unit.entity)
-                || self.stats.get(unit.entity).is_some_and(|s| s.spell_immune)
-            {
+            if self.blocks_instant_effect(unit.entity, false) {
                 return;
             }
         }

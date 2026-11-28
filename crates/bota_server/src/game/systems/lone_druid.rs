@@ -29,27 +29,44 @@ use bota_proto::{
 use crate::game::{
     AbilityBook, AbilityState, BAG_SLOTS, BearHurt, BearSlot, EntangleCounter, Entity,
     HeroBodyRole, Inventory, InventoryRole, Landed, Level, MAX_BEAR_SLOTS, MAX_ENTANGLE_COUNTERS,
-    MAX_TRUE_FORMS, RemovalReason, StatBonus, StatOverlay, Stats, TrueFormRun, World, in_batch,
+    MAX_TRUE_FORMS, RemovalReason, StatBonus, Stats, TrueFormRun, World,
 };
 
 /// True Form on derived [`Stats`]: whoever is in it fights at the bear's melee range, losing
 /// the projectile and cut to [`TRUE_FORM_ATTACK_RANGE`]. The unit definition itself is never
 /// replaced, so a drafted caster keeps his own.
-pub(crate) fn true_form_melee_stats(now: &mut Stats) {
-    now.projectile_speed = None;
-    now.attack_range = now.attack_range.min(rules::units(TRUE_FORM_ATTACK_RANGE));
+pub(crate) fn true_form_melee_stats(now: &mut Stats, modifiers: Option<&crate::game::Modifiers>) {
+    if modifiers.is_some_and(|mods| {
+        mods.active().any(|held| {
+            held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM && held.cached_radius == Some(1)
+        })
+    }) {
+        now.projectile_speed = None;
+        now.attack_range = now.attack_range.min(rules::units(TRUE_FORM_ATTACK_RANGE));
+    }
 }
 
 impl World {
-    /// True Form's [`StatOverlay`]s for the units of `only` (sorted; every unit when `None`).
-    pub(crate) fn gather_true_forms(
-        &self,
-        only: Option<&[Entity]>,
-        overlays: &mut Vec<(Entity, StatOverlay)>,
-    ) {
-        let forms = self.lone_druid.forms.iter();
-        for run in forms.filter(|run| run.changed && in_batch(only, run.druid)) {
-            overlays.push((run.druid, StatOverlay::TrueForm));
+    pub(super) fn clear_bear_sale_marks(&mut self, druid: Entity) {
+        let Some(slot) = self
+            .lone_druid
+            .bears
+            .iter_mut()
+            .find(|slot| slot.druid == druid)
+        else {
+            return;
+        };
+        let mark = |bag: &mut Inventory| {
+            for stack in bag.every_stack_mut() {
+                stack.for_sale = false;
+                stack.disassemble_until = 0;
+            }
+        };
+        if let Some(bag) = &mut slot.bag {
+            mark(bag);
+        }
+        if let Some(bag) = slot.bear.and_then(|bear| self.inventory.get_mut(bear)) {
+            mark(bag);
         }
     }
 }
@@ -751,13 +768,13 @@ impl World {
             changed: false,
             added_hp: 0,
         });
-        self.wear_true_form(caster, StatDelta::ZERO, ends_at - self.tick);
+        self.wear_true_form(caster, StatDelta::ZERO, ends_at - self.tick, false);
         true
     }
 
     /// The True Form modifier is worn from the cast, so whatever clears the druid's
     /// modifiers ends the run with them.
-    fn wear_true_form(&mut self, druid: Entity, delta: StatDelta, ticks: u32) {
+    fn wear_true_form(&mut self, druid: Entity, delta: StatDelta, ticks: u32, transformed: bool) {
         self.remove_modifiers_where(druid, RemovalReason::Replaced, |held| {
             held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM
         });
@@ -768,12 +785,17 @@ impl World {
             flags: ModFlags::NONE,
             stackable: false,
         };
-        self.apply_ability_mod(
+        self.put_modifier(
             druid,
-            kind,
-            Some(druid),
-            AbilityId::LONE_DRUID_TRUE_FORM,
-            Some(ticks.max(1)),
+            crate::game::Modifier {
+                cached_radius: transformed.then_some(1),
+                ..crate::game::Modifier::new(
+                    kind,
+                    Some(druid),
+                    Some(Inflictor::Ability(AbilityId::LONE_DRUID_TRUE_FORM)),
+                    Some(ticks.max(1)),
+                )
+            },
         );
     }
 
@@ -790,7 +812,12 @@ impl World {
             damage: i16::try_from(damage).unwrap_or(0),
             ..StatDelta::ZERO
         };
-        self.wear_true_form(druid, delta, run.ends_at.saturating_sub(self.tick).max(1));
+        self.wear_true_form(
+            druid,
+            delta,
+            run.ends_at.saturating_sub(self.tick).max(1),
+            true,
+        );
         let bonus = self
             .stat_bonus
             .get_or_insert_with(druid, StatBonus::default);

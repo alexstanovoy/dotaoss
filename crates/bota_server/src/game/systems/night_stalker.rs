@@ -53,9 +53,6 @@ impl World {
             amp,
         );
 
-        if self.is_debuff_immune(victim) || self.stats.get(victim).is_some_and(|s| s.spell_immune) {
-            return;
-        }
         let slow_ms = self.lv_int(caster, &NIGHT_STALKER_VOID_V.movespeed_slow, level);
         let slow_as = self.lv_int(caster, &NIGHT_STALKER_VOID_V.attackspeed_slow, level);
         let duration = if night {

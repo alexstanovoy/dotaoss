@@ -347,6 +347,10 @@ pub enum HitEffect {
     None,
     /// The hit amount is expressed in raw fixed-point health.
     FractionalDamage,
+    /// A previously mitigated False Promise ledger payout.
+    PromiseSettlement,
+    /// The partner's share of one paid Fling hit.
+    FlingShare,
     /// Unscaled attack damage against a structure, rounded after mitigation.
     CreepBuildingAttack {
         class_pct: i32,
@@ -539,6 +543,8 @@ impl StateHash for HitEffect {
         match self {
             HitEffect::None => fnv.u8(0),
             HitEffect::FractionalDamage => fnv.u8(0x34),
+            HitEffect::PromiseSettlement => fnv.u8(0xB2),
+            HitEffect::FlingShare => fnv.u8(0xB3),
             HitEffect::CreepBuildingAttack { class_pct } => {
                 fnv.u8(0xF0);
                 class_pct.state_hash(fnv);

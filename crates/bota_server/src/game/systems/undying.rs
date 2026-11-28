@@ -53,7 +53,10 @@ impl World {
         let mut total_stolen: u16 = 0;
         let inf = Some(Inflictor::Ability(Ab::DECAY));
         for &v in &enemies {
-            if self.is_non_illusion_hero(v) && !self.is_debuff_immune(v) && str_steal > 0 {
+            if self.is_non_illusion_hero(v)
+                && !self.blocks_instant_effect(v, false)
+                && str_steal > 0
+            {
                 self.add_modifier_stacks(
                     v,
                     Some(u),
@@ -590,23 +593,21 @@ impl World {
     fn apply_flesh_golem_attack(&mut self, by: Entity, on: Entity) {
         let lvl = usize::from(self.carried_level(by, Ab::FLESH_GOLEM).max(1) - 1).min(2);
         let d = &UNDYING_FLESH_GOLEM_V;
-        if !self.is_debuff_immune(on) {
-            let slow = self.lv_int(by, &d.slow, lvl).abs();
-            let amp = self.lv_int(by, &d.damage_amp, lvl);
-            let dur = self.lv_ticks(by, &d.slow_duration, lvl);
-            let plague = Mk::StatMod {
-                effect: Ef::FLESH_GOLEM_PLAGUE,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
-                    move_speed_pct: -(slow as i16),
-                    incoming_damage_pct: amp as i16,
-                    ..StatDelta::ZERO
-                },
-                flags: ModFlags::NONE,
-            };
-            self.apply_ability_stat_mod(on, plague, Some(by), Ab::FLESH_GOLEM, Some(dur));
-        }
+        let slow = self.lv_int(by, &d.slow, lvl).abs();
+        let amp = self.lv_int(by, &d.damage_amp, lvl);
+        let dur = self.lv_ticks(by, &d.slow_duration, lvl);
+        let plague = Mk::StatMod {
+            effect: Ef::FLESH_GOLEM_PLAGUE,
+            dispel: CoreDispel::Basic,
+            stackable: false,
+            delta: StatDelta {
+                move_speed_pct: -(slow as i16),
+                incoming_damage_pct: amp as i16,
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+        };
+        self.apply_ability_stat_mod(on, plague, Some(by), Ab::FLESH_GOLEM, Some(dur));
         if self.lv_int(by, &d.spawn_zombie_on_attack, lvl) > 0 {
             let z_dur = self.lv_ticks(by, &d.zombie_duration, lvl).max(30);
             self.spawn_zombie_for_target(by, on, z_dur, 1);

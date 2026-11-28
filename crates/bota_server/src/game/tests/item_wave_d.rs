@@ -753,7 +753,7 @@ fn spirit_vessel_gains_charges_on_its_bearers_death() {
 }
 
 #[test]
-fn soul_release_leaves_linkens_sphere_ready() {
+fn soul_release_spends_linkens_without_attaching_the_debuff() {
     for (item, effect) in [
         (ItemId::URN_OF_SHADOWS, EffectId::URN_DAMAGE),
         (ItemId::SPIRIT_VESSEL, EffectId::SPIRIT_VESSEL_DAMAGE),
@@ -762,8 +762,8 @@ fn soul_release_leaves_linkens_sphere_ready() {
         give_item(&mut world, user, 0, item, 2);
         give_item(&mut world, enemy, 0, ItemId::LINKENS_SPHERE, 0);
         assert!(world.use_item(user, 0, Target::Unit(wire_id(enemy)), &mut Vec::new()));
-        assert!(has_effect(&world, enemy, effect));
-        assert_eq!(slot_of(&world, enemy, 0).unwrap().cooldown, 0);
+        assert!(!has_effect(&world, enemy, effect));
+        assert!(slot_of(&world, enemy, 0).unwrap().cooldown > 0);
         assert_eq!(charges_at(&world, user, 0), 1);
     }
 }

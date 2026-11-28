@@ -541,7 +541,12 @@ impl World {
 
     fn owns_chronosphere_unit(&self, dome: ChronosphereDome, unit: Entity) -> bool {
         unit == dome.caster
-            || (dome.owner_slot.is_some() && self.owner.get(unit) == dome.owner_slot.as_ref())
+            || (dome.owner_slot.is_some()
+                && self.owner.get(unit) == dome.owner_slot.as_ref()
+                && !matches!(
+                    self.kind.get(unit),
+                    Some(UnitKind::Courier | UnitKind::Ward)
+                ))
     }
 
     pub(crate) fn time_dilation_paused(&self, unit: Entity) -> bool {

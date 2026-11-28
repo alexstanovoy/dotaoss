@@ -94,88 +94,11 @@ impl DeathProphetState {
         let Self {
             spirits,
             silence_orbs,
-            charges,
             siphons,
             exorcisms,
+            ..
         } = self;
-        spirits.is_empty()
-            && silence_orbs.is_empty()
-            && charges.is_empty()
-            && siphons.is_empty()
-            && exorcisms.is_empty()
-    }
-
-    /// Syncs max charges and ticks recharge for `(owner, ability)`.
-    /// Returns `true` when the ability recovers from 0 charges to 1 (unblocking cast cooldown).
-    pub fn tick_charge(
-        &mut self,
-        owner: Entity,
-        ability: AbilityId,
-        max_charges: u8,
-        restore: u32,
-    ) -> bool {
-        let Some(slot) = self
-            .charges
-            .iter_mut()
-            .find(|s| s.owner == owner && s.ability == ability)
-        else {
-            self.charges.push(AbilityChargeSlot {
-                owner,
-                ability,
-                charges: max_charges,
-                max_charges,
-                recharge_left: 0,
-            });
-            return false;
-        };
-        if max_charges > slot.max_charges {
-            let was_zero = slot.charges == 0;
-            slot.charges = slot
-                .charges
-                .saturating_add(max_charges - slot.max_charges)
-                .min(max_charges);
-            slot.max_charges = max_charges;
-            if slot.charges >= slot.max_charges {
-                slot.recharge_left = 0;
-            }
-            if was_zero && slot.charges > 0 {
-                return true;
-            }
-        }
-        if slot.charges < slot.max_charges {
-            slot.recharge_left = if slot.recharge_left == 0 {
-                restore
-            } else {
-                slot.recharge_left - 1
-            };
-            if slot.recharge_left == 0 {
-                let was_zero = slot.charges == 0;
-                slot.charges += 1;
-                if slot.charges < slot.max_charges {
-                    slot.recharge_left = restore;
-                }
-                return was_zero;
-            }
-        }
-        false
-    }
-
-    /// Refills all tracked ability charge slots owned by `owner` (used by `-refresh` / Refresher).
-    pub fn refresh_charges(&mut self, owner: Entity) {
-        self.refresh_matching_charges(owner, |_| true);
-    }
-
-    pub(crate) fn refresh_matching_charges(
-        &mut self,
-        owner: Entity,
-        allowed: impl Fn(AbilityId) -> bool,
-    ) {
-        for slot in &mut self.charges {
-            if slot.owner == owner && allowed(slot.ability) {
-                slot.charges = slot.max_charges;
-                slot.recharge_left = 0;
-            }
-        }
+        spirits.is_empty() && silence_orbs.is_empty() && siphons.is_empty() && exorcisms.is_empty()
     }
 
     /// Cleans up Exorcism, spirits, and Spirit Siphon links involving `fallen` on death.
@@ -198,50 +121,6 @@ impl DeathProphetState {
         (victims, casters)
     }
 
-    /// Spends one charge for `(owner, ability)`; returns `(charges_left, recharge_left)`.
-    pub fn spend_charge(
-        &mut self,
-        owner: Entity,
-        ability: AbilityId,
-        max_charges: u8,
-        restore: u32,
-    ) -> Option<(u8, u32)> {
-        let idx = match self
-            .charges
-            .iter()
-            .position(|s| s.owner == owner && s.ability == ability)
-        {
-            Some(i) => i,
-            None => {
-                self.charges.push(AbilityChargeSlot {
-                    owner,
-                    ability,
-                    charges: max_charges,
-                    max_charges,
-                    recharge_left: 0,
-                });
-                self.charges.len() - 1
-            }
-        };
-        let slot = &mut self.charges[idx];
-        if max_charges > slot.max_charges {
-            slot.charges = slot
-                .charges
-                .saturating_add(max_charges - slot.max_charges)
-                .min(max_charges);
-            slot.max_charges = max_charges;
-        }
-        if slot.charges == 0 {
-            return None;
-        }
-        slot.charges -= 1;
-        if slot.recharge_left == 0 && slot.charges < slot.max_charges {
-            slot.recharge_left = restore;
-        }
-        Some((slot.charges, slot.recharge_left))
-    }
-
-    /// Advances all Silence orbs by `step` and returns those that reached their target point.
     pub fn advance_silence_orbs(&mut self, step: bota_proto::Fixed) -> Vec<SilenceOrb> {
         if self.silence_orbs.is_empty() {
             return Vec::new();

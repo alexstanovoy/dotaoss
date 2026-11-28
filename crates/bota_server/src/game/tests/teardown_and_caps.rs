@@ -1148,3 +1148,20 @@ fn timed_summon_cap_never_evicts_opposing_team_summon() {
         "spawning enemy summons at global cap must never evict Radiant's summon"
     );
 }
+
+#[test]
+fn spell_loss_and_despawn_remove_only_the_owned_smoke_clouds() {
+    use crate::game::TeardownReason;
+    let mut fx = HeroTestFixture::new(HeroId::RIKI, 350);
+    let aim = Target::Pos(fx.mid);
+    assert!(fx.world.cast_smoke_screen(fx.hero, 0, aim));
+    assert!(fx.world.cast_smoke_screen(fx.foe, 0, aim));
+    fx.world
+        .teardown_unit_combat_state(fx.hero, TeardownReason::SpellLost(AbilityId::PHASE_SHIFT));
+    assert_eq!(fx.world.owned_effects.records.smoke_clouds.len(), 2);
+    fx.world
+        .teardown_unit_combat_state(fx.hero, TeardownReason::SpellLost(AbilityId::SMOKE_SCREEN));
+    assert_eq!(fx.world.owned_effects.records.smoke_clouds.len(), 1);
+    assert!(fx.world.despawn(fx.foe));
+    assert!(fx.world.owned_effects.records.smoke_clouds.is_empty());
+}

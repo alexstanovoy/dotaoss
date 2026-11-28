@@ -159,44 +159,40 @@ impl World {
         let attack_slow = self
             .lv_int(caster, &SLITHEREEN_CRUSH_V.crush_attack_slow_tooltip, lvl)
             .clamp(-500, 0) as i16;
-        let immune =
-            self.is_debuff_immune(enemy) || self.stats.get(enemy).is_some_and(|s| s.spell_immune);
-        if !immune {
-            if stun_ticks > 0 {
-                let stun = Mk::Control {
-                    control: Control::Stun,
-                    effect: Ef::STUNNED,
-                };
-                self.apply_ability_mod(
-                    enemy,
-                    stun,
-                    Some(caster),
-                    Ab::SLITHEREEN_CRUSH,
-                    Some(stun_ticks),
-                );
-            }
-            if total_slow_ticks > 0 {
-                let slow = Mk::StatMod {
-                    effect: Ef::SLITHEREEN_CRUSH_SLOW,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
-                        move_speed_pct: move_slow,
-                        attack_speed: attack_slow,
-                        ..StatDelta::ZERO
-                    },
-                    flags: ModFlags::NONE,
-                };
-                self.apply_ability_mod(
-                    enemy,
-                    slow,
-                    Some(caster),
-                    Ab::SLITHEREEN_CRUSH,
-                    Some(total_slow_ticks),
-                );
-            }
-            self.ensure_stats(enemy);
+        if stun_ticks > 0 {
+            let stun = Mk::Control {
+                control: Control::Stun,
+                effect: Ef::STUNNED,
+            };
+            self.apply_ability_mod(
+                enemy,
+                stun,
+                Some(caster),
+                Ab::SLITHEREEN_CRUSH,
+                Some(stun_ticks),
+            );
         }
+        if total_slow_ticks > 0 {
+            let slow = Mk::StatMod {
+                effect: Ef::SLITHEREEN_CRUSH_SLOW,
+                dispel: CoreDispel::Basic,
+                stackable: false,
+                delta: StatDelta {
+                    move_speed_pct: move_slow,
+                    attack_speed: attack_slow,
+                    ..StatDelta::ZERO
+                },
+                flags: ModFlags::NONE,
+            };
+            self.apply_ability_mod(
+                enemy,
+                slow,
+                Some(caster),
+                Ab::SLITHEREEN_CRUSH,
+                Some(total_slow_ticks),
+            );
+        }
+        self.ensure_stats(enemy);
     }
 
     /// R — Corrosive Haze (`slardar_amplify_damage`): pierces BKB, Linken's/Lotus blockable,

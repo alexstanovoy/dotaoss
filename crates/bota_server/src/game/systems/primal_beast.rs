@@ -344,24 +344,22 @@ impl World {
         if let Some(pos) = self.pos(caster) {
             let victims = self.enemy_area_targets(caster, pos, radius, true);
             for victim in victims {
-                if !self.is_debuff_immune(victim) {
-                    self.apply_ability_stat_mod(
-                        victim,
-                        Mk::StatMod {
-                            effect: Ef::UPROAR_SLOW,
-                            dispel: CoreDispel::Basic,
-                            stackable: false,
-                            delta: StatDelta {
-                                move_speed_pct: -total_slow,
-                                ..StatDelta::ZERO
-                            },
-                            flags: ModFlags::NONE,
+                self.apply_ability_stat_mod(
+                    victim,
+                    Mk::StatMod {
+                        effect: Ef::UPROAR_SLOW,
+                        dispel: CoreDispel::Basic,
+                        stackable: false,
+                        delta: StatDelta {
+                            move_speed_pct: -total_slow,
+                            ..StatDelta::ZERO
                         },
-                        Some(caster),
-                        Ab::UPROAR,
-                        Some(slow_ticks),
-                    );
-                }
+                        flags: ModFlags::NONE,
+                    },
+                    Some(caster),
+                    Ab::UPROAR,
+                    Some(slow_ticks),
+                );
             }
         }
     }
@@ -704,7 +702,7 @@ impl World {
         let enemies = self.enemy_area_targets(caster, center, radius, true);
         for enemy in enemies {
             self.push_spell_hit(Some(caster), Ab::PULVERIZE, enemy, dmg, Dk::Magical, amp);
-            if enemy != victim && self.alive(enemy) && !self.is_debuff_immune(enemy) {
+            if enemy != victim && self.alive(enemy) {
                 self.apply_ability_stat_mod(
                     enemy,
                     Mk::Stunned,
@@ -812,7 +810,7 @@ impl World {
                 Dk::Physical,
                 o.damage_amp_bp,
             );
-            if self.alive(enemy) && !self.is_debuff_immune(enemy) {
+            if self.alive(enemy) {
                 self.apply_ability_stat_mod(
                     enemy,
                     Mk::StatMod {
@@ -988,7 +986,7 @@ impl World {
                     Dk::Physical,
                     r.damage_amp_bp,
                 );
-                if self.alive(enemy) && !self.is_debuff_immune(enemy) {
+                if self.alive(enemy) {
                     self.apply_ability_stat_mod(
                         enemy,
                         Mk::Stunned,

@@ -7,32 +7,15 @@ use bota_core::{
 use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, UnitKind, Vec2};
 
 use super::ground_wave::unit_dir_milli;
-use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{CooldownAdjust, Dispel, DispelPower, Missed, RemovalReason, World};
 use bota_core::heroes::ursa::data::{
     URSA_EARTHSHOCK_V, URSA_ENRAGE_V, URSA_FURY_SWIPES_V, URSA_OVERPOWER_V,
 };
 
-/// Per-unit Earthshock charge tracker (active only when L25R `+2 Earthshock Charges` is learned).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct EarthshockCharges {
-    pub unit: Entity,
-    pub charges: u8,
-    pub restore_ticks: u16,
-}
-
-/// Match-scoped Earthshock charge table; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
-pub struct EarthshockChargeTable(pub Vec<EarthshockCharges>);
-
-impl StateHash for EarthshockChargeTable {
-    fn state_hash(&self, h: &mut Fnv) {
-        if !self.0.is_empty() {
-            self.0.state_hash(h);
-        }
-    }
-}
+/// Compatibility export for the retired Earthshock clock.
+pub struct EarthshockChargeTable;
 
 impl World {
     /// Q — Earthshock: hops forward `hop_distance` over `hop_duration`, then slams on landing
@@ -100,7 +83,7 @@ impl World {
                 Dk::Magical,
                 amp,
             );
-            if !self.is_debuff_immune(enemy) && slow_ticks > 0 {
+            if slow_ticks > 0 {
                 self.apply_ability_stat_mod(
                     enemy,
                     slow_mod,

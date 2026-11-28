@@ -295,10 +295,7 @@ impl World {
 
         let slow_pct = self.lv_int(caster, &HAMMER_OF_PURITY_V.movement_slow, level);
         let slow_ticks = self.lv_ticks(caster, &HAMMER_OF_PURITY_V.duration, level);
-        if slow_ticks > 0
-            && !self.is_debuff_immune(target)
-            && !self.stats.get(target).is_some_and(|s| s.spell_immune)
-        {
+        if slow_ticks > 0 {
             self.apply_ability_stat_mod(
                 target,
                 ModifierKind::StatMod {

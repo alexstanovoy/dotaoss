@@ -819,7 +819,7 @@ impl World {
     fn execute_powershot_target(&mut self, arrow: &PowershotArrow, target: Entity, damage: i32) {
         if arrow.execute_pct <= 0
             || !self.is_non_illusion_hero(target)
-            || self.is_debuff_immune(target)
+            || self.blocks_instant_effect(target, false)
         {
             return;
         }
@@ -860,7 +860,7 @@ impl World {
                 || !self.kind.get(other).is_some_and(|&kind| {
                     kind != UnitKind::Courier && kind_def(kind).struck_by_area_spells
                 })
-                || self.is_debuff_immune(other)
+                || self.blocks_instant_effect(other, false)
                 || self.stats.get(other).is_some_and(|s| {
                     s.invulnerable || s.out_of_world || s.spell_immune || s.forced_move_immune
                 })

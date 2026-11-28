@@ -3477,12 +3477,12 @@ fn capture_of_the_last_camp_member_awards_one_bundle() {
         world.pos(target).unwrap() + Vec2::from_ints(100, 0);
     world.all_vision = true;
     world.settle();
-    assert!(world.cast_dominate(
+    let item = ItemId::HELM_OF_THE_DOMINATOR;
+    assert!(world.use_effect(
         hero,
-        ItemId::HELM_OF_THE_DOMINATOR,
-        false,
+        0,
+        (item, bota_core::item_def(item).unwrap()),
         Target::Unit(wire_id(target)),
-        700
     ));
     assert_eq!(world.neutral_crafting.seats[0].madstone, 2);
     assert!(!world.camp_home.contains(target));

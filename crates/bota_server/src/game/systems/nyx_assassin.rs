@@ -197,8 +197,7 @@ impl World {
         let burn_mana = (i64::from(max_mana) * i64::from(burn_val.0) / 100_000)
             .clamp(0, i64::from(i32::MAX)) as i32;
         if burn_mana > 0
-            && !self.is_debuff_immune(on)
-            && !self.stats.get(on).is_some_and(|s| s.spell_immune)
+            && !self.blocks_instant_effect(on, false)
             && let Some(mp) = self.mana.get_mut(on)
         {
             mp.mana = (mp.mana - Fixed::from_int(burn_mana)).max(Fixed::ZERO);
@@ -531,10 +530,7 @@ impl World {
                 tidebringer: None,
             });
         }
-        if break_ticks > 0
-            && !self.is_debuff_immune(target)
-            && !self.stats.get(target).is_some_and(|s| s.spell_immune)
-        {
+        if break_ticks > 0 {
             self.apply_ability_stat_mod(
                 target,
                 Mk::StatMod {

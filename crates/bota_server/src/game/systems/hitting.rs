@@ -85,6 +85,8 @@ pub struct Landed {
     /// The blow as it was dealt, before amplification, armor and
     /// resistance: what a splash takes its share of.
     pub dealt: i32,
+    /// Amplified outgoing packet sampled by damage return.
+    pub(crate) outgoing: i32,
     pub dispersed: i32,
     /// Attack-carried hit effect (e.g. Poison Attack orb).
     pub effect: HitEffect,
@@ -143,6 +145,16 @@ impl Landed {
     }
 }
 
+pub(crate) enum HitTrigger {
+    Ability(super::spell_block::BlockActivation),
+    AeonDisk(Entity),
+    FowlPlay(Entity),
+    BorrowedTime(Entity),
+    BorrowedTimeHeal(Entity, i32),
+    Carapace(crate::game::CarapaceTrigger),
+    Objurgation(Entity),
+}
+
 /// What resolving blows reads and writes.
 pub struct HitCx<'a> {
     /// The blows waiting to be felt.
@@ -182,14 +194,9 @@ pub struct HitCx<'a> {
     pub tick: u32,
     pub broodmother: &'a crate::game::BroodmotherState,
     pub abilities: &'a mut Table<crate::game::AbilityBook>,
-    pub blocks: &'a mut Vec<super::spell_block::BlockActivation>,
-    pub aeon_triggers: &'a mut Vec<Entity>,
-    pub fowl_play_triggers: &'a mut Vec<Entity>,
-    pub borrowed_time_triggers: &'a mut Vec<Entity>,
-    pub borrowed_time_heals: &'a mut Vec<(Entity, i32)>,
-    pub carapace_triggers: &'a mut Vec<crate::game::CarapaceTrigger>,
+    pub(crate) triggers: &'a mut Vec<HitTrigger>,
+    pub(crate) fling_holds: &'a [crate::game::FlingHold],
     pub nyx: &'a mut crate::game::NyxAssassinState,
-    pub objurgation_scepter_triggers: &'a mut Vec<Entity>,
     pub od_scepter_cds: &'a mut Vec<(Entity, u32)>,
     pub seats: &'a [crate::game::Seat],
     /// Which bodies are a seat's second heroes, for the consumed upgrades they carry.
@@ -234,22 +241,29 @@ impl World {
         if src == target {
             return DamageSourceClass::SelfInflicted;
         }
-        let Some(&src_team) = self.team.get(src) else {
+        let (team, kind, owner) = self.entities.death_attribution(src).map_or_else(
+            || {
+                (
+                    self.team.get(src).copied(),
+                    self.kind.get(src).copied(),
+                    self.owner.get(src).copied(),
+                )
+            },
+            |source| (source.team, source.kind, source.owner),
+        );
+        let (Some(src_team), Some(src_kind)) = (team, kind) else {
             return DamageSourceClass::Unknown;
         };
         if self.team.get(target) == Some(&src_team) {
             return DamageSourceClass::Ally;
         }
-        let Some(&src_kind) = self.kind.get(src) else {
-            return DamageSourceClass::Unknown;
-        };
         if src_kind == UnitKind::Roshan {
             return DamageSourceClass::Roshan;
         }
         if src_kind == UnitKind::Hero {
             return DamageSourceClass::HostileHero;
         }
-        if self.owner.contains(src) {
+        if owner.is_some() {
             return DamageSourceClass::HostilePlayerControlled;
         }
         let def = kind_def(src_kind);
@@ -390,7 +404,7 @@ impl Landed {
         hp: Fixed,
         at: Vec2,
         side: Team,
-        dealt: i32,
+        (dealt, outgoing): (i32, i32),
         dispersed: i32,
         tidebringer: bool,
     ) -> Self {
@@ -414,6 +428,7 @@ impl Landed {
             riders: blow.riders,
             stolen: 0,
             dealt,
+            outgoing,
             dispersed,
             effect: blow.effect,
             vendetta: blow.vendetta,
@@ -470,10 +485,9 @@ impl HitCx<'_> {
     ) -> Option<(Landed, Hit)> {
         let blocked_off = self.attack_block(blow, stat);
         let ink_cut = ink_trail_damage_cut(blow, self.modifiers, self.level);
-        let stacked = cut_ink_trail(
-            stacked_damage(blow, self.modifiers.get(blow.target)),
-            ink_cut,
-        );
+        let on_it = self.modifiers.get(blow.target);
+        let outgoing = dealt::<AMPLIFIED>(blow, on_it);
+        let stacked = cut_ink_trail(stacked_damage(blow, on_it), ink_cut);
         if !blow.removal && damage_immune(self.modifiers.get(blow.target)) {
             if blow.effect.holds() {
                 apply_hit_effect(blow, self.stats, self.modifiers);
@@ -506,8 +520,15 @@ impl HitCx<'_> {
                 result.dispersed,
             )
         };
-        let mut landed =
-            Landed::from_hit(blow, hp, at, side, stacked.floor(), dispersed, tidebringer);
+        let mut landed = Landed::from_hit(
+            blow,
+            hp,
+            at,
+            side,
+            (stacked.floor(), outgoing.floor()),
+            dispersed,
+            tidebringer,
+        );
         self.apply_health_loss(
             blow,
             &mut landed,
@@ -567,6 +588,9 @@ impl HitCx<'_> {
         let poison_in_disruption = stat.disrupted
             && blow.inflictor == Some(Inflictor::Ability(bota_proto::AbilityId::SHADOW_POISON));
         let bypasses_banish = hits_astral || poison_in_disruption;
+        if blow.effect == HitEffect::PromiseSettlement {
+            return standing;
+        }
         standing
             && (!(stat.out_of_world || stat.invulnerable) || bypasses_banish)
             && !shielded
@@ -640,7 +664,7 @@ impl HitCx<'_> {
             stats,
             modifiers,
             team,
-            blocks,
+            triggers,
             prd,
             rng,
             ..
@@ -657,7 +681,7 @@ impl HitCx<'_> {
                 free_spells,
             )
         {
-            blocks.push(blocked);
+            triggers.push(HitTrigger::Ability(blocked));
             return true;
         }
         // Faceless Void L25R Backtrack (`special_bonus_unique_faceless_void_4`): 20% chance to
@@ -723,19 +747,20 @@ impl HitCx<'_> {
             .source
             .and_then(|by| stats.get(by))
             .map_or(bota_core::Odds::NEVER, |s| s.blind);
+        let target_kind = kind.get(blow.target).map(|&kind| kind_def(kind));
+        let building = target_kind.is_some_and(|kind| kind.structure);
+        let uphill = blow.uphill && building;
+        let ordinary_miss = !target_kind.is_some_and(|kind| kind.surely_struck)
+            && !blow.pierces
+            && !stat.true_strike_taken;
         let mut odds = stat.evasion.or(attacker_blind);
-        if blow.uphill {
+        if blow.uphill && !building {
             odds = odds.or(rules::UPHILL_MISS);
         }
-        let surely_struck = kind
-            .get(blow.target)
-            .is_some_and(|kind| kind_def(*kind).surely_struck);
         if !confirmed
-            && !surely_struck
             && blow.attack
-            && !blow.pierces
-            && !stat.true_strike_taken
-            && evades(blow.target, odds, rng, prd)
+            && ((uphill && evades(blow.target, rules::UPHILL_MISS, rng, prd))
+                || (ordinary_miss && evades(blow.target, odds, rng, prd)))
         {
             missed.push_back(Missed {
                 source: blow.source,
@@ -1339,12 +1364,13 @@ impl HitCx<'_> {
         );
         if let Some(attacker) = carapace.filter(|_| taken > Damage::ZERO) {
             self.nyx.record_reflection(blow.target, attacker);
-            self.carapace_triggers.push(crate::game::CarapaceTrigger {
-                wearer: blow.target,
-                attacker,
-                amount: taken.floor(),
-                kind: blow.kind,
-            });
+            self.triggers
+                .push(HitTrigger::Carapace(crate::game::CarapaceTrigger {
+                    wearer: blow.target,
+                    attacker,
+                    amount: taken.floor(),
+                    kind: blow.kind,
+                }));
             return None;
         }
         Some(MitigatedHit {
@@ -1434,14 +1460,16 @@ impl HitCx<'_> {
         let mut lost = loss.lost;
         let mut applied = loss.applied;
         let mut negated = false;
-        let borrowed = self.borrowed_time_active(landed.target);
-        if delay_promise_damage(self.modifiers, blow, loss.raw) {
-            lost = Fixed::ZERO;
-            applied = 0;
-        }
         let hp = landed.target_hp_before;
+        let passives_broken = self
+            .modifiers
+            .get(landed.target)
+            .is_some_and(crate::game::has_break);
+        if self.defer_health_loss(blow, landed, stat, &loss, passives_broken) {
+            self.pay_health(landed, Fixed::ZERO, 0, 0);
+            return;
+        }
         if !landed.removal
-            && !borrowed
             && lost > Fixed::ZERO
             && enemy_player
             && let Some(clamped) = self.aeon_clamp(landed.target, stat.max_hp, hp, lost)
@@ -1450,10 +1478,6 @@ impl HitCx<'_> {
             applied = lost.to_int();
             negated = true;
         }
-        let passives_broken = self
-            .modifiers
-            .get(landed.target)
-            .is_some_and(crate::game::has_break);
         if !landed.removal
             && !spared
             && hp - lost <= Fixed::ZERO
@@ -1462,17 +1486,6 @@ impl HitCx<'_> {
         {
             lost = (hp - Fixed::ONE).max(Fixed::ZERO);
             applied = lost.to_int();
-        }
-        let borrowed_active = self.borrowed_time_active(landed.target)
-            || (!landed.removal
-                && applied > 0
-                && !passives_broken
-                && self.trigger_borrowed_time(landed.target, stat, hp, lost));
-        if borrowed_active && !landed.removal && loss.raw > 0 {
-            self.borrowed_time_heals.push((landed.target, loss.raw));
-            lost = Fixed::ZERO;
-            applied = 0;
-            negated = true;
         }
         if !landed.removal
             && applied > 0
@@ -1489,7 +1502,91 @@ impl HitCx<'_> {
             } else {
                 0
             };
+        if !blow.removal
+            && !blow.reflected
+            && applied > 0
+            && (enemy_player
+                || blow
+                    .source
+                    .is_some_and(|source| self.kind.get(source) == Some(&UnitKind::Roshan)))
+        {
+            let shared = self.share_fling_damage(blow, landed, applied);
+            applied -= shared;
+            lost -= Fixed::from_int(shared);
+        }
         self.pay_health(landed, lost, applied, stolen);
+    }
+
+    fn defer_health_loss(
+        &mut self,
+        blow: Hit,
+        landed: &Landed,
+        stat: &Stats,
+        loss: &HealthLoss,
+        passives_broken: bool,
+    ) -> bool {
+        let (hp, lost, applied) = (landed.target_hp_before, loss.lost, loss.applied);
+        if !landed.removal
+            && loss.raw > 0
+            && (self.borrowed_time_active(landed.target)
+                || (applied > 0
+                    && !passives_broken
+                    && self.trigger_borrowed_time(landed.target, stat, hp, lost)))
+        {
+            self.triggers
+                .push(HitTrigger::BorrowedTimeHeal(landed.target, loss.raw));
+            return true;
+        }
+        delay_promise_damage(self.modifiers, blow, loss.raw)
+    }
+
+    fn share_fling_damage(&mut self, blow: Hit, landed: &Landed, applied: i32) -> i32 {
+        let Some(partner) = self.fling_holds.iter().find_map(|hold| {
+            if hold.carrier == blow.target {
+                Some(hold.carried)
+            } else {
+                (hold.carried == blow.target).then_some(hold.carrier)
+            }
+        }) else {
+            return 0;
+        };
+        let Some(pool) = self.health.get(partner) else {
+            return 0;
+        };
+        if pool.hp <= Fixed::ZERO
+            || self
+                .stats
+                .get(partner)
+                .is_none_or(|stat| stat.out_of_world || stat.invulnerable)
+        {
+            return 0;
+        }
+        let partner_blow = Hit {
+            target: partner,
+            attack: false,
+            spell: false,
+            category: Category::Plain,
+            riders: Riders::NONE,
+            ..blow.with_effect(HitEffect::FlingShare)
+        };
+        let shared = bite(pool.hp, applied / 2, self.hit_spares(partner_blow));
+        if shared <= 0 {
+            return 0;
+        }
+        let hp = self
+            .health
+            .get(partner)
+            .expect("Fling partner has a pool")
+            .hp;
+        let at = self
+            .transform
+            .get(partner)
+            .map_or(landed.at, |transform| transform.pos);
+        let side = self.team.get(partner).copied().unwrap_or(landed.side);
+        let mut loss = Landed::from_hit(partner_blow, hp, at, side, (shared, 0), 0, false);
+        self.pay_health(&mut loss, Fixed::from_int(shared), shared, 0);
+        self.landed.push_back(loss);
+        shared
     }
 
     fn pay_health(&mut self, landed: &mut Landed, lost: Fixed, applied: i32, stolen: i32) {
@@ -1538,8 +1635,12 @@ impl HitCx<'_> {
                 Some(disk.value_ticks("buff_duration").max(1)),
             ));
         }
-        if !self.aeon_triggers.contains(&target) {
-            self.aeon_triggers.push(target);
+        if !self
+            .triggers
+            .iter()
+            .any(|trigger| matches!(trigger, HitTrigger::AeonDisk(unit) if *unit == target))
+        {
+            self.triggers.push(HitTrigger::AeonDisk(target));
         }
         Some((hp - threshold).max(Fixed::ZERO))
     }
@@ -1549,7 +1650,7 @@ impl HitCx<'_> {
             illusion,
             abilities,
             modifiers,
-            fowl_play_triggers,
+            triggers,
             ..
         } = self;
         let wtf = self.wtf;
@@ -1580,8 +1681,11 @@ impl HitCx<'_> {
                     Some(invuln_ticks),
                 ));
             }
-            if !fowl_play_triggers.contains(&target) {
-                fowl_play_triggers.push(target);
+            if !triggers
+                .iter()
+                .any(|trigger| matches!(trigger, HitTrigger::FowlPlay(unit) if *unit == target))
+            {
+                triggers.push(HitTrigger::FowlPlay(target));
             }
             return true;
         }
@@ -1599,7 +1703,7 @@ impl HitCx<'_> {
             illusion,
             abilities,
             modifiers,
-            borrowed_time_triggers,
+            triggers,
             ..
         } = self;
         let wtf = self.wtf;
@@ -1650,8 +1754,10 @@ impl HitCx<'_> {
                         Some(bt_ticks),
                     ));
                 }
-                if !borrowed_time_triggers.contains(&target) {
-                    borrowed_time_triggers.push(target);
+                if !triggers.iter().any(
+                    |trigger| matches!(trigger, HitTrigger::BorrowedTime(unit) if *unit == target),
+                ) {
+                    triggers.push(HitTrigger::BorrowedTime(target));
                 }
                 return true;
             }
@@ -1669,7 +1775,7 @@ impl HitCx<'_> {
             seats,
             hero_body_role,
             modifiers,
-            objurgation_scepter_triggers,
+            triggers,
             ..
         } = self;
         let tick = self.tick;
@@ -1697,7 +1803,7 @@ impl HitCx<'_> {
                 },
             )
         {
-            objurgation_scepter_triggers.push(target);
+            triggers.push(HitTrigger::Objurgation(target));
             return true;
         }
         false
@@ -1748,16 +1854,11 @@ impl HitCx<'_> {
             && let Some(on_it) = modifiers.get_mut(blow.target)
         {
             for held in on_it.0.iter_mut() {
+                let burns = crate::game::checked_item_modifier(held.kind)
+                    .is_some_and(|template| template.damage_burn_end_pct > 0);
                 if held.ticks_left != Some(0)
-                    && let ModifierKind::ItemBuff {
-                        item,
-                        index,
-                        ref mut amount,
-                        ..
-                    } = held.kind
-                    && bota_core::ITEMS[item.0 as usize].modifiers[usize::from(index)]
-                        .damage_burn_end_pct
-                        > 0
+                    && let ModifierKind::ItemBuff { ref mut amount, .. } = held.kind
+                    && burns
                 {
                     *amount = amount.saturating_add(applied);
                 }
@@ -2105,9 +2206,15 @@ fn mitigated_damage<const AMPLIFIED: bool>(
     } else {
         amount
     };
+    let resist = if blow.pierces_immunity {
+        stat.magic_resist_without_immunity_bp
+            .unwrap_or(stat.magic_resist_bp)
+    } else {
+        stat.magic_resist_bp
+    };
     (
         amount,
-        unshielded.mitigate(blow.kind, armor, stat.magic_resist_bp),
+        unshielded.mitigate(blow.kind, armor, resist),
         protected,
     )
 }
@@ -2518,7 +2625,10 @@ fn absorb_item_barrier(
     amount: &mut i32,
     ticks_left: &mut Option<u32>,
 ) -> Damage {
-    let template = bota_core::ITEMS[item.0 as usize].modifiers[usize::from(index)];
+    let Some(template) = item_def(item).and_then(|def| def.modifiers.get(usize::from(index)))
+    else {
+        return Damage::ZERO;
+    };
     if !template.barrier.is_some_and(|barrier| barrier.kind == kind) {
         return Damage::ZERO;
     }
@@ -2576,7 +2686,8 @@ fn riding_magic(attack: &Hit, damage: i32, inflictor: Inflictor, amp_bp: i32) ->
 /// (Vanguard: "a 60% chance to block 50 damage from incoming attacks"; Dota 7.41, Tidehunter: a
 /// damage block applies "to an incoming physical attack"), rolled on a pseudo-random sequence of
 /// the target's own. It answers to an attack's own blow and a cleave of one (Damage Block applies
-/// to cleave), to nothing else, and nothing is rolled where the target carries no block.
+/// to cleave), to nothing else, and nothing is rolled where the target has no block: neither one
+/// it carries nor a melee hero's own.
 #[allow(clippy::too_many_arguments)]
 fn blocked_attack(
     blow: Hit,
@@ -2634,7 +2745,43 @@ fn blocked_attack(
     } else {
         0
     };
-    item_block.max(kraken_block)
+    let blocked = item_block.max(kraken_block);
+    blocked.max(melee_hero_block(
+        blow.target,
+        target,
+        kinds,
+        blocked,
+        rng,
+        prd,
+    ))
+}
+
+/// The block a hero attacking in melee has of its own, whatever its form and illusions too
+/// ([`rules::MELEE_HERO_DAMAGE_BLOCK`]), rolled on a sequence of the target's own where no
+/// higher block took more already: of the blocks that proc the highest blocks, never two.
+fn melee_hero_block(
+    target_entity: Entity,
+    target: &Stats,
+    kinds: &Table<UnitKind>,
+    blocked: i32,
+    rng: &MatchRng,
+    prd: &mut Table<PrdBank>,
+) -> i32 {
+    let block = rules::MELEE_HERO_DAMAGE_BLOCK;
+    let melee_hero =
+        kinds.get(target_entity) == Some(&UnitKind::Hero) && target.projectile_speed.is_none();
+    if !melee_hero || blocked >= block.amount {
+        return 0;
+    }
+    let bank = prd.get_or_insert_with(target_entity, Default::default);
+    let source = bank.innate_block.get_or_insert_with(|| {
+        PseudoRandom::new(rng.for_unit(Purpose::ItemProc, wire_id(target_entity), 129))
+    });
+    if source.roll(block.chance) {
+        block.amount
+    } else {
+        0
+    }
 }
 
 /// Rolls up to [`bota_core::MAX_DAMAGE_BLOCKS`] carried/active damage-block sources in descending
@@ -2780,7 +2927,7 @@ fn blocked(taken: Damage, on_it: Option<&Modifiers>) -> Damage {
 }
 
 fn delay_promise_damage(modifiers: &mut Table<Modifiers>, blow: Hit, amount: i32) -> bool {
-    if blow.removal || amount <= 0 {
+    if blow.removal || blow.effect == HitEffect::PromiseSettlement || amount <= 0 {
         return false;
     }
     let Some(ledger) = modifiers
@@ -2907,6 +3054,8 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         // A fountain's shot has stacked before it dealt its damage.
         HitEffect::None
         | HitEffect::FractionalDamage
+        | HitEffect::PromiseSettlement
+        | HitEffect::FlingShare
         | HitEffect::CreepBuildingAttack { .. }
         | HitEffect::Dismember
         | HitEffect::InkSwellHeal { .. }

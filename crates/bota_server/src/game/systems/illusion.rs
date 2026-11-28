@@ -48,6 +48,20 @@ pub(crate) struct IllusionSpec {
     pub copy_hp_mana: bool,
 }
 
+fn inherits_illusion_modifier(effect: bota_proto::EffectId) -> bool {
+    use bota_proto::EffectId;
+    matches!(
+        effect,
+        EffectId::ELDER_DRAGON_FORM
+            | EffectId::TROLL_MELEE_STANCE
+            | EffectId::METAMORPHOSIS
+            | EffectId::CHEMICAL_RAGE
+            | EffectId::SHAPESHIFT
+            | EffectId::LONE_DRUID_TRUE_FORM
+            | EffectId::WOLF_BITE
+    ) || effect_def(effect).is_some_and(|def| def.kept_through_death)
+}
+
 impl World {
     /// Computes the `nth` evenly-spaced formation spot around `hero` for `count` illusions,
     /// falling back to `from.pos` if the offset spot is blocked.
@@ -118,9 +132,7 @@ impl World {
             .get(template)
             .into_iter()
             .flat_map(|on_it| on_it.active().copied())
-            .filter(|held| {
-                effect_def(held.kind.effect_id()).is_some_and(|def| def.kept_through_death)
-            })
+            .filter(|held| inherits_illusion_modifier(held.kind.effect_id()))
             .collect();
         for held in kept {
             self.put_modifier(illusion, held);
@@ -295,9 +307,9 @@ impl World {
             .entities
             .iter()
             .filter(|&other| {
-                self.illusion
-                    .get(other)
-                    .is_some_and(|made| made.owner() == hero)
+                self.illusion.get(other).is_some_and(|made| {
+                    made.owner() == hero && made.item_potency == ItemPotency::ILLUSION_RUNE
+                })
             })
             .collect();
         for other in old {
@@ -309,6 +321,7 @@ impl World {
             crate::game::DispelPower::Basic,
         );
         self.set_order(hero, UnitOrder::Stand);
+        self.ensure_stats(hero);
         let ranged = self
             .stats
             .get(hero)
@@ -331,7 +344,7 @@ impl World {
                 inflictor: None,
                 lifetime: IllusionLifetime::OnIllusion(ILLUSION_RUNE_TICKS),
                 bounty_override: None,
-                copy_hp_mana: false,
+                copy_hp_mana: true,
             });
         }
         self.call_off_aims_at(hero);

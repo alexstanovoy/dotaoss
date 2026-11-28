@@ -108,6 +108,11 @@ impl HeroTestFixture {
     }
 
     pub fn new(hero_id: HeroId, enemy_offset: i32) -> Self {
+        Self::with_foe(hero_id, HeroId::PUDGE, enemy_offset)
+    }
+
+    /// A fixture whose foe is `foe_id`: a ranged one, say, blocks nothing of its own.
+    pub fn with_foe(hero_id: HeroId, foe_id: HeroId, enemy_offset: i32) -> Self {
         let mut world = World::new();
         world.all_vision = true;
         let mid = Vec2::from_ints(9000, 9000);
@@ -116,7 +121,7 @@ impl HeroTestFixture {
             &mut world,
             1,
             Team::Dire,
-            HeroId::PUDGE,
+            foe_id,
             mid + Vec2::from_ints(enemy_offset, 0),
         );
         world.refresh_stats();

@@ -151,7 +151,7 @@ impl World {
                 Dk::Magical,
                 amp,
             );
-            if !self.is_debuff_immune(victim) && slow_ticks > 0 && slow_pct > 0 {
+            if slow_ticks > 0 && slow_pct > 0 {
                 self.apply_ability_stat_mod(
                     victim,
                     slow_mod,

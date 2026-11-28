@@ -13,7 +13,7 @@ use crate::engine::Entity;
 use crate::game::{CooldownAdjust, Event, Hit, Purpose, SmokeCloud, TricksChannel, World};
 
 fn cloak_fade(level: u8) -> u16 {
-    CLOAK_AND_DAGGER_FADE_TICKS[usize::from(level - 1).min(2)] as u16
+    CLOAK_AND_DAGGER_FADE_TICKS[usize::from(level.saturating_sub(1)).min(2)] as u16
 }
 
 impl World {
@@ -225,6 +225,19 @@ impl World {
             self.fire_tricks_wave(caster);
         }
         true
+    }
+
+    pub(crate) fn teardown_tricks(&mut self, unit: Entity) {
+        self.tricks_ends(unit, Target::None);
+        while let Some(caster) = self
+            .riki
+            .tricks
+            .iter()
+            .find_map(|channel| (channel.ally == Some(unit)).then_some(channel.caster))
+        {
+            self.cancel_action(caster);
+            self.tricks_ends(caster, Target::None);
+        }
     }
 
     pub(crate) fn tricks_ends(&mut self, caster: Entity, _target: Target) {

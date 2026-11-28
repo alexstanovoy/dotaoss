@@ -283,7 +283,7 @@ impl World {
     }
 
     fn reflection_suppressed(&self, unit: Entity) -> bool {
-        self.is_debuff_immune(unit) || self.stats.get(unit).is_some_and(|stats| stats.spell_immune)
+        self.blocks_instant_effect(unit, false)
     }
 
     fn release_reflection(&mut self, link: ReflectionLink) {
@@ -314,7 +314,7 @@ impl World {
         let pos = self
             .resolve_landing_for(caster, point_ahead(from.pos, from.facing, r::units(108)))
             .at;
-        let Some(ill) = self.spawn_illusion(IllusionSpec {
+        self.spawn_illusion(IllusionSpec {
             owner: caster,
             template_unit: caster,
             pos,
@@ -326,13 +326,8 @@ impl World {
             lifetime: IllusionLifetime::OnIllusion(dur),
             bounty_override: None,
             copy_hp_mana: true,
-        }) else {
-            return false;
-        };
-        if let Some(meta_lvl) = self.active_metamorphosis_level(caster) {
-            self.apply_metamorphosis_buff(ill, caster, meta_lvl, TB_AURA_LINGER_TICKS);
-        }
-        true
+        })
+        .is_some()
     }
 
     fn metamorphosis_on(&self, unit: Entity) -> Option<&Modifier> {

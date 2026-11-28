@@ -78,7 +78,7 @@ impl OrbRing {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 #[specimen(low = SunStrike, high = Emp)]
 pub enum BlastKind {
-    /// Pure damage split among the heroes in the area.
+    /// Pure damage split among the enemies in the area.
     #[state_hash(tag = 0)]
     #[default]
     SunStrike,
@@ -141,6 +141,8 @@ pub struct Front {
     /// Disarm (Deafening Blast) ticks or burn DPS (Chaos Meteor).
     pub secondary: i32,
     pub hit: Vec<Entity>,
+    #[state_hash(ext = 0x94)]
+    pub cast_group: Option<u32>,
 }
 
 /// An Ice Wall standing as a segment across the caster's facing.

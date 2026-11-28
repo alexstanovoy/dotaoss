@@ -726,7 +726,7 @@ impl World {
             .stats
             .get(proj.target)
             .is_some_and(|s| s.forced_move_immune);
-        if !self.is_debuff_immune(proj.target) && !forced_immune {
+        if !self.blocks_instant_effect(proj.target, false) && !forced_immune {
             let raw_kb = self.lv_int(proj.owner, &MUERTA_SPECTRAL_SLUG_V.knockback_distance, 0);
             let kb_resist_bp = self
                 .stats

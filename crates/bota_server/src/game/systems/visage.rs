@@ -700,7 +700,10 @@ impl World {
     }
 
     fn try_shed_cloak_layer(&mut self, blow: &Landed) {
-        if !self.is_hero(blow.target) {
+        if !self.is_non_illusion_hero(blow.target)
+            || self.broken(blow.target)
+            || !self.is_positive_hostile_harm(blow)
+        {
             return;
         }
         let Some(lvl) = self
@@ -709,12 +712,6 @@ impl World {
         else {
             return;
         };
-        if !blow
-            .source
-            .is_some_and(|src| self.is_hero(src) || self.owner.contains(src))
-        {
-            return;
-        }
         let lvl = usize::from(lvl);
         let min_dmg = self.lv_int(
             blow.target,
@@ -909,6 +906,7 @@ impl World {
                 owner,
                 Modifier {
                     cached_radius: Some(desired),
+                    breakable: true,
                     ..Modifier::new(
                         ModifierKind::StatMod {
                             effect: EffectId::GRAVEKEEPERS_CLOAK,
@@ -958,6 +956,7 @@ impl World {
             familiar,
             Modifier {
                 cached_radius: Some(i32::from(reduction)),
+                breakable: true,
                 ..Modifier::new(
                     ModifierKind::StatMod {
                         effect: EffectId::GRAVEKEEPERS_CLOAK_AURA,

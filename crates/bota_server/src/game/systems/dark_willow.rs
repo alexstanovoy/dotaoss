@@ -435,18 +435,16 @@ impl World {
         if apply_stun {
             let enemies = self.enemy_area_targets(crown.caster, center, crown.stun_radius, true);
             for e in enemies {
-                if !self.is_debuff_immune(e) {
-                    self.apply_ability_mod(
-                        e,
-                        ModifierKind::Control {
-                            control: Control::Stun,
-                            effect: EffectId::STUNNED,
-                        },
-                        Some(crown.caster),
-                        AbilityId::CURSED_CROWN,
-                        Some(u32::from(crown.stun_ticks)),
-                    );
-                }
+                self.apply_ability_mod(
+                    e,
+                    ModifierKind::Control {
+                        control: Control::Stun,
+                        effect: EffectId::STUNNED,
+                    },
+                    Some(crown.caster),
+                    AbilityId::CURSED_CROWN,
+                    Some(u32::from(crown.stun_ticks)),
+                );
             }
         }
         if crown.shard_brambles > 0 {

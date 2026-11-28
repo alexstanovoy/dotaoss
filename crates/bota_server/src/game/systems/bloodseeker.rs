@@ -372,11 +372,7 @@ impl World {
                     rite.damage_amp_bp,
                 );
             }
-            if rite.silence_ticks > 0
-                && self.alive(enemy)
-                && !self.is_debuff_immune(enemy)
-                && !self.stats.get(enemy).is_some_and(|s| s.spell_immune)
-            {
+            if rite.silence_ticks > 0 && self.alive(enemy) {
                 let silence = Mk::StatMod {
                     effect: Ef::SILENCED,
                     dispel: CoreDispel::Basic,

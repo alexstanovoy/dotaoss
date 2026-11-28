@@ -436,7 +436,7 @@ impl World {
         let permille = tormentor_reflect_permille(intervals, self.tormentor.falls);
         let radius = rules::units(TORMENTOR_REFLECT_RADIUS);
         for blow in felt {
-            if blow.target != tormentor || blow.removal || blow.reflected || blow.dealt <= 0 {
+            if blow.target != tormentor || blow.removal || blow.reflected || blow.outgoing <= 0 {
                 continue;
             }
             self.activate_tormentor_shining(tormentor);
@@ -449,7 +449,8 @@ impl World {
                 continue;
             }
             let denom = 1000 * (heroes.len().max(1) as i64);
-            let share = ((i64::from(blow.dealt) * i64::from(permille) + denom - 1) / denom) as i32;
+            let share =
+                ((i64::from(blow.outgoing) * i64::from(permille) + denom - 1) / denom) as i32;
             if share <= 0 {
                 continue;
             }

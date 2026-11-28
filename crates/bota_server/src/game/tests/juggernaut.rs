@@ -155,8 +155,9 @@ fn blade_fury_start_and_end_dispel_debuff_immunity_aoe_dot_scepter_attacks_and_l
     f.cast(0, 0, Target::None);
     f.step(60); // 2.0s of Scepter Blade Fury -> multiple 75% physical attacks land on BKB foe
     let scepter_dealt = (hp_before_scepter - f.hp(f.foe)).to_int();
+    // The foe, a melee hero, blocks 16 of about half of them before its armor.
     assert!(
-        scepter_dealt >= 120,
+        scepter_dealt >= 100,
         "Scepter Blade Fury must land physical attacks on BKB foe, dealt {scepter_dealt}"
     );
 }

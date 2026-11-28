@@ -270,7 +270,7 @@ impl World {
                 flags: ModFlags::STUNNED,
             };
             self.apply_ability_mod(v, kind, Some(caster), AbilityId::SINISTER_GAZE, Some(dur));
-            if !self.is_debuff_immune(v) {
+            if !self.blocks_instant_effect(v, false) {
                 self.cancel_action(v);
                 self.forget_walk(v);
             }

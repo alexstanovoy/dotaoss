@@ -24,11 +24,11 @@ pub struct BrawlerStance {
     pub hangover_until: u32,
 }
 
-/// Damage counted toward Liquid Courage since its window opened.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+/// Damage counted toward Liquid Courage, grouped by simulation tick.
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct CourageWindow {
     pub hero: Entity,
-    pub damage: i32,
+    pub samples: std::collections::VecDeque<(u32, i32)>,
     pub window_until: u32,
     pub ready_at: u32,
 }

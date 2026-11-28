@@ -217,7 +217,7 @@ impl World {
                 facing: from.facing,
                 dealt_bp,
                 taken_bp,
-                item_potency: ItemPotency::FULL,
+                item_potency: ItemPotency::ILLUSION,
                 inflictor: Some(Inflictor::Ability(AbilityId::MIRROR_IMAGE)),
                 lifetime: IllusionLifetime::OnIllusion(duration_ticks),
                 bounty_override: None,

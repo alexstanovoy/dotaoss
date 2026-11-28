@@ -704,7 +704,7 @@ impl World {
         let is_hero = self.is_hero(victim);
         let is_ancient = self.def.get(victim).is_some_and(|d| d.0.ancient);
         let is_roshan = self.kind.get(victim) == Some(&UnitKind::Roshan);
-        let immune = self.is_debuff_immune(victim);
+        let immune = self.blocks_instant_effect(victim, false);
 
         if !is_hero && !is_ancient && !is_roshan && !immune {
             // Instantly kills non-ancient creeps.
@@ -731,15 +731,13 @@ impl World {
                 Dk::Magical,
                 arrow.damage_amp_bp,
             );
-            if !immune {
-                self.apply_ability_stat_mod(
-                    victim,
-                    Mk::Stunned,
-                    Some(arrow.caster),
-                    Ab::SACRED_ARROW,
-                    Some(stun_ticks),
-                );
-            }
+            self.apply_ability_stat_mod(
+                victim,
+                Mk::Stunned,
+                Some(arrow.caster),
+                Ab::SACRED_ARROW,
+                Some(stun_ticks),
+            );
         }
 
         self.storm_sacred_arrow_impact(arrow, victim);

@@ -217,16 +217,14 @@ impl World {
                     Some(dur_ticks),
                 );
             }
-            if !self.is_debuff_immune(enemy) {
-                self.push_spell_hit(
-                    Some(caster),
-                    AbilityId::WHIRLING_DEATH,
-                    enemy,
-                    total_dmg,
-                    DamageKind::Pure,
-                    amp,
-                );
-            }
+            self.push_spell_hit(
+                Some(caster),
+                AbilityId::WHIRLING_DEATH,
+                enemy,
+                total_dmg,
+                DamageKind::Pure,
+                amp,
+            );
         }
         true
     }
@@ -683,16 +681,14 @@ impl World {
             .collect();
         for enemy in enemies {
             chain.hit.push(enemy);
-            if !self.is_debuff_immune(enemy) {
-                self.push_spell_hit(
-                    Some(chain.caster),
-                    AbilityId::TIMBER_CHAIN,
-                    enemy,
-                    chain.damage,
-                    DamageKind::Pure,
-                    chain.damage_amp_bp,
-                );
-            }
+            self.push_spell_hit(
+                Some(chain.caster),
+                AbilityId::TIMBER_CHAIN,
+                enemy,
+                chain.damage,
+                DamageKind::Pure,
+                chain.damage_amp_bp,
+            );
         }
     }
 
@@ -1056,16 +1052,14 @@ impl World {
         saw.tick_accum = 0;
         let damage = saw.dps * i32::from(saw.interval_ticks) / rules::TICKS_PER_SECOND as i32;
         for enemy in enemies {
-            if !self.is_debuff_immune(enemy) {
-                self.push_spell_hit(
-                    Some(saw.caster),
-                    AbilityId::CHAKRAM,
-                    enemy,
-                    damage,
-                    DamageKind::Pure,
-                    saw.damage_amp_bp,
-                );
-            }
+            self.push_spell_hit(
+                Some(saw.caster),
+                AbilityId::CHAKRAM,
+                enemy,
+                damage,
+                DamageKind::Pure,
+                saw.damage_amp_bp,
+            );
         }
     }
 
@@ -1114,16 +1108,14 @@ impl World {
                 saw.slow_hp_step,
                 saw.pass_slow_ticks,
             );
-            if !self.is_debuff_immune(enemy) {
-                self.push_spell_hit(
-                    Some(saw.caster),
-                    AbilityId::CHAKRAM,
-                    enemy,
-                    saw.pass_damage,
-                    DamageKind::Pure,
-                    saw.damage_amp_bp,
-                );
-            }
+            self.push_spell_hit(
+                Some(saw.caster),
+                AbilityId::CHAKRAM,
+                enemy,
+                saw.pass_damage,
+                DamageKind::Pure,
+                saw.damage_amp_bp,
+            );
         }
     }
 

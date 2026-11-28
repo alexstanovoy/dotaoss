@@ -905,7 +905,7 @@ fn assert_hotd_damage_lock_and_bound_teardown(
         f.world.inventory.get(f.hero).unwrap().slots[helm_slot]
             .unwrap()
             .cooldown,
-        0
+        90
     );
 
     hit(&mut f.world, f.foe, lane_creep);

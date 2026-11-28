@@ -244,15 +244,18 @@ impl World {
     /// Applies Wyrm's Wrath bonus Magical attack damage and Elder Dragon Form Corrosive Breath,
     /// Ranged Splash, and Frost Breath on landed attacks.
     pub(crate) fn on_attack_landed_dragon_knight(&mut self, by: Entity, on: Entity, blow: &Landed) {
-        if self.wears_illusion(by) {
-            return;
-        }
+        let illusion = self.wears_illusion(by);
         let on_kind = self.kind.get(on).copied();
         let is_ward_or_courier =
             on_kind.is_some_and(|k| k == UnitKind::Ward || k == UnitKind::Courier);
         let is_structure = on_kind.is_some_and(|k| bota_core::kind_def(k).structure);
         let wyrm_lvl = self.carried_level(by, Ab::WYRMS_WRATH);
-        let wyrm_dmg = if wyrm_lvl > 0 && !self.broken(by) && !is_structure && !is_ward_or_courier {
+        let wyrm_dmg = if !illusion
+            && wyrm_lvl > 0
+            && !self.broken(by)
+            && !is_structure
+            && !is_ward_or_courier
+        {
             let idx = usize::from(wyrm_lvl - 1).min(3);
             self.lv_int(by, &DRAGON_KNIGHT_WYRMS_WRATH_V.magic_damage, idx)
         } else {
@@ -273,7 +276,11 @@ impl World {
         if !self.has_elder_dragon_form(by) || is_ward_or_courier {
             return;
         }
-        let affected = self.elder_dragon_splash(by, on, blow, is_structure, wyrm_dmg, wyrm_amp);
+        let affected = if illusion {
+            self.area_targets_from([on])
+        } else {
+            self.elder_dragon_splash(by, on, blow, is_structure, wyrm_dmg, wyrm_amp)
+        };
         self.apply_elder_dragon_breath(by, &affected);
     }
 

@@ -22,7 +22,8 @@ fn riki_fixture(enemy_offset: i32) -> HeroTestFixture {
 
 #[test]
 fn riki_base_stats_and_innate_backstab_angle_scaling_deny_potency_illusion_and_break() {
-    let mut fx = riki_fixture(120);
+    // A ranged foe, so that no block of its own takes anything off the strikes compared.
+    let mut fx = HeroTestFixture::with_foe(HeroId::RIKI, HeroId::SHADOW_FIEND, 120);
 
     // Face enemy AWAY from Riki (East = 0, Riki is West of enemy) -> Backstab triggers!
     fx.world.transform.get_mut(fx.foe).unwrap().facing = Angle { brads: 0 };

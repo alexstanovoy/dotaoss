@@ -635,7 +635,10 @@ impl World {
             DamageKind::Magical,
             amp,
         ));
-        let Some(start) = self.pos(victim).filter(|_| !self.is_debuff_immune(victim)) else {
+        let Some(start) = self
+            .pos(victim)
+            .filter(|_| !self.blocks_instant_effect(victim, false))
+        else {
             return;
         };
         let pull_ticks = self.lv_ticks(r.owner, &data.pull_duration, lvl);

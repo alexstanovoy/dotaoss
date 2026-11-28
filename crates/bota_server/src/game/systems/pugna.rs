@@ -81,9 +81,9 @@ pub struct PugnaState {
     pub wards: Vec<NetherWardEntry>,
     pub drains: Vec<LifeDrainLink>,
     pub destroyed_towers: u16,
-    #[cfg(test)]
-    pub oblivion_charges: Vec<u8>,
     oblivion_recasts: Vec<OblivionRecast>,
+    #[cfg(test)]
+    pub oblivion_charges: [u8; 0],
 }
 
 impl PugnaState {

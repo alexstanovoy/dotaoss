@@ -29,14 +29,6 @@ pub const MAX_POISON_TRACKS: usize = 64;
 /// Bounded DoS cap on concurrent Demonic Purge / Cleanse instances.
 pub const MAX_DEMONIC_PURGES: usize = 32;
 
-/// Per-unit ability charge tracker (used for L25L Disruption and Scepter Demonic Purge/Cleanse).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct ShadowDemonCharges {
-    pub unit: Entity,
-    pub charges: u8,
-    pub restore_ticks: u16,
-}
-
 /// Active Disruption banishment waiting to spawn 2 illusions on expiry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DisruptionEntry {
@@ -129,29 +121,23 @@ impl DemonicPurgeEntry {
 #[state_hash(ext = 0x6c)]
 pub struct ShadowDemonState {
     pub disruptions: Vec<DisruptionEntry>,
-    pub disruption_charges: Vec<ShadowDemonCharges>,
     pub disseminates: Vec<DisseminateLink>,
     pub poison_tracks: Vec<ShadowPoisonTrack>,
     pub purges: Vec<DemonicPurgeEntry>,
-    pub purge_charges: Vec<ShadowDemonCharges>,
 }
 
 impl ShadowDemonState {
     pub fn is_idle(&self) -> bool {
         let Self {
             disruptions,
-            disruption_charges,
             disseminates,
             poison_tracks,
             purges,
-            purge_charges,
         } = self;
         disruptions.is_empty()
-            && disruption_charges.is_empty()
             && disseminates.is_empty()
             && poison_tracks.is_empty()
             && purges.is_empty()
-            && purge_charges.is_empty()
     }
 }
 impl World {
@@ -271,7 +257,7 @@ impl World {
         } else {
             self.apply_modifier(super::modifiers::ApplyCtx::fixed(on), modifier);
         }
-        let active = !self.is_debuff_immune(on);
+        let active = !self.blocks_instant_effect(on, false);
         if active {
             self.activate_disruption(on);
         }
@@ -313,8 +299,7 @@ impl World {
         }
         let idx = level.min(3);
         let data = &SHADOW_DEMON_DISSEMINATE_V;
-        self.apply_ability_mod(
-            on,
+        let modifier = Modifier::new(
             Mk::StatMod {
                 effect: Ef::SHADOW_DEMON_DISSEMINATE,
                 dispel: CoreDispel::Basic,
@@ -323,9 +308,15 @@ impl World {
                 flags: ModFlags::NONE,
             },
             Some(caster),
-            Ab::DISSEMINATE,
+            Some(Inflictor::Ability(Ab::DISSEMINATE)),
             Some(self.lv_ticks(caster, &data.duration, idx)),
         );
+        let allegiance = if self.foes(caster, on) {
+            crate::game::ModifierAllegiance::Hostile
+        } else {
+            crate::game::ModifierAllegiance::Friendly
+        };
+        self.put_modifier_allegiant(on, modifier, allegiance);
         self.shadow_demon.disseminates.push(DisseminateLink {
             caster,
             target: on,
@@ -897,11 +888,5 @@ impl World {
             false
         });
         self.shadow_demon.purges = purges;
-        if full {
-            self.shadow_demon
-                .disruption_charges
-                .retain(|c| c.unit != entity);
-            self.shadow_demon.purge_charges.retain(|c| c.unit != entity);
-        }
     }
 }

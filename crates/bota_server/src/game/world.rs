@@ -11,13 +11,15 @@ use crate::game::world_tables::world_tables;
 use crate::game::{
     AbilityBook, Action, AppliedModifiers, AuraScratch, Backdoor, Bounty, CampHome, Candidates,
     Def, Entity, EntityAllocator, Errand, Expiry, Exposure, Forest, Glyph, Handling, Health, Hit,
-    HitCx, Hook, Hull, Inventory, Landed, Lane, LaneAi, Level, Loot, Mana, March, Mark, Missed,
-    MissileCx, Modifier, Modifiers, Motion, NeutralAi, Orders, Place, Plan, Projectile, Purpose,
-    Rax, RequiemLine, Route, Seat, SightCx, SightScratch, SpawnModifier, Spots, Stats, Target,
-    Tier, Transform, UnitOrder, Upgrades, Visibility, hitting_system, missile_system, regenerate,
-    visibility_system,
+    HitCx, HitTrigger, Hook, Hull, Inventory, Landed, Lane, LaneAi, Level, Loot, Mana, March, Mark,
+    Missed, MissileCx, Modifier, Modifiers, Motion, NeutralAi, Orders, Place, Plan, Projectile,
+    Purpose, Rax, RequiemLine, Route, Seat, SightCx, SightScratch, SpawnModifier, Spots, Stats,
+    Target, Tier, Transform, UnitOrder, Upgrades, Visibility, hitting_system, missile_system,
+    regenerate, visibility_system,
 };
 use crate::profile::{Phase, ScopeGuard};
+
+const MAX_DAMAGE_WAVES: usize = 16;
 
 #[derive(Clone, Copy, Default, Specimen)]
 pub(super) struct HeroStartCursor(pub(super) [u8; 2]);
@@ -246,9 +248,6 @@ world_tables! {
         /// Per-seat drafted ability kits for Ability Draft matches.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub drafted_kits: crate::game::DraftedKits = crate::game::DraftedKits::default();
-        /// Legacy table retained for tests of the old Earthshock clock.
-        pub earthshock_charges: crate::game::EarthshockChargeTable =
-            crate::game::EarthshockChargeTable::default();
         /// Active Naga Siren splits, illusions, Rip Tide counters, Songs, and nets.
         /// Empty by default (zero bytes in StateHash).
         pub naga_siren: crate::game::NagaSirenState = crate::game::NagaSirenState::default();
@@ -636,6 +635,7 @@ world_tables! {
     }
 
     scratch {
+        pub(super) planar_redirect: Option<(Entity, bota_proto::AbilityId)> = None;
         pub(super) dirty_stats: crate::game::dirty_stats::DirtyStats = crate::game::dirty_stats::DirtyStats::default();
         pub(crate) building_tick_view: bool = false;
         /// Public match control state, maintained by the host while simulation is stopped.
@@ -1120,7 +1120,7 @@ impl World {
         self.teardown_largo(entity, full);
         self.teardown_oracle(entity, full);
         self.teardown_wisp(entity, full);
-        self.tricks_ends(entity, bota_proto::Target::None);
+        self.teardown_tricks(entity);
         self.break_meteor(entity);
         self.item_wave_e.manta_splits.retain(|s| s.hero != entity);
         self.remove_modifiers_where(entity, crate::game::RemovalReason::Teardown, |h| {
@@ -1176,9 +1176,9 @@ impl World {
         self.teardown_leshrac(entity, full);
         self.teardown_bristleback(entity, full);
         self.teardown_muerta(entity, full, reset);
-        self.teardown_alchemist(entity, reset);
+        self.teardown_alchemist(entity, full);
         self.teardown_windrunner(entity, full);
-        self.teardown_life_stealer(entity, reset);
+        self.teardown_life_stealer(entity, full);
         self.teardown_magnataur(entity, full);
         self.teardown_nyx_assassin(entity, full);
         self.teardown_ancient_apparition(entity, full);
@@ -1271,16 +1271,10 @@ impl World {
                                 && (matches!(h.kind, bota_core::ModifierKind::EssenceShiftDebuff)
                                     || h.kind.effect_id() == bota_proto::EffectId::ECLIPSE)))
                 });
-                if reset {
-                    if let Some(c) = self.contacts.get_mut(other) {
-                        c.0.retain(|k| {
-                            !(k.source == entity && k.ability == bota_proto::AbilityId::ECLIPSE)
-                        });
-                    }
-                    if other != entity && self.chain.get(other).is_some_and(|c| c.source == entity)
-                    {
-                        self.despawn(other);
-                    }
+                if reset && let Some(c) = self.contacts.get_mut(other) {
+                    c.0.retain(|k| {
+                        !(k.source == entity && k.ability == bota_proto::AbilityId::ECLIPSE)
+                    });
                 }
             }
         }
@@ -1341,7 +1335,6 @@ impl World {
         if let Some(s) = slot {
             self.item_wave_e.aeon_procs.retain(|p| p.slot != s);
         }
-        self.wave5a.clear_for(entity);
         if reset {
             let owned_illusions: Vec<Entity> = self
                 .entities
@@ -1435,7 +1428,6 @@ impl World {
     pub(crate) fn detach_body(&mut self, unit: Entity) {
         self.eject_allies_of(unit);
         self.release_stormbolt_of(unit);
-        self.viper.clear_unit(unit);
         self.cancel_action(unit);
         self.break_meteor(unit);
         self.rot_goes_out(unit);
@@ -1483,10 +1475,6 @@ impl World {
             for held in on_it.active() {
                 changes.note(held.kind);
             }
-        }
-        // A freed source must no longer satisfy a live receiver's active-state predicate.
-        if changes.source {
-            self.modifiers.remove(entity);
         }
         self.visibility.remove(entity);
         self.applied.remove(entity);
@@ -1751,6 +1739,7 @@ impl World {
         self.tick_rune_disguise();
         self.tick_smoke_disguise();
         self.timed(Phase::Visibility, World::refresh_sight);
+        self.step_tracking_phase();
         self.timed(Phase::Actions, |world| world.step_actions(&mut events));
         self.timed(Phase::Damage, |world| world.step_damage(&mut events));
         self.note_what_is_shown();
@@ -1812,7 +1801,6 @@ impl World {
         self.tick_requiem_lines();
         self.tick_shockwaves();
         self.tick_grenades();
-        self.step_tracking_phase();
         self.tick_ground_waves();
         self.tick_boulders();
         self.tick_area_waves();
@@ -2035,60 +2023,14 @@ impl World {
     fn step_damage(&mut self, events: &mut Vec<crate::game::Event>) {
         self.settle_false_promises();
         self.parry_incoming_attacks();
-        let mut felt = self.feel_hits();
-        self.react_to_nightmare_hits(&felt);
-        // What the blows that landed set off (a splash, a poison's first
-        // beat) is felt in the same tick.
-        self.record_lvl_pain_damage(&felt);
-        self.land_strikes(&felt);
         self.finish_depleted_reactive_bombs();
-        self.on_damage_batrider(&felt);
-        self.on_damage_treant(&felt);
-        self.return_active_damage(&felt);
-        self.on_damage_tormentor(&felt);
-        self.on_damage_item_wave_e(&felt);
-        self.on_damage_kraken_shell(&felt);
-        self.on_damage_bristleback(&felt);
-        self.on_damage_landed_neutral(&felt);
-        self.on_damage_warlock(&felt);
-        for blow in &felt {
-            if !blow.removal && !blow.reflected && blow.amount > 0 {
-                self.on_damage_ringmaster(blow.target, blow.source, blow.amount);
-            }
-        }
-        self.on_damage_monkey_king(&felt);
+        self.burst_bubbles();
+        let mut felt = self.drain_damage_waves();
+        self.shatter_ice_blast_targets();
         if !self.hits.is_empty() {
-            let followups = self.feel_hits();
-            self.record_lvl_pain_damage(&followups);
-            self.on_damage_batrider(&followups);
-            self.on_damage_tormentor(&followups);
-            felt.extend(followups);
+            felt.extend(self.feel_hits());
         }
-        self.on_damage_ancient_apparition(&felt);
-        self.on_damage_disruptor(&felt);
-        self.on_damage_spectre(&felt);
-        if !self.hits.is_empty() {
-            let next = self.feel_hits();
-            self.react_to_nightmare_hits(&next);
-            self.on_damage_spectre(&next);
-            felt.extend(next);
-            if !self.hits.is_empty() {
-                let reflected = self.feel_hits();
-                self.react_to_nightmare_hits(&reflected);
-                felt.extend(reflected);
-            }
-        }
-        self.finish_depleted_reactive_bombs();
-        self.on_damage_shadow_demon(&felt);
-        if !self.hits.is_empty() {
-            let followup = self.feel_hits();
-            self.on_damage_batrider(&followup);
-            felt.extend(followup);
-            if !self.hits.is_empty() {
-                felt.extend(self.feel_hits());
-            }
-        }
-        self.react_to_kit_damage(&mut felt);
+        self.on_damage_dazzle(&mut felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
         self.settle_misses(events);
@@ -2103,8 +2045,57 @@ impl World {
         events.append(&mut self.events);
     }
 
+    fn drain_damage_waves(&mut self) -> Vec<Landed> {
+        let mut felt = Vec::new();
+        for _ in 0..MAX_DAMAGE_WAVES {
+            if self.hits.is_empty() && self.landed.is_empty() {
+                return felt;
+            }
+            let wave = self.feel_hits();
+            self.react_to_damage_wave(&wave);
+            felt.extend(wave);
+        }
+        if !self.hits.is_empty() {
+            debug_assert!(
+                false,
+                "damage propagation exceeded {MAX_DAMAGE_WAVES} waves"
+            );
+            self.hits.clear();
+        }
+        felt
+    }
+
+    fn react_to_damage_wave(&mut self, felt: &[Landed]) {
+        self.react_to_nightmare_hits(felt);
+        // What the blows that landed set off (a splash, a poison's first
+        // beat) is felt in the same tick.
+        self.record_lvl_pain_damage(felt);
+        self.land_strikes(felt);
+        self.finish_depleted_reactive_bombs();
+        self.on_damage_batrider(felt);
+        self.on_damage_treant(felt);
+        self.return_active_damage(felt);
+        self.on_damage_tormentor(felt);
+        self.on_damage_item_wave_e(felt);
+        self.on_damage_kraken_shell(felt);
+        self.on_damage_bristleback(felt);
+        self.on_damage_landed_neutral(felt);
+        self.on_damage_warlock(felt);
+        for blow in felt {
+            if !blow.removal && !blow.reflected && blow.amount > 0 {
+                self.on_damage_ringmaster(blow.target, blow.source, blow.amount);
+            }
+        }
+        self.on_damage_monkey_king(felt);
+        self.on_damage_ancient_apparition(felt);
+        self.on_damage_disruptor(felt);
+        self.on_damage_spectre(felt);
+        self.on_damage_shadow_demon(felt);
+        self.react_to_kit_damage(felt);
+    }
+
     /// What each kit does about the blows felt this tick, in its fixed order.
-    fn react_to_kit_damage(&mut self, felt: &mut [Landed]) {
+    fn react_to_kit_damage(&mut self, felt: &[Landed]) {
         self.on_damage_weaver(felt);
         self.remove_exhausted_living_armor();
         self.on_damage_pangolier(felt);
@@ -2137,7 +2128,7 @@ impl World {
         self.on_damage_wraith_king(felt);
         self.on_damage_juggernaut(felt);
         self.on_damage_shadow_shaman(felt);
-        self.on_damage_dazzle(felt);
+        self.apply_dominate_damage_cooldown(felt);
         self.on_damage_ogre_magi(felt);
         self.on_damage_abaddon(felt);
         self.on_damage_lina(felt);
@@ -2149,6 +2140,7 @@ impl World {
         self.on_damage_pugna(felt);
         self.on_damage_faceless_void(felt);
         self.on_damage_bane(felt);
+        self.on_damage_chen_recall(felt);
         self.on_damage_specialists(felt);
     }
 
@@ -2169,31 +2161,7 @@ impl World {
     /// the health they land on; answers the ones that were felt.
     fn feel_hits(&mut self) -> Vec<Landed> {
         self.filter_mistwoods_wayfarer_hits();
-        // Silencer Brain Drain ("Suffer in Silence"): deal bonus damage to silenced targets
-        // and take reduced damage from silenced attackers.
-        for i in 0..self.hits.len() {
-            let hit = self.hits[i];
-            if hit.removal || hit.amount <= 0 {
-                continue;
-            }
-            let mut amt = hit.amount;
-            if let Some(src) = hit.source {
-                let amp_bp = self.brain_drain_damage_bp(src);
-                if amp_bp > 0 && self.foes(src, hit.target) && self.silenced(hit.target) {
-                    amt = (i64::from(amt) * i64::from(bota_core::rules::NOMINAL_BP + amp_bp)
-                        / i64::from(bota_core::rules::NOMINAL_BP))
-                    .clamp(0, i64::from(i32::MAX)) as i32;
-                }
-                let red_bp = self.brain_drain_damage_bp(hit.target);
-                if red_bp > 0 && self.foes(src, hit.target) && self.silenced(src) {
-                    amt = (i64::from(amt)
-                        * i64::from((bota_core::rules::NOMINAL_BP - red_bp).max(0))
-                        / i64::from(bota_core::rules::NOMINAL_BP))
-                    .clamp(0, i64::from(i32::MAX)) as i32;
-                }
-            }
-            self.hits[i].amount = amt;
-        }
+        self.amplify_silenced_damage();
         self.shuffle_hits();
         let rabblerousers = if self.hits.is_empty() {
             Vec::new()
@@ -2204,26 +2172,15 @@ impl World {
             || self.hits.iter().any(|hit| {
                 hit.damage_amp_bp != bota_core::rules::NOMINAL_BP || hit.riders.amplified()
             });
-        let mut blocks = Vec::new();
         let mut orphans = Vec::new();
-        let mut aeon_triggers = Vec::new();
-        let mut fowl_play_triggers = Vec::new();
-        let mut borrowed_time_triggers = Vec::new();
-        let mut borrowed_time_heals = Vec::new();
-        let mut carapace_triggers = Vec::new();
-        let mut objurgation_scepter_triggers = Vec::new();
+        let mut triggers = Vec::new();
         let cx = HitCx {
             timed_summons: &self.timed_summons,
             broodmother: &self.broodmother,
             abilities: &mut self.abilities,
-            blocks: &mut blocks,
-            aeon_triggers: &mut aeon_triggers,
-            fowl_play_triggers: &mut fowl_play_triggers,
-            borrowed_time_triggers: &mut borrowed_time_triggers,
-            borrowed_time_heals: &mut borrowed_time_heals,
-            carapace_triggers: &mut carapace_triggers,
+            triggers: &mut triggers,
+            fling_holds: &self.meepo.holds,
             nyx: &mut self.nyx,
-            objurgation_scepter_triggers: &mut objurgation_scepter_triggers,
             od_scepter_cds: &mut self.obsidian_destroyer.scepter_cd,
             seats: &self.seats,
             hero_body_role: &self.hero_body_role,
@@ -2261,34 +2218,64 @@ impl World {
         } else {
             hitting_system::<false>(cx);
         }
-        for activation in blocks {
-            self.tell_ability_triggered(activation.unit, activation.ability);
-        }
-        for hero in aeon_triggers {
-            self.trigger_aeon_disk(hero);
-        }
-        for hero in fowl_play_triggers {
-            self.trigger_fowl_play(hero);
-        }
-        for hero in borrowed_time_triggers {
-            self.trigger_borrowed_time_dispel(hero);
-        }
-        for (hero, amount) in borrowed_time_heals {
-            self.apply_borrowed_time_heal(hero, amount);
-        }
-        self.sync_aphotic_shields_after_hits();
-        for trig in carapace_triggers {
-            self.trigger_spiked_carapace(trig);
-        }
-        if !objurgation_scepter_triggers.is_empty() {
-            self.complete_objurgation_scepter_triggers(&objurgation_scepter_triggers);
-        }
-        self.let_loose_orphans(orphans);
         let felt: Vec<_> = self.landed.drain(..).collect();
+        for blow in felt.iter().filter(|blow| blow.amount > 0) {
+            self.refresh_shallow_grave_amp(blow.target);
+        }
+        self.apply_hit_triggers(triggers);
+        self.let_loose_orphans(orphans);
         for blow in felt.iter().filter(|blow| blow.tidebringer) {
             self.on_attack_landed_kunkka(blow);
         }
         felt
+    }
+    fn apply_hit_triggers(&mut self, triggers: Vec<HitTrigger>) {
+        for trigger in triggers {
+            match trigger {
+                HitTrigger::Ability(activation) => {
+                    self.tell_ability_triggered(activation.unit, activation.ability);
+                }
+                HitTrigger::AeonDisk(hero) => self.trigger_aeon_disk(hero),
+                HitTrigger::FowlPlay(hero) => self.trigger_fowl_play(hero),
+                HitTrigger::BorrowedTime(hero) => self.trigger_borrowed_time_dispel(hero),
+                HitTrigger::BorrowedTimeHeal(hero, amount) => {
+                    self.apply_borrowed_time_heal(hero, amount)
+                }
+                HitTrigger::Carapace(trigger) => self.trigger_spiked_carapace(trigger),
+                HitTrigger::Objurgation(hero) => {
+                    self.complete_objurgation_scepter_triggers(&[hero])
+                }
+            }
+        }
+        self.sync_aphotic_shields_after_hits();
+    }
+
+    fn amplify_silenced_damage(&mut self) {
+        // Silencer Brain Drain ("Suffer in Silence"): deal bonus damage to silenced targets
+        // and take reduced damage from silenced attackers.
+        for i in 0..self.hits.len() {
+            let hit = self.hits[i];
+            if hit.removal || hit.amount <= 0 {
+                continue;
+            }
+            let mut amt = hit.amount;
+            if let Some(src) = hit.source {
+                let amp_bp = self.brain_drain_damage_bp(src);
+                if amp_bp > 0 && self.foes(src, hit.target) && self.silenced(hit.target) {
+                    amt = (i64::from(amt) * i64::from(bota_core::rules::NOMINAL_BP + amp_bp)
+                        / i64::from(bota_core::rules::NOMINAL_BP))
+                    .clamp(0, i64::from(i32::MAX)) as i32;
+                }
+                let red_bp = self.brain_drain_damage_bp(hit.target);
+                if red_bp > 0 && self.foes(src, hit.target) && self.silenced(src) {
+                    amt = (i64::from(amt)
+                        * i64::from((bota_core::rules::NOMINAL_BP - red_bp).max(0))
+                        / i64::from(bota_core::rules::NOMINAL_BP))
+                    .clamp(0, i64::from(i32::MAX)) as i32;
+                }
+            }
+            self.hits[i].amount = amt;
+        }
     }
 }
 

@@ -1,14 +1,16 @@
 //! What has been put on an entity: what it does, who put it on and with
 //! what, how long it holds.
 
-use bota_core::{ModifierKind, NeutralAbility, rules, spell_effect};
+use bota_core::{ItemModifier, ModifierKind, NeutralAbility, item_def, rules, spell_effect};
 use bota_proto::{AbilityId, Fixed, Inflictor};
 
 use crate::engine::{Entity, Table};
 use crate::engine::{Specimen, StateHash};
 
 /// Whether a modifier instance acts as a friendly buff or hostile debuff on its bearer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[specimen(low = Friendly, high = Hostile)]
+#[state_hash(as_u8)]
 pub enum ModifierAllegiance {
     Friendly,
     Hostile,
@@ -67,6 +69,7 @@ pub(crate) enum ModifierRuntime {
     OverchargeRegen(i32),
     FortunesEndPurge,
     HandedFlux(Entity),
+    AttributeShift(Fixed),
 }
 
 impl crate::engine::StateHash for ModifierRuntime {
@@ -85,6 +88,10 @@ impl crate::engine::StateHash for ModifierRuntime {
                 amount.state_hash(fnv);
             }
             Self::FortunesEndPurge => fnv.u8(3),
+            Self::AttributeShift(points) => {
+                fnv.u8(5);
+                points.state_hash(fnv);
+            }
             Self::HandedFlux(double) => {
                 fnv.u8(4);
                 double.state_hash(fnv);
@@ -98,6 +105,8 @@ impl crate::engine::StateHash for ModifierRuntime {
 pub struct Modifier {
     /// What it does, and how much of it there is.
     pub kind: ModifierKind,
+    #[state_hash(ext = 0xB6)]
+    pub(crate) allegiance: Option<ModifierAllegiance>,
     /// Who put it on: the caster, or the bearer of an innate. Absent for the
     /// world's own.
     pub source: Option<Entity>,
@@ -125,6 +134,20 @@ pub struct Modifier {
 }
 
 impl Modifier {
+    pub(crate) fn allegiance(&self) -> ModifierAllegiance {
+        self.allegiance.unwrap_or_else(|| {
+            if modifier_is_harmful(self.kind) {
+                ModifierAllegiance::Hostile
+            } else {
+                ModifierAllegiance::Friendly
+            }
+        })
+    }
+
+    pub(crate) fn is_hostile(&self) -> bool {
+        self.allegiance() == ModifierAllegiance::Hostile
+    }
+
     /// Duration changes that affect stats before the modifier expires.
     pub(crate) fn clock_affects_stats(&self) -> bool {
         matches!(
@@ -175,6 +198,7 @@ impl Modifier {
     ) -> Modifier {
         Modifier {
             kind,
+            allegiance: None,
             source,
             inflictor,
             ticks_left,
@@ -184,10 +208,17 @@ impl Modifier {
             move_speed_bp: 0,
             echo_stomp_sleep: None,
             runtime: None,
-            cached_radius: bota_core::item_modifier(kind)
+            cached_radius: checked_item_modifier(kind)
                 .and_then(|template| template.movement_steal.map(|steal| steal.radius)),
         }
     }
+}
+
+pub(crate) fn checked_item_modifier(kind: ModifierKind) -> Option<ItemModifier> {
+    let ModifierKind::ItemBuff { item, index, .. } = kind else {
+        return None;
+    };
+    item_def(item)?.modifiers.get(usize::from(index)).copied()
 }
 
 /// Whether an entity's modifier list currently grants Debuff Immunity (BKB, Lion Mana Drain Shard, etc.).
@@ -202,7 +233,7 @@ pub fn has_debuff_immunity(on_it: &Modifiers) -> bool {
             h.kind,
             ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
                 if flags.has(bota_core::ModFlags::DEBUFF_IMMUNE)
-        ) || bota_core::item_modifier(h.kind).is_some_and(|t| t.debuff_immune)
+        ) || checked_item_modifier(h.kind).is_some_and(|t| t.debuff_immune)
     })
 }
 
@@ -240,7 +271,7 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
     if !spell_immune {
         return false;
     }
-    if !modifier_is_harmful(held.kind) {
+    if !held.is_hostile() {
         return false;
     }
     if held.kind.effect_id() == bota_proto::EffectId::PRIMAL_ROAR_SLOW
@@ -253,7 +284,7 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
     }
     match held.kind {
         ModifierKind::ItemBuff { .. } => {
-            !bota_core::item_modifier(held.kind).is_some_and(|t| t.pierces_immunity)
+            !checked_item_modifier(held.kind).is_some_and(|t| t.pierces_immunity)
         }
         ModifierKind::Laid { item, .. } => !bota_core::item_def(item)
             .and_then(|d| d.on_attack)
@@ -464,9 +495,9 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
             ModifierKind::ItemBuff { item, index, .. },
         ) => {
             let fresh_family =
-                bota_core::item_modifier(fresh.kind).and_then(|template| template.lockout_family);
+                checked_item_modifier(fresh.kind).and_then(|template| template.lockout_family);
             let held_family =
-                bota_core::item_modifier(held.kind).and_then(|template| template.lockout_family);
+                checked_item_modifier(held.kind).and_then(|template| template.lockout_family);
             if fresh_family.is_some() && fresh_family == held_family {
                 return true;
             }
@@ -595,20 +626,58 @@ impl Modifiers {
         });
     }
 
+    fn keep_periodic_phase(modifier: &mut Modifier, previous: Option<&Modifier>) {
+        let prev_kind = previous.map(|held| held.kind);
+        if let (
+            ModifierKind::Periodic {
+                effect,
+                interval_ticks,
+                kind,
+                is_heal,
+                since,
+                ..
+            },
+            Some(ModifierKind::Periodic {
+                effect: old_effect,
+                interval_ticks: old_interval,
+                kind: old_kind,
+                is_heal: old_heal,
+                since: started,
+                ..
+            }),
+        ) = (&mut modifier.kind, prev_kind)
+            && *effect == old_effect
+            && *interval_ticks == old_interval
+            && *kind == old_kind
+            && *is_heal == old_heal
+            && previous.is_some_and(|held| {
+                held.source == modifier.source && held.inflictor == modifier.inflictor
+            })
+        {
+            *since = started;
+        }
+    }
+
     /// Replaces the same kind; Shadowraze replaces only the same source's
     /// record, and a neutral's spell the same spell (the same source's, for
     /// those [`per_source`](bota_core::NeutralAbility::per_source) keeps
     /// apart). Its time left is its full length from here.
     pub fn put(&mut self, mut modifier: Modifier) -> Option<Modifier> {
+        if matches!(modifier.kind, ModifierKind::ItemBuff { .. })
+            && checked_item_modifier(modifier.kind).is_none()
+        {
+            return None;
+        }
         if modifier.kind.effect_id() == bota_proto::EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF {
             // Each reverberating hit has its own duration and can be dispelled.
             modifier.ticks_total = modifier.ticks_left;
             return self.admit(modifier);
         }
-        let prev_kind = self
+        let previous = self
             .active()
-            .find(|held| replaces_instance(&modifier, held))
-            .map(|held| held.kind);
+            .find(|held| replaces_instance(&modifier, held));
+        let prev_kind = previous.map(|held| held.kind);
+        Self::keep_periodic_phase(&mut modifier, previous);
         if let ModifierKind::ItemBuff {
             item,
             index,
@@ -616,7 +685,7 @@ impl Modifiers {
             amount,
         } = &mut modifier.kind
         {
-            let template = bota_core::ITEMS[item.0 as usize].modifiers[usize::from(*index)];
+            let template = *item_def(*item)?.modifiers.get(usize::from(*index))?;
             if (template.pulse.is_some()
                 || template.collection_period.is_some()
                 || template.movement_steal.is_some())

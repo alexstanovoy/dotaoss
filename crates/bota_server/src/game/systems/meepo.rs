@@ -135,27 +135,40 @@ impl World {
                 .is_some_and(|(from, to)| from.within(to, rules::units(bota_core::AD_POOF_RANGE)))
     }
 
-    /// W: after its long cast point, the caster lands at the aimed Meepo, or the Meepo nearest
-    /// the aimed point, burning enemies where it leaves and where it lands.
-    pub(crate) fn cast_poof(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let bodies = self.poof_destinations(caster);
-        let destination = match target {
+    pub(super) fn poof_destination(&self, caster: Entity, target: Target) -> Option<Entity> {
+        let drafted = self.drafted_kits.enabled;
+        match target {
             Target::Unit(id) => self.of_wire(id).filter(|&unit| {
-                if self.drafted_kits.enabled {
+                if drafted {
                     self.ad_poof_target(caster, unit)
                 } else {
-                    bodies.contains(&unit)
+                    self.poof_destinations(caster).contains(&unit)
                 }
             }),
-            Target::Pos(at) => bodies
-                .iter()
-                .copied()
-                .filter_map(|body| Some((self.pos(body)?.distance_squared(at), body)))
-                .min()
-                .map(|(_, body)| body),
+            Target::Pos(at) => {
+                if drafted
+                    && !self
+                        .pos(caster)
+                        .is_some_and(|from| from.within(at, rules::units(bota_core::AD_POOF_RANGE)))
+                {
+                    return None;
+                }
+                self.poof_destinations(caster)
+                    .into_iter()
+                    .filter(|&body| !drafted || self.ad_poof_target(caster, body))
+                    .filter_map(|body| Some((self.pos(body)?.distance_squared(at), body)))
+                    .min()
+                    .map(|(_, body)| body)
+            }
             _ => None,
-        };
-        let (Some(destination), Some(from)) = (destination, self.pos(caster)) else {
+        }
+    }
+
+    /// Poof burns enemies at its departure and arrival.
+    pub(crate) fn cast_poof(&mut self, caster: Entity, level: usize, target: Target) -> bool {
+        let (Some(destination), Some(from)) =
+            (self.poof_destination(caster, target), self.pos(caster))
+        else {
             return false;
         };
         let Some(aim) = self.pos(destination) else {
@@ -232,6 +245,11 @@ impl World {
         let ticks = self.lv_ticks(caster, &MEEPO_PETRIFY_V.duration, 0);
         let ability = AbilityId::MEEPO_PETRIFY;
         self.cancel_action(caster);
+        self.dispel(
+            caster,
+            crate::game::Dispel::Debuffs,
+            crate::game::DispelPower::Basic,
+        );
         self.apply_ability_mod(caster, kind, Some(caster), ability, Some(ticks));
         self.ensure_stats(caster);
         true

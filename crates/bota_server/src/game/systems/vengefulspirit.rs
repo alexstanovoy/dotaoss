@@ -226,7 +226,8 @@ impl World {
     /// L20 Right talent (`steal_pct`): when Wave of Terror hits an enemy hero, Vengeful Spirit
     /// steals `steal_pct`% of the reduced armor and attack damage as a self-buff.
     pub(crate) fn on_wave_of_terror_hit_hero(&mut self, owner: Entity, victim: Entity) {
-        if !self.alive(owner) || !self.is_hero(victim) || self.is_debuff_immune(victim) {
+        if !self.alive(owner) || !self.is_hero(victim) || self.blocks_instant_effect(victim, false)
+        {
             return;
         }
         let lvl = usize::from(self.carried_level(owner, Ab::WAVE_OF_TERROR).max(1) - 1);

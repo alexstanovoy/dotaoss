@@ -147,7 +147,6 @@ impl World {
     }
 
     pub(super) fn settle_entity_stats(&mut self, entity: Entity) {
-        self.settle_dominated_creep_state(entity);
         let was_immune = self
             .stats
             .get(entity)
@@ -161,30 +160,6 @@ impl World {
                 .is_some_and(|stats| stats.spell_immune)
         {
             self.settle_glaives_partners(entity);
-        }
-    }
-
-    fn settle_dominated_creep_state(&mut self, entity: Entity) {
-        let Some(overlord) = self.modifiers.get(entity).and_then(|m| {
-            m.active().find_map(|h| match h.kind {
-                ModifierKind::Dominated { overlord } => Some(overlord),
-                _ => None,
-            })
-        }) else {
-            return;
-        };
-        self.march.remove(entity);
-        self.lane.remove(entity);
-        if overlord && let Some(book) = self.abilities.get_mut(entity) {
-            for held in &mut book.slots {
-                if held.id == AbilityId::ANOINT {
-                    continue;
-                }
-                let cap = bota_core::ability_def(held.id).map_or(4, |def| def.max_level);
-                if held.level == 1 && cap >= 2 {
-                    held.level = 2;
-                }
-            }
         }
     }
 
@@ -525,6 +500,7 @@ impl World {
             upgrades: &self.upgrades,
             bonus: &self.stat_bonus,
             inventory: &self.inventory,
+            inventory_role: &self.inventory_role,
             owner: &self.owner,
             team: &self.team,
             modifiers: &self.modifiers,
@@ -537,13 +513,14 @@ impl World {
             od_mana_steals: &self.obsidian_destroyer.mana_steals,
             weaver: &self.weaver,
             clinkz: &self.clinkz,
+            morph_forms: &self.morphling.forms,
             rattletrap: &self.rattletrap,
             transform: &self.transform,
             stats: &mut self.stats,
             health: &mut self.health,
             mana: &mut self.mana,
             night,
-            broken_regalia: &self.neutral_items_rt.broken_regalia,
+            neutral_items: &self.neutral_items_rt,
             march: &self.march,
             destroyed_towers: self.pugna.destroyed_towers,
             only,

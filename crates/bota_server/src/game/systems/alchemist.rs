@@ -235,9 +235,8 @@ impl World {
         let (damage, stun_ticks) = self.concoction_scaled_values(caster, brew);
         let radius = self.lv_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.radius, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
-        // Self-damage and self-stun (if not invulnerable/debuff-immune).
-        if !self.is_debuff_immune(caster) && !self.stats.get(caster).is_some_and(|s| s.invulnerable)
-        {
+        // The explosion can damage its thrower and leave a dormant stun.
+        if !self.is_spell_blocked(caster, false) {
             self.push_spell_hit(
                 Some(caster),
                 Ab::UNSTABLE_CONCOCTION,

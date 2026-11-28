@@ -828,6 +828,15 @@ pub const TOWER_DAY_VISION: i32 = 1900;
 /// 800, the towers behind it 1100 (`npc_units.txt`, client 6957).
 pub const TOWER_NIGHT_VISION: [i32; 4] = [800, 1100, 1100, 1100];
 
+/// The damage block every melee hero has of its own, while it attacks in melee: a 50% chance,
+/// on its own pseudo-random sequence, to take 16 off an attack before armor. It rolls among the
+/// blocks of items and buffs, the highest first, and never adds to another (build 6997: Battle
+/// Fury's spill on Axe of no armor takes 139 or 155; with Vanguard, 105, 139 or 155).
+pub const MELEE_HERO_DAMAGE_BLOCK: crate::DamageBlock = crate::DamageBlock {
+    chance: crate::Odds::percent(50),
+    amount: 16,
+};
+
 /// Percent of its damage a structure under backdoor protection takes.
 pub const BACKDOOR_DAMAGE_PCT: i32 = 50;
 /// Percent of an illusion's attack a structure under backdoor protection takes: build 6997

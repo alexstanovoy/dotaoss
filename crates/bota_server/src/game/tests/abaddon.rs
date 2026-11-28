@@ -248,8 +248,8 @@ fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
         "Mist Coil Magical damage must hit BKB'd enemy under 7.42 rules"
     );
     assert!(
-        !f.world.has_effect(f.foe, EffectId::MIST_COIL_EFFECT),
-        "Mist Coil slow must not apply through BKB"
+        f.world.has_effect(f.foe, EffectId::MIST_COIL_EFFECT),
+        "Mist Coil slow attaches while immunity is active"
     );
 
     // Scepter: AoE Mist Coil + performs instant attack (applying Curse of Avernus) on enemies!

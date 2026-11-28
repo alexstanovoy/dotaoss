@@ -945,11 +945,10 @@ impl World {
             if !self.entities.contains(unit) {
                 continue;
             }
-            self.detach_body(unit);
-            self.teardown_unit_combat_state(unit, crate::game::TeardownReason::Reset);
             self.despawn(unit);
         }
         self.seats.remove(index);
+        self.item_wave_e.aeon_procs.retain(|proc| proc.slot != slot);
         self.clear_neutral_items_rt_slot(slot);
         if index < self.neutral_crafting.seats.len() {
             self.neutral_crafting.seats.remove(index);
@@ -1076,9 +1075,6 @@ impl World {
         if unlearned(bota_proto::AbilityId::SHRAPNEL) {
             self.sniper.shrapnel_charges.retain(|c| c.owner != hero);
         }
-        self.tiny.toss_charges.retain(|c| c.unit != hero);
-        self.hoodwink.scurry_charges.retain(|c| c.unit != hero);
-        self.hoodwink.acorn_charges.retain(|c| c.unit != hero);
         if let Some(crate::game::ActionState::CastAbility { slot, .. }) =
             self.action.get(hero).map(|action| action.state)
             && unlearned(self.ability_in(hero, slot))

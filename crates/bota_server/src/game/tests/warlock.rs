@@ -221,8 +221,8 @@ fn upheaval_channel_ramping_slow_bkb_magical_dot_shard_imps_and_teardown() {
         "7.42 BKB: Upheaval magical DoT must hit BKB'd enemy"
     );
     assert!(
-        !fx.has_effect(fx.foe, EffectId::UPHEAVAL),
-        "BKB must block Upheaval slow"
+        fx.has_effect(fx.foe, EffectId::UPHEAVAL),
+        "the debuff attaches while immunity is active"
     );
 
     // ResetHero cleans up Upheaval zone and all spawned Imps.

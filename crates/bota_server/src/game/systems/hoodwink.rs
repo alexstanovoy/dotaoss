@@ -136,14 +136,6 @@ pub struct SharpshooterRecoil {
     pub total_ticks: u16,
 }
 
-/// Per-unit charge tracker for Scurry and L25L Acorn Shot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct HwCharges {
-    pub unit: Entity,
-    pub charges: u8,
-    pub restore_ticks: u16,
-}
-
 /// Match-scoped Hoodwink runtime state. Emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0x8f)]
@@ -156,8 +148,6 @@ pub struct HoodwinkState {
     pub sharpshooters: Vec<SharpshooterCharge>,
     pub bolts: Vec<SharpshooterBolt>,
     pub recoils: Vec<SharpshooterRecoil>,
-    pub scurry_charges: Vec<HwCharges>,
-    pub acorn_charges: Vec<HwCharges>,
 }
 
 impl HoodwinkState {
@@ -171,8 +161,6 @@ impl HoodwinkState {
             sharpshooters,
             bolts,
             recoils,
-            scurry_charges,
-            acorn_charges,
         } = self;
         acorns.is_empty()
             && nets.is_empty()
@@ -182,8 +170,6 @@ impl HoodwinkState {
             && sharpshooters.is_empty()
             && bolts.is_empty()
             && recoils.is_empty()
-            && scurry_charges.is_empty()
-            && acorn_charges.is_empty()
     }
 }
 #[inline]
@@ -427,27 +413,25 @@ impl World {
         spec.true_strike = true;
         self.perform_instant_attack(spec);
 
-        if !self.is_debuff_immune(victim) {
-            let slow = self.lv_int(caster, &HOODWINK_ACORN_SHOT_V.slow, lvl) as i16;
-            let dur = self.lv_ticks(caster, &HOODWINK_ACORN_SHOT_V.debuff_duration, lvl);
-            let slow_mod = Mk::StatMod {
-                effect: Ef::HOODWINK_ACORN_SHOT_SLOW,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
-                    move_speed_pct: -slow,
-                    ..StatDelta::ZERO
-                },
-                flags: ModFlags::NONE,
-            };
-            self.apply_ability_mod(
-                victim,
-                slow_mod,
-                Some(caster),
-                Ab::HOODWINK_ACORN_SHOT,
-                Some(dur),
-            );
-        }
+        let slow = self.lv_int(caster, &HOODWINK_ACORN_SHOT_V.slow, lvl) as i16;
+        let dur = self.lv_ticks(caster, &HOODWINK_ACORN_SHOT_V.debuff_duration, lvl);
+        let slow_mod = Mk::StatMod {
+            effect: Ef::HOODWINK_ACORN_SHOT_SLOW,
+            dispel: CoreDispel::Basic,
+            stackable: false,
+            delta: StatDelta {
+                move_speed_pct: -slow,
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+        };
+        self.apply_ability_mod(
+            victim,
+            slow_mod,
+            Some(caster),
+            Ab::HOODWINK_ACORN_SHOT,
+            Some(dur),
+        );
     }
 
     /// W — Bushwhack: throws a net to target point; if a tree stands in the radius, pulls enemies
@@ -539,7 +523,7 @@ impl World {
         };
 
         for enemy in self.enemy_area_targets(caster, center, radius, true) {
-            if !self.is_debuff_immune(enemy) {
+            if !self.blocks_instant_effect(enemy, false) {
                 self.trap_bushwhack_enemy(caster, enemy, tree_pos, trap_mod, base_dur);
             } else if stun_override.is_none() {
                 // 7.42 BKB rule: Magical damage still hits BKB'd enemies (mitigated by +60% MR),
@@ -910,15 +894,13 @@ impl World {
                 Dk::Magical,
                 spell_amp_bp,
             ));
-            if !self.is_debuff_immune(enemy) {
-                self.apply_ability_mod(
-                    enemy,
-                    mark_mod,
-                    Some(caster),
-                    Ab::HOODWINK_HUNTERS_BOOMERANG,
-                    Some(u32::from(mark_ticks)),
-                );
-            }
+            self.apply_ability_mod(
+                enemy,
+                mark_mod,
+                Some(caster),
+                Ab::HOODWINK_HUNTERS_BOOMERANG,
+                Some(u32::from(mark_ticks)),
+            );
         }
     }
 
@@ -1219,9 +1201,6 @@ impl World {
             Dk::Magical,
             amp,
         ));
-        if self.is_debuff_immune(victim) {
-            return;
-        }
         let debuff = Mk::StatMod {
             effect: Ef::HOODWINK_SHARPSHOOTER_DEBUFF,
             dispel: CoreDispel::Basic,
@@ -1342,8 +1321,6 @@ impl World {
             && self.hoodwink.sharpshooters.is_empty()
             && self.hoodwink.bolts.is_empty()
             && self.hoodwink.recoils.is_empty()
-            && self.hoodwink.scurry_charges.is_empty()
-            && self.hoodwink.acorn_charges.is_empty()
         {
             return;
         }
@@ -1386,8 +1363,6 @@ impl World {
             self.hoodwink.nets.retain(|n| n.caster != entity);
             self.hoodwink.boomerangs.retain(|b| b.caster != entity);
             self.hoodwink.bolts.retain(|b| b.caster != entity);
-            self.hoodwink.scurry_charges.retain(|c| c.unit != entity);
-            self.hoodwink.acorn_charges.retain(|c| c.unit != entity);
         }
     }
 }

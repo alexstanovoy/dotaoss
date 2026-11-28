@@ -39,6 +39,8 @@ pub(crate) fn stats() -> Stats {
         min_armor: None,
         glacier_high_ground: false,
         magic_resist_bp: 0,
+        immunity_magic_resist_bp: 0,
+        magic_resist_without_immunity_bp: None,
         status_resist_bp: 0,
         debuff_amp_pct: 0,
         physical_amp_bp: rules::NOMINAL_BP,
@@ -1637,5 +1639,28 @@ impl<const N: usize> LocalDriver<N> {
 
     pub(crate) fn view(&self, seat: usize) -> &bota_proto::WorldView {
         &self.views[seat]
+    }
+}
+
+/// What a melee hero's own block ([`rules::MELEE_HERO_DAMAGE_BLOCK`]) takes off the next attack
+/// on `unit` that no higher block takes more of: its amount or nothing, read off the unit's own
+/// sequence without rolling it.
+pub(crate) fn next_innate_block(world: &World, unit: Entity) -> i32 {
+    let block = rules::MELEE_HERO_DAMAGE_BLOCK;
+    let mut source = world
+        .prd
+        .get(unit)
+        .and_then(|bank| bank.innate_block.clone())
+        .unwrap_or_else(|| {
+            crate::game::PseudoRandom::new(world.rng.for_unit(
+                crate::game::Purpose::ItemProc,
+                crate::game::wire_id(unit),
+                129,
+            ))
+        });
+    if source.roll(block.chance) {
+        block.amount
+    } else {
+        0
     }
 }

@@ -454,11 +454,11 @@ impl World {
     fn forced_move_allowed(&self, target: Entity) -> bool {
         self.alive(target)
             && !self.is_out_of_world(target)
-            && !self.is_debuff_immune(target)
+            && !self.blocks_instant_effect(target, false)
             && self
                 .stats
                 .get(target)
-                .is_some_and(|s| !s.spell_immune && !s.forced_move_immune)
+                .is_some_and(|s| !s.forced_move_immune)
     }
 
     fn start_blinding_knockback(

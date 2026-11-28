@@ -146,10 +146,7 @@ impl World {
         lvl: usize,
         scepter: bool,
     ) {
-        if !self.alive(on)
-            || self.is_debuff_immune(on)
-            || self.stats.get(on).is_some_and(|s| s.spell_immune)
-        {
+        if !self.alive(on) {
             return;
         }
         let slow_pct = self
@@ -237,12 +234,7 @@ impl World {
                     amp,
                 );
             }
-            if slow_pct > 0
-                && slow_dur > 0
-                && self.alive(enemy)
-                && !self.is_debuff_immune(enemy)
-                && !self.stats.get(enemy).is_some_and(|s| s.spell_immune)
-            {
+            if slow_pct > 0 && slow_dur > 0 && self.alive(enemy) {
                 self.apply_ability_stat_mod(
                     enemy,
                     Mk::StatMod {
@@ -567,9 +559,7 @@ impl World {
 
         // Knock back enemies standing on the glacier hill.
         for enemy in self.enemy_area_targets(caster, tf.pos, ramp_r, true) {
-            if !self.is_debuff_immune(enemy)
-                && !self.stats.get(enemy).is_some_and(|s| s.spell_immune)
-            {
+            if !self.blocks_instant_effect(enemy, false) {
                 self.push_unit_away(caster, enemy, Ab::GLACIER, tf.pos, kb_dist, kb_ticks);
             }
         }
@@ -766,11 +756,6 @@ impl World {
                     continue;
                 }
                 w.hit.push(other);
-                if self.is_debuff_immune(other)
-                    || self.stats.get(other).is_some_and(|s| s.spell_immune)
-                {
-                    continue;
-                }
                 let flags = if w.reveals_invis {
                     ModFlags::SILENCED.and(ModFlags::REVEALED)
                 } else {
@@ -790,6 +775,9 @@ impl World {
                     Some(w.silence_ticks),
                 );
 
+                if self.blocks_instant_effect(other, false) {
+                    continue;
+                }
                 // Knockback scales inversely with distance from cast origin.
                 let dist_int = isqrt64(vpos.distance_squared(w.origin)) >> Fixed::FRAC_BITS;
                 let max_len = i64::from(w.wave_length.max(1));

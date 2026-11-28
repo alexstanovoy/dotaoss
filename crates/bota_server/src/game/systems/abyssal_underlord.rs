@@ -211,7 +211,7 @@ impl World {
 
         for enemy in self.enemy_area_targets(owner, center, radius, true) {
             if wave_dmg > 0 {
-                self.push_piercing_spell_hit(
+                self.push_spell_hit(
                     Some(owner),
                     Ab::FIRESTORM,
                     enemy,
@@ -529,13 +529,11 @@ impl World {
         let Some(hero_team) = self.team.get(hero).copied() else {
             return;
         };
-        let owner = self.seats.iter().find_map(|s| {
-            let u = s.unit?;
-            (s.team == hero_team
-                && self.alive(u)
-                && !self.broken(u)
-                && self.has_ability_or_innate(u, Ab::RAID_BOSS))
-            .then_some(u)
+        let owner = self.kit_carrying_heroes().into_iter().find(|&unit| {
+            self.team.get(unit) == Some(&hero_team)
+                && self.alive(unit)
+                && !self.broken(unit)
+                && self.has_ability_or_innate(unit, Ab::RAID_BOSS)
         });
         let Some(owner) = owner else {
             return;

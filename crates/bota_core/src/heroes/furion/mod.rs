@@ -36,8 +36,8 @@ pub const TREANT_UNIT: UnitDef = UnitDef {
     night_vision: 500,
     collision: 16,
     bound: 16,
-    bounty_gold: GoldRange { min: 18, max: 24 },
-    bounty_xp: 30,
+    bounty_gold: GoldRange::exactly(8),
+    bounty_xp: 12,
     ..BARE_UNIT
 };
 

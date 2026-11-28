@@ -74,14 +74,6 @@ pub struct TreeChannelEntry {
     pub next_throw_tick: u32,
 }
 
-/// Per-unit Toss charge tracker (active when L25L `+2 Toss Charges` is learned).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct TossCharges {
-    pub unit: Entity,
-    pub charges: u8,
-    pub restore_ticks: u16,
-}
-
 /// Match-scoped Tiny runtime state. Emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0x8e)]
@@ -90,7 +82,6 @@ pub struct TinyState {
     pub tosses: Vec<TossFlight>,
     pub tree_throws: Vec<TreeThrowProj>,
     pub channels: Vec<TreeChannelEntry>,
-    pub toss_charges: Vec<TossCharges>,
 }
 
 impl TinyState {
@@ -100,13 +91,8 @@ impl TinyState {
             tosses,
             tree_throws,
             channels,
-            toss_charges,
         } = self;
-        avalanches.is_empty()
-            && tosses.is_empty()
-            && tree_throws.is_empty()
-            && channels.is_empty()
-            && toss_charges.is_empty()
+        avalanches.is_empty() && tosses.is_empty() && tree_throws.is_empty() && channels.is_empty()
     }
 }
 #[inline]
@@ -203,8 +189,6 @@ impl World {
                 delta: StatDelta::ZERO,
                 flags: ModFlags::STUNNED,
             };
-            // 7.42 BKB rule: pass `true` so Magical damage hits BKB'd enemies (mitigated by +60% MR),
-            // while stun stays guarded by `!self.is_debuff_immune(enemy)`.
             for enemy in self.enemy_area_targets(wave.caster, wave.center, wave.radius, true) {
                 self.hits.push_back(Hit::spell(
                     Some(wave.caster),
@@ -214,15 +198,13 @@ impl World {
                     Dk::Magical,
                     amp,
                 ));
-                if !self.is_debuff_immune(enemy) {
-                    self.apply_ability_mod(
-                        enemy,
-                        stun_mod,
-                        Some(wave.caster),
-                        Ab::TINY_AVALANCHE,
-                        Some(u32::from(wave.stun_ticks)),
-                    );
-                }
+                self.apply_ability_mod(
+                    enemy,
+                    stun_mod,
+                    Some(wave.caster),
+                    Ab::TINY_AVALANCHE,
+                    Some(u32::from(wave.stun_ticks)),
+                );
             }
             if wave.waves_left <= 1 {
                 self.tiny.avalanches.remove(idx);
@@ -342,7 +324,7 @@ impl World {
                     && self.alive(u)
                     && !self.is_tossed(u)
                     && self.kind.get(u).is_some_and(|&k| is_tossable_kind(k))
-                    && (!self.foes(caster, u) || !self.is_debuff_immune(u))
+                    && (!self.foes(caster, u) || !self.blocks_instant_effect(u, false))
                     && self.stats.get(u).is_some_and(|s| {
                         !s.out_of_world && !s.invulnerable && !s.forced_move_immune
                     })
@@ -491,7 +473,7 @@ impl World {
                 Dk::Magical,
                 amp,
             ));
-            if slow_ticks > 0 && !self.is_debuff_immune(enemy) {
+            if slow_ticks > 0 {
                 self.apply_ability_mod(
                     enemy,
                     slow_mod,
@@ -820,7 +802,7 @@ impl World {
                 Dk::Physical,
                 rules::NOMINAL_BP,
             ));
-            if proj.apply_shard_slow && slow_ticks > 0 && !self.is_debuff_immune(enemy) {
+            if proj.apply_shard_slow && slow_ticks > 0 {
                 self.apply_ability_mod(
                     enemy,
                     slow_mod,
@@ -931,7 +913,6 @@ impl World {
         if self.tiny.avalanches.is_empty()
             && self.tiny.tosses.is_empty()
             && self.tiny.tree_throws.is_empty()
-            && self.tiny.toss_charges.is_empty()
         {
             return;
         }
@@ -957,7 +938,6 @@ impl World {
             });
             self.tiny.tosses = tosses;
             self.tiny.tree_throws.retain(|t| t.caster != entity);
-            self.tiny.toss_charges.retain(|c| c.unit != entity);
         }
     }
 }

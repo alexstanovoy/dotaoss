@@ -143,7 +143,9 @@ impl World {
         let Some(pool) = self.charge_pool(unit, ability) else {
             return Some(CooldownAdjust::None);
         };
-        if self.wtf || self.item_wave_c.reflecting {
+        if self.wtf
+            || (self.item_wave_c.reflecting && self.planar_redirect != Some((unit, ability)))
+        {
             return Some(CooldownAdjust::None);
         }
         if ability != A::CELESTIAL_QUIVER || !self.consume_temporary_quiver_charge(unit) {

@@ -362,9 +362,7 @@ impl World {
             Ab::REACTIVE_TAZER,
             Some(disarm_ticks),
         );
-        if !self.is_debuff_immune(attacker)
-            && !self.stats.get(attacker).is_some_and(|s| s.spell_immune)
-        {
+        if !self.blocks_instant_effect(attacker, false) {
             self.dispel(attacker, Dispel::Buffs, DispelPower::Basic);
         }
         self.ensure_stats(attacker);

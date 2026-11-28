@@ -250,7 +250,7 @@ impl World {
             {
                 let points = ShiftedPoints {
                     owner: caster,
-                    agility: 0,
+                    agility: Fixed::ZERO,
                     progress: 0,
                 };
                 self.morphling.shifted.push(points);
@@ -287,6 +287,9 @@ impl World {
         if uc.target == caster || !self.is_primary_hero(uc.target) {
             return false;
         }
+        let Some(shape) = self.stats.get(uc.target).copied() else {
+            return false;
+        };
         self.revert_morph(caster);
         // A form the match has no room to remember could never be reverted: refuse it before
         // the book or the HUD changes.
@@ -321,7 +324,11 @@ impl World {
             worn: true,
             own_hud,
             form_hud,
+            primary_attribute: shape.primary.map(|attribute| attribute as u8),
+            projectile_speed: shape.projectile_speed,
+            attack_range: shape.attack_range,
         });
+        self.ensure_stats(caster);
         true
     }
 

@@ -821,7 +821,7 @@ fn disguised_hero_and_illusion_kills_and_creep_last_hits_mask_symmetrically() {
             let streams = local.step(&[&[], &[]]).expect("kill tick");
             let (own_killer, own_credit) = died_in(&streams[0], own_victim);
             assert!(own_killer.is_some(), "own side sees killer");
-            assert_eq!(own_credit.is_some(), hero_victim && !use_illusion);
+            assert_eq!(own_credit.is_some(), hero_victim);
             let (enemy_killer, enemy_credit) = died_in(&streams[1], enemy_victim);
             assert_eq!(
                 (enemy_killer, enemy_credit),

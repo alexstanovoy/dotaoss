@@ -225,16 +225,19 @@ fn broodmother_incapacitating_bite_slow_blind_bonus_dmg_and_break() {
     let damage_after_armor =
         |damage| bota_core::mitigate(damage, bota_proto::DamageKind::Physical, before.armor, 0);
 
-    assert_eq!(bite_test_attack(&mut fx), damage_after_armor(100));
+    let own = super::support::next_innate_block(&fx.world, fx.foe);
+    assert_eq!(bite_test_attack(&mut fx), damage_after_armor(100 - own));
     assert!(fx.has_effect(fx.foe, EffectId::INCAPACITATING_BITE));
     let marked = stats_of(&fx.world, fx.foe);
     assert!(marked.move_speed < before.move_speed);
     assert_eq!(marked.blind, bota_core::Odds::percent(60));
-    assert_eq!(bite_test_attack(&mut fx), damage_after_armor(112));
+    let own = super::support::next_innate_block(&fx.world, fx.foe);
+    assert_eq!(bite_test_attack(&mut fx), damage_after_armor(112 - own));
 
     fx.world.dispel(fx.foe, Dispel::Debuffs, DispelPower::Basic);
     super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Broken, fx.foe, 30);
-    assert_eq!(bite_test_attack(&mut fx), damage_after_armor(100));
+    let own = super::support::next_innate_block(&fx.world, fx.foe);
+    assert_eq!(bite_test_attack(&mut fx), damage_after_armor(100 - own));
     assert!(!fx.has_effect(fx.foe, EffectId::INCAPACITATING_BITE));
     assert_eq!(stats_of(&fx.world, fx.foe).blind, before.blind);
 }

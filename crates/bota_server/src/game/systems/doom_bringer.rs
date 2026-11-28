@@ -23,13 +23,6 @@ use bota_core::heroes::doom_bringer::data::{
 const MAX_DEVOUR_STOLEN_SLOTS: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct DevourCharges {
-    pub unit: Entity,
-    pub charges: u8,
-    pub restore_ticks: u16,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DevourPayout {
     pub unit: Entity,
     pub bonus_gold: i32,
@@ -57,7 +50,8 @@ pub struct LvlPainCurse {
 /// Active Doom runtime state. Empty by default (contributes zero bytes to `StateHash`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct DoomBringerState {
-    pub devour_charges: Vec<DevourCharges>,
+    #[cfg(test)]
+    pub devour_charges: [u8; 0],
     pub devour_payouts: Vec<DevourPayout>,
     pub doom_auras: Vec<DoomScepterAura>,
     pub lvl_pain_curses: Vec<LvlPainCurse>,
@@ -66,24 +60,17 @@ pub struct DoomBringerState {
 impl DoomBringerState {
     pub fn is_idle(&self) -> bool {
         let Self {
-            devour_charges,
             devour_payouts,
             doom_auras,
             lvl_pain_curses,
+            ..
         } = self;
-        devour_charges.is_empty()
-            && devour_payouts.is_empty()
-            && doom_auras.is_empty()
-            && lvl_pain_curses.is_empty()
+        devour_payouts.is_empty() && doom_auras.is_empty() && lvl_pain_curses.is_empty()
     }
 }
 
 impl StateHash for DoomBringerState {
     fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.devour_charges.is_empty() {
-            fnv.u8(0x9a);
-            self.devour_charges.state_hash(fnv);
-        }
         if !self.devour_payouts.is_empty() {
             fnv.u8(0x9b);
             self.devour_payouts.state_hash(fnv);
@@ -837,9 +824,6 @@ impl World {
             });
         }
         if full {
-            self.doom_bringer
-                .devour_charges
-                .retain(|c| c.unit != entity);
             self.doom_bringer
                 .devour_payouts
                 .retain(|p| p.unit != entity);

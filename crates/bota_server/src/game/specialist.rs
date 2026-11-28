@@ -364,7 +364,11 @@ impl World {
     }
 
     pub(crate) fn combat_seat_of(&self, unit: Entity) -> Option<usize> {
-        let main = self.specialist_credit_body(unit).unwrap_or(unit);
+        let origin = self
+            .illusion
+            .get(unit)
+            .map_or(unit, |illusion| illusion.owner());
+        let main = self.specialist_credit_body(origin).unwrap_or(origin);
         self.seats
             .iter()
             .position(|seat| seat.unit == Some(main))
@@ -899,6 +903,10 @@ impl World {
         self.team.get(user).is_some()
             && self.team.get(user) != self.team.get(target)
             && self.is_capturable_creep(user, target)
+            && !self
+                .stats
+                .get(target)
+                .is_some_and(|stats| stats.invulnerable)
             && (overlord || !self.def.get(target).is_some_and(|d| d.0.ancient))
     }
 
@@ -1092,22 +1100,7 @@ impl World {
         if side == Team::Neutral || !self.is_dominatable_creep(user, target, overlord) {
             return false;
         }
-        let previous: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&e| {
-                e != target
-                    && self.modifiers.get(e).is_some_and(|m| {
-                        m.active().any(|h| {
-                            matches!(h.kind, bota_core::ModifierKind::Dominated { .. })
-                                && h.source == Some(user)
-                        })
-                    })
-            })
-            .collect();
-        for old in previous {
-            self.kill_by_hp_removal(user, old);
-        }
+        self.remove_helm_creeps(slot, Some(target), None);
         self.pay_dominate_capture_bounty(user, item, overlord, target);
         self.clear_prior_creep_control(target, side);
         self.depart_camp_on_capture(user, target);
@@ -1198,23 +1191,10 @@ impl World {
     /// from an enemy hero (or creep-hero) or Roshan.
     pub(crate) fn apply_dominate_damage_cooldown(&mut self, felt: &[crate::game::Landed]) {
         for blow in felt {
-            if blow.amount <= 0 || blow.removal {
+            if !self.is_positive_hostile_harm(blow) {
                 continue;
             }
-            let Some(attacker) = blow.source else {
-                continue;
-            };
             let target = blow.target;
-            if self.team.get(attacker) == self.team.get(target) {
-                continue;
-            }
-            let enemy_hero_or_roshan = self.is_hero(attacker)
-                || self.is_creep_hero(attacker)
-                || self.seats.iter().any(|s| s.unit == Some(attacker))
-                || self.kind.get(attacker) == Some(&UnitKind::Roshan);
-            if !enemy_hero_or_roshan {
-                continue;
-            }
             let Some((controller, helm_item)) = self.modifiers.get(target).and_then(|m| {
                 m.active().find_map(|h| match h.kind {
                     bota_core::ModifierKind::Dominated { overlord } => {
@@ -1254,15 +1234,14 @@ impl World {
                 }
             }
         }
-        if locked && let Some(seat) = self.seats.iter().position(|s| s.unit == Some(controller)) {
-            if let Some((_, cd)) = self.seats[seat]
-                .item_clocks
-                .iter_mut()
-                .find(|(id, _)| *id == helm_item)
-            {
-                *cd = (*cd).max(lock);
-            } else {
-                self.seats[seat].item_clocks.push((helm_item, lock));
+        if locked {
+            let old = self
+                .item_clocks_of(controller)
+                .iter()
+                .find_map(|&(item, wait)| (item == helm_item).then_some(wait))
+                .unwrap_or_default();
+            if lock > old {
+                self.owe_wait(controller, helm_item, lock);
             }
         }
     }
@@ -1336,6 +1315,32 @@ impl World {
                 .expect("persuasion quota has an older unit")
                 .unit;
             self.despawn(oldest);
+        }
+    }
+
+    pub(crate) fn persuaded_hp_changed(&self, unit: Entity, maximum: i32) -> bool {
+        self.specialist.persuaded.iter().any(|record| {
+            record.unit == unit && record.hp_floor.is_some_and(|previous| previous != maximum)
+        })
+    }
+
+    pub(crate) fn update_persuaded_hp(&mut self, unit: Entity, maximum: i32) {
+        let Some(record) = self
+            .specialist
+            .persuaded
+            .iter_mut()
+            .find(|record| record.unit == unit)
+        else {
+            return;
+        };
+        let Some(previous) = record.hp_floor.replace(maximum) else {
+            return;
+        };
+        let change = maximum - previous;
+        if change != 0 {
+            record.bonus_hp = record.bonus_hp.saturating_add(change);
+            let stats_bonus = self.stat_bonus.get_or_insert_with(unit, Default::default);
+            stats_bonus.max_hp = stats_bonus.max_hp.saturating_add(change);
         }
     }
 

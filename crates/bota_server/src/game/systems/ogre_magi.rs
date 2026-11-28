@@ -180,10 +180,7 @@ impl World {
         if dmg > 0 {
             self.push_spell_hit(Some(caster), ability, on, dmg, DamageKind::Magical, amp);
         }
-        if stun_ticks > 0
-            && !self.is_debuff_immune(on)
-            && !self.stats.get(on).is_some_and(|s| s.spell_immune)
-        {
+        if stun_ticks > 0 {
             let stun = Mk::Control {
                 control: Control::Stun,
                 effect: Ef::STUNNED,
@@ -325,8 +322,6 @@ impl World {
                 .stats
                 .get(target)
                 .is_some_and(|s| s.invulnerable || s.out_of_world)
-            || self.is_debuff_immune(target)
-            || self.stats.get(target).is_some_and(|s| s.spell_immune)
         {
             return;
         }

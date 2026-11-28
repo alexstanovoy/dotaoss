@@ -408,24 +408,6 @@ pub(crate) fn carried_bonus_for_holder_neutral(
     holder: Option<SlotId>,
     regalia_broken: bool,
 ) -> Carried {
-    carried_bonus_with_inventory_observer(
-        inventory,
-        ranged,
-        illusion,
-        holder,
-        regalia_broken,
-        |_| {},
-    )
-}
-
-pub(super) fn carried_bonus_with_inventory_observer(
-    inventory: &Inventory,
-    ranged: bool,
-    illusion: bool,
-    holder: Option<SlotId>,
-    regalia_broken: bool,
-    observe_stack: impl FnMut(&ItemStack),
-) -> Carried {
     carried_bonus_with_inventory_potency(
         inventory,
         ranged,
@@ -433,7 +415,7 @@ pub(super) fn carried_bonus_with_inventory_observer(
         holder,
         regalia_broken,
         0,
-        observe_stack,
+        |_| {},
     )
 }
 
@@ -512,7 +494,12 @@ fn curio_carried(def: &ItemDef, mut carried: Carried, potency: i32) -> Carried {
     carried.outgoing_damage_pct = scale("outgoing_damage", carried.outgoing_damage_pct);
     carried.outgoing_damage_pct = scale("bonus_damage_pct", carried.outgoing_damage_pct);
     carried.aoe_pct = scale("aoe_pct", carried.aoe_pct);
-    carried.cast_range_bonus = scale("cast_range", carried.cast_range_bonus);
+    let cast_range_key = if def.value("bonus_cast_range").is_some() {
+        "bonus_cast_range"
+    } else {
+        "cast_range"
+    };
+    carried.cast_range_bonus = scale(cast_range_key, carried.cast_range_bonus);
     carried.mana_cost_cut_bp = scale("manacost_reduction", carried.mana_cost_cut_bp);
     carried.spell_lifesteal_pct = scale("spell_lifesteal", carried.spell_lifesteal_pct);
     carried
@@ -1392,7 +1379,7 @@ impl World {
     }
 
     /// Starts the wait a kind of item owes its user.
-    fn owe_wait(&mut self, entity: Entity, item: ItemId, ticks: u32) {
+    pub(crate) fn owe_wait(&mut self, entity: Entity, item: ItemId, ticks: u32) {
         let clocks = if let Some(seat) = self.seat_of(entity) {
             &mut self.seats[seat].item_clocks
         } else if self.is_seatless_body(entity) {

@@ -208,11 +208,7 @@ impl World {
                 amp,
             );
         }
-        if effect_dur > 0
-            && ms_pct > 0
-            && !self.is_debuff_immune(target)
-            && !self.stats.get(target).is_some_and(|s| s.spell_immune)
-        {
+        if effect_dur > 0 && ms_pct > 0 {
             self.apply_ability_stat_mod(
                 target,
                 Mk::StatMod {
@@ -444,12 +440,7 @@ impl World {
         }
         // 1. Apply Curse of Avernus if attacker carries it (respects Break, not illusions).
         let lvl = self.carried_level(by, Ab::CURSE_OF_AVERNUS);
-        if lvl > 0
-            && !self.broken(by)
-            && !self.wears_illusion(by)
-            && !self.is_debuff_immune(on)
-            && !self.stats.get(on).is_some_and(|s| s.spell_immune)
-        {
+        if lvl > 0 && !self.broken(by) && !self.wears_illusion(by) {
             let idx = usize::from(lvl - 1);
             let dur = self
                 .lv_ticks(by, &CURSE_OF_AVERNUS_V.curse_duration, idx)
@@ -567,8 +558,6 @@ impl World {
                     self.kind.get(blow.target),
                     Some(UnitKind::Ward | UnitKind::Courier)
                 )
-                || self.is_debuff_immune(blow.target)
-                || self.stats.get(blow.target).is_some_and(|s| s.spell_immune)
             {
                 continue;
             }

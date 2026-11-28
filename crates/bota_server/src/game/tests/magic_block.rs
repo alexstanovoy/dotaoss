@@ -239,3 +239,53 @@ fn infused_raindrops_add_their_mana_regeneration() {
     let gained = with - world.stats.get(hero).expect("derived").mana_regen;
     assert!((gained - carried.mana_regen).raw.abs() <= 1, "{gained:?}");
 }
+
+#[test]
+fn piercing_magic_skips_immunity_resistance_and_keeps_carried_resistance() {
+    let (mut world, hero, enemy, _) = carrier(0);
+    world.inventory.get_mut(hero).unwrap().slots[0] = None;
+    hand_item(&mut world, hero, ItemId::CLOAK, 0);
+    world.refresh_stats();
+    let ordinary = world.stats.get(hero).unwrap().magic_resist_bp;
+    put_on(&mut world, hero, bota_core::ModifierKind::SpellImmunity, 90);
+    world.refresh_stats();
+    let combined = world.stats.get(hero).unwrap().magic_resist_bp;
+    for (pierces, resistance) in [(false, combined), (true, ordinary)] {
+        world.hits.push_back(
+            crate::game::Hit::spell(
+                Some(enemy),
+                None,
+                hero,
+                100,
+                DamageKind::Magical,
+                rules::NOMINAL_BP,
+            )
+            .with_pierces_immunity(pierces),
+        );
+        let taken = world
+            .step()
+            .into_iter()
+            .find_map(|event| match event.kind() {
+                EventKind::Damaged { target, amount, .. } if target == wire_id(hero) => {
+                    Some(amount)
+                }
+                _ => None,
+            });
+        assert_eq!(
+            taken,
+            Some(mitigate(100, DamageKind::Magical, Fixed::ZERO, resistance))
+        );
+    }
+}
+
+#[test]
+fn positive_hostile_damage_mutes_blink_for_ninety_ticks_with_octarine() {
+    let mut fx = super::hero_harness::HeroTestFixture::new(bota_proto::HeroId::LION, 600);
+    let world = &mut fx.world;
+    hand_item(world, fx.hero, ItemId::BLINK_DAGGER, 0);
+    hand_item(world, fx.hero, ItemId::OCTARINE_CORE, 0);
+    world.refresh_stats();
+    world.push_hit(Some(fx.foe), fx.hero, 40, DamageKind::Pure, None);
+    world.step();
+    assert_eq!(world.item_cooldown(fx.hero, ItemId::BLINK_DAGGER), Some(90));
+}

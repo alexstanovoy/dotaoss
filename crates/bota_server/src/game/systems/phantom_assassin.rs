@@ -90,10 +90,7 @@ impl World {
             self.add_ground_fow_viewer(side, proj.last_pos, 400, 100);
         }
         let lvl = usize::from(self.carried_level(owner, Ab::STIFLING_DAGGER).max(1) - 1);
-        if !self.is_spell_blocked(on, false)
-            && !self.is_debuff_immune(on)
-            && !self.stats.get(on).is_some_and(|s| s.spell_immune)
-        {
+        if !self.is_spell_blocked(on, false) {
             let slow = self.lv_int(owner, &DAGGER_V.move_slow, lvl) as i16;
             let dur = self.lv_ticks(owner, &DAGGER_V.duration, lvl);
             if dur > 0 {

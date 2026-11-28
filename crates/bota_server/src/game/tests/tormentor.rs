@@ -585,13 +585,7 @@ fn force_staff_spends_mana_and_exact_cooldown_with_zero_displacement_while_captu
     assert_eq!(world.pos(tormentor), Some(TORMENTOR_NIGHT_CHASM));
 
     assert!(!world.cast_transmute(clinkz, Target::Unit(wire_id(tormentor)), 900));
-    assert!(!world.cast_dominate(
-        clinkz,
-        ItemId::HELM_OF_THE_OVERLORD,
-        true,
-        Target::Unit(wire_id(tormentor)),
-        900
-    ));
+    assert!(!world.dominate_unit(clinkz, ItemId::HELM_OF_THE_OVERLORD, true, tormentor));
     assert!(!world.cast_enchant(ench, 3, Target::Unit(wire_id(tormentor))));
     assert!(!world.valid_death_pact_target(clinkz, tormentor, 3));
     let hits_before = world.hits.len();

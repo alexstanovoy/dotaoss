@@ -719,7 +719,7 @@ impl World {
                 Dk::Magical,
                 g.damage_amp_bp,
             );
-            if self.alive(enemy) && !self.is_debuff_immune(enemy) {
+            if self.alive(enemy) {
                 self.apply_ability_stat_mod(
                     enemy,
                     Mk::StatMod {
@@ -882,7 +882,7 @@ impl World {
                 reveal_attacker: true,
                 ..InstantAttackSpec::with_procs(caster, victim)
             });
-            if self.alive(victim) && !self.is_debuff_immune(victim) {
+            if self.alive(victim) {
                 self.apply_ability_stat_mod(
                     victim,
                     Mk::StatMod {
@@ -925,7 +925,7 @@ impl World {
                 reveal_attacker: true,
                 ..InstantAttackSpec::with_procs(caster, victim)
             });
-            if self.alive(victim) && !self.is_debuff_immune(victim) {
+            if self.alive(victim) {
                 self.apply_ability_stat_mod(
                     victim,
                     Mk::StatMod {

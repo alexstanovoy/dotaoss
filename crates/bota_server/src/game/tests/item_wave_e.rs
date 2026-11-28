@@ -147,7 +147,11 @@ fn manta_and_illusion_rune_share_spawn_illusion_ratios_and_inventory_snapshot() 
         .world
         .entities
         .iter()
-        .filter(|&e| melee.world.illusion.get(e).is_some_and(|i| i.of == sven))
+        .filter(|&e| {
+            melee.world.illusion.get(e).is_some_and(|i| {
+                i.of == sven && i.item_potency == bota_core::ItemPotency::ILLUSION_RUNE
+            })
+        })
         .collect();
     assert_eq!(melee_rune_ills.len(), 2, "Illusion Rune spawns 2 illusions");
     let mi = melee.world.illusion.get(melee_rune_ills[0]).expect("ill");
@@ -170,7 +174,11 @@ fn manta_and_illusion_rune_share_spawn_illusion_ratios_and_inventory_snapshot() 
         .world
         .entities
         .iter()
-        .filter(|&e| ranged.world.illusion.get(e).is_some_and(|i| i.of == sf))
+        .filter(|&e| {
+            ranged.world.illusion.get(e).is_some_and(|i| {
+                i.of == sf && i.item_potency == bota_core::ItemPotency::ILLUSION_RUNE
+            })
+        })
         .collect();
     assert_eq!(ranged_rune_ills.len(), 2);
     let ri = ranged.world.illusion.get(ranged_rune_ills[0]).expect("ill");

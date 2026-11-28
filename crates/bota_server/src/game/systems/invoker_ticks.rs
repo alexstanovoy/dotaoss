@@ -50,27 +50,29 @@ impl World {
     }
 
     fn land_sun_strike(&mut self, blast: &DelayedBlast) {
-        let mut heroes =
+        let victims =
             self.enemy_area_targets(blast.owner, blast.at, Radius::Widened(blast.radius), true);
-        heroes.retain(|&unit| self.is_non_illusion_hero(unit));
-        let caught = i32::try_from(heroes.len()).unwrap_or(i32::MAX);
+        let caught = i32::try_from(victims.len()).unwrap_or(i32::MAX);
         let data = &d::INVOKER_SUN_STRIKE_V;
         let spirits = self.invoked_int(blast.owner, &data.create_forged_spirit_on_hero_damage) > 0;
         if caught > 0 {
             let share = blast.amount / caught;
             let amp = self.outgoing_spell_amp_bp(Some(blast.owner), DamageKind::Pure);
-            for &hero in heroes.iter() {
+            for &victim in victims.iter() {
                 let hit = crate::game::Hit::spell(
                     Some(blast.owner),
                     Some(bota_proto::Inflictor::Ability(Ab::SUN_STRIKE)),
-                    hero,
+                    victim,
                     share,
                     DamageKind::Pure,
                     amp,
                 )
                 .with_pierces_immunity(true);
                 self.hits.push_back(hit);
-                if spirits && let Some(at) = self.pos(hero) {
+                if spirits
+                    && self.is_non_illusion_hero(victim)
+                    && let Some(at) = self.pos(victim)
+                {
                     self.spawn_forged_spirit(blast.owner, at);
                 }
             }
@@ -269,6 +271,15 @@ impl World {
 impl World {
     pub(super) fn tick_invoker_fronts(&mut self) {
         let mut fronts = std::mem::take(&mut self.invoker.fronts);
+        let mut shared = Vec::<(u32, Vec<Entity>)>::new();
+        for front in &mut fronts {
+            if let Some(group) = front.cast_group
+                && !shared.iter().any(|(key, _)| *key == group)
+            {
+                let first_hit_list = std::mem::take(&mut front.hit);
+                shared.push((group, first_hit_list));
+            }
+        }
         fronts.retain_mut(|front| {
             if front.wait > 0 {
                 front.wait -= 1;
@@ -286,10 +297,29 @@ impl World {
                     self.lift_in_tornado(front);
                     self.leave_twister(front, traveled_before);
                 }
-                FrontKind::DeafeningBlast => self.strike_with_blast(front),
+                FrontKind::DeafeningBlast => {
+                    let history = front
+                        .cast_group
+                        .and_then(|group| shared.iter_mut().find(|(key, _)| *key == group));
+                    if let Some((_, hits)) = history {
+                        std::mem::swap(hits, &mut front.hit);
+                        self.strike_with_blast(front);
+                        std::mem::swap(hits, &mut front.hit);
+                    } else {
+                        self.strike_with_blast(front);
+                    }
+                }
             }
             front.distance_left > Fixed::ZERO
         });
+        for (group, hits) in shared {
+            if let Some(front) = fronts
+                .iter_mut()
+                .find(|front| front.cast_group == Some(group))
+            {
+                front.hit = hits;
+            }
+        }
         fronts.append(&mut self.invoker.fronts);
         self.invoker.fronts = fronts;
     }
@@ -593,15 +623,13 @@ impl World {
         if let Some((_, stayed)) = wall.inside.iter_mut().find(|(unit, _)| *unit == victim) {
             *stayed = u32::MAX;
         }
-        if !self.is_debuff_immune(victim) {
-            self.apply_ability_mod(
-                victim,
-                ModifierKind::Rooted,
-                Some(wall.owner),
-                Ab::ICE_WALL,
-                Some(wall.root_ticks),
-            );
-        }
+        self.apply_ability_mod(
+            victim,
+            ModifierKind::Rooted,
+            Some(wall.owner),
+            Ab::ICE_WALL,
+            Some(wall.root_ticks),
+        );
         self.push_spell_hit(
             Some(wall.owner),
             Ab::ICE_WALL,

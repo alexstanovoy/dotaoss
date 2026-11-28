@@ -347,10 +347,7 @@ impl World {
                         DamageKind::Magical,
                         entry.damage_amp_bp,
                     ));
-                    if entry.stun_ticks > 0
-                        && !self.is_debuff_immune(enemy)
-                        && !self.stats.get(enemy).is_some_and(|s| s.spell_immune)
-                    {
+                    if entry.stun_ticks > 0 {
                         self.apply_ability_stat_mod(
                             enemy,
                             ModifierKind::Control {

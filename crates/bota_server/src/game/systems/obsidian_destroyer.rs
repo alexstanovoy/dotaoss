@@ -241,7 +241,7 @@ impl World {
             return None;
         }
         // Astral Imprisonment does not pierce Debuff Immunity on enemies or allies (`NOT_MAGIC_IMMUNE_ALLIES`).
-        if self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune) {
+        if self.blocks_instant_effect(on, false) {
             return None;
         }
         let data = &OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT_V;

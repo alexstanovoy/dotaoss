@@ -93,14 +93,6 @@ impl StateHash for EnchantedTree {
     }
 }
 
-/// Per-unit charge tracker for Eyes in the Forest (`AbilityCharges = 2`, `135s` restore).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct EyeCharges {
-    pub unit: Entity,
-    pub charges: u8,
-    pub restore_ticks: u16,
-}
-
 /// Active decaying damage block from Living Armor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct LivingArmorBlock {
@@ -139,7 +131,6 @@ pub struct GuiseGrace {
 pub struct TreantState {
     pub vine_casts: Vec<VineCast>,
     pub eyes: Vec<EnchantedTree>,
-    pub eye_charges: Vec<EyeCharges>,
     pub living_armor_blocks: Vec<LivingArmorBlock>,
     pub leech_pulses: Vec<LeechPulse>,
     pub guise_grace: Vec<GuiseGrace>,
@@ -150,14 +141,12 @@ impl TreantState {
         let Self {
             vine_casts,
             eyes,
-            eye_charges,
             living_armor_blocks,
             leech_pulses,
             guise_grace,
         } = self;
         vine_casts.is_empty()
             && eyes.is_empty()
-            && eye_charges.is_empty()
             && living_armor_blocks.is_empty()
             && leech_pulses.is_empty()
             && guise_grace.is_empty()
@@ -173,10 +162,6 @@ impl StateHash for TreantState {
         if !self.eyes.is_empty() {
             h.u8(0x24);
             self.eyes.state_hash(h);
-        }
-        if !self.eye_charges.is_empty() {
-            h.u8(0x25);
-            self.eye_charges.state_hash(h);
         }
         if !self.living_armor_blocks.is_empty() {
             h.u8(0x26);
@@ -1165,7 +1150,6 @@ impl World {
         if full {
             self.treant.vine_casts.retain(|p| p.owner != entity);
             self.remove_eyes_where(|_, eye| eye.owner == entity);
-            self.treant.eye_charges.retain(|c| c.unit != entity);
             self.treant.leech_pulses.retain(|p| p.owner != entity);
         }
     }

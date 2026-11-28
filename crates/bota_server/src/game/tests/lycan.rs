@@ -543,5 +543,5 @@ fn lycan_dominated_creep_marks_in_range_and_uses_existing_marks_outside_it() {
     fx.use_item(1, 0, Target::None);
     assert_eq!(marks(&fx), 0, "BKB's basic dispel removes both marks");
     push_attack_hit(&mut fx.world, creep, fx.foe, 100);
-    assert_eq!(marks(&fx), 0);
+    assert_eq!(marks(&fx), 1, "new marks attach during immunity");
 }

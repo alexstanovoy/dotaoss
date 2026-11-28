@@ -108,11 +108,12 @@ fn strike_with(points: i16) -> (i32, u32) {
     let mut fx = morphling(500);
     let shifted = crate::game::ShiftedPoints {
         owner: fx.hero,
-        agility: 0,
+        agility: Fixed::from_int(i32::from(points)),
         progress: 0,
     };
     fx.world.morphling.shifted.push(shifted);
-    fx.world.lay_shifted_points(fx.hero, points);
+    fx.world
+        .lay_shifted_points(fx.hero, Fixed::from_int(i32::from(points)));
     let foe = Target::Unit(wire_id(fx.foe));
     press(&mut fx, ADAPTIVE_STRIKE, foe);
     fx.step(11);
@@ -466,7 +467,7 @@ fn rank_four_attribute_shift_moves_exactly_sixteen_points_a_second() {
     let moved = (stats_of(&fx.world, fx.hero).attributes.agility - before).to_int();
     assert_eq!(moved, 16, "morph_rate 16 at rank 4");
     let shifted = fx.world.morphling.shifted[0].agility;
-    assert_eq!(i32::from(shifted), moved);
+    assert_eq!(shifted.to_int(), moved);
 }
 
 #[test]
@@ -478,7 +479,7 @@ fn shifted_points_outlive_death_and_respawn() {
     fx.step(1);
     let before = stats_of(&fx.world, fx.hero).attributes;
     let shifted = fx.world.morphling.shifted[0].agility;
-    assert!(shifted > 0);
+    assert!(shifted > Fixed::ZERO);
     let foe = fx.foe;
     super::invoker::die_and_respawn(&mut fx, foe);
     assert_eq!(
@@ -633,6 +634,9 @@ fn a_morph_past_the_form_cap_changes_nothing() {
         worn: false,
         own_hud: [None; MAX_ABILITY_SLOTS],
         form_hud: [None; MAX_ABILITY_SLOTS],
+        primary_attribute: None,
+        projectile_speed: None,
+        attack_range: Fixed::ZERO,
     };
     fx.world.morphling.forms = vec![form; crate::game::MAX_MORPHLINGS];
     let book = fx.world.abilities.get(fx.hero).unwrap().clone();

@@ -681,24 +681,22 @@ impl World {
         // Slow aura around infected host.
         let aura_victims = self.enemy_area_targets(host.owner, host.last_pos, host.radius, true);
         for enemy in aura_victims {
-            if !self.is_debuff_immune(enemy) {
-                self.apply_ability_stat_mod(
-                    enemy,
-                    Mk::StatMod {
-                        effect: Ef::VENOMANCER_NOXIOUS_PLAGUE_SECONDARY,
-                        dispel: CoreDispel::No,
-                        stackable: false,
-                        delta: StatDelta {
-                            move_speed_pct: -host.slow_pct,
-                            ..StatDelta::ZERO
-                        },
-                        flags: ModFlags::NONE,
+            self.apply_ability_stat_mod(
+                enemy,
+                Mk::StatMod {
+                    effect: Ef::VENOMANCER_NOXIOUS_PLAGUE_SECONDARY,
+                    dispel: CoreDispel::No,
+                    stackable: false,
+                    delta: StatDelta {
+                        move_speed_pct: -host.slow_pct,
+                        ..StatDelta::ZERO
                     },
-                    Some(host.owner),
-                    Ab::NOXIOUS_PLAGUE,
-                    Some(2),
-                );
-            }
+                    flags: ModFlags::NONE,
+                },
+                Some(host.owner),
+                Ab::NOXIOUS_PLAGUE,
+                Some(2),
+            );
         }
     }
 

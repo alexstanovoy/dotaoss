@@ -402,7 +402,7 @@ impl World {
                 return false;
             }
             if let Some(direction) = nightmare.direction
-                && !self.is_debuff_immune(nightmare.victim)
+                && !self.blocks_instant_effect(nightmare.victim, false)
                 && !self.rooted(nightmare.victim)
                 && let Some(pos) = self.pos(nightmare.victim)
             {
@@ -772,7 +772,7 @@ impl World {
             && self.stats.get(attacker).is_some_and(|stats| {
                 !stats.spell_immune && !stats.invulnerable && !stats.out_of_world
             })
-            && !self.is_debuff_immune(attacker)
+            && !self.blocks_instant_effect(attacker, false)
     }
 
     pub(crate) fn on_damage_bane(&mut self, felt: &[Landed]) {

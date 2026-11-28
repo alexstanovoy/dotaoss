@@ -49,7 +49,7 @@ pub struct AdaptiveStrike {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ShiftedPoints {
     pub owner: Entity,
-    pub agility: i16,
+    pub agility: Fixed,
     /// Points a second added each tick: a point moves each time it reaches a second's ticks.
     pub progress: u32,
 }
@@ -68,6 +68,9 @@ pub struct MorphForm {
     pub own_hud: HudSlots,
     /// The copied form's HUD.
     pub form_hud: HudSlots,
+    pub primary_attribute: Option<u8>,
+    pub projectile_speed: Option<bota_proto::Fixed>,
+    pub attack_range: bota_proto::Fixed,
 }
 
 /// Spent charges remembered for a copied ability across Morph revert and recast.

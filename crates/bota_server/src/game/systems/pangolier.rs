@@ -980,7 +980,7 @@ impl World {
                 flags: ModFlags::STUNNED,
             };
             self.apply_ability_mod(victim, stun, Some(caster), ability, Some(stun_ticks));
-            if self.is_debuff_immune(victim) {
+            if self.blocks_instant_effect(victim, false) {
                 continue;
             }
             let knockback_ticks = self.lv_ticks(caster, values.jump_recover_time, lvl).max(1);

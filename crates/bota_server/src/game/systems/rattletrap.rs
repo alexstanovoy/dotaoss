@@ -760,7 +760,7 @@ impl World {
             Dk::Magical,
             ring.damage_amp_bp,
         );
-        if self.is_debuff_immune(enemy)
+        if self.blocks_instant_effect(enemy, false)
             || self
                 .stats
                 .get(enemy)

@@ -322,7 +322,7 @@ impl World {
         let enemy = hit.target;
         let caster = hit.source;
         self.hits.push_back(hit);
-        if !self.is_debuff_immune(enemy) && !self.stats.get(enemy).is_some_and(|s| s.spell_immune) {
+        if !self.blocks_instant_effect(enemy, false) {
             self.dispel(enemy, Dispel::Buffs, DispelPower::Basic);
         }
         if root_ticks > 0 {
@@ -642,18 +642,11 @@ impl World {
     }
 
     pub(crate) fn settle_false_promises(&mut self) {
-        let mut pending = std::mem::take(&mut self.oracle.false_promises);
-        pending.retain(|&promise| {
-            if !self.alive(promise.target) {
-                return false;
+        for promise in std::mem::take(&mut self.oracle.false_promises) {
+            if self.alive(promise.target) {
+                self.settle_false_promise(promise);
             }
-            if self.is_spell_blocked(promise.target, true) {
-                return true;
-            }
-            self.settle_false_promise(promise);
-            false
-        });
-        self.oracle.false_promises = pending;
+        }
     }
 
     fn settle_false_promise(&mut self, promise: PromiseSettlement) {
@@ -697,21 +690,22 @@ impl World {
                     DamageKind::Pure,
                     rules::NOMINAL_BP,
                 )
+                .with_effect(crate::game::HitEffect::PromiseSettlement)
             });
         }
     }
 
     fn heal_false_promise(&mut self, target: Entity, caster: Option<Entity>, net: i64) {
-        let (Some(stats), Some(pool)) = (self.stats.get(target), self.health.get_mut(target))
-        else {
-            return;
-        };
-        let before = pool.hp;
         let restored = Fixed {
             raw: net.min(i64::from(i32::MAX)) as i32,
         };
-        pool.hp = (pool.hp + restored).min(stats.max_hp);
-        let gained = pool.hp - before;
+        let gained = super::restoration::settle_promise_healing(
+            target,
+            restored,
+            &self.stats,
+            &mut self.health,
+            &mut self.modifiers,
+        );
         if gained > Fixed::ZERO
             && let Some(caster) = caster
         {
@@ -850,7 +844,7 @@ impl World {
                 })
         });
         for &enemy in &targets {
-            if !self.is_debuff_immune(enemy) {
+            if !self.blocks_instant_effect(enemy, false) {
                 self.dispel(enemy, Dispel::Buffs, DispelPower::Basic);
             }
         }
@@ -935,11 +929,9 @@ impl World {
         let Some(viewer) = viewer else {
             return false;
         };
-        self.seats.iter().any(|seat| {
-            viewer == seat.team
-                && seat
-                    .unit
-                    .is_some_and(|hero| self.has_ability_or_innate(hero, AbilityId::PROGNOSTICATE))
+        self.kit_carrying_heroes().into_iter().any(|hero| {
+            self.team.get(hero) == Some(&viewer)
+                && self.has_ability_or_innate(hero, AbilityId::PROGNOSTICATE)
         })
     }
 

@@ -153,6 +153,7 @@ impl World {
             return false;
         };
         if !self.alive(mark)
+            || !self.can_see_of(user, mark)
             || self.kind.get(mark) != Some(&UnitKind::Hero)
             || self.stats.get(mark).is_some_and(|s| s.invulnerable)
             || (mark != user
@@ -170,8 +171,8 @@ impl World {
                 spec.duration_ticks,
             )
         } else {
-            if self.stats.get(mark).is_some_and(|s| s.spell_immune) {
-                return false;
+            if self.check_item_spell_shield(user, mark, item) {
+                return true;
             }
             (
                 ModifierKind::SoulDamage {
@@ -346,17 +347,7 @@ impl World {
     /// Consecrated Wraps damage hook: on enemy player or Roshan damage, resets charge
     /// recharge timer and consumes held charges to grant an all-damage barrier + MS burst.
     pub(crate) fn on_consecrated_wraps_damage(&mut self, blow: &Landed) {
-        if blow.removal || blow.amount <= 0 {
-            return;
-        }
-        let target_team = self.team.get(blow.target).copied();
-        let from_enemy_player_or_roshan = blow.source.is_some_and(|source| {
-            source != blow.target
-                && self.team.get(source).copied() != target_team
-                && (self.owner.get(source).is_some()
-                    || self.kind.get(source) == Some(&UnitKind::Roshan))
-        });
-        if !from_enemy_player_or_roshan || !self.is_non_illusion_hero(blow.target) {
+        if !self.is_non_illusion_hero(blow.target) {
             return;
         }
         self.apply_consecrated_wraps_burst(blow.target);
@@ -379,6 +370,7 @@ impl World {
             stack.recharge_left = cb.recharge_ticks.min(u32::from(u16::MAX)) as u16;
             if charges > 0 {
                 stack.charges = 0;
+                stack.touched = true;
             }
         }
         self.sync_mirrored_inventories();
@@ -540,7 +532,7 @@ impl World {
                     || self
                         .stats
                         .get(other)
-                        .is_some_and(|s| s.invulnerable || s.spell_immune)
+                        .is_some_and(|s| s.invulnerable || s.out_of_world)
                 {
                     return None;
                 }

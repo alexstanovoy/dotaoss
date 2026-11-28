@@ -93,6 +93,7 @@ pub struct StatsCx<'a> {
     /// Health and damage a creep was raised with beyond its kind.
     pub bonus: &'a Table<StatBonus>,
     pub inventory: &'a Table<Inventory>,
+    pub(crate) inventory_role: &'a Table<crate::game::InventoryRole>,
     pub owner: &'a Table<bota_proto::SlotId>,
     pub team: &'a Table<bota_proto::Team>,
     pub modifiers: &'a Table<Modifiers>,
@@ -118,12 +119,13 @@ pub struct StatsCx<'a> {
     pub weaver: &'a crate::game::WeaverState,
     /// Active Clinkz Death Pact bonus max HP state.
     pub clinkz: &'a crate::game::ClinkzState,
+    pub(crate) morph_forms: &'a [crate::game::MorphForm],
     pub rattletrap: &'a crate::game::RattletrapState,
     pub transform: &'a Table<crate::game::Transform>,
     /// Whether it is night, which every unit sees by.
     pub night: bool,
     /// Heroes whose Divine Regalia broke on death (M4).
-    pub broken_regalia: &'a [Entity],
+    pub neutral_items: &'a crate::game::NeutralItemsState,
     /// Lane creep march state, including `off_lane_ticks` for `modifier_Creep_Slow`.
     pub march: &'a Table<crate::game::March>,
     /// The one entity to rewrite, for one whose stats change within a tick (an item used that
@@ -167,6 +169,12 @@ fn derive_one(cx: &mut StatsCx<'_>, entity: Entity, kind: &'static UnitDef) {
     state.settle_combat();
     state.settle_pools();
     state.now.attack_time = state.bat.resolve();
+    state.now.magic_resist_without_immunity_bp =
+        (state.now.immunity_magic_resist_bp != 0).then_some(state.now.magic_resist_bp);
+    state.now.magic_resist_bp = bota_core::resist_both(
+        state.now.magic_resist_bp,
+        state.now.immunity_magic_resist_bp,
+    );
     state.cx.stats.insert_untracked(entity, state.now);
 }
 
@@ -450,6 +458,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let in_dragon_form = wears_effect(modifiers, EffectId::ELDER_DRAGON_FORM);
         let in_troll_melee = wears_effect(modifiers, EffectId::TROLL_MELEE_STANCE);
         let mut bat = BatPlan::new(now.attack_time);
+        apply_morph_attack_form(&mut now, cx.morph_forms, entity);
         apply_attack_forms(
             &mut now,
             &mut bat,
@@ -466,7 +475,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
             modifiers.is_some_and(|row| crate::game::break_with_immunity(row, spell_immune));
         let has_item_debuff_immunity = modifiers.is_some_and(|row| {
             row.active().any(|held| {
-                bota_core::item_modifier(held.kind).is_some_and(|template| template.debuff_immune)
+                crate::game::checked_item_modifier(held.kind)
+                    .is_some_and(|template| template.debuff_immune)
             })
         });
         let working = WorkingModifiers::new(
@@ -708,6 +718,10 @@ impl<'a, 'data> Derivation<'a, 'data> {
         // it only stops new souls from being gathered (Liquipedia, Break).
         add_heap(now, held(ModifierKind::flesh_heap), book);
         for m in working() {
+            if let Some(crate::game::ModifierRuntime::AttributeShift(points)) = m.runtime {
+                now.attributes.strength -= points;
+                now.attributes.agility += points;
+            }
             match m.kind {
                 ModifierKind::SwiftBlink { bonus_agi, .. } => {
                     now.attributes.agility += Fixed::from_int(bonus_agi);
@@ -762,7 +776,19 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let illusion = self.illusion;
         let carried = self.carried;
         let book = self.book;
-        if !illusion && kind.kind == bota_proto::UnitKind::Hero {
+        let hero_items = kind.kind == bota_proto::UnitKind::Hero
+            || matches!(
+                self.cx.hero_body_role.get(entity),
+                Some(crate::game::HeroBodyRole::SpiritBear { .. })
+            );
+        if !illusion
+            && hero_items
+            && self
+                .cx
+                .inventory_role
+                .get(entity)
+                .is_none_or(|role| role.owns_items())
+        {
             now.true_sight = now.true_sight.max(self.item_true_sight);
         }
         add_essence_shift(now, modifiers.get(entity));
@@ -891,7 +917,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         // broken.
         if wears(ModifierKind::SpellImmunity) && !has_item_debuff_immunity && !illusion {
             let bkb_mr_bp = 60 * rules::NOMINAL_BP / 100;
-            now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, bkb_mr_bp);
+            add_magic_resistance(now, bkb_mr_bp, true);
         }
     }
 
@@ -982,7 +1008,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
             now.armor -= wearer.base_armor * Fixed::from_ratio(no_armor_pct, 100);
         }
         // Sniper's Take Aim passive attack range bonus (breakable, inherited by illusions).
-        if !wearer.broken
+        if wearer.ranged
+            && !wearer.broken
             && let Some(book) = book
             && let Some(slot) = self.ranks.learned(AbilityId::TAKE_AIM)
         {
@@ -1473,7 +1500,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let book = self.book;
         let wearer = self.intermediate.wearer;
         // Templar Assassin's Psi Blades passive: bonus attack range (respects Break).
-        if !wearer.broken
+        if wearer.ranged
+            && !wearer.broken
             && let Some(book) = book
             && let Some(slot) = self.ranks.learned(AbilityId::PSI_BLADES)
         {
@@ -1643,7 +1671,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             let idx = usize::from(slot.level - 1).min(2);
             let grow = &TINY_GROW_V;
             now.armor += Fixed::from_int(grow.bonus_armor.value.levels[idx].int());
-            sums.bonus_damage += grow.bonus_damage.value.levels[idx].int();
+            sums.bonus_damage += kept(wearer.illusion, grow.bonus_damage.value.levels[idx].int());
             now.attack_speed += Fixed::from_int(grow.attack_speed_reduction.value.levels[0].int());
             now.move_speed += Fixed::from_int(grow.move_speed.value.levels[idx].int());
         }
@@ -2282,7 +2310,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             now.illusion_spell_amp_bp =
                 Some([now.physical_amp_bp, now.magic_amp_bp, now.pure_amp_bp]);
             let dealt_bp = illusion.dealt_bp
-                + super::spectre::illusion_damage_bonus(abilities.get(illusion.of));
+                + super::spectre::illusion_damage_bonus(abilities.get(illusion.owner()));
             if let Some(vision) = super::spectre::spectre_illusion_vision(modifiers.get(entity)) {
                 now.vision = vision;
             }
@@ -2685,12 +2713,14 @@ fn inventory_stats(
         }
         None
     } else {
-        Some(super::gear::carried_bonus_with_inventory_observer(
+        Some(super::gear::carried_bonus_with_inventory_potency(
             bag,
             now.projectile_speed.is_some(),
             illusion,
             holder_slot,
-            cx.broken_regalia.contains(&entity),
+            cx.neutral_items.broken_regalia.contains(&entity),
+            bag.neutral
+                .map_or(0, |slot| cx.neutral_items.curio_bonus(slot.artifact.owner)),
             |stack| items.observe(stack),
         ))
     };
@@ -2716,6 +2746,19 @@ fn wears_effect(modifiers: Option<&Modifiers>, effect: EffectId) -> bool {
     modifiers.is_some_and(|row| row.active().any(|held| held.kind.effect_id() == effect))
 }
 
+fn apply_morph_attack_form(now: &mut Stats, forms: &[crate::game::MorphForm], entity: Entity) {
+    if let Some(form) = forms.iter().find(|form| form.owner == entity && form.worn) {
+        now.primary = match form.primary_attribute {
+            Some(0) => Some(bota_proto::Attribute::Strength),
+            Some(1) => Some(bota_proto::Attribute::Agility),
+            Some(2) => Some(bota_proto::Attribute::Intelligence),
+            _ => None,
+        };
+        now.projectile_speed = form.projectile_speed;
+        now.attack_range = form.attack_range;
+    }
+}
+
 fn apply_attack_forms(
     now: &mut Stats,
     bat: &mut BatPlan,
@@ -2735,6 +2778,7 @@ fn apply_attack_forms(
             .max(Fixed::from_int(150));
         bat.base = sw.base_attack_time.at(0).secs().0;
     }
+    super::lycan::apply_lycan_attack_form(now, modifiers);
     let meta_level = modifiers.and_then(|on_it| {
         on_it.active().find_map(|h| {
             (h.kind.effect_id() == EffectId::METAMORPHOSIS)
@@ -2754,6 +2798,7 @@ fn apply_attack_forms(
         }
         now.damage += meta_data.bonus_damage.at(meta_lvl).int();
     }
+    crate::game::true_form_melee_stats(now, modifiers);
 }
 
 fn add_attributes(attributes: &mut Attributes, delta: bota_core::StatDelta) {
@@ -3568,10 +3613,11 @@ impl ModifierFold<'_> {
             }
             ModifierKind::Spell { ability, level, .. } => {
                 if let Some(buff) = spell_buff(ability) {
-                    add_buff(now, sums, &buff, level, wearer);
+                    add_buff(now, sums, &buff, level, wearer, false);
                 }
             }
             ModifierKind::ItemBuff { amount, .. } => {
+                let template = crate::game::checked_item_modifier(held.kind);
                 if let Some((buff, level)) = held.kind.stat_buff_for(wearer.ranged) {
                     add_buff(
                         now,
@@ -3582,9 +3628,10 @@ impl ModifierFold<'_> {
                             illusion: false,
                             ..wearer
                         },
+                        template.is_some_and(|template| template.debuff_immune),
                     );
                 }
-                if let Some(template) = bota_core::item_modifier(held.kind) {
+                if let Some(template) = template {
                     if template.active_damage_block.is_some() && amount > 0 {
                         bota_core::push_damage_block(
                             &mut now.damage_blocks,
@@ -3690,7 +3737,7 @@ impl ModifierFold<'_> {
         let wearer = self.wearer;
         match held.kind {
             ModifierKind::StatBuff { buff, .. } => {
-                add_buff(now, sums, &buff, 1, wearer);
+                add_buff(now, sums, &buff, 1, wearer, false);
             }
             ModifierKind::Afterburner { half_ms } => {
                 now.move_speed += Fixed::from_ratio(i32::from(half_ms), 2);
@@ -3743,7 +3790,7 @@ impl ModifierFold<'_> {
                 if pct != 0 {
                     let resist_bp = (pct * rules::NOMINAL_BP / 100)
                         .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
-                    now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, resist_bp);
+                    add_magic_resistance(now, resist_bp, true);
                 }
             }
             ModifierKind::FingerPunch { level, .. } => {
@@ -4386,7 +4433,7 @@ impl ModifierFold<'_> {
                 }
                 if !wearer.illusion {
                     let resist_bp = 80 * rules::NOMINAL_BP / 100;
-                    now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, resist_bp);
+                    add_magic_resistance(now, resist_bp, true);
                 }
             }
             ModifierKind::Omnislash {
@@ -4550,14 +4597,14 @@ fn item_buff_outranked(
     modifiers: &Table<Modifiers>,
 ) -> bool {
     let rank = |modifier: &Modifier| {
-        let template = bota_core::item_modifier(modifier.kind)?;
+        let template = crate::game::checked_item_modifier(modifier.kind)?;
         let family = template.buff_family?;
         let ModifierKind::ItemBuff { item, index, .. } = modifier.kind else {
             return None;
         };
         Some((family, (template.priority, modifier.source, item.0, index)))
     };
-    let Some(template) = bota_core::item_modifier(held.kind) else {
+    let Some(template) = crate::game::checked_item_modifier(held.kind) else {
         return false;
     };
     let ours = rank(held);
@@ -4566,7 +4613,7 @@ fn item_buff_outranked(
             !disabled_in(modifiers, other)
                 && super::support::item_works(other.kind, spell_immune)
                 && (template.superseded_by.contains(&other.kind.effect_id())
-                    || bota_core::item_modifier(other.kind)
+                    || crate::game::checked_item_modifier(other.kind)
                         .is_some_and(|ot| ot.supersedes.contains(&held.kind.effect_id()))
                     || ours.zip(rank(other)).is_some_and(
                         |((our_family, ours), (their_family, theirs))| {
@@ -4579,7 +4626,14 @@ fn item_buff_outranked(
 
 /// What a spell's buff is worth at a level: everything of it but what it
 /// does to regeneration, which [`bota_core::regen`] reads.
-fn add_buff(now: &mut Stats, sums: &mut Sums, buff: &Buff, level: u8, wearer: Wearer) {
+fn add_buff(
+    now: &mut Stats,
+    sums: &mut Sums,
+    buff: &Buff,
+    level: u8,
+    wearer: Wearer,
+    immunity: bool,
+) {
     let of = |stat| buff.get(stat, level);
     sums.pace.change(of(Stat::MovePct));
     now.attack_speed += Fixed::from_int(of(Stat::AttackSpeed));
@@ -4614,7 +4668,7 @@ fn add_buff(now: &mut Stats, sums: &mut Sums, buff: &Buff, level: u8, wearer: We
     if resist != 0 {
         let resist_bp =
             (resist * rules::NOMINAL_BP / 100).clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
-        now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, resist_bp);
+        add_magic_resistance(now, resist_bp, immunity);
     }
     sums.damage_pct += kept(wearer.illusion, of(Stat::DamagePct));
     sums.bonus_damage += kept(wearer.illusion, of(Stat::Damage));
@@ -4639,6 +4693,15 @@ fn add_buff(now: &mut Stats, sums: &mut Sums, buff: &Buff, level: u8, wearer: We
         (i64::from(now.damage_taken_bp) * i64::from(100 + of(Stat::IncomingDamagePct)) / 100)
             .clamp(0, i32::MAX.into()) as i32;
     add_buff_rates_and_range(now, of);
+}
+
+fn add_magic_resistance(now: &mut Stats, amount: i32, immunity: bool) {
+    let total = if immunity {
+        &mut now.immunity_magic_resist_bp
+    } else {
+        &mut now.magic_resist_bp
+    };
+    *total = bota_core::resist_both(*total, amount);
 }
 
 fn add_buff_rates_and_range(now: &mut Stats, of: impl Fn(Stat) -> i32) {
@@ -4764,7 +4827,11 @@ fn add_stat_delta(
         if pct != 0 {
             let resist_bp = (pct * rules::NOMINAL_BP / 100)
                 .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
-            now.magic_resist_bp = bota_core::resist_both(now.magic_resist_bp, resist_bp);
+            add_magic_resistance(
+                now,
+                resist_bp,
+                flags.has(bota_core::ModFlags::DEBUFF_IMMUNE),
+            );
         }
     } else if delta.magic_resist_pct < 0 {
         let_more_magic_through(now, -i32::from(delta.magic_resist_pct));
@@ -5063,6 +5130,8 @@ const BASE_STATS: Stats = Stats {
     min_armor: None,
     glacier_high_ground: false,
     magic_resist_bp: 0,
+    immunity_magic_resist_bp: 0,
+    magic_resist_without_immunity_bp: None,
     status_resist_bp: 0,
     debuff_amp_pct: 0,
     physical_amp_bp: rules::NOMINAL_BP,
