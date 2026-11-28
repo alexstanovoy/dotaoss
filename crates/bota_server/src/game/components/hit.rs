@@ -352,6 +352,8 @@ pub enum HitEffect {
     FractionalDamage,
     /// A previously mitigated False Promise ledger payout.
     PromiseSettlement,
+    /// A previously mitigated Prophet's Pendulum delayed debt pulse.
+    PendulumRepayment,
     /// The partner's share of one paid Fling hit.
     FlingShare,
     /// Unscaled attack damage against a structure, rounded after mitigation.
@@ -541,6 +543,28 @@ pub struct Fear {
     /// torn resistance, none since 7.42 and kept to be offered again.
     pub tear_pct: i32,
 }
+impl HitEffect {
+    fn hash_shadowraze(fnv: &mut Fnv, stack_damage: i32, slow_pct: u8) {
+        fnv.u8(1);
+        stack_damage.state_hash(fnv);
+        if slow_pct != 0 {
+            fnv.u8(0xB7);
+            slow_pct.state_hash(fnv);
+        }
+    }
+
+    fn hash_requiem(fnv: &mut Fnv, level: u8, fear: Fear, heal_pct: i32, line: Option<Entity>) {
+        fnv.u8(2);
+        level.state_hash(fnv);
+        fear.state_hash(fnv);
+        if heal_pct != 0 || line.is_some() {
+            fnv.u8(0xB8);
+            heal_pct.state_hash(fnv);
+            line.state_hash(fnv);
+        }
+    }
+}
+
 impl StateHash for HitEffect {
     fn state_hash(&self, fnv: &mut Fnv) {
         match self {
@@ -548,6 +572,7 @@ impl StateHash for HitEffect {
             HitEffect::FractionalDamage => fnv.u8(0x34),
             HitEffect::PromiseSettlement => fnv.u8(0xB2),
             HitEffect::FlingShare => fnv.u8(0xB3),
+            HitEffect::PendulumRepayment => fnv.u8(0xB4),
             HitEffect::CreepBuildingAttack { class_pct } => {
                 fnv.u8(0xF0);
                 class_pct.state_hash(fnv);
@@ -560,29 +585,13 @@ impl StateHash for HitEffect {
             HitEffect::Shadowraze {
                 stack_damage,
                 slow_pct,
-            } => {
-                fnv.u8(1);
-                stack_damage.state_hash(fnv);
-                if *slow_pct != 0 {
-                    fnv.u8(0xB7);
-                    slow_pct.state_hash(fnv);
-                }
-            }
+            } => Self::hash_shadowraze(fnv, *stack_damage, *slow_pct),
             HitEffect::Requiem {
                 level,
                 fear,
                 heal_pct,
                 line,
-            } => {
-                fnv.u8(2);
-                level.state_hash(fnv);
-                fear.state_hash(fnv);
-                if *heal_pct != 0 || line.is_some() {
-                    fnv.u8(0xB8);
-                    heal_pct.state_hash(fnv);
-                    line.state_hash(fnv);
-                }
-            }
+            } => Self::hash_requiem(fnv, *level, *fear, *heal_pct, *line),
             HitEffect::Stun { ticks } => {
                 fnv.u8(3);
                 ticks.state_hash(fnv);

@@ -543,3 +543,48 @@ fn fire_shield_consumes_one_charge_per_hero_attack_within_same_wave_and_ignores_
         "only one hero attack in the wave may consume the last charge (creep={creep_loss}, two_hero={same_wave_loss})"
     );
 }
+
+#[test]
+fn fire_shield_spends_only_one_charge_on_sniper_attack_with_headshot() {
+    let mut fx = HeroTestFixture::with_foe(HeroId::OGRE_MAGI, HeroId::SNIPER, 300);
+    let (hero, sniper) = (fx.hero, fx.foe);
+    fx.set_level_and_skills(sniper, 7, [0, 4, 4, 0]);
+    fx.world.put_modifier(
+        hero,
+        crate::game::Modifier::new(
+            ModifierKind::Stacks {
+                effect: EffectId::FIRE_SHIELD,
+                stacks: 2,
+                max_stacks: 3,
+                per_stack: bota_core::StatDelta::ZERO,
+                dispel: bota_core::Dispel::Basic,
+            },
+            Some(hero),
+            None,
+            Some(300),
+        ),
+    );
+    fx.world.refresh_stats();
+    assert!(fx.world.cast_take_aim(sniper, 3));
+    super::hero_harness::push_attack_hit(&mut fx.world, sniper, hero, 80);
+    fx.step(2);
+    let stacks_left = fx
+        .world
+        .modifiers
+        .get(hero)
+        .and_then(|m| {
+            m.active().find_map(|h| match h.kind {
+                ModifierKind::Stacks {
+                    effect: EffectId::FIRE_SHIELD,
+                    stacks,
+                    ..
+                } => Some(stacks),
+                _ => None,
+            })
+        })
+        .unwrap_or(0);
+    assert_eq!(
+        stacks_left, 1,
+        "Sniper attack + Headshot bonus damage must spend only 1 Fire Shield charge"
+    );
+}

@@ -1778,3 +1778,80 @@ fn prophets_pendulum_lethal_delayed_debt_kills_carrier() {
         "lethal damage delayed by Prophet's Pendulum must kill the carrier"
     );
 }
+
+fn collect_pendulum_repayment(
+    world: &mut World,
+    hero: Entity,
+    pendulum: ItemId,
+    ticks: u32,
+) -> (i32, Vec<Option<bota_proto::EntityId>>) {
+    let mut repaid = 0;
+    let mut sources = Vec::new();
+    for _ in 0..ticks {
+        for ev in world.step() {
+            if let EventKind::Damaged {
+                source,
+                target,
+                amount,
+                inflictor: Some(Inflictor::Item(item)),
+                ..
+            } = ev.kind()
+                && target == wire_id(hero)
+                && item == pendulum
+            {
+                repaid += amount;
+                sources.push(source);
+            }
+        }
+    }
+    (repaid, sources)
+}
+
+#[test]
+fn prophets_pendulum_repayment_ignores_incoming_amp_and_attacker_combo_breaker() {
+    let (mut world, hero, foe, pendulum) = armed_duel("item_prophets_pendulum", false);
+    world.set_order(foe, crate::game::UnitOrder::Stand);
+    world.set_order(hero, crate::game::UnitOrder::Stand);
+    world.transform.get_mut(foe).unwrap().pos = MID + Vec2::from_ints(1200, 0);
+    world.stats.get_mut(hero).unwrap().max_hp = Fixed::from_int(3000);
+    world.health.get_mut(hero).unwrap().hp = Fixed::from_int(2500);
+    let amp_mod = bota_core::ModifierKind::StatMod {
+        effect: EffectId::SHADOWRAZE,
+        dispel: bota_core::Dispel::Basic,
+        stackable: false,
+        delta: bota_core::StatDelta {
+            incoming_damage_pct: 50,
+            ..bota_core::StatDelta::ZERO
+        },
+        flags: bota_core::ModFlags::NONE,
+    };
+    world.put_modifier(
+        hero,
+        crate::game::Modifier::new(amp_mod, Some(foe), None, Some(600)),
+    );
+    world.refresh_stats();
+
+    // 100 Pure * 1.50 incoming = 150 post-mitigation; 30% delayed = 45.
+    world.push_hit(Some(foe), hero, 100, DamageKind::Pure, None);
+    world.step();
+    world.put_modifier(
+        foe,
+        crate::game::Modifier::new(
+            bota_core::ModifierKind::ComboBreaker,
+            Some(foe),
+            None,
+            Some(600),
+        ),
+    );
+    world.refresh_stats();
+    let (repaid, _) = collect_pendulum_repayment(&mut world, hero, pendulum, 270);
+    assert_eq!(
+        repaid, 45,
+        "Pendulum must repay exact 1x debt despite incoming amp and Combo Breaker"
+    );
+
+    world.push_hit(None, hero, 100, DamageKind::Pure, None);
+    world.step();
+    let (_, sources) = collect_pendulum_repayment(&mut world, hero, pendulum, 60);
+    assert!(!sources.is_empty() && sources.iter().all(Option::is_none));
+}

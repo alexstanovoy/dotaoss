@@ -205,7 +205,7 @@ fn teleport_multi_tp_penalty_outpost_4s_fountain_and_bot_exemption() {
         90,
         "BoT 1 must channel 3.0s (90t) exempt from multi-TP penalty"
     );
-    world.inventory.get_mut(h4).unwrap().slots[0] = Some(fresh_stack(ItemId::TRAVEL_BOOTS_2, 0));
+    hand_item(&mut world, h4, ItemId::TRAVEL_BOOTS_2, 0);
     world.refresh_stats();
     assert_eq!(
         world.teleport_channel_ticks(h4, Target::Pos(tower_pos), scroll, scroll_def.duration),

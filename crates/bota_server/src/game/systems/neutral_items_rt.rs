@@ -1263,8 +1263,8 @@ impl World {
                     };
                     p.remaining -= dmg;
                     if dmg > 0 {
-                        let hit = Hit::spell(
-                            p.source.or(Some(p.entity)),
+                        let mut hit = Hit::spell(
+                            p.source,
                             Some(Inflictor::Item(PROPHETS_PENDULUM)),
                             p.entity,
                             dmg,
@@ -1272,7 +1272,9 @@ impl World {
                             rules::NOMINAL_BP,
                         )
                         .with_removal(true)
-                        .with_spares(p.spares);
+                        .with_spares(p.spares)
+                        .with_effect(crate::game::HitEffect::PendulumRepayment);
+                        hit.spell = false;
                         world.hits.push_back(hit);
                     }
                 }

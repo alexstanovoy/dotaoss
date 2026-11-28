@@ -570,12 +570,13 @@ impl HitCx<'_> {
                 )
             })
         });
-        let source_combo_breaker = blow.source.is_some_and(|src| {
-            modifiers.get(src).is_some_and(|m| {
-                m.active()
-                    .any(|held| held.kind == ModifierKind::ComboBreaker)
-            })
-        });
+        let source_combo_breaker = blow.effect != HitEffect::PendulumRepayment
+            && blow.source.is_some_and(|src| {
+                modifiers.get(src).is_some_and(|m| {
+                    m.active()
+                        .any(|held| held.kind == ModifierKind::ComboBreaker)
+                })
+            });
         if !standing
             && blow.riders != Riders::NONE
             && let Some(source) = blow.source
@@ -1354,6 +1355,7 @@ impl HitCx<'_> {
                 .inventory
                 .get_mut(blow.target)
                 .filter(|_| enemy && carapace.is_none() && !self.illusion.contains(blow.target)),
+            holder: self.owner.get(blow.target).copied(),
             wtf: self.wtf,
         };
         let hero_attacker = enemy
@@ -1647,6 +1649,7 @@ impl HitCx<'_> {
         let threshold = Damage::fixed(max_hp)
             .percent(disk.value_int("health_threshold_pct"))
             .health();
+        let holder = self.owner.get(target).copied();
         if hp - lost > threshold
             || self.kind.get(target) != Some(&UnitKind::Hero)
             || self.illusion.contains(target)
@@ -1656,7 +1659,10 @@ impl HitCx<'_> {
                     .take(rules::INVENTORY_SLOTS)
                     .flatten()
                     .any(|stack| {
-                        stack.id == ItemId::AEON_DISK && stack.mute == 0 && stack.cooldown == 0
+                        stack.id == ItemId::AEON_DISK
+                            && stack.mute == 0
+                            && stack.cooldown == 0
+                            && !super::gear::item_muted_for_foreign_owner(holder, stack)
                     })
             })
         {
@@ -2265,6 +2271,7 @@ fn apply_attack_shield_reductions(
     let mut fire_shield_caster = None;
     if hero_attacker
         && !blow.removal
+        && blow.category != Category::DamageBonus
         && let Some(idx) = mods.0.iter().position(|h| {
             matches!(
                 h.kind,
@@ -2338,6 +2345,10 @@ fn damage_taken<const AMPLIFIED: bool>(
     illusion_taken_bp: Option<i32>,
     hero_attacker: bool,
 ) -> (Damage, Damage, Damage, Option<Entity>) {
+    if blow.effect == HitEffect::PendulumRepayment {
+        let exact = Damage::whole(blow.amount.max(0));
+        return (exact, exact, exact, None);
+    }
     let (amount, mut taken, protected) = mitigated_damage::<AMPLIFIED>(
         (blow, shred_source),
         stat,
@@ -2904,6 +2915,7 @@ fn apply_attack_proc(
 struct MagicGuard<'a> {
     /// The target's inventory; absent where no block answers to the blow.
     bag: Option<&'a mut Inventory>,
+    holder: Option<bota_proto::SlotId>,
     wtf: bool,
 }
 
@@ -2929,7 +2941,11 @@ impl MagicGuard<'_> {
             let Some(guard) = def.magic_block else {
                 continue;
             };
-            if stack.mute != 0 || stack.cooldown != 0 || dealt.floor() < guard.min_damage {
+            if stack.mute != 0
+                || stack.cooldown != 0
+                || super::gear::item_muted_for_foreign_owner(self.holder, stack)
+                || dealt.floor() < guard.min_damage
+            {
                 continue;
             }
             stack.cooldown = if self.wtf {
@@ -3112,6 +3128,7 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
         HitEffect::None
         | HitEffect::FractionalDamage
         | HitEffect::PromiseSettlement
+        | HitEffect::PendulumRepayment
         | HitEffect::FlingShare
         | HitEffect::CreepBuildingAttack { .. }
         | HitEffect::Dismember

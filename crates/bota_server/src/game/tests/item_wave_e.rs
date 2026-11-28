@@ -1361,3 +1361,60 @@ fn borrowed_non_shareable_items_grant_no_passive_or_active_effects() {
         "borrowed non-shareable BKB owned by another seat must not activate"
     );
 }
+
+#[test]
+fn borrowed_aeon_disk_raindrops_and_urn_do_not_trigger_passives() {
+    let raindrops = bota_core::item_by_key("item_infused_raindrop").unwrap();
+    let urn = bota_core::item_by_key("item_urn_of_shadows").unwrap();
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 400);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::LION, (120, 0));
+    let mut aeon = crate::game::ItemStack::granted(ItemId::AEON_DISK, SlotId(0), 0, 0);
+    aeon.mute = 0;
+    let mut drop_stack = crate::game::ItemStack::granted(raindrops, SlotId(0), 0, 6);
+    drop_stack.mute = 0;
+    let mut urn_stack = crate::game::ItemStack::granted(urn, SlotId(0), 0, 0);
+    urn_stack.mute = 0;
+    let bag = fx.world.inventory.get_mut(ally).unwrap();
+    bag.slots[0] = Some(aeon);
+    bag.slots[1] = Some(drop_stack);
+    bag.slots[2] = Some(urn_stack);
+    fx.world.refresh_stats();
+
+    fx.world.push_hit(
+        Some(fx.foe),
+        ally,
+        300,
+        bota_proto::DamageKind::Magical,
+        None,
+    );
+    fx.world
+        .push_hit(Some(fx.foe), ally, 400, bota_proto::DamageKind::Pure, None);
+    fx.step(2);
+    assert!(
+        !fx.has_effect(ally, bota_proto::EffectId::AEON_DISK_BUFF),
+        "borrowed Aeon Disk must not trigger Combo Breaker"
+    );
+    assert_eq!(
+        fx.world.inventory.get(ally).unwrap().slots[1]
+            .unwrap()
+            .charges,
+        6,
+        "borrowed Infused Raindrops must not trigger magic block"
+    );
+
+    fx.world.push_hit(
+        Some(fx.hero),
+        fx.foe,
+        10_000,
+        bota_proto::DamageKind::Pure,
+        None,
+    );
+    fx.step(2);
+    assert_eq!(
+        fx.world.inventory.get(ally).unwrap().slots[2]
+            .unwrap()
+            .charges,
+        0,
+        "borrowed Urn of Shadows must not collect kill charges"
+    );
+}

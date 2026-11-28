@@ -73,14 +73,18 @@ impl World {
         &self,
         holder: Entity,
     ) -> impl Iterator<Item = (usize, &ItemStack)> + '_ {
-        self.inventory.get(holder).into_iter().flat_map(|bag| {
+        let owner = self.owner.get(holder).copied();
+        self.inventory.get(holder).into_iter().flat_map(move |bag| {
             bag.slots
                 .iter()
                 .take(rules::INVENTORY_SLOTS)
                 .enumerate()
-                .filter_map(|(slot, held)| {
+                .filter_map(move |(slot, held)| {
                     held.as_ref()
-                        .filter(|stack| stack.mute == 0)
+                        .filter(|stack| {
+                            stack.mute == 0
+                                && !super::gear::item_muted_for_foreign_owner(owner, stack)
+                        })
                         .map(|stack| (slot, stack))
                 })
         })
