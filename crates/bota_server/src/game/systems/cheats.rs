@@ -377,6 +377,15 @@ impl World {
         if seat.created {
             return Err(RejectReason::NotYourUnit);
         }
+        if let Some(target) = unit
+            && let Some(owner) = self.owner_seat_of(target)
+            && owner != slot
+            && !self
+                .seat(owner)
+                .is_some_and(|owner_seat| owner_seat.created)
+        {
+            return Err(RejectReason::NotYourUnit);
+        }
         bota_core::cheat_refusal(
             self.cheats,
             *cheat,

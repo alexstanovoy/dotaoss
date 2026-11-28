@@ -22,9 +22,9 @@ const TAIL: usize = 4 + MAGIC.len();
 pub const OVERHEAD: usize = 8 + TAIL;
 
 /// The trailer for a metadata file, to be written right after a replay's compressed stream.
-/// None when the file is longer than a trailer may carry.
+/// None when the file is empty or longer than a trailer may carry.
 pub fn frame(meta: &[u8]) -> Option<Vec<u8>> {
-    if meta.len() > MAX_META_BYTES + END_RESERVE_BYTES {
+    if meta.is_empty() || meta.len() > MAX_META_BYTES + END_RESERVE_BYTES {
         return None;
     }
     let payload = u32::try_from(meta.len() + TAIL).ok()?;

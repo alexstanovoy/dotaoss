@@ -661,6 +661,7 @@ fn an_oversized_optional_name_does_not_hide_the_legacy_match_end() {
 
 #[test]
 fn the_trailer_carries_the_file_whole_and_a_replay_without_one_gives_none() {
+    assert_eq!(trailer::frame(&[]), None);
     let meta = file(&[MetaRecord::Header(header())]);
     let frame = trailer::frame(&meta).expect("a trailer");
     let replay = [b"a stream".to_vec(), frame].concat();

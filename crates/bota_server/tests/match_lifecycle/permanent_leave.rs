@@ -180,9 +180,9 @@ fn a_seat_whose_holder_left_for_good_is_not_taken_back_with_its_key() {
     );
 }
 
-/// A cap the first few hundred ticks of this match reach well before its 900th tick (the whole
-/// 900-tick replay compresses to about 40 KiB).
-const CAP: u64 = 16 << 10;
+/// A cap large enough for Map 2's compressed `MatchStart` (~16.4 KiB) plus opening ticks when
+/// unreserved, yet reached well before tick 900 (the whole 900-tick replay compresses to ~50 KiB).
+const CAP: u64 = 20 << 10;
 
 #[test]
 fn a_departure_after_the_replay_cap_is_in_the_metadata_the_result_reports() {

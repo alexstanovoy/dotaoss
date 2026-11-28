@@ -691,6 +691,64 @@ fn over_tcp_a_player_cannot_order_or_cheat_another_players_hero_with_cheats_off_
     }
 }
 
+fn probe_departed_hero_orders(
+    address: &str,
+    name: &str,
+    key: u8,
+    orders: &[Order],
+    departed_rx: std::sync::mpsc::Receiver<bota_proto::EntityId>,
+) -> Vec<RejectReason> {
+    use bota_proto::{ClientMsg, SeatKey};
+    let (mut link, seated) = Link::join(
+        address,
+        name,
+        HeroId::SHADOW_FIEND,
+        Some(SeatKey([key; 32])),
+    )
+    .expect("peer seated");
+    let mut seat = Seat::new(seated, SessionOptions::default());
+    let mut target = None;
+    let mut sent = 0usize;
+    let mut waiting = false;
+    let mut refusals = Vec::new();
+    for _ in 0..2_000 {
+        let Ok(Some(msg)) = link.recv() else { break };
+        match seat.ingest(msg, &mut ()).expect("sound") {
+            Ingested::Rejected { reason, .. } => {
+                refusals.push(reason);
+                waiting = false;
+            }
+            Ingested::TickComplete { .. } => {
+                if target.is_none()
+                    && let Ok(id) = departed_rx.try_recv()
+                {
+                    target = Some(id);
+                }
+                let session = seat.session_mut().expect("started");
+                if let Some(departed) = target
+                    && !waiting
+                    && sent < orders.len()
+                {
+                    let issued = IssuedOrder {
+                        unit: Some(departed),
+                        ..IssuedOrder::hero(orders[sent])
+                    };
+                    let outgoing = session.issue(issued).expect("issued");
+                    let _ = link.send(&outgoing.message());
+                    sent += 1;
+                    waiting = true;
+                }
+                if let Some(tick) = session.end_turn() {
+                    let _ = link.send(&ClientMsg::Ack { tick });
+                }
+            }
+            Ingested::Over { .. } | Ingested::Aborted { .. } => break,
+            _ => {}
+        }
+    }
+    refusals
+}
+
 #[test]
 fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on() {
     use bota_proto::{ClientMsg, SeatKey, Target, Team};
@@ -712,7 +770,6 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
     ];
     let (address, server) = serve(o);
 
-    // Seat 1 ("leaver") joins, plays 2 ticks, then permanently leaves with LeaveGame.
     let addr_leaver = address.clone();
     let leaver = thread::spawn(move || {
         let (mut link, seated) = Link::join(
@@ -725,9 +782,7 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
         let mut seat = Seat::new(seated, SessionOptions::default());
         let mut ticks = 0u32;
         for _ in 0..200 {
-            let Ok(Some(msg)) = link.recv() else {
-                break;
-            };
+            let Ok(Some(msg)) = link.recv() else { break };
             if let Ingested::TickComplete { .. } = seat.ingest(msg, &mut ()).expect("sound") {
                 ticks += 1;
                 if let Some(tick) = seat.session_mut().and_then(|s| s.end_turn()) {
@@ -741,31 +796,21 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
         }
     });
 
-    // Seat 2 ("enemy") stays connected so the match does not forfeit while Seat 0 tests.
+    let (departed_tx, departed_rx) = std::sync::mpsc::channel();
     let addr_enemy = address.clone();
     let enemy = thread::spawn(move || {
-        let (mut link, seated) = Link::join(
-            &addr_enemy,
-            "enemy",
-            HeroId::SHADOW_FIEND,
-            Some(SeatKey([3; 32])),
-        )
-        .expect("enemy seated");
-        let mut seat = Seat::new(seated, SessionOptions::default());
-        for _ in 0..500 {
-            let Ok(Some(msg)) = link.recv() else {
-                break;
-            };
-            match seat.ingest(msg, &mut ()).expect("sound") {
-                Ingested::TickComplete { .. } => {
-                    if let Some(tick) = seat.session_mut().and_then(|s| s.end_turn()) {
-                        let _ = link.send(&ClientMsg::Ack { tick });
-                    }
-                }
-                Ingested::Over { .. } | Ingested::Aborted { .. } => break,
-                _ => {}
-            }
-        }
+        let enemy_orders = [
+            Order::Move {
+                target: Target::None,
+            },
+            Order::Cheat {
+                cheat: Cheat::RemoveHero,
+            },
+            Order::Cheat {
+                cheat: Cheat::Suicide,
+            },
+        ];
+        probe_departed_hero_orders(&addr_enemy, "enemy", 3, &enemy_orders, departed_rx)
     });
 
     let (mut link, seated) = Link::join(
@@ -776,18 +821,21 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
     )
     .expect("keeper seated");
     let mut seat = Seat::new(seated, SessionOptions::default());
+    // An allied teammate inherits unit control of an abandoned ally, but cheats remain refused on
+    // another real player's hero.
     let orders = [
-        Order::Move {
-            target: Target::None,
-        },
         Order::Cheat {
             cheat: Cheat::RemoveHero,
         },
         Order::Cheat {
             cheat: Cheat::Suicide,
         },
+        Order::Cheat {
+            cheat: Cheat::Levels { count: 1 },
+        },
     ];
     let mut leaver_gone = false;
+    let mut forwarded = false;
     let mut sent = 0usize;
     let mut waiting = false;
     let mut refusals = Vec::new();
@@ -821,6 +869,10 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
                         .player(SlotId(1))
                         .and_then(|p| p.unit)
                         .expect("departed player's hero still in match");
+                    if !forwarded {
+                        let _ = departed_tx.send(departed_hero);
+                        forwarded = true;
+                    }
                     let issued = IssuedOrder {
                         unit: Some(departed_hero),
                         ..IssuedOrder::hero(orders[sent])
@@ -843,18 +895,22 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
     assert_eq!(
         refusals,
         vec![RejectReason::NotYourUnit; orders.len()],
-        "a departed player's hero must remain uncontrollable and unremovable with cheats on"
+        "cheats targeting a departed teammate's hero must be refused with NotYourUnit"
     );
     let view = last_view.expect("a snapshot");
     assert!(
         view.player(SlotId(1)).is_some_and(|p| p.respawn_left == 0),
         "departed player's hero stayed in the match and alive"
     );
-    // Cleanly terminate match so enemy/server threads exit promptly.
     let _ = link.send(&ClientMsg::LeaveGame);
     drop(link);
     leaver.join().expect("leaver thread");
-    enemy.join().expect("enemy thread");
+    let enemy_refusals = enemy.join().expect("enemy thread");
+    assert_eq!(
+        enemy_refusals,
+        vec![RejectReason::NotYourUnit; 3],
+        "an enemy must not control or cheat a departed player's hero"
+    );
     server.join().expect("server thread");
 }
 
