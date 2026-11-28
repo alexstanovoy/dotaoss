@@ -260,11 +260,7 @@ impl World {
             next_strike_ticks: 0,
         });
         self.forget_walk(u);
-        Some(CooldownAdjust::Set(self.lv_ticks(
-            u,
-            &d.ability_cooldown,
-            lvl,
-        )))
+        Some(CooldownAdjust::None)
     }
 
     fn fire_swashbuckle_slash(&mut self, caster: Entity, lvl: usize, dir: Angle, scale_bp: u16) {
@@ -374,11 +370,7 @@ impl World {
         self.handoff_forced_motion_to_owner(u);
         self.forget_walk(u);
         self.ensure_stats(u);
-        Some(CooldownAdjust::Set(self.lv_ticks(
-            u,
-            &PANGOLIER_SHIELD_CRASH_V.ability_cooldown,
-            lvl,
-        )))
+        Some(CooldownAdjust::None)
     }
 
     fn cancel_shield_crash(&mut self, index: usize) {
@@ -541,9 +533,9 @@ impl World {
                 magic_resist_pct: mr as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::DEBUFF_IMMUNE
-                .and(ModFlags::ROOTED)
-                .and(ModFlags::DISARMED),
+            // Roll Up holds Pangolier still on its own (see [`World::pangolier_owns_movement`]),
+            // not as a hostile root: Rolling Thunder and Shield Crash stay castable in it.
+            flags: ModFlags::DEBUFF_IMMUNE.and(ModFlags::DISARMED),
         };
         self.apply_ability_mod(u, rollup_mod, Some(u), Ab::ROLLUP, Some(u32::from(dur) + 2));
         self.forget_walk(u);
@@ -652,11 +644,7 @@ impl World {
         );
         self.forget_walk(u);
         self.ensure_stats(u);
-        Some(CooldownAdjust::Set(self.lv_ticks(
-            u,
-            &d.ability_cooldown,
-            lvl,
-        )))
+        Some(CooldownAdjust::None)
     }
 
     /// Stop Rolling Thunder immediately.
@@ -775,12 +763,8 @@ impl World {
             .iter()
             .any(|state| state.caster == caster)
             || self.pangolier_has_hop(caster)
-            || (self.is_pangolier_rolling(caster) && !self.is_pangolier_rolled_up(caster))
-            || self
-                .pangolier
-                .rollups
-                .iter()
-                .any(|state| state.caster == caster && state.rolling.is_some())
+            || self.is_pangolier_rolling(caster)
+            || self.is_pangolier_rolled_up(caster)
     }
 
     pub(crate) fn pangolier_has_hop(&self, caster: Entity) -> bool {

@@ -521,3 +521,71 @@ fn reactive_roll_up_collision_damage_is_independent_of_attack_damage() {
     };
     assert_eq!(collision(100), collision(0));
 }
+
+fn cooldown_after_cast(f: &mut HeroTestFixture, id: Ab, target: Target) -> (u32, u32) {
+    let slot = slot_of(&f.world, f.hero, id);
+    let level = f.world.abilities.get(f.hero).unwrap().slots[usize::from(slot.0)].level;
+    assert!(f.world.begin_ability(f.hero, slot, target), "{id:?} cast");
+    let left = f.world.abilities.get(f.hero).unwrap().slots[usize::from(slot.0)].cooldown;
+    (left, f.world.ability_cooldown(f.hero, id, level))
+}
+
+#[test]
+fn pangolier_spell_cooldowns_follow_cooldown_reduction() {
+    let mut f = HeroTestFixture::new(HeroId::PANGOLIER, 2000);
+    set_pango_skills(&mut f, 18, 4, 4, 0, 3);
+    let octarine = bota_proto::ItemId::OCTARINE_CORE;
+    super::hero_harness::give_item(&mut f.world, f.hero, bota_proto::SlotId(0), octarine);
+    f.world.refresh_stats();
+    let away = Target::Pos(f.pos(f.hero) + Vec2::from_ints(300, 0));
+    for (id, target, authored) in [
+        (Ab::SWASHBUCKLE, away, 10),
+        (Ab::SHIELD_CRASH, Target::None, 6),
+        (Ab::GYROSHELL, Target::None, 80),
+    ] {
+        let (left, expected) = cooldown_after_cast(&mut f, id, target);
+        assert!(expected < authored * 30, "{id:?}: Octarine shortens it");
+        assert_eq!(
+            left, expected,
+            "{id:?} uses its authored cooldown with the rate"
+        );
+        f.step(40);
+    }
+}
+
+#[test]
+fn pangolier_rollup_allows_rolling_thunder_and_shield_crash_but_holds_still() {
+    let mut f = HeroTestFixture::new(HeroId::PANGOLIER, 2000);
+    set_pango_skills(&mut f, 18, 0, 4, 0, 3);
+    grant_shard(&mut f.world, f.hero);
+    f.step(1);
+    let rollup = slot_of(&f.world, f.hero, Ab::ROLLUP);
+    assert!(f.world.begin_ability(f.hero, rollup, Target::None));
+    f.step(2);
+    assert!(f.world.is_pangolier_rolled_up(f.hero));
+    let at = f.pos(f.hero);
+    f.order(
+        0,
+        Order::Move {
+            target: Target::Pos(at + Vec2::from_ints(400, 0)),
+        },
+    );
+    f.step(10);
+    assert_eq!(f.pos(f.hero), at, "Roll Up is immobile");
+    let crash = slot_of(&f.world, f.hero, Ab::SHIELD_CRASH);
+    assert!(f.world.begin_ability(f.hero, crash, Target::None));
+    f.step(20);
+    let roll = slot_of(&f.world, f.hero, Ab::GYROSHELL);
+    assert!(f.world.begin_ability(f.hero, roll, Target::None));
+}
+
+#[test]
+fn pangolier_hostile_root_still_bars_rolling_thunder() {
+    let mut f = HeroTestFixture::new(HeroId::PANGOLIER, 2000);
+    set_pango_skills(&mut f, 18, 0, 0, 0, 3);
+    f.world
+        .apply_ability_mod(f.hero, Mk::Rooted, Some(f.foe), Ab::SHIELD_CRASH, Some(60));
+    f.world.ensure_stats(f.hero);
+    let roll = slot_of(&f.world, f.hero, Ab::GYROSHELL);
+    assert!(!f.world.begin_ability(f.hero, roll, Target::None));
+}
