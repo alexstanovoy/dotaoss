@@ -30,10 +30,11 @@ pub fn respawn_wait(level: u8, penalty: u32, by_neutrals: bool) -> u32 {
     }
 }
 
-/// Reliable gold accrued since the horn. The clock carries 349/7200 gold per tick,
-/// so consecutive 120-second windows pay 174 and 175 without accumulating drift.
+/// Reliable gold accrued since the horn. Build 6997's server alternates 20- and
+/// 21-tick award intervals. The fixed-rate clock pays their observed average
+/// without a game-time ramp or cumulative integer rounding.
 pub fn passive_gold_by(ticks: u32) -> i32 {
-    (u64::from(ticks) * 349 / (240 * u64::from(rules::TICKS_PER_SECOND))) as i32
+    (u64::from(ticks) * 175 / (120 * u64::from(rules::TICKS_PER_SECOND))) as i32
 }
 
 pub fn passive_gold_at(ticks: u32) -> i32 {
@@ -477,6 +478,14 @@ const fn recipe_fits(parts: &[ItemId]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn passive_gold_matches_observed_two_minute_windows_without_a_time_ramp() {
+        let window = 120 * crate::rules::TICKS_PER_SECOND;
+        assert_eq!(super::passive_gold_by(window), 175);
+        assert_eq!(super::passive_gold_by(2 * window), 350);
+        assert_eq!(super::passive_gold_by(30 * window), 5250);
+    }
+
     #[test]
     fn order_legality_recipe_buffer_covers_all_rows_and_consumes_each_held_part_once() {
         use bota_proto::ItemId;

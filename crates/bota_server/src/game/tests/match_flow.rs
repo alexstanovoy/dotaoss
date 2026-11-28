@@ -218,7 +218,7 @@ fn a_hero_kill_pays_dotas_bounty_first_blood_and_assist_gold() {
 
 /// 7.42: "Passive gold per minute no longer scales over game time".
 #[test]
-fn passive_gold_accrues_at_349_gold_per_240_seconds_after_the_horn() {
+fn passive_gold_starts_after_the_horn_and_pays_175_per_two_minutes() {
     let cfg = config();
     let mut world = World::for_match(&cfg, cfg.rng());
     let start = world.seats[0].gold;
@@ -233,9 +233,9 @@ fn passive_gold_accrues_at_349_gold_per_240_seconds_after_the_horn() {
     world.step();
     assert_eq!(world.seats[0].gold, start + 1, "first gold tick");
     let window = 120 * rules::TICKS_PER_SECOND;
-    assert_eq!(passive_gold_by(window), 174);
+    assert_eq!(passive_gold_by(window), 175);
     assert_eq!(passive_gold_by(2 * window) - passive_gold_by(window), 175);
-    assert_eq!(passive_gold_by(2 * window), 349);
+    assert_eq!(passive_gold_by(2 * window), 350);
 }
 
 #[test]
