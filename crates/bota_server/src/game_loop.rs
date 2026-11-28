@@ -2343,12 +2343,12 @@ impl Server {
         } = told;
         let mut full = world.view_full();
         full.order_delays = line.views(None);
-        let (full_frame, full_view) = snapshot_frame_and_view(full);
+        let full_frame = snapshot_frame(&full);
         let open_eyes = |team| {
             self.delayed.is_some() || has_open_eyes(&self.spectators, team, |id| self.sight_of(id))
         };
         let open_full_frame = open_eyes(None)
-            .then(|| open_snapshot_frame(full_view.clone()))
+            .then(|| open_snapshot_frame(full.clone()))
             .flatten();
         let full_events = visible_events(events, None);
         let sides = [Team::Radiant, Team::Dire].map(|team| {
@@ -2356,7 +2356,7 @@ impl Server {
             let open_frame = open_eyes(Some(team))
                 .then(|| open_snapshot_frame(view.clone()))
                 .flatten();
-            let frame = snapshot_frame(view);
+            let frame = snapshot_frame(&view);
             (
                 team,
                 frame,
@@ -2365,7 +2365,7 @@ impl Server {
             )
         });
         if let Some(frame) = &full_frame {
-            replay.record_snapshot(&full_view, frame);
+            replay.record_snapshot(&full, frame);
         }
         self.send_live_ticks(
             world,
@@ -2902,37 +2902,24 @@ fn with_truncated(end: MatchEnd, truncated: bool) -> MatchEnd {
     }
 }
 
-/// A snapshot as a frame ready to queue, and the view back for whoever reads it too; no frame
-/// when the view does not encode (see [`snapshot_frame`]).
-fn snapshot_frame_and_view(view: WorldView) -> (Option<Vec<u8>>, WorldView) {
-    let message = ServerMsg::Snapshot { view };
-    let frame = encoded_snapshot(&message);
-    let ServerMsg::Snapshot { view } = message else {
-        unreachable!("a snapshot was built");
-    };
-    (frame, view)
-}
-
 /// Open spectators borrow sight, never input identities or acknowledgements.
 fn open_snapshot_frame(mut view: WorldView) -> Option<Vec<u8>> {
     for delay in &mut view.order_delays {
         delay.settled = None;
     }
-    snapshot_frame(view)
+    snapshot_frame(&view)
 }
+
+/// The variant number of [`ServerMsg::Snapshot`]: a struct variant goes on the wire as its number
+/// and then its fields, so this and a view are the message's bytes without moving the view into
+/// one (pinned by a test).
+const SNAPSHOT_VARIANT: u8 = 3;
 
 /// A snapshot as a frame ready to queue. None, told on stderr as an error, when the view does
 /// not encode: within every bound of the protocol, a view may still be larger than a frame.
 /// The tick then goes out without it, rather than the match ending.
-fn snapshot_frame(view: WorldView) -> Option<Vec<u8>> {
-    encoded_snapshot(&ServerMsg::Snapshot { view })
-}
-
-fn encoded_snapshot(message: &ServerMsg) -> Option<Vec<u8>> {
-    let ServerMsg::Snapshot { view } = message else {
-        unreachable!("a snapshot is encoded");
-    };
-    encode_frame_to_vec(message)
+fn snapshot_frame(view: &WorldView) -> Option<Vec<u8>> {
+    encode_frame_to_vec(&(SNAPSHOT_VARIANT, view))
         .inspect_err(|error| {
             let viewer = view.viewer.map_or("everything".to_owned(), |team| format!("{team:?}"));
             eprintln!(
@@ -3001,6 +2988,16 @@ mod tests {
         ))));
     }
 
+    /// The frame encoded from a borrowed view is the snapshot message's, byte for byte.
+    #[test]
+    fn a_snapshot_frame_is_the_snapshot_messages_bytes() {
+        let (world, _) = match_hero();
+        let view = world.view_full();
+        let message = bota_proto::encode_frame_to_vec(&ServerMsg::Snapshot { view: view.clone() })
+            .expect("a frame");
+        assert_eq!(snapshot_frame(&view), Some(message));
+    }
+
     /// Per-field bounds do not guarantee that the aggregate snapshot fits a frame.
     #[test]
     fn an_oversized_snapshot_produces_no_frame_without_panicking() {
@@ -3028,12 +3025,11 @@ mod tests {
                 unit
             })
             .collect();
-        let message = ServerMsg::Snapshot { view };
-        assert!(payload_len(&message).expect("a size") > MAX_PAYLOAD_LEN);
-        let ServerMsg::Snapshot { view } = message else {
-            unreachable!("a snapshot was built");
-        };
-        let sent = std::panic::catch_unwind(move || snapshot_frame(view));
+        assert!(
+            payload_len(&ServerMsg::Snapshot { view: view.clone() }).expect("a size")
+                > MAX_PAYLOAD_LEN
+        );
+        let sent = std::panic::catch_unwind(move || snapshot_frame(&view));
         assert!(sent.is_ok(), "snapshot_frame panicked on an oversized view");
         assert_eq!(sent.ok().flatten(), None, "a frame past the bound is sent");
     }
