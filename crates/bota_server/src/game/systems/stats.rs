@@ -726,7 +726,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     item, ramp_ticks, ..
                 } => {
                     now.attributes.strength +=
-                        super::item_wave_e::unholy_strength_bonus_str(item, ramp_ticks);
+                        bota_core::unholy_strength_bonus_str(item, ramp_ticks);
                 }
                 ModifierKind::StatMod { effect, delta, .. } => {
                     add_attributes(&mut now.attributes, delta);

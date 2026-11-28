@@ -1651,6 +1651,29 @@ pub fn item_by_key(key: &str) -> Option<ItemId> {
         .map(|def| def.id)
 }
 
+/// Ticks Armlet of Mordiggian's and Berserker's Sabatons' Unholy Strength takes to ramp to
+/// its full strength: `0.6s` at 30 Hz.
+pub const UNHOLY_RAMP_TICKS: u8 = 18;
+const _: () = assert!(UNHOLY_RAMP_TICKS as u32 * 10 == 6 * rules::TICKS_PER_SECOND);
+
+/// The strength Unholy Strength of `item` grants after `ramp_ticks` of its ramp: its
+/// `unholy_bonus_strength` in even steps, whole at [`UNHOLY_RAMP_TICKS`].
+pub fn unholy_strength_bonus_str(item: ItemId, ramp_ticks: u8) -> Fixed {
+    let max_str = item_def(item).map_or(0, |def| def.value_int("unholy_bonus_strength"));
+    Fixed::from_ratio(
+        max_str * i32::from(ramp_ticks.min(UNHOLY_RAMP_TICKS)),
+        i32::from(UNHOLY_RAMP_TICKS),
+    )
+}
+
+/// The health Unholy Strength of `item` has lent its bearer after `ramp_ticks`: what each
+/// ramp tick added, and what turning it off takes back.
+pub fn unholy_borrowed_hp(item: ItemId, ramp_ticks: u8) -> Fixed {
+    Fixed::from_int(crate::strength_health(unholy_strength_bonus_str(
+        item, ramp_ticks,
+    )))
+}
+
 /// The shop of a match on `catalogue` as the wire states it, in item id order: what
 /// [`Catalogue::sold_items`](crate::Catalogue::sold_items) lists. The wire states it for a
 /// client that reads the match; one that has this table reads [`sold`](crate::sold) instead.

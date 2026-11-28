@@ -1902,6 +1902,7 @@ impl ModifierKind {
                 Some(if amount > 0 { amount as u32 } else { 0 })
             }
             ModifierKind::Journey { stops, .. } => Some(stops as u32),
+            ModifierKind::UnholyStrength { ramp_ticks, .. } => Some(ramp_ticks as u32),
             ModifierKind::Shadowraze { stacks, .. } => Some(stacks as u32),
             ModifierKind::MeatShield { amount } => Some(amount as u32),
             ModifierKind::FleshHeap { count }

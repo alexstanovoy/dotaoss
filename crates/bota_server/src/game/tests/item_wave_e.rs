@@ -1547,3 +1547,94 @@ fn borrowed_scepter_does_not_grant_spell_upgrades_or_objurgation_barrier() {
         "borrowed ordinary Aghanim's Scepter must not trigger OD Objurgation barrier"
     );
 }
+
+/// The ramp count Unholy Strength shows its own side, while it is on.
+fn unholy_stacks(world: &World, hero: Entity) -> Option<Option<u32>> {
+    super::support::shown(world, Some(Team::Radiant), hero)
+        .effects
+        .iter()
+        .find(|effect| effect.id == bota_proto::EffectId::UNHOLY_STRENGTH)
+        .map(|effect| effect.stacks)
+}
+
+#[test]
+fn unholy_strength_shows_its_ramp_and_lends_the_health_toggling_off_takes_back() {
+    // Health follows whole points of the ramped strength: Armlet's 12.5 at tick 9 lends 240.
+    for (item, half, full) in [
+        (ItemId::ARMLET, 240, 500),
+        (ItemId::BERSERKERS_SABATONS, 300, 600),
+    ] {
+        let mut fx = HeroTestFixture::new(HeroId::SVEN, 2000);
+        let hero = fx.hero;
+        let slot = give_item(&mut fx.world, hero, item);
+        assert!(!fx.world.item_slot_active(hero, slot), "{item:?}");
+        assert_eq!(unholy_stacks(&fx.world, hero), None);
+        let mut events = Vec::new();
+        assert!(fx.world.use_item(hero, slot, Target::None, &mut events));
+        assert!(fx.world.item_slot_active(hero, slot));
+        for tick in 0..=bota_core::UNHOLY_RAMP_TICKS + 6 {
+            let ramp = tick.min(bota_core::UNHOLY_RAMP_TICKS);
+            assert_eq!(unholy_stacks(&fx.world, hero), Some(Some(u32::from(ramp))));
+            assert_eq!(
+                fx.world.unholy_borrowed_hp(hero),
+                bota_core::unholy_borrowed_hp(item, ramp),
+                "{item:?} at tick {tick}"
+            );
+            fx.step(1);
+        }
+        let lent = |ramp| bota_core::unholy_borrowed_hp(item, ramp);
+        assert_eq!(lent(0), Fixed::ZERO);
+        assert_eq!(lent(9), Fixed::from_int(half), "{item:?}");
+        assert_eq!(lent(18), Fixed::from_int(full), "{item:?}");
+        let max_hp = fx.world.stats.get(hero).expect("stats").max_hp;
+        fx.world.health.get_mut(hero).expect("hp").hp = max_hp;
+        assert!(fx.world.use_item(hero, slot, Target::None, &mut events));
+        assert!(!fx.world.item_slot_active(hero, slot));
+        assert_eq!(fx.world.unholy_borrowed_hp(hero), Fixed::ZERO);
+        assert_eq!(unholy_stacks(&fx.world, hero), None);
+        assert_eq!(
+            fx.world.health.get(hero).expect("hp").hp,
+            max_hp - lent(18),
+            "toggling off takes back what it lent"
+        );
+    }
+}
+
+#[test]
+fn item_slot_active_tracks_radiance_and_the_stonefeather_satchel_toggles() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 2000);
+    let hero = fx.hero;
+    let radiance = bota_core::item_by_key("item_radiance").expect("Radiance");
+    let slot = give_item(&mut fx.world, hero, radiance);
+    let satchel = bota_core::item_by_key("item_stonefeather_satchel").expect("satchel");
+    let owner = fx.world.seats[seat_idx(&fx.world, hero)].slot;
+    fx.world.inventory.get_mut(hero).expect("bag").neutral = Some(crate::game::NeutralSlot {
+        artifact: crate::game::ItemStack::granted(satchel, owner, 0, 1),
+        enchantment: crate::game::ItemStack::granted(satchel, owner, 0, 1),
+        tier: 1,
+    });
+    fx.world.settle();
+    let neutral = bota_proto::NEUTRAL_SLOT;
+    let mut events = Vec::new();
+    for (at, toggled) in [(slot, "Radiance"), (neutral, "Stonefeather Satchel")] {
+        let before = fx.world.item_slot_active(hero, at);
+        for flip in [!before, before] {
+            // The Satchel's toggle cools down for six seconds.
+            fx.step(6 * rules::TICKS_PER_SECOND + 1);
+            assert!(
+                fx.world.use_item(hero, at, Target::None, &mut events),
+                "{toggled}"
+            );
+            fx.step(1);
+            assert_eq!(fx.world.item_slot_active(hero, at), flip, "{toggled}");
+            assert_eq!(
+                fx.world.neutral_item_active(hero),
+                fx.world.item_slot_active(hero, neutral)
+            );
+        }
+    }
+    assert!(
+        !fx.world.item_slot_active(hero, 5),
+        "an empty slot is never on"
+    );
+}

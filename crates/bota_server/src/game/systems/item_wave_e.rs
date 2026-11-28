@@ -2,7 +2,10 @@
 //! Aeon Disk, Hand of Midas, Helm of the Dominator / Overlord, Boots of Travel 1 & 2,
 //! Meteor Hammer, Starforge, Mjollnir Static Charge, and Divine Rapier.
 
-use bota_core::{GoldRange, ItemPotency, ModifierKind, item_def, kind_def, rules};
+use bota_core::{
+    GoldRange, ItemPotency, ModifierKind, UNHOLY_RAMP_TICKS, item_def, kind_def, rules,
+    unholy_borrowed_hp,
+};
 use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, SlotId, Target, Team, UnitKind, Vec2};
 
 use crate::game::{
@@ -12,8 +15,6 @@ use crate::game::{
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 
-/// Armlet / Berserker's Sabatons strength ramp duration: `0.6s` = `18` ticks at 30 Hz.
-pub(crate) const UNHOLY_RAMP_TICKS: u8 = 18;
 /// Minimum non-removal damage instance that can trigger Mjollnir Static Charge.
 const STATIC_CHARGE_MIN_DAMAGE: i32 = 5;
 
@@ -24,15 +25,6 @@ fn dist_sq(a: Vec2, b: Vec2) -> i64 {
         i64::from(a.y.raw) - i64::from(b.y.raw),
     );
     dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy))
-}
-
-/// Ramped bonus strength from `ModifierKind::UnholyStrength` for `item` at `ramp_ticks`.
-pub(crate) fn unholy_strength_bonus_str(item: ItemId, ramp_ticks: u8) -> Fixed {
-    let max_str = item_def(item).map_or(0, |def| def.value_int("unholy_bonus_strength"));
-    Fixed::from_ratio(
-        max_str * i32::from(ramp_ticks.min(UNHOLY_RAMP_TICKS)),
-        i32::from(UNHOLY_RAMP_TICKS),
-    )
 }
 
 /// Whether a Rapier stack is muted for `holder` (original buyer's teammate, before an enemy
@@ -192,8 +184,7 @@ impl World {
             {
                 stack.active = false;
             }
-            let str_lost = unholy_strength_bonus_str(held_item, ramp_ticks);
-            let hp_lost = Fixed::from_int(bota_core::strength_health(str_lost));
+            let hp_lost = unholy_borrowed_hp(held_item, ramp_ticks);
             self.ensure_stats(user);
             if let Some(pool) = self.health.get_mut(user) {
                 let max_hp = self.stats.get(user).map_or(Fixed::ONE, |s| s.max_hp);
@@ -265,12 +256,9 @@ impl World {
                 continue;
             }
             if ramp_ticks < UNHOLY_RAMP_TICKS {
-                let prev_str = unholy_strength_bonus_str(item, ramp_ticks);
                 let next_ramp = ramp_ticks + 1;
-                let next_str = unholy_strength_bonus_str(item, next_ramp);
-                let delta_hp = Fixed::from_int(
-                    bota_core::strength_health(next_str) - bota_core::strength_health(prev_str),
-                );
+                let delta_hp =
+                    unholy_borrowed_hp(item, next_ramp) - unholy_borrowed_hp(item, ramp_ticks);
                 if let Some(on_it) = self.modifiers.get_mut(entity) {
                     for held in &mut on_it.0 {
                         if let ModifierKind::UnholyStrength {
@@ -959,5 +947,64 @@ impl World {
         for (target, _) in enemies.into_iter().take(max_strikes) {
             self.push_item_magic_hit(caster, ItemId::MJOLLNIR, target, damage, amp);
         }
+    }
+}
+
+/// Trusted read-only views of toggled items, for a critic or shaping beside the simulation;
+/// none of it is sent on the wire or read by a tick.
+impl World {
+    /// The health a living unit's Unholy Strength (Armlet of Mordiggian, Berserker's
+    /// Sabatons) has lent it so far: what toggling it off would take back. Nothing for a
+    /// unit without it, or a fallen one.
+    pub fn unholy_borrowed_hp(&self, entity: Entity) -> Fixed {
+        if !self.alive(entity) {
+            return Fixed::ZERO;
+        }
+        self.unholy_strength(entity)
+            .map_or(Fixed::ZERO, |(item, ramp_ticks)| {
+                bota_core::unholy_borrowed_hp(item, ramp_ticks)
+            })
+    }
+
+    /// Whether the item a unit's slot holds is toggled on (Armlet, Berserker's Sabatons,
+    /// Radiance, Divine Rapier, a neutral artifact), the slot read as a toggle reads it:
+    /// the main inventory, the backpack, the town portal slot, or
+    /// [`bota_proto::NEUTRAL_SLOT`]. False for an empty slot or a unit with no bag.
+    ///
+    /// A stack starts out marked on, yet an Armlet or Sabatons never used grants nothing:
+    /// theirs is on only while their Unholy Strength stands.
+    pub fn item_slot_active(&self, entity: Entity, slot: usize) -> bool {
+        let Some(stack) = self
+            .inventory
+            .get(entity)
+            .and_then(|bag| bag.usable_stack(slot))
+        else {
+            return false;
+        };
+        if matches!(stack.id, ItemId::ARMLET | ItemId::BERSERKERS_SABATONS) {
+            return stack.active
+                && self
+                    .unholy_strength(entity)
+                    .is_some_and(|(item, _)| item == stack.id);
+        }
+        stack.active
+    }
+
+    /// Whether a unit's neutral artifact is toggled on (Stonefeather Satchel's Feathers).
+    pub fn neutral_item_active(&self, entity: Entity) -> bool {
+        self.item_slot_active(entity, bota_proto::NEUTRAL_SLOT)
+    }
+
+    /// The item and ramp of a unit's standing Unholy Strength.
+    fn unholy_strength(&self, entity: Entity) -> Option<(ItemId, u8)> {
+        self.modifiers
+            .get(entity)?
+            .active()
+            .find_map(|held| match held.kind {
+                ModifierKind::UnholyStrength {
+                    item, ramp_ticks, ..
+                } => Some((item, ramp_ticks)),
+                _ => None,
+            })
     }
 }
