@@ -364,6 +364,19 @@ impl World {
         }
     }
 
+    fn foreign_real_unit(&self, slot: SlotId, unit: Option<Entity>) -> bool {
+        let Some(target) = unit else {
+            return false;
+        };
+        let Some(owner) = self.owner_seat_of(target) else {
+            return false;
+        };
+        owner != slot
+            && !self
+                .seat(owner)
+                .is_some_and(|owner_seat| owner_seat.created)
+    }
+
     /// Whether a seat may issue a cheat now: cheats on, what it names real
     /// and in bounds, and a hero standing for what works through one.
     pub fn check_cheat(
@@ -374,16 +387,7 @@ impl World {
     ) -> Result<(), RejectReason> {
         bota_core::cheat_access(self.cheats)?;
         let seat = self.seat(slot).ok_or(RejectReason::NotYourUnit)?;
-        if seat.created {
-            return Err(RejectReason::NotYourUnit);
-        }
-        if let Some(target) = unit
-            && let Some(owner) = self.owner_seat_of(target)
-            && owner != slot
-            && !self
-                .seat(owner)
-                .is_some_and(|owner_seat| owner_seat.created)
-        {
+        if seat.created || self.foreign_real_unit(slot, unit) {
             return Err(RejectReason::NotYourUnit);
         }
         bota_core::cheat_refusal(

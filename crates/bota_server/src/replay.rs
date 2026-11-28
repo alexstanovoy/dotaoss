@@ -21,26 +21,68 @@ const LEVEL: i32 = 3;
 /// stream of unknown length, well inside what a player accepts.
 const WINDOW_LOG: u32 = 21;
 
-/// The room left for the stream's end when a size cap closes the replay: what the
-/// compressor still holds (one block) and the end of the frame. A cap under four times this
-/// keeps a quarter of itself.
+/// The room left for the stream's end on the normal close path.
 const CLOSE_MARGIN: u64 = 256 << 10;
 
-/// The file under the encoder, counting the bytes that reached it.
-struct Counted {
-    file: File,
+/// Zstandard empty last raw block (RFC 8878 §3.1.1.2.1): terminates a flushed frame cleanly when
+/// content checksums are disabled (`include_checksum(false)`).
+const ZSTD_EMPTY_LAST_BLOCK: [u8; 3] = [0x01, 0x00, 0x00];
+
+/// File sink under the Zstandard encoder. Writes go to the buffered file normally; near the size
+/// cap, staging captures the live encoder's exact compressed bytes for one candidate record before
+/// committing them to disk.
+struct GateSink {
+    file: BufWriter<File>,
     written: Arc<AtomicU64>,
+    staged: Option<Vec<u8>>,
 }
 
-impl Write for Counted {
+impl GateSink {
+    fn new(file: File, written: Arc<AtomicU64>) -> Self {
+        Self {
+            file: BufWriter::new(file),
+            written,
+            staged: None,
+        }
+    }
+
+    fn begin_staging(&mut self) {
+        self.staged = Some(Vec::new());
+    }
+
+    fn take_staged(&mut self) -> Vec<u8> {
+        self.staged.take().unwrap_or_default()
+    }
+
+    fn write_to_file(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.file.write_all(bytes)?;
+        self.written
+            .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn flush_file(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl Write for GateSink {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if let Some(staged) = &mut self.staged {
+            staged.extend_from_slice(buf);
+            return Ok(buf.len());
+        }
         let n = self.file.write(buf)?;
         self.written.fetch_add(n as u64, Ordering::Relaxed);
         Ok(n)
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        self.file.flush()
+        if self.staged.is_some() {
+            Ok(())
+        } else {
+            self.file.flush()
+        }
     }
 }
 
@@ -68,10 +110,12 @@ const _: () = assert!(DEFAULT_REPLAY_MAX_BYTES >= CLOSE_MARGIN + TRAILER_RESERVE
 /// the match goes on. At the cap the stream is closed whole, so the replay plays up to the
 /// last record it holds. [`ReplayWriter::finish`] tells whether records were left out.
 pub struct ReplayWriter {
-    out: Option<Encoder<'static, BufWriter<Counted>>>,
+    out: Option<Encoder<'static, GateSink>>,
     written: Arc<AtomicU64>,
     /// Unpacked frame bytes written into the stream so far.
     unpacked: u64,
+    /// Unpacked bytes fed into the encoder since the last flush.
+    buffered_unpacked: u64,
     /// The stream's size cap in bytes: the file's, less the room its trailer may take.
     max_bytes: u64,
     /// The unpacked stream's byte cap, so even a highly compressible match never writes past
@@ -127,12 +171,10 @@ impl ReplayWriter {
                 std::io::Error::new(error.kind(), format!("replay {}: {error}", path.display()))
             })?;
             let written = Arc::new(AtomicU64::new(0));
-            let counted = Counted {
-                file,
-                written: Arc::clone(&written),
-            };
-            let mut encoder = Encoder::new(BufWriter::new(counted), LEVEL)?;
+            let sink = GateSink::new(file, Arc::clone(&written));
+            let mut encoder = Encoder::new(sink, LEVEL)?;
             encoder.window_log(WINDOW_LOG)?;
+            encoder.include_checksum(false)?;
             writer.out = Some(encoder);
             writer.written = written;
             // The trailer is written after the stream, inside the cap.
@@ -163,6 +205,7 @@ impl ReplayWriter {
             out: None,
             written: Arc::new(AtomicU64::new(0)),
             unpacked: 0,
+            buffered_unpacked: 0,
             max_bytes: DEFAULT_REPLAY_MAX_BYTES,
             max_unpacked_bytes: DEFAULT_REPLAY_MAX_UNPACKED_BYTES,
             file_max_bytes: DEFAULT_REPLAY_MAX_BYTES,
@@ -209,19 +252,7 @@ impl ReplayWriter {
             Ok(frame) => frame,
             Err(error) => return Some(Err(error.to_string())),
         };
-        if self.stops_at_cap(&[&frame]) {
-            return None;
-        }
-        let written = self
-            .out
-            .as_mut()
-            .expect("open")
-            .write_all(&frame)
-            .map_err(|error| error.to_string());
-        if written.is_ok() {
-            self.unpacked = self.unpacked.saturating_add(frame.len() as u64);
-        }
-        Some(written)
+        self.write_parts(&[&frame])
     }
 
     /// Writes the [`ReplayRecord::Msg`] carrying the server message an encoded frame holds,
@@ -234,77 +265,91 @@ impl ReplayWriter {
                 frame.len()
             )));
         };
-        let bytes = (head.len() + payload.len()) as u64;
-        if self.stops_at_cap(&[&head, payload]) {
-            return None;
-        }
-        let written = self
-            .out
-            .as_mut()
-            .expect("open")
-            .write_all(&head)
-            .and_then(|()| self.out.as_mut().expect("open").write_all(payload))
-            .map_err(|error| error.to_string());
-        if written.is_ok() {
-            self.unpacked = self.unpacked.saturating_add(bytes);
-        }
-        Some(written)
+        self.write_parts(&[&head, payload])
     }
 
-    /// Closes the stream whole before writing `parts` if doing so could pass the unpacked
-    /// cap or the file's; whether the stream closed.
-    fn stops_at_cap(&mut self, parts: &[&[u8]]) -> bool {
+    /// Writes `parts` into the open Zstandard stream if they stay strictly within both the
+    /// unpacked and compressed caps; otherwise closes the stream cleanly before them.
+    fn write_parts(&mut self, parts: &[&[u8]]) -> Option<Result<(), String>> {
         let next_bytes: u64 = parts.iter().map(|part| part.len() as u64).sum();
-        let max = self.max_unpacked_bytes;
-        if self.unpacked.saturating_add(next_bytes) > max {
+        if self.unpacked.saturating_add(next_bytes) > self.max_unpacked_bytes {
+            let max = self.max_unpacked_bytes;
             eprintln!(
                 "bota_server: the replay is closed here, at its unpacked size cap of {max} bytes"
             );
             self.close_at_cap();
-            return true;
+            return None;
         }
-        if self.fits_in_file(parts, next_bytes) {
-            return false;
+        let pending = self.buffered_unpacked.saturating_add(next_bytes);
+        let bound = usize::try_from(pending).map_or(u64::MAX, |bytes| {
+            zstd::zstd_safe::compress_bound(bytes) as u64
+        });
+        let end_len = ZSTD_EMPTY_LAST_BLOCK.len() as u64;
+        if self
+            .written
+            .load(Ordering::Relaxed)
+            .saturating_add(bound)
+            .saturating_add(end_len)
+            <= self.max_bytes
+        {
+            return Some(self.write_fast(parts, next_bytes));
+        }
+        self.write_staged(parts, next_bytes)
+    }
+
+    fn write_fast(&mut self, parts: &[&[u8]], next_bytes: u64) -> Result<(), String> {
+        let out = self.out.as_mut().expect("open");
+        for part in parts {
+            out.write_all(part).map_err(|error| error.to_string())?;
+        }
+        self.buffered_unpacked = self.buffered_unpacked.saturating_add(next_bytes);
+        self.unpacked = self.unpacked.saturating_add(next_bytes);
+        Ok(())
+    }
+
+    /// Flushes prior data to disk on an exact Zstandard block boundary, compresses `parts`
+    /// through the live encoder into a staging buffer, and commits them only if the exact
+    /// on-disk size plus closing block stays within [`Self::max_bytes`].
+    fn write_staged(&mut self, parts: &[&[u8]], next_bytes: u64) -> Option<Result<(), String>> {
+        let out = self.out.as_mut().expect("open");
+        if self.buffered_unpacked > 0 {
+            if let Err(error) = out.flush() {
+                return Some(Err(error.to_string()));
+            }
+            self.buffered_unpacked = 0;
+        }
+        let on_disk = self.written.load(Ordering::Relaxed);
+        out.get_mut().begin_staging();
+        let staged_res = parts
+            .iter()
+            .try_for_each(|part| out.write_all(part))
+            .and_then(|()| out.flush());
+        let staged = out.get_mut().take_staged();
+        if let Err(error) = staged_res {
+            return Some(Err(error.to_string()));
+        }
+        let end_len = ZSTD_EMPTY_LAST_BLOCK.len() as u64;
+        let total = on_disk
+            .saturating_add(staged.len() as u64)
+            .saturating_add(end_len);
+        if total <= self.max_bytes {
+            let committed = out
+                .get_mut()
+                .write_to_file(&staged)
+                .map_err(|error| error.to_string());
+            if committed.is_ok() {
+                self.unpacked = self.unpacked.saturating_add(next_bytes);
+            }
+            return Some(committed);
         }
         let max = self.max_bytes;
         eprintln!("bota_server: the replay is closed here, at its size cap of {max} bytes");
-        self.close_at_cap();
-        true
-    }
-
-    /// Whether `parts` still leave room in the file to close the stream after them. The fast
-    /// path uses Zstandard's worst-case compressed bound; near the cap the encoder is flushed
-    /// and, when the worst-case bound exceeds what remains, the frame's standalone compressed
-    /// size is measured so compressible records still fit small caps while incompressible ones
-    /// stop before exceeding the cap.
-    fn fits_in_file(&mut self, parts: &[&[u8]], next_bytes: u64) -> bool {
-        let max = self.max_bytes;
-        let margin = CLOSE_MARGIN.min(max / 4);
-        let bound = usize::try_from(next_bytes).map_or(u64::MAX, |bytes| {
-            zstd::zstd_safe::compress_bound(bytes) as u64
-        });
-        let needed = bound.saturating_add(margin);
-        let held = || self.written.load(Ordering::Relaxed);
-        if held().saturating_add(margin).saturating_add(needed) <= max {
-            return true;
-        }
-        if !self.out.as_mut().is_some_and(|out| out.flush().is_ok()) {
-            return false;
-        }
-        let on_disk = held();
-        if on_disk.saturating_add(needed) <= max {
-            return true;
-        }
-        let Some(measured) = compressed_frame_bound(parts, next_bytes) else {
-            return false;
-        };
-        // The encoder was just flushed above, so writing `parts` and closing the frame adds at
-        // most its standalone compressed bound plus the end-of-frame marker.
-        on_disk.saturating_add(measured) <= max
+        self.close_at_cap_flushed();
+        None
     }
 
     /// Stops recording when a write failed (the stream cannot be closed then) and closes the
-    /// stream whole when the file is near its cap.
+    /// stream whole when the file is at its cap.
     fn after_write(&mut self, written: Result<(), String>) {
         if let Err(error) = written {
             eprintln!("bota_server: the replay stops here ({error})");
@@ -312,23 +357,47 @@ impl ReplayWriter {
             self.truncated = true;
             return;
         }
-        let max = self.max_bytes;
-        let margin = CLOSE_MARGIN.min(max / 4);
-        if self.written.load(Ordering::Relaxed) + margin >= max {
+        let end_len = ZSTD_EMPTY_LAST_BLOCK.len() as u64;
+        if self.written.load(Ordering::Relaxed).saturating_add(end_len) >= self.max_bytes {
+            let max = self.max_bytes;
             eprintln!("bota_server: the replay is closed here, at its size cap of {max} bytes");
             self.close_at_cap();
         }
     }
 
-    fn close_at_cap(&mut self) {
-        // Finish a bounded snapshot for the prefix, retaining the live recorder for
-        // departures and the result that arrive after the stream is closed.
-        let prefix = self
-            .meta
+    fn prefix_meta(&self) -> Option<Vec<u8>> {
+        self.meta
             .as_ref()
             .filter(|_| self.trailer)
-            .map(|meta| self.enrich(meta.recorder.clone().finish()));
+            .map(|meta| self.enrich(meta.recorder.clone().finish()))
+    }
+
+    fn close_at_cap(&mut self) {
+        let prefix = self.prefix_meta();
         self.close_stream(prefix.as_deref());
+        self.truncated = true;
+    }
+
+    /// Terminates an already-flushed on-disk Zstandard frame without committing rejected staged
+    /// encoder state, then writes the optional prefix trailer if it fits `file_max_bytes`.
+    fn close_at_cap_flushed(&mut self) {
+        let prefix = self.prefix_meta();
+        let Some(mut out) = self.out.take() else {
+            self.truncated = true;
+            return;
+        };
+        let sink = out.get_mut();
+        let done = (|| -> std::io::Result<()> {
+            if self.written.load(Ordering::Relaxed) > 0 {
+                sink.write_to_file(&ZSTD_EMPTY_LAST_BLOCK)?;
+            }
+            self.append_trailer(sink, prefix.as_deref())?;
+            sink.flush_file()
+        })();
+        drop(out);
+        if let Err(error) = done {
+            eprintln!("bota_server: the replay's end was not written ({error})");
+        }
         self.truncated = true;
     }
 
@@ -350,6 +419,7 @@ impl ReplayWriter {
             eprintln!("bota_server: the meta was not written ({error})");
         }
     }
+
     fn enrich(&self, bytes: Vec<u8>) -> Vec<u8> {
         let Some(profiles) = &self.profiles else {
             return bytes;
@@ -364,25 +434,37 @@ impl ReplayWriter {
             }
         }
     }
+
+    fn append_trailer(&self, sink: &mut GateSink, meta: Option<&[u8]>) -> std::io::Result<()> {
+        let Some(trailer) = meta
+            .filter(|_| self.trailer)
+            .and_then(bota_replay::trailer::frame)
+        else {
+            return Ok(());
+        };
+        let size = self
+            .written
+            .load(Ordering::Relaxed)
+            .saturating_add(trailer.len() as u64);
+        if size <= self.file_max_bytes {
+            sink.write_to_file(&trailer)?;
+        } else {
+            eprintln!(
+                "bota_server: the replay trailer does not fit its file size cap; keeping the recorded stream only"
+            );
+        }
+        Ok(())
+    }
+
     /// Closes the stream once. Its optional trailer has the metadata of this exact prefix.
     fn close_stream(&mut self, meta: Option<&[u8]>) {
         let Some(out) = self.out.take() else {
             return;
         };
-        let trailer = meta
-            .filter(|_| self.trailer)
-            .and_then(bota_replay::trailer::frame);
-        let done = out.finish().and_then(|mut counted| {
-            counted.flush()?;
-            if let Some(trailer) = trailer {
-                let size = self.written.load(Ordering::Relaxed).saturating_add(trailer.len() as u64);
-                if size <= self.file_max_bytes {
-                    counted.write_all(&trailer)?;
-                } else {
-                    eprintln!("bota_server: the replay trailer does not fit its file size cap; keeping the recorded stream only");
-                }
-            }
-            counted.flush()
+        let done = out.finish().and_then(|mut sink| {
+            sink.flush_file()?;
+            self.append_trailer(&mut sink, meta)?;
+            sink.flush_file()
         });
         if let Err(error) = done {
             eprintln!("bota_server: the replay's end was not written ({error})");
@@ -408,22 +490,6 @@ fn msg_record_frame(frame: &[u8]) -> Option<([u8; LEN_PREFIX + 1], &[u8])> {
     let mut head = [MSG_RECORD; LEN_PREFIX + 1];
     head[..LEN_PREFIX].copy_from_slice(&u32::try_from(len).ok()?.to_le_bytes());
     Some((head, payload))
-}
-
-/// Standalone compressed byte bound for a record near the file cap, with block-framing slack.
-fn compressed_frame_bound(parts: &[&[u8]], total_bytes: u64) -> Option<u64> {
-    const STREAM_SLACK: u64 = 64;
-    let total = usize::try_from(total_bytes).ok()?;
-    let compressed = if let [single] = parts {
-        zstd::bulk::compress(single, LEVEL).ok()?
-    } else {
-        let mut buf = Vec::with_capacity(total);
-        for part in parts {
-            buf.extend_from_slice(part);
-        }
-        zstd::bulk::compress(&buf, LEVEL).ok()?
-    };
-    Some((compressed.len() as u64).saturating_add(STREAM_SLACK))
 }
 
 /// A writer let go without [`ReplayWriter::finish`] (a lobby abandoned, a
@@ -690,6 +756,103 @@ mod tests {
         .expect("closed stream unpacks cleanly");
         let _ = std::fs::remove_file(&path);
         assert_eq!(unpacked.len() as u64, header_bytes + event_len);
+    }
+
+    fn mixed_event_record(tick: u32, state: &mut u64, count: usize, noisy: bool) -> ReplayRecord {
+        let mut events = Vec::with_capacity(count);
+        for i in 0..count {
+            *state ^= *state << 13;
+            *state ^= *state >> 7;
+            *state ^= *state << 17;
+            let raw_x = if noisy {
+                (*state as i32) & 0x3fff_ffff
+            } else {
+                ((i % 17) as i32) << 16
+            };
+            let raw_y = if noisy {
+                ((*state >> 32) as i32) & 0x3fff_ffff
+            } else {
+                (((i + tick as usize) % 23) as i32) << 16
+            };
+            events.push(EventKind::TreeGrew {
+                at: bota_proto::Vec2 {
+                    x: bota_proto::Fixed { raw: raw_x },
+                    y: bota_proto::Fixed { raw: raw_y },
+                },
+            });
+        }
+        ReplayRecord::Msg(ServerMsg::Events { tick, events })
+    }
+
+    /// Small caps fed mixed compressible and incompressible records never overshoot their byte
+    /// budget and always produce a complete Zstandard stream that unpacks cleanly to EOF.
+    #[test]
+    fn small_caps_with_mixed_records_never_overshoot_and_unpack_cleanly() {
+        let dir = std::env::temp_dir();
+        for cap in [20 << 10, 64 << 10] {
+            for seed in 1_u64..=8 {
+                let path = dir.join(format!(
+                    "bota-small-cap-{cap}-{seed}-{}.brp",
+                    std::process::id()
+                ));
+                let mut writer = super::ReplayWriter::create(&path, Some(cap)).expect("writer");
+                let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                for tick in 0..200_u32 {
+                    if writer.truncated {
+                        break;
+                    }
+                    let noisy = tick % 3 != 0;
+                    let count = if noisy { 90 } else { 1_400 };
+                    writer.record(&mixed_event_record(tick, &mut state, count, noisy));
+                }
+                assert!(writer.finish(), "cap {cap} seed {seed} should truncate");
+                let size = std::fs::metadata(&path).expect("metadata").len();
+                assert!(size <= cap, "cap {cap} seed {seed}: {size} > {cap}");
+                let mut unpacked = Vec::new();
+                std::io::Read::read_to_end(
+                    &mut bota_client_core::UnpackedReplay::new(
+                        std::fs::File::open(&path).expect("file"),
+                    ),
+                    &mut unpacked,
+                )
+                .expect("closed stream unpacks cleanly");
+                let _ = std::fs::remove_file(&path);
+                assert!(!unpacked.is_empty());
+            }
+        }
+    }
+
+    /// When a trailer does not fit inside `file_max_bytes`, the writer omits it and keeps the
+    /// recorded stream valid within the whole-file cap.
+    #[test]
+    fn a_trailer_that_does_not_fit_the_whole_file_cap_is_omitted() {
+        let path =
+            std::env::temp_dir().join(format!("bota-omit-trailer-{}.brp", std::process::id()));
+        let mut writer =
+            super::ReplayWriter::open(Some(&path), Some(64 << 10), None, true).expect("writer");
+        writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+            info: match_info(),
+        }));
+        std::io::Write::flush(writer.out.as_mut().expect("open")).expect("flush");
+        let stream_end = writer
+            .written
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .saturating_add(super::ZSTD_EMPTY_LAST_BLOCK.len() as u64);
+        writer.file_max_bytes = stream_end;
+        writer.finish();
+        let size = std::fs::metadata(&path).expect("metadata").len();
+        assert!(size <= stream_end, "{size} > {stream_end}");
+        let trailer = bota_replay::trailer::find(&mut std::fs::File::open(&path).expect("file"))
+            .expect("trailer scan");
+        let mut unpacked = Vec::new();
+        std::io::Read::read_to_end(
+            &mut bota_client_core::UnpackedReplay::new(std::fs::File::open(&path).expect("file")),
+            &mut unpacked,
+        )
+        .expect("stream unpacks without trailer");
+        let _ = std::fs::remove_file(&path);
+        assert!(trailer.is_none(), "oversized trailer must be omitted");
+        assert!(!unpacked.is_empty());
     }
 }
 

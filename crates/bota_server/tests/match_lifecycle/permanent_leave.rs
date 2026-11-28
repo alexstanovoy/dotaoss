@@ -186,10 +186,20 @@ const CAP: u64 = 20 << 10;
 
 #[test]
 fn a_departure_after_the_replay_cap_is_in_the_metadata_the_result_reports() {
-    for (trailer, cap, has_trailer) in [
-        (false, CAP, false),
-        (true, CAP, false),
-        (true, CAP * 2, true),
+    for (trailer, cap, has_trailer, reason) in [
+        (false, CAP, false, "unrequested trailer stays absent"),
+        (
+            true,
+            CAP,
+            false,
+            "a prefix capped before MatchStart has no trailer",
+        ),
+        (
+            true,
+            CAP * 2,
+            true,
+            "a trailer fits inside its whole-file cap",
+        ),
     ] {
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
             .join(format!("permanent_leave_{}", std::process::id()));
@@ -256,13 +266,14 @@ fn a_departure_after_the_replay_cap_is_in_the_metadata_the_result_reports() {
             leaves, reported,
             "the metadata of a replay closed at its cap lost the departure the result reports"
         );
+        let file_size = std::fs::metadata(&replay).expect("replay size").len();
+        assert!(
+            file_size <= cap,
+            "capped replay {file_size} B exceeded cap {cap} B (trailer={trailer})"
+        );
         let prefix = bota_replay::trailer::find(&mut std::fs::File::open(&replay).expect("replay"))
             .expect("trailer read");
-        assert_eq!(
-            prefix.is_some(),
-            has_trailer,
-            "a trailer needs room within its whole-file cap"
-        );
+        assert_eq!(prefix.is_some(), has_trailer, "{reason}");
         if let Some(prefix) = prefix {
             let prefix = decode(&prefix).expect("prefix metadata");
             assert!(
