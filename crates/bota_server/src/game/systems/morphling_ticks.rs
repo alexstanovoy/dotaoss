@@ -51,6 +51,8 @@ impl World {
             }
             let arrived = next == wave.to;
             if arrived {
+                // The wave flows over trees and cliffs; Morphling must step out onto ground.
+                self.land_forced_move(wave.owner, bota_core::clamp_to_map(next));
                 self.remove_modifiers_where(wave.owner, crate::game::RemovalReason::Expired, |m| {
                     m.kind.effect_id() == Ef::WAVEFORM
                 });

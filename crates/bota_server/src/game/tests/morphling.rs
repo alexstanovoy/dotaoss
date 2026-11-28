@@ -2,14 +2,19 @@
 //! Waveform, Adaptive Strike, Attribute Shift, Morph's overlay of a Sven form, Shard, talents
 //! and Ability Draft.
 
-use bota_core::ModifierKind;
+use bota_core::{ModifierKind, map_of};
 use bota_proto::game_limits::MAX_ABILITY_SLOTS;
 use bota_proto::{
     AbilityId as Ab, AbilitySlot, EffectId as Ef, Fixed, HeroId, Order, RejectReason, SlotId,
-    Target, Team,
+    MapId, Target, Team, Vec2,
 };
 
-use super::hero_harness::{HeroTestFixture, grant_shard, stats_of};
+use super::hero_harness::{
+    HeroTestFixture, cast_for, full_mana, grant_shard, has_effect, set_level_and_skills,
+    stats_of, step_ticks,
+};
+use super::support::seated_hero;
+use crate::game::tree_positions;
 use crate::game::{Entity, SlotProvenance, World, wire_id};
 
 const WAVEFORM: u8 = 0;
@@ -102,6 +107,35 @@ fn waveform_carries_an_invulnerable_morphling_through_the_enemy() {
     assert!(fx.pos(fx.hero).within(to, bota_core::rules::units(10)));
     assert!(fx.hp(fx.foe) < hp0);
     assert!(!fx.has_effect(fx.hero, Ef::WAVEFORM));
+}
+
+/// The wave flows over anything, but Morphling must come out on ground a unit may stand on:
+/// a wave aimed into the forest would otherwise park him where no melee reaches.
+#[test]
+fn waveform_into_the_forest_lands_on_the_nearest_clear_spot() {
+    let map = map_of(MapId(0));
+    let mut world = World::on_map(map);
+    let (start, tree) = tree_positions(map, crate::game::terrain_of(map))
+        .into_iter()
+        .map(|tree| (tree + Vec2::from_ints(600, 0), tree))
+        .find(|&(start, tree)| {
+            world.clearance.stands_clear(start)
+                && world.clearance.stands_clear(tree + Vec2::from_ints(200, 0))
+        })
+        .expect("some tree has open ground east of it");
+    let hero = seated_hero(&mut world, start, HeroId::MORPHLING);
+    set_level_and_skills(&mut world, hero, 1, [1]);
+    full_mana(&mut world, hero);
+    assert!(!world.landing_clear(hero, tree));
+    cast_for(&mut world, 0, WAVEFORM, Target::Pos(tree));
+    step_ticks(&mut world, 40);
+    assert!(!has_effect(&world, hero, Ef::WAVEFORM));
+    let landed = world.pos(hero).expect("placed");
+    assert!(
+        world.landing_clear(hero, landed),
+        "Waveform left Morphling inside the forest at {landed:?}"
+    );
+    assert!(landed.within(tree, bota_core::rules::units(250)));
 }
 
 fn strike_with(points: i16) -> (i32, u32) {
