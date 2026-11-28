@@ -913,3 +913,30 @@ fn a_fractional_upkeep_spends_a_soul_ring_grant_at_its_true_rate() {
         "the grant shrinks by what was spent, not by nothing or a whole unit per payment"
     );
 }
+
+/// Whether `effect` of a Tidehunter spell in `slot` reaches a foe carrying a Linken's Sphere,
+/// and whether the sphere went on cooldown.
+fn tidehunter_spell_through_linkens(slot: u8, effect: EffectId) -> (bool, bool) {
+    let mut f = super::hero_harness::HeroTestFixture::new(HeroId::TIDEHUNTER, 250);
+    f.set_level_and_skills(f.hero, 12, [4, 0, 0, 0, 0]);
+    super::hero_harness::grant_shard(&mut f.world, f.hero);
+    super::hero_harness::give_item_key(&mut f.world, f.foe, 0, "item_sphere");
+    f.cast(0, slot, Target::Unit(wire_id(f.foe)));
+    f.step(20);
+    let sphere = f.world.inventory.get(f.foe).expect("bag").slots[0]
+        .as_ref()
+        .expect("Linken's Sphere");
+    (f.has_effect(f.foe, effect), sphere.cooldown > 0)
+}
+
+#[test]
+fn linkens_sphere_absorbs_gush_and_dead_in_the_water_at_impact() {
+    for (slot, effect) in [
+        (0, EffectId::TIDEHUNTER_GUSH),
+        (3, EffectId::TIDEHUNTER_DEAD_IN_THE_WATER),
+    ] {
+        let (reached, spent) = tidehunter_spell_through_linkens(slot, effect);
+        assert!(!reached, "{effect:?} is absorbed");
+        assert!(spent, "absorbing {effect:?} puts the sphere on cooldown");
+    }
+}

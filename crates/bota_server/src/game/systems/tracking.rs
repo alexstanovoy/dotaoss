@@ -55,25 +55,15 @@ impl World {
         }
     }
 
-    /// Returns `true` if `victim` is spell-immune or absorbs `missile` with a spell block.
+    /// Returns `true` if `victim` is spell-immune or absorbs `missile` at impact: with a neutral
+    /// Spell Block, an active Counterspell, or a transferred or carried Linken's Sphere, as a
+    /// tracked spell's own impact is absorbed ([`World::try_spell_block`]).
     pub(crate) fn projectile_spell_blocked(&mut self, missile: Entity, victim: Entity) -> bool {
         if self.is_spell_blocked(victim, false) {
             return true;
         }
         let side = self.team.get(missile).copied().unwrap_or(Team::Neutral);
-        let hit = super::spell_block::absorb(
-            victim,
-            side,
-            &mut self.abilities,
-            &self.stats,
-            &self.modifiers,
-            &self.team,
-            self.wtf,
-        );
-        if let Some(b) = hit {
-            self.tell_ability_triggered(b.unit, b.ability);
-        }
-        hit.is_some()
+        self.try_spell_block(victim, side)
     }
 
     /// Phase entry point for advancing in-flight tracking spell projectiles.
