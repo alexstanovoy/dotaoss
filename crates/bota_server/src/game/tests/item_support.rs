@@ -1635,3 +1635,194 @@ fn a_bottle_reaches_an_ally_whose_hull_is_within_350() {
     );
     assert_eq!(world.pos(one), Some(Vec2::from_ints(7000, 9000)), "no walk");
 }
+
+mod neutral_artifact_runtime {
+    use bota_core::item_by_key;
+    use bota_proto::{AbilityId, DamageKind, Inflictor, SlotId, Team, Vec2};
+
+    use super::super::neutral_items::{DIRE, RADIANT, duel_world, hero_of, start_game};
+    use super::super::support::{a_creep_at, run};
+    use crate::game::{Entity, ItemStack, NeutralSlot, World};
+
+    fn equip(world: &mut World, hero: Entity, slot: SlotId, artifact: &str, enchantment: &str) {
+        let stack = |key: &str| {
+            let id = item_by_key(key).unwrap_or_else(|| panic!("missing {key}"));
+            let mut stack = ItemStack::granted(id, slot, world.tick, 0);
+            stack.level = 1;
+            stack
+        };
+        let (artifact, enchantment) = (stack(artifact), stack(enchantment));
+        world.inventory.get_mut(hero).expect("bag").neutral = Some(NeutralSlot {
+            artifact,
+            enchantment,
+            tier: 1,
+        });
+        world.settle();
+    }
+
+    /// Radiant's and Dire's heroes 200 apart, the game started.
+    fn duel() -> (World, Entity, Entity) {
+        let mut world = duel_world(true, 211);
+        start_game(&mut world);
+        let (rad, dire) = (hero_of(&world, RADIANT), hero_of(&world, DIRE));
+        let at = world.pos(rad).expect("rad pos");
+        world.transform.get_mut(dire).expect("dire").pos = at + Vec2::from_ints(200, 0);
+        world.settle();
+        (world, rad, dire)
+    }
+
+    fn hp(world: &World, unit: Entity) -> i32 {
+        world.health.get(unit).expect("hp").hp.to_int()
+    }
+
+    /// Health 200 pure spell damage from `source` takes off `target`.
+    fn spell_damage(world: &mut World, source: Entity, target: Entity) -> i32 {
+        let before = hp(world, target);
+        world.push_hit(
+            Some(source),
+            target,
+            200,
+            DamageKind::Pure,
+            Some(Inflictor::Ability(AbilityId::LAGUNA_BLADE)),
+        );
+        run(world, 1);
+        before - hp(world, target)
+    }
+
+    /// Partisan's Brand raises spell damage on a player-controlled target by 7% and nothing
+    /// else: it once raised every outgoing damage, attacks and spells on lane creeps included.
+    #[test]
+    fn partisans_brand_raises_only_spell_damage_on_player_controlled_targets() {
+        let (mut world, rad, dire) = duel();
+        let beside = world.pos(rad).expect("rad pos") + Vec2::from_ints(0, 200);
+        let creep = a_creep_at(&mut world, Team::Dire, beside);
+        let plain_hero = spell_damage(&mut world, rad, dire);
+        let plain_creep = spell_damage(&mut world, rad, creep);
+        equip(
+            &mut world,
+            rad,
+            RADIANT,
+            "item_partisans_brand",
+            "item_enhancement_vital",
+        );
+        assert_eq!(
+            world.stats.get(rad).expect("stats").physical_amp_bp,
+            bota_core::rules::NOMINAL_BP,
+            "attacks are not raised"
+        );
+        let branded = spell_damage(&mut world, rad, dire);
+        // A point either way is the tick's regeneration.
+        assert!(
+            (branded - plain_hero * 107 / 100).abs() <= 1,
+            "7% more on a hero: {plain_hero} then {branded}"
+        );
+        let creep_branded = spell_damage(&mut world, rad, creep);
+        assert!(
+            (creep_branded - plain_creep).abs() <= 1,
+            "a lane creep is no player's: {plain_creep} then {creep_branded}"
+        );
+    }
+
+    /// Dandelion Amulet's 300 magic block is marked for Artifact Potency: Evolved's +20% makes
+    /// it 360. It was once raw.
+    #[test]
+    fn dandelion_amulet_block_grows_with_artifact_potency() {
+        for (enchantment, blocks_all) in [
+            ("item_enhancement_vital", false),
+            ("item_enhancement_evolved", true),
+        ] {
+            let (mut world, rad, dire) = duel();
+            equip(
+                &mut world,
+                rad,
+                RADIANT,
+                "item_dandelion_amulet",
+                enchantment,
+            );
+            let before = hp(&world, rad);
+            world.push_hit(Some(dire), rad, 420, DamageKind::Magical, None);
+            run(&mut world, 1);
+            let resist = world.stats.get(rad).expect("stats").magic_resist_bp;
+            let after_resist =
+                420 * (bota_core::rules::NOMINAL_BP - resist) / bota_core::rules::NOMINAL_BP;
+            assert!(after_resist > 300 && after_resist < 360, "{after_resist}");
+            assert_eq!(hp(&world, rad) == before, blocks_all, "with {enchantment}");
+        }
+    }
+
+    /// Ceremonial Robe's aura lowers enemy magic resistance by 10%, marked for Artifact
+    /// Potency: Evolved makes it 12%. It was once raw.
+    #[test]
+    fn ceremonial_robe_aura_grows_with_artifact_potency() {
+        let lowered = |enchantment: &str| {
+            let (mut world, rad, dire) = duel();
+            let before = world.stats.get(dire).expect("stats").magic_resist_bp;
+            equip(
+                &mut world,
+                rad,
+                RADIANT,
+                "item_ceremonial_robe",
+                enchantment,
+            );
+            run(&mut world, 2);
+            before - world.stats.get(dire).expect("stats").magic_resist_bp
+        };
+        let (vital, evolved) = (
+            lowered("item_enhancement_vital"),
+            lowered("item_enhancement_evolved"),
+        );
+        assert!(vital > 0);
+        assert!(
+            evolved > vital,
+            "Evolved lowers more: vital {vital}, evolved {evolved}"
+        );
+    }
+
+    fn cast_range_and_max_hp(world: &World, hero: Entity) -> (i32, i32) {
+        let stats = world.stats.get(hero).expect("stats");
+        (stats.cast_range_bonus, stats.max_hp.to_int())
+    }
+
+    /// Helm of the Hivemind gives its wearer 120 cast range and 80 more, and 8% less maximum
+    /// health, for every assimilated hero of both teams, itself included. It once gave a flat
+    /// +80 ally aura instead.
+    #[test]
+    fn helm_of_the_hivemind_grows_with_every_assimilated_hero_of_both_teams() {
+        let (mut world, rad, dire) = duel();
+        let (base_range, base_hp) = cast_range_and_max_hp(&world, rad);
+        let (dire_range, _) = cast_range_and_max_hp(&world, dire);
+        equip(
+            &mut world,
+            rad,
+            RADIANT,
+            "item_helm_of_the_hivemind",
+            "item_enhancement_vital",
+        );
+        run(&mut world, 1);
+        let (one_range, one_hp) = cast_range_and_max_hp(&world, rad);
+        assert_eq!(one_range - base_range, 120 + 80, "one assimilated");
+        assert_eq!(one_hp, base_hp * 92 / 100, "one assimilated");
+        assert_eq!(
+            cast_range_and_max_hp(&world, dire).0,
+            dire_range,
+            "a hero without the helm gains nothing"
+        );
+
+        equip(
+            &mut world,
+            dire,
+            DIRE,
+            "item_helm_of_the_hivemind",
+            "item_enhancement_vital",
+        );
+        run(&mut world, 1);
+        let (two_range, two_hp) = cast_range_and_max_hp(&world, rad);
+        assert_eq!(two_range - base_range, 120 + 2 * 80, "two assimilated");
+        assert_eq!(two_hp, base_hp * 84 / 100, "two assimilated");
+        assert_eq!(
+            cast_range_and_max_hp(&world, dire).0 - dire_range,
+            120 + 2 * 80,
+            "the enemy wearer counts both too"
+        );
+    }
+}

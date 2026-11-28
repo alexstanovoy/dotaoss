@@ -2201,6 +2201,7 @@ impl World {
     fn feel_hits(&mut self) -> Vec<Landed> {
         self.filter_mistwoods_wayfarer_hits();
         self.amplify_silenced_damage();
+        self.amplify_partisans_brand();
         self.shuffle_hits();
         let rabblerousers = if self.hits.is_empty() {
             Vec::new()

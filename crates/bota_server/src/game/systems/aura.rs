@@ -3,8 +3,8 @@
 //! presence, a neutral's aura or storm), all in one pass.
 
 use bota_core::{
-    Aura, AuraModifier, NeutralAbility, Reach, Spell, Whom, ability_def, isqrt64, kind_def, rules,
-    ticks_of_ms,
+    Aura, AuraModifier, ModifierKind, NeutralAbility, Reach, Spell, Whom, ability_def, isqrt64,
+    kind_def, rules, ticks_of_ms,
 };
 use bota_proto::{DamageKind, Inflictor, Team, UnitKind};
 
@@ -90,6 +90,76 @@ impl World {
             self.hand_aura_out(source, &scratch.spots, &mut scratch.near);
         }
         self.aura_scratch = scratch;
+        self.assimilate_hivemind();
+    }
+
+    /// Whether a seated hero wears a working Helm of the Hivemind: equipped, unmuted, its own.
+    fn wears_hivemind(&self, hero: Entity) -> bool {
+        !self.wears_illusion(hero)
+            && self
+                .inventory
+                .get(hero)
+                .and_then(|bag| bag.neutral.as_ref())
+                .is_some_and(|slot| {
+                    slot.artifact.id == bota_core::HELM_OF_THE_HIVEMIND && slot.artifact.mute == 0
+                })
+    }
+
+    /// Helm of the Hivemind's Assimilated: every wearer, on both teams, gains cast range and
+    /// loses maximum health once for every assimilated hero, itself included. The two modifiers
+    /// stay on unchanged while the count and the wearer's potency hold, so a steady state lays
+    /// and derives nothing.
+    fn assimilate_hivemind(&mut self) {
+        let helm = bota_core::HELM_OF_THE_HIVEMIND;
+        let heroes: Vec<Entity> = self.seats.iter().filter_map(|seat| seat.unit).collect();
+        let assimilated = heroes
+            .iter()
+            .filter(|&&hero| self.wears_hivemind(hero))
+            .count() as i32;
+        for hero in heroes {
+            let wanted = self.wears_hivemind(hero).then(|| {
+                [
+                    assimilated.saturating_mul(self.neutral_potency_mult(hero)),
+                    assimilated,
+                ]
+            });
+            let held = |index: u8| {
+                self.modifiers.get(hero).and_then(|on_it| {
+                    on_it.active().find_map(|modifier| match modifier.kind {
+                        ModifierKind::ItemBuff {
+                            item,
+                            index: at,
+                            amount,
+                            ..
+                        } if item == helm && at == index => Some(amount),
+                        _ => None,
+                    })
+                })
+            };
+            let current = [held(0), held(1)];
+            if current == wanted.map_or([None, None], |[range, health]| [Some(range), Some(health)])
+            {
+                continue;
+            }
+            self.remove_modifiers_where(hero, crate::game::RemovalReason::Teardown, |modifier| {
+                matches!(modifier.kind, ModifierKind::ItemBuff { item, .. } if item == helm)
+            });
+            if let Some(amounts) = wanted {
+                for (index, amount) in (0u8..).zip(amounts) {
+                    let kind = ModifierKind::ItemBuff {
+                        item: helm,
+                        index,
+                        amount,
+                        since: self.tick,
+                    };
+                    self.put_modifier(
+                        hero,
+                        Modifier::new(kind, Some(hero), Some(Inflictor::Item(helm)), None),
+                    );
+                }
+            }
+            self.ensure_stats(hero);
+        }
     }
 
     pub(crate) fn can_emit_aura(&self, carrier: Entity) -> bool {
@@ -205,17 +275,22 @@ impl World {
                         continue;
                     }
                 }
+                let mut kind = def.modifiers[usize::from(spec.index)].kind(
+                    stack.id,
+                    spec.index,
+                    self.tick,
+                    self.illusion.get(carrier).is_some(),
+                );
+                // An artifact aura marked for Artifact Potency (Ceremonial Robe) is worth the
+                // carrier's potency.
+                if let bota_core::ModifierKind::ItemBuff { item, amount, .. } = &mut kind
+                    && bota_core::potency_scaled_buff(*item)
+                {
+                    *amount = self.neutral_potency_mult(source);
+                }
                 into.push(Source {
                     carrier,
-                    aura: spec.emitter(
-                        def.modifiers[usize::from(spec.index)].kind(
-                            stack.id,
-                            spec.index,
-                            self.tick,
-                            self.illusion.get(carrier).is_some(),
-                        ),
-                        def.modifiers[usize::from(spec.index)].ticks,
-                    ),
+                    aura: spec.emitter(kind, def.modifiers[usize::from(spec.index)].ticks),
                     inflictor: Some(Inflictor::Item(stack.id)),
                     level: 1,
                 });

@@ -2159,13 +2159,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ),
     neutral_from(&ITEM_GUNPOWDER_GAUNTLETS),
     neutral_from(&ITEM_DEFIANT_SHELL),
-    carried_neutral(
-        &ITEM_PARTISANS_BRAND,
-        Carried {
-            outgoing_damage_pct: int(&ITEM_PARTISANS_BRAND, "bonus_damage_pct"),
-            ..NOTHING
-        },
-    ),
+    // Partisan's Brand raises only spell damage on player-controlled targets, which the
+    // server's hit amplification applies; it carries no stat of its own.
+    neutral_from(&ITEM_PARTISANS_BRAND),
     neutral_from(&ITEM_SPELLSLINGER),
     ItemDef {
         aim: Some(Aim::Own),
@@ -2333,20 +2329,35 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         effect: UseSpec::NeutralActive,
         ..neutral_from(&ITEM_HEAVY_BLADE)
     },
+    // Helm of the Hivemind: its wearer gains `cast_range`, and `bonus_cast_range` more and
+    // `hp_loss_pct` less maximum health for every assimilated hero (every hero wearing one, on
+    // both teams, itself included) [LOC `DOTA_Tooltip_Ability_item_helm_of_the_hivemind_Description`].
+    // The server lays both on each wearer: the first worth the assimilated count times the
+    // wearer's Artifact Potency in percent, the second stacked once per assimilated hero.
     ItemDef {
         carried: Carried {
             cast_range_bonus: int(&ITEM_HELM_OF_THE_HIVEMIND, "cast_range"),
-            hp_pct: -int(&ITEM_HELM_OF_THE_HIVEMIND, "hp_loss_pct"),
             ..NOTHING
         },
-        auras: &[ItemAura::allies(0, 1200)],
-        modifiers: &[ItemModifier::buff(
-            EffectId(124),
-            Buff::of(
-                Stat::CastRangeBonus,
-                [int(&ITEM_HELM_OF_THE_HIVEMIND, "bonus_cast_range"); 4],
+        modifiers: &[
+            ItemModifier::buff(
+                EffectId(124),
+                Buff::of(
+                    Stat::CastRangeBonus,
+                    [int(&ITEM_HELM_OF_THE_HIVEMIND, "bonus_cast_range"); 4],
+                ),
             ),
-        )],
+            ItemModifier {
+                stacking: true,
+                ..ItemModifier::buff(
+                    EffectId(124),
+                    Buff::of(
+                        Stat::MaxHpPct,
+                        [-int(&ITEM_HELM_OF_THE_HIVEMIND, "hp_loss_pct"); 4],
+                    ),
+                )
+            },
+        ],
         ..neutral_from(&ITEM_HELM_OF_THE_HIVEMIND)
     },
     carried_neutral(
