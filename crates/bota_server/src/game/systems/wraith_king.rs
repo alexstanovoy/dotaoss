@@ -11,7 +11,8 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    Dispel, DispelPower, Landed, Level, RemovalReason, StatBonus, UnitOrder, World, wire_id,
+    Dispel, DispelPower, Landed, Level, Prefer, Radius, RemovalReason, StatBonus, UnitOrder, World,
+    wire_id,
 };
 use bota_core::heroes::wraith_king::data::{
     SKELETON_KING_BONE_GUARD_V as BONE_GUARD_V, SKELETON_KING_HELLFIRE_BLAST_V as HELLFIRE_BLAST_V,
@@ -693,10 +694,10 @@ impl World {
                 && self.target_of(skel).is_none_or(|t| !self.alive(t))
                 && let Some(pos) = self.pos(skel)
             {
+                // Acquisition, not a spell area: only an enemy the skeleton's team sees.
                 let foe = self
-                    .enemy_area_targets(skel, pos, 600, true)
-                    .into_iter()
-                    .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| p.distance_squared(pos)));
+                    .enemy_area_query(skel, pos, Radius::Widened(600), true)
+                    .and_then(|query| self.acquire(skel, query, Prefer::Nearest));
                 if let Some(target) = foe
                     && let Some(to) = self.pos(target)
                 {

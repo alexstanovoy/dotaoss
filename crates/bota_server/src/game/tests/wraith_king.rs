@@ -540,3 +540,56 @@ fn reincarnation_passive_and_self_cast_slow_skeletons_aegis_priority_scepter_and
         "nearby visible enemy Magic Stick must gain 1 charge on self-cast Reincarnation"
     );
 }
+
+#[test]
+fn idle_bone_guard_skeletons_do_not_acquire_an_invisible_hero() {
+    let mut f = wk_arena(3000);
+    set_wk_skills(&mut f, 20, 0, 4, 0, 0);
+    let lion = f.spawn_seated(2, Team::Dire, HeroId::LION, (200, 0));
+    f.world.kill_by_hp_removal(f.hero, lion);
+    assert_eq!(f.world.bone_guard_charges(f.hero), 2);
+    f.world.all_vision = false;
+    let sven = f.spawn_seated(3, Team::Dire, HeroId::SVEN, (350, 0));
+    let invis = ModifierKind::StatMod {
+        effect: EffectId::SHADOW_BLADE_INVIS,
+        dispel: bota_core::Dispel::No,
+        stackable: false,
+        delta: bota_core::StatDelta::ZERO,
+        flags: bota_core::ModFlags::INVISIBLE,
+    };
+    f.world
+        .put_modifier(sven, Modifier::new(invis, None, None, Some(600)));
+    f.world.refresh_stats();
+    assert!(stats_of(&f.world, sven).hides);
+
+    f.cast(0, 1, Target::None);
+    f.step(20);
+    let skels = wk_skeletons(&f.world, f.hero);
+    assert_eq!(skels.len(), 2);
+    for &skel in &skels {
+        f.world.set_order(skel, crate::game::UnitOrder::Idle);
+    }
+    f.step(2);
+    for &skel in &skels {
+        assert!(f.pos(skel).within(f.pos(sven), Fixed::from_int(600)));
+        assert!(
+            matches!(
+                f.world.orders.get(skel).map(|o| o.current),
+                Some(crate::game::UnitOrder::Idle)
+            ),
+            "an idle skeleton must not be sent after an invisible hero"
+        );
+    }
+
+    f.world
+        .remove_modifiers_where(sven, crate::game::RemovalReason::Expired, |held| {
+            held.kind.effect_id() == EffectId::SHADOW_BLADE_INVIS
+        });
+    f.step(5);
+    assert!(
+        skels
+            .iter()
+            .any(|&skel| f.world.target_of(skel) == Some(sven)),
+        "an idle skeleton acquires the hero once it is seen"
+    );
+}
