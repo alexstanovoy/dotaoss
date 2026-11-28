@@ -8,7 +8,7 @@ use serde_reflection::{
     ContainerFormat, Format, Named, Registry, Tracer, TracerConfig, VariantFormat,
 };
 
-use crate::meta::{MetaHeader, MetaRecord, Writer, decode, stat};
+use crate::meta::{MetaHeader, MetaRecord, SeatIdentity, SlotId, Writer, decode, stat};
 use crate::trailer;
 
 /// The layout as committed: one line a struct field or enum variant, with its position.
@@ -30,12 +30,7 @@ fn the_meta_layout_only_grows() {
     tracer
         .trace_value(
             &mut serde_reflection::Samples::new(),
-            &MetaRecord::SeatIdentity(bota_proto::SeatIdentity {
-                slot: bota_proto::SlotId(0),
-                name: "engine".into(),
-                bot: true,
-                version: Some("v1".into()),
-            }),
+            &MetaRecord::SeatIdentity(seat_identity()),
         )
         .expect("traces a seat identity");
     tracer.trace_simple_type::<MetaRecord>().expect("traces");
@@ -74,6 +69,58 @@ fn the_meta_layout_only_grows() {
         "append these to crates/bota_replay/registry/meta.txt:\n{}",
         unregistered.join("\n")
     );
+}
+
+fn seat_identity() -> SeatIdentity {
+    SeatIdentity {
+        slot: SlotId(0),
+        name: "engine".into(),
+        bot: true,
+        version: Some("v1".into()),
+    }
+}
+
+/// Files written while the record embedded the wire's identity read as the format's own, and the
+/// format still writes those bytes.
+#[test]
+fn a_seat_identity_keeps_the_bytes_the_wire_identity_was_written_with() {
+    let wire = bota_proto::SeatIdentity {
+        slot: bota_proto::SlotId(0),
+        name: "engine".into(),
+        bot: true,
+        version: Some("v1".into()),
+    };
+    // The variant number is the released one, independent of the enum.
+    let released = bota_proto::encode_frame_to_vec(&(14_u8, &wire))
+        .expect("a released identity frame");
+    let written = bota_proto::encode_frame_to_vec(&MetaRecord::SeatIdentity(seat_identity()))
+        .expect("an identity frame");
+    assert_eq!(written, released);
+    let meta = decode(&[file(&[MetaRecord::Header(header())]), released].concat())
+        .expect("a file");
+    assert_eq!(meta.records, [MetaRecord::SeatIdentity(seat_identity())]);
+    assert!(!meta.damaged);
+}
+
+/// The format's identity takes the versions the wire takes, and no other.
+#[test]
+fn a_seat_identity_with_a_version_the_wire_refuses_is_damage() {
+    for version in [
+        String::new(),
+        " v1".into(),
+        "v1\n".into(),
+        "x".repeat(bota_proto::MAX_VERSION_LEN + 1),
+    ] {
+        let identity = SeatIdentity {
+            version: Some(version.clone()),
+            ..seat_identity()
+        };
+        let frame = bota_proto::encode_frame_to_vec(&MetaRecord::SeatIdentity(identity))
+            .expect("an identity frame");
+        let meta = decode(&[file(&[MetaRecord::Header(header())]), frame].concat())
+            .expect("a file");
+        assert!(meta.damaged, "{version:?}");
+    }
 }
 
 /// The registry as lines, each naming one position on the wire.

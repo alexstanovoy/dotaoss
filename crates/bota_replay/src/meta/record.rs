@@ -143,7 +143,70 @@ pub enum MetaRecord {
         seats: Vec<(u8, Option<u64>)>,
     },
     /// The same public seat fact stored in the game recording.
-    SeatIdentity(bota_proto::SeatIdentity),
+    SeatIdentity(SeatIdentity),
+}
+
+/// A seat's public identity: the fact the wire's `SeatIdentity` tells, in this format's own
+/// layout, so a field the wire appends later never shifts a file's bytes.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SeatIdentity {
+    pub slot: SlotId,
+    #[serde(deserialize_with = "bota_proto::deserialize_seat_name")]
+    pub name: String,
+    pub bot: bool,
+    #[serde(deserialize_with = "read_version")]
+    pub version: Option<String>,
+}
+
+/// A seat, by its slot: a [`SeatIdentity`]'s, laid out as the wire's slot was when the record was
+/// released.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SlotId(pub u8);
+
+/// An optional version, refused by its length before its bytes are copied, and refused unless the
+/// wire would take it.
+fn read_version<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    use serde::de::{Error, Visitor};
+    use std::fmt;
+    struct Optional;
+    struct Version;
+    impl Visitor<'_> for Version {
+        type Value = String;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(
+                f,
+                "a valid version of at most {} bytes",
+                bota_proto::MAX_VERSION_LEN
+            )
+        }
+        fn visit_str<E: Error>(self, value: &str) -> Result<String, E> {
+            if value.len() > bota_proto::MAX_VERSION_LEN {
+                return Err(E::invalid_length(value.len(), &self));
+            }
+            if !bota_proto::valid_version(value) {
+                return Err(E::custom("invalid version"));
+            }
+            Ok(value.to_owned())
+        }
+    }
+    impl<'de> Visitor<'de> for Optional {
+        type Value = Option<String>;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("an optional version")
+        }
+        fn visit_none<E: Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_some<D: serde::Deserializer<'de>>(
+            self,
+            deserializer: D,
+        ) -> Result<Self::Value, D::Error> {
+            deserializer.deserialize_str(Version).map(Some)
+        }
+    }
+    deserializer.deserialize_option(Optional)
 }
 
 impl MetaRecord {

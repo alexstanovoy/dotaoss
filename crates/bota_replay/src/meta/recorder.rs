@@ -13,7 +13,7 @@ use bota_proto::{
     UnitKind, WorldView,
 };
 
-use super::record::{MetaHeader, MetaRecord, Who, stat};
+use super::record::{self, MetaHeader, MetaRecord, SeatIdentity, Who, stat};
 use super::write::Writer;
 use crate::limits::{MAX_MINUTES, MAX_TRACKED};
 
@@ -56,7 +56,7 @@ pub struct Recorder {
     structure_records: u32,
     recorded_leaves: [bool; bota_proto::limits::MAX_SEATS],
     recorded_names: [bool; bota_proto::limits::MAX_SEATS],
-    identities: [Option<bota_proto::SeatIdentity>; bota_proto::limits::MAX_SEATS],
+    identities: [Option<SeatIdentity>; bota_proto::limits::MAX_SEATS],
     tick: u32,
     next_minute: u32,
     started: bool,
@@ -131,14 +131,15 @@ impl Recorder {
         let Some(previous) = self.identities.get_mut(usize::from(identity.slot.0)) else {
             return;
         };
+        let identity = SeatIdentity::from(identity);
         if self.started
             && !self.ended
-            && previous.as_ref() != Some(identity)
+            && previous.as_ref() != Some(&identity)
             && self
                 .out
                 .push(&MetaRecord::SeatIdentity(identity.clone()), false)
         {
-            *previous = Some(identity.clone());
+            *previous = Some(identity);
         }
     }
 
@@ -512,6 +513,17 @@ impl Recorder {
             self.conclude(None, None);
         }
         self.out.into_bytes()
+    }
+}
+
+impl From<&bota_proto::SeatIdentity> for SeatIdentity {
+    fn from(identity: &bota_proto::SeatIdentity) -> SeatIdentity {
+        SeatIdentity {
+            slot: record::SlotId(identity.slot.0),
+            name: identity.name.clone(),
+            bot: identity.bot,
+            version: identity.version.clone(),
+        }
     }
 }
 
