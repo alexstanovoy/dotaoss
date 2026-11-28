@@ -435,6 +435,25 @@ pub(crate) fn grant_shard(world: &mut World, hero: Entity) {
     world.refresh_stats();
 }
 
+/// The hero reads Eldwurm's Edda on `ability` the way a player does, with the item in its bag and
+/// the consume order, which lifts that basic ability to its fifth rank. The book is not sold, so
+/// it is granted, as Winter Wyvern's innate grants it.
+pub(crate) fn consume_edda(world: &mut World, hero: Entity, ability: AbilityId) {
+    let seat = world.owner.get(hero).expect("a seated hero").0;
+    let edda = ItemStack::granted(ItemId::ELDWURMS_EDDA, SlotId(seat), world.tick, 0);
+    let bag = world.inventory.get_mut(hero).expect("inventory");
+    let free = bag
+        .slots
+        .iter_mut()
+        .take(rules::INVENTORY_SLOTS)
+        .find(|held| held.is_none())
+        .expect("bag space");
+    *free = Some(edda);
+    let slot = projected_slot(world, hero, ability);
+    order_for(world, seat, Order::ConsumeEdda { slot });
+    assert_eq!(world.carried_level(hero, ability), 5, "Edda's fifth rank");
+}
+
 pub(crate) fn give_spell_block(world: &mut World, unit: Entity) {
     if let Some(book) = world.abilities.get_mut(unit) {
         book.slots.push(AbilityState {

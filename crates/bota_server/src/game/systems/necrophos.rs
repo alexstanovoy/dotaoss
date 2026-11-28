@@ -396,8 +396,7 @@ impl World {
     }
 
     fn apply_heartstopper_aura(&mut self, unit: Entity, at: Vec2, side: Team, idx: usize) {
-        let idx = idx.min(r::HEARTSTOPPER_DECAY_MILLI_PCT.len() - 1);
-        let decay = r::HEARTSTOPPER_DECAY_MILLI_PCT[idx];
+        let decay = bota_core::ability_rank_value(&r::HEARTSTOPPER_DECAY_MILLI_PCT, idx);
         let cut = self
             .talented(unit, r::HEARTSTOPPER_HEAL_REDUCTION_VALUE, idx)
             .int();

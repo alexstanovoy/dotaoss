@@ -638,3 +638,30 @@ fn cloak_fade_accepts_an_untrained_rank() {
         crate::game::World::cloak_fade(1)
     );
 }
+
+/// Eldwurm's Edda lifts Smoke Screen and Blink Strike to a fifth rank, the zero-based rank `4`
+/// their tables' guards admit: both still go out at that rank.
+#[test]
+fn smoke_screen_and_blink_strike_cast_at_eldwurms_edda_rank() {
+    use bota_proto::AbilityId;
+
+    let mut fx = riki_fixture(250);
+    fx.set_level_and_skills(fx.hero, 7, [4, 0, 0, 0]);
+    super::hero_harness::consume_edda(&mut fx.world, fx.hero, AbilityId::SMOKE_SCREEN);
+    let enemy_pos = fx.world.pos(fx.foe).unwrap();
+    fx.cast(0, SMOKE, Target::Pos(enemy_pos));
+    fx.step(12);
+    assert!(fx.world.silenced(fx.foe), "Edda's Smoke Screen lands");
+
+    let mut fx = riki_fixture(400);
+    fx.set_level_and_skills(fx.hero, 7, [0, 4, 0, 0]);
+    super::hero_harness::consume_edda(&mut fx.world, fx.hero, AbilityId::BLINK_STRIKE);
+    let hp_before = fx.hp(fx.foe);
+    fx.cast(0, BLINK, Target::Unit(wire_id(fx.foe)));
+    fx.step(10);
+    assert!(
+        fx.world.is_backstab_angle(fx.hero, fx.foe),
+        "Edda's Blink Strike carries Riki behind the foe"
+    );
+    assert!(fx.hp(fx.foe) < hp_before, "and strikes it");
+}

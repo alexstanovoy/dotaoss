@@ -826,3 +826,21 @@ fn earth_spike_strong_dispel_during_air_time_deals_landing_damage_and_ends_stun(
         "strong dispel during 0.5s air time must deal pending landing damage"
     );
 }
+
+/// Eldwurm's Edda lifts Hex and Mana Drain to a fifth rank, the zero-based rank `4` their
+/// guards admit: both still go out at that rank.
+#[test]
+fn hex_and_mana_drain_cast_at_eldwurms_edda_rank() {
+    let (mut world, lion, foe) = lion_arena(400);
+    set_lion_level_and_skills(&mut world, lion, 15, [0, 4, 0, 0]);
+    super::hero_harness::consume_edda(&mut world, lion, AbilityId::HEX);
+    cast_for(&mut world, 0, HEX, Target::Unit(wire_id(foe)));
+    assert!(world.silenced(foe), "Edda's Hex lands");
+
+    let (mut world, lion, foe) = lion_arena(400);
+    set_lion_level_and_skills(&mut world, lion, 15, [0, 0, 4, 0]);
+    super::hero_harness::consume_edda(&mut world, lion, AbilityId::MANA_DRAIN);
+    cast_for(&mut world, 0, MANA_DRAIN, Target::Unit(wire_id(foe)));
+    step_ticks(&mut world, 10);
+    assert!(world.is_channelling(lion), "Edda's Mana Drain channels");
+}

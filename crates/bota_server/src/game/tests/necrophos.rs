@@ -658,3 +658,27 @@ fn reapers_scythe_credits_necrophos_and_grants_regen_on_linked_clone_death() {
         Fixed::from_ratio(2, rules::TICKS_PER_SECOND as i32)
     );
 }
+
+/// Eldwurm's Edda lifts Heartstopper Aura to a fifth rank: its decay is half a step past rank
+/// four's `2.3%` per second (`2.55%`), not rank four's again.
+#[test]
+fn heartstopper_aura_decays_at_eldwurms_edda_fifth_rank() {
+    let mut f = HeroTestFixture::new(HeroId::NECROPHOS, 300);
+    set_necro_skills(&mut f.world, f.hero, 10, [0, 0, 4, 0]);
+    super::hero_harness::consume_edda(&mut f.world, f.hero, AbilityId::HEARTSTOPPER_AURA);
+    f.step(2);
+    let decay = f
+        .world
+        .modifiers
+        .get(f.foe)
+        .and_then(|held| {
+            held.active().find_map(|h| match h.kind {
+                ModifierKind::HeartstopperAura {
+                    decay_milli_pct, ..
+                } => Some(decay_milli_pct),
+                _ => None,
+            })
+        })
+        .expect("the aura reaches the foe");
+    assert_eq!(decay, 2550);
+}

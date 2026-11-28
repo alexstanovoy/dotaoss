@@ -656,3 +656,36 @@ fn crypt_swarm_requires_cast_range_at_release() {
     assert_eq!(f.world.ability_state(f.hero, slot).unwrap().cooldown, 0);
     assert!(f.world.begin_ability(f.hero, slot, aim(300)));
 }
+
+/// Eldwurm's Edda lifts Crypt Swarm to a fifth rank: the cast still goes out, and its wave
+/// carries the half step past rank four.
+#[test]
+fn crypt_swarm_casts_at_eldwurms_edda_rank_and_outdamages_rank_four() {
+    use super::hero_harness::consume_edda;
+
+    let dealt = |edda: bool| {
+        let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 550);
+        fx.set_level_and_skills(fx.hero, 20, [4, 0, 0, 0]);
+        if edda {
+            consume_edda(&mut fx.world, fx.hero, AbilityId::CRYPT_SWARM);
+        }
+        fx.order(
+            1,
+            Order::Move {
+                target: Target::None,
+            },
+        );
+        let before = fx.hp(fx.foe);
+        let at = fx.world.pos(fx.foe).expect("foe pos");
+        fx.cast(0, 0, Target::Pos(at));
+        fx.step(20);
+        before - fx.hp(fx.foe)
+    };
+    let rank_four = dealt(false);
+    let rank_five = dealt(true);
+    assert!(rank_four > Fixed::ZERO, "rank four Crypt Swarm lands");
+    assert!(
+        rank_five > rank_four,
+        "Edda's Crypt Swarm is cast and hits harder: {rank_five:?} vs {rank_four:?}"
+    );
+}

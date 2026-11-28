@@ -828,3 +828,29 @@ fn voodoo_restoration_emits_healing_with_the_casters_identity() {
     });
     assert!(healed);
 }
+
+/// Eldwurm's Edda's fifth rank of Voodoo Restoration costs its own upkeep, `19.5` mana a second
+/// (half the step past rank four's `18`), the rank its heal reads. Both Witch Doctors read Edda,
+/// one on Maledict, so the Intelligence it grants leaves their regeneration alike.
+#[test]
+fn voodoo_restoration_upkeep_reads_eldwurms_edda_fifth_rank() {
+    let drained = |edda_on: AbilityId| {
+        let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 3000);
+        set_wd_skills(&mut fx, 10, [0, 4, 4, 1]);
+        super::hero_harness::consume_edda(&mut fx.world, fx.hero, edda_on);
+        fx.world.set_order(fx.hero, UnitOrder::Hold);
+        fx.cast(0, W_VOODOO, Target::None);
+        fx.step(1);
+        assert!(fx.world.is_voodoo_restoration_on(fx.hero));
+        let before = mp_of(&fx.world, fx.hero);
+        fx.step(300);
+        before - mp_of(&fx.world, fx.hero)
+    };
+    let rank_four = drained(AbilityId::MALEDICT);
+    let rank_five = drained(AbilityId::VOODOO_RESTORATION);
+    assert_eq!(
+        rank_five - rank_four,
+        Fixed::from_int(15),
+        "ten seconds of 1.5 more mana a second"
+    );
+}

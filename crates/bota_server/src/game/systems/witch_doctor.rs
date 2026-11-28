@@ -454,11 +454,7 @@ impl World {
         let idx = usize::from(level);
         if elapsed > 0 && elapsed.is_multiple_of(rules::VOODOO_RESTORATION_INTERVAL_TICKS) {
             let mps = self
-                .talented(
-                    caster,
-                    rules::VOODOO_RESTORATION_MANA_PER_SEC_VALUE,
-                    idx.min(3),
-                )
+                .talented(caster, rules::VOODOO_RESTORATION_MANA_PER_SEC_VALUE, idx)
                 .0;
             if !self.wtf {
                 let upkeep = Fixed::from_ratio(mps, 3000);
