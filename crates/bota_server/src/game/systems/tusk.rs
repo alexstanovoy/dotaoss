@@ -130,6 +130,7 @@ impl World {
         let grab_radius = self.lv_int(caster, &SNOWBALL_V.snowball_grab_radius, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
+        self.handoff_forced_motion_to_owner(caster);
         self.apply_snowball_hide(caster, caster, u32::from(windup) + u32::from(roll_dur) + 5);
         self.cancel_action(caster);
         if let Some(book) = self.abilities.get_mut(caster)
@@ -872,6 +873,7 @@ impl World {
                     && !self.is_cart_passenger(ally)
                 {
                     ball.passengers.push(ally);
+                    self.handoff_forced_motion_to_owner(ally);
                     self.cancel_action(ally);
                     self.apply_snowball_hide(
                         ball.owner,

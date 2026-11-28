@@ -188,7 +188,7 @@ impl World {
             self.queue.remove(on);
             self.waiting.remove(on);
             self.handling.remove(on);
-            self.push.remove(on);
+            self.handoff_forced_motion_to_owner(on);
             self.rot_goes_out(on);
             for hook_entity in self.entities.iter().collect::<Vec<_>>() {
                 if let Some(hook) = self.hook.get_mut(hook_entity)

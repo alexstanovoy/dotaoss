@@ -1047,6 +1047,8 @@ impl World {
         {
             self.push.remove(entity);
         }
+        self.kez.grapples.retain(|g| g.owner != entity);
+        self.item_wave_c.grapple_pulls.retain(|p| p.owner != entity);
         self.teardown_ember_spirit(entity, full);
         self.teardown_void_spirit(entity, full);
         if full {

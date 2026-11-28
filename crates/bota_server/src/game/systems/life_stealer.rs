@@ -370,7 +370,7 @@ impl World {
         self.queue.remove(caster);
         self.waiting.remove(caster);
         self.handling.remove(caster);
-        self.push.remove(caster);
+        self.handoff_forced_motion_to_owner(caster);
         if let Some(errand) = self.errand.get_mut(caster) {
             *errand = Errand::None;
         }

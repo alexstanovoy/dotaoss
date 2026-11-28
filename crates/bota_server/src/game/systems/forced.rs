@@ -171,11 +171,16 @@ impl World {
     /// Starts forced movement through one checked priority gate: higher priority preempts,
     /// equal priority uses newest-wins, lower priority is rejected, and displaced leaps,
     /// pounces, hops, or grabs are cleanly cancelled.
-    pub(crate) fn start_forced_motion(&mut self, on: Entity, push: Push) -> bool {
+    pub(crate) fn start_forced_motion(&mut self, on: Entity, mut push: Push) -> bool {
         if !self.can_start_forced_motion(on, &push) {
             return false;
         }
-        self.cancel_displaced_motion(on);
+        let preserved = self.cancel_displaced_motion_inner(on, false);
+        if !self.landing_clear(on, push.clear)
+            && let Some(clear) = preserved
+        {
+            push.clear = clear;
+        }
         if push.kind == PushKind::Carry && self.is_channelling(on) {
             self.cancel_action(on);
         }
@@ -185,9 +190,39 @@ impl World {
     }
 
     /// Cleans up owner state when an active forced motion, leap, pounce, clone hop, grapple,
-    /// or grab is preempted by a new forced movement.
+    /// or grab is cancelled, settling terrain placement when no replacement motion takes over.
     pub(crate) fn cancel_displaced_motion(&mut self, on: Entity) {
-        if let Some(existing) = self.push.remove(on) {
+        self.cancel_displaced_motion_inner(on, true);
+    }
+
+    /// Hands off any active forced motion or grapple pull to a hide, banish, passenger, or
+    /// hook owner, preserving its clear-ground fallback for deferred landing settlement.
+    pub(crate) fn handoff_forced_motion_to_owner(&mut self, on: Entity) {
+        let had_motion = self.push.contains(on)
+            || self
+                .item_wave_c
+                .grapple_pulls
+                .iter()
+                .any(|pull| pull.owner == on)
+            || self.kez.grapples.iter().any(|grapple| grapple.owner == on);
+        let preserved = self.cancel_displaced_motion_inner(on, false);
+        if had_motion && self.alive(on) {
+            self.record_pending_landing(on, self.pathing_capabilities(on), 0, preserved);
+        }
+    }
+
+    fn cancel_displaced_motion_inner(&mut self, on: Entity, settle: bool) -> Option<Vec2> {
+        let had_grapple = self
+            .item_wave_c
+            .grapple_pulls
+            .iter()
+            .any(|pull| pull.owner == on)
+            || self.kez.grapples.iter().any(|grapple| grapple.owner == on);
+        let existing = self.push.remove(on);
+        let preserved = existing
+            .map(|push| push.clear)
+            .filter(|&spot| self.landing_clear(on, spot));
+        if let Some(existing) = existing {
             if existing.inflictor == Inflictor::Ability(bota_proto::AbilityId::POWER_COGS) {
                 self.clear_cog_push(on);
             }
@@ -209,6 +244,13 @@ impl World {
             });
         }
         self.crystal_maiden.clone_hops.retain(|hop| hop.unit != on);
+        if settle
+            && (existing.is_some() || had_grapple)
+            && let Some(at) = self.pos(on)
+        {
+            self.settle_displaced_landing(on, at, preserved);
+        }
+        preserved
     }
 
     pub(super) fn start_ability_motion(
@@ -524,14 +566,21 @@ impl World {
             ..Default::default()
         };
         let source = push.map_or(on, |push| push.source);
-        self.relocate_with_tree_source(on, aim, spec, source)
+        if let Some(landed) = self
+            .relocate_with_tree_source(on, aim, spec, source)
             .landing()
             .or_else(|| {
                 self.relocate_with_tree_source(on, push?.clear, spec, source)
                     .landing()
             })
-            .or_else(|| self.pos(on))
-            .expect("pushed unit has a position")
+        {
+            return landed;
+        }
+        let at = self.pos(on).expect("pushed unit has a position");
+        if !(displace && self.forced_move_immune(on)) {
+            self.settle_displaced_landing(on, at, push.map(|p| p.clear));
+        }
+        self.pos(on).expect("pushed unit has a position")
     }
 
     /// Sends a caster leaping forward along its facing, as far as its spell reaches in the time the

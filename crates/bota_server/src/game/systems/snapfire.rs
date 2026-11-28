@@ -523,6 +523,7 @@ impl World {
         let belly_ticks = self
             .lv_ticks(caster, &GOBBLE_UP_V.max_time_in_belly, 0)
             .max(1);
+        self.handoff_forced_motion_to_owner(on);
 
         self.apply_ability_mod(
             on,

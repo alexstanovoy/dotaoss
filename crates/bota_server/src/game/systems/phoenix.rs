@@ -626,7 +626,7 @@ impl World {
         if self.is_phoenix_sun_raying(p) && (p != caster || !self.has_shard(p)) {
             self.end_sun_ray(p);
         }
-        self.push.remove(p);
+        self.handoff_forced_motion_to_owner(p);
         self.cancel_action(p);
         self.order_cast_off(p);
         self.set_order(p, UnitOrder::Idle);
@@ -1223,6 +1223,7 @@ impl World {
         });
         self.land_forced_move(passenger, pos);
         self.ensure_stats(passenger);
+        self.settle_free_pathing_end(passenger, None);
     }
 
     fn finish_supernova(&mut self, nova: SupernovaState, survived: bool) {

@@ -100,6 +100,57 @@ fn night_stalker_l1_stats_and_hunter_in_the_night_day_vs_night_break_scepter_tal
     );
 }
 
+fn assert_shard_void_bkb_and_lotus(fx: &mut HeroTestFixture) {
+    grant_shard(&mut fx.world, fx.hero);
+    fx.world.abilities.get_mut(fx.hero).unwrap().slots[VOID as usize].cooldown = 0;
+    fx.world
+        .dispel(fx.foe, Dispel::Debuffs, DispelPower::Strong);
+    give_item(&mut fx.world, fx.foe, SlotId(1), bkb_id());
+    fx.world.refresh_stats();
+    fx.use_item(1, 1, Target::None);
+    fx.step(1);
+    assert!(fx.world.is_debuff_immune(fx.foe));
+
+    let foe_pos = fx.pos(fx.foe);
+    let hp_bkb = fx.hp(fx.foe);
+    let bkb_stats = stats_of(&fx.world, fx.foe);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(VOID), Target::Pos(foe_pos))
+    );
+    fx.step(1);
+    assert!(
+        fx.hp(fx.foe) < hp_bkb,
+        "7.42 BKB: Shard AoE Void magical damage must hit BKB'd enemy"
+    );
+    let after = stats_of(&fx.world, fx.foe);
+    assert_eq!(
+        (after.move_speed, after.attack_speed),
+        (bkb_stats.move_speed, bkb_stats.attack_speed),
+        "BKB must suppress Void movement and attack slow debuffs"
+    );
+    assert!(!fx.world.held(fx.foe), "BKB must suppress Void ministun");
+
+    fx.world.abilities.get_mut(fx.hero).unwrap().slots[VOID as usize].cooldown = 0;
+    fx.world.mana.get_mut(fx.hero).unwrap().mana = stats_of(&fx.world, fx.hero).max_mana;
+    fx.world
+        .dispel(fx.foe, Dispel::Debuffs, DispelPower::Strong);
+    give_item(&mut fx.world, fx.foe, SlotId(1), ItemId::LOTUS_ORB);
+    fx.world.refresh_stats();
+    fx.use_item_on(1, 2, fx.foe);
+    fx.step(1);
+    let ns_hp_before = fx.hp(fx.hero);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(VOID), Target::Unit(wire_id(fx.foe)))
+    );
+    fx.step(1);
+    assert!(
+        fx.hp(fx.hero) >= ns_hp_before && !fx.has_effect(fx.hero, EffectId::NIGHT_STALKER_VOID),
+        "Shard AoE Void must NOT trigger Lotus Orb reflection"
+    );
+}
+
 #[test]
 fn void_day_vs_night_ministun_slow_bkb_linkens_shard_aoe_and_talent() {
     let mut fx = ns_fixture(300);
@@ -155,56 +206,7 @@ fn void_day_vs_night_ministun_slow_bkb_linkens_shard_aoe_and_talent() {
     let cd = fx.world.ability_cooldown(fx.hero, AbilityId::VOID, 4);
     assert_eq!(cd, 7 * rules::TICKS_PER_SECOND);
 
-    // Aghanim's Shard: ground-targeted AoE Void hits BKB'd enemy with 7.42 magical damage
-    // while blocking slow/stun!
-    grant_shard(&mut fx.world, fx.hero);
-    fx.world.abilities.get_mut(fx.hero).unwrap().slots[VOID as usize].cooldown = 0;
-    fx.world
-        .dispel(fx.foe, Dispel::Debuffs, DispelPower::Strong);
-    give_item(&mut fx.world, fx.foe, SlotId(1), bkb_id());
-    fx.world.refresh_stats();
-    fx.use_item(1, 1, Target::None);
-    fx.step(1);
-    assert!(fx.world.is_debuff_immune(fx.foe));
-
-    let foe_pos = fx.pos(fx.foe);
-    let hp_bkb = fx.hp(fx.foe);
-    let ms_bkb = stats_of(&fx.world, fx.foe).move_speed;
-    assert!(
-        fx.world
-            .begin_ability(fx.hero, AbilitySlot(VOID), Target::Pos(foe_pos))
-    );
-    fx.step(1);
-    assert!(
-        fx.hp(fx.foe) < hp_bkb,
-        "7.42 BKB: Shard AoE Void magical damage must hit BKB'd enemy"
-    );
-    assert_eq!(
-        stats_of(&fx.world, fx.foe).move_speed,
-        ms_bkb,
-        "BKB must suppress Void slow debuff"
-    );
-    assert!(!fx.world.held(fx.foe), "BKB must suppress Void ministun");
-
-    // P1 #6: Shard AoE Void cast on a unit with Lotus Orb must NOT reflect back onto Night Stalker.
-    fx.world.abilities.get_mut(fx.hero).unwrap().slots[VOID as usize].cooldown = 0;
-    fx.world.mana.get_mut(fx.hero).unwrap().mana = stats_of(&fx.world, fx.hero).max_mana;
-    fx.world
-        .dispel(fx.foe, Dispel::Debuffs, DispelPower::Strong);
-    give_item(&mut fx.world, fx.foe, SlotId(1), ItemId::LOTUS_ORB);
-    fx.world.refresh_stats();
-    fx.use_item_on(1, 2, fx.foe);
-    fx.step(1);
-    let ns_hp_before = fx.hp(fx.hero);
-    assert!(
-        fx.world
-            .begin_ability(fx.hero, AbilitySlot(VOID), Target::Unit(wire_id(fx.foe)))
-    );
-    fx.step(1);
-    assert!(
-        fx.hp(fx.hero) >= ns_hp_before && !fx.has_effect(fx.hero, EffectId::NIGHT_STALKER_VOID),
-        "Shard AoE Void must NOT trigger Lotus Orb reflection"
-    );
+    assert_shard_void_bkb_and_lotus(&mut fx);
 }
 
 #[test]

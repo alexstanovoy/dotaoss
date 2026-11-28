@@ -631,6 +631,32 @@ fn mischief_grants_damage_only_immunity_while_hex_and_ravage_stun_apply() {
     );
 }
 
+fn assert_disguised_creep_stats(unit: &bota_proto::UnitView) {
+    let creep = &bota_core::MELEE_CREEP;
+    assert_eq!(
+        (
+            unit.hp,
+            unit.max_hp,
+            unit.mana,
+            unit.max_mana,
+            unit.move_speed,
+            unit.armor,
+            unit.collision,
+            unit.bound
+        ),
+        (
+            creep.max_hp,
+            creep.max_hp,
+            creep.max_mana,
+            creep.max_mana,
+            Fixed::from_int(creep.move_speed),
+            Fixed::from_int(creep.armor),
+            Fixed::from_int(creep.collision),
+            Fixed::from_int(creep.bound),
+        )
+    );
+}
+
 #[test]
 fn mischief_conceals_identity_talents_sighting_stats_and_aggro() {
     use crate::game::Handles;
@@ -689,27 +715,5 @@ fn mischief_conceals_identity_talents_sighting_stats_and_aggro() {
         !disguised.aggro.iter().any(|a| a.unit == unit.id),
         "AggroView must not disclose Monkey King target while disguised"
     );
-    let creep = &bota_core::MELEE_CREEP;
-    assert_eq!(
-        (
-            unit.hp,
-            unit.max_hp,
-            unit.mana,
-            unit.max_mana,
-            unit.move_speed,
-            unit.armor,
-            unit.collision,
-            unit.bound
-        ),
-        (
-            creep.max_hp,
-            creep.max_hp,
-            creep.max_mana,
-            creep.max_mana,
-            Fixed::from_int(creep.move_speed),
-            Fixed::from_int(creep.armor),
-            Fixed::from_int(creep.collision),
-            Fixed::from_int(creep.bound),
-        )
-    );
+    assert_disguised_creep_stats(unit);
 }

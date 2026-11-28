@@ -280,7 +280,7 @@ fn epicenter_pulses_after_cast_point_hits_bkb_for_magical_damage_and_shard_procs
     f.world.refresh_stats();
 
     let hp_before = f.hp(f.foe);
-    let ms_bkb = stats_of(&f.world, f.foe).move_speed;
+    let bkb_stats = stats_of(&f.world, f.foe);
     // Cast Epicenter (slot 3) via real order path: 2.0s cast point (60 ticks), then 6.0s pulsing (180 ticks).
     f.cast(0, 3, Target::None);
     f.step(50);
@@ -291,10 +291,11 @@ fn epicenter_pulses_after_cast_point_hits_bkb_for_magical_damage_and_shard_procs
 
     f.step(30);
     assert!(f.has_effect(f.hero, EffectId::EPICENTER));
+    let after = stats_of(&f.world, f.foe);
     assert_eq!(
-        stats_of(&f.world, f.foe).move_speed,
-        ms_bkb,
-        "Epicenter slow must be suppressed by BKB"
+        (after.move_speed, after.attack_speed),
+        (bkb_stats.move_speed, bkb_stats.attack_speed),
+        "Epicenter movement and attack slow must be suppressed by BKB"
     );
     assert!(
         f.hp(f.foe) < hp_before,

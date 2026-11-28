@@ -279,6 +279,7 @@ impl World {
     }
 
     fn activate_disruption(&mut self, target: Entity) {
+        self.handoff_forced_motion_to_owner(target);
         self.disjoint(target);
         self.clear_displaced_orders(target);
         self.ensure_stats(target);

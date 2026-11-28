@@ -614,8 +614,7 @@ fn grappling_claw_unit_pull_is_arbitrated_and_cancels_on_banish() {
     );
 }
 
-#[test]
-fn grappling_claw_cancel_over_blocked_terrain_lands_kez_safely() {
+fn setup_blocked_kez_grapple() -> HeroTestFixture {
     let mut fx = HeroTestFixture::new(HeroId::KEZ, 550);
     fx.set_level_and_skills(fx.hero, 7, [1, 4, 4, 1]);
     let origin = fx.pos(fx.hero);
@@ -645,8 +644,14 @@ fn grappling_claw_cancel_over_blocked_terrain_lands_kez_safely() {
     }
     assert!(
         !fx.world.landing_clear(fx.hero, fx.pos(fx.hero)),
-        "Kez must be mid-pull over blocked terrain before target banish"
+        "Kez must be mid-pull over blocked terrain"
     );
+    fx
+}
+
+#[test]
+fn grappling_claw_cancel_over_blocked_terrain_lands_kez_safely() {
+    let mut fx = setup_blocked_kez_grapple();
     fx.world.put_modifier(
         fx.foe,
         Modifier::new(ModifierKind::MantaPhase, Some(fx.foe), None, Some(20)),
@@ -656,6 +661,81 @@ fn grappling_claw_cancel_over_blocked_terrain_lands_kez_safely() {
     assert!(
         fx.world.landing_clear(fx.hero, fx.pos(fx.hero)),
         "cancelling Grappling Claw over blocked terrain must land Kez on valid ground"
+    );
+}
+
+#[test]
+fn grappling_claw_direct_cancel_and_replacement_over_blocked_terrain_land_safely() {
+    use crate::game::{PushKind, PushPhase};
+
+    let mut fx = setup_blocked_kez_grapple();
+    fx.world.cancel_displaced_motion(fx.hero);
+    fx.step(1);
+    assert!(fx.world.item_wave_c.grapple_pulls.is_empty());
+    assert!(!fx.world.push.contains(fx.hero));
+    assert!(
+        fx.world.landing_clear(fx.hero, fx.pos(fx.hero)),
+        "direct cancel_displaced_motion over blocked cells must not strand Kez"
+    );
+
+    let mut fx2 = setup_blocked_kez_grapple();
+    let blocked_pos = fx2.pos(fx2.hero);
+    let replacement = test_push(
+        fx2.foe,
+        blocked_pos,
+        Inflictor::Item(ItemId::FORCE_STAFF),
+        PushKind::Displace,
+        PushPhase::Ground,
+        0,
+    );
+    assert!(fx2.world.start_forced_motion(fx2.hero, replacement));
+    let installed = fx2.world.push.get(fx2.hero).copied().expect("installed");
+    assert!(
+        fx2.world.landing_clear(fx2.hero, installed.clear),
+        "replacement forced motion must preserve prior clear-ground fallback"
+    );
+    fx2.step(2);
+    assert!(
+        fx2.world.landing_clear(fx2.hero, fx2.pos(fx2.hero)),
+        "replacement forced motion finishing over blocked cells must land Kez clearly"
+    );
+}
+
+#[test]
+fn allied_scepter_supernova_on_mid_pull_kez_clears_grapple_and_lands_safely() {
+    let mut fx = setup_blocked_kez_grapple();
+    let phoenix = fx.spawn_seated(2, bota_proto::Team::Radiant, HeroId::PHOENIX, (-200, 0));
+    fx.set_level_and_skills(phoenix, 6, []);
+    let nova_idx = fx
+        .world
+        .abilities
+        .get(phoenix)
+        .and_then(|b| b.slots.iter().position(|s| s.id == AbilityId::SUPERNOVA))
+        .expect("Supernova slot");
+    fx.world.abilities.get_mut(phoenix).expect("book").slots[nova_idx].level = 1;
+    super::hero_harness::grant_scepter(&mut fx.world, phoenix);
+    fx.world.mana.get_mut(phoenix).expect("mana").mana = Fixed::from_int(500);
+    fx.world.refresh_stats();
+
+    let nova_slot = bota_proto::AbilitySlot(nova_idx as u8);
+    assert!(
+        fx.world
+            .begin_ability(phoenix, nova_slot, Target::Unit(wire_id(fx.hero))),
+        "Scepter Phoenix must cast Supernova on mid-pull allied Kez"
+    );
+    assert!(fx.world.is_supernova_passenger(fx.hero));
+    assert!(
+        fx.world.item_wave_c.grapple_pulls.is_empty() && fx.world.kez.grapples.is_empty(),
+        "Supernova passenger handoff must immediately clear active Grappling Claw state"
+    );
+    fx.step(1);
+    assert!(fx.world.is_supernova_passenger(fx.hero));
+    assert!(fx.world.item_wave_c.grapple_pulls.is_empty() && fx.world.kez.grapples.is_empty());
+    fx.step(200);
+    assert!(!fx.world.is_supernova_passenger(fx.hero));
+    assert!(
+        fx.world.landing_clear(fx.hero, fx.pos(fx.hero)),
+        "Kez must land on clear ground after Supernova finishes"
     );
 }
 

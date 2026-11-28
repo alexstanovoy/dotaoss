@@ -311,6 +311,7 @@ impl World {
             (ModFlags::OUT_OF_WORLD.and(ModFlags::STUNNED), 0)
         };
 
+        self.handoff_forced_motion_to_owner(on);
         self.obsidian_destroyer.prisons.retain(|p| p.victim != on);
         if self.obsidian_destroyer.prisons.len() >= MAX_ASTRAL_PRISONS {
             self.obsidian_destroyer.prisons.remove(0);

@@ -207,22 +207,28 @@ impl World {
             self.tick_push(on);
         }
         self.recycle_entity_snapshot(entities);
+        self.sweep_orphaned_grapple_pulls();
+    }
+
+    fn sweep_orphaned_grapple_pulls(&mut self) {
+        if self.item_wave_c.grapple_pulls.is_empty() {
+            return;
+        }
+        let orphaned: Vec<Entity> = self
+            .item_wave_c
+            .grapple_pulls
+            .iter()
+            .filter(|pull| !self.push.contains(pull.owner))
+            .map(|pull| pull.owner)
+            .collect();
+        for owner in orphaned {
+            self.cancel_displaced_motion(owner);
+        }
     }
 
     fn tick_push(&mut self, on: Entity) {
         if self.is_supernova_passenger(on) || self.pangolier_has_hop(on) {
-            if let Some(push) = self.push.get(on).copied()
-                && self
-                    .item_wave_c
-                    .grapple_pulls
-                    .iter()
-                    .any(|pull| pull.owner == on)
-            {
-                let at = self.pos(on).unwrap_or(push.clear);
-                self.finish_grapple_pull(on, at, push);
-            } else {
-                self.push.remove(on);
-            }
+            self.handoff_forced_motion_to_owner(on);
             return;
         }
         let current = self.push.get(on).copied();
@@ -319,10 +325,19 @@ impl World {
 
     fn finish_grapple_pull(&mut self, on: Entity, at: bota_proto::Vec2, push: crate::game::Push) {
         self.clear_grapple_pull(on);
+        self.settle_displaced_landing(on, at, Some(push.clear));
+    }
+
+    pub(crate) fn settle_displaced_landing(
+        &mut self,
+        on: Entity,
+        at: bota_proto::Vec2,
+        fallback: Option<bota_proto::Vec2>,
+    ) {
         if !self.alive(on) {
             return;
         }
-        let fallback = self.landing_clear(on, push.clear).then_some(push.clear);
+        let fallback = fallback.filter(|&spot| self.landing_clear(on, spot));
         if self.landing_deferred(on) {
             self.record_pending_landing(on, self.pathing_capabilities(on), 0, fallback);
             return;

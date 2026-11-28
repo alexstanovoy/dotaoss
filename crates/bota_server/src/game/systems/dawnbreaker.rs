@@ -629,6 +629,7 @@ impl World {
         };
         g.airborne = true;
         let dur = u32::from(g.airtime_left) + 2;
+        self.handoff_forced_motion_to_owner(caster);
         self.apply_ability_mod(
             caster,
             Mk::StatMod {

@@ -371,7 +371,7 @@ impl World {
             Ab::SHIELD_CRASH,
             Some(u32::from(total) + 2),
         );
-        self.push.remove(u);
+        self.handoff_forced_motion_to_owner(u);
         self.forget_walk(u);
         self.ensure_stats(u);
         Some(CooldownAdjust::Set(self.lv_ticks(

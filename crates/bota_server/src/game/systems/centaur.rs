@@ -444,6 +444,7 @@ impl World {
         // Release any previous passenger of this driver or cart holding this ally.
         self.release_cart_for(caster);
         self.release_cart_for(ally);
+        self.handoff_forced_motion_to_owner(ally);
 
         self.apply_ability_mod(
             ally,
