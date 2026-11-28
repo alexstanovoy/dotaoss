@@ -482,6 +482,69 @@ fn astral_mana_capacity_steal_survives_both_heroes_respawning() {
     assert_eq!(stats_of(&f.world, victim).max_mana, victim_capacity);
 }
 
+/// Whether Essence Flux (30%) procs on a cast by `caster` at `tick`.
+fn essence_flux_procs(
+    world: &crate::game::World,
+    caster: crate::engine::Entity,
+    tick: u32,
+) -> bool {
+    world
+        .rng
+        .for_unit_at_tick(crate::game::Purpose::EssenceFlux, wire_id(caster), tick)
+        .below(100)
+        < 30
+}
+
+#[test]
+fn essence_flux_procs_do_not_repeat_every_256_ticks() {
+    let f = HeroTestFixture::new(HeroId::OBSIDIAN_DESTROYER, 400);
+    let procs: Vec<bool> = (0..2048)
+        .map(|tick| essence_flux_procs(&f.world, f.hero, tick))
+        .collect();
+    let rate = procs.iter().filter(|&&proc| proc).count();
+    assert!(
+        (480..750).contains(&rate),
+        "about 30% of 2048 casts proc, got {rate}"
+    );
+    let repeated = (0..1792).filter(|&t| procs[t] == procs[t + 256]).count();
+    assert!(
+        repeated < 1600,
+        "casts 256 ticks apart must roll independently ({repeated} of 1792 agree)"
+    );
+}
+
+#[test]
+fn arcane_orb_casts_256_ticks_apart_roll_essence_flux_independently() {
+    let mut f = HeroTestFixture::new(HeroId::OBSIDIAN_DESTROYER, 400);
+    f.set_level_and_skills(f.hero, 1, [1, 0, 0, 0, 1]);
+    let max_mana = stats_of(&f.world, f.hero).max_mana;
+    let before = max_mana * Fixed::from_ratio(1, 2);
+    let mut procs = 0;
+    let casts = 32;
+    for k in 0..casts {
+        f.world.tick = 1000 + 256 * k;
+        f.world.mana.get_mut(f.hero).expect("mana").mana = before;
+        f.world.abilities.get_mut(f.hero).expect("book").slots[0].cooldown = 0;
+        f.world
+            .action
+            .get_mut(f.hero)
+            .expect("action")
+            .attack_cooldown = 0;
+        assert!(
+            f.world
+                .begin_ability(f.hero, AbilitySlot(0), Target::Unit(wire_id(f.foe)))
+        );
+        if f.world.mana.get(f.hero).expect("mana").mana > before {
+            procs += 1;
+        }
+        f.world.fill_pools(f.foe);
+    }
+    assert!(
+        procs > 0 && procs < casts,
+        "Essence Flux must not be a function of the tick modulo 256 ({procs} of {casts} procced)"
+    );
+}
+
 #[test]
 fn manual_arcane_orb_rolls_essence_flux_once_and_does_not_charge_stick() {
     use bota_proto::{ItemId, SlotId};
@@ -490,13 +553,7 @@ fn manual_arcane_orb_rolls_essence_flux_once_and_does_not_charge_stick() {
     f.set_level_and_skills(f.hero, 1, [1, 0, 0, 0, 1]);
     super::hero_harness::give_item(&mut f.world, f.foe, SlotId(1), ItemId::MAGIC_STICK);
     f.world.tick = (0..256)
-        .find(|&tick| {
-            f.world
-                .rng
-                .for_unit(crate::game::Purpose::ItemProc, wire_id(f.hero), tick as u8)
-                .below(100)
-                < 30
-        })
+        .find(|&tick| essence_flux_procs(&f.world, f.hero, tick))
         .expect("at least one Essence Flux proc seed");
     let max_mana = stats_of(&f.world, f.hero).max_mana;
     let before = max_mana * Fixed::from_ratio(1, 2);

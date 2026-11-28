@@ -450,11 +450,9 @@ impl World {
         if chance == 0 {
             return;
         }
-        let mut draw = self.rng.for_unit(
-            Purpose::ItemProc,
-            wire_id(attacker),
-            (self.tick & 0xff) as u8,
-        );
+        let mut draw = self
+            .rng
+            .for_unit_at_tick(Purpose::Gunslinger, wire_id(attacker), self.tick);
         if draw.below(100) >= chance {
             return;
         }

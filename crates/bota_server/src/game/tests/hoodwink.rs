@@ -61,6 +61,20 @@ fn hoodwink_l1_stats_and_innate_mistwoods_wayfarer_match_742() {
 }
 
 #[test]
+fn mistwoods_wayfarer_adds_one_percent_a_hero_level_once() {
+    let mut f = HeroTestFixture::new(HeroId::HOODWINK, 350);
+    f.set_level_and_skills(f.hero, 1, [0, 0, 0, 0, 0, 0, 0, 1]);
+    let at_one = f.world.mistwoods_redirect_chance(f.hero);
+    f.set_level_and_skills(f.hero, 25, [0, 0, 0, 0, 0, 0, 0, 1]);
+    assert_eq!(
+        f.world.mistwoods_redirect_chance(f.hero),
+        at_one + 24,
+        "24 more hero levels add 24%"
+    );
+    assert_eq!(f.world.mistwoods_redirect_chance(f.hero), 35);
+}
+
+#[test]
 fn hoodwink_acorn_shot_plants_tree_bounces_and_slows() {
     let mut f = HeroTestFixture::new(HeroId::HOODWINK, 350);
     f.set_level_and_skills(f.hero, 7, [4, 0, 0, 0, 0, 0, 0, 1]);
@@ -162,6 +176,13 @@ fn hoodwink_scurry_decoy_scepter_and_hunters_boomerang_shard() {
     assert!(f.world.begin_ability(f.hero, AbilitySlot(2), Target::None));
     assert!(f.has_effect(f.hero, EffectId::HOODWINK_SCURRY_ACTIVE));
     assert!(stats_of(&f.world, f.hero).move_speed > ms_before);
+    let scurried = stats_of(&f.world, f.hero);
+    assert!(scurried.tree_walking, "Scurry walks through trees");
+    assert!(scurried.phased, "Scurry phases through units");
+    assert!(
+        !scurried.unobstructed_movement,
+        "Scurry must not let Hoodwink walk over cliffs"
+    );
 
     // Scepter Decoy grants invisibility and spawns decoy illusion that counter-Bushwhacks attackers.
     assert!(f.world.begin_ability(f.hero, AbilitySlot(3), Target::None));
