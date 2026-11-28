@@ -361,7 +361,7 @@ impl World {
         self.entities
             .iter()
             .filter(|&other| {
-                if !self.valid_area_enemy(side, other, pierces_bkb) {
+                if !self.valid_spell_hit_enemy(side, other, pierces_bkb) {
                     return false;
                 }
                 let Some(vpos) = self.pos(other) else {
@@ -411,7 +411,7 @@ impl World {
         self.entities
             .iter()
             .filter(|&other| {
-                if !self.valid_area_enemy(side, other, pierces_bkb) {
+                if !self.valid_spell_hit_enemy(side, other, pierces_bkb) {
                     return false;
                 }
                 let Some(vpos) = self.pos(other) else {

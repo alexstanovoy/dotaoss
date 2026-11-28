@@ -39,7 +39,9 @@ impl World {
         let victims =
             self.enemy_area_targets(blast.owner, blast.at, Radius::Widened(blast.radius), false);
         for &victim in victims.iter() {
-            if self.stats.get(victim).is_some_and(|s| s.forced_move_immune) {
+            if self.blocks_instant_effect(victim, false)
+                || self.stats.get(victim).is_some_and(|s| s.forced_move_immune)
+            {
                 continue;
             }
             if let Some(transform) = self.transform.get_mut(victim) {
@@ -88,6 +90,9 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(blast.owner), DamageKind::Magical);
         let mut burned_total = Fixed::ZERO;
         for &victim in victims.iter() {
+            if self.blocks_instant_effect(victim, false) {
+                continue;
+            }
             let have = self.mana.get(victim).map_or(Fixed::ZERO, |m| m.mana);
             let burn = Fixed::from_int(blast.amount);
             let burned =
@@ -352,6 +357,9 @@ impl World {
         let reached = self.newly_reached(front, false);
         let amp = self.outgoing_spell_amp_bp(Some(front.owner), DamageKind::Magical);
         for &victim in reached.iter() {
+            if self.blocks_instant_effect(victim, false) {
+                continue;
+            }
             self.dispel(
                 victim,
                 crate::game::Dispel::Buffs,
@@ -445,14 +453,16 @@ impl World {
                 DamageKind::Magical,
                 amp,
             );
-            self.push_unit_away(
-                front.owner,
-                victim,
-                Ab::DEAFENING_BLAST,
-                origin,
-                distance,
-                ticks,
-            );
+            if !self.blocks_instant_effect(victim, false) {
+                self.push_unit_away(
+                    front.owner,
+                    victim,
+                    Ab::DEAFENING_BLAST,
+                    origin,
+                    distance,
+                    ticks,
+                );
+            }
             let disarm = ModifierKind::StatMod {
                 effect: Ef::DEAFENING_BLAST_DISARM,
                 dispel: Dispel::Basic,

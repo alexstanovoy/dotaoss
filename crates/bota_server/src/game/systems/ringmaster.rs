@@ -1548,7 +1548,10 @@ impl World {
         let duration = self.lv_ticks(w.caster, &RINGMASTER_WHEEL_V.knockback_duration, lvl);
         let height = self.lv_int(w.caster, &RINGMASTER_WHEEL_V.knockback_height, lvl);
         for enemy in self.enemy_area_targets(w.caster, w.pos, radius, false) {
-            if w.knocked.len() == MAX_WHEEL_CONTACTS || w.knocked.contains(&enemy) {
+            if w.knocked.len() == MAX_WHEEL_CONTACTS
+                || w.knocked.contains(&enemy)
+                || self.blocks_instant_effect(enemy, false)
+            {
                 continue;
             }
             if let Some(at) = self.pos(enemy) {

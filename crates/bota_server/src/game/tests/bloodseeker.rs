@@ -235,7 +235,10 @@ fn bloodseeker_blood_rite_delay_pure_damage_silence_bkb_and_talents() {
         hp_bkb,
         "Blood Rite must not damage BKB'd enemy"
     );
-    assert!(!fx.has_effect(fx.foe, EffectId::SILENCED));
+    assert!(
+        !fx.world.silenced(fx.foe),
+        "Blood Rite silence must remain dormant while enemy is Debuff Immune"
+    );
 
     // L15L (+100 Blood Rite damage) + L25R (+3s Silence duration -> 9s = 270 ticks).
     fx.world

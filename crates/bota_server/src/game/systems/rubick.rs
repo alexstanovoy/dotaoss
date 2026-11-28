@@ -187,7 +187,7 @@ impl World {
     }
 
     fn stun_telekinesis_impact(&mut self, lift: TelekinesisLift, unit: Entity) {
-        if !self.valid_area_enemy(lift.side, unit, false) {
+        if !self.valid_spell_hit_enemy(lift.side, unit, false) {
             return;
         }
         if lift.landing_damage > 0 {
@@ -299,7 +299,7 @@ impl World {
             )
         };
         self.acquire_where(chain.caster, query, Prefer::Nearest, |unit| {
-            !chain.hit.contains(&unit) && self.valid_area_enemy(chain.side, unit, false)
+            !chain.hit.contains(&unit) && self.valid_spell_hit_enemy(chain.side, unit, false)
         })
     }
 

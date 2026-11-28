@@ -497,3 +497,24 @@ fn bladeform_linger_requires_enemy_hero_damage() {
         assert_eq!(f.has_effect(f.hero, EffectId::BLADEFORM_LINGER), linger);
     }
 }
+
+#[test]
+fn blade_fury_damages_debuff_immune_enemy_with_immunity_mr() {
+    let mut f = jugg_arena(150);
+    f.set_level_and_skills(f.hero, 10, [4, 0, 0, 0, 0]);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(150)),
+    );
+    f.world.refresh_stats();
+    let hp_before = f.hp(f.foe);
+    assert!(
+        f.world
+            .begin_ability(f.hero, bota_proto::AbilitySlot(0), Target::None)
+    );
+    f.step(30);
+    assert!(
+        f.hp(f.foe) < hp_before,
+        "Blade Fury must deal reduced magical damage through Debuff Immunity"
+    );
+}

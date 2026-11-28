@@ -638,7 +638,7 @@ impl World {
         if bh.scepter_radius > bh.radius && bh.scepter_drag_per_tick > Fixed::ZERO {
             let outer = self.enemy_area_targets(bh.caster, bh.center, bh.scepter_radius, false);
             for victim in outer {
-                if !inner.contains(&victim) {
+                if !inner.contains(&victim) && !self.blocks_instant_effect(victim, false) {
                     self.black_hole_pull(bh, victim, bh.scepter_drag_per_tick, &previously_pulled);
                 }
             }

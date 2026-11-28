@@ -17,7 +17,7 @@ impl World {
         let mut heroes = Vec::new();
         let mut creeps = Vec::new();
         for unit in self.entities.iter() {
-            if !self.valid_area_enemy(zone.team, unit, zone.pierces_bkb) {
+            if !self.valid_spell_hit_enemy(zone.team, unit, zone.pierces_bkb) {
                 continue;
             }
             let hull = self.hull.get(unit).map_or(Fixed::ZERO, |h| h.bound);

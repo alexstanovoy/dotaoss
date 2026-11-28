@@ -138,7 +138,9 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let enemies = self.enemy_area_targets(caster, aim, radius, false);
         for &enemy in enemies.iter() {
-            self.dispel(enemy, crate::game::Dispel::Buffs, DispelPower::Basic);
+            if !self.blocks_instant_effect(enemy, false) {
+                self.dispel(enemy, crate::game::Dispel::Buffs, DispelPower::Basic);
+            }
             if self.wears_illusion(enemy) || self.timed_summons.0.iter().any(|s| s.entity == enemy)
             {
                 let ability = AbilityId::DISPEL_MAGIC;

@@ -232,7 +232,7 @@ impl World {
         };
         self.pos(entity)
             .is_some_and(|at| at.within(query.center, reach))
-            && self.valid_area_enemy(query.side, entity, query.pierce == Pierce::Bkb)
+            && self.valid_spell_hit_enemy(query.side, entity, query.pierce == Pierce::Bkb)
             && (query.kinds == AREA_KINDS
                 || self
                     .kind

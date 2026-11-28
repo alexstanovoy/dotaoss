@@ -189,7 +189,8 @@ fn radius_query_respects_bkb_invulnerability_aoe_and_slot_order() {
     assert_eq!(&*widened_enemies, &[f.foe, c1, c2]);
     f.world.stats.get_mut(f.hero).expect("stats").aoe_bonus = 0;
 
-    // BKB (`SpellImmunity`) on `c1`: excluded when `pierces_bkb == false`, included when `true`.
+    // BKB (`SpellImmunity`) on `c1`: still included in area spell queries (7.33+/7.42a Debuff
+    // Immunity lets magical damage and dormant debuffs reach BKB'd units).
     f.world.put_modifier(
         c1,
         Modifier::new(ModifierKind::SpellImmunity, Some(c1), None, Some(100)),
@@ -197,7 +198,7 @@ fn radius_query_respects_bkb_invulnerability_aoe_and_slot_order() {
     f.world.refresh_stats();
     assert_eq!(
         &*f.world.enemy_area_targets(f.hero, f.mid, 500, false),
-        &[f.foe, c2]
+        &[f.foe, c1, c2]
     );
     assert_eq!(
         &*f.world.enemy_area_targets(f.hero, f.mid, 500, true),
@@ -266,8 +267,8 @@ fn allies_cone_and_line_queries_keep_their_targeting_rules() {
         "enemy behind cone origin must not be hit"
     );
     assert!(
-        !cone_hits.contains(&c1),
-        "BKB enemy c1 must be excluded when pierces_bkb is false"
+        cone_hits.contains(&c1),
+        "BKB enemy c1 must remain reachable in cone spell queries for damage/dormant debuffs"
     );
     assert!(
         f.world
@@ -279,7 +280,7 @@ fn allies_cone_and_line_queries_keep_their_targeting_rules() {
     let line_hits =
         f.world
             .enemies_in_line(f.hero, f.mid, f.mid + Vec2::from_ints(600, 0), 100, false);
-    assert_eq!(line_hits, vec![f.foe, c2]);
+    assert_eq!(line_hits, vec![f.foe, c1, c2]);
     let line_piercing =
         f.world
             .enemies_in_line(f.hero, f.mid, f.mid + Vec2::from_ints(600, 0), 100, true);

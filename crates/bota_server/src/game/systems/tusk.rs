@@ -985,6 +985,9 @@ impl World {
             .collect();
         for (owner, pos, radius, slow) in carriers {
             for enemy in self.enemy_area_targets(owner, pos, radius, false) {
+                if self.blocks_instant_effect(enemy, false) {
+                    continue;
+                }
                 self.apply_ability_mod(
                     enemy,
                     Mk::StatMod {
