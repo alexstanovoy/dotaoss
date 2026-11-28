@@ -3,10 +3,34 @@ use crate::support;
 use bota_client_core::ClientSession;
 use bota_lua::{Keys, Limits, ScriptKind};
 use bota_proto::{AbilityId, EntityId, HeroId, ServerMsg, SlotId, Team};
+use std::sync::LazyLock;
+
+/// The Radiant seat of a fresh match. Building the match dominates the catalogue sweeps, and the match is deterministic,
+/// so every case starts from a clone of this one session.
+static OPENING: LazyLock<ClientSession> = LazyLock::new(|| {
+    let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    sessions.remove(0)
+});
+
+/// The Radiant seat after buying one Healing Salve, the item slot each item case rewrites.
+static STOCKED: LazyLock<ClientSession> = LazyLock::new(|| {
+    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let buy = sessions[0]
+        .issue(bota_client_core::IssuedOrder::hero(
+            bota_proto::Order::Buy {
+                item: bota_proto::ItemId::HEALING_SALVE,
+            },
+        ))
+        .expect("fixture purchase");
+    let streams = local.step(&[&[buy], &[]]).expect("step");
+    for (session, stream) in sessions.iter_mut().zip(streams) {
+        support::fold(session, stream);
+    }
+    sessions.remove(0)
+});
 
 fn ability_session(id: AbilityId, level: u8) -> ClientSession {
-    let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut session = sessions.remove(0);
+    let mut session = OPENING.clone();
     let mut view = session.current().expect("view").clone();
     view.tick += 1;
     let own = session.own_hero().expect("hero").id;
@@ -226,19 +250,7 @@ fn every_damaging_neutral_cast_uses_its_typed_core_values_in_lua() {
 }
 
 fn item_session(id: bota_proto::ItemId, level: u8) -> ClientSession {
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let buy = sessions[0]
-        .issue(bota_client_core::IssuedOrder::hero(
-            bota_proto::Order::Buy {
-                item: bota_proto::ItemId::HEALING_SALVE,
-            },
-        ))
-        .expect("fixture purchase");
-    let streams = local.step(&[&[buy], &[]]).expect("step");
-    for (session, stream) in sessions.iter_mut().zip(streams) {
-        support::fold(session, stream);
-    }
-    let mut session = sessions.remove(0);
+    let mut session = STOCKED.clone();
     let own = session.own_hero().expect("hero").id;
     let mut view = session.current().expect("view").clone();
     view.tick += 1;
