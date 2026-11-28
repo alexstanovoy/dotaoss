@@ -7,7 +7,7 @@ use bota_core::heroes::brewmaster::data::{
 };
 use bota_core::{
     BREWLING_KITS, BREWLING_UNITS, Dispel, Lv, ModFlags, ModifierKind, Odds, StatDelta,
-    clamp_to_map, isqrt64, rules,
+    clamp_to_map, move_towards, rules, segment_distance_squared,
 };
 use bota_proto::game_limits::MAX_ABILITY_SLOTS;
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
@@ -15,8 +15,9 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2
 use crate::engine::Entity;
 use crate::game::{
     AbilityBook, AbilityState, BRAWLER_STANCES, BrawlerStance, CinderBarrel, CourageWindow,
-    HeroBodyRole, HudSlots, Landed, MAX_BREWMASTER_ENTRIES, Modifier, PendingSplit, PrdKey,
-    PrdScope, Radius, RemovalReason, SlotProvenance, SubstitutionGroup, World, level_of,
+    HeroBodyRole, HudSlots, Landed, MAX_BREWMASTER_ENTRIES, MAX_WAVE_STRUCK, Modifier,
+    PendingSplit, PrdKey, PrdScope, Radius, RemovalReason, SlotProvenance, SubstitutionGroup,
+    World, level_of,
 };
 
 /// Drunken Brawler's Fire stance: the stance that strikes critically.
@@ -75,7 +76,7 @@ impl World {
         true
     }
 
-    /// W: throws a barrel that douses an area where it lands.
+    /// W: rolls a barrel that damages and drenches along its path before spilling.
     pub(crate) fn cast_cinder_brew(
         &mut self,
         caster: Entity,
@@ -90,115 +91,100 @@ impl World {
         if self.brewmaster.barrels.len() >= MAX_BREWMASTER_ENTRIES {
             return false;
         }
-        let speed = self
-            .lv_int(caster, &BREWMASTER_CINDER_BREW_V.projectile_speed, level)
-            .max(1);
-        let distance = isqrt64(from.distance_squared(aim)) / i64::from(Fixed::ONE.raw);
-        let distance = i32::try_from(distance).unwrap_or(i32::MAX);
-        let flight = u32::try_from(distance * rules::TICKS_PER_SECOND as i32 / speed).unwrap_or(0);
         self.brewmaster.barrels.push(CinderBarrel {
             caster,
-            from,
+            position: from,
             at: aim,
-            lands_at: self.tick.saturating_add(flight.max(1)),
             level: u8::try_from(level).unwrap_or(0),
+            doused: Vec::new(),
+            struck: Vec::new(),
         });
         true
     }
 
-    pub(super) fn land_cinder_barrels(&mut self) {
-        let tick = self.tick;
-        let (landed, flying): (Vec<CinderBarrel>, _) = std::mem::take(&mut self.brewmaster.barrels)
-            .into_iter()
-            .partition(|barrel| barrel.lands_at <= tick);
-        self.brewmaster.barrels = flying;
-        for barrel in landed {
-            self.douse(barrel);
-        }
+    pub(super) fn roll_cinder_barrels(&mut self) {
+        let mut barrels = std::mem::take(&mut self.brewmaster.barrels);
+        barrels.retain_mut(|barrel| self.roll_cinder_barrel(barrel));
+        self.brewmaster.barrels = barrels;
     }
 
-    /// The barrel strikes every enemy it rolled over for `barrel_impact_damage` and douses them
-    /// and every enemy in its spill.
-    fn douse(&mut self, barrel: CinderBarrel) {
-        let CinderBarrel {
-            caster, from, at, ..
-        } = barrel;
+    fn roll_cinder_barrel(&mut self, barrel: &mut CinderBarrel) -> bool {
+        let caster = barrel.caster;
         let level = usize::from(barrel.level);
-        let radius = self.lv_int(caster, &BREWMASTER_CINDER_BREW_V.radius, level);
-        let duration = self.lv_ticks(caster, &BREWMASTER_CINDER_BREW_V.duration, level);
+        let data = &BREWMASTER_CINDER_BREW_V;
+        let speed = self.lv_int(caster, &data.projectile_speed, level).max(1);
+        let step = Fixed::from_ratio(speed, rules::TICKS_PER_SECOND as i32);
+        let next = move_towards(barrel.position, barrel.at, step);
+        let spilled = next == barrel.at;
+        let drench = self.lv_aoe(caster, &data.projectile_width, level);
+        let collision = self.lv_aoe(caster, &data.barrel_width, level);
+        let spill = if spilled {
+            self.lv_aoe(caster, &data.radius, level)
+        } else {
+            0
+        };
+        let reach = drench.max(collision).max(spill) + step.to_int() + 1;
+        let victims = self.enemy_area_targets(caster, next, Radius::Widened(reach), false);
+        for &victim in &victims {
+            let hull = self.hull.get(victim).map_or(Fixed::ZERO, |h| h.bound);
+            let Some(spot) = self.pos(victim) else {
+                continue;
+            };
+            let distance = segment_distance_squared(spot, barrel.position, next);
+            let reaches = |radius| distance <= (rules::units(radius) + hull).squared_raw();
+            let spilled_on = spilled && spot.within(next, rules::units(spill) + hull);
+            if (reaches(drench) || spilled_on)
+                && barrel.doused.len() < MAX_WAVE_STRUCK
+                && !barrel.doused.contains(&victim)
+            {
+                barrel.doused.push(victim);
+                self.douse_with_cinder_brew(caster, victim, level);
+            }
+            if reaches(collision)
+                && barrel.struck.len() < MAX_WAVE_STRUCK
+                && !barrel.struck.contains(&victim)
+            {
+                barrel.struck.push(victim);
+                let damage = self.lv_int(caster, &data.barrel_impact_damage, level);
+                let kind = DamageKind::Physical;
+                let amp = self.outgoing_spell_amp_bp(Some(caster), kind);
+                self.push_spell_hit(
+                    Some(caster),
+                    AbilityId::CINDER_BREW,
+                    victim,
+                    damage,
+                    kind,
+                    amp,
+                );
+            }
+        }
+        barrel.position = next;
+        !spilled
+    }
+
+    fn douse_with_cinder_brew(&mut self, caster: Entity, victim: Entity, level: usize) {
+        let data = &BREWMASTER_CINDER_BREW_V;
+        let duration = self.lv_ticks(caster, &data.duration, level);
         let doused = ModifierKind::StatMod {
             effect: EffectId::CINDER_BREW,
             dispel: Dispel::Basic,
             delta: StatDelta {
-                move_speed_pct: -(self.lv_int(
-                    caster,
-                    &BREWMASTER_CINDER_BREW_V.movement_slow,
-                    level,
-                ) as i16),
+                move_speed_pct: -self
+                    .lv_int(caster, &data.movement_slow, level)
+                    .clamp(0, 100) as i16,
                 ..StatDelta::ZERO
             },
             flags: ModFlags::NONE,
             stackable: false,
         };
-        let rolled_over = self.rolled_over_by_cinder_barrel(caster, from, at, level);
-        let mut victims = self.enemy_area_targets(caster, at, radius, false);
-        for &unit in &rolled_over {
-            if !victims.contains(&unit) {
-                victims.push(unit);
-            }
-        }
-        let ability = AbilityId::CINDER_BREW;
-        for &victim in victims.iter() {
-            self.apply_ability_mod(victim, doused, Some(caster), ability, Some(duration));
-            self.ensure_stats(victim);
-        }
-        let impact = self.lv_int(
-            caster,
-            &BREWMASTER_CINDER_BREW_V.barrel_impact_damage,
-            level,
+        self.apply_ability_mod(
+            victim,
+            doused,
+            Some(caster),
+            AbilityId::CINDER_BREW,
+            Some(duration),
         );
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        for victim in rolled_over {
-            self.push_spell_hit(
-                Some(caster),
-                ability,
-                victim,
-                impact,
-                DamageKind::Magical,
-                amp,
-            );
-        }
-    }
-
-    /// The enemies in the barrel's lane, `projectile_width` wide, from its throw to its spill.
-    /// Read when it lands, where they stand then.
-    fn rolled_over_by_cinder_barrel(
-        &self,
-        caster: Entity,
-        from: Vec2,
-        at: Vec2,
-        level: usize,
-    ) -> crate::game::area_scratch::AreaTargets {
-        let half_width = self.lv_aoe(caster, &BREWMASTER_CINDER_BREW_V.projectile_width, level) / 2;
-        let middle = Vec2 {
-            x: Fixed {
-                raw: from.x.raw / 2 + at.x.raw / 2,
-            },
-            y: Fixed {
-                raw: from.y.raw / 2 + at.y.raw / 2,
-            },
-        };
-        let half_length = isqrt64(from.distance_squared(at)) / 2 / i64::from(Fixed::ONE.raw);
-        let reach = i32::try_from(half_length).unwrap_or(i32::MAX / 2) + half_width;
-        let mut lane = self.enemy_area_targets(caster, middle, Radius::Widened(reach), false);
-        lane.retain(|&unit| {
-            let hull = self.hull.get(unit).map_or(Fixed::ZERO, |h| h.bound);
-            let edge = rules::units(half_width) + hull;
-            self.pos(unit).is_some_and(|spot| {
-                bota_core::segment_distance_squared(spot, from, at) <= edge.squared_raw()
-            })
-        });
-        lane
+        self.ensure_stats(victim);
     }
 
     /// Lengthens `brewer`'s douse on `unit` by `ticks`, answering what it holds then.
@@ -212,12 +198,12 @@ impl World {
         douse.ticks_left
     }
 
-    /// Spell damage from the brewer's side sets a doused unit alight, once per douse: the douse
-    /// lasts `extra_duration` longer, and the burn deals `total_ignite_damage` over all of it.
-    /// The barrel's own impact lights nothing.
+    /// Magical or pure damage from the brewer's team ignites the douse, extending its clock.
     fn ignite_cinder_brew(&mut self, blow: &Landed) {
-        let barrel = Some(Inflictor::Ability(AbilityId::CINDER_BREW));
-        if !blow.spell || blow.removal || blow.amount <= 0 || blow.inflictor == barrel {
+        if !matches!(blow.kind, DamageKind::Magical | DamageKind::Pure)
+            || blow.removal
+            || blow.amount <= 0
+        {
             return;
         }
         let Some(brewer) = self.modifiers.get(blow.target).and_then(|held| {
@@ -245,7 +231,9 @@ impl World {
             return;
         };
         let total = self.lv_int(brewer, &BREWMASTER_CINDER_BREW_V.total_ignite_damage, level);
-        let seconds = (ticks / rules::TICKS_PER_SECOND).max(1) as i32;
+        // The DPS is based on the full ignited duration, even when the target ignites late.
+        let duration = self.lv_ticks(brewer, &BREWMASTER_CINDER_BREW_V.duration, level);
+        let seconds = (duration.saturating_add(extra) / rules::TICKS_PER_SECOND).max(1) as i32;
         let burn = ModifierKind::Periodic {
             effect: EffectId::CINDER_BREW_IGNITE,
             dispel: Dispel::Basic,
@@ -258,12 +246,14 @@ impl World {
             delta: StatDelta::ZERO,
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(
-            blow.target,
-            burn,
-            Some(brewer),
-            AbilityId::CINDER_BREW,
-            Some(ticks),
+        self.apply_modifier(
+            super::modifiers::ApplyCtx::fixed(blow.target),
+            Modifier::new(
+                burn,
+                Some(brewer),
+                Some(Inflictor::Ability(AbilityId::CINDER_BREW)),
+                Some(ticks),
+            ),
         );
         self.cinder_brew_fear(brewer, blow.target, level);
     }

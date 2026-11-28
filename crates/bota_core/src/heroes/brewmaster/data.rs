@@ -231,6 +231,8 @@ pub struct BrewmasterCinderBrewValues {
     pub projectile_speed: Lv,
     /// `projectile_width`.
     pub projectile_width: Lv,
+    /// `barrel_width`.
+    pub barrel_width: Lv,
     /// `barrel_impact_damage`.
     pub barrel_impact_damage: Lv,
     /// `fear_duration`.
@@ -252,6 +254,7 @@ pub const BREWMASTER_CINDER_BREW_V: BrewmasterCinderBrewValues = BrewmasterCinde
     extra_duration: Lv::plain(&BREWMASTER_CINDER_BREW.values[4]),
     projectile_speed: Lv::plain(&BREWMASTER_CINDER_BREW.values[5]),
     projectile_width: Lv::plain(&BREWMASTER_CINDER_BREW.values[6]),
+    barrel_width: Lv::plain(&BREWMASTER_CINDER_BREW.values[7]),
     barrel_impact_damage: Lv::plain(&BREWMASTER_CINDER_BREW.values[8]),
     fear_duration: Lv::new(
         &BREWMASTER_CINDER_BREW.values[11],

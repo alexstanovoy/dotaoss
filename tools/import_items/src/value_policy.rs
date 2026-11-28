@@ -153,14 +153,16 @@ pub const POLICY: Policy = Policy {
         ("chen_holy_persuasion.unsummon_time", ELSEWHERE),
         ("chen_penitence.self_attack_range_bonus", UNMODELLED),
         ("chen_zealot.zealots", ELSEWHERE),
-        // Brewmaster: Cinder Brew's barrel collision width and its stumble, Liquid Courage's
+        // Brewmaster: Cinder Brew's stumble, Liquid Courage's
         // Shard drink, the Earth Brewling's slow resistance, Cinder Dash's pull time, the
         // Scepter's items and the Brewlings' Drunken Brawler are not modelled; the stance and
         // Brewling numbers the tooltips show are the client's.
-        ("brewmaster_cinder_brew.barrel_width", UNMODELLED),
         ("brewmaster_cinder_brew.max_movement", UNMODELLED),
         ("brewmaster_cinder_brew.min_movement", UNMODELLED),
-        ("brewmaster_drunken_brawler.stance_multiplier_tooltip", TOOLTIP),
+        (
+            "brewmaster_drunken_brawler.stance_multiplier_tooltip",
+            TOOLTIP,
+        ),
         ("brewmaster_earth_spell_immunity.slow_resist", UNMODELLED),
         ("brewmaster_fire_pull.pull_duration", UNMODELLED),
         ("brewmaster_liquid_courage.AbilityCastRange", UNMODELLED),

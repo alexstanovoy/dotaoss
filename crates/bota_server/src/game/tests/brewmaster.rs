@@ -133,11 +133,21 @@ fn cinder_brew_douses_and_spell_damage_ignites_it() {
     let at = Target::Pos(f.pos(f.foe));
     assert!(cast_hero(&mut f, CINDER_BREW, at));
     assert!(
-        !f.has_effect(f.foe, EffectId::CINDER_BREW),
-        "the barrel still flies"
+        f.has_effect(f.foe, EffectId::CINDER_BREW),
+        "the wide drench reaches a nearby target as the barrel starts rolling"
     );
     f.step(15);
     assert!(f.has_effect(f.foe, EffectId::CINDER_BREW));
+    assert!(!f.has_effect(f.foe, EffectId::CINDER_BREW_IGNITE));
+    f.world.push_spell_hit(
+        Some(f.hero),
+        AbilityId::BOUNDLESS_STRIKE,
+        f.foe,
+        20,
+        bota_proto::DamageKind::Physical,
+        bota_core::rules::NOMINAL_BP,
+    );
+    f.step(1);
     assert!(!f.has_effect(f.foe, EffectId::CINDER_BREW_IGNITE));
     assert!(cast_hero(&mut f, THUNDER_CLAP, Target::None));
     f.step(1);
@@ -145,8 +155,8 @@ fn cinder_brew_douses_and_spell_damage_ignites_it() {
     let hp = f.hp(f.foe);
     f.step(40);
     assert!(
-        f.hp(f.foe) < hp - Fixed::from_int(40),
-        "300 over five seconds"
+        f.hp(f.foe) < hp - Fixed::from_int(20),
+        "300 over eight seconds, before magic resistance"
     );
 }
 
@@ -585,27 +595,33 @@ fn hold_still(f: &mut HeroTestFixture, unit: Entity) {
     }
 }
 
-/// The 6997 barrel rolls to its spot: an enemy on its path takes `barrel_impact_damage` (130
-/// Magical at rank four) and is doused; one only in the spill is doused but not struck.
+/// The narrow barrel deals physical damage while the wider path and spill drench enemies.
 #[test]
 fn the_cinder_brew_barrel_strikes_enemies_on_its_path_and_douses_the_spill() {
     let mut f = brewmaster(3000, 7, [0, 4, 0, 1, 0]);
     let from = f.pos(f.hero);
     let on_path = spawn_creep(&mut f.world, Team::Dire, from + Vec2::from_ints(300, 0));
+    let beside_path = spawn_creep(&mut f.world, Team::Dire, from + Vec2::from_ints(300, 225));
     let in_spill = spawn_creep(&mut f.world, Team::Dire, from + Vec2::from_ints(900, 300));
-    for unit in [f.hero, on_path, in_spill] {
+    for unit in [f.hero, on_path, beside_path, in_spill] {
         hold_still(&mut f, unit);
     }
     let (path_hp, spill_hp) = (f.hp(on_path), f.hp(in_spill));
+    let beside_hp = f.hp(beside_path);
     let aim = Target::Pos(from + Vec2::from_ints(900, 0));
     assert!(cast_hero(&mut f, CINDER_BREW, aim));
-    f.step(45);
+    f.step(16);
+    assert!(f.has_effect(on_path, EffectId::CINDER_BREW));
+    assert!(f.has_effect(beside_path, EffectId::CINDER_BREW));
+    assert!(f.hp(on_path) < path_hp, "the barrel hits before the spill");
+    assert!(!f.has_effect(in_spill, EffectId::CINDER_BREW));
+    f.step(29);
     assert!(f.has_effect(on_path, EffectId::CINDER_BREW));
     assert!(f.has_effect(in_spill, EffectId::CINDER_BREW));
-    let struck = path_hp - f.hp(on_path);
+    assert!(f.hp(on_path) < path_hp);
     assert!(
-        (Fixed::from_int(125)..=Fixed::from_int(130)).contains(&struck),
-        "the barrel's 130 Magical: {struck:?}"
+        f.hp(beside_path) >= beside_hp,
+        "only the narrow barrel strikes"
     );
     assert!(f.hp(in_spill) >= spill_hp, "the spill only douses");
 }

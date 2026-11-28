@@ -177,7 +177,6 @@ ability_value	chen_holy_persuasion.current_hp_pct_tooltip	left_out:presentation	
 ability_value	chen_holy_persuasion.unsummon_time	left_out:modelled_elsewhere	1
 ability_value	chen_penitence.self_attack_range_bonus	left_out:unmodelled	1
 ability_value	chen_zealot.zealots	left_out:modelled_elsewhere	1
-ability_value	brewmaster_cinder_brew.barrel_width	left_out:unmodelled	1
 ability_value	brewmaster_cinder_brew.max_movement	left_out:unmodelled	1
 ability_value	brewmaster_cinder_brew.min_movement	left_out:unmodelled	1
 ability_value	brewmaster_drunken_brawler.stance_multiplier_tooltip	left_out:presentation	1

@@ -323,7 +323,7 @@ impl World {
     }
 
     pub(crate) fn tick_brewmaster(&mut self) {
-        self.land_cinder_barrels();
+        self.roll_cinder_barrels();
         self.tick_pending_splits();
         self.tick_brawlers();
         self.tick_permanent_immolation();

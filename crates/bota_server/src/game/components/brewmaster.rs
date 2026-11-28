@@ -34,13 +34,14 @@ pub struct CourageWindow {
 }
 
 /// A Cinder Brew barrel rolling from where it was thrown to where it spills.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct CinderBarrel {
     pub caster: Entity,
-    pub from: Vec2,
+    pub position: Vec2,
     pub at: Vec2,
-    pub lands_at: u32,
     pub level: u8,
+    pub doused: Vec<Entity>,
+    pub struck: Vec<Entity>,
 }
 
 /// A Primal Split between its cast and the Brewlings stepping out.
