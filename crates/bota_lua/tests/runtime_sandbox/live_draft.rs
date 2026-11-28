@@ -182,7 +182,7 @@ fn first_team_turn(address: &str, side: Team, reservations: &[ReservedSeat]) -> 
             Ingested::TickComplete { .. }
         ) {
             let turn = worker.think(seat.session().unwrap()).unwrap();
-            assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+            crate::support::assert_ran_clean(&turn);
             assert_eq!(turn.bots.len(), 5);
             assert!(turn.bots.iter().all(|bot| bot.orders.len() == 1));
             return worker.seats().iter().map(|seat| seat.hero).collect();

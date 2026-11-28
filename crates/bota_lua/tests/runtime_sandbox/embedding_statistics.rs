@@ -362,7 +362,7 @@ fn item_refusal_reproduces_the_live_controller_queue_in_an_offline_refeed() {
     let mut refusals = 0;
     for _ in 0..4 {
         let turn = host.think(&session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         live.push((session.current().unwrap().tick, turn.bots[0].orders.clone()));
         let outgoing: Vec<_> = turn.bots[0]
             .orders

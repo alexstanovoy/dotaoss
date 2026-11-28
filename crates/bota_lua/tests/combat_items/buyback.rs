@@ -84,7 +84,7 @@ impl Duel {
         )
         .expect("script");
         let turn = lua.think(&self.sessions[seat]).expect("think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         turn
     }
 

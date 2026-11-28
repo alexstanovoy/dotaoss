@@ -120,7 +120,7 @@ fn ability_and_item_reads_follow_received_mana_cooldowns_charges_and_item_remova
                 assert!(sessions[index].entity(own).is_none());
             }
             let turn = lua.think(&sessions[index]).expect("think");
-            assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+            support::assert_ran_clean(&turn);
             assert_eq!(turn.bots[0].orders.len(), 1);
             assert_eq!(
                 turn.bots[0].orders[0].order,
@@ -225,7 +225,7 @@ fn enemy_item_cooldown_and_castability_are_unobserved_even_when_the_item_is_visi
             end
         "#).expect("script");
         let turn = lua.think(&sessions[index]).expect("think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert_eq!(turn.bots[0].orders.len(), 1);
         assert_eq!(
             turn.bots[0].orders[0].order,
@@ -265,7 +265,7 @@ fn charge_queries_follow_the_received_pool_and_restore_timer() {
         hero.abilities[0].charge_restore_left = left;
         support::ingest_tick(session, view.clone(), Vec::new());
         let turn = lua.think(session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
     }
 }
 
@@ -360,5 +360,5 @@ fn check_fire_remnant_lua(
     )
     .unwrap();
     let turn = lua.think(session).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }

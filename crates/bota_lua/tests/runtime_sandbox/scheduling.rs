@@ -47,7 +47,7 @@ fn modes_arbitrate_every_nine_ticks_and_run_transition_hooks() {
     .expect("mode");
     for tick in 0..10 {
         let turn = lua.think(&sessions[0]).expect("think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert_eq!(
             turn.bots[0].orders,
             vec![
@@ -99,7 +99,7 @@ fn takeover_runs_team_and_auxiliary_hooks_without_running_modes() {
     )
     .expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 2);
 }
 

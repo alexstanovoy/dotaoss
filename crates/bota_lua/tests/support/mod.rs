@@ -624,9 +624,22 @@ pub fn ingest_tick(
         .expect("events");
 }
 
+/// Asserts that the turn ran script hooks and none failed: a script that never ran would pass a check of its failures
+/// alone.
+#[allow(dead_code, reason = "shared clean script run assertion")]
+#[track_caller]
+pub fn assert_ran_clean(turn: &bota_lua::TeamTurn) {
+    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    assert!(
+        turn.hook_activity.scripted > 0,
+        "no script hook ran: {:?}",
+        turn.hook_activity
+    );
+}
+
 #[allow(dead_code, reason = "shared takeover script move assertion")]
 pub fn assert_move_order(turn: &bota_lua::TeamTurn, bot: usize, x: i32, y: i32) {
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    assert_ran_clean(turn);
     assert_eq!(
         turn.bots[bot].orders.len(),
         1,

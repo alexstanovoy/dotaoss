@@ -179,7 +179,7 @@ fn owned_dead_position_survives_track_expiry_and_purchase_reaches_the_server() {
         );
         let mut lua = script(side, SlotId(index as u8), position);
         let turn = lua.think(&sessions[index]).expect("dead think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert_eq!(
             turn.bots[0].orders,
             vec![IssuedOrder::hero(Order::Buy {

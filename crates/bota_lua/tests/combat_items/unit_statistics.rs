@@ -144,7 +144,7 @@ fn owned_statistics_remain_available_after_a_dead_body_track_expires() {
     )
     .expect("script");
     let turn = lua.think(&sessions[0]).expect("live frame");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(
         turn.bots[0].orders[0].order,
         Order::Swap {
@@ -162,7 +162,7 @@ fn owned_statistics_remain_available_after_a_dead_body_track_expires() {
     support::ingest_tick(&mut sessions[0], view, Vec::new());
     assert!(sessions[0].entity(own).is_none());
     let turn = lua.think(&sessions[0]).expect("dead frame");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(
         turn.bots[0].orders[0].order,
         Order::Swap {
@@ -249,7 +249,7 @@ fn enemy_statistics_are_last_observed_only_until_the_received_track_expires() {
                 );
             }
             let turn = lua.think(&sessions[index]).expect("think");
-            assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+            support::assert_ran_clean(&turn);
             assert_eq!(turn.bots[0].orders.len(), 1);
             assert_eq!(
                 turn.bots[0].orders[0].order,

@@ -67,7 +67,7 @@ fn think(
         .zip(sessions)
         .map(|(lua, session)| {
             let turn = lua.think(session).expect("think");
-            assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+            support::assert_ran_clean(&turn);
             assert_eq!(turn.bots[0].orders.len(), usize::from(expect_move));
             turn.bots[0].orders.clone()
         })
@@ -325,7 +325,7 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
                 );
             }
             let turn = lua.think(&sessions[index]).expect("think");
-            assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+            support::assert_ran_clean(&turn);
             assert_eq!(
                 turn.bots[0].orders,
                 vec![IssuedOrder::hero(Order::Swap {
@@ -508,7 +508,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
         )
         .expect("script");
         let turn = lua.think(&sessions[observer]).expect("observed cast");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         for _ in 0..90 {
             if sessions[caster].own_player().expect("player").respawn_left > 0 {
                 break;
@@ -552,7 +552,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
                 .any(|player| player.slot == SlotId(caster as u8) && player.respawn_left > 0)
         );
         let turn = lua.think(&sessions[observer]).expect("public death");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert_eq!(
             turn.bots[0].orders,
             vec![IssuedOrder::hero(Order::Move {
@@ -574,7 +574,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
         let turn = lua
             .think(&sessions[observer])
             .expect("public death with visible row");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert_eq!(
             turn.bots[0].orders,
             vec![IssuedOrder::hero(Order::Move {
@@ -637,7 +637,7 @@ fn active_item_uses_the_received_physical_slot() {
         }
         support::ingest_tick(session, view.clone(), Vec::new());
         let turn = lua.think(session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
     }
 }
 
@@ -697,5 +697,5 @@ fn a_visible_enemys_active_item_is_withheld_during_its_cast_point() {
     )
     .unwrap();
     let turn = lua.think(&sessions[1]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }

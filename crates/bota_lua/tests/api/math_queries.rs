@@ -40,7 +40,7 @@ fn min_and_max_compare_two_finite_engine_floats_and_reject_invalid_operands() {
         end
     "#).expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 1);
     assert_eq!(
         turn.bots[0].orders[0].order,

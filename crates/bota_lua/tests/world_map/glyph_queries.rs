@@ -54,7 +54,7 @@ fn glyph_queries_and_action_follow_the_real_cooldown_without_observing_the_other
             end
         "#);
         let first = active.think(&sessions[index]).expect("ready think");
-        assert!(first.failures.is_empty(), "{:?}", first.failures);
+        support::assert_ran_clean(&first);
         assert_eq!(first.bots[0].orders, vec![IssuedOrder::hero(Order::Glyph)]);
         let outgoing = sessions[index]
             .issue(first.bots[0].orders[0])
@@ -84,7 +84,7 @@ fn glyph_queries_and_action_follow_the_real_cooldown_without_observing_the_other
         let ticks = own.ready_after.expect("observed cooldown");
         assert!(ticks > 0);
         let second = active.think(&sessions[index]).expect("cooling think");
-        assert!(second.failures.is_empty(), "{:?}", second.failures);
+        support::assert_ran_clean(&second);
         assert_eq!(
             second.bots[0].orders,
             vec![IssuedOrder::hero(Order::Move {
@@ -103,7 +103,7 @@ fn glyph_queries_and_action_follow_the_real_cooldown_without_observing_the_other
         let observed = other
             .think(&sessions[1 - index])
             .expect("own other cooldown");
-        assert!(observed.failures.is_empty(), "{:?}", observed.failures);
+        support::assert_ran_clean(&observed);
         assert_eq!(
             observed.bots[0].orders,
             vec![IssuedOrder::hero(Order::Move {

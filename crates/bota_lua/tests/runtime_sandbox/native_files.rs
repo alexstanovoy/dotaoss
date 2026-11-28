@@ -51,7 +51,7 @@ fn preloaded_modules_use_distinct_roots_and_need_no_files_during_think() {
     lua.set_modules(modules).expect("modules");
     lua.add_script(SlotId(0), ScriptKind::Takeover, "preloaded", b"function Think() assert(require('bots/game/shared') == 17) assert(require('game/shared') == 29) assert(dofile('game/shared') == 29) end").expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]
@@ -189,7 +189,7 @@ fn invalid_auxiliary_lua_filename_is_skipped_without_opening_its_source() {
     lua.set_modules(modules).unwrap();
     lua.load_pack().unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]
@@ -231,7 +231,7 @@ fn file_pack_runs_metered_chunk_factories_and_delegates_missing_full_map_laning(
     lua.set_modules(modules).unwrap();
     lua.load_pack().unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(
         turn.bots[0]
             .orders

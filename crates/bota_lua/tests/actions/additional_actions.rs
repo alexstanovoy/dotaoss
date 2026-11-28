@@ -15,7 +15,7 @@ fn swapping_two_slots_issues_an_ordinary_inventory_order() {
         )
         .unwrap();
         let turn = lua.think(session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert_eq!(turn.bots[0].orders.len(), 1);
         assert_eq!(
             turn.bots[0].orders[0].order,
@@ -39,7 +39,7 @@ fn a_finite_path_has_an_interrupting_first_move_and_a_queued_tail() {
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"path",b"function Think() GetBot():Action_MovePath({Vector(1,2,0),Vector(3,4,0)}); GetBot():ActionQueue_MoveToLocation(Vector(5,6,0)); assert(GetBot():NumQueuedActions()==3); assert(GetBot():GetQueuedActionType(0)==BOT_ACTION_TYPE_MOVE_TO); assert(GetBot():GetQueuedActionType(2)==BOT_ACTION_TYPE_MOVE_TO); assert(GetBot():GetQueuedActionType(3)==-1) end").unwrap();
     let turn = lua.think(session).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     let orders = &turn.bots[0].orders;
     assert_eq!(
         orders.len(),
@@ -104,7 +104,7 @@ fn a_tree_cast_maps_the_host_owned_tree_id_to_an_ordinary_item_target() {
     )
     .unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(
         turn.bots[0].orders[0].order,
         Order::Use {
@@ -125,7 +125,7 @@ fn catching_a_path_order_limit_error_cannot_publish_its_partial_prefix() {
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"path_capacity",b"function Think() local bot=GetBot(); for i=1,64 do bot:ActionImmediate_SwapItems(0,1) end local ok,why=pcall(bot.Action_MovePath,bot,{Vector(1,2,0),Vector(3,4,0)}); assert(not ok and string.find(tostring(why),'order limit exceeded',1,true)) end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 64);
     assert!(
         turn.bots[0]

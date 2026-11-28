@@ -30,6 +30,6 @@ fn a_fixed_hero_runs_its_pack_without_executing_the_draft_or_foreign_hero() {
     assert_eq!(worker.seats(), &[seat]);
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let turn = worker.think(&sessions[0]).expect("turn");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 1);
 }

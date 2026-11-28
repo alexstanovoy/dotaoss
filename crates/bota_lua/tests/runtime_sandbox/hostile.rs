@@ -55,7 +55,7 @@ fn copied_tables_and_bad_numeric_arguments_cannot_forge_engine_objects() {
     )
     .expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 1);
 }
 
@@ -86,7 +86,7 @@ fn cached_unit_and_ability_handles_survive_both_gc_stress_modes() {
         lua.set_gc_stress(stress);
         for _ in 0..3 {
             let turn = lua.think(&sessions[0]).expect("think");
-            assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+            support::assert_ran_clean(&turn);
             let streams = local.step(&[&[], &[]]).expect("step");
             for (session, stream) in sessions.iter_mut().zip(streams) {
                 support::fold(session, stream);

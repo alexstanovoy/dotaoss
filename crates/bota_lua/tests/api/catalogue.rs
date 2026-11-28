@@ -80,7 +80,7 @@ fn assert_script(session: &ClientSession, source: &str) {
     )
     .expect("source");
     let turn = lua.think(session).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]

@@ -225,7 +225,7 @@ fn a_direct_move_uses_unit_pathfinding_around_a_tree_and_arrives() {
     )
     .unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(
         turn.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
@@ -279,6 +279,6 @@ fn the_first_visibility_query_fits_the_production_callback_budget() {
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"first_visibility",b"function Think() assert(IsLocationVisible(GetBot():GetLocation())); GetBot():Action_MoveDirectly(Vector(1,0,0)) end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders, vec![movement(1)]);
 }

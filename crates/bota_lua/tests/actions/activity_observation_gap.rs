@@ -274,7 +274,7 @@ fn reader(observer: usize) -> LuaTeam {
 }
 fn think(reader: &mut LuaTeam, session: &ClientSession) {
     let turn = reader.think(session).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(
         turn.bots[0].orders.len(),
         1,

@@ -39,7 +39,7 @@ fn step(local: &mut LocalMatch, sessions: &mut [ClientSession], index: usize, or
 }
 
 fn assert_slot_marker(turn: &bota_lua::TeamTurn, slot: i32) {
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(turn);
     assert_eq!(
         turn.bots[0].orders,
         vec![IssuedOrder::hero(Order::Swap {
@@ -237,7 +237,7 @@ fn equipped_neutral_is_found_in_slot_sixteen() {
     "#,
     );
     let turn = lua.think(session).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]
@@ -288,6 +288,6 @@ fn neutral_slot_exposes_received_allied_equipment_and_withholds_the_enemy_item()
         support::ingest_tick(session, view, events);
         assert_eq!(session.neutral_item_view(slot).unwrap().id, artifact);
         let turn = lua.think(session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
     }
 }

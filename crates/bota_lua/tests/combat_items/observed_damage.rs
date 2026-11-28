@@ -21,7 +21,7 @@ fn check_own(session: &ClientSession, source: &[u8]) {
     lua.add_script(SlotId(0), ScriptKind::Takeover, "observed_damage", source)
         .unwrap();
     let turn = lua.think(session).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 fn creep_encounter() -> (LocalMatch, Vec<ClientSession>) {
     let (mut local, mut sessions) =

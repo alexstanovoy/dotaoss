@@ -70,7 +70,7 @@ fn cached_ability_and_item_handles_read_the_owned_kit_after_death_and_track_expi
     });
     support::ingest_tick(&mut sessions[0], view, Vec::new());
     let turn = lua.think(&sessions[0]).expect("dead think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 fn team(slots: &[u8]) -> LuaTeam {
     LuaTeam::new(
@@ -150,7 +150,7 @@ fn bot_state_getters_read_the_receiver_instead_of_the_executing_seat() {
         support::fold(session, stream);
     }
     let turn = lua.think(&sessions[0]).expect("second");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 #[test]
 fn respawn_time_converts_six_hundred_protocol_ticks_to_twenty_seconds() {
@@ -180,7 +180,7 @@ fn respawn_time_converts_six_hundred_protocol_ticks_to_twenty_seconds() {
     let mut lua = team(&[0]);
     lua.add_script(SlotId(0),ScriptKind::Takeover,"respawn",b"function Think() assert(not GetBot():IsAlive()) assert(GetBot():GetRespawnTime()==20) end").expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]
@@ -220,5 +220,5 @@ fn bot_state_survives_the_dead_heros_unit_track_expiring() {
         "fixture expired the unit track"
     );
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }

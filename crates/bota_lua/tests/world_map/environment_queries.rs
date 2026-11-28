@@ -22,7 +22,7 @@ fn check(source: &str) {
         )
         .unwrap();
         let turn = lua.think(session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
     }
 }
 #[test]
@@ -154,7 +154,7 @@ fn hidden_enemy_inventory_changes_do_not_change_query_answers() {
     bot:Action_MoveToLocation(Vector(p.x+GetNumCouriers()+#trees,p.y+front,0))
   end"#).unwrap();
         let turn = lua.think(session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         turn.bots[0].orders.clone()
     }
     assert_eq!(query(&sa[0]), query(&sb[0]));

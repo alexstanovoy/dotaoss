@@ -88,7 +88,7 @@ fn ability_metadata_identifies_talents_ultimates_and_training_after_real_learnin
         .expect("script");
         for phase in 1..=3 {
             let turn = lua.think(&sessions[index]).expect("think");
-            assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+            support::assert_ran_clean(&turn);
             if phase == 1 {
                 assert_eq!(
                     turn.bots[0]

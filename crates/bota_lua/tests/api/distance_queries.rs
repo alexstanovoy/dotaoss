@@ -80,7 +80,7 @@ fn distance_queries_use_engine_xy_and_reject_forged_or_forgotten_units() {
         .expect("script");
         for phase in 1..=3 {
             let turn = lua.think(&sessions[index]).expect("think");
-            assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+            support::assert_ran_clean(&turn);
             assert_eq!(
                 turn.bots[0].orders[0].order,
                 Order::Move {

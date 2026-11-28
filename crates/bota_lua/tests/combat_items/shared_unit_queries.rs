@@ -7,7 +7,7 @@ fn check(session: &bota_client_core::ClientSession, index: usize, source: &[u8])
     lua.add_script(slot, ScriptKind::Takeover, "shared_query", source)
         .unwrap();
     let turn = lua.think(session).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 fn both(source: &[u8]) {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);

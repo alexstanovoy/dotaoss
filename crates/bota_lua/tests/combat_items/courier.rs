@@ -37,7 +37,7 @@ fn missing_courier_hooks_fetch_and_deliver_with_bounded_retries() {
     let mut delivery_ticks = Vec::new();
     for tick in 0..3000 {
         let turn = lua.think(&sessions[0]).expect("turn");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         fetched += turn.bots[0]
             .orders
             .iter()
@@ -112,7 +112,7 @@ fn a_later_hook_error_keeps_its_published_native_courier_request() {
         support::fold(session, stream);
     }
     let retried = lua.think(&sessions[0]).expect("retry");
-    assert!(retried.failures.is_empty(), "{:?}", retried.failures);
+    support::assert_ran_clean(&retried);
     assert!(!retried.bots[0].orders.iter().any(|order| command(
         &sessions[0],
         order,
@@ -146,7 +146,7 @@ fn an_explicit_minion_hook_exclusively_controls_the_courier() {
         )
         .expect("minion source");
         let turn = lua.think(&sessions[0]).expect("turn");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert!(
             !turn.bots[0].orders.iter().any(|order| command(
                 &sessions[0],
@@ -180,7 +180,7 @@ fn an_unchanged_unacknowledged_courier_request_retries_exactly_on_its_30_tick_le
             support::ingest_tick(&mut session, view.clone(), Vec::new());
         }
         let turn = lua.think(&session).expect("turn");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         let count = turn.bots[0]
             .orders
             .iter()

@@ -45,7 +45,7 @@ fn the_same_vm_observes_pregame_playing_and_postgame_at_the_final_tick() {
         }
     }
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(
         lua.think(&sessions[0]).is_err(),
         "a completed phase is only observed once at the same tick"

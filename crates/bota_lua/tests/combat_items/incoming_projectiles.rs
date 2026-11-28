@@ -119,7 +119,7 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
         assert!(found, "real attack missile");
         let mut reader = reader(observer, actor);
         let turn = reader.think(&sessions[observer]).expect("seen think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert_eq!(turn.bots[0].orders.len(), 1, "query-derived move");
         {
             let world = local.world_mut();
@@ -150,7 +150,7 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
         let turn = reader
             .think(&sessions[observer])
             .expect("unseen caster think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert_eq!(turn.bots[0].orders.len(), 1, "missile remains observed");
     }
 }
@@ -199,5 +199,5 @@ fn tracking_spell_disjointability_is_independent_of_attack_classification() {
     )
     .unwrap();
     let turn = lua.think(session).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }

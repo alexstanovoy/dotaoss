@@ -36,7 +36,7 @@ fn native_worker_plays_shadow_fiend_to_match_over_through_real_orders() {
     let mut winner = None;
     for _ in 0..bota_core::MAP2_TICK_CAP {
         let turn = lua.think(&sessions[0]).expect("think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
@@ -121,7 +121,7 @@ fn a_pack_without_a_takeover_loads_its_generic_mode_override() {
     let mut lua = NativeTeam::new(config(), modules).expect("worker");
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(
         turn.bots[0].orders,
         vec![

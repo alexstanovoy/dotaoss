@@ -59,7 +59,7 @@ fn modules_share_one_team_cache_while_dofile_is_uncached_and_scopes_survive_gc()
         lua.set_gc_stress(stress);
         for tick in 0..3 {
             let turn = lua.think(&sessions[0]).expect("think");
-            assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+            support::assert_ran_clean(&turn);
             for (index, bot) in turn.bots.iter().enumerate() {
                 let Order::Move {
                     target: Target::Pos(position),
@@ -160,7 +160,7 @@ fn importing_a_bot_transitively_binds_the_module_to_the_active_seat() {
     }
     lua.set_gc_stress(GcStress::Incremental);
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]
@@ -186,7 +186,7 @@ fn module_scope_rejects_traversal_before_resolving_dotted_names() {
         end
     "#).unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]

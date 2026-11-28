@@ -44,7 +44,7 @@ fn purchase_failures_report_missing_names_gold_and_received_stock_without_orders
     )
     .expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(
         !turn.bots[0]
             .orders
@@ -93,7 +93,7 @@ fn town_portal_and_stash_slots_resolve_without_becoming_active_bag_slots() {
     );
     lua.add_script(SlotId(0), ScriptKind::Takeover, "scroll_slot", b"function Think() local b=GetBot() local s=b:GetItemInSlot(15) assert(s~=nil and s:GetName()=='item_tpscroll') local stash=b:GetItemInSlot(9) assert(stash~=nil and stash:GetName()=='item_branches' and not stash:IsFullyCastable()) assert(b:GetItemInSlot(-1)==nil and b:GetItemInSlot(16)==nil) end").expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]
@@ -122,7 +122,7 @@ fn purchases_in_one_think_reserve_gold_before_reporting_success() {
         item.key
     );
     let turn = run_script(&sessions[0], source.as_bytes());
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 1);
     let orders: Vec<_> = turn.bots[0]
         .orders
@@ -163,7 +163,7 @@ fn purchases_in_one_think_reserve_the_last_public_stock_unit() {
         "function Think() local b=GetBot() assert(b:ActionImmediate_PurchaseItem('{item}')==PURCHASE_ITEM_SUCCESS) assert(b:ActionImmediate_PurchaseItem('{item}')==PURCHASE_ITEM_OUT_OF_STOCK,'last stock is reserved') end"
     );
     let turn = run_script(&sessions[0], source.as_bytes());
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 1);
 }
 
@@ -196,7 +196,7 @@ fn purchases_in_one_think_reserve_the_last_inventory_space() {
             .stash = Some(vec![item; 6]);
     });
     let turn = run_script(&sessions[0], b"function Think() local b=GetBot() assert(b:ActionImmediate_PurchaseItem('item_branches')==PURCHASE_ITEM_SUCCESS) assert(b:ActionImmediate_PurchaseItem('item_branches')==PURCHASE_ITEM_OUT_OF_STOCK,'last slot is reserved') end");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 1);
 }
 
@@ -331,7 +331,7 @@ fn normal_respawn_purchases_reserve_the_saved_kit_before_reporting_success() {
         gold - price
     );
     let turn = run_script(&sessions[0], source.as_bytes());
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 1);
     assert!(matches!(
         turn.bots[0].orders[0].order,
@@ -392,7 +392,7 @@ fn reincarnation_does_not_grant_the_saved_kit_purchase_space() {
         "function Think() local b=GetBot() assert(b:ActionImmediate_PurchaseItem('item_boots')==PURCHASE_ITEM_OUT_OF_STOCK,'reincarnation still needs room in the stash') assert(b:GetGold()=={gold}) end"
     );
     let turn = run_script(&sessions[0], source.as_bytes());
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(turn.bots[0].orders.is_empty());
 }
 
@@ -408,7 +408,7 @@ fn respawning_without_a_shop_does_not_allow_secret_shop_purchases() {
         "function Think() local b=GetBot() assert(b:ActionImmediate_PurchaseItem('item_demon_edge')==PURCHASE_ITEM_NOT_AT_SECRET_SHOP,'the saved kit is not a physical carrier') assert(b:GetGold()=={gold}) end"
     );
     let turn = run_script(&sessions[0], source.as_bytes());
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(turn.bots[0].orders.is_empty());
 }
 
@@ -439,6 +439,6 @@ fn an_item_no_shop_sells_returns_the_disallowed_item_id_and_issues_no_order() {
     )
     .expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(turn.bots[0].orders.is_empty(), "{:?}", turn.bots[0].orders);
 }

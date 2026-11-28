@@ -38,7 +38,7 @@ fn run(session: &ClientSession, declared: &[SlotId], source: &[u8]) -> TeamTurn 
 
 fn passes(session: &ClientSession, declared: &[SlotId], source: &[u8]) -> TeamTurn {
     let turn = run(session, declared, source);
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     turn
 }
 
@@ -361,7 +361,7 @@ end",
     )
     .unwrap();
     let first = team.think(session).unwrap();
-    assert!(first.failures.is_empty(), "{:?}", first.failures);
+    support::assert_ran_clean(&first);
     tick(
         session,
         |view| view.units.retain(|unit| unit.id != scoreboard),
@@ -375,5 +375,5 @@ end",
         "the enemy's track expired after 480 ticks in the fog"
     );
     let later = team.think(session).unwrap();
-    assert!(later.failures.is_empty(), "{:?}", later.failures);
+    support::assert_ran_clean(&later);
 }

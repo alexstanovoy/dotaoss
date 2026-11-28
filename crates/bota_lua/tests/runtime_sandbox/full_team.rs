@@ -476,7 +476,7 @@ fn every_registered_hero_loads_its_named_takeover_on_the_full_map() {
         config.deterministic = true;
         let mut host = NativeTeam::new(config, bank).unwrap();
         let turn = host.think(&session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        crate::support::assert_ran_clean(&turn);
         assert_eq!(turn.bots.len(), group.len());
         for (bot, hero) in turn.bots.iter().zip(group) {
             assert_eq!(

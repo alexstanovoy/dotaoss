@@ -5,7 +5,7 @@ use bota_lua::{Limits, ScriptKind};
 use bota_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
 
 fn assert_query_move(turn: &bota_lua::TeamTurn, attack_speed: i32) {
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(turn);
     assert_eq!(turn.bots[0].orders.len(), 1);
     assert_eq!(turn.bots[0].orders[0].unit, None);
     assert_eq!(

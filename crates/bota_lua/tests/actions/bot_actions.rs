@@ -35,7 +35,7 @@ fn a_direct_move_is_the_controllers_current_action_while_the_unit_walks() {
     let mut lua=host(b"local issued=false function Think() local b=GetBot() if not issued then b:Action_MoveDirectly(b:GetLocation()+Vector(256,0,0));issued=true end assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_MOVE_TO_DIRECTLY) end");
     for _ in 0..3 {
         let turn = lua.think(&sessions[0]).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         step(&mut local, &mut sessions, &turn.bots[0].orders);
     }
 }
@@ -69,7 +69,7 @@ fn queued_attack_once_launches_one_attack_then_the_queued_move_reaches_its_targe
     let mut queued_move_tick = None;
     for _ in 0..180 {
         let turn = lua.think(&sessions[0]).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         if turn.bots[0].orders.iter().any(|issued| {
             issued.order
                 == Order::Move {
@@ -115,11 +115,11 @@ fn clearing_without_stop_keeps_the_unit_order_but_not_the_controller_queue() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua=host(br#"local frame=0 function Think() frame=frame+1;local b=GetBot();if frame==1 then assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_IDLE);b:Action_MoveDirectly(b:GetLocation()+Vector(256,0,0));assert(b:NumQueuedActions()==1);assert(b:GetQueuedActionType(0)==BOT_ACTION_TYPE_MOVE_TO_DIRECTLY) elseif frame==2 then assert(b:NumQueuedActions()==0);assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_MOVE_TO_DIRECTLY);b:Action_ClearActions(false);assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_IDLE) elseif frame==3 then b:Action_ClearActions(true) end end"#);
     let first = lua.think(&sessions[0]).unwrap();
-    assert!(first.failures.is_empty(), "{:?}", first.failures);
+    support::assert_ran_clean(&first);
     step(&mut local, &mut sessions, &first.bots[0].orders);
     let before = sessions[0].own_hero().unwrap().pos;
     let second = lua.think(&sessions[0]).unwrap();
-    assert!(second.failures.is_empty(), "{:?}", second.failures);
+    support::assert_ran_clean(&second);
     assert!(second.bots[0].orders.is_empty());
     step(&mut local, &mut sessions, &second.bots[0].orders);
     assert_ne!(
@@ -128,7 +128,7 @@ fn clearing_without_stop_keeps_the_unit_order_but_not_the_controller_queue() {
         "false did not send Stop to the still moving unit"
     );
     let third = lua.think(&sessions[0]).unwrap();
-    assert!(third.failures.is_empty(), "{:?}", third.failures);
+    support::assert_ran_clean(&third);
     assert_eq!(
         third.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
@@ -141,7 +141,7 @@ fn another_bodys_pending_action_reserves_its_outbox_slot_before_a_stop() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua=host(br#"function Think() local b=GetBot();for i=1,63 do b:ActionImmediate_SwapItems(0,1) end local courier=GetCourier(0);assert(courier);courier:Action_MoveDirectly(courier:GetLocation()+Vector(128,0,0));local ok,why=pcall(b.Action_ClearActions,b,true);assert(not ok and string.find(tostring(why),'order limit exceeded',1,true)) end"#);
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 64);
     assert_eq!(
         turn.bots[0]
@@ -183,7 +183,7 @@ fn a_dead_target_releases_the_next_client_action() {
     );
     let mut lua=host(b"local started=false function Think() local b=GetBot();if not started then b:ActionQueue_AttackUnit(b:GetNearbyCreeps(800,true)[1],false);b:ActionQueue_MoveToLocation(b:GetLocation()+Vector(0,512,0));started=true else assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_MOVE_TO);assert(b:NumQueuedActions()==0) end end");
     let first = lua.think(&sessions[0]).unwrap();
-    assert!(first.failures.is_empty(), "{:?}", first.failures);
+    support::assert_ran_clean(&first);
     step(&mut local, &mut sessions, &first.bots[0].orders);
     step(
         &mut local,
@@ -195,7 +195,7 @@ fn a_dead_target_releases_the_next_client_action() {
         })],
     );
     let second = lua.think(&sessions[0]).unwrap();
-    assert!(second.failures.is_empty(), "{:?}", second.failures);
+    support::assert_ran_clean(&second);
     assert_eq!(
         second.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
@@ -219,7 +219,7 @@ fn an_ability_action_remains_current_during_cast_and_finishes_when_it_ends() {
     let mut cast = false;
     for _ in 0..60 {
         let turn = lua.think(&sessions[0]).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         step(&mut local, &mut sessions, &turn.bots[0].orders);
         casting |= sessions[0].own_hero().unwrap().cast.is_some();
         cast |= sessions[0]
@@ -334,7 +334,7 @@ fn a_queued_allied_attack_releases_tower_aggro_through_the_real_order_path() {
     );
     let mut lua=host(b"local issued=false function Think() if not issued then local b=GetBot();local target=nil;for _,c in ipairs(b:GetNearbyCreeps(800,false)) do if c:GetHealth()<c:GetMaxHealth()/2 then target=c;break end end assert(target,'a damaged allied creep is required');b:ActionQueue_AttackUnit(target,true);b:ActionQueue_MoveToLocation(b:GetLocation()+Vector(0,256,0));issued=true end end");
     let first = lua.think(&sessions[0]).unwrap();
-    assert!(first.failures.is_empty(), "{:?}", first.failures);
+    support::assert_ran_clean(&first);
     step(&mut local, &mut sessions, &first.bots[0].orders);
     let after = sessions[0]
         .current()
@@ -350,7 +350,7 @@ fn a_queued_allied_attack_releases_tower_aggro_through_the_real_order_path() {
     let mut moved = false;
     for _ in 0..90 {
         let turn = lua.think(&sessions[0]).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         moved |= turn.bots[0].orders.iter().any(|issued| {
             matches!(
                 issued.order,
@@ -370,7 +370,7 @@ fn a_death_and_respawn_between_thinks_cannot_keep_the_old_controller_tail() {
         support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
     let mut lua=host(b"local issued=false function Think() local b=GetBot();if not issued then b:Action_MoveToLocation(Vector(0,0,0));b:ActionQueue_MoveToLocation(Vector(256,0,0));issued=true else assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_IDLE);assert(b:NumQueuedActions()==0) end end");
     let first = lua.think(&sessions[0]).unwrap();
-    assert!(first.failures.is_empty(), "{:?}", first.failures);
+    support::assert_ran_clean(&first);
     step(&mut local, &mut sessions, &first.bots[0].orders);
     let before = sessions[0].own_hero().unwrap().id;
     step(
@@ -391,7 +391,7 @@ fn a_death_and_respawn_between_thinks_cannot_keep_the_old_controller_tail() {
         "the stream reuses this hero body across respawn"
     );
     let next = lua.think(&sessions[0]).unwrap();
-    assert!(next.failures.is_empty(), "{:?}", next.failures);
+    support::assert_ran_clean(&next);
     assert!(next.bots[0].orders.is_empty());
 }
 
@@ -401,7 +401,7 @@ fn the_thirty_third_waiting_entry_is_rejected_without_changing_the_first_thirty_
     let mut lua=host(br#"local frame=0 function Think() frame=frame+1;local b=GetBot();if frame==1 then for i=1,32 do b:ActionQueue_MoveToLocation(b:GetLocation()+Vector(256+i,0,0)) end local ok,why=pcall(b.ActionQueue_MoveToLocation,b,Vector(0,0,0));assert(not ok and string.find(tostring(why),'bot action queue limit exceeded',1,true));assert(b:NumQueuedActions()==32);assert(b:GetQueuedActionType(31)==BOT_ACTION_TYPE_MOVE_TO);assert(b:GetQueuedActionType(32)==-1) else assert(b:NumQueuedActions()==31) end end"#);
     for _ in 0..2 {
         let turn = lua.think(&sessions[0]).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         step(&mut local, &mut sessions, &turn.bots[0].orders);
     }
 }
@@ -419,7 +419,7 @@ fn a_couriers_waiting_move_is_independent_of_the_heros_queue() {
     let mut lua=host(br#"local frame=0 function Think() frame=frame+1;local b=GetBot();local c=GetCourier(0);if frame==1 then c:Action_MoveDirectly(c:GetLocation()+Vector(512,0,0));c:ActionQueue_MoveToLocation(c:GetLocation()+Vector(512,256,0));b:Action_MoveDirectly(b:GetLocation()+Vector(256,0,0));assert(c:NumQueuedActions()==2);assert(b:NumQueuedActions()==1) else assert(c:NumQueuedActions()==1);assert(b:NumQueuedActions()==0);assert(c:GetCurrentActionType()==BOT_ACTION_TYPE_MOVE_TO_DIRECTLY) end end"#);
     for frame in 0..2 {
         let turn = lua.think(&sessions[0]).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         if frame == 0 {
             assert_eq!(turn.bots[0].orders.len(), 2);
             assert!(
@@ -451,7 +451,7 @@ fn a_hero_that_stays_dead_has_no_current_or_waiting_action_on_later_ticks() {
     for _ in 0..5 {
         assert!(sessions[0].current().unwrap().players[0].respawn_left > 0);
         let turn = lua.think(&sessions[0]).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert!(turn.bots[0].orders.is_empty());
         step(&mut local, &mut sessions, &[]);
     }
@@ -465,7 +465,7 @@ fn arriving_at_an_attack_move_releases_the_waiting_move() {
     assert!(first.failures.is_empty());
     step(&mut local, &mut sessions, &first.bots[0].orders);
     let next = lua.think(&sessions[0]).unwrap();
-    assert!(next.failures.is_empty(), "{:?}", next.failures);
+    support::assert_ran_clean(&next);
     assert_eq!(
         next.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
@@ -577,7 +577,7 @@ fn an_instant_item_application_releases_its_tail_only_for_its_own_caster() {
     assert!(sessions[0].current().unwrap().unit(enemy).is_some());
     let mut lua=host(br#"local frame=0 function Think() frame=frame+1;local b=GetBot();if frame==1 then b:Action_UseAbility(b:GetItemInSlot(0));b:ActionQueue_MoveToLocation(b:GetLocation()+Vector(256,0,0)) elseif frame==2 then assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_USE_ABILITY,'another caster must not finish our action');assert(b:NumQueuedActions()==1) else assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_MOVE_TO,'our instant item effect must release the queued move');assert(b:NumQueuedActions()==0) end end"#);
     let first = lua.think(&sessions[0]).unwrap();
-    assert!(first.failures.is_empty(), "{:?}", first.failures);
+    support::assert_ran_clean(&first);
     assert_eq!(first.bots[0].orders.len(), 1);
     let enemy_use = sessions[1]
         .issue(IssuedOrder::hero(Order::Use {
@@ -593,7 +593,7 @@ fn an_instant_item_application_releases_its_tail_only_for_its_own_caster() {
     }
     assert!(sessions[0].recent_events().iter().any(|event|matches!(event.kind,EventKind::ItemUsed {caster:Some(id),item:ItemId::MANGO,..} if id==enemy)));
     let other = lua.think(&sessions[0]).unwrap();
-    assert!(other.failures.is_empty(), "{:?}", other.failures);
+    support::assert_ran_clean(&other);
     assert!(other.bots[0].orders.is_empty());
     step(&mut local, &mut sessions, &first.bots[0].orders);
     assert!(sessions[0].recent_events().iter().any(|event|matches!(event.kind,EventKind::ItemUsed {caster:Some(id),item:ItemId::MANGO,..} if id==own)));
@@ -605,7 +605,7 @@ fn an_instant_item_application_releases_its_tail_only_for_its_own_caster() {
         "the item's completion is not damage evidence"
     );
     let next = lua.think(&sessions[0]).unwrap();
-    assert!(next.failures.is_empty(), "{:?}", next.failures);
+    support::assert_ran_clean(&next);
     assert_eq!(
         next.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
@@ -1178,7 +1178,7 @@ fn item_controller_damage_from_an_earlier_use_does_not_apply_a_new_item_request(
         step(&mut local, &mut sessions, &[]);
         later_damage |= damage(&sessions[0], started);
         let turn = lua.think(&sessions[0]).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert!(turn.bots[0].orders.is_empty());
     }
     assert!(

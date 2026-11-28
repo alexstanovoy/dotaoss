@@ -49,6 +49,6 @@ fn attack_estimates_reject_out_of_range_observations_and_recover() {
         };
     });
     let recovered = lua.think(session).expect("recovery");
-    assert!(recovered.failures.is_empty(), "{:?}", recovered.failures);
+    support::assert_ran_clean(&recovered);
     assert_eq!(recovered.bots[0].orders.len(), 1);
 }

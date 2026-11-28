@@ -22,7 +22,7 @@ fn attack_one_creep_then_stop(hero: HeroId, ranged: bool) {
     let mut last_tick = sessions[0].current().expect("view").tick;
     for _ in 0..600 {
         let turn = lua.think(&sessions[0]).expect("think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         for issued in &turn.bots[0].orders {
             if issued.order
                 == (Order::Move {
@@ -122,7 +122,7 @@ fn step(
 }
 
 fn issued(session: &mut ClientSession, turn: bota_lua::TeamTurn) -> Vec<bota_proto::OutgoingOrder> {
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     turn.bots[0]
         .orders
         .iter()
@@ -252,7 +252,7 @@ fn attack_once_think_gap(evict: bool) {
         );
     }
     let turn = lua.think(&delayed).expect("resume");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(
         turn.bots[0].orders.iter().any(|order| order.order
             == (Order::Move {
@@ -305,7 +305,7 @@ fn an_older_inflight_shot_can_complete_the_current_once_action_on_impact() {
     }
     assert!(an_attack_arrived(&sessions[0], source, target, requested));
     let turn = lua.think(&sessions[0]).expect("older impact");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(
         turn.bots[0].orders.iter().any(|order| order.order
             == Order::Move {
@@ -367,7 +367,7 @@ fn a_same_target_attack_is_a_noop_even_when_the_once_argument_changes() {
     let mut stops = 0;
     for _ in 0..180 {
         let turn = lua.think(&sessions[0]).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         stops += turn.bots[0]
             .orders
             .iter()

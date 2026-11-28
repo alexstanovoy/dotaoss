@@ -23,7 +23,7 @@ fn run(source: &[u8]) {
         lua.add_script(slot, ScriptKind::Takeover, "ability_extra", source)
             .unwrap();
         let turn = lua.think(session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
     }
 }
 #[test]
@@ -108,7 +108,7 @@ fn the_specific_spell_in_a_received_cast_point_is_in_ability_phase() {
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"cast_phase",b"function Think() local bot=GetBot(); assert(bot:GetAbilityByName('nevermore_shadowraze1'):IsInAbilityPhase()); assert(not bot:GetAbilityByName('nevermore_shadowraze2'):IsInAbilityPhase()) end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]
@@ -129,5 +129,5 @@ fn a_channelled_spell_reports_its_nonzero_base_channel() {
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"channel_base",b"function Think() assert(GetBot():GetAbilityByName('pudge_dismember'):GetChannelTime()==2.75) end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }

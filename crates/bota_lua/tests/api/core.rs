@@ -27,7 +27,7 @@ fn engine_api_reads_filtered_state_and_issues_purchase_and_learning_orders() {
     )
     .expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(
         turn.bots[0]
             .orders
@@ -91,7 +91,7 @@ fn vectors_are_typed_immutable_and_round_trip_through_an_order() {
     )
     .expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert_eq!(
         turn.bots[0].orders[0].order,
         Order::Move {
@@ -146,7 +146,7 @@ fn visible_queries_and_casts_use_the_filtered_session_and_real_order_path() {
     let mut cast = false;
     for _ in 0..30 {
         let turn = lua.think(&sessions[0]).expect("think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         cast |= turn.bots[0]
             .orders
             .iter()
@@ -177,7 +177,7 @@ fn estimated_attack_damage_uses_visible_mitigation_and_rejects_nonfinite_time() 
     );
     lua.add_script(SlotId(0),ScriptKind::Takeover,"estimate",b"function Think() local b=GetBot() assert(b:GetEstimatedDamageToTarget(true,b,0,DAMAGE_TYPE_ALL)==0) local d=b:GetEstimatedDamageToTarget(true,b,1,DAMAGE_TYPE_PHYSICAL) assert(d>0 and d<math.huge) assert(not pcall(b.GetEstimatedDamageToTarget,b,true,b,math.huge,DAMAGE_TYPE_ALL)) end").expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]
@@ -218,7 +218,7 @@ fn innate_ability_lookup_is_stable_and_never_creates_a_cast_or_learning_slot() {
     .expect("script");
     for _ in 0..30 {
         let turn = lua.think(&sessions[0]).expect("think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         assert!(
             turn.bots[0]
                 .orders
@@ -293,7 +293,7 @@ fn valve_lane_and_tower_ids_select_the_corresponding_core_locations() {
     .expect("script");
     for _ in 0..3 {
         let turn = lua.think(&sessions[0]).expect("think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
@@ -338,7 +338,7 @@ fn legacy_immediate_action_names_issue_the_same_purchase_and_learning_orders() {
     )
     .expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(
         turn.bots[0]
             .orders
@@ -399,7 +399,7 @@ fn owned_talents_resolve_by_core_names_and_learning_uses_a_talent_order() {
     )
     .expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     assert!(turn.bots[0].orders.iter().any(|issued| matches!(
         issued.order,
         Order::LearnTalent {
@@ -427,7 +427,7 @@ fn damage_estimate_availability_flag_does_not_disable_ordinary_attacks() {
         end
     "#).expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]
@@ -460,7 +460,7 @@ fn learned_spells_contribute_to_estimates_and_availability_excludes_cooldowns() 
     "#).expect("script");
     for _ in 0..30 {
         let turn = lua.think(&sessions[0]).expect("think");
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()

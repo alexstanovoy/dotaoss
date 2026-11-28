@@ -92,7 +92,7 @@ fn hostile_undefined_names_have_bounded_storage_and_escaped_summary_output() {
       for i=1,150 do local value=_G['BOT_MISSING_'..i]; assert(value==nil) end
     end"#,
     );
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     let names = &turn.statistics.as_ref().unwrap().undefined_api_reads;
     assert_eq!(names.names.len(), 128);
     assert_eq!(names.other_reads, 24);
@@ -106,7 +106,7 @@ fn undefined_api_names_are_kept_sorted_with_each_name_counted_once() {
         true,
         b"function Think() local _ = BOT_C, BOT_A, BOT_B, BOT_A, BOT_C, BOT_A end",
     );
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
     let names: Vec<(String, u64)> = turn
         .statistics
         .expect("measured")
@@ -164,8 +164,8 @@ fn scripts_keep_their_own_global_metatable_and_identical_orders_when_measured() 
         end"#;
     let plain = run(false, source);
     let measured = run(true, source);
-    assert!(plain.failures.is_empty(), "{:?}", plain.failures);
-    assert!(measured.failures.is_empty(), "{:?}", measured.failures);
+    support::assert_ran_clean(&plain);
+    support::assert_ran_clean(&measured);
     assert_eq!(plain.bots[0].orders, measured.bots[0].orders);
     let names = measured.statistics.unwrap().undefined_api_reads.names;
     assert!(!names.iter().any(|entry| entry.name == "GetLazyValue"));

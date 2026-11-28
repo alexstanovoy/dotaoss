@@ -13,7 +13,7 @@ fn run(source: &[u8]) {
         lua.add_script(slot, ScriptKind::Takeover, "catalogue_queries", source)
             .unwrap();
         let turn = lua.think(session).unwrap();
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
     }
 }
 #[test]

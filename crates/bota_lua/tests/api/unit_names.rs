@@ -26,7 +26,7 @@ fn visible_towers_report_their_engine_unit_names() {
         end
     "#).expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }
 
 #[test]
@@ -64,5 +64,5 @@ fn the_first_solo_mid_wave_reports_canonical_creep_names() {
         end
     "#).expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
-    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    support::assert_ran_clean(&turn);
 }

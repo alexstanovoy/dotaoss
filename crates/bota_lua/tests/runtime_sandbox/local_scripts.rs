@@ -61,7 +61,7 @@ fn run_pack(directory: &std::path::Path, runtime: Option<&std::path::Path>, team
                 lua.retired()
             );
         }
-        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        support::assert_ran_clean(&turn);
         activity += turn.hook_activity;
         let orders: Vec<_> = turn.bots[0]
             .orders

@@ -81,7 +81,7 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
         let mut lb = reader(side, SlotId(observer as u8));
         for (lua, session) in [(&mut la, &sa[observer]), (&mut lb, &sb[observer])] {
             let turn = lua.think(session).unwrap();
-            assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+            support::assert_ran_clean(&turn);
         }
         let mut ca = [Vec::new(), Vec::new()];
         let mut cb = [Vec::new(), Vec::new()];
@@ -200,8 +200,8 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
         }
         let aa = la.think(&sa[observer]).unwrap();
         let bb = lb.think(&sb[observer]).unwrap();
-        assert!(aa.failures.is_empty(), "{:?}", aa.failures);
-        assert!(bb.failures.is_empty(), "{:?}", bb.failures);
+        support::assert_ran_clean(&aa);
+        support::assert_ran_clean(&bb);
         assert_eq!(aa.bots[0].orders, bb.bots[0].orders);
     }
 }
