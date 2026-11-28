@@ -1115,3 +1115,44 @@ fn gem_and_rapier_cannot_purchase_or_assemble_into_backpack() {
         "Divine Rapier must never assemble into a backpack slot"
     );
 }
+
+#[test]
+fn bloodslinger_assembly_preserves_extra_blood_grenade_charge() {
+    let (mut world, hero) = match_hero();
+    let bloodslinger = bota_core::item_by_key("item_bloodslinger").unwrap();
+    let grenade = bota_core::item_by_key("item_blood_grenade").unwrap();
+    let recipe = bota_core::item_def(bloodslinger)
+        .unwrap()
+        .recipes()
+        .next()
+        .expect("Bloodslinger recipe");
+    let bag = world.inventory.get_mut(hero).unwrap();
+    let mut stack = ItemStack::bought(grenade, SlotId(0), 0).unwrap();
+    stack.charges = 2;
+    bag.slots[0] = Some(stack);
+    let mut slot = 1;
+    for &part in recipe.parts {
+        if part == grenade {
+            continue;
+        }
+        bag.slots[slot] = Some(ItemStack::bought(part, SlotId(0), 0).unwrap());
+        slot += 1;
+    }
+    world.step();
+    let bag = world.inventory.get(hero).unwrap();
+    assert!(
+        bag.slots.iter().flatten().any(|s| s.id == bloodslinger),
+        "Bloodslinger must assemble from components"
+    );
+    let remaining_grenades: u8 = bag
+        .slots
+        .iter()
+        .flatten()
+        .filter(|s| s.id == grenade)
+        .map(|s| s.charges)
+        .sum();
+    assert_eq!(
+        remaining_grenades, 1,
+        "extra Blood Grenade charge in the lowest slot must survive Bloodslinger assembly"
+    );
+}

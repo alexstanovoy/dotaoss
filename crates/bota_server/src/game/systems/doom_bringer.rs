@@ -108,15 +108,15 @@ impl World {
         let data = &DOOM_BRINGER_DEVOUR_V;
         let can_ancient = self.lv_int(caster, &data.can_target_ancient, lvl) > 0;
         let is_ancient = self.def.get(target).is_some_and(|d| d.0.ancient);
-        if is_ancient && !can_ancient {
-            return false;
+        if is_ancient {
+            return can_ancient;
         }
         let max_level = self.lv_int(caster, &data.creep_level, lvl);
         let creep_lvl = i32::from(self.neutral.get(target).map_or_else(
             || self.level.get(target).map_or(1, |l| l.0),
             |kind| kind.neutral().creep_level,
         ));
-        can_ancient || creep_lvl <= max_level
+        creep_lvl <= max_level
     }
 
     /// Q — Devour: consumes a valid enemy or neutral creep, starting digestion (`modifier_doom_bringer_devour`)

@@ -1027,12 +1027,36 @@ fn area_earthbind_and_poof_leave_dormant_root_and_damage_through_bkb() {
 fn divided_we_stand_apportions_flat_item_bonuses_across_meepo_bodies() {
     let mut f = meepo(400, 10, [0, 0, 0], 1);
     let clone = clones(&f.world, f.hero)[0];
-    let main_as_before = stats_of(&f.world, f.hero).attack_speed;
-    let clone_as_before = stats_of(&f.world, clone).attack_speed;
+    let main_before = stats_of(&f.world, f.hero);
+    let clone_before = stats_of(&f.world, clone);
     give_item_key(&mut f.world, f.hero, 0, "item_hyperstone");
+    give_item_key(&mut f.world, f.hero, 1, "item_ring_of_health");
+    give_item_key(&mut f.world, f.hero, 2, "item_sobi_mask");
     f.step(2);
-    let main_gain = stats_of(&f.world, f.hero).attack_speed - main_as_before;
-    let clone_gain = stats_of(&f.world, clone).attack_speed - clone_as_before;
-    assert_eq!(main_gain, Fixed::from_int(30));
-    assert_eq!(clone_gain, Fixed::from_int(30));
+    let main_after = stats_of(&f.world, f.hero);
+    let clone_after = stats_of(&f.world, clone);
+    assert_eq!(
+        main_after.attack_speed - main_before.attack_speed,
+        Fixed::from_int(30)
+    );
+    assert_eq!(
+        clone_after.attack_speed - clone_before.attack_speed,
+        Fixed::from_int(30)
+    );
+    let roh = bota_core::item_def(bota_core::item_by_key("item_ring_of_health").unwrap())
+        .unwrap()
+        .carried_at(false, 1)
+        .hp_regen;
+    let mask = bota_core::item_def(bota_core::item_by_key("item_sobi_mask").unwrap())
+        .unwrap()
+        .carried_at(false, 1)
+        .mana_regen;
+    let expected_hp_r = Fixed { raw: roh.raw / 2 };
+    let expected_mp_r = Fixed { raw: mask.raw / 2 };
+    assert!(((main_after.hp_regen - main_before.hp_regen).raw - expected_hp_r.raw).abs() <= 2);
+    assert!(((clone_after.hp_regen - clone_before.hp_regen).raw - expected_hp_r.raw).abs() <= 2);
+    assert!(((main_after.mana_regen - main_before.mana_regen).raw - expected_mp_r.raw).abs() <= 2);
+    assert!(
+        ((clone_after.mana_regen - clone_before.mana_regen).raw - expected_mp_r.raw).abs() <= 2
+    );
 }

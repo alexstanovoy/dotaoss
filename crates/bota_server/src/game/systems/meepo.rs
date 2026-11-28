@@ -601,4 +601,10 @@ pub(crate) fn apportion_carried_items(
     carried.attack_speed = carried.attack_speed * share_pct / 100;
     carried.hp = carried.hp * share_pct / 100;
     carried.mana = carried.mana * share_pct / 100;
+    carried.hp_regen = Fixed {
+        raw: (i64::from(carried.hp_regen.raw) * i64::from(share_pct) / 100) as i32,
+    };
+    carried.mana_regen = Fixed {
+        raw: (i64::from(carried.mana_regen.raw) * i64::from(share_pct) / 100) as i32,
+    };
 }

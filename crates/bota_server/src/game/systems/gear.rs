@@ -272,26 +272,46 @@ fn assemble_once(
     false
 }
 
+fn slot_vacated_by_recipe(pool: &[&mut Inventory], at: usize) -> bool {
+    let bag = at / POOL_STRIDE;
+    let slot = at % POOL_STRIDE;
+    !pool[bag].slots[slot].is_some_and(|stack| {
+        item_def(stack.id).is_some_and(|part| part.stack_limit > 0) && stack.charges > 1
+    })
+}
+
+fn is_hero_backpack_slot(pool: &[&mut Inventory], at: usize) -> bool {
+    pool.first()
+        .is_some_and(|bag| bag.slots.len() > rules::INVENTORY_SLOTS)
+        && (rules::INVENTORY_SLOTS..POOL_STRIDE).contains(&at)
+}
+
 fn resolve_recipe_landing(
     pool: &[&mut Inventory],
     spent: &RecipeParts,
     def: &ItemDef,
 ) -> Option<usize> {
-    let lowest = spent.lowest()?;
-    if def.limits.backpack {
-        return Some(lowest);
-    }
-    let in_hero_backpack = pool
-        .first()
-        .is_some_and(|bag| bag.slots.len() > rules::INVENTORY_SLOTS)
-        && (rules::INVENTORY_SLOTS..POOL_STRIDE).contains(&lowest);
-    if !in_hero_backpack {
-        return Some(lowest);
-    }
-    // Non-backpackable items (e.g. Divine Rapier) need a main-inventory slot to assemble.
-    pool[0].slots[..rules::INVENTORY_SLOTS]
+    let vacated = spent
         .iter()
-        .position(Option::is_none)
+        .map(|(at, _)| at)
+        .filter(|&at| slot_vacated_by_recipe(pool, at))
+        .filter(|&at| def.limits.backpack || !is_hero_backpack_slot(pool, at))
+        .min();
+    if let Some(slot) = vacated {
+        return Some(slot);
+    }
+    if !def.limits.backpack {
+        // Non-backpackable items (e.g. Divine Rapier) need a main-inventory slot to assemble.
+        return pool[0].slots[..rules::INVENTORY_SLOTS]
+            .iter()
+            .position(Option::is_none);
+    }
+    pool.iter().enumerate().find_map(|(bag_idx, bag)| {
+        bag.slots
+            .iter()
+            .position(Option::is_none)
+            .map(|slot| bag_idx * POOL_STRIDE + slot)
+    })
 }
 
 fn recipe_stack<'a, Parts: Iterator<Item = &'a ItemStack>>(
@@ -344,7 +364,6 @@ fn recipe_stack<'a, Parts: Iterator<Item = &'a ItemStack>>(
 }
 
 fn land_recipe(pool: &mut [&mut Inventory], spent: &RecipeParts, landing: usize, built: ItemStack) {
-    let mut landing_slot = landing;
     for (at, _) in spent.iter() {
         let slot = pool_slot(pool, at);
         if let Some(stack) = slot
@@ -355,12 +374,9 @@ fn land_recipe(pool: &mut [&mut Inventory], spent: &RecipeParts, landing: usize,
             stack.free_charges = stack.free_charges.min(stack.charges);
         } else {
             *slot = None;
-            if at < landing_slot {
-                landing_slot = at;
-            }
         }
     }
-    *pool_slot(pool, landing_slot) = Some(built);
+    *pool_slot(pool, landing) = Some(built);
 }
 
 /// The slots a hero of this kind carries, all unlearned.

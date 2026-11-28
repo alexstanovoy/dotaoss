@@ -472,3 +472,47 @@ fn devour_respects_neutral_creep_level_cap_and_helm_dominated_protection() {
         "Devour must reject an enemy Helm-dominated creep-hero"
     );
 }
+
+#[test]
+fn devour_with_shard_still_enforces_ordinary_neutral_creep_level_cap() {
+    let mut f = HeroTestFixture::new(HeroId::DOOM_BRINGER, 800);
+    f.set_level_and_skills(f.hero, 1, [1, 0, 0, 0]);
+    grant_shard(&mut f.world, f.hero);
+    let centaur = f.world.spawn_neutral(
+        NeutralKind::CentaurKhan,
+        f.mid + Vec2::from_ints(150, 0),
+        0,
+        0,
+    );
+    let kobold = f
+        .world
+        .spawn_neutral(NeutralKind::Kobold, f.mid + Vec2::from_ints(180, 0), 1, 0);
+    let dragon = f.world.spawn_neutral(
+        NeutralKind::BlackDragon,
+        f.mid + Vec2::from_ints(210, 0),
+        2,
+        0,
+    );
+    f.world.refresh_stats();
+    f.world.refresh_sight();
+    assert!(
+        f.world
+            .cast_devour(f.hero, 0, Target::Unit(wire_id(centaur)))
+            .is_none(),
+        "rank-1 Devour with Shard must still reject level-5 ordinary Centaur Conqueror"
+    );
+    assert!(
+        f.world
+            .cast_devour(f.hero, 0, Target::Unit(wire_id(dragon)))
+            .is_some(),
+        "Devour with Shard must allow Ancient targets"
+    );
+    f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
+    f.world.fill_pools(f.hero);
+    assert!(
+        f.world
+            .cast_devour(f.hero, 0, Target::Unit(wire_id(kobold)))
+            .is_some(),
+        "Devour with Shard must still allow ordinary creeps within level cap"
+    );
+}
