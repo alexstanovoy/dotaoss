@@ -95,9 +95,11 @@ impl World {
         }) {
             return;
         }
-        self.remove_modifiers_where(target, RemovalReason::Replaced, |held| {
-            held.kind.effect_id() == Ef::DEMON_ZEAL
-        });
+        if self.has_effect(target, Ef::DEMON_ZEAL) {
+            self.remove_modifiers_where(target, RemovalReason::Replaced, |held| {
+                held.kind.effect_id() == Ef::DEMON_ZEAL
+            });
+        }
         let bonus_range = self.lv_int(source, &TERRORBLADE_METAMORPHOSIS_V.bonus_range, lvl);
         let meta = Mk::StatMod {
             effect: Ef::METAMORPHOSIS,
@@ -109,7 +111,7 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.put_stat_modifier(
+        self.renew_or_put_stat_modifier(
             target,
             Modifier {
                 cached_radius: Some(lvl as i32),
@@ -635,7 +637,7 @@ impl World {
                     },
                     flags: ModFlags::NONE,
                 };
-                self.put_stat_modifier(
+                self.renew_or_put_stat_modifier(
                     ill,
                     Modifier {
                         breakable: true,

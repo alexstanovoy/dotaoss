@@ -598,16 +598,17 @@ impl World {
             {
                 continue;
             }
-            self.apply_modifier(
-                super::modifiers::ApplyCtx::fixed(enemy),
-                Modifier::new(
-                    sleep,
-                    Some(caster),
-                    Some(Inflictor::Ability(AbilityId::SONG_OF_THE_SIREN)),
-                    Some(SONG_LINGER_TICKS),
-                ),
+            let held = Modifier::new(
+                sleep,
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::SONG_OF_THE_SIREN)),
+                Some(SONG_LINGER_TICKS),
             );
-            self.ensure_stats(enemy);
+            let ctx = super::modifiers::ApplyCtx::fixed(enemy);
+            if !self.renew_held_modifier(ctx, held) {
+                self.apply_modifier(ctx, held);
+                self.ensure_stats(enemy);
+            }
         }
         self.pulse_song_healing(caster, pos, radius, level, do_heal_beat);
     }

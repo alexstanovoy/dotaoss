@@ -978,6 +978,66 @@ impl World {
         self.ensure_stats(target);
     }
 
+    /// [`put_stat_modifier`](Self::put_stat_modifier) for an aura that puts the
+    /// same modifier on every tick a unit stays in range.
+    pub(crate) fn renew_or_put_stat_modifier(&mut self, target: Entity, modifier: Modifier) {
+        let immunity = if modifier.pierces_immunity {
+            BkbRule::Pierce
+        } else {
+            BkbRule::Dormant
+        };
+        let ctx = ApplyCtx {
+            target,
+            resistance: SrRule::Apply,
+            immunity,
+        };
+        if !self.renew_held_modifier(ctx, modifier) {
+            self.put_stat_modifier(target, modifier);
+        }
+    }
+
+    /// Renews a modifier the target already holds as a fresh
+    /// [`apply_modifier`](Self::apply_modifier) of `fresh` would leave it,
+    /// without storing it again: an aura's modifier unchanged but for its
+    /// timer. A timer is no stat input, so the target is not re-derived every
+    /// tick it stays in range. False when there is nothing to renew, and the
+    /// caller applies `fresh` as usual.
+    pub(super) fn renew_held_modifier(&mut self, ctx: ApplyCtx, mut fresh: Modifier) -> bool {
+        let on = ctx.target;
+        match ctx.immunity {
+            BkbRule::Respect => {
+                if crate::game::modifier_suppressed_by_immunity(&fresh, self.is_debuff_immune(on)) {
+                    return false;
+                }
+            }
+            BkbRule::Pierce => fresh.pierces_immunity = true,
+            BkbRule::Dormant => {}
+        }
+        if matches!(ctx.resistance, SrRule::Apply) {
+            self.adjust_modifier_duration(on, &mut fresh);
+        }
+        // Only the timer moves, as `Modifiers::put` would set it.
+        let Some(held) = self
+            .modifiers
+            .get_mut_untracked(on)
+            .and_then(|on_it| on_it.renewable(&fresh))
+        else {
+            return false;
+        };
+        held.ticks_left = fresh.ticks_left;
+        held.ticks_total = fresh.ticks_left;
+        let held = *held;
+        // What `store_modifier` does besides storing.
+        if held.is_hostile()
+            && !disabled_in(&self.modifiers, &held)
+            && !crate::game::modifier_suppressed_by_immunity(&held, self.is_debuff_immune(on))
+        {
+            self.note_hurt_by(held.source, on);
+        }
+        self.record_mark_sight(on, &held);
+        true
+    }
+
     pub(crate) fn apply_modifier(&mut self, ctx: ApplyCtx, mut modifier: Modifier) {
         let on = ctx.target;
         if self.modifiers.get(on).is_none()
