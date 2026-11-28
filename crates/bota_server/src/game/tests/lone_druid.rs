@@ -392,6 +392,31 @@ fn return_teleports_the_bear_to_the_druid_after_three_seconds() {
     assert!(fx.pos(bear).within(fx.pos(fx.hero), rules::units(300)));
 }
 
+/// Only the resummon refills the bear: Return is a teleport, not a free heal for a bear that
+/// tanked creeps or a tower (whose blows never lock Return).
+#[test]
+fn return_teleports_the_bear_without_restoring_its_health_or_mana() {
+    let mut fx = druid(2000);
+    let bear = cast_bear(&mut fx);
+    stand_by(&mut fx.world, bear, fx.mid + Vec2::from_ints(2500, 0));
+    wound(&mut fx.world, bear, 500);
+    fx.world.mana.get_mut(bear).expect("has mana").mana = Fixed::from_int(50);
+    let slot = slot_of(&fx.world, bear, AbilityId::SPIRIT_BEAR_RETURN);
+    order_bear(
+        &mut fx.world,
+        bear,
+        Order::Cast {
+            slot,
+            target: Target::None,
+        },
+    );
+    fx.step(105);
+    assert!(fx.pos(bear).within(fx.pos(fx.hero), rules::units(300)));
+    assert!(fx.hp(bear) < Fixed::from_int(600), "hp {:?}", fx.hp(bear));
+    let mana = fx.world.mana.get(bear).expect("has mana").mana;
+    assert!(mana < Fixed::from_int(100), "mana {mana:?}");
+}
+
 #[test]
 fn return_is_refused_for_three_seconds_after_an_enemy_hero_hurt_the_bear() {
     let mut fx = druid(2000);

@@ -204,7 +204,10 @@ impl World {
         };
         let spot = clamp_to_map(from + Vec2::from_ints(100, 0));
         match self.spirit_bear_of(caster) {
-            Some(bear) => self.recall_bear_to(bear, spot),
+            Some(bear) => {
+                self.place_bear_beside(bear, spot);
+                self.fill_pools(bear);
+            }
             None => {
                 if !self.has_bear_room(caster) {
                     return false;
@@ -220,14 +223,15 @@ impl World {
             || self.lone_druid.bears.iter().any(|slot| slot.druid == druid)
     }
 
-    fn recall_bear_to(&mut self, bear: Entity, spot: Vec2) {
+    /// Moves the bear onto clear ground at `spot`; its pools are left to the caller, since
+    /// only the resummon refills them, never Return.
+    fn place_bear_beside(&mut self, bear: Entity, spot: Vec2) {
         let at = self.resolve_landing_for(bear, spot).at;
         self.clear_displaced_orders(bear);
         if let Some(transform) = self.transform.get_mut(bear) {
             transform.pos = at;
         }
         self.forget_walk(bear);
-        self.fill_pools(bear);
         self.refresh_sight();
     }
 
@@ -393,7 +397,7 @@ impl World {
             .and_then(|druid| self.pos(druid))
             .map(clamp_to_map);
         if let Some(spot) = spot.filter(|_| self.alive(bear)) {
-            self.recall_bear_to(bear, spot);
+            self.place_bear_beside(bear, spot);
         }
     }
 
