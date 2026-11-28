@@ -473,8 +473,7 @@ fn scepter_coil_on_the_foe() -> HeroTestFixture {
     f
 }
 
-/// What the foe loses over two seconds while Puck wears `kind`: its regeneration only, if
-/// the coil holds its fire.
+/// What the foe loses over two seconds while the coil holds and Puck wears `kind`.
 fn coil_hp_after(f: &mut HeroTestFixture, kind: Mk) -> Fixed {
     f.world.put_modifier(
         f.hero,
@@ -489,17 +488,17 @@ fn coil_hp_after(f: &mut HeroTestFixture, kind: Mk) -> Fixed {
     before - f.hp(f.foe)
 }
 
-/// Rapid fire is Puck's own attack: what keeps Puck from attacking keeps the coil from it.
+/// Build 6997 keeps the Scepter attack cadence through disarm and stun.
 #[test]
-fn scepter_dream_coil_fires_no_attack_while_puck_is_disarmed() {
+fn scepter_dream_coil_keeps_attacking_while_puck_is_disarmed() {
     let mut f = scepter_coil_on_the_foe();
     let lost = coil_hp_after(&mut f, Mk::Disarmed);
-    assert!(lost <= Fixed::ZERO, "the coil attacked for {lost:?}");
+    assert!(lost > Fixed::ZERO, "the coil did not attack: {lost:?}");
 }
 
 #[test]
-fn scepter_dream_coil_fires_no_attack_while_puck_is_stunned() {
+fn scepter_dream_coil_keeps_attacking_while_puck_is_stunned() {
     let mut f = scepter_coil_on_the_foe();
     let lost = coil_hp_after(&mut f, Mk::Stunned);
-    assert!(lost <= Fixed::ZERO, "the coil attacked for {lost:?}");
+    assert!(lost > Fixed::ZERO, "the coil did not attack: {lost:?}");
 }
