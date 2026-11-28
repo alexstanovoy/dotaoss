@@ -4,8 +4,8 @@
 
 use bota_core::heroes::tinker::TURRET_UNIT;
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Scroll, StatDelta, clamp_to_map,
-    point_along, rules,
+    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Scroll, StatDelta, UnitTargets,
+    clamp_to_map, point_along, rules,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
@@ -14,7 +14,10 @@ use bota_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
-use crate::game::{RemovalReason, StatBonus, TrackingPayload, TrackingProjectile, World, wire_id};
+use crate::game::{
+    Allegiance, Pierce, Radius, RemovalReason, StatBonus, TrackingPayload, TrackingProjectile,
+    World, wire_id,
+};
 use bota_core::heroes::tinker::data::{
     TINKER_DEPLOY_TURRETS_V, TINKER_EUREKA_V, TINKER_KEEN_TELEPORT_V, TINKER_LASER_V,
     TINKER_MARCH_OF_THE_MACHINES_V, TINKER_WARP_GRENADE_V,
@@ -65,6 +68,9 @@ pub struct MarchBot {
     pub dir_y_milli: i16,
     pub dist_left: Fixed,
     pub damage: i32,
+    /// What the bot touches, and mends with Scepter. As the splash, Build 6997 lets no AoE bonus
+    /// widen it: of March's radii only the area its bots set out over is
+    /// `affected_by_aoe_increase`.
     pub collision_r: i32,
     pub splash_r: i32,
     pub heal_per_sec: i32,
@@ -752,20 +758,17 @@ impl World {
             return;
         }
         let mut zones = std::mem::take(&mut self.tinker.march_zones);
-        let mut kept = Vec::with_capacity(zones.len());
         let tps = rules::TICKS_PER_SECOND as u16;
-        for mut z in zones.drain(..) {
+        zones.retain_mut(|z| {
             let accumulated = z.spawn_accum + MARCH_RATE as u16;
             z.spawn_accum = accumulated % tps;
             for _ in 0..accumulated / tps {
-                self.spawn_march_bot(&z);
+                self.spawn_march_bot(z);
             }
-            if z.ticks_left > 1 {
-                z.ticks_left -= 1;
-                kept.push(z);
-            }
-        }
-        self.tinker.march_zones = kept;
+            z.ticks_left = z.ticks_left.saturating_sub(1);
+            z.ticks_left > 0
+        });
+        self.tinker.march_zones = zones;
     }
 
     fn spawn_march_bot(&mut self, z: &MarchZone) {
@@ -851,10 +854,17 @@ impl World {
         if b.heal_per_sec <= 0 || b.heal_ticks == 0 {
             return;
         }
-        for ally in self.allies_in_radius(b.owner, b.pos, b.collision_r, true) {
-            if self.is_hero(ally) {
-                self.refresh_repair_bots(ally, b);
-            }
+        let Some(touch) = self.area_query(
+            b.owner,
+            Allegiance::Allies,
+            b.pos,
+            Radius::fixed(b.collision_r),
+            Pierce::Bkb,
+        ) else {
+            return;
+        };
+        for ally in self.area_targets(touch.of_kinds(UnitTargets::HERO)) {
+            self.refresh_repair_bots(ally, b);
         }
     }
 
@@ -899,40 +909,41 @@ impl World {
             return;
         }
         let mut bots = std::mem::take(&mut self.tinker.march_bots);
-        let mut kept = Vec::with_capacity(bots.len());
-        for mut b in bots.drain(..) {
-            let step = b.dist_left.min(MARCH_STEP);
-            b.pos = clamp_to_map(
-                b.pos
-                    + Vec2 {
-                        x: step * Fixed::from_ratio(i32::from(b.dir_x_milli), 1000),
-                        y: step * Fixed::from_ratio(i32::from(b.dir_y_milli), 1000),
-                    },
-            );
-            b.dist_left -= step;
-            self.apply_repair_bots_heal(&b);
-            if !self
-                .enemy_area_targets(b.owner, b.pos, b.collision_r, true)
-                .is_empty()
-            {
-                let amp = self.outgoing_spell_amp_bp(Some(b.owner), Dk::Magical);
-                for enemy in self.enemy_area_targets(b.owner, b.pos, b.splash_r, true) {
-                    self.push_spell_hit(
-                        Some(b.owner),
-                        Ab::MARCH_OF_THE_MACHINES,
-                        enemy,
-                        b.damage,
-                        Dk::Magical,
-                        amp,
-                    );
-                }
-                continue;
-            }
-            if b.dist_left > Fixed::ZERO {
-                kept.push(b);
-            }
+        bots.retain_mut(|b| self.fly_march_bot(b));
+        self.tinker.march_bots = bots;
+    }
+
+    /// Flies a bot one tick on. It mends the allied heroes it passes and bursts on the first
+    /// enemy it touches. Answers whether it flies on.
+    fn fly_march_bot(&mut self, b: &mut MarchBot) -> bool {
+        let step = b.dist_left.min(MARCH_STEP);
+        b.pos = clamp_to_map(
+            b.pos
+                + Vec2 {
+                    x: step * Fixed::from_ratio(i32::from(b.dir_x_milli), 1000),
+                    y: step * Fixed::from_ratio(i32::from(b.dir_y_milli), 1000),
+                },
+        );
+        b.dist_left -= step;
+        self.apply_repair_bots_heal(b);
+        let touches = self
+            .enemy_area_query(b.owner, b.pos, Radius::fixed(b.collision_r), true)
+            .is_some_and(|touch| self.any_in_area(touch));
+        if !touches {
+            return b.dist_left > Fixed::ZERO;
         }
-        self.tinker.march_bots = kept;
+        let amp = self.outgoing_spell_amp_bp(Some(b.owner), Dk::Magical);
+        for enemy in self.enemy_area_targets(b.owner, b.pos, Radius::fixed(b.splash_r), true) {
+            self.push_spell_hit(
+                Some(b.owner),
+                Ab::MARCH_OF_THE_MACHINES,
+                enemy,
+                b.damage,
+                Dk::Magical,
+                amp,
+            );
+        }
+        false
     }
 
     fn tick_turret_drops(&mut self) {
