@@ -249,21 +249,8 @@ fn one_late_reply_is_discarded_without_retiring_the_worker() {
     let first = native.think(&sessions[0]);
     let active = !native.retired();
     release.send(()).expect("release");
-    let mut view = sessions[0].current().expect("view").clone();
-    view.tick += 1;
-    let tick = view.tick;
-    sessions[0]
-        .ingest(bota_proto::ServerMsg::Snapshot { view }, &mut ())
-        .expect("snapshot");
-    sessions[0]
-        .ingest(
-            bota_proto::ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::advance(&mut sessions[0], |_| {});
+    let tick = sessions[0].current().expect("view").tick;
     let fresh = native.think(&sessions[0]);
     let recovered_streak = native.late_ticks;
     let worker = native.worker.take().expect("worker");
@@ -342,21 +329,7 @@ fn consecutive_late_ticks_retire_a_still_busy_worker_without_queueing_more_work(
             Err(NativeError::Deadline)
         ));
         retired.push(native.retired());
-        let mut view = sessions[0].current().expect("view").clone();
-        view.tick += 1;
-        let tick = view.tick;
-        sessions[0]
-            .ingest(bota_proto::ServerMsg::Snapshot { view }, &mut ())
-            .expect("snapshot");
-        sessions[0]
-            .ingest(
-                bota_proto::ServerMsg::Events {
-                    tick,
-                    events: Vec::new(),
-                },
-                &mut (),
-            )
-            .expect("events");
+        support::advance(&mut sessions[0], |_| {});
     }
     release.send(()).expect("release");
     let worker = native.worker.take().expect("worker");

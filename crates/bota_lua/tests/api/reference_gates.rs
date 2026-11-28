@@ -5,8 +5,7 @@ use crate::support;
 use bota_client_core::ClientSession;
 use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind, TeamTurn};
 use bota_proto::{
-    DamageKind, EntityId, EventKind, HeroId, ServerMsg, SlotId, Team, UnitKind, UnitView, Vec2,
-    WorldView,
+    DamageKind, EntityId, EventKind, HeroId, SlotId, Team, UnitKind, UnitView, Vec2, WorldView,
 };
 
 /// Seat 0 is the bot; seat 1 is an ally; seat 2 is the enemy. All start at their fountains.
@@ -63,13 +62,7 @@ fn tick(session: &mut ClientSession, edit: impl FnOnce(&mut WorldView), events: 
     view.tick += 1;
     edit(&mut view);
     view.units.sort_by_key(|unit| unit.id);
-    let tick = view.tick;
-    session
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("snapshot");
-    session
-        .ingest(ServerMsg::Events { tick, events }, &mut ())
-        .expect("events");
+    support::ingest_tick(session, view, events);
 }
 
 fn body_like(model: &UnitView, id: u32, kind: UnitKind, team: Team, at: Vec2) -> UnitView {

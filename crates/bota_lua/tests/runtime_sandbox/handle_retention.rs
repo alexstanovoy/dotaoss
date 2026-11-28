@@ -2,7 +2,7 @@ use crate::support;
 
 use bota_client_core::{ClientSession, DEFAULT_FORGET_AFTER_TICKS};
 use bota_lua::{GcStress, Keys, Limits, LuaTeam, ScriptKind};
-use bota_proto::{EntityId, HeroId, ServerMsg, SlotId, Team};
+use bota_proto::{EntityId, HeroId, SlotId, Team};
 
 fn team(source: &[u8], stress: GcStress) -> LuaTeam {
     let mut lua = support::seat_team(
@@ -44,19 +44,7 @@ fn wave(session: &mut ClientSession, first: u32, generation: u32, count: u32) {
         view.units.push(unit);
     }
     view.units.sort_by_key(|unit| unit.id);
-    let tick = view.tick;
-    session
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("wave");
-    session
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::ingest_tick(session, view, Vec::new());
     assert_eq!(
         session
             .entities()

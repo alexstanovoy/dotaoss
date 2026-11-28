@@ -1,7 +1,7 @@
 use crate::support;
 
 use bota_lua::{GcStress, ScriptKind};
-use bota_proto::{Cheat, HeroId, ItemId, Order, ServerMsg, SlotId, Target, Team, Vec2};
+use bota_proto::{Cheat, HeroId, ItemId, Order, SlotId, Target, Team, Vec2};
 
 #[test]
 fn ability_and_item_reads_follow_received_mana_cooldowns_charges_and_item_removal() {
@@ -115,19 +115,7 @@ fn ability_and_item_reads_follow_received_mana_cooldowns_charges_and_item_remova
                 view.units.retain(|unit| unit.id != own);
                 view.aggro.clear();
             }
-            let tick = view.tick;
-            sessions[index]
-                .ingest(ServerMsg::Snapshot { view: view.clone() }, &mut ())
-                .expect("received ability state");
-            sessions[index]
-                .ingest(
-                    ServerMsg::Events {
-                        tick,
-                        events: Vec::new(),
-                    },
-                    &mut (),
-                )
-                .expect("events");
+            support::ingest_tick(&mut sessions[index], view.clone(), Vec::new());
             if phase == 5 {
                 assert!(sessions[index].entity(own).is_none());
             }
@@ -275,16 +263,7 @@ fn charge_queries_follow_the_received_pool_and_restore_timer() {
         let hero = view.units.iter_mut().find(|unit| unit.id == own).unwrap();
         hero.abilities[0].charges = charges;
         hero.abilities[0].charge_restore_left = left;
-        support::fold(
-            session,
-            vec![
-                ServerMsg::Snapshot { view: view.clone() },
-                ServerMsg::Events {
-                    tick: view.tick,
-                    events: Vec::new(),
-                },
-            ],
-        );
+        support::ingest_tick(session, view.clone(), Vec::new());
         let turn = lua.think(session).unwrap();
         assert!(turn.failures.is_empty(), "{:?}", turn.failures);
     }

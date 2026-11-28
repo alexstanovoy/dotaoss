@@ -196,28 +196,15 @@ fn extrapolation_projects_the_received_nonzero_velocity() {
 }
 #[test]
 fn hostile_received_armor_and_large_script_damage_are_rejected_before_core_arithmetic() {
-    use bota_proto::{Fixed, ServerMsg};
+    use bota_proto::Fixed;
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let own = sessions[0].own_hero().unwrap().id;
-    let mut view = sessions[0].current().unwrap().clone();
-    view.tick += 1;
-    view.units
-        .iter_mut()
-        .find(|unit| unit.id == own)
-        .unwrap()
-        .armor = Fixed::MIN;
-    let tick = view.tick;
-    sessions[0]
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .unwrap();
-    sessions[0]
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .unwrap();
+    support::advance(&mut sessions[0], |view| {
+        view.units
+            .iter_mut()
+            .find(|unit| unit.id == own)
+            .unwrap()
+            .armor = Fixed::MIN;
+    });
     check(&sessions[0],0,b"function Think() local ok,why=pcall(GetBot().GetActualIncomingDamage,GetBot(),2147483647,DAMAGE_TYPE_PHYSICAL); assert(not ok and string.find(tostring(why),'received damage statistics exceed projection range',1,true)) end");
 }

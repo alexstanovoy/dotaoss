@@ -144,46 +144,33 @@ fn nearby_enemy_hero_queries_ignore_the_allied_mode_filter() {
 fn creep_crowd_session(count: usize) -> bota_client_core::ClientSession {
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut session = sessions.remove(0);
-    let mut view = session.current().expect("view").clone();
-    view.tick += 1;
     let template = session.own_hero().expect("hero").clone();
-    for index in 0..count {
-        let mut creep = template.clone();
-        creep.id = bota_proto::EntityId {
-            idx: 100_000 + u32::try_from(index).expect("bounded crowd"),
-            generation: 0,
-        };
-        assert!(
-            !view.units.iter().any(|unit| unit.id == creep.id),
-            "fixture ids are distinct"
-        );
-        creep.kind = bota_proto::UnitKind::CreepMelee;
-        creep.team = Team::Dire;
-        creep.hero = None;
-        creep.owner = None;
-        creep.abilities.clear();
-        creep.items.clear();
-        creep.town_portal = None;
-        creep.effects.clear();
-        creep.queue.clear();
-        creep.pos.x.raw += i32::try_from(index % 7).expect("column") * 40 * 65536;
-        creep.pos.y.raw += i32::try_from(index / 7).expect("row") * 40 * 65536;
-        view.units.push(creep);
-    }
-    view.units.sort_by_key(|unit| unit.id);
-    let tick = view.tick;
-    session
-        .ingest(bota_proto::ServerMsg::Snapshot { view }, &mut ())
-        .expect("visible crowd");
-    session
-        .ingest(
-            bota_proto::ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::advance(&mut session, |view| {
+        for index in 0..count {
+            let mut creep = template.clone();
+            creep.id = bota_proto::EntityId {
+                idx: 100_000 + u32::try_from(index).expect("bounded crowd"),
+                generation: 0,
+            };
+            assert!(
+                !view.units.iter().any(|unit| unit.id == creep.id),
+                "fixture ids are distinct"
+            );
+            creep.kind = bota_proto::UnitKind::CreepMelee;
+            creep.team = Team::Dire;
+            creep.hero = None;
+            creep.owner = None;
+            creep.abilities.clear();
+            creep.items.clear();
+            creep.town_portal = None;
+            creep.effects.clear();
+            creep.queue.clear();
+            creep.pos.x.raw += i32::try_from(index % 7).expect("column") * 40 * 65536;
+            creep.pos.y.raw += i32::try_from(index / 7).expect("row") * 40 * 65536;
+            view.units.push(creep);
+        }
+        view.units.sort_by_key(|unit| unit.id);
+    });
     session
 }
 

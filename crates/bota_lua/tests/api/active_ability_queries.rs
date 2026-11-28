@@ -1,9 +1,7 @@
 use crate::support;
 use bota_client_core::{ClientSession, IssuedOrder};
 use bota_lua::{GcStress, LuaTeam, ScriptKind};
-use bota_proto::{
-    AbilityId, AbilitySlot, Cheat, HeroId, Order, ServerMsg, SlotId, Target, Team, Vec2,
-};
+use bota_proto::{AbilityId, AbilitySlot, Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
 
 use crate::support::step_accepted as step;
 fn reader(side: Team, slot: SlotId, caster: usize) -> LuaTeam {
@@ -315,18 +313,7 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
                 player.deaths = 1;
                 player.kit = Some(kit);
             }
-            sessions[index]
-                .ingest(ServerMsg::Snapshot { view: view.clone() }, &mut ())
-                .expect("received observation");
-            sessions[index]
-                .ingest(
-                    ServerMsg::Events {
-                        tick: view.tick,
-                        events: Vec::new(),
-                    },
-                    &mut (),
-                )
-                .expect("complete observation");
+            support::ingest_tick(&mut sessions[index], view.clone(), Vec::new());
             if phase == 3 {
                 assert!(
                     sessions[index]
@@ -579,24 +566,11 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
         commands[observer].push(movement);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
         // Public death wins even if an accepted snapshot also carries a stale body row.
-        let mut view = sessions[observer].current().expect("view").clone();
-        view.tick += 1;
-        view.units.retain(|unit| unit.id != victim);
-        view.units.push(remembered);
-        view.units.sort_by_key(|unit| unit.id);
-        let tick = view.tick;
-        sessions[observer]
-            .ingest(ServerMsg::Snapshot { view }, &mut ())
-            .expect("accepted stale body with public death");
-        sessions[observer]
-            .ingest(
-                ServerMsg::Events {
-                    tick,
-                    events: Vec::new(),
-                },
-                &mut (),
-            )
-            .expect("complete frame");
+        support::advance(&mut sessions[observer], |view| {
+            view.units.retain(|unit| unit.id != victim);
+            view.units.push(remembered);
+            view.units.sort_by_key(|unit| unit.id);
+        });
         let turn = lua
             .think(&sessions[observer])
             .expect("public death with visible row");
@@ -661,16 +635,7 @@ fn active_item_uses_the_received_physical_slot() {
         if phase == 1 {
             hero.statuses.bits |= bota_proto::StatusFlags::CASTING;
         }
-        support::fold(
-            session,
-            vec![
-                ServerMsg::Snapshot { view: view.clone() },
-                ServerMsg::Events {
-                    tick: view.tick,
-                    events: Vec::new(),
-                },
-            ],
-        );
+        support::ingest_tick(session, view.clone(), Vec::new());
         let turn = lua.think(session).unwrap();
         assert!(turn.failures.is_empty(), "{:?}", turn.failures);
     }

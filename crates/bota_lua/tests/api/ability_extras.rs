@@ -91,30 +91,17 @@ fn power_treads_attribute_changes_after_real_item_uses() {
 }
 #[test]
 fn the_specific_spell_in_a_received_cast_point_is_in_ability_phase() {
-    use bota_proto::{AbilityId, CastView, ServerMsg};
+    use bota_proto::{AbilityId, CastView};
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut view = sessions[0].current().unwrap().clone();
-    view.tick += 1;
     let own = sessions[0].own_hero().unwrap().id;
-    let unit = view.units.iter_mut().find(|unit| unit.id == own).unwrap();
-    unit.cast = Some(CastView {
-        ability: Some(AbilityId::RAZE_NEAR),
-        goes_off_in: 2,
+    support::advance(&mut sessions[0], |view| {
+        let unit = view.units.iter_mut().find(|unit| unit.id == own).unwrap();
+        unit.cast = Some(CastView {
+            ability: Some(AbilityId::RAZE_NEAR),
+            goes_off_in: 2,
+        });
+        unit.statuses.bits |= bota_proto::StatusFlags::CASTING;
     });
-    unit.statuses.bits |= bota_proto::StatusFlags::CASTING;
-    let tick = view.tick;
-    sessions[0]
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .unwrap();
-    sessions[0]
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .unwrap();
     let mut lua = support::seat_team(
         Team::Radiant,
         SlotId(0),

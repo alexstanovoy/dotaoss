@@ -289,8 +289,8 @@ fn item_damage(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bota_proto::AbilityId;
     use crate::test_support as support;
+    use bota_proto::AbilityId;
 
     fn project(id: AbilityId, kind: bota_proto::UnitKind, immune: bool) -> f64 {
         let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);

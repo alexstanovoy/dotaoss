@@ -2,7 +2,7 @@ use crate::support;
 
 use bota_client_core::ClientSession;
 use bota_lua::{Keys, Limits, ScriptKind};
-use bota_proto::{AbilityId, EntityId, HeroId, ServerMsg, SlotId, Team};
+use bota_proto::{AbilityId, EntityId, HeroId, SlotId, Team};
 use std::sync::LazyLock;
 
 /// The Radiant seat of a fresh match. Building the match dominates the catalogue sweeps, and the match is deterministic,
@@ -31,49 +31,36 @@ static STOCKED: LazyLock<ClientSession> = LazyLock::new(|| {
 
 fn ability_session(id: AbilityId, level: u8) -> ClientSession {
     let mut session = OPENING.clone();
-    let mut view = session.current().expect("view").clone();
-    view.tick += 1;
     let own = session.own_hero().expect("hero").id;
-    let actor = view
-        .units
-        .iter_mut()
-        .find(|unit| unit.id == own)
-        .expect("actor");
-    let mut ability = actor.abilities[0];
-    ability.id = id;
-    ability.level = level;
-    ability.cooldown_left = 0;
-    ability.mana_cost = bota_core::ability_mana_cost(id, level);
-    actor.abilities = vec![ability];
-    actor.mana = actor.max_mana;
-    actor.attack_damage = 0;
-    let mut target = actor.clone();
-    target.id = EntityId {
-        idx: 100_000,
-        generation: 0,
-    };
-    target.team = Team::Dire;
-    target.owner = None;
-    target.abilities.clear();
-    target.items.clear();
-    target.town_portal = None;
-    target.effects.clear();
-    target.queue.clear();
-    view.units.push(target);
-    view.units.sort_by_key(|unit| unit.id);
-    let tick = view.tick;
-    session
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("catalogue ability view");
-    session
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::advance(&mut session, |view| {
+        let actor = view
+            .units
+            .iter_mut()
+            .find(|unit| unit.id == own)
+            .expect("actor");
+        let mut ability = actor.abilities[0];
+        ability.id = id;
+        ability.level = level;
+        ability.cooldown_left = 0;
+        ability.mana_cost = bota_core::ability_mana_cost(id, level);
+        actor.abilities = vec![ability];
+        actor.mana = actor.max_mana;
+        actor.attack_damage = 0;
+        let mut target = actor.clone();
+        target.id = EntityId {
+            idx: 100_000,
+            generation: 0,
+        };
+        target.team = Team::Dire;
+        target.owner = None;
+        target.abilities.clear();
+        target.items.clear();
+        target.town_portal = None;
+        target.effects.clear();
+        target.queue.clear();
+        view.units.push(target);
+        view.units.sort_by_key(|unit| unit.id);
+    });
     session
 }
 
@@ -252,29 +239,16 @@ fn every_damaging_neutral_cast_uses_its_typed_core_values_in_lua() {
 fn item_session(id: bota_proto::ItemId, level: u8) -> ClientSession {
     let mut session = STOCKED.clone();
     let own = session.own_hero().expect("hero").id;
-    let mut view = session.current().expect("view").clone();
-    view.tick += 1;
-    let unit = view
-        .units
-        .iter_mut()
-        .find(|unit| unit.id == own)
-        .expect("actor");
-    let item = unit.items[0].as_mut().expect("fixture item");
-    item.id = id;
-    item.level = level;
-    let tick = view.tick;
-    session
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("item view");
-    session
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::advance(&mut session, |view| {
+        let unit = view
+            .units
+            .iter_mut()
+            .find(|unit| unit.id == own)
+            .expect("actor");
+        let item = unit.items[0].as_mut().expect("fixture item");
+        item.id = id;
+        item.level = level;
+    });
     session
 }
 
@@ -385,22 +359,7 @@ fn changed_view(
     change: impl FnOnce(&mut bota_proto::WorldView, EntityId),
 ) -> ClientSession {
     let own = session.own_hero().expect("actor").id;
-    let mut view = session.current().expect("view").clone();
-    view.tick += 1;
-    change(&mut view, own);
-    let tick = view.tick;
-    session
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("changed observed view");
-    session
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::advance(&mut session, |view| change(view, own));
     session
 }
 

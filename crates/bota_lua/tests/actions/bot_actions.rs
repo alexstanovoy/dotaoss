@@ -873,22 +873,11 @@ fn item_controller_success_survives_recent_event_eviction() {
     let mut view = sessions[0].current().unwrap().clone();
     view.tick += 1;
     view.skipped_ticks.clear();
-    let tick = view.tick;
-    sessions[0]
-        .ingest(bota_proto::ServerMsg::Snapshot { view }, &mut ())
-        .unwrap();
-    sessions[0]
-        .ingest(
-            bota_proto::ServerMsg::Events {
-                tick,
-                events: vec![
-                    EventKind::TreeGrew { at: goal };
-                    bota_client_core::MAX_RECENT_EVENTS + 1
-                ],
-            },
-            &mut (),
-        )
-        .unwrap();
+    support::ingest_tick(
+        &mut sessions[0],
+        view,
+        vec![EventKind::TreeGrew { at: goal }; bota_client_core::MAX_RECENT_EVENTS + 1],
+    );
     assert!(
         !sessions[0]
             .recent_events()

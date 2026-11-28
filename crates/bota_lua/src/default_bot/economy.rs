@@ -148,9 +148,9 @@ fn components(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support as support;
     use luagee::{Error, Keys, Limit, Limits, Lua};
     use std::rc::Rc;
-    use crate::test_support as support;
     #[test]
     fn each_equipment_component_visit_costs_one_fuel_beyond_the_call() {
         let (mut local, mut sessions) =

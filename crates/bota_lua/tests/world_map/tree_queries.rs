@@ -130,16 +130,7 @@ fn an_expired_planted_tree_id_stays_retired_when_its_location_is_replanted() {
     for planted in [true, false, true] {
         view.tick += 1;
         view.planted_trees = if planted { vec![at] } else { Vec::new() };
-        support::fold(
-            session,
-            vec![
-                bota_proto::ServerMsg::Snapshot { view: view.clone() },
-                bota_proto::ServerMsg::Events {
-                    tick: view.tick,
-                    events: Vec::new(),
-                },
-            ],
-        );
+        support::ingest_tick(session, view.clone(), Vec::new());
         let turn = lua.think(session).unwrap();
         assert!(turn.failures.is_empty(), "{:?}", turn.failures);
     }

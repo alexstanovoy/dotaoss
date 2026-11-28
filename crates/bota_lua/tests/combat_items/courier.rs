@@ -183,22 +183,7 @@ fn an_unchanged_unacknowledged_courier_request_retries_exactly_on_its_30_tick_le
     for elapsed in 0..=90 {
         if elapsed > 0 {
             view.tick = session.current().expect("view").tick + 1;
-            let tick = view.tick;
-            session
-                .ingest(
-                    bota_proto::ServerMsg::Snapshot { view: view.clone() },
-                    &mut (),
-                )
-                .expect("snapshot");
-            session
-                .ingest(
-                    bota_proto::ServerMsg::Events {
-                        tick,
-                        events: Vec::new(),
-                    },
-                    &mut (),
-                )
-                .expect("events");
+            support::ingest_tick(&mut session, view.clone(), Vec::new());
         }
         let turn = lua.think(&session).expect("turn");
         assert!(turn.failures.is_empty(), "{:?}", turn.failures);

@@ -215,19 +215,7 @@ fn attack_once_think_gap(evict: bool) {
     let mut view = sessions[0].current().expect("view").clone();
     view.tick += 1;
     view.skipped_ticks = skipped;
-    let tick = view.tick;
-    delayed
-        .ingest(bota_proto::ServerMsg::Snapshot { view }, &mut ())
-        .expect("missed snapshots with retained events");
-    delayed
-        .ingest(
-            bota_proto::ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("completed current tick");
+    support::ingest_tick(&mut delayed, view, Vec::new());
     assert!(delayed.skipped_ticks() > 0);
     assert!(
         delayed
@@ -248,24 +236,16 @@ fn attack_once_think_gap(evict: bool) {
         let mut view = delayed.current().expect("view").clone();
         view.tick += 1;
         view.skipped_ticks.clear();
-        let tick = view.tick;
-        delayed
-            .ingest(bota_proto::ServerMsg::Snapshot { view }, &mut ())
-            .expect("snapshot");
-        delayed
-            .ingest(
-                bota_proto::ServerMsg::Events {
-                    tick,
-                    events: vec![
-                        EventKind::TreeGrew {
-                            at: bota_proto::Vec2::from_ints(9216, 9216)
-                        };
-                        bota_client_core::MAX_RECENT_EVENTS
-                    ],
-                },
-                &mut (),
-            )
-            .expect("unrelated events");
+        support::ingest_tick(
+            &mut delayed,
+            view,
+            vec![
+                EventKind::TreeGrew {
+                    at: bota_proto::Vec2::from_ints(9216, 9216)
+                };
+                bota_client_core::MAX_RECENT_EVENTS
+            ],
+        );
         assert!(
             !delayed
                 .recent_events()

@@ -135,19 +135,7 @@ fn global_unit_lists_include_visible_units_and_drop_remembered_enemies_from_both
         assert_script_ran(&turn, 9319, 9416);
         let mut view = sessions[index].current().expect("view").clone();
         view.tick += 481;
-        let tick = view.tick;
-        sessions[index]
-            .ingest(bota_proto::ServerMsg::Snapshot { view }, &mut ())
-            .expect("expired track view");
-        sessions[index]
-            .ingest(
-                bota_proto::ServerMsg::Events {
-                    tick,
-                    events: Vec::new(),
-                },
-                &mut (),
-            )
-            .expect("events");
+        support::ingest_tick(&mut sessions[index], view, Vec::new());
         assert!(sessions[index].entity(observed_enemy).is_none());
         let turn = lua.think(&sessions[index]).expect("forgotten enemy");
         assert_script_ran(&turn, 9320, 9416);

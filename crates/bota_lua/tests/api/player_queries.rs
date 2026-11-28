@@ -234,7 +234,7 @@ fn native_host_bot_declarations_reach_scripts_and_invalid_slots_are_rejected() {
 
 #[test]
 fn last_seen_info_uses_received_body_memory_after_entity_tracking_expires() {
-    use bota_proto::{ServerMsg, Vec2};
+    use bota_proto::Vec2;
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let enemy = sessions[0].current().expect("view").players[1]
         .unit
@@ -244,24 +244,11 @@ fn last_seen_info_uses_received_body_memory_after_entity_tracking_expires() {
         enemy,
         Vec2::from_ints(9316, 9416),
     );
-    let mut view = sessions[0].current().expect("view").clone();
-    view.tick += 1;
-    view.players[1].seen_at = Some(view.tick);
-    view.units.push(shown);
-    view.units.sort_unstable_by_key(|unit| unit.id);
-    let tick = view.tick;
-    sessions[0]
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("visible observation");
-    sessions[0]
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::advance(&mut sessions[0], |view| {
+        view.players[1].seen_at = Some(view.tick);
+        view.units.push(shown);
+        view.units.sort_unstable_by_key(|unit| unit.id);
+    });
     let mut lua = team(Team::Radiant, SlotId(0));
     lua.add_script(
         SlotId(0),
@@ -285,19 +272,7 @@ fn last_seen_info_uses_received_body_memory_after_entity_tracking_expires() {
     let mut view = sessions[0].current().expect("view").clone();
     view.tick += 481;
     view.units.retain(|unit| unit.id != enemy);
-    let tick = view.tick;
-    sessions[0]
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("later hidden frame");
-    sessions[0]
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::ingest_tick(&mut sessions[0], view, Vec::new());
     assert!(
         sessions[0].entity(enemy).is_none(),
         "the short-lived entity track expired"
@@ -308,7 +283,6 @@ fn last_seen_info_uses_received_body_memory_after_entity_tracking_expires() {
 
 #[test]
 fn player_queries_keep_roster_ranks_with_interleaved_wire_seats_and_distinct_values() {
-    use bota_proto::ServerMsg;
     let heroes = std::array::from_fn::<_, 10, _>(|index| {
         if index % 2 == 0 {
             (Team::Radiant, HeroId::SHADOW_FIEND)
@@ -317,36 +291,23 @@ fn player_queries_keep_roster_ranks_with_interleaved_wire_seats_and_distinct_val
         }
     });
     let (_, mut sessions) = support::local_with_modifiers(&heroes, Vec::new());
-    let mut view = sessions[9].current().expect("view").clone();
-    view.tick += 1;
-    for player in &mut view.players {
-        player.level = player.slot.0 + 2;
-        player.deaths = u16::from(player.slot.0) * 3;
-    }
-    for unit in &mut view.units {
-        if unit.hero.is_some()
-            && let Some(owner) = unit.owner
-        {
-            unit.level = owner.0 + 2;
+    support::advance(&mut sessions[9], |view| {
+        for player in &mut view.players {
+            player.level = player.slot.0 + 2;
+            player.deaths = u16::from(player.slot.0) * 3;
         }
-    }
-    let deceased = view.players[1].unit.expect("a hero");
-    view.players[1].respawn_left = 30;
-    view.units.retain(|unit| unit.id != deceased);
-    view.aggro.retain(|entry| entry.unit != deceased);
-    let tick = view.tick;
-    sessions[9]
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("received roster");
-    sessions[9]
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+        for unit in &mut view.units {
+            if unit.hero.is_some()
+                && let Some(owner) = unit.owner
+            {
+                unit.level = owner.0 + 2;
+            }
+        }
+        let deceased = view.players[1].unit.expect("a hero");
+        view.players[1].respawn_left = 30;
+        view.units.retain(|unit| unit.id != deceased);
+        view.aggro.retain(|entry| entry.unit != deceased);
+    });
     let mut lua = support::seat_team(
         Team::Dire,
         SlotId(9),
@@ -469,47 +430,33 @@ fn selection_queries_and_picks_share_proven_engine_ids_on_both_sides() {
 
 #[test]
 fn last_seen_info_reports_received_candidates_without_identifying_a_hidden_real_hero() {
-    use bota_proto::ServerMsg;
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut view = sessions[0].current().expect("view").clone();
-    view.tick += 1;
-    view.players[1].unit = None;
-    view.players[1].seen_at = Some(view.tick);
-    let next = view
-        .units
-        .iter()
-        .map(|unit| unit.id.idx)
-        .max()
-        .expect("units")
-        + 1;
-    let body = sessions[1].own_hero().expect("hero");
-    for (offset, position) in [
-        (0, Vec2::from_ints(9316, 9416)),
-        (1, Vec2::from_ints(9516, 9616)),
-    ] {
-        view.units.push(enemy_observation(
-            body,
-            EntityId {
-                idx: next + offset,
-                generation: 0,
-            },
-            position,
-        ));
-    }
-    view.units.sort_unstable_by_key(|unit| unit.id);
-    let tick = view.tick;
-    sessions[0]
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("ambiguous visible bodies");
-    sessions[0]
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    let body = sessions[1].own_hero().expect("hero").clone();
+    support::advance(&mut sessions[0], |view| {
+        view.players[1].unit = None;
+        view.players[1].seen_at = Some(view.tick);
+        let next = view
+            .units
+            .iter()
+            .map(|unit| unit.id.idx)
+            .max()
+            .expect("units")
+            + 1;
+        for (offset, position) in [
+            (0, Vec2::from_ints(9316, 9416)),
+            (1, Vec2::from_ints(9516, 9616)),
+        ] {
+            view.units.push(enemy_observation(
+                &body,
+                EntityId {
+                    idx: next + offset,
+                    generation: 0,
+                },
+                position,
+            ));
+        }
+        view.units.sort_unstable_by_key(|unit| unit.id);
+    });
     let mut lua = team(Team::Radiant, SlotId(0));
     lua.add_script(
         SlotId(0),

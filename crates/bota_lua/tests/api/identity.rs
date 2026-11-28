@@ -1,7 +1,7 @@
 use crate::support;
 use bota_client_core::IssuedOrder;
 use bota_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
-use bota_proto::{HeroId, ItemSlot, Kit, Order, ServerMsg, SlotId, Team};
+use bota_proto::{HeroId, ItemSlot, Kit, Order, SlotId, Team};
 
 #[test]
 fn cached_ability_and_item_handles_read_the_owned_kit_after_death_and_track_expiry() {
@@ -68,19 +68,7 @@ fn cached_ability_and_item_handles_read_the_owned_kit_after_death_and_track_expi
         sellable_slots: 0,
         reincarnating: false,
     });
-    let tick = view.tick;
-    sessions[0]
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("snapshot");
-    sessions[0]
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::ingest_tick(&mut sessions[0], view, Vec::new());
     let turn = lua.think(&sessions[0]).expect("dead think");
     assert!(turn.failures.is_empty(), "{:?}", turn.failures);
 }
@@ -170,41 +158,28 @@ fn bot_state_getters_read_the_receiver_instead_of_the_executing_seat() {
 #[test]
 fn respawn_time_converts_six_hundred_protocol_ticks_to_twenty_seconds() {
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut view = sessions[0].current().expect("view").clone();
-    view.tick += 1;
-    let hero = view
-        .units
-        .iter()
-        .find(|unit| unit.owner == Some(SlotId(0)) && unit.hero.is_some())
-        .expect("hero")
-        .clone();
-    view.units.retain(|unit| unit.id != hero.id);
-    let player = view
-        .players
-        .iter_mut()
-        .find(|player| player.slot == SlotId(0))
-        .expect("player");
-    player.respawn_left = 600;
-    player.kit = Some(Kit {
-        abilities: hero.abilities,
-        items: hero.items,
-        town_portal: hero.town_portal,
-        sellable_slots: 0,
-        reincarnating: false,
+    support::advance(&mut sessions[0], |view| {
+        let hero = view
+            .units
+            .iter()
+            .find(|unit| unit.owner == Some(SlotId(0)) && unit.hero.is_some())
+            .expect("hero")
+            .clone();
+        view.units.retain(|unit| unit.id != hero.id);
+        let player = view
+            .players
+            .iter_mut()
+            .find(|player| player.slot == SlotId(0))
+            .expect("player");
+        player.respawn_left = 600;
+        player.kit = Some(Kit {
+            abilities: hero.abilities,
+            items: hero.items,
+            town_portal: hero.town_portal,
+            sellable_slots: 0,
+            reincarnating: false,
+        });
     });
-    let tick = view.tick;
-    sessions[0]
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("dead snapshot");
-    sessions[0]
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
     let mut lua = team(&[0]);
     lua.add_script(SlotId(0),ScriptKind::Takeover,"respawn",b"function Think() assert(not GetBot():IsAlive()) assert(GetBot():GetRespawnTime()==20) end").expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
@@ -239,19 +214,7 @@ fn bot_state_survives_the_dead_heros_unit_track_expiring() {
         sellable_slots: 0,
         reincarnating: false,
     });
-    let tick = view.tick;
-    sessions[0]
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("snapshot");
-    sessions[0]
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::ingest_tick(&mut sessions[0], view, Vec::new());
     assert!(
         !sessions[0]
             .entities()

@@ -1,9 +1,7 @@
 use crate::support;
 
 use bota_lua::{Keys, Limits, LuaTeam, ScriptKind};
-use bota_proto::{
-    AbilityId, CastView, EffectId, EffectView, HeroId, ServerMsg, SlotId, StatusFlags, Team,
-};
+use bota_proto::{AbilityId, CastView, EffectId, EffectView, HeroId, SlotId, StatusFlags, Team};
 
 fn team() -> LuaTeam {
     support::seat_team(
@@ -25,50 +23,37 @@ fn assert_script_ran(turn: &bota_lua::TeamTurn) {
 #[test]
 fn reported_modifiers_supply_names_indices_stacks_remaining_time_and_conditions() {
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut view = sessions[0].current().expect("view").clone();
-    view.tick += 1;
     let own = sessions[0].own_hero().expect("hero").id;
-    let unit = view
-        .units
-        .iter_mut()
-        .find(|unit| unit.id == own)
-        .expect("hero");
-    unit.statuses.bits |= StatusFlags::STUNNED | StatusFlags::INVISIBLE | StatusFlags::CASTING;
-    unit.cast = Some(CastView {
-        ability: Some(AbilityId::RAZE_NEAR),
-        goes_off_in: 3,
-    });
-    unit.effects = vec![
-        EffectView {
-            id: EffectId::STUNNED,
-            ticks_left: Some(75),
-            stacks: None,
-            caster: None,
-            inflictor: None,
-            ticks_total: Some(150),
-        },
-        EffectView {
-            id: EffectId::ILLUSION,
-            ticks_left: None,
-            stacks: Some(7),
-            caster: Some(own),
-            inflictor: None,
-            ticks_total: None,
-        },
-    ];
-    let tick = view.tick;
-    sessions[0]
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("reported effects");
-    sessions[0]
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
+    support::advance(&mut sessions[0], |view| {
+        let unit = view
+            .units
+            .iter_mut()
+            .find(|unit| unit.id == own)
+            .expect("hero");
+        unit.statuses.bits |= StatusFlags::STUNNED | StatusFlags::INVISIBLE | StatusFlags::CASTING;
+        unit.cast = Some(CastView {
+            ability: Some(AbilityId::RAZE_NEAR),
+            goes_off_in: 3,
+        });
+        unit.effects = vec![
+            EffectView {
+                id: EffectId::STUNNED,
+                ticks_left: Some(75),
+                stacks: None,
+                caster: None,
+                inflictor: None,
+                ticks_total: Some(150),
             },
-            &mut (),
-        )
-        .expect("events");
+            EffectView {
+                id: EffectId::ILLUSION,
+                ticks_left: None,
+                stacks: Some(7),
+                caster: Some(own),
+                inflictor: None,
+                ticks_total: None,
+            },
+        ];
+    });
     let mut lua = team();
     lua.add_script(SlotId(0), ScriptKind::Takeover, "modifier_data", br#"
         function Think()

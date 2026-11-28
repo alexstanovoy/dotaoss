@@ -58,21 +58,7 @@ fn verdicts(measured: bool, fuel_per_tick: u64, ticks: usize, source: &[u8]) -> 
     let mut session = sessions.into_iter().next().unwrap();
     (0..ticks)
         .map(|_| {
-            let mut view = session.current().expect("view").clone();
-            view.tick += 1;
-            let tick = view.tick;
-            session
-                .ingest(bota_proto::ServerMsg::Snapshot { view }, &mut ())
-                .expect("snapshot");
-            session
-                .ingest(
-                    bota_proto::ServerMsg::Events {
-                        tick,
-                        events: Vec::new(),
-                    },
-                    &mut (),
-                )
-                .expect("events");
+            support::advance(&mut session, |_| {});
             team.think(&session).unwrap().failures.is_empty()
         })
         .collect()

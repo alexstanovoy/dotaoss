@@ -1,7 +1,7 @@
 use crate::support;
 
 use bota_lua::{Keys, Limits, ScriptKind};
-use bota_proto::{Attribute, Fixed, HeroId, Order, ServerMsg, SlotId, Target, Team, Vec2};
+use bota_proto::{Attribute, Fixed, HeroId, Order, SlotId, Target, Team, Vec2};
 
 fn assert_script_ran(turn: &bota_lua::TeamTurn) {
     support::assert_move_order(turn, 0, 9339, 9672);
@@ -16,42 +16,29 @@ fn unit_statistics_preserve_received_whole_points_fractions_and_time_units() {
         (0, Team::Radiant, 0, "0"),
     ] {
         let slot = SlotId(index as u8);
-        let mut view = sessions[index].current().expect("view").clone();
-        view.tick += 1;
-        let unit = view
-            .units
-            .iter_mut()
-            .find(|unit| unit.owner == Some(slot) && unit.hero.is_some())
-            .expect("hero");
-        unit.mana = 2_000_000;
-        unit.max_mana = i32::MAX;
-        unit.hp_regen = Fixed::from_ratio(5, 4);
-        unit.mana_regen = Fixed::from_ratio(9, 4);
-        unit.armor = Fixed::from_ratio(-5, 2);
-        unit.attack_damage = i32::MAX;
-        unit.attack_range = Fixed::from_ratio(1203, 2);
-        unit.attack_time = 1250;
-        unit.move_speed = Fixed::from_ratio(701, 2);
-        unit.bound = Fixed::from_ratio(145, 4);
-        unit.evasion = Fixed::from_ratio(1, 4);
-        unit.facing = bota_proto::Angle { brads };
-        unit.attributes.strength = Fixed::from_ratio(39, 2);
-        unit.attributes.agility = Fixed::from_ratio(93, 4);
-        unit.attributes.intelligence = Fixed::from_ratio(75, 4);
-        unit.primary = Some(Attribute::Agility);
-        let tick = view.tick;
-        sessions[index]
-            .ingest(ServerMsg::Snapshot { view }, &mut ())
-            .expect("received statistics");
-        sessions[index]
-            .ingest(
-                ServerMsg::Events {
-                    tick,
-                    events: Vec::new(),
-                },
-                &mut (),
-            )
-            .expect("events");
+        support::advance(&mut sessions[index], |view| {
+            let unit = view
+                .units
+                .iter_mut()
+                .find(|unit| unit.owner == Some(slot) && unit.hero.is_some())
+                .expect("hero");
+            unit.mana = 2_000_000;
+            unit.max_mana = i32::MAX;
+            unit.hp_regen = Fixed::from_ratio(5, 4);
+            unit.mana_regen = Fixed::from_ratio(9, 4);
+            unit.armor = Fixed::from_ratio(-5, 2);
+            unit.attack_damage = i32::MAX;
+            unit.attack_range = Fixed::from_ratio(1203, 2);
+            unit.attack_time = 1250;
+            unit.move_speed = Fixed::from_ratio(701, 2);
+            unit.bound = Fixed::from_ratio(145, 4);
+            unit.evasion = Fixed::from_ratio(1, 4);
+            unit.facing = bota_proto::Angle { brads };
+            unit.attributes.strength = Fixed::from_ratio(39, 2);
+            unit.attributes.agility = Fixed::from_ratio(93, 4);
+            unit.attributes.intelligence = Fixed::from_ratio(75, 4);
+            unit.primary = Some(Attribute::Agility);
+        });
         let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.add_script(slot, ScriptKind::Takeover, "received_statistics", r#"
             function Think()
@@ -119,36 +106,24 @@ fn unit_statistics_reject_forged_receivers_and_invalid_attribute_indices() {
 fn owned_statistics_remain_available_after_a_dead_body_track_expires() {
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let own = sessions[0].own_hero().expect("hero").id;
-    let mut view = sessions[0].current().expect("view").clone();
-    view.tick += 1;
-    let body = view
-        .units
-        .iter_mut()
-        .find(|unit| unit.id == own)
-        .expect("hero");
-    body.mana = 73;
-    body.attack_speed = 250;
-    body.max_mana = 1000;
-    let kit = bota_proto::Kit {
-        abilities: body.abilities.clone(),
-        items: body.items.clone(),
-        town_portal: body.town_portal,
-        sellable_slots: 0,
-        reincarnating: false,
-    };
-    let tick = view.tick;
-    sessions[0]
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("received live body");
-    sessions[0]
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    let mut kit = None;
+    support::advance(&mut sessions[0], |view| {
+        let body = view
+            .units
+            .iter_mut()
+            .find(|unit| unit.id == own)
+            .expect("hero");
+        body.mana = 73;
+        body.attack_speed = 250;
+        body.max_mana = 1000;
+        kit = Some(bota_proto::Kit {
+            abilities: body.abilities.clone(),
+            items: body.items.clone(),
+            town_portal: body.town_portal,
+            sellable_slots: 0,
+            reincarnating: false,
+        });
+    });
     let mut lua = support::seat_team(
         Team::Radiant,
         SlotId(0),
@@ -187,22 +162,10 @@ fn owned_statistics_remain_available_after_a_dead_body_track_expires() {
     view.tick += 481;
     view.players[0].deaths = 1;
     view.players[0].respawn_left = 600;
-    view.players[0].kit = Some(kit);
+    view.players[0].kit = kit;
     view.units.retain(|unit| unit.id != own);
     view.aggro.clear();
-    let tick = view.tick;
-    sessions[0]
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("received dead body state");
-    sessions[0]
-        .ingest(
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::ingest_tick(&mut sessions[0], view, Vec::new());
     assert!(sessions[0].entity(own).is_none());
     let turn = lua.think(&sessions[0]).expect("dead frame");
     assert!(turn.failures.is_empty(), "{:?}", turn.failures);
@@ -284,19 +247,7 @@ fn enemy_statistics_are_last_observed_only_until_the_received_track_expires() {
             if phase == 3 {
                 let mut view = sessions[index].current().expect("view").clone();
                 view.tick += 481;
-                let tick = view.tick;
-                sessions[index]
-                    .ingest(ServerMsg::Snapshot { view }, &mut ())
-                    .expect("expired view");
-                sessions[index]
-                    .ingest(
-                        ServerMsg::Events {
-                            tick,
-                            events: Vec::new(),
-                        },
-                        &mut (),
-                    )
-                    .expect("events");
+                support::ingest_tick(&mut sessions[index], view, Vec::new());
                 assert!(sessions[index].entity(enemies[index]).is_none());
                 assert!(
                     sessions[index].known(enemies[index]).is_some(),

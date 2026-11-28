@@ -389,27 +389,14 @@ fn legacy_immediate_action_names_issue_the_same_purchase_and_learning_orders() {
 #[test]
 fn owned_talents_resolve_by_core_names_and_learning_uses_a_talent_order() {
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut view = sessions[0].current().expect("view").clone();
-    view.tick += 1;
-    let talent = view
-        .talents
-        .iter_mut()
-        .find(|talent| talent.slot == SlotId(0))
-        .expect("talent view");
-    talent.may_learn = Some(bota_proto::Talents::default().with(bota_proto::TalentSlot(0)));
-    let tick = view.tick;
-    sessions[0]
-        .ingest(bota_proto::ServerMsg::Snapshot { view }, &mut ())
-        .expect("snapshot");
-    sessions[0]
-        .ingest(
-            bota_proto::ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::advance(&mut sessions[0], |view| {
+        let talent = view
+            .talents
+            .iter_mut()
+            .find(|talent| talent.slot == SlotId(0))
+            .expect("talent view");
+        talent.may_learn = Some(bota_proto::Talents::default().with(bota_proto::TalentSlot(0)));
+    });
     let mut source = String::from("function Think() local b=GetBot()\n");
     for (index, talent) in bota_core::SHADOW_FIEND_TALENTS.iter().enumerate() {
         source.push_str(&format!("do local a=b:GetAbilityByName('{}') assert(a~=nil,'talent lookup') assert(a:GetName()=='{}' and a:GetLevel()==0) assert(not a:IsFullyCastable()) assert(a:CanAbilityBeUpgraded()=={}) end\n", talent.key(), talent.key(), index == 0));

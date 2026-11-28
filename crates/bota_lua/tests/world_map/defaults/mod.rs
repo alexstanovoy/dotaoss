@@ -29,19 +29,7 @@ fn body(order: &IssuedOrder) -> bool {
 
 fn observation(session: &mut bota_client_core::ClientSession, mut view: bota_proto::WorldView) {
     view.tick = session.current().expect("previous view").tick + 1;
-    let tick = view.tick;
-    session
-        .ingest(bota_proto::ServerMsg::Snapshot { view }, &mut ())
-        .expect("observation");
-    session
-        .ingest(
-            bota_proto::ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-            &mut (),
-        )
-        .expect("events");
+    support::ingest_tick(session, view, Vec::new());
 }
 
 #[test]

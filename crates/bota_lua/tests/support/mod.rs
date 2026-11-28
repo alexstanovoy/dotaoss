@@ -599,6 +599,31 @@ pub fn advance_sessions(local: &mut LocalMatch, sessions: &mut [ClientSession], 
     }
 }
 
+/// Completes the next tick of `session` with its current view, one tick later and edited by `change`, and no events.
+#[allow(dead_code, reason = "shared observed-view edit")]
+pub fn advance(session: &mut ClientSession, change: impl FnOnce(&mut bota_proto::WorldView)) {
+    let mut view = session.current().expect("current view").clone();
+    view.tick += 1;
+    change(&mut view);
+    ingest_tick(session, view, Vec::new());
+}
+
+/// Completes one tick of `session` the way the server sends it: the snapshot, then that tick's events.
+#[allow(dead_code, reason = "shared observed-tick ingestion")]
+pub fn ingest_tick(
+    session: &mut ClientSession,
+    view: bota_proto::WorldView,
+    events: Vec<bota_proto::EventKind>,
+) {
+    let tick = view.tick;
+    session
+        .ingest(ServerMsg::Snapshot { view }, &mut ())
+        .expect("snapshot");
+    session
+        .ingest(ServerMsg::Events { tick, events }, &mut ())
+        .expect("events");
+}
+
 #[allow(dead_code, reason = "shared takeover script move assertion")]
 pub fn assert_move_order(turn: &bota_lua::TeamTurn, bot: usize, x: i32, y: i32) {
     assert!(turn.failures.is_empty(), "{:?}", turn.failures);
