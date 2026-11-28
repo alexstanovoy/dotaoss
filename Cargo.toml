@@ -56,11 +56,17 @@ bota_dev_features = { path = "crates/bota_dev_features" }
 [workspace.lints.clippy]
 float_arithmetic = "deny"
 
+[profile.dev.build-override]
+opt-level = 3
+
 # One codegen unit: the server's hot loops call small functions across the
 # modules of one crate and across the rule crates, and a single unit lets the
 # optimizer see them together (the tick loop runs ~6% faster than with 16).
 [profile.release]
 codegen-units = 1
+
+[profile.release.build-override]
+opt-level = 3
 
 # What the tests are built with: release's optimisation (a debug build is too slow to test with) and the checks a debug build
 # has, overflow checks and debug assertions, in the crates of this repository. The dependencies stay as release builds them, so
@@ -75,3 +81,22 @@ codegen-units = 16
 debug-assertions = false
 overflow-checks = false
 codegen-units = 1
+
+[profile.test-release.build-override]
+opt-level = 3
+
+# Fast local inner-loop test profile: incremental compilation and finer codegen units
+# while keeping test-release untouched for sccache and CI gates.
+[profile.test-fast]
+inherits = "test-release"
+incremental = true
+codegen-units = 64
+
+[profile.test-fast.package."*"]
+debug-assertions = false
+overflow-checks = false
+codegen-units = 1
+incremental = false
+
+[profile.test-fast.build-override]
+opt-level = 3

@@ -132,3 +132,44 @@ fn prepared_shop_access_is_reused_and_respects_reassigned_public_inputs() {
     ctx.view = &view;
     assert_eq!(ctx.check(None, order, false), Verdict::Legal);
 }
+
+#[test]
+fn prepared_buy_prefix_matches_uncached_across_full_catalogue_and_stock() {
+    let map = bota_core::map_of(MapId(0));
+    let mut view = shop_view(map);
+    view.stock = vec![
+        StockView {
+            team: Team::Dire,
+            item: ItemId::OBSERVER_WARD,
+            left: 0,
+            max: 4,
+            restock_left: 100,
+        },
+        StockView {
+            team: Team::Radiant,
+            item: ItemId::OBSERVER_WARD,
+            left: 2,
+            max: 4,
+            restock_left: 0,
+        },
+        StockView {
+            team: Team::Radiant,
+            item: ItemId::SMOKE_OF_DECEIT,
+            left: 0,
+            max: 3,
+            restock_left: 300,
+        },
+    ];
+    for gold in [0, 75, 500, 10_000] {
+        view.players[0].gold = Some(gold);
+        let prepared = OrderContext::new(&view, &view.players[0], map, Catalogue::FULL, false);
+        for item in Catalogue::FULL.sold_items() {
+            let fresh = OrderContext::new(&view, &view.players[0], map, Catalogue::FULL, false);
+            assert_eq!(
+                prepared.check_prepared(None, Order::Buy { item }, false),
+                fresh.check(None, Order::Buy { item }, false),
+                "gold={gold} item={item:?}"
+            );
+        }
+    }
+}

@@ -18,6 +18,8 @@ const CAP: i32 = rules::CLEARANCE_CAP;
 const BUCKETS: usize = rules::BUCKETS;
 /// Half the diagonal of a node, rounded up, in world units.
 const HALF_DIAGONAL: i32 = 23;
+/// Radius ceiling (in whole world units) for the bucket-indexed small circle class (trees).
+const SMALL_CIRCLE_MAX: i32 = rules::TREE_RADIUS;
 
 /// The static obstacles of a map and the room a body has anywhere on it.
 ///
@@ -36,12 +38,20 @@ pub struct Clearance {
     room: Vec<u8>,
     /// Every circle, centre and radius, in sorted order.
     circles: Vec<(Vec2, Fixed)>,
-    /// Where each bucket's circles begin in `bucket_items`, one more entry
+    /// Where each bucket's small circles begin in `bucket_items`, one more entry
     /// than there are buckets.
     bucket_start: Vec<u32>,
-    /// Indexes into `circles`, grouped by the bucket their centre falls in.
+    /// Indexes into `circles` for small circles (`radius <= SMALL_CIRCLE_MAX`),
+    /// grouped by the bucket their centre falls in.
     bucket_items: Vec<u32>,
-    /// The widest circle's radius, in whole world units.
+    /// Large circles (`radius > SMALL_CIRCLE_MAX`, structures) stored flat alongside
+    /// their index in `circles`.
+    large_circles: Vec<(Vec2, Fixed, u32)>,
+    /// Widest small-class circle radius, in whole world units (rounded up).
+    widest_small: i32,
+    /// Widest large-class circle radius, in whole world units (rounded up).
+    widest_large: i32,
+    /// The widest circle's radius across both classes, in whole world units.
     widest: i32,
 }
 
@@ -71,6 +81,9 @@ impl Clearance {
             circles: Vec::new(),
             bucket_start: vec![0; BUCKETS * BUCKETS + 1],
             bucket_items: Vec::new(),
+            large_circles: Vec::new(),
+            widest_small: 0,
+            widest_large: 0,
             widest: 0,
         }
     }
@@ -142,30 +155,43 @@ impl Clearance {
         }
     }
 
-    /// Lays the circle buckets out afresh.
+    /// Lays the size-class circle indexes out afresh: small circles (`<= SMALL_CIRCLE_MAX`,
+    /// trees) in the bucket grid and large circles (structures) in a flat vector.
     fn index_circles(&mut self) {
-        self.widest = self
-            .circles
-            .iter()
-            .map(|(_, radius)| radius.to_int())
-            .max()
-            .unwrap_or(0);
+        let small_limit = Fixed::from_int(SMALL_CIRCLE_MAX).raw;
+        let mut widest_small = 0;
+        let mut widest_large = 0;
         let mut counts = vec![0u32; BUCKETS * BUCKETS + 1];
-        for (at, _) in &self.circles {
-            counts[bucket_of(*at) + 1] += 1;
+        let mut large = Vec::new();
+        let mut small_count = 0usize;
+        for (index, &(at, radius)) in self.circles.iter().enumerate() {
+            if radius.raw <= small_limit {
+                widest_small = widest_small.max(whole_units(radius));
+                counts[bucket_of(at) + 1] += 1;
+                small_count += 1;
+            } else {
+                widest_large = widest_large.max(whole_units(radius));
+                large.push((at, radius, index as u32));
+            }
         }
         for b in 1..counts.len() {
             counts[b] += counts[b - 1];
         }
         let mut fill = counts.clone();
-        let mut items = vec![0u32; self.circles.len()];
-        for (index, (at, _)) in self.circles.iter().enumerate() {
-            let b = bucket_of(*at);
-            items[fill[b] as usize] = index as u32;
-            fill[b] += 1;
+        let mut items = vec![0u32; small_count];
+        for (index, &(at, radius)) in self.circles.iter().enumerate() {
+            if radius.raw <= small_limit {
+                let b = bucket_of(at);
+                items[fill[b] as usize] = index as u32;
+                fill[b] += 1;
+            }
         }
+        self.widest_small = widest_small;
+        self.widest_large = widest_large;
+        self.widest = widest_small.max(widest_large);
         self.bucket_start = counts;
         self.bucket_items = items;
+        self.large_circles = large;
     }
 
     /// Works the room out again from scratch for every node of a window.
@@ -195,7 +221,7 @@ impl Clearance {
     /// point of it, in x and in y alike: in a row of buckets, only the part of
     /// the segment whose y comes within the pad of the row can bring one
     /// near, and only within the pad of that part's x.
-    fn any_circle_near(
+    fn any_small_circle_near(
         &self,
         from: Vec2,
         to: Vec2,
@@ -203,13 +229,15 @@ impl Clearance {
         pad: Fixed,
         mut holds: impl FnMut(Vec2, Fixed) -> bool,
     ) -> bool {
+        if self.bucket_items.is_empty() {
+            return false;
+        }
         let (bx0, by0) = bucket_coords(lo);
         let (bx1, by1) = bucket_coords(hi);
         let size = i64::from(rules::BUCKET_SIZE) << Fixed::FRAC_BITS;
         let last = BUCKETS as i64 - 1;
         let column = |x: i64| x.div_euclid(size).clamp(0, last) as usize;
-        // A whole unit more: the widest radius is kept in whole units,
-        // rounded down.
+        // A whole unit more: the widest radius is kept in whole units.
         let pad = i64::from(pad.raw) + (1 << Fixed::FRAC_BITS);
         let (fx, fy) = (i64::from(from.x.raw), i64::from(from.y.raw));
         let (dx, dy) = (i64::from(to.x.raw) - fx, i64::from(to.y.raw) - fy);
@@ -233,9 +261,14 @@ impl Clearance {
             let (xa, xb) = if dy == 0 {
                 (fx, fx + dx)
             } else {
-                // Rounded either way by a raw unit at most.
-                let x_at =
-                    |y: i64| fx + (i128::from(dx) * i128::from(y - fy) / i128::from(dy)) as i64;
+                // On-map endpoints satisfy |dx|, |dy| < 2^30.17 and |y - fy| <= |dy|,
+                // so |dx * (y - fy)| < 2^60.4 < i64::MAX.
+                let x_at = |y: i64| {
+                    debug_assert!(dx.unsigned_abs() < (1_u64 << 31));
+                    debug_assert!(dy.unsigned_abs() < (1_u64 << 31));
+                    debug_assert!((y - fy).unsigned_abs() <= dy.unsigned_abs());
+                    fx + dx * (y - fy) / dy
+                };
                 (x_at(ya), x_at(yb))
             };
             let cx0 = column(xa.min(xb) - pad - 1).max(bx0);
@@ -256,8 +289,16 @@ impl Clearance {
     }
 
     /// Calls back with every circle whose centre lies in a box, by index
-    /// into [`Clearance::circles`], bucket by bucket.
+    /// into [`Clearance::circles`], across both size classes.
     fn each_circle_in(&self, lo: Vec2, hi: Vec2, mut each: impl FnMut(usize)) {
+        for &(at, _, index) in &self.large_circles {
+            if at.x >= lo.x && at.x <= hi.x && at.y >= lo.y && at.y <= hi.y {
+                each(index as usize);
+            }
+        }
+        if self.bucket_items.is_empty() {
+            return;
+        }
         let (bx0, by0) = bucket_coords(lo);
         let (bx1, by1) = bucket_coords(hi);
         for by in by0..=by1 {
@@ -364,7 +405,14 @@ impl Clearance {
         if each_node_along(from, to, nodes, |node| self.room_at(node) > filter) {
             return true;
         }
-        let pad = radius + rules::units(self.widest);
+        if self
+            .large_circles
+            .iter()
+            .any(|&(at, theirs, _)| circle_stops(at, theirs, from, to, radius, escape))
+        {
+            return false;
+        }
+        let pad = radius + rules::units(self.widest_small);
         let lo = Vec2 {
             x: from.x.min(to.x) - pad,
             y: from.y.min(to.y) - pad,
@@ -373,7 +421,7 @@ impl Clearance {
             x: from.x.max(to.x) + pad,
             y: from.y.max(to.y) + pad,
         };
-        let blocked = self.any_circle_near(from, to, (lo, hi), pad, |at, theirs| {
+        let blocked = self.any_small_circle_near(from, to, (lo, hi), pad, |at, theirs| {
             circle_stops(at, theirs, from, to, radius, escape)
         });
         if blocked {
@@ -899,5 +947,58 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn size_class_clearance_matches_brute_force_across_all_maps() {
+        let mut seed = 0x517c_c1b7_2722_0a95_u64;
+        let mut draw = |limit: i32| -> i32 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % limit as u64) as i32
+        };
+        let radii = [0, 8, 16, 24, 27, 48, 64];
+        for map in &bota_core::MAPS {
+            let field = Clearance::of_map(map);
+            assert!(!field.large_circles.is_empty());
+            for _ in 0..400 {
+                let from = Vec2::from_ints(draw(rules::MAP_SIZE), draw(rules::MAP_SIZE));
+                let to = Vec2::from_ints(draw(rules::MAP_SIZE), draw(rules::MAP_SIZE));
+                let radius = rules::units(radii[draw(radii.len() as i32) as usize]);
+                for escape in [false, true] {
+                    let expected = brute_force_segment_clear(&field, from, to, radius, escape);
+                    assert_eq!(
+                        field.segment_clear(from, to, radius, escape),
+                        expected,
+                        "map {} from={from:?} to={to:?} radius={radius:?} escape={escape}",
+                        map.id.0
+                    );
+                }
+            }
+        }
+    }
+
+    fn brute_force_segment_clear(
+        field: &Clearance,
+        from: Vec2,
+        to: Vec2,
+        radius: Fixed,
+        escape: bool,
+    ) -> bool {
+        let (Some(start), Some(end)) = (Clearance::node_of(from), Clearance::node_of(to)) else {
+            return false;
+        };
+        if field
+            .circles()
+            .iter()
+            .any(|&(at, theirs)| circle_stops(at, theirs, from, to, radius, escape))
+        {
+            return false;
+        }
+        let reach = whole_units(radius) + HALF_DIAGONAL;
+        each_node_along(from, to, (start, end), |node| {
+            field.terrain_clear_about(node, reach, from, to, radius, escape)
+        })
     }
 }

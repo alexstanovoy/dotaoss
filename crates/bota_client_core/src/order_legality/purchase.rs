@@ -3,7 +3,67 @@ use bota_core::{
     Berth, HeldItem, PurchaseContext, bounded_purchase_parts, item_def, place_shop_purchase_into,
     purchase_pool_iter, purchase_stock_available,
 };
-use bota_proto::{ItemId, ItemView, RejectReason};
+use bota_proto::{Attribute, ItemId, ItemView, PlayerView, RejectReason, WorldView};
+
+pub(super) struct PreparedBuy {
+    stacks_valid: bool,
+    held: [ItemId; crate::OWN_ITEM_SLOTS],
+    held_len: usize,
+    primary: Option<Attribute>,
+    /// Sorted by `ItemId` for this player's team: `(item, left)`.
+    stock: Vec<(ItemId, u8)>,
+}
+
+impl PreparedBuy {
+    fn build(
+        view: &WorldView,
+        player: &PlayerView,
+        context: &PurchaseContext<'_, ItemView>,
+    ) -> Self {
+        let mut stacks_valid = !stacks(context).any(|item| !purchase_facts_valid(item));
+        let mut held = [ItemId(0); crate::OWN_ITEM_SLOTS];
+        let mut held_len = 0;
+        if stacks_valid {
+            for item in purchase_pool_iter(player.slot, stacks(context)) {
+                let Some(place) = held.get_mut(held_len) else {
+                    stacks_valid = false;
+                    break;
+                };
+                *place = item;
+                held_len += 1;
+            }
+        }
+        let primary = bota_core::hero_def(player.hero).and_then(|hero| hero.unit.primary);
+        let mut indexed: Vec<(ItemId, usize, u8)> = view
+            .stock
+            .iter()
+            .take(bota_proto::limits::MAX_VIEW_STOCK)
+            .enumerate()
+            .filter(|(_, stock)| stock.team == player.team)
+            .map(|(idx, stock)| (stock.item, idx, stock.left))
+            .collect();
+        indexed.sort_unstable_by_key(|&(item, idx, _)| (item, idx));
+        indexed.dedup_by_key(|entry| entry.0);
+        let stock = indexed
+            .into_iter()
+            .map(|(item, _, left)| (item, left))
+            .collect();
+        Self {
+            stacks_valid,
+            held,
+            held_len,
+            primary,
+            stock,
+        }
+    }
+
+    fn stock_left(&self, id: ItemId) -> Option<u8> {
+        self.stock
+            .binary_search_by_key(&id, |&(item, _)| item)
+            .ok()
+            .map(|idx| self.stock[idx].1)
+    }
+}
 
 impl OrderContext<'_> {
     pub(super) fn buy(&self, item: ItemId) -> Verdict {
@@ -28,33 +88,37 @@ impl OrderContext<'_> {
                 self.map.universal_shop,
             )
         };
-        let rebound;
-        let context = if self.prepared_snapshot() && std::ptr::eq(self.map, self.prepared_for.2) {
-            self.purchase.get_or_init(build_context)
-        } else {
-            rebound = build_context();
-            &rebound
-        };
-        self.buy_with_context(item, context)
+        let rebound_ctx;
+        let rebound_buy;
+        let (context, prepared) =
+            if self.prepared_snapshot() && std::ptr::eq(self.map, self.prepared_for.2) {
+                let ctx = self.purchase.get_or_init(build_context);
+                let prep = self
+                    .prepared_buy
+                    .get_or_init(|| PreparedBuy::build(self.view, self.player, ctx));
+                (ctx, prep)
+            } else {
+                rebound_ctx = build_context();
+                rebound_buy = PreparedBuy::build(self.view, self.player, &rebound_ctx);
+                (&rebound_ctx, &rebound_buy)
+            };
+        self.buy_with_prepared(item, context, prepared)
     }
 
-    fn buy_with_context(&self, item: ItemId, context: &PurchaseContext<'_, ItemView>) -> Verdict {
-        if stacks(context).any(|item| !purchase_facts_valid(item)) {
+    fn buy_with_prepared(
+        &self,
+        item: ItemId,
+        context: &PurchaseContext<'_, ItemView>,
+        prepared: &PreparedBuy,
+    ) -> Verdict {
+        if !prepared.stacks_valid {
             return Verdict::Unknown(UnknownReason::MalformedView);
         }
-        let mut held = [ItemId(0); crate::OWN_ITEM_SLOTS];
-        let mut length = 0;
-        for item in purchase_pool_iter(self.player.slot, stacks(context)) {
-            let Some(place) = held.get_mut(length) else {
-                return Verdict::Unknown(UnknownReason::MalformedView);
-            };
-            *place = item;
-            length += 1;
-        }
-        let primary = bota_core::hero_def(self.player.hero).and_then(|hero| hero.unit.primary);
-        let Some(plan) =
-            bounded_purchase_parts::<{ crate::OWN_ITEM_SLOTS }>(item, &held[..length], primary)
-        else {
+        let Some(plan) = bounded_purchase_parts::<{ crate::OWN_ITEM_SLOTS }>(
+            item,
+            &prepared.held[..prepared.held_len],
+            prepared.primary,
+        ) else {
             return Verdict::Unknown(UnknownReason::MalformedView);
         };
         let parts = plan.wanted();
@@ -73,27 +137,21 @@ impl OrderContext<'_> {
         {
             return Verdict::Illegal(reason);
         }
-        self.purchase_stock(parts)
+        purchase_stock_with_prepared(parts, prepared)
     }
+}
 
-    fn purchase_stock(&self, parts: &[ItemId]) -> Verdict {
-        let shelf = |id| {
-            self.view
-                .stock
-                .iter()
-                .take(bota_proto::limits::MAX_VIEW_STOCK)
-                .find(|stock| stock.team == self.player.team && stock.item == id)
-        };
-        if parts.iter().any(|part| {
-            item_def(*part).is_some_and(|def| def.stock.is_some()) && shelf(*part).is_none()
-        }) {
-            return Verdict::Unknown(UnknownReason::HiddenState);
-        }
-        Verdict::from_check(
-            purchase_stock_available(parts, |id| shelf(id).map(|stock| stock.left)),
-            RejectReason::OutOfStock,
-        )
+fn purchase_stock_with_prepared(parts: &[ItemId], prepared: &PreparedBuy) -> Verdict {
+    if parts.iter().any(|part| {
+        item_def(*part).is_some_and(|def| def.stock.is_some())
+            && prepared.stock_left(*part).is_none()
+    }) {
+        return Verdict::Unknown(UnknownReason::HiddenState);
     }
+    Verdict::from_check(
+        purchase_stock_available(parts, |id| prepared.stock_left(id)),
+        RejectReason::OutOfStock,
+    )
 }
 
 fn stacks<'a>(context: &'a PurchaseContext<'_, ItemView>) -> impl Iterator<Item = &'a ItemView> {

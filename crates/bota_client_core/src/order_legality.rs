@@ -240,7 +240,9 @@ pub struct OrderContext<'a> {
     pub cheats: bool,
     prepared_for: (&'a WorldView, &'a PlayerView, &'a MapDef),
     bounded: bool,
+    body: Option<&'a UnitView>,
     purchase: OnceLock<PurchaseContext<'a, ItemView>>,
+    prepared_buy: OnceLock<purchase::PreparedBuy>,
 }
 
 impl<'a> OrderContext<'a> {
@@ -253,6 +255,11 @@ impl<'a> OrderContext<'a> {
         cheats: bool,
     ) -> Self {
         let bounded = check_bounded(view, player);
+        let body = if bounded {
+            player.unit.and_then(|id| view.unit(id))
+        } else {
+            None
+        };
         Self {
             view,
             player,
@@ -261,7 +268,9 @@ impl<'a> OrderContext<'a> {
             cheats,
             prepared_for: (view, player, map),
             bounded,
+            body,
             purchase: OnceLock::new(),
+            prepared_buy: OnceLock::new(),
         }
     }
 }
@@ -286,6 +295,14 @@ impl OrderContext<'_> {
         self.check_bounded(unit, order, queue)
     }
 
+    fn resolve_body(&self, unit: Option<EntityId>) -> Option<&UnitView> {
+        if unit.is_none_or(|named| self.player.unit == Some(named)) && self.prepared_snapshot() {
+            self.body
+        } else {
+            unit.or(self.player.unit).and_then(|id| self.unit(id))
+        }
+    }
+
     pub(super) fn check_bounded(
         &self,
         unit: Option<EntityId>,
@@ -308,8 +325,7 @@ impl OrderContext<'_> {
         if matches!(order, Order::Scan { .. } | Order::CraftNeutral { .. }) {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
-        let id = unit.or(self.player.unit);
-        let body = id.and_then(|id| self.unit(id));
+        let body = self.resolve_body(unit);
         if self.player.respawn_left > 0 && unit.is_none_or(|named| self.player.unit == Some(named))
         {
             return self.dead(order);
@@ -790,8 +806,7 @@ impl OrderContext<'_> {
         {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
-        let id = unit.or(self.player.unit);
-        let body = id.and_then(|id| self.unit(id));
+        let body = self.resolve_body(unit);
         if self.player.respawn_left > 0 && unit.is_none_or(|named| self.player.unit == Some(named))
         {
             return Verdict::Illegal(RejectReason::HeroDead);

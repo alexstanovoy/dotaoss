@@ -42,28 +42,86 @@ pub fn plan_radius(collision: Fixed) -> Fixed {
     collision + rules::units(rules::STEER_MARGIN)
 }
 
-/// What a search knows of one node.
+const FIT_OK: u32 = 1;
+const FIT_KNOWN: u32 = 2;
+const VISITED: u32 = 4;
+const EPOCH_STEP: u32 = 8;
+const EPOCH_MASK: u32 = !7;
+const DIR_MASK: u32 = 0xF;
+const DIR_SEED: u32 = 8;
+
+/// What a search knows of one node, packed into 8 bytes (2.54 MiB per world).
 #[derive(Clone, Copy)]
 struct Node {
-    /// The cost got to it at, when stamped with the running search.
-    g: u32,
-    /// The node it was got to from, when stamped with the running search.
-    /// `u32::MAX` for the start.
-    parent: u32,
-    /// The search that last wrote it.
-    stamp: u32,
-    /// The search stamp with the fit result in its low bit.
-    fit: u32,
+    /// Top 29 bits hold the search epoch (stepped by 8); low 3 bits hold
+    /// `VISITED | FIT_KNOWN | FIT_OK`.
+    state: u32,
+    /// Top 28 bits hold `g`; low 4 bits hold the parent step index in
+    /// [`NEIGHBOURS`] (`0..8`) or [`DIR_SEED`] (`8`) for a start seed.
+    g_dir: u32,
 }
 
+const _: () = assert!(std::mem::size_of::<Node>() == 8);
+
 impl Node {
-    /// A node no search has written.
-    const UNSEEN: Node = Node {
-        g: 0,
-        parent: u32::MAX,
-        stamp: 0,
-        fit: 0,
-    };
+    /// A node no search has written. All-zero so fresh allocations stay zero-paged.
+    const UNSEEN: Node = Node { state: 0, g_dir: 0 };
+
+    #[inline]
+    const fn is_visited(self, epoch: u32) -> bool {
+        (self.state & (EPOCH_MASK | VISITED)) == (epoch | VISITED)
+    }
+
+    #[inline]
+    const fn g(self) -> u32 {
+        self.g_dir >> 4
+    }
+
+    #[inline]
+    const fn dir(self) -> u32 {
+        self.g_dir & DIR_MASK
+    }
+
+    #[inline]
+    fn set_visit(&mut self, epoch: u32, g: u32, dir: u32) {
+        debug_assert!(g < (1 << 28));
+        debug_assert!(dir <= DIR_SEED);
+        self.state = if (self.state & EPOCH_MASK) == epoch {
+            self.state | VISITED
+        } else {
+            epoch | VISITED
+        };
+        self.g_dir = (g << 4) | dir;
+    }
+
+    #[inline]
+    const fn fit_cached(self, epoch: u32) -> Option<bool> {
+        if (self.state & (EPOCH_MASK | FIT_KNOWN)) == (epoch | FIT_KNOWN) {
+            Some(self.state & FIT_OK != 0)
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    fn set_fit(&mut self, epoch: u32, ok: bool) {
+        let base = if (self.state & EPOCH_MASK) == epoch {
+            self.state & !FIT_OK
+        } else {
+            epoch
+        };
+        self.state = base | FIT_KNOWN | u32::from(ok);
+    }
+}
+
+fn parent_of(index: usize, dir: u32) -> Option<usize> {
+    if dir == DIR_SEED {
+        return None;
+    }
+    let (dx, dy) = NEIGHBOURS[dir as usize];
+    let x = (index % NODES) as i32 - dx;
+    let y = (index / NODES) as i32 - dy;
+    Some(y as usize * NODES + x as usize)
 }
 
 /// The scratch an A* search over the lattice works in, kept between
@@ -229,10 +287,10 @@ impl Planner {
         room: Fixed,
         budget: u32,
     ) -> (usize, bool) {
-        self.epoch = self.epoch.wrapping_add(2);
+        self.epoch = self.epoch.wrapping_add(EPOCH_STEP);
         if self.epoch == 0 {
             self.nodes.fill(Node::UNSEEN);
-            self.epoch = 2;
+            self.epoch = EPOCH_STEP;
         }
         let epoch = self.epoch;
         self.open.clear();
@@ -241,12 +299,10 @@ impl Planner {
             let i = idx(seed);
             let leg = isqrt64(from.distance_squared(Clearance::node_center(seed)));
             let g = (leg * i64::from(STRAIGHT) / i64::from(rules::units(NODE_SIZE).raw)) as u32;
-            if self.nodes[i].stamp == epoch && self.nodes[i].g <= g {
+            if self.nodes[i].is_visited(epoch) && self.nodes[i].g() <= g {
                 continue;
             }
-            self.nodes[i].g = g;
-            self.nodes[i].parent = u32::MAX;
-            self.nodes[i].stamp = epoch;
+            self.nodes[i].set_visit(epoch, g, DIR_SEED);
             self.open.push(g + heuristic(seed, goal), i);
             nearest = nearest.min((heuristic(seed, goal), i));
         }
@@ -260,7 +316,7 @@ impl Planner {
         }
         while let Some((f, at)) = self.open.pop() {
             let node = (at % NODES, at / NODES);
-            let g = self.nodes[at].g;
+            let g = self.nodes[at].g();
             if f > g + heuristic(node, goal) {
                 continue; // an entry left behind by a better way to the node
             }
@@ -275,7 +331,7 @@ impl Planner {
             }
             self.expand(ob, node, goal, room, padded);
         }
-        if self.nodes[idx(goal)].stamp == epoch && expanded < budget {
+        if self.nodes[idx(goal)].is_visited(epoch) && expanded < budget {
             (idx(goal), false)
         } else {
             (nearest.1, shut)
@@ -293,7 +349,7 @@ impl Planner {
         padded: &[PaddedCircle],
     ) {
         let at = idx(node);
-        let (g, epoch) = (self.nodes[at].g, self.epoch);
+        let (g, epoch) = (self.nodes[at].g(), self.epoch);
         for (i, (dx, dy)) in NEIGHBOURS.iter().enumerate() {
             let Some(next) = offset_node(node, *dx, *dy) else {
                 continue;
@@ -301,7 +357,7 @@ impl Planner {
             let diagonal = i >= 4;
             let cost = g + if diagonal { DIAGONAL } else { STRAIGHT };
             let ni = idx(next);
-            if self.nodes[ni].stamp == epoch && self.nodes[ni].g <= cost {
+            if self.nodes[ni].is_visited(epoch) && self.nodes[ni].g() <= cost {
                 continue;
             }
             if !self.fits_for_search(ob, next, room, padded)
@@ -311,12 +367,7 @@ impl Planner {
             {
                 continue;
             }
-            self.nodes[ni] = Node {
-                stamp: epoch,
-                g: cost,
-                parent: at as u32,
-                ..self.nodes[ni]
-            };
+            self.nodes[ni].set_visit(epoch, cost, i as u32);
             self.open.push(cost + heuristic(next, goal), ni);
         }
     }
@@ -329,11 +380,13 @@ impl Planner {
         room: Fixed,
         padded: &[PaddedCircle],
     ) -> bool {
-        let fit = &mut self.nodes[idx(node)].fit;
-        if *fit & !1 != self.epoch {
-            *fit = self.epoch | u32::from(ob.fits_with_padded(node, room, padded));
+        let entry = &mut self.nodes[idx(node)];
+        if let Some(fit) = entry.fit_cached(self.epoch) {
+            return fit;
         }
-        *fit & 1 != 0
+        let fit = ob.fits_with_padded(node, room, padded);
+        entry.set_fit(self.epoch, fit);
+        fit
     }
 
     /// The nodes of the last search's walk where the way turns, the node it
@@ -350,11 +403,10 @@ impl Planner {
         };
         spots.push(center(end));
         let mut child = end;
-        let mut parent = self.nodes[child].parent;
-        while parent != u32::MAX {
-            let at = parent as usize;
-            parent = self.nodes[at].parent;
-            if parent == u32::MAX || step(parent as usize, at) != step(at, child) {
+        let mut parent = parent_of(child, self.nodes[child].dir());
+        while let Some(at) = parent {
+            parent = parent_of(at, self.nodes[at].dir());
+            if parent.is_none_or(|prev| step(prev, at) != step(at, child)) {
                 spots.push(center(at));
             }
             child = at;
@@ -617,12 +669,10 @@ fn pull_string(ob: &Obstacles, from: Vec2, corners: &mut Vec<Vec2>, room: Fixed)
     let mut anchor = from;
     let mut at = 0;
     while at < corners.len() {
-        let mut far = at;
-        for (later, &corner) in corners.iter().enumerate().skip(at + 1) {
-            if ob.clear(anchor, corner, room) {
-                far = later;
-            }
-        }
+        let far = (at + 1..corners.len())
+            .rev()
+            .find(|&later| ob.clear(anchor, corners[later], room))
+            .unwrap_or(at);
         anchor = corners[far];
         corners[kept] = anchor;
         kept += 1;
