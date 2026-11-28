@@ -723,17 +723,27 @@ fn unknown_future_records_preserve_profile_links_but_broken_records_do_not() {
     let rewritten = crate::meta::with_profiles(&bytes, &meta.profiles().expect("known context"))
         .expect("unknown records survive enrichment");
     assert!(rewritten.windows(future.len()).any(|frame| frame == future));
-    bytes.extend([4, 0]);
-    assert!(
-        decode(&bytes)
-            .expect("known facts survive")
-            .profiles()
-            .is_none()
+    assert!(!meta.damaged);
+    bytes.extend(
+        bota_proto::encode_frame_to_vec(&12_u8).expect("a known kind without its required fields"),
     );
+    let meta = decode(&bytes).expect("known facts survive");
+    assert!(
+        meta.damaged,
+        "a malformed known record is damage, not a future unknown kind"
+    );
+    assert!(meta.complete);
+    assert!(meta.profiles().is_none());
 }
 
+/// A matchmaker the protocol would not share, a local address or one it refuses, never names
+/// profile links: neither when written nor when read.
 #[test]
-fn local_addresses_cannot_be_serialized_as_shareable_profile_provenance() {
+fn a_matchmaker_the_protocol_would_not_share_gives_no_profile_links() {
+    let profile =
+        crate::meta::Profiles::new(Some("WSS://MATCH.example:443/".into()), vec![(0, Some(42))])
+            .expect("canonical public identity");
+    assert_eq!(profile.matchmaker(), Some("wss://match.example/control"));
     for uri in [
         "ws://127.0.0.1:7000",
         "ws://127.1",
@@ -749,26 +759,6 @@ fn local_addresses_cannot_be_serialized_as_shareable_profile_provenance() {
         "ws://[::ffff:127.0.0.1]",
         "ws://control",
         "ws://mm.local",
-    ] {
-        assert!(crate::meta::Profiles::new(Some(uri.into()), vec![(0, Some(42))]).is_none());
-        let mut bytes = file(&[MetaRecord::Header(header())]);
-        bytes.extend(profile_frame(Some(uri), &[(0, Some(42))]));
-        assert!(
-            decode(&bytes)
-                .expect("read known facts")
-                .profiles()
-                .is_none()
-        );
-    }
-}
-
-#[test]
-fn a_profile_location_uses_the_protocols_canonical_identity_and_port_validation() {
-    let profile =
-        crate::meta::Profiles::new(Some("WSS://MATCH.example:443/".into()), vec![(0, Some(42))])
-            .expect("canonical public identity");
-    assert_eq!(profile.matchmaker(), Some("wss://match.example/control"));
-    for uri in [
         "wss://match.example:99999",
         "https://match.example",
         "wss://[::127.0.0.1]",
@@ -785,36 +775,7 @@ fn a_profile_location_uses_the_protocols_canonical_identity_and_port_validation(
             profile_frame(Some(uri), &[(0, Some(42))]),
         ]
         .concat();
-        assert!(
-            decode(&bytes)
-                .expect("statistics remain readable")
-                .profiles()
-                .is_none(),
-            "{uri}"
-        );
+        let meta = decode(&bytes).expect("statistics remain readable");
+        assert!(meta.profiles().is_none(), "{uri}");
     }
-}
-#[test]
-fn a_malformed_known_record_marks_metadata_damaged_and_disables_its_profile_links() {
-    let mut bytes = file(&[
-        MetaRecord::Header(header()),
-        MetaRecord::End {
-            tick: 30,
-            winner: Some(0),
-        },
-    ]);
-    bytes.extend(profile_frame(
-        Some("wss://match.example/control"),
-        &[(0, Some(42))],
-    ));
-    bytes.extend(
-        bota_proto::encode_frame_to_vec(&12_u8).expect("a known kind without its required fields"),
-    );
-    let meta = decode(&bytes).expect("known statistics read");
-    assert!(
-        meta.damaged,
-        "a malformed known record is damage, not a future unknown kind"
-    );
-    assert!(meta.complete);
-    assert!(meta.profiles().is_none());
 }
