@@ -9,7 +9,7 @@ use bota_core::{
     Buff, Control, Dispel, ModFlags, ModifierKind, Stat, StatDelta, clamp_to_map, kind_def,
     point_along, rules,
 };
-use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, HeroId, Inflictor, Target, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -105,7 +105,9 @@ impl World {
     }
 
     /// Where Poof may land: any living Meepo of the caster's seat, its illusions too (6997
-    /// tooltip: "Can teleport to Meepo illusions").
+    /// tooltip: "Can teleport to Meepo illusions"), and the caster itself. A thief of Poof
+    /// (Spell Steal, Morph) is no Meepo, so it may Poof only onto itself; a drafted Poof
+    /// takes any ally in reach instead.
     fn poof_destinations(&self, caster: Entity) -> Vec<Entity> {
         let Some(seat) = self.owner_seat_of(caster) else {
             return self.meepo_bodies(caster);
@@ -117,8 +119,10 @@ impl World {
             ..crate::game::BodyFilter::default()
         };
         let mut bodies = self.seat_bodies(seat, filter);
+        let drafted = self.drafted_kits.enabled;
         bodies.retain(|&body| {
             self.alive(body)
+                && (drafted || body == caster || self.hero.get(body) == Some(&HeroId::MEEPO))
                 && self
                     .illusion
                     .get(body)

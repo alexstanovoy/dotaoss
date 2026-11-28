@@ -1041,6 +1041,62 @@ fn rubick_cannot_steal_divided_we_stand_clones() {
     );
 }
 
+/// Rubick holding a stolen Poof and a rune illusion of himself `x` units west.
+fn rubick_with_stolen_poof(x: i32) -> (HeroTestFixture, Entity, u8) {
+    let mut f = rubick(2500);
+    let meepo = donor(&mut f, 2, HeroId::MEEPO, 600, 2);
+    cast(&mut f.world, meepo, 1, Target::Unit(wire_id(meepo)));
+    f.step(50);
+    assert!(f.world.rubick.source_of(meepo).is_some(), "Poof was cast");
+    steal(&mut f, meepo);
+    let poof = book_entry(&f.world, f.hero, Ab::POOF).expect("Poof was stolen") as u8;
+    let hero = f.hero;
+    f.world.make_rune_illusions(hero);
+    let illusion = f
+        .world
+        .illusion
+        .iter()
+        .find(|(_, illusion)| illusion.of == hero)
+        .map(|(unit, _)| unit)
+        .expect("a rune illusion of Rubick");
+    f.world.transform.get_mut(illusion).unwrap().pos = f.mid + Vec2::from_ints(-x, 0);
+    f.world.settle();
+    (f, illusion, poof)
+}
+
+/// Poof lands only by a Meepo: a thief may Poof onto himself, never across the map to his own
+/// illusions.
+#[test]
+fn a_stolen_poof_cannot_land_by_the_thiefs_own_illusion() {
+    let (mut f, illusion, poof) = rubick_with_stolen_poof(5000);
+    let start = f.pos(f.hero);
+    ready(&mut f.world, f.hero);
+    let _ = f
+        .world
+        .begin_ability(f.hero, AbilitySlot(poof), Target::Unit(wire_id(illusion)));
+    f.step(60);
+    assert!(f.pos(f.hero).within(start, rules::units(300)));
+    ready(&mut f.world, f.hero);
+    let near_the_illusion = f.pos(illusion) + Vec2::from_ints(50, 0);
+    let _ = f
+        .world
+        .begin_ability(f.hero, AbilitySlot(poof), Target::Pos(near_the_illusion));
+    f.step(60);
+    assert!(f.pos(f.hero).within(start, rules::units(300)));
+}
+
+#[test]
+fn a_stolen_poof_still_poofs_the_thief_onto_himself() {
+    let (mut f, _, poof) = rubick_with_stolen_poof(5000);
+    let foe_hp = f.hp(f.foe);
+    let hero = f.hero;
+    f.world.transform.get_mut(f.foe).unwrap().pos = f.pos(hero) + Vec2::from_ints(150, 0);
+    f.world.settle();
+    cast(&mut f.world, hero, poof, Target::Unit(wire_id(hero)));
+    f.step(60);
+    assert!(f.hp(f.foe) < foe_hp, "the self-Poof burned beside Rubick");
+}
+
 /// A stolen invoked spell keeps its donor's orb levels: an Exort 7 Invoker's Sun Strike deals
 /// 415 for the thief too, not the first level's 175.
 #[test]
