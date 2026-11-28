@@ -92,7 +92,11 @@ fn layout_drift<'a>(committed: &[&'a str], live: &'a [String]) -> LayoutDrift<'a
     };
     for line in live.into_iter().filter(|line| !committed.contains(line)) {
         let member = line.starts_with("field ") || line.starts_with("element ");
-        if member && containers(line).iter().any(|owner| released.contains(owner)) {
+        if member
+            && containers(line)
+                .iter()
+                .any(|owner| released.contains(owner))
+        {
             drift.grown.push(line);
         } else {
             drift.unregistered.push(line);
@@ -105,7 +109,11 @@ fn layout_drift<'a>(committed: &[&'a str], live: &'a [String]) -> LayoutDrift<'a
 /// own fields, so a variant released with none still counts as released.
 fn containers(line: &str) -> Vec<String> {
     let words: Vec<&str> = line.split(' ').collect();
-    let mut containers: Vec<String> = words.get(1).map(|owner| owner.to_string()).into_iter().collect();
+    let mut containers: Vec<String> = words
+        .get(1)
+        .map(|owner| owner.to_string())
+        .into_iter()
+        .collect();
     if let ["variant", owner, _, name, ..] = words[..]
         && (line.ends_with("{}") || line.ends_with("()"))
     {
@@ -134,13 +142,12 @@ fn a_seat_identity_keeps_the_bytes_the_wire_identity_was_written_with() {
         version: Some("v1".into()),
     };
     // The variant number is the released one, independent of the enum.
-    let released = bota_proto::encode_frame_to_vec(&(14_u8, &wire))
-        .expect("a released identity frame");
+    let released =
+        bota_proto::encode_frame_to_vec(&(14_u8, &wire)).expect("a released identity frame");
     let written = bota_proto::encode_frame_to_vec(&MetaRecord::SeatIdentity(seat_identity()))
         .expect("an identity frame");
     assert_eq!(written, released);
-    let meta = decode(&[file(&[MetaRecord::Header(header())]), released].concat())
-        .expect("a file");
+    let meta = decode(&[file(&[MetaRecord::Header(header())]), released].concat()).expect("a file");
     assert_eq!(meta.records, [MetaRecord::SeatIdentity(seat_identity())]);
     assert!(!meta.damaged);
 }
@@ -160,8 +167,8 @@ fn a_seat_identity_with_a_version_the_wire_refuses_is_damage() {
         };
         let frame = bota_proto::encode_frame_to_vec(&MetaRecord::SeatIdentity(identity))
             .expect("an identity frame");
-        let meta = decode(&[file(&[MetaRecord::Header(header())]), frame].concat())
-            .expect("a file");
+        let meta =
+            decode(&[file(&[MetaRecord::Header(header())]), frame].concat()).expect("a file");
         assert!(meta.damaged, "{version:?}");
     }
 }
@@ -271,21 +278,39 @@ const RELEASED: [&str; 6] = [
 #[test]
 fn the_layout_gate_refuses_a_field_appended_to_a_released_struct() {
     let live = lines(&[&RELEASED[..], &["field Head 1 more: u8"]].concat());
-    assert_eq!(layout_drift(&RELEASED, &live).grown, ["field Head 1 more: u8"]);
+    assert_eq!(
+        layout_drift(&RELEASED, &live).grown,
+        ["field Head 1 more: u8"]
+    );
 }
 
 #[test]
 fn the_layout_gate_refuses_a_field_appended_to_a_released_struct_variant() {
     let live = lines(&[&RELEASED[..], &["field Record::Seat 1 team: u8"]].concat());
-    assert_eq!(layout_drift(&RELEASED, &live).grown, ["field Record::Seat 1 team: u8"]);
+    assert_eq!(
+        layout_drift(&RELEASED, &live).grown,
+        ["field Record::Seat 1 team: u8"]
+    );
 }
 
 #[test]
 fn the_layout_gate_refuses_a_first_field_of_a_variant_released_without_any() {
-    let live = lines(&[&RELEASED[..], &["field Record::Empty 0 tick: u32", "element Record::Pair 0 u8"]].concat());
+    let live = lines(
+        &[
+            &RELEASED[..],
+            &[
+                "field Record::Empty 0 tick: u32",
+                "element Record::Pair 0 u8",
+            ],
+        ]
+        .concat(),
+    );
     assert_eq!(
         layout_drift(&RELEASED, &live).grown,
-        ["field Record::Empty 0 tick: u32", "element Record::Pair 0 u8"]
+        [
+            "field Record::Empty 0 tick: u32",
+            "element Record::Pair 0 u8"
+        ]
     );
 }
 
@@ -423,6 +448,30 @@ fn a_file_cut_short_gives_what_came_before_and_what_is_no_file_is_refused() {
     assert_eq!(decode(&[]), Err(crate::meta::MetaError::NotMeta));
     let long = vec![0u8; crate::limits::MAX_META_BYTES + crate::limits::END_RESERVE_BYTES + 1];
     assert_eq!(decode(&long), Err(crate::meta::MetaError::TooLong));
+}
+
+#[test]
+fn a_file_of_another_schema_is_refused() {
+    let other = MetaHeader {
+        schema: MetaHeader::SCHEMA + 1,
+        ..header()
+    };
+    let bytes = file(&[
+        MetaRecord::Header(other),
+        MetaRecord::End {
+            tick: 1,
+            winner: Some(0),
+        },
+    ]);
+    let refused = decode(&bytes).expect_err("another schema");
+    assert_eq!(
+        refused,
+        crate::meta::MetaError::Schema(MetaHeader::SCHEMA + 1)
+    );
+    assert_eq!(
+        refused.to_string(),
+        "a metadata file of schema 2, and this build reads schema 1"
+    );
 }
 
 #[test]
