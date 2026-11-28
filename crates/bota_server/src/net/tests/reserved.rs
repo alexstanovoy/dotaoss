@@ -769,3 +769,18 @@ fn more_seats_than_a_match_holds_are_refused_with_the_options() {
         Err("a match holds at most 10 seats, not 11".to_owned())
     );
 }
+
+/// A match started with a seat its holder left plays with this server's items, never with
+/// those of the client that left.
+#[test]
+fn a_released_seat_forgets_its_holders_catalogue_and_keeps_its_pick() {
+    let mut roster = crate::lobby::Roster::new(2, false);
+    let holder = bota_proto::PlayerId(7);
+    roster.seats[0].hold(holder, "alpha".to_owned(), Role::Player, None);
+    roster.seats[0].hero = Some(HeroId::SHADOW_FIEND);
+    roster.seats[0].catalogue = bota_core::Catalogue::first(1).expect("a smaller catalogue");
+    roster.release(holder);
+    assert_eq!(roster.seats[0].catalogue, bota_core::Catalogue::FULL);
+    assert_eq!(roster.seats[0].player, None);
+    assert_eq!(roster.seats[0].hero, Some(HeroId::SHADOW_FIEND));
+}

@@ -217,7 +217,8 @@ impl Roster {
         }
     }
 
-    /// Opens whatever seat a connection held; its pick stays.
+    /// Opens whatever seat a connection held; its pick stays. Nothing of its holder does: the
+    /// seat's catalogue is this server's again, as for a seat nobody holds.
     pub fn release(&mut self, player: PlayerId) {
         if let Some(seat) = self.seat_of_mut(player) {
             seat.player = None;
@@ -225,6 +226,7 @@ impl Roster {
             seat.version = None;
             seat.role = None;
             seat.ready = false;
+            seat.catalogue = bota_core::Catalogue::FULL;
         }
     }
 
