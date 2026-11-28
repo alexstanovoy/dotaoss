@@ -99,6 +99,15 @@ pub struct SolarGuardianFlight {
     pub scepter_aura_ticks: u32,
 }
 
+/// The daytime one Dawnbreaker's Solar Guardian forces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct SolarDay {
+    /// The Dawnbreaker whose Solar Guardian landed.
+    pub owner: Entity,
+    /// The tick the forced day lasts until.
+    pub until: u32,
+}
+
 /// World-level deterministic state for Dawnbreaker.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0xf4)]
@@ -106,8 +115,9 @@ pub struct DawnbreakerState {
     pub starbreakers: Vec<StarbreakerCombo>,
     pub hammers: Vec<CelestialHammerFlight>,
     pub guardians: Vec<SolarGuardianFlight>,
-    /// Tick until which Solar Guardian forces daytime (`0` when inactive).
-    pub solar_day_until: u32,
+    /// Forced daytimes, at most one a Dawnbreaker, each lifted only with its
+    /// owner's own teardown.
+    pub solar_days: Vec<SolarDay>,
 }
 
 impl DawnbreakerState {
@@ -121,11 +131,17 @@ impl DawnbreakerState {
             starbreakers,
             hammers,
             guardians,
-            solar_day_until,
+            solar_days,
         } = self;
         starbreakers.is_empty()
             && hammers.is_empty()
             && guardians.is_empty()
-            && *solar_day_until == 0
+            && solar_days.is_empty()
+    }
+
+    /// Whether a Solar Guardian forces daytime at `tick`.
+    #[must_use]
+    pub fn forces_day(&self, tick: u32) -> bool {
+        self.solar_days.iter().any(|day| day.until > tick)
     }
 }
