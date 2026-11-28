@@ -1106,7 +1106,7 @@ fn the_starting_purse_is_unreliable_and_passive_gold_is_reliable() {
         assert_eq!(seat.unreliable_gold(), 600);
     }
     let hero = world.seats[0].unit.unwrap();
-    world.tick = world.schedule().horn + 20;
+    world.tick = world.schedule().horn + rules::PASSIVE_GOLD_INTERVAL - 1;
     world.bury(vec![(hero, None)], &mut Vec::new());
     let before: Vec<_> = world
         .seats
@@ -1764,7 +1764,7 @@ fn abandoning_a_seat_stops_income_and_shares_control_with_allies() {
     assert_eq!(world.acting_seat(SlotId(2), Some(hero), &order), SlotId(2));
     assert_eq!(world.validate_order(SlotId(1), Some(hero), &order), Ok(()));
 
-    world.tick = world.schedule().horn + 21;
+    world.tick = world.schedule().horn + rules::PASSIVE_GOLD_INTERVAL;
     world.passive_gold();
     assert_eq!(world.seats[0].gold, 0);
     assert_eq!(world.seats[1].gold, 1);

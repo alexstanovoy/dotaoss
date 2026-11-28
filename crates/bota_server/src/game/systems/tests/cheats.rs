@@ -519,7 +519,7 @@ fn gold_income_leaves_starting_passive_and_refunded_gold_alone() {
     let before = world.seats[0].gold;
     cheat_modifier(&mut world, spec(|s| s.gold_income = 20_000), 1_000);
     assert_eq!(world.seats[0].gold, before, "no gold arrives with it");
-    world.tick = world.schedule().horn + 21;
+    world.tick = world.schedule().horn + rules::PASSIVE_GOLD_INTERVAL;
     world.passive_gold();
     assert_eq!(
         world.seats[0].gold,
