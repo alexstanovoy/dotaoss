@@ -1696,11 +1696,23 @@ fn relay(
 /// The spot a straight walk aims at from `from`: [`rules::FLEE_LOOKAHEAD`]
 /// along the offset `by`, kept on the map.
 fn ahead_along(from: Vec2, by: Vec2) -> Vec2 {
-    clamp_to_map(point_along(
-        from,
-        from + by,
-        Fixed::from_int(rules::FLEE_LOOKAHEAD),
-    ))
+    let dx = i64::from(by.x.raw);
+    let dy = i64::from(by.y.raw);
+    let span = bota_core::isqrt64(dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy)));
+    if span == 0 {
+        return clamp_to_map(from);
+    }
+    let lookahead = i64::from(Fixed::from_int(rules::FLEE_LOOKAHEAD).raw);
+    let step = |origin: Fixed, delta: i64| {
+        let raw = i64::from(origin.raw) + delta * lookahead / span;
+        Fixed {
+            raw: raw.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+        }
+    };
+    clamp_to_map(Vec2 {
+        x: step(from.x, dx),
+        y: step(from.y, dy),
+    })
 }
 
 /// Where an order sends an entity, if it sends it anywhere.

@@ -582,6 +582,18 @@ impl World {
         if !self.can_gift_scepter(caster, ally) {
             return false;
         }
+        let Some(stack) = self
+            .inventory
+            .get(caster)
+            .and_then(|bag| bag.usable_stack(slot))
+        else {
+            return false;
+        };
+        if stack.id != bota_core::SCEPTER_ITEM
+            || super::gear::item_muted_for_foreign_owner(self.owner.get(caster).copied(), stack)
+        {
+            return false;
+        }
         let reach = bota_core::rules::units(self.reach_of(caster, 600));
         if !self.within_reach(caster, ally, reach) {
             return false;

@@ -327,19 +327,18 @@ fn a_hero_whose_body_was_forgotten_still_counts_through_its_player_record() {
     let mut sessions = trio();
     let session = &mut sessions[0];
     let me = own_body(session);
-    let scoreboard = session
-        .current()
-        .unwrap()
-        .players
-        .iter()
-        .find(|player| player.slot == SlotId(2))
-        .and_then(|player| player.unit)
-        .expect("the enemy seat names its hero on the scoreboard");
-    let mut enemy = body_like(&me, 70_040, UnitKind::Hero, Team::Dire, nearby(me.pos, 300));
-    enemy.id = scoreboard;
+    let enemy = body_like(&me, 70_040, UnitKind::Hero, Team::Dire, nearby(me.pos, 300));
+    let scoreboard = enemy.id;
     tick(
         session,
-        |view| view.units.push(enemy),
+        |view| {
+            view.players
+                .iter_mut()
+                .find(|player| player.slot == SlotId(2))
+                .expect("enemy player")
+                .unit = Some(scoreboard);
+            view.units.push(enemy);
+        },
         vec![damage(scoreboard, me.id)],
     );
     let mut team = support::seat_team(
@@ -364,7 +363,14 @@ end",
     support::assert_ran_clean(&first);
     tick(
         session,
-        |view| view.units.retain(|unit| unit.id != scoreboard),
+        |view| {
+            view.players
+                .iter_mut()
+                .find(|player| player.slot == SlotId(2))
+                .expect("enemy player")
+                .unit = None;
+            view.units.retain(|unit| unit.id != scoreboard);
+        },
         Vec::new(),
     );
     for _ in 0..485 {

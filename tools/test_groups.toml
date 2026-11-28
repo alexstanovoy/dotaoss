@@ -1261,6 +1261,7 @@ paths = [
     "crates/bota_server/tests/match_lifecycle/victory.rs",
     "crates/bota_server/tests/gameplay_items/**",
     "crates/bota_server/tests/world_mechanics/**",
+    "crates/bota_server/tests/view_contract/**",
 ]
 tests = [
     { crate = "bota_server", target = "test:match_lifecycle", filters = [
@@ -1278,6 +1279,7 @@ tests = [
     ] },
     { crate = "bota_server", target = "test:gameplay_items" },
     { crate = "bota_server", target = "test:world_mechanics" },
+    { crate = "bota_server", target = "test:view_contract" },
 ]
 # Whole matches play every system: any change to the simulation's code runs them too (a change to its tests does not).
 also_paths = [

@@ -1217,3 +1217,25 @@ fn small_hull_heroes_use_small_collision_and_attack_bound_radii() {
         assert_small_hull_attack_reach_boundary(&mut world, hero_id, hero, axe);
     }
 }
+
+#[test]
+fn move_direction_corner_to_corner_does_not_overflow_fixed() {
+    let mut world = World::new();
+    let hero = seated_hero(&mut world, Vec2::from_ints(1000, 1000), HeroId::AXE);
+    world.settle();
+    let order = Order::MoveDirection {
+        toward: Vec2::from_ints(rules::MAP_SIZE, rules::MAP_SIZE),
+    };
+    assert_eq!(world.validate_order(SlotId(0), None, &order), Ok(()));
+    seat_order(&mut world, order);
+    world.transform.get_mut(hero).expect("hero").pos = Vec2::from_ints(16_000, 16_000);
+    let start = world.pos(hero).expect("pos");
+    for _ in 0..10 {
+        world.step();
+    }
+    let after = world.pos(hero).expect("pos");
+    assert!(
+        after.x > start.x && after.y > start.y,
+        "hero must walk northeast without Fixed overflow: start={start:?}, after={after:?}"
+    );
+}

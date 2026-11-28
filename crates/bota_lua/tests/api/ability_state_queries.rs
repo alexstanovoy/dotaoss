@@ -319,7 +319,8 @@ fn fire_remnant_projects_live_charges_and_withholds_them_from_enemies() {
     assert_eq!(spent.charges, 2);
     assert!(spent.charge_restore_left > 0);
     let enemy_view = sessions[1].current().unwrap();
-    let hidden = enemy_view.unit(own.id).unwrap().abilities[usize::from(slot.0)];
+    let seen_id = enemy_view.player(seat).unwrap().unit.unwrap();
+    let hidden = enemy_view.unit(seen_id).unwrap().abilities[usize::from(slot.0)];
     assert_eq!((hidden.charges, hidden.charge_restore_left), (0, 0));
     check_fire_remnant_lua(&sessions[0], heroes[0], seat, "GetBot()", spent);
     check_fire_remnant_lua(

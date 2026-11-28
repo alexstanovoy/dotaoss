@@ -591,40 +591,78 @@ fn multi_reserved_seat_hero_demo_startup_enforces_cheats_and_lobby_cheats() {
     );
 }
 
+fn map_center(map: MapId) -> Vec2 {
+    let f = bota_core::map_of(map).fountains;
+    Vec2 {
+        x: bota_proto::Fixed {
+            raw: (f[0].x.raw + f[1].x.raw) / 2,
+        },
+        y: bota_proto::Fixed {
+            raw: (f[0].y.raw + f[1].y.raw) / 2,
+        },
+    }
+}
+
+fn spawn_walking_peer(address: String, mid: Vec2) -> thread::JoinHandle<()> {
+    use bota_proto::{ClientMsg, Target};
+    thread::spawn(move || {
+        let (mut link, seated) =
+            Link::join(&address, "peer", HeroId::SHADOW_FIEND, None).expect("peer seated");
+        let mut seat = Seat::new(seated, SessionOptions::default());
+        let mut walked = false;
+        for _ in 0..2_000 {
+            let Ok(Some(msg)) = link.recv() else { break };
+            match seat.ingest(msg, &mut ()).expect("sound") {
+                Ingested::TickComplete { .. } => {
+                    let session = seat.session_mut().expect("started");
+                    if !walked {
+                        let go = session
+                            .issue(IssuedOrder::hero(Order::Move {
+                                target: Target::Pos(mid),
+                            }))
+                            .expect("walk");
+                        let _ = link.send(&go.message());
+                        walked = true;
+                    }
+                    if let Some(tick) = session.end_turn() {
+                        let _ = link.send(&ClientMsg::Ack { tick });
+                    }
+                }
+                Ingested::Over { .. } | Ingested::Aborted { .. } => break,
+                _ => {}
+            }
+        }
+    })
+}
+
+fn send_order(
+    link: &mut Link,
+    session: &mut bota_client_core::ClientSession,
+    unit: Option<bota_proto::EntityId>,
+    order: Order,
+) {
+    let issued = IssuedOrder {
+        unit,
+        ..IssuedOrder::hero(order)
+    };
+    let outgoing = session.issue(issued).expect("issued");
+    link.send(&outgoing.message()).expect("sent");
+}
+
 #[test]
 fn over_tcp_a_player_cannot_order_or_cheat_another_players_hero_with_cheats_off_or_on() {
     use bota_proto::{ClientMsg, Target};
+    let mid = map_center(MapId(1));
 
     for cheats in [false, true] {
         let mut o = opts(cheats, None);
         o.players = 2;
         let (address, server) = serve(o);
-
-        let addr_b = address.clone();
-        let peer = thread::spawn(move || {
-            let (mut link, seated) =
-                Link::join(&addr_b, "peer", HeroId::SHADOW_FIEND, None).expect("peer seated");
-            let mut seat = Seat::new(seated, SessionOptions::default());
-            for _ in 0..200 {
-                let Ok(Some(msg)) = link.recv() else {
-                    break;
-                };
-                match seat.ingest(msg, &mut ()).expect("sound") {
-                    Ingested::TickComplete { .. } => {
-                        if let Some(tick) = seat.session_mut().and_then(|s| s.end_turn()) {
-                            let _ = link.send(&ClientMsg::Ack { tick });
-                        }
-                    }
-                    Ingested::Over { .. } | Ingested::Aborted { .. } => break,
-                    _ => {}
-                }
-            }
-        });
+        let peer = spawn_walking_peer(address.clone(), mid);
 
         let (mut link, seated) =
             Link::join(&address, "tester", HeroId::SHADOW_FIEND, None).expect("tester seated");
-        let own_slot = seated.slot;
-        let other_slot = if own_slot == SlotId(0) {
+        let other_slot = if seated.slot == SlotId(0) {
             SlotId(1)
         } else {
             SlotId(0)
@@ -641,8 +679,7 @@ fn over_tcp_a_player_cannot_order_or_cheat_another_players_hero_with_cheats_off_
                 cheat: Cheat::Suicide,
             },
         ];
-        let mut sent = 0usize;
-        let mut waiting = false;
+        let (mut sent, mut waiting, mut walked) = (0usize, false, false);
         let mut refusals = Vec::new();
         for _ in 0..2_000 {
             if refusals.len() == orders.len() {
@@ -657,19 +694,22 @@ fn over_tcp_a_player_cannot_order_or_cheat_another_players_hero_with_cheats_off_
                 Ingested::TickComplete { .. } => {
                     let session = seat.session_mut().expect("started");
                     let view = session.current().expect("view").clone();
-                    if !waiting && sent < orders.len() {
-                        let other_hero = view
-                            .player(other_slot)
-                            .and_then(|p| p.unit)
-                            .expect("other player's hero in own view");
-                        let issued = IssuedOrder {
-                            unit: Some(other_hero),
-                            ..IssuedOrder::hero(orders[sent])
-                        };
-                        let outgoing = session.issue(issued).expect("issued");
-                        link.send(&outgoing.message()).expect("sent");
-                        sent += 1;
-                        waiting = true;
+                    if let Some(other_hero) = view.player(other_slot).and_then(|p| p.unit) {
+                        if !waiting && sent < orders.len() {
+                            send_order(&mut link, session, Some(other_hero), orders[sent]);
+                            sent += 1;
+                            waiting = true;
+                        }
+                    } else if !walked {
+                        send_order(
+                            &mut link,
+                            session,
+                            None,
+                            Order::Move {
+                                target: Target::Pos(mid),
+                            },
+                        );
+                        walked = true;
                     }
                     if let Some(tick) = session.end_turn() {
                         link.send(&ClientMsg::Ack { tick }).expect("acked");
@@ -696,7 +736,7 @@ fn probe_departed_hero_orders(
     name: &str,
     key: u8,
     orders: &[Order],
-    departed_rx: std::sync::mpsc::Receiver<bota_proto::EntityId>,
+    ready_rx: std::sync::mpsc::Receiver<()>,
     done_tx: std::sync::mpsc::Sender<()>,
 ) -> Vec<RejectReason> {
     use bota_proto::{ClientMsg, SeatKey};
@@ -708,7 +748,7 @@ fn probe_departed_hero_orders(
     )
     .expect("peer seated");
     let mut seat = Seat::new(seated, SessionOptions::default());
-    let mut target = None;
+    let mut ready = false;
     let mut sent = 0usize;
     let mut waiting = false;
     let mut refusals = Vec::new();
@@ -723,13 +763,16 @@ fn probe_departed_hero_orders(
                 }
             }
             Ingested::TickComplete { .. } => {
-                if target.is_none()
-                    && let Ok(id) = departed_rx.try_recv()
-                {
-                    target = Some(id);
+                if !ready && ready_rx.try_recv().is_ok() {
+                    ready = true;
                 }
                 let session = seat.session_mut().expect("started");
-                if let Some(departed) = target
+                let departed = session
+                    .current()
+                    .and_then(|v| v.player(SlotId(1)))
+                    .and_then(|p| p.unit);
+                if ready
+                    && let Some(departed) = departed
                     && !waiting
                     && sent < orders.len()
                 {
@@ -753,31 +796,11 @@ fn probe_departed_hero_orders(
     refusals
 }
 
-#[test]
-fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on() {
-    use bota_proto::{ClientMsg, SeatKey, Target, Team};
-
-    let make_seat = |key: u8, name: &str, team: Team| ReservedSeat {
-        version: bota_server::lobby::VersionSource::Client,
-        key: SeatKey([key; 32]),
-        name: name.to_owned(),
-        team,
-        kind: None,
-    };
-    let mut o = opts(true, None);
-    o.players = 3;
-    o.lobby_cheats = true;
-    o.reserved = vec![
-        make_seat(1, "keeper", Team::Radiant),
-        make_seat(2, "leaver", Team::Radiant),
-        make_seat(3, "enemy", Team::Dire),
-    ];
-    let (address, server) = serve(o);
-
-    let addr_leaver = address.clone();
-    let leaver = thread::spawn(move || {
+fn spawn_leaver(address: String) -> thread::JoinHandle<()> {
+    use bota_proto::{ClientMsg, SeatKey};
+    thread::spawn(move || {
         let (mut link, seated) = Link::join(
-            &addr_leaver,
+            &address,
             "leaver",
             HeroId::SHADOW_FIEND,
             Some(SeatKey([2; 32])),
@@ -798,10 +821,33 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
                 }
             }
         }
-    });
+    })
+}
+
+#[test]
+fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on() {
+    use bota_proto::{ClientMsg, SeatKey, Target, Team};
+
+    let make_seat = |key: u8, name: &str, team: Team| ReservedSeat {
+        version: bota_server::lobby::VersionSource::Client,
+        key: SeatKey([key; 32]),
+        name: name.to_owned(),
+        team,
+        kind: None,
+    };
+    let mut o = opts(true, None);
+    o.players = 3;
+    o.lobby_cheats = true;
+    o.reserved = vec![
+        make_seat(1, "keeper", Team::Radiant),
+        make_seat(2, "leaver", Team::Radiant),
+        make_seat(3, "enemy", Team::Dire),
+    ];
+    let (address, server) = serve(o);
+    let leaver = spawn_leaver(address.clone());
 
     let (departed_tx, departed_rx) = std::sync::mpsc::channel();
-    let (enemy_done_tx, enemy_done_rx) = std::sync::mpsc::channel();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
     let addr_enemy = address.clone();
     let enemy = thread::spawn(move || {
         let enemy_orders = [
@@ -815,14 +861,7 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
                 cheat: Cheat::Suicide,
             },
         ];
-        probe_departed_hero_orders(
-            &addr_enemy,
-            "enemy",
-            3,
-            &enemy_orders,
-            departed_rx,
-            enemy_done_tx,
-        )
+        probe_departed_hero_orders(&addr_enemy, "enemy", 3, &enemy_orders, departed_rx, done_tx)
     });
 
     let (mut link, seated) = Link::join(
@@ -846,15 +885,13 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
             cheat: Cheat::Levels { count: 1 },
         },
     ];
-    let mut leaver_gone = false;
-    let mut forwarded = false;
-    let mut enemy_done = false;
-    let mut sent = 0usize;
-    let mut waiting = false;
+    let (mut leaver_gone, mut forwarded, mut all_vision, mut enemy_done) =
+        (false, false, false, false);
+    let (mut sent, mut waiting) = (0usize, false);
     let mut refusals = Vec::new();
     let mut last_view = None;
     for _ in 0..2_000 {
-        if !enemy_done && enemy_done_rx.try_recv().is_ok() {
+        if !enemy_done && done_rx.try_recv().is_ok() {
             enemy_done = true;
         }
         if refusals.len() == orders.len() && enemy_done {
@@ -880,21 +917,26 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
             Ingested::TickComplete { .. } => {
                 let session = seat.session_mut().expect("started");
                 let view = session.current().expect("view").clone();
-                if leaver_gone && !waiting && sent < orders.len() {
+                if !all_vision {
+                    send_order(
+                        &mut link,
+                        session,
+                        None,
+                        Order::Cheat {
+                            cheat: Cheat::AllVision { on: true },
+                        },
+                    );
+                    all_vision = true;
+                } else if leaver_gone && !waiting && sent < orders.len() {
                     let departed_hero = view
                         .player(SlotId(1))
                         .and_then(|p| p.unit)
-                        .expect("departed player's hero still in match");
+                        .expect("departed");
                     if !forwarded {
-                        let _ = departed_tx.send(departed_hero);
+                        let _ = departed_tx.send(());
                         forwarded = true;
                     }
-                    let issued = IssuedOrder {
-                        unit: Some(departed_hero),
-                        ..IssuedOrder::hero(orders[sent])
-                    };
-                    let outgoing = session.issue(issued).expect("issued");
-                    link.send(&outgoing.message()).expect("sent");
+                    send_order(&mut link, session, Some(departed_hero), orders[sent]);
                     sent += 1;
                     waiting = true;
                 }

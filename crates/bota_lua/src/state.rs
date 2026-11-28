@@ -255,7 +255,8 @@ fn validate_capture(
 
 fn capture_player(session: &ClientSession, tick: u32, player: &bota_proto::PlayerView) -> Player {
     let own = player.team == session.team();
-    let known = player.unit.and_then(|id| session.known(id));
+    let unit = session.body_of(player.slot);
+    let known = unit.and_then(|id| session.known(id));
     Player {
         slot: player.slot,
         team: player.team,
@@ -270,7 +271,7 @@ fn capture_player(session: &ClientSession, tick: u32, player: &bota_proto::Playe
         } else {
             None
         },
-        unit: player.unit,
+        unit,
         gold: own.then_some(player.gold).flatten(),
         net_worth: own.then_some(player.current_net_worth).flatten(),
         kit: own.then(|| player.kit.clone()).flatten(),
@@ -1043,25 +1044,21 @@ mod tests {
         assert!(own_player.gold.is_some());
         assert!(own_player.stash.is_some());
         assert_eq!(hidden_player.gold, None);
+        assert_eq!(hidden_player.unit, None);
         assert!(hidden_player.stash.is_none());
         assert!(hidden_player.kit.is_none());
         assert!(
             !enemy
                 .units
                 .iter()
-                .any(|known| Some(known.unit.id) == own_player.unit)
+                .any(|known| known.unit.owner == Some(SlotId(0)))
         );
     }
 
     #[test]
     fn last_visible_motion_freezes_when_an_enemy_walks_into_fog() {
-        use bota_proto::{Order, Target, Vec2};
+        use bota_proto::{Order, Target, UnitKind, Vec2};
         let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-        let id = sessions[0]
-            .own_player()
-            .expect("player")
-            .unit
-            .expect("hero");
         let home = bota_core::fountain_pos(sessions[0].map(), Team::Radiant);
         let middle = Vec2::from_ints(9216, 9216);
         let mut last_seen = None;
@@ -1082,7 +1079,9 @@ mod tests {
                 support::fold(session, stream);
             }
             let snapshot = Snapshot::capture(&sessions[1]).expect("opposing snapshot");
-            let Some(known) = snapshot.units.iter().find(|known| known.unit.id == id) else {
+            let Some(known) = snapshot.units.iter().find(|known| {
+                known.unit.owner == Some(SlotId(0)) && known.unit.kind == UnitKind::Hero
+            }) else {
                 continue;
             };
             if known.visible {

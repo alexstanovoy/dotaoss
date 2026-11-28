@@ -3,6 +3,17 @@ use bota_client_core::{Activity, ActivityPhase, ActivityProfile, IssuedOrder};
 use bota_proto::{AbilitySlot, Cheat, Order, SlotId, Target, Team, Vec2};
 
 use crate::support::step_sessions as step;
+
+fn seen_unit(session: &bota_client_core::ClientSession, slot: usize) -> bota_proto::EntityId {
+    session
+        .current()
+        .expect("current view")
+        .player(SlotId(slot as u8))
+        .expect("player")
+        .unit
+        .expect("visible unit")
+}
+
 fn profile() -> ActivityProfile {
     ActivityProfile {
         idle_ms: Some(1000),
@@ -144,8 +155,8 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
             })
             .collect();
         step(&mut local, &mut sessions, &[&[stops[0]], &[stops[1]]]);
-        let actor_id = sessions[actor].own_hero().expect("actor").id;
-        let target = sessions[observer].own_hero().expect("target").id;
+        let actor_id = seen_unit(&sessions[observer], actor);
+        let target = seen_unit(&sessions[actor], observer);
         let idle = sessions[observer]
             .entity(actor_id)
             .expect("seen actor")
@@ -203,7 +214,7 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
         assert_eq!(enemy_cast.phase, ActivityPhase::Windup);
         assert!(enemy_cast.cycle.is_none());
         let own_cast = sessions[actor]
-            .entity(actor_id)
+            .entity(seen_unit(&sessions[actor], actor))
             .expect("own actor")
             .activity
             .sample(profile())
@@ -220,7 +231,7 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
         let cast_query = query(&sessions[actor], actor, actor, 1510);
         step(&mut local, &mut sessions, &[&[], &[]]);
         let own_cast = sessions[actor]
-            .entity(actor_id)
+            .entity(seen_unit(&sessions[actor], actor))
             .expect("own actor")
             .activity
             .sample(profile())

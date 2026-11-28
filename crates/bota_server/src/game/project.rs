@@ -212,7 +212,8 @@ impl World {
             unit: seat
                 .unit
                 .filter(|&unit| {
-                    own || (!self.has_same_side_illusion(unit)
+                    own || (viewer.is_some_and(|team| self.shows(team, unit))
+                        && !self.has_same_side_illusion(unit)
                         && !self.mischief_disguises(viewer, unit))
                 })
                 .map(wire_id),
@@ -2769,7 +2770,7 @@ impl World {
             mods.active()
                 .find(|m| matches!(m.kind, ModifierKind::Cyclone { .. }))
         }) {
-            const CYCLONE_HEIGHT: i32 = 250;
+            const CYCLONE_HEIGHT: i32 = bota_core::CYCLONE_FORCED_HEIGHT;
             let total = held.ticks_total.unwrap_or(1).max(1);
             let left = held.ticks_left.unwrap_or(0).min(total);
             if left > 0 {
@@ -2794,7 +2795,7 @@ impl World {
             .and_then(crate::game::SlarkState::active_pounce)
             && let Some(pos) = self.pos(entity)
         {
-            const POUNCE_HEIGHT: i32 = 125;
+            const POUNCE_HEIGHT: i32 = bota_core::POUNCE_FORCED_HEIGHT;
             let total = i64::from(
                 bota_core::rules::units(if self.has_scepter(entity) {
                     self.talented(entity, bota_core::rules::POUNCE_SCEPTER_DISTANCE_VALUE, 0)
@@ -2832,7 +2833,7 @@ impl World {
             .iter()
             .find(|h| h.unit == entity && h.step_done < h.total_ticks)
         {
-            const CLONE_HOP_HEIGHT: i32 = 50;
+            const CLONE_HOP_HEIGHT: i32 = bota_core::CRYSTAL_CLONE_FORCED_HEIGHT;
             let span = i128::from(hop.total_ticks.max(1));
             let age = i128::from(hop.step_done.max(1)).min(span);
             let rem = (span - age).max(1);

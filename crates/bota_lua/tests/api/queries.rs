@@ -44,11 +44,6 @@ fn creep_aoe_search_excludes_allied_buildings_during_a_solo_mid_tick_loop() {
 
 fn a_session_with_a_visible_moving_opponent() -> bota_client_core::ClientSession {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let opponent = sessions[1]
-        .own_player()
-        .expect("player")
-        .unit
-        .expect("hero");
     for _ in 0..2000 {
         let order = bota_client_core::IssuedOrder::hero(Order::Move {
             target: Target::Pos(Vec2::from_ints(9216, 9216)),
@@ -60,7 +55,8 @@ fn a_session_with_a_visible_moving_opponent() -> bota_client_core::ClientSession
             support::fold(session, stream);
         }
         if sessions[0].entities().iter().any(|track| {
-            track.id == opponent
+            track.unit.kind == bota_proto::UnitKind::Hero
+                && track.unit.team == Team::Dire
                 && track.visible
                 && track
                     .velocity

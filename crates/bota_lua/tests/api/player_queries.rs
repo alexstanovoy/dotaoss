@@ -233,15 +233,17 @@ fn native_host_bot_declarations_reach_scripts_and_invalid_slots_are_rejected() {
 fn last_seen_info_uses_received_body_memory_after_entity_tracking_expires() {
     use bota_proto::Vec2;
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let enemy = sessions[0].current().expect("view").players[1]
-        .unit
-        .expect("enemy identity");
+    let enemy = EntityId {
+        idx: 70_001,
+        generation: 1,
+    };
     let shown = enemy_observation(
         sessions[1].own_hero().expect("enemy body"),
         enemy,
         Vec2::from_ints(9316, 9416),
     );
     support::advance(&mut sessions[0], |view| {
+        view.players[1].unit = Some(enemy);
         view.players[1].seen_at = Some(view.tick);
         view.units.push(shown);
         view.units.sort_unstable_by_key(|unit| unit.id);
@@ -268,6 +270,7 @@ fn last_seen_info_uses_received_body_memory_after_entity_tracking_expires() {
     assert_move(&turn, 9217, 9438);
     let mut view = sessions[0].current().expect("view").clone();
     view.tick += 481;
+    view.players[1].unit = None;
     view.units.retain(|unit| unit.id != enemy);
     support::ingest_tick(&mut sessions[0], view, Vec::new());
     assert!(

@@ -1,0 +1,319 @@
+use bota_client_core::order_legality::Verdict;
+use bota_proto::{
+    AbilityId, AbilitySlot, Cheat, HeroId, ItemId, ItemSlot, Order, RejectReason, SlotId, Target,
+    Team, Vec2,
+};
+
+use crate::harness::{ContractHarness, MAP0, MAP2, config_for, pick};
+
+fn ability_slot(h: &ContractHarness, seat: usize, ability: AbilityId) -> AbilitySlot {
+    let view = h.seat_view(seat);
+    let uid = view.player(SlotId(seat as u8)).unwrap().unit.unwrap();
+    let unit = view.unit(uid).unwrap();
+    let idx = unit
+        .abilities
+        .iter()
+        .position(|a| a.id == ability)
+        .unwrap_or_else(|| panic!("seat {seat} missing {ability:?}"));
+    AbilitySlot(idx as u8)
+}
+
+fn check_command_batch(
+    h: &ContractHarness,
+    seat: usize,
+    unit: Option<bota_proto::EntityId>,
+    pos: Vec2,
+    foe: Option<bota_proto::EntityId>,
+) {
+    let mut orders = vec![
+        Order::Move {
+            target: Target::Pos(pos),
+        },
+        Order::MoveDirection { toward: pos },
+        Order::Attack {
+            target: Target::Pos(pos),
+        },
+        Order::Cast {
+            slot: AbilitySlot(0),
+            target: Target::None,
+        },
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::None,
+        },
+        Order::Put {
+            slot: ItemSlot(0),
+            target: Target::Pos(pos),
+        },
+    ];
+    if let Some(id) = foe {
+        orders.push(Order::Attack {
+            target: Target::Unit(id),
+        });
+        orders.push(Order::Cast {
+            slot: AbilitySlot(0),
+            target: Target::Unit(id),
+        });
+    }
+    for order in orders {
+        let _ = h.assert_order_parity(seat, unit, order);
+    }
+}
+
+#[test]
+fn order_legality_matches_server_admission_across_live_5v5_ticks() {
+    let picks = vec![
+        pick(0, Team::Radiant, HeroId::AXE),
+        pick(1, Team::Radiant, HeroId::TROLL_WARLORD),
+        pick(2, Team::Radiant, HeroId::LIFE_STEALER),
+        pick(3, Team::Radiant, HeroId::ELDER_TITAN),
+        pick(4, Team::Radiant, HeroId::PUDGE),
+        pick(5, Team::Dire, HeroId::LEGION_COMMANDER),
+        pick(6, Team::Dire, HeroId::HUSKAR),
+        pick(7, Team::Dire, HeroId::ALCHEMIST),
+        pick(8, Team::Dire, HeroId::LION),
+        pick(9, Team::Dire, HeroId::SVEN),
+    ];
+    let mut h = ContractHarness::new(config_for(MAP0, picks, true));
+    let mid = Vec2::from_ints(9200, 9200);
+    for seat in 0..10 {
+        h.cheat(seat, Cheat::Levels { count: 12 });
+        h.cheat(seat, Cheat::Gold { amount: 10_000 });
+        let side = if seat < 5 { -200 } else { 200 };
+        h.cheat(
+            seat,
+            Cheat::Teleport {
+                at: mid + Vec2::from_ints(side, (seat as i32 % 5) * 80),
+            },
+        );
+        h.learn_slots(seat, &[0, 1, 2, 3]);
+    }
+    for _ in 0..10 {
+        h.step_idle(3);
+        for seat in 0..10 {
+            let foe = h
+                .local
+                .hero_of(if seat < 5 { 5 } else { 0 })
+                .and_then(|e| h.handle_of(seat, e));
+            check_command_batch(&h, seat, None, mid, foe);
+            let _ = h.assert_order_parity(
+                seat,
+                None,
+                Order::Buy {
+                    item: ItemId::TANGO,
+                },
+            );
+        }
+    }
+}
+
+fn setup_lock_arena(heroes: &[(u8, Team, HeroId)]) -> (ContractHarness, Vec2) {
+    let picks = heroes.iter().map(|&(s, t, h)| pick(s, t, h)).collect();
+    let mut h = ContractHarness::new(config_for(MAP2, picks, true));
+    let mid = Vec2::from_ints(7500, 7500);
+    h.cheat(0, Cheat::AllVision { on: true });
+    for &(seat, _, _) in heroes {
+        h.cheat(seat as usize, Cheat::Levels { count: 18 });
+        h.cheat(
+            seat as usize,
+            Cheat::Teleport {
+                at: mid + Vec2::from_ints(i32::from(seat) * 110, 0),
+            },
+        );
+        h.learn_slots(seat as usize, &[0, 1, 2, 3, 4, 5]);
+    }
+    (h, mid)
+}
+
+#[test]
+fn battle_trance_returns_disabled_and_matches_server() {
+    let (mut h, mid) = setup_lock_arena(&[
+        (0, Team::Radiant, HeroId::TROLL_WARLORD),
+        (1, Team::Dire, HeroId::AXE),
+    ]);
+    let trance = ability_slot(&h, 0, AbilityId::BATTLE_TRANCE);
+    h.step_orders(&[(
+        0,
+        None,
+        Order::Cast {
+            slot: trance,
+            target: Target::None,
+        },
+    )]);
+    h.step_idle(3);
+    assert_eq!(
+        h.assert_order_parity(
+            0,
+            None,
+            Order::Move {
+                target: Target::Pos(mid)
+            }
+        ),
+        Verdict::Illegal(RejectReason::Disabled)
+    );
+    assert_eq!(
+        h.assert_order_parity(0, None, Order::MoveDirection { toward: mid }),
+        Verdict::Illegal(RejectReason::Disabled)
+    );
+}
+
+#[test]
+fn infest_returns_disabled_except_consume_and_matches_server() {
+    let (mut h, mid) = setup_lock_arena(&[
+        (0, Team::Radiant, HeroId::TROLL_WARLORD),
+        (1, Team::Radiant, HeroId::LIFE_STEALER),
+        (2, Team::Dire, HeroId::AXE),
+    ]);
+    let troll_id = h.handle_of(1, h.local.hero_of(0).unwrap()).unwrap();
+    let infest = ability_slot(&h, 1, AbilityId::INFEST);
+    h.step_orders(&[(
+        1,
+        None,
+        Order::Cast {
+            slot: infest,
+            target: Target::Unit(troll_id),
+        },
+    )]);
+    h.step_idle(10);
+    assert_eq!(
+        h.assert_order_parity(
+            1,
+            None,
+            Order::Move {
+                target: Target::Pos(mid)
+            }
+        ),
+        Verdict::Illegal(RejectReason::Disabled)
+    );
+    let rage = ability_slot(&h, 1, AbilityId::RAGE);
+    assert_eq!(
+        h.assert_order_parity(
+            1,
+            None,
+            Order::Cast {
+                slot: rage,
+                target: Target::None
+            }
+        ),
+        Verdict::Illegal(RejectReason::Disabled)
+    );
+    let consume = ability_slot(&h, 1, AbilityId::CONSUME);
+    assert_eq!(
+        h.assert_order_parity(
+            1,
+            None,
+            Order::Cast {
+                slot: consume,
+                target: Target::None
+            }
+        ),
+        Verdict::Legal
+    );
+}
+
+#[test]
+fn swallow_and_astral_spirit_never_report_false_legal() {
+    let (mut h, mid) = setup_lock_arena(&[
+        (0, Team::Radiant, HeroId::PUDGE),
+        (1, Team::Radiant, HeroId::ELDER_TITAN),
+        (2, Team::Dire, HeroId::AXE),
+    ]);
+    h.cheat(0, Cheat::ToggleUpgrade { scepter: false });
+    let spirit_cast = ability_slot(&h, 1, AbilityId::ANCESTRAL_SPIRIT);
+    h.step_orders(&[(
+        1,
+        None,
+        Order::Cast {
+            slot: spirit_cast,
+            target: Target::Pos(mid + Vec2::from_ints(500, 0)),
+        },
+    )]);
+    h.step_idle(15);
+    let return_slot = ability_slot(&h, 1, AbilityId::RETURN_SPIRIT);
+    h.step_orders(&[(
+        1,
+        None,
+        Order::Cast {
+            slot: return_slot,
+            target: Target::None,
+        },
+    )]);
+    h.step_idle(2);
+    let spirit = h
+        .seat_view(1)
+        .units
+        .iter()
+        .find(|u| u.owner == Some(SlotId(1)) && u.kind == bota_proto::UnitKind::CreepNeutral)
+        .map(|u| u.id);
+    if let Some(spirit_id) = spirit {
+        let v = h.assert_order_parity(
+            1,
+            Some(spirit_id),
+            Order::Move {
+                target: Target::Pos(mid),
+            },
+        );
+        assert!(!v.is_legal(), "returning Astral Spirit must not be Legal");
+    }
+    let et_id = h.handle_of(0, h.local.hero_of(1).unwrap()).unwrap();
+    let dismember = ability_slot(&h, 0, AbilityId::DISMEMBER);
+    h.step_orders(&[(
+        0,
+        None,
+        Order::Cast {
+            slot: dismember,
+            target: Target::Unit(et_id),
+        },
+    )]);
+    h.step_idle(12);
+    check_command_batch(&h, 1, None, mid, None);
+}
+
+#[test]
+fn taunts_and_duel_match_server_admission() {
+    let (mut h, mid) = setup_lock_arena(&[
+        (0, Team::Radiant, HeroId::PUDGE),
+        (1, Team::Dire, HeroId::AXE),
+        (2, Team::Dire, HeroId::LEGION_COMMANDER),
+    ]);
+    let call = ability_slot(&h, 1, AbilityId::BERSERKERS_CALL);
+    h.step_orders(&[(
+        1,
+        None,
+        Order::Cast {
+            slot: call,
+            target: Target::None,
+        },
+    )]);
+    h.step_idle(14);
+    assert_eq!(
+        h.assert_order_parity(
+            0,
+            None,
+            Order::Move {
+                target: Target::Pos(mid)
+            }
+        ),
+        Verdict::Illegal(RejectReason::Disabled)
+    );
+    let pudge_id = h.handle_of(2, h.local.hero_of(0).unwrap()).unwrap();
+    let duel = ability_slot(&h, 2, AbilityId::DUEL);
+    h.step_orders(&[(
+        2,
+        None,
+        Order::Cast {
+            slot: duel,
+            target: Target::Unit(pudge_id),
+        },
+    )]);
+    h.step_idle(14);
+    let oo = ability_slot(&h, 2, AbilityId::OVERWHELMING_ODDS);
+    let _ = h.assert_order_parity(
+        2,
+        None,
+        Order::Cast {
+            slot: oo,
+            target: Target::None,
+        },
+    );
+}

@@ -251,7 +251,7 @@ impl World {
                 from,
                 started: self.tick,
                 duration: duration.max(1),
-                height: 192,
+                height: bota_core::MONKEY_KING_LEAP_HEIGHT,
                 tree_radius: 0,
                 landing: None,
             },

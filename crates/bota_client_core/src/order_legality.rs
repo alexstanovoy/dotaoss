@@ -171,7 +171,43 @@ fn ally_supernova_target(ready: Verdict, allied: bool, target: &UnitView) -> Ver
     }
 }
 
+fn is_astral_spirit_candidate(body: &UnitView) -> bool {
+    body.kind == UnitKind::CreepNeutral && body.statuses.bits & StatusFlags::INVULNERABLE != 0
+}
+
 fn command_control(body: &UnitView, order: Order) -> Verdict {
+    if matches!(
+        order,
+        Order::Move { .. } | Order::MoveDirection { .. } | Order::Attack { .. }
+    ) && readiness::has_effect(body, EffectId::BATTLE_TRANCE)
+    {
+        return Verdict::Illegal(RejectReason::Disabled);
+    }
+    let action = Act::of(&order);
+    let mut verdict = Verdict::Legal;
+    if matches!(
+        action,
+        Act::Walk | Act::Attack | Act::Cast | Act::Item | Act::Transfer
+    ) {
+        if readiness::has_effect(body, EffectId::INFEST) {
+            let consume = matches!(
+                order,
+                Order::Cast { slot, .. }
+                    if body
+                        .abilities
+                        .get(usize::from(slot.0))
+                        .is_some_and(|a| a.id == AbilityId::CONSUME)
+            );
+            if !consume {
+                return Verdict::Illegal(RejectReason::Disabled);
+            }
+        }
+        if readiness::has_effect(body, EffectId::PUDGE_SWALLOW_HIDE)
+            || is_astral_spirit_candidate(body)
+        {
+            verdict = verdict.and(Verdict::Unknown(UnknownReason::HiddenState));
+        }
+    }
     if matches!(
         order,
         Order::Move { .. }
@@ -179,13 +215,16 @@ fn command_control(body: &UnitView, order: Order) -> Verdict {
             | Order::Attack { .. }
             | Order::Put { .. }
             | Order::Take { .. }
-    ) && readiness::possible_control(body, bota_core::ModFlags::TAUNTED)
-    {
-        // The effect can outlast a taunter that has died or become untargetable.
-        Verdict::Unknown(UnknownReason::HiddenState)
-    } else {
-        Verdict::Legal
+    ) {
+        if observed_control(body).taunted {
+            return Verdict::Illegal(RejectReason::Disabled);
+        }
+        if readiness::possible_control(body, bota_core::ModFlags::TAUNTED) {
+            // The effect can outlast a taunter that has died or become untargetable.
+            verdict = verdict.and(Verdict::Unknown(UnknownReason::HiddenState));
+        }
     }
+    verdict
 }
 
 /// A seat's filtered snapshot and the match's public rules. Structural bounds and handle
@@ -401,18 +440,6 @@ impl OrderContext<'_> {
     }
 
     fn body_order(&self, body: &UnitView, order: Order) -> Verdict {
-        let locked_swallow = matches!(
-            order,
-            Order::Move { .. }
-                | Order::MoveDirection { .. }
-                | Order::Attack { .. }
-                | Order::Put { .. }
-                | Order::Take { .. }
-        ) && body.statuses.bits & StatusFlags::STUNNED != 0
-            && body
-                .effects
-                .iter()
-                .any(|e| e.id == EffectId::PUDGE_SWALLOW_HIDE);
         let verdict = match order {
             Order::Move { target } | Order::Attack { target } => self.navigation(body, target),
             Order::MoveDirection { .. } => {
@@ -443,9 +470,6 @@ impl OrderContext<'_> {
                 Verdict::Unknown(UnknownReason::HiddenState)
             }
         };
-        if locked_swallow {
-            return verdict.and(Verdict::Unknown(UnknownReason::HiddenState));
-        }
         verdict.and(command_control(body, order))
     }
 
@@ -815,14 +839,23 @@ impl OrderContext<'_> {
         if item.id == bota_core::SCEPTER_ITEM
             && let Target::Unit(id) = target
         {
-            return self.gift_scepter(body, slot, id);
+            return self.gift_scepter(body, slot, item, id);
         }
         self.use_item_view(body, slot, item, target)
     }
 
-    fn gift_scepter(&self, body: &UnitView, slot: ItemSlot, id: EntityId) -> Verdict {
+    fn gift_scepter(
+        &self,
+        body: &UnitView,
+        slot: ItemSlot,
+        item: &ItemView,
+        id: EntityId,
+    ) -> Verdict {
         if !bota_core::in_inventory(usize::from(slot.0)) {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
+        }
+        if item.owner != SlotId(u8::MAX) && body.owner.is_some_and(|holder| holder != item.owner) {
+            return Verdict::Illegal(RejectReason::ItemRestricted);
         }
         if !self.seen(id) {
             return Verdict::Illegal(RejectReason::UnknownTarget);

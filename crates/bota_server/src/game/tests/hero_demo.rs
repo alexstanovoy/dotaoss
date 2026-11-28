@@ -761,17 +761,59 @@ impl Pair {
         assert!(row.slot.0 >= 2 && row.team == Team::Dire, "{row:?}");
         row.unit.expect("its hero")
     }
+
+    /// Reveals the last created hero to seat 0 and returns seat 0's wire handle for it.
+    fn seat0_handle_of_last(&mut self) -> EntityId {
+        self.give(
+            0,
+            None,
+            Order::Cheat {
+                cheat: Cheat::AllVision { on: true },
+            },
+        );
+        self.view(0)
+            .players
+            .last()
+            .expect("the created seat")
+            .unit
+            .expect("seat 0 sees the created hero")
+    }
+
+    /// Walks both heroes to mid until seat 0 sees seat 1's hero and returns its handle.
+    fn walk_until_seat0_sees_seat1(&mut self) -> EntityId {
+        let f = map_of(DEMO_ID).fountains;
+        let mid = Vec2 {
+            x: bota_proto::Fixed {
+                raw: (f[0].x.raw + f[1].x.raw) / 2,
+            },
+            y: bota_proto::Fixed {
+                raw: (f[0].y.raw + f[1].y.raw) / 2,
+            },
+        };
+        let walk = Order::Move {
+            target: Target::Pos(mid),
+        };
+        for _ in 0..1000 {
+            if let Some(enemy) = self.view(0).player(SlotId(1)).and_then(|row| row.unit) {
+                return enemy;
+            }
+            self.give(0, None, walk);
+            self.give(1, None, walk);
+        }
+        panic!("seat 0 never saw seat 1's hero");
+    }
 }
 
 #[test]
 fn a_player_who_did_not_create_a_hero_controls_it_too() {
     let mut pair = Pair::on(HERO_DEMO_ID, true);
-    let pudge = pair.dire_creates_an_ally();
+    let pudge1 = pair.dire_creates_an_ally();
+    let pudge0 = pair.seat0_handle_of_last();
     // Seat 0, of the other side, orders the hero seat 1 created.
     let to = rules::DEMO_LANE_CORNERS[0];
     pair.give(
         0,
-        Some(pudge),
+        Some(pudge0),
         Order::Move {
             target: Target::Pos(to),
         },
@@ -782,7 +824,7 @@ fn a_player_who_did_not_create_a_hero_controls_it_too() {
         "the second player's order was turned down"
     );
     // Its own side sees it walk.
-    let at = |pair: &Pair| pair.view(1).unit(pudge).expect("its side sees it").pos;
+    let at = |pair: &Pair| pair.view(1).unit(pudge1).expect("its side sees it").pos;
     let from = at(&pair);
     pair.run(3 * rules::TICKS_PER_SECOND);
     let now = at(&pair);
@@ -795,7 +837,8 @@ fn a_player_who_did_not_create_a_hero_controls_it_too() {
 #[test]
 fn a_player_ordering_the_other_sides_created_hero_spends_only_its_own_sides_glyph_and_scan() {
     let mut pair = Pair::on(HERO_DEMO_ID, true);
-    let pudge = pair.dire_creates_an_ally();
+    pair.dire_creates_an_ally();
+    let pudge = pair.seat0_handle_of_last();
     // Both sides' Glyphs ready and both sides' first Scan charges in.
     pair.run(rules::GLYPH_FIRST_USE_AFTER_HORN);
     let world = pair.local.world_mut();
@@ -867,12 +910,13 @@ fn every_order_names_whose_it_is_and_only_a_heros_doing_reaches_a_controlled_her
 #[test]
 fn with_cheats_off_nobody_controls_a_created_hero_through_the_same_door() {
     let mut pair = Pair::on(HERO_DEMO_ID, true);
-    let pudge = pair.dire_creates_an_ally();
+    let pudge1 = pair.dire_creates_an_ally();
+    let pudge0 = pair.seat0_handle_of_last();
     // The same world with its cheats gone: the one gate closes control.
     pair.local.world_mut().cheats = false;
     pair.give(
         0,
-        Some(pudge),
+        Some(pudge0),
         Order::Move {
             target: Target::None,
         },
@@ -880,7 +924,7 @@ fn with_cheats_off_nobody_controls_a_created_hero_through_the_same_door() {
     assert_eq!(pair.rejected[0], [RejectReason::NotYourUnit]);
     pair.give(
         1,
-        Some(pudge),
+        Some(pudge1),
         Order::Move {
             target: Target::None,
         },
@@ -942,7 +986,8 @@ fn a_match_set_up_in_process_refuses_the_hero_demo_without_cheats() {
 fn a_controlled_heros_purchases_and_sales_are_its_own_seats_and_the_givers_gold_never_moves() {
     // A cheat match on the sandbox map, whose purchases cost what the shop asks.
     let mut pair = Pair::on(DEMO_ID, true);
-    let pudge = pair.dire_creates_an_ally();
+    pair.dire_creates_an_ally();
+    let pudge = pair.seat0_handle_of_last();
     let place = pair.view(1).players.last().expect("its row").slot;
     let gold = |pair: &mut Pair, slot: SlotId| {
         let world = pair.local.world_mut();
@@ -1004,7 +1049,8 @@ fn a_controlled_heros_purchases_and_sales_are_its_own_seats_and_the_givers_gold_
 #[test]
 fn a_player_cannot_buy_back_a_hero_it_controls_for_it_is_another_seats() {
     let mut pair = Pair::on(HERO_DEMO_ID, true);
-    let pudge = pair.dire_creates_an_ally();
+    pair.dire_creates_an_ally();
+    let pudge = pair.seat0_handle_of_last();
     pair.give(
         0,
         Some(pudge),
@@ -2063,7 +2109,11 @@ fn aimed_body_cheats_on_a_dead_created_hero_refuse_with_hero_dead_like_own_dead_
     // Kill the created hero: every body-requiring cheat must give the same HeroDead refusal.
     demo.cheat_at(pudge, Cheat::Suicide);
     assert!(
-        demo.row_of(pudge).respawn_left > 0,
+        demo.view()
+            .player(SlotId(1))
+            .expect("created hero's seat")
+            .respawn_left
+            > 0,
         "created hero lies dead"
     );
     for cheat in body_cheats {
@@ -2172,11 +2222,7 @@ fn a_match_without_cheats_refuses_every_order_kind_aimed_at_another_players_hero
     use bota_proto::ItemSlot;
 
     let mut pair = Pair::on(DEMO_ID, false);
-    let enemy = pair
-        .view(0)
-        .player(SlotId(1))
-        .and_then(|row| row.unit)
-        .expect("Seat 1's hero in Seat 0's snapshot");
+    let enemy = pair.walk_until_seat0_sees_seat1();
     assert_eq!(
         pair.local
             .handle_of(0, pair.local.hero_of(1).expect("seat 1 hero")),

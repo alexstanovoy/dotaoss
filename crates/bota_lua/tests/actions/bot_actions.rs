@@ -2,6 +2,17 @@ use crate::support;
 use bota_client_core::IssuedOrder;
 use bota_lua::{Limits, LuaTeam, ScriptKind};
 use bota_proto::{Cheat, EventKind, Fixed, HeroId, Order, SlotId, Team, Vec2};
+
+fn seen_unit(session: &bota_client_core::ClientSession, slot: u8) -> bota_proto::EntityId {
+    session
+        .current()
+        .unwrap()
+        .player(SlotId(slot))
+        .unwrap()
+        .unit
+        .unwrap()
+}
+
 fn host(source: &[u8]) -> LuaTeam {
     let mut lua = support::seat_team(
         Team::Radiant,
@@ -274,7 +285,7 @@ fn a_queued_allied_attack_releases_tower_aggro_through_the_real_order_path() {
         support::fold(session, stream);
     }
     let hero = sessions[0].own_hero().unwrap().id;
-    let enemy = sessions[1].own_hero().unwrap().id;
+    let enemy = seen_unit(&sessions[0], 1);
     let tower = sessions[0]
         .current()
         .unwrap()
@@ -573,7 +584,7 @@ fn an_instant_item_application_releases_its_tail_only_for_its_own_caster() {
         support::fold(session, stream);
     }
     let own = sessions[0].own_hero().unwrap().id;
-    let enemy = sessions[1].own_hero().unwrap().id;
+    let enemy = seen_unit(&sessions[0], 1);
     assert!(sessions[0].current().unwrap().unit(enemy).is_some());
     let mut lua=host(br#"local frame=0 function Think() frame=frame+1;local b=GetBot();if frame==1 then b:Action_UseAbility(b:GetItemInSlot(0));b:ActionQueue_MoveToLocation(b:GetLocation()+Vector(256,0,0)) elseif frame==2 then assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_USE_ABILITY,'another caster must not finish our action');assert(b:NumQueuedActions()==1) else assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_MOVE_TO,'our instant item effect must release the queued move');assert(b:NumQueuedActions()==0) end end"#);
     let first = lua.think(&sessions[0]).unwrap();

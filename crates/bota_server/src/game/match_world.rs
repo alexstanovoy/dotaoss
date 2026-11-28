@@ -1799,6 +1799,7 @@ impl World {
         // Alchemist Greevil's Greed Scepter Synth: Aghanim's Scepter can be targeted onto an
         // allied hero who doesn't already hold Scepter Blessing.
         if stack.id == bota_core::SCEPTER_ITEM
+            && !super::item_muted_for_foreign_owner(self.owner.get(unit).copied(), &stack)
             && let Target::Unit(id) = target
         {
             let mark = self.seen_by(seat, *id)?;

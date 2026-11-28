@@ -4,6 +4,17 @@ use bota_lua::{GcStress, LuaTeam, ScriptKind};
 use bota_proto::{AbilityId, AbilitySlot, Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
 
 use crate::support::step_accepted as step;
+
+fn seen_unit(session: &ClientSession, slot: usize) -> bota_proto::EntityId {
+    session
+        .current()
+        .expect("view")
+        .player(SlotId(slot as u8))
+        .expect("player")
+        .unit
+        .expect("visible unit")
+}
+
 fn reader(side: Team, slot: SlotId, caster: usize) -> LuaTeam {
     let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
     lua.set_gc_stress(GcStress::Full);
@@ -128,6 +139,7 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
             Some(AbilityId::RAZE_NEAR)
         );
         think(&mut readers, &sessions, false);
+        let id = seen_unit(&sessions[1 - caster], caster);
         {
             local.world_mut().cheat(
                 SlotId(0),
@@ -145,7 +157,6 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
         commands[caster].push(stop);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
         assert!(sessions[caster].own_hero().expect("hero").cast.is_none());
-        let id = sessions[caster].own_hero().expect("hero").id;
         assert!(
             !sessions[1 - caster]
                 .current()
@@ -420,7 +431,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
                     & bota_proto::StatusFlags::INVULNERABLE
                     == 0)
         );
-        let victim = sessions[caster].own_hero().expect("caster").id;
+        let victim = seen_unit(&sessions[1 - caster], caster);
         let ultimate = bota_core::hero_def(HeroId::SHADOW_FIEND)
             .expect("hero")
             .abilities
@@ -659,7 +670,6 @@ fn a_visible_enemys_active_item_is_withheld_during_its_cast_point() {
     }
     support::advance_sessions(&mut local, &mut sessions, 1);
     let hero = sessions[0].own_hero().unwrap();
-    let id = hero.id;
     let aim = hero.pos + Vec2::from_ints(250, 0);
     let use_item = Order::Use {
         slot: ItemSlot(0),
@@ -676,6 +686,7 @@ fn a_visible_enemys_active_item_is_withheld_during_its_cast_point() {
         sessions[0].own_hero().unwrap().active_item,
         Some(ItemSlot(0))
     );
+    let id = seen_unit(&sessions[1], usize::from(seat.0));
     let enemy = sessions[1].current().unwrap().unit(id).unwrap();
     assert_ne!(enemy.statuses.bits & StatusFlags::CASTING, 0);
     assert_eq!(enemy.active_item, None);

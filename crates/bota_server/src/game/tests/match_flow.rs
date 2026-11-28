@@ -614,7 +614,11 @@ fn a_dead_hero_is_the_same_unit_standing_nowhere_mending_nothing_its_cooldowns_r
     for team in [Team::Radiant, Team::Dire] {
         let view = world.view(team);
         let seat = view.player(SlotId(0)).expect("the seat");
-        assert_eq!(seat.unit, Some(wire_id(hero)), "{team:?} is told its hero");
+        assert_eq!(
+            seat.unit,
+            (team == Team::Radiant).then_some(wire_id(hero)),
+            "{team:?} only learns own dead hero identity"
+        );
         assert!(seat.respawn_left > 0);
         assert!(view.units.iter().all(|unit| unit.id != wire_id(hero)));
         assert_eq!(

@@ -399,3 +399,50 @@ fn dead_alchemist_receives_only_the_team_bounty_rune_award() {
     f.world.activate_rune(ally, RuneKind::Bounty, 40, false);
     assert_eq!(f.world.seats[0].gold - gold, 40);
 }
+
+#[test]
+fn goblins_greed_refuses_gifting_borrowed_foreign_scepter() {
+    let mut f = alch_arena(800);
+    set_alch_skills(&mut f, 15, 0, 0, 0, 0);
+    let ally = super::hero_harness::spawn_seated(
+        &mut f.world,
+        2,
+        Team::Radiant,
+        HeroId::SVEN,
+        f.mid + Vec2::from_ints(200, 0),
+    );
+    super::hero_harness::give_item(&mut f.world, f.hero, SlotId(2), bota_core::SCEPTER_ITEM);
+    f.world.refresh_stats();
+    let order = Order::Use {
+        slot: bota_proto::ItemSlot(0),
+        target: Target::Unit(wire_id(ally)),
+    };
+    assert_eq!(
+        f.world.validate_order(SlotId(0), None, &order),
+        Err(bota_proto::RejectReason::ItemRestricted),
+        "borrowed Scepter must fail validate_order"
+    );
+    let view = f.world.view(Team::Radiant);
+    let player = view.player(SlotId(0)).expect("alchemist player");
+    let ctx = bota_client_core::order_legality::OrderContext::new(
+        &view,
+        player,
+        f.world.map,
+        bota_core::Catalogue::FULL,
+        false,
+    );
+    assert_eq!(
+        ctx.check(None, order, false),
+        bota_client_core::order_legality::Verdict::Illegal(
+            bota_proto::RejectReason::ItemRestricted
+        ),
+        "order_legality must refuse gifting borrowed Scepter"
+    );
+    assert!(
+        !f.world.begin_item(f.hero, 0, Target::Unit(wire_id(ally))),
+        "begin_item must refuse consuming a borrowed Scepter"
+    );
+    assert!(!f.world.has_scepter(ally));
+    assert_eq!(f.world.scepter_synth_count(f.hero), 0);
+    assert!(f.world.held_in_bag(f.hero, 0).is_some());
+}

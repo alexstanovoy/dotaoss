@@ -1,0 +1,261 @@
+use bota_core::{map_of, rules};
+use bota_proto::{
+    AbilityId, AbilitySlot, Cheat, HeroId, ItemId, ItemSlot, Order, RuneKind, SlotId, Target, Team,
+    Vec2,
+};
+
+use crate::harness::{ContractHarness, MAP0, MAP2, config_for, pick};
+
+fn ability_slot(h: &ContractHarness, seat: usize, ability: AbilityId) -> AbilitySlot {
+    let view = h.seat_view(seat);
+    let uid = view.player(SlotId(seat as u8)).unwrap().unit.unwrap();
+    let unit = view.unit(uid).unwrap();
+    let idx = unit
+        .abilities
+        .iter()
+        .position(|a| a.id == ability)
+        .unwrap_or_else(|| panic!("seat {seat} missing {ability:?}"));
+    AbilitySlot(idx as u8)
+}
+
+fn fog_scenario_bytes(hero: HeroId, action: impl FnOnce(&mut ContractHarness)) -> Vec<Vec<u8>> {
+    let picks = vec![
+        pick(0, Team::Radiant, hero),
+        pick(1, Team::Dire, HeroId::AXE),
+    ];
+    let mut h = ContractHarness::new(config_for(MAP2, picks, true));
+    let mid = Vec2::from_ints(7500, 7500);
+    let radiant_home = map_of(MAP2).fountains[0];
+    let dire_home = map_of(MAP2).fountains[1];
+    h.cheat(0, Cheat::Levels { count: 12 });
+    h.learn_slots(0, &[0, 1, 2, 3, 4, 5]);
+    h.cheat(0, Cheat::Teleport { at: mid });
+    h.cheat(
+        1,
+        Cheat::Teleport {
+            at: mid + Vec2::from_ints(500, 0),
+        },
+    );
+    h.step_idle(2);
+    h.cheat(0, Cheat::Teleport { at: radiant_home });
+    h.cheat(1, Cheat::Teleport { at: dire_home });
+    h.step_idle(2);
+    assert!(
+        h.seat_view(1).player(SlotId(0)).unwrap().unit.is_none(),
+        "fogged enemy PlayerView.unit must be None"
+    );
+
+    action(&mut h);
+
+    let mut frames = Vec::new();
+    for _ in 0..10 {
+        h.step_idle(1);
+        frames.push(h.seat_snapshot_bytes(1));
+    }
+    frames
+}
+
+fn mischief_fog_and_reentry_views(
+    cast_mischief: bool,
+) -> (bota_proto::WorldView, bota_proto::WorldView, Vec<Vec<u8>>) {
+    let picks = vec![
+        pick(0, Team::Radiant, HeroId::MONKEY_KING),
+        pick(1, Team::Dire, HeroId::AXE),
+    ];
+    let mut h = ContractHarness::new(config_for(MAP2, picks, true));
+    let mid = Vec2::from_ints(7500, 7500);
+    let radiant_home = map_of(MAP2).fountains[0];
+    let dire_home = map_of(MAP2).fountains[1];
+    h.cheat(0, Cheat::Levels { count: 10 });
+    h.learn_slots(0, &[0, 1, 2, 3, 4, 5]);
+    h.cheat(0, Cheat::Teleport { at: mid });
+    h.cheat(
+        1,
+        Cheat::Teleport {
+            at: mid + Vec2::from_ints(500, 0),
+        },
+    );
+    h.step_idle(2);
+    h.cheat(0, Cheat::Teleport { at: radiant_home });
+    h.cheat(1, Cheat::Teleport { at: dire_home });
+    h.step_idle(2);
+    assert!(
+        h.seat_view(1).player(SlotId(0)).unwrap().unit.is_none(),
+        "fogged Monkey King PlayerView.unit must be None"
+    );
+    let slot = ability_slot(&h, 0, AbilityId::MISCHIEF);
+    if cast_mischief {
+        h.step_orders(&[(
+            0,
+            None,
+            Order::Cast {
+                slot,
+                target: Target::None,
+            },
+        )]);
+        h.step_idle(10);
+        h.step_orders(&[(
+            0,
+            None,
+            Order::Cast {
+                slot,
+                target: Target::None,
+            },
+        )]);
+    } else {
+        h.step_idle(12);
+    }
+    let fog_view = h.seat_view(1).clone();
+    let mut frames = vec![h.seat_snapshot_bytes(1)];
+    h.cheat(0, Cheat::Teleport { at: mid });
+    h.cheat(
+        1,
+        Cheat::Teleport {
+            at: mid + Vec2::from_ints(500, 0),
+        },
+    );
+    h.step_idle(2);
+    let reentry_view = h.seat_view(1).clone();
+    frames.push(h.seat_snapshot_bytes(1));
+    (fog_view, reentry_view, frames)
+}
+
+fn illusion_rune_fog_bytes(pick_up: bool) -> Vec<Vec<u8>> {
+    let picks = vec![
+        pick(0, Team::Radiant, HeroId::SHADOW_FIEND),
+        pick(1, Team::Dire, HeroId::AXE),
+    ];
+    let mut h = ContractHarness::new(config_for(MAP0, picks, true));
+    let spot = map_of(MAP0)
+        .rune_spots
+        .iter()
+        .find(|s| matches!(s.kind, bota_core::RuneSpotKind::River))
+        .expect("power rune spot")
+        .at;
+    let dire_home = Vec2::from_ints(16_500, 16_500);
+    h.cheat(0, Cheat::Teleport { at: spot });
+    h.cheat(1, Cheat::Teleport { at: dire_home });
+    h.cheat(
+        0,
+        Cheat::SpawnRune {
+            kind: RuneKind::Illusion,
+            at: spot,
+        },
+    );
+    h.step_idle(2);
+    if pick_up {
+        let rune = h.seat_view(0).runes[0].id;
+        h.step_orders(&[(
+            0,
+            None,
+            Order::Take {
+                target: Target::Unit(rune),
+            },
+        )]);
+    } else {
+        h.step_idle(1);
+    }
+    let mut frames = Vec::new();
+    for _ in 0..8 {
+        h.step_idle(1);
+        frames.push(h.seat_snapshot_bytes(1));
+    }
+    frames
+}
+
+#[test]
+fn fogged_illusions_leave_enemy_world_view_byte_identical() {
+    let quiet_manta = fog_scenario_bytes(HeroId::ANTIMAGE, |h| {
+        h.cheat(
+            0,
+            Cheat::Item {
+                item: ItemId::MANTA,
+            },
+        );
+        h.step_idle(2);
+    });
+    let active_manta = fog_scenario_bytes(HeroId::ANTIMAGE, |h| {
+        h.cheat(
+            0,
+            Cheat::Item {
+                item: ItemId::MANTA,
+            },
+        );
+        h.step_orders(&[(
+            0,
+            None,
+            Order::Use {
+                slot: ItemSlot(0),
+                target: Target::None,
+            },
+        )]);
+        h.step_idle(1);
+    });
+    assert_eq!(quiet_manta, active_manta, "fogged Manta must not leak");
+
+    assert_eq!(
+        illusion_rune_fog_bytes(false),
+        illusion_rune_fog_bytes(true),
+        "fogged Illusion Rune must not leak"
+    );
+
+    let quiet_naga = fog_scenario_bytes(HeroId::NAGA_SIREN, |h| h.step_idle(2));
+    let active_naga = fog_scenario_bytes(HeroId::NAGA_SIREN, |h| {
+        let slot = ability_slot(h, 0, AbilityId::MIRROR_IMAGE);
+        h.step_orders(&[(
+            0,
+            None,
+            Order::Cast {
+                slot,
+                target: Target::None,
+            },
+        )]);
+        h.step_idle(1);
+    });
+    assert_eq!(quiet_naga, active_naga, "fogged Mirror Image must not leak");
+}
+
+#[test]
+fn fogged_mischief_leaves_enemy_world_view_byte_identical_even_on_reentry() {
+    let (fog_a, re_a, bytes_a) = mischief_fog_and_reentry_views(false);
+    let (fog_b, re_b, bytes_b) = mischief_fog_and_reentry_views(true);
+    assert_eq!(fog_a, fog_b, "fogged Mischief leaked in fog");
+    assert_eq!(re_a, re_b, "fogged Mischief leaked on re-entry");
+    assert_eq!(bytes_a, bytes_b, "fogged Mischief wire bytes diverged");
+}
+
+#[test]
+fn diagonal_move_direction_across_full_map_succeeds_without_overflow() {
+    let picks = vec![
+        pick(0, Team::Radiant, HeroId::AXE),
+        pick(1, Team::Dire, HeroId::SVEN),
+    ];
+    let mut h = ContractHarness::new(config_for(MAP0, picks, true));
+    h.cheat(
+        0,
+        Cheat::Teleport {
+            at: Vec2::from_ints(1000, 1000),
+        },
+    );
+    h.step_orders(&[(
+        0,
+        None,
+        Order::MoveDirection {
+            toward: Vec2::from_ints(rules::MAP_SIZE, rules::MAP_SIZE),
+        },
+    )]);
+    h.cheat(
+        0,
+        Cheat::Teleport {
+            at: Vec2::from_ints(16_000, 16_000),
+        },
+    );
+    let uid = h.seat_view(0).player(SlotId(0)).unwrap().unit.unwrap();
+    let before = h.seat_view(0).unit(uid).unwrap().pos;
+    h.step_idle(15);
+    let after = h.seat_view(0).unit(uid).unwrap().pos;
+    assert!(
+        after.x > before.x && after.y > before.y,
+        "diagonal MoveDirection must advance northeast without Fixed overflow: {before:?} -> {after:?}"
+    );
+}

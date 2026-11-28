@@ -1032,6 +1032,7 @@ impl World {
             return false;
         }
         if stack.id == bota_core::SCEPTER_ITEM
+            && !item_muted_for_foreign_owner(self.owner.get(entity).copied(), &stack)
             && matches!(target, Target::Unit(_))
             && self.carried_level(entity, bota_proto::AbilityId::GOBLINS_GREED) > 0
             && !self.broken(entity)

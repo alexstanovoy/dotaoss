@@ -184,15 +184,15 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
                     .any(|u| u.team == side.enemy()
                         && (u.kind == UnitKind::Hero || bota_core::kind_def(u.kind).lane_creep))
             );
-            let entity = session
+            let enemy_slot = session
                 .current()
                 .unwrap()
                 .players
                 .iter()
                 .find(|p| p.team == side.enemy())
                 .unwrap()
-                .unit
-                .unwrap();
+                .slot;
+            let entity = session.body_of(enemy_slot).unwrap();
             assert!(
                 session.entity(entity).is_some(),
                 "the fogged body is remembered, not absent"

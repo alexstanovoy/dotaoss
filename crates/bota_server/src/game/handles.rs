@@ -83,9 +83,17 @@ struct Names {
     order: Stream,
     /// Handles to name on the tick being told; empty between calls.
     fresh: Vec<EntityId>,
-    /// The other side's heroes that were masked when the side was last told a view,
-    /// paired with whether Mischief was actively disguising them.
-    masked: Vec<(EntityId, bool)>,
+    /// The other side's heroes that were masked when the side was last told a view.
+    masked: Vec<MaskedHero>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct MaskedHero {
+    hero: EntityId,
+    /// Whether the viewer was shown this hero or an illusion of it while disguised.
+    exposed: bool,
+    /// Whether the viewer was shown this hero while Mischief disguised it.
+    mischief_exposed: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -141,7 +149,7 @@ impl Handles {
         if view.tick.is_multiple_of(SWEEP_TICKS) {
             side.sweep(world, view.tick);
         }
-        side.unmask(disguised);
+        side.unmask(world, disguised);
         side.rename(view.tick, founding, disguised, |visit| {
             view.visit_ids(visit)
         });
@@ -287,44 +295,56 @@ impl Names {
         });
     }
 
-    /// Lets go of the names of the other side's heroes, and of their
-    /// illusions, given before the newest illusion of each was made, and of
-    /// the heroes whose last illusion is gone: none of them names anything
-    /// any more, and the next telling names them afresh.
-    fn unmask(&mut self, disguised: &[Disguise]) {
+    fn forget_handle(&mut self, entity: &EntityId) {
+        if let Some(given) = self.given.remove(entity) {
+            self.behind.remove(&given.name);
+        }
+    }
+
+    fn sees_disguise(&self, world: &World, disguise: &Disguise) -> bool {
+        core::iter::once(&disguise.hero)
+            .chain(&disguise.illusions)
+            .any(|&id| world.of_wire(id).is_some_and(|e| world.shows(self.team, e)))
+    }
+
+    /// Lets go of the names of the other side's heroes, and of their illusions,
+    /// once the viewer is actually shown a body of the disguise, and forgets the
+    /// hero's alias when an exposed disguise ends. Hidden disguises never rotate
+    /// handles in fog.
+    fn unmask(&mut self, world: &World, disguised: &[Disguise]) {
         let masked = core::mem::take(&mut self.masked);
-        for (hero, _) in &masked {
-            if disguised.iter().all(|disguise| disguise.hero != *hero)
-                && let Some(given) = self.given.remove(hero)
-            {
-                self.behind.remove(&given.name);
+        for prev in &masked {
+            if prev.exposed && disguised.iter().all(|disguise| disguise.hero != prev.hero) {
+                self.forget_handle(&prev.hero);
             }
         }
-        for disguise in disguised
-            .iter()
-            .filter(|disguise| disguise.team != self.team)
-        {
-            self.masked.push((disguise.hero, disguise.mischief));
-            let prev_mischief = masked
-                .iter()
-                .find(|(hero, _)| *hero == disguise.hero)
-                .map(|(_, mischief)| *mischief);
-            if prev_mischief != Some(disguise.mischief)
-                && (disguise.mischief || prev_mischief == Some(true))
-                && let Some(given) = self.given.remove(&disguise.hero)
+        let team = self.team;
+        for disguise in disguised.iter().filter(|disguise| disguise.team != team) {
+            let prev = masked.iter().find(|m| m.hero == disguise.hero).copied();
+            let visible = self.sees_disguise(world, disguise);
+            let prev_exposed = prev.is_some_and(|m| m.exposed);
+            let prev_mischief = prev.is_some_and(|m| m.mischief_exposed);
+            let mischief_exposed = disguise.mischief && (prev_mischief || visible);
+            let exposed = prev_exposed || visible;
+            self.masked.push(MaskedHero {
+                hero: disguise.hero,
+                exposed,
+                mischief_exposed,
+            });
+            if (disguise.mischief && visible && !prev_mischief)
+                || (!disguise.mischief && prev_mischief)
             {
-                self.behind.remove(&given.name);
+                self.forget_handle(&disguise.hero);
             }
-            let group = core::iter::once(&disguise.hero).chain(&disguise.illusions);
-            for entity in group {
-                if let Some(given) = self
-                    .given
-                    .get(entity)
-                    .filter(|given| given.named < disguise.newest)
-                    .copied()
-                {
-                    self.given.remove(entity);
-                    self.behind.remove(&given.name);
+            if visible {
+                for entity in core::iter::once(&disguise.hero).chain(&disguise.illusions) {
+                    if self
+                        .given
+                        .get(entity)
+                        .is_some_and(|given| given.named < disguise.newest)
+                    {
+                        self.forget_handle(entity);
+                    }
                 }
             }
         }

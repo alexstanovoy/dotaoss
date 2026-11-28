@@ -35,10 +35,16 @@ class Routing(unittest.TestCase):
         self.assertEqual(groups_of("tools/bot_api_reference.tsv"), {"tooling"})
 
     def test_a_game_system_runs_its_group_the_pins_and_the_whole_matches_but_not_the_practice_map(self):
-        self.assertEqual(groups_of(f"{SERVER}/game/systems/walk.rs"), {"game_movement", "game_determinism", "server_matches"})
+        self.assertEqual(
+            groups_of(f"{SERVER}/game/systems/walk.rs"),
+            {"game_movement", "game_determinism", "game_world", "import_items", "server_matches"},
+        )
 
     def test_a_change_to_a_game_test_runs_no_whole_match(self):
-        self.assertEqual(groups_of(f"{SERVER}/game/systems/tests/pierce.rs"), {"game_combat", "game_determinism"})
+        self.assertEqual(
+            groups_of(f"{SERVER}/game/systems/tests/pierce.rs"),
+            {"game_combat", "game_determinism", "import_items"},
+        )
 
     def test_the_practice_map_runs_for_the_server_around_the_game_and_for_what_everything_shares(self):
         self.assertIn("server_practice", groups_of(f"{SERVER}/net/conn.rs"))
@@ -46,10 +52,19 @@ class Routing(unittest.TestCase):
         self.assertIn("server_practice", groups_of("crates/bota_core/src/lib.rs"))
 
     def test_a_game_test_file_runs_its_group_and_the_pins(self):
-        self.assertEqual(groups_of(f"{SERVER}/game/tests/runes.rs"), {"game_objectives", "game_determinism"})
+        self.assertEqual(
+            groups_of(f"{SERVER}/game/tests/runes.rs"),
+            {"game_objectives", "game_determinism", "import_items"},
+        )
 
     def test_the_world_runs_server_groups_and_consumers_with_real_matches(self):
-        expected = {g.name for g in GROUPS if g.name.startswith(("game_", "server_"))} | {"radovid", "admitted_builds", "lua", "gym"}
+        expected = {g.name for g in GROUPS if g.name.startswith(("game_", "server_"))} | {
+            "radovid",
+            "admitted_builds",
+            "import_items",
+            "lua",
+            "gym",
+        }
         self.assertEqual(groups_of(f"{SERVER}/game/world.rs"), expected)
 
     def test_a_proto_change_runs_everything_built_on_it(self):

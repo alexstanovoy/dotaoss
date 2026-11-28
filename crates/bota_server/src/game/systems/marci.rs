@@ -234,7 +234,7 @@ impl World {
                 from,
                 started: self.tick,
                 duration,
-                height: 250,
+                height: bota_core::MARCI_FORCED_HEIGHT,
                 tree_radius: 0,
                 landing: level.map(|level| Landing {
                     damage: 0,

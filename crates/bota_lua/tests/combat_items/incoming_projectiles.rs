@@ -4,6 +4,17 @@ use bota_lua::{LuaTeam, ScriptKind};
 use bota_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
 
 use crate::support::step_sessions as step;
+
+fn seen_unit(session: &bota_client_core::ClientSession, slot: usize) -> bota_proto::EntityId {
+    session
+        .current()
+        .expect("view")
+        .player(SlotId(slot as u8))
+        .expect("player")
+        .unit
+        .expect("target")
+}
+
 fn reader(observer: usize, actor: usize) -> LuaTeam {
     let slot = SlotId(observer as u8);
     let mut team = crate::support::default_team(
@@ -93,7 +104,7 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
             })
             .collect();
         step(&mut local, &mut sessions, &[&[stops[0]], &[stops[1]]]);
-        let target = sessions[observer].own_hero().expect("target").id;
+        let target = seen_unit(&sessions[actor], observer);
         let attack = sessions[actor]
             .issue(IssuedOrder::hero(Order::Attack {
                 target: Target::Unit(target),
@@ -109,7 +120,7 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
                 .expect("view")
                 .projectiles
                 .iter()
-                .any(|p| p.target == Some(target))
+                .any(|p| p.target == Some(seen_unit(&sessions[observer], observer)))
             {
                 found = true;
                 break;

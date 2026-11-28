@@ -1,6 +1,17 @@
 use crate::support;
 use bota_lua::{Limits, LuaTeam, ScriptKind};
 use bota_proto::{EffectId, HeroId, SlotId, Team};
+
+fn seen_unit(session: &bota_client_core::ClientSession, slot: usize) -> bota_proto::EntityId {
+    session
+        .current()
+        .unwrap()
+        .player(SlotId(slot as u8))
+        .unwrap()
+        .unit
+        .unwrap()
+}
+
 #[test]
 fn control_queries_read_the_visible_rule_facts() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
@@ -218,7 +229,7 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
             );
         }
         step(&mut local, &mut sessions, &commands);
-        let enemy_id = sessions[enemy].own_hero().unwrap().id;
+        let enemy_id = seen_unit(&sessions[observer], enemy);
         let mut a = local.clone();
         let mut b = local;
         let mut sa = sessions.clone();

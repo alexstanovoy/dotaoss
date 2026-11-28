@@ -116,6 +116,13 @@ fn hidden_caster(observer: usize) -> (LocalMatch, Vec<ClientSession>, EntityId, 
             .cheat(SlotId(enemy as u8), Some(id), cheat, &mut Vec::new());
     }
     advance(&mut local, &mut sessions, &[Vec::new(), Vec::new()]);
+    let enemy_id = sessions[observer]
+        .current()
+        .unwrap()
+        .player(SlotId(enemy as u8))
+        .unwrap()
+        .unit
+        .unwrap();
     local.world_mut().cheat(
         SlotId(enemy as u8),
         Some(id),
@@ -123,7 +130,6 @@ fn hidden_caster(observer: usize) -> (LocalMatch, Vec<ClientSession>, EntityId, 
         &mut Vec::new(),
     );
     advance(&mut local, &mut sessions, &[Vec::new(), Vec::new()]);
-    let enemy_id = sessions[enemy].own_hero().unwrap().id;
     assert!(
         !sessions[observer]
             .current()
@@ -177,9 +183,10 @@ fn damage_only_the_other_seat_observes_cannot_change_shared_damage_memory() {
     for observer in 0..2 {
         let enemy = 1 - observer;
         let (sa, sb, enemy_id) = fork_hidden_damage(observer);
+        let own_enemy_id = sa[enemy].own_hero().unwrap().id;
         assert_ne!(
-            sa[enemy].entity(enemy_id).unwrap().last_damage_taken,
-            sb[enemy].entity(enemy_id).unwrap().last_damage_taken,
+            sa[enemy].entity(own_enemy_id).unwrap().last_damage_taken,
+            sb[enemy].entity(own_enemy_id).unwrap().last_damage_taken,
             "the hidden self-damage really occurred"
         );
         let ha = &sa[observer].entity(enemy_id).unwrap().recent_damage;
