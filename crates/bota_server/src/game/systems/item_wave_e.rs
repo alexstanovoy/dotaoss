@@ -10,7 +10,7 @@ use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, SlotId, Target, Team, Uni
 
 use crate::game::{
     AeonProcCount, ChannelingMeteor, Entity, GoldPool, ItemStack, Landed, MantaIllusion,
-    MantaSplit, Modifier, PendingMeteor, Purpose, UnitOrder, World, wire_id,
+    MantaSplit, Modifier, PendingMeteor, StaticChargeDraws, UnitOrder, World, wire_id,
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
@@ -777,15 +777,7 @@ impl World {
                 && self.tick >= next_proc
             {
                 let chance = def.value_int("static_chance").clamp(0, 100) as u32;
-                let roll = self
-                    .rng
-                    .for_unit(
-                        Purpose::ItemProc,
-                        wire_id(blow.target),
-                        (self.tick % 251) as u8,
-                    )
-                    .below(100);
-                if roll < chance {
+                if self.roll_static_charge(blow.target) < chance {
                     let cd = def.value_ticks("static_cooldown").max(1);
                     if let Some(on_it) = self.modifiers.get_mut(blow.target) {
                         for h in &mut on_it.0 {
@@ -801,6 +793,31 @@ impl World {
                 }
             }
         }
+    }
+
+    /// A Static Charge roll in `0..100` for a blow on `holder` this tick. Every roll of a tick
+    /// takes the next draws of the holder's stream at that tick, so neither a later blow in the
+    /// same tick nor a blow in another tick repeats a draw.
+    pub(crate) fn roll_static_charge(&mut self, holder: Entity) -> u32 {
+        let now = self.tick;
+        let draws = &mut self.item_wave_e.static_charge_draws;
+        draws.retain(|entry| entry.tick == now);
+        let drawn = draws
+            .iter()
+            .find(|entry| entry.holder == holder)
+            .map_or(0, |entry| entry.drawn);
+        let mut stream = self.rng.for_static_charge(wire_id(holder), now, drawn);
+        let roll = stream.below(100);
+        let drawn = drawn.saturating_add(u8::try_from(stream.draws()).unwrap_or(u8::MAX));
+        match draws.iter_mut().find(|entry| entry.holder == holder) {
+            Some(entry) => entry.drawn = drawn,
+            None => draws.push(StaticChargeDraws {
+                holder,
+                tick: now,
+                drawn,
+            }),
+        }
+        roll
     }
 
     /// Dota 7.42 Starforge passive Frostfire Burn: applies a distinct 3.0s 60 DPS + 15% slow
