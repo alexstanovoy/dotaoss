@@ -30,11 +30,60 @@ pub fn respawn_wait(level: u8, penalty: u32, by_neutrals: bool) -> u32 {
     }
 }
 
-/// Reliable gold accrued since the horn. Build 6997's server alternates 20- and
-/// 21-tick award intervals. The fixed-rate clock pays their observed average
-/// without a game-time ramp or cumulative integer rounding.
+/// Build 6997's passive-gold timer. Source 2 rounds the server clock and its
+/// elapsed time independently in binary32, then resets to the time of each award.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PassiveGoldTimer {
+    last_award_time: f32,
+}
+
+impl PassiveGoldTimer {
+    pub const fn new(horn_tick: u32) -> Self {
+        Self {
+            last_award_time: passive_gold_time(horn_tick),
+        }
+    }
+
+    /// Binary32 state for deterministic fingerprints.
+    pub const fn time_bits(self) -> u32 {
+        self.last_award_time.to_bits()
+    }
+
+    /// Advance by one server tick and report whether it awards one gold.
+    #[allow(clippy::float_arithmetic)]
+    pub fn step(&mut self, server_tick: u32) -> bool {
+        const GOLD_INTERVAL: f32 = 60.0_f32 / 90.0_f32;
+        let now = passive_gold_time(server_tick);
+        if now - self.last_award_time < GOLD_INTERVAL {
+            return false;
+        }
+        self.last_award_time = now;
+        true
+    }
+}
+
+#[allow(clippy::float_arithmetic)]
+const fn passive_gold_time(server_tick: u32) -> f32 {
+    server_tick as f32 * (1.0_f32 / rules::TICKS_PER_SECOND as f32)
+}
+
+/// Awards in `(start_server_tick, end_server_tick]` with the timer initialized at
+/// `start_server_tick`. For a match window, subtract two prefixes anchored at its horn.
+pub fn passive_gold_between(start_server_tick: u32, end_server_tick: u32) -> i32 {
+    let mut timer = PassiveGoldTimer::new(start_server_tick);
+    (start_server_tick..end_server_tick)
+        .map(|tick| i32::from(timer.step(tick + 1)))
+        .sum()
+}
+
+/// Reliable gold accrued through `elapsed_ticks` after the given absolute horn tick.
+pub fn passive_gold_by_with_horn(horn_tick: u32, elapsed_ticks: u32) -> i32 {
+    passive_gold_between(horn_tick, horn_tick.saturating_add(elapsed_ticks))
+}
+
+/// Reliable gold accrued since the standard full-match horn.
 pub fn passive_gold_by(ticks: u32) -> i32 {
-    (u64::from(ticks) * 175 / (120 * u64::from(rules::TICKS_PER_SECOND))) as i32
+    passive_gold_by_with_horn(rules::DOTA_PREGAME_TICKS, ticks)
 }
 
 pub fn passive_gold_at(ticks: u32) -> i32 {
@@ -479,11 +528,34 @@ const fn recipe_fits(parts: &[ItemId]) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn passive_gold_matches_observed_two_minute_windows_without_a_time_ramp() {
+    fn passive_gold_default_horn_obeys_the_reset_timer_at_each_precision_boundary() {
         let window = 120 * crate::rules::TICKS_PER_SECOND;
-        assert_eq!(super::passive_gold_by(window), 175);
-        assert_eq!(super::passive_gold_by(2 * window), 350);
-        assert_eq!(super::passive_gold_by(30 * window), 5250);
+        assert_eq!(super::passive_gold_by(window), 174);
+        assert_eq!(super::passive_gold_by(2 * window), 349);
+        assert_eq!(super::passive_gold_by(6 * window), 1050);
+    }
+
+    #[test]
+    fn passive_gold_replays_keep_their_absolute_horn_phase() {
+        let window = 120 * crate::rules::TICKS_PER_SECOND;
+        for (horn, awards) in [
+            (18_001, [176, 175, 176, 176, 174, 175]),
+            (27_224, [175, 175, 174, 175, 174, 175]),
+        ] {
+            let mut timer = super::PassiveGoldTimer::new(horn);
+            let mut previous_total = 0;
+            for (index, expected) in awards.into_iter().enumerate() {
+                let from = index as u32 * window;
+                let through = from + window;
+                let stepped: i32 = (from + 1..=through)
+                    .map(|tick| i32::from(timer.step(horn + tick)))
+                    .sum();
+                assert_eq!(stepped, expected, "horn {horn}, window {index}");
+                let total = super::passive_gold_by_with_horn(horn, through);
+                assert_eq!(total - previous_total, stepped);
+                previous_total = total;
+            }
+        }
     }
 
     #[test]

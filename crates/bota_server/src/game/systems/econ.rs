@@ -1,8 +1,8 @@
 //! What a kill pays, what the clock pays, and getting a hero back on its feet.
 
 use bota_core::{
-    GoldRange, HERO, ModifierKind, assist_gold, denied_xp, fountain_landing_aim, fountain_pos,
-    hero_bounty, hero_def, hero_kill_xp, kind_def, passive_gold_at, rules,
+    GoldRange, HERO, ModifierKind, PassiveGoldTimer, assist_gold, denied_xp, fountain_landing_aim,
+    fountain_pos, hero_bounty, hero_def, hero_kill_xp, kind_def, rules,
 };
 use bota_proto::{EventKind, Fixed, GoldAward, GoldAwardKind, Team, UnitKind, Vec2};
 
@@ -41,17 +41,42 @@ fn team_bounty_earners(side: Team, killer_team: Option<Team>) -> Option<Team> {
     }
 }
 
+impl crate::engine::StateHash for PassiveGoldTimer {
+    fn state_hash(&self, fnv: &mut crate::engine::Fnv) {
+        fnv.u32(self.time_bits());
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for PassiveGoldTimer {
+    fn low() -> Self {
+        Self::new(1)
+    }
+
+    fn high() -> Self {
+        Self::new(2)
+    }
+}
+
 impl World {
-    /// Hands out the gold that arrives on its own, to every seat: what
-    /// [`passive_gold_at`] owes for this tick of the clock, plus any carried
+    /// Hands out the gold that arrives on its own, to every seat: the
+    /// passive-gold timer's award for this tick, plus any carried
     /// `bonus_gpm` (e.g. Greedy neutral enchantment).
     pub fn passive_gold(&mut self) {
         let horn = self.schedule().horn;
-        if self.clock() <= horn {
+        let clock = self.clock();
+        if clock < horn {
             return;
         }
-        let since = self.clock() - horn;
-        let due = passive_gold_at(since);
+        let due = i32::from(
+            self.passive_gold_timer
+                .get_or_insert_with(|| PassiveGoldTimer::new(horn))
+                .step(clock),
+        );
+        let since = clock - horn;
+        if since == 0 {
+            return;
+        }
         let ticks_per_min = u64::from(rules::TICKS_PER_SECOND) * 60;
         for index in 0..self.seats.len() {
             if self.seats[index].abandoned {
