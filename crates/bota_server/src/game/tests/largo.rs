@@ -464,9 +464,17 @@ fn blocked_catchy_lick_spends_one_charge_and_echo_spends_none() {
     let hp = fx.hp(fx.foe);
     fx.cast(0, CATCHY_LICK, Target::Unit(wire_id(fx.foe)));
     fx.step(8);
-    assert_eq!(fx.world.largo.lick_charges.len(), 1);
-    assert_eq!(fx.world.largo.lick_charges[0].unit, fx.hero);
-    assert_eq!(fx.world.largo.lick_charges[0].charges, 1);
+    assert_eq!(
+        fx.world.remaining_charges(fx.hero, AbilityId::CATCHY_LICK),
+        Some(1)
+    );
+    assert!(
+        !fx.world
+            .death_prophet
+            .charges
+            .iter()
+            .any(|slot| slot.owner == fx.foe)
+    );
     assert_eq!(fx.hp(fx.foe), hp);
 }
 

@@ -2177,16 +2177,15 @@ fn a_damage_block_answers_to_a_physical_cleave_and_nothing_else_that_is_not_an_a
     }
 }
 
-/// Quell counts each kind once, for melee and ranged carriers alike: two Quelling Blades 8 / 4,
-/// two Battle Furies 10 / 5, one of each 18 / 9 (`damage_bonus`, `damage_bonus_ranged`,
-/// `quelling_bonus`, `quelling_bonus_ranged`).
+/// Quell keeps the highest single bonus across Quelling Blade and Battle Fury (8 / 10 melee,
+/// 4 / 5 ranged): carrying both applies only Battle Fury's bonus.
 #[test]
 fn quell_counts_each_kind_once_for_melee_and_ranged_carriers() {
     for (hero, qb, bf) in [(HeroId::PUDGE, 8, 10), (HeroId::SHADOW_FIEND, 4, 5)] {
         for (items, quell) in [
             ([ItemId::QUELLING_BLADE, ItemId::QUELLING_BLADE], qb),
             ([ItemId::BATTLE_FURY, ItemId::BATTLE_FURY], bf),
-            ([ItemId::QUELLING_BLADE, ItemId::BATTLE_FURY], qb + bf),
+            ([ItemId::QUELLING_BLADE, ItemId::BATTLE_FURY], qb.max(bf)),
         ] {
             let (world, unit, _) = duel(hero, &items, HeroId::PUDGE, Vec2::from_ints(300, 0));
             let got = world.stats.get(unit).expect("derived").damage_to_creeps;

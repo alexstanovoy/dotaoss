@@ -83,8 +83,8 @@ fn shrapnel_delay_dot_slow_vision_non_stacking_and_charges() {
     f.cast(0, SLOT_Q, Target::Pos(foe_pos));
     f.step(20);
     assert_eq!(
-        f.world.sniper.charges_of(f.hero, rules::SHRAPNEL_CHARGES),
-        2
+        f.world.remaining_charges(f.hero, AbilityId::SHRAPNEL),
+        Some(2)
     );
     assert_eq!(f.hp(f.foe), hp_before);
     assert!(!f.world.shows(Team::Radiant, f.foe));
@@ -100,8 +100,8 @@ fn shrapnel_delay_dot_slow_vision_non_stacking_and_charges() {
     f.cast(0, SLOT_Q, Target::Pos(foe_pos));
     f.step(50);
     assert_eq!(
-        f.world.sniper.charges_of(f.hero, rules::SHRAPNEL_CHARGES),
-        1
+        f.world.remaining_charges(f.hero, AbilityId::SHRAPNEL),
+        Some(1)
     );
     let hp_overlap_start = f.hp(f.foe);
     f.step(30);
@@ -116,11 +116,16 @@ fn shrapnel_delay_dot_slow_vision_non_stacking_and_charges() {
     f.cast(0, SLOT_Q, Target::Pos(foe_pos));
     f.step(12);
     assert_eq!(
-        f.world.sniper.charges_of(f.hero, rules::SHRAPNEL_CHARGES),
-        0
+        f.world.remaining_charges(f.hero, AbilityId::SHRAPNEL),
+        Some(0)
     );
     f.step(155);
-    assert!(f.world.sniper.charges_of(f.hero, rules::SHRAPNEL_CHARGES) >= 1);
+    assert!(
+        f.world
+            .remaining_charges(f.hero, AbilityId::SHRAPNEL)
+            .unwrap_or(0)
+            >= 1
+    );
 }
 
 #[test]
@@ -485,6 +490,7 @@ fn refresher_restores_ability_charges_and_keeps_shared_item_cooldowns() {
     use super::hero_harness::give_item_key;
     use bota_proto::ItemId;
     let mut f = HeroTestFixture::new(HeroId::SNIPER, 400);
+    f.set_level_and_skills(f.hero, 6, [1, 1, 1, 1]);
     let at = f.pos(f.foe);
     for _ in 0..bota_core::rules::SHRAPNEL_CHARGES {
         assert!(f.world.cast_shrapnel(f.hero, 0, Target::Pos(at)).is_some());

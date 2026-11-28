@@ -217,10 +217,37 @@ fn persuasion_refuses_a_creep_another_player_controls() {
         None,
         1,
     );
+    let golem = f.world.spawn_timed_summon(
+        foe,
+        AbilityId::CHAOTIC_OFFERING,
+        &bota_core::heroes::warlock::WARLOCK_GOLEM_UNITS[0],
+        at + Vec2::from_ints(40, 0),
+        0,
+        None,
+        1,
+    );
+    let thunderhide = f.world.spawn_timed_summon(
+        foe,
+        AbilityId::SUMMON_THUNDERHIDE,
+        &bota_core::heroes::beastmaster::THUNDERHIDE_UNIT,
+        at + Vec2::from_ints(80, 0),
+        0,
+        None,
+        1,
+    );
     f.world.settle();
     assert_eq!(f.world.team.get(summon), Some(&Team::Dire));
-    assert!(!persuade(&mut f, summon));
-    assert_eq!(f.world.owner_seat_of(summon), Some(SlotId(1)));
+    assert!(persuade(&mut f, summon));
+    assert_eq!(f.world.team.get(summon), Some(&Team::Radiant));
+    assert_eq!(f.world.owner_seat_of(summon), Some(SlotId(0)));
+
+    for protected in [golem, thunderhide] {
+        f.world.refresh_cooldowns(f.hero, false);
+        assert!(f.world.is_creep_hero(protected));
+        assert!(!persuade(&mut f, protected));
+        assert_eq!(f.world.team.get(protected), Some(&Team::Dire));
+        assert_eq!(f.world.owner_seat_of(protected), Some(SlotId(1)));
+    }
 }
 
 #[test]

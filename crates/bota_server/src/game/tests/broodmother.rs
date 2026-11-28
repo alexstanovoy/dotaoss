@@ -432,7 +432,23 @@ fn broodmother_spawn_spiderlings_nuke_summons_spiderites_cap_lotus_bkb_and_reset
     );
     assert_eq!(fx.world.broodmother.webs.len(), 1);
     assert_eq!(fx.world.broodmother.snares.len(), 1);
-    assert_eq!(fx.world.broodmother.charges.len(), 2);
+    assert_eq!(
+        fx.world
+            .death_prophet
+            .charges
+            .iter()
+            .filter(|c| c.owner == fx.hero)
+            .count(),
+        2
+    );
+    assert_eq!(
+        fx.world.remaining_charges(fx.hero, AbilityId::SPIN_WEB),
+        Some(2)
+    );
+    assert_eq!(
+        fx.world.remaining_charges(fx.hero, AbilityId::STICKY_SNARE),
+        Some(1)
+    );
     assert_eq!(fx.world.broodmother.active_hungers.len(), 1);
 
     // ResetHero cleans up Broodmother state.
@@ -441,7 +457,13 @@ fn broodmother_spawn_spiderlings_nuke_summons_spiderites_cap_lotus_bkb_and_reset
         .cheat(SlotId(0), Some(fx.hero), Cheat::ResetHero, &mut Vec::new());
     assert!(fx.world.broodmother.webs.is_empty());
     assert!(fx.world.broodmother.snares.is_empty());
-    assert!(fx.world.broodmother.charges.is_empty());
+    assert!(
+        !fx.world
+            .death_prophet
+            .charges
+            .iter()
+            .any(|c| c.owner == fx.hero)
+    );
     assert!(fx.world.broodmother.active_hungers.is_empty());
 }
 

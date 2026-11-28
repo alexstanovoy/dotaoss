@@ -202,7 +202,10 @@ fn phantom_assassin_phantom_strike_charges_ally_no_buff_reflect_no_leak_dead_tic
         "Phantom Strike on an allied unit must not grant the attack speed buff"
     );
     // Both charges spent -> slot is now on charge restore cooldown.
-    assert!(fx.world.abilities.get(fx.hero).unwrap().slots[usize::from(STRIKE)].cooldown > 0);
+    let strike_slot = fx.world.abilities.get(fx.hero).unwrap().slots[usize::from(STRIKE)];
+    let strike_def = bota_core::ability_def(strike_slot.id).expect("Phantom Strike def");
+    assert!(fx.world.cast_wait(fx.hero, strike_slot, strike_def) > 0);
+    assert_eq!(fx.world.project_ability_charges(fx.hero, &strike_slot).0, 0);
 
     // P1 #8: Kill PA while charges == 0 and verify Phantom Strike charges continue recharging while dead.
     let recharge_before_death = fx

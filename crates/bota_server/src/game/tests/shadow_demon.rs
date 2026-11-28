@@ -349,18 +349,18 @@ fn purge_talent_applies_stacks_and_uses_the_talented_scepter_recharge() {
     f.world.set_order(f.foe, UnitOrder::Stand);
     let foe = Target::Unit(wire_id(f.foe));
     assert!(f.world.begin_ability(f.hero, AbilitySlot(5), foe));
-    let charges = f.world.shadow_demon.purge_charges[0];
-    assert_eq!(charges.charges, 1);
-    assert_eq!(charges.restore_ticks, 40 * 30);
+    let slot = f.world.abilities.get(f.hero).unwrap().slots[5];
+    let (charges, restore_ticks) = f.world.project_ability_charges(f.hero, &slot);
+    assert_eq!(charges, 1);
+    assert_eq!(restore_ticks, 40 * 30);
     f.step(31);
     assert_eq!(f.world.shadow_demon.poison_tracks[0].stacks, 2);
     assert!(f.world.begin_ability(f.hero, AbilitySlot(5), foe));
-    let charges = f.world.shadow_demon.purge_charges[0];
-    assert_eq!(charges.charges, 0);
-    assert_eq!(
-        f.world.abilities.get(f.hero).unwrap().slots[5].cooldown,
-        u32::from(charges.restore_ticks)
-    );
+    let slot = f.world.abilities.get(f.hero).unwrap().slots[5];
+    let def = bota_core::ability_def(slot.id).expect("Demonic Purge def");
+    let (charges, restore_ticks) = f.world.project_ability_charges(f.hero, &slot);
+    assert_eq!(charges, 0);
+    assert_eq!(f.world.cast_wait(f.hero, slot, def), restore_ticks);
     assert!(!f.world.begin_ability(f.hero, AbilitySlot(5), foe));
 }
 
@@ -516,6 +516,7 @@ fn purge_reflection_uses_no_reflector_charges_and_linkens_still_spends_original(
     f.set_level_and_skills(reflector, 18, [4, 4, 4, 1, 0, 3, 1]);
     for (unit, slot) in [(f.hero, 0), (reflector, 2)] {
         f.world.seats[slot].upgrades.scepter_blessing = true;
+        grant_shard(&mut f.world, unit);
         f.world.fill_pools(unit);
     }
     give_item(&mut f.world, reflector, SlotId(2), ItemId::LINKENS_SPHERE);
@@ -531,11 +532,20 @@ fn purge_reflection_uses_no_reflector_charges_and_linkens_still_spends_original(
         );
         f.step(1);
     }
-    assert_eq!(f.world.shadow_demon.purge_charges[0].charges, 0);
+    assert_eq!(
+        f.world
+            .remaining_charges(reflector, AbilityId::DEMONIC_PURGE),
+        Some(0)
+    );
     f.use_item_on(2, 1, reflector);
     f.step(2);
     assert!(f.world.has_echo_shell(reflector));
-    let cooldown = f.world.abilities.get(reflector).unwrap().slots[5].cooldown;
+    let wait = |world: &crate::game::World, unit, idx: usize| {
+        let slot = world.abilities.get(unit).unwrap().slots[idx];
+        let def = bota_core::ability_def(slot.id).expect("ability def");
+        world.cast_wait(unit, slot, def)
+    };
+    let cooldown = wait(&f.world, reflector, 5);
     let started = f.world.tick;
     let purge = Order::Cast {
         slot: AbilitySlot(5),
@@ -546,11 +556,20 @@ fn purge_reflection_uses_no_reflector_charges_and_linkens_still_spends_original(
     f.step(15);
     assert!(f.has_effect(f.hero, EffectId::SHADOW_DEMON_PURGE_SLOW));
     assert!(!f.has_effect(reflector, EffectId::SHADOW_DEMON_PURGE_SLOW));
-    assert_eq!(f.world.shadow_demon.purge_charges[0].charges, 0);
-    assert_eq!(f.world.shadow_demon.purge_charges[1].charges, 1);
-    let book = f.world.abilities.get(reflector).unwrap();
-    assert_eq!(book.slots[5].cooldown, cooldown - (f.world.tick - started));
-    assert_eq!(book.slots[4].cooldown, book.slots[5].cooldown);
+    assert_eq!(
+        f.world
+            .remaining_charges(reflector, AbilityId::DEMONIC_PURGE),
+        Some(0)
+    );
+    assert_eq!(
+        f.world.remaining_charges(f.hero, AbilityId::DEMONIC_PURGE),
+        Some(1)
+    );
+    assert_eq!(
+        wait(&f.world, reflector, 5),
+        cooldown - (f.world.tick - started)
+    );
+    assert_eq!(wait(&f.world, reflector, 4), wait(&f.world, reflector, 5));
 }
 
 #[test]
@@ -750,8 +769,14 @@ fn refresher_and_refresh_cheat_restore_both_shadow_demon_charge_pools() {
                 f.step(84);
             }
         }
-        assert_eq!(f.world.shadow_demon.disruption_charges[0].charges, 0);
-        assert_eq!(f.world.shadow_demon.purge_charges[0].charges, 0);
+        assert_eq!(
+            f.world.remaining_charges(f.hero, AbilityId::DISRUPTION),
+            Some(0)
+        );
+        assert_eq!(
+            f.world.remaining_charges(f.hero, AbilityId::DEMONIC_PURGE),
+            Some(0)
+        );
         if cheat {
             f.order(
                 0,
@@ -763,26 +788,25 @@ fn refresher_and_refresh_cheat_restore_both_shadow_demon_charge_pools() {
             f.use_item(0, 0, Target::None);
             f.step(2);
         }
-        for charges in [
-            f.world.shadow_demon.disruption_charges[0],
-            f.world.shadow_demon.purge_charges[0],
-        ] {
-            assert_eq!(charges.charges, 2);
-            assert_eq!(charges.restore_ticks, 0);
-        }
-        for slot in [0, 4, 5] {
-            assert_eq!(
-                f.world.abilities.get(f.hero).unwrap().slots[slot].cooldown,
-                0
-            );
+        for slot_idx in [0, 4, 5] {
+            let slot = f.world.abilities.get(f.hero).unwrap().slots[slot_idx];
+            let def = bota_core::ability_def(slot.id).expect("ability def");
+            assert_eq!(f.world.cast_wait(f.hero, slot, def), 0);
+            assert_eq!(f.world.project_ability_charges(f.hero, &slot), (2, 0));
         }
 
         f.step(84);
         f.world.fill_pools(f.hero);
         assert!(f.world.begin_ability(f.hero, AbilitySlot(0), foe));
         assert!(f.world.begin_ability(f.hero, AbilitySlot(5), foe));
-        assert_eq!(f.world.shadow_demon.disruption_charges[0].charges, 1);
-        assert_eq!(f.world.shadow_demon.purge_charges[0].charges, 1);
+        assert_eq!(
+            f.world.remaining_charges(f.hero, AbilityId::DISRUPTION),
+            Some(1)
+        );
+        assert_eq!(
+            f.world.remaining_charges(f.hero, AbilityId::DEMONIC_PURGE),
+            Some(1)
+        );
     }
 }
 
@@ -803,8 +827,15 @@ fn wtf_keeps_shadow_demon_charges_free_for_repeated_casts() {
         assert!(f.world.begin_ability(f.hero, AbilitySlot(4), own));
         f.step(84);
     }
-    assert!(f.world.shadow_demon.disruption_charges.is_empty());
-    assert!(f.world.shadow_demon.purge_charges.is_empty());
+    assert!(f.world.death_prophet.charges.is_empty());
+    assert_eq!(
+        f.world.remaining_charges(f.hero, AbilityId::DISRUPTION),
+        Some(2)
+    );
+    assert_eq!(
+        f.world.remaining_charges(f.hero, AbilityId::DEMONIC_PURGE),
+        Some(2)
+    );
 }
 
 fn charged_shadow_demon() -> HeroTestFixture {

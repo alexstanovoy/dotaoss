@@ -732,7 +732,7 @@ impl World {
                 || (self.drafted_kits.enabled
                     && blow.attack
                     && blow.source.is_some_and(|attacker| {
-                        self.hero.get(attacker) == Some(&bota_proto::HeroId::BANE)
+                        self.hero_innate(attacker) == Some(Ab::ICHOR_OF_NYCTASHA)
                             || self.carried_level(attacker, Ab::NIGHTMARE) > 0
                     }))
             {

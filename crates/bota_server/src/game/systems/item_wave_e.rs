@@ -577,19 +577,7 @@ impl World {
     }
 
     fn item_excluded_creep_hero(&self, unit: Entity) -> bool {
-        use bota_core::heroes::{
-            BREWLING_UNITS, SPIRIT_BEAR_UNIT, VISAGE_FAMILIAR_UNITS, WARLOCK_GOLEM_SCEPTER_UNITS,
-            WARLOCK_GOLEM_UNITS, elder_titan::ASTRAL_SPIRIT_UNIT,
-        };
-        self.def.get(unit).is_some_and(|def| {
-            [&SPIRIT_BEAR_UNIT, &ASTRAL_SPIRIT_UNIT]
-                .into_iter()
-                .chain(BREWLING_UNITS.iter().flatten())
-                .chain(VISAGE_FAMILIAR_UNITS.iter())
-                .chain(WARLOCK_GOLEM_UNITS.iter())
-                .chain(WARLOCK_GOLEM_SCEPTER_UNITS.iter())
-                .any(|excluded| def.0 == excluded)
-        })
+        self.is_creep_hero(unit)
     }
 
     pub(crate) fn travel_boots_tier(&self, user: Entity) -> u8 {

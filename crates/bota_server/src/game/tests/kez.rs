@@ -319,9 +319,10 @@ fn a_drafted_echo_slash_works_without_a_discipline() {
     let shown = hud(&fx.world, fx.hero);
     assert!(shown.contains(&Ab::ECHO_SLASH));
     assert!(
-        !shown.contains(&Ab::FALCON_RUSH),
-        "Falcon Rush needs Switch Discipline"
+        shown.contains(&Ab::FALCON_RUSH),
+        "build-6997 Ability Draft exposes Kez's paired Sai action without Switch Discipline"
     );
+    assert!(!shown.contains(&Ab::SWITCH_DISCIPLINE));
     let book = fx.world.abilities.get_mut(fx.hero).unwrap();
     book.slots
         .iter_mut()

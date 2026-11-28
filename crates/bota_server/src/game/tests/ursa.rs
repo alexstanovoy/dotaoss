@@ -139,10 +139,14 @@ fn earthshock_hop_root_disable_stun_interrupt_bkb_shard_l25_charges_and_refresh(
     // Spend 2nd charge, then verify P1 #9: `refresh_cooldowns` restores Earthshock charges to 2!
     f.cast(0, 0, Target::None);
     f.step(12);
-    assert_eq!(f.world.earthshock_charges.0[0].charges, 0);
+    assert_eq!(
+        f.world.remaining_charges(f.hero, AbilityId::EARTHSHOCK),
+        Some(0)
+    );
     f.world.refresh_cooldowns(f.hero, false);
     assert_eq!(
-        f.world.earthshock_charges.0[0].charges, 2,
+        f.world.remaining_charges(f.hero, AbilityId::EARTHSHOCK),
+        Some(2),
         "refresh_cooldowns must restore L25R Earthshock charges to max"
     );
 

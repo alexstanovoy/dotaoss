@@ -215,6 +215,12 @@ pub fn draftable_kit(hero: HeroId) -> Option<HeroDraftPool> {
 pub const MORPHLING_DRAFT_ABILITIES: [AbilityId; 2] =
     [AbilityId::WAVEFORM, AbilityId::ADAPTIVE_STRIKE];
 
+/// Whether `hero` contributes the reduced two-basic, no-ultimate build-6997 draft pool.
+#[must_use]
+pub const fn uses_reduced_draft_pool(hero: HeroId) -> bool {
+    hero.0 == HeroId::MORPHLING.0
+}
+
 pub const AD_POOF_RANGE: i32 = 2000;
 
 /// Sai actions in 6997 use visible AD aliases of the existing actions.

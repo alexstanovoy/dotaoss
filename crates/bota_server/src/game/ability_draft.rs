@@ -760,7 +760,7 @@ fn draft_pool(
             taken_by: None,
         });
         let kit = draftable_kit(hero).expect("registered draft kit");
-        let basics = if hero == HeroId::MORPHLING {
+        let basics = if bota_core::uses_reduced_draft_pool(hero) {
             MORPHLING_DRAFT_ABILITIES.as_slice()
         } else {
             kit.basics.as_slice()
@@ -771,12 +771,16 @@ fn draft_pool(
                 .copied()
                 .map(|id| draft_ability(hero, id, false)),
         );
-        if hero != HeroId::MORPHLING {
+        if !bota_core::uses_reduced_draft_pool(hero) {
             abilities.push(draft_ability(hero, kit.ultimate, true));
         }
     }
     // A body-only draw has no spare abilities from which to complete Morphling's quota.
-    if count == seats && heroes.iter().any(|slot| slot.hero == HeroId::MORPHLING) {
+    if count == seats
+        && heroes
+            .iter()
+            .any(|slot| bota_core::uses_reduced_draft_pool(slot.hero))
+    {
         let donor = deck[count];
         let kit = draftable_kit(donor).expect("registered draft kit");
         abilities.push(draft_ability(donor, kit.basics[0], false));
@@ -804,7 +808,7 @@ fn initial_completion(
         .zip(heroes)
         .map(|(seat, entry)| {
             let kit = draftable_kit(entry.hero).expect("draftable body");
-            let (basics, ultimate) = if entry.hero == HeroId::MORPHLING {
+            let (basics, ultimate) = if bota_core::uses_reduced_draft_pool(entry.hero) {
                 (MORPHLING_DRAFT_ABILITIES.to_vec(), None)
             } else {
                 (kit.basics.to_vec(), Some(kit.ultimate))
@@ -819,7 +823,7 @@ fn initial_completion(
         .collect();
     if let Some(index) = completion
         .iter()
-        .position(|seat| seat.hero == Some(HeroId::MORPHLING))
+        .position(|seat| seat.hero.is_some_and(bota_core::uses_reduced_draft_pool))
     {
         let used = |id| {
             completion
@@ -1326,6 +1330,40 @@ impl World {
         self.abilities
             .get(unit)
             .is_some_and(|book| book.active_entries().any(|(_, entry)| entry.id == ability))
+    }
+
+    pub(crate) fn ad_slot_visibility(&self, ability: AbilityId) -> Option<bool> {
+        if !self.drafted_kits.enabled {
+            return None;
+        }
+        if bota_core::ad_sai_action(ability) {
+            return Some(true);
+        }
+        matches!(
+            ability,
+            AbilityId::SPIT_CREEP | AbilityId::SUN_RAY_TOGGLE_MOVE | AbilityId::SWITCH_DISCIPLINE
+        )
+        .then_some(false)
+    }
+
+    pub(crate) fn ad_cast_range_override(&self, ability: AbilityId) -> Option<i32> {
+        (self.drafted_kits.enabled && ability == AbilityId::POOF)
+            .then_some(bota_core::AD_POOF_RANGE)
+    }
+
+    pub(crate) const fn ad_contextual_hud_pair(parent: AbilityId, action: AbilityId) -> bool {
+        parent.0 == AbilityId::GOBBLE_UP.0 && action.0 == AbilityId::SPIT_CREEP.0
+    }
+
+    pub(crate) fn ad_contextual_replacement(
+        &self,
+        entity: Entity,
+        ability: AbilityId,
+    ) -> Option<AbilityId> {
+        (self.drafted_kits.enabled
+            && ability == AbilityId::GOBBLE_UP
+            && self.has_effect(entity, bota_proto::EffectId::SNAPFIRE_GOBBLE_UP_BELLY))
+        .then_some(AbilityId::SPIT_CREEP)
     }
 }
 

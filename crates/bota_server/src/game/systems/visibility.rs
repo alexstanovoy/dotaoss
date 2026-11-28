@@ -159,13 +159,6 @@ impl SightScratch {
     pub(crate) fn cached_line_hits(&self) -> usize {
         self.lines.hits
     }
-
-    #[cfg(test)]
-    pub(crate) fn has_true_viewer(&self, side: Team, at: Vec2, radius: i32) -> bool {
-        self.true_viewers.iter().any(|viewer| {
-            viewer.side == side && viewer.from == at && viewer.true_sight == Fixed::from_int(radius)
-        })
-    }
 }
 
 /// One entity as the sight system reads it: what it is, where it stands and

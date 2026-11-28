@@ -11,7 +11,7 @@ use crate::game::{
     AbilityChargeSlot, GyrocopterState, MAX_CALL_DOWNS, MAX_DEATH_WARDS, MAX_DEPTH_SHROUDS,
     MAX_DUST_ZONES, MAX_FOW_VIEWERS, MAX_HOMING_MISSILES, MAX_NETHERTOXIN_POOLS,
     MAX_NETHERTOXIN_SHOTS, MAX_PLASMA_RINGS, MAX_SEEDS_ZONES, MAX_SILENCE_ORBS, MAX_SMOKE_CLOUDS,
-    Modifier, PounceCharges, SideGunnerClock, StormSurgeCooldown, wire_id,
+    Modifier, SideGunnerClock, StormSurgeCooldown, wire_id,
 };
 
 fn issue_cheat(fx: &mut HeroTestFixture, slot: u8, cheat: Cheat) {
@@ -281,11 +281,6 @@ fn refresh_resets_internal_cooldowns_and_charges() {
         .item_wave_c
         .spell_proc_cooldowns
         .push((fx.hero, 180, 90));
-    fx.world.slark.pounce_charges.push(PounceCharges {
-        unit: fx.hero,
-        charges: 0,
-        restore_ticks: 300,
-    });
     fx.world.razor.storm_surge_cds.push(StormSurgeCooldown {
         owner: fx.hero,
         ready_tick: fx.world.tick + 90,
@@ -293,6 +288,13 @@ fn refresh_resets_internal_cooldowns_and_charges() {
     fx.world.gyrocopter.side_gunners.push(SideGunnerClock {
         owner: fx.hero,
         cooldown_ticks: 39,
+    });
+    fx.world.death_prophet.charges.push(AbilityChargeSlot {
+        owner: fx.hero,
+        ability: AbilityId::POUNCE,
+        charges: 0,
+        max_charges: 2,
+        recharge_left: 300,
     });
     fx.world.death_prophet.charges.push(AbilityChargeSlot {
         owner: fx.hero,
@@ -332,11 +334,12 @@ fn refresh_resets_internal_cooldowns_and_charges() {
         midas_after.charges >= 2 && midas_after.recharge_left == 0,
         "RefreshHero must refill Hand of Midas charges and clear recharge_left"
     );
-    assert!(fx.world.slark.pounce_charges.is_empty());
+    assert!(
+        fx.world.death_prophet.charges.is_empty(),
+        "RefreshHero must prune unified ability charge debt rows back to full capacity"
+    );
     assert!(fx.world.razor.storm_surge_cds.is_empty());
     assert!(fx.world.gyrocopter.side_gunners.is_empty());
-    assert_eq!(fx.world.death_prophet.charges[0].charges, 4);
-    assert_eq!(fx.world.death_prophet.charges[0].recharge_left, 0);
     let helix_ready = fx
         .world
         .modifiers

@@ -124,8 +124,9 @@ fn adding_roshan_items_keeps_the_preexisting_catalogue_prefix_identical() {
         // Dota 7.42's 0.50s ward placement cooldown (Observer, Sentry, Dispenser)
         // and removing Blink Dagger's pre-7.42 960 overshoot clamp. Build 6997's
         // `IsTempestDoubleClonable` marks on the consumables, wards and Bottle of this prefix move
-        // it too.
-        digest: 0x68e3_29ce_2cbe_69d1,
+        // it too, as do the 1.00s standalone ward placement cooldowns (Observer, Sentry) and
+        // item stacking/freshness rules.
+        digest: 0x62e0_f3ca_5771_da87,
     };
     assert_eq!(
         crate::Catalogue::first(previous.items)

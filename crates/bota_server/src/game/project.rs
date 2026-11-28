@@ -1832,18 +1832,8 @@ impl World {
         held: &crate::game::AbilityState,
         own_side: bool,
     ) -> bool {
-        if self.drafted_kits.enabled {
-            if bota_core::ad_sai_action(held.id) {
-                return true;
-            }
-            if matches!(
-                held.id,
-                AbilityId::SPIT_CREEP
-                    | AbilityId::SUN_RAY_TOGGLE_MOVE
-                    | AbilityId::SWITCH_DISCIPLINE
-            ) {
-                return false;
-            }
+        if let Some(shown) = self.ad_slot_visibility(held.id) {
+            return shown;
         }
         if matches!(
             held.id,
@@ -2070,8 +2060,8 @@ impl World {
         view: &mut AbilityView,
         edda_extended: bool,
     ) {
-        if ability.id == AbilityId::POOF && self.drafted_kits.enabled {
-            view.range = bota_core::AD_POOF_RANGE;
+        if let Some(range) = self.ad_cast_range_override(ability.id) {
+            view.range = range;
         } else if ability.id == AbilityId::DEAD_SHOT || edda_extended {
             view.range = self.ability_cast_range(entity, ability.id, ability.level, false);
         }
@@ -2292,10 +2282,10 @@ impl World {
                                 .iter()
                                 .position(|&song| song == action.id)
                                 == Some(shown_pos)
+                                || Self::ad_contextual_hud_pair(held.id, action.id)
                                 || matches!(
                                     (held.id, action.id),
                                     (AbilityId::TIME_WALK, AbilityId::TIME_WALK_REVERSE)
-                                        | (AbilityId::GOBBLE_UP, AbilityId::SPIT_CREEP)
                                         | (AbilityId::JETPACK, AbilityId::JETPACK_TOGGLE)
                                         | (
                                             AbilityId::REACTIVE_TAZER,
@@ -2440,13 +2430,10 @@ impl World {
         entity: Entity,
         original: &crate::game::AbilityState,
     ) -> Option<AbilityId> {
+        if let Some(replacement) = self.ad_contextual_replacement(entity, original.id) {
+            return Some(replacement);
+        }
         let replacement = match original.id {
-            AbilityId::GOBBLE_UP
-                if self.drafted_kits.enabled
-                    && self.has_effect(entity, bota_proto::EffectId::SNAPFIRE_GOBBLE_UP_BELLY) =>
-            {
-                AbilityId::SPIT_CREEP
-            }
             AbilityId::NOTHL_PROJECTION
                 if self.drafted_kits.enabled && self.is_in_nothl_projection(entity) =>
             {

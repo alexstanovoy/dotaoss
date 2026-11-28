@@ -242,6 +242,7 @@ fn advance_recharge(slot: &mut AbilityChargeSlot, pool: Pool, ticks: u32) -> boo
     }
     slot.max_charges = pool.capacity;
     slot.charges = pool.capacity - spent;
+    slot.recharge_left = slot.recharge_left.min(pool.period);
     if ticks >= slot.recharge_left {
         slot.charges += 1;
         slot.recharge_left = pool.period;
