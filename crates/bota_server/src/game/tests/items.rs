@@ -940,3 +940,64 @@ fn linkens_sphere_absorbs_gush_and_dead_in_the_water_at_impact() {
         assert!(spent, "absorbing {effect:?} puts the sphere on cooldown");
     }
 }
+
+/// Ticks a Magic Missile an Anti-Mage sends back stuns its Vengeful Spirit for: reflected by
+/// an active Counterspell or else by a Lotus Orb, the Anti-Mage holding Counterspell's
+/// reflected debuff duration talent or not.
+fn reflected_missile_stun(counterspell: bool, talented: bool) -> u32 {
+    let mut f = super::hero_harness::HeroTestFixture::with_foe(
+        HeroId::VENGEFUL_SPIRIT,
+        HeroId::ANTIMAGE,
+        400,
+    );
+    f.set_level_and_skills(f.hero, 10, [4, 0, 0, 0]);
+    f.set_level_and_skills(f.foe, 10, [0, 0, 4, 0, 0]);
+    if talented {
+        assert!(f.world.learn_talent(f.foe, bota_proto::TalentSlot(1)));
+    }
+    if counterspell {
+        assert!(
+            f.world
+                .begin_ability(f.foe, bota_proto::AbilitySlot(2), Target::None)
+        );
+    } else {
+        f.world.put_modifier(
+            f.foe,
+            crate::game::Modifier::new(
+                ModifierKind::EchoShell,
+                Some(f.foe),
+                Some(Inflictor::Item(ItemId::LOTUS_ORB)),
+                Some(180),
+            ),
+        );
+    }
+    f.cast(0, 0, Target::Unit(wire_id(f.foe)));
+    let missile = Some(Inflictor::Ability(bota_proto::AbilityId::MAGIC_MISSILE));
+    for _ in 0..90 {
+        f.step(1);
+        let stun = f.world.modifiers.get(f.hero).and_then(|on_it| {
+            on_it.active().find_map(|held| {
+                (held.kind == ModifierKind::Stunned && held.inflictor == missile)
+                    .then_some(held.ticks_total)
+                    .flatten()
+            })
+        });
+        if let Some(ticks) = stun {
+            return ticks;
+        }
+    }
+    panic!("the missile is sent back")
+}
+
+#[test]
+fn a_lotus_orb_on_an_anti_mage_does_not_borrow_counterspells_reflected_debuff_duration() {
+    assert_eq!(
+        reflected_missile_stun(false, true),
+        reflected_missile_stun(false, false),
+        "a Lotus Orb reflection carries no Counterspell talent"
+    );
+    assert!(
+        reflected_missile_stun(true, true) > reflected_missile_stun(true, false),
+        "a Counterspell reflection carries its talent's debuff duration"
+    );
+}

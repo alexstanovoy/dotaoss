@@ -5,7 +5,6 @@ use bota_proto::{EventKind, Inflictor, Team, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{Event, EventVisibility, TrackingPayload, TrackingProjectile, World, wire_id};
-use bota_core::heroes::antimage::data::ANTIMAGE_COUNTERSPELL_V as CS_V;
 
 impl World {
     /// Spawns a homing [`TrackingProjectile`] at `from` belonging to `side`.
@@ -435,6 +434,8 @@ impl World {
                 if ability == bota_proto::AbilityId::DEAD_SHOT {
                     self.copy_dead_shot_level(missile, reflected_missile);
                 }
+                let debuff_amp = self.reflected_debuff_amp_of(proj.target);
+                self.record_reflected_debuff_amp(reflected_missile, debuff_amp);
                 if self.has_effect(proj.target, bota_proto::EffectId::COUNTERSPELL) {
                     self.on_counterspell_reflect(proj.target, proj.owner);
                 }
@@ -447,17 +448,9 @@ impl World {
             }
         }
 
-        let cs_lvl = if reflected {
-            self.carried_level(proj.owner, bota_proto::AbilityId::COUNTERSPELL)
-        } else {
-            0
-        };
-        let reflect_amp_pct = if cs_lvl > 0 {
-            self.lv_int(
-                proj.owner,
-                &CS_V.reflected_debuff_duration_pct,
-                usize::from(cs_lvl - 1),
-            ) as i16
+        // The reflecting shield's bonus as it sent the missile back, not the reflector's now.
+        let reflect_amp_pct = if reflected {
+            self.take_reflected_debuff_amp(missile)
         } else {
             0
         };
