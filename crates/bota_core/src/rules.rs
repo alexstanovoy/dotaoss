@@ -40,6 +40,9 @@ pub use bota_proto::limits::{
 /// Simulation ticks per second of game time.
 pub const TICKS_PER_SECOND: u32 = 30;
 
+/// Twenty simulation ticks per gold at the nominal 90 gold per minute.
+pub const PASSIVE_GOLD_INTERVAL: u32 = 20;
+
 /// What a rate or an amplification is worth at nominal, in basis points.
 pub const NOMINAL_BP: i32 = 10_000;
 

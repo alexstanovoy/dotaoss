@@ -1,6 +1,6 @@
 //! Independent flagbearer bounty and team reward through a real attack order.
 
-use bota_core::passive_gold_by_with_horn;
+use bota_core::passive_gold_by;
 use bota_proto::{
     Cheat, Fixed, MapId, Order, OutgoingOrder, ServerMsg, SlotId, Target, Team, UnitKind, Vec2,
 };
@@ -128,8 +128,8 @@ fn a_flagbearer_kill_pays_its_spawn_time_bonus_to_both_nearby_allied_heroes() {
         "the ordered attack kills the flagbearer"
     );
     let horn = game.world().schedule().horn;
-    let passive = passive_gold_by_with_horn(horn, game.world().clock().saturating_sub(horn))
-        - passive_gold_by_with_horn(horn, clock.saturating_sub(horn));
+    let passive = passive_gold_by(game.world().clock().saturating_sub(horn))
+        - passive_gold_by(clock.saturating_sub(horn));
     let killer_gain = game.world().seats[0].gold - before[0] - passive;
     let ally_gain = game.world().seats[2].gold - before[2] - passive;
     assert_eq!(
@@ -182,9 +182,8 @@ fn a_creep_killed_flagbearer_hides_all_gold_from_the_fallen_side() {
         }
     }
     assert!(!game.world().alive(flag), "the creep kills the flagbearer");
-    let horn = game.world().schedule().horn;
-    let passive = passive_gold_by_with_horn(horn, game.world().clock() - horn)
-        - passive_gold_by_with_horn(horn, clock - horn);
+    let passive = passive_gold_by(game.world().clock() - game.world().schedule().horn)
+        - passive_gold_by(clock - game.world().schedule().horn);
     for slot in [0, 2] {
         assert_eq!(
             game.world().seats[slot].gold - before[slot] - passive,

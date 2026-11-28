@@ -2,7 +2,7 @@
 
 use bota_core::{
     CellGrid, MAP2_ID, MAP2_TICK_CAP, MAPS, fountain_landing_aim, item_def, lane_polyline,
-    lane_route, map_of, rules, wave_plan,
+    lane_route, map_of, passive_gold_by, rules, wave_plan,
 };
 
 use crate::game::{
@@ -664,8 +664,9 @@ fn map2_at_twenty_minutes_completes_orders_gold_waves_and_tower_death() {
             .held()
             .any(|stack| stack.id == boots)
     );
-    // The first timer update after the clock jump pays one gold, alongside the tower bounty.
-    let passive = 1;
+    // The tick's passive gold, and the fallen tower's team bounty.
+    let since = TWENTY_MINUTES - SCHEDULE.horn;
+    let passive = passive_gold_by(since) - passive_gold_by(since - 1);
     assert_eq!(
         world.seats[0].gold,
         gold - cost + passive + rules::TOWER_TIER_TEAM_BOUNTY[0]

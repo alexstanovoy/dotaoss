@@ -106,8 +106,6 @@ world_tables! {
         /// How far cheats moved the game clock and the time of day ahead of the
         /// tick (`-startgame`, the night toggle).
         pub clock_shift: bota_proto::ClockShift = bota_proto::ClockShift::default();
-        /// Source 2's binary32 passive-gold timer, initialized at the horn.
-        pub(super) passive_gold_timer: Option<bota_core::PassiveGoldTimer> = None;
         /// Whether structures keep at least 1 hp and never fall.
         pub immortal_structures: bool = false;
         /// Whether heroes keep at least 1 hp and never die.
