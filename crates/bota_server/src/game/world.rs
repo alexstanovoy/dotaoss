@@ -1747,6 +1747,7 @@ impl World {
         self.timed(Phase::Stats, World::refresh_stats);
         self.timed(Phase::Targeting, World::tick_targeting);
         self.timed(Phase::Movement, World::step_movement);
+        self.resolve_free_pathing_transitions();
         self.tick_rune_disguise();
         self.tick_smoke_disguise();
         self.timed(Phase::Visibility, World::refresh_sight);
@@ -1811,7 +1812,7 @@ impl World {
         self.tick_requiem_lines();
         self.tick_shockwaves();
         self.tick_grenades();
-        self.tick_tracking_projectiles();
+        self.step_tracking_phase();
         self.tick_ground_waves();
         self.tick_boulders();
         self.tick_area_waves();

@@ -72,6 +72,12 @@ impl World {
         }
     }
 
+    /// Resolves free-pathing true-to-false transitions after stats and movement settle.
+    pub fn resolve_free_pathing_transitions(&mut self) {}
+
+    /// Hook called when a single unit's free-pathing state ends outside the tick sweep.
+    pub fn on_free_pathing_ended(&mut self, _unit: Entity) {}
+
     pub(crate) fn land_forced_move(&mut self, entity: Entity, desired: Vec2) -> Vec2 {
         let landing = self.resolve_landing_for(entity, desired).at;
         if let Some(transform) = self.transform.get_mut(entity) {

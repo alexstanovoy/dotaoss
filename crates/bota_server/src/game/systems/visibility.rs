@@ -1110,6 +1110,12 @@ impl World {
         self.team.get(entity) == Some(&team) || self.shows(team, entity)
     }
 
+    /// Side-aware visibility query for combat, targeting, and projectile disjoint checks.
+    #[must_use]
+    pub fn target_visible_to_side(&self, target: Entity, viewer: Team) -> bool {
+        self.sees_now(viewer, target)
+    }
+
     /// Who may learn of what befell a unit: its own side, the side `party`
     /// when one is party to it (the one that brought it down), and each side
     /// that sees it as it happens. Seeing the ground it stands on is not

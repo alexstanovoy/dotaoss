@@ -13,7 +13,8 @@ use bota_proto::{AbilityId, EntityId, Order, SlotId};
 use crate::game::{Entity, World, wire_id};
 
 impl World {
-    pub(crate) fn action_control(&self, unit: crate::game::Entity) -> ActionControl {
+    #[must_use]
+    pub fn action_control(&self, unit: crate::game::Entity) -> ActionControl {
         ActionControl {
             dead: !self.alive(unit),
             held: self.held(unit),
@@ -26,6 +27,18 @@ impl World {
             silenced: self.silenced(unit),
             muted: self.muted(unit),
         }
+    }
+
+    /// Whether `unit`'s resolved control state permits `act`.
+    #[must_use]
+    pub fn can_act(&self, unit: Entity, act: bota_core::control::Act) -> bool {
+        self.action_control(unit).allows(act)
+    }
+
+    /// Whether `unit`'s resolved control state permits starting or holding a teleport.
+    #[must_use]
+    pub fn action_allows_teleport(&self, unit: Entity) -> bool {
+        self.action_control(unit).allows_teleport()
     }
 
     pub(super) fn cast_silence_blocks(&self, unit: Entity, id: AbilityId) -> bool {

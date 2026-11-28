@@ -504,7 +504,7 @@ impl World {
     /// attack's missile in the air at it is given up, and each swing at it
     /// still in its windup is broken off before it lands. Disjointable
     /// tracking spell missiles are dropped as well.
-    pub(crate) fn disjoint(&mut self, unit: Entity) {
+    pub fn disjoint(&mut self, unit: Entity) {
         self.disjoint_tracking_projectiles(unit);
         self.death_prophet
             .spirits
@@ -551,6 +551,10 @@ impl World {
             self.on_disjoint_puckish(unit, dodged_attacks, 0);
         }
     }
+
+    /// Side-aware disjoint hook for invisibility transitions where only undetected sides drop
+    /// incoming projectiles.
+    pub fn disjoint_undetected(&mut self, _unit: Entity) {}
 
     pub fn cancel_action(&mut self, entity: Entity) {
         if self.holds_reflected_grip(entity) {

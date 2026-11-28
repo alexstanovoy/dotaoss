@@ -7,6 +7,13 @@ use bota_proto::{AbilityId, Fixed, Inflictor};
 use crate::engine::{Entity, Table};
 use crate::engine::{Specimen, StateHash};
 
+/// Whether a modifier instance acts as a friendly buff or hostile debuff on its bearer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModifierAllegiance {
+    Friendly,
+    Hostile,
+}
+
 /// Which side of a unit's effects a dispel removes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dispel {

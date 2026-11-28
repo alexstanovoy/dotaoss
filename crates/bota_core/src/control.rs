@@ -74,6 +74,11 @@ impl ActionControl {
     pub const fn allows_teleport(self) -> bool {
         !self.dead && !self.rooted && !self.leashed
     }
+
+    /// Hard controls that interrupt an active channel (distinct from silence and leash).
+    pub const fn interrupts_channel(self) -> bool {
+        self.dead || self.held || self.feared || self.taunted || self.hexed
+    }
 }
 
 /// The registered effect IDs that force their bearer to attack a taunter.
@@ -242,6 +247,59 @@ mod tests {
                 assert_eq!(control.allows(act), cell == b'1', "{row}: {act:?}");
             }
             assert_eq!(control.allows_teleport(), teleport, "{row}: teleport");
+        }
+    }
+
+    #[test]
+    fn channel_interruption_distinguishes_hard_controls_from_silence_and_leash() {
+        assert!(!CLEAR.interrupts_channel());
+        for interrupting in [
+            ActionControl {
+                dead: true,
+                ..CLEAR
+            },
+            ActionControl {
+                held: true,
+                ..CLEAR
+            },
+            ActionControl {
+                feared: true,
+                ..CLEAR
+            },
+            ActionControl {
+                taunted: true,
+                ..CLEAR
+            },
+            ActionControl {
+                hexed: true,
+                ..CLEAR
+            },
+        ] {
+            assert!(interrupting.interrupts_channel());
+        }
+        for non_interrupting in [
+            ActionControl {
+                silenced: true,
+                ..CLEAR
+            },
+            ActionControl {
+                leashed: true,
+                ..CLEAR
+            },
+            ActionControl {
+                rooted: true,
+                ..CLEAR
+            },
+            ActionControl {
+                disarmed: true,
+                ..CLEAR
+            },
+            ActionControl {
+                muted: true,
+                ..CLEAR
+            },
+        ] {
+            assert!(!non_interrupting.interrupts_channel());
         }
     }
 }

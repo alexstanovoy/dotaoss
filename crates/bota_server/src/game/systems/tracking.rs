@@ -76,6 +76,11 @@ impl World {
         hit.is_some()
     }
 
+    /// Phase entry point for advancing in-flight tracking spell projectiles.
+    pub fn step_tracking_phase(&mut self) {
+        self.tick_tracking_projectiles();
+    }
+
     /// Advances all in-flight [`TrackingProjectile`] entities by one tick.
     pub(crate) fn tick_tracking_projectiles(&mut self) {
         let entities = self.take_entity_snapshot();

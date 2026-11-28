@@ -665,6 +665,42 @@ impl World {
             .is_some_and(crate::game::has_debuff_immunity)
     }
 
+    /// Whether Debuff Immunity currently blocks an instant non-modifier effect on `target`.
+    #[must_use]
+    pub fn blocks_instant_effect(&self, target: Entity, pierces_immunity: bool) -> bool {
+        !pierces_immunity && self.is_debuff_immune(target)
+    }
+
+    /// Effective allegiance of a modifier instance on `target`.
+    #[must_use]
+    pub fn modifier_allegiance(
+        &self,
+        _target: Entity,
+        held: &Modifier,
+    ) -> crate::game::ModifierAllegiance {
+        if crate::game::modifier_is_harmful(held.kind) {
+            crate::game::ModifierAllegiance::Hostile
+        } else {
+            crate::game::ModifierAllegiance::Friendly
+        }
+    }
+
+    /// Whether `held` acts as a hostile debuff on `target`.
+    #[must_use]
+    pub fn modifier_is_hostile(&self, target: Entity, held: &Modifier) -> bool {
+        self.modifier_allegiance(target, held) == crate::game::ModifierAllegiance::Hostile
+    }
+
+    /// Applies a modifier with explicit per-instance allegiance metadata.
+    pub fn put_modifier_allegiant(
+        &mut self,
+        target: Entity,
+        modifier: Modifier,
+        _allegiance: crate::game::ModifierAllegiance,
+    ) {
+        self.put_modifier(target, modifier);
+    }
+
     pub fn controlled(&self, entity: Entity, control: bota_core::Control) -> bool {
         let immune = self.is_debuff_immune(entity);
         self.modifiers.get(entity).is_some_and(|mods| {

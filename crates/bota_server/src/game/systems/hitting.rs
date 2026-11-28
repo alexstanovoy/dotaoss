@@ -92,7 +92,50 @@ pub struct Landed {
     pub tidebringer: bool,
 }
 
+/// Ownership classification of a damage source relative to a victim.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DamageSourceClass {
+    SelfInflicted,
+    Ally,
+    HostileHero,
+    HostilePlayerControlled,
+    Roshan,
+    HostileNeutral,
+    HostileLaneCreep,
+    HostileStructure,
+    Unknown,
+}
+
+impl DamageSourceClass {
+    #[must_use]
+    pub const fn is_hostile(self) -> bool {
+        matches!(
+            self,
+            Self::HostileHero
+                | Self::HostilePlayerControlled
+                | Self::Roshan
+                | Self::HostileNeutral
+                | Self::HostileLaneCreep
+                | Self::HostileStructure
+        )
+    }
+
+    #[must_use]
+    pub const fn is_hostile_player_controlled_or_roshan(self) -> bool {
+        matches!(
+            self,
+            Self::HostileHero | Self::HostilePlayerControlled | Self::Roshan
+        )
+    }
+}
+
 impl Landed {
+    /// Positive health taken after mitigation and absorption.
+    #[must_use]
+    pub const fn paid_damage(&self) -> i32 {
+        self.amount
+    }
+
     pub(crate) fn spell_amp_eligible(self) -> bool {
         self.spell
             || (self.critical
@@ -178,6 +221,61 @@ struct ObjurgationHit<'a> {
 }
 
 impl World {
+    /// Classifies `source` relative to `target` for damage-triggered combat rules.
+    #[must_use]
+    pub fn classify_damage_source(
+        &self,
+        source: Option<Entity>,
+        target: Entity,
+    ) -> DamageSourceClass {
+        let Some(src) = source else {
+            return DamageSourceClass::Unknown;
+        };
+        if src == target {
+            return DamageSourceClass::SelfInflicted;
+        }
+        let Some(&src_team) = self.team.get(src) else {
+            return DamageSourceClass::Unknown;
+        };
+        if self.team.get(target) == Some(&src_team) {
+            return DamageSourceClass::Ally;
+        }
+        let Some(&src_kind) = self.kind.get(src) else {
+            return DamageSourceClass::Unknown;
+        };
+        if src_kind == UnitKind::Roshan {
+            return DamageSourceClass::Roshan;
+        }
+        if src_kind == UnitKind::Hero {
+            return DamageSourceClass::HostileHero;
+        }
+        if self.owner.contains(src) {
+            return DamageSourceClass::HostilePlayerControlled;
+        }
+        let def = kind_def(src_kind);
+        if def.structure {
+            DamageSourceClass::HostileStructure
+        } else if def.lane_creep {
+            DamageSourceClass::HostileLaneCreep
+        } else if def.creep {
+            DamageSourceClass::HostileNeutral
+        } else {
+            DamageSourceClass::Unknown
+        }
+    }
+
+    /// Whether `landed` is positive, non-removal, non-reflected damage from a hostile
+    /// player-controlled unit or Roshan.
+    #[must_use]
+    pub fn is_positive_hostile_harm(&self, landed: &Landed) -> bool {
+        landed.paid_damage() > 0
+            && !landed.removal
+            && !landed.reflected
+            && self
+                .classify_damage_source(landed.source, landed.target)
+                .is_hostile_player_controlled_or_roshan()
+    }
+
     /// Attaches the barrier and starts its cooldown before the next queued hit.
     fn trigger_objurgation_scepter_on_hit(
         unit: Entity,

@@ -142,6 +142,21 @@ impl Hit {
         self
     }
 
+    pub const fn with_reflected(mut self, reflected: bool) -> Self {
+        self.reflected = reflected;
+        self
+    }
+
+    pub const fn with_spares(mut self, spares: bool) -> Self {
+        self.spares = spares;
+        self
+    }
+
+    pub const fn with_no_lifesteal(mut self, no_lifesteal: bool) -> Self {
+        self.no_lifesteal = no_lifesteal;
+        self
+    }
+
     pub const fn with_pierces_immunity(mut self, pierces_immunity: bool) -> Self {
         self.pierces_immunity = pierces_immunity;
         self
