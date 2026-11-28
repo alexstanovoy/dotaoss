@@ -584,10 +584,32 @@ impl World {
         self.bounty.insert(body, bounty);
         self.copy_infusion(main, body);
         self.ensure_stats(body);
-        self.fill_pools(body);
+        self.copy_current_pools(main, body);
         self.wear_shard_runes(main, body, level);
         self.wear_double_penalty(body);
         true
+    }
+
+    fn copy_current_pools(&mut self, main: Entity, body: Entity) {
+        let Some(stats) = self.stats.get(body).copied() else {
+            return;
+        };
+        let main_hp = self
+            .health
+            .get(main)
+            .map_or(stats.max_hp, |pool| pool.hp)
+            .clamp(Fixed::ONE, stats.max_hp.max(Fixed::ONE));
+        let main_mp = self
+            .mana
+            .get(main)
+            .map_or(stats.max_mana, |pool| pool.mana)
+            .clamp(Fixed::ZERO, stats.max_mana.max(Fixed::ZERO));
+        if let Some(pool) = self.health.get_mut(body) {
+            pool.hp = main_hp;
+        }
+        if let Some(pool) = self.mana.get_mut(body) {
+            pool.mana = main_mp;
+        }
     }
 
     fn copy_infusion(&mut self, main: Entity, body: Entity) {

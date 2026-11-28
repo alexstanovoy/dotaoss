@@ -681,13 +681,15 @@ fn persuasion_retaking_overlord_creep_keeps_positive_hp_and_strips_overlord_rank
         hp_floor: None,
         max_hp: Some(1000),
     };
-    assert!(f.world.persuade_unit(f.hero, wildkin, spec));
+    assert!(
+        !f.world.persuade_unit(f.hero, wildkin, spec),
+        "Helm of the Overlord dominated creep-hero must resist opposing Holy Persuasion"
+    );
     assert!(f.world.alive(wildkin));
-    assert_eq!(f.max_hp(wildkin), Fixed::from_int(1000));
-    assert!(f.hp(wildkin) > Fixed::ZERO && f.hp(wildkin) <= Fixed::from_int(1000));
+    assert!(f.max_hp(wildkin) >= Fixed::from_int(1800));
     assert_eq!(
         f.world.abilities.get(wildkin).unwrap().slots[0].level,
-        base_rank,
-        "Overlord rank bonus is removed when control transfers"
+        base_rank + 1,
+        "Overlord rank bonus must remain intact when recapture is refused"
     );
 }

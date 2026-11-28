@@ -102,7 +102,7 @@ impl World {
                 | UnitKind::CreepSiege
                 | UnitKind::CreepNeutral
         );
-        if !is_creep {
+        if !is_creep || self.is_creep_hero(target) {
             return false;
         }
         let data = &DOOM_BRINGER_DEVOUR_V;
@@ -112,7 +112,10 @@ impl World {
             return false;
         }
         let max_level = self.lv_int(caster, &data.creep_level, lvl);
-        let creep_lvl = i32::from(self.level.get(target).map_or(1, |l| l.0));
+        let creep_lvl = i32::from(self.neutral.get(target).map_or_else(
+            || self.level.get(target).map_or(1, |l| l.0),
+            |kind| kind.neutral().creep_level,
+        ));
         can_ancient || creep_lvl <= max_level
     }
 

@@ -504,3 +504,40 @@ fn silent_as_the_grave_ends_on_attack_launch_before_the_projectile_hits() {
         assert!(fx.has_effect(familiar, EffectId::SILENT_AS_THE_GRAVE_BONUS));
     }
 }
+
+#[test]
+fn familiar_last_hit_credits_visage_gold_and_cs() {
+    let mut fx = HeroTestFixture::new(HeroId::VISAGE, 2000);
+    fx.set_level_and_skills(fx.hero, 6, [0, 0, 0, 0, 0, 1]);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(SUMMON_FAMILIARS), Target::None)
+    );
+    fx.step(2);
+    let familiar = *fx
+        .world
+        .visage_familiars_of(fx.hero)
+        .first()
+        .expect("Familiar spawned");
+    let fam_pos = fx.pos(familiar);
+    let creep = super::hero_harness::spawn_creep(
+        &mut fx.world,
+        Team::Dire,
+        fam_pos + Vec2::from_ints(120, 0),
+    );
+    fx.world.refresh_sight();
+    let gold_before = fx.world.seats[0].gold;
+    let cs_before = fx.world.seats[0].last_hits;
+    push_attack_hit(&mut fx.world, familiar, creep, 2500);
+    fx.step(1);
+    assert!(!fx.world.alive(creep));
+    assert!(
+        fx.world.seats[0].gold > gold_before,
+        "Familiar last hit must award gold to Visage's seat"
+    );
+    assert_eq!(
+        fx.world.seats[0].last_hits,
+        cs_before + 1,
+        "Familiar last hit must increment Visage's last-hit counter"
+    );
+}

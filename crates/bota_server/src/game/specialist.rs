@@ -377,8 +377,9 @@ impl World {
                     .specialist
                     .persuaded
                     .iter()
-                    .find(|record| record.unit == unit)?
-                    .seat;
+                    .find(|record| record.unit == unit)
+                    .map(|record| record.seat)
+                    .or_else(|| self.owner.get(unit).copied())?;
                 self.seats.iter().position(|seat| seat.slot == slot)
             })
     }
@@ -865,12 +866,16 @@ impl World {
     }
 
     /// Whether `entity` is a Dota creep-hero (`ConsideredHero = 1`: Spirit Bear, Primal Split
-    /// Brewling, Visage Familiar, Warlock Golem, or Astral Spirit).
+    /// Brewling, Visage Familiar, Warlock Golem, Astral Spirit, or a Helm-dominated creep).
     pub fn is_creep_hero(&self, entity: Entity) -> bool {
         matches!(
             self.hero_body_role.get(entity),
             Some(HeroBodyRole::SpiritBear { .. } | HeroBodyRole::PrimalSplitSpirit { .. })
         ) || self.def.get(entity).is_some_and(|d| d.0.is_creep_hero())
+            || self.modifiers.get(entity).is_some_and(|mods| {
+                mods.active()
+                    .any(|held| matches!(held.kind, bota_core::ModifierKind::Dominated { .. }))
+            })
     }
 
     /// Whether `target` is an ordinary creep eligible for creep conversion (`Holy Persuasion`,

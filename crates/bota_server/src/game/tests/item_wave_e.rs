@@ -1253,3 +1253,111 @@ fn helmets_pay_their_capture_share_and_remove_their_creep_on_sale() {
         assert!(!fixture.world.alive(creep));
     }
 }
+
+#[test]
+fn helm_dominated_creep_blocks_enemy_recapture_enchant_and_arrow() {
+    let mut fx = HeroTestFixture::new(HeroId::MIRANA, 300);
+    fx.set_level_and_skills(fx.hero, 6, [0, 1, 0, 0]);
+    let foe_ench = fx.spawn_seated(2, Team::Dire, HeroId::ENCHANTRESS, (260, 0));
+    fx.set_level_and_skills(foe_ench, 6, [0, 4, 0, 0]);
+    let kobold =
+        fx.world
+            .spawn_neutral(NeutralKind::Kobold, fx.mid + Vec2::from_ints(150, 0), 0, 0);
+    fx.world.refresh_stats();
+    fx.world.refresh_sight();
+    let overlord = bota_core::item_by_key("item_helm_of_the_overlord").unwrap();
+    let dominator = bota_core::item_by_key("item_helm_of_the_dominator").unwrap();
+    give_item(&mut fx.world, fx.hero, overlord);
+    fx.world.refresh_stats();
+    assert!(fx.world.dominate_unit(fx.hero, overlord, true, kobold));
+    assert!(fx.world.is_creep_hero(kobold));
+    let foe_gold_before = fx.world.seats[1].gold;
+    assert!(
+        !fx.world.dominate_unit(fx.foe, dominator, false, kobold),
+        "opposing Helm must not recapture a dominated creep-hero"
+    );
+    assert_eq!(fx.world.seats[1].gold, foe_gold_before);
+    assert!(
+        fx.world
+            .cast_enchant(foe_ench, 3, Target::Unit(wire_id(kobold)))
+    );
+    assert_eq!(
+        fx.world.team.get(kobold),
+        Some(&Team::Radiant),
+        "Enchant must treat dominated creep-hero as hero-like slow, not steal it"
+    );
+    // Enemy Sacred Arrow must deal normal magical damage instead of instant creep execute.
+    let enemy_mirana = fx.spawn_seated(3, Team::Dire, HeroId::MIRANA, (280, 0));
+    fx.set_level_and_skills(enemy_mirana, 6, [0, 1, 0, 0]);
+    let kpos = fx.pos(kobold);
+    assert!(
+        fx.world
+            .begin_ability(enemy_mirana, bota_proto::AbilitySlot(1), Target::Pos(kpos))
+    );
+    fx.step(20);
+    assert!(
+        fx.world.alive(kobold),
+        "Sacred Arrow must not instant-kill a dominated creep-hero"
+    );
+}
+
+#[test]
+fn dropped_rapier_and_gem_do_not_inflate_buyback_net_worth() {
+    let mut fx = HeroTestFixture::new(HeroId::SVEN, 400);
+    fx.world.seats[0].gold = 1300;
+    let base_cost = fx.world.buyback_cost_of(&fx.world.seats[0]);
+    let rapier = crate::game::ItemStack::bought(ItemId::RAPIER, SlotId(0), fx.world.tick).unwrap();
+    let gem = crate::game::ItemStack::bought(ItemId::GEM_OF_TRUE_SIGHT, SlotId(0), fx.world.tick)
+        .unwrap();
+    fx.world.lay_loot(rapier, fx.mid + Vec2::from_ints(50, 0));
+    fx.world.lay_loot(gem, fx.mid + Vec2::from_ints(80, 0));
+    assert_eq!(
+        fx.world.buyback_cost_of(&fx.world.seats[0]),
+        base_cost,
+        "dropped Rapier and Gem must not contribute to net worth or buyback cost"
+    );
+}
+
+#[test]
+fn borrowed_non_shareable_items_grant_no_passive_or_active_effects() {
+    let bkb = bota_core::item_by_key("item_black_king_bar").unwrap();
+    let mut fx = HeroTestFixture::new(HeroId::LONE_DRUID, 800);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (120, 0));
+    let regen_before = fx.world.stats.get(ally).unwrap().hp_regen;
+    let r_slot = give_item(&mut fx.world, fx.hero, ItemId::RING_OF_REGEN);
+    let b_slot = give_item(&mut fx.world, fx.hero, bkb);
+    assert!(
+        fx.world
+            .put_item(fx.hero, r_slot, Target::Unit(wire_id(ally)))
+    );
+    fx.step(3);
+    assert!(
+        fx.world
+            .put_item(fx.hero, b_slot, Target::Unit(wire_id(ally)))
+    );
+    fx.step(3);
+    let ally_bag = fx.world.inventory.get(ally).unwrap();
+    let bkb_slot = ally_bag
+        .slots
+        .iter()
+        .position(|s| s.is_some_and(|st| st.id == bkb))
+        .expect("ally received BKB");
+    assert!(
+        ally_bag
+            .slots
+            .iter()
+            .any(|s| s.is_some_and(|st| st.id == ItemId::RING_OF_REGEN)),
+        "ally received Ring of Regen"
+    );
+    fx.world.refresh_stats();
+    assert_eq!(
+        fx.world.stats.get(ally).unwrap().hp_regen,
+        regen_before,
+        "borrowed Ring of Regen owned by another seat must not grant HP regen"
+    );
+    let mut events = Vec::new();
+    assert!(
+        !fx.world.use_item(ally, bkb_slot, Target::None, &mut events),
+        "borrowed non-shareable BKB owned by another seat must not activate"
+    );
+}

@@ -528,3 +528,44 @@ fn shadow_word_dispels_by_heal_or_damage_polarity() {
     f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Basic);
     assert!(!f.has_effect(f.foe, EffectId::SHADOW_WORD));
 }
+
+#[test]
+fn warlock_golem_last_hit_credits_warlock_gold_and_cs() {
+    let mut f = HeroTestFixture::new(HeroId::WARLOCK, 2000);
+    f.set_level_and_skills(f.hero, 6, [0, 0, 0, 0, 1]);
+    assert!(f.world.begin_ability(
+        f.hero,
+        AbilitySlot(CHAOTIC_OFFERING),
+        Target::Pos(f.mid + Vec2::from_ints(200, 0))
+    ));
+    f.step(5);
+    let golem = f
+        .world
+        .timed_summons
+        .0
+        .iter()
+        .find(|s| s.owner == f.hero)
+        .expect("Warlock Golem spawned")
+        .entity;
+    let golem_pos = f.pos(golem);
+    let creep = super::hero_harness::spawn_creep(
+        &mut f.world,
+        Team::Dire,
+        golem_pos + Vec2::from_ints(120, 0),
+    );
+    f.world.refresh_sight();
+    let gold_before = f.world.seats[0].gold;
+    let cs_before = f.world.seats[0].last_hits;
+    push_attack_hit(&mut f.world, golem, creep, 2500);
+    f.step(1);
+    assert!(!f.world.alive(creep));
+    assert!(
+        f.world.seats[0].gold > gold_before,
+        "Warlock Golem last hit must award gold to Warlock's seat"
+    );
+    assert_eq!(
+        f.world.seats[0].last_hits,
+        cs_before + 1,
+        "Warlock Golem last hit must increment Warlock's last-hit counter"
+    );
+}

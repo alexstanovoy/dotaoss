@@ -1765,3 +1765,32 @@ fn tempest_double_projects_scepter_enabled_cast_and_uses_its_own_helm_clock() {
     assert!(fx.world.owes_wait(body, helm));
     assert!(!fx.world.owes_wait(hero, helm));
 }
+
+#[test]
+fn tempest_double_copies_current_health_and_mana_instead_of_refilling() {
+    let mut fx = fixture(0, 0, 0, 3);
+    fx.world.health.get_mut(fx.hero).unwrap().hp = Fixed::from_int(350);
+    fx.world.mana.get_mut(fx.hero).unwrap().mana = Fixed::from_int(250);
+    cast_pos(&mut fx, TEMPEST_DOUBLE, (150, 0));
+    fx.step(1);
+    let double = fx
+        .world
+        .arc_warden
+        .doubles
+        .iter()
+        .find(|d| d.main == fx.hero)
+        .expect("Tempest Double spawned")
+        .body;
+    let main_hp = fx.hp(fx.hero).to_int();
+    let double_hp = fx.hp(double).to_int();
+    let main_mp = fx.world.mana.get(fx.hero).unwrap().mana.to_int();
+    let double_mp = fx.world.mana.get(double).unwrap().mana.to_int();
+    assert!(
+        (double_hp - main_hp).abs() <= 5,
+        "Tempest Double must copy current HP ({main_hp}), got {double_hp}"
+    );
+    assert!(
+        (double_mp - main_mp).abs() <= 5,
+        "Tempest Double must copy current MP ({main_mp}), got {double_mp}"
+    );
+}

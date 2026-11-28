@@ -382,7 +382,11 @@ impl World {
             .loot
             .iter()
             .filter(|(entity, _)| self.entities.contains(*entity))
-            .map(|(_, loot)| &loot.0);
+            .map(|(_, loot)| &loot.0)
+            .filter(|item| {
+                item.id != bota_proto::ItemId::RAPIER
+                    && bota_core::item_def(item.id).is_none_or(|def| !def.drops_on_death)
+            });
         let held = seat
             .gold
             .saturating_add(bota_core::consumed_upgrade_value(seat.upgrades));

@@ -702,11 +702,12 @@ impl World {
         let total_dmg = arrow.base_damage.saturating_add(bonus);
 
         let is_hero = self.is_hero(victim);
+        let is_creep_hero = self.is_creep_hero(victim);
         let is_ancient = self.def.get(victim).is_some_and(|d| d.0.ancient);
         let is_roshan = self.kind.get(victim) == Some(&UnitKind::Roshan);
         let immune = self.blocks_instant_effect(victim, false);
 
-        if !is_hero && !is_ancient && !is_roshan && !immune {
+        if !is_hero && !is_creep_hero && !is_ancient && !is_roshan && !immune {
             // Instantly kills non-ancient creeps.
             let lethal = self
                 .health

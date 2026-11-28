@@ -441,3 +441,34 @@ fn lvl_pain_respects_break_and_cleans_up_when_its_caster_dies() {
     assert!(!f.has_effect(f.foe, EffectId::LVL_PAIN_DEBUFF));
     assert!(f.world.doom_bringer.lvl_pain_curses.is_empty());
 }
+
+#[test]
+fn devour_respects_neutral_creep_level_cap_and_helm_dominated_protection() {
+    let mut f = HeroTestFixture::new(HeroId::DOOM_BRINGER, 800);
+    f.set_level_and_skills(f.hero, 1, [1, 0, 0, 0]);
+    let centaur = f.world.spawn_neutral(
+        NeutralKind::CentaurKhan,
+        f.mid + Vec2::from_ints(150, 0),
+        0,
+        0,
+    );
+    let kobold = f
+        .world
+        .spawn_neutral(NeutralKind::Kobold, f.mid + Vec2::from_ints(180, 0), 1, 0);
+    f.world.refresh_stats();
+    f.world.refresh_sight();
+    assert!(
+        f.world
+            .cast_devour(f.hero, 0, Target::Unit(wire_id(centaur)))
+            .is_none(),
+        "rank-1 Devour (cap 4) must reject level-5 Centaur Conqueror"
+    );
+    let helm = bota_core::item_by_key("item_helm_of_the_dominator").unwrap();
+    assert!(f.world.dominate_unit(f.foe, helm, false, kobold));
+    assert!(
+        f.world
+            .cast_devour(f.hero, 0, Target::Unit(wire_id(kobold)))
+            .is_none(),
+        "Devour must reject an enemy Helm-dominated creep-hero"
+    );
+}
