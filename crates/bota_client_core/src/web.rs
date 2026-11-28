@@ -11,7 +11,10 @@ use std::rc::Rc;
 use std::task::Waker;
 use std::time::Duration;
 
-use bota_proto::{ClientMsg, ServerMsg, Unpacker, encode_frame_to_vec};
+use bota_proto::{
+    ClientMsg, LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, MAX_PAYLOAD_LEN, ServerMsg, Unpacker,
+    encode_frame_to_vec,
+};
 use js_sys::{Reflect, Uint8Array};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
@@ -22,6 +25,21 @@ use crate::ping::PingMeter;
 use crate::receipts::OrderReceipts;
 use crate::ws_frame::decode;
 use crate::{LinkEnd, LiveLink};
+
+const MAX_SERVER_FRAME: usize = LEN_PREFIX + MAX_PAYLOAD_LEN;
+const MAX_CLIENT_FRAME: usize = LEN_PREFIX + MAX_CLIENT_PAYLOAD_LEN;
+
+fn decode_buffer(buffer: js_sys::ArrayBuffer) -> std::io::Result<ServerMsg> {
+    let len = usize::try_from(buffer.byte_length()).unwrap_or(usize::MAX);
+    if len > MAX_SERVER_FRAME {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("WebSocket frame of {len} bytes exceeds {MAX_SERVER_FRAME}"),
+        ));
+    }
+    let bytes = Uint8Array::new(&buffer).to_vec();
+    decode(&bytes)
+}
 
 #[derive(Default)]
 struct Shared {
@@ -64,6 +82,29 @@ fn now() -> Duration {
         .unwrap_or_default()
 }
 
+fn on_message_handler(
+    shared: Rc<RefCell<Shared>>,
+    socket: WebSocket,
+) -> Closure<dyn FnMut(MessageEvent)> {
+    Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
+        let mut shared = shared.borrow_mut();
+        let received = shared.inbox.received();
+        let message = event
+            .data()
+            .dyn_into::<js_sys::ArrayBuffer>()
+            .map_err(|_| std::io::Error::other("a text message"))
+            .and_then(decode_buffer);
+        let kept = message.is_ok_and(|message| shared.take(message, &socket));
+        if !kept {
+            shared.closed = true;
+            let _ = socket.close();
+        }
+        if !kept || shared.inbox.received() != received {
+            notify(shared);
+        }
+    })
+}
+
 /// A live match over a browser WebSocket (`ws://` or `wss://`).
 pub struct WebSocketLink {
     socket: WebSocket,
@@ -98,27 +139,7 @@ impl WebSocketLink {
                 }
             })
         };
-        let on_message = {
-            let (shared, socket) = (Rc::clone(&shared), socket.clone());
-            Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
-                let mut shared = shared.borrow_mut();
-                let received = shared.inbox.received();
-                let message = event
-                    .data()
-                    .dyn_into::<js_sys::ArrayBuffer>()
-                    .map(|buffer| Uint8Array::new(&buffer).to_vec())
-                    .map_err(|_| std::io::Error::other("a text message"))
-                    .and_then(|bytes| decode(&bytes));
-                let kept = message.is_ok_and(|message| shared.take(message, &socket));
-                if !kept {
-                    shared.closed = true;
-                    let _ = socket.close();
-                }
-                if !kept || shared.inbox.received() != received {
-                    notify(shared);
-                }
-            })
-        };
+        let on_message = on_message_handler(Rc::clone(&shared), socket.clone());
         let closer = |shared: &Rc<RefCell<Shared>>| {
             let shared = Rc::clone(shared);
             move || {
@@ -223,6 +244,16 @@ impl LiveLink for WebSocketLink {
 
     fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
         let frame = encode_frame_to_vec(msg).map_err(std::io::Error::other)?;
+        // Match native `socket/frames.rs`: the server closes a connection on oversize frames.
+        if frame.len() > MAX_CLIENT_FRAME {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "client message of {} bytes is over the limit",
+                    frame.len() - LEN_PREFIX
+                ),
+            ));
+        }
         let mut shared = self.shared.borrow_mut();
         if let ClientMsg::Order { seq, .. } = msg {
             shared.receipts.sent(*seq, now());
