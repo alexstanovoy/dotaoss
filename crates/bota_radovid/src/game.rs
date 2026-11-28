@@ -1,5 +1,7 @@
 //! What makes a handoff, a seat and a Hello bota's.
 
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+
 use bota_proto::{ClientMsg, Role, SeatKey};
 use radovid_client::proto::{Handoff, RulesetInfo, SeatInfo};
 
@@ -59,33 +61,53 @@ pub fn check_handoff(handoff: &Handoff) -> std::io::Result<()> {
             fingerprint()
         )));
     }
-    if let Some(address) = plain_tcp(&handoff.game_url)
-        && !on_this_machine(address)
+    game_link(handoff).map(|_| ())
+}
+
+/// Where a handoff's game link goes.
+pub(crate) enum GameLink<'a> {
+    /// A `ws://` or `wss://` URL: the service's to secure.
+    WebSocket(&'a str),
+    /// A plain TCP link, which carries the seat ticket in clear: to this machine only, by number.
+    Tcp(SocketAddr),
+}
+
+/// The game link of `handoff`, read as [`bota_client_core::Endpoint::parse`] reads one: anything
+/// but `ws://` and `wss://` is plain TCP, with or without `tcp://`.
+pub(crate) fn game_link(handoff: &Handoff) -> std::io::Result<GameLink<'_>> {
+    let url = handoff.game_url.as_str();
+    if url.starts_with("ws://") || url.starts_with("wss://") {
+        return Ok(GameLink::WebSocket(url));
+    }
+    loopback_address(url.strip_prefix("tcp://").unwrap_or(url))
+        .map(GameLink::Tcp)
+        .ok_or_else(|| {
+            std::io::Error::other(format!(
+                "the match's game link {url:?} is plain TCP to another machine, which would carry \
+                 the seat ticket in clear; plain TCP links are for this machine only"
+            ))
+        })
+}
+
+/// A `host:port` that names a loopback address by number, or `localhost` read as 127.0.0.1 so
+/// that no resolver chooses where the ticket goes; the port is 1 to 65535 in decimal digits.
+fn loopback_address(address: &str) -> Option<SocketAddr> {
+    let (host, port) = address.rsplit_once(':')?;
+    if port.is_empty() || !port.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let port = port.parse::<u16>().ok().filter(|port| *port != 0)?;
+    let ip: IpAddr = if host.eq_ignore_ascii_case("localhost") {
+        Ipv4Addr::LOCALHOST.into()
+    } else if let Some(v6) = host
+        .strip_prefix('[')
+        .and_then(|host| host.strip_suffix(']'))
     {
-        return Err(std::io::Error::other(format!(
-            "the match's game link {:?} is plain TCP to another machine, which would carry the seat \
-             ticket in clear; plain TCP links are for this machine only",
-            handoff.game_url
-        )));
-    }
-    Ok(())
-}
-
-/// The address of a plain TCP game link, read as [`bota_client_core::Endpoint::parse`] does: anything
-/// but `ws://` and `wss://`, with or without `tcp://`.
-fn plain_tcp(url: &str) -> Option<&str> {
-    (!url.starts_with("ws://") && !url.starts_with("wss://"))
-        .then(|| url.strip_prefix("tcp://").unwrap_or(url))
-}
-
-/// Whether a TCP `host:port` names a loopback address.
-fn on_this_machine(address: &str) -> bool {
-    if let Ok(socket) = address.parse::<std::net::SocketAddr>() {
-        return socket.ip().is_loopback();
-    }
-    address.rsplit_once(':').is_some_and(|(host, port)| {
-        host.eq_ignore_ascii_case("localhost") && port.parse::<u16>().is_ok()
-    })
+        v6.parse::<Ipv6Addr>().ok()?.into()
+    } else {
+        host.parse::<Ipv4Addr>().ok()?.into()
+    };
+    ip.is_loopback().then_some(SocketAddr::new(ip, port))
 }
 
 /// The caller's own seat among the handoff's.
@@ -156,7 +178,7 @@ mod version_tests {
 mod handoff_tests {
     use radovid_client::proto::{Handoff, MatchId, RulesetId, Ticket};
 
-    fn handoff(game_url: &str) -> Handoff {
+    pub(super) fn handoff(game_url: &str) -> Handoff {
         Handoff {
             match_id: MatchId(1),
             ruleset: RulesetId("solo_mid".to_owned()),
@@ -171,6 +193,21 @@ mod handoff_tests {
         }
     }
 
+    /// The plain TCP address dialed is the number the handoff was checked for: `localhost` is
+    /// 127.0.0.1, never a name a resolver answers for.
+    #[test]
+    fn a_plain_tcp_link_dials_loopback_by_number() {
+        use std::net::SocketAddr;
+        let address = |url: &str| match super::game_link(&handoff(url)) {
+            Ok(super::GameLink::Tcp(address)) => Some(address),
+            _ => None,
+        };
+        let at = |text: &str| text.parse::<SocketAddr>().ok();
+        assert_eq!(address("tcp://LocalHost:7000"), at("127.0.0.1:7000"));
+        assert_eq!(address("127.5.6.7:7001"), at("127.5.6.7:7001"));
+        assert_eq!(address("tcp://[::1]:7002"), at("[::1]:7002"));
+    }
+
     /// A plain TCP link carries the seat ticket in clear, so only one to this machine is taken;
     /// WebSocket links are the service's to secure.
     #[test]
@@ -180,6 +217,7 @@ mod handoff_tests {
             "127.0.0.1:7000",
             "tcp://[::1]:7000",
             "tcp://localhost:7000",
+            "tcp://127.5.6.7:7000",
             "ws://10.0.0.5:7000",
             "wss://game.example.org:7000",
         ] {
@@ -193,6 +231,15 @@ mod handoff_tests {
             "tcp://[::ffff:127.0.0.1]:7000",
             "tcp://localhost.example.org:7000",
             "tcp://localhost",
+            "tcp://localhost:+7000",
+            "tcp://localhost:0",
+            "tcp://127.0.0.1:0",
+            "tcp://127.0.0.1:+7000",
+            "tcp://localhost:70000",
+            "tcp://[::ffff:7f00:1]:7000",
+            "tcp://::1:7000",
+            "tcp://user@127.0.0.1:7000",
+            "tcp://127.0.0.1:7000/path",
         ] {
             let refused = super::check_handoff(&handoff(url)).expect_err(url);
             assert_eq!(

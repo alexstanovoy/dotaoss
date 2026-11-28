@@ -8,12 +8,18 @@ use bota_client_core::{
 use bota_proto::{HeroId, Role};
 use radovid_client::proto::Handoff;
 
-use crate::game::{check_handoff, own_seat, seat_key, seat_name};
+use crate::game::{GameLink, check_handoff, game_link, own_seat, seat_key, seat_name};
 use crate::tls::Tls;
 
+/// The endpoint of the handoff's game link: a plain TCP one by the loopback number it was
+/// checked for, so a redial goes nowhere else either.
 fn endpoint(handoff: &Handoff, tls: &Tls) -> Result<Endpoint> {
     check_handoff(handoff)?;
-    Ok(Endpoint::parse(&handoff.game_url)?.with_tls(tls.game.clone()))
+    let endpoint = match game_link(handoff)? {
+        GameLink::WebSocket(url) => Endpoint::parse(url)?,
+        GameLink::Tcp(address) => Endpoint::parse(&format!("tcp://{address}"))?,
+    };
+    Ok(endpoint.with_tls(tls.game.clone()))
 }
 
 /// Opens a link to the game server of `handoff` without saying Hello:
