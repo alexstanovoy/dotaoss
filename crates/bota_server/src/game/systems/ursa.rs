@@ -124,7 +124,7 @@ impl World {
     }
 
     /// Decrements 1 Overpower strike charge from `attacker`, removing the buff when depleted.
-    fn consume_overpower_charge(&mut self, attacker: Entity) {
+    pub(crate) fn consume_overpower_charge(&mut self, attacker: Entity) {
         let remaining = self.modifiers.get_mut(attacker).and_then(|m| {
             m.0.iter_mut().find_map(|h| match &mut h.kind {
                 Mk::Stacks {

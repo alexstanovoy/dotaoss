@@ -215,6 +215,50 @@ fn frost_arrows_with_scepter_applies_hypothermia_and_bursts_on_death() {
 }
 
 #[test]
+fn hypothermia_stacks_that_lapse_on_a_survivor_do_not_burst() {
+    let mut f = drow_arena(450);
+    set_drow_skills(&mut f, 18, 4, 0, 0, 0);
+    f.world.set_order(f.hero, crate::game::UnitOrder::Stand);
+    f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
+    let q_slot = slot_of(&f.world, f.hero, AbilityId::FROST_ARROWS);
+    grant_scepter(&mut f.world, f.hero);
+    let foe_pos = f.pos(f.foe);
+    // Inside the burst's 650 radius of the host, beyond Drow's attack range.
+    let bystander = spawn_creep(&mut f.world, Team::Dire, foe_pos + Vec2::from_ints(400, 0));
+    assert!(f.world.begin_ability(
+        f.hero,
+        bota_proto::AbilitySlot(q_slot),
+        Target::Unit(wire_id(f.foe)),
+    ));
+    f.step(25);
+    assert!(
+        f.world
+            .has_effect(f.foe, EffectId::FROST_ARROWS_HYPOTHERMIA)
+    );
+    f.world.set_order(f.hero, crate::game::UnitOrder::Stand);
+    let by_hp_before = f.hp(bystander);
+    f.world
+        .modifiers
+        .get_mut(f.foe)
+        .expect("foe modifiers")
+        .0
+        .iter_mut()
+        .filter(|held| held.kind.effect_id() == EffectId::FROST_ARROWS_HYPOTHERMIA)
+        .for_each(|held| held.ticks_left = Some(1));
+    f.step(2);
+    assert!(
+        !f.world
+            .has_effect(f.foe, EffectId::FROST_ARROWS_HYPOTHERMIA),
+        "the stacks lapsed"
+    );
+    assert_eq!(
+        f.hp(bystander),
+        by_hp_before,
+        "Hypothermia bursts only when its host dies, not when its stacks lapse"
+    );
+}
+
+#[test]
 fn gust_silences_knocks_back_reveals_respects_bkb_and_l20_self_speed() {
     let mut f = drow_arena(300);
     set_drow_skills(&mut f, 20, 0, 4, 0, 0);

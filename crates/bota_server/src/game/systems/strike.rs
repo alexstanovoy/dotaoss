@@ -1390,6 +1390,13 @@ impl World {
             self.apply_backstab_hit(by, on, force_behind);
             self.on_attack_landed_life_stealer(by, on, blow.target_hp_before);
             if !self.foes(by, on) {
+                // Overpower and Fervor count an attack that lands on anything.
+                self.consume_overpower_charge(by);
+                if blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT))
+                    && blow.effect != HitEffect::FervorShard
+                {
+                    self.on_attack_landed_fervor(by, on);
+                }
                 if self.structure(on)
                     && self.team.get(by) != self.team.get(on)
                     && self.team.get(on).is_some()

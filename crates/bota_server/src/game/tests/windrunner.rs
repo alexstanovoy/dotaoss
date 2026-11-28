@@ -439,3 +439,31 @@ fn shackleshot_latches_an_immune_secondary_and_its_stun_resumes_after_bkb() {
         });
     assert!(f.world.held(secondary));
 }
+
+#[test]
+fn powershot_execute_kills_without_a_giant_blow_for_dispersion_to_return() {
+    let mut f = wr_arena(3000);
+    set_wr_skills(&mut f, 25, 0, 4, 0, 0);
+    grant_talent(&mut f.world, f.hero, 7); // L25R: special_bonus_unique_windranger_7
+    let spectre = f.spawn_seated(2, Team::Dire, HeroId::SPECTRE, (450, 0));
+    let book = f.world.abilities.get_mut(spectre).expect("book");
+    book.slots
+        .iter_mut()
+        .find(|slot| slot.id == AbilityId::DISPERSION)
+        .expect("Dispersion slot")
+        .level = 4;
+    f.world.refresh_stats();
+    f.world.health.get_mut(spectre).expect("health").hp = Fixed::from_int(380);
+    let wr_hp = f.hp(f.hero);
+    let at = f.pos(spectre);
+    let w = slot_of(&f.world, f.hero, AbilityId::POWERSHOT);
+    f.cast(0, w, Target::Pos(at));
+    f.step(45);
+    assert!(!f.world.alive(spectre), "Powershot executes the low hero");
+    assert!(
+        f.hp(f.hero) + Fixed::from_int(150) > wr_hp,
+        "Dispersion must not return a share of an inflated execute blow ({} -> {})",
+        wr_hp.to_int(),
+        f.hp(f.hero).to_int()
+    );
+}

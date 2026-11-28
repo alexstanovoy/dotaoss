@@ -482,3 +482,40 @@ fn ursa_abilities_work_on_non_ursa_body_reset_hero_and_deterministic() {
     };
     assert_eq!(run(), run(), "Ursa simulation must be bit-deterministic");
 }
+
+#[test]
+fn overpower_spends_a_charge_on_each_attack_that_lands_on_a_building() {
+    let mut f = ursa_arena(1500);
+    set_ursa_skills(&mut f, 25, 0, 4, 0, 0);
+    f.cast(0, 1, Target::None);
+    f.step(12);
+    let charges = |w: &World, u: Entity| {
+        w.modifiers.get(u).and_then(|m| {
+            m.active().find_map(|h| match h.kind {
+                ModifierKind::Stacks {
+                    effect: EffectId::OVERPOWER,
+                    stacks,
+                    ..
+                } => Some(stacks),
+                _ => None,
+            })
+        })
+    };
+    let before = charges(&f.world, f.hero).expect("Overpower active");
+    let tower = f.world.spawn_unit(
+        &bota_core::TOWERS[0],
+        Team::Dire,
+        f.mid + Vec2::from_ints(150, 0),
+    );
+    f.world.refresh_stats();
+    f.world.perform_instant_attack(InstantAttackSpec {
+        can_miss: false,
+        ..InstantAttackSpec::with_procs(f.hero, tower)
+    });
+    f.step(1);
+    assert_eq!(
+        charges(&f.world, f.hero),
+        Some(before - 1),
+        "an attack landing on a tower spends an Overpower charge"
+    );
+}

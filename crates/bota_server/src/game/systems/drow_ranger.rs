@@ -205,7 +205,8 @@ impl World {
         self.ensure_stats(on);
     }
 
-    /// Triggers Scepter Hypothermia burst when an afflicted unit dies or its stacks expire.
+    /// Triggers the Hypothermia burst when an afflicted unit dies. Stacks that
+    /// lapse on a survivor do not burst.
     pub(crate) fn burst_hypothermia(&mut self, host: Entity, caster: Entity, stacks: u16) {
         if stacks == 0 {
             return;

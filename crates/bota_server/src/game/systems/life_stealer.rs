@@ -595,7 +595,6 @@ impl World {
 
     fn tick_open_wounds_decay(&mut self) {
         let steps = LIFE_STEALER_OPEN_WOUNDS_V.slow_steps.value;
-        let dur_ticks = LIFE_STEALER_OPEN_WOUNDS_V.duration.at(0).secs().ticks();
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
             let mut changed = false;
@@ -608,7 +607,9 @@ impl World {
                     } = &mut held.kind
                         && let Some(left) = held.ticks_left
                     {
-                        let elapsed = dur_ticks.saturating_sub(left);
+                        // Time since it was put on: the length it was admitted
+                        // for already counts status resistance and debuff amp.
+                        let elapsed = held.ticks_total.unwrap_or(left).saturating_sub(left);
                         let step_idx = (elapsed / rules::TICKS_PER_SECOND) as usize;
                         let slow = steps.at(step_idx).int() as i16;
                         if delta.move_speed_pct != slow {

@@ -835,14 +835,9 @@ impl World {
         let threshold =
             (i64::from(stats.max_hp.to_int()) * i64::from(arrow.execute_pct) / 100) as i32;
         if remaining_hp <= threshold {
-            self.push_spell_hit(
-                Some(arrow.caster),
-                Ab::POWERSHOT,
-                target,
-                stats.max_hp.to_int().saturating_add(1000),
-                Dk::Pure,
-                rules::NOMINAL_BP,
-            );
+            // An execute is a kill, not a blow: no shield soaks it and no
+            // Dispersion returns it.
+            self.kill_by_hp_removal(arrow.caster, target);
         }
     }
 

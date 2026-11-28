@@ -517,6 +517,15 @@ impl World {
         {
             self.proc_berserkers_rage(by, on, usize::from(br_lvl - 1).min(3));
         }
+        self.on_attack_landed_fervor(by, on);
+    }
+
+    /// Fervor counts every attack that lands, whatever it hit: a structure, a
+    /// ward or a denied ally as well as a foe.
+    pub(crate) fn on_attack_landed_fervor(&mut self, by: Entity, on: Entity) {
+        if !self.alive(by) || !self.alive(on) || self.wears_illusion(by) || self.broken(by) {
+            return;
+        }
         let fv_lvl = self.carried_level(by, AbilityId::FERVOR);
         if fv_lvl > 0 {
             self.proc_fervor(by, on, usize::from(fv_lvl - 1).min(3));
