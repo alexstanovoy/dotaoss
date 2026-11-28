@@ -429,3 +429,39 @@ to {:016x}, the one fallback a link makes; not dialing again",
         );
     }
 }
+
+#[test]
+fn message_weight_counts_decoded_heap_for_wire_compact_events() {
+    use bota_proto::{EventKind, ItemId, payload_len};
+
+    let per_batch = 4_096;
+    let msg = ServerMsg::Events {
+        tick: 1,
+        events: vec![
+            EventKind::ItemUsed {
+                caster: None,
+                item: ItemId::PHASE_BOOTS,
+                at: None,
+                target: None,
+            };
+            per_batch
+        ],
+    };
+    let wire = payload_len(&msg).expect("wire len");
+    let decoded_min = per_batch * std::mem::size_of::<EventKind>();
+    assert!(wire * 10 < decoded_min, "wire={wire} decoded={decoded_min}");
+    let weight = super::message_weight(&msg);
+    assert!(
+        weight >= decoded_min,
+        "weight {weight} must account for decoded heap {decoded_min}"
+    );
+    let max_batches = super::MAX_INBOX_BYTES / weight;
+    assert!(
+        max_batches * decoded_min <= super::MAX_INBOX_BYTES,
+        "held decoded bytes stay within MAX_INBOX_BYTES"
+    );
+    assert!(
+        max_batches < super::MAX_INBOX,
+        "byte cap engages well before message count cap"
+    );
+}

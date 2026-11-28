@@ -34,10 +34,9 @@ pub use ws::TlsConfig;
 /// Messages the threaded reader holds for its caller at most. Past them it
 /// stops reading, and the server skips ticks for it as for any slow reader.
 const MAX_INBOX: usize = 1024;
-/// Payload bytes of the messages the threaded reader holds at most, past
-/// which it stops reading as well. A decoded message takes up to some
-/// sixteen times its payload, and a payload may be 4 MiB: counted in
-/// messages alone, what waits for a caller that stalled could be gigabytes.
+/// Bytes of the messages the threaded reader holds at most, counted by the
+/// larger of wire payload length and decoded heap weight, past which it stops
+/// reading as well so a caller that stalled cannot accumulate hundreds of MiB.
 const MAX_INBOX_BYTES: usize = 16 * 1024 * 1024;
 /// How often a reader waiting for room looks whether its caller is gone.
 const INBOX_RECHECK: Duration = Duration::from_millis(100);
@@ -45,7 +44,7 @@ const INBOX_RECHECK: Duration = Duration::from_millis(100);
 /// silence for a dead link: well within the shortest idle bound a server may be set to.
 const KEEP_ALIVE: Duration = Duration::from_millis(500);
 
-/// What the reader hands its caller, with the payload bytes it holds.
+/// What the reader hands its caller, with the counted bytes it holds.
 type Inbound = (std::io::Result<ServerMsg>, usize);
 
 /// One framed connection that blocks on every read, up to a timeout.
@@ -210,7 +209,7 @@ struct Shared {
     out: Mutex<Outgoing>,
     state: AtomicU8,
     close_status: std::sync::atomic::AtomicU16,
-    /// Payload bytes of the messages in the inbox.
+    /// Counted bytes (wire or decoded heap weight) of the messages in the inbox.
     held: Mutex<usize>,
     /// Signalled when the caller takes messages out of the inbox.
     taken: Condvar,
@@ -270,7 +269,7 @@ impl Shared {
         stream: &mut dyn FrameSource,
         mut msg: ServerMsg,
     ) -> bool {
-        let bytes = bota_proto::payload_len(&msg).unwrap_or(bota_proto::MAX_PAYLOAD_LEN);
+        let bytes = message_weight(&msg);
         let mut last_word = Instant::now();
         loop {
             let mut held = self.held.lock().expect("inbox lock");
@@ -667,6 +666,148 @@ impl Transport for Net {
             self.shared.state.store(CLOSED, Ordering::Relaxed);
         })
     }
+}
+
+/// What a held message is counted as: the larger of its wire length and decoded heap weight.
+fn message_weight(message: &ServerMsg) -> usize {
+    let wire = bota_proto::payload_len(message).unwrap_or(bota_proto::MAX_PAYLOAD_LEN);
+    wire.max(decoded_weight(message))
+}
+
+fn decoded_weight(message: &ServerMsg) -> usize {
+    use bota_proto::{Body, HeroId, LobbySlot, MatchLeave, SlotOrder, SlotStats, Vec2};
+    use std::mem::size_of;
+    let heap = match message {
+        ServerMsg::Events { events, .. } => events.iter().map(event_weight).sum(),
+        ServerMsg::Snapshot { view } => snapshot_weight(view),
+        ServerMsg::Orders { orders, .. } => orders.len() * size_of::<SlotOrder>(),
+        ServerMsg::Scenery { trees, .. } => trees.len() * size_of::<Vec2>(),
+        ServerMsg::LobbyState { slots, heroes, .. } => {
+            slots
+                .iter()
+                .map(|slot| size_of::<LobbySlot>() + slot.name.len())
+                .sum::<usize>()
+                + heroes.len() * size_of::<HeroId>()
+        }
+        ServerMsg::MatchStart { info } => match_info_weight(info),
+        ServerMsg::MatchOver { stats, .. } => {
+            stats.slots.len() * size_of::<SlotStats>()
+                + stats.leaves.len() * size_of::<MatchLeave>()
+        }
+        ServerMsg::MatchAborted { stats, .. } => stats.as_ref().map_or(0, |stats| {
+            stats.slots.len() * size_of::<SlotStats>()
+                + stats.leaves.len() * size_of::<MatchLeave>()
+        }),
+        ServerMsg::Compressed(bytes) => bytes.len(),
+        ServerMsg::SeatIdentity(id) => id.name.len() + id.version.as_ref().map_or(0, String::len),
+        ServerMsg::Heard(heard) => match &heard.line.body {
+            Body::Text(text) => text.len(),
+            _ => 0,
+        },
+        _ => 0,
+    };
+    size_of::<ServerMsg>() + heap
+}
+
+fn match_info_weight(info: &bota_proto::MatchInfo) -> usize {
+    use bota_proto::{MatchInfo, Pick, ShopEntry, Vec2};
+    use std::mem::size_of;
+    size_of::<MatchInfo>()
+        + info.trees.len() * size_of::<Vec2>()
+        + info.terrain_rle.len() * size_of::<(u16, u8)>()
+        + info.opaque_cells.len() * size_of::<(u16, u16)>()
+        + info.picks.len() * size_of::<Pick>()
+        + info.shop.len() * size_of::<ShopEntry>()
+}
+
+fn snapshot_weight(view: &bota_proto::WorldView) -> usize {
+    use bota_proto::{
+        AbilityView, AggroView, EffectView, GlyphView, GroundZoneView, ItemView, LairView,
+        LootView, Order, OrderDelayView, PlayerView, PoolView, ProjectileView, RelocateWarning,
+        RuneView, StockView, TalentView, TeleportView, TetherView, UnitView, Vec2,
+    };
+    use std::mem::size_of;
+    let units: usize = view
+        .units
+        .iter()
+        .map(|unit| {
+            size_of::<UnitView>()
+                + unit.abilities.len() * size_of::<AbilityView>()
+                + unit.items.len() * size_of::<Option<ItemView>>()
+                + unit.effects.len() * size_of::<EffectView>()
+                + unit.queue.len() * size_of::<Order>()
+        })
+        .sum();
+    let players: usize = view
+        .players
+        .iter()
+        .map(|player| {
+            size_of::<PlayerView>()
+                + player
+                    .stash
+                    .as_ref()
+                    .map_or(0, |stash| stash.len() * size_of::<Option<ItemView>>())
+                + player
+                    .courier_bag
+                    .as_ref()
+                    .map_or(0, |bag| bag.len() * size_of::<Option<ItemView>>())
+                + player.kit.as_ref().map_or(0, |kit| {
+                    kit.abilities.len() * size_of::<AbilityView>()
+                        + kit.items.len() * size_of::<Option<ItemView>>()
+                })
+        })
+        .sum();
+    let skipped: usize = view
+        .skipped_ticks
+        .iter()
+        .map(|tick| 32 + tick.events.iter().map(event_weight).sum::<usize>())
+        .sum();
+    units
+        + players
+        + skipped
+        + view.projectiles.len() * size_of::<ProjectileView>()
+        + view.felled_trees.len() * size_of::<u32>()
+        + view.planted_trees.len() * size_of::<Vec2>()
+        + view.loot.len() * size_of::<LootView>()
+        + view.aggro.len() * size_of::<AggroView>()
+        + view.order_delays.len() * size_of::<OrderDelayView>()
+        + view.stock.len() * size_of::<StockView>()
+        + view.talents.len() * size_of::<TalentView>()
+        + view.teleports.len() * size_of::<TeleportView>()
+        + view.glyphs.len() * size_of::<GlyphView>()
+        + view.runes.len() * size_of::<RuneView>()
+        + view.pools.len() * size_of::<PoolView>()
+        + view.lairs.len() * size_of::<LairView>()
+        + view.tethers.len() * size_of::<TetherView>()
+        + view.relocate_warnings.len() * size_of::<RelocateWarning>()
+        + view.ground_zones.len() * size_of::<GroundZoneView>()
+}
+
+fn event_weight(event: &bota_proto::EventKind) -> usize {
+    use bota_proto::{
+        EntityId, EventKind, GoldAward, ItemId, NeutralCraftingView, NeutralEnchantmentView,
+        RadarView,
+    };
+    use std::mem::size_of;
+    let heap = match event {
+        EventKind::Died {
+            awards,
+            credited_hero,
+            ..
+        } => {
+            awards.as_ref().map_or(0, |awards| {
+                size_of::<Vec<GoldAward>>() + awards.len() * size_of::<GoldAward>()
+            }) + credited_hero.as_ref().map_or(0, |_| size_of::<EntityId>())
+        }
+        EventKind::Scan { radars, .. } => radars.len() * size_of::<RadarView>(),
+        EventKind::NeutralCrafting(view) => {
+            size_of::<NeutralCraftingView>()
+                + view.artifacts.len() * size_of::<ItemId>()
+                + view.enchantments.len() * size_of::<NeutralEnchantmentView>()
+        }
+        _ => 0,
+    };
+    size_of::<EventKind>() + heap
 }
 
 #[cfg(test)]

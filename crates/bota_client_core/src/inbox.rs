@@ -26,14 +26,18 @@
 use std::collections::VecDeque;
 
 use bota_proto::{
-    EntityId, EventKind, GoldAward, ItemId, MAX_SKIPPED_TICKS, NeutralCraftingView,
-    NeutralEnchantmentView, RadarView, ServerMsg, SkippedTick, WorldView, payload_len,
+    AbilityView, AggroView, Body, EffectView, EntityId, EventKind, GlyphView, GoldAward,
+    GroundZoneView, HeroId, ItemId, ItemView, LairView, LobbySlot, LootView, MAX_SKIPPED_TICKS,
+    MatchInfo, MatchLeave, MatchStats, NeutralCraftingView, NeutralEnchantmentView, Order,
+    OrderDelayView, Pick, PlayerView, PoolView, ProjectileView, RadarView, RelocateWarning,
+    RuneView, ServerMsg, ShopEntry, SkippedTick, SlotOrder, SlotStats, StockView, TalentView,
+    TeleportView, TetherView, UnitView, Vec2, WorldView, payload_len,
 };
 
 /// Messages held for the app at most; past them the link closes.
 const MAX_INBOX: usize = 1024;
-/// Message bytes held for the app at most, past which the link closes as well: a decoded message
-/// takes up to some sixteen times its bytes.
+/// Bytes held for the app at most, counted by the larger of wire payload length and decoded heap
+/// weight, past which the link closes as well.
 const MAX_INBOX_BYTES: usize = 16 * 1024 * 1024;
 /// Messages held from which a new snapshot takes the previous one in. A page that draws every
 /// frame never holds this many, so its ticks arrive whole as they were sent.
@@ -78,7 +82,7 @@ impl Inbox {
 
     /// Holds `message`; a snapshot first takes in the one before it when the inbox has filled up.
     pub fn push(&mut self, message: ServerMsg) -> Result<(), InboxOverflow> {
-        let own = payload_len(&message).unwrap_or(bota_proto::MAX_PAYLOAD_LEN);
+        let own = message_weight(&message);
         let mut entry = Entry {
             message,
             own,
@@ -90,10 +94,17 @@ impl Inbox {
                 entry.carried = self.fold_previous_into(view, own);
             }
         }
-        if self.entries.len() >= MAX_INBOX || self.held + entry.size() > MAX_INBOX_BYTES {
+        let size = entry.size();
+        if self.entries.len() < MAX_INBOX
+            && size <= MAX_INBOX_BYTES
+            && self.held + size > MAX_INBOX_BYTES
+        {
+            self.shed_skipped(self.held + size - MAX_INBOX_BYTES);
+        }
+        if self.entries.len() >= MAX_INBOX || self.held + size > MAX_INBOX_BYTES {
             return Err(InboxOverflow);
         }
-        self.held += entry.size();
+        self.held += size;
         self.received += 1;
         self.entries.push_back(entry);
         Ok(())
@@ -180,6 +191,138 @@ impl Inbox {
         newer.skipped_ticks = folded;
         cost
     }
+
+    /// Drops the oldest folded ticks' events from held snapshots to free at least `needed` bytes.
+    fn shed_skipped(&mut self, mut needed: usize) {
+        for entry in &mut self.entries {
+            if needed == 0 {
+                break;
+            }
+            if entry.carried == 0 {
+                continue;
+            }
+            let ServerMsg::Snapshot { view } = &mut entry.message else {
+                continue;
+            };
+            let mut dropped = 0;
+            let mut freed = 0;
+            while dropped < view.skipped_ticks.len() && freed < needed {
+                let cost = skipped_cost(&view.skipped_ticks[dropped]);
+                if cost > entry.carried - freed {
+                    break;
+                }
+                freed += cost;
+                dropped += 1;
+            }
+            if dropped > 0 {
+                view.skipped_ticks.drain(..dropped);
+                entry.carried -= freed;
+                self.held = self.held.saturating_sub(freed);
+                needed = needed.saturating_sub(freed);
+            }
+        }
+    }
+}
+
+/// What a held message is counted as: the larger of its wire length and decoded heap weight.
+fn message_weight(message: &ServerMsg) -> usize {
+    let wire = payload_len(message).unwrap_or(bota_proto::MAX_PAYLOAD_LEN);
+    wire.max(decoded_weight(message))
+}
+
+fn decoded_weight(message: &ServerMsg) -> usize {
+    use std::mem::size_of;
+    let heap = match message {
+        ServerMsg::Events { events, .. } => events.iter().map(event_cost).sum(),
+        ServerMsg::Snapshot { view } => snapshot_weight(view),
+        ServerMsg::Orders { orders, .. } => orders.len() * size_of::<SlotOrder>(),
+        ServerMsg::Scenery { trees, .. } => trees.len() * size_of::<Vec2>(),
+        ServerMsg::LobbyState { slots, heroes, .. } => {
+            slots
+                .iter()
+                .map(|slot| size_of::<LobbySlot>() + slot.name.len())
+                .sum::<usize>()
+                + heroes.len() * size_of::<HeroId>()
+        }
+        ServerMsg::MatchStart { info } => match_info_weight(info),
+        ServerMsg::MatchOver { stats, .. } => match_stats_weight(stats),
+        ServerMsg::MatchAborted { stats, .. } => stats.as_ref().map_or(0, match_stats_weight),
+        ServerMsg::Compressed(bytes) => bytes.len(),
+        ServerMsg::SeatIdentity(id) => id.name.len() + id.version.as_ref().map_or(0, String::len),
+        ServerMsg::Heard(heard) => match &heard.line.body {
+            Body::Text(text) => text.len(),
+            _ => 0,
+        },
+        _ => 0,
+    };
+    size_of::<ServerMsg>() + heap
+}
+
+fn match_info_weight(info: &MatchInfo) -> usize {
+    use std::mem::size_of;
+    size_of::<MatchInfo>()
+        + info.trees.len() * size_of::<Vec2>()
+        + info.terrain_rle.len() * size_of::<(u16, u8)>()
+        + info.opaque_cells.len() * size_of::<(u16, u16)>()
+        + info.picks.len() * size_of::<Pick>()
+        + info.shop.len() * size_of::<ShopEntry>()
+}
+
+fn match_stats_weight(stats: &MatchStats) -> usize {
+    use std::mem::size_of;
+    stats.slots.len() * size_of::<SlotStats>() + stats.leaves.len() * size_of::<MatchLeave>()
+}
+
+fn snapshot_weight(view: &WorldView) -> usize {
+    use std::mem::size_of;
+    let units: usize = view.units.iter().map(unit_weight).sum();
+    let players: usize = view.players.iter().map(player_weight).sum();
+    let skipped: usize = view.skipped_ticks.iter().map(skipped_cost).sum();
+    units
+        + players
+        + skipped
+        + view.projectiles.len() * size_of::<ProjectileView>()
+        + view.felled_trees.len() * size_of::<u32>()
+        + view.planted_trees.len() * size_of::<Vec2>()
+        + view.loot.len() * size_of::<LootView>()
+        + view.aggro.len() * size_of::<AggroView>()
+        + view.order_delays.len() * size_of::<OrderDelayView>()
+        + view.stock.len() * size_of::<StockView>()
+        + view.talents.len() * size_of::<TalentView>()
+        + view.teleports.len() * size_of::<TeleportView>()
+        + view.glyphs.len() * size_of::<GlyphView>()
+        + view.runes.len() * size_of::<RuneView>()
+        + view.pools.len() * size_of::<PoolView>()
+        + view.lairs.len() * size_of::<LairView>()
+        + view.tethers.len() * size_of::<TetherView>()
+        + view.relocate_warnings.len() * size_of::<RelocateWarning>()
+        + view.ground_zones.len() * size_of::<GroundZoneView>()
+}
+
+fn unit_weight(unit: &UnitView) -> usize {
+    use std::mem::size_of;
+    size_of::<UnitView>()
+        + unit.abilities.len() * size_of::<AbilityView>()
+        + unit.items.len() * size_of::<Option<ItemView>>()
+        + unit.effects.len() * size_of::<EffectView>()
+        + unit.queue.len() * size_of::<Order>()
+}
+
+fn player_weight(player: &PlayerView) -> usize {
+    use std::mem::size_of;
+    size_of::<PlayerView>()
+        + player
+            .stash
+            .as_ref()
+            .map_or(0, |stash| stash.len() * size_of::<Option<ItemView>>())
+        + player
+            .courier_bag
+            .as_ref()
+            .map_or(0, |bag| bag.len() * size_of::<Option<ItemView>>())
+        + player.kit.as_ref().map_or(0, |kit| {
+            kit.abilities.len() * size_of::<AbilityView>()
+                + kit.items.len() * size_of::<Option<ItemView>>()
+        })
 }
 
 /// What a skipped tick's events are counted as: what they take decoded, not what they were on the wire.
@@ -474,6 +617,29 @@ mod tests {
         assert_eq!(
             event_cost(&scan),
             std::mem::size_of::<EventKind>() + 8 * std::mem::size_of::<RadarView>()
+        );
+    }
+
+    #[test]
+    fn wire_compact_events_cannot_amplify_held_decoded_memory_past_cap() {
+        let mut inbox = Inbox::default();
+        let per_batch = 4_096;
+        let mut accepted = 0usize;
+        let mut overflowed = false;
+        for tick in 1..=u32::try_from(MAX_INBOX).expect("small") {
+            match inbox.push(events_of(tick, per_batch)) {
+                Ok(()) => accepted += 1,
+                Err(InboxOverflow) => {
+                    overflowed = true;
+                    break;
+                }
+            }
+        }
+        assert!(overflowed, "compact event flood must hit the byte cap");
+        let decoded_bytes = accepted * per_batch * std::mem::size_of::<EventKind>();
+        assert!(
+            decoded_bytes <= MAX_INBOX_BYTES,
+            "held decoded event memory {decoded_bytes} exceeded cap {MAX_INBOX_BYTES}"
         );
     }
 }
