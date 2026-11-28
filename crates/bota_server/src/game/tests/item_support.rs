@@ -1636,6 +1636,47 @@ fn a_bottle_reaches_an_ally_whose_hull_is_within_350() {
     assert_eq!(world.pos(one), Some(Vec2::from_ints(7000, 9000)), "no walk");
 }
 
+/// A Bottle drink's ticks add up to its whole 110 health and 60 mana, short by less than a raw
+/// unit a tick: per-tick hundredths once came to 109.35 and 59.94 over the 81 ticks.
+#[test]
+fn a_bottle_drinks_ticks_add_up_to_its_whole_restore() {
+    let (mut world, one, _ally) = allies_apart(600);
+    super::support::hand_item(&mut world, one, ItemId::BOTTLE, 3);
+    super::support::advance_validated(
+        &mut world,
+        None,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::None,
+        },
+    );
+    let drink = world
+        .modifiers
+        .get(one)
+        .and_then(|on| {
+            on.active().find_map(|held| match held.kind {
+                bota_core::ModifierKind::BottleRegeneration {
+                    hp_per_tick,
+                    mana_per_tick,
+                } => Some((hp_per_tick, mana_per_tick)),
+                _ => None,
+            })
+        })
+        .expect("drinking");
+    let ticks = i64::from(src_ticks("item_bottle", "restore_time"));
+    for (per_tick, whole) in [
+        (drink.0, src_i("item_bottle", "health_restore")),
+        (drink.1, src_i("item_bottle", "mana_restore")),
+    ] {
+        let total = i64::from(per_tick) * ticks;
+        let wanted = i64::from(whole) << Fixed::FRAC_BITS;
+        assert!(
+            (wanted..wanted + ticks).contains(&total),
+            "{whole} over {ticks} ticks comes to {total} raw against {wanted}"
+        );
+    }
+}
+
 mod neutral_artifact_runtime {
     use bota_core::item_by_key;
     use bota_proto::{AbilityId, DamageKind, Inflictor, SlotId, Team, Vec2};

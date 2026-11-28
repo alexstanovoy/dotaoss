@@ -440,7 +440,8 @@ macro_rules! with_modifier_kinds {
                 left: i32,
             },
             49 =>
-            /// A drink of a Bottle (`modifier_bottle_regeneration`).
+            /// A drink of a Bottle (`modifier_bottle_regeneration`). Each per-tick amount is
+            /// raw [`Fixed`], rounded up, so the drink's ticks add up to its whole restore.
             BottleRegeneration {
                 hp_per_tick: i32,
                 mana_per_tick: i32,

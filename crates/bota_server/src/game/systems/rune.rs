@@ -530,7 +530,9 @@ impl World {
         if user != on && !self.within_reach(user, on, reach) {
             return false;
         }
-        let per_tick = |total: i32| total * 100 / drink.ticks.max(1) as i32;
+        // Raw fixed-point per tick, rounded up as every mend is: whole hundredths lost 0.65
+        // health and 0.06 mana of a 110/60 drink over its 81 ticks.
+        let per_tick = |total: i32| bota_core::mend_per_tick(total, drink.ticks).raw;
         let with = Inflictor::Item(ItemId::BOTTLE);
         self.put_modifier(
             on,
