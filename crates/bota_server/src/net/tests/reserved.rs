@@ -713,3 +713,59 @@ fn a_keyed_watcher_from_the_lobby_is_sent_the_first_tick_however_slowly_it_reads
         "the watcher starts from the first tick"
     );
 }
+
+/// A reserved seat for `team`, opened by a key of its own.
+fn seat_for(slot: u8, team: Team) -> ReservedSeat {
+    ReservedSeat {
+        version: crate::lobby::VersionSource::Client,
+        kind: None,
+        key: SeatKey([slot + 1; 32]),
+        name: format!("seat {slot}"),
+        team,
+    }
+}
+
+/// A seat plays for a side: one reserved for the jungle would be counted on neither, so the
+/// sides' bounds would let a library caller past the seats a match holds.
+#[test]
+fn a_reserved_seat_for_neither_side_is_refused_with_the_options() {
+    let mut opts = reserved(92);
+    opts.reserved = vec![
+        seat_for(0, Team::Radiant),
+        seat_for(1, Team::Neutral),
+        seat_for(2, Team::Dire),
+    ];
+    assert_eq!(
+        crate::game_loop::check_opts(&opts),
+        Err("reserved seat 1 plays for Neutral: a seat plays for Radiant or Dire".to_owned())
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let refused = run(listener, opts).expect_err("the server never opens the lobby");
+    assert_eq!(
+        refused.to_string(),
+        "reserved seat 1 plays for Neutral: a seat plays for Radiant or Dire"
+    );
+}
+
+#[test]
+fn more_seats_than_a_match_holds_are_refused_with_the_options() {
+    let mut opts = reserved(93);
+    opts.reserved = (0..11)
+        .map(|slot| seat_for(slot, [Team::Radiant, Team::Dire][usize::from(slot % 2)]))
+        .collect();
+    assert_eq!(
+        crate::game_loop::check_opts(&opts),
+        Err("a match holds at most 10 seats, not 11".to_owned())
+    );
+    opts.reserved = (0..12).map(|slot| seat_for(slot, Team::Neutral)).collect();
+    assert_eq!(
+        crate::game_loop::check_opts(&opts),
+        Err("a match holds at most 10 seats, not 12".to_owned())
+    );
+    let mut unreserved = realtime(94);
+    unreserved.players = 11;
+    assert_eq!(
+        crate::game_loop::check_opts(&unreserved),
+        Err("a match holds at most 10 seats, not 11".to_owned())
+    );
+}

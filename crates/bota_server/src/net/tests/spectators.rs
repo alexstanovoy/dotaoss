@@ -144,7 +144,8 @@ fn a_late_spectator_is_shown_the_match_that_many_seconds_behind_with_both_seats_
     // A hundred seconds: only acknowledgements move this match.
     opts.ack_timeout_ticks = 6000;
     opts.spectators = Spectators::Delayed { secs: 1 };
-    let delay = u32::from(opts.tick_rate);
+    // A second of game time, at a pace of 20 ticks a second.
+    let delay = bota_core::rules::TICKS_PER_SECOND;
     let addr = start_server(opts);
     let (mut c1, _) = join_as_bot(addr, "alpha");
     let (mut c2, _) = join_as_bot(addr, "beta");
@@ -343,7 +344,7 @@ fn delayed_spectator_mid_match_join_and_view_as_rehydrate_neutral_state_without_
     opts.neutral_items = true;
     opts.cheats = true;
     opts.spectators = Spectators::Delayed { secs: 1 };
-    let delay = u32::from(opts.tick_rate);
+    let delay = bota_core::rules::TICKS_PER_SECOND;
     let addr = start_server(opts);
     let (mut c1, _) = join_as_bot(addr, "alpha");
     let (mut c2, _) = join_as_bot(addr, "beta");
@@ -619,4 +620,36 @@ fn collect_and_ack_snapshot(client: &mut TestClient) -> Vec<ServerMsg> {
     };
     client.send(&ClientMsg::Ack { tick: view.tick });
     messages
+}
+
+/// A delay is told in seconds of game time, as Dota's `tv_delay`: the ticks it holds back do not
+/// depend on the pace the match is played at, and the longest delay is taken at any pace.
+#[test]
+fn a_spectator_delay_is_game_time_whatever_the_pace() {
+    let delayed = |secs| Spectators::Delayed { secs };
+    assert_eq!(delayed(120).delay_ticks(), Some(3_600));
+    for tick_rate in [10, 30, 120, 1_000] {
+        let mut opts = realtime(90);
+        opts.tick_rate = tick_rate;
+        opts.spectators = delayed(600);
+        assert_eq!(
+            crate::game_loop::check_opts(&opts),
+            Ok(()),
+            "the longest delay at {tick_rate} ticks a second"
+        );
+    }
+}
+
+#[test]
+fn a_spectator_delay_out_of_bounds_is_refused_with_the_options() {
+    for secs in [0, 601, u32::MAX] {
+        let mut opts = realtime(91);
+        opts.spectators = Spectators::Delayed { secs };
+        assert_eq!(
+            crate::game_loop::check_opts(&opts),
+            Err(format!(
+                "spectators delayed={secs}: a delay is 1 to 600 seconds of game time"
+            ))
+        );
+    }
 }

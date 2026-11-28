@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::str::FromStr;
 
+use bota_core::rules;
 use bota_proto::{EventKind, Heard, SlotOrder, Team};
 
 /// The longest delay a late spectator may be given, in seconds.
@@ -13,6 +14,8 @@ pub const MAX_DELAY_SECS: u32 = 600;
 /// The most ticks a delayed feed holds back: twenty minutes at 30 a second.
 /// Each holds three snapshots, so this bounds the feed's memory.
 pub const MAX_DELAYED_TICKS: u32 = 36_000;
+
+const _: () = assert!(MAX_DELAY_SECS * rules::TICKS_PER_SECOND <= MAX_DELAYED_TICKS);
 
 /// Who may watch without a seat's key. A spectator with a seat's key always
 /// watches live through that seat's eyes and is told its orders, whatever
@@ -30,11 +33,12 @@ pub enum Spectators {
 }
 
 impl Spectators {
-    /// How many ticks a late spectator is held back at `tick_rate`; none
-    /// unless spectators watch late.
-    pub fn delay_ticks(self, tick_rate: u16) -> Option<u32> {
+    /// How many ticks a late spectator is held back; none unless spectators
+    /// watch late. The delay is game time, whatever the pace the ticks are
+    /// played at.
+    pub fn delay_ticks(self) -> Option<u32> {
         match self {
-            Spectators::Delayed { secs } => Some(secs * u32::from(tick_rate)),
+            Spectators::Delayed { secs } => Some(secs.saturating_mul(rules::TICKS_PER_SECOND)),
             Spectators::Off | Spectators::Open => None,
         }
     }

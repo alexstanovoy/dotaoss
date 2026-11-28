@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use bota_core::{Catalogue, WIRE_FINGERPRINT, rules};
 use bota_proto::{
-    AbortReason, CataloguePrefix, ClientMsg, Heard, HeroId, MapId, MatchLeave, MatchReport,
-    PlayerId, RejectReason, ReplayRecord, Role, SeatKey, ServerMsg, SlotId, SlotOrder, Team,
+    AbortReason, CataloguePrefix, ClientMsg, Heard, HeroId, MAX_SEATS, MapId, MatchLeave,
+    MatchReport, PlayerId, RejectReason, ReplayRecord, Role, SeatKey, ServerMsg, SlotId, SlotOrder, Team,
     TickMode, WorldView, encode_frame_to_vec,
 };
 use rand_chacha::rand_core::Rng as _;
@@ -26,7 +26,7 @@ use crate::net::{Connection, FrameStream, Linger, Listeners, LiveConnections, Ne
 use crate::outside::{Ask, Outside, wire_seconds};
 use crate::pick_clock::PickClock;
 use crate::replay::ReplayWriter;
-use crate::spectators::{DelayedFeed, HeldTick, MAX_DELAYED_TICKS, Spectators, sight};
+use crate::spectators::{DelayedFeed, HeldTick, MAX_DELAY_SECS, Spectators, sight};
 
 use crate::game::perspective::seat_orders;
 pub(crate) use crate::game::perspective::{side_events, side_view, visible_events};
@@ -352,10 +352,7 @@ fn run_inner(
         0 => Roster::new(opts.players, opts.dummy_seat),
         _ => Roster::reserved(&opts.reserved),
     };
-    let delayed = opts
-        .spectators
-        .delay_ticks(opts.tick_rate)
-        .map(DelayedFeed::new);
+    let delayed = opts.spectators.delay_ticks().map(DelayedFeed::new);
     if opts.spectators == Spectators::Open {
         eprintln!(
             "bota_server: --spectators open: anyone may watch the whole map live; for local use only"
@@ -455,40 +452,12 @@ enum Lobby {
 /// Seats a side holds at most: a Dota lobby's team has five slots.
 pub const MAX_SIDE_SEATS: usize = 5;
 
+const _: () = assert!(2 * MAX_SIDE_SEATS == MAX_SEATS);
+
 /// What the options must agree on beyond what their types hold; [`run`]
 /// checks it before anything else.
 pub fn check_opts(opts: &ServerOpts) -> Result<(), String> {
-    if opts.reserved.len() > usize::from(u8::MAX) {
-        return Err("at most 255 reserved seats".to_owned());
-    }
-    for seat in &opts.reserved {
-        if let crate::lobby::VersionSource::Fixed(Some(version)) = &seat.version {
-            if !bota_proto::valid_version(version) {
-                return Err("invalid reserved version".to_owned());
-            }
-            if seat.kind != Some(Role::Bot) {
-                return Err("only a bot reservation may have a version".to_owned());
-            }
-        }
-    }
-    let sides = match opts.reserved.len() {
-        // Unreserved seats alternate, Radiant first.
-        0 => {
-            let seats = usize::from(opts.players);
-            [seats.div_ceil(2), seats / 2]
-        }
-        _ => [Team::Radiant, Team::Dire].map(|side| {
-            opts.reserved
-                .iter()
-                .filter(|seat| seat.team == side)
-                .count()
-        }),
-    };
-    if sides.iter().any(|seats| *seats > MAX_SIDE_SEATS) {
-        return Err(format!(
-            "a side holds at most {MAX_SIDE_SEATS} seats, as a Dota lobby's team does"
-        ));
-    }
+    let seats = check_seats(opts)?;
     // Cheats are for a match with nobody to cheat against: one its host starts for itself, or
     // one reserved seat (a service's Demo Hero). Two or more reserved seats are what a
     // matchmaking service launches for people playing each other, whose matches never cheat,
@@ -530,10 +499,6 @@ pub fn check_opts(opts: &ServerOpts) -> Result<(), String> {
             MAX_PICK_TIME.as_secs()
         ));
     }
-    let seats = match opts.reserved.len() {
-        0 => usize::from(opts.players),
-        n => n,
-    };
     crate::game::check_order_delays(&opts.order_delays, seats)
         .map_err(|error| error.to_string())?;
     let offered = opts
@@ -562,13 +527,57 @@ pub fn check_opts(opts: &ServerOpts) -> Result<(), String> {
             return Err(format!("the allowed heroes name hero {} twice", hero.0));
         }
     }
-    match opts.spectators.delay_ticks(opts.tick_rate) {
-        Some(ticks) if ticks > MAX_DELAYED_TICKS => Err(format!(
-            "spectators {} at {} ticks a second holds back more than {MAX_DELAYED_TICKS} ticks",
-            opts.spectators, opts.tick_rate
+    match opts.spectators {
+        Spectators::Delayed { secs } if !(1..=MAX_DELAY_SECS).contains(&secs) => Err(format!(
+            "spectators {}: a delay is 1 to {MAX_DELAY_SECS} seconds of game time",
+            opts.spectators
         )),
         _ => Ok(()),
     }
+}
+
+/// The seats of the match, which every per-seat table of the match is sized for: at most
+/// [`MAX_SEATS`], each on Radiant or Dire, at most [`MAX_SIDE_SEATS`] a side.
+fn check_seats(opts: &ServerOpts) -> Result<usize, String> {
+    let seats = match opts.reserved.len() {
+        0 => usize::from(opts.players),
+        reserved => reserved,
+    };
+    if seats > MAX_SEATS {
+        return Err(format!("a match holds at most {MAX_SEATS} seats, not {seats}"));
+    }
+    for (slot, seat) in opts.reserved.iter().enumerate() {
+        if !matches!(seat.team, Team::Radiant | Team::Dire) {
+            return Err(format!(
+                "reserved seat {slot} plays for {:?}: a seat plays for Radiant or Dire",
+                seat.team
+            ));
+        }
+        if let crate::lobby::VersionSource::Fixed(Some(version)) = &seat.version {
+            if !bota_proto::valid_version(version) {
+                return Err("invalid reserved version".to_owned());
+            }
+            if seat.kind != Some(Role::Bot) {
+                return Err("only a bot reservation may have a version".to_owned());
+            }
+        }
+    }
+    let sides = match opts.reserved.len() {
+        // Unreserved seats alternate, Radiant first.
+        0 => [seats.div_ceil(2), seats / 2],
+        _ => [Team::Radiant, Team::Dire].map(|side| {
+            opts.reserved
+                .iter()
+                .filter(|seat| seat.team == side)
+                .count()
+        }),
+    };
+    if sides.iter().any(|seats| *seats > MAX_SIDE_SEATS) {
+        return Err(format!(
+            "a side holds at most {MAX_SIDE_SEATS} seats, as a Dota lobby's team does"
+        ));
+    }
+    Ok(seats)
 }
 
 /// The secrets of the match: from the seed when one was given, else from a
