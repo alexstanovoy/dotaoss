@@ -175,25 +175,42 @@ impl ReplayWriter {
 
     /// Appends one record.
     pub fn record(&mut self, record: &ReplayRecord) {
+        let written = self.write(record);
         if let Some(meta) = self.meta.as_mut() {
             meta.recorder.push(record);
         }
-        self.write(record);
+        self.after(written);
     }
 
-    fn write(&mut self, record: &ReplayRecord) {
-        if self.out.is_none() {
-            return;
+    /// Appends a snapshot: the frame it was encoded to, written without encoding it again (the
+    /// bytes [`ReplayWriter::record`] would write for it), and the view the recorder reads.
+    pub fn record_snapshot(&mut self, view: &WorldView, frame: &[u8]) {
+        let written = self.record_msg_frame(frame);
+        if let Some(meta) = self.meta.as_mut() {
+            meta.recorder.view(view);
         }
+        self.after(written);
+    }
+
+    /// Ends a record: the recorder has taken it in, so a stream closed at its size cap now
+    /// carries it in its trailer, as the stream does. A record refused at the cap closed the
+    /// stream before the recorder took it in, and is in no trailer.
+    fn after(&mut self, written: Option<Result<(), String>>) {
+        if let Some(written) = written {
+            self.after_write(written);
+        }
+    }
+
+    /// Writes a record into the open stream; what writing it gave, or none when the stream is
+    /// closed or the record closed it at the cap.
+    fn write(&mut self, record: &ReplayRecord) -> Option<Result<(), String>> {
+        self.out.as_ref()?;
         let frame = match encode_frame_to_vec(record) {
             Ok(frame) => frame,
-            Err(error) => {
-                self.after_write(Err(error.to_string()));
-                return;
-            }
+            Err(error) => return Some(Err(error.to_string())),
         };
         if self.stops_at_cap(frame.len() as u64) {
-            return;
+            return None;
         }
         let written = self
             .out
@@ -204,34 +221,22 @@ impl ReplayWriter {
         if written.is_ok() {
             self.unpacked = self.unpacked.saturating_add(frame.len() as u64);
         }
-        self.after_write(written);
+        Some(written)
     }
 
-    /// Appends a snapshot: the frame it was encoded to, written without encoding it again (the
-    /// bytes [`ReplayWriter::record`] would write for it), and the view the recorder reads.
-    pub fn record_snapshot(&mut self, view: &WorldView, frame: &[u8]) {
-        if let Some(meta) = self.meta.as_mut() {
-            meta.recorder.view(view);
-        }
-        self.record_msg_frame(frame);
-    }
-
-    /// Appends the [`ReplayRecord::Msg`] carrying the server message an
-    /// encoded frame holds, without encoding the message again.
-    fn record_msg_frame(&mut self, frame: &[u8]) {
-        if self.out.is_none() {
-            return;
-        }
+    /// Writes the [`ReplayRecord::Msg`] carrying the server message an encoded frame holds,
+    /// without encoding the message again; as [`ReplayWriter::write`].
+    fn record_msg_frame(&mut self, frame: &[u8]) -> Option<Result<(), String>> {
+        self.out.as_ref()?;
         let Some((head, payload)) = msg_record_frame(frame) else {
-            self.after_write(Err(format!(
+            return Some(Err(format!(
                 "a frame of {} bytes holds no record",
                 frame.len()
             )));
-            return;
         };
         let bytes = (head.len() + payload.len()) as u64;
         if self.stops_at_cap(bytes) {
-            return;
+            return None;
         }
         let written = self
             .out
@@ -243,7 +248,7 @@ impl ReplayWriter {
         if written.is_ok() {
             self.unpacked = self.unpacked.saturating_add(bytes);
         }
-        self.after_write(written);
+        Some(written)
     }
 
     /// Closes the stream whole before writing `next_bytes` if doing so could pass the unpacked
@@ -440,6 +445,81 @@ mod tests {
         assert!(trailer.len() as u64 <= super::TRAILER_RESERVE);
     }
 
+    /// A match's public description, as a replay starts with it.
+    pub(super) fn match_info() -> bota_proto::MatchInfo {
+        bota_proto::MatchInfo {
+            match_id: 1,
+            map: bota_proto::MapId(2),
+            tick_rate: 30,
+            pregame_ticks: 900,
+            trees: Vec::new(),
+            terrain_cells: 0,
+            terrain_rle: Vec::new(),
+            opaque_cells: Vec::new(),
+            mode: bota_proto::TickMode::Realtime,
+            picks: Vec::new(),
+            shop: Vec::new(),
+            fountains: [bota_proto::Vec2::ZERO; 2],
+            shop_range: 0,
+            cheats: false,
+            objectives: bota_proto::ObjectiveSet::NONE,
+            runes: bota_proto::RuneSet::NONE,
+            catalogue: bota_core::Catalogue::FULL.prefix(),
+            secret_shops: Vec::new(),
+            universal_shop: false,
+            neutral_items: false,
+        }
+    }
+
+    /// A frame too large for what is left under a 2 MiB cap ends the stream before it: the
+    /// trailer describes the stream it closes, while the metadata file goes on with the match.
+    #[test]
+    fn a_frame_refused_at_the_cap_stays_out_of_the_trailer_and_in_the_metadata_file() {
+        use bota_proto::{ItemId, ServerMsg, SlotId};
+        use bota_replay::meta::{MetaRecord, decode};
+        let dir = std::env::temp_dir();
+        let replay = dir.join(format!("bota-refused-frame-{}.brp", std::process::id()));
+        let meta = dir.join(format!("bota-refused-frame-{}.meta", std::process::id()));
+        let mut writer = super::ReplayWriter::open(Some(&replay), Some(2 << 20), Some(&meta), true)
+            .expect("writer");
+        let start = ServerMsg::MatchStart { info: match_info() };
+        writer.record(&ReplayRecord::Msg(start));
+        let mut events = vec![EventKind::ItemBought {
+            slot: SlotId(0),
+            item: ItemId::HEALING_SALVE,
+        }];
+        events.resize(
+            300_000,
+            EventKind::TreeGrew {
+                at: bota_proto::Vec2::from_ints(512, 768),
+            },
+        );
+        writer.record(&ReplayRecord::Msg(ServerMsg::Events { tick: 900, events }));
+        assert!(writer.finish(), "the cap closed the stream");
+        let bought = |bytes: &[u8]| {
+            decode(bytes)
+                .expect("metadata")
+                .records
+                .iter()
+                .any(|record| matches!(record, MetaRecord::Purchase { tick: 900, .. }))
+        };
+        let file = std::fs::File::open(&replay).expect("the replay");
+        let trailer = bota_replay::trailer::find(&mut std::io::BufReader::new(file))
+            .expect("read")
+            .expect("a trailer");
+        let standalone = std::fs::read(&meta).expect("the metadata file");
+        std::fs::remove_file(&replay).expect("remove fixture");
+        std::fs::remove_file(&meta).expect("remove fixture");
+        assert!(
+            !bought(&trailer),
+            "the trailer holds only what the stream does"
+        );
+        assert!(
+            bought(&standalone),
+            "the metadata file holds the whole match"
+        );
+    }
+
     /// A full-map view of about 2.7 MiB that a compressor cannot shrink: every unit carries
     /// the most effects a unit may, their fields drawn from a fixed xorshift sequence.
     fn incompressible_view() -> bota_proto::WorldView {
@@ -589,28 +669,7 @@ mod provenance_policy_tests {
         .expect("writer");
         // Seed a real bounded metadata file, then force the stream's size-boundary decision.
         let metadata = &mut writer.meta.as_mut().expect("metadata recorder").recorder;
-        metadata.start(&bota_proto::MatchInfo {
-            match_id: 1,
-            map: bota_proto::MapId(2),
-            tick_rate: 30,
-            pregame_ticks: 900,
-            trees: Vec::new(),
-            terrain_cells: 0,
-            terrain_rle: Vec::new(),
-            opaque_cells: Vec::new(),
-            mode: bota_proto::TickMode::Realtime,
-            picks: Vec::new(),
-            shop: Vec::new(),
-            fountains: [bota_proto::Vec2::ZERO; 2],
-            shop_range: 0,
-            cheats: false,
-            objectives: bota_proto::ObjectiveSet::NONE,
-            runes: bota_proto::RuneSet::NONE,
-            catalogue: bota_core::Catalogue::FULL.prefix(),
-            secret_shops: Vec::new(),
-            universal_shop: false,
-            neutral_items: false,
-        });
+        metadata.start(&super::tests::match_info());
         writer.max_bytes = 0;
         writer.after_write(Ok(()));
         assert!(writer.truncated);
