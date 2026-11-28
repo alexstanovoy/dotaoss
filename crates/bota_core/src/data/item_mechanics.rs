@@ -2025,9 +2025,13 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         effect: UseSpec::Toggle,
         ..neutral_from(&ITEM_STONEFEATHER_SATCHEL)
     },
+    // Tumbler's Toy (`item_pogo_stick`): "gets disabled for 3 seconds if its owner receives
+    // damage from a player source" [LOC DOTA_Tooltip_Ability_item_pogo_stick_Description]; the
+    // script names no key for the three seconds.
     ItemDef {
         aim: Some(Aim::Own),
         effect: UseSpec::NeutralActive,
+        breaks_on_damage: 3 * rules::TICKS_PER_SECOND,
         ..neutral_from(&ITEM_POGO_STICK)
     },
     // Tier 1-4 multi-level enchantments.

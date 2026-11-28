@@ -1778,6 +1778,45 @@ mod neutral_artifact_runtime {
         );
     }
 
+    fn toy_wait(world: &World, hero: Entity) -> u32 {
+        world
+            .inventory
+            .get(hero)
+            .expect("bag")
+            .neutral
+            .as_ref()
+            .expect("neutral")
+            .artifact
+            .cooldown
+    }
+
+    /// Tumbler's Toy is disabled for three seconds by damage from an enemy hero, and not by a
+    /// lane creep's; it once answered to no damage at all.
+    #[test]
+    fn tumblers_toy_waits_three_seconds_after_damage_from_an_enemy_hero() {
+        let (mut world, rad, dire) = duel();
+        equip(
+            &mut world,
+            rad,
+            RADIANT,
+            "item_pogo_stick",
+            "item_enhancement_vital",
+        );
+        let beside = world.pos(rad).expect("rad pos") + Vec2::from_ints(0, 150);
+        let creep = a_creep_at(&mut world, Team::Dire, beside);
+        world.push_hit(Some(creep), rad, 20, DamageKind::Physical, None);
+        run(&mut world, 1);
+        assert_eq!(toy_wait(&world, rad), 0, "a creep's blow disables nothing");
+        world.push_hit(Some(dire), rad, 20, DamageKind::Physical, None);
+        run(&mut world, 1);
+        let wait = toy_wait(&world, rad);
+        assert!(
+            (3 * bota_core::rules::TICKS_PER_SECOND - 2..=3 * bota_core::rules::TICKS_PER_SECOND)
+                .contains(&wait),
+            "an enemy hero's blow disables it for three seconds: {wait}"
+        );
+    }
+
     fn cast_range_and_max_hp(world: &World, hero: Entity) -> (i32, i32) {
         let stats = world.stats.get(hero).expect("stats");
         (stats.cast_range_bonus, stats.max_hp.to_int())
