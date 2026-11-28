@@ -67,6 +67,9 @@ pub struct NeutralCraftingSeat {
     pub recrafts: u16,
     /// Materialized deterministic offer for the next unlocked tier, if any.
     pub offer: Option<NeutralOffer>,
+    /// The tick of the seat's last craft. Any other craft order applied on that tick was sent
+    /// before its sender could see the offer that craft put up, so it is refused.
+    pub crafted_at: Option<u32>,
     /// Last wire events emitted for this seat (excluded from simulation state hash).
     pub emitted: NeutralEmitCache,
 }
@@ -76,6 +79,13 @@ impl StateHash for NeutralCraftingSeat {
         self.madstone.state_hash(fnv);
         self.crafted_tier.state_hash(fnv);
         self.recrafts.state_hash(fnv);
+        match self.crafted_at {
+            None => fnv.u8(0),
+            Some(tick) => {
+                fnv.u8(1);
+                tick.state_hash(fnv);
+            }
+        }
         match self.offer {
             None => fnv.u8(0),
             Some(offer) => {
@@ -129,6 +139,7 @@ impl crate::engine::Specimen for NeutralCraftingWorld {
                 crafted_tier: 1,
                 recrafts: 2,
                 offer: Some(offer),
+                crafted_at: Some(u32::MAX),
                 emitted: NeutralEmitCache::default(),
             }],
         }

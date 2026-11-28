@@ -679,7 +679,8 @@ fn untrusted_craft_and_cheat_bounds_return_exact_reject_reasons() {
     grant_madstone(&mut world, RADIANT, 6);
 
     // Boundary and out-of-bounds artifact & enchantment indices (including u8::MAX).
-    let t1_arts = NEUTRAL_CRAFTING.tiers[0].artifact_options;
+    // Tier 1 offers one artifact from each of its pools.
+    let t1_arts = NEUTRAL_CRAFTING.tiers[0].artifact_pools.len() as u8;
     assert_eq!(
         world.validate_order(
             RADIANT,
@@ -850,10 +851,7 @@ fn wire_hides_opponent_madstone_client_session_derives_legality_and_replay_repro
     assert_eq!(radiant.my_madstone(), Some(6));
     let (tier, arts, enchs) = radiant.my_neutral_offer().expect("radiant offer");
     assert_eq!(tier, 1);
-    assert_eq!(
-        arts.len(),
-        usize::from(NEUTRAL_CRAFTING.tiers[0].artifact_options)
-    );
+    assert_eq!(arts.len(), NEUTRAL_CRAFTING.tiers[0].artifact_pools.len());
     assert_eq!(enchs.len(), 4);
     assert_eq!(radiant.can_craft_neutral(0, 0), Verdict::Legal);
     assert_eq!(
@@ -2032,6 +2030,7 @@ fn recrafting_replaces_broken_regalia_but_an_enchantment_swap_does_not() {
     let regalia = item_by_key("item_divine_regalia").unwrap();
     let flicker = item_by_key("item_flicker").unwrap();
     let vital = item_by_key("item_enhancement_vital").unwrap();
+    let evolved = item_by_key("item_enhancement_evolved").unwrap();
     equip(
         &mut world,
         hero,
@@ -2048,7 +2047,7 @@ fn recrafting_replaces_broken_regalia_but_an_enchantment_swap_does_not() {
     let enchantment = offer
         .enchantments()
         .iter()
-        .position(|choice| choice.item != vital)
+        .position(|choice| choice.item != vital && choice.item != evolved)
         .unwrap() as u8;
     let craft = |world: &mut World, artifact| {
         let seat = &mut world.neutral_crafting.seats[0];
@@ -2069,7 +2068,12 @@ fn recrafting_replaces_broken_regalia_but_an_enchantment_swap_does_not() {
     craft(&mut world, 1);
     assert!(!world.neutral_items_rt.broken_regalia.contains(&hero));
     craft(&mut world, 0);
-    assert_eq!(world.stats.get(hero).unwrap().physical_amp_bp, 13_000);
+    // Regalia whole again: its own outgoing damage, which no potency-raising enchantment scales.
+    let outgoing = item_def(regalia).unwrap().value_int("outgoing_damage");
+    assert_eq!(
+        world.stats.get(hero).unwrap().physical_amp_bp,
+        10_000 + outgoing * 100
+    );
 }
 
 #[test]
@@ -2817,7 +2821,8 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
         "Pogo Stick must move hero"
     );
 
-    // Stonefeather Satchel: toggle Feathers (+15 MS) <-> Stones (+5 armor, +30% KB resist).
+    // Stonefeather Satchel: toggle Feathers (+15 MS, forced moves 30% longer) <-> Stones
+    // (+5 armor, +30% KB resist).
     equip(
         &mut world,
         rad,
@@ -2826,7 +2831,7 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
     );
     let feathers_ms = world.stats.get(rad).unwrap().move_speed;
     let feathers_armor = world.stats.get(rad).unwrap().armor;
-    assert_eq!(world.stats.get(rad).unwrap().knockback_resist_bp, 0);
+    assert_eq!(world.stats.get(rad).unwrap().knockback_resist_bp, -3000);
     assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
     world.settle();
     assert!(world.stats.get(rad).unwrap().move_speed < feathers_ms);
@@ -2917,15 +2922,8 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
     assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
     world.settle();
     assert!(world.stats.get(rad).unwrap().magic_resist_bp > mr_before);
-
-    // Partisan's Brand: +7% outgoing damage amp.
-    equip(
-        &mut world,
-        rad,
-        "item_partisans_brand",
-        "item_enhancement_vital",
-    );
-    assert_eq!(world.stats.get(rad).unwrap().physical_amp_bp, 10_700);
+    // Partisan's Brand amplifies spells on player-controlled targets only (7.B1): its cases
+    // live with that hit-time runtime, not in a carried physical amp.
 }
 
 #[test]
@@ -3488,4 +3486,63 @@ fn capture_of_the_last_camp_member_awards_one_bundle() {
     assert!(!world.camp_home.contains(target));
     world.kill_by_hp_removal(hero, target);
     assert_eq!(world.neutral_crafting.seats[0].madstone, 2);
+}
+
+// Item review wave I3: crafting regressions.
+
+fn craft_first() -> Order {
+    Order::CraftNeutral {
+        artifact: 0,
+        enchantment: 0,
+    }
+}
+
+#[test]
+fn two_crafts_one_seat_sends_on_one_tick_spend_one_offer() {
+    let mut world = duel_world(true, 7);
+    start_game(&mut world);
+    set_time(&mut world, 900);
+    grant_madstone(&mut world, RADIANT, 16);
+    let seat = &world.neutral_crafting.seats[0];
+    assert_eq!((seat.crafted_tier, seat.madstone), (0, 16));
+    world.advance_trusted(&[cmd(RADIANT, craft_first()), cmd(RADIANT, craft_first())]);
+    let seat = &world.neutral_crafting.seats[0];
+    assert_eq!(
+        (seat.crafted_tier, seat.madstone),
+        (1, 10),
+        "the second order was aimed at the Tier 1 offer the first consumed"
+    );
+    world.advance_trusted(&[cmd(RADIANT, craft_first())]);
+    let seat = &world.neutral_crafting.seats[0];
+    assert_eq!(
+        (seat.crafted_tier, seat.madstone),
+        (2, 0),
+        "a later tick crafts the next offer"
+    );
+}
+
+#[test]
+fn a_craft_for_a_seat_without_a_hero_spends_nothing() {
+    let mut world = duel_world(true, 7);
+    start_game(&mut world);
+    grant_madstone(&mut world, RADIANT, 6);
+    world.seats[0].unit = None;
+    assert_eq!(
+        world.check_craft_neutral(RADIANT, 0, 0),
+        Err(RejectReason::HeroDead)
+    );
+    world.craft_neutral(RADIANT, 0, 0);
+    let seat = &world.neutral_crafting.seats[0];
+    assert_eq!((seat.crafted_tier, seat.madstone), (0, 6));
+    assert!(seat.offer.is_some(), "the offer stays");
+}
+
+#[test]
+fn a_craft_for_an_unknown_seat_is_not_reported_as_a_dead_hero() {
+    let mut world = duel_world(true, 7);
+    start_game(&mut world);
+    assert_eq!(
+        world.check_craft_neutral(SlotId(9), 0, 0),
+        Err(RejectReason::NotYourUnit)
+    );
 }

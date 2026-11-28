@@ -15,6 +15,19 @@ use crate::game::{
 use super::fight::Killer;
 use super::neutral_items_rt::{DIVINE_REGALIA, DORMANT_CURIO};
 
+/// A set of seats by index, bit `i` for seat `i`.
+type SeatMask = u16;
+
+/// The index of the `nth` seat (from 0) of `among`, lowest index first.
+fn nth_seat(among: SeatMask, nth: u32) -> usize {
+    let mut left = among;
+    for _ in 0..nth {
+        left &= left - 1;
+    }
+    debug_assert!(left != 0, "{nth} is past the {} seats", among.count_ones());
+    left.trailing_zeros() as usize
+}
+
 /// The playing side that killed a camp member and the seat eligible for Madstone.
 pub(super) struct CampKillCredit {
     team: Team,
@@ -147,6 +160,8 @@ impl World {
         killer_team: Team,
         seconds: Option<u32>,
     ) {
+        const _: () = assert!(bota_proto::limits::MAX_SEATS <= SeatMask::BITS as usize);
+        debug_assert!(self.seats.len() <= SeatMask::BITS as usize);
         let award = camp_madstone_award(kind);
         let killer_gain =
             self.grant_madstone_capped(killer_seat, u16::from(award.primary), seconds);
@@ -156,23 +171,27 @@ impl World {
                 && world.seats[idx].team == killer_team
                 && world.madstone_headroom(idx, seconds) > 0
         };
-        let mut touched = vec![false; self.seats.len()];
-        let teammates: Vec<usize> = (0..self.seats.len())
-            .filter(|&idx| can_receive(self, idx))
-            .collect();
-        let mut pick = |world: &mut Self, count: usize| {
-            if count == 1 {
+        let receivers = |world: &Self, among: SeatMask| -> SeatMask {
+            (0..world.seats.len())
+                .filter(|&idx| among & (1 << idx) != 0 && can_receive(world, idx))
+                .fold(0, |mask, idx| mask | (1 << idx))
+        };
+        let mut pick = |world: &mut Self, among: SeatMask| {
+            let count = among.count_ones();
+            let nth = if count == 1 {
                 0
             } else {
                 stream
                     .get_or_insert_with(|| world.rng.for_neutral_secondary(camp, world.tick))
-                    .below(count as u32) as usize
-            }
+                    .below(count)
+            };
+            nth_seat(among, nth)
         };
-        let secondary_gain = if !teammates.is_empty() && award.secondary > 0 {
-            let pick = pick(self, teammates.len());
-            let chosen = teammates[pick];
-            touched[chosen] = true;
+        let teammates = receivers(self, SeatMask::MAX);
+        let mut touched: SeatMask = 0;
+        let secondary_gain = if teammates != 0 && award.secondary > 0 {
+            let chosen = pick(self, teammates);
+            touched |= 1 << chosen;
             self.grant_madstone_capped(chosen, u16::from(award.secondary), seconds)
         } else {
             0
@@ -181,25 +200,15 @@ impl World {
             .saturating_sub(killer_gain)
             .saturating_add(u16::from(award.secondary).saturating_sub(secondary_gain));
         while excess > 0 {
-            let mut candidates: Vec<usize> = teammates
-                .iter()
-                .copied()
-                .filter(|&idx| !touched[idx] && can_receive(self, idx))
-                .collect();
-            if candidates.is_empty() {
-                candidates.extend(
-                    teammates
-                        .iter()
-                        .copied()
-                        .filter(|&idx| can_receive(self, idx)),
-                );
+            let mut candidates = receivers(self, teammates & !touched);
+            if candidates == 0 {
+                candidates = receivers(self, teammates);
             }
-            if candidates.is_empty() {
+            if candidates == 0 {
                 break;
             }
-            let pick = pick(self, candidates.len());
-            let chosen = candidates[pick];
-            touched[chosen] = true;
+            let chosen = pick(self, candidates);
+            touched |= 1 << chosen;
             let gained = self.grant_madstone_capped(chosen, 1, seconds);
             if gained == 0 {
                 break;
@@ -246,7 +255,9 @@ impl World {
         self.ensure_neutral_offers();
     }
 
-    /// Admission check for [`bota_proto::Order::CraftNeutral`].
+    /// Admission check for [`bota_proto::Order::CraftNeutral`], and again at execution before
+    /// any Madstone is spent: the seat must exist and have a hero with a bag (a dead hero's
+    /// body keeps its own), and must not have crafted already on this tick.
     pub fn check_craft_neutral(
         &self,
         slot: SlotId,
@@ -260,13 +271,23 @@ impl World {
             .seats
             .iter()
             .position(|seat| seat.slot == slot)
-            .ok_or(RejectReason::HeroDead)?;
+            .ok_or(RejectReason::NotYourUnit)?;
+        if !self.seats[index]
+            .unit
+            .is_some_and(|hero| self.inventory.contains(hero))
+        {
+            return Err(RejectReason::HeroDead);
+        }
         let nc = self
             .neutral_crafting
             .seats
             .get(index)
             .copied()
             .unwrap_or_default();
+        // The offer this order was chosen from was consumed earlier on this very tick.
+        if nc.crafted_at == Some(self.tick) {
+            return Err(RejectReason::InvalidNeutralChoice);
+        }
         let seconds = neutral_game_seconds(self.clock(), self.schedule());
         let (art_count, ench_count) = nc
             .offer
@@ -310,6 +331,10 @@ impl World {
         let Some(ench) = offer.enchantment(enchantment) else {
             return;
         };
+        let Some(hero) = self.seats[index].unit else {
+            return;
+        };
+        let tick = self.tick;
         let nc_mut = &mut self.neutral_crafting.seats[index];
         nc_mut.madstone = nc_mut.madstone.saturating_sub(cost);
         if nc_mut.crafted_tier < offer.tier {
@@ -318,9 +343,8 @@ impl World {
             nc_mut.recrafts = nc_mut.recrafts.saturating_add(1);
         }
         nc_mut.offer = None;
-        if let Some(hero) = self.seats[index].unit
-            && let Some(bag) = self.inventory.get_mut(hero)
-        {
+        nc_mut.crafted_at = Some(tick);
+        if let Some(bag) = self.inventory.get_mut(hero) {
             let previous_artifact = bag.neutral.map(|slot| slot.artifact.id);
             if artifact_id != DIVINE_REGALIA || previous_artifact != Some(artifact_id) {
                 self.neutral_items_rt.broken_regalia.retain(|&e| e != hero);
