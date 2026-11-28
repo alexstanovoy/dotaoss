@@ -315,7 +315,10 @@ pub struct RunStatistics {
     pub late: TickList,
     pub discarded: TickList,
     pub fuel_exhaustions: TickList,
+    /// Failures of the turns whose orders were returned, as the match result counts them.
     pub script_failures: u64,
+    /// Failures of the turns discarded because they finished past their deadline.
+    pub discarded_script_failures: u64,
     pub first_error: Option<String>,
 }
 impl RunStatistics {

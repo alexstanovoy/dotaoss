@@ -82,25 +82,8 @@ fn ticks_spent_initializing_a_heavy_pack_do_not_retire_the_team() {
         })
         .expect("worker");
     let initializing = startup.recv_timeout(HANG_GUARD).expect("startup");
-    let mut native = NativeTeam {
-        after_send: None,
-        requests: Some(requests),
-        replies: Some(replies),
-        worker: Some(worker),
-        team: Team::Radiant,
-        seats: Vec::new(),
-        deterministic: false,
-        timeout: HANG_GUARD,
-        last_tick: None,
-        last_ended: false,
-        in_flight: false,
-        late_ticks: 0,
-        deadline_ticks: 0,
-        discard_previous: false,
-        initializing,
-        statistics: None,
-        draft: None,
-    };
+    let mut native = native_team(requests, replies, worker, HANG_GUARD);
+    native.initializing = initializing;
     // The first turn initializes all fifteen chunks; its deadline expires only once that work is done, so the turn
     // and the two after it are late however fast this machine is.
     native.after_send = Some(Box::new(move |timeout| {

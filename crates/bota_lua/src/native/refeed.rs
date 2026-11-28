@@ -260,7 +260,11 @@ impl Refeed {
         if let Some(data) = &mut turn.statistics {
             data.capture_ns = capture;
         }
-        super::worker::record_turn(&mut self.outcome.statistics, &turn);
+        super::worker::record_turn(
+            &mut self.outcome.statistics,
+            &turn,
+            super::worker::Verdict::Accepted,
+        );
         self.outcome.ticks = tick;
         self.outcome.orders = self.outcome.orders.saturating_add(
             turn.bots

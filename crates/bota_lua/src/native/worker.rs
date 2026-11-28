@@ -140,9 +140,26 @@ pub struct NativeTeam {
     discard_previous: bool,
     /// The worker's [`LuaTeam::initialization_signal`].
     initializing: Arc<AtomicBool>,
+    failures: FailureLedger,
     statistics: Option<crate::statistics::RunStatistics>,
     draft: Option<DraftReplay>,
 }
+
+/// The script failures of every turn a team settled, split by whether its orders were returned or discarded late.
+/// The match result and the summary both read this one ledger, so they never disagree.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FailureLedger {
+    pub accepted: u64,
+    pub discarded: u64,
+}
+
+/// Whether a finished turn's orders were returned to the caller or discarded because they came too late.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Verdict {
+    Accepted,
+    Discarded,
+}
+
 impl NativeTeam {
     pub fn new(config: NativeConfig, modules: ModuleBank) -> Result<Self, NativeError> {
         Self::start(config, modules, || {})
@@ -213,6 +230,7 @@ impl NativeTeam {
                 after_send: None,
                 discard_previous: false,
                 initializing,
+                failures: FailureLedger::default(),
                 statistics: measured.then(Default::default),
                 draft,
             }),
@@ -271,7 +289,8 @@ impl NativeTeam {
         let waited_on_initialization = self.in_flight && self.initializing();
         if self.in_flight {
             match self.receive(began) {
-                Ok(_) => {} // This reply belongs to the previously missed tick, never the new one.
+                // This reply belongs to the previously missed tick, never the new one.
+                Ok(turn) => self.settle(&turn, Verdict::Discarded),
                 Err(NativeError::Deadline) => return self.late(waited_on_initialization),
                 Err(error) => return Err(error),
             }
@@ -303,9 +322,13 @@ impl NativeTeam {
         match self.receive(began) {
             Ok(turn) if began.elapsed() <= self.timeout => {
                 self.late_ticks = 0;
+                self.settle(&turn, Verdict::Accepted);
                 Ok(turn)
             }
-            Ok(_) | Err(NativeError::Deadline) => {
+            late @ (Ok(_) | Err(NativeError::Deadline)) => {
+                if let Ok(turn) = &late {
+                    self.settle(turn, Verdict::Discarded);
+                }
                 self.discard_previous = true;
                 let initializing = waited_on_initialization || self.initializing();
                 self.late(initializing)
@@ -352,8 +375,8 @@ impl NativeTeam {
             .expect("active worker")
             .recv()
             .map_err(|_| NativeError::Closed)?;
-        if let (Some(summary), Ok(turn)) = (&mut self.statistics, &reply) {
-            record_turn(summary, turn);
+        if let Ok(turn) = &reply {
+            self.settle(turn, Verdict::Accepted);
         }
         if reply.is_err() {
             self.retire();
@@ -363,6 +386,22 @@ impl NativeTeam {
 
     pub fn statistics(&self) -> Option<&crate::statistics::RunStatistics> {
         self.statistics.as_ref()
+    }
+
+    pub fn failures(&self) -> FailureLedger {
+        self.failures
+    }
+
+    /// Counts a finished turn's failures once, in the ledger and, when measured, in the summary.
+    fn settle(&mut self, turn: &TeamTurn, verdict: Verdict) {
+        let count = match verdict {
+            Verdict::Accepted => &mut self.failures.accepted,
+            Verdict::Discarded => &mut self.failures.discarded,
+        };
+        *count = count.saturating_add(turn.failure_count());
+        if let Some(summary) = &mut self.statistics {
+            record_turn(summary, turn, verdict);
+        }
     }
 
     fn remaining(&self, began: Instant) -> Option<Duration> {
@@ -383,9 +422,6 @@ impl NativeTeam {
         {
             Ok(result) => {
                 self.in_flight = false;
-                if let (Some(summary), Ok(turn)) = (&mut self.statistics, &result) {
-                    record_turn(summary, turn);
-                }
                 if result.is_err() {
                     self.retire();
                 }
@@ -684,15 +720,28 @@ fn bounded_limits(limits: Limits) -> bool {
 #[cfg(test)]
 mod tests;
 
-pub(super) fn record_turn(summary: &mut crate::statistics::RunStatistics, turn: &TeamTurn) {
+/// Records a turn's measurements; only an accepted turn's failures count as the summary's script failures.
+pub(super) fn record_turn(
+    summary: &mut crate::statistics::RunStatistics,
+    turn: &TeamTurn,
+    verdict: Verdict,
+) {
     if let Some(data) = &turn.statistics {
         summary.record(data);
-        summary.script_failures = summary
-            .script_failures
-            .saturating_add(turn.hook_activity.suppressed_team_errors)
-            .saturating_add(turn.hook_activity.suppressed_callback_errors);
+        if verdict == Verdict::Discarded {
+            summary.discarded_script_failures = summary
+                .discarded_script_failures
+                .saturating_add(turn.failure_count());
+        } else {
+            summary.script_failures = summary
+                .script_failures
+                .saturating_add(turn.hook_activity.suppressed_team_errors)
+                .saturating_add(turn.hook_activity.suppressed_callback_errors);
+        }
         for failure in &turn.failures {
-            summary.failure(&failure.error.to_string());
+            if verdict == Verdict::Accepted {
+                summary.failure(&failure.error.to_string());
+            }
             if matches!(
                 failure.error,
                 luagee::Error::Limit(luagee::Limit::FuelPerCall | luagee::Limit::FuelPerTick)

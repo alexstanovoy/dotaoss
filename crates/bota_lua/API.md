@@ -155,7 +155,9 @@ zero to positive zero.
 
 Every team hook is attempted even after another fails; the first error is
 reported. Later errors increment `HookActivity::suppressed_team_errors`; native
-warnings include that count and match `script_failures` counts all errors.
+warnings include that count and match `script_failures` counts all errors of the turns whose orders were sent. The
+summary's `script_failures` is that same count; errors of turns discarded past their deadline are
+`discarded_script_failures`.
 A team-hook error is attributed to the first configured Lua seat, which need not have
 wire slot zero. Its Think and the other seats still run, and issued orders remain. The desire cache
 is script decision state and is not rewound with rejected or late command
