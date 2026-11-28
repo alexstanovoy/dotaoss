@@ -387,3 +387,41 @@ fn taunts_and_duel_match_server_admission() {
         },
     );
 }
+
+/// The server refuses a Ball Lightning recast while a zip travels; the owner sees the zip's
+/// buff, so its own verdict must be the same refusal, never a false Legal.
+#[test]
+fn ball_lightning_recast_mid_zip_is_disabled_and_matches_server() {
+    let (mut h, mid) = setup_lock_arena(&[
+        (0, Team::Radiant, HeroId::STORM_SPIRIT),
+        (1, Team::Dire, HeroId::AXE),
+    ]);
+    h.cheat(0, Cheat::Refresh);
+    let ball = ability_slot(&h, 0, AbilityId::BALL_LIGHTNING);
+    let recast = Order::Cast {
+        slot: ball,
+        target: Target::Pos(mid + Vec2::from_ints(-1500, 0)),
+    };
+    assert_eq!(h.assert_order_parity(0, None, recast), Verdict::Legal);
+    cast_slot(
+        &mut h,
+        0,
+        AbilityId::BALL_LIGHTNING,
+        Target::Pos(mid + Vec2::from_ints(2000, 0)),
+    );
+    h.step_idle(15);
+    let storm_id = h.seat_view(0).player(SlotId(0)).unwrap().unit.unwrap();
+    let storm = h.seat_view(0).unit(storm_id).expect("zipping Storm");
+    assert!(
+        storm
+            .effects
+            .iter()
+            .any(|e| e.id == EffectId::BALL_LIGHTNING),
+        "the zip is still travelling: {:?}",
+        storm.effects
+    );
+    assert_eq!(
+        h.assert_order_parity(0, None, recast),
+        Verdict::Illegal(RejectReason::Disabled)
+    );
+}

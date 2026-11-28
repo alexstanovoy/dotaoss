@@ -62,6 +62,10 @@ pub(super) fn cast_readiness(
             None => return Verdict::Unknown(UnknownReason::HiddenState),
             _ => (),
         },
+        // The zip's buff is the owner's own: a recast while it travels is refused first.
+        AbilityId::BALL_LIGHTNING if readiness::has_effect(body, EffectId::BALL_LIGHTNING) => {
+            return Verdict::Illegal(RejectReason::Disabled);
+        }
         _ => (),
     }
     let ready = readiness::ability_readiness_with_scepter(body, ability, blessed);
