@@ -656,7 +656,17 @@ pub const fn unit_from_hero_data(data: &'static HeroData, attack_backswing: u32)
     }
 }
 
+/// Creep kinds Dota's `DOTA_UNIT_TARGET_CREEP` names: [`UnitTargets::BASIC`] without couriers.
+const CREEP_KINDS: [UnitKind; 5] = [
+    UnitKind::CreepMelee,
+    UnitKind::CreepRanged,
+    UnitKind::CreepSiege,
+    UnitKind::CreepFlagbearer,
+    UnitKind::CreepNeutral,
+];
+
 /// Derives [`TargetFilter`] from [`AbilityData::target_team`] and [`AbilityData::target_types`].
+/// `CREEP` names creeps alone: a hero spell brings couriers in only with `BASIC`.
 #[must_use]
 pub const fn target_filter_from_data(data: &'static AbilityData) -> TargetFilter {
     let own_side = !matches!(data.target_team, Some(TargetTeam::Enemy));
@@ -665,39 +675,37 @@ pub const fn target_filter_from_data(data: &'static AbilityData) -> TargetFilter
         return TargetFilter::ANY;
     }
     let has_hero = types.has(UnitTargets::HERO);
-    let has_basic = types.has(UnitTargets::BASIC) || types.has(UnitTargets::CREEP);
+    let has_creep = types.has(UnitTargets::CREEP);
+    let has_courier = types.has(UnitTargets::COURIER);
     let has_building = types.has(UnitTargets::BUILDING);
-    if has_hero && has_basic && !has_building {
-        if own_side {
-            TargetFilter::HEROES_AND_BASIC
+    if has_building {
+        return if !has_hero && !has_creep && !has_courier {
+            TargetFilter::of(
+                &[
+                    UnitKind::Tower,
+                    UnitKind::Barracks,
+                    UnitKind::Filler,
+                    UnitKind::Ancient,
+                ],
+                own_side,
+            )
         } else {
-            TargetFilter::ENEMY_HEROES_AND_BASIC
+            TargetFilter::ANY
+        };
+    }
+    match (has_hero, has_creep, has_courier) {
+        (true, true, true) if own_side => TargetFilter::HEROES_AND_BASIC,
+        (true, true, true) => TargetFilter::ENEMY_HEROES_AND_BASIC,
+        (true, true, false) => {
+            let [melee, ranged, siege, flagbearer, neutral] = CREEP_KINDS;
+            TargetFilter::of(
+                &[UnitKind::Hero, melee, ranged, siege, flagbearer, neutral],
+                own_side,
+            )
         }
-    } else if has_hero && !has_basic && !has_building {
-        TargetFilter::of(&[UnitKind::Hero], own_side)
-    } else if !has_hero && has_basic && !has_building {
-        TargetFilter::of(
-            &[
-                UnitKind::CreepMelee,
-                UnitKind::CreepRanged,
-                UnitKind::CreepSiege,
-                UnitKind::CreepFlagbearer,
-                UnitKind::CreepNeutral,
-            ],
-            own_side,
-        )
-    } else if has_building && !has_hero && !has_basic {
-        TargetFilter::of(
-            &[
-                UnitKind::Tower,
-                UnitKind::Barracks,
-                UnitKind::Filler,
-                UnitKind::Ancient,
-            ],
-            own_side,
-        )
-    } else {
-        TargetFilter::ANY
+        (true, false, false) => TargetFilter::of(&[UnitKind::Hero], own_side),
+        (false, true, _) => TargetFilter::of(&CREEP_KINDS, own_side),
+        _ => TargetFilter::ANY,
     }
 }
 
@@ -989,6 +997,15 @@ mod tests {
         for (name, unit, acquisition) in units {
             assert_eq!(unit.acquisition, acquisition, "{name}");
         }
+    }
+
+    #[test]
+    fn hero_and_creep_targets_leave_couriers_out() {
+        use crate::heroes::winter_wyvern::data::WINTER_WYVERN_WINTERS_CURSE;
+        let curse = target_filter_from_data(&WINTER_WYVERN_WINTERS_CURSE);
+        assert!(curse.takes(UnitKind::Hero, false));
+        assert!(curse.takes(UnitKind::CreepNeutral, false));
+        assert!(!curse.takes(UnitKind::Courier, false));
     }
 
     #[test]
