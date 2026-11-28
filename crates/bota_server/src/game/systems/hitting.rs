@@ -1956,9 +1956,16 @@ impl HitCx<'_> {
             for held in on_it.0.iter_mut() {
                 let burns = crate::game::checked_item_modifier(held.kind)
                     .is_some_and(|template| template.damage_burn_end_pct > 0);
+                // The burst a silence's end lets out is not itself recorded, or it would burst
+                // again from its own damage.
                 if held.ticks_left != Some(0)
-                    && let ModifierKind::ItemBuff { ref mut amount, .. } = held.kind
+                    && let ModifierKind::ItemBuff {
+                        item,
+                        ref mut amount,
+                        ..
+                    } = held.kind
                     && burns
+                    && blow.inflictor != Some(Inflictor::Item(item))
                 {
                     *amount = amount.saturating_add(applied);
                 }
