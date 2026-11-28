@@ -340,3 +340,52 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
         })
     );
 }
+
+#[test]
+fn enemy_held_order_never_changes_my_admission() {
+    use bota_proto::{AbilitySlot, HeroId, Pick};
+
+    let mut cfg = config();
+    cfg.picks.push(Pick {
+        slot: SlotId(1),
+        team: Team::Dire,
+        hero: HeroId::SHADOW_FIEND,
+    });
+    let world = World::for_match(&cfg, cfg.rng());
+    for delay in [OrderDelay::NONE, OrderDelay { base: 2, jitter: 0 }] {
+        let mut line = DelayLine::new(&cfg, &[delay]).expect("valid delay");
+        let seen = Some(world.tick);
+        assert_eq!(
+            line.give(
+                &world,
+                Command {
+                    slot: SlotId(0),
+                    unit: None,
+                    order: Order::Learn {
+                        slot: AbilitySlot(0),
+                    },
+                    queue: false,
+                    seq: 1,
+                },
+                seen,
+            ),
+            Ok(()),
+            "Radiant holds a Learn order"
+        );
+        let dire_cast = Command {
+            slot: SlotId(1),
+            unit: None,
+            order: Order::Cast {
+                slot: AbilitySlot(0),
+                target: Target::Pos(Vec2::from_ints(100, 100)),
+            },
+            queue: false,
+            seq: 1,
+        };
+        assert_eq!(
+            line.give(&world, dire_cast, seen),
+            Err(RejectReason::NotLearned),
+            "Dire's unlearned Cast must be rejected immediately regardless of Radiant's held Learn"
+        );
+    }
+}

@@ -190,17 +190,15 @@ impl DelayLine {
         let ability = world.stamp_ability_order(cmd, seen)?;
         cmd.order =
             world.resolve_order_slots(cmd.slot, cmd.unit, bota_core::order_on_map(cmd.order))?;
-        let has_pending_tx = self.seats.iter().any(|line| {
-            line.held
-                .iter()
-                .any(|held| !bota_core::order_queues(held.cmd.order))
-        });
-        world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue, has_pending_tx)?;
         let Some(line) = self.seats.iter_mut().find(|line| line.slot == cmd.slot) else {
             return Err(RejectReason::NotYourUnit);
         };
-        let due = line.due_of(world.tick);
-        line.burst = Some((world.tick, due));
+        let (due, next_stream) = line.peek_due(world.tick);
+        let has_pending_tx = line
+            .held
+            .iter()
+            .any(|held| held.due <= due && !bota_core::order_queues(held.cmd.order));
+        world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue, has_pending_tx)?;
         let key = world.order_key(cmd.slot, cmd.unit, &cmd.order);
         let deferred = has_pending_tx && super::match_world::inventory_dependent(cmd.order);
         // What the body carries out (a move, an attack, a cast...) given
@@ -217,6 +215,8 @@ impl DelayLine {
         if line.held.iter().filter(|held| held.due == due).count() >= MAX_ORDERS_PER_TICK {
             return Err(RejectReason::QueueFull);
         }
+        line.stream = next_stream;
+        line.burst = Some((world.tick, due));
         line.held.push_back(HeldOrder {
             due,
             key,
@@ -331,22 +331,25 @@ impl DelayLine {
 }
 
 impl SeatLine {
-    /// The tick an order given while the world stands on `tick` is due: the
-    /// one of the burst it belongs to, or the earliest the seat's delay and a
-    /// fresh jitter allow, never before the orders given earlier.
-    fn due_of(&mut self, tick: u32) -> u32 {
+    /// Computes the due tick for an order given while the world stands on
+    /// `tick` and the resulting RNG stream without mutating `self`, so a
+    /// rejected order never advances the jitter stream or burst state.
+    fn peek_due(&self, tick: u32) -> (u32, Stream) {
         if let Some((given, due)) = self.burst
             && given == tick
         {
-            return due;
+            return (due, self.stream.clone());
         }
+        let mut stream = self.stream.clone();
         let jitter = match self.delay.jitter {
             0 => 0,
-            jitter => self.stream.below(jitter + 1),
+            jitter => stream.below(jitter + 1),
         };
         let earliest = tick + 1 + self.delay.base + jitter;
-        self.held
+        let due = self
+            .held
             .back()
-            .map_or(earliest, |last| earliest.max(last.due))
+            .map_or(earliest, |last| earliest.max(last.due));
+        (due, stream)
     }
 }
