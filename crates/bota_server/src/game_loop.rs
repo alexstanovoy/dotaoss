@@ -396,32 +396,15 @@ fn run_inner(
     )?;
     let (tx, rx) = channel();
     listeners.into().start(&tx)?;
-    let roster = match opts.reserved.len() {
-        0 => Roster::new(opts.players, opts.dummy_seat),
-        _ => Roster::reserved(&opts.reserved),
-    };
+    let roster = match_roster(&opts);
     let delayed = opts.spectators.delay_ticks().map(DelayedFeed::new);
     if opts.spectators == Spectators::Open {
         eprintln!(
             "bota_server: --spectators open: anyone may watch the whole map live; for local use only"
         );
     }
-    let trees = crate::game::tree_positions(
-        bota_core::map_of(opts.map),
-        crate::game::terrain_of(bota_core::map_of(opts.map)),
-    );
-    assert!(
-        trees.len() <= bota_proto::limits::MAX_STATIC_TREES,
-        "the map holds {} trees, more than the wire carries ({})",
-        trees.len(),
-        bota_proto::limits::MAX_STATIC_TREES
-    );
-    let scenery = ServerMsg::Scenery {
-        map: opts.map,
-        trees,
-    };
     let mut server = Server {
-        scenery,
+        scenery: scenery(opts.map),
         rates: Rates::new(Instant::now()),
         heard: Vec::new(),
         lobby_dirty: false,
@@ -457,31 +440,62 @@ fn run_inner(
         #[cfg(test)]
         hello_deadline: hooks.hello_deadline.unwrap_or(HELLO_DEADLINE),
     };
-    match server.lobby_phase() {
-        Lobby::Match(cfg) => server.match_phase(*cfg),
-        Lobby::Abandoned => {
-            let end = MatchEnd::Abandoned {
-                leaves: server.left.clone(),
-            };
-            server.outside.tell(&end);
-            server.close_all();
-            Ok(end)
-        }
-        Lobby::Aborted(reason) => {
-            server.broadcast(&ServerMsg::MatchAborted {
-                reason,
-                stats: None,
-            });
-            let replay = std::mem::replace(&mut server.replay, ReplayWriter::disabled());
-            let replay_truncated = replay.finish();
-            let end = MatchEnd::Aborted {
-                reason,
-                report: None,
-                replay_truncated,
-            };
-            server.outside.tell(&end);
-            server.close_all();
-            Ok(end)
+    let lobby = server.lobby_phase();
+    server.after_lobby(lobby)
+}
+
+/// The seats of a match: its reservations when it has any, else open ones.
+fn match_roster(opts: &ServerOpts) -> Roster {
+    match opts.reserved.len() {
+        0 => Roster::new(opts.players, opts.dummy_seat),
+        _ => Roster::reserved(&opts.reserved),
+    }
+}
+
+/// The map and its trees, as whoever joins before the match starts is told them.
+fn scenery(map: MapId) -> ServerMsg {
+    let trees = crate::game::tree_positions(
+        bota_core::map_of(map),
+        crate::game::terrain_of(bota_core::map_of(map)),
+    );
+    assert!(
+        trees.len() <= bota_proto::limits::MAX_STATIC_TREES,
+        "the map holds {} trees, more than the wire carries ({})",
+        trees.len(),
+        bota_proto::limits::MAX_STATIC_TREES
+    );
+    ServerMsg::Scenery { map, trees }
+}
+
+impl Server {
+    /// Plays the match the lobby set up, or ends the server as the lobby ended.
+    fn after_lobby(&mut self, lobby: Lobby) -> std::io::Result<MatchEnd> {
+        match lobby {
+            Lobby::Match(cfg) => self.match_phase(*cfg),
+            Lobby::Abandoned => {
+                let end = MatchEnd::Abandoned {
+                    leaves: self.left.clone(),
+                };
+                self.outside.tell(&end);
+                self.close_all();
+                Ok(end)
+            }
+            Lobby::Aborted(reason) => {
+                self.broadcast(&ServerMsg::MatchAborted {
+                    reason,
+                    stats: None,
+                });
+                let replay = std::mem::replace(&mut self.replay, ReplayWriter::disabled());
+                let replay_truncated = replay.finish();
+                let end = MatchEnd::Aborted {
+                    reason,
+                    report: None,
+                    replay_truncated,
+                };
+                self.outside.tell(&end);
+                self.close_all();
+                Ok(end)
+            }
         }
     }
 }
@@ -548,6 +562,19 @@ pub fn check_opts(opts: &ServerOpts) -> Result<(), String> {
     }
     crate::game::check_order_delays(&opts.order_delays, seats)
         .map_err(|error| error.to_string())?;
+    check_heroes(opts, seats)?;
+    match opts.spectators {
+        Spectators::Delayed { secs } if !(1..=MAX_DELAY_SECS).contains(&secs) => Err(format!(
+            "spectators {}: a delay is 1 to {MAX_DELAY_SECS} seconds of game time",
+            opts.spectators
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The heroes a match offers: each one that exists, once, enough for every seat to pick its own
+/// unless seats may share one.
+fn check_heroes(opts: &ServerOpts, seats: usize) -> Result<(), String> {
     let offered = opts
         .heroes
         .as_ref()
@@ -574,13 +601,7 @@ pub fn check_opts(opts: &ServerOpts) -> Result<(), String> {
             return Err(format!("the allowed heroes name hero {} twice", hero.0));
         }
     }
-    match opts.spectators {
-        Spectators::Delayed { secs } if !(1..=MAX_DELAY_SECS).contains(&secs) => Err(format!(
-            "spectators {}: a delay is 1 to {MAX_DELAY_SECS} seconds of game time",
-            opts.spectators
-        )),
-        _ => Ok(()),
-    }
+    Ok(())
 }
 
 /// The seats of the match, which every per-seat table of the match is sized for: at most
@@ -2437,17 +2458,9 @@ impl Server {
         taken: &[SlotOrder],
     ) {
         let watching = |id: PlayerId| {
-            self.roster.seat_of(id).is_some()
-                || self
-                    .spectators
-                    .iter()
-                    .any(|w| w.id == id && !w.watch.late())
+            self.roster.seat_of(id).is_some() || self.watcher(id).is_some_and(|w| !w.watch.late())
         };
-        let locked = |id: PlayerId| {
-            self.spectators
-                .iter()
-                .any(|w| w.id == id && w.watch.locked())
-        };
+        let locked = |id: PlayerId| self.watcher(id).is_some_and(|w| w.watch.locked());
         let mut synced_peers = Vec::new();
         for conn in self.conns.iter().filter(|c| watching(c.id)) {
             let Some((eyes, viewing)) = self.sight_of(conn.id) else {
@@ -2463,10 +2476,7 @@ impl Server {
                 None => (if open { open_full_frame } else { full_frame }, full_events),
             };
             let needs_sync = seat.is_some_and(|seat| seat.needs_neutral_sync)
-                || self
-                    .spectators
-                    .iter()
-                    .any(|w| w.id == conn.id && !w.watch.late() && w.needs_neutral_sync);
+                || (self.watcher(conn.id)).is_some_and(|w| !w.watch.late() && w.needs_neutral_sync);
             if let Some(frame) = frame {
                 if needs_sync {
                     let mut catchup = world.neutral_crafting_catchup_events(viewing);
@@ -2495,6 +2505,11 @@ impl Server {
             }
         }
         self.clear_synced_peers(&synced_peers);
+    }
+
+    /// The spectator connection `id` is, if it is one.
+    fn watcher(&self, id: PlayerId) -> Option<&Watcher> {
+        self.spectators.iter().find(|watcher| watcher.id == id)
     }
 
     fn clear_synced_peers(&mut self, synced_peers: &[PlayerId]) {

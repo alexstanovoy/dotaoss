@@ -366,7 +366,6 @@ fn lobby_toggle_spam_burst_coalesces_without_overflowing_peer_outbox() {
 #[test]
 fn toggle_spam_is_broadcast_at_most_once_a_throttle_interval() {
     use crate::game_loop::LOBBY_BROADCAST_INTERVAL;
-    use bota_client_core::{Seat, Seated, SessionOptions};
 
     let (addr, clock) = start_clocked_server(realtime(42));
     let mut attacker = TestClient::connect(addr);
@@ -378,35 +377,7 @@ fn toggle_spam_is_broadcast_at_most_once_a_throttle_interval() {
     let slot1 = bystander.welcome().expect("seat 1");
     assert_eq!(slot1, SlotId(1));
 
-    // Bystander continuously reads on its own thread through a real bota_client_core::Seat.
-    let reader = std::thread::spawn(move || {
-        let mut seat = Seat::new(
-            Seated {
-                player: bota_proto::PlayerId(2),
-                slot: slot1,
-                tick_rate: 30,
-                mode: bota_proto::TickMode::Realtime,
-                hero: None,
-            },
-            SessionOptions::default(),
-        );
-        let mut lobby_count = 0usize;
-        let final_slot0 = loop {
-            let msg = bystander.recv();
-            if let ServerMsg::LobbyState { ref slots, .. } = msg {
-                lobby_count += 1;
-                if slots[0].hero == Some(HeroId::SHADOW_FIEND) {
-                    let slot0 = slots[0].clone();
-                    seat.ingest(msg, &mut ())
-                        .expect("Seat must never trip MAX_MESSAGES_BEFORE_MATCH_START");
-                    break slot0;
-                }
-            }
-            seat.ingest(msg, &mut ())
-                .expect("Seat must never trip MAX_MESSAGES_BEFORE_MATCH_START");
-        };
-        (lobby_count, final_slot0)
-    });
+    let reader = read_lobby_until_picked(bystander, slot1);
 
     // 60 alternating SetReady toggles in one write, fewer than MAX_QUEUED_MESSAGES_PER_PEER, in
     // one instant of the lobby's time. The lobby echoes a chat line at once, so hearing it back
@@ -441,6 +412,43 @@ fn toggle_spam_is_broadcast_at_most_once_a_throttle_interval() {
         lobby_count, 2,
         "one lobby state per throttle interval for 60 toggles and a pick"
     );
+}
+
+/// Reads `bystander`'s lobby states on a thread of its own through a real
+/// bota_client_core::Seat until slot 0 picked Shadow Fiend: how many it read, and that slot.
+fn read_lobby_until_picked(
+    mut bystander: TestClient,
+    slot1: SlotId,
+) -> std::thread::JoinHandle<(usize, bota_proto::LobbySlot)> {
+    use bota_client_core::{Seat, Seated, SessionOptions};
+    std::thread::spawn(move || {
+        let mut seat = Seat::new(
+            Seated {
+                player: bota_proto::PlayerId(2),
+                slot: slot1,
+                tick_rate: 30,
+                mode: bota_proto::TickMode::Realtime,
+                hero: None,
+            },
+            SessionOptions::default(),
+        );
+        let mut lobby_count = 0usize;
+        let final_slot0 = loop {
+            let msg = bystander.recv();
+            if let ServerMsg::LobbyState { ref slots, .. } = msg {
+                lobby_count += 1;
+                if slots[0].hero == Some(HeroId::SHADOW_FIEND) {
+                    let slot0 = slots[0].clone();
+                    seat.ingest(msg, &mut ())
+                        .expect("Seat must never trip MAX_MESSAGES_BEFORE_MATCH_START");
+                    break slot0;
+                }
+            }
+            seat.ingest(msg, &mut ())
+                .expect("Seat must never trip MAX_MESSAGES_BEFORE_MATCH_START");
+        };
+        (lobby_count, final_slot0)
+    })
 }
 
 /// Waits until `client` hears its own all-chat line `text` back.
