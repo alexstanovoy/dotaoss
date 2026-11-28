@@ -2593,3 +2593,40 @@ fn flesh_heap_802_stacks_saturates_without_fixed_overflow() {
     let max_hp = world.stats.get(pudge).expect("Pudge stats").max_hp;
     assert!(max_hp > Fixed::from_int(32_000));
 }
+
+/// What a hook thrown east at a hero `apart` away deals it, with or without Aghanim's Shard.
+fn hook_damage_on_a_hero(apart: i32, shard: bool) -> i32 {
+    let (mut world, pudge, mark) = pudge_and_a_hero_mark(apart);
+    if shard {
+        super::hero_harness::grant_shard(&mut world, pudge);
+    }
+    let home = world.pos(pudge).expect("Pudge stands");
+    cast(&mut world, 0, Target::Pos(home + Vec2::from_ints(1200, 0)));
+    let hook = Some(Inflictor::Ability(AbilityId::MEAT_HOOK));
+    let mut dealt = 0;
+    for _ in 0..rules::TICKS_PER_SECOND * 3 {
+        for event in world.step() {
+            if let bota_proto::EventKind::Damaged {
+                amount,
+                target,
+                inflictor,
+                ..
+            } = event.kind()
+                && target == wire_id(mark)
+                && inflictor == hook
+            {
+                dealt += amount;
+            }
+        }
+    }
+    dealt
+}
+
+#[test]
+fn a_shard_hook_adds_a_fifth_of_the_distance_it_pulls_with_a_floor_of_ten() {
+    // Caught where it stands, the hero is pulled to 50 in front of where the hook was thrown.
+    let far = hook_damage_on_a_hero(1200, true) - hook_damage_on_a_hero(1200, false);
+    assert_eq!(far, (1200 - rules::HOOK_LANDING_OFFSET) / 5);
+    let near = hook_damage_on_a_hero(90, true) - hook_damage_on_a_hero(90, false);
+    assert_eq!(near, 10, "a short pull earns the minimum");
+}

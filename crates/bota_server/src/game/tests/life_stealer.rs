@@ -557,3 +557,36 @@ fn open_wounds_starts_at_its_first_slow_step_through_status_resistance() {
         "a shortened Open Wounds still starts at its first step"
     );
 }
+
+#[test]
+fn open_wounds_eases_its_slow_one_listed_step_each_second() {
+    let mut f = ls_arena(500);
+    set_ls_skills(&mut f, 12, 0, 4, 0, 0);
+    assert!(
+        f.world
+            .cast_open_wounds(f.hero, 3, Target::Unit(wire_id(f.foe)))
+    );
+    let slow_now = |world: &World, foe: Entity| {
+        world
+            .modifiers
+            .get(foe)?
+            .active()
+            .find_map(|held| match held.kind {
+                ModifierKind::StatMod {
+                    effect: EffectId::OPEN_WOUNDS,
+                    delta,
+                    ..
+                } => Some(delta.move_speed_pct),
+                _ => None,
+            })
+    };
+    let mut seconds = Vec::new();
+    for _ in 0..7 {
+        f.step(1);
+        seconds.push(slow_now(&f.world, f.foe).expect("Open Wounds on the foe"));
+        f.step(rules::TICKS_PER_SECOND - 1);
+    }
+    assert_eq!(seconds, [-50, -50, -40, -30, -20, -10, -10]);
+    f.step(2);
+    assert_eq!(slow_now(&f.world, f.foe), None, "it lasts seven seconds");
+}

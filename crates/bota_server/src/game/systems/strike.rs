@@ -922,6 +922,7 @@ impl World {
         self.roll_hero_crit(attacker, on, &mut boost);
         self.apply_coup_de_grace(attacker, on, is_dagger, &mut boost);
         self.apply_chaos_strike(attacker, on, &mut boost);
+        self.lose_armageddon_speed(attacker);
         self.apply_marksmanship(attacker, on, &mut boost);
         self.apply_luminosity_crit(attacker, on, &mut boost);
         self.apply_shapeshift_crit(attacker, &mut boost);

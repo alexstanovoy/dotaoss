@@ -460,3 +460,145 @@ fn armageddon_is_refreshed_and_spent_once_per_phantasm() {
     fx.step(20);
     assert!(cast_ck(&mut fx, hero, ARMAGEDDON, target));
 }
+
+/// A landed Chaos Strike critical strike of `stolen` health on `on`.
+fn chaos_strike_blow(fx: &HeroTestFixture, on: Entity, stolen: i32) -> crate::game::Landed {
+    crate::game::Landed {
+        source: Some(fx.hero),
+        inflictor: None,
+        target: on,
+        target_hp_before: Fixed::from_int(500),
+        amount: stolen,
+        kind: bota_proto::DamageKind::Physical,
+        at: fx.pos(on),
+        side: Team::Dire,
+        fatal: false,
+        attack: true,
+        spell: false,
+        removal: false,
+        reflected: false,
+        critical: true,
+        damage_bonus: false,
+        chaos_strike: true,
+        item_potency: bota_core::ItemPotency::FULL,
+        riders: crate::game::Riders::NONE,
+        stolen,
+        dealt: stolen,
+        outgoing: stolen,
+        dispersed: 0,
+        effect: crate::game::HitEffect::None,
+        vendetta: None,
+        tidebringer: false,
+    }
+}
+
+#[test]
+fn chaos_strike_steals_as_much_from_a_creep_as_from_a_hero() {
+    let healed_from = |creep: bool| {
+        let mut fx = ck_fixture(300);
+        let hero = fx.hero;
+        set_ck_skills(&mut fx, hero, 15, 0, 0, 4, 0);
+        let on = if creep {
+            let at = fx.pos(fx.foe);
+            super::hero_harness::spawn_creep(&mut fx.world, Team::Dire, at)
+        } else {
+            fx.foe
+        };
+        fx.world.health.get_mut(hero).unwrap().hp = Fixed::from_int(200);
+        let blow = chaos_strike_blow(&fx, on, 100);
+        fx.world.on_chaos_strike_landed(hero, on, &blow);
+        fx.hp(hero) - Fixed::from_int(200)
+    };
+    let from_hero = healed_from(false);
+    assert!(from_hero > Fixed::ZERO);
+    assert_eq!(healed_from(true), from_hero, "creep_multiplier is 1.0");
+}
+
+#[test]
+fn phantasm_images_keep_full_item_potency_and_shard_bolt_images_a_quarter() {
+    let mut fx = ck_fixture(600);
+    let hero = fx.hero;
+    set_ck_skills(&mut fx, hero, 18, 4, 0, 0, 3);
+    assert!(cast_ck(&mut fx, hero, PHANTASM, Target::None));
+    fx.step(20);
+    let phantasms = ck_illusions(&fx, hero);
+    assert!(!phantasms.is_empty());
+    for &image in &phantasms {
+        let potency = fx.world.illusion.get(image).unwrap().item_potency;
+        assert_eq!(potency, bota_core::ItemPotency::FULL);
+    }
+
+    grant_shard(&mut fx.world, hero);
+    clear_cds(&mut fx, hero);
+    fx.world.mana.get_mut(hero).unwrap().mana = Fixed::from_int(1000);
+    let foe = Target::Unit(wire_id(fx.foe));
+    assert!(cast_ck(&mut fx, hero, CHAOS_BOLT, foe));
+    fx.step(30);
+    let bolt_image = ck_illusions(&fx, hero)
+        .into_iter()
+        .find(|image| !phantasms.contains(image))
+        .expect("the Shard bolt's image");
+    assert_eq!(
+        fx.world.illusion.get(bolt_image).unwrap().item_potency,
+        bota_core::ItemPotency::from_percent(25)
+    );
+}
+
+#[test]
+fn armageddon_speed_builds_only_by_walking_and_an_attack_loses_it() {
+    let mut fx = ck_fixture(1500);
+    let hero = fx.hero;
+    let base = stats_of(&fx.world, hero).move_speed;
+    let start = fx.pos(hero);
+    let dest = Vec2 {
+        x: start.x + Fixed::from_int(1000),
+        y: start.y,
+    };
+    fx.world
+        .set_order(hero, crate::game::UnitOrder::Move { pos: dest });
+    fx.step(30);
+    assert!(
+        stats_of(&fx.world, hero).move_speed > base,
+        "walking builds it"
+    );
+
+    fx.world.lose_armageddon_speed(hero);
+    fx.world.refresh_stats();
+    assert_eq!(
+        stats_of(&fx.world, hero).move_speed,
+        base,
+        "an attack loses it"
+    );
+
+    fx.world.set_order(hero, crate::game::UnitOrder::Stand);
+    for _ in 0..30 {
+        let at = fx.pos(hero);
+        fx.world.transform.get_mut(hero).unwrap().pos = at + Vec2::from_ints(10, 0);
+        fx.step(1);
+    }
+    assert_eq!(
+        stats_of(&fx.world, hero).move_speed,
+        base,
+        "being moved is not walking"
+    );
+}
+
+#[test]
+fn chaos_knights_own_attack_loses_armageddon_speed() {
+    let mut fx = ck_fixture(1500);
+    let (hero, foe) = (fx.hero, fx.foe);
+    let base = stats_of(&fx.world, hero).move_speed;
+    let start = fx.pos(hero);
+    let dest = Vec2 {
+        x: start.x + Fixed::from_int(1000),
+        y: start.y,
+    };
+    fx.world
+        .set_order(hero, crate::game::UnitOrder::Move { pos: dest });
+    fx.step(30);
+    assert!(stats_of(&fx.world, hero).move_speed > base);
+    fx.world
+        .perform_instant_attack(crate::game::InstantAttackSpec::with_procs(hero, foe));
+    fx.world.refresh_stats();
+    assert_eq!(stats_of(&fx.world, hero).move_speed, base);
+}

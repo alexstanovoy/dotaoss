@@ -7,6 +7,7 @@ use bota_proto::{
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
+use crate::game::carriers::Carrier;
 use crate::game::{
     ActionState, Dispel, DispelPower, Errand, InstantAttackSpec, Landed, RemovalReason, UnitOrder,
     World,
@@ -595,7 +596,7 @@ impl World {
 
     fn tick_open_wounds_decay(&mut self) {
         let steps = LIFE_STEALER_OPEN_WOUNDS_V.slow_steps.value;
-        let entities = self.take_entity_snapshot();
+        let entities = self.snapshot_carrier(Carrier::Effect(Ef::OPEN_WOUNDS), false);
         for entity in entities.iter().copied() {
             let mut changed = false;
             if let Some(mods) = self.modifiers.get_mut_untracked(entity) {
