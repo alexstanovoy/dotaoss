@@ -111,12 +111,16 @@ impl World {
     /// and derives nothing.
     fn assimilate_hivemind(&mut self) {
         let helm = bota_core::HELM_OF_THE_HIVEMIND;
-        let heroes: Vec<Entity> = self.seats.iter().filter_map(|seat| seat.unit).collect();
-        let assimilated = heroes
+        let assimilated = self
+            .seats
             .iter()
-            .filter(|&&hero| self.wears_hivemind(hero))
+            .filter_map(|seat| seat.unit)
+            .filter(|&hero| self.wears_hivemind(hero))
             .count() as i32;
-        for hero in heroes {
+        for seat in 0..self.seats.len() {
+            let Some(hero) = self.seats[seat].unit else {
+                continue;
+            };
             let wanted = self.wears_hivemind(hero).then(|| {
                 [
                     assimilated.saturating_mul(self.neutral_potency_mult(hero)),

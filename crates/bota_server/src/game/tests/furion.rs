@@ -587,3 +587,16 @@ fn sprout_magical_damage_pays_debuff_immunity_magic_resistance() {
         "Sprout Magical damage under Avatar must apply 60% Debuff Immunity MR (normal={normal}, avatar={under_avatar})"
     );
 }
+
+#[test]
+fn sprout_planting_and_expiry_lay_sight_and_ground_as_from_scratch() {
+    let mut f = HeroTestFixture::new(HeroId::FURION, 400);
+    set_furion_skills(&mut f, 7, 4, 0, 0, 0);
+    f.cast(0, 0, Target::Unit(wire_id(f.foe)));
+    f.step(15);
+    assert_eq!(f.world.trees.planted().len(), 8);
+    super::shredder::assert_forest_laid_as_from_scratch(&mut f.world);
+    f.step(125);
+    assert!(f.world.trees.planted().is_empty(), "the ring has gone");
+    super::shredder::assert_forest_laid_as_from_scratch(&mut f.world);
+}

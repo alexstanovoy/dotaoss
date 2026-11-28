@@ -16,7 +16,8 @@ use crate::{CellGrid, rules};
 ///
 /// Each cell holds the lowest tier a viewer must stand on for a line to
 /// cross it: its ground's own tier, two above a tree covering it, or never
-/// for a wall. Laid afresh whenever the forest changes, read on every line.
+/// for a wall. Laid once over the terrain, then again about each tree that
+/// comes or goes; read on every line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SightBlock {
     /// One byte per cell, row-major from the south-west corner.
@@ -46,6 +47,22 @@ impl SightBlock {
         Arc::ptr_eq(&self.floor, &other.floor)
     }
 
+    /// The ground and the closed cells of `walls`, with no tree standing:
+    /// what [`SightBlock::with_trees`] raises a forest over. It never changes
+    /// through a match, so it is laid once.
+    pub fn of_terrain(tier_at: &impl Fn(Vec2) -> u8, walls: &CellGrid) -> SightBlock {
+        let mut block = SightBlock::of_ground(tier_at);
+        let floor = Arc::get_mut(&mut block.floor).expect("new sight floor is unshared");
+        for cy in 0..rules::GRID_CELLS {
+            for cx in 0..rules::GRID_CELLS {
+                if !walls.cell_open(cx, cy) {
+                    Self::raise(floor, (cx, cy), WALL_FLOOR);
+                }
+            }
+        }
+        block
+    }
+
     /// The ground, the closed cells of `walls`, the map's own trees in
     /// `rooted` and the trees items put up in `planted`.
     ///
@@ -59,27 +76,54 @@ impl SightBlock {
         rooted: impl IntoIterator<Item = Vec2>,
         planted: impl IntoIterator<Item = Vec2>,
     ) -> SightBlock {
-        let mut block = SightBlock::of_ground(tier_at);
-        let floor = Arc::get_mut(&mut block.floor).expect("new sight floor is unshared");
-        for at in rooted {
-            let height = tier_at(at) + rules::TREE_SIGHT_TIERS_ABOVE + 1;
-            for cell in tree_cells(at) {
-                Self::raise(floor, cell, height);
-            }
+        SightBlock::of_terrain(tier_at, walls).with_trees(tier_at, rooted, planted)
+    }
+
+    /// This block, laid by [`SightBlock::of_terrain`], with a forest
+    /// standing on it, as [`SightBlock::lay`] has it.
+    pub fn with_trees(
+        &self,
+        tier_at: &impl Fn(Vec2) -> u8,
+        rooted: impl IntoIterator<Item = Vec2>,
+        planted: impl IntoIterator<Item = Vec2>,
+    ) -> SightBlock {
+        let mut floor = Vec::clone(&self.floor);
+        raise_trees(&mut floor, tier_at, rooted, planted);
+        SightBlock {
+            floor: Arc::new(floor),
         }
-        for at in planted {
-            if let Some(cell) = CellGrid::cell_of(at) {
-                Self::raise(floor, cell, tier_at(at) + rules::TREE_SIGHT_TIERS_ABOVE + 1);
-            }
+    }
+
+    /// Lays afresh only the cells about trees that came or went: every cell
+    /// a tree of `changed_rooted` or `changed_planted` covers goes back to
+    /// the floor of `terrain` and is raised by the trees standing now.
+    ///
+    /// The result is the block [`SightBlock::with_trees`] lays over
+    /// `terrain` for the forest as it now stands, as long as this block is
+    /// `terrain` with the forest as it stood before, and `rooted` and
+    /// `planted` hold every tree now standing within
+    /// [`TREE_SIGHT_SHARE_REACH`] of a changed one (any more are harmless).
+    /// A cell no changed tree covers keeps its floor: it is raised again
+    /// only by trees that stood before too, which raised it already.
+    pub fn relay_trees(
+        &mut self,
+        terrain: &SightBlock,
+        tier_at: &impl Fn(Vec2) -> u8,
+        (changed_rooted, changed_planted): (&[Vec2], &[Vec2]),
+        rooted: impl IntoIterator<Item = Vec2>,
+        planted: impl IntoIterator<Item = Vec2>,
+    ) {
+        let floor = Arc::make_mut(&mut self.floor);
+        let changed_cells = changed_rooted.iter().flat_map(|&at| tree_cells(at)).chain(
+            changed_planted
+                .iter()
+                .filter_map(|&at| CellGrid::cell_of(at)),
+        );
+        for (cx, cy) in changed_cells {
+            let index = cy * rules::GRID_CELLS + cx;
+            floor[index] = terrain.floor[index];
         }
-        for cy in 0..rules::GRID_CELLS {
-            for cx in 0..rules::GRID_CELLS {
-                if !walls.cell_open(cx, cy) {
-                    Self::raise(floor, (cx, cy), WALL_FLOOR);
-                }
-            }
-        }
-        block
+        raise_trees(floor, tier_at, rooted, planted);
     }
 
     fn raise(floor: &mut [u8], cell: (usize, usize), height: u8) {
@@ -148,6 +192,39 @@ impl SightBlock {
     }
 }
 
+/// How far apart, along either axis, two trees can stand and still cover
+/// one cell between them: trees farther apart never share a cell, so
+/// felling or growing one changes nothing a tree beyond this decides.
+pub const TREE_SIGHT_SHARE_REACH: i32 = 3 * rules::GRID_CELL_SIZE;
+
+// Two trees covering one cell stand within twice the reach of a map tree's
+// cover of each other, and a planted tree covers less than a map tree.
+const _: () =
+    assert!((TREE_SIGHT_SHARE_REACH as i64).pow(2) >= 4 * rules::TREE_SIGHT_RADIUS_SQUARED);
+const _: () =
+    assert!(2 * (rules::GRID_CELL_SIZE as i64 / 2).pow(2) <= rules::TREE_SIGHT_RADIUS_SQUARED);
+
+/// Raises the cells every tree covers to what stops a line at it: two tiers
+/// above the ground the tree stands on.
+fn raise_trees(
+    floor: &mut [u8],
+    tier_at: &impl Fn(Vec2) -> u8,
+    rooted: impl IntoIterator<Item = Vec2>,
+    planted: impl IntoIterator<Item = Vec2>,
+) {
+    for at in rooted {
+        let height = tier_at(at) + rules::TREE_SIGHT_TIERS_ABOVE + 1;
+        for cell in tree_cells(at) {
+            SightBlock::raise(floor, cell, height);
+        }
+    }
+    for at in planted {
+        if let Some(cell) = CellGrid::cell_of(at) {
+            SightBlock::raise(floor, cell, tier_at(at) + rules::TREE_SIGHT_TIERS_ABOVE + 1);
+        }
+    }
+}
+
 /// Every cell a map tree standing at `at` covers: each whose centre lies
 /// within the tree blocker radius of it. A side sees the tree when it sees
 /// one of them.
@@ -213,5 +290,141 @@ impl Axis {
         } else {
             self.left * scale
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A ground with three tiers in bands and a few walls, so that tree
+    /// heights and wall floors differ from cell to cell.
+    fn tier_at(at: Vec2) -> u8 {
+        (at.x.to_int() / 1500 % 3) as u8
+    }
+
+    fn walls() -> CellGrid {
+        let mut walls = CellGrid::open();
+        for cy in 100..110 {
+            walls.close_cell(140, cy);
+        }
+        walls
+    }
+
+    /// A small deterministic generator: the same trees on every run.
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn next(&mut self, below: i32) -> i32 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((self.0 >> 33) % below as u64) as i32
+        }
+    }
+
+    /// Trees clustered about the wall and the tier borders, often a cell or
+    /// less apart, some on the map's very edge.
+    fn forest(lcg: &mut Lcg, count: usize) -> Vec<Vec2> {
+        let clusters = [(8960, 6600), (1500, 3000), (0, 9000), (18432, 18432)];
+        (0..count)
+            .map(|i| {
+                let (x, y) = clusters[i % clusters.len()];
+                let mut at = |c: i32| (c + lcg.next(400) - 200).clamp(0, rules::MAP_SIZE);
+                Vec2::from_ints(at(x), at(y))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn relaying_changed_trees_matches_laying_the_whole_forest_again() {
+        let walls = walls();
+        let terrain = SightBlock::of_terrain(&tier_at, &walls);
+        let mut lcg = Lcg(7);
+        let spots = forest(&mut lcg, 160);
+        let mut rooted = vec![true; spots.len()];
+        let mut planted: Vec<Vec2> = forest(&mut lcg, 12);
+        let standing = |rooted: &[bool]| -> Vec<Vec2> {
+            spots
+                .iter()
+                .zip(rooted)
+                .filter_map(|(at, stands)| stands.then_some(*at))
+                .collect()
+        };
+        let mut block = terrain.with_trees(&tier_at, standing(&rooted), planted.clone());
+        for round in 0..200 {
+            let mut changed_rooted = Vec::new();
+            for _ in 0..1 + lcg.next(6) {
+                let index = lcg.next(spots.len() as i32) as usize;
+                rooted[index] = !rooted[index];
+                changed_rooted.push(spots[index]);
+            }
+            let mut changed_planted = Vec::new();
+            if round % 3 == 0 {
+                let at = forest(&mut lcg, 1)[0];
+                planted.push(at);
+                changed_planted.push(at);
+            } else if round % 3 == 1 && !planted.is_empty() {
+                changed_planted.push(planted.remove(lcg.next(planted.len() as i32) as usize));
+            }
+            // Only the trees the contract asks for: those near a change.
+            let reach = Fixed::from_int(TREE_SIGHT_SHARE_REACH).raw;
+            let near = |at: &Vec2| {
+                changed_rooted
+                    .iter()
+                    .chain(&changed_planted)
+                    .any(|changed| {
+                        (changed.x.raw - at.x.raw).abs() <= reach
+                            && (changed.y.raw - at.y.raw).abs() <= reach
+                    })
+            };
+            let near_rooted = standing(&rooted).into_iter().filter(near);
+            let near_planted = planted.iter().copied().filter(near);
+            block.relay_trees(
+                &terrain,
+                &tier_at,
+                (&changed_rooted, &changed_planted),
+                near_rooted.collect::<Vec<_>>(),
+                near_planted.collect::<Vec<_>>(),
+            );
+            let laid = SightBlock::lay(&tier_at, &walls, standing(&rooted), planted.clone());
+            assert_eq!(block, laid, "round {round}");
+        }
+    }
+
+    #[test]
+    fn felling_one_of_two_overlapping_trees_keeps_the_shared_cells_closed() {
+        let terrain = SightBlock::of_terrain(&tier_at, &CellGrid::open());
+        let (left, right) = (Vec2::from_ints(640, 640), Vec2::from_ints(704, 640));
+        let shared = tree_cells(left)
+            .find(|cell| tree_cells(right).any(|other| other == *cell))
+            .expect("trees a cell apart share cells");
+        let mut block = terrain.with_trees(&tier_at, [left, right], []);
+        block.relay_trees(&terrain, &tier_at, (&[left], &[]), [right], []);
+        assert!(block.stops(shared, 0));
+        assert_eq!(block, terrain.with_trees(&tier_at, [right], []));
+    }
+
+    #[test]
+    fn a_planted_tree_on_a_wall_leaves_the_wall_closed_when_it_goes() {
+        let walls = walls();
+        let terrain = SightBlock::of_terrain(&tier_at, &walls);
+        let at = CellGrid::cell_center((140, 105));
+        let mut block = terrain.with_trees(&tier_at, [], [at]);
+        block.relay_trees(&terrain, &tier_at, (&[], &[at]), [], []);
+        assert!(block.stops((140, 105), u8::MAX - 1));
+        assert_eq!(block, terrain);
+    }
+
+    #[test]
+    fn relaying_a_shared_block_leaves_the_other_holder_unchanged() {
+        let terrain = SightBlock::of_terrain(&tier_at, &CellGrid::open());
+        let at = Vec2::from_ints(640, 640);
+        let mut block = terrain.with_trees(&tier_at, [at], []);
+        let held = block.clone();
+        block.relay_trees(&terrain, &tier_at, (&[at], &[]), [], []);
+        assert!(!held.same_layout(&block), "a holder must see a new layout");
+        assert_eq!(held, terrain.with_trees(&tier_at, [at], []));
     }
 }

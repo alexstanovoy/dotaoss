@@ -1,6 +1,6 @@
 //! The ground: elevation tiers, water and terrain walkability.
 
-use bota_core::{cell_is_walkable, cell_is_water, cell_tier, rules};
+use bota_core::{CellGrid, cell_is_walkable, cell_is_water, cell_tier};
 use bota_proto::Vec2;
 
 use crate::game::TERRAIN_CELLS;
@@ -31,13 +31,10 @@ impl Ground {
         Ground { cells }
     }
 
+    /// The cell under a position as [`CellGrid::cell_of`] places it: the
+    /// map's outer edge in the last cell, anything off the map nowhere.
     fn cell(&self, pos: Vec2) -> u8 {
-        let cx = pos.x.to_int() / rules::GRID_CELL_SIZE;
-        let cy = pos.y.to_int() / rules::GRID_CELL_SIZE;
-        if cx < 0 || cy < 0 || cx as usize >= TERRAIN_CELLS || cy as usize >= TERRAIN_CELLS {
-            return 0;
-        }
-        self.cells[cy as usize * TERRAIN_CELLS + cx as usize]
+        CellGrid::cell_of(pos).map_or(0, |(cx, cy)| self.cells[cy * TERRAIN_CELLS + cx])
     }
 
     /// The elevation tier under a position; zero off the map.
@@ -60,5 +57,61 @@ impl Ground {
     /// The wire form of a map's terrain: run-length pairs.
     pub fn wire_rle(terrain: &crate::game::MapTerrain) -> Vec<(u16, u8)> {
         terrain.terrain_rle.to_vec()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bota_core::rules;
+    use bota_proto::{Fixed, Vec2};
+
+    use super::*;
+
+    const LAST: usize = TERRAIN_CELLS - 1;
+
+    /// Walkable ground of tier 1, with the first cell on tier 3 and the
+    /// last row and column on tier 2, so each edge reads apart.
+    fn ground() -> Ground {
+        let mut cells = vec![0x81; TERRAIN_CELLS * TERRAIN_CELLS];
+        for i in 0..TERRAIN_CELLS {
+            cells[i * TERRAIN_CELLS + LAST] = 0x82;
+            cells[LAST * TERRAIN_CELLS + i] = 0x82;
+        }
+        cells[0] = 0x83;
+        Ground { cells }
+    }
+
+    fn at(x: i32, y: i32) -> Vec2 {
+        Vec2 {
+            x: Fixed { raw: x },
+            y: Fixed { raw: y },
+        }
+    }
+
+    #[test]
+    fn the_outer_map_edge_reads_the_last_cell() {
+        let ground = ground();
+        let edge = Fixed::from_int(rules::MAP_SIZE).raw;
+        assert_eq!(ground.tier(at(edge, 0)), 2);
+        assert_eq!(ground.tier(at(0, edge)), 2);
+        assert_eq!(ground.tier(at(edge, edge)), 2);
+    }
+
+    #[test]
+    fn a_position_just_below_zero_is_off_the_map() {
+        let ground = ground();
+        assert_eq!(ground.tier(at(0, 0)), 3);
+        for below in [-1, Fixed::from_int(-(rules::GRID_CELL_SIZE - 1)).raw] {
+            assert_eq!(ground.tier(at(below, 0)), 0, "x {below}");
+            assert_eq!(ground.tier(at(0, below)), 0, "y {below}");
+        }
+    }
+
+    #[test]
+    fn a_position_past_the_edge_is_off_the_map() {
+        let ground = ground();
+        let past = Fixed::from_int(rules::MAP_SIZE).raw + 1;
+        assert_eq!(ground.tier(at(past, 0)), 0);
+        assert_eq!(ground.tier(at(0, past)), 0);
     }
 }

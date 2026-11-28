@@ -72,8 +72,14 @@ impl World {
     }
 
     /// Advances every active [`GroundWave`] by one tick and dispatches hits.
+    ///
+    /// Waves go in this tick's entity order, and with no wave out the pass
+    /// walks nothing else.
     pub(crate) fn tick_ground_waves(&mut self) {
-        let entities = self.take_entity_snapshot();
+        let mut entities = self.snapshot_component(|world| &world.ground_wave);
+        if self.backwards {
+            entities.reverse();
+        }
         for entity in entities.iter().copied() {
             let Some(mut wave) = self.ground_wave.remove(entity) else {
                 continue;
