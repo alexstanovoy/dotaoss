@@ -1623,7 +1623,7 @@ impl Server {
                 .chain(abandon_by)
                 .chain(self.pick_clock.due())
                 .chain(self.next_lobby_flush_due())
-                .chain(self.outside_looks_again())
+                .chain(self.outside_looks_again(self.clock.now()))
                 .min();
             let Some(event) = self.lobby_event(deadline) else {
                 let now = self.clock.now();
@@ -1730,9 +1730,11 @@ impl Server {
     }
 
     /// When the lobby has to look at what the service asks again, if it watches anything.
-    fn outside_looks_again(&self) -> Option<Instant> {
+    /// The time given as `now` is the caller's own: the lobby's clock in the lobby, the wall
+    /// clock for the match's waits.
+    fn outside_looks_again(&self, now: Instant) -> Option<Instant> {
         let after = self.outside.look_again_in(self.outside.elapsed())?;
-        self.clock.now().checked_add(after)
+        now.checked_add(after)
     }
 
     /// One message in the lobby.
@@ -2198,7 +2200,7 @@ impl Server {
             let now = Instant::now();
             let linger_due = now + until.saturating_sub(self.outside.elapsed());
             let wake = self
-                .outside_looks_again()
+                .outside_looks_again(now)
                 .map_or(linger_due, |look| look.min(linger_due));
             match self.rx.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(NetEvent::Connected(stream)) => drop(stream),
@@ -2661,7 +2663,7 @@ impl Server {
             if now >= deadline {
                 return None;
             }
-            let wake = deadline.min(self.outside_looks_again().unwrap_or(deadline));
+            let wake = deadline.min(self.outside_looks_again(now).unwrap_or(deadline));
             match self.rx.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(event) => {
                     if let Some((id, msg)) = self.hear(event, true) {
