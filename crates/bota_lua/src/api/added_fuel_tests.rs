@@ -20,13 +20,13 @@ fn call(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
     )));
     let mut snapshot = Snapshot::capture(&sessions[0]).unwrap();
     if full_history {
-        snapshot.tick = 31;
+        snapshot.tick = 32;
         let known = snapshot
             .units
             .iter_mut()
             .find(|known| known.unit.id == own)
             .unwrap();
-        for tick in 1..=31 {
+        for tick in 1..=32 {
             known.direction_history.observe(tick, known.unit.pos);
         }
     }
@@ -858,7 +858,7 @@ mod pins {
 fn direction_history_queries_pay_for_the_full_window_before_answer_or_decline() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let units = sessions[0].entities().len() as u64;
-    let host = crate::state::HANDLE_FUEL + 8 + units + 31 * 32;
+    let host = crate::state::HANDLE_FUEL + 8 + units + 32 * 32;
     let minimum = support::bare_native_call_fuel() + host;
     for name in ["GetMovementDirectionStability", "StabilityComplete"] {
         let result = call(name, minimum);

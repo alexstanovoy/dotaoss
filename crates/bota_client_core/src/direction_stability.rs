@@ -47,8 +47,8 @@ impl DirectionHistory {
         if tick_rate == 0 {
             return None;
         }
-        let dt = 1.0f32 / f32::from(tick_rate);
-        let pairs = (1.0f32 / dt) as usize;
+        // One second holds `tick_rate` steps between consecutive positions.
+        let pairs = usize::from(tick_rate);
         let count = pairs.min(118) + 2;
         (count <= DIRECTION_HISTORY_CAPACITY).then_some(count)
     }
@@ -112,17 +112,17 @@ mod tests {
     }
     #[test]
     fn analytic_straight_stationary_reversal_and_right_angle_windows() {
-        assert_eq!(DirectionHistory::window_positions(30), Some(31));
+        assert_eq!(DirectionHistory::window_positions(30), Some(32));
         assert_eq!(
-            result((0..31).map(|tick| Vec2::from_ints(9000 + tick * 3, 9000 + tick * 4))),
+            result((0..32).map(|tick| Vec2::from_ints(9000 + tick * 3, 9000 + tick * 4))),
             1.0
         );
-        assert_eq!(result((0..31).map(|_| Vec2::from_ints(9000, 9000))), 1.0);
+        assert_eq!(result((0..32).map(|_| Vec2::from_ints(9000, 9000))), 1.0);
         assert_eq!(
-            result((0..31).map(|tick| Vec2::from_ints(9000 + tick % 2, 9000))),
+            result((0..32).map(|tick| Vec2::from_ints(9000 + tick % 2, 9000))),
             0.0
         );
-        let corner = result((0..31).map(|tick| {
+        let corner = result((0..32).map(|tick| {
             if tick <= 15 {
                 Vec2::from_ints(9000 + tick, 9000)
             } else {
@@ -130,24 +130,24 @@ mod tests {
             }
         }));
         assert!(
-            (corner - 0.6551724).abs() < 0.000001,
-            "one right angle contributes exactly one to the 29-pair sum: {corner}"
+            (corner - 0.6666667).abs() < 0.000001,
+            "one right angle contributes exactly one to the 30-pair sum: {corner}"
         );
-        let diagonal = result((0..31).map(|tick| {
+        let diagonal = result((0..32).map(|tick| {
             if tick <= 15 {
                 Vec2::from_ints(9000 + tick, 9000)
             } else {
                 Vec2::from_ints(9000 + tick, 9000 + tick - 15)
             }
         }));
-        assert!((diagonal - 0.8990023).abs() < 0.000001);
+        assert!((diagonal - 0.9023686).abs() < 0.000001);
         let teleport = result(
-            (0..31)
+            (0..32)
                 .map(|tick| Vec2::from_ints(9000 + tick + if tick > 15 { 1000 } else { 0 }, 9000)),
         );
         assert_eq!(teleport, 1.0);
-        let stopped = result((0..31).map(|tick| Vec2::from_ints(9000 + tick.min(15), 9000)));
-        assert!((stopped - 0.6551724).abs() < 0.000001);
+        let stopped = result((0..32).map(|tick| Vec2::from_ints(9000 + tick.min(15), 9000)));
+        assert!((stopped - 0.6666667).abs() < 0.000001);
     }
     #[test]
     fn a_gap_clears_observations_and_ring_wraps_without_changing_the_window() {
@@ -158,11 +158,11 @@ mod tests {
         assert_eq!(history.stability(30), Some(1.0));
         history.observe(202, Vec2::from_ints(9202, 9000));
         assert_eq!(history.stability(30), None);
-        for tick in 203..232 {
+        for tick in 203..233 {
             history.observe(tick, Vec2::from_ints(9000 + tick as i32, 9000));
         }
         assert_eq!(history.stability(30), None);
-        history.observe(232, Vec2::from_ints(9232, 9000));
+        history.observe(233, Vec2::from_ints(9233, 9000));
         assert_eq!(history.stability(30), Some(1.0));
         history.clear();
         assert_eq!(history.stability(30), None);
