@@ -58,6 +58,10 @@ impl World {
         let scepter_pct = self
             .lv_int(jugg, &BLADE_FURY_V.scepter_attack_damage_pct, lvl)
             .clamp(0, 100) as u8;
+        if scepter_pct > 0 {
+            // The spin's first Scepter attack comes one attack period in.
+            self.reset_attack_cooldown(jugg);
+        }
         self.apply_ability_stat_mod(
             jugg,
             Mk::BladeFury {
@@ -386,8 +390,12 @@ impl World {
         since: u32,
     ) {
         let elapsed = self.tick.saturating_sub(since);
+        let level = usize::from(self.carried_level(unit, Ab::BLADE_FURY).max(1) - 1);
+        let beat = self
+            .lv_ticks(unit, &BLADE_FURY_V.blade_fury_damage_tick, level)
+            .max(1);
         if elapsed > 0
-            && elapsed.is_multiple_of(6)
+            && elapsed.is_multiple_of(beat)
             && let Some(at) = self.pos(unit)
         {
             let amp = self.outgoing_spell_amp_bp(Some(unit), Dk::Magical);
@@ -402,9 +410,15 @@ impl World {
                 );
             }
         }
+        // The Scepter's attacks keep Juggernaut's own attack rhythm: each waits out his attack
+        // cooldown, which drains at whatever attack speed he has meanwhile.
         if scepter_attack_pct > 0 && elapsed > 0 {
-            let atk_interval = self.jugg_attack_interval_ticks(unit, 1000);
-            if elapsed.is_multiple_of(atk_interval) {
+            let ready = self
+                .action
+                .get(unit)
+                .is_some_and(|action| action.attack_cooldown == 0);
+            if ready {
+                self.reset_attack_cooldown(unit);
                 let candidates = self.eligible_omnislash_targets(unit, radius);
                 let victim = self
                     .target_of(unit)
