@@ -152,7 +152,13 @@ impl Recorder {
             return;
         };
         let identity = SeatIdentity::from(identity);
-        if previous.as_ref() != Some(&identity)
+        let holds = identity.name.len() <= record::MAX_SEAT_NAME_BYTES
+            && identity
+                .version
+                .as_deref()
+                .is_none_or(record::valid_seat_version);
+        if holds
+            && previous.as_ref() != Some(&identity)
             && self
                 .out
                 .push(&MetaRecord::SeatIdentity(identity.clone()), false)
@@ -168,7 +174,7 @@ impl Recorder {
         let Some(recorded) = self.recorded_names.get_mut(usize::from(slot)) else {
             return;
         };
-        if !*recorded && !name.is_empty() && name.len() <= bota_proto::MAX_SHOWN_NAME_BYTES {
+        if !*recorded && !name.is_empty() && name.len() <= record::MAX_SEAT_NAME_BYTES {
             *recorded = self.out.push(
                 &MetaRecord::SeatName {
                     slot,

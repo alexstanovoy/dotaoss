@@ -122,7 +122,7 @@ pub enum MetaRecord {
     /// An optional public seat identity; absent in older files or when unknown.
     SeatName {
         slot: u8,
-        #[serde(deserialize_with = "bota_proto::deserialize_seat_name")]
+        #[serde(deserialize_with = "read_seat_name")]
         name: String,
         bot: bool,
     },
@@ -151,7 +151,7 @@ pub enum MetaRecord {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SeatIdentity {
     pub slot: SlotId,
-    #[serde(deserialize_with = "bota_proto::deserialize_seat_name")]
+    #[serde(deserialize_with = "read_seat_name")]
     pub name: String,
     pub bot: bool,
     #[serde(deserialize_with = "read_version")]
@@ -163,8 +163,44 @@ pub struct SeatIdentity {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SlotId(pub u8);
 
-/// An optional version, refused by its length before its bytes are copied, and refused unless the
-/// wire would take it.
+/// The longest seat name schema 1 holds, in bytes. The format's own, as the next: a wire that
+/// later takes other names does not change what a released file holds.
+pub const MAX_SEAT_NAME_BYTES: usize = 32;
+/// The longest seat version schema 1 holds, in bytes.
+pub const MAX_SEAT_VERSION_BYTES: usize = 32;
+
+/// Whether schema 1 holds `version`: 1 to [`MAX_SEAT_VERSION_BYTES`] printable ASCII bytes and
+/// spaces, none of them leading or trailing.
+pub fn valid_seat_version(version: &str) -> bool {
+    (1..=MAX_SEAT_VERSION_BYTES).contains(&version.len())
+        && version == version.trim()
+        && version
+            .bytes()
+            .all(|byte| byte.is_ascii_graphic() || byte == b' ')
+}
+
+/// A seat name, refused by its length before its bytes are copied.
+fn read_seat_name<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    use serde::de::{Error, Visitor};
+    use std::fmt;
+    struct Name;
+    impl Visitor<'_> for Name {
+        type Value = String;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "a seat name of at most {MAX_SEAT_NAME_BYTES} bytes")
+        }
+        fn visit_str<E: Error>(self, value: &str) -> Result<String, E> {
+            if value.len() > MAX_SEAT_NAME_BYTES {
+                return Err(E::invalid_length(value.len(), &self));
+            }
+            Ok(value.to_owned())
+        }
+    }
+    deserializer.deserialize_str(Name)
+}
+
+/// An optional version, refused by its length before its bytes are copied, and refused unless
+/// schema 1 holds it.
 fn read_version<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<String>, D::Error> {
@@ -177,15 +213,14 @@ fn read_version<'de, D: serde::Deserializer<'de>>(
         fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             write!(
                 f,
-                "a valid version of at most {} bytes",
-                bota_proto::MAX_VERSION_LEN
+                "a valid version of at most {MAX_SEAT_VERSION_BYTES} bytes"
             )
         }
         fn visit_str<E: Error>(self, value: &str) -> Result<String, E> {
-            if value.len() > bota_proto::MAX_VERSION_LEN {
+            if value.len() > MAX_SEAT_VERSION_BYTES {
                 return Err(E::invalid_length(value.len(), &self));
             }
-            if !bota_proto::valid_version(value) {
+            if !valid_seat_version(value) {
                 return Err(E::custom("invalid version"));
             }
             Ok(value.to_owned())

@@ -169,45 +169,77 @@ fn seat_identity() -> SeatIdentity {
     }
 }
 
-/// Files written while the record embedded the wire's identity read as the format's own, and the
-/// format still writes those bytes.
+/// The bytes schema 1 released a seat identity with: the frame of record kind 14, slot 0, the
+/// name "engine", a bot, version "v1". Pinned as bytes, so neither the code nor the wire's own
+/// types can move them.
+const RELEASED_IDENTITY_FRAME: [u8; 18] = [
+    14, 0, 0, 0, 14, 0, 6, b'e', b'n', b'g', b'i', b'n', b'e', 1, 1, 2, b'v', b'1',
+];
+
+/// Files written with the released identity read as it, and the format still writes those bytes.
 #[test]
-fn a_seat_identity_keeps_the_bytes_the_wire_identity_was_written_with() {
-    let wire = bota_proto::SeatIdentity {
-        slot: bota_proto::SlotId(0),
-        name: "engine".into(),
-        bot: true,
-        version: Some("v1".into()),
-    };
-    // The variant number is the released one, independent of the enum.
-    let released =
-        bota_proto::encode_frame_to_vec(&(14_u8, &wire)).expect("a released identity frame");
+fn a_seat_identity_keeps_its_released_bytes() {
     let written = bota_proto::encode_frame_to_vec(&MetaRecord::SeatIdentity(seat_identity()))
         .expect("an identity frame");
-    assert_eq!(written, released);
-    let meta = decode(&[file(&[MetaRecord::Header(header())]), released].concat()).expect("a file");
+    assert_eq!(written, RELEASED_IDENTITY_FRAME);
+    let meta = decode(
+        &[
+            file(&[MetaRecord::Header(header())]),
+            RELEASED_IDENTITY_FRAME.to_vec(),
+        ]
+        .concat(),
+    )
+    .expect("a file");
     assert_eq!(meta.records, [MetaRecord::SeatIdentity(seat_identity())]);
     assert!(!meta.damaged);
 }
 
-/// The format's identity takes the versions the wire takes, and no other.
+fn damaged(record: MetaRecord) -> bool {
+    let frame = bota_proto::encode_frame_to_vec(&record).expect("a frame");
+    let meta = decode(&[file(&[MetaRecord::Header(header())]), frame].concat()).expect("a file");
+    meta.damaged
+}
+
+/// Schema 1 reads the names and versions it was released with, by limits of its own: what the
+/// wire takes later neither widens nor narrows them.
 #[test]
-fn a_seat_identity_with_a_version_the_wire_refuses_is_damage() {
-    for version in [
-        String::new(),
-        " v1".into(),
-        "v1\n".into(),
-        "x".repeat(bota_proto::MAX_VERSION_LEN + 1),
+fn seat_names_and_versions_read_by_schema_1_limits() {
+    use crate::meta::{MAX_SEAT_NAME_BYTES, MAX_SEAT_VERSION_BYTES};
+    assert_eq!((MAX_SEAT_NAME_BYTES, MAX_SEAT_VERSION_BYTES), (32, 32));
+    for (name, refused) in [("n".repeat(32), false), ("n".repeat(33), true)] {
+        let identity = SeatIdentity {
+            name: name.clone(),
+            ..seat_identity()
+        };
+        assert_eq!(
+            damaged(MetaRecord::SeatIdentity(identity)),
+            refused,
+            "{name}"
+        );
+        let seat = MetaRecord::SeatName {
+            slot: 0,
+            name: name.clone(),
+            bot: true,
+        };
+        assert_eq!(damaged(seat), refused, "{name}");
+    }
+    for (version, refused) in [
+        ("x".repeat(32), false),
+        ("v1 (x:y)".to_owned(), false),
+        (String::new(), true),
+        (" v1".to_owned(), true),
+        ("v1\n".to_owned(), true),
+        ("x".repeat(33), true),
     ] {
         let identity = SeatIdentity {
             version: Some(version.clone()),
             ..seat_identity()
         };
-        let frame = bota_proto::encode_frame_to_vec(&MetaRecord::SeatIdentity(identity))
-            .expect("an identity frame");
-        let meta =
-            decode(&[file(&[MetaRecord::Header(header())]), frame].concat()).expect("a file");
-        assert!(meta.damaged, "{version:?}");
+        assert_eq!(
+            damaged(MetaRecord::SeatIdentity(identity)),
+            refused,
+            "{version:?}"
+        );
     }
 }
 
@@ -555,7 +587,7 @@ fn an_oversized_optional_name_does_not_hide_the_legacy_match_end() {
         MetaRecord::Header(header()),
         MetaRecord::SeatName {
             slot: 0,
-            name: "x".repeat(bota_proto::MAX_SHOWN_NAME_BYTES + 1),
+            name: "x".repeat(crate::meta::MAX_SEAT_NAME_BYTES + 1),
             bot: false,
         },
         MetaRecord::End {
