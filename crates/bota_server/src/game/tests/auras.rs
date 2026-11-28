@@ -445,9 +445,13 @@ fn buckler_armor_is_suppressed_when_vladmir_or_assault_reaches_the_ally() {
             let base = world.stats.get(ally).unwrap().armor;
             let first = if buckler_first { buckler } else { other };
             let second = if buckler_first { other } else { buckler };
-            world.inventory.get_mut(bearer).unwrap().slots[0] = Some(fresh_stack(first, 1));
+            let mut stack1 = fresh_stack(first, 1);
+            stack1.owner = SlotId(1);
+            world.inventory.get_mut(bearer).unwrap().slots[0] = Some(stack1);
             world.step();
-            world.inventory.get_mut(bearer).unwrap().slots[1] = Some(fresh_stack(second, 1));
+            let mut stack2 = fresh_stack(second, 1);
+            stack2.owner = SlotId(1);
+            world.inventory.get_mut(bearer).unwrap().slots[1] = Some(stack2);
             world.step();
             let expected = item_def(other).unwrap().modifiers[0]
                 .buff

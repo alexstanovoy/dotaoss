@@ -1418,3 +1418,59 @@ fn borrowed_aeon_disk_raindrops_and_urn_do_not_trigger_passives() {
         "borrowed Urn of Shadows must not collect kill charges"
     );
 }
+
+#[test]
+fn borrowed_magic_stick_wand_and_locket_do_not_collect_or_steal_cast_charges() {
+    let stick = bota_core::item_by_key("item_magic_stick").unwrap();
+    let wand = bota_core::item_by_key("item_magic_wand").unwrap();
+    let mut fx = HeroTestFixture::with_foe(HeroId::SVEN, HeroId::LION, 400);
+    fx.set_level_and_skills(fx.foe, 6, [1, 0, 0, 0]);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::LINA, (150, 0));
+    let ally2 = fx.spawn_seated(3, Team::Radiant, HeroId::CRYSTAL_MAIDEN, (180, 0));
+
+    // Ally carries only a borrowed Magic Stick and borrowed Holy Locket (owned by seat 0).
+    let bag1 = fx.world.inventory.get_mut(ally).unwrap();
+    bag1.slots[0] = Some(crate::game::ItemStack::granted(stick, SlotId(0), 0, 0));
+    bag1.slots[1] = Some(crate::game::ItemStack::granted(
+        ItemId::HOLY_LOCKET,
+        SlotId(0),
+        0,
+        0,
+    ));
+    // Ally2 carries a borrowed Magic Wand (slot 0, higher cap) and its own Magic Stick (slot 1).
+    let bag2 = fx.world.inventory.get_mut(ally2).unwrap();
+    bag2.slots[0] = Some(crate::game::ItemStack::granted(wand, SlotId(0), 0, 0));
+    bag2.slots[1] = Some(crate::game::ItemStack::granted(stick, SlotId(3), 0, 0));
+    fx.world.refresh_stats();
+    fx.world.refresh_sight();
+
+    let cast_pos = fx.pos(fx.hero);
+    assert!(
+        fx.world
+            .begin_ability(fx.foe, bota_proto::AbilitySlot(0), Target::Pos(cast_pos),)
+    );
+    fx.step(12);
+
+    let ally_bag = fx.world.inventory.get(ally).unwrap();
+    assert_eq!(
+        ally_bag.slots[0].unwrap().charges,
+        0,
+        "borrowed Stick gains 0"
+    );
+    assert_eq!(
+        ally_bag.slots[1].unwrap().charges,
+        0,
+        "borrowed Locket gains 0"
+    );
+    let ally2_bag = fx.world.inventory.get(ally2).unwrap();
+    assert_eq!(
+        ally2_bag.slots[0].unwrap().charges,
+        0,
+        "borrowed Wand must not steal charge"
+    );
+    assert_eq!(
+        ally2_bag.slots[1].unwrap().charges,
+        1,
+        "owned Stick must receive the cast charge when paired with a borrowed Wand"
+    );
+}

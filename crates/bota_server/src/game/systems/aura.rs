@@ -172,6 +172,7 @@ impl World {
         if self.def.get(carrier).is_some_and(|Def(def)| def.porter) {
             return;
         }
+        let holder = self.owner.get(source).copied();
         let Some(bag) = self.inventory.get(source) else {
             return;
         };
@@ -181,7 +182,9 @@ impl World {
             .take(rules::INVENTORY_SLOTS)
             .flatten()
             .chain(bag.neutral.iter().map(|slot| &slot.artifact))
-            .filter(|stack| stack.mute == 0)
+            .filter(|stack| {
+                stack.mute == 0 && !super::gear::item_muted_for_foreign_owner(holder, stack)
+            })
         {
             let Some(def) = bota_core::item_def(stack.id) else {
                 continue;

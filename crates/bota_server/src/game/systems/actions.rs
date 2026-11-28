@@ -2547,6 +2547,7 @@ impl World {
         target: Entity,
         potency: ItemPotency,
     ) -> Laid {
+        let holder = self.owner.get(attacker).copied();
         let Some(bag) = self.inventory.get(attacker) else {
             return Laid::NONE;
         };
@@ -2558,7 +2559,9 @@ impl World {
             .take(rules::INVENTORY_SLOTS)
             .enumerate()
             .filter_map(|(at, held)| held.map(|stack| (at, stack)))
-            .filter(|(_, stack)| stack.mute == 0)
+            .filter(|(_, stack)| {
+                stack.mute == 0 && !super::gear::item_muted_for_foreign_owner(holder, stack)
+            })
             .map(|(at, stack)| (at, stack.id, stack.cooldown))
             .collect();
         let mut waits = Vec::new();
@@ -2913,14 +2916,17 @@ impl World {
     /// The items an entity's passives work from, by inventory slot: the inventory proper, none
     /// muted.
     pub(super) fn carried_slots(&self, entity: Entity) -> Vec<(usize, ItemId)> {
+        let holder = self.owner.get(entity).copied();
         self.inventory.get(entity).map_or_else(Vec::new, |bag| {
             bag.slots
                 .iter()
                 .take(rules::INVENTORY_SLOTS)
                 .enumerate()
                 .filter_map(|(at, held)| {
-                    held.filter(|stack| stack.mute == 0)
-                        .map(|stack| (at, stack.id))
+                    held.filter(|stack| {
+                        stack.mute == 0 && !super::gear::item_muted_for_foreign_owner(holder, stack)
+                    })
+                    .map(|stack| (at, stack.id))
                 })
                 .chain(
                     bag.neutral

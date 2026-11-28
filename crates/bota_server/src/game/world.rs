@@ -691,8 +691,6 @@ world_tables! {
         pub(crate) jungle_spots: Spots<Entity> = Spots::default();
         /// A landing stays still until the damage phase applies its damage-first disable.
         pub(crate) landing_hold:Vec<Entity>=Vec::new();
-        /// `(caster, target)` pairs that already relayed a Tether follow-up attack in the active
-        /// damage-wave drain, preventing mutual-Tether or multi-hop relay cycles.
         /// Where every body stood at the start of this tick's walking.
         pub bodies: crate::game::BodyIndex = crate::game::BodyIndex::empty();
         pub(super) area_scratch: crate::game::area_scratch::AreaScratch = crate::game::area_scratch::AreaScratch::new();

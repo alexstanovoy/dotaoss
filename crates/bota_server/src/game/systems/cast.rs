@@ -688,6 +688,7 @@ impl World {
                 continue;
             };
             let bonus = self.aoe_bonus_of(other);
+            let holder = self.owner.get(other).copied();
             let Some(bag) = self.inventory.get_mut(other) else {
                 continue;
             };
@@ -699,7 +700,7 @@ impl World {
                 .enumerate()
                 .filter_map(|(idx, held)| held.as_ref().map(|s| (idx, s)))
             {
-                if stack.mute > 0 {
+                if stack.mute > 0 || super::gear::item_muted_for_foreign_owner(holder, stack) {
                     continue;
                 }
                 let Some(def) = item_def(stack.id) else {

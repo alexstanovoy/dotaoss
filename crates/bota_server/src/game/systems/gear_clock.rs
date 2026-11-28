@@ -146,6 +146,7 @@ impl World {
             .stats
             .get(entity)
             .map_or(rules::NOMINAL_BP, |s| s.cooldown_rate_bp);
+        let holder = self.owner.get(entity).copied();
         let entity_pos = self.pos(entity);
         let enemy_hero_close = self.near_cooldown_acceleration_enemy(entity, entities);
         let Some(bag) = self.inventory.get_mut_untracked(entity) else {
@@ -164,18 +165,19 @@ impl World {
             let paused = def.is_some_and(|def| def.cooldown_in_inventory)
                 && !(hero_bag && in_inventory(slot));
             if !paused && (active_slot || half_rate_tick) {
-                let extra = if enemy_hero_close && in_inventory(slot) && stack.mute == 0 {
-                    def.and_then(|d| d.proximity_cooldown)
-                        .map_or(0, |p| extra_cooldown_tick(self.tick, p.accel_pct))
-                } else {
-                    0
-                };
+                let extra = proximity_extra_tick(
+                    self.tick,
+                    enemy_hero_close && in_inventory(slot),
+                    holder,
+                    stack,
+                    def,
+                );
                 stack.cooldown = stack.cooldown.saturating_sub(1 + extra);
             }
             if hero_bag
                 && (in_inventory(slot) || (in_backpack(slot) && half_rate_tick))
                 && let Some(def) = def
-                && let Some((move_pct, ticks)) = recharge_stack(stack, def, alive, cd_rate)
+                && let Some((move_pct, ticks)) = recharge_stack(stack, def, alive, cd_rate, holder)
                 && in_inventory(slot)
                 && stack.mute == 0
             {
@@ -205,12 +207,17 @@ impl World {
         else {
             return false;
         };
+        let holder = self.owner.get(entity).copied();
         let radius = bag
             .slots
             .iter()
             .take(rules::INVENTORY_SLOTS)
             .flatten()
-            .filter(|stack| stack.cooldown > 0 && stack.mute == 0)
+            .filter(|stack| {
+                stack.cooldown > 0
+                    && stack.mute == 0
+                    && !super::gear::item_muted_for_foreign_owner(holder, stack)
+            })
             .find_map(|stack| item_def(stack.id)?.proximity_cooldown.map(|p| p.radius));
         radius.is_some_and(|radius| {
             let reach = rules::units(radius);
@@ -311,12 +318,31 @@ fn finish_bag_clocks(
     expired.items.len() != before
 }
 
+fn proximity_extra_tick(
+    tick: u32,
+    eligible_slot: bool,
+    holder: Option<bota_proto::SlotId>,
+    stack: &ItemStack,
+    def: Option<&bota_core::ItemDef>,
+) -> u32 {
+    if !eligible_slot || stack.mute != 0 || super::gear::item_muted_for_foreign_owner(holder, stack)
+    {
+        return 0;
+    }
+    def.and_then(|d| d.proximity_cooldown)
+        .map_or(0, |p| extra_cooldown_tick(tick, p.accel_pct))
+}
+
 fn recharge_stack(
     stack: &mut ItemStack,
     def: &bota_core::ItemDef,
     alive: bool,
     cd_rate: i32,
+    holder: Option<bota_proto::SlotId>,
 ) -> Option<(u8, u32)> {
+    if super::gear::item_muted_for_foreign_owner(holder, stack) {
+        return None;
+    }
     if let UseSpec::HolyLocket(spec) = def.effect {
         if alive && spec.recharge_ticks > 0 {
             tick_slot_charge(stack, def.cast_charges, spec.recharge_ticks);
