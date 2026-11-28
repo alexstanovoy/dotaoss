@@ -95,6 +95,17 @@ fn the_meta_layout_only_grows() {
         "append these to crates/bota_replay/registry/meta.txt:\n{}",
         drift.unregistered.join("\n")
     );
+    assert!(
+        drift.stale.is_empty(),
+        "the code no longer writes these registered positions; keep them:\n{}",
+        drift.stale.join("\n")
+    );
+    assert!(
+        drift.unpublished.is_empty(),
+        "publish these registered positions in registry/meta-schema-1.txt and its hash, once \
+         nothing may change them:\n{}",
+        drift.unpublished.join("\n")
+    );
 }
 
 /// How the live layout differs from the released one, and what of it the registry lacks.
@@ -108,24 +119,36 @@ struct LayoutDrift<'a> {
     /// New containers and new variants the registry does not hold yet: the growth the format
     /// allows, to be registered.
     unregistered: Vec<&'a str>,
+    /// Registered positions the live layout lacks: the registry holds what the code writes,
+    /// no more.
+    stale: Vec<&'a str>,
+    /// Registered positions beyond the released layout. Until growth is published there (an
+    /// edit of the frozen file and its hash, made on purpose), a field appended to a container
+    /// only registered would pass for one released with it.
+    unpublished: Vec<&'a str>,
 }
 
 /// Compares the live layout with the `released` one, whatever the `registry` says of released
 /// containers: registering a position does not make a released file hold it.
 fn layout_drift<'a>(
     released: &[&'a str],
-    registry: &[&str],
+    registry: &[&'a str],
     live: &'a [String],
 ) -> LayoutDrift<'a> {
     let live: Vec<&str> = live.iter().map(String::as_str).collect();
     let containers_released: HashSet<String> =
         released.iter().flat_map(|line| containers(line)).collect();
-    let mut drift = LayoutDrift {
-        changed: released
+    let absent = |lines: &[&'a str], from: &[&str]| -> Vec<&'a str> {
+        lines
             .iter()
             .copied()
-            .filter(|line| !live.contains(line))
-            .collect(),
+            .filter(|line| !from.contains(line))
+            .collect()
+    };
+    let mut drift = LayoutDrift {
+        changed: absent(released, &live),
+        stale: absent(registry, &live),
+        unpublished: absent(registry, released),
         ..LayoutDrift::default()
     };
     for line in live.into_iter().filter(|line| !released.contains(line)) {
@@ -412,12 +435,42 @@ fn the_layout_gate_takes_new_variants_and_new_containers_to_register() {
             ..LayoutDrift::default()
         }
     );
-    let registered = [&RELEASED[..], &added].concat();
+    let published = [&RELEASED[..], &added].concat();
     assert_eq!(
-        layout_drift(&RELEASED, &registered, &live),
+        layout_drift(&published, &published, &live),
         LayoutDrift::default(),
-        "registered growth passes"
+        "growth registered and published passes"
     );
+}
+
+const ADDED: [&str; 2] = [
+    "variant Record 4 Later {}",
+    "field Record::Later 0 tick: u32",
+];
+
+/// A registered position the live layout dropped is a change like any other: the registry says
+/// what files hold, so it never keeps a position the code no longer writes.
+#[test]
+fn the_layout_gate_refuses_a_registered_variant_the_live_layout_dropped() {
+    let registered = [&RELEASED[..], &ADDED].concat();
+    let live = lines(&RELEASED);
+    assert_eq!(layout_drift(&RELEASED, &registered, &live).stale, ADDED);
+}
+
+/// A field appended to a registered container is refused whether or not it is registered too:
+/// until the registry is published as the released layout, it is the released layout.
+#[test]
+fn the_layout_gate_refuses_a_field_appended_to_a_registered_container() {
+    let extra = "field Record::Later 1 more: u8";
+    let registered = [&RELEASED[..], &ADDED].concat();
+    let live = lines(&[&registered[..], &[extra]].concat());
+    assert_eq!(
+        layout_drift(&RELEASED, &registered, &live).unregistered,
+        [extra]
+    );
+    let with_extra = [&registered[..], &[extra]].concat();
+    let drift = layout_drift(&RELEASED, &with_extra, &live);
+    assert_eq!(drift.unpublished, [ADDED[0], ADDED[1], extra]);
 }
 
 #[test]
