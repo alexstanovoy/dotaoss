@@ -789,13 +789,18 @@ impl World {
 
     /// Whether the hero has a Scepter effect: the consumed blessing, or the item in an active slot.
     pub(crate) fn has_scepter(&self, hero: Entity) -> bool {
+        let holder = self.owner.get(hero).copied();
         self.upgrades_of(hero).scepter_blessing
             || self.inventory.get(hero).is_some_and(|bag| {
                 bag.slots
                     .iter()
                     .take(rules::INVENTORY_SLOTS)
                     .flatten()
-                    .any(|stack| stack.id == bota_core::SCEPTER_ITEM && stack.mute == 0)
+                    .any(|stack| {
+                        stack.id == bota_core::SCEPTER_ITEM
+                            && stack.mute == 0
+                            && !item_muted_for_foreign_owner(holder, stack)
+                    })
             })
     }
 

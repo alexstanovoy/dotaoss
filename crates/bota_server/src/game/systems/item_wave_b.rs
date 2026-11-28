@@ -416,13 +416,9 @@ impl World {
                 if self.team.get(hero).copied() == Some(fallen_side) || self.wears_illusion(hero) {
                     return None;
                 }
-                let carries = self.inventory.get(hero).is_some_and(|bag| {
-                    bag.slots
-                        .iter()
-                        .take(rules::INVENTORY_SLOTS)
-                        .flatten()
-                        .any(|stack| stack.id == debuff_item && stack.mute == 0)
-                });
+                let carries = self
+                    .active_item_stacks(hero)
+                    .any(|(_, stack)| stack.id == debuff_item);
                 if !carries {
                     return None;
                 }

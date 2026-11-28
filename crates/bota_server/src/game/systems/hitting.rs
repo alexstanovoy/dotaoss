@@ -228,6 +228,7 @@ struct ObjurgationHit<'a> {
     tick: u32,
     cooldowns: &'a mut Vec<(Entity, u32)>,
     inventory: Option<&'a Inventory>,
+    holder: Option<bota_proto::SlotId>,
     /// Whether the target's seat consumed an Aghanim's Blessing.
     seat_scepter: bool,
     modifiers: Option<&'a mut Modifiers>,
@@ -326,7 +327,11 @@ impl World {
                 .iter()
                 .take(rules::INVENTORY_SLOTS)
                 .flatten()
-                .any(|stack| stack.mute == 0 && stack.id == bota_core::SCEPTER_ITEM)
+                .any(|stack| {
+                    stack.mute == 0
+                        && stack.id == bota_core::SCEPTER_ITEM
+                        && !super::gear::item_muted_for_foreign_owner(hit.holder, stack)
+                })
         }) || hit.seat_scepter;
         if !scepter {
             return false;
@@ -1798,6 +1803,7 @@ impl HitCx<'_> {
             abilities,
             od_scepter_cds,
             inventory,
+            owner,
             seats,
             hero_body_role,
             modifiers,
@@ -1819,6 +1825,7 @@ impl HitCx<'_> {
                     tick,
                     cooldowns: od_scepter_cds,
                     inventory: inventory.get(target),
+                    holder: owner.get(target).copied(),
                     seat_scepter: crate::game::body_upgrade_seat(
                         seats,
                         hero_body_role.get(target),

@@ -1046,11 +1046,16 @@ impl World {
             return false;
         }
         let cooldown = self.item_cooldown(target, ItemId::LINKENS_SPHERE);
+        let holder = self.owner.get(target).copied();
         let Some(bag) = self.inventory.get_mut(target) else {
             return false;
         };
         for stack in bag.slots.iter_mut().take(rules::INVENTORY_SLOTS).flatten() {
-            if stack.id == ItemId::LINKENS_SPHERE && stack.mute == 0 && stack.cooldown == 0 {
+            if stack.id == ItemId::LINKENS_SPHERE
+                && stack.mute == 0
+                && stack.cooldown == 0
+                && !super::gear::item_muted_for_foreign_owner(holder, stack)
+            {
                 stack.cooldown = cooldown;
                 stack.touched = true;
                 return true;

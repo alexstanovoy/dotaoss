@@ -863,12 +863,18 @@ impl World {
     }
 
     fn edda_slot(&self, hero: Entity) -> Option<usize> {
+        let holder = self.owner.get(hero).copied();
         self.inventory
             .get(hero)?
             .slots
             .iter()
             .take(rules::INVENTORY_SLOTS)
-            .position(|slot| slot.is_some_and(|item| item.id == ItemId::ELDWURMS_EDDA))
+            .position(|slot| {
+                slot.is_some_and(|item| {
+                    item.id == ItemId::ELDWURMS_EDDA
+                        && !super::gear::item_muted_for_foreign_owner(holder, &item)
+                })
+            })
     }
 
     pub(crate) fn check_consume_edda(&self, hero: Entity, slot: usize) -> Result<(), RejectReason> {

@@ -64,7 +64,7 @@ fn visage_l1_stats_and_grave_chill_steals_speed_for_visage_and_familiars() {
     // Linken's Sphere blocks Grave Chill.
     fx.world.dispel(fx.foe, Dispel::Debuffs, DispelPower::Basic);
     fx.world.abilities.get_mut(fx.hero).unwrap().slots[GRAVE_CHILL as usize].cooldown = 0;
-    give_item(&mut fx.world, fx.foe, SlotId(0), ItemId::LINKENS_SPHERE);
+    give_item(&mut fx.world, fx.foe, SlotId(1), ItemId::LINKENS_SPHERE);
     fx.world.refresh_stats();
     assert!(fx.world.begin_ability(
         fx.hero,

@@ -1474,3 +1474,76 @@ fn borrowed_magic_stick_wand_and_locket_do_not_collect_or_steal_cast_charges() {
         "owned Stick must receive the cast charge when paired with a borrowed Wand"
     );
 }
+
+#[test]
+fn borrowed_linkens_sphere_does_not_block_hostile_spells() {
+    let mut fx = HeroTestFixture::with_foe(HeroId::LION, HeroId::SVEN, 400);
+    fx.set_level_and_skills(fx.hero, 6, [0, 1, 0, 0]);
+    let mut sphere = crate::game::ItemStack::granted(ItemId::LINKENS_SPHERE, SlotId(0), 0, 0);
+    sphere.mute = 0;
+    fx.world.inventory.get_mut(fx.foe).unwrap().slots[0] = Some(sphere);
+    fx.world.refresh_stats();
+    fx.world.refresh_sight();
+
+    assert!(fx.world.begin_ability(
+        fx.hero,
+        bota_proto::AbilitySlot(1),
+        Target::Unit(wire_id(fx.foe)),
+    ));
+    fx.step(5);
+    assert!(
+        fx.has_modifier(fx.foe, |m| matches!(
+            m.kind,
+            bota_core::ModifierKind::Hexed { .. }
+        )),
+        "borrowed Linken's Sphere must not absorb hostile targeted spells"
+    );
+    assert_eq!(
+        fx.world.inventory.get(fx.foe).unwrap().slots[0]
+            .unwrap()
+            .cooldown,
+        0,
+        "borrowed Linken's Sphere must not enter cooldown"
+    );
+}
+
+#[test]
+fn borrowed_scepter_does_not_grant_spell_upgrades_or_objurgation_barrier() {
+    let mut fx = HeroTestFixture::new(HeroId::LUNA, 400);
+    fx.set_level_and_skills(fx.hero, 6, [1, 0, 0, 1]);
+    let mut scepter = crate::game::ItemStack::granted(bota_core::SCEPTER_ITEM, SlotId(1), 0, 0);
+    scepter.mute = 0;
+    fx.world.inventory.get_mut(fx.hero).unwrap().slots[0] = Some(scepter);
+    fx.world.refresh_stats();
+    assert!(
+        !fx.world.has_scepter(fx.hero),
+        "borrowed ordinary Aghanim's Scepter must not satisfy has_scepter"
+    );
+    let ground = fx.pos(fx.foe);
+    assert!(
+        !fx.world
+            .begin_ability(fx.hero, bota_proto::AbilitySlot(3), Target::Pos(ground)),
+        "borrowed Scepter must not unlock Luna Eclipse ground targeting"
+    );
+
+    let mut od = HeroTestFixture::new(HeroId::OBSIDIAN_DESTROYER, 400);
+    od.set_level_and_skills(od.hero, 6, [0, 0, 4, 0]);
+    let mut od_scepter = crate::game::ItemStack::granted(bota_core::SCEPTER_ITEM, SlotId(1), 0, 0);
+    od_scepter.mute = 0;
+    od.world.inventory.get_mut(od.hero).unwrap().slots[0] = Some(od_scepter);
+    od.world.refresh_stats();
+    let max_hp = od.world.stats.get(od.hero).unwrap().max_hp.to_int();
+    od.world.health.get_mut(od.hero).unwrap().hp = Fixed::from_int(max_hp * 25 / 100);
+    od.world.push_hit(
+        Some(od.foe),
+        od.hero,
+        max_hp * 10 / 100,
+        bota_proto::DamageKind::Pure,
+        None,
+    );
+    od.step(2);
+    assert!(
+        !od.has_effect(od.hero, bota_proto::EffectId::OBJURGATION_BARRIER),
+        "borrowed ordinary Aghanim's Scepter must not trigger OD Objurgation barrier"
+    );
+}
