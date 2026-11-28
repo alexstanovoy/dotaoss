@@ -16,8 +16,11 @@ use crate::game::{
 
 /// Tree-felling radius along a forced-movement path (Force Staff, Hurricane Pike, Harpoon).
 const FORCE_TREE_RADIUS: i32 = 100;
-/// Secondary fade delay ticks for Glimmer Cape after breaking invisibility (0.5s).
-const GLIMMER_SECONDARY_FADE_TICKS: u16 = 15;
+/// Glimmer Cape's fade back after its holder attacks or casts: `secondary_fade_delay`.
+fn glimmer_secondary_fade_ticks() -> u16 {
+    let def = item_def(ItemId::GLIMMER_CAPE).expect("Glimmer Cape is catalogued");
+    u16::try_from(def.value_ticks("secondary_fade_delay")).unwrap_or(u16::MAX)
+}
 /// Vision radius granted by a dropped Gem of True Sight on the ground.
 pub(crate) const DROPPED_GEM_VISION_RADIUS: i32 = 300;
 /// Beat interval in ticks for Overwhelming Blink's Strength-scaled DoT (0.5s).
@@ -1300,7 +1303,7 @@ impl World {
                     && *effect == EffectId::GLIMMER_CAPE_FADE
                     && *fade_left == 0
                 {
-                    *fade_left = GLIMMER_SECONDARY_FADE_TICKS;
+                    *fade_left = glimmer_secondary_fade_ticks();
                     changed = true;
                 }
             }
@@ -1366,7 +1369,7 @@ impl World {
                 {
                     if *effect == EffectId::GLIMMER_CAPE_FADE {
                         if *fade_left == 0 {
-                            *fade_left = GLIMMER_SECONDARY_FADE_TICKS;
+                            *fade_left = glimmer_secondary_fade_ticks();
                             changed = true;
                         }
                     } else if *fade_left == 0 && (*backstab_damage > 0 || *break_ticks > 0) {

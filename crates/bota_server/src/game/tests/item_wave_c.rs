@@ -715,6 +715,37 @@ fn item_invis_count(world: &World, unit: Entity) -> usize {
     })
 }
 
+/// A cast under Glimmer Cape reveals its holder for exactly the script's
+/// `secondary_fade_delay`, then hides it again with the barrier intact.
+#[test]
+fn glimmer_cape_fades_back_after_a_cast_by_its_secondary_fade_delay() {
+    let (mut world, hero, _foe) = two_heroes(HeroId::LION, Team::Dire, HeroId::PUDGE, 200);
+    hand_item(&mut world, hero, ItemId::GLIMMER_CAPE, 0);
+    give_mana(&mut world, hero, 500);
+    world.settle();
+    let mut events = Vec::new();
+    assert!(world.use_item(hero, 0, Target::Unit(wire_id(hero)), &mut events));
+    step_ticks(&mut world, 16);
+    assert!(world.stats.get(hero).expect("stats").hides);
+    world.reveal_item_invis(hero);
+    world.settle();
+    assert!(
+        !world.stats.get(hero).expect("stats").hides,
+        "the cast reveals"
+    );
+    let delay = item_def(ItemId::GLIMMER_CAPE)
+        .expect("Glimmer")
+        .value_ticks("secondary_fade_delay");
+    step_ticks(&mut world, delay - 1);
+    assert!(
+        !world.stats.get(hero).expect("stats").hides,
+        "still fading back"
+    );
+    step_ticks(&mut world, 2);
+    assert!(world.stats.get(hero).expect("stats").hides, "hidden again");
+    assert_eq!(item_invis_count(&world, hero), 1, "the Cape stays on");
+}
+
 /// Shadow Blade put on over Glimmer Cape once replaced it as "the same kind", dropping the
 /// Cape's magic barrier.
 #[test]
