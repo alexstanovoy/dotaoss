@@ -662,6 +662,7 @@ fn bounded_limits(limits: Limits) -> bool {
         && limits.module_size <= cap.module_size
         && limits.scripts_size <= cap.scripts_size
         && limits.module_count <= cap.module_count
+        && limits.math_mode == cap.math_mode
 }
 
 #[cfg(test)]

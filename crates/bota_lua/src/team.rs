@@ -358,6 +358,8 @@ impl LuaTeam {
         separate_initialization: bool,
     ) -> Result<Self, BindingError> {
         validate_seats(team, seats)?;
+        // Platform math would make a script's orders depend on the host's libm, so no embedder may select it.
+        let limits = limits.with_math_mode(crate::MathMode::Deterministic);
         let (vm_limits, vm_tick_fuel) = vm_fuel_limits(
             limits,
             separate_initialization.then_some(initialization_fuel),
