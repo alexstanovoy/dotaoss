@@ -22,7 +22,7 @@ pub const EIDOLON_UNIT: UnitDef = UnitDef {
     damage: 15,
     damage_spread: 3,
     attack_range: 380,
-    acquisition: 600,
+    acquisition: 800,
     attack_time: 1500,
     attack_speed: 100,
     attack_point: 400,

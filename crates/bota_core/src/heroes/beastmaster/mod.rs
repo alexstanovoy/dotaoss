@@ -147,7 +147,7 @@ pub const THUNDERHIDE_UNIT: UnitDef = UnitDef {
         .int(),
     damage_spread: 0,
     attack_range: 525,
-    acquisition: 600,
+    acquisition: 525,
     attack_time: 1250,
     attack_speed: 120,
     attack_point: 300,

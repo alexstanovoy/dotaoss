@@ -967,6 +967,30 @@ mod tests {
         }
     }
 
+    /// Build 6997 `npc_units.txt` acquisition ranges of summoned units.
+    #[test]
+    fn summon_acquisition_ranges_match_their_unit_rows() {
+        use crate::heroes::{beastmaster, broodmother, enigma, undying, warlock};
+        let mut units = vec![
+            ("Spiderite", &broodmother::SPIDERITE_UNIT, 500),
+            ("Thunderhide", &beastmaster::THUNDERHIDE_UNIT, 525),
+            ("Eidolon", &enigma::EIDOLON_UNIT, 800),
+            ("Imp", &warlock::WARLOCK_IMP_UNIT, 500),
+            ("Tombstone Zombie", &undying::TOMBSTONE_ZOMBIE_UNIT, 800),
+        ];
+        let ranked = [
+            ("Spiderling", &broodmother::SPIDERLING_UNITS[..]),
+            ("Golem", &warlock::WARLOCK_GOLEM_UNITS),
+            ("Scepter Golem", &warlock::WARLOCK_GOLEM_SCEPTER_UNITS),
+        ];
+        for (name, ranks) in ranked {
+            units.extend(ranks.iter().map(|unit| (name, unit, 500)));
+        }
+        for (name, unit, acquisition) in units {
+            assert_eq!(unit.acquisition, acquisition, "{name}");
+        }
+    }
+
     #[test]
     fn little_friends_reaches_its_own_imported_range() {
         assert_eq!(crate::ability_cast_range(AbilityId::LITTLE_FRIENDS, 1), 750);

@@ -34,7 +34,7 @@ pub static TOMBSTONE_ZOMBIE_UNIT: UnitDef = UnitDef {
     damage: 34,
     damage_spread: 0,
     attack_range: 115,
-    acquisition: 600,
+    acquisition: 800,
     attack_time: 1600,
     attack_speed: 100,
     attack_point: 300,
