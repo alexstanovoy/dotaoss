@@ -1826,3 +1826,70 @@ mod neutral_artifact_runtime {
         );
     }
 }
+
+/// Blood Magic pays a spell's mana cost in health, so Spellslinger recovers none of it; the
+/// nominal cost once reached Spellslinger and refunded mana that was never spent.
+#[test]
+fn spellslinger_recovers_nothing_of_a_cost_blood_magic_paid_in_health() {
+    use bota_proto::AbilityId;
+    let mut fx = super::hero_harness::HeroTestFixture::new(HeroId::DARK_SEER, 400);
+    let hero = fx.hero;
+    let skills: Vec<u8> = fx
+        .world
+        .abilities
+        .get(hero)
+        .expect("book")
+        .slots
+        .iter()
+        .map(|slot| u8::from(slot.id == AbilityId::SURGE).max(slot.level))
+        .collect();
+    fx.set_level_and_skills(hero, 6, &skills);
+    fx.world
+        .abilities
+        .get_mut(hero)
+        .expect("book")
+        .slots
+        .push(crate::game::AbilityState {
+            id: AbilityId::BLOOD_MAGIC,
+            level: 1,
+            cooldown: 0,
+            auto_cast: false,
+        });
+    let slot = fx.world.owner.get(hero).copied().unwrap_or(SlotId(0));
+    let grant = |id: ItemId| {
+        let mut stack = crate::game::ItemStack::granted(id, slot, 0, 0);
+        stack.level = 1;
+        stack
+    };
+    fx.world.inventory.get_mut(hero).expect("bag").neutral = Some(crate::game::NeutralSlot {
+        artifact: grant(id("item_spellslinger")),
+        enchantment: grant(id("item_enhancement_vital")),
+        tier: 1,
+    });
+    fx.world.refresh_stats();
+    fx.world.settle();
+    let surge = fx
+        .world
+        .abilities
+        .get(hero)
+        .expect("book")
+        .slots
+        .iter()
+        .position(|slot| slot.id == AbilityId::SURGE)
+        .expect("Surge") as u8;
+    assert!(
+        fx.world.ability_mana_cost(hero, AbilityId::SURGE, 1) > 0,
+        "Surge costs mana"
+    );
+    let hp_before = fx.world.health.get(hero).expect("hp").hp;
+    fx.cast(0, surge, Target::Unit(wire_id(hero)));
+    fx.step(20);
+    assert!(
+        fx.world.health.get(hero).expect("hp").hp < hp_before,
+        "Blood Magic paid Surge in health"
+    );
+    assert!(
+        fx.world.neutral_items_rt.spellslingers.is_empty(),
+        "no mana was used, so none is recovered"
+    );
+}
