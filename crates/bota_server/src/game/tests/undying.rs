@@ -547,6 +547,20 @@ fn each_decay_steal_expires_on_its_own_clock() {
     f.step(1);
     assert_eq!(strength(&f, f.hero), undying_before + Fixed::from_int(8));
     assert_eq!(strength(&f, f.foe), foe_before - Fixed::from_int(8));
+    let check_counter = |f: &HeroTestFixture, unit, id, stacks| {
+        let view = f.world.view_full();
+        let shown = view.unit(crate::game::wire_id(unit)).expect("unit in view");
+        let counters: Vec<_> = shown.effects.iter().filter(|held| held.id == id).collect();
+        assert_eq!(counters.len(), 1, "one visible Decay counter");
+        assert_eq!(
+            counters[0].stacks,
+            Some(stacks),
+            "Strength shown on counter"
+        );
+        assert!(counters[0].ticks_left.unwrap() > 30 * 30 || stacks == 4);
+    };
+    check_counter(&f, f.hero, Ef::DECAY_BUFF, 8);
+    check_counter(&f, f.foe, Ef::DECAY_DEBUFF, 8);
 
     f.step(16 * 30);
     assert_eq!(
@@ -555,6 +569,8 @@ fn each_decay_steal_expires_on_its_own_clock() {
         "the first Decay's Strength is gone at its 35 s"
     );
     assert_eq!(strength(&f, f.foe), foe_before - Fixed::from_int(4));
+    check_counter(&f, f.hero, Ef::DECAY_BUFF, 4);
+    check_counter(&f, f.foe, Ef::DECAY_DEBUFF, 4);
 
     f.step(20 * 30);
     assert_eq!(strength(&f, f.hero), undying_before);

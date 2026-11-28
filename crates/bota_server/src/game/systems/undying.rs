@@ -100,6 +100,18 @@ impl World {
         self.put_stat_modifier(unit, steal);
     }
 
+    /// Each independent steal contributes its Strength to one visible Decay counter.
+    pub(crate) fn decay_counter_strength(kind: Mk) -> Option<u32> {
+        match kind {
+            Mk::StatMod {
+                effect: Ef::DECAY_BUFF | Ef::DECAY_DEBUFF,
+                delta,
+                ..
+            } => Some(u32::from(delta.str_delta.unsigned_abs())),
+            _ => None,
+        }
+    }
+
     /// W — Soul Rip: draws non-lethal Magical HP Removal from up to `max_units` units around
     /// the target to heal an allied unit (or restore pip health on Tombstone) or damage an enemy unit.
     pub(crate) fn cast_soul_rip(&mut self, u: Entity, lvl: usize, target: Target) -> bool {

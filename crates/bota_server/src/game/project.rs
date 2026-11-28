@@ -2637,21 +2637,35 @@ impl World {
             .find(|l| l.unit == Some(entity))
             .and_then(|l| l.journey)
             .map(|j| j.modifier(entity));
-        effects.extend(
-            self.modifiers
-                .get(entity)
-                .into_iter()
-                .flat_map(|on_it| on_it.active())
-                .chain(journey.iter())
-                .filter(|held| !held.kind.seal_slow_suppressed(spell_immune))
-                .filter_map(|held| {
-                    let id = held.kind.effect_id();
-                    (effect_def(id).is_none_or(|def| !def.hidden)
-                        && (!bota_core::control::is_taunt_effect(id)
-                            || self.taunt_source(held, debuff_immune).is_some()))
-                    .then(|| self.project_effect(viewer, held, id))
-                }),
-        );
+        let visible = self
+            .modifiers
+            .get(entity)
+            .into_iter()
+            .flat_map(|on_it| on_it.active())
+            .chain(journey.iter())
+            .filter(|held| !held.kind.seal_slow_suppressed(spell_immune));
+        for held in visible {
+            let id = held.kind.effect_id();
+            if effect_def(id).is_some_and(|def| def.hidden)
+                || (bota_core::control::is_taunt_effect(id)
+                    && self.taunt_source(held, debuff_immune).is_none())
+            {
+                continue;
+            }
+            let mut effect = self.project_effect(viewer, held, id);
+            if let Some(strength) = Self::decay_counter_strength(held.kind) {
+                effect.stacks = Some(strength);
+                if let Some(counter) = effects.iter_mut().find(|counter| counter.id == id) {
+                    let stacks = counter.stacks.unwrap_or(0) + strength;
+                    if effect.ticks_left >= counter.ticks_left {
+                        *counter = effect;
+                    }
+                    counter.stacks = Some(stacks);
+                    continue;
+                }
+            }
+            effects.push(effect);
+        }
         let absorb = bota_proto::EffectId::REFRACTION_ABSORB;
         if let Some(first) = effects.iter().position(|effect| effect.id == absorb) {
             let mut count = 0;
