@@ -25,7 +25,11 @@ const fn dummy(kind: UnitKind) -> UnitDef {
     }
 }
 
-const HERO_DUMMY: UnitDef = dummy(UnitKind::Hero);
+/// A hero's body that attacks from range, so that no block of its own takes anything off.
+const HERO_DUMMY: UnitDef = UnitDef {
+    projectile_speed: Some(900),
+    ..dummy(UnitKind::Hero)
+};
 const CREEP_DUMMY: UnitDef = dummy(UnitKind::CreepMelee);
 const SIEGE_DUMMY: UnitDef = dummy(UnitKind::CreepSiege);
 const TOWER_DUMMY: UnitDef = dummy(UnitKind::Tower);

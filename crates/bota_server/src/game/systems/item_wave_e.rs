@@ -43,6 +43,13 @@ pub(crate) fn rapier_muted_for(holder: Option<SlotId>, stack: &ItemStack) -> boo
         && holder.is_some_and(|slot| slot != stack.owner)
 }
 
+fn is_domination_helm(item: ItemId) -> bool {
+    matches!(
+        item,
+        ItemId::HELM_OF_THE_DOMINATOR | ItemId::HELM_OF_THE_OVERLORD
+    )
+}
+
 impl World {
     pub(crate) fn begin_manta(&mut self, hero: Entity) -> bool {
         if !self.alive(hero) || self.hero.get(hero).is_none() {
@@ -347,6 +354,7 @@ impl World {
             for stack in bag.every_stack_mut() {
                 if stack.id == ItemId::AEON_DISK {
                     stack.cooldown = stack.cooldown.max(cd_ticks);
+                    stack.touched = true;
                 }
             }
         }
@@ -376,7 +384,12 @@ impl World {
             bounty.bonus = 0;
             std::mem::take(&mut bounty.xp)
         });
+        let neutral = self.team.get(victim) == Some(&Team::Neutral);
+        let camp = self.camp_home.get(victim).and_then(|home| home.camp);
         self.kill_by_hp_removal(user, victim);
+        if neutral {
+            self.award_transmute_madstone(user, camp);
+        }
         if let Some(seat) = self.combat_seat_of(user) {
             let gold =
                 item_def(ItemId::HAND_OF_MIDAS).map_or(160, |def| def.value_int("bonus_gold"));
@@ -393,65 +406,48 @@ impl World {
         self.def.get(entity).is_some_and(|d| d.0.ancient)
     }
 
-    pub(crate) fn cast_dominate(
+    pub(crate) fn helm_target(&self, user: Entity, target: Target, reach: i32) -> Option<Entity> {
+        self.item_unit_target(target)
+            .filter(|&on| self.can_see_of(user, on) && self.item_in_reach(user, on, reach))
+    }
+
+    fn helm_control(&self, unit: Entity) -> Option<(Entity, ItemId)> {
+        self.modifiers.get(unit)?.active().find_map(|held| {
+            let Some(Inflictor::Item(item)) = held.inflictor else {
+                return None;
+            };
+            let source = held.source?;
+            (matches!(held.kind, ModifierKind::Dominated { .. }) && is_domination_helm(item))
+                .then_some((source, item))
+        })
+    }
+
+    pub(crate) fn remove_helm_creeps(
         &mut self,
-        user: Entity,
-        item: ItemId,
-        overlord: bool,
-        target: Target,
-        reach: i32,
-    ) -> bool {
-        let (Some(side), Some(slot)) = (
-            self.team.get(user).copied(),
-            self.seat_of(user).map(|s| self.seats[s].slot),
-        ) else {
-            return false;
-        };
-        let eligible =
-            |kind, on| kind != UnitKind::CreepSiege && (overlord || !self.is_ancient_neutral(on));
-        let Some(on) = self.item_enemy_creep(user, target, reach, eligible) else {
-            return false;
-        };
-        // Replace any previously dominated creep owned by `user` (`count_limit = 1`).
-        let previous: Vec<Entity> = self
+        owner: SlotId,
+        keep: Option<Entity>,
+        sold: Option<ItemId>,
+    ) {
+        let doomed: Vec<_> = self
             .entities
             .iter()
-            .filter(|&e| {
-                e != on
-                    && self.modifiers.get(e).is_some_and(|m| {
-                        m.active().any(|h| {
-                            matches!(h.kind, ModifierKind::Dominated { .. })
-                                && h.source == Some(user)
-                        })
-                    })
+            .filter(|&entity| {
+                Some(entity) != keep
+                    && self.owner.get(entity) == Some(&owner)
+                    && self
+                        .helm_control(entity)
+                        .is_some_and(|(_, item)| sold.is_none_or(|sold| sold == item))
             })
             .collect();
-        for old in previous {
-            self.kill_by_hp_removal(user, old);
+        for unit in doomed {
+            self.kill_by_hp_removal_from(None, unit);
         }
-        // Switch team & owner; remove AI/camp ties so the hero controls it.
-        self.set_team(on, side);
-        self.owner.insert(on, slot);
-        self.camp_home.remove(on);
-        self.neutral_ai.remove(on);
-        self.lane_ai.remove(on);
-        self.target.remove(on);
-        self.set_order(on, UnitOrder::Stand);
-        self.call_off_aims(on, |t| t == side);
-        self.put_item_modifier(user, item, on, ModifierKind::Dominated { overlord }, None);
-        let min_bounty = item_def(item).map_or(if overlord { 250 } else { 100 }, |d| {
-            d.value_int("bounty_gold")
-        });
-        if let Some(bounty) = self.bounty.get_mut(on) {
-            let gold = bounty.gold.max.max(min_bounty);
-            bounty.gold = GoldRange::exactly(gold);
+    }
+
+    pub(super) fn on_helm_sold(&mut self, owner: SlotId, item: ItemId) {
+        if is_domination_helm(item) {
+            self.remove_helm_creeps(owner, None, Some(item));
         }
-        self.on_creep_dominated_chen(user, on);
-        self.ensure_stats(on);
-        if let (Some(pool), Some(stats)) = (self.health.get_mut(on), self.stats.get(on)) {
-            pool.hp = stats.max_hp;
-        }
-        true
     }
 
     /// Whether a unit is held by a dominating modifier (Helm of the Dominator, Enchant).
@@ -482,9 +478,18 @@ impl World {
         (kind_def(kind).creep
             && !matches!(kind, UnitKind::Roshan | UnitKind::Tormentor)
             && !self.is_crystal_clone_entity(on)
+            && !self.item_excluded_creep_hero(on)
+            && !self
+                .stats
+                .get(on)
+                .is_some_and(|stats| stats.invulnerable || stats.out_of_world)
             && eligible(kind, on)
             && self.item_in_reach(user, on, reach))
         .then_some(on)
+    }
+
+    fn item_excluded_creep_hero(&self, unit: Entity) -> bool {
+        self.is_creep_hero(unit)
     }
 
     pub(crate) fn travel_boots_tier(&self, user: Entity) -> u8 {
@@ -604,7 +609,8 @@ impl World {
                 let kind = kind_def(*self.kind.get(on)?);
                 let stats = self.stats.get(on)?;
                 (!stats.invulnerable
-                    && (kind.structure || (kind.struck_by_area_spells && !stats.spell_immune)))
+                    && !stats.out_of_world
+                    && (kind.structure || kind.struck_by_area_spells))
                     .then_some((on, kind.structure))
             })
             .collect();
@@ -660,13 +666,6 @@ impl World {
         if elapsed == 0 || !elapsed.is_multiple_of(rules::TICKS_PER_SECOND) {
             return;
         }
-        let is_building = self
-            .kind
-            .get(entity)
-            .is_some_and(|&k| kind_def(k).structure);
-        if !is_building && self.stats.get(entity).is_some_and(|s| s.spell_immune) {
-            return;
-        }
         let dmg = dps * i32::from(building_pct) / 100;
         if dmg > 0 {
             let item = match modifier.inflictor {
@@ -711,7 +710,7 @@ impl World {
     }
 
     pub(crate) fn toggle_rapier(&mut self, user: Entity, slot: usize) -> bool {
-        let holder = self.seat_of(user).map(|s| self.seats[s].slot);
+        let holder = self.owner.get(user).copied();
         let Some(stack) = self
             .inventory
             .get_mut(user)
@@ -856,7 +855,7 @@ impl World {
             || self
                 .stats
                 .get(victim)
-                .is_some_and(|s| s.spell_immune || s.invulnerable)
+                .is_some_and(|s| s.out_of_world || s.invulnerable)
             || self.illusion.get(source).is_some()
         {
             return;
@@ -932,7 +931,7 @@ impl World {
                     return None;
                 }
                 let stats = self.stats.get(e)?;
-                if stats.invulnerable || stats.spell_immune {
+                if stats.invulnerable || stats.out_of_world {
                     return None;
                 }
                 let pos = self.pos(e)?;

@@ -65,6 +65,7 @@ pub struct Item {
     /// The keys of the values `apply_effectiveness` marks, in their order: those the Item
     /// Potency of the attack that carries them scales.
     pub potency: Vec<String>,
+    pub curio: Vec<(String, i8)>,
     /// `AbilitySharedCooldown`: the name of the cooldown it shares with every item that names
     /// the same one; none where it names none.
     pub shared_cooldown: Option<String>,
@@ -267,6 +268,34 @@ fn marked(block: &Kv, flag: &str) -> Result<Vec<String>, String> {
     Ok(keys)
 }
 
+/// Curio uses a signed mark. Some item scripts spell the positive mark as "true".
+fn curio_marks(block: &Kv) -> Result<Vec<(String, i8)>, String> {
+    let Some(values) = block.get("AbilityValues").and_then(Kv::block) else {
+        return Ok(Vec::new());
+    };
+    let mut marks = Vec::new();
+    for (name, value) in values {
+        let direction = match value.get(CURIO_FLAG) {
+            None => 0,
+            Some(Kv::Text(mark)) => match mark.trim() {
+                "0" | "false" => 0,
+                "1" | "true" => 1,
+                "-1" => -1,
+                _ => {
+                    return Err(format!(
+                        "{name}: {CURIO_FLAG} must be -1, 0, 1, or a boolean"
+                    ));
+                }
+            },
+            Some(Kv::Block(_)) => return Err(format!("{name}: {CURIO_FLAG} must be a value")),
+        };
+        if direction != 0 {
+            marks.push((name.clone(), direction));
+        }
+    }
+    Ok(marks)
+}
+
 /// Reads the block of the item `key`.
 pub fn read(key: &str, block: &Kv) -> Result<Item, String> {
     let key = crate::name::checked(key)?;
@@ -439,6 +468,7 @@ fn fields(key: &str, script: Script) -> Result<Item, String> {
         values: values(script.0)?,
         aoe: marked(script.0, AOE_FLAG)?,
         potency: marked(script.0, POTENCY_FLAG)?,
+        curio: curio_marks(script.0)?,
         shared_cooldown: script.text("AbilitySharedCooldown")?.map(str::to_owned),
         target_team,
         target_types,
@@ -674,22 +704,26 @@ mod tests {
 
     /// 7.42's item scripts mark the values an attack's Item Potency scales
     /// (`apply_effectiveness`) and an item used from the backpack
-    /// (`ItemCanBeUsedWithoutInventory`): both are read; a neutral enchantment's mark
-    /// (`apply_curio_bonus`) is known and left out.
+    /// (`ItemCanBeUsedWithoutInventory`) alongside the neutral artifact's Curio marks.
     #[test]
     fn potency_marks_and_use_from_the_backpack_are_read() {
         let source = Source::new(
             "fixture".into(),
             r#""DOTAAbilities" { "item_x" { "ItemCanBeUsedWithoutInventory" "1" "AbilityValues" {
                 "chance" { "value" "25" "apply_effectiveness" "1" }
-                "damage" { "value" "60" "apply_curio_bonus" "1" }
+                "damage" { "value" "60" "apply_curio_bonus" "true" }
+                "penalty" { "value" "120" "apply_curio_bonus" "-1" }
                 "range" { "value" "300" "apply_effectiveness" "0" } } } }"#,
         )
         .expect("KV");
         let item = read("item_x", source.items().get("item_x").expect("item")).expect("an item");
         assert_eq!(item.potency, vec!["chance".to_owned()]);
         assert!(item.used_from_backpack);
-        assert_eq!(item.values.len(), 3);
+        assert_eq!(
+            item.curio,
+            vec![("damage".to_owned(), 1), ("penalty".to_owned(), -1)]
+        );
+        assert_eq!(item.values.len(), 4);
     }
 
     /// A requirement list may end in one semicolon (7.41f's Octarine Core recipe:

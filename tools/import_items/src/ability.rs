@@ -9,6 +9,9 @@ use crate::dec::{self, Milli};
 use crate::name;
 use crate::value_policy;
 
+const CHARGE_CAPACITY: &str = "AbilityCharges";
+const CHARGE_RESTORE_TIME: &str = "AbilityChargeRestoreTime";
+
 /// What bota keeps of one ability.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ability {
@@ -189,8 +192,8 @@ pub const POLICY: Policy = Policy {
         ("AbilityCastPoint", Fate::Read),
         ("AbilityCastRange", Fate::Read),
         ("AbilityChannelTime", Fate::Read),
-        ("AbilityChargeRestoreTime", Fate::Read),
-        ("AbilityCharges", Fate::Read),
+        (CHARGE_RESTORE_TIME, Fate::Read),
+        (CHARGE_CAPACITY, Fate::Read),
         ("AbilityCooldown", Fate::Read),
         ("AbilityDamage", Fate::Read),
         ("AbilityDuration", Fate::Read),
@@ -346,6 +349,7 @@ fn read_block(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Abilit
     for (name, _) in items {
         coverage::admit(&POLICY, key, name)?;
     }
+    validate_draft_extras(block)?;
     let kind = kind_of(block)?;
     let values = values_with_extras(block, dropped_facets)?;
     let levels = |name: &str| levels_of(block, &values, name);
@@ -399,6 +403,19 @@ fn read_block(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Abilit
     })
 }
 
+fn validate_draft_extras(block: &Kv) -> Result<(), String> {
+    let Some(extras) = block.get("AbilityDraftExtraAbilities") else {
+        return Ok(());
+    };
+    for (key, grant) in extras.block().ok_or("AbilityDraftExtraAbilities is not a block")? {
+        name::checked(key)?;
+        if !matches!(grant.as_str(), Some("" | "hidden" | "scepter" | "shard")) {
+            return Err(format!("unknown Ability Draft grant for {key}: {:?}", grant.as_str()));
+        }
+    }
+    Ok(())
+}
+
 /// The values of the ability `key` its row keeps: not a level list written among them without
 /// a bonus (its field holds it). One [`value_policy`] leaves out stays, untyped.
 fn kept_values(key: &str, values: Vec<Value>) -> Result<Vec<Value>, String> {
@@ -437,8 +454,8 @@ fn values_with_extras(block: &Kv, dropped_facets: &[String]) -> Result<Vec<Value
     for extra in [
         "AbilityDamage",
         "AbilityDuration",
-        "AbilityCharges",
-        "AbilityChargeRestoreTime",
+        CHARGE_CAPACITY,
+        CHARGE_RESTORE_TIME,
     ] {
         if let Some(raw) = text_of(block, extra)? {
             if values.iter().any(|v| v.name == extra) {
@@ -864,6 +881,29 @@ mod tests {
     fn ability(body: &str) -> Result<Ability, String> {
         let root = parse_kv(&format!("\"x\" {{ {body} }}")).expect("parses");
         read("x", root.get("x").expect("the block"), &["gone".to_owned()])
+    }
+
+    #[test]
+    fn build_6997_pools_and_upgrade_grants_parse() {
+        for row in [
+            r#""AbilityValues" {
+                "AbilityCharges" { "special_bonus_unique_dark_seer_14" "+2" }
+            }"#,
+            r#""AbilityDraftExtraAbilities" {
+                "abyssal_underlord_dark_portal" "scepter"
+            }"#,
+            r#""AbilityDraftExtraAbilities" {
+                "phantom_assassin_blur" ""
+                "phantom_assassin_fan_of_knives" "scepter"
+            }"#,
+            r#""AbilityDraftExtraAbilities" {
+                "snapfire_gobble_up" "scepter"
+                "snapfire_spit_creep" "scepter"
+            }"#,
+        ] {
+            assert!(ability(row).is_ok(), "{row}");
+        }
+        assert!(ability(r#""AbilityDraftExtraAbilities" { "snapfire_gobble_up" "talent" }"#).is_err());
     }
 
     /// Every way a script writes a talent's or an upgrade's bonus reads as what it does.

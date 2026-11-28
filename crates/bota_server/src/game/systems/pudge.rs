@@ -106,6 +106,14 @@ impl World {
         let Some(kind) = self.kind.get(on).copied() else {
             return false;
         };
+        if self.in_duel(on)
+            || self.is_out_of_world(on)
+            || self.is_swallowed(on)
+            || self.is_infesting(on)
+            || self.is_cart_passenger(on)
+        {
+            return false;
+        }
         bota_core::shard_ally_dismember(
             ability,
             self.has_shard(caster),
@@ -180,7 +188,7 @@ impl World {
             self.queue.remove(on);
             self.waiting.remove(on);
             self.handling.remove(on);
-            self.push.remove(on);
+            self.handoff_forced_motion_to_owner(on);
             self.rot_goes_out(on);
             for hook_entity in self.entities.iter().collect::<Vec<_>>() {
                 if let Some(hook) = self.hook.get_mut(hook_entity)

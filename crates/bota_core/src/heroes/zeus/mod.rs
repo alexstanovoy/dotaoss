@@ -26,6 +26,7 @@ pub const ZEUS: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_ZUUS, 550);
 /// Scepter Nimbus storm cloud unit (`8` ranged hero hits / `4` melee hero hits / `16` creep hits).
 pub const NIMBUS_UNIT: UnitDef = UnitDef {
     kind: UnitKind::Ward,
+    blocks_camp: false,
     max_hp: 8 * QUARTERS_A_PIP,
     hit_count: Some(HitCount::hits(4, 8, 16)),
     hides: false,

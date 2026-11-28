@@ -68,20 +68,10 @@ impl World {
         self.apply_ability_mod(to, k, Some(src.0), src.1, dur);
     }
 
-    fn set_slot_cd(&mut self, unit: Entity, id: A, cd: u32) {
-        if let Some(book) = self.abilities.get_mut(unit)
-            && let Some(slot) = book.slots.iter_mut().find(|s| s.id == id)
-        {
-            slot.cooldown = cd;
-        }
-    }
-
     fn sniper_kb(&mut self, src: (Entity, A), u: Entity, orig: Vec2, dist: i32, arc: bool) {
-        let immune = self.stats.get(u).is_some_and(|st| st.forced_move_immune);
-        if dist <= 0 || immune || self.held_by_hook(u) || (!arc && self.push.contains(u)) {
+        if dist <= 0 {
             return;
         }
-        self.interrupt_marci_motion(u);
         let Some(pos) = self.pos(u) else { return };
         let dir = if pos == orig {
             let b = self
@@ -100,16 +90,10 @@ impl World {
             r::CONCUSSIVE_GRENADE_KNOCKBACK_TICKS,
             r::CONCUSSIVE_GRENADE_KNOCKBACK_HEIGHT,
         ));
-        self.push.insert(
+        let _ = self.start_forced_motion(
             u,
             sniper_push(src.0, src.1, team, pos, aim, dist, self.tick, arc_spec),
         );
-        self.forget_walk(u);
-    }
-
-    fn shrapnel_restore(&self, c: Entity) -> u32 {
-        let base = self.tv(c, r::SHRAPNEL_RESTORE_VALUE, 0).secs().ticks();
-        self.cooldown_after_rate(c, base).max(1)
     }
 
     /// Q — Shrapnel: spends one charge and schedules a 1.2s-delayed 10s vision/slow/DoT zone.
@@ -120,13 +104,7 @@ impl World {
         target: Target,
     ) -> Option<CooldownAdjust> {
         let (_, center, team) = self.validate_point_cast(c, A::SHRAPNEL, target, None)?;
-        let restore = self.shrapnel_restore(c);
-        let cd = if self.wtf {
-            0
-        } else {
-            self.sniper
-                .spend_shrapnel_charge(c, r::SHRAPNEL_CHARGES, restore)?
-        };
+        let adjust = self.consume_ability_charge(c, A::SHRAPNEL)?;
         let at = self.tick.saturating_add(r::SHRAPNEL_DELAY_TICKS);
         let zone = ShrapnelZone::new(
             c,
@@ -143,10 +121,7 @@ impl World {
             r::SHRAPNEL_DURATION_TICKS,
         );
         self.register_owned_record(zone);
-        if cd > 0 {
-            self.set_slot_cd(c, A::SHRAPNEL, cd);
-        }
-        Some(CooldownAdjust::None)
+        Some(adjust)
     }
 
     /// W — Headshot: 40% PRD (100% during Take Aim) bonus Physical damage, slow, and knockback.
@@ -478,15 +453,6 @@ impl World {
         self.sniper
             .shrapnel_last_hit
             .retain(|&(_, t)| now.saturating_sub(t) < r::TICKS_PER_SECOND);
-        self.sniper
-            .shrapnel_charges
-            .retain(|c| self.entities.contains(c.owner));
-        for idx in 0..self.sniper.shrapnel_charges.len() {
-            let o = self.sniper.shrapnel_charges[idx].owner;
-            let max_r = self.shrapnel_restore(o);
-            let cd = self.sniper.shrapnel_charges[idx].tick(r::SHRAPNEL_CHARGES, max_r);
-            self.set_slot_cd(o, A::SHRAPNEL, cd);
-        }
         self.advance_owned_records(Self::advance_shrapnel);
     }
 

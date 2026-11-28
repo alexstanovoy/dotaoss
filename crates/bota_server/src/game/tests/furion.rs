@@ -555,3 +555,35 @@ fn curse_of_the_oldgrowth_refreshes_each_attackers_stack_without_reveal() {
         ]
     );
 }
+
+#[test]
+fn sprout_magical_damage_pays_debuff_immunity_magic_resistance() {
+    let sample = |immune: bool| {
+        let mut f = HeroTestFixture::new(HeroId::FURION, 400);
+        set_furion_skills(&mut f, 7, 1, 0, 0, 0);
+        if immune {
+            f.world.put_modifier(
+                f.foe,
+                crate::game::Modifier::new(Mk::SpellImmunity, Some(f.foe), None, Some(120)),
+            );
+            f.world.refresh_stats();
+        }
+        let hp_before = f.hp(f.foe);
+        assert!(
+            f.world
+                .begin_ability(f.hero, AbilitySlot(0), Target::Unit(wire_id(f.foe)))
+        );
+        f.step(2);
+        (hp_before - f.hp(f.foe)).to_int()
+    };
+    let normal = sample(false);
+    let under_avatar = sample(true);
+    assert!(
+        normal >= 45,
+        "normal Sprout damage should land, got {normal}"
+    );
+    assert!(
+        under_avatar > 0 && under_avatar <= normal / 2,
+        "Sprout Magical damage under Avatar must apply 60% Debuff Immunity MR (normal={normal}, avatar={under_avatar})"
+    );
+}

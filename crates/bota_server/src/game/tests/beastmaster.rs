@@ -749,3 +749,53 @@ fn beastmaster_shard_wild_axes_attack_duration_accounts_for_status_resistance() 
         .expect("Shard Wild Axes debuff");
     assert_eq!(mark.ticks_left, Some(225));
 }
+
+#[test]
+fn thunderhide_is_a_creep_hero_refused_by_holy_persuasion_and_hand_of_midas() {
+    assert!(bota_core::heroes::beastmaster::THUNDERHIDE_UNIT.is_creep_hero());
+    let mut fx = bm_fixture(450);
+    fx.set_level_and_skills(fx.hero, 18, [4, 4, 4, 3, 0, 1]);
+    give_item(&mut fx.world, fx.hero, SlotId(0), bota_core::SCEPTER_ITEM);
+    fx.world.refresh_stats();
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, AbilitySlot(SUMMON_THUNDERHIDE), Target::None)
+    );
+    let hide = thunderhide(&fx);
+    assert!(fx.world.is_creep_hero(hide));
+
+    let chen = fx.spawn_seated(2, Team::Dire, HeroId::CHEN, (250, 0));
+    fx.set_level_and_skills(chen, 18, [4, 4, 4, 3, 1]);
+    grant_shard(&mut fx.world, chen);
+    let bag = fx.world.inventory.get_mut(chen).expect("chen bag");
+    bag.slots[0] = Some(crate::game::ItemStack::granted(
+        ItemId::HAND_OF_MIDAS,
+        SlotId(2),
+        0,
+        1,
+    ));
+    bag.slots[1] = Some(crate::game::ItemStack::granted(
+        ItemId::HELM_OF_THE_OVERLORD,
+        SlotId(2),
+        0,
+        1,
+    ));
+    fx.world.settle();
+
+    let aim = Target::Unit(wire_id(hide));
+    let persuasion = fx
+        .world
+        .abilities
+        .get(chen)
+        .unwrap()
+        .slots
+        .iter()
+        .position(|slot| slot.id == AbilityId::HOLY_PERSUASION)
+        .unwrap() as u8;
+    assert!(!fx.world.begin_ability(chen, AbilitySlot(persuasion), aim));
+    assert!(!fx.world.begin_item(chen, 0, aim));
+    assert!(!fx.world.begin_item(chen, 1, aim));
+    assert!(fx.world.alive(hide));
+    assert_eq!(fx.world.team.get(hide), Some(&Team::Radiant));
+    assert_eq!(fx.world.owner_seat_of(hide), Some(SlotId(0)));
+}

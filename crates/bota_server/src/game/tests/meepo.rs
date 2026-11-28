@@ -574,6 +574,14 @@ fn meepo_clone_has_shard_fling_and_double_inherits_scepter_and_moon_shard() {
         "a clone picks up with the main's consumed Shard"
     );
     assert!(f.has_effect(carried, EffectId::FLING_CARRIED));
+    let view = f.world.view(Team::Radiant);
+    let clone = view.unit(wire_id(thrower)).unwrap();
+    assert!(
+        clone
+            .abilities
+            .iter()
+            .any(|spell| spell.id == AbilityId::FLING_RELEASE)
+    );
 }
 
 #[test]
@@ -844,4 +852,123 @@ fn poof_rejects_an_enemy_hero_illusion_owned_by_meepo() {
             .contains(&copy)
     );
     assert!(!f.world.cast_poof(main, 0, Target::Unit(wire_id(copy))));
+}
+
+#[test]
+fn drafted_poof_can_land_at_an_allied_creep_exactly_two_thousand_units_away() {
+    let mut f = meepo(5000, 6, [0, 1, 0], 0);
+    f.world.drafted_kits.enabled = true;
+    let from = f.pos(f.hero);
+    let at = from + Vec2::from_ints(2000, 0);
+    let near = spawn_creep(&mut f.world, Team::Radiant, at);
+    let far = spawn_creep(&mut f.world, Team::Radiant, at + Vec2::from_ints(1, 0));
+    let enemy = spawn_creep(&mut f.world, Team::Dire, from + Vec2::from_ints(1000, 0));
+    let slot = AbilitySlot(POOF);
+    let far_position = at + Vec2::from_ints(1, 0);
+    assert!(
+        !f.world
+            .begin_ability(f.hero, slot, Target::Pos(far_position))
+    );
+    f.world.make_rune_illusions(f.hero);
+    let main = f.hero;
+    let illusion = f
+        .world
+        .illusion
+        .iter()
+        .find(|(_, copy)| copy.of == main)
+        .unwrap()
+        .0;
+    f.world.transform.get_mut(illusion).unwrap().pos = far_position;
+    assert!(
+        !f.world
+            .begin_ability(main, slot, Target::Unit(wire_id(illusion)))
+    );
+
+    assert!(
+        !f.world
+            .begin_ability(f.hero, slot, Target::Unit(wire_id(far)))
+    );
+    assert!(
+        !f.world
+            .begin_ability(f.hero, slot, Target::Unit(wire_id(enemy)))
+    );
+    assert!(
+        f.world
+            .begin_ability(f.hero, slot, Target::Unit(wire_id(near)))
+    );
+    assert!(f.pos(f.hero).within(at, Fixed::from_int(100)));
+}
+
+#[test]
+fn fling_partner_share_resolves_through_saves_without_feeding_fatal_bonds() {
+    use bota_core::{BarrierKind, Dispel, ModifierKind};
+    use bota_proto::{ItemId, SlotId};
+    for save in [
+        EffectId::APHOTIC_SHIELD,
+        EffectId::BORROWED_TIME,
+        EffectId::AEON_DISK_BUFF,
+        EffectId::FATAL_BONDS,
+    ] {
+        let mut fx = HeroTestFixture::new(HeroId::MEEPO, 500);
+        let (by, carrier) = (fx.foe, fx.hero);
+        let partner = fx.spawn_seated(2, Team::Radiant, HeroId::ABADDON, (20, 0));
+        let distant = fx.spawn_seated(3, Team::Radiant, HeroId::LION, (1200, 0));
+        fx.world.refresh_stats();
+        fx.world.health.get_mut(partner).unwrap().hp = Fixed::from_int(400);
+        fx.world.meepo.holds.push(crate::game::FlingHold {
+            carrier,
+            carried: partner,
+            until: fx.world.tick + 100,
+        });
+        match save {
+            EffectId::BORROWED_TIME => assert!(fx.world.cast_borrowed_time(partner, 0)),
+            EffectId::AEON_DISK_BUFF => {
+                super::hero_harness::give_item(
+                    &mut fx.world,
+                    partner,
+                    SlotId(2),
+                    ItemId::AEON_DISK,
+                );
+            }
+            EffectId::FATAL_BONDS => {}
+            _ => super::support::put_on(
+                &mut fx.world,
+                partner,
+                ModifierKind::Barrier {
+                    effect: save,
+                    kind: BarrierKind::All,
+                    remaining: 80,
+                    dispel: Dispel::Basic,
+                },
+                100,
+            ),
+        }
+        for target in [partner, distant] {
+            super::support::put_fatal_bond(&mut fx.world, by, target);
+        }
+        fx.world.refresh_stats();
+        fx.world
+            .push_hit(Some(by), carrier, 120, DamageKind::Pure, None);
+        let events = fx.world.step();
+        let paid = |unit| first_hit_on(&events, unit);
+        assert_eq!(paid(carrier), Some(60));
+        let expected = if save == EffectId::FATAL_BONDS { 60 } else { 0 };
+        assert_eq!(paid(partner), Some(expected), "{save:?}");
+        if save == EffectId::BORROWED_TIME {
+            assert!(fx.hp(partner) >= Fixed::from_int(460));
+        }
+        if save == EffectId::AEON_DISK_BUFF {
+            assert!(fx.wears(partner, ModifierKind::ComboBreaker));
+        }
+        assert_eq!(paid(distant), None);
+    }
+}
+
+fn first_hit_on(events: &[Event], unit: Entity) -> Option<i32> {
+    events.iter().find_map(|event| match event.kind() {
+        bota_proto::EventKind::Damaged { target, amount, .. } if target == wire_id(unit) => {
+            Some(amount)
+        }
+        _ => None,
+    })
 }

@@ -49,10 +49,14 @@ pub struct AdaptiveStrike {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ShiftedPoints {
     pub owner: Entity,
-    pub agility: i16,
+    pub agility: Fixed,
     /// Points a second added each tick: a point moves each time it reaches a second's ticks.
     pub progress: u32,
 }
+
+/// Bound on remembered charge schedules for reverted Morph forms.
+pub const MAX_MORPH_CHARGE_HISTORY_PER_OWNER: usize = 8;
+pub const MAX_MORPH_CHARGE_HISTORY: usize = 64;
 
 /// A Morph: the form it copied, whether it is worn, and the HUD to go back to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -64,6 +68,17 @@ pub struct MorphForm {
     pub own_hud: HudSlots,
     /// The copied form's HUD.
     pub form_hud: HudSlots,
+    pub primary_attribute: Option<u8>,
+    pub projectile_speed: Option<bota_proto::Fixed>,
+    pub attack_range: bota_proto::Fixed,
+}
+
+/// Spent charges remembered for a copied ability across Morph revert and recast.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct MorphedChargeHistory {
+    pub owner: Entity,
+    pub ability: bota_proto::AbilityId,
+    pub charges: crate::game::RememberedCharges,
 }
 
 /// Match-scoped Morphling runtime state. Emits zero bytes to `StateHash` when empty.
@@ -74,6 +89,7 @@ pub struct MorphlingState {
     pub strikes: Vec<AdaptiveStrike>,
     pub shifted: Vec<ShiftedPoints>,
     pub forms: Vec<MorphForm>,
+    pub charge_history: Vec<MorphedChargeHistory>,
 }
 
 impl MorphlingState {
@@ -85,7 +101,34 @@ impl MorphlingState {
             strikes,
             shifted: _,
             forms,
+            charge_history,
         } = self;
-        waveforms.is_empty() && strikes.is_empty() && forms.is_empty()
+        waveforms.is_empty() && strikes.is_empty() && forms.is_empty() && charge_history.is_empty()
+    }
+
+    pub fn remember_charges(&mut self, held: MorphedChargeHistory) {
+        let history = &mut self.charge_history;
+        history.retain(|old| (old.owner, old.ability) != (held.owner, held.ability));
+        if history.iter().filter(|old| old.owner == held.owner).count()
+            >= MAX_MORPH_CHARGE_HISTORY_PER_OWNER
+            && let Some(oldest) = history.iter().position(|old| old.owner == held.owner)
+        {
+            history.remove(oldest);
+        }
+        if history.len() >= MAX_MORPH_CHARGE_HISTORY {
+            history.remove(0);
+        }
+        history.push(held);
+    }
+
+    pub fn remembered_charges(
+        &self,
+        owner: Entity,
+        ability: bota_proto::AbilityId,
+    ) -> Option<crate::game::RememberedCharges> {
+        self.charge_history
+            .iter()
+            .find(|held| (held.owner, held.ability) == (owner, ability))
+            .map(|held| held.charges)
     }
 }

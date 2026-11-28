@@ -4,7 +4,7 @@
 
 use bota_core::heroes::shadow_demon::data::SHADOW_DEMON_SHADOW_POISON;
 use bota_core::{
-    Dispel as CoreDispel, ItemPotency, Lv, ModFlags, ModifierKind as Mk, StatDelta, per_tick, rules,
+    Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, per_tick, rules,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
@@ -28,14 +28,6 @@ pub const MAX_DISSEMINATES: usize = 16;
 pub const MAX_POISON_TRACKS: usize = 64;
 /// Bounded DoS cap on concurrent Demonic Purge / Cleanse instances.
 pub const MAX_DEMONIC_PURGES: usize = 32;
-
-/// Per-unit ability charge tracker (used for L25L Disruption and Scepter Demonic Purge/Cleanse).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct ShadowDemonCharges {
-    pub unit: Entity,
-    pub charges: u8,
-    pub restore_ticks: u16,
-}
 
 /// Active Disruption banishment waiting to spawn 2 illusions on expiry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -129,64 +121,25 @@ impl DemonicPurgeEntry {
 #[state_hash(ext = 0x6c)]
 pub struct ShadowDemonState {
     pub disruptions: Vec<DisruptionEntry>,
-    pub disruption_charges: Vec<ShadowDemonCharges>,
     pub disseminates: Vec<DisseminateLink>,
     pub poison_tracks: Vec<ShadowPoisonTrack>,
     pub purges: Vec<DemonicPurgeEntry>,
-    pub purge_charges: Vec<ShadowDemonCharges>,
 }
 
 impl ShadowDemonState {
     pub fn is_idle(&self) -> bool {
         let Self {
             disruptions,
-            disruption_charges,
             disseminates,
             poison_tracks,
             purges,
-            purge_charges,
         } = self;
         disruptions.is_empty()
-            && disruption_charges.is_empty()
             && disseminates.is_empty()
             && poison_tracks.is_empty()
             && purges.is_empty()
-            && purge_charges.is_empty()
     }
 }
-fn spend_charge(
-    table: &mut Vec<ShadowDemonCharges>,
-    unit: Entity,
-    max_c: u8,
-    restore: u16,
-    cast_cd: u32,
-) -> Option<u32> {
-    let pos = table
-        .iter()
-        .position(|c| c.unit == unit)
-        .unwrap_or_else(|| {
-            table.push(ShadowDemonCharges {
-                unit,
-                charges: max_c,
-                restore_ticks: 0,
-            });
-            table.len() - 1
-        });
-    let entry = &mut table[pos];
-    if entry.charges == 0 {
-        return None;
-    }
-    entry.charges -= 1;
-    if entry.charges < max_c && entry.restore_ticks == 0 {
-        entry.restore_ticks = restore;
-    }
-    if entry.charges == 0 {
-        Some(u32::from(entry.restore_ticks).max(cast_cd))
-    } else {
-        Some(cast_cd)
-    }
-}
-
 impl World {
     /// Innate Menace (`shadow_demon_menace`): attacks apply a stacking incoming-damage
     /// amplification debuff (`1.9% + 0.1% * hero_level` per stack, 8s duration, respects Break).
@@ -270,7 +223,7 @@ impl World {
             }
             CooldownAdjust::None
         } else {
-            self.spend_disruption_charge_or_cd(caster, idx)?
+            self.consume_ability_charge(caster, Ab::DISRUPTION)?
         };
         if let Some(at) = self
             .shadow_demon
@@ -299,12 +252,20 @@ impl World {
             Some(Inflictor::Ability(Ab::DISRUPTION)),
             Some(duration),
         );
-        if self.foes(caster, on) {
-            self.put_modifier(on, modifier);
+        let allegiance = self.spell_target_allegiance(caster, on);
+        let hostile = allegiance == crate::game::ModifierAllegiance::Hostile;
+        if hostile {
+            self.put_modifier_allegiant(on, modifier, allegiance);
         } else {
-            self.apply_modifier(super::modifiers::ApplyCtx::fixed(on), modifier);
+            self.apply_modifier(
+                super::modifiers::ApplyCtx::fixed(on),
+                Modifier {
+                    allegiance: Some(allegiance),
+                    ..modifier
+                },
+            );
         }
-        let active = !self.is_debuff_immune(on);
+        let active = !hostile || !self.blocks_instant_effect(on, false);
         if active {
             self.activate_disruption(on);
         }
@@ -318,48 +279,10 @@ impl World {
     }
 
     fn activate_disruption(&mut self, target: Entity) {
+        self.handoff_forced_motion_to_owner(target);
         self.disjoint(target);
         self.clear_displaced_orders(target);
         self.ensure_stats(target);
-    }
-
-    pub(crate) fn spend_blocked_disruption(
-        &mut self,
-        caster: Entity,
-        level: usize,
-    ) -> Option<CooldownAdjust> {
-        self.spend_disruption_charge_or_cd(caster, level.min(3))
-    }
-
-    fn spend_disruption_charge_or_cd(
-        &mut self,
-        caster: Entity,
-        idx: usize,
-    ) -> Option<CooldownAdjust> {
-        if self.wtf {
-            return Some(CooldownAdjust::None);
-        }
-        let data = &SHADOW_DEMON_DISRUPTION_V;
-        let max_charges = self.lv_int(caster, &data.ability_charges, idx);
-        if max_charges > 0 {
-            let max_c = max_charges.clamp(1, i32::from(u8::MAX)) as u8;
-            let raw_restore = self.lv_ticks(caster, &data.ability_charge_restore_time, idx);
-            let restore = self
-                .cooldown_after_rate(caster, raw_restore)
-                .clamp(1, u32::from(u16::MAX)) as u16;
-            let raw_cd = self.lv_ticks(caster, &data.ability_cooldown, idx);
-            let cast_cd = self.cooldown_after_rate(caster, raw_cd);
-            let slot_cd = spend_charge(
-                &mut self.shadow_demon.disruption_charges,
-                caster,
-                max_c,
-                restore,
-                cast_cd,
-            )?;
-            Some(CooldownAdjust::Set(slot_cd))
-        } else {
-            Some(CooldownAdjust::None)
-        }
     }
 
     pub(crate) fn cast_disseminate(
@@ -385,8 +308,7 @@ impl World {
         }
         let idx = level.min(3);
         let data = &SHADOW_DEMON_DISSEMINATE_V;
-        self.apply_ability_mod(
-            on,
+        let modifier = Modifier::new(
             Mk::StatMod {
                 effect: Ef::SHADOW_DEMON_DISSEMINATE,
                 dispel: CoreDispel::Basic,
@@ -395,9 +317,11 @@ impl World {
                 flags: ModFlags::NONE,
             },
             Some(caster),
-            Ab::DISSEMINATE,
+            Some(Inflictor::Ability(Ab::DISSEMINATE)),
             Some(self.lv_ticks(caster, &data.duration, idx)),
         );
+        let allegiance = self.spell_target_allegiance(caster, on);
+        self.put_modifier_allegiant(on, modifier, allegiance);
         self.shadow_demon.disseminates.push(DisseminateLink {
             caster,
             target: on,
@@ -622,7 +546,7 @@ impl World {
         if self.foes(caster, on) {
             return None;
         }
-        let adjust = self.spend_purge_or_cleanse_charge(caster)?;
+        let adjust = self.consume_ability_charge(caster, Ab::DEMONIC_CLEANSE)?;
         let data = &SHADOW_DEMON_DEMONIC_CLEANSE_V;
         let duration = self.lv_ticks(caster, &data.ability_duration, 0) as u16;
         self.start_demonic_purge(DemonicPurgeEntry {
@@ -655,7 +579,7 @@ impl World {
             }
             CooldownAdjust::None
         } else {
-            self.spend_purge_or_cleanse_charge(caster)?
+            self.consume_ability_charge(caster, Ab::DEMONIC_PURGE)?
         };
         let idx = level.min(2);
         let data = &SHADOW_DEMON_DEMONIC_PURGE_V;
@@ -706,130 +630,11 @@ impl World {
         self.shadow_demon.purges.push(purge);
     }
 
-    fn spend_purge_or_cleanse_charge(&mut self, caster: Entity) -> Option<CooldownAdjust> {
-        if self.wtf {
-            return Some(CooldownAdjust::None);
-        }
-        let idx = usize::from(
-            self.carried_level(caster, Ab::DEMONIC_PURGE)
-                .saturating_sub(1),
-        )
-        .min(2);
-        let data = &SHADOW_DEMON_DEMONIC_PURGE_V;
-        let max = self.lv_int(caster, &data.max_charges, idx) as u8;
-        if max == 0 {
-            return Some(CooldownAdjust::None);
-        }
-        let restore = self
-            .cooldown_after_rate(
-                caster,
-                self.lv_ticks(caster, &data.charge_restore_time, idx),
-            )
-            .clamp(1, u32::from(u16::MAX)) as u16;
-        let cooldown = spend_charge(
-            &mut self.shadow_demon.purge_charges,
-            caster,
-            max,
-            restore,
-            1,
-        )?;
-        self.sync_purge_cooldowns(caster, cooldown);
-        Some(CooldownAdjust::Set(cooldown))
-    }
-
-    pub(crate) fn spend_blocked_demonic_purge(&mut self, caster: Entity) -> Option<CooldownAdjust> {
-        self.spend_purge_or_cleanse_charge(caster)
-    }
-
-    fn sync_purge_cooldowns(&mut self, caster: Entity, cooldown: u32) {
-        if let Some(book) = self.abilities.get_mut(caster) {
-            for slot in &mut book.slots {
-                if matches!(slot.id, Ab::DEMONIC_PURGE | Ab::DEMONIC_CLEANSE) {
-                    slot.cooldown = cooldown;
-                }
-            }
-        }
-    }
-
-    pub(crate) fn refresh_shadow_demon_charges(&mut self, unit: Entity) {
-        let disruption_level = self.carried_level(unit, Ab::DISRUPTION).saturating_sub(1);
-        let purge_level = self
-            .carried_level(unit, Ab::DEMONIC_PURGE)
-            .saturating_sub(1);
-        let disruption = self.lv_int(
-            unit,
-            &SHADOW_DEMON_DISRUPTION_V.ability_charges,
-            usize::from(disruption_level),
-        );
-        let purge = self.lv_int(
-            unit,
-            &SHADOW_DEMON_DEMONIC_PURGE_V.max_charges,
-            usize::from(purge_level),
-        );
-        for (pool, maximum) in [
-            (&mut self.shadow_demon.disruption_charges, disruption),
-            (&mut self.shadow_demon.purge_charges, purge),
-        ] {
-            if let Some(entry) = pool.iter_mut().find(|entry| entry.unit == unit) {
-                entry.charges = maximum.clamp(0, i32::from(u8::MAX)) as u8;
-                entry.restore_ticks = 0;
-            }
-        }
-    }
-
     pub(crate) fn tick_shadow_demon(&mut self) {
-        let mut disruption = std::mem::take(&mut self.shadow_demon.disruption_charges);
-        let mut purge = std::mem::take(&mut self.shadow_demon.purge_charges);
-        self.tick_sd_charges(
-            &mut disruption,
-            Ab::DISRUPTION,
-            &SHADOW_DEMON_DISRUPTION_V.ability_charges,
-            &SHADOW_DEMON_DISRUPTION_V.ability_charge_restore_time,
-        );
-        self.tick_sd_charges(
-            &mut purge,
-            Ab::DEMONIC_PURGE,
-            &SHADOW_DEMON_DEMONIC_PURGE_V.max_charges,
-            &SHADOW_DEMON_DEMONIC_PURGE_V.charge_restore_time,
-        );
-        self.shadow_demon.disruption_charges = disruption;
-        self.shadow_demon.purge_charges = purge;
         self.tick_disruptions();
         self.tick_poison_tracks();
         self.tick_demonic_purges();
         self.tick_disseminates();
-    }
-
-    fn tick_sd_charges(
-        &self,
-        table: &mut Vec<ShadowDemonCharges>,
-        ability: Ab,
-        charges: &Lv,
-        restore: &Lv,
-    ) {
-        table.retain_mut(|entry| {
-            if !self.entities.contains(entry.unit) {
-                return false;
-            }
-            let idx = usize::from(self.carried_level(entry.unit, ability).saturating_sub(1));
-            let maximum = self.lv_int(entry.unit, charges, idx) as u8;
-            if maximum == 0 {
-                return false;
-            }
-            if entry.charges < maximum && entry.restore_ticks > 0 {
-                entry.restore_ticks -= 1;
-                if entry.restore_ticks == 0 {
-                    entry.charges += 1;
-                    if entry.charges < maximum {
-                        let raw = self.lv_ticks(entry.unit, restore, idx);
-                        entry.restore_ticks =
-                            self.cooldown_after_rate(entry.unit, raw)
-                                .clamp(1, u32::from(u16::MAX)) as u16;
-                    }
-                }
-            }
-            true
-        });
     }
 
     fn tick_disruptions(&mut self) {
@@ -1088,11 +893,5 @@ impl World {
             false
         });
         self.shadow_demon.purges = purges;
-        if full {
-            self.shadow_demon
-                .disruption_charges
-                .retain(|c| c.unit != entity);
-            self.shadow_demon.purge_charges.retain(|c| c.unit != entity);
-        }
     }
 }

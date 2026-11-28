@@ -110,11 +110,11 @@ impl World {
     }
 
     /// What a build comes apart into: a stack for every part of the recipe it
-    /// was built by, with no wait and no window of its own, locked. A build
-    /// that gathered charges gives them to the parts that gather them.
+    /// was built by, locked and retaining the build's waits. Stored charges
+    /// go back to eligible parts up to their respective capacities.
     fn parts_of_build(&self, built: &ItemStack) -> Vec<ItemStack> {
         let mut gathered = item_def(built.id)
-            .filter(|def| def.cast_charges > 0)
+            .filter(|def| def.cast_charges > 0 || def.death_charge.is_some())
             .map_or(0, |_| built.charges);
         bota_core::parts_of(built.id, built.mode)
             .iter()
@@ -124,6 +124,8 @@ impl World {
                 if def.cast_charges > 0 {
                     charges = gathered.min(def.cast_charges);
                     gathered -= charges;
+                } else if def.death_charge.is_some() {
+                    charges = std::mem::take(&mut gathered);
                 }
                 self.part_stack(def.id, def.mode, charges, built)
             })
@@ -140,6 +142,9 @@ impl World {
     ) -> ItemStack {
         ItemStack {
             passive_wait: built.passive_wait,
+            cooldown: built.cooldown,
+            mute: built.mute,
+            touched: built.touched,
             mode,
             locked: true,
             life: 0,

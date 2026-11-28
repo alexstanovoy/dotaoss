@@ -206,7 +206,48 @@ impl World {
     }
 
     /// E: steps to the next stance, brewing up when the hangover has passed.
-    pub(crate) fn cast_drunken_brawler(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn cast_drunken_brawler(&mut self, caster: Entity, _level: usize) -> bool {
+        let Some(at) = self.brawler_entry(caster) else {
+            return false;
+        };
+        let stance = &mut self.brewmaster.stances[at].stance;
+        *stance = (*stance + 1) % BRAWLER_STANCES;
+        self.sync_brawler(caster);
+        true
+    }
+
+    fn brawler_entry(&mut self, caster: Entity) -> Option<usize> {
+        match self
+            .brewmaster
+            .stances
+            .iter()
+            .position(|s| s.hero == caster)
+        {
+            Some(at) => Some(at),
+            None if self.brewmaster.stances.len() < MAX_BREWMASTER_ENTRIES => {
+                self.brewmaster.stances.push(BrawlerStance {
+                    hero: caster,
+                    stance: 0,
+                    brewed_until: 0,
+                    hangover_until: 0,
+                });
+                Some(self.brewmaster.stances.len() - 1)
+            }
+            None => None,
+        }
+    }
+
+    pub(super) fn brew_up_on_cast(&mut self, caster: Entity) {
+        let Some(level) = self
+            .carried_level(caster, AbilityId::DRUNKEN_BRAWLER)
+            .checked_sub(1)
+        else {
+            return;
+        };
+        let Some(at) = self.brawler_entry(caster) else {
+            return;
+        };
+        let level = usize::from(level);
         let brew = self.lv_ticks(
             caster,
             &BREWMASTER_DRUNKEN_BRAWLER_V.brewed_up_duration,
@@ -219,26 +260,7 @@ impl World {
         );
         let hangover = self.lv_ticks(caster, &BREWMASTER_DRUNKEN_BRAWLER_V.hangover_time, level);
         let tick = self.tick;
-        let at = match self
-            .brewmaster
-            .stances
-            .iter()
-            .position(|s| s.hero == caster)
-        {
-            Some(at) => at,
-            None if self.brewmaster.stances.len() < MAX_BREWMASTER_ENTRIES => {
-                self.brewmaster.stances.push(BrawlerStance {
-                    hero: caster,
-                    stance: 0,
-                    brewed_until: 0,
-                    hangover_until: 0,
-                });
-                self.brewmaster.stances.len() - 1
-            }
-            None => return false,
-        };
         let entry = &mut self.brewmaster.stances[at];
-        entry.stance = (entry.stance + 1) % BRAWLER_STANCES;
         if tick < entry.brewed_until {
             entry.brewed_until = entry.brewed_until.saturating_add(extend);
         } else if tick >= entry.hangover_until {
@@ -246,7 +268,6 @@ impl World {
             entry.hangover_until = entry.brewed_until.saturating_add(hangover);
         }
         self.sync_brawler(caster);
-        true
     }
 
     /// The stance and whether it is brewed up, for a unit holding Drunken Brawler.
@@ -387,10 +408,9 @@ impl World {
     /// Innate: heavy damage inside a short window brings status resistance and speed.
     fn count_liquid_courage(&mut self, blow: &Landed) {
         let hero = blow.target;
-        let foe = blow
-            .source
-            .is_some_and(|by| self.team.get(by).is_some_and(|&side| side != blow.side));
-        if blow.amount <= 0 || !foe || self.carried_level(hero, AbilityId::LIQUID_COURAGE) == 0 {
+        if !self.is_positive_hostile_harm(blow)
+            || self.carried_level(hero, AbilityId::LIQUID_COURAGE) == 0
+        {
             return;
         }
         let window = self.lv_ticks(hero, &BREWMASTER_LIQUID_COURAGE_V.damage_reset_interval, 0);
@@ -400,7 +420,7 @@ impl World {
             None if self.brewmaster.courage.len() < MAX_BREWMASTER_ENTRIES => {
                 self.brewmaster.courage.push(CourageWindow {
                     hero,
-                    damage: 0,
+                    samples: Default::default(),
                     window_until: tick.saturating_add(window),
                     ready_at: 0,
                 });
@@ -409,15 +429,23 @@ impl World {
             None => return,
         };
         let entry = &mut self.brewmaster.courage[at];
-        if tick > entry.window_until {
-            entry.damage = 0;
-            entry.window_until = tick.saturating_add(window);
+        entry.window_until = tick.saturating_add(window);
+        entry
+            .samples
+            .retain(|&(at, _)| tick.saturating_sub(at) <= window);
+        if let Some((at, damage)) = entry.samples.back_mut().filter(|sample| sample.0 == tick) {
+            debug_assert_eq!(*at, tick);
+            *damage = damage.saturating_add(blow.paid_damage());
+        } else {
+            entry.samples.push_back((tick, blow.paid_damage()));
         }
-        entry.damage = entry.damage.saturating_add(blow.amount);
+        let damage = entry
+            .samples
+            .iter()
+            .map(|&(_, amount)| amount)
+            .fold(0i32, i32::saturating_add);
         let threshold = self.lv_int(hero, &BREWMASTER_LIQUID_COURAGE_V.damage_threshold, 0);
-        if self.brewmaster.courage[at].damage >= threshold
-            && tick >= self.brewmaster.courage[at].ready_at
-        {
+        if damage >= threshold && tick >= self.brewmaster.courage[at].ready_at {
             self.drink_liquid_courage(hero, at);
         }
     }
@@ -425,7 +453,7 @@ impl World {
     fn drink_liquid_courage(&mut self, hero: Entity, at: usize) {
         let cooldown = self.lv_ticks(hero, &BREWMASTER_LIQUID_COURAGE_V.trigger_cooldown, 0);
         let entry = &mut self.brewmaster.courage[at];
-        entry.damage = 0;
+        entry.samples.clear();
         entry.ready_at = self.tick.saturating_add(cooldown);
         let kind = ModifierKind::StatMod {
             effect: EffectId::LIQUID_COURAGE,

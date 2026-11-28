@@ -3,8 +3,8 @@
 use bota_core::{ModifierKind, ability_mana_cost, effect_def, kind_def, phase_ticks_left, rules};
 use bota_proto::{
     AbilityId, AbilitySlot, AbilityView, AggroView, CastView, CreepTier, EffectView, Fixed,
-    Inflictor, Order, PlayerView, ProjectileView, StatusFlags, SwingView, TalentSlot, TalentView,
-    Talents, Team, TetherHead, TetherSpan, TetherView, UnitKind, UnitView, WorldView,
+    Inflictor, ItemView, Order, PlayerView, ProjectileView, StatusFlags, SwingView, TalentSlot,
+    TalentView, Talents, Team, TetherHead, TetherSpan, TetherView, UnitKind, UnitView, WorldView,
 };
 
 use crate::game::{
@@ -266,10 +266,9 @@ impl World {
         own: bool,
     ) -> crate::game::Sighting {
         if own
-            || seat
-                .unit
-                .zip(viewer)
-                .is_some_and(|(unit, team)| self.shows(team, unit))
+            || seat.unit.zip(viewer).is_some_and(|(unit, team)| {
+                self.shows(team, unit) && !self.mischief_disguises(viewer, unit)
+            })
         {
             crate::game::Sighting {
                 level: seat.level,
@@ -491,7 +490,7 @@ impl World {
             let source = if own {
                 seat.unit?
             } else {
-                self.talent_source_body(seat.team, seat.unit?, units)?
+                self.talent_source_body(viewer, seat.team, seat.unit?, units)?
             };
             let book = self.abilities.get(source)?;
             if !book.has_tree() {
@@ -518,7 +517,13 @@ impl World {
         })
     }
 
-    fn talent_source_body(&self, team: Team, hero: Entity, units: &[UnitView]) -> Option<Entity> {
+    fn talent_source_body(
+        &self,
+        viewer: Option<Team>,
+        team: Team,
+        hero: Entity,
+        units: &[UnitView],
+    ) -> Option<Entity> {
         let carried = |entity| {
             self.team.get(entity) == Some(&team)
                 && self.shows_as(entity) == hero
@@ -526,7 +531,7 @@ impl World {
                     .binary_search_by_key(&wire_id(entity), |shown| shown.id)
                     .is_ok()
         };
-        if carried(hero) {
+        if !self.mischief_disguises(viewer, hero) && carried(hero) {
             return Some(hero);
         }
         self.illusion
@@ -564,6 +569,9 @@ impl World {
         entity: Entity,
         kind: UnitKind,
     ) -> Option<AggroView> {
+        if self.mischief_disguises(viewer, entity) {
+            return None;
+        }
         let held = self.target_of(entity);
         let swing = self.swing_of(entity);
         let lane = kind_def(kind)
@@ -867,7 +875,9 @@ impl World {
         // shows its own sheet, copied from the hero when it was made.
         let shown = self.shows_as(entity);
         if shown != entity
-            && viewer.is_some_and(|team| self.shows(team, shown))
+            && viewer.is_some_and(|team| {
+                self.shows(team, shown) && !self.mischief_disguises(viewer, shown)
+            })
             && let Some(hero) = self.project_unit(viewer, shown, None, scratch)
         {
             unit.action_phase = self.worn_attack_phase(entity, shown, unit.action_phase);
@@ -1003,6 +1013,17 @@ impl World {
         let stats = self.stats.get(entity)?;
         let transform = self.transform.get(entity)?;
         let kind = *self.kind.get(entity)?;
+        if self.mischief_disguises(viewer, entity) {
+            let def = bota_core::lane_creep_def(UnitKind::CreepMelee).expect("melee lane creep");
+            let team = self.team.get(entity).copied().unwrap_or(Team::Neutral);
+            return Some(disguise_mischief_unit(
+                entity,
+                transform,
+                team,
+                def,
+                self.time_of_day().night,
+            ));
+        }
         let buffers = previous.map_or_else(
             || scratch.units.pop().unwrap_or_default(),
             UnitBuffers::take,
@@ -1038,9 +1059,6 @@ impl World {
         view.cast_rates = self.cast_rates_shown(viewer, entity, stats);
         self.effects_on(viewer, entity, &mut view.effects);
         self.project_activity(entity, own_side, &mut view);
-        if self.mischief_disguises(viewer, entity) {
-            disguise_mischief_unit(&mut view);
-        }
         Some(view)
     }
 
@@ -1156,14 +1174,13 @@ impl World {
         slots: &mut Vec<usize>,
     ) {
         view.level = self.level.get(entity).map_or(0, |held| held.0);
-        let seat = self.seats.iter().find(|seat| seat.unit == Some(entity));
         let clocks = self.item_clocks_of(entity);
         let mana_rate = if own_side {
             self.mana_cost_rate_of(Some(entity))
         } else {
             rules::NOMINAL_BP
         };
-        let upgrades = if seat.is_some() && own_side {
+        let upgrades = if own_side && self.upgrade_holder(entity).is_some() {
             self.effective_upgrades_of(entity)
         } else {
             bota_proto::HeroUpgrades::default()
@@ -1205,26 +1222,72 @@ impl World {
     }
 }
 
-fn disguise_mischief_unit(view: &mut UnitView) {
-    view.kind = UnitKind::CreepMelee;
-    view.hero = None;
-    view.owner = None;
-    view.level = 0;
-    view.primary = None;
-    view.attributes = Default::default();
-    view.abilities.clear();
-    view.items.clear();
-    view.effects.retain(|effect| {
-        !matches!(
-            effect.id,
-            bota_proto::EffectId::MISCHIEF_TRANSFORM
-                | bota_proto::EffectId::WUKONGS_COMMAND_SOLDIER
-        )
-    });
-    view.town_portal = None;
-    view.channel = None;
-    view.cast = None;
-    view.queue.clear();
+fn disguise_mischief_unit(
+    entity: Entity,
+    transform: &crate::game::Transform,
+    team: Team,
+    def: &bota_core::UnitDef,
+    night: bool,
+) -> UnitView {
+    UnitView {
+        id: wire_id(entity),
+        kind: def.kind,
+        team,
+        pos: transform.pos,
+        facing: transform.facing,
+        hp: def.max_hp,
+        max_hp: def.max_hp,
+        mana: def.max_mana,
+        max_mana: def.max_mana,
+        move_speed: Fixed::from_int(def.move_speed),
+        attack_damage: def.damage + def.damage_spread / 2,
+        attack_damage_min: def.damage,
+        attack_damage_max: def.damage + def.damage_spread,
+        hp_regen: per_second_view(def.hp_regen),
+        mana_regen: per_second_view(def.mana_regen),
+        attack_range: Fixed::from_int(def.attack_range),
+        attack_time: def.attack_time,
+        attack_point: def.attack_point,
+        attack_speed: def.attack_speed,
+        attack_speed_fraction: 0,
+        ability_layout_epoch: 0,
+        active_item: None,
+        armor: Fixed::from_int(def.armor),
+        magic_resist: Fixed::from_ratio(def.magic_resist_pct, 100),
+        status_resist: Fixed::ZERO,
+        evasion: Fixed::ZERO,
+        hit_health: None,
+        collision: Fixed::from_int(def.collision),
+        bound: Fixed::from_int(def.bound),
+        vision_radius: Fixed::from_int(if night {
+            def.night_vision
+        } else {
+            def.day_vision
+        }),
+        vision_grant: None,
+        true_sight_radius: Fixed::from_int(def.true_sight),
+        statuses: StatusFlags::default(),
+        attributes: def.attributes,
+        primary: def.primary,
+        hero: None,
+        owner: None,
+        level: 0,
+        lit_for: None,
+        creep_tier: def.tier,
+        neutral: None,
+        seen_by: None,
+        cast_rates: None,
+        gathering: None,
+        forced: None,
+        channel: None,
+        action_phase: None,
+        cast: None,
+        town_portal: None,
+        abilities: Vec::new(),
+        items: Vec::new(),
+        effects: Vec::new(),
+        queue: Vec::new(),
+    }
 }
 
 /// Walk the map's sight cells in order along the tether. Only consecutive intervals
@@ -1657,23 +1720,86 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
 /// for sale, how long its items wait, and (for opposing-side units) its
 /// exact cast-point ability and countdown.
 fn keep_to_its_side(unit: &mut UnitView) {
-    unit.ability_layout_epoch = 0;
-    unit.active_item = None;
-    for ability in &mut unit.abilities {
+    let UnitView {
+        id: _,
+        kind: _,
+        team,
+        pos: _,
+        facing: _,
+        hp: _,
+        max_hp: _,
+        mana: _,
+        max_mana: _,
+        move_speed: _,
+        attack_damage: _,
+        attack_range: _,
+        attack_time: _,
+        attack_point: _,
+        attack_speed: _,
+        armor: _,
+        magic_resist: _,
+        collision: _,
+        bound: _,
+        vision_radius: _,
+        true_sight_radius: _,
+        statuses: _,
+        attributes: _,
+        primary: _,
+        hero: _,
+        owner: _,
+        level: _,
+        abilities,
+        items,
+        effects: _,
+        attack_damage_min: _,
+        attack_damage_max: _,
+        hp_regen: _,
+        mana_regen: _,
+        town_portal,
+        neutral: _,
+        cast,
+        queue,
+        status_resist: _,
+        evasion: _,
+        seen_by: _,
+        hit_health: _,
+        vision_grant: _,
+        cast_rates: _,
+        gathering: _,
+        lit_for: _,
+        forced: _,
+        channel: _,
+        creep_tier: _,
+        action_phase: _,
+        attack_speed_fraction: _,
+        ability_layout_epoch,
+        active_item,
+    } = unit;
+    *ability_layout_epoch = 0;
+    *active_item = None;
+    queue.clear();
+    if *team != Team::Neutral {
+        *cast = None;
+    }
+    redact_equipment(abilities, items.iter_mut().flatten().chain(town_portal));
+}
+
+fn redact_equipment<'a>(
+    abilities: &mut [AbilityView],
+    items: impl Iterator<Item = &'a mut ItemView>,
+) {
+    for ability in abilities {
         ability.cooldown_left = 0;
         ability.learnable = None;
         ability.charges = 0;
         ability.charge_restore_left = 0;
     }
-    for item in unit.items.iter_mut().flatten().chain(&mut unit.town_portal) {
+    for item in items {
         item.cooldown_left = 0;
         item.selling = None;
         item.locked = None;
         item.disassembly = None;
         item.rune = None;
-    }
-    if unit.team != Team::Neutral {
-        unit.cast = None;
     }
 }
 
@@ -1731,6 +1857,13 @@ fn ability_view(
         charges: 0,
         charge_restore_left: 0,
     }
+}
+
+fn has_hidden_before_shown(book: &crate::game::AbilityBook) -> bool {
+    book.slots
+        .iter()
+        .skip_while(|held| slot_shown(held))
+        .any(slot_shown)
 }
 
 fn has_contextual_hud(book: &crate::game::AbilityBook) -> bool {
@@ -1832,6 +1965,9 @@ impl World {
         held: &crate::game::AbilityState,
         own_side: bool,
     ) -> bool {
+        if let Some(shown) = self.ad_slot_visibility(held.id) {
+            return shown;
+        }
         if matches!(
             held.id,
             AbilityId::RETURN_CHAKRAM
@@ -2018,6 +2154,7 @@ impl World {
                 .is_some_and(|held| held.auto_cast);
         let learnable = self.may_learn_directly(entity)
             && ability.id != AbilityId::SONG_OF_THE_SIREN_CANCEL
+            && bota_core::ability_def(ability.id).is_some_and(|def| !def.hidden)
             && book.can_raise_with_points(index, level, || {
                 *points_spent.get_or_init(|| book.points_spent())
             });
@@ -2057,7 +2194,9 @@ impl World {
         view: &mut AbilityView,
         edda_extended: bool,
     ) {
-        if ability.id == AbilityId::DEAD_SHOT || edda_extended {
+        if let Some(range) = self.ad_cast_range_override(ability.id) {
+            view.range = range;
+        } else if ability.id == AbilityId::DEAD_SHOT || edda_extended {
             view.range = self.ability_cast_range(entity, ability.id, ability.level, false);
         }
     }
@@ -2242,7 +2381,10 @@ impl World {
             } else {
                 hud.iter().position(|&entry| entry == Some(slot.0))?
             }
-        } else if self.drafted_kits.enabled || has_contextual_hud(book) {
+        } else if self.drafted_kits.enabled
+            || has_contextual_hud(book)
+            || has_hidden_before_shown(book)
+        {
             self.map_contextual_hud(entity, book, index, casting, to_book)?
         } else {
             return Some(order);
@@ -2277,6 +2419,7 @@ impl World {
                                 .iter()
                                 .position(|&song| song == action.id)
                                 == Some(shown_pos)
+                                || Self::ad_contextual_hud_pair(held.id, action.id)
                                 || matches!(
                                     (held.id, action.id),
                                     (AbilityId::TIME_WALK, AbilityId::TIME_WALK_REVERSE)
@@ -2409,6 +2552,24 @@ impl World {
         {
             return (cancel.0, &book.slots[cancel.0]);
         }
+        let Some(replacement) = self.contextual_replacement(entity, original) else {
+            return (index, original);
+        };
+        book.slots
+            .iter()
+            .enumerate()
+            .find(|(_, held)| held.id == replacement && held.level > 0)
+            .unwrap_or((index, original))
+    }
+
+    fn contextual_replacement(
+        &self,
+        entity: Entity,
+        original: &crate::game::AbilityState,
+    ) -> Option<AbilityId> {
+        if let Some(replacement) = self.ad_contextual_replacement(entity, original.id) {
+            return Some(replacement);
+        }
         let replacement = match original.id {
             AbilityId::NOTHL_PROJECTION
                 if self.drafted_kits.enabled && self.is_in_nothl_projection(entity) =>
@@ -2451,13 +2612,9 @@ impl World {
             {
                 AbilityId::WHIRLING_AXES_MELEE
             }
-            _ => return (index, original),
+            _ => return None,
         };
-        book.slots
-            .iter()
-            .enumerate()
-            .find(|(_, held)| held.id == replacement && held.level > 0)
-            .unwrap_or((index, original))
+        Some(replacement)
     }
 
     /// Everything showing on one entity: its active modifiers but those Dota

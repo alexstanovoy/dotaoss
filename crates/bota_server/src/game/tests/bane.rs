@@ -605,3 +605,24 @@ fn terror_extends_grip_only_when_the_victim_lacks_debuff_immunity() {
     assert!(grip_ticks(false, 6) > grip_ticks(false, 0));
     assert_eq!(grip_ticks(true, 6), grip_ticks(true, 0));
 }
+
+#[test]
+fn bane_and_the_drafter_can_hit_the_drafted_nightmare_without_transferring_it() {
+    let mut f = HeroTestFixture::new(HeroId::AXE, 300);
+    let bane = f.spawn_seated(2, Team::Radiant, HeroId::BANE, (100, 0));
+    assert_eq!(f.world.carried_level(bane, Ab::NIGHTMARE), 0);
+    f.world.drafted_kits.enabled = true;
+    assert!(
+        f.world
+            .cast_nightmare(f.hero, 3, Target::Unit(wire_id(f.foe)))
+    );
+    f.step(31);
+
+    for attacker in [f.hero, bane] {
+        let before = f.hp(f.foe);
+        super::hero_harness::push_attack_hit(&mut f.world, attacker, f.foe, 25);
+        assert!(f.hp(f.foe) < before);
+        assert!(f.has_effect(f.foe, Ef::BANE_NIGHTMARE));
+        assert!(!f.has_effect(attacker, Ef::BANE_NIGHTMARE));
+    }
+}

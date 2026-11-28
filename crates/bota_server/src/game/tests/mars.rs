@@ -336,6 +336,7 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
             .wrapping_add(32_768),
     };
     let hp_rear_before = f.hp(f.hero);
+    let own_rear = super::support::next_innate_block(&f.world, f.hero);
     f.world
         .perform_instant_attack(crate::game::InstantAttackSpec {
             damage_override: Some(200),
@@ -360,6 +361,7 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
     );
     f.world.refresh_stats();
     let hp_broken_before = f.hp(f.hero);
+    let own_broken = super::support::next_innate_block(&f.world, f.hero);
     f.world
         .perform_instant_attack(crate::game::InstantAttackSpec {
             damage_override: Some(200),
@@ -369,9 +371,15 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
         });
     f.step(1);
     let dmg_broken = (hp_broken_before - f.hp(f.hero)).to_int();
-    assert_eq!(
-        dmg_broken, dmg_rear,
-        "Broken Bulwark must take full front physical attack damage"
+    // Mars's own block takes 16 off either attack, or nothing, before his armor: the broken
+    // front attack is taken as the rear one, but for what his block took off each.
+    let armor = f.world.stats.get(f.hero).expect("derived").armor;
+    let whole =
+        |own: i32| bota_core::mitigate(200 - own, bota_proto::DamageKind::Physical, armor, 0);
+    let unblocked_gap = whole(own_broken) - whole(own_rear);
+    assert!(
+        (dmg_broken - dmg_rear - unblocked_gap).abs() <= i32::from(own_broken != own_rear),
+        "Broken Bulwark must take full front physical attack damage: {dmg_broken} against {dmg_rear}"
     );
 
     // Active Bulwark toggle: disarms, slows by 18%, locks facing while moving.

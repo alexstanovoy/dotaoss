@@ -26,15 +26,6 @@ const MAX_RICOCHET_HITS: usize = 32;
 const MAX_REVENANT_COOLDOWNS: usize = 32;
 const REVENANT_HIT_COOLDOWN_TICKS: u16 = 45; // 1.5s per revenant per target
 
-/// Per-unit ability charge tracker (used for Muerta L25L Dead Shot and Shard Spectral Slug).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct MuertaCharge {
-    pub unit: Entity,
-    pub ability: Ab,
-    pub charges: u8,
-    pub restore_ticks: u16,
-}
-
 /// Active Dead Shot ricochet wave travelling after primary impact.
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DeadShotRicochet {
@@ -100,7 +91,6 @@ pub struct DeadShotCastLevel {
 /// Match-scoped Muerta runtime state; emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct MuertaState {
-    pub charges: Vec<MuertaCharge>,
     pub ricochets: Vec<DeadShotRicochet>,
     pub calling_zones: Vec<CallingZone>,
     pub dead_shot_levels: Vec<DeadShotCastLevel>,
@@ -110,14 +100,12 @@ pub struct MuertaState {
 impl MuertaState {
     pub fn is_idle(&self) -> bool {
         let Self {
-            charges,
             ricochets,
             calling_zones,
             dead_shot_levels,
             in_gunslinger,
         } = self;
-        charges.is_empty()
-            && ricochets.is_empty()
+        ricochets.is_empty()
             && calling_zones.is_empty()
             && dead_shot_levels.is_empty()
             && !*in_gunslinger
@@ -126,8 +114,7 @@ impl MuertaState {
 
 impl StateHash for MuertaState {
     fn state_hash(&self, h: &mut Fnv) {
-        if self.charges.is_empty()
-            && self.ricochets.is_empty()
+        if self.ricochets.is_empty()
             && self.calling_zones.is_empty()
             && self.dead_shot_levels.is_empty()
             && !self.in_gunslinger
@@ -135,7 +122,6 @@ impl StateHash for MuertaState {
             return;
         }
         h.u8(0x80);
-        self.charges.state_hash(h);
         self.ricochets.state_hash(h);
         self.calling_zones.state_hash(h);
         self.dead_shot_levels.state_hash(h);
@@ -182,7 +168,7 @@ impl World {
                 self.validate_point_cast(caster, Ab::DEAD_SHOT, Target::Pos(spot), Some(range))?;
             let tree = self.trees.nearest(to, rules::units(150))?;
             let tree_pos = self.trees.spot(tree)?;
-            let adjust = self.spend_dead_shot_charge_if_any(caster, lvl)?;
+            let adjust = self.consume_ability_charge(caster, Ab::DEAD_SHOT)?;
             let damage = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.damage, lvl);
             let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
             self.fell_tree(tree, caster);
@@ -190,7 +176,7 @@ impl World {
             return Some(adjust);
         }
         let cast = self.validate_unit_cast(caster, Ab::DEAD_SHOT, target, Some(range), false)?;
-        let adjust = self.spend_dead_shot_charge_if_any(caster, lvl)?;
+        let adjust = self.consume_ability_charge(caster, Ab::DEAD_SHOT)?;
         let speed = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.speed, lvl);
         let damage = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.damage, lvl);
         let slow_pct = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.impact_slow_percent, lvl) as i16;
@@ -222,23 +208,6 @@ impl World {
         );
         self.record_dead_shot_level(missile, lvl as u8);
         Some(adjust)
-    }
-
-    fn spend_dead_shot_charge_if_any(
-        &mut self,
-        caster: Entity,
-        lvl: usize,
-    ) -> Option<CooldownAdjust> {
-        let max_charges = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.ability_charges, lvl);
-        if max_charges > 0 {
-            let max_c = max_charges.clamp(1, i32::from(u8::MAX)) as u8;
-            let raw_cd = self.ability_cooldown(caster, Ab::DEAD_SHOT, (lvl + 1) as u8);
-            let restore = raw_cd.clamp(1, u32::from(u16::MAX)) as u16;
-            let slot_cd = self.spend_muerta_charge(caster, Ab::DEAD_SHOT, max_c, restore, 1)?;
-            Some(CooldownAdjust::Set(slot_cd))
-        } else {
-            Some(CooldownAdjust::None)
-        }
     }
 
     fn record_dead_shot_level(&mut self, missile: Entity, level: u8) {
@@ -559,19 +528,7 @@ impl World {
             return None;
         }
         let cast = self.validate_unit_cast(caster, Ab::SPECTRAL_SLUG, target, None, false)?;
-        let max_charges = self
-            .lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.ability_charges, 0)
-            .clamp(1, i32::from(u8::MAX)) as u8;
-        let raw_restore = self.lv_ticks(
-            caster,
-            &MUERTA_SPECTRAL_SLUG_V.ability_charge_restore_time,
-            0,
-        );
-        let restore = self
-            .cooldown_after_rate(caster, raw_restore)
-            .clamp(1, u32::from(u16::MAX)) as u16;
-        let slot_cd =
-            self.spend_muerta_charge(caster, Ab::SPECTRAL_SLUG, max_charges, restore, 1)?;
+        let adjust = self.consume_ability_charge(caster, Ab::SPECTRAL_SLUG)?;
         let speed = self.lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.projectile_speed, 0);
         let damage = self.lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.damage, 0);
         let dur = self.lv_ticks(caster, &MUERTA_SPECTRAL_SLUG_V.duration, 0);
@@ -604,7 +561,7 @@ impl World {
             false,
             true,
         );
-        Some(CooldownAdjust::Set(slot_cd))
+        Some(adjust)
     }
 
     /// Resolves Spectral Slug impact: Magical damage hits BKB; knockback + ethereal debuff
@@ -760,7 +717,6 @@ impl World {
 
     /// Advances Dead Shot ricochets, The Calling zones, and Muerta ability charge restores.
     pub(crate) fn tick_muerta(&mut self) {
-        self.tick_muerta_charges();
         self.tick_dead_shot_ricochets();
         self.tick_calling_zones();
     }
@@ -770,7 +726,7 @@ impl World {
             .stats
             .get(proj.target)
             .is_some_and(|s| s.forced_move_immune);
-        if !self.is_debuff_immune(proj.target) && !forced_immune {
+        if !self.blocks_instant_effect(proj.target, false) && !forced_immune {
             let raw_kb = self.lv_int(proj.owner, &MUERTA_SPECTRAL_SLUG_V.knockback_distance, 0);
             let kb_resist_bp = self
                 .stats
@@ -805,129 +761,6 @@ impl World {
                 self.forget_walk(proj.target);
             }
         }
-    }
-
-    fn spend_muerta_charge(
-        &mut self,
-        unit: Entity,
-        ability: Ab,
-        max_c: u8,
-        restore: u16,
-        cast_cd: u32,
-    ) -> Option<u32> {
-        let pos = self
-            .muerta
-            .charges
-            .iter()
-            .position(|c| c.unit == unit && c.ability == ability)
-            .unwrap_or_else(|| {
-                self.muerta.charges.push(MuertaCharge {
-                    unit,
-                    ability,
-                    charges: max_c,
-                    restore_ticks: 0,
-                });
-                self.muerta.charges.len() - 1
-            });
-        let entry = &mut self.muerta.charges[pos];
-        if entry.charges == 0 {
-            return None;
-        }
-        entry.charges -= 1;
-        if entry.restore_ticks == 0 {
-            entry.restore_ticks = restore;
-        }
-        if entry.charges > 0 {
-            Some(cast_cd)
-        } else {
-            Some(u32::from(entry.restore_ticks))
-        }
-    }
-
-    fn tick_muerta_charges(&mut self) {
-        if self.muerta.charges.is_empty() {
-            return;
-        }
-        let mut entries = std::mem::take(&mut self.muerta.charges);
-        for entry in &mut entries {
-            if !self.entities.contains(entry.unit) {
-                continue;
-            }
-            let (max_c, restore) = if entry.ability == Ab::SPECTRAL_SLUG {
-                let mc = self
-                    .lv_int(entry.unit, &MUERTA_SPECTRAL_SLUG_V.ability_charges, 0)
-                    .clamp(1, i32::from(u8::MAX)) as u8;
-                let r = self.lv_ticks(
-                    entry.unit,
-                    &MUERTA_SPECTRAL_SLUG_V.ability_charge_restore_time,
-                    0,
-                );
-                (
-                    mc,
-                    self.cooldown_after_rate(entry.unit, r)
-                        .clamp(1, u32::from(u16::MAX)) as u16,
-                )
-            } else {
-                let lvl_u8 = self.carried_level(entry.unit, Ab::DEAD_SHOT);
-                if lvl_u8 == 0 {
-                    continue;
-                }
-                let mc = self
-                    .lv_int(
-                        entry.unit,
-                        &MUERTA_DEAD_SHOT_V.ability_charges,
-                        usize::from(lvl_u8 - 1),
-                    )
-                    .clamp(0, i32::from(u8::MAX)) as u8;
-                let r = self.ability_cooldown(entry.unit, Ab::DEAD_SHOT, lvl_u8);
-                (mc, r.clamp(1, u32::from(u16::MAX)) as u16)
-            };
-            if max_c == 0 {
-                continue;
-            }
-            if entry.charges < max_c {
-                if entry.restore_ticks <= 1 {
-                    entry.charges += 1;
-                    entry.restore_ticks = if entry.charges < max_c { restore } else { 0 };
-                    if let Some(book) = self.abilities.get_mut(entry.unit)
-                        && let Some(slot) = book.slots.iter_mut().find(|s| s.id == entry.ability)
-                    {
-                        slot.cooldown = 0;
-                    }
-                } else {
-                    entry.restore_ticks -= 1;
-                }
-            }
-        }
-        entries.retain(|e| self.entities.contains(e.unit));
-        self.muerta.charges = entries;
-    }
-
-    /// Refreshes Muerta's charge-based abilities (called by `refresh_cooldowns`).
-    pub(crate) fn refresh_muerta_charges(&mut self, unit: Entity) {
-        let mut entries = std::mem::take(&mut self.muerta.charges);
-        for entry in &mut entries {
-            if entry.unit != unit {
-                continue;
-            }
-            let max_c = if entry.ability == Ab::SPECTRAL_SLUG {
-                self.lv_int(unit, &MUERTA_SPECTRAL_SLUG_V.ability_charges, 0)
-            } else {
-                let lvl = self.carried_level(unit, Ab::DEAD_SHOT);
-                if lvl > 0 {
-                    self.lv_int(
-                        unit,
-                        &MUERTA_DEAD_SHOT_V.ability_charges,
-                        usize::from(lvl - 1),
-                    )
-                } else {
-                    0
-                }
-            };
-            entry.charges = max_c.clamp(0, i32::from(u8::MAX)) as u8;
-            entry.restore_ticks = 0;
-        }
-        self.muerta.charges = entries;
     }
 
     fn tick_dead_shot_ricochets(&mut self) {
@@ -1176,7 +1009,6 @@ impl World {
     /// Cleans up Muerta runtime state on death, reincarnation, or ResetHero.
     pub(crate) fn teardown_muerta(&mut self, entity: Entity, full: bool, reset: bool) {
         if full {
-            self.muerta.charges.retain(|c| c.unit != entity);
             self.muerta.ricochets.retain(|r| r.owner != entity);
             self.muerta.calling_zones.retain(|z| z.owner != entity);
             self.muerta

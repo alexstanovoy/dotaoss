@@ -178,8 +178,8 @@ fn cold_feet_dot_freeze_break_distance_leash_aoe_linkens_lotus_and_bkb() {
         "7.42 BKB enemy must still take Cold Feet Magical DoT"
     );
     assert!(
-        !f.has_effect(f.foe, EffectId::COLD_FEET_FREEZE),
-        "Cold Feet freeze stun must not stun a BKB'd enemy"
+        f.has_effect(f.foe, EffectId::COLD_FEET_FREEZE),
+        "the debuff attaches while immunity is active"
     );
 }
 

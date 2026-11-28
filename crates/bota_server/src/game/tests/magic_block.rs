@@ -239,3 +239,115 @@ fn infused_raindrops_add_their_mana_regeneration() {
     let gained = with - world.stats.get(hero).expect("derived").mana_regen;
     assert!((gained - carried.mana_regen).raw.abs() <= 1, "{gained:?}");
 }
+
+#[test]
+fn piercing_magic_skips_immunity_resistance_and_keeps_carried_resistance() {
+    let (mut world, hero, enemy, _) = carrier(0);
+    world.inventory.get_mut(hero).unwrap().slots[0] = None;
+    hand_item(&mut world, hero, ItemId::CLOAK, 0);
+    world.refresh_stats();
+    let ordinary = world.stats.get(hero).unwrap().magic_resist_bp;
+    put_on(&mut world, hero, bota_core::ModifierKind::SpellImmunity, 90);
+    world.refresh_stats();
+    let combined = world.stats.get(hero).unwrap().magic_resist_bp;
+    for (pierces, resistance) in [(false, combined), (true, ordinary)] {
+        world.hits.push_back(
+            crate::game::Hit::spell(
+                Some(enemy),
+                None,
+                hero,
+                100,
+                DamageKind::Magical,
+                rules::NOMINAL_BP,
+            )
+            .with_pierces_immunity(pierces),
+        );
+        let taken = world
+            .step()
+            .into_iter()
+            .find_map(|event| match event.kind() {
+                EventKind::Damaged { target, amount, .. } if target == wire_id(hero) => {
+                    Some(amount)
+                }
+                _ => None,
+            });
+        assert_eq!(
+            taken,
+            Some(mitigate(100, DamageKind::Magical, Fixed::ZERO, resistance))
+        );
+    }
+}
+
+#[test]
+fn positive_hostile_damage_mutes_blink_for_ninety_ticks_with_octarine() {
+    let mut fx = super::hero_harness::HeroTestFixture::new(bota_proto::HeroId::LION, 600);
+    let world = &mut fx.world;
+    hand_item(world, fx.hero, ItemId::BLINK_DAGGER, 0);
+    world.inventory.get_mut(fx.hero).unwrap().slots[1] =
+        Some(fresh_stack(ItemId::OCTARINE_CORE, 0));
+    world.refresh_stats();
+    assert!(world.stats.get(fx.hero).unwrap().cooldown_rate_bp < rules::NOMINAL_BP);
+    world.push_hit(Some(fx.foe), fx.hero, 40, DamageKind::Pure, None);
+    world.step();
+    assert_eq!(slot_of(world, fx.hero, 0).unwrap().cooldown, 90);
+}
+
+#[test]
+fn magical_projectiles_and_unit_spells_pay_immunity_resistance() {
+    use super::hero_harness::HeroTestFixture;
+    use bota_core::ModifierKind;
+    use bota_proto::{AbilityId as Ab, HeroId, Inflictor, Target};
+
+    for (hero, ability, dragon_form) in [
+        (HeroId::DRAGON_KNIGHT, Ab::DRAGON_TAIL, false),
+        (HeroId::DRAGON_KNIGHT, Ab::DRAGON_TAIL, true),
+        (HeroId::UNDYING, Ab::SOUL_RIP, false),
+        (HeroId::PHANTOM_LANCER, Ab::SPIRIT_LANCE, false),
+        (HeroId::VISAGE, Ab::SOUL_ASSUMPTION, false),
+    ] {
+        let damage = |immune| {
+            let mut fx = HeroTestFixture::new(hero, 130);
+            let (by, on) = (fx.hero, fx.foe);
+            if dragon_form {
+                assert!(fx.world.cast_elder_dragon_form(by, 0));
+            }
+            if ability == Ab::SOUL_RIP {
+                fx.spawn_seated(2, Team::Radiant, HeroId::LION, (130, 50));
+            }
+            if immune {
+                put_on(&mut fx.world, on, ModifierKind::SpellImmunity, 100);
+            }
+            fx.world.refresh_stats();
+            let target = Target::Unit(wire_id(on));
+            assert!(
+                match ability {
+                    Ab::DRAGON_TAIL => fx.world.cast_dragon_tail(by, 0, target),
+                    Ab::SOUL_RIP => fx.world.cast_soul_rip(by, 0, target),
+                    Ab::SPIRIT_LANCE => fx.world.cast_spirit_lance(by, 0, target),
+                    Ab::SOUL_ASSUMPTION => fx.world.cast_soul_assumption(by, 0, target),
+                    _ => unreachable!(),
+                },
+                "{ability:?}"
+            );
+            (0..25)
+                .flat_map(|_| fx.world.step())
+                .find_map(|event| match event.kind() {
+                    EventKind::Damaged {
+                        target,
+                        amount,
+                        inflictor: Some(Inflictor::Ability(id)),
+                        ..
+                    } if target == wire_id(on) && id == ability => Some(amount),
+                    _ => None,
+                })
+                .expect("magic spell lands")
+        };
+        let ordinary = damage(false);
+        let protected = damage(true);
+        assert!(ordinary > 0);
+        assert!(
+            (protected * 5 - ordinary * 2).abs() <= 4,
+            "{ability:?} {dragon_form} {ordinary} {protected}"
+        );
+    }
+}

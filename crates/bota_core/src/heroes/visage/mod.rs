@@ -40,6 +40,7 @@ const fn familiar_unit(level: usize) -> UnitDef {
         .int();
     UnitDef {
         kind: UnitKind::CreepNeutral,
+        creep_hero: true,
         max_hp: if hp > 0 { hp } else { 450 },
         max_mana: 0,
         damage: if dmg > 0 { dmg } else { 25 },

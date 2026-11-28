@@ -329,7 +329,7 @@ impl World {
             let oldest = self.bane.nightmares.remove(0);
             self.clear_nightmare(oldest);
         }
-        let ally = self.team.get(entry.caster) == self.team.get(entry.victim);
+        let allegiance = self.spell_target_allegiance(entry.caster, entry.victim);
         for (effect, flags, ticks) in [
             (Ef::BANE_NIGHTMARE_INVULN, ModFlags::INVULNERABLE, invuln),
             (Ef::BANE_NIGHTMARE, ModFlags::STUNNED, Some(sleep)),
@@ -347,10 +347,16 @@ impl World {
                 Some(Inflictor::Ability(Ab::NIGHTMARE)),
                 Some(ticks),
             );
-            if resist && !ally {
-                self.put_modifier(entry.victim, modifier);
+            if resist && allegiance == crate::game::ModifierAllegiance::Hostile {
+                self.put_modifier_allegiant(entry.victim, modifier, allegiance);
             } else {
-                self.apply_modifier(super::modifiers::ApplyCtx::fixed(entry.victim), modifier);
+                self.apply_modifier(
+                    super::modifiers::ApplyCtx::fixed(entry.victim),
+                    Modifier {
+                        allegiance: Some(allegiance),
+                        ..modifier
+                    },
+                );
             }
         }
         self.ensure_stats(entry.victim);
@@ -402,7 +408,7 @@ impl World {
                 return false;
             }
             if let Some(direction) = nightmare.direction
-                && !self.is_debuff_immune(nightmare.victim)
+                && !self.blocks_instant_effect(nightmare.victim, false)
                 && !self.rooted(nightmare.victim)
                 && let Some(pos) = self.pos(nightmare.victim)
             {
@@ -728,7 +734,14 @@ impl World {
                 continue;
             };
             let entry = self.bane.nightmares[index];
-            if blow.source == Some(entry.caster) {
+            if blow.source == Some(entry.caster)
+                || (self.drafted_kits.enabled
+                    && blow.attack
+                    && blow.source.is_some_and(|attacker| {
+                        self.hero_innate(attacker) == Some(Ab::ICHOR_OF_NYCTASHA)
+                            || self.carried_level(attacker, Ab::NIGHTMARE) > 0
+                    }))
+            {
                 continue;
             }
             let Some(remaining) = self.nightmare_ticks(entry) else {
@@ -765,7 +778,7 @@ impl World {
             && self.stats.get(attacker).is_some_and(|stats| {
                 !stats.spell_immune && !stats.invulnerable && !stats.out_of_world
             })
-            && !self.is_debuff_immune(attacker)
+            && !self.blocks_instant_effect(attacker, false)
     }
 
     pub(crate) fn on_damage_bane(&mut self, felt: &[Landed]) {

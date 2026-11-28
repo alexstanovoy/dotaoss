@@ -153,6 +153,7 @@ fn frostbite_root_disarm_true_sight_dot_creep_4x_and_talents() {
             ticks_total: Some(400),
             breakable: false,
             cached_radius: None,
+            allegiance: None,
             pierces_immunity: false,
             move_speed_bp: 0,
             echo_stomp_sleep: None,

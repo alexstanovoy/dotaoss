@@ -12,6 +12,7 @@ use bota_proto::{
     UnitKind, Vec2,
 };
 
+use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::game::carriers::Carrier;
 use crate::game::{
     Entity, Event, EventVisibility, HeldRune, Modifier, Purpose, Rune, Transform, Visibility,
@@ -85,6 +86,77 @@ impl World {
             self.rune.remove(entity);
             self.despawn(entity);
         }
+    }
+
+    fn replace_rune_illusions(&mut self, hero: Entity) {
+        let Some(from) = self.transform.get(hero).copied() else {
+            return;
+        };
+        if self.team.get(hero).is_none()
+            || self.owner.get(hero).is_none()
+            || self.hero.get(hero).is_none()
+        {
+            return;
+        }
+        let full_pools = self.stats.get(hero).is_some_and(|stats| {
+            self.health
+                .get(hero)
+                .is_some_and(|health| health.hp == stats.max_hp)
+                && self
+                    .mana
+                    .get(hero)
+                    .is_some_and(|mana| mana.mana == stats.max_mana)
+        });
+        let (old, others): (Vec<_>, Vec<_>) = self
+            .owned_illusions(hero)
+            .partition(|&unit| self.is_rune_illusion(unit));
+        if full_pools && others.is_empty() {
+            self.make_rune_illusions(hero);
+            return;
+        }
+        for other in old {
+            self.despawn(other);
+        }
+        self.dispel(
+            hero,
+            crate::game::Dispel::Debuffs,
+            crate::game::DispelPower::Basic,
+        );
+        self.set_order(hero, crate::game::UnitOrder::Stand);
+        let ranged = self
+            .stats
+            .get(hero)
+            .is_some_and(|stats| stats.projectile_speed.is_some());
+        let taken_bp = if ranged {
+            bota_core::ILLUSION_RANGED_TAKEN_BP
+        } else {
+            bota_core::ILLUSION_MELEE_TAKEN_BP
+        };
+        for nth in 0..bota_core::ILLUSION_RUNE_COUNT {
+            let pos = self.illusion_ring_pos(hero, from, nth, bota_core::ILLUSION_RUNE_COUNT);
+            self.spawn_illusion(IllusionSpec {
+                owner: hero,
+                template_unit: hero,
+                pos,
+                facing: from.facing,
+                dealt_bp: bota_core::ILLUSION_DEALT_BP,
+                taken_bp,
+                item_potency: bota_core::ItemPotency::ILLUSION_RUNE,
+                inflictor: None,
+                lifetime: IllusionLifetime::OnIllusion(bota_core::ILLUSION_RUNE_TICKS),
+                bounty_override: None,
+                copy_hp_mana: true,
+            });
+        }
+        self.call_off_aims_at(hero);
+        self.settle();
+    }
+
+    fn is_rune_illusion(&self, entity: Entity) -> bool {
+        self.modifiers.get(entity).is_some_and(|mods| {
+            mods.active()
+                .any(|held| held.kind == ModifierKind::Illusion && held.inflictor.is_none())
+        })
     }
 
     /// Puts a power rune of the next kind of the cycle at a river spot drawn
@@ -263,6 +335,7 @@ impl World {
                 .and_then(Option::as_mut)
         {
             stack.touched = true;
+            stack.for_sale = false;
             stack.rune = Some(HeldRune {
                 kind,
                 ticks_left: BOTTLE_RUNE_TICKS,
@@ -293,10 +366,9 @@ impl World {
     fn empty_bottle_of(&self, hero: Entity) -> Option<usize> {
         let bag = self.inventory.get(hero)?;
         (0..bota_core::rules::INVENTORY_SLOTS).find(|&slot| {
-            bag.slot(slot)
-                .copied()
-                .flatten()
-                .is_some_and(|stack| stack.rune.is_none() && stores_runes(stack.id))
+            bag.slot(slot).copied().flatten().is_some_and(|stack| {
+                stack.mute == 0 && stack.rune.is_none() && stores_runes(stack.id)
+            })
         })
     }
 
@@ -331,7 +403,7 @@ impl World {
             }
             RuneKind::Invisibility => self.wear_rune(hero, ModifierKind::RuneInvisibility, kind),
             RuneKind::Shield => self.wear_shield(hero),
-            RuneKind::Illusion => self.make_rune_illusions(hero),
+            RuneKind::Illusion => self.replace_rune_illusions(hero),
         }
     }
 
@@ -519,19 +591,18 @@ impl World {
         });
     }
 
-    /// Runs the Bottles' clocks one tick: the rune each holds runs down and
-    /// takes effect by itself when its time is out (lost if its hero lies
-    /// fallen), and a Bottle with no rune in it that its hero carries
-    /// inside its fountain's reach is filled on every whole second.
+    /// Advances physical hero and bear Bottles. A held rune expires on its
+    /// own clock; empty Bottles refill on the fountain aura's whole-second beat.
     pub(crate) fn tick_bottles(&mut self) {
         let beat = self.clock().is_multiple_of(BOTTLE_REFILL_PERIOD_TICKS);
-        for index in 0..self.seats.len() {
-            let Some(hero) = self.seats[index].unit else {
+        let holders = self.take_entity_snapshot();
+        for holder in holders.iter().copied() {
+            if !self.has_hero_inventory(holder) || !self.physical_inventory(holder) {
                 continue;
-            };
-            if self.alive(hero) {
-                self.tick_bottles_of(hero, index, beat);
-            } else if let Some(bag) = self.inventory.get_mut(hero) {
+            }
+            if self.alive(holder) {
+                self.tick_bottles_of(holder, beat);
+            } else if let Some(bag) = self.inventory.get_mut(holder) {
                 for stack in bag.every_stack_mut() {
                     let Some(rune) = stack.rune.as_mut() else {
                         continue;
@@ -543,10 +614,11 @@ impl World {
                 }
             }
         }
+        self.recycle_entity_snapshot(holders);
     }
 
-    fn tick_bottles_of(&mut self, hero: Entity, seat: usize, beat: bool) {
-        let in_fountain = beat && self.in_own_fountain(hero, self.seats[seat].team);
+    fn tick_bottles_of(&mut self, hero: Entity, beat: bool) {
+        let fountain = beat && self.has_effect(hero, bota_proto::EffectId::FOUNTAIN);
         for slot in 0..bota_core::rules::INVENTORY_SLOTS {
             let Some(stack) = self.held_in_bag(hero, slot) else {
                 continue;
@@ -556,7 +628,7 @@ impl World {
             }
             let Some(rune) = stack.rune else {
                 let full = full_charges(stack.id);
-                if in_fountain && stack.charges < full {
+                if fountain && stack.mute == 0 && stack.charges < full {
                     self.set_charges(hero, slot, full);
                 }
                 continue;

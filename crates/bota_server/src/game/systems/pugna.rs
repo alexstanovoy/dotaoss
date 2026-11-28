@@ -65,14 +65,6 @@ pub struct LifeDrainLink {
     pub damage_amp_bp: i32,
 }
 
-/// Scepter Oblivion Savant charge pool for a hero.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct OblivionCharge {
-    pub owner: Entity,
-    pub charges: u8,
-    pub restore_left: u16,
-}
-
 /// A recent cast waiting out the Scepter recast buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct OblivionRecast {
@@ -88,9 +80,10 @@ pub struct PugnaState {
     pub blasts: Vec<NetherBlastPending>,
     pub wards: Vec<NetherWardEntry>,
     pub drains: Vec<LifeDrainLink>,
-    pub oblivion_charges: Vec<OblivionCharge>,
     pub destroyed_towers: u16,
     oblivion_recasts: Vec<OblivionRecast>,
+    #[cfg(test)]
+    pub oblivion_charges: [u8; 0],
 }
 
 impl PugnaState {
@@ -100,15 +93,11 @@ impl PugnaState {
             blasts,
             wards,
             drains,
-            oblivion_charges,
             destroyed_towers: _,
             oblivion_recasts,
+            ..
         } = self;
-        blasts.is_empty()
-            && wards.is_empty()
-            && drains.is_empty()
-            && oblivion_charges.is_empty()
-            && oblivion_recasts.is_empty()
+        blasts.is_empty() && wards.is_empty() && drains.is_empty() && oblivion_recasts.is_empty()
     }
 }
 impl World {
@@ -223,50 +212,13 @@ impl World {
 
     /// Spends a charge after an accepted cast bypasses its current cooldown.
     pub(crate) fn consume_oblivion_savant_charge(&mut self, caster: Entity) {
-        let charges = self.oblivion_savant_charges(caster);
-        let restore_ticks = self
-            .lv_ticks(
-                caster,
-                &PUGNA_OBLIVION_SAVANT_V.ability_charge_restore_time,
-                0,
-            )
-            .min(u32::from(u16::MAX)) as u16;
-        if let Some(entry) = self
-            .pugna
-            .oblivion_charges
-            .iter_mut()
-            .find(|entry| entry.owner == caster)
-        {
-            entry.charges = charges - 1;
-            if entry.restore_left == 0 {
-                entry.restore_left = restore_ticks;
-            }
-        } else {
-            self.pugna.oblivion_charges.push(OblivionCharge {
-                owner: caster,
-                charges: charges - 1,
-                restore_left: restore_ticks,
-            });
-        }
+        let _ = self.consume_ability_charge(caster, AbilityId::OBLIVION_SAVANT);
     }
 
     /// Current Scepter Oblivion Savant charges for `unit` (0 if no Scepter or innate).
     pub fn oblivion_savant_charges(&self, unit: Entity) -> u8 {
-        if !self.has_scepter(unit) || !self.has_ability_or_innate(unit, AbilityId::OBLIVION_SAVANT)
-        {
-            return 0;
-        }
-        let max_charges = self
-            .lv_int(unit, &PUGNA_OBLIVION_SAVANT_V.ability_charges, 0)
-            .max(0) as u8;
-        if max_charges == 0 {
-            return 0;
-        }
-        self.pugna
-            .oblivion_charges
-            .iter()
-            .find(|c| c.owner == unit)
-            .map_or(max_charges, |c| c.charges.min(max_charges))
+        self.remaining_charges(unit, AbilityId::OBLIVION_SAVANT)
+            .unwrap_or(0)
     }
 
     /// Q — Nether Blast (`pugna_nether_blast`): schedules a delayed AoE Magical explosion
@@ -867,37 +819,6 @@ impl World {
         self.pugna
             .oblivion_recasts
             .retain(|cast| self.tick < cast.ready_at);
-        for index in (0..self.pugna.oblivion_charges.len()).rev() {
-            let mut entry = self.pugna.oblivion_charges[index];
-            if !self.entities.contains(entry.owner) {
-                self.pugna.oblivion_charges.remove(index);
-                continue;
-            }
-            let max_charges = self
-                .lv_int(entry.owner, &PUGNA_OBLIVION_SAVANT_V.ability_charges, 0)
-                .max(0) as u8;
-            if entry.charges >= max_charges {
-                self.pugna.oblivion_charges.remove(index);
-                continue;
-            }
-
-            entry.restore_left = entry.restore_left.saturating_sub(1);
-            if entry.restore_left == 0 {
-                entry.charges += 1;
-                if entry.charges == max_charges {
-                    self.pugna.oblivion_charges.remove(index);
-                    continue;
-                }
-                entry.restore_left = self
-                    .lv_ticks(
-                        entry.owner,
-                        &PUGNA_OBLIVION_SAVANT_V.ability_charge_restore_time,
-                        0,
-                    )
-                    .min(u32::from(u16::MAX)) as u16;
-            }
-            self.pugna.oblivion_charges[index] = entry;
-        }
     }
 
     /// Cleans up Pugna runtime state on Death, Reincarnation, or ResetHero.
@@ -929,7 +850,6 @@ impl World {
                     self.discard(w);
                 }
             }
-            self.pugna.oblivion_charges.retain(|c| c.owner != entity);
             self.pugna
                 .oblivion_recasts
                 .retain(|cast| cast.caster != entity);

@@ -3,7 +3,7 @@
 
 use bota_core::heroes::morphling::data as d;
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
-use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed};
+use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor};
 
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
@@ -82,14 +82,14 @@ impl World {
                 DamageKind::Magical,
                 amp,
             );
-            if !self.is_debuff_immune(target) {
-                self.apply_ability_mod(
-                    target,
-                    ModifierKind::Stunned,
-                    Some(owner),
-                    Ab::ADAPTIVE_STRIKE,
-                    Some(strike.stun_ticks.max(1)),
-                );
+            self.apply_ability_mod(
+                target,
+                ModifierKind::Stunned,
+                Some(owner),
+                Ab::ADAPTIVE_STRIKE,
+                Some(strike.stun_ticks.max(1)),
+            );
+            if !self.blocks_instant_effect(target, false) {
                 let from = self.pos(owner).unwrap_or_default();
                 self.push_unit_away(
                     owner,
@@ -99,8 +99,8 @@ impl World {
                     strike.knockback,
                     strike.knockback_ticks.max(1),
                 );
-                self.ensure_stats(target);
             }
+            self.ensure_stats(target);
             false
         });
         strikes.append(&mut self.morphling.strikes);
@@ -160,35 +160,49 @@ impl World {
         entry.progress -= rules::TICKS_PER_SECOND;
         // `mana_cost` is a second's worth, so each of `morph_rate` points pays its share.
         let cost = Fixed::from_int(self.lv_int(unit, mana_cost, level)) / Fixed::from_int(rate);
-        let attributes = self
-            .stats
-            .get(unit)
-            .map(|s| s.attributes)
-            .unwrap_or_default();
-        let giving = if toward_agility {
-            attributes.strength
-        } else {
-            attributes.agility
-        };
+        let giving =
+            self.shiftable_attribute(unit, toward_agility, self.morphling.shifted[at].agility);
         let mana = self.mana.get(unit).map_or(Fixed::ZERO, |m| m.mana);
         if mana < cost {
             self.cast_attribute_shift(unit, level, toward_agility);
             return;
         }
-        if giving <= Fixed::ONE {
+        let points = Fixed::from_int(self.lv_int(unit, points, level)).min(giving - Fixed::ONE);
+        if points <= Fixed::ZERO {
             return;
         }
         if let Some(pool) = self.mana.get_mut(unit) {
             pool.mana -= cost;
         }
-        let points = self.lv_int(unit, points, level);
-        let step = i16::try_from(if toward_agility { points } else { -points }).unwrap_or(0);
+        let step = if toward_agility { points } else { -points };
         self.morphling.shifted[at].agility += step;
         self.lay_shifted_points(unit, self.morphling.shifted[at].agility);
     }
 
+    fn shiftable_attribute(&self, unit: Entity, toward_agility: bool, shifted: Fixed) -> Fixed {
+        let Some(def) = self.def.get(unit).map(|def| def.0) else {
+            return Fixed::ZERO;
+        };
+        let level = self
+            .level
+            .get(unit)
+            .map_or(0, |level| i32::from(level.0.saturating_sub(1)));
+        let learned = self
+            .abilities
+            .get(unit)
+            .map_or(0, |book| i32::from(book.attribute_bonus));
+        let attributes = def.attributes
+            + def.per_level.attributes.scaled(Fixed::from_int(level))
+            + bota_proto::Attributes::all(learned * rules::ATTRIBUTE_BONUS_POINTS);
+        if toward_agility {
+            attributes.strength - shifted
+        } else {
+            attributes.agility + shifted
+        }
+    }
+
     /// Re-lays the shifted points as one modifier, keeping health's share of its pool.
-    pub(crate) fn lay_shifted_points(&mut self, unit: Entity, agility: i16) {
+    pub(crate) fn lay_shifted_points(&mut self, unit: Entity, agility: Fixed) {
         let before = self.stats.get(unit).map(|s| s.max_hp).unwrap_or(Fixed::ONE);
         let hp = self.health.get(unit).map_or(Fixed::ONE, |h| h.hp);
         self.remove_modifiers_where(unit, crate::game::RemovalReason::Replaced, |m| {
@@ -198,14 +212,21 @@ impl World {
             effect: Ef::ATTRIBUTE_SHIFT,
             dispel: Dispel::No,
             stackable: false,
-            delta: StatDelta {
-                agi_delta: agility,
-                str_delta: -agility,
-                ..StatDelta::ZERO
-            },
+            delta: StatDelta::ZERO,
             flags: ModFlags::NONE,
         };
-        self.apply_ability_mod(unit, shifted, Some(unit), Ab::ATTRIBUTE_SHIFT_AGI, None);
+        self.put_modifier(
+            unit,
+            crate::game::Modifier {
+                runtime: Some(crate::game::ModifierRuntime::AttributeShift(agility)),
+                ..crate::game::Modifier::new(
+                    shifted,
+                    Some(unit),
+                    Some(Inflictor::Ability(Ab::ATTRIBUTE_SHIFT_AGI)),
+                    None,
+                )
+            },
+        );
         self.ensure_stats(unit);
         let after = self.stats.get(unit).map(|s| s.max_hp).unwrap_or(Fixed::ONE);
         if let Some(health) = self.health.get_mut(unit) {
@@ -219,9 +240,14 @@ impl World {
     }
 
     fn tick_morph_forms(&mut self) {
+        let now = self.tick;
+        let entities = &self.entities;
+        self.morphling
+            .charge_history
+            .retain(|held| held.charges.fully_ready_at() > now && entities.contains(held.owner));
         let mut ended = self.entity_scratch.take();
         ended.extend(self.morphling.forms.iter().filter_map(|form| {
-            (form.expires_at <= self.tick || !self.alive(form.owner)).then_some(form.owner)
+            (form.expires_at <= now || !self.alive(form.owner)).then_some(form.owner)
         }));
         for &unit in ended.iter() {
             self.revert_morph(unit);
@@ -238,5 +264,6 @@ impl World {
             .strikes
             .retain(|s| s.owner != entity && s.target != entity);
         state.shifted.retain(|held| held.owner != entity);
+        state.charge_history.retain(|held| held.owner != entity);
     }
 }

@@ -6,11 +6,13 @@ use bota_core::heroes::antimage::data::ANTIMAGE_COUNTERSPELL_V as CS_V;
 use bota_core::{
     BlinkLand, ForceKind, InvisSpec, ModifierKind, SpellCastProc, SpellShieldSpec, item_def, rules,
 };
-use bota_proto::{EffectId, Fixed, Inflictor, ItemId, Target, Team, UnitKind, Vec2};
+use bota_proto::{EffectId, Fixed, Inflictor, ItemId, SlotId, Target, Team, UnitKind, Vec2};
 
 use super::item_cast::push_bounded;
 use crate::engine::{Fnv, StateHash};
-use crate::game::{Dispel, DispelPower, Entity, Modifier, Push, PushPhase, World, wire_id};
+use crate::game::{
+    Dispel, DispelPower, Entity, FowViewer, Modifier, Push, PushPhase, World, wire_id,
+};
 
 /// Tree-felling radius along a forced-movement path (Force Staff, Hurricane Pike, Harpoon).
 const FORCE_TREE_RADIUS: i32 = 100;
@@ -67,16 +69,58 @@ fn is_smoke(held: &Modifier) -> bool {
     matches!(held.kind, ModifierKind::SmokeOfDeceit { .. })
 }
 
+/// Recorded visibility mark ownership surviving source entity despawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MarkSightRecord {
+    pub target: Entity,
+    pub effect: EffectId,
+    pub source: Entity,
+    pub side: Team,
+    pub full_track_vision: bool,
+}
+
+/// Per-entity pathing capability and deferred landing state (covered by world fingerprint).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PathingCapState {
+    pub entity: Entity,
+    pub caps: u8,
+    pub tree_radius: i32,
+    pub last_valid: Option<Vec2>,
+}
+
+/// Active unit-targeted Grappling Claw pull metadata owned by `Push` arbitration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct GrapplePull {
+    pub owner: Entity,
+    pub target: Entity,
+    pub land_distance: i32,
+    pub break_distance: i32,
+    pub slow_pct: i32,
+    pub slow_ticks: u32,
+}
+
 /// World-level state for Item Wave C mechanics.
 /// Empty by default, contributing zero bytes to the world fingerprint when unused.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ItemWaveCState {
     pub dust_zones: Vec<DustZone>,
+    gem_scans: Vec<(FowViewer, SlotId)>,
+    attack_proc_waits: Vec<(Entity, ItemId, u32)>,
     pub smoke_spreads: Vec<SmokeSpread>,
     /// Per-entity passive Echo Strike (Echo Sabre / Harpoon) remaining cooldown ticks.
     pub echo_cooldowns: Vec<(Entity, u32)>,
     /// Per-entity passive Phylactery / Caduceus cooldowns: `(entity, enemy_cd, ally_cd)`.
     pub spell_proc_cooldowns: Vec<(Entity, u32, u32)>,
+    /// Sorted list of living entities hidden/invis at the previous disjoint check.
+    pub(crate) hidden_entities: Vec<Entity>,
+    /// Sorted per-entity flight/tree-walk capability and pending landing state.
+    pub(crate) pathing_caps: Vec<PathingCapState>,
+    /// Recorded mark-sight source attribution surviving source despawn.
+    pub(crate) mark_sights: Vec<MarkSightRecord>,
+    /// Unit-targeted Grappling Claw pulls owned by forced-motion `Push`.
+    pub(crate) grapple_pulls: Vec<GrapplePull>,
+    /// Last legally observed target positions for pending unit-targeted casts.
+    pub(crate) cast_last_seen: Vec<(Entity, Vec2)>,
     /// Re-entrancy guard preventing Lotus Orb infinite reflection loops.
     pub reflecting: bool,
     /// True only while an Echo Shell or Counterspell ability copy runs.
@@ -93,6 +137,20 @@ impl StateHash for ItemWaveCState {
             !self.reflecting && !self.echo_cast && self.reflect_debuff_amp_pct == 0,
             "reflecting re-entrancy guard must be false at state_hash boundary"
         );
+        if !self.attack_proc_waits.is_empty() {
+            fnv.u8(0x6E);
+            fnv.u32(self.attack_proc_waits.len() as u32);
+            for &(unit, group, until) in &self.attack_proc_waits {
+                unit.state_hash(fnv);
+                group.0.state_hash(fnv);
+                fnv.u32(until);
+            }
+        }
+        if !self.gem_scans.is_empty() {
+            fnv.u8(0x6D);
+            self.gem_scans.state_hash(fnv);
+        }
+        self.hash_transition_state(fnv);
         if self.dust_zones.is_empty()
             && self.smoke_spreads.is_empty()
             && self.echo_cooldowns.is_empty()
@@ -142,6 +200,59 @@ impl StateHash for ItemWaveCState {
     }
 }
 
+impl ItemWaveCState {
+    fn hash_transition_state(&self, fnv: &mut Fnv) {
+        if !self.hidden_entities.is_empty() {
+            fnv.u8(0x6F);
+            fnv.u32(self.hidden_entities.len() as u32);
+            for &entity in &self.hidden_entities {
+                entity.state_hash(fnv);
+            }
+        }
+        if !self.pathing_caps.is_empty() {
+            fnv.u8(0x70);
+            fnv.u32(self.pathing_caps.len() as u32);
+            for state in &self.pathing_caps {
+                state.entity.state_hash(fnv);
+                fnv.u8(state.caps);
+                fnv.i32(state.tree_radius);
+                state.last_valid.state_hash(fnv);
+            }
+        }
+        if !self.mark_sights.is_empty() {
+            fnv.u8(0x71);
+            fnv.u32(self.mark_sights.len() as u32);
+            for rec in &self.mark_sights {
+                rec.target.state_hash(fnv);
+                rec.effect.0.state_hash(fnv);
+                rec.source.state_hash(fnv);
+                fnv.team(rec.side);
+                fnv.u8(u8::from(rec.full_track_vision));
+            }
+        }
+        if !self.grapple_pulls.is_empty() {
+            fnv.u8(0x72);
+            fnv.u32(self.grapple_pulls.len() as u32);
+            for pull in &self.grapple_pulls {
+                pull.owner.state_hash(fnv);
+                pull.target.state_hash(fnv);
+                fnv.i32(pull.land_distance);
+                fnv.i32(pull.break_distance);
+                fnv.i32(pull.slow_pct);
+                fnv.u32(pull.slow_ticks);
+            }
+        }
+        if !self.cast_last_seen.is_empty() {
+            fnv.u8(0x73);
+            fnv.u32(self.cast_last_seen.len() as u32);
+            for &(caster, at) in &self.cast_last_seen {
+                caster.state_hash(fnv);
+                at.state_hash(fnv);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 impl crate::engine::Specimen for ItemWaveCState {
     fn low() -> Self {
@@ -172,8 +283,33 @@ impl crate::engine::Specimen for ItemWaveCState {
                 spread_ticks_left: 60,
                 affected: vec![crate::engine::Specimen::high()],
             }],
+            attack_proc_waits: vec![(crate::engine::Specimen::high(), ItemId::MAELSTROM, 6)],
+            gem_scans: vec![(crate::engine::Specimen::high(), SlotId(1))],
             echo_cooldowns: vec![(crate::engine::Specimen::high(), 150)],
             spell_proc_cooldowns: vec![(crate::engine::Specimen::high(), 240, 120)],
+            hidden_entities: vec![crate::engine::Specimen::high()],
+            pathing_caps: vec![PathingCapState {
+                entity: crate::engine::Specimen::high(),
+                caps: 1,
+                tree_radius: 200,
+                last_valid: Some(Vec2::from_ints(100, 200)),
+            }],
+            mark_sights: vec![MarkSightRecord {
+                target: crate::engine::Specimen::high(),
+                effect: EffectId::BOUNTY_HUNTER_TRACK,
+                source: crate::engine::Specimen::high(),
+                side: Team::Radiant,
+                full_track_vision: true,
+            }],
+            grapple_pulls: vec![GrapplePull {
+                owner: crate::engine::Specimen::high(),
+                target: crate::engine::Specimen::high(),
+                land_distance: 75,
+                break_distance: 2000,
+                slow_pct: 70,
+                slow_ticks: 21,
+            }],
+            cast_last_seen: vec![(crate::engine::Specimen::high(), Vec2::from_ints(100, 200))],
             reflecting: false,
             echo_cast: false,
             reflect_debuff_amp_pct: 0,
@@ -281,11 +417,7 @@ impl World {
         let reach = rules::units(bota_core::widened(radius, self.aoe_bonus_of(user)));
         let foes = self.foes_within(user, at, reach);
         for foe in foes {
-            if self
-                .stats
-                .get(foe)
-                .is_none_or(|s| s.invulnerable || s.spell_immune)
-            {
+            if self.is_spell_blocked(foe, false) {
                 continue;
             }
             self.push_item_magic_hit(user, item, foe, instant, amp_bp);
@@ -429,11 +561,7 @@ impl World {
         if accepted
             && item == ItemId::CADUCEUS
             && let Some(spec) = item_def(item).and_then(|def| def.spell_cast_proc)
-            && (!enemy
-                || !self
-                    .stats
-                    .get(on)
-                    .is_some_and(|s| s.invulnerable || s.spell_immune))
+            && (!enemy || !self.is_spell_blocked(on, false))
         {
             self.apply_spell_proc(user, item, on, spec, enemy);
         }
@@ -479,12 +607,6 @@ impl World {
         distance: i32,
         duration: u32,
     ) -> bool {
-        if self.push.contains(on)
-            || self.held_by_hook(on)
-            || self.stats.get(on).is_some_and(|s| s.forced_move_immune)
-        {
-            return false;
-        }
         let enemy_push = self.team.get(source) != self.team.get(on);
         let distance = if enemy_push {
             let kb_resist = self.stats.get(on).map_or(0, |s| s.knockback_resist_bp);
@@ -508,33 +630,29 @@ impl World {
             None => bota_core::point_ahead(tf.pos, tf.facing, distance),
         });
         let team = self.team.get(source).copied().unwrap_or(Team::Neutral);
-        self.push.insert(
-            on,
-            Push {
-                source,
-                inflictor,
-                team,
-                aim,
-                speed: Fixed::ZERO,
-                clear: tf.pos,
-                effect: None,
-                kind: crate::game::PushKind::Displace,
-                phase: PushPhase::Arc {
-                    from: tf.pos,
-                    started: self.tick,
-                    duration: duration.max(1),
-                    height: 0,
-                    tree_radius: if matches!(inflictor, Inflictor::Item(_)) {
-                        FORCE_TREE_RADIUS
-                    } else {
-                        0
-                    },
-                    landing: None,
+        let push = Push {
+            source,
+            inflictor,
+            team,
+            aim,
+            speed: Fixed::ZERO,
+            clear: tf.pos,
+            effect: None,
+            kind: crate::game::PushKind::Displace,
+            phase: PushPhase::Arc {
+                from: tf.pos,
+                started: self.tick,
+                duration: duration.max(1),
+                height: 0,
+                tree_radius: if matches!(inflictor, Inflictor::Item(_)) {
+                    FORCE_TREE_RADIUS
+                } else {
+                    0
                 },
+                landing: None,
             },
-        );
-        self.forget_walk(on);
-        true
+        };
+        self.start_forced_motion(on, push)
     }
 
     /// Whether `attacker` currently has Hurricane Pike's unlimited-range buff against enemy `target`.
@@ -626,7 +744,7 @@ impl World {
             self.item_wave_c.echo_cooldowns.push((attacker, cd));
         }
         self.mirror_passive_item_cooldown(attacker, cd, |def| def.echo_strike.is_some());
-        if self.stats.get(target).is_some_and(|s| !s.spell_immune) {
+        if !self.is_spell_blocked(target, false) {
             let kind = ModifierKind::EchoSabreSlow {
                 slow_pct: spec.slow_pct,
                 attack_slow: spec.attack_slow,
@@ -680,13 +798,7 @@ impl World {
             .find(|&&(entity, _, _)| entity == caster)
             .map_or((0, 0), |&(_, enemy, ally)| (enemy, ally));
         if enemy {
-            if enemy_cd > 0
-                || spec.enemy_damage <= 0
-                || self
-                    .stats
-                    .get(on)
-                    .is_none_or(|s| s.invulnerable || s.spell_immune)
-            {
+            if enemy_cd > 0 || spec.enemy_damage <= 0 || self.is_spell_blocked(on, false) {
                 return;
             }
             let cd = self.cooldown_after_rate(caster, spec.enemy_cooldown);
@@ -821,15 +933,12 @@ impl World {
         }
 
         // Basic dispel: debuffs on self/ally, buffs on enemy.
-        self.dispel(
-            on,
-            if enemy {
-                Dispel::Buffs
-            } else {
-                Dispel::Debuffs
-            },
-            DispelPower::Basic,
-        );
+        let dispel_kind = if enemy {
+            Dispel::Buffs
+        } else {
+            Dispel::Debuffs
+        };
+        self.dispel(on, dispel_kind, DispelPower::Basic);
         self.cancel_action(on);
         self.disjoint(on);
         let effect = if ally_castable {
@@ -837,19 +946,23 @@ impl World {
         } else {
             EffectId::CYCLONE
         };
-        let amp_bp = self.item_magic_amp(user);
-        self.put_item_modifier(
-            user,
-            item,
-            on,
+        let allegiance = if enemy {
+            crate::game::ModifierAllegiance::Hostile
+        } else {
+            crate::game::ModifierAllegiance::Friendly
+        };
+        let modifier = Modifier::new(
             ModifierKind::Cyclone {
                 effect,
                 drop_damage: if enemy { drop_damage } else { 0 },
                 movable_speed: if on == user { movable_speed } else { 0 },
-                damage_amp_bp: amp_bp,
+                damage_amp_bp: self.item_magic_amp(user),
             },
-            ticks,
+            Some(user),
+            Some(Inflictor::Item(item)),
+            Some(ticks),
         );
+        self.put_modifier_allegiant(on, modifier, allegiance);
         self.ensure_stats(on);
         true
     }
@@ -920,6 +1033,7 @@ impl World {
         for stack in bag.slots.iter_mut().take(rules::INVENTORY_SLOTS).flatten() {
             if stack.id == ItemId::LINKENS_SPHERE && stack.mute == 0 && stack.cooldown == 0 {
                 stack.cooldown = cooldown;
+                stack.touched = true;
                 return true;
             }
         }
@@ -1336,7 +1450,52 @@ impl World {
         }
         let radius = bota_core::widened(active_radius, self.aoe_bonus_of(user));
         self.add_fow_viewer_with_truesight(team, at, radius, rules::units(radius), duration);
+        if let Some((&owner, &viewer)) = self.owner.get(user).zip(self.fow_viewers.last()) {
+            self.prune_gem_scans();
+            push_bounded(
+                &mut self.item_wave_c.gem_scans,
+                crate::game::MAX_FOW_VIEWERS,
+                (viewer, owner),
+            );
+        }
         true
+    }
+
+    pub(super) fn evict_gem_scan_for_viewer(&mut self, evicted: crate::game::FowViewer) {
+        if let Some(pos) = self
+            .item_wave_c
+            .gem_scans
+            .iter()
+            .position(|(viewer, _)| *viewer == evicted)
+        {
+            self.item_wave_c.gem_scans.remove(pos);
+        }
+    }
+
+    pub(super) fn prune_gem_scans(&mut self) {
+        self.item_wave_c
+            .gem_scans
+            .retain(|(viewer, _)| viewer.until > self.tick && self.fow_viewers.contains(viewer));
+    }
+
+    /// Seats whose active Gem scan reveals a ward at this position to their side
+    /// (matching [`super::visibility::SightViewer::detects`] with `WARD_TRUE_SIGHT_BOUND`).
+    pub(super) fn gem_scan_providers(
+        &self,
+        side: Team,
+        at: Vec2,
+    ) -> impl Iterator<Item = SlotId> + '_ {
+        let bound = rules::units(rules::WARD_TRUE_SIGHT_BOUND);
+        self.item_wave_c
+            .gem_scans
+            .iter()
+            .filter_map(move |(viewer, owner)| {
+                (viewer.side == side
+                    && viewer.until > self.tick
+                    && at.within(viewer.at, viewer.true_sight_radius + bound)
+                    && self.fow_viewers.contains(viewer))
+                .then_some(*owner)
+            })
     }
 
     fn apply_smoke(
@@ -1470,11 +1629,41 @@ impl World {
         Some((side, at, DROPPED_GEM_VISION_RADIUS, false))
     }
 
+    /// Whether the carrier's proc family is still waiting, even if it moved to another slot.
+    pub fn item_attack_proc_waiting(&self, carrier: Entity, group: ItemId) -> bool {
+        self.item_wave_c
+            .attack_proc_waits
+            .iter()
+            .any(|&(unit, key, until)| unit == carrier && key == group && until > self.tick)
+    }
+
+    /// Records a per-body wait for a verified proc family.
+    pub fn start_item_attack_proc_wait(&mut self, carrier: Entity, group: ItemId, ticks: u32) {
+        if !matches!(group, ItemId::MAELSTROM | ItemId::SKULL_BASHER)
+            || !self.entities.contains(carrier)
+        {
+            return;
+        }
+        let until = self.tick.saturating_add(ticks);
+        let waits = &mut self.item_wave_c.attack_proc_waits;
+        if let Some((_, _, old)) = waits
+            .iter_mut()
+            .find(|(unit, key, _)| *unit == carrier && *key == group)
+        {
+            *old = (*old).max(until);
+        } else if until > self.tick {
+            waits.push((carrier, group, until));
+        }
+    }
+
     pub(crate) fn tick_item_wave_c(&mut self) {
         debug_assert!(
             !self.item_wave_c.reflecting,
             "reflecting re-entrancy guard must be false at tick boundary"
         );
+        self.item_wave_c
+            .attack_proc_waits
+            .retain(|&(carrier, _, until)| until > self.tick && self.entities.contains(carrier));
         // 1. Tick passive cooldowns.
         self.item_wave_c.echo_cooldowns.retain_mut(|(_, cd)| {
             *cd = cd.saturating_sub(1);
@@ -1488,6 +1677,9 @@ impl World {
                 *enemy > 0 || *ally > 0
             });
 
+        if !self.item_wave_c.gem_scans.is_empty() {
+            self.prune_gem_scans();
+        }
         self.tick_dust_zones();
         self.tick_item_wave_c_damage();
     }

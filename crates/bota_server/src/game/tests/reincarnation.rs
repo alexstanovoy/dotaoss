@@ -38,53 +38,33 @@ fn refresher_orb_leaves_ceaseless_dirge_on_cooldown() {
 
 #[test]
 fn refresher_orb_restores_all_shrapnel_charges() {
-    let mut fixture = HeroTestFixture::new(HeroId::SNIPER, 800);
-    let hero = fixture.hero;
-    let max = bota_core::rules::SHRAPNEL_CHARGES;
-    let restore = 300;
-    for _ in 0..max {
-        assert!(
-            fixture
-                .world
-                .sniper
-                .spend_shrapnel_charge(hero, max, restore)
-                .is_some()
-        );
-    }
-    assert_eq!(fixture.world.sniper.charges_of(hero, max), 0);
-
-    use_refresher(&mut fixture);
-
-    assert_eq!(fixture.world.sniper.charges_of(hero, max), max);
+    check_refresh_pool(HeroId::SNIPER, AbilityId::SHRAPNEL, false);
 }
 
 #[test]
 fn refresher_orb_restores_both_scepter_pounce_charges() {
-    let mut fixture = HeroTestFixture::new(HeroId::SLARK, 800);
+    check_refresh_pool(HeroId::SLARK, AbilityId::POUNCE, true);
+}
+
+fn check_refresh_pool(hero_id: HeroId, ability: AbilityId, scepter: bool) {
+    let mut fixture = HeroTestFixture::new(hero_id, 800);
     let hero = fixture.hero;
-    grant_scepter(&mut fixture.world, hero);
-    let restore = 300;
-    assert_eq!(
-        fixture.world.slark.spend_pounce_charge(hero, 2, restore),
-        Some(0)
-    );
-    assert_eq!(
-        fixture.world.slark.spend_pounce_charge(hero, 2, restore),
-        Some(u32::from(restore))
-    );
-    assert_eq!(
-        fixture.world.slark.spend_pounce_charge(hero, 2, restore),
-        None
-    );
+    fixture.set_level_and_skills(hero, 6, [1, 1, 1, 1]);
+    if scepter {
+        grant_scepter(&mut fixture.world, hero);
+    }
+    let max = fixture.world.remaining_charges(hero, ability).unwrap();
+    for _ in 0..max {
+        assert!(
+            fixture
+                .world
+                .consume_ability_charge(hero, ability)
+                .is_some()
+        );
+    }
+    assert_eq!(fixture.world.remaining_charges(hero, ability), Some(0));
 
     use_refresher(&mut fixture);
 
-    assert_eq!(
-        fixture.world.slark.spend_pounce_charge(hero, 2, restore),
-        Some(0)
-    );
-    assert_eq!(
-        fixture.world.slark.spend_pounce_charge(hero, 2, restore),
-        Some(u32::from(restore))
-    );
+    assert_eq!(fixture.world.remaining_charges(hero, ability), Some(max));
 }

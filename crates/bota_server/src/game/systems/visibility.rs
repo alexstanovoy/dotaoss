@@ -159,13 +159,6 @@ impl SightScratch {
     pub(crate) fn cached_line_hits(&self) -> usize {
         self.lines.hits
     }
-
-    #[cfg(test)]
-    pub(crate) fn has_true_viewer(&self, side: Team, at: Vec2, radius: i32) -> bool {
-        self.true_viewers.iter().any(|viewer| {
-            viewer.side == side && viewer.from == at && viewer.true_sight == Fixed::from_int(radius)
-        })
-    }
 }
 
 /// One entity as the sight system reads it: what it is, where it stands and
@@ -382,7 +375,7 @@ impl SightScratch {
                 continue;
             };
             *slot = seen;
-            if !row.true_sight_immune {
+            if !row.true_sight_immune && row.at.is_some() {
                 for side in [Team::Radiant, Team::Dire, Team::Neutral] {
                     if row.pack_hunter_reveal.by(side) {
                         slot.add(side);
@@ -717,7 +710,8 @@ impl World {
         flying: bool,
     ) {
         if self.fow_viewers.len() >= MAX_FOW_VIEWERS {
-            self.fow_viewers.remove(0);
+            let evicted = self.fow_viewers.remove(0);
+            self.evict_gem_scan_for_viewer(evicted);
         }
         self.fow_viewers.push(FowViewer {
             side,
@@ -733,6 +727,8 @@ impl World {
     pub(crate) fn expire_fow_viewers(&mut self) {
         let tick = self.tick;
         self.fow_viewers.retain(|viewer| viewer.until > tick);
+        self.prune_gem_scans();
+        self.sync_mark_sights();
     }
 }
 
@@ -1115,6 +1111,47 @@ impl World {
     /// world is known to its own side alone.
     pub fn sees_now(&self, team: Team, entity: Entity) -> bool {
         self.team.get(entity) == Some(&team) || self.shows(team, entity)
+    }
+
+    /// Side-aware visibility query for combat, targeting, and projectile disjoint checks.
+    #[must_use]
+    pub fn target_visible_to_side(&self, target: Entity, viewer: Team) -> bool {
+        if self.specialist_substituted(target) {
+            return false;
+        }
+        if self.team.get(target) == Some(&viewer) {
+            return true;
+        }
+        if self.trance_reveals(viewer, target) {
+            return true;
+        }
+        let Some(seen) = self.visibility.get(target) else {
+            return false;
+        };
+        if self.fog_lifted() && viewer != Team::Neutral {
+            return true;
+        }
+        let at = self.pos(target);
+        let side = self.team.get(target).copied();
+        let stats = self.stats.get(target);
+        let hides = stats.is_some_and(|s| s.hides);
+        let tsi = stats.is_some_and(|s| s.true_sight_immune);
+        let reveal = stats.map_or(Visibility::NONE, |s| s.pack_hunter_reveal);
+        let live = if self.sight_scratch.row_of(target).is_some_and(|row| {
+            row.at == at
+                && row.team == side
+                && row.hides == hides
+                && row.true_sight_immune == tsi
+                && row.pack_hunter_reveal == reveal
+        }) {
+            *seen
+        } else {
+            self.judge(target, at, side)
+        };
+        if self.all_vision && viewer != Team::Neutral {
+            return live.by(Team::Radiant) || live.by(Team::Dire);
+        }
+        live.by(viewer)
     }
 
     /// Who may learn of what befell a unit: its own side, the side `party`

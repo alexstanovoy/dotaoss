@@ -451,12 +451,14 @@ fn a_shared_item_wait_is_scaled_with_the_cooldown_rate() {
 }
 
 #[test]
-fn a_blow_sets_a_muted_item_back_by_the_cooldown_rate() {
+fn a_blow_sets_a_muted_item_back_without_scaling_by_cooldown_rate() {
     let (mut world, hero, _creep) = arena();
     hold(&mut world, hero, 0, ItemId::BLINK_DAGGER);
     apply(&mut world, hero, spec(|s| s.cooldown_rate = 5_000), 10);
     let hitter = world.spawn();
     world.kind.insert(hitter, UnitKind::Hero);
+    world.team.insert(hitter, Team::Dire);
+    world.owner.insert(hitter, SlotId(1));
     world.push_hit(Some(hitter), hero, 10, DamageKind::Physical, None);
     world.step();
     let full = ITEMS[usize::from(ItemId::BLINK_DAGGER.0)].breaks_on_damage;
@@ -466,7 +468,7 @@ fn a_blow_sets_a_muted_item_back_by_the_cooldown_rate() {
             .get(hero)
             .and_then(|bag| bag.slots[0])
             .map(|stack| stack.cooldown),
-        Some(full / 2)
+        Some(full)
     );
 }
 

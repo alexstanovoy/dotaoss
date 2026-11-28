@@ -7,7 +7,7 @@ use bota_proto::{
 };
 
 use super::hero_harness::{
-    HeroTestFixture, give_item, grant_scepter, grant_shard, push_attack_hit, spawn_creep, stats_of,
+    HeroTestFixture, give_item, grant_scepter, grant_shard, spawn_creep, stats_of,
 };
 use crate::game::{Command, Entity, Modifier, UnitOrder, World, wire_id};
 
@@ -345,23 +345,38 @@ fn liquid_ice_attack_bonus_resumes_after_debuff_immunity() {
     assert!(f.world.is_debuff_immune(f.foe));
 
     let foe = f.foe;
-    let bonus_queued = |world: &World| {
-        world.hits.iter().any(|hit| {
-            hit.target == foe && hit.inflictor == Some(Inflictor::Ability(AbilityId::LIQUID_ICE))
-        })
+    let hero = f.hero;
+    let attack_bonus = |world: &mut World| {
+        let mut hit = crate::game::Hit::spell(
+            Some(hero),
+            None,
+            foe,
+            50,
+            bota_proto::DamageKind::Physical,
+            bota_core::rules::NOMINAL_BP,
+        );
+        hit.attack = true;
+        hit.spell = false;
+        world.hits.push_back(hit);
+        let events = world.step();
+        super::hero_harness::damage_from(
+            &events,
+            hero,
+            foe,
+            Some(Inflictor::Ability(AbilityId::LIQUID_ICE)),
+        )
     };
-    push_attack_hit(&mut f.world, f.hero, f.foe, 50);
-    assert!(
-        !bonus_queued(&f.world),
+    assert_eq!(
+        attack_bonus(&mut f.world),
+        None,
         "a dormant Liquid Ice debuff must not proc"
     );
 
     f.step(15);
     assert!(!f.world.is_debuff_immune(f.foe));
     assert!(f.world.has_effect(f.foe, EffectId::LIQUID_ICE_DEBUFF));
-    push_attack_hit(&mut f.world, f.hero, f.foe, 50);
     assert!(
-        bonus_queued(&f.world),
+        attack_bonus(&mut f.world).is_some_and(|dmg| dmg > 0),
         "the same debuff procs once immunity lifts"
     );
 }

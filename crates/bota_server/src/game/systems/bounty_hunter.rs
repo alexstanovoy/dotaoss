@@ -233,7 +233,6 @@ impl World {
                 && self.alive(on)
                 && !self.structure(on)
                 && self.kind.get(on) != Some(&UnitKind::Ward)
-                && !self.is_debuff_immune(on)
                 && !self.is_spell_blocked(on, false)
             {
                 self.apply_ability_stat_mod(
@@ -616,11 +615,7 @@ impl World {
                         f.damage_amp_bp,
                     );
                 }
-                if f.slow_ticks > 0
-                    && f.slow_pct > 0
-                    && self.alive(target)
-                    && !self.is_debuff_immune(target)
-                {
+                if f.slow_ticks > 0 && f.slow_pct > 0 && self.alive(target) {
                     self.apply_ability_stat_mod(
                         target,
                         Mk::StatMod {

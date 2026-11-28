@@ -778,3 +778,256 @@ fn enchant_at_global_summon_cap_evicts_oldest_same_team_summon() {
     assert_eq!(f.world.timed_summons.len(), cap);
     assert_eq!(f.world.team.get(neutral), Some(&Team::Radiant));
 }
+
+fn spawn_dire_creep_heroes(f: &mut HeroTestFixture) -> [Entity; 4] {
+    let bear = f.world.spawn_unit(
+        &bota_core::heroes::lone_druid::SPIRIT_BEAR_UNIT,
+        Team::Dire,
+        f.mid + Vec2::from_ints(150, 0),
+    );
+    f.world.hero_body_role.insert(
+        bear,
+        crate::game::HeroBodyRole::SpiritBear {
+            main: f.foe,
+            attack_leash: 1100,
+        },
+    );
+    let familiar = f.world.spawn_unit(
+        &bota_core::heroes::visage::VISAGE_FAMILIAR_UNITS[0],
+        Team::Dire,
+        f.mid + Vec2::from_ints(180, 0),
+    );
+    let brewling = f.world.spawn_unit(
+        &bota_core::heroes::brewmaster::BREWLING_UNITS[0][0],
+        Team::Dire,
+        f.mid + Vec2::from_ints(210, 0),
+    );
+    let golem = f.world.spawn_unit(
+        &bota_core::heroes::warlock::WARLOCK_GOLEM_UNITS[0],
+        Team::Dire,
+        f.mid + Vec2::from_ints(240, 0),
+    );
+    [bear, familiar, brewling, golem]
+}
+
+#[test]
+fn enchant_slows_enemy_creep_heroes_and_refreshes_allied_enchanted_creep() {
+    let mut f = HeroTestFixture::new(HeroId::ENCHANTRESS, 600);
+    set_ench_skills(&mut f, 7, 0, 4, 0, 0);
+    let creep_heroes = spawn_dire_creep_heroes(&mut f);
+    f.world.settle();
+
+    for ch in creep_heroes {
+        assert!(f.world.is_creep_hero(ch), "{ch:?} must be a creep-hero");
+        assert!(f.world.cast_enchant(f.hero, 3, Target::Unit(wire_id(ch))));
+        assert_eq!(f.world.team.get(ch), Some(&Team::Dire));
+        assert!(f.world.has_effect(ch, Ef::ENCHANT_SLOW));
+    }
+
+    let neutral = f.world.spawn_neutral(
+        bota_core::NeutralKind::SatyrSoulstealer,
+        f.mid + Vec2::from_ints(200, 0),
+        1,
+        0,
+    );
+    f.world.settle();
+    assert!(
+        f.world
+            .cast_enchant(f.hero, 3, Target::Unit(wire_id(neutral)))
+    );
+    assert_eq!(f.world.team.get(neutral), Some(&Team::Radiant));
+    let xp_after_first = f.world.seats[0].xp;
+    f.step(60);
+    assert!(
+        f.world
+            .cast_enchant(f.hero, 3, Target::Unit(wire_id(neutral)))
+    );
+    assert_eq!(f.world.seats[0].xp, xp_after_first);
+}
+
+fn assert_creep_heroes_and_siege_excluded_from_conversion(f: &mut HeroTestFixture) {
+    let [bear, familiar, brewling, golem] = spawn_dire_creep_heroes(f);
+    let siege = f.world.spawn_creep(
+        &bota_core::SIEGE_CREEP,
+        Team::Dire,
+        f.mid + Vec2::from_ints(260, 0),
+        0,
+        0,
+    );
+    f.world.settle();
+    let spec = crate::game::PersuasionSpec {
+        family: Ab::HOLY_PERSUASION,
+        quota: 2,
+        hp_floor: Some(1000),
+        max_hp: Some(1000),
+    };
+    for unit in [bear, familiar, brewling, golem, siege] {
+        assert!(!f.world.persuade_unit(f.hero, unit, spec));
+        assert!(!f.world.dominate_unit(
+            f.hero,
+            bota_proto::ItemId::HELM_OF_THE_OVERLORD,
+            true,
+            unit
+        ));
+    }
+}
+
+fn assert_hotd_damage_lock_and_bound_teardown(
+    f: &mut HeroTestFixture,
+    helm_slot: usize,
+    lane_creep: Entity,
+) {
+    let enemy_summon = f.world.spawn_unit(
+        &bota_core::MELEE_CREEP,
+        Team::Dire,
+        f.mid + Vec2::from_ints(300, 0),
+    );
+    f.world.owner.insert(enemy_summon, SlotId(1));
+    let roshan = f.world.spawn_unit(
+        &bota_core::ROSHAN,
+        Team::Neutral,
+        f.mid + Vec2::from_ints(350, 0),
+    );
+    f.world.settle();
+
+    let hit = |w: &mut World, attacker: Entity, target: Entity| {
+        w.push_hit(
+            Some(attacker),
+            target,
+            20,
+            bota_proto::DamageKind::Physical,
+            None,
+        );
+        w.step();
+    };
+    hit(&mut f.world, enemy_summon, lane_creep);
+    assert_eq!(
+        f.world.inventory.get(f.hero).unwrap().slots[helm_slot]
+            .unwrap()
+            .cooldown,
+        90
+    );
+
+    hit(&mut f.world, f.foe, lane_creep);
+    let bag = f.world.inventory.get(f.hero).unwrap();
+    assert_eq!(
+        bag.slots[helm_slot].unwrap().cooldown,
+        3 * r::TICKS_PER_SECOND
+    );
+    assert_eq!(bag.slots[1].unwrap().cooldown, 0);
+
+    f.world.inventory.get_mut(f.hero).unwrap().slots[helm_slot]
+        .as_mut()
+        .unwrap()
+        .cooldown = 0;
+    hit(&mut f.world, roshan, lane_creep);
+    assert_eq!(
+        f.world.inventory.get(f.hero).unwrap().slots[helm_slot]
+            .unwrap()
+            .cooldown,
+        3 * r::TICKS_PER_SECOND
+    );
+
+    f.world.inventory.get_mut(f.hero).unwrap().slots[helm_slot] = None;
+    f.world.step();
+    assert!(!f.world.alive(lane_creep));
+}
+
+fn assert_hotd_lane_creep_contract(f: &mut HeroTestFixture, helm_slot: usize) -> Entity {
+    crate::game::tests::hero_harness::give_item(
+        &mut f.world,
+        f.hero,
+        SlotId(0),
+        bota_proto::ItemId::HELM_OF_THE_DOMINATOR,
+    );
+    f.world.inventory.get_mut(f.hero).unwrap().slots[1] = Some(crate::game::ItemStack::granted(
+        bota_proto::ItemId::HELM_OF_THE_OVERLORD,
+        SlotId(0),
+        0,
+        1,
+    ));
+    let lane_creep = f.world.spawn_creep(
+        &bota_core::MELEE_CREEP,
+        Team::Dire,
+        f.mid + Vec2::from_ints(200, 0),
+        0,
+        0,
+    );
+    f.world.settle();
+    let lane_gold_max = f.world.bounty.get(lane_creep).unwrap().gold.max;
+    let lane_xp = f.world.bounty.get(lane_creep).unwrap().xp;
+    let (gold_before, xp_before) = (f.world.seats[0].gold, f.world.seats[0].xp);
+
+    assert!(f.world.dominate_unit(
+        f.hero,
+        bota_proto::ItemId::HELM_OF_THE_DOMINATOR,
+        false,
+        lane_creep
+    ));
+    assert_eq!(f.world.seats[0].gold - gold_before, lane_gold_max / 2);
+    assert_eq!(f.world.seats[0].xp - xp_before, lane_xp / 2);
+    assert_eq!(
+        f.world.bounty.get(lane_creep).unwrap().gold,
+        bota_core::GoldRange::exactly(100)
+    );
+    assert!(!f.world.march.contains(lane_creep) && !f.world.lane.contains(lane_creep));
+    assert_hotd_damage_lock_and_bound_teardown(f, helm_slot, lane_creep);
+    lane_creep
+}
+
+#[test]
+fn dominate_and_persuade_reject_creep_heroes_and_enforce_full_hotd_overlord_contract() {
+    let mut f = HeroTestFixture::new(HeroId::ENCHANTRESS, 600);
+    f.world.init_neutral_crafting(true);
+    assert_creep_heroes_and_siege_excluded_from_conversion(&mut f);
+    let helm_slot = 0usize;
+    let lane_creep = assert_hotd_lane_creep_contract(&mut f, helm_slot);
+
+    f.world.map = bota_core::map_of(bota_proto::MapId(0));
+    f.world.tick = f.world.schedule().horn + 6 * 60 * r::TICKS_PER_SECOND;
+    f.world.inventory.get_mut(f.hero).unwrap().slots.fill(None);
+    f.world.inventory.get_mut(f.hero).unwrap().slots[helm_slot] = Some(
+        crate::game::ItemStack::granted(bota_proto::ItemId::HELM_OF_THE_OVERLORD, SlotId(0), 0, 1),
+    );
+    let camp_creep = f.world.spawn_neutral_home(
+        bota_core::NeutralKind::MudGolem,
+        f.mid + Vec2::from_ints(220, 0),
+        Some(0),
+        0,
+    );
+    f.world.settle();
+    let camp_gold_max = f.world.bounty.get(camp_creep).unwrap().gold.max;
+    let camp_xp = f.world.bounty.get(camp_creep).unwrap().xp;
+    let (gold_before, xp_before) = (f.world.seats[0].gold, f.world.seats[0].xp);
+    let madstone_before = f.world.neutral_crafting.seats[0].madstone;
+
+    assert!(f.world.dominate_unit(
+        f.hero,
+        bota_proto::ItemId::HELM_OF_THE_OVERLORD,
+        true,
+        camp_creep
+    ));
+    assert!(!f.world.alive(lane_creep));
+    assert_eq!(f.world.seats[0].gold - gold_before, camp_gold_max);
+    assert_eq!(f.world.seats[0].xp - xp_before, camp_xp);
+    assert_eq!(
+        f.world.bounty.get(camp_creep).unwrap().gold,
+        bota_core::GoldRange::exactly(250)
+    );
+    assert!(f.world.neutral_crafting.seats[0].madstone > madstone_before);
+    let hurl_lvl = f
+        .world
+        .abilities
+        .get(camp_creep)
+        .unwrap()
+        .slots
+        .iter()
+        .find(|s| s.id != bota_core::NeutralAbility::NeutralUpgrade.id())
+        .unwrap()
+        .level;
+    assert_eq!(hurl_lvl, 2);
+
+    f.world.inventory.get_mut(f.hero).unwrap().slots[helm_slot] = None;
+    f.world.step();
+    assert!(!f.world.alive(camp_creep));
+}

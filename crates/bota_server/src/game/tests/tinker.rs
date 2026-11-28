@@ -648,22 +648,12 @@ fn tinker_rearm_completes_with_full_drafted_ability_charges() {
     );
     fx.step(15);
     let caster = fx.hero;
-    let charges = |world: &World| {
-        world
-            .death_prophet
-            .charges
-            .iter()
-            .find(|charge| charge.owner == caster && charge.ability == AbilityId::SPIRIT_SIPHON)
-            .copied()
-            .unwrap()
-    };
-    assert_eq!(charges(&fx.world).charges, 1);
+    let charges = |world: &World| world.remaining_charges(caster, AbilityId::SPIRIT_SIPHON);
+    assert_eq!(charges(&fx.world), Some(1));
 
     fx.cast_projected(fx.hero, AbilityId::REARM, Target::None);
     fx.step(90);
-    let restored = charges(&fx.world);
-    assert_eq!(restored.charges, restored.max_charges);
-    assert_eq!(restored.recharge_left, 0);
+    assert_eq!(charges(&fx.world), Some(2));
 }
 
 #[test]

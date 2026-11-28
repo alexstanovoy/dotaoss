@@ -59,13 +59,14 @@ pub struct Handles {
     disguised: Vec<Disguise>,
 }
 
-/// A hero with illusions of it standing.
+/// A hero with illusions of it standing or disguised by Mischief.
 #[derive(Clone, Debug)]
 struct Disguise {
     team: Team,
     hero: EntityId,
     illusions: Vec<EntityId>,
     newest: u32,
+    mischief: bool,
 }
 
 /// One side's names.
@@ -82,9 +83,9 @@ struct Names {
     order: Stream,
     /// Handles to name on the tick being told; empty between calls.
     fresh: Vec<EntityId>,
-    /// The other side's heroes that had illusions standing when the side
-    /// was last told a view.
-    masked: Vec<EntityId>,
+    /// The other side's heroes that were masked when the side was last told a view,
+    /// paired with whether Mischief was actively disguising them.
+    masked: Vec<(EntityId, bool)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -179,9 +180,14 @@ impl Handles {
             .map_or(&[], |disguise| &disguise.illusions)
     }
 
-    /// Whether `hero` is an opposing hero with standing illusions as of the tick last told.
+    /// Whether `hero` is an opposing hero with standing illusions or an active
+    /// Mischief disguise as of the tick last told.
     pub fn is_disguised_from(&self, team: Team, hero: EntityId) -> bool {
-        !self.illusions_of(team, hero).is_empty()
+        self.disguised.iter().any(|disguise| {
+            disguise.hero == hero
+                && disguise.team != team
+                && (!disguise.illusions.is_empty() || disguise.mischief)
+        })
     }
 
     /// Whether `id` is either an opposing disguised hero or one of its standing
@@ -189,7 +195,7 @@ impl Handles {
     pub fn is_disguise_body(&self, team: Team, id: EntityId) -> bool {
         self.disguised.iter().any(|disguise| {
             disguise.team != team
-                && !disguise.illusions.is_empty()
+                && (!disguise.illusions.is_empty() || disguise.mischief)
                 && (disguise.hero == id || disguise.illusions.contains(&id))
         })
     }
@@ -287,9 +293,9 @@ impl Names {
     /// any more, and the next telling names them afresh.
     fn unmask(&mut self, disguised: &[Disguise]) {
         let masked = core::mem::take(&mut self.masked);
-        for hero in masked {
-            if disguised.iter().all(|disguise| disguise.hero != hero)
-                && let Some(given) = self.given.remove(&hero)
+        for (hero, _) in &masked {
+            if disguised.iter().all(|disguise| disguise.hero != *hero)
+                && let Some(given) = self.given.remove(hero)
             {
                 self.behind.remove(&given.name);
             }
@@ -298,7 +304,17 @@ impl Names {
             .iter()
             .filter(|disguise| disguise.team != self.team)
         {
-            self.masked.push(disguise.hero);
+            self.masked.push((disguise.hero, disguise.mischief));
+            let prev_mischief = masked
+                .iter()
+                .find(|(hero, _)| *hero == disguise.hero)
+                .map(|(_, mischief)| *mischief);
+            if prev_mischief != Some(disguise.mischief)
+                && (disguise.mischief || prev_mischief == Some(true))
+                && let Some(given) = self.given.remove(&disguise.hero)
+            {
+                self.behind.remove(&given.name);
+            }
             let group = core::iter::once(&disguise.hero).chain(&disguise.illusions);
             for entity in group {
                 if let Some(given) = self
@@ -345,8 +361,8 @@ const fn name(name: u32) -> EntityId {
     }
 }
 
-/// Every hero with illusions of it standing in `world`, and their
-/// illusions, in slot order.
+/// Every hero with illusions of it standing in `world`, or disguised by
+/// Mischief, and their illusions, in slot order.
 fn disguises(world: &World) -> Vec<Disguise> {
     let mut disguised: Vec<Disguise> = Vec::new();
     for (entity, illusion) in world.illusion.iter() {
@@ -370,6 +386,34 @@ fn disguises(world: &World) -> Vec<Disguise> {
                 hero,
                 illusions: vec![crate::game::wire_id(entity)],
                 newest: illusion.made,
+                mischief: false,
+            }),
+        }
+    }
+    for (entity, _) in world.hero.iter() {
+        if !world.entities.contains(entity) {
+            continue;
+        }
+        let Some(&team) = world.team.get(entity) else {
+            continue;
+        };
+        let enemy = match team {
+            Team::Radiant => Team::Dire,
+            Team::Dire => Team::Radiant,
+            Team::Neutral => continue,
+        };
+        if !world.mischief_disguises(Some(enemy), entity) {
+            continue;
+        }
+        let hero = crate::game::wire_id(entity);
+        match disguised.iter_mut().find(|disguise| disguise.hero == hero) {
+            Some(disguise) => disguise.mischief = true,
+            None => disguised.push(Disguise {
+                team,
+                hero,
+                illusions: Vec::new(),
+                newest: 0,
+                mischief: true,
             }),
         }
     }

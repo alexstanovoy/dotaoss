@@ -108,11 +108,12 @@ fn strike_with(points: i16) -> (i32, u32) {
     let mut fx = morphling(500);
     let shifted = crate::game::ShiftedPoints {
         owner: fx.hero,
-        agility: 0,
+        agility: Fixed::from_int(i32::from(points)),
         progress: 0,
     };
     fx.world.morphling.shifted.push(shifted);
-    fx.world.lay_shifted_points(fx.hero, points);
+    fx.world
+        .lay_shifted_points(fx.hero, Fixed::from_int(i32::from(points)));
     let foe = Target::Unit(wire_id(fx.foe));
     press(&mut fx, ADAPTIVE_STRIKE, foe);
     fx.step(11);
@@ -466,7 +467,7 @@ fn rank_four_attribute_shift_moves_exactly_sixteen_points_a_second() {
     let moved = (stats_of(&fx.world, fx.hero).attributes.agility - before).to_int();
     assert_eq!(moved, 16, "morph_rate 16 at rank 4");
     let shifted = fx.world.morphling.shifted[0].agility;
-    assert_eq!(i32::from(shifted), moved);
+    assert_eq!(shifted.to_int(), moved);
 }
 
 #[test]
@@ -478,7 +479,7 @@ fn shifted_points_outlive_death_and_respawn() {
     fx.step(1);
     let before = stats_of(&fx.world, fx.hero).attributes;
     let shifted = fx.world.morphling.shifted[0].agility;
-    assert!(shifted > 0);
+    assert!(shifted > Fixed::ZERO);
     let foe = fx.foe;
     super::invoker::die_and_respawn(&mut fx, foe);
     assert_eq!(
@@ -633,6 +634,9 @@ fn a_morph_past_the_form_cap_changes_nothing() {
         worn: false,
         own_hud: [None; MAX_ABILITY_SLOTS],
         form_hud: [None; MAX_ABILITY_SLOTS],
+        primary_attribute: None,
+        projectile_speed: None,
+        attack_range: Fixed::ZERO,
     };
     fx.world.morphling.forms = vec![form; crate::game::MAX_MORPHLINGS];
     let book = fx.world.abilities.get(fx.hero).unwrap().clone();
@@ -684,4 +688,228 @@ fn morph_into_a_katana_kez_stands_in_the_katana() {
     morph_into(&mut fx, kez);
     assert!(hud(&fx.world, fx.hero).contains(&Ab::ECHO_SLASH));
     assert!(!fx.world.kez_in_sai(fx.hero));
+}
+
+/// A Dire `hero` at level 12 with every ability at rank one.
+fn donor(fx: &mut HeroTestFixture, hero: HeroId) -> Entity {
+    let unit = fx.spawn_seated(2, Team::Dire, hero, (500, 200));
+    fx.set_level_and_skills(unit, 12, [1; 8]);
+    unit
+}
+
+fn morphed(world: &World, hero: Entity, id: Ab) -> bool {
+    let book = world.abilities.get(hero).unwrap();
+    book.slots.iter().enumerate().any(|(at, held)| {
+        held.id == id && matches!(book.provenance(at), SlotProvenance::MorphedOverlay { .. })
+    })
+}
+
+/// Morph copies three basics, never a companion action as one, and with each copied basic
+/// the companion actions it is cast through: Ethereal Jaunt, Concoction's Throw, X Marks' Return.
+#[test]
+fn morph_copies_each_basic_with_its_companion_actions_on_the_form() {
+    for (hero, basics, companion) in [
+        (
+            HeroId::PUCK,
+            [Ab::ILLUSORY_ORB, Ab::WANING_RIFT, Ab::PHASE_SHIFT],
+            Ab::ETHEREAL_JAUNT,
+        ),
+        (
+            HeroId::ALCHEMIST,
+            [
+                Ab::ACID_SPRAY,
+                Ab::UNSTABLE_CONCOCTION,
+                Ab::CORROSIVE_WEAPONRY,
+            ],
+            Ab::UNSTABLE_CONCOCTION_THROW,
+        ),
+        (
+            HeroId::KUNKKA,
+            [Ab::TORRENT, Ab::TIDEBRINGER, Ab::X_MARKS_THE_SPOT],
+            Ab::KUNKKA_RETURN,
+        ),
+    ] {
+        let mut fx = morphling(3000);
+        let target = donor(&mut fx, hero);
+        morph_into(&mut fx, target);
+        let shown = hud(&fx.world, fx.hero);
+        assert_eq!(shown[..3], basics, "{hero:?}");
+        assert!(morphed(&fx.world, fx.hero, companion), "{companion:?}");
+        assert!(shown.contains(&companion), "{companion:?} on {shown:?}");
+        assert_eq!(fx.world.carried_level(fx.hero, companion), 1);
+        fx.world.revert_morph(fx.hero);
+        assert_eq!(
+            fx.world.carried_level(fx.hero, companion),
+            0,
+            "{companion:?}"
+        );
+    }
+}
+
+/// A copied Illusory Orb's Jaunt works on the form: Morphling jaunts to his own orb.
+#[test]
+fn a_morphed_jaunt_moves_morphling_to_his_orb() {
+    let mut fx = morphling(3000);
+    let puck = donor(&mut fx, HeroId::PUCK);
+    morph_into(&mut fx, puck);
+    let start = fx.pos(fx.hero);
+    press(
+        &mut fx,
+        0,
+        Target::Pos(start + bota_proto::Vec2::from_ints(1500, 0)),
+    );
+    fx.step(12);
+    assert_eq!(fx.world.puck.orbs.len(), 1, "the copied orb flies");
+    let orb = fx.world.puck.orbs[0].pos;
+    assert!(!fx.pos(fx.hero).within(orb, bota_core::rules::units(100)));
+    let jaunt = hud(&fx.world, fx.hero)
+        .iter()
+        .position(|&id| id == Ab::ETHEREAL_JAUNT)
+        .expect("Jaunt on the form");
+    press(&mut fx, jaunt as u8, Target::None);
+    fx.step(2);
+    assert!(fx.world.refused.is_empty(), "{:?}", fx.world.refused);
+    assert!(fx.pos(fx.hero).within(orb, bota_core::rules::units(100)));
+}
+
+/// "Morph won't copy Shard/Scepter abilities unless Morphling owns the respective item": a
+/// Shard Crystal Maiden's Crystal Clone comes only to a Shard Morphling.
+#[test]
+fn morph_copies_a_shard_ability_only_for_a_shard_morphling() {
+    for shard in [false, true] {
+        let mut fx = morphling(3000);
+        if shard {
+            grant_shard(&mut fx.world, fx.hero);
+        }
+        let maiden = fx.spawn_seated(2, Team::Dire, HeroId::CRYSTAL_MAIDEN, (500, 200));
+        fx.set_level_and_skills(maiden, 12, [1, 1, 0]);
+        grant_shard(&mut fx.world, maiden);
+        fx.step(1);
+        assert!(fx.world.carried_level(maiden, Ab::CRYSTAL_CLONE) > 0);
+        morph_into(&mut fx, maiden);
+        assert_eq!(
+            morphed(&fx.world, fx.hero, Ab::CRYSTAL_CLONE),
+            shard,
+            "shard {shard}"
+        );
+        let shown = hud(&fx.world, fx.hero);
+        assert_eq!(shown[..2], [Ab::CRYSTAL_NOVA, Ab::FROSTBITE]);
+    }
+}
+
+/// The form is Morphling's once cast: its donor dying, or learning, changes nothing of it.
+#[test]
+fn a_morph_outlives_its_donors_death_and_keeps_the_ranks_it_copied() {
+    let mut fx = morphling(2000);
+    let target = sven(&mut fx);
+    morph_into(&mut fx, target);
+    fx.set_level_and_skills(target, 12, [1, 1, 1, 1]);
+    fx.world
+        .push_hit(None, target, 100_000, bota_proto::DamageKind::Pure, None);
+    fx.step(3);
+    assert!(!fx.world.alive(target));
+    assert_eq!(fx.world.morphling.forms.len(), 1, "the form runs on");
+    assert_eq!(
+        hud(&fx.world, fx.hero)[..3],
+        [Ab::STORM_BOLT, Ab::GREAT_CLEAVE, Ab::WARCRY]
+    );
+    assert_eq!(fx.world.carried_level(fx.hero, Ab::STORM_BOLT), 4);
+    assert_eq!(fx.world.carried_level(fx.hero, Ab::WARCRY), 2);
+    fx.step(30 * 25);
+    assert!(fx.world.morphling.forms.is_empty());
+    assert_eq!(fx.world.carried_level(fx.hero, Ab::STORM_BOLT), 0);
+}
+
+#[test]
+fn morphling_revert_and_recast_preserve_spent_copied_charges() {
+    let mut fx = morphling(2500);
+    let sniper = fx.spawn_seated(2, Team::Dire, HeroId::SNIPER, (400, 0));
+    fx.set_level_and_skills(sniper, 12, [4, 1, 1, 1]);
+    morph_into(&mut fx, sniper);
+    assert_eq!(fx.world.remaining_charges(fx.hero, Ab::SHRAPNEL), Some(3));
+    assert!(
+        fx.world
+            .consume_ability_charge(fx.hero, Ab::SHRAPNEL)
+            .is_some()
+    );
+    assert!(
+        fx.world
+            .consume_ability_charge(fx.hero, Ab::SHRAPNEL)
+            .is_some()
+    );
+    assert_eq!(fx.world.remaining_charges(fx.hero, Ab::SHRAPNEL), Some(1));
+
+    let reset_morph = |fx: &mut HeroTestFixture| {
+        fx.world
+            .abilities
+            .get_mut(fx.hero)
+            .unwrap()
+            .slots
+            .iter_mut()
+            .find(|s| s.id == Ab::MORPH)
+            .unwrap()
+            .cooldown = 0;
+        fx.world.mana.get_mut(fx.hero).unwrap().mana = Fixed::from_int(1000);
+    };
+
+    fx.world.revert_morph(fx.hero);
+    fx.step(60);
+    reset_morph(&mut fx);
+    morph_into(&mut fx, sniper);
+    assert_eq!(fx.world.remaining_charges(fx.hero, Ab::SHRAPNEL), Some(1));
+
+    // Refresh clears Morphling's remembered charge debt.
+    fx.world.revert_morph(fx.hero);
+    assert!(fx.world.refresh_cooldowns(fx.hero, false));
+    reset_morph(&mut fx);
+    morph_into(&mut fx, sniper);
+    assert_eq!(fx.world.remaining_charges(fx.hero, Ab::SHRAPNEL), Some(3));
+}
+
+#[test]
+fn adaptive_strike_stun_attaches_under_immunity_without_knockback() {
+    let mut fx = morphling(150);
+    let (by, on) = (fx.hero, fx.foe);
+    super::support::put_on(&mut fx.world, on, ModifierKind::SpellImmunity, 100);
+    fx.world.refresh_stats();
+    assert!(
+        fx.world
+            .cast_adaptive_strike(by, 3, Target::Unit(wire_id(on)))
+    );
+    let end = fx.world.morphling.strikes[0].land_in;
+    let before = fx.pos(on);
+    fx.step(end + 2);
+    assert!(fx.has_effect(on, Ef::STUNNED));
+    assert!(!fx.world.controlled(on, bota_core::Control::Stun));
+    assert_eq!(fx.pos(on), before);
+}
+
+#[test]
+fn morph_copies_base_range_and_applies_take_aim_once() {
+    let mut fx = morphling(1500);
+    let target = fx.spawn_seated(2, Team::Dire, HeroId::SNIPER, (350, 0));
+    fx.set_level_and_skills(target, 10, [2, 2, 1, 0]);
+    assert_eq!(fx.world.carried_level(target, Ab::TAKE_AIM), 1);
+    fx.world.refresh_stats();
+    let without_lance = stats_of(&fx.world, target).attack_range;
+    super::hero_harness::give_item(
+        &mut fx.world,
+        target,
+        SlotId(2),
+        bota_proto::ItemId::DRAGON_LANCE,
+    );
+    fx.world.refresh_stats();
+    assert!(stats_of(&fx.world, target).attack_range > without_lance);
+    morph_into(&mut fx, target);
+    assert!(fx.has_effect(fx.hero, Ef::MORPH));
+    assert_eq!(fx.world.carried_level(fx.hero, Ab::TAKE_AIM), 1);
+    let form = stats_of(&fx.world, fx.hero);
+    let ebb = bota_core::heroes::morphling::data::MORPHLING_EBB_AND_FLOW_V
+        .attack_range_per_agi
+        .first()
+        .int();
+    assert_eq!(
+        form.attack_range,
+        without_lance + form.attributes.agility.scale_pct(ebb)
+    );
 }

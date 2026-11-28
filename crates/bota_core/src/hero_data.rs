@@ -577,10 +577,33 @@ const _: () = {
     assert!(turn_rate_brads(Dec::of("1")) == rules::TOWER_TURN_RATE_BRADS);
 };
 
+pub mod hero_hulls {
+    include!("hero_hulls.rs");
+}
+
+/// Whether a hero script key carries `DOTA_HULL_SIZE_SMALL` (`(18, 8)`) instead of
+/// `DOTA_HULL_SIZE_HERO` (`(27, 24)`).
+#[must_use]
+pub const fn has_small_hull(key: &str) -> bool {
+    let mut i = 0;
+    while i < hero_hulls::SMALL_HULL_HERO_KEYS.len() {
+        if str_eq(hero_hulls::SMALL_HULL_HERO_KEYS[i], key) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
 /// Builds a [`UnitDef`] directly from an imported [`HeroData`] row and its attack animation
 /// backswing in milliseconds, eliminating ~45 lines of per-hero boilerplate.
 #[must_use]
 pub const fn unit_from_hero_data(data: &'static HeroData, attack_backswing: u32) -> UnitDef {
+    let (collision, bound) = if has_small_hull(data.key) {
+        crate::unit::SMALL_HULL
+    } else {
+        crate::unit::HERO_HULL
+    };
     UnitDef {
         attributes: Attributes {
             strength: fixed(data.strength),
@@ -611,6 +634,8 @@ pub const fn unit_from_hero_data(data: &'static HeroData, attack_backswing: u32)
         turn_rate: turn_rate_brads(data.turn_rate),
         day_vision: data.day_vision,
         night_vision: data.night_vision,
+        collision,
+        bound,
         per_level: Growth {
             attributes: Attributes {
                 strength: fixed(data.strength_gain),
@@ -1066,5 +1091,32 @@ mod tests {
         assert_eq!(PCT_LEVELS_VAL.talented(0, |_| true), Dec::of("110"));
         assert_eq!(PCT_LEVELS_VAL.talented(1, |_| true), Dec::of("230"));
         assert_eq!(PCT_LEVELS_VAL.talented(2, |_| true), Dec::of("375"));
+    }
+
+    #[test]
+    fn small_hull_heroes_match_build_6997_sparse_hull_table() {
+        let mut small: Vec<&str> = crate::HEROES
+            .iter()
+            .filter(|entry| {
+                let u = entry.unit;
+                (u.collision, u.bound) == crate::unit::SMALL_HULL
+            })
+            .map(|entry| entry.key)
+            .collect();
+        small.sort_unstable();
+        assert_eq!(small, hero_hulls::SMALL_HULL_HERO_KEYS);
+        for entry in crate::HEROES {
+            let expected = if has_small_hull(entry.key) {
+                crate::unit::SMALL_HULL
+            } else {
+                crate::unit::HERO_HULL
+            };
+            assert_eq!(
+                (entry.unit.collision, entry.unit.bound),
+                expected,
+                "unexpected hull for {}",
+                entry.key
+            );
+        }
     }
 }

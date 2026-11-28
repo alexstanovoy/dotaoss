@@ -1216,3 +1216,182 @@ fn a_replaced_steal_takes_its_timerless_modifiers_with_it() {
         "a timed one runs out on its own"
     );
 }
+
+/// A Scepter Rubick holding Ice Blast first and Fire Remnant second: each companion is
+/// reachable. A live Activate Fire Remnant takes the second slot, and Fire Remnant itself moves
+/// to the companion slot the idle Release leaves.
+#[test]
+fn both_scepter_steals_keep_their_companions_reachable() {
+    let mut f = rubick(2500);
+    grant_scepter(&mut f.world, f.hero);
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::FIRE_REMNANT, 1, [0; 3])
+    );
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::ICE_BLAST, 1, [0; 3]));
+    f.step(1);
+    assert_eq!(shown_id(&f.world, f.hero, 3), Ab::ICE_BLAST);
+    assert_eq!(shown_id(&f.world, f.hero, 4), Ab::FIRE_REMNANT);
+    assert_eq!(shown_id(&f.world, f.hero, 7), Ab::ICE_BLAST_RELEASE);
+    let remnant = book_entry(&f.world, f.hero, Ab::FIRE_REMNANT).unwrap() as u8;
+    let aim = Target::Pos(f.mid + Vec2::from_ints(-400, 0));
+    cast(&mut f.world, f.hero, remnant, aim);
+    f.step(5);
+    assert_eq!(shown_id(&f.world, f.hero, 3), Ab::ICE_BLAST);
+    assert_eq!(shown_id(&f.world, f.hero, 4), Ab::ACTIVATE_FIRE_REMNANT);
+    assert_eq!(shown_id(&f.world, f.hero, 7), Ab::FIRE_REMNANT);
+}
+
+/// Every companion a stolen spell brings that can act shows in its spell's place: X Marks'
+/// Return while a mark stands, from the Scepter's second slot.
+#[test]
+fn a_second_stolen_x_marks_shows_its_return_while_a_mark_stands() {
+    let mut f = rubick(2500);
+    grant_scepter(&mut f.world, f.hero);
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::X_MARKS_THE_SPOT, 1, [0; 3])
+    );
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::ILLUSORY_ORB, 1, [0; 3])
+    );
+    f.step(1);
+    assert_eq!(shown_id(&f.world, f.hero, 4), Ab::X_MARKS_THE_SPOT);
+    assert_eq!(shown_id(&f.world, f.hero, 7), Ab::ETHEREAL_JAUNT);
+    let mark = book_entry(&f.world, f.hero, Ab::X_MARKS_THE_SPOT).unwrap() as u8;
+    cast(&mut f.world, f.hero, mark, Target::Unit(wire_id(f.hero)));
+    f.step(5);
+    assert!(f.world.has_active_x_mark(f.hero));
+    assert_eq!(shown_id(&f.world, f.hero, 4), Ab::KUNKKA_RETURN);
+    assert_eq!(shown_id(&f.world, f.hero, 7), Ab::X_MARKS_THE_SPOT);
+}
+
+/// Spell Steal "Does not trigger spell reflect": a donor under Lotus Orb's Echo Shell gives its
+/// spell up and turns nothing back at the thief.
+#[test]
+fn spell_steal_is_not_reflected_by_lotus_orb() {
+    let mut f = rubick(2500);
+    let puck = donor(&mut f, 2, HeroId::PUCK, 600, 3);
+    super::hero_harness::give_item(&mut f.world, puck, SlotId(2), bota_proto::ItemId::LOTUS_ORB);
+    cast(
+        &mut f.world,
+        puck,
+        PUCK_ORB,
+        Target::Pos(f.mid + Vec2::from_ints(1600, 0)),
+    );
+    f.step(5);
+    f.use_item_on(2, 0, puck);
+    f.step(2);
+    assert!(f.has_effect(puck, Ef::LOTUS_ORB_ACTIVE));
+    let fade_bolt = Target::Unit(wire_id(puck));
+    cast(&mut f.world, f.hero, FADE_BOLT, fade_bolt);
+    f.step(5);
+    steal(&mut f, puck);
+    assert_eq!(
+        stolen(&f.world, f.hero),
+        [Ab::ILLUSORY_ORB, Ab::ETHEREAL_JAUNT]
+    );
+    assert!(stolen(&f.world, puck).is_empty(), "nothing turned back");
+    assert_eq!(f.world.carried_level(puck, Ab::FADE_BOLT), 0);
+}
+
+/// The stolen rank is the donor's when Spell Steal is cast: one the donor learns while the
+/// essence flies, or after it lands, leaves the thief's rank as it was.
+#[test]
+fn the_stolen_rank_is_the_donors_at_the_cast() {
+    let mut f = rubick(2500);
+    let puck = donor(&mut f, 2, HeroId::PUCK, 600, 3);
+    let orb = Target::Pos(f.mid + Vec2::from_ints(1600, 0));
+    cast(&mut f.world, puck, PUCK_ORB, orb);
+    f.step(5);
+    cast(
+        &mut f.world,
+        f.hero,
+        SPELL_STEAL,
+        Target::Unit(wire_id(puck)),
+    );
+    f.step(2);
+    assert_eq!(f.world.rubick.flights.len(), 1, "the essence flies");
+    let raise = |world: &mut World, rank| {
+        let book = world.abilities.get_mut(puck).unwrap();
+        let orb = book
+            .slots
+            .iter_mut()
+            .find(|held| held.id == Ab::ILLUSORY_ORB);
+        orb.unwrap().level = rank;
+    };
+    raise(&mut f.world, 4);
+    f.step(45);
+    assert!(f.world.rubick.flights.is_empty());
+    assert_eq!(f.world.carried_level(f.hero, Ab::ILLUSORY_ORB), 3);
+    raise(&mut f.world, 1);
+    f.step(1);
+    assert_eq!(f.world.carried_level(f.hero, Ab::ILLUSORY_ORB), 3);
+    assert_eq!(f.world.carried_level(f.hero, Ab::ETHEREAL_JAUNT), 3);
+}
+
+#[test]
+fn stolen_shrapnel_keeps_spent_charges_across_scepter_slide_re_steal_and_eviction() {
+    let mut f = rubick(2500);
+    super::hero_harness::grant_scepter(&mut f.world, f.hero);
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::SHRAPNEL, 4, [0; 3]));
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::SHRAPNEL), Some(3));
+    assert!(
+        f.world
+            .consume_ability_charge(f.hero, Ab::SHRAPNEL)
+            .is_some()
+    );
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::SHRAPNEL), Some(2));
+
+    // Scepter slide moves Shrapnel to the second stolen slot without resetting spent charges.
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::MAGIC_MISSILE, 4, [0; 3])
+    );
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::SHRAPNEL), Some(2));
+
+    // Re-stealing Shrapnel directly keeps the spent charge count.
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::SHRAPNEL, 4, [0; 3]));
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::SHRAPNEL), Some(2));
+
+    // Evicting Shrapnel with two other steals and re-stealing it back still preserves debt.
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::LAGUNA_BLADE, 3, [0; 3])
+    );
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::FINGER_OF_DEATH, 3, [0; 3])
+    );
+    f.step(30);
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::SHRAPNEL, 4, [0; 3]));
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::SHRAPNEL), Some(2));
+
+    // Refresh resets active and remembered charge debt.
+    assert!(f.world.refresh_cooldowns(f.hero, false));
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::SHRAPNEL), Some(3));
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::SHRAPNEL, 4, [0; 3]));
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::SHRAPNEL), Some(3));
+}
+
+#[test]
+fn ad_sync_does_not_inject_permanent_extras_from_stolen_spells() {
+    let mut f = rubick(2500);
+    f.world.drafted_kits.enabled = true;
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::WUKONGS_COMMAND, 3, [0; 3])
+    );
+    f.step(2);
+    assert!(book_entry(&f.world, f.hero, Ab::MISCHIEF).is_none());
+    assert!(book_entry(&f.world, f.hero, Ab::UNTRANSFORM).is_none());
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::MAGIC_MISSILE, 4, [0; 3])
+    );
+    f.step(2);
+    assert!(book_entry(&f.world, f.hero, Ab::WUKONGS_COMMAND).is_none());
+    assert!(book_entry(&f.world, f.hero, Ab::MISCHIEF).is_none());
+    assert!(book_entry(&f.world, f.hero, Ab::UNTRANSFORM).is_none());
+}

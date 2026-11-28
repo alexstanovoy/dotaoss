@@ -79,6 +79,11 @@ fn shared_talents_path() -> PathBuf {
     repo().join("crates/bota_core/src/heroes/shared_talents_data.rs")
 }
 
+/// Sparse small-hull hero table (`crates/bota_core/src/hero_hulls.rs`).
+fn hero_hulls_path() -> PathBuf {
+    repo().join("crates/bota_core/src/hero_hulls.rs")
+}
+
 /// The client build the committed tables were read from: the `Read from` line of the item table,
 /// which every other table names too (a test holds them to it). A run on another build writes
 /// that build's name into all of them, so a patch move edits no constant.
@@ -282,10 +287,19 @@ fn args() -> Result<Args, String> {
     Ok(parsed)
 }
 
+fn table_build_of(source: &str) -> Option<&str> {
+    import_common::build_of(source).or_else(|| {
+        source
+            .lines()
+            .find_map(|line| line.strip_prefix("// Read from "))
+            .map(|named| named.trim_end_matches('.'))
+    })
+}
+
 /// Why a committed table differs from what the install gives: both client builds named, the
 /// one the table was read from and the install's.
 fn stale(path: &Path, committed: &str, build: &str) -> String {
-    let table_build = import_common::build_of(committed).unwrap_or("no build named");
+    let table_build = table_build_of(committed).unwrap_or("no build named");
     format!(
         "{path:?} differs from what the install gives: the table was read from {table_build}, \
          the install is {build}; run import_items"
@@ -302,7 +316,7 @@ fn check_or_write(path: &Path, made: &str, check: bool, build: &str) -> Result<(
     }
     if let Ok(committed) = std::fs::read_to_string(path)
         && emit::same_items(&committed, made)
-        && import_common::build_of(&committed) == Some(build)
+        && table_build_of(&committed) == Some(build)
     {
         return Ok(());
     }
@@ -379,6 +393,10 @@ fn run() -> Result<(), String> {
         args.check,
         &build,
     )?;
+    run_items_and_heroes(&args, &build)
+}
+
+fn run_items_and_heroes(args: &Args, build: &str) -> Result<(), String> {
     let waves = rustfmt(&wave_rules::table(args.dota.as_deref())?)?;
     let wave_path = repo().join("crates/bota_core/src/wave_data.rs");
     let source = install::read(args.dota.as_deref())?;
@@ -407,6 +425,7 @@ fn run() -> Result<(), String> {
     let mut outputs = vec![
         (table_path(), table),
         (shared_talents_path(), rustfmt(&hero_tables.shared_talents)?),
+        (hero_hulls_path(), rustfmt(&hero_tables.hero_hulls)?),
         (wave_path, waves),
         (potency_path, potency),
         (
@@ -418,10 +437,10 @@ fn run() -> Result<(), String> {
         outputs.push((hero_data_path(hero_dir(&key)), rustfmt(&src)?));
     }
     for (path, made) in outputs {
-        check_or_write(&path, &made, args.check, &build)?;
+        check_or_write(&path, &made, args.check, build)?;
     }
     let manifest = coverage::manifest(&format!("{}{build}.", emit::BUILD_LINE), &POLICIES);
-    check_or_write(&coverage_path(), &manifest, args.check, &build)?;
+    check_or_write(&coverage_path(), &manifest, args.check, build)?;
     Ok(())
 }
 
@@ -464,6 +483,7 @@ mod tests {
         let mut files: Vec<String> = [
             "crates/bota_core/src/data/items.rs",
             "crates/bota_core/src/heroes/shared_talents_data.rs",
+            "crates/bota_core/src/hero_hulls.rs",
             "crates/bota_core/src/creep_data.rs",
             "crates/bota_core/src/roshan_data.rs",
             "crates/bota_core/src/unit_data.rs",
@@ -483,7 +503,10 @@ mod tests {
             let text = std::fs::read_to_string(crate::repo().join(&file)).expect("a table");
             let named = text
                 .lines()
-                .find_map(|line| line.strip_prefix(crate::emit::BUILD_LINE))
+                .find_map(|line| {
+                    line.strip_prefix(crate::emit::BUILD_LINE)
+                        .or_else(|| line.strip_prefix("// Read from "))
+                })
                 .expect("its build line");
             assert_eq!(
                 named,
@@ -663,6 +686,13 @@ mod tests {
         assert!(
             crate::emit::same_items(&committed_shared, &shared),
             "the committed shared talents table is stale: run import_items"
+        );
+        let hulls = crate::rustfmt(&tables.hero_hulls).expect("rustfmt");
+        let committed_hulls =
+            std::fs::read_to_string(crate::hero_hulls_path()).expect("the committed hero hulls");
+        assert!(
+            crate::emit::same_items(&committed_hulls, &hulls),
+            "the committed hero hulls table is stale: run import_items"
         );
         for (key, src) in tables.heroes {
             let formatted = crate::rustfmt(&src).expect("rustfmt");

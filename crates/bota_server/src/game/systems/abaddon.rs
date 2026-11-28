@@ -20,33 +20,6 @@ use bota_core::heroes::abaddon::data::{
 };
 
 impl World {
-    fn aphotic_charge_params(&self, unit: Entity, lvl: usize) -> (u8, u32) {
-        let max_c = self
-            .lv_int(unit, &APHOTIC_SHIELD_V.ability_charges, lvl)
-            .max(1) as u8;
-        let base = self.lv_ticks(unit, &APHOTIC_SHIELD_V.ability_charge_restore_time, lvl);
-        (max_c, self.cooldown_after_rate(unit, base).max(1))
-    }
-
-    fn aphotic_slot_cd(&self, unit: Entity) -> u32 {
-        if self.wtf {
-            return 0;
-        }
-        self.death_prophet
-            .charges
-            .iter()
-            .find(|s| s.owner == unit && s.ability == Ab::APHOTIC_SHIELD)
-            .map_or(0, |s| if s.charges == 0 { s.recharge_left } else { 0 })
-    }
-
-    fn set_abaddon_slot_cd(&mut self, unit: Entity, id: Ab, cd: u32) {
-        if let Some(b) = self.abilities.get_mut(unit)
-            && let Some(s) = b.slots.iter_mut().find(|s| s.id == id)
-        {
-            s.cooldown = cd;
-        }
-    }
-
     /// Q — Mist Coil (`abaddon_death_coil`): deals Pure self-damage (can deny self, heals during
     /// Borrowed Time) and launches a homing projectile that heals an ally or deals Magical damage
     /// and slows an enemy. With Scepter, affects an AoE at `potency`% and performs an instant
@@ -235,11 +208,7 @@ impl World {
                 amp,
             );
         }
-        if effect_dur > 0
-            && ms_pct > 0
-            && !self.is_debuff_immune(target)
-            && !self.stats.get(target).is_some_and(|s| s.spell_immune)
-        {
+        if effect_dur > 0 && ms_pct > 0 {
             self.apply_ability_stat_mod(
                 target,
                 Mk::StatMod {
@@ -271,15 +240,12 @@ impl World {
         }
     }
 
-    /// W — Aphotic Shield (`abaddon_aphotic_shield`): friendly-only Strong Dispel + universal
-    /// `ModifierKind::Barrier` that explodes for AoE Magical damage when broken, expired,
-    /// dispelled, or replaced. Supports L25 2-charge talent and Aghanim's Shard absorb-to-damage.
-    pub(crate) fn cast_aphotic_shield(
-        &mut self,
+    fn aphotic_shield_target(
+        &self,
         caster: Entity,
         level: usize,
         target: Target,
-    ) -> Option<CooldownAdjust> {
+    ) -> Option<Entity> {
         let Target::Unit(id) = target else {
             return None;
         };
@@ -298,14 +264,21 @@ impl World {
         if !self.within_reach(caster, on, reach) {
             return None;
         }
-        let (max_c, restore) = self.aphotic_charge_params(caster, level);
-        let adjust = if max_c > 1 && !self.wtf && !self.item_wave_c.reflecting {
-            self.death_prophet
-                .spend_charge(caster, Ab::APHOTIC_SHIELD, max_c, restore)?;
-            CooldownAdjust::Set(self.aphotic_slot_cd(caster))
-        } else {
-            CooldownAdjust::None
-        };
+        Some(on)
+    }
+
+    /// W — Aphotic Shield (`abaddon_aphotic_shield`): friendly-only Strong Dispel + universal
+    /// `ModifierKind::Barrier` that explodes for AoE Magical damage when broken, expired,
+    /// dispelled, or replaced. Supports L25 2-charge talent and Aghanim's Shard absorb-to-damage.
+    pub(crate) fn cast_aphotic_shield(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+    ) -> Option<CooldownAdjust> {
+        let on = self.aphotic_shield_target(caster, level, target)?;
+        let side = self.team.get(caster).copied()?;
+        let adjust = self.consume_ability_charge(caster, Ab::APHOTIC_SHIELD)?;
 
         // Re-casting Aphotic Shield on a unit that already has one detonates the old shield first.
         if let Some(pos) = self.abaddon.shields.iter().position(|s| s.unit == on) {
@@ -327,7 +300,6 @@ impl World {
             .clamp(0, 500) as u16;
         let absorb_aoe = self.lv_int(caster, &APHOTIC_SHIELD_V.absorb_damage_aoe, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        let side = self.team.get(caster).copied()?;
 
         self.apply_ability_stat_mod(
             on,
@@ -468,12 +440,7 @@ impl World {
         }
         // 1. Apply Curse of Avernus if attacker carries it (respects Break, not illusions).
         let lvl = self.carried_level(by, Ab::CURSE_OF_AVERNUS);
-        if lvl > 0
-            && !self.broken(by)
-            && !self.wears_illusion(by)
-            && !self.is_debuff_immune(on)
-            && !self.stats.get(on).is_some_and(|s| s.spell_immune)
-        {
+        if lvl > 0 && !self.broken(by) && !self.wears_illusion(by) {
             let idx = usize::from(lvl - 1);
             let dur = self
                 .lv_ticks(by, &CURSE_OF_AVERNUS_V.curse_duration, idx)
@@ -591,8 +558,6 @@ impl World {
                     self.kind.get(blow.target),
                     Some(UnitKind::Ward | UnitKind::Courier)
                 )
-                || self.is_debuff_immune(blow.target)
-                || self.stats.get(blow.target).is_some_and(|s| s.spell_immune)
             {
                 continue;
             }
@@ -700,26 +665,6 @@ impl World {
                 healed.to_int(),
                 0,
             );
-        }
-    }
-
-    /// Per-tick Abaddon update: ticks L25 Aphotic Shield charges.
-    pub(crate) fn tick_abaddon(&mut self) {
-        for index in 0..self.seats.len() {
-            let Some(hero) = self.seats[index].unit else {
-                continue;
-            };
-            let lvl = self.carried_level(hero, Ab::APHOTIC_SHIELD);
-            if lvl > 0 {
-                let (max_c, restore) = self.aphotic_charge_params(hero, usize::from(lvl - 1));
-                if max_c > 1
-                    && self
-                        .death_prophet
-                        .tick_charge(hero, Ab::APHOTIC_SHIELD, max_c, restore)
-                {
-                    self.set_abaddon_slot_cd(hero, Ab::APHOTIC_SHIELD, 0);
-                }
-            }
         }
     }
 

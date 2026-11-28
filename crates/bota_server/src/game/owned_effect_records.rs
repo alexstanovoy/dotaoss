@@ -1,6 +1,6 @@
 //! Bounded records for effects that run in their existing kit or world phase.
 
-use bota_proto::Team;
+use bota_proto::{AbilityId, Team};
 
 use crate::engine::{OwnerBoundedVec, Specimen, StateHash, TeardownPolicy, TeardownReason};
 use crate::game::{
@@ -178,6 +178,27 @@ owned_record_pools! {
 }
 
 impl World {
+    /// Swoop's flight depends on its grant. The fires already dropped continue independently.
+    pub(super) fn end_searing_swoop_flight(&mut self, caster: Entity, ability: AbilityId) {
+        let swoops = &mut self.owned_effects.records.searing_swoops;
+        let mut landed = false;
+        for flight in swoops
+            .iter_mut()
+            .filter(|flight| flight.caster == caster && flight.ability == ability && flight.flying)
+        {
+            flight.flying = false;
+            landed = true;
+        }
+        if landed {
+            let now = self.tick;
+            swoops
+                .retain(|flight| flight.flying || flight.fires.iter().any(|fire| fire.until > now));
+            if let Some(at) = self.pos(caster).filter(|_| self.alive(caster)) {
+                self.land_forced_move(caster, at);
+            }
+        }
+    }
+
     pub(in crate::game) fn register_owned_record<
         T: OwnedRecord<CAPACITY>,
         const CAPACITY: usize,

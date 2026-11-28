@@ -7,39 +7,15 @@ use bota_core::{
 use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, UnitKind, Vec2};
 
 use super::ground_wave::unit_dir_milli;
-use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{CooldownAdjust, Dispel, DispelPower, Missed, RemovalReason, World};
 use bota_core::heroes::ursa::data::{
     URSA_EARTHSHOCK_V, URSA_ENRAGE_V, URSA_FURY_SWIPES_V, URSA_OVERPOWER_V,
 };
 
-/// Per-unit Earthshock charge tracker (active only when L25R `+2 Earthshock Charges` is learned).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct EarthshockCharges {
-    pub unit: Entity,
-    pub charges: u8,
-    pub restore_ticks: u16,
-}
-
-/// Match-scoped Earthshock charge table; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
-pub struct EarthshockChargeTable(pub Vec<EarthshockCharges>);
-
-impl EarthshockChargeTable {
-    pub fn is_idle(&self) -> bool {
-        let Self(entries) = self;
-        entries.is_empty()
-    }
-}
-
-impl StateHash for EarthshockChargeTable {
-    fn state_hash(&self, h: &mut Fnv) {
-        if !self.0.is_empty() {
-            self.0.state_hash(h);
-        }
-    }
-}
+/// Compatibility export for the retired Earthshock clock.
+pub struct EarthshockChargeTable;
 
 impl World {
     /// Q — Earthshock: hops forward `hop_distance` over `hop_duration`, then slams on landing
@@ -50,21 +26,7 @@ impl World {
         }
         let origin = self.pos(caster)?;
         let facing = self.transform.get(caster)?.facing;
-        let max_charges = self.lv_int(caster, &URSA_EARTHSHOCK_V.ability_charges, lvl);
-        let adjust = if max_charges > 0 {
-            let max_c = max_charges.clamp(1, i32::from(u8::MAX)) as u8;
-            let raw_restore =
-                self.lv_ticks(caster, &URSA_EARTHSHOCK_V.ability_charge_restore_time, lvl);
-            let restore = self
-                .cooldown_after_rate(caster, raw_restore)
-                .clamp(1, u32::from(u16::MAX)) as u16;
-            let raw_cast_cd = self.lv_ticks(caster, &URSA_EARTHSHOCK_V.ability_cooldown, lvl);
-            let cast_cd = self.cooldown_after_rate(caster, raw_cast_cd);
-            let slot_cd = self.spend_earthshock_charge(caster, max_c, restore, cast_cd)?;
-            CooldownAdjust::Set(slot_cd)
-        } else {
-            CooldownAdjust::None
-        };
+        let adjust = self.consume_ability_charge(caster, Ab::EARTHSHOCK)?;
         let hop_dist = self
             .lv_int(caster, &URSA_EARTHSHOCK_V.hop_distance, lvl)
             .clamp(0, i32::from(u16::MAX)) as u16;
@@ -89,62 +51,6 @@ impl World {
         );
         self.forget_walk(caster);
         Some(adjust)
-    }
-
-    fn spend_earthshock_charge(
-        &mut self,
-        unit: Entity,
-        max_c: u8,
-        restore: u16,
-        cast_cd: u32,
-    ) -> Option<u32> {
-        let pos = self
-            .earthshock_charges
-            .0
-            .iter()
-            .position(|c| c.unit == unit)
-            .unwrap_or_else(|| {
-                self.earthshock_charges.0.push(EarthshockCharges {
-                    unit,
-                    charges: max_c,
-                    restore_ticks: 0,
-                });
-                self.earthshock_charges.0.len() - 1
-            });
-        let entry = &mut self.earthshock_charges.0[pos];
-        if entry.charges == 0 {
-            return None;
-        }
-        entry.charges -= 1;
-        if entry.restore_ticks == 0 {
-            entry.restore_ticks = restore;
-        }
-        if entry.charges > 0 {
-            Some(cast_cd)
-        } else {
-            Some(u32::from(entry.restore_ticks))
-        }
-    }
-
-    /// Refreshes L25R Earthshock ability charges to full (called by `refresh_cooldowns`).
-    pub(crate) fn refresh_earthshock_charges(&mut self, unit: Entity) {
-        let es_lvl = self.carried_level(unit, Ab::EARTHSHOCK);
-        let max_c = if es_lvl > 0 {
-            self.lv_int(
-                unit,
-                &URSA_EARTHSHOCK_V.ability_charges,
-                usize::from(es_lvl - 1),
-            )
-            .clamp(0, i32::from(u8::MAX)) as u8
-        } else {
-            0
-        };
-        for entry in &mut self.earthshock_charges.0 {
-            if entry.unit == unit {
-                entry.charges = max_c;
-                entry.restore_ticks = 0;
-            }
-        }
     }
 
     fn land_earthshock(&mut self, caster: Entity, lvl: usize) {
@@ -177,7 +83,7 @@ impl World {
                 Dk::Magical,
                 amp,
             );
-            if !self.is_debuff_immune(enemy) && slow_ticks > 0 {
+            if slow_ticks > 0 {
                 self.apply_ability_stat_mod(
                     enemy,
                     slow_mod,
@@ -386,7 +292,6 @@ impl World {
     /// Per-tick Ursa update: advances Earthshock forward hops (interrupted by stun/cyclone/banish,
     /// slamming on landing) and restores L25R Earthshock ability charges.
     pub(crate) fn tick_ursa(&mut self) {
-        self.tick_earthshock_charges();
         // 2. Advance active Earthshock forward hops.
         let mut landed: Vec<(Entity, usize)> = Vec::new();
         let mut interrupted: Vec<Entity> = Vec::new();
@@ -465,50 +370,5 @@ impl World {
                 _ => None,
             })
         })
-    }
-
-    fn tick_earthshock_charges(&mut self) {
-        let mut idx = 0;
-        while idx < self.earthshock_charges.0.len() {
-            let unit = self.earthshock_charges.0[idx].unit;
-            if !self.entities.contains(unit) {
-                self.earthshock_charges.0.swap_remove(idx);
-                continue;
-            }
-            let es_lvl = self.carried_level(unit, Ab::EARTHSHOCK);
-            let max_c = if es_lvl > 0 {
-                self.lv_int(
-                    unit,
-                    &URSA_EARTHSHOCK_V.ability_charges,
-                    usize::from(es_lvl - 1),
-                )
-                .clamp(0, i32::from(u8::MAX)) as u8
-            } else {
-                0
-            };
-            if max_c == 0 {
-                self.earthshock_charges.0.swap_remove(idx);
-                continue;
-            }
-            let raw_restore = self.lv_ticks(
-                unit,
-                &URSA_EARTHSHOCK_V.ability_charge_restore_time,
-                usize::from(es_lvl - 1),
-            );
-            let restore = self
-                .cooldown_after_rate(unit, raw_restore)
-                .clamp(1, u32::from(u16::MAX)) as u16;
-            let entry = &mut self.earthshock_charges.0[idx];
-            if entry.charges < max_c && entry.restore_ticks > 0 {
-                entry.restore_ticks -= 1;
-                if entry.restore_ticks == 0 {
-                    entry.charges += 1;
-                    if entry.charges < max_c {
-                        entry.restore_ticks = restore;
-                    }
-                }
-            }
-            idx += 1;
-        }
     }
 }

@@ -147,7 +147,11 @@ fn manta_and_illusion_rune_share_spawn_illusion_ratios_and_inventory_snapshot() 
         .world
         .entities
         .iter()
-        .filter(|&e| melee.world.illusion.get(e).is_some_and(|i| i.of == sven))
+        .filter(|&e| {
+            melee.world.illusion.get(e).is_some_and(|i| {
+                i.of == sven && i.item_potency == bota_core::ItemPotency::ILLUSION_RUNE
+            })
+        })
         .collect();
     assert_eq!(melee_rune_ills.len(), 2, "Illusion Rune spawns 2 illusions");
     let mi = melee.world.illusion.get(melee_rune_ills[0]).expect("ill");
@@ -170,7 +174,11 @@ fn manta_and_illusion_rune_share_spawn_illusion_ratios_and_inventory_snapshot() 
         .world
         .entities
         .iter()
-        .filter(|&e| ranged.world.illusion.get(e).is_some_and(|i| i.of == sf))
+        .filter(|&e| {
+            ranged.world.illusion.get(e).is_some_and(|i| {
+                i.of == sf && i.item_potency == bota_core::ItemPotency::ILLUSION_RUNE
+            })
+        })
         .collect();
     assert_eq!(ranged_rune_ills.len(), 2);
     let ri = ranged.world.illusion.get(ranged_rune_ills[0]).expect("ill");
@@ -264,6 +272,10 @@ fn aeon_disk_clamps_a_lethal_blow_at_70_pct_and_prevents_damage_during_combo_bre
     let mut fx = HeroTestFixture::new(HeroId::SVEN, 200);
     let (hero, enemy) = (fx.hero, fx.foe);
     let slot = give_item(&mut fx.world, hero, ItemId::AEON_DISK);
+    fx.world.inventory.get_mut(hero).unwrap().slots[slot]
+        .as_mut()
+        .unwrap()
+        .touched = false;
     let max_hp = fx.world.stats.get(hero).expect("stats").max_hp;
     // Apply a strong-dispellable stun.
     fx.world.put_modifier(
@@ -283,6 +295,11 @@ fn aeon_disk_clamps_a_lethal_blow_at_70_pct_and_prevents_damage_during_combo_bre
         "Aeon Disk triggers Combo Breaker"
     );
     assert!(
+        super::support::slot_of(&fx.world, hero, slot)
+            .unwrap()
+            .touched
+    );
+    assert!(
         !fx.world.wears(hero, ModifierKind::Stunned),
         "Combo Breaker applies a strong dispel"
     );
@@ -296,19 +313,8 @@ fn aeon_disk_clamps_a_lethal_blow_at_70_pct_and_prevents_damage_during_combo_bre
         7500,
         "Combo Breaker grants 75% status resist"
     );
-    let first_cd = fx
-        .world
-        .inventory
-        .get(hero)
-        .and_then(|b| b.slots[slot])
-        .expect("aeon disk")
-        .cooldown;
-    assert_eq!(
-        first_cd,
-        105 * rules::TICKS_PER_SECOND,
-        "first Aeon Disk cooldown is 105s"
-    );
-
+    let disk = super::support::slot_of(&fx.world, hero, slot).unwrap();
+    assert_eq!(disk.cooldown, 105 * rules::TICKS_PER_SECOND);
     // While Combo Breaker is active: 0 incoming AND 0 outgoing damage!
     let hero_before = fx.world.health.get(hero).expect("hp").hp;
     let enemy_hp_before = fx.world.health.get(enemy).expect("enemy hp").hp;
@@ -422,6 +428,7 @@ fn hand_of_midas_pays_unreliable_gold_and_native_xp_and_rejects_ancients() {
     assert!(fx.world.alive(ancient));
 
     let seat = seat_idx(&fx.world, hero);
+    fx.world.seats[seat].earn_gold(200, crate::game::GoldPool::Reliable);
     let gold_before = fx.world.seats[seat].gold;
     let unreliable_before = fx.world.seats[seat].unreliable_gold();
     let xp_before = fx.world.seats[seat].xp;
@@ -1153,4 +1160,96 @@ fn travel_boots_two_can_target_ally_under_guardian_angel_and_ally_is_not_hidden(
         ),
         "Boots of Travel 2 must be able to target an ally under Guardian Angel"
     );
+}
+
+#[test]
+fn a_courier_cannot_take_rapier_and_a_free_rapier_cannot_be_put_or_given() {
+    let (mut world, hero) = super::support::match_hero();
+    let courier = super::support::the_courier(&world);
+    let at = world.pos(hero).expect("hero");
+    let rapier = crate::game::ItemStack::granted(ItemId::RAPIER, SlotId(u8::MAX), 0, 0);
+    let loot = world.lay_loot(rapier, at);
+    world.settle();
+    let take = Order::Take {
+        target: Target::Unit(wire_id(loot)),
+    };
+    assert_eq!(
+        world.validate_order(SlotId(0), Some(wire_id(courier)), &take),
+        Err(bota_proto::RejectReason::WrongTargetKind),
+    );
+    assert!(!world.take_item(courier, wire_id(loot)));
+    assert!(world.take_item(hero, wire_id(loot)));
+    world.tick_handling();
+    let ally = world.spawn_hero(Team::Radiant, at, SlotId(2), HeroId::LION);
+    world.settle();
+    for target in [Target::None, Target::Unit(wire_id(ally))] {
+        let order = Order::Put {
+            slot: ItemSlot(0),
+            target,
+        };
+        assert_eq!(
+            world.validate_order(SlotId(0), None, &order),
+            Err(bota_proto::RejectReason::ItemRestricted),
+        );
+        assert!(!world.put_item(hero, 0, target));
+    }
+}
+
+#[test]
+fn spirit_bear_freeing_an_enemy_rapier_uses_its_actual_bearer() {
+    let mut fixture = HeroTestFixture::new(HeroId::LONE_DRUID, 2000);
+    let druid = fixture.hero;
+    fixture.set_level_and_skills(druid, 1, [0, 0, 0, 1, 0]);
+    super::hero_harness::full_mana(&mut fixture.world, druid);
+    assert!(
+        fixture
+            .world
+            .begin_ability(druid, bota_proto::AbilitySlot(3), Target::None)
+    );
+    fixture.step(20);
+    let bear = fixture.world.spirit_bear_of(druid).expect("bear summoned");
+    let at = fixture.world.pos(bear).expect("bear standing");
+    let rapier = crate::game::ItemStack::granted(ItemId::RAPIER, SlotId(1), 0, 0);
+    let loot = fixture.world.lay_loot(rapier, at);
+    assert!(fixture.world.take_item(bear, wire_id(loot)));
+    fixture.world.tick_handling();
+    let stack = super::support::slot_of(&fixture.world, bear, 0).expect("bear has rapier");
+    assert_eq!((stack.id, stack.owner), (ItemId::RAPIER, SlotId(u8::MAX)));
+    assert!(fixture.world.toggle_rapier(bear, 0));
+    assert!(!fixture.world.put_item(bear, 0, Target::None));
+}
+
+#[test]
+fn helmets_pay_their_capture_share_and_remove_their_creep_on_sale() {
+    for (item, percent) in [
+        (ItemId::HELM_OF_THE_DOMINATOR, 50),
+        (ItemId::HELM_OF_THE_OVERLORD, 100),
+    ] {
+        let mut fixture = HeroTestFixture::new(HeroId::SVEN, 800);
+        let hero = fixture.hero;
+        let slot = give_item(&mut fixture.world, hero, item);
+        let at = fixture.mid + Vec2::from_ints(230, 0);
+        let creep = fixture.world.spawn_neutral(NeutralKind::Kobold, at, 0, 0);
+        let bounty = fixture.world.bounty.get_mut(creep).expect("creep bounty");
+        bounty.gold = bota_core::GoldRange::exactly(120);
+        bounty.xp = 80;
+        fixture.world.settle();
+        let before = fixture.world.seats[0].unreliable_gold();
+        let xp = fixture.world.seats[0].xp;
+        assert!(
+            fixture
+                .world
+                .use_item(hero, slot, Target::Unit(wire_id(creep)), &mut Vec::new())
+        );
+        assert_eq!(
+            fixture.world.seats[0].unreliable_gold() - before,
+            120 * percent / 100
+        );
+        assert_eq!(fixture.world.seats[0].xp - xp, 80 * percent / 100);
+        assert_eq!(fixture.world.owner.get(creep), Some(&SlotId(0)));
+
+        fixture.world.transform.get_mut(hero).unwrap().pos = fixture.world.map.fountains[0];
+        assert!(fixture.world.sell_item(SlotId(0), hero, slot));
+        assert!(!fixture.world.alive(creep));
+    }
 }

@@ -473,12 +473,7 @@ impl World {
 
     fn launch_horn_toss(&mut self, toss: HornToss) {
         let victim = toss.target;
-        if self.is_debuff_immune(victim)
-            || self
-                .stats
-                .get(victim)
-                .is_some_and(|s| s.spell_immune || s.forced_move_immune)
-        {
+        if self.blocks_instant_effect(victim, false) || self.forced_move_immune(victim) {
             self.push_hit_with_amp(
                 Some(toss.owner),
                 victim,
@@ -691,10 +686,7 @@ impl World {
             wave.damage_amp_bp,
             Some(Inflictor::Ability(Ab::SHOCKWAVE)),
         );
-        if !self.alive(victim)
-            || self.is_debuff_immune(victim)
-            || self.stats.get(victim).is_some_and(|s| s.spell_immune)
-        {
+        if !self.alive(victim) || self.blocks_instant_effect(victim, false) {
             return;
         }
         self.apply_ability_stat_mod(
@@ -960,26 +952,22 @@ impl World {
                     sk.damage_amp_bp,
                     Some(Inflictor::Ability(Ab::SKEWER)),
                 );
-                if !self.is_debuff_immune(p.unit)
-                    && !self.stats.get(p.unit).is_some_and(|s| s.spell_immune)
-                {
-                    self.apply_ability_mod(
-                        p.unit,
-                        Mk::StatMod {
-                            effect: Ef::MAGNATAUR_SKEWER_SLOW,
-                            dispel: CoreDispel::Basic,
-                            stackable: false,
-                            delta: StatDelta {
-                                move_speed_pct: -sk.slow_pct,
-                                ..StatDelta::ZERO
-                            },
-                            flags: ModFlags::NONE,
+                self.apply_ability_mod(
+                    p.unit,
+                    Mk::StatMod {
+                        effect: Ef::MAGNATAUR_SKEWER_SLOW,
+                        dispel: CoreDispel::Basic,
+                        stackable: false,
+                        delta: StatDelta {
+                            move_speed_pct: -sk.slow_pct,
+                            ..StatDelta::ZERO
                         },
-                        Some(sk.owner),
-                        Ab::SKEWER,
-                        Some(sk.slow_ticks),
-                    );
-                }
+                        flags: ModFlags::NONE,
+                    },
+                    Some(sk.owner),
+                    Ab::SKEWER,
+                    Some(sk.slow_ticks),
+                );
             }
             self.ensure_stats(p.unit);
         }
@@ -1032,39 +1020,35 @@ impl World {
             ht.damage_amp_bp,
             Some(Inflictor::Ability(Ab::HORN_TOSS)),
         );
-        if !self.is_debuff_immune(ht.target)
-            && !self.stats.get(ht.target).is_some_and(|s| s.spell_immune)
-        {
-            self.apply_ability_mod(
-                ht.target,
-                Mk::StatMod {
-                    effect: Ef::MAGNATAUR_HORN_TOSS,
-                    dispel: CoreDispel::Strong,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::STUNNED,
+        self.apply_ability_mod(
+            ht.target,
+            Mk::StatMod {
+                effect: Ef::MAGNATAUR_HORN_TOSS,
+                dispel: CoreDispel::Strong,
+                stackable: false,
+                delta: StatDelta::ZERO,
+                flags: ModFlags::STUNNED,
+            },
+            Some(ht.owner),
+            Ab::HORN_TOSS,
+            Some(ht.stun_ticks),
+        );
+        self.apply_ability_stat_mod(
+            ht.target,
+            Mk::StatMod {
+                effect: Ef::MAGNATAUR_HORN_TOSS_SLOW,
+                dispel: CoreDispel::Basic,
+                stackable: false,
+                delta: StatDelta {
+                    move_speed_pct: -ht.slow_pct,
+                    ..StatDelta::ZERO
                 },
-                Some(ht.owner),
-                Ab::HORN_TOSS,
-                Some(ht.stun_ticks),
-            );
-            self.apply_ability_stat_mod(
-                ht.target,
-                Mk::StatMod {
-                    effect: Ef::MAGNATAUR_HORN_TOSS_SLOW,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
-                        move_speed_pct: -ht.slow_pct,
-                        ..StatDelta::ZERO
-                    },
-                    flags: ModFlags::NONE,
-                },
-                Some(ht.owner),
-                Ab::HORN_TOSS,
-                Some(ht.slow_ticks),
-            );
-        }
+                flags: ModFlags::NONE,
+            },
+            Some(ht.owner),
+            Ab::HORN_TOSS,
+            Some(ht.slow_ticks),
+        );
     }
 
     pub(crate) fn teardown_magnataur(&mut self, entity: Entity, full: bool) {

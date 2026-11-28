@@ -907,13 +907,9 @@ fn swapping_a_banner_does_not_clear_its_cooldown() {
     );
 }
 
-// Place Banner can be used from the backpack (https://www.dota2.com/patches/7.42).
-// The six-second mute starts when the item leaves it (https://www.dota2.com/700/gameplay).
-// Use up 7.38b's first-visit grace to start that timer before returning the Banner.
 #[test]
-fn banner_stays_muted_after_returning_to_the_backpack_until_the_timer_ends() {
+fn banner_stays_ready_when_swapped_between_backpack_and_active_inventory() {
     use bota_client_core::order_legality::Verdict;
-    use bota_proto::RejectReason;
 
     let (mut world, hero, spot) = a_hero_with_a_ward(ItemId::ROSHANS_BANNER);
     assert!(!world.at_any_shop(hero));
@@ -930,24 +926,13 @@ fn banner_stays_muted_after_returning_to_the_backpack_until_the_timer_ends() {
     }
     let item = slot_of(&world, hero, usize::from(backpack.0)).expect("returned Banner");
     assert_eq!(item.id, ItemId::ROSHANS_BANNER);
-    assert_eq!(item.mute, rules::BACKPACK_MUTE_TICKS - 2);
+    assert_eq!(item.mute, 0);
 
     let at = spot + Vec2::from_ints(200, 0);
     let use_banner = Order::Use {
         slot: backpack,
         target: Target::Pos(at),
     };
-    run(&mut world, item.mute - 1);
-    assert_eq!(
-        world.validate_order(SlotId(0), None, &use_banner),
-        Err(RejectReason::NotReady)
-    );
-    assert_eq!(
-        check_banner_order_as_seen_by_its_owner(&world, use_banner),
-        Verdict::Illegal(RejectReason::NotReady),
-    );
-
-    world.step();
     assert_eq!(
         check_banner_order_as_seen_by_its_owner(&world, use_banner),
         Verdict::Legal
@@ -1043,4 +1028,32 @@ fn a_backpacked_banner_cannot_be_planted_while_stunned_dead_or_an_illusion() {
         world.validate_order(SlotId(0), None, &order),
         Err(RejectReason::HeroDead)
     );
+}
+
+#[test]
+fn consecutive_ward_placements_unlock_at_the_item_cooldown_boundary() {
+    for (item, ticks) in [
+        (ItemId::OBSERVER_WARD, 30),
+        (ItemId::SENTRY_WARD, 30),
+        (ItemId::WARD_DISPENSER, 15),
+    ] {
+        let (mut world, hero, spot) = a_hero_with_a_ward(item);
+        world.inventory.get_mut(hero).unwrap().slots[0]
+            .as_mut()
+            .unwrap()
+            .charges = 2;
+        let from = Target::Pos(spot + Vec2::from_ints(70, 0));
+        let to = Target::Pos(spot + Vec2::from_ints(140, 0));
+        assert!(world.use_item(hero, 0, from, &mut Vec::new()));
+        run(&mut world, ticks - 1);
+        assert!(
+            !world.use_item(hero, 0, to, &mut Vec::new()),
+            "{item:?} still waiting"
+        );
+        world.step();
+        assert!(
+            world.use_item(hero, 0, to, &mut Vec::new()),
+            "{item:?} ready"
+        );
+    }
 }

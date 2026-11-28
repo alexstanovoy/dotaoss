@@ -53,9 +53,6 @@ impl World {
             amp,
         );
 
-        if self.is_debuff_immune(victim) || self.stats.get(victim).is_some_and(|s| s.spell_immune) {
-            return;
-        }
         let slow_ms = self.lv_int(caster, &NIGHT_STALKER_VOID_V.movespeed_slow, level);
         let slow_as = self.lv_int(caster, &NIGHT_STALKER_VOID_V.attackspeed_slow, level);
         let duration = if night {
@@ -275,14 +272,11 @@ impl World {
                 &NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V.reset_cooldowns,
                 0,
             ) > 0;
-        if reset_cds && let Some(book) = self.abilities.get_mut(caster) {
-            for slot in &mut book.slots {
-                if slot.id != AbilityId::DARK_ASCENSION
-                    && ability_def(slot.id).is_some_and(|d| !d.ultimate)
-                {
-                    slot.cooldown = 0;
-                }
-            }
+        if reset_cds {
+            self.refresh_allowed_cooldowns(caster, false, |id| {
+                id != AbilityId::CEASELESS_DIRGE
+                    && ability_def(bota_core::learn_group(id)).is_some_and(|def| !def.ultimate)
+            });
         }
         self.refresh_stats();
         true

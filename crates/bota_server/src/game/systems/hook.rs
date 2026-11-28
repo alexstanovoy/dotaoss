@@ -185,7 +185,7 @@ impl World {
         if hook.caught.is_some() {
             if self.push.get(caught).is_some_and(|push| push.carries()) {
                 self.interrupt_marci_motion(caught);
-                self.push.remove(caught);
+                self.handoff_forced_motion_to_owner(caught);
                 self.forget_walk(caught);
             }
             self.remove_modifiers_where(caught, crate::game::RemovalReason::Replaced, |h| {

@@ -505,7 +505,10 @@ impl World {
 
     /// Sun Ray Toggle Movement sub-ability.
     pub(crate) fn cast_sun_ray_toggle_move(&mut self, u: Entity) -> bool {
-        if self.rooted(u) || self.carried_level(u, Ab::SUN_RAY_TOGGLE_MOVE) == 0 {
+        if self.drafted_kits.enabled
+            || self.rooted(u)
+            || self.carried_level(u, Ab::SUN_RAY_TOGGLE_MOVE) == 0
+        {
             return false;
         }
         let Some(ray) = self.phoenix.rays.iter_mut().find(|r| r.caster == u) else {
@@ -544,6 +547,10 @@ impl World {
             && self.team.get(caster) == self.team.get(target)
             && self.can_see_of(caster, target)
             && !self.is_out_of_world(target)
+            && !self.in_duel(target)
+            && !self.is_swallowed(target)
+            && !self.is_infesting(target)
+            && !self.is_cart_passenger(target)
             && !self
                 .stats
                 .get(target)
@@ -619,7 +626,7 @@ impl World {
         if self.is_phoenix_sun_raying(p) && (p != caster || !self.has_shard(p)) {
             self.end_sun_ray(p);
         }
-        self.push.remove(p);
+        self.handoff_forced_motion_to_owner(p);
         self.cancel_action(p);
         self.order_cast_off(p);
         self.set_order(p, UnitOrder::Idle);
@@ -1060,6 +1067,7 @@ impl World {
             }
         }
         if ray.moving
+            && !self.drafted_kits.enabled
             && !in_nova
             && !self.rooted(ray.caster)
             && self.carried_level(ray.caster, Ab::SUN_RAY_TOGGLE_MOVE) > 0
@@ -1215,6 +1223,7 @@ impl World {
         });
         self.land_forced_move(passenger, pos);
         self.ensure_stats(passenger);
+        self.settle_free_pathing_end(passenger, None);
     }
 
     fn finish_supernova(&mut self, nova: SupernovaState, survived: bool) {
@@ -1255,14 +1264,11 @@ impl World {
         {
             mana.mana = stats.max_mana;
         }
-        if let Some(book) = self.abilities.get_mut(passenger) {
-            for slot in &mut book.slots {
-                let parent = bota_core::learn_group(slot.id);
-                if bota_core::ability_def(parent).is_some_and(|def| !def.ultimate) {
-                    slot.cooldown = 0;
-                }
-            }
-        }
+        self.refresh_allowed_cooldowns(passenger, false, |id| {
+            id != Ab::CEASELESS_DIRGE
+                && bota_core::ability_def(bota_core::learn_group(id))
+                    .is_some_and(|def| !def.ultimate)
+        });
         for spirit in self
             .phoenix
             .spirits

@@ -241,7 +241,7 @@ impl World {
             return None;
         }
         // Astral Imprisonment does not pierce Debuff Immunity on enemies or allies (`NOT_MAGIC_IMMUNE_ALLIES`).
-        if self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune) {
+        if self.blocks_instant_effect(on, false) {
             return None;
         }
         let data = &OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT_V;
@@ -311,6 +311,7 @@ impl World {
             (ModFlags::OUT_OF_WORLD.and(ModFlags::STUNNED), 0)
         };
 
+        self.handoff_forced_motion_to_owner(on);
         self.obsidian_destroyer.prisons.retain(|p| p.victim != on);
         if self.obsidian_destroyer.prisons.len() >= MAX_ASTRAL_PRISONS {
             self.obsidian_destroyer.prisons.remove(0);
@@ -323,7 +324,7 @@ impl World {
             is_enemy: !same_team,
         });
 
-        self.put_stat_modifier(
+        self.put_modifier_allegiant(
             on,
             Modifier::new(
                 ModifierKind::StatMod {
@@ -340,7 +341,9 @@ impl World {
                 Some(Inflictor::Ability(AbilityId::ASTRAL_IMPRISONMENT)),
                 Some(prison_ticks),
             ),
+            self.spell_target_allegiance(caster, on),
         );
+        self.ensure_stats(on);
     }
 
     /// Resolves Astral Imprisonment expiry: deals Magical damage to the imprisoned enemy (or

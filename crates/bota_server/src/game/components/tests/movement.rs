@@ -22,9 +22,7 @@ fn every_merge_charge_pair_preserves_cap_count_and_source_metadata() {
             let total = target_charges + source_charges;
             target.charges = total.min(3);
             target.cooldown = 11;
-            target.touched = true;
             source.charges = total.saturating_sub(3);
-            source.touched = true;
             assert_eq!(held(&world, hero, 0), target);
             assert_eq!(
                 world.inventory.get(hero).unwrap().slots[1],
@@ -66,7 +64,6 @@ fn merge_keeps_oldest_purchase_and_strongest_mute_and_cooldown() {
     target.charges = 2;
     target.bought_tick = 10;
     target.cooldown = 11;
-    target.touched = true;
     assert_eq!(held(&world, hero, 0), target);
     assert!(world.inventory.get(hero).unwrap().slots[1].is_none());
 }
@@ -79,12 +76,11 @@ fn stacks_of_another_owner_mode_or_sale_mark_swap_intact_instead_of_merging() {
     moded.mode = Some(bota_proto::Attribute::Strength);
     let mut marked = mango(2);
     marked.for_sale = true;
-    for mut moved in [foreign, moded, marked] {
+    for moved in [foreign, moded, marked] {
         let (mut world, hero) = fixture();
         put(&mut world, hero, 0, mango(1));
         put(&mut world, hero, 1, moved);
         assert!(world.move_item(OWNER, hero, 1, 0));
-        moved.touched = true;
         assert_eq!(held(&world, hero, 0), moved);
         let stayed = held(&world, hero, 1);
         assert_eq!(stayed.charges, 1);

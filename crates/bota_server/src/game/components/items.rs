@@ -78,7 +78,7 @@ pub struct ItemStack {
     pub mode: Option<Attribute>,
     /// The tick it was bought, for the window in which it refunds in full.
     pub bought_tick: u32,
-    /// Whether it has been used or moved since it was bought.
+    /// Whether the stack lost its full refund through use or handling.
     pub touched: bool,
     /// The seat that bought it. Only this seat may sell or mark it.
     pub owner: SlotId,
@@ -376,9 +376,10 @@ impl ItemStack {
     }
 
     /// What a merge keeps of two stacks beyond their charges.
-    fn settle(&mut self, source: &Self) {
+    pub(crate) fn settle(&mut self, source: &Self) {
         self.bought_tick = self.bought_tick.min(source.bought_tick);
         self.cooldown = self.cooldown.max(source.cooldown);
+        self.passive_wait = self.passive_wait.max(source.passive_wait);
         self.mute = self.mute.max(source.mute);
         self.backpack.inherit(source.backpack);
         self.touched |= source.touched;
@@ -548,8 +549,9 @@ impl Inventory {
     /// Where a whole arriving stack would go: [`bota_core::Shelf::receiving_slot`].
     pub fn receiving_slot(&self, incoming: &ItemStack) -> Option<usize> {
         self.shelf().receiving_slot(incoming).filter(|at| {
-            item_def(incoming.id)
-                .is_none_or(|def| def.limits.backpack || *at < rules::INVENTORY_SLOTS)
+            item_def(incoming.id).is_none_or(|def| {
+                def.limits.backpack || (!self.stash && *at < rules::INVENTORY_SLOTS)
+            })
         })
     }
 
@@ -602,7 +604,6 @@ impl Inventory {
             return false;
         };
         if to == rules::TOWN_PORTAL_SLOT {
-            moved.touched = true;
             if self.receiving_slot(&moved) != Some(rules::TOWN_PORTAL_SLOT) {
                 return false;
             }
@@ -610,9 +611,10 @@ impl Inventory {
             return self.receive(moved);
         }
         let mute = |stack: &mut ItemStack, origin: usize, landed: usize, grace: bool| {
-            stack.touched = true;
             if in_backpack(origin) && in_inventory(landed) {
-                stack.mute = if backpack_mute == 0 {
+                stack.mute = if backpack_mute == 0
+                    || item_def(stack.id).is_some_and(|def| def.limits.used_from_backpack)
+                {
                     0
                 } else if grace {
                     stack.mute
@@ -626,7 +628,6 @@ impl Inventory {
         if let Some(mut target) = displaced
             && target.merge_from(&mut moved, !self.stash)
         {
-            moved.touched = true;
             mute(&mut target, from, to, moved_grace);
             *self.slot_mut(to).expect("a slot") = Some(target);
             *self.slot_mut(from).expect("a slot") = (moved.charges > 0).then_some(moved);

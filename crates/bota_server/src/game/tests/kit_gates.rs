@@ -4,8 +4,8 @@ use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, Target};
 use super::hero_harness::{HeroTestFixture, grant_shard, grant_talent};
 use crate::game::kit_ticks::with_kit_gate_checks;
 use crate::game::{
-    AstralManaSteal, BodyguardCounterCd, DarkPortraitRecord, DevourPayout, EyeCharges, Modifier,
-    RemovalReason, UnitOrder, wire_id,
+    AstralManaSteal, BodyguardCounterCd, DarkPortraitRecord, DevourPayout, Modifier, RemovalReason,
+    UnitOrder, wire_id,
 };
 
 fn drafted_lina() -> HeroTestFixture {
@@ -130,17 +130,45 @@ fn treant_eye_charges_restore_on_drafted_body_without_natures_guise() {
     grant_shard(&mut f.world, f.hero);
     assert!(f.world.has_ability_slot(f.hero, Ab::EYES_IN_THE_FOREST));
     assert!(!f.world.has_ability_or_innate(f.hero, Ab::NATURES_GUISE));
-    f.world.treant.eye_charges.push(EyeCharges {
-        unit: f.hero,
-        charges: 0,
-        restore_ticks: 1,
-    });
-    f.world.step_kit_effects();
-    let [entry] = f.world.treant.eye_charges.as_slice() else {
-        panic!("a partially recharged Eyes in the Forest should keep its tracker");
-    };
-    assert_eq!(entry.charges, 1);
-    assert!(entry.restore_ticks > 0);
+    let max_charges = f
+        .world
+        .remaining_charges(f.hero, Ab::EYES_IN_THE_FOREST)
+        .expect("Eyes in the Forest charge pool");
+    assert!(max_charges >= 2);
+    for _ in 0..max_charges {
+        assert!(
+            f.world
+                .consume_ability_charge(f.hero, Ab::EYES_IN_THE_FOREST)
+                .is_some()
+        );
+    }
+    let entry = f
+        .world
+        .death_prophet
+        .charges
+        .iter_mut()
+        .find(|slot| slot.owner == f.hero && slot.ability == Ab::EYES_IN_THE_FOREST)
+        .expect("Eyes in the Forest charge slot");
+    assert_eq!(entry.charges, 0);
+    entry.recharge_left = 1;
+    f.world.step_ability_clocks();
+    assert_eq!(
+        f.world.remaining_charges(f.hero, Ab::EYES_IN_THE_FOREST),
+        Some(1)
+    );
+    let slot = f
+        .world
+        .abilities
+        .get(f.hero)
+        .unwrap()
+        .slots
+        .iter()
+        .copied()
+        .find(|s| s.id == Ab::EYES_IN_THE_FOREST)
+        .expect("Eyes in the Forest ability slot");
+    let (charges, restore_ticks) = f.world.project_ability_charges(f.hero, &slot);
+    assert_eq!(charges, 1);
+    assert!(restore_ticks > 0);
 }
 
 #[test]

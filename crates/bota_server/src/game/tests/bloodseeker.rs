@@ -23,6 +23,51 @@ fn hp(fx: &HeroTestFixture, unit: Entity) -> Fixed {
     fx.world.health.get(unit).expect("health").hp
 }
 
+fn assert_target_local_reveal(fx: &mut HeroTestFixture, label: &str) {
+    let saved_all_vision = fx.world.all_vision;
+    let saved_hero_pos = fx.pos(fx.hero);
+    let foe_pos = fx.pos(fx.foe);
+    let invis = ModifierKind::StatMod {
+        effect: EffectId::SHADOW_BLADE_INVIS,
+        dispel: bota_core::Dispel::No,
+        stackable: false,
+        delta: bota_core::StatDelta::ZERO,
+        flags: bota_core::ModFlags::INVISIBLE,
+    };
+    let bystander = fx.world.spawn_unit(
+        &bota_core::MELEE_CREEP,
+        bota_proto::Team::Dire,
+        foe_pos + Vec2::from_ints(50, 0),
+    );
+    fx.world.put_modifier(
+        fx.foe,
+        crate::game::Modifier::new(invis, None, None, Some(30)),
+    );
+    fx.world.put_modifier(
+        bystander,
+        crate::game::Modifier::new(invis, None, None, Some(30)),
+    );
+    fx.world.all_vision = false;
+    fx.world.transform.get_mut(fx.hero).unwrap().pos = foe_pos + Vec2::from_ints(4000, 0);
+    fx.world.settle();
+    assert!(
+        fx.world.can_see(bota_proto::Team::Radiant, fx.foe),
+        "{label} must reveal the marked invisible target through fog"
+    );
+    assert!(
+        !fx.world.can_see(bota_proto::Team::Radiant, bystander),
+        "{label} must not reveal an adjacent invisible enemy"
+    );
+    fx.world.despawn(bystander);
+    fx.world
+        .remove_modifiers_where(fx.foe, crate::game::RemovalReason::Removed, |held| {
+            held.kind.effect_id() == EffectId::SHADOW_BLADE_INVIS
+        });
+    fx.world.transform.get_mut(fx.hero).unwrap().pos = saved_hero_pos;
+    fx.world.all_vision = saved_all_vision;
+    fx.world.settle();
+}
+
 fn refresh_hero(fx: &mut HeroTestFixture) {
     fx.world.cheats = true;
     let mut events = Vec::new();
@@ -234,14 +279,7 @@ fn bloodseeker_thirst_scaling_uncapped_speed_vision_linger_and_break() {
         thirst_ms > Fixed::from_int(550),
         "Thirst must uncap move speed past 550, got {thirst_ms:?} (base {full_hp_ms:?})"
     );
-    assert!(
-        fx.world.sight_scratch.has_true_viewer(
-            bota_proto::Team::Radiant,
-            fx.world.pos(fx.foe).unwrap(),
-            200,
-        ),
-        "Thirst must emit True Sight on enemy hero below 25% HP"
-    );
+    assert_target_local_reveal(&mut fx, "Thirst");
 
     // Break suppresses Thirst speed AND clears Thirst vision immediately.
     super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Broken, fx.foe, 30);

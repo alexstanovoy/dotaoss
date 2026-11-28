@@ -330,3 +330,74 @@ fn assert_disclosed_awards(event: &crate::game::Event, receipts: &[bota_proto::G
         assert_eq!(awards.as_deref().map(Vec::as_slice), Some(expected));
     }
 }
+
+fn reliable_gold(seat: &crate::game::Seat) -> i32 {
+    seat.gold - seat.unreliable_gold()
+}
+
+#[test]
+fn first_blood_and_assist_pay_only_unreliable_gold() {
+    use crate::game::GoldPool;
+    let mut world = World::new();
+    let at = Vec2::from_ints(5000, 5000);
+    let killer = seat_hero(&mut world, 0, Team::Radiant, at);
+    let assist = seat_hero(&mut world, 1, Team::Radiant, at + Vec2::from_ints(0, 300));
+    let victim = seat_hero(&mut world, 2, Team::Dire, at + Vec2::from_ints(300, 0));
+    for seat in &mut world.seats {
+        seat.earn_gold(500, GoldPool::Reliable);
+    }
+    let before = [0, 1].map(|i| world.seats[i].unreliable_gold());
+    world.settle();
+    world.perform_instant_attack(crate::game::InstantAttackSpec::with_procs(assist, victim));
+    world.step();
+    world.kill_by_hp_removal(killer, victim);
+    assert!(world.first_blood_claimed);
+    assert_eq!(world.seats[1].assists, 1);
+    for (index, old) in before.into_iter().enumerate() {
+        let seat = &world.seats[index];
+        assert_eq!(reliable_gold(seat), 500);
+        assert!(seat.unreliable_gold() > old);
+    }
+}
+
+#[test]
+fn tower_roshan_and_courier_pay_only_unreliable_gold_to_killer_and_ally() {
+    use crate::game::GoldPool;
+    for def in [
+        bota_core::tower_def(1),
+        &bota_core::ROSHAN,
+        &bota_core::COURIER,
+    ] {
+        let mut world = World::new();
+        let at = Vec2::from_ints(5000, 5000);
+        let killer = seat_hero(&mut world, 0, Team::Radiant, at);
+        seat_hero(&mut world, 1, Team::Radiant, at + Vec2::from_ints(0, 300));
+        for seat in &mut world.seats {
+            seat.earn_gold(500, GoldPool::Reliable);
+        }
+        let before = [0, 1].map(|i| world.seats[i].unreliable_gold());
+        let team = if def.kind == bota_proto::UnitKind::Roshan {
+            Team::Neutral
+        } else {
+            Team::Dire
+        };
+        let victim = world.spawn_unit(def, team, at + Vec2::from_ints(300, 0));
+        let team_bounty = world.bounty.get(victim).expect("team bounty").team;
+        assert!(
+            team_bounty > 0,
+            "{:?} must have a positive team award",
+            def.kind
+        );
+        world.settle();
+        world.kill_by_hp_removal(killer, victim);
+        for (index, old) in before.into_iter().enumerate() {
+            let seat = &world.seats[index];
+            assert_eq!(reliable_gold(seat), 500, "{:?}", def.kind);
+            assert!(
+                seat.unreliable_gold() - old >= team_bounty,
+                "{:?}",
+                def.kind
+            );
+        }
+    }
+}

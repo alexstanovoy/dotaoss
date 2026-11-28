@@ -89,6 +89,7 @@ impl World {
             return;
         }
         let seconds = neutral_game_seconds(self.clock(), self.schedule());
+        let mut awarded = [false; u8::MAX as usize + 1];
         for (camp, credit) in fallen_camps {
             let Some(CampKillCredit {
                 seat: Some(seat),
@@ -100,18 +101,42 @@ impl World {
             let Some(camp_def) = self.map.camps.get(usize::from(*camp)) else {
                 continue;
             };
-            let remaining = self.entities.iter().any(|other| {
-                self.alive(other)
-                    && self
-                        .camp_home
-                        .get(other)
-                        .is_some_and(|home| home.camp == Some(*camp))
-            });
-            if remaining {
+            if awarded[usize::from(*camp)] || self.camp_has_members(*camp) {
                 continue;
             }
+            awarded[usize::from(*camp)] = true;
             self.distribute_madstone(*camp, camp_def.kind, *seat, *team, seconds);
         }
+    }
+
+    fn camp_has_members(&self, camp: u8) -> bool {
+        self.entities.iter().any(|other| {
+            self.alive(other)
+                && self
+                    .camp_home
+                    .get(other)
+                    .is_some_and(|home| home.camp == Some(camp))
+        })
+    }
+
+    /// Settles a transmuted neutral's bundle after its death effects. The ordinary
+    /// death path already paid when the camp was cleared.
+    pub(super) fn award_transmute_madstone(&mut self, caster: Entity, camp: Option<u8>) {
+        if !self.neutral_crafting.enabled || camp.is_some_and(|camp| !self.camp_has_members(camp)) {
+            return;
+        }
+        let Some(CampKillCredit {
+            team,
+            seat: Some(seat),
+        }) = self.camp_kill_credit(self.killer(caster))
+        else {
+            return;
+        };
+        let kind = camp
+            .and_then(|camp| self.map.camps.get(usize::from(camp)))
+            .map_or(bota_core::CampKind::Small, |def| def.kind);
+        let seconds = neutral_game_seconds(self.clock(), self.schedule());
+        self.distribute_madstone(camp.unwrap_or(u8::MAX), kind, seat, team, seconds);
     }
 
     fn distribute_madstone(
@@ -304,22 +329,41 @@ impl World {
             art_stack.level = offer.tier;
             let mut ench_stack = ItemStack::granted(ench.item, slot, self.tick, 0);
             ench_stack.level = ench.level;
+            if self.neutral_items_rt.broken_regalia.contains(&hero) {
+                art_stack.active = false;
+                ench_stack.active = false;
+            }
             bag.neutral = Some(NeutralSlot {
                 artifact: art_stack,
                 enchantment: ench_stack,
                 tier: offer.tier,
             });
-            if previous_artifact == Some(DORMANT_CURIO) {
+            self.neutral_items_rt
+                .curio_boost
+                .retain(|&(owner, _)| owner != slot);
+            if previous_artifact == Some(DORMANT_CURIO) && artifact_id != DORMANT_CURIO {
                 let bonus =
                     bota_core::item_def(DORMANT_CURIO).map_or(30, |d| d.value_int("item_potency"));
-                self.neutral_items_rt
-                    .curio_boost
-                    .retain(|&(s, _)| s != slot);
                 self.neutral_items_rt.curio_boost.push((slot, bonus));
             }
+            self.invalidate_curio_carriers(slot);
             self.ensure_stats(hero);
         }
         self.ensure_neutral_offers();
+    }
+
+    fn invalidate_curio_carriers(&mut self, slot: SlotId) {
+        let mut carriers = self.take_entity_snapshot();
+        carriers.retain(|&unit| {
+            self.inventory
+                .get(unit)
+                .and_then(|bag| bag.neutral)
+                .is_some_and(|equipped| equipped.artifact.owner == slot)
+        });
+        for &carrier in &carriers {
+            self.inventory.mark_changed(carrier);
+        }
+        self.recycle_entity_snapshot(carriers);
     }
 
     /// Emits neutral crafting (own side + full spectator/replay) and equipped neutral slot

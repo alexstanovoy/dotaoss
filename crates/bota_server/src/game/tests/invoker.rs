@@ -887,14 +887,32 @@ fn level_25_talents_send_more_meteors_and_a_radial_blast() {
     fx.world.invoker.fronts.clear();
     refill(&mut fx);
     invoke(&mut fx, [QUAS, WEX, EXORT]);
+    let foe = fx.foe;
+    fx.world.transform.get_mut(foe).unwrap().pos = fx.mid + Vec2::from_ints(100, 0);
     let target = at_foe(&fx);
-    press(&mut fx, FRONT, target);
-    fx.step(2);
+    let command = crate::game::Command {
+        slot: SlotId(0),
+        unit: None,
+        seq: 0,
+        queue: false,
+        order: Order::Cast {
+            slot: AbilitySlot(FRONT),
+            target,
+        },
+    };
+    let mut early = fx.world.advance_trusted(&[command]);
+    early.extend((0..3).flat_map(|_| fx.world.step()));
     assert_eq!(
         fx.world.invoker.fronts.len(),
         12,
         "Deafening Blast all around"
     );
+    let hits = early.into_iter().chain((0..40).flat_map(|_| fx.world.step()))
+        .filter(|event| matches!(event.kind(),
+        bota_proto::EventKind::Damaged { target, inflictor: Some(bota_proto::Inflictor::Ability(Ab::DEAFENING_BLAST)), .. }
+            if target == wire_id(foe)
+    )).count();
+    assert_eq!(hits, 1, "overlapping radial fronts share a single hit");
 }
 
 #[test]
@@ -1024,4 +1042,51 @@ fn cooldown_rate_shortens_invoke_and_cataclysm_and_wtf_zeroes_them() {
     fx.world.wtf = true;
     invoke(&mut fx, [QUAS, QUAS, QUAS]);
     assert_eq!(invoke_cooldown(&fx.world, fx.hero), 0);
+}
+
+/// A Rubick 600 units west of the Invoker, ready to steal from it.
+fn thief(fx: &mut HeroTestFixture) -> Entity {
+    let rubick = fx.spawn_seated(2, Team::Dire, HeroId::RUBICK, (-600, 0));
+    fx.set_level_and_skills(rubick, 18, [4, 4, 4, 3, 1, 1, 1]);
+    fx.step(1);
+    rubick
+}
+
+fn exort_rank(world: &mut World, unit: Entity, rank: u8) {
+    let book = world.abilities.get_mut(unit).unwrap();
+    let exort = book.slots.iter_mut().find(|held| held.id == Ab::EXORT);
+    exort.unwrap().level = rank;
+}
+
+/// A stolen Sun Strike keeps the donor's orb levels as they were at Spell Steal's cast: the
+/// donor's Exort changing while the essence flies, or after it lands, changes none of it.
+#[test]
+fn a_stolen_invoked_spell_keeps_the_donors_orbs_from_the_cast() {
+    let mut fx = invoker(3000);
+    let rubick = thief(&mut fx);
+    fx.world.rubick.sources.push(crate::game::StealSource {
+        caster: fx.hero,
+        ability: Ab::SUN_STRIKE,
+        level: 1,
+    });
+    let max = stats_of(&fx.world, rubick).max_mana;
+    fx.world.mana.get_mut(rubick).unwrap().mana = max;
+    let steal = Target::Unit(wire_id(fx.hero));
+    assert!(fx.world.begin_ability(rubick, AbilitySlot(3), steal));
+    fx.step(2);
+    assert_eq!(fx.world.rubick.flights.len(), 1, "the essence flies");
+    exort_rank(&mut fx.world, fx.hero, 1);
+    fx.step(45);
+    assert!(fx.world.rubick.flights.is_empty());
+    let damage = &bota_core::heroes::invoker::data::INVOKER_SUN_STRIKE_V.damage;
+    assert_eq!(fx.world.invoked_value(rubick, damage).int(), 415);
+    exort_rank(&mut fx.world, fx.hero, 7);
+    exort_rank(&mut fx.world, fx.hero, 2);
+    fx.step(1);
+    assert_eq!(fx.world.invoked_value(rubick, damage).int(), 415);
+    assert_eq!(
+        fx.world.carried_level(rubick, Ab::EXORT),
+        0,
+        "no orb is stolen"
+    );
 }

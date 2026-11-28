@@ -307,6 +307,19 @@ impl World {
             None,
             MAX_EIDOLONS_PER_OWNER,
         );
+        if !can_split {
+            let keep = 100
+                - self.lv_int(
+                    owner,
+                    &ENIGMA_DEMONIC_CONVERSION_V.non_splitting_bounty_reduction,
+                    lvl,
+                );
+            if let Some(bounty) = self.bounty.get_mut(eidolon) {
+                bounty.gold.min = bounty.gold.min * keep / 100;
+                bounty.gold.max = bounty.gold.max * keep / 100;
+                bounty.xp = bounty.xp * keep / 100;
+            }
+        }
         self.apply_eidolon_stats(eidolon, owner, lvl);
         self.ensure_stats(eidolon);
         self.fill_pools(eidolon);

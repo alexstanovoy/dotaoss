@@ -107,18 +107,17 @@ fn earthshock_hop_root_disable_stun_interrupt_bkb_shard_l25_charges_and_refresh(
     f.world.refresh_stats();
 
     let hp_bkb = f.hp(f.foe);
+    let ms_bkb = stats_of(&f.world, f.foe).move_speed;
     f.cast(0, 0, Target::None);
     f.step(12);
     assert!(
         f.hp(f.foe) < hp_bkb,
         "7.42 Earthshock magical damage must hit BKB'd enemy"
     );
-    assert!(
-        !f.world.modifiers.get(f.foe).is_some_and(|m| {
-            m.active()
-                .any(|h| h.kind.effect_id() == EffectId::EARTHSHOCK_SLOW)
-        }),
-        "Earthshock slow must NOT apply to Debuff-Immune enemy"
+    assert_eq!(
+        stats_of(&f.world, f.foe).move_speed,
+        ms_bkb,
+        "Earthshock slow must be suppressed on Debuff-Immune enemy"
     );
     let swipe_stacks = f.world.modifiers.get(f.foe).and_then(|m| {
         m.active().find_map(|h| match h.kind {
@@ -139,10 +138,14 @@ fn earthshock_hop_root_disable_stun_interrupt_bkb_shard_l25_charges_and_refresh(
     // Spend 2nd charge, then verify P1 #9: `refresh_cooldowns` restores Earthshock charges to 2!
     f.cast(0, 0, Target::None);
     f.step(12);
-    assert_eq!(f.world.earthshock_charges.0[0].charges, 0);
+    assert_eq!(
+        f.world.remaining_charges(f.hero, AbilityId::EARTHSHOCK),
+        Some(0)
+    );
     f.world.refresh_cooldowns(f.hero, false);
     assert_eq!(
-        f.world.earthshock_charges.0[0].charges, 2,
+        f.world.remaining_charges(f.hero, AbilityId::EARTHSHOCK),
+        Some(2),
         "refresh_cooldowns must restore L25R Earthshock charges to max"
     );
 

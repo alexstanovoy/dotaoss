@@ -120,25 +120,36 @@ fn lich_base_stats_and_death_charge_active_and_passive() {
             mp_sac >= 50 + creep_hp * 45 / 100,
             "Death Charge active must restore 45% of sacrificed creep's current HP as mana"
         );
-        let cd = f.world.abilities.get(f.hero).expect("book").slots[4].cooldown;
+        let slot = f.world.abilities.get(f.hero).expect("book").slots[4];
+        let def = bota_core::ability_def(slot.id).expect("Death Charge def");
+        let wait = f.world.cast_wait(f.hero, slot, def);
+        let (charges_left, recharge_left) = f.world.project_ability_charges(f.hero, &slot);
         if i < 2 {
             assert_eq!(
-                cd, 0,
+                wait, 0,
                 "Death Charge must stay off cooldown while charges remain"
             );
+            assert_eq!(charges_left, 2 - i as u8);
         } else {
             assert!(
-                cd > 0,
+                wait > 0 && recharge_left > 0,
                 "spending 3rd Death Charge must put slot on restore cooldown"
             );
+            assert_eq!(charges_left, 0);
         }
     }
-    // Step 120s (3600 ticks) so tick_data_ability_charge restores 1 charge and clears slot cooldown.
+    // Step 120s (3600 ticks) so unified ability charge clocks restore 1 charge and clear lockout.
     f.step(3600);
+    let slot = f.world.abilities.get(f.hero).expect("book").slots[4];
+    let def = bota_core::ability_def(slot.id).expect("Death Charge def");
     assert_eq!(
-        f.world.abilities.get(f.hero).expect("book").slots[4].cooldown,
+        f.world.cast_wait(f.hero, slot, def),
         0,
         "Death Charge must automatically restore a charge after 120s"
+    );
+    assert_eq!(
+        f.world.remaining_charges(f.hero, AbilityId::DEATH_CHARGE),
+        Some(1)
     );
 }
 

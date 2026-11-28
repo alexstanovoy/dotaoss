@@ -334,9 +334,9 @@ impl World {
             UseSpec::Manta => self.begin_manta(user),
             UseSpec::UnholyToggle => self.toggle_unholy_strength(user, slot, item),
             UseSpec::Transmute => self.cast_transmute(user, target, reach),
-            UseSpec::Dominate { overlord } => {
-                self.cast_dominate(user, item, overlord, target, reach)
-            }
+            UseSpec::Dominate { overlord } => self
+                .helm_target(user, target, reach)
+                .is_some_and(|on| self.dominate_unit(user, item, overlord, on)),
             UseSpec::Meteor {
                 radius,
                 impact_hp_pct,

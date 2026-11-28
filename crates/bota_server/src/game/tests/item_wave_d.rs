@@ -83,6 +83,8 @@ fn urn_of_shadows_death_charge_closest_holder_and_initial_vs_additional() {
         "farther holder gets nothing on single enemy death"
     );
 
+    // Give r1 a charge so distance decides between two nonempty holders.
+    give_item(&mut world, r1, 0, ItemId::URN_OF_SHADOWS, 1);
     // Revive d near r2 and kill again: r2 goes 2 -> 3 (+1 additional).
     world.seats[2].respawn_left = 1;
     world.step();
@@ -95,7 +97,7 @@ fn urn_of_shadows_death_charge_closest_holder_and_initial_vs_additional() {
         3,
         "non-empty holder gains +1 charge on subsequent death"
     );
-    assert_eq!(charges_at(&world, r1, 0), 0);
+    assert_eq!(charges_at(&world, r1, 0), 1);
 }
 
 #[test]
@@ -447,6 +449,10 @@ fn essence_distiller_ground_latch_vision_and_15s_expiry() {
 fn consecrated_wraps_barrier_absorption_ms_burst_and_recharge() {
     let (mut world, r, d) = two_heroes(HeroId::SHADOW_FIEND, HeroId::PUDGE, 400);
     give_item(&mut world, r, 0, ItemId::CONSECRATED_WRAPS, 3);
+    world.inventory.get_mut(r).unwrap().slots[0]
+        .as_mut()
+        .unwrap()
+        .touched = false;
 
     let ms_base = world.stats.get(r).expect("r stats").move_speed.to_int();
 
@@ -456,6 +462,7 @@ fn consecrated_wraps_barrier_absorption_ms_burst_and_recharge() {
     world.step();
 
     assert_eq!(charges_at(&world, r, 0), 0, "all 3 charges consumed on hit");
+    assert!(slot_of(&world, r, 0).unwrap().touched);
     assert!(has_effect(&world, r, EffectId::CONSECRATED_WRAPS_BARRIER));
     assert!(
         !has_effect(&world, r, EffectId::CONSECRATED_WRAPS_SPEED_BUFF),
@@ -726,4 +733,73 @@ fn holy_locket_restores_cycloned_and_astraled_allies() {
             mana + Fixed::from_int(30)
         );
     }
+}
+
+#[test]
+fn empty_death_charge_items_win_before_distance_then_holder_and_slot() {
+    let (mut world, close, far, victim) = three_heroes(900, 100);
+    give_item(&mut world, close, 0, ItemId::URN_OF_SHADOWS, 3);
+    give_item(&mut world, far, 0, ItemId::URN_OF_SHADOWS, 0);
+    give_item(&mut world, far, 1, ItemId::SPIRIT_VESSEL, 0);
+    world.kill_by_hp_removal(close, victim);
+    assert_eq!(charges_at(&world, close, 0), 3);
+    assert_eq!(charges_at(&world, far, 0), 0);
+    assert_eq!(charges_at(&world, far, 1), 2);
+}
+
+#[test]
+fn spirit_vessel_gains_charges_on_its_bearers_death() {
+    let (mut world, bearer, enemy) = two_heroes(HeroId::SVEN, HeroId::LION, 200);
+    give_item(&mut world, bearer, 0, ItemId::URN_OF_SHADOWS, 0);
+    give_item(&mut world, bearer, 1, ItemId::SPIRIT_VESSEL, 0);
+    world.kill_by_hp_removal(enemy, bearer);
+    assert_eq!(charges_at(&world, bearer, 0), 0);
+    assert_eq!(charges_at(&world, bearer, 1), 2);
+}
+
+#[test]
+fn soul_release_leaves_linkens_sphere_ready() {
+    for (item, effect) in [
+        (ItemId::URN_OF_SHADOWS, EffectId::URN_DAMAGE),
+        (ItemId::SPIRIT_VESSEL, EffectId::SPIRIT_VESSEL_DAMAGE),
+    ] {
+        let (mut world, user, enemy) = two_heroes(HeroId::LION, HeroId::SVEN, 200);
+        give_item(&mut world, user, 0, item, 2);
+        give_item(&mut world, enemy, 0, ItemId::LINKENS_SPHERE, 0);
+        assert!(world.use_item(user, 0, Target::Unit(wire_id(enemy)), &mut Vec::new()));
+        assert!(has_effect(&world, enemy, effect));
+        assert_eq!(slot_of(&world, enemy, 0).unwrap().cooldown, 0);
+        assert_eq!(charges_at(&world, user, 0), 1);
+    }
+}
+
+#[test]
+fn equal_distance_empty_urns_award_the_earlier_holder() {
+    let (mut world, earlier, later, victim) = three_heroes(800, 400);
+    let pos = world.pos(victim).unwrap();
+    world.transform.get_mut(earlier).unwrap().pos = pos - Vec2::from_ints(400, 0);
+    world.transform.get_mut(later).unwrap().pos = pos + Vec2::from_ints(400, 0);
+    give_item(&mut world, earlier, 0, ItemId::URN_OF_SHADOWS, 0);
+    give_item(&mut world, later, 0, ItemId::URN_OF_SHADOWS, 0);
+    world.kill_by_hp_removal(later, victim);
+    assert_eq!(charges_at(&world, earlier, 0), 2);
+    assert_eq!(charges_at(&world, later, 0), 0);
+}
+
+#[test]
+fn soul_release_refuses_an_undetected_enemy_at_execution() {
+    let (mut world, user, enemy) = two_heroes(HeroId::LION, HeroId::SVEN, 200);
+    let item = ItemId::SPIRIT_VESSEL;
+    give_item(&mut world, user, 0, item, 2);
+    world.all_vision = false;
+    put_on(&mut world, enemy, ModifierKind::RuneDisguise, 120);
+    world.settle();
+    assert!(!world.can_see_of(user, enemy));
+    assert!(!world.use_effect(
+        user,
+        0,
+        (item, bota_core::item_def(item).unwrap()),
+        Target::Unit(wire_id(enemy))
+    ));
+    assert_eq!(charges_at(&world, user, 0), 2);
 }

@@ -158,6 +158,14 @@ fn tether_share(amount: Fixed, percent: i32) -> Fixed {
 }
 
 impl World {
+    /// Whether this unit casts abilities, uses items, and starts attacks without turning
+    /// (Dota 7.42 Io), while still turning normally to walk.
+    pub(crate) fn acts_without_turning(&self, entity: Entity) -> bool {
+        self.def
+            .get(entity)
+            .is_some_and(|def| core::ptr::eq(def.0, &bota_core::heroes::wisp::WISP))
+    }
+
     #[must_use]
     pub fn is_wisp_tethered(&self, caster: Entity) -> bool {
         self.wisp.tethers.iter().any(|t| t.caster == caster)
@@ -867,8 +875,7 @@ impl World {
     }
 
     fn ensure_scepter_spirits(&mut self) {
-        let heroes: Vec<Entity> = self.seats.iter().filter_map(|seat| seat.unit).collect();
-        for hero in heroes {
+        for hero in self.kit_carrying_heroes() {
             let level = self.carried_level(hero, AbilityId::WISP_SPIRITS);
             if level > 0
                 && self.alive(hero)
@@ -1078,11 +1085,7 @@ impl World {
     fn step_wisp_relocate(&mut self, relocate: &mut RelocateState) -> bool {
         let caster = relocate.caster;
         if !self.alive(caster)
-            || (relocate.phase == 0
-                && (!self.can_teleport(caster)
-                    || self.channel_held(caster)
-                    || self.hexed(caster)
-                    || self.silenced(caster)))
+            || (relocate.phase == 0 && !self.action_allows_relocate_delay(caster))
         {
             return false;
         }
@@ -1091,13 +1094,13 @@ impl World {
             return true;
         }
         if relocate.phase != 0 {
-            self.wisp_teleport_pair(caster, relocate.origin);
+            self.wisp_teleport_pair(caster, relocate.origin, true);
             return false;
         }
         let Some(origin) = self.pos(caster) else {
             return false;
         };
-        if !self.wisp_teleport_pair(caster, relocate.dest) {
+        if !self.wisp_teleport_pair(caster, relocate.dest, false) {
             return false;
         }
         relocate.origin = origin;
@@ -1123,17 +1126,22 @@ impl World {
         true
     }
 
-    fn wisp_teleport_pair(&mut self, caster: Entity, destination: Vec2) -> bool {
+    fn wisp_teleport_pair(&mut self, caster: Entity, destination: Vec2, is_return: bool) -> bool {
         if self.in_duel(caster) {
             return false;
         }
-        if !self.land_teleport(caster, destination) {
+        let moved = if is_return {
+            self.land_unleashed_teleport(caster, destination)
+        } else {
+            self.land_teleport(caster, destination)
+        };
+        if !moved {
             return false;
         }
         if let Some(ally) = self.wisp_tether_ally(caster)
             && self.can_relocate_tethered_ally(caster, ally)
         {
-            self.land_teleport(ally, destination);
+            let _ = self.land_unleashed_teleport(ally, destination);
         }
         true
     }
@@ -1142,8 +1150,10 @@ impl World {
         self.alive(ally)
             && self.team.get(ally) == self.team.get(caster)
             && !self.in_duel(ally)
+            && !self.is_out_of_world(ally)
             && !self.is_swallowed(ally)
             && !self.is_infesting(ally)
+            && !self.is_cart_passenger(ally)
             && self
                 .kind
                 .get(ally)

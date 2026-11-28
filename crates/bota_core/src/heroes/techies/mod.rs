@@ -16,6 +16,7 @@ pub const TECHIES: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_TECHIES, 5
 /// Invisible destroyable Proximity Mine (1 attack to destroy).
 pub const PROXIMITY_MINE_UNIT: UnitDef = UnitDef {
     kind: UnitKind::Ward,
+    blocks_camp: false,
     max_hp: 1,
     max_mana: 0,
     damage: 0,
@@ -39,6 +40,7 @@ pub const PROXIMITY_MINE_UNIT: UnitDef = UnitDef {
 /// Destroyable Shard Mutually Assured Destruction barrel (3 hero-attack pips).
 pub const MAD_BARREL_UNIT: UnitDef = UnitDef {
     kind: UnitKind::Ward,
+    blocks_camp: false,
     max_hp: 3,
     max_mana: 0,
     damage: 0,

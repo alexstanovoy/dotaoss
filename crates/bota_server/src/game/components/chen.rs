@@ -9,11 +9,12 @@ use crate::game::Entity;
 pub const MAX_CHEN_PENDING: usize = 64;
 
 /// Chen's converts waiting to be brought to him.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ChenRecall {
     pub caster: Entity,
     pub hero: Entity,
     pub at_tick: u32,
+    pub converts: Vec<Entity>,
 }
 
 /// What an Anointed Zealot is raised again as.

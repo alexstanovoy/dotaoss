@@ -2,7 +2,6 @@
 //! Blast Off!, Proximity Mines, Minefield Sign (Scepter), and Mutually Assured Destruction
 //! (Innate + Shard + Focused Detonate).
 
-use bota_core::heroes::techies::data::TECHIES_LAND_MINES;
 use bota_core::heroes::techies::{MAD_BARREL_UNIT, PROXIMITY_MINE_UNIT};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, move_towards,
@@ -58,12 +57,6 @@ pub struct ProximityMine {
     pub priming_ticks: u16,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct ProximityMineCharges {
-    pub unit: Entity,
-    pub charges: u8,
-    pub restore_ticks: u16,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SignMoveTrack {
     pub unit: Entity,
     pub last_pos: Vec2,
@@ -98,7 +91,6 @@ pub struct TechiesState {
     pub sticky_bombs: Vec<StickyBombFlight>,
     pub blast_offs: Vec<BlastOffLeap>,
     pub proximity_mines: Vec<ProximityMine>,
-    pub mine_charges: Vec<ProximityMineCharges>,
     pub minefield_signs: Vec<MinefieldSign>,
     pub mad_barrels: Vec<MadBarrel>,
     pub tazer_trackers: Vec<TazerTracker>,
@@ -110,7 +102,6 @@ impl TechiesState {
             sticky_bombs,
             blast_offs,
             proximity_mines,
-            mine_charges,
             minefield_signs,
             mad_barrels,
             tazer_trackers,
@@ -118,7 +109,6 @@ impl TechiesState {
         sticky_bombs.is_empty()
             && blast_offs.is_empty()
             && proximity_mines.is_empty()
-            && mine_charges.is_empty()
             && minefield_signs.is_empty()
             && mad_barrels.is_empty()
             && tazer_trackers.is_empty()
@@ -138,10 +128,6 @@ impl StateHash for TechiesState {
         if !self.proximity_mines.is_empty() {
             fnv.u8(0x4c);
             self.proximity_mines.state_hash(fnv);
-        }
-        if !self.mine_charges.is_empty() {
-            fnv.u8(0x4d);
-            self.mine_charges.state_hash(fnv);
         }
         if !self.minefield_signs.is_empty() {
             fnv.u8(0x4e);
@@ -376,9 +362,7 @@ impl World {
             Ab::REACTIVE_TAZER,
             Some(disarm_ticks),
         );
-        if !self.is_debuff_immune(attacker)
-            && !self.stats.get(attacker).is_some_and(|s| s.spell_immune)
-        {
+        if !self.blocks_instant_effect(attacker, false) {
             self.dispel(attacker, Dispel::Buffs, DispelPower::Basic);
         }
         self.ensure_stats(attacker);
@@ -479,22 +463,9 @@ impl World {
         if too_close {
             return None;
         }
-        let max_c = self
-            .lv_int(caster, &TECHIES_LAND_MINES_V.ability_charges, level)
-            .clamp(1, i32::from(u8::MAX)) as u8;
-        let raw_restore = self.lv_ticks(
-            caster,
-            &TECHIES_LAND_MINES_V.ability_charge_restore_time,
-            level,
-        );
-        let restore = self
-            .cooldown_after_rate(caster, raw_restore)
-            .clamp(1, u32::from(u16::MAX)) as u16;
-        let raw_cast_cd = TECHIES_LAND_MINES.cooldown.first().map_or(8, |m| m.ticks());
-        let cast_cd = self.cooldown_after_rate(caster, raw_cast_cd);
-        let slot_cd = self.spend_proximity_mine_charge(caster, max_c, restore, cast_cd)?;
+        let adjust = self.consume_ability_charge(caster, Ab::PROXIMITY_MINES)?;
         self.spawn_proximity_mine(caster, level, aim);
-        Some(CooldownAdjust::Set(slot_cd))
+        Some(adjust)
     }
 
     fn spawn_proximity_mine(&mut self, caster: Entity, level: usize, aim: Vec2) {
@@ -518,41 +489,6 @@ impl World {
             arm_ticks,
             priming_ticks: 0,
         });
-    }
-
-    fn spend_proximity_mine_charge(
-        &mut self,
-        unit: Entity,
-        max_c: u8,
-        restore: u16,
-        cast_cd: u32,
-    ) -> Option<u32> {
-        let pos = self
-            .techies
-            .mine_charges
-            .iter()
-            .position(|c| c.unit == unit)
-            .unwrap_or_else(|| {
-                self.techies.mine_charges.push(ProximityMineCharges {
-                    unit,
-                    charges: max_c,
-                    restore_ticks: 0,
-                });
-                self.techies.mine_charges.len() - 1
-            });
-        let entry = &mut self.techies.mine_charges[pos];
-        if entry.charges == 0 {
-            return None;
-        }
-        entry.charges -= 1;
-        if entry.restore_ticks == 0 && entry.charges < max_c {
-            entry.restore_ticks = restore;
-        }
-        Some(if entry.charges == 0 {
-            u32::from(entry.restore_ticks).max(cast_cd)
-        } else {
-            cast_cd
-        })
     }
 
     /// D (Scepter) — Minefield Sign: protects mines in `aura_radius` (+15% dmg, invulnerable)
@@ -747,7 +683,6 @@ impl World {
         }
         if full {
             self.techies.sticky_bombs.retain(|b| b.owner != entity);
-            self.techies.mine_charges.retain(|c| c.unit != entity);
             self.techies.minefield_signs.retain(|s| s.owner != entity);
             let mut to_despawn = Vec::new();
             self.techies.proximity_mines.retain(|m| {
@@ -781,7 +716,6 @@ impl World {
     pub(crate) fn tick_techies(&mut self) {
         self.tick_sticky_bombs();
         self.tick_blast_offs();
-        self.tick_proximity_mine_charges();
         self.tick_proximity_mines();
         self.tick_minefield_signs();
         self.tick_mad_barrels();
@@ -1004,58 +938,6 @@ impl World {
                 Some(stun_ticks),
             );
         }
-    }
-
-    fn tick_proximity_mine_charges(&mut self) {
-        if self.techies.mine_charges.is_empty() {
-            return;
-        }
-        let mut table = std::mem::take(&mut self.techies.mine_charges);
-        for c in &mut table {
-            let lvl = self.carried_level(c.unit, Ab::PROXIMITY_MINES);
-            if lvl == 0 {
-                continue;
-            }
-            let idx = usize::from(lvl - 1);
-            let max_c = self
-                .lv_int(c.unit, &TECHIES_LAND_MINES_V.ability_charges, idx)
-                .clamp(1, i32::from(u8::MAX)) as u8;
-            if c.charges < max_c {
-                if c.restore_ticks > 1 {
-                    c.restore_ticks -= 1;
-                } else {
-                    c.charges += 1;
-                    if c.charges < max_c {
-                        let raw = self.lv_ticks(
-                            c.unit,
-                            &TECHIES_LAND_MINES_V.ability_charge_restore_time,
-                            idx,
-                        );
-                        c.restore_ticks =
-                            self.cooldown_after_rate(c.unit, raw)
-                                .clamp(1, u32::from(u16::MAX)) as u16;
-                    } else {
-                        c.restore_ticks = 0;
-                    }
-                }
-            }
-            if c.charges > 0
-                && let Some(book) = self.abilities.get_mut(c.unit)
-                && let Some(slot) = book.slots.iter_mut().find(|s| s.id == Ab::PROXIMITY_MINES)
-            {
-                let max_cd = u32::from(c.restore_ticks);
-                if slot.cooldown > max_cd && max_cd > 0 {
-                    slot.cooldown = max_cd;
-                }
-            }
-        }
-        self.techies.mine_charges = table;
-    }
-
-    pub(super) fn refresh_proximity_mine_charges(&mut self, unit: Entity) {
-        self.techies
-            .mine_charges
-            .retain(|charges| charges.unit != unit);
     }
 
     fn mine_under_friendly_sign(&self, owner: Entity, pos: Vec2) -> bool {

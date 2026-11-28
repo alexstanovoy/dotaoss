@@ -120,9 +120,7 @@ impl World {
     }
 
     fn forced_barriers_clear(&self, unit: Entity, side: Team, from: Vec2, to: Vec2) -> bool {
-        if self.is_debuff_immune(unit)
-            || self.stats.get(unit).is_some_and(|stats| stats.spell_immune)
-        {
+        if self.blocks_instant_effect(unit, false) {
             return true;
         }
         let stays_on_side = |center: Vec2, radius: Fixed| {
@@ -155,6 +153,106 @@ impl World {
                 })
     }
 
+    /// Whether `push` would be admitted by [`Self::start_forced_motion`] on `on`.
+    pub(crate) fn can_start_forced_motion(&self, on: Entity, push: &Push) -> bool {
+        if !self.alive(on) || self.held_by_hook(on) || self.is_out_of_world(on) {
+            return false;
+        }
+        let self_cast_carry = push.source == on && push.kind == PushKind::Carry;
+        if !self_cast_carry && self.forced_move_immune(on) {
+            return false;
+        }
+        self.push
+            .get(on)
+            .copied()
+            .is_none_or(|existing| push.priority() >= existing.priority())
+    }
+
+    /// Starts forced movement through one checked priority gate: higher priority preempts,
+    /// equal priority uses newest-wins, lower priority is rejected, and displaced leaps,
+    /// pounces, hops, or grabs are cleanly cancelled.
+    pub(crate) fn start_forced_motion(&mut self, on: Entity, mut push: Push) -> bool {
+        if !self.can_start_forced_motion(on, &push) {
+            return false;
+        }
+        let preserved = self.cancel_displaced_motion_inner(on, false);
+        if !self.landing_clear(on, push.clear)
+            && let Some(clear) = preserved
+        {
+            push.clear = clear;
+        }
+        if push.kind == PushKind::Carry && self.is_channelling(on) {
+            self.cancel_action(on);
+        }
+        self.push.insert(on, push);
+        self.forget_walk(on);
+        true
+    }
+
+    /// Cleans up owner state when an active forced motion, leap, pounce, clone hop, grapple,
+    /// or grab is cancelled, settling terrain placement when no replacement motion takes over.
+    pub(crate) fn cancel_displaced_motion(&mut self, on: Entity) {
+        self.cancel_displaced_motion_inner(on, true);
+    }
+
+    /// Hands off any active forced motion or grapple pull to a hide, banish, passenger, or
+    /// hook owner, preserving its clear-ground fallback for deferred landing settlement.
+    pub(crate) fn handoff_forced_motion_to_owner(&mut self, on: Entity) {
+        let had_motion = self.push.contains(on)
+            || self
+                .item_wave_c
+                .grapple_pulls
+                .iter()
+                .any(|pull| pull.owner == on)
+            || self.kez.grapples.iter().any(|grapple| grapple.owner == on);
+        let preserved = self.cancel_displaced_motion_inner(on, false);
+        if had_motion && self.alive(on) {
+            self.record_pending_landing(on, self.pathing_capabilities(on), 0, preserved);
+        }
+    }
+
+    fn cancel_displaced_motion_inner(&mut self, on: Entity, settle: bool) -> Option<Vec2> {
+        let had_grapple = self
+            .item_wave_c
+            .grapple_pulls
+            .iter()
+            .any(|pull| pull.owner == on)
+            || self.kez.grapples.iter().any(|grapple| grapple.owner == on);
+        let existing = self.push.remove(on);
+        let preserved = existing
+            .map(|push| push.clear)
+            .filter(|&spot| self.landing_clear(on, spot));
+        if let Some(existing) = existing {
+            if existing.inflictor == Inflictor::Ability(bota_proto::AbilityId::POWER_COGS) {
+                self.clear_cog_push(on);
+            }
+            if matches!(existing.phase, PushPhase::Grip { .. }) {
+                self.cancel_action(existing.source);
+            }
+            self.monkey_king.leaps.retain(|leap| leap.unit != on);
+        }
+        self.kez.grapples.retain(|grapple| grapple.owner != on);
+        self.item_wave_c
+            .grapple_pulls
+            .retain(|pull| pull.owner != on);
+        if self.modifiers.get(on).is_some_and(|mods| {
+            mods.active()
+                .any(|held| matches!(held.kind, bota_core::ModifierKind::Pounce { .. }))
+        }) {
+            self.remove_stat_modifiers_where(on, crate::game::RemovalReason::Removed, |held| {
+                matches!(held.kind, bota_core::ModifierKind::Pounce { .. })
+            });
+        }
+        self.crystal_maiden.clone_hops.retain(|hop| hop.unit != on);
+        if settle
+            && (existing.is_some() || had_grapple)
+            && let Some(at) = self.pos(on)
+        {
+            self.settle_displaced_landing(on, at, preserved);
+        }
+        preserved
+    }
+
     pub(super) fn start_ability_motion(
         &mut self,
         on: Entity,
@@ -164,38 +262,28 @@ impl World {
         duration: u32,
         height: i32,
     ) -> bool {
-        if self.push.contains(on)
-            || self.held_by_hook(on)
-            || self.stats.get(on).is_some_and(|s| s.forced_move_immune)
-        {
-            return false;
-        }
         let Some(from) = self.pos(on) else {
             return false;
         };
-        self.push.insert(
-            on,
-            Push {
-                source: caster,
-                inflictor: Inflictor::Ability(ability),
-                team: self.team.get(caster).copied().unwrap_or(Team::Neutral),
-                aim: bota_core::clamp_to_map(aim),
-                speed: Fixed::ZERO,
-                clear: from,
-                effect: None,
-                phase: PushPhase::Arc {
-                    from,
-                    started: self.tick,
-                    duration: duration.max(1),
-                    height,
-                    tree_radius: 0,
-                    landing: None,
-                },
-                kind: crate::game::PushKind::Carry,
+        let push = Push {
+            source: caster,
+            inflictor: Inflictor::Ability(ability),
+            team: self.team.get(caster).copied().unwrap_or(Team::Neutral),
+            aim: bota_core::clamp_to_map(aim),
+            speed: Fixed::ZERO,
+            clear: from,
+            effect: None,
+            phase: PushPhase::Arc {
+                from,
+                started: self.tick,
+                duration: duration.max(1),
+                height,
+                tree_radius: 0,
+                landing: None,
             },
-        );
-        self.forget_walk(on);
-        true
+            kind: crate::game::PushKind::Carry,
+        };
+        self.start_forced_motion(on, push)
     }
 
     pub(super) fn start_grab(&mut self, cast: Cast, spec: &Grab, target: Target) -> bool {
@@ -205,37 +293,27 @@ impl World {
         else {
             return false;
         };
-        if self.push.contains(on)
-            || self.held_by_hook(on)
-            || self.stats.get(on).is_some_and(|s| s.forced_move_immune)
-        {
-            return false;
-        }
         let Some(at) = self.pos(on) else {
             return false;
         };
         let combo = self.journey(cast.caster).map_or(0, |(_, _, throws)| throws);
-        self.push.insert(
-            on,
-            Push {
-                source: cast.caster,
-                inflictor: Inflictor::Ability(cast.ability.id()),
-                team: self.team.get(cast.caster).copied().unwrap_or(Team::Neutral),
-                aim: at,
-                speed: Fixed::ZERO,
-                clear: at,
-                effect: Some(spec.grabbed_effect),
-                kind: crate::game::PushKind::Carry,
-                phase: PushPhase::Grip {
-                    started: self.tick,
-                    level: cast.level,
-                    contacted: false,
-                    combo,
-                },
+        let push = Push {
+            source: cast.caster,
+            inflictor: Inflictor::Ability(cast.ability.id()),
+            team: self.team.get(cast.caster).copied().unwrap_or(Team::Neutral),
+            aim: at,
+            speed: Fixed::ZERO,
+            clear: at,
+            effect: Some(spec.grabbed_effect),
+            kind: crate::game::PushKind::Carry,
+            phase: PushPhase::Grip {
+                started: self.tick,
+                level: cast.level,
+                contacted: false,
+                combo,
             },
-        );
-        self.forget_walk(on);
-        true
+        };
+        self.start_forced_motion(on, push)
     }
     pub(super) fn spell_channel_holds(
         &self,
@@ -308,9 +386,9 @@ impl World {
                 } if victim == wire_id(on) && self.ability_in(source, slot) == id
             )
         });
-        let interrupted = self.silenced(source)
-            || !ability.entry().def.cast_while_stunned
-                && (self.channel_held(source) || self.feared(source) || self.hexed(source));
+        let interrupted = (!ability.entry().def.cast_while_stunned
+            && self.channel_interrupted(source))
+            || self.silenced(source);
         if !self.alive(push.source) || !owns || interrupted {
             self.push.remove(on);
             self.forget_walk(on);
@@ -488,14 +566,21 @@ impl World {
             ..Default::default()
         };
         let source = push.map_or(on, |push| push.source);
-        self.relocate_with_tree_source(on, aim, spec, source)
+        if let Some(landed) = self
+            .relocate_with_tree_source(on, aim, spec, source)
             .landing()
             .or_else(|| {
                 self.relocate_with_tree_source(on, push?.clear, spec, source)
                     .landing()
             })
-            .or_else(|| self.pos(on))
-            .expect("pushed unit has a position")
+        {
+            return landed;
+        }
+        let at = self.pos(on).expect("pushed unit has a position");
+        if !(displace && self.forced_move_immune(on)) {
+            self.settle_displaced_landing(on, at, push.map(|p| p.clear));
+        }
+        self.pos(on).expect("pushed unit has a position")
     }
 
     /// Sends a caster leaping forward along its facing, as far as its spell reaches in the time the
@@ -545,29 +630,25 @@ impl World {
                 leaps_left,
             }),
         };
-        self.push.insert(
-            caster,
-            Push {
-                source: caster,
-                inflictor: bota_proto::Inflictor::Ability(ability.id()),
-                team,
-                aim,
-                speed: Fixed::ZERO,
-                clear: from.pos,
-                effect: None,
-                kind: crate::game::PushKind::Carry,
-                phase: PushPhase::Arc {
-                    from: from.pos,
-                    started: self.tick,
-                    duration: ticks_of_ms(leap_ms(distance, speed, acceleration)).max(1),
-                    height: 0,
-                    tree_radius: 0,
-                    landing: Some(landing),
-                },
+        let push = Push {
+            source: caster,
+            inflictor: bota_proto::Inflictor::Ability(ability.id()),
+            team,
+            aim,
+            speed: Fixed::ZERO,
+            clear: from.pos,
+            effect: None,
+            kind: crate::game::PushKind::Carry,
+            phase: PushPhase::Arc {
+                from: from.pos,
+                started: self.tick,
+                duration: ticks_of_ms(leap_ms(distance, speed, acceleration)).max(1),
+                height: 0,
+                tree_radius: 0,
+                landing: Some(landing),
             },
-        );
-        self.forget_walk(caster);
-        true
+        };
+        self.start_forced_motion(caster, push)
     }
 
     /// Lands a leaping caster: every foe within the spell's radius takes its damage and slow, and

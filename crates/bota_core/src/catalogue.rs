@@ -728,16 +728,16 @@ mod digest_pin_tests {
     fn pinned_catalogue_digests_are_bit_identical() {
         assert_eq!(
             Catalogue::first(55).expect("55 items").prefix().digest,
-            0x925c_ddc5_fcb9_0328,
+            0x2cf1_6c66_a28d_0e2e,
         );
         assert_eq!(
             Catalogue::first(361).expect("361 items").prefix().digest,
-            0x25de_dfa2_a646_d3db,
+            0x1746_16bb_1234_9a9b,
         );
         assert_eq!(
             Catalogue::first(362).expect("362 items").prefix().digest,
-            0x8386_923a_442d_67b4,
+            0xd103_2245_87bf_adf4,
         );
-        assert_eq!(Catalogue::FULL.prefix().digest, 0xa744_51ea_f3c4_195b);
+        assert_eq!(Catalogue::FULL.prefix().digest, 0x95bd_8384_b084_d41b);
     }
 }

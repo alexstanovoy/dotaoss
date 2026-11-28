@@ -384,7 +384,12 @@ fn kotl_solar_bind_spirit_form_distance_slow_mr_linkens_and_shard_charges() {
         AbilitySlot(SOLAR_BIND),
         Target::Unit(wire_id(fx.foe))
     ));
-    assert!(fx.world.abilities.get(fx.hero).unwrap().slots[usize::from(SOLAR_BIND)].cooldown > 0);
+    let slot = fx.world.abilities.get(fx.hero).unwrap().slots[usize::from(SOLAR_BIND)];
+    let def = bota_core::ability_def(slot.id).expect("Solar Bind def");
+    assert!(fx.world.cast_wait(fx.hero, slot, def) > 0);
+    let (charges_left, recharge_left) = fx.world.project_ability_charges(fx.hero, &slot);
+    assert_eq!(charges_left, 0);
+    assert!(recharge_left > 0);
     assert!(!fx.world.begin_ability(
         fx.hero,
         AbilitySlot(SOLAR_BIND),

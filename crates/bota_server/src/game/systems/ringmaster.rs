@@ -2,7 +2,6 @@
 //! Escape Act, Impalement Arts, Dark Carnival Barker (Souvenirs), Spotlight (Shard),
 //! and Wheel of Wonder.
 
-use bota_core::heroes::ringmaster::data::RINGMASTER_IMPALEMENT;
 use bota_core::{
     Dispel, ItemPotency, ModFlags, ModifierKind, StatDelta, facing_gap, facing_towards, isqrt64,
     point_ahead, rules,
@@ -118,16 +117,6 @@ pub struct WheelBeacon {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct ChargeEntry {
-    pub unit: Entity,
-    pub ability: AbilityId,
-    pub charges: u8,
-    pub max_charges: u8,
-    pub restore_ticks: u32,
-    pub restore_total: u32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SouvenirTracker {
     pub unit: Entity,
     pub charges: u8,
@@ -165,7 +154,6 @@ pub struct RingmasterState {
     pub daggers: Vec<ImpalementDagger>,
     pub spotlights: Vec<SpotlightZone>,
     pub wheels: Vec<WheelBeacon>,
-    pub charges: Vec<ChargeEntry>,
     pub souvenirs: Vec<SouvenirTracker>,
     pub unicycles: Vec<UnicycleRide>,
     pub mirror_splits: Vec<MirrorSplit>,
@@ -184,7 +172,6 @@ impl RingmasterState {
             daggers,
             spotlights,
             wheels,
-            charges,
             souvenirs,
             unicycles,
             mirror_splits,
@@ -195,7 +182,6 @@ impl RingmasterState {
             && daggers.is_empty()
             && spotlights.is_empty()
             && wheels.is_empty()
-            && charges.is_empty()
             && souvenirs.is_empty()
             && unicycles.is_empty()
             && mirror_splits.is_empty()
@@ -213,62 +199,6 @@ impl World {
 
     pub(crate) fn is_ringmaster_souvenir(id: AbilityId) -> bool {
         SOUVENIR_POOL.contains(&id)
-    }
-
-    fn consume_ringmaster_charge(
-        &mut self,
-        unit: Entity,
-        ability: AbilityId,
-        max_charges: u8,
-        restore_total: u32,
-        cast_cd: u32,
-    ) -> Option<CooldownAdjust> {
-        if max_charges == 0 {
-            return Some(CooldownAdjust::None);
-        }
-        let restore = self.cooldown_after_rate(unit, restore_total).max(1);
-        let idx = if let Some(i) = self
-            .ringmaster
-            .charges
-            .iter()
-            .position(|c| c.unit == unit && c.ability == ability)
-        {
-            i
-        } else {
-            if self.ringmaster.charges.len() >= MAX_RINGMASTER_CHARGES {
-                self.ringmaster.charges.remove(0);
-            }
-            self.ringmaster.charges.push(ChargeEntry {
-                unit,
-                ability,
-                charges: max_charges,
-                max_charges,
-                restore_ticks: 0,
-                restore_total: restore,
-            });
-            self.ringmaster.charges.len() - 1
-        };
-        let entry = &mut self.ringmaster.charges[idx];
-        if max_charges > entry.max_charges {
-            let diff = max_charges - entry.max_charges;
-            entry.charges = entry.charges.saturating_add(diff).min(max_charges);
-        } else {
-            entry.charges = entry.charges.min(max_charges);
-        }
-        entry.max_charges = max_charges;
-        entry.restore_total = restore;
-        if entry.charges == 0 {
-            return None;
-        }
-        entry.charges -= 1;
-        if entry.restore_ticks == 0 && entry.charges < entry.max_charges {
-            entry.restore_ticks = restore;
-        }
-        if entry.charges == 0 {
-            Some(CooldownAdjust::Set(entry.restore_ticks))
-        } else {
-            Some(CooldownAdjust::Set(self.cooldown_after_rate(unit, cast_cd)))
-        }
     }
 
     // -------------------------------------------------------------------------
@@ -434,17 +364,7 @@ impl World {
         if self.team.get(uc.target) != self.team.get(caster) {
             return None;
         }
-        let max_charges = self.lv_int(caster, &RINGMASTER_THE_BOX_V.max_charges, level) as u8;
-        let cd_adjust = if max_charges > 0 {
-            let restore = self.lv_ticks(
-                caster,
-                &RINGMASTER_THE_BOX_V.ability_charge_restore_time,
-                level,
-            );
-            self.consume_ringmaster_charge(caster, AbilityId::ESCAPE_ACT, max_charges, restore, 15)?
-        } else {
-            CooldownAdjust::None
-        };
+        let cd_adjust = self.consume_ability_charge(caster, AbilityId::ESCAPE_ACT)?;
         let ally = uc.target;
         if self.lv_int(caster, &RINGMASTER_THE_BOX_V.strong_dispel, level) > 0 {
             self.dispel(ally, DispelTarget::Debuffs, DispelPower::Strong);
@@ -579,24 +499,7 @@ impl World {
     ) -> Option<CooldownAdjust> {
         let (from, to, _) =
             self.validate_point_cast(caster, AbilityId::IMPALEMENT_ARTS, target, None)?;
-        let max_charges =
-            self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.ability_charges, level) as u8;
-        let restore = self.lv_ticks(
-            caster,
-            &RINGMASTER_IMPALEMENT_V.ability_charge_restore_time,
-            level,
-        );
-        let cast_cd = RINGMASTER_IMPALEMENT
-            .cooldown
-            .first()
-            .map_or(30, |c| c.ticks());
-        let adj = self.consume_ringmaster_charge(
-            caster,
-            AbilityId::IMPALEMENT_ARTS,
-            max_charges,
-            restore,
-            cast_cd,
-        )?;
+        let adj = self.consume_ability_charge(caster, AbilityId::IMPALEMENT_ARTS)?;
         let fallback = self
             .transform
             .get(caster)
@@ -926,7 +829,7 @@ impl World {
     }
 
     pub(super) fn mesmerized_destination(&self, unit: Entity) -> Option<Vec2> {
-        if self.is_debuff_immune(unit) {
+        if self.blocks_instant_effect(unit, false) {
             return None;
         }
         let mods = self.modifiers.get(unit)?;
@@ -1110,7 +1013,7 @@ impl World {
             );
         }
         let duration = self.lv_ticks(caster, &RINGMASTER_FUNHOUSE_MIRROR_V.invuln_duration, 0);
-        self.disjoint_tracking_projectiles(caster);
+        self.disjoint(caster);
         self.call_off_aims_at(caster);
         self.apply_ability_mod(
             caster,
@@ -1425,7 +1328,6 @@ impl World {
         if self.ringmaster.is_idle() {
             return;
         }
-        self.tick_ringmaster_charges();
         self.tick_ringmaster_unicycles();
         self.tick_mirror_splits();
         self.tick_strongman_tonics();
@@ -1433,20 +1335,6 @@ impl World {
         self.tick_ringmaster_daggers();
         self.tick_ringmaster_spotlights();
         self.tick_ringmaster_wheels();
-    }
-
-    fn tick_ringmaster_charges(&mut self) {
-        for ch in &mut self.ringmaster.charges {
-            if ch.charges < ch.max_charges && ch.restore_ticks > 0 {
-                ch.restore_ticks -= 1;
-                if ch.restore_ticks == 0 {
-                    ch.charges += 1;
-                    if ch.charges < ch.max_charges {
-                        ch.restore_ticks = ch.restore_total;
-                    }
-                }
-            }
-        }
     }
 
     fn tick_mirror_splits(&mut self) {
@@ -1880,7 +1768,6 @@ impl World {
                 false
             });
             self.ringmaster.wheels = wheels;
-            self.ringmaster.charges.retain(|c| c.unit != entity);
             self.ringmaster.souvenirs.retain(|s| s.unit != entity);
             self.set_souvenir_slot(entity, AbilityId::EMPTY_SOUVENIR);
             self.remove_modifiers_where(entity, crate::game::RemovalReason::Teardown, |h| {

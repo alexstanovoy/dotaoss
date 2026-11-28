@@ -455,25 +455,35 @@ fn infernal_shred_reduces_armor_only_for_its_source_even_during_break() {
     f.world.ensure_stats(f.foe);
     let armor = f.world.stats.get(f.foe).unwrap().armor;
     let damage = 500;
-    let strike = |world: &mut World, by, on| {
+    // What a strike takes of `damage` through `armor`, after the foe's own block of it.
+    let strike = |world: &mut World, by, on, armor| {
         let max_hp = world.stats.get(on).unwrap().max_hp;
         world.health.get_mut(on).unwrap().hp = max_hp;
+        let own = super::support::next_innate_block(world, on);
         push_attack_hit(world, by, on, damage);
-        (max_hp - world.health.get(on).unwrap().hp).to_int()
+        let taken = (max_hp - world.health.get(on).unwrap().hp).to_int();
+        (
+            taken,
+            bota_core::mitigate(damage - own, DamageKind::Physical, armor, 0),
+        )
     };
     let unshredded = bota_core::mitigate(damage, DamageKind::Physical, armor, 0);
-    assert_eq!(strike(&mut f.world, f.hero, f.foe), unshredded);
+    let (taken, expected) = strike(&mut f.world, f.hero, f.foe, armor);
+    assert_eq!(taken, expected);
     assert!(f.has_effect(f.foe, Ef::CLINKZ_INFERNAL_SHRED));
     f.world
         .apply_ability_mod(f.hero, Mk::Broken, Some(f.foe), Ab::POWER_COGS, Some(90));
-    assert_eq!(strike(&mut f.world, unrelated, f.foe), unshredded);
+    let (taken, expected) = strike(&mut f.world, unrelated, f.foe, armor);
+    assert_eq!(taken, expected, "unshredded for another source");
     let pierced = Fixed {
         raw: (i64::from(armor.raw) * 97 / 100) as i32,
     };
     let shredded = bota_core::mitigate(damage, DamageKind::Physical, pierced, 0);
     assert!(shredded > unshredded);
-    assert_eq!(strike(&mut f.world, f.hero, f.foe), shredded);
-    assert_eq!(strike(&mut f.world, f.hero, f.foe), shredded);
+    for _ in 0..2 {
+        let (taken, expected) = strike(&mut f.world, f.hero, f.foe, pierced);
+        assert_eq!(taken, expected, "shredded for its source");
+    }
 }
 
 #[test]

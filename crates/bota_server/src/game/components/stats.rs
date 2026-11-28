@@ -68,6 +68,8 @@ pub struct Stats {
     /// within `rules::MIN_MAGIC_RESIST_BP..=10_000`. Below zero, magic
     /// damage lands amplified.
     pub magic_resist_bp: i32,
+    pub(crate) immunity_magic_resist_bp: i32,
+    pub(crate) magic_resist_without_immunity_bp: Option<i32>,
     /// Share taken off the durations of stuns, fears and slows, in basis
     /// points where 10_000 is everything and zero is nothing.
     pub status_resist_bp: i32,

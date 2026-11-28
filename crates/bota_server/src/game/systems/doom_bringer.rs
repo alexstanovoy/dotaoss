@@ -23,13 +23,6 @@ use bota_core::heroes::doom_bringer::data::{
 const MAX_DEVOUR_STOLEN_SLOTS: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct DevourCharges {
-    pub unit: Entity,
-    pub charges: u8,
-    pub restore_ticks: u16,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DevourPayout {
     pub unit: Entity,
     pub bonus_gold: i32,
@@ -57,7 +50,8 @@ pub struct LvlPainCurse {
 /// Active Doom runtime state. Empty by default (contributes zero bytes to `StateHash`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct DoomBringerState {
-    pub devour_charges: Vec<DevourCharges>,
+    #[cfg(test)]
+    pub devour_charges: [u8; 0],
     pub devour_payouts: Vec<DevourPayout>,
     pub doom_auras: Vec<DoomScepterAura>,
     pub lvl_pain_curses: Vec<LvlPainCurse>,
@@ -66,24 +60,17 @@ pub struct DoomBringerState {
 impl DoomBringerState {
     pub fn is_idle(&self) -> bool {
         let Self {
-            devour_charges,
             devour_payouts,
             doom_auras,
             lvl_pain_curses,
+            ..
         } = self;
-        devour_charges.is_empty()
-            && devour_payouts.is_empty()
-            && doom_auras.is_empty()
-            && lvl_pain_curses.is_empty()
+        devour_payouts.is_empty() && doom_auras.is_empty() && lvl_pain_curses.is_empty()
     }
 }
 
 impl StateHash for DoomBringerState {
     fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.devour_charges.is_empty() {
-            fnv.u8(0x9a);
-            self.devour_charges.state_hash(fnv);
-        }
         if !self.devour_payouts.is_empty() {
             fnv.u8(0x9b);
             self.devour_payouts.state_hash(fnv);
@@ -155,20 +142,7 @@ impl World {
             return None;
         }
 
-        let data = &DOOM_BRINGER_DEVOUR_V;
-        let max_charges = self.lv_int(caster, &data.ability_charges, idx);
-        let adjust = if max_charges > 0 {
-            let max_c = max_charges.clamp(1, i32::from(u8::MAX)) as u8;
-            let raw_restore = self.lv_ticks(caster, &data.ability_charge_restore_time, idx);
-            let restore = self
-                .cooldown_after_rate(caster, raw_restore)
-                .clamp(1, u32::from(u16::MAX)) as u16;
-            let slot_cd = self.spend_devour_charge(caster, max_c, restore)?;
-            CooldownAdjust::Set(slot_cd)
-        } else {
-            CooldownAdjust::None
-        };
-
+        let adjust = self.consume_ability_charge(caster, AbilityId::DEVOUR)?;
         if self.kind.get(victim) == Some(&UnitKind::CreepNeutral)
             && !self.ability_auto_cast(caster, AbilityId::DEVOUR)
         {
@@ -295,35 +269,6 @@ impl World {
                 inflictor,
                 &DOOM_BRINGER_DEVOUR_V.bonus_spell_amp_pct,
             ) * 100
-        })
-    }
-
-    fn spend_devour_charge(&mut self, unit: Entity, max_c: u8, restore: u16) -> Option<u32> {
-        let pos = self
-            .doom_bringer
-            .devour_charges
-            .iter()
-            .position(|c| c.unit == unit)
-            .unwrap_or_else(|| {
-                self.doom_bringer.devour_charges.push(DevourCharges {
-                    unit,
-                    charges: max_c,
-                    restore_ticks: 0,
-                });
-                self.doom_bringer.devour_charges.len() - 1
-            });
-        let entry = &mut self.doom_bringer.devour_charges[pos];
-        if entry.charges == 0 {
-            return None;
-        }
-        entry.charges -= 1;
-        if entry.restore_ticks == 0 {
-            entry.restore_ticks = restore;
-        }
-        Some(if entry.charges == 0 {
-            u32::from(entry.restore_ticks)
-        } else {
-            0
         })
     }
 
@@ -757,51 +702,9 @@ impl World {
 
     /// Per-tick update for Devour charges/payouts, Scorched Earth pulses, and Scepter Doom auras.
     pub(crate) fn tick_doom_bringer(&mut self) {
-        self.tick_devour_charges();
         self.pay_devour_payouts();
         self.tick_scorched_earth();
         self.tick_doom_auras();
-    }
-
-    fn tick_devour_charges(&mut self) {
-        if !self.doom_bringer.devour_charges.is_empty() {
-            let mut charges = std::mem::take(&mut self.doom_bringer.devour_charges);
-            charges.retain_mut(|c| {
-                let lvl = self.carried_level(c.unit, AbilityId::DEVOUR);
-                if lvl == 0 {
-                    return false;
-                }
-                let idx = usize::from(lvl.clamp(1, 4) - 1);
-                let max_c = self
-                    .lv_int(c.unit, &DOOM_BRINGER_DEVOUR_V.ability_charges, idx)
-                    .clamp(0, i32::from(u8::MAX)) as u8;
-                if max_c == 0 {
-                    return false;
-                }
-                if c.charges < max_c {
-                    if c.restore_ticks > 1 {
-                        c.restore_ticks -= 1;
-                    } else {
-                        c.charges += 1;
-                        if c.charges < max_c {
-                            let raw = self.lv_ticks(
-                                c.unit,
-                                &DOOM_BRINGER_DEVOUR_V.ability_charge_restore_time,
-                                idx,
-                            );
-                            c.restore_ticks = self
-                                .cooldown_after_rate(c.unit, raw)
-                                .clamp(1, u32::from(u16::MAX))
-                                as u16;
-                        } else {
-                            c.restore_ticks = 0;
-                        }
-                    }
-                }
-                true
-            });
-            self.doom_bringer.devour_charges = charges;
-        }
     }
 
     fn pay_devour_payouts(&mut self) {
@@ -921,9 +824,6 @@ impl World {
             });
         }
         if full {
-            self.doom_bringer
-                .devour_charges
-                .retain(|c| c.unit != entity);
             self.doom_bringer
                 .devour_payouts
                 .retain(|p| p.unit != entity);

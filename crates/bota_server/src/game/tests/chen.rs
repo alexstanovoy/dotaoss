@@ -217,10 +217,37 @@ fn persuasion_refuses_a_creep_another_player_controls() {
         None,
         1,
     );
+    let golem = f.world.spawn_timed_summon(
+        foe,
+        AbilityId::CHAOTIC_OFFERING,
+        &bota_core::heroes::warlock::WARLOCK_GOLEM_UNITS[0],
+        at + Vec2::from_ints(40, 0),
+        0,
+        None,
+        1,
+    );
+    let thunderhide = f.world.spawn_timed_summon(
+        foe,
+        AbilityId::SUMMON_THUNDERHIDE,
+        &bota_core::heroes::beastmaster::THUNDERHIDE_UNIT,
+        at + Vec2::from_ints(80, 0),
+        0,
+        None,
+        1,
+    );
     f.world.settle();
     assert_eq!(f.world.team.get(summon), Some(&Team::Dire));
-    assert!(!persuade(&mut f, summon));
-    assert_eq!(f.world.owner_seat_of(summon), Some(SlotId(1)));
+    assert!(persuade(&mut f, summon));
+    assert_eq!(f.world.team.get(summon), Some(&Team::Radiant));
+    assert_eq!(f.world.owner_seat_of(summon), Some(SlotId(0)));
+
+    for protected in [golem, thunderhide] {
+        f.world.refresh_cooldowns(f.hero, false);
+        assert!(f.world.is_creep_hero(protected));
+        assert!(!persuade(&mut f, protected));
+        assert_eq!(f.world.team.get(protected), Some(&Team::Dire));
+        assert_eq!(f.world.owner_seat_of(protected), Some(SlotId(1)));
+    }
 }
 
 #[test]
@@ -499,6 +526,7 @@ fn persuasion_on_chen_himself_recalls_the_converts_on_a_three_second_cooldown() 
         !cast(&mut f, HOLY_PERSUASION, Target::Unit(wire_id(ally))),
         "only Chen himself"
     );
+    super::support::put_on(&mut f.world, f.foe, bota_core::ModifierKind::Disarmed, 200);
     f.world.transform.get_mut(kobold).unwrap().pos = f.mid + Vec2::from_ints(2500, 0);
     let me = Target::Unit(wire_id(f.hero));
     assert!(
@@ -613,6 +641,7 @@ fn chen_dominated_creep_gets_zealot_anoint_recall_and_hand_of_god() {
     assert!(cast(&mut f, HAND_OF_GOD, Target::None));
     assert!(f.hp(creep) > Fixed::from_int(10), "Hand of God");
 
+    super::support::put_on(&mut f.world, f.foe, bota_core::ModifierKind::Disarmed, 200);
     f.world.transform.get_mut(creep).unwrap().pos = f.mid + Vec2::from_ints(2500, 0);
     f.world.mana.get_mut(f.hero).unwrap().mana = Fixed::from_int(1000);
     f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(HOLY_PERSUASION)].cooldown = 0;
@@ -625,5 +654,40 @@ fn chen_dominated_creep_gets_zealot_anoint_recall_and_hand_of_god() {
     assert!(
         f.pos(creep).within(f.pos(f.hero), Fixed::from_int(300)),
         "the recall"
+    );
+}
+
+#[test]
+fn persuasion_retaking_overlord_creep_keeps_positive_hp_and_strips_overlord_rank() {
+    let mut f = chen(3000, 12, [0, 4, 1, 1, 3]);
+    let wildkin = neutral(&mut f, NeutralKind::Wildkin, 200);
+    let base_rank = f.world.abilities.get(wildkin).unwrap().slots[0].level;
+    assert!(f.world.dominate_unit(
+        f.foe,
+        bota_proto::ItemId::HELM_OF_THE_OVERLORD,
+        true,
+        wildkin,
+    ));
+    assert!(f.max_hp(wildkin) >= Fixed::from_int(1800));
+    assert_eq!(
+        f.world.abilities.get(wildkin).unwrap().slots[0].level,
+        base_rank + 1,
+        "Overlord grants +1 neutral ability level"
+    );
+
+    let spec = crate::game::PersuasionSpec {
+        family: AbilityId::HOLY_PERSUASION,
+        quota: 4,
+        hp_floor: None,
+        max_hp: Some(1000),
+    };
+    assert!(f.world.persuade_unit(f.hero, wildkin, spec));
+    assert!(f.world.alive(wildkin));
+    assert_eq!(f.max_hp(wildkin), Fixed::from_int(1000));
+    assert!(f.hp(wildkin) > Fixed::ZERO && f.hp(wildkin) <= Fixed::from_int(1000));
+    assert_eq!(
+        f.world.abilities.get(wildkin).unwrap().slots[0].level,
+        base_rank,
+        "Overlord rank bonus is removed when control transfers"
     );
 }

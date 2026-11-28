@@ -123,7 +123,11 @@ fn step_missile(cx: &mut MissileCx<'_>, missile: Entity, shot: Projectile) {
     if next != to {
         return;
     }
-    let uphill = !shot.pierces && thrown_uphill(&shot, to, cx.stats, cx.ground);
+    let building = cx
+        .kind
+        .get(shot.target)
+        .is_some_and(|&kind| bota_core::kind_def(kind).structure);
+    let uphill = (!shot.pierces || building) && thrown_uphill(&shot, to, cx.stats, cx.ground);
     land(&shot, uphill, cx.team.get(missile).copied(), cx.hits);
     give_up(cx, missile);
 }

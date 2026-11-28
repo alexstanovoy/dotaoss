@@ -528,9 +528,7 @@ impl World {
         self.cancel_action(unit);
         self.break_swing_off(unit, order);
         self.handling.remove(unit);
-        if let Some(orders) = self.orders.get_mut(unit) {
-            orders.pending = None;
-        }
+        self.order_cast_off(unit);
         if let Some(errand) = self.errand.get_mut(unit) {
             *errand = crate::game::Errand::None;
         }
@@ -557,7 +555,8 @@ impl World {
             Order::Move { .. }
             | Order::MoveDirection { .. }
             | Order::Attack { .. }
-            | Order::Cast { .. } => true,
+            | Order::Cast { .. }
+            | Order::Use { .. } => true,
             _ => false,
         };
         if breaks && let Some(action) = self.action.get_mut(unit) {
@@ -1079,7 +1078,10 @@ impl World {
         if held.id == bota_proto::AbilityId::SONG_OF_THE_SIREN_CANCEL {
             return Err(RejectReason::CannotLearn);
         }
-        if bota_core::ability_def(held.id).is_none_or(|def| def.hidden) {
+        let explicit = book
+            .explicit_hud()
+            .is_some_and(|hud| hud.contains(&Some(slot.0)));
+        if bota_core::ability_def(held.id).is_none_or(|def| def.hidden && !explicit) {
             return Err(RejectReason::EmptySlot);
         }
         let level = self.level.get(unit).map_or(1, |level| level.0);
@@ -1429,6 +1431,8 @@ impl World {
                 .known_world(seat.team)
                 .nearest_known_tree(*p, bota_core::rules::units(150))
                 .is_some());
+        let grappling_claw_tree = ability.id == bota_proto::AbilityId::GRAPPLING_CLAW
+            && self.grappling_claw_tree_target(unit, *target).is_some();
         let adjusted = self.ability_cast_target(unit, ability.id, *target);
         let scepter_vortex = ability.id == bota_proto::AbilityId::ELECTRIC_VORTEX
             && self.has_scepter(unit)
@@ -1444,6 +1448,7 @@ impl World {
             || tricks_ally_cast
             || scepter_eclipse
             || dead_shot_tree
+            || grappling_claw_tree
             || scepter_vortex
             || remnant_in_place
             || shard_overload
@@ -1637,19 +1642,19 @@ impl World {
         if at == bota_proto::NEUTRAL_SLOT {
             return Err(RejectReason::ItemRestricted);
         }
-        let held = self
-            .stack_at(unit, seat, at)
-            .map(|stack| bota_core::OrderItemFacts {
-                fresh: self.sells_fresh(&stack),
-                ..stack.into()
-            });
-        bota_core::sale_refusal(
-            at,
-            self.copied_inventory(unit),
-            held,
-            seat.slot,
-            self.at_any_shop(unit),
-        )
+        let stack = self.stack_at(unit, seat, at);
+        let at_shop = self.at_any_shop(unit);
+        let held = stack.map(|stack| bota_core::OrderItemFacts {
+            fresh: self.sells_fresh(&stack),
+            ..stack.into()
+        });
+        bota_core::sale_refusal(at, self.copied_inventory(unit), held, seat.slot, at_shop)?;
+        if (in_stash(at) || at_shop)
+            && stack.is_some_and(|stack| seat.unsellable_while_down(&stack))
+        {
+            return Err(RejectReason::HeroDead);
+        }
+        Ok(())
     }
 
     /// What a seat whose hero lies dead may still do: buy into its inventory
@@ -1722,13 +1727,12 @@ impl World {
     /// a stack of its own bought since the hero fell (Dota: "Items cannot be
     /// sold while dead, unless they were purchased during that death").
     pub(crate) fn sale_while_down(&self, seat: &Seat, at: usize) -> Result<usize, RejectReason> {
-        let fell = seat.fell;
         let hero = seat.unit.ok_or(RejectReason::HeroDead)?;
         self.check_sale(hero, seat, at)?;
         let held = self
             .stack_at(hero, seat, at)
             .ok_or(RejectReason::EmptySlot)?;
-        if held.bought_tick < fell {
+        if seat.unsellable_while_down(&held) {
             return Err(RejectReason::HeroDead);
         }
         Ok(at)

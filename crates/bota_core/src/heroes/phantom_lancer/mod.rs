@@ -11,11 +11,7 @@ use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, UnitDef, ability_from_data, unit_from_hero_data,
 };
 
-pub const PHANTOM_LANCER: UnitDef = UnitDef {
-    collision: crate::rules::RANGED_CREEP_COLLISION,
-    bound: crate::rules::RANGED_CREEP_BOUND,
-    ..unit_from_hero_data(&data::NPC_DOTA_HERO_PHANTOM_LANCER, 500)
-};
+pub const PHANTOM_LANCER: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_PHANTOM_LANCER, 500);
 
 pub const SPIRIT_LANCE: AbilityDef =
     ability_from_data(AbilityId::SPIRIT_LANCE, &data::PHANTOM_LANCER_SPIRIT_LANCE)

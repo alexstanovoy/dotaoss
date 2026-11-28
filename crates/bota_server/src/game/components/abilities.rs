@@ -77,6 +77,16 @@ impl SlotProvenance {
         matches!(self, Self::Stolen { expires_at, .. } if expires_at <= tick)
     }
 
+    /// Whether `self` and `other` belong to the same charge-bearing spell grant across a book
+    /// edit (such as a Scepter steal moving between slots).
+    pub(crate) fn same_charge_grant(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Stolen { grant_id: a, .. }, Self::Stolen { grant_id: b, .. }) => a == b,
+            (Self::MorphedOverlay { .. }, Self::MorphedOverlay { .. }) => true,
+            _ => self == other,
+        }
+    }
+
     fn grants_rank(self) -> bool {
         matches!(
             self,
@@ -168,6 +178,34 @@ impl AbilityBook {
             self.layout.provenance.push((index, source));
         }
         Some(index)
+    }
+
+    /// Inserts a native ability entry at `position`, shifting provenance and HUD indices at or
+    /// above `position` so temporary grants and explicit HUD bindings stay aligned.
+    pub(crate) fn insert_native_entry(&mut self, position: usize, ability: AbilityState) {
+        if self.slots.len() >= MAX_BOOK_ENTRIES {
+            return;
+        }
+        let pos = position.min(self.slots.len());
+        self.slots.insert(pos, ability);
+        let shift = |index: &mut u8| {
+            if usize::from(*index) >= pos {
+                *index = index.saturating_add(1);
+            }
+        };
+        for (entry, _) in &mut self.layout.provenance {
+            shift(entry);
+        }
+        if let Some(hud) = &mut self.layout.hud {
+            for slot in hud.iter_mut().flatten() {
+                shift(slot);
+            }
+        }
+        if let Some(shown) = &mut self.layout.shown {
+            for slot in shown.iter_mut().flatten() {
+                shift(slot);
+            }
+        }
     }
 
     /// Binds a held native entry to a layout source where it stands, keeping its runtime state
@@ -362,34 +400,40 @@ impl AbilityBook {
                 _ => None,
             })
             .collect();
-        for (spell, source) in spells {
-            for &companion in bota_core::companion_actions(spell.id) {
-                if self.slots.iter().any(|held| held.id == companion) {
-                    continue;
-                }
-                let max_level = ability_def(companion).map_or(1, |def| def.max_level);
-                let child =
-                    kept.clone()
-                        .find(|held| held.id == companion)
-                        .unwrap_or(AbilityState {
-                            id: companion,
-                            level: 0,
-                            cooldown: 0,
-                            auto_cast: false,
-                        });
-                let child = AbilityState {
-                    level: spell.level.min(max_level),
-                    ..child
-                };
-                if self
-                    .push_entry(child, source.as_companion_of(spell.id))
-                    .is_none()
-                {
-                    return false;
-                }
+        spells
+            .into_iter()
+            .all(|(spell, source)| self.push_companions(spell, source, kept.clone()).is_some())
+    }
+
+    /// Gives the granted `spell` the companion actions it lacks: the one grant path of a stolen
+    /// spell's and a morphed one's. Each is an entry of the spell's own grant (`source`, its
+    /// companion's form) at no more than the spell's rank, with the state of one in `kept` where
+    /// it is there. Gives the entries it pushed, `None` when the book has no room.
+    pub(crate) fn push_companions(
+        &mut self,
+        spell: AbilityState,
+        source: SlotProvenance,
+        kept: impl Iterator<Item = AbilityState> + Clone,
+    ) -> Option<std::ops::Range<usize>> {
+        let first = self.slots.len();
+        for &companion in bota_core::companion_actions(spell.id) {
+            if self.slots.iter().any(|held| held.id == companion) {
+                continue;
             }
+            let max_level = ability_def(companion).map_or(1, |def| def.max_level);
+            let held = kept.clone().find(|held| held.id == companion);
+            let child = AbilityState {
+                level: spell.level.min(max_level),
+                ..held.unwrap_or(AbilityState {
+                    id: companion,
+                    level: 0,
+                    cooldown: 0,
+                    auto_cast: false,
+                })
+            };
+            self.push_entry(child, source.as_companion_of(spell.id))?;
         }
-        true
+        Some(first..self.slots.len())
     }
 
     pub(crate) fn has_expired_grants(&self, tick: u32) -> bool {
@@ -591,7 +635,8 @@ impl AbilityBook {
         let Some(def) = ability_def(ability.id) else {
             return false;
         };
-        def.granted_at.is_none()
+        !def.hidden
+            && def.granted_at.is_none()
             && !def.granted_by_shard
             && !def.granted_by_scepter
             && ability.level < self.max_level(ability.id)
@@ -608,7 +653,7 @@ impl AbilityBook {
             !self.provenance(slot).grants_rank()
                 && !is_automatic_slot(held.id)
                 && ability_def(held.id).is_some_and(|def| {
-                    def.granted_at.is_none() && held.level < self.max_level(held.id)
+                    !def.hidden && def.granted_at.is_none() && held.level < self.max_level(held.id)
                 })
         })
     }
@@ -731,7 +776,7 @@ impl crate::game::World {
         }
         for (at, held) in old.slots.iter().enumerate() {
             if !next.slots.iter().enumerate().any(|(new, entry)| {
-                entry.id == held.id && next.provenance(new) == old.provenance(at)
+                entry.id == held.id && next.provenance(new).same_charge_grant(old.provenance(at))
             }) {
                 self.clear_matching_ability_charges(unit, |id| id == held.id);
             }
@@ -776,6 +821,7 @@ impl crate::game::World {
             .collect();
         let tick = self.tick;
         for unit in due {
+            self.remember_stolen_cooldowns(unit);
             self.edit_ability_book_losing(unit, |book| {
                 book.expire_grants(tick);
                 true

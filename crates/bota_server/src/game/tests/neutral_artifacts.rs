@@ -1725,3 +1725,34 @@ fn book_of_the_dead_summons_two_warriors_and_two_archers_for_sixty_five_seconds(
         item_def(item).expect("book").cooldown
     );
 }
+
+#[test]
+fn only_flagged_artifact_values_receive_curio_potency() {
+    let storm = item_by_key("item_stormcrafter").and_then(item_def).unwrap();
+    let kit = item_by_key("item_foragers_kit").and_then(item_def).unwrap();
+    let mana = item_by_key("item_mana_draught").and_then(item_def).unwrap();
+    assert_eq!(
+        storm.curio_value("damage", storm.value_int("damage"), 120),
+        108
+    );
+    assert_eq!(
+        kit.curio_value("gold_amount", kit.value_int("gold_amount"), 130),
+        kit.value_int("gold_amount")
+    );
+    assert_eq!(
+        mana.curio_value("mana_restore", mana.value_int("mana_restore"), 130),
+        mana.value_int("mana_restore")
+    );
+    assert_eq!(mana.curio_value("mana_restore_pct", 100, 130), 130);
+}
+
+#[test]
+fn curio_scales_helm_of_the_hiveminds_carried_cast_range() {
+    let cast_range = |curio| {
+        let (world, hero, _, _) = armed_duel("item_helm_of_the_hivemind", curio);
+        world.stats.get(hero).unwrap().cast_range_bonus
+    };
+    let helm = bota_core::item_def(item_by_key("item_helm_of_the_hivemind").unwrap()).unwrap();
+    let carried = helm.carried_at(false, 1).cast_range_bonus;
+    assert_eq!(cast_range(true) - cast_range(false), carried * 30 / 100);
+}

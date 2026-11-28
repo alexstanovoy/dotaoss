@@ -146,10 +146,7 @@ impl World {
         lvl: usize,
         scepter: bool,
     ) {
-        if !self.alive(on)
-            || self.is_debuff_immune(on)
-            || self.stats.get(on).is_some_and(|s| s.spell_immune)
-        {
+        if !self.alive(on) {
             return;
         }
         let slow_pct = self
@@ -237,12 +234,7 @@ impl World {
                     amp,
                 );
             }
-            if slow_pct > 0
-                && slow_dur > 0
-                && self.alive(enemy)
-                && !self.is_debuff_immune(enemy)
-                && !self.stats.get(enemy).is_some_and(|s| s.spell_immune)
-            {
+            if slow_pct > 0 && slow_dur > 0 && self.alive(enemy) {
                 self.apply_ability_stat_mod(
                     enemy,
                     Mk::StatMod {
@@ -567,9 +559,7 @@ impl World {
 
         // Knock back enemies standing on the glacier hill.
         for enemy in self.enemy_area_targets(caster, tf.pos, ramp_r, true) {
-            if !self.is_debuff_immune(enemy)
-                && !self.stats.get(enemy).is_some_and(|s| s.spell_immune)
-            {
+            if !self.blocks_instant_effect(enemy, false) {
                 self.push_unit_away(caster, enemy, Ab::GLACIER, tf.pos, kb_dist, kb_ticks);
             }
         }
@@ -766,11 +756,6 @@ impl World {
                     continue;
                 }
                 w.hit.push(other);
-                if self.is_debuff_immune(other)
-                    || self.stats.get(other).is_some_and(|s| s.spell_immune)
-                {
-                    continue;
-                }
                 let flags = if w.reveals_invis {
                     ModFlags::SILENCED.and(ModFlags::REVEALED)
                 } else {
@@ -790,6 +775,9 @@ impl World {
                     Some(w.silence_ticks),
                 );
 
+                if self.blocks_instant_effect(other, false) {
+                    continue;
+                }
                 // Knockback scales inversely with distance from cast origin.
                 let dist_int = isqrt64(vpos.distance_squared(w.origin)) >> Fixed::FRAC_BITS;
                 let max_len = i64::from(w.wave_length.max(1));
@@ -1000,64 +988,65 @@ impl World {
         self.recycle_entity_snapshot(candidates);
     }
 
+    fn precision_aura_grants(&self, hero: Entity, agi_grants: &mut Vec<(Entity, Entity, i16)>) {
+        if self.carried_level(hero, Ab::PRECISION_AURA) == 0 || self.broken(hero) {
+            return;
+        }
+        let agi_pct = self.lv_int(hero, &PRECISION_AURA_V.trueshot_agi_bonus, 0);
+        let cur_agi = self
+            .stats
+            .get(hero)
+            .map_or(0, |s| s.attributes.agility.to_int());
+        let prev_aura_agi = self
+            .modifiers
+            .get(hero)
+            .and_then(|m| {
+                m.active().find_map(|h| match h.kind {
+                    Mk::StatMod {
+                        effect: Ef::PRECISION_AURA_BUFF,
+                        delta,
+                        ..
+                    } => Some(i32::from(delta.agi_delta)),
+                    _ => None,
+                })
+            })
+            .unwrap_or(0);
+        let agi_without_aura = (cur_agi - prev_aura_agi).max(0);
+        let self_agi = ((i64::from(agi_without_aura) * i64::from(agi_pct)) / 100)
+            .clamp(0, i64::from(i16::MAX)) as i16;
+        if self_agi > 0 {
+            agi_grants.push((hero, hero, self_agi));
+        }
+        let allies_pct = self.lv_int(hero, &PRECISION_AURA_V.trueshot_agi_bonus_allies_pct, 0);
+        let ally_agi =
+            (i32::from(self_agi) * allies_pct / 100).clamp(0, i32::from(i16::MAX)) as i16;
+        if ally_agi > 0
+            && let Some(pos) = self.pos(hero)
+        {
+            let radius = self.lv_int(hero, &PRECISION_AURA_V.radius, 0);
+            for ally in self.allies_in_radius(hero, pos, radius, false) {
+                if ally != hero
+                    && self.is_hero(ally)
+                    && self
+                        .def
+                        .get(ally)
+                        .is_some_and(|d| d.0.projectile_speed.is_some())
+                {
+                    agi_grants.push((ally, hero, ally_agi));
+                }
+            }
+        }
+    }
+
     /// Refreshes Precision Aura (innate) and Marksmanship active indicator every tick.
     fn tick_drow_passives(&mut self) {
         let mut agi_grants: Vec<(Entity, Entity, i16)> = Vec::new();
         let mut marks_active: Vec<Entity> = Vec::new();
-        for index in 0..self.seats.len() {
-            let Some(hero) = self.seats[index].unit else {
-                continue;
-            };
+        for hero in self.kit_carrying_heroes() {
             if !self.alive(hero) || self.wears_illusion(hero) {
                 continue;
             }
-            if self.carried_level(hero, Ab::PRECISION_AURA) > 0 && !self.broken(hero) {
-                let agi_pct = self.lv_int(hero, &PRECISION_AURA_V.trueshot_agi_bonus, 0);
-                let cur_agi = self
-                    .stats
-                    .get(hero)
-                    .map_or(0, |s| s.attributes.agility.to_int());
-                let prev_aura_agi = self
-                    .modifiers
-                    .get(hero)
-                    .and_then(|m| {
-                        m.active().find_map(|h| match h.kind {
-                            Mk::StatMod {
-                                effect: Ef::PRECISION_AURA_BUFF,
-                                delta,
-                                ..
-                            } => Some(i32::from(delta.agi_delta)),
-                            _ => None,
-                        })
-                    })
-                    .unwrap_or(0);
-                let agi_without_aura = (cur_agi - prev_aura_agi).max(0);
-                let self_agi = ((i64::from(agi_without_aura) * i64::from(agi_pct)) / 100)
-                    .clamp(0, i64::from(i16::MAX)) as i16;
-                if self_agi > 0 {
-                    agi_grants.push((hero, hero, self_agi));
-                }
-                let allies_pct =
-                    self.lv_int(hero, &PRECISION_AURA_V.trueshot_agi_bonus_allies_pct, 0);
-                let ally_agi =
-                    (i32::from(self_agi) * allies_pct / 100).clamp(0, i32::from(i16::MAX)) as i16;
-                if ally_agi > 0
-                    && let Some(pos) = self.pos(hero)
-                {
-                    let radius = self.lv_int(hero, &PRECISION_AURA_V.radius, 0);
-                    for ally in self.allies_in_radius(hero, pos, radius, false) {
-                        if ally != hero
-                            && self.is_hero(ally)
-                            && self
-                                .def
-                                .get(ally)
-                                .is_some_and(|d| d.0.projectile_speed.is_some())
-                        {
-                            agi_grants.push((ally, hero, ally_agi));
-                        }
-                    }
-                }
-            }
+            self.precision_aura_grants(hero, &mut agi_grants);
             if self.is_marksmanship_active(hero) {
                 marks_active.push(hero);
             }

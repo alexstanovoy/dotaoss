@@ -203,10 +203,7 @@ impl World {
                 reveal_attacker: true,
                 ..InstantAttackSpec::with_procs(caster, victim)
             });
-            if self.alive(victim)
-                && !self.is_debuff_immune(victim)
-                && !self.stats.get(victim).is_some_and(|s| s.spell_immune)
-            {
+            if self.alive(victim) {
                 self.apply_ability_stat_mod(
                     victim,
                     Mk::StatMod {
@@ -223,7 +220,9 @@ impl World {
                     Ab::GODS_REBUKE,
                     Some(slow_ticks),
                 );
-                self.push_unit_away(caster, victim, Ab::GODS_REBUKE, from, kb_dist, kb_ticks);
+                if !self.blocks_instant_effect(victim, false) {
+                    self.push_unit_away(caster, victim, Ab::GODS_REBUKE, from, kb_dist, kb_ticks);
+                }
             }
         }
     }
@@ -505,9 +504,7 @@ impl World {
                     Dk::Magical,
                     sp.damage_amp_bp,
                 );
-                let immune = self.is_debuff_immune(other)
-                    || self.stats.get(other).is_some_and(|s| s.spell_immune);
-                if immune || !self.alive(other) {
+                if self.blocks_instant_effect(other, false) || !self.alive(other) {
                     continue;
                 }
                 if self.is_non_illusion_hero(other)
@@ -740,8 +737,8 @@ impl World {
                 let prev_pos = self.motion.get(e).map_or(pos, |m| pos - m.delta);
                 let was_in =
                     arena.trapped.contains(&e) || prev_pos.within(arena.center, arena.radius);
-                let immune = self.is_debuff_immune(e)
-                    || self.stats.get(e).is_some_and(|s| s.spell_immune || s.flies);
+                let immune = self.blocks_instant_effect(e, false)
+                    || self.stats.get(e).is_some_and(|s| s.flies);
                 if immune {
                     if pos.within(arena.center, arena.radius) {
                         next_trapped.push(e);
@@ -1081,7 +1078,7 @@ impl World {
             (i64::from(distance) * i64::from(rules::TICKS_PER_SECOND) / i64::from(duration_ticks))
                 .max(1) as i32,
         );
-        self.push.insert(
+        let _ = self.start_forced_motion(
             victim,
             Push {
                 source,
@@ -1099,7 +1096,6 @@ impl World {
                 },
             },
         );
-        self.forget_walk(victim);
     }
 
     pub(crate) fn teardown_mars(&mut self, entity: Entity, full: bool) {

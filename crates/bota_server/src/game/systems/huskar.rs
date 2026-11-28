@@ -96,12 +96,11 @@ impl World {
                 Dk::Magical,
                 amp,
             );
-            if self.alive(victim)
-                && !self.is_debuff_immune(victim)
-                && !self.stats.get(victim).is_some_and(|s| s.spell_immune)
-            {
+            if self.alive(victim) {
                 self.silence_with_inner_fire(caster, victim, disarm_ticks);
-                if let Some(vpos) = self.pos(victim) {
+                if !self.blocks_instant_effect(victim, false)
+                    && let Some(vpos) = self.pos(victim)
+                {
                     let dist = Fixed {
                         raw: isqrt64((vpos - origin).length_squared()) as i32,
                     }
@@ -232,16 +231,12 @@ impl World {
     }
 
     /// Applies an independent stacking Burning Spear burn when an orb attack lands.
-    /// Does not apply new stacks to Debuff-Immune targets; excludes Roshan from % max-HP bonus.
+    /// Includes dormant application during Debuff Immunity. Roshan is excluded from the max-HP bonus.
     pub(crate) fn on_attack_landed_huskar(&mut self, by: Entity, on: Entity, fx: HitEffect) {
         let HitEffect::BurningSpear { level } = fx else {
             return;
         };
-        if !self.alive(on)
-            || self.is_spell_blocked(on, false)
-            || self.is_debuff_immune(on)
-            || self.stats.get(on).is_some_and(|s| s.spell_immune)
-        {
+        if !self.alive(on) || self.is_spell_blocked(on, false) {
             return;
         }
         let lvl = usize::from(level);

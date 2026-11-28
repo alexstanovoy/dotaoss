@@ -11,8 +11,8 @@ use bota_core::{
     SHIELD_RUNE_TICKS, WATER_RUNE_HP, WATER_RUNE_MANA, map_of, rules,
 };
 use bota_proto::{
-    AbilityId, DamageKind, EffectId, EventKind, Fixed, HeroId, MapId, ObjectiveSet, Order, Pick,
-    RuneKind, RuneSet, SlotId, StatusFlags, Target, Team, Vec2,
+    AbilityId, DamageKind, EffectId, EventKind, Fixed, HeroId, ItemId, MapId, ObjectiveSet, Order,
+    Pick, RuneKind, RuneSet, SlotId, StatusFlags, Target, Team, Vec2,
 };
 
 use crate::game::{Entity, Event, UnitOrder, World, wire_id};
@@ -2002,4 +2002,51 @@ fn spawners_placing_runes_on_one_tick_draw_different_phases() {
         offsets[0], offsets[1],
         "the spawner is part of the key of the placement's draw"
     );
+}
+
+#[test]
+fn illusion_rune_replaces_its_family_and_snapshots_the_heros_current_pools() {
+    let (mut world, hero) = took(&radiant_and_dire(), RuneKind::Illusion);
+    let old_runes: Vec<_> = world
+        .entities
+        .iter()
+        .filter(|&unit| world.illusion.contains(unit))
+        .collect();
+    assert_eq!(old_runes.len(), 2);
+    let independent = world
+        .spawn_illusion(crate::game::systems::IllusionSpec {
+            owner: hero,
+            template_unit: hero,
+            pos: world.pos(hero).unwrap() + Vec2::from_ints(300, 0),
+            facing: bota_proto::Angle { brads: 0 },
+            dealt_bp: 3300,
+            taken_bp: 30000,
+            item_potency: bota_core::ItemPotency::ILLUSION,
+            inflictor: Some(bota_proto::Inflictor::Item(ItemId::MANTA)),
+            lifetime: crate::game::systems::IllusionLifetime::OnIllusion(600),
+            bounty_override: None,
+            copy_hp_mana: false,
+        })
+        .expect("independent illusion");
+    let hp = Fixed::from_int(111);
+    let mana = Fixed::from_int(77);
+    world.health.get_mut(hero).unwrap().hp = hp;
+    world.mana.get_mut(hero).unwrap().mana = mana;
+    world.activate_rune(hero, RuneKind::Illusion, 0, false);
+    assert!(world.alive(independent));
+    assert!(
+        old_runes
+            .into_iter()
+            .all(|unit| !world.entities.contains(unit))
+    );
+    let created: Vec<_> = world
+        .entities
+        .iter()
+        .filter(|&unit| unit != independent && world.illusion.contains(unit))
+        .collect();
+    assert_eq!(created.len(), 2);
+    for illusion in created {
+        assert_eq!(world.health.get(illusion).unwrap().hp, hp);
+        assert_eq!(world.mana.get(illusion).unwrap().mana, mana);
+    }
 }

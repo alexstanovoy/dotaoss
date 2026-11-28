@@ -1090,7 +1090,7 @@ fn lotus_orb_reflects_cross_wave_items_without_blocking_or_looping() {
         "Lotus Orb reflects Wave B TargetNuke back onto caster"
     );
 
-    // 3. Wave D SoulRelease (`item_urn_of_shadows`): both foe and caster get Urn damage debuff!
+    // Soul Release applies its damage without triggering Echo Shell.
     assert!(world.use_item(caster, 2, Target::Unit(wire_id(foe)), &mut events));
     world.step();
     assert!(
@@ -1100,10 +1100,10 @@ fn lotus_orb_reflects_cross_wave_items_without_blocking_or_looping() {
         "Lotus Orb does not block original Wave D SoulRelease"
     );
     assert!(
-        world.modifiers.get(caster).is_some_and(|m| m
+        !world.modifiers.get(caster).is_some_and(|m| m
             .active()
             .any(|h| h.kind.effect_id() == EffectId::URN_DAMAGE)),
-        "Lotus Orb reflects Wave D SoulRelease back onto caster"
+        "Soul Release leaves the caster free of the reflected debuff"
     );
     assert!(
         !world.item_wave_c.reflecting,
@@ -1644,19 +1644,18 @@ fn h5_lotus_pool_upgrades_to_greater_at_50_00() {
 }
 
 #[test]
-fn m1_m3_ward_placement_cooldown_is_half_second_and_dispenser_metadata_is_742() {
-    for item in [
-        ItemId::OBSERVER_WARD,
-        ItemId::SENTRY_WARD,
-        ItemId::WARD_DISPENSER,
-    ] {
+fn m1_m3_ward_placement_cooldowns_and_dispenser_metadata_are_742() {
+    // Build 6997: a standalone ward's second charge is refused at +17 and ready at +30.
+    for item in [ItemId::OBSERVER_WARD, ItemId::SENTRY_WARD] {
         let def = bota_core::item_def(item).expect("ward item def");
         assert_eq!(
             def.cooldown,
-            rules::TICKS_PER_SECOND / 2,
-            "{item:?} placement cooldown must be 0.50s (15 ticks)"
+            rules::TICKS_PER_SECOND,
+            "{item:?} placement cooldown must be 1s (30 ticks)"
         );
     }
+    let dispenser = bota_core::item_def(ItemId::WARD_DISPENSER).expect("dispenser def");
+    assert_eq!(dispenser.cooldown, rules::TICKS_PER_SECOND / 2);
     let disp = bota_core::item_def(ItemId::WARD_DISPENSER).expect("dispenser def");
     assert_eq!(disp.value_int("observer_cost"), 0);
     assert_eq!(disp.value_int("sentry_cost"), 50);
@@ -2046,4 +2045,99 @@ fn dust_damages_invisible_enemy_already_revealed_by_sentry_ward() {
         world.health.get(stealth).expect("hp").hp.to_int() < hp_before,
         "invisible enemy already revealed by Sentry Ward must still take Dust damage"
     );
+}
+
+#[test]
+fn item_proc_wait_follows_the_carrier_across_related_item_copies() {
+    let (mut world, carrier, other) = two_heroes(HeroId::LION, Team::Dire, HeroId::SVEN, 300);
+    let chain = |id| {
+        let def = item_def(id).unwrap();
+        def.carried
+            .strikes
+            .iter()
+            .find_map(|&strike| def.attack_proc_wait_group(strike))
+    };
+    let group = chain(ItemId::MAELSTROM).expect("Maelstrom group");
+    assert_eq!(chain(ItemId::MJOLLNIR), Some(group));
+    world.start_item_attack_proc_wait(carrier, group, 6);
+    assert!(world.item_attack_proc_waiting(carrier, group));
+    assert!(!world.item_attack_proc_waiting(other, group));
+    step_ticks(&mut world, 5);
+    assert!(world.item_attack_proc_waiting(carrier, group));
+    world.step();
+    assert!(!world.item_attack_proc_waiting(carrier, group));
+}
+
+#[test]
+fn quelling_blade_and_battle_fury_use_one_quell_bonus() {
+    let carried = [ItemId::QUELLING_BLADE, ItemId::BATTLE_FURY];
+    let total = bota_core::carried_bonus(
+        carried.into_iter().map(|id| bota_core::CarriedItem {
+            id,
+            level: 1,
+            charges: 0,
+            passive: true,
+            mode: None,
+        }),
+        false,
+    );
+    let best = carried
+        .into_iter()
+        .map(|id| item_def(id).unwrap().carried.damage_to_creeps)
+        .max()
+        .expect("at least one Quell bonus");
+    assert_eq!(total.damage_to_creeps, best);
+}
+
+#[test]
+fn debuff_immune_targets_take_reduced_magic_and_dormant_item_debuffs() {
+    // 1. Overwhelming Blink deals reduced magic damage and leaves dormant slow under BKB.
+    let (mut world, hero, foe) = two_heroes(HeroId::LION, Team::Dire, HeroId::SVEN, 300);
+    hand_item(&mut world, hero, ItemId::OVERWHELMING_BLINK, 0);
+    world.put_modifier(
+        foe,
+        Modifier::new(ModifierKind::SpellImmunity, Some(foe), None, Some(30)),
+    );
+    world.settle();
+    let hp_before = world.health.get(foe).expect("hp").hp;
+    let speed_under_bkb = world.stats.get(foe).expect("stats").move_speed;
+    let dest = world.pos(foe).expect("foe") - Vec2::from_ints(50, 0);
+    assert!(world.use_item(hero, 0, Target::Pos(dest), &mut Vec::new()));
+    world.step();
+    assert!(
+        world.health.get(foe).expect("hp").hp < hp_before,
+        "Overwhelming Blink must deal reduced magic damage through Debuff Immunity"
+    );
+    assert_eq!(
+        world.stats.get(foe).expect("stats").move_speed,
+        speed_under_bkb,
+        "Overwhelming Blink slow stays dormant while Debuff Immunity is active"
+    );
+    // Once BKB expires after 30 ticks, the dormant slow activates!
+    step_ticks(&mut world, 32);
+    assert!(
+        world.stats.get(foe).expect("stats").move_speed < speed_under_bkb,
+        "dormant Overwhelming Blink slow must activate after Debuff Immunity ends"
+    );
+
+    // 2. Eul's Scepter records friendly vs enemy allegiance cleanly.
+    let (mut world2, caster, ally) = two_heroes(HeroId::LION, Team::Radiant, HeroId::SVEN, 200);
+    hand_item(&mut world2, caster, ItemId::CYCLONE, 0);
+    give_mana(&mut world2, caster, 500);
+    world2.settle();
+    assert!(world2.use_item(caster, 0, Target::None, &mut Vec::new()));
+    assert!(world2.is_cycloned(caster));
+    assert_ne!(caster, ally);
+    // Friendly self-Cyclone is not a debuff, so ally debuff dispel keeps it while enemy dispel lifts it.
+    world2.dispel(
+        caster,
+        crate::game::Dispel::Debuffs,
+        crate::game::DispelPower::Basic,
+    );
+    assert!(
+        world2.is_cycloned(caster),
+        "self-cast Eul's Scepter Cyclone must be treated as friendly buff, not debuff"
+    );
+    assert!(world2.dispel_enemy(caster));
+    assert!(!world2.is_cycloned(caster));
 }

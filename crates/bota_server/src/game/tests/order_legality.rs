@@ -2676,15 +2676,12 @@ fn visible_leash_refuses_root_disabled_item_on_client_and_server() {
 }
 
 fn ability_slot_of(local: &LocalMatch, unit: Entity, id: bota_proto::AbilityId) -> AbilitySlot {
-    let idx = local
-        .world()
-        .abilities
-        .get(unit)
-        .expect("book")
-        .slots
+    let book = local.world().abilities.get(unit).expect("book");
+    let shown = local.world().visible_ability_slots(unit, book);
+    let idx = shown
         .iter()
-        .position(|held| held.id == id)
-        .expect("ability present");
+        .position(|&slot| book.slots[slot].id == id)
+        .expect("ability present on projected HUD");
     AbilitySlot(u8::try_from(idx).expect("slot index"))
 }
 
@@ -3252,5 +3249,105 @@ fn client_order_legality_matches_server_on_specialists() {
             Ok(()),
             "server SpiritBear {server_order:?}"
         );
+    }
+}
+
+#[test]
+fn grappling_claw_ground_target_is_dynamic_ground_on_client_and_tree_checked_on_server() {
+    let (mut local, kez) = base(HeroId::KEZ);
+    let origin = local.world().pos(kez).expect("kez pos");
+    let tree_pos = origin + Vec2::from_ints(450, 0);
+    let empty_pos = origin + Vec2::from_ints(100, 0);
+    let expires = local.tick() + 600;
+    local.world_mut().trees.plant(tree_pos, expires);
+    local.world_mut().lay_passability();
+    local.step(&[&[], &[]]).expect("step");
+
+    let view = snapshot(&mut local);
+    let player = view
+        .players
+        .iter()
+        .find(|p| p.slot == SlotId(0))
+        .expect("player");
+    let context = ctx(&local, &view, player, false);
+    let claw_slot = AbilitySlot(1);
+    assert_eq!(
+        context.check(
+            None,
+            Order::Cast {
+                slot: claw_slot,
+                target: Target::Pos(tree_pos),
+            },
+            false,
+        ),
+        Verdict::Unknown(UnknownReason::DynamicGround),
+        "client OrderContext must classify Grappling Claw Target::Pos as DynamicGround"
+    );
+    assert_eq!(
+        local.world().validate_order(
+            SlotId(0),
+            None,
+            &Order::Cast {
+                slot: claw_slot,
+                target: Target::Pos(tree_pos),
+            },
+        ),
+        Ok(()),
+        "server must accept Grappling Claw targeted onto a known tree"
+    );
+    assert_eq!(
+        local.world().validate_order(
+            SlotId(0),
+            None,
+            &Order::Cast {
+                slot: claw_slot,
+                target: Target::Pos(empty_pos),
+            },
+        ),
+        Err(RejectReason::WrongTargetKind),
+        "server must reject Grappling Claw targeted onto empty ground"
+    );
+}
+
+#[test]
+fn every_hero_projected_learnable_slot_is_accepted_by_order_learn() {
+    for hero_def in bota_core::HEROES {
+        let mut config = mid_config();
+        config.picks[0].hero = hero_def.id;
+        let (mut local, _) = LocalMatch::new(&config, &[OrderDelay::NONE]).unwrap();
+        let hero = local.hero_of(0).unwrap();
+        local.world_mut().level.insert(hero, crate::game::Level(6));
+        local.world_mut().seats[0].level = 6;
+        local.world_mut().settle();
+        let view = snapshot(&mut local);
+        let unit_id = view.players[0].unit.expect("hero unit");
+        let body = view
+            .units
+            .iter()
+            .find(|u| u.id == unit_id)
+            .expect("hero body");
+        for (idx, ability) in body.abilities.iter().enumerate() {
+            let slot = AbilitySlot(idx as u8);
+            if hero_def.id == HeroId::MORPHLING
+                && ability.id == bota_proto::AbilityId::ATTRIBUTE_SHIFT_STR
+            {
+                assert_eq!(
+                    ability.learnable,
+                    Some(false),
+                    "Morphling ATTRIBUTE_SHIFT_STR must never project learnable=Some(true)"
+                );
+            }
+            if ability.learnable == Some(true) {
+                assert_eq!(
+                    local
+                        .world()
+                        .validate_order(SlotId(0), None, &Order::Learn { slot }),
+                    Ok(()),
+                    "hero {:?} slot {idx} ({:?}) projected learnable=Some(true) but Order::Learn rejected it",
+                    hero_def.id,
+                    ability.id,
+                );
+            }
+        }
     }
 }

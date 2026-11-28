@@ -22,7 +22,8 @@ fn riki_fixture(enemy_offset: i32) -> HeroTestFixture {
 
 #[test]
 fn riki_base_stats_and_innate_backstab_angle_scaling_deny_potency_illusion_and_break() {
-    let mut fx = riki_fixture(120);
+    // A ranged foe, so that no block of its own takes anything off the strikes compared.
+    let mut fx = HeroTestFixture::with_foe(HeroId::RIKI, HeroId::SHADOW_FIEND, 120);
 
     // Face enemy AWAY from Riki (East = 0, Riki is West of enemy) -> Backstab triggers!
     fx.world.transform.get_mut(fx.foe).unwrap().facing = Angle { brads: 0 };
@@ -628,4 +629,12 @@ fn cloak_and_dagger_grants_fifty_bonus_xp_for_an_assist() {
     fx.world
         .award_cloak_and_dagger_xp(1, Team::Radiant, None, &mut Vec::new());
     assert_eq!(fx.world.seats[0].xp - before, 50);
+}
+
+#[test]
+fn cloak_fade_accepts_an_untrained_rank() {
+    assert_eq!(
+        crate::game::World::cloak_fade(0),
+        crate::game::World::cloak_fade(1)
+    );
 }

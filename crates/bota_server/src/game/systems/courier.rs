@@ -293,9 +293,12 @@ impl World {
             let Some(stack) = self.held_in_bag(courier, at) else {
                 continue;
             };
-            // Return Items keeps combine-locked cargo and teammates' items aboard.
-            // The June 2025 delivery correction does not change this operation.
-            if stack.locked || stack.owner != owner_slot {
+            // Return Items keeps combine-locked cargo, teammates' items, and items barred from
+            // backpack/stash storage (such as Divine Rapier, Gem, or Aegis) aboard.
+            if stack.locked
+                || stack.owner != owner_slot
+                || bota_core::item_def(stack.id).is_some_and(|def| !def.limits.backpack)
+            {
                 continue;
             }
             if !self.seats[seat].stash.receive(stack) {
@@ -412,9 +415,10 @@ impl World {
     }
 
     fn holds_marked(&self, unit: Entity) -> bool {
-        self.inventory
-            .get(unit)
-            .is_some_and(|bag| bag.held().any(|stack| stack.for_sale))
+        self.inventory.get(unit).is_some_and(|bag| {
+            bag.held()
+                .any(|stack| stack.for_sale && stack.rune.is_none())
+        })
     }
 
     /// Takes every stack a unit has marked for sale into a courier's free
@@ -424,7 +428,7 @@ impl World {
         for at in 0..slots {
             let marked = self
                 .held_in_bag(owner, at)
-                .is_some_and(|stack| stack.for_sale);
+                .is_some_and(|stack| stack.for_sale && stack.rune.is_none());
             if marked && !self.pass_on(owner, at, courier) {
                 return;
             }

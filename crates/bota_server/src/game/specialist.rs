@@ -131,6 +131,8 @@ pub struct PersuasionRecord {
     pub original_team: Team,
     pub hp_floor: Option<i32>,
     pub family: AbilityId,
+    #[state_hash(ext = 0xe9)]
+    pub bonus_hp: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -362,7 +364,11 @@ impl World {
     }
 
     pub(crate) fn combat_seat_of(&self, unit: Entity) -> Option<usize> {
-        let main = self.specialist_credit_body(unit).unwrap_or(unit);
+        let origin = self
+            .illusion
+            .get(unit)
+            .map_or(unit, |illusion| illusion.owner());
+        let main = self.specialist_credit_body(origin).unwrap_or(origin);
         self.seats
             .iter()
             .position(|seat| seat.unit == Some(main))
@@ -486,7 +492,7 @@ impl World {
 
     pub(crate) fn drops_owned_items(&self, unit: Entity) -> bool {
         self.inventory_role.get(unit).map_or_else(
-            || self.is_non_illusion_hero(unit),
+            || self.is_non_illusion_hero(unit) || self.kind.get(unit) == Some(&UnitKind::Courier),
             |role| role.drops_on_death(),
         )
     }
@@ -775,6 +781,8 @@ impl World {
     }
 
     pub(crate) fn tick_substitutions(&mut self) {
+        self.reap_orphaned_dominated_creeps();
+        self.reap_orphaned_tornados();
         for at in (0..self.specialist.substitutions.len()).rev() {
             let active = &self.specialist.substitutions[at];
             if active.group.expires_at > self.tick {
@@ -856,6 +864,52 @@ impl World {
             .any(|record| record.unit == unit)
     }
 
+    /// Whether `entity` is a Dota creep-hero (`ConsideredHero = 1`: Spirit Bear, Primal Split
+    /// Brewling, Visage Familiar, Warlock Golem, or Astral Spirit).
+    pub fn is_creep_hero(&self, entity: Entity) -> bool {
+        matches!(
+            self.hero_body_role.get(entity),
+            Some(HeroBodyRole::SpiritBear { .. } | HeroBodyRole::PrimalSplitSpirit { .. })
+        ) || self.def.get(entity).is_some_and(|d| d.0.is_creep_hero())
+    }
+
+    /// Whether `target` is an ordinary creep eligible for creep conversion (`Holy Persuasion`,
+    /// `Helm of the Dominator`, `Helm of the Overlord`), excluding heroes, creep-heroes,
+    /// siege creeps, Roshan, Tormentor, and Crystal Clone.
+    pub fn is_capturable_creep(&self, caster: Entity, target: Entity) -> bool {
+        if target == caster
+            || !self.alive(caster)
+            || !self.alive(target)
+            || self.seats.iter().any(|s| s.unit == Some(target))
+            || self.is_out_of_world(target)
+            || self.is_creep_hero(target)
+            || self.is_crystal_clone_entity(target)
+        {
+            return false;
+        }
+        let Some(&kind) = self.kind.get(target) else {
+            return false;
+        };
+        kind_def(kind).creep
+            && !matches!(
+                kind,
+                UnitKind::CreepSiege | UnitKind::Roshan | UnitKind::Tormentor
+            )
+    }
+
+    /// Whether `target` can be dominated by `user` with Helm of the Dominator (`overlord = false`)
+    /// or Helm of the Overlord (`overlord = true`).
+    pub fn is_dominatable_creep(&self, user: Entity, target: Entity, overlord: bool) -> bool {
+        self.team.get(user).is_some()
+            && self.team.get(user) != self.team.get(target)
+            && self.is_capturable_creep(user, target)
+            && !self
+                .stats
+                .get(target)
+                .is_some_and(|stats| stats.invulnerable)
+            && (overlord || !self.def.get(target).is_some_and(|d| d.0.ancient))
+    }
+
     pub fn persuade_unit(&mut self, caster: Entity, target: Entity, spec: PersuasionSpec) -> bool {
         let Some(seat) = self.owner_seat_of(caster) else {
             return false;
@@ -866,18 +920,12 @@ impl World {
         let Some(&former) = self.team.get(target).filter(|&&side| side != team) else {
             return false;
         };
-        let Some(old_max) = self.stats.get(target).map(|stats| stats.max_hp) else {
+        if !self.stats.contains(target) {
             return false;
-        };
+        }
         if team == Team::Neutral
-            || !self.alive(caster)
-            || !self.alive(target)
-            || self.owner_seat_of(target).is_some()
-            || self.is_out_of_world(target)
+            || !self.is_capturable_creep(caster, target)
             || spec.quota == 0
-            || self.kind.get(target).is_none_or(|&kind| {
-                !kind_def(kind).creep || matches!(kind, UnitKind::Roshan | UnitKind::Tormentor)
-            })
             || spec
                 .hp_floor
                 .is_some_and(|hp| !(1..=Fixed::MAX.to_int()).contains(&hp))
@@ -894,24 +942,35 @@ impl World {
             .iter()
             .find(|record| record.unit == target)
             .map_or(former, |record| record.original_team);
-        self.specialist
-            .persuaded
-            .retain(|record| record.unit != target);
         self.evict_persuasion(seat, spec.family, spec.quota);
-        self.transfer_persuaded_unit(target, team, seat);
+        self.transfer_persuaded_unit(caster, target, team, seat);
+        self.ensure_stats(target);
+        let baseline_max = self
+            .stats
+            .get(target)
+            .map_or(Fixed::ONE, |stats| stats.max_hp);
+        let bonus_hp = self.apply_persuasion_health(target, baseline_max, spec);
         self.specialist.persuaded.push(PersuasionRecord {
             seat,
             unit: target,
             original_team,
             hp_floor: spec.hp_floor,
             family: spec.family,
+            bonus_hp,
         });
-        self.apply_persuasion_health(target, old_max, spec);
         self.refresh_sight();
         true
     }
 
-    fn transfer_persuaded_unit(&mut self, target: Entity, team: Team, seat: SlotId) {
+    fn transfer_persuaded_unit(
+        &mut self,
+        caster: Entity,
+        target: Entity,
+        team: Team,
+        seat: SlotId,
+    ) {
+        self.clear_prior_creep_control(target, team);
+        self.depart_camp_on_capture(caster, target);
         self.visibility.remove(target);
         self.set_team(target, team);
         self.owner.insert(target, seat);
@@ -919,11 +978,324 @@ impl World {
         self.lane.remove(target);
         self.lane_ai.remove(target);
         self.neutral_ai.remove(target);
-        self.camp_home.remove(target);
         self.neutral_cast_wait.remove(target);
         self.clear_displaced_orders(target);
         self.route.remove(target);
         self.call_off_aims(target, |side| side == team);
+    }
+
+    pub(crate) fn remove_persuaded_record(&mut self, unit: Entity) {
+        let mut removed_bonus = 0i32;
+        self.specialist.persuaded.retain(|r| {
+            if r.unit == unit {
+                removed_bonus = removed_bonus.saturating_add(r.bonus_hp);
+                false
+            } else {
+                true
+            }
+        });
+        if removed_bonus != 0
+            && let Some(bonus) = self.stat_bonus.get_mut(unit)
+        {
+            bonus.max_hp = bonus.max_hp.saturating_sub(removed_bonus);
+        }
+    }
+
+    /// Reverts Overlord's neutral ability rank bonus when an Overlord-dominated creep loses its
+    /// domination modifier.
+    pub(crate) fn clear_overlord_rank_if_present(&mut self, target: Entity) {
+        let has_overlord = self.modifiers.get(target).is_some_and(|m| {
+            m.active().any(|h| {
+                matches!(
+                    h.kind,
+                    bota_core::ModifierKind::Dominated { overlord: true }
+                )
+            })
+        });
+        if !has_overlord {
+            return;
+        }
+        let dec = bota_core::item_def(bota_proto::ItemId::HELM_OF_THE_OVERLORD).map_or(1, |d| {
+            d.value_int("creep_ability_level_increase").clamp(0, 4)
+        }) as u8;
+        if dec == 0 {
+            return;
+        }
+        if let Some(book) = self.abilities.get_mut(target) {
+            for held in &mut book.slots {
+                if held.id == AbilityId::ANOINT || held.level <= 1 {
+                    continue;
+                }
+                held.level = held.level.saturating_sub(dec).max(1);
+            }
+        }
+    }
+
+    /// Strips any previous conversion/domination bindings, active Wildkin tornados (on side
+    /// change), Overlord rank bonuses, and Anoint slot before a new controller takes over `target`.
+    pub(crate) fn clear_prior_creep_control(&mut self, target: Entity, new_team: Team) {
+        if self.team.get(target) != Some(&new_team) {
+            self.clear_caster_tornados(target);
+        }
+        self.clear_overlord_rank_if_present(target);
+        self.remove_persuaded_record(target);
+        if let Some(prev) = self
+            .enchantress
+            .enchanted
+            .iter()
+            .find(|e| e.creep == target)
+            .map(|e| e.bonus_hp)
+            && let Some(bonus) = self.stat_bonus.get_mut(target)
+        {
+            bonus.max_hp -= prev;
+        }
+        self.enchantress.enchanted.retain(|e| e.creep != target);
+        self.timed_summons.0.retain(|s| s.entity != target);
+        self.remove_modifiers_where(target, crate::game::RemovalReason::Replaced, |m| {
+            matches!(
+                m.kind,
+                bota_core::ModifierKind::Dominated { .. } | bota_core::ModifierKind::TimedLife
+            ) || m.kind.effect_id() == bota_proto::EffectId::ENCHANT_DOMINATE
+                || m.inflictor == Some(bota_proto::Inflictor::Ability(AbilityId::ZEALOT))
+        });
+        if let Some(book) = self.abilities.get_mut(target) {
+            book.slots.retain(|s| s.id != AbilityId::ANOINT);
+        }
+    }
+
+    /// Despawns any active Wildkin Tornado summoned by `caster`.
+    pub(crate) fn clear_caster_tornados(&mut self, caster: Entity) {
+        let tornados: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&e| {
+                self.neutral.get(e) == Some(&bota_core::NeutralKind::WildkinTornado)
+                    && self.modifiers.get(e).is_some_and(|m| {
+                        m.active().any(|h| {
+                            h.kind == bota_core::ModifierKind::TimedLife && h.source == Some(caster)
+                        })
+                    })
+            })
+            .collect();
+        for tornado in tornados {
+            self.despawn(tornado);
+        }
+    }
+
+    /// Common domination transfer for Helm of the Dominator and Helm of the Overlord: enforces
+    /// creep-hero and Ancient exclusions, replaces any previous dominated creep (`count_limit = 1`),
+    /// reports camp departure once, detaches lane marching, awards `bounty_pct` (`50%`/`100%`)
+    /// unreliable gold and XP, fixes the creep's death bounty (`100`/`250`), raises creep ability
+    /// ranks (`+1` for Overlord), and applies `ModifierKind::Dominated`.
+    pub fn dominate_unit(
+        &mut self,
+        user: Entity,
+        item: bota_proto::ItemId,
+        overlord: bool,
+        target: Entity,
+    ) -> bool {
+        let (Some(&side), Some(slot)) = (self.team.get(user), self.owner_seat_of(user)) else {
+            return false;
+        };
+        if side == Team::Neutral || !self.is_dominatable_creep(user, target, overlord) {
+            return false;
+        }
+        self.remove_helm_creeps(slot, Some(target), None);
+        self.pay_dominate_capture_bounty(user, item, overlord, target);
+        self.clear_prior_creep_control(target, side);
+        self.depart_camp_on_capture(user, target);
+        self.visibility.remove(target);
+        self.set_team(target, side);
+        self.owner.insert(target, slot);
+        self.march.remove(target);
+        self.lane.remove(target);
+        self.lane_ai.remove(target);
+        self.neutral_ai.remove(target);
+        self.neutral_cast_wait.remove(target);
+        self.clear_displaced_orders(target);
+        self.route.remove(target);
+        self.call_off_aims(target, |t| t == side);
+        self.put_modifier(
+            target,
+            crate::game::Modifier::new(
+                bota_core::ModifierKind::Dominated { overlord },
+                Some(user),
+                Some(bota_proto::Inflictor::Item(item)),
+                None,
+            ),
+        );
+        let inc = bota_core::item_def(item).map_or(i32::from(overlord), |d| {
+            d.value_int("creep_ability_level_increase")
+        });
+        if inc > 0 {
+            self.raise_creep_ability_levels(target, inc as u8);
+        }
+        self.on_creep_dominated_chen(user, target);
+        self.ensure_stats(target);
+        if let (Some(pool), Some(stats)) = (self.health.get_mut(target), self.stats.get(target)) {
+            pool.hp = stats.max_hp;
+        }
+        self.refresh_sight();
+        true
+    }
+
+    fn pay_dominate_capture_bounty(
+        &mut self,
+        user: Entity,
+        item: bota_proto::ItemId,
+        overlord: bool,
+        target: Entity,
+    ) {
+        let def = bota_core::item_def(item);
+        let bounty_pct = def.map_or(if overlord { 100 } else { 50 }, |d| {
+            d.value_int("bounty_pct")
+        });
+        let fixed_bounty = def.map_or(if overlord { 250 } else { 100 }, |d| {
+            d.value_int("bounty_gold")
+        });
+        if let Some(bounty) = self.bounty.get(target).copied()
+            && let Some(seat) = self.combat_seat_of(user)
+        {
+            let gold = bounty.gold.max.saturating_mul(bounty_pct) / 100;
+            if gold > 0 {
+                self.award_gold(seat, gold, crate::game::GoldPool::Unreliable);
+            }
+            let xp = bounty.xp.saturating_mul(bounty_pct) / 100;
+            if xp > 0 {
+                let mut events = Vec::new();
+                self.grant_xp(seat, xp, &mut events);
+                self.events.extend(events);
+            }
+        }
+        if let Some(bounty) = self.bounty.get_mut(target) {
+            bounty.gold = bota_core::GoldRange::exactly(fixed_bounty);
+        }
+    }
+
+    /// Raises all ability slots on `unit` by `delta` levels, capped at each ability's `max_level`.
+    pub(crate) fn raise_creep_ability_levels(&mut self, unit: Entity, delta: u8) {
+        let Some(book) = self.abilities.get_mut(unit) else {
+            return;
+        };
+        for held in &mut book.slots {
+            if held.id == AbilityId::ANOINT {
+                continue;
+            }
+            let cap = bota_core::ability_def(held.id).map_or(4, |def| def.max_level);
+            held.level = held.level.saturating_add(delta).min(cap);
+        }
+    }
+
+    /// Applies the 3-second (`creep_damage_taken_cooldown`) cooldown lock to the controller's
+    /// bound Helm of the Dominator / Helm of the Overlord when its dominated creep takes damage
+    /// from an enemy hero (or creep-hero) or Roshan.
+    pub(crate) fn apply_dominate_damage_cooldown(&mut self, felt: &[crate::game::Landed]) {
+        for blow in felt {
+            if !self.is_positive_hostile_harm(blow) {
+                continue;
+            }
+            let target = blow.target;
+            let Some((controller, helm_item)) = self.modifiers.get(target).and_then(|m| {
+                m.active().find_map(|h| match h.kind {
+                    bota_core::ModifierKind::Dominated { overlord } => {
+                        Some((h.source?, Self::dominated_helm_item(overlord, h.inflictor)))
+                    }
+                    _ => None,
+                })
+            }) else {
+                continue;
+            };
+            self.lock_controller_helm_cooldown(controller, helm_item);
+        }
+    }
+
+    fn dominated_helm_item(
+        overlord: bool,
+        inflictor: Option<bota_proto::Inflictor>,
+    ) -> bota_proto::ItemId {
+        match inflictor {
+            Some(bota_proto::Inflictor::Item(id)) => id,
+            _ if overlord => bota_proto::ItemId::HELM_OF_THE_OVERLORD,
+            _ => bota_proto::ItemId::HELM_OF_THE_DOMINATOR,
+        }
+    }
+
+    fn lock_controller_helm_cooldown(&mut self, controller: Entity, helm_item: bota_proto::ItemId) {
+        let secs = bota_core::item_def(helm_item)
+            .map_or(3, |d| d.value_int("creep_damage_taken_cooldown"))
+            .max(0) as u32;
+        let lock = secs * bota_core::rules::TICKS_PER_SECOND;
+        let mut locked = false;
+        if let Some(bag) = self.inventory.get_mut(controller) {
+            for stack in bag.slots.iter_mut().flatten() {
+                if stack.id == helm_item {
+                    stack.cooldown = stack.cooldown.max(lock);
+                    locked = true;
+                }
+            }
+        }
+        if locked {
+            let old = self
+                .item_clocks_of(controller)
+                .iter()
+                .find_map(|&(item, wait)| (item == helm_item).then_some(wait))
+                .unwrap_or_default();
+            if lock > old {
+                self.owe_wait(controller, helm_item, lock);
+            }
+        }
+    }
+
+    /// Kills any dominated creep whose controller no longer carries the specific Helm variant that
+    /// dominated it in their carried or backpack slots (e.g. sold, dropped, or moved to stash).
+    pub fn reap_orphaned_dominated_creeps(&mut self) {
+        let mut orphaned = Vec::new();
+        for (entity, mods) in self.modifiers.iter() {
+            for held in mods.active() {
+                let bota_core::ModifierKind::Dominated { overlord } = held.kind else {
+                    continue;
+                };
+                let Some(controller) = held.source else {
+                    continue;
+                };
+                let helm_item = Self::dominated_helm_item(overlord, held.inflictor);
+                let holds_bound_helm = self.inventory.get(controller).is_some_and(|bag| {
+                    bag.slots
+                        .iter()
+                        .flatten()
+                        .any(|stack| stack.id == helm_item)
+                });
+                if !holds_bound_helm {
+                    orphaned.push((controller, entity));
+                    break;
+                }
+            }
+        }
+        for (controller, entity) in orphaned {
+            if self.alive(entity) {
+                self.kill_by_hp_removal(controller, entity);
+            }
+        }
+    }
+
+    /// Despawns any Wildkin Tornado whose caster is no longer alive (e.g. after timed expiry).
+    pub(crate) fn reap_orphaned_tornados(&mut self) {
+        let orphaned: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&e| {
+                self.neutral.get(e) == Some(&bota_core::NeutralKind::WildkinTornado)
+                    && self.modifiers.get(e).is_some_and(|m| {
+                        m.active().any(|h| {
+                            h.kind == bota_core::ModifierKind::TimedLife
+                                && h.source.is_some_and(|caster| !self.alive(caster))
+                        })
+                    })
+            })
+            .collect();
+        for tornado in orphaned {
+            self.despawn(tornado);
+        }
     }
 
     fn evict_persuasion(&mut self, seat: SlotId, family: AbilityId, quota: usize) {
@@ -946,23 +1318,57 @@ impl World {
         }
     }
 
-    fn apply_persuasion_health(&mut self, unit: Entity, old_max: Fixed, spec: PersuasionSpec) {
+    pub(crate) fn persuaded_hp_changed(&self, unit: Entity, maximum: i32) -> bool {
+        self.specialist.persuaded.iter().any(|record| {
+            record.unit == unit && record.hp_floor.is_some_and(|previous| previous != maximum)
+        })
+    }
+
+    pub(crate) fn update_persuaded_hp(&mut self, unit: Entity, maximum: i32) {
+        let Some(record) = self
+            .specialist
+            .persuaded
+            .iter_mut()
+            .find(|record| record.unit == unit)
+        else {
+            return;
+        };
+        let Some(previous) = record.hp_floor.replace(maximum) else {
+            return;
+        };
+        let change = maximum - previous;
+        if change != 0 {
+            record.bonus_hp = record.bonus_hp.saturating_add(change);
+            let stats_bonus = self.stat_bonus.get_or_insert_with(unit, Default::default);
+            stats_bonus.max_hp = stats_bonus.max_hp.saturating_add(change);
+        }
+    }
+
+    fn apply_persuasion_health(
+        &mut self,
+        unit: Entity,
+        old_max: Fixed,
+        spec: PersuasionSpec,
+    ) -> i32 {
         let before = self.health.get(unit).expect("a living creep has health").hp;
         let cap = spec
             .max_hp
             .or_else(|| spec.hp_floor.filter(|&hp| Fixed::from_int(hp) > old_max));
+        let mut delta = 0i32;
         if let Some(max) = cap {
+            delta = max.saturating_sub(old_max.to_int());
             let bonus = self.stat_bonus.get_or_insert_with(unit, Default::default);
-            bonus.max_hp = bonus
-                .max_hp
-                .saturating_add(max.saturating_sub(old_max.to_int()));
+            bonus.max_hp = bonus.max_hp.saturating_add(delta);
         }
         self.ensure_stats(unit);
         if let (Some(h), Some(stats)) = (self.health.get_mut(unit), self.stats.get(unit)) {
+            let max_hp = stats.max_hp.max(Fixed::ONE);
             h.hp = before
                 .max(Fixed::from_int(spec.hp_floor.unwrap_or(1)))
-                .min(stats.max_hp);
+                .min(max_hp)
+                .max(Fixed::ONE);
         }
+        delta
     }
 }
 

@@ -381,6 +381,9 @@ fn track_pays_unreliable_gold() {
         } else {
             f.step(16);
         }
+        for index in [0, 2] {
+            f.world.seats[index].earn_gold(200, GoldPool::Reliable);
+        }
         let before = [0, 2].map(|index| {
             (
                 reliable(&f.world, index),

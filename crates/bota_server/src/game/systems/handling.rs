@@ -23,9 +23,16 @@ impl World {
         self.physical_inventory(self.item_charge_holder(unit, slot))
     }
     pub(crate) fn may_receive_item(&self, unit: Entity, item: bota_proto::ItemId) -> bool {
-        let hero_bag = self.is_non_illusion_hero(unit)
-            || self.inventory_role.get(unit) == Some(&crate::game::InventoryRole::BearWealth);
-        bota_core::may_receive_item(self.physical_inventory(unit), hero_bag, item)
+        bota_core::may_receive_item(
+            self.physical_inventory(unit),
+            self.has_hero_inventory(unit),
+            item,
+        )
+    }
+
+    pub(crate) fn has_hero_inventory(&self, unit: Entity) -> bool {
+        self.is_non_illusion_hero(unit)
+            || self.inventory_role.get(unit) == Some(&crate::game::InventoryRole::BearWealth)
     }
 
     /// Starts walking an item out of one of a unit's bag slots.
@@ -67,10 +74,12 @@ impl World {
 
     fn may_put_item(&self, unit: Entity, slot: usize) -> bool {
         self.physical_inventory(unit)
-            && self.held_in_bag(unit, slot).is_some_and(|stack| {
-                stack.rune.is_none()
-                    && bota_core::item_def(stack.id).is_some_and(|def| def.limits.droppable)
-            })
+            && bota_core::put_item_refusal(
+                slot,
+                false,
+                self.held_in_bag(unit, slot).map(Into::into),
+            )
+            .is_ok()
     }
 
     /// Starts walking a hero over to a rune to destroy it: an attack order
@@ -248,13 +257,13 @@ impl World {
             return true;
         }
         if bota_core::item_def(received.id).is_some_and(|def| def.public_loot)
-            && let Some(seat) = self.seat_of(unit)
+            && let Some(seat) = self.owner_seat_of(unit).and_then(|slot| self.seat(slot))
         {
             self.events.push(Event::Fact {
                 kind: EventKind::ItemTaken {
                     item: received.id,
-                    by: self.seats[seat].slot,
-                    team: self.seats[seat].team,
+                    by: seat.slot,
+                    team: seat.team,
                 },
                 visible_to: EventVisibility::Everyone,
                 gold_hidden_from: None,

@@ -122,17 +122,8 @@ impl World {
                 CastOutcome::Refused
             };
         }
-        if ability.id == AbilityId::LITTLE_FRIENDS && !self.has_scepter(entity) {
+        if !self.cast_target_allowed(entity, ability, target) {
             return CastOutcome::Refused;
-        }
-        if ability.id == AbilityId::ENCHANT {
-            let level = usize::from(ability.level.saturating_sub(1));
-            if !self
-                .unit_aimed_at(target)
-                .is_some_and(|on| self.enchant_target_eligible(entity, on, level))
-            {
-                return CastOutcome::Refused;
-            }
         }
         let target = self.ability_cast_target(entity, ability.id, target);
         let redirected = self.redirect_planar_pocket(entity, ability.id, target);
@@ -151,15 +142,42 @@ impl World {
         )
     }
 
+    fn cast_target_allowed(
+        &self,
+        entity: Entity,
+        ability: crate::game::AbilityState,
+        target: Target,
+    ) -> bool {
+        if self.drafted_kits.enabled
+            && ability.id == AbilityId::POOF
+            && self.poof_destination(entity, target).is_none()
+        {
+            return false;
+        }
+        if ability.id == AbilityId::LITTLE_FRIENDS && !self.has_scepter(entity) {
+            return false;
+        }
+        if ability.id == AbilityId::ENCHANT {
+            let level = usize::from(ability.level.saturating_sub(1));
+            if !self
+                .unit_aimed_at(target)
+                .is_some_and(|on| self.enchant_target_eligible(entity, on, level))
+            {
+                return false;
+            }
+        }
+        true
+    }
+
     pub(crate) fn refuses_immune_target(
         &self,
         def: &bota_core::AbilityDef,
         target: Target,
     ) -> bool {
         def.refuses_debuff_immune
-            && self.unit_aimed_at(target).is_some_and(|on| {
-                self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune)
-            })
+            && self
+                .unit_aimed_at(target)
+                .is_some_and(|on| self.blocks_instant_effect(on, false))
     }
 
     pub(crate) fn pending_refuses_immune_target(
@@ -219,11 +237,7 @@ impl World {
         let adjust = if blocked {
             self.spend_blocked_cast(entity, ability)
         } else {
-            let previous = self.item_wave_c.reflecting;
-            self.item_wave_c.reflecting |= redirected;
-            let result = self.apply_ability_cast(entity, ability.id, ability.level, target);
-            self.item_wave_c.reflecting = previous;
-            result
+            self.apply_redirectable_cast(entity, ability, target, redirected)
         };
         let Some(cooldown_adjust) = adjust else {
             return CastOutcome::Refused;
@@ -239,27 +253,9 @@ impl World {
             self.record_oblivion_cast(entity, ability.id);
         }
         self.pay_for_ability(entity, at, ability.id, cost, cooldown, target);
-        if !bota_core::ability_data(def.key)
-            .is_some_and(|data| data.behavior.has(bota_core::Behavior::IGNORE_INVISIBLE))
-            && ability.id != AbilityId::SILENT_AS_THE_GRAVE
-            && !self.ability_is_toggle(entity, ability.id)
-        {
-            self.break_silent_as_the_grave(entity);
-        }
+        self.on_visible_cast(entity, ability.id, def);
         if !blocked {
-            self.finish_phoenix_slot_cast(entity, ability.id);
-            self.finish_pangolier_slot_cast(entity, ability.id);
-            match ability.id {
-                AbilityId::TIME_LAPSE => self.apply_time_lapse_to(entity),
-                AbilityId::TIME_LAPSE_ALLY => {
-                    if let Target::Unit(id) = target
-                        && let Some(unit) = self.of_wire(id)
-                    {
-                        self.apply_time_lapse_to(unit);
-                    }
-                }
-                _ => {}
-            }
+            self.finish_successful_slot_cast(entity, ability.id, target);
         }
         if def.procs_magic_stick
             && !def.toggle
@@ -286,23 +282,61 @@ impl World {
         }
     }
 
+    fn finish_successful_slot_cast(&mut self, entity: Entity, ability: AbilityId, target: Target) {
+        if !self.ability_is_toggle(entity, ability) {
+            self.brew_up_on_cast(entity);
+        }
+        self.finish_phoenix_slot_cast(entity, ability);
+        self.finish_pangolier_slot_cast(entity, ability);
+        match ability {
+            AbilityId::TIME_LAPSE => self.apply_time_lapse_to(entity),
+            AbilityId::TIME_LAPSE_ALLY => {
+                if let Target::Unit(id) = target
+                    && let Some(unit) = self.of_wire(id)
+                {
+                    self.apply_time_lapse_to(unit);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn on_visible_cast(&mut self, entity: Entity, ability: AbilityId, def: &bota_core::AbilityDef) {
+        if !bota_core::ability_data(def.key)
+            .is_some_and(|data| data.behavior.has(bota_core::Behavior::IGNORE_INVISIBLE))
+            && ability != AbilityId::SILENT_AS_THE_GRAVE
+            && !self.ability_is_toggle(entity, ability)
+        {
+            self.break_silent_as_the_grave(entity);
+        }
+    }
+
+    fn apply_redirectable_cast(
+        &mut self,
+        entity: Entity,
+        ability: crate::game::AbilityState,
+        target: Target,
+        redirected: bool,
+    ) -> Option<crate::game::CooldownAdjust> {
+        if !redirected || self.item_wave_c.reflecting {
+            return self.apply_ability_cast(entity, ability.id, ability.level, target);
+        }
+        // Handlers validate their specific targets before spending a charge.
+        // Keep the redirect's targeting rules active during that validation.
+        self.planar_redirect = Some((entity, ability.id));
+        self.item_wave_c.reflecting = true;
+        let result = self.apply_ability_cast(entity, ability.id, ability.level, target);
+        self.item_wave_c.reflecting = false;
+        self.planar_redirect = None;
+        result
+    }
+
     fn spend_blocked_cast(
         &mut self,
         entity: Entity,
         ability: crate::game::AbilityState,
     ) -> Option<crate::game::CooldownAdjust> {
-        let rank = usize::from(ability.level.saturating_sub(1));
-        match ability.id {
-            AbilityId::SPIRIT_SIPHON => self.spend_blocked_spirit_siphon(entity, rank),
-            AbilityId::ION_SHELL => self.spend_ion_shell_charge(entity, rank),
-            AbilityId::PHANTOM_STRIKE => self.spend_blocked_phantom_strike(entity),
-            AbilityId::RUPTURE => self.spend_blocked_rupture(entity),
-            AbilityId::DISRUPTION => self.spend_blocked_disruption(entity, rank),
-            AbilityId::DEMONIC_PURGE => self.spend_blocked_demonic_purge(entity),
-            AbilityId::SOLAR_BIND => self.spend_solar_bind_charge(entity),
-            AbilityId::CATCHY_LICK => self.spend_lick_charge(entity, rank),
-            _ => Some(crate::game::CooldownAdjust::None),
-        }
+        self.consume_ability_charge(entity, ability.id)
     }
 
     pub(super) fn release_impetus_attack(
@@ -355,7 +389,7 @@ impl World {
         }
         let result = ability_hooks(ability).and_then(|hooks| (hooks.on_cast)(self, entity, target));
         if result.is_some() && ability == AbilityId::SOLAR_BIND {
-            return self.spend_solar_bind_charge(entity);
+            return self.consume_ability_charge(entity, ability);
         }
         result
     }
@@ -490,64 +524,8 @@ impl World {
         ability: crate::game::AbilityState,
         def: &bota_core::AbilityDef,
     ) -> Option<RejectReason> {
-        if self.is_supernova_passenger(entity) && !self.supernova_allows_cast(entity, ability.id) {
-            return Some(RejectReason::Disabled);
-        }
-        if Self::is_ringmaster_souvenir(ability.id) {
-            if self.muted(entity) {
-                return Some(RejectReason::Disabled);
-            }
-            if self.current_souvenir(entity) != Some(ability.id) {
-                return Some(RejectReason::NotCastable);
-            }
-        }
-        if (Self::is_largo_song(ability.id) && !self.is_in_amphibian_rhapsody(entity))
-            || (ability.id == AbilityId::TAME_THE_BEASTS_CRACK
-                && !self.is_channeling_tame_the_beasts(entity))
-        {
-            return Some(RejectReason::NotCastable);
-        }
-        if ability.id == AbilityId::SOLAR_BIND
-            && let Some(reason) = self.solar_bind_refusal(entity)
-        {
+        if let Some(reason) = self.ability_specific_refusal(entity, ability.id) {
             return Some(reason);
-        }
-        if matches!(
-            ability.id,
-            AbilityId::ILLUMINATE_END | AbilityId::MOVE_SPIRIT | AbilityId::RETURN_SPIRIT
-        ) && !self.linked_command_active(entity, ability.id)
-        {
-            return Some(RejectReason::Disabled);
-        }
-        if ability.id == AbilityId::BRISTLEBACK && !self.has_scepter(entity) {
-            return Some(RejectReason::NotCastable);
-        }
-        if ability.id == AbilityId::MUTUALLY_ASSURED_DESTRUCTION && !self.has_shard(entity) {
-            return Some(RejectReason::NotCastable);
-        }
-        if ability.id == AbilityId::ECLIPSE
-            && !self.drafted_kits.enabled
-            && self.carried_level(entity, AbilityId::LUCENT_BEAM) == 0
-        {
-            return Some(RejectReason::NotLearned);
-        }
-        if ability.id == AbilityId::DEMON_ZEAL && self.demon_zeal_locked(entity) {
-            return Some(RejectReason::Disabled);
-        }
-        if ability.id == AbilityId::ARMAGEDDON && !self.armageddon_available(entity) {
-            return Some(RejectReason::NotReady);
-        }
-        if ability.id == AbilityId::BALL_LIGHTNING && self.is_ball_lightning_active(entity) {
-            return Some(RejectReason::Disabled);
-        }
-        if ability.id == AbilityId::DISPERSION && !self.has_shard(entity) {
-            return Some(RejectReason::NotLearned);
-        }
-        if ability.id == AbilityId::WISP_RELOCATE && !self.can_teleport(entity) {
-            return Some(RejectReason::Disabled);
-        }
-        if ability.id == AbilityId::WISP_TETHER_BREAK && !self.is_wisp_tethered(entity) {
-            return Some(RejectReason::NotCastable);
         }
         let scepter_enrage = (ability.id == AbilityId::URSA_ENRAGE && self.has_scepter(entity))
             || (ability.id == AbilityId::BATTLE_TRANCE
@@ -585,6 +563,77 @@ impl World {
         )
     }
 
+    fn ability_specific_refusal(&self, entity: Entity, ability: AbilityId) -> Option<RejectReason> {
+        if self.drafted_kits.enabled
+            && matches!(
+                ability,
+                AbilityId::SUN_RAY_TOGGLE_MOVE | AbilityId::SWITCH_DISCIPLINE
+            )
+        {
+            return Some(RejectReason::Disabled);
+        }
+        if self.is_supernova_passenger(entity) && !self.supernova_allows_cast(entity, ability) {
+            return Some(RejectReason::Disabled);
+        }
+        if Self::is_ringmaster_souvenir(ability) {
+            if self.muted(entity) {
+                return Some(RejectReason::Disabled);
+            }
+            if self.current_souvenir(entity) != Some(ability) {
+                return Some(RejectReason::NotCastable);
+            }
+        }
+        if (Self::is_largo_song(ability) && !self.is_in_amphibian_rhapsody(entity))
+            || (ability == AbilityId::TAME_THE_BEASTS_CRACK
+                && !self.is_channeling_tame_the_beasts(entity))
+        {
+            return Some(RejectReason::NotCastable);
+        }
+        if ability == AbilityId::SOLAR_BIND
+            && let Some(reason) = self.solar_bind_refusal(entity)
+        {
+            return Some(reason);
+        }
+        if matches!(
+            ability,
+            AbilityId::ILLUMINATE_END | AbilityId::MOVE_SPIRIT | AbilityId::RETURN_SPIRIT
+        ) && !self.linked_command_active(entity, ability)
+        {
+            return Some(RejectReason::Disabled);
+        }
+        if ability == AbilityId::BRISTLEBACK && !self.has_scepter(entity) {
+            return Some(RejectReason::NotCastable);
+        }
+        if ability == AbilityId::MUTUALLY_ASSURED_DESTRUCTION && !self.has_shard(entity) {
+            return Some(RejectReason::NotCastable);
+        }
+        if ability == AbilityId::ECLIPSE
+            && !self.drafted_kits.enabled
+            && self.carried_level(entity, AbilityId::LUCENT_BEAM) == 0
+        {
+            return Some(RejectReason::NotLearned);
+        }
+        if ability == AbilityId::DEMON_ZEAL && self.demon_zeal_locked(entity) {
+            return Some(RejectReason::Disabled);
+        }
+        if ability == AbilityId::ARMAGEDDON && !self.armageddon_available(entity) {
+            return Some(RejectReason::NotReady);
+        }
+        if ability == AbilityId::BALL_LIGHTNING && self.is_ball_lightning_active(entity) {
+            return Some(RejectReason::Disabled);
+        }
+        if ability == AbilityId::DISPERSION && !self.has_shard(entity) {
+            return Some(RejectReason::NotLearned);
+        }
+        if ability == AbilityId::WISP_RELOCATE && !self.can_teleport(entity) {
+            return Some(RejectReason::Disabled);
+        }
+        if ability == AbilityId::WISP_TETHER_BREAK && !self.is_wisp_tethered(entity) {
+            return Some(RejectReason::NotCastable);
+        }
+        None
+    }
+
     /// Ticks before the slot can cast, including a possible Scepter recast.
     pub(crate) fn cast_wait(
         &self,
@@ -592,8 +641,7 @@ impl World {
         ability: crate::game::AbilityState,
         def: &bota_core::AbilityDef,
     ) -> u32 {
-        let charged_wait = self.ability_ready_cooldown(entity, ability);
-        if self.remaining_charges(entity, ability.id) == Some(0) {
+        if let Some(charged_wait) = self.charge_lockout(entity, ability) {
             return charged_wait;
         }
         if ability.cooldown == 0 || def.toggle {

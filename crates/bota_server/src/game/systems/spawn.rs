@@ -403,7 +403,13 @@ impl World {
         if def.kind == bota_proto::UnitKind::CreepFlagbearer {
             self.pledge_flag_bonus(entity);
         }
-        self.march.insert(entity, March { next: 0 });
+        self.march.insert(
+            entity,
+            March {
+                next: 0,
+                off_lane_ticks: 0,
+            },
+        );
         self.lane_ai.insert(
             entity,
             LaneAi {
@@ -911,7 +917,13 @@ impl World {
             self.give_orders(entity);
         }
         if bota_core::kind_def(def.kind).lane_creep {
-            self.march.insert(entity, March { next: 0 });
+            self.march.insert(
+                entity,
+                March {
+                    next: 0,
+                    off_lane_ticks: 0,
+                },
+            );
         }
         entity
     }

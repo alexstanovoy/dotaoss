@@ -461,3 +461,79 @@ fn a_rooted_hero_comes_round_to_a_ward_placed_behind_and_places_it() {
         assert!(world.rooted(hero), "{hero_id:?} was rooted all the while");
     }
 }
+
+#[test]
+fn io_casts_items_and_attacks_without_turning_while_walking_turns() {
+    let mut world = World::new();
+    let origin = Vec2::from_ints(6000, 6000);
+    let io = seated_hero(&mut world, origin, HeroId::WISP);
+    let foe = seat_hero(&mut world, 1, Team::Dire, origin - Vec2::from_ints(300, 0));
+    world.transform.get_mut(io).expect("alive").facing = bota_proto::Angle::default();
+    hand_item(&mut world, io, ItemId::OBSERVER_WARD, 1);
+    world.settle();
+
+    // Placing a ward behind Io succeeds immediately without turning.
+    seat_order(
+        &mut world,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Pos(origin - Vec2::from_ints(200, 0)),
+        },
+    );
+    world.step();
+    assert!(
+        world
+            .entities
+            .iter()
+            .any(|e| world.kind.get(e) == Some(&UnitKind::Ward)),
+        "Io places ward behind itself immediately without turning"
+    );
+    assert_eq!(facing_of(&world, io), 0, "Io did not turn to use item");
+
+    // Starting an attack behind Io does not require turning.
+    attack_click(&mut world, foe);
+    world.step();
+    assert_eq!(facing_of(&world, io), 0, "Io did not turn to attack");
+
+    // Walking west still turns Io normally.
+    seat_order(
+        &mut world,
+        Order::Move {
+            target: Target::Pos(origin - Vec2::from_ints(600, 0)),
+        },
+    );
+    world.step();
+    assert_ne!(facing_of(&world, io), 0, "Io still turns when walking");
+}
+
+#[test]
+fn kez_shodo_sai_parry_locks_facing_while_rooted_and_casting() {
+    use super::hero_harness::HeroTestFixture;
+    use bota_proto::{AbilityId, Angle};
+
+    let mut fx = HeroTestFixture::new(HeroId::KEZ, 400);
+    fx.set_level_and_skills(fx.hero, 7, [1, 1, 1, 1]);
+    fx.cast_hero_projected(AbilityId::SWITCH_DISCIPLINE, Target::None);
+    fx.step(2);
+    fx.world.transform.get_mut(fx.hero).expect("kez").facing = Angle::default();
+    let aim_east = fx.pos(fx.hero) + Vec2::from_ints(200, 0);
+    fx.cast_hero_projected(AbilityId::SHODO_SAI, Target::Pos(aim_east));
+    fx.step(2);
+    assert!(fx.world.is_kez_parrying(fx.hero));
+    let locked = facing_of(&fx.world, fx.hero);
+
+    put_on(&mut fx.world, fx.hero, ModifierKind::Rooted, 60);
+    fx.world.transform.get_mut(fx.foe).expect("foe").pos =
+        fx.pos(fx.hero) - Vec2::from_ints(300, 0);
+    fx.world.refresh_sight();
+    fx.cast_hero_projected(
+        AbilityId::TALON_TOSS,
+        Target::Unit(crate::game::wire_id(fx.foe)),
+    );
+    fx.step(4);
+    assert_eq!(
+        facing_of(&fx.world, fx.hero),
+        locked,
+        "Shodo Sai parry must hold facing orientation while rooted and casting"
+    );
+}

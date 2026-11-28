@@ -417,15 +417,26 @@ fn charges_tick_while_dead_and_refresh_restores_them() {
     );
 
     fx.world.refresh_cooldowns(fx.hero, true);
-    let slot = fx
-        .world
-        .death_prophet
-        .charges
-        .iter()
-        .find(|c| c.owner == fx.hero && c.ability == AbilityId::SPIRIT_SIPHON)
-        .expect("charge slot");
-    assert_eq!(slot.charges, slot.max_charges, "refresh restores charges");
-    assert_eq!(slot.recharge_left, 0, "refresh clears recharge timer");
+    assert_eq!(
+        fx.world
+            .remaining_charges(fx.hero, AbilityId::SPIRIT_SIPHON),
+        Some(1),
+        "refresh restores charges"
+    );
+    let slot = fx.world.abilities.get(fx.hero).unwrap().slots[2];
+    assert_eq!(
+        fx.world.project_ability_charges(fx.hero, &slot),
+        (1, 0),
+        "refresh clears recharge timer"
+    );
+    assert!(
+        !fx.world
+            .death_prophet
+            .charges
+            .iter()
+            .any(|c| c.owner == fx.hero && c.ability == AbilityId::SPIRIT_SIPHON),
+        "full-pool charge row is pruned on refresh"
+    );
 }
 
 #[test]

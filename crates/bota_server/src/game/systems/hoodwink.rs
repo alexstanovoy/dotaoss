@@ -32,7 +32,6 @@ const MAX_BOOMERANGS: usize = 16;
 const MAX_SHARPSHOOTERS: usize = 16;
 const MAX_BOLTS: usize = 16;
 const MAX_RECOILS: usize = 16;
-const MAX_HW_CHARGES: usize = 32;
 const ACORN_TREE_DURATION_TICKS: u32 = 20 * rules::TICKS_PER_SECOND;
 
 /// Active Acorn Shot projectile or pending bounce.
@@ -137,14 +136,6 @@ pub struct SharpshooterRecoil {
     pub total_ticks: u16,
 }
 
-/// Per-unit charge tracker for Scurry and L25L Acorn Shot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct HwCharges {
-    pub unit: Entity,
-    pub charges: u8,
-    pub restore_ticks: u16,
-}
-
 /// Match-scoped Hoodwink runtime state. Emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0x8f)]
@@ -157,8 +148,6 @@ pub struct HoodwinkState {
     pub sharpshooters: Vec<SharpshooterCharge>,
     pub bolts: Vec<SharpshooterBolt>,
     pub recoils: Vec<SharpshooterRecoil>,
-    pub scurry_charges: Vec<HwCharges>,
-    pub acorn_charges: Vec<HwCharges>,
 }
 
 impl HoodwinkState {
@@ -172,8 +161,6 @@ impl HoodwinkState {
             sharpshooters,
             bolts,
             recoils,
-            scurry_charges,
-            acorn_charges,
         } = self;
         acorns.is_empty()
             && nets.is_empty()
@@ -183,8 +170,6 @@ impl HoodwinkState {
             && sharpshooters.is_empty()
             && bolts.is_empty()
             && recoils.is_empty()
-            && scurry_charges.is_empty()
-            && acorn_charges.is_empty()
     }
 }
 #[inline]
@@ -284,17 +269,7 @@ impl World {
         };
 
         // L25L `+2 Acorn Shot Charges`.
-        let max_charges = self.lv_int(caster, &HOODWINK_ACORN_SHOT_V.ability_charges, idx);
-        let adjust = if max_charges > 0 {
-            let max_c = max_charges.clamp(1, i32::from(u8::MAX)) as u8;
-            let raw_cd = self.ability_cooldown(caster, Ab::HOODWINK_ACORN_SHOT, (idx + 1) as u8);
-            let restore = raw_cd.clamp(1, u32::from(u16::MAX)) as u16;
-            let slot_cd = self.spend_hw_charge(false, caster, max_c, restore)?;
-            CooldownAdjust::Set(slot_cd)
-        } else {
-            CooldownAdjust::None
-        };
-
+        let adjust = self.consume_ability_charge(caster, Ab::HOODWINK_ACORN_SHOT)?;
         if let Some(on) = target_unit
             && self.foes(caster, on)
             && !self.resolve_unit_spell_target(
@@ -438,27 +413,25 @@ impl World {
         spec.true_strike = true;
         self.perform_instant_attack(spec);
 
-        if !self.is_debuff_immune(victim) {
-            let slow = self.lv_int(caster, &HOODWINK_ACORN_SHOT_V.slow, lvl) as i16;
-            let dur = self.lv_ticks(caster, &HOODWINK_ACORN_SHOT_V.debuff_duration, lvl);
-            let slow_mod = Mk::StatMod {
-                effect: Ef::HOODWINK_ACORN_SHOT_SLOW,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
-                    move_speed_pct: -slow,
-                    ..StatDelta::ZERO
-                },
-                flags: ModFlags::NONE,
-            };
-            self.apply_ability_mod(
-                victim,
-                slow_mod,
-                Some(caster),
-                Ab::HOODWINK_ACORN_SHOT,
-                Some(dur),
-            );
-        }
+        let slow = self.lv_int(caster, &HOODWINK_ACORN_SHOT_V.slow, lvl) as i16;
+        let dur = self.lv_ticks(caster, &HOODWINK_ACORN_SHOT_V.debuff_duration, lvl);
+        let slow_mod = Mk::StatMod {
+            effect: Ef::HOODWINK_ACORN_SHOT_SLOW,
+            dispel: CoreDispel::Basic,
+            stackable: false,
+            delta: StatDelta {
+                move_speed_pct: -slow,
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+        };
+        self.apply_ability_mod(
+            victim,
+            slow_mod,
+            Some(caster),
+            Ab::HOODWINK_ACORN_SHOT,
+            Some(dur),
+        );
     }
 
     /// W — Bushwhack: throws a net to target point; if a tree stands in the radius, pulls enemies
@@ -550,7 +523,7 @@ impl World {
         };
 
         for enemy in self.enemy_area_targets(caster, center, radius, true) {
-            if !self.is_debuff_immune(enemy) {
+            if !self.blocks_instant_effect(enemy, false) {
                 self.trap_bushwhack_enemy(caster, enemy, tree_pos, trap_mod, base_dur);
             } else if stun_override.is_none() {
                 // 7.42 BKB rule: Magical damage still hits BKB'd enemies (mitigated by +60% MR),
@@ -635,15 +608,7 @@ impl World {
             return None;
         }
         let idx = lvl.min(3);
-        let max_c = self
-            .lv_int(caster, &HOODWINK_SCURRY_V.ability_charges, idx)
-            .clamp(1, i32::from(u8::MAX)) as u8;
-        let raw_restore =
-            self.lv_ticks(caster, &HOODWINK_SCURRY_V.ability_charge_restore_time, idx);
-        let restore = self
-            .cooldown_after_rate(caster, raw_restore)
-            .clamp(1, u32::from(u16::MAX)) as u16;
-        let slot_cd = self.spend_hw_charge(true, caster, max_c, restore)?;
+        let adjust = self.consume_ability_charge(caster, Ab::HOODWINK_SCURRY)?;
 
         let ms_pct = self.lv_int(caster, &HOODWINK_SCURRY_V.movement_speed_pct, idx) as i16;
         let dur = self.lv_ticks(caster, &HOODWINK_SCURRY_V.duration, idx);
@@ -663,48 +628,7 @@ impl World {
             Ab::HOODWINK_SCURRY,
             Some(dur.max(1)),
         );
-        Some(CooldownAdjust::Set(slot_cd))
-    }
-
-    fn spend_hw_charge(
-        &mut self,
-        is_scurry: bool,
-        unit: Entity,
-        max_c: u8,
-        restore: u16,
-    ) -> Option<u32> {
-        let table = if is_scurry {
-            &mut self.hoodwink.scurry_charges
-        } else {
-            &mut self.hoodwink.acorn_charges
-        };
-        let pos = table
-            .iter()
-            .position(|c| c.unit == unit)
-            .unwrap_or_else(|| {
-                if table.len() >= MAX_HW_CHARGES {
-                    table.remove(0);
-                }
-                table.push(HwCharges {
-                    unit,
-                    charges: max_c,
-                    restore_ticks: 0,
-                });
-                table.len() - 1
-            });
-        let entry = &mut table[pos];
-        if entry.charges == 0 {
-            return None;
-        }
-        entry.charges -= 1;
-        if entry.restore_ticks == 0 {
-            entry.restore_ticks = restore;
-        }
-        if entry.charges > 0 {
-            Some(0)
-        } else {
-            Some(u32::from(entry.restore_ticks))
-        }
+        Some(adjust)
     }
 
     /// Scepter — Decoy: turns caster invisible with bonus movement speed and spawns a decoy
@@ -970,15 +894,13 @@ impl World {
                 Dk::Magical,
                 spell_amp_bp,
             ));
-            if !self.is_debuff_immune(enemy) {
-                self.apply_ability_mod(
-                    enemy,
-                    mark_mod,
-                    Some(caster),
-                    Ab::HOODWINK_HUNTERS_BOOMERANG,
-                    Some(u32::from(mark_ticks)),
-                );
-            }
+            self.apply_ability_mod(
+                enemy,
+                mark_mod,
+                Some(caster),
+                Ab::HOODWINK_HUNTERS_BOOMERANG,
+                Some(u32::from(mark_ticks)),
+            );
         }
     }
 
@@ -1279,9 +1201,6 @@ impl World {
             Dk::Magical,
             amp,
         ));
-        if self.is_debuff_immune(victim) {
-            return;
-        }
         let debuff = Mk::StatMod {
             effect: Ef::HOODWINK_SHARPSHOOTER_DEBUFF,
             dispel: CoreDispel::Basic,
@@ -1347,72 +1266,6 @@ impl World {
         }
     }
 
-    fn tick_hw_charges(&mut self) {
-        for i in 0..self.hoodwink.scurry_charges.len() {
-            let unit = self.hoodwink.scurry_charges[i].unit;
-            let lvl = self.carried_level(unit, Ab::HOODWINK_SCURRY);
-            let max_c = if lvl > 0 {
-                self.lv_int(
-                    unit,
-                    &HOODWINK_SCURRY_V.ability_charges,
-                    usize::from(lvl - 1),
-                )
-                .clamp(0, i32::from(u8::MAX)) as u8
-            } else {
-                0
-            };
-            if max_c == 0 {
-                continue;
-            }
-            let entry = &mut self.hoodwink.scurry_charges[i];
-            if entry.charges < max_c && entry.restore_ticks > 0 {
-                entry.restore_ticks -= 1;
-                if entry.restore_ticks == 0 {
-                    entry.charges += 1;
-                    if entry.charges < max_c {
-                        let raw = self.lv_ticks(
-                            unit,
-                            &HOODWINK_SCURRY_V.ability_charge_restore_time,
-                            usize::from(lvl - 1),
-                        );
-                        self.hoodwink.scurry_charges[i].restore_ticks =
-                            self.cooldown_after_rate(unit, raw)
-                                .clamp(1, u32::from(u16::MAX)) as u16;
-                    }
-                }
-            }
-        }
-        for i in 0..self.hoodwink.acorn_charges.len() {
-            let unit = self.hoodwink.acorn_charges[i].unit;
-            let lvl = self.carried_level(unit, Ab::HOODWINK_ACORN_SHOT);
-            let max_c = if lvl > 0 {
-                self.lv_int(
-                    unit,
-                    &HOODWINK_ACORN_SHOT_V.ability_charges,
-                    usize::from(lvl - 1),
-                )
-                .clamp(0, i32::from(u8::MAX)) as u8
-            } else {
-                0
-            };
-            if max_c == 0 {
-                continue;
-            }
-            let entry = &mut self.hoodwink.acorn_charges[i];
-            if entry.charges < max_c && entry.restore_ticks > 0 {
-                entry.restore_ticks -= 1;
-                if entry.restore_ticks == 0 {
-                    entry.charges += 1;
-                    if entry.charges < max_c {
-                        let raw_cd = self.ability_cooldown(unit, Ab::HOODWINK_ACORN_SHOT, lvl);
-                        self.hoodwink.acorn_charges[i].restore_ticks =
-                            raw_cd.clamp(1, u32::from(u16::MAX)) as u16;
-                    }
-                }
-            }
-        }
-    }
-
     /// Flying vision points granted by active Sharpshooter bolts and L20R indicator vision.
     pub(crate) fn add_hoodwink_sights(&self, out: &mut Vec<(Team, Vec2, i32, bool)>) {
         for bolt in &self.hoodwink.bolts {
@@ -1468,8 +1321,6 @@ impl World {
             && self.hoodwink.sharpshooters.is_empty()
             && self.hoodwink.bolts.is_empty()
             && self.hoodwink.recoils.is_empty()
-            && self.hoodwink.scurry_charges.is_empty()
-            && self.hoodwink.acorn_charges.is_empty()
         {
             return;
         }
@@ -1485,45 +1336,6 @@ impl World {
         self.tick_sharpshooters();
         self.tick_bolts();
         self.tick_recoils();
-        self.tick_hw_charges();
-    }
-
-    /// Refreshes Scurry and L25L Acorn Shot charges to full (called by `refresh_cooldowns`).
-    pub(crate) fn refresh_hoodwink_charges(&mut self, unit: Entity) {
-        let sc_lvl = self.carried_level(unit, Ab::HOODWINK_SCURRY);
-        let sc_max = if sc_lvl > 0 {
-            self.lv_int(
-                unit,
-                &HOODWINK_SCURRY_V.ability_charges,
-                usize::from(sc_lvl - 1),
-            )
-            .clamp(0, i32::from(u8::MAX)) as u8
-        } else {
-            0
-        };
-        for entry in &mut self.hoodwink.scurry_charges {
-            if entry.unit == unit {
-                entry.charges = sc_max;
-                entry.restore_ticks = 0;
-            }
-        }
-        let ac_lvl = self.carried_level(unit, Ab::HOODWINK_ACORN_SHOT);
-        let ac_max = if ac_lvl > 0 {
-            self.lv_int(
-                unit,
-                &HOODWINK_ACORN_SHOT_V.ability_charges,
-                usize::from(ac_lvl - 1),
-            )
-            .clamp(0, i32::from(u8::MAX)) as u8
-        } else {
-            0
-        };
-        for entry in &mut self.hoodwink.acorn_charges {
-            if entry.unit == unit {
-                entry.charges = ac_max;
-                entry.restore_ticks = 0;
-            }
-        }
     }
 
     /// Cleans Hoodwink per-unit state on death, reincarnation, or hero reset.
@@ -1551,8 +1363,6 @@ impl World {
             self.hoodwink.nets.retain(|n| n.caster != entity);
             self.hoodwink.boomerangs.retain(|b| b.caster != entity);
             self.hoodwink.bolts.retain(|b| b.caster != entity);
-            self.hoodwink.scurry_charges.retain(|c| c.unit != entity);
-            self.hoodwink.acorn_charges.retain(|c| c.unit != entity);
         }
     }
 }

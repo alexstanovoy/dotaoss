@@ -55,12 +55,38 @@ fn disarm_both(f: &mut HeroTestFixture, ticks: u32) {
     f.world.refresh_stats();
 }
 
-#[test]
-fn thunder_strike_strikes_talents_dispel_linkens_lotus_and_bkb() {
+fn thunder_strike_arena() -> HeroTestFixture {
     let mut f = disruptor_arena(400);
     set_disruptor_skills(&mut f, 25, 4, 0, 0, 0);
     disarm_both(&mut f, 600);
+    f
+}
 
+fn assert_thunder_strike_bkb_damage_without_slow() {
+    let mut f = thunder_strike_arena();
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(300)),
+    );
+    f.world.refresh_stats();
+    let bkb_hp = f.hp(f.foe);
+    let bkb_ms = f.world.stats.get(f.foe).unwrap().move_speed;
+    f.cast(0, 0, Target::Unit(wire_id(f.foe)));
+    f.step(10);
+    assert!(
+        f.hp(f.foe) < bkb_hp,
+        "7.42 BKB enemy must still take Thunder Strike Magical damage"
+    );
+    assert_eq!(
+        f.world.stats.get(f.foe).unwrap().move_speed,
+        bkb_ms,
+        "Thunder Strike slow must be suppressed on BKB'd enemy"
+    );
+}
+
+#[test]
+fn thunder_strike_strikes_talents_dispel_linkens_lotus_and_bkb() {
+    let mut f = thunder_strike_arena();
     let hp_before = f.hp(f.foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
     f.step(4);
@@ -78,10 +104,7 @@ fn thunder_strike_strikes_talents_dispel_linkens_lotus_and_bkb() {
         "all 4 strikes must fire over 6s, got {total}"
     );
 
-    // Basic dispel stops remaining strikes.
-    let mut f = disruptor_arena(400);
-    set_disruptor_skills(&mut f, 25, 4, 0, 0, 0);
-    disarm_both(&mut f, 600);
+    let mut f = thunder_strike_arena();
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
     f.step(5);
     assert!(f.has_effect(f.foe, EffectId::THUNDER_STRIKE));
@@ -91,10 +114,7 @@ fn thunder_strike_strikes_talents_dispel_linkens_lotus_and_bkb() {
         "Basic dispel must remove Thunder Strike"
     );
 
-    // Linken's blocks Thunder Strike.
-    let mut f = disruptor_arena(400);
-    set_disruptor_skills(&mut f, 25, 4, 0, 0, 0);
-    disarm_both(&mut f, 600);
+    let mut f = thunder_strike_arena();
     f.world.put_modifier(
         f.foe,
         Modifier::new(ModifierKind::SpellBlock, None, None, Some(300)),
@@ -103,10 +123,7 @@ fn thunder_strike_strikes_talents_dispel_linkens_lotus_and_bkb() {
     f.step(5);
     assert!(!f.has_effect(f.foe, EffectId::THUNDER_STRIKE));
 
-    // Lotus reflects ONCE.
-    let mut f = disruptor_arena(400);
-    set_disruptor_skills(&mut f, 25, 4, 0, 0, 0);
-    disarm_both(&mut f, 600);
+    let mut f = thunder_strike_arena();
     f.world.put_modifier(
         f.foe,
         Modifier::new(ModifierKind::EchoShell, None, None, Some(300)),
@@ -119,26 +136,7 @@ fn thunder_strike_strikes_talents_dispel_linkens_lotus_and_bkb() {
         "Lotus Orb must reflect Thunder Strike onto caster"
     );
 
-    // 7.42 BKB: Magical damage hits BKB'd enemy without slow.
-    let mut f = disruptor_arena(400);
-    set_disruptor_skills(&mut f, 25, 4, 0, 0, 0);
-    disarm_both(&mut f, 600);
-    f.world.put_modifier(
-        f.foe,
-        Modifier::new(ModifierKind::SpellImmunity, None, None, Some(300)),
-    );
-    f.world.refresh_stats();
-    let bkb_hp = f.hp(f.foe);
-    f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(10);
-    assert!(
-        f.hp(f.foe) < bkb_hp,
-        "7.42 BKB enemy must still take Thunder Strike Magical damage"
-    );
-    assert!(
-        !f.has_effect(f.foe, EffectId::THUNDER_STRIKE_SLOW),
-        "Thunder Strike slow must not apply to BKB'd enemy"
-    );
+    assert_thunder_strike_bkb_damage_without_slow();
 }
 
 #[test]

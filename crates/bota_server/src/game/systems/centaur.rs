@@ -418,7 +418,13 @@ impl World {
             return false;
         };
         let ally = uc.target;
-        if ally == caster || !self.is_non_illusion_hero(ally) {
+        if ally == caster
+            || !self.is_non_illusion_hero(ally)
+            || self.in_duel(ally)
+            || self.is_out_of_world(ally)
+            || self.is_swallowed(ally)
+            || self.is_infesting(ally)
+        {
             return false;
         }
         let Some(driver_pos) = self.pos(caster) else {
@@ -438,6 +444,7 @@ impl World {
         // Release any previous passenger of this driver or cart holding this ally.
         self.release_cart_for(caster);
         self.release_cart_for(ally);
+        self.handoff_forced_motion_to_owner(ally);
 
         self.apply_ability_mod(
             ally,

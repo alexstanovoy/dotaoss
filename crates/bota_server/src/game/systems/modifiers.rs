@@ -1,10 +1,11 @@
 //! What is on a unit: putting it on, doing its work each tick, taking it off.
 
-use bota_core::{ModifierKind, Ms, breaks_regen, dismember_bite_tick, item_def, kind_def, rules};
+use bota_core::{ModifierKind, Ms, dismember_bite_tick, item_def, kind_def, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId, Team};
 
 use crate::game::{
-    Landed, Modifier, RemovalReason, Stats, Table, World, cooldown_after, disabled_in,
+    Landed, Modifier, ModifierAllegiance, RemovalReason, Stats, Table, World,
+    checked_item_modifier, cooldown_after, disabled_in,
 };
 
 use super::grenade::grenade_of;
@@ -70,9 +71,6 @@ impl ApplyCtx {
 ///   nothing of damage over time (Dota 7.07 once kept the damage of slowing
 ///   damage-over-time debuffs whole); validate it before adding such effects.
 fn shortened_by_resistance(kind: ModifierKind) -> bool {
-    if !crate::game::modifier_is_harmful(kind) {
-        return false;
-    }
     if matches!(
         kind,
         ModifierKind::Rotting { .. }
@@ -111,19 +109,19 @@ pub fn resisted_with_amp(
     ticks: u32,
     debuff_amp_pct: i32,
 ) -> u32 {
-    resisted_with_terror(stats, kind, ticks, debuff_amp_pct, 0)
+    if crate::game::modifier_is_harmful(kind) && shortened_by_resistance(kind) {
+        resisted_with_terror(stats, ticks, debuff_amp_pct, 0)
+    } else {
+        ticks
+    }
 }
 
 fn resisted_with_terror(
     stats: Option<&Stats>,
-    kind: ModifierKind,
     ticks: u32,
     debuff_amp_pct: i32,
     terror_bp: i32,
 ) -> u32 {
-    if !shortened_by_resistance(kind) {
-        return ticks;
-    }
     let resist = stats
         .map_or(-terror_bp, |stats| stats.status_resist_bp - terror_bp)
         .clamp(-rules::NOMINAL_BP, rules::NOMINAL_BP - 1);
@@ -245,14 +243,9 @@ impl World {
         }
         // Deduct remaining Soul Ring temporary mana on ANY non-teardown removal (natural expiry,
         // enemy dispel, replacement, or consumption) so dispelling Soul Ring never grants free mana.
-        if let ModifierKind::ItemBuff {
-            item,
-            index,
-            amount,
-            ..
-        } = removed.kind
+        if let ModifierKind::ItemBuff { amount, .. } = removed.kind
             && amount > 0
-            && bota_core::ITEMS[item.0 as usize].modifiers[usize::from(index)].temp_mana > 0
+            && checked_item_modifier(removed.kind).is_some_and(|template| template.temp_mana > 0)
             && let Some(pool) = self.mana.get_mut(unit)
         {
             pool.mana = (pool.mana - Fixed::from_int(amount)).max(Fixed::ZERO);
@@ -639,8 +632,7 @@ impl World {
             m.ticks_left != Some(0)
                 && !m.kind.undispellable()
                 && bota_core::effect_def(m.kind.effect_id()).is_some_and(|d| {
-                    crate::game::modifier_is_harmful(m.kind)
-                        == matches!(polarity, crate::game::Dispel::Debuffs)
+                    m.is_hostile() == matches!(polarity, crate::game::Dispel::Debuffs)
                         && match m.kind.dispel() {
                             Some(bota_core::Dispel::No) => false,
                             Some(bota_core::Dispel::Basic) => true,
@@ -649,7 +641,11 @@ impl World {
                             }
                             Some(bota_core::Dispel::Unstated) | None => {
                                 d.dispellable
-                                    || bota_core::item_modifier(m.kind)
+                                    || matches!(
+                                        m.inflictor,
+                                        Some(Inflictor::Item(ItemId::PHASE_BOOTS))
+                                    )
+                                    || checked_item_modifier(m.kind)
                                         .is_some_and(|template| template.basic_dispel)
                                     || (power == crate::game::DispelPower::Strong
                                         && d.strong_dispellable)
@@ -663,6 +659,58 @@ impl World {
         self.modifiers
             .get(entity)
             .is_some_and(crate::game::has_debuff_immunity)
+    }
+
+    /// Whether Debuff Immunity currently blocks an instant non-modifier effect on `target`.
+    #[must_use]
+    pub fn blocks_instant_effect(&self, target: Entity, pierces_immunity: bool) -> bool {
+        !pierces_immunity
+            && (self.is_debuff_immune(target)
+                || self.def.get(target).is_some_and(|def| def.0.spell_immune))
+    }
+
+    /// Effective allegiance of a modifier instance on `target`.
+    #[must_use]
+    pub fn modifier_allegiance(
+        &self,
+        _target: Entity,
+        held: &Modifier,
+    ) -> crate::game::ModifierAllegiance {
+        held.allegiance()
+    }
+
+    /// Whether `held` acts as a hostile debuff on `target`.
+    #[must_use]
+    pub fn modifier_is_hostile(&self, target: Entity, held: &Modifier) -> bool {
+        self.modifier_allegiance(target, held) == crate::game::ModifierAllegiance::Hostile
+    }
+
+    pub(super) fn spell_target_allegiance(
+        &self,
+        source: Entity,
+        target: Entity,
+    ) -> ModifierAllegiance {
+        if self.foes(source, target) {
+            ModifierAllegiance::Hostile
+        } else {
+            ModifierAllegiance::Friendly
+        }
+    }
+
+    /// Applies a modifier with explicit per-instance allegiance metadata.
+    pub fn put_modifier_allegiant(
+        &mut self,
+        target: Entity,
+        modifier: Modifier,
+        allegiance: crate::game::ModifierAllegiance,
+    ) {
+        self.put_modifier(
+            target,
+            Modifier {
+                allegiance: Some(allegiance),
+                ..modifier
+            },
+        );
     }
 
     pub fn controlled(&self, entity: Entity, control: bota_core::Control) -> bool {
@@ -932,8 +980,23 @@ impl World {
 
     pub(crate) fn apply_modifier(&mut self, ctx: ApplyCtx, mut modifier: Modifier) {
         let on = ctx.target;
-        if self.modifiers.get(on).is_none() {
+        if self.modifiers.get(on).is_none()
+            || (matches!(modifier.kind, ModifierKind::ItemBuff { .. })
+                && checked_item_modifier(modifier.kind).is_none())
+        {
             return;
+        }
+        if modifier.allegiance.is_none()
+            && matches!(modifier.kind, ModifierKind::Cyclone { .. })
+            && matches!(modifier.inflictor, Some(Inflictor::Item(_)))
+        {
+            modifier.allegiance = Some(
+                if modifier.source.is_some_and(|source| self.foes(source, on)) {
+                    ModifierAllegiance::Hostile
+                } else {
+                    ModifierAllegiance::Friendly
+                },
+            );
         }
         match ctx.immunity {
             BkbRule::Respect => {
@@ -954,9 +1017,14 @@ impl World {
     }
 
     pub(super) fn adjust_modifier_duration(&self, on: Entity, modifier: &mut Modifier) {
+        if matches!(modifier.kind, ModifierKind::Cyclone { .. })
+            && matches!(modifier.inflictor, Some(Inflictor::Item(_)))
+        {
+            return;
+        }
         if let Some(ticks) = modifier.ticks_left {
             let mut ticks = ticks;
-            if !hostile(modifier.kind)
+            if !modifier.is_hostile()
                 && let Some(src) = modifier.source
                 && self.team.get(src) == self.team.get(on)
             {
@@ -969,6 +1037,10 @@ impl World {
                     }
                 }
             }
+            if !modifier.is_hostile() || !shortened_by_resistance(modifier.kind) {
+                modifier.ticks_left = Some(ticks);
+                return;
+            }
             let mut amp = modifier
                 .source
                 .and_then(|s| self.stats.get(s))
@@ -979,14 +1051,9 @@ impl World {
             let terror = modifier
                 .source
                 .filter(|&source| source != on)
-                .filter(|_| shortened_by_resistance(modifier.kind))
                 .map_or(0, |source| self.terror_resistance_bp(on, source));
-            let mut adjusted =
-                resisted_with_terror(self.stats.get(on), modifier.kind, ticks, amp, terror);
-            if let Some(src) = modifier.source
-                && src != on
-                && hostile(modifier.kind)
-            {
+            let mut adjusted = resisted_with_terror(self.stats.get(on), ticks, amp, terror);
+            if let Some(src) = modifier.source.filter(|&source| source != on) {
                 let prickly_milli = self.prickly_amp_milli(src, on);
                 if prickly_milli > 0 {
                     adjusted = ((u64::from(adjusted) * u64::from(100_000 + prickly_milli as u32)
@@ -1003,16 +1070,20 @@ impl World {
     /// been resolved, and credits effective harmful participation.
     fn store_modifier(&mut self, on: Entity, mut modifier: Modifier) {
         if let Some(steal) =
-            bota_core::item_modifier(modifier.kind).and_then(|template| template.movement_steal)
+            checked_item_modifier(modifier.kind).and_then(|template| template.movement_steal)
         {
             modifier.cached_radius = Some(
                 self.widened_of(modifier.source.unwrap_or(on), steal.radius)
                     .to_int(),
             );
         }
-        if hostile(modifier.kind) && !disabled_in(&self.modifiers, &modifier) {
+        if modifier.is_hostile()
+            && !disabled_in(&self.modifiers, &modifier)
+            && !crate::game::modifier_suppressed_by_immunity(&modifier, self.is_debuff_immune(on))
+        {
             self.note_hurt_by(modifier.source, on);
         }
+        self.record_mark_sight(on, &modifier);
         let mut changes = super::restoration::Changes::of(self.modifiers.get(on));
         changes.note(modifier.kind);
         let displaced = self
@@ -1342,7 +1413,7 @@ impl World {
         if self.is_spell_blocked(victim, false) {
             return;
         }
-        let immune = self.is_debuff_immune(victim);
+        let immune = self.blocks_instant_effect(victim, false);
         if !immune && self.kill_illusion(caster, victim, inflictor) {
             return;
         }
@@ -1457,17 +1528,14 @@ impl World {
             return;
         };
         for held in on_it.0.iter_mut() {
+            let temporary =
+                checked_item_modifier(held.kind).is_some_and(|template| template.temp_mana > 0);
             if spent == 0 {
                 break;
             }
             if held.ticks_left != Some(0)
-                && let ModifierKind::ItemBuff {
-                    item,
-                    index,
-                    ref mut amount,
-                    ..
-                } = held.kind
-                && bota_core::ITEMS[item.0 as usize].modifiers[usize::from(index)].temp_mana > 0
+                && let ModifierKind::ItemBuff { ref mut amount, .. } = held.kind
+                && temporary
                 && *amount > 0
             {
                 let used = spent.min(*amount);
@@ -1508,7 +1576,9 @@ impl World {
         else {
             return;
         };
-        let template = bota_core::ITEMS[item.0 as usize].modifiers[usize::from(index)];
+        let Some(template) = checked_item_modifier(modifier.kind) else {
+            return;
+        };
         let elapsed = self.tick.saturating_sub(since);
         if elapsed == 0 {
             return;
@@ -2217,7 +2287,7 @@ impl World {
     }
 
     /// Puts out every drink a blow is enough to break, and sets back every
-    /// item that answers to one: the blows [`breaks_regen`] names. A drink
+    /// item that answers to positive hostile player or Roshan damage. A drink
     /// that does not break and an item with no break cooldown are left alone.
     pub fn break_on_blows(&mut self, felt: &[Landed]) {
         for blow in felt.iter().filter(|blow| !blow.removal) {
@@ -2229,10 +2299,11 @@ impl World {
                     self.break_attack_passives(source);
                 }
             }
-            if blow.amount > 0
+            if blow.paid_damage() > 0
+                && !blow.reflected
                 && blow.source.is_some_and(|source| {
                     source != blow.target
-                        && (self.owner.get(source).is_some()
+                        && (self.owner.contains(source)
                             || self.kind.get(source) == Some(&bota_proto::UnitKind::Roshan))
                 })
             {
@@ -2243,14 +2314,7 @@ impl World {
                     )
                 });
             }
-            self.on_consecrated_wraps_damage(blow);
-            let breaks = blow.source.is_some_and(|from| {
-                self.kind.get(from).is_some_and(|&kind| {
-                    let side = self.team.get(from).copied().unwrap_or(Team::Neutral);
-                    breaks_regen(kind, side, blow.side)
-                })
-            });
-            if !breaks {
+            if !self.is_positive_hostile_harm(blow) {
                 continue;
             }
             self.remove_modifiers_where(blow.target, RemovalReason::Consumed, |held| {
@@ -2261,31 +2325,19 @@ impl World {
                         | ModifierKind::BottleRegeneration { .. }
                 )
             });
-            let rate = self
-                .stats
-                .get(blow.target)
-                .map_or(rules::NOMINAL_BP, |stats| stats.cooldown_rate_bp);
+            self.on_consecrated_wraps_damage(blow);
             if let Some(bag) = self.inventory.get_mut(blow.target) {
                 for stack in bag.every_stack_mut() {
                     let Some(def) = item_def(stack.id) else {
                         continue;
                     };
                     if def.breaks_on_damage > 0 {
-                        stack.cooldown = stack
-                            .cooldown
-                            .max(cooldown_after(def.breaks_on_damage, rate));
+                        stack.cooldown = stack.cooldown.max(def.breaks_on_damage);
                     }
                 }
             }
         }
     }
-}
-
-/// Whether a modifier is a debuff its bearer's enemies put on it, which credits them an assist
-/// should the bearer fall soon after (Dota's wiki, *Gold*: "dealt damage or applied a debuff"):
-/// the effect it shows is a harmful one.
-fn hostile(kind: ModifierKind) -> bool {
-    crate::game::modifier_is_harmful(kind)
 }
 
 /// Whether removing `kind` changes its wearer's maximum health pool or temporary mana cap
@@ -2318,5 +2370,5 @@ fn modifies_health_or_temp_mana(kind: ModifierKind) -> bool {
     ) || kind
         .stat_buff()
         .is_some_and(|(buff, level)| buff.get(bota_core::Stat::MaxHpPct, level) != 0)
-        || bota_core::item_modifier(kind).is_some_and(|template| template.temp_mana > 0)
+        || checked_item_modifier(kind).is_some_and(|template| template.temp_mana > 0)
 }

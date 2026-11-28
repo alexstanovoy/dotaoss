@@ -334,7 +334,13 @@ fn a_hero_and_a_marcher_go_round_a_wall_of_standing_bodies() {
     assert!(took.is_some(), "the hero works round the wall");
     let mut world = World::new();
     let creep = world.spawn_unit(&MELEE_CREEP, Team::Radiant, Vec2::from_ints(5000, 6000));
-    world.march.insert(creep, March { next: 0 });
+    world.march.insert(
+        creep,
+        March {
+            next: 0,
+            off_lane_ticks: 0,
+        },
+    );
     wall(&mut world, 5400, 6000);
     world.settle();
     let goal = Vec2::from_ints(5900, 6000);
@@ -1123,4 +1129,91 @@ fn a_directional_move_goes_on_past_the_spot_it_named() {
     let now = world.transform.get(hero).expect("standing").pos;
     assert!(now.x.raw > rules::units(6000).raw, "{now:?}");
     assert_eq!(now.y, start.y);
+}
+
+fn assert_small_hull_attack_reach_boundary(
+    world: &mut World,
+    hero_id: HeroId,
+    hero: Entity,
+    axe: Entity,
+) {
+    let hero_pos = world.pos(hero).expect("hero pos");
+    let hero_range = world
+        .stats
+        .get(hero)
+        .expect("hero stats")
+        .attack_range
+        .to_int();
+    let axe_range = world
+        .stats
+        .get(axe)
+        .expect("axe stats")
+        .attack_range
+        .to_int();
+    let hero_threshold = hero_range + rules::RANGED_CREEP_BOUND + rules::HERO_BOUND;
+    let axe_threshold = axe_range + rules::HERO_BOUND + rules::RANGED_CREEP_BOUND;
+
+    world.transform.get_mut(axe).unwrap().pos = hero_pos + Vec2::from_ints(hero_threshold, 0);
+    assert!(
+        world.in_reach(hero, axe),
+        "{hero_id:?} must reach Axe at {hero_threshold}"
+    );
+    world.transform.get_mut(axe).unwrap().pos = hero_pos + Vec2::from_ints(hero_threshold + 1, 0);
+    assert!(
+        !world.in_reach(hero, axe),
+        "{hero_id:?} must miss Axe at {}",
+        hero_threshold + 1
+    );
+
+    world.transform.get_mut(axe).unwrap().pos = hero_pos + Vec2::from_ints(axe_threshold, 0);
+    assert!(
+        world.in_reach(axe, hero),
+        "Axe must reach {hero_id:?} at {axe_threshold}"
+    );
+    world.transform.get_mut(axe).unwrap().pos = hero_pos + Vec2::from_ints(axe_threshold + 1, 0);
+    assert!(
+        !world.in_reach(axe, hero),
+        "Axe must miss {hero_id:?} at {}",
+        axe_threshold + 1
+    );
+}
+
+#[test]
+fn small_hull_heroes_use_small_collision_and_attack_bound_radii() {
+    let mut world = World::new();
+    let small_heroes = [
+        HeroId::HOODWINK,
+        HeroId::LYCAN,
+        HeroId::MEEPO,
+        HeroId::MONKEY_KING,
+        HeroId::NAGA_SIREN,
+        HeroId::PHANTOM_LANCER,
+    ];
+    let mut spawned = Vec::new();
+    for (idx, &hero_id) in small_heroes.iter().enumerate() {
+        let hero = world.spawn_hero(
+            Team::Radiant,
+            Vec2::from_ints(2000 + idx as i32 * 200, 2000),
+            SlotId(idx as u8),
+            hero_id,
+        );
+        let hull = world.hull.get(hero).expect("hero hull");
+        assert_eq!(hull.collision, rules::units(rules::RANGED_CREEP_COLLISION));
+        assert_eq!(hull.bound, rules::units(rules::RANGED_CREEP_BOUND));
+        spawned.push((hero_id, hero));
+    }
+    let axe = world.spawn_hero(
+        Team::Dire,
+        Vec2::from_ints(4000, 2000),
+        SlotId(9),
+        HeroId::AXE,
+    );
+    let axe_hull = world.hull.get(axe).expect("axe hull");
+    assert_eq!(axe_hull.collision, rules::units(rules::HERO_COLLISION));
+    assert_eq!(axe_hull.bound, rules::units(rules::HERO_BOUND));
+    world.settle();
+
+    for (hero_id, hero) in spawned {
+        assert_small_hull_attack_reach_boundary(&mut world, hero_id, hero, axe);
+    }
 }

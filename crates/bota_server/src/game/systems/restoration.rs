@@ -33,7 +33,7 @@ impl Changes {
         Self {
             receiver: on_it.is_some_and(|on_it| {
                 on_it.active().any(|held| {
-                    bota_core::item_modifier(held.kind)
+                    crate::game::checked_item_modifier(held.kind)
                         .is_some_and(|template| template.restoration.is_some())
                 })
             }),
@@ -45,8 +45,13 @@ impl Changes {
         let ModifierKind::ItemBuff { item, index, .. } = kind else {
             return;
         };
-        let def = bota_core::item_def(item).expect("an item modifier has a catalogue row");
-        self.receiver |= def.modifiers[usize::from(index)].restoration.is_some();
+        let Some(def) = bota_core::item_def(item) else {
+            return;
+        };
+        self.receiver |= def
+            .modifiers
+            .get(usize::from(index))
+            .is_some_and(|modifier| modifier.restoration.is_some());
         self.source |= def.modifiers.iter().any(|template| {
             template
                 .restoration
@@ -60,7 +65,7 @@ pub(crate) fn effect(held: &Modifier, modifiers: &Table<Modifiers>) -> Option<Ef
     let ModifierKind::ItemBuff { item, .. } = held.kind else {
         return None;
     };
-    let restoration = bota_core::item_modifier(held.kind)?.restoration?;
+    let restoration = crate::game::checked_item_modifier(held.kind)?.restoration?;
     let source = held.source?;
     let active = modifiers.get(source).is_some_and(|on_it| {
         on_it.active().any(|active| {
@@ -164,7 +169,7 @@ pub(crate) fn heal_no_tether(
         target,
         gain(requested, stat),
         None,
-        false,
+        RestoreRoute::WithoutTether,
         stats,
         health,
         modifiers,
@@ -180,14 +185,56 @@ pub(crate) fn heal_scaled(
     health: &mut Table<Health>,
     modifiers: &mut Table<Modifiers>,
 ) -> Fixed {
-    heal_scaled_inner(target, gain, origin, true, stats, health, modifiers)
+    heal_scaled_inner(
+        target,
+        gain,
+        origin,
+        RestoreRoute::Ordinary,
+        stats,
+        health,
+        modifiers,
+    )
+}
+
+pub(super) fn settle_promise_healing(
+    target: Entity,
+    healing: Fixed,
+    stats: &Table<Stats>,
+    health: &mut Table<Health>,
+    modifiers: &mut Table<Modifiers>,
+) -> Fixed {
+    if stats
+        .get(target)
+        .is_none_or(|stat| stat.restoration_bp == 0)
+    {
+        return Fixed::ZERO;
+    }
+    heal_scaled_inner(
+        target,
+        Gain {
+            amount: healing,
+            redirected: Fixed::ZERO,
+        },
+        None,
+        RestoreRoute::PromiseSettlement,
+        stats,
+        health,
+        modifiers,
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RestoreRoute {
+    Ordinary,
+    WithoutTether,
+    PromiseSettlement,
 }
 
 fn heal_scaled_inner(
     target: Entity,
     gain: Gain,
     origin: Option<ItemId>,
-    allow_tether_transfer: bool,
+    route: RestoreRoute,
     stats: &Table<Stats>,
     health: &mut Table<Health>,
     modifiers: &mut Table<Modifiers>,
@@ -202,7 +249,7 @@ fn heal_scaled_inner(
     if gain.amount > Fixed::ZERO
         && let Some(on_it) = modifiers.get_mut_untracked(target)
     {
-        if allow_tether_transfer
+        if route == RestoreRoute::Ordinary
             && let Some(pending) = on_it
                 .0
                 .iter_mut()
@@ -214,7 +261,9 @@ fn heal_scaled_inner(
         {
             pending.raw = pending.raw.saturating_add(gain.amount.raw);
         }
-        if let Some(ledger) = on_it.promise_ledger() {
+        if route != RestoreRoute::PromiseSettlement
+            && let Some(ledger) = on_it.promise_ledger()
+        {
             ledger.healing = ledger.healing.saturating_add(i64::from(gain.amount.raw));
             return Fixed::ZERO;
         }
@@ -333,7 +382,7 @@ impl World {
                     && self.modifiers.get(target).is_some_and(|on_it| {
                         on_it.active().any(|held| {
                             held.source == Some(changed)
-                                && bota_core::item_modifier(held.kind)
+                                && crate::game::checked_item_modifier(held.kind)
                                     .is_some_and(|template| template.restoration.is_some())
                         })
                     })

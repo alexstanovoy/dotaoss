@@ -46,6 +46,52 @@ fn phantom_assassin_base_stats_immaterial_evasion_break_and_talent() {
     assert_eq!(stats_of(&fx.world, fx.hero).evasion, Odds::NEVER);
 }
 
+fn assert_dagger_bkb_and_triple_strike(fx: &mut HeroTestFixture, dmg1: i32) {
+    super::support::put_from(
+        &mut fx.world,
+        fx.foe,
+        ModifierKind::SpellImmunity,
+        fx.foe,
+        100,
+    );
+    fx.world.refresh_stats();
+    let hp1 = fx.hp(fx.foe);
+    let ms_bkb = stats_of(&fx.world, fx.foe).move_speed;
+    fx.cast(0, DAGGER, Target::Unit(wire_id(fx.foe)));
+    fx.step(12);
+    let cd = fx.world.abilities.get(fx.hero).unwrap().slots[usize::from(DAGGER)].cooldown;
+    assert!(cd <= 105, "Stifling Dagger CD reduced to <= 105t, got {cd}");
+    fx.step(10);
+    assert_eq!(stats_of(&fx.world, fx.foe).move_speed, ms_bkb);
+    let dmg2 = (hp1 - fx.hp(fx.foe)).to_int();
+    assert!(
+        dmg2 > dmg1,
+        "L15 +20% dagger damage talent increased hit ({dmg2} > {dmg1})"
+    );
+
+    assert!(fx.world.learn_talent(fx.hero, TalentSlot(6)));
+    let extra1 = fx.spawn_seated(2, Team::Dire, HeroId::PUDGE, (350, 100));
+    let extra2 = fx.spawn_seated(3, Team::Dire, HeroId::SVEN, (350, -100));
+    super::support::put_on(&mut fx.world, extra1, ModifierKind::Rooted, 300);
+    super::support::put_on(&mut fx.world, extra2, ModifierKind::Rooted, 300);
+    give_item(&mut fx.world, fx.foe, SlotId(1), ItemId::LINKENS_SPHERE);
+    fx.step(150);
+    let foe_hp = fx.hp(fx.foe);
+    let e1_hp = fx.hp(extra1);
+    let e2_hp = fx.hp(extra2);
+    fx.cast(0, DAGGER, Target::Unit(wire_id(fx.foe)));
+    fx.step(25);
+    assert!(fx.hp(fx.foe) >= foe_hp, "Linken's blocked primary dagger");
+    assert!(
+        fx.hp(extra1) < e1_hp,
+        "Triple Strike secondary dagger 1 landed"
+    );
+    assert!(
+        fx.hp(extra2) < e2_hp,
+        "Triple Strike secondary dagger 2 landed"
+    );
+}
+
 #[test]
 fn phantom_assassin_stifling_dagger_slow_instant_attack_evasion_bkb_linkens_and_talents() {
     let mut fx = pa_fixture(300);
@@ -72,7 +118,7 @@ fn phantom_assassin_stifling_dagger_slow_instant_attack_evasion_bkb_linkens_and_
     assert!(fx.world.learn_talent(fx.hero, TalentSlot(2)));
     fx.step(180);
 
-    // P1 #6: Stifling Dagger does NOT force True Strike and misses against 100% evasion.
+    // Stifling Dagger does NOT force True Strike and misses against 100% evasion.
     fx.world.put_modifier(
         fx.foe,
         Modifier::new(
@@ -101,51 +147,7 @@ fn phantom_assassin_stifling_dagger_slow_instant_attack_evasion_bkb_linkens_and_
     );
     fx.step(120);
 
-    // Under BKB (Debuff Immunity), physical attack damage still lands while slow is blocked.
-    super::support::put_from(
-        &mut fx.world,
-        fx.foe,
-        ModifierKind::SpellImmunity,
-        fx.foe,
-        100,
-    );
-    fx.world.refresh_stats();
-    let hp1 = fx.hp(fx.foe);
-    fx.cast(0, DAGGER, Target::Unit(wire_id(fx.foe)));
-    fx.step(12);
-    let cd = fx.world.abilities.get(fx.hero).unwrap().slots[usize::from(DAGGER)].cooldown;
-    assert!(cd <= 105, "Stifling Dagger CD reduced to <= 105t, got {cd}");
-    fx.step(10);
-    assert!(!fx.has_effect(fx.foe, EffectId::STIFLING_DAGGER_SLOW));
-    let dmg2 = (hp1 - fx.hp(fx.foe)).to_int();
-    assert!(
-        dmg2 > dmg1,
-        "L15 +20% dagger damage talent increased hit ({dmg2} > {dmg1})"
-    );
-
-    // L25 Triple Strike Stifling Dagger talent (slot 6) hits 2 extra enemies, while Linken's on
-    // primary target blocks the primary dagger.
-    assert!(fx.world.learn_talent(fx.hero, TalentSlot(6)));
-    let extra1 = fx.spawn_seated(2, Team::Dire, HeroId::PUDGE, (350, 100));
-    let extra2 = fx.spawn_seated(3, Team::Dire, HeroId::SVEN, (350, -100));
-    super::support::put_on(&mut fx.world, extra1, ModifierKind::Rooted, 300);
-    super::support::put_on(&mut fx.world, extra2, ModifierKind::Rooted, 300);
-    give_item(&mut fx.world, fx.foe, SlotId(1), ItemId::LINKENS_SPHERE);
-    fx.step(150);
-    let foe_hp = fx.hp(fx.foe);
-    let e1_hp = fx.hp(extra1);
-    let e2_hp = fx.hp(extra2);
-    fx.cast(0, DAGGER, Target::Unit(wire_id(fx.foe)));
-    fx.step(25);
-    assert!(fx.hp(fx.foe) >= foe_hp, "Linken's blocked primary dagger");
-    assert!(
-        fx.hp(extra1) < e1_hp,
-        "Triple Strike secondary dagger 1 landed"
-    );
-    assert!(
-        fx.hp(extra2) < e2_hp,
-        "Triple Strike secondary dagger 2 landed"
-    );
+    assert_dagger_bkb_and_triple_strike(&mut fx, dmg1);
 }
 
 #[test]
@@ -202,7 +204,10 @@ fn phantom_assassin_phantom_strike_charges_ally_no_buff_reflect_no_leak_dead_tic
         "Phantom Strike on an allied unit must not grant the attack speed buff"
     );
     // Both charges spent -> slot is now on charge restore cooldown.
-    assert!(fx.world.abilities.get(fx.hero).unwrap().slots[usize::from(STRIKE)].cooldown > 0);
+    let strike_slot = fx.world.abilities.get(fx.hero).unwrap().slots[usize::from(STRIKE)];
+    let strike_def = bota_core::ability_def(strike_slot.id).expect("Phantom Strike def");
+    assert!(fx.world.cast_wait(fx.hero, strike_slot, strike_def) > 0);
+    assert_eq!(fx.world.project_ability_charges(fx.hero, &strike_slot).0, 0);
 
     // P1 #8: Kill PA while charges == 0 and verify Phantom Strike charges continue recharging while dead.
     let recharge_before_death = fx

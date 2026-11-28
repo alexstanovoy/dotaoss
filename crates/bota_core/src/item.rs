@@ -728,6 +728,7 @@ pub struct DeathCharge {
     pub radius: i32,
     pub initial_charges: u8,
     pub additional_charges: u8,
+    pub self_death: bool,
 }
 
 /// Passive recharging barrier charges on player/Roshan damage (Consecrated Wraps).
@@ -1476,6 +1477,42 @@ impl ItemDef {
         }
     }
 
+    /// Sources of Corruption share the strongest armor reduction on the target.
+    pub fn armor_corruption_group(&self) -> Option<ItemId> {
+        (matches!(self.id, ItemId::BLIGHT_STONE | ItemId::DESOLATOR)
+            || matches!(self.key, "item_orb_of_corrosion" | "item_stygian_desolator"))
+        .then_some(ItemId::BLIGHT_STONE)
+    }
+
+    /// Identifies shared attack-proc waits independently of an item's active cooldown.
+    pub fn attack_proc_wait_group(&self, strike: crate::Strike) -> Option<ItemId> {
+        match strike {
+            crate::Strike::Chain { .. } => Some(ItemId::MAELSTROM),
+            crate::Strike::Bash { .. }
+                if self.id == ItemId::SKULL_BASHER || self.key == "item_abyssal_blade" =>
+            {
+                Some(ItemId::SKULL_BASHER)
+            }
+            _ => None,
+        }
+    }
+
+    /// Scales a scripted value once, only when its native value has the Curio flag.
+    pub fn curio_value(&self, key: &str, raw: i32, percent: i32) -> i32 {
+        if percent == 100 {
+            return raw;
+        }
+        let mark = self.values.iter().find_map(|(name, value)| {
+            (name.strip_prefix(crate::ITEM_CURIO_PREFIX) == Some(key))
+                .then(|| value.first())
+                .flatten()
+        });
+        mark.map_or(raw, |direction| {
+            let multiplier = 100 + (percent - 100) * direction.int();
+            raw.saturating_mul(multiplier) / 100
+        })
+    }
+
     /// First-level integer value of `key`, or `0` when absent.
     pub fn value_int(&self, key: &str) -> i32 {
         self.value(key)
@@ -1706,6 +1743,15 @@ pub const fn amp_both(first_bp: i32, second_bp: i32) -> i32 {
 /// Of the boots carried only the fastest counts, and of the laces only the
 /// fastest, the two added up.
 pub fn carried_bonus(items: impl Iterator<Item = CarriedItem>, ranged: bool) -> Carried {
+    carried_bonus_with(items, ranged, |_, carried| carried)
+}
+
+/// Allows a carrier to apply its artifact potency before comparing stacking winners.
+pub fn carried_bonus_with(
+    items: impl Iterator<Item = CarriedItem>,
+    ranged: bool,
+    adjust: impl Fn(&ItemDef, Carried) -> Carried,
+) -> Carried {
     let mut total = Carried::default();
     let mut lineages = [Lineages::NONE; STACKING_STATS.len()];
     for stack in items {
@@ -1716,18 +1762,7 @@ pub fn carried_bonus(items: impl Iterator<Item = CarriedItem>, ranged: bool) -> 
             Some(passive) if !stack.passive => &passive.broken,
             _ => def.carried_at(ranged, stack.level),
         };
-        total.attributes += carried.attributes;
-        total.move_speed = total.move_speed.max(carried.move_speed);
-        total.lace_speed = total.lace_speed.max(carried.lace_speed);
-        total.flat_move_speed += carried.flat_move_speed;
-        total.night_vision += carried.night_vision;
-        total.base_damage_pct += carried.base_damage_pct;
-        total.hp_pct += carried.hp_pct;
-        total.damage += carried.damage;
-        total.attack_speed += carried.attack_speed;
-        total.armor += carried.armor;
-        total.hp += carried.hp;
-        total.mana += carried.mana;
+        let carried = &adjust(def, *carried);
         // A client passes the charges a view shows; a stream it cannot trust
         // must not panic it, and the server never exceeds the limit.
         let regen_charges = if def.stack_limit > 0 {
@@ -1735,39 +1770,7 @@ pub fn carried_bonus(items: impl Iterator<Item = CarriedItem>, ranged: bool) -> 
         } else {
             1
         };
-        total.hp_regen += carried.hp_regen * Fixed::from_int(regen_charges);
-        total.mana_regen += carried.mana_regen;
-        total.base_attack_speed_pct += carried.base_attack_speed_pct;
-        total.evasion = total.evasion.or(carried.evasion);
-        total.melee_range += carried.melee_range;
-        total.mana_pct += carried.mana_pct;
-        total.magic_resist_bp = resist_both(total.magic_resist_bp, carried.magic_resist_bp);
-        total.max_hp_regen_bp += carried.max_hp_regen_bp;
-        total.lifesteal_pct += carried.lifesteal_pct;
-        total.spell_lifesteal_pct += carried.spell_lifesteal_pct;
-        total.attack_heal += carried.attack_heal;
-        total.roll_count = total.roll_count.max(carried.roll_count);
-        total.max_damage += carried.max_damage;
-        total.kill_stack_cap = total.kill_stack_cap.max(carried.kill_stack_cap);
-        total.bonus_gpm += carried.bonus_gpm;
-        total.primary_stat += carried.primary_stat;
-        total.primary_stat_universal += carried.primary_stat_universal;
-        total.bonus_potency_pct += carried.bonus_potency_pct;
-        total.debuff_amp_pct += carried.debuff_amp_pct;
-        total.attack_magic_damage += carried.attack_magic_damage;
-        total.incoming_damage_pct += carried.incoming_damage_pct;
-        total.bat_reduce_pct += carried.bat_reduce_pct;
-        total.intelligence_pct += carried.intelligence_pct;
-        total.vision_reduce_pct += carried.vision_reduce_pct;
-        total.knockback_resist_bp =
-            resist_both(total.knockback_resist_bp, carried.knockback_resist_bp);
-        total.outgoing_damage_pct += carried.outgoing_damage_pct;
-        total.aoe_pct += carried.aoe_pct;
-        total.unobstructed |= carried.unobstructed;
-        if let Some(block) = carried.damage_block {
-            push_damage_block(&mut total.damage_blocks, block);
-            total.damage_block = total.damage_blocks[0];
-        }
+        sum_carried(&mut total, carried, regen_charges);
         for (stat, best) in STACKING_STATS.iter().zip(&mut lineages) {
             best.add(stat.source(stack.id, ranged), (stat.get)(carried));
         }
@@ -1781,6 +1784,51 @@ pub fn carried_bonus(items: impl Iterator<Item = CarriedItem>, ranged: bool) -> 
         (stat.set)(&mut total, value);
     }
     total
+}
+
+fn sum_carried(total: &mut Carried, carried: &Carried, regen_charges: i32) {
+    total.attributes += carried.attributes;
+    total.move_speed = total.move_speed.max(carried.move_speed);
+    total.lace_speed = total.lace_speed.max(carried.lace_speed);
+    total.flat_move_speed += carried.flat_move_speed;
+    total.night_vision += carried.night_vision;
+    total.base_damage_pct += carried.base_damage_pct;
+    total.hp_pct += carried.hp_pct;
+    total.damage += carried.damage;
+    total.attack_speed += carried.attack_speed;
+    total.armor += carried.armor;
+    total.hp += carried.hp;
+    total.mana += carried.mana;
+    total.hp_regen += carried.hp_regen * Fixed::from_int(regen_charges);
+    total.mana_regen += carried.mana_regen;
+    total.base_attack_speed_pct += carried.base_attack_speed_pct;
+    total.evasion = total.evasion.or(carried.evasion);
+    total.mana_pct += carried.mana_pct;
+    total.magic_resist_bp = resist_both(total.magic_resist_bp, carried.magic_resist_bp);
+    total.max_hp_regen_bp += carried.max_hp_regen_bp;
+    total.lifesteal_pct += carried.lifesteal_pct;
+    total.attack_heal += carried.attack_heal;
+    total.roll_count = total.roll_count.max(carried.roll_count);
+    total.max_damage += carried.max_damage;
+    total.kill_stack_cap = total.kill_stack_cap.max(carried.kill_stack_cap);
+    total.bonus_gpm += carried.bonus_gpm;
+    total.primary_stat += carried.primary_stat;
+    total.primary_stat_universal += carried.primary_stat_universal;
+    total.bonus_potency_pct += carried.bonus_potency_pct;
+    total.debuff_amp_pct += carried.debuff_amp_pct;
+    total.attack_magic_damage += carried.attack_magic_damage;
+    total.incoming_damage_pct += carried.incoming_damage_pct;
+    total.bat_reduce_pct += carried.bat_reduce_pct;
+    total.intelligence_pct += carried.intelligence_pct;
+    total.vision_reduce_pct += carried.vision_reduce_pct;
+    total.knockback_resist_bp = resist_both(total.knockback_resist_bp, carried.knockback_resist_bp);
+    total.outgoing_damage_pct += carried.outgoing_damage_pct;
+    total.aoe_pct += carried.aoe_pct;
+    total.unobstructed |= carried.unobstructed;
+    if let Some(block) = carried.damage_block {
+        push_damage_block(&mut total.damage_blocks, block);
+        total.damage_block = total.damage_blocks[0];
+    }
 }
 
 /// A carried stat whose sources do not all stack: of the items of one source, the best counts, and
@@ -1842,7 +1890,7 @@ const fn add(first: i32, second: i32) -> i32 {
 }
 
 /// Every carried stat whose sources do not all stack, and how its sources combine.
-pub(crate) const STACKING_STATS: [StackingStat; 15] = [
+pub(crate) const STACKING_STATS: [StackingStat; 17] = [
     StackingStat {
         get: |carried| carried.move_speed_pct,
         set: |carried, value| carried.move_speed_pct = value,
@@ -1941,14 +1989,27 @@ pub(crate) const STACKING_STATS: [StackingStat; 15] = [
         groups: &[],
         by: By::Lineage,
     },
-    // Quelling Blade: "Effects of multiple quelling blades do not stack". Each kind of quell counts
-    // once, and kinds add up.
+    // Quelling Blade and its upgrades share one Quell bonus.
     StackingStat {
         get: |carried| carried.damage_to_creeps,
         set: |carried, value| carried.damage_to_creeps = value,
         stack: add,
         groups: &[],
+        by: By::Lineage,
+    },
+    StackingStat {
+        get: |carried| carried.spell_lifesteal_pct,
+        set: |carried, value| carried.spell_lifesteal_pct = value,
+        stack: add,
+        groups: &[],
         by: By::Item,
+    },
+    StackingStat {
+        get: |carried| carried.melee_range,
+        set: |carried, value| carried.melee_range = value,
+        stack: add,
+        groups: &[],
+        by: By::Lineage,
     },
     // Witch Blade and Parasma share one attack projectile speed bonus.
     StackingStat {

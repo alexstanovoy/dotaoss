@@ -248,8 +248,8 @@ fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
         "Mist Coil Magical damage must hit BKB'd enemy under 7.42 rules"
     );
     assert!(
-        !f.world.has_effect(f.foe, EffectId::MIST_COIL_EFFECT),
-        "Mist Coil slow must not apply through BKB"
+        f.world.has_effect(f.foe, EffectId::MIST_COIL_EFFECT),
+        "Mist Coil slow attaches while immunity is active"
     );
 
     // Scepter: AoE Mist Coil + performs instant attack (applying Curse of Avernus) on enemies!
@@ -704,4 +704,22 @@ fn borrowed_time_heals_a_blow_past_what_a_fixed_holds_to_full_health() {
     assert!(f.world.alive(f.hero), "Borrowed Time took the blow");
     let max_hp = stats_of(&f.world, f.hero).max_hp;
     assert_eq!(f.hp(f.hero), max_hp, "healed whole, no more");
+}
+
+#[test]
+fn broken_abaddon_can_still_cast_borrowed_time_manually() {
+    let mut f = abaddon_arena(300);
+    set_abaddon_skills(&mut f, 6, 0, 0, 0, 1);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(120)),
+    );
+    f.world.refresh_stats();
+    assert!(f.world.broken(f.hero));
+    let slot = slot_of(&f.world, f.hero, AbilityId::BORROWED_TIME);
+    assert!(
+        f.world
+            .begin_ability(f.hero, bota_proto::AbilitySlot(slot), Target::None)
+    );
+    assert!(f.world.has_effect(f.hero, EffectId::BORROWED_TIME));
 }

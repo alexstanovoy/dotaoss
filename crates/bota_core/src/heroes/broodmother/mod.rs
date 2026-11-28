@@ -91,6 +91,7 @@ pub const INSATIABLE_HUNGER: AbilityDef = ability_from_data(
 
 pub const WEB_UNIT: UnitDef = UnitDef {
     kind: UnitKind::Ward,
+    blocks_camp: false,
     max_hp: 1,
     invulnerable: true,
     ..crate::unit::BARE_UNIT

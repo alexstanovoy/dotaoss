@@ -330,9 +330,7 @@ impl World {
         if !self.valid_death_pact_target(caster, cast.target, level) {
             return None;
         }
-        let charges = self.lv_int(caster, &data.ability_charges, level) as u8;
-        let restore = self.lv_ticks(caster, &data.ability_charge_restore_time, level);
-        let adjust = self.spend_ability_charge(caster, Ab::DEATH_PACT, charges, restore)?;
+        let adjust = self.consume_ability_charge(caster, Ab::DEATH_PACT)?;
         self.kill_by_hp_removal(caster, cast.target);
         let gain = self.lv_int(caster, &data.health_gain, level);
         let duration = self.lv_ticks(caster, &data.duration, level);
@@ -555,7 +553,11 @@ impl World {
         let count = self.lv_int(c, &d.count, 0).clamp(1, 12) as u8;
         let range = self.lv_int(c, &d.range, 0).max(100);
         let interval = self.lv_ticks(c, &d.spawn_interval, 0).max(1) as u16;
-        let ww_lvl = usize::from(self.carried_level(c, Ab::SKELETON_WALK).max(1) - 1).min(2);
+        let rank = self.carried_level(c, Ab::SKELETON_WALK).checked_sub(1);
+        if self.drafted_kits.enabled && rank.is_none() {
+            return false;
+        }
+        let ww_lvl = rank.map_or(0, usize::from).min(2);
         let dur = self.lv_ticks(c, &CLINKZ_WIND_WALK_V.skeleton_duration, ww_lvl);
         let hits = self
             .lv_int(c, &CLINKZ_WIND_WALK_V.skeleton_health, ww_lvl)
@@ -631,7 +633,10 @@ impl World {
         }
         self.ensure_stats(c);
         let Some(origin) = self.pos(c) else { return };
-        let ww_lvl = usize::from(self.carried_level(c, Ab::SKELETON_WALK).max(1) - 1).min(2);
+        let Some(rank) = self.carried_level(c, Ab::SKELETON_WALK).checked_sub(1) else {
+            return;
+        };
+        let ww_lvl = usize::from(rank).min(2);
         let d = &CLINKZ_WIND_WALK_V;
         let count = self.lv_int(c, &d.skeleton_count, ww_lvl).clamp(1, 10) as usize;
         let offset = self.lv_int(c, &d.skeleton_offset, ww_lvl).max(100);

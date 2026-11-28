@@ -23,7 +23,6 @@ pub(super) struct DirtyStats {
     last_batch: SlotBits,
     #[cfg(test)]
     last_population: usize,
-    out_of_lane: Vec<Entity>,
     night: Option<bool>,
     wtf: bool,
     destroyed_towers: u16,
@@ -135,7 +134,6 @@ impl World {
             || self.dirty_stats.night
                 != Some(*night.get_or_insert_with(|| self.time_of_day().night))
             || self.dirty_stats.wtf != self.wtf
-            || self.modifiers.contains(entity) && self.is_lane_creep_out_of_lane(entity)
             || self.pool_inputs_changed(entity)
             || self.stats.get(entity).is_none()
             || self.linked_stat_inputs_changed(entity, &self.dirty_stats)
@@ -149,13 +147,12 @@ impl World {
     }
 
     pub(super) fn settle_entity_stats(&mut self, entity: Entity) {
-        let outside = self.is_lane_creep_out_of_lane(entity).then_some(entity);
         let was_immune = self
             .stats
             .get(entity)
             .is_some_and(|stats| stats.spell_immune);
         self.clear_stat_inputs(entity);
-        self.derive_stat_batch(Some(&[entity]), outside.as_slice(), false);
+        self.derive_stat_batch(Some(&[entity]), false);
         if was_immune
             != self
                 .stats
@@ -182,9 +179,8 @@ impl World {
         partners.sort_unstable();
         partners.dedup();
         for partner in partners {
-            let outside = self.is_lane_creep_out_of_lane(partner).then_some(partner);
             self.clear_stat_inputs(partner);
-            self.derive_stat_batch(Some(&[partner]), outside.as_slice(), false);
+            self.derive_stat_batch(Some(&[partner]), false);
         }
     }
 
@@ -203,7 +199,7 @@ impl World {
                 .filter_map(|slot| self.entities.at_slot(slot))
                 .filter(|&entity| self.def.contains(entity)),
         );
-        self.derive_stat_batch(Some(&dirty.batch), &dirty.out_of_lane, verify_dirty_stats());
+        self.derive_stat_batch(Some(&dirty.batch), verify_dirty_stats());
         #[cfg(test)]
         {
             dirty.last_batch.clear();
@@ -219,7 +215,6 @@ impl World {
         dirty.batch.clear();
         dirty.pending.clear();
         dirty.changed_sources.clear();
-        dirty.out_of_lane.clear();
         dirty.controllers.clear();
         dirty
             .controllers
@@ -343,10 +338,9 @@ impl World {
 
     fn collect_dynamic_stat_carriers(&self, dirty: &mut DirtyStats) {
         let active = &mut dirty.next_dynamic;
-        for (entity, _) in self.march.iter() {
-            if self.is_lane_creep_out_of_lane(entity) {
+        for (entity, march) in self.march.iter() {
+            if march.off_lane_ticks > 0 {
                 mark(active, entity.index());
-                dirty.out_of_lane.push(entity);
             }
         }
         for entity in self.dynamic_stat_carriers() {
@@ -482,9 +476,8 @@ impl World {
 
     #[cfg(test)]
     fn assert_ensured_stats(&mut self, entity: Entity) {
-        let outside = self.is_lane_creep_out_of_lane(entity).then_some(entity);
         let only = [entity];
-        let cx = self.stat_context(Some(&only), outside.as_slice());
+        let cx = self.stat_context(Some(&only));
         let mut expected = recompute(&cx, cx.only);
         settle_summon_stats(&self.timed_summons, Some(&only), &mut expected.stats);
         self.specialist
@@ -495,11 +488,7 @@ impl World {
         self.assert_entity_stats_equal(entity, &expected);
     }
 
-    fn stat_context<'a>(
-        &'a mut self,
-        only: Option<&'a [Entity]>,
-        outside: &'a [Entity],
-    ) -> StatsCx<'a> {
+    fn stat_context<'a>(&'a mut self, only: Option<&'a [Entity]>) -> StatsCx<'a> {
         let night = self.time_of_day().night;
         StatsCx {
             lairs: &self.lairs,
@@ -511,6 +500,7 @@ impl World {
             upgrades: &self.upgrades,
             bonus: &self.stat_bonus,
             inventory: &self.inventory,
+            inventory_role: &self.inventory_role,
             owner: &self.owner,
             team: &self.team,
             modifiers: &self.modifiers,
@@ -523,22 +513,23 @@ impl World {
             od_mana_steals: &self.obsidian_destroyer.mana_steals,
             weaver: &self.weaver,
             clinkz: &self.clinkz,
+            morph_forms: &self.morphling.forms,
             rattletrap: &self.rattletrap,
             transform: &self.transform,
             stats: &mut self.stats,
             health: &mut self.health,
             mana: &mut self.mana,
             night,
-            broken_regalia: &self.neutral_items_rt.broken_regalia,
-            out_of_lane_creeps: outside,
+            neutral_items: &self.neutral_items_rt,
+            march: &self.march,
             destroyed_towers: self.pugna.destroyed_towers,
             only,
             wtf: self.wtf,
         }
     }
 
-    fn derive_stat_batch(&mut self, only: Option<&[Entity]>, outside: &[Entity], verify: bool) {
-        let cx = self.stat_context(only, outside);
+    fn derive_stat_batch(&mut self, only: Option<&[Entity]>, verify: bool) {
+        let cx = self.stat_context(only);
         let expected = verify.then(|| recompute(&cx, None));
         derive_stats(cx);
         settle_summon_stats(&self.timed_summons, only, &mut self.stats);
@@ -561,12 +552,7 @@ impl World {
     #[cfg(test)]
     pub(crate) fn assert_dirty_complete(&self) {
         let mut full = self.clone();
-        let outside: Vec<_> = self
-            .entities
-            .iter()
-            .filter(|&entity| self.is_lane_creep_out_of_lane(entity))
-            .collect();
-        full.derive_stat_batch(None, &outside, false);
+        full.derive_stat_batch(None, false);
         full.guard_structures();
         full.guard_cheated_heroes();
         self.assert_stats_equal(&StatsReplay {

@@ -369,3 +369,424 @@ fn stun_and_meat_hook_interrupt_pounce_leap_and_crystal_clone_hop() {
         "Meat Hook must interrupt active Pounce leap"
     );
 }
+
+fn test_push(
+    source: crate::game::Entity,
+    from: Vec2,
+    inflictor: Inflictor,
+    kind: crate::game::PushKind,
+    phase: crate::game::PushPhase,
+    aim_dx: i32,
+) -> crate::game::Push {
+    crate::game::Push {
+        source,
+        inflictor,
+        team: bota_proto::Team::Dire,
+        aim: from + Vec2::from_ints(aim_dx, 0),
+        speed: Fixed::from_int(1200),
+        clear: from,
+        effect: None,
+        kind,
+        phase,
+    }
+}
+
+#[test]
+fn forced_motion_priority_arbitrates_displacement_and_keeps_channels() {
+    use crate::game::{Push, PushKind, PushPhase};
+
+    let mut fx = HeroTestFixture::new(HeroId::BANE, 400);
+    let (hero, foe) = (fx.hero, fx.foe);
+    fx.set_level_and_skills(hero, 6, [1, 1, 1, 1, 1]);
+    let from = fx.pos(hero);
+    let med = test_push(
+        foe,
+        from,
+        Inflictor::Item(ItemId::FORCE_STAFF),
+        PushKind::Displace,
+        PushPhase::Ground,
+        600,
+    );
+    let low = test_push(
+        foe,
+        from,
+        Inflictor::Ability(AbilityId::DEAFENING_BLAST),
+        PushKind::Carry,
+        PushPhase::Ground,
+        -300,
+    );
+    assert!(fx.world.start_forced_motion(hero, med));
+    assert!(!fx.world.start_forced_motion(hero, low));
+    let med2 = Push {
+        aim: from + Vec2::from_ints(-600, 0),
+        ..med
+    };
+    assert!(fx.world.start_forced_motion(hero, med2));
+    assert_eq!(fx.world.push.get(hero).expect("push").aim, med2.aim);
+    let arc = PushPhase::Arc {
+        from,
+        started: fx.world.tick,
+        duration: 10,
+        height: 250,
+        tree_radius: 0,
+        landing: None,
+    };
+    let high = test_push(
+        foe,
+        from,
+        Inflictor::Ability(AbilityId::MARCI_DISPOSE),
+        PushKind::Carry,
+        arc,
+        300,
+    );
+    assert!(fx.world.start_forced_motion(hero, high));
+    assert_eq!(
+        fx.world.push.get(hero).expect("push").inflictor,
+        Inflictor::Ability(AbilityId::MARCI_DISPOSE)
+    );
+    fx.world.push.remove(hero);
+
+    fx.cast_hero_projected(AbilityId::FIENDS_GRIP, Target::Unit(wire_id(foe)));
+    fx.step(12);
+    assert!(fx.world.is_channelling(hero));
+    assert!(fx.world.start_forced_motion(hero, med));
+    fx.step(2);
+    assert!(fx.world.is_channelling(hero));
+}
+
+#[test]
+fn silence_interrupts_relocate_delay_but_not_fiends_grip_channel() {
+    let silence = ModifierKind::StatMod {
+        effect: EffectId::SILENCED,
+        dispel: bota_core::Dispel::Basic,
+        stackable: false,
+        delta: bota_core::StatDelta::ZERO,
+        flags: bota_core::ModFlags::SILENCED,
+    };
+
+    let mut bane = HeroTestFixture::new(HeroId::BANE, 400);
+    bane.set_level_and_skills(bane.hero, 6, [1, 1, 1, 1, 1]);
+    bane.cast_hero_projected(AbilityId::FIENDS_GRIP, Target::Unit(wire_id(bane.foe)));
+    bane.step(12);
+    assert!(bane.world.is_channelling(bane.hero));
+    bane.world.put_modifier(
+        bane.hero,
+        Modifier::new(silence, Some(bane.foe), None, Some(60)),
+    );
+    bane.step(4);
+    assert!(bane.world.is_channelling(bane.hero));
+
+    let mut io = HeroTestFixture::new(HeroId::WISP, 1500);
+    io.set_level_and_skills(io.hero, 6, [0, 0, 0, 0, 0, 1, 0, 1]);
+    let dest = io.pos(io.hero) + Vec2::from_ints(1200, 0);
+    io.cast_hero_projected(AbilityId::WISP_RELOCATE, Target::Pos(dest));
+    io.step(5);
+    assert!(!io.world.wisp.relocates.is_empty());
+    io.world.put_modifier(
+        io.hero,
+        Modifier::new(silence, Some(io.foe), None, Some(60)),
+    );
+    io.step(2);
+    assert!(io.world.wisp.relocates.is_empty());
+}
+
+#[test]
+fn astral_banish_preserves_gem_sight_and_radiance_aura() {
+    let mut od = HeroTestFixture::new(HeroId::OBSIDIAN_DESTROYER, 250);
+    od.world.all_vision = false;
+    let od_hero = od.hero;
+    od.set_level_and_skills(od_hero, 6, [1, 4, 1, 1]);
+    give_item(&mut od, od_hero, ItemId::GEM_OF_TRUE_SIGHT);
+    give_item(
+        &mut od,
+        od_hero,
+        bota_core::item_by_key("item_radiance").expect("item_radiance"),
+    );
+    od.world.put_modifier(
+        od.foe,
+        Modifier::new(
+            ModifierKind::RuneInvisibility,
+            Some(od.foe),
+            None,
+            Some(300),
+        ),
+    );
+    for held in &mut od.world.modifiers.get_mut(od.foe).expect("mods").0 {
+        if held.kind == ModifierKind::RuneInvisibility {
+            held.ticks_left = Some(300 - bota_core::INVISIBILITY_FADE_TICKS);
+        }
+    }
+    od.world.settle();
+    let foe_hp = od.hp(od.foe);
+    assert!(od.world.begin_ability(
+        od_hero,
+        bota_proto::AbilitySlot(1),
+        Target::Unit(wire_id(od_hero))
+    ));
+    od.step(35);
+    assert!(od.world.is_out_of_world(od_hero));
+    assert!(!od.world.action_allows_teleport(od_hero));
+    assert!(od.world.can_see(bota_proto::Team::Radiant, od.foe));
+    assert!(od.hp(od.foe) < foe_hp);
+}
+
+#[test]
+fn grappling_claw_tree_rejection_spends_nothing() {
+    use crate::game::{PushKind, PushPhase};
+
+    let mut fx = HeroTestFixture::new(HeroId::KEZ, 600);
+    fx.set_level_and_skills(fx.hero, 7, [1, 4, 4, 1]);
+    let tree_pos = fx.mid + Vec2::from_ints(0, 350);
+    fx.world.trees.plant(tree_pos, fx.world.tick + 600);
+    fx.world.lay_passability();
+    fx.step(1);
+    let arc = PushPhase::Arc {
+        from: fx.pos(fx.hero),
+        started: fx.world.tick,
+        duration: 20,
+        height: 250,
+        tree_radius: 0,
+        landing: None,
+    };
+    let high = test_push(
+        fx.foe,
+        fx.pos(fx.hero),
+        Inflictor::Ability(AbilityId::MARCI_DISPOSE),
+        PushKind::Carry,
+        arc,
+        300,
+    );
+    assert!(fx.world.start_forced_motion(fx.hero, high));
+    let mana_before = fx.world.mana.get(fx.hero).expect("mana").mana;
+    let slot = fx.projected_slot(AbilityId::GRAPPLING_CLAW);
+    assert!(
+        !fx.world.begin_ability(fx.hero, slot, Target::Pos(tree_pos)),
+        "tree Grappling Claw rejected by higher-priority motion must return false"
+    );
+    assert_eq!(fx.world.mana.get(fx.hero).expect("mana").mana, mana_before);
+    assert_eq!(
+        fx.world.abilities.get(fx.hero).expect("book").slots[1].cooldown,
+        0
+    );
+}
+
+#[test]
+fn grappling_claw_unit_pull_is_arbitrated_and_cancels_on_banish() {
+    use crate::game::{PushKind, PushPhase};
+
+    let mut fx = HeroTestFixture::new(HeroId::KEZ, 600);
+    fx.set_level_and_skills(fx.hero, 7, [1, 4, 4, 1]);
+    fx.step(1);
+    let slot = fx.projected_slot(AbilityId::GRAPPLING_CLAW);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, slot, Target::Unit(wire_id(fx.foe)))
+    );
+    assert!(!fx.world.kez.grapples.is_empty() && fx.world.push.contains(fx.hero));
+    let force = test_push(
+        fx.foe,
+        fx.pos(fx.hero),
+        Inflictor::Item(ItemId::FORCE_STAFF),
+        PushKind::Displace,
+        PushPhase::Ground,
+        -600,
+    );
+    assert!(fx.world.start_forced_motion(fx.hero, force));
+    assert!(
+        fx.world.kez.grapples.is_empty(),
+        "Force Staff arbitration must cancel active unit Grappling Claw pull"
+    );
+
+    fx.world.push.remove(fx.hero);
+    fx.world.abilities.get_mut(fx.hero).expect("book").slots[1].cooldown = 0;
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, slot, Target::Unit(wire_id(fx.foe)))
+    );
+    fx.world.put_modifier(
+        fx.foe,
+        Modifier::new(ModifierKind::MantaPhase, Some(fx.foe), None, Some(20)),
+    );
+    fx.step(2);
+    assert!(
+        fx.world.kez.grapples.is_empty() && !fx.world.push.contains(fx.hero),
+        "banishing Grappling Claw target must cancel the pull immediately"
+    );
+}
+
+fn setup_blocked_kez_grapple() -> HeroTestFixture {
+    let mut fx = HeroTestFixture::new(HeroId::KEZ, 550);
+    fx.set_level_and_skills(fx.hero, 7, [1, 4, 4, 1]);
+    let origin = fx.pos(fx.hero);
+    let mut grid = bota_core::CellGrid::open();
+    for x in (origin.x.to_int() + 140..=origin.x.to_int() + 400).step_by(32) {
+        for y in (origin.y.to_int() - 256..=origin.y.to_int() + 256).step_by(32) {
+            if let Some((cx, cy)) = bota_core::CellGrid::cell_of(Vec2::from_ints(x, y)) {
+                grid.close_cell(cx, cy);
+            }
+        }
+    }
+    fx.world.clearance = crate::game::Clearance::from_cells(grid.clone());
+    fx.world.tree_clearance = crate::game::Clearance::from_cells(grid);
+    assert!(fx.world.landing_clear(fx.hero, fx.pos(fx.hero)));
+    assert!(fx.world.landing_clear(fx.foe, fx.pos(fx.foe)));
+
+    let slot = fx.projected_slot(AbilityId::GRAPPLING_CLAW);
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, slot, Target::Unit(wire_id(fx.foe)))
+    );
+    for _ in 0..8 {
+        fx.step(1);
+        if !fx.world.landing_clear(fx.hero, fx.pos(fx.hero)) {
+            break;
+        }
+    }
+    assert!(
+        !fx.world.landing_clear(fx.hero, fx.pos(fx.hero)),
+        "Kez must be mid-pull over blocked terrain"
+    );
+    fx
+}
+
+#[test]
+fn grappling_claw_cancel_over_blocked_terrain_lands_kez_safely() {
+    let mut fx = setup_blocked_kez_grapple();
+    fx.world.put_modifier(
+        fx.foe,
+        Modifier::new(ModifierKind::MantaPhase, Some(fx.foe), None, Some(20)),
+    );
+    fx.step(2);
+    assert!(fx.world.kez.grapples.is_empty() && !fx.world.push.contains(fx.hero));
+    assert!(
+        fx.world.landing_clear(fx.hero, fx.pos(fx.hero)),
+        "cancelling Grappling Claw over blocked terrain must land Kez on valid ground"
+    );
+}
+
+#[test]
+fn grappling_claw_direct_cancel_and_replacement_over_blocked_terrain_land_safely() {
+    use crate::game::{PushKind, PushPhase};
+
+    let mut fx = setup_blocked_kez_grapple();
+    fx.world.cancel_displaced_motion(fx.hero);
+    fx.step(1);
+    assert!(fx.world.item_wave_c.grapple_pulls.is_empty());
+    assert!(!fx.world.push.contains(fx.hero));
+    assert!(
+        fx.world.landing_clear(fx.hero, fx.pos(fx.hero)),
+        "direct cancel_displaced_motion over blocked cells must not strand Kez"
+    );
+
+    let mut fx2 = setup_blocked_kez_grapple();
+    let blocked_pos = fx2.pos(fx2.hero);
+    let replacement = test_push(
+        fx2.foe,
+        blocked_pos,
+        Inflictor::Item(ItemId::FORCE_STAFF),
+        PushKind::Displace,
+        PushPhase::Ground,
+        0,
+    );
+    assert!(fx2.world.start_forced_motion(fx2.hero, replacement));
+    let installed = fx2.world.push.get(fx2.hero).copied().expect("installed");
+    assert!(
+        fx2.world.landing_clear(fx2.hero, installed.clear),
+        "replacement forced motion must preserve prior clear-ground fallback"
+    );
+    fx2.step(2);
+    assert!(
+        fx2.world.landing_clear(fx2.hero, fx2.pos(fx2.hero)),
+        "replacement forced motion finishing over blocked cells must land Kez clearly"
+    );
+}
+
+#[test]
+fn allied_scepter_supernova_on_mid_pull_kez_clears_grapple_and_lands_safely() {
+    let mut fx = setup_blocked_kez_grapple();
+    let phoenix = fx.spawn_seated(2, bota_proto::Team::Radiant, HeroId::PHOENIX, (-200, 0));
+    fx.set_level_and_skills(phoenix, 6, []);
+    let nova_idx = fx
+        .world
+        .abilities
+        .get(phoenix)
+        .and_then(|b| b.slots.iter().position(|s| s.id == AbilityId::SUPERNOVA))
+        .expect("Supernova slot");
+    fx.world.abilities.get_mut(phoenix).expect("book").slots[nova_idx].level = 1;
+    super::hero_harness::grant_scepter(&mut fx.world, phoenix);
+    fx.world.mana.get_mut(phoenix).expect("mana").mana = Fixed::from_int(500);
+    fx.world.refresh_stats();
+
+    let nova_slot = bota_proto::AbilitySlot(nova_idx as u8);
+    assert!(
+        fx.world
+            .begin_ability(phoenix, nova_slot, Target::Unit(wire_id(fx.hero))),
+        "Scepter Phoenix must cast Supernova on mid-pull allied Kez"
+    );
+    assert!(fx.world.is_supernova_passenger(fx.hero));
+    assert!(
+        fx.world.item_wave_c.grapple_pulls.is_empty() && fx.world.kez.grapples.is_empty(),
+        "Supernova passenger handoff must immediately clear active Grappling Claw state"
+    );
+    fx.step(1);
+    assert!(fx.world.is_supernova_passenger(fx.hero));
+    assert!(fx.world.item_wave_c.grapple_pulls.is_empty() && fx.world.kez.grapples.is_empty());
+    fx.step(200);
+    assert!(!fx.world.is_supernova_passenger(fx.hero));
+    assert!(
+        fx.world.landing_clear(fx.hero, fx.pos(fx.hero)),
+        "Kez must land on clear ground after Supernova finishes"
+    );
+}
+
+#[test]
+fn free_pathing_fallback_never_writes_blocked_fountain_point() {
+    use bota_core::{Dispel, ModFlags, StatDelta};
+
+    let mut fx = HeroTestFixture::new(HeroId::WINTER_WYVERN, 600);
+    let mut blocked = bota_core::CellGrid::open();
+    for cy in 0..rules::GRID_CELLS {
+        for cx in 0..rules::GRID_CELLS {
+            blocked.close_cell(cx, cy);
+        }
+    }
+    fx.world.clearance = crate::game::Clearance::from_cells(blocked.clone());
+    fx.world.tree_clearance = crate::game::Clearance::from_cells(blocked);
+    let start = fx.pos(fx.hero);
+    fx.world.set_order(fx.hero, UnitOrder::Stand);
+    let home = bota_core::fountain_landing_aim(fx.world.map, bota_proto::Team::Radiant);
+    assert!(!fx.world.landing_clear(fx.hero, home));
+
+    fx.world.put_modifier(
+        fx.hero,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::ARCTIC_BURN_FLIGHT,
+                dispel: Dispel::No,
+                stackable: false,
+                delta: StatDelta::ZERO,
+                flags: ModFlags::FLIES,
+            },
+            Some(fx.hero),
+            None,
+            Some(30),
+        ),
+    );
+    fx.world.refresh_stats();
+    fx.step(1);
+    fx.world
+        .remove_modifiers_where(fx.hero, crate::game::RemovalReason::Expired, |m| {
+            m.kind.effect_id() == EffectId::ARCTIC_BURN_FLIGHT
+        });
+    fx.step(1);
+    assert_ne!(
+        fx.pos(fx.hero),
+        home,
+        "free-pathing fallback must never write a blocked fountain coordinate"
+    );
+    assert_eq!(
+        fx.pos(fx.hero),
+        start,
+        "when every landing candidate is blocked, unit keeps its position with pending settlement"
+    );
+}

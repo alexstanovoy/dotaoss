@@ -17,7 +17,7 @@ use crate::game::{
 };
 use bota_core::heroes::lycan::data::{
     LYCAN_FERAL_IMPULSE_V, LYCAN_HOWL_V, LYCAN_PACK_HUNTER_V, LYCAN_SHAPESHIFT_V,
-    LYCAN_SUMMON_WOLVES_V, LYCAN_WOLF_BITE_V,
+    LYCAN_SUMMON_WOLVES_V,
 };
 
 /// Hard per-owner cap on active Lycan Summon Wolves.
@@ -25,6 +25,28 @@ pub(crate) const MAX_LYCAN_WOLVES_PER_OWNER: usize = 4;
 
 /// Aura linger duration for Feral Impulse and Shapeshift speed (0.5s = 15 ticks).
 const LYCAN_AURA_LINGER_TICKS: u32 = 15;
+
+pub(super) fn apply_lycan_attack_form(
+    stats: &mut Stats,
+    modifiers: Option<&crate::game::Modifiers>,
+) {
+    if modifiers.is_some_and(|mods| {
+        mods.active().any(|held| {
+            matches!(
+                held.kind.effect_id(),
+                EffectId::WOLF_BITE | EffectId::SHAPESHIFT
+            )
+        })
+    }) {
+        stats.attack_range = rules::units(
+            bota_core::heroes::lycan::data::LYCAN_WOLF_BITE_V
+                .attack_range
+                .first()
+                .int(),
+        );
+        stats.projectile_speed = None;
+    }
+}
 
 pub(super) fn apply_lycan_form<'a>(
     stats: &mut Stats,
@@ -58,10 +80,6 @@ pub(super) fn apply_lycan_form<'a>(
     stats.max_hp += rules::units(LYCAN_SHAPESHIFT_V.health_bonus.at(level).int());
     if night {
         stats.vision += rules::units(LYCAN_SHAPESHIFT_V.bonus_night_vision.at(level).int());
-    }
-    if effect == EffectId::WOLF_BITE {
-        stats.attack_range = rules::units(LYCAN_WOLF_BITE_V.attack_range.first().int());
-        stats.projectile_speed = None;
     }
 }
 
@@ -610,8 +628,6 @@ impl World {
             || self.broken(owner)
             || self.broken(by)
             || !self.foes(owner, on)
-            || self.is_debuff_immune(on)
-            || self.stats.get(on).is_some_and(|stats| stats.spell_immune)
         {
             return;
         }
@@ -670,10 +686,7 @@ impl World {
         self.sync_wolf_hightail();
         let mut feral_carriers: Vec<(Entity, usize)> = Vec::new();
         let mut shapeshifted: Vec<(Entity, usize)> = Vec::new();
-        for seat in &self.seats {
-            let Some(e) = seat.unit else {
-                continue;
-            };
+        for e in self.kit_carrying_heroes() {
             if !self.alive(e) || self.is_swallowed(e) {
                 continue;
             }

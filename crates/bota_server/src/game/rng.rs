@@ -406,6 +406,8 @@ pub struct PrdBank {
     /// Incoming physical damage block sequence.
     pub block: Option<PseudoRandom>,
     pub lucky_shot: Option<PseudoRandom>,
+    /// A melee hero's own damage block sequence, apart from its items' and buffs'.
+    pub innate_block: Option<PseudoRandom>,
 }
 
 impl StateHash for PrdBank {
@@ -418,6 +420,10 @@ impl StateHash for PrdBank {
         if let Some(lucky_shot) = &self.lucky_shot {
             fnv.u8(0x33);
             lucky_shot.state_hash(fnv);
+        }
+        if let Some(innate_block) = &self.innate_block {
+            fnv.u8(0x34);
+            innate_block.state_hash(fnv);
         }
     }
 }
@@ -468,6 +474,7 @@ mod specimens {
                 crit: Specimen::high(),
                 block: Specimen::high(),
                 lucky_shot: Specimen::high(),
+                innate_block: Specimen::high(),
             }
         }
     }

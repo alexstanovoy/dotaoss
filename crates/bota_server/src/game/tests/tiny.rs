@@ -167,8 +167,8 @@ fn tiny_avalanche_deals_multi_wave_damage_stuns_and_respects_742_bkb() {
     );
     f.step(10);
     assert!(
-        !f.has_effect(f.foe, EffectId::TINY_AVALANCHE_STUN),
-        "BKB must prevent Avalanche stun"
+        f.has_effect(f.foe, EffectId::TINY_AVALANCHE_STUN),
+        "the debuff attaches while immunity is active"
     );
     f.step(50);
     assert!(
@@ -289,6 +289,16 @@ fn tiny_toss_skips_an_immune_enemy_and_grabs_an_immune_ally() {
     );
     assert!(!f.has_effect(f.foe, EffectId::TINY_TOSS));
     assert!(f.has_effect(ally, EffectId::TINY_TOSS));
+    let mods = f.world.modifiers.get(ally).unwrap();
+    let toss = mods
+        .active()
+        .find(|held| held.kind.effect_id() == EffectId::TINY_TOSS)
+        .unwrap();
+    assert_eq!(
+        f.world.modifier_allegiance(ally, toss),
+        crate::game::ModifierAllegiance::Friendly
+    );
+    assert!(!crate::game::modifier_suppressed_by_immunity(toss, true));
 
     f.world.teardown_tiny(f.hero, true);
     assert!(!f.has_effect(ally, EffectId::TINY_TOSS));

@@ -207,11 +207,28 @@ impl World {
             self.tick_push(on);
         }
         self.recycle_entity_snapshot(entities);
+        self.sweep_orphaned_grapple_pulls();
+    }
+
+    fn sweep_orphaned_grapple_pulls(&mut self) {
+        if self.item_wave_c.grapple_pulls.is_empty() {
+            return;
+        }
+        let orphaned: Vec<Entity> = self
+            .item_wave_c
+            .grapple_pulls
+            .iter()
+            .filter(|pull| !self.push.contains(pull.owner))
+            .map(|pull| pull.owner)
+            .collect();
+        for owner in orphaned {
+            self.cancel_displaced_motion(owner);
+        }
     }
 
     fn tick_push(&mut self, on: Entity) {
         if self.is_supernova_passenger(on) || self.pangolier_has_hop(on) {
-            self.push.remove(on);
+            self.handoff_forced_motion_to_owner(on);
             return;
         }
         let current = self.push.get(on).copied();
@@ -219,7 +236,7 @@ impl World {
             push.inflictor == bota_proto::Inflictor::Ability(bota_proto::AbilityId::POWER_COGS)
         });
         if self.wears_effect(on, bota_proto::EffectId::POWER_COG_PUSH)
-            && (!cog_push || self.is_debuff_immune(on))
+            && (!cog_push || self.blocks_instant_effect(on, false))
         {
             self.clear_cog_push(on);
             if cog_push {
@@ -228,7 +245,7 @@ impl World {
         }
         let Some(push) = current else { return };
         let Some(at) = self.pos(on).filter(|_| self.alive(on)) else {
-            self.push.remove(on);
+            self.clear_grapple_pull(on);
             return;
         };
         if push.effect == Some(bota_proto::EffectId::BUNNY_HOP) && self.is_out_of_world(on) {
@@ -238,7 +255,7 @@ impl World {
         if push.is_marci_motion()
             && (self.is_out_of_world(on)
                 || !self.entities.contains(push.source)
-                || (self.foes(push.source, on) && self.is_debuff_immune(on)))
+                || (self.foes(push.source, on) && self.blocks_instant_effect(on, false)))
         {
             self.interrupt_marci_motion(on);
             return;
@@ -253,8 +270,134 @@ impl World {
             crate::game::PushPhase::ReboundDash { .. } => self.tick_rebound_dash(on, at, push),
             crate::game::PushPhase::Grip { .. } => self.tick_grip(on, push),
             crate::game::PushPhase::Arc { .. } => self.tick_arc(on, push),
-            crate::game::PushPhase::Ground => self.tick_ground_push(on, at, push, cog_push),
+            crate::game::PushPhase::Ground => {
+                if self.tick_grapple_push(on, at, push) {
+                    return;
+                }
+                self.tick_ground_push(on, at, push, cog_push);
+            }
         }
+    }
+
+    fn tick_grapple_push(
+        &mut self,
+        on: Entity,
+        at: bota_proto::Vec2,
+        mut push: crate::game::Push,
+    ) -> bool {
+        let Some(idx) = self
+            .item_wave_c
+            .grapple_pulls
+            .iter()
+            .position(|pull| pull.owner == on)
+        else {
+            return false;
+        };
+        let pull = self.item_wave_c.grapple_pulls[idx];
+        let Some(to) = self.pos(pull.target) else {
+            self.finish_grapple_pull(on, at, push);
+            return true;
+        };
+        if !self.alive(pull.target)
+            || self.is_out_of_world(on)
+            || self.is_out_of_world(pull.target)
+            || !at.within(to, bota_core::rules::units(pull.break_distance))
+        {
+            self.finish_grapple_pull(on, at, push);
+            return true;
+        }
+        let step = per_tick(push.speed);
+        let land = bota_core::rules::units(pull.land_distance);
+        if at.within(to, land + step) {
+            self.finish_grapple_pull(on, at, push);
+            self.apply_grapple_arrival(on, pull);
+            return true;
+        }
+        let next = move_towards(at, to, step);
+        push.aim = to;
+        if self.landing_clear(on, next) {
+            push.clear = next;
+        }
+        self.push.insert(on, push);
+        self.move_pushed_unit(on, next);
+        true
+    }
+
+    fn finish_grapple_pull(&mut self, on: Entity, at: bota_proto::Vec2, push: crate::game::Push) {
+        self.clear_grapple_pull(on);
+        self.settle_displaced_landing(on, at, Some(push.clear));
+    }
+
+    pub(crate) fn settle_displaced_landing(
+        &mut self,
+        on: Entity,
+        at: bota_proto::Vec2,
+        fallback: Option<bota_proto::Vec2>,
+    ) {
+        if !self.alive(on) {
+            return;
+        }
+        let fallback = fallback.filter(|&spot| self.landing_clear(on, spot));
+        if self.landing_deferred(on) {
+            self.record_pending_landing(on, self.pathing_capabilities(on), 0, fallback);
+            return;
+        }
+        if self.pathing_flight(on) {
+            self.forget_walk(on);
+            return;
+        }
+        let tree_walk = self.stats.get(on).is_some_and(|stats| stats.tree_walking);
+        let clear = if tree_walk {
+            self.tree_walk_landing_clear(on, at)
+        } else {
+            self.landing_clear(on, at)
+        };
+        if clear {
+            self.forget_walk(on);
+            return;
+        }
+        if self
+            .land_forced_move_safe(on, at, tree_walk, fallback)
+            .is_none()
+        {
+            self.record_pending_landing(on, self.pathing_capabilities(on), 0, fallback);
+        }
+    }
+
+    fn clear_grapple_pull(&mut self, on: Entity) {
+        self.push.remove(on);
+        self.kez.grapples.retain(|g| g.owner != on);
+        self.item_wave_c.grapple_pulls.retain(|p| p.owner != on);
+    }
+
+    fn apply_grapple_arrival(
+        &mut self,
+        owner: Entity,
+        pull: crate::game::systems::item_wave_c::GrapplePull,
+    ) {
+        let slow = bota_core::StatDelta {
+            move_speed_pct: -i16::try_from(pull.slow_pct).unwrap_or(0),
+            ..bota_core::StatDelta::ZERO
+        };
+        let kind = ModifierKind::StatMod {
+            effect: bota_proto::EffectId::GRAPPLING_CLAW_SLOW,
+            dispel: bota_core::Dispel::Basic,
+            stackable: false,
+            delta: slow,
+            flags: bota_core::ModFlags::NONE,
+        };
+        self.apply_ability_mod(
+            pull.target,
+            kind,
+            Some(owner),
+            bota_proto::AbilityId::GRAPPLING_CLAW,
+            Some(pull.slow_ticks),
+        );
+        self.ensure_stats(pull.target);
+        self.perform_instant_attack(super::strike::InstantAttackSpec::with_procs(
+            owner,
+            pull.target,
+        ));
     }
 
     fn tick_ground_push(
@@ -290,8 +433,9 @@ impl World {
                 self.clear_cog_push(on);
             }
         } else if push.kind == crate::game::PushKind::Carry
+            && push.source != on
             && !self.is_spell_blocked(on, false)
-            && !self.is_debuff_immune(on)
+            && !self.blocks_instant_effect(on, false)
         {
             self.put_modifier(
                 on,

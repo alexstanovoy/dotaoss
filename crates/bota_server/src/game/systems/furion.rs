@@ -137,7 +137,9 @@ impl World {
         if dmg > 0 && dmg_radius > 0 {
             let amp = self.outgoing_spell_amp_bp(Some(np), Dk::Magical);
             for v in self.enemy_area_targets(np, center, dmg_radius, true) {
-                self.push_piercing_spell_hit(Some(np), Ab::SPROUT, v, dmg, Dk::Magical, amp);
+                if !self.is_spell_blocked(v, false) {
+                    self.push_spell_hit(Some(np), Ab::SPROUT, v, dmg, Dk::Magical, amp);
+                }
             }
         }
         true

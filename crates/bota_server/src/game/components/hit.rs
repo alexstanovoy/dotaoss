@@ -114,6 +114,22 @@ impl Hit {
         }
     }
 
+    pub(crate) fn pierces_immunity_resistance(self) -> bool {
+        // The tracking payload uses one flag for impact admission and resistance.
+        // These magical projectiles use it to reach debuff-immune units.
+        self.pierces_immunity
+            && !(self.spell
+                && self.kind == DamageKind::Magical
+                && matches!(
+                    self.inflictor,
+                    Some(Inflictor::Ability(
+                        bota_proto::AbilityId::DRAGON_TAIL
+                            | bota_proto::AbilityId::SPIRIT_LANCE
+                            | bota_proto::AbilityId::SOUL_ASSUMPTION
+                    ))
+                ))
+    }
+
     pub const fn structure_class_pct(self) -> Option<i32> {
         match self.effect {
             HitEffect::CreepBuildingAttack { class_pct } => Some(class_pct),
@@ -139,6 +155,21 @@ impl Hit {
 
     pub const fn with_removal(mut self, removal: bool) -> Self {
         self.removal = removal;
+        self
+    }
+
+    pub const fn with_reflected(mut self, reflected: bool) -> Self {
+        self.reflected = reflected;
+        self
+    }
+
+    pub const fn with_spares(mut self, spares: bool) -> Self {
+        self.spares = spares;
+        self
+    }
+
+    pub const fn with_no_lifesteal(mut self, no_lifesteal: bool) -> Self {
+        self.no_lifesteal = no_lifesteal;
         self
     }
 
@@ -229,6 +260,8 @@ pub enum Category {
     Cleave,
     /// An attack's own blow when it struck critically.
     Critical,
+    /// Bonus damage emitted by an on-damage amplifier.
+    DamageBonus,
 }
 
 /// A plain blow hashes as one before the field was.
@@ -238,6 +271,7 @@ impl StateHash for Category {
             Category::Plain => {}
             Category::Cleave => fnv.u8(1),
             Category::Critical => fnv.u8(2),
+            Category::DamageBonus => fnv.u8(3),
         }
     }
 }
@@ -332,6 +366,10 @@ pub enum HitEffect {
     None,
     /// The hit amount is expressed in raw fixed-point health.
     FractionalDamage,
+    /// A previously mitigated False Promise ledger payout.
+    PromiseSettlement,
+    /// The partner's share of one paid Fling hit.
+    FlingShare,
     /// Unscaled attack damage against a structure, rounded after mitigation.
     CreepBuildingAttack {
         class_pct: i32,
@@ -524,6 +562,8 @@ impl StateHash for HitEffect {
         match self {
             HitEffect::None => fnv.u8(0),
             HitEffect::FractionalDamage => fnv.u8(0x34),
+            HitEffect::PromiseSettlement => fnv.u8(0xB2),
+            HitEffect::FlingShare => fnv.u8(0xB3),
             HitEffect::CreepBuildingAttack { class_pct } => {
                 fnv.u8(0xF0);
                 class_pct.state_hash(fnv);

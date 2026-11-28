@@ -510,8 +510,8 @@ impl World {
             }
         }
         let mut gains = Vec::new();
-        for seat in &self.seats {
-            if let Some(h) = seat.unit.filter(|&u| self.has_catch(u)) {
+        for h in self.kit_carrying_heroes() {
+            if self.has_catch(h) {
                 let lvl = self.level.get(h).map_or(1, |l| l.0);
                 let d = self.tidehunter.advance_even_pairs(h, lvl);
                 if d > 0 {

@@ -148,12 +148,23 @@ impl World {
             } else {
                 self.threat_priority(seeker, candidate)
             };
-            let key = (
-                u8::from(demoted == Some(candidate)),
-                self.class_priority(candidate, order),
-                threat,
-                far,
-            );
+            let class = self.class_priority(candidate, order);
+            let key = if order == PriorityOrder::Tower {
+                // Under PriorityOrder::Tower, active attackers (threat 0..=2) strictly outrank
+                // idle creeps/heroes/siege, while wards (class 2) and couriers (class 3) stay last.
+                let tier = match (class, threat) {
+                    (0 | 1, 0..=2) => threat,
+                    (0, 3) => 3,
+                    (0, 4) => 4,
+                    (1, _) => 5,
+                    (0, _) => 6,
+                    (2, _) => 7,
+                    _ => 8,
+                };
+                (u8::from(demoted == Some(candidate)), tier, class, far)
+            } else {
+                (u8::from(demoted == Some(candidate)), class, threat, far)
+            };
             // The rank is drawn only for a dead tie, which is rare.
             let better = best.is_none_or(|(had, held)| match key.cmp(&had) {
                 std::cmp::Ordering::Less => true,

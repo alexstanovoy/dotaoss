@@ -64,6 +64,17 @@ impl Prd {
     }
 }
 
+/// The run of a melee hero's own block ([`rules::MELEE_HERO_DAMAGE_BLOCK`]): a sequence of its
+/// own, rolled only on an attack no higher block took more of.
+fn innate_run(world: &World, unit: Entity) -> Prd {
+    Prd::new(
+        world,
+        unit,
+        129,
+        rules::MELEE_HERO_DAMAGE_BLOCK.chance.prd_step(),
+    )
+}
+
 /// Seat `slot` gives a cheat, validated as any order, and the world advances one tick.
 fn cheat_item(world: &mut World, slot: u8, item: ItemId) {
     seat_cheat(world, slot, Cheat::Item { item });
@@ -77,10 +88,14 @@ fn seat_cheat(world: &mut World, slot: u8, cheat: Cheat) {
 /// A two-seat match with cheats on: seat 0's `hero` moved to open ground (`-teleport`), raised to
 /// level 25 (`-lvlup`) and handed `items` (`-item`) in the slots the cheat puts them, and seat 1's
 /// `foe` (an enemy player) moved `offset` from it. The foe's player keeps it standing with
-/// `-refresh` while it is struck ([`attack_until`]).
+/// `-refresh` while it is struck ([`attack_until`]). The foe of a melee duel attacks from range,
+/// so that no block of its own takes anything off the swings at it.
 fn melee_duel(items: &[ItemId]) -> (World, Entity, Entity) {
-    duel(HeroId::PUDGE, items, HeroId::PUDGE, Vec2::from_ints(150, 0))
+    duel(HeroId::PUDGE, items, TARGET, Vec2::from_ints(150, 0))
 }
+
+/// A hero to strike that blocks nothing of its own: a ranged one.
+const TARGET: HeroId = HeroId::SHADOW_FIEND;
 
 fn duel(hero: HeroId, items: &[ItemId], foe: HeroId, offset: Vec2) -> (World, Entity, Entity) {
     let mut cfg = config();
@@ -399,7 +414,7 @@ fn assert_basher_run(
     swings: usize,
     check_gaps: bool,
 ) -> (World, Entity) {
-    let (mut world, hero, enemy) = duel(hero_id, items, HeroId::PUDGE, Vec2::from_ints(offset, 0));
+    let (mut world, hero, enemy) = duel(hero_id, items, TARGET, Vec2::from_ints(offset, 0));
     cheat_item(&mut world, 1, ItemId::HEART);
     let place = item_place(slot_holding(&world, hero, ItemId::SKULL_BASHER));
     let run = Prd::new(&world, hero, place, c);
@@ -448,7 +463,7 @@ fn a_crystalys_strikes_critically_on_dotas_thirty_percent_run_for_160_percent() 
 /// swings struck critically. The blows of the swings themselves (no inflictor), as told, with what
 /// the run expects of each.
 fn swings_with(attacker: HeroId, item: ItemId, c: u64) -> (Vec<Blow>, Vec<bool>, Vec<Blow>) {
-    let (mut world, hero, enemy) = duel(attacker, &[item], HeroId::PUDGE, Vec2::from_ints(150, 0));
+    let (mut world, hero, enemy) = duel(attacker, &[item], TARGET, Vec2::from_ints(150, 0));
     let place = item_place(slot_holding(&world, hero, item));
     let mut run = Prd::new(&world, hero, place, c);
     let all = attack_until(&mut world, hero, enemy, 40).blows;
@@ -842,9 +857,9 @@ fn along_and_aside(from: Vec2, towards: Vec2, at: Vec2) -> (i64, i64) {
 #[test]
 fn a_battle_fury_cleaves_sixty_percent_of_each_swing_onto_a_hero_in_its_cone() {
     let (mut world, hero, enemy) = melee_duel(&[ItemId::BATTLE_FURY]);
-    let behind = foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(400, 0));
-    let back = foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(-300, 0));
-    let past = foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(1000, 0));
+    let behind = foe(&mut world, hero, TARGET, Vec2::from_ints(400, 0));
+    let back = foe(&mut world, hero, TARGET, Vec2::from_ints(-300, 0));
+    let past = foe(&mut world, hero, TARGET, Vec2::from_ints(1000, 0));
     let from = world.pos(hero).expect("standing");
     let towards = world.pos(enemy).expect("standing");
     let (along, aside) = along_and_aside(from, towards, world.pos(behind).expect("standing"));
@@ -1071,12 +1086,12 @@ fn specialists_array_splits_a_ranged_swing_onto_the_two_nearest_in_front() {
     let (mut world, hero, enemy) = duel(
         HeroId::SHADOW_FIEND,
         &[ItemId::SPECIALISTS_ARRAY],
-        HeroId::PUDGE,
+        TARGET,
         Vec2::from_ints(350, 0),
     );
     let near = [
-        foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(400, 150)),
-        foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(400, -150)),
+        foe(&mut world, hero, TARGET, Vec2::from_ints(400, 150)),
+        foe(&mut world, hero, TARGET, Vec2::from_ints(400, -150)),
     ];
     let spared = [
         foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(600, 0)),
@@ -1144,14 +1159,28 @@ fn vanguard_blocks_attacks_on_a_sixty_percent_run_fifty_melee_twenty_five_ranged
             Vec2::from_ints(150, 0),
         );
         let mut run = Prd::new(&world, hero, 128, C60);
-        let (plain, blocked) = (
+        // A melee carrier's own 16 rolls on its own run where the Vanguard did not proc.
+        let mut innate = (carrier == HeroId::PUDGE).then(|| innate_run(&world, hero));
+        let (plain, blocked, own) = (
             taken_with(&world, enemy, hero, 100, 0),
             taken_with(&world, enemy, hero, 100, -amount),
+            taken_with(&world, enemy, hero, 100, -16),
         );
         assert!(blocked.end() < plain.start(), "{blocked:?} {plain:?}");
         let blows = attack_blows(&attack_until(&mut world, enemy, hero, 30).blows, hero);
-        let expected: Vec<bool> = blows.iter().map(|_| run.next()).collect();
-        assert_prd_spans(&blows, &expected, &plain, &blocked, "vanguard");
+        let mut procs = 0;
+        for blow in blows {
+            let vanguard = run.next();
+            procs += usize::from(vanguard);
+            let own_block = !vanguard && innate.as_mut().is_some_and(Prd::next);
+            let span = match (vanguard, own_block) {
+                (true, _) => &blocked,
+                (false, true) => &own,
+                (false, false) => &plain,
+            };
+            assert!(span.contains(&blow.amount), "vanguard {blow:?}: {span:?}");
+        }
+        assert!(procs > 0, "{carrier:?}");
     }
 }
 
@@ -1200,7 +1229,7 @@ fn rolled(world: &World, unit: Entity, place: u8) -> bool {
 /// seat 1's `foe` (`-lvlup`) is moved `offset` from the first illusion, which seat 0 commands.
 /// Answers the world, the hero, that illusion and the foe.
 fn illusion_melee_duel(items: &[ItemId]) -> (World, Entity, Entity, Entity) {
-    illusion_duel(HeroId::PUDGE, items, HeroId::PUDGE, Vec2::from_ints(150, 0))
+    illusion_duel(HeroId::PUDGE, items, TARGET, Vec2::from_ints(150, 0))
 }
 
 fn illusion_duel(
@@ -1462,6 +1491,7 @@ fn an_illusion_splits_no_shot() {
 fn an_illusions_vanguard_blocks_attacks_on_its_own_run() {
     let (mut world, _, illusion, enemy) = illusion_melee_duel(&[ItemId::VANGUARD]);
     let mut run = Prd::new(&world, illusion, 128, C60);
+    let mut innate = innate_run(&world, illusion);
     let stats = world.stats.get(enemy).expect("derived");
     let (low, high) = (stats.damage, stats.damage + stats.damage_spread);
     let target = world.stats.get(illusion).expect("derived");
@@ -1472,6 +1502,7 @@ fn an_illusions_vanguard_blocks_attacks_on_its_own_run() {
             .floor()
     };
     let (plain, blocked) = (taken(low)..=taken(high), taken(low - 50)..=taken(high - 50));
+    let own = taken(low - 16)..=taken(high - 16);
     assert!(blocked.end() < plain.start(), "{blocked:?} {plain:?}");
     let mut blocks = 0;
     for blow in attack_blows(
@@ -1480,7 +1511,13 @@ fn an_illusions_vanguard_blocks_attacks_on_its_own_run() {
     ) {
         let block = run.next();
         blocks += usize::from(block);
-        let span = if block { &blocked } else { &plain };
+        let span = if block {
+            &blocked
+        } else if innate.next() {
+            &own
+        } else {
+            &plain
+        };
         assert!(span.contains(&blow.amount), "{blow:?}: {span:?}");
     }
     assert!(blocks > 0);
@@ -1500,12 +1537,13 @@ fn a_vanguard_blocks_a_cleave_before_armor() {
     let struck = foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(150, 0));
     cheat_item(&mut world, 1, ItemId::VANGUARD);
     let mut run = Prd::new(&world, carrier, 128, C60);
+    let mut innate = innate_run(&world, carrier);
     let (low, high) = damage_range(&world, hero);
     let span = |less: i32| {
         physical_on(&world, carrier, low * 60 / 100 - less)
             ..=physical_on(&world, carrier, high * 60 / 100 - less)
     };
-    let (plain, blocked) = (span(0), span(50));
+    let (plain, blocked, own) = (span(0), span(50), span(16));
     let attacks = attack_unrefreshed(&mut world, hero, struck, 8);
     let bfury = Some(Inflictor::Item(ItemId::BATTLE_FURY));
     let mut blocks = 0;
@@ -1516,7 +1554,13 @@ fn a_vanguard_blocks_a_cleave_before_armor() {
     {
         let block = run.next();
         blocks += usize::from(block);
-        let span = if block { &blocked } else { &plain };
+        let span = if block {
+            &blocked
+        } else if innate.next() {
+            &own
+        } else {
+            &plain
+        };
         assert!(
             span.contains(&blow.amount),
             "{blow:?}: {span:?}, block {block}"
@@ -2148,14 +2192,21 @@ fn a_damage_block_answers_to_a_physical_cleave_and_nothing_else_that_is_not_an_a
             duel(HeroId::PUDGE, &[], HeroId::PUDGE, Vec2::from_ints(150, 0));
         cheat_item(&mut world, 1, ItemId::VANGUARD);
         let mut run = Prd::new(&world, enemy, 128, C60);
+        let mut innate = innate_run(&world, enemy);
         let mut blocked = 0;
         for _ in 0..6 {
             world.push_hit(Some(hero), enemy, 100, kind, None);
             world.hits.back_mut().expect("a blow queued").category = category;
             let block = blocks && run.next();
             blocked += usize::from(block);
+            let own_block = blocks && !block && innate.next();
+            let left = match (block, own_block) {
+                (true, _) => 50,
+                (false, true) => 84,
+                (false, false) => 100,
+            };
             let expected = match kind {
-                DamageKind::Physical => physical_on(&world, enemy, if block { 50 } else { 100 }),
+                DamageKind::Physical => physical_on(&world, enemy, left),
                 _ => magical_on(&world, enemy, 100),
             };
             let took: Vec<i32> = world
@@ -2177,16 +2228,15 @@ fn a_damage_block_answers_to_a_physical_cleave_and_nothing_else_that_is_not_an_a
     }
 }
 
-/// Quell counts each kind once, for melee and ranged carriers alike: two Quelling Blades 8 / 4,
-/// two Battle Furies 10 / 5, one of each 18 / 9 (`damage_bonus`, `damage_bonus_ranged`,
-/// `quelling_bonus`, `quelling_bonus_ranged`).
+/// Quell keeps the highest single bonus across Quelling Blade and Battle Fury (8 / 10 melee,
+/// 4 / 5 ranged): carrying both applies only Battle Fury's bonus.
 #[test]
 fn quell_counts_each_kind_once_for_melee_and_ranged_carriers() {
     for (hero, qb, bf) in [(HeroId::PUDGE, 8, 10), (HeroId::SHADOW_FIEND, 4, 5)] {
         for (items, quell) in [
             ([ItemId::QUELLING_BLADE, ItemId::QUELLING_BLADE], qb),
             ([ItemId::BATTLE_FURY, ItemId::BATTLE_FURY], bf),
-            ([ItemId::QUELLING_BLADE, ItemId::BATTLE_FURY], qb + bf),
+            ([ItemId::QUELLING_BLADE, ItemId::BATTLE_FURY], qb.max(bf)),
         ] {
             let (world, unit, _) = duel(hero, &items, HeroId::PUDGE, Vec2::from_ints(300, 0));
             let got = world.stats.get(unit).expect("derived").damage_to_creeps;
@@ -2639,4 +2689,230 @@ fn stacked_damage_blocks_roll_independently_in_descending_amount_order() {
         "both blocks can miss on the same hit (~20% combined miss rate)"
     );
     let _ = enemy;
+}
+
+/// What each of `count` attacks of 100 physical damage by the fixture's foe takes off its hero,
+/// its health filled before each.
+fn innate_block_losses(fx: &mut super::hero_harness::HeroTestFixture, count: usize) -> Vec<i32> {
+    for unit in [fx.hero, fx.foe] {
+        put_on(&mut fx.world, unit, bota_core::ModifierKind::Disarmed, 3000);
+    }
+    fx.world.refresh_stats();
+    (0..count)
+        .map(|_| {
+            fx.world.fill_pools(fx.hero);
+            let before = fx.hp(fx.hero);
+            super::hero_harness::push_attack_hit(&mut fx.world, fx.foe, fx.hero, 100);
+            (before - fx.hp(fx.hero)).to_int()
+        })
+        .collect()
+}
+
+#[test]
+fn a_melee_hero_blocks_16_of_about_half_of_the_attacks_on_it() {
+    // Build 6997: a melee hero of no items blocks 16 of an attack before its armor on a 50%
+    // pseudo-random chance (Battle Fury's spill on Axe of no armor: 139 x 18 and 155 x 6;
+    // direct hits 360 to 376).
+    let mut fx = super::hero_harness::HeroTestFixture::new(HeroId::AXE, 150);
+    let losses = innate_block_losses(&mut fx, 40);
+    let (whole, blocked) = (
+        physical_on(&fx.world, fx.hero, 100),
+        physical_on(&fx.world, fx.hero, 84),
+    );
+    assert!(
+        losses.iter().all(|&loss| loss == whole || loss == blocked),
+        "{losses:?}"
+    );
+    let count = losses.iter().filter(|&&loss| loss == blocked).count();
+    assert!((14..=26).contains(&count), "{count} of 40 blocked");
+}
+
+#[test]
+fn a_ranged_hero_blocks_nothing_of_its_own() {
+    let mut fx = super::hero_harness::HeroTestFixture::new(HeroId::SHADOW_FIEND, 150);
+    let losses = innate_block_losses(&mut fx, 20);
+    let whole = physical_on(&fx.world, fx.hero, 100);
+    assert!(losses.iter().all(|&loss| loss == whole), "{losses:?}");
+}
+
+#[test]
+fn the_innate_block_never_adds_to_a_vanguards_the_highest_that_procs_blocks() {
+    // Build 6997: Vanguard on a melee hero adds a branch 50 lower beside the innate 16 one,
+    // never 66 lower.
+    let mut fx = super::hero_harness::HeroTestFixture::new(HeroId::AXE, 150);
+    super::hero_harness::give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::VANGUARD);
+    fx.world.refresh_stats();
+    let losses = innate_block_losses(&mut fx, 60);
+    let taken = |amount| physical_on(&fx.world, fx.hero, amount);
+    let branches = [taken(100), taken(84), taken(50)];
+    assert!(
+        losses.iter().all(|loss| branches.contains(loss)),
+        "{losses:?}"
+    );
+    for branch in branches {
+        assert!(losses.contains(&branch), "{branch} never taken: {losses:?}");
+    }
+}
+
+#[test]
+fn the_innate_block_follows_a_heros_attack_form() {
+    use super::hero_harness::HeroTestFixture;
+    use bota_proto::{AbilitySlot, Target};
+    let blocks_some = |fx: &mut HeroTestFixture| {
+        let losses = innate_block_losses(fx, 12);
+        losses
+            .iter()
+            .any(|&loss| loss < physical_on(&fx.world, fx.hero, 100))
+    };
+    let mut troll = HeroTestFixture::new(HeroId::TROLL_WARLORD, 250);
+    assert!(!blocks_some(&mut troll), "a Troll in his ranged stance");
+    assert!(
+        troll
+            .world
+            .begin_ability(troll.hero, AbilitySlot(0), Target::None)
+    );
+    assert!(blocks_some(&mut troll), "a Troll in his melee stance");
+    let mut knight = HeroTestFixture::new(HeroId::DRAGON_KNIGHT, 450);
+    assert!(blocks_some(&mut knight), "a knight");
+    let mut dragon = HeroTestFixture::new(HeroId::DRAGON_KNIGHT, 450);
+    let book = dragon.world.abilities.get_mut(dragon.hero).expect("book");
+    let form = book
+        .slots
+        .iter()
+        .position(|slot| slot.id == bota_proto::AbilityId::ELDER_DRAGON_FORM)
+        .expect("Elder Dragon Form");
+    book.slots[form].level = 1;
+    dragon
+        .world
+        .level
+        .insert(dragon.hero, crate::game::Level(6));
+    dragon.cast(0, form as u8, Target::None);
+    dragon.step(1);
+    assert!(!blocks_some(&mut dragon), "a dragon attacks from range");
+}
+
+#[test]
+fn napalm_and_liquid_ice_bonus_damage_procs_each_resolve_once() {
+    use bota_proto::EventKind;
+
+    let mut fx = napalm_and_ice_caster();
+    let (caster, foe) = (fx.hero, fx.foe);
+    fx.world.refresh_stats();
+    fx.world
+        .push_hit(Some(caster), foe, 100, bota_proto::DamageKind::Pure, None);
+    let mut damage: Vec<_> = fx
+        .world
+        .step()
+        .into_iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged { target, amount, .. } if target == wire_id(foe) => Some(amount),
+            _ => None,
+        })
+        .collect();
+    let resist = fx.world.stats.get(foe).unwrap().magic_resist_bp;
+    let napalm = bota_core::heroes::batrider::data::BATRIDER_STICKY_NAPALM_V.damage;
+    let ice = bota_core::heroes::jakiro::data::JAKIRO_LIQUID_ICE_V
+        .bonus_instance_damage_from_other_abilities;
+    let mitigated = |v| {
+        bota_core::mitigate(
+            v,
+            bota_proto::DamageKind::Magical,
+            bota_proto::Fixed::ZERO,
+            resist,
+        )
+    };
+    let mut expected = [
+        100,
+        mitigated(fx.world.lv_int(caster, &napalm, 0)),
+        mitigated(fx.world.lv_int(caster, &ice, 0)),
+    ];
+    damage.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(damage, expected);
+    assert!(fx.world.hits.is_empty());
+}
+
+fn napalm_and_ice_caster() -> super::hero_harness::HeroTestFixture {
+    use super::hero_harness::HeroTestFixture;
+    use bota_core::{Dispel, ModFlags, StatDelta};
+    use bota_proto::{AbilityId as Ab, EffectId};
+
+    let mut fx = HeroTestFixture::draft(
+        HeroId::JAKIRO,
+        [Ab::STICKY_NAPALM, Ab::DUAL_BREATH, Ab::DRAGON_SLAVE],
+        Ab::MACROPYRE,
+    );
+    let (caster, foe) = (fx.hero, fx.foe);
+    let book = fx.world.abilities.get_mut(caster).unwrap();
+    book.slots
+        .iter_mut()
+        .find(|slot| slot.id == Ab::STICKY_NAPALM)
+        .unwrap()
+        .level = 1;
+    assert!(
+        book.push_entry(
+            crate::game::AbilityState {
+                id: Ab::LIQUID_ICE,
+                level: 1,
+                cooldown: 0,
+                auto_cast: false,
+            },
+            crate::game::SlotProvenance::NativeFixed
+        )
+        .is_some()
+    );
+    fx.world.apply_sticky_napalm_stacks(caster, foe, 0, 1);
+    fx.world.apply_ability_mod(
+        foe,
+        bota_core::ModifierKind::StatMod {
+            effect: EffectId::LIQUID_ICE_DEBUFF,
+            dispel: Dispel::Basic,
+            stackable: false,
+            delta: StatDelta::ZERO,
+            flags: ModFlags::NONE,
+        },
+        Some(caster),
+        Ab::LIQUID_ICE,
+        Some(100),
+    );
+    fx
+}
+
+#[test]
+fn cleave_can_feed_fatal_bonds_in_a_third_damage_wave() {
+    use super::hero_harness::{HeroTestFixture, give_item};
+    use bota_proto::AbilityId as Ab;
+    let mut fx = HeroTestFixture::with_foe(HeroId::SVEN, HeroId::LION, 150);
+    let (attacker, victim) = (fx.hero, fx.foe);
+    give_item(&mut fx.world, attacker, SlotId(0), ItemId::BATTLE_FURY);
+    let cleaved = fx.spawn_seated(2, Team::Dire, HeroId::LINA, (320, 0));
+    let distant = fx.spawn_seated(3, Team::Dire, HeroId::SNIPER, (1200, 0));
+    for target in [cleaved, distant] {
+        put_fatal_bond(&mut fx.world, attacker, target);
+    }
+    fx.world.settle();
+    fx.world
+        .perform_instant_attack(crate::game::InstantAttackSpec {
+            damage_override: Some(100),
+            ..crate::game::InstantAttackSpec::with_procs(attacker, victim)
+        });
+    let events = fx.world.step();
+    let damage = |who, origin| {
+        events.iter().find_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target,
+                amount,
+                inflictor,
+                ..
+            } if target == wire_id(who) && inflictor == origin => Some(amount),
+            _ => None,
+        })
+    };
+    let splash = damage(cleaved, Some(Inflictor::Item(ItemId::BATTLE_FURY))).unwrap();
+    assert!(splash > 0);
+    assert_eq!(
+        damage(distant, Some(Inflictor::Ability(Ab::FATAL_BONDS))),
+        Some(splash / 2)
+    );
+    assert!(fx.world.hits.is_empty());
 }

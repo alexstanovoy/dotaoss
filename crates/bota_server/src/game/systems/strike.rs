@@ -1639,6 +1639,13 @@ impl World {
         strike: Strike,
     ) -> Vec<Entity> {
         let mut hit = Vec::new();
+        if self
+            .stats
+            .get(by)
+            .is_none_or(|stats| stats.projectile_speed.is_some())
+        {
+            return hit;
+        }
         let Strike::Cleave {
             hero_pct,
             creep_pct,
@@ -1799,7 +1806,7 @@ impl World {
     /// non-reflected, non-removal damage back to the attacker as the same damage kind.
     pub(crate) fn return_active_damage(&mut self, felt: &[Landed]) {
         for blow in felt {
-            if blow.reflected || blow.removal || blow.dealt <= 0 {
+            if blow.reflected || blow.removal || blow.outgoing <= 0 {
                 continue;
             }
             let Some(attacker) = blow.source.filter(|&by| self.entities.contains(by)) else {
@@ -1821,7 +1828,7 @@ impl World {
             if return_pct <= 0 {
                 continue;
             }
-            let amount = (i64::from(blow.dealt) * i64::from(return_pct) / 100)
+            let amount = (i64::from(blow.outgoing) * i64::from(return_pct) / 100)
                 .clamp(0, i64::from(i32::MAX)) as i32;
             if amount <= 0 {
                 continue;

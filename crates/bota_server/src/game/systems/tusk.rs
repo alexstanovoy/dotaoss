@@ -130,6 +130,7 @@ impl World {
         let grab_radius = self.lv_int(caster, &SNOWBALL_V.snowball_grab_radius, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
+        self.handoff_forced_motion_to_owner(caster);
         self.apply_snowball_hide(caster, caster, u32::from(windup) + u32::from(roll_dur) + 5);
         self.cancel_action(caster);
         if let Some(book) = self.abilities.get_mut(caster)
@@ -590,7 +591,7 @@ impl World {
             hit.spell = false;
             self.hits.push_back(hit);
         }
-        if !self.is_debuff_immune(on) && !self.stats.get(on).is_some_and(|s| s.spell_immune) {
+        if !self.is_spell_blocked(on, false) {
             self.apply_ability_stat_mod(
                 on,
                 Mk::StatMod {
@@ -839,10 +840,7 @@ impl World {
                     Dk::Magical,
                     ball.damage_amp_bp,
                 );
-                if self.alive(other)
-                    && !self.is_debuff_immune(other)
-                    && !self.stats.get(other).is_some_and(|s| s.spell_immune)
-                {
+                if !self.is_spell_blocked(other, false) {
                     self.apply_ability_stat_mod(
                         other,
                         Mk::Stunned,
@@ -868,8 +866,14 @@ impl World {
                 if self.is_non_illusion_hero(ally)
                     && !ball.passengers.contains(&ally)
                     && !self.blocks_ally_targeting(ally)
+                    && !self.in_duel(ally)
+                    && !self.is_out_of_world(ally)
+                    && !self.is_swallowed(ally)
+                    && !self.is_infesting(ally)
+                    && !self.is_cart_passenger(ally)
                 {
                     ball.passengers.push(ally);
+                    self.handoff_forced_motion_to_owner(ally);
                     self.cancel_action(ally);
                     self.apply_snowball_hide(
                         ball.owner,

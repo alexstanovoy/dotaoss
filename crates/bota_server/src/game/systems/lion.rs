@@ -483,7 +483,7 @@ impl World {
         let dodged = self
             .stats
             .get(primary)
-            .is_some_and(|s| s.invulnerable || s.spell_immune || (s.hides && s.true_sight_immune));
+            .is_some_and(|s| s.invulnerable || s.out_of_world || (s.hides && s.true_sight_immune));
         if !dodged {
             struck.insert(0, primary);
         }

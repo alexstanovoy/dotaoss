@@ -60,17 +60,15 @@ impl World {
     pub(crate) fn freeze_cold_snapped(&mut self, at: usize) {
         let snap = self.invoker.cold_snaps[at];
         self.invoker.cold_snaps[at].ready_at = self.tick + snap.cooldown_ticks;
-        if !self.is_debuff_immune(snap.target) {
-            let stun = Some(snap.freeze_ticks);
-            self.apply_ability_mod(
-                snap.target,
-                ModifierKind::Stunned,
-                Some(snap.owner),
-                Ab::COLD_SNAP,
-                stun,
-            );
-            self.ensure_stats(snap.target);
-        }
+        let stun = Some(snap.freeze_ticks);
+        self.apply_ability_mod(
+            snap.target,
+            ModifierKind::Stunned,
+            Some(snap.owner),
+            Ab::COLD_SNAP,
+            stun,
+        );
+        self.ensure_stats(snap.target);
         let amp = self.outgoing_spell_amp_bp(Some(snap.owner), DamageKind::Magical);
         let (owner, target) = (Some(snap.owner), snap.target);
         self.push_spell_hit(
@@ -148,6 +146,7 @@ impl World {
             effect_ticks: self.invoked_ticks(caster, &data.lift_duration),
             secondary: self.invoked_int(caster, &data.twister_distance_interval),
             hit: Vec::new(),
+            cast_group: None,
         };
         self.push_invoker_front(front);
         true
@@ -225,6 +224,7 @@ impl World {
             effect_ticks: self.invoked_ticks(caster, &data.burn_duration),
             secondary: self.invoked_int(caster, &data.burn_dps),
             hit: Vec::new(),
+            cast_group: None,
         };
         let count = self.invoked_int(caster, &data.meteor_count).max(1);
         let side = Vec2 {
@@ -458,8 +458,18 @@ impl World {
             secondary: i32::try_from(self.invoked_ticks(caster, &data.disarm_duration))
                 .unwrap_or(0),
             hit: Vec::new(),
+            cast_group: None,
         };
         let count = self.invoked_int(caster, &data.radial_count).max(1);
+        let cast_group = (count > 1).then(|| {
+            self.invoker
+                .fronts
+                .iter()
+                .filter_map(|front| front.cast_group)
+                .max()
+                .unwrap_or_default()
+                .saturating_add(1)
+        });
         let heading = bota_core::facing_towards(Vec2::ZERO, wave.dir);
         for at in 0..count {
             let turn = u16::try_from(i64::from(at) * 65_536 / i64::from(count)).unwrap_or(0);
@@ -473,6 +483,7 @@ impl World {
             };
             self.push_invoker_front(Front {
                 dir,
+                cast_group,
                 ..wave.clone()
             });
         }

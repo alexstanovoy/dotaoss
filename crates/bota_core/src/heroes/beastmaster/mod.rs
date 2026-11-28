@@ -133,6 +133,7 @@ pub const RAPTOR_UNITS: [UnitDef; 4] = [
 pub const THUNDERHIDE_UNIT: UnitDef = UnitDef {
     kind: UnitKind::CreepNeutral,
     ancient: true,
+    creep_hero: true,
     max_hp: data::BEASTMASTER_SUMMON_THUNDERHIDE
         .value("thunderhide_base_max_health")
         .at(0)

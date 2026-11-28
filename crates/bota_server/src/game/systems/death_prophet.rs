@@ -37,17 +37,7 @@ impl World {
             return None;
         }
         let (from, spot, side) = self.validate_point_cast(c, ab, target, None)?;
-        let sc = self.dp_int(c, r::CRYPT_SWARM_CHARGES_VALUE, lvl) as u8;
-        let cd = if sc > 0 {
-            let (l, r) = self.dp_spend(c, ab, sc, (r::CRYPT_SWARM_RESTORE_VALUE, lvl))?;
-            if l == 0 {
-                CooldownAdjust::Set(r)
-            } else {
-                CooldownAdjust::None
-            }
-        } else {
-            CooldownAdjust::None
-        };
+        let cd = self.consume_ability_charge(c, ab)?;
         let fb = self.transform.get(c).map_or(Angle::default(), |t| t.facing);
         let (dx, dy, facing) = unit_dir_milli(from, spot, fb);
         let (sp, st) = if self.dp_int(c, r::CRYPT_SWARM_SHARD_DEBUFF_VALUE, lvl) > 0 {
@@ -120,8 +110,7 @@ impl World {
         if self.death_prophet.has_siphon(c, on) {
             return None;
         }
-        let mc = bota_core::ability_rank_value(&r::SPIRIT_SIPHON_CHARGES, lvl).max(1) as u8;
-        let (left, rec) = self.dp_spend(c, ab, mc, (r::SPIRIT_SIPHON_RESTORE_VALUE, lvl))?;
+        let adjust = self.consume_ability_charge(c, ab)?;
         let slow = match self.is_non_illusion_hero(on) {
             true => self.dp_int(c, r::SPIRIT_SIPHON_ATTACK_SLOW_VALUE, lvl) as i16,
             false => 0,
@@ -138,19 +127,7 @@ impl World {
         let k = Mk::SpiritSiphon { attack_slow: slow };
         self.apply_ability_stat_mod(on, k, Some(c), ab, Some(dur));
         self.sync_siphon_buff(c);
-        Some(CooldownAdjust::Set(if left == 0 { rec } else { 0 }))
-    }
-
-    /// Spends 1 Spirit Siphon charge when a cast is absorbed by Linken's Sphere.
-    pub(crate) fn spend_blocked_spirit_siphon(
-        &mut self,
-        c: Entity,
-        lvl: usize,
-    ) -> Option<CooldownAdjust> {
-        let mc = bota_core::ability_rank_value(&r::SPIRIT_SIPHON_CHARGES, lvl).max(1) as u8;
-        let ab = Ab::SPIRIT_SIPHON;
-        let (left, rec) = self.dp_spend(c, ab, mc, (r::SPIRIT_SIPHON_RESTORE_VALUE, lvl))?;
-        Some(CooldownAdjust::Set(if left == 0 { rec } else { 0 }))
+        Some(adjust)
     }
 
     /// Credits post-mitigation Exorcism damage dealt toward Death Prophet's end-of-ult heal.
@@ -224,13 +201,6 @@ impl World {
 
     /// Advances all Death Prophet state each tick.
     pub(crate) fn tick_death_prophet(&mut self) {
-        for idx in 0..self.seats.len() {
-            let Some(e) = self.seats[idx].unit else {
-                continue;
-            };
-            self.tick_dp_charge(e, Ab::SPIRIT_SIPHON, r::SPIRIT_SIPHON_RESTORE_VALUE, true);
-            self.tick_dp_charge(e, Ab::CRYPT_SWARM, r::CRYPT_SWARM_RESTORE_VALUE, false);
-        }
         let spd = (r::DP_SILENCE_PROJECTILE_SPEED / r::TICKS_PER_SECOND as i32).max(1);
         let k = Mk::Control {
             control: Control::Silence,
@@ -259,39 +229,6 @@ impl World {
         self.remove_stat_modifiers_where(v, crate::game::RemovalReason::Replaced, |h| {
             h.source == Some(c) && matches!(h.kind, Mk::SpiritSiphon { .. })
         });
-    }
-
-    fn dp_spend(
-        &mut self,
-        e: Entity,
-        ab: Ab,
-        mc: u8,
-        vl: (&AbilityValue, usize),
-    ) -> Option<(u8, u32)> {
-        if self.wtf {
-            return Some((mc, 0));
-        }
-        let rec = self.cooldown_after_rate(e, self.talented(e, vl.0, vl.1).secs().ticks());
-        self.death_prophet.spend_charge(e, ab, mc, rec)
-    }
-
-    fn tick_dp_charge(&mut self, e: Entity, ab: Ab, val: &AbilityValue, sip: bool) {
-        let Some(l) = self.carried_level(e, ab).checked_sub(1) else {
-            return;
-        };
-        let i = usize::from(l);
-        let mc = if sip {
-            bota_core::ability_rank_value(&r::SPIRIT_SIPHON_CHARGES, i) as u8
-        } else {
-            self.dp_int(e, r::CRYPT_SWARM_CHARGES_VALUE, i) as u8
-        };
-        let rec = self.cooldown_after_rate(e, self.talented(e, val, i).secs().ticks());
-        if mc > 0 && self.death_prophet.tick_charge(e, ab, mc, rec) {
-            let slots = self.abilities.get_mut(e);
-            if let Some(s) = slots.and_then(|b| b.slots.iter_mut().find(|s| s.id == ab)) {
-                s.cooldown = 0;
-            }
-        }
     }
 
     fn tick_dp_siphons(&mut self) {

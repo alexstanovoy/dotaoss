@@ -446,7 +446,7 @@ impl World {
             Dk::Magical,
             warp.amp,
         );
-        if !self.is_debuff_immune(target)
+        if !self.blocks_instant_effect(target, false)
             && !self.is_spell_blocked(target, false)
             && !self
                 .stats
@@ -1013,9 +1013,7 @@ impl World {
                 Dk::Magical,
                 amp,
             );
-            if !self.is_debuff_immune(enemy)
-                && !self.stats.get(enemy).is_some_and(|s| s.spell_immune)
-            {
+            if !self.blocks_instant_effect(enemy, false) {
                 self.knockback_from_turret_drop(d, enemy, kb_enemy, foe_duration);
             }
         }

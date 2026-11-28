@@ -12,11 +12,11 @@ use bota_proto::{
 use crate::engine::Entity;
 use crate::game::{CooldownAdjust, Event, Hit, Purpose, SmokeCloud, TricksChannel, World};
 
-fn cloak_fade(level: u8) -> u16 {
-    CLOAK_AND_DAGGER_FADE_TICKS[usize::from(level - 1).min(2)] as u16
-}
-
 impl World {
+    pub(in crate::game) fn cloak_fade(level: u8) -> u16 {
+        CLOAK_AND_DAGGER_FADE_TICKS[usize::from(level.saturating_sub(1)).min(2)] as u16
+    }
+
     pub(crate) fn blocks_ally_targeting(&self, target: Entity) -> bool {
         let blk = |k| {
             matches!(
@@ -227,6 +227,19 @@ impl World {
         true
     }
 
+    pub(crate) fn teardown_tricks(&mut self, unit: Entity) {
+        self.tricks_ends(unit, Target::None);
+        while let Some(caster) = self
+            .riki
+            .tricks
+            .iter()
+            .find_map(|channel| (channel.ally == Some(unit)).then_some(channel.caster))
+        {
+            self.cancel_action(caster);
+            self.tricks_ends(caster, Target::None);
+        }
+    }
+
     pub(crate) fn tricks_ends(&mut self, caster: Entity, _target: Target) {
         let ally = self
             .riki
@@ -348,7 +361,7 @@ impl World {
         if lvl == 0 {
             return;
         }
-        let fade = cloak_fade(lvl);
+        let fade = Self::cloak_fade(lvl);
         if let Some(m) = self.modifiers.get_mut(unit) {
             for h in &mut m.0 {
                 if let Mk::CloakAndDagger {
@@ -403,10 +416,10 @@ impl World {
             world.apply_smoke_cloud(*cloud);
             true
         });
-        for i in 0..self.seats.len() {
-            let Some(hero) = self.seats[i].unit.filter(|&u| self.alive(u)) else {
+        for hero in self.kit_carrying_heroes() {
+            if !self.alive(hero) {
                 continue;
-            };
+            }
             let lvl = self.carried_level(hero, Ab::CLOAK_AND_DAGGER);
             if lvl == 0 {
                 continue;
@@ -445,7 +458,7 @@ impl World {
             if !found {
                 let k = Mk::CloakAndDagger {
                     faded: false,
-                    fade_left: cloak_fade(lvl),
+                    fade_left: Self::cloak_fade(lvl),
                     bonus_ms_pct: ms,
                 };
                 self.apply_ability_mod(hero, k, Some(hero), Ab::CLOAK_AND_DAGGER, None);

@@ -18,35 +18,55 @@ use bota_core::heroes::lone_druid::data::{
 };
 use bota_core::heroes::lone_druid::{
     LONE_DRUID_SAVAGE_ROAR_BEAR_BONUS_SPEED, LONE_DRUID_SAVAGE_ROAR_BEAR_DURATION,
-    LONE_DRUID_SAVAGE_ROAR_BEAR_RADIUS, LONE_DRUID_SPIRIT_BEAR_DEMOLISH_BONUS, SPIRIT_BEAR_UNIT,
+    LONE_DRUID_SAVAGE_ROAR_BEAR_RADIUS, LONE_DRUID_SPIRIT_BEAR_DEMOLISH_BONUS,
+    LONE_DRUID_SPIRIT_BEAR_ENTANGLED_BONUS, SPIRIT_BEAR_TALENTS, SPIRIT_BEAR_UNIT,
 };
 use bota_core::{Dispel, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
-use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, UnitKind, Vec2};
+use bota_proto::{
+    AbilityId, DamageKind, EffectId, Inflictor, TalentSlot, Talents, Target, UnitKind, Vec2,
+};
 
 use crate::game::{
     AbilityBook, AbilityState, BAG_SLOTS, BearHurt, BearSlot, EntangleCounter, Entity,
     HeroBodyRole, Inventory, InventoryRole, Landed, Level, MAX_BEAR_SLOTS, MAX_ENTANGLE_COUNTERS,
-    MAX_TRUE_FORMS, RemovalReason, StatBonus, StatOverlay, Stats, TrueFormRun, World, in_batch,
+    MAX_TRUE_FORMS, RemovalReason, StatBonus, Stats, TrueFormRun, World,
 };
 
 /// True Form on derived [`Stats`]: whoever is in it fights at the bear's melee range, losing
 /// the projectile and cut to [`TRUE_FORM_ATTACK_RANGE`]. The unit definition itself is never
 /// replaced, so a drafted caster keeps his own.
-pub(crate) fn true_form_melee_stats(now: &mut Stats) {
-    now.projectile_speed = None;
-    now.attack_range = now.attack_range.min(rules::units(TRUE_FORM_ATTACK_RANGE));
+pub(crate) fn true_form_melee_stats(now: &mut Stats, modifiers: Option<&crate::game::Modifiers>) {
+    if modifiers.is_some_and(|mods| {
+        mods.active().any(|held| {
+            held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM && held.cached_radius == Some(1)
+        })
+    }) {
+        now.projectile_speed = None;
+        now.attack_range = now.attack_range.min(rules::units(TRUE_FORM_ATTACK_RANGE));
+    }
 }
 
 impl World {
-    /// True Form's [`StatOverlay`]s for the units of `only` (sorted; every unit when `None`).
-    pub(crate) fn gather_true_forms(
-        &self,
-        only: Option<&[Entity]>,
-        overlays: &mut Vec<(Entity, StatOverlay)>,
-    ) {
-        let forms = self.lone_druid.forms.iter();
-        for run in forms.filter(|run| run.changed && in_batch(only, run.druid)) {
-            overlays.push((run.druid, StatOverlay::TrueForm));
+    pub(super) fn clear_bear_sale_marks(&mut self, druid: Entity) {
+        let Some(slot) = self
+            .lone_druid
+            .bears
+            .iter_mut()
+            .find(|slot| slot.druid == druid)
+        else {
+            return;
+        };
+        let mark = |bag: &mut Inventory| {
+            for stack in bag.every_stack_mut() {
+                stack.for_sale = false;
+                stack.disassemble_until = 0;
+            }
+        };
+        if let Some(bag) = &mut slot.bag {
+            mark(bag);
+        }
+        if let Some(bag) = slot.bear.and_then(|bear| self.inventory.get_mut(bear)) {
+            mark(bag);
         }
     }
 }
@@ -95,6 +115,67 @@ impl World {
             HeroBodyRole::SpiritBear { main, .. } => Some(*main),
             _ => None,
         }
+    }
+
+    /// The talents of its own tree ([`SPIRIT_BEAR_TALENTS`]) the Spirit Bear body `bear` learned:
+    /// its slot's, which outlive the body.
+    pub(crate) fn bear_talents(&self, bear: Entity) -> Option<Talents> {
+        self.lone_druid
+            .bears
+            .iter()
+            .find(|slot| slot.bear == Some(bear))
+            .map(|slot| slot.talents)
+    }
+
+    /// Whether the living Spirit Bear `bear` could learn `slot` of its own tree now: the slot is
+    /// free, and its druid's level has reached the level the slot opens at
+    /// ([`bota_core::talent_floor`]) by what the bear learned, the druid's own tree aside.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Stage 2B's bear order admission")
+    )]
+    pub(crate) fn can_learn_bear_talent(&self, bear: Entity, slot: TalentSlot) -> bool {
+        let Some(druid) = self.bear_druid(bear).filter(|_| self.alive(bear)) else {
+            return false;
+        };
+        let Some(learned) = self.bear_talents(bear) else {
+            return false;
+        };
+        let druid_level = self.level.get(druid).map_or(0, |level| level.0);
+        slot.0 < TalentSlot::COUNT
+            && !learned.has(slot)
+            && druid_level >= bota_core::talent_floor(slot, learned)
+    }
+
+    /// The bear learns `slot` of its own tree, when [`World::can_learn_bear_talent`] allows it:
+    /// its slot keeps the talent for every body to come, and the living body wears it now. The
+    /// transition a `LearnTalent` order naming the bear's body takes.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Stage 2B's bear order execution")
+    )]
+    pub(crate) fn learn_bear_talent(&mut self, bear: Entity, slot: TalentSlot) -> bool {
+        if !self.can_learn_bear_talent(bear, slot) {
+            return false;
+        }
+        let Some(held) = self
+            .lone_druid
+            .bears
+            .iter_mut()
+            .find(|held| held.bear == Some(bear))
+        else {
+            return false;
+        };
+        held.talents = held.talents.with(slot);
+        let learned = held.talents;
+        let book = self.abilities.get_mut(bear);
+        let worn = book.is_some_and(|book| {
+            book.talents = learned;
+            book.talent_keys == Some(&SPIRIT_BEAR_TALENTS)
+        });
+        assert!(worn, "a Spirit Bear body wears its own tree");
+        self.ensure_stats(bear);
+        true
     }
 
     /// Boots of Travel 1 refuse a Spirit Bear as a target: it counts as a hero for them, so
@@ -179,27 +260,30 @@ impl World {
         let (bag, stashed_at) = self.take_stashed_bag(druid);
         let mut bag = bag.unwrap_or_else(|| Inventory::empty(BAG_SLOTS));
         let waited = self.tick.saturating_sub(stashed_at);
-        for stack in bag.slots.iter_mut().flatten() {
-            stack.cooldown = stack.cooldown.saturating_sub(waited);
-        }
+        advance_stashed_bear_bag(&mut bag, waited);
         self.inventory.insert(bear, bag);
         assert!(self.set_inventory_role(bear, InventoryRole::BearWealth));
-        self.abilities.insert(bear, bear_book());
-        self.level
-            .insert(bear, self.level.get(druid).copied().unwrap_or(Level(1)));
-        self.sync_bear_levels(druid, bear);
-        match self.lone_druid.bears.iter_mut().find(|s| s.druid == druid) {
+        let learned = match self.lone_druid.bears.iter_mut().find(|s| s.druid == druid) {
             Some(slot) => {
                 slot.bear = Some(bear);
                 slot.bag = None;
+                slot.talents
             }
-            None => self.lone_druid.bears.push(BearSlot {
-                druid,
-                bear: Some(bear),
-                bag: None,
-                stashed_at: 0,
-            }),
-        }
+            None => {
+                self.lone_druid.bears.push(BearSlot {
+                    druid,
+                    bear: Some(bear),
+                    bag: None,
+                    stashed_at: 0,
+                    talents: Talents::default(),
+                });
+                Talents::default()
+            }
+        };
+        self.abilities.insert(bear, bear_book(learned));
+        self.level
+            .insert(bear, self.level.get(druid).copied().unwrap_or(Level(1)));
+        self.sync_bear_levels(druid, bear);
         self.ensure_stats(bear);
         self.fill_pools(bear);
         self.refresh_sight();
@@ -231,12 +315,18 @@ impl World {
             ),
         ];
         let druid_level = self.level.get(druid).copied();
+        let learned = self.bear_talents(bear);
         if let Some(book) = self.abilities.get_mut(bear) {
             for (id, level) in wanted {
                 if let Some(held) = book.slots.iter_mut().find(|held| held.id == id) {
                     held.level = level;
                 }
             }
+            debug_assert_eq!(
+                Some(book.talents),
+                learned,
+                "a bear body wears what its slot learned"
+            );
         }
         let had = self.level.get(bear).copied();
         if let Some(level) = druid_level.filter(|&level| Some(level) != had) {
@@ -398,15 +488,23 @@ impl World {
         self.alive(partner).then_some(partner)
     }
 
-    /// Demolish: the bear's attacks deal more to buildings.
+    /// Demolish: the bear's attacks deal more to buildings and, with its talent, to entangled
+    /// units, each by the bear's own talents.
     fn demolish(&mut self, source: Entity, blow: &Landed) {
-        let Some(druid) = self.bear_druid(source) else {
-            return;
-        };
-        if !self.structure(blow.target) {
+        if self.bear_druid(source).is_none() {
             return;
         }
-        let pct = self.lv_int(druid, &LONE_DRUID_SPIRIT_BEAR_DEMOLISH_BONUS, 0);
+        let bonus = if self.structure(blow.target) {
+            &LONE_DRUID_SPIRIT_BEAR_DEMOLISH_BONUS
+        } else if self.wears_effect(blow.target, EffectId::LONE_DRUID_ENTANGLED) {
+            &LONE_DRUID_SPIRIT_BEAR_ENTANGLED_BONUS
+        } else {
+            return;
+        };
+        let pct = self.lv_int(source, bonus, 0);
+        if pct == 0 {
+            return;
+        }
         let extra = blow.dealt * pct / 100;
         let cause = Some(Inflictor::Ability(AbilityId::SPIRIT_BEAR_DEMOLISH));
         self.push_hit(
@@ -670,13 +768,13 @@ impl World {
             changed: false,
             added_hp: 0,
         });
-        self.wear_true_form(caster, StatDelta::ZERO, ends_at - self.tick);
+        self.wear_true_form(caster, StatDelta::ZERO, ends_at - self.tick, false);
         true
     }
 
     /// The True Form modifier is worn from the cast, so whatever clears the druid's
     /// modifiers ends the run with them.
-    fn wear_true_form(&mut self, druid: Entity, delta: StatDelta, ticks: u32) {
+    fn wear_true_form(&mut self, druid: Entity, delta: StatDelta, ticks: u32, transformed: bool) {
         self.remove_modifiers_where(druid, RemovalReason::Replaced, |held| {
             held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM
         });
@@ -687,12 +785,17 @@ impl World {
             flags: ModFlags::NONE,
             stackable: false,
         };
-        self.apply_ability_mod(
+        self.put_modifier(
             druid,
-            kind,
-            Some(druid),
-            AbilityId::LONE_DRUID_TRUE_FORM,
-            Some(ticks.max(1)),
+            crate::game::Modifier {
+                cached_radius: transformed.then_some(1),
+                ..crate::game::Modifier::new(
+                    kind,
+                    Some(druid),
+                    Some(Inflictor::Ability(AbilityId::LONE_DRUID_TRUE_FORM)),
+                    Some(ticks.max(1)),
+                )
+            },
         );
     }
 
@@ -709,7 +812,12 @@ impl World {
             damage: i16::try_from(damage).unwrap_or(0),
             ..StatDelta::ZERO
         };
-        self.wear_true_form(druid, delta, run.ends_at.saturating_sub(self.tick).max(1));
+        self.wear_true_form(
+            druid,
+            delta,
+            run.ends_at.saturating_sub(self.tick).max(1),
+            true,
+        );
         let bonus = self
             .stat_bonus
             .get_or_insert_with(druid, StatBonus::default);
@@ -785,12 +893,12 @@ impl World {
             .hurt
             .retain(|mark| mark.until > now && entities.contains(mark.bear));
         // A bear body that vanished without a death settled was torn down with its druid's
-        // reset, taking its bag with it; a slot with neither body nor bag is nothing.
+        // reset, taking its bag with it; a slot with no body, bag or talent is nothing.
         state.bears.retain_mut(|slot| {
             if slot.bear.is_some_and(|bear| !entities.contains(bear)) {
                 slot.bear = None;
             }
-            entities.contains(slot.druid) && (slot.bear.is_some() || slot.bag.is_some())
+            entities.contains(slot.druid) && slot.holds_anything()
         });
     }
 
@@ -874,8 +982,9 @@ impl World {
     }
 }
 
-/// The bear's book: Return, Entangling Claws, Savage Roar, Demolish and Spirit Link.
-fn bear_book() -> AbilityBook {
+/// The bear's book: Return, Entangling Claws, Savage Roar, Demolish and Spirit Link, with the
+/// bear's own talent tree and the talents of it its slot holds.
+fn bear_book(learned: Talents) -> AbilityBook {
     let slot = |id, level| AbilityState {
         id,
         level,
@@ -890,6 +999,55 @@ fn bear_book() -> AbilityBook {
             slot(AbilityId::SPIRIT_BEAR_DEMOLISH, 1),
             slot(AbilityId::SPIRIT_BEAR_SPIRIT_LINK, 0),
         ],
+        talent_keys: Some(&SPIRIT_BEAR_TALENTS),
+        talents: learned,
         ..AbilityBook::default()
+    }
+}
+
+/// Advances a Spirit Bear's stashed bag clocks across `waited` dead ticks with backpack rules:
+/// active slots run at full rate, backpack slots tick at half rate unless `cooldown_in_inventory`
+/// pauses them, and mutes, bottled runes, and timed items lapse normally.
+fn advance_stashed_bear_bag(bag: &mut Inventory, waited: u32) {
+    if waited == 0 {
+        return;
+    }
+    let advance = |slot: &mut Option<crate::game::ItemStack>, in_backpack: bool| {
+        let Some(stack) = slot.as_mut() else {
+            return;
+        };
+        let paused = in_backpack
+            && bota_core::item_def(stack.id).is_some_and(|def| def.cooldown_in_inventory);
+        let cd_step = if paused {
+            0
+        } else if in_backpack {
+            waited / 2
+        } else {
+            waited
+        };
+        let passive_step = if in_backpack { waited / 2 } else { waited };
+        stack.cooldown = stack.cooldown.saturating_sub(cd_step);
+        stack.passive_wait = stack.passive_wait.saturating_sub(passive_step);
+        stack.mute = stack.mute.saturating_sub(waited);
+        if let Some(rune) = stack.rune.as_mut() {
+            if waited >= rune.ticks_left {
+                stack.rune = None;
+            } else {
+                rune.ticks_left -= waited;
+            }
+        }
+        if stack.life > 0 {
+            if waited >= stack.life {
+                *slot = None;
+            } else {
+                stack.life -= waited;
+            }
+        }
+    };
+    for (at, slot) in bag.slots.iter_mut().enumerate() {
+        advance(slot, at >= rules::INVENTORY_SLOTS);
+    }
+    if let Some(tp) = bag.town_portal.as_mut() {
+        advance(tp, false);
     }
 }

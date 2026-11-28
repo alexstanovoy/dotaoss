@@ -637,10 +637,6 @@ impl World {
             stackable: false,
         };
         for enemy in self.enemy_area_targets(owner, center, radius, true) {
-            if self.is_debuff_immune(enemy) || self.stats.get(enemy).is_some_and(|s| s.spell_immune)
-            {
-                continue;
-            }
             self.apply_ability_mod(
                 enemy,
                 slow_mod,

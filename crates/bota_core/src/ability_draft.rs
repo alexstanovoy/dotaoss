@@ -143,8 +143,7 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
 /// It is read from the kit, not from Valve's `AbilityDraftAbilities` list. For most heroes the
 /// two agree, but where the VPK drafts standalone `_ad` variants (Invoker's ten spells, Kez's
 /// Sai counterparts) bota drafts the kit's own abilities instead: Invoke, whose spells the
-/// drafter's orbs make, and the Katana abilities, whose hidden Sai counterparts ride along
-/// unused without Switch Discipline.
+/// drafter's orbs make, and the Katana abilities, each with its corresponding visible Sai action.
 ///
 /// Excludes hero innates (which stay on the hero body), linked and hidden sub-abilities
 /// (`RAZE_MID`, `RAZE_FAR`, `FREEZING_FIELD_STOP`, the Sai abilities, Attribute Shift's
@@ -192,6 +191,29 @@ pub fn draftable_kit(hero: HeroId) -> Option<HeroDraftPool> {
         basics,
         ultimate: ultimate?,
     })
+}
+
+/// Build-6997 offers two Morphling basics and no Morphling ultimate.
+pub const MORPHLING_DRAFT_ABILITIES: [AbilityId; 2] =
+    [AbilityId::WAVEFORM, AbilityId::ADAPTIVE_STRIKE];
+
+/// Whether `hero` contributes the reduced two-basic, no-ultimate build-6997 draft pool.
+#[must_use]
+pub const fn uses_reduced_draft_pool(hero: HeroId) -> bool {
+    hero.0 == HeroId::MORPHLING.0
+}
+
+pub const AD_POOF_RANGE: i32 = 2000;
+
+/// Sai actions in 6997 use visible AD aliases of the existing actions.
+pub const fn ad_sai_action(id: AbilityId) -> bool {
+    matches!(
+        id,
+        AbilityId::FALCON_RUSH
+            | AbilityId::TALON_TOSS
+            | AbilityId::SHODO_SAI
+            | AbilityId::RAVENS_VEIL
+    )
 }
 
 /// A linked action that occupies its parent’s displayed slot while available.
@@ -286,6 +308,11 @@ pub const fn companion_actions(ability: AbilityId) -> &'static [AbilityId] {
 pub const fn draft_bundle(ability: AbilityId) -> &'static [AbilityId] {
     match ability {
         AbilityId::RAZE_NEAR => &[AbilityId::RAZE_MID, AbilityId::RAZE_FAR],
+        AbilityId::WUKONGS_COMMAND => &[
+            AbilityId::TRANSFIGURATION,
+            AbilityId::MISCHIEF,
+            AbilityId::UNTRANSFORM,
+        ],
         AbilityId::INVOKE => &crate::heroes::invoker::INVOKED_SPELLS,
         AbilityId::ECHO_SLASH => &[AbilityId::FALCON_RUSH],
         AbilityId::GRAPPLING_CLAW => &[AbilityId::TALON_TOSS],
@@ -320,9 +347,9 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::VIPER_STRIKE => Some(AbilityId::NOSE_DIVE),
         AbilityId::FLAK_CANNON => Some(AbilityId::SIDE_GUNNER),
         AbilityId::THUNDERGODS_WRATH | AbilityId::LIGHTNING_BOLT => Some(AbilityId::NIMBUS),
-        AbilityId::COUP_DE_GRACE | AbilityId::BLUR => Some(AbilityId::FAN_OF_KNIVES),
         AbilityId::FIREBLAST => Some(AbilityId::UNREFINED_FIREBLAST),
         AbilityId::LAGUNA_BLADE => Some(AbilityId::FLAME_CLOAK),
+        AbilityId::COUP_DE_GRACE | AbilityId::BLUR => Some(AbilityId::FAN_OF_KNIVES),
         AbilityId::WALRUS_PUNCH => Some(AbilityId::WALRUS_KICK),
         AbilityId::MORTIMER_KISSES => Some(AbilityId::GOBBLE_UP),
         AbilityId::WALL_OF_REPLICA => Some(AbilityId::NORMAL_PUNCH),
@@ -366,7 +393,6 @@ pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::RAVAGE => Some(AbilityId::DEAD_IN_THE_WATER),
         AbilityId::THUNDERGODS_WRATH | AbilityId::ARC_LIGHTNING => Some(AbilityId::LIGHTNING_HANDS),
         AbilityId::CHAIN_FROST | AbilityId::FROST_SHIELD => Some(AbilityId::ICE_SPIRE),
-        AbilityId::COUP_DE_GRACE | AbilityId::BLUR => Some(AbilityId::FAN_OF_KNIVES),
         AbilityId::MASS_SERPENT_WARD => Some(AbilityId::URNACONDA),
         AbilityId::NETHER_STRIKE => Some(AbilityId::PLANAR_POCKET),
         AbilityId::NOTHL_PROJECTION => Some(AbilityId::THROUGH_THE_REALM),
@@ -729,9 +755,11 @@ mod tests {
             Some(AbilityId::ICE_SPIRE)
         );
         assert_eq!(
-            shard_granted_ability(AbilityId::COUP_DE_GRACE),
+            scepter_granted_ability(AbilityId::COUP_DE_GRACE),
             Some(AbilityId::FAN_OF_KNIVES)
         );
+        assert_eq!(shard_granted_ability(AbilityId::COUP_DE_GRACE), None);
+        assert_eq!(shard_granted_ability(AbilityId::BLUR), None);
         assert_eq!(
             shard_granted_ability(AbilityId::MASS_SERPENT_WARD),
             Some(AbilityId::URNACONDA)

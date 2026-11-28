@@ -168,3 +168,40 @@ fn a_match_on_an_earlier_catalogue_builds_none_of_the_later_items() {
         );
     }
 }
+
+#[test]
+fn a_build_keeps_the_oldest_purchase_and_the_longest_component_waits() {
+    let (mut world, hero) = a_hero(true);
+    world.tick = rules::SELL_REFUND_TICKS + 50;
+    let now = world.tick;
+    let bag = world.inventory.get_mut(hero).expect("bag");
+    for (slot, item) in PARTS.into_iter().enumerate() {
+        bag.slots[slot] = crate::game::ItemStack::bought(item, bota_proto::SlotId(0), now);
+    }
+    let first = bag.slots[0].as_mut().unwrap();
+    first.bought_tick = 0;
+    first.cooldown = 90;
+    bag.slots[1].as_mut().unwrap().mute = 120;
+
+    world.assemble_bags();
+    let built = slot_of(&world, hero, 0).expect("assembled Bracer");
+    assert_eq!(built.id, ItemId::BRACER);
+    assert_eq!(built.cooldown, 90);
+    assert_eq!(built.mute, 120);
+    assert_eq!(built.bought_tick, 0);
+    assert!(!world.sells_fresh(&built));
+}
+
+#[test]
+fn an_unused_combined_purchase_refunds_in_full_within_ten_seconds() {
+    let (mut world, hero) = a_hero(true);
+    let owner = bota_proto::SlotId(0);
+    let before = world.seats[0].gold;
+    assert!(world.buy(owner, ItemId::BRACER, &mut Vec::new()));
+    world.assemble_bags();
+    let built = slot_of(&world, hero, 0).expect("bought Bracer");
+    assert_eq!(built.id, ItemId::BRACER);
+    assert!(world.sells_fresh(&built));
+    assert!(world.sell_item(owner, hero, 0));
+    assert_eq!(world.seats[0].gold, before);
+}

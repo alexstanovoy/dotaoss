@@ -128,7 +128,6 @@ struct DebuffTicks {
     broken_cold_feet: Vec<Entity>,
     freezes: Vec<(Entity, Option<Entity>, u32)>,
     dot_hits: Vec<Hit>,
-    shatter_checks: Vec<Entity>,
 }
 
 impl World {
@@ -364,7 +363,7 @@ impl World {
         if dmg > 0 {
             self.push_spell_hit(Some(by), Ab::CHILLING_TOUCH, on, dmg, Dk::Magical, amp);
         }
-        if self.alive(on) && !self.is_debuff_immune(on) {
+        if self.alive(on) {
             let slow = self
                 .lv_int(by, &ANCIENT_APPARITION_CHILLING_TOUCH_V.slow, lvl)
                 .clamp(0, 100) as i16;
@@ -598,7 +597,6 @@ impl World {
             Ab::ICE_BLAST,
             Some(hail.frostbite_ticks),
         );
-        self.try_shatter_unit(victim);
     }
 
     fn detonate_ice_blast(&mut self, hail: &IceBlastHail) {
@@ -623,7 +621,7 @@ impl World {
                     .with_pierces_immunity(true),
                 );
             }
-            if hail.shard_stun_ticks > 0 && self.alive(victim) && !self.is_debuff_immune(victim) {
+            if hail.shard_stun_ticks > 0 && self.alive(victim) {
                 self.apply_ability_stat_mod(
                     victim,
                     Mk::StatMod {
@@ -682,9 +680,6 @@ impl World {
     }
 
     fn apply_ice_vortex_debuff(&mut self, victim: Entity, vortex: &IceVortexZone) {
-        if self.is_debuff_immune(victim) {
-            return;
-        }
         self.apply_ability_mod(
             victim,
             Mk::StatMod {
@@ -702,7 +697,8 @@ impl World {
             Ab::ICE_VORTEX,
             Some(ICE_VORTEX_LINGER_TICKS),
         );
-        if vortex.drag_speed_per_tick > Fixed::ZERO
+        if !self.blocks_instant_effect(victim, false)
+            && vortex.drag_speed_per_tick > Fixed::ZERO
             && !self.rooted(victim)
             && !self.stats.get(victim).is_some_and(|s| s.forced_move_immune)
             && let Some(at) = self.pos(victim)
@@ -734,7 +730,7 @@ impl World {
         }
         self.hits.extend(ticks.dot_hits);
         for (target, caster, stun_ticks) in ticks.freezes {
-            if self.alive(target) && !self.is_debuff_immune(target) {
+            if self.alive(target) {
                 self.apply_ability_stat_mod(
                     target,
                     Mk::StatMod {
@@ -749,9 +745,6 @@ impl World {
                     Some(stun_ticks),
                 );
             }
-        }
-        for target in ticks.shatter_checks {
-            self.try_shatter_unit(target);
         }
     }
 
@@ -819,9 +812,16 @@ impl World {
                     );
                     ticks.dot_hits.push(hit.with_pierces_immunity(true));
                 }
-                ticks.shatter_checks.push(target);
             }
             _ => {}
+        }
+    }
+
+    pub(crate) fn shatter_ice_blast_targets(&mut self) {
+        let targets =
+            self.snapshot_carrier(crate::game::carriers::Carrier::Effect(Ef::ICE_BLAST), false);
+        for target in targets {
+            self.try_shatter_unit(target);
         }
     }
 
@@ -875,9 +875,6 @@ impl World {
             if blow.dealt <= 0 {
                 continue;
             }
-            if self.alive(blow.target) {
-                self.try_shatter_unit(blow.target);
-            }
             let Some(caster) = blow.source else {
                 continue;
             };
@@ -887,7 +884,6 @@ impl World {
             if ab == Ab::BONE_CHILL
                 || !self.alive(blow.target)
                 || !self.foes(caster, blow.target)
-                || self.is_debuff_immune(blow.target)
                 || !self.has_ability_or_innate(caster, Ab::BONE_CHILL)
                 || self.broken(caster)
                 || self.wears_illusion(caster)

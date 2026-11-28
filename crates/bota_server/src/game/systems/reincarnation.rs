@@ -86,12 +86,26 @@ impl World {
             }
         }
         self.refresh_matching_ability_charges(unit, &allowed);
-        if items && let Some(bag) = self.inventory.get_mut(unit) {
-            for stack in bag.every_stack_mut() {
-                if !item_def(stack.id)
+        if items {
+            let keeps_wait = |id: bota_proto::ItemId| {
+                item_def(id)
                     .is_some_and(|def| matches!(def.effect, bota_core::UseSpec::Refresh { .. }))
-                {
-                    stack.cooldown = 0;
+            };
+            if let Some(bag) = self.inventory.get_mut(unit) {
+                for stack in bag.every_stack_mut() {
+                    if !keeps_wait(stack.id) {
+                        stack.cooldown = 0;
+                    }
+                }
+            }
+            if let Some(seat) = self.seat_of(unit) {
+                self.seats[seat]
+                    .item_clocks
+                    .retain(|&(id, _)| keeps_wait(id));
+            } else if let Some(clocks) = self.body_item_clocks.get_mut(unit) {
+                clocks.0.retain(|&(id, _)| keeps_wait(id));
+                if clocks.0.is_empty() {
+                    self.body_item_clocks.remove(unit);
                 }
             }
         }

@@ -224,7 +224,7 @@ impl World {
         let Some((family, quota)) = self.persuasion_pool(caster, creep, level) else {
             return false;
         };
-        let health = self.zealot_health(caster);
+        let health = self.zealot_health(caster, false);
         let spec = PersuasionSpec {
             family,
             quota: usize::try_from(quota).unwrap_or(0),
@@ -257,9 +257,13 @@ impl World {
     }
 
     /// The health every convert of Chen's is brought to, rising with his level.
-    fn zealot_health(&self, caster: Entity) -> i32 {
+    fn zealot_health(&self, caster: Entity, anointed: bool) -> i32 {
         let health = self.lv_int(caster, &CHEN_ZEALOT_V.health_min, 0).max(1);
-        let bonus_pct = self.lv_int(caster, &CHEN_ZEALOT_V.bonus_hp, 0);
+        let bonus_pct = if anointed {
+            self.lv_int(caster, &CHEN_ZEALOT_V.bonus_hp, 0)
+        } else {
+            0
+        };
         health.saturating_add(health.saturating_mul(bonus_pct) / 100)
     }
 
@@ -348,10 +352,14 @@ impl World {
                     return None;
                 };
                 let wanted = self.zealot_delta(caster, self.is_anointed_zealot(unit));
-                (delta != wanted).then_some((unit, caster))
+                let hp = self.zealot_health(caster, self.is_anointed_zealot(unit));
+                let hp_changed = self.persuaded_hp_changed(unit, hp);
+                (hp_changed || delta != wanted).then_some((unit, caster))
             })
             .collect();
         for (unit, caster) in stale {
+            let hp = self.zealot_health(caster, self.is_anointed_zealot(unit));
+            self.update_persuaded_hp(unit, hp);
             self.remove_modifiers_where(unit, RemovalReason::Replaced, |held| {
                 held.kind.effect_id() == EffectId::HOLY_PERSUASION
             });
@@ -375,6 +383,7 @@ impl World {
             caster,
             hero: caster,
             at_tick: self.tick.saturating_add(delay),
+            converts: converts.clone(),
         });
         for unit in converts {
             let kind = ModifierKind::StatMod {
@@ -400,19 +409,49 @@ impl World {
             .partition(|recall| recall.at_tick <= tick);
         self.chen.recalls = waiting;
         for recall in due {
-            let ChenRecall { caster, hero, .. } = recall;
+            let ChenRecall {
+                caster,
+                hero,
+                converts,
+                ..
+            } = recall;
             let (Some(aim), Some(seat)) = (self.pos(hero), self.owner_seat_of(caster)) else {
                 continue;
             };
             if !self.alive(hero) {
                 continue;
             }
-            for unit in self.controlled_units(seat) {
+            let controlled = self.controlled_units(seat);
+            for unit in converts
+                .into_iter()
+                .filter(|unit| controlled.contains(unit))
+            {
+                if self.is_out_of_world(unit) {
+                    continue;
+                }
                 let at = self
                     .open_landing_for(unit, aim)
                     .unwrap_or_else(|| self.resolve_landing_for(unit, aim).at);
                 self.land_teleport(unit, at);
             }
+        }
+    }
+
+    pub(crate) fn on_damage_chen_recall(&mut self, felt: &[crate::game::Landed]) {
+        if self.chen.recalls.is_empty() {
+            return;
+        }
+        for blow in felt {
+            if !self.is_positive_hostile_harm(blow) {
+                continue;
+            }
+            let unit = blow.target;
+            for recall in &mut self.chen.recalls {
+                recall.converts.retain(|&convert| convert != unit);
+            }
+            self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
+                held.kind.effect_id() == EffectId::HOLY_PERSUASION_TELEPORT
+            });
         }
     }
 
@@ -505,7 +544,7 @@ impl World {
         let zealot = self.raise_zealot(template, side, spot)?;
         let level = level_of(self, caster, AbilityId::HOLY_PERSUASION);
         let pool = self.persuasion_pool(caster, zealot, level);
-        let health = self.zealot_health(caster);
+        let health = self.zealot_health(caster, true);
         let spec = pool.map(|(family, quota)| PersuasionSpec {
             family,
             quota: usize::try_from(quota).unwrap_or(0),

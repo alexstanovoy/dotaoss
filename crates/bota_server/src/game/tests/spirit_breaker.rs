@@ -455,3 +455,31 @@ fn spirit_breaker_standard_kit_never_bashes_with_skull_basher() {
     fx.world.drafted_kits.enabled = true;
     assert!(item_bash_procs(&mut fx) > 0, "drafted kits keep item Bash");
 }
+
+#[test]
+fn charge_of_darkness_continues_through_brief_banish() {
+    let mut f = HeroTestFixture::new(HeroId::SPIRIT_BREAKER, 1800);
+    f.set_level_and_skills(f.hero, 7, [4, 1, 2, 0, 1, 0]);
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(0), Target::Unit(wire_id(f.foe)))
+    );
+    f.step(5);
+    assert!(
+        f.has_effect(f.hero, EffectId::CHARGE_OF_DARKNESS),
+        "Spirit Breaker is charging"
+    );
+
+    // Briefly banish the target (e.g., Astral Imprisonment / Manta Phase).
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::MantaPhase, Some(f.foe), None, Some(20)),
+    );
+    f.world.refresh_stats();
+    assert!(f.world.is_out_of_world(f.foe));
+    f.step(10);
+    assert!(
+        f.has_effect(f.hero, EffectId::CHARGE_OF_DARKNESS),
+        "Charge of Darkness must continue through brief target banish"
+    );
+}

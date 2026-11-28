@@ -244,10 +244,31 @@ impl World {
         }
     }
 
-    /// W — Enchant: Basic Dispel + slow on enemy hero, or dominate enemy/neutral creep.
+    /// W — Enchant: Basic Dispel + slow on enemy hero/creep-hero, or dominate enemy/neutral creep
+    /// (and refresh an already-enchanted allied creep).
     pub(crate) fn cast_enchant(&mut self, c: Entity, lvl: usize, target: Target) -> bool {
         let range = self.ability_cast_range(c, Ab::ENCHANT, (lvl + 1) as u8, false);
-        let Some(uc) = self.validate_unit_cast(c, Ab::ENCHANT, target, Some(range), false) else {
+        if let Target::Unit(id) = target
+            && let Some(on) = self.of_wire(id).filter(|&u| self.alive(u))
+            && let Some(&side) = self.team.get(c)
+            && self.team.get(on) == Some(&side)
+        {
+            if !self.alive(c)
+                || !self.enchant_target_eligible(c, on, lvl)
+                || (!self.unrestricted_cast_target()
+                    && (!self.can_see_of(c, on)
+                        || !self.within_reach(
+                            c,
+                            on,
+                            r::units(self.reach_of(c, range) + r::CAST_RANGE_MOTION_BUFFER),
+                        )))
+            {
+                return false;
+            }
+            self.dominate_enchant_creep(c, on, side, lvl);
+            return true;
+        }
+        let Some(uc) = self.validate_unit_cast(c, Ab::ENCHANT, target, Some(range), true) else {
             return false;
         };
         if !self.enchant_target_eligible(c, uc.target, lvl) {
@@ -258,7 +279,9 @@ impl World {
         {
             return true;
         }
-        if self.kind.get(uc.target) != Some(&UnitKind::Hero) || self.wears_illusion(uc.target) {
+        if (self.kind.get(uc.target) != Some(&UnitKind::Hero) && !self.is_creep_hero(uc.target))
+            || self.wears_illusion(uc.target)
+        {
             self.dominate_enchant_creep(c, uc.target, uc.side, lvl);
         } else {
             self.slow_enchanted_hero(c, uc.target, lvl);
@@ -267,19 +290,36 @@ impl World {
     }
 
     pub(super) fn enchant_target_eligible(&self, caster: Entity, on: Entity, level: usize) -> bool {
+        if self.team.get(on) == self.team.get(caster) {
+            return self
+                .enchantress
+                .enchanted
+                .iter()
+                .any(|e| e.owner == caster && e.creep == on);
+        }
         let Some(&kind) = self.kind.get(on) else {
             return false;
         };
-        if kind == UnitKind::Hero && !self.wears_illusion(on) {
-            return true;
+        if (kind == UnitKind::Hero || self.is_creep_hero(on)) && !self.wears_illusion(on) {
+            return !self.stats.get(on).is_some_and(|s| s.invulnerable);
         }
-        if matches!(kind, UnitKind::Roshan | UnitKind::Tormentor)
-            || (!self.wears_illusion(on)
-                && (!kind_def(kind).creep || self.is_crystal_clone_entity(on)))
+        if matches!(
+            kind,
+            UnitKind::CreepSiege | UnitKind::Roshan | UnitKind::Tormentor
+        ) || (!self.wears_illusion(on)
+            && (!kind_def(kind).creep || self.is_crystal_clone_entity(on)))
         {
             return false;
         }
-        if self.is_debuff_immune(on) {
+        if self.blocks_instant_effect(on, false) {
+            return false;
+        }
+        if !self.wears_illusion(on)
+            && self
+                .neutral
+                .get(on)
+                .is_some_and(|kind| kind.neutral().def.ancient)
+        {
             return false;
         }
         let creep_level = self.neutral.get(on).map_or_else(
@@ -292,7 +332,7 @@ impl World {
     }
 
     fn slow_enchanted_hero(&mut self, caster: Entity, on: Entity, level: usize) {
-        if !self.is_debuff_immune(on) {
+        if !self.blocks_instant_effect(on, false) {
             self.dispel(on, Dispel::Buffs, DispelPower::Basic);
         }
         let data = &ENCHANTRESS_ENCHANT_V;
@@ -357,6 +397,11 @@ impl World {
         self.evict_excess_enchanted_creeps(c, creep, max_creeps);
 
         let hp_before = self.health.get(creep).map_or(Fixed::ZERO, |h| h.hp);
+        let already_mine = self
+            .enchantress
+            .enchanted
+            .iter()
+            .any(|e| e.owner == c && e.creep == creep);
         let previous_bonus = self
             .enchantress
             .enchanted
@@ -364,7 +409,9 @@ impl World {
             .find(|e| e.creep == creep)
             .map_or(0, |e| e.bonus_hp);
         self.transfer_enchanted_unit(c, creep, side);
-        self.award_enchant_xp(c, creep, lvl);
+        if !already_mine {
+            self.award_enchant_xp(c, creep, lvl);
+        }
         self.stat_bonus
             .get_or_insert_with(creep, Default::default)
             .max_hp += bonus_hp - previous_bonus;
@@ -393,20 +440,25 @@ impl World {
             h.hp = (hp_before + Fixed::from_int(bonus_hp - previous_bonus))
                 .clamp(Fixed::from_int(1), s.max_hp);
         }
+        self.refresh_sight();
     }
 
     fn transfer_enchanted_unit(&mut self, caster: Entity, creep: Entity, side: Team) {
+        if self.team.get(creep) != Some(&side) {
+            self.clear_caster_tornados(creep);
+        }
+        self.depart_camp_on_capture(caster, creep);
+        self.remove_persuaded_record(creep);
+        self.visibility.remove(creep);
         self.set_team(creep, side);
         if let Some(slot) = self.owner.get(caster).copied() {
             self.owner.insert(creep, slot);
         } else {
             self.owner.remove(creep);
         }
-        self.neutral_ai.remove(creep);
         self.lane_ai.remove(creep);
         self.march.remove(creep);
         self.lane.remove(creep);
-        self.camp_home.remove(creep);
         self.clear_little_friend(creep);
         self.cancel_action(creep);
         if let Some(action) = self.action.get_mut(creep) {
@@ -424,7 +476,11 @@ impl World {
         self.call_off_aims(creep, |team| team == side);
         self.remove_modifiers_where(creep, RemovalReason::Replaced, |m| {
             matches!(m.kind, Mk::Dominated { .. })
+                || m.inflictor == Some(bota_proto::Inflictor::Ability(Ab::ZEALOT))
         });
+        if let Some(book) = self.abilities.get_mut(creep) {
+            book.slots.retain(|s| s.id != Ab::ANOINT);
+        }
         self.timed_summons.0.retain(|s| s.entity != creep);
         self.reserve_timed_summon_slot(caster, side, Ab::ENCHANT, 0);
         self.timed_summons.0.push(TimedSummon {
@@ -530,13 +586,10 @@ impl World {
     ) -> bool {
         use crate::game::{Push, PushPhase};
 
-        if self.push.contains(caster) || self.held_by_hook(caster) || self.is_out_of_world(caster) {
-            return false;
-        }
         let Some(team) = self.team.get(caster).copied() else {
             return false;
         };
-        self.push.insert(
+        self.start_forced_motion(
             caster,
             Push {
                 source: caster,
@@ -556,9 +609,7 @@ impl World {
                     landing: None,
                 },
             },
-        );
-        self.forget_walk(caster);
-        true
+        )
     }
 
     fn fire_bunny_hop_impetus(
@@ -831,7 +882,13 @@ impl World {
             return;
         }
         let mut enchanted = std::mem::take(&mut self.enchantress.enchanted);
-        enchanted.retain(|e| self.alive(e.creep) && self.entities.contains(e.owner));
+        enchanted.retain(|e| {
+            let alive = self.alive(e.creep) && self.entities.contains(e.owner);
+            if !alive {
+                self.clear_caster_tornados(e.creep);
+            }
+            alive
+        });
         self.enchantress.enchanted = enchanted;
         self.tick_natures_attendants();
         self.tick_little_friends();

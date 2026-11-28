@@ -53,7 +53,10 @@ impl World {
         let mut total_stolen: u16 = 0;
         let inf = Some(Inflictor::Ability(Ab::DECAY));
         for &v in &enemies {
-            if self.is_non_illusion_hero(v) && !self.is_debuff_immune(v) && str_steal > 0 {
+            if self.is_non_illusion_hero(v)
+                && !self.blocks_instant_effect(v, false)
+                && str_steal > 0
+            {
                 self.add_modifier_stacks(
                     v,
                     Some(u),
@@ -128,38 +131,8 @@ impl World {
         {
             return true;
         }
-        let radius = self.widened_of(u, self.lv_int(u, &d.radius, lvl));
-        let max_units = self.lv_int(u, &d.max_units, lvl).max(0) as usize;
-        let dmg_per_unit = self.lv_int(u, &d.damage_per_unit, lvl).max(0);
         let inf = Inflictor::Ability(Ab::SOUL_RIP);
-        let mut ripped = Vec::new();
-        for e in self.entities.iter() {
-            if ripped.len() >= max_units {
-                break;
-            }
-            if e == u || e == uc.target || !self.alive(e) || self.is_out_of_world(e) {
-                continue;
-            }
-            if self.stats.get(e).is_some_and(|s| s.invulnerable) {
-                continue;
-            }
-            let Some(&k) = self.kind.get(e) else {
-                continue;
-            };
-            if !(k == UnitKind::Hero || bota_core::kind_def(k).creep) {
-                continue;
-            }
-            if self.pos(e).is_some_and(|p| uc.to.within(p, radius)) {
-                ripped.push(e);
-            }
-        }
-        let count = ripped.len() as i32;
-        for e in ripped {
-            if dmg_per_unit > 0 {
-                self.push_sparing(Some(u), e, dmg_per_unit, Dk::Magical, Some(inf), true);
-            }
-        }
-        let total = count * dmg_per_unit;
+        let total = self.rip_soul_sources(u, uc.target, uc.to, lvl);
         if is_ally && is_tomb {
             let pips = self.lv_int(u, &d.tombstone_heal, lvl).max(0);
             let add = Fixed::from_int(pips * QUARTERS_A_PIP);
@@ -190,9 +163,45 @@ impl World {
             }
         } else if total > 0 {
             let amp = self.outgoing_spell_amp_bp(Some(u), Dk::Magical);
-            self.push_piercing_spell_hit(Some(u), Ab::SOUL_RIP, uc.target, total, Dk::Magical, amp);
+            self.push_spell_hit(Some(u), Ab::SOUL_RIP, uc.target, total, Dk::Magical, amp);
         }
         true
+    }
+
+    fn rip_soul_sources(&mut self, u: Entity, target: Entity, center: Vec2, lvl: usize) -> i32 {
+        let d = &UNDYING_SOUL_RIP_V;
+        let radius = self.widened_of(u, self.lv_int(u, &d.radius, lvl));
+        let max_units = self.lv_int(u, &d.max_units, lvl).max(0) as usize;
+        let dmg_per_unit = self.lv_int(u, &d.damage_per_unit, lvl).max(0);
+        let inf = Inflictor::Ability(Ab::SOUL_RIP);
+        let mut ripped = Vec::new();
+        for e in self.entities.iter() {
+            if ripped.len() >= max_units {
+                break;
+            }
+            if e == u || e == target || !self.alive(e) || self.is_out_of_world(e) {
+                continue;
+            }
+            if self.stats.get(e).is_some_and(|s| s.invulnerable) {
+                continue;
+            }
+            let Some(&k) = self.kind.get(e) else {
+                continue;
+            };
+            if !(k == UnitKind::Hero || bota_core::kind_def(k).creep) {
+                continue;
+            }
+            if self.pos(e).is_some_and(|p| center.within(p, radius)) {
+                ripped.push(e);
+            }
+        }
+        let count = ripped.len() as i32;
+        for e in ripped {
+            if dmg_per_unit > 0 {
+                self.push_sparing(Some(u), e, dmg_per_unit, Dk::Magical, Some(inf), true);
+            }
+        }
+        count * dmg_per_unit
     }
 
     /// E — Tombstone: summons a Tombstone at target point (or bunkers an allied hero with Shard).
@@ -590,23 +599,21 @@ impl World {
     fn apply_flesh_golem_attack(&mut self, by: Entity, on: Entity) {
         let lvl = usize::from(self.carried_level(by, Ab::FLESH_GOLEM).max(1) - 1).min(2);
         let d = &UNDYING_FLESH_GOLEM_V;
-        if !self.is_debuff_immune(on) {
-            let slow = self.lv_int(by, &d.slow, lvl).abs();
-            let amp = self.lv_int(by, &d.damage_amp, lvl);
-            let dur = self.lv_ticks(by, &d.slow_duration, lvl);
-            let plague = Mk::StatMod {
-                effect: Ef::FLESH_GOLEM_PLAGUE,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
-                    move_speed_pct: -(slow as i16),
-                    incoming_damage_pct: amp as i16,
-                    ..StatDelta::ZERO
-                },
-                flags: ModFlags::NONE,
-            };
-            self.apply_ability_stat_mod(on, plague, Some(by), Ab::FLESH_GOLEM, Some(dur));
-        }
+        let slow = self.lv_int(by, &d.slow, lvl).abs();
+        let amp = self.lv_int(by, &d.damage_amp, lvl);
+        let dur = self.lv_ticks(by, &d.slow_duration, lvl);
+        let plague = Mk::StatMod {
+            effect: Ef::FLESH_GOLEM_PLAGUE,
+            dispel: CoreDispel::Basic,
+            stackable: false,
+            delta: StatDelta {
+                move_speed_pct: -(slow as i16),
+                incoming_damage_pct: amp as i16,
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+        };
+        self.apply_ability_stat_mod(on, plague, Some(by), Ab::FLESH_GOLEM, Some(dur));
         if self.lv_int(by, &d.spawn_zombie_on_attack, lvl) > 0 {
             let z_dur = self.lv_ticks(by, &d.zombie_duration, lvl).max(30);
             self.spawn_zombie_for_target(by, on, z_dur, 1);

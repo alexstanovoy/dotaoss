@@ -379,7 +379,7 @@ impl World {
             AbilityId::PRIMAL_ROAR,
             Some(stun_ticks),
         );
-        let mut primary_hit = Hit::spell(
+        let primary_hit = Hit::spell(
             Some(caster),
             Some(Inflictor::Ability(AbilityId::PRIMAL_ROAR)),
             uc.target,
@@ -387,7 +387,6 @@ impl World {
             DamageKind::Magical,
             amp_bp,
         );
-        primary_hit.pierces_immunity = true;
         self.hits.push_back(primary_hit);
 
         self.primal_roar_push_secondaries(caster, level, uc, amp_bp);
@@ -450,12 +449,7 @@ impl World {
         distance: i32,
         duration: u32,
     ) {
-        if self.is_debuff_immune(enemy)
-            || self
-                .stats
-                .get(enemy)
-                .is_some_and(|stats| stats.spell_immune)
-            || self.push.contains(enemy)
+        if self.blocks_instant_effect(enemy, false)
             || self
                 .def
                 .get(enemy)
@@ -478,7 +472,7 @@ impl World {
             x: pos.x + offset.x,
             y: pos.y + offset.y,
         });
-        self.push.insert(
+        let _ = self.start_forced_motion(
             enemy,
             Push {
                 source: caster,
@@ -499,7 +493,6 @@ impl World {
                 kind: crate::game::PushKind::Carry,
             },
         );
-        self.forget_walk(enemy);
     }
 
     fn primal_roar_haste_allies(&mut self, caster: Entity, level: usize) {

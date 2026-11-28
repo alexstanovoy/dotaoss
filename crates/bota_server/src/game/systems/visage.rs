@@ -174,7 +174,7 @@ impl World {
                 None,
                 0,
                 0,
-                true,
+                true, // Immunity admission only. The resolved hit uses the spell’s resistance rule.
                 false,
             );
         }
@@ -633,10 +633,9 @@ impl World {
     }
 
     fn collect_soul_carriers(&self) -> Vec<(Entity, Vec2, i32, i32, i32, u32)> {
-        self.seats
-            .iter()
-            .filter_map(|s| {
-                let u = s.unit?;
+        self.kit_carrying_heroes()
+            .into_iter()
+            .filter_map(|u| {
                 let lvl = self
                     .carried_level(u, AbilityId::SOUL_ASSUMPTION)
                     .checked_sub(1)?;
@@ -701,7 +700,10 @@ impl World {
     }
 
     fn try_shed_cloak_layer(&mut self, blow: &Landed) {
-        if !self.is_hero(blow.target) {
+        if !self.is_non_illusion_hero(blow.target)
+            || self.broken(blow.target)
+            || !self.is_positive_hostile_harm(blow)
+        {
             return;
         }
         let Some(lvl) = self
@@ -710,12 +712,6 @@ impl World {
         else {
             return;
         };
-        if !blow
-            .source
-            .is_some_and(|src| self.is_hero(src) || self.owner.contains(src))
-        {
-            return;
-        }
         let lvl = usize::from(lvl);
         let min_dmg = self.lv_int(
             blow.target,
@@ -846,10 +842,7 @@ impl World {
         }
         self.tick_cloak_recoveries();
         self.tick_visage_recalls();
-        for idx in 0..self.seats.len() {
-            let Some(owner) = self.seats[idx].unit else {
-                continue;
-            };
+        for owner in self.kit_carrying_heroes() {
             if let Some(lvl) = self
                 .carried_level(owner, AbilityId::GRAVEKEEPERS_CLOAK)
                 .checked_sub(1)
@@ -913,6 +906,7 @@ impl World {
                 owner,
                 Modifier {
                     cached_radius: Some(desired),
+                    breakable: true,
                     ..Modifier::new(
                         ModifierKind::StatMod {
                             effect: EffectId::GRAVEKEEPERS_CLOAK,
@@ -962,6 +956,7 @@ impl World {
             familiar,
             Modifier {
                 cached_radius: Some(i32::from(reduction)),
+                breakable: true,
                 ..Modifier::new(
                     ModifierKind::StatMod {
                         effect: EffectId::GRAVEKEEPERS_CLOAK_AURA,

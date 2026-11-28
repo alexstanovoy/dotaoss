@@ -468,3 +468,291 @@ fn starforge_waits_until_the_last_stun_ends() {
     f.world.take_modifier(f.foe, other_stun, Some(f.hero));
     assert!(burn(&f), "the last stun ended");
 }
+
+fn sample_landed(
+    source: Option<crate::game::Entity>,
+    target: crate::game::Entity,
+    at: bota_proto::Vec2,
+) -> crate::game::Landed {
+    use crate::game::{HitEffect, Landed, Riders};
+    use bota_proto::{DamageKind, Fixed, Team};
+    Landed {
+        source,
+        inflictor: None,
+        target,
+        target_hp_before: Fixed::from_int(500),
+        amount: 40,
+        kind: DamageKind::Magical,
+        at,
+        side: Team::Radiant,
+        fatal: false,
+        attack: false,
+        spell: true,
+        removal: false,
+        reflected: false,
+        critical: false,
+        damage_bonus: false,
+        chaos_strike: false,
+        item_potency: bota_core::ItemPotency::FULL,
+        riders: Riders::NONE,
+        stolen: 40,
+        dealt: 40,
+        outgoing: 40,
+        dispersed: 0,
+        effect: HitEffect::None,
+        vendetta: None,
+        tidebringer: false,
+    }
+}
+
+#[test]
+fn damage_source_classification_and_positive_hostile_harm_seam() {
+    use crate::game::{DamageSourceClass, Hit, Landed};
+    use bota_proto::{DamageKind, Team, Vec2};
+
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 300);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::LION, (100, 0));
+    let lane_creep = f.world.spawn_unit(
+        &bota_core::MELEE_CREEP,
+        Team::Dire,
+        f.mid + Vec2::from_ints(200, 0),
+    );
+    let summon = f.world.spawn_timed_summon(
+        f.foe,
+        AbilityId::EARTH_SPIKE,
+        &bota_core::MELEE_CREEP,
+        f.mid + Vec2::from_ints(240, 0),
+        300,
+        None,
+        1,
+    );
+    let neutral = f.world.spawn_neutral(
+        bota_core::NeutralKind::Kobold,
+        f.mid + Vec2::from_ints(280, 0),
+        1,
+        0,
+    );
+    f.world.settle();
+
+    let expected = [
+        (Some(f.hero), DamageSourceClass::SelfInflicted),
+        (Some(ally), DamageSourceClass::Ally),
+        (Some(f.foe), DamageSourceClass::HostileHero),
+        (Some(summon), DamageSourceClass::HostilePlayerControlled),
+        (Some(lane_creep), DamageSourceClass::HostileLaneCreep),
+        (Some(neutral), DamageSourceClass::HostileNeutral),
+        (None, DamageSourceClass::Unknown),
+    ];
+    for (source, class) in expected {
+        assert_eq!(f.world.classify_damage_source(source, f.hero), class);
+    }
+
+    let hit = Hit::spell(Some(f.foe), None, f.hero, 50, DamageKind::Magical, 10_000)
+        .with_reflected(true)
+        .with_spares(true)
+        .with_no_lifesteal(true);
+    assert!(hit.reflected && hit.spares && hit.no_lifesteal);
+
+    let landed = sample_landed(Some(f.foe), f.hero, f.pos(f.hero));
+    assert_eq!(landed.paid_damage(), 40);
+    assert!(f.world.is_positive_hostile_harm(&landed));
+    let reject = |mutate: fn(&mut Landed)| {
+        let mut copy = landed;
+        mutate(&mut copy);
+        assert!(!f.world.is_positive_hostile_harm(&copy));
+    };
+    reject(|l| l.removal = true);
+    reject(|l| l.reflected = true);
+    reject(|l| l.amount = 0);
+    assert!(!f.world.is_positive_hostile_harm(&Landed {
+        source: Some(lane_creep),
+        ..landed
+    }));
+}
+
+#[test]
+fn immunity_allegiance_visibility_control_and_phase_seam_adapters() {
+    use crate::game::ModifierAllegiance;
+    use bota_core::control::Act;
+    use bota_proto::Team;
+
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 300);
+    f.world.settle();
+
+    assert!(!f.world.blocks_instant_effect(f.foe, false));
+    f.world.put_modifier_allegiant(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(60)),
+        ModifierAllegiance::Friendly,
+    );
+    assert!(f.world.blocks_instant_effect(f.foe, false));
+    assert!(!f.world.blocks_instant_effect(f.foe, true));
+
+    let stun = Modifier::new(ModifierKind::Stunned, Some(f.foe), None, Some(30));
+    assert_eq!(
+        f.world.modifier_allegiance(f.hero, &stun),
+        ModifierAllegiance::Hostile
+    );
+    assert!(f.world.modifier_is_hostile(f.hero, &stun));
+    f.world
+        .put_modifier_allegiant(f.hero, stun, ModifierAllegiance::Hostile);
+    assert!(!f.world.can_act(f.hero, Act::Cast));
+    assert!(f.world.action_allows_teleport(f.hero));
+    assert!(f.world.action_control(f.hero).interrupts_channel());
+    assert!(f.world.target_visible_to_side(f.foe, Team::Radiant));
+
+    f.world.resolve_free_pathing_transitions();
+    f.world.on_free_pathing_ended(f.hero);
+    f.world.disjoint(f.hero);
+    f.world.disjoint_undetected(f.hero);
+    f.world.step_tracking_phase();
+}
+
+#[test]
+fn dual_target_control_uses_cast_allegiance_for_resistance() {
+    use bota_proto::{AbilityId as Ab, EffectId as Ef, Team};
+
+    for (hero, ability, effect) in [
+        (
+            HeroId::OBSIDIAN_DESTROYER,
+            Ab::ASTRAL_IMPRISONMENT,
+            Ef::ASTRAL_IMPRISONMENT_PRISON,
+        ),
+        (HeroId::BANE, Ab::NIGHTMARE, Ef::BANE_NIGHTMARE),
+        (
+            HeroId::SHADOW_DEMON,
+            Ab::DISRUPTION,
+            Ef::SHADOW_DEMON_DISRUPTION,
+        ),
+    ] {
+        let duration = |team, resistant| {
+            let mut fx = HeroTestFixture::new(hero, 1500);
+            let caster = fx.hero;
+            let target = fx.spawn_seated(2, team, HeroId::PUDGE, (150, 0));
+            if resistant {
+                super::support::put_on(
+                    &mut fx.world,
+                    target,
+                    ModifierKind::StatMod {
+                        effect: EffectId::HASTENED,
+                        dispel: bota_core::Dispel::No,
+                        stackable: false,
+                        delta: bota_core::StatDelta {
+                            status_resist_pct: 50,
+                            ..bota_core::StatDelta::ZERO
+                        },
+                        flags: bota_core::ModFlags::NONE,
+                    },
+                    100,
+                );
+            }
+            fx.world.settle();
+            let aim = Target::Unit(crate::game::wire_id(target));
+            assert!(match ability {
+                Ab::ASTRAL_IMPRISONMENT => fx.world.cast_astral_imprisonment(caster, 0, aim),
+                Ab::NIGHTMARE => fx.world.cast_nightmare(caster, 0, aim),
+                Ab::DISRUPTION => fx.world.cast_disruption(caster, 0, aim).is_some(),
+                _ => unreachable!(),
+            });
+            control_duration(&fx, target, effect, team)
+        };
+        assert_eq!(
+            duration(Team::Radiant, true),
+            duration(Team::Radiant, false)
+        );
+        assert!(duration(Team::Dire, true) < duration(Team::Dire, false));
+    }
+}
+
+fn control_duration(
+    fx: &HeroTestFixture,
+    target: crate::game::Entity,
+    effect: EffectId,
+    team: bota_proto::Team,
+) -> u32 {
+    use crate::game::ModifierAllegiance;
+    let held = fx
+        .world
+        .modifiers
+        .get(target)
+        .unwrap()
+        .active()
+        .find(|modifier| modifier.kind.effect_id() == effect)
+        .unwrap();
+    let expected = if team == bota_proto::Team::Radiant {
+        ModifierAllegiance::Friendly
+    } else {
+        ModifierAllegiance::Hostile
+    };
+    assert_eq!(
+        fx.world.modifier_allegiance(target, held),
+        expected,
+        "{effect:?}"
+    );
+    held.ticks_total.unwrap()
+}
+
+#[test]
+fn hostile_cyclone_is_fixed_and_disseminate_tracks_its_target_side() {
+    use crate::game::ModifierAllegiance;
+    use bota_proto::{EffectId as Ef, Team};
+    let mut fx = HeroTestFixture::new(HeroId::SHADOW_DEMON, 150);
+    let (caster, enemy) = (fx.hero, fx.foe);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::PUDGE, (150, 50));
+    fx.world.refresh_stats();
+    let cyclone = bota_core::item_def(ItemId::CYCLONE).unwrap();
+    assert!(fx.world.use_effect(
+        caster,
+        0,
+        (ItemId::CYCLONE, cyclone),
+        Target::Unit(crate::game::wire_id(enemy))
+    ));
+    let held = fx
+        .world
+        .modifiers
+        .get(enemy)
+        .unwrap()
+        .active()
+        .find(|m| m.kind.effect_id() == Ef::CYCLONE)
+        .unwrap();
+    assert_eq!(held.ticks_total, Some(75));
+    assert_eq!(
+        fx.world.modifier_allegiance(enemy, held),
+        ModifierAllegiance::Hostile
+    );
+    fx.step(76);
+    for (unit, want) in [
+        (ally, ModifierAllegiance::Friendly),
+        (enemy, ModifierAllegiance::Hostile),
+    ] {
+        assert!(
+            fx.world
+                .cast_disseminate(caster, 0, Target::Unit(crate::game::wire_id(unit)))
+        );
+        let modifier = fx
+            .world
+            .modifiers
+            .get(unit)
+            .unwrap()
+            .active()
+            .find(|held| held.kind.effect_id() == Ef::SHADOW_DEMON_DISSEMINATE)
+            .unwrap();
+        assert_eq!(fx.world.modifier_allegiance(unit, modifier), want);
+    }
+}
+
+#[test]
+fn spiked_carapace_stun_attaches_dormantly_to_an_immune_attacker() {
+    let mut fx = HeroTestFixture::new(HeroId::NYX_ASSASSIN, 150);
+    super::support::put_on(&mut fx.world, fx.foe, ModifierKind::SpellImmunity, 60);
+    fx.world.refresh_stats();
+    fx.world
+        .trigger_spiked_carapace(crate::game::CarapaceTrigger {
+            wearer: fx.hero,
+            attacker: fx.foe,
+            amount: 100,
+            kind: bota_proto::DamageKind::Magical,
+        });
+    assert!(fx.has_effect(fx.foe, EffectId::STUNNED));
+    assert!(!fx.world.controlled(fx.foe, bota_core::Control::Stun));
+}

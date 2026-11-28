@@ -873,8 +873,9 @@ fn side_lane_corners_and_ranged_spawn_rank_stay_walkable_and_match_742_geometry(
     }
 }
 
-#[test]
-fn lane_creeps_pulled_out_of_lane_slow_without_distorting_in_lane_wave_marching() {
+/// A match at the ninth minute with a wave out, past the early waves' haste and slow, and the
+/// Radiant melee creep of `lane` in it.
+fn a_wave_and_its_creep(lane: u8) -> (World, Entity) {
     let mut world = a_match_with_nobody_in_it(745, MapId(0));
     world.spawn_wave(17);
     let creep = world
@@ -882,46 +883,159 @@ fn lane_creeps_pulled_out_of_lane_slow_without_distorting_in_lane_wave_marching(
         .iter()
         .find(|&e| {
             world.team.get(e) == Some(&Team::Radiant)
-                && world.lane.get(e) == Some(&Lane(rules::LANE_MID))
+                && world.lane.get(e) == Some(&Lane(lane))
                 && world.kind.get(e) == Some(&UnitKind::CreepMelee)
         })
-        .expect("Radiant mid melee creep");
+        .expect("a Radiant melee creep");
+    (world, creep)
+}
 
-    // 1. Normal in-lane marching keeps full 325 u/s lane speed.
-    assert!(!world.is_lane_creep_out_of_lane(creep));
-    assert_eq!(
-        world.stats.get(creep).expect("stats").move_speed.to_int(),
-        rules::CREEP_MOVE_SPEED
-    );
-
-    // 2. Pull the lane creep 1000u orthogonal to the mid lane line chasing a neutral target:
-    //    `modifier_lane_creep_out_of_lane_slow` (~6.5% slow) reduces speed from 325 to ~303-304 u/s.
-    let off_lane_pos = Vec2::from_ints(7000, 9500);
-    world.transform.get_mut(creep).expect("pos").pos = off_lane_pos;
-    let neutral = world.spawn_unit(
-        &bota_core::MELEE_CREEP,
-        Team::Neutral,
-        off_lane_pos + Vec2::from_ints(200, 0),
-    );
-    world.settle();
-    world.set_target(creep, neutral);
-    world.settle();
-    assert!(world.is_lane_creep_out_of_lane(creep));
-    let pulled_ms = world.stats.get(creep).expect("stats").move_speed.to_int();
-    assert!(
-        (303..=304).contains(&pulled_ms),
-        "out-of-lane pulled creep speed should be ~304 u/s (6.5% slow from 325), got {pulled_ms}"
-    );
-
-    // 3. Once the target is cleared and the creep returns to its lane route, full 325 u/s resumes.
-    world.target.remove(creep);
-    if let Some(ai) = world.lane_ai.get_mut(creep) {
-        ai.last_seen = None;
+/// Holds a creep at `at` for `ticks` ticks, as a pull that keeps it there would.
+fn hold_at(world: &mut World, creep: Entity, at: Vec2, ticks: u32) {
+    for _ in 0..ticks {
+        world.transform.get_mut(creep).expect("pos").pos = at;
+        world.step();
     }
-    world.settle();
+    world.transform.get_mut(creep).expect("pos").pos = at;
+}
+
+fn move_speed(world: &World, creep: Entity) -> Fixed {
+    world.stats.get(creep).expect("stats").move_speed
+}
+
+/// Hundredths of a unit a second, as build 6997's traces give speeds.
+fn hundredths(speed: Fixed) -> i64 {
+    i64::from(speed.raw) * 100 / i64::from(Fixed::ONE.raw)
+}
+
+#[test]
+fn a_lane_creep_off_its_lane_slows_a_step_each_half_second_up_to_a_quarter() {
+    // Build 6997, a melee creep of 325 held 1300 off its lane with no target: 5 stacks and 321.75
+    // after the first half second, 15 and 315.25, 60 and 276.25, then 100 and 243.75 from ten
+    // seconds on; 325 again once back in its lane.
+    let (mut world, creep) = a_wave_and_its_creep(rules::LANE_MID);
+    assert_eq!(move_speed(&world, creep).to_int(), rules::CREEP_MOVE_SPEED);
+    let in_lane = world.pos(creep).expect("standing");
+    let off_lane = Vec2::from_ints(7000, 9500);
+    let mut held = 0;
+    for (ticks, speed) in [
+        (14, 32_500),
+        (15, 32_175),
+        (45, 31_525),
+        (180, 27_625),
+        (300, 24_375),
+        (360, 24_375),
+    ] {
+        hold_at(&mut world, creep, off_lane, ticks - held);
+        held = ticks;
+        assert!(world.is_lane_creep_out_of_lane(creep));
+        assert_eq!(
+            hundredths(move_speed(&world, creep)),
+            speed,
+            "{ticks} ticks off its lane"
+        );
+    }
+    hold_at(&mut world, creep, in_lane, 1);
     assert!(!world.is_lane_creep_out_of_lane(creep));
     assert_eq!(
-        world.stats.get(creep).expect("stats").move_speed.to_int(),
-        rules::CREEP_MOVE_SPEED
+        move_speed(&world, creep).to_int(),
+        rules::CREEP_MOVE_SPEED,
+        "back in its lane"
     );
+}
+
+#[test]
+fn a_lane_creep_chasing_a_hero_off_its_lane_slows_as_one_chasing_nothing() {
+    // Build 6997: a creep off its lane with only Axe in range, Axe its target, reads 60 stacks
+    // and 276.25 at 6.5 s; the slow asks nothing of what it chases.
+    let (mut world, creep) = a_wave_and_its_creep(rules::LANE_MID);
+    let off_lane = Vec2::from_ints(7000, 9500);
+    let axe = seat_hero(
+        &mut world,
+        1,
+        Team::Dire,
+        off_lane + Vec2::from_ints(150, 0),
+    );
+    world.set_target(creep, axe);
+    hold_at(&mut world, creep, off_lane, 180);
+    assert_eq!(world.target_of(creep), Some(axe));
+    assert_eq!(hundredths(move_speed(&world, creep)), 27_625);
+}
+
+#[test]
+fn a_lane_creep_pulled_near_a_safe_lane_tier_one_tower_is_not_slowed() {
+    // PN 7.42: "Pulls near Tier 1 safelane towers don't count and apply no slow". A spot 1760
+    // above the Radiant's bottom lane and some 1840 from its tier-one tower.
+    let (mut world, creep) = a_wave_and_its_creep(rules::LANE_BOT);
+    let pull = Vec2::from_ints(13500, 4600);
+    let route = lane_polyline(world.map, rules::LANE_BOT);
+    let off = route
+        .as_slice()
+        .windows(2)
+        .map(|w| bota_core::segment_distance_squared(pull, w[0], w[1]))
+        .min()
+        .expect("a route");
+    assert!(
+        off > rules::units(rules::LANE_CREEP_CORRIDOR_RADIUS).squared_raw(),
+        "off the lane"
+    );
+    hold_at(&mut world, creep, pull, 90);
+    assert!(!world.is_lane_creep_out_of_lane(creep));
+    assert_eq!(move_speed(&world, creep).to_int(), rules::CREEP_MOVE_SPEED);
+}
+
+#[test]
+fn a_wave_marching_from_its_base_never_counts_as_off_its_lane() {
+    // Each side's walked route starts past its base; the stretch from the spawn to it is lane too.
+    let mut world = a_match_with_nobody_in_it(742, MapId(0));
+    world.spawn_wave(17);
+    for _ in 0..(20 * rules::TICKS_PER_SECOND) {
+        world.step();
+        for (creep, march) in world.march.iter() {
+            assert_eq!(
+                march.off_lane_ticks,
+                0,
+                "{creep:?} at {:?}",
+                world.pos(creep)
+            );
+        }
+    }
+}
+
+#[test]
+fn out_of_lane_slow_stacks_with_modifiers_and_respects_slow_resistance() {
+    let (mut world, creep) = a_wave_and_its_creep(rules::LANE_MID);
+    let off_lane = Vec2::from_ints(7000, 9500);
+    hold_at(&mut world, creep, off_lane, 300);
+    assert_eq!(hundredths(move_speed(&world, creep)), 24_375);
+
+    // Add a 20% move slow modifier: 25% off-lane slow + 20% modifier slow = 45% total slow (178.75 u/s).
+    world.put_modifier(
+        creep,
+        crate::game::Modifier::new(
+            bota_core::ModifierKind::Slowed { pct: 20 },
+            None,
+            None,
+            Some(60),
+        ),
+    );
+    world.settle();
+    assert_eq!(hundredths(move_speed(&world, creep)), 17_875);
+
+    // Add 25% slow resistance (Roshan Devotion): reduces 45% slow to 33.75% (325 * 0.6625 = 215.3125 -> 21_531).
+    world.put_modifier(
+        creep,
+        crate::game::Modifier::new(
+            bota_core::ModifierKind::Spell {
+                ability: bota_core::NeutralAbility::Devotion,
+                level: 1,
+                amount: 0,
+            },
+            None,
+            None,
+            Some(60),
+        ),
+    );
+    world.settle();
+    assert_eq!(hundredths(move_speed(&world, creep)), 21_531);
 }

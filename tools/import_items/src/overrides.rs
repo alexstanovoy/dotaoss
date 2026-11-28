@@ -14,6 +14,8 @@ pub const PATCH: &str = "7.42a";
 pub enum Field {
     /// `AbilityCooldown`, in seconds.
     Cooldown,
+    /// `AbilitySharedCooldown`.
+    SharedCooldown,
     /// `ItemStockInitial`.
     StockInitial,
     /// One entry of `AbilityValues` by key; an empty override value removes a stale script key.
@@ -33,16 +35,16 @@ pub struct Override {
 /// Every override.
 pub const OVERRIDES: &[Override] = &[
     Override {
-        item: "item_ward_observer",
-        field: Field::Cooldown,
-        value: "0.5",
-        evidence: "Dota 7.42: Observer Ward placement cooldown is 0.5 s (items.txt holds 1.0)",
+        item: "item_refresher",
+        field: Field::SharedCooldown,
+        value: "refresher",
+        evidence: "Build 6997 batch 14: Refresher Orb starts the Shard's 180 s cooldown",
     },
     Override {
-        item: "item_ward_sentry",
-        field: Field::Cooldown,
-        value: "0.5",
-        evidence: "Dota 7.42: Sentry Ward placement cooldown is 0.5 s (items.txt holds 1.0)",
+        item: "item_refresher_shard",
+        field: Field::SharedCooldown,
+        value: "refresher",
+        evidence: "Build 6997 batch 14: Refresher Shard starts the Orb's 180 s cooldown",
     },
     Override {
         item: "item_ward_dispenser",
@@ -96,6 +98,7 @@ pub fn apply(item: &mut Item) -> Result<(), String> {
         let fail = |why: String| format!("override of {} {:?}: {why}", o.item, o.field);
         let changed = match o.field {
             Field::Cooldown => replace(&mut item.cooldown, dec::milli(o.value).map_err(fail)?),
+            Field::SharedCooldown => replace(&mut item.shared_cooldown, Some(o.value.to_owned())),
             Field::StockInitial => {
                 let target = dec::whole(o.value).map_err(fail)?;
                 let Some((initial, _, _, _)) = &mut item.stock else {

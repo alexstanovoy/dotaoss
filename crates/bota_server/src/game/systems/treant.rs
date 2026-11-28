@@ -93,14 +93,6 @@ impl StateHash for EnchantedTree {
     }
 }
 
-/// Per-unit charge tracker for Eyes in the Forest (`AbilityCharges = 2`, `135s` restore).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct EyeCharges {
-    pub unit: Entity,
-    pub charges: u8,
-    pub restore_ticks: u16,
-}
-
 /// Active decaying damage block from Living Armor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct LivingArmorBlock {
@@ -139,7 +131,6 @@ pub struct GuiseGrace {
 pub struct TreantState {
     pub vine_casts: Vec<VineCast>,
     pub eyes: Vec<EnchantedTree>,
-    pub eye_charges: Vec<EyeCharges>,
     pub living_armor_blocks: Vec<LivingArmorBlock>,
     pub leech_pulses: Vec<LeechPulse>,
     pub guise_grace: Vec<GuiseGrace>,
@@ -150,14 +141,12 @@ impl TreantState {
         let Self {
             vine_casts,
             eyes,
-            eye_charges,
             living_armor_blocks,
             leech_pulses,
             guise_grace,
         } = self;
         vine_casts.is_empty()
             && eyes.is_empty()
-            && eye_charges.is_empty()
             && living_armor_blocks.is_empty()
             && leech_pulses.is_empty()
             && guise_grace.is_empty()
@@ -173,10 +162,6 @@ impl StateHash for TreantState {
         if !self.eyes.is_empty() {
             h.u8(0x24);
             self.eyes.state_hash(h);
-        }
-        if !self.eye_charges.is_empty() {
-            h.u8(0x25);
-            self.eye_charges.state_hash(h);
         }
         if !self.living_armor_blocks.is_empty() {
             h.u8(0x26);
@@ -652,8 +637,7 @@ impl World {
         let range = self.ability_cast_range(caster, Ab::EYES_IN_THE_FOREST, 1, false);
         let reach = r::units(self.reach_of(caster, range) + r::CAST_RANGE_MOTION_BUFFER);
         let (tree, at) = self.nearest_standing_tree(from, reach, aim)?;
-        let max = self.lv_int(caster, &data.ability_charges, 0).clamp(1, 10) as u8;
-        let slot_cd = self.spend_eye_charge(caster, max, self.eye_restore_ticks(caster))?;
+        let adjust = self.consume_ability_charge(caster, Ab::EYES_IN_THE_FOREST)?;
         self.remove_eyes_where(|_, eye| eye.owner == caster && eye.tree == tree);
         let duration = self.lv_ticks(caster, &data.duration, 0);
         let hits = self.lv_int(caster, &data.hits_to_kill, 0) as u16;
@@ -675,17 +659,7 @@ impl World {
             vision_radius: self.lv_aoe(caster, &data.vision_aoe, 0),
             unit,
         });
-        Some(CooldownAdjust::Set(slot_cd))
-    }
-
-    fn eye_restore_ticks(&self, unit: Entity) -> u16 {
-        let raw = self.lv_ticks(
-            unit,
-            &TREANT_EYES_IN_THE_FOREST_V.ability_charge_restore_time,
-            0,
-        );
-        self.cooldown_after_rate(unit, raw)
-            .clamp(1, u32::from(u16::MAX)) as u16
+        Some(adjust)
     }
 
     fn remove_eyes_where(&mut self, pred: impl Fn(&Self, &EnchantedTree) -> bool) -> bool {
@@ -709,35 +683,6 @@ impl World {
     pub(crate) fn remove_eye_hosts(&mut self) -> bool {
         self.remove_eyes_where(|world, eye| {
             world.trees.spot(eye.tree).is_none() || !world.alive(eye.unit)
-        })
-    }
-
-    fn spend_eye_charge(&mut self, unit: Entity, max_c: u8, restore: u16) -> Option<u32> {
-        let pos = self
-            .treant
-            .eye_charges
-            .iter()
-            .position(|c| c.unit == unit)
-            .unwrap_or_else(|| {
-                self.treant.eye_charges.push(EyeCharges {
-                    unit,
-                    charges: max_c,
-                    restore_ticks: 0,
-                });
-                self.treant.eye_charges.len() - 1
-            });
-        let entry = &mut self.treant.eye_charges[pos];
-        if entry.charges == 0 {
-            return None;
-        }
-        entry.charges -= 1;
-        if entry.charges < max_c && entry.restore_ticks == 0 {
-            entry.restore_ticks = restore;
-        }
-        Some(if entry.charges == 0 {
-            u32::from(entry.restore_ticks)
-        } else {
-            0
         })
     }
 
@@ -983,26 +928,6 @@ impl World {
 
     fn tick_eyes(&mut self) {
         self.remove_eye_hosts();
-        let mut charges = std::mem::take(&mut self.treant.eye_charges);
-        charges.retain_mut(|entry| {
-            if !self.entities.contains(entry.unit) {
-                return false;
-            }
-            let max = self
-                .lv_int(entry.unit, &TREANT_EYES_IN_THE_FOREST_V.ability_charges, 0)
-                .clamp(1, 10) as u8;
-            if entry.charges < max {
-                entry.restore_ticks = entry.restore_ticks.saturating_sub(1);
-                if entry.restore_ticks == 0 {
-                    entry.charges += 1;
-                    if entry.charges < max {
-                        entry.restore_ticks = self.eye_restore_ticks(entry.unit);
-                    }
-                }
-            }
-            entry.charges < max
-        });
-        self.treant.eye_charges = charges;
     }
 
     fn tick_leech_pulses(&mut self) {
@@ -1225,7 +1150,6 @@ impl World {
         if full {
             self.treant.vine_casts.retain(|p| p.owner != entity);
             self.remove_eyes_where(|_, eye| eye.owner == entity);
-            self.treant.eye_charges.retain(|c| c.unit != entity);
             self.treant.leech_pulses.retain(|p| p.owner != entity);
         }
     }

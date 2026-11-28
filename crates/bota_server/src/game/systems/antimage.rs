@@ -155,10 +155,7 @@ impl World {
             return true;
         }
         let stun_ticks = self.lv_ticks(caster, &MV_V.mana_void_ministun, lvl);
-        if stun_ticks > 0
-            && !self.is_debuff_immune(on)
-            && !self.stats.get(on).is_some_and(|s| s.spell_immune)
-        {
+        if stun_ticks > 0 {
             let stun = Mk::Control {
                 control: Control::Stun,
                 effect: Ef::STUNNED,
@@ -191,8 +188,7 @@ impl World {
             || self.structure(on)
             || self.kind.get(on) == Some(&UnitKind::Ward)
             || self.is_spell_blocked(on, false)
-            || self.is_debuff_immune(on)
-            || self.stats.get(on).is_some_and(|s| s.spell_immune)
+            || self.blocks_instant_effect(on, false)
         {
             return;
         }

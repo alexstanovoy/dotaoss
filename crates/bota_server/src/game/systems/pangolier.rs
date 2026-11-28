@@ -371,7 +371,7 @@ impl World {
             Ab::SHIELD_CRASH,
             Some(u32::from(total) + 2),
         );
-        self.push.remove(u);
+        self.handoff_forced_motion_to_owner(u);
         self.forget_walk(u);
         self.ensure_stats(u);
         Some(CooldownAdjust::Set(self.lv_ticks(
@@ -980,7 +980,7 @@ impl World {
                 flags: ModFlags::STUNNED,
             };
             self.apply_ability_mod(victim, stun, Some(caster), ability, Some(stun_ticks));
-            if self.is_debuff_immune(victim) {
+            if self.blocks_instant_effect(victim, false) {
                 continue;
             }
             let knockback_ticks = self.lv_ticks(caster, values.jump_recover_time, lvl).max(1);

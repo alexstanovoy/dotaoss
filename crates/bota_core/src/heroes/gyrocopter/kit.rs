@@ -65,6 +65,7 @@ pub const GYROCOPTER: UnitDef = UnitDef {
 /// Destroyable Homing Missile unit: 3 hero attacks to kill (creeps/illusions deal 25%).
 pub const HOMING_MISSILE_UNIT: UnitDef = UnitDef {
     kind: UnitKind::Ward,
+    blocks_camp: false,
     max_hp: HOMING_MISSILE_HITS_TO_KILL * QUARTERS_A_PIP,
     hit_count: Some(HitCount::pips(false)),
     hides: false,

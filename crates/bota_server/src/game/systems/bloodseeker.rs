@@ -85,26 +85,6 @@ impl World {
         true
     }
 
-    /// Spends a Scepter Rupture charge when a cast is blocked by Linken's Sphere / Spell Block.
-    pub(crate) fn spend_blocked_rupture(&mut self, caster: Entity) -> Option<CooldownAdjust> {
-        let lvl = usize::from(self.carried_level(caster, Ab::RUPTURE).max(1) - 1);
-        self.spend_rupture_charge(caster, lvl)
-    }
-
-    fn spend_rupture_charge(&mut self, caster: Entity, lvl: usize) -> Option<CooldownAdjust> {
-        if self.item_wave_c.reflecting {
-            return Some(CooldownAdjust::None);
-        }
-        let max_charges = self.lv_int(caster, &RUPTURE_V.ability_charges, lvl).max(0) as u8;
-        if max_charges == 0 {
-            return Some(CooldownAdjust::None);
-        }
-        let restore = self
-            .lv_ticks(caster, &RUPTURE_V.ability_cooldown, lvl)
-            .max(1);
-        self.spend_ability_charge(caster, Ab::RUPTURE, max_charges, restore)
-    }
-
     /// R — Rupture (`bloodseeker_rupture`): pierces Debuff Immunity, Linken's/Lotus blockable,
     /// deals initial current-HP% Pure damage + Pure damage per unit moved (1300u step cap),
     /// and gains 2 charges + reduced cooldown + bonus initial HP% with Aghanim's Scepter.
@@ -116,7 +96,7 @@ impl World {
     ) -> Option<CooldownAdjust> {
         let uc = self.validate_unit_cast(caster, Ab::RUPTURE, target, None, true)?;
         let on = uc.target;
-        let adjust = self.spend_rupture_charge(caster, lvl)?;
+        let adjust = self.consume_ability_charge(caster, Ab::RUPTURE)?;
 
         // Initial casts already handled Linken's pre-cast and Lotus post-cast in `cast.rs`.
         // Only reflected casts need to check the original caster's Linken's Sphere here.
@@ -333,7 +313,6 @@ impl World {
         self.tick_bloodrage_drain();
         self.tick_blood_rites();
         self.tick_ruptures();
-        self.tick_rupture_charges();
         self.tick_thirst();
     }
 
@@ -393,11 +372,7 @@ impl World {
                     rite.damage_amp_bp,
                 );
             }
-            if rite.silence_ticks > 0
-                && self.alive(enemy)
-                && !self.is_debuff_immune(enemy)
-                && !self.stats.get(enemy).is_some_and(|s| s.spell_immune)
-            {
+            if rite.silence_ticks > 0 && self.alive(enemy) {
                 let silence = Mk::StatMod {
                     effect: Ef::SILENCED,
                     dispel: CoreDispel::Basic,
@@ -463,29 +438,6 @@ impl World {
             kept.push(tr);
         }
         self.bloodseeker.ruptures = kept;
-    }
-
-    fn tick_rupture_charges(&mut self) {
-        let candidates = self.snapshot_carrier(Carrier::Ability(Ab::RUPTURE), self.backwards);
-        for e in candidates.iter().copied() {
-            let Some(l) = self.carried_level(e, Ab::RUPTURE).checked_sub(1) else {
-                continue;
-            };
-            let lvl = usize::from(l);
-            let mc = self.lv_int(e, &RUPTURE_V.ability_charges, lvl).max(0) as u8;
-            if mc == 0 {
-                continue;
-            }
-            let restore = self.lv_ticks(e, &RUPTURE_V.ability_cooldown, lvl).max(1);
-            let rec = self.cooldown_after_rate(e, restore);
-            if self.death_prophet.tick_charge(e, Ab::RUPTURE, mc, rec)
-                && let Some(book) = self.abilities.get_mut(e)
-                && let Some(s) = book.slots.iter_mut().find(|s| s.id == Ab::RUPTURE)
-            {
-                s.cooldown = 0;
-            }
-        }
-        self.recycle_entity_snapshot(candidates);
     }
 
     fn tick_thirst(&mut self) {
