@@ -596,6 +596,13 @@ impl World {
             self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == Ef::HUSKAR_LIFE_BREAK_CHARGE
             });
+            if self.alive(caster)
+                && !self.is_cycloned(caster)
+                && !self.is_out_of_world(caster)
+                && let Some(pos) = self.pos(caster)
+            {
+                self.land_forced_move(caster, pos);
+            }
         }
     }
 

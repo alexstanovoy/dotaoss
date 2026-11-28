@@ -9,7 +9,7 @@ use bota_core::{
     Buff, Control, Dispel, ModFlags, ModifierKind, Stat, StatDelta, clamp_to_map, kind_def,
     point_along, rules,
 };
-use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, HeroId, Inflictor, Target, Vec2};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -122,7 +122,9 @@ impl World {
         let drafted = self.drafted_kits.enabled;
         bodies.retain(|&body| {
             self.alive(body)
-                && (drafted || body == caster || self.hero.get(body) == Some(&HeroId::MEEPO))
+                && (drafted
+                    || body == caster
+                    || self.has_ability_slot(body, AbilityId::DIVIDED_WE_STAND))
                 && self
                     .illusion
                     .get(body)

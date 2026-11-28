@@ -5,13 +5,13 @@
 use bota_core::{ModifierKind, map_of};
 use bota_proto::game_limits::MAX_ABILITY_SLOTS;
 use bota_proto::{
-    AbilityId as Ab, AbilitySlot, EffectId as Ef, Fixed, HeroId, Order, RejectReason, SlotId,
-    MapId, Target, Team, Vec2,
+    AbilityId as Ab, AbilitySlot, EffectId as Ef, Fixed, HeroId, MapId, Order, RejectReason,
+    SlotId, Target, Team, Vec2,
 };
 
 use super::hero_harness::{
-    HeroTestFixture, cast_for, full_mana, grant_shard, has_effect, set_level_and_skills,
-    stats_of, step_ticks,
+    HeroTestFixture, cast_for, full_mana, grant_shard, has_effect, set_level_and_skills, stats_of,
+    step_ticks,
 };
 use super::support::seated_hero;
 use crate::game::tree_positions;

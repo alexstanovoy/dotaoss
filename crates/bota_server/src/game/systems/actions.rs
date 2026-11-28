@@ -1295,6 +1295,7 @@ impl World {
             || self.disarmed(entity)
             || self.taunted(entity)
             || self.unleash_recovering(entity)
+            || self.dash_bars_swings(entity)
             || self.cast_out_of_reach(entity)
             || !self.faces(entity, self.cast_spot(entity, pending))
         {

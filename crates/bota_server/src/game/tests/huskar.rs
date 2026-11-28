@@ -544,7 +544,11 @@ fn huskar_mid_leap(offset: i32) -> HeroTestFixture {
 }
 
 fn leaping(f: &HeroTestFixture) -> bool {
-    f.world.huskar.leaps.iter().any(|leap| leap.caster == f.hero)
+    f.world
+        .huskar
+        .leaps
+        .iter()
+        .any(|leap| leap.caster == f.hero)
 }
 
 fn stun(f: &mut HeroTestFixture, pierces_immunity: bool) {
@@ -611,6 +615,34 @@ fn huskar_starts_no_attack_mid_leap() {
                 Some(crate::game::ActionState::Attack { .. })
             ),
             "Huskar swung during the leap"
+        );
+        f.step(1);
+    }
+}
+
+#[test]
+fn huskar_starts_no_manual_burning_spear_swing_mid_leap() {
+    let mut f = huskar_arena(540);
+    set_huskar_skills(&mut f, 18, 0, 4, 0, 3);
+    f.world.fill_pools(f.hero);
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::LIFE_BREAK);
+    let w_slot = slot_of(&f.world, f.hero, AbilityId::BURNING_SPEAR);
+    f.cast(0, r_slot, Target::Unit(wire_id(f.foe)));
+    for _ in 0..30 {
+        if leaping(&f) {
+            break;
+        }
+        f.step(1);
+    }
+    assert!(leaping(&f));
+    f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
+    while leaping(&f) {
+        assert!(
+            !matches!(
+                f.world.action.get(f.hero).map(|action| action.state),
+                Some(crate::game::ActionState::Attack { .. })
+            ),
+            "Huskar started a manual Burning Spear swing mid-leap"
         );
         f.step(1);
     }

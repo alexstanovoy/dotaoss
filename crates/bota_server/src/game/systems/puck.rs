@@ -612,8 +612,7 @@ impl World {
     /// ethereal form, a hex, a stun, leaving the world) also holds the coil's fire; the
     /// cadence does not build up meanwhile, so no burst follows the disable.
     fn fire_dream_coil(&mut self, coil: &mut DreamCoilTether) {
-        if coil.attack_rate_pct == 0 || !self.alive(coil.owner) || !self.coil_owner_attacks(coil)
-        {
+        if coil.attack_rate_pct == 0 || !self.alive(coil.owner) || !self.coil_owner_attacks(coil) {
             return;
         }
         let Some(stats) = self.stats.get(coil.owner) else {
