@@ -136,3 +136,62 @@ fn ticks_spent_initializing_a_heavy_pack_do_not_retire_the_team() {
     drop(native);
     worker.join().expect("exit");
 }
+
+/// A queued turn that starts initializing while the caller waits for it is exempt when the wait
+/// times out: the flag is read when the wait ends, not before it began.
+#[test]
+fn a_turn_that_starts_initializing_during_a_wait_does_not_count_toward_retirement() {
+    let (mut local, mut sessions) = five_against_five();
+    let (requests, input) = mpsc::sync_channel(1);
+    let (output, replies) = mpsc::sync_channel(1);
+    let (ready, startup) = mpsc::channel();
+    let (go, gate) = mpsc::channel::<()>();
+    let (entered, waiting) = mpsc::channel();
+    let (release, blocked) = mpsc::channel::<()>();
+    let worker = thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(move || {
+            let (mut lua, _) = build(radiant_config(), heavy_pack(), Some(&input)).expect("setup");
+            ready.send(lua.initialization_signal()).expect("ready");
+            // The first request stays queued until the caller is waiting on it.
+            gate.recv_timeout(HANG_GUARD).expect("released");
+            let mut held = false;
+            run_with_reply_hook(&mut lua, input, output, |_| {
+                if !std::mem::replace(&mut held, true) {
+                    entered.send(()).expect("initialized");
+                    let _ = blocked.recv_timeout(HANG_GUARD);
+                }
+            });
+        })
+        .expect("worker");
+    let initializing = startup.recv_timeout(HANG_GUARD).expect("startup");
+    let mut native = native_team(requests, replies, worker, HANG_GUARD);
+    native.initializing = initializing;
+    native.after_send = Some(Box::new(|timeout| *timeout = Duration::ZERO));
+    // Queued, not initializing: a late tick that counts.
+    assert_eq!(
+        native.think(&sessions[0]).err(),
+        Some(NativeError::Deadline)
+    );
+    assert_eq!(native.late_ticks, 1);
+    step(&mut local, &mut sessions);
+    // While the caller waits, the queued turn starts and spends its initialization fuel.
+    native.before_wait = Some(Box::new(move || {
+        go.send(()).expect("release the queued turn");
+        waiting
+            .recv_timeout(HANG_GUARD)
+            .expect("the turn initialized");
+    }));
+    assert_eq!(
+        native.think(&sessions[0]).err(),
+        Some(NativeError::Deadline)
+    );
+    assert_eq!(
+        native.late_ticks, 1,
+        "a tick spent initializing does not count"
+    );
+    release.send(()).expect("release the reply");
+    let worker = native.worker.take().expect("worker");
+    drop(native);
+    worker.join().expect("exit");
+}

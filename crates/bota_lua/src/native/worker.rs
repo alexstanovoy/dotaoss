@@ -125,6 +125,9 @@ pub struct NativeTeam {
     #[cfg(test)]
     // Allows a test to expire a sent request after the worker reaches its reply barrier.
     after_send: Option<AfterSendDeadline>,
+    #[cfg(test)]
+    // Lets a test act while the caller waits for a reply, before the wait can end.
+    before_wait: Option<Box<dyn FnOnce() + Send>>,
     requests: Option<SyncSender<Request>>,
     replies: Option<Receiver<Reply>>,
     worker: Option<JoinHandle<()>>,
@@ -257,6 +260,8 @@ impl NativeTeam {
             deadline_ticks: 0,
             #[cfg(test)]
             after_send: None,
+            #[cfg(test)]
+            before_wait: None,
             discard_previous: false,
             initializing: Arc::default(),
             failures: FailureLedger::default(),
@@ -305,10 +310,13 @@ impl NativeTeam {
         }
         self.last_ended = snapshot.ended.is_some();
         self.last_tick = Some(snapshot.tick);
-        // A tick that waits for an initializing turn spends its wall time on that turn.
-        let waited_on_initialization = self.in_flight && self.initializing();
+        // A tick that waits for an initializing turn spends its wall time on that turn. The turn
+        // may start initializing during the wait, so the flag is read when the wait ends.
+        let mut waited_on_initialization = false;
         if self.in_flight {
-            match self.receive(began) {
+            let previous = self.receive(began);
+            waited_on_initialization = self.initializing();
+            match previous {
                 // This reply belongs to the previously missed tick, never the new one.
                 Ok(turn) => self.settle(&turn, Verdict::Discarded),
                 Err(NativeError::Deadline) => return self.late(waited_on_initialization),
@@ -437,6 +445,10 @@ impl NativeTeam {
     }
 
     fn receive(&mut self, began: Instant) -> Reply {
+        #[cfg(test)]
+        if let Some(before_wait) = self.before_wait.take() {
+            before_wait();
+        }
         let Some(remaining) = self.remaining(began) else {
             return Err(NativeError::Deadline);
         };
