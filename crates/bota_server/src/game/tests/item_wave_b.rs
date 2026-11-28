@@ -1174,3 +1174,29 @@ fn disperser_enemy_cast_does_not_dispel_through_bkb_and_grants_wearer_slow_resis
     // 40% slow resist turns -50% slow into -30% slow (still much faster than unresisted -50%).
     assert!(with_slow > without_slow * Fixed::from_ratio(60, 100));
 }
+
+/// Mage Slayer's 35 a second at half-second beats is 18 a beat before armor (build 6997: 18 a
+/// beat at 0 armor); it was once truncated to 17.
+#[test]
+fn mage_slayer_burn_beat_is_eighteen_before_armor() {
+    let (mut world, hero) = out_of_fountain_after_buying(&[ItemId::MAGE_SLAYER]);
+    let at = world.transform.get(hero).expect("standing").pos;
+    let victim = foe_hero(&mut world, at + Vec2::from_ints(150, 0));
+    world.step();
+    assert!(world.alive(victim));
+    let laid = bota_core::item_def(ItemId::MAGE_SLAYER)
+        .and_then(|def| def.on_attack)
+        .expect("Mage Slayer lays a burn");
+    let burn = crate::game::Modifier::new(
+        ModifierKind::Disarmed,
+        Some(hero),
+        Some(bota_proto::Inflictor::Item(ItemId::MAGE_SLAYER)),
+        Some(90),
+    );
+    world.hits.clear();
+    let since = world.tick;
+    world.tick += laid.beat_ticks;
+    world.tick_laid_wave_b(victim, burn, laid, since);
+    let amounts: Vec<i32> = world.hits.iter().map(|hit| hit.amount).collect();
+    assert_eq!(amounts, vec![18]);
+}

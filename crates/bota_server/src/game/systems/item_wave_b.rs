@@ -327,7 +327,7 @@ impl World {
 
     /// Periodic damage beat for an `OnAttack` debuff (`dps`, `max_hp_dps_milli`, or
     /// `int_dps_milli`), supporting both lethal magical damage and non-lethal HP removal.
-    pub(super) fn tick_laid_wave_b(
+    pub(crate) fn tick_laid_wave_b(
         &mut self,
         on: Entity,
         modifier: Modifier,
@@ -352,6 +352,10 @@ impl World {
         } else if laid.max_hp_dps_milli > 0 {
             let max_hp = self.stats.get(on).map_or(0, |st| st.max_hp.to_int().max(0));
             (i64::from(max_hp) * i64::from(laid.max_hp_dps_milli) * beat / (100_000 * tps)) as i32
+        } else if laid.physical_dps {
+            // Mage Slayer's 35 a second at half-second beats lands 18 a beat at 0 armor in
+            // build 6997: the half point rounds up rather than off.
+            ((2 * i64::from(laid.dps) * beat + tps) / (2 * tps)) as i32
         } else {
             (i64::from(laid.dps) * beat / tps) as i32
         };
