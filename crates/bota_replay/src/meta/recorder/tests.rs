@@ -9,7 +9,7 @@ fn frames(bytes: &[u8]) -> Vec<MetaRecord> {
 #[test]
 fn permanent_departures_survive_the_normal_budget_in_a_match_without_a_result() {
     let mut recorder = Recorder {
-        started: true,
+        phase: Phase::Running,
         ..Recorder::default()
     };
     let sample = MetaRecord::Sample {
@@ -48,7 +48,7 @@ fn permanent_departures_survive_the_normal_budget_in_a_match_without_a_result() 
 #[test]
 fn simultaneous_same_kind_building_falls_have_distinct_location_companions() {
     let mut recorder = Recorder {
-        started: true,
+        phase: Phase::Running,
         ..Recorder::default()
     };
     let unit = |idx| EntityId { idx, generation: 1 };
