@@ -236,6 +236,72 @@ fn hurricane_pike_ally_pushes_and_enemy_pushes_both_apart_with_unlimited_range()
     );
 }
 
+fn use_order_on(world: &mut World, seat: u8, on: Entity) {
+    super::hero_harness::order_for(
+        world,
+        seat,
+        bota_proto::Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Unit(wire_id(on)),
+        },
+    );
+}
+
+/// Hurricane Pike reaches an enemy by its 425 enemy range, short of its 650 ally range. The
+/// walk-in once stopped at 650, where the effect then refused the cast.
+#[test]
+fn hurricane_pike_ordered_on_an_enemy_walks_into_its_enemy_range_and_lands() {
+    let (mut world, ranged, foe) = two_heroes(HeroId::SHADOW_FIEND, Team::Dire, HeroId::PUDGE, 550);
+    hand_item(&mut world, ranged, ItemId::HURRICANE_PIKE, 0);
+    give_mana(&mut world, ranged, 500);
+    world.all_vision = true;
+    world.settle();
+
+    use_order_on(&mut world, 0, foe);
+    let mut landed = false;
+    for _ in 0..60 {
+        step_ticks(&mut world, 1);
+        if world.has_pike_unlimited_range(ranged, foe) {
+            landed = true;
+            break;
+        }
+    }
+    assert!(
+        landed,
+        "Pike walked in and landed on the enemy (caster at {:?}, foe at {:?})",
+        world.pos(ranged),
+        world.pos(foe)
+    );
+}
+
+/// Force Staff reaches an enemy by its 850 enemy range, past its 550 ally range. The walk-in
+/// once closed to 550 before pushing.
+#[test]
+fn force_staff_ordered_on_an_enemy_within_its_enemy_range_casts_without_walking() {
+    let (mut world, hero, foe) = two_heroes(HeroId::LION, Team::Dire, HeroId::PUDGE, 800);
+    hand_item(&mut world, hero, ItemId::FORCE_STAFF, 0);
+    give_mana(&mut world, hero, 500);
+    world.all_vision = true;
+    world.settle();
+    let start = world.pos(hero).expect("caster pos");
+    let foe_start = world.pos(foe).expect("foe pos");
+
+    use_order_on(&mut world, 0, foe);
+    step_ticks(&mut world, 30);
+    // Closing to the 550 ally range would have walked some 200.
+    let walked = start.distance_squared(world.pos(hero).expect("caster pos"));
+    assert!(
+        walked < Vec2::from_ints(100, 0).distance_squared(Vec2::ZERO),
+        "caster cast from 800 without closing in, ended at {:?}",
+        world.pos(hero)
+    );
+    assert_ne!(
+        world.pos(foe).expect("foe pos"),
+        foe_start,
+        "Force Staff pushed the enemy from 800"
+    );
+}
+
 #[test]
 fn harpoon_pulls_caster_and_enemy_together_and_procs_echo_double_strike() {
     let (mut world, melee, foe) = two_heroes(HeroId::SVEN, Team::Dire, HeroId::LION, 600);
@@ -259,6 +325,7 @@ fn harpoon_pulls_caster_and_enemy_together_and_procs_echo_double_strike() {
     world.transform.get_mut(melee).expect("tf").pos = Vec2::from_ints(5300, 5000);
     world.transform.get_mut(foe).expect("tf").pos = Vec2::from_ints(5400, 5000);
     world.settle();
+    let attack_speed = world.stats.get(foe).expect("stats").attack_speed;
     order_attack(&mut world, melee, foe);
     step_ticks(&mut world, 25);
     assert!(
@@ -267,10 +334,15 @@ fn harpoon_pulls_caster_and_enemy_together_and_procs_echo_double_strike() {
             foe,
             ModifierKind::EchoSabreSlow {
                 slow_pct: 100,
-                attack_slow: 100,
+                attack_slow: 0,
             },
         ),
         "Harpoon passive Echo Strike applied 100% slow"
+    );
+    // Echo Strike slows movement alone; it once took 100 attack speed too.
+    assert_eq!(
+        world.stats.get(foe).expect("stats").attack_speed,
+        attack_speed
     );
 }
 
@@ -632,6 +704,121 @@ fn glimmer_cape_fades_into_invis_with_ms_and_absorbs_375_magic_barrier() {
     assert!(
         world.health.get(hero).expect("hp").hp.to_int() >= hp_before,
         "Glimmer Cape 375 magic barrier absorbed 200 magical damage"
+    );
+}
+
+fn item_invis_count(world: &World, unit: Entity) -> usize {
+    world.modifiers.get(unit).map_or(0, |on| {
+        on.active()
+            .filter(|held| matches!(held.kind, ModifierKind::ItemInvis { .. }))
+            .count()
+    })
+}
+
+/// A cast under Glimmer Cape reveals its holder for exactly the script's
+/// `secondary_fade_delay`, then hides it again with the barrier intact.
+#[test]
+fn glimmer_cape_fades_back_after_a_cast_by_its_secondary_fade_delay() {
+    let (mut world, hero, _foe) = two_heroes(HeroId::LION, Team::Dire, HeroId::PUDGE, 200);
+    hand_item(&mut world, hero, ItemId::GLIMMER_CAPE, 0);
+    give_mana(&mut world, hero, 500);
+    world.settle();
+    let mut events = Vec::new();
+    assert!(world.use_item(hero, 0, Target::Unit(wire_id(hero)), &mut events));
+    step_ticks(&mut world, 16);
+    assert!(world.stats.get(hero).expect("stats").hides);
+    world.reveal_item_invis(hero);
+    world.settle();
+    assert!(
+        !world.stats.get(hero).expect("stats").hides,
+        "the cast reveals"
+    );
+    let delay = item_def(ItemId::GLIMMER_CAPE)
+        .expect("Glimmer")
+        .value_ticks("secondary_fade_delay");
+    step_ticks(&mut world, delay - 1);
+    assert!(
+        !world.stats.get(hero).expect("stats").hides,
+        "still fading back"
+    );
+    step_ticks(&mut world, 2);
+    assert!(world.stats.get(hero).expect("stats").hides, "hidden again");
+    assert_eq!(item_invis_count(&world, hero), 1, "the Cape stays on");
+}
+
+/// Shadow Blade put on over Glimmer Cape once replaced it as "the same kind", dropping the
+/// Cape's magic barrier.
+#[test]
+fn glimmer_cape_keeps_its_barrier_under_a_later_shadow_blade() {
+    let (mut world, hero, foe) = two_heroes(HeroId::LION, Team::Dire, HeroId::PUDGE, 200);
+    hand_item(&mut world, hero, ItemId::SHADOW_BLADE, 0);
+    world.inventory.get_mut(hero).expect("bag").slots.swap(0, 1);
+    hand_item(&mut world, hero, ItemId::GLIMMER_CAPE, 0);
+    give_mana(&mut world, hero, 500);
+    world.settle();
+
+    let mut events = Vec::new();
+    assert!(world.use_item(hero, 0, Target::Unit(wire_id(hero)), &mut events));
+    step_ticks(&mut world, 16);
+    assert!(world.use_item(hero, 1, Target::None, &mut events));
+    assert_eq!(
+        item_invis_count(&world, hero),
+        2,
+        "both invisibilities held"
+    );
+    step_ticks(&mut world, 10);
+
+    let hp_before = world.health.get(hero).expect("hp").hp.to_int();
+    world.push_hit(
+        Some(foe),
+        hero,
+        200,
+        DamageKind::Magical,
+        Some(Inflictor::Ability(AbilityId::ROT)),
+    );
+    world.step();
+    assert!(
+        world.health.get(hero).expect("hp").hp.to_int() >= hp_before,
+        "the Cape's barrier still soaks 200 magical damage"
+    );
+}
+
+/// An ally's Glimmer Cape put on a hero under Shadow Blade once replaced the blade's
+/// invisibility, and with it the backstab of the attack that ends it.
+#[test]
+fn shadow_blade_keeps_its_backstab_under_an_allys_glimmer_cape() {
+    let (mut world, hero, ally) = two_heroes(HeroId::SVEN, Team::Radiant, HeroId::LION, 100);
+    hand_item(&mut world, hero, ItemId::SHADOW_BLADE, 0);
+    hand_item(&mut world, ally, ItemId::GLIMMER_CAPE, 0);
+    give_mana(&mut world, hero, 500);
+    give_mana(&mut world, ally, 500);
+    world.settle();
+    let mut events = Vec::new();
+    assert!(world.use_item(hero, 0, Target::None, &mut events));
+    step_ticks(&mut world, 10);
+    assert!(world.use_item(ally, 0, Target::Unit(wire_id(hero)), &mut events));
+    assert_eq!(
+        item_invis_count(&world, hero),
+        2,
+        "both invisibilities held"
+    );
+    step_ticks(&mut world, 16);
+
+    let backstab = world.consume_invis_on_attack(hero);
+    assert_eq!(
+        backstab.map(|(damage, _, item)| (damage, item)),
+        Some((
+            item_def(ItemId::SHADOW_BLADE)
+                .expect("blade")
+                .value_int("windwalk_bonus_damage"),
+            Some(ItemId::SHADOW_BLADE)
+        )),
+        "the attack out of the blade's invisibility backstabs"
+    );
+    assert_eq!(
+        item_invis_count(&world, hero),
+        1,
+        "the attack ends the blade's invisibility and leaves the Cape's"
     );
 }
 

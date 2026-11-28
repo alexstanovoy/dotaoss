@@ -54,6 +54,14 @@ pub struct AeonProcCount {
     pub procs: u8,
 }
 
+/// The Static Charge draws already taken from one holder's stream in the tick of `tick`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct StaticChargeDraws {
+    pub holder: Entity,
+    pub tick: u32,
+    pub drawn: u8,
+}
+
 /// Match-scoped Item Wave E runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Wave E items preserve identical digests.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
@@ -66,4 +74,7 @@ pub struct ItemWaveEState {
     pub channeling_meteors: Vec<ChannelingMeteor>,
     #[state_hash(ext = 0xc3)]
     pub aeon_procs: Vec<AeonProcCount>,
+    /// Holders rolled in the latest tick with a Static Charge roll; older ticks are dropped.
+    #[state_hash(ext = 0xc4)]
+    pub static_charge_draws: Vec<StaticChargeDraws>,
 }

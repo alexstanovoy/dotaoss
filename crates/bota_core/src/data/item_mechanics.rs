@@ -1046,8 +1046,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_INFUSED_RAINDROP)
     },
     // Ghost Scepter: its attributes, and Ghost Form, ethereal for a while at once and breaking no
-    // order (`DOTA_ABILITY_BEHAVIOR_IMMEDIATE`). The ethereal cooldown it shares with Ethereal
-    // Blade and Crella's Crozier (`AbilitySharedCooldown`) waits on neither: bota sells neither.
+    // order (`DOTA_ABILITY_BEHAVIOR_IMMEDIATE`). It shares its ethereal cooldown
+    // (`AbilitySharedCooldown`) with Ethereal Blade and Crella's Crozier through the catalogue's
+    // wait groups: using one puts the others carried on the same wait.
     ItemDef {
         carried: Carried {
             attributes: Attributes::all(int(&ITEM_GHOST, "bonus_all_stats")),
@@ -1241,10 +1242,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
     ),
     from(&ITEM_RECIPE_REVENANTS_BROOCH),
-    // Revenant's Brooch: a neutral artifact since 7.42 (`ItemPurchasable 0`, a neutral camp's
-    // drop), offered nowhere until neutral items are simulated. Its Ghastly Strike is the same
-    // magical critical strike, at the artifact's numbers; the shop item's damage and spell
-    // lifesteal are gone from the script.
+    // Revenant's Brooch: a neutral artifact since 7.42 (`ItemPurchasable 0`), offered by neutral
+    // crafting. Its Ghastly Strike is the same magical critical strike, at the artifact's
+    // numbers; the shop item's damage and spell lifesteal are gone from the script.
     carried_neutral(
         &ITEM_REVENANTS_BROOCH,
         Carried {
@@ -2025,9 +2025,13 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         effect: UseSpec::Toggle,
         ..neutral_from(&ITEM_STONEFEATHER_SATCHEL)
     },
+    // Tumbler's Toy (`item_pogo_stick`): "gets disabled for 3 seconds if its owner receives
+    // damage from a player source" [LOC DOTA_Tooltip_Ability_item_pogo_stick_Description]; the
+    // script names no key for the three seconds.
     ItemDef {
         aim: Some(Aim::Own),
         effect: UseSpec::NeutralActive,
+        breaks_on_damage: 3 * rules::TICKS_PER_SECOND,
         ..neutral_from(&ITEM_POGO_STICK)
     },
     // Tier 1-4 multi-level enchantments.
@@ -2159,13 +2163,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ),
     neutral_from(&ITEM_GUNPOWDER_GAUNTLETS),
     neutral_from(&ITEM_DEFIANT_SHELL),
-    carried_neutral(
-        &ITEM_PARTISANS_BRAND,
-        Carried {
-            outgoing_damage_pct: int(&ITEM_PARTISANS_BRAND, "bonus_damage_pct"),
-            ..NOTHING
-        },
-    ),
+    // Partisan's Brand raises only spell damage on player-controlled targets, which the
+    // server's hit amplification applies; it carries no stat of its own.
+    neutral_from(&ITEM_PARTISANS_BRAND),
     neutral_from(&ITEM_SPELLSLINGER),
     ItemDef {
         aim: Some(Aim::Own),
@@ -2333,20 +2333,35 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         effect: UseSpec::NeutralActive,
         ..neutral_from(&ITEM_HEAVY_BLADE)
     },
+    // Helm of the Hivemind: its wearer gains `cast_range`, and `bonus_cast_range` more and
+    // `hp_loss_pct` less maximum health for every assimilated hero (every hero wearing one, on
+    // both teams, itself included) [LOC `DOTA_Tooltip_Ability_item_helm_of_the_hivemind_Description`].
+    // The server lays both on each wearer: the first worth the assimilated count times the
+    // wearer's Artifact Potency in percent, the second stacked once per assimilated hero.
     ItemDef {
         carried: Carried {
             cast_range_bonus: int(&ITEM_HELM_OF_THE_HIVEMIND, "cast_range"),
-            hp_pct: -int(&ITEM_HELM_OF_THE_HIVEMIND, "hp_loss_pct"),
             ..NOTHING
         },
-        auras: &[ItemAura::allies(0, 1200)],
-        modifiers: &[ItemModifier::buff(
-            EffectId(124),
-            Buff::of(
-                Stat::CastRangeBonus,
-                [int(&ITEM_HELM_OF_THE_HIVEMIND, "bonus_cast_range"); 4],
+        modifiers: &[
+            ItemModifier::buff(
+                EffectId(124),
+                Buff::of(
+                    Stat::CastRangeBonus,
+                    [int(&ITEM_HELM_OF_THE_HIVEMIND, "bonus_cast_range"); 4],
+                ),
             ),
-        )],
+            ItemModifier {
+                stacking: true,
+                ..ItemModifier::buff(
+                    EffectId(124),
+                    Buff::of(
+                        Stat::MaxHpPct,
+                        [-int(&ITEM_HELM_OF_THE_HIVEMIND, "hp_loss_pct"); 4],
+                    ),
+                )
+            },
+        ],
         ..neutral_from(&ITEM_HELM_OF_THE_HIVEMIND)
     },
     carried_neutral(
@@ -2629,9 +2644,13 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ticks: ticks(&ITEM_BLOODSTONE, "buff_duration"),
                 ..ItemModifier::buff(
                     EffectId(175),
+                    // 70% spell lifesteal while active in all [LOC
+                    // DOTA_Tooltip_ability_item_bloodstone_Description]: the active tops the
+                    // carried 20% up to it rather than adding 70 more.
                     Buff::of(
                         Stat::SpellLifestealPct,
-                        [int(&ITEM_BLOODSTONE, "spell_lifesteal_while_active"); 4],
+                        [int(&ITEM_BLOODSTONE, "spell_lifesteal_while_active")
+                            - int(&ITEM_BLOODSTONE, "spell_lifesteal"); 4],
                     ),
                 )
             },
@@ -3565,7 +3584,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         echo_strike: Some(EchoStrike {
             cooldown_ticks: ITEM_ECHO_SABRE.cooldown.ticks(),
             slow_pct: int(&ITEM_ECHO_SABRE, "movement_slow"),
-            attack_slow: int(&ITEM_ECHO_SABRE, "movement_slow"),
+            // Echo Strike slows movement alone [LOC item_echo_sabre/item_harpoon].
+            attack_slow: 0,
             slow_ticks: ticks(&ITEM_ECHO_SABRE, "slow_duration"),
         }),
         ..from(&ITEM_ECHO_SABRE)
@@ -3688,7 +3708,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         echo_strike: Some(EchoStrike {
             cooldown_ticks: ticks(&ITEM_HARPOON, "passive_cooldown"),
             slow_pct: int(&ITEM_HARPOON, "movement_slow"),
-            attack_slow: int(&ITEM_HARPOON, "movement_slow"),
+            // Echo Strike slows movement alone [LOC item_echo_sabre/item_harpoon].
+            attack_slow: 0,
             slow_ticks: ticks(&ITEM_HARPOON, "slow_duration"),
         }),
         effect: UseSpec::ForcePush(ForceKind::Harpoon {

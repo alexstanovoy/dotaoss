@@ -440,7 +440,8 @@ macro_rules! with_modifier_kinds {
                 left: i32,
             },
             49 =>
-            /// A drink of a Bottle (`modifier_bottle_regeneration`).
+            /// A drink of a Bottle (`modifier_bottle_regeneration`). Each per-tick amount is
+            /// raw [`Fixed`], rounded up, so the drink's ticks add up to its whole restore.
             BottleRegeneration {
                 hp_per_tick: i32,
                 mana_per_tick: i32,
@@ -2042,6 +2043,8 @@ impl ModifierKind {
                 };
                 let buff = if template.stacking {
                     base.scaled(amount)
+                } else if potency_scaled_buff(item) && amount > 0 {
+                    buff_at_percent(base, amount)
                 } else {
                     base
                 };
@@ -2164,4 +2167,32 @@ pub const fn spell_buff(ability: NeutralAbility) -> Option<Buff> {
         } => Some(buff),
         _ => None,
     }
+}
+
+/// Ceremonial Robe (`item_ceremonial_robe`): its aura's resistances are marked for Artifact
+/// Potency.
+pub const CEREMONIAL_ROBE: ItemId = ItemId(205);
+/// Helm of the Hivemind (`item_helm_of_the_hivemind`): its Assimilated cast range is marked for
+/// Artifact Potency and grows with every assimilated hero.
+pub const HELM_OF_THE_HIVEMIND: ItemId = ItemId(216);
+
+/// Whether an item's plain (non-stacking) buff carries in its `amount` the percent its stats
+/// are worth: the carrier's Artifact Potency, for a Hivemind times the heroes assimilated. Zero
+/// leaves the buff as written.
+pub const fn potency_scaled_buff(item: ItemId) -> bool {
+    item.0 == CEREMONIAL_ROBE.0 || item.0 == HELM_OF_THE_HIVEMIND.0
+}
+
+/// `buff` with every value worth `percent` of itself, rounded toward zero.
+pub const fn buff_at_percent(mut buff: crate::Buff, percent: i32) -> crate::Buff {
+    let mut stat = 0;
+    while stat < buff.stats.len() {
+        let mut level = 0;
+        while level < buff.stats[stat].1.len() {
+            buff.stats[stat].1[level] = buff.stats[stat].1[level].saturating_mul(percent) / 100;
+            level += 1;
+        }
+        stat += 1;
+    }
+    buff
 }

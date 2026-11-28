@@ -59,10 +59,7 @@ fn from_modifier(kind: ModifierKind, max: Regen) -> Regen {
         ModifierKind::BottleRegeneration {
             hp_per_tick,
             mana_per_tick,
-        } => (
-            Fixed::from_ratio(hp_per_tick, 100),
-            Fixed::from_ratio(mana_per_tick, 100),
-        ),
+        } => (Fixed { raw: hp_per_tick }, Fixed { raw: mana_per_tick }),
         ModifierKind::RuneRegeneration { damped } => {
             let pct = if damped > 0 {
                 crate::REGENERATION_DAMPED_PCT

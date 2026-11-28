@@ -82,6 +82,9 @@ pub enum Purpose {
     /// Whether Essence Flux restores mana, drawn from the stream of the caster
     /// at the tick of the cast.
     EssenceFlux = 33,
+    /// Whether a blow on a Mjollnir Static Charge holder discharges it, drawn from the
+    /// holder's stream at the tick of the blow, one draw after another within the tick.
+    StaticCharge = 34,
 }
 
 /// The purposes with a stream of the match as a whole, whose draws the
@@ -135,6 +138,16 @@ impl MatchRng {
     pub fn for_unit_at_tick(&self, purpose: Purpose, unit: EntityId, tick: u32) -> Stream {
         let mut stream = self.for_unit(purpose, unit, 0);
         stream.inner.set_word_pos(u128::from(tick) << 4);
+        stream
+    }
+
+    /// A Static Charge holder's stream at `tick`, past the `drawn` draws already taken in it.
+    /// Each tick owns 2^8 words of the holder's stream, so no tick ever replays another's.
+    pub fn for_static_charge(&self, holder: EntityId, tick: u32, drawn: u8) -> Stream {
+        let mut stream = self.for_unit(Purpose::StaticCharge, holder, 0);
+        stream
+            .inner
+            .set_word_pos((u128::from(tick) << 8) | u128::from(drawn));
         stream
     }
 
@@ -251,6 +264,11 @@ pub struct Stream {
 }
 
 impl Stream {
+    /// Draws taken from this stream since it was opened.
+    pub fn draws(&self) -> u64 {
+        self.draws
+    }
+
     /// The next value.
     pub fn next_u32(&mut self) -> u32 {
         self.draws = self

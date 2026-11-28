@@ -675,10 +675,12 @@ fn echo_sabre_melee_double_strike_and_slow_vs_ranged_noop() {
         has_effect(&melee_world, m_victim, EffectId::ECHO_SABRE_SLOW),
         "melee hero applies Echo Sabre 100% slow"
     );
+    // Echo Strike names a movement slow alone [LOC item_echo_sabre]; it once took 100 attack
+    // speed as well.
     assert_eq!(
         m_victim_as_before - melee_world.stats.get(m_victim).expect("stats").attack_speed,
-        Fixed::from_int(100),
-        "Echo Sabre reduces target attack speed by 100"
+        Fixed::ZERO,
+        "Echo Sabre leaves the target's attack speed alone"
     );
     assert!(
         melee_world.inventory.get(melee_hero).expect("bag").slots[0]
@@ -1171,4 +1173,30 @@ fn disperser_enemy_cast_does_not_dispel_through_bkb_and_grants_wearer_slow_resis
     let with_slow = world.stats.get(wearer).unwrap().move_speed;
     // 40% slow resist turns -50% slow into -30% slow (still much faster than unresisted -50%).
     assert!(with_slow > without_slow * Fixed::from_ratio(60, 100));
+}
+
+/// Mage Slayer's 35 a second at half-second beats is 18 a beat before armor (build 6997: 18 a
+/// beat at 0 armor); it was once truncated to 17.
+#[test]
+fn mage_slayer_burn_beat_is_eighteen_before_armor() {
+    let (mut world, hero) = out_of_fountain_after_buying(&[ItemId::MAGE_SLAYER]);
+    let at = world.transform.get(hero).expect("standing").pos;
+    let victim = foe_hero(&mut world, at + Vec2::from_ints(150, 0));
+    world.step();
+    assert!(world.alive(victim));
+    let laid = bota_core::item_def(ItemId::MAGE_SLAYER)
+        .and_then(|def| def.on_attack)
+        .expect("Mage Slayer lays a burn");
+    let burn = crate::game::Modifier::new(
+        ModifierKind::Disarmed,
+        Some(hero),
+        Some(bota_proto::Inflictor::Item(ItemId::MAGE_SLAYER)),
+        Some(90),
+    );
+    world.hits.clear();
+    let since = world.tick;
+    world.tick += laid.beat_ticks;
+    world.tick_laid_wave_b(victim, burn, laid, since);
+    let amounts: Vec<i32> = world.hits.iter().map(|hit| hit.amount).collect();
+    assert_eq!(amounts, vec![18]);
 }

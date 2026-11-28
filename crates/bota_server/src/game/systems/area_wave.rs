@@ -1,8 +1,9 @@
 //! Caster-centred expanding waves, independent for every cast.
 
 use bota_core::{AreaWaveSpec, Reach, UseSpec, item_def, rules, widened};
-use bota_proto::{DamageKind, Fixed, Inflictor, ItemId};
+use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, Vec2};
 
+use crate::game::area_scratch::AreaTargets;
 use crate::game::{AreaWave, Entity, Modifier, World};
 
 // Bound a debug-mode caster's repeated activations and each cast's persistent history.
@@ -11,12 +12,7 @@ const MAX_AREA_WAVE_TARGETS: usize = 16_384;
 
 impl World {
     pub(crate) fn begin_area_wave(&mut self, owner: Entity, item: ItemId) -> bool {
-        let count = self
-            .entities
-            .iter()
-            .filter(|entity| self.area_wave.contains(*entity))
-            .count();
-        if count >= MAX_AREA_WAVES {
+        if self.area_wave.iter().count() >= MAX_AREA_WAVES {
             return false;
         }
         let (Some(at), Some(side)) = (self.pos(owner), self.team.get(owner).copied()) else {
@@ -35,16 +31,16 @@ impl World {
         let Some(UseSpec::Wave(spec)) = item_def(item).map(|def| def.effect) else {
             return false;
         };
-        let entities: Vec<_> = self.entities.iter().collect();
-        self.strike_wave(&mut wave, spec, Fixed::ZERO, &entities);
+        self.strike_wave(&mut wave, spec, Fixed::ZERO);
         let entity = self.spawn();
         self.area_wave.insert(entity, wave);
         true
     }
 
     pub(crate) fn tick_area_waves(&mut self) {
-        let entities = self.take_entity_snapshot();
-        for entity in entities.iter().copied() {
+        // At most `MAX_AREA_WAVES`, in slot order as the entity walk had them.
+        let waves: Vec<Entity> = self.area_wave.iter().map(|(entity, _)| entity).collect();
+        for entity in waves {
             let Some(mut wave) = self.area_wave.remove(entity) else {
                 continue;
             };
@@ -60,38 +56,62 @@ impl World {
             let radius = Fixed {
                 raw: travelled.min(i64::from(maximum.raw)) as i32,
             };
-            self.strike_wave(&mut wave, spec, radius, &entities);
+            self.strike_wave(&mut wave, spec, radius);
             if radius >= maximum || wave.struck.len() >= MAX_AREA_WAVE_TARGETS {
                 self.discard(entity);
             } else {
                 self.area_wave.insert(entity, wave);
             }
         }
-        self.recycle_entity_snapshot(entities);
     }
 
-    fn strike_wave(
-        &mut self,
-        wave: &mut AreaWave,
-        spec: AreaWaveSpec,
-        radius: Fixed,
-        entities: &[Entity],
-    ) {
+    /// Whether an item's area effect may land on `on` at all: living, in the world and not
+    /// invulnerable. Damage admission refuses a blow on any other, so neither its debuff nor
+    /// its mark may land either.
+    pub(crate) fn item_area_admits(&self, on: Entity) -> bool {
+        self.alive(on)
+            && self
+                .stats
+                .get(on)
+                .is_some_and(|stats| !stats.invulnerable && !stats.out_of_world)
+    }
+
+    /// Every body that may stand within `reach` of `at` edge to edge, in slot order: the body
+    /// buckets near the spot, the bodies left out of them and those moved since they were laid.
+    pub(super) fn bodies_within(&self, at: Vec2, reach: Fixed) -> AreaTargets {
+        let mut targets = self.area_scratch.take();
+        self.bodies
+            .near_area(at, reach, |body| targets.push_unique(body.entity));
+        for &entity in &self.bodies.area_extras {
+            targets.push_unique(entity);
+        }
+        for slot in self
+            .transform
+            .changed_slots()
+            .chain(self.hull.changed_slots())
+        {
+            if let Some(entity) = self.entities.at_slot(slot) {
+                targets.push_unique(entity);
+            }
+        }
+        targets.sort_unstable();
+        targets
+    }
+
+    fn strike_wave(&mut self, wave: &mut AreaWave, spec: AreaWaveSpec, radius: Fixed) {
         let def = item_def(wave.item).expect("a wave's item remains registered");
         let template = def.modifiers[usize::from(spec.debuff)];
         let with = Inflictor::Item(wave.item);
-        for target in entities.iter().copied() {
+        for target in self.bodies_within(wave.at, radius) {
             if wave.struck.len() >= MAX_AREA_WAVE_TARGETS {
                 break;
             }
             let hull = self.hull.get(target).map_or(Fixed::ZERO, |h| h.bound);
-            if !self.alive(target)
+            // A unit out of the world is passed by unmarked, to be struck if it comes back
+            // while the wave still covers it.
+            if !self.item_area_admits(target)
                 || !self.reach_takes(Reach::Combatants, target)
                 || self.team.get(target).copied() == Some(wave.side)
-                || self
-                    .stats
-                    .get(target)
-                    .is_none_or(|stats| stats.invulnerable)
                 || self
                     .pos(target)
                     .is_none_or(|at| !at.within(wave.at, radius + hull))

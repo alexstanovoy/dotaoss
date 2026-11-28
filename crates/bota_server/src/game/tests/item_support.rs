@@ -1539,3 +1539,437 @@ fn crozier_recast_phase_and_expiry_boundary_behavior() {
     let ((c1, _), (h1, act1)) = (expiry_trial(false, true), expiry_trial(true, true));
     assert!(!act1 && h1 == c1);
 }
+
+/// Two allied Shadow Fiends far from either fountain, the second hurt and drained.
+fn allies_apart(apart: i32) -> (World, Entity, Entity) {
+    use super::runes::{hero, place, rune_match};
+    let mut world = rune_match(&[Team::Radiant, Team::Radiant, Team::Dire]);
+    let (one, ally) = (hero(&world, 0), hero(&world, 1));
+    place(&mut world, one, Vec2::from_ints(7000, 9000));
+    place(&mut world, ally, Vec2::from_ints(7000 + apart, 9000));
+    super::support::run(&mut world, 3);
+    world.health.get_mut(ally).expect("hp").hp = Fixed::from_int(10);
+    world.mana.get_mut(ally).expect("mana").mana = Fixed::ZERO;
+    (world, one, ally)
+}
+
+fn use_first_slot_on(world: &mut World, on: Entity) {
+    super::support::advance_validated(
+        world,
+        None,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Unit(wire_id(on)),
+        },
+    );
+}
+
+/// A lotus aimed at an ally edge to edge within its 400 reach, its centre farther, is eaten:
+/// the walk-in measured hulls and the eating once measured centres, so it stood and refused.
+#[test]
+fn a_great_lotus_reaches_an_ally_whose_hull_is_within_400() {
+    let (mut world, one, ally) = allies_apart(430);
+    assert!(
+        world.within_reach(one, ally, rules::units(400)),
+        "the ally's hull is within the lotus' 400"
+    );
+    world.inventory.get_mut(one).expect("a bag").slots[0] =
+        Some(super::support::fresh_stack(ItemId::GREAT_HEALING_LOTUS, 1));
+    use_first_slot_on(&mut world, ally);
+    super::support::run(&mut world, 2);
+    let hp = world.health.get(ally).expect("hp").hp.to_int();
+    assert!(hp >= 400, "the ally ate the lotus: {hp} health");
+    assert!(
+        world.inventory.get(one).expect("a bag").slots[0].is_none(),
+        "the lotus' one charge is spent"
+    );
+}
+
+fn drinks_bottle(world: &World, on: Entity) -> bool {
+    super::support::carries(
+        world,
+        on,
+        bota_core::ModifierKind::BottleRegeneration {
+            hp_per_tick: 0,
+            mana_per_tick: 0,
+        },
+    )
+}
+
+/// A Bottle aimed at an ally out of its 350 reach walks in and is drunk; it once went off on
+/// the spot and was refused.
+#[test]
+fn a_bottle_aimed_at_a_distant_ally_walks_in_and_is_drunk() {
+    let (mut world, one, ally) = allies_apart(600);
+    super::support::hand_item(&mut world, one, ItemId::BOTTLE, 3);
+    use_first_slot_on(&mut world, ally);
+    let mut drunk = false;
+    for _ in 0..90 {
+        super::support::run(&mut world, 1);
+        if drinks_bottle(&world, ally) {
+            drunk = true;
+            break;
+        }
+    }
+    assert!(drunk, "the ally drinks after the walk-in");
+    assert_eq!(
+        super::support::slot_of(&world, one, 0)
+            .expect("the bottle stays")
+            .charges,
+        2,
+        "one charge spent"
+    );
+}
+
+/// The Bottle's 350 is measured edge to edge, as every walk-in is.
+#[test]
+fn a_bottle_reaches_an_ally_whose_hull_is_within_350() {
+    let (mut world, one, ally) = allies_apart(380);
+    assert!(world.within_reach(one, ally, rules::units(350)));
+    super::support::hand_item(&mut world, one, ItemId::BOTTLE, 3);
+    use_first_slot_on(&mut world, ally);
+    super::support::run(&mut world, 1);
+    assert!(
+        drinks_bottle(&world, ally),
+        "drunk from 380 centre to centre"
+    );
+    assert_eq!(world.pos(one), Some(Vec2::from_ints(7000, 9000)), "no walk");
+}
+
+/// A Bottle drink's ticks add up to its whole 110 health and 60 mana, short by less than a raw
+/// unit a tick: per-tick hundredths once came to 109.35 and 59.94 over the 81 ticks.
+#[test]
+fn a_bottle_drinks_ticks_add_up_to_its_whole_restore() {
+    let (mut world, one, _ally) = allies_apart(600);
+    super::support::hand_item(&mut world, one, ItemId::BOTTLE, 3);
+    super::support::advance_validated(
+        &mut world,
+        None,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::None,
+        },
+    );
+    let drink = world
+        .modifiers
+        .get(one)
+        .and_then(|on| {
+            on.active().find_map(|held| match held.kind {
+                bota_core::ModifierKind::BottleRegeneration {
+                    hp_per_tick,
+                    mana_per_tick,
+                } => Some((hp_per_tick, mana_per_tick)),
+                _ => None,
+            })
+        })
+        .expect("drinking");
+    let ticks = i64::from(src_ticks("item_bottle", "restore_time"));
+    for (per_tick, whole) in [
+        (drink.0, src_i("item_bottle", "health_restore")),
+        (drink.1, src_i("item_bottle", "mana_restore")),
+    ] {
+        let total = i64::from(per_tick) * ticks;
+        let wanted = i64::from(whole) << Fixed::FRAC_BITS;
+        assert!(
+            (wanted..wanted + ticks).contains(&total),
+            "{whole} over {ticks} ticks comes to {total} raw against {wanted}"
+        );
+    }
+}
+
+mod neutral_artifact_runtime {
+    use bota_core::item_by_key;
+    use bota_proto::{AbilityId, DamageKind, Inflictor, SlotId, Team, Vec2};
+
+    use super::super::neutral_items::{DIRE, RADIANT, duel_world, hero_of, start_game};
+    use super::super::support::{a_creep_at, run};
+    use crate::game::{Entity, ItemStack, NeutralSlot, World};
+
+    fn equip(world: &mut World, hero: Entity, slot: SlotId, artifact: &str, enchantment: &str) {
+        let stack = |key: &str| {
+            let id = item_by_key(key).unwrap_or_else(|| panic!("missing {key}"));
+            let mut stack = ItemStack::granted(id, slot, world.tick, 0);
+            stack.level = 1;
+            stack
+        };
+        let (artifact, enchantment) = (stack(artifact), stack(enchantment));
+        world.inventory.get_mut(hero).expect("bag").neutral = Some(NeutralSlot {
+            artifact,
+            enchantment,
+            tier: 1,
+        });
+        world.settle();
+    }
+
+    /// Radiant's and Dire's heroes 200 apart, the game started.
+    fn duel() -> (World, Entity, Entity) {
+        let mut world = duel_world(true, 211);
+        start_game(&mut world);
+        let (rad, dire) = (hero_of(&world, RADIANT), hero_of(&world, DIRE));
+        let at = world.pos(rad).expect("rad pos");
+        world.transform.get_mut(dire).expect("dire").pos = at + Vec2::from_ints(200, 0);
+        world.settle();
+        (world, rad, dire)
+    }
+
+    fn hp(world: &World, unit: Entity) -> i32 {
+        world.health.get(unit).expect("hp").hp.to_int()
+    }
+
+    /// Health 200 pure spell damage from `source` takes off `target`.
+    fn spell_damage(world: &mut World, source: Entity, target: Entity) -> i32 {
+        let before = hp(world, target);
+        world.push_hit(
+            Some(source),
+            target,
+            200,
+            DamageKind::Pure,
+            Some(Inflictor::Ability(AbilityId::LAGUNA_BLADE)),
+        );
+        run(world, 1);
+        before - hp(world, target)
+    }
+
+    /// Partisan's Brand raises spell damage on a player-controlled target by 7% and nothing
+    /// else: it once raised every outgoing damage, attacks and spells on lane creeps included.
+    #[test]
+    fn partisans_brand_raises_only_spell_damage_on_player_controlled_targets() {
+        let (mut world, rad, dire) = duel();
+        let beside = world.pos(rad).expect("rad pos") + Vec2::from_ints(0, 200);
+        let creep = a_creep_at(&mut world, Team::Dire, beside);
+        let plain_hero = spell_damage(&mut world, rad, dire);
+        let plain_creep = spell_damage(&mut world, rad, creep);
+        equip(
+            &mut world,
+            rad,
+            RADIANT,
+            "item_partisans_brand",
+            "item_enhancement_vital",
+        );
+        assert_eq!(
+            world.stats.get(rad).expect("stats").physical_amp_bp,
+            bota_core::rules::NOMINAL_BP,
+            "attacks are not raised"
+        );
+        let branded = spell_damage(&mut world, rad, dire);
+        // A point either way is the tick's regeneration.
+        assert!(
+            (branded - plain_hero * 107 / 100).abs() <= 1,
+            "7% more on a hero: {plain_hero} then {branded}"
+        );
+        let creep_branded = spell_damage(&mut world, rad, creep);
+        assert!(
+            (creep_branded - plain_creep).abs() <= 1,
+            "a lane creep is no player's: {plain_creep} then {creep_branded}"
+        );
+    }
+
+    /// Dandelion Amulet's 300 magic block is marked for Artifact Potency: Evolved's +20% makes
+    /// it 360. It was once raw.
+    #[test]
+    fn dandelion_amulet_block_grows_with_artifact_potency() {
+        for (enchantment, blocks_all) in [
+            ("item_enhancement_vital", false),
+            ("item_enhancement_evolved", true),
+        ] {
+            let (mut world, rad, dire) = duel();
+            equip(
+                &mut world,
+                rad,
+                RADIANT,
+                "item_dandelion_amulet",
+                enchantment,
+            );
+            let before = hp(&world, rad);
+            world.push_hit(Some(dire), rad, 420, DamageKind::Magical, None);
+            run(&mut world, 1);
+            let resist = world.stats.get(rad).expect("stats").magic_resist_bp;
+            let after_resist =
+                420 * (bota_core::rules::NOMINAL_BP - resist) / bota_core::rules::NOMINAL_BP;
+            assert!(after_resist > 300 && after_resist < 360, "{after_resist}");
+            assert_eq!(hp(&world, rad) == before, blocks_all, "with {enchantment}");
+        }
+    }
+
+    /// Ceremonial Robe's aura lowers enemy magic resistance by 10%, marked for Artifact
+    /// Potency: Evolved makes it 12%. It was once raw.
+    #[test]
+    fn ceremonial_robe_aura_grows_with_artifact_potency() {
+        let lowered = |enchantment: &str| {
+            let (mut world, rad, dire) = duel();
+            let before = world.stats.get(dire).expect("stats").magic_resist_bp;
+            equip(
+                &mut world,
+                rad,
+                RADIANT,
+                "item_ceremonial_robe",
+                enchantment,
+            );
+            run(&mut world, 2);
+            before - world.stats.get(dire).expect("stats").magic_resist_bp
+        };
+        let (vital, evolved) = (
+            lowered("item_enhancement_vital"),
+            lowered("item_enhancement_evolved"),
+        );
+        assert!(vital > 0);
+        assert!(
+            evolved > vital,
+            "Evolved lowers more: vital {vital}, evolved {evolved}"
+        );
+    }
+
+    fn toy_wait(world: &World, hero: Entity) -> u32 {
+        world
+            .inventory
+            .get(hero)
+            .expect("bag")
+            .neutral
+            .as_ref()
+            .expect("neutral")
+            .artifact
+            .cooldown
+    }
+
+    /// Tumbler's Toy is disabled for three seconds by damage from an enemy hero, and not by a
+    /// lane creep's; it once answered to no damage at all.
+    #[test]
+    fn tumblers_toy_waits_three_seconds_after_damage_from_an_enemy_hero() {
+        let (mut world, rad, dire) = duel();
+        equip(
+            &mut world,
+            rad,
+            RADIANT,
+            "item_pogo_stick",
+            "item_enhancement_vital",
+        );
+        let beside = world.pos(rad).expect("rad pos") + Vec2::from_ints(0, 150);
+        let creep = a_creep_at(&mut world, Team::Dire, beside);
+        world.push_hit(Some(creep), rad, 20, DamageKind::Physical, None);
+        run(&mut world, 1);
+        assert_eq!(toy_wait(&world, rad), 0, "a creep's blow disables nothing");
+        world.push_hit(Some(dire), rad, 20, DamageKind::Physical, None);
+        run(&mut world, 1);
+        let wait = toy_wait(&world, rad);
+        assert!(
+            (3 * bota_core::rules::TICKS_PER_SECOND - 2..=3 * bota_core::rules::TICKS_PER_SECOND)
+                .contains(&wait),
+            "an enemy hero's blow disables it for three seconds: {wait}"
+        );
+    }
+
+    fn cast_range_and_max_hp(world: &World, hero: Entity) -> (i32, i32) {
+        let stats = world.stats.get(hero).expect("stats");
+        (stats.cast_range_bonus, stats.max_hp.to_int())
+    }
+
+    /// Helm of the Hivemind gives its wearer 120 cast range and 80 more, and 8% less maximum
+    /// health, for every assimilated hero of both teams, itself included. It once gave a flat
+    /// +80 ally aura instead.
+    #[test]
+    fn helm_of_the_hivemind_grows_with_every_assimilated_hero_of_both_teams() {
+        let (mut world, rad, dire) = duel();
+        let (base_range, base_hp) = cast_range_and_max_hp(&world, rad);
+        let (dire_range, _) = cast_range_and_max_hp(&world, dire);
+        equip(
+            &mut world,
+            rad,
+            RADIANT,
+            "item_helm_of_the_hivemind",
+            "item_enhancement_vital",
+        );
+        run(&mut world, 1);
+        let (one_range, one_hp) = cast_range_and_max_hp(&world, rad);
+        assert_eq!(one_range - base_range, 120 + 80, "one assimilated");
+        assert_eq!(one_hp, base_hp * 92 / 100, "one assimilated");
+        assert_eq!(
+            cast_range_and_max_hp(&world, dire).0,
+            dire_range,
+            "a hero without the helm gains nothing"
+        );
+
+        equip(
+            &mut world,
+            dire,
+            DIRE,
+            "item_helm_of_the_hivemind",
+            "item_enhancement_vital",
+        );
+        run(&mut world, 1);
+        let (two_range, two_hp) = cast_range_and_max_hp(&world, rad);
+        assert_eq!(two_range - base_range, 120 + 2 * 80, "two assimilated");
+        assert_eq!(two_hp, base_hp * 84 / 100, "two assimilated");
+        assert_eq!(
+            cast_range_and_max_hp(&world, dire).0 - dire_range,
+            120 + 2 * 80,
+            "the enemy wearer counts both too"
+        );
+    }
+}
+
+/// Blood Magic pays a spell's mana cost in health, so Spellslinger recovers none of it; the
+/// nominal cost once reached Spellslinger and refunded mana that was never spent.
+#[test]
+fn spellslinger_recovers_nothing_of_a_cost_blood_magic_paid_in_health() {
+    use bota_proto::AbilityId;
+    let mut fx = super::hero_harness::HeroTestFixture::new(HeroId::DARK_SEER, 400);
+    let hero = fx.hero;
+    let skills: Vec<u8> = fx
+        .world
+        .abilities
+        .get(hero)
+        .expect("book")
+        .slots
+        .iter()
+        .map(|slot| u8::from(slot.id == AbilityId::SURGE).max(slot.level))
+        .collect();
+    fx.set_level_and_skills(hero, 6, &skills);
+    fx.world
+        .abilities
+        .get_mut(hero)
+        .expect("book")
+        .slots
+        .push(crate::game::AbilityState {
+            id: AbilityId::BLOOD_MAGIC,
+            level: 1,
+            cooldown: 0,
+            auto_cast: false,
+        });
+    let slot = fx.world.owner.get(hero).copied().unwrap_or(SlotId(0));
+    let grant = |id: ItemId| {
+        let mut stack = crate::game::ItemStack::granted(id, slot, 0, 0);
+        stack.level = 1;
+        stack
+    };
+    fx.world.inventory.get_mut(hero).expect("bag").neutral = Some(crate::game::NeutralSlot {
+        artifact: grant(id("item_spellslinger")),
+        enchantment: grant(id("item_enhancement_vital")),
+        tier: 1,
+    });
+    fx.world.refresh_stats();
+    fx.world.settle();
+    let surge = fx
+        .world
+        .abilities
+        .get(hero)
+        .expect("book")
+        .slots
+        .iter()
+        .position(|slot| slot.id == AbilityId::SURGE)
+        .expect("Surge") as u8;
+    assert!(
+        fx.world.ability_mana_cost(hero, AbilityId::SURGE, 1) > 0,
+        "Surge costs mana"
+    );
+    let hp_before = fx.world.health.get(hero).expect("hp").hp;
+    fx.cast(0, surge, Target::Unit(wire_id(hero)));
+    fx.step(20);
+    assert!(
+        fx.world.health.get(hero).expect("hp").hp < hp_before,
+        "Blood Magic paid Surge in health"
+    );
+    assert!(
+        fx.world.neutral_items_rt.spellslingers.is_empty(),
+        "no mana was used, so none is recovered"
+    );
+}

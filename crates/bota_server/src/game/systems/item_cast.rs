@@ -1,6 +1,6 @@
 //! Shared targeting and effect operations for item casts.
 
-use bota_core::{ModifierKind, item_def, rules};
+use bota_core::{ForceKind, ItemDef, ModifierKind, UseSpec, item_def, rules};
 use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, Target, Team, Vec2};
 
 use crate::game::{Entity, ItemStack, Modifier, World};
@@ -45,6 +45,19 @@ impl World {
         (self.item_wave_c.reflecting || self.can_see_of(user, on))
             && !self.is_spell_blocked(on, false)
             && !self.blocks_instant_effect(on, false)
+    }
+
+    /// The cast range an item aimed at `on` has, before cast range bonuses: Force Staff,
+    /// Caduceus and Hurricane Pike reach an enemy by their enemy range, every other use by the
+    /// item's cast range. Walking in and the effect both read this, so a walk-in stops where the
+    /// effect lands.
+    pub(crate) fn item_range_at(&self, user: Entity, def: &ItemDef, on: Entity) -> i32 {
+        match def.effect {
+            UseSpec::ForcePush(
+                ForceKind::Force { enemy_range, .. } | ForceKind::Pike { enemy_range, .. },
+            ) if self.item_enemies(user, on) == Some(true) => enemy_range,
+            _ => def.cast_range,
+        }
     }
 
     pub(super) fn item_cast_reach(&self, user: Entity, item: ItemId) -> i32 {

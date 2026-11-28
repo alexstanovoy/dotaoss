@@ -14,6 +14,9 @@ use crate::game::{
 
 use super::modifiers::resisted_with_amp;
 
+/// Partisan's Brand (`item_partisans_brand`).
+pub(crate) const PARTISANS_BRAND: bota_proto::ItemId = bota_proto::ItemId(191);
+
 use bota_core::heroes::abaddon::data::ABADDON_BORROWED_TIME_V as BORROWED_TIME_V;
 use bota_core::heroes::bristleback::data::BRISTLEBACK_PRICKLY_V as PRICKLY_V;
 use bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_FLAME_GUARD_V;
@@ -449,6 +452,47 @@ impl Landed {
     }
 }
 
+impl World {
+    /// Raises every waiting spell blow its source's Partisan's Brand answers to, before the
+    /// blows are felt: the raise decides whether the tick's blows are amplified at all.
+    pub(crate) fn amplify_partisans_brand(&mut self) {
+        let mut hits = std::mem::take(&mut self.hits);
+        for blow in hits
+            .iter_mut()
+            .filter(|blow| blow.spell && !blow.removal && !blow.reflected)
+        {
+            let raise = self.partisans_brand_amp_bp(blow.source, blow.target);
+            blow.damage_amp_bp = blow.damage_amp_bp.saturating_add(raise);
+        }
+        self.hits = hits;
+    }
+
+    /// Partisan's Brand: spell damage its carrier deals to a player-controlled target (a hero,
+    /// or a unit a player summoned or converted) is raised by `bonus_damage_pct`, with Artifact
+    /// Potency [LOC `DOTA_Tooltip_Ability_item_partisans_brand_Description`, `_Note0`]. Attacks,
+    /// and spells on Roshan, lane and neutral creeps, are not.
+    fn partisans_brand_amp_bp(&self, source: Option<Entity>, target: Entity) -> i32 {
+        let Some(source) = source else {
+            return 0;
+        };
+        if self.owner.get(target).is_none() || self.wears_illusion(source) {
+            return 0;
+        }
+        let Some(def) = self
+            .inventory
+            .get(source)
+            .and_then(|bag| bag.neutral.as_ref())
+            .filter(|slot| slot.artifact.id == PARTISANS_BRAND && slot.artifact.mute == 0)
+            .and_then(|_| item_def(PARTISANS_BRAND))
+        else {
+            return 0;
+        };
+        let key = "bonus_damage_pct";
+        let pct = def.curio_value(key, def.value_int(key), self.neutral_potency_mult(source));
+        pct.saturating_mul(rules::NOMINAL_BP) / 100
+    }
+}
+
 impl HitCx<'_> {
     fn settle_hit<const AMPLIFIED: bool>(&mut self, mut blow: Hit, confirmed_attack: &mut bool) {
         let confirmed = blow.attack && std::mem::take(confirmed_attack);
@@ -748,6 +792,27 @@ impl HitCx<'_> {
                         owner,
                     ));
         }
+    }
+
+    /// A unit's Artifact Potency in percent, as `World::neutral_potency_mult` has it: nominal
+    /// 100, plus a Dormant Curio's next-craft boost and Evolved's bonus, none for an illusion.
+    fn artifact_potency(&self, unit: Entity) -> i32 {
+        if self
+            .modifiers
+            .get(unit)
+            .is_some_and(super::econ::wears_illusion)
+        {
+            return 100;
+        }
+        let curio = self
+            .owner
+            .get(unit)
+            .map_or(0, |&slot| self.neutral_items_rt.curio_bonus(slot));
+        let evolved = self
+            .stats
+            .get(unit)
+            .map_or(0, |stats| stats.bonus_potency_pct.max(0));
+        100 + curio + evolved
     }
 
     fn attack_misses(&mut self, blow: Hit, stat: &Stats, confirmed: bool) -> bool {
@@ -1355,7 +1420,9 @@ impl HitCx<'_> {
         let shred_source = self.shred_source(blow.source);
         let wild_axes =
             super::beastmaster::wild_axes_amp(*blow, self.owner, self.modifiers.get(blow.target));
+        let artifact_potency = self.artifact_potency(blow.target);
         let guard = MagicGuard {
+            artifact_potency,
             bag: self
                 .inventory
                 .get_mut(blow.target)
@@ -1901,9 +1968,16 @@ impl HitCx<'_> {
             for held in on_it.0.iter_mut() {
                 let burns = crate::game::checked_item_modifier(held.kind)
                     .is_some_and(|template| template.damage_burn_end_pct > 0);
+                // The burst a silence's end lets out is not itself recorded, or it would burst
+                // again from its own damage.
                 if held.ticks_left != Some(0)
-                    && let ModifierKind::ItemBuff { ref mut amount, .. } = held.kind
+                    && let ModifierKind::ItemBuff {
+                        item,
+                        ref mut amount,
+                        ..
+                    } = held.kind
                     && burns
+                    && blow.inflictor != Some(Inflictor::Item(item))
                 {
                     *amount = amount.saturating_add(applied);
                 }
@@ -2932,6 +3006,8 @@ fn apply_attack_proc(
 
 /// The carried magic blocks of a blow's target, where they may answer to it.
 struct MagicGuard<'a> {
+    /// The target's Artifact Potency in percent, which a neutral artifact's block scales by.
+    artifact_potency: i32,
     /// The target's inventory; absent where no block answers to the blow.
     bag: Option<&'a mut Inventory>,
     holder: Option<bota_proto::SlotId>,
@@ -2993,7 +3069,9 @@ impl MagicGuard<'_> {
                 } else {
                     cooldown_after(def.cooldown, cooldown_rate_bp.max(1))
                 };
-                return taken.subtract(Damage::whole(guard.amount));
+                // Dandelion Amulet's block is marked for Artifact Potency.
+                let amount = def.curio_value("magic_block", guard.amount, self.artifact_potency);
+                return taken.subtract(Damage::whole(amount));
             }
         }
         taken

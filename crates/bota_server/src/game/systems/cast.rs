@@ -478,7 +478,8 @@ impl World {
             self.on_spell_cast_equilibrium(entity, ability);
             self.on_ability_cast_marci(entity, ability);
         }
-        if !self.pay_blood_magic_cost(entity, cost) {
+        let paid_in_blood = self.pay_blood_magic_cost(entity, cost);
+        if !paid_in_blood {
             if let Some(mana) = self.mana.get_mut(entity) {
                 mana.mana = (mana.mana - Fixed::from_int(cost)).max(Fixed::ZERO);
             }
@@ -489,7 +490,15 @@ impl World {
                 self.on_mana_spent_largo(entity, cost);
             }
         }
-        self.on_spell_cast_neutral(entity, cost, target);
+        // Spellslinger recovers a share of the mana used: none when Blood Magic paid the cost
+        // in health. Dezun Bloodrite's health is a share of the mana cost, paid or not
+        // [LOC item_spellslinger, item_dezun_bloodrite].
+        let mana_spent = if paid_in_blood && self.carries_artifact(entity, SPELLSLINGER) {
+            0
+        } else {
+            cost
+        };
+        self.on_spell_cast_neutral(entity, mana_spent, target);
         if let Some(cooldown) = cooldown
             && let Some(book) = self.abilities.get_mut(entity)
         {
@@ -753,5 +762,18 @@ impl World {
         book.slot(index)
             .filter(|_| book.is_entry_active(index))
             .copied()
+    }
+}
+
+/// Spellslinger (`item_spellslinger`).
+const SPELLSLINGER: bota_proto::ItemId = bota_proto::ItemId(192);
+
+impl World {
+    /// Whether `unit` has `artifact` equipped in its neutral slot.
+    fn carries_artifact(&self, unit: Entity, artifact: bota_proto::ItemId) -> bool {
+        self.inventory
+            .get(unit)
+            .and_then(|bag| bag.neutral.as_ref())
+            .is_some_and(|slot| slot.artifact.id == artifact)
     }
 }
