@@ -13,7 +13,7 @@ use super::numbers::{
     MANA_DRAIN_CHANNEL_TICKS, MANA_DRAIN_COOLDOWN, MANA_DRAIN_MANA, MANA_DRAIN_RANGE,
 };
 use crate::CastRange;
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -119,7 +119,7 @@ pub const EARTH_SPIKE: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     block: BlockTiming::Never,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&LION_IMPALE)
 }
 .with_cast_range(CastRange::Value(
     &super::data::LION_IMPALE_V.ability_cast_range,
@@ -140,7 +140,7 @@ pub const HEX: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     block: BlockTiming::Cast,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&LION_VOODOO)
 }
 .with_cast_range(CastRange::EddaLevels(super::data::LION_VOODOO.cast_range));
 
@@ -160,7 +160,7 @@ pub const MANA_DRAIN: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     block: BlockTiming::Cast,
     targets: TargetFilter::HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&LION_MANA_DRAIN)
 };
 
 pub const FINGER_OF_DEATH: AbilityDef = AbilityDef {
@@ -180,7 +180,7 @@ pub const FINGER_OF_DEATH: AbilityDef = AbilityDef {
     block: BlockTiming::Cast,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
     alt_cast: true,
-    ..BARE_ABILITY
+    ..imported_facts(&LION_FINGER_OF_DEATH)
 };
 
 /// Lion's innate: To Hell and Back, active from level 1.
@@ -189,7 +189,7 @@ pub const TO_HELL_AND_BACK: AbilityDef = AbilityDef {
     key: LION_TO_HELL_AND_BACK.key,
 
     max_level: LION_TO_HELL_AND_BACK.max_level,
-    ..BARE_ABILITY
+    ..imported_facts(&LION_TO_HELL_AND_BACK)
 };
 
 /// Compile-time verification against imported Dota 7.42 hero script.

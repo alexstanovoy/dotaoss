@@ -877,6 +877,25 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
     }
 }
 
+/// What a hand-built ability entry takes from its imported row before its own fields:
+/// [`BARE_ABILITY`] with the row's damage kind, dispel, Break, spell immunity piercing and
+/// target rules, so the entry states only where it departs from the script.
+#[must_use]
+pub const fn imported_facts(data: &'static AbilityData) -> AbilityDef {
+    let row = ability_from_data(BARE_ABILITY.id, data);
+    AbilityDef {
+        damage: row.damage,
+        dispel: row.dispel,
+        breakable: row.breakable,
+        pierces: row.pierces,
+        targets: row.targets,
+        target_team: row.target_team,
+        target_types: row.target_types,
+        target_flags: row.target_flags,
+        ..BARE_ABILITY
+    }
+}
+
 const fn imported_row_capacity() -> usize {
     let mut count = SHARED_TALENT_ROWS.len();
     let mut hero = 0;

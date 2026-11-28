@@ -15,7 +15,7 @@ use super::numbers::{
     VOODOO_SWITCHEROO_CAST_POINT_MS, VOODOO_SWITCHEROO_COOLDOWN, VOODOO_SWITCHEROO_MANA,
     WITCH_DOCTOR_TURN_RATE_BRADS,
 };
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -121,7 +121,7 @@ pub const PARALYZING_CASK: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     block: BlockTiming::Impact,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&WITCH_DOCTOR_PARALYZING_CASK)
 };
 
 pub const VOODOO_RESTORATION: AbilityDef = AbilityDef {
@@ -137,7 +137,7 @@ pub const VOODOO_RESTORATION: AbilityDef = AbilityDef {
     cooldown: &[0],
     range: VOODOO_RESTORATION_RADIUS,
     pierces: Pierces::Yes,
-    ..BARE_ABILITY
+    ..imported_facts(&WITCH_DOCTOR_VOODOO_RESTORATION)
 };
 
 pub const MALEDICT: AbilityDef = AbilityDef {
@@ -152,7 +152,7 @@ pub const MALEDICT: AbilityDef = AbilityDef {
     range: MALEDICT_RANGE,
     point: MALEDICT_CAST_POINT_MS,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&WITCH_DOCTOR_MALEDICT)
 };
 
 pub const VOODOO_SWITCHEROO: AbilityDef = AbilityDef {
@@ -166,7 +166,7 @@ pub const VOODOO_SWITCHEROO: AbilityDef = AbilityDef {
     point: VOODOO_SWITCHEROO_CAST_POINT_MS,
     pierces: Pierces::Yes,
     granted_by_shard: true,
-    ..BARE_ABILITY
+    ..imported_facts(&WITCH_DOCTOR_VOODOO_SWITCHEROO)
 };
 
 pub const GRIS_GRIS: AbilityDef = AbilityDef {
@@ -174,7 +174,7 @@ pub const GRIS_GRIS: AbilityDef = AbilityDef {
     key: WITCH_DOCTOR_GRIS_GRIS.key,
 
     max_level: WITCH_DOCTOR_GRIS_GRIS.max_level,
-    ..BARE_ABILITY
+    ..imported_facts(&WITCH_DOCTOR_GRIS_GRIS)
 };
 
 pub const DEATH_WARD: AbilityDef = AbilityDef {
@@ -191,7 +191,7 @@ pub const DEATH_WARD: AbilityDef = AbilityDef {
     point: DEATH_WARD_CAST_POINT_MS,
     duration: DEATH_WARD_CHANNEL_TICKS,
     pierces: Pierces::Yes,
-    ..BARE_ABILITY
+    ..imported_facts(&WITCH_DOCTOR_DEATH_WARD)
 };
 
 /// Compile-time verification against imported Dota 7.42 hero script.

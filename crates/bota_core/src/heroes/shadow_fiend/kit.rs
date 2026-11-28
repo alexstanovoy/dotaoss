@@ -3,13 +3,17 @@
 
 use bota_proto::{AbilityId, Attributes, HeroId};
 
-use super::data::{NEVERMORE_DARK_LORD, NPC_DOTA_HERO_NEVERMORE as DATA};
+use super::data::{
+    NEVERMORE_DARK_LORD, NEVERMORE_FRENZY, NEVERMORE_NECROMASTERY, NEVERMORE_REQUIEM,
+    NEVERMORE_SHADOWRAZE1, NEVERMORE_SHADOWRAZE2, NEVERMORE_SHADOWRAZE3,
+    NPC_DOTA_HERO_NEVERMORE as DATA,
+};
 use super::numbers::{
     FEAST_COOLDOWN, FEAST_MANA, FEAST_RADIUS, PRESENCE_LINGER_TICKS, PRESENCE_RADIUS,
     RAZE_CAST_POINT_MS, RAZE_COOLDOWN, RAZE_DISTANCE, RAZE_MANA, REQUIEM_BACKSWING_MS,
     REQUIEM_CAST_POINT_MS, REQUIEM_COOLDOWN, REQUIEM_LINE_DISTANCE, REQUIEM_MANA,
 };
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -112,10 +116,10 @@ pub const HERO_DEF: HeroDef = HeroDef {
 
 /// The three razes are one skill worn as three slots, each landing at its
 /// own reach.
-const fn raze(id: AbilityId, key: &'static str, reach: usize) -> AbilityDef {
+const fn raze(id: AbilityId, data: &'static crate::AbilityData, reach: usize) -> AbilityDef {
     AbilityDef {
         id,
-        key,
+        key: data.key,
 
         max_level: rules::ABILITY_MAX_LEVEL,
         passive: false,
@@ -123,17 +127,17 @@ const fn raze(id: AbilityId, key: &'static str, reach: usize) -> AbilityDef {
         cooldown: &RAZE_COOLDOWN,
         range: RAZE_DISTANCE[reach],
         point: RAZE_CAST_POINT_MS,
-        ..BARE_ABILITY
+        ..imported_facts(data)
     }
 }
 
-pub const RAZE_NEAR: AbilityDef = raze(AbilityId::RAZE_NEAR, "nevermore_shadowraze1", 0);
-pub const RAZE_MID: AbilityDef = raze(AbilityId::RAZE_MID, "nevermore_shadowraze2", 1);
-pub const RAZE_FAR: AbilityDef = raze(AbilityId::RAZE_FAR, "nevermore_shadowraze3", 2);
+pub const RAZE_NEAR: AbilityDef = raze(AbilityId::RAZE_NEAR, &NEVERMORE_SHADOWRAZE1, 0);
+pub const RAZE_MID: AbilityDef = raze(AbilityId::RAZE_MID, &NEVERMORE_SHADOWRAZE2, 1);
+pub const RAZE_FAR: AbilityDef = raze(AbilityId::RAZE_FAR, &NEVERMORE_SHADOWRAZE3, 2);
 
 pub const REQUIEM: AbilityDef = AbilityDef {
     id: AbilityId::REQUIEM,
-    key: "nevermore_requiem",
+    key: NEVERMORE_REQUIEM.key,
 
     max_level: rules::ULT_MAX_LEVEL,
     passive: false,
@@ -143,15 +147,15 @@ pub const REQUIEM: AbilityDef = AbilityDef {
     range: REQUIEM_LINE_DISTANCE,
     point: REQUIEM_CAST_POINT_MS,
     backswing: REQUIEM_BACKSWING_MS,
-    ..BARE_ABILITY
+    ..imported_facts(&NEVERMORE_REQUIEM)
 };
 
 pub const NECROMASTERY: AbilityDef = AbilityDef {
     id: AbilityId::NECROMASTERY,
-    key: "nevermore_necromastery",
+    key: NEVERMORE_NECROMASTERY.key,
 
     max_level: 1,
-    ..BARE_ABILITY
+    ..imported_facts(&NEVERMORE_NECROMASTERY)
 };
 
 /// Dota's `nevermore_dark_lord`: a passive aura on the enemies, breakable,
@@ -159,7 +163,7 @@ pub const NECROMASTERY: AbilityDef = AbilityDef {
 /// ability asks no sight).
 pub const PRESENCE: AbilityDef = AbilityDef {
     id: AbilityId::PRESENCE,
-    key: "nevermore_dark_lord",
+    key: NEVERMORE_DARK_LORD.key,
 
     max_level: rules::ABILITY_MAX_LEVEL,
     range: PRESENCE_RADIUS,
@@ -175,12 +179,12 @@ pub const PRESENCE: AbilityDef = AbilityDef {
         water: false,
         modifier: AuraModifier::ArmorBroken,
     }),
-    ..BARE_ABILITY
+    ..imported_facts(&NEVERMORE_DARK_LORD)
 };
 
 pub const FEAST_OF_SOULS: AbilityDef = AbilityDef {
     id: AbilityId::FEAST_OF_SOULS,
-    key: "nevermore_frenzy",
+    key: NEVERMORE_FRENZY.key,
 
     max_level: rules::ABILITY_MAX_LEVEL,
     passive: false,
@@ -188,5 +192,5 @@ pub const FEAST_OF_SOULS: AbilityDef = AbilityDef {
     mana: &FEAST_MANA,
     cooldown: &FEAST_COOLDOWN,
     range: FEAST_RADIUS,
-    ..BARE_ABILITY
+    ..imported_facts(&NEVERMORE_FRENZY)
 };

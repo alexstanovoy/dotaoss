@@ -12,7 +12,7 @@ use super::numbers::{
     SALTWATER_SHIV_MANA, SALTWATER_SHIV_RANGE, SHADOW_DANCE_COOLDOWN, SHADOW_DANCE_MANA,
     SLARK_TURN_RATE_BRADS,
 };
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -111,7 +111,7 @@ pub const DARK_PACT: AbilityDef = AbilityDef {
     mana: &DARK_PACT_MANA,
     cooldown: &DARK_PACT_COOLDOWN,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&SLARK_DARK_PACT)
 };
 
 pub const POUNCE: AbilityDef = AbilityDef {
@@ -124,7 +124,7 @@ pub const POUNCE: AbilityDef = AbilityDef {
     cooldown: &POUNCE_COOLDOWN,
     pierces: Pierces::No,
     root_disables: true,
-    ..BARE_ABILITY
+    ..imported_facts(&SLARK_POUNCE)
 };
 
 pub const SALTWATER_SHIV: AbilityDef = AbilityDef {
@@ -141,7 +141,7 @@ pub const SALTWATER_SHIV: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     targets: TargetFilter::of(&[UnitKind::Hero], false),
     alt_cast: true,
-    ..BARE_ABILITY
+    ..imported_facts(&SLARK_SALTWATER_SHIV)
 };
 
 pub const DEPTH_SHROUD: AbilityDef = AbilityDef {
@@ -157,7 +157,7 @@ pub const DEPTH_SHROUD: AbilityDef = AbilityDef {
     point: DEPTH_SHROUD_CAST_POINT_MS,
     pierces: Pierces::Yes,
     granted_by_shard: true,
-    ..BARE_ABILITY
+    ..imported_facts(&SLARK_DEPTH_SHROUD)
 };
 
 pub const ESSENCE_SHIFT: AbilityDef = AbilityDef {
@@ -166,7 +166,7 @@ pub const ESSENCE_SHIFT: AbilityDef = AbilityDef {
 
     max_level: SLARK_ESSENCE_SHIFT.max_level,
     pierces: Pierces::Yes,
-    ..BARE_ABILITY
+    ..imported_facts(&SLARK_ESSENCE_SHIFT)
 };
 
 pub const SHADOW_DANCE: AbilityDef = AbilityDef {
@@ -180,5 +180,5 @@ pub const SHADOW_DANCE: AbilityDef = AbilityDef {
     mana: &SHADOW_DANCE_MANA,
     cooldown: &SHADOW_DANCE_COOLDOWN,
     pierces: Pierces::Yes,
-    ..BARE_ABILITY
+    ..imported_facts(&SLARK_SHADOW_DANCE)
 };

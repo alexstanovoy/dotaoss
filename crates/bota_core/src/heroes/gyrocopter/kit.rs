@@ -14,7 +14,7 @@ use super::numbers::{
     HOMING_MISSILE_RANGE, ROCKET_BARRAGE_COOLDOWN, ROCKET_BARRAGE_MANA, ROCKET_BARRAGE_RADIUS,
     SIDE_GUNNER_RANGE,
 };
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -128,7 +128,7 @@ pub const ROCKET_BARRAGE: AbilityDef = AbilityDef {
     cooldown: &ROCKET_BARRAGE_COOLDOWN,
     range: ROCKET_BARRAGE_RADIUS,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&GYROCOPTER_ROCKET_BARRAGE)
 };
 
 pub const HOMING_MISSILE: AbilityDef = AbilityDef {
@@ -145,7 +145,7 @@ pub const HOMING_MISSILE: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     block: BlockTiming::Impact,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&GYROCOPTER_HOMING_MISSILE)
 };
 
 pub const FLAK_CANNON: AbilityDef = AbilityDef {
@@ -159,7 +159,7 @@ pub const FLAK_CANNON: AbilityDef = AbilityDef {
     cooldown: &FLAK_CANNON_COOLDOWN,
     range: FLAK_CANNON_RADIUS,
     pierces: Pierces::Yes,
-    ..BARE_ABILITY
+    ..imported_facts(&GYROCOPTER_FLAK_CANNON)
 };
 
 pub const AFTERBURNER: AbilityDef = AbilityDef {
@@ -167,7 +167,7 @@ pub const AFTERBURNER: AbilityDef = AbilityDef {
     key: GYROCOPTER_AFTERBURNER.key,
 
     max_level: GYROCOPTER_AFTERBURNER.max_level,
-    ..BARE_ABILITY
+    ..imported_facts(&GYROCOPTER_AFTERBURNER)
 };
 
 pub const SIDE_GUNNER: AbilityDef = AbilityDef {
@@ -177,7 +177,7 @@ pub const SIDE_GUNNER: AbilityDef = AbilityDef {
     max_level: GYROCOPTER_SIDE_GUNNER_SPAWN_ABILITY.max_level,
     range: SIDE_GUNNER_RANGE,
     pierces: Pierces::Yes,
-    ..BARE_ABILITY
+    ..imported_facts(&GYROCOPTER_SIDE_GUNNER_SPAWN_ABILITY)
 };
 
 pub const CALL_DOWN: AbilityDef = AbilityDef {
@@ -193,7 +193,7 @@ pub const CALL_DOWN: AbilityDef = AbilityDef {
     range: CALL_DOWN_RANGE,
     point: CALL_DOWN_CAST_POINT_MS,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&GYROCOPTER_CALL_DOWN)
 };
 
 /// Compile-time verification against imported Dota 7.42 hero script.

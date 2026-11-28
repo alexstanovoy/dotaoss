@@ -151,3 +151,22 @@ fn digest_covers_every_table_and_nested_item_stats() {
 fn assert_digest_changes<T: DigestField>(original: T, changed: T) {
     assert_ne!(original.digest(Fnv::NEW).0, changed.digest(Fnv::NEW).0);
 }
+
+/// Hand-built kit entries publish the mechanics their build 6997 rows state.
+#[test]
+fn legacy_kit_descriptors_carry_imported_mechanics() {
+    use bota_proto::{AbilityId, DamageKind};
+    let described = |id| ability_descriptor(id).expect("a described ability");
+    for (id, kind) in [
+        (AbilityId::RAZE_NEAR, DamageKind::Magical),
+        (AbilityId::CULLING_BLADE, DamageKind::Pure),
+        (AbilityId::DEATH_WARD, DamageKind::Pure),
+    ] {
+        assert_eq!(described(id).damage_kind, Some(kind), "{id:?}");
+    }
+    for id in [AbilityId::GREAT_CLEAVE, AbilityId::KRAKEN_SHELL] {
+        assert!(described(id).breakable, "{id:?}");
+    }
+    let spike = crate::ability_def(AbilityId::EARTH_SPIKE).expect("Earth Spike");
+    assert_eq!(spike.dispel, crate::Dispel::Strong);
+}

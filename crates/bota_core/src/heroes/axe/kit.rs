@@ -13,7 +13,7 @@ use super::numbers::{
     CULLING_BLADE_COOLDOWN, CULLING_BLADE_MANA, CULLING_BLADE_RANGE, ONE_MAN_ARMY_LINGER_TICKS,
 };
 use crate::CastRange;
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -116,7 +116,7 @@ pub const BERSERKERS_CALL: AbilityDef = AbilityDef {
     range: BERSERKERS_CALL_RADIUS,
     point: BERSERKERS_CALL_CAST_POINT_MS,
     pierces: Pierces::Yes,
-    ..BARE_ABILITY
+    ..imported_facts(&AXE_BERSERKERS_CALL)
 };
 
 pub const BATTLE_HUNGER: AbilityDef = AbilityDef {
@@ -134,7 +134,7 @@ pub const BATTLE_HUNGER: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     block: BlockTiming::Cast,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&AXE_BATTLE_HUNGER)
 }
 .with_cast_range(CastRange::EddaLevels(
     super::data::AXE_BATTLE_HUNGER.cast_range,
@@ -146,7 +146,7 @@ pub const COUNTER_HELIX: AbilityDef = AbilityDef {
 
     max_level: AXE_COUNTER_HELIX.max_level,
     pierces: Pierces::Yes,
-    ..BARE_ABILITY
+    ..imported_facts(&AXE_COUNTER_HELIX)
 };
 
 pub const CULLING_BLADE: AbilityDef = AbilityDef {
@@ -165,7 +165,7 @@ pub const CULLING_BLADE: AbilityDef = AbilityDef {
     pierces: Pierces::Yes,
     block: BlockTiming::Cast,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&AXE_CULLING_BLADE)
 };
 
 /// Axe's innate: One Man Army, active from level 1 and breakable.
@@ -174,7 +174,7 @@ pub const ONE_MAN_ARMY: AbilityDef = AbilityDef {
     key: AXE_ONE_MAN_ARMY.key,
 
     max_level: AXE_ONE_MAN_ARMY.max_level,
-    ..BARE_ABILITY
+    ..imported_facts(&AXE_ONE_MAN_ARMY)
 };
 
 /// Compile-time verification against imported Dota 7.42 hero script.

@@ -13,7 +13,7 @@ use super::numbers::{
     SONIC_WAVE_CAST_POINT_MS, SONIC_WAVE_COOLDOWN, SONIC_WAVE_MANA, SONIC_WAVE_RANGE,
 };
 use crate::CastRange;
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -121,7 +121,7 @@ pub const SHADOW_STRIKE: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     block: BlockTiming::Impact,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&QUEENOFPAIN_SHADOW_STRIKE)
 }
 .with_cast_range(CastRange::EddaLevels(
     super::data::QUEENOFPAIN_SHADOW_STRIKE.cast_range,
@@ -143,7 +143,7 @@ pub const QOP_BLINK: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     block: BlockTiming::Never,
     root_disables: true,
-    ..BARE_ABILITY
+    ..imported_facts(&QUEENOFPAIN_BLINK)
 };
 
 pub const SCREAM_OF_PAIN: AbilityDef = AbilityDef {
@@ -159,7 +159,7 @@ pub const SCREAM_OF_PAIN: AbilityDef = AbilityDef {
     point: SCREAM_OF_PAIN_CAST_POINT_MS,
     pierces: Pierces::No,
     block: BlockTiming::Never,
-    ..BARE_ABILITY
+    ..imported_facts(&QUEENOFPAIN_SCREAM_OF_PAIN)
 };
 
 pub const SONIC_WAVE: AbilityDef = AbilityDef {
@@ -177,7 +177,7 @@ pub const SONIC_WAVE: AbilityDef = AbilityDef {
     point: SONIC_WAVE_CAST_POINT_MS,
     pierces: Pierces::Yes,
     block: BlockTiming::Never,
-    ..BARE_ABILITY
+    ..imported_facts(&QUEENOFPAIN_SONIC_WAVE)
 };
 
 /// Queen of Pain's innate: Succubus, active from level 1, breakable.
@@ -186,7 +186,7 @@ pub const SUCCUBUS: AbilityDef = AbilityDef {
     key: QUEENOFPAIN_SUCCUBUS.key,
 
     max_level: QUEENOFPAIN_SUCCUBUS.max_level,
-    ..BARE_ABILITY
+    ..imported_facts(&QUEENOFPAIN_SUCCUBUS)
 };
 
 /// Compile-time verification against imported Dota 7.42 hero script.

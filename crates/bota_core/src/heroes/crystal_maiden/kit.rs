@@ -17,7 +17,7 @@ use super::numbers::{
     FROSTBITE_RANGE,
 };
 use crate::CastRange;
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::{BARE_UNIT, NO_GROWTH};
 use crate::{
@@ -131,7 +131,7 @@ pub const CRYSTAL_NOVA: AbilityDef = AbilityDef {
     range: CRYSTAL_NOVA_RANGE,
     point: CRYSTAL_NOVA_CAST_POINT_MS,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&CRYSTAL_MAIDEN_CRYSTAL_NOVA)
 };
 
 pub const FROSTBITE: AbilityDef = AbilityDef {
@@ -149,7 +149,7 @@ pub const FROSTBITE: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     block: BlockTiming::Cast,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&CRYSTAL_MAIDEN_FROSTBITE)
 }
 .with_cast_range(CastRange::Value(
     &super::data::CRYSTAL_MAIDEN_FROSTBITE_V.ability_cast_range,
@@ -161,7 +161,7 @@ pub const BRILLIANCE_AURA: AbilityDef = AbilityDef {
 
     max_level: CRYSTAL_MAIDEN_BRILLIANCE_AURA.max_level,
     pierces: Pierces::Yes,
-    ..BARE_ABILITY
+    ..imported_facts(&CRYSTAL_MAIDEN_BRILLIANCE_AURA)
 };
 
 pub const CRYSTAL_CLONE: AbilityDef = AbilityDef {
@@ -177,7 +177,7 @@ pub const CRYSTAL_CLONE: AbilityDef = AbilityDef {
     mana: &CRYSTAL_CLONE_MANA,
     cooldown: &CRYSTAL_CLONE_COOLDOWN,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&CRYSTAL_MAIDEN_CRYSTAL_CLONE)
 };
 
 pub const GLACIAL_GUARD: AbilityDef = AbilityDef {
@@ -185,7 +185,7 @@ pub const GLACIAL_GUARD: AbilityDef = AbilityDef {
     key: CRYSTAL_MAIDEN_GLACIAL_GUARD.key,
 
     max_level: CRYSTAL_MAIDEN_GLACIAL_GUARD.max_level,
-    ..BARE_ABILITY
+    ..imported_facts(&CRYSTAL_MAIDEN_GLACIAL_GUARD)
 };
 
 pub const FREEZING_FIELD: AbilityDef = AbilityDef {
@@ -200,7 +200,7 @@ pub const FREEZING_FIELD: AbilityDef = AbilityDef {
     point: FREEZING_FIELD_CAST_POINT_MS,
     duration: FREEZING_FIELD_CHANNEL_TICKS,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&CRYSTAL_MAIDEN_FREEZING_FIELD)
 };
 
 pub const FREEZING_FIELD_STOP: AbilityDef = AbilityDef {
@@ -215,7 +215,7 @@ pub const FREEZING_FIELD_STOP: AbilityDef = AbilityDef {
     mana: &[0],
     cooldown: &FREEZING_FIELD_STOP_COOLDOWN,
     pierces: Pierces::Yes,
-    ..BARE_ABILITY
+    ..imported_facts(&CRYSTAL_MAIDEN_FREEZING_FIELD_STOP)
 };
 
 /// Compile-time verification against imported Dota 7.42 hero script.

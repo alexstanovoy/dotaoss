@@ -11,7 +11,7 @@ use super::numbers::{
     FLESH_HEAP_RANGE, HOOK_CAST_POINT_MS, HOOK_COOLDOWN, HOOK_MANA, HOOK_RANGE,
     MEAT_SHIELD_COOLDOWN, MEAT_SHIELD_MANA, PUDGE_TURN_RATE_BRADS, ROT_RADIUS,
 };
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -117,7 +117,7 @@ pub const MEAT_HOOK: AbilityDef = AbilityDef {
     point: HOOK_CAST_POINT_MS,
     // It pierces spell immunity, but a courier it does not catch.
     pierces: Pierces::NotCouriers,
-    ..BARE_ABILITY
+    ..imported_facts(&PUDGE_MEAT_HOOK)
 };
 
 pub const ROT: AbilityDef = AbilityDef {
@@ -131,7 +131,7 @@ pub const ROT: AbilityDef = AbilityDef {
     mana: &ROT_MANA,
     cooldown: &ROT_COOLDOWN,
     range: ROT_RADIUS,
-    ..BARE_ABILITY
+    ..imported_facts(&PUDGE_ROT)
 };
 
 /// Pudge's innate: it sits in no slot and is never learned.
@@ -141,7 +141,7 @@ pub const FLESH_HEAP: AbilityDef = AbilityDef {
 
     max_level: PUDGE_INNATE_GRAFT_FLESH.max_level,
     range: FLESH_HEAP_RANGE,
-    ..BARE_ABILITY
+    ..imported_facts(&PUDGE_INNATE_GRAFT_FLESH)
 };
 
 pub const MEAT_SHIELD: AbilityDef = AbilityDef {
@@ -154,7 +154,7 @@ pub const MEAT_SHIELD: AbilityDef = AbilityDef {
     ignores_channel: PUDGE_FLESH_HEAP.behavior.has(Behavior::IGNORE_CHANNEL),
     mana: &MEAT_SHIELD_MANA,
     cooldown: &MEAT_SHIELD_COOLDOWN,
-    ..BARE_ABILITY
+    ..imported_facts(&PUDGE_FLESH_HEAP)
 };
 
 pub const DISMEMBER: AbilityDef = AbilityDef {
@@ -176,7 +176,7 @@ pub const DISMEMBER: AbilityDef = AbilityDef {
     // It holds a courier too, whose hits its bites take nothing of.
     pierces: Pierces::Yes,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&PUDGE_DISMEMBER)
 };
 
 /// Rot's cost and wait, by level: the script gives it none.

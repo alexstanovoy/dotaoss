@@ -12,7 +12,7 @@ use super::numbers::{
     ENCHANT_TOTEM_MANA, FISSURE_CAST_POINT_MS, FISSURE_COOLDOWN, FISSURE_MANA, FISSURE_RANGE,
 };
 use crate::CastRange;
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -119,7 +119,7 @@ pub const FISSURE: AbilityDef = AbilityDef {
     point: FISSURE_CAST_POINT_MS,
     pierces: Pierces::No,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&EARTHSHAKER_FISSURE)
 }
 .with_cast_range(CastRange::Value(
     &super::data::EARTHSHAKER_FISSURE_V.ability_cast_range,
@@ -135,7 +135,7 @@ pub const ENCHANT_TOTEM: AbilityDef = AbilityDef {
     cooldown: &ENCHANT_TOTEM_COOLDOWN,
     point: ENCHANT_TOTEM_CAST_POINT_MS,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&EARTHSHAKER_ENCHANT_TOTEM)
 };
 
 pub const AFTERSHOCK: AbilityDef = AbilityDef {
@@ -144,7 +144,7 @@ pub const AFTERSHOCK: AbilityDef = AbilityDef {
 
     max_level: EARTHSHAKER_AFTERSHOCK.max_level,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&EARTHSHAKER_AFTERSHOCK)
 };
 
 pub const ECHO_SLAM: AbilityDef = AbilityDef {
@@ -159,7 +159,7 @@ pub const ECHO_SLAM: AbilityDef = AbilityDef {
     range: ECHO_SLAM_DAMAGE_RANGE,
     point: ECHO_SLAM_CAST_POINT_MS,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&EARTHSHAKER_ECHO_SLAM)
 };
 
 pub const SLUGGER: AbilityDef = AbilityDef {
@@ -168,7 +168,7 @@ pub const SLUGGER: AbilityDef = AbilityDef {
 
     max_level: EARTHSHAKER_SLUGGER.max_level,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&EARTHSHAKER_SLUGGER)
 };
 
 /// Compile-time verification against imported Dota 7.42 hero script.

@@ -12,7 +12,7 @@ use super::numbers::{
     DP_SILENCE_RANGE, EXORCISM_CAST_POINT_MS, EXORCISM_COOLDOWN, EXORCISM_MANA,
     SPIRIT_SIPHON_CAST_POINT_MS, SPIRIT_SIPHON_COOLDOWN, SPIRIT_SIPHON_MANA, SPIRIT_SIPHON_RANGE,
 };
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -120,7 +120,7 @@ pub const CRYPT_SWARM: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     block: BlockTiming::Never,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&DEATH_PROPHET_CARRION_SWARM)
 };
 
 pub const SILENCE: AbilityDef = AbilityDef {
@@ -135,7 +135,7 @@ pub const SILENCE: AbilityDef = AbilityDef {
     point: DP_SILENCE_CAST_POINT_MS,
     pierces: Pierces::No,
     block: BlockTiming::Never,
-    ..BARE_ABILITY
+    ..imported_facts(&DEATH_PROPHET_SILENCE)
 };
 
 pub const SPIRIT_SIPHON: AbilityDef = AbilityDef {
@@ -152,14 +152,14 @@ pub const SPIRIT_SIPHON: AbilityDef = AbilityDef {
     pierces: Pierces::Yes,
     block: BlockTiming::Cast,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&DEATH_PROPHET_SPIRIT_SIPHON)
 };
 
 pub const WITCHCRAFT: AbilityDef = AbilityDef {
     id: AbilityId::WITCHCRAFT,
     key: DEATH_PROPHET_WITCHCRAFT.key,
     max_level: DEATH_PROPHET_WITCHCRAFT.max_level,
-    ..BARE_ABILITY
+    ..imported_facts(&DEATH_PROPHET_WITCHCRAFT)
 };
 
 pub const EXORCISM: AbilityDef = AbilityDef {
@@ -175,7 +175,7 @@ pub const EXORCISM: AbilityDef = AbilityDef {
     point: EXORCISM_CAST_POINT_MS,
     pierces: Pierces::Yes,
     block: BlockTiming::Never,
-    ..BARE_ABILITY
+    ..imported_facts(&DEATH_PROPHET_EXORCISM)
 };
 
 /// Compile-time verification against imported Dota 7.42 hero script.

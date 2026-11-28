@@ -12,7 +12,7 @@ use super::numbers::{
     POISON_ATTACK_MANA, POISON_ATTACK_RANGE, VIPER_STRIKE_CAST_POINT_MS, VIPER_STRIKE_COOLDOWN,
     VIPER_STRIKE_MANA, VIPER_STRIKE_RANGE, VIPER_TURN_RATE_BRADS,
 };
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -118,7 +118,7 @@ pub const POISON_ATTACK: AbilityDef = AbilityDef {
     procs_magic_stick: false,
     alt_cast: true,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&VIPER_POISON_ATTACK)
 }
 .with_attack_windup();
 
@@ -134,7 +134,7 @@ pub const NETHERTOXIN: AbilityDef = AbilityDef {
     range: NETHERTOXIN_RANGE,
     point: NETHERTOXIN_CAST_POINT_MS,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&VIPER_NETHERTOXIN)
 };
 
 pub const CORROSIVE_SKIN: AbilityDef = AbilityDef {
@@ -142,7 +142,7 @@ pub const CORROSIVE_SKIN: AbilityDef = AbilityDef {
     key: VIPER_CORROSIVE_SKIN.key,
 
     max_level: VIPER_CORROSIVE_SKIN.max_level,
-    ..BARE_ABILITY
+    ..imported_facts(&VIPER_CORROSIVE_SKIN)
 };
 
 pub const NOSE_DIVE: AbilityDef = AbilityDef {
@@ -159,7 +159,7 @@ pub const NOSE_DIVE: AbilityDef = AbilityDef {
     root_disables: true,
     pierces: Pierces::No,
     granted_by_scepter: true,
-    ..BARE_ABILITY
+    ..imported_facts(&VIPER_NOSE_DIVE)
 };
 
 pub const PREDATOR: AbilityDef = AbilityDef {
@@ -167,7 +167,7 @@ pub const PREDATOR: AbilityDef = AbilityDef {
     key: VIPER_PREDATOR.key,
 
     max_level: VIPER_PREDATOR.max_level,
-    ..BARE_ABILITY
+    ..imported_facts(&VIPER_PREDATOR)
 };
 
 pub const VIPER_STRIKE: AbilityDef = AbilityDef {
@@ -186,7 +186,7 @@ pub const VIPER_STRIKE: AbilityDef = AbilityDef {
     pierces: Pierces::Yes,
     block: BlockTiming::Impact,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&VIPER_VIPER_STRIKE)
 };
 
 /// Compile-time verification against imported Dota 7.42 hero script.

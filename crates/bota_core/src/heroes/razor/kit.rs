@@ -12,7 +12,7 @@ use super::numbers::{
     RAZOR_TURN_RATE_BRADS, STATIC_LINK_CAST_POINT_MS, STATIC_LINK_COOLDOWN, STATIC_LINK_MANA,
     STATIC_LINK_RANGE,
 };
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -114,7 +114,7 @@ pub const PLASMA_FIELD: AbilityDef = AbilityDef {
     range: PLASMA_FIELD_RADIUS,
     point: PLASMA_FIELD_CAST_POINT_MS,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&RAZOR_PLASMA_FIELD)
 };
 
 pub const STATIC_LINK: AbilityDef = AbilityDef {
@@ -132,7 +132,7 @@ pub const STATIC_LINK: AbilityDef = AbilityDef {
     pierces: Pierces::Yes,
     block: BlockTiming::Cast,
     targets: TargetFilter::of(&[bota_proto::UnitKind::Hero], false),
-    ..BARE_ABILITY
+    ..imported_facts(&RAZOR_STATIC_LINK)
 };
 
 pub const STORM_SURGE: AbilityDef = AbilityDef {
@@ -141,7 +141,7 @@ pub const STORM_SURGE: AbilityDef = AbilityDef {
 
     max_level: RAZOR_STORM_SURGE.max_level,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&RAZOR_STORM_SURGE)
 };
 
 pub const UNSTABLE_CURRENT: AbilityDef = AbilityDef {
@@ -149,7 +149,7 @@ pub const UNSTABLE_CURRENT: AbilityDef = AbilityDef {
     key: RAZOR_UNSTABLE_CURRENT.key,
 
     max_level: RAZOR_UNSTABLE_CURRENT.max_level,
-    ..BARE_ABILITY
+    ..imported_facts(&RAZOR_UNSTABLE_CURRENT)
 };
 
 pub const EYE_OF_THE_STORM: AbilityDef = AbilityDef {
@@ -164,7 +164,7 @@ pub const EYE_OF_THE_STORM: AbilityDef = AbilityDef {
     cooldown: &EYE_OF_THE_STORM_COOLDOWN,
     range: EYE_OF_THE_STORM_RADIUS,
     pierces: Pierces::Yes,
-    ..BARE_ABILITY
+    ..imported_facts(&RAZOR_EYE_OF_THE_STORM)
 };
 
 /// Compile-time verification against imported Dota 7.42 hero script.
