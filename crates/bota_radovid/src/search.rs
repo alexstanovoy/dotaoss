@@ -9,6 +9,9 @@ use radovid_client::proto::{
 use crate::clock::now_ms;
 
 const MAX_ACKNOWLEDGED: usize = 16;
+/// Queue entries and slot waits held at most each: past them a service's updates for new ones are
+/// refused, so neither the state nor the scan of each update grows without bound.
+const MAX_SEARCHES: usize = 64;
 
 /// A pairing waiting for the answers of its players. The opponents are not
 /// named.
@@ -136,6 +139,7 @@ impl Searches {
         self.entries = activities
             .queued
             .iter()
+            .take(MAX_SEARCHES)
             .map(|entry| search_of(entry, now))
             .collect();
         for proposal in &activities.proposals {
@@ -235,14 +239,17 @@ impl Searches {
             ahead,
             overloaded,
         };
+        let full = self.slot_waits.len() >= MAX_SEARCHES;
         match self.slot_waits.iter_mut().find(|w| w.match_id == match_id) {
             Some(known) => *known = wait,
-            None => self.slot_waits.push(wait),
+            None if !full => self.slot_waits.push(wait),
+            None => {}
         }
     }
 
     fn put(&mut self, entry: &QueueEntry) {
         let now = now_ms();
+        let full = self.entries.len() >= MAX_SEARCHES;
         match self.entries.iter_mut().find(|s| s.entry == entry.entry) {
             Some(known) => {
                 known.position = entry.position;
@@ -251,7 +258,8 @@ impl Searches {
                 known.games_waiting = entry.games_waiting;
                 known.window_capped = entry.window_capped;
             }
-            None => self.entries.push(search_of(entry, now)),
+            None if !full => self.entries.push(search_of(entry, now)),
+            None => {}
         }
     }
 
@@ -267,6 +275,9 @@ impl Searches {
         };
         if let Some(search) = self.entries.iter_mut().find(|s| s.entry == proposal.entry) {
             search.offer = Some(offer);
+            return;
+        }
+        if self.entries.len() >= MAX_SEARCHES {
             return;
         }
         self.entries.push(Search {
