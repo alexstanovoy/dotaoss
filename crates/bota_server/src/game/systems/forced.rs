@@ -5,7 +5,7 @@ use crate::game::{
     RelocateOutcome, RelocateSpec, World, wire_id,
 };
 use bota_core::{Act, Grab, NeutralAbility, Spell, point_ahead, rules, ticks_of_ms};
-use bota_proto::{DamageKind, Fixed, Inflictor, Target, Team, Vec2};
+use bota_proto::{DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 impl World {
     /// Validates a landing before committing any movement, disjoint, or tree destruction.
@@ -62,17 +62,23 @@ impl World {
                 motion.delta = Vec2::ZERO;
             }
             if !spec.clamp_to_walls {
-                for arena in &mut self.mars.arenas {
-                    arena.trapped.retain(|&held| held != unit);
-                }
-                for field in &mut self.disruptor.fields {
-                    field.trapped.retain(|&held| held != unit);
-                }
+                // Barriers only stop movement that crosses them; a unit put down outside
+                // one has left it, and one put down inside is held like anyone standing there.
+                self.release_from_arenas(unit, landing.at);
+                self.release_from_kinetic_fields(unit, landing.at);
             }
             self.lay_bodies();
             self.refresh_sight();
         }
         RelocateOutcome::Landed(landing.at)
+    }
+
+    /// Whether `unit` is inside Chronosphere, Duel, or Black Hole, which Force Staff,
+    /// Hurricane Pike and Geomagnetic Grip will not move it out of (build 6997 tooltips).
+    pub(crate) fn locked_in_place(&self, unit: Entity) -> bool {
+        self.in_duel(unit)
+            || self.has_effect(unit, EffectId::CHRONOSPHERE_FREEZE)
+            || self.has_effect(unit, EffectId::ENIGMA_BLACK_HOLE)
     }
 
     pub(super) fn forced_move_immune(&self, unit: Entity) -> bool {

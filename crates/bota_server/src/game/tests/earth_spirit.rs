@@ -575,3 +575,99 @@ fn geomagnetic_grip_refuses_and_cannot_extract_duelist() {
     fx.step(3);
     assert_eq!(fx.pos(ally), duel_pos);
 }
+
+/// Teaches `unit` only `ability`, at level six: the slot it sits in.
+fn learn_only(fx: &mut HeroTestFixture, unit: crate::game::Entity, ability: AbilityId) -> u8 {
+    let slots = &fx.world.abilities.get(unit).expect("ability book").slots;
+    let at = slots
+        .iter()
+        .position(|slot| slot.id == ability)
+        .expect("ability slot");
+    let skills: Vec<u8> = (0..slots.len()).map(|slot| u8::from(slot == at)).collect();
+    fx.set_level_and_skills(unit, 6, skills);
+    at as u8
+}
+
+fn grip_on(ally: crate::game::Entity) -> bota_proto::Order {
+    bota_proto::Order::Cast {
+        slot: AbilitySlot(GEOMAGNETIC_GRIP),
+        target: Target::Unit(wire_id(ally)),
+    }
+}
+
+#[test]
+fn geomagnetic_grip_refuses_and_cannot_extract_an_ally_frozen_in_chronosphere() {
+    use bota_proto::RejectReason;
+
+    let mut fx = es_fixture(2000);
+    fx.set_level_and_skills(fx.hero, 18, [0, 0, 4, 1, 1, 3]);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (700, 0));
+    let void = fx.spawn_seated(3, Team::Dire, HeroId::FACELESS_VOID, (2000, 500));
+    let chronosphere = learn_only(&mut fx, void, AbilityId::CHRONOSPHERE);
+    fx.step(1);
+
+    assert!(fx.world.begin_ability(
+        fx.hero,
+        AbilitySlot(GEOMAGNETIC_GRIP),
+        Target::Unit(wire_id(ally))
+    ));
+    fx.step(2);
+    assert!(!fx.world.earth_spirit.pulls.is_empty());
+    let dome = fx.pos(ally) + Vec2::from_ints(250, 0);
+    fx.world.transform.get_mut(void).unwrap().pos = dome + Vec2::from_ints(100, 0);
+    assert!(
+        fx.world
+            .begin_ability(void, AbilitySlot(chronosphere), Target::Pos(dome))
+    );
+    fx.step(1);
+    assert!(fx.has_effect(ally, EffectId::CHRONOSPHERE_FREEZE));
+    assert!(!fx.has_effect(fx.hero, EffectId::CHRONOSPHERE_FREEZE));
+    let frozen_at = fx.pos(ally);
+    fx.step(3);
+    assert!(
+        fx.world.earth_spirit.pulls.is_empty(),
+        "a pull ends once its ally is frozen in Chronosphere"
+    );
+    assert_eq!(fx.pos(ally), frozen_at);
+
+    fx.world.abilities.get_mut(fx.hero).unwrap().slots[GEOMAGNETIC_GRIP as usize].cooldown = 0;
+    assert_eq!(
+        fx.world.validate_order(SlotId(0), None, &grip_on(ally)),
+        Err(RejectReason::WrongTargetKind),
+        "Geomagnetic Grip refuses an ally frozen in Chronosphere"
+    );
+    assert!(!fx.world.begin_ability(
+        fx.hero,
+        AbilitySlot(GEOMAGNETIC_GRIP),
+        Target::Unit(wire_id(ally))
+    ));
+    fx.step(3);
+    assert_eq!(fx.pos(ally), frozen_at);
+}
+
+#[test]
+fn geomagnetic_grip_refuses_an_ally_held_in_black_hole() {
+    use bota_proto::RejectReason;
+
+    let mut fx = es_fixture(2000);
+    fx.set_level_and_skills(fx.hero, 18, [0, 0, 4, 1, 1, 3]);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (700, 0));
+    let enigma = fx.spawn_seated(3, Team::Dire, HeroId::ENIGMA, (1000, 0));
+    let black_hole = learn_only(&mut fx, enigma, AbilityId::BLACK_HOLE);
+    fx.step(1);
+
+    fx.cast(3, black_hole, Target::Pos(fx.pos(ally)));
+    fx.step(15);
+    assert!(fx.has_effect(ally, EffectId::ENIGMA_BLACK_HOLE));
+    assert_eq!(
+        fx.world.validate_order(SlotId(0), None, &grip_on(ally)),
+        Err(RejectReason::WrongTargetKind),
+        "Geomagnetic Grip refuses an ally held in Black Hole"
+    );
+    assert!(!fx.world.begin_ability(
+        fx.hero,
+        AbilitySlot(GEOMAGNETIC_GRIP),
+        Target::Unit(wire_id(ally))
+    ));
+    assert!(fx.world.earth_spirit.pulls.is_empty());
+}
