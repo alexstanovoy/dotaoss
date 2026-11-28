@@ -140,10 +140,7 @@ impl World {
             };
             self.push_spell_hit(Some(caster), Ab::SCATTERBLAST, v, dmg, Dk::Magical, amp);
 
-            if self.alive(v)
-                && !self.is_debuff_immune(v)
-                && !self.stats.get(v).is_some_and(|s| s.spell_immune)
-            {
+            if self.alive(v) {
                 self.slow_with_scatterblast(caster, v, level, point_blank);
                 if point_blank && shard_stun_ticks > 0 {
                     self.apply_ability_mod(
@@ -394,18 +391,24 @@ impl World {
         ))
     }
 
-    /// Fires L20 Lil' Shredder extra-target projectiles at nearby visible enemies in attack range.
+    /// Fires L20 Lil' Shredder extra-target projectiles at nearby visible enemies in attack range
+    /// (supports melee Ability Draft carriers via Snapfire's default projectile speed).
     pub(super) fn fire_lil_shredder_extra_targets(
         &mut self,
         attacker: Entity,
         primary: Entity,
         extra: u8,
         swing: super::actions::Swing,
-        speed: Fixed,
+        speed: Option<Fixed>,
     ) {
         if extra == 0 {
             return;
         }
+        let speed = speed.unwrap_or_else(|| {
+            Fixed::from_int(
+                bota_core::heroes::snapfire::data::NPC_DOTA_HERO_SNAPFIRE.projectile_speed,
+            )
+        });
         let (Some(apos), Some(stats)) = (self.pos(attacker), self.stats.get(attacker).copied())
         else {
             return;
@@ -451,8 +454,7 @@ impl World {
         if !self.alive(on)
             || self.structure(on)
             || self.kind.get(on) == Some(&UnitKind::Ward)
-            || self.is_debuff_immune(on)
-            || self.stats.get(on).is_some_and(|s| s.spell_immune)
+            || self.is_spell_blocked(on, false)
         {
             return;
         }
@@ -488,26 +490,34 @@ impl World {
     }
 
     /// D — Gobble Up (Scepter-granted): swallows a friendly hero (non-self) or any creep within
+    fn can_gobble_unit(&self, caster_side: bota_proto::Team, on: Entity) -> bool {
+        let Some(&kind) = self.kind.get(on) else {
+            return false;
+        };
+        if kind == UnitKind::Hero {
+            self.team.get(on) == Some(&caster_side)
+                && !self.blocks_ally_targeting(on)
+                && !self.in_duel(on)
+                && !self.is_out_of_world(on)
+                && !self.is_swallowed(on)
+                && !self.is_infesting(on)
+                && !self.is_cart_passenger(on)
+        } else {
+            bota_core::kind_def(kind).creep
+                && !matches!(kind, UnitKind::Roshan | UnitKind::Tormentor)
+        }
+    }
+
     /// 150u for up to 3.0s until Spit Out is cast.
     pub(crate) fn cast_gobble_up(&mut self, caster: Entity, target: Target) -> bool {
         let Some(uc) = self.validate_unit_cast(caster, Ab::GOBBLE_UP, target, None, false) else {
             return false;
         };
         let on = uc.target;
-        if on == caster || self.snapfire.gobbles.iter().any(|g| g.owner == caster) {
-            return false;
-        }
-        let is_friendly = self.team.get(on) == Some(&uc.side);
-        let Some(&kind) = self.kind.get(on) else {
-            return false;
-        };
-        let valid = if kind == UnitKind::Hero {
-            is_friendly && !self.blocks_ally_targeting(on)
-        } else {
-            bota_core::kind_def(kind).creep
-                && !matches!(kind, UnitKind::Roshan | UnitKind::Tormentor)
-        };
-        if !valid {
+        if on == caster
+            || self.snapfire.gobbles.iter().any(|g| g.owner == caster)
+            || !self.can_gobble_unit(uc.side, on)
+        {
             return false;
         }
         let belly_ticks = self
@@ -862,10 +872,7 @@ impl World {
                         Dk::Magical,
                         hop.damage_amp_bp,
                     );
-                    if self.alive(v)
-                        && !self.is_debuff_immune(v)
-                        && !self.stats.get(v).is_some_and(|s| s.spell_immune)
-                    {
+                    if self.alive(v) {
                         self.apply_ability_stat_mod(
                             v,
                             Mk::Stunned,
@@ -1024,11 +1031,7 @@ impl World {
                     g.damage_amp_bp,
                 );
             }
-            if g.stun_ticks > 0
-                && self.alive(v)
-                && !self.is_debuff_immune(v)
-                && !self.stats.get(v).is_some_and(|s| s.spell_immune)
-            {
+            if g.stun_ticks > 0 && self.alive(v) {
                 self.apply_ability_stat_mod(
                     v,
                     Mk::Stunned,

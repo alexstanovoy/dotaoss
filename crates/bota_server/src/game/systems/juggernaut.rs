@@ -180,7 +180,7 @@ impl World {
         }
         self.cancel_action(jugg);
         self.dispel(jugg, Dispel::Debuffs, DispelPower::Basic);
-        self.disjoint_tracking_projectiles(jugg);
+        self.disjoint(jugg);
         let dur = self.lv_ticks(jugg, &OMNI_SLASH_V.duration, lvl).max(1);
         let bonus_damage = self.lv_int(jugg, &OMNI_SLASH_V.bonus_damage, lvl) as i16;
         let bonus_as = self.lv_int(jugg, &OMNI_SLASH_V.bonus_attack_speed, lvl) as i16;

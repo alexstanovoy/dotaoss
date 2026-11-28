@@ -829,7 +829,7 @@ impl World {
     }
 
     pub(super) fn mesmerized_destination(&self, unit: Entity) -> Option<Vec2> {
-        if self.is_debuff_immune(unit) {
+        if self.blocks_instant_effect(unit, false) {
             return None;
         }
         let mods = self.modifiers.get(unit)?;
@@ -1013,7 +1013,7 @@ impl World {
             );
         }
         let duration = self.lv_ticks(caster, &RINGMASTER_FUNHOUSE_MIRROR_V.invuln_duration, 0);
-        self.disjoint_tracking_projectiles(caster);
+        self.disjoint(caster);
         self.call_off_aims_at(caster);
         self.apply_ability_mod(
             caster,

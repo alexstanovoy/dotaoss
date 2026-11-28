@@ -139,7 +139,6 @@ impl World {
 
     fn can_start_marci_motion(&self, on: Entity) -> bool {
         self.alive(on)
-            && !self.push.contains(on)
             && !self.held_by_hook(on)
             && !self.is_out_of_world(on)
             && self.stats.get(on).is_some_and(|s| !s.forced_move_immune)
@@ -153,7 +152,7 @@ impl World {
         if !self.can_start_marci_motion(uc.target) {
             return false;
         }
-        if self.foes(marci, uc.target) && self.is_debuff_immune(uc.target) {
+        if self.foes(marci, uc.target) && self.blocks_instant_effect(uc.target, false) {
             return true;
         }
         let d = &MARCI_GRAPPLE_V;
@@ -162,9 +161,10 @@ impl World {
         let aim = self.dispose_landing_pos(marci, uc.from, uc.to, dist);
         let mut push = self.marci_arc(marci, Ab::MARCI_DISPOSE, uc.to, aim, duration, Some(lvl));
         push.effect = Some(Ef::MARCI_DISPOSE_MOTION);
+        if !self.start_forced_motion(uc.target, push) {
+            return false;
+        }
         self.cancel_action(uc.target);
-        self.forget_walk(uc.target);
-        self.push.insert(uc.target, push);
         true
     }
 
@@ -177,7 +177,8 @@ impl World {
             return false;
         }
         if self.foes(marci, uc.target)
-            && (self.is_debuff_immune(uc.target) || self.try_spell_block(uc.target, uc.side))
+            && (self.blocks_instant_effect(uc.target, false)
+                || self.try_spell_block(uc.target, uc.side))
         {
             return true;
         }
@@ -189,8 +190,7 @@ impl World {
         };
         let carry = self.ability_auto_cast(marci, Ab::MARCI_REBOUND)
             && self.team.get(marci) == self.team.get(uc.target);
-        self.forget_walk(marci);
-        self.push.insert(
+        self.start_forced_motion(
             marci,
             Push {
                 source: marci,
@@ -209,8 +209,7 @@ impl World {
                     carry,
                 },
             },
-        );
-        true
+        )
     }
 
     fn marci_arc(
@@ -269,7 +268,8 @@ impl World {
                     .stats
                     .get(anchor)
                     .is_some_and(|stat| !stat.out_of_world && !stat.invulnerable)
-                && (self.team.get(marci) == self.team.get(anchor) || !self.is_debuff_immune(anchor))
+                && (self.team.get(marci) == self.team.get(anchor)
+                    || !self.blocks_instant_effect(anchor, false))
                 && to.within(origin, r::units(abort))
         }) else {
             self.finish_push_position(marci, at);
@@ -298,13 +298,12 @@ impl World {
             && self.can_start_marci_motion(anchor)
             && !self.rooted(anchor)
             && !self.leashed(anchor)
-        {
-            self.cancel_action(anchor);
-            self.forget_walk(anchor);
-            self.push.insert(
+            && self.start_forced_motion(
                 anchor,
                 self.marci_arc(marci, Ab::MARCI_REBOUND, to, aim, duration, None),
-            );
+            )
+        {
+            self.cancel_action(anchor);
         }
     }
 
@@ -536,7 +535,7 @@ impl World {
             if let Some(sil) = silence_mod {
                 self.apply_ability_mod(v, sil, Some(marci), Ab::MARCI_UNLEASH, Some(silence_dur));
             }
-            self.push_piercing_spell_hit(Some(marci), Ab::MARCI_UNLEASH, v, dmg, Dk::Magical, amp);
+            self.push_spell_hit(Some(marci), Ab::MARCI_UNLEASH, v, dmg, Dk::Magical, amp);
             self.ensure_stats(v);
         }
     }

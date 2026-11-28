@@ -557,7 +557,8 @@ impl World {
             Order::Move { .. }
             | Order::MoveDirection { .. }
             | Order::Attack { .. }
-            | Order::Cast { .. } => true,
+            | Order::Cast { .. }
+            | Order::Use { .. } => true,
             _ => false,
         };
         if breaks && let Some(action) = self.action.get_mut(unit) {
@@ -1429,6 +1430,8 @@ impl World {
                 .known_world(seat.team)
                 .nearest_known_tree(*p, bota_core::rules::units(150))
                 .is_some());
+        let grappling_claw_tree = ability.id == bota_proto::AbilityId::GRAPPLING_CLAW
+            && self.grappling_claw_tree_target(unit, *target).is_some();
         let adjusted = self.ability_cast_target(unit, ability.id, *target);
         let scepter_vortex = ability.id == bota_proto::AbilityId::ELECTRIC_VORTEX
             && self.has_scepter(unit)
@@ -1444,6 +1447,7 @@ impl World {
             || tricks_ally_cast
             || scepter_eclipse
             || dead_shot_tree
+            || grappling_claw_tree
             || scepter_vortex
             || remnant_in_place
             || shard_overload

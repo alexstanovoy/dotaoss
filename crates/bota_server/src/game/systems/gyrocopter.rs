@@ -458,9 +458,8 @@ impl World {
     /// Ticks Scepter Side Gunner: attacks the furthest visible enemy within `700` every `1.3s`.
     fn tick_side_gunners(&mut self) {
         let gyros: Vec<_> = self
-            .seats
-            .iter()
-            .filter_map(|s| s.unit)
+            .kit_carrying_heroes()
+            .into_iter()
             .filter(|&u| {
                 (self.carried_level(u, Ab::SIDE_GUNNER) > 0
                     || self.has_ability_slot(u, Ab::FLAK_CANNON))

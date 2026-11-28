@@ -72,11 +72,160 @@ impl World {
         }
     }
 
-    /// Resolves free-pathing true-to-false transitions after stats and movement settle.
-    pub fn resolve_free_pathing_transitions(&mut self) {}
+    /// Returns separate pathing capability bits for `entity`:
+    /// bit 0 = flight/unobstructed terrain crossing, bit 1 = tree-walking.
+    pub(crate) fn pathing_capabilities(&self, entity: Entity) -> u8 {
+        let flight = u8::from(self.pathing_flight(entity));
+        let tree_walk = u8::from(
+            self.stats
+                .get(entity)
+                .is_some_and(|stats| stats.tree_walking),
+        );
+        flight | (tree_walk << 1)
+    }
+
+    fn landing_deferred(&self, unit: Entity) -> bool {
+        self.is_out_of_world(unit)
+            || self.push.contains(unit)
+            || self.held_by_hook(unit)
+            || self.is_tree_perched(unit)
+            || self.is_cart_passenger(unit)
+            || self.is_supernova_passenger(unit)
+            || self.is_swallowed(unit)
+            || self.is_infesting(unit)
+    }
+
+    fn record_pending_landing(&mut self, unit: Entity, now_caps: u8, tree_radius: i32) {
+        const PENDING: u8 = 1 << 2;
+        let state = crate::game::systems::item_wave_c::PathingCapState {
+            entity: unit,
+            caps: now_caps | PENDING,
+            tree_radius,
+        };
+        match self
+            .item_wave_c
+            .pathing_caps
+            .binary_search_by_key(&unit, |s| s.entity)
+        {
+            Ok(idx) => {
+                let slot = &mut self.item_wave_c.pathing_caps[idx];
+                slot.caps = now_caps | PENDING;
+                slot.tree_radius = slot.tree_radius.max(tree_radius);
+            }
+            Err(idx) => self.item_wave_c.pathing_caps.insert(idx, state),
+        }
+    }
+
+    /// Resolves flight and tree-walking capability losses after stats and movement settle,
+    /// retaining pending landing across carry, hook, or banish until the owning motion ends.
+    pub fn resolve_free_pathing_transitions(&mut self) {
+        const FLIGHT: u8 = 1 << 0;
+        const PENDING: u8 = 1 << 2;
+        let prev = std::mem::take(&mut self.item_wave_c.pathing_caps);
+        let mut next = Vec::with_capacity(prev.len());
+        let mut to_settle = Vec::new();
+        for entity in self.entities.iter() {
+            if !self.alive(entity) {
+                continue;
+            }
+            let now_caps = self.pathing_capabilities(entity);
+            let old = prev
+                .binary_search_by_key(&entity, |s| s.entity)
+                .ok()
+                .map(|i| prev[i]);
+            let prev_caps = old.map_or(0, |s| s.caps & !PENDING);
+            let was_pending = old.is_some_and(|s| (s.caps & PENDING) != 0);
+            let prev_radius = old.map_or(0, |s| s.tree_radius);
+            let lost_cap = (prev_caps & !now_caps) != 0;
+            if (now_caps & FLIGHT) != 0 {
+                next.push(crate::game::systems::item_wave_c::PathingCapState {
+                    entity,
+                    caps: now_caps,
+                    tree_radius: 0,
+                });
+            } else if was_pending || lost_cap {
+                if now_caps != 0 {
+                    next.push(crate::game::systems::item_wave_c::PathingCapState {
+                        entity,
+                        caps: now_caps,
+                        tree_radius: 0,
+                    });
+                }
+                to_settle.push((entity, prev_radius));
+            } else if now_caps != 0 {
+                next.push(crate::game::systems::item_wave_c::PathingCapState {
+                    entity,
+                    caps: now_caps,
+                    tree_radius: 0,
+                });
+            }
+        }
+        self.item_wave_c.pathing_caps = next;
+        for (entity, radius) in to_settle {
+            self.settle_free_pathing_end(entity, (radius > 0).then_some(radius));
+        }
+    }
 
     /// Hook called when a single unit's free-pathing state ends outside the tick sweep.
-    pub fn on_free_pathing_ended(&mut self, _unit: Entity) {}
+    pub fn on_free_pathing_ended(&mut self, unit: Entity) {
+        self.settle_free_pathing_end(unit, None);
+    }
+
+    /// Revalidates terrain placement against `unit`'s remaining capabilities after losing flight
+    /// or tree-walking, deferring cleanly while banished, carried, or hooked.
+    pub(crate) fn settle_free_pathing_end(
+        &mut self,
+        unit: Entity,
+        tree_radius_override: Option<i32>,
+    ) {
+        const FLIGHT: u8 = 1 << 0;
+        const TREE_WALK: u8 = 1 << 1;
+        if !self.alive(unit)
+            || self.structure(unit)
+            || self.kind.get(unit) == Some(&bota_proto::UnitKind::Ward)
+        {
+            return;
+        }
+        let now_caps = self.pathing_capabilities(unit);
+        if (now_caps & FLIGHT) != 0 {
+            return;
+        }
+        let radius = tree_radius_override.unwrap_or(0);
+        if self.landing_deferred(unit) {
+            self.record_pending_landing(unit, now_caps, radius);
+            return;
+        }
+        let Some(pos) = self.pos(unit) else {
+            return;
+        };
+        if (now_caps & TREE_WALK) != 0 {
+            if !self.tree_walk_landing_clear(unit, pos) {
+                self.land_forced_move_safe(unit, pos, true);
+            }
+            return;
+        }
+        if radius > 0 {
+            self.fell_trees_along(pos, pos, radius, unit);
+        } else if !self.landing_clear(unit, pos) {
+            let collision = self
+                .hull
+                .get(unit)
+                .map_or(rules::HERO_COLLISION, |h| h.collision.to_int().max(1));
+            self.fell_trees_along(pos, pos, collision + rules::TREE_RADIUS + 16, unit);
+        }
+        if !self.landing_clear(unit, pos) {
+            self.land_forced_move_safe(unit, pos, false);
+        }
+    }
+
+    fn land_forced_move_safe(&mut self, entity: Entity, desired: Vec2, tree_walk: bool) -> Vec2 {
+        let landing = self.resolve_safe_landing_for(entity, desired, tree_walk);
+        if let Some(transform) = self.transform.get_mut(entity) {
+            transform.pos = landing;
+        }
+        self.forget_walk(entity);
+        landing
+    }
 
     pub(crate) fn land_forced_move(&mut self, entity: Entity, desired: Vec2) -> Vec2 {
         let landing = self.resolve_landing_for(entity, desired).at;
@@ -114,7 +263,9 @@ impl World {
             Goal::Flee(from) => self.flee(entity, from, scratch),
             Goal::Stand => self.stand(entity),
             Goal::Face(at) => {
-                self.turn_to(entity, at);
+                if !self.acts_without_turning(entity) {
+                    self.turn_to(entity, at);
+                }
                 self.stand(entity);
             }
             Goal::Walk(dest, arrive) => self.walk_toward(entity, dest, arrive, scratch),
@@ -344,7 +495,12 @@ impl World {
             Some(ActionState::CastAbility { target, .. } | ActionState::UseItem { target, .. }) => {
                 Some(match target {
                     Target::Unit(target) | Target::VectorUnit { unit: target, .. } => {
-                        self.of_wire(target)
+                        self.of_wire(target).filter(|&on| {
+                            self.team
+                                .get(entity)
+                                .copied()
+                                .is_none_or(|side| self.seen_as_the_walk_began(side, on))
+                        })
                     }
                     _ => None,
                 })
@@ -431,6 +587,7 @@ impl World {
                 Some(ActionState::CastAbility { .. } | ActionState::UseItem { .. })
             );
         if self.is_bristleback_scepter_active(entity)
+            || self.is_kez_parrying(entity)
             || (self.is_bulwark_active(entity) && !casting)
         {
             return;
@@ -570,7 +727,10 @@ impl World {
     /// push of the bodies against each other, not a way the walker turns to:
     /// it keeps facing where it walks.
     fn step_heading(&mut self, entity: Entity, from: Vec2, heading: Vec2, to: Vec2) {
-        if self.is_bulwark_active(entity) || self.is_bristleback_scepter_active(entity) {
+        if self.is_bulwark_active(entity)
+            || self.is_bristleback_scepter_active(entity)
+            || self.is_kez_parrying(entity)
+        {
             self.moved(entity, from, to);
             return;
         }
@@ -703,7 +863,9 @@ impl World {
         let from = self.pos(entity)?;
         let stats = self.stats.get(entity).copied()?;
         if from == dest || (arrive > Fixed::ZERO && from.within(dest, arrive)) {
-            self.turn_to(entity, dest);
+            if !self.acts_without_turning(entity) {
+                self.turn_to(entity, dest);
+            }
             self.stand(entity);
             return None;
         }

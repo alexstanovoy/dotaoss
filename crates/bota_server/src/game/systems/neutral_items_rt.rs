@@ -647,15 +647,12 @@ impl World {
     fn use_pogo_stick(&mut self, user: Entity, def: &ItemDef) -> Option<()> {
         let from = *self.transform.get(user)?;
         let team = *self.team.get(user)?;
-        if self.push.contains(user) {
-            return None;
-        }
         let dist = self.neutral_value(user, def, "leap_distance").max(1);
         let speed = def.value_int("leap_speed").max(1);
         let aim = clamp_to_map(point_ahead(from.pos, from.facing, rules::units(dist)));
         let dur_ms = (dist * 1000 / speed).max(100);
         let duration = ticks_of_ms(dur_ms).max(1);
-        self.push.insert(
+        self.start_forced_motion(
             user,
             Push {
                 source: user,
@@ -675,9 +672,8 @@ impl World {
                     landing: None,
                 },
             },
-        );
-        self.forget_walk(user);
-        Some(())
+        )
+        .then_some(())
     }
 
     fn use_red_ledger(&mut self, user: Entity) -> Option<()> {
@@ -846,10 +842,8 @@ impl World {
         let target_team = self.team.get(on)?;
         (user_team != target_team
             && self.living_unit(on)
-            && self
-                .stats
-                .get(on)
-                .is_some_and(|s| !s.invulnerable && !s.spell_immune)
+            && !self.is_spell_blocked(on, false)
+            && !self.blocks_instant_effect(on, false)
             && (self.item_wave_c.reflecting
                 || (self.can_see_of(user, on) && self.within_reach(user, on, rules::units(reach)))))
         .then_some(on)
@@ -1035,7 +1029,7 @@ impl World {
         let land_ticks = def.value_ticks("land_time").max(1);
         let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
         // Hide/invulnerable briefly while falling as a meteor (reuses MantaPhase 1.0s invuln).
-        self.disjoint_tracking_projectiles(user);
+        self.disjoint(user);
         self.neutral_modifier(user, user, FALLEN_SKY, ModifierKind::MantaPhase, land_ticks);
         let entry = FallenSkyDrop {
             caster: user,
@@ -1466,11 +1460,7 @@ impl World {
             .collect();
         for unit in foes {
             let structure = self.structure(unit);
-            if self
-                .stats
-                .get(unit)
-                .is_none_or(|s| s.invulnerable || (!structure && s.spell_immune))
-            {
+            if self.is_spell_blocked(unit, structure) {
                 continue;
             }
             let index = usize::from(structure);
@@ -1593,7 +1583,7 @@ impl World {
     }
 
     fn proc_vile_phial(&mut self, attacker: Entity, victim: Entity, def: &ItemDef) {
-        if self.stats.get(victim).is_some_and(|s| s.spell_immune) {
+        if self.is_spell_blocked(victim, false) {
             return;
         }
         let req = def.value_int("required_hits").max(1) as u8;
@@ -1681,7 +1671,7 @@ impl World {
         def: &ItemDef,
         potency: ItemPotency,
     ) {
-        if self.stats.get(victim).is_some_and(|s| s.spell_immune) {
+        if self.is_spell_blocked(victim, false) {
             return;
         }
         let Some(duration) = def.value("duration").and_then(|values| values.first()) else {

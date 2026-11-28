@@ -3254,3 +3254,60 @@ fn client_order_legality_matches_server_on_specialists() {
         );
     }
 }
+
+#[test]
+fn grappling_claw_ground_target_is_dynamic_ground_on_client_and_tree_checked_on_server() {
+    let (mut local, kez) = base(HeroId::KEZ);
+    let origin = local.world().pos(kez).expect("kez pos");
+    let tree_pos = origin + Vec2::from_ints(450, 0);
+    let empty_pos = origin + Vec2::from_ints(100, 0);
+    let expires = local.tick() + 600;
+    local.world_mut().trees.plant(tree_pos, expires);
+    local.world_mut().lay_passability();
+    local.step(&[&[], &[]]).expect("step");
+
+    let view = snapshot(&mut local);
+    let player = view
+        .players
+        .iter()
+        .find(|p| p.slot == SlotId(0))
+        .expect("player");
+    let context = ctx(&local, &view, player, false);
+    let claw_slot = AbilitySlot(1);
+    assert_eq!(
+        context.check(
+            None,
+            Order::Cast {
+                slot: claw_slot,
+                target: Target::Pos(tree_pos),
+            },
+            false,
+        ),
+        Verdict::Unknown(UnknownReason::DynamicGround),
+        "client OrderContext must classify Grappling Claw Target::Pos as DynamicGround"
+    );
+    assert_eq!(
+        local.world().validate_order(
+            SlotId(0),
+            None,
+            &Order::Cast {
+                slot: claw_slot,
+                target: Target::Pos(tree_pos),
+            },
+        ),
+        Ok(()),
+        "server must accept Grappling Claw targeted onto a known tree"
+    );
+    assert_eq!(
+        local.world().validate_order(
+            SlotId(0),
+            None,
+            &Order::Cast {
+                slot: claw_slot,
+                target: Target::Pos(empty_pos),
+            },
+        ),
+        Err(RejectReason::WrongTargetKind),
+        "server must reject Grappling Claw targeted onto empty ground"
+    );
+}

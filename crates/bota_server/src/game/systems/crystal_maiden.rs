@@ -179,8 +179,8 @@ impl World {
 
     /// Innate Glacial Guard: converts `(30 + 2*lvl + 20?)%` of mana spent into an `8.0s` barrier.
     pub(crate) fn on_ability_mana_spent_glacial_guard(&mut self, cm: Entity, mana: i32) {
-        let is_cm = self.seats.iter().any(|s| s.unit == Some(cm))
-            && self.has_ability_or_innate(cm, Ab::GLACIAL_GUARD);
+        let is_cm =
+            self.is_non_illusion_hero(cm) && self.has_ability_or_innate(cm, Ab::GLACIAL_GUARD);
         if mana <= 0 || !is_cm || !self.alive(cm) || self.wears_illusion(cm) || self.broken(cm) {
             return;
         }

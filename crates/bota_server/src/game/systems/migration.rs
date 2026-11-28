@@ -202,7 +202,7 @@ impl World {
             },
             rules::units(contact.distance),
         ));
-        self.push.insert(
+        let _ = self.start_forced_motion(
             on,
             Push {
                 source,

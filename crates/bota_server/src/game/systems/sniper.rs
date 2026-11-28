@@ -69,11 +69,9 @@ impl World {
     }
 
     fn sniper_kb(&mut self, src: (Entity, A), u: Entity, orig: Vec2, dist: i32, arc: bool) {
-        let immune = self.stats.get(u).is_some_and(|st| st.forced_move_immune);
-        if dist <= 0 || immune || self.held_by_hook(u) || (!arc && self.push.contains(u)) {
+        if dist <= 0 {
             return;
         }
-        self.interrupt_marci_motion(u);
         let Some(pos) = self.pos(u) else { return };
         let dir = if pos == orig {
             let b = self
@@ -92,11 +90,10 @@ impl World {
             r::CONCUSSIVE_GRENADE_KNOCKBACK_TICKS,
             r::CONCUSSIVE_GRENADE_KNOCKBACK_HEIGHT,
         ));
-        self.push.insert(
+        let _ = self.start_forced_motion(
             u,
             sniper_push(src.0, src.1, team, pos, aim, dist, self.tick, arc_spec),
         );
-        self.forget_walk(u);
     }
 
     /// Q — Shrapnel: spends one charge and schedules a 1.2s-delayed 10s vision/slow/DoT zone.

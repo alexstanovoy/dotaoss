@@ -35,10 +35,36 @@ impl World {
         self.action_control(unit).allows(act)
     }
 
-    /// Whether `unit`'s resolved control state permits starting or holding a teleport.
+    /// Whether `unit`'s resolved control state permits starting a teleport.
     #[must_use]
     pub fn action_allows_teleport(&self, unit: Entity) -> bool {
-        self.action_control(unit).allows_teleport()
+        !self.is_out_of_world(unit) && self.action_control(unit).allows_teleport()
+    }
+
+    /// Whether `unit`'s resolved control state permits an active teleport channel to continue
+    /// (root interrupts a running TP; leash does not).
+    #[must_use]
+    pub(crate) fn action_allows_running_teleport(&self, unit: Entity) -> bool {
+        !self.is_out_of_world(unit) && self.action_control(unit).allows_running_teleport()
+    }
+
+    /// Whether `unit`'s resolved control state interrupts an active channel.
+    #[must_use]
+    pub(crate) fn channel_interrupted(&self, unit: Entity) -> bool {
+        let mut control = self.action_control(unit);
+        control.held = self.channel_held(unit);
+        control.interrupts_channel()
+    }
+
+    /// Whether `unit`'s resolved control state permits a delayed Relocate countdown to continue.
+    #[must_use]
+    pub(crate) fn action_allows_relocate_delay(&self, unit: Entity) -> bool {
+        if self.is_out_of_world(unit) || self.is_cycloned(unit) {
+            return false;
+        }
+        let mut control = self.action_control(unit);
+        control.held = self.channel_held(unit);
+        control.allows_relocate_delay()
     }
 
     pub(super) fn cast_silence_blocks(&self, unit: Entity, id: AbilityId) -> bool {

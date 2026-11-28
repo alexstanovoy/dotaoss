@@ -523,7 +523,7 @@ impl World {
         };
         let on = uc.target;
         let own = self.team.get(on) == Some(&uc.side);
-        if on == caster || (!own && self.is_debuff_immune(on)) {
+        if on == caster || (!own && self.blocks_instant_effect(on, false)) {
             return false;
         }
         let dur = self.lv_ticks(caster, &SPIRIT_BREAKER_PLANAR_POCKET_V.duration, 0);
@@ -704,8 +704,7 @@ impl World {
                 bonus_dmg,
                 DamageKind::Magical,
                 amp,
-            )
-            .with_pierces_immunity(true);
+            );
             self.hits.push_back(hit);
         }
 
@@ -775,7 +774,7 @@ impl World {
             return;
         }
 
-        if !self.alive(target) || self.is_out_of_world(target) {
+        if !self.alive(target) {
             self.retarget_charge_on_death(target);
             return;
         }
@@ -827,7 +826,9 @@ impl World {
             self.end_charge_of_darkness(caster);
             return;
         };
-        if let Some(side) = self.team.get(caster).copied() {
+        if !self.is_out_of_world(target)
+            && let Some(side) = self.team.get(caster).copied()
+        {
             let vis_rad = self.lv_aoe(caster, &data.vision_radius, idx);
             self.add_fow_viewer(side, to, vis_rad, 2);
         }
@@ -858,33 +859,51 @@ impl World {
 
         // Check arrival at primary target.
         if new_pos.within(to, rules::units(CHARGE_ARRIVAL_RADIUS)) {
-            self.end_charge_of_darkness(caster);
-            if gb_lvl > 0 {
-                self.apply_greater_bash(caster, target, gb_lvl, 1);
+            self.finish_charge_arrival(caster, target, to, gb_lvl, idx);
+        }
+    }
+
+    fn finish_charge_arrival(
+        &mut self,
+        caster: Entity,
+        target: Entity,
+        to: Vec2,
+        gb_lvl: u8,
+        idx: usize,
+    ) {
+        self.end_charge_of_darkness(caster);
+        if self.is_out_of_world(target) {
+            return;
+        }
+        if gb_lvl > 0 {
+            self.apply_greater_bash(caster, target, gb_lvl, 1);
+        }
+        let stun_ticks = self.lv_ticks(
+            caster,
+            &SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V.stun_duration,
+            idx,
+        );
+        if !self.is_spell_blocked(target, false) {
+            self.put_modifier(
+                target,
+                Modifier::new(
+                    ModifierKind::Stunned,
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::CHARGE_OF_DARKNESS)),
+                    Some(stun_ticks),
+                ),
+            );
+            if gb_lvl == 0 {
+                self.on_spirit_breaker_stun(caster, target);
             }
-            let stun_ticks = self.lv_ticks(caster, &data.stun_duration, idx);
-            if !self.is_debuff_immune(target) {
-                self.put_modifier(
-                    target,
-                    Modifier::new(
-                        ModifierKind::Stunned,
-                        Some(caster),
-                        Some(Inflictor::Ability(AbilityId::CHARGE_OF_DARKNESS)),
-                        Some(stun_ticks),
-                    ),
-                );
-                if gb_lvl == 0 {
-                    self.on_spirit_breaker_stun(caster, target);
-                }
-                self.ensure_stats(target);
-            }
-            self.set_target(caster, target);
-            if let Some(orders) = self.orders.get_mut(caster) {
-                orders.current = UnitOrder::Attack {
-                    target,
-                    last_seen: to,
-                };
-            }
+            self.ensure_stats(target);
+        }
+        self.set_target(caster, target);
+        if let Some(orders) = self.orders.get_mut(caster) {
+            orders.current = UnitOrder::Attack {
+                target,
+                last_seen: to,
+            };
         }
     }
 

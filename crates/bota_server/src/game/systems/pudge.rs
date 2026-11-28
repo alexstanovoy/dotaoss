@@ -106,6 +106,14 @@ impl World {
         let Some(kind) = self.kind.get(on).copied() else {
             return false;
         };
+        if self.in_duel(on)
+            || self.is_out_of_world(on)
+            || self.is_swallowed(on)
+            || self.is_infesting(on)
+            || self.is_cart_passenger(on)
+        {
+            return false;
+        }
         bota_core::shard_ally_dismember(
             ability,
             self.has_shard(caster),

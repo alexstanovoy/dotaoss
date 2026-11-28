@@ -418,7 +418,13 @@ impl World {
             return false;
         };
         let ally = uc.target;
-        if ally == caster || !self.is_non_illusion_hero(ally) {
+        if ally == caster
+            || !self.is_non_illusion_hero(ally)
+            || self.in_duel(ally)
+            || self.is_out_of_world(ally)
+            || self.is_swallowed(ally)
+            || self.is_infesting(ally)
+        {
             return false;
         }
         let Some(driver_pos) = self.pos(caster) else {

@@ -166,3 +166,500 @@ fn active_gem_scan_credits_its_caster_only_for_wards_inside_the_scan() {
         assert_eq!(gained[1 - receiver], 0);
     }
 }
+
+#[test]
+fn queued_unit_casts_do_not_track_fogged_enemies() {
+    use bota_proto::{AbilitySlot, HeroId, SlotId};
+
+    let orchid = bota_core::item_by_key("item_orchid").expect("item_orchid");
+    for is_item in [false, true] {
+        let mut world = World::new();
+        let origin = Vec2::from_ints(5000, 5000);
+        let seen_pos = origin + Vec2::from_ints(700, 0);
+        let hidden_pos = origin + Vec2::from_ints(700, 1200);
+        let caster = seated_hero(&mut world, origin, HeroId::SVEN);
+        let foe = world.spawn_hero(Team::Dire, seen_pos, SlotId(1), HeroId::PUDGE);
+        if is_item {
+            hand_item(&mut world, caster, orchid, 0);
+        } else if let Some(book) = world.abilities.get_mut(caster) {
+            book.slots[0].level = 1;
+        }
+        if let Some(pool) = world.mana.get_mut(caster) {
+            pool.mana = bota_proto::Fixed::from_int(500);
+        }
+        world.settle();
+        assert!(world.can_see(Team::Radiant, foe));
+
+        let order = if is_item {
+            Order::Use {
+                slot: ItemSlot(0),
+                target: Target::Unit(crate::game::wire_id(foe)),
+            }
+        } else {
+            Order::Cast {
+                slot: AbilitySlot(0),
+                target: Target::Unit(crate::game::wire_id(foe)),
+            }
+        };
+        advance_validated(&mut world, None, order);
+        world.transform.get_mut(foe).expect("foe").pos = hidden_pos;
+        world.refresh_sight();
+        assert!(!world.can_see(Team::Radiant, foe));
+        for _ in 0..10 {
+            world.step();
+        }
+        let pos = world.pos(caster).expect("caster");
+        assert!(
+            (pos.y - origin.y).abs() < bota_proto::Fixed::from_int(40),
+            "caster must not turn north toward hidden foe (is_item={is_item}, pos={pos:?})"
+        );
+    }
+}
+
+#[test]
+fn queued_unit_casts_cancel_when_target_turns_invisible_or_smoked() {
+    use bota_proto::{AbilitySlot, HeroId, SlotId};
+
+    for (hidden_kind, offset) in [
+        (bota_core::ModifierKind::RuneInvisibility, 700),
+        (
+            bota_core::ModifierKind::SmokeOfDeceit {
+                move_pct: 15,
+                break_radius: 1025,
+            },
+            1150,
+        ),
+    ] {
+        let mut world = World::new();
+        let origin = Vec2::from_ints(5000, 5000);
+        let caster = seated_hero(&mut world, origin, HeroId::SVEN);
+        let foe = world.spawn_hero(
+            Team::Dire,
+            origin + Vec2::from_ints(offset, 0),
+            SlotId(1),
+            HeroId::PUDGE,
+        );
+        if offset > 800 {
+            world.spawn_unit(
+                &bota_core::OBSERVER_WARD,
+                Team::Radiant,
+                origin + Vec2::from_ints(offset - 100, 0),
+            );
+        }
+        if let Some(book) = world.abilities.get_mut(caster) {
+            book.slots[0].level = 1;
+        }
+        world.settle();
+        advance_validated(
+            &mut world,
+            None,
+            Order::Cast {
+                slot: AbilitySlot(0),
+                target: Target::Unit(crate::game::wire_id(foe)),
+            },
+        );
+        world.put_modifier(
+            foe,
+            crate::game::Modifier::new(hidden_kind, None, None, Some(300)),
+        );
+        if let Some(mods) = world.modifiers.get_mut(foe) {
+            for held in &mut mods.0 {
+                if held.kind == bota_core::ModifierKind::RuneInvisibility {
+                    held.ticks_left = Some(300 - bota_core::INVISIBILITY_FADE_TICKS);
+                }
+            }
+        }
+        world.refresh_stats();
+        world.refresh_sight();
+        world.step();
+        assert!(
+            world.pending_cast(caster).is_none(),
+            "hidden or smoked target must cancel queued unit cast immediately"
+        );
+    }
+}
+
+#[test]
+fn marked_target_vision_suppresses_when_unrevealable_and_survives_source_despawn() {
+    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_proto::{EffectId, HeroId, SlotId};
+
+    let mut world = World::new();
+    let far_radiant = Vec2::from_ints(1000, 1000);
+    let target_pos = Vec2::from_ints(9000, 9000);
+    let probe = target_pos + Vec2::from_ints(150, 0);
+    let source = world.spawn_hero(Team::Radiant, far_radiant, SlotId(0), HeroId::ARC_WARDEN);
+    let target = world.spawn_hero(Team::Dire, target_pos, SlotId(1), HeroId::SVEN);
+    let bystander = world.spawn_unit(&bota_core::MELEE_CREEP, Team::Neutral, probe);
+    let mark = ModifierKind::StatMod {
+        effect: EffectId::SLARDAR_AMPLIFY_DAMAGE,
+        dispel: Dispel::Basic,
+        stackable: false,
+        delta: StatDelta::ZERO,
+        flags: ModFlags::NONE,
+    };
+    world.put_modifier(
+        target,
+        crate::game::Modifier::new(mark, Some(source), None, Some(300)),
+    );
+    world.settle();
+    assert!(
+        world.can_see(Team::Radiant, bystander),
+        "Track grants flying vision around marked target"
+    );
+
+    // Shadow Dance (true_sight_immune) suppresses Track's flying vision circle.
+    world.put_modifier(
+        target,
+        crate::game::Modifier::new(
+            ModifierKind::ShadowDance { bonus_as: 0 },
+            Some(target),
+            None,
+            Some(60),
+        ),
+    );
+    world.settle();
+    assert!(
+        !world.can_see(Team::Radiant, bystander),
+        "true_sight_immune must suppress Track flying vision circle"
+    );
+    world.remove_modifiers_where(target, crate::game::RemovalReason::Expired, |m| {
+        matches!(m.kind, ModifierKind::ShadowDance { .. })
+    });
+    // Out-of-world banish also suppresses Track's flying vision circle.
+    world.put_modifier(
+        target,
+        crate::game::Modifier::new(ModifierKind::MantaPhase, Some(target), None, Some(60)),
+    );
+    world.settle();
+    assert!(
+        !world.can_see(Team::Radiant, bystander),
+        "out_of_world banish must suppress Track flying vision circle"
+    );
+    world.remove_modifiers_where(target, crate::game::RemovalReason::Expired, |m| {
+        matches!(m.kind, ModifierKind::MantaPhase)
+    });
+
+    // Despawning the mark source still keeps the mark's flying vision for the opposing side.
+    world.despawn(source);
+    world.settle();
+    assert!(
+        world.can_see(Team::Radiant, bystander),
+        "despawned mark source must keep revealing marked target to opposing team"
+    );
+}
+
+#[test]
+fn gem_scan_eviction_and_ward_bound_credit_only_active_scanners() {
+    let mut world = World::new();
+    let at = Vec2::from_ints(5000, 5000);
+    let first = seat_hero(&mut world, 0, Team::Radiant, at + Vec2::from_ints(900, 0));
+    let killer = seat_hero(&mut world, 1, Team::Radiant, at + Vec2::from_ints(100, 0));
+    let ward_edge = at + Vec2::from_ints(356, 0);
+    let observer = world.spawn_unit(&bota_core::OBSERVER_WARD, Team::Dire, ward_edge);
+    world.settle();
+
+    // Ward at 356u (inside 350 + 8u ward bound) credits active Gem scanner.
+    assert!(world.use_gem_scan(first, Target::Pos(at), 350, 90, 1200));
+    let first_gold = world.seats[0].gold;
+    world.kill_by_hp_removal(killer, observer);
+    assert!(
+        world.seats[0].gold > first_gold,
+        "ward within true_sight_radius + 8u ward bound credits scanner"
+    );
+
+    // Evicting the first scan via FowViewer cap removes its scan attribution.
+    let observer2 = world.spawn_unit(&bota_core::OBSERVER_WARD, Team::Dire, at);
+    world.settle();
+    for i in 0..crate::game::MAX_FOW_VIEWERS {
+        let far = Vec2::from_ints(1500 + (i as i32) * 20, 1500);
+        world.add_fow_viewer(Team::Radiant, far, 200, 90);
+    }
+    let before = [world.seats[0].gold, world.seats[1].gold];
+    world.kill_by_hp_removal(killer, observer2);
+    assert_eq!(
+        world.seats[0].gold, before[0],
+        "evicted scanner gets no credit"
+    );
+    assert!(
+        world.seats[1].gold > before[1],
+        "killer receives fallback bounty"
+    );
+}
+
+fn spawn_test_bolt(
+    world: &mut World,
+    owner: crate::game::Entity,
+    target: crate::game::Entity,
+    ability: bota_proto::AbilityId,
+    speed: i32,
+) {
+    let from = world.pos(owner).expect("owner");
+    let to = world.pos(target).expect("target");
+    let payload = if ability == bota_proto::AbilityId::ASSASSINATE {
+        crate::game::TrackingPayload::Assassinate {
+            bonus_damage: 100,
+            attack_damage: 50,
+            stun_ticks: 0,
+            damage_amp_bp: bota_core::rules::NOMINAL_BP,
+            physical_amp_bp: bota_core::rules::NOMINAL_BP,
+            source_team: Team::Radiant,
+        }
+    } else {
+        crate::game::TrackingPayload::SpellHit {
+            ability,
+            damage: 100,
+            damage_kind: bota_proto::DamageKind::Magical,
+            damage_amp_bp: bota_core::rules::NOMINAL_BP,
+            stun_ticks: 0,
+            modifier: None,
+            modifier_ticks: 0,
+            aoe_radius: 0,
+            pierces_bkb: false,
+            blockable: true,
+            reflected: false,
+            source_team: Team::Radiant,
+            lance_summon: None,
+        }
+    };
+    world.spawn_tracking_projectile(
+        from,
+        Team::Radiant,
+        crate::game::TrackingProjectile {
+            owner,
+            target,
+            last_pos: to,
+            speed,
+            disjointable: true,
+            payload,
+        },
+    );
+}
+
+fn apply_faded_invis(world: &mut World, unit: crate::game::Entity) {
+    use bota_core::ModifierKind;
+    world.put_modifier(
+        unit,
+        crate::game::Modifier::new(ModifierKind::RuneInvisibility, Some(unit), None, Some(300)),
+    );
+    for held in &mut world.modifiers.get_mut(unit).expect("mods").0 {
+        if held.kind == ModifierKind::RuneInvisibility {
+            held.ticks_left = Some(300 - bota_core::INVISIBILITY_FADE_TICKS);
+        }
+    }
+}
+
+#[test]
+fn invisibility_entry_disjoints_projectiles_per_team_and_exempts_assassinate() {
+    use bota_proto::{AbilityId, HeroId, Inflictor, SlotId};
+
+    let has = |world: &World, ab| {
+        world.entities.iter().any(|e| {
+            world
+                .tracking
+                .get(e)
+                .is_some_and(|p| p.payload.inflictor() == Inflictor::Ability(ab))
+        })
+    };
+    for detected in [false, true] {
+        let mut world = World::new();
+        let origin = Vec2::from_ints(5000, 5000);
+        let caster = world.spawn_hero(Team::Radiant, origin, SlotId(0), HeroId::SVEN);
+        let puck = world.spawn_hero(
+            Team::Dire,
+            origin + Vec2::from_ints(600, 0),
+            SlotId(1),
+            HeroId::PUCK,
+        );
+        if detected {
+            world.spawn_unit(
+                &bota_core::SENTRY_WARD,
+                Team::Radiant,
+                origin + Vec2::from_ints(500, 0),
+            );
+        }
+        world.settle();
+        world.health.get_mut(puck).expect("hp").hp = bota_proto::Fixed::from_int(200);
+        spawn_test_bolt(&mut world, caster, puck, AbilityId::STORM_BOLT, 1000);
+        spawn_test_bolt(&mut world, caster, puck, AbilityId::ASSASSINATE, 2500);
+        let hp_before = world.health.get(puck).expect("hp").hp;
+
+        apply_faded_invis(&mut world, puck);
+        world.step();
+
+        assert_eq!(has(&world, AbilityId::STORM_BOLT), detected);
+        assert!(has(&world, AbilityId::ASSASSINATE));
+        if !detected {
+            assert!(
+                world.health.get(puck).expect("hp").hp
+                    > hp_before + bota_proto::Fixed::from_int(30)
+            );
+            world.disjoint(puck);
+            assert!(!has(&world, AbilityId::ASSASSINATE));
+        }
+    }
+}
+
+#[test]
+fn queued_assassinate_does_not_start_windup_or_reveal_target_lost_to_fog() {
+    use bota_proto::{AbilitySlot, Angle, EffectId, HeroId, SlotId};
+
+    let mut world = World::new();
+    let origin = Vec2::from_ints(5000, 5000);
+    let visible_pos = origin + Vec2::from_ints(700, 0);
+    let fog_pos = origin + Vec2::from_ints(2200, 0);
+    let sniper = seated_hero(&mut world, origin, HeroId::SNIPER);
+    let foe = world.spawn_hero(Team::Dire, visible_pos, SlotId(1), HeroId::PUDGE);
+    world.transform.get_mut(sniper).expect("sniper").facing = Angle { brads: 32768 };
+    if let Some(book) = world.abilities.get_mut(sniper) {
+        book.slots[4].level = 3;
+    }
+    if let Some(pool) = world.mana.get_mut(sniper) {
+        pool.mana = bota_proto::Fixed::from_int(500);
+    }
+    world.settle();
+    assert!(world.can_see(Team::Radiant, foe));
+
+    // Queue Assassinate while visible (Sniper must turn first), then move foe into fog in range.
+    advance_validated(
+        &mut world,
+        None,
+        Order::Cast {
+            slot: AbilitySlot(4),
+            target: Target::Unit(crate::game::wire_id(foe)),
+        },
+    );
+    world.transform.get_mut(foe).expect("foe").pos = fog_pos;
+    world.refresh_sight();
+    for _ in 0..10 {
+        world.step();
+    }
+    assert!(
+        !world.has_effect(foe, EffectId::ASSASSINATE_TARGET),
+        "queued Assassinate must not apply crosshair mark to a target lost to fog"
+    );
+    assert!(
+        !world.shows(Team::Radiant, foe),
+        "queued Assassinate must not reveal a fogged enemy"
+    );
+}
+
+#[test]
+fn visible_assassinate_windup_keeps_revealing_target_moving_into_fog() {
+    use bota_proto::{AbilitySlot, EffectId, HeroId, SlotId};
+
+    let mut world = World::new();
+    let origin = Vec2::from_ints(5000, 5000);
+    let visible_pos = origin + Vec2::from_ints(700, 0);
+    let fog_pos = origin + Vec2::from_ints(2400, 0);
+    let sniper = seated_hero(&mut world, origin, HeroId::SNIPER);
+    let foe = world.spawn_hero(Team::Dire, visible_pos, SlotId(1), HeroId::PUDGE);
+    if let Some(book) = world.abilities.get_mut(sniper) {
+        book.slots[4].level = 3;
+    }
+    if let Some(pool) = world.mana.get_mut(sniper) {
+        pool.mana = bota_proto::Fixed::from_int(500);
+    }
+    world.settle();
+    advance_validated(
+        &mut world,
+        None,
+        Order::Cast {
+            slot: AbilitySlot(4),
+            target: Target::Unit(crate::game::wire_id(foe)),
+        },
+    );
+    for _ in 0..5 {
+        world.step();
+    }
+    assert!(
+        world.has_effect(foe, EffectId::ASSASSINATE_TARGET),
+        "visible Assassinate must legally enter windup and apply crosshair"
+    );
+    world.transform.get_mut(foe).expect("foe").pos = fog_pos;
+    world.step();
+    assert!(
+        world.shows(Team::Radiant, foe),
+        "legally started Assassinate windup must keep revealing target moving out of vision"
+    );
+}
+
+#[test]
+fn hidden_and_pathing_transition_history_moves_the_world_fingerprint() {
+    use bota_proto::{AbilityId, HeroId, SlotId};
+
+    let mut world = World::new();
+    let origin = Vec2::from_ints(5000, 5000);
+    let caster = world.spawn_hero(Team::Radiant, origin, SlotId(0), HeroId::SVEN);
+    let puck = world.spawn_hero(
+        Team::Dire,
+        origin + Vec2::from_ints(600, 0),
+        SlotId(1),
+        HeroId::PUCK,
+    );
+    world.settle();
+    spawn_test_bolt(&mut world, caster, puck, AbilityId::STORM_BOLT, 1000);
+    apply_faded_invis(&mut world, puck);
+
+    let mut cloned = world.clone();
+    assert_eq!(world.hash(), cloned.hash());
+    cloned.item_wave_c.hidden_entities.push(puck);
+    assert_ne!(
+        world.hash(),
+        cloned.hash(),
+        "hidden transition history must be part of the world fingerprint"
+    );
+    cloned.item_wave_c.hidden_entities.clear();
+    cloned
+        .item_wave_c
+        .pathing_caps
+        .push(crate::game::PathingCapState {
+            entity: puck,
+            caps: 1,
+            tree_radius: 0,
+        });
+    assert_ne!(
+        world.hash(),
+        cloned.hash(),
+        "pathing capability history must be part of the world fingerprint"
+    );
+}
+
+#[test]
+fn corrosive_haze_on_neutral_creep_retains_radiant_sight_after_source_despawn() {
+    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_proto::{EffectId, HeroId, SlotId};
+
+    let mut world = World::new();
+    let far_radiant = Vec2::from_ints(1000, 1000);
+    let creep_pos = Vec2::from_ints(9000, 9000);
+    let probe_pos = creep_pos + Vec2::from_ints(150, 0);
+    let slardar = world.spawn_hero(Team::Radiant, far_radiant, SlotId(0), HeroId::SLARDAR);
+    let neutral = world.spawn_unit(&bota_core::MELEE_CREEP, Team::Neutral, creep_pos);
+    let bystander = world.spawn_unit(&bota_core::MELEE_CREEP, Team::Neutral, probe_pos);
+    let haze = ModifierKind::StatMod {
+        effect: EffectId::SLARDAR_AMPLIFY_DAMAGE,
+        dispel: Dispel::Basic,
+        stackable: false,
+        delta: StatDelta::ZERO,
+        flags: ModFlags::NONE,
+    };
+    world.put_modifier(
+        neutral,
+        crate::game::Modifier::new(haze, Some(slardar), None, Some(300)),
+    );
+    world.settle();
+    assert!(world.can_see(Team::Radiant, bystander));
+    assert!(!world.can_see(Team::Dire, bystander));
+
+    world.despawn(slardar);
+    world.settle();
+    assert!(
+        world.can_see(Team::Radiant, bystander),
+        "Neutral creep marked by Radiant must retain Radiant flying vision after source despawn"
+    );
+    assert!(
+        !world.can_see(Team::Dire, bystander),
+        "mark reveal must stay attributed only to the granting side"
+    );
+}

@@ -43,7 +43,8 @@ impl World {
 
     pub(super) fn can_target_enemy_with_item(&self, user: Entity, on: Entity) -> bool {
         (self.item_wave_c.reflecting || self.can_see_of(user, on))
-            && !self.stats.get(on).is_some_and(|s| s.spell_immune)
+            && !self.is_spell_blocked(on, false)
+            && !self.blocks_instant_effect(on, false)
     }
 
     pub(super) fn item_cast_reach(&self, user: Entity, item: ItemId) -> i32 {

@@ -15,7 +15,7 @@ use bota_core::heroes::largo::data::{
 
 pub const MAX_LARGO_FROGSTOMPS: usize = 32;
 pub const MAX_LARGO_RHAPSODIES: usize = 16;
-pub const MAX_LARGO_LICK_CHARGES: usize = 16;
+pub const MAX_LARGO_RUNE_PULLS: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FrogstompZone {
@@ -50,14 +50,6 @@ pub struct LickRunePull {
     pub duration: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct LickCharge {
-    pub unit: Entity,
-    pub charges: u8,
-    pub max_charges: u8,
-    pub restore_ticks: u32,
-    pub restore_total: u32,
-}
 /// Runtime state for Largo abilities. Contributes zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0x5C)]
@@ -65,7 +57,6 @@ pub struct LargoState {
     pub frogstomps: Vec<FrogstompZone>,
     pub rhapsodies: Vec<RhapsodyStance>,
     pub rune_pulls: Vec<LickRunePull>,
-    pub lick_charges: Vec<LickCharge>,
 }
 
 impl LargoState {
@@ -78,12 +69,8 @@ impl LargoState {
             frogstomps,
             rhapsodies,
             rune_pulls,
-            lick_charges,
         } = self;
-        frogstomps.is_empty()
-            && rhapsodies.is_empty()
-            && rune_pulls.is_empty()
-            && lick_charges.is_empty()
+        frogstomps.is_empty() && rhapsodies.is_empty() && rune_pulls.is_empty()
     }
 }
 
@@ -389,7 +376,7 @@ impl World {
             self.ensure_stats(on);
             self.grant_catchy_lick_regen(caster, level);
         }
-        if is_ally || !self.is_debuff_immune(on) {
+        if is_ally || !self.blocks_instant_effect(on, false) {
             self.pull_catchy_lick_target(caster, on, uc.from, uc.to, is_ally, level);
         }
         if !is_ally {
@@ -436,7 +423,7 @@ impl World {
     fn start_lick_rune_pull(&mut self, caster: Entity, rune: Entity, level: usize) -> Option<()> {
         let (start, end) = (self.pos(rune)?, self.pos(caster)?);
         let duration = self.lv_ticks(caster, &LARGO_CATCHY_LICK_V.pull_duration, level);
-        if self.largo.rune_pulls.len() == MAX_LARGO_LICK_CHARGES {
+        if self.largo.rune_pulls.len() == MAX_LARGO_RUNE_PULLS {
             self.largo.rune_pulls.remove(0);
         }
         if let Some(held) = self.rune.get_mut(rune) {
@@ -1199,7 +1186,6 @@ impl World {
             .retain(|r| r.rune != entity && (!full || r.caster != entity));
         if full {
             self.largo.frogstomps.retain(|f| f.caster != entity);
-            self.largo.lick_charges.retain(|c| c.unit != entity);
             self.remove_modifiers_where(entity, crate::game::RemovalReason::Teardown, |h| {
                 matches!(
                     h.kind.effect_id(),
