@@ -113,3 +113,35 @@ fn repeating_a_snapshot_cannot_refill_the_team_fuel_budget() {
         .expect_err("a tick is consumed only once");
     assert!(error.to_string().contains("increasing tick"));
 }
+
+#[test]
+fn nan_randomseed_is_canonical_and_pcall_catches_stack_overflow() {
+    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let mut lua = team();
+    lua.add_script(
+        SlotId(0),
+        ScriptKind::Takeover,
+        "nan_and_pcall_overflow",
+        br#"
+        function Think()
+            math.randomseed(0/0)
+            local a, b = math.random(), math.random()
+            math.randomseed(-(0/0))
+            local c, d = math.random(), math.random()
+            assert(a == c and b == d, "NaN seeds must canonicalize deterministically")
+
+            local function dive(n)
+                return 1 + dive(n + 1)
+            end
+            local ok, err = pcall(dive, 0)
+            assert(not ok and type(err) == "string", "pcall must catch stack overflow")
+
+            GetBot():Action_MoveToLocation(Vector(0, 0, 0))
+        end
+    "#,
+    )
+    .expect("script");
+    let turn = lua.think(&sessions[0]).expect("think");
+    support::assert_ran_clean(&turn);
+    assert_eq!(turn.bots[0].orders.len(), 1);
+}
