@@ -290,9 +290,7 @@ fn item_damage(
 mod tests {
     use super::*;
     use bota_proto::AbilityId;
-    mod support {
-        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-    }
+    use crate::test_support as support;
 
     fn project(id: AbilityId, kind: bota_proto::UnitKind, immune: bool) -> f64 {
         let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);

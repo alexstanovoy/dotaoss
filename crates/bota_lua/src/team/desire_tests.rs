@@ -9,9 +9,7 @@ fn values(desires: Option<LaneDesires>) -> Option<[f64; 3]> {
         ]
     })
 }
-mod support {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-}
+use crate::test_support as support;
 
 fn team(source: &str) -> LuaTeam {
     team_with_limits(source, Limits::DEFAULT)

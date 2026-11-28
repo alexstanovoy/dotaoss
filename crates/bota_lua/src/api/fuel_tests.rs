@@ -6,9 +6,7 @@ use crate::{
 };
 use bota_proto::{EffectId, EffectView, HeroId, SlotId};
 
-mod support {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-}
+use crate::test_support as support;
 
 fn run(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
     let (name, active, unrelated, populated) = match name {

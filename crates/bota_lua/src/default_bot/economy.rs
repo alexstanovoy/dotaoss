@@ -150,9 +150,7 @@ mod tests {
     use super::*;
     use luagee::{Error, Keys, Limit, Limits, Lua};
     use std::rc::Rc;
-    mod support {
-        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-    }
+    use crate::test_support as support;
     #[test]
     fn each_equipment_component_visit_costs_one_fuel_beyond_the_call() {
         let (mut local, mut sessions) =

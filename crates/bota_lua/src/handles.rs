@@ -180,9 +180,7 @@ mod tests {
     use super::*;
     use luagee::{Error, Keys, Limit, Limits, Lua};
 
-    mod support {
-        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-    }
+    use crate::test_support as support;
 
     #[test]
     fn pinned_handles_resolve_both_ways_and_retire_in_pinning_order() {

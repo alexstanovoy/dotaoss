@@ -1,9 +1,7 @@
 use super::*;
 use crate::{BotSeat, Keys, Limits, state::Snapshot};
 use bota_proto::{HeroId, SlotId};
-mod support {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-}
+use crate::test_support as support;
 fn call(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
     let full_history = name == "StabilityComplete";
     let name = if full_history {

@@ -1,7 +1,5 @@
 use super::*;
-mod support {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-}
+use crate::test_support as support;
 
 fn fixture(budget: u64) -> LuaTeam {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);

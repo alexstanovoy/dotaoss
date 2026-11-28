@@ -1,7 +1,5 @@
 use super::*;
-mod support {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-}
+use crate::test_support as support;
 
 #[test]
 fn a_teams_seats_weigh_their_modes_on_distinct_ticks_of_the_interval() {

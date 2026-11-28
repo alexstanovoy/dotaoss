@@ -8,9 +8,7 @@ use crate::{
 };
 use bota_proto::{EntityId, HeroId, SlotId, UnitKind, Vec2};
 
-pub(super) mod support {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-}
+pub(super) use crate::test_support as support;
 
 pub(super) struct Rig {
     pub(super) lua: Lua,

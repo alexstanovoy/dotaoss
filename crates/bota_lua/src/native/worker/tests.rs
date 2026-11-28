@@ -203,9 +203,7 @@ fn native_limits_cannot_disable_fuel_enforcement() {
     ));
 }
 
-mod support {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-}
+use crate::test_support as support;
 
 #[test]
 fn one_late_reply_is_discarded_without_retiring_the_worker() {

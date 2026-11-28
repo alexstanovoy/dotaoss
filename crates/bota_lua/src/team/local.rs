@@ -146,9 +146,7 @@ mod tests {
     use super::LocalSeatTick;
     use crate::{BotSeat, Keys, Limits, LuaTeam, ScriptKind, TeamTurn};
 
-    mod support {
-        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/mod.rs"));
-    }
+    use crate::test_support as support;
 
     fn host(team: Team, seats: &[ClientSession]) -> LuaTeam {
         let bots: Vec<_> = seats
