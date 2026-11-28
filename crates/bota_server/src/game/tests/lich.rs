@@ -544,10 +544,9 @@ fn shard_ice_spire_and_chain_frost_bounces_unlimited_and_on_death_talents() {
     );
 }
 
-/// Frost Blast slows every unit it bursts on by `slow_movement_speed`, but its attack slow is
-/// `slow_attack_speed_primary`: the primary target's alone.
+/// Build 6997 applies the same attack slow to primary and secondary targets.
 #[test]
-fn frost_blast_attack_slow_hits_only_the_primary_target() {
+fn frost_blast_attack_slow_hits_primary_and_secondary_targets() {
     let mut f = lich_arena(400);
     set_lich_skills(&mut f, 15, 4, 0, 0, 0);
     let foe_pos = f.pos(f.foe);
@@ -569,8 +568,8 @@ fn frost_blast_attack_slow_hits_only_the_primary_target() {
     );
     assert_eq!(
         stats_of(&f.world, near_creep).attack_speed,
-        creep_as,
-        "a secondary target keeps its attack speed"
+        creep_as - Fixed::from_int(60),
+        "a secondary target also loses rank four's 60 attack speed"
     );
     assert_eq!(
         stats_of(&f.world, f.foe).attack_speed,
