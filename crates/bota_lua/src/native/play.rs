@@ -49,6 +49,8 @@ pub fn play_team_recorded<T: Transport>(
     }
     let mut connections = prepare_connections(connections, worker)?;
     let mut result = TeamOutcome::default();
+    // The worker counts every turn it settled; this call reports those of its own turns.
+    let failures_before = worker.failures().accepted;
     let mut last = None;
     let mut warned = false;
     for _ in 0..u32::MAX {
@@ -88,7 +90,7 @@ pub fn play_team_recorded<T: Transport>(
         result.last_tick = Some(tick);
         let turn = if last.is_none_or(|last| tick > last) {
             last = Some(tick);
-            decide(worker, newest, &mut result, &mut warned)
+            decide(worker, newest, (&mut result, failures_before), &mut warned)
         } else {
             None
         };
@@ -146,14 +148,14 @@ fn newest_session<T>(connections: &[Connection<T>]) -> io::Result<&ClientSession
 fn decide(
     worker: &mut NativeTeam,
     session: &ClientSession,
-    result: &mut TeamOutcome,
+    (result, failures_before): (&mut TeamOutcome, u64),
     warned: &mut bool,
 ) -> Option<TeamTurn> {
     let tick = session.current().expect("a complete tick").tick;
     match worker.think(session) {
         Ok(turn) => {
             result.hook_activity += turn.hook_activity;
-            result.script_failures = worker.failures().accepted;
+            result.script_failures = worker.failures().accepted - failures_before;
             for failure in &turn.failures {
                 if failure.report {
                     eprintln!(

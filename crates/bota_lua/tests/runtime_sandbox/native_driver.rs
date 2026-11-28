@@ -190,3 +190,39 @@ fn process_driver_counts_all_team_hook_errors_while_reporting_the_first() {
     assert_eq!(worker.deadline_ticks(), 0);
     assert!(!result.retired);
 }
+
+/// A play call reports the failures of its own turns, as every other outcome field: one of an
+/// earlier think on the same team stays in the team's lifetime count only.
+#[test]
+fn a_play_call_counts_only_the_script_failures_of_its_own_turns() {
+    let (transport, seated, _) = fixture();
+    let mut modules = ModuleBank::new(Limits::DEFAULT);
+    let source = [
+        include_bytes!("../scripts/duel.lua").as_slice(),
+        b"\nlocal duel, failed = Think, false\n\
+          function Think() if not failed then failed = true error('once', 0) end return duel() end\n",
+    ]
+    .concat();
+    modules
+        .insert("bots/bot_nevermore", &source)
+        .expect("source");
+    let mut config = NativeConfig::new(
+        Team::Radiant,
+        vec![BotSeat {
+            slot: SlotId(0),
+            hero: HeroId::SHADOW_FIEND,
+        }],
+        support::DEFAULT_KEYS,
+    );
+    config.think_timeout = std::time::Duration::from_secs(10);
+    config.statistics = true;
+    let mut worker = NativeTeam::new(config, modules).expect("worker");
+    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let earlier = worker.think(&sessions[0]).expect("an earlier think");
+    assert_eq!(earlier.failures.len(), 1);
+    let result = play_team(vec![(transport, seated)], &mut worker).expect("driver");
+    assert!(result.hook_activity.scripted > 0);
+    assert_eq!(result.script_failures, 0, "this call's turns ran clean");
+    assert_eq!(worker.failures().accepted, 1);
+    assert_eq!(worker.statistics().expect("measured").script_failures, 1);
+}
