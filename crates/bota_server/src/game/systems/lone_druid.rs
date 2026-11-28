@@ -243,9 +243,7 @@ impl World {
         let (bag, stashed_at) = self.take_stashed_bag(druid);
         let mut bag = bag.unwrap_or_else(|| Inventory::empty(BAG_SLOTS));
         let waited = self.tick.saturating_sub(stashed_at);
-        for stack in bag.slots.iter_mut().flatten() {
-            stack.cooldown = stack.cooldown.saturating_sub(waited);
-        }
+        advance_stashed_bear_bag(&mut bag, waited);
         self.inventory.insert(bear, bag);
         assert!(self.set_inventory_role(bear, InventoryRole::BearWealth));
         let learned = match self.lone_druid.bears.iter_mut().find(|s| s.druid == druid) {
@@ -977,5 +975,52 @@ fn bear_book(learned: Talents) -> AbilityBook {
         talent_keys: Some(&SPIRIT_BEAR_TALENTS),
         talents: learned,
         ..AbilityBook::default()
+    }
+}
+
+/// Advances a Spirit Bear's stashed bag clocks across `waited` dead ticks with backpack rules:
+/// active slots run at full rate, backpack slots tick at half rate unless `cooldown_in_inventory`
+/// pauses them, and mutes, bottled runes, and timed items lapse normally.
+fn advance_stashed_bear_bag(bag: &mut Inventory, waited: u32) {
+    if waited == 0 {
+        return;
+    }
+    let advance = |slot: &mut Option<crate::game::ItemStack>, in_backpack: bool| {
+        let Some(stack) = slot.as_mut() else {
+            return;
+        };
+        let paused = in_backpack
+            && bota_core::item_def(stack.id).is_some_and(|def| def.cooldown_in_inventory);
+        let cd_step = if paused {
+            0
+        } else if in_backpack {
+            waited / 2
+        } else {
+            waited
+        };
+        let passive_step = if in_backpack { waited / 2 } else { waited };
+        stack.cooldown = stack.cooldown.saturating_sub(cd_step);
+        stack.passive_wait = stack.passive_wait.saturating_sub(passive_step);
+        stack.mute = stack.mute.saturating_sub(waited);
+        if let Some(rune) = stack.rune.as_mut() {
+            if waited >= rune.ticks_left {
+                stack.rune = None;
+            } else {
+                rune.ticks_left -= waited;
+            }
+        }
+        if stack.life > 0 {
+            if waited >= stack.life {
+                *slot = None;
+            } else {
+                stack.life -= waited;
+            }
+        }
+    };
+    for (at, slot) in bag.slots.iter_mut().enumerate() {
+        advance(slot, at >= rules::INVENTORY_SLOTS);
+    }
+    if let Some(tp) = bag.town_portal.as_mut() {
+        advance(tp, false);
     }
 }

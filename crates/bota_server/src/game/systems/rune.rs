@@ -335,6 +335,7 @@ impl World {
                 .and_then(Option::as_mut)
         {
             stack.touched = true;
+            stack.for_sale = false;
             stack.rune = Some(HeldRune {
                 kind,
                 ticks_left: BOTTLE_RUNE_TICKS,

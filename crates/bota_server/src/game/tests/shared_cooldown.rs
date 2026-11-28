@@ -155,3 +155,59 @@ fn spirit_bear_active_inventory_ticks_and_recharges_at_the_full_rate() {
     fixture.step(rules::TICKS_PER_SECOND + 1);
     assert_eq!(slot_of(&fixture.world, bear, 2).unwrap().charges, 3);
 }
+
+#[test]
+fn dropped_refresher_shard_still_waits_for_orb_and_refresh_clears_other_item_clocks() {
+    use super::hero_harness::{HeroTestFixture, full_mana};
+    use bota_proto::{AbilitySlot, HeroId};
+
+    let mut fx = HeroTestFixture::new(HeroId::FACELESS_VOID, 300);
+    let (void, victim) = (fx.hero, fx.foe);
+    fx.set_level_and_skills(void, 6, [1, 4, 1, 1]);
+    fx.set_level_and_skills(victim, 18, [1, 1, 1, 1]);
+    full_mana(&mut fx.world, void);
+    full_mana(&mut fx.world, victim);
+
+    let orb = fresh_stack(bota_core::item_by_key("item_refresher").unwrap(), 1);
+    let shard = fresh_stack(ItemId::REFRESHER_SHARD, 1);
+    let bag = fx.world.inventory.get_mut(victim).unwrap();
+    bag.slots[0] = Some(orb);
+    bag.slots[1] = Some(shard);
+
+    // Drop Refresher Shard, use Refresher Orb, then pick Shard back up: mutual wait must hold.
+    let dropped = fx.world.inventory.get_mut(victim).unwrap().slots[1]
+        .take()
+        .unwrap();
+    let loot = fx.world.lay_loot(dropped, fx.pos(victim));
+    assert!(fx.world.use_item(victim, 0, Target::None, &mut Vec::new()));
+    fx.world.despawn(loot);
+    fx.world.inventory.get_mut(victim).unwrap().slots[1] = Some(dropped);
+    assert!(fx.world.owes_wait(victim, ItemId::REFRESHER_SHARD));
+    assert!(!fx.world.use_item(victim, 1, Target::None, &mut Vec::new()));
+
+    // Refresh with items=true clears non-Refresher item_clocks (e.g. TP Scroll) but keeps Refresher.
+    fx.world.seats[1]
+        .item_clocks
+        .push((ItemId::TOWN_PORTAL_SCROLL, 600));
+    assert!(fx.world.refresh_cooldowns(victim, true));
+    assert!(!fx.world.owes_wait(victim, ItemId::TOWN_PORTAL_SCROLL));
+    assert!(fx.world.owes_wait(victim, ItemId::REFRESHER_SHARD));
+
+    // Time Dilation slows shared item_clocks decay as well as ability cooldowns.
+    let wait = |w: &World| {
+        w.seats[1]
+            .item_clocks
+            .iter()
+            .find(|&&(id, _)| id == ItemId::REFRESHER_SHARD)
+            .unwrap()
+            .1
+    };
+    let before = wait(&fx.world);
+    assert!(fx.world.begin_ability(void, AbilitySlot(1), Target::None));
+    fx.step(60);
+    let dropped_ticks = before - wait(&fx.world);
+    assert!(
+        dropped_ticks < 55,
+        "Time Dilation must slow shared item_clocks (dropped {dropped_ticks} in 60 ticks)"
+    );
+}

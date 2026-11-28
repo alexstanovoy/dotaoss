@@ -77,6 +77,16 @@ impl SlotProvenance {
         matches!(self, Self::Stolen { expires_at, .. } if expires_at <= tick)
     }
 
+    /// Whether `self` and `other` belong to the same charge-bearing spell grant across a book
+    /// edit (such as a Scepter steal moving between slots).
+    pub(crate) fn same_charge_grant(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Stolen { grant_id: a, .. }, Self::Stolen { grant_id: b, .. }) => a == b,
+            (Self::MorphedOverlay { .. }, Self::MorphedOverlay { .. }) => true,
+            _ => self == other,
+        }
+    }
+
     fn grants_rank(self) -> bool {
         matches!(
             self,
@@ -168,6 +178,34 @@ impl AbilityBook {
             self.layout.provenance.push((index, source));
         }
         Some(index)
+    }
+
+    /// Inserts a native ability entry at `position`, shifting provenance and HUD indices at or
+    /// above `position` so temporary grants and explicit HUD bindings stay aligned.
+    pub(crate) fn insert_native_entry(&mut self, position: usize, ability: AbilityState) {
+        if self.slots.len() >= MAX_BOOK_ENTRIES {
+            return;
+        }
+        let pos = position.min(self.slots.len());
+        self.slots.insert(pos, ability);
+        let shift = |index: &mut u8| {
+            if usize::from(*index) >= pos {
+                *index = index.saturating_add(1);
+            }
+        };
+        for (entry, _) in &mut self.layout.provenance {
+            shift(entry);
+        }
+        if let Some(hud) = &mut self.layout.hud {
+            for slot in hud.iter_mut().flatten() {
+                shift(slot);
+            }
+        }
+        if let Some(shown) = &mut self.layout.shown {
+            for slot in shown.iter_mut().flatten() {
+                shift(slot);
+            }
+        }
     }
 
     /// Binds a held native entry to a layout source where it stands, keeping its runtime state
@@ -737,7 +775,7 @@ impl crate::game::World {
         }
         for (at, held) in old.slots.iter().enumerate() {
             if !next.slots.iter().enumerate().any(|(new, entry)| {
-                entry.id == held.id && next.provenance(new) == old.provenance(at)
+                entry.id == held.id && next.provenance(new).same_charge_grant(old.provenance(at))
             }) {
                 self.clear_matching_ability_charges(unit, |id| id == held.id);
             }
@@ -782,6 +820,7 @@ impl crate::game::World {
             .collect();
         let tick = self.tick;
         for unit in due {
+            self.remember_stolen_cooldowns(unit);
             self.edit_ability_book_losing(unit, |book| {
                 book.expire_grants(tick);
                 true

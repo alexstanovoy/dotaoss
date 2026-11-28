@@ -815,3 +815,49 @@ fn a_morph_outlives_its_donors_death_and_keeps_the_ranks_it_copied() {
     assert!(fx.world.morphling.forms.is_empty());
     assert_eq!(fx.world.carried_level(fx.hero, Ab::STORM_BOLT), 0);
 }
+
+#[test]
+fn morphling_revert_and_recast_preserve_spent_copied_charges() {
+    let mut fx = morphling(2500);
+    let sniper = fx.spawn_seated(2, Team::Dire, HeroId::SNIPER, (400, 0));
+    fx.set_level_and_skills(sniper, 12, [4, 1, 1, 1]);
+    morph_into(&mut fx, sniper);
+    assert_eq!(fx.world.remaining_charges(fx.hero, Ab::SHRAPNEL), Some(3));
+    assert!(
+        fx.world
+            .consume_ability_charge(fx.hero, Ab::SHRAPNEL)
+            .is_some()
+    );
+    assert!(
+        fx.world
+            .consume_ability_charge(fx.hero, Ab::SHRAPNEL)
+            .is_some()
+    );
+    assert_eq!(fx.world.remaining_charges(fx.hero, Ab::SHRAPNEL), Some(1));
+
+    let reset_morph = |fx: &mut HeroTestFixture| {
+        fx.world
+            .abilities
+            .get_mut(fx.hero)
+            .unwrap()
+            .slots
+            .iter_mut()
+            .find(|s| s.id == Ab::MORPH)
+            .unwrap()
+            .cooldown = 0;
+        fx.world.mana.get_mut(fx.hero).unwrap().mana = Fixed::from_int(1000);
+    };
+
+    fx.world.revert_morph(fx.hero);
+    fx.step(60);
+    reset_morph(&mut fx);
+    morph_into(&mut fx, sniper);
+    assert_eq!(fx.world.remaining_charges(fx.hero, Ab::SHRAPNEL), Some(1));
+
+    // Refresh clears Morphling's remembered charge debt.
+    fx.world.revert_morph(fx.hero);
+    assert!(fx.world.refresh_cooldowns(fx.hero, false));
+    reset_morph(&mut fx);
+    morph_into(&mut fx, sniper);
+    assert_eq!(fx.world.remaining_charges(fx.hero, Ab::SHRAPNEL), Some(3));
+}

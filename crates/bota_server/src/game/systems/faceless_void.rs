@@ -657,11 +657,21 @@ impl World {
     }
 
     /// Collects active Distortion Fields from hero seats.
-    pub(crate) fn active_distortion_fields(&self) -> Vec<super::missile::DistortionField> {
+    pub(crate) fn active_distortion_fields(&mut self) -> Vec<super::missile::DistortionField> {
+        self.sync_carriers();
+        if !self.carriers.any(crate::game::carriers::Carrier::Ability(
+            Ab::DISTORTION_FIELD,
+        )) {
+            return Vec::new();
+        }
+        let holders = self.snapshot_carrier(
+            crate::game::carriers::Carrier::Ability(Ab::DISTORTION_FIELD),
+            false,
+        );
         let mut out = Vec::new();
-        for e in self.kit_carrying_heroes() {
+        for &e in &holders {
             if !self.alive(e)
-                || self.wears_illusion(e)
+                || !self.is_non_illusion_hero(e)
                 || self.broken(e)
                 || self.carried_level(e, Ab::DISTORTION_FIELD) == 0
             {
@@ -679,6 +689,7 @@ impl World {
                 speed_pct: 100 - self.lv_int(e, &d.attack_projectile_slow, 0),
             });
         }
+        self.entity_scratch.recycle(holders);
         out
     }
 

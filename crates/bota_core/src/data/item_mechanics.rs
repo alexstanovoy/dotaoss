@@ -1010,6 +1010,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     ItemDef {
         limits: ITEM_REFRESHER_SHARD.limits,
+        shared_wait: true,
         cooldown_in_inventory: ITEM_REFRESHER_SHARD.cooldown_in_inventory,
         aim: Some(Aim::Own),
         spends: Spends::One,
@@ -2529,6 +2530,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             mana_regen: regen(&ITEM_REFRESHER, "bonus_mana_regen"),
             ..NOTHING
         },
+        shared_wait: true,
         cooldown_in_inventory: ITEM_REFRESHER.cooldown_in_inventory,
         aim: Some(Aim::Own),
         ignores_channel: true,

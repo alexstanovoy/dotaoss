@@ -654,3 +654,38 @@ fn chen_dominated_creep_gets_zealot_anoint_recall_and_hand_of_god() {
         "the recall"
     );
 }
+
+#[test]
+fn persuasion_retaking_overlord_creep_keeps_positive_hp_and_strips_overlord_rank() {
+    let mut f = chen(3000, 12, [0, 4, 1, 1, 3]);
+    let wildkin = neutral(&mut f, NeutralKind::Wildkin, 200);
+    let base_rank = f.world.abilities.get(wildkin).unwrap().slots[0].level;
+    assert!(f.world.dominate_unit(
+        f.foe,
+        bota_proto::ItemId::HELM_OF_THE_OVERLORD,
+        true,
+        wildkin,
+    ));
+    assert!(f.max_hp(wildkin) >= Fixed::from_int(1800));
+    assert_eq!(
+        f.world.abilities.get(wildkin).unwrap().slots[0].level,
+        base_rank + 1,
+        "Overlord grants +1 neutral ability level"
+    );
+
+    let spec = crate::game::PersuasionSpec {
+        family: AbilityId::HOLY_PERSUASION,
+        quota: 4,
+        hp_floor: None,
+        max_hp: Some(1000),
+    };
+    assert!(f.world.persuade_unit(f.hero, wildkin, spec));
+    assert!(f.world.alive(wildkin));
+    assert_eq!(f.max_hp(wildkin), Fixed::from_int(1000));
+    assert!(f.hp(wildkin) > Fixed::ZERO && f.hp(wildkin) <= Fixed::from_int(1000));
+    assert_eq!(
+        f.world.abilities.get(wildkin).unwrap().slots[0].level,
+        base_rank,
+        "Overlord rank bonus is removed when control transfers"
+    );
+}

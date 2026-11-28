@@ -549,8 +549,9 @@ impl Inventory {
     /// Where a whole arriving stack would go: [`bota_core::Shelf::receiving_slot`].
     pub fn receiving_slot(&self, incoming: &ItemStack) -> Option<usize> {
         self.shelf().receiving_slot(incoming).filter(|at| {
-            item_def(incoming.id)
-                .is_none_or(|def| def.limits.backpack || *at < rules::INVENTORY_SLOTS)
+            item_def(incoming.id).is_none_or(|def| {
+                def.limits.backpack || (!self.stash && *at < rules::INVENTORY_SLOTS)
+            })
         })
     }
 

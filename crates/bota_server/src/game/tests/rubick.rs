@@ -1330,3 +1330,68 @@ fn the_stolen_rank_is_the_donors_at_the_cast() {
     assert_eq!(f.world.carried_level(f.hero, Ab::ILLUSORY_ORB), 3);
     assert_eq!(f.world.carried_level(f.hero, Ab::ETHEREAL_JAUNT), 3);
 }
+
+#[test]
+fn stolen_shrapnel_keeps_spent_charges_across_scepter_slide_re_steal_and_eviction() {
+    let mut f = rubick(2500);
+    super::hero_harness::grant_scepter(&mut f.world, f.hero);
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::SHRAPNEL, 4, [0; 3]));
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::SHRAPNEL), Some(3));
+    assert!(
+        f.world
+            .consume_ability_charge(f.hero, Ab::SHRAPNEL)
+            .is_some()
+    );
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::SHRAPNEL), Some(2));
+
+    // Scepter slide moves Shrapnel to the second stolen slot without resetting spent charges.
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::MAGIC_MISSILE, 4, [0; 3])
+    );
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::SHRAPNEL), Some(2));
+
+    // Re-stealing Shrapnel directly keeps the spent charge count.
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::SHRAPNEL, 4, [0; 3]));
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::SHRAPNEL), Some(2));
+
+    // Evicting Shrapnel with two other steals and re-stealing it back still preserves debt.
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::LAGUNA_BLADE, 3, [0; 3])
+    );
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::FINGER_OF_DEATH, 3, [0; 3])
+    );
+    f.step(30);
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::SHRAPNEL, 4, [0; 3]));
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::SHRAPNEL), Some(2));
+
+    // Refresh resets active and remembered charge debt.
+    assert!(f.world.refresh_cooldowns(f.hero, false));
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::SHRAPNEL), Some(3));
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::SHRAPNEL, 4, [0; 3]));
+    assert_eq!(f.world.remaining_charges(f.hero, Ab::SHRAPNEL), Some(3));
+}
+
+#[test]
+fn ad_sync_does_not_inject_permanent_extras_from_stolen_spells() {
+    let mut f = rubick(2500);
+    f.world.drafted_kits.enabled = true;
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::WUKONGS_COMMAND, 3, [0; 3])
+    );
+    f.step(2);
+    assert!(book_entry(&f.world, f.hero, Ab::MISCHIEF).is_none());
+    assert!(book_entry(&f.world, f.hero, Ab::UNTRANSFORM).is_none());
+    assert!(
+        f.world
+            .grant_stolen_spell(f.hero, Ab::MAGIC_MISSILE, 4, [0; 3])
+    );
+    f.step(2);
+    assert!(book_entry(&f.world, f.hero, Ab::WUKONGS_COMMAND).is_none());
+    assert!(book_entry(&f.world, f.hero, Ab::MISCHIEF).is_none());
+    assert!(book_entry(&f.world, f.hero, Ab::UNTRANSFORM).is_none());
+}

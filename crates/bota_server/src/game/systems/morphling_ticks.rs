@@ -219,9 +219,14 @@ impl World {
     }
 
     fn tick_morph_forms(&mut self) {
+        let now = self.tick;
+        let entities = &self.entities;
+        self.morphling
+            .charge_history
+            .retain(|held| held.charges.fully_ready_at() > now && entities.contains(held.owner));
         let mut ended = self.entity_scratch.take();
         ended.extend(self.morphling.forms.iter().filter_map(|form| {
-            (form.expires_at <= self.tick || !self.alive(form.owner)).then_some(form.owner)
+            (form.expires_at <= now || !self.alive(form.owner)).then_some(form.owner)
         }));
         for &unit in ended.iter() {
             self.revert_morph(unit);
@@ -238,5 +243,6 @@ impl World {
             .strikes
             .retain(|s| s.owner != entity && s.target != entity);
         state.shifted.retain(|held| held.owner != entity);
+        state.charge_history.retain(|held| held.owner != entity);
     }
 }

@@ -305,6 +305,11 @@ impl World {
         if !laid {
             return false;
         }
+        for (state, _) in &copied {
+            if let Some(saved) = self.morphling.remembered_charges(caster, state.id) {
+                self.restore_charge_history(caster, state.id, saved);
+            }
+        }
         self.adopt_kez_stance(caster, uc.target);
         let duration = self.lv_ticks(caster, &d::MORPHLING_REPLICATE_V.duration, level);
         let worn = own_mod(Ef::MORPH, StatDelta::ZERO, ModFlags::NONE);
@@ -467,6 +472,7 @@ impl World {
         {
             own[slot] = Some(morph);
         }
+        self.remember_morphed_charges(unit);
         self.edit_ability_book_losing(unit, |book| {
             book.remove_grants(|source| matches!(source, SlotProvenance::MorphedOverlay { .. }));
             book.set_hud_slots(own)
@@ -475,6 +481,32 @@ impl World {
             m.kind.effect_id() == Ef::MORPH
         });
         self.drop_kez_stance(unit);
+    }
+
+    fn remember_morphed_charges(&mut self, unit: Entity) {
+        let Some(book) = self.abilities.get(unit) else {
+            return;
+        };
+        let mut remembered = [None; crate::game::MAX_MORPH_CHARGE_HISTORY_PER_OWNER];
+        let mut count = 0;
+        for (at, slot) in book.slots.iter().enumerate() {
+            if !matches!(book.provenance(at), SlotProvenance::MorphedOverlay { .. }) {
+                continue;
+            }
+            if let Some(charges) = self.snapshot_charge_history(unit, slot.id)
+                && count < remembered.len()
+            {
+                remembered[count] = Some(crate::game::MorphedChargeHistory {
+                    owner: unit,
+                    ability: slot.id,
+                    charges,
+                });
+                count += 1;
+            }
+        }
+        for held in remembered.into_iter().flatten() {
+            self.morphling.remember_charges(held);
+        }
     }
 }
 

@@ -94,12 +94,42 @@ pub struct CuriosityCharge {
     pub damaged_at: Option<u32>,
 }
 
-/// A stolen spell a thief let go, and the tick its cooldown would have ended.
+/// Spent charges and recharge schedule remembered across a temporary spell grant leaving
+/// and returning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct RememberedCharges {
+    pub spent: u8,
+    pub next_ready_at: u32,
+    pub period: u32,
+}
+
+impl RememberedCharges {
+    /// Tick when all remembered spent charges will have finished restoring.
+    pub fn fully_ready_at(self) -> u32 {
+        if self.spent == 0 {
+            return 0;
+        }
+        let extra = u32::from(self.spent.saturating_sub(1)).saturating_mul(self.period.max(1));
+        self.next_ready_at.saturating_add(extra)
+    }
+}
+
+/// A stolen spell a thief let go, and the tick its cooldown and charges would have finished.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct StolenCooldown {
     pub thief: Entity,
     pub ability: AbilityId,
     pub ready_at: u32,
+    #[state_hash(ext = 0xd8)]
+    pub charges: Option<RememberedCharges>,
+}
+
+impl StolenCooldown {
+    /// Latest tick until which either the spell cooldown or its remembered charges remain active.
+    pub fn active_until(self) -> u32 {
+        self.ready_at
+            .max(self.charges.map_or(0, RememberedCharges::fully_ready_at))
+    }
 }
 
 /// Curiosity a holder keeps for good from enemy heroes it helped kill.
@@ -174,6 +204,18 @@ impl RubickState {
             .iter()
             .find(|held| (held.thief, held.ability) == (thief, ability))
             .map(|held| held.ready_at)
+    }
+
+    /// The spent charge schedule remembered for a re-stolen spell, if any.
+    pub fn remembered_charges(
+        &self,
+        thief: Entity,
+        ability: AbilityId,
+    ) -> Option<RememberedCharges> {
+        self.history
+            .iter()
+            .find(|held| (held.thief, held.ability) == (thief, ability))
+            .and_then(|held| held.charges)
     }
 
     /// The last stealable spell `caster` cast, if it is remembered.

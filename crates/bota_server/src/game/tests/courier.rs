@@ -1440,3 +1440,81 @@ fn a_courier_collects_stash_only_at_its_own_fountain() {
     assert_eq!(held(&world, courier), 1);
     assert_eq!(world.seats[0].stash.held().count(), 0);
 }
+
+#[test]
+fn marked_bottle_holding_rune_is_not_collected_by_courier_or_sold() {
+    let (mut world, hero, courier) = a_match();
+    world.settle();
+    let mut bottle = ItemStack::bought(ItemId::BOTTLE, SlotId(0), world.tick).unwrap();
+    bottle.for_sale = true;
+    world.inventory.get_mut(hero).unwrap().slots[0] = Some(bottle);
+    let rune = crate::game::Rune {
+        kind: bota_proto::RuneKind::Haste,
+        spot: 0,
+        gold: 0,
+        away: false,
+    };
+    world.take_rune(hero, rune);
+    let held_bottle = slot_of(&world, hero, 0).expect("bottle kept");
+    assert!(held_bottle.rune.is_some());
+    assert!(!held_bottle.for_sale, "bottling a rune clears for_sale");
+
+    // Even if marked again while holding a rune, courier collection and shop sale refuse it.
+    world.inventory.get_mut(hero).unwrap().slots[0]
+        .as_mut()
+        .unwrap()
+        .for_sale = true;
+    world.transform.get_mut(courier).unwrap().pos = world.pos(hero).unwrap();
+    world.errand.insert(courier, Errand::ToOwner);
+    world.step();
+    assert_eq!(
+        held(&world, courier),
+        0,
+        "courier refuses rune-holding bottle"
+    );
+    world.transform.get_mut(hero).unwrap().pos = fountain_pos(world.map, Team::Radiant);
+    let gold_before = world.seats[0].gold;
+    world.settle_sales();
+    assert_eq!(
+        world.seats[0].gold, gold_before,
+        "rune-holding bottle is not sold"
+    );
+    let after = slot_of(&world, hero, 0).expect("bottle remains");
+    assert!(after.rune.is_some());
+    assert!(!after.for_sale);
+}
+
+#[test]
+fn courier_return_items_refuses_to_stash_gem_or_rapier_and_death_drops_them() {
+    let (mut world, _, courier) = a_match();
+    world.settle();
+    world.transform.get_mut(courier).unwrap().pos = fountain_pos(world.map, Team::Radiant);
+    let gem_id = bota_core::item_by_key("item_gem").unwrap();
+    let gem = ItemStack::bought(gem_id, SlotId(0), world.tick).unwrap();
+    let rapier = ItemStack::bought(ItemId::RAPIER, SlotId(0), world.tick).unwrap();
+    let boots = ItemStack::bought(ItemId::BOOTS, SlotId(0), world.tick).unwrap();
+    assert!(!world.seats[0].stash.receive(gem));
+    assert!(!world.seats[0].stash.receive(rapier));
+    let bag = world.inventory.get_mut(courier).unwrap();
+    bag.slots[0] = Some(gem);
+    bag.slots[1] = Some(rapier);
+    bag.slots[2] = Some(boots);
+    world.errand.insert(courier, Errand::PutBack);
+    world.step();
+    assert_eq!(
+        world.seats[0].stash.slots[0].map(|s| s.id),
+        Some(ItemId::BOOTS),
+        "ordinary cargo still returns to stash"
+    );
+    assert_eq!(slot_of(&world, courier, 0).map(|s| s.id), Some(gem_id));
+    assert_eq!(
+        slot_of(&world, courier, 1).map(|s| s.id),
+        Some(ItemId::RAPIER)
+    );
+
+    world.bury(vec![(courier, None)], &mut Vec::new());
+    assert!(slot_of(&world, courier, 0).is_none());
+    assert!(slot_of(&world, courier, 1).is_none());
+    assert!(world.loot.iter().any(|(_, l)| l.0.id == gem_id));
+    assert!(world.loot.iter().any(|(_, l)| l.0.id == ItemId::RAPIER));
+}

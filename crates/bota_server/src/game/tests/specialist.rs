@@ -1547,3 +1547,17 @@ fn substitution_refuses_an_original_with_linked_death() {
         "the original stays in place"
     );
 }
+
+#[test]
+fn kit_carrying_heroes_into_matches_owned_and_distortion_field_gates_on_carriers() {
+    let mut f = HeroTestFixture::new(HeroId::AXE, 300);
+    let _clone = linked_clone(&mut f, 0);
+    let owned = f.world.kit_carrying_heroes();
+    let mut into = Vec::new();
+    f.world.kit_carrying_heroes_into(&mut into);
+    assert_eq!(into, owned);
+    assert!(f.world.active_distortion_fields().is_empty());
+
+    let mut void = HeroTestFixture::new(HeroId::FACELESS_VOID, 300);
+    assert_eq!(void.world.active_distortion_fields().len(), 1);
+}

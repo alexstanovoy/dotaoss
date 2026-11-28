@@ -367,7 +367,7 @@ impl World {
         let now = self.tick;
         self.rubick
             .history
-            .retain(|held| held.ready_at > now && world.contains(held.thief));
+            .retain(|held| held.active_until() > now && world.contains(held.thief));
         let mut flights = std::mem::take(&mut self.rubick.flights);
         flights.retain_mut(|flight| self.advance_steal_flight(flight));
         flights.append(&mut self.rubick.flights);
@@ -422,16 +422,20 @@ impl World {
             .rubick
             .remembered_ready_at(thief, ability)
             .map_or(0, |ready_at| ready_at.saturating_sub(self.tick));
+        let charges = self.rubick.remembered_charges(thief, ability);
         let scepter = self.has_scepter(thief);
         let granted = self
             .edit_ability_book_losing(thief, |book| restock_stolen(book, spell, cooldown, scepter));
+        if granted && let Some(saved) = charges {
+            self.restore_charge_history(thief, ability, saved);
+        }
         self.lay_out_spell_steal(thief);
         granted
     }
 
-    /// Notes the cooldown of every spell `thief` holds stolen, so letting one go and stealing it
-    /// back cannot renew it (6997 keeps a thief's five last stolen handles).
-    fn remember_stolen_cooldowns(&mut self, thief: Entity) {
+    /// Notes the cooldown and spent charges of every spell `thief` holds stolen, so letting one go
+    /// and stealing it back cannot renew it (6997 keeps a thief's five last stolen handles).
+    pub(crate) fn remember_stolen_cooldowns(&mut self, thief: Entity) {
         let Some(book) = self.abilities.get(thief) else {
             return;
         };
@@ -441,6 +445,7 @@ impl World {
                 thief,
                 ability: spell.ability,
                 ready_at: self.tick.saturating_add(state.cooldown),
+                charges: self.snapshot_charge_history(thief, spell.ability),
             });
         }
         for cooldown in held.into_iter().flatten() {
@@ -464,6 +469,7 @@ impl World {
         let stolen = (0..book.slots.len())
             .any(|at| matches!(book.provenance(at), SlotProvenance::Stolen { .. }));
         if stolen && !self.alive(unit) {
+            self.remember_stolen_cooldowns(unit);
             self.edit_ability_book_losing(unit, |book| {
                 book.remove_grants(|source| matches!(source, SlotProvenance::Stolen { .. }));
                 true

@@ -40,7 +40,7 @@ impl Route {
 }
 
 /// What a creep keeps while marching its lane.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct March {
     /// The waypoint of its lane route it aims at next.
     pub next: u16,
@@ -48,6 +48,16 @@ pub struct March {
     /// [`rules::LANE_CREEP_OUT_OF_LANE_FULL_TICKS`](bota_core::rules::LANE_CREEP_OUT_OF_LANE_FULL_TICKS):
     /// what its out-of-lane slow has built up from.
     pub off_lane_ticks: u16,
+}
+
+impl StateHash for March {
+    fn state_hash(&self, fnv: &mut crate::engine::Fnv) {
+        self.next.state_hash(fnv);
+        if self.off_lane_ticks != 0 {
+            fnv.u8(0xe7);
+            self.off_lane_ticks.state_hash(fnv);
+        }
+    }
 }
 
 /// How an entity has been moving.

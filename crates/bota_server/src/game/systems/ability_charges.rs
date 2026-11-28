@@ -4,7 +4,9 @@ use bota_core::heroes::{
 };
 use bota_proto::AbilityId as A;
 
-use crate::game::{AbilityChargeSlot, AbilityState, CooldownAdjust, Entity, World};
+use crate::game::{
+    AbilityChargeSlot, AbilityState, CooldownAdjust, Entity, RememberedCharges, World,
+};
 
 /// Backed by the existing world component used by Earth Spirit's stat calculation.
 pub type AbilityCharges = Vec<AbilityChargeSlot>;
@@ -199,7 +201,70 @@ impl World {
         unit: Entity,
         allowed: impl Fn(A) -> bool,
     ) {
-        self.clear_matching_ability_charges(unit, allowed);
+        self.clear_matching_ability_charges(unit, &allowed);
+        for held in &mut self.rubick.history {
+            if held.thief == unit && allowed(held.ability) {
+                held.charges = None;
+            }
+        }
+        self.morphling
+            .charge_history
+            .retain(|held| held.owner != unit || !allowed(held.ability));
+    }
+
+    pub(crate) fn snapshot_charge_history(
+        &self,
+        unit: Entity,
+        ability: A,
+    ) -> Option<RememberedCharges> {
+        let pool = self.charge_pool(unit, ability)?;
+        let at = self.charge_slot(unit, pool.key)?;
+        let slot = self.death_prophet.charges[at];
+        let spent = slot
+            .max_charges
+            .saturating_sub(slot.charges)
+            .min(pool.capacity);
+        if spent == 0 {
+            return None;
+        }
+        let period = pool.period.max(1);
+        let left = slot.recharge_left.min(period).max(1);
+        Some(RememberedCharges {
+            spent,
+            next_ready_at: self.tick.saturating_add(left),
+            period,
+        })
+    }
+
+    pub(crate) fn restore_charge_history(
+        &mut self,
+        unit: Entity,
+        ability: A,
+        saved: RememberedCharges,
+    ) {
+        let Some(pool) = self.charge_pool(unit, ability) else {
+            return;
+        };
+        let Some((spent, recharge_left)) =
+            remaining_remembered_charges(saved, self.tick, pool.capacity, pool.period)
+        else {
+            return;
+        };
+        let charges = pool.capacity - spent;
+        if let Some(at) = self.charge_slot(unit, pool.key) {
+            let slot = &mut self.death_prophet.charges[at];
+            slot.max_charges = pool.capacity;
+            slot.charges = slot.charges.min(charges);
+            slot.recharge_left = slot.recharge_left.max(recharge_left).min(pool.period);
+        } else {
+            self.death_prophet.charges.push(AbilityChargeSlot {
+                owner: unit,
+                ability: pool.key,
+                charges,
+                max_charges: pool.capacity,
+                recharge_left,
+            });
+        }
     }
 
     pub(crate) fn clear_ability_charges(&mut self, unit: Entity) {
@@ -250,4 +315,33 @@ fn advance_recharge(slot: &mut AbilityChargeSlot, pool: Pool, ticks: u32) -> boo
         slot.recharge_left -= ticks;
     }
     slot.charges < pool.capacity
+}
+
+fn remaining_remembered_charges(
+    saved: RememberedCharges,
+    now: u32,
+    capacity: u8,
+    current_period: u32,
+) -> Option<(u8, u32)> {
+    if saved.spent == 0 {
+        return None;
+    }
+    let period = saved.period.max(1);
+    let (spent, recharge_left) = if now >= saved.next_ready_at {
+        let past = now - saved.next_ready_at;
+        let recovered = 1 + (past / period);
+        let left_spent = u32::from(saved.spent).saturating_sub(recovered);
+        if left_spent == 0 {
+            return None;
+        }
+        let rem = period - (past % period);
+        (left_spent as u8, rem.min(current_period).max(1))
+    } else {
+        (
+            saved.spent,
+            (saved.next_ready_at - now).min(current_period).max(1),
+        )
+    };
+    let spent = spent.min(capacity);
+    (spent > 0).then_some((spent, recharge_left))
 }

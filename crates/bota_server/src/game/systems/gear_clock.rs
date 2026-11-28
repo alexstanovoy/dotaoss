@@ -44,6 +44,9 @@ impl World {
     /// Runs down the waits a specialist body without a seat owes, as a seat's run down, and
     /// forgets them once none is left.
     fn tick_body_item_clocks(&mut self, body: Entity) {
+        if !self.time_dilation_allows_cd_tick(body) {
+            return;
+        }
         let Some(clocks) = self.body_item_clocks.get_mut(body) else {
             return;
         };
@@ -60,11 +63,17 @@ impl World {
     /// including the waits of dead heroes.
     pub fn tick_gear(&mut self) {
         let half_rate_tick = (self.tick & 1) == 0;
-        for seat in self.seats.iter_mut() {
-            seat.item_clocks.retain_mut(|(_, left)| {
-                *left = left.saturating_sub(1);
-                *left > 0
-            });
+        for idx in 0..self.seats.len() {
+            let allow_clocks = self.seats[idx]
+                .unit
+                .is_none_or(|unit| self.time_dilation_allows_cd_tick(unit));
+            let seat = &mut self.seats[idx];
+            if allow_clocks {
+                seat.item_clocks.retain_mut(|(_, left)| {
+                    *left = left.saturating_sub(1);
+                    *left > 0
+                });
+            }
             for stack in seat.stash.slots.iter_mut().flatten() {
                 let paused = item_def(stack.id).is_some_and(|def| def.cooldown_in_inventory);
                 if !paused && half_rate_tick {

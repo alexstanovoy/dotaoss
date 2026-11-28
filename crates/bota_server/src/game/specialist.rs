@@ -131,6 +131,8 @@ pub struct PersuasionRecord {
     pub original_team: Team,
     pub hp_floor: Option<i32>,
     pub family: AbilityId,
+    #[state_hash(ext = 0xe9)]
+    pub bonus_hp: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -486,7 +488,7 @@ impl World {
 
     pub(crate) fn drops_owned_items(&self, unit: Entity) -> bool {
         self.inventory_role.get(unit).map_or_else(
-            || self.is_non_illusion_hero(unit),
+            || self.is_non_illusion_hero(unit) || self.kind.get(unit) == Some(&UnitKind::Courier),
             |role| role.drops_on_death(),
         )
     }
@@ -910,9 +912,9 @@ impl World {
         let Some(&former) = self.team.get(target).filter(|&&side| side != team) else {
             return false;
         };
-        let Some(old_max) = self.stats.get(target).map(|stats| stats.max_hp) else {
+        if !self.stats.contains(target) {
             return false;
-        };
+        }
         if team == Team::Neutral
             || !self.is_capturable_creep(caster, target)
             || spec.quota == 0
@@ -932,19 +934,22 @@ impl World {
             .iter()
             .find(|record| record.unit == target)
             .map_or(former, |record| record.original_team);
-        self.specialist
-            .persuaded
-            .retain(|record| record.unit != target);
         self.evict_persuasion(seat, spec.family, spec.quota);
         self.transfer_persuaded_unit(caster, target, team, seat);
+        self.ensure_stats(target);
+        let baseline_max = self
+            .stats
+            .get(target)
+            .map_or(Fixed::ONE, |stats| stats.max_hp);
+        let bonus_hp = self.apply_persuasion_health(target, baseline_max, spec);
         self.specialist.persuaded.push(PersuasionRecord {
             seat,
             unit: target,
             original_team,
             hp_floor: spec.hp_floor,
             family: spec.family,
+            bonus_hp,
         });
-        self.apply_persuasion_health(target, old_max, spec);
         self.refresh_sight();
         true
     }
@@ -972,15 +977,59 @@ impl World {
     }
 
     pub(crate) fn remove_persuaded_record(&mut self, unit: Entity) {
-        self.specialist.persuaded.retain(|r| r.unit != unit);
+        let mut removed_bonus = 0i32;
+        self.specialist.persuaded.retain(|r| {
+            if r.unit == unit {
+                removed_bonus = removed_bonus.saturating_add(r.bonus_hp);
+                false
+            } else {
+                true
+            }
+        });
+        if removed_bonus != 0
+            && let Some(bonus) = self.stat_bonus.get_mut(unit)
+        {
+            bonus.max_hp = bonus.max_hp.saturating_sub(removed_bonus);
+        }
+    }
+
+    /// Reverts Overlord's neutral ability rank bonus when an Overlord-dominated creep loses its
+    /// domination modifier.
+    pub(crate) fn clear_overlord_rank_if_present(&mut self, target: Entity) {
+        let has_overlord = self.modifiers.get(target).is_some_and(|m| {
+            m.active().any(|h| {
+                matches!(
+                    h.kind,
+                    bota_core::ModifierKind::Dominated { overlord: true }
+                )
+            })
+        });
+        if !has_overlord {
+            return;
+        }
+        let dec = bota_core::item_def(bota_proto::ItemId::HELM_OF_THE_OVERLORD).map_or(1, |d| {
+            d.value_int("creep_ability_level_increase").clamp(0, 4)
+        }) as u8;
+        if dec == 0 {
+            return;
+        }
+        if let Some(book) = self.abilities.get_mut(target) {
+            for held in &mut book.slots {
+                if held.id == AbilityId::ANOINT || held.level <= 1 {
+                    continue;
+                }
+                held.level = held.level.saturating_sub(dec).max(1);
+            }
+        }
     }
 
     /// Strips any previous conversion/domination bindings, active Wildkin tornados (on side
-    /// change), and Anoint slot before a new controller takes over `target`.
+    /// change), Overlord rank bonuses, and Anoint slot before a new controller takes over `target`.
     pub(crate) fn clear_prior_creep_control(&mut self, target: Entity, new_team: Team) {
         if self.team.get(target) != Some(&new_team) {
             self.clear_caster_tornados(target);
         }
+        self.clear_overlord_rank_if_present(target);
         self.remove_persuaded_record(target);
         if let Some(prev) = self
             .enchantress
@@ -1290,23 +1339,31 @@ impl World {
         }
     }
 
-    fn apply_persuasion_health(&mut self, unit: Entity, old_max: Fixed, spec: PersuasionSpec) {
+    fn apply_persuasion_health(
+        &mut self,
+        unit: Entity,
+        old_max: Fixed,
+        spec: PersuasionSpec,
+    ) -> i32 {
         let before = self.health.get(unit).expect("a living creep has health").hp;
         let cap = spec
             .max_hp
             .or_else(|| spec.hp_floor.filter(|&hp| Fixed::from_int(hp) > old_max));
+        let mut delta = 0i32;
         if let Some(max) = cap {
+            delta = max.saturating_sub(old_max.to_int());
             let bonus = self.stat_bonus.get_or_insert_with(unit, Default::default);
-            bonus.max_hp = bonus
-                .max_hp
-                .saturating_add(max.saturating_sub(old_max.to_int()));
+            bonus.max_hp = bonus.max_hp.saturating_add(delta);
         }
         self.ensure_stats(unit);
         if let (Some(h), Some(stats)) = (self.health.get_mut(unit), self.stats.get(unit)) {
+            let max_hp = stats.max_hp.max(Fixed::ONE);
             h.hp = before
                 .max(Fixed::from_int(spec.hp_floor.unwrap_or(1)))
-                .min(stats.max_hp);
+                .min(max_hp)
+                .max(Fixed::ONE);
         }
+        delta
     }
 }
 

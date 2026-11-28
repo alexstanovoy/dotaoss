@@ -1045,7 +1045,10 @@ impl World {
         let waits_as = def.wait_key.unwrap_or(used.id);
         if def.shared_wait {
             self.owe_wait(entity, waits_as, cooldown);
-        } else if let Some(bag) = self.inventory.get_mut(entity) {
+        }
+        if (!def.shared_wait || def.cooldown_in_inventory)
+            && let Some(bag) = self.inventory.get_mut(entity)
+        {
             // Every other stack the unit holds that waits as this one waits as long: an identical
             // item, or one naming the same `AbilitySharedCooldown` (Dota: identical items share
             // their cooldown; the Magic Stick and the Magic Wand share "magicwand").
@@ -1059,7 +1062,11 @@ impl World {
         if let Some(bag) = self.inventory.get_mut(entity)
             && let Some(stack) = bag.usable_stack_mut(slot)
         {
-            stack.cooldown = if def.shared_wait { 0 } else { cooldown };
+            stack.cooldown = if def.shared_wait && !def.cooldown_in_inventory {
+                0
+            } else {
+                cooldown
+            };
             stack.touched = true;
             stack.disassemble_until = 0;
         }
@@ -1805,8 +1812,9 @@ impl World {
     /// Whether a marked stack may still be sold on reaching the shop: an initially sellable
     /// item that went stale on the way keeps its place and loses its mark.
     fn sale_still_allowed(&self, stack: &ItemStack) -> bool {
-        item_def(stack.id)
-            .is_none_or(|def| bota_core::sellable_now(def.limits, self.sells_fresh(stack)))
+        stack.rune.is_none()
+            && item_def(stack.id)
+                .is_none_or(|def| bota_core::sellable_now(def.limits, self.sells_fresh(stack)))
     }
 
     fn sale_price(&self, stack: &ItemStack) -> i32 {

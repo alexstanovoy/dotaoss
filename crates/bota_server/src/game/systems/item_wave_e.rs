@@ -435,6 +435,7 @@ impl World {
         self.neutral_ai.remove(on);
         self.lane_ai.remove(on);
         self.target.remove(on);
+        self.clear_overlord_rank_if_present(on);
         self.remove_modifiers_where(on, crate::game::RemovalReason::Replaced, |held| {
             matches!(held.kind, ModifierKind::Dominated { .. })
         });

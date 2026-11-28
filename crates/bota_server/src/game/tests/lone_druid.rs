@@ -1507,3 +1507,55 @@ fn the_entangled_talent_adds_fifteen_percent_against_entangled_units() {
     );
     assert!(with > without);
 }
+
+#[test]
+fn stashed_bear_bag_respects_backpack_pause_half_rate_and_bottle_rune_expiry() {
+    let (mut fx, bear) = bear_at_level(12);
+    let tps = rules::TICKS_PER_SECOND;
+    let mut bottle =
+        crate::game::ItemStack::bought(ItemId::BOTTLE, SlotId(0), fx.world.tick).expect("bottle");
+    bottle.cooldown = 30 * tps;
+    bottle.rune = Some(crate::game::HeldRune {
+        kind: bota_proto::RuneKind::Haste,
+        ticks_left: 40 * tps,
+        gold: 0,
+        was_full: true,
+    });
+    let refresher_id = bota_core::item_by_key("item_refresher").unwrap();
+    let mut refresher =
+        crate::game::ItemStack::bought(refresher_id, SlotId(0), fx.world.tick).expect("refresher");
+    refresher.cooldown = 120 * tps;
+    let mut bkb = crate::game::ItemStack::bought(
+        bota_core::item_by_key("item_black_king_bar").unwrap(),
+        SlotId(0),
+        fx.world.tick,
+    )
+    .expect("bkb");
+    bkb.cooldown = 120 * tps;
+    let bag = fx.world.inventory.get_mut(bear).unwrap();
+    bag.slots[0] = Some(bottle);
+    bag.slots[6] = Some(refresher);
+    bag.slots[7] = Some(bkb);
+
+    kill(&mut fx, bear);
+    fx.step(60 * tps);
+    fx.world.abilities.get_mut(fx.hero).unwrap().slots[3].cooldown = 0;
+    let reborn = cast_bear(&mut fx);
+    let bag = fx.world.inventory.get(reborn).unwrap();
+    let bottle_after = bag.slots[0].expect("bottle");
+    assert_eq!(bottle_after.cooldown, 0, "active slot ticked at full rate");
+    assert!(
+        bottle_after.rune.is_none(),
+        "bottled rune expired while bear was dead"
+    );
+    assert_eq!(
+        bag.slots[6].expect("refresher").cooldown,
+        120 * tps,
+        "cooldown_in_inventory item stayed paused in backpack"
+    );
+    let bkb_after = bag.slots[7].expect("bkb").cooldown;
+    assert!(
+        (88 * tps..=92 * tps).contains(&bkb_after),
+        "ordinary backpack item ticked at half rate, got {bkb_after}"
+    );
+}

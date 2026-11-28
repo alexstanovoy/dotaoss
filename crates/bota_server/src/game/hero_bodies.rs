@@ -108,10 +108,45 @@ impl World {
     /// Every seat's kit-carrying hero bodies ([`BodyFilter::KIT_CARRIERS`]), seat by seat: what
     /// a passive any hero body may carry (a drafted one too) is looked for on.
     pub(crate) fn kit_carrying_heroes(&self) -> Vec<Entity> {
-        self.seats
-            .iter()
-            .flat_map(|seat| self.seat_bodies(seat.slot, BodyFilter::KIT_CARRIERS))
-            .collect()
+        let mut out = Vec::with_capacity(self.seats.len());
+        self.kit_carrying_heroes_into(&mut out);
+        out
+    }
+
+    /// Appends every seat's kit-carrying hero bodies into `out` in seat order without per-seat
+    /// heap allocations.
+    pub(crate) fn kit_carrying_heroes_into(&self, out: &mut Vec<Entity>) {
+        out.clear();
+        let has_roles = !self.hero_body_role.is_empty();
+        for seat in &self.seats {
+            let start = out.len();
+            if let Some(main) = seat.unit {
+                out.push(main);
+            }
+            if has_roles {
+                for (body, role) in self.hero_body_role.iter() {
+                    if Some(body) != seat.unit
+                        && !matches!(role, HeroBodyRole::MainHero | HeroBodyRole::Illusion { .. })
+                        && BodyFilter::KIT_CARRIERS.admits(Some(*role))
+                        && self.owner_seat_of(body) == Some(seat.slot)
+                    {
+                        out.push(body);
+                    }
+                }
+                if out.len() - start > 1 {
+                    let slice = &mut out[start..];
+                    slice.sort_unstable_by_key(|body| body.index().0);
+                    let mut write = 1;
+                    for read in 1..slice.len() {
+                        if slice[read] != slice[write - 1] {
+                            slice[write] = slice[read];
+                            write += 1;
+                        }
+                    }
+                    out.truncate(start + write);
+                }
+            }
+        }
     }
 
     /// The living creeps `seat`'s player controls: persuaded ones oldest first, then the

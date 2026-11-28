@@ -296,6 +296,33 @@ fn stationary_move_start_cone_is_115_deg_while_attack_stays_11_5_deg() {
 }
 
 #[test]
+fn idle_march_hashes_identically_to_its_waypoint_and_nonzero_off_lane_differs() {
+    use crate::engine::{Fnv, StateHash};
+    use crate::game::March;
+
+    let hash_u16 = |v: u16| {
+        let mut h = Fnv::new();
+        v.state_hash(&mut h);
+        h.done()
+    };
+    let hash_march = |m: March| {
+        let mut h = Fnv::new();
+        m.state_hash(&mut h);
+        h.done()
+    };
+    let idle = March {
+        next: 7,
+        off_lane_ticks: 0,
+    };
+    let off = March {
+        next: 7,
+        off_lane_ticks: 1,
+    };
+    assert_eq!(hash_march(idle), hash_u16(7));
+    assert_ne!(hash_march(off), hash_march(idle));
+}
+
+#[test]
 fn tree_collision_radius_is_64u_and_forest_lanes_stay_passable() {
     assert_eq!(rules::TREE_RADIUS, 64);
     assert_eq!(rules::HERO_BOUND + rules::TREE_RADIUS, 88);
