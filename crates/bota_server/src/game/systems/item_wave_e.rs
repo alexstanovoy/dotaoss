@@ -1005,7 +1005,6 @@ impl World {
     fn close_unholy_strength(&mut self, entity: Entity, held_item: ItemId, ramp_ticks: u8) {
         let hp_before = self.health.get(entity).map_or(Fixed::ONE, |h| h.hp);
         let hp_lost = unholy_borrowed_hp(held_item, ramp_ticks);
-        let bonus_str = bota_core::unholy_strength_bonus_str(held_item, ramp_ticks);
         self.remove_modifiers_where(entity, crate::game::RemovalReason::Replaced, |h| {
             matches!(h.kind, ModifierKind::UnholyStrength { .. })
         });
@@ -1016,14 +1015,7 @@ impl World {
                 }
             }
         }
-        if let Some(stats) = self.stats.get_mut_untracked(entity) {
-            let str_with = stats.attributes.strength;
-            let str_without = (str_with - bonus_str).max(Fixed::ZERO);
-            let max_hp_loan = Fixed::from_int(
-                (str_with.to_int() - str_without.to_int()).max(0) * rules::HP_PER_STRENGTH,
-            );
-            stats.max_hp = (stats.max_hp - max_hp_loan).max(Fixed::ONE);
-        }
+        self.ensure_stats(entity);
         if let Some(pool) = self.health.get_mut(entity) {
             let cap = self.stats.get(entity).map_or(hp_before, |s| s.max_hp);
             pool.hp = (hp_before - hp_lost).max(Fixed::ONE).min(cap);

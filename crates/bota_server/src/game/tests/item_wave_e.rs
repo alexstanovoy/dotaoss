@@ -1792,4 +1792,38 @@ fn backpacking_or_losing_an_unholy_item_takes_back_its_lent_health() {
             );
         }
     }
+
+    // Mid-pool (500 HP) toggle-off and backpack swap must never heal above the pre-toggle HP.
+    for (item, ramp_steps) in [
+        (ItemId::ARMLET, 9),
+        (ItemId::ARMLET, bota_core::UNHOLY_RAMP_TICKS),
+        (ItemId::BERSERKERS_SABATONS, 9),
+        (ItemId::BERSERKERS_SABATONS, bota_core::UNHOLY_RAMP_TICKS),
+    ] {
+        for via_backpack in [false, true] {
+            let mut fx = HeroTestFixture::new(HeroId::PUDGE, 2000);
+            let hero = fx.hero;
+            let owner = fx.world.seats[seat_idx(&fx.world, hero)].slot;
+            let start_hp = Fixed::from_int(500);
+            fx.world.health.get_mut(hero).expect("hp").hp = start_hp;
+            let slot = give_item(&mut fx.world, hero, item);
+            let mut events = Vec::new();
+            assert!(fx.world.use_item(hero, slot, Target::None, &mut events));
+            fx.step(u32::from(ramp_steps));
+            if via_backpack {
+                assert!(
+                    fx.world
+                        .move_item(owner, hero, slot, rules::INVENTORY_SLOTS)
+                );
+            } else {
+                assert!(fx.world.use_item(hero, slot, Target::None, &mut events));
+            }
+            fx.step(2);
+            let hp_after = fx.world.health.get(hero).expect("hp").hp;
+            assert!(
+                hp_after <= start_hp + Fixed::from_int(15),
+                "{item:?} ramp={ramp_steps} backpack={via_backpack} healed 500 HP into {hp_after:?}"
+            );
+        }
+    }
 }
