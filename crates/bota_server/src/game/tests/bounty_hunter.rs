@@ -306,6 +306,27 @@ fn shadow_walk_fade_invis_stun_and_shard_friendly_shadow() {
 }
 
 #[test]
+fn friendly_shadow_uses_a_ten_second_cooldown_with_max_rank_shadow_walk() {
+    let mut f = bh_arena(650);
+    set_bh_skills(&mut f, 12, 0, 0, 4, 0);
+    grant_shard(&mut f.world, f.hero);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::SVEN, (200, 0));
+    f.cast_projected(
+        f.hero,
+        AbilityId::FRIENDLY_SHADOW,
+        Target::Unit(wire_id(ally)),
+    );
+
+    assert!(f.has_effect(ally, EffectId::BOUNTY_HUNTER_WIND_WALK));
+    let slot = usize::from(slot_of(&f.world, f.hero, AbilityId::FRIENDLY_SHADOW));
+    let cooldown = f.world.abilities.get(f.hero).unwrap().slots[slot].cooldown;
+    assert!(
+        (299..=300).contains(&cooldown),
+        "expected 10s, got {cooldown} ticks"
+    );
+}
+
+#[test]
 fn track_pierces_bkb_true_sight_amp_and_kill_gold_plus_big_game_hunter() {
     let mut f = bh_arena(400);
     set_bh_skills(&mut f, 18, 4, 0, 0, 3);

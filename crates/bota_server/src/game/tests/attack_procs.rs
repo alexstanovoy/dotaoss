@@ -1137,6 +1137,26 @@ fn specialists_array_splits_a_ranged_swing_onto_the_two_nearest_in_front() {
     );
 }
 
+#[test]
+fn specialists_array_secondary_damage_identifies_the_item() {
+    let (mut world, hero, primary) = duel(
+        HeroId::SHADOW_FIEND,
+        &[ItemId::SPECIALISTS_ARRAY],
+        TARGET,
+        Vec2::from_ints(350, 0),
+    );
+    let secondary = foe(&mut world, hero, TARGET, Vec2::from_ints(400, 150));
+    let attacks = attack_until(&mut world, hero, primary, 30);
+    let mut secondary_hits = attacks.blows.iter().filter(|blow| blow.target == secondary);
+    let first = secondary_hits.next().expect("a Splitshot secondary hit");
+
+    assert_eq!(
+        first.inflictor,
+        Some(Inflictor::Item(ItemId::SPECIALISTS_ARRAY))
+    );
+    assert!(secondary_hits.all(|blow| blow.inflictor == first.inflictor));
+}
+
 /// Splitshot is a ranged carrier's ("Ranged Only"): a melee carrier splits nothing.
 #[test]
 fn a_melee_specialists_array_carrier_splits_nothing() {

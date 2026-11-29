@@ -324,6 +324,63 @@ fn natures_attendants_heals_damaged_allies_and_talents() {
 }
 
 #[test]
+fn edda_rank_five_impetus_deals_twenty_two_and_a_half_percent_of_distance() {
+    let mut f = HeroTestFixture::draft(
+        HeroId::WINTER_WYVERN,
+        [Ab::IMPETUS, Ab::SPLINTER_BLAST, Ab::COLD_EMBRACE],
+        Ab::WINTERS_CURSE,
+    );
+    f.set_level_and_skills(f.hero, 7, [4, 0, 0, 0]);
+    super::hero_harness::consume_edda(&mut f.world, f.hero, Ab::IMPETUS);
+    f.world.transform.get_mut(f.foe).unwrap().pos = f.mid + Vec2::from_ints(400, 0);
+    f.world.refresh_sight();
+    f.cast_hero_projected(Ab::IMPETUS, Target::Unit(wire_id(f.foe)));
+
+    assert_eq!(impetus_damage(&combat_events(&mut f.world, 45), f.foe), 90);
+}
+
+#[test]
+fn edda_rank_five_natures_attendants_heals_nine_hp_per_wisp_each_pulse() {
+    let mut f = HeroTestFixture::draft(
+        HeroId::WINTER_WYVERN,
+        [Ab::NATURES_ATTENDANTS, Ab::SPLINTER_BLAST, Ab::COLD_EMBRACE],
+        Ab::WINTERS_CURSE,
+    );
+    f.set_level_and_skills(f.hero, 7, [4, 0, 0, 0]);
+    super::hero_harness::consume_edda(&mut f.world, f.hero, Ab::NATURES_ATTENDANTS);
+    f.world.health.get_mut(f.hero).unwrap().hp = Fixed::from_int(200);
+    f.cast_hero_projected(Ab::NATURES_ATTENDANTS, Target::None);
+
+    assert_eq!(attendants_healing(&mut f.world, f.hero, 29), 81);
+}
+
+#[test]
+fn natures_attendants_rank_two_heals_on_all_eighteen_pulses() {
+    let mut f = HeroTestFixture::new(HeroId::ENCHANTRESS, 900);
+    set_ench_skills(&mut f, 15, 0, 0, 2, 0);
+    f.world.set_order(f.foe, UnitOrder::Stand);
+    f.world.health.get_mut(f.hero).unwrap().hp = Fixed::from_int(200);
+    f.cast_projected(f.hero, Ab::NATURES_ATTENDANTS, Target::None);
+
+    assert_eq!(attendants_healing(&mut f.world, f.hero, 310), 18 * 9 * 4);
+}
+
+fn attendants_healing(world: &mut World, recipient: Entity, ticks: u32) -> i32 {
+    combat_events(world, ticks)
+        .iter()
+        .filter_map(|event| match event {
+            EventKind::Healed {
+                target,
+                amount,
+                inflictor: Some(Inflictor::Ability(Ab::NATURES_ATTENDANTS)),
+                ..
+            } if *target == wire_id(recipient) => Some(*amount),
+            _ => None,
+        })
+        .sum()
+}
+
+#[test]
 fn sproink_moves_exactly_five_hundred_units_and_can_be_interrupted_by_banish() {
     let mut f = HeroTestFixture::new(HeroId::ENCHANTRESS, 1200);
     set_ench_skills(&mut f, 12, 4, 0, 0, 1);
