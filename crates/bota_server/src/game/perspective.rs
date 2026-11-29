@@ -5,26 +5,9 @@ use bota_proto::{EffectId, EventKind, SlotId, SlotOrder, StatusFlags, Team, Worl
 use crate::game::project::ProjectScratch;
 use crate::game::{DelayLine, Event, Handles, World};
 
-/// What one side sees of the world, in its own names, with the order delays
-/// it is told.
-pub(crate) fn side_view(
-    world: &World,
-    line: &DelayLine,
-    handles: &mut Handles,
-    team: Team,
-) -> WorldView {
-    let mut view = WorldView::default();
-    write_side_view(
-        world,
-        line,
-        handles,
-        team,
-        &mut view,
-        &mut ProjectScratch::default(),
-    );
-    view
-}
-
+/// What one side sees of the world, in its own names, with the order delays it is told,
+/// written over an earlier view's storage. `handles` must have learned the world's
+/// disguises ([`Handles::learn_disguises`]), once a tick for every side told of it.
 pub(crate) fn write_side_view(
     world: &World,
     line: &DelayLine,
@@ -45,7 +28,7 @@ pub(crate) fn write_side_view(
             unit.statuses.bits |= StatusFlags::STUNNED;
         }
     }
-    handles.tell_view(world, view);
+    handles.tell_view_as_learned(world, view);
 }
 
 /// The orders of one seat taken on a tick, in the names of the side shown

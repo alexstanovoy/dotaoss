@@ -234,9 +234,14 @@ impl World {
     pub fn tick_requiem_lines(&mut self) {
         // Safe map-wide travel ceiling (~26,000 units diagonal) so cross-map TP returns still arrive.
         const MAX_RETURN_UNITS: i64 = 26_000;
-        let entities = self.take_entity_snapshot();
-        for entity in entities.iter().copied() {
-            let Some(mut line) = self.requiem_line.get(entity).cloned() else {
+        let mut lines = self.snapshot_component(|world| &world.requiem_line);
+        if self.backwards {
+            lines.reverse();
+        }
+        for entity in lines.iter().copied() {
+            // Taken out while it flies, so that what it has struck is moved, not copied; every
+            // way on puts it back or puts it out.
+            let Some(mut line) = self.requiem_line.remove(entity) else {
                 continue;
             };
             let Some(at) = self.pos(entity) else {
@@ -269,19 +274,14 @@ impl World {
                 }
                 transform.pos = next;
             }
-            let crossed: Vec<Entity> = self
-                .entities
-                .iter()
-                .filter(|other| {
-                    *other != entity
-                        && !line.struck.contains(other)
-                        && self.burns((entity, AbilityId::REQUIEM), *other)
-                        && self.transform.get(*other).is_some_and(|t| {
-                            let hull = self.hull.get(*other).map_or(Fixed::ZERO, |h| h.bound);
-                            t.pos.within(next, width + hull)
-                        })
-                })
-                .collect();
+            // In slot order, as the blows land in it and draw what they draw in it. What a line
+            // struck already is checked last, on the few it reaches.
+            let mut crossed = self.positioned_within(next, width);
+            crossed.retain(|&other| {
+                other != entity
+                    && self.burns((entity, AbilityId::REQUIEM), other)
+                    && !line.struck.contains(&other)
+            });
             let max_ticks = (MAX_RETURN_UNITS * i64::from(rules::TICKS_PER_SECOND)
                 / i64::from(line.speed.to_int().max(1)))
             .max(1) as u32;
@@ -349,7 +349,7 @@ impl World {
                 }
             }
         }
-        self.recycle_entity_snapshot(entities);
+        self.recycle_entity_snapshot(lines);
     }
 
     /// What a line of a requiem does to one it crosses: a burn that, from a

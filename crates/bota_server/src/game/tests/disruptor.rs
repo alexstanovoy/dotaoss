@@ -695,3 +695,94 @@ fn kinetic_field_blocks_a_late_enemy_arc_across_the_entire_ring() {
         assert!(f.pos(inside).within(center, radius));
     }
 }
+
+/// A Kinetic Field formed around the foe standing at `inside`, after the foe stood at
+/// `before` for the last five seconds: the ring's centre and radius.
+fn field_around_foe_that_stood_at(
+    f: &mut HeroTestFixture,
+    before: Vec2,
+    inside: Vec2,
+) -> (Vec2, Fixed) {
+    set_disruptor_skills(f, 18, 0, 4, 4, 0);
+    disarm_both(f, 900);
+    f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
+    f.world.transform.get_mut(f.foe).unwrap().pos = before;
+    f.step(150);
+    f.world.transform.get_mut(f.foe).unwrap().pos = inside;
+    f.cast(0, 2, Target::Pos(inside));
+    f.step(35);
+    let field = &f.world.disruptor.fields[0];
+    assert_eq!(field.formation_left, 0);
+    assert!(field.trapped.contains(&f.foe));
+    (field.center, field.radius)
+}
+
+#[test]
+fn kinetic_field_lets_a_glimpse_teleport_carry_its_prisoner_out() {
+    let mut f = disruptor_arena(400);
+    let outside = f.mid + Vec2::from_ints(1400, 0);
+    let inside = f.mid + Vec2::from_ints(500, 0);
+    let (center, radius) = field_around_foe_that_stood_at(&mut f, outside, inside);
+
+    f.cast(0, 1, Target::Unit(wire_id(f.foe)));
+    f.step(5);
+    for _ in 0..60 {
+        if f.world.disruptor.glimpses.is_empty() {
+            break;
+        }
+        f.step(1);
+    }
+    assert!(f.world.disruptor.glimpses.is_empty(), "the Glimpse arrives");
+    assert!(
+        dist_int(f.pos(f.foe), outside) < 20,
+        "Glimpse returns the foe to where it stood four seconds ago"
+    );
+    f.step(30);
+    assert!(
+        !f.world.disruptor.fields.is_empty(),
+        "the field still stands"
+    );
+    assert!(
+        !f.pos(f.foe).within(center, radius),
+        "a teleport out of the ring is not pulled back by it"
+    );
+}
+
+#[test]
+fn kinetic_field_lets_a_blink_out_and_holds_a_blink_in() {
+    use bota_proto::ItemId;
+
+    let mut f = disruptor_arena(400);
+    let inside = f.mid + Vec2::from_ints(500, 0);
+    let (center, radius) = field_around_foe_that_stood_at(&mut f, inside, inside);
+    let blink = super::hero_harness::give_item_slot(&mut f.world, f.foe, ItemId::BLINK_DAGGER);
+    let out = center + Vec2::from_ints(900, 0);
+    f.use_item(1, blink as u8, Target::Pos(out));
+    f.step(3);
+    assert!(
+        dist_int(f.pos(f.foe), out) < 20,
+        "the blink lands at its aim"
+    );
+    f.step(20);
+    assert!(
+        !f.pos(f.foe).within(center, radius),
+        "a blink out of the ring is not pulled back by it"
+    );
+
+    let bag = f.world.inventory.get_mut(f.foe).unwrap();
+    bag.slots[blink].as_mut().unwrap().cooldown = 0;
+    f.use_item(1, blink as u8, Target::Pos(center));
+    f.step(3);
+    assert!(f.pos(f.foe).within(center, radius));
+    f.order(
+        1,
+        Order::Move {
+            target: Target::Pos(out),
+        },
+    );
+    f.step(30);
+    assert!(
+        f.pos(f.foe).within(center, radius),
+        "a blink into the ring is held by it like anyone standing inside"
+    );
+}

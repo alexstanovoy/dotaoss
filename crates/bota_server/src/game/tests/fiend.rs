@@ -1300,3 +1300,78 @@ fn shard_shadowraze_reduces_cooldown_per_hero_hit_and_applies_stacking_slow() {
         "status resistance must shorten Shard Shadowraze slow ({resisted} < {raw_ticks})"
     );
 }
+
+/// A Scepter requiem of twenty souls flies out and back through rings of foes and friends, a
+/// hero among them, some frightened off where they stood and some brought down. Whom each line
+/// burns, on which tick and in which order is pinned, as the order of the blows decides what
+/// the fear, the deaths and the draws after them come to.
+#[test]
+fn a_crowded_scepter_requiem_burns_the_same_units_in_the_same_order_every_tick() {
+    let (mut world, fiend, mark) = fiend_and_a_mark(400);
+    assert!(world.grant_upgrade_on(fiend, bota_core::HeroUpgrade::Scepter));
+    hand_souls(&mut world, fiend, 20);
+    world.set_order(fiend, UnitOrder::Stand);
+    let from = world.pos(fiend).expect("standing");
+    let mut crowd = vec![mark];
+    for (ring, reach) in [90, 260, 480, 730, 990, 1240].into_iter().enumerate() {
+        for nth in 0..14 {
+            let facing = bota_proto::Angle {
+                brads: (nth * 65536 / 14 + ring as u32 * 1777) as u16,
+            };
+            let at = bota_core::point_ahead(from, facing, Fixed::from_int(reach));
+            let side = if nth % 5 == 4 {
+                Team::Radiant
+            } else {
+                Team::Dire
+            };
+            crowd.push(world.spawn_unit(&MELEE_CREEP, side, at));
+        }
+    }
+    let hero_at = from + Vec2::from_ints(640, 90);
+    crowd.push(world.spawn_hero(Team::Dire, hero_at, SlotId(1), HeroId::PUDGE));
+    world.settle();
+    for (nth, &unit) in crowd.iter().enumerate() {
+        let hp = Fixed::from_int(if nth % 9 == 0 { 60 } else { 3000 });
+        world.stats.get_mut(unit).expect("stats").max_hp = hp;
+        world.health.get_mut(unit).expect("health").hp = hp;
+        world.set_order(unit, UnitOrder::Stand);
+    }
+    world.step();
+
+    let mut burns = crate::engine::Fnv::new();
+    let mut count = 0;
+    let mut events = cast(&mut world, REQUIEM_SLOT, Target::None);
+    for tick in 0..240 {
+        for event in &events {
+            if let EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(Inflictor::Ability(AbilityId::REQUIEM)),
+                ..
+            } = event.kind()
+            {
+                let who = crowd
+                    .iter()
+                    .position(|&unit| wire_id(unit) == target)
+                    .expect("only the crowd is burnt");
+                burns.u32(tick);
+                burns.u32(who as u32);
+                burns.i32(amount);
+                count += 1;
+            }
+        }
+        events = world.step();
+    }
+    assert!(
+        world
+            .entities
+            .iter()
+            .all(|e| world.requiem_line.get(e).is_none()),
+        "every line has flown out and back"
+    );
+    assert_eq!(
+        (count, burns.done()),
+        (359, 17_169_847_848_324_187_282),
+        "who burns, when, in which order"
+    );
+}

@@ -54,7 +54,13 @@ impl World {
             Call::On => self.start_draw_cooldown(orderer),
             Call::Off => true,
         };
-        for entity in self.entities.iter().collect::<Vec<_>>() {
+        // Creeps answer only within the aggro range, and so do towers called on; a tower lets go
+        // of whoever it reaches, however far it shoots.
+        let bystanders = match call {
+            Call::On => self.positioned_within(at, rules::units(rules::HERO_AGGRO_RANGE)),
+            Call::Off => self.area_targets_from(self.entities.iter()),
+        };
+        for entity in bystanders {
             if self.team.get(entity).copied() == Some(side) || !self.can_attack(entity) {
                 continue;
             }
@@ -101,7 +107,7 @@ impl World {
             return;
         };
         let reach = rules::units(rules::HERO_AGGRO_RANGE);
-        for creep in self.entities.iter() {
+        for creep in self.positioned_within(at, reach) {
             let Some(mut ai) = self.lane_ai.get(creep).copied() else {
                 continue;
             };
@@ -223,7 +229,10 @@ impl World {
         ) else {
             return false;
         };
-        let neighbours = self.entities.iter().map(|other| Neighbour {
+        // Nothing farther off than both the acquisition and the tower range counts either way.
+        let near =
+            self.positioned_within(at, reach.max(rules::units(rules::EARLY_AGGRO_TOWER_RANGE)));
+        let neighbours = near.iter().map(|&other| Neighbour {
             team: self.team.get(other).copied(),
             kind: self.kind.get(other).copied(),
             tier: self.tier.get(other).map(|tier| tier.0),

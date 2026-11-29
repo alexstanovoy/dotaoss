@@ -137,6 +137,18 @@ impl Forest {
         self.back.get(index).is_some_and(|back| *back == 0)
     }
 
+    /// Where every one of the map's trees still standing stands, in
+    /// [`tree_positions`] order.
+    ///
+    /// [`tree_positions`]: crate::game::tree_positions
+    pub fn rooted_standing(&self) -> impl Iterator<Item = Vec2> + '_ {
+        self.spots
+            .iter()
+            .zip(&self.back)
+            .filter(|(_, back)| **back == 0)
+            .map(|(at, _)| *at)
+    }
+
     /// Every one of the map's trees that is down, in order.
     pub fn felled(&self) -> impl Iterator<Item = u32> + '_ {
         self.down.iter().copied()
@@ -159,7 +171,10 @@ impl Forest {
     }
 
     /// The standing tree nearest a spot, within a reach of it. One put up is
-    /// taken before one of the map's own at the same distance.
+    /// taken before one of the map's own at the same distance, and of the
+    /// map's own the first in [`tree_positions`] order.
+    ///
+    /// [`tree_positions`]: crate::game::tree_positions
     pub fn nearest(&self, at: Vec2, reach: bota_proto::Fixed) -> Option<Tree> {
         let mut best: Option<(i64, Tree)> = None;
         for tree in &self.planted {
@@ -168,16 +183,16 @@ impl Forest {
                 best = Some((far, Tree::Planted(tree.id)));
             }
         }
-        for (index, &spot) in self.spots.iter().enumerate() {
-            if !self.rooted_stands(index) || !spot.within(at, reach) {
-                continue;
-            }
-            let far = at.distance_squared(spot);
-            if best.is_none_or(|(b, _)| far < b) {
-                best = Some((far, Tree::Rooted(index)));
-            }
+        let rooted = self
+            .rooted_near(at, i64::from(reach.raw))
+            .filter(|&index| self.spots[index].within(at, reach))
+            .map(|index| (at.distance_squared(self.spots[index]), index))
+            .min();
+        match (best, rooted) {
+            (Some((planted, _)), Some((far, index))) if far < planted => Some(Tree::Rooted(index)),
+            (None, Some((_, index))) => Some(Tree::Rooted(index)),
+            _ => best.map(|(_, tree)| tree),
         }
-        best.map(|(_, tree)| tree)
     }
 
     /// Searches the side's remembered forest. A cast should not learn
@@ -293,6 +308,91 @@ impl ForestChange {
     }
 }
 
+/// The standing forest as something was last laid from it, so that laying
+/// it again touches only the trees that came or went since.
+#[derive(Clone, Debug, Default)]
+pub struct ForestStamp {
+    /// Whether each of the map's trees stood, by index; nothing until the
+    /// stamp is first taken.
+    rooted: Option<Vec<bool>>,
+    /// Where the planted trees stood, sorted.
+    planted: Vec<Vec2>,
+    /// The map's trees that came or went at the last retake, by spot.
+    changed_rooted: Vec<Vec2>,
+    /// The planted trees that came or went at the last retake, by spot.
+    changed_planted: Vec<Vec2>,
+    /// Where the planted trees stand now, sorted: the next `planted`.
+    standing_planted: Vec<Vec2>,
+}
+
+impl ForestStamp {
+    /// Takes the forest as it stands now, answering where the map's trees
+    /// and the planted trees that came or went since the last take stand
+    /// (both empty when nothing did), or nothing when the stamp was never
+    /// taken or was taken of another map's forest.
+    pub fn retake(&mut self, forest: &Forest) -> Option<(&[Vec2], &[Vec2])> {
+        self.changed_rooted.clear();
+        self.changed_planted.clear();
+        let mut standing = std::mem::take(&mut self.standing_planted);
+        standing.clear();
+        standing.extend(forest.planted.iter().map(|tree| tree.at));
+        standing.sort_unstable();
+        let before = std::mem::replace(&mut self.planted, standing);
+        self.standing_planted = before;
+        let known = match &mut self.rooted {
+            Some(stood) if stood.len() == forest.spots.len() => {
+                for ((stood, back), at) in stood.iter_mut().zip(&forest.back).zip(&*forest.spots) {
+                    if *stood != (*back == 0) {
+                        *stood = *back == 0;
+                        self.changed_rooted.push(*at);
+                    }
+                }
+                true
+            }
+            _ => {
+                self.rooted = Some(forest.back.iter().map(|back| *back == 0).collect());
+                false
+            }
+        };
+        if !known {
+            return None;
+        }
+        symmetric_difference(
+            &self.standing_planted,
+            &self.planted,
+            &mut self.changed_planted,
+        );
+        Some((&self.changed_rooted, &self.changed_planted))
+    }
+}
+
+/// What lies in one of two sorted lists and not the other, counting
+/// repeats: a spot two trees stood on changes when one of them goes.
+fn symmetric_difference(old: &[Vec2], new: &[Vec2], out: &mut Vec<Vec2>) {
+    let (mut i, mut j) = (0, 0);
+    while i < old.len() || j < new.len() {
+        match (old.get(i), new.get(j)) {
+            (Some(a), Some(b)) if a == b => {
+                i += 1;
+                j += 1;
+            }
+            (Some(a), Some(b)) if a < b => {
+                out.push(*a);
+                i += 1;
+            }
+            (Some(_), Some(b)) | (None, Some(b)) => {
+                out.push(*b);
+                j += 1;
+            }
+            (Some(a), None) => {
+                out.push(*a);
+                i += 1;
+            }
+            (None, None) => break,
+        }
+    }
+}
+
 /// Every map tree on which what stands and what a side knows differ, with
 /// whether it is down: the indices in one of two ascending lists and not
 /// the other, ascending.
@@ -393,5 +493,119 @@ impl crate::engine::Specimen for Forest {
             next_planted_id: 3,
             known: crate::engine::Specimen::high(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bota_proto::{Fixed, MapId};
+
+    use super::*;
+
+    /// The nearest tree as a walk over every tree finds it: planted ones
+    /// first, then the map's own in index order, each taken only when nearer.
+    fn nearest_by_walking_every_tree(forest: &Forest, at: Vec2, reach: Fixed) -> Option<Tree> {
+        let mut best: Option<(i64, Tree)> = None;
+        let planted = forest
+            .planted()
+            .iter()
+            .map(|tree| (tree.at, Tree::Planted(tree.id)));
+        let rooted = (0..forest.spots().len())
+            .filter(|&index| forest.rooted_stands(index))
+            .map(|index| (forest.spots()[index], Tree::Rooted(index)));
+        for (spot, tree) in planted.chain(rooted) {
+            let far = at.distance_squared(spot);
+            if spot.within(at, reach) && best.is_none_or(|(b, _)| far < b) {
+                best = Some((far, tree));
+            }
+        }
+        best.map(|(_, tree)| tree)
+    }
+
+    fn map_forest() -> Forest {
+        let map = bota_core::map_of(MapId(0));
+        Forest::of(map, crate::game::terrain_of(map))
+    }
+
+    #[test]
+    fn nearest_matches_a_walk_over_every_tree() {
+        let mut forest = map_forest();
+        let spots = forest.spots().to_vec();
+        for index in (0..spots.len()).step_by(7) {
+            forest.fell(Tree::Rooted(index), 1);
+        }
+        for index in (0..spots.len()).step_by(11) {
+            // A planted tree on a map tree's spot ties with it, and one a
+            // unit off is nearer to some spots and farther from others.
+            forest.plant(spots[index], 100);
+            forest.plant(spots[index] + Vec2::from_ints(1, 0), 100);
+        }
+        for (step, &spot) in spots.iter().enumerate().step_by(3) {
+            for (dx, dy) in [(0, 0), (37, -12), (-150, 90), (400, 400)] {
+                let at = spot + Vec2::from_ints(dx, dy);
+                let reach = Fixed::from_int(50 + (step as i32 % 5) * 120);
+                assert_eq!(
+                    forest.nearest(at, reach),
+                    nearest_by_walking_every_tree(&forest, at, reach),
+                    "{at:?} within {reach:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn nearest_takes_the_first_map_tree_of_two_as_near() {
+        let forest = map_forest();
+        let spots = forest.spots();
+        let (first, second) = (0..spots.len())
+            .find_map(|i| {
+                let j = (i + 1..spots.len()).find(|&j| {
+                    spots[j].y == spots[i].y && (spots[j].x.raw - spots[i].x.raw).abs() <= 256 << 16
+                })?;
+                Some((i, j))
+            })
+            .expect("the map has two trees on one row");
+        let between = Vec2 {
+            x: Fixed {
+                raw: spots[first].x.raw / 2 + spots[second].x.raw / 2,
+            },
+            y: spots[first].y,
+        };
+        if at_same_distance(between, spots[first], spots[second]) {
+            assert_eq!(
+                forest.nearest(between, Fixed::from_int(400)),
+                Some(Tree::Rooted(first.min(second)))
+            );
+        }
+    }
+
+    fn at_same_distance(at: Vec2, a: Vec2, b: Vec2) -> bool {
+        at.distance_squared(a) == at.distance_squared(b)
+    }
+
+    #[test]
+    fn a_stamp_answers_only_the_trees_that_came_or_went() {
+        let mut forest = map_forest();
+        let mut stamp = ForestStamp::default();
+        assert!(
+            stamp.retake(&forest).is_none(),
+            "a stamp never taken answers nothing"
+        );
+        let at = Vec2::from_ints(5000, 5000);
+        forest.fell(Tree::Rooted(3), 1);
+        forest.plant(at, 100);
+        forest.plant(at, 100);
+        let changed = stamp.retake(&forest).map(|(r, p)| (r.to_vec(), p.to_vec()));
+        assert_eq!(changed, Some((vec![forest.spots()[3]], vec![at, at])));
+        let id = forest.planted()[0].id;
+        forest.fell(Tree::Planted(id), 2);
+        let changed = stamp.retake(&forest).map(|(r, p)| (r.to_vec(), p.to_vec()));
+        assert_eq!(
+            changed,
+            Some((vec![], vec![at])),
+            "one of two trees on a spot went"
+        );
+        let changed = stamp.retake(&forest).map(|(r, p)| (r.len(), p.len()));
+        assert_eq!(changed, Some((0, 0)));
     }
 }

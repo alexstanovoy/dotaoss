@@ -157,7 +157,7 @@ impl World {
         let eligible = match ability {
             AbilityId::BOULDER_SMASH => unit != caster || petrified,
             AbilityId::GEOMAGNETIC_GRIP => {
-                unit != caster && (allied || petrified) && !self.in_duel(unit)
+                unit != caster && (allied || petrified) && !self.locked_in_place(unit)
             }
             AbilityId::PETRIFY => self.is_hero(unit),
             _ => false,
@@ -1229,7 +1229,7 @@ impl World {
     fn tick_earth_spirit_pulls(&mut self) {
         let pulls = std::mem::take(&mut self.earth_spirit.pulls);
         for mut pull in pulls {
-            if pull.unit.is_some_and(|unit| self.in_duel(unit)) {
+            if pull.unit.is_some_and(|unit| self.locked_in_place(unit)) {
                 self.land_earth_spirit_unit(pull.unit);
                 continue;
             }

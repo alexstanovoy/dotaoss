@@ -639,3 +639,98 @@ fn spear_of_mars_pins_a_hero_short_of_the_trees_it_impales_on() {
     );
     assert!(pinned.x < tree.x, "the hero is pinned short of the trees");
 }
+
+/// An Arena of Blood formed around the foe, who stands still at its centre with Mars disarmed:
+/// the arena's centre and radius.
+fn arena_around_still_foe(f: &mut HeroTestFixture) -> (Vec2, Fixed) {
+    set_mars_skills(f, 18, 0, 0, 0, 3);
+    for unit in [f.hero, f.foe] {
+        f.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+        );
+    }
+    f.world.refresh_stats();
+    f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
+    let center = f.pos(f.foe);
+    let r_slot = slot_of(&f.world, f.hero, AbilityId::ARENA_OF_BLOOD);
+    f.cast(0, r_slot, Target::Pos(center));
+    f.step(10);
+    let arena = &f.world.mars.arenas[0];
+    assert_eq!(arena.formation_left, 0);
+    assert!(arena.trapped.contains(&f.foe));
+    (arena.center, arena.radius)
+}
+
+#[test]
+fn arena_of_blood_lets_a_glimpse_teleport_carry_its_prisoner_out() {
+    let mut f = mars_arena(200);
+    let disruptor = f.spawn_seated(2, Team::Radiant, HeroId::DISRUPTOR, (0, 300));
+    let glimpse = slot_of(&f.world, disruptor, AbilityId::GLIMPSE);
+    let skills: Vec<u8> = (0..f.world.abilities.get(disruptor).unwrap().slots.len())
+        .map(|slot| u8::from(slot == usize::from(glimpse)) * 4)
+        .collect();
+    f.set_level_and_skills(disruptor, 18, skills);
+    let outside = f.mid + Vec2::from_ints(1400, 0);
+    let inside = f.pos(f.foe);
+    f.world.transform.get_mut(f.foe).unwrap().pos = outside;
+    f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
+    f.step(150);
+    f.world.transform.get_mut(f.foe).unwrap().pos = inside;
+    let (center, radius) = arena_around_still_foe(&mut f);
+
+    f.cast(2, glimpse, Target::Unit(crate::game::wire_id(f.foe)));
+    f.step(5);
+    for _ in 0..60 {
+        if f.world.disruptor.glimpses.is_empty() {
+            break;
+        }
+        f.step(1);
+    }
+    assert!(f.world.disruptor.glimpses.is_empty(), "the Glimpse arrives");
+    assert!(
+        f.pos(f.foe).within(outside, Fixed::from_int(20)),
+        "Glimpse returns the foe to where it stood four seconds ago"
+    );
+    f.step(30);
+    assert!(!f.world.mars.arenas.is_empty(), "the arena still stands");
+    assert!(
+        !f.pos(f.foe).within(center, radius),
+        "a teleport out of the arena is not pulled back by it"
+    );
+}
+
+#[test]
+fn arena_of_blood_lets_a_blink_out_and_holds_a_blink_in() {
+    use bota_proto::ItemId;
+
+    let mut f = mars_arena(200);
+    let (center, radius) = arena_around_still_foe(&mut f);
+    let blink = super::hero_harness::give_item_slot(&mut f.world, f.foe, ItemId::BLINK_DAGGER);
+    let out = center + Vec2::from_ints(1000, 0);
+    f.use_item(1, blink as u8, Target::Pos(out));
+    f.step(3);
+    assert!(f.pos(f.foe).within(out, Fixed::from_int(20)));
+    f.step(20);
+    assert!(
+        !f.pos(f.foe).within(center, radius),
+        "a blink out of the arena is not pulled back by it"
+    );
+
+    let bag = f.world.inventory.get_mut(f.foe).unwrap();
+    bag.slots[blink].as_mut().unwrap().cooldown = 0;
+    f.use_item(1, blink as u8, Target::Pos(center));
+    f.step(3);
+    assert!(f.pos(f.foe).within(center, radius));
+    f.order(
+        1,
+        Order::Move {
+            target: Target::Pos(out),
+        },
+    );
+    f.step(30);
+    assert!(
+        f.pos(f.foe).within(center, radius),
+        "a blink into the arena is held by it like anyone standing inside"
+    );
+}

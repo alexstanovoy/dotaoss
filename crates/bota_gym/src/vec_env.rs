@@ -12,7 +12,9 @@ use crate::{Episode, GameId, GymError, MAX_SLOTS, Workers};
 /// from the episodes between steps ([`Self::episodes_mut`]); nothing is copied.
 ///
 /// One `VecEnv` belongs to one thread; several, each on its own thread, may share one
-/// `Workers`. A step allocates nothing: the episodes move to the workers and back.
+/// `Workers`. A step allocates nothing of its own: the episodes move to the workers and back.
+/// Each slot's job carries its own clone of the next plan, since any of them may start a game
+/// with it, so a plan that holds allocations should share them behind an `Arc`.
 pub struct VecEnv<'scope, E: Episode> {
     workers: Workers<'scope, E>,
     slots: Vec<usize>,

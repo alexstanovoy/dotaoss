@@ -13,7 +13,8 @@
 //!   may issue several orders per turn); [`MatchSpec`] picks the map, heroes, rules, order
 //!   delays, a scenario's setup cheats and the tick limit. The hidden state is behind [`Game::truth`], which exists only on
 //!   `Game<Privileged>`: what a policy may read and what only training signals may read are
-//!   different types.
+//!   different types. [`Game::step_shared`] tells the seats of a side one snapshot to share
+//!   instead of a copy each: the way to step in process.
 //! - [`Episode`]: the caller's code for one game of one slot (its match and whatever its seats'
 //!   clients make of their streams), run on the [`Workers`]. [`PlayerEnv`] is a ready-made one:
 //!   each seat's [`ClientSession`](bota_client_core::ClientSession) folds its stream, the policy
@@ -43,8 +44,9 @@
 //!
 //! Every collection and loop has a documented upper bound ([`MAX_SLOTS`], [`MAX_THREADS`],
 //! [`MAX_QUEUE`], [`MAX_PARALLEL`], [`MAX_PLANS`], [`MAX_ADVANCE_TICKS`], [`MAX_TICK_LIMIT`]…).
-//! Drivers allocate at start; a step only moves episodes and actions through pre-sized
-//! channels. Caller code must be bounded too: see [`workers`].
+//! Drivers allocate at start; a step only moves episodes and actions (and, in a [`VecEnv`], each
+//! slot's copy of the next plan) through pre-sized channels. Caller code must be bounded too: see
+//! [`workers`].
 //!
 //! # Example
 //!

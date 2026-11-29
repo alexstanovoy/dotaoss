@@ -1108,6 +1108,16 @@ impl World {
         );
     }
 
+    /// Lets `unit`, put down at `at` by a relocation, out of every Arena of Blood whose wall
+    /// `at` lies outside.
+    pub(crate) fn release_from_arenas(&mut self, unit: Entity, at: Vec2) {
+        for arena in &mut self.mars.arenas {
+            if !at.within(arena.center, arena.radius) {
+                arena.trapped.retain(|&held| held != unit);
+            }
+        }
+    }
+
     pub(crate) fn teardown_mars(&mut self, entity: Entity, full: bool) {
         self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
             h.kind.effect_id() == Ef::MARS_BULWARK_ACTIVE

@@ -57,6 +57,8 @@ pub struct Handles {
     /// its side, its handle, the handles of its illusions, and the tick the
     /// newest of them was made.
     disguised: Vec<Disguise>,
+    /// The tick `disguised` was learned on.
+    disguised_at: Option<u32>,
 }
 
 /// A hero with illusions of it standing or disguised by Mischief.
@@ -128,6 +130,7 @@ impl Handles {
             sides: [side(Team::Radiant), side(Team::Dire)],
             founding: founding.unwrap_or(0),
             disguised: Vec::new(),
+            disguised_at: None,
         }
     }
 
@@ -138,10 +141,30 @@ impl Handles {
     /// Puts a side's names into a view through its eyes, sorted again by
     /// them. A view of everything is left as it is.
     pub fn tell_view(&mut self, world: &World, view: &mut WorldView) {
+        if view.viewer.is_some() {
+            self.learn_disguises(world);
+        }
+        self.tell_view_as_learned(world, view);
+    }
+
+    /// Learns which heroes `world` shows disguised, for every side told of its tick:
+    /// what disguises a hero is the world's, the same whichever side is told.
+    pub(crate) fn learn_disguises(&mut self, world: &World) {
+        disguises_into(world, &mut self.disguised);
+        self.disguised_at = Some(world.tick);
+    }
+
+    /// [`Handles::tell_view`] with the disguises [`Handles::learn_disguises`] learned
+    /// of the same world, left as it was since.
+    pub(crate) fn tell_view_as_learned(&mut self, world: &World, view: &mut WorldView) {
         let Some(viewer) = view.viewer else {
             return;
         };
-        self.disguised = disguises(world);
+        assert_eq!(
+            self.disguised_at,
+            Some(world.tick),
+            "a view is told with the disguises of its own tick"
+        );
         let (founding, disguised) = (self.founding, &self.disguised);
         let Some(side) = self.sides.iter_mut().find(|side| side.team == viewer) else {
             return;
@@ -382,9 +405,9 @@ const fn name(name: u32) -> EntityId {
 }
 
 /// Every hero with illusions of it standing in `world`, or disguised by
-/// Mischief, and their illusions, in slot order.
-fn disguises(world: &World) -> Vec<Disguise> {
-    let mut disguised: Vec<Disguise> = Vec::new();
+/// Mischief, and their illusions, in slot order, into `disguised`.
+fn disguises_into(world: &World, disguised: &mut Vec<Disguise>) {
+    disguised.clear();
     for (entity, illusion) in world.illusion.iter() {
         if !world.entities.contains(entity) {
             continue;
@@ -437,5 +460,4 @@ fn disguises(world: &World) -> Vec<Disguise> {
             }),
         }
     }
-    disguised
 }

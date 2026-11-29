@@ -654,6 +654,18 @@ world_tables! {
         /// Which cells stop a sight line: high ground, trees and the map's own
         /// walls.
         pub sight_block: bota_core::SightBlock = bota_core::SightBlock::of_ground(&|at| ground.tier(at));
+        /// The ground and the map's walls alone as sight lines meet them,
+        /// laid once: what the forest of `sight_block` stands on.
+        pub(crate) sight_terrain: Option<bota_core::SightBlock> = None;
+        /// The forest as `sight_block` was last laid from it.
+        pub(crate) sight_stamp: crate::game::ForestStamp = crate::game::ForestStamp::default();
+        /// The forest as `clearance` was last laid from it.
+        pub(crate) ground_stamp: crate::game::ForestStamp = crate::game::ForestStamp::default();
+        /// The structures as `clearance` was last laid from them, centre and
+        /// collision size in entity order.
+        pub(crate) laid_structures: Vec<(Vec2, Fixed)> = Vec::new();
+        /// Reused room the structures each side still has are gathered in.
+        pub(crate) standing_structures: Vec<(Team, bota_core::StructureId)> = Vec::new();
         /// Blows felt this tick, for whatever answers to them.
         pub landed: VecDeque<Landed> = VecDeque::new();
         /// Attacks that missed this tick, for whatever answers to them.
@@ -1603,9 +1615,10 @@ impl World {
 
     /// Lays what stands on the ground afresh: every standing structure but
     /// what is walked through ([`World::walked_through`]) and every tree, at
-    /// its collision size.
+    /// its collision size. Every walk and lane route is laid again on the
+    /// new ground; on ground that did not change, nothing is.
     pub fn lay_passability(&mut self) {
-        let mut circles = Vec::new();
+        let mut structures = Vec::new();
         for entity in self.entities.iter() {
             let Some(kind) = self.kind.get(entity).copied() else {
                 continue;
@@ -1619,9 +1632,18 @@ impl World {
             let (Some(at), Some(hull)) = (self.transform.get(entity), self.hull.get(entity)) else {
                 continue;
             };
-            circles.push((at.pos, hull.collision));
+            structures.push((at.pos, hull.collision));
         }
-        self.tree_clearance.set_circles(circles.clone());
+        let forest_unchanged = self
+            .ground_stamp
+            .retake(&self.trees)
+            .is_some_and(|(rooted, planted)| rooted.is_empty() && planted.is_empty());
+        if forest_unchanged && structures == self.laid_structures {
+            return;
+        }
+        self.laid_structures.clone_from(&structures);
+        let mut circles = structures.clone();
+        self.tree_clearance.set_circles(structures);
         let tree_radius = bota_core::rules::units(bota_core::rules::TREE_RADIUS);
         circles.extend(self.standing_trees().map(|at| (at, tree_radius)));
         self.clearance.set_circles(circles);
@@ -1672,34 +1694,48 @@ impl World {
         self.lane_routes = Some(routes);
     }
 
-    /// Lays out afresh which cells stop a sight line, from the forest as it
-    /// now stands.
+    /// Brings which cells stop a sight line in line with the forest as it
+    /// now stands: the first time from the terrain up, then only about the
+    /// trees that came or went since.
     pub fn lay_sight_block(&mut self) {
-        self.sight_block = bota_core::SightBlock::lay(
-            &|at| self.ground.tier(at),
-            &crate::game::build_fow_walls(self.terrain),
-            self.rooted_trees(),
-            self.trees.planted().iter().map(|tree| tree.at),
+        let (ground, walls_of) = (&self.ground, self.terrain);
+        let tier_at = |at| ground.tier(at);
+        let terrain = self.sight_terrain.get_or_insert_with(|| {
+            bota_core::SightBlock::of_terrain(&tier_at, &crate::game::build_fow_walls(walls_of))
+        });
+        let trees = &self.trees;
+        let planted = || trees.planted().iter().map(|tree| tree.at);
+        let Some((changed_rooted, changed_planted)) = self.sight_stamp.retake(trees) else {
+            self.sight_block = terrain.with_trees(&tier_at, trees.rooted_standing(), planted());
+            return;
+        };
+        if changed_rooted.is_empty() && changed_planted.is_empty() {
+            return;
+        }
+        let reach = i64::from(bota_core::rules::units(bota_core::TREE_SIGHT_SHARE_REACH).raw);
+        let changed = || changed_rooted.iter().chain(changed_planted);
+        let near_change = |at: Vec2| {
+            changed().any(|changed| {
+                (i64::from(changed.x.raw) - i64::from(at.x.raw)).abs() <= reach
+                    && (i64::from(changed.y.raw) - i64::from(at.y.raw)).abs() <= reach
+            })
+        };
+        self.sight_block.relay_trees(
+            terrain,
+            &tier_at,
+            (changed_rooted, changed_planted),
+            changed()
+                .flat_map(|&at| trees.rooted_near(at, reach))
+                .map(|index| trees.spots()[index]),
+            planted().filter(|&at| near_change(at)),
         );
     }
 
     /// Every standing tree: the map's own, then the planted ones.
     fn standing_trees(&self) -> impl Iterator<Item = bota_proto::Vec2> + '_ {
-        self.rooted_trees()
-            .chain(self.trees.planted().iter().map(|tree| tree.at))
-    }
-
-    /// Every one of the map's own trees still standing, in
-    /// [`tree_positions`] order.
-    ///
-    /// [`tree_positions`]: crate::game::tree_positions
-    fn rooted_trees(&self) -> impl Iterator<Item = bota_proto::Vec2> + '_ {
         self.trees
-            .spots()
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| self.trees.rooted_stands(*index))
-            .map(|(_, at)| *at)
+            .rooted_standing()
+            .chain(self.trees.planted().iter().map(|tree| tree.at))
     }
 
     /// Brings stats, pools and who sees what into line with what stands.

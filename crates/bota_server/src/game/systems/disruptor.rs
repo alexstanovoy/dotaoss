@@ -571,10 +571,15 @@ impl World {
             let cur_pos = self.pos(g.target).unwrap_or(landing.at);
             let dist = (isqrt64(cur_pos.distance_squared(landing.at)) >> Fixed::FRAC_BITS) as i32;
             let dmg = (dist * g.dmg_pct / 100).clamp(g.min_damage, g.max_damage);
-            if let Some(t) = self.transform.get_mut(g.target) {
-                t.pos = landing.at;
+            // A teleport: unhindered by roots and barriers, and no disjoint.
+            let spec = crate::game::RelocateSpec::default();
+            if self
+                .relocate_unit(g.target, landing.at, spec)
+                .landing()
+                .is_none()
+            {
+                continue;
             }
-            self.forget_walk(g.target);
             if self.is_channelling(g.target) {
                 self.cancel_action(g.target);
             }
@@ -1089,6 +1094,16 @@ impl World {
         slot.cooldown = cooldown;
         self.disruptor.repulsion[index].damage = 0;
         true
+    }
+
+    /// Lets `unit`, put down at `at` by a relocation, out of every Kinetic Field whose ring
+    /// `at` lies outside.
+    pub(crate) fn release_from_kinetic_fields(&mut self, unit: Entity, at: Vec2) {
+        for field in &mut self.disruptor.fields {
+            if !at.within(field.center, field.radius) {
+                field.trapped.retain(|&held| held != unit);
+            }
+        }
     }
 
     /// Cleans up Disruptor runtime state on death, reincarnation, reset, or despawn.

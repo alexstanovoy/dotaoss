@@ -157,8 +157,7 @@ impl World {
             planted_any = true;
         }
         if planted_any {
-            self.lay_sight_block();
-            self.lay_passability();
+            self.lay_forest();
         }
         self.spawn_ground_zone(GroundZone {
             owner: np,
@@ -322,8 +321,7 @@ impl World {
                 source_told_to: self.who_may_name(Some(np)),
             });
         }
-        self.lay_sight_block();
-        self.lay_passability();
+        self.lay_forest();
     }
 
     fn spawn_treant_at(&mut self, np: Entity, spot: Vec2, spec: &TreantSpawnSpec) {
@@ -674,8 +672,7 @@ impl World {
         if full {
             self.furion.wrath_chains.retain(|c| c.caster != entity);
             if self.trees.remove_plantings_of(entity) {
-                self.lay_sight_block();
-                self.lay_passability();
+                self.lay_forest();
             }
         }
     }

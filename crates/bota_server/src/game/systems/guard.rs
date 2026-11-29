@@ -7,32 +7,15 @@ use crate::game::{Modifier, World};
 
 use crate::engine::Entity;
 
-impl World {
-    /// Whether an entity is one a structure id names.
-    fn names_structure(&self, id: StructureId, entity: Entity) -> bool {
-        match id {
-            StructureId::Tower { lane, tier } => {
-                self.kind.get(entity) == Some(&UnitKind::Tower)
-                    && self.lane.get(entity).map(|l| l.0) == Some(lane)
-                    && self.tier.get(entity).map(|t| t.0) == Some(tier)
-            }
-            StructureId::Barracks { lane, ranged } => {
-                self.kind.get(entity) == Some(&UnitKind::Barracks)
-                    && self.lane.get(entity).map(|l| l.0) == Some(lane)
-                    && self.rax.get(entity).map(|r| r.ranged) == Some(ranged)
-            }
-            StructureId::Filler => self.kind.get(entity) == Some(&UnitKind::Filler),
-            StructureId::Ancient => self.kind.get(entity) == Some(&UnitKind::Ancient),
-        }
-    }
+/// The structures each side has standing, by the id naming each: what the
+/// map's protection rules are judged against, gathered in one walk.
+#[derive(Clone, Debug, Default)]
+struct StandingStructures(Vec<(Team, StructureId)>);
 
+impl StandingStructures {
     /// Whether nothing a side has left standing answers to an id.
-    pub fn all_down(&self, side: Team, id: StructureId) -> bool {
-        !self.entities.iter().any(|entity| {
-            self.team.get(entity).copied() == Some(side)
-                && self.alive(entity)
-                && self.names_structure(id, entity)
-        })
+    fn all_down(&self, side: Team, id: StructureId) -> bool {
+        !self.0.contains(&(side, id))
     }
 
     /// Whether a side has lost enough for a condition to hold.
@@ -44,20 +27,66 @@ impl World {
             Until::Never => false,
         }
     }
+}
+
+impl World {
+    /// The id that names a structure: a tower by its lane and tier, a
+    /// barracks by its lane and creeps, any filler, any Ancient.
+    fn structure_id(&self, entity: Entity) -> Option<StructureId> {
+        match self.kind.get(entity)? {
+            UnitKind::Tower => Some(StructureId::Tower {
+                lane: self.lane.get(entity)?.0,
+                tier: self.tier.get(entity)?.0,
+            }),
+            UnitKind::Barracks => Some(StructureId::Barracks {
+                lane: self.lane.get(entity)?.0,
+                ranged: self.rax.get(entity)?.ranged,
+            }),
+            UnitKind::Filler => Some(StructureId::Filler),
+            UnitKind::Ancient => Some(StructureId::Ancient),
+            _ => None,
+        }
+    }
+
+    /// Lays out afresh, in `standing`, every structure each side still has.
+    fn gather_standing(&self, standing: &mut StandingStructures) {
+        standing.0.clear();
+        for entity in self.entities.iter() {
+            if let (Some(team), Some(id)) = (self.team.get(entity), self.structure_id(entity))
+                && self.alive(entity)
+            {
+                standing.0.push((*team, id));
+            }
+        }
+    }
+
+    /// Whether nothing a side has left standing answers to an id.
+    pub fn all_down(&self, side: Team, id: StructureId) -> bool {
+        let mut standing = StandingStructures::default();
+        self.gather_standing(&mut standing);
+        standing.all_down(side, id)
+    }
 
     /// Whether a structure may be struck yet.
     ///
     /// Every rule naming it must be satisfied; one no rule names is open
     /// from the first tick.
     pub fn structure_open(&self, entity: Entity) -> bool {
-        let Some(side) = self.team.get(entity).copied() else {
+        let mut standing = StandingStructures::default();
+        self.gather_standing(&mut standing);
+        self.structure_open_among(&standing, entity)
+    }
+
+    fn structure_open_among(&self, standing: &StandingStructures, entity: Entity) -> bool {
+        let (Some(side), Some(id)) = (self.team.get(entity).copied(), self.structure_id(entity))
+        else {
             return true;
         };
         self.map
             .protection
             .iter()
-            .filter(|rule| self.names_structure(rule.guarded, entity))
-            .all(|rule| self.condition_met(side, &rule.until))
+            .filter(|rule| rule.guarded == id)
+            .all(|rule| standing.condition_met(side, &rule.until))
     }
 
     /// Puts on each Outpost its capture guard while it holds, and takes it
@@ -68,10 +97,12 @@ impl World {
             return;
         }
         let outposts = self.snapshot_component(|world| &world.outpost);
+        let mut standing = StandingStructures(std::mem::take(&mut self.standing_structures));
+        self.gather_standing(&mut standing);
         for &outpost in &outposts {
             let home = self.outpost.get(outpost).expect("snapshotted outpost").home;
             let holds = self.team.get(outpost) == Some(&home)
-                && !self.condition_met(home, &bota_core::OUTPOST_OPENS);
+                && !standing.condition_met(home, &bota_core::OUTPOST_OPENS);
             let worn = self.modifiers.get(outpost).is_some_and(|on_it| {
                 on_it
                     .active()
@@ -86,6 +117,7 @@ impl World {
                 self.take_modifier(outpost, ModifierKind::CaptureGuard, None);
             }
         }
+        self.standing_structures = standing.0;
         self.recycle_entity_snapshot(outposts);
     }
 
@@ -94,11 +126,13 @@ impl World {
     /// Runs right after stats are derived; the guard is worn as
     /// [`Stats::invulnerable`](crate::game::Stats::invulnerable).
     pub fn guard_structures(&mut self) {
+        let mut standing = StandingStructures(std::mem::take(&mut self.standing_structures));
+        self.gather_standing(&mut standing);
         for entity in self.entities.iter() {
             let Some(kind) = self.kind.get(entity).copied() else {
                 continue;
             };
-            if !kind_def(kind).structure || self.structure_open(entity) {
+            if !kind_def(kind).structure || self.structure_open_among(&standing, entity) {
                 continue;
             }
             if let Some(stats) = self.stats.get_mut_untracked(entity)
@@ -108,6 +142,7 @@ impl World {
                 self.dirty_stats.note_invulnerability_overlay(entity);
             }
         }
+        self.standing_structures = standing.0;
     }
 
     /// Makes untouchable every hero whose seat a cheat made invulnerable.

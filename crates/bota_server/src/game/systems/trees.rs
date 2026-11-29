@@ -16,11 +16,7 @@ impl World {
             return;
         };
         self.trees.fell(tree, self.tick);
-        self.lay_sight_block();
-        self.lay_passability();
-        if self.remove_eye_hosts() {
-            self.refresh_sight();
-        }
+        self.lay_forest();
         let side = self.team.get(by).copied().unwrap_or(Team::Neutral);
         self.events.push(Event::Fact {
             kind: EventKind::TreeFelled {
@@ -91,13 +87,19 @@ impl World {
                 source_told_to: self.who_may_name(Some(by)),
             });
         }
+        self.lay_forest();
+        self.on_trees_felled_shredder(by, count);
+        count
+    }
+
+    /// Brings sight, the ground and every Eyes in the Forest in line with
+    /// the forest after trees came or went: only about the trees that did.
+    pub(crate) fn lay_forest(&mut self) {
         self.lay_sight_block();
         self.lay_passability();
         if self.remove_eye_hosts() {
             self.refresh_sight();
         }
-        self.on_trees_felled_shredder(by, count);
-        count
     }
 
     /// The forest's tick: the map's trees whose time is up grow back where
@@ -111,11 +113,7 @@ impl World {
         if !change.any() {
             return;
         }
-        self.lay_sight_block();
-        self.lay_passability();
-        if self.remove_eye_hosts() {
-            self.refresh_sight();
-        }
+        self.lay_forest();
         let spots = self.trees.spots();
         let told = change
             .grown
