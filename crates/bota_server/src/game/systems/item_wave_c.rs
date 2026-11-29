@@ -44,8 +44,8 @@ pub struct DustZone {
     pub ticks_left: u32,
 }
 
-/// An active Smoke of Deceit secondary-application window (2.0s after cast).
-/// Smoked allies spread Smoke within `radius` (300u) to unsmoked allies once per cast.
+/// A Smoke of Deceit cast that still spreads: while its caster is disguised, an ally coming
+/// within `radius` (300u) of the caster is smoked too, once per cast.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SmokeSpread {
     pub team: Team,
@@ -54,8 +54,6 @@ pub struct SmokeSpread {
     pub radius: i32,
     pub break_radius: i32,
     pub move_pct: i32,
-    pub smoke_ticks_left: u32,
-    pub spread_ticks_left: u32,
     pub affected: Vec<Entity>,
 }
 
@@ -64,7 +62,6 @@ pub(crate) struct SmokeScratch {
     disguised: Vec<(Entity, i32)>,
     breakers: Vec<Entity>,
     recipients: Vec<Entity>,
-    carriers: Vec<Vec2>,
     newcomers: Vec<Entity>,
 }
 
@@ -195,8 +192,6 @@ impl StateHash for ItemWaveCState {
             fnv.i32(s.radius);
             fnv.i32(s.break_radius);
             fnv.i32(s.move_pct);
-            fnv.u32(s.smoke_ticks_left);
-            fnv.u32(s.spread_ticks_left);
             fnv.u32(s.affected.len() as u32);
             for entity in &s.affected {
                 entity.state_hash(fnv);
@@ -311,8 +306,6 @@ impl crate::engine::Specimen for ItemWaveCState {
                 radius: 300,
                 break_radius: 1025,
                 move_pct: 25,
-                smoke_ticks_left: 1500,
-                spread_ticks_left: 60,
                 affected: vec![crate::engine::Specimen::high()],
             }],
             attack_proc_waits: vec![(crate::engine::Specimen::high(), ItemId::MAELSTROM, 6)],
@@ -1641,11 +1634,6 @@ impl World {
                 .map(|d| d.value_int("secondary_application_radius"))
                 .filter(|&r| r > 0)
                 .unwrap_or(300);
-            let spread_secs = item_def(item)
-                .map(|d| d.value_int("second_cast_cooldown"))
-                .filter(|&s| s > 0)
-                .unwrap_or(2) as u32;
-            let spread_ticks = spread_secs * rules::TICKS_PER_SECOND;
             push_bounded(
                 &mut self.item_wave_c.smoke_spreads,
                 MAX_SMOKE_SPREADS,
@@ -1656,8 +1644,6 @@ impl World {
                     radius: spread_radius,
                     break_radius,
                     move_pct,
-                    smoke_ticks_left: ticks,
-                    spread_ticks_left: spread_ticks,
                     affected,
                 },
             );
@@ -1939,27 +1925,35 @@ impl World {
         spread: &mut SmokeSpread,
         scratch: &mut SmokeScratch,
     ) -> bool {
-        spread.spread_ticks_left = spread.spread_ticks_left.saturating_sub(1);
-        spread.smoke_ticks_left = spread.smoke_ticks_left.saturating_sub(1);
-        if spread.smoke_ticks_left == 0 {
+        // A smoke spreads from its caster alone, for as long as the caster is still disguised.
+        let caster = spread.source;
+        let (Some(at), Some(ticks)) = (
+            self.pos(caster).filter(|_| self.alive(caster)),
+            self.smoke_ticks_left(caster),
+        ) else {
             return false;
-        }
-        scratch.carriers.clear();
-        scratch.carriers.extend(
-            spread
-                .affected
-                .iter()
-                .copied()
-                .filter(|&unit| self.alive(unit) && self.is_smoked(unit))
-                .filter_map(|unit| self.pos(unit)),
-        );
-        if !scratch.carriers.is_empty() {
-            self.spread_smoke(spread, scratch);
-        }
-        spread.spread_ticks_left > 0
+        };
+        self.spread_smoke(spread, scratch, at, ticks);
+        true
     }
 
-    fn spread_smoke(&mut self, spread: &mut SmokeSpread, scratch: &mut SmokeScratch) {
+    /// Ticks left of the Smoke of Deceit a unit wears, if it wears one.
+    fn smoke_ticks_left(&self, unit: Entity) -> Option<u32> {
+        self.modifiers
+            .get(unit)?
+            .active()
+            .find(|held| is_smoke(held))?
+            .ticks_left
+            .filter(|&left| left > 0)
+    }
+
+    fn spread_smoke(
+        &mut self,
+        spread: &mut SmokeSpread,
+        scratch: &mut SmokeScratch,
+        caster_at: Vec2,
+        ticks: u32,
+    ) {
         let reach = rules::units(spread.radius);
         let break_range = rules::units(spread.break_radius);
         scratch.newcomers.clear();
@@ -1970,10 +1964,7 @@ impl World {
                     && !spread.affected.contains(&unit)
                     && !self.is_smoked(unit)
                     && self.pos(unit).is_some_and(|pos| {
-                        scratch
-                            .carriers
-                            .iter()
-                            .any(|&carrier| pos.within(carrier, reach))
+                        pos.within(caster_at, reach)
                             && !scratch.breakers.iter().any(|&enemy| {
                                 self.breaks_disguise(enemy, spread.team, pos, break_range)
                             })
@@ -1985,7 +1976,7 @@ impl World {
                 spread.item,
                 ally,
                 (spread.move_pct, spread.break_radius),
-                spread.smoke_ticks_left,
+                ticks,
             );
             spread.affected.push(ally);
         }

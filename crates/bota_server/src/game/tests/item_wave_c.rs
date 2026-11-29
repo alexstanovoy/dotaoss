@@ -1850,7 +1850,7 @@ fn m1_m3_ward_placement_cooldowns_and_dispenser_metadata_are_742() {
 }
 
 #[test]
-fn m2_smoke_of_deceit_cooldown_is_2s_and_spreads_within_300u_for_2s_once_per_cast() {
+fn m2_smoke_of_deceit_cooldown_is_2s_and_spreads_near_its_disguised_caster_once_per_cast() {
     let smoke_def = bota_core::item_def(ItemId::SMOKE_OF_DECEIT).expect("smoke def");
     assert_eq!(
         smoke_def.cooldown,
@@ -1860,75 +1860,73 @@ fn m2_smoke_of_deceit_cooldown_is_2s_and_spreads_within_300u_for_2s_once_per_cas
 
     let (mut world, user, ally_initial) =
         two_heroes(HeroId::LION, Team::Radiant, HeroId::SVEN, 200);
-    // Outside 1200u initial radius; will walk within 300u of ally_initial during the 2.0s spread.
-    let ally_late = spawn_hero(
+    // Outside 1200u initial radius; walks within 300u of a smoked ally but not of the caster.
+    let ally_beside_ally = spawn_hero(
         &mut world,
         Team::Radiant,
         HeroId::PUDGE,
         Vec2::from_ints(7000, 5000),
     );
-    // Outside 1200u; will walk within 300u only AFTER the 2.0s window expires.
-    let ally_too_late = spawn_hero(
+    // Outside 1200u; walks within 300u of the caster well after two seconds.
+    let ally_late = spawn_hero(
         &mut world,
         Team::Radiant,
         HeroId::AXE,
         Vec2::from_ints(7500, 5000),
     );
+    // Outside 1200u; walks within 300u of the caster once its disguise is broken.
+    let ally_after_break = spawn_hero(
+        &mut world,
+        Team::Radiant,
+        HeroId::TINY,
+        Vec2::from_ints(8000, 5000),
+    );
     hand_item(&mut world, user, ItemId::SMOKE_OF_DECEIT, 2);
     world.settle();
+    let smoked = |world: &World, unit| world.stats.get(unit).expect("stats").true_sight_immune;
 
     let mut events = Vec::new();
     assert!(world.use_item(user, 0, Target::None, &mut events));
-    assert!(world.stats.get(user).expect("stats").true_sight_immune);
-    assert!(
-        world
-            .stats
-            .get(ally_initial)
-            .expect("stats")
-            .true_sight_immune
-    );
-    assert!(!world.stats.get(ally_late).expect("stats").true_sight_immune);
+    assert!(smoked(&world, user));
+    assert!(smoked(&world, ally_initial));
+    assert!(!smoked(&world, ally_beside_ally));
 
-    // Move ally_late within 300u of ally_initial after 10 ticks (inside 2.0s window).
+    // A smoked ally passes nothing on: only the caster spreads its smoke.
     step_ticks(&mut world, 10);
-    world.transform.get_mut(ally_late).expect("tf").pos = Vec2::from_ints(5400, 5000);
+    world.transform.get_mut(ally_beside_ally).expect("tf").pos = Vec2::from_ints(5400, 5000);
     world.step();
     assert!(
-        world.stats.get(ally_late).expect("stats").true_sight_immune,
-        "Ally entering 300u of a smoked teammate within 2.0s must receive Smoke"
+        !smoked(&world, ally_beside_ally),
+        "an ally 200u from a smoked ally but 400u from the caster gets no smoke"
     );
 
-    // Break ally_initial's Smoke via attack; even though it stands 200u from user inside the 2.0s
-    // window, it must NOT be re-smoked by the same cast.
+    // Break ally_initial's Smoke via attack; standing 200u from the disguised caster it must
+    // NOT be re-smoked by the same cast.
     let _ = world.consume_invis_on_attack(ally_initial);
-    assert!(
-        !world
-            .stats
-            .get(ally_initial)
-            .expect("stats")
-            .true_sight_immune
-    );
+    assert!(!smoked(&world, ally_initial));
     step_ticks(&mut world, 5);
     assert!(
-        !world
-            .stats
-            .get(ally_initial)
-            .expect("stats")
-            .true_sight_immune,
+        !smoked(&world, ally_initial),
         "Already-smoked ally that broke Smoke must not be re-smoked by the same cast"
     );
 
-    // Advance past the 2.0s (60 tick) spread window, then bring ally_too_late within 300u.
-    step_ticks(&mut world, 50);
-    world.transform.get_mut(ally_too_late).expect("tf").pos = Vec2::from_ints(5100, 5000);
+    // Long after the two-second recast lock, the still disguised caster smokes a newcomer.
+    step_ticks(&mut world, 5 * rules::TICKS_PER_SECOND);
+    world.transform.get_mut(ally_late).expect("tf").pos = Vec2::from_ints(5100, 5000);
     world.step();
     assert!(
-        !world
-            .stats
-            .get(ally_too_late)
-            .expect("stats")
-            .true_sight_immune,
-        "Smoke must not spread after the 2.0s secondary window expires"
+        smoked(&world, ally_late),
+        "an ally reaching the disguised caster after two seconds is smoked"
+    );
+
+    // Once the caster's own disguise breaks, its smoke spreads no more.
+    let _ = world.consume_invis_on_attack(user);
+    assert!(!smoked(&world, user));
+    world.transform.get_mut(ally_after_break).expect("tf").pos = Vec2::from_ints(4900, 5000);
+    step_ticks(&mut world, 2);
+    assert!(
+        !smoked(&world, ally_after_break),
+        "a caster no longer disguised spreads no smoke"
     );
 }
 
@@ -2004,8 +2002,8 @@ fn smoke_spread_takes_newcomers_in_tick_order() {
     world.settle();
     assert!(world.use_item(user, 0, Target::None, &mut Vec::new()));
     assert_eq!(world.item_wave_c.smoke_spreads[0].affected, [user, ally]);
-    world.transform.get_mut(first).unwrap().pos = Vec2::from_ints(5300, 5000);
-    world.transform.get_mut(second).unwrap().pos = Vec2::from_ints(5400, 5000);
+    world.transform.get_mut(first).unwrap().pos = Vec2::from_ints(5250, 5000);
+    world.transform.get_mut(second).unwrap().pos = Vec2::from_ints(5000, 5250);
 
     for (backwards, newcomers) in [(true, [second, first]), (false, [first, second])] {
         let mut spread = world.clone();
@@ -2055,8 +2053,8 @@ fn smoke_reaches_player_controlled_creeps_and_hero_illusions_in_the_initial_cast
     assert!(!world.has_effect(far, EffectId::RUNE_DISGUISE));
     assert!(!world.has_effect(far_ill, EffectId::RUNE_DISGUISE));
     assert!(!world.has_effect(lane, EffectId::RUNE_DISGUISE));
-    world.transform.get_mut(far).expect("creep").pos = Vec2::from_ints(5490, 5000);
-    world.transform.get_mut(far_ill).expect("ill").pos = Vec2::from_ints(5500, 5000);
+    world.transform.get_mut(far).expect("creep").pos = Vec2::from_ints(5250, 5000);
+    world.transform.get_mut(far_ill).expect("ill").pos = Vec2::from_ints(5000, 5250);
     world.step();
     assert!(world.has_effect(far, EffectId::RUNE_DISGUISE));
     assert!(world.has_effect(far_ill, EffectId::RUNE_DISGUISE));
