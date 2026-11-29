@@ -630,6 +630,27 @@ fn drivers_and_matches_refuse_what_is_out_of_bounds() {
             "fixed_respawn_override must be 1..=MAX_TICK_LIMIT"
         ))
     );
+    assert!(
+        refused(&|spec| spec.rules.death_limit = bota_gym::MAX_DEATH_LIMIT_OVERRIDE + 1).is_some(),
+        "out-of-range rules.death_limit must be refused"
+    );
+    assert!(
+        refused(&|spec| spec.rules.fixed_respawn_ticks = Some(0)).is_some(),
+        "zero rules.fixed_respawn_ticks must be refused"
+    );
+    assert!(
+        refused(&|spec| spec.rules.fixed_respawn_ticks = Some(bota_gym::MAX_TICK_LIMIT + 1))
+            .is_some(),
+        "out-of-range rules.fixed_respawn_ticks must be refused"
+    );
+    assert!(
+        refused(&|spec| spec.rules.pregame_ticks = 0).is_some(),
+        "zero rules.pregame_ticks must be refused"
+    );
+    assert!(
+        refused(&|spec| spec.rules.pregame_ticks = u32::MAX).is_some(),
+        "huge rules.pregame_ticks must be refused"
+    );
     let (mut game, _) = Game::<bota_gym::Player>::new(&duel(1, 10)).expect("a game");
     assert_eq!(
         game.step(&[None]),

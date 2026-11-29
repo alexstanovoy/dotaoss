@@ -405,6 +405,23 @@ fn validate_static_inputs(info: &MatchInfo) -> Result<Catalogue, SessionError> {
             "match rules shop range does not fit nonnegative fixed-point coordinates",
         ));
     }
+    if info.rules.death_limit > rules::MAX_DEATH_LIMIT {
+        return Err(SessionError::Stream(
+            "match rules death_limit exceeds maximum",
+        ));
+    }
+    if let Some(ticks) = info.rules.fixed_respawn_ticks
+        && !(1..=rules::MAX_FIXED_RESPAWN_TICKS).contains(&ticks)
+    {
+        return Err(SessionError::Stream(
+            "match rules fixed_respawn_ticks is out of range",
+        ));
+    }
+    if info.rules.pregame_ticks > rules::MAX_PREGAME_TICKS {
+        return Err(SessionError::Stream(
+            "match rules pregame_ticks exceeds maximum",
+        ));
+    }
     if info.rules.pregame_ticks != info.pregame_ticks
         || info.rules.shop_range != info.shop_range
         || info.rules.objectives != info.objectives

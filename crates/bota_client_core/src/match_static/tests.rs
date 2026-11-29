@@ -55,6 +55,33 @@ fn retired_map_ids_are_rejected_with_clear_messages() {
 }
 
 #[test]
+fn match_static_rejects_out_of_range_rule_bounds() {
+    let mut over_death = info(Vec::new());
+    over_death.rules.death_limit = bota_core::rules::MAX_DEATH_LIMIT + 1;
+    assert!(matches!(
+        MatchStatic::new(&over_death),
+        Err(SessionError::Stream(_))
+    ));
+
+    for bad_respawn in [Some(0), Some(bota_core::rules::MAX_FIXED_RESPAWN_TICKS + 1)] {
+        let mut frame = info(Vec::new());
+        frame.rules.fixed_respawn_ticks = bad_respawn;
+        assert!(matches!(
+            MatchStatic::new(&frame),
+            Err(SessionError::Stream(_))
+        ));
+    }
+
+    let mut over_pregame = info(Vec::new());
+    over_pregame.pregame_ticks = bota_core::rules::MAX_PREGAME_TICKS + 1;
+    over_pregame.rules.pregame_ticks = bota_core::rules::MAX_PREGAME_TICKS + 1;
+    assert!(matches!(
+        MatchStatic::new(&over_pregame),
+        Err(SessionError::Stream(_))
+    ));
+}
+
+#[test]
 fn shop_context_rejects_home_ranges_that_cannot_be_predicted_without_overflow() {
     for range in [i32::MIN, -1, 32768, i32::MAX] {
         let mut frame = info(Vec::new());

@@ -10,10 +10,12 @@ use crate::game::{
     SpawnModifier, SpawnModifierError, check_economy_event, check_spawn_modifier,
 };
 
-/// Upper bound on [`MatchConfig::death_limit_override`].
-pub const MAX_DEATH_LIMIT_OVERRIDE: u16 = 1_000;
-/// Upper bound on [`MatchConfig::fixed_respawn_override`].
-pub const MAX_FIXED_RESPAWN_OVERRIDE: u32 = 1 << 22;
+/// Upper bound on [`MatchConfig::death_limit_override`] and [`MatchRules::death_limit`].
+pub const MAX_DEATH_LIMIT_OVERRIDE: u16 = bota_core::rules::MAX_DEATH_LIMIT;
+/// Upper bound on [`MatchConfig::fixed_respawn_override`] and [`MatchRules::fixed_respawn_ticks`].
+pub const MAX_FIXED_RESPAWN_OVERRIDE: u32 = bota_core::rules::MAX_FIXED_RESPAWN_TICKS;
+/// Upper bound on [`MatchRules::pregame_ticks`].
+pub const MAX_PREGAME_TICKS: u32 = bota_core::rules::MAX_PREGAME_TICKS;
 
 /// Why a match description was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,6 +290,23 @@ pub fn check_match_rules(
     if !(0..=Fixed::MAX.to_int()).contains(&rules.shop_range) {
         return Err(MatchConfigError::InvalidRules {
             message: "shop range must fit nonnegative fixed-point coordinates",
+        });
+    }
+    if rules.death_limit > MAX_DEATH_LIMIT_OVERRIDE {
+        return Err(MatchConfigError::InvalidRules {
+            message: "death_limit must be in 0..=MAX_DEATH_LIMIT_OVERRIDE",
+        });
+    }
+    if let Some(ticks) = rules.fixed_respawn_ticks
+        && !(1..=MAX_FIXED_RESPAWN_OVERRIDE).contains(&ticks)
+    {
+        return Err(MatchConfigError::InvalidRules {
+            message: "fixed_respawn_ticks must be in 1..=MAX_FIXED_RESPAWN_OVERRIDE",
+        });
+    }
+    if !(1..=MAX_PREGAME_TICKS).contains(&rules.pregame_ticks) {
+        return Err(MatchConfigError::InvalidRules {
+            message: "pregame_ticks must be in 1..=MAX_PREGAME_TICKS",
         });
     }
     let refused = rules.wave_lanes.without(def.playable_lanes());

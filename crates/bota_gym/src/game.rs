@@ -690,8 +690,32 @@ fn validate(spec: &MatchSpec) -> Result<(), GymError> {
             ));
         }
     }
-    if bota_core::validate_map_id(spec.map).is_err() {
-        return Err(GymError::Config("the map is not one bota plays"));
+    if let Err(error) = bota_server::game::check_match_rules(
+        spec.map,
+        spec.rules,
+        spec.cheats || !spec.setup.is_empty(),
+    ) {
+        return Err(match error {
+            bota_server::game::MatchConfigError::UnsupportedMap { .. } => {
+                GymError::Config("the map is not one bota plays")
+            }
+            bota_server::game::MatchConfigError::InvalidRules { message } => {
+                GymError::Config(message)
+            }
+            bota_server::game::MatchConfigError::NeedsCheats { .. } => {
+                GymError::Config("rules require cheats on")
+            }
+            bota_server::game::MatchConfigError::WaveLanes { .. } => {
+                GymError::Config("match rules name wave lanes absent from the map")
+            }
+            bota_server::game::MatchConfigError::Objectives { .. } => {
+                GymError::Config("match rules name objectives absent from the map")
+            }
+            bota_server::game::MatchConfigError::Runes { .. } => {
+                GymError::Config("match rules name runes absent from the map")
+            }
+            _ => GymError::Config("invalid match rules"),
+        });
     }
     if let Some(limit) = spec.death_limit_override
         && !(1..=MAX_DEATH_LIMIT_OVERRIDE).contains(&limit)

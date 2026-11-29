@@ -950,3 +950,34 @@ fn match_info_and_replay_meta_record_effective_rule_overrides() {
     assert_eq!(rules.death_limit, 10);
     assert_eq!(rules.fixed_respawn_ticks, Some(300));
 }
+
+#[test]
+fn check_match_rules_rejects_out_of_range_death_limit_respawn_and_pregame() {
+    let base = bota_core::rules_for(MapId(0), bota_proto::RulePreset::SoloMid);
+    assert!(crate::game::check_match_rules(MapId(0), base, false).is_ok());
+
+    let mut over_death = base;
+    over_death.death_limit = crate::game::MAX_DEATH_LIMIT_OVERRIDE + 1;
+    assert!(
+        crate::game::check_match_rules(MapId(0), over_death, false).is_err(),
+        "death_limit above MAX_DEATH_LIMIT_OVERRIDE must be refused"
+    );
+
+    for bad_respawn in [Some(0), Some(crate::game::MAX_FIXED_RESPAWN_OVERRIDE + 1)] {
+        let mut bad = base;
+        bad.fixed_respawn_ticks = bad_respawn;
+        assert!(
+            crate::game::check_match_rules(MapId(0), bad, false).is_err(),
+            "fixed_respawn_ticks={bad_respawn:?} must be refused"
+        );
+    }
+
+    for bad_pregame in [0, (1 << 22) + 1, u32::MAX] {
+        let mut bad = base;
+        bad.pregame_ticks = bad_pregame;
+        assert!(
+            crate::game::check_match_rules(MapId(0), bad, false).is_err(),
+            "pregame_ticks={bad_pregame} must be refused"
+        );
+    }
+}

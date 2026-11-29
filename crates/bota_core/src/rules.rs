@@ -317,6 +317,13 @@ pub const NEUTRAL_VISION: i32 = 800;
 /// Ticks of Solo Mid's pregame: thirty seconds from the heroes coming in to
 /// the horn (Dota's 1v1 Solo Mid; its full game has [`DOTA_PREGAME_TICKS`]).
 pub const SOLO_MID_PREGAME_TICKS: u32 = 30 * TICKS_PER_SECOND;
+/// Upper bound on match death limits (`MatchRules::death_limit` and overrides).
+pub const MAX_DEATH_LIMIT: u16 = 1_000;
+/// Upper bound on fixed respawn durations (`MatchRules::fixed_respawn_ticks` and overrides).
+pub const MAX_FIXED_RESPAWN_TICKS: u32 = 1 << 22;
+/// Upper bound on pregame length (`MatchRules::pregame_ticks`), keeping all schedule
+/// arithmetic safely below `u32::MAX`.
+pub const MAX_PREGAME_TICKS: u32 = 1 << 22;
 
 /// A match's clock: the tick its game clock reads 0:00 at, the horn, which
 /// its match rules' pregame puts off ([`bota_proto::MatchRules::pregame_ticks`]), and every
