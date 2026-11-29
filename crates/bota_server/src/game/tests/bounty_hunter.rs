@@ -567,3 +567,42 @@ fn jinada_procs_only_while_its_autocast_is_on_and_a_silence_does_not_stop_it() {
         "a silence does not stop an autocast Jinada"
     );
 }
+
+#[test]
+fn a_lotus_orb_sends_a_shuriken_back_as_the_original_strikes() {
+    let mut f = bh_arena(400);
+    set_bh_skills(&mut f, 10, 4, 0, 0, 0);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::EchoShell,
+            Some(f.foe),
+            Some(bota_proto::Inflictor::Item(bota_proto::ItemId::LOTUS_ORB)),
+            Some(180),
+        ),
+    );
+    f.world.fill_pools(f.hero);
+    let shuriken = Some(bota_proto::Inflictor::Ability(AbilityId::SHURIKEN_TOSS));
+    let q = slot_of(&f.world, f.hero, AbilityId::SHURIKEN_TOSS);
+    f.cast(0, q, Target::Unit(wire_id(f.foe)));
+    let mut struck = Vec::new();
+    for _ in 0..90 {
+        for event in f.world.step() {
+            if let bota_proto::EventKind::Damaged {
+                target, inflictor, ..
+            } = event.kind()
+                && inflictor == shuriken
+            {
+                struck.push(target);
+            }
+        }
+    }
+    assert!(
+        struck.contains(&wire_id(f.foe)),
+        "the shuriken strikes the Lotus holder"
+    );
+    assert!(
+        struck.contains(&wire_id(f.hero)),
+        "and the reflected one strikes Bounty Hunter"
+    );
+}
