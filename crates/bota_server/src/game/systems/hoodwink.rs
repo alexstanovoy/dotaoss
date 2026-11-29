@@ -173,6 +173,12 @@ impl HoodwinkState {
     }
 }
 #[inline]
+/// Whether a periodic modifier carries its whole damage in its `amount`, for its beats to pay
+/// exactly: Bushwhack's trap.
+pub(super) fn pays_whole_total(modifier: &Modifier) -> bool {
+    modifier.kind.effect_id() == Ef::HOODWINK_BUSHWHACK_TRAP
+}
+
 fn dist_units(a: Vec2, b: Vec2) -> i32 {
     (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32
 }

@@ -501,8 +501,7 @@ impl World {
     ) {
         let elapsed = self.tick.saturating_sub(since);
         let interval = u32::from(interval_ticks.max(1));
-        let exact_total =
-            modifier.kind.effect_id() == bota_proto::EffectId::HOODWINK_BUSHWHACK_TRAP;
+        let exact_total = super::hoodwink::pays_whole_total(modifier);
         let tail = exact_total && modifier.ticks_total.is_some_and(|full| elapsed >= full);
         if elapsed == 0
             || !(elapsed.is_multiple_of(interval) || tail)
