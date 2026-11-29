@@ -588,3 +588,54 @@ fn an_infernal_blade_paid_from_soul_ring_mana_is_not_taken_again_when_the_grant_
         170 - cost
     );
 }
+
+/// Sets a unit's health to `permille` thousandths of its maximum.
+fn set_health_permille(f: &mut HeroTestFixture, unit: crate::game::Entity, permille: i32) {
+    let most = f.max_hp(unit);
+    f.world.health.get_mut(unit).expect("standing").hp = most.mul_ratio(permille, 1000);
+}
+
+#[test]
+fn a_doomed_hero_may_be_denied_strictly_below_a_quarter_of_its_health_while_doomed() {
+    let mut f = HeroTestFixture::new(HeroId::DOOM_BRINGER, 300);
+    f.set_level_and_skills(f.hero, 18, [0, 0, 0, 3, 1]);
+    f.set_level_and_skills(f.foe, 18, [0, 0, 0, 0]);
+    f.world.fill_pools(f.hero);
+    let foe = f.foe;
+    set_health_permille(&mut f, foe, 240);
+    assert!(!f.world.deniable(foe), "no hero is deniable on its own");
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(3), Target::Unit(wire_id(foe)))
+    );
+    assert!(f.has_effect(foe, EffectId::DOOM));
+    for (permille, deniable) in [(240, true), (250, false), (260, false)] {
+        set_health_permille(&mut f, foe, permille);
+        assert_eq!(
+            f.world.deniable(foe),
+            deniable,
+            "at {permille} thousandths of its health"
+        );
+    }
+
+    // An ally of the doomed hero may order the deny.
+    let ally = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (450, 0));
+    set_health_permille(&mut f, foe, 240);
+    let slot = f.world.seats[2].slot;
+    let deny = Order::Attack {
+        target: Target::Unit(wire_id(foe)),
+    };
+    assert_eq!(
+        f.world.validate_order(slot, Some(wire_id(ally)), &deny),
+        Ok(())
+    );
+
+    f.world
+        .remove_modifiers_where(foe, crate::game::RemovalReason::Expired, |held| {
+            held.kind.effect_id() == EffectId::DOOM
+        });
+    assert!(
+        !f.world.deniable(foe),
+        "Doom gone, the hero is no longer deniable"
+    );
+}
