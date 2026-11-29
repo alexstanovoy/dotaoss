@@ -112,19 +112,38 @@ impl App {
             .is_some_and(|def| def.dont_cancel_channel)
     }
 
-    /// Whether a cast or a use leaves a channel be: only one that ignores
-    /// channels does. An immediate one breaks a channel it does not ignore,
-    /// as the server has it.
+    /// Whether a cast or a use leaves a channel be, as the server has it: one that ignores
+    /// channels, Smoke Screen while Tricks of the Trade runs, and any other spell while a
+    /// Scepter-holding Lich channels Sinister Gaze. An immediate one breaks a channel it does
+    /// not ignore.
     fn leaves_channel_be(&self, order: Order) -> bool {
+        use bota_proto::{AbilityId, EffectId};
         let Some(hero) = self.view().and_then(|view| view.unit(self.my_hero()?)) else {
             return false;
         };
         match order {
-            Order::Cast { slot, .. } => hero
-                .abilities
-                .get(usize::from(slot.0))
-                .and_then(|held| bota_core::ability_def(held.id))
-                .is_some_and(|def| def.ignores_channel),
+            Order::Cast { slot, .. } => {
+                let Some(id) = hero.abilities.get(usize::from(slot.0)).map(|held| held.id) else {
+                    return false;
+                };
+                let channel = hero.channel.map(|channel| channel.ability);
+                let tricks = id == AbilityId::SMOKE_SCREEN
+                    && hero
+                        .effects
+                        .iter()
+                        .any(|effect| effect.id == EffectId::RIKI_TRICKS_OF_THE_TRADE_PHASE);
+                let scepter = self
+                    .my_slot
+                    .and_then(|slot| self.player(slot))
+                    .and_then(|player| player.scepter_active)
+                    == Some(true);
+                let scepter_gaze = channel == Some(AbilityId::SINISTER_GAZE)
+                    && id != AbilityId::SINISTER_GAZE
+                    && scepter;
+                tricks
+                    || scepter_gaze
+                    || bota_core::ability_def(id).is_some_and(|def| def.ignores_channel)
+            }
             Order::Use { slot, .. } => crate::orders::item_in(hero, slot)
                 .and_then(|held| bota_core::item_def(held.id))
                 .is_some_and(|def| def.ignores_channel),

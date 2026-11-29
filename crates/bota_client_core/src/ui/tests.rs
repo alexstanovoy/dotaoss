@@ -5720,3 +5720,57 @@ fn a_point_or_unit_spell_clicked_on_a_unit_is_cast_at_the_unit() {
         );
     }
 }
+
+/// "Require Stop" keeps back what would break a channel, but not what the server lets go on
+/// through it: Smoke Screen during Tricks of the Trade, and another spell during a Scepter
+/// Sinister Gaze.
+#[test]
+fn require_stop_sends_the_casts_a_channel_goes_on_through() {
+    use crate::ui::intent::Intent;
+    let cast_during = |channel: AbilityId, cast: AbilityId, scepter: bool, tricks: bool| {
+        let mut app = a_started_app();
+        app.channel_stops = ChannelStops {
+            teleport: false,
+            channels: true,
+        };
+        let mut hero = owned(1, UnitKind::Hero, Some(SlotId(0)));
+        hero.statuses.bits |= StatusFlags::CHANNELLING;
+        hero.channel = Some(bota_proto::ChannelView {
+            ability: channel,
+            elapsed: 3,
+        });
+        hero.abilities = vec![an_ability(1, 0, 0, false, false)];
+        hero.abilities[0].id = cast;
+        hero.abilities[0].aim = Aim::Point;
+        hero.abilities[0].range = 2000;
+        if tricks {
+            hero.effects.push(bota_proto::EffectView {
+                id: bota_proto::EffectId::RIKI_TRICKS_OF_THE_TRADE_PHASE,
+                ticks_left: None,
+                stacks: None,
+                caster: None,
+                inflictor: None,
+                ticks_total: None,
+            });
+        }
+        let id = hero.id;
+        let mut seat = a_seat(SlotId(0), Some(id));
+        seat.scepter_active = Some(scepter);
+        app.handle(snapshot_of(10, vec![hero], vec![seat]));
+        app.aiming = Some(Slot::Ability(0));
+        app.aimed_ability = Some(cast);
+        app.act(Intent::Aimed {
+            at: (10.0, 10.0),
+            unit: None,
+        });
+        app.shown_orders.last().map(|shown| shown.order).is_some()
+    };
+    let tricks = AbilityId::TRICKS_OF_THE_TRADE;
+    let gaze = AbilityId::SINISTER_GAZE;
+    assert!(cast_during(tricks, AbilityId::SMOKE_SCREEN, false, true));
+    assert!(cast_during(gaze, AbilityId::LIGHTNING_BOLT, true, false));
+    assert!(
+        !cast_during(gaze, AbilityId::LIGHTNING_BOLT, false, false),
+        "without a Scepter the gaze breaks"
+    );
+}
