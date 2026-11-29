@@ -3005,7 +3005,10 @@ impl World {
         // Fixed-facing classes have an effective turn rate of zero, even when their KV
         // carries a nonzero value (towers). They attack without changing their map angle.
         // Static Link also lets Razor attack his linked target while moving in any direction.
-        if stats.turn_rate == 0 || self.static_link_target(attacker) == Some(on) {
+        if self.acts_without_turning(attacker)
+            || stats.turn_rate == 0
+            || self.static_link_target(attacker) == Some(on)
+        {
             return true;
         }
         self.faces(attacker, self.pos(on))

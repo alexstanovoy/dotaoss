@@ -558,6 +558,10 @@ fn map_buildings_attack_behind_without_changing_their_placed_facing() {
             world.transform.get_mut(building).expect("building").facing =
                 bota_proto::Angle { brads: 1234 };
             world.settle();
+            assert!(
+                world.acts_without_turning(building),
+                "fixed classes use the shared facing-independent action gate"
+            );
             let before = world.health.get(enemy).expect("enemy").hp;
             world.set_target(building, enemy);
             world.set_order(
@@ -612,6 +616,10 @@ fn immobile_serpent_and_plague_wards_still_turn_before_attacking() {
         );
         world.transform.get_mut(ward).expect("ward").facing = bota_proto::Angle::default();
         world.settle();
+        assert!(
+            !world.acts_without_turning(ward),
+            "immobile attack wards retain the generic facing requirement"
+        );
         world.set_target(ward, enemy);
         world.set_order(
             ward,

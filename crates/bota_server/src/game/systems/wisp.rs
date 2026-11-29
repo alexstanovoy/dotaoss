@@ -159,11 +159,15 @@ fn tether_share(amount: Fixed, percent: i32) -> Fixed {
 
 impl World {
     /// Whether this unit casts abilities, uses items, and starts attacks without turning
-    /// (Dota 7.42 Io), while still turning normally to walk.
+    /// according to its measured native class policy. Io's innate additionally allows this
+    /// while retaining normal movement turning.
     pub(crate) fn acts_without_turning(&self, entity: Entity) -> bool {
-        self.def
-            .get(entity)
-            .is_some_and(|def| core::ptr::eq(def.0, &bota_core::heroes::wisp::WISP))
+        self.def.get(entity).is_some_and(|def| {
+            bota_core::unit_facing_policy(def.0.kind, def.0.facing_class)
+                .is_some_and(|class| !class.attack_requires_facing)
+                // Io's innate action-facing rule is independent of the class's movement turning.
+                || core::ptr::eq(def.0, &bota_core::heroes::wisp::WISP)
+        })
     }
 
     #[must_use]

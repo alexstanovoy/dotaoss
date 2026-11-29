@@ -14,6 +14,7 @@ pub struct ClassFacing {
     pub base_class: &'static str,
     pub map_class: Option<&'static str>,
     pub turns_to_target: bool,
+    pub attack_requires_facing: bool,
     pub evidence: &'static str,
 }
 

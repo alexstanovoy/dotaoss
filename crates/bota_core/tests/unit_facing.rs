@@ -26,6 +26,7 @@ fn generated_facing_policy_matches_the_canonical_replay_evidence() {
         assert_eq!(fields[4], policy.base_class);
         assert_eq!(fields[5], policy.map_class.unwrap_or("-"));
         assert_eq!(fields[6], policy.turns_to_target.to_string());
-        assert_eq!(fields[7], policy.evidence);
+        assert_eq!(fields[7], policy.attack_requires_facing.to_string());
+        assert_eq!(fields[8], policy.evidence);
     }
 }
