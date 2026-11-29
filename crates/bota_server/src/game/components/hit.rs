@@ -268,6 +268,15 @@ pub const MAX_RIDERS: usize = 3;
 pub struct Riders {
     items: [Option<Rider>; MAX_RIDERS],
     pub shadow_realm: Option<(i32, i32)>,
+    /// Retaliate's answer, struck back at the attacker only if the attack hits.
+    pub retaliation: Option<Retaliation>,
+}
+
+/// Retaliate's answer to an attack: who strikes back, and for how much.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+pub struct Retaliation {
+    pub holder: Entity,
+    pub damage: i32,
 }
 
 /// A proc an attack carries to impact.
@@ -293,6 +302,7 @@ impl Riders {
     pub const NONE: Riders = Riders {
         items: [None; MAX_RIDERS],
         shadow_realm: None,
+        retaliation: None,
     };
 
     /// The procs, in the order they went off.
@@ -321,6 +331,11 @@ impl StateHash for Riders {
             fnv.u8(0xBC);
             damage.state_hash(fnv);
             amp_bp.state_hash(fnv);
+        }
+        if let Some(Retaliation { holder, damage }) = self.retaliation {
+            fnv.u8(0xBD);
+            holder.state_hash(fnv);
+            damage.state_hash(fnv);
         }
         for rider in self.iter() {
             match rider.inflictor {

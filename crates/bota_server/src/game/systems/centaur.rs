@@ -24,6 +24,24 @@ use bota_core::heroes::centaur::data::{
 /// Offset distance behind Centaur where a cart passenger sits.
 const CART_TRAIL_OFFSET: i32 = 80;
 
+impl crate::game::Retaliation {
+    /// The blow Retaliate strikes back at `attacker` once its attack hit: reflected damage,
+    /// through debuff immunity.
+    pub(crate) fn blow(self, attacker: Entity) -> Hit {
+        let mut back = Hit::spell(
+            Some(self.holder),
+            Some(Inflictor::Ability(Ab::RETALIATE)),
+            attacker,
+            self.damage,
+            Dk::Physical,
+            rules::NOMINAL_BP,
+        );
+        back.pierces_immunity = true;
+        back.reflected = true;
+        back
+    }
+}
+
 impl World {
     /// Whether `unit` is currently riding inside a Centaur Hitch a Ride cart.
     pub(crate) fn is_cart_passenger(&self, unit: Entity) -> bool {
@@ -197,7 +215,8 @@ impl World {
                 amp,
             );
             if self.alive(enemy) {
-                if shard_slow_pct > 0 && shard_slow_ticks > 0 {
+                // The Shard slows the enemy heroes struck, not every unit the damage reaches.
+                if shard_slow_pct > 0 && shard_slow_ticks > 0 && self.is_hero(enemy) {
                     self.apply_ability_stat_mod(
                         enemy,
                         Mk::StatMod {
@@ -248,16 +267,20 @@ impl World {
         holder
     }
 
-    /// E — Retaliate passive: deals Strength-scaled Physical return damage to any enemy
-    /// (including towers) that launches an attack against the Retaliate holder (or an allied hero
-    /// within the L25 Retaliate Aura radius).
-    pub(crate) fn trigger_retaliate(&mut self, attacker: Entity, defender: Entity) {
+    /// E — Retaliate passive: the answer to an attack of `attacker` on `defender`, struck back
+    /// once the attack hits ("Retaliate triggers when the attack hits"): from the defender's own
+    /// Retaliate or else its nearest ally's Retaliate Aura, at half damage to a tower.
+    pub(crate) fn retaliation(
+        &mut self,
+        attacker: Entity,
+        defender: Entity,
+    ) -> Option<crate::game::Retaliation> {
         if !self.alive(attacker) || !self.alive(defender) || !self.foes(attacker, defender) {
-            return;
+            return None;
         }
         // Most matches have no Retaliate at all, and every attack on a hero asks.
         if !self.has_carriers(&[Carrier::Ability(Ab::RETALIATE)]) {
-            return;
+            return None;
         }
         // Check defender's own Retaliate first, else nearest allied L25 Retaliate Aura owner.
         let source = if !self.broken(defender)
@@ -270,9 +293,7 @@ impl World {
         } else {
             None
         };
-        let Some(holder) = source else {
-            return;
-        };
+        let holder = source?;
         let lvl = usize::from(self.carried_level(holder, Ab::RETALIATE).max(1) - 1);
         let base = self.lv_int(holder, &RETALIATE_V.return_damage, lvl);
         let str_pct = self.lv_int(holder, &RETALIATE_V.return_damage_str, lvl);
@@ -280,21 +301,13 @@ impl World {
             .stats
             .get(holder)
             .map_or(0, |s| s.attributes.strength.to_int().max(0));
-        let dmg = base + (i64::from(holder_str) * i64::from(str_pct) / 100) as i32;
-        if dmg <= 0 {
-            return;
-        }
-        let mut hit = Hit::spell(
-            Some(holder),
-            Some(Inflictor::Ability(Ab::RETALIATE)),
-            attacker,
-            dmg,
-            Dk::Physical,
-            rules::NOMINAL_BP,
-        );
-        hit.pierces_immunity = true;
-        hit.reflected = true;
-        self.hits.push_back(hit);
+        let full = base + (i64::from(holder_str) * i64::from(str_pct) / 100) as i32;
+        let damage = if self.kind.get(attacker) == Some(&bota_proto::UnitKind::Tower) {
+            full / 2
+        } else {
+            full
+        };
+        (damage > 0).then_some(crate::game::Retaliation { holder, damage })
     }
 
     /// R — Stampede: grants all allied heroes max-speed phased movement that tramples each enemy

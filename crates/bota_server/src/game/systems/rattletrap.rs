@@ -746,11 +746,9 @@ impl World {
     }
 
     fn shock_with_cog(&mut self, ring: &CogRing, enemy: Entity, origin: Vec2) {
-        let drained = self.mana.get_mut(enemy).map_or(0, |pool| {
-            let cut = Fixed::from_int(ring.mana_burn).min(pool.mana);
-            pool.mana -= cut;
-            cut.to_int()
-        });
+        let drained = self
+            .drain_mana(enemy, Fixed::from_int(ring.mana_burn))
+            .to_int();
         let damage = ring.damage + drained * ring.mana_burn_dmg_pct / 100;
         self.push_piercing_spell_hit(
             Some(ring.owner),

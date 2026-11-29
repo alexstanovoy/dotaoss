@@ -279,20 +279,14 @@ impl World {
     pub(crate) fn maybe_consume_searing_arrows(&mut self, by: Entity, on: Entity) -> HitEffect {
         let ab = Ab::SEARING_ARROWS;
         let lvl = self.carried_level(by, ab);
-        let cost = self.ability_mana_cost(by, ab, lvl);
-        let has_mp = self.mana.get(by).is_some_and(|m| m.mana.to_int() >= cost);
         let ok = lvl > 0
             && !self.wears_illusion(by)
             && !self.silenced(by)
             && self.foes(by, on)
             && self.ability_auto_cast(by, ab)
-            && !self.attack_immune(on)
-            && has_mp;
-        if !ok {
+            && !self.attack_immune(on);
+        if !ok || !self.pay_attack_modifier_cost(by, ab, lvl) {
             return HitEffect::None;
-        }
-        if let Some(m) = self.mana.get_mut(by) {
-            m.mana -= Fixed::from_int(cost);
         }
         self.searing_arrow_effect(by, usize::from(lvl - 1))
     }

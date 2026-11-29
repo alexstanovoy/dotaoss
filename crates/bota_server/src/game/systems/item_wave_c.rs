@@ -68,6 +68,13 @@ pub(crate) struct SmokeScratch {
     newcomers: Vec<Entity>,
 }
 
+/// Whether an active Anti-Mage Counterspell shields its wearer.
+pub(crate) fn wears_counterspell(on_it: &crate::game::Modifiers) -> bool {
+    on_it
+        .active()
+        .any(|held| held.kind.effect_id() == EffectId::COUNTERSPELL)
+}
+
 fn is_smoke(held: &Modifier) -> bool {
     matches!(held.kind, ModifierKind::SmokeOfDeceit { .. })
 }
@@ -124,6 +131,12 @@ pub struct ItemWaveCState {
     pub(crate) grapple_pulls: Vec<GrapplePull>,
     /// Last legally observed target positions for pending unit-targeted casts.
     pub(crate) cast_last_seen: Vec<(Entity, Vec2)>,
+    /// Sorted per-unit share of a whole unit of temporary mana spent but not yet taken off its
+    /// grant, kept only while a grant lasts.
+    pub(crate) temp_mana_fractions: Vec<(Entity, Fixed)>,
+    /// Debuff duration bonus (%) a reflected tracking missile carries from the shield that sent
+    /// it back: an active Counterspell's, never a Lotus Orb's.
+    pub(crate) reflected_debuff_amps: Vec<(Entity, i16)>,
     /// Re-entrancy guard preventing Lotus Orb infinite reflection loops.
     pub reflecting: bool,
     /// True only while an Echo Shell or Counterspell ability copy runs.
@@ -253,6 +266,22 @@ impl ItemWaveCState {
                 at.state_hash(fnv);
             }
         }
+        if !self.reflected_debuff_amps.is_empty() {
+            fnv.u8(0x75);
+            fnv.u32(self.reflected_debuff_amps.len() as u32);
+            for &(missile, pct) in &self.reflected_debuff_amps {
+                missile.state_hash(fnv);
+                fnv.i32(i32::from(pct));
+            }
+        }
+        if !self.temp_mana_fractions.is_empty() {
+            fnv.u8(0x74);
+            fnv.u32(self.temp_mana_fractions.len() as u32);
+            for &(unit, fraction) in &self.temp_mana_fractions {
+                unit.state_hash(fnv);
+                fraction.state_hash(fnv);
+            }
+        }
     }
 }
 
@@ -313,6 +342,8 @@ impl crate::engine::Specimen for ItemWaveCState {
                 slow_ticks: 21,
             }],
             cast_last_seen: vec![(crate::engine::Specimen::high(), Vec2::from_ints(100, 200))],
+            temp_mana_fractions: vec![(crate::engine::Specimen::high(), Fixed::from_ratio(1, 3))],
+            reflected_debuff_amps: vec![(crate::engine::Specimen::high(), 25)],
             reflecting: false,
             echo_cast: false,
             reflect_debuff_amp_pct: 0,
@@ -1139,16 +1170,7 @@ impl World {
             return;
         }
         let counterspell = self.has_effect(on, EffectId::COUNTERSPELL);
-        let bonus_debuff_amp = if counterspell {
-            let cs_lvl = usize::from(
-                self.carried_level(on, bota_proto::AbilityId::COUNTERSPELL)
-                    .max(1)
-                    - 1,
-            );
-            self.lv_int(on, &CS_V.reflected_debuff_duration_pct, cs_lvl) as i16
-        } else {
-            0
-        };
+        let bonus_debuff_amp = self.reflected_debuff_amp_of(on);
         let oracle_spell = matches!(
             ability_id,
             bota_proto::AbilityId::FORTUNES_END
@@ -1173,6 +1195,42 @@ impl World {
         if counterspell {
             self.on_counterspell_reflect(on, caster);
         }
+    }
+
+    /// The debuff duration bonus (%) a spell `reflector` sends back carries: its Counterspell's
+    /// reflected debuff duration while Counterspell is active, nothing for a Lotus Orb.
+    pub(crate) fn reflected_debuff_amp_of(&self, reflector: Entity) -> i16 {
+        if !self.has_effect(reflector, EffectId::COUNTERSPELL) {
+            return 0;
+        }
+        let rank = self
+            .carried_level(reflector, bota_proto::AbilityId::COUNTERSPELL)
+            .max(1)
+            - 1;
+        self.lv_int(
+            reflector,
+            &CS_V.reflected_debuff_duration_pct,
+            usize::from(rank),
+        ) as i16
+    }
+
+    /// Notes the debuff duration bonus a reflected tracking missile carries to its impact,
+    /// forgetting those of missiles gone without one.
+    pub(crate) fn record_reflected_debuff_amp(&mut self, missile: Entity, pct: i16) {
+        let tracking = &self.tracking;
+        let amps = &mut self.item_wave_c.reflected_debuff_amps;
+        amps.retain(|&(held, _)| tracking.get(held).is_some());
+        if pct != 0 {
+            amps.push((missile, pct));
+        }
+    }
+
+    /// Takes the debuff duration bonus a reflected tracking missile carried to its impact.
+    pub(crate) fn take_reflected_debuff_amp(&mut self, missile: Entity) -> i16 {
+        let amps = &mut self.item_wave_c.reflected_debuff_amps;
+        amps.iter()
+            .position(|&(held, _)| held == missile)
+            .map_or(0, |at| amps.swap_remove(at).1)
     }
 
     fn echo_shell_reflects(&self, on: Entity) -> bool {
@@ -1761,10 +1819,20 @@ impl World {
         self.recycle_entity_snapshot(entities);
 
         for (source, inflictor, target, dmg, amp_bp) in dot_hits.into_iter().chain(drop_hits) {
-            if let Some(Inflictor::Item(item)) = inflictor
-                && let Some(caster) = source
-            {
-                self.push_item_magic_hit(caster, item, target, dmg, amp_bp);
+            match (inflictor, source) {
+                (Some(Inflictor::Item(item)), Some(caster)) => {
+                    self.push_item_magic_hit(caster, item, target, dmg, amp_bp);
+                }
+                // A spell's landing, as Storm Brewling's Cyclone: amplified as it was cast.
+                (Some(Inflictor::Ability(_)), _) => self.hits.push_back(crate::game::Hit::spell(
+                    source,
+                    inflictor,
+                    target,
+                    dmg,
+                    bota_proto::DamageKind::Magical,
+                    amp_bp,
+                )),
+                _ => {}
             }
         }
     }

@@ -772,15 +772,8 @@ impl World {
             let drain_ps = self.lv_int(u, &WINTER_WYVERN_ARCTIC_BURN_V.mana_cost_scepter, 0);
             if drain_ps > 0 {
                 let step = per_tick(Fixed::from_int(drain_ps));
-                let empty = self.mana.get_mut(u).is_none_or(|m| {
-                    if m.mana <= step {
-                        m.mana = Fixed::ZERO;
-                        true
-                    } else {
-                        m.mana -= step;
-                        false
-                    }
-                });
+                let empty = self.mana.get(u).is_none_or(|m| m.mana <= step);
+                self.spend_mana(u, step);
                 if empty {
                     self.end_arctic_burn(u);
                 }

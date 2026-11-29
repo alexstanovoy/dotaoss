@@ -2147,3 +2147,84 @@ mod searing_swoop {
         );
     }
 }
+
+/// A spell shield a hero a Shard Golem hurls its boulder at may hold.
+#[derive(Clone, Copy, Debug)]
+enum Shield {
+    CarriedLinkens,
+    TransferredLinkens,
+    Counterspell,
+}
+
+/// A hero under 300 health holding `shield`, after a roused Shard Golem's boulder has had time
+/// to land on it: the world, the hero and whether a blow of the boulder struck it.
+fn a_boulder_hurled_at(shield: Shield) -> (World, Entity, bool) {
+    let mut world = day();
+    let golem = world.spawn_neutral(NeutralKind::MudGolemSplit, CAMP, 1, 0);
+    let hero = bystander(&mut world, CAMP + Vec2::from_ints(300, 0));
+    match shield {
+        Shield::CarriedLinkens => {
+            hand_item(&mut world, hero, bota_proto::ItemId::LINKENS_SPHERE, 0)
+        }
+        Shield::TransferredLinkens => put_on(&mut world, hero, ModifierKind::SpellBlock, 300),
+        Shield::Counterspell => put_on(
+            &mut world,
+            hero,
+            ModifierKind::StatMod {
+                effect: EffectId::COUNTERSPELL,
+                dispel: bota_core::Dispel::Basic,
+                stackable: false,
+                delta: bota_core::StatDelta::ZERO,
+                flags: bota_core::ModFlags::NONE,
+            },
+            300,
+        ),
+    }
+    world.settle();
+    set_health_pct(&mut world, hero, 30);
+    rouse(&mut world, golem, hero);
+    assert!(until_cast(
+        &mut world,
+        golem,
+        NeutralAbility::HurlBoulder,
+        ticks_of_ms(4500)
+    ));
+    let boulder = Some(Inflictor::Ability(NeutralAbility::HurlBoulder.id()));
+    let mut struck = false;
+    for _ in 0..ticks_of_ms(2000) {
+        struck |= world.step().iter().any(|event| {
+            matches!(event.kind(), EventKind::Damaged { target, inflictor, .. }
+                if target == wire_id(hero) && inflictor == boulder)
+        });
+    }
+    (world, hero, struck)
+}
+
+#[test]
+fn a_hurled_boulder_is_absorbed_by_linkens_sphere_and_counterspell_at_impact() {
+    for shield in [
+        Shield::CarriedLinkens,
+        Shield::TransferredLinkens,
+        Shield::Counterspell,
+    ] {
+        let (world, hero, struck) = a_boulder_hurled_at(shield);
+        assert!(!struck, "{shield:?} keeps the boulder's blow off");
+        assert!(
+            !carries(&world, hero, ModifierKind::Stunned),
+            "{shield:?} keeps the stun off"
+        );
+        match shield {
+            Shield::CarriedLinkens => {
+                let sphere = world.inventory.get(hero).expect("bag").slots[0]
+                    .as_ref()
+                    .expect("Linken's Sphere");
+                assert!(sphere.cooldown > 0, "the carried sphere goes on cooldown");
+            }
+            Shield::TransferredLinkens => assert!(
+                !carries(&world, hero, ModifierKind::SpellBlock),
+                "the transferred block is spent"
+            ),
+            Shield::Counterspell => {}
+        }
+    }
+}

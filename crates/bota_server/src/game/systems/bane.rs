@@ -704,18 +704,13 @@ impl World {
             let drain = Fixed {
                 raw: drain_raw.max(0),
             };
-            if drain > Fixed::ZERO
-                && let Some(v_mana) = self.mana.get_mut(g.victim)
+            let taken = self.drain_mana(g.victim, drain);
+            if taken > Fixed::ZERO
+                && self.alive(g.caster)
+                && let Some(c_max) = self.stats.get(g.caster).map(|s| s.max_mana)
+                && let Some(c_mana) = self.mana.get_mut(g.caster)
             {
-                let taken = v_mana.mana.min(drain);
-                v_mana.mana -= taken;
-                if taken > Fixed::ZERO
-                    && self.alive(g.caster)
-                    && let Some(c_max) = self.stats.get(g.caster).map(|s| s.max_mana)
-                    && let Some(c_mana) = self.mana.get_mut(g.caster)
-                {
-                    c_mana.mana = (c_mana.mana + taken).min(c_max);
-                }
+                c_mana.mana = (c_mana.mana + taken).min(c_max);
             }
         }
     }

@@ -535,3 +535,141 @@ fn centaur_work_horse_and_hitch_a_ride_cart_and_teardown() {
     assert!(f.world.centaur.stampedes.is_empty());
     assert!(f.world.centaur.carts.is_empty());
 }
+
+/// Damage Retaliate deals each tick, by the unit it strikes.
+fn retaliations(events: &[crate::game::Event]) -> Vec<(bota_proto::EntityId, i32)> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::RETALIATE)),
+                ..
+            } => Some((target, amount)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Retaliate's blows on a Sniper after one attack of its on Centaur, Centaur disjointing the
+/// attack in flight or not.
+fn retaliate_on_a_sniper_shot(disjointed: bool) -> Vec<(bota_proto::EntityId, i32)> {
+    let mut f = HeroTestFixture::with_foe(HeroId::CENTAUR, HeroId::SNIPER, 500);
+    set_centaur_skills(&mut f, 20, 0, 0, 4, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
+    f.order(
+        1,
+        Order::Attack {
+            target: Target::Unit(wire_id(f.hero)),
+        },
+    );
+    let mut struck = Vec::new();
+    for _ in 0..60 {
+        struck.extend(retaliations(&f.world.step()));
+        let in_flight = f
+            .world
+            .projectile
+            .iter()
+            .any(|(_, shot)| shot.target == f.hero && shot.source == Some(f.foe));
+        if in_flight {
+            break;
+        }
+    }
+    // One shot only.
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    if disjointed {
+        f.world.disjoint(f.hero);
+    }
+    for _ in 0..60 {
+        struck.extend(retaliations(&f.world.step()));
+    }
+    struck
+}
+
+#[test]
+fn retaliate_answers_an_attack_when_it_hits_and_not_one_disjointed_in_flight() {
+    let hit = retaliate_on_a_sniper_shot(false);
+    assert_eq!(
+        hit.len(),
+        1,
+        "the shot that lands is answered once: {hit:?}"
+    );
+    assert!(
+        retaliate_on_a_sniper_shot(true).is_empty(),
+        "a shot disjointed in flight never hit, so nothing answers it"
+    );
+}
+
+#[test]
+fn retaliate_deals_half_its_damage_to_a_tower() {
+    let mut f = centaur_arena(2000);
+    set_centaur_skills(&mut f, 20, 0, 0, 4, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    let at = f.pos(f.hero) + Vec2::from_ints(400, 0);
+    let tower = f.world.spawn_unit(bota_core::tower_def(1), Team::Dire, at);
+    f.world.refresh_stats();
+    let mut struck = Vec::new();
+    for _ in 0..90 {
+        struck.extend(retaliations(&f.world.step()));
+    }
+    let dealt = struck
+        .iter()
+        .find(|(target, _)| *target == wire_id(tower))
+        .map(|&(_, amount)| amount)
+        .expect("the tower's shot is answered");
+    let lvl = 3;
+    let strength = stats_of(&f.world, f.hero).attributes.strength.to_int();
+    let rv = &bota_core::heroes::centaur::data::CENTAUR_RETURN_V;
+    let full = f.world.lv_int(f.hero, &rv.return_damage, lvl)
+        + strength * f.world.lv_int(f.hero, &rv.return_damage_str, lvl) / 100;
+    let armor = stats_of(&f.world, tower).armor;
+    let on_tower = |raw: i32| {
+        bota_core::Damage::whole(raw)
+            .mitigate(bota_proto::DamageKind::Physical, armor, 0)
+            .floor()
+    };
+    assert!(
+        (on_tower(full / 2) - 1..=on_tower(full / 2) + 1).contains(&dealt),
+        "half of {full} after the tower's armor, not {dealt} (full would be {})",
+        on_tower(full)
+    );
+}
+
+#[test]
+fn shard_double_edge_slows_the_enemy_heroes_it_hits_and_no_creep() {
+    let mut f = centaur_arena(150);
+    set_centaur_skills(&mut f, 15, 0, 4, 0, 0);
+    grant_shard(&mut f.world, f.hero);
+    for unit in [f.hero, f.foe] {
+        f.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+        );
+    }
+    let beside = f.pos(f.foe) + Vec2::from_ints(0, 60);
+    let creep = spawn_creep(&mut f.world, Team::Dire, beside);
+    f.world.refresh_stats();
+    let w_slot = slot_of(&f.world, f.hero, AbilityId::DOUBLE_EDGE);
+    f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
+    f.step(15);
+    assert!(
+        f.has_effect(f.foe, EffectId::DOUBLE_EDGE_SLOW),
+        "the hero is slowed"
+    );
+    assert!(f.hp(creep) < f.max_hp(creep), "the creep is struck");
+    assert!(
+        !f.has_effect(creep, EffectId::DOUBLE_EDGE_SLOW),
+        "but not slowed: the Shard slows heroes"
+    );
+}

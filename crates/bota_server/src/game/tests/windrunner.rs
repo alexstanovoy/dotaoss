@@ -527,3 +527,81 @@ fn powershot_kill_shot_reads_health_after_mana_shield() {
         "ordinary damage still lands"
     );
 }
+
+/// A spell shield a Shackleshot's victim may hold.
+#[derive(Clone, Copy, Debug)]
+enum Shield {
+    CarriedLinkens,
+    TransferredLinkens,
+    Counterspell,
+}
+
+/// Whether a Shackleshot cast at an Anti-Mage holding `shield` latches on it.
+fn shackleshot_latches_through(shield: Shield) -> (bool, HeroTestFixture) {
+    let mut f = HeroTestFixture::with_foe(HeroId::WINDRUNNER, HeroId::ANTIMAGE, 400);
+    set_wr_skills(&mut f, 10, 4, 0, 0, 0);
+    f.set_level_and_skills(f.foe, 10, [0, 0, 4, 0, 0]);
+    match shield {
+        Shield::CarriedLinkens => {
+            super::hero_harness::give_item_key(&mut f.world, f.foe, 0, "item_sphere");
+        }
+        Shield::TransferredLinkens => f.world.put_modifier(
+            f.foe,
+            Modifier::new(ModifierKind::SpellBlock, Some(f.foe), None, Some(300)),
+        ),
+        Shield::Counterspell => {
+            assert!(
+                f.world
+                    .begin_ability(f.foe, bota_proto::AbilitySlot(2), Target::None)
+            );
+            f.step(1);
+            assert!(f.has_effect(f.foe, EffectId::COUNTERSPELL));
+        }
+    }
+    // A unit behind the victim it would be shackled to.
+    spawn_creep(&mut f.world, Team::Dire, Vec2::from_ints(9650, 9000));
+    let q = slot_of(&f.world, f.hero, AbilityId::SHACKLESHOT);
+    f.cast(0, q, Target::Unit(wire_id(f.foe)));
+    f.step(30);
+    (f.has_effect(f.foe, EffectId::SHACKLESHOT), f)
+}
+
+#[test]
+fn an_unshielded_anti_mage_with_a_unit_behind_is_shackled() {
+    let mut f = HeroTestFixture::with_foe(HeroId::WINDRUNNER, HeroId::ANTIMAGE, 400);
+    set_wr_skills(&mut f, 10, 4, 0, 0, 0);
+    spawn_creep(&mut f.world, Team::Dire, Vec2::from_ints(9650, 9000));
+    let q = slot_of(&f.world, f.hero, AbilityId::SHACKLESHOT);
+    f.cast(0, q, Target::Unit(wire_id(f.foe)));
+    f.step(30);
+    assert!(f.has_effect(f.foe, EffectId::SHACKLESHOT));
+}
+
+#[test]
+fn shackleshot_is_absorbed_by_every_spell_shield_at_impact() {
+    for shield in [
+        Shield::CarriedLinkens,
+        Shield::TransferredLinkens,
+        Shield::Counterspell,
+    ] {
+        let (latched, f) = shackleshot_latches_through(shield);
+        assert!(!latched, "{shield:?} absorbs Shackleshot");
+        assert!(
+            !f.world.held(f.foe),
+            "{shield:?} leaves its holder unstunned"
+        );
+        match shield {
+            Shield::CarriedLinkens => {
+                let sphere = f.world.inventory.get(f.foe).expect("bag").slots[0]
+                    .as_ref()
+                    .expect("Linken's Sphere");
+                assert!(sphere.cooldown > 0, "the carried sphere goes on cooldown");
+            }
+            Shield::TransferredLinkens => assert!(
+                !f.wears(f.foe, ModifierKind::SpellBlock),
+                "the transferred block is spent"
+            ),
+            Shield::Counterspell => {}
+        }
+    }
+}

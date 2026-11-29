@@ -143,14 +143,10 @@ impl World {
         }) else {
             return;
         };
-        let cost = self.ability_mana_cost(by, ab, lvl);
-        if self.mana.get(by).map_or(0, |m| m.mana.to_int()) < cost {
+        if !self.pay_attack_modifier_cost(by, ab, lvl) {
             return;
         }
         let cd = self.ability_cooldown(by, ab, lvl);
-        if let Some(m) = self.mana.get_mut(by) {
-            m.mana -= Fixed::from_int(cost);
-        }
         if let Some(b) = self.abilities.get_mut(by)
             && let Some(s) = b.slots.get_mut(idx)
         {

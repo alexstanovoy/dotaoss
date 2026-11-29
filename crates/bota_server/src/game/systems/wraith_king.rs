@@ -495,9 +495,8 @@ impl World {
         if !self.is_primary_hero(root) || self.has_wraith_delay(entity) {
             return false;
         }
-        let wk_source = if self.carried_level(entity, Ab::VAMPIRIC_SPIRIT) > 0
-            && !self.broken(entity)
-        {
+        // Break disables only Vampiric Spirit's lifesteal, never its Wraith Delay.
+        let wk_source = if self.carried_level(entity, Ab::VAMPIRIC_SPIRIT) > 0 {
             Some(entity)
         } else {
             let (Some(at), Some(side)) = (self.pos(entity), self.team.get(entity).copied()) else {
@@ -508,7 +507,6 @@ impl World {
                     && self.alive(ally)
                     && self.team.get(ally) == Some(&side)
                     && !self.wears_illusion(ally)
-                    && !self.broken(ally)
                     && self.carried_level(ally, Ab::VAMPIRIC_SPIRIT) > 0
                     && self.has_scepter(ally)
                     && {
@@ -573,10 +571,7 @@ impl World {
             return false;
         };
         let cd = self.ability_cooldown(unit, Ab::REINCARNATION, level);
-        if let Some(mana) = self.mana.get_mut(unit) {
-            mana.mana = (mana.mana - Fixed::from_int(cost)).max(Fixed::ZERO);
-        }
-        self.consume_temp_mana(unit, cost);
+        self.spend_mana(unit, Fixed::from_int(cost));
         if let Some(book) = self.abilities.get_mut(unit)
             && let Some(slot) = book.slots.get_mut(slot_idx)
         {

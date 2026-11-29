@@ -315,18 +315,8 @@ impl World {
         }
         let consumed_hp = self.pay_berserkers_blood_cost(caster, level);
         let dispelled_debuffs = self
-            .modifiers
-            .get(caster)
-            .map_or(0usize, |m| {
-                m.active()
-                    .filter(|h| {
-                        bota_core::effect_def(h.kind.effect_id())
-                            .is_some_and(|e| e.harmful && e.dispellable)
-                    })
-                    .count()
-            })
+            .dispel_count(caster, Dispel::Debuffs, DispelPower::Basic)
             .min(usize::from(u8::MAX)) as u8;
-        self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         let delay = self
             .lv_ticks(caster, &BERSERKERS_BLOOD_V.activation_delay, level)
             .clamp(1, u32::from(u16::MAX));
@@ -418,7 +408,8 @@ impl World {
         );
         self.huskar.leaps.retain(|l| l.caster != caster);
         if self.huskar.leaps.len() >= MAX_LIFE_BREAK_LEAPS {
-            self.huskar.leaps.remove(0);
+            let dropped = self.huskar.leaps.remove(0);
+            self.end_life_break_charge(dropped.caster);
         }
         self.huskar.leaps.push(LifeBreakLeap {
             caster,
@@ -573,6 +564,15 @@ impl World {
             } else {
                 self.end_life_break_charge(leap.caster);
             }
+        }
+        // Leaps begun while these resolved (a Lotus Orb's reflection) go on after them, each
+        // caster leaping once; one dropped by the bound ends its charge as any other does.
+        let begun = std::mem::take(&mut self.huskar.leaps);
+        kept.retain(|held| begun.iter().all(|leap| leap.caster != held.caster));
+        kept.extend(begun);
+        let excess = kept.len().saturating_sub(MAX_LIFE_BREAK_LEAPS);
+        for dropped in kept.drain(..excess) {
+            self.end_life_break_charge(dropped.caster);
         }
         self.huskar.leaps = kept;
     }

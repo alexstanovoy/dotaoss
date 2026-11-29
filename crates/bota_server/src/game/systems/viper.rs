@@ -79,20 +79,14 @@ impl World {
         let ab = AbilityId::POISON_ATTACK;
         let lvl = self.carried_level(by, ab);
         let shard = self.has_shard(by);
-        let cost = self.ability_mana_cost(by, ab, lvl);
-        let has_mp = self.mana.get(by).is_some_and(|m| m.mana.to_int() >= cost);
         let ok = lvl > 0
             && !self.wears_illusion(by)
             && !self.silenced(by)
             && self.is_enemy(by, on)
             && self.ability_auto_cast(by, ab)
-            && self.valid_orb(on, shard)
-            && has_mp;
-        if !ok {
+            && self.valid_orb(on, shard);
+        if !ok || !self.pay_attack_modifier_cost(by, ab, lvl) {
             return HitEffect::None;
-        }
-        if let Some(m) = self.mana.get_mut(by) {
-            m.mana -= Fixed::from_int(cost);
         }
         HitEffect::PoisonAttack {
             level: lvl - 1,

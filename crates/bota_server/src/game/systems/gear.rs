@@ -329,7 +329,13 @@ fn recipe_stack<'a, Parts: Iterator<Item = &'a ItemStack>>(
 ) -> ItemStack {
     let (backpack, bought_tick) = build_history(first, parts());
     let passive_wait = parts().map(|part| part.passive_wait).max().unwrap_or(0);
-    let cooldown = parts().map(|part| part.cooldown).max().unwrap_or(0);
+    // A build waits out its parts' cooldowns, and an item that starts on a cooldown of its own
+    // when first assembled (Aeon Disk) that one too; a later move or transfer starts none.
+    let cooldown = parts()
+        .map(|part| part.cooldown)
+        .max()
+        .unwrap_or(0)
+        .max(def.value_ticks("initial_cooldown"));
     let cast_charges = parts()
         .filter(|stack| item_def(stack.id).is_some_and(|part| part.cast_charges > 0))
         .map(|stack| stack.charges)
@@ -1159,12 +1165,8 @@ impl World {
     }
 
     fn pay_item_pools(&mut self, entity: Entity, cost: i32, health_cost: i32) {
-        if cost > 0
-            && !self.pay_blood_magic_cost(entity, cost)
-            && let Some(pool) = self.mana.get_mut(entity)
-        {
-            pool.mana -= Fixed::from_int(cost);
-            self.consume_temp_mana(entity, cost);
+        if cost > 0 && !self.pay_blood_magic_cost(entity, cost) {
+            self.spend_mana(entity, Fixed::from_int(cost));
             self.on_mana_spent_nether_ward(entity, cost);
             self.on_mana_spent_largo(entity, cost);
         }

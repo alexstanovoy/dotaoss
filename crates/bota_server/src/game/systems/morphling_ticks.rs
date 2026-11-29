@@ -173,9 +173,7 @@ impl World {
         if points <= Fixed::ZERO {
             return;
         }
-        if let Some(pool) = self.mana.get_mut(unit) {
-            pool.mana -= cost;
-        }
+        self.spend_mana(unit, cost);
         let step = if toward_agility { points } else { -points };
         self.morphling.shifted[at].agility += step;
         self.lay_shifted_points(unit, self.morphling.shifted[at].agility);

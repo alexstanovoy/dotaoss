@@ -718,32 +718,88 @@ impl HitCx<'_> {
             || blocked_pure_spell
     }
 
+    /// Whether a spell missile blocked at impact is absorbed where it lands, in the order a
+    /// tracked spell's impact is ([`World::try_spell_block`]): a neutral Spell Block, an
+    /// active Counterspell, which nothing spends, then a transferred Linken's Sphere and last
+    /// a carried one, which goes on its cooldown.
+    fn absorb_impact_shield(&mut self, target: Entity, from: Team) -> bool {
+        if let Some(blocked) = super::spell_block::absorb(
+            target,
+            from,
+            self.abilities,
+            self.stats,
+            self.modifiers,
+            self.team,
+            self.free_spells,
+        ) {
+            self.triggers.push(HitTrigger::Ability(blocked));
+            return true;
+        }
+        if self.team.get(target).is_none_or(|&side| side == from) {
+            return false;
+        }
+        if let Some(on_it) = self.modifiers.get_mut(target) {
+            if super::item_wave_c::wears_counterspell(on_it) {
+                return true;
+            }
+            // A spent transferred block lapses with the expiries, as one at its end does.
+            if let Some(block) = on_it
+                .0
+                .iter_mut()
+                .find(|held| held.kind == ModifierKind::SpellBlock && held.ticks_left != Some(0))
+            {
+                block.ticks_left = Some(0);
+                return true;
+            }
+        }
+        if self.kind.get(target) != Some(&UnitKind::Hero) || self.illusion.contains(target) {
+            return false;
+        }
+        let rate = self
+            .stats
+            .get(target)
+            .map_or(rules::NOMINAL_BP, |stats| stats.cooldown_rate_bp);
+        let holder = self.owner.get(target).copied();
+        let Some(bag) = self.inventory.get_mut(target) else {
+            return false;
+        };
+        let Some(stack) = bag
+            .slots
+            .iter_mut()
+            .take(rules::INVENTORY_SLOTS)
+            .flatten()
+            .find(|stack| {
+                stack.id == bota_proto::ItemId::LINKENS_SPHERE
+                    && stack.mute == 0
+                    && stack.cooldown == 0
+                    && !super::gear::item_muted_for_foreign_owner(holder, stack)
+            })
+        else {
+            return false;
+        };
+        let base = item_def(stack.id).map_or(0, |def| def.cooldown);
+        stack.cooldown = if self.wtf {
+            0
+        } else {
+            cooldown_after(base, rate.max(1))
+        };
+        stack.touched = true;
+        true
+    }
+
     fn target_avoids(&mut self, blow: Hit) -> bool {
+        if let Some(side) = blow.blockable_source_team
+            && self.absorb_impact_shield(blow.target, side)
+        {
+            return true;
+        }
         let Self {
             abilities,
-            stats,
             modifiers,
-            team,
-            triggers,
             prd,
             rng,
             ..
         } = self;
-        let free_spells = self.free_spells;
-        if let Some(side) = blow.blockable_source_team
-            && let Some(blocked) = super::spell_block::absorb(
-                blow.target,
-                side,
-                abilities,
-                stats,
-                modifiers,
-                team,
-                free_spells,
-            )
-        {
-            triggers.push(HitTrigger::Ability(blocked));
-            return true;
-        }
         // Faceless Void L25R Backtrack (`special_bonus_unique_faceless_void_4`): 20% chance to
         // negate any non-HP-removal damage instance.
         if !blow.removal
@@ -1106,6 +1162,12 @@ impl HitCx<'_> {
             if let RiderKind::Magic { damage, amp_bp } = rider.kind {
                 hits.push_back(riding_magic(&blow, damage, rider.inflictor, amp_bp));
             }
+        }
+        // The attack hit: Retaliate strikes back at its attacker, as reflected damage.
+        if let Some(answer) = blow.riders.retaliation
+            && let Some(attacker) = blow.source
+        {
+            hits.push_back(answer.blow(attacker));
         }
         // Attacker-side attack magic damage (Audacious neutral enchantment: +80 magic on attack).
         if blow.attack

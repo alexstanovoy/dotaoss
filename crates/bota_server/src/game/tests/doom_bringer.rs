@@ -516,3 +516,126 @@ fn devour_with_shard_still_enforces_ordinary_neutral_creep_level_cap() {
         "Devour with Shard must still allow ordinary creeps within level cap"
     );
 }
+
+/// What is left of a unit's Soul Ring grant, if it wears one.
+fn soul_ring_grant_left(f: &HeroTestFixture) -> Option<i32> {
+    f.world.modifiers.get(f.hero)?.active().find_map(|held| {
+        match (held.kind, crate::game::checked_item_modifier(held.kind)) {
+            (ModifierKind::ItemBuff { amount, .. }, Some(template)) if template.temp_mana > 0 => {
+                Some(amount)
+            }
+            _ => None,
+        }
+    })
+}
+
+#[test]
+fn an_infernal_blade_paid_from_soul_ring_mana_is_not_taken_again_when_the_grant_lapses() {
+    let mut f = HeroTestFixture::new(HeroId::DOOM_BRINGER, 150);
+    f.set_level_and_skills(f.hero, 7, [1, 1, 4, 1, 1]);
+    f.set_level_and_skills(f.foe, 15, [0, 0, 0, 0]);
+    f.world.set_order(f.foe, UnitOrder::Stand);
+    super::hero_harness::give_item_key(&mut f.world, f.hero, 0, "item_soul_ring");
+    f.world.fill_pools(f.hero);
+    f.world.mana.get_mut(f.hero).expect("mana").mana = Fixed::from_int(100);
+    f.order(
+        0,
+        Order::ToggleAuto {
+            slot: AbilitySlot(2),
+        },
+    );
+    f.use_item(0, 0, Target::None);
+    let grant = soul_ring_grant_left(&f).expect("Soul Ring grants temporary mana");
+    assert_eq!(grant, 170);
+
+    let cost = f
+        .world
+        .ability_mana_cost(f.hero, AbilityId::INFERNAL_BLADE, 4);
+    assert!(cost > 0);
+    f.order(
+        0,
+        Order::Attack {
+            target: Target::Unit(wire_id(f.foe)),
+        },
+    );
+    for _ in 0..60 {
+        if f.has_effect(f.foe, EffectId::INFERNAL_BLADE_BURN) {
+            break;
+        }
+        f.step(1);
+    }
+    assert!(f.has_effect(f.foe, EffectId::INFERNAL_BLADE_BURN));
+    assert_eq!(
+        soul_ring_grant_left(&f),
+        Some(170 - cost),
+        "the autocast orb spends temporary mana first"
+    );
+
+    f.world.set_order(f.hero, UnitOrder::Stand);
+    let mut before = f.world.mana.get(f.hero).expect("mana").mana;
+    for _ in 0..rules::TICKS_PER_SECOND * 11 {
+        if soul_ring_grant_left(&f).is_none() {
+            break;
+        }
+        before = f.world.mana.get(f.hero).expect("mana").mana;
+        f.step(1);
+    }
+    assert_eq!(soul_ring_grant_left(&f), None, "the grant lapsed");
+    let lost = before - f.world.mana.get(f.hero).expect("mana").mana;
+    assert!(
+        (170 - cost - 1..=170 - cost).contains(&lost.to_int()),
+        "the lapse takes back only the unspent {} mana, not {lost:?}",
+        170 - cost
+    );
+}
+
+/// Sets a unit's health to `permille` thousandths of its maximum.
+fn set_health_permille(f: &mut HeroTestFixture, unit: crate::game::Entity, permille: i32) {
+    let most = f.max_hp(unit);
+    f.world.health.get_mut(unit).expect("standing").hp = most.mul_ratio(permille, 1000);
+}
+
+#[test]
+fn a_doomed_hero_may_be_denied_strictly_below_a_quarter_of_its_health_while_doomed() {
+    let mut f = HeroTestFixture::new(HeroId::DOOM_BRINGER, 300);
+    f.set_level_and_skills(f.hero, 18, [0, 0, 0, 3, 1]);
+    f.set_level_and_skills(f.foe, 18, [0, 0, 0, 0]);
+    f.world.fill_pools(f.hero);
+    let foe = f.foe;
+    set_health_permille(&mut f, foe, 240);
+    assert!(!f.world.deniable(foe), "no hero is deniable on its own");
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(3), Target::Unit(wire_id(foe)))
+    );
+    assert!(f.has_effect(foe, EffectId::DOOM));
+    for (permille, deniable) in [(240, true), (250, false), (260, false)] {
+        set_health_permille(&mut f, foe, permille);
+        assert_eq!(
+            f.world.deniable(foe),
+            deniable,
+            "at {permille} thousandths of its health"
+        );
+    }
+
+    // An ally of the doomed hero may order the deny.
+    let ally = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (450, 0));
+    set_health_permille(&mut f, foe, 240);
+    let slot = f.world.seats[2].slot;
+    let deny = Order::Attack {
+        target: Target::Unit(wire_id(foe)),
+    };
+    assert_eq!(
+        f.world.validate_order(slot, Some(wire_id(ally)), &deny),
+        Ok(())
+    );
+
+    f.world
+        .remove_modifiers_where(foe, crate::game::RemovalReason::Expired, |held| {
+            held.kind.effect_id() == EffectId::DOOM
+        });
+    assert!(
+        !f.world.deniable(foe),
+        "Doom gone, the hero is no longer deniable"
+    );
+}

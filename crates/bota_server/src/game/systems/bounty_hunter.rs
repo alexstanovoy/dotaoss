@@ -668,6 +668,11 @@ impl World {
                 }
             }
         }
+        // Shurikens thrown while these resolved (a Lotus Orb's reflection) fly on after them,
+        // within the same bound as any other throw.
+        kept.append(&mut self.bounty_hunter.shurikens);
+        let excess = kept.len().saturating_sub(MAX_SHURIKENS);
+        kept.drain(..excess);
         self.bounty_hunter.shurikens = kept;
     }
 

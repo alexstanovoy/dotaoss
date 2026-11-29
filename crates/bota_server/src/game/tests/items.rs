@@ -873,3 +873,303 @@ fn an_overlord_rank_at_its_cap_comes_back_at_its_cap_when_the_domination_ends() 
     );
     assert!(f.world.specialist.is_idle());
 }
+
+/// What is left of a unit's Soul Ring grant, if it wears one.
+fn soul_ring_grant_left(world: &World, unit: Entity) -> Option<i32> {
+    world.modifiers.get(unit)?.active().find_map(|held| {
+        match (held.kind, crate::game::checked_item_modifier(held.kind)) {
+            (ModifierKind::ItemBuff { amount, .. }, Some(template)) if template.temp_mana > 0 => {
+                Some(amount)
+            }
+            _ => None,
+        }
+    })
+}
+
+#[test]
+fn a_fractional_upkeep_spends_a_soul_ring_grant_at_its_true_rate() {
+    let mut world = World::new();
+    let hero = hero_at(&mut world, Vec2::from_ints(5000, 5000));
+    world.step();
+    let soul_ring = bota_core::item_by_key("item_soul_ring").expect("Soul Ring");
+    hand_item(&mut world, hero, soul_ring, 0);
+    let mut events = Vec::new();
+    assert!(world.use_item(hero, 0, Target::None, &mut events));
+    assert_eq!(soul_ring_grant_left(&world, hero), Some(170));
+
+    let third = Fixed::from_ratio(1, 3);
+    let before = world.mana.get(hero).expect("mana").mana;
+    for _ in 0..30 {
+        assert_eq!(world.spend_mana(hero, third), third);
+    }
+    assert_eq!(
+        (before - world.mana.get(hero).expect("mana").mana).to_int(),
+        9,
+        "thirty thirds of a mana, short of the last raw step"
+    );
+    assert_eq!(
+        soul_ring_grant_left(&world, hero),
+        Some(161),
+        "the grant shrinks by what was spent, not by nothing or a whole unit per payment"
+    );
+}
+
+/// Whether `effect` of a Tidehunter spell in `slot` reaches a foe carrying a Linken's Sphere,
+/// and whether the sphere went on cooldown.
+fn tidehunter_spell_through_linkens(slot: u8, effect: EffectId) -> (bool, bool) {
+    let mut f = super::hero_harness::HeroTestFixture::new(HeroId::TIDEHUNTER, 250);
+    f.set_level_and_skills(f.hero, 12, [4, 0, 0, 0, 0]);
+    super::hero_harness::grant_shard(&mut f.world, f.hero);
+    super::hero_harness::give_item_key(&mut f.world, f.foe, 0, "item_sphere");
+    f.cast(0, slot, Target::Unit(wire_id(f.foe)));
+    f.step(20);
+    let sphere = f.world.inventory.get(f.foe).expect("bag").slots[0]
+        .as_ref()
+        .expect("Linken's Sphere");
+    (f.has_effect(f.foe, effect), sphere.cooldown > 0)
+}
+
+#[test]
+fn linkens_sphere_absorbs_gush_and_dead_in_the_water_at_impact() {
+    for (slot, effect) in [
+        (0, EffectId::TIDEHUNTER_GUSH),
+        (3, EffectId::TIDEHUNTER_DEAD_IN_THE_WATER),
+    ] {
+        let (reached, spent) = tidehunter_spell_through_linkens(slot, effect);
+        assert!(!reached, "{effect:?} is absorbed");
+        assert!(spent, "absorbing {effect:?} puts the sphere on cooldown");
+    }
+}
+
+/// Ticks a Magic Missile an Anti-Mage sends back stuns its Vengeful Spirit for: reflected by
+/// an active Counterspell or else by a Lotus Orb, the Anti-Mage holding Counterspell's
+/// reflected debuff duration talent or not.
+fn reflected_missile_stun(counterspell: bool, talented: bool) -> u32 {
+    let mut f = super::hero_harness::HeroTestFixture::with_foe(
+        HeroId::VENGEFUL_SPIRIT,
+        HeroId::ANTIMAGE,
+        400,
+    );
+    f.set_level_and_skills(f.hero, 10, [4, 0, 0, 0]);
+    f.set_level_and_skills(f.foe, 10, [0, 0, 4, 0, 0]);
+    if talented {
+        assert!(f.world.learn_talent(f.foe, bota_proto::TalentSlot(1)));
+    }
+    if counterspell {
+        assert!(
+            f.world
+                .begin_ability(f.foe, bota_proto::AbilitySlot(2), Target::None)
+        );
+    } else {
+        f.world.put_modifier(
+            f.foe,
+            crate::game::Modifier::new(
+                ModifierKind::EchoShell,
+                Some(f.foe),
+                Some(Inflictor::Item(ItemId::LOTUS_ORB)),
+                Some(180),
+            ),
+        );
+    }
+    f.cast(0, 0, Target::Unit(wire_id(f.foe)));
+    let missile = Some(Inflictor::Ability(bota_proto::AbilityId::MAGIC_MISSILE));
+    for _ in 0..90 {
+        f.step(1);
+        let stun = f.world.modifiers.get(f.hero).and_then(|on_it| {
+            on_it.active().find_map(|held| {
+                (held.kind == ModifierKind::Stunned && held.inflictor == missile)
+                    .then_some(held.ticks_total)
+                    .flatten()
+            })
+        });
+        if let Some(ticks) = stun {
+            return ticks;
+        }
+    }
+    panic!("the missile is sent back")
+}
+
+#[test]
+fn a_lotus_orb_on_an_anti_mage_does_not_borrow_counterspells_reflected_debuff_duration() {
+    assert_eq!(
+        reflected_missile_stun(false, true),
+        reflected_missile_stun(false, false),
+        "a Lotus Orb reflection carries no Counterspell talent"
+    );
+    assert!(
+        reflected_missile_stun(true, true) > reflected_missile_stun(true, false),
+        "a Counterspell reflection carries its talent's debuff duration"
+    );
+}
+
+/// Puts a Mage Slayer's spell amplification cut from `by` on `unit`, for ten seconds.
+fn mage_slayer_cut(world: &mut World, unit: Entity, by: Entity) {
+    world.put_modifier(
+        unit,
+        crate::game::Modifier::new(
+            ModifierKind::Laid {
+                item: ItemId::MAGE_SLAYER,
+                since: world.tick,
+                potency: bota_core::ItemPotency::FULL,
+            },
+            Some(by),
+            Some(Inflictor::Item(ItemId::MAGE_SLAYER)),
+            Some(300),
+        ),
+    );
+    world.refresh_stats();
+    assert!(world.stats.get(unit).expect("stats").spell_amp_debuff_bp > 0);
+}
+
+/// Damage a foe takes from `key` used on it by a Lion under a Mage Slayer's cut or not, over
+/// `ticks` after the use; `soul_burn` lays 400 pure damage for an Orchid's end burst to repeat.
+fn item_damage_from_lion(key: &str, cut: bool, soul_burn: bool, ticks: u32) -> i32 {
+    let mut f = super::hero_harness::HeroTestFixture::new(HeroId::LION, 400);
+    let item = super::hero_harness::give_item_key(&mut f.world, f.hero, 0, key);
+    super::hero_harness::full_mana(&mut f.world, f.hero);
+    let disarmed = ModifierKind::Control {
+        control: bota_core::Control::Disarm,
+        effect: EffectId::DISARMED,
+    };
+    put_on(&mut f.world, f.hero, disarmed, ticks + 30);
+    if cut {
+        mage_slayer_cut(&mut f.world, f.hero, f.foe);
+    }
+    let foe = f.foe;
+    f.use_item_on(0, 0, foe);
+    if soul_burn {
+        f.world.hits.push_back(crate::game::Hit::spell(
+            Some(f.hero),
+            None,
+            f.foe,
+            400,
+            DamageKind::Pure,
+            rules::NOMINAL_BP,
+        ));
+    }
+    let mut dealt = 0;
+    for tick in 0..ticks {
+        if cut && tick + 5 == ticks {
+            // Laid anew, as a Mage Slayer's next blow lays it, for the end of the use.
+            mage_slayer_cut(&mut f.world, f.hero, f.foe);
+        }
+        dealt += f
+            .world
+            .step()
+            .iter()
+            .filter_map(|event| match event.kind() {
+                EventKind::Damaged {
+                    target,
+                    inflictor,
+                    amount,
+                    ..
+                } if target == wire_id(foe) && inflictor == Some(Inflictor::Item(item)) => {
+                    Some(amount)
+                }
+                _ => None,
+            })
+            .sum::<i32>();
+    }
+    dealt
+}
+
+#[test]
+fn a_mage_slayer_cut_on_the_user_weakens_an_ethereal_blade_blast() {
+    let full = item_damage_from_lion("item_ethereal_blade", false, false, 45);
+    let cut = item_damage_from_lion("item_ethereal_blade", true, false, 45);
+    assert!(full > 0, "the blast lands");
+    assert!(
+        cut < full,
+        "the cut user's blast is weaker ({cut} of {full})"
+    );
+}
+
+#[test]
+fn a_mage_slayer_cut_on_the_orchid_user_weakens_its_end_burst() {
+    let full = item_damage_from_lion("item_orchid", false, true, 165);
+    let cut = item_damage_from_lion("item_orchid", true, true, 165);
+    assert!(full > 0, "the burst lands");
+    assert!(
+        cut < full,
+        "the cut user's burst is weaker ({cut} of {full})"
+    );
+}
+
+#[test]
+fn a_storm_brewling_cyclone_deals_its_landing_damage_as_its_target_touches_down() {
+    let mut f = super::hero_harness::HeroTestFixture::new(HeroId::BREWMASTER, 400);
+    let cyclone = Some(Inflictor::Ability(bota_proto::AbilityId::STORM_CYCLONE));
+    let foe = f.foe;
+    assert!(
+        f.world
+            .cast_storm_cyclone(f.hero, 0, Target::Unit(wire_id(foe)))
+    );
+    assert!(f.has_effect(foe, EffectId::STORM_CYCLONE));
+    let mut landed = None;
+    for _ in 0..rules::TICKS_PER_SECOND * 6 {
+        let events = f.world.step();
+        landed = landed.or_else(|| {
+            events.iter().find_map(|event| match event.kind() {
+                EventKind::Damaged {
+                    target,
+                    inflictor,
+                    amount,
+                    ..
+                } if target == wire_id(foe) && inflictor == cyclone => Some(amount),
+                _ => None,
+            })
+        });
+        if landed.is_some() {
+            assert!(
+                !f.has_effect(foe, EffectId::STORM_CYCLONE),
+                "the damage lands as the lift ends"
+            );
+            break;
+        }
+    }
+    assert!(
+        landed.is_some_and(|amount| amount > 0),
+        "the landing damage is dealt"
+    );
+}
+
+#[test]
+fn an_aeon_disk_starts_its_six_second_cooldown_once_as_it_is_assembled() {
+    let mut world = World::new();
+    let hero = seated_hero(&mut world, Vec2::from_ints(5000, 5000), HeroId::SVEN);
+    world.step();
+    let parts = [ItemId(27), ItemId(28), ItemId(353)];
+    let bag = world.inventory.get_mut(hero).expect("bag");
+    for (slot, part) in parts.into_iter().enumerate() {
+        bag.slots[slot] = ItemStack::bought(part, SlotId(0), world.tick);
+    }
+    world.assemble_bags();
+    let disk = |world: &World| {
+        world
+            .inventory
+            .get(hero)
+            .expect("bag")
+            .slots
+            .iter()
+            .flatten()
+            .find(|stack| stack.id == ItemId::AEON_DISK)
+            .copied()
+            .expect("an assembled Aeon Disk")
+    };
+    assert_eq!(disk(&world).cooldown, 6 * rules::TICKS_PER_SECOND);
+
+    for _ in 0..6 * rules::TICKS_PER_SECOND {
+        world.step();
+    }
+    assert_eq!(disk(&world).cooldown, 0, "the first wait runs out");
+    let at = world
+        .inventory
+        .get(hero)
+        .expect("bag")
+        .slots
+        .iter()
+        .position(|stack| stack.is_some_and(|stack| stack.id == ItemId::AEON_DISK))
+        .expect("held");
+    assert!(world.move_item(SlotId(0), hero, at, 5));
+    assert_eq!(disk(&world).cooldown, 0, "moving it starts no wait again");
+}

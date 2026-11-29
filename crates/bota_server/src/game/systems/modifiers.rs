@@ -250,6 +250,12 @@ impl World {
         {
             pool.mana = (pool.mana - Fixed::from_int(amount)).max(Fixed::ZERO);
         }
+        if checked_item_modifier(removed.kind).is_some_and(|template| template.temp_mana > 0) {
+            let fractions = &mut self.item_wave_c.temp_mana_fractions;
+            if let Ok(index) = fractions.binary_search_by_key(&unit, |&(held, _)| held) {
+                fractions.remove(index);
+            }
+        }
         if reason != RemovalReason::Replaced
             && removed.kind.controls(bota_core::Control::Stun)
             && !self.controlled(unit, bota_core::Control::Stun)
@@ -619,6 +625,16 @@ impl World {
         polarity: crate::game::Dispel,
         power: crate::game::DispelPower,
     ) -> bool {
+        self.dispel_count(on, polarity, power) != 0
+    }
+
+    /// As [`World::dispel`], answering how many records it removed.
+    pub(crate) fn dispel_count(
+        &mut self,
+        on: Entity,
+        polarity: crate::game::Dispel,
+        power: crate::game::DispelPower,
+    ) -> usize {
         self.remove_modifiers_where(on, RemovalReason::Dispelled, |m| {
             m.ticks_left != Some(0)
                 && !m.kind.undispellable()
@@ -643,7 +659,7 @@ impl World {
                             }
                         }
                 })
-        }) != 0
+        })
     }
 
     pub(crate) fn is_debuff_immune(&self, entity: Entity) -> bool {
@@ -1570,30 +1586,73 @@ impl World {
             .collect()
     }
 
-    /// Reduces any active temporary bonus mana (Soul Ring) by `spent` when mana is consumed.
-    pub(crate) fn consume_temp_mana(&mut self, entity: Entity, mut spent: i32) {
-        if spent <= 0 {
+    /// Spends up to `amount` of a unit's own mana and answers what it paid: never more than the
+    /// pool holds. Temporary mana goes first, so what was paid comes off any Soul Ring grant
+    /// and the grant's lapse takes back only what is left of it. Every voluntary cost and
+    /// upkeep pays through here; a hostile drain does not ([`World::drain_mana`]).
+    pub(crate) fn spend_mana(&mut self, entity: Entity, amount: Fixed) -> Fixed {
+        let Some(pool) = self.mana.get_mut(entity) else {
+            return Fixed::ZERO;
+        };
+        let paid = amount.min(pool.mana).max(Fixed::ZERO);
+        pool.mana -= paid;
+        self.spend_temp_mana(entity, paid);
+        paid
+    }
+
+    /// Takes `spent` off a unit's temporary mana grants, whole units at a time: a fraction of
+    /// one waits for the next payment, so a fractional upkeep paid every tick consumes the
+    /// grant at its true rate.
+    fn spend_temp_mana(&mut self, entity: Entity, spent: Fixed) {
+        if spent <= Fixed::ZERO {
             return;
+        }
+        let fractions = &mut self.item_wave_c.temp_mana_fractions;
+        let at = fractions.binary_search_by_key(&entity, |&(unit, _)| unit);
+        let total = spent + at.map_or(Fixed::ZERO, |index| fractions[index].1);
+        let whole = total.to_int();
+        let rest = total - Fixed::from_int(whole);
+        let granted = self.consume_temp_mana(entity, whole);
+        let fractions = &mut self.item_wave_c.temp_mana_fractions;
+        match at {
+            Ok(index) if granted && rest > Fixed::ZERO => fractions[index].1 = rest,
+            Ok(index) => {
+                fractions.remove(index);
+            }
+            Err(index) if granted && rest > Fixed::ZERO => fractions.insert(index, (entity, rest)),
+            Err(_) => {}
+        }
+    }
+
+    /// Reduces any active temporary bonus mana (Soul Ring) by `spent` whole units of mana
+    /// consumed; answers whether any of a grant is left. A unit with no grant is left
+    /// untouched, its modifiers not marked changed.
+    pub(crate) fn consume_temp_mana(&mut self, entity: Entity, mut spent: i32) -> bool {
+        let granting = |held: &Modifier| {
+            held.ticks_left != Some(0)
+                && matches!(held.kind, ModifierKind::ItemBuff { amount, .. } if amount > 0)
+                && checked_item_modifier(held.kind).is_some_and(|template| template.temp_mana > 0)
+        };
+        let granted = self
+            .modifiers
+            .get(entity)
+            .is_some_and(|on_it| on_it.0.iter().any(granting));
+        if !granted || spent <= 0 {
+            return granted;
         }
         let Some(on_it) = self.modifiers.get_mut(entity) else {
-            return;
+            return false;
         };
-        for held in on_it.0.iter_mut() {
-            let temporary =
-                checked_item_modifier(held.kind).is_some_and(|template| template.temp_mana > 0);
-            if spent == 0 {
-                break;
-            }
-            if held.ticks_left != Some(0)
-                && let ModifierKind::ItemBuff { ref mut amount, .. } = held.kind
-                && temporary
-                && *amount > 0
-            {
-                let used = spent.min(*amount);
+        let mut left = false;
+        for held in on_it.0.iter_mut().filter(|held| granting(held)) {
+            if let ModifierKind::ItemBuff { ref mut amount, .. } = held.kind {
+                let used = spent.clamp(0, *amount);
                 *amount -= used;
                 spent -= used;
+                left |= *amount > 0;
             }
         }
+        left
     }
 
     /// New item callbacks due at natural expiry run before their records are removed.
@@ -1710,12 +1769,7 @@ impl World {
             let burst = (i64::from(amount) * i64::from(template.damage_burn_end_pct) / 100)
                 .clamp(0, i64::from(i32::MAX)) as i32;
             if burst > 0 {
-                let amp_bp = modifier
-                    .source
-                    .and_then(|s| self.stats.get(s))
-                    .map_or(rules::NOMINAL_BP, |st| {
-                        st.magic_amp_bp.saturating_add(st.spell_amp_bp())
-                    });
+                let amp_bp = self.outgoing_spell_amp_bp(modifier.source, DamageKind::Magical);
                 self.push_hit_with_amp(
                     modifier.source,
                     entity,

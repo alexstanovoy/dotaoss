@@ -594,11 +594,7 @@ impl World {
                     });
                     continue;
                 }
-                if drain > 0
-                    && let Some(m) = self.mana.get_mut(nova.owner)
-                {
-                    m.mana = (m.mana - Fixed::from_int(drain)).max(Fixed::ZERO);
-                }
+                self.spend_mana(nova.owner, Fixed::from_int(drain));
                 self.refresh_pulse_nova_resistance(nova.owner, lvl);
                 self.emit_pulse_nova_wave(nova.owner, lvl);
                 nova.next_pulse_tick = self.tick.saturating_add(rules::TICKS_PER_SECOND);

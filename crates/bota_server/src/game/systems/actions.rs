@@ -2662,6 +2662,30 @@ impl World {
         }
     }
 
+    /// Pays an autocast attack modifier's cost on the swing it rides: in health under Blood
+    /// Magic, otherwise in mana, temporary mana first. Pays nothing and answers `false` when
+    /// the unit cannot afford it.
+    pub(crate) fn pay_attack_modifier_cost(
+        &mut self,
+        by: Entity,
+        ability: AbilityId,
+        level: u8,
+    ) -> bool {
+        let cost = self.ability_mana_cost(by, ability, level);
+        if self.pay_blood_magic_cost(by, cost) {
+            return true;
+        }
+        if self
+            .mana
+            .get(by)
+            .is_none_or(|pool| pool.mana < Fixed::from_int(cost))
+        {
+            return false;
+        }
+        self.spend_mana(by, Fixed::from_int(cost));
+        true
+    }
+
     /// Whether an entity wears the fountain's Fountain Damage.
     pub(super) fn wears_fountain_passive(&self, entity: Entity) -> bool {
         self.modifiers.get(entity).is_some_and(|on_it| {
@@ -2684,7 +2708,8 @@ impl World {
         swing: Swing,
         ability: Option<AbilityId>,
     ) {
-        self.trigger_retaliate(attacker, on);
+        let mut riders = swing.riders;
+        riders.retaliation = self.retaliation(attacker, on);
         let magical = self.attack_deals_magical(attacker, on);
         self.hits.push_back(Hit {
             proc: swing.proc,
@@ -2714,7 +2739,7 @@ impl World {
             spares: false,
             reflected: false,
             pierces_immunity: false,
-            riders: swing.riders,
+            riders,
             category: swing.category,
             no_lifesteal: swing.no_lifesteal,
             chaos_strike: swing.chaos_strike,
@@ -2766,8 +2791,9 @@ impl World {
     /// seen by its side from the throw.
     pub(super) fn throw_at(&mut self, attacker: Entity, on: Entity, swing: Swing, speed: Fixed) {
         let target = self.try_bulwark_redirect(attacker, on);
-        self.trigger_retaliate(attacker, target);
-        self.throw_raw_projectile(attacker, target, swing.clone(), speed);
+        let mut main = swing.clone();
+        main.riders.retaliation = self.retaliation(attacker, target);
+        self.throw_raw_projectile(attacker, target, main, speed);
         self.fire_serpent_ward_split_shots(attacker, target, swing, speed);
     }
 

@@ -200,13 +200,8 @@ impl World {
             .get(by)
             .and_then(|b| b.slots.iter().find(|s| s.id == ab))
             .is_some_and(|s| s.cooldown == 0);
-        let cost = self.ability_mana_cost(by, ab, lvl);
-        let has_mp = self.mana.get(by).is_some_and(|m| m.mana.to_int() >= cost);
-        if !cd_ready || !has_mp {
+        if !cd_ready || !self.pay_attack_modifier_cost(by, ab, lvl) {
             return HitEffect::None;
-        }
-        if let Some(m) = self.mana.get_mut(by) {
-            m.mana -= Fixed::from_int(cost);
         }
         let cd = self.ability_cooldown(by, ab, lvl);
         if let Some(book) = self.abilities.get_mut(by)

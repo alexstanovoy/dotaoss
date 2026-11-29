@@ -647,3 +647,110 @@ fn huskar_starts_no_manual_burning_spear_swing_mid_leap() {
         f.step(1);
     }
 }
+
+#[test]
+fn a_lotus_orb_reflected_life_break_leaps_back_at_huskar_and_ends_its_charge() {
+    let mut f = huskar_arena(450);
+    set_huskar_skills(&mut f, 25, 0, 0, 0, 3);
+    for unit in [f.hero, f.foe] {
+        f.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+        );
+    }
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::EchoShell,
+            Some(f.foe),
+            Some(bota_proto::Inflictor::Item(ItemId::LOTUS_ORB)),
+            Some(180),
+        ),
+    );
+    f.world.refresh_stats();
+    let life_break = Some(bota_proto::Inflictor::Ability(AbilityId::LIFE_BREAK));
+    let r = slot_of(&f.world, f.hero, AbilityId::LIFE_BREAK);
+    f.cast(0, r, Target::Unit(wire_id(f.foe)));
+    let mut struck = Vec::new();
+    for _ in 0..90 {
+        for event in f.world.step() {
+            if let bota_proto::EventKind::Damaged {
+                source,
+                target,
+                inflictor,
+                ..
+            } = event.kind()
+                && inflictor == life_break
+            {
+                struck.push((source, target));
+            }
+        }
+    }
+    let (hero, foe) = (wire_id(f.hero), wire_id(f.foe));
+    assert!(
+        struck.contains(&(Some(hero), foe)),
+        "Huskar's Life Break lands"
+    );
+    assert!(
+        struck.contains(&(Some(foe), hero)),
+        "and the reflected one leaps back and lands on Huskar"
+    );
+    for unit in [f.hero, f.foe] {
+        assert!(
+            !f.has_effect(unit, EffectId::HUSKAR_LIFE_BREAK_CHARGE),
+            "every leap has ended its charge"
+        );
+        assert!(!f.world.is_life_breaking(unit));
+    }
+}
+
+/// Health Huskar regains from a Cauterize cast at half health wearing a Strong-only dispellable
+/// debuff, which its Basic Dispel cannot remove, or not.
+fn cauterize_heal(strong_only_debuff: bool) -> Fixed {
+    let mut f = huskar_arena(900);
+    set_huskar_skills(&mut f, 25, 0, 0, 4, 0);
+    grant_shard(&mut f.world, f.hero);
+    let e_slot = slot_of(&f.world, f.hero, AbilityId::BERSERKERS_BLOOD);
+    if strong_only_debuff {
+        f.world.put_modifier(
+            f.hero,
+            Modifier::new(
+                ModifierKind::StatMod {
+                    effect: EffectId::DARK_SEER_WALL_SLOW,
+                    dispel: bota_core::Dispel::Strong,
+                    stackable: false,
+                    delta: bota_core::StatDelta {
+                        move_speed_pct: -30,
+                        ..bota_core::StatDelta::ZERO
+                    },
+                    flags: bota_core::ModFlags::NONE,
+                },
+                Some(f.foe),
+                None,
+                Some(300),
+            ),
+        );
+    }
+    let max_hp = f.max_hp(f.hero);
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(max_hp.to_int() / 2);
+    f.world.refresh_stats();
+    f.cast(0, e_slot, Target::None);
+    f.step(5);
+    assert_eq!(
+        f.has_effect(f.hero, EffectId::DARK_SEER_WALL_SLOW),
+        strong_only_debuff,
+        "a Basic Dispel leaves a Strong-only debuff on"
+    );
+    let after_cost = f.hp(f.hero);
+    f.step(95);
+    f.hp(f.hero) - after_cost
+}
+
+#[test]
+fn cauterize_heals_per_debuff_it_actually_removed() {
+    assert_eq!(
+        cauterize_heal(true),
+        cauterize_heal(false),
+        "a debuff the dispel left on adds no heal"
+    );
+}

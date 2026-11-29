@@ -74,10 +74,7 @@ impl World {
         let spend = Fixed {
             raw: (i64::from(cur_mana.raw) * i64::from(cost_pct) / 100) as i32,
         };
-        let remaining = (cur_mana - spend).max(Fixed::ZERO);
-        if let Some(m) = self.mana.get_mut(caster) {
-            m.mana = remaining;
-        }
+        let remaining = cur_mana - self.spend_mana(caster, spend);
         let dmg_pct_milli = self.lv(caster, &data.mana_pool_damage_pct, lvl).0;
         let bonus = (i64::from(remaining.raw) * i64::from(dmg_pct_milli)
             / (100_000 * i64::from(Fixed::ONE.raw))) as i32;

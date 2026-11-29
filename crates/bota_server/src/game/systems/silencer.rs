@@ -212,12 +212,8 @@ impl World {
         {
             return HitEffect::None;
         }
-        let cost = self.ability_mana_cost(by, ab, lvl);
-        if self.mana.get(by).map_or(0, |m| m.mana.to_int()) < cost {
+        if !self.pay_attack_modifier_cost(by, ab, lvl) {
             return HitEffect::None;
-        }
-        if let Some(m) = self.mana.get_mut(by) {
-            m.mana -= Fixed::from_int(cost);
         }
         let idx = usize::from(lvl - 1);
         let bounce_left = self

@@ -196,11 +196,8 @@ impl World {
         // `burn_val.0` is in thousandths (e.g. 12.5% = 12_500).
         let burn_mana = (i64::from(max_mana) * i64::from(burn_val.0) / 100_000)
             .clamp(0, i64::from(i32::MAX)) as i32;
-        if burn_mana > 0
-            && !self.blocks_instant_effect(on, false)
-            && let Some(mp) = self.mana.get_mut(on)
-        {
-            mp.mana = (mp.mana - Fixed::from_int(burn_mana)).max(Fixed::ZERO);
+        if burn_mana > 0 && !self.blocks_instant_effect(on, false) {
+            self.drain_mana(on, Fixed::from_int(burn_mana));
         }
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         self.push_hit_with_amp(

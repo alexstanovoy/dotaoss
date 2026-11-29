@@ -383,9 +383,9 @@ impl World {
     /// of what it can hold, a ward below
     /// [`WARD_DENY_HP_PCT`](bota_core::rules::WARD_DENY_HP_PCT), a building
     /// below [`DENY_BUILDING_HP_PCT`](bota_core::rules::DENY_BUILDING_HP_PCT).
-    /// Nothing else of your own goes at all
-    /// (Dota lets a hero go below a quarter only under a debuff nothing here
-    /// puts on).
+    /// A hero goes only under an effect that lets it, strictly below that
+    /// effect's share of its health ([`World::hero_deny_pct`]); nothing else
+    /// of your own goes at all.
     pub fn deniable(&self, entity: Entity) -> bool {
         let (Some(kind), Some(health), Some(stats)) = (
             self.kind.get(entity).copied(),
@@ -394,20 +394,32 @@ impl World {
         ) else {
             return false;
         };
-        if kind == bota_proto::UnitKind::Hero
-            && self.modifiers.get(entity).is_some_and(|mods| {
-                let debuff_immune = crate::game::has_debuff_immunity(mods);
-                mods.active().any(|held| {
-                    matches!(held.kind, bota_core::ModifierKind::ShadowStrike { .. })
-                        && !crate::game::modifier_suppressed_by_immunity(held, debuff_immune)
-                })
-            })
-        {
-            return i64::from(health.hp.raw) * 100
-                < i64::from(stats.max_hp.raw)
-                    * i64::from(bota_core::rules::SHADOW_STRIKE_DENY_HP_PCT);
+        if kind == bota_proto::UnitKind::Hero {
+            return self.hero_deny_pct(entity).is_some_and(|pct| {
+                i64::from(health.hp.raw) * 100 < i64::from(stats.max_hp.raw) * i64::from(pct)
+            });
         }
         deniable(kind, health.hp, stats.max_hp)
+    }
+
+    /// The share of its health (%) below which allies may deny a hero: the largest an active,
+    /// unsuppressed effect on it allows (Shadow Strike's, Doom's `deniable_pct`), if any does.
+    fn hero_deny_pct(&self, hero: Entity) -> Option<i32> {
+        let mods = self.modifiers.get(hero)?;
+        let debuff_immune = crate::game::has_debuff_immunity(mods);
+        mods.active()
+            .filter(|held| !crate::game::modifier_suppressed_by_immunity(held, debuff_immune))
+            .filter_map(|held| match held.kind {
+                bota_core::ModifierKind::ShadowStrike { .. } => {
+                    Some(bota_core::rules::SHADOW_STRIKE_DENY_HP_PCT)
+                }
+                bota_core::ModifierKind::Periodic {
+                    effect: bota_proto::EffectId::DOOM,
+                    ..
+                } => Some(self.doom_deny_pct(held.source)),
+                _ => None,
+            })
+            .max()
     }
 
     /// Whether the attacker's side sees the other one.

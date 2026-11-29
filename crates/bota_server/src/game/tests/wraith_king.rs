@@ -392,7 +392,9 @@ fn vampiric_spirit_lifesteal_wraith_delay_and_scepter_ally_aura() {
         ally_as_before + Fixed::from_int(55)
     );
 
-    // 4. Break disables Vampiric Spirit Wraith Delay (both on WK himself and via his Scepter aura).
+    // 4. Break disables only Vampiric Spirit's lifesteal: a Broken WK still turns himself and,
+    // with his Scepter, an ally in his aura into a wraith (Build 6997 note: "Break only
+    // disables the passive lifesteal component").
     let mut f3 = wk_arena(200);
     set_wk_skills(&mut f3, 12, 0, 0, 0, 0);
     grant_scepter(&mut f3.world, f3.hero);
@@ -402,19 +404,24 @@ fn vampiric_spirit_lifesteal_wraith_delay_and_scepter_ally_aura() {
         Modifier::new(ModifierKind::Broken, Some(f3.foe), None, Some(200)),
     );
     f3.world.refresh_stats();
+    assert_eq!(
+        f3.world.vampiric_spirit_lifesteal_pct(f3.hero),
+        0,
+        "Break disables the lifesteal"
+    );
     f3.world
         .push_hit(Some(f3.foe), ally3, 10_000, DamageKind::Pure, None);
     f3.step(1);
     assert!(
-        !f3.world.alive(ally3) && !f3.world.has_wraith_delay(ally3),
-        "allied hero must not enter Wraith Delay when Scepter WK is Broken"
+        f3.world.alive(ally3) && f3.world.has_wraith_delay(ally3),
+        "an allied hero in a Broken Scepter WK's aura still enters Wraith Delay"
     );
     f3.world
         .push_hit(Some(f3.foe), f3.hero, 10_000, DamageKind::Pure, None);
     f3.step(1);
     assert!(
-        !f3.world.alive(f3.hero) && !f3.world.has_wraith_delay(f3.hero),
-        "Broken WK must not enter Wraith Delay on fatal damage"
+        f3.world.alive(f3.hero) && f3.world.has_wraith_delay(f3.hero),
+        "a Broken WK still enters Wraith Delay on fatal damage"
     );
 }
 

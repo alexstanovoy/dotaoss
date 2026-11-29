@@ -434,6 +434,11 @@ impl World {
                 kept.push(snake);
             }
         }
+        // Snakes launched while these resolved (a Lotus Orb's reflection, Cold Blooded) fly
+        // on after them, within the same bound as any other launch.
+        kept.append(&mut self.medusa.snakes);
+        let excess = kept.len().saturating_sub(MAX_MYSTIC_SNAKES);
+        kept.drain(..excess);
         self.medusa.snakes = kept;
     }
 
@@ -466,14 +471,15 @@ impl World {
         );
 
         if self.alive(target) && !self.blocks_instant_effect(target, false) {
-            if let (Some(mp), Some(st)) = (self.mana.get_mut(target), self.stats.get(target))
-                && st.max_mana > Fixed::ZERO
+            // What the snake brings back is a share of each victim's maximum mana, whatever
+            // the victim actually loses.
+            if let Some(max_mana) = self.stats.get(target).map(|st| st.max_mana)
+                && max_mana > Fixed::ZERO
                 && snake.mana_steal_pct > 0
             {
-                let steal = (i64::from(st.max_mana.to_int()) * i64::from(snake.mana_steal_pct)
-                    / 100) as i32;
-                let drained = steal.min(mp.mana.to_int()).max(0);
-                mp.mana = (mp.mana - Fixed::from_int(drained)).max(Fixed::ZERO);
+                let steal =
+                    (i64::from(max_mana.to_int()) * i64::from(snake.mana_steal_pct) / 100) as i32;
+                self.drain_mana(target, Fixed::from_int(steal.max(0)));
                 snake.mana_stored = snake.mana_stored.saturating_add(steal.max(0));
             }
             if snake.stone_base_ticks > 0 {
