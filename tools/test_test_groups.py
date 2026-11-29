@@ -230,10 +230,10 @@ class FeatureBuilds(unittest.TestCase):
         return {b.features for b in builds if b.crate == "bota_server"}
 
     def test_a_game_change_lists_only_the_plain_server_build(self):
-        self.assertEqual(self.listed(f"{SERVER}/game/systems/walk.rs"), {("websocket",)})
+        self.assertEqual(self.listed(f"{SERVER}/game/systems/walk.rs"), {("server", "websocket")})
 
     def test_a_change_to_the_profiler_lists_its_feature_build(self):
-        self.assertIn(("phase-profile", "websocket"), self.listed(f"{SERVER}/profile/tests.rs"))
+        self.assertIn(("phase-profile", "server", "websocket"), self.listed(f"{SERVER}/profile/tests.rs"))
 
     def test_a_changed_file_that_names_the_feature_lists_its_build(self):
         scratch = tempfile.TemporaryDirectory()
@@ -243,7 +243,7 @@ class FeatureBuilds(unittest.TestCase):
         root = test_groups.ROOT
         test_groups.ROOT = Path(scratch.name)
         self.addCleanup(setattr, test_groups, "ROOT", root)
-        self.assertIn(("phase-profile", "websocket"), self.listed(f"{SERVER}/game/systems/walk.rs"))
+        self.assertIn(("phase-profile", "server", "websocket"), self.listed(f"{SERVER}/game/systems/walk.rs"))
 
     def test_a_file_only_a_feature_build_compiles_must_run_a_group_of_that_build(self):
         plain = test_groups.plain_build(CRATES["bota_server"])
@@ -253,7 +253,7 @@ class FeatureBuilds(unittest.TestCase):
             profiled: test_groups.Listed({}, {}, sources={f"{SERVER}/lib.rs", f"{SERVER}/profile/record.rs", f"{SERVER}/game/systems/walk.rs"}),
         }
         problems = test_groups.check_feature_files(CRATES, GROUPS, ROUTER, listings)
-        self.assertEqual(problems, [f"{SERVER}/game/systems/walk.rs: only the bota_server build with phase-profile,websocket (test-release) "
+        self.assertEqual(problems, [f"{SERVER}/game/systems/walk.rs: only the bota_server build with phase-profile,server,websocket (test-release) "
                                     "compiles it, but a change to it runs no group of that build (server_profile)"])
 
 
@@ -300,7 +300,7 @@ class Proofs(unittest.TestCase):
         test_groups.list_build = fake_listing
         self.addCleanup(setattr, test_groups, "list_build", original)
         problems = test_groups.check_tests(CRATES, GROUPS, ROUTER, {"bota_server"}, [walk])
-        self.assertIn(("phase-profile", "websocket"), {b.features for b in listed})
+        self.assertIn(("phase-profile", "server", "websocket"), {b.features for b in listed})
         self.assertTrue(any(p.startswith(f"{walk}: only the bota_server build with phase-profile") for p in problems), problems)
 
     def test_a_history_of_values_that_are_no_count_is_as_none(self):
@@ -420,13 +420,13 @@ class SourceListing(unittest.TestCase):
         overlay = {"crates/bota_server/tests/fresh.rs": "#[test]\nfn added() {}\n"}
         listings, _, _ = self.listing("bota_server", overlay, self.with_target("bota_server", "fresh", ["phase-profile"]))
         holding = sorted(b.features for b, listed in listings.items() if "test:fresh" in listed.tests)
-        self.assertEqual(holding, [("phase-profile", "websocket")])
+        self.assertEqual(holding, [("phase-profile", "server", "websocket")])
 
     def test_a_test_gated_on_a_feature_is_read_only_in_the_builds_that_have_it(self):
         lib = "crates/bota_server/src/lib.rs"
         overlay = {lib: test_groups.read_source(lib) + '\n#[cfg(all(test, feature = "phase-profile"))]\n#[test]\nfn timed() {}\n'}
         listings, _, _ = self.listing("bota_server", overlay)
-        self.assertEqual(sorted(b.features for b, listed in listings.items() if "timed" in listed.tests["lib"]), [("phase-profile", "websocket")])
+        self.assertEqual(sorted(b.features for b, listed in listings.items() if "timed" in listed.tests["lib"]), [("phase-profile", "server", "websocket")])
 
     def test_the_files_a_feature_compiles_in_are_that_builds_alone(self):
         listings, _, _ = self.listing("bota_server")
