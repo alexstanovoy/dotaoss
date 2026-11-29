@@ -272,7 +272,16 @@ fn install_unit_reads(lua: &mut Lua, methods: TableId, state: Shared) -> Result<
                         .any(|player| player.unit == Some(id) && player.respawn_left > 0)
                 });
                 let value = match name {
-                    "HasScepter" => Value::Boolean(false),
+                    "HasScepter" => Value::Boolean(
+                        state
+                            .player(id)
+                            .and_then(|player| player.scepter_active)
+                            .unwrap_or_else(|| {
+                                unit.is_some_and(|unit| {
+                                    bota_client_core::AbilityEvalContext::from_unit(unit).scepter
+                                })
+                            }),
+                    ),
                     "IsInvulnerable" | "IsMagicImmune" | "IsChanneling" | "IsUsingAbility" => {
                         let flag = match name {
                             "IsInvulnerable" => bota_proto::StatusFlags::INVULNERABLE,

@@ -101,7 +101,7 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
     let raw_level = view.as_ref().map_or(0, |view| view.level);
     let level = raw_level.max(1);
     let value = match name {
-        "GetAOERadius" => Value::Number(f64::from(aoe_radius(&state, snapshot, identity, level))),
+        "GetAOERadius" => Value::Number(f64::from(aoe_radius(&state, identity, level))),
         "GetCooldown" => Value::Number(cooldown_seconds(identity, level)),
         "GetDuration" => Value::Number(duration_seconds(identity, level)),
         "GetHeroLevelRequiredToUpgrade" => Value::Number(f64::from(required_hero_level(
@@ -162,31 +162,13 @@ fn ability_id(identity: Identity) -> Option<AbilityId> {
     }
 }
 
-fn aoe_radius(
-    state: &State,
-    snapshot: &crate::state::Snapshot,
-    identity: Identity,
-    level: u8,
-) -> i32 {
+fn aoe_radius(state: &State, identity: Identity, level: u8) -> i32 {
+    let context = abilities::owner_context(state, identity.owner());
     if let Some(id) = ability_id(identity) {
-        let mut ctx = state
-            .unit(identity.owner())
-            .map_or_else(AbilityEvalContext::default, AbilityEvalContext::from_unit);
-        if let Some(player) = state
-            .player(identity.owner())
-            .filter(|player| player.team == state.team)
-        {
-            ctx.hero_level = player.level;
-            ctx.scepter |= player.scepter_active.unwrap_or(false);
-            ctx.shard |= player.upgrades.is_some_and(|upgrades| upgrades.shard);
-            if let Some(talent) = snapshot.talents.iter().find(|row| row.slot == player.slot) {
-                ctx.learned_talents = talent.learned;
-            }
-        }
-        return bota_client_core::ability_area_radius(id, level, &ctx);
+        return bota_client_core::ability_area_radius(id, level, &context);
     }
     for key in [&b"radius"[..], b"area_of_effect", b"aoe_radius"] {
-        let value = abilities::special(identity, level, key) / 1000;
+        let value = abilities::special(identity, level, key, &context) / 1000;
         if value > 0 {
             return value;
         }
@@ -224,7 +206,7 @@ fn duration_seconds(identity: Identity, level: u8) -> f64 {
         b"debuff_duration",
         b"slow_duration",
     ] {
-        let raw = abilities::special(identity, level, key);
+        let raw = abilities::special(identity, level, key, &AbilityEvalContext::default());
         if raw > 0 {
             return f64::from(raw) / 1000.0;
         }

@@ -111,6 +111,7 @@ fn read_value(
             identity,
             level,
             super::globals::string(vm, args, 1)?,
+            &abilities::owner_context(state, identity.owner()),
         ))),
         "GetDamageType" => Value::Number(damage_type(identity)),
         "GetToggleState" => Value::Boolean(active.is_some_and(|ability| ability.on)),
