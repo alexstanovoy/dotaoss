@@ -831,7 +831,8 @@ pub const TOWER_DAMAGE_SPREAD: i32 = 4;
 pub const TOWER_TIER_ARMOR: [i32; 4] = [12, 16, 16, 21];
 /// A tower's attack speed.
 pub const TOWER_ATTACK_SPEED: i32 = 110;
-/// How fast a tower turns, in brads per tick: a `MovementTurnRate` of 1.
+/// Raw tower KV `MovementTurnRate` 1, in brads per tick. The tower class does not apply it;
+/// [`crate::KindDef::turns_to_target`] determines whether this value reaches derived stats.
 pub const TOWER_TURN_RATE_BRADS: u16 = 11_590;
 /// Gold paid to the hero that strikes a tower down, on top of its team
 /// bounty, indexed by tier minus one: fixed since Dota 7.42 ("Buildings no longer have variable

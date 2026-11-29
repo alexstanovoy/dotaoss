@@ -537,3 +537,101 @@ fn kez_shodo_sai_parry_locks_facing_while_rooted_and_casting() {
         "Shodo Sai parry must hold facing orientation while rooted and casting"
     );
 }
+
+#[test]
+fn map_buildings_attack_behind_without_changing_their_placed_facing() {
+    use crate::game::Place;
+    for def in bota_core::TOWERS
+        .iter()
+        .chain(std::iter::once(&bota_core::FOUNTAIN))
+    {
+        for offset in [
+            Vec2::from_ints(-300, 0),
+            Vec2::from_ints(0, -300),
+            Vec2::from_ints(0, 300),
+        ] {
+            let mut world = World::new();
+            let at = Vec2::from_ints(5000, 5000);
+            let building =
+                world.spawn_building(def, Team::Radiant, at, Place::Tower { lane: 0, tier: 1 });
+            let enemy = world.spawn_creep(&bota_core::MELEE_CREEP, Team::Dire, at + offset, 0, 0);
+            world.transform.get_mut(building).expect("building").facing =
+                bota_proto::Angle { brads: 1234 };
+            world.settle();
+            let before = world.health.get(enemy).expect("enemy").hp;
+            world.set_target(building, enemy);
+            world.set_order(
+                building,
+                crate::game::UnitOrder::Attack {
+                    target: enemy,
+                    last_seen: at + offset,
+                },
+            );
+            world.step();
+            if def.kind == UnitKind::Tower {
+                assert_eq!(
+                    swinging(&world, building),
+                    Some(enemy),
+                    "tower at {offset:?} starts attacking behind itself on the first tick"
+                );
+            }
+            for _ in 0..90 {
+                world.step();
+            }
+            assert_eq!(
+                facing_of(&world, building),
+                1234,
+                "the map orientation survives attacks"
+            );
+            assert!(
+                world
+                    .health
+                    .get(enemy)
+                    .is_none_or(|health| health.hp < before),
+                "the building released an attack"
+            );
+        }
+    }
+}
+
+#[test]
+fn immobile_serpent_and_plague_wards_still_turn_before_attacking() {
+    for def in [
+        &bota_core::heroes::shadow_shaman::SERPENT_WARD_UNIT,
+        &bota_core::heroes::venomancer::PLAGUE_WARD_UNIT,
+    ] {
+        let mut world = World::new();
+        let at = Vec2::from_ints(5000, 5000);
+        let ward = world.spawn_creep(def, Team::Radiant, at, 0, 0);
+        let enemy = world.spawn_creep(
+            &bota_core::MELEE_CREEP,
+            Team::Dire,
+            at + Vec2::from_ints(-300, 0),
+            0,
+            0,
+        );
+        world.transform.get_mut(ward).expect("ward").facing = bota_proto::Angle::default();
+        world.settle();
+        world.set_target(ward, enemy);
+        world.set_order(
+            ward,
+            crate::game::UnitOrder::Attack {
+                target: enemy,
+                last_seen: at + Vec2::from_ints(-300, 0),
+            },
+        );
+        world.step();
+        assert!(
+            swinging(&world, ward).is_none(),
+            "MOVE_NONE does not remove the facing requirement"
+        );
+        for _ in 0..12 {
+            world.step();
+        }
+        assert_ne!(
+            facing_of(&world, ward),
+            0,
+            "stationary attack wards turn toward targets"
+        );
+    }
+}

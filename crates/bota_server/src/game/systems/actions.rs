@@ -3002,8 +3002,8 @@ impl World {
         if !self.worth_swinging_at(attacker, on, self.swing_range(attacker, on, stats)) {
             return false;
         }
-        // What cannot turn has no front to face with: Dota's fountain
-        // (`MovementTurnRate` 0) shoots whatever is in reach on every side.
+        // Fixed-facing classes have an effective turn rate of zero, even when their KV
+        // carries a nonzero value (towers). They attack without changing their map angle.
         // Static Link also lets Razor attack his linked target while moving in any direction.
         if stats.turn_rate == 0 || self.static_link_target(attacker) == Some(on) {
             return true;

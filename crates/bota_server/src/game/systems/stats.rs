@@ -5156,7 +5156,11 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         min_armor: kind.min_armor.map(Fixed::from_int),
         magic_resist_bp: kind.magic_resist_pct * 100,
         move_speed: sat_fixed_int(kind.move_speed.saturating_add(up.move_speed)),
-        turn_rate: kind.turn_rate,
+        turn_rate: if bota_core::kind_def(kind.kind).turns_to_target {
+            kind.turn_rate
+        } else {
+            0
+        },
         vision: Fixed::from_int(if night {
             kind.night_vision
         } else {
