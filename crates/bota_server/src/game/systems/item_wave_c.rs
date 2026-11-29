@@ -68,6 +68,13 @@ pub(crate) struct SmokeScratch {
     newcomers: Vec<Entity>,
 }
 
+/// Whether an active Anti-Mage Counterspell shields its wearer.
+pub(crate) fn wears_counterspell(on_it: &crate::game::Modifiers) -> bool {
+    on_it
+        .active()
+        .any(|held| held.kind.effect_id() == EffectId::COUNTERSPELL)
+}
+
 fn is_smoke(held: &Modifier) -> bool {
     matches!(held.kind, ModifierKind::SmokeOfDeceit { .. })
 }

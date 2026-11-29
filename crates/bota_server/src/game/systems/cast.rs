@@ -253,9 +253,7 @@ impl World {
             self.record_oblivion_cast(entity, ability.id);
         }
         let paid = self.pay_for_ability(entity, at, ability.id, cost, cooldown, target);
-        if ability.id == AbilityId::TWIN_GATE_WARP {
-            self.record_warp_payment(entity, paid);
-        }
+        self.record_warp_payment(entity, ability.id, paid);
         self.on_visible_cast(entity, ability.id, def);
         if !blocked {
             self.finish_successful_slot_cast(entity, ability.id, target);

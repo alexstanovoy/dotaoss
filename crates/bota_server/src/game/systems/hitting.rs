@@ -739,10 +739,7 @@ impl HitCx<'_> {
             return false;
         }
         if let Some(on_it) = self.modifiers.get_mut(target) {
-            if on_it
-                .active()
-                .any(|held| held.kind.effect_id() == EffectId::COUNTERSPELL)
-            {
+            if super::item_wave_c::wears_counterspell(on_it) {
                 return true;
             }
             // A spent transferred block lapses with the expiries, as one at its end does.
@@ -1170,17 +1167,7 @@ impl HitCx<'_> {
         if let Some(answer) = blow.riders.retaliation
             && let Some(attacker) = blow.source
         {
-            let mut back = Hit::spell(
-                Some(answer.holder),
-                Some(Inflictor::Ability(AbilityId::RETALIATE)),
-                attacker,
-                answer.damage,
-                DamageKind::Physical,
-                rules::NOMINAL_BP,
-            );
-            back.pierces_immunity = true;
-            back.reflected = true;
-            hits.push_back(back);
+            hits.push_back(answer.blow(attacker));
         }
         // Attacker-side attack magic damage (Audacious neutral enchantment: +80 magic on attack).
         if blow.attack

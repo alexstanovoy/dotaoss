@@ -3,7 +3,7 @@
 //! back.
 
 use bota_core::{ModifierKind, TWIN_GATE, TwinGateDef, WARP_RANGE, facing_towards, rules};
-use bota_proto::{EventKind, Fixed, Target, Team, Vec2};
+use bota_proto::{AbilityId, EventKind, Fixed, Target, Team, Vec2};
 
 use crate::game::{Entity, Event, EventVisibility, Modifier, TwinGate, Warp, World, wire_id};
 
@@ -81,8 +81,10 @@ impl World {
 
     /// The mana a warp's cast actually took, once its cost is paid after the channel began:
     /// nothing under Blood Magic, which pays in health and is not given mana back.
-    pub(crate) fn record_warp_payment(&mut self, caster: Entity, paid: Fixed) {
-        if let Some(warp) = self.warp.get_mut(caster) {
+    pub(crate) fn record_warp_payment(&mut self, caster: Entity, ability: AbilityId, paid: Fixed) {
+        if ability == AbilityId::TWIN_GATE_WARP
+            && let Some(warp) = self.warp.get_mut(caster)
+        {
             warp.paid = paid.to_int();
         }
     }

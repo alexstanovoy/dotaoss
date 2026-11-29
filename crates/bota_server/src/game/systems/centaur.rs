@@ -24,6 +24,24 @@ use bota_core::heroes::centaur::data::{
 /// Offset distance behind Centaur where a cart passenger sits.
 const CART_TRAIL_OFFSET: i32 = 80;
 
+impl crate::game::Retaliation {
+    /// The blow Retaliate strikes back at `attacker` once its attack hit: reflected damage,
+    /// through debuff immunity.
+    pub(crate) fn blow(self, attacker: Entity) -> Hit {
+        let mut back = Hit::spell(
+            Some(self.holder),
+            Some(Inflictor::Ability(Ab::RETALIATE)),
+            attacker,
+            self.damage,
+            Dk::Physical,
+            rules::NOMINAL_BP,
+        );
+        back.pierces_immunity = true;
+        back.reflected = true;
+        back
+    }
+}
+
 impl World {
     /// Whether `unit` is currently riding inside a Centaur Hitch a Ride cart.
     pub(crate) fn is_cart_passenger(&self, unit: Entity) -> bool {
@@ -249,12 +267,9 @@ impl World {
         holder
     }
 
-    /// E — Retaliate passive: deals Strength-scaled Physical return damage to any enemy
-    /// (including towers) that launches an attack against the Retaliate holder (or an allied hero
-    /// within the L25 Retaliate Aura radius).
-    /// Retaliate's answer to an attack of `attacker` on `defender`, struck back once the attack
-    /// hits ("Retaliate triggers when the attack hits"): from the defender's own Retaliate or
-    /// else its nearest ally's Retaliate Aura, at half damage to a tower.
+    /// E — Retaliate passive: the answer to an attack of `attacker` on `defender`, struck back
+    /// once the attack hits ("Retaliate triggers when the attack hits"): from the defender's own
+    /// Retaliate or else its nearest ally's Retaliate Aura, at half damage to a tower.
     pub(crate) fn retaliation(
         &mut self,
         attacker: Entity,
