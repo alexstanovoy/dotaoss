@@ -541,7 +541,15 @@ impl World {
         let victims = self.spell_hit_victims(proj, source_team, aoe_radius, pierces_bkb);
 
         for victim in victims {
-            if damage > 0 {
+            if damage > 0 && ability == bota_proto::AbilityId::TALON_TOSS {
+                // A fixed damage attack with True Strike, landed before the silence.
+                self.perform_instant_attack(super::strike::InstantAttackSpec {
+                    true_strike: true,
+                    damage_override: Some(damage),
+                    attack_ability: Some(ability),
+                    ..super::strike::InstantAttackSpec::with_procs(proj.owner, victim)
+                });
+            } else if damage > 0 {
                 let mut hit = crate::game::Hit::spell(
                     Some(proj.owner),
                     Some(with),

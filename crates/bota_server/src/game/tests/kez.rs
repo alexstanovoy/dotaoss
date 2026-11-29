@@ -254,6 +254,50 @@ fn talon_toss_damages_and_silences() {
     assert!(fx.hp(fx.foe) < hp0);
 }
 
+/// What a Talon Toss takes off a fully evasive foe, with `spell_amp_pct` on Kez.
+fn talon_toss_through_evasion(spell_amp_pct: i16) -> Fixed {
+    let mut fx = disarmed_kez(600);
+    switch(&mut fx);
+    let buff = |effect, delta| ModifierKind::StatMod {
+        effect,
+        dispel: bota_core::Dispel::No,
+        stackable: false,
+        delta,
+        flags: bota_core::ModFlags::NONE,
+    };
+    let amp = bota_core::StatDelta {
+        spell_amp_pct,
+        ..bota_core::StatDelta::ZERO
+    };
+    let evasion = bota_core::StatDelta {
+        evasion_pct: 100,
+        ..bota_core::StatDelta::ZERO
+    };
+    let (hero, foe) = (fx.hero, fx.foe);
+    let with = Ab::SWITCH_DISCIPLINE;
+    let amp = buff(Ef::WARCRY, amp);
+    fx.world.apply_ability_mod(hero, amp, None, with, None);
+    let evasion = buff(Ef::OVERPOWER, evasion);
+    fx.world.apply_ability_mod(foe, evasion, None, with, None);
+    fx.world.refresh_stats();
+    let hp0 = fx.hp(fx.foe);
+    let target = on_foe(&fx);
+    press(&mut fx, 1, target);
+    fx.step(20);
+    assert!(fx.has_effect(fx.foe, Ef::TALON_TOSS_SILENCE));
+    hp0 - fx.hp(fx.foe)
+}
+
+/// Build 6997: "Kez throws a Sai at the target unit, applying a fixed damage attack and
+/// silence. The fixed damage attack has True Strike." An attack takes no spell amp.
+#[test]
+fn talon_toss_is_a_true_strike_attack_that_spell_amp_does_not_raise() {
+    let plain = talon_toss_through_evasion(0);
+    let amplified = talon_toss_through_evasion(50);
+    assert!(plain > Fixed::ZERO, "true strike hits a fully evasive foe");
+    assert_eq!(amplified, plain, "spell amp leaves the attack alone");
+}
+
 #[test]
 fn shodo_sai_crits_and_stuns_a_marked_target_spending_the_mark() {
     let mut fx = kez(150);
