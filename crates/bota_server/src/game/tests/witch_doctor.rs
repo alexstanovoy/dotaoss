@@ -880,3 +880,34 @@ fn edda_rank_carries_to_a_companion_with_mirrored_ranks() {
         Some(5)
     );
 }
+
+#[test]
+fn voodoo_restoration_upkeep_spends_soul_ring_mana_first() {
+    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 600);
+    set_wd_skills(&mut fx, 10, [0, 4, 0, 0]);
+    fx.world.set_order(fx.hero, UnitOrder::Hold);
+    fx.world.set_order(fx.foe, UnitOrder::Hold);
+    super::hero_harness::use_soul_ring(&mut fx);
+    let toggle = fx
+        .world
+        .ability_mana_cost(fx.hero, AbilityId::VOODOO_RESTORATION, 4);
+    assert!(toggle > 0);
+    fx.cast(0, W_VOODOO, Target::None);
+    // Nine upkeep beats, one every third of a second.
+    fx.step(90);
+    assert!(fx.world.is_voodoo_restoration_on(fx.hero));
+    let per_second = fx
+        .world
+        .talented(
+            fx.hero,
+            bota_core::rules::VOODOO_RESTORATION_MANA_PER_SEC_VALUE,
+            3,
+        )
+        .0;
+    let upkeep = Fixed::from_ratio(per_second, 3000);
+    let spent = (0..9).fold(Fixed::ZERO, |sum, _| sum + upkeep);
+    assert_eq!(
+        super::hero_harness::soul_ring_grant_left(&fx.world, fx.hero),
+        Some(170 - toggle - spent.to_int())
+    );
+}

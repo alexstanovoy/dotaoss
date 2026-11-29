@@ -325,14 +325,14 @@ impl World {
 
     /// Consumes autocast Chilling Touch mana & cooldown on a normal swing if enabled and ready.
     pub(crate) fn maybe_consume_chilling_touch(&mut self, by: Entity, on: Entity) -> HitEffect {
-        let Some((lvl, cost)) = self.chilling_touch_autocast_ready(by) else {
+        let Some((lvl, _)) = self.chilling_touch_autocast_ready(by) else {
             return HitEffect::None;
         };
-        if !self.foes(by, on) || !self.valid_chilling_touch_target(on) {
+        if !self.foes(by, on)
+            || !self.valid_chilling_touch_target(on)
+            || !self.pay_attack_modifier_cost(by, Ab::CHILLING_TOUCH, lvl)
+        {
             return HitEffect::None;
-        }
-        if let Some(m) = self.mana.get_mut(by) {
-            m.mana = (m.mana - Fixed::from_int(cost)).max(Fixed::ZERO);
         }
         let cd = self.ability_cooldown(by, Ab::CHILLING_TOUCH, lvl);
         if let Some(book) = self.abilities.get_mut(by)

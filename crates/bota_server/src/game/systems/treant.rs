@@ -769,8 +769,9 @@ impl World {
         }) else {
             return HitEffect::None;
         };
-        let cost = self.ability_mana_cost(by, Ab::LEECH_SEED, slot.level);
-        if self.short_of_mana_for_cast(by, slot) {
+        if self.short_of_mana_for_cast(by, slot)
+            || !self.pay_attack_modifier_cost(by, Ab::LEECH_SEED, slot.level)
+        {
             return HitEffect::None;
         }
         let cooldown = if self.wtf {
@@ -779,9 +780,6 @@ impl World {
             self.ability_cooldown(by, Ab::LEECH_SEED, slot.level)
         };
         self.abilities.get_mut(by).expect("Leech Seed book").slots[index].cooldown = cooldown;
-        if let Some(mana) = self.mana.get_mut(by) {
-            mana.mana -= Fixed::from_int(cost);
-        }
         HitEffect::LeechSeed {
             level: slot.level - 1,
         }

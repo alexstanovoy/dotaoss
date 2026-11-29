@@ -445,3 +445,34 @@ fn grasp_recast_uses_its_own_damage_while_the_first_vines_are_still_active() {
         "the second cast uses its level-four damage"
     );
 }
+
+#[test]
+fn an_autocast_leech_seed_spends_soul_ring_mana_first() {
+    let mut f = fixture(110);
+    teach(&mut f, Ab::LEECH_SEED, 4);
+    super::hero_harness::use_soul_ring(&mut f);
+    f.order(
+        0,
+        Order::ToggleAuto {
+            slot: AbilitySlot(slot(&f, Ab::LEECH_SEED)),
+        },
+    );
+    f.order(
+        0,
+        Order::Attack {
+            target: Target::Unit(wire_id(f.foe)),
+        },
+    );
+    for _ in 0..60 {
+        if f.has_effect(f.foe, Ef::LEECH_SEED) {
+            break;
+        }
+        f.step(1);
+    }
+    assert!(f.has_effect(f.foe, Ef::LEECH_SEED));
+    let cost = f.world.ability_mana_cost(f.hero, Ab::LEECH_SEED, 4);
+    assert_eq!(
+        super::hero_harness::soul_ring_grant_left(&f.world, f.hero),
+        Some(170 - cost)
+    );
+}

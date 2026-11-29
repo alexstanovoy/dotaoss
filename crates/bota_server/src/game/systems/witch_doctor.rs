@@ -469,9 +469,7 @@ impl World {
                     self.voodoo_restoration_off(caster);
                     return;
                 }
-                if let Some(pool) = self.mana.get_mut(caster) {
-                    pool.mana -= upkeep;
-                }
+                self.spend_mana(caster, upkeep);
             }
         }
         self.refresh_voodoo_restoration_aura(caster, level);

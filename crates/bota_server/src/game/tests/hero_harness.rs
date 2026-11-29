@@ -530,6 +530,26 @@ pub(crate) fn full_mana(world: &mut World, entity: Entity) {
     }
 }
 
+/// Hands the fixture's hero a Soul Ring in its first slot and uses it: the temporary mana it
+/// grants is what [`soul_ring_grant_left`] reads.
+pub(crate) fn use_soul_ring(f: &mut HeroTestFixture) {
+    give_item_key(&mut f.world, f.hero, 0, "item_soul_ring");
+    f.use_item(0, 0, Target::None);
+    assert_eq!(soul_ring_grant_left(&f.world, f.hero), Some(170));
+}
+
+/// What is left of a unit's Soul Ring grant, if it wears one.
+pub(crate) fn soul_ring_grant_left(world: &World, unit: Entity) -> Option<i32> {
+    world.modifiers.get(unit)?.active().find_map(|held| {
+        match (held.kind, crate::game::checked_item_modifier(held.kind)) {
+            (ModifierKind::ItemBuff { amount, .. }, Some(template)) if template.temp_mana > 0 => {
+                Some(amount)
+            }
+            _ => None,
+        }
+    })
+}
+
 pub(crate) fn give_item_key(world: &mut World, hero: Entity, slot: usize, key: &str) -> ItemId {
     let item = bota_core::item_by_key(key).unwrap_or_else(|| panic!("missing item {key}"));
     let owner = world

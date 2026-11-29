@@ -588,3 +588,32 @@ fn cold_feet_deals_every_point_of_an_odd_damage_per_second() {
     }
     assert_eq!(dealt, 25 * 4, "25 damage a second for four seconds");
 }
+
+#[test]
+fn an_autocast_chilling_touch_spends_soul_ring_mana_first() {
+    let mut f = aa_arena(500);
+    set_aa_skills(&mut f, 15, 0, 0, 4, 0);
+    f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
+    super::hero_harness::use_soul_ring(&mut f);
+    f.world.abilities.get_mut(f.hero).unwrap().slots[2].auto_cast = true;
+    f.order(
+        0,
+        Order::Attack {
+            target: Target::Unit(wire_id(f.foe)),
+        },
+    );
+    for _ in 0..90 {
+        if f.has_effect(f.foe, EffectId::CHILLING_TOUCH_SLOW) {
+            break;
+        }
+        f.step(1);
+    }
+    assert!(f.has_effect(f.foe, EffectId::CHILLING_TOUCH_SLOW));
+    let cost = f
+        .world
+        .ability_mana_cost(f.hero, AbilityId::CHILLING_TOUCH, 4);
+    assert_eq!(
+        super::hero_harness::soul_ring_grant_left(&f.world, f.hero),
+        Some(170 - cost)
+    );
+}
