@@ -3547,13 +3547,11 @@ fn a_craft_for_an_unknown_seat_is_not_reported_as_a_dead_hero() {
     );
 }
 
-/// Ticks Greedy's +80 gold per minute takes to pay its 750 bonus gold: 9 minutes 22.5 seconds.
+/// Ticks Greedy's +80 gold per minute takes to pay 750 bonus gold: 9 minutes 22.5 seconds.
 const GREEDY_RUN_TICKS: u32 = 16_875;
 
-/// Greedy, and the bonus gold one craft of it pays: its 750 charges in build 6997.
-fn greedy() -> (ItemId, i32) {
-    let def = item_def(item_by_key("item_enhancement_greedy").expect("Greedy")).expect("row");
-    (def.id, def.carried.bonus_gold_cap)
+fn greedy_id() -> ItemId {
+    item_by_key("item_enhancement_greedy").expect("Greedy")
 }
 
 /// What `ticks` of passive gold pay Radiant beyond what they pay Dire.
@@ -3566,40 +3564,16 @@ fn radiant_bonus_gold_over(world: &mut World, ticks: u32) -> i32 {
     (world.seats[0].gold - radiant) - (world.seats[1].gold - dire)
 }
 
-#[test]
-fn greedy_pays_750_bonus_gold_then_stops_but_keeps_its_damage_and_mana() {
-    let mut world = duel_world(true, 101);
-    start_game(&mut world);
-    let rad = hero_of(&world, RADIANT);
-    let plain = *world.stats.get(rad).unwrap();
-    equip(
-        &mut world,
-        rad,
-        "item_chipped_vest",
-        "item_enhancement_greedy",
-    );
-    assert_eq!(greedy().1, 750);
-    assert_eq!(radiant_bonus_gold_over(&mut world, GREEDY_RUN_TICKS), 750);
-    assert_eq!(
-        radiant_bonus_gold_over(&mut world, 1800),
-        0,
-        "a spent Greedy pays no more"
-    );
-    world.refresh_stats();
-    let spent = world.stats.get(rad).unwrap();
-    assert_eq!(spent.damage - plain.damage, -70);
-    assert_eq!(spent.max_mana - plain.max_mana, Fixed::from_int(200));
-}
-
 /// Crafts Greedy into Radiant's neutral slot at `tier`, beside that tier's first artifact.
 fn craft_greedy(world: &mut World, tier: u8) {
     let artifact = NEUTRAL_CRAFTING.tiers[usize::from(tier - 1)].artifact_pools[0].artifacts[0];
+    let greedy = greedy_id();
     let mut offer = bota_core::NeutralOffer::EMPTY;
     offer.tier = tier;
     offer.artifacts[0] = artifact.item;
     offer.artifact_count = 1;
     offer.enchantments[0] = bota_proto::NeutralEnchantmentView {
-        item: greedy().0,
+        item: greedy,
         level: 1,
     };
     offer.enchantment_count = 1;
@@ -3610,23 +3584,72 @@ fn craft_greedy(world: &mut World, tier: u8) {
     world.craft_neutral(RADIANT, 0, 0);
     let hero = hero_of(world, RADIANT);
     let worn = world.inventory.get(hero).unwrap().neutral.unwrap();
-    assert_eq!((worn.tier, worn.enchantment.id), (tier, greedy().0));
+    assert_eq!((worn.tier, worn.enchantment.id), (tier, greedy));
+}
+
+/// Crafts a non-Greedy enchantment into Radiant's neutral slot at `tier`.
+fn craft_non_greedy(world: &mut World, tier: u8) {
+    let artifact = NEUTRAL_CRAFTING.tiers[usize::from(tier - 1)].artifact_pools[0].artifacts[0];
+    let other = item_by_key("item_enhancement_timeless").expect("Timeless");
+    let mut offer = bota_core::NeutralOffer::EMPTY;
+    offer.tier = tier;
+    offer.artifacts[0] = artifact.item;
+    offer.artifact_count = 1;
+    offer.enchantments[0] = bota_proto::NeutralEnchantmentView {
+        item: other,
+        level: 1,
+    };
+    offer.enchantment_count = 1;
+    let seat = &mut world.neutral_crafting.seats[0];
+    seat.crafted_tier = tier - 1;
+    seat.madstone = 100;
+    seat.offer = Some(offer);
+    world.craft_neutral(RADIANT, 0, 0);
+    let hero = hero_of(world, RADIANT);
+    let worn = world.inventory.get(hero).unwrap().neutral.unwrap();
+    assert_eq!((worn.tier, worn.enchantment.id), (tier, other));
 }
 
 #[test]
-fn greedy_crafted_again_at_a_later_tier_pays_its_750_gold_again() {
+fn greedy_keeps_paying_80_gpm_past_750_gold_until_replaced() {
     let mut world = duel_world(true, 101);
     start_game(&mut world);
     set_time(&mut world, 3000);
-    let cap = greedy().1;
+    let rad = hero_of(&world, RADIANT);
+    let plain = *world.stats.get(rad).unwrap();
     craft_greedy(&mut world, 3);
+
+    // 750 bonus gold in 9m 22.5s (16,875 ticks), then +160 more in the next 120s (3,600 ticks):
+    // in Dota 7.42a build 6997 Greedy has no 750-gold cap.
+    assert_eq!(radiant_bonus_gold_over(&mut world, GREEDY_RUN_TICKS), 750);
     assert_eq!(
-        radiant_bonus_gold_over(&mut world, GREEDY_RUN_TICKS + 1800),
-        cap
+        radiant_bonus_gold_over(&mut world, 3600),
+        160,
+        "Greedy must continue paying +80 GPM past 750 bonus gold"
     );
-    craft_greedy(&mut world, 4);
+
+    // Keeps its -70 damage and +200 mana stats while equipped.
+    world.refresh_stats();
+    let active = world.stats.get(rad).unwrap();
+    assert_eq!(active.damage - plain.damage, -70);
+    assert_eq!(active.max_mana - plain.max_mana, Fixed::from_int(200));
+
+    // Continues paying +80 GPM while the carrier is dead.
+    cheat(&mut world, RADIANT, Cheat::Suicide);
+    assert!(world.seats[0].dead());
     assert_eq!(
-        radiant_bonus_gold_over(&mut world, GREEDY_RUN_TICKS + 1800),
-        cap
+        radiant_bonus_gold_over(&mut world, 1800),
+        80,
+        "Greedy must continue paying +80 GPM while dead"
+    );
+    cheat(&mut world, RADIANT, Cheat::Respawn);
+    assert!(!world.seats[0].dead());
+
+    // Stops immediately once replaced by another enchantment at a later tier.
+    craft_non_greedy(&mut world, 4);
+    assert_eq!(
+        radiant_bonus_gold_over(&mut world, 3600),
+        0,
+        "replacing Greedy with another enchantment must stop +80 GPM"
     );
 }

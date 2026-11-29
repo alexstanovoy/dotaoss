@@ -44,7 +44,7 @@ fn team_bounty_earners(side: Team, killer_team: Option<Team>) -> Option<Team> {
 impl World {
     /// Hands out the gold that arrives on its own, to every seat: what
     /// [`passive_gold_at`] owes for this tick of the clock, plus any carried
-    /// `bonus_gpm` (e.g. Greedy neutral enchantment) its gold cap still allows.
+    /// `bonus_gpm` (e.g. Greedy neutral enchantment).
     pub fn passive_gold(&mut self) {
         let horn = self.schedule().horn;
         if self.clock() <= horn {
@@ -64,8 +64,7 @@ impl World {
                 let gpm = u64::from(gpm as u32);
                 let now = u64::from(since) * gpm / ticks_per_min;
                 let prev = u64::from(since - 1) * gpm / ticks_per_min;
-                let bonus = now.saturating_sub(prev) as i32;
-                gain += self.pay_capped_bonus_gold(index, hero, bonus);
+                gain += now.saturating_sub(prev) as i32;
             }
             if gain > 0 {
                 self.award_gold(index, gain, GoldPool::Reliable);

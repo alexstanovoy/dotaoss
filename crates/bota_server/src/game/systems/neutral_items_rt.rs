@@ -274,10 +274,6 @@ pub struct NeutralItemsState {
     /// The last tick each Flicker carrier took player damage, within the last
     /// [`FLICKER_DAMAGE_WINDOW`].
     pub flicker_struck: Vec<(Entity, u32)>,
-    /// Bonus gold each seat's crafted enchantment has left to pay out of its
-    /// [`bonus_gold_cap`](bota_core::Carried::bonus_gold_cap) (Greedy), from its first payment
-    /// until the seat crafts again.
-    pub bonus_gold_left: Vec<(SlotId, i32)>,
 }
 
 impl NeutralItemsState {
@@ -440,10 +436,6 @@ impl StateHash for NeutralItemsState {
         hash_entries(&self.red_ledger_marks, fnv);
         hash_entries(&self.trample_next, fnv);
         hash_entries(&self.flicker_struck, fnv);
-        // Hashed only once used, so worlds that never crafted Greedy keep their digests.
-        if !self.bonus_gold_left.is_empty() {
-            hash_entries(&self.bonus_gold_left, fnv);
-        }
     }
 }
 
@@ -559,34 +551,6 @@ fn amplify_enchantment(c: bota_core::Carried, mult: i32) -> bota_core::Carried {
 }
 
 impl World {
-    /// What of `bonus` gold, owed by the gold per minute of the hero in seat `index`, its
-    /// enchantment still pays: all of it unless the enchantment caps its bonus gold, and then
-    /// no more than the cap has left, which the payment spends. The cap starts full on the
-    /// first payment after a craft.
-    pub(super) fn pay_capped_bonus_gold(&mut self, index: usize, hero: Entity, bonus: i32) -> i32 {
-        let cap = self
-            .inventory
-            .get(hero)
-            .and_then(|bag| bag.neutral)
-            .and_then(|worn| item_def(worn.enchantment.id))
-            .map_or(0, |def| def.carried.bonus_gold_cap);
-        if cap <= 0 {
-            return bonus;
-        }
-        let slot = self.seats[index].slot;
-        let budgets = &mut self.neutral_items_rt.bonus_gold_left;
-        let at = budgets
-            .iter()
-            .position(|&(owner, _)| owner == slot)
-            .unwrap_or_else(|| {
-                budgets.push((slot, cap));
-                budgets.len() - 1
-            });
-        let paid = bonus.clamp(0, budgets[at].1);
-        budgets[at].1 -= paid;
-        paid
-    }
-
     /// Clears per-entity (and optional per-slot) neutral artifact runtime state.
     /// When `keep_persistent` is true (normal hero death), preserves `broken_regalia`,
     /// `curio_boost`, `red_ledger_marks`, and `seeds_zones` while purging active combat
