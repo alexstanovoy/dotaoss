@@ -590,3 +590,36 @@ fn open_wounds_eases_its_slow_one_listed_step_each_second() {
     f.step(2);
     assert_eq!(slow_now(&f.world, f.foe), None, "it lasts seven seconds");
 }
+
+/// What Lifestealer's first ordered swing takes off the foe, with Feast at `feast` ranks, and the
+/// Feast bonus that swing is due.
+fn first_swing_at_foe(feast: u8) -> (i32, i32) {
+    let mut f = ls_arena(140);
+    set_ls_skills(&mut f, 10, 0, 0, feast, 0);
+    let bonus = f.world.feast_bonus_damage(f.hero, f.foe);
+    f.order(
+        0,
+        Order::Attack {
+            target: Target::Unit(wire_id(f.foe)),
+        },
+    );
+    let dealt = (0..60)
+        .find_map(|_| {
+            let events = f.world.advance_trusted(&[]);
+            super::hero_harness::damage_from(&events, f.hero, f.foe, None)
+        })
+        .expect("Lifestealer swings at the foe within two seconds");
+    (dealt, bonus)
+}
+
+#[test]
+fn feast_adds_its_max_hp_damage_to_an_ordinary_swing() {
+    let (plain, no_bonus) = first_swing_at_foe(0);
+    let (feasting, bonus) = first_swing_at_foe(4);
+    assert_eq!(no_bonus, 0);
+    let added = feasting - plain;
+    assert!(
+        (1..=bonus).contains(&added),
+        "a swing under Feast adds {added}, its bonus before armor being {bonus}"
+    );
+}

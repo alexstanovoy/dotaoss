@@ -2161,7 +2161,8 @@ impl World {
             }
             + self.keen_scope_bonus(attacker, on)
             + self.fury_swipes_bonus_damage(attacker, on)
-            + self.incapacitating_bite_damage(attacker, on);
+            + self.incapacitating_bite_damage(attacker, on)
+            + self.feast_bonus_damage(attacker, on);
         damage = if stats.projectile_speed.is_some()
             && let Some(dt_pct) = self.trigger_double_trouble(attacker, on)
         {
