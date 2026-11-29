@@ -919,7 +919,7 @@ impl World {
 
     fn pulse_natures_attendants(&mut self, cloud: &mut AttendantsCloud) {
         let d = &ENCHANTRESS_NATURES_ATTENDANTS_V;
-        let idx = usize::from(cloud.level).min(3);
+        let idx = usize::from(cloud.level);
         let interval = self.lv_ticks(cloud.owner, &d.heal_interval, idx).max(1);
         let heal_ps = self.lv_int(cloud.owner, &d.heal, idx);
         let radius = self.lv_int(cloud.owner, &d.radius, idx);
