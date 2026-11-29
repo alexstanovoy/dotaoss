@@ -1,8 +1,8 @@
 //! Purchase validation from received inventory, public shops and core recipes.
 
 use bota_client_core::IssuedOrder;
-use bota_core::{PurchaseCarrier, Shelf, ShopAccess};
-use bota_proto::{Fixed, Order, Team, UnitKind, UnitView};
+use bota_core::{PurchaseCarrier, Shelf};
+use bota_proto::{Order, UnitKind, UnitView};
 
 use super::{
     context::{ApiContext, register_unit},
@@ -73,6 +73,8 @@ fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
     vm.results(&[Value::Number(f64::from(result as i16))])
 }
 
+/// What a unit may buy from where it stands, by the world's shop rules: a hero at either base
+/// shop or a secret shop, a courier within its authored home-shop trigger or a secret shop.
 fn carrier<'a>(
     map: &bota_core::MapDef,
     unit: &'a UnitView,
@@ -83,16 +85,41 @@ fn carrier<'a>(
             town_portal: (unit.kind == UnitKind::Hero).then_some(&unit.town_portal),
             combines: true,
         },
-        shops: ShopAccess {
-            base: unit.team != Team::Neutral
-                && unit.pos.within(
-                    bota_core::fountain_pos(map, unit.team),
-                    Fixed::from_int(map.shop_range),
-                ),
-            secret: map
-                .secret_shops
-                .iter()
-                .any(|shop| bota_core::shop_zone_touches(shop.corners, unit.pos, unit.bound)),
+        shops: if unit.kind == UnitKind::Courier {
+            bota_core::courier_shop_access(map, unit.pos, unit.bound)
+        } else {
+            bota_core::shop_access(map, unit.pos, unit.bound)
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::carrier;
+    use crate::test_support as support;
+    use bota_proto::{Fixed, Team, UnitKind, Vec2};
+
+    #[test]
+    fn a_hero_buys_at_either_base_and_a_courier_at_its_home_trigger() {
+        let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+        let map = bota_core::map_of(sessions[0].statics().metadata().map);
+        let mut hero = sessions[0].own_hero().expect("own hero").clone();
+        hero.pos = bota_core::fountain_pos(map, Team::Dire);
+        assert!(
+            carrier(map, &hero).shops.base,
+            "the other side's base shop serves a hero"
+        );
+        let fountain = bota_core::fountain_pos(map, Team::Radiant);
+        let trigger_only = Vec2::from_ints(2800, 3400);
+        assert!(!trigger_only.within(fountain, Fixed::from_int(map.shop_range)));
+        let mut courier = hero;
+        courier.kind = UnitKind::Courier;
+        courier.pos = trigger_only;
+        assert_eq!(
+            carrier(map, &courier).shops.base,
+            bota_core::reaches_stash(map, courier.pos, courier.bound),
+            "a courier's shop is its authored home trigger"
+        );
+        assert!(carrier(map, &courier).shops.base);
     }
 }
