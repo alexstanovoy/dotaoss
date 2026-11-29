@@ -77,7 +77,7 @@ impl std::error::Error for LocalError {}
 /// A synchronous lockstep match, seats in slot order.
 #[derive(Clone)]
 pub struct LocalMatch {
-    world: World,
+    world: Box<World>,
     tick_limit: Option<u32>,
     chat: SeatRates,
     seats: Vec<SlotId>,
@@ -241,8 +241,8 @@ impl LocalMatch {
         cfg.validate().map_err(|e| refused(&e))?;
         let line = DelayLine::new(cfg, delays).map_err(|e| refused(&e))?;
         let mut world = match kits {
-            Some(kits) => World::new_ability_draft(cfg, kits).map_err(|e| refused(&e))?,
-            None => World::for_match(cfg, cfg.rng()),
+            Some(kits) => Box::new(World::new_ability_draft(cfg, kits).map_err(|e| refused(&e))?),
+            None => Box::new(World::for_match(cfg, cfg.rng())),
         };
         let handles = Handles::new(cfg, &world);
         let before = world.tick;
