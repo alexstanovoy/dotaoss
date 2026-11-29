@@ -60,8 +60,9 @@ pub const ECHO_SLASH: AbilityDef = ability_from_data(AbilityId::ECHO_SLASH, &dat
 /// claw had already caught; `tests/kez.rs` pins this.
 pub const GRAPPLING_CLAW: AbilityDef =
     ability_from_data(AbilityId::GRAPPLING_CLAW, &data::KEZ_GRAPPLING_CLAW);
-/// Not modelled: Aghanim's Shard's `backstab_angle`. The Shard's bleed and lifesteal bonuses
-/// apply from any side; `tests/kez.rs` pins this.
+/// Aghanim's Shard's `backstab_angle` decides only whether the impale stuns (from behind) or
+/// roots. Not modelled: the angle for the Shard's bleed and lifesteal bonuses, which apply from
+/// any side; `tests/kez.rs` pins this.
 pub const KAZURAI_KATANA: AbilityDef =
     ability_from_data(AbilityId::KAZURAI_KATANA, &data::KEZ_KAZURAI_KATANA)
         .with_block(BlockTiming::Cast);
