@@ -1504,20 +1504,9 @@ impl LuaTeam {
         let Some(index) = index else {
             return Ok(());
         };
-        let units: Vec<_> = self
-            .state
-            .borrow()
-            .snapshot
-            .as_ref()
-            .into_iter()
-            .flat_map(|snapshot| &snapshot.units)
-            .filter(|known| {
-                known.visible
-                    && known.unit.kind == bota_proto::UnitKind::Courier
-                    && known.unit.owner == Some(slot)
-            })
-            .map(|known| known.unit.id)
-            .collect();
+        // Every unit the seat drives besides its hero: its courier first, then its summons,
+        // illusions and dominated creeps, as the world takes orders naming them.
+        let units = self.state.borrow().driven_units(slot);
         for unit in units {
             let value = self
                 .state

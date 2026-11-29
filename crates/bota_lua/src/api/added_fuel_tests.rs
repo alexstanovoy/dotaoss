@@ -336,7 +336,7 @@ mod pins {
             .function(
                 "ownership_refusal",
                 Rc::new(|vm, _| {
-                    Err(vm.error("action requires the active bot or its visible living courier"))
+                    Err(vm.error("action requires the active bot, its visible living courier or another unit it drives"))
                 }),
             )
             .unwrap();
@@ -371,7 +371,7 @@ mod pins {
             let before = rig.lua.tick_fuel_left();
             let result = rig.lua.call(function, &[foreign, arg]);
             assert!(
-                matches!(&result,Err(luagee::Error::Runtime {message,..}) if message.contains("action requires the active bot or its visible living courier")),
+                matches!(&result,Err(luagee::Error::Runtime {message,..}) if message.contains("action requires the active bot, its visible living courier or another unit it drives")),
                 "{name}: {result:?}"
             );
             let consumed = before - rig.lua.tick_fuel_left() - error_call;

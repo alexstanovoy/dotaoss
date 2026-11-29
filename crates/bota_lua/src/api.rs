@@ -369,8 +369,14 @@ fn run_action(
     mode: bota_client_core::bot_actions::BotActionMode,
 ) -> Result<usize, LuaError> {
     let id = identity(vm, state, args)?;
+    // The hero and the minions it drives take every action; its courier attacks and clears.
     let allow_courier = matches!(name, "AttackMove" | "AttackUnit" | "ClearActions");
-    if Some(id) != state.own_id() && (!allow_courier || state.controller_body(id).is_none()) {
+    let allowed = match state.controller_body(id) {
+        Some(1) => allow_courier,
+        Some(_) => true,
+        None => false,
+    };
+    if !allowed {
         return Err(vm.error("action requires the active bot"));
     }
     if name == "ClearActions" {
