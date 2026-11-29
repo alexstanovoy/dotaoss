@@ -223,15 +223,29 @@ impl MatchConfig {
         Ok(())
     }
 
+    /// Match rules with per-match overrides (`death_limit_override`,
+    /// `fixed_respawn_override`) applied.
+    pub fn effective_rules(&self) -> MatchRules {
+        let mut rules = self.rules;
+        if let Some(limit) = self.death_limit_override {
+            rules.death_limit = limit;
+        }
+        if let Some(ticks) = self.fixed_respawn_override {
+            rules.fixed_respawn_ticks = Some(ticks);
+        }
+        rules
+    }
+
     /// The projection onto the wire. Carries no secret.
     pub fn info(&self) -> MatchInfo {
         let map = bota_core::map_of(self.map);
         let terrain = crate::game::terrain_of(map);
+        let rules = self.effective_rules();
         MatchInfo {
             match_id: self.match_id,
             map: self.map,
             tick_rate: bota_core::rules::TICKS_PER_SECOND as u16,
-            pregame_ticks: self.rules.pregame_ticks,
+            pregame_ticks: rules.pregame_ticks,
             trees: crate::game::tree_positions(map, terrain),
             terrain_cells: crate::game::TERRAIN_CELLS as u32,
             terrain_rle: crate::game::Ground::wire_rle(terrain),
@@ -240,19 +254,19 @@ impl MatchConfig {
             picks: self.picks.clone(),
             shop: bota_core::shop_entries(self.catalogue),
             fountains: map.fountains,
-            shop_range: self.rules.shop_range,
+            shop_range: rules.shop_range,
             cheats: self.cheats,
-            objectives: self.rules.objectives,
-            runes: self.rules.runes,
+            objectives: rules.objectives,
+            runes: rules.runes,
             catalogue: self.catalogue.prefix(),
             secret_shops: map
                 .secret_shops
                 .iter()
                 .map(bota_core::ShopZone::view)
                 .collect(),
-            universal_shop: self.rules.universal_shop,
+            universal_shop: rules.universal_shop,
             neutral_items: self.neutral_items,
-            rules: self.rules,
+            rules,
         }
     }
 }

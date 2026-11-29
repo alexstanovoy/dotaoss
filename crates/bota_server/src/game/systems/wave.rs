@@ -105,7 +105,7 @@ impl World {
             let Some(pos) = self.place_body(LandingBody::of_def(def, team), desired) else {
                 continue;
             };
-            let creep = self.spawn_creep(def, team, pos, lane, plan.upgrades);
+            let creep = self.spawn_creep_with_next(def, team, pos, lane, plan.upgrades, 0);
             if let Some(kind) = early_speed {
                 self.put_modifier(
                     creep,
@@ -146,13 +146,13 @@ impl World {
             let Some(pos) = self.place_body(LandingBody::of_def(def, team), desired) else {
                 continue;
             };
-            let creep = self.spawn_creep(def, team, pos, lane, plan.upgrades);
-            self.march.insert(
-                creep,
-                March {
-                    next: u16::try_from(index).unwrap_or(u16::MAX),
-                    off_lane_ticks: 0,
-                },
+            self.spawn_creep_with_next(
+                def,
+                team,
+                pos,
+                lane,
+                plan.upgrades,
+                u16::try_from(index).unwrap_or(u16::MAX),
             );
         }
         self.settle();

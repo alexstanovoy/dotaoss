@@ -35,6 +35,7 @@ impl OrderContext<'_> {
             },
             self.player.respawn_left > 0,
         )
+        .with_dead_sellable_slots(self.player.kit.as_ref().map(|kit| kit.sellable_slots))
         .copying(copied_bag(self.view, body))
     }
 
@@ -127,6 +128,7 @@ pub struct InventoryContext<'a> {
     owner: bota_proto::SlotId,
     shops: bota_core::ShopAccess,
     seat_dead: bool,
+    dead_sellable_slots: Option<u32>,
     respawning: bool,
 }
 
@@ -147,8 +149,18 @@ impl<'a> InventoryContext<'a> {
             owner,
             shops,
             seat_dead,
+            dead_sellable_slots: None,
             respawning: false,
         }
+    }
+
+    /// Supplies the fallen hero's `kit.sellable_slots` bitmask so stash sales
+    /// while the hero is dead distinguish post-fall items (`Legal`) from
+    /// pre-fall items (`Illegal(HeroDead)`).
+    #[must_use]
+    pub fn with_dead_sellable_slots(mut self, slots: Option<u32>) -> Self {
+        self.dead_sellable_slots = slots;
+        self
     }
 
     /// The same context for a unit whose bag copies another's, as an illusion's does.
@@ -170,6 +182,7 @@ impl<'a> InventoryContext<'a> {
             owner,
             shops: Default::default(),
             seat_dead: true,
+            dead_sellable_slots: Some(kit.sellable_slots),
             respawning: !kit.reincarnating,
         }
     }
@@ -229,10 +242,24 @@ impl<'a> InventoryContext<'a> {
             && held
                 .and_then(|item| bota_core::item_def(item.id))
                 .is_some_and(|def| def.limits.initially_sellable);
-        if refund_unknown
-            || checked.is_legal()
-                && held.is_some_and(|item| item.charges.is_some_and(|count| count > 0))
-        {
+        let charge_unknown = checked.is_legal()
+            && held.is_some_and(|item| item.charges.is_some_and(|count| count > 0));
+        if self.seat_dead && (stash(slot) || self.shops.base || self.shops.secret) {
+            if stash(slot)
+                && let Some(mask) = self.dead_sellable_slots
+            {
+                let sellable = u32::from(slot.0) < u32::BITS && (mask & (1_u32 << slot.0)) != 0;
+                if sellable && checked.is_legal() {
+                    return Verdict::Legal;
+                }
+                if !sellable && checked.is_legal() && !charge_unknown {
+                    return Verdict::Illegal(RejectReason::HeroDead);
+                }
+            } else if checked.is_legal() {
+                return Verdict::Unknown(UnknownReason::PurchaseHistory);
+            }
+        }
+        if refund_unknown || charge_unknown {
             Verdict::Unknown(UnknownReason::PurchaseHistory)
         } else {
             checked

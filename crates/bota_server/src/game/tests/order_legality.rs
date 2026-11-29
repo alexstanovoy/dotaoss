@@ -3425,3 +3425,110 @@ fn shard_refraction_and_strong_dispel_battle_trance_are_castable_while_stunned()
         );
     }
 }
+
+#[test]
+fn order_legality_courier_sale_while_hero_dead_matches_server() {
+    let (mut local, hero) = base(HeroId::SHADOW_FIEND);
+    let courier = local.world().seats[0].courier.expect("courier");
+    let id = local.handle_of(0, courier).expect("courier handle");
+    assert!(local.world().at_shop(courier));
+    let circlet = ItemId::CIRCLET;
+    let branch = ItemId::IRON_BRANCH;
+    let pre_fall_tick = local.tick();
+    local.world_mut().seats[0].stash.slots[0] =
+        Some(crate::game::ItemStack::bought(circlet, SlotId(0), pre_fall_tick).expect("stash"));
+    local.world_mut().seats[0].stash.slots[2] =
+        Some(crate::game::ItemStack::bought(branch, SlotId(0), pre_fall_tick).expect("stash"));
+    local
+        .world_mut()
+        .inventory
+        .get_mut(courier)
+        .expect("courier bag")
+        .slots[0] =
+        Some(crate::game::ItemStack::bought(circlet, SlotId(0), pre_fall_tick).expect("cargo"));
+    let _ = local.step(&[&[], &[]]).expect("advance tick");
+    local.world_mut().kill_by_hp_removal(hero, hero);
+    let post_fall_tick = local.tick();
+    local.world_mut().seats[0].stash.slots[1] =
+        Some(crate::game::ItemStack::bought(circlet, SlotId(0), post_fall_tick).expect("stash"));
+    local.world_mut().seats[0].stash.slots[3] =
+        Some(crate::game::ItemStack::bought(branch, SlotId(0), post_fall_tick).expect("stash"));
+
+    let stash_pre = ItemSlot(bota_core::BAG_SLOTS as u8);
+    let stash_post = ItemSlot((bota_core::BAG_SLOTS + 1) as u8);
+    let stash_charged_pre = ItemSlot((bota_core::BAG_SLOTS + 2) as u8);
+    let stash_charged_post = ItemSlot((bota_core::BAG_SLOTS + 3) as u8);
+    assert_eq!(
+        compare_for(
+            local.clone(),
+            Some(id),
+            Order::Sell { slot: stash_pre },
+            false
+        ),
+        Verdict::Illegal(RejectReason::HeroDead),
+        "pre-fall uncharged stash item must be refused as HeroDead for living courier while hero is dead"
+    );
+    assert_eq!(
+        compare_for(
+            local.clone(),
+            Some(id),
+            Order::Sell { slot: stash_post },
+            false
+        ),
+        Verdict::Legal,
+        "post-fall uncharged stash item stays sellable by living courier while hero is dead"
+    );
+    assert_eq!(
+        compare_for(
+            local.clone(),
+            Some(id),
+            Order::Sell {
+                slot: stash_charged_pre
+            },
+            false
+        ),
+        Verdict::Unknown(UnknownReason::PurchaseHistory),
+        "pre-fall charged stash item could be HeroDead or Unsellable (free charges)"
+    );
+    assert_eq!(
+        compare_for(
+            local.clone(),
+            Some(id),
+            Order::Sell {
+                slot: stash_charged_post
+            },
+            false
+        ),
+        Verdict::Legal,
+        "post-fall charged stash item is proven sellable by kit.sellable_slots"
+    );
+    assert_eq!(
+        compare_for(
+            local.clone(),
+            Some(id),
+            Order::Sell { slot: ItemSlot(0) },
+            false
+        ),
+        Verdict::Unknown(UnknownReason::PurchaseHistory),
+        "courier bag sale at shop while hero is dead depends on hidden purchase tick"
+    );
+    let teleport = OutgoingOrder {
+        seq: 100,
+        unit: Some(id),
+        seen: local.tick(),
+        queue: false,
+        order: Order::Cheat {
+            cheat: Cheat::Teleport {
+                at: Vec2::from_ints(9000, 9000),
+            },
+        },
+    };
+    let stream = local.step(&[&[teleport], &[]]).expect("teleport").remove(0);
+    assert!(!is_rejected(&stream));
+    assert!(!local.world().at_shop(courier));
+    assert_eq!(
+        compare_for(local, Some(id), Order::Sell { slot: ItemSlot(0) }, false),
+        Verdict::Legal,
+        "away from shop, courier bag sell only marks for sale at shop"
+    );
+}

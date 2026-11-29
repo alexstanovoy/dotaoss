@@ -925,3 +925,28 @@ fn map2_native_frames_and_replay_preserve_world_result_and_final_statistics() {
         }
     }
 }
+
+#[test]
+fn match_info_and_replay_meta_record_effective_rule_overrides() {
+    let mut cfg = config(MID_MAP);
+    cfg.death_limit_override = Some(10);
+    cfg.fixed_respawn_override = Some(300);
+    let info = cfg.info();
+    assert_eq!(info.rules.death_limit, 10);
+    assert_eq!(info.rules.fixed_respawn_ticks, Some(300));
+
+    let mut recorder = bota_replay::meta::Recorder::new();
+    recorder.start(&info);
+    let buf = recorder.finish();
+    let meta = bota_replay::meta::decode(&buf).expect("decode replay meta");
+    let rules = meta
+        .records
+        .iter()
+        .find_map(|record| match record {
+            bota_replay::meta::MetaRecord::MatchRules(rules) => Some(rules),
+            _ => None,
+        })
+        .expect("MatchRules record written");
+    assert_eq!(rules.death_limit, 10);
+    assert_eq!(rules.fixed_respawn_ticks, Some(300));
+}

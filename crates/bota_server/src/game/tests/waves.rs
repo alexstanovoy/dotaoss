@@ -1039,3 +1039,37 @@ fn out_of_lane_slow_stacks_with_modifiers_and_respects_slow_resistance() {
     world.settle();
     assert_eq!(hundredths(move_speed(&world, creep)), 21_531);
 }
+
+#[test]
+fn spawn_creep_mid_lane_marches_toward_enemy_not_back_to_own_barracks() {
+    let mut world = a_match_with_nobody_in_it(742, MapId(0));
+    // Lay lane routes first, as happens once any wave has marched; spawn_creep
+    // must still start the creep from where it stands on the laid route.
+    world.walked_lanes();
+    let tower = world
+        .map
+        .dire_towers
+        .iter()
+        .find(|&&(lane, tier, _)| lane == rules::LANE_MID && tier == 1)
+        .expect("Dire mid T1")
+        .2;
+    let start = Vec2::from_ints(tower.x.to_int() + 10, tower.y.to_int() - 502);
+    let creep = world.spawn_creep(
+        &bota_core::MELEE_CREEP,
+        Team::Dire,
+        start,
+        rules::LANE_MID,
+        0,
+    );
+    world.settle();
+    for _ in 0..24 {
+        world.step();
+    }
+    let after = world.pos(creep).expect("creep position");
+    let enemy_ancient = world.map.ancients[0].expect("Radiant ancient");
+    let march = world.march.get(creep).copied();
+    assert!(
+        after.distance_squared(enemy_ancient) < start.distance_squared(enemy_ancient),
+        "Dire mid creep spawned at {start:?} marched backwards to {after:?} (march={march:?})"
+    );
+}

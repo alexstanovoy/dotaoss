@@ -645,7 +645,12 @@ fn match_rule_overrides_apply_end_to_end() {
     let mut spec = duel(7, 120);
     spec.death_limit_override = Some(4);
     spec.fixed_respawn_override = Some(150);
-    let (mut game, _) = Game::<Privileged>::new(&spec).expect("a game");
+    let (mut game, opening) = Game::<Privileged>::new(&spec).expect("a game");
+    let ServerMsg::MatchStart { info } = &opening[0][0] else {
+        panic!("opening stream starts with MatchStart");
+    };
+    assert_eq!(info.rules.death_limit, 4);
+    assert_eq!(info.rules.fixed_respawn_ticks, Some(150));
 
     let strike_radiant = |game: &mut Game<Privileged>| {
         game.arrange(|world| {
