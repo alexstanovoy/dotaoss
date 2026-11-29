@@ -1625,20 +1625,27 @@ impl World {
     }
 
     /// Reduces any active temporary bonus mana (Soul Ring) by `spent` whole units of mana
-    /// consumed; answers whether any of a grant is left.
+    /// consumed; answers whether any of a grant is left. A unit with no grant is left
+    /// untouched, its modifiers not marked changed.
     pub(crate) fn consume_temp_mana(&mut self, entity: Entity, mut spent: i32) -> bool {
+        let granting = |held: &Modifier| {
+            held.ticks_left != Some(0)
+                && matches!(held.kind, ModifierKind::ItemBuff { amount, .. } if amount > 0)
+                && checked_item_modifier(held.kind).is_some_and(|template| template.temp_mana > 0)
+        };
+        let granted = self
+            .modifiers
+            .get(entity)
+            .is_some_and(|on_it| on_it.0.iter().any(granting));
+        if !granted || spent <= 0 {
+            return granted;
+        }
         let Some(on_it) = self.modifiers.get_mut(entity) else {
             return false;
         };
         let mut left = false;
-        for held in on_it.0.iter_mut() {
-            let temporary =
-                checked_item_modifier(held.kind).is_some_and(|template| template.temp_mana > 0);
-            if held.ticks_left != Some(0)
-                && let ModifierKind::ItemBuff { ref mut amount, .. } = held.kind
-                && temporary
-                && *amount > 0
-            {
+        for held in on_it.0.iter_mut().filter(|held| granting(held)) {
+            if let ModifierKind::ItemBuff { ref mut amount, .. } = held.kind {
                 let used = spent.clamp(0, *amount);
                 *amount -= used;
                 spent -= used;
