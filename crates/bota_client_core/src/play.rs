@@ -90,7 +90,7 @@ impl<E> From<IngestError<E>> for PlayError<E> {
 /// returns the orders it wants: none, one (an `Option`) or several. An order
 /// that repeats the one standing is not sent again, nor is an order for the
 /// hero while it is dead that needs its body (counted in
-/// [`Outcome::unsent_while_dead`]; buying and selling go out); the
+/// [`Outcome::unsent_while_dead`]; buying, selling, swapping and learning go out); the
 /// rest go out numbered, and the tick is acknowledged. The observer sees the
 /// stream as [`ClientSession::ingest`] folds it.
 ///
@@ -168,9 +168,15 @@ fn take_turn<E, I: IntoIterator<Item = IssuedOrder>>(
     decide: &mut impl FnMut(&ClientSession) -> I,
 ) -> Result<u32, PlayError<E>> {
     let hero_down = session.own_hero().is_none();
+    let retained_body = session
+        .own_player()
+        .is_some_and(|player| player.unit.is_some());
     let mut unsent = 0u32;
     for order in decide(session) {
-        if hero_down && order.unit.is_none() && bota_core::order_needs_body(order.order) {
+        if hero_down
+            && order.unit.is_none()
+            && bota_core::order_waits_for_hero(order.order, retained_body)
+        {
             unsent = unsent.saturating_add(1);
             continue;
         }

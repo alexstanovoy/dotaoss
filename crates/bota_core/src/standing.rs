@@ -43,6 +43,22 @@ pub const fn order_needs_body(order: Order) -> bool {
     )
 }
 
+/// Whether `order`, naming no unit, waits for its seat's hero to live again. A seat whose hero
+/// lies dead with its body retained still has that body's slots and ability book, so it may also
+/// swap the items it carries and learn abilities, talents and the Attribute Bonus; a seat with no
+/// hero body at all may give only what [`order_needs_body`] leaves free.
+pub const fn order_waits_for_hero(order: Order, retained_body: bool) -> bool {
+    order_needs_body(order)
+        && !(retained_body
+            && matches!(
+                order,
+                Order::Swap { .. }
+                    | Order::Learn { .. }
+                    | Order::LearnTalent { .. }
+                    | Order::LearnAttributeBonus
+            ))
+}
+
 /// Whether `order` waits its turn in its unit's queue when it is given queued: what the body
 /// carries out (a move, an attack, a cast, a use, laying an item down or taking one up).
 /// Learning, talents, buying, selling, swapping, taking items apart, locking them, cheats, the
@@ -91,4 +107,47 @@ pub const fn order_halts(order: Order) -> bool {
 /// Casts and item uses append to a cast-point queue; other body orders replace it.
 pub const fn order_is_cast(order: Order) -> bool {
     matches!(order, Order::Cast { .. } | Order::Use { .. })
+}
+
+#[cfg(test)]
+mod tests {
+    use bota_proto::{AbilitySlot, ItemSlot, Order, TalentSlot};
+
+    use super::order_waits_for_hero;
+
+    const KEPT_BY_A_RETAINED_BODY: [Order; 4] = [
+        Order::Swap {
+            from: ItemSlot(0),
+            to: ItemSlot(6),
+        },
+        Order::Learn {
+            slot: AbilitySlot(0),
+        },
+        Order::LearnTalent {
+            talent: TalentSlot(0),
+        },
+        Order::LearnAttributeBonus,
+    ];
+
+    #[test]
+    fn a_dead_heros_retained_body_still_swaps_and_learns() {
+        for order in KEPT_BY_A_RETAINED_BODY {
+            assert!(!order_waits_for_hero(order, true), "{order:?}");
+        }
+    }
+
+    #[test]
+    fn a_seat_without_a_hero_body_neither_swaps_nor_learns() {
+        for order in KEPT_BY_A_RETAINED_BODY {
+            assert!(order_waits_for_hero(order, false), "{order:?}");
+        }
+    }
+
+    #[test]
+    fn a_dead_hero_still_waits_to_move() {
+        let walk = Order::Move {
+            target: bota_proto::Target::Pos(bota_proto::Vec2::ZERO),
+        };
+        assert!(order_waits_for_hero(walk, true));
+    }
 }
