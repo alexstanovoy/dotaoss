@@ -67,17 +67,19 @@ impl World {
     }
 
     pub(crate) fn refresh_cooldowns(&mut self, unit: Entity, items: bool) -> bool {
-        self.refresh_allowed_cooldowns(unit, items, |id| {
-            id != bota_proto::AbilityId::CEASELESS_DIRGE
-        })
+        self.refresh_allowed_cooldowns(unit, items, |_| true)
     }
 
+    /// Resets the cooldowns `allowed` names, and the items' unless `items` is false. Ceaseless
+    /// Dirge is never refreshed, whatever the caller allows.
     pub(super) fn refresh_allowed_cooldowns(
         &mut self,
         unit: Entity,
         items: bool,
         allowed: impl Fn(bota_proto::AbilityId) -> bool,
     ) -> bool {
+        let allowed =
+            |id: bota_proto::AbilityId| id != bota_proto::AbilityId::CEASELESS_DIRGE && allowed(id);
         if let Some(book) = self.abilities.get_mut(unit) {
             for state in &mut book.slots {
                 if allowed(state.id) {
@@ -85,7 +87,7 @@ impl World {
                 }
             }
         }
-        self.refresh_matching_ability_charges(unit, &allowed);
+        self.refresh_matching_ability_charges(unit, allowed);
         if items {
             let keeps_wait = |id: bota_proto::ItemId| {
                 item_def(id)

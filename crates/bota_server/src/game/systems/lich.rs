@@ -425,7 +425,9 @@ impl World {
         }
     }
 
-    /// Innate active — Death Charge: sacrifices an allied basic creep to restore mana and grant XP.
+    /// Innate active — Sacrifice (`lich_death_charge`): kills an allied basic creep as a deny,
+    /// turning its current health into mana and its experience bounty into Lich's own XP, apart
+    /// from the deny experience its enemies earn.
     pub(crate) fn cast_death_charge(
         &mut self,
         caster: Entity,
@@ -466,7 +468,7 @@ impl World {
             self.grant_xp(seat, xp_gain, &mut ev);
             self.events.extend(ev);
         }
-        self.despawn(on);
+        self.kill_by_hp_removal(caster, on);
         Some(cd)
     }
 
@@ -679,52 +681,9 @@ impl World {
         self.spawn_tracking_projectile(at, source_team, bounce_proj);
     }
 
-    /// Death Charge passive mana restore on nearby unit death + L20 Chain Frost on Lich death.
+    /// The L20 talent's Chain Frost on Lich's death.
     pub(crate) fn on_death_lich(&mut self, fallen: Entity, killer: Option<Entity>) {
-        self.restore_death_charge_mana(fallen);
         self.cast_chain_frost_on_death(fallen, killer);
-    }
-
-    fn restore_death_charge_mana(&mut self, fallen: Entity) {
-        // 1. Death Charge passive: any unit dying within 1200 radius of a living Lich restores
-        // 2.5% max mana (creep) or 15% max mana (real hero).
-        if let Some(fpos) = self.pos(fallen) {
-            let is_hero = self.is_non_illusion_hero(fallen);
-            let liches: Vec<Entity> = self
-                .seats
-                .iter()
-                .filter_map(|s| s.unit)
-                .filter(|&u| {
-                    u != fallen
-                        && self.has_ability_or_innate(u, AbilityId::DEATH_CHARGE)
-                        && self.alive(u)
-                        && !self.wears_illusion(u)
-                        && !self.broken(u)
-                        && self
-                            .pos(u)
-                            .is_some_and(|p| p.within(fpos, rules::units(1200)))
-                })
-                .collect();
-            for lich in liches {
-                let max_mp = self.stats.get(lich).map_or(0, |s| s.max_mana.to_int());
-                let restore = if is_hero {
-                    max_mp * 15 / 100
-                } else {
-                    max_mp * 25 / 1000
-                };
-                if restore > 0 {
-                    let (_, refilled) = self.refill_pools(lich, lich, 0, restore);
-                    if refilled > 0 {
-                        self.tell_healed(
-                            (lich, Inflictor::Ability(AbilityId::DEATH_CHARGE)),
-                            lich,
-                            0,
-                            refilled,
-                        );
-                    }
-                }
-            }
-        }
     }
 
     fn cast_chain_frost_on_death(&mut self, fallen: Entity, killer: Option<Entity>) {

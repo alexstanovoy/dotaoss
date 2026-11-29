@@ -578,3 +578,34 @@ fn each_decay_steal_expires_on_its_own_clock() {
     assert!(!f.has_effect(f.hero, Ef::DECAY_BUFF));
     assert!(!f.has_effect(f.foe, Ef::DECAY_DEBUFF));
 }
+
+#[test]
+fn ceaseless_dirge_waits_its_whole_cooldown_through_cooldown_reduction_and_refreshes() {
+    let mut f = HeroTestFixture::new(HeroId::UNDYING, 400);
+    set_undying_skills(&mut f, 15, 0, 0, 0, 0, 0);
+    let u = f.hero;
+    give_item(&mut f.world, u, SlotId(0), ItemId::OCTARINE_CORE);
+    assert!(f.world.stats.get(u).unwrap().cooldown_rate_bp < bota_core::rules::NOMINAL_BP);
+    f.world.push_hit(
+        Some(f.foe),
+        u,
+        50_000,
+        Dk::Pure,
+        Some(Inflictor::Ability(Ab::DECAY)),
+    );
+    f.step(1);
+    let dirge = |world: &World| {
+        world
+            .abilities
+            .get(u)
+            .unwrap()
+            .slots
+            .iter()
+            .find(|s| s.id == Ab::CEASELESS_DIRGE)
+            .unwrap()
+            .cooldown
+    };
+    assert_eq!(dirge(&f.world), 14_400, "no cooldown reduction");
+    f.world.refresh_cooldowns(u, true);
+    assert_eq!(dirge(&f.world), 14_400, "no refresh");
+}
