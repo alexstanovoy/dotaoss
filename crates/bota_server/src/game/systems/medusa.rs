@@ -434,6 +434,11 @@ impl World {
                 kept.push(snake);
             }
         }
+        // Snakes launched while these resolved (a Lotus Orb's reflection, Cold Blooded) fly
+        // on after them, within the same bound as any other launch.
+        kept.append(&mut self.medusa.snakes);
+        let excess = kept.len().saturating_sub(MAX_MYSTIC_SNAKES);
+        kept.drain(..excess);
         self.medusa.snakes = kept;
     }
 

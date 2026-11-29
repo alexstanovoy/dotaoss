@@ -675,3 +675,55 @@ fn mystic_snake_mana_steal_is_cut_by_the_victims_mana_loss_reduction() {
         "a 10% mana loss reduction cuts the steal ({reduced} of {full})"
     );
 }
+
+#[test]
+fn a_lotus_orb_sends_a_mystic_snake_back_while_the_original_bounces_on() {
+    let mut f = medusa_arena(350);
+    set_medusa_skills(&mut f, 20, 0, 4, 0, 0);
+    for unit in [f.hero, f.foe] {
+        f.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+        );
+    }
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::EchoShell,
+            Some(f.foe),
+            Some(bota_proto::Inflictor::Item(ItemId::LOTUS_ORB)),
+            Some(180),
+        ),
+    );
+    let fpos = f.pos(f.foe);
+    let creep = spawn_creep(&mut f.world, Team::Dire, fpos + Vec2::from_ints(150, 0));
+    f.world.refresh_stats();
+    f.world.fill_pools(f.hero);
+    let snake = Some(bota_proto::Inflictor::Ability(AbilityId::MYSTIC_SNAKE));
+    let w_slot = slot_of(&f.world, f.hero, AbilityId::MYSTIC_SNAKE);
+    f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
+    let mut struck = Vec::new();
+    for _ in 0..90 {
+        for event in f.world.step() {
+            if let bota_proto::EventKind::Damaged {
+                target, inflictor, ..
+            } = event.kind()
+                && inflictor == snake
+            {
+                struck.push(target);
+            }
+        }
+    }
+    assert!(
+        struck.contains(&wire_id(f.foe)),
+        "the snake strikes the Lotus holder"
+    );
+    assert!(
+        struck.contains(&wire_id(creep)),
+        "and bounces on to the creep"
+    );
+    assert!(
+        struck.contains(&wire_id(f.hero)),
+        "while the reflected snake strikes Medusa"
+    );
+}
