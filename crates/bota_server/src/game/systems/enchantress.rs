@@ -520,7 +520,15 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.apply_ability_stat_mod(c, buff, Some(c), Ab::NATURES_ATTENDANTS, Some(dur));
+        // Dota 7.42a: the buff lasts `heal_duration + heal_interval` so the final scheduled pulse
+        // fires before the modifier expires.
+        self.apply_ability_stat_mod(
+            c,
+            buff,
+            Some(c),
+            Ab::NATURES_ATTENDANTS,
+            Some(dur.saturating_add(interval)),
+        );
 
         self.enchantress.attendants.retain(|a| a.owner != c);
         if self.enchantress.attendants.len() >= MAX_ATTENDANTS_CLOUDS {
