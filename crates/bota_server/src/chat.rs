@@ -129,7 +129,7 @@ impl TickRate {
 
 #[derive(Clone, Copy, Default)]
 struct SeatRate {
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    #[cfg_attr(any(not(feature = "server"), target_arch = "wasm32"), allow(dead_code))]
     text: TickRate,
     tactical: TickRate,
     emitted: u16,
@@ -140,7 +140,7 @@ struct SeatRate {
 pub(crate) struct SeatRates([SeatRate; bota_proto::limits::MAX_SEATS]);
 
 impl SeatRates {
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    #[cfg_attr(any(not(feature = "server"), target_arch = "wasm32"), allow(dead_code))]
     pub(crate) fn take_text(&mut self, slot: SlotId, tick: u32) -> Result<(), SayRefusal> {
         self.0
             .get_mut(usize::from(slot.0))

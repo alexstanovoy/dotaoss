@@ -294,7 +294,7 @@ fn replay_with(pinned: &Pinned, horizon: u32, eyes: Eyes) -> (Vec<(u32, u64, u64
                 &mut digest,
                 &ServerMsg::Events {
                     tick: world.tick,
-                    events: crate::game_loop::visible_events(&events, Some(team)),
+                    events: crate::game::perspective::visible_events(&events, Some(team)),
                 },
             );
         }

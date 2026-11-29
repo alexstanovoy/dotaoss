@@ -638,7 +638,7 @@ impl World {
 
     /// Read-only catch-up neutral facts for a live spectator who just joined mid-match or
     /// switched `ViewAs` (`viewing == None` for full map, `Some(team)` for one side).
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    #[cfg_attr(any(not(feature = "server"), target_arch = "wasm32"), allow(dead_code))]
     pub(crate) fn neutral_crafting_catchup_events(&self, viewing: Option<Team>) -> Vec<EventKind> {
         if !self.neutral_crafting.enabled {
             return Vec::new();

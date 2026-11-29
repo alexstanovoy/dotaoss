@@ -348,7 +348,7 @@ fn an_illusion_falling_out_of_sight_is_not_announced_as_a_hero_kill() {
     let mut events = Vec::new();
     world.bury(vec![(illusion, None)], &mut events);
     let fell = |team| {
-        crate::game_loop::visible_events(&events, Some(team))
+        crate::game::perspective::visible_events(&events, Some(team))
             .iter()
             .any(|kind| matches!(kind, EventKind::Died { unit, .. } if *unit == crate::game::wire_id(illusion)))
     };
@@ -753,7 +753,7 @@ fn hidden_dealer_non_hero_death_clears_credited_hero() {
         gold_hidden_from: Some(Team::Dire),
         source_told_to: EventVisibility::of(true, false),
     }];
-    let dire = crate::game_loop::visible_events(&events, Some(Team::Dire));
+    let dire = crate::game::perspective::visible_events(&events, Some(Team::Dire));
     let Some(EventKind::Died {
         killer,
         bounty,

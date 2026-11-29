@@ -156,19 +156,19 @@ fn assert_spawn_audience(team: Team, kind: RuneKind, spot: usize, minute: u32) {
         "snapshot keeps the hidden rune private"
     );
     assert!(
-        crate::game_loop::visible_events(&events, Some(team))
+        crate::game::perspective::visible_events(&events, Some(team))
             .iter()
             .any(names_rune),
         "the side with vision hears the spawn"
     );
     assert!(
-        !crate::game_loop::visible_events(&events, Some(other))
+        !crate::game::perspective::visible_events(&events, Some(other))
             .iter()
             .any(names_rune),
         "a hidden rune's kind and position must not leak in its spawn event"
     );
     assert!(
-        crate::game_loop::visible_events(&events, None)
+        crate::game::perspective::visible_events(&events, None)
             .iter()
             .any(names_rune),
         "the omniscient replay keeps the event"
@@ -217,13 +217,13 @@ fn a_watcher_leaving_vision_on_the_spawn_tick_gets_no_hidden_rune_event() {
     let spawned_here =
         |event: &EventKind| matches!(event, EventKind::RuneSpawned { at: spot, .. } if *spot == at);
     assert!(
-        crate::game_loop::visible_events(&events, None)
+        crate::game::perspective::visible_events(&events, None)
             .iter()
             .any(spawned_here),
         "the rune really spawned on this tick"
     );
     assert!(
-        !crate::game_loop::visible_events(&events, Some(Team::Radiant))
+        !crate::game::perspective::visible_events(&events, Some(Team::Radiant))
             .iter()
             .any(spawned_here),
         "the event must use the snapshot's post-movement sight"
@@ -285,19 +285,19 @@ fn rune_denial_audience_follows_the_spot_and_always_tells_the_attacker() {
             };
             assert!(lying(&world).is_empty(), "the attack destroyed the rune");
             assert!(
-                crate::game_loop::visible_events(&events, Some(side))
+                crate::game::perspective::visible_events(&events, Some(side))
                     .iter()
                     .any(denied)
             );
             assert_eq!(
-                crate::game_loop::visible_events(&events, Some(other))
+                crate::game::perspective::visible_events(&events, Some(other))
                     .iter()
                     .any(denied),
                 spot_seen && attacker_seen,
                 "a side must see both the spot and attacker before learning its identity"
             );
             assert!(
-                crate::game_loop::visible_events(&events, None)
+                crate::game::perspective::visible_events(&events, None)
                     .iter()
                     .any(denied)
             );

@@ -12,8 +12,8 @@ use bota_proto::{
     SlotId, Target, Team, UnitKind, Vec2,
 };
 
+use crate::game::perspective::visible_events;
 use crate::game::{Command, Entity, Event, UnitOrder, World, wire_id};
-use crate::game_loop::visible_events;
 
 use super::support::*;
 

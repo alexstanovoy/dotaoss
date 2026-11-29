@@ -3,8 +3,8 @@
 
 use bota_core::{ModifierKind, fountain_landing_aim, fountain_pos, rules};
 
+use crate::game::perspective::visible_events;
 use crate::game::{Entity, Event, UnitOrder, World, wire_id};
-use crate::game_loop::visible_events;
 use bota_proto::{
     AbilitySlot, DamageKind, EventKind, Fixed, ItemId, ItemSlot, Order, RejectReason, SlotId,
     StatusFlags, Target, Team, UnitKind, Vec2,

@@ -566,7 +566,7 @@ fn the_last_barracks_announce_mega_creeps_once_when_their_deaths_settle_together
         assert_eq!(announcements, vec![Team::Dire], "together={together}");
         for side in [Some(Team::Radiant), Some(Team::Dire), None] {
             assert_eq!(
-                crate::game_loop::visible_events(&events, side)
+                crate::game::perspective::visible_events(&events, side)
                     .iter()
                     .filter(|event| matches!(event, EventKind::MegaCreeps { team: Team::Dire }))
                     .count(),

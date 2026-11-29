@@ -54,17 +54,17 @@ fn a_bottled_runes_kind_is_private_even_when_the_enemy_sees_the_hero() {
             )
         };
         assert!(
-            crate::game_loop::visible_events(&events, Some(side))
+            crate::game::perspective::visible_events(&events, Some(side))
                 .iter()
                 .any(bottled)
         );
         assert!(
-            crate::game_loop::visible_events(&events, None)
+            crate::game::perspective::visible_events(&events, None)
                 .iter()
                 .any(bottled)
         );
         assert!(
-            !crate::game_loop::visible_events(&events, Some(other))
+            !crate::game::perspective::visible_events(&events, Some(other))
                 .iter()
                 .any(bottled),
             "seeing the hero must not disclose what is in its bottle"

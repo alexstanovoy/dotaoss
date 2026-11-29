@@ -400,7 +400,7 @@ fn kill_credit_awards_report_scaled_assist_gold_and_filter_it_by_recipient_team(
         "gold must not spend the ledger before scoreboard credit"
     );
     for viewing in [None, Some(Team::Radiant), Some(Team::Dire)] {
-        let projected = crate::game_loop::visible_events(&events, viewing);
+        let projected = crate::game::perspective::visible_events(&events, viewing);
         let event = projected
             .iter()
             .find(|event| matches!(event, EventKind::Died { unit, .. } if *unit == wire_id(victim)))
@@ -865,7 +865,7 @@ fn kill_credit_announces_credit_while_preserving_physical_attacker_privacy() {
     };
     *source_told_to = crate::game::EventVisibility::OneTeam(Team::Radiant);
     for side in [None, Some(Team::Radiant), Some(Team::Dire)] {
-        let projected = crate::game_loop::visible_events(&events, side);
+        let projected = crate::game::perspective::visible_events(&events, side);
         let EventKind::Died {
             killer,
             credited_hero,

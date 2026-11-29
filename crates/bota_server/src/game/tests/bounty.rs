@@ -8,7 +8,7 @@ use bota_core::{
 
 use crate::game::Entity;
 use crate::game::World;
-use crate::game_loop::visible_events;
+use crate::game::perspective::visible_events;
 use bota_proto::{EventKind, Team, Vec2};
 
 use super::support::*;

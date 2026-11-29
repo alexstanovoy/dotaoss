@@ -47,7 +47,7 @@ fn a_nonmoving_point_use_tells_its_owner_the_destination_in_fog() {
             "throwing does not move the caster"
         );
         assert!(!world.can_see_point(side, at));
-        let told = crate::game_loop::visible_events(&events, Some(side));
+        let told = crate::game::perspective::visible_events(&events, Some(side));
         let destination = told
             .iter()
             .find_map(|event| match event {
@@ -118,12 +118,12 @@ fn invisible_hero_using_item_on_enemy_lit_ground_does_not_leak_item_used() {
         }
         events.extend(world.step());
     }
-    let dire_told = crate::game_loop::visible_events(&events, Some(Team::Dire));
+    let dire_told = crate::game::perspective::visible_events(&events, Some(Team::Dire));
     assert!(
         dire_told.iter().any(is_grenade),
         "owner side receives ItemUsed"
     );
-    let radiant_told = crate::game_loop::visible_events(&events, Some(Team::Radiant));
+    let radiant_told = crate::game::perspective::visible_events(&events, Some(Team::Radiant));
     assert!(
         !radiant_told
             .iter()

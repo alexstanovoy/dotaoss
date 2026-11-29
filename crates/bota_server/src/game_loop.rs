@@ -29,9 +29,7 @@ use crate::pick_clock::PickClock;
 use crate::replay::ReplayWriter;
 use crate::spectators::{DelayedFeed, HeldTick, MAX_DELAY_SECS, Spectators, sight};
 
-use crate::game::perspective::seat_orders;
-use crate::game::perspective::write_side_view;
-pub(crate) use crate::game::perspective::{side_events, visible_events};
+use crate::game::perspective::{seat_orders, side_events, visible_events, write_side_view};
 
 mod chat;
 mod participants;
