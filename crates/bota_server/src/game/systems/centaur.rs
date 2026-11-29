@@ -197,7 +197,8 @@ impl World {
                 amp,
             );
             if self.alive(enemy) {
-                if shard_slow_pct > 0 && shard_slow_ticks > 0 {
+                // The Shard slows the enemy heroes struck, not every unit the damage reaches.
+                if shard_slow_pct > 0 && shard_slow_ticks > 0 && self.is_hero(enemy) {
                     self.apply_ability_stat_mod(
                         enemy,
                         Mk::StatMod {

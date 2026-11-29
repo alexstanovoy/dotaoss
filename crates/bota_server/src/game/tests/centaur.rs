@@ -645,3 +645,31 @@ fn retaliate_deals_half_its_damage_to_a_tower() {
         on_tower(full)
     );
 }
+
+#[test]
+fn shard_double_edge_slows_the_enemy_heroes_it_hits_and_no_creep() {
+    let mut f = centaur_arena(150);
+    set_centaur_skills(&mut f, 15, 0, 4, 0, 0);
+    grant_shard(&mut f.world, f.hero);
+    for unit in [f.hero, f.foe] {
+        f.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+        );
+    }
+    let beside = f.pos(f.foe) + Vec2::from_ints(0, 60);
+    let creep = spawn_creep(&mut f.world, Team::Dire, beside);
+    f.world.refresh_stats();
+    let w_slot = slot_of(&f.world, f.hero, AbilityId::DOUBLE_EDGE);
+    f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
+    f.step(15);
+    assert!(
+        f.has_effect(f.foe, EffectId::DOUBLE_EDGE_SLOW),
+        "the hero is slowed"
+    );
+    assert!(f.hp(creep) < f.max_hp(creep), "the creep is struck");
+    assert!(
+        !f.has_effect(creep, EffectId::DOUBLE_EDGE_SLOW),
+        "but not slowed: the Shard slows heroes"
+    );
+}
