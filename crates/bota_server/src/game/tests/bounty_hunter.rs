@@ -327,6 +327,21 @@ fn friendly_shadow_uses_a_ten_second_cooldown_with_max_rank_shadow_walk() {
 }
 
 #[test]
+fn friendly_shadow_cooldown_scales_with_shadow_walk_rank() {
+    let mut f = bh_arena(650);
+    grant_shard(&mut f.world, f.hero);
+    for (rank, expected_secs) in [(1, 13), (2, 12), (3, 11), (4, 10)] {
+        set_bh_skills(&mut f, 12, 0, 0, rank, 0);
+        assert_eq!(
+            f.world
+                .ability_cooldown(f.hero, AbilityId::FRIENDLY_SHADOW, 1),
+            expected_secs * rules::TICKS_PER_SECOND,
+            "Friendly Shadow at Shadow Walk rank {rank}"
+        );
+    }
+}
+
+#[test]
 fn track_pierces_bkb_true_sight_amp_and_kill_gold_plus_big_game_hunter() {
     let mut f = bh_arena(400);
     set_bh_skills(&mut f, 18, 4, 0, 0, 3);
