@@ -348,7 +348,7 @@ mod tests {
                 hero: HeroId::PUDGE,
             })
             .collect();
-        let spec = MatchSpec::new(bota_core::MAP2_ID, picks, 13, 60);
+        let spec = MatchSpec::solo_mid(picks, 13, 60);
         let (mut game, opening) = Game::<Player>::new_shared(&spec).unwrap();
         let Some(ServerMsg::MatchStart { info }) = opening[0][0].as_wire() else {
             panic!("expected opening match terms");

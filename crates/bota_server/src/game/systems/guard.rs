@@ -82,6 +82,14 @@ impl World {
         else {
             return true;
         };
+        if self.rules.side_towers_invulnerable
+            && matches!(
+                id,
+                StructureId::Tower { lane, tier: 1 } if lane != bota_core::rules::LANE_MID
+            )
+        {
+            return false;
+        }
         self.map
             .protection
             .iter()

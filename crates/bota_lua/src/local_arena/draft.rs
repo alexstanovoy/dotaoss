@@ -59,7 +59,7 @@ impl Pack {
         if !self.frames.is_empty() {
             lua.prepare_selection().map_err(binding)?;
             for (frame, state) in self.frames.iter().enumerate() {
-                lua.refresh_selection_lobby(options.map, &observed(state))
+                lua.refresh_selection_lobby(options.map, options.rules, &observed(state))
                     .map_err(binding)?;
                 draft_frame(&mut lua, frame as u32 * 2)?;
             }
@@ -123,7 +123,7 @@ fn select_packs(server: &mut LocalLobby, packs: &mut [Pack; 2], options: &Option
                 continue;
             }
             draft
-                .refresh_selection_lobby(options.map, &public)
+                .refresh_selection_lobby(options.map, options.rules, &public)
                 .map_err(binding)?;
             let complete = draft_frame(draft, frame * 2)?;
             if pack.sources.prepare {

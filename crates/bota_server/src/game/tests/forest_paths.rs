@@ -184,7 +184,7 @@ fn walked(map: &'static bota_core::MapDef, from: Vec2, to: Vec2) -> Option<i64> 
 /// gridnav's cell centres, the first of them walked 1.11 times the way.
 #[test]
 fn a_hero_walks_through_the_forest_by_the_dire_mid_tower_the_shortest_way() {
-    let map = map_of(MapId(2));
+    let map = map_of(MapId(0));
     let gridnav = Gridnav::of(map);
     let field = Clearance::of_map(map);
     let trees = tree_positions(map, terrain_of(map));

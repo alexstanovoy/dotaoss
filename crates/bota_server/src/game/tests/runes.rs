@@ -28,10 +28,9 @@ pub(super) fn rune_match(sides: &[Team]) -> World {
 
 /// The setup of [`rune_match`].
 pub(super) fn rune_config(sides: &[Team]) -> crate::game::MatchConfig {
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.runes = RuneSet::ALL;
-    cfg.objectives = ObjectiveSet::NONE;
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.runes = RuneSet::ALL;
+    cfg.rules.objectives = ObjectiveSet::NONE;
     cfg.picks = sides
         .iter()
         .enumerate()
@@ -623,10 +622,9 @@ fn an_illusion_rune_spawns_from_the_river_alongside_every_other_power_kind() {
 /// bounty at 4:00 and every four minutes, water at 4:00 alone, power runes from 6:00 every two.
 #[test]
 fn solo_mid_asked_for_runes_skips_the_first_events_and_plays_the_rest_of_the_schedule() {
-    let mut cfg = config();
-    cfg.map = MapId(2);
-    cfg.runes = RuneSet::ALL;
-    cfg.objectives = ObjectiveSet::NONE;
+    let mut cfg = config_with_rules(MapId(0), bota_proto::RulePreset::SoloMid);
+    cfg.rules.runes = RuneSet::ALL;
+    cfg.rules.objectives = ObjectiveSet::NONE;
     let mut world = World::for_match(&cfg, cfg.rng());
     let at = |world: &mut World, minute| spawned(&step_at_minute(world, minute, 0));
     assert!(
@@ -663,9 +661,10 @@ fn solo_mid_asked_for_runes_skips_the_first_events_and_plays_the_rest_of_the_sch
         3,
         "a power rune and the two next bounties at 8:00"
     );
-    assert_eq!(map_of(MapId(2)).default_runes, RuneSet::NONE);
+    let solo = bota_core::solo_mid_rules(map_of(MapId(0)));
+    assert_eq!(solo.runes, RuneSet::NONE);
     assert!(
-        crate::game::check_match_rules(MapId(2), ObjectiveSet::NONE, RuneSet::NONE, false).is_ok(),
+        crate::game::check_match_rules(MapId(0), solo, false).is_ok(),
         "solo mid spawns none unless its host asks"
     );
 }
@@ -1561,10 +1560,9 @@ fn a_second_illusion_rune_replaces_the_first_pair() {
 
 #[test]
 fn a_rune_does_not_spawn_when_the_match_does_not_ask_for_its_kind() {
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = ObjectiveSet::NONE;
-    cfg.runes = RuneSet::of(RuneKind::Water);
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.objectives = ObjectiveSet::NONE;
+    cfg.rules.runes = RuneSet::of(RuneKind::Water);
     let mut world = World::for_match(&cfg, cfg.rng());
     assert!(spawned(&step_at_minute(&mut world, 0, 0)).is_empty());
     assert_eq!(spawned(&step_at_minute(&mut world, 2, 0)).len(), 2);
@@ -1573,11 +1571,10 @@ fn a_rune_does_not_spawn_when_the_match_does_not_ask_for_its_kind() {
 
 #[test]
 fn a_cheat_puts_a_rune_at_the_spot_nearest_the_cursor_as_the_schedule_does() {
-    let mut cfg = config();
-    cfg.map = MapId(0);
+    let mut cfg = config_on(MapId(0));
     cfg.cheats = true;
-    cfg.objectives = ObjectiveSet::NONE;
-    cfg.runes = RuneSet::of(RuneKind::Haste).with(RuneKind::Bounty);
+    cfg.rules.objectives = ObjectiveSet::NONE;
+    cfg.rules.runes = RuneSet::of(RuneKind::Haste).with(RuneKind::Bounty);
     let mut world = World::for_match(&cfg, cfg.rng());
     let jungle = spots()[RADIANT_JUNGLE];
     let near = Vec2::from_ints(jungle.x.to_int() + 900, jungle.y.to_int() - 300);

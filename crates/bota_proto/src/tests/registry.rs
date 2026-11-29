@@ -245,6 +245,8 @@ fn trace_wire() -> Registry {
     trace::<CreepSide>(&mut tracer, &mut enums);
     trace::<RuneKind>(&mut tracer, &mut enums);
     trace::<ObjectiveKind>(&mut tracer, &mut enums);
+    trace::<LaneKind>(&mut tracer, &mut enums);
+    trace::<RulePreset>(&mut tracer, &mut enums);
     trace::<Disassembly>(&mut tracer, &mut enums);
     trace::<LotusTier>(&mut tracer, &mut enums);
     trace::<ForcedPhase>(&mut tracer, &mut enums);

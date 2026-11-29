@@ -1262,11 +1262,10 @@ fn illusion_duel(
     foe: HeroId,
     offset: Vec2,
 ) -> (World, Entity, Entity, Entity) {
-    let mut cfg = config();
+    let mut cfg = super::support::config_on(bota_proto::MapId(0));
     cfg.cheats = true;
-    cfg.map = bota_proto::MapId(0);
-    cfg.runes = bota_proto::RuneSet::ALL;
-    cfg.objectives = bota_proto::ObjectiveSet::NONE;
+    cfg.rules.runes = bota_proto::RuneSet::ALL;
+    cfg.rules.objectives = bota_proto::ObjectiveSet::NONE;
     cfg.picks = vec![
         Pick {
             slot: SlotId(0),

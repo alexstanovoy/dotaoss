@@ -179,18 +179,17 @@
 //! show it as it is. A tango eaten in the fog leaves the tree standing in
 //! the other side's view until that side looks.
 //!
-//! # Map 2 (mid-only)
+//! # Solo Mid rules (`RulePreset::SoloMid`)
 //!
-//! Map 2 is the full Dota geometry with creep waves on the mid lane only. The
-//! side lanes' tier-one towers are invulnerable and nothing behind them opens
-//! (`bota_core::SOLO_MID_PROTECTION`), so only the mid towers can fall. A side
-//! loses on the tick it loses any tower or its seats' heroes have died
-//! `MAP2_DEATH_LIMIT` (two) times together. When both sides would lose on one
-//! tick, the match is a draw. Live matches have no game-clock limit.
-//! A match may start below its seats (a lobby
-//! of one): a side with no seat has no hero, never loses by lives, and the match ends as the map ends
-//! it, on Map2 by its first tower. Every other map ends
-//! by its own rules (the Dota map when an Ancient falls).
+//! Solo Mid is a rule preset layered on the Dota map (`dota`, `MapId(0)`):
+//! creep waves spawn on the mid lane only, side-lane tier-one towers are
+//! invulnerable so nothing behind them opens, and only mid towers can fall. A
+//! side loses on the tick it loses any tower or its seats' heroes have died
+//! `SOLO_MID_DEATH_LIMIT` (two) times together. When both sides would lose on
+//! one tick, the match is a draw. Live matches have no game-clock limit.
+//! A match may start below its seats (a lobby of one): a side with no seat has
+//! no hero, never loses by lives, and the match ends by the active rules (first
+//! tower under Solo Mid, Ancient fall under default rules on `dota`).
 //!
 //! # Orders
 //!

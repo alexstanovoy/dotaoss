@@ -47,7 +47,7 @@ fn attack(local: &mut LocalMatch, sessions: &mut [ClientSession], target: bota_p
 #[test]
 fn a_destroyed_mid_tower_leaves_the_pregame_slice() {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     equip(
         &mut local,
         &mut sessions,
@@ -100,7 +100,7 @@ fn a_destroyed_mid_tower_leaves_the_pregame_slice() {
         advance(&mut local, &mut sessions, 1, &[]);
     }
     let view = sessions[0].current().expect("final view");
-    assert!(view.game_tick() < sessions[0].map().pregame_ticks);
+    assert!(view.game_tick() < sessions[0].statics().metadata().rules.pregame_ticks);
     assert!(
         !view.units.iter().any(|unit| unit.kind == UnitKind::Tower
             && unit.team == Team::Radiant
@@ -126,7 +126,7 @@ fn a_destroyed_mid_tower_leaves_the_pregame_slice() {
 #[test]
 fn a_dead_respawning_hero_receives_no_laning_body_order() {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     equip(
         &mut local,
         &mut sessions,
@@ -176,7 +176,7 @@ fn a_dead_respawning_hero_receives_no_laning_body_order() {
 #[test]
 fn a_stunned_hero_receives_no_laning_body_order() {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     equip(
         &mut local,
         &mut sessions,
@@ -230,14 +230,17 @@ fn a_stunned_hero_receives_no_laning_body_order() {
         0,
         "isolate stun from other dispatcher guards"
     );
-    assert!(sessions[0].current().expect("view").game_tick() < sessions[0].map().pregame_ticks);
+    assert!(
+        sessions[0].current().expect("view").game_tick()
+            < sessions[0].statics().metadata().rules.pregame_ticks
+    );
     assert!(orders(&mut laning(Team::Radiant, SlotId(0), ""), &sessions[0]).is_empty());
 }
 
 #[test]
 fn a_feared_hero_receives_no_laning_body_order() {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     equip(
         &mut local,
         &mut sessions,

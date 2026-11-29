@@ -6,7 +6,7 @@ use bota_proto::{Cheat, HeroId, Order, SlotId, Team};
 fn nearby_trees_use_real_forest_ids_and_do_not_query_a_foreign_body_in_fog() {
     for index in 0..2 {
         let (mut local, mut sessions) =
-            support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         let tree = sessions[0].statics().trees()[0];
         let commands = sessions
             .iter_mut()

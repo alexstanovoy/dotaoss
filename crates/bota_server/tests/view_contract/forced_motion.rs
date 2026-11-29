@@ -3,11 +3,10 @@ use bota_proto::{
     Target, Team, Vec2,
 };
 
-use crate::harness::{ContractHarness, MAP0, MAP2, config_for, pick};
+use crate::harness::{ContractHarness, MAP0, config_for, config_solo_mid, pick};
 
 fn prep_duel(hero_a: HeroId, hero_b: HeroId) -> (ContractHarness, Vec2) {
-    let cfg = config_for(
-        MAP2,
+    let cfg = config_solo_mid(
         vec![pick(0, Team::Radiant, hero_a), pick(1, Team::Dire, hero_b)],
         true,
     );

@@ -904,7 +904,7 @@ impl World {
                     .map(|viewer| (viewer.side, viewer.at, viewer.radius, viewer.flying)),
             )
             .chain(self.ground_zone_sights())
-            .chain(self.map.base_blockers.iter().map(|blocker| {
+            .chain(self.active_base_blockers().iter().map(|blocker| {
                 (
                     blocker.team,
                     blocker.at,

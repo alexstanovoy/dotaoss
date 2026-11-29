@@ -29,9 +29,9 @@ impl OrderContext<'_> {
             self.player.stash.as_deref(),
             self.player.slot,
             if body.kind == UnitKind::Courier {
-                bota_core::courier_shop_access(self.map, body.pos, body.bound)
+                bota_core::courier_shop_access(&self.shop(), body.pos, body.bound)
             } else {
-                bota_core::shop_access(self.map, body.pos, body.bound)
+                bota_core::shop_access(&self.shop(), body.pos, body.bound)
             },
             self.player.respawn_left > 0,
         )

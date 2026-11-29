@@ -452,7 +452,7 @@ fn growing_spells_use_the_received_game_clock_instead_of_the_transport_tick() {
         bota_core::at_level(damage, 1),
         1,
         view.game_tick(),
-        bota_core::rules::Schedule::of(session.map().pregame_ticks),
+        bota_core::rules::Schedule::of(session.statics().metadata().rules.pregame_ticks),
     );
     let ratio = bota_core::mitigate(
         1_000_000,

@@ -80,7 +80,7 @@ pub(super) fn publish(
 
 pub(super) fn prepare() {
     GEOMETRY.get_or_init(|| {
-        let map = bota_core::map_of(bota_core::MAP2_ID);
+        let map = bota_core::map_of(bota_core::DOTA_ID);
         let mut line = bota_core::lane_polyline(map, bota_core::rules::LANE_MID);
         let build = |towers: &[(u8, u8, Vec2)], line: &[Vec2]| {
             let front = towers

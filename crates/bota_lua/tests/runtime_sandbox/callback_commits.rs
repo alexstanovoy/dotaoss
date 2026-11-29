@@ -180,7 +180,7 @@ fn a_retained_callback_error_does_not_keep_the_scripts_large_string_allocation()
 fn a_direct_move_uses_unit_pathfinding_around_a_tree_and_arrives() {
     use bota_proto::{Cheat, Fixed};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let hero = sessions[0].own_hero().unwrap();
     let home = hero.pos;
     let radius = hero.bound;

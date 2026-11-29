@@ -270,6 +270,7 @@ impl Script {
                 pick(1, Team::Dire, bota_proto::HeroId::PUDGE),
             ],
             map,
+            rules: bota_core::default_rules(bota_core::map_of(map)),
             mode: TickMode::Lockstep,
             ack_timeout_ticks: 0,
             cheats: true,
@@ -279,8 +280,6 @@ impl Script {
             neutral_items: false,
             death_limit_override: None,
             fixed_respawn_override: None,
-            objectives: bota_core::map_of(map).default_objectives,
-            runes: bota_core::map_of(map).default_runes,
             catalogue,
         };
         let (game, opening) = LocalMatch::new_recorded(&cfg, &[OrderDelay::NONE, OrderDelay::NONE])

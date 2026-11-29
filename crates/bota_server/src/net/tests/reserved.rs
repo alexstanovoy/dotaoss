@@ -5,8 +5,7 @@ use std::io::Read;
 use std::time::Duration;
 
 use bota_proto::{
-    ClientMsg, HeroId, MapId, PlayerId, RejectReason, Role, SeatKey, ServerMsg, SlotId, Team,
-    TickMode,
+    ClientMsg, HeroId, PlayerId, RejectReason, Role, SeatKey, ServerMsg, SlotId, Team, TickMode,
 };
 
 use super::*;
@@ -585,7 +584,8 @@ fn a_seat_key_admits_only_so_many_spectators_at_once(wire: Wire) {
 fn a_referee_hears_the_lobby_and_the_end_but_no_ticks_of_a_match_nobody_joined() {
     let mut opts = reserved(8);
     opts.mode = TickMode::Lockstep;
-    opts.map = MapId(2);
+    opts.map = bota_core::DOTA_ID;
+    opts.rules = bota_proto::RulePreset::SoloMid;
     // The lobby ends this long after the referee has been welcomed: the clock is held until then.
     opts.start_after = Some(Duration::from_millis(300));
     let (addr, clock) = start_clocked_server(opts);
@@ -630,7 +630,8 @@ fn a_lone_reserved_seat_plays_on_with_the_other_side_empty() {
     let mut opts = reserved(22);
     opts.reserved.truncate(1);
     opts.referee_key = None;
-    opts.map = MapId(2);
+    opts.map = bota_core::DOTA_ID;
+    opts.rules = bota_proto::RulePreset::SoloMid;
     let addr = start_server(opts);
     let mut seat = TestClient::connect(addr);
     seat.hello(Role::Bot, Some(KEYS[0]));

@@ -3,7 +3,7 @@ use bota_lua::{Limits, ScriptKind};
 use bota_proto::{Cheat, HeroId, ItemId, SlotId, Team};
 fn run(source: &[u8]) {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     for index in 0..2 {
         for item in [ItemId::POWER_TREADS, ItemId::TANGO] {
             local.world_mut().cheat(
@@ -43,7 +43,7 @@ fn power_treads_attribute_changes_after_real_item_uses() {
     use bota_client_core::IssuedOrder;
     use bota_proto::{ItemSlot, Order, Target};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     local.world_mut().cheat(
         SlotId(0),
         None,

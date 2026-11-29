@@ -965,6 +965,7 @@ impl ClientSession {
             self.current()?,
             self.own_player()?,
             self.map(),
+            self.statics.metadata().rules,
             self.statics.catalogue(),
             self.statics.metadata().cheats,
         ))
@@ -1212,6 +1213,7 @@ impl ClientSession {
             view,
             player,
             map_of(self.statics.metadata().map),
+            self.statics.metadata().rules,
             self.statics.catalogue(),
             self.statics.metadata().cheats,
         )
@@ -1268,7 +1270,7 @@ pub(crate) mod tests {
     pub(crate) fn test_match_info() -> MatchInfo {
         MatchInfo {
             match_id: 1,
-            map: MapId(2),
+            map: MapId(0),
             tick_rate: 30,
             pregame_ticks: 0,
             trees: Vec::new(),
@@ -1291,6 +1293,14 @@ pub(crate) mod tests {
             objectives: ObjectiveSet::NONE,
             runes: RuneSet::NONE,
             catalogue: bota_core::Catalogue::FULL.prefix(),
+            rules: bota_proto::MatchRules {
+                pregame_ticks: 0,
+                shop_range: 0,
+                objectives: ObjectiveSet::NONE,
+                runes: RuneSet::NONE,
+                universal_shop: false,
+                ..bota_core::rules_for(MapId(0), bota_proto::RulePreset::SoloMid)
+            },
         }
     }
 

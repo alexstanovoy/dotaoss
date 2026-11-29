@@ -69,3 +69,23 @@ field SeatIdentity 1 name: String
 field SeatIdentity 2 bot: bool
 field SeatIdentity 3 version: Option<String>
 newtype SlotId u8
+# Match rules layered on top of the map geometry.
+variant MetaRecord 15 MatchRules(MatchRulesMeta)
+field MatchRulesMeta 0 preset: u8
+field MatchRulesMeta 1 wave_lanes: u16
+field MatchRulesMeta 2 objectives: u16
+field MatchRulesMeta 3 runes: u16
+field MatchRulesMeta 4 opening_runes: bool
+field MatchRulesMeta 5 universal_shop: bool
+field MatchRulesMeta 6 shop_range: i32
+field MatchRulesMeta 7 free_purchases: bool
+field MatchRulesMeta 8 death_limit: u16
+field MatchRulesMeta 9 tower_ends_it: bool
+field MatchRulesMeta 10 side_towers_invulnerable: bool
+field MatchRulesMeta 11 base_blockers: bool
+field MatchRulesMeta 12 simultaneous_end: bool
+field MatchRulesMeta 13 default_hero: Option<u16>
+field MatchRulesMeta 14 fixed_respawn_ticks: Option<u32>
+field MatchRulesMeta 15 respawn_where_fell: bool
+field MatchRulesMeta 16 use_hero_starts: bool
+field MatchRulesMeta 17 needs_cheats: bool

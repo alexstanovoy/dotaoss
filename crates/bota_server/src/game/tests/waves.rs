@@ -44,7 +44,7 @@ fn the_first_waves_half_a_minute_on(world: &mut World) -> (usize, Vec<(Entity, V
 fn a_wave_carries_one_flag_from_the_fifth_wave_on() {
     let map = map_of(MapId(1));
     let mut world = World::on_map(map);
-    let fifth = map.schedule().first_wave() + 4 * rules::WAVE_PERIOD_TICKS;
+    let fifth = world.schedule().first_wave() + 4 * rules::WAVE_PERIOD_TICKS;
     while world.tick < fifth {
         world.step();
     }

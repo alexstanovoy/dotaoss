@@ -1,10 +1,10 @@
 //! Same-tick glyph cooldown and order queue capacity checks through `LocalMatch`.
 
-use bota_proto::{MapId, Order, OutgoingOrder, RejectReason, ServerMsg, Target, Team, Vec2};
+use bota_proto::{Order, OutgoingOrder, RejectReason, ServerMsg, Target, Team, Vec2};
 use bota_server::{game::OrderDelay, local::LocalMatch};
 
 fn game() -> LocalMatch {
-    let cfg = crate::common::match_config(MapId(2), &[Team::Radiant]);
+    let cfg = crate::common::solo_mid_config(&[Team::Radiant]);
     LocalMatch::new(&cfg, &[OrderDelay::NONE])
         .expect("a real match")
         .0

@@ -28,6 +28,29 @@ fn info(shop: Vec<ShopEntry>) -> MatchInfo {
         objectives: bota_proto::ObjectiveSet::NONE,
         runes: bota_proto::RuneSet::NONE,
         catalogue: bota_core::Catalogue::FULL.prefix(),
+        rules: bota_proto::MatchRules {
+            pregame_ticks: 0,
+            shop_range: 0,
+            objectives: bota_proto::ObjectiveSet::NONE,
+            runes: bota_proto::RuneSet::NONE,
+            universal_shop: false,
+            ..bota_core::rules_for(MapId(0), bota_proto::RulePreset::Default)
+        },
+    }
+}
+
+#[test]
+fn retired_map_ids_are_rejected_with_clear_messages() {
+    for (id, expected) in [
+        (MapId(2), "map id 2 is retired"),
+        (MapId(3), "map id 3 is retired"),
+        (MapId(99), "unsupported map id 99"),
+    ] {
+        let mut frame = info(Vec::new());
+        frame.map = id;
+        let err = MatchStatic::new(&frame).expect_err("retired or unknown map must be refused");
+        assert_eq!(err, SessionError::UnsupportedMap(id));
+        assert!(err.to_string().contains(expected), "{err}");
     }
 }
 

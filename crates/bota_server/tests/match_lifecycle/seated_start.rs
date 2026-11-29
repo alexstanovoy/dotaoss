@@ -11,10 +11,11 @@ use bota_proto::{ClientMsg, HeroId, MapId, Role, ServerMsg};
 use bota_server::game::OrderDelay;
 use bota_server::game_loop::ServerOpts;
 
-fn opts(map: MapId) -> ServerOpts {
+fn opts(map: MapId, rules: bota_proto::RulePreset) -> ServerOpts {
     ServerOpts {
         players: 10,
         map,
+        rules,
         seated_start: true,
         order_delays: vec![OrderDelay { base: 1, jitter: 0 }; 10],
         empty_after: Some(Duration::from_secs(5)),
@@ -24,11 +25,12 @@ fn opts(map: MapId) -> ServerOpts {
 
 fn serve(
     map: MapId,
+    rules: bota_proto::RulePreset,
 ) -> (
     String,
     thread::JoinHandle<std::io::Result<bota_server::game_loop::MatchEnd>>,
 ) {
-    crate::common::serve_result(opts(map))
+    crate::common::serve_result(opts(map, rules))
 }
 
 /// A connection that has a seat and a pick but is not ready yet.
@@ -58,8 +60,8 @@ fn until_running(link: &mut Link) -> (usize, usize) {
 
 /// The lobby holds ten seats until its players are ready; the match has exactly the players
 /// seated: one alone is one hero, and a late third finds the seats the others closed.
-fn lobby_of_ten_starts_with_the_seated(map: MapId, players: usize) {
-    let (address, server) = serve(map);
+fn lobby_of_ten_starts_with_the_seated(map: MapId, rules: bota_proto::RulePreset, players: usize) {
+    let (address, server) = serve(map, rules);
     let mut seated: Vec<(Link, Lobby)> = (0..players)
         .map(|i| sit(&address, &format!("p{i}")))
         .collect();
@@ -91,14 +93,20 @@ fn lobby_of_ten_starts_with_the_seated(map: MapId, players: usize) {
 
 #[test]
 fn one_player_in_a_lobby_of_ten_is_one_hero() {
-    for map in [MapId(0), MapId(2)] {
-        lobby_of_ten_starts_with_the_seated(map, 1);
+    for rules in [
+        bota_proto::RulePreset::Default,
+        bota_proto::RulePreset::SoloMid,
+    ] {
+        lobby_of_ten_starts_with_the_seated(MapId(0), rules, 1);
     }
 }
 
 #[test]
 fn three_players_play_a_side_of_two_against_a_side_of_one_on_either_map() {
-    for map in [MapId(0), MapId(2)] {
-        lobby_of_ten_starts_with_the_seated(map, 3);
+    for rules in [
+        bota_proto::RulePreset::Default,
+        bota_proto::RulePreset::SoloMid,
+    ] {
+        lobby_of_ten_starts_with_the_seated(MapId(0), rules, 3);
     }
 }

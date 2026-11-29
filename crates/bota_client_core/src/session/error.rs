@@ -5,7 +5,7 @@ use core::fmt;
 use std::error::Error;
 
 use bota_core::WIRE_FINGERPRINT;
-use bota_proto::{CataloguePrefix, EntityId, HeroId, ItemId, RejectReason, Team, TickMode};
+use bota_proto::{CataloguePrefix, EntityId, HeroId, ItemId, MapId, RejectReason, Team, TickMode};
 
 use crate::limits::{MAX_RESTORATION_REPORT, MAX_SEATS, MAX_TERRAIN_AXIS};
 use crate::match_static::RawExtent;
@@ -27,6 +27,8 @@ pub enum SessionError {
     },
     /// Match tick rate was zero.
     ZeroTickRate,
+    /// Match named a retired or unknown map id.
+    UnsupportedMap(MapId),
     /// Seat count was outside the supported interval.
     SeatCount(usize),
     /// Own seat was outside the supported interval.
@@ -592,6 +594,10 @@ impl SessionError {
                 "the match's shop lists item {} past the match's items",
                 item.0
             ),
+            Self::UnsupportedMap(map) => match bota_core::validate_map_id(*map) {
+                Err(message) => f.write_str(&message),
+                Ok(def) => write!(f, "unexpected map id {} ({})", map.0, def.name),
+            },
             _ => unreachable!("every SessionError variant has a message"),
         }
     }

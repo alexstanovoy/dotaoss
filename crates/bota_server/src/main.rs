@@ -150,11 +150,14 @@ struct Args {
     /// Public account ids in slot order, comma separated; '-' means no profile.
     #[arg(long, env = "BOTA_PROFILE_ACCOUNTS", value_parser = profile_accounts)]
     profile_accounts: Option<String>,
-    /// Which map to play: 0 Dota, 1 the demo map as a sandbox, 2 mid-only Dota (two lives or first
-    /// tower, twenty game minutes), 3 Dota's Hero Demo on the demo map (Roshan, heroes rising where
-    /// they fell four seconds later, nothing that ends it).
-    #[arg(long, default_value_t = 0, value_parser = parse_map)]
-    map: u16,
+    /// Which map to play: `dota` (the full Dota 2 map) or `demo` (the hero demo map).
+    #[arg(long, default_value = "dota", value_parser = bota_core::parse_map_name)]
+    map: bota_proto::MapId,
+    /// Named rule preset layered on top of the map: `default` (plain map rules),
+    /// `solo_mid` (1v1 mid-only waves, two deaths or first tower, 30s pregame), or
+    /// `hero_demo` (Roshan, no pregame, 4s fixed respawn where fallen, free universal shop, cheats required).
+    #[arg(long, default_value = "default", value_parser = bota_proto::RulePreset::parse)]
+    rules: bota_proto::RulePreset,
     /// Seed of the match randomness. Drawn from the operating system when absent, and then
     /// known to no one.
     #[arg(long)]
@@ -668,7 +671,8 @@ fn server_opts(args: &Args) -> std::io::Result<ServerOpts> {
         referee_key,
         start_after: args.start_after_secs.map(Duration::from_secs),
         max_connections: Some(args.max_connections),
-        map: bota_proto::MapId(args.map),
+        map: args.map,
+        rules: args.rules,
         ack_timeout_ticks: args.ack_timeout_ticks,
         idle_timeout: (args.idle_timeout_secs > 0)
             .then(|| Duration::from_secs(args.idle_timeout_secs)),
@@ -783,18 +787,6 @@ fn plain_bind(bind: IpAddr, tls: bool, insecure_plaintext: bool) -> Result<IpAdd
 cross the network in clear: give the WebSocket port --tls-cert and --tls-key, or pass \
 --insecure-plaintext for a network you trust"
     ))
-}
-
-fn parse_map(value: &str) -> Result<u16, String> {
-    value
-        .parse::<u16>()
-        .ok()
-        .filter(|id| bota_core::MAPS.iter().any(|map| map.id.0 == *id))
-        .ok_or_else(|| {
-            format!(
-                "unsupported map '{value}'; expected 0 (Dota), 1 (demo), 2 (mid-only Dota), or 3 (hero demo)"
-            )
-        })
 }
 
 /// One order delay per seat from the two lists, each holding one value for

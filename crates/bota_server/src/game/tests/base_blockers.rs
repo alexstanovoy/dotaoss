@@ -1,5 +1,5 @@
 //! Team-only base exits, reached through the same orders and cheats as a client.
-use super::support::config;
+use super::support::config_on;
 use crate::game::{Command, Entity, World};
 use bota_core::{map_of, rules, segment_distance_squared};
 use bota_proto::{Cheat, Fixed, HeroId, MapId, Order, Pick, SlotId, Target, Team, Vec2};
@@ -17,10 +17,8 @@ fn match_world() -> World {
 }
 
 fn match_heroes(heroes: [HeroId; 2], immortal: bool) -> World {
-    let mut cfg = config();
-    cfg.map = MapId(0);
+    let mut cfg = super::support::config_on(MapId(0));
     cfg.cheats = true;
-    cfg.runes = map_of(cfg.map).default_runes;
     cfg.immortal_heroes = immortal;
     cfg.picks = [Team::Radiant, Team::Dire]
         .into_iter()
@@ -31,7 +29,6 @@ fn match_heroes(heroes: [HeroId; 2], immortal: bool) -> World {
             hero: heroes[i],
         })
         .collect();
-    cfg.objectives = map_of(cfg.map).default_objectives;
     let mut world = World::for_match(&cfg, cfg.rng());
     issue(
         &mut world,
@@ -409,8 +406,7 @@ fn base_field_sight_is_grounded_700_for_its_side_day_and_night_in_server_and_cli
     use bota_client_core::{MatchStatic, SightGround};
     use bota_core::{CellGrid, point_ahead};
     use bota_proto::Angle;
-    let mut cfg = config();
-    cfg.map = MapId(0);
+    let cfg = config_on(MapId(0));
     let statics = MatchStatic::new(&cfg.info()).expect("map statics");
     for night in [false, true] {
         let mut world = match_world();
@@ -503,8 +499,15 @@ fn base_field_sight_is_grounded_700_for_its_side_day_and_night_in_server_and_cli
 
 #[test]
 fn solo_mid_and_demo_maps_have_no_team_base_fields_or_field_sight() {
-    for map in [MapId(1), MapId(2)] {
-        assert!(map_of(map).base_blockers.is_empty());
+    assert!(map_of(MapId(1)).base_blockers.is_empty());
+    for (map, preset) in [
+        (bota_core::DEMO_ID, bota_proto::RulePreset::Default),
+        (bota_core::DOTA_ID, bota_proto::RulePreset::SoloMid),
+    ] {
+        let rules = bota_core::rules_for(map, preset);
+        assert!(!rules.base_blockers);
+        let world = World::on_map_with_rules(map_of(map), rules);
+        assert!(world.active_base_blockers().is_empty());
     }
 }
 

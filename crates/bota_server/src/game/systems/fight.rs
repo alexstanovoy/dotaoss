@@ -1,7 +1,7 @@
 //! Who stands and who is in reach, telling of blows, and clearing away what
 //! has fallen.
 
-use bota_core::{MAP2_ID, kind_def, respawn_wait, rules};
+use bota_core::{kind_def, respawn_wait, rules};
 use bota_proto::{EventKind, Fixed, GoldAward, Team, UnitKind, Vec2};
 
 use crate::game::{
@@ -336,7 +336,7 @@ impl World {
     }
 
     fn ancient_lost_with_map2(&self) -> Option<Entity> {
-        if self.map.id != MAP2_ID {
+        if !self.rules.simultaneous_end {
             return None;
         }
         let loser = match self.winner? {
@@ -599,9 +599,9 @@ impl World {
             gold_hidden_from: None,
             source_told_to: EventVisibility::Everyone,
         });
-        if self.map.id != MAP2_ID
+        if !self.rules.simultaneous_end
             && self.winner.is_none()
-            && (kind == UnitKind::Ancient || (self.map.tower_ends_it && kind == UnitKind::Tower))
+            && (kind == UnitKind::Ancient || (self.rules.tower_ends_it && kind == UnitKind::Tower))
         {
             self.winner = Some(other_side(side));
         }
@@ -713,9 +713,9 @@ impl World {
                 let wait = self
                     .rule_overrides
                     .fixed_respawn
-                    .or(self.map.fixed_respawn_ticks)
+                    .or(self.rules.fixed_respawn_ticks)
                     .unwrap_or_else(|| respawn_wait(level, penalty, by_neutrals));
-                if self.map.respawn_where_fell {
+                if self.rules.respawn_where_fell {
                     self.seats[index].respawn_spot = RespawnSpot {
                         at: self.pos(entity),
                         waited: 0,
@@ -765,9 +765,9 @@ impl World {
         let death_limit = self
             .rule_overrides
             .death_limit
-            .unwrap_or(self.map.death_limit);
+            .unwrap_or(self.rules.death_limit);
         if let Some(team) = fallen_hero_team
-            && self.map.id != MAP2_ID
+            && !self.rules.simultaneous_end
             && death_limit > 0
             && self.winner.is_none()
         {
@@ -785,7 +785,7 @@ impl World {
     }
 
     fn finish_map2_tick(&mut self, tower_losses: [bool; 2]) {
-        if self.map.id != MAP2_ID || self.winner.is_some() {
+        if !self.rules.simultaneous_end || self.winner.is_some() {
             return;
         }
         let deaths = |team| {
@@ -797,11 +797,11 @@ impl World {
         let death_limit = self
             .rule_overrides
             .death_limit
-            .unwrap_or(self.map.death_limit);
+            .unwrap_or(self.rules.death_limit);
         let lost = [
-            (self.map.tower_ends_it && tower_losses[0])
+            (self.rules.tower_ends_it && tower_losses[0])
                 || (death_limit > 0 && deaths(Team::Radiant) >= death_limit),
-            (self.map.tower_ends_it && tower_losses[1])
+            (self.rules.tower_ends_it && tower_losses[1])
                 || (death_limit > 0 && deaths(Team::Dire) >= death_limit),
         ];
         self.winner = match lost {
@@ -863,7 +863,7 @@ impl World {
     }
 
     pub(crate) fn map2_finished(&self) -> bool {
-        self.map.id == MAP2_ID && self.winner.is_some()
+        self.rules.simultaneous_end && self.winner.is_some()
     }
 
     pub(super) fn attributed_combat_seat(&self, killer: Killer) -> Option<usize> {

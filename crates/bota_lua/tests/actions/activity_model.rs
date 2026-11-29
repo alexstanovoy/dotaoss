@@ -338,7 +338,7 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
                 (
                     actor,
                     bota_core::fountain_landing_aim(
-                        bota_core::map_of(bota_core::MAP2_ID),
+                        bota_core::map_of(bota_core::DOTA_ID),
                         if actor == 0 {
                             Team::Radiant
                         } else {
@@ -349,7 +349,7 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
                 (
                     observer,
                     bota_core::fountain_landing_aim(
-                        bota_core::map_of(bota_core::MAP2_ID),
+                        bota_core::map_of(bota_core::DOTA_ID),
                         if observer == 0 {
                             Team::Radiant
                         } else {

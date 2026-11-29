@@ -1,8 +1,8 @@
 //! The messages themselves, and the lobby types they carry.
 
 use crate::{
-    EntityId, EventKind, Heard, HeroId, ItemId, Line, MapId, ObjectiveSet, Order, PlayerId,
-    RuneSet, SayRefusal, SeatKey, SlotId, Team, Vec2, WorldView,
+    EntityId, EventKind, Heard, HeroId, ItemId, Line, MapId, MatchRules, ObjectiveSet, Order,
+    PlayerId, RuneSet, SayRefusal, SeatKey, SlotId, Team, Vec2, WorldView,
 };
 use serde::{Deserialize, Serialize};
 
@@ -186,9 +186,11 @@ pub struct MatchInfo {
     pub secret_shops: Vec<ShopZoneView>,
     /// Each shop sells every item, as in Dota's Hero Demo.
     pub universal_shop: bool,
-    /// Whether neutral item crafting and Madstone are enabled in this match. Last on the wire:
-    /// append new fields after it to keep the wire order.
+    /// Whether neutral item crafting and Madstone are enabled in this match.
     pub neutral_items: bool,
+    /// Authoritative match rules layered on top of the map geometry. Last on the wire:
+    /// append new fields after it to keep the wire order.
+    pub rules: MatchRules,
 }
 
 /// Why the server refused an order, or a [`ClientMsg::Hello`].

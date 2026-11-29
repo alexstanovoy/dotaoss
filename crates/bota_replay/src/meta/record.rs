@@ -144,6 +144,36 @@ pub enum MetaRecord {
     },
     /// The same public seat fact stored in the game recording.
     SeatIdentity(SeatIdentity),
+    /// The authoritative match rules layered on top of the map geometry.
+    MatchRules(MatchRulesMeta),
+}
+
+/// Durable primitive encoding of `bota_proto::MatchRules` so a later wire
+/// change never shifts released metadata files.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MatchRulesMeta {
+    /// Named preset (`0 = default`, `1 = solo_mid`, `2 = hero_demo`).
+    pub preset: u8,
+    /// Bitmask of lanes spawning creep waves (`LaneSet::bits`).
+    pub wave_lanes: u16,
+    /// Bitmask of enabled objectives (`ObjectiveSet::bits`).
+    pub objectives: u16,
+    /// Bitmask of enabled runes (`RuneSet::bits`).
+    pub runes: u16,
+    pub opening_runes: bool,
+    pub universal_shop: bool,
+    pub shop_range: i32,
+    pub free_purchases: bool,
+    pub death_limit: u16,
+    pub tower_ends_it: bool,
+    pub side_towers_invulnerable: bool,
+    pub base_blockers: bool,
+    pub simultaneous_end: bool,
+    pub default_hero: Option<u16>,
+    pub fixed_respawn_ticks: Option<u32>,
+    pub respawn_where_fell: bool,
+    pub use_hero_starts: bool,
+    pub needs_cheats: bool,
 }
 
 /// A seat's public identity: the fact the wire's `SeatIdentity` tells, in this format's own
@@ -246,7 +276,7 @@ fn read_version<'de, D: serde::Deserializer<'de>>(
 
 impl MetaRecord {
     /// Kept in step with the append-only registry by the layout contract.
-    pub(crate) const LAST_KIND: u32 = 14;
+    pub(crate) const LAST_KIND: u32 = 15;
 }
 
 /// The ids of the values of a [`MetaRecord::Sample`]. Append-only: a retired id stays reserved.

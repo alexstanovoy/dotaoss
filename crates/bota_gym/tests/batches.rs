@@ -76,8 +76,7 @@ fn reference(seed: u64) -> (LocalMatch, Vec<Vec<ServerMsg>>) {
         death_limit_override: None,
         fixed_respawn_override: None,
         starting_gold_lost: Vec::new(),
-        objectives: spec.objectives,
-        runes: spec.runes,
+        rules: spec.rules,
         catalogue: spec.catalogue,
         economy_events: Vec::new(),
     };

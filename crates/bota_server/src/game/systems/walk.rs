@@ -52,7 +52,7 @@ impl World {
         {
             &[]
         } else {
-            self.map.base_blockers
+            self.active_base_blockers()
         }
     }
 

@@ -86,7 +86,7 @@ fn a_barracks_is_ranged_by_where_it_stands_whatever_health_the_match_gives_it() 
 /// `ProjectileModel`): a view shows each shot as the fountain's, of its side.
 #[test]
 fn the_fountains_shots_are_shown_as_the_fountains_missiles() {
-    let mut world = World::on_map(map_of(MapId(2)));
+    let mut world = World::on_map(map_of(MapId(0)));
     let at = world.map.fountains[0] + bota_proto::Vec2::from_ints(900, 0);
     world.spawn_unit(&STANDING_TARGET, Team::Dire, at);
     world.settle();
@@ -132,7 +132,7 @@ fn the_fountain_shoots_every_enemy_in_its_reach_on_every_side_six_and_two_thirds
     // base opens to, from the river side round to the jungle side.
     let sides = [(1000, 0), (900, 450), (700, 700), (450, 900), (0, 1000)];
     for (side, (x, y)) in sides.into_iter().enumerate() {
-        let mut world = World::on_map(map_of(MapId(2)));
+        let mut world = World::on_map(map_of(MapId(0)));
         let at = world.map.fountains[0] + bota_proto::Vec2::from_ints(x, y);
         let creep = world.spawn_unit(&STANDING_TARGET, Team::Dire, at);
         world.settle();
@@ -151,7 +151,7 @@ fn the_fountain_shoots_every_enemy_in_its_reach_on_every_side_six_and_two_thirds
             "side {side}: {landed} blows in two seconds"
         );
     }
-    let mut world = World::on_map(map_of(MapId(2)));
+    let mut world = World::on_map(map_of(MapId(0)));
     let fountain = world.map.fountains[1];
     let hero = super::support::seat_hero(
         &mut world,
@@ -187,7 +187,7 @@ fn losses(world: &mut World, units: [crate::game::Entity; 2], ticks: u32) -> Vec
 /// 250; and a quarter of its shots go through evasion.
 #[test]
 fn the_fountains_shots_stack_three_more_each_hold_twelve_seconds_and_splash_a_quarter() {
-    let mut world = World::on_map(map_of(MapId(2)));
+    let mut world = World::on_map(map_of(MapId(0)));
     let fountain_at = world.map.fountains[0];
     let near = fountain_at + bota_proto::Vec2::from_ints(900, 0);
     let pair = [
@@ -295,7 +295,7 @@ fn the_fountains_shots_stack_three_more_each_hold_twelve_seconds_and_splash_a_qu
 /// within its 1200 attack range, shot down; one beyond is not seen.
 #[test]
 fn the_fountain_sees_a_hidden_ward_in_its_reach_and_shoots_it_down() {
-    let mut world = World::on_map(map_of(MapId(2)));
+    let mut world = World::on_map(map_of(MapId(0)));
     let fountain_at = world.map.fountains[0];
     let near = fountain_at + bota_proto::Vec2::from_ints(900, 0);
     let far = fountain_at + bota_proto::Vec2::from_ints(rules::FOUNTAIN_TRUE_SIGHT + 300, 0);
@@ -323,7 +323,7 @@ fn the_fountain_sees_a_hidden_ward_in_its_reach_and_shoots_it_down() {
     // beyond it hides. The fountain's ordinary sight reaches 1800 as well (7.41f's did too), so a
     // Radiant creep beside the far shade lends plain sight there: what does not hide is seen by
     // it, and the shade beside it, which only true sight finds, is not.
-    let mut world = World::on_map(map_of(MapId(2)));
+    let mut world = World::on_map(map_of(MapId(0)));
     let edge =
         |far: i32| fountain_at + bota_proto::Vec2::from_ints(far * 707 / 1000, far * 707 / 1000);
     let reach = rules::FOUNTAIN_TRUE_SIGHT;

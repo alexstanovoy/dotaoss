@@ -391,6 +391,7 @@ fn realtime(seed: u64) -> ServerOpts {
         start_after: None,
         max_connections: None,
         map: bota_proto::MapId(0),
+        rules: bota_proto::RulePreset::Default,
         ack_timeout_ticks: 150,
         idle_timeout: None,
         cheats: false,
@@ -634,7 +635,8 @@ fn lockstep_advances_as_fast_as_the_acks_come() {
 #[test]
 fn a_dummy_seat_lets_one_client_start_a_match_alone() {
     let mut opts = realtime(11);
-    opts.map = bota_proto::MapId(2);
+    opts.map = bota_core::DOTA_ID;
+    opts.rules = bota_proto::RulePreset::SoloMid;
     opts.immortal_structures = true;
     opts.dummy_seat = true;
     let addr = start_server(opts);
@@ -648,7 +650,8 @@ fn a_dummy_seat_lets_one_client_start_a_match_alone() {
 #[test]
 fn a_connection_that_has_not_said_hello_is_told_no_tick() {
     let mut opts = realtime(12);
-    opts.map = bota_proto::MapId(2);
+    opts.map = bota_core::DOTA_ID;
+    opts.rules = bota_proto::RulePreset::SoloMid;
     opts.dummy_seat = true;
     // The stranger never answers a ping; what it is told is the point here, not how long it is
     // kept: no test of this module lets the server drop a silent client, see `realtime`.
@@ -1128,7 +1131,8 @@ fn a_reader_that_keeps_up_is_never_skipped_and_a_stalled_one_is_at_once() {
     // inside one tick however loaded the machine is (a server thread that waits a whole tick for
     // the processor would skip it, and the machine's load never takes that long).
     opts.tick_rate = 2;
-    opts.map = bota_proto::MapId(2);
+    opts.map = bota_core::DOTA_ID;
+    opts.rules = bota_proto::RulePreset::SoloMid;
     let addr = start_server(opts);
     let mut lagging = TestClient::connect(addr);
     // The smallest receive buffer: a stalled reader's backlog outgrows the buffers in a few

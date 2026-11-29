@@ -18,7 +18,7 @@ use std::thread;
 use std::time::Duration;
 
 use bota_client_core::{Endpoint, Ingested, Link, Redial, Seat, Seated, SessionOptions, Transport};
-use bota_proto::{AbortReason, ClientMsg, HeroId, MapId, ReplayRecord, Role, ServerMsg};
+use bota_proto::{AbortReason, ClientMsg, HeroId, ReplayRecord, Role, ServerMsg};
 use bota_server::game_loop::{MatchEnd, ServerOpts, run_with};
 use bota_server::outside::{LimitClock, ManualClock, Outside, StopRequest, TimeLimit};
 
@@ -455,7 +455,7 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
     use bota_proto::{ItemId, Order, OutgoingOrder, SlotId, Team};
     use bota_server::{game::OrderDelay, local::LocalMatch};
 
-    let cfg = crate::common::match_config(MapId(2), &[Team::Radiant]);
+    let cfg = crate::common::solo_mid_config(&[Team::Radiant]);
     let (mut game, mut opening) =
         LocalMatch::new_recorded(&cfg, &[OrderDelay::NONE]).expect("recorded match");
     let mut first = opening.remove(0).into_iter();
@@ -476,7 +476,7 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
     let tick = game.tick();
     let gold = game.world().seats[0].gold;
     let hero = game.hero_of(0).expect("hero");
-    game.world_mut().clock_shift.game = bota_core::MAP2_TICK_CAP - tick;
+    game.world_mut().clock_shift.game = bota_core::SOLO_MID_TICK_CAP - tick;
     let buy = OutgoingOrder {
         seq: tick * 32,
         unit: None,

@@ -6,10 +6,7 @@ use bota_proto::{
     Cheat, DamageKind, EventKind, Inflictor, ItemId, ItemSlot, MapId, Order, OutgoingOrder,
     RuneKind, RuneSet, ServerMsg, SlotId, StatusFlags, Target, Team, Vec2, WorldView,
 };
-use bota_server::{
-    game::{MatchConfig, OrderDelay},
-    local::LocalMatch,
-};
+use bota_server::{game::OrderDelay, local::LocalMatch};
 
 struct WireMatch {
     game: LocalMatch,
@@ -19,11 +16,9 @@ struct WireMatch {
 
 impl WireMatch {
     fn new(runes: RuneSet) -> Self {
-        let cfg = MatchConfig {
-            immortal_heroes: true,
-            runes,
-            ..crate::common::match_config(MapId(2), &[Team::Radiant, Team::Radiant, Team::Dire])
-        };
+        let mut cfg = crate::common::solo_mid_config(&[Team::Radiant, Team::Radiant, Team::Dire]);
+        cfg.immortal_heroes = true;
+        cfg.rules.runes = runes;
         let (game, streams) = LocalMatch::new(&cfg, &[OrderDelay::NONE; 3]).unwrap();
         let mut m = Self {
             game,
@@ -253,7 +248,7 @@ fn wire_fog_and_invisibility_filter_item_events_and_never_emit_retired_state() {
     let mut g = WireMatch::new(RuneSet::of(RuneKind::Invisibility));
     g.give(0, "item_radiance");
 
-    let at = bota_core::map_of(MapId(2)).rune_spots[0].at;
+    let at = bota_core::map_of(MapId(0)).rune_spots[0].at;
     g.teleport(0, at);
     g.cheat(
         0,
@@ -293,7 +288,7 @@ fn wire_fog_and_invisibility_filter_item_events_and_never_emit_retired_state() {
 
     g.teleport(
         0,
-        bota_core::fountain_pos(bota_core::map_of(MapId(2)), Team::Radiant),
+        bota_core::fountain_pos(bota_core::map_of(MapId(0)), Team::Radiant),
     );
     for _ in 0..3 {
         g.advance(1);

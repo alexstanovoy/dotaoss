@@ -1,24 +1,36 @@
 use bota_client_core::order_legality::{OrderContext, Verdict};
 use bota_client_core::{AckPolicy, ClientSession, MatchStatic, SessionOptions};
-use bota_core::{Catalogue, map_of};
+use bota_core::{Catalogue, DOTA_ID, rules_for};
 use bota_proto::{
     AbilitySlot, Cheat, EntityId, HeroId, MapId, Order, OutgoingOrder, Pick, RejectReason,
-    ServerMsg, SlotId, Team, TickMode, WorldView, encode_frame_to_vec,
+    RulePreset, ServerMsg, SlotId, Team, TickMode, WorldView, encode_frame_to_vec,
 };
 use bota_server::game::{MatchConfig, OrderDelay};
 use bota_server::local::LocalMatch;
 
-pub const MAP0: MapId = MapId(0);
-pub const MAP2: MapId = MapId(2);
+pub const MAP0: MapId = DOTA_ID;
 
 pub fn config_for(map: MapId, picks: Vec<Pick>, cheats: bool) -> MatchConfig {
-    let def = map_of(map);
+    config_preset(map, RulePreset::Default, picks, cheats)
+}
+
+pub fn config_solo_mid(picks: Vec<Pick>, cheats: bool) -> MatchConfig {
+    config_preset(DOTA_ID, RulePreset::SoloMid, picks, cheats)
+}
+
+pub fn config_preset(
+    map: MapId,
+    preset: RulePreset,
+    picks: Vec<Pick>,
+    cheats: bool,
+) -> MatchConfig {
     MatchConfig {
         match_id: 9001,
         master_key: [0x5A; 32],
         stream: 9001,
         picks,
         map,
+        rules: rules_for(map, preset),
         mode: TickMode::Lockstep,
         ack_timeout_ticks: 150,
         cheats,
@@ -26,8 +38,6 @@ pub fn config_for(map: MapId, picks: Vec<Pick>, cheats: bool) -> MatchConfig {
         immortal_structures: false,
         immortal_heroes: false,
         starting_gold_lost: Vec::new(),
-        objectives: def.default_objectives,
-        runes: def.default_runes,
         catalogue: Catalogue::FULL,
         economy_events: Vec::new(),
         neutral_items: false,
@@ -161,6 +171,7 @@ impl ContractHarness {
             view,
             player,
             self.local.world().map,
+            self.local.world().rules,
             self.local.world().catalogue,
             self.local.world().cheats,
         );

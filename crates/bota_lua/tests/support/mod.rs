@@ -1,6 +1,6 @@
 use bota_client_core::{AckPolicy, ClientSession, Ingested, MatchStatic, SessionOptions};
-use bota_core::{Catalogue, MAP2_ID, map_of};
-use bota_proto::{HeroId, MapId, Pick, ServerMsg, SlotId, Team, TickMode, Vec2};
+use bota_core::{Catalogue, DOTA_ID, rules_for};
+use bota_proto::{HeroId, MapId, Pick, RulePreset, ServerMsg, SlotId, Team, TickMode, Vec2};
 use bota_server::{
     game::{MatchConfig, OrderDelay},
     local::LocalMatch,
@@ -15,13 +15,15 @@ use bota_server::{
 pub const OPEN_MID: Vec2 = Vec2::from_ints(8400, 8400);
 
 pub fn opening(teams: &[Team]) -> (LocalMatch, Vec<Vec<ServerMsg>>) {
-    opening_heroes(
+    opening_match(
         &teams
             .iter()
             .map(|&team| (team, HeroId::SHADOW_FIEND))
             .collect::<Vec<_>>(),
         Vec::new(),
-        MAP2_ID,
+        DOTA_ID,
+        RulePreset::SoloMid,
+        false,
     )
 }
 
@@ -34,16 +36,16 @@ pub fn opening_heroes(
     spawn_modifiers: Vec<bota_server::game::SpawnModifier>,
     map_id: MapId,
 ) -> (LocalMatch, Vec<Vec<ServerMsg>>) {
-    opening_match(heroes, spawn_modifiers, map_id, false)
+    opening_match(heroes, spawn_modifiers, map_id, RulePreset::Default, false)
 }
 
 fn opening_match(
     heroes: &[(Team, HeroId)],
     spawn_modifiers: Vec<bota_server::game::SpawnModifier>,
     map_id: MapId,
+    preset: RulePreset,
     cheats: bool,
 ) -> (LocalMatch, Vec<Vec<ServerMsg>>) {
-    let map = map_of(map_id);
     let config = MatchConfig {
         match_id: 7,
         master_key: [7; 32],
@@ -58,6 +60,7 @@ fn opening_match(
             })
             .collect(),
         map: map_id,
+        rules: rules_for(map_id, preset),
         mode: TickMode::Lockstep,
         ack_timeout_ticks: 150,
         cheats,
@@ -68,8 +71,6 @@ fn opening_match(
         death_limit_override: None,
         fixed_respawn_override: None,
         starting_gold_lost: Vec::new(),
-        objectives: map.default_objectives,
-        runes: map.default_runes,
         catalogue: Catalogue::FULL,
         economy_events: Vec::new(),
     };
@@ -97,7 +98,7 @@ pub fn local_with_modifiers(
     heroes: &[(Team, HeroId)],
     modifiers: Vec<bota_server::game::SpawnModifier>,
 ) -> (LocalMatch, Vec<ClientSession>) {
-    let (local, opening) = opening_heroes(heroes, modifiers, MAP2_ID);
+    let (local, opening) = opening_match(heroes, modifiers, DOTA_ID, RulePreset::SoloMid, false);
     (
         local,
         sessions(
@@ -263,7 +264,7 @@ pub fn durable_creep_encounter(
         bota_proto::Vec2::from_ints(9216, 9216),
         Fixed::from_int(800),
     );
-    for _ in 0..sessions[0].map().pregame_ticks + 1200 {
+    for _ in 0..sessions[0].statics().metadata().rules.pregame_ticks + 1200 {
         let order = sessions[0]
             .issue(IssuedOrder::hero(Order::Move {
                 target: Target::Pos(position),
@@ -390,7 +391,45 @@ pub fn local_with_cheats(teams: &[Team], map: MapId) -> (LocalMatch, Vec<ClientS
         .iter()
         .map(|&team| (team, HeroId::SHADOW_FIEND))
         .collect();
-    let (local, opening) = opening_match(&heroes, Vec::new(), map, true);
+    let (local, opening) = opening_match(&heroes, Vec::new(), map, RulePreset::Default, true);
+    (
+        local,
+        sessions(opening, &vec![HeroId::SHADOW_FIEND; teams.len()]),
+    )
+}
+
+#[allow(
+    dead_code,
+    reason = "shared fixture of solo-mid scenarios reached by cheat orders"
+)]
+pub fn local_solo_mid_with_cheats(teams: &[Team]) -> (LocalMatch, Vec<ClientSession>) {
+    let heroes: Vec<_> = teams
+        .iter()
+        .map(|&team| (team, HeroId::SHADOW_FIEND))
+        .collect();
+    let (local, opening) = opening_match(&heroes, Vec::new(), DOTA_ID, RulePreset::SoloMid, true);
+    (
+        local,
+        sessions(opening, &vec![HeroId::SHADOW_FIEND; teams.len()]),
+    )
+}
+
+#[allow(
+    dead_code,
+    reason = "shared fixture of hero-demo scenarios reached by cheat orders"
+)]
+pub fn local_hero_demo_with_cheats(teams: &[Team]) -> (LocalMatch, Vec<ClientSession>) {
+    let heroes: Vec<_> = teams
+        .iter()
+        .map(|&team| (team, HeroId::SHADOW_FIEND))
+        .collect();
+    let (local, opening) = opening_match(
+        &heroes,
+        Vec::new(),
+        bota_core::DEMO_ID,
+        RulePreset::HeroDemo,
+        true,
+    );
     (
         local,
         sessions(opening, &vec![HeroId::SHADOW_FIEND; teams.len()]),
@@ -402,7 +441,7 @@ pub fn local_with_cheats(teams: &[Team], map: MapId) -> (LocalMatch, Vec<ClientS
     reason = "the observed damage contract needs another hero's self-damage ability"
 )]
 pub fn local_for_heroes_with_cheats(heroes: &[(Team, HeroId)]) -> (LocalMatch, Vec<ClientSession>) {
-    let (local, opening) = opening_match(heroes, Vec::new(), MAP2_ID, true);
+    let (local, opening) = opening_match(heroes, Vec::new(), DOTA_ID, RulePreset::SoloMid, true);
     (
         local,
         sessions(

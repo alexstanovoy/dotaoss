@@ -93,7 +93,12 @@ fn a_pick_is_final_once_the_seat_was_ready_with_it() {
 
 /// The heroes two absent seats are given once the lobby runs out of time,
 /// on a map, from a seed, with Pudge and Shadow Fiend allowed.
-fn heroes_given(map: MapId, seed: u64, allowed: Vec<HeroId>) -> Vec<HeroId> {
+fn heroes_given(
+    map: MapId,
+    rules: bota_proto::RulePreset,
+    seed: u64,
+    allowed: Vec<HeroId>,
+) -> Vec<HeroId> {
     let mut opts = realtime(seed);
     let keys = [SeatKey([1; 32]), SeatKey([2; 32])];
     opts.reserved = keys
@@ -111,6 +116,7 @@ fn heroes_given(map: MapId, seed: u64, allowed: Vec<HeroId>) -> Vec<HeroId> {
     // The lobby ends this long after the referee has been welcomed: the clock is held until then.
     opts.start_after = Some(Duration::from_millis(300));
     opts.map = map;
+    opts.rules = rules;
     opts.heroes = Some(allowed);
     let (addr, clock) = start_clocked_server(opts);
     let mut referee = TestClient::connect(addr);
@@ -130,22 +136,29 @@ fn a_seat_without_a_pick_is_given_an_allowed_hero() {
     // Whatever the seed would draw from every hero, a single allowed one is
     // what each seat gets.
     for hero in [HeroId::PUDGE, HeroId::SHADOW_FIEND] {
-        assert_eq!(heroes_given(MapId(0), 32, vec![hero]), [hero, hero]);
+        assert_eq!(
+            heroes_given(MapId(0), bota_proto::RulePreset::Default, 32, vec![hero]),
+            [hero, hero]
+        );
     }
 }
 
-/// The mid-only map's 1v1 is a Shadow Fiend mirror: a seat that picks none
-/// plays Shadow Fiend there whatever else is allowed, where the Dota map,
-/// which names no default hero, draws one of the allowed.
+/// Solo Mid's 1v1 is a Shadow Fiend mirror: a seat that picks none plays
+/// Shadow Fiend there whatever else is allowed, where the default Dota rules,
+/// which name no default hero, draw one of the allowed.
 #[test]
 fn a_seat_without_a_pick_plays_the_maps_default_hero() {
     let both = || vec![HeroId::PUDGE, HeroId::SHADOW_FIEND];
     let fiend = [HeroId::SHADOW_FIEND; 2];
     for seed in 33..37 {
-        assert_eq!(heroes_given(MapId(2), seed, both()), fiend, "seed {seed}");
+        assert_eq!(
+            heroes_given(MapId(0), bota_proto::RulePreset::SoloMid, seed, both()),
+            fiend,
+            "seed {seed}"
+        );
     }
     let drawn: Vec<HeroId> = (33..37)
-        .flat_map(|seed| heroes_given(MapId(0), seed, both()))
+        .flat_map(|seed| heroes_given(MapId(0), bota_proto::RulePreset::Default, seed, both()))
         .collect();
     assert!(
         drawn.contains(&HeroId::PUDGE),
@@ -153,7 +166,12 @@ fn a_seat_without_a_pick_plays_the_maps_default_hero() {
     );
     // Not allowed, it is not given.
     assert_eq!(
-        heroes_given(MapId(2), 33, vec![HeroId::PUDGE]),
+        heroes_given(
+            MapId(0),
+            bota_proto::RulePreset::SoloMid,
+            33,
+            vec![HeroId::PUDGE]
+        ),
         [HeroId::PUDGE; 2]
     );
 }
@@ -163,7 +181,8 @@ fn a_seat_without_a_pick_plays_the_maps_default_hero() {
 #[test]
 fn a_pool_of_one_is_given_to_every_seat_ready() {
     let mut opts = realtime(32);
-    opts.map = MapId(2);
+    opts.map = bota_core::DOTA_ID;
+    opts.rules = bota_proto::RulePreset::SoloMid;
     opts.heroes = Some(vec![HeroId::SHADOW_FIEND]);
     opts.same_heroes = true;
     let addr = start_server(opts);

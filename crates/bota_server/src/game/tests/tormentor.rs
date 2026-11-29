@@ -23,9 +23,8 @@ use crate::game::{
 use super::support::*;
 
 fn dota_tormentor_world(picks: &[(Team, HeroId)]) -> World {
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = map_of(MapId(0)).default_objectives;
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.runes = bota_proto::RuneSet::NONE;
     cfg.picks = picks
         .iter()
         .enumerate()
@@ -626,7 +625,15 @@ fn client_order_legality_rejects_death_pact_on_tormentor() {
         .find(|u| u.kind == UnitKind::Tormentor)
         .unwrap()
         .id;
-    let verdict = OrderContext::new(&view, player, map_of(MapId(0)), Catalogue::FULL, false).check(
+    let verdict = OrderContext::new(
+        &view,
+        player,
+        map_of(MapId(0)),
+        world.rules,
+        Catalogue::FULL,
+        false,
+    )
+    .check(
         player.unit,
         Order::Cast {
             slot: AbilitySlot(death_pact_slot as u8),
@@ -930,6 +937,7 @@ fn greater_horn_is_unsellable_and_isolates_wave_rng_when_spawning_super_creeps()
         &view,
         &view.players[0],
         map_of(MapId(0)),
+        world.rules,
         Catalogue::FULL,
         false,
     );

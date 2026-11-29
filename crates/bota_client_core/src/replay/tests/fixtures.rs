@@ -34,6 +34,14 @@ pub fn match_start(tick_rate: u16) -> ReplayRecord {
             objectives: bota_proto::ObjectiveSet::NONE,
             runes: bota_proto::RuneSet::NONE,
             catalogue: bota_core::Catalogue::FULL.prefix(),
+            rules: bota_proto::MatchRules {
+                pregame_ticks: 900,
+                shop_range: 0,
+                objectives: bota_proto::ObjectiveSet::NONE,
+                runes: bota_proto::RuneSet::NONE,
+                universal_shop: false,
+                ..bota_core::rules_for(MapId(0), bota_proto::RulePreset::Default)
+            },
         },
     })
 }

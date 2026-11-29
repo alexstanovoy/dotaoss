@@ -81,11 +81,12 @@ impl OrderContext<'_> {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
         let build_context = || {
+            let shop = self.shop();
             crate::shop::purchase_context_on(
                 self.view,
                 self.player,
-                self.map,
-                self.map.universal_shop,
+                &shop,
+                self.rules.universal_shop,
             )
         };
         let rebound_ctx;
@@ -122,7 +123,7 @@ impl OrderContext<'_> {
             return Verdict::Unknown(UnknownReason::MalformedView);
         };
         let parts = plan.wanted();
-        let price = if self.map.free_purchases {
+        let price = if self.rules.free_purchases {
             0
         } else {
             parts.iter().fold(0_i32, |sum, part| {

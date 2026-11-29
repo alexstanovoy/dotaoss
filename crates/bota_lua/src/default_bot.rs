@@ -71,7 +71,8 @@ fn busy(state: &State, own: &UnitView) -> bool {
 }
 
 fn supported(snapshot: &Snapshot) -> bool {
-    snapshot.map.id == bota_core::MAP2_ID
+    snapshot.map.id == bota_core::DOTA_ID
+        && snapshot.rules().preset == bota_proto::RulePreset::SoloMid
         && snapshot.players.len() == 2
         && snapshot
             .players
@@ -97,10 +98,10 @@ fn callback(vm: &mut Vm, shared: &Shared, mode: &str, thinking: bool) -> Result<
     }
     let mut state = shared.borrow_mut();
     if state.workshop_layout
-        && state
-            .snapshot
-            .as_ref()
-            .is_some_and(|view| view.map.id == bota_proto::MapId(0))
+        && state.snapshot.as_ref().is_some_and(|view| {
+            view.map.id == bota_core::DOTA_ID
+                && view.rules().preset == bota_proto::RulePreset::Default
+        })
     {
         return workshop::lane(vm, &mut state, mode, thinking);
     }

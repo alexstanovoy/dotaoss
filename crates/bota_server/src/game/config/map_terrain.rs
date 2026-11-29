@@ -213,13 +213,8 @@ enum TerrainKind {
     Demo,
 }
 
-/// Every map's forest and ground, indexed like [`MAPS`].
-const TERRAINS: [TerrainKind; MAPS.len()] = [
-    TerrainKind::Dota,
-    TerrainKind::Demo,
-    TerrainKind::Dota,
-    TerrainKind::Demo,
-];
+/// Every map's forest and ground, indexed like [`MAPS`]: `dota` (0) and `demo` (1).
+const TERRAINS: [TerrainKind; MAPS.len()] = [TerrainKind::Dota, TerrainKind::Demo];
 
 /// The forest and ground of a map.
 pub fn terrain_of(map: &MapDef) -> &'static MapTerrain {

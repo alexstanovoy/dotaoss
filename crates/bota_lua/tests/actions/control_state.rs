@@ -87,7 +87,7 @@ fn bounded_control_cheats_project_all_three_states_and_expire_through_real_order
     use bota_client_core::IssuedOrder;
     use bota_proto::{Cheat, ControlKind, Order, Target};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     for (control, bit) in [
         (ControlKind::Silence, 13),
         (ControlKind::Root, 14),
@@ -136,7 +136,7 @@ fn control_cheats_reject_zero_or_unbounded_ticks_and_rated_matches() {
         (false, 3, RejectReason::NoCheats),
     ] {
         let (mut local, mut sessions) = if enabled {
-            support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID)
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire])
         } else {
             support::local(&[Team::Radiant, Team::Dire])
         };
@@ -162,7 +162,7 @@ fn a_real_basic_dispel_clears_the_projected_silence_state() {
     use bota_client_core::IssuedOrder;
     use bota_proto::{Cheat, ControlKind, ItemSlot, Order, Target};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let item = bota_core::item_by_key("item_guardian_greaves").unwrap();
     let commands = [
         Cheat::Item { item },
@@ -212,7 +212,7 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
     for observer in 0..2 {
         let enemy = 1 - observer;
         let (mut local, mut sessions) =
-            support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         let at = bota_core::move_towards(
             sessions[enemy].map().fountains[enemy],
             Vec2::from_ints(9216, 9216),
@@ -293,7 +293,7 @@ fn ethereal_item_use_sets_the_cannot_attack_fact_for_every_client() {
     use bota_client_core::IssuedOrder;
     use bota_proto::{Cheat, ItemId, ItemSlot, Order, StatusFlags, Target};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let give = sessions[0]
         .issue(IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Item {

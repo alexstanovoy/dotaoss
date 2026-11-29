@@ -5,7 +5,7 @@ use bota_proto::{Cheat, HeroId, Order, ServerMsg, SlotId, Team};
 #[test]
 fn the_same_vm_observes_pregame_playing_and_postgame_at_the_final_tick() {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
         SlotId(0),

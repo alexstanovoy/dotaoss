@@ -30,8 +30,13 @@ pub fn may_scroll_to_fountain(from: Vec2, fountain: Vec2) -> bool {
 /// Whether a unit of `team` standing at `pos` is in its home shop: within the
 /// shop range of its own fountain.
 #[inline]
-pub fn at_home_shop(map: &MapDef, team: Team, pos: Vec2) -> bool {
-    pos.within(fountain_pos(map, team), rules::units(map.shop_range))
+pub fn at_home_shop(map: &impl ShopGeometry, team: Team, pos: Vec2) -> bool {
+    let fountain = match team {
+        Team::Radiant => map.shop_fountains()[0],
+        Team::Dire => map.shop_fountains()[1],
+        Team::Neutral => Vec2::from_ints(rules::MAP_SIZE / 2, rules::MAP_SIZE / 2),
+    };
+    pos.within(fountain, rules::units(map.shop_range()))
 }
 
 /// Either base shop serves every player, including access to their own stash.
@@ -232,11 +237,11 @@ pub fn side_index(team: Team) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{MAP2_ID, map_of};
+    use crate::{DOTA_ID, map_of};
 
     #[test]
     fn a_tower_is_found_by_where_it_stands() {
-        let map = map_of(MAP2_ID);
+        let map = map_of(DOTA_ID);
         for &(_, tier, pos) in map.radiant_towers {
             assert_eq!(tower_tier_at(map, Team::Radiant, pos), Some(tier));
             assert_eq!(tower_tier_at(map, Team::Dire, pos), None);

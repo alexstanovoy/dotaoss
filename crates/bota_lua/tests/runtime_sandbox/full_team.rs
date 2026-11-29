@@ -46,6 +46,7 @@ fn config(roster: &[(Team, HeroId); 10], side: Team) -> NativeConfig {
     config.deterministic = true;
     config.selection_lobby = Some((
         MAP,
+        bota_proto::RulePreset::Default,
         Lobby {
             slots: roster
                 .iter()
@@ -550,7 +551,7 @@ fn recorded_public_draft_frames_restore_team_module_state_before_five_seat_refee
     let roster = roster();
     let (_, opening) = super::support::opening_heroes(&roster, vec![], MAP);
     let start = opening[0][0].clone();
-    let lobby = config(&roster, Team::Radiant).selection_lobby.unwrap().1;
+    let lobby = config(&roster, Team::Radiant).selection_lobby.unwrap().2;
     let frame = ServerMsg::LobbyState {
         slots: lobby.slots,
         same_heroes: lobby.same_heroes,

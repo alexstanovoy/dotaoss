@@ -6,7 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use bota_client_core::{Link, Transport, join, play};
-use bota_proto::{ClientMsg, HeroId, MapId, SeatKey, ServerMsg, Team};
+use bota_proto::{ClientMsg, HeroId, SeatKey, ServerMsg, Team};
 use bota_replay::meta::{MetaRecord, decode};
 use bota_server::game::OrderDelay;
 use bota_server::game_loop::{MatchEnd, ServerOpts, run};
@@ -217,7 +217,8 @@ fn a_departure_after_the_replay_cap_is_in_the_metadata_the_result_reports() {
             dummy_seat: true,
             order_delays: Vec::new(),
             empty_after: None,
-            map: MapId(2),
+            map: bota_core::DOTA_ID,
+            rules: bota_proto::RulePreset::SoloMid,
             seed: Some(3),
             ..opts(Vec::new())
         };

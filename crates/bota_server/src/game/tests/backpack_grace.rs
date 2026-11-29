@@ -94,10 +94,7 @@ fn entering_the_home_shop_clears_an_existing_backpack_inactivity_timer() {
 
 #[test]
 fn the_secret_shop_uses_the_same_backpack_exemption_and_clears_existing_inactivity() {
-    let mut cfg = config();
-    cfg.map = bota_proto::MapId(0);
-    cfg.objectives = bota_core::map_of(cfg.map).default_objectives;
-    cfg.runes = bota_core::map_of(cfg.map).default_runes;
+    let cfg = super::support::config_on(bota_proto::MapId(0));
     let mut world = World::for_match(&cfg, cfg.rng());
     let hero = world.seats[0].unit.expect("hero");
     hand_item(&mut world, hero, ItemId::CIRCLET, 0);

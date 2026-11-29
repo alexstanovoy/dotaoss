@@ -243,7 +243,7 @@ fn equipped_neutral_is_found_in_slot_sixteen() {
 #[test]
 fn neutral_slot_exposes_received_allied_equipment_and_withholds_the_enemy_item() {
     let sides = [Team::Radiant, Team::Radiant, Team::Dire];
-    let (mut local, mut sessions) = support::local_with_cheats(&sides, bota_core::MAP2_ID);
+    let (mut local, mut sessions) = support::local_solo_mid_with_cheats(&sides);
     local.world_mut().cheat(
         SlotId(0),
         None,

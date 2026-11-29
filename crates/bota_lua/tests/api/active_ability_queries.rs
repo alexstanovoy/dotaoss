@@ -657,7 +657,7 @@ fn a_visible_enemys_active_item_is_withheld_during_its_cast_point() {
     use bota_proto::{ItemId, ItemSlot, StatusFlags};
 
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let seat = SlotId(0);
     let world = local.world_mut();
     for cheat in [

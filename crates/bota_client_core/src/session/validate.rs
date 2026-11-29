@@ -1479,7 +1479,7 @@ mod leak_tests {
         use bota_proto::{MapId, MatchInfo, ObjectiveSet, Pick, RuneSet, TickMode};
         let info = MatchInfo {
             match_id: 1,
-            map: MapId(2),
+            map: MapId(0),
             tick_rate: 30,
             pregame_ticks: 0,
             trees: Vec::new(),
@@ -1509,6 +1509,14 @@ mod leak_tests {
             objectives: ObjectiveSet::NONE,
             runes: RuneSet::NONE,
             catalogue: bota_core::Catalogue::FULL.prefix(),
+            rules: bota_proto::MatchRules {
+                pregame_ticks: 0,
+                shop_range: 0,
+                objectives: ObjectiveSet::NONE,
+                runes: RuneSet::NONE,
+                universal_shop: false,
+                ..bota_core::rules_for(MapId(0), bota_proto::RulePreset::SoloMid)
+            },
         };
         let statics = MatchStatic::new(&info).expect("valid match");
         crate::session::ClientSession::seat(

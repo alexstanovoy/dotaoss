@@ -20,15 +20,25 @@ pub(super) const RADIANT: SlotId = SlotId(0);
 pub(super) const DIRE: SlotId = SlotId(1);
 
 fn neutral_config(map: MapId, picks: Vec<Pick>, stream: u64) -> MatchConfig {
-    let def = map_of(map);
     MatchConfig {
         map,
+        rules: bota_core::default_rules(map_of(map)),
         picks,
         stream,
         cheats: true,
         neutral_items: true,
-        objectives: def.default_objectives,
-        runes: def.default_runes,
+        ..config()
+    }
+}
+
+fn solo_mid_neutral_config(picks: Vec<Pick>, stream: u64) -> MatchConfig {
+    MatchConfig {
+        map: bota_core::DOTA_ID,
+        rules: bota_core::solo_mid_rules(map_of(bota_core::DOTA_ID)),
+        picks,
+        stream,
+        cheats: true,
+        neutral_items: true,
         ..config()
     }
 }
@@ -451,7 +461,7 @@ fn deterministic_per_seed_and_per_player_offers_respect_primary_attribute() {
         },
     ];
     let run_offer = |stream: u64| {
-        let cfg = neutral_config(MapId(2), picks.clone(), stream);
+        let cfg = solo_mid_neutral_config(picks.clone(), stream);
         let mut world = World::for_match(&cfg, cfg.rng());
         world.settle();
         start_game(&mut world);
@@ -486,7 +496,7 @@ fn deterministic_per_seed_and_per_player_offers_respect_primary_attribute() {
     ];
     let mut found_diff = false;
     for s in 1..10 {
-        let cfg = neutral_config(MapId(2), mirror.clone(), s);
+        let cfg = solo_mid_neutral_config(mirror.clone(), s);
         let mut world = World::for_match(&cfg, cfg.rng());
         world.settle();
         start_game(&mut world);
@@ -515,7 +525,7 @@ fn deterministic_per_seed_and_per_player_offers_respect_primary_attribute() {
 fn craft_equips_neutral_slot_applies_and_replaces_stats_and_enforces_slot_restrictions() {
     // Use Pudge (Strength) so Tier 1 always offers all 4 of {quickened, vital, brawny, tough}.
     let cfg = neutral_config(
-        MapId(2),
+        MapId(0),
         vec![
             Pick {
                 slot: RADIANT,
@@ -2288,6 +2298,7 @@ fn client_core_neutral_slot_apis_follow_server_lifecycle() {
         snap,
         player,
         map_of(info.map),
+        info.rules,
         bota_core::Catalogue::FULL,
         true,
     );
@@ -2356,6 +2367,7 @@ fn client_core_neutral_slot_apis_follow_server_lifecycle() {
         snap,
         player,
         map_of(info.map),
+        info.rules,
         bota_core::Catalogue::FULL,
         true,
     );

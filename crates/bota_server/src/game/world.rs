@@ -114,7 +114,9 @@ world_tables! {
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub fissures: crate::game::Fissures = crate::game::Fissures::default();
         /// The map it is played on.
-        pub map: &'static bota_core::MapDef = bota_core::map_of(bota_proto::MapId(0));
+        pub map: &'static bota_core::MapDef = bota_core::map_of(bota_core::DOTA_ID);
+        /// Authoritative match rules layered on top of the map geometry.
+        pub rules: bota_proto::MatchRules = bota_core::default_rules(bota_core::map_of(bota_core::DOTA_ID));
         /// Where every roll of the dice comes from.
         pub rng: crate::game::MatchRng = crate::game::MatchRng::new(&[0; 32], 0);
         /// Which roster each camp put out last, so it never draws twice running.
@@ -133,7 +135,7 @@ world_tables! {
         /// Which entities exist.
         pub entities: EntityAllocator = EntityAllocator::new();
         /// Each side's Glyph of Fortification: Radiant's, then Dire's.
-        pub glyphs: [Glyph; 2] = [Glyph::fresh(bota_core::map_of(bota_proto::MapId(0)).schedule()); 2];
+        pub glyphs: [Glyph; 2] = [Glyph::fresh(bota_core::rules::Schedule::of(bota_core::rules::DOTA_PREGAME_TICKS)); 2];
         /// Which of the map's objectives the match stands up.
         pub objectives: bota_proto::ObjectiveSet = bota_proto::ObjectiveSet::NONE;
         /// Trusted match setup's modifiers, put on each unit as it is stood up.
@@ -1534,9 +1536,17 @@ impl World {
         }
     }
 
-    /// A world with a map's buildings standing and their pools full.
+    /// A world with a map's buildings standing and their pools full, under its default rules.
     pub fn on_map(map: &'static bota_core::MapDef) -> World {
-        World::on_terrain(map, crate::game::terrain_of(map))
+        World::on_map_with_rules(map, bota_core::default_rules(map))
+    }
+
+    /// A world with a map's buildings standing and explicit match rules.
+    pub fn on_map_with_rules(
+        map: &'static bota_core::MapDef,
+        rules: bota_proto::MatchRules,
+    ) -> World {
+        World::on_terrain_with_rules(map, crate::game::terrain_of(map), rules)
     }
 
     /// [`World::on_map`] with a forest and a ground of its own.
@@ -1544,9 +1554,19 @@ impl World {
         map: &'static bota_core::MapDef,
         terrain: &'static crate::game::MapTerrain,
     ) -> World {
+        World::on_terrain_with_rules(map, terrain, bota_core::default_rules(map))
+    }
+
+    /// [`World::on_map_with_rules`] with a forest and a ground of its own.
+    pub fn on_terrain_with_rules(
+        map: &'static bota_core::MapDef,
+        terrain: &'static crate::game::MapTerrain,
+        rules: bota_proto::MatchRules,
+    ) -> World {
         let mut world = World::new();
         world.map = map;
-        world.glyphs = [Glyph::fresh(map.schedule()); 2];
+        world.rules = rules;
+        world.glyphs = [Glyph::fresh(world.schedule()); 2];
         world.terrain = terrain;
         world.clearance = crate::game::Clearance::of_map(map);
         world.tree_clearance = world.clearance.terrain_only();
@@ -1869,10 +1889,24 @@ impl World {
         self.tick.saturating_add(self.clock_shift.game)
     }
 
-    /// The match's clock: the horn after its map's pregame, and what is timed
+    /// The match's clock: the horn after its rules' pregame, and what is timed
     /// from it.
     pub fn schedule(&self) -> bota_core::rules::Schedule {
-        self.map.schedule()
+        bota_core::rules::Schedule::of(self.rules.pregame_ticks)
+    }
+
+    /// Shop geometry for this world's map and active shop range.
+    pub fn shop_geometry(&self) -> bota_core::MapShop<'static> {
+        bota_core::MapShop::new(self.map, self.rules.shop_range)
+    }
+
+    /// Permanent team-conditioned base blockers active under this match's rules.
+    pub fn active_base_blockers(&self) -> &'static [bota_core::BaseBlockerDef] {
+        if self.rules.base_blockers {
+            self.map.base_blockers
+        } else {
+            &[]
+        }
     }
 
     /// The time of day now, moved on by the night toggle or active Eclipse temporary night.

@@ -935,7 +935,7 @@ impl World {
             return;
         }
         let team = self.seats[index].team;
-        let at = if self.map.respawn_where_fell {
+        let at = if self.rules.respawn_where_fell {
             fountain_landing_aim(self.map, team)
         } else {
             self.hero_entry_position(index)

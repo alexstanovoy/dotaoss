@@ -11,11 +11,11 @@
 //! `Player` and the signal no longer compiles, while the policy still does.
 
 use bota_client_core::{ClientSession, IssuedOrder};
-use bota_core::{MAP2_ID, map_of};
+use bota_core::{DOTA_ID, map_of, rules_for};
 use bota_gym::{
     Episode, GameId, MAX_SEATS, MatchSpec, PlayerEnv, PlayerEnvConfig, Privileged, SeatOrders,
 };
-use bota_proto::{HeroId, Order, Pick, SlotId, Target, Team, Vec2};
+use bota_proto::{HeroId, Order, Pick, RulePreset, SlotId, Target, Team, Vec2};
 
 fn main() {
     let config = PlayerEnvConfig {
@@ -30,11 +30,11 @@ fn main() {
                 pick(0, Team::Radiant, HeroId::SHADOW_FIEND),
                 pick(1, Team::Dire, HeroId::PUDGE),
             ];
-            let two_minutes = map_of(MAP2_ID).pregame_ticks + 2 * 60 * 30;
+            let two_minutes = rules_for(DOTA_ID, RulePreset::SoloMid).pregame_ticks + 2 * 60 * 30;
             let seed = game
                 .seed(7, u64::from_le_bytes(*b"privread"))
                 .expect("a slot");
-            MatchSpec::new(MAP2_ID, picks, seed, two_minutes)
+            MatchSpec::solo_mid(picks, seed, two_minutes)
         }),
     };
     let mut env = PlayerEnv::<(), Privileged>::start(&config, GameId { slot: 0, game: 0 }, ())
@@ -75,7 +75,7 @@ fn main() {
 fn policy(session: &ClientSession) -> Option<IssuedOrder> {
     let tick = session.current()?.tick;
     session.own_hero()?;
-    let [radiant, dire] = map_of(MAP2_ID).fountains;
+    let [radiant, dire] = map_of(DOTA_ID).fountains;
     let middle = Vec2::from_ints(
         (radiant.x.to_int() + dire.x.to_int()) / 2,
         (radiant.y.to_int() + dire.y.to_int()) / 2,

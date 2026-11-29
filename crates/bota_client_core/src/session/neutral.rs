@@ -219,7 +219,7 @@ mod tests {
     fn can_craft_neutral_before_first_snapshot_is_unknown_even_after_crafting_event() {
         let info = MatchInfo {
             match_id: 1,
-            map: MapId(2),
+            map: MapId(0),
             tick_rate: 30,
             pregame_ticks: 900,
             trees: Vec::new(),
@@ -242,6 +242,14 @@ mod tests {
             runes: RuneSet::NONE,
             catalogue: bota_core::Catalogue::FULL.prefix(),
             neutral_items: true,
+            rules: bota_proto::MatchRules {
+                pregame_ticks: 900,
+                shop_range: 0,
+                objectives: ObjectiveSet::NONE,
+                runes: RuneSet::NONE,
+                universal_shop: false,
+                ..bota_core::rules_for(MapId(0), bota_proto::RulePreset::SoloMid)
+            },
         };
         let statics = MatchStatic::new(&info).expect("statics");
         let mut session = ClientSession::seat(
@@ -292,7 +300,7 @@ mod tests {
     fn can_use_neutral_when_disabled_returns_neutral_items_disabled() {
         let info = MatchInfo {
             match_id: 1,
-            map: MapId(2),
+            map: MapId(0),
             tick_rate: 30,
             pregame_ticks: 900,
             trees: Vec::new(),
@@ -315,6 +323,14 @@ mod tests {
             runes: RuneSet::NONE,
             catalogue: bota_core::Catalogue::FULL.prefix(),
             neutral_items: false,
+            rules: bota_proto::MatchRules {
+                pregame_ticks: 900,
+                shop_range: 0,
+                objectives: ObjectiveSet::NONE,
+                runes: RuneSet::NONE,
+                universal_shop: false,
+                ..bota_core::rules_for(MapId(0), bota_proto::RulePreset::SoloMid)
+            },
         };
         let statics = MatchStatic::new(&info).expect("statics");
         let session = ClientSession::seat(

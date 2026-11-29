@@ -1650,12 +1650,15 @@ fn pit_client_fog_matches_server_point_and_grid_sight_across_each_boundary_in_bo
 /// its Ancient is destroyed on that tick).
 #[test]
 fn the_fall_of_an_ancient_lifts_the_fog_for_both_sides_on_the_full_map_and_in_solo_mid() {
-    for (map, kind) in [(MapId(0), UnitKind::Ancient), (MapId(2), UnitKind::Tower)] {
+    for (preset, kind) in [
+        (bota_proto::RulePreset::Default, UnitKind::Ancient),
+        (bota_proto::RulePreset::SoloMid, UnitKind::Tower),
+    ] {
+        let map = MapId(0);
         let cfg = crate::game::MatchConfig {
             cheats: true,
             map,
-            objectives: map_of(map).default_objectives,
-            runes: map_of(map).default_runes,
+            rules: bota_core::rules_for(map, preset),
             ..config()
         };
         let mut world = World::for_match(&cfg, cfg.rng());
@@ -2022,10 +2025,9 @@ fn fogged_lotus_pluck_and_hooked_rune_do_not_leak_across_fog() {
     use bota_core::{DOTA_LOTUS_POOLS, PLUCK_TICKS, POOL_MAX_LOTUSES};
     use bota_proto::{EventKind, LotusTier, ObjectiveKind, ObjectiveSet, Pick, RuneKind, SlotId};
 
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.runes = bota_proto::RuneSet::ALL;
-    cfg.objectives = ObjectiveSet::of(ObjectiveKind::LotusPools);
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.runes = bota_proto::RuneSet::ALL;
+    cfg.rules.objectives = ObjectiveSet::of(ObjectiveKind::LotusPools);
     cfg.picks = vec![
         Pick {
             slot: SlotId(0),
@@ -2282,9 +2284,8 @@ fn rocket_barrage_projectile_hides_an_unseen_target_vector() {
 fn unseen_lotus_pluck_does_not_stop_public_growth_estimate() {
     use bota_core::{DOTA_LOTUS_POOLS, PLUCK_TICKS};
 
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = bota_proto::ObjectiveSet::of(bota_proto::ObjectiveKind::LotusPools);
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.objectives = bota_proto::ObjectiveSet::of(bota_proto::ObjectiveKind::LotusPools);
     let mut world = World::for_match(&cfg, cfg.rng());
     let at = DOTA_LOTUS_POOLS[0];
     let pool = world

@@ -99,7 +99,16 @@ fn start_with(args: &[&str], fsize_kib: Option<u32>, env: &[(&str, &str)]) -> Se
         }
     };
     let mut child = command
-        .args(["--bind", "127.0.0.1", "--port", "0", "--map", "2"])
+        .args([
+            "--bind",
+            "127.0.0.1",
+            "--port",
+            "0",
+            "--map",
+            "dota",
+            "--rules",
+            "solo_mid",
+        ])
         .args(args)
         .env("BOTA_SEATS", seats)
         .envs(env.iter().copied())
@@ -426,7 +435,16 @@ fn a_launched_match_cannot_carry_economic_events() {
     );
     let seats = format!("{}:1:first,{}:0:second", KEYS[0].to_hex(), KEYS[1].to_hex());
     let refused = Command::new(env!("CARGO_BIN_EXE_bota_server"))
-        .args(["--bind", "127.0.0.1", "--port", "0", "--map", "2"])
+        .args([
+            "--bind",
+            "127.0.0.1",
+            "--port",
+            "0",
+            "--map",
+            "dota",
+            "--rules",
+            "solo_mid",
+        ])
         .args(["--economy-events", "0:60:1000:0"])
         .env("BOTA_SEATS", seats)
         .stdin(Stdio::null())

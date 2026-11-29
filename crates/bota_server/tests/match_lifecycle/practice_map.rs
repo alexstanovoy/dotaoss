@@ -14,6 +14,7 @@ fn opts() -> ServerOpts {
     ServerOpts {
         players: 1,
         map: MapId(0),
+        rules: bota_proto::RulePreset::Default,
         cheats: true,
         immortal_heroes: true,
         idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
@@ -83,7 +84,7 @@ fn a_practice_match_has_waves_on_all_three_lanes_and_stocked_camps() {
         // lane, from both sides; a minute and a half in, the camps are stocked.
         let game = view
             .tick
-            .saturating_sub(bota_core::map_of(MapId(0)).pregame_ticks);
+            .saturating_sub(bota_core::default_rules(bota_core::map_of(MapId(0))).pregame_ticks);
         if game >= 25 * 30 && lanes == [0; 3] {
             for unit in &view.units {
                 if matches!(

@@ -26,14 +26,17 @@ fn send(local: &mut LocalMatch, order: Order, seq: u32) -> Vec<ServerMsg> {
 }
 
 fn base(hero: HeroId) -> (LocalMatch, Entity) {
-    base_on(hero, mid_config().map)
+    base_on(hero, mid_config().map, bota_proto::RulePreset::SoloMid)
 }
 
-fn base_on(hero: HeroId, map: bota_proto::MapId) -> (LocalMatch, Entity) {
+fn base_on(
+    hero: HeroId,
+    map: bota_proto::MapId,
+    preset: bota_proto::RulePreset,
+) -> (LocalMatch, Entity) {
     let mut config = mid_config();
     config.map = map;
-    config.objectives = map_of(map).default_objectives;
-    config.runes = map_of(map).default_runes;
+    config.rules = bota_core::rules_for(map, preset);
     config.cheats = true;
     config.picks[0].hero = hero;
     let (mut local, _) = LocalMatch::new(&config, &[OrderDelay::NONE]).expect("match");
@@ -82,7 +85,14 @@ fn ctx<'a>(
     player: &'a bota_proto::PlayerView,
     cheats: bool,
 ) -> OrderContext<'a> {
-    OrderContext::new(view, player, local.world().map, Catalogue::FULL, cheats)
+    OrderContext::new(
+        view,
+        player,
+        local.world().map,
+        local.world().rules,
+        Catalogue::FULL,
+        cheats,
+    )
 }
 
 fn is_rejected(stream: &[ServerMsg]) -> bool {
@@ -263,13 +273,13 @@ fn order_legality_fixed_seed_matches_local_match_in_disabled_and_resource_states
     let mut required = [0; 3]; // Legal Take, Put to an ally, Disassemble.
     let mut random = SEED;
     let mut catalogue_row = 0;
-    for (hero_kind, map) in [
-        (HeroId::SHADOW_FIEND, 0),
-        (HeroId::PUDGE, 0),
-        (HeroId::SHADOW_FIEND, 2),
-        (HeroId::PUDGE, 2),
+    for (hero_kind, preset) in [
+        (HeroId::SHADOW_FIEND, bota_proto::RulePreset::Default),
+        (HeroId::PUDGE, bota_proto::RulePreset::Default),
+        (HeroId::SHADOW_FIEND, bota_proto::RulePreset::SoloMid),
+        (HeroId::PUDGE, bota_proto::RulePreset::SoloMid),
     ] {
-        let (base, hero) = base_on(hero_kind, bota_proto::MapId(map));
+        let (base, hero) = base_on(hero_kind, bota_core::DOTA_ID, preset);
         for state in 0..14 {
             let mut local = base.clone();
             let at = local.world().map.fountains[0];
@@ -543,14 +553,17 @@ fn order_legality_pudge_followthrough_blocks_ready_casts_and_items_until_it_ends
 
 #[test]
 fn order_legality_exercises_valid_casts_and_items_in_each_arranged_state() {
-    for map in [bota_proto::MapId(1), bota_core::MAP2_ID] {
+    for (map, preset) in [
+        (bota_core::DEMO_ID, bota_proto::RulePreset::Default),
+        (bota_core::DOTA_ID, bota_proto::RulePreset::SoloMid),
+    ] {
         for state in 0..14 {
             let caster = if state == 3 {
                 HeroId::PUDGE
             } else {
                 HeroId::SHADOW_FIEND
             };
-            let (mut local, hero) = base_on(caster, map);
+            let (mut local, hero) = base_on(caster, map, preset);
             arrange(&mut local, hero, state);
             for order in [
                 Order::Move {
@@ -1269,7 +1282,11 @@ fn put_after_cast_can_be_refused(mut local: LocalMatch, slot: ItemSlot) {
 
 #[test]
 fn order_legality_defers_a_put_behind_the_last_mango_use() {
-    let (mut local, hero) = base_on(HeroId::PUDGE, bota_proto::MapId(0));
+    let (mut local, hero) = base_on(
+        HeroId::PUDGE,
+        bota_proto::MapId(0),
+        bota_proto::RulePreset::Default,
+    );
     let shop = local.world().map.secret_shops[0].pos;
     local.world_mut().transform.get_mut(hero).expect("hero").pos = shop;
     local.world_mut().mana.get_mut(hero).expect("mana").mana = Fixed::from_int(75);
@@ -1416,7 +1433,11 @@ fn order_legality_bad_slot_overrides_uncertain_portal_destination() {
 
 #[test]
 fn order_legality_a_courier_cannot_take_a_rune_but_a_hero_can() {
-    let (mut local, _) = base_on(HeroId::SHADOW_FIEND, bota_proto::MapId(0));
+    let (mut local, _) = base_on(
+        HeroId::SHADOW_FIEND,
+        bota_proto::MapId(0),
+        bota_proto::RulePreset::Default,
+    );
     let at = local.world().map.rune_spots[3].at;
     send(
         &mut local,
@@ -1632,7 +1653,11 @@ fn buyback_verdict(mut local: LocalMatch, unit: Option<EntityId>) -> Verdict {
 #[test]
 fn order_legality_buyback_is_proven_from_the_seats_own_row_in_every_state() {
     use bota_proto::RejectReason;
-    let (mut local, _) = base_on(HeroId::SHADOW_FIEND, bota_core::DEMO_ID);
+    let (mut local, _) = base_on(
+        HeroId::SHADOW_FIEND,
+        bota_core::DEMO_ID,
+        bota_proto::RulePreset::Default,
+    );
     let mut seq = 5000;
     let mut cheat = |local: &mut LocalMatch, cheat: Cheat| {
         seq += 1;
@@ -1683,14 +1708,13 @@ fn order_legality_buyback_is_proven_from_the_seats_own_row_in_every_state() {
 
 #[test]
 fn order_legality_does_not_refuse_orders_to_a_created_hero_in_a_cheat_match() {
-    use bota_core::{HERO_DEMO_ID, rules};
+    use bota_core::{DEMO_ID, hero_demo_rules, rules};
     use bota_proto::{RejectReason, UnitKind};
 
     let cfg = crate::game::MatchConfig {
-        map: HERO_DEMO_ID,
+        map: DEMO_ID,
+        rules: hero_demo_rules(map_of(DEMO_ID)),
         cheats: true,
-        objectives: map_of(HERO_DEMO_ID).default_objectives,
-        runes: map_of(HERO_DEMO_ID).default_runes,
         ..super::support::config()
     };
     let (mut local, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("match");
@@ -1798,18 +1822,17 @@ fn order_legality_does_not_refuse_orders_to_a_created_hero_in_a_cheat_match() {
 
 #[test]
 fn order_legality_allows_free_purchases_on_the_hero_demo_map_at_zero_gold() {
-    use bota_core::HERO_DEMO_ID;
+    use bota_core::{DEMO_ID, hero_demo_rules};
     use bota_proto::Team;
 
     let cfg = crate::game::MatchConfig {
-        map: HERO_DEMO_ID,
+        map: DEMO_ID,
+        rules: hero_demo_rules(map_of(DEMO_ID)),
         cheats: true,
-        objectives: map_of(HERO_DEMO_ID).default_objectives,
-        runes: map_of(HERO_DEMO_ID).default_runes,
         ..super::support::config()
     };
     let (mut local, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("match");
-    let home = bota_core::fountain_landing_aim(map_of(HERO_DEMO_ID), Team::Radiant);
+    let home = bota_core::fountain_landing_aim(map_of(DEMO_ID), Team::Radiant);
     for (seq, cheat) in [
         (1, Cheat::Gold { amount: -10_000 }),
         (2, Cheat::Teleport { at: home }),
@@ -1853,14 +1876,13 @@ fn order_legality_allows_free_purchases_on_the_hero_demo_map_at_zero_gold() {
 
 #[test]
 fn order_legality_refuses_panel_cheats_on_own_dead_hero_with_hero_dead() {
-    use bota_core::HERO_DEMO_ID;
+    use bota_core::{DEMO_ID, hero_demo_rules};
     use bota_proto::RejectReason;
 
     let cfg = crate::game::MatchConfig {
-        map: HERO_DEMO_ID,
+        map: DEMO_ID,
+        rules: hero_demo_rules(map_of(DEMO_ID)),
         cheats: true,
-        objectives: map_of(HERO_DEMO_ID).default_objectives,
-        runes: map_of(HERO_DEMO_ID).default_runes,
         ..super::support::config()
     };
     let (mut local, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("match");

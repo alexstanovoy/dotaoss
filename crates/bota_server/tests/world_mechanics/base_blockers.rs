@@ -17,6 +17,7 @@ const GATES: [(Vec2, bool, Team); 4] = [
 fn options() -> ServerOpts {
     ServerOpts {
         map: MapId(0),
+        rules: bota_proto::RulePreset::Default,
         cheats: true,
         immortal_structures: true,
         immortal_heroes: true,

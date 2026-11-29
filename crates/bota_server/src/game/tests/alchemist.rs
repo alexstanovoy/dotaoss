@@ -428,6 +428,7 @@ fn goblins_greed_refuses_gifting_borrowed_foreign_scepter() {
         &view,
         player,
         f.world.map,
+        f.world.rules,
         bota_core::Catalogue::FULL,
         false,
     );

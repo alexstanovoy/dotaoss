@@ -852,11 +852,9 @@ mod tests {
 
     #[test]
     fn an_applied_batch_is_recorded_even_without_another_tick_after_match_over() {
-        let map = bota_core::map_of(bota_core::MAP2_ID);
         let cfg = MatchConfig {
-            map: map.id,
-            objectives: map.default_objectives,
-            runes: map.default_runes,
+            map: bota_core::DOTA_ID,
+            rules: bota_core::solo_mid_rules(bota_core::map_of(bota_core::DOTA_ID)),
             ..crate::game::tests::support::config()
         };
         let (mut game, _) = LocalMatch::new_recorded(&cfg, &[]).expect("recorded match");
@@ -900,7 +898,7 @@ mod tests {
     fn embedded_local_match_steps_with_offline_client_api() {
         use crate::game::{MatchSecrets, terrain_of, tree_positions};
 
-        let map = bota_core::map_of(bota_core::MAP2_ID);
+        let map = bota_core::map_of(bota_core::DOTA_ID);
         let terrain = terrain_of(map);
         let trees = tree_positions(map, terrain);
         assert!(!trees.is_empty());
@@ -908,11 +906,10 @@ mod tests {
         let secrets = MatchSecrets::seeded(7);
         let cfg = MatchConfig {
             map: map.id,
+            rules: bota_core::solo_mid_rules(bota_core::map_of(bota_core::DOTA_ID)),
             match_id: secrets.match_id,
             master_key: secrets.master_key,
             stream: secrets.stream,
-            objectives: map.default_objectives,
-            runes: map.default_runes,
             ..crate::game::tests::support::config()
         };
         let (mut game, opening) =

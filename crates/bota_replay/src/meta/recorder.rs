@@ -13,7 +13,7 @@ use bota_proto::{
     UnitKind, WorldView,
 };
 
-use super::record::{self, MetaHeader, MetaRecord, SeatIdentity, Who, stat};
+use super::record::{self, MatchRulesMeta, MetaHeader, MetaRecord, SeatIdentity, Who, stat};
 use super::write::Writer;
 use crate::limits::{MAX_MINUTES, MAX_TRACKED};
 
@@ -210,6 +210,29 @@ impl Recorder {
             &MetaRecord::RulesIdentity {
                 identity: bota_core::RULES_IDENTITY,
             },
+            false,
+        );
+        self.out.push(
+            &MetaRecord::MatchRules(MatchRulesMeta {
+                preset: info.rules.preset as u8,
+                wave_lanes: info.rules.wave_lanes.bits,
+                objectives: info.rules.objectives.bits,
+                runes: info.rules.runes.bits,
+                opening_runes: info.rules.opening_runes,
+                universal_shop: info.rules.universal_shop,
+                shop_range: info.rules.shop_range,
+                free_purchases: info.rules.free_purchases,
+                death_limit: info.rules.death_limit,
+                tower_ends_it: info.rules.tower_ends_it,
+                side_towers_invulnerable: info.rules.side_towers_invulnerable,
+                base_blockers: info.rules.base_blockers,
+                simultaneous_end: info.rules.simultaneous_end,
+                default_hero: info.rules.default_hero.map(|id| id.0),
+                fixed_respawn_ticks: info.rules.fixed_respawn_ticks,
+                respawn_where_fell: info.rules.respawn_where_fell,
+                use_hero_starts: info.rules.use_hero_starts,
+                needs_cheats: info.rules.needs_cheats,
+            }),
             false,
         );
     }

@@ -16,8 +16,8 @@
 //!
 //! ```
 //! use bota_client_core::order_legality::{OrderContext, UnknownReason, Verdict};
-//! use bota_core::{Catalogue, map_of};
-//! use bota_proto::{GlyphView, HeroId, MapId, Order, PlayerView, RejectReason, SlotId, Team, WorldView};
+//! use bota_core::{Catalogue, DOTA_ID, map_of, rules_for};
+//! use bota_proto::{GlyphView, HeroId, Order, PlayerView, RejectReason, RulePreset, SlotId, Team, WorldView};
 //! # let player = PlayerView {
 //! #     slot: SlotId(0), team: Team::Radiant, hero: HeroId::PUDGE, unit: None,
 //! #     level: 1, xp: 0, gold: Some(0), stash: Some(vec![None; 6]), kit: None,
@@ -29,10 +29,17 @@
 //! #     glyphs: vec![GlyphView { team: Team::Radiant, ready_in: 0, active_for: 0, ready_after: Some(0), charges: Some(1) }],
 //! #     ..Default::default()
 //! # };
-//! // Use the seat's received view and the match's public map/catalogue parameters.
+//! // Use the seat's received view and the match's public map/rules/catalogue parameters.
 //! let check = |view: &WorldView| {
-//!     OrderContext::new(view, &player, map_of(MapId(2)), Catalogue::FULL, false)
-//!         .check(None, Order::Glyph, false)
+//!     OrderContext::new(
+//!         view,
+//!         &player,
+//!         map_of(DOTA_ID),
+//!         rules_for(DOTA_ID, RulePreset::SoloMid),
+//!         Catalogue::FULL,
+//!         false,
+//!     )
+//!     .check(None, Order::Glyph, false)
 //! };
 //! assert_eq!(check(&view), Verdict::Legal);
 //! view.glyphs[0].ready_after = Some(1);
@@ -239,6 +246,7 @@ pub struct OrderContext<'a> {
     pub view: &'a WorldView,
     pub player: &'a PlayerView,
     pub map: &'a MapDef,
+    pub rules: bota_proto::MatchRules,
     pub catalogue: Catalogue,
     pub cheats: bool,
     prepared_for: (&'a WorldView, &'a PlayerView, &'a MapDef),
@@ -254,6 +262,7 @@ impl<'a> OrderContext<'a> {
         view: &'a WorldView,
         player: &'a PlayerView,
         map: &'a MapDef,
+        rules: bota_proto::MatchRules,
         catalogue: Catalogue,
         cheats: bool,
     ) -> Self {
@@ -267,6 +276,7 @@ impl<'a> OrderContext<'a> {
             view,
             player,
             map,
+            rules,
             catalogue,
             cheats,
             prepared_for: (view, player, map),
@@ -275,6 +285,10 @@ impl<'a> OrderContext<'a> {
             purchase: OnceLock::new(),
             prepared_buy: OnceLock::new(),
         }
+    }
+
+    pub(super) fn shop(&self) -> bota_core::MapShop<'a> {
+        bota_core::MapShop::new(self.map, self.rules.shop_range)
     }
 }
 
@@ -1313,10 +1327,12 @@ mod tests {
             players: vec![player.clone()],
             ..Default::default()
         };
+        let map = bota_core::map_of(bota_core::DOTA_ID);
         let ctx = OrderContext::new(
             &view,
             &player,
-            bota_core::map_of(MapId(2)),
+            map,
+            bota_core::solo_mid_rules(map),
             Catalogue::FULL,
             false,
         );

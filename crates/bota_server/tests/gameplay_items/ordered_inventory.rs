@@ -1,12 +1,10 @@
 //! Dependent inventory transactions use the inventory left by earlier orders
 //! in the same tick, through the server's delayed-order and side-view path.
-use bota_proto::{
-    Cheat, ItemId, ItemSlot, MapId, Order, OutgoingOrder, ServerMsg, Team, WorldView,
-};
+use bota_proto::{Cheat, ItemId, ItemSlot, Order, OutgoingOrder, ServerMsg, Team, WorldView};
 use bota_server::{game::OrderDelay, local::LocalMatch};
 
 fn game() -> LocalMatch {
-    let cfg = crate::common::match_config(MapId(2), &[Team::Radiant]);
+    let cfg = crate::common::solo_mid_config(&[Team::Radiant]);
     LocalMatch::new(&cfg, &[OrderDelay::NONE])
         .expect("a real match")
         .0

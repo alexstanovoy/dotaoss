@@ -1,7 +1,7 @@
 //! The shortest bot: it attack-moves at the enemy fountain every tick.
 //!
 //! ```text
-//! cargo run --release -p bota_server -- --map 2 --mode lockstep --dummy-seat
+//! cargo run --release -p bota_server -- --map dota --rules solo_mid --mode lockstep --dummy-seat
 //! cargo run --release -p bota_client_core --example attack_move [ADDRESS]
 //! ```
 

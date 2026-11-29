@@ -28,9 +28,9 @@ impl World {
     /// Puts wave `wave` in each enabled lane now.
     pub(crate) fn spawn_wave(&mut self, wave: u32) {
         let plan = wave_plan(wave);
-        let lanes = self.map.wave_lanes;
+        let lanes = self.rules.wave_lanes;
         for team in [Team::Radiant, Team::Dire] {
-            for &lane in lanes {
+            for lane in lanes.iter().map(bota_proto::LaneKind::index) {
                 let flag_slot = self.flag_slot(plan.melee);
                 let tiers = self.wave_creep_tiers(team, lane);
                 let early_speed = early_creep_speed_modifier(wave, team, lane);
@@ -64,9 +64,9 @@ impl World {
         };
         let tiers = [tier; 3];
         let user_wire = crate::game::wire_id(user);
-        let lanes = self.map.wave_lanes;
+        let lanes = self.rules.wave_lanes;
         for wave_idx in 0..mega_waves {
-            for &lane in lanes {
+            for lane in lanes.iter().map(bota_proto::LaneKind::index) {
                 let flag_slot = if plan.melee == 0 {
                     0
                 } else {
@@ -120,11 +120,12 @@ impl World {
     /// its waypoint nearest the spot.
     pub(crate) fn spawn_wave_at(&mut self, team: Team, at: Vec2) {
         let side = team_index(team);
-        let lanes = self.map.wave_lanes;
+        let lanes = self.rules.wave_lanes;
         let routes = self.walked_lanes();
         let nearest = lanes
             .iter()
-            .flat_map(|&lane| {
+            .map(bota_proto::LaneKind::index)
+            .flat_map(|lane| {
                 routes[side][usize::from(lane)]
                     .iter()
                     .enumerate()

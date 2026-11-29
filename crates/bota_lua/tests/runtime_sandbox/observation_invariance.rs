@@ -39,7 +39,7 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
     for observer in 0..2 {
         let enemy = 1 - observer;
         let (mut base, mut sessions) =
-            support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         let map = sessions[observer].map();
         let towers = if enemy == 0 {
             map.radiant_towers

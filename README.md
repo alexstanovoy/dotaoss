@@ -12,7 +12,7 @@ Dota is one of the deepest environments there is for autonomous agents, yet the 
 
 - **All 127 Dota 2 heroes:** abilities, innates, facets, talents, Aghanim's Scepter and Aghanim's Shard upgrades, summons, illusions, clones, Spell Steal, Morph, and Ability Draft.
 - **Full shop & neutral crafting:** consumables, basic and upgraded items, stock timers, backpacks, couriers, town portal scrolls, neutral tiers, and neutral item crafting.
-- **Map & objectives:** full 5v5 Dota map (`MapId(0)`), 1v1 Solo Mid (`MapId(2)`), lane waves, neutral and ancient camps, Roshan, Tormentors, Watchers, Outposts, Shrines of Wisdom, Lotus Pools, Twin Gates, runes, wards, Smoke of Deceit, Glyph, Scan, and Buyback.
+- **Maps & match rules:** two map geometries — `dota` (`MapId(0)`, full 5v5 Dota map) and `demo` (`MapId(1)`, compact single-lane Hero Demo map) — paired with layered rule presets (`--rules default`, `solo_mid`, `hero_demo`), lane waves, neutral and ancient camps, Roshan, Tormentors, Watchers, Outposts, Shrines of Wisdom, Lotus Pools, Twin Gates, runes, wards, Smoke of Deceit, Glyph, Scan, and Buyback.
 - **Replays, spectators & Lua bot scripts:** compact Zstandard `.brp` replays + `.meta` summaries, live spectator delay/fog modes, and deterministic Lua bot hosting via `bota_lua` (`luagee`).
 
 Companion projects:
@@ -26,7 +26,7 @@ Requires Rust (edition 2024).
 1. Start a lockstep Solo Mid server with an idle opponent:
 
    ```sh
-   cargo run --release -p bota_server -- --map 2 --mode lockstep --dummy-seat
+   cargo run --release -p bota_server -- --map dota --rules solo_mid --mode lockstep --dummy-seat
    ```
 
 2. Connect the minimal example bot:

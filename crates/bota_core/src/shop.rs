@@ -31,18 +31,32 @@ pub trait ShopGeometry {
     }
 }
 
-impl ShopGeometry for MapDef {
+/// Map geometry paired with a match's effective home-shop range.
+#[derive(Clone, Copy, Debug)]
+pub struct MapShop<'a> {
+    pub map: &'a MapDef,
+    pub shop_range: i32,
+}
+
+impl<'a> MapShop<'a> {
+    #[inline]
+    pub const fn new(map: &'a MapDef, shop_range: i32) -> Self {
+        Self { map, shop_range }
+    }
+}
+
+impl ShopGeometry for MapShop<'_> {
     fn shop_fountains(&self) -> [Vec2; 2] {
-        self.fountains
+        self.map.fountains
     }
     fn shop_range(&self) -> i32 {
         self.shop_range
     }
     fn secret_shop_corners(&self) -> impl Iterator<Item = &[Vec2]> {
-        self.secret_shops.iter().map(|shop| shop.corners)
+        self.map.secret_shops.iter().map(|shop| shop.corners)
     }
     fn home_shop_corners(&self) -> impl Iterator<Item = &[Vec2]> {
-        self.home_shops.iter().map(|zone| zone.corners)
+        self.map.home_shops.iter().map(|zone| zone.corners)
     }
 }
 
@@ -145,7 +159,7 @@ const _: () = {
 };
 
 /// Every base and secret shop grants the backpack exemption.
-pub fn at_any_shop(map: &MapDef, pos: Vec2, bound: Fixed) -> bool {
+pub fn at_any_shop(map: &impl ShopGeometry, pos: Vec2, bound: Fixed) -> bool {
     at_base_shop(map, pos) || at_secret_shop(map, pos, bound)
 }
 

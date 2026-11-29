@@ -160,10 +160,14 @@ impl Inventory {
             ),
             hero_shop: hero
                 .filter(|known| known.visible && known.unit.hp > 0 && player.respawn_left == 0)
-                .map(|known| super::carrier(snapshot.map, &known.unit).shops),
+                .map(|known| {
+                    super::carrier(snapshot.map, snapshot.rules().shop_range, &known.unit).shops
+                }),
             courier_shop: courier
                 .filter(|known| known.visible && known.unit.hp > 0)
-                .map(|known| super::carrier(snapshot.map, &known.unit).shops),
+                .map(|known| {
+                    super::carrier(snapshot.map, snapshot.rules().shop_range, &known.unit).shops
+                }),
         })
     }
 
@@ -210,14 +214,14 @@ impl Inventory {
         let berths = bota_core::place_shop_purchase(
             self.slot,
             &parts,
-            &self.context(snapshot.map.universal_shop),
+            &self.context(snapshot.rules().universal_shop),
         )
         .map_err(|reason| match reason {
             bota_proto::RejectReason::NotAtShop => Purchase::NotAtSecretShop,
             bota_proto::RejectReason::InventoryFull => Purchase::OutOfStock,
             _ => Purchase::Disallowed,
         })?;
-        if snapshot.map.free_purchases {
+        if snapshot.rules().free_purchases {
             cost = 0;
         }
         if cost > self.gold {

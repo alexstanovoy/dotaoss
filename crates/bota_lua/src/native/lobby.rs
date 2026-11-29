@@ -36,6 +36,7 @@ pub fn prepare_team_lobby(
     modules: ModuleBank,
     mut connections: Vec<(Net, Seated)>,
     map: Option<MapId>,
+    rules: Option<bota_proto::RulePreset>,
 ) -> io::Result<(Vec<(LobbyLink, Seated)>, NativeTeam)> {
     validate_config(&config).map_err(io::Error::other)?;
     if connections.is_empty()
@@ -71,7 +72,7 @@ pub fn prepare_team_lobby(
                     .map_err(io::Error::other)?;
                 let mut draft = LiveDraft::new(lua);
                 draft.recorded = carry_draft.then(Vec::new);
-                let info = draft.run(connections, config, map)?;
+                let info = draft.run(connections, config, map, rules)?;
                 Ok::<_, io::Error>((info, draft.recorded.unwrap_or_default()))
             })?
             .join()
@@ -81,7 +82,7 @@ pub fn prepare_team_lobby(
     config.seats.sort_unstable_by_key(|seat| seat.slot.0);
     config.hero_selection = HeroSelection::Fixed;
     let draft = (carry_draft && !drafts.is_empty())
-        .then(|| super::worker::DraftReplay::new(info.map, drafts));
+        .then(|| super::worker::DraftReplay::new(info.map, info.rules.preset, drafts));
     let worker =
         NativeTeam::start_sources(config, sources, || {}, draft).map_err(io::Error::other)?;
     let mut start = Some(ServerMsg::MatchStart { info });
@@ -155,6 +156,7 @@ impl LiveDraft {
         connections: &mut [(Net, Seated)],
         config: &NativeConfig,
         map: Option<MapId>,
+        rules: Option<bota_proto::RulePreset>,
     ) -> io::Result<MatchInfo> {
         let timeout = self.began + LOBBY_TIMEOUT;
         while Instant::now() < timeout {
@@ -181,7 +183,7 @@ impl LiveDraft {
             if Instant::now() >= self.next_frame {
                 self.next_frame = Instant::now() + FRAME;
                 if !self.lobby.slots.is_empty() {
-                    self.pick(connections, config, map)?;
+                    self.pick(connections, config, map, rules)?;
                 }
             }
         }
@@ -245,6 +247,7 @@ impl LiveDraft {
         connections: &mut [(Net, Seated)],
         config: &NativeConfig,
         map: Option<MapId>,
+        rules: Option<bota_proto::RulePreset>,
     ) -> io::Result<()> {
         let phase = self.lobby.pick;
         if matches!(phase, PickPhase::Tactical { .. })
@@ -260,7 +263,7 @@ impl LiveDraft {
         {
             return Ok(());
         }
-        let (proposals, fallback) = self.proposals(map)?;
+        let (proposals, fallback) = self.proposals(map, rules)?;
         for (link, seated) in connections {
             let slot = seated.slot;
             let index = usize::from(slot.0);
@@ -281,7 +284,11 @@ impl LiveDraft {
         }
         Ok(())
     }
-    fn proposals(&mut self, map: Option<MapId>) -> io::Result<(Vec<BotSeat>, bool)> {
+    fn proposals(
+        &mut self,
+        map: Option<MapId>,
+        rules: Option<bota_proto::RulePreset>,
+    ) -> io::Result<(Vec<BotSeat>, bool)> {
         let mut proposals = Vec::new();
         let mut fallback = self.lua.is_none()
             || self.frames >= MAX_FRAMES
@@ -289,12 +296,13 @@ impl LiveDraft {
         if let Some(lua) = &mut self.lua
             && self.frames < MAX_FRAMES
         {
-            let map = map.unwrap_or(if self.lobby.slots.len() > 2 {
-                MapId(0)
+            let map = map.unwrap_or(bota_core::DOTA_ID);
+            let rules = rules.unwrap_or(if self.lobby.slots.len() > 2 {
+                bota_proto::RulePreset::Default
             } else {
-                bota_core::MAP2_ID
+                bota_proto::RulePreset::SoloMid
             });
-            lua.refresh_selection_lobby(map, &self.lobby)
+            lua.refresh_selection_lobby(map, rules, &self.lobby)
                 .map_err(setup)
                 .map_err(io::Error::other)?;
             fallback |= draft_frame(lua, self.frames * 2).map_err(io::Error::other)?;

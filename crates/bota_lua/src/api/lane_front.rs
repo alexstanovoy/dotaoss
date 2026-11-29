@@ -133,12 +133,14 @@ fn cached_front(
             uncached: None,
         });
     }
-    let other_lanes = snapshot
-        .map
-        .wave_lanes
-        .iter()
-        .copied()
-        .filter(|&other| snapshot.map.id == MapId(0) && other != lane);
+    let wave_lanes = snapshot.rules().wave_lanes;
+    let other_lanes = [
+        bota_core::rules::LANE_MID,
+        bota_core::rules::LANE_TOP,
+        bota_core::rules::LANE_BOT,
+    ]
+    .into_iter()
+    .filter(|&other| snapshot.map.id == MapId(0) && wave_lanes.has_lane(other) && other != lane);
     vm.charge_fuel(128 * (1 + other_lanes.clone().count() as u64))?;
     let line = bota_core::lane_polyline(snapshot.map, lane);
     let other_lines: Vec<_> = other_lanes
@@ -204,7 +206,7 @@ fn extreme(
             continue;
         }
         let creep =
-            bota_core::kind_def(unit.kind).lane_creep && snapshot.map.wave_lanes.contains(&lane);
+            bota_core::kind_def(unit.kind).lane_creep && snapshot.rules().wave_lanes.has_lane(lane);
         let tower = !ignore_towers
             && unit.kind == UnitKind::Tower
             && towers

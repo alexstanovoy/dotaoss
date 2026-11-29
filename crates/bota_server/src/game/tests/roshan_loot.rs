@@ -4,9 +4,9 @@ use crate::game::World;
 use bota_proto::{DamageKind, ItemId, MapId, ObjectiveKind, ObjectiveSet};
 
 fn match_with_roshan() -> World {
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
+    cfg.rules.runes = bota_proto::RuneSet::NONE;
     let mut world = World::for_match(&cfg, cfg.rng());
     world.creeps_halted = true;
     world
@@ -587,9 +587,9 @@ fn shopping_during_aegis_reincarnation_keeps_the_purchase_in_stash_after_return(
     world.push_hit(None, hero, 100000, DamageKind::Pure, None);
     world.step();
     assert!(world.seats[0].reincarnating_at.is_some());
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
+    cfg.rules.runes = bota_proto::RuneSet::NONE;
     let statics = bota_client_core::MatchStatic::new(&cfg.info()).expect("match geometry");
     let view = world.view_full();
     let player = &view.players[0];
@@ -673,9 +673,9 @@ fn cheese_from_two_separate_ground_pickups_combines_into_one_charged_stack() {
 #[test]
 fn killing_roshan_does_not_capture_any_watchers_after_734_removed_that_reward() {
     use bota_proto::UnitKind;
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = ObjectiveSet::of(ObjectiveKind::Roshan).with(ObjectiveKind::Watchers);
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.objectives = ObjectiveSet::of(ObjectiveKind::Roshan).with(ObjectiveKind::Watchers);
+    cfg.rules.runes = bota_proto::RuneSet::NONE;
     let mut world = World::for_match(&cfg, cfg.rng());
     world.creeps_halted = true;
     let owners = |world: &World| {

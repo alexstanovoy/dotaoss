@@ -40,7 +40,7 @@ fn observed_creeps_advance_the_front_without_waiting_for_waves() {
     use bota_proto::{Cheat, Order, Vec2};
     for index in 0..2 {
         let (mut local, mut sessions) =
-            support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         let command = sessions[index]
             .issue(IssuedOrder::hero(Order::Cheat {
                 cheat: Cheat::CreateCreeps {

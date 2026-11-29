@@ -3,7 +3,7 @@
 //! enemy hero that stands in 900 units of it, seen or not; the answer, and nothing else, told to
 //! the scanning side alone.
 
-use bota_core::{MAP2_ID, ModifierKind, ScanLedger, fountain_landing_aim, map_of, rules};
+use bota_core::{DOTA_ID, ModifierKind, ScanLedger, fountain_landing_aim, map_of, rules};
 use bota_proto::{Cheat, EventKind, Fixed, Order, RejectReason, SlotId, Team, Vec2};
 
 use super::local::mid_config;
@@ -16,18 +16,18 @@ const DIRE: SlotId = SlotId(1);
 /// Ground inside the Dire base, far from anything of Radiant's, and ground in the Radiant one.
 // Use open ground around the hero starts because the Dire fountain sits on a raised island.
 fn dire_base() -> Vec2 {
-    fountain_landing_aim(map_of(MAP2_ID), Team::Dire)
+    fountain_landing_aim(map_of(DOTA_ID), Team::Dire)
 }
 
 fn radiant_base() -> Vec2 {
-    fountain_landing_aim(map_of(MAP2_ID), Team::Radiant)
+    fountain_landing_aim(map_of(DOTA_ID), Team::Radiant)
 }
 
 /// A cheat-enabled match of Shadow Fiend against Shadow Fiend on Solo Mid.
 fn duel() -> World {
     let mut cfg = mid_config();
     cfg.cheats = true;
-    assert_eq!(cfg.map, MAP2_ID);
+    assert_eq!(cfg.map, DOTA_ID);
     let mut world = World::for_match(&cfg, cfg.rng());
     world.settle();
     world
@@ -515,7 +515,7 @@ fn a_scan_does_not_find_couriers_creeps_wards_or_buildings() {
     // barracks, its courier and whatever creeps and neutrals stand there.
     teleport(&mut world, DIRE, Vec2::from_ints(3000, 3000));
     // The midpoint between the fountain and the hero start covers both with one scan.
-    let map = map_of(MAP2_ID);
+    let map = map_of(DOTA_ID);
     let base = Vec2 {
         x: (map.fountains[1].x + dire_base().x) / Fixed::from_int(2),
         y: (map.fountains[1].y + dire_base().y) / Fixed::from_int(2),
@@ -671,7 +671,7 @@ fn play(aimed: Option<Vec2>) -> Played {
 
     let mut cfg = mid_config();
     cfg.cheats = true;
-    let ready = map_of(cfg.map).schedule().scan_first_charge();
+    let ready = rules::Schedule::of(cfg.rules.pregame_ticks).scan_first_charge();
     let (mut local, opening) =
         LocalMatch::new_recorded(&cfg, &[OrderDelay::NONE]).expect("a match");
     let mut dire = Vec::new();
@@ -926,7 +926,7 @@ fn a_scan_reaches_its_side_and_a_replay_and_never_the_other_side_of_a_real_match
 
     let mut cfg = mid_config();
     cfg.cheats = true;
-    let ready = map_of(cfg.map).schedule().scan_first_charge();
+    let ready = rules::Schedule::of(cfg.rules.pregame_ticks).scan_first_charge();
     let (mut local, _) = LocalMatch::new_recorded(&cfg, &[OrderDelay::NONE]).expect("a match");
     let send = |seq: u32, tick: u32, order: Order| OutgoingOrder {
         seq,

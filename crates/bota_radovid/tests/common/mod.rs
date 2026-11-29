@@ -126,7 +126,7 @@ binary = "{binary}"
 public_url = "ws://127.0.0.1:{{port}}"
 version_probe = ["--wire-fingerprint"]
 start_timeout_secs = 30
-args = ["--map", "2", "--mode", "lockstep", "--ack-timeout-ticks", "900",
+args = ["--map", "dota", "--rules", "solo_mid", "--mode", "lockstep", "--ack-timeout-ticks", "900",
         "--match-id", "{{match_id}}", "--bind", "127.0.0.1", "--port", "0",
         "--ws-port", "{{port}}", "--start-after-secs", "30", "--abandon-unjoined",
         "--empty-after-secs", "60"]

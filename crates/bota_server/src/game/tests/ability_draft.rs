@@ -60,13 +60,13 @@ fn seats_5v5() -> Vec<(SlotId, Team)> {
 
 pub(super) fn ad_match_config(picks: Vec<Pick>, cheats: bool) -> MatchConfig {
     let map = MapId(1);
-    let def = map_of(map);
     MatchConfig {
         match_id: 0xAD742,
         master_key: [0x42; 32],
         stream: 7,
         picks,
         map,
+        rules: bota_core::default_rules(map_of(map)),
         mode: TickMode::Lockstep,
         ack_timeout_ticks: 30,
         cheats,
@@ -76,8 +76,6 @@ pub(super) fn ad_match_config(picks: Vec<Pick>, cheats: bool) -> MatchConfig {
         neutral_items: false,
         death_limit_override: None,
         fixed_respawn_override: None,
-        objectives: def.default_objectives,
-        runes: def.default_runes,
         economy_events: Vec::new(),
         catalogue: bota_core::Catalogue::FULL,
         starting_gold_lost: Vec::new(),
@@ -3158,7 +3156,7 @@ fn drafted_enchantress_kit_uses_stable_projected_slots_with_both_upgrades() {
         ],
         true,
     );
-    cfg.objectives = bota_proto::ObjectiveSet::NONE;
+    cfg.rules.objectives = bota_proto::ObjectiveSet::NONE;
     let kits = [
         DraftedKit::from_picks(
             SlotId(0),

@@ -140,7 +140,7 @@ fn a_body_faces_its_target_in_the_ticks_aim_ticks_counts() {
 
 #[test]
 fn the_tower_of_a_team_at_a_position_has_the_tier_the_core_names() {
-    let map = map_of(MapId(2));
+    let map = map_of(MapId(0));
     let world = World::on_map(map);
     let mut towers = 0;
     for entity in world.entities.iter() {
@@ -171,7 +171,7 @@ fn the_tower_of_a_team_at_a_position_has_the_tier_the_core_names() {
 fn every_wave_has_the_number_upgrades_and_bodies_the_core_names() {
     let map = map_of(MapId(1));
     let mut world = World::on_map(map);
-    let schedule = map.schedule();
+    let schedule = world.schedule();
     assert_eq!(latest_wave(0, schedule), None);
     let last = schedule.first_wave() + 15 * rules::WAVE_PERIOD_TICKS;
     let mut known = Vec::new();

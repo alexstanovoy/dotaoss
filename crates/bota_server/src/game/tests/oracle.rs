@@ -524,7 +524,7 @@ fn prognosticate_matches_spawned_power_runes_and_reveals_roshan_timer_to_its_tea
     use bota_proto::{EventKind, ObjectiveKind, ObjectiveSet};
     let mut config = super::runes::rune_config(&[Team::Radiant, Team::Dire]);
     config.picks[0].hero = HeroId::ORACLE;
-    config.objectives = ObjectiveSet::NONE.with(ObjectiveKind::Roshan);
+    config.rules.objectives = ObjectiveSet::NONE.with(ObjectiveKind::Roshan);
     let mut world = crate::game::World::for_match(&config, config.rng());
 
     for minute in [6, 8, 10, 12, 14, 16] {

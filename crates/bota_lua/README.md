@@ -146,8 +146,8 @@ cargo clippy -p bota_lua --all-targets --all-features -- -D warnings
 
 Run `bota_botscript` (`target/release/bota_botscript`) with `--scripts DIR --team radiant`.
 Options include `--runtime-scripts DIR`, `--address HOST:PORT`, `--hero KEY` and
-`--think-ms N`. Use `--map full` for the full-map selection rules. The host
-assumes the full map for larger lobbies and Solo Mid for two-seat lobbies.
+`--think-ms N`. Use `--map dota|demo --rules default|solo_mid|hero_demo` for selection rules. The host
+assumes `dota` with `default` rules for larger lobbies and `solo_mid` for two-seat lobbies.
 `--selection fixed` skips draft `Think`. The default `--selection pack`
 runs it against the live lobby. Both use `--hero` as a fallback and load
 gameplay scripts after the server confirms the final picks.

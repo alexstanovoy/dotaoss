@@ -867,10 +867,7 @@ impl Paced {
 
 /// A match on the Dota map with one Radiant hero, every step an order of its seat.
 fn a_full_map_hero() -> (World, Entity) {
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = map_of(MapId(0)).default_objectives;
-    cfg.runes = map_of(MapId(0)).default_runes;
+    let cfg = config_on(MapId(0));
     let world = World::for_match(&cfg, cfg.rng());
     let hero = world.seats[0].unit.expect("stood up");
     (world, hero)

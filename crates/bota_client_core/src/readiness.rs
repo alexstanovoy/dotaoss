@@ -37,8 +37,9 @@ pub(crate) fn backpack_context(session: &ClientSession) -> BackpackContext {
             SwapItem::snapshot(item, tick, slot, player.and_then(|p| p.backpack))
         }),
         confirmed_sequence: session.confirmed_sequence(),
-        at_shop: hero
-            .is_some_and(|hero| bota_core::at_any_shop(session.map(), hero.pos, hero.bound)),
+        at_shop: hero.is_some_and(|hero| {
+            bota_core::at_any_shop(session.statics().as_ref(), hero.pos, hero.bound)
+        }),
     }
 }
 

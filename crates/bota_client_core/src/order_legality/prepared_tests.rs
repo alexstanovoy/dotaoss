@@ -44,7 +44,8 @@ fn shop_view(map: &MapDef) -> WorldView {
 }
 
 fn assert_prepared_matches_fresh(view: &WorldView, map: &MapDef, malformed: bool) {
-    let context = || OrderContext::new(view, &view.players[0], map, Catalogue::FULL, false);
+    let rules = bota_core::default_rules(map);
+    let context = || OrderContext::new(view, &view.players[0], map, rules, Catalogue::FULL, false);
     let prepared = context();
     let compare = |unit, order, queue| {
         let actual = prepared.check_prepared(unit, order, queue);
@@ -115,7 +116,14 @@ fn prepared_shop_access_is_reused_and_respects_reassigned_public_inputs() {
     let view = shop_view(map);
     let mut away = view.clone();
     away.units[1].pos = map.fountains[0];
-    let mut ctx = OrderContext::new(&view, &view.players[0], map, Catalogue::FULL, false);
+    let mut ctx = OrderContext::new(
+        &view,
+        &view.players[0],
+        map,
+        bota_core::default_rules(map),
+        Catalogue::FULL,
+        false,
+    );
     let order = Order::Buy {
         item: ItemId::DEMON_EDGE,
     };
@@ -162,9 +170,12 @@ fn prepared_buy_prefix_matches_uncached_across_full_catalogue_and_stock() {
     ];
     for gold in [0, 75, 500, 10_000] {
         view.players[0].gold = Some(gold);
-        let prepared = OrderContext::new(&view, &view.players[0], map, Catalogue::FULL, false);
+        let rules = bota_core::default_rules(map);
+        let prepared =
+            OrderContext::new(&view, &view.players[0], map, rules, Catalogue::FULL, false);
         for item in Catalogue::FULL.sold_items() {
-            let fresh = OrderContext::new(&view, &view.players[0], map, Catalogue::FULL, false);
+            let fresh =
+                OrderContext::new(&view, &view.players[0], map, rules, Catalogue::FULL, false);
             assert_eq!(
                 prepared.check_prepared(None, Order::Buy { item }, false),
                 fresh.check(None, Order::Buy { item }, false),

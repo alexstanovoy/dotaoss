@@ -112,7 +112,8 @@ fn a_seat_version_reaches_late_spectators_and_the_recorded_message() {
     // starved machine can come between the late spectator and what the test waits for.
     opts.mode = bota_proto::TickMode::Lockstep;
     opts.players = 1;
-    opts.map = bota_core::MAP2_ID;
+    opts.map = bota_core::DOTA_ID;
+    opts.rules = bota_proto::RulePreset::SoloMid;
     opts.spectators = Spectators::Open;
     opts.replay = Some(path.clone());
     let server = start_ending_server(opts);

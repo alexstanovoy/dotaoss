@@ -1,11 +1,11 @@
 //! Everything one gym match is built from.
 
-use bota_core::Catalogue;
-use bota_proto::{Cheat, MapId, ObjectiveSet, Pick, RuneSet};
+use bota_core::{Catalogue, DOTA_ID};
+use bota_proto::{Cheat, MapId, MatchRules, Pick, RulePreset};
 use bota_server::game::{EconomyEvent, OrderDelay, SpawnModifier};
 
 /// Solo Mid training limit: 30 seconds of pregame and 20 minutes after the horn.
-pub const MAP2_TRAINING_TICK_CAP: u32 = bota_core::MAP2_TICK_CAP;
+pub const SOLO_MID_TRAINING_TICK_CAP: u32 = bota_core::SOLO_MID_TICK_CAP;
 /// Full-map training limit: 90 seconds of pregame and 90 minutes after the horn.
 pub const FULL_MAP_TRAINING_TICK_CAP: u32 =
     bota_core::rules::DOTA_PREGAME_TICKS + 90 * 60 * bota_core::rules::TICKS_PER_SECOND;
@@ -38,10 +38,8 @@ pub struct MatchSpec {
     pub picks: Vec<Pick>,
     /// How late orders take effect: none, one for every seat, or one per seat in slot order.
     pub order_delays: Vec<OrderDelay>,
-    /// Objectives that stand; the map's default by [`MatchSpec::new`].
-    pub objectives: ObjectiveSet,
-    /// Runes that spawn; the map's default by [`MatchSpec::new`].
-    pub runes: RuneSet,
+    /// Match rules layered on top of the map geometry (default for the map by [`MatchSpec::new`]).
+    pub rules: MatchRules,
     /// The items the match plays with.
     pub catalogue: Catalogue,
     /// Structures take damage but never fall.
@@ -76,7 +74,7 @@ pub struct MatchSpec {
 }
 
 impl MatchSpec {
-    /// A match on `map` with `picks`, the map's default objectives and runes, the full catalogue,
+    /// A match on `map` with `picks`, the map's plain default rules, the full catalogue,
     /// no order delay, no setup and no metadata.
     pub fn new(
         map: MapId,
@@ -84,14 +82,23 @@ impl MatchSpec {
         seed: u64,
         tick_limit: impl Into<Option<u32>>,
     ) -> Self {
-        let def = bota_core::map_of(map);
+        Self::with_preset(map, RulePreset::Default, picks, seed, tick_limit)
+    }
+
+    /// A match on `map` with a named rule `preset`.
+    pub fn with_preset(
+        map: MapId,
+        preset: RulePreset,
+        picks: Vec<Pick>,
+        seed: u64,
+        tick_limit: impl Into<Option<u32>>,
+    ) -> Self {
         Self {
             seed,
             map,
             picks,
             order_delays: Vec::new(),
-            objectives: def.default_objectives,
-            runes: def.default_runes,
+            rules: bota_core::rules_for(map, preset),
             catalogue: Catalogue::FULL,
             immortal_structures: false,
             immortal_heroes: false,
@@ -106,15 +113,21 @@ impl MatchSpec {
         }
     }
 
-    /// A training match with the default cutoff for its map. Map2 gets 20 minutes and
-    /// Map0 gets 90 minutes after the horn. Other maps have no default cutoff.
-    pub fn training(map: MapId, picks: Vec<Pick>, seed: u64) -> Self {
-        let tick_limit = match map {
-            bota_core::MAP2_ID => Some(MAP2_TRAINING_TICK_CAP),
-            MapId(0) => Some(FULL_MAP_TRAINING_TICK_CAP),
+    /// A Solo Mid match on the full Dota map (`dota` + `solo_mid` preset).
+    pub fn solo_mid(picks: Vec<Pick>, seed: u64, tick_limit: impl Into<Option<u32>>) -> Self {
+        Self::with_preset(DOTA_ID, RulePreset::SoloMid, picks, seed, tick_limit)
+    }
+
+    /// A training match with the default cutoff for its map and preset. Solo Mid gets
+    /// 20 minutes and default Dota gets 90 minutes after the horn. Other modes have no
+    /// default cutoff.
+    pub fn training(map: MapId, preset: RulePreset, picks: Vec<Pick>, seed: u64) -> Self {
+        let tick_limit = match (map, preset) {
+            (DOTA_ID, RulePreset::SoloMid) => Some(SOLO_MID_TRAINING_TICK_CAP),
+            (DOTA_ID, RulePreset::Default) => Some(FULL_MAP_TRAINING_TICK_CAP),
             _ => None,
         };
-        Self::new(map, picks, seed, tick_limit)
+        Self::with_preset(map, preset, picks, seed, tick_limit)
     }
 
     /// The largest delay any seat's order can take, in ticks.

@@ -92,8 +92,8 @@ pub use seed::{
 };
 #[cfg(feature = "simulation")]
 pub use spec::{
-    FULL_MAP_TRAINING_TICK_CAP, MAP2_TRAINING_TICK_CAP, MAX_DEATH_LIMIT_OVERRIDE, MAX_SETUP_CHEATS,
-    MAX_TICK_LIMIT, MatchSpec, SetupCheat,
+    FULL_MAP_TRAINING_TICK_CAP, MAX_DEATH_LIMIT_OVERRIDE, MAX_SETUP_CHEATS, MAX_TICK_LIMIT,
+    MatchSpec, SOLO_MID_TRAINING_TICK_CAP, SetupCheat,
 };
 pub use tournament::{MAX_PARALLEL, Tournament};
 pub use vec_env::VecEnv;

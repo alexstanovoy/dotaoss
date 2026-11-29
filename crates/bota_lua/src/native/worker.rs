@@ -34,8 +34,8 @@ pub struct NativeConfig {
     pub think_timeout: Duration,
     pub startup_timeout: Duration,
     pub hero_selection: HeroSelection,
-    /// Map and public roster captured before the host runs the pack's selection callbacks.
-    pub selection_lobby: Option<(MapId, bota_client_core::Lobby)>,
+    /// Map, rule preset, and public roster captured before the host runs the pack's selection callbacks.
+    pub selection_lobby: Option<(MapId, bota_proto::RulePreset, bota_client_core::Lobby)>,
     /// Trusted wire-seat declarations. Undeclared foreign seats are treated as human.
     pub declared_bot_slots: Vec<SlotId>,
     pub statistics: bool,
@@ -104,13 +104,15 @@ type AfterSendDeadline = Box<dyn FnOnce(&mut Duration) + Send>;
 #[derive(Clone)]
 pub(super) struct DraftReplay {
     map: MapId,
+    rules: bota_proto::RulePreset,
     frames: Arc<[ServerMsg]>,
 }
 
 impl DraftReplay {
-    pub(super) fn new(map: MapId, frames: Vec<ServerMsg>) -> Self {
+    pub(super) fn new(map: MapId, rules: bota_proto::RulePreset, frames: Vec<ServerMsg>) -> Self {
         Self {
             map,
+            rules,
             frames: frames.into(),
         }
     }
@@ -568,7 +570,7 @@ fn replay_live_draft(
     let mut lobby = bota_client_core::Lobby::default();
     for (index, frame) in draft.frames.iter().enumerate() {
         lobby.observe(frame);
-        lua.refresh_selection_lobby(draft.map, &lobby)
+        lua.refresh_selection_lobby(draft.map, draft.rules, &lobby)
             .map_err(setup)?;
         draft_frame(&mut lua, index as u32 * 2)?;
     }
@@ -587,8 +589,9 @@ fn offline_picks(
     let mut lua = make_team(config, &config.seats, sources, measured)?;
     lua.prepare_selection().map_err(setup)?;
     let mut selection_step = 1;
-    if let Some((map, lobby)) = &config.selection_lobby {
-        lua.set_selection_lobby(*map, lobby).map_err(setup)?;
+    if let Some((map, rules, lobby)) = &config.selection_lobby {
+        lua.set_selection_lobby(*map, *rules, lobby)
+            .map_err(setup)?;
         selection_step = 2;
     }
     for frame in 0..crate::api::match_metadata::SELECTION_TICKS / 2 {

@@ -2,16 +2,16 @@
 
 use std::collections::VecDeque;
 
-use bota_core::{MAP2_ID, MapDef, RuneSpotKind, hero_start_pos, map_of, rules};
+use bota_core::{DOTA_ID, MapDef, RuneSpotKind, hero_start_pos, map_of, rules};
 use bota_proto::{MapId, Team, Vec2};
 
 use crate::game::{Clearance, terrain_of, tree_positions};
 
 const CELLS: usize = rules::GRID_CELLS;
 
-/// The full map and the solo-mid map, which plays on its ground.
-fn dota_maps() -> [&'static MapDef; 2] {
-    [map_of(MapId(0)), map_of(MAP2_ID)]
+/// The full map (solo-mid plays on its ground via `RulePreset::SoloMid`).
+fn dota_maps() -> [&'static MapDef; 1] {
+    [map_of(DOTA_ID)]
 }
 
 fn cell(at: Vec2) -> (usize, usize) {

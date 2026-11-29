@@ -96,7 +96,7 @@ fn secret_item(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, L
         .snapshot
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
-    let value = !snapshot.map.universal_shop
+    let value = !snapshot.rules().universal_shop
         && item
             .and_then(bota_core::item_def)
             .is_some_and(|item| item.secret_shop);
@@ -152,7 +152,7 @@ fn classify_courier_state(
     if at_secret && !moving && !just_ordered {
         return 7.0;
     }
-    if bota_core::reaches_stash(snapshot.map, known.unit.pos, known.unit.bound)
+    if bota_core::reaches_stash(snapshot.statics.as_ref(), known.unit.pos, known.unit.bound)
         && !moving
         && !just_ordered
     {

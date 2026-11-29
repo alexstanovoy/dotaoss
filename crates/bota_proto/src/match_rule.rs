@@ -1,9 +1,14 @@
-//! What a match's host decides of the map beyond its geometry: which of its
-//! objectives stand and which runes spawn. Each rule is a set of kinds, one
-//! bit a kind; a kind's bit is its variant index, so kinds are append-only
-//! like every other wire enum, and a set has room for sixteen.
+//! What a match's host decides of the map beyond its geometry: which lanes
+//! spawn waves, which objectives stand, which runes spawn, shop access, end
+//! conditions, respawn rules and sandbox conveniences.
+//!
+//! Each kind set is a bitmask, one bit a kind; a kind's bit is its variant
+//! index, so kinds are append-only like every other wire enum, and a set has
+//! room for sixteen.
 
 use serde::{Deserialize, Serialize};
+
+use crate::HeroId;
 
 /// A set of kinds of one rule, one bit a kind.
 macro_rules! kind_set {
@@ -228,3 +233,169 @@ kind_set!(
     /// Which kinds of rune a match spawns.
     RuneSet of RuneKind
 );
+
+/// One lane on a map that can spawn creep waves, matching `bota_core::rules::LANE_*` indices.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LaneKind {
+    /// Middle lane (index 0).
+    Mid,
+    /// Top lane (index 1).
+    Top,
+    /// Bottom lane (index 2).
+    Bot,
+}
+
+impl LaneKind {
+    /// Every lane kind, in variant and lane-index order.
+    pub const ALL: [LaneKind; 3] = [LaneKind::Mid, LaneKind::Top, LaneKind::Bot];
+
+    /// Zero-based lane index used by map geometry (`0 = mid`, `1 = top`, `2 = bot`).
+    pub const fn index(self) -> u8 {
+        self as u8
+    }
+
+    /// Converts a zero-based geometric lane index into a [`LaneKind`].
+    pub const fn from_index(lane: u8) -> Option<LaneKind> {
+        match lane {
+            0 => Some(LaneKind::Mid),
+            1 => Some(LaneKind::Top),
+            2 => Some(LaneKind::Bot),
+            _ => None,
+        }
+    }
+
+    /// What a host calls it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            LaneKind::Mid => "mid",
+            LaneKind::Top => "top",
+            LaneKind::Bot => "bot",
+        }
+    }
+}
+
+kind_set!(
+    /// Which lanes spawn creep waves in a match.
+    LaneSet of LaneKind
+);
+
+impl LaneSet {
+    /// Whether the zero-based geometric lane spawns creep waves.
+    pub const fn has_lane(self, lane: u8) -> bool {
+        match LaneKind::from_index(lane) {
+            Some(kind) => self.has(kind),
+            None => false,
+        }
+    }
+}
+
+/// Named match rule presets applied on top of a map's geometry.
+///
+/// Append-only on the wire.
+#[derive(
+    Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
+pub enum RulePreset {
+    /// Plain default rules for the selected map (`dota` 5v5 or `demo` sandbox).
+    #[default]
+    Default,
+    /// 1v1 Solo Mid rules: mid-only waves, invulnerable side tier-one towers,
+    /// two hero deaths or first tower ends the match, 30s pregame, Shadow Fiend default hero.
+    SoloMid,
+    /// Dota's Hero Demo rules: Roshan, no pregame, fixed 4s respawn where fallen,
+    /// free universal map-wide shop, cheats required.
+    HeroDemo,
+}
+
+impl RulePreset {
+    /// Every named preset, in variant order.
+    pub const ALL: [RulePreset; 3] = [
+        RulePreset::Default,
+        RulePreset::SoloMid,
+        RulePreset::HeroDemo,
+    ];
+
+    /// Canonical CLI and wire name.
+    pub const fn name(self) -> &'static str {
+        match self {
+            RulePreset::Default => "default",
+            RulePreset::SoloMid => "solo_mid",
+            RulePreset::HeroDemo => "hero_demo",
+        }
+    }
+
+    /// Parses a rule preset name, naming the supported values on failure.
+    pub fn parse(text: &str) -> Result<RulePreset, String> {
+        let trimmed = text.trim();
+        RulePreset::ALL
+            .into_iter()
+            .find(|preset| preset.name() == trimmed)
+            .ok_or_else(|| {
+                format!(
+                    "unsupported rules '{trimmed}'; expected 'default', 'solo_mid', or 'hero_demo'"
+                )
+            })
+    }
+}
+
+impl core::fmt::Display for RulePreset {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+impl core::str::FromStr for RulePreset {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        RulePreset::parse(s)
+    }
+}
+
+/// Complete match rules layered on top of a map's geometry.
+///
+/// Sent with [`crate::MatchInfo`] so every client and replay knows the exact rules
+/// a match plays by, independently of map geometry.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct MatchRules {
+    /// Named rule preset this configuration started from.
+    pub preset: RulePreset,
+    /// Lanes that spawn creep waves.
+    pub wave_lanes: LaneSet,
+    /// Objectives that stand in the match.
+    pub objectives: ObjectiveSet,
+    /// Runes that spawn in the match.
+    pub runes: RuneSet,
+    /// Whether the first bounty runes (horn) and first water runes (2:00) spawn.
+    pub opening_runes: bool,
+    /// Ticks before the game clock reaches zero (the horn).
+    pub pregame_ticks: u32,
+    /// Whether each shop sells every item (`SetUseUniversalShopMode`).
+    pub universal_shop: bool,
+    /// How close to a fountain the base shop, stash and selling work, in world units.
+    pub shop_range: i32,
+    /// Whether every shop purchase costs nothing (Hero Demo).
+    pub free_purchases: bool,
+    /// Hero deaths on one side that lose it the match. Zero means no death limit.
+    pub death_limit: u16,
+    /// Whether losing any tower loses the match.
+    pub tower_ends_it: bool,
+    /// Whether side-lane tier-one towers stand invulnerable all match (Solo Mid).
+    pub side_towers_invulnerable: bool,
+    /// Whether the map's permanent team-conditioned base blockers are active.
+    pub base_blockers: bool,
+    /// Whether tower/death win conditions settle simultaneously at end-of-tick,
+    /// destroy the loser's Ancient, and halt further ticks once decided.
+    pub simultaneous_end: bool,
+    /// Default hero assigned to a seat that picks none (Shadow Fiend in Solo Mid).
+    pub default_hero: Option<HeroId>,
+    /// Fixed respawn duration in ticks regardless of level or buyback (Hero Demo: 4s).
+    pub fixed_respawn_ticks: Option<u32>,
+    /// Whether fallen heroes respawn where they fell rather than at their fountain.
+    pub respawn_where_fell: bool,
+    /// Whether heroes initially spawn at the map's player-start entities rather than
+    /// beside their fountain.
+    pub use_hero_starts: bool,
+    /// Whether the match may only be played with cheats enabled (Hero Demo sandbox).
+    pub needs_cheats: bool,
+}

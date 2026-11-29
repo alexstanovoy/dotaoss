@@ -1385,9 +1385,9 @@ impl App {
     pub fn at_any_shop(&self) -> bool {
         self.session()
             .and_then(|session| {
-                session
-                    .own_hero()
-                    .map(|hero| bota_core::at_any_shop(session.map(), hero.pos, hero.bound))
+                session.own_hero().map(|hero| {
+                    bota_core::at_any_shop(session.statics().as_ref(), hero.pos, hero.bound)
+                })
             })
             .unwrap_or(false)
     }

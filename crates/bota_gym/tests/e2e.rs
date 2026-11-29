@@ -439,12 +439,7 @@ fn a_lane_creep_killing_the_first_mid_tower_finishes_the_match_for_both_seats() 
         (Team::Radiant, Team::Dire, 100),
         (Team::Dire, Team::Radiant, -100),
     ] {
-        let spec = MatchSpec::new(
-            bota_core::MAP2_ID,
-            support::picks(),
-            17,
-            bota_core::MAP2_TICK_CAP,
-        );
+        let spec = MatchSpec::solo_mid(support::picks(), 17, bota_core::SOLO_MID_TICK_CAP);
         let (mut game, _) = Game::<Privileged>::new(&spec).expect("a game");
         let horn = game.truth().world().schedule().horn;
         game.advance::<GymError>(&[None, None], horn, |_| Ok(()))
@@ -734,11 +729,13 @@ fn rosters_with_gaps_in_their_slot_ids_play_through_player_env() {
     };
     let rosters = [
         (
-            bota_core::MAP2_ID,
+            bota_core::DOTA_ID,
+            bota_proto::RulePreset::SoloMid,
             vec![pick(0, Team::Radiant), pick(5, Team::Dire)],
         ),
         (
-            bota_proto::MapId(0),
+            bota_core::DOTA_ID,
+            bota_proto::RulePreset::Default,
             vec![
                 pick(1, Team::Radiant),
                 pick(2, Team::Radiant),
@@ -747,11 +744,13 @@ fn rosters_with_gaps_in_their_slot_ids_play_through_player_env() {
             ],
         ),
     ];
-    for (map, picks) in rosters {
+    for (map, preset, picks) in rosters {
         let slots: Vec<SlotId> = picks.iter().map(|pick| pick.slot).collect();
         let config = bota_gym::PlayerEnvConfig {
             decision_ticks: 3,
-            spec: Box::new(move |_, _: &()| MatchSpec::new(map, picks.clone(), 9, 600)),
+            spec: Box::new(move |_, _: &()| {
+                MatchSpec::with_preset(map, preset, picks.clone(), 9, 600)
+            }),
         };
         let mut env =
             PlayerEnv::<()>::start(&config, GameId { slot: 0, game: 0 }, ()).expect("a game");
@@ -826,10 +825,13 @@ fn a_spec_that_takes_cheats_accepts_one_mid_game_and_one_that_does_not_refuses_i
 
 #[test]
 fn training_maps_stop_at_their_exact_default_cutoff() {
-    use bota_proto::{MapId, ServerMsg};
+    use bota_proto::{RulePreset, ServerMsg};
 
-    for (map, minutes, expected) in [(bota_core::MAP2_ID, 20, 36_900), (MapId(0), 90, 164_700)] {
-        let spec = MatchSpec::training(map, support::picks(), 17);
+    for (map, preset, minutes, expected) in [
+        (bota_core::DOTA_ID, RulePreset::SoloMid, 20, 36_900),
+        (bota_core::DOTA_ID, RulePreset::Default, 90, 164_700),
+    ] {
+        let spec = MatchSpec::training(map, preset, support::picks(), 17);
         let (mut game, _) = Game::<Privileged>::new(&spec).expect("training match");
         let horn = game.truth().world().schedule().horn;
         assert_eq!(

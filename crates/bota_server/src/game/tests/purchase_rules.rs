@@ -218,15 +218,16 @@ fn a_full_bag_and_stash_refuse_a_purchase_but_a_scroll_a_salve_and_a_ward_find_r
 
 #[test]
 fn announced_home_shop_geometry_matches_server_execution_for_every_map_and_carrier() {
-    use bota_proto::{MapId, Team};
-    for map_id in [MapId(0), MapId(1), MapId(2)] {
+    use bota_proto::{MapId, RulePreset, Team};
+    for (map_id, preset) in [
+        (MapId(0), RulePreset::Default),
+        (MapId(1), RulePreset::Default),
+        (MapId(0), RulePreset::SoloMid),
+    ] {
         for team in [Team::Radiant, Team::Dire] {
-            let mut config = super::support::config();
-            config.map = map_id;
+            let mut config = super::support::config_with_rules(map_id, preset);
             config.picks[0].team = team;
             let map = bota_core::map_of(map_id);
-            config.objectives = map.default_objectives;
-            config.runes = map.default_runes;
             let info = config.info();
             assert_eq!(info.fountains, map.fountains);
             assert_eq!(info.shop_range, bota_core::rules::SHOP_RANGE);

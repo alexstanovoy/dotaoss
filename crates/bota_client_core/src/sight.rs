@@ -115,7 +115,13 @@ impl SightGround {
             return;
         }
         lit.fill(false);
-        for (at, radius) in viewers(view, team, bota_core::map_of(self.statics.metadata().map)) {
+        let meta = self.statics.metadata();
+        for (at, radius) in viewers(
+            view,
+            team,
+            bota_core::map_of(meta.map),
+            meta.rules.base_blockers,
+        ) {
             let Some((cx, cy)) = CellGrid::cell_of(at) else {
                 continue;
             };
@@ -144,8 +150,14 @@ impl SightGround {
         team: Team,
         at: Vec2,
     ) -> bool {
-        unit_viewers(units, team, bota_core::map_of(self.statics.metadata().map))
-            .any(|(from, radius)| self.sees_from(from, radius, self.statics.ground_tier(from), at))
+        let meta = self.statics.metadata();
+        unit_viewers(
+            units,
+            team,
+            bota_core::map_of(meta.map),
+            meta.rules.base_blockers,
+        )
+        .any(|(from, radius)| self.sees_from(from, radius, self.statics.ground_tier(from), at))
     }
 
     /// The server's rule for one viewer and one point: inside its vision,
@@ -169,14 +181,21 @@ fn viewers<'a>(
     view: &'a WorldView,
     team: Team,
     map: &'a bota_core::MapDef,
+    base_blockers: bool,
 ) -> impl Iterator<Item = (Vec2, Fixed)> + 'a {
-    unit_viewers(view.units.iter(), team, map)
+    unit_viewers(view.units.iter(), team, map, base_blockers)
 }
 fn unit_viewers<'a>(
     units: impl Iterator<Item = &'a bota_proto::UnitView> + 'a,
     team: Team,
     map: &'a bota_core::MapDef,
+    base_blockers: bool,
 ) -> impl Iterator<Item = (Vec2, Fixed)> + 'a {
+    let blockers = if base_blockers {
+        map.base_blockers
+    } else {
+        &[]
+    };
     units
         .take(bota_proto::limits::MAX_VIEW_UNITS)
         .filter_map(move |unit| {
@@ -193,7 +212,7 @@ fn unit_viewers<'a>(
             (radius > Fixed::ZERO).then_some((unit.pos, radius))
         })
         .chain(
-            map.base_blockers
+            blockers
                 .iter()
                 .filter(move |blocker| blocker.team == team)
                 .map(|blocker| (blocker.at, Fixed::from_int(bota_core::BASE_BLOCKER_VISION))),

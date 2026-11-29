@@ -430,6 +430,7 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_and_respa
         &view,
         &view.players[0],
         f.world.map,
+        f.world.rules,
         bota_core::Catalogue::FULL,
         false,
     );
