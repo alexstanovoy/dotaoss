@@ -1374,6 +1374,13 @@ fn kez_grappling_claw_pulls_to_tree_and_shard_katana_lifesteals_only_on_impale()
     // 2. Shard Kazurai Katana heals on active impale, NOT on periodic passive bleed ticks.
     fx.world.set_order(fx.hero, crate::game::UnitOrder::Hold);
     fx.world.set_order(fx.foe, crate::game::UnitOrder::Hold);
+    // The impale roots rather than stuns (7.42a): a foe free to attack would hit back while
+    // the heal is measured.
+    fx.world.put_modifier(
+        fx.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, None),
+    );
+    fx.world.refresh_stats();
     fx.world.transform.get_mut(fx.foe).expect("foe").pos =
         fx.pos(fx.hero) + Vec2::from_ints(150, 0);
     fx.world.health.get_mut(fx.hero).expect("hp").hp = Fixed::from_int(250);
