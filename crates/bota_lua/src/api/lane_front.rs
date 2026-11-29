@@ -8,7 +8,7 @@ use super::{
     globals::bounded_integer,
 };
 use crate::BindingError;
-use bota_proto::{MapId, Team, UnitKind, Vec2};
+use bota_proto::{Team, UnitKind, Vec2};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_global(lua, context, "GetAmountAlongLane", amount_along_lane)?;
@@ -140,7 +140,7 @@ fn cached_front(
         bota_core::rules::LANE_BOT,
     ]
     .into_iter()
-    .filter(|&other| snapshot.map.id == MapId(0) && wave_lanes.has_lane(other) && other != lane);
+    .filter(|&other| wave_lanes.has_lane(lane) && wave_lanes.has_lane(other) && other != lane);
     vm.charge_fuel(128 * (1 + other_lanes.clone().count() as u64))?;
     let line = bota_core::lane_polyline(snapshot.map, lane);
     let other_lines: Vec<_> = other_lanes
@@ -284,6 +284,7 @@ fn along(line: &[Vec2], position: Vec2) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bota_proto::MapId;
 
     #[test]
     fn a_creep_in_range_of_two_full_map_lanes_only_advances_the_closest() {

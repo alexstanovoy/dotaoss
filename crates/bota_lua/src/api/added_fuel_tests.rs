@@ -884,3 +884,46 @@ fn direction_history_queries_pay_for_the_full_window_before_answer_or_decline() 
         );
     }
 }
+
+#[test]
+fn solo_mid_side_lane_front_does_not_pay_mid_lane_fuel() {
+    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let snapshot = Snapshot::capture(&sessions[0]).unwrap();
+    let units = snapshot.units.len() as u64;
+    let towers = snapshot.map.radiant_towers.len() as u64;
+    for (lua_lane, core_lane) in [
+        (1.0_f64, bota_core::rules::LANE_TOP),
+        (3.0_f64, bota_core::rules::LANE_BOT),
+    ] {
+        let state = Rc::new(RefCell::new(State::new(
+            Team::Radiant,
+            &[BotSeat {
+                slot: SlotId(0),
+                hero: HeroId::SHADOW_FIEND,
+            }],
+        )));
+        state.borrow_mut().snapshot = Some(Snapshot::capture(&sessions[0]).unwrap());
+        let mut lua = Lua::new(Limits::DEFAULT, support::DEFAULT_KEYS).unwrap();
+        let vectors = vector::install(&mut lua).unwrap();
+        install(&mut lua, state, vectors).unwrap();
+        let key = lua.string(b"GetLaneFrontAmount").unwrap();
+        let globals = lua.globals();
+        let function = lua.vm().raw_get(globals, key).unwrap();
+        let before = lua.tick_fuel_left();
+        let args = [
+            Value::Number(2.0),
+            Value::Number(lua_lane),
+            Value::Boolean(true),
+        ];
+        lua.call(function, &args).unwrap();
+        let spent = before - lua.tick_fuel_left() - support::bare_native_call_fuel();
+        let segments = bota_core::lane_polyline(snapshot.map, core_lane)
+            .len()
+            .saturating_sub(1) as u64;
+        let expected_single_lane = 128 + 32 + 8 * segments + units * (4 + 8 * segments + towers);
+        assert_eq!(
+            spent, expected_single_lane,
+            "Solo Mid lane {core_lane} must not pay mid-lane other_lanes fuel"
+        );
+    }
+}

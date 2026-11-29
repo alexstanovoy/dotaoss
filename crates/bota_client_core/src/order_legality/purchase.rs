@@ -91,8 +91,10 @@ impl OrderContext<'_> {
         };
         let rebound_ctx;
         let rebound_buy;
-        let (context, prepared) =
-            if self.prepared_snapshot() && std::ptr::eq(self.map, self.prepared_for.2) {
+        let (context, prepared) = if self.prepared_snapshot()
+            && std::ptr::eq(self.map, self.prepared_for.2)
+            && self.rules == self.prepared_for.3
+        {
                 let ctx = self.purchase.get_or_init(build_context);
                 let prep = self
                     .prepared_buy
