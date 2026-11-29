@@ -206,7 +206,8 @@ pub(super) fn item_ready(unit: &UnitView, slot: ItemSlot, item: &ItemView, gives
         Ok(def) => def,
         Err(reason) => return Verdict::Illegal(reason),
     };
-    if let Err(reason) = bota_core::item_usability(def.aim, item.mute_left, illusion(unit)) {
+    // The projected aim is the effective one: an upgrade can make a passive entry usable.
+    if let Err(reason) = bota_core::item_usability(item.aim, item.mute_left, illusion(unit)) {
         return Verdict::Illegal(reason);
     }
     let needs_charge = def.charges > 0 || def.cast_charges > 0;
@@ -395,5 +396,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The world projects an upgraded Chainmail as a unit-aimed use, though its catalogue entry
+    /// is not usable: the projected aim decides.
+    #[test]
+    fn an_item_projected_with_an_aim_is_usable_though_its_entry_has_none() {
+        let unit = dummy_body(500, false);
+        let mut chainmail = ready_item(ItemId::CHAINMAIL);
+        assert_eq!(item_def(ItemId::CHAINMAIL).expect("Chainmail").aim, None);
+        assert_eq!(
+            item_readiness(&unit, ItemSlot(0), &chainmail),
+            Verdict::Illegal(RejectReason::NotCastable)
+        );
+        chainmail.aim = Some(bota_proto::Aim::Unit);
+        assert_eq!(
+            item_readiness(&unit, ItemSlot(0), &chainmail),
+            Verdict::Legal
+        );
     }
 }
